@@ -39,3 +39,8 @@ e2e/__visual__/
 
 # Worktrees temporales de agentes (GSD execute-phase)
 .claude/worktrees/
+
+# Datos IMILE y actas: los originales viven en la carpeta privada (D-22)
+*.xlsx
+!apps/api/tests/fixtures/imile/*.xlsx
+docs/**/*.pdf
