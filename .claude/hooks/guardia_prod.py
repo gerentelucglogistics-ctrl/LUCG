@@ -435,15 +435,125 @@ def bloquear_siempre_credencial(tokens, literal=True):
     bloquear("leer credenciales de git de jaras97 (R7)")
 
 
+# ------------------------------------------------------------------------------------------------- http, llavero, entorno, infraestructura
+BODY_HTTP = ("-d", "--data", "-F", "--form", "--json", "-T", "--upload-file", "--post-data", "--post-file", "--body-data", "--body-file")
+ITEM_HTTPIE = re.compile(r"^[A-Za-z_][\w.\[\]-]*(=|:=|@)")
+VAR_PROTEGIDA = re.compile(r"^(GH_CONFIG_DIR|GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM|NOSYSTEM))$")
+
+
+def _http_escribe(tokens):
+    for i, t in enumerate(tokens):
+        siguiente = tokens[i + 1] if i + 1 < len(tokens) else ""
+        metodo = None
+        if t in ("--request", "--method"):
+            metodo = siguiente
+        elif t.startswith(("--request=", "--method=")):
+            metodo = t.partition("=")[2]
+        elif not t.startswith("--"):
+            m = re.match(r"^-[A-Za-z]*X(.*)$", t)
+            if m:
+                metodo = m.group(1).lstrip("=") or siguiente
+        if metodo is not None and (metodo.upper() in ESCRITURA or comodin(metodo)):
+            return True
+        if t.upper() in ESCRITURA or t.startswith(BODY_HTTP) or t in ("-K", "--config") or ITEM_HTTPIE.match(t):
+            return True
+    return False
+
+
+def regla_http(tokens, literal=True):
+    urls = [t for t in tokens if "api.github.com" in t or "uploads.github.com" in t]
+    if not urls or not _http_escribe(tokens):
+        return
+    if any(comodin(u) or ruta_protegida(u) for u in urls):
+        bloquear("escritura en GitHub sobre main, prod o la administración del repo")
+
+
+def regla_security(tokens, literal=True):
+    accion = next((t for t in tokens if not t.startswith("-")), "")
+    if accion in ("dump-keychain", "export", "find-internet-password"):
+        bloquear("leer credenciales de gh del llavero")
+    if accion == "find-generic-password":
+        servicios = valores(tokens, ["-s"], ["--service"])
+        etiquetas = valores(tokens, ["-l"], ["--label"])
+        cuentas = valores(tokens, ["-a"], ["--account"])
+        if (
+            not servicios
+            or any(s.startswith("gh:") or "github.com" in s or comodin(s) for s in servicios)
+            or any("jaras97" in a for a in cuentas)
+            or any(e.startswith("gh:") or "github.com" in e for e in etiquetas)
+        ):
+            bloquear("leer credenciales de gh del llavero")
+
+
+def regla_infra(tokens, literal=True):
+    if (
+        any(t == "--prod" or t.startswith("--prod=") for t in tokens)
+        or any(v in ("prod", "production") for v in valores(tokens, ["-e"], ["--environment"]))
+        or any("production" in t.lower() or "produccion" in t.lower() for t in tokens)
+    ):
+        bloquear("comando de infraestructura contra prod")
+
+
+def regla_supabase(tokens, literal=True):
+    regla_infra(tokens)
+    pos = [limpiar(p) for p in posicionales(tokens, frozenset(), "ii")]
+    if pos[:1] == ["link"]:
+        bloquear("enlazar un proyecto alojado (solo CI)")
+    remoto = any(t in ("--remote", "--linked", "--db-url") or t.startswith("--db-url=") for t in tokens)
+    if remoto and (pos[:2] in (["db", "reset"], ["db", "push"]) or (pos[:1] == ["migration"] and pos[1:2] in (["up"], ["repair"], ["list"]))):
+        bloquear("base remota: las migraciones remotas solo las aplica migrate.yml (D-16)")
+
+
+def regla_entorno(seg):
+    """R7 vía configuración: no cambiar ni quitar GH_CONFIG_DIR/GIT_CONFIG_* ni limpiar el entorno (D-02a)."""
+    motivo = "cambiar la identidad de gh o git del agente (D-02a)"
+    for i, t in enumerate(seg):
+        if ASIGNACION.match(t) and VAR_PROTEGIDA.match(t.partition("=")[0]):
+            bloquear(motivo)
+        base = "" if ASIGNACION.match(t) else os.path.basename(t)
+        if base == "unset" and any(VAR_PROTEGIDA.match(x) for x in seg[i + 1 :]):
+            bloquear(motivo)
+        if base == "env":
+            args = seg[i + 1 :]
+            for j, a in enumerate(args):
+                if not a.startswith("-") and not ASIGNACION.match(a):
+                    break
+                nombre = None
+                if a in ("-i", "--ignore-environment", "-"):
+                    bloquear(motivo)
+                if re.fullmatch(r"-[A-Za-z]+", a) and "i" in a:
+                    bloquear(motivo)
+                if a in ("-u", "--unset"):
+                    nombre = args[j + 1] if j + 1 < len(args) else ""
+                elif a.startswith("--unset="):
+                    nombre = a.partition("=")[2]
+                elif a.startswith("-u") and not a.startswith("--"):
+                    nombre = a[2:]
+                if nombre is not None and VAR_PROTEGIDA.match(nombre):
+                    bloquear(motivo)
+
+
 REGLAS = {
     "gh": regla_gh,
     "git": regla_git,
     "git-credential-osxkeychain": bloquear_siempre_credencial,
+    "curl": regla_http,
+    "wget": regla_http,
+    "http": regla_http,
+    "https": regla_http,
+    "xh": regla_http,
+    "security": regla_security,
+    "vercel": regla_infra,
+    "railway": regla_infra,
+    "fly": regla_infra,
+    "flyctl": regla_infra,
+    "supabase": regla_supabase,
 }
 
 
 # ------------------------------------------------------------------------------------------------- análisis
 def analizar_segmento(seg, profundidad):
+    regla_entorno(seg)
     for token in seg:
         if re.search(r"[\s;|&(]", token):
             analizar(token, profundidad + 1)
