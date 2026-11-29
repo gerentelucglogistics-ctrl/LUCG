@@ -61,7 +61,9 @@ RUTAS_PROTEGIDAS = re.compile(
         (
         r"pulls/\d+/(merge|reviews)",
         r"actions/runs/\d+/(pending_deployments|rerun|rerun-failed-jobs|deployment_protection_rule|approve)",
-        r"actions/workflows/[^/]+/dispatches",
+        r"actions/workflows/[^/]+/(dispatches|enable|disable)",
+        r"actions/permissions",
+        r"/keys(/|$)",
         r"branches/main",
         r"git/refs",
         r"/merges",
@@ -221,6 +223,14 @@ def valores(tokens, cortos, largos):
                         salida.append(siguiente)
                 elif t.startswith(c):
                     salida.append(t[len(c) :].lstrip("="))
+                else:
+                    # Agrupado (-dB main, -be prod): letras sin valor antes de la del flag; el resto o el siguiente es el valor.
+                    m = re.match(r"^-([A-Za-z]+?)" + re.escape(c[1:]) + r"(.*)$", t)
+                    if m:
+                        if m.group(2):
+                            salida.append(m.group(2).lstrip("="))
+                        elif siguiente is not None:
+                            salida.append(siguiente)
     return [v.lower().replace("refs/heads/", "") for v in salida]
 
 
@@ -316,12 +326,32 @@ def _tiene_campos(tokens):
     return False
 
 
+def es_graphql(ruta):
+    """True si la ruta (cruda, decodificada o canónica, con o sin host) es el endpoint de GraphQL."""
+    return ruta.lower() == "graphql" or "graphql" in (variantes_ruta(ruta) or ())
+
+
+def _mutacion_peligrosa(texto, base_oculta):
+    return "mutation" in texto and (
+        any(w in texto for w in GRAPHQL_PELIGROSAS)
+        or (
+            ("createpullrequest" in texto or "updatepullrequest" in texto)
+            and "baserefname" in texto
+            and ("main" in texto or base_oculta)
+        )
+    )
+
+
+def _con_input(tokens):
+    return any(t == "--input" or t.startswith("--input=") for t in tokens)
+
+
 def regla_gh_api(tokens):
     texto = " ".join(tokens).lower().replace("{branch}", "main")
     modos = [posicionales(tokens, VALOR_GH, m)[1:] for m in ("i", "ii", "iii")]
     todas = [p for pos in modos for p in pos]
-    if "graphql" in todas:
-        if "--input" in tokens or any(t.startswith("--input=") for t in tokens):
+    if any(es_graphql(p) for p in todas):
+        if _con_input(tokens):
             bloquear("GraphQL con cuerpo que la guardia no ve")
         campos = valores(tokens, ["-f", "-F"], ["--field", "--raw-field"])
         if any(v.startswith("query=@") for v in campos) or any(re.search(r"(^|[=\s])query=@", t) for t in tokens):
@@ -331,14 +361,7 @@ def regla_gh_api(tokens):
         base_oculta = any(
             not v.startswith("query=") and (v.partition("=")[2].startswith("@") or comodin(v.partition("=")[2])) for v in campos
         )
-        if "mutation" in texto and (
-            any(w in texto for w in GRAPHQL_PELIGROSAS)
-            or (
-                ("createpullrequest" in texto or "updatepullrequest" in texto)
-                and "baserefname" in texto
-                and ("main" in texto or base_oculta)
-            )
-        ):
+        if _mutacion_peligrosa(texto, base_oculta):
             bloquear("mutación GraphQL de fusión, aprobación o protección")
         return
     metodos = _metodos(tokens)
@@ -355,7 +378,7 @@ def regla_gh_api(tokens):
     for p in todas:
         if ruta_protegida(p) or ruta_protegida(p.replace("{branch}", "main")):
             bloquear("escritura en GitHub sobre main, prod o la administración del repo")
-        if any(RUTA_PULLS.match(v) for v in variantes_ruta(p) or ()) and (_campos_base_main(tokens) or "--input" in tokens):
+        if any(RUTA_PULLS.match(v) for v in variantes_ruta(p) or ()) and (_campos_base_main(tokens) or _con_input(tokens)):
             bloquear("PR hacia main o cambio de base a main")
 
 
@@ -389,7 +412,7 @@ def _evaluar_gh(pos, tokens, literal):
     elif s == "pr":
         if a == "merge":
             bloquear("fusionar PR a mano (usa scripts/fusionar-dev.sh, que solo fusiona PRs del bot hacia dev)")
-        if a == "review" and any(t in ("--approve", "-a") or t.startswith("--approve=") for t in tokens):
+        if a == "review" and any(t.startswith("--approve") or _corto_con(t, "a") for t in tokens):
             bloquear("aprobar PRs")
         if a in ("create", "edit") and any(v == "main" or comodin(v) for v in valores(tokens, ["-B"], ["--base"])):
             bloquear("PR hacia main o cambio de base a main")
@@ -404,12 +427,17 @@ def _evaluar_gh(pos, tokens, literal):
     elif s == "auth":
         if a in ("token", "switch", "login", "refresh", "git-credential", "setup-git"):
             bloquear("leer o cambiar tokens de gh")
-        if a == "status" and any(t in ("--show-token", "-t") for t in tokens):
+        if a == "status" and any(t.startswith("--show-token") or _corto_con(t, "t") for t in tokens):
             bloquear("leer o cambiar tokens de gh")
     elif s == "alias" and a in ("set", "import"):
         bloquear("definir alias de gh")
     elif s == "repo" and a in ("edit", "rename", "delete", "archive", "unarchive"):
         bloquear("administrar el repositorio")
+
+
+def _corto_con(token, letra):
+    """True si token es un grupo de flags cortos (-a, -ab, -at) que incluye la letra."""
+    return bool(re.fullmatch(r"-[A-Za-z]+", token)) and letra in token[1:]
 
 
 def regla_gh(tokens, literal=True):
@@ -472,11 +500,13 @@ def _regla_git_push(resto):
     for ref in pos:
         if ref.startswith("+"):
             bloquear("git push forzado (refspec con +)")
-        destino = ref.rsplit(":", 1)[-1].replace("refs/heads/", "")
+        destino = re.sub(r"^(refs/)?heads/", "", ref.rsplit(":", 1)[-1])
         if destino in ("main", "dev"):
             bloquear("push a main o directo a dev (dev solo por PR con cierre-fase)")
         if comodin(ref):
             bloquear("git push con destino variable: escribe la rama literal")
+        if ":" not in ref and ref.upper() in ("HEAD", "@"):
+            bloquear("git push de HEAD sin destino: escribe la rama literal (src:dst o el nombre de la rama)")
 
 
 def _evaluar_git(configs, sub, resto, literal):
@@ -493,10 +523,14 @@ def _evaluar_git(configs, sub, resto, literal):
     if sub.startswith("credential"):
         bloquear("leer credenciales de git de jaras97 (R7)")
     elif sub == "config":
-        lectura = ("--get", "--get-all", "--get-regexp", "--list", "-l", "get", "list", "--get-urlmatch")
-        if not any(t in lectura for t in resto):
-            for t in resto:
-                if not t.startswith("-") and _clave_peligrosa(t, solo_url_remota=True):
+        pos = [t for t in resto if not t.startswith("-")]
+        lectura = any(t in ("--get", "--get-all", "--get-regexp", "--list", "-l", "--get-urlmatch") for t in resto) or pos[:1] in (
+            ["get"],
+            ["list"],
+        )
+        if not lectura:
+            for t in pos:
+                if _clave_peligrosa(t, solo_url_remota=True):
                     bloquear("configuración de git con alias, credenciales o push (R7)")
     elif sub == "push":
         _regla_git_push(resto)
@@ -553,8 +587,17 @@ def _urls_http(tokens):
     return urls
 
 
-def regla_http(tokens):
-    if not _http_escribe(tokens):
+def _escribe_httpie(tokens):
+    """httpie/xh mandan POST si hay cuerpo (stdin, --raw, < archivo) aunque no haya método ni items: sin GET explícito, escribe."""
+    return _http_escribe(tokens) or not any(t.upper() in ("GET", "HEAD", "OPTIONS") for t in tokens)
+
+
+def regla_httpie(tokens):
+    regla_http(tokens, _escribe_httpie(tokens))
+
+
+def regla_http(tokens, escribe=None):
+    if not (_http_escribe(tokens) if escribe is None else escribe):
         return
     if any(t.startswith("--expand-") for t in tokens) or any(v.startswith("@") for v in valores(tokens, [], ["--url"])):
         bloquear(URL_OCULTA)
@@ -565,9 +608,21 @@ def regla_http(tokens):
     destinos = _urls_http(tokens) + valores(tokens, [], ["--request-target", "--expand-request-target"])
     if any(comodin(d) or ruta_reescrita(d) or ruta_protegida(d) for d in destinos):
         bloquear("escritura en GitHub sobre main, prod o la administración del repo")
+    texto = " ".join(tokens).lower()
+    cuerpo_oculto = any(t.startswith("@") or "=@" in t or comodin(t) for t in tokens) or "<" in tokens or "-" in tokens
+    if any(es_graphql(d) for d in destinos) and (
+        _mutacion_peligrosa(texto, cuerpo_oculto) or ("mutation" not in texto and "query" not in texto)
+    ):
+        bloquear("mutación GraphQL de fusión, aprobación o protección (o con cuerpo que la guardia no ve)")
+    if any(RUTA_PULLS.match(v) for d in destinos for v in variantes_ruta(d) or ()) and (
+        "main" in texto or cuerpo_oculto
+    ):
+        bloquear("PR hacia main o cambio de base a main")
 
 
 def regla_security(tokens):
+    if any(t in ("-i", "--interactive") or _corto_con(t, "i") for t in tokens):
+        bloquear("security interactivo: la guardia no ve la acción")
     accion = next((t for t in tokens if not t.startswith("-")), "")
     if accion in ("dump-keychain", "export", "find-internet-password"):
         bloquear("leer credenciales de gh del llavero")
@@ -593,9 +648,17 @@ def regla_infra(tokens):
         bloquear("comando de infraestructura contra prod")
 
 
+def regla_vercel(tokens):
+    if [limpiar(p) for p in posicionales(tokens, frozenset(), "ii")][:1] in (["promote"], ["rollback"]):
+        bloquear("promover o revertir un despliegue de Vercel (afecta producción)")
+    regla_infra(tokens)
+
+
 def regla_supabase(tokens):
     regla_infra(tokens)
     pos = [limpiar(p) for p in posicionales(tokens, frozenset(), "ii")]
+    if pos[:2] == ["db", "push"] and "--local" not in tokens:
+        bloquear("supabase db push va al proyecto enlazado por defecto: usa --local (las remotas las aplica migrate.yml, D-16)")
     if pos[:1] == ["link"]:
         bloquear("enlazar un proyecto alojado (solo CI)")
     remoto = any(t in ("--remote", "--linked", "--db-url") or t.startswith("--db-url=") for t in tokens)
@@ -638,11 +701,15 @@ REGLAS = {
     "git-credential-osxkeychain": bloquear_siempre_credencial,
     "curl": regla_http,
     "wget": regla_http,
-    "http": regla_http,
-    "https": regla_http,
-    "xh": regla_http,
+    "http": regla_httpie,
+    "https": regla_httpie,
+    "xh": regla_httpie,
+    "xhs": regla_httpie,
     "security": regla_security,
-    "vercel": regla_infra,
+    "dump-keychain": bloquear_siempre_credencial,
+    "find-internet-password": bloquear_siempre_credencial,
+    "find-generic-password": lambda resto: regla_security(["find-generic-password", *resto]),
+    "vercel": regla_vercel,
     "railway": regla_infra,
     "fly": regla_infra,
     "flyctl": regla_infra,
