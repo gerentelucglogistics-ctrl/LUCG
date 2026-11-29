@@ -13,21 +13,11 @@ from imile_comun import (
     seudonimo_digitos,
     seudonimo_uuid,
 )
-from openpyxl import Workbook
+
+from tests.scripts.conftest import guardar
 
 CLAVE = b"x" * 32
 OTRA = b"y" * 32
-
-
-def _libro(ruta: Path, filas: list[list[object]], titulo: str = "sheet1") -> Path:
-    wb = Workbook()
-    ws = wb.active
-    assert ws is not None
-    ws.title = titulo
-    for fila in filas:
-        ws.append(fila)
-    wb.save(ruta)
-    return ruta
 
 
 def test_normalizar_regla_5() -> None:
@@ -105,11 +95,11 @@ def test_desplazar_coordenadas_distintas_desplazamientos_distintos() -> None:
 
 def test_hash_contenido_estable_y_sensible_al_tipo(tmp_path: Path) -> None:
     filas: list[list[object]] = [["a", "b"], [1, datetime(2026, 1, 2, 3, 4, 5)]]
-    h1 = hash_contenido(_libro(tmp_path / "1.xlsx", filas))
-    h2 = hash_contenido(_libro(tmp_path / "2.xlsx", filas))
+    h1 = hash_contenido(guardar(tmp_path / "1.xlsx", "sheet1", filas))
+    h2 = hash_contenido(guardar(tmp_path / "2.xlsx", "sheet1", filas))
     assert h1 == h2
     cambiado: list[list[object]] = [["a", "b"], ["1", datetime(2026, 1, 2, 3, 4, 5)]]
-    assert hash_contenido(_libro(tmp_path / "3.xlsx", cambiado)) != h1
+    assert hash_contenido(guardar(tmp_path / "3.xlsx", "sheet1", cambiado)) != h1
 
 
 def test_dentro_del_repo(tmp_path: Path) -> None:

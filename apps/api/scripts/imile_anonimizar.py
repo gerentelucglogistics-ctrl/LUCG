@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import csv
 import secrets
-import sys
+from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
@@ -28,9 +28,13 @@ from typing import Any
 
 from imile_comun import (
     CREADOR,
+    Fallo,
+    aviso,
     dentro_del_repo,
     desplazar,
+    ejecutar,
     hash_contenido,
+    hojas,
     normalizar,
     seudonimo_digitos,
     seudonimo_uuid,
@@ -75,14 +79,6 @@ COLUMNAS_FECHA = ("Delivered time", "Scan Time")
 MIN_NOMBRE = 4
 RAIZ_API = Path(__file__).resolve().parents[1]
 DIR_FIXTURES = RAIZ_API / "tests" / "fixtures" / "imile"
-
-
-class Fallo(Exception):
-    """Fallo cerrado: el mensaje nunca incluye valores de celdas."""
-
-
-def aviso(mensaje: str) -> None:
-    print(f"imile: {mensaje}", file=sys.stderr)
 
 
 def salida_permitida(ruta: Path) -> bool:
@@ -165,6 +161,7 @@ class Contexto:
         self.variantes: dict[str, list[str]] = {}
         self.inversos: dict[tuple[str, str], Any] = {}
         self.nombres: set[str] = set()
+        self.por_espacio = Counter(e for e, _ in alias)
 
     def _registrar(self, espacio: str, reemplazo: str, origen: Any) -> None:
         previo = self.inversos.setdefault((espacio, normalizar(reemplazo)), origen)
@@ -174,8 +171,8 @@ class Contexto:
     def _alias_secuencial(self, espacio: str, prefijo: str, ancho: int, norm: str) -> str:
         clave = (espacio, norm)
         if clave not in self.alias:
-            n = sum(1 for e, _ in self.alias if e == espacio) + 1
-            self.alias[clave] = f"{prefijo} {n:0{ancho}d}"
+            self.por_espacio[espacio] += 1
+            self.alias[clave] = f"{prefijo} {self.por_espacio[espacio]:0{ancho}d}"
         return self.alias[clave]
 
     def persona(self, columna: str, valor: object) -> object:
@@ -337,19 +334,18 @@ def _verificar(args: argparse.Namespace) -> int:
     }
     total = 0
     for ruta in args.archivos:
-        wb = load_workbook(ruta, read_only=True, data_only=True)
         cache: dict[str, bool] = {}
         coincidencias = 0
-        for ws in wb.worksheets:
-            for fila in ws.iter_rows(values_only=True):
-                for v in fila:
-                    if v is None:
-                        continue
-                    texto = normalizar(str(v))
-                    if texto not in cache:
-                        cache[texto] = any(n in texto for n in nombres)
-                    coincidencias += cache[texto]
-        wb.close()
+        with hojas(ruta) as libro:
+            for _titulo, cab, filas in libro:
+                for fila in (cab, *filas):
+                    for v in fila:
+                        if v is None:
+                            continue
+                        texto = normalizar(str(v))
+                        if texto not in cache:
+                            cache[texto] = any(n in texto for n in nombres)
+                        coincidencias += cache[texto]
         print(f"imile: {Path(ruta).name}: {coincidencias} celdas con valores de nombres.txt")
         total += coincidencias
     return 1 if total else 0
@@ -382,7 +378,8 @@ def main(argv: list[str] | None = None) -> int:
         args = p.parse_args(argv)
     except SystemExit:
         return 2
-    try:
+
+    def accion() -> int:
         if args.generar_clave:
             return _generar_clave(args.generar_clave) if not args.archivos else 2
         if args.verificar:
@@ -391,12 +388,8 @@ def main(argv: list[str] | None = None) -> int:
             aviso("uso: ver el docstring del módulo")
             return 2
         return _anonimizar(args)
-    except Fallo as e:
-        aviso(f"fallo cerrado: {e}")
-        return 1
-    except (OSError, KeyError, ValueError) as e:
-        aviso(f"fallo cerrado: {type(e).__name__}")
-        return 1
+
+    return ejecutar(accion)
 
 
 if __name__ == "__main__":

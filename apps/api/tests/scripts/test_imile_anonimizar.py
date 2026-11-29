@@ -7,7 +7,9 @@ from pathlib import Path
 import imile_anonimizar as an
 import pytest
 from imile_comun import CREADOR, hash_contenido, normalizar
-from openpyxl import Workbook, load_workbook
+from openpyxl import load_workbook
+
+from tests.scripts.conftest import guardar
 
 CLAVE = b"x" * 32
 OTRA = b"y" * 32
@@ -42,17 +44,6 @@ CAB_ENTREGAS = [
 GUIAS = [1234567890123 + i for i in range(5)]
 
 
-def _guardar(ruta: Path, titulo: str, filas: list[list[object]]) -> Path:
-    wb = Workbook()
-    ws = wb.active
-    assert ws is not None
-    ws.title = titulo
-    for fila in filas:
-        ws.append(fila)
-    wb.save(ruta)
-    return ruta
-
-
 def _llegada(ruta: Path) -> Path:
     filas: list[list[object]] = [CAB_LLEGADA]
     for i, g in enumerate(GUIAS):
@@ -69,7 +60,7 @@ def _llegada(ruta: Path) -> Path:
                 "Persona Ficticia Uno" if i % 2 == 0 else None,
             ]
         )
-    return _guardar(ruta, "sheet1", filas)
+    return guardar(ruta, "sheet1", filas)
 
 
 def _entregas(ruta: Path, da: tuple[str, str] = ("Jhon Perez", "jhon  perez")) -> Path:
@@ -94,7 +85,7 @@ def _entregas(ruta: Path, da: tuple[str, str] = ("Jhon Perez", "jhon  perez")) -
                 "APP",
             ]
         )
-    return _guardar(ruta, "Delivered", filas)
+    return guardar(ruta, "Delivered", filas)
 
 
 def _correr(
@@ -146,7 +137,7 @@ def test_misma_guia_entre_archivos_e_inyectiva(tmp_path: Path) -> None:
 
 
 def test_cabecera_desconocida_falla_cerrado(tmp_path: Path) -> None:
-    orig = _guardar(tmp_path / "x.xlsx", "sheet1", [[*CAB_LLEGADA, "Columna Nueva"], ["a"] * 10])
+    orig = guardar(tmp_path / "x.xlsx", "sheet1", [[*CAB_LLEGADA, "Columna Nueva"], ["a"] * 10])
     salida = tmp_path / "salida.xlsx"
     assert _correr(tmp_path, orig, salida) == 1
     assert not salida.exists()
@@ -216,7 +207,7 @@ def test_conserva_vacios_centinelas_horas_y_tipos(tmp_path: Path) -> None:
 
 def test_columna_vaciar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(an, "COLUMNAS_VACIAR", {"Consignee Phone"})
-    orig = _guardar(
+    orig = guardar(
         tmp_path / "x.xlsx",
         "Delivered",
         [

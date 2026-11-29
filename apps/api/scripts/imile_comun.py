@@ -10,9 +10,13 @@ import hashlib
 import hmac
 import re
 import subprocess
+import sys
 import unicodedata
 import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from openpyxl import load_workbook
 
@@ -97,3 +101,37 @@ def dentro_del_repo(ruta: Path) -> bool:
         cwd=Path(__file__).resolve().parent,
     ).stdout.strip()
     return Path(ruta).resolve().is_relative_to(Path(raiz).resolve())
+
+
+class Fallo(Exception):
+    """Fallo cerrado: el mensaje nunca incluye valores de celdas."""
+
+
+def aviso(mensaje: str) -> None:
+    print(f"imile: {mensaje}", file=sys.stderr)
+
+
+def ejecutar(fn: Callable[[], int]) -> int:
+    """Corre la acción de una herramienta: un fallo cerrado devuelve 1 sin valores de celdas."""
+    try:
+        return fn()
+    except Fallo as e:
+        aviso(f"fallo cerrado: {e}")
+        return 1
+    except (OSError, KeyError, ValueError) as e:
+        aviso(f"fallo cerrado: {type(e).__name__}")
+        return 1
+
+
+@contextmanager
+def hojas(ruta: str | Path) -> Iterator[list[tuple[str, list[str], Iterator[tuple[Any, ...]]]]]:
+    """Abre el libro de solo lectura y entrega (título, cabecera, filas) de cada hoja; lo cierra al salir."""
+    wb = load_workbook(ruta, read_only=True, data_only=True)
+    try:
+        yield [
+            (ws.title, [str(v) if v is not None else "" for v in next(filas, ())], filas)
+            for ws in wb.worksheets
+            for filas in [ws.iter_rows(values_only=True)]
+        ]
+    finally:
+        wb.close()

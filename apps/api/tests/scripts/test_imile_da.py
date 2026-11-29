@@ -5,21 +5,11 @@ from pathlib import Path
 
 import imile_da as da
 import pytest
-from openpyxl import Workbook
+
+from tests.scripts.conftest import guardar
 
 CAB_LLEGADA = ["Scan Time", "Waybill Number", "Scan Type", "Operator"]
 CAB_ENTREGAS = ["Waybill No.", "Delivered time", "DA", "Signer Relationship", "Data source", "Consignee"]
-
-
-def _guardar(ruta: Path, titulo: str, filas: list[list[object]]) -> Path:
-    wb = Workbook()
-    ws = wb.active
-    assert ws is not None
-    ws.title = titulo
-    for fila in filas:
-        ws.append(fila)
-    wb.save(ruta)
-    return ruta
 
 
 def _entregas(ruta: Path) -> Path:
@@ -36,11 +26,11 @@ def _entregas(ruta: Path) -> Path:
                 "Persona Ficticia",
             ]
         )
-    return _guardar(ruta, "Delivered", filas)
+    return guardar(ruta, "Delivered", filas)
 
 
 def test_cabeceras_reconoce_y_cuenta_etiquetas(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    ll = _guardar(
+    ll = guardar(
         tmp_path / "ll.xlsx", "sheet1", [CAB_LLEGADA, ["2026-03-01", "88800", "Arrive", "Persona Ficticia"]]
     )
     en = _entregas(tmp_path / "en.xlsx")

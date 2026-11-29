@@ -17,24 +17,23 @@ from __future__ import annotations
 
 import argparse
 import csv
-import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
-from imile_comun import CABECERAS_ENTREGAS, CABECERAS_LLEGADA, dentro_del_repo, normalizar
-from openpyxl import load_workbook
+from imile_comun import (
+    CABECERAS_ENTREGAS,
+    CABECERAS_LLEGADA,
+    Fallo,
+    aviso,
+    dentro_del_repo,
+    ejecutar,
+    hojas,
+    normalizar,
+)
 
 CABECERA_CSV = "da_normalizado,variantes,filas,repartidor,distancia,confirmado"
 MAX_DISTANCIA = 2
 ETIQUETAS = ("Signer Relationship", "Data source")
-
-
-class Fallo(Exception):
-    """Fallo cerrado: el mensaje nunca incluye valores de celdas."""
-
-
-def aviso(mensaje: str) -> None:
-    print(f"imile: {mensaje}", file=sys.stderr)
 
 
 def distancia(a: str, b: str) -> int:
@@ -58,46 +57,43 @@ def tipo_de_archivo(cabeceras: set[str]) -> str:
 
 def _cabeceras(archivos: list[str]) -> int:
     for ruta in archivos:
-        wb = load_workbook(ruta, read_only=True, data_only=True)
-        for ws in wb.worksheets:
-            filas = ws.iter_rows(values_only=True)
-            cab = [str(v) if v is not None else "" for v in next(filas, ())]
-            cuerpo = list(filas)
-            print(
-                f"imile: {Path(ruta).name} hoja {ws.title!r}: {len(cab)} columnas, "
-                f"{tipo_de_archivo(set(cab))}"
-            )
-            print(f"imile:   cabeceras: {' | '.join(cab)}")
-            for etiqueta in ETIQUETAS:
-                if etiqueta in cab:
-                    k = cab.index(etiqueta)
-                    cuenta = Counter(str(f[k]) for f in cuerpo if len(f) > k and f[k] is not None)
-                    detalle = ", ".join(f"{v}: {n}" for v, n in sorted(cuenta.items()))
-                    print(f"imile:   {etiqueta}: {detalle}")
-        wb.close()
+        with hojas(ruta) as libro:
+            for titulo, cab, filas in libro:
+                cuerpo = list(filas)
+                print(
+                    f"imile: {Path(ruta).name} hoja {titulo!r}: {len(cab)} columnas, "
+                    f"{tipo_de_archivo(set(cab))}"
+                )
+                print(f"imile:   cabeceras: {' | '.join(cab)}")
+                for etiqueta in ETIQUETAS:
+                    if etiqueta in cab:
+                        k = cab.index(etiqueta)
+                        cuenta = Counter(str(f[k]) for f in cuerpo if len(f) > k and f[k] is not None)
+                        detalle = ", ".join(f"{v}: {n}" for v, n in sorted(cuenta.items()))
+                        print(f"imile:   {etiqueta}: {detalle}")
     return 0
 
 
 def _das(archivos: list[str]) -> dict[str, tuple[set[str], int]]:
     """DA normalizado -> (variantes crudas, filas)."""
-    das: dict[str, tuple[set[str], int]] = {}
+    variantes: defaultdict[str, set[str]] = defaultdict(set)
+    filas_por_da: Counter[str] = Counter()
     for ruta in archivos:
-        wb = load_workbook(ruta, read_only=True, data_only=True)
-        for ws in wb.worksheets:
-            filas = ws.iter_rows(values_only=True)
-            cab = [str(v) if v is not None else "" for v in next(filas, ())]
-            if "DA" not in cab:
-                continue
-            k = cab.index("DA")
-            for f in filas:
-                if len(f) <= k or f[k] is None or not normalizar(str(f[k])):
+        with hojas(ruta) as libro:
+            for _titulo, cab, filas in libro:
+                if "DA" not in cab:
                     continue
-                crudo = str(f[k])
-                variantes, n = das.get(normalizar(crudo), (set(), 0))
-                variantes.add(crudo)
-                das[normalizar(crudo)] = (variantes, n + 1)
-        wb.close()
-    return das
+                k = cab.index("DA")
+                for f in filas:
+                    if len(f) <= k or f[k] is None:
+                        continue
+                    crudo = str(f[k])
+                    norm = normalizar(crudo)
+                    if not norm:
+                        continue
+                    variantes[norm].add(crudo)
+                    filas_por_da[norm] += 1
+    return {norm: (v, filas_por_da[norm]) for norm, v in variantes.items()}
 
 
 def _cruce(args: argparse.Namespace) -> int:
@@ -138,19 +134,16 @@ def main(argv: list[str] | None = None) -> int:
         args = p.parse_args(argv)
     except SystemExit:
         return 2
-    try:
+
+    def accion() -> int:
         if args.cabeceras and args.archivos and not args.repartidores:
             return _cabeceras(args.archivos)
         if args.repartidores and args.salida and args.archivos and not args.cabeceras:
             return _cruce(args)
         aviso("uso: ver el docstring del módulo")
         return 2
-    except Fallo as e:
-        aviso(f"fallo cerrado: {e}")
-        return 1
-    except (OSError, KeyError, ValueError) as e:
-        aviso(f"fallo cerrado: {type(e).__name__}")
-        return 1
+
+    return ejecutar(accion)
 
 
 if __name__ == "__main__":
