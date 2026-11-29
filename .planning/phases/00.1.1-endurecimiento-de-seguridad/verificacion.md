@@ -48,5 +48,5 @@ La comprobación `dev: sin strict` con token admin dio OK el 2026-11-28 (00.1.1-
 | Criterio | Evidencia |
 |----------|-----------|
 | Criterio 1: `/gsd:secure-phase 0.1` → `threats_open: 0` | Re-auditado el 2026-11-29 tras la guardia normalizada con rutas decodificadas (00.1.1-13 y 00.1.1-15, más /simplify 08c8965 y /code-review 2c20ed3; 488 casos), `gsd-security-auditor` (ASVS 1), veredicto SECURED: 48 encontradas / 48 cerradas / 0 abiertas (sección `## Security Audit 2026-11-29 (00.1.1-16)` de `.planning/phases/00.1-arranque-t-cnico/00.1-SECURITY.md`). Historial: 2026-11-28 SECURED (48/48/0); 2026-11-29 OPEN_THREATS (48/46/2, T-0.1-40 y T-0.1-44 por rutas con percent-encoding, plan 00.1.1-14). |
-| Guardia normalizada: regresión en CI | pendiente (paso 4) |
-| Guardia normalizada: Despliegue a dev | pendiente (paso 4) |
+| Guardia normalizada: regresión en CI | 2026-11-29, PR https://github.com/gerentelucglogistics-ctrl/LUCG/pull/14 (fusionado por lucglogisticsbot con scripts/fusionar-dev.sh): job `guardia` success https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46291288120/job/141435253081 (488 casos y deny_check.py). |
+| Guardia normalizada: Despliegue a dev | 2026-11-29, commit de fusión `6a4820e`: run success https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46292620089 (migraciones, apps, api, sentry y e2e en dev). cierre-fase.sh salió 0 con el deny nuevo de settings.json. |

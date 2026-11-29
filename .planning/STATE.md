@@ -6,7 +6,7 @@ current_phase: 00.1.1
 current_phase_name: endurecimiento-de-seguridad
 current_plan: 16
 status: executing
-stopped_at: "00.1.1-16: re-auditoría de 0.1 SECURED (threats_open: 0, 488 casos); cierre a dev con cierre-fase en curso"
+stopped_at: "00.1.1-16: SECURED y PR #14 en dev (Despliegue a dev success); falta el PR de evidencia"
 last_updated: "2026-11-29T17:25:22.722Z"
 last_activity: 2026-11-29
 progress:
@@ -49,7 +49,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Es
 
 ## Última verificación en dev
 
-2026-11-28, fase 0.1.1: dev (`a00c0d2`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46178560081) y prod (`8e0b133`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46180939332, una aprobación de jaras97) verificados; evidencia en `.planning/phases/00.1.1-endurecimiento-de-seguridad/verificacion.md`.
+2026-11-29, fase 0.1.1 (guardia normalizada): dev (`6a4820e`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46292620089, PR #14 fusionado por el bot) verificado; evidencia en `.planning/phases/00.1.1-endurecimiento-de-seguridad/verificacion.md`. Prod sigue en `8e0b133` (2026-11-28).
 
 ## Próximo paso
 
