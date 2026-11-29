@@ -136,7 +136,7 @@ Plans:
 - [x] 00.1.1-10-PLAN.md — [humano] Cierre a dev por el bot con evidencia; el desarrollador fusiona dev→main
 - [x] 00.1.1-11-PLAN.md — [humano] Bot sin poder de aprobar, aprobación única de prod, evidencia de C-3
 - [x] 00.1.1-12-PLAN.md — [sesión principal] /gsd:secure-phase 0.1 → threats_open: 0; PR de evidencia fusionado por el bot (re-auditoría en el plan 14)
-- [ ] 00.1.1-13-PLAN.md — [brechas] Guardia normalizada en Python (shlex, flags globales, multilínea, llavero de jaras97, falla cerrada) con regresión ampliada
+- [x] 00.1.1-13-PLAN.md — [brechas] Guardia normalizada en Python (shlex, flags globales, multilínea, llavero de jaras97, falla cerrada) con regresión ampliada
 - [ ] 00.1.1-14-PLAN.md — [brechas] SECURITY/ADR-009 con la guardia normalizada, re-auditoría /gsd:secure-phase 0.1 [sesión principal] y PR a dev fusionado por el bot
 
 ### Phase 0.2: Dominio
