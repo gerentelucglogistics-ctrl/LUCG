@@ -2,12 +2,12 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 0.2
+current_phase: 00.2
 current_phase_name: dominio
-current_plan: Not started
+current_plan: 1
 status: executing
 stopped_at: Phase 0.2 context gathered
-last_updated: "2026-11-29T19:48:41.247Z"
+last_updated: "2026-11-29T21:07:48.770Z"
 last_activity: 2026-11-29
 progress:
   total_phases: 36
@@ -63,19 +63,19 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Es
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 00.1.1 — endurecimiento-de-seguridad
+**Current focus:** Phase 00.2 — dominio
 
 ## Current Position
 
-Phase: 00.1.1 (endurecimiento-de-seguridad) — EXECUTING
-Plan: 16 of 16
-**Current Phase:** 0.2
+Phase: 00.2 (dominio) — EXECUTING
+Plan: 1 of 11
+**Current Phase:** 00.2
 **Current Phase Name:** dominio
-**Current Plan:** Not started
+**Current Plan:** 1
 **Total Plans in Phase:** 11
-**Status:** Ready to execute
+**Status:** Executing Phase 00.2
 **Last Activity:** 2026-11-29
-**Last Activity Description:** Phase 0.2 planning complete — 11 plans ready
+**Last Activity Description:** Phase 00.2 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
