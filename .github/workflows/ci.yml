@@ -63,7 +63,7 @@ jobs:
       - run: pnpm lint && pnpm typecheck && pnpm test && pnpm build
 
   guardia:
-    # Check requerido de dev (D-07): pruebas de la guardia, la compuerta, fusionar-dev, registro cerrado y artefactos. Sin secretos.
+    # Check requerido de dev (D-07): pruebas de la guardia, la compuerta, fusionar-dev, registro cerrado, artefactos, coherencia del dominio y glosario. Sin secretos.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -75,6 +75,8 @@ jobs:
         run: |
           bash scripts/tests/guardia.test.sh
           python3 -I scripts/tests/deny_check.py
+          python3 -I scripts/tests/dominio_check.py
+          python3 -I scripts/glosario.py --check
           COMPUERTA_REQUIERE_REAL=1 bash scripts/tests/compuerta.test.sh
           bash scripts/tests/fusionar-dev.test.sh
           bash scripts/tests/registro-cerrado.test.sh
