@@ -6,7 +6,7 @@ current_phase: 00.1.1
 current_phase_name: endurecimiento-de-seguridad
 current_plan: 16
 status: executing
-stopped_at: "00.1.1-15 completo (guardia: OK 439 casos, deny_check OK); sigue 00.1.1-16 (simplify, code-review, secure-phase 0.1 y cierre a dev)"
+stopped_at: "00.1.1-16: re-auditoría de 0.1 SECURED (threats_open: 0, 488 casos); cierre a dev con cierre-fase en curso"
 last_updated: "2026-11-29T17:25:22.722Z"
 last_activity: 2026-11-29
 progress:
@@ -53,7 +53,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Es
 
 ## Próximo paso
 
-2026-11-29: plan 00.1.1-13 (guardia normalizada, 313 casos) hecho; el plan 00.1.1-14 quedó parcial (re-auditoría de 0.1 con OPEN_THREATS 48/46/2: T-0.1-40 y T-0.1-44 abiertas por rutas con percent-encoding; ver `## Security Audit 2026-11-29` en `00.1-SECURITY.md`) y su Task 3 la reemplaza el plan 16. Cierre de brechas planeado con `/gsd:plan-phase 0.1.1 --gaps`: plan 15 (rutas de la API decodificadas y canónicas, sin reescrituras del cliente: globbing y `--request-target`/`--expand-*`/`--variable`/`-K` de curl, `{branch}` de gh, flags cortos agrupados `-sd`/`-sT`/`-sK` como escritura; deny de `settings.json` con las rutas de D-06 y `deny_check.py` en CI) y plan 16 (/simplify, /code-review, `/gsd:secure-phase 0.1` desde la sesión principal y cierre a dev por el bot). Nada se llevó a dev todavía. Siguiente: `/clear` y `/gsd:execute-phase 0.1.1 --gaps-only`; después, verificación de la fase 0.1.1, `/clear` y `/gsd:discuss-phase` de la fase 0.2. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review (secretos de menos de 8 caracteres en la compuerta; `migrate.yml` con entorno=prod invisible a la auditoría; un alias de rama puede servir otro commit); automatizar el PR dev→main.
+2026-11-29: planes 00.1.1-13 a 00.1.1-16 hechos. Guardia con rutas decodificadas y canónicas (488 casos, Python 3.13 y 3.9), deny de D-06 con `deny_check.py` en CI, /simplify y /code-review aplicados, y `/gsd:secure-phase 0.1` SECURED (threats_open: 0). Siguiente: re-verificación de la fase 0.1.1 (`/gsd:verify-work 0.1.1` o el verificador de execute-phase); después `/clear` y `/gsd:discuss-phase` de la fase 0.2. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review (secretos de menos de 8 caracteres en la compuerta; `migrate.yml` con entorno=prod invisible a la auditoría; un alias de rama puede servir otro commit); automatizar el PR dev→main.
 
 <!-- Campos agregados al adoptar GSD (2026-11-26). Las herramientas de GSD leen y escriben estos campos; lo de arriba
      sigue siendo el resumen para personas. -->
