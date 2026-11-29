@@ -21,7 +21,7 @@ progress:
 
 ## Dónde vamos
 
-Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Estado: pendiente
+Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07); faltan entrevistas, Excel IMILE y firma (planes 08-11)
 
 ## Decisiones vigentes
 
@@ -53,7 +53,11 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Es
 
 ## Próximo paso
 
-2026-11-29: planes 00.1.1-13 a 00.1.1-16 hechos. Guardia con rutas decodificadas y canónicas (488 casos, Python 3.13 y 3.9), deny de D-06 con `deny_check.py` en CI, /simplify y /code-review aplicados, y `/gsd:secure-phase 0.1` SECURED (threats_open: 0). Siguiente: re-verificación de la fase 0.1.1 (`/gsd:verify-work 0.1.1` o el verificador de execute-phase); después `/clear` y `/gsd:discuss-phase` de la fase 0.2. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review (secretos de menos de 8 caracteres en la compuerta; `migrate.yml` con entorno=prod invisible a la auditoría; un alias de rama puede servir otro commit); automatizar el PR dev→main.
+2026-11-29: fase 0.2, planes 01-07 hechos (borrador de dominio, catálogos, reglas IMILE, cuestionarios, seed, herramientas de anonimización, acta y `dominio_check` en CI); /simplify y /code-review aplicados. Siguiente, trabajo del desarrollador con LUCG:
+(a) entrevistar a LUCG con `docs/dominio/entrevistas/` (guía y cuatro cuestionarios por área);
+(b) dejar los Excel reales de IMILE (llegada, entregas del mes, entregas del día) y la lista de repartidores con su nombre exacto en IMILE en la carpeta privada fuera del repo (plan 08);
+(c) traer las respuestas sin datos personales ni montos (plan 10).
+La fase sigue abierta hasta la firma del acta por gerencia (plan 11) y puede ocupar varias sesiones; cada una retoma desde este STATE.md con `/gsd:execute-phase 0.2`. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
 
 <!-- Campos agregados al adoptar GSD (2026-11-26). Las herramientas de GSD leen y escriben estos campos; lo de arriba
      sigue siendo el resumen para personas. -->
