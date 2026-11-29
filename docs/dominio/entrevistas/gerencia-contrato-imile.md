@@ -10,7 +10,7 @@ privada; de él salen multas, valor por perdido, plazo, intentos y qué exportac
 devoluciones).
 **Propuesta por defecto:** El desarrollador lo recibe y lo guarda en la carpeta privada; al agente solo llegan las
 decisiones (tipo de multa, plazo, intentos) sin montos.
-**Decide:** reglas-imile.md#fuentes
+**Decide:** reglas-imile.md#contrato-imile
 **Respuesta:**
 
 ### G-02 — Plazo de entrega
@@ -26,7 +26,7 @@ decisiones (tipo de multa, plazo, intentos) sin montos.
 **Pregunta:** ¿La multa es fija por envío vencido, fija por día de retraso o un porcentaje del flete? (solo el
 tipo; el valor va a la carpeta privada).
 **Propuesta por defecto:** FIJO_POR_ENVIO.
-**Decide:** reglas-imile.md#multas
+**Decide:** reglas-imile.md#multa
 **Respuesta:**
 
 ### G-04 — Perdidos
@@ -50,7 +50,7 @@ hasta que gerencia dé el número.
 **Pregunta:** ¿IMILE puede exportar salida a ruta, fallidos y devoluciones? ¿Llegan por correo automático o por API?
 **Propuesta por defecto:** Solo llegada y entregas por Excel manual (lo que ya se sabe); salida a ruta, fallidos y
 devoluciones se anotan como riesgo abierto.
-**Decide:** riesgos-abiertos.md#exportaciones-imile
+**Decide:** riesgos-abiertos.md
 **Respuesta:**
 
 ### G-07 — Novedad y plazo
@@ -65,14 +65,14 @@ devoluciones se anotan como riesgo abierto.
 **Pregunta:** Revisar la columna «nombre» de estados.md, en especial los 8 estados propuestos. ¿Los nombres son los
 que usan en la operación?
 **Propuesta por defecto:** Se conservan los nombres del borrador.
-**Decide:** estados.md#nombres
+**Decide:** estados.md
 **Respuesta:**
 
 ### G-09 — Hito por estado
 
 **Pregunta:** Confirmar en qué hito del proyecto se usa cada estado.
 **Propuesta por defecto:** El hito que figura en la columna «hito» del borrador.
-**Decide:** estados.md#hito-por-estado
+**Decide:** estados.md
 **Respuesta:**
 
 ### G-10 — Panel
@@ -86,21 +86,21 @@ que usan en la operación?
 
 **Pregunta:** ¿Se cambia el término «debido al cliente» por «debido al remitente»?
 **Propuesta por defecto:** Sí, «Debido al remitente», para no confundir con el destinatario.
-**Decide:** catalogos.md#origen-de-novedad
+**Decide:** catalogos.md#causas_novedad
 **Respuesta:**
 
 ### G-12 — Recogida de una guía ya creada y viaje troncal
 
 **Pregunta:** ¿Qué pasa cuando se recoge una guía que ya existe y cuando el envío hace un viaje troncal entre sedes?
 **Propuesta por defecto:** Los casos del borrador de transiciones.md, sin estados nuevos.
-**Decide:** transiciones.md#recogida-y-troncal
+**Decide:** transiciones.md
 **Respuesta:**
 
 ### G-13 — Entrega a otra transportadora fuera de cobertura
 
 **Pregunta:** ¿Entregan envíos a otra transportadora cuando el destino queda fuera de cobertura? ¿Cómo se cierra?
 **Propuesta por defecto:** Se cierra como entregado a tercero con el evento y la guía de la otra transportadora.
-**Decide:** transiciones.md#fuera-de-cobertura
+**Decide:** transiciones.md
 **Respuesta:**
 
 ### G-14 — Casos de borde del conector
@@ -122,7 +122,7 @@ registra como `CORRECCION`, el reingreso reabre el envío.
 
 **Pregunta:** ¿Se confirma el orden: IMILE primero, portal de cuentas en H5 y finanzas en H6?
 **Propuesta por defecto:** Sí, ese orden (pregunta abierta de STATE.md).
-**Decide:** riesgos-abiertos.md#orden-del-proyecto
+**Decide:** riesgos-abiertos.md
 **Respuesta:**
 
 ### G-17 — Firma del acta
@@ -130,5 +130,5 @@ registra como `CORRECCION`, el reingreso reabre el envío.
 **Pregunta:** ¿Quién firma por LUCG y en qué forma (manuscrita escaneada o firma digital)? Nombre y cargo van solo
 en el PDF privado.
 **Propuesta por defecto:** El gerente firma, manuscrita y escaneada.
-**Decide:** especificacion-migracion-1.1.md#acta
+**Decide:** especificacion-migracion-1.1.md
 **Respuesta:**
