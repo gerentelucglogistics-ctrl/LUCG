@@ -28,6 +28,7 @@ insert into app.zonas (municipio_codigo, codigo, nombre) values
  ('05837','TURBO','Turbo')
 on conflict (codigo) do nothing;
 
+-- Los nombres cambiaron en la fase 0.2: se actualizan sobre una base sembrada antes (seed solo local)
 insert into app.causas_novedad (codigo, nombre, origen) values
  ('AUSENTE','Destinatario ausente','DESTINATARIO'),
  ('NO_CONTACTABLE','No contactable','DESTINATARIO'),
@@ -38,7 +39,7 @@ insert into app.causas_novedad (codigo, nombre, origen) values
  ('DANO','Bulto dañado','LUCG'),
  ('REPROGRAMADO_DESTINATARIO','Reprogramado por el destinatario','DESTINATARIO'),
  ('OTRO','Otras novedades','OTRO')
-on conflict (codigo) do nothing;
+on conflict (codigo) do update set nombre = excluded.nombre;
 
 insert into app.tipos_receptor (codigo, nombre) values
  ('DESTINATARIO','Destinatario'),('FAMILIAR','Familiar'),('HIJO','Hijo o hija'),('PADRE','Padre o madre'),
@@ -50,7 +51,7 @@ insert into app.conceptos_cargo (codigo, nombre, sentido) values
  ('ENTREGA','Envío entregado','COBRO'),('INTENTO','Intento fallido','COBRO'),('DEVOLUCION','Devolución gestionada','COBRO'),
  ('MULTA_RETRASO','Multa por retraso','PAGO'),('PERDIDO','Envío perdido','PAGO'),
  ('PAGO_ENTREGA','Pago al repartidor por entrega','PAGO'),('DESCUENTO_FALTANTE','Descuento por faltante','COBRO')
-on conflict (codigo) do nothing;
+on conflict (codigo) do update set nombre = excluded.nombre;
 
 -- Cuenta IMILE (aliado): 2 días calendario con corte al final del día, 3 intentos en 3 días (fase 0.2; por confirmar con el contrato)
 insert into app.cuentas (id, tipo, nombre) values ('00000000-0000-0000-0000-000000000001','ALIADO','IMILE') on conflict do nothing;

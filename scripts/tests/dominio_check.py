@@ -85,8 +85,17 @@ def tablas(texto):
     return res
 
 
-def tabla(texto, cabecera):
-    return [t for t in tablas(texto) if t[1] == cabecera]
+def completa(t, archivo):
+    """Omite y registra como fallo las filas con menos celdas que la cabecera."""
+    seccion, cab, filas = t
+    for n, c in filas:
+        if len(c) < len(cab):
+            fallos.append("%s:%d: la fila tiene %d celdas y la cabecera %d" % (archivo, n, len(c), len(cab)))
+    return seccion, cab, [(n, c) for n, c in filas if len(c) >= len(cab)]
+
+
+def tabla(texto, cabecera, archivo):
+    return [completa(t, archivo) for t in tablas(texto) if t[1] == cabecera]
 
 
 def enum(sql, nombre):
@@ -128,7 +137,7 @@ def comprobar_estados(estados, custodias, skill, texto_estados):
     if lista_skill != estados:
         fallos.append("estados: la lista de la skill difiere del enum estado_operativo")
     filas = []
-    for _, _, fs in tabla(texto_estados, CAB_ESTADOS):
+    for _, _, fs in tabla(texto_estados, CAB_ESTADOS, "estados.md"):
         filas.extend(fs)
     codigos = [c[0] for _, c in filas]
     if codigos != estados:
@@ -156,7 +165,7 @@ def comprobar_matriz(estados, eventos, actores, custodias, texto):
     no_terminales = [e for e in estados if e not in TERMINALES]
     desde_ok = set(estados) | {"(nuevo)", "* no terminal", "*"}
     filas = []  # (n, desde, evento, actor, hacia, custodia, hito, seccion)
-    for seccion, _, fs in tabla(texto, CAB_MATRIZ):
+    for seccion, _, fs in tabla(texto, CAB_MATRIZ, "transiciones.md"):
         for n, c in fs:
             filas.append((n, c[0], c[1], c[2], c[3], c[4], c[5], seccion))
     for n, desde, ev, actor, hacia, cust, hito, seccion in filas:
@@ -202,12 +211,12 @@ def comprobar_matriz(estados, eventos, actores, custodias, texto):
         if not any(f[4] == e for f in filas):
             fallos.append("transiciones.md: el estado %s no tiene entrada" % e)
     citados = set(f[2] for f in filas)
-    for _, _, fs in tabla(texto, CAB_EVENTOS):
+    for _, _, fs in tabla(texto, CAB_EVENTOS, "transiciones.md"):
         for n, c in fs:
             citados.add(c[0])
             if c[0] not in eventos:
                 fallos.append("transiciones.md:%d: evento «%s» no está en app.tipo_evento" % (n, c[0]))
-    casos = tabla(texto, CAB_CASOS)
+    casos = tabla(texto, CAB_CASOS, "transiciones.md")
     n_casos = sum(len(t[2]) for t in casos)
     if n_casos < 4:
         fallos.append("transiciones.md: la tabla de casos de borde tiene %d filas (mínimo 4)" % n_casos)
@@ -255,7 +264,7 @@ def comprobar_catalogos(seed, texto):
         if not ts:
             fallos.append("catalogos.md: la sección %s no tiene tabla" % t)
             continue
-        cab, filas = ts[0][1], ts[0][2]
+        _, cab, filas = completa(ts[0], "catalogos.md (%s)" % t)
         if cab[0] != "código":
             fallos.append("catalogos.md: la primera columna de %s debe ser «código»" % t)
         codigos = set(c[0] for _, c in filas)
@@ -316,7 +325,7 @@ def comprobar_marcas(archivos):
 
 
 def comprobar_riesgos(texto):
-    ts = tabla(texto, CAB_RIESGOS)
+    ts = tabla(texto, CAB_RIESGOS, "riesgos-abiertos.md")
     if not ts:
         fallos.append("riesgos-abiertos.md: falta la tabla con la cabecera «%s»" % " | ".join(CAB_RIESGOS))
         return 0
