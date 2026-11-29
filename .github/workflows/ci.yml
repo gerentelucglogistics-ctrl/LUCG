@@ -74,6 +74,7 @@ jobs:
       - name: Pruebas de scripts
         run: |
           bash scripts/tests/guardia.test.sh
+          python3 -I scripts/tests/deny_check.py
           COMPUERTA_REQUIERE_REAL=1 bash scripts/tests/compuerta.test.sh
           bash scripts/tests/fusionar-dev.test.sh
           bash scripts/tests/registro-cerrado.test.sh

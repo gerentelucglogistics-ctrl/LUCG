@@ -120,7 +120,7 @@ Plans:
   2. Un PR del agente a `dev` llega a fusionarse y desplegarse en dev sin ninguna acción del desarrollador; un intento del agente de fusionar o aprobar hacia `main`/prod sigue bloqueado.
   3. El cierre de una fase pide al desarrollador una sola aprobación: la de prod.
 
-**Plans**: 12 plans
+**Plans**: 16 plans (13 a 16 de cierre de brechas)
 
 Plans:
 
@@ -135,7 +135,11 @@ Plans:
 - [x] 00.1.1-09-PLAN.md — ADR-009, CLAUDE.md, memoria; 00.1-SECURITY.md con C-1/C-2/C-4 cerradas, AR-08 y R1-R6
 - [x] 00.1.1-10-PLAN.md — [humano] Cierre a dev por el bot con evidencia; el desarrollador fusiona dev→main
 - [x] 00.1.1-11-PLAN.md — [humano] Bot sin poder de aprobar, aprobación única de prod, evidencia de C-3
-- [ ] 00.1.1-12-PLAN.md — [sesión principal] /gsd:secure-phase 0.1 → threats_open: 0; PR de evidencia fusionado por el bot
+- [x] 00.1.1-12-PLAN.md — [sesión principal] /gsd:secure-phase 0.1 → threats_open: 0; PR de evidencia fusionado por el bot (re-auditoría en el plan 14)
+- [x] 00.1.1-13-PLAN.md — [brechas] Guardia normalizada en Python (shlex, flags globales, multilínea, llavero de jaras97, falla cerrada) con regresión ampliada
+- [x] 00.1.1-14-PLAN.md — [brechas] SECURITY/ADR-009 con la guardia normalizada y re-auditoría /gsd:secure-phase 0.1 [sesión principal] (OPEN_THREATS por percent-encoding; Task 3 reemplazada por el 16)
+- [x] 00.1.1-15-PLAN.md — [brechas] Guardia con rutas de la API decodificadas y canónicas (percent-encoding, %2F, ., ..) y sin reescrituras del cliente (globbing de curl, --request-target, {branch}), regresión con las sondas de la re-auditoría; deny de settings.json con las rutas de D-06; evidencia en SECURITY/ADR-009 (W1 estrecho; W2 en R1; W3 por D-06)
+- [ ] 00.1.1-16-PLAN.md — [brechas] /simplify, /code-review y /gsd:secure-phase 0.1 [sesión principal]; cierre a dev por el bot con evidencia en dev
 
 ### Phase 0.2: Dominio
 

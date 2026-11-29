@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 00.1.1
 current_phase_name: endurecimiento-de-seguridad
-current_plan: 1
+current_plan: 16
 status: executing
-stopped_at: "Auditoría de 0.1 hecha (SECURED, threats_open: 0). Siguiente: verificación de la fase 0.1.1 y luego /clear + /gsd:discuss-phase de la fase 0.2."
-last_updated: "2026-11-28T15:38:15.419Z"
-last_activity: 2026-11-28
+stopped_at: "00.1.1-16: re-auditoría de 0.1 SECURED (threats_open: 0, 488 casos); cierre a dev con cierre-fase en curso"
+last_updated: "2026-11-29T17:25:22.722Z"
+last_activity: 2026-11-29
 progress:
   total_phases: 36
   completed_phases: 1
-  total_plans: 24
-  completed_plans: 15
+  total_plans: 28
+  completed_plans: 27
   percent: 3
 ---
 
@@ -53,7 +53,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Es
 
 ## Próximo paso
 
-Auditoría de 0.1 hecha (2026-11-28, `threats_open: 0`, 48/48 cerradas). Siguiente: verificación de la fase 0.1.1; luego `/clear` y `/gsd:discuss-phase` de la fase 0.2. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review (secretos de menos de 8 caracteres en la compuerta; `migrate.yml` con entorno=prod invisible a la auditoría; un alias de rama puede servir otro commit); automatizar el PR dev→main.
+2026-11-29: planes 00.1.1-13 a 00.1.1-16 hechos. Guardia con rutas decodificadas y canónicas (488 casos, Python 3.13 y 3.9), deny de D-06 con `deny_check.py` en CI, /simplify y /code-review aplicados, y `/gsd:secure-phase 0.1` SECURED (threats_open: 0). Siguiente: re-verificación de la fase 0.1.1 (`/gsd:verify-work 0.1.1` o el verificador de execute-phase); después `/clear` y `/gsd:discuss-phase` de la fase 0.2. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review (secretos de menos de 8 caracteres en la compuerta; `migrate.yml` con entorno=prod invisible a la auditoría; un alias de rama puede servir otro commit); automatizar el PR dev→main.
 
 <!-- Campos agregados al adoptar GSD (2026-11-26). Las herramientas de GSD leen y escriben estos campos; lo de arriba
      sigue siendo el resumen para personas. -->
@@ -68,14 +68,14 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 00.1.1 (endurecimiento-de-seguridad) — EXECUTING
-Plan: 1 of 12
+Plan: 16 of 16
 **Current Phase:** 00.1.1
 **Current Phase Name:** endurecimiento-de-seguridad
-**Current Plan:** 1
-**Total Plans in Phase:** 12
-**Status:** Executing Phase 00.1.1
-**Last Activity:** 2026-11-28
-**Last Activity Description:** Phase 00.1.1 execution started
+**Current Plan:** 16
+**Total Plans in Phase:** 16
+**Status:** Executing 00.1.1-16
+**Last Activity:** 2026-11-29
+**Last Activity Description:** Phase 00.1.1 planning complete — 16 plans ready
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
