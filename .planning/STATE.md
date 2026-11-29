@@ -2,19 +2,19 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 00.1.1
-current_phase_name: endurecimiento-de-seguridad
-current_plan: 16
-status: executing
-stopped_at: "00.1.1-16 completo: SECURED, PR #14 y #15 en dev (Despliegue a dev success); falta verificar la fase 0.1.1"
-last_updated: "2026-11-29T17:25:22.722Z"
+current_phase: 0.2
+current_phase_name: dominio
+current_plan: Not started
+status: planning
+stopped_at: "Fase 0.1.1 completa y verificada (9/9, SECURED, PR #14 y #15 en dev); siguiente: discuss-phase 0.2"
+last_updated: "2026-11-29T18:26:33.790Z"
 last_activity: 2026-11-29
 progress:
   total_phases: 36
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 28
   completed_plans: 28
-  percent: 3
+  percent: 6
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -69,13 +69,13 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 Phase: 00.1.1 (endurecimiento-de-seguridad) — EXECUTING
 Plan: 16 of 16
-**Current Phase:** 00.1.1
-**Current Phase Name:** endurecimiento-de-seguridad
-**Current Plan:** 16
+**Current Phase:** 0.2
+**Current Phase Name:** dominio
+**Current Plan:** Not started
 **Total Plans in Phase:** 16
-**Status:** Plans complete, verifying
+**Status:** Ready to plan
 **Last Activity:** 2026-11-29
-**Last Activity Description:** Phase 00.1.1 planning complete — 16 plans ready
+**Last Activity Description:** Phase 00.1.1 complete, transitioned to Phase 0.2
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
