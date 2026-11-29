@@ -56,9 +56,9 @@ VALOR_GIT = frozenset(
 )
 
 ESCRITURA = ("POST", "PUT", "PATCH", "DELETE")
-RUTAS_PROTEGIDAS = [
-    re.compile(p)
-    for p in (
+RUTAS_PROTEGIDAS = re.compile(
+    "|".join(
+        (
         r"pulls/\d+/(merge|reviews)",
         r"actions/runs/\d+/(pending_deployments|rerun|rerun-failed-jobs|deployment_protection_rule|approve)",
         r"actions/workflows/[^/]+/dispatches",
@@ -74,8 +74,9 @@ RUTAS_PROTEGIDAS = [
         r"/check-suites",
         r"/forks",
         r"^repos/[^/]+/[^/]+$",
+        )
     )
-]
+)
 RUTA_PULLS = re.compile(r"^repos/[^/]+/[^/]+/pulls(/\d+)?$")
 CONSULTA = re.compile(r"^[a-z0-9_.~%+-]+=[^&#?*{}\[\]]*(&[a-z0-9_.~%+-]+=[^&#?*{}\[\]]*)*$")
 GRAPHQL_PELIGROSAS = (
@@ -260,7 +261,7 @@ def variantes_ruta(ruta):
 def ruta_protegida(ruta):
     """True si la ruta de la API de GitHub es una de las que el agente nunca escribe (comparada decodificada y canónica)."""
     formas = variantes_ruta(ruta)
-    return formas is None or any(p.search(f) for p in RUTAS_PROTEGIDAS for f in formas)
+    return formas is None or any(RUTAS_PROTEGIDAS.search(f) for f in formas)
 
 
 def ruta_reescrita(ruta, marcadores_gh=False):
@@ -273,7 +274,7 @@ def ruta_reescrita(ruta, marcadores_gh=False):
             forma = forma.replace("{owner}", "").replace("{repo}", "").replace("{branch}", "main")
         if re.search(r"[{}\[\]*]", forma):
             return True
-        if "?" in forma and not CONSULTA.match(re.split("#", forma.partition("?")[2])[0]):
+        if "?" in forma and not CONSULTA.match(forma.partition("?")[2].split("#", 1)[0]):
             return True
     return False
 
@@ -289,16 +290,18 @@ def _campos_base_main(tokens):
 
 
 def _metodos(tokens):
+    """Métodos HTTP de -X/--method/--request en todas sus formas (-X v, -Xv, -X=v, -sX v, -sXPUT, --method=v), en mayúsculas."""
     metodos = []
     for i, t in enumerate(tokens):
-        if t in ("-X", "--method", "--request") and i + 1 < len(tokens):
-            metodos.append(tokens[i + 1])
+        siguiente = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if t in ("--method", "--request"):
+            metodos.append(siguiente)
         elif t.startswith(("--method=", "--request=")):
             metodos.append(t.partition("=")[2])
-        else:
-            m = re.match(r"^-[A-Za-z]*X=?(.+)$", t)
-            if m and not t.startswith("--"):
-                metodos.append(m.group(1))
+        elif not t.startswith("--"):
+            m = re.match(r"^-[A-Za-z]*X(.*)$", t)
+            if m:
+                metodos.append(m.group(1).lstrip("=") or siguiente)
     return [m.upper() for m in metodos]
 
 
@@ -320,11 +323,9 @@ def regla_gh_api(tokens):
     if "graphql" in todas:
         if "--input" in tokens or any(t.startswith("--input=") for t in tokens):
             bloquear("GraphQL con cuerpo que la guardia no ve")
-        if any(re.match(r"^query=@", v) for v in valores(tokens, ["-f", "-F"], ["--field", "--raw-field"])) or any(
-            re.search(r"(^|[=\s])query=@", t) for t in tokens
-        ):
-            bloquear("GraphQL con cuerpo que la guardia no ve")
         campos = valores(tokens, ["-f", "-F"], ["--field", "--raw-field"])
+        if any(v.startswith("query=@") for v in campos) or any(re.search(r"(^|[=\s])query=@", t) for t in tokens):
+            bloquear("GraphQL con cuerpo que la guardia no ve")
         if any(v.startswith("query=") and comodin(v) and "{" not in v for v in campos + [t.lower() for t in tokens]):
             bloquear("GraphQL con cuerpo que la guardia no ve")
         base_oculta = any(
@@ -417,9 +418,11 @@ def regla_gh(tokens, literal=True):
 
 
 # ------------------------------------------------------------------------------------------------- git
-def _clave_peligrosa(clave):
+def _clave_peligrosa(clave, solo_url_remota=False):
+    """alias, credenciales, url.*, push o remotos: con -c cualquier remote.*; con git config solo remote.*.url."""
     clave = clave.lower()
-    return clave.startswith(("alias.", "credential", "url.", "remote.")) or "push" in clave
+    remota = clave.startswith("remote.") and (not solo_url_remota or clave.endswith(".url"))
+    return clave.startswith(("alias.", "credential", "url.")) or "push" in clave or remota
 
 
 def _git_subcomando(tokens, con_valores):
@@ -493,17 +496,10 @@ def _evaluar_git(configs, sub, resto, literal):
         lectura = ("--get", "--get-all", "--get-regexp", "--list", "-l", "get", "list", "--get-urlmatch")
         if not any(t in lectura for t in resto):
             for t in resto:
-                if not t.startswith("-") and _clave_peligrosa_config(t):
+                if not t.startswith("-") and _clave_peligrosa(t, solo_url_remota=True):
                     bloquear("configuración de git con alias, credenciales o push (R7)")
     elif sub == "push":
         _regla_git_push(resto)
-
-
-def _clave_peligrosa_config(clave):
-    clave = clave.lower()
-    return clave.startswith(("alias.", "credential", "url.")) or "push" in clave or (
-        clave.startswith("remote.") and clave.endswith(".url")
-    )
 
 
 def regla_git(tokens, literal=True):
@@ -512,7 +508,7 @@ def regla_git(tokens, literal=True):
         _evaluar_git(configs, sub, resto, literal)
 
 
-def bloquear_siempre_credencial(tokens, literal=True):
+def bloquear_siempre_credencial(_tokens):
     bloquear("leer credenciales de git de jaras97 (R7)")
 
 
@@ -528,19 +524,9 @@ VAR_PROTEGIDA = re.compile(r"^(GH_CONFIG_DIR|GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+
 
 
 def _http_escribe(tokens):
-    for i, t in enumerate(tokens):
-        siguiente = tokens[i + 1] if i + 1 < len(tokens) else ""
-        metodo = None
-        if t in ("--request", "--method"):
-            metodo = siguiente
-        elif t.startswith(("--request=", "--method=")):
-            metodo = t.partition("=")[2]
-        elif not t.startswith("--"):
-            m = re.match(r"^-[A-Za-z]*X(.*)$", t)
-            if m:
-                metodo = m.group(1).lstrip("=") or siguiente
-        if metodo is not None and (metodo.upper() in ESCRITURA or comodin(metodo)):
-            return True
+    if any(m in ESCRITURA or comodin(m) for m in _metodos(tokens)):
+        return True
+    for t in tokens:
         if t.upper() in ESCRITURA or t.startswith(BODY_HTTP) or t in ("-K", "--config") or t.startswith("--config=") or CORTO_ESCRIBE.match(t) or ITEM_HTTPIE.match(t):
             return True
     return False
@@ -567,7 +553,7 @@ def _urls_http(tokens):
     return urls
 
 
-def regla_http(tokens, literal=True):
+def regla_http(tokens):
     if not _http_escribe(tokens):
         return
     if any(t.startswith("--expand-") for t in tokens) or any(v.startswith("@") for v in valores(tokens, [], ["--url"])):
@@ -581,7 +567,7 @@ def regla_http(tokens, literal=True):
         bloquear("escritura en GitHub sobre main, prod o la administración del repo")
 
 
-def regla_security(tokens, literal=True):
+def regla_security(tokens):
     accion = next((t for t in tokens if not t.startswith("-")), "")
     if accion in ("dump-keychain", "export", "find-internet-password"):
         bloquear("leer credenciales de gh del llavero")
@@ -598,7 +584,7 @@ def regla_security(tokens, literal=True):
             bloquear("leer credenciales de gh del llavero")
 
 
-def regla_infra(tokens, literal=True):
+def regla_infra(tokens):
     if (
         any(t == "--prod" or t.startswith("--prod=") for t in tokens)
         or any(v in ("prod", "production") for v in valores(tokens, ["-e"], ["--environment"]))
@@ -607,7 +593,7 @@ def regla_infra(tokens, literal=True):
         bloquear("comando de infraestructura contra prod")
 
 
-def regla_supabase(tokens, literal=True):
+def regla_supabase(tokens):
     regla_infra(tokens)
     pos = [limpiar(p) for p in posicionales(tokens, frozenset(), "ii")]
     if pos[:1] == ["link"]:
