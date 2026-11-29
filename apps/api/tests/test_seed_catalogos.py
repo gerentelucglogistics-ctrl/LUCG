@@ -52,7 +52,8 @@ def conexion() -> Iterator[Connection]:
 )
 def test_conteo_catalogo(conexion: Connection, tabla: str, esperado: int) -> None:
     assert tabla in TABLAS_CATALOGO
-    total = conexion.execute(text(f"select count(*) from app.{tabla}")).scalar_one()
+    consulta = f"select count(*) from app.{tabla}"  # noqa: S608 - tabla de lista constante
+    total = conexion.execute(text(consulta)).scalar_one()
     assert total == esperado
 
 
@@ -65,8 +66,8 @@ def test_una_zona_por_municipio(conexion: Connection) -> None:
 
 def test_catalogos_sin_paquete(conexion: Connection) -> None:
     for tabla in TABLAS_CATALOGO:
-        assert tabla in TABLAS_CATALOGO
-        total = conexion.execute(text(f"select count(*) from app.{tabla} where nombre ilike '%paquete%'")).scalar_one()
+        consulta = f"select count(*) from app.{tabla} where nombre ilike '%paquete%'"  # noqa: S608
+        total = conexion.execute(text(consulta)).scalar_one()
         assert total == 0, tabla
 
 
