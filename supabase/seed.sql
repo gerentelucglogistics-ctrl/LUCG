@@ -15,16 +15,29 @@ insert into app.municipios (codigo, nombre, alias) values
  ('05837','TURBO', array['TURBO'])
 on conflict (codigo) do nothing;
 
+-- Una zona por municipio al arranque (D-19); las subzonas las carga LUCG en el catálogo
+insert into app.zonas (municipio_codigo, codigo, nombre) values
+ ('05045','APARTADO','Apartadó'),
+ ('05147','CAREPA','Carepa'),
+ ('05172','CHIGORODO','Chigorodó'),
+ ('05480','MUTATA','Mutatá'),
+ ('05490','NECOCLI','Necoclí'),
+ ('05665','SAN_PEDRO_DE_URABA','San Pedro de Urabá'),
+ ('05659','SAN_JUAN_DE_URABA','San Juan de Urabá'),
+ ('05051','ARBOLETES','Arboletes'),
+ ('05837','TURBO','Turbo')
+on conflict (codigo) do nothing;
+
 insert into app.causas_novedad (codigo, nombre, origen) values
  ('AUSENTE','Destinatario ausente','DESTINATARIO'),
  ('NO_CONTACTABLE','No contactable','DESTINATARIO'),
- ('RECHAZADO','Rechazado por el destinatario','DESTINATARIO'),
+ ('RECHAZADO','Rechazado','DESTINATARIO'),
  ('DIRECCION_INCORRECTA','Dirección incorrecta','REMITENTE'),
- ('ZONA_RIESGO','Zona de riesgo','EXTERNO'),
+ ('ZONA_RIESGO','Zona peligrosa','EXTERNO'),
  ('CLIMA','Condiciones naturales','EXTERNO'),
  ('DANO','Bulto dañado','LUCG'),
- ('REPROGRAMADO_DESTINATARIO','Destinatario pide otra fecha','DESTINATARIO'),
- ('OTRO','Otra novedad','OTRO')
+ ('REPROGRAMADO_DESTINATARIO','Reprogramado por el destinatario','DESTINATARIO'),
+ ('OTRO','Otras novedades','OTRO')
 on conflict (codigo) do nothing;
 
 insert into app.tipos_receptor (codigo, nombre) values
@@ -34,13 +47,13 @@ insert into app.tipos_receptor (codigo, nombre) values
 on conflict (codigo) do nothing;
 
 insert into app.conceptos_cargo (codigo, nombre, sentido) values
- ('ENTREGA','Paquete entregado','COBRO'),('INTENTO','Intento fallido','COBRO'),('DEVOLUCION','Devolución gestionada','COBRO'),
- ('MULTA_RETRASO','Multa por retraso','PAGO'),('PERDIDO','Paquete perdido','PAGO'),
+ ('ENTREGA','Envío entregado','COBRO'),('INTENTO','Intento fallido','COBRO'),('DEVOLUCION','Devolución gestionada','COBRO'),
+ ('MULTA_RETRASO','Multa por retraso','PAGO'),('PERDIDO','Envío perdido','PAGO'),
  ('PAGO_ENTREGA','Pago al repartidor por entrega','PAGO'),('DESCUENTO_FALTANTE','Descuento por faltante','COBRO')
 on conflict (codigo) do nothing;
 
--- Cuenta IMILE (aliado) con contrato de 2 días
+-- Cuenta IMILE (aliado): 2 días calendario con corte al final del día, 3 intentos en 3 días (fase 0.2; por confirmar con el contrato)
 insert into app.cuentas (id, tipo, nombre) values ('00000000-0000-0000-0000-000000000001','ALIADO','IMILE') on conflict do nothing;
 insert into app.contratos (cuenta_id, vigente_desde, reglas) values
  ('00000000-0000-0000-0000-000000000001', current_date,
-  '{"intentos_max":2,"plazo_dias":2,"plazo_habiles":false,"evidencias_requeridas":["foto"],"receptores_permitidos":["DESTINATARIO","FAMILIAR","HIJO","PADRE","AMIGO","AUTORIZADO","PORTERIA","VECINO","OTRO"],"firma_delegada_permitida":false,"recaudo_permitido":false,"evento_facturable":"ENTREGADO"}');
+  '{"intentos_max":3,"intentos_ventana_dias":3,"plazo_dias":2,"plazo_habiles":false,"plazo_corte":"fin_de_dia","multa":{"tipo":null,"valor":null},"riesgo_perdido_dias":null,"semaforo_amarillo_horas":24,"evidencias_requeridas":["foto"],"receptores_permitidos":["DESTINATARIO","FAMILIAR","HIJO","PADRE","AMIGO","AUTORIZADO","PORTERIA","VECINO","OTRO"],"firma_delegada_permitida":false,"recaudo_permitido":false,"evento_facturable":"ENTREGADO"}');
