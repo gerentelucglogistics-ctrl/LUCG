@@ -7,6 +7,10 @@ Uso (desde apps/api):
         <original.xlsx> <salida.xlsx>
     uv run python scripts/imile_anonimizar.py --verificar <privado>/nombres.txt <fixture.xlsx>...
 
+nombres.txt guarda los valores originales de personas e identificadores (≥ 4 caracteres). --verificar
+busca los nombres (sin dígitos) dentro de cada celda y los identificadores (con dígitos) solo como celda
+completa, para que un número corto no coincida dentro de una coordenada.
+
 Garantías:
 - Herramienta local: nunca corre en CI con datos reales.
 - Falla cerrado: una columna sin clasificar, una colisión de seudónimos o una ruta privada
@@ -19,8 +23,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 import secrets
-from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
@@ -33,6 +37,7 @@ from imile_comun import (
     dentro_del_repo,
     desplazar,
     ejecutar,
+    entero_derivado,
     hash_contenido,
     hojas,
     normalizar,
@@ -77,6 +82,8 @@ COLUMNAS_INTACTAS: set[str] = {
 }
 COLUMNAS_FECHA = ("Delivered time", "Scan Time")
 MIN_NOMBRE = 4
+# Primer dígito de reemplazo cuando un entero empezaría por 0: sin 0 (se perdería) ni 3 (celular).
+PRIMEROS_DIGITOS = "12456789"
 RAIZ_API = Path(__file__).resolve().parents[1]
 DIR_FIXTURES = RAIZ_API / "tests" / "fixtures" / "imile"
 
@@ -88,7 +95,9 @@ def salida_permitida(ruta: Path) -> bool:
     return ruta.resolve().is_relative_to(DIR_FIXTURES.resolve())
 
 
-def _clasificar(cabecera: str) -> str:
+def _clasificar(cabecera: str, posicion: int) -> str:
+    if not cabecera.strip():
+        raise Fallo(f"columna {posicion} sin cabecera de texto")
     if cabecera in COLUMNAS_VACIAR:
         return "vaciar"
     if cabecera in COLUMNAS_PERSONAS:
@@ -133,35 +142,50 @@ def _leer_equivalencias(ruta: Path | None) -> dict[str, str]:
     return equiv
 
 
-def _deformar(base: str, indice: int, superficie: bool) -> str:
-    """Variante sintética de un alias, de la misma clase que la variante real (Pitfall 5)."""
-    if superficie:
-        tipo = (indice - 1) % 3
-        extra = " " * ((indice - 1) // 3)
-        if tipo == 0:
-            return base.upper() + extra
-        if tipo == 1:
-            return base.replace(" ", "  ", 1) + extra
-        return base + " " + extra
+def _superficie(base: str, raw: str) -> str:
+    """Copia al alias el ruido de superficie de la variante real: mayúsculas, espacio doble o final.
+
+    Depende solo del valor real, así la misma variante recibe el mismo alias en cualquier archivo;
+    normalizar() del resultado siempre da el alias limpio (Pitfall 5).
+    """
+    res = base
+    letras = [c for c in raw if c.isalpha()]
+    if letras and all(c.isupper() for c in letras):
+        res = res.upper()
+    elif letras and all(c.islower() for c in letras):
+        res = res.lower()
+    if re.search(r"\S\s{2,}\S", raw):
+        res = res.replace(" ", "  ", 1)
+    if raw != raw.rstrip():
+        res += " "
+    return res
+
+
+def _letra(base: str, n: int) -> str:
+    """Variante con una letra cambiada (posición y letra derivadas de n): normalizar() no la iguala."""
     letras = [i for i, c in enumerate(base) if c.isalpha()]
-    pos = letras[indice % len(letras)]
+    pos = letras[n % len(letras)]
     c = base[pos]
     inicio = ord("A") if c.isupper() else ord("a")
-    nuevo = chr(inicio + (ord(c) - inicio + 1) % 26)
+    nuevo = chr(inicio + (ord(c) - inicio + 1 + (n // len(letras)) % 25) % 26)
     return base[:pos] + nuevo + base[pos + 1 :]
 
 
 class Contexto:
-    """Estado de una corrida: tablas de alias, variantes y comprobación de inyectividad."""
+    """Estado de una corrida: tablas de alias y comprobación de inyectividad."""
 
     def __init__(self, clave: bytes, alias: dict[tuple[str, str], str], equiv: dict[str, str]) -> None:
         self.clave = clave
         self.alias = alias
         self.equiv = equiv
-        self.variantes: dict[str, list[str]] = {}
         self.inversos: dict[tuple[str, str], Any] = {}
         self.nombres: set[str] = set()
-        self.por_espacio = Counter(e for e, _ in alias)
+        self.ultimo: dict[str, int] = {}
+        for (espacio, valor), a in alias.items():
+            self._registrar(espacio, a, valor)
+            m = re.search(r"(\d+)$", a)
+            if m:
+                self.ultimo[espacio] = max(self.ultimo.get(espacio, 0), int(m.group(1)))
 
     def _registrar(self, espacio: str, reemplazo: str, origen: Any) -> None:
         previo = self.inversos.setdefault((espacio, normalizar(reemplazo)), origen)
@@ -171,11 +195,16 @@ class Contexto:
     def _alias_secuencial(self, espacio: str, prefijo: str, ancho: int, norm: str) -> str:
         clave = (espacio, norm)
         if clave not in self.alias:
-            self.por_espacio[espacio] += 1
-            self.alias[clave] = f"{prefijo} {self.por_espacio[espacio]:0{ancho}d}"
+            self.ultimo[espacio] = self.ultimo.get(espacio, 0) + 1
+            self.alias[clave] = f"{prefijo} {self.ultimo[espacio]:0{ancho}d}"
         return self.alias[clave]
 
     def persona(self, columna: str, valor: object) -> object:
+        """Alias secuencial por persona; con equivalencias, cada variante de DA según su valor real.
+
+        Todas las variantes de un repartidor confirmado se registran con el mismo origen (su canónico):
+        las de superficie se normalizan, a propósito, al mismo alias limpio.
+        """
         espacio, prefijo, ancho = COLUMNAS_PERSONAS[columna]
         raw = str(valor)
         norm = normalizar(raw)
@@ -183,18 +212,17 @@ class Contexto:
             return valor
         self.nombres.add(raw.strip())
         canon = self.equiv.get(norm) if espacio == "da" else None
+        persona = canon or norm
+        base = self._alias_secuencial(espacio, prefijo, ancho, persona)
         if canon is None:
-            res = self._alias_secuencial(espacio, prefijo, ancho, norm)
-            self._registrar(espacio, res, ("simple", norm))
-            return res
-        self.nombres.add(canon)
-        base = self._alias_secuencial(espacio, prefijo, ancho, canon)
-        lista = self.variantes.setdefault(canon, [])
-        if raw not in lista:
-            lista.append(raw)
-        i = lista.index(raw)
-        res = base if i == 0 else _deformar(base, i, superficie=norm == canon)
-        self._registrar(espacio, res, ("canon", canon, norm))
+            res = base
+        else:
+            self.nombres.add(canon)
+            if norm == canon:
+                res = _superficie(base, raw)
+            else:
+                res = _letra(base, entero_derivado(self.clave, f"variante:{canon}:{norm}"))
+        self._registrar(espacio, res, persona)
         return res
 
     def identificador(self, columna: str, valor: object) -> object:
@@ -207,13 +235,10 @@ class Contexto:
         if len(texto) >= MIN_NOMBRE:
             self.nombres.add(texto.strip())
         res = seudonimo_digitos(self.clave, espacio, texto)
+        if isinstance(valor, int) and res.startswith("0"):  # un entero no conserva el cero inicial
+            res = PRIMEROS_DIGITOS[int(res[-1]) % len(PRIMEROS_DIGITOS)] + res[1:]
         self._registrar(espacio, res, texto)
-        if isinstance(valor, int):
-            if res.startswith("0"):  # un entero no conserva el cero inicial
-                res = str(1 + int(res[-1]) % 9) + res[1:]
-                self._registrar(espacio, res, texto)
-            return int(res)
-        return res
+        return int(res) if isinstance(valor, int) else res
 
     def uuid(self, valor: object) -> object:
         if not isinstance(valor, str):
@@ -231,6 +256,10 @@ class Contexto:
             return desplazar(self.clave, valor)
         except ValueError as e:
             raise Fallo("coordenada con formato inesperado") from e
+
+
+def _vacia(valor: object) -> bool:
+    return valor is None or (isinstance(valor, str) and not valor.strip())
 
 
 def _dia(valor: object) -> str | None:
@@ -266,8 +295,12 @@ def _anonimizar(args: argparse.Namespace) -> int:
     filas = list(ws.iter_rows())
     if not filas:
         raise Fallo("hoja vacía")
+    ancho = len(filas[0])
+    while ancho and all(_vacia(f[ancho - 1].value) for f in filas):  # columnas finales sin nada
+        ancho -= 1
+    filas = [f[:ancho] for f in filas]
     cabeceras = [c.value if isinstance(c.value, str) else "" for c in filas[0]]
-    tipos = [_clasificar(c) for c in cabeceras]
+    tipos = [_clasificar(c, j) for j, c in enumerate(cabeceras, start=1)]
     cuerpo = filas[1:]
 
     if args.dias:
@@ -327,11 +360,13 @@ def _verificar(args: argparse.Namespace) -> int:
     nombres_p = Path(args.verificar)
     if dentro_del_repo(nombres_p):
         raise Fallo("nombres.txt dentro del repo")
-    nombres = {
+    entradas = {
         normalizar(n)
         for n in nombres_p.read_text(encoding="utf-8").splitlines()
         if len(n.strip()) >= MIN_NOMBRE
     }
+    identificadores = {n for n in entradas if any(c.isdigit() for c in n)}
+    nombres = entradas - identificadores
     total = 0
     for ruta in args.archivos:
         cache: dict[str, bool] = {}
@@ -344,7 +379,7 @@ def _verificar(args: argparse.Namespace) -> int:
                             continue
                         texto = normalizar(str(v))
                         if texto not in cache:
-                            cache[texto] = any(n in texto for n in nombres)
+                            cache[texto] = texto in identificadores or any(n in texto for n in nombres)
                         coincidencias += cache[texto]
         print(f"imile: {Path(ruta).name}: {coincidencias} celdas con valores de nombres.txt")
         total += coincidencias

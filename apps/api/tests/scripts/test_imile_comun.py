@@ -1,13 +1,18 @@
 """Pruebas de las funciones comunes de las herramientas IMILE (solo datos sintéticos)."""
 
 import re
+import subprocess
 import uuid
 from datetime import datetime
 from pathlib import Path
 
+import imile_comun
+import pytest
 from imile_comun import (
+    Fallo,
     dentro_del_repo,
     desplazar,
+    ejecutar,
     hash_contenido,
     normalizar,
     seudonimo_digitos,
@@ -107,3 +112,19 @@ def test_dentro_del_repo(tmp_path: Path) -> None:
     assert dentro_del_repo(aqui)
     assert dentro_del_repo(aqui.parents[2])
     assert not dentro_del_repo(tmp_path / "x.xlsx")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [subprocess.CalledProcessError(128, ["git"]), FileNotFoundError("git")],
+)
+def test_dentro_del_repo_sin_git_falla_cerrado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def falla(*_a: object, **_k: object) -> None:
+        raise error
+
+    monkeypatch.setattr(imile_comun.subprocess, "run", falla)
+    with pytest.raises(Fallo):
+        dentro_del_repo(tmp_path / "x.xlsx")
+    assert ejecutar(lambda: int(dentro_del_repo(tmp_path / "x.xlsx"))) == 1

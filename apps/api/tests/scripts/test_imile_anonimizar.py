@@ -300,3 +300,91 @@ def test_generar_clave(tmp_path: Path) -> None:
 def test_uso_incorrecto(tmp_path: Path) -> None:
     assert an.main([]) == 2
     assert an.main([str(tmp_path / "solo_uno.xlsx")]) == 2
+
+
+def _equivalencias(tmp_path: Path, filas: str) -> list[str]:
+    eq = tmp_path / "priv" / "equivalencias.csv"
+    eq.parent.mkdir(exist_ok=True)
+    eq.write_text("da_normalizado,repartidor,confirmado\n" + filas, encoding="utf-8")
+    return ["--equivalencias", str(eq)]
+
+
+def test_variante_de_superficie_tras_variante_con_letra_no_colisiona(tmp_path: Path) -> None:
+    extra = _equivalencias(tmp_path, "juan pere,Juan Perez,si\njuan perez,Juan Perez,si\n")
+    orig = _entregas(tmp_path / "en.xlsx", ("Juan Pere", "Juan Perez"))
+    assert _correr(tmp_path, orig, tmp_path / "s.xlsx", extra=extra) == 0
+    das = {f[3] for f in _filas(tmp_path / "s.xlsx")[1:]}
+    assert len(das) == 2
+    assert {normalizar(str(d)) for d in das} >= {"repartidor 01"}
+    assert len({normalizar(str(d)) for d in das}) == 2  # la variante con letra no se iguala al canónico
+
+
+def test_variantes_deterministas_entre_archivos(tmp_path: Path) -> None:
+    extra = _equivalencias(tmp_path, "jhon perez,Jhon Perez,si\njhon pere,Jhon Perez,si\n")
+    variantes = ("Jhon Perez", "jhon  perez")
+    otra = ("Jhon Pere", "JHON PEREZ")
+    mapas = []
+    for nombre, da in (("a", variantes), ("b", variantes[::-1]), ("c", otra), ("d", otra[::-1])):
+        orig = _entregas(tmp_path / f"en_{nombre}.xlsx", da)
+        assert _correr(tmp_path, orig, tmp_path / f"s_{nombre}.xlsx", extra=extra) == 0
+        crudos = [f[3] for f in _filas(orig)[1:]]
+        seud = [f[3] for f in _filas(tmp_path / f"s_{nombre}.xlsx")[1:]]
+        mapas.append(dict(zip(crudos, seud, strict=True)))
+    assert mapas[0] == mapas[1]
+    assert mapas[2] == mapas[3]
+
+
+def test_alias_sigue_al_mayor_existente(tmp_path: Path) -> None:
+    priv = tmp_path / "priv"
+    priv.mkdir()
+    (priv / "alias.csv").write_text(
+        "espacio,valor_normalizado,alias\nda,ana ficticia,Repartidor 01\nda,beto ficticio,Repartidor 03\n",
+        encoding="utf-8",
+    )
+    orig = _entregas(tmp_path / "en.xlsx", ("Carla Ficticia", "Carla Ficticia"))
+    assert _correr(tmp_path, orig, tmp_path / "s.xlsx") == 0
+    assert {f[3] for f in _filas(tmp_path / "s.xlsx")[1:]} == {"Repartidor 04"}
+
+
+def test_entero_de_10_digitos_nunca_empieza_por_3() -> None:
+    ctx = an.Contexto(CLAVE, {}, {})
+    for n in range(1000000000, 1000020000):
+        r = ctx.identificador("Waybill Number", n)
+        assert isinstance(r, int)
+        assert len(str(r)) == 10
+        assert not str(r).startswith("3")
+
+
+def test_verificar_identificador_corto_solo_celda_completa(tmp_path: Path) -> None:
+    nombres = tmp_path / "priv" / "nombres.txt"
+    nombres.parent.mkdir()
+    nombres.write_text("8812\nAna Ficticia\n", encoding="utf-8")
+    coord = guardar(tmp_path / "c.xlsx", "sheet1", [["Feedback coordinates"], ["7.88123,-76.65432"]])
+    assert an.main(["--verificar", str(nombres), str(coord)]) == 0
+    entero = guardar(tmp_path / "e.xlsx", "sheet1", [["Order No."], [8812]])
+    assert an.main(["--verificar", str(nombres), str(entero)]) == 1
+    nombre = guardar(tmp_path / "n.xlsx", "sheet1", [["Signer Name"], ["Sra. ANA  Ficticia"]])
+    assert an.main(["--verificar", str(nombres), str(nombre)]) == 1
+
+
+def test_columnas_finales_sin_cabecera_ni_datos_se_ignoran(tmp_path: Path) -> None:
+    orig = _llegada(tmp_path / "ll.xlsx")
+    wb = load_workbook(orig)
+    ws = wb.worksheets[0]
+    ws.cell(row=1, column=len(CAB_LLEGADA) + 2).number_format = "0.00"
+    wb.save(orig)
+    assert _correr(tmp_path, orig, tmp_path / "s.xlsx") == 0
+    assert _filas(tmp_path / "s.xlsx")[0] == tuple(CAB_LLEGADA)
+
+
+def test_columna_sin_cabecera_con_datos_falla_con_posicion(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    orig = _llegada(tmp_path / "ll.xlsx")
+    wb = load_workbook(orig)
+    wb.worksheets[0].cell(row=2, column=len(CAB_LLEGADA) + 1).value = "dato"
+    wb.save(orig)
+    salida = tmp_path / "s.xlsx"
+    assert _correr(tmp_path, orig, salida) == 1
+    assert not salida.exists()
+    assert f"columna {len(CAB_LLEGADA) + 1} sin cabecera" in capsys.readouterr().err

@@ -42,6 +42,11 @@ def _flujo(clave: bytes, semilla: str, cantidad: int) -> bytes:
     return salida[:cantidad]
 
 
+def entero_derivado(clave: bytes, semilla: str) -> int:
+    """Entero no negativo determinista de 64 bits derivado del HMAC."""
+    return int.from_bytes(_flujo(clave, semilla, 8), "big")
+
+
 def seudonimo_digitos(clave: bytes, espacio: str, valor: str) -> str:
     """Mismo valor + misma clave → mismo resultado; conserva longitud, letras y separadores.
 
@@ -92,14 +97,20 @@ def hash_contenido(ruta: Path) -> str:
 
 
 def dentro_del_repo(ruta: Path) -> bool:
-    """True si la ruta (existente o no) queda dentro del repositorio git de estas herramientas."""
-    raiz = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        check=True,
-        cwd=Path(__file__).resolve().parent,
-    ).stdout.strip()
+    """True si la ruta (existente o no) queda dentro del repositorio git de estas herramientas.
+
+    Si git falta o no responde, falla cerrado: sin la raíz no se puede probar que la ruta esté fuera.
+    """
+    try:
+        raiz = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=Path(__file__).resolve().parent,
+        ).stdout.strip()
+    except (subprocess.CalledProcessError, OSError) as e:
+        raise Fallo("no se pudo ubicar la raíz del repo con git") from e
     return Path(ruta).resolve().is_relative_to(Path(raiz).resolve())
 
 
