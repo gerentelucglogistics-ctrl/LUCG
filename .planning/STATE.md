@@ -2,17 +2,17 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 0.2
+current_phase: 00.2
 current_phase_name: dominio
-current_plan: Not started
-status: planning
-stopped_at: "Fase 0.1.1 completa y verificada (9/9, SECURED, PR #14 y #15 en dev); siguiente: discuss-phase 0.2"
-last_updated: "2026-11-29T18:26:33.790Z"
+current_plan: 1
+status: executing
+stopped_at: Phase 0.2 context gathered
+last_updated: "2026-11-29T21:07:48.770Z"
 last_activity: 2026-11-29
 progress:
   total_phases: 36
   completed_phases: 2
-  total_plans: 28
+  total_plans: 39
   completed_plans: 28
   percent: 6
 ---
@@ -21,7 +21,7 @@ progress:
 
 ## Dónde vamos
 
-Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Estado: pendiente
+Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07); faltan entrevistas, Excel IMILE y firma (planes 08-11)
 
 ## Decisiones vigentes
 
@@ -53,7 +53,11 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Es
 
 ## Próximo paso
 
-2026-11-29: planes 00.1.1-13 a 00.1.1-16 hechos. Guardia con rutas decodificadas y canónicas (488 casos, Python 3.13 y 3.9), deny de D-06 con `deny_check.py` en CI, /simplify y /code-review aplicados, y `/gsd:secure-phase 0.1` SECURED (threats_open: 0). Siguiente: re-verificación de la fase 0.1.1 (`/gsd:verify-work 0.1.1` o el verificador de execute-phase); después `/clear` y `/gsd:discuss-phase` de la fase 0.2. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review (secretos de menos de 8 caracteres en la compuerta; `migrate.yml` con entorno=prod invisible a la auditoría; un alias de rama puede servir otro commit); automatizar el PR dev→main.
+2026-11-29: fase 0.2, planes 01-07 hechos (borrador de dominio, catálogos, reglas IMILE, cuestionarios, seed, herramientas de anonimización, acta y `dominio_check` en CI); /simplify y /code-review aplicados. Siguiente, trabajo del desarrollador con LUCG:
+(a) entrevistar a LUCG con `docs/dominio/entrevistas/` (guía y cuatro cuestionarios por área);
+(b) dejar los Excel reales de IMILE (llegada, entregas del mes, entregas del día) y la lista de repartidores con su nombre exacto en IMILE en la carpeta privada fuera del repo (plan 08);
+(c) traer las respuestas sin datos personales ni montos (plan 10).
+La fase sigue abierta hasta la firma del acta por gerencia (plan 11) y puede ocupar varias sesiones; cada una retoma desde este STATE.md con `/gsd:execute-phase 0.2`. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
 
 <!-- Campos agregados al adoptar GSD (2026-11-26). Las herramientas de GSD leen y escriben estos campos; lo de arriba
      sigue siendo el resumen para personas. -->
@@ -63,24 +67,24 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Es
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 00.1.1 — endurecimiento-de-seguridad
+**Current focus:** Phase 00.2 — dominio
 
 ## Current Position
 
-Phase: 00.1.1 (endurecimiento-de-seguridad) — EXECUTING
-Plan: 16 of 16
-**Current Phase:** 0.2
+Phase: 00.2 (dominio) — EXECUTING
+Plan: 1 of 11
+**Current Phase:** 00.2
 **Current Phase Name:** dominio
-**Current Plan:** Not started
-**Total Plans in Phase:** 16
-**Status:** Ready to plan
+**Current Plan:** 1
+**Total Plans in Phase:** 11
+**Status:** Executing Phase 00.2
 **Last Activity:** 2026-11-29
-**Last Activity Description:** Phase 00.1.1 complete, transitioned to Phase 0.2
+**Last Activity Description:** Phase 00.2 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-11-28T10:40:21.298Z
-**Stopped at:** Phase 0.1.1 context gathered
-**Resume File:** .planning/phases/00.1.1-endurecimiento-de-seguridad/00.1.1-CONTEXT.md
+**Last session:** 2026-11-29T19:01:03.739Z
+**Stopped at:** Phase 0.2 context gathered
+**Resume File:** .planning/phases/00.2-dominio/00.2-CONTEXT.md

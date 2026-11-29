@@ -149,9 +149,27 @@ Plans:
 **Requirements**: TBD (el hito H0 no tiene requisitos asignados en este ROADMAP)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 0.2. Compuerta del hito H0: LUCG firma estados, catálogos y pantallas.
+  1. `docs/dominio/` tiene los 21 estados (nombre, hito, grupo del panel), la matriz completa con sección CONECTOR, catálogos y reglas IMILE como parámetros, coherentes con el enum, el seed y la skill (`dominio_check.py` y `glosario.py --check` en CI).
+  2. Las entrevistas por área se hicieron con la guía y los cuestionarios; las respuestas están incorporadas y lo no respondido queda como riesgo abierto con valor por defecto (D-04).
+  3. El seed tiene catálogos reales no personales (9 zonas, 3 intentos en 3 días, reglas nuevas) probado tras `db reset`, y la especificación de la migración de 1.1 está escrita (sin migración en 0.2).
+  4. Las fixtures IMILE anonimizadas pasan `test_fixtures_imile.py` contra la skill (corregida si los Excel reales difieren) con verificación de fuga en cero; el cruce DA ↔ repartidores está confirmado en la carpeta privada.
+  5. Gerencia de LUCG firmó el acta PDF (estados, transiciones, catálogos y reglas; las pantallas se firman en 0.3); en el repo solo queda su SHA-256 en `verificacion.md` y ningún PDF ni dato real.
 
-**Plans**: TBD
+**Plans**: 11 plans
+
+Plans:
+
+- [x] 00.2-01-PLAN.md — Borrador de estados (21, nombres del informe, hitos, panel) y matriz de transiciones con sección CONECTOR
+- [x] 00.2-02-PLAN.md — Borrador de catálogos (causas con categoría y origen, zonas, receptores), reglas IMILE como parámetros y riesgos abiertos
+- [x] 00.2-03-PLAN.md — Guía de entrevista y cuestionarios de gerencia (contrato IMILE primero), bodega, coordinación y liquidación
+- [x] 00.2-04-PLAN.md — Seed con zonas y contrato IMILE de 3 intentos, prueba de seed y especificación de la migración de 1.1
+- [x] 00.2-05-PLAN.md — Herramientas locales de anonimización y cruce de repartidores probadas con Excel sintético (seudónimos sin 3 inicial, teléfonos vaciados)
+- [x] 00.2-06-PLAN.md — Plantilla del acta y generador Markdown → HTML → PDF sin dependencias nuevas
+- [ ] 00.2-07-PLAN.md — Verificador de coherencia del dominio en CI, skill lucg-dominio y glosario generado; borrador a dev
+- [ ] 00.2-08-PLAN.md — Prueba de fixtures contra la skill (skip); [humano] Excel reales y lista de repartidores; skill imile-conector contrastada y propuesta de cruce privada
+- [ ] 00.2-09-PLAN.md — [humano] Cruce confirmado; fixtures IMILE anonimizadas con verificación de fuga
+- [ ] 00.2-10-PLAN.md — [humano] Respuestas de LUCG incorporadas en dominio, seed, especificación, skill y glosario
+- [ ] 00.2-11-PLAN.md — [humano] Acta PDF firmada por gerencia, SHA-256 en verificacion.md y cierre de fase en dev
 
 ### Phase 0.3: Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado
 
