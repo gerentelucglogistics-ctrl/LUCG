@@ -6,9 +6,9 @@ current_phase: 00.1.1
 current_phase_name: endurecimiento-de-seguridad
 current_plan: 1
 status: executing
-stopped_at: Phase 0.1.1 context gathered
+stopped_at: "00.1.1-14 Task 3 paso 1: secure-phase 0.1 OPEN_THREATS (percent-encoding); pendiente nuevo cierre de brechas"
 last_updated: "2026-11-28T22:46:37.458Z"
-last_activity: 2026-11-28
+last_activity: 2026-11-29
 progress:
   total_phases: 36
   completed_phases: 1
@@ -53,7 +53,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.1 Arranque técnico · Es
 
 ## Próximo paso
 
-Auditoría de 0.1 hecha (2026-11-28, `threats_open: 0`, 48/48 cerradas). Siguiente: verificación de la fase 0.1.1; luego `/clear` y `/gsd:discuss-phase` de la fase 0.2. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review (secretos de menos de 8 caracteres en la compuerta; `migrate.yml` con entorno=prod invisible a la auditoría; un alias de rama puede servir otro commit); automatizar el PR dev→main.
+2026-11-29: plan 00.1.1-13 (guardia normalizada, 313 casos) hecho; plan 00.1.1-14 detenido en la Task 3, paso 1. La re-auditoría de 0.1 dio OPEN_THREATS (48/46/2): T-0.1-40 y T-0.1-44 siguen abiertas porque las rutas con percent-encoding (`environments/pro%64`, `branches/ma%69n`) pasan la guardia y GitHub las decodifica (ver `## Security Audit 2026-11-29` en `00.1-SECURITY.md`). Nada se llevó a dev todavía. Siguiente: `/gsd:plan-phase 0.1.1 --gaps` (decodificar las rutas en `ruta_protegida`/`regla_http` y agregar los casos a la regresión; si el arreglo cabe ahí, rehacer la Task 3 del plan 14), luego `/gsd:execute-phase 0.1.1 --gaps-only`, re-auditoría con `/gsd:secure-phase 0.1` y cierre en dev. Después: verificación de la fase 0.1.1, `/clear` y `/gsd:discuss-phase` de la fase 0.2. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review (secretos de menos de 8 caracteres en la compuerta; `migrate.yml` con entorno=prod invisible a la auditoría; un alias de rama puede servir otro commit); automatizar el PR dev→main.
 
 <!-- Campos agregados al adoptar GSD (2026-11-26). Las herramientas de GSD leen y escriben estos campos; lo de arriba
      sigue siendo el resumen para personas. -->
