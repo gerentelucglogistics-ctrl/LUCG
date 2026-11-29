@@ -139,7 +139,7 @@ Plans:
 - [x] 00.1.1-13-PLAN.md — [brechas] Guardia normalizada en Python (shlex, flags globales, multilínea, llavero de jaras97, falla cerrada) con regresión ampliada
 - [x] 00.1.1-14-PLAN.md — [brechas] SECURITY/ADR-009 con la guardia normalizada y re-auditoría /gsd:secure-phase 0.1 [sesión principal] (OPEN_THREATS por percent-encoding; Task 3 reemplazada por el 16)
 - [x] 00.1.1-15-PLAN.md — [brechas] Guardia con rutas de la API decodificadas y canónicas (percent-encoding, %2F, ., ..) y sin reescrituras del cliente (globbing de curl, --request-target, {branch}), regresión con las sondas de la re-auditoría; deny de settings.json con las rutas de D-06; evidencia en SECURITY/ADR-009 (W1 estrecho; W2 en R1; W3 por D-06)
-- [ ] 00.1.1-16-PLAN.md — [brechas] /simplify, /code-review y /gsd:secure-phase 0.1 [sesión principal]; cierre a dev por el bot con evidencia en dev
+- [x] 00.1.1-16-PLAN.md — [brechas] /simplify, /code-review y /gsd:secure-phase 0.1 [sesión principal]; cierre a dev por el bot con evidencia en dev
 
 ### Phase 0.2: Dominio
 
