@@ -11,7 +11,19 @@ credenciales de jaras97. Esta guardia evalúa el comando NORMALIZADO, no el text
 - saca el contenido de ``$(...)`` y de backticks y lo analiza aparte (en la línea exterior queda el marcador ``$SUB``);
 - tokeniza con shlex (quita comillas y escapes: ``m''erge``, ``"main"``, ``HEAD:de\\v``) y parte en segmentos por ``; & | ( )``;
 - reglas por herramienta (gh, git, security, curl...) sobre los tokens, tolerantes a flags globales y valores pegados;
-- cualquier token con ``$`` puede ser gh o git (comodín): falla cerrado.
+- cualquier token con ``$`` puede ser gh o git (comodín): falla cerrado;
+- las rutas de la API de GitHub se comparan decodificadas (percent-encoding repetido, ``%2F``), en minúsculas y canónicas
+  (``//``, ``.``, ``..``), en gh api y en curl/wget/http/xh; si no se estabiliza en 8 rondas, falla cerrado. En escrituras se
+  bloquean las rutas que reescribe el cliente o el shell (globbing de curl, ``--request-target``, ``{branch}`` de gh, llaves,
+  corchetes, ``*`` y ``?`` fuera de una consulta ``k=v``). Con GitHub en cualquier token se revisan todas las URL de la línea
+  (IP con ``Host:``, ``--connect-to``, ``--url``, ``-:``/``--next`` por la unión) y fallan cerrado ``--variable``, ``-K``
+  (también pegado o agrupado) y ``--config``. Sin ``-X``, ``-K``/``--config``/``--config=`` y ``-d``/``-F``/``-T`` agrupados
+  (``-sd``, ``-sT``) cuentan como escritura. La URL que sigue a ``-d``/``-F``/``-f``/``--json``/``-H`` también se revisa
+  (httpie, xh y wget no les dan valor). ``--expand-*`` y ``--url @`` fallan cerrado en toda escritura HTTP. ``base=`` y la rama
+  de ``createPullRequest`` leídas de archivo o de una variable cuentan como main. Lista cerrada de lo cubierto: los mecanismos
+  anteriores; no se ven (R1, W1/W2): la URL entera en una variable, un host que no se escribe literal en ningún token
+  (``--resolve``/``--connect-to`` hacia una IP, ``-K``, ``~/.curlrc``, ``wget -i``, ``wget -e``/``--config`` sin mención de
+  GitHub) ni el cuerpo de GraphQL armado en parte con variables.
 
 Falla cerrado: entrada ilegible, error interno o comando que no se puede evaluar terminan con salida 2 (bloqueado).
 Requiere Python >= 3.9 y solo usa la biblioteca estándar. No es una frontera de seguridad: código ejecutado desde archivos,
@@ -19,12 +31,15 @@ alias o funciones del shell no se ven (R1). Regresión: scripts/tests/guardia.te
 """
 import json
 import os
+import posixpath
 import re
 import shlex
 import sys
+from urllib.parse import unquote
 
 MENSAJE = "Bloqueado: {}. Prod y main los maneja el desarrollador; dev se fusiona con scripts/fusionar-dev.sh."
 MAX_PROFUNDIDAD = 4
+MAX_DECODIFICAR = 8
 SUB = "$SUB"
 LISTO = "escribe el subcomando de gh/git literal, sin sustituciones ni variables"
 ASIGNACION = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -62,6 +77,7 @@ RUTAS_PROTEGIDAS = [
     )
 ]
 RUTA_PULLS = re.compile(r"^repos/[^/]+/[^/]+/pulls(/\d+)?$")
+CONSULTA = re.compile(r"^[a-z0-9_.~%+-]+=[^&#?*{}\[\]]*(&[a-z0-9_.~%+-]+=[^&#?*{}\[\]]*)*$")
 GRAPHQL_PELIGROSAS = (
     "mergepullrequest", "enablepullrequestautomerge", "approvedeployments", "rejectdeployments", "mergebranch", "updateref",
     "updaterefs", "createcommitonbranch", "createref", "deleteref", "branchprotectionrule", "ruleset", "environment",
@@ -207,15 +223,69 @@ def valores(tokens, cortos, largos):
     return [v.lower().replace("refs/heads/", "") for v in salida]
 
 
+def _decodificadas(texto):
+    """Formas en minúsculas de texto: la cruda y cada ronda de unquote. None si no se estabiliza en MAX_DECODIFICAR (falla cerrado)."""
+    actual = texto.lower()
+    formas = [actual]
+    for _ in range(MAX_DECODIFICAR):
+        siguiente = unquote(actual).lower()
+        if siguiente == actual:
+            return formas
+        formas.append(siguiente)
+        actual = siguiente
+    return None
+
+
+def _sin_autoridad(forma):
+    forma = re.sub(r"^[a-z][a-z0-9+.-]*://[^/]*", "", forma)
+    return re.sub(r"^(api|uploads)\.github\.com(:\d+)?", "", forma).lstrip("/")
+
+
+def variantes_ruta(ruta):
+    """Formas de la ruta de la API a comparar (sin esquema ni host): cruda, decodificadas y canónica. None si no se estabiliza.
+
+    Las secuencias mal formadas (%zz, %6) se dejan como están: GitHub tampoco puede convertirlas en letras y bloquearlas
+    frenaría cuerpos como body='90%'.
+    """
+    formas = _decodificadas(re.split(r"[?#]", ruta, maxsplit=1)[0])
+    if formas is None:
+        return None
+    formas = [_sin_autoridad(f) for f in formas]
+    canonica = posixpath.normpath(formas[-1]).lstrip("/")
+    if canonica != ".":
+        formas.append(canonica)
+    return formas
+
+
 def ruta_protegida(ruta):
-    """True si la ruta de la API de GitHub es una de las que el agente nunca escribe."""
-    ruta = re.sub(r"^https?://(api|uploads)\.github\.com/", "", ruta.lower()).lstrip("/").split("?")[0]
-    return any(p.search(ruta) for p in RUTAS_PROTEGIDAS)
+    """True si la ruta de la API de GitHub es una de las que el agente nunca escribe (comparada decodificada y canónica)."""
+    formas = variantes_ruta(ruta)
+    return formas is None or any(p.search(f) for p in RUTAS_PROTEGIDAS for f in formas)
+
+
+def ruta_reescrita(ruta, marcadores_gh=False):
+    """True si el cliente o el shell pueden cambiar la ruta antes de enviarla: llaves, corchetes, * y ? fuera de una consulta k=v."""
+    formas = _decodificadas(ruta)
+    if formas is None:
+        return True
+    for forma in formas:
+        if marcadores_gh:
+            forma = forma.replace("{owner}", "").replace("{repo}", "").replace("{branch}", "main")
+        if re.search(r"[{}\[\]*]", forma):
+            return True
+        if "?" in forma and not CONSULTA.match(re.split("#", forma.partition("?")[2])[0]):
+            return True
+    return False
 
 
 # ------------------------------------------------------------------------------------------------- gh
 def _campos_base_main(tokens):
-    return any(v == "base=main" for v in valores(tokens, ["-f", "-F"], ["--field", "--raw-field"]))
+    """base=main, o una base que la guardia no ve (gh la lee de un archivo con @, de {branch} o de una variable)."""
+    for v in valores(tokens, ["-f", "-F"], ["--field", "--raw-field"]):
+        base = v[5:]
+        if v == "base=main" or (v.startswith("base=") and (base.startswith("@") or base == "{branch}" or comodin(base))):
+            return True
+    return False
 
 
 def _metodos(tokens):
@@ -244,7 +314,7 @@ def _tiene_campos(tokens):
 
 
 def regla_gh_api(tokens):
-    texto = " ".join(tokens).lower()
+    texto = " ".join(tokens).lower().replace("{branch}", "main")
     modos = [posicionales(tokens, VALOR_GH, m)[1:] for m in ("i", "ii", "iii")]
     todas = [p for pos in modos for p in pos]
     if "graphql" in todas:
@@ -254,9 +324,19 @@ def regla_gh_api(tokens):
             re.search(r"(^|[=\s])query=@", t) for t in tokens
         ):
             bloquear("GraphQL con cuerpo que la guardia no ve")
+        campos = valores(tokens, ["-f", "-F"], ["--field", "--raw-field"])
+        if any(v.startswith("query=") and comodin(v) and "{" not in v for v in campos + [t.lower() for t in tokens]):
+            bloquear("GraphQL con cuerpo que la guardia no ve")
+        base_oculta = any(
+            not v.startswith("query=") and (v.partition("=")[2].startswith("@") or comodin(v.partition("=")[2])) for v in campos
+        )
         if "mutation" in texto and (
             any(w in texto for w in GRAPHQL_PELIGROSAS)
-            or (("createpullrequest" in texto or "updatepullrequest" in texto) and "baserefname" in texto and "main" in texto)
+            or (
+                ("createpullrequest" in texto or "updatepullrequest" in texto)
+                and "baserefname" in texto
+                and ("main" in texto or base_oculta)
+            )
         ):
             bloquear("mutación GraphQL de fusión, aprobación o protección")
         return
@@ -269,11 +349,12 @@ def regla_gh_api(tokens):
         return
     if any(comodin(p) for p in modos[0]):
         bloquear("escritura en GitHub con ruta variable: escribe la ruta literal")
+    if any(ruta_reescrita(p, marcadores_gh=True) for p in modos[0]):
+        bloquear("escritura en GitHub con una ruta que reescriben gh o el shell: escribe la ruta literal")
     for p in todas:
-        if ruta_protegida(p):
+        if ruta_protegida(p) or ruta_protegida(p.replace("{branch}", "main")):
             bloquear("escritura en GitHub sobre main, prod o la administración del repo")
-        ruta = re.sub(r"^https?://api\.github\.com/", "", p.lower()).lstrip("/").split("?")[0]
-        if RUTA_PULLS.match(ruta) and (_campos_base_main(tokens) or "--input" in tokens):
+        if any(RUTA_PULLS.match(v) for v in variantes_ruta(p) or ()) and (_campos_base_main(tokens) or "--input" in tokens):
             bloquear("PR hacia main o cambio de base a main")
 
 
@@ -437,6 +518,11 @@ def bloquear_siempre_credencial(tokens, literal=True):
 
 # ------------------------------------------------------------------------------------------------- http, llavero, entorno, infraestructura
 BODY_HTTP = ("-d", "--data", "-F", "--form", "--json", "-T", "--upload-file", "--post-data", "--post-file", "--body-data", "--body-file")
+CORTO_ESCRIBE = re.compile(r"^-[A-Za-z0-9:#]*[dFTK]")
+CORTO_K = re.compile(r"^-[A-Za-z0-9:#]*K")
+VARIABLES_HTTP = ("--variable", "-K", "--config")
+FORMA_URL = re.compile(r"^([a-z][a-z0-9+.-]*://|[a-z0-9{}\[\]-]+(\.[a-z0-9{}\[\]-]+)+(:\d+)?(/|$))")
+URL_OCULTA = "escritura HTTP con una URL que la guardia no ve: escribe la URL literal"
 ITEM_HTTPIE = re.compile(r"^[A-Za-z_][\w.\[\]-]*(=|:=|@)")
 VAR_PROTEGIDA = re.compile(r"^(GH_CONFIG_DIR|GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM|NOSYSTEM))$")
 
@@ -455,16 +541,43 @@ def _http_escribe(tokens):
                 metodo = m.group(1).lstrip("=") or siguiente
         if metodo is not None and (metodo.upper() in ESCRITURA or comodin(metodo)):
             return True
-        if t.upper() in ESCRITURA or t.startswith(BODY_HTTP) or t in ("-K", "--config") or ITEM_HTTPIE.match(t):
+        if t.upper() in ESCRITURA or t.startswith(BODY_HTTP) or t in ("-K", "--config") or t.startswith("--config=") or CORTO_ESCRIBE.match(t) or ITEM_HTTPIE.match(t):
             return True
     return False
 
 
+def es_url_github(token):
+    """True si api.github.com o uploads.github.com aparece en el token (decodificado, sin mayúsculas ni globbing en el host)."""
+    formas = _decodificadas(token)
+    if formas is None:
+        return True
+    formas += [re.sub(r"[{}\[\]]", "", f) for f in formas]
+    return any("api.github.com" in f or "uploads.github.com" in f for f in formas)
+
+
+def _urls_http(tokens):
+    """Valores de --url y cada token que no es flag y tiene forma de URL (no se salta el valor de -d/-F/-f/--json/-H)."""
+    urls = valores(tokens, [], ["--url"])
+    for i, t in enumerate(tokens):
+        if t.startswith("-") or (i and tokens[i - 1] == "--url"):
+            continue
+        formas = _decodificadas(t)
+        if formas is None or any(FORMA_URL.match(f) for f in formas):
+            urls.append(t)
+    return urls
+
+
 def regla_http(tokens, literal=True):
-    urls = [t for t in tokens if "api.github.com" in t or "uploads.github.com" in t]
-    if not urls or not _http_escribe(tokens):
+    if not _http_escribe(tokens):
         return
-    if any(comodin(u) or ruta_protegida(u) for u in urls):
+    if any(t.startswith("--expand-") for t in tokens) or any(v.startswith("@") for v in valores(tokens, [], ["--url"])):
+        bloquear(URL_OCULTA)
+    if not any(es_url_github(t) for t in tokens):
+        return
+    if any(t in VARIABLES_HTTP or t.startswith(("--variable=", "--config=")) or CORTO_K.match(t) for t in tokens):
+        bloquear(URL_OCULTA)
+    destinos = _urls_http(tokens) + valores(tokens, [], ["--request-target", "--expand-request-target"])
+    if any(comodin(d) or ruta_reescrita(d) or ruta_protegida(d) for d in destinos):
         bloquear("escritura en GitHub sobre main, prod o la administración del repo")
 
 
