@@ -25,8 +25,10 @@ columnas nuevas son propuesta; los fija 1.1. Sin montos ni nombres de personas (
   municipios; nulo significa «todos los municipios»), `valor numeric(12,2)`, `vigente_desde date not null` y
   `vigente_hasta date` (nulo mientras esté vigente).
 - RLS para personal interno (`app.es_interno()`), con las convenciones de la skill `supabase-convenciones`.
-- Pregunta abierta: si la tarifa puede cambiar por cuenta, la tabla lleva `cuenta_id` y su RLS (regla 1 de CLAUDE.md).
-  Se resuelve con la entrevista de liquidación.
+- Default adoptado (L-03): la misma tarifa para todas las cuentas, por lo que la tabla arranca sin `cuenta_id`. Si
+  LUCG confirma que cambia por cuenta, la tabla lleva `cuenta_id` y su RLS (regla 1 de CLAUDE.md).
+- Default adoptado (L-01, L-02): una tarifa por repartidor, editable; cada fila tiene inicio y fin de vigencia y un
+  cambio no afecta lo ya liquidado.
 - Mantener `repartidores.tarifa_por_entrega` durante un ciclo de migraciones: agregar la tabla y migrar datos antes de
   quitar la columna.
 
@@ -46,6 +48,11 @@ Claves propuestas dentro del jsonb `contratos.reglas` (caben sin cambio de esque
   `plazo_corte` `"fin_de_dia"`, `multa` con tipo y valor nulos, `riesgo_perdido_dias` nulo y
   `semaforo_amarillo_horas` 24.
 - Sin valor de multa cargado no se calcula multa estimada (D-14).
+
+## 4b. Motivos de bloqueo
+
+Default adoptado (B-04): `BLOQUEADO_BODEGA` lleva un motivo tomado de un catálogo nuevo `motivos_bloqueo` (código estable,
+descripción editable); 1.1 define la tabla y sus valores iniciales con bodega. Lo libera el coordinador.
 
 ## 5. Catálogos en bases alojadas
 

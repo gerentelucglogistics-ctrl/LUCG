@@ -30,7 +30,7 @@ Estados independientes: recaudo (NO_APLICA, PENDIENTE, COBRADO, LEGALIZADO, GIRA
 facturación (NO_FACTURABLE, FACTURABLE, PREFACTURADO, FACTURADO).
 
 ## Transiciones permitidas (resumen; la matriz completa vive en `docs/dominio/transiciones.md` y desde 1.1 en `apps/api/app/modules/envios/estados.py`)
-Borrador por confirmar con LUCG hasta el acta de 0.2. Todo lo que no está en la matriz es inválido.
+Defaults adoptados por el desarrollador el 2026-12-02 (sin entrevista a LUCG), por confirmar con LUCG en el acta de 0.2. Todo lo que no está en la matriz es inválido.
 - GUIA_CREADA → RECIBIDO_BODEGA | EN_TRANSITO_A_LUCG (entrega al vehículo troncal) | ANULADO
 - PENDIENTE_RECOGIDA → EN_TRANSITO_A_LUCG | RECIBIDO_BODEGA | ANULADO (la guía nace PENDIENTE_RECOGIDA si el servicio incluye recogida)
 - EN_TRANSITO_A_LUCG → RECIBIDO_BODEGA

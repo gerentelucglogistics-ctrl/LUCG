@@ -8,12 +8,12 @@ current_plan: 1
 status: executing
 stopped_at: Phase 0.2 context gathered
 last_updated: "2026-11-29T21:07:48.770Z"
-last_activity: 2026-11-29
+last_activity: 2026-12-02
 progress:
   total_phases: 36
   completed_phases: 2
   total_plans: 39
-  completed_plans: 28
+  completed_plans: 29
   percent: 6
 ---
 
@@ -21,7 +21,7 @@ progress:
 
 ## Dónde vamos
 
-Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07); faltan entrevistas, Excel IMILE y firma (planes 08-11)
+Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07) y skill IMILE contrastada con los Excel reales (plan 08); cruce, fixtures y defaults de entrevistas hechos (planes 09-10); acta aprobada por el desarrollador y fase cerrada en dev (plan 11)
 
 ## Decisiones vigentes
 
@@ -33,7 +33,8 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borr
 - Identidad visual única en `packages/ui/src/tokens.css`; el sitio público se ajusta a ella.
 - IMILE: conciliación por archivos; repartidores siguen en la app de IMILE para esos paquetes.
 - App del repartidor: PWA; Capacitor como contingencia si la prueba de 0.3 falla en iPhone.
-- Plazo IMILE: 2 días (confirmar si hábiles o calendario en 0.2).
+- Plazo IMILE: 2 días calendario, corte 23:59 (default adoptado G-02, por confirmar con LUCG).
+- Aprobaciones de LUCG (2026-12-02, D-05 enmendada): las da el desarrollador en su nombre; no crear pausas para firmas de gerencia.
 
 ## Bloqueos y pendientes externos
 
@@ -53,14 +54,8 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borr
 
 ## Próximo paso
 
-2026-11-29: fase 0.2, planes 01-07 hechos (borrador de dominio, catálogos, reglas IMILE, cuestionarios, seed, herramientas de anonimización, acta y `dominio_check` en CI); /simplify y /code-review aplicados. Siguiente, trabajo del desarrollador con LUCG:
-(a) entrevistar a LUCG con `docs/dominio/entrevistas/` (guía y cuatro cuestionarios por área);
-(b) dejar los Excel reales de IMILE (llegada, entregas del mes, entregas del día) y la lista de repartidores con su nombre exacto en IMILE en la carpeta privada fuera del repo (plan 08);
-(c) traer las respuestas sin datos personales ni montos (plan 10).
-La fase sigue abierta hasta la firma del acta por gerencia (plan 11) y puede ocupar varias sesiones; cada una retoma desde este STATE.md con `/gsd:execute-phase 0.2`. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
-
-<!-- Campos agregados al adoptar GSD (2026-11-26). Las herramientas de GSD leen y escriben estos campos; lo de arriba
-     sigue siendo el resumen para personas. -->
+2026-12-02: fase 0.2 cerrada en dev con el acta aprobada por el desarrollador (solo hash en `.planning/phases/00.2-dominio/verificacion.md`). Los 25 riesgos abiertos pasan, como defaults adoptados, a la especificación de 1.1.
+Siguiente (humano): el desarrollador fusiona dev → main con la cuenta LUCG y jaras97 aprueba prod (ADR-009). Luego `/clear` y `/gsd:discuss-phase 0.3`. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
 
 ## Project Reference
 
