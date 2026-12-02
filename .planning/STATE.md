@@ -21,7 +21,7 @@ progress:
 
 ## Dónde vamos
 
-Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07) y skill IMILE contrastada con los Excel reales (plan 08); faltan cruce confirmado, fixtures, entrevistas y firma (planes 09-11)
+Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07) y skill IMILE contrastada con los Excel reales (plan 08); cruce, fixtures y defaults de entrevistas hechos (planes 09-10); falta el acta firmada (plan 11)
 
 ## Decisiones vigentes
 
@@ -53,14 +53,8 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borr
 
 ## Próximo paso
 
-2026-12-02: fase 0.2, planes 01-08 hechos. Plan 08: skill `imile-conector` contrastada con los Excel reales (entregas en hoja `sheet1`), columnas reales clasificadas en el anonimizador y propuesta de cruce en la carpeta privada. IDs de amenaza renumerados (T-02-21..40). Siguiente, trabajo del desarrollador con LUCG:
-(a) revisar `repartidores.csv` en la carpeta privada: lo derivó el agente de los DA de los Excel (22 nombres, se esperan 18); quitar a quien no sea de LUCG, dejar el nombre exacto, volver a correr el cruce y marcar `confirmado` en `propuesta-cruce.csv` (desbloquea el plan 09);
-(b) confirmar dos clasificaciones: `Label Code` vaciada y `Certificate Type` intacta;
-(c) entrevistar a LUCG con `docs/dominio/entrevistas/` y traer las respuestas sin datos personales ni montos (plan 10).
-La fase sigue abierta hasta la firma del acta por gerencia (plan 11) y puede ocupar varias sesiones; cada una retoma desde este STATE.md con `/gsd:execute-phase 0.2`. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
-
-<!-- Campos agregados al adoptar GSD (2026-11-26). Las herramientas de GSD leen y escriben estos campos; lo de arriba
-     sigue siendo el resumen para personas. -->
+2026-12-02: fase 0.2, planes 01-10 hechos. Plan 09: cruce confirmado por el agente con autorización del desarrollador (22 DA, todos `Partner-employee`, sin agrupar; los pares con apellido compartido entregan los mismos días) y fixtures IMILE anonimizadas (llegada 219, entregas_dia 13, entregas_mes 503 con 3 sintéticas; fuga = 0). Plan 10: las 41 propuestas por defecto adoptadas por el desarrollador sin entrevista; siguen como riesgos abiertos «por confirmar con LUCG» hasta el acta.
+Siguiente: plan 11 (acta PDF sin firmar → firma de gerencia, que confirma los defaults → hash y cierre de fase en dev). Antes del cierre: `/simplify` y `/code-review` de la fase. Ejecución: los worktrees del arnés salen de `origin/HEAD` (main) y no de la rama de fase; usar `workflow.use_worktrees=false` temporal o fijar `worktree.baseRef: "head"`. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
 
 ## Project Reference
 
