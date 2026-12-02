@@ -8,12 +8,12 @@ current_plan: 1
 status: executing
 stopped_at: Phase 0.2 context gathered
 last_updated: "2026-11-29T21:07:48.770Z"
-last_activity: 2026-11-29
+last_activity: 2026-12-02
 progress:
   total_phases: 36
   completed_phases: 2
   total_plans: 39
-  completed_plans: 28
+  completed_plans: 29
   percent: 6
 ---
 
@@ -21,7 +21,7 @@ progress:
 
 ## Dónde vamos
 
-Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07); faltan entrevistas, Excel IMILE y firma (planes 08-11)
+Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07) y skill IMILE contrastada con los Excel reales (plan 08); faltan cruce confirmado, fixtures, entrevistas y firma (planes 09-11)
 
 ## Decisiones vigentes
 
@@ -53,10 +53,10 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borr
 
 ## Próximo paso
 
-2026-11-29: fase 0.2, planes 01-07 hechos (borrador de dominio, catálogos, reglas IMILE, cuestionarios, seed, herramientas de anonimización, acta y `dominio_check` en CI); /simplify y /code-review aplicados. Siguiente, trabajo del desarrollador con LUCG:
-(a) entrevistar a LUCG con `docs/dominio/entrevistas/` (guía y cuatro cuestionarios por área);
-(b) dejar los Excel reales de IMILE (llegada, entregas del mes, entregas del día) y la lista de repartidores con su nombre exacto en IMILE en la carpeta privada fuera del repo (plan 08);
-(c) traer las respuestas sin datos personales ni montos (plan 10).
+2026-12-02: fase 0.2, planes 01-08 hechos. Plan 08: skill `imile-conector` contrastada con los Excel reales (entregas en hoja `sheet1`), columnas reales clasificadas en el anonimizador y propuesta de cruce en la carpeta privada. IDs de amenaza renumerados (T-02-21..40). Siguiente, trabajo del desarrollador con LUCG:
+(a) revisar `repartidores.csv` en la carpeta privada: lo derivó el agente de los DA de los Excel (22 nombres, se esperan 18); quitar a quien no sea de LUCG, dejar el nombre exacto, volver a correr el cruce y marcar `confirmado` en `propuesta-cruce.csv` (desbloquea el plan 09);
+(b) confirmar dos clasificaciones: `Label Code` vaciada y `Certificate Type` intacta;
+(c) entrevistar a LUCG con `docs/dominio/entrevistas/` y traer las respuestas sin datos personales ni montos (plan 10).
 La fase sigue abierta hasta la firma del acta por gerencia (plan 11) y puede ocupar varias sesiones; cada una retoma desde este STATE.md con `/gsd:execute-phase 0.2`. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
 
 <!-- Campos agregados al adoptar GSD (2026-11-26). Las herramientas de GSD leen y escriben estos campos; lo de arriba
