@@ -36,7 +36,7 @@ pytestmark = pytest.mark.skipif(
 COLUMNAS_LLEGADA = 31
 COLUMNAS_ENTREGAS = 32
 HOJA_LLEGADA = "sheet1"
-HOJA_ENTREGAS = "Delivered"
+HOJA_ENTREGAS = "sheet1"
 USADAS_LLEGADA = [
     "Scan Time",
     "Waybill Number",
