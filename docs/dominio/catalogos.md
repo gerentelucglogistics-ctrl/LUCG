@@ -59,7 +59,7 @@ Notas:
 - «Apagado» es alias de `NO_CONTACTABLE`: el informe lista «No contactable / Apagado» como una sola razón.
 - «Debido al cliente» del informe se propone como «Debido al remitente», porque el glosario no admite «cliente» a secas «por confirmar: gerencia».
 - El informe escribe «No Entregado» y «No entregado»: se normaliza a «No entregado».
-- `DANO` tiene origen LUCG «por confirmar: bodega»: el bulto también puede llegar dañado desde el aliado.
+- `DANO` arranca con origen LUCG «por confirmar: bodega»: el bulto también puede llegar dañado desde el aliado. Default adoptado (B-05): el evento lleva el origen real (aliado, LUCG o tercero) y se decide caso a caso; con los orígenes actuales, aliado y tercero se registran como EXTERNO u OTRO.
 - El nombre del informe «Paquete dañado» se firma como «Bulto dañado».
 
 ### tipos_receptor
@@ -82,6 +82,8 @@ Quién recibe el envío. El alias propuesto es el valor de `Signer Relationship`
 ### conceptos_cargo
 
 Cada cargo tiene sentido COBRO (LUCG cobra) o PAGO (LUCG paga o asume). Los nombres «Paquete entregado» y «Paquete perdido» del seed actual se corrigen a «Envío entregado» y «Envío perdido» (término prohibido por el glosario).
+
+Defaults adoptados (L-04 a L-06): `INTENTO` existe en el catálogo pero el intento fallido no se paga al repartidor (tarifa cero); `DESCUENTO_FALTANTE` se aplica solo si gerencia lo aprueba caso a caso; `MULTA_RETRASO` y `PERDIDO` se registran como conceptos, sin reparto automático «por confirmar: liquidación».
 
 | código | nombre | sentido |
 |---|---|---|

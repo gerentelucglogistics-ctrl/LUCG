@@ -40,7 +40,7 @@ estado llega, en poder de quién queda el envío y desde qué hito se usa. Los e
 | DISPONIBLE_ASIGNACION | BLOQUEADO | USUARIO | BLOQUEADO_BODEGA | (igual) | H2 | la bodega lo retiene |
 | DISPONIBLE_ASIGNACION | LOTE_DEVOLUCION | USUARIO | EN_DEVOLUCION | (igual) | H4 | se incluye en un lote de devolución |
 | DISPONIBLE_ASIGNACION | ENTREGA_TRANSPORTADOR_TERCERO | USUARIO | ENTREGADO_TRANSPORTADOR_TERCERO | TRANSPORTADOR_TERCERO | H5 | destino fuera de cobertura «por confirmar: gerencia» |
-| BLOQUEADO_BODEGA | DESBLOQUEADO | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H2 | la bodega libera el envío |
+| BLOQUEADO_BODEGA | DESBLOQUEADO | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H2 | el coordinador libera el envío (B-04) |
 | BLOQUEADO_BODEGA | LOTE_DEVOLUCION | USUARIO | EN_DEVOLUCION | (igual) | H4 | se incluye en un lote de devolución |
 | ASIGNADO | CUSTODIA_REPARTIDOR | USUARIO | EN_PODER_REPARTIDOR | REPARTIDOR | H3 | escaneo del repartidor |
 | ASIGNADO | DESASIGNADO | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H3 | se retira la asignación |

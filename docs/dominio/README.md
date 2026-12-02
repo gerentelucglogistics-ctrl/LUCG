@@ -1,6 +1,6 @@
 # Dominio de LUCG
 
-Estado del documento: Borrador para revisión de LUCG (fase 0.2).
+Estado del documento: Listo para firma (fase 0.2), 2026-12-02. Las respuestas de las entrevistas son defaults adoptados por el desarrollador el 2026-12-02, sin entrevista a LUCG; quedan pendientes de confirmación de LUCG en el acta y siguen en [riesgos-abiertos.md](riesgos-abiertos.md).
 
 Este directorio reúne el modelo de dominio que LUCG revisa y firma antes de construir el núcleo de envíos (fase 1.1).
 Cada punto lleva una propuesta por defecto para que las entrevistas corrijan sobre algo concreto (D-03).
@@ -25,7 +25,7 @@ Todo punto abierto lleva una de estas cuatro marcas, con comillas latinas y sin 
 - «por confirmar: coordinación»
 - «por confirmar: liquidación»
 
-El área indica quién debe responder. Una marca se quita solo cuando el acta registra la respuesta.
+El área indica quién debe responder. Una marca se quita solo cuando LUCG confirma la respuesta y el acta la registra; un default adoptado por el desarrollador no la quita.
 
 ## Alcance
 
