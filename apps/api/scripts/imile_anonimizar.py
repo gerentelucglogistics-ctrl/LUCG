@@ -61,11 +61,22 @@ COLUMNAS_IDENTIFICADORES: dict[str, str] = {
     "Waybill No.": "guia",
     "Order No.": "pedido",
     "Operate Device": "dispositivo",
+    "Device Code": "dispositivo",
+    "Bag Number": "bolsa",
+    "Bag No.": "bolsa",
+    "Pallet No.": "pallet",
 }
 COLUMNAS_UUID: set[str] = {"UUID"}
 COLUMNAS_COORDENADAS: set[str] = {"Feedback coordinates", "POD Shoot Coordinate"}
 # Teléfonos, documentos, direcciones, correos, URLs de fotos o firmas y texto libre.
-COLUMNAS_VACIAR: set[str] = set()
+COLUMNAS_VACIAR: set[str] = {
+    "Warning Reason",
+    "Operation Instruction",
+    "Label Code",
+    "Reason For Positional Deviation",
+    "Delivered Remark",
+    "Certificate Id",
+}
 COLUMNAS_INTACTAS: set[str] = {
     "Scan Time",
     "Scan Type",
@@ -79,6 +90,31 @@ COLUMNAS_INTACTAS: set[str] = {
     "Data source",
     "Offline Delivered time",
     "POD Source",
+    # Llegada real (sheet1, 31 columnas): catálogos y datos de estación de IMILE, sin personas.
+    "International Or Local",
+    "Weight(kg)",
+    "Next Step",
+    "Scan Region Name",
+    "Scan State Name",
+    "City",
+    "Scan Station",
+    "Scan Station Code",
+    "Order Type",
+    "Consignee Province",
+    "Delivery Station",
+    "Consignee Country",
+    "Route Code",
+    "Data Source",
+    "Update Method",
+    "Arrival Type",
+    "Operator Type",
+    # Entregas real (sheet1, 32 columnas).
+    "Scan time",
+    "DA Type",
+    "Scan Station Province/State",
+    "Scan Station City",
+    "Certificate Type",
+    "Operate Device Is Main Device",
 }
 COLUMNAS_FECHA = ("Delivered time", "Scan Time")
 MIN_NOMBRE = 4

@@ -219,6 +219,27 @@ def test_columna_vaciar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert all(f[-1] is None for f in _filas(tmp_path / "s.xlsx")[1:])
 
 
+def test_columnas_reales_vaciadas_e_identificadores_nuevos(tmp_path: Path) -> None:
+    """Texto libre y documentos reales de IMILE salen vacíos; bolsa y pallet se seudonimizan."""
+    vaciadas = sorted(an.COLUMNAS_VACIAR)
+    assert {"Certificate Id", "Delivered Remark", "Warning Reason", "Operation Instruction"} <= set(vaciadas)
+    orig = guardar(
+        tmp_path / "x.xlsx",
+        "sheet1",
+        [
+            [*CAB_ENTREGAS, "Bag No.", "Pallet No.", *vaciadas],
+            *[
+                [str(i)] + [None] * 13 + [f"BG{i}00099", f"PL{i}00077"] + ["Texto Ficticio"] * len(vaciadas)
+                for i in range(3)
+            ],
+        ],
+    )
+    assert _correr(tmp_path, orig, tmp_path / "s.xlsx") == 0
+    filas = _filas(tmp_path / "s.xlsx")
+    assert all(f[-len(vaciadas) :] == tuple([None] * len(vaciadas)) for f in filas[1:])
+    assert all(f[14] != f"BG{i}00099" and f[15] != f"PL{i}00077" for i, f in enumerate(filas[1:]))
+
+
 def test_metadatos_de_la_salida(tmp_path: Path) -> None:
     assert _correr(tmp_path, _llegada(tmp_path / "ll.xlsx"), tmp_path / "s.xlsx") == 0
     wb = load_workbook(tmp_path / "s.xlsx")
