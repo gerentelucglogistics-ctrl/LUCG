@@ -150,7 +150,7 @@ Plans:
 **Success Criteria** (what must be TRUE):
 
   1. `docs/dominio/` tiene los 21 estados (nombre, hito, grupo del panel), la matriz completa con sección CONECTOR, catálogos y reglas IMILE como parámetros, coherentes con el enum, el seed y la skill (`dominio_check.py` y `glosario.py --check` en CI).
-  2. Las entrevistas por área se hicieron con la guía y los cuestionarios; las respuestas están incorporadas y lo no respondido queda como riesgo abierto con valor por defecto (D-04).
+  2. Las entrevistas por área se hicieron con la guía y los cuestionarios; las respuestas están incorporadas y lo no respondido queda como riesgo abierto con valor por defecto (D-04). Enmienda 2026-12-02: sin entrevistas; el desarrollador adoptó los defaults en nombre de LUCG (D-05 enmendada).
   3. El seed tiene catálogos reales no personales (9 zonas, 3 intentos en 3 días, reglas nuevas) probado tras `db reset`, y la especificación de la migración de 1.1 está escrita (sin migración en 0.2).
   4. Las fixtures IMILE anonimizadas pasan `test_fixtures_imile.py` contra la skill (corregida si los Excel reales difieren) con verificación de fuga en cero; el cruce DA ↔ repartidores está confirmado en la carpeta privada.
   5. El desarrollador aprobó el acta PDF en lugar de gerencia de LUCG (enmienda D-05, 2026-12-02) (estados, transiciones, catálogos y reglas; las pantallas se firman en 0.3); en el repo solo queda su SHA-256 en `verificacion.md` y ningún PDF ni dato real.
@@ -239,6 +239,7 @@ Plans:
 **Requirements**: TBD (hito H1: R10–R14, R20–R26)
 **Success Criteria** (what must be TRUE):
 
+  0. Arrastre de 0.2: confirmar el cruce DA ↔ repartidores contra la lista real de LUCG (18 repartidores); en 0.2 solo se cruzó contra los 22 DA del Excel.
   1. TBD en /gsd:discuss-phase 1.4. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
 
 **Plans**: TBD
