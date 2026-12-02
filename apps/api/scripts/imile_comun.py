@@ -21,7 +21,8 @@ from typing import Any
 from openpyxl import load_workbook
 
 CREADOR = "lucg-anonimizar-imile"
-CENTINELAS = {"", "0.00000,0.00000"}
+SIN_COORDENADAS = "0.00000,0.00000"
+CENTINELAS = {"", SIN_COORDENADAS}
 CABECERAS_LLEGADA = {"Waybill Number", "Scan Type"}
 CABECERAS_ENTREGAS = {"Waybill No.", "Delivered time"}
 

@@ -8,7 +8,6 @@ vuelcan valores de celdas.
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections import Counter, defaultdict
 from datetime import datetime, time, timedelta
@@ -18,12 +17,13 @@ from typing import Any
 
 import pytest
 from imile_comun import (
-    CABECERAS_ENTREGAS,
-    CABECERAS_LLEGADA,
     CREADOR,
+    SIN_COORDENADAS,
     hash_contenido,
+    hojas,
     normalizar,
 )
+from imile_da import tipo_de_archivo
 from openpyxl import load_workbook
 
 FIXTURES = Path(__file__).parent / "fixtures" / "imile"
@@ -35,8 +35,7 @@ pytestmark = pytest.mark.skipif(
 
 COLUMNAS_LLEGADA = 31
 COLUMNAS_ENTREGAS = 32
-HOJA_LLEGADA = "sheet1"
-HOJA_ENTREGAS = "sheet1"
+HOJA = "sheet1"
 USADAS_LLEGADA = [
     "Scan Time",
     "Waybill Number",
@@ -79,21 +78,20 @@ ALIAS_COBERTURA = {
         "TURBO",
     ]
 }
-SIN_COORD = "0.00000,0.00000"
 CELULAR = re.compile(r"\b3\d{9}\b")
 ALIAS_DA = re.compile(r"^repartidor \d\d")
 ALIAS_OPERADOR = re.compile(r"^operador \d\d")
 
 
-def _leer(nombre: str, hoja: str) -> tuple[list[str], list[dict[str, Any]]]:
-    wb = load_workbook(FIXTURES / nombre, read_only=True, data_only=True)
-    try:
-        assert hoja in wb.sheetnames, f"{nombre}: falta la hoja {hoja}"
-        filas = wb[hoja].iter_rows(values_only=True)
-        cab = [str(v) if v is not None else "" for v in next(filas, ())]
-        return cab, [dict(zip(cab, f, strict=False)) for f in filas]
-    finally:
-        wb.close()
+Tabla = tuple[list[str], list[dict[str, Any]]]
+
+
+def _leer(nombre: str) -> Tabla:
+    with hojas(FIXTURES / nombre) as libro:
+        for titulo, cab, filas in libro:
+            if titulo == HOJA:
+                return cab, [dict(zip(cab, f, strict=False)) for f in filas]
+    pytest.fail(f"{nombre}: falta la hoja {HOJA}")
 
 
 def _vacio(v: Any) -> bool:
@@ -109,17 +107,17 @@ def _hora(v: Any) -> datetime | None:
 
 
 @pytest.fixture(scope="module")
-def llegada() -> tuple[list[str], list[dict[str, Any]]]:
-    return _leer("llegada.xlsx", HOJA_LLEGADA)
+def llegada() -> Tabla:
+    return _leer("llegada.xlsx")
 
 
 @pytest.fixture(scope="module")
-def entregas() -> dict[str, tuple[list[str], list[dict[str, Any]]]]:
-    return {n: _leer(n, HOJA_ENTREGAS) for n in ARCHIVOS_ENTREGAS}
+def entregas() -> dict[str, Tabla]:
+    return {n: _leer(n) for n in ARCHIVOS_ENTREGAS}
 
 
 @pytest.fixture(scope="module")
-def entregas_filas(entregas: dict[str, tuple[list[str], list[dict[str, Any]]]]) -> list[dict[str, Any]]:
+def entregas_filas(entregas: dict[str, Tabla]) -> list[dict[str, Any]]:
     return [f for _, filas in entregas.values() for f in filas]
 
 
@@ -131,34 +129,34 @@ def test_existen_los_tres_fixtures(nombre: str) -> None:
     assert (FIXTURES / nombre).exists(), f"falta {nombre}"
 
 
-def test_llegada_estructura(llegada: tuple[list[str], list[dict[str, Any]]]) -> None:
+def test_llegada_estructura(llegada: Tabla) -> None:
     cab, filas = llegada
     assert len(cab) == COLUMNAS_LLEGADA, f"llegada: {len(cab)} columnas, la skill dice {COLUMNAS_LLEGADA}"
-    assert CABECERAS_LLEGADA <= set(cab), "llegada: la detección exige Waybill Number y Scan Type"
+    assert tipo_de_archivo(set(cab)) == "llegada", "llegada: la detección exige Waybill Number y Scan Type"
     faltan = [c for c in USADAS_LLEGADA if c not in cab]
     assert not faltan, f"llegada: faltan columnas usadas {faltan}"
     assert filas, "llegada: sin filas"
 
 
 @pytest.mark.parametrize("nombre", ARCHIVOS_ENTREGAS)
-def test_entregas_estructura(
-    nombre: str, entregas: dict[str, tuple[list[str], list[dict[str, Any]]]]
-) -> None:
+def test_entregas_estructura(nombre: str, entregas: dict[str, Tabla]) -> None:
     cab, filas = entregas[nombre]
     assert len(cab) == COLUMNAS_ENTREGAS, f"{nombre}: {len(cab)} columnas, la skill dice {COLUMNAS_ENTREGAS}"
-    assert CABECERAS_ENTREGAS <= set(cab), f"{nombre}: la detección exige Waybill No. y Delivered time"
+    assert tipo_de_archivo(set(cab)) == "entregas", (
+        f"{nombre}: la detección exige Waybill No. y Delivered time"
+    )
     faltan = [c for c in USADAS_ENTREGAS if c not in cab]
     assert not faltan, f"{nombre}: faltan columnas usadas {faltan}"
     assert filas, f"{nombre}: sin filas"
 
 
 def test_la_deteccion_no_confunde_los_tipos(
-    llegada: tuple[list[str], list[dict[str, Any]]],
-    entregas: dict[str, tuple[list[str], list[dict[str, Any]]]],
+    llegada: Tabla,
+    entregas: dict[str, Tabla],
 ) -> None:
-    assert not CABECERAS_ENTREGAS <= set(llegada[0])
+    assert tipo_de_archivo(set(llegada[0])) == "llegada"
     for nombre, (cab, _) in entregas.items():
-        assert not CABECERAS_LLEGADA <= set(cab), f"{nombre}: se detectaría como llegada"
+        assert tipo_de_archivo(set(cab)) == "entregas", f"{nombre}: se detectaría como llegada"
 
 
 # --- anonimización ---------------------------------------------------------------------------
@@ -176,9 +174,7 @@ def test_marca_de_anonimizado(nombre: str) -> None:
         wb.close()
 
 
-def test_repartidores_y_operadores_son_alias(
-    llegada: tuple[list[str], list[dict[str, Any]]], entregas_filas: list[dict[str, Any]]
-) -> None:
+def test_repartidores_y_operadores_son_alias(llegada: Tabla, entregas_filas: list[dict[str, Any]]) -> None:
     for i, f in enumerate(llegada[1], start=2):
         if not _vacio(f["Operator"]):
             assert ALIAS_OPERADOR.match(normalizar(str(f["Operator"]))), (
@@ -189,10 +185,12 @@ def test_repartidores_y_operadores_son_alias(
             assert ALIAS_DA.match(normalizar(str(f["DA"]))), f"entregas fila {i}: DA no es alias"
 
 
-@pytest.mark.parametrize("nombre", ["llegada.xlsx", *ARCHIVOS_ENTREGAS])
-def test_ninguna_celda_parece_celular(nombre: str) -> None:
-    hoja = HOJA_LLEGADA if nombre == "llegada.xlsx" else HOJA_ENTREGAS
-    cab, filas = _leer(nombre, hoja)
+def test_ninguna_celda_parece_celular(llegada: Tabla, entregas: dict[str, Tabla]) -> None:
+    for nombre, (cab, filas) in {"llegada.xlsx": llegada, **entregas}.items():
+        _sin_celulares(nombre, cab, filas)
+
+
+def _sin_celulares(nombre: str, cab: list[str], filas: list[dict[str, Any]]) -> None:
     for i, f in enumerate(filas, start=2):
         for col in cab:
             v = f[col]
@@ -203,12 +201,12 @@ def test_ninguna_celda_parece_celular(nombre: str) -> None:
 # --- cruce llegada / entregas ---------------------------------------------------------------
 
 
-def _guias_llegada(llegada: tuple[list[str], list[dict[str, Any]]]) -> set[str]:
+def _guias_llegada(llegada: Tabla) -> set[str]:
     return {str(f["Waybill Number"]).strip() for f in llegada[1] if not _vacio(f["Waybill Number"])}
 
 
 def test_entregas_sin_llegada_son_un_conjunto_no_vacio(
-    llegada: tuple[list[str], list[dict[str, Any]]], entregas_filas: list[dict[str, Any]]
+    llegada: Tabla, entregas_filas: list[dict[str, Any]]
 ) -> None:
     """Regla 4: la entrega sin llegada existe y se crea con marca sin_llegada_registrada."""
     sin_llegada = {str(f["Waybill No."]).strip() for f in entregas_filas} - _guias_llegada(llegada)
@@ -233,7 +231,7 @@ def test_caso_web_sin_app(entregas_filas: list[dict[str, Any]]) -> None:
 
 
 def test_caso_sin_coordenadas(entregas_filas: list[dict[str, Any]]) -> None:
-    assert any(str(f["POD Shoot Coordinate"] or "").strip() == SIN_COORD for f in entregas_filas), (
+    assert any(str(f["POD Shoot Coordinate"] or "").strip() == SIN_COORDENADAS for f in entregas_filas), (
         "falta caso SIN_COORDENADAS"
     )
 
@@ -243,9 +241,7 @@ def test_caso_mismo_punto(entregas_filas: list[dict[str, Any]]) -> None:
     for da, filas in _por_da(entregas_filas).items():
         for f in filas:
             coord = str(f["POD Shoot Coordinate"] or "").strip()
-            if coord and coord != SIN_COORD:
-                hora = _hora(f["Delivered time"])
-                assert hora is not None
+            if coord and coord != SIN_COORDENADAS and (hora := _hora(f["Delivered time"])):
                 cuenta[(da, hora.date().isoformat(), coord)] += 1
     assert any(n > 5 for n in cuenta.values()), "falta caso MISMO_PUNTO (>5/día, mismo DA y coordenada)"
 
@@ -280,9 +276,7 @@ def test_caso_offline_tardio(entregas_filas: list[dict[str, Any]]) -> None:
     pytest.fail("falta caso OFFLINE_TARDIO (>6 h entre Offline Delivered time y Delivered time)")
 
 
-def test_caso_municipio_distinto(
-    llegada: tuple[list[str], list[dict[str, Any]]], entregas_filas: list[dict[str, Any]]
-) -> None:
+def test_caso_municipio_distinto(llegada: Tabla, entregas_filas: list[dict[str, Any]]) -> None:
     destino = {
         str(f["Waybill Number"]).strip(): normalizar(str(f["Destination City"] or ""))
         for f in llegada[1]
@@ -299,9 +293,7 @@ def test_caso_municipio_distinto(
 # --- reglas de importación ------------------------------------------------------------------
 
 
-def test_caso_municipio_fuera_de_cobertura(
-    llegada: tuple[list[str], list[dict[str, Any]]], entregas_filas: list[dict[str, Any]]
-) -> None:
+def test_caso_municipio_fuera_de_cobertura(llegada: Tabla, entregas_filas: list[dict[str, Any]]) -> None:
     """Regla 6: fila válida pero marcada fuera_cobertura (ciudad sin alias en el seed)."""
     ciudades = {
         normalizar(str(f["Destination City"])) for f in llegada[1] if not _vacio(f["Destination City"])
@@ -321,28 +313,15 @@ def test_caso_variante_de_da(entregas_filas: list[dict[str, Any]]) -> None:
     assert any(len(v) > 1 for v in crudos.values()), "falta caso de variante de DA"
 
 
-def _hash_fila(tipo: str, guia: Any, hora: Any) -> str:
-    return hashlib.sha256(f"{tipo}|{str(guia).strip()}|{hora}".encode()).hexdigest()
-
-
 def test_idempotencia_por_fila(
-    llegada: tuple[list[str], list[dict[str, Any]]],
-    entregas: dict[str, tuple[list[str], list[dict[str, Any]]]],
+    llegada: Tabla,
+    entregas: dict[str, Tabla],
 ) -> None:
-    """Regla 2: hash(tipo, guía, hora); reimportar = mismo conjunto, sin repetidas salvo las marcadas."""
+    """Regla 2: la clave (tipo, guía, hora) identifica cada fila: reimportar no duplica."""
     series = {"llegada.xlsx": ("llegada", "Waybill Number", "Scan Time", llegada[1])}
     for nombre, (_, filas) in entregas.items():
         series[nombre] = ("entrega", "Waybill No.", "Delivered time", filas)
     for nombre, (tipo, col_guia, col_hora, filas) in series.items():
-        hashes = [_hash_fila(tipo, f[col_guia], f[col_hora]) for f in filas]
-        repetidas = len(hashes) - len(set(hashes))
-        assert hashes == [_hash_fila(tipo, f[col_guia], f[col_hora]) for f in filas], (
-            f"{nombre}: no determinista"
-        )
-        assert repetidas <= REPETIDAS_MARCADAS.get(nombre, 0), (
-            f"{nombre}: {repetidas} filas repetidas sin marcar (ver REPETIDAS_MARCADAS)"
-        )
-
-
-# Filas con el mismo hash (tipo, guía, hora) que los fixtures declaran a propósito, por archivo.
-REPETIDAS_MARCADAS: dict[str, int] = {}
+        claves = [(tipo, str(f[col_guia]).strip(), str(f[col_hora])) for f in filas]
+        repetidas = len(claves) - len(set(claves))
+        assert repetidas == 0, f"{nombre}: {repetidas} filas repetidas (misma clave tipo, guía, hora)"

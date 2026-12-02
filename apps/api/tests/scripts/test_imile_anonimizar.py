@@ -1,7 +1,7 @@
 """Pruebas del anonimizador IMILE con Excel sintético (nombres ficticios evidentes)."""
 
 import csv
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import imile_anonimizar as an
@@ -222,14 +222,21 @@ def test_columna_vaciar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 def test_columnas_reales_vaciadas_e_identificadores_nuevos(tmp_path: Path) -> None:
     """Texto libre y documentos reales de IMILE salen vacíos; bolsa y pallet se seudonimizan."""
     vaciadas = sorted(an.COLUMNAS_VACIAR)
-    assert {"Certificate Id", "Delivered Remark", "Warning Reason", "Operation Instruction"} <= set(vaciadas)
+    assert {
+        "Certificate Id",
+        "Delivered Remark",
+        "Warning Reason",
+        "Operation Instruction",
+    } <= an.COLUMNAS_VACIAR
+    relleno = [None] * (len(CAB_ENTREGAS) - 1)
+    bolsa, pallet = len(CAB_ENTREGAS), len(CAB_ENTREGAS) + 1
     orig = guardar(
         tmp_path / "x.xlsx",
         "sheet1",
         [
             [*CAB_ENTREGAS, "Bag No.", "Pallet No.", *vaciadas],
             *[
-                [str(i)] + [None] * 13 + [f"BG{i}00099", f"PL{i}00077"] + ["Texto Ficticio"] * len(vaciadas)
+                [str(i), *relleno, f"BG{i}00099", f"PL{i}00077"] + ["Texto Ficticio"] * len(vaciadas)
                 for i in range(3)
             ],
         ],
@@ -237,7 +244,7 @@ def test_columnas_reales_vaciadas_e_identificadores_nuevos(tmp_path: Path) -> No
     assert _correr(tmp_path, orig, tmp_path / "s.xlsx") == 0
     filas = _filas(tmp_path / "s.xlsx")
     assert all(f[-len(vaciadas) :] == tuple([None] * len(vaciadas)) for f in filas[1:])
-    assert all(f[14] != f"BG{i}00099" and f[15] != f"PL{i}00077" for i, f in enumerate(filas[1:]))
+    assert all(f[bolsa] != f"BG{i}00099" and f[pallet] != f"PL{i}00077" for i, f in enumerate(filas[1:]))
 
 
 def test_metadatos_de_la_salida(tmp_path: Path) -> None:
@@ -437,7 +444,7 @@ def _fila_entrega() -> dict[str, object]:
         ("FUERA_HORARIO", "Delivered time", "2026-03-02 05:30:00"),
         ("OFFLINE_TARDIO", "Offline Delivered time", "2026-03-02 03:00:00"),
         ("RAFAGA", "Delivered time", "2026-03-02 10:00:30"),
-        ("MISMO_PUNTO", "POD Shoot Coordinate", "7.12399,-76.65499"),
+        ("MISMO_PUNTO", "Delivered time", "2026-03-02 12:00:00"),
         ("RECEPTOR_OTROS_SIN_NOMBRE", "Signer Relationship", "otros"),
         ("MUNICIPIO_DISTINTO", "Recipient City", "TURBO"),
     ],
@@ -469,6 +476,20 @@ def test_derivar_caso_control_desconocido_y_determinista() -> None:
     assert an.derivar_caso("RAFAGA", _fila_entrega()) == an.derivar_caso("RAFAGA", _fila_entrega())
     guias = {an.derivar_caso("MISMO_PUNTO", _fila_entrega(), n)["Waybill No."] for n in range(6)}
     assert len(guias) == 6
+
+
+def test_derivar_caso_conserva_tipos_y_dia() -> None:
+    """Hora datetime sigue datetime, orden vacía sigue vacía, guía entera sigue entera, sin 0 ni 3."""
+    base = {**_fila_entrega(), "Delivered time": datetime(2026, 3, 2, 23, 57), "Order No.": None}
+    base["Waybill No."] = 9876543210
+    filas = [an.derivar_caso("MISMO_PUNTO", base, n) for n in range(6)]
+    assert all(f["Delivered time"].date() == date(2026, 3, 2) for f in filas)
+    assert all(f["Order No."] is None and isinstance(f["Waybill No."], int) for f in filas)
+    assert not any(set(str(f["Waybill No."])) & {"0", "3"} for f in filas)
+    assert (
+        an.derivar_caso("MUNICIPIO_DISTINTO", {**base, "Recipient City": "Turbo "})["Recipient City"]
+        == "APARTADO"
+    )
 
 
 def test_opcion_derivar_agrega_filas_a_las_entregas(tmp_path: Path) -> None:

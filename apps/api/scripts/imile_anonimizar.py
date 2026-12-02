@@ -32,7 +32,10 @@ from pathlib import Path
 from typing import Any
 
 from imile_comun import (
+    CABECERAS_ENTREGAS,
+    CENTINELAS,
     CREADOR,
+    SIN_COORDENADAS,
     Fallo,
     aviso,
     dentro_del_repo,
@@ -295,31 +298,49 @@ class Contexto:
             raise Fallo("coordenada con formato inesperado") from e
 
 
-SIN_COORDENADAS = "0.00000,0.00000"
 FORMATO_HORA = "%Y-%m-%d %H:%M:%S"
-CONTROLES = (
-    "SIN_COORDENADAS",
-    "WEB_SIN_APP",
-    "FUERA_HORARIO",
-    "OFFLINE_TARDIO",
-    "RAFAGA",
-    "MISMO_PUNTO",
-    "RECEPTOR_OTROS_SIN_NOMBRE",
-    "MUNICIPIO_DISTINTO",
-    "VARIANTE_DA",
-)
 # Controles que alteran una fila existente (conserva su guía, que ya cruza con la llegada).
 CONTROLES_EN_SITIO = {"MUNICIPIO_DISTINTO"}
 FILAS_POR_CONTROL = {"MISMO_PUNTO": 6}
 OTRO_MUNICIPIO = {"TURBO": "APARTADO"}
 
 
-def _guia_derivada(control: str, valor: object, n: int) -> str:
-    """Guía sintética con la forma de la original: cada dígito sale de un hash del control."""
+def _guia_derivada(control: str, valor: object, n: int) -> object:
+    """Guía sintética con la forma de la original: cada dígito sale de un hash del control.
+
+    Sin 0 ni 3 (nunca parece un celular, regla de PRIMEROS_DIGITOS); vacío sigue vacío y un
+    entero sigue entero.
+    """
+    if _vacia(valor):
+        return valor
     texto = str(valor)
     h = hashlib.sha256(f"derivada|{control}|{n}|{texto}".encode()).hexdigest()
     digitos = iter(str(int(h, 16)))
-    return "".join(str((int(next(digitos)) % 8) + 1) if c.isdigit() else c for c in texto)
+    res = "".join(
+        PRIMEROS_DIGITOS[int(next(digitos)) % len(PRIMEROS_DIGITOS)] if c.isdigit() else c for c in texto
+    )
+    return int(res) if isinstance(valor, int) else res
+
+
+def _otro_municipio(ciudad: object) -> str:
+    return "APARTADO" if normalizar(str(ciudad or "")) == "turbo" else "TURBO"
+
+
+# Control -> campos que cambia, a partir de (fila plantilla, hora de entrega, n). Las horas salen
+# como datetime y derivar_caso las deja del mismo tipo que la plantilla.
+CAMBIOS: dict[str, Callable[[dict[str, Any], datetime, int], dict[str, Any]]] = {
+    "SIN_COORDENADAS": lambda _f, _h, _n: {"POD Shoot Coordinate": SIN_COORDENADAS},
+    "WEB_SIN_APP": lambda _f, _h, _n: {"Data source": "Web"},
+    "FUERA_HORARIO": lambda _f, h, _n: {"Delivered time": h.replace(hour=5, minute=30, second=0)},
+    "OFFLINE_TARDIO": lambda _f, h, _n: {"Offline Delivered time": h - timedelta(hours=7)},
+    "RAFAGA": lambda _f, h, _n: {"Delivered time": h + timedelta(seconds=30)},
+    # Mediodía del mismo día: las 6 filas nunca pasan a la fecha siguiente.
+    "MISMO_PUNTO": lambda _f, h, n: {"Delivered time": h.replace(hour=12, minute=n, second=0)},
+    "RECEPTOR_OTROS_SIN_NOMBRE": lambda _f, _h, _n: {"Signer Relationship": "otros", "Signer Name": None},
+    "MUNICIPIO_DISTINTO": lambda f, _h, _n: {"Recipient City": _otro_municipio(f["Recipient City"])},
+    "VARIANTE_DA": lambda f, _h, _n: {"DA": f"{str(f['DA']).upper()} "},
+}
+CONTROLES = tuple(CAMBIOS)
 
 
 def derivar_caso(control: str, fila: dict[str, Any], n: int = 0) -> dict[str, Any]:
@@ -327,62 +348,55 @@ def derivar_caso(control: str, fila: dict[str, Any], n: int = 0) -> dict[str, An
 
     n numera las filas de un mismo control (MISMO_PUNTO produce varias).
     """
-    if control not in CONTROLES:
+    if control not in CAMBIOS:
         raise Fallo(f"control desconocido: {control}")
     nueva = dict(fila)
     entrega = fila["Delivered time"]
-    hora = entrega if isinstance(entrega, datetime) else datetime.strptime(str(entrega), FORMATO_HORA)
+    es_fecha = isinstance(entrega, datetime)
+    hora = entrega if es_fecha else datetime.strptime(str(entrega), FORMATO_HORA)
     if control not in CONTROLES_EN_SITIO:
         for col in ("Waybill No.", "Order No."):
             nueva[col] = _guia_derivada(control, fila[col], n)
-    if control == "SIN_COORDENADAS":
-        nueva["POD Shoot Coordinate"] = SIN_COORDENADAS
-    elif control == "WEB_SIN_APP":
-        nueva["Data source"] = "Web"
-    elif control == "FUERA_HORARIO":
-        nueva["Delivered time"] = hora.replace(hour=5, minute=30, second=0).strftime(FORMATO_HORA)
-    elif control == "OFFLINE_TARDIO":
-        nueva["Offline Delivered time"] = (hora - timedelta(hours=7)).strftime(FORMATO_HORA)
-    elif control == "RAFAGA":
-        nueva["Delivered time"] = (hora + timedelta(seconds=30)).strftime(FORMATO_HORA)
-    elif control == "MISMO_PUNTO":
-        nueva["Delivered time"] = (hora + timedelta(minutes=n + 1)).strftime(FORMATO_HORA)
-        nueva["POD Shoot Coordinate"] = fila["POD Shoot Coordinate"]
-    elif control == "RECEPTOR_OTROS_SIN_NOMBRE":
-        nueva["Signer Relationship"] = "otros"
-        nueva["Signer Name"] = None
-    elif control == "MUNICIPIO_DISTINTO":
-        nueva["Recipient City"] = OTRO_MUNICIPIO.get(str(fila["Recipient City"]), "TURBO")
-    elif control == "VARIANTE_DA":
-        nueva["DA"] = f"{str(fila['DA']).upper()} "
+    for col, valor in CAMBIOS[control](fila, hora, n).items():
+        nueva[col] = valor.strftime(FORMATO_HORA) if isinstance(valor, datetime) and not es_fecha else valor
     return nueva
 
 
 def _plantilla(filas: list[dict[str, Any]]) -> dict[str, Any]:
     for f in filas:
         coordenada = f.get("POD Shoot Coordinate")
-        if f.get("DA") and f.get("Delivered time") and coordenada not in (None, SIN_COORDENADAS):
+        if f.get("DA") and f.get("Delivered time") and (coordenada or "").strip() not in CENTINELAS:
             return f
     raise Fallo("ninguna fila sirve de plantilla para --derivar")
 
 
-def _aplicar_derivados(cabeceras: list[str], cuerpo: list[list[Any]], controles: list[str]) -> list[str]:
-    """Agrega o altera filas según --derivar; devuelve las descripciones (control: filas) para el README."""
-    if not {"Waybill No.", "Delivered time"} <= set(cabeceras):
+def _aplicar_derivados(
+    cabeceras: list[str], cuerpo: list[list[Any]], controles: list[str]
+) -> tuple[list[list[Any]], list[str]]:
+    """Agrega o altera filas según --derivar.
+
+    Devuelve las filas y las descripciones (control: filas) para el README.
+    """
+    if not CABECERAS_ENTREGAS <= set(cabeceras):
         raise Fallo("--derivar solo aplica a entregas")
     filas = [dict(zip(cabeceras, v, strict=True)) for v in cuerpo]
     plantilla = _plantilla(filas)
+    guias = {f["Waybill No."] for f in filas}
     informe: list[str] = []
-    for control in controles:
+    for control in dict.fromkeys(controles):
         cantidad = FILAS_POR_CONTROL.get(control, 1)
         derivadas = [derivar_caso(control, plantilla, n) for n in range(cantidad)]
+        if control not in CONTROLES_EN_SITIO:
+            nuevas = [d["Waybill No."] for d in derivadas]
+            if guias & set(nuevas) or len(set(nuevas)) < len(nuevas):
+                raise Fallo(f"--derivar {control}: guía derivada repetida")
+            guias.update(nuevas)
         if control in CONTROLES_EN_SITIO:
             filas[filas.index(plantilla)] = derivadas[0]
         else:
             filas.extend(derivadas)
         informe.append(f"{control}: {cantidad}")
-    cuerpo[:] = [[f[c] for c in cabeceras] for f in filas]
-    return informe
+    return [[f[c] for c in cabeceras] for f in filas], informe
 
 
 def _vacia(valor: object) -> bool:
@@ -463,10 +477,12 @@ def _anonimizar(args: argparse.Namespace) -> int:
             ]
         )
         formatos.append([c.number_format for c in fila])
-    derivados = _aplicar_derivados(cabeceras, anonimas, args.derivar.split(",")) if args.derivar else []
+    derivados: list[str] = []
+    if args.derivar:
+        anonimas, derivados = _aplicar_derivados(cabeceras, anonimas, args.derivar.split(","))
     for i, valores in enumerate(anonimas):
         ws_nuevo.append(valores)
-        # Las filas derivadas copian el formato de la plantilla (la primera fila).
+        # Las filas derivadas (agregadas al final) copian el formato de la última fila real.
         for j, formato in enumerate(formatos[min(i, len(formatos) - 1)], start=1):
             ws_nuevo.cell(row=ws_nuevo.max_row, column=j).number_format = formato
     for j, c in enumerate(filas[0], start=1):
