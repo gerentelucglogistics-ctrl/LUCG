@@ -409,3 +409,74 @@ def test_columna_sin_cabecera_con_datos_falla_con_posicion(
     assert _correr(tmp_path, orig, salida) == 1
     assert not salida.exists()
     assert f"columna {len(CAB_LLEGADA) + 1} sin cabecera" in capsys.readouterr().err
+
+
+# --- filas sintéticas derivadas (--derivar) --------------------------------------------------
+
+
+def _fila_entrega() -> dict[str, object]:
+    return {
+        "Waybill No.": "1234567890123",
+        "Order No.": "987650000123456",
+        "Delivered time": "2026-03-02 10:00:00",
+        "DA": "Repartidor 01",
+        "Recipient City": "APARTADO",
+        "Signer Name": "Persona 0001",
+        "Signer Relationship": "En persona",
+        "POD Shoot Coordinate": "7.12399,-76.65499",
+        "Data source": "REDeliveryApp",
+        "Offline Delivered time": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("control", "campo", "esperado"),
+    [
+        ("SIN_COORDENADAS", "POD Shoot Coordinate", "0.00000,0.00000"),
+        ("WEB_SIN_APP", "Data source", "Web"),
+        ("FUERA_HORARIO", "Delivered time", "2026-03-02 05:30:00"),
+        ("OFFLINE_TARDIO", "Offline Delivered time", "2026-03-02 03:00:00"),
+        ("RAFAGA", "Delivered time", "2026-03-02 10:00:30"),
+        ("MISMO_PUNTO", "POD Shoot Coordinate", "7.12399,-76.65499"),
+        ("RECEPTOR_OTROS_SIN_NOMBRE", "Signer Relationship", "otros"),
+        ("MUNICIPIO_DISTINTO", "Recipient City", "TURBO"),
+    ],
+)
+def test_derivar_caso_cambia_solo_el_campo_del_control(control: str, campo: str, esperado: object) -> None:
+    base = _fila_entrega()
+    nueva = an.derivar_caso(control, base)
+    assert nueva[campo] == esperado
+    cambios = {c for c in base if nueva[c] != base[c]}
+    assert cambios <= {campo, "Waybill No.", "Order No.", "Signer Name", "Delivered time"}
+    if control != "MUNICIPIO_DISTINTO":
+        assert nueva["Waybill No."] != base["Waybill No."]
+        assert len(str(nueva["Waybill No."])) == len(str(base["Waybill No."]))
+        assert not str(nueva["Waybill No."]).startswith(("0", "3"))
+    else:
+        assert nueva["Waybill No."] == base["Waybill No."]
+
+
+def test_derivar_caso_receptor_sin_nombre_y_variante_de_da() -> None:
+    assert an.derivar_caso("RECEPTOR_OTROS_SIN_NOMBRE", _fila_entrega())["Signer Name"] is None
+    variante = an.derivar_caso("VARIANTE_DA", _fila_entrega())["DA"]
+    assert variante != "Repartidor 01"
+    assert normalizar(str(variante)) == "repartidor 01"
+
+
+def test_derivar_caso_control_desconocido_y_determinista() -> None:
+    with pytest.raises(an.Fallo):
+        an.derivar_caso("INVENTADO", _fila_entrega())
+    assert an.derivar_caso("RAFAGA", _fila_entrega()) == an.derivar_caso("RAFAGA", _fila_entrega())
+    guias = {an.derivar_caso("MISMO_PUNTO", _fila_entrega(), n)["Waybill No."] for n in range(6)}
+    assert len(guias) == 6
+
+
+def test_opcion_derivar_agrega_filas_a_las_entregas(tmp_path: Path) -> None:
+    orig = _entregas(tmp_path / "e.xlsx")
+    salida = tmp_path / "s.xlsx"
+    assert _correr(tmp_path, orig, salida, extra=["--derivar", "MISMO_PUNTO,VARIANTE_DA"]) == 0
+    ws = load_workbook(salida).worksheets[0]
+    assert ws.max_row == 1 + len(GUIAS) + 6 + 1
+    cab = [c.value for c in ws[1]]
+    das = {str(r[cab.index("DA")].value) for r in ws.iter_rows(min_row=2)}
+    assert any(d.endswith(" ") for d in das)

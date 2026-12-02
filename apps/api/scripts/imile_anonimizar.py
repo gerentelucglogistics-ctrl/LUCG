@@ -4,7 +4,7 @@ Uso (desde apps/api):
     uv run python scripts/imile_anonimizar.py --generar-clave <privado>/clave.bin
     uv run python scripts/imile_anonimizar.py --clave <privado>/clave.bin --alias <privado>/alias.csv \\
         [--equivalencias <privado>/equivalencias.csv] [--dias AAAA-MM-DD,...] [--max-filas N] \\
-        <original.xlsx> <salida.xlsx>
+        [--derivar CONTROL,...] <original.xlsx> <salida.xlsx>
     uv run python scripts/imile_anonimizar.py --verificar <privado>/nombres.txt <fixture.xlsx>...
 
 nombres.txt guarda los valores originales de personas e identificadores (≥ 4 caracteres). --verificar
@@ -23,10 +23,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import re
 import secrets
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -294,6 +295,96 @@ class Contexto:
             raise Fallo("coordenada con formato inesperado") from e
 
 
+SIN_COORDENADAS = "0.00000,0.00000"
+FORMATO_HORA = "%Y-%m-%d %H:%M:%S"
+CONTROLES = (
+    "SIN_COORDENADAS",
+    "WEB_SIN_APP",
+    "FUERA_HORARIO",
+    "OFFLINE_TARDIO",
+    "RAFAGA",
+    "MISMO_PUNTO",
+    "RECEPTOR_OTROS_SIN_NOMBRE",
+    "MUNICIPIO_DISTINTO",
+    "VARIANTE_DA",
+)
+# Controles que alteran una fila existente (conserva su guía, que ya cruza con la llegada).
+CONTROLES_EN_SITIO = {"MUNICIPIO_DISTINTO"}
+FILAS_POR_CONTROL = {"MISMO_PUNTO": 6}
+OTRO_MUNICIPIO = {"TURBO": "APARTADO"}
+
+
+def _guia_derivada(control: str, valor: object, n: int) -> str:
+    """Guía sintética con la forma de la original: cada dígito sale de un hash del control."""
+    texto = str(valor)
+    h = hashlib.sha256(f"derivada|{control}|{n}|{texto}".encode()).hexdigest()
+    digitos = iter(str(int(h, 16)))
+    return "".join(str((int(next(digitos)) % 8) + 1) if c.isdigit() else c for c in texto)
+
+
+def derivar_caso(control: str, fila: dict[str, Any], n: int = 0) -> dict[str, Any]:
+    """Copia una fila ya anonimizada y cambia solo los campos del control (fila sintética).
+
+    n numera las filas de un mismo control (MISMO_PUNTO produce varias).
+    """
+    if control not in CONTROLES:
+        raise Fallo(f"control desconocido: {control}")
+    nueva = dict(fila)
+    entrega = fila["Delivered time"]
+    hora = entrega if isinstance(entrega, datetime) else datetime.strptime(str(entrega), FORMATO_HORA)
+    if control not in CONTROLES_EN_SITIO:
+        for col in ("Waybill No.", "Order No."):
+            nueva[col] = _guia_derivada(control, fila[col], n)
+    if control == "SIN_COORDENADAS":
+        nueva["POD Shoot Coordinate"] = SIN_COORDENADAS
+    elif control == "WEB_SIN_APP":
+        nueva["Data source"] = "Web"
+    elif control == "FUERA_HORARIO":
+        nueva["Delivered time"] = hora.replace(hour=5, minute=30, second=0).strftime(FORMATO_HORA)
+    elif control == "OFFLINE_TARDIO":
+        nueva["Offline Delivered time"] = (hora - timedelta(hours=7)).strftime(FORMATO_HORA)
+    elif control == "RAFAGA":
+        nueva["Delivered time"] = (hora + timedelta(seconds=30)).strftime(FORMATO_HORA)
+    elif control == "MISMO_PUNTO":
+        nueva["Delivered time"] = (hora + timedelta(minutes=n + 1)).strftime(FORMATO_HORA)
+        nueva["POD Shoot Coordinate"] = fila["POD Shoot Coordinate"]
+    elif control == "RECEPTOR_OTROS_SIN_NOMBRE":
+        nueva["Signer Relationship"] = "otros"
+        nueva["Signer Name"] = None
+    elif control == "MUNICIPIO_DISTINTO":
+        nueva["Recipient City"] = OTRO_MUNICIPIO.get(str(fila["Recipient City"]), "TURBO")
+    elif control == "VARIANTE_DA":
+        nueva["DA"] = f"{str(fila['DA']).upper()} "
+    return nueva
+
+
+def _plantilla(filas: list[dict[str, Any]]) -> dict[str, Any]:
+    for f in filas:
+        coordenada = f.get("POD Shoot Coordinate")
+        if f.get("DA") and f.get("Delivered time") and coordenada not in (None, SIN_COORDENADAS):
+            return f
+    raise Fallo("ninguna fila sirve de plantilla para --derivar")
+
+
+def _aplicar_derivados(cabeceras: list[str], cuerpo: list[list[Any]], controles: list[str]) -> list[str]:
+    """Agrega o altera filas según --derivar; devuelve las descripciones (control: filas) para el README."""
+    if not {"Waybill No.", "Delivered time"} <= set(cabeceras):
+        raise Fallo("--derivar solo aplica a entregas")
+    filas = [dict(zip(cabeceras, v, strict=True)) for v in cuerpo]
+    plantilla = _plantilla(filas)
+    informe: list[str] = []
+    for control in controles:
+        cantidad = FILAS_POR_CONTROL.get(control, 1)
+        derivadas = [derivar_caso(control, plantilla, n) for n in range(cantidad)]
+        if control in CONTROLES_EN_SITIO:
+            filas[filas.index(plantilla)] = derivadas[0]
+        else:
+            filas.extend(derivadas)
+        informe.append(f"{control}: {cantidad}")
+    cuerpo[:] = [[f[c] for c in cabeceras] for f in filas]
+    return informe
+
+
 def _vacia(valor: object) -> bool:
     return valor is None or (isinstance(valor, str) and not valor.strip())
 
@@ -362,14 +453,22 @@ def _anonimizar(args: argparse.Namespace) -> int:
     assert ws_nuevo is not None
     ws_nuevo.title = ws.title
     ws_nuevo.append(cabeceras)
+    anonimas: list[list[Any]] = []
+    formatos: list[list[str]] = []
     for fila in cuerpo:
-        valores = [
-            acciones[t](cab, c.value) if c.value is not None else None
-            for t, cab, c in zip(tipos, cabeceras, fila, strict=True)
-        ]
+        anonimas.append(
+            [
+                acciones[t](cab, c.value) if c.value is not None else None
+                for t, cab, c in zip(tipos, cabeceras, fila, strict=True)
+            ]
+        )
+        formatos.append([c.number_format for c in fila])
+    derivados = _aplicar_derivados(cabeceras, anonimas, args.derivar.split(",")) if args.derivar else []
+    for i, valores in enumerate(anonimas):
         ws_nuevo.append(valores)
-        for j, c in enumerate(fila, start=1):
-            ws_nuevo.cell(row=ws_nuevo.max_row, column=j).number_format = c.number_format
+        # Las filas derivadas copian el formato de la plantilla (la primera fila).
+        for j, formato in enumerate(formatos[min(i, len(formatos) - 1)], start=1):
+            ws_nuevo.cell(row=ws_nuevo.max_row, column=j).number_format = formato
     for j, c in enumerate(filas[0], start=1):
         ws_nuevo.cell(row=1, column=j).number_format = c.number_format
 
@@ -386,7 +485,9 @@ def _anonimizar(args: argparse.Namespace) -> int:
     nuevos = sorted(n for n in ctx.nombres if len(n) >= MIN_NOMBRE and n not in previos)
     with nombres_p.open("a", encoding="utf-8") as f:
         f.writelines(n + "\n" for n in nuevos)
-    print(f"imile: hoja {ws.title!r}: {len(cuerpo)} filas, {len(cabeceras)} columnas -> {salida.name}")
+    if derivados:
+        print(f"imile: filas sintéticas derivadas -> {'; '.join(derivados)}")
+    print(f"imile: hoja {ws.title!r}: {len(anonimas)} filas, {len(cabeceras)} columnas -> {salida.name}")
     return 0
 
 
@@ -444,6 +545,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--equivalencias")
     p.add_argument("--dias")
     p.add_argument("--max-filas", type=int)
+    p.add_argument("--derivar", help="controles sin caso real, separados por coma (filas sintéticas)")
     p.add_argument("archivos", nargs="*")
     try:
         args = p.parse_args(argv)
