@@ -6,7 +6,7 @@ Estado: [ ] pendiente · [~] en curso · [x] verificada en dev
 
 - [ ] 0.1 Arranque técnico: monorepo sobre el repo del sitio (`apps/site`), ramas `dev`/`main`, Claude Code + GSD, Supabase dev y prod, API y apps base, proyectos de Vercel (site, web, driver) con dominios dev y prod, CI/CD, Sentry; el sitio importa `tokens.css`
 - [ ] 0.1.1 Endurecimiento de seguridad (hallazgos de `00.1-SECURITY.md`): reportes de Playwright sin secretos (login por API con `storageState`, bypass sin URL en pasos/trazas), guardia del agente contra `gh api`/`gh secret`/`gh variable` hacia main y prod, el agente aprueba y fusiona lo de `dev` (el desarrollador solo aprueba prod al cerrar cada fase), entorno prod sin bypass de admin ni autoaprobación, evidencia de registro público desactivado en prod. La rotación de secretos queda para el cierre del proyecto (AR-07)
-- [ ] 0.2 Dominio: entrevistas, catálogos, estados (decidir si "En clasificación" es estado o solo evento `CLASIFICADO`), reglas IMILE (plazo, multas, perdidos), equivalencias de repartidores; contraste con `docs/requerimientos/informe-lucg.md`
+- [x] 0.2 Dominio: entrevistas, catálogos, estados (decidir si "En clasificación" es estado o solo evento `CLASIFICADO`), reglas IMILE (plazo, multas, perdidos), equivalencias de repartidores; contraste con `docs/requerimientos/informe-lucg.md`
 - [ ] 0.3 Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado
 - [ ] 0.4 Legal y contable: habilitación postal, política de datos, pólizas, modelo de pago a repartidores
 
@@ -153,9 +153,9 @@ Plans:
   2. Las entrevistas por área se hicieron con la guía y los cuestionarios; las respuestas están incorporadas y lo no respondido queda como riesgo abierto con valor por defecto (D-04).
   3. El seed tiene catálogos reales no personales (9 zonas, 3 intentos en 3 días, reglas nuevas) probado tras `db reset`, y la especificación de la migración de 1.1 está escrita (sin migración en 0.2).
   4. Las fixtures IMILE anonimizadas pasan `test_fixtures_imile.py` contra la skill (corregida si los Excel reales difieren) con verificación de fuga en cero; el cruce DA ↔ repartidores está confirmado en la carpeta privada.
-  5. Gerencia de LUCG firmó el acta PDF (estados, transiciones, catálogos y reglas; las pantallas se firman en 0.3); en el repo solo queda su SHA-256 en `verificacion.md` y ningún PDF ni dato real.
+  5. El desarrollador aprobó el acta PDF en lugar de gerencia de LUCG (enmienda D-05, 2026-12-02) (estados, transiciones, catálogos y reglas; las pantallas se firman en 0.3); en el repo solo queda su SHA-256 en `verificacion.md` y ningún PDF ni dato real.
 
-**Plans**: 10/11 plans executed
+**Plans**: 11/11 plans executed
 
 Plans:
 
@@ -169,7 +169,7 @@ Plans:
 - [x] 00.2-08-PLAN.md — Prueba de fixtures contra la skill (skip); [humano] Excel reales y lista de repartidores; skill imile-conector contrastada y propuesta de cruce privada
 - [x] 00.2-09-PLAN.md — [humano] Cruce confirmado; fixtures IMILE anonimizadas con verificación de fuga
 - [x] 00.2-10-PLAN.md — [humano] Respuestas de LUCG incorporadas en dominio, seed, especificación, skill y glosario
-- [ ] 00.2-11-PLAN.md — [humano] Acta PDF firmada por gerencia, SHA-256 en verificacion.md y cierre de fase en dev
+- [x] 00.2-11-PLAN.md — Acta PDF aprobada por el desarrollador (D-05 enmendada), SHA-256 en verificacion.md y cierre de fase en dev
 
 ### Phase 0.3: Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado
 

@@ -21,7 +21,7 @@ progress:
 
 ## Dónde vamos
 
-Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07) y skill IMILE contrastada con los Excel reales (plan 08); cruce, fixtures y defaults de entrevistas hechos (planes 09-10); falta el acta firmada (plan 11)
+Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07) y skill IMILE contrastada con los Excel reales (plan 08); cruce, fixtures y defaults de entrevistas hechos (planes 09-10); acta aprobada por el desarrollador y fase cerrada en dev (plan 11)
 
 ## Decisiones vigentes
 
@@ -33,7 +33,8 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borr
 - Identidad visual única en `packages/ui/src/tokens.css`; el sitio público se ajusta a ella.
 - IMILE: conciliación por archivos; repartidores siguen en la app de IMILE para esos paquetes.
 - App del repartidor: PWA; Capacitor como contingencia si la prueba de 0.3 falla en iPhone.
-- Plazo IMILE: 2 días (confirmar si hábiles o calendario en 0.2).
+- Plazo IMILE: 2 días calendario, corte 23:59 (default adoptado G-02, por confirmar con LUCG).
+- Aprobaciones de LUCG (2026-12-02, D-05 enmendada): las da el desarrollador en su nombre; no crear pausas para firmas de gerencia.
 
 ## Bloqueos y pendientes externos
 
@@ -53,8 +54,8 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borr
 
 ## Próximo paso
 
-2026-12-02: fase 0.2, planes 01-10 hechos. Plan 09: cruce confirmado por el agente con autorización del desarrollador (22 DA, todos `Partner-employee`, sin agrupar; los pares con apellido compartido entregan los mismos días) y fixtures IMILE anonimizadas (llegada 219, entregas_dia 13, entregas_mes 503 con 3 sintéticas; fuga = 0). Plan 10: las 41 propuestas por defecto adoptadas por el desarrollador sin entrevista; siguen como riesgos abiertos «por confirmar con LUCG» hasta el acta.
-Siguiente: plan 11 (acta PDF sin firmar → firma de gerencia, que confirma los defaults → hash y cierre de fase en dev). Antes del cierre: `/simplify` y `/code-review` de la fase. Ejecución: los worktrees del arnés salen de `origin/HEAD` (main) y no de la rama de fase; usar `workflow.use_worktrees=false` temporal o fijar `worktree.baseRef: "head"`. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
+2026-12-02: fase 0.2 cerrada en dev con el acta aprobada por el desarrollador (solo hash en `.planning/phases/00.2-dominio/verificacion.md`). Los 25 riesgos abiertos pasan, como defaults adoptados, a la especificación de 1.1.
+Siguiente (humano): el desarrollador fusiona dev → main con la cuenta LUCG y jaras97 aprueba prod (ADR-009). Luego `/clear` y `/gsd:discuss-phase 0.3`. Backlog: Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
 
 ## Project Reference
 
