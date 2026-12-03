@@ -1,0 +1,120 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { CargaArchivo, HojaLateral, LineaEventos, Pestanas, Tabla } from "./index";
+
+type Fila = { guia: string; bultos: number };
+const filas: Fila[] = [
+  { guia: "G-1", bultos: 2 },
+  { guia: "G-2", bultos: 5 },
+];
+const columnas = [
+  { clave: "guia", titulo: "Guía", celda: (f: Fila) => f.guia },
+  { clave: "bultos", titulo: "Bultos", numerica: true, celda: (f: Fila) => String(f.bultos) },
+];
+
+describe("Tabla", () => {
+  it("renderiza tabla accesible y lista de tarjetas responsive", () => {
+    const { container } = render(
+      <Tabla columnas={columnas} filas={filas} claveFila={(f) => f.guia} etiqueta="Envíos pendientes" />,
+    );
+    const tabla = screen.getByRole("table");
+    expect(tabla.className).toContain("hidden");
+    expect(tabla.className).toContain("md:table");
+    expect(within(tabla).getByText("Envíos pendientes").className).toContain("sr-only");
+    const encabezado = within(tabla).getByRole("columnheader", { name: "Bultos" });
+    expect(encabezado.className).toContain("bg-paper");
+    expect(encabezado.className).toContain("text-muted");
+    expect(encabezado.className).toContain("font-bold");
+    expect(within(tabla).getByRole("cell", { name: "5" }).className).toContain("tabular-nums");
+    expect(container.querySelector("ul.md\\:hidden")).not.toBeNull();
+  });
+
+  it("filas activables con clic y Enter", async () => {
+    const alActivar = vi.fn();
+    render(
+      <Tabla columnas={columnas} filas={filas} claveFila={(f) => f.guia} etiqueta="Envíos" alActivarFila={alActivar} />,
+    );
+    const fila = within(screen.getByRole("table")).getAllByRole("row")[1] as HTMLElement;
+    expect(fila).toHaveAttribute("tabindex", "0");
+    expect(fila.className).toContain("min-h-tactil");
+    await userEvent.click(fila);
+    expect(alActivar).toHaveBeenLastCalledWith(filas[0]);
+    fila.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(alActivar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Pestanas", () => {
+  it("marca la activa y avisa el cambio", async () => {
+    const alCambiar = vi.fn();
+    render(
+      <Pestanas
+        valor="a"
+        alCambiar={alCambiar}
+        pestanas={[
+          { valor: "a", titulo: "Pendientes", contenido: <p>uno</p> },
+          { valor: "b", titulo: "Confirmadas", contenido: <p>dos</p> },
+        ]}
+      />,
+    );
+    const activa = screen.getByRole("tab", { name: "Pendientes" });
+    expect(activa).toHaveAttribute("aria-selected", "true");
+    expect(activa.className).toContain("border-navy-900");
+    await userEvent.click(screen.getByRole("tab", { name: "Confirmadas" }));
+    expect(alCambiar).toHaveBeenCalledWith("b");
+  });
+});
+
+describe("HojaLateral", () => {
+  it("abierta es un diálogo con título y botón de cierre", async () => {
+    const alCambiar = vi.fn();
+    render(
+      <HojaLateral abierta alCambiarAbierta={alCambiar} titulo="Menú">
+        <nav>contenido</nav>
+      </HojaLateral>,
+    );
+    expect(screen.getByRole("dialog", { name: "Menú" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar menú" }));
+    expect(alCambiar).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("LineaEventos", () => {
+  it("muestra los eventos en el orden recibido", () => {
+    render(
+      <LineaEventos
+        eventos={[
+          { id: "2", nombre: "Entregado", fecha: "3 dic, 10:00", actor: "Ana", codigo: "ENTREGADO", grupo: "entregados" },
+          { id: "1", nombre: "Recibido", fecha: "2 dic, 08:00", actor: "Luis", custodia: "Bodega", codigo: "RECIBIDO", grupo: "en-inventario" },
+        ]}
+      />,
+    );
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(within(items[0] as HTMLElement).getByText("Entregado")).toBeInTheDocument();
+    expect(within(items[0] as HTMLElement).getByText("ENTREGADO")).toBeInTheDocument();
+    expect(within(items[0] as HTMLElement).getByText("Ana")).toBeInTheDocument();
+    expect(within(items[1] as HTMLElement).getByText("Luis · Bodega")).toBeInTheDocument();
+  });
+});
+
+describe("CargaArchivo", () => {
+  it("entrega el archivo elegido y acepta solo .xlsx", async () => {
+    const alElegir = vi.fn();
+    render(<CargaArchivo alElegir={alElegir} />);
+    const entrada = screen.getByLabelText("Archivo de IMILE");
+    expect(entrada).toHaveAttribute("accept", ".xlsx");
+    const archivo = new File(["x"], "llegada.xlsx");
+    await userEvent.upload(entrada, archivo);
+    expect(alElegir).toHaveBeenCalledWith(archivo);
+  });
+
+  it("deshabilitado muestra el motivo y no entrega nada", () => {
+    const alElegir = vi.fn();
+    render(<CargaArchivo alElegir={alElegir} deshabilitado motivoDeshabilitado="Sin conexión" />);
+    expect(screen.getByText("Sin conexión")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Seleccionar archivo" })).toBeDisabled();
+  });
+});
