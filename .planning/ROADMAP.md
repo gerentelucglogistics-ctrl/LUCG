@@ -179,9 +179,35 @@ Plans:
 **Requirements**: TBD (el hito H0 no tiene requisitos asignados en este ROADMAP)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 0.3. Compuerta del hito H0: LUCG firma estados, catálogos y pantallas.
+  1. `packages/ui` tiene tokens nuevos (sin redefinir los existentes, `visual-sitio` igual) y la biblioteca de componentes sobre shadcn/ui reescrita a los tokens LUCG, con pruebas de contraste y de componentes (D-01, D-02, D-20, D-21).
+  2. La consola (9 pantallas IMILE y recepción por escaneo) y la PWA (flujo de ruta completo) son prototipos navegables con datos falsos coherentes con `docs/dominio/`, con los cuatro estados por pantalla, accesibles y fuera de prod (D-03 a D-08).
+  3. La PWA del prototipo usa la cola Dexie real, escáner, firma, fotos comprimidas y GPS contra un endpoint desechable de dev con `Idempotency-Key`, tablas con RLS y bucket privado (migración 0003 aplicada por `migrate.yml`) (D-10 a D-12, D-17 a D-19).
+  4. La prueba de campo en un Android de gama baja y un iPhone reales sin señal llegó a dev sin pérdida ni duplicados (conteos del agente en `verificacion.md`) y ADR-003 quedó Aceptado o Rechazado-parcial con fase de Capacitor el mismo día (D-13 a D-16).
+  5. El desarrollador aprobó el acta de pantallas en nombre de LUCG; solo su SHA-256 queda en `verificacion.md` (D-09). Compuerta del hito H0: estados, catálogos y pantallas firmados.
 
-**Plans**: TBD
+**Plans**: 19 plans
+
+Plans:
+
+- [ ] 00.3-01-PLAN.md — Base de packages/ui: dependencias de la fase, tokens nuevos con prueba de contraste, cn, base.css y fuentes, guarda del sitio
+- [ ] 00.3-02-PLAN.md — Componentes base (botón, campos, avisos, estados de lista, diálogos de confirmación, banda del prototipo)
+- [ ] 00.3-03-PLAN.md — Componentes de consola (semáforo de plazo, tabla, pestañas, hoja lateral, línea de eventos, carga de archivo)
+- [ ] 00.3-04-PLAN.md — Componentes de la PWA (contador de pendientes, barra de acción, visor de escaneo, panel de firma)
+- [ ] 00.3-05-PLAN.md — [BLOCKING] Migración 0003 de prueba de campo (tablas con RLS, bucket privado) e idempotencia en la API
+- [ ] 00.3-06-PLAN.md — Módulo desechable prueba_campo en la API (ruta de prueba, eventos, URLs firmadas de fotos), solo fuera de prod
+- [ ] 00.3-07-PLAN.md — Infraestructura de dev: excepción de protección de la PWA (ADR-008), CORS, usuario repartidor y proyectos Playwright
+- [ ] 00.3-08-PLAN.md — Base offline de la PWA: Dexie v2, fotos comprimidas, escáner zxing-wasm local, GPS, fixtures y etiquetas de prueba
+- [ ] 00.3-09-PLAN.md — (TDD) Sincronización por lotes idempotentes, subida de fotos y disparadores
+- [ ] 00.3-10-PLAN.md — PWA: marco del prototipo, ingreso, registro del teléfono, ruta del día y parada
+- [ ] 00.3-11-PLAN.md — PWA: recepción, entrega (firma, fotos, parcial, recaudo) y novedad con borrador
+- [ ] 00.3-12-PLAN.md — PWA: cierre de ruta, cola, lista guiada de la prueba de campo y e2e sin red
+- [ ] 00.3-13-PLAN.md — Consola: marco del prototipo, datos falsos, login y consola migrados, guarda de prototipos fuera de prod
+- [ ] 00.3-14-PLAN.md — Consola: tablero IMILE, detalle de envío y carga de archivos con reporte
+- [ ] 00.3-15-PLAN.md — Consola: equivalencias, liquidación, cierre de mes, recepción por escaneo y e2e con accesibilidad
+- [ ] 00.3-16-PLAN.md — Generador del acta de pantallas y primer cierre a dev verificado
+- [ ] 00.3-17-PLAN.md — [humano] Prueba de campo en Android e iPhone, conteos en dev y ADR-003 decidido
+- [ ] 00.3-18-PLAN.md — [humano] Acta de pantallas desde dev aprobada por el desarrollador en nombre de LUCG
+- [ ] 00.3-19-PLAN.md — Hash del acta, ROADMAP y STATE, cierre final de la fase en dev
 
 ### Phase 0.4: Legal y contable
 
