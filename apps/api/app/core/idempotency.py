@@ -13,13 +13,11 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any
 
-from fastapi import Header
+from fastapi import Depends, Header
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
-
-IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 _MAX_CLAVE = 200
 
@@ -33,6 +31,14 @@ def requerir_clave(clave: str | None) -> str:
             status=400,
         )
     return clave
+
+
+def _clave_de_cabecera(idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> str:
+    return requerir_clave(idempotency_key)
+
+
+# Dependencia FastAPI: la cabecera Idempotency-Key ya validada (400 IDEMPOTENCY_KEY_REQUERIDA si falta).
+ClaveIdempotencia = Annotated[str, Depends(_clave_de_cabecera)]
 
 
 def _hash(cuerpo: Mapping[str, Any]) -> str:
@@ -74,21 +80,23 @@ def ejecutar_idempotente(
     hash_cuerpo = _hash(cuerpo)
 
     fila = _leer(s, clave_guardada)
-    if fila is not None:
-        if fila.vigente:
-            return _comparar(fila, hash_cuerpo)
-        s.execute(text("delete from app.idempotencia where clave = :c"), {"c": clave_guardada})
+    if fila is not None and fila.vigente:
+        return _comparar(fila, hash_cuerpo)
 
     respuesta = ejecutar()
-    insertada = s.execute(
+    # Una fila expirada se reemplaza en el mismo insert; una vigente (carrera) no se toca.
+    guardada = s.execute(
         text(
             "insert into app.idempotencia (clave, hash_cuerpo, respuesta, expira_en)"
             " values (:c, :h, cast(:r as jsonb), now() + interval '7 days')"
-            " on conflict (clave) do nothing returning clave"
+            " on conflict (clave) do update set hash_cuerpo = excluded.hash_cuerpo,"
+            "  respuesta = excluded.respuesta, expira_en = excluded.expira_en"
+            " where app.idempotencia.expira_en <= now()"
+            " returning clave"
         ),
         {"c": clave_guardada, "h": hash_cuerpo, "r": json.dumps(respuesta, default=str)},
     ).first()
-    if insertada is None:  # carrera: otra transacción guardó primero
+    if guardada is None:  # carrera: otra transacción guardó primero
         fila = _leer(s, clave_guardada)
         if fila is not None:
             return _comparar(fila, hash_cuerpo)

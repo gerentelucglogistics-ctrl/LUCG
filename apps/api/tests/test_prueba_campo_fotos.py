@@ -209,3 +209,25 @@ def test_sin_clave_de_servicio_responde_503(
 
 def test_confirmar_foto_inexistente(client: TestClient, cabeceras: dict[str, str]) -> None:
     assert _confirmar(client, cabeceras, str(uuid.uuid4())).status_code == 404
+
+
+def test_misma_clave_firma_de_nuevo_sin_cachear(
+    client: TestClient, cabeceras: dict[str, str], evento: str, clave_servicio: str, admin: Engine
+) -> None:
+    """/fotos/urls no guarda la respuesta: las URL firmadas caducan antes que la idempotencia."""
+    clave = str(uuid.uuid4())
+    foto = [{"id": str(uuid.uuid4()), "evento_id": evento, "bytes": 10}]
+    primera = _pedir(client, cabeceras, foto, clave)
+    segunda = _pedir(client, cabeceras, foto, clave)
+    assert primera.status_code == segunda.status_code == 200
+    assert segunda.json()["fotos"][0]["estado"] == "PENDIENTE"
+    assert segunda.json()["fotos"][0]["url"]
+    with admin.connect() as con:
+        guardadas = con.execute(
+            text("select count(*) from app.idempotencia where clave like :c"), {"c": f"%{clave}"}
+        ).scalar_one()
+        filas = con.execute(
+            text("select count(*) from app.prueba_campo_fotos where id = :i"), {"i": foto[0]["id"]}
+        ).scalar_one()
+    assert guardadas == 0
+    assert filas == 1

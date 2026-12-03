@@ -11,17 +11,16 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_rol
 from app.core.db import sesion_dep
-from app.core.idempotency import IdempotencyKey, requerir_clave
+from app.core.idempotency import ClaveIdempotencia
 from app.modules.prueba_campo import ruta_prueba, servicio
 from app.modules.prueba_campo.esquemas import FotoConfirmadaOut, FotosIn, FotosOut, LoteIn, LoteOut, RutaOut
 
-router = APIRouter(
-    prefix="/prueba-campo",
-    tags=["prueba-campo"],
-    dependencies=[Depends(requiere_rol("repartidor"))],
-)
+# Una sola instancia: FastAPI la resuelve una vez por petición aunque la usen el router y las rutas.
+_repartidor = requiere_rol("repartidor")
 
-PrincipalDep = Annotated[Principal, Depends(requiere_rol("repartidor"))]
+router = APIRouter(prefix="/prueba-campo", tags=["prueba-campo"], dependencies=[Depends(_repartidor)])
+
+PrincipalDep = Annotated[Principal, Depends(_repartidor)]
 SesionDep = Annotated[Session, Depends(sesion_dep)]
 
 
@@ -42,20 +41,15 @@ def ruta() -> RutaOut:
 
 
 @router.post("/eventos", response_model=LoteOut)
-def eventos(lote: LoteIn, p: PrincipalDep, s: SesionDep, idempotency_key: IdempotencyKey = None) -> LoteOut:
-    clave = requerir_clave(idempotency_key)
+def eventos(lote: LoteIn, p: PrincipalDep, s: SesionDep, clave: ClaveIdempotencia) -> LoteOut:
     return LoteOut.model_validate(servicio.registrar_lote(s, p, clave, lote))
 
 
 @router.post("/fotos/urls", response_model=FotosOut)
-def fotos_urls(cuerpo: FotosIn, s: SesionDep, idempotency_key: IdempotencyKey = None) -> FotosOut:
-    clave = requerir_clave(idempotency_key)
-    return FotosOut.model_validate(servicio.firmar_fotos(s, clave, cuerpo))
+def fotos_urls(cuerpo: FotosIn, s: SesionDep, _clave: ClaveIdempotencia) -> FotosOut:
+    return FotosOut.model_validate(servicio.firmar_fotos(s, cuerpo))
 
 
 @router.patch("/fotos/{foto_id}", response_model=FotoConfirmadaOut)
-def foto_confirmar(
-    foto_id: uuid.UUID, s: SesionDep, idempotency_key: IdempotencyKey = None
-) -> FotoConfirmadaOut:
-    clave = requerir_clave(idempotency_key)
-    return FotoConfirmadaOut.model_validate(servicio.confirmar_foto(s, clave, foto_id))
+def foto_confirmar(foto_id: uuid.UUID, s: SesionDep, _clave: ClaveIdempotencia) -> FotoConfirmadaOut:
+    return FotoConfirmadaOut.model_validate(servicio.confirmar_foto(s, foto_id))

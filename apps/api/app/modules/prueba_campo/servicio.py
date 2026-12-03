@@ -153,37 +153,29 @@ def _firmar_foto(s: Session, foto: FotoIn) -> dict[str, Any]:
     }
 
 
-def firmar_fotos(s: Session, clave: str, cuerpo: FotosIn) -> dict[str, Any]:
-    def ejecutar() -> dict[str, Any]:
-        return {"fotos": [_firmar_foto(s, f) for f in cuerpo.fotos]}
+def firmar_fotos(s: Session, cuerpo: FotosIn) -> dict[str, Any]:
+    """Firma en cada llamada: las filas ya se deduplican por id y una URL guardada caducaría (2 h)."""
+    return {"fotos": [_firmar_foto(s, f) for f in cuerpo.fotos]}
 
-    return ejecutar_idempotente(
-        s, ambito="prueba_campo_fotos", clave=clave, cuerpo=cuerpo.model_dump(mode="json"), ejecutar=ejecutar
+
+def confirmar_foto(s: Session, foto_id: uuid.UUID) -> dict[str, Any]:
+    """Idempotente por estado: confirmar una foto ya SUBIDA devuelve lo mismo sin tocar Storage."""
+    fila = s.execute(
+        text("select ruta, estado, bytes from app.prueba_campo_fotos where id = :id for update"),
+        {"id": foto_id},
+    ).one_or_none()
+    if fila is None:
+        raise ErrorDominio("FOTO_NO_ENCONTRADA", "La foto no existe.", status=404)
+    if fila.estado == "SUBIDA":
+        return {"id": str(foto_id), "estado": "SUBIDA", "bytes": int(fila.bytes or 0)}
+    tamano = storage.info_objeto(fila.ruta)
+    if tamano is None or tamano <= 0:
+        raise ErrorDominio("FOTO_NO_SUBIDA", "La foto aún no se subió al almacenamiento.", status=409)
+    s.execute(
+        text(
+            "update app.prueba_campo_fotos set estado = 'SUBIDA', bytes = :b, confirmada_en = now()"
+            " where id = :id"
+        ),
+        {"b": tamano, "id": foto_id},
     )
-
-
-def confirmar_foto(s: Session, clave: str, foto_id: uuid.UUID) -> dict[str, Any]:
-    def ejecutar() -> dict[str, Any]:
-        fila = s.execute(
-            text("select ruta, estado, bytes from app.prueba_campo_fotos where id = :id for update"),
-            {"id": foto_id},
-        ).one_or_none()
-        if fila is None:
-            raise ErrorDominio("FOTO_NO_ENCONTRADA", "La foto no existe.", status=404)
-        if fila.estado == "SUBIDA":
-            return {"id": str(foto_id), "estado": "SUBIDA", "bytes": int(fila.bytes or 0)}
-        tamano = storage.info_objeto(fila.ruta)
-        if tamano is None or tamano <= 0:
-            raise ErrorDominio("FOTO_NO_SUBIDA", "La foto aún no se subió al almacenamiento.", status=409)
-        s.execute(
-            text(
-                "update app.prueba_campo_fotos set estado = 'SUBIDA', bytes = :b, confirmada_en = now()"
-                " where id = :id"
-            ),
-            {"b": tamano, "id": foto_id},
-        )
-        return {"id": str(foto_id), "estado": "SUBIDA", "bytes": tamano}
-
-    return ejecutar_idempotente(
-        s, ambito="prueba_campo_fotos", clave=clave, cuerpo={"foto_id": str(foto_id)}, ejecutar=ejecutar
-    )
+    return {"id": str(foto_id), "estado": "SUBIDA", "bytes": tamano}

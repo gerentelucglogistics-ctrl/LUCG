@@ -98,6 +98,24 @@ def test_ruta_exige_autenticacion_y_rol(client: TestClient, emitir_token: Callab
     )
 
 
+@pytest.mark.parametrize(
+    ("metodo", "url"),
+    [
+        ("POST", "/api/v1/prueba-campo/eventos"),
+        ("POST", "/api/v1/prueba-campo/fotos/urls"),
+        ("PATCH", "/api/v1/prueba-campo/fotos/00000000-0000-0000-0000-000000000000"),
+    ],
+)
+def test_escrituras_exigen_autenticacion_y_rol(
+    client: TestClient, emitir_token: Callable[..., str], metodo: str, url: str
+) -> None:
+    clave = {"Idempotency-Key": "k"}
+    assert client.request(metodo, url, json={}, headers=clave).status_code == 401
+    cuenta = emitir_token(app_metadata={"org_tipo": "cuenta", "roles": ["repartidor"]})
+    r = client.request(metodo, url, json={}, headers={**clave, "Authorization": f"Bearer {cuenta}"})
+    assert r.status_code == 403
+
+
 def test_ruta_contenido(client: TestClient, cabeceras: dict[str, str]) -> None:
     r = client.get("/api/v1/prueba-campo/ruta", headers=cabeceras)
     assert r.status_code == 200
