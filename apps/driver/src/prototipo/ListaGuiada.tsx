@@ -7,6 +7,7 @@ import { CLAVE_MODELO, PASOS, marcarPaso, pasosHechos, registrarSol, resumenLect
 import { reenviarUltimos } from "../cola/sync";
 import { db } from "../db";
 import { horaBogota } from "./formato";
+import { MAX_MODELO } from "./limites";
 import { Marco } from "./Marco";
 
 const TEXTO_ERROR = "No pudimos leer los datos del teléfono. Toca «Reintentar».";
@@ -189,6 +190,7 @@ export default function ListaGuiada() {
               tamano="pwa"
               etiqueta="Modelo"
               ayuda="Tu navegador no lo entrega. Escríbelo, por ejemplo «iPhone 13»."
+              maxLength={MAX_MODELO}
               value={modelo}
               onChange={(e) => {
                 setModelo(e.target.value);

@@ -64,7 +64,8 @@ class ItemIn(BaseModel):
     @field_validator("payload")
     @classmethod
     def _payload_acotado(cls, v: dict[str, Any]) -> dict[str, Any]:
-        if len(json.dumps(v, separators=(",", ":")).encode()) > MAX_PAYLOAD_BYTES:
+        # Bytes UTF-8 tal como se guarda (ensure_ascii=False): escapar en ASCII inflaría la «ñ» a 6 bytes.
+        if len(json.dumps(v, separators=(",", ":"), ensure_ascii=False).encode()) > MAX_PAYLOAD_BYTES:
             raise ValueError(f"El payload supera {MAX_PAYLOAD_BYTES} bytes")
         return v
 
