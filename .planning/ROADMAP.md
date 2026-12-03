@@ -200,7 +200,7 @@ Plans:
 - [ ] 00.3-09-PLAN.md — (TDD) Sincronización por lotes idempotentes, subida de fotos y disparadores
 - [ ] 00.3-10-PLAN.md — PWA: marco del prototipo, ingreso, registro del teléfono, ruta del día y parada
 - [ ] 00.3-11-PLAN.md — PWA: recepción, entrega (firma, fotos, parcial, recaudo) y novedad con borrador
-- [ ] 00.3-12-PLAN.md — PWA: cierre de ruta, cola, lista guiada de la prueba de campo y e2e sin red
+- [ ] 00.3-12-PLAN.md — PWA: cierre de ruta, cola, lista guiada de la prueba de campo (con escaneo sin red) y e2e sin red, de estados y de accesibilidad
 - [ ] 00.3-13-PLAN.md — Consola: marco del prototipo, datos falsos, login y consola migrados, guarda de prototipos fuera de prod
 - [ ] 00.3-14-PLAN.md — Consola: tablero IMILE, detalle de envío y carga de archivos con reporte
 - [ ] 00.3-15-PLAN.md — Consola: equivalencias, liquidación, cierre de mes, recepción por escaneo y e2e con accesibilidad
