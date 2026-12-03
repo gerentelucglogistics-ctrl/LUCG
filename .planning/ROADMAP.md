@@ -180,7 +180,7 @@ Plans:
 **Success Criteria** (what must be TRUE):
 
   1. `packages/ui` tiene tokens nuevos (sin redefinir los existentes, `visual-sitio` igual) y la biblioteca de componentes sobre shadcn/ui reescrita a los tokens LUCG, con pruebas de contraste y de componentes (D-01, D-02, D-20, D-21).
-  2. La consola (9 pantallas IMILE y recepción por escaneo) y la PWA (flujo de ruta completo) son prototipos navegables con datos falsos coherentes con `docs/dominio/`, con los cuatro estados por pantalla, accesibles y fuera de prod (D-03 a D-08).
+  2. La consola (8 pantallas según D-06: ingreso con navegación, tablero IMILE, detalle de envío, carga IMILE con reporte de importación, equivalencias, liquidación, cierre de mes IMILE y recepción por escaneo) y la PWA (flujo de ruta completo) son prototipos navegables con datos falsos coherentes con `docs/dominio/`, con los cuatro estados por pantalla, accesibles y fuera de prod (D-03 a D-08).
   3. La PWA del prototipo usa la cola Dexie real, escáner, firma, fotos comprimidas y GPS contra un endpoint desechable de dev con `Idempotency-Key`, tablas con RLS y bucket privado (migración 0003 aplicada por `migrate.yml`) (D-10 a D-12, D-17 a D-19).
   4. La prueba de campo en un Android de gama baja y un iPhone reales sin señal llegó a dev sin pérdida ni duplicados (conteos del agente en `verificacion.md`) y ADR-003 quedó Aceptado o Rechazado-parcial con fase de Capacitor el mismo día (D-13 a D-16).
   5. El desarrollador aprobó el acta de pantallas en nombre de LUCG; solo su SHA-256 queda en `verificacion.md` (D-09). Compuerta del hito H0: estados, catálogos y pantallas firmados.
