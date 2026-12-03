@@ -231,3 +231,48 @@ def test_misma_clave_firma_de_nuevo_sin_cachear(
         ).scalar_one()
     assert guardadas == 0
     assert filas == 1
+
+
+def _storage_falso(monkeypatch: pytest.MonkeyPatch, status: int, cuerpo: dict[str, Any]) -> Any:
+    from app.modules.prueba_campo import storage
+
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "clave-falsa")
+    transporte = httpx.MockTransport(lambda _r: httpx.Response(status, json=cuerpo))
+    monkeypatch.setattr(storage, "_cliente", httpx.Client(transport=transporte))
+    return storage
+
+
+@pytest.mark.parametrize(
+    ("status", "cuerpo", "esperado"),
+    [
+        (404, {}, None),
+        (400, {"statusCode": "404", "error": "not_found", "message": "Object not found"}, None),
+        (200, {"size": 42}, 42),
+    ],
+)
+def test_info_objeto_no_existe(
+    monkeypatch: pytest.MonkeyPatch, status: int, cuerpo: dict[str, Any], esperado: int | None
+) -> None:
+    storage = _storage_falso(monkeypatch, status, cuerpo)
+    assert storage.info_objeto("2026-12-03/a/b.jpg") == esperado
+
+
+@pytest.mark.parametrize(
+    ("status", "cuerpo"),
+    [
+        (401, {"error": "Unauthorized"}),
+        (403, {"error": "Forbidden"}),
+        (400, {"error": "InvalidJWT"}),
+        (500, {}),
+    ],
+)
+def test_info_objeto_error_de_storage_503(
+    monkeypatch: pytest.MonkeyPatch, status: int, cuerpo: dict[str, Any]
+) -> None:
+    from app.core.errors import ErrorDominio
+
+    storage = _storage_falso(monkeypatch, status, cuerpo)
+    with pytest.raises(ErrorDominio) as e:
+        storage.info_objeto("2026-12-03/a/b.jpg")
+    assert e.value.codigo == "STORAGE_NO_DISPONIBLE"
+    assert e.value.status == 503
