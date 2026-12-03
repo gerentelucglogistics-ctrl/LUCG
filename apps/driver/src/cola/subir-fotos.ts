@@ -5,6 +5,7 @@ import { conReintento } from "./almacen";
 // Subida de fotos (D-12, regla 6): solo tras aceptado o duplicado del evento. Las URL firmadas valen 2 h,
 // por eso se piden aquí, al sincronizar, y nunca se guardan (T-00.3-35).
 const TIMEOUT_PUT_MS = 30000;
+const ESTADOS_DUPLICADO = new Set([400, 409]);
 
 export interface DepsFotos {
   api: typeof ApiReal;
@@ -53,7 +54,9 @@ export async function subirFotos(deps: DepsFotos): Promise<number> {
           body: fila.datos,
           signal: AbortSignal.timeout(TIMEOUT_PUT_MS),
         });
-        if (!put.ok) continue;
+        // 400/409 es el `Duplicate` de Storage: un PUT anterior llegó y su confirmación no. Se confirma
+        // igual; el servidor comprueba el objeto (info_objeto) y responde 409 si no está.
+        if (!put.ok && !ESTADOS_DUPLICADO.has(put.status)) continue;
       }
       const conf = await deps.api.PATCH("/api/v1/prueba-campo/fotos/{foto_id}", {
         params: { path: { foto_id: f.id }, header: { "Idempotency-Key": crypto.randomUUID() } },

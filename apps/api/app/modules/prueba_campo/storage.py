@@ -42,10 +42,17 @@ def _no_existe(r: httpx.Response) -> bool:
 
 
 def firmar_subida(ruta: str) -> str:
-    """URL absoluta firmada para hacer PUT del JPEG en `ruta` (la arma el servidor, nunca el cliente)."""
+    """URL absoluta firmada para hacer PUT del JPEG en `ruta` (la arma el servidor, nunca el cliente).
+
+    Se firma con `x-upsert`: si un PUT anterior llegó pero su confirmación no, Storage ya tiene el objeto y,
+    sin upsert, se negaría a firmar o a subir de nuevo (`Duplicate`) y la foto quedaría bloqueada. La ruta
+    la fija el servidor con el id de la foto, así que sobrescribir es reenviar el mismo JPEG.
+    """
     base, cabeceras = _base_y_cabeceras()
     try:
-        r = _cliente.post(f"{base}/object/upload/sign/{BUCKET}/{ruta}", headers=cabeceras)
+        r = _cliente.post(
+            f"{base}/object/upload/sign/{BUCKET}/{ruta}", headers={**cabeceras, "x-upsert": "true"}
+        )
         r.raise_for_status()
         relativa = str(r.json()["url"])
     except (httpx.HTTPError, KeyError, ValueError) as e:

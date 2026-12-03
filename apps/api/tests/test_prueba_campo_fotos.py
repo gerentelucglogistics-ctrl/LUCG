@@ -276,3 +276,23 @@ def test_info_objeto_error_de_storage_503(
         storage.info_objeto("2026-12-03/a/b.jpg")
     assert e.value.codigo == "STORAGE_NO_DISPONIBLE"
     assert e.value.status == 503
+
+
+def test_resubir_tras_confirmacion_fallida_no_queda_bloqueada(
+    client: TestClient, cabeceras: dict[str, str], evento: str, clave_servicio: str
+) -> None:
+    """El PUT llegó pero el PATCH no: la siguiente sincronización firma y sube de nuevo sin `Duplicate`."""
+    foto_id = str(uuid.uuid4())
+    pedido = [{"id": foto_id, "evento_id": evento, "bytes": len(JPEG)}]
+    primera = _pedir(client, cabeceras, pedido).json()["fotos"][0]
+    put1 = httpx.put(primera["url"], content=JPEG, headers={"Content-Type": "image/jpeg"}, timeout=10)
+    assert put1.status_code == 200
+
+    segunda = _pedir(client, cabeceras, pedido).json()["fotos"][0]
+    assert segunda["estado"] == "PENDIENTE"
+    put2 = httpx.put(segunda["url"], content=JPEG, headers={"Content-Type": "image/jpeg"}, timeout=10)
+    assert put2.status_code == 200
+
+    ok = _confirmar(client, cabeceras, foto_id)
+    assert ok.status_code == 200
+    assert ok.json()["estado"] == "SUBIDA"
