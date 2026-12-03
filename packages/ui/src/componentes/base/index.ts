@@ -1,2 +1,6 @@
-// Los componentes base (Boton, Campo, Dialogo, Tabla, Insignia...) los agrega el plan 00.3-02.
-export {};
+export { Boton, variantesBoton, type PropsBoton } from "./boton";
+export { Campo, type PropsCampo } from "./campo";
+export { AreaTexto, type PropsAreaTexto } from "./area-texto";
+export { Selector, type PropsSelector, type OpcionSelector } from "./selector";
+export { Casilla, type PropsCasilla } from "./casilla";
+export { GrupoOpciones, type PropsGrupoOpciones, type OpcionGrupo } from "./grupo-opciones";
