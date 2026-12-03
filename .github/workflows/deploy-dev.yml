@@ -83,9 +83,12 @@ jobs:
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       E2E_USER_ADMIN: ${{ secrets.E2E_USER_ADMIN }}
       E2E_PASS_ADMIN: ${{ secrets.E2E_PASS_ADMIN }}
+      E2E_USER_REPARTIDOR: ${{ secrets.E2E_USER_REPARTIDOR }}
+      E2E_PASS_REPARTIDOR: ${{ secrets.E2E_PASS_REPARTIDOR }}
     steps:
       - uses: actions/checkout@v7
       - run: ./scripts/sembrar-usuario-e2e.sh dev
+      - run: ./scripts/sembrar-usuario-repartidor.sh dev
 
   e2e:
     needs: [api, apps, sembrar-e2e]
