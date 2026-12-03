@@ -1,13 +1,103 @@
-"""Idempotencia para escrituras desde la PWA y conectores.
+"""Idempotencia para escrituras desde la PWA y conectores (regla 4).
 
-Uso previsto (fase 1.1): dependencia que lee `Idempotency-Key`, busca en app.idempotencia; si existe y el
-hash del cuerpo coincide devuelve la respuesta guardada; si no existe, ejecuta y guarda
+Implementado en la fase 0.3 (prueba de campo); 1.2 y 3.5 lo reutilizan.
+Contrato: se lee `Idempotency-Key`, se busca en app.idempotencia con la clave `{ambito}:{clave}`;
+si existe y el hash del cuerpo coincide devuelve la respuesta guardada; si el cuerpo difiere responde 422
+IDEMPOTENCY_KEY_REUTILIZADA; si no existe (o expiró) ejecuta y guarda
 {clave, hash, respuesta, expira_en = +7 días}.
-Se implementa junto con el primer endpoint de escritura; este archivo fija el contrato.
+Todo ocurre dentro de la transacción de la sesión recibida: no hace commit propio.
 """
 
-from typing import Annotated
+import hashlib
+import json
+from collections.abc import Callable, Mapping
+from typing import Annotated, Any
 
-from fastapi import Header
+from fastapi import Depends, Header
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key")]
+from app.core.errors import ErrorDominio
+
+_MAX_CLAVE = 200
+
+
+def requerir_clave(clave: str | None) -> str:
+    """Valida la cabecera Idempotency-Key: obligatoria, no vacía y de máximo 200 caracteres."""
+    if not clave or len(clave) > _MAX_CLAVE:
+        raise ErrorDominio(
+            "IDEMPOTENCY_KEY_REQUERIDA",
+            f"Falta la cabecera Idempotency-Key (1 a {_MAX_CLAVE} caracteres).",
+            status=400,
+        )
+    return clave
+
+
+def _clave_de_cabecera(idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> str:
+    return requerir_clave(idempotency_key)
+
+
+# Dependencia FastAPI: la cabecera Idempotency-Key ya validada (400 IDEMPOTENCY_KEY_REQUERIDA si falta).
+ClaveIdempotencia = Annotated[str, Depends(_clave_de_cabecera)]
+
+
+def _hash(cuerpo: Mapping[str, Any]) -> str:
+    canonico = json.dumps(cuerpo, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonico.encode()).hexdigest()
+
+
+def _leer(s: Session, clave: str) -> Any:
+    return s.execute(
+        text(
+            "select hash_cuerpo, respuesta, expira_en > now() as vigente"
+            " from app.idempotencia where clave = :c for update"
+        ),
+        {"c": clave},
+    ).one_or_none()
+
+
+def _comparar(fila: Any, hash_cuerpo: str) -> dict[str, Any]:
+    if fila.hash_cuerpo != hash_cuerpo:
+        raise ErrorDominio(
+            "IDEMPOTENCY_KEY_REUTILIZADA",
+            "La Idempotency-Key ya se usó con un cuerpo distinto.",
+            status=422,
+        )
+    respuesta: dict[str, Any] = fila.respuesta
+    return respuesta
+
+
+def ejecutar_idempotente(
+    s: Session,
+    *,
+    ambito: str,
+    clave: str,
+    cuerpo: Mapping[str, Any],
+    ejecutar: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    """Ejecuta `ejecutar` una sola vez por (ámbito, clave); reenviar devuelve la respuesta guardada."""
+    clave_guardada = f"{ambito}:{clave}"
+    hash_cuerpo = _hash(cuerpo)
+
+    fila = _leer(s, clave_guardada)
+    if fila is not None and fila.vigente:
+        return _comparar(fila, hash_cuerpo)
+
+    respuesta = ejecutar()
+    # Una fila expirada se reemplaza en el mismo insert; una vigente (carrera) no se toca.
+    guardada = s.execute(
+        text(
+            "insert into app.idempotencia (clave, hash_cuerpo, respuesta, expira_en)"
+            " values (:c, :h, cast(:r as jsonb), now() + interval '7 days')"
+            " on conflict (clave) do update set hash_cuerpo = excluded.hash_cuerpo,"
+            "  respuesta = excluded.respuesta, expira_en = excluded.expira_en"
+            " where app.idempotencia.expira_en <= now()"
+            " returning clave"
+        ),
+        {"c": clave_guardada, "h": hash_cuerpo, "r": json.dumps(respuesta, default=str)},
+    ).first()
+    if guardada is None:  # carrera: otra transacción guardó primero
+        fila = _leer(s, clave_guardada)
+        if fila is not None:
+            return _comparar(fila, hash_cuerpo)
+    return respuesta

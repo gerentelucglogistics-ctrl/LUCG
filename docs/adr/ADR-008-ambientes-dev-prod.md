@@ -15,3 +15,18 @@ Vercel publica la rama de producción (`main`) en el dominio real con cada merge
 ## Dominios sugeridos
 prod: `lucglogistics.com` (site), `app.` (consola, portal, seguimiento), `repartidor.` (PWA), `api.`.
 dev: `dev.`, `app-dev.`, `repartidor-dev.`, `api-dev.` (o los dominios `*.vercel.app` de la rama `dev`).
+
+## Enmienda 2026-12-03 (fase 0.3): protección abierta para repartidor-dev
+**Contexto.** La PWA instalada en un iPhone no comparte cookies con Safari y el navegador pide `manifest.webmanifest` sin
+credenciales; con Vercel Authentication activa en `lucg-driver`, `repartidor-dev.lucglogistics.com` responde 302 hacia
+`vercel.com/sso-api` y la PWA no se instala ni sincroniza en el teléfono de la prueba de campo.
+**Decisión.** Dejar público solo lo del proyecto `lucg-driver` (prototipo con datos falsos; la API exige JWT y los `VITE_*` son
+públicos por diseño). Vía: se intentó la excepción de protección para el dominio, pero la API REST de Vercel no expone la
+creación de excepciones (el listado `deployment-protection-exceptions` responde, pero POST/PUT/PATCH devuelven 404); se usa por
+tanto el **respaldo A9**: Vercel Authentication desactivada en `lucg-driver` (`ssoProtection: null`). Alcance: todas las URL de
+Preview de ese proyecto quedan públicas; `lucg-web` y `app-dev` (consola) siguen protegidos y Production de `lucg-driver` ya era
+pública por su dominio propio. La aplica el desarrollador desde el panel (Project lucg-driver → Settings → Deployment Protection →
+Vercel Authentication → Disabled) o por la API de proyectos, y se verifica con `curl` al manifest (200).
+**Alternativas descartadas.** Secreto de bypass en la URL (se filtra en el historial y no sobrevive a la instalación como PWA) y
+Shareable Links (caducan y exigen cuenta para generarlos).
+**Retiro.** Se revisa en 3.5 al retirar el prototipo: volver a activar Vercel Authentication en `lucg-driver` (Preview).

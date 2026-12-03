@@ -2,26 +2,26 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 00.2
-current_phase_name: dominio
-current_plan: 1
+current_phase: 00.3
+current_phase_name: identidad
+current_plan: 2
 status: executing
-stopped_at: Phase 0.2 context gathered
-last_updated: "2026-11-29T21:07:48.770Z"
-last_activity: 2026-12-02
+stopped_at: Phase 0.3 UI-SPEC approved
+last_updated: "2026-12-03T06:52:14.767Z"
+last_activity: 2026-12-03
 progress:
   total_phases: 36
-  completed_phases: 2
-  total_plans: 39
-  completed_plans: 29
-  percent: 6
+  completed_phases: 3
+  total_plans: 58
+  completed_plans: 42
+  percent: 8
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borrador de dominio en dev (planes 01-07) y skill IMILE contrastada con los Excel reales (plan 08); cruce, fixtures y defaults de entrevistas hechos (planes 09-10); acta aprobada por el desarrollador y fase cerrada en dev (plan 11)
+Hito: H0 Arranque y descubrimiento · Fase en curso: 0.3 Identidad · Estado: contexto, investigación, UI-SPEC y 19 planes en 8 oleadas listos (verificador de planes sin bloqueos tras 3 iteraciones); 0.2 cerrada en dev
 
 ## Decisiones vigentes
 
@@ -55,31 +55,31 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.2 Dominio · Estado: borr
 ## Próximo paso
 
 2026-12-02: fase 0.2 cerrada en dev con el acta aprobada por el desarrollador (solo hash en `.planning/phases/00.2-dominio/verificacion.md`). Los 25 riesgos abiertos pasan, como defaults adoptados, a la especificación de 1.1.
-Siguiente (humano): el desarrollador fusiona dev → main con la cuenta LUCG y jaras97 aprueba prod (ADR-009). Luego `/clear` y `/gsd:discuss-phase 0.3`. Backlog: respaldo de preview por rama en CI (Vercel omite commits que no tocan sus proyectos y e2e-preview falla; fase nueva), Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
+2026-12-03: fase 0.3 planeada (19 planes, 8 oleadas; 17 y 18 con pasos humanos: prueba en teléfonos reales y aprobación del acta de pantallas). Siguiente: `/clear` y `/gsd:execute-phase 0.3`. Pendiente humano previo: fusionar dev → main de 0.2 (ADR-009). Backlog: respaldo de preview por rama en CI (Vercel omite commits que no tocan sus proyectos y e2e-preview falla; fase nueva), Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
 
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 00.2 — dominio
+**Current focus:** Phase 00.3 — identidad
 
 ## Current Position
 
-Phase: 00.2 (dominio) — EXECUTING
-Plan: 1 of 11
-**Current Phase:** 00.2
-**Current Phase Name:** dominio
-**Current Plan:** 1
-**Total Plans in Phase:** 11
-**Status:** Executing Phase 00.2
-**Last Activity:** 2026-11-29
-**Last Activity Description:** Phase 00.2 execution started
+Phase: 00.3 (identidad) — EXECUTING
+Plan: 2 of 19
+**Current Phase:** 00.3
+**Current Phase Name:** identidad
+**Current Plan:** 2
+**Total Plans in Phase:** 19
+**Status:** Ready to execute
+**Last Activity:** 2026-12-03
+**Last Activity Description:** Phase 00.3 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-11-29T19:01:03.739Z
-**Stopped at:** Phase 0.2 context gathered
-**Resume File:** .planning/phases/00.2-dominio/00.2-CONTEXT.md
+**Last session:** 2026-12-03T05:44:43.868Z
+**Stopped at:** Phase 0.3 UI-SPEC approved
+**Resume File:** .planning/phases/00.3-identidad/00.3-UI-SPEC.md

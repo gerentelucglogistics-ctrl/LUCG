@@ -11,9 +11,17 @@ Ver ruta y datos del destinatario; confirmar recepción física por escaneo cont
 nuevas asignaciones.
 
 ## Cola local (Dexie, `apps/driver/src/db.ts`)
-Tablas: `ruta` (instantánea con versión), `bultos`, `eventos_pendientes` {id uuid, tipo, envio_ref, bulto_ref,
-hora_dispositivo, payload, estado: pendiente|enviando|aceptado|rechazado, intentos, motivo}, `fotos_pendientes`
-{id, evento_id, blob, estado}. Nada se borra hasta que el servidor confirme aceptado o duplicado.
+Esquema Dexie v2 (la v1 se conserva). Tablas: `ruta` (instantánea con versión), `bultos`, `eventos_pendientes`
+{id uuid, tipo, envio_ref, bulto_ref, hora_dispositivo, payload, estado: pendiente|enviando|aceptado|rechazado,
+intentos, motivo, lote_id}, `fotos_pendientes` {id, evento_id, clase: foto|firma, datos (ArrayBuffer), tipo, bytes,
+estado}, `borradores`, `pasos_prueba` y `eventos_enviados` (copia de aceptados/duplicados, máx. 50, para el reenvío).
+Nada se borra hasta que el servidor confirme aceptado o duplicado.
+- Las fotos se guardan como **ArrayBuffer**, no Blob (bugs de Blob en IndexedDB de WebKit): se escriben una sola vez con
+  id nuevo (`add`, nunca `put`) y se releen para comprobar `byteLength` (`guardarFoto` lanza `FOTO_NO_GUARDADA`).
+- La firma se guarda como JPEG en `fotos_pendientes` con `clase="firma"`.
+- `conReintento` reabre la base y reintenta una vez ante `DatabaseClosedError` (iOS cierra IndexedDB en segundo plano).
+- Fase 0.3: el contrato se valida contra `/api/v1/prueba-campo/*` (desechable); en 3.5 pasa a `/sync/eventos` y
+  `/evidencias/urls`.
 
 ## Sincronización
 - `POST /api/v1/sync/eventos` con lotes de ≤50 en orden cronológico, cabecera `Idempotency-Key` = id del lote.

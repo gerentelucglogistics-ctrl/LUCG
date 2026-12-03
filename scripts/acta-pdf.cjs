@@ -1,10 +1,13 @@
-// HTML (cuerpo ya renderizado) → PDF A4 con Playwright. Uso: node scripts/acta-pdf.cjs <cuerpo.html> <salida.pdf>
+// HTML (cuerpo ya renderizado) → PDF A4 con Playwright.
+// Uso: node scripts/acta-pdf.cjs <cuerpo.html> <salida.pdf> [titulo]
+// El HTML se escribe junto a sus imágenes y se abre por file:// para que las <img> relativas carguen.
 const fs = require('node:fs');
+const path = require('node:path');
 const { chromium } = require('@playwright/test');
 
-const [entrada, salida] = process.argv.slice(2);
+const [entrada, salida, titulo = 'LUCG LOGISTICS · Acta de dominio · fase 0.2'] = process.argv.slice(2);
 if (!entrada || !salida) {
-  console.error('uso: node scripts/acta-pdf.cjs <cuerpo.html> <salida.pdf>');
+  console.error('uso: node scripts/acta-pdf.cjs <cuerpo.html> <salida.pdf> [titulo]');
   process.exit(2);
 }
 
@@ -17,16 +20,28 @@ const CSS = `
   th { background: #eee; }
   h1, h2, h3 { page-break-after: avoid; }
   code { font-size: 9.5pt; }
+  img { max-width: 100%; page-break-inside: avoid; }
 `;
 
 (async () => {
   let navegador;
   try {
     const cuerpo = fs.readFileSync(entrada, 'utf8');
-    const html = `<!doctype html><html lang="es"><meta charset="utf-8"><style>${CSS}</style><body><header class="acta">LUCG LOGISTICS · Acta de dominio · fase 0.2</header>${cuerpo}</body></html>`;
+    const html = `<!doctype html><html lang="es"><meta charset="utf-8"><style>${CSS}</style><body><header class="acta">${titulo}</header>${cuerpo}</body></html>`;
     navegador = await chromium.launch();
     const page = await navegador.newPage();
-    await page.setContent(html, { waitUntil: 'load' });
+    if (fs.existsSync(entrada)) {
+      // Se escribe junto al cuerpo (mismas rutas relativas) y se carga desde disco.
+      const completo = path.join(path.dirname(path.resolve(entrada)), '.acta-completa.html');
+      fs.writeFileSync(completo, html);
+      try {
+        await page.goto('file://' + completo, { waitUntil: 'load' });
+      } finally {
+        fs.rmSync(completo, { force: true });
+      }
+    } else {
+      await page.setContent(html, { waitUntil: 'load' });
+    }
     await page.pdf({
       path: salida,
       format: 'A4',

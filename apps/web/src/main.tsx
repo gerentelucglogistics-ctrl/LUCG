@@ -10,6 +10,10 @@ const Portal = React.lazy(() => import("./portal/Portal"));
 const Tracking = React.lazy(() => import("./tracking/Tracking"));
 const Login = React.lazy(() => import("./Login"));
 
+// D-04: los prototipos solo existen en desarrollo y en el ambiente dev (lista permitida, nunca "distinto de prod").
+const PROTOTIPOS = import.meta.env.DEV || import.meta.env.VITE_APP_ENV === "dev";
+const RutasPrototipo = PROTOTIPOS ? React.lazy(() => import("./prototipo/Rutas")) : null;
+
 if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({ dsn: import.meta.env.VITE_SENTRY_DSN, environment: import.meta.env.VITE_APP_ENV, release: __APP_VERSION__ });
 }
@@ -20,6 +24,7 @@ const router = createBrowserRouter([
   { path: "/consola/*", element: <Consola /> },
   { path: "/portal/*", element: <Portal /> },
   { path: "/t/:guia", element: <Tracking /> },
+  ...(RutasPrototipo ? [{ path: "/prototipo/*", element: <RutasPrototipo /> }] : []),
 ]);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

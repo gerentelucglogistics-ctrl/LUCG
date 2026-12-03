@@ -32,6 +32,10 @@ migrate:
 sembrar-local:
 	./scripts/sembrar-usuario-e2e.sh local
 
+# Crea el usuario repartidor de prueba en la base local (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR, E2E_PASS_REPARTIDOR)
+sembrar-local-repartidor:
+	./scripts/sembrar-usuario-repartidor.sh local
+
 # Pruebas unitarias e integración (API) y unitarias (apps)
 test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing
@@ -69,6 +73,7 @@ test-scripts:
 	bash scripts/tests/fusionar-dev.test.sh
 	bash scripts/tests/registro-cerrado.test.sh
 	bash scripts/tests/artefactos.test.sh
+	bash scripts/tests/acta-pantallas.test.sh
 	python3 -I scripts/tests/dominio_check.py
 	python3 -I scripts/glosario.py --check
 

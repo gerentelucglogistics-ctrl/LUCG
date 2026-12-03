@@ -3,9 +3,17 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+// zxing-wasm trae una URL de jsDelivr por defecto en su locateFile; la sobrescribimos con el wasm local
+// (cola/escaner.ts), pero la cadena sigue en el bundle. Se quita para que el build no contenga ninguna ruta a CDN (T-00.3-30).
+const sinCdnZxing = {
+  name: "sin-cdn-zxing",
+  renderChunk: (codigo: string) => codigo.replaceAll("https://fastly.jsdelivr.net/npm/zxing-wasm@", "/zxing-wasm-local/"),
+};
+
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.APP_VERSION ?? "dev") },
   plugins: [
+    sinCdnZxing,
     react(),
     tailwindcss(),
     VitePWA({
@@ -30,7 +38,7 @@ export default defineConfig({
       workbox: {
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
-        globPatterns: ["**/*.{js,css,html,png,svg,ico,webmanifest}"],
+        globPatterns: ["**/*.{js,css,html,png,svg,ico,webmanifest,wasm,woff2}"],
         runtimeCaching: [
           { urlPattern: ({ url }) => url.pathname.startsWith("/api/"), handler: "NetworkFirst", options: { cacheName: "api", networkTimeoutSeconds: 8 } },
         ],
