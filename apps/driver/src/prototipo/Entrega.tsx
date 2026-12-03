@@ -54,8 +54,9 @@ export default function Entrega() {
   const [guardando, setGuardando] = useState(false);
   const [fallo, setFallo] = useState(false);
   const [exito, setExito] = useState<string | null>(null);
-  const [posicion, setPosicion] = useState<Posicion | null>(null);
-  const [buscando, setBuscando] = useState(true);
+  // undefined: todavía buscando; null: sin ubicación.
+  const [posicion, setPosicion] = useState<Posicion | null | undefined>(undefined);
+  const buscando = posicion === undefined;
 
   const lienzo = useRef<HTMLCanvasElement>(null);
   const pad = useRef<SignaturePad | null>(null);
@@ -95,9 +96,7 @@ export default function Entrega() {
   useEffect(() => {
     let activo = true;
     tomarPosicion().then((p) => {
-      if (!activo) return;
-      setPosicion(p);
-      setBuscando(false);
+      if (activo) setPosicion(p);
     });
     return () => {
       activo = false;
@@ -173,7 +172,7 @@ export default function Entrega() {
         nombre_receptor: nombre.trim(),
         firma,
         fotos,
-        coordenadas: posicion,
+        coordenadas: posicion ?? null,
         recaudo: parada.recaudo != null ? { esperado: parada.recaudo, recibido: Number(digitos(recibido) || 0) } : null,
       });
       await borrarBorrador(clave).catch(() => {});
@@ -311,7 +310,6 @@ export default function Entrega() {
             </div>
           </section>
 
-          {/* La cámara trasera se abre con el <input type="file" capture="environment"> de SeccionFotos. */}
           <SeccionFotos envioRef={parada.envio_ref} fotos={fotos} setFotos={setFotos} guardarBorrador={borradorActual} />
 
           {parada.recaudo != null ? (

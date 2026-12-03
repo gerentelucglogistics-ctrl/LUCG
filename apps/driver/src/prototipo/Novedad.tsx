@@ -144,7 +144,6 @@ export default function Novedad() {
             error={errorCausa}
           />
           <AreaTexto tamano="pwa" etiqueta="Observación (opcional)" value={observacion} onChange={(e) => setObservacion(e.target.value)} />
-          {/* La cámara trasera se abre con el <input type="file" capture="environment"> de SeccionFotos. */}
           <SeccionFotos
             envioRef={parada.envio_ref}
             fotos={fotos}

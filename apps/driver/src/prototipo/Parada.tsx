@@ -1,36 +1,17 @@
 import { Aviso, Boton, Esqueleto, InsigniaEstado, Tarjeta, useEstadoDemo, type GrupoPanel } from "@lucg/ui";
 import { MessageCircle, Navigation, Phone } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { calentarGps } from "../cola/gps";
-import { leerRutaLocal, type ParadaOut, type RutaOut } from "../cola/ruta";
 import { digitos, enlaceMapa, enlaceWhatsApp, pesos } from "./formato";
 import { Marco } from "./Marco";
-
-type Carga = { tipo: "cargando" } | { tipo: "error" } | { tipo: "ok"; parada: ParadaOut };
+import { useParada } from "./useParada";
 
 export default function Parada() {
   const { id } = useParams();
   const navegar = useNavigate();
   const demo = useEstadoDemo();
-  const [carga, setCarga] = useState<Carga>({ tipo: "cargando" });
-
-  const cargar = useCallback(() => {
-    return leerRutaLocal().then(
-      (r) => {
-        const parada = (r?.datos as RutaOut | undefined)?.paradas.find((p) => p.id === id);
-        setCarga(parada ? { tipo: "ok", parada } : { tipo: "error" });
-      },
-      () => setCarga({ tipo: "error" }),
-    );
-  }, [id]);
-  useEffect(() => {
-    void cargar();
-  }, [cargar]);
-  function leer() {
-    setCarga({ tipo: "cargando" });
-    void cargar();
-  }
+  const { carga, releer: leer } = useParada(id);
 
   // Mantiene el GPS caliente mientras se está en la parada (Pitfall 13).
   useEffect(() => calentarGps(), []);
