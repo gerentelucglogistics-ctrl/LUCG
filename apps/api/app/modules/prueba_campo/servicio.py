@@ -1,6 +1,7 @@
 """Servicio DESECHABLE de la prueba de campo (fase 0.3, D-10). Escribe solo en app.prueba_campo_*."""
 
 import json
+import uuid
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -11,8 +12,8 @@ from sqlalchemy.orm import Session
 from app.core.auth import Principal
 from app.core.errors import ErrorDominio
 from app.core.idempotency import ejecutar_idempotente
-from app.modules.prueba_campo import ruta_prueba
-from app.modules.prueba_campo.esquemas import ItemIn, LoteIn
+from app.modules.prueba_campo import ruta_prueba, storage
+from app.modules.prueba_campo.esquemas import FotoIn, FotosIn, ItemIn, LoteIn
 
 BOGOTA = ZoneInfo("America/Bogota")
 
@@ -108,4 +109,81 @@ def registrar_lote(s: Session, p: Principal, clave: str, lote: LoteIn) -> dict[s
 
     return ejecutar_idempotente(
         s, ambito="prueba_campo", clave=clave, cuerpo=lote.model_dump(mode="json"), ejecutar=ejecutar
+    )
+
+
+# --- fotos (D-12) ---
+
+
+def _ruta_foto(fecha: str, evento_id: uuid.UUID, foto_id: uuid.UUID) -> str:
+    """Ruta del objeto: la arma el servidor con UUID validados; el cliente no envía rutas (T-00.3-18)."""
+    return f"{fecha}/{evento_id}/{foto_id}.jpg"
+
+
+def _firmar_foto(s: Session, foto: FotoIn) -> dict[str, Any]:
+    evento = s.execute(
+        text("select 1 from app.prueba_campo_eventos where id = :id"), {"id": foto.evento_id}
+    ).first()
+    if evento is None:
+        return {"id": str(foto.id), "estado": "rechazada", "url": None, "motivo": "El evento no existe"}
+    ruta = _ruta_foto(hoy_bogota().date().isoformat(), foto.evento_id, foto.id)
+    s.execute(
+        text(
+            "insert into app.prueba_campo_fotos (id, evento_id, cuenta_id, ruta, bytes)"
+            " values (:id, :evento, :cuenta, :ruta, :bytes) on conflict (id) do nothing"
+        ),
+        {
+            "id": foto.id,
+            "evento": foto.evento_id,
+            "cuenta": ruta_prueba.CUENTA_PRUEBA_ID,
+            "ruta": ruta,
+            "bytes": foto.bytes,
+        },
+    )
+    fila = s.execute(
+        text("select ruta, estado from app.prueba_campo_fotos where id = :id"), {"id": foto.id}
+    ).one()
+    if fila.estado == "SUBIDA":
+        return {"id": str(foto.id), "estado": "SUBIDA", "url": None, "motivo": None}
+    return {
+        "id": str(foto.id),
+        "estado": "PENDIENTE",
+        "url": storage.firmar_subida(fila.ruta),
+        "motivo": None,
+    }
+
+
+def firmar_fotos(s: Session, clave: str, cuerpo: FotosIn) -> dict[str, Any]:
+    def ejecutar() -> dict[str, Any]:
+        return {"fotos": [_firmar_foto(s, f) for f in cuerpo.fotos]}
+
+    return ejecutar_idempotente(
+        s, ambito="prueba_campo_fotos", clave=clave, cuerpo=cuerpo.model_dump(mode="json"), ejecutar=ejecutar
+    )
+
+
+def confirmar_foto(s: Session, clave: str, foto_id: uuid.UUID) -> dict[str, Any]:
+    def ejecutar() -> dict[str, Any]:
+        fila = s.execute(
+            text("select ruta, estado, bytes from app.prueba_campo_fotos where id = :id for update"),
+            {"id": foto_id},
+        ).one_or_none()
+        if fila is None:
+            raise ErrorDominio("FOTO_NO_ENCONTRADA", "La foto no existe.", status=404)
+        if fila.estado == "SUBIDA":
+            return {"id": str(foto_id), "estado": "SUBIDA", "bytes": int(fila.bytes or 0)}
+        tamano = storage.info_objeto(fila.ruta)
+        if tamano is None or tamano <= 0:
+            raise ErrorDominio("FOTO_NO_SUBIDA", "La foto aún no se subió al almacenamiento.", status=409)
+        s.execute(
+            text(
+                "update app.prueba_campo_fotos set estado = 'SUBIDA', bytes = :b, confirmada_en = now()"
+                " where id = :id"
+            ),
+            {"b": tamano, "id": foto_id},
+        )
+        return {"id": str(foto_id), "estado": "SUBIDA", "bytes": tamano}
+
+    return ejecutar_idempotente(
+        s, ambito="prueba_campo_fotos", clave=clave, cuerpo={"foto_id": str(foto_id)}, ejecutar=ejecutar
     )
