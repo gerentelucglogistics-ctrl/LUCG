@@ -204,7 +204,7 @@ Plans:
 - [x] 00.3-13-PLAN.md — Consola: marco del prototipo, datos falsos, login y consola migrados, guarda de prototipos fuera de prod
 - [x] 00.3-14-PLAN.md — Consola: tablero IMILE, detalle de envío y carga de archivos con reporte
 - [x] 00.3-15-PLAN.md — Consola: equivalencias, liquidación, cierre de mes, recepción por escaneo y e2e con accesibilidad
-- [ ] 00.3-16-PLAN.md — Generador del acta de pantallas y primer cierre a dev verificado
+- [x] 00.3-16-PLAN.md — Generador del acta de pantallas y primer cierre a dev verificado
 - [ ] 00.3-17-PLAN.md — [humano] Prueba de campo en Android e iPhone, conteos en dev y ADR-003 decidido
 - [ ] 00.3-18-PLAN.md — [humano] Acta de pantallas desde dev aprobada por el desarrollador en nombre de LUCG
 - [ ] 00.3-19-PLAN.md — Hash del acta, ROADMAP y STATE, cierre final de la fase en dev

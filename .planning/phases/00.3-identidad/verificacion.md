@@ -1,0 +1,18 @@
+# Verificación · Fase 0.3 Identidad y prototipos
+
+Fecha (UTC): 2026-12-03 · Rama: `fase/00.3-identidad` → `dev`
+
+> Evidencia = URLs de runs, PR y hashes; sin nombres, guías reales ni secretos.
+
+| Criterio | Evidencia |
+|----------|-----------|
+| Dev (PR 1) | PR https://github.com/gerentelucglogistics-ctrl/LUCG/pull/26 fusionado por el bot (`gh pr view 26 --json mergedBy,state` = `["lucglogisticsbot","MERGED"]`); run de Despliegue a dev https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47161338029 en `success` (migraciones, apps, api, sembrar-e2e, sentry, e2e/verificar); MERGE_SHA `6626d1df48a7370398ce227761f62ca8ddd8472e` |
+| e2e en dev | 96 pasaron, 1 omitida; incluye `prototipo-consola.spec.ts` y `prototipo-pwa.spec.ts`; compuerta de secretos y contrato de API (Schemathesis) en el mismo job |
+| visual-sitio | Check del PR 26 en `pass`: https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47158092810 (D-20: el sitio no cambia con los tokens compartidos) |
+| Prototipos fuera de prod | `scripts/tests/sin-prototipo.test.sh` corre en CI (`ci.yml`) y pasó en el PR 26; en dev `app-dev /prototipo/consola/imile` = 200 con la cabecera de bypass de Vercel |
+| Migración 0003 en dev | El log del job `migraciones / migrar` muestra «Applying migration 20261203000000_0003_prueba_campo.sql» y «Finished supabase db push»; el bucket `prueba-campo` se crea con `public = false` y la ruta pública de objetos responde 400. La consulta por MCP no se pudo hacer porque el MCP de Supabase no tenía sesión |
+| API en dev | `GET /api/v1/prueba-campo/ruta` sin token = 401 |
+| PWA en dev | `https://repartidor-dev.lucglogistics.com/` = 200 sin protección de Vercel; `sw.js` precachea `zxing_reader` (1 coincidencia); el bundle `assets/index-*.js` contiene la versión `6626d1d` (MERGE_SHA) |
+| Revisión de la fase | `/simplify` y `/code-review` sobre las olas 1-5 (ver `00.3-REVIEW.md`); 8 hallazgos corregidos en 92fc55c |
+
+Congelado: no se despliega `apps/driver` a dev hasta cerrar la prueba de campo (plan 17).
