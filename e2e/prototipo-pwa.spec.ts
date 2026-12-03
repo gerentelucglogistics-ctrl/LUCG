@@ -7,35 +7,53 @@ import { ESTADOS_PANTALLA, PANTALLAS_PWA } from "./pantallas-pwa";
 // Las credenciales salen de variables de entorno y nunca se imprimen. La prueba real en teléfonos es de campo.
 const FOTO = "e2e/fixtures/foto-exif6.jpg";
 
-function credenciales(): { usuario: string; clave: string } | null {
+function credenciales(): { usuario: string; clave: string; supabaseUrl: string; apikey: string } | null {
   const usuario = process.env.E2E_USER_REPARTIDOR ?? process.env.E2E_USER_ADMIN;
   const clave = process.env.E2E_PASS_REPARTIDOR ?? process.env.E2E_PASS_ADMIN;
-  return usuario && clave ? { usuario, clave } : null;
+  const supabaseUrl = process.env.E2E_SUPABASE_URL;
+  const apikey = process.env.E2E_SUPABASE_PUBLISHABLE_KEY;
+  return usuario && clave && supabaseUrl && apikey ? { usuario, clave, supabaseUrl, apikey } : null;
 }
 
 test.beforeEach(() => {
-  test.skip(!credenciales(), "faltan E2E_USER_REPARTIDOR/E2E_PASS_REPARTIDOR (o E2E_USER_ADMIN/E2E_PASS_ADMIN)");
+  test.skip(!credenciales(), "faltan E2E_USER_REPARTIDOR/E2E_PASS_REPARTIDOR (o E2E_USER_ADMIN/E2E_PASS_ADMIN) y E2E_SUPABASE_URL/E2E_SUPABASE_PUBLISHABLE_KEY");
 });
 
-/** Inicia sesión por el formulario, registra el teléfono y espera la ruta descargada. */
+/**
+ * Obtiene la sesión de Supabase por API y la deja en el almacenamiento local de la PWA, como el resto de los e2e
+ * (auth.setup.ts): así la contraseña no pasa por una acción de página y no queda en el reporte (T-00.3-47).
+ * Luego registra el teléfono y espera la ruta descargada.
+ */
 async function entrarYDescargar(page: Page): Promise<void> {
   const c = credenciales()!;
+  const r = await page.request.post(`${c.supabaseUrl}/auth/v1/token?grant_type=password`, {
+    headers: { apikey: c.apikey },
+    data: { email: c.usuario, password: c.clave },
+  });
+  if (!r.ok()) throw new Error(`login por API: HTTP ${r.status()}`);
+  const sesion = await r.json();
+  sesion.expires_at ??= Math.floor(Date.now() / 1000) + sesion.expires_in;
+  const llave = `sb-${new URL(c.supabaseUrl).hostname.split(".")[0]}-auth-token`;
   await page.goto("/prototipo/ingreso");
-  await page.getByLabel("Correo").fill(c.usuario);
-  await page.getByLabel("Contraseña", { exact: true }).fill(c.clave);
-  await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await expect(page).toHaveURL(/\/prototipo\/(dispositivo|ruta)/);
-  if (page.url().includes("/prototipo/dispositivo")) {
-    await page.getByRole("button", { name: "Registrar este teléfono" }).click();
-    await page.getByRole("button", { name: "Ir a mi ruta de hoy" }).click();
-  }
+  // El service worker se activa antes de tocar nada: así no recarga la página en medio del flujo.
+  await esperarServiceWorker(page);
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [llave, JSON.stringify(sesion)]);
+  await page.goto("/prototipo/dispositivo");
+  await page.getByRole("button", { name: "Registrar este teléfono" }).click();
+  await page.getByRole("button", { name: "Ir a mi ruta de hoy" }).click();
   await expect(page.getByRole("heading", { name: "Mi ruta de hoy" })).toBeVisible();
   await expect(page.getByText(/10 paradas · 12 bultos/)).toBeVisible({ timeout: 20_000 });
 }
 
 /** Espera el service worker activo controlando la página; recarga con red si hace falta. */
 async function esperarServiceWorker(page: Page): Promise<void> {
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  // En WebKit `ready` a veces no resuelve en la primera carga: se acota y se recarga una vez con red.
+  const listo = () =>
+    page.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise<boolean>((ok) => setTimeout(() => ok(false), 10_000))]));
+  if (!(await listo())) {
+    await page.reload();
+    await listo();
+  }
   if (!(await page.evaluate(() => navigator.serviceWorker.controller !== null))) await page.reload();
   expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
 }
