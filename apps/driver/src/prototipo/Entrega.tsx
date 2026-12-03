@@ -177,7 +177,8 @@ export default function Entrega() {
         recaudo: parada.recaudo != null ? { esperado: parada.recaudo, recibido: Number(digitos(recibido) || 0) } : null,
       });
       await borrarBorrador(clave).catch(() => {});
-      setExito(navigator.onLine ? "Entrega guardada y enviada." : "Entrega guardada. Se enviará cuando haya señal.");
+      // Guardar no es enviar: el envío lo informa el contador de la cola, no navigator.onLine.
+      setExito(navigator.onLine ? "Entrega guardada." : "Entrega guardada. Se enviará cuando haya señal.");
     } catch {
       setFallo(true);
     } finally {
