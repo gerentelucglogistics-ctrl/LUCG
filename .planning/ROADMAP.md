@@ -197,13 +197,13 @@ Plans:
 - [x] 00.3-06-PLAN.md — Módulo desechable prueba_campo en la API (ruta de prueba, eventos, URLs firmadas de fotos), solo fuera de prod
 - [x] 00.3-07-PLAN.md — Infraestructura de dev: excepción de protección de la PWA (ADR-008), CORS, usuario repartidor y proyectos Playwright
 - [x] 00.3-08-PLAN.md — Base offline de la PWA: Dexie v2, fotos comprimidas, escáner zxing-wasm local, GPS, fixtures y etiquetas de prueba
-- [ ] 00.3-09-PLAN.md — (TDD) Sincronización por lotes idempotentes, subida de fotos y disparadores
-- [ ] 00.3-10-PLAN.md — PWA: marco del prototipo, ingreso, registro del teléfono, ruta del día y parada
-- [ ] 00.3-11-PLAN.md — PWA: recepción, entrega (firma, fotos, parcial, recaudo) y novedad con borrador
-- [ ] 00.3-12-PLAN.md — PWA: cierre de ruta, cola, lista guiada de la prueba de campo (con escaneo sin red) y e2e sin red, de estados y de accesibilidad
-- [ ] 00.3-13-PLAN.md — Consola: marco del prototipo, datos falsos, login y consola migrados, guarda de prototipos fuera de prod
-- [ ] 00.3-14-PLAN.md — Consola: tablero IMILE, detalle de envío y carga de archivos con reporte
-- [ ] 00.3-15-PLAN.md — Consola: equivalencias, liquidación, cierre de mes, recepción por escaneo y e2e con accesibilidad
+- [x] 00.3-09-PLAN.md — (TDD) Sincronización por lotes idempotentes, subida de fotos y disparadores
+- [x] 00.3-10-PLAN.md — PWA: marco del prototipo, ingreso, registro del teléfono, ruta del día y parada
+- [x] 00.3-11-PLAN.md — PWA: recepción, entrega (firma, fotos, parcial, recaudo) y novedad con borrador
+- [x] 00.3-12-PLAN.md — PWA: cierre de ruta, cola, lista guiada de la prueba de campo (con escaneo sin red) y e2e sin red, de estados y de accesibilidad
+- [x] 00.3-13-PLAN.md — Consola: marco del prototipo, datos falsos, login y consola migrados, guarda de prototipos fuera de prod
+- [x] 00.3-14-PLAN.md — Consola: tablero IMILE, detalle de envío y carga de archivos con reporte
+- [x] 00.3-15-PLAN.md — Consola: equivalencias, liquidación, cierre de mes, recepción por escaneo y e2e con accesibilidad
 - [ ] 00.3-16-PLAN.md — Generador del acta de pantallas y primer cierre a dev verificado
 - [ ] 00.3-17-PLAN.md — [humano] Prueba de campo en Android e iPhone, conteos en dev y ADR-003 decidido
 - [ ] 00.3-18-PLAN.md — [humano] Acta de pantallas desde dev aprobada por el desarrollador en nombre de LUCG
