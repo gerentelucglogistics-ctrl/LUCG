@@ -8,6 +8,8 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({ dsn: import.meta.env.VITE_SENTRY_DSN, environment: import.meta.env.VITE_APP_ENV, release: __APP_VERSION__ });
 }
 navigator.storage?.persist?.();
+// Precarga el wasm del escáner mientras hay red (lo precachea el service worker). Carga diferida: no pesa en el arranque.
+void import("./cola/escaner").then((m) => m.precargarEscaner()).catch(() => {});
 
 function App() {
   const [pendientes, setPendientes] = React.useState(0);

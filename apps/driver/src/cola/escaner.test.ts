@@ -1,0 +1,20 @@
+import { describe, expect, it, vi } from "vitest";
+
+const overrides = vi.hoisted(() => ({ actual: null as null | { locateFile: (r: string, p: string) => string } }));
+vi.mock("zxing-wasm/reader", () => ({
+  setZXingModuleOverrides: (o: { locateFile: (r: string, p: string) => string }) => {
+    overrides.actual = o;
+  },
+  getZXingModule: vi.fn(),
+  readBarcodesFromImageData: vi.fn(),
+}));
+
+describe("escáner sin red", () => {
+  it("locateFile devuelve el wasm local y nunca jsdelivr", async () => {
+    await import("./escaner");
+    expect(overrides.actual).not.toBeNull();
+    const wasm = overrides.actual!.locateFile("zxing_reader.wasm", "https://fastly.jsdelivr.net/npm/zxing-wasm/");
+    expect(wasm).toContain("zxing_reader");
+    expect(wasm).not.toContain("jsdelivr");
+  });
+});
