@@ -73,6 +73,15 @@ describe("registrarRecepcion", () => {
     expect(e?.payload).toEqual({ leido_por: "escaner", ms: 120 });
     expect((await db.bultos.get("B1"))?.estado_local).toBe("recibido");
   });
+
+  it("evento y estado del bulto se escriben juntos: si falla el bulto, no queda el evento", async () => {
+    await db.bultos.put({ bulto_ref: "B2", envio_ref: "LUCG-PRUEBA-01", estado_local: "por_recibir" });
+    vi.spyOn(db.bultos, "update").mockRejectedValueOnce(new Error("fallo al escribir"));
+    await expect(registrarRecepcion({ bulto_ref: "B2", envio_ref: "LUCG-PRUEBA-01", leido_por: "manual", ms: null })).rejects.toThrow();
+    expect(await db.eventos_pendientes.count()).toBe(0);
+    expect((await db.bultos.get("B2"))?.estado_local).toBe("por_recibir");
+    expect(sincronizar).not.toHaveBeenCalled();
+  });
 });
 
 describe("registrarNovedad", () => {
