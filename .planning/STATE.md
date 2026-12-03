@@ -49,7 +49,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.3 Identidad · Estado: ce
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
 - Confirmar con LUCG: IMILE primero; portal (H5) y finanzas (H6) después del MVP.
-- Prueba de campo de la PWA incompleta (2026-12-03, decisión del desarrollador). Solo se probó el escaneo sin red en un iPhone (10/10, sin duplicados). Faltan entregas con firma, foto y GPS, el cierre forzado y el reinicio, las 24 h, el reenvío y el Android. ADR-003 sigue en «Propuesta»: repetir la prueba completa antes de usar la PWA en ruta real (ver `00.3-identidad/verificacion.md`).
+- Prueba de campo de la PWA incompleta (2026-12-03, decisión del desarrollador). Solo se probó el escaneo sin red en un iPhone (10/10, sin duplicados). Faltan entregas con firma, foto y GPS, el cierre forzado y el reinicio, las 24 h, el reenvío y el Android. ADR-003 sigue en «Propuesta»: repetir la prueba completa en la fase 0.3.1 (ROADMAP), antes de usar la PWA en ruta real y antes de 3.5 (ver `00.3-identidad/verificacion.md`).
 
 ## Última verificación en dev
 
@@ -61,7 +61,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.3 Identidad · Estado: ce
 2026-12-02: fase 0.2 cerrada en dev con el acta aprobada por el desarrollador (solo hash en `.planning/phases/00.2-dominio/verificacion.md`). Los 25 riesgos abiertos pasan, como defaults adoptados, a la especificación de 1.1.
 2026-12-03: fase 0.3 planeada (19 planes, 8 oleadas; 17 y 18 con pasos humanos: prueba en teléfonos reales y aprobación del acta de pantallas). Siguiente: `/clear` y `/gsd:execute-phase 0.3`. Pendiente humano previo: fusionar dev → main de 0.2 (ADR-009). Backlog: respaldo de preview por rama en CI (Vercel omite commits que no tocan sus proyectos y e2e-preview falla; fase nueva), Schemathesis en e2e-dev, Railway a `.railway/railway.ts`; menores de /code-review de 0.1.1; automatizar el PR dev→main; guardia de conflicto en el insert del contrato IMILE del seed (preexistente).
 2026-12-03: planes 01-16 de 0.3 ejecutados; PR 1 en dev. Siguiente: plan 17 (prueba de campo en teléfonos, humano) y plan 18 (aprobar acta de pantallas desde dev, humano); luego plan 19 (cierre final).
-2026-12-03: fase 0.3 cerrada en dev. Acta de pantallas aprobada (SHA-256 en `verificacion.md`); prueba de campo parcial por decisión del desarrollador. Siguiente paso humano: fusionar dev → main con la cuenta LUCG y la aprobación de jaras97. La migración 0003 llega a prod con tablas y bucket vacíos, y el router de prueba no se monta en prod. Luego `/clear` y `/gsd:discuss-phase 0.4`.
+2026-12-03: fase 0.3 cerrada en dev. Acta de pantallas aprobada (SHA-256 en `verificacion.md`); prueba de campo parcial por decisión del desarrollador. Siguiente paso humano: fusionar dev → main con la cuenta LUCG y la aprobación de jaras97. La migración 0003 llega a prod con tablas y bucket vacíos, y el router de prueba no se monta en prod. Luego `/clear` y `/gsd:discuss-phase 0.3.1` (prueba de campo completa) o `0.4`.
 
 ## Project Reference
 

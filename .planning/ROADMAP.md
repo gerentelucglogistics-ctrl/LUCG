@@ -8,6 +8,7 @@ Estado: [ ] pendiente · [~] en curso · [x] verificada en dev
 - [ ] 0.1.1 Endurecimiento de seguridad (hallazgos de `00.1-SECURITY.md`): reportes de Playwright sin secretos (login por API con `storageState`, bypass sin URL en pasos/trazas), guardia del agente contra `gh api`/`gh secret`/`gh variable` hacia main y prod, el agente aprueba y fusiona lo de `dev` (el desarrollador solo aprueba prod al cerrar cada fase), entorno prod sin bypass de admin ni autoaprobación, evidencia de registro público desactivado en prod. La rotación de secretos queda para el cierre del proyecto (AR-07)
 - [x] 0.2 Dominio: entrevistas, catálogos, estados (decidir si "En clasificación" es estado o solo evento `CLASIFICADO`), reglas IMILE (plazo, multas, perdidos), equivalencias de repartidores; contraste con `docs/requerimientos/informe-lucg.md`
 - [x] 0.3 Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado (cerrada el 2026-12-03 por decisión del desarrollador: prueba de campo parcial, ADR-3 sigue en Propuesta y la prueba completa queda pendiente)
+- [ ] 0.3.1 Prueba de campo completa de la PWA en Android e iPhone reales; ADR-3 confirmado o rechazado en parte
 - [ ] 0.4 Legal y contable: habilitación postal, política de datos, pólizas, modelo de pago a repartidores
 
 Compuerta: LUCG firma estados, catálogos y pantallas.
@@ -208,6 +209,21 @@ Plans:
 - [x] 00.3-17-PLAN.md — [humano] Prueba de campo en Android e iPhone, conteos en dev y ADR-003 decidido (parcial: solo escaneo sin red en un iPhone; ADR-003 sigue en Propuesta)
 - [x] 00.3-18-PLAN.md — [humano] Acta de pantallas desde dev aprobada por el desarrollador en nombre de LUCG
 - [x] 00.3-19-PLAN.md — Hash del acta, ROADMAP y STATE, cierre final de la fase en dev
+
+### Phase 0.3.1: Prueba de campo completa de la PWA
+
+**Hito**: H0 Arranque y descubrimiento
+**Goal**: Repetir en un Android de gama baja y un iPhone reales la prueba de campo que en 0.3 quedó parcial por decisión del desarrollador. Cubre 10 entregas sin red con firma, foto y GPS; el cierre forzado y el reinicio con pendientes; 24 h sin abrir la app; la reconexión y el reenvío sin duplicar. Con los conteos en dev, ADR-003 pasa a «Aceptado» o a «Rechazado-parcial» (en ese caso se abre una fase de Capacitor para iPhone). Usa la lista guiada, el endpoint, las tablas y el bucket de 0.3, que ya existen; no requiere código nuevo
+**Depends on**: Phase 0.3
+**Requirements**: TBD (el hito H0 no tiene requisitos asignados en este ROADMAP)
+**Success Criteria** (what must be TRUE):
+
+  1. Los 8 pasos de la lista guiada aparecen en dev para los dos teléfonos, con 10 envíos entregados y 10 escaneados sin red por teléfono y sin duplicados lógicos.
+  2. En iPhone pasan ≥ 24 h entre los pasos `reinicio` y `espera_24h` sin pérdida de eventos.
+  3. ADR-003 deja de estar en «Propuesta».
+  4. Ocurre antes de usar la PWA en ruta real y antes de la fase 3.5, que retira el módulo `prueba_campo`.
+
+**Plans**: 0 plans
 
 ### Phase 0.4: Legal y contable
 
