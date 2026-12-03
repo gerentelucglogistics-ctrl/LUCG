@@ -10,4 +10,6 @@ export { EstadoLista, type PropsEstadoLista } from "./estado-lista";
 export { Esqueleto } from "./esqueleto";
 export { Tarjeta } from "./tarjeta";
 export { InsigniaEstado } from "./insignia-estado";
+export { Dialogo, type PropsDialogo } from "./dialogo";
+export { DialogoConfirmacion, type PropsDialogoConfirmacion } from "./dialogo-confirmacion";
 export { BandaPrototipo, useEstadoDemo, type EstadoDemo } from "./banda-prototipo";
