@@ -61,6 +61,8 @@ jobs:
       - name: Cliente sin cambios pendientes
         run: git diff --exit-code packages/api-client/src/schema.ts
       - run: pnpm lint && pnpm typecheck && pnpm test && pnpm build
+      - name: Prototipos fuera de prod
+        run: bash scripts/tests/sin-prototipo.test.sh
 
   guardia:
     # Check requerido de dev (D-07): pruebas de la guardia, la compuerta, fusionar-dev, registro cerrado, artefactos, coherencia del dominio y glosario. Sin secretos.
