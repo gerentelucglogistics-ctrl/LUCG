@@ -31,4 +31,20 @@ describe("escáner sin red", () => {
     avisar({ texto: "B", ms: 1 });
     expect(leidas).toEqual(["A", "B", "B"]);
   });
+
+  it("si play() falla tras getUserMedia, apaga la cámara, limpia srcObject y propaga el error", async () => {
+    const { iniciarEscaneo } = await import("./escaner");
+    const pista = { stop: vi.fn() };
+    const stream = { getTracks: () => [pista, pista] };
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => stream) } });
+    const error = new DOMException("play() bloqueado", "NotAllowedError");
+    const video = { srcObject: null as unknown, play: vi.fn(async () => { throw error; }) };
+    try {
+      await expect(iniciarEscaneo(video as unknown as HTMLVideoElement, () => {})).rejects.toBe(error);
+      expect(pista.stop).toHaveBeenCalledTimes(2);
+      expect(video.srcObject).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
