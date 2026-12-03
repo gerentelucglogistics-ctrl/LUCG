@@ -15,7 +15,7 @@ Fecha (UTC): 2026-12-03 · Rama: `fase/00.3-identidad` → `dev`
 | PWA en dev | `https://repartidor-dev.lucglogistics.com/` = 200 sin protección de Vercel; `sw.js` precachea `zxing_reader` (1 coincidencia); el bundle `assets/index-*.js` contiene la versión `6626d1d` (MERGE_SHA) |
 | Revisión de la fase | `/simplify` y `/code-review` sobre las olas 1-5 (ver `00.3-REVIEW.md`); 8 hallazgos corregidos en 92fc55c |
 
-Congelado: no se despliega `apps/driver` a dev hasta cerrar la prueba de campo (plan 17).
+El congelamiento de `apps/driver`, vigente desde el PR 1, terminó con el plan 17.
 
 ## Prueba de campo (plan 17): parcial, cerrada por decisión del desarrollador
 
@@ -28,4 +28,11 @@ Ventana desde 2026-12-03T17:31:27Z. Los conteos salen de consultas de solo lectu
 | Criterio D-14 | escaneo zxing sin red: CUMPLE (un teléfono) · 10 entregas sin red: NO PROBADO · cierre forzado y reinicio sin pérdida: NO PROBADO · 24 h sin abrir (iPhone): NO PROBADO, omitido por decisión del desarrollador · reenvío sin duplicar: NO PROBADO · Android de gama baja: NO PROBADO |
 | ADR-003 | Sigue en «Propuesta», con la sección «Resultado de la prueba de campo (fase 0.3)». La prueba completa en los dos teléfonos queda pendiente antes de usar la PWA en ruta real |
 
-Descongelado: el congelamiento de `apps/driver` termina con este cierre.
+## Cierre de la fase (planes 18 y 19)
+
+| Criterio | Evidencia |
+|----------|-----------|
+| Acta de pantallas aprobada | SHA-256 `aebd5a1fd4fd9a82d7c8dde4e8e1f320cc3c9d5427601cd39a2c86266b68d9b6` (plan 18). La aprobó el desarrollador en nombre de LUCG (D-05 de 0.2 enmendada). Generada desde el commit `685a2c4` con 192 capturas de dev. PDF fuera del repo |
+| ADR-003 | Sigue en «Propuesta» el 2026-12-03 (plan 17): prueba de campo parcial por decisión del desarrollador. La prueba completa queda pendiente antes de usar la PWA en ruta real |
+| Compuerta H0 | Estados, transiciones, catálogos y reglas (0.2) y pantallas (0.3) aprobados. La confirmación de ADR-003 queda abierta |
+| Revisión de la fase | Desde el PR 1 (`6626d1d`) solo cambió documentación (planificación, ADR-003, evidencia), sin código: no hubo nada que pasar por `/simplify` ni `/code-review` |

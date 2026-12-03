@@ -7,7 +7,7 @@ Estado: [ ] pendiente · [~] en curso · [x] verificada en dev
 - [ ] 0.1 Arranque técnico: monorepo sobre el repo del sitio (`apps/site`), ramas `dev`/`main`, Claude Code + GSD, Supabase dev y prod, API y apps base, proyectos de Vercel (site, web, driver) con dominios dev y prod, CI/CD, Sentry; el sitio importa `tokens.css`
 - [ ] 0.1.1 Endurecimiento de seguridad (hallazgos de `00.1-SECURITY.md`): reportes de Playwright sin secretos (login por API con `storageState`, bypass sin URL en pasos/trazas), guardia del agente contra `gh api`/`gh secret`/`gh variable` hacia main y prod, el agente aprueba y fusiona lo de `dev` (el desarrollador solo aprueba prod al cerrar cada fase), entorno prod sin bypass de admin ni autoaprobación, evidencia de registro público desactivado en prod. La rotación de secretos queda para el cierre del proyecto (AR-07)
 - [x] 0.2 Dominio: entrevistas, catálogos, estados (decidir si "En clasificación" es estado o solo evento `CLASIFICADO`), reglas IMILE (plazo, multas, perdidos), equivalencias de repartidores; contraste con `docs/requerimientos/informe-lucg.md`
-- [ ] 0.3 Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado
+- [x] 0.3 Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado (cerrada el 2026-12-03 por decisión del desarrollador: prueba de campo parcial, ADR-3 sigue en Propuesta y la prueba completa queda pendiente)
 - [ ] 0.4 Legal y contable: habilitación postal, política de datos, pólizas, modelo de pago a repartidores
 
 Compuerta: LUCG firma estados, catálogos y pantallas.
@@ -206,8 +206,8 @@ Plans:
 - [x] 00.3-15-PLAN.md — Consola: equivalencias, liquidación, cierre de mes, recepción por escaneo y e2e con accesibilidad
 - [x] 00.3-16-PLAN.md — Generador del acta de pantallas y primer cierre a dev verificado
 - [x] 00.3-17-PLAN.md — [humano] Prueba de campo en Android e iPhone, conteos en dev y ADR-003 decidido (parcial: solo escaneo sin red en un iPhone; ADR-003 sigue en Propuesta)
-- [ ] 00.3-18-PLAN.md — [humano] Acta de pantallas desde dev aprobada por el desarrollador en nombre de LUCG
-- [ ] 00.3-19-PLAN.md — Hash del acta, ROADMAP y STATE, cierre final de la fase en dev
+- [x] 00.3-18-PLAN.md — [humano] Acta de pantallas desde dev aprobada por el desarrollador en nombre de LUCG
+- [x] 00.3-19-PLAN.md — Hash del acta, ROADMAP y STATE, cierre final de la fase en dev
 
 ### Phase 0.4: Legal y contable
 
