@@ -16,3 +16,16 @@ Fecha (UTC): 2026-12-03 · Rama: `fase/00.3-identidad` → `dev`
 | Revisión de la fase | `/simplify` y `/code-review` sobre las olas 1-5 (ver `00.3-REVIEW.md`); 8 hallazgos corregidos en 92fc55c |
 
 Congelado: no se despliega `apps/driver` a dev hasta cerrar la prueba de campo (plan 17).
+
+## Prueba de campo (plan 17): parcial, cerrada por decisión del desarrollador
+
+Ventana desde 2026-12-03T17:31:27Z. Los conteos salen de consultas de solo lectura en dev (MCP de Supabase, `read_only`) sobre `app.prueba_campo_eventos` y `app.prueba_campo_fotos`.
+
+| Criterio | Evidencia |
+|----------|-----------|
+| Prueba de campo iPhone | Dispositivo `6a922741-fdef-47e5-984e-64cdfe3a5da8`; Safari 27.2 (modelo y sistema no informados); app `6626d1d`. Pasos marcados: 1 de 8 (`modo_avion`). Envíos escaneados sin red con zxing: 10 de 10 esperados (`leido_por = escaner`, hora del teléfono 18:03:05–18:03:54 UTC, llegada en un lote a las 18:04:07). Duplicados lógicos: 10 = 10. Entregas: 0 de 10. Fotos: 0. GPS: no aplica. Horas entre `reinicio` y `espera_24h`: no probado. Reenvío: no probado. Persistente: `false` |
+| Prueba de campo Android | Sin eventos en la ventana: no probado |
+| Criterio D-14 | escaneo zxing sin red: CUMPLE (un teléfono) · 10 entregas sin red: NO PROBADO · cierre forzado y reinicio sin pérdida: NO PROBADO · 24 h sin abrir (iPhone): NO PROBADO, omitido por decisión del desarrollador · reenvío sin duplicar: NO PROBADO · Android de gama baja: NO PROBADO |
+| ADR-003 | Sigue en «Propuesta», con la sección «Resultado de la prueba de campo (fase 0.3)». La prueba completa en los dos teléfonos queda pendiente antes de usar la PWA en ruta real |
+
+Descongelado: el congelamiento de `apps/driver` termina con este cierre.

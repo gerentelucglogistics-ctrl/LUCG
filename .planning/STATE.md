@@ -47,6 +47,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.3 Identidad · Estado: co
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
 - Confirmar con LUCG: IMILE primero; portal (H5) y finanzas (H6) después del MVP.
+- Prueba de campo de la PWA incompleta (2026-12-03, decisión del desarrollador). Solo se probó el escaneo sin red en un iPhone (10/10, sin duplicados). Faltan entregas con firma, foto y GPS, el cierre forzado y el reinicio, las 24 h, el reenvío y el Android. ADR-003 sigue en «Propuesta»: repetir la prueba completa antes de usar la PWA en ruta real (ver `00.3-identidad/verificacion.md`).
 
 ## Última verificación en dev
 
