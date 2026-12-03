@@ -189,13 +189,13 @@ Plans:
 
 Plans:
 
-- [ ] 00.3-01-PLAN.md — Base de packages/ui: dependencias de la fase, tokens nuevos con prueba de contraste, cn, base.css y fuentes, guarda del sitio
+- [x] 00.3-01-PLAN.md — Base de packages/ui: dependencias de la fase, tokens nuevos con prueba de contraste, cn, base.css y fuentes, guarda del sitio
 - [ ] 00.3-02-PLAN.md — Componentes base (botón, campos, avisos, estados de lista, diálogos de confirmación, banda del prototipo)
 - [ ] 00.3-03-PLAN.md — Componentes de consola (semáforo de plazo, tabla, pestañas, hoja lateral, línea de eventos, carga de archivo)
 - [ ] 00.3-04-PLAN.md — Componentes de la PWA (contador de pendientes, barra de acción, visor de escaneo, panel de firma)
-- [ ] 00.3-05-PLAN.md — [BLOCKING] Migración 0003 de prueba de campo (tablas con RLS, bucket privado) e idempotencia en la API
+- [x] 00.3-05-PLAN.md — [BLOCKING] Migración 0003 de prueba de campo (tablas con RLS, bucket privado) e idempotencia en la API
 - [ ] 00.3-06-PLAN.md — Módulo desechable prueba_campo en la API (ruta de prueba, eventos, URLs firmadas de fotos), solo fuera de prod
-- [ ] 00.3-07-PLAN.md — Infraestructura de dev: excepción de protección de la PWA (ADR-008), CORS, usuario repartidor y proyectos Playwright
+- [x] 00.3-07-PLAN.md — Infraestructura de dev: excepción de protección de la PWA (ADR-008), CORS, usuario repartidor y proyectos Playwright
 - [ ] 00.3-08-PLAN.md — Base offline de la PWA: Dexie v2, fotos comprimidas, escáner zxing-wasm local, GPS, fixtures y etiquetas de prueba
 - [ ] 00.3-09-PLAN.md — (TDD) Sincronización por lotes idempotentes, subida de fotos y disparadores
 - [ ] 00.3-10-PLAN.md — PWA: marco del prototipo, ingreso, registro del teléfono, ruta del día y parada
