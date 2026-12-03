@@ -31,6 +31,42 @@
   --color-estado-info: #173c85;
   --color-estado-info-fondo: #e6ebf5;
 
+  /* Fase 0.3: foco visible y borde de campo (WCAG 1.4.11, >= 3:1 sobre blanco y sobre paper). */
+  --color-foco: #173c85;
+  --color-borde-campo: #55607a;
+
+  /* Fase 0.3: color de cada grupo del panel (texto/ícono) y su fondo de insignia. Cada par >= 4,5:1. */
+  --color-grupo-por-recibir: #475467;
+  --color-grupo-por-recibir-fondo: #f2f4f7;
+  --color-grupo-en-inventario: #173c85;
+  --color-grupo-en-inventario-fondo: #e6ebf5;
+  --color-grupo-asignados: #5b21b6;
+  --color-grupo-asignados-fondo: #ede9fe;
+  --color-grupo-en-ruta: #155e75;
+  --color-grupo-en-ruta-fondo: #cffafe;
+  --color-grupo-con-novedades: #92400e;
+  --color-grupo-con-novedades-fondo: #fef3c7;
+  --color-grupo-devueltos-bodega: #9f1239;
+  --color-grupo-devueltos-bodega-fondo: #ffe4e6;
+  --color-grupo-en-devolucion: #86198f;
+  --color-grupo-en-devolucion-fondo: #fae8ff;
+  --color-grupo-entregados: #166534;
+  --color-grupo-entregados-fondo: #dcfce7;
+  --color-grupo-cerrados: #344054;
+  --color-grupo-cerrados-fondo: #e4e7ec;
+
+  /* Fase 0.3: radios propios (control: campos y botones; tarjeta: tarjetas y diálogos). */
+  --radius-control: 0.5rem;
+  --radius-tarjeta: 0.75rem;
+
+  /* Fase 0.3: sombras propias (tarjeta en reposo; diálogo sobre la capa oscura). */
+  --shadow-tarjeta: 0 1px 2px rgb(11 23 51 / 0.06), 0 1px 3px rgb(11 23 51 / 0.1);
+  --shadow-dialogo: 0 10px 30px rgb(11 23 51 / 0.2);
+
+  /* Fase 0.3: alturas táctiles (consola 44 px, PWA 48 px). Se usan como h-tactil / min-h-tactil-pwa. */
+  --spacing-tactil: 2.75rem;
+  --spacing-tactil-pwa: 3rem;
+
   --font-sans: var(--font-inter, "Inter"), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-montserrat, "Montserrat"), ui-sans-serif, system-ui, sans-serif;
 }

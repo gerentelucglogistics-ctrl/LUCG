@@ -1,5 +1,13 @@
 @import "tailwindcss";
 @import "@lucg/ui/tokens.css";
+@import "@lucg/ui/base.css";
+@import "@lucg/ui/fuentes.css";
+@source "../../../packages/ui/src";
+
+:root {
+  --font-inter: "Inter Variable";
+  --font-montserrat: "Montserrat Variable";
+}
 
 @layer base {
   body {

@@ -1,0 +1,25 @@
+/* CSS base de los componentes compartidos (consola y PWA). NO lo importa apps/site.
+   Los componentes se adaptan de shadcn/ui (MIT, https://ui.shadcn.com) a los tokens LUCG; no se usa su tema.
+   Los estados de Radix se leen con data-[state=open] / data-[state=checked] directo de Tailwind 4,
+   por eso no hace falta declarar @custom-variant propios. */
+@import "tw-animate-css";
+
+@layer base {
+  /* Foco visible en todo control (D-19, WCAG 2.4.7). */
+  :focus-visible {
+    outline: 2px solid var(--color-foco);
+    outline-offset: 2px;
+  }
+}
+
+/* Sin animaciones para quien lo pide en su sistema. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
