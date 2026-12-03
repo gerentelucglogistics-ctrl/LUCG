@@ -267,6 +267,14 @@ const SEMILLAS: Semilla[] = [
 
 export const ENVIOS_IMILE: EnvioFalso[] = SEMILLAS.map(construir);
 
+const ORDEN_PLAZO: Record<NivelPlazo, number> = { error: 0, alerta: 1, ok: 2 };
+
+// Pendientes en el orden que entregaría la API: plazo más próximo primero (D-04; el navegador no ordena por plazo).
+// Estable: dentro de un mismo nivel se conserva el orden de los datos.
+export const PENDIENTES_IMILE: EnvioFalso[] = ENVIOS_IMILE.filter(
+  (e) => e.grupo !== "entregados" && e.grupo !== "cerrados",
+).sort((a, b) => ORDEN_PLAZO[a.semaforo.nivel] - ORDEN_PLAZO[b.semaforo.nivel]);
+
 // Cifras ya calculadas como las entregaría la API; datos.test.ts comprueba que cuadran con ENVIOS_IMILE.
 export const INDICADORES_IMILE: IndicadoresImile = {
   pendientes: 14,
