@@ -43,7 +43,7 @@ export function Boton({
   ...props
 }: PropsBoton) {
   const esIcono = tamano === "icono-consola" || tamano === "icono-pwa";
-  if (esIcono && process.env.NODE_ENV !== "production" && !props["aria-label"] && !props["aria-labelledby"]) {
+  if (esIcono && import.meta.env.DEV &&!props["aria-label"] && !props["aria-labelledby"]) {
     throw new Error("Boton de ícono: aria-label es obligatorio");
   }
   const clases = cn(variantesBoton({ variante, tamano }), className);
