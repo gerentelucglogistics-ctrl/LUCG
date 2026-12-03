@@ -13,9 +13,16 @@ export interface DepsFotos {
 
 /** Devuelve cuántas fotos quedaron subidas y confirmadas. Un fallo deja la foto pendiente con sus datos. */
 export async function subirFotos(deps: DepsFotos): Promise<number> {
-  const pendientes = await conReintento(() => db.fotos_pendientes.where("estado").equals("pendiente").toArray());
+  // Solo metadatos: el contenido de cada foto se lee justo antes de su PUT.
+  const pendientes: { id: string; evento_id: string; bytes: number }[] = [];
+  await conReintento(() => {
+    pendientes.length = 0;
+    return db.fotos_pendientes.where("estado").equals("pendiente").each((f) => {
+      pendientes.push({ id: f.id, evento_id: f.evento_id, bytes: f.bytes });
+    });
+  });
   if (!pendientes.length) return 0;
-  const enCola = new Set((await conReintento(() => db.eventos_pendientes.toArray())).map((e) => e.id));
+  const enCola = new Set(await conReintento(() => db.eventos_pendientes.toCollection().primaryKeys()));
   const listas = pendientes.filter((f) => !enCola.has(f.evento_id)); // el evento ya salió de la cola
   if (!listas.length) return 0;
 
@@ -38,10 +45,12 @@ export async function subirFotos(deps: DepsFotos): Promise<number> {
     try {
       if (u.estado === "PENDIENTE") {
         if (!u.url) continue;
+        const fila = await conReintento(() => db.fotos_pendientes.get(f.id));
+        if (!fila) continue;
         const put = await deps.subir(u.url, {
           method: "PUT",
           headers: { "Content-Type": "image/jpeg" },
-          body: f.datos,
+          body: fila.datos,
           signal: AbortSignal.timeout(TIMEOUT_PUT_MS),
         });
         if (!put.ok) continue;

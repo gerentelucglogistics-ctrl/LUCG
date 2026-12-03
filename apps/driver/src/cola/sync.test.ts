@@ -107,6 +107,14 @@ describe("sincronizar", () => {
     expect(await db.eventos_pendientes.count()).toBe(0);
   });
 
+  it("sin red no intenta subir fotos", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    await db.fotos_pendientes.add({ id: "f1", evento_id: "ya-enviado", clase: "foto", datos: new ArrayBuffer(4), tipo: "image/jpeg", bytes: 4, estado: "pendiente" });
+    const c = clienteSimulado(() => new TypeError("Failed to fetch"));
+    expect((await crear(c).s.sincronizar()).sinRed).toBe(true);
+    expect(c.POST.mock.calls.some((l) => l[0] === "/api/v1/prueba-campo/fotos/urls")).toBe(false);
+  });
+
   it("401: refresca la sesión una vez, no borra nada y deja el lote pendiente", async () => {
     await db.eventos_pendientes.bulkAdd([evento(1), evento(2)]);
     const c = clienteSimulado(() => ({ status: 401 }));
@@ -133,7 +141,7 @@ describe("sincronizar", () => {
     await crear(clienteSimulado()).s.sincronizar();
     const enviados = await db.eventos_enviados.toArray();
     expect(enviados).toHaveLength(50);
-    const horas = enviados.map((e) => e.hora_dispositivo as string).sort();
+    const horas = enviados.map((e) => e.hora_dispositivo).sort();
     expect(horas[0]).toBe(evento(11).hora_dispositivo);
   });
 });
@@ -141,7 +149,7 @@ describe("sincronizar", () => {
 describe("reenviarUltimos (D-14)", () => {
   it("con 15 enviados desordenados manda los 10 más recientes en orden ascendente con lote nuevo y no modifica la cola", async () => {
     const orden = Array.from({ length: 15 }, (_, i) => i + 1).sort(() => 0.5 - Math.random());
-    await db.eventos_enviados.bulkAdd(orden.map((i) => ({ ...evento(i), enviado_en: "2026-12-03T19:00:00Z" }) as never));
+    await db.eventos_enviados.bulkAdd(orden.map((i) => ({ ...evento(i), estado: "aceptado" as const, enviado_en: "2026-12-03T19:00:00Z" })));
     const c = clienteSimulado((cuerpo) => ({ status: 200, items: cuerpo.items.map((i) => ({ id: i.id, resultado: "duplicado" })) }));
     const r = await crear(c).s.reenviarUltimos(10);
     expect(r).toEqual({ aceptado: 0, duplicado: 10, rechazado: 0 });

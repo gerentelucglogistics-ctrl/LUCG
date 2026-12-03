@@ -67,8 +67,11 @@ describe("prueba de campo", () => {
       evento("r1", "RECEPCION", { leido_por: "escaner" }),
       evento("r2", "RECEPCION", { leido_por: "manual" }),
     ]);
-    await db.eventos_enviados.add({ id: "e3", tipo: "ENTREGA", enviado_en: new Date().toISOString(), payload: {} });
-    await db.eventos_enviados.add({ id: "r3", tipo: "RECEPCION", enviado_en: new Date().toISOString(), payload: { leido_por: "escaner" } });
+    const enviado = { estado: "aceptado" as const, enviado_en: new Date().toISOString() };
+    await db.eventos_enviados.bulkAdd([
+      { ...evento("e3", "ENTREGA", {}), ...enviado },
+      { ...evento("r3", "RECEPCION", { leido_por: "escaner" }), ...enviado },
+    ]);
     await marcarPaso("reconexion");
     const e = (await pendientes()).find((x) => x.tipo === "PASO_PRUEBA")!;
     expect(e.payload.entregas_registradas).toBe(3);

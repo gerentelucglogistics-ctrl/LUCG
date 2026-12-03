@@ -1,4 +1,4 @@
-import { db, type EventoPendiente, type FotoPendiente } from "../db";
+import { db, type EventoEnviado, type EventoPendiente, type FotoPendiente } from "../db";
 
 const PERDIDA = "Connection to Indexed Database server lost";
 
@@ -30,4 +30,13 @@ export async function guardarFoto(f: { evento_id: string; clase: "foto" | "firma
   const leida = await conReintento(() => db.fotos_pendientes.get(id));
   if (!leida || leida.datos.byteLength !== fila.bytes) throw new Error("FOTO_NO_GUARDADA");
   return id;
+}
+
+/** Eventos registrados en este teléfono: los de la cola más las copias de los ya enviados. */
+export async function leerEventosLocales(): Promise<(EventoPendiente | EventoEnviado)[]> {
+  const [pendientes, enviados] = await Promise.all([
+    conReintento(() => db.eventos_pendientes.toArray()),
+    conReintento(() => db.eventos_enviados.toArray()),
+  ]);
+  return [...pendientes, ...enviados];
 }
