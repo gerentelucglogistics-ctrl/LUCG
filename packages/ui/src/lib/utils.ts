@@ -1,17 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
-
-const GRUPOS_PANEL = [
-  "por-recibir",
-  "en-inventario",
-  "asignados",
-  "en-ruta",
-  "con-novedades",
-  "devueltos-bodega",
-  "en-devolucion",
-  "entregados",
-  "cerrados",
-];
+import { GRUPOS_PANEL } from "../tipos";
 
 // tailwind-merge debe conocer los tokens propios de tokens.css; si no, no resuelve conflictos con ellos.
 const twMerge = extendTailwindMerge({

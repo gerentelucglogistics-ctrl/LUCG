@@ -32,13 +32,18 @@ export function CampoEnvoltorio({ id, etiqueta, ayuda, error, children }: Props)
           {ayuda}
         </p>
       ) : null}
-      {error ? (
-        <p id={`${id}-error`} className="flex items-center gap-1 text-sm text-estado-error">
-          <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-          {error}
-        </p>
-      ) : null}
+      {error ? <MensajeError id={`${id}-error`}>{error}</MensajeError> : null}
     </div>
+  );
+}
+
+/** Mensaje de error bajo un control; el control lo referencia con aria-describedby. */
+export function MensajeError({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <p id={id} className="flex items-center gap-1 text-sm text-estado-error">
+      <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+      {children}
+    </p>
   );
 }
 

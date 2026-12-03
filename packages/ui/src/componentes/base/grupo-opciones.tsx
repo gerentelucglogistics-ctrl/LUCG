@@ -1,7 +1,7 @@
-import { CircleAlert } from "lucide-react";
 import { RadioGroup } from "radix-ui";
 import { useId } from "react";
 import { cn } from "../../lib/utils";
+import { MensajeError } from "./campo-base";
 
 export type OpcionGrupo = { valor: string; texto: string; detalle?: string };
 
@@ -55,12 +55,7 @@ export function GrupoOpciones({ etiqueta, opciones, valor, alCambiar, error }: P
           );
         })}
       </RadioGroup.Root>
-      {error ? (
-        <p id={`${id}-error`} className="flex items-center gap-1 text-sm text-estado-error">
-          <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-          {error}
-        </p>
-      ) : null}
+      {error ? <MensajeError id={`${id}-error`}>{error}</MensajeError> : null}
     </div>
   );
 }

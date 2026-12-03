@@ -1,4 +1,5 @@
 import type { Ref } from "react";
+import { Boton } from "../base/boton";
 
 export interface PropsPanelFirma {
   refLienzo: Ref<HTMLCanvasElement>;
@@ -25,13 +26,14 @@ export function PanelFirma({ refLienzo, alBorrar, error }: PropsPanelFirma) {
           {error}
         </p>
       ) : null}
-      <button
-        type="button"
+      <Boton
+        variante="fantasma"
+        tamano="pwa"
         onClick={alBorrar}
-        className="inline-flex min-h-tactil-pwa items-center self-start rounded-control px-3 text-base font-medium text-ink"
+        className="h-auto min-h-tactil-pwa self-start px-3 font-medium text-ink"
       >
         Borrar firma
-      </button>
+      </Boton>
     </div>
   );
 }

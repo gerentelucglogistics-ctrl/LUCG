@@ -1,22 +1,19 @@
 // Matriz declarativa de las pantallas de la PWA por estado (D-03). No es un spec: la importan
 // e2e/prototipo-pwa.spec.ts y e2e/acta-pantallas.spec.ts (plan 16). Refleja la «Matriz de estados de la PWA»
 // del plan 00.3-10: 10 pantallas x 4 estados - 5 celdas N/A = 35 combinaciones.
-export type EstadoPantalla = "cargando" | "vacio" | "error" | "sin-conexion";
+import { CARGANDO, NO_APLICA, type EsperadoEstado, type EstadoPantalla } from "./matriz-estados";
 
-/** Celda que no aplica (la pantalla no tiene ese estado): no genera prueba ni captura. */
-type NoAplica = `N${"/"}A`;
+export { ESTADOS_PANTALLA, NO_APLICA } from "./matriz-estados";
 
 export interface PantallaPwa {
   id: string;
   nombre: string;
   /** Ruta relativa a la raíz de la app; `:id` se resuelve abriendo la primera parada desde «Mi ruta de hoy». */
   ruta: string;
-  estados: Partial<Record<EstadoPantalla, { texto: string | RegExp } | NoAplica>>;
+  estados: Record<EstadoPantalla, EsperadoEstado>;
 }
 
-export const ESTADOS_PANTALLA: EstadoPantalla[] = ["cargando", "vacio", "error", "sin-conexion"];
-
-const CARGANDO = { texto: /Cargando…/ };
+// El aviso sin conexión de la PWA difiere del de la consola; cada matriz declara el suyo.
 const SIN_CONEXION = { texto: /Sin conexión\./ };
 
 export const PANTALLAS_PWA: PantallaPwa[] = [
@@ -26,7 +23,7 @@ export const PANTALLAS_PWA: PantallaPwa[] = [
     ruta: "/prototipo/ingreso",
     estados: {
       cargando: { texto: "Entrando…" },
-      vacio: "N/A",
+      vacio: NO_APLICA,
       error: { texto: "Correo o contraseña incorrectos" },
       "sin-conexion": { texto: "Necesitas señal para iniciar sesión." },
     },
@@ -37,7 +34,7 @@ export const PANTALLAS_PWA: PantallaPwa[] = [
     ruta: "/prototipo/dispositivo",
     estados: {
       cargando: CARGANDO,
-      vacio: "N/A",
+      vacio: NO_APLICA,
       error: { texto: "No pudimos leer los datos del teléfono." },
       "sin-conexion": SIN_CONEXION,
     },
@@ -70,7 +67,7 @@ export const PANTALLAS_PWA: PantallaPwa[] = [
     ruta: "/prototipo/parada/:id",
     estados: {
       cargando: CARGANDO,
-      vacio: "N/A",
+      vacio: NO_APLICA,
       error: { texto: "No pudimos cargar la parada." },
       "sin-conexion": SIN_CONEXION,
     },
@@ -81,7 +78,7 @@ export const PANTALLAS_PWA: PantallaPwa[] = [
     ruta: "/prototipo/parada/:id/entrega",
     estados: {
       cargando: CARGANDO,
-      vacio: "N/A",
+      vacio: NO_APLICA,
       error: { texto: "No pudimos guardar la entrega en el teléfono." },
       "sin-conexion": SIN_CONEXION,
     },
@@ -92,7 +89,7 @@ export const PANTALLAS_PWA: PantallaPwa[] = [
     ruta: "/prototipo/parada/:id/novedad",
     estados: {
       cargando: CARGANDO,
-      vacio: "N/A",
+      vacio: NO_APLICA,
       error: { texto: "No pudimos guardar la novedad en el teléfono." },
       "sin-conexion": SIN_CONEXION,
     },

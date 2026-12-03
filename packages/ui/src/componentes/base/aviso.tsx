@@ -17,10 +17,13 @@ export type PropsAviso = {
   children: ReactNode;
   accion?: ReactNode;
   className?: string;
+  /** Reemplaza el ícono por defecto del tipo (p. ej. WifiOff en AvisoSinConexion). */
+  icono?: typeof Info;
 };
 
-export function Aviso({ tipo, children, accion, className }: PropsAviso) {
-  const { caja, icono, Icono } = ESTILOS[tipo];
+export function Aviso({ tipo, children, accion, className, icono: IconoPropio }: PropsAviso) {
+  const { caja, icono, Icono: IconoTipo } = ESTILOS[tipo];
+  const Icono = IconoPropio ?? IconoTipo;
   return (
     <div
       role={tipo === "error" ? "alert" : "status"}
