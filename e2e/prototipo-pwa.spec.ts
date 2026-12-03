@@ -1,18 +1,19 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./bypass";
-import { ESTADOS_PANTALLA, PANTALLAS_PWA } from "./pantallas-pwa";
+import { ESTADOS_PANTALLA, NO_APLICA, PANTALLAS_PWA } from "./pantallas-pwa";
+import { claveSesion, sesionPorApi } from "./sesion";
 
 // Prueba emulada de la PWA del repartidor (D-05, D-12, D-14, D-03): sin red, compresión, escáner, estados y accesibilidad.
 // Las credenciales salen de variables de entorno y nunca se imprimen. La prueba real en teléfonos es de campo.
 const FOTO = "e2e/fixtures/foto-exif6.jpg";
 
-function credenciales(): { usuario: string; clave: string; supabaseUrl: string; apikey: string } | null {
-  const usuario = process.env.E2E_USER_REPARTIDOR ?? process.env.E2E_USER_ADMIN;
-  const clave = process.env.E2E_PASS_REPARTIDOR ?? process.env.E2E_PASS_ADMIN;
+function credenciales(): { email: string; password: string; supabaseUrl: string } | null {
+  const email = process.env.E2E_USER_REPARTIDOR ?? process.env.E2E_USER_ADMIN;
+  const password = process.env.E2E_PASS_REPARTIDOR ?? process.env.E2E_PASS_ADMIN;
   const supabaseUrl = process.env.E2E_SUPABASE_URL;
   const apikey = process.env.E2E_SUPABASE_PUBLISHABLE_KEY;
-  return usuario && clave && supabaseUrl && apikey ? { usuario, clave, supabaseUrl, apikey } : null;
+  return email && password && supabaseUrl && apikey ? { email, password, supabaseUrl } : null;
 }
 
 test.beforeEach(() => {
@@ -26,14 +27,8 @@ test.beforeEach(() => {
  */
 async function entrarYDescargar(page: Page): Promise<void> {
   const c = credenciales()!;
-  const r = await page.request.post(`${c.supabaseUrl}/auth/v1/token?grant_type=password`, {
-    headers: { apikey: c.apikey },
-    data: { email: c.usuario, password: c.clave },
-  });
-  if (!r.ok()) throw new Error(`login por API: HTTP ${r.status()}`);
-  const sesion = await r.json();
-  sesion.expires_at ??= Math.floor(Date.now() / 1000) + sesion.expires_in;
-  const llave = `sb-${new URL(c.supabaseUrl).hostname.split(".")[0]}-auth-token`;
+  const sesion = await sesionPorApi(page.request, c);
+  const llave = claveSesion(c.supabaseUrl);
   await page.goto("/prototipo/ingreso");
   // El service worker se activa antes de tocar nada: así no recarga la página en medio del flujo.
   await esperarServiceWorker(page);
@@ -97,7 +92,6 @@ test.describe("PWA: escáner sin red", () => {
     const pedidas: string[] = [];
     page.on("request", (r) => pedidas.push(r.url()));
     await entrarYDescargar(page);
-    await esperarServiceWorker(page);
     await context.setOffline(true);
     await page.getByRole("button", { name: "Recibir bultos" }).click();
     await expect(page.getByText("Bulto recibido", { exact: true })).toBeVisible({ timeout: 20_000 });
@@ -111,7 +105,6 @@ test.describe("PWA: entregas sin red", () => {
   test("entregas sin red y sincronización", async ({ page, context, browserName }) => {
     test.setTimeout(180_000);
     await entrarYDescargar(page);
-    await esperarServiceWorker(page);
     await context.setOffline(true);
     for (let i = 0; i < 3; i++) await hacerEntrega(page, i, true);
 
@@ -143,7 +136,6 @@ test.describe("PWA: compresión de fotos", () => {
   test("compresion", async ({ page, context }) => {
     test.setTimeout(120_000);
     await entrarYDescargar(page);
-    await esperarServiceWorker(page);
     await context.setOffline(true);
     await hacerEntrega(page, 0, true);
     const foto = await page.evaluate(async () => {
@@ -213,7 +205,7 @@ test.describe("PWA: estados de pantalla (D-03)", () => {
   for (const pantalla of PANTALLAS_PWA) {
     for (const estado of ESTADOS_PANTALLA) {
       const celda = pantalla.estados[estado];
-      if (!celda || celda === "N/A") continue;
+      if (celda === NO_APLICA) continue;
       test(`estados de pantalla: ${pantalla.id} ${estado}`, async ({ page }) => {
         test.setTimeout(90_000);
         await entrarYDescargar(page);

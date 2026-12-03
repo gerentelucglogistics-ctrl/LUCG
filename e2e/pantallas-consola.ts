@@ -2,11 +2,9 @@ import { ENVIOS_IMILE } from "../apps/web/src/prototipo/datos/envios";
 
 // Matriz declarativa de las pantallas de la consola del prototipo y el texto que cada estado debe mostrar.
 // La usan prototipo-consola.spec.ts y acta-pantallas.spec.ts (plan 16).
-export type EstadoPantalla = "cargando" | "vacio" | "error" | "sin-conexion";
+import { CARGANDO, NO_APLICA, type EsperadoEstado, type EstadoPantalla } from "./matriz-estados";
 
-// Estado que no aplica a la pantalla (Ingreso es un formulario sin lista, no tiene vacío).
-export const NO_APLICA = "N/A" as const;
-export type EsperadoEstado = { texto: string | RegExp } | typeof NO_APLICA;
+export { ESTADOS_PANTALLA, NO_APLICA } from "./matriz-estados";
 
 export type PantallaConsola = {
   id: string;
@@ -15,9 +13,7 @@ export type PantallaConsola = {
   estados: Record<EstadoPantalla, EsperadoEstado>;
 };
 
-export const ESTADOS_PANTALLA: EstadoPantalla[] = ["cargando", "vacio", "error", "sin-conexion"];
-
-const CARGANDO = { texto: "Cargando…" };
+// El aviso sin conexión de la consola difiere del de la PWA; cada matriz declara el suyo.
 const SIN_CONEXION = { texto: /Sin conexión\. Los datos pueden estar desactualizados/ };
 
 export const PANTALLAS_CONSOLA: PantallaConsola[] = [
