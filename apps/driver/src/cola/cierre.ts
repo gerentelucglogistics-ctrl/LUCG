@@ -1,8 +1,8 @@
 // Cierre de ruta (D-07): el resumen sale de los eventos locales (sin calcular estados, regla 5) y el cierre
 // es un evento CIERRE_RUTA con envio_ref fijo "RUTA" (convención del plan 06).
 import { db } from "../db";
-import { conReintento, guardarEvento } from "./almacen";
-import { sincronizar } from "./sync";
+import { conReintento, guardarEvento, leerEventosLocales } from "./almacen";
+import { disparar, nuevoEvento } from "./eventos";
 
 export interface ResumenCierre {
   entregadas: number;
@@ -12,20 +12,13 @@ export interface ResumenCierre {
   porDevolver: string[];
 }
 
-interface EventoLeido { tipo: string; envio_ref: string; payload?: unknown }
-
 export async function leerResumenCierre(): Promise<ResumenCierre> {
-  const [pendientes, enviados, bultos] = await Promise.all([
-    conReintento(() => db.eventos_pendientes.toArray()),
-    conReintento(() => db.eventos_enviados.toArray()),
-    conReintento(() => db.bultos.toArray()),
-  ]);
-  const eventos = [...pendientes, ...(enviados as unknown as EventoLeido[])] as EventoLeido[];
+  const [eventos, bultos] = await Promise.all([leerEventosLocales(), conReintento(() => db.bultos.toArray())]);
   const envios = (tipo: string) => new Set(eventos.filter((e) => e.tipo === tipo).map((e) => e.envio_ref)).size;
   const entregados = new Set<string>();
   for (const e of eventos) {
     if (e.tipo !== "ENTREGA" && e.tipo !== "ENTREGA_PARCIAL") continue;
-    const lista = (e.payload as { bultos_entregados?: string[] } | undefined)?.bultos_entregados ?? [];
+    const lista = (e.payload as { bultos_entregados?: string[] }).bultos_entregados ?? [];
     lista.forEach((b) => entregados.add(b));
   }
   return {
@@ -37,12 +30,6 @@ export async function leerResumenCierre(): Promise<ResumenCierre> {
 }
 
 export async function registrarCierreRuta(d: { devueltos: string[]; faltantes: string[] }): Promise<void> {
-  await guardarEvento({
-    id: crypto.randomUUID(),
-    tipo: "CIERRE_RUTA",
-    envio_ref: "RUTA",
-    hora_dispositivo: new Date().toISOString(),
-    payload: { devueltos: d.devueltos, faltantes: d.faltantes },
-  });
-  if (navigator.onLine) void sincronizar().catch(() => {});
+  await guardarEvento(nuevoEvento("CIERRE_RUTA", "RUTA", { devueltos: d.devueltos, faltantes: d.faltantes }));
+  disparar();
 }

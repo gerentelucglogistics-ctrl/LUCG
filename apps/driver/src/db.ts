@@ -27,7 +27,8 @@ export interface RutaLocal { id: string; version: number; fecha: string; datos: 
 export interface BultoLocal { bulto_ref: string; envio_ref: string; estado_local: string; [campo: string]: unknown }
 export interface Borrador { id: string; actualizado_en: string; datos: unknown }
 export interface PasoPrueba { id: string; paso: string; hecho_en: string; datos: unknown }
-export interface EventoEnviado { id: string; enviado_en: string; [campo: string]: unknown }
+/** Copia de un evento aceptado o duplicado (máx. 50), para el reenvío de la prueba. */
+export type EventoEnviado = Omit<EventoPendiente, "estado"> & { estado: "aceptado" | "duplicado"; enviado_en: string };
 
 export const db = new Dexie("lucg-driver") as Dexie & {
   ruta: EntityTable<RutaLocal, "id">;

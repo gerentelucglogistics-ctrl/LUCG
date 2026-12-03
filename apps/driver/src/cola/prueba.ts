@@ -1,9 +1,9 @@
 // Lista guiada de la prueba de campo (D-16): cada paso se guarda en el teléfono y viaja a dev como evento PASO_PRUEBA.
 // El agente cuenta la evidencia en dev, no en el teléfono. Nunca se guarda texto de códigos leídos (D-17).
 import { db } from "../db";
-import { conReintento, guardarEvento } from "./almacen";
+import { conReintento, guardarEvento, leerEventosLocales } from "./almacen";
 import { datosDispositivo } from "./dispositivo";
-import { sincronizar } from "./sync";
+import { disparar, nuevoEvento } from "./eventos";
 
 export const PASOS = ["modo_avion", "escaneo_sin_red", "diez_entregas", "cierre_forzado", "reinicio", "espera_24h", "reconexion", "reenvio"] as const;
 export type Paso = (typeof PASOS)[number];
@@ -26,41 +26,38 @@ export async function resumenLecturas(): Promise<ResumenLecturas> {
   };
 }
 
-async function contarEventos(filtro: (e: { tipo: string; payload?: unknown }) => boolean): Promise<number> {
-  const [pendientes, enviados] = await Promise.all([
-    conReintento(() => db.eventos_pendientes.toArray()),
-    conReintento(() => db.eventos_enviados.toArray()),
-  ]);
-  const todos = [...pendientes, ...(enviados as unknown as { tipo: string; payload?: unknown }[])];
-  return todos.filter(filtro).length;
-}
+type EventoLocal = Awaited<ReturnType<typeof leerEventosLocales>>[number];
+
+const esEntrega = (e: EventoLocal) => e.tipo === "ENTREGA" || e.tipo === "ENTREGA_PARCIAL";
+const esRecepcionEscaner = (e: EventoLocal) => e.tipo === "RECEPCION" && e.payload.leido_por === "escaner";
 
 /** Entregas creadas en este teléfono (pendientes + enviadas). Dato de apoyo: el criterio compara contra el protocolo. */
-export const contarEntregas = () => contarEventos((e) => e.tipo === "ENTREGA" || e.tipo === "ENTREGA_PARCIAL");
-export const contarRecepcionesEscaner = () =>
-  contarEventos((e) => e.tipo === "RECEPCION" && (e.payload as { leido_por?: string } | undefined)?.leido_por === "escaner");
+export const contarEntregas = async () => (await leerEventosLocales()).filter(esEntrega).length;
+export const contarRecepcionesEscaner = async () => (await leerEventosLocales()).filter(esRecepcionEscaner).length;
 
 async function datosBase(): Promise<Record<string, unknown>> {
   const d = await datosDispositivo();
   const persistente = (await navigator.storage?.persisted?.().catch(() => false)) ?? false;
   const estimado = await navigator.storage?.estimate?.().catch(() => undefined);
+  const eventos = await leerEventosLocales();
   return {
     dispositivo: { modelo: d.modelo ?? localStorage.getItem(CLAVE_MODELO), sistema: d.sistema, navegador: d.navegador },
     app_version: __APP_VERSION__,
     persistente,
     espacio_usado: estimado?.usage ?? null,
-    entregas_registradas: await contarEntregas(),
-    recepciones_escaner: await contarRecepcionesEscaner(),
+    entregas_registradas: eventos.filter(esEntrega).length,
+    recepciones_escaner: eventos.filter(esRecepcionEscaner).length,
     lecturas: await resumenLecturas(),
   };
 }
 
 async function registrar(paso: string, extra: Record<string, unknown>): Promise<void> {
-  const hecho_en = new Date().toISOString();
+  const evento = nuevoEvento("PASO_PRUEBA", "PRUEBA", {});
+  const hecho_en = evento.hora_dispositivo;
   const payload = { paso, hecho_en, ...(await datosBase()), ...extra };
   await conReintento(() => db.pasos_prueba.add({ id: crypto.randomUUID(), paso, hecho_en, datos: extra }));
-  await guardarEvento({ id: crypto.randomUUID(), tipo: "PASO_PRUEBA", envio_ref: "PRUEBA", hora_dispositivo: hecho_en, payload });
-  if (navigator.onLine) void sincronizar().catch(() => {});
+  await guardarEvento({ ...evento, payload });
+  disparar();
 }
 
 export const marcarPaso = (paso: Paso, datos: Record<string, unknown> = {}) => registrar(paso, datos);

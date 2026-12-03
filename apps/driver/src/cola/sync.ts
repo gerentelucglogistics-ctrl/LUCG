@@ -1,4 +1,5 @@
-import { db, type EventoPendiente } from "../db";
+import { db, type EventoEnviado, type EventoPendiente } from "../db";
+import type { paths } from "@lucg/api-client";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
 import { obtenerDispositivoId } from "./dispositivo";
@@ -10,6 +11,18 @@ const MAX_ENVIADOS = 50;
 const TIMEOUT_MS = 15000;
 const INTERVALO_MS = 120000;
 const RUTA_EVENTOS = "/api/v1/prueba-campo/eventos" as const;
+const CLAVE_ULTIMO_INTENTO = "lucg.ultimo_intento";
+
+/** Guarda la hora del último intento de sincronización y la devuelve (pantalla Cola). */
+export function marcarIntento(): string {
+  const hora = new Date().toISOString();
+  localStorage.setItem(CLAVE_ULTIMO_INTENTO, hora);
+  return hora;
+}
+export const leerUltimoIntento = (): string | null => localStorage.getItem(CLAVE_ULTIMO_INTENTO);
+
+type ItemApi = paths[typeof RUTA_EVENTOS]["post"]["requestBody"]["content"]["application/json"]["items"][number];
+type EventoEnviable = Omit<EventoPendiente, "estado">;
 
 type Resultado = "aceptado" | "duplicado" | "rechazado";
 export interface ResultadoSync {
@@ -30,15 +43,15 @@ export interface DepsSync {
 const vacio = (): ResultadoSync => ({ enviados: 0, aceptados: 0, duplicados: 0, rechazados: 0, fotosSubidas: 0, sinRed: false });
 const porHora = (a: { hora_dispositivo: string }, b: { hora_dispositivo: string }) => (a.hora_dispositivo < b.hora_dispositivo ? -1 : a.hora_dispositivo > b.hora_dispositivo ? 1 : 0);
 
-function aItem(e: EventoPendiente) {
-  return { id: e.id, tipo: e.tipo as never, envio_ref: e.envio_ref, bulto_ref: e.bulto_ref ?? null, hora_dispositivo: e.hora_dispositivo, payload: e.payload };
+function aItem(e: EventoEnviable): ItemApi {
+  return { id: e.id, tipo: e.tipo as ItemApi["tipo"], envio_ref: e.envio_ref, bulto_ref: e.bulto_ref ?? null, hora_dispositivo: e.hora_dispositivo, payload: e.payload };
 }
 
 /** Conserva solo los MAX_ENVIADOS más recientes por hora del dispositivo. */
 async function recortarEnviados(): Promise<void> {
+  if ((await db.eventos_enviados.count()) <= MAX_ENVIADOS) return;
   const todos = await db.eventos_enviados.toArray();
-  if (todos.length <= MAX_ENVIADOS) return;
-  const sobran = (todos as unknown as { id: string; hora_dispositivo: string }[]).sort((a, b) => porHora(b, a)).slice(MAX_ENVIADOS);
+  const sobran = todos.sort((a, b) => porHora(b, a)).slice(MAX_ENVIADOS);
   await db.eventos_enviados.bulkDelete(sobran.map((e) => e.id));
 }
 
@@ -46,7 +59,7 @@ export function crearSincronizador(deps: DepsSync) {
   const ahora = deps.ahora ?? (() => new Date());
   let enCurso: Promise<ResultadoSync> | null = null;
 
-  async function postLote(lote_id: string, items: EventoPendiente[]) {
+  async function postLote(lote_id: string, items: EventoEnviable[]) {
     return deps.api.POST(RUTA_EVENTOS, {
       params: { header: { "Idempotency-Key": lote_id } },
       body: { lote_id, dispositivo_id: obtenerDispositivoId(), items: items.map(aItem) },
@@ -87,23 +100,25 @@ export function crearSincronizador(deps: DepsSync) {
     const porId = new Map(respuesta.data.items.map((i) => [i.id, i]));
     const hechos: string[] = [];
     const sinRespuesta: string[] = [];
-    const enviados: Record<string, unknown>[] = [];
+    const enviados: EventoEnviado[] = [];
+    const rechazados: { key: string; changes: Partial<EventoPendiente> }[] = [];
     for (const e of chunk) {
       const r = porId.get(e.id);
       if (!r) { sinRespuesta.push(e.id); continue; }
       res.enviados += 1;
       if (r.resultado === "rechazado") {
         res.rechazados += 1;
-        await conReintento(() => db.eventos_pendientes.update(e.id, { estado: "rechazado", motivo: r.motivo ?? "Rechazado por el servidor" }));
+        rechazados.push({ key: e.id, changes: { estado: "rechazado", motivo: r.motivo ?? "Rechazado por el servidor" } });
       } else {
         if (r.resultado === "aceptado") res.aceptados += 1; else res.duplicados += 1;
         hechos.push(e.id);
-        enviados.push({ ...e, estado: r.resultado as Resultado, enviado_en: ahora().toISOString() });
+        enviados.push({ ...e, estado: r.resultado, enviado_en: ahora().toISOString() });
       }
     }
     await conReintento(async () => {
       await db.transaction("rw", db.eventos_pendientes, db.eventos_enviados, async () => {
-        await db.eventos_enviados.bulkPut(enviados as never);
+        await db.eventos_pendientes.bulkUpdate(rechazados);
+        await db.eventos_enviados.bulkPut(enviados);
         await db.eventos_pendientes.bulkDelete(hechos); // única forma de borrar de la cola
       });
     });
@@ -120,6 +135,8 @@ export function crearSincronizador(deps: DepsSync) {
       if (!(await enviarLote(filas.slice(i, i + TAMANO_LOTE), res))) break; // el orden cronológico no se salta
     }
     // Las fotos suben después de que su evento salió de la cola; un fallo aquí no afecta a los eventos.
+    // Sin red no se intenta: los eventos ya lo comprobaron.
+    if (res.sinRed) return res;
     try { res.fotosSubidas = await subirFotos({ api: deps.api, subir: deps.subir }); } catch { /* quedan pendientes */ }
     return res;
   }
@@ -131,7 +148,7 @@ export function crearSincronizador(deps: DepsSync) {
 
   async function reenviarUltimos(n: number): Promise<Record<Resultado, number>> {
     const cuenta: Record<Resultado, number> = { aceptado: 0, duplicado: 0, rechazado: 0 };
-    const todos = (await conReintento(() => db.eventos_enviados.toArray())) as unknown as EventoPendiente[];
+    const todos = await conReintento(() => db.eventos_enviados.toArray());
     const ultimos = todos.sort((a, b) => porHora(b, a)).slice(0, n).sort(porHora);
     if (!ultimos.length) return cuenta;
     const lote_id = crypto.randomUUID();
@@ -162,7 +179,7 @@ export const reenviarUltimos = async (n: number) => (await instancia()).reenviar
 /** Disparadores de la skill pwa-offline: al cargar, visibilitychange (visible), online y cada 2 min con pendientes. */
 export function iniciarDisparadores(): () => void {
   const intentar = () => {
-    localStorage.setItem("lucg.ultimo_intento", new Date().toISOString());
+    marcarIntento();
     void sincronizar().catch(() => {}); // single-flight dentro de crearSincronizador
   };
   const alVolver = () => { if (document.visibilityState === "visible") intentar(); };

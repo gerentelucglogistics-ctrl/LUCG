@@ -2,7 +2,7 @@ import { Aviso, Boton, EstadoLista, Esqueleto, Tarjeta, useEstadoDemo } from "@l
 import { liveQuery } from "dexie";
 import { useEffect, useState } from "react";
 import { useContadoresCola, useEnLinea } from "../cola/contadores";
-import { sincronizar } from "../cola/sync";
+import { leerUltimoIntento, marcarIntento, sincronizar } from "../cola/sync";
 import { db, type EventoPendiente } from "../db";
 import { horaBogota } from "./formato";
 import { Marco } from "./Marco";
@@ -28,7 +28,7 @@ export default function Cola() {
   const [intento, setIntento] = useState(0);
   const [ocupado, setOcupado] = useState(false);
   const [resultado, setResultado] = useState<"ok" | "sin-senal" | null>(null);
-  const [ultimo, setUltimo] = useState<string | null>(() => localStorage.getItem("lucg.ultimo_intento"));
+  const [ultimo, setUltimo] = useState<string | null>(leerUltimoIntento);
 
   const [ahora, setAhora] = useState(() => Date.now());
   useEffect(() => {
@@ -54,8 +54,7 @@ export default function Cola() {
       return;
     }
     setOcupado(true);
-    localStorage.setItem("lucg.ultimo_intento", new Date().toISOString());
-    setUltimo(localStorage.getItem("lucg.ultimo_intento"));
+    setUltimo(marcarIntento());
     try {
       const r = await sincronizar();
       setResultado(r.sinRed ? "sin-senal" : "ok");

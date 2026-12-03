@@ -10,7 +10,9 @@ from app.core.config import get_settings
 from app.core.errors import ErrorDominio
 
 BUCKET = "prueba-campo"
-_TIMEOUT = 10
+
+# Un solo cliente por proceso: reutiliza conexiones (keep-alive) entre peticiones.
+_cliente = httpx.Client(timeout=10)
 
 
 def _base_y_cabeceras() -> tuple[str, dict[str, str]]:
@@ -24,11 +26,26 @@ def _base_y_cabeceras() -> tuple[str, dict[str, str]]:
     return base, {"apikey": clave, "Authorization": f"Bearer {clave}"}
 
 
+def _no_existe(r: httpx.Response) -> bool:
+    """404, o el 400 con cuerpo `not_found` con que responde Storage; 401/403 y demás no lo son."""
+    if r.status_code == 404:
+        return True
+    if r.status_code != 400:
+        return False
+    try:
+        cuerpo = r.json()
+    except ValueError:
+        return False
+    return isinstance(cuerpo, dict) and (
+        cuerpo.get("error") == "not_found" or str(cuerpo.get("statusCode")) == "404"
+    )
+
+
 def firmar_subida(ruta: str) -> str:
     """URL absoluta firmada para hacer PUT del JPEG en `ruta` (la arma el servidor, nunca el cliente)."""
     base, cabeceras = _base_y_cabeceras()
     try:
-        r = httpx.post(f"{base}/object/upload/sign/{BUCKET}/{ruta}", headers=cabeceras, timeout=_TIMEOUT)
+        r = _cliente.post(f"{base}/object/upload/sign/{BUCKET}/{ruta}", headers=cabeceras)
         r.raise_for_status()
         relativa = str(r.json()["url"])
     except (httpx.HTTPError, KeyError, ValueError) as e:
@@ -42,12 +59,10 @@ def info_objeto(ruta: str) -> int | None:
     """Tamaño en bytes del objeto subido, o None si todavía no existe."""
     base, cabeceras = _base_y_cabeceras()
     try:
-        r = httpx.get(
-            f"{base}/object/info/authenticated/{BUCKET}/{ruta}", headers=cabeceras, timeout=_TIMEOUT
-        )
+        r = _cliente.get(f"{base}/object/info/authenticated/{BUCKET}/{ruta}", headers=cabeceras)
     except httpx.HTTPError as e:
         raise ErrorDominio("STORAGE_NO_DISPONIBLE", "No se pudo consultar la foto.", status=503) from e
-    if 400 <= r.status_code < 500:  # Storage responde 400/404 cuando el objeto no existe
+    if _no_existe(r):
         return None
     try:
         r.raise_for_status()

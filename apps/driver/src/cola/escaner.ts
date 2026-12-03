@@ -9,15 +9,32 @@ setZXingModuleOverrides({
 
 const FORMATOS: ("Code128" | "QRCode")[] = ["Code128", "QRCode"];
 const ANCHO = 640;
+// ~10 lecturas por segundo bastan y no saturan la CPU del teléfono.
+const INTERVALO_MS = 100;
 
 export async function precargarEscaner(): Promise<void> {
   await getZXingModule();
 }
 
-export async function leerImagen(datos: ImageData): Promise<{ texto: string; formato: string } | null> {
-  const r = await readBarcodesFromImageData(datos, { formats: FORMATOS, tryHarder: true, maxNumberOfSymbols: 1 });
+/** `tryHarder` solo para imágenes sueltas: en video llega otro cuadro enseguida. */
+export async function leerImagen(datos: ImageData, tryHarder = true): Promise<{ texto: string; formato: string } | null> {
+  const r = await readBarcodesFromImageData(datos, { formats: FORMATOS, tryHarder, maxNumberOfSymbols: 1 });
   const primero = r.find((x) => x.isValid && x.text);
   return primero ? { texto: primero.text, formato: primero.format } : null;
+}
+
+type Lectura = { texto: string; ms: number };
+
+/** La cámara lee varias veces por segundo el mismo código: se ignora la repetición inmediata. */
+export const REPETICION_MS = 2000;
+export function filtrarRepeticiones(alLeer: (r: Lectura) => void, ahora: () => number = Date.now): (r: Lectura) => void {
+  let ultima = { texto: "", en: -Infinity };
+  return (r) => {
+    const en = ahora();
+    if (r.texto === ultima.texto && en - ultima.en < REPETICION_MS) return;
+    ultima = { texto: r.texto, en };
+    alLeer(r);
+  };
 }
 
 type VideoConCuadros = HTMLVideoElement & {
@@ -25,8 +42,9 @@ type VideoConCuadros = HTMLVideoElement & {
   cancelVideoFrameCallback?: (id: number) => void;
 };
 
-/** No navegar (pushState) con la cámara abierta (Pitfall 5). Devuelve `detener`. */
-export async function iniciarEscaneo(video: HTMLVideoElement, alLeer: (r: { texto: string; ms: number }) => void): Promise<() => void> {
+/** No navegar (pushState) con la cámara abierta (Pitfall 5). Devuelve `detener`. Ya filtra las repeticiones. */
+export async function iniciarEscaneo(video: HTMLVideoElement, alLeer: (r: Lectura) => void): Promise<() => void> {
+  const avisar = filtrarRepeticiones(alLeer);
   const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
   const v = video as VideoConCuadros;
   v.srcObject = stream;
@@ -35,6 +53,7 @@ export async function iniciarEscaneo(video: HTMLVideoElement, alLeer: (r: { text
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   let activo = true;
   let ocupado = false;
+  let ultimoCuadro = 0;
   let id = 0;
 
   const siguiente = () => {
@@ -43,15 +62,20 @@ export async function iniciarEscaneo(video: HTMLVideoElement, alLeer: (r: { text
   };
   const ciclo = async () => {
     if (!activo) return;
-    if (!ocupado && ctx && v.videoWidth > 0) {
+    const inicio = performance.now();
+    if (!ocupado && ctx && v.videoWidth > 0 && inicio - ultimoCuadro >= INTERVALO_MS) {
       ocupado = true;
-      const inicio = performance.now();
+      ultimoCuadro = inicio;
       try {
-        canvas.width = ANCHO;
-        canvas.height = Math.round((v.videoHeight / v.videoWidth) * ANCHO);
+        // Redimensionar el canvas lo borra y reasigna memoria: solo cuando cambia el video.
+        const alto = Math.round((v.videoHeight / v.videoWidth) * ANCHO);
+        if (canvas.width !== ANCHO || canvas.height !== alto) {
+          canvas.width = ANCHO;
+          canvas.height = alto;
+        }
         ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        const r = await leerImagen(ctx.getImageData(0, 0, canvas.width, canvas.height));
-        if (r && activo) alLeer({ texto: r.texto, ms: Math.round(performance.now() - inicio) });
+        const r = await leerImagen(ctx.getImageData(0, 0, canvas.width, canvas.height), false);
+        if (r && activo) avisar({ texto: r.texto, ms: Math.round(performance.now() - inicio) });
       } catch {
         // un cuadro fallido no detiene el escaneo
       } finally {

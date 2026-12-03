@@ -2,12 +2,12 @@ import { Aviso, Boton, Dialogo, EstadoLista, Esqueleto, Tarjeta, VisorEscaneo, u
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { leerResumenCierre, registrarCierreRuta, type ResumenCierre } from "../cola/cierre";
-import { iniciarEscaneo, precargarEscaner } from "../cola/escaner";
 import { registrarLectura } from "../cola/eventos";
 import { Marco } from "./Marco";
+import { useEscaner } from "./useEscaner";
 
 const TEXTO_ERROR = "No pudimos cargar el resumen de la ruta. Toca «Reintentar».";
-const REPETICION_MS = 2000;
+const TEXTO_SIN_PERMISO = "Permite el uso de la cámara para escanear.";
 
 type Resultado = { tipo: TipoAviso; texto: string };
 
@@ -24,16 +24,11 @@ export default function CierreRuta() {
   const navegar = useNavigate();
   const demo = useEstadoDemo();
   const video = useRef<HTMLVideoElement>(null);
-  const detenerCamara = useRef<(() => void) | null>(null);
-  const ultima = useRef({ texto: "", en: 0 });
   const porDevolverRef = useRef<string[]>([]);
-  const escaneadosRef = useRef(new Set<string>());
   const [resumen, setResumen] = useState<ResumenCierre | null>(null);
   const [fallo, setFallo] = useState(false);
   const [escaneados, setEscaneados] = useState<string[]>([]);
   const [faltantes, setFaltantes] = useState<string[]>([]);
-  const [camara, setCamara] = useState<"ok" | "error">("ok");
-  const [intento, setIntento] = useState(0);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [confirmar, setConfirmar] = useState<"faltantes" | "cerrar" | null>(null);
   const [cerrada, setCerrada] = useState(false);
@@ -52,7 +47,6 @@ export default function CierreRuta() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- los setState de `cargar` ocurren después de await (lectura de IndexedDB)
     cargar();
-    void precargarEscaner().catch(() => {});
   }, [cargar]);
 
   const error = demo === "error" || fallo;
@@ -62,34 +56,7 @@ export default function CierreRuta() {
   const mostrarVisor = !cargando && !error && !vacio && !cerrada;
   const sinEscanear = porDevolver.filter((b) => !escaneados.includes(b) && !faltantes.includes(b));
 
-  // Una sola pantalla: la cámara se abre aquí y no se navega con ella abierta (Pitfall 5).
-  useEffect(() => {
-    if (!mostrarVisor || !video.current) return;
-    let cancelado = false;
-    iniciarEscaneo(video.current, ({ texto, ms }) => void procesar(texto, ms)).then(
-      (detener) => {
-        if (cancelado) detener();
-        else detenerCamara.current = detener;
-      },
-      () => {
-        if (!cancelado) setCamara("error");
-      },
-    );
-    return () => {
-      cancelado = true;
-      detener();
-    };
-  }, [mostrarVisor, intento]);
-
-  function detener() {
-    detenerCamara.current?.();
-    detenerCamara.current = null;
-  }
-
   async function procesar(texto: string, ms: number) {
-    const ahora = Date.now();
-    if (ultima.current.texto === texto && ahora - ultima.current.en < REPETICION_MS) return;
-    ultima.current = { texto, en: ahora };
     const enLista = porDevolverRef.current.includes(texto);
     // D-17: el texto de códigos que no son de la ruta no se guarda ni se muestra.
     await registrarLectura({ leyo: true, ms, enRuta: enLista }).catch(() => {});
@@ -97,27 +64,22 @@ export default function CierreRuta() {
       setResultado({ tipo: "error", texto: "Este bulto no está en tu lista de devolución" });
       return;
     }
-    if (escaneadosRef.current.has(texto)) {
+    if (escaneados.includes(texto)) {
       setResultado({ tipo: "alerta", texto: "Ya escaneaste este bulto" });
       return;
     }
-    escaneadosRef.current.add(texto);
     navigator.vibrate?.(80);
-    setEscaneados([...escaneadosRef.current]);
+    setEscaneados((previos) => (previos.includes(texto) ? previos : [...previos, texto]));
     setResultado({ tipo: "ok", texto: "Bulto devuelto" });
   }
 
-  function reintentarCamara() {
-    setCamara("ok");
-    setIntento((n) => n + 1);
-  }
+  const { camara, reintentar: reintentarCamara, detener } = useEscaner(video, mostrarVisor, ({ texto, ms }) => void procesar(texto, ms));
 
   async function cerrar(marcados: string[]) {
     setFalloCierre(false);
     try {
       detener();
-      // envio_ref: "RUTA" va dentro de registrarCierreRuta (convención del plan 06).
-      await registrarCierreRuta({ devueltos: [...escaneadosRef.current], faltantes: marcados });
+      await registrarCierreRuta({ devueltos: escaneados, faltantes: marcados });
       setCerrada(true);
     } catch {
       setFalloCierre(true);
@@ -137,7 +99,6 @@ export default function CierreRuta() {
     if (eraCierre) void cerrar(marcados);
   }
 
-  const lista = porDevolver;
   return (
     <Marco
       titulo="Cerrar ruta"
@@ -194,7 +155,7 @@ export default function CierreRuta() {
                 ayuda="Escanea los bultos que devuelves a bodega"
                 resultado={resultado ? <Aviso tipo={resultado.tipo}>{resultado.texto}</Aviso> : undefined}
               />
-              {camara === "error" ? (
+              {camara !== "ok" ? (
                 <Aviso
                   tipo="error"
                   accion={
@@ -203,7 +164,7 @@ export default function CierreRuta() {
                     </Boton>
                   }
                 >
-                  No pudimos abrir la cámara. Toca «Reintentar».
+                  {camara === "sin-permiso" ? TEXTO_SIN_PERMISO : "No pudimos abrir la cámara. Toca «Reintentar»."}
                 </Aviso>
               ) : null}
             </>
@@ -220,7 +181,7 @@ export default function CierreRuta() {
               />
             ) : (
               <ul className="flex flex-col divide-y divide-line">
-                {lista.map((b) => (
+                {porDevolver.map((b) => (
                   <li key={b} className="flex min-h-tactil-pwa items-center justify-between gap-3 text-base text-ink">
                     <span>{b}</span>
                     <span className="font-bold">

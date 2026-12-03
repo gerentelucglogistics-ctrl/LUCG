@@ -7,12 +7,12 @@ import { sincronizar } from "./sync";
 export type LeidoPor = "escaner" | "manual";
 export interface Coordenadas { lat: number; lon: number; precision: number }
 
-function nuevoEvento(tipo: string, envio_ref: string, payload: Record<string, unknown>, bulto_ref?: string) {
+export function nuevoEvento(tipo: string, envio_ref: string, payload: Record<string, unknown>, bulto_ref?: string) {
   return { id: crypto.randomUUID(), tipo, envio_ref, bulto_ref, hora_dispositivo: new Date().toISOString(), payload };
 }
 
 /** Dispara la sincronización si hay red; un fallo aquí no afecta lo ya guardado. */
-function disparar(): void {
+export function disparar(): void {
   if (typeof navigator !== "undefined" && navigator.onLine) void sincronizar().catch(() => {});
 }
 
