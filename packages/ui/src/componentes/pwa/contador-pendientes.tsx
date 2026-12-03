@@ -1,4 +1,5 @@
 import { CircleAlert, CloudCheck, CloudUpload } from "lucide-react";
+import { Boton } from "../base/boton";
 
 export interface PropsContadorPendientes {
   porSincronizar: number;
@@ -11,11 +12,12 @@ export function ContadorPendientes({ porSincronizar, rechazados, alActivar }: Pr
   const todoListo = porSincronizar === 0 && rechazados === 0;
   const Icono = todoListo ? CloudCheck : CloudUpload;
   return (
-    <button
-      type="button"
+    <Boton
+      variante="fantasma"
+      tamano="pwa"
       data-testid="contador-pendientes"
       onClick={alActivar}
-      className="inline-flex min-h-tactil-pwa items-center gap-2 rounded-control px-3 text-base font-medium text-ink"
+      className="h-auto min-h-tactil-pwa px-3 font-medium text-ink"
     >
       <Icono className="size-5 shrink-0" aria-hidden="true" />
       {todoListo ? (
@@ -32,6 +34,6 @@ export function ContadorPendientes({ porSincronizar, rechazados, alActivar }: Pr
           ) : null}
         </>
       )}
-    </button>
+    </Boton>
   );
 }

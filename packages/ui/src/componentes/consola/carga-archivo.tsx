@@ -1,6 +1,7 @@
 import { FileSpreadsheet } from "lucide-react";
 import { useId, useRef, useState, type DragEvent } from "react";
 import { cn } from "../../lib/utils";
+import { Boton } from "../base/boton";
 
 export type PropsCargaArchivo = {
   alElegir: (archivo: File) => void;
@@ -52,15 +53,14 @@ export function CargaArchivo({ alElegir, deshabilitado, motivoDeshabilitado }: P
             e.target.value = "";
           }}
         />
-        <button
-          type="button"
+        <Boton
+          variante="secundario"
           disabled={deshabilitado}
           aria-describedby={deshabilitado && motivoDeshabilitado ? idMotivo : undefined}
           onClick={() => entrada.current?.click()}
-          className="inline-flex h-tactil items-center justify-center rounded-control border border-borde-campo bg-white px-4 text-sm font-bold text-navy-900 hover:bg-navy-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco disabled:cursor-not-allowed disabled:opacity-50"
         >
           Seleccionar archivo
-        </button>
+        </Boton>
       </div>
       {deshabilitado && motivoDeshabilitado ? (
         <p id={idMotivo} className="text-sm text-ink">
