@@ -2,15 +2,13 @@ import { Aviso, Boton, Campo, Casilla, EstadoLista, Esqueleto, VisorEscaneo, use
 import { liveQuery } from "dexie";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { iniciarEscaneo, precargarEscaner } from "../cola/escaner";
 import { registrarLectura, registrarRecepcion, type LeidoPor } from "../cola/eventos";
 import { db, type BultoLocal } from "../db";
 import { Marco } from "./Marco";
+import { useEscaner } from "./useEscaner";
 
 const TEXTO_ERROR_CAMARA = "No pudimos abrir la cámara. Toca «Reintentar» o usa «Escribir guía».";
 const TEXTO_SIN_PERMISO = "Permite el uso de la cámara para escanear.";
-// La cámara lee varias veces por segundo el mismo código: se ignora la repetición inmediata.
-const REPETICION_MS = 2000;
 
 type Resultado = { tipo: TipoAviso; texto: string };
 
@@ -18,18 +16,13 @@ export default function Recepcion() {
   const navegar = useNavigate();
   const demo = useEstadoDemo();
   const video = useRef<HTMLVideoElement>(null);
-  const detenerCamara = useRef<(() => void) | null>(null);
   const bultosRef = useRef<BultoLocal[]>([]);
   const recibidosRef = useRef(new Set<string>());
-  const ultima = useRef({ texto: "", en: 0 });
   const [bultos, setBultos] = useState<BultoLocal[] | null>(null);
-  const [camara, setCamara] = useState<"ok" | "error" | "sin-permiso">("ok");
-  const [intento, setIntento] = useState(0);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [guia, setGuia] = useState("");
 
   useEffect(() => {
-    void precargarEscaner().catch(() => {});
     const sub = liveQuery(() => db.bultos.toArray()).subscribe({
       next: (filas) => {
         bultosRef.current = filas;
@@ -45,34 +38,7 @@ export default function Recepcion() {
   const vacio = !cargando && (demo === "vacio" || bultos.length === 0);
   const mostrarVisor = !cargando && !vacio;
 
-  // Una sola pantalla: la cámara se abre aquí y no se navega con ella abierta (Pitfall 5).
-  useEffect(() => {
-    if (!mostrarVisor || demo === "error" || !video.current) return;
-    let cancelado = false;
-    iniciarEscaneo(video.current, ({ texto, ms }) => void procesar(texto, "escaner", ms)).then(
-      (detener) => {
-        if (cancelado) detener();
-        else detenerCamara.current = detener;
-      },
-      (e: unknown) => {
-        if (!cancelado) setCamara(e instanceof DOMException && e.name === "NotAllowedError" ? "sin-permiso" : "error");
-      },
-    );
-    return () => {
-      cancelado = true;
-      detener();
-    };
-  }, [mostrarVisor, demo, intento]);
-
-  function detener() {
-    detenerCamara.current?.();
-    detenerCamara.current = null;
-  }
-
   async function procesar(texto: string, leido_por: LeidoPor, ms: number | null) {
-    const ahora = Date.now();
-    if (leido_por === "escaner" && ultima.current.texto === texto && ahora - ultima.current.en < REPETICION_MS) return;
-    ultima.current = { texto, en: ahora };
     const bulto = bultosRef.current.find((b) => b.bulto_ref === texto);
     // D-17: el texto de códigos que no son de la ruta no se guarda ni se muestra.
     if (leido_por === "escaner") await registrarLectura({ leyo: true, ms, enRuta: Boolean(bulto) }).catch(() => {});
@@ -95,17 +61,16 @@ export default function Recepcion() {
     }
   }
 
+  const { camara, reintentar, detener } = useEscaner(video, mostrarVisor && demo !== "error", ({ texto, ms }) =>
+    void procesar(texto, "escaner", ms),
+  );
+
   function escribirGuia(e: FormEvent) {
     e.preventDefault();
     const texto = guia.trim();
     if (!texto) return;
     setGuia("");
     void procesar(texto, "manual", null);
-  }
-
-  function reintentar() {
-    setCamara("ok");
-    setIntento((n) => n + 1);
   }
 
   function terminar() {

@@ -17,4 +17,18 @@ describe("escáner sin red", () => {
     expect(wasm).toContain("zxing_reader");
     expect(wasm).not.toContain("jsdelivr");
   });
+
+  it("filtrarRepeticiones ignora el mismo código dentro de REPETICION_MS y deja pasar otro", async () => {
+    const { filtrarRepeticiones, REPETICION_MS } = await import("./escaner");
+    let t = 1000;
+    const leidas: string[] = [];
+    const avisar = filtrarRepeticiones((r) => leidas.push(r.texto), () => t);
+    avisar({ texto: "A", ms: 1 });
+    t += 100;
+    avisar({ texto: "A", ms: 1 });
+    avisar({ texto: "B", ms: 1 });
+    t += REPETICION_MS;
+    avisar({ texto: "B", ms: 1 });
+    expect(leidas).toEqual(["A", "B", "B"]);
+  });
 });
