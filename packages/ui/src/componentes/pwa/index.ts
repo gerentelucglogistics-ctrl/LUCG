@@ -1,2 +1,4 @@
-// Los componentes de la PWA del repartidor (barra de acción, escaneo, firma...) los agrega el plan 00.3-04.
-export {};
+export { ContadorPendientes, type PropsContadorPendientes } from "./contador-pendientes";
+export { BarraAccion, type PropsBarraAccion } from "./barra-accion";
+export { VisorEscaneo, type PropsVisorEscaneo } from "./visor-escaneo";
+export { PanelFirma, type PropsPanelFirma } from "./panel-firma";
