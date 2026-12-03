@@ -150,6 +150,20 @@ export default function RutaDelDia() {
         </>
       ) : null}
 
+      <nav aria-label="Más opciones" className="flex flex-col items-start gap-1">
+        {estado === "normal" ? (
+          <Boton variante="fantasma" tamano="pwa" onClick={() => navegar("/prototipo/cierre")}>
+            Cerrar ruta
+          </Boton>
+        ) : null}
+        <Boton variante="fantasma" tamano="pwa" onClick={() => navegar("/prototipo/cola")}>
+          Sincronización
+        </Boton>
+        <Boton variante="fantasma" tamano="pwa" onClick={() => navegar("/prototipo/prueba")}>
+          Prueba de campo
+        </Boton>
+      </nav>
+
       <Dialogo
         abierto={confirmarSalida}
         alCambiarAbierto={setConfirmarSalida}
