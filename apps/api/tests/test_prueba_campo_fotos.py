@@ -278,6 +278,66 @@ def test_info_objeto_error_de_storage_503(
     assert e.value.status == 503
 
 
+def test_foto_de_evento_ajeno_se_rechaza(
+    client: TestClient, evento: str, clave_servicio: str, emitir_token: Callable[..., str], admin: Engine
+) -> None:
+    """Otro repartidor no puede pedir URL para fotos de un evento que no registró."""
+    otro = {
+        "Authorization": "Bearer " + emitir_token(app_metadata={"org_tipo": "lucg", "roles": ["repartidor"]}),
+    }
+    foto_id = str(uuid.uuid4())
+    r = _pedir(client, otro, [{"id": foto_id, "evento_id": evento, "bytes": 10}])
+    assert r.status_code == 200
+    foto = r.json()["fotos"][0]
+    assert foto["estado"] == "rechazada"
+    assert foto["url"] is None
+    assert foto["motivo"]
+    with admin.connect() as con:
+        filas = con.execute(
+            text("select count(*) from app.prueba_campo_fotos where id = :i"), {"i": foto_id}
+        ).scalar_one()
+    assert filas == 0
+
+
+def test_foto_existente_con_otro_evento_se_rechaza(
+    client: TestClient,
+    cabeceras: dict[str, str],
+    evento: str,
+    clave_servicio: str,
+    admin: Engine,
+) -> None:
+    """Un id de foto ya ligado a otro evento no se firma con la ruta del primero."""
+    foto_id = str(uuid.uuid4())
+    primera = _pedir(client, cabeceras, [{"id": foto_id, "evento_id": evento, "bytes": 10}]).json()
+    assert primera["fotos"][0]["estado"] == "PENDIENTE"
+
+    # segundo evento del mismo repartidor
+    lote_id, otro_evento = str(uuid.uuid4()), str(uuid.uuid4())
+    item = {
+        "id": otro_evento,
+        "tipo": "ENTREGA",
+        "envio_ref": "LUCG-PRUEBA-02",
+        "bulto_ref": None,
+        "hora_dispositivo": datetime(2026, 12, 3, 15, 0, tzinfo=UTC).isoformat(),
+        "payload": {},
+    }
+    cuerpo = {"lote_id": lote_id, "dispositivo_id": "tel-fotos", "items": [item]}
+    r = client.post(
+        "/api/v1/prueba-campo/eventos", json=cuerpo, headers={**cabeceras, "Idempotency-Key": lote_id}
+    )
+    assert r.status_code == 200
+    try:
+        segunda = _pedir(client, cabeceras, [{"id": foto_id, "evento_id": otro_evento, "bytes": 10}])
+        foto = segunda.json()["fotos"][0]
+        assert foto["estado"] == "rechazada"
+        assert foto["url"] is None
+        assert foto["motivo"]
+    finally:
+        with admin.begin() as con:
+            con.execute(text("delete from app.prueba_campo_eventos where lote_id = :l"), {"l": lote_id})
+            con.execute(text("delete from app.idempotencia where clave like :c"), {"c": f"%{lote_id}%"})
+
+
 def test_resubir_tras_confirmacion_fallida_no_queda_bloqueada(
     client: TestClient, cabeceras: dict[str, str], evento: str, clave_servicio: str
 ) -> None:

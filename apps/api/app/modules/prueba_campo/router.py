@@ -44,8 +44,8 @@ def eventos(lote: LoteIn, p: PrincipalDep, s: SesionDep, clave: ClaveIdempotenci
 
 
 @router.post("/fotos/urls", response_model=FotosOut)
-def fotos_urls(cuerpo: FotosIn, s: SesionDep, _clave: ClaveIdempotencia) -> FotosOut:
-    return FotosOut.model_validate(servicio.firmar_fotos(s, cuerpo))
+def fotos_urls(cuerpo: FotosIn, p: PrincipalDep, s: SesionDep, _clave: ClaveIdempotencia) -> FotosOut:
+    return FotosOut.model_validate(servicio.firmar_fotos(s, p, cuerpo))
 
 
 @router.patch("/fotos/{foto_id}", response_model=FotoConfirmadaOut)
