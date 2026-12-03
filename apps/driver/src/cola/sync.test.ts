@@ -35,6 +35,8 @@ function llamadasEventos(c: ReturnType<typeof clienteSimulado>): Llamada[] {
 }
 
 beforeEach(async () => {
+  const memoria = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (k: string) => memoria.get(k) ?? null, setItem: (k: string, v: string) => void memoria.set(k, v) });
   if (!db.isOpen()) await db.open();
   await Promise.all([db.eventos_pendientes.clear(), db.fotos_pendientes.clear(), db.eventos_enviados.clear()]);
 });
