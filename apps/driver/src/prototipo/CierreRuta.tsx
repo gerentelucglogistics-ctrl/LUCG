@@ -33,6 +33,9 @@ export default function CierreRuta() {
   const [confirmar, setConfirmar] = useState<"faltantes" | "cerrar" | null>(null);
   const [cerrada, setCerrada] = useState(false);
   const [falloCierre, setFalloCierre] = useState(false);
+  // El ref corta el segundo toque del mismo instante (el estado aún no se ha vuelto a pintar).
+  const cerrando = useRef(false);
+  const [enCurso, setEnCurso] = useState(false);
 
   const cargar = useCallback(() => {
     setFallo(false);
@@ -76,13 +79,19 @@ export default function CierreRuta() {
   const { camara, reintentar: reintentarCamara, detener } = useEscaner(video, mostrarVisor, ({ texto, ms }) => void procesar(texto, ms));
 
   async function cerrar(marcados: string[]) {
+    if (cerrando.current) return;
+    cerrando.current = true;
+    setEnCurso(true);
     setFalloCierre(false);
     try {
-      detener();
       await registrarCierreRuta({ devueltos: escaneados, faltantes: marcados });
+      detener(); // solo con el cierre guardado: si falla, se puede seguir escaneando y reintentar
       setCerrada(true);
     } catch {
       setFalloCierre(true);
+    } finally {
+      cerrando.current = false;
+      setEnCurso(false);
     }
   }
 
@@ -109,7 +118,7 @@ export default function CierreRuta() {
             Volver a mi ruta
           </Boton>
         ) : (
-          <Boton tamano="pwa-principal" onClick={alCerrarRuta} disabled={cargando || error}>
+          <Boton tamano="pwa-principal" onClick={alCerrarRuta} disabled={cargando || error || enCurso}>
             Cerrar ruta
           </Boton>
         )
