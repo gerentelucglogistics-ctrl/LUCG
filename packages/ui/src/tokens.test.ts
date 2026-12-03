@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { GRUPOS_PANEL } from "./tipos";
 
 const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
 
@@ -27,20 +28,9 @@ function color(nombre: string): string {
 }
 
 const BLANCO = "#ffffff";
-const GRUPOS = [
-  "por-recibir",
-  "en-inventario",
-  "asignados",
-  "en-ruta",
-  "con-novedades",
-  "devueltos-bodega",
-  "en-devolucion",
-  "entregados",
-  "cerrados",
-];
 
 describe("contraste WCAG de los tokens", () => {
-  it.each(GRUPOS)("grupo %s: texto sobre su fondo >= 4,5:1", (g) => {
+  it.each(GRUPOS_PANEL)("grupo %s: texto sobre su fondo >= 4,5:1", (g) => {
     expect(contraste(color(`color-grupo-${g}`), color(`color-grupo-${g}-fondo`))).toBeGreaterThanOrEqual(4.5);
   });
 
