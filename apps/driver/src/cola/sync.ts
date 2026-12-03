@@ -2,6 +2,7 @@ import { db, type EventoPendiente } from "../db";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
 import { obtenerDispositivoId } from "./dispositivo";
+import { subirFotos } from "./subir-fotos";
 
 // Sincronización de la cola (D-05, D-10, D-14). Nada se borra hasta aceptado o duplicado (regla 4).
 const TAMANO_LOTE = 50;
@@ -118,6 +119,8 @@ export function crearSincronizador(deps: DepsSync) {
     for (let i = 0; i < filas.length; i += TAMANO_LOTE) {
       if (!(await enviarLote(filas.slice(i, i + TAMANO_LOTE), res))) break; // el orden cronológico no se salta
     }
+    // Las fotos suben después de que su evento salió de la cola; un fallo aquí no afecta a los eventos.
+    try { res.fotosSubidas = await subirFotos({ api: deps.api, subir: deps.subir }); } catch { /* quedan pendientes */ }
     return res;
   }
 
