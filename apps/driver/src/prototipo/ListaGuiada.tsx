@@ -184,23 +184,22 @@ export default function ListaGuiada() {
         </div>
       ) : (
         <>
+          {datos?.modelo ? null : (
+            <Campo
+              tamano="pwa"
+              etiqueta="Modelo"
+              ayuda="Tu navegador no lo entrega. Escríbelo, por ejemplo «iPhone 13»."
+              value={modelo}
+              onChange={(e) => {
+                setModelo(e.target.value);
+                localStorage.setItem(CLAVE_MODELO, e.target.value);
+              }}
+              autoComplete="off"
+            />
+          )}
           <Tarjeta>
             <dl className="flex flex-col gap-3">
-              {datos?.modelo ? (
-                <Fila etiqueta="Modelo" valor={datos.modelo} />
-              ) : (
-                <Campo
-                  tamano="pwa"
-                  etiqueta="Modelo"
-                  ayuda="Tu navegador no lo entrega. Escríbelo, por ejemplo «iPhone 13»."
-                  value={modelo}
-                  onChange={(e) => {
-                    setModelo(e.target.value);
-                    localStorage.setItem(CLAVE_MODELO, e.target.value);
-                  }}
-                  autoComplete="off"
-                />
-              )}
+              {datos?.modelo ? <Fila etiqueta="Modelo" valor={datos.modelo} /> : null}
               <Fila etiqueta="Sistema" valor={datos?.sistema ?? "No disponible"} />
               <Fila etiqueta="Navegador" valor={datos?.navegador ?? "No disponible"} />
               <Fila etiqueta="Identificador del teléfono" valor={obtenerDispositivoId()} />
