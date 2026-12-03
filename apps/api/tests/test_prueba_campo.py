@@ -193,6 +193,39 @@ def test_eventos_validaciones(client: TestClient, cabeceras: dict[str, str]) -> 
     assert _enviar(client, cabeceras, grande).status_code == 422
 
 
+def test_commit_fallido_no_responde_aceptado(
+    cabeceras: dict[str, str], monkeypatch: pytest.MonkeyPatch, lotes_creados: list[str]
+) -> None:
+    """El commit ocurre antes de enviar la respuesta: si falla, la PWA no recibe `aceptado` (no borra)."""
+    from sqlalchemy.orm import SessionTransaction
+
+    from app.main import app
+
+    def _falla(self: SessionTransaction) -> None:
+        raise RuntimeError("commit fallido")
+
+    lote = _lote([_item()])
+    lotes_creados.append(lote["lote_id"])
+    with TestClient(app, raise_server_exceptions=False) as c:
+        monkeypatch.setattr(SessionTransaction, "commit", _falla)
+        r = _enviar(c, cabeceras, lote)
+    assert r.status_code == 500
+    assert "aceptado" not in r.text
+
+
+def test_payload_se_mide_en_bytes_utf8() -> None:
+    """El límite cuenta los bytes UTF-8 que se guardan, no el JSON escapado en ASCII (6 bytes por «ñ»)."""
+    from pydantic import ValidationError
+
+    from app.modules.prueba_campo.esquemas import MAX_PAYLOAD_BYTES, ItemIn
+
+    base = _item()
+    # 3000 «ñ»: 6000 bytes en UTF-8 (cabe), 18000 escapada como ñ (no cabría).
+    ItemIn.model_validate({**base, "payload": {"observacion": "ñ" * 3000}})
+    with pytest.raises(ValidationError):
+        ItemIn.model_validate({**base, "payload": {"observacion": "ñ" * (MAX_PAYLOAD_BYTES // 2)}})
+
+
 def test_lote_valido_y_reenvios(
     client: TestClient, cabeceras: dict[str, str], admin: Engine, lotes_creados: list[str]
 ) -> None:

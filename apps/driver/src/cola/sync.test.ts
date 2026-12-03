@@ -12,7 +12,7 @@ function evento(n: number, extra: Partial<EventoPendiente> = {}): EventoPendient
 }
 
 /** Cliente simulado con la forma de openapi-fetch: { data, error, response }. */
-function clienteSimulado(responder?: (cuerpo: { lote_id: string; items: Item[] }) => { status: number; items?: { id: string; resultado: string; motivo?: string }[] } | Error) {
+function clienteSimulado(responder?: (cuerpo: { lote_id: string; items: Item[] }) => { status: number; items?: { id: string; resultado: string; motivo?: string }[]; error?: unknown } | Error) {
   const POST = vi.fn(async (ruta: string, init: Llamada[1]) => {
     if (ruta !== "/api/v1/prueba-campo/eventos") return { data: { fotos: [] }, response: { status: 200, ok: true } };
     const r = responder ? responder(init.body) : { status: 200 };
@@ -20,7 +20,7 @@ function clienteSimulado(responder?: (cuerpo: { lote_id: string; items: Item[] }
     const items = r.items ?? init.body.items.map((i) => ({ id: i.id, resultado: "aceptado" }));
     return r.status === 200
       ? { data: { lote_id: init.body.lote_id, items }, response: { status: 200, ok: true } }
-      : { error: { detail: "x" }, response: { status: r.status, ok: false } };
+      : { error: r.error ?? { detail: "x" }, response: { status: r.status, ok: false } };
   });
   const PATCH = vi.fn();
   return { api: { POST, PATCH } as never, POST };
@@ -124,6 +124,37 @@ describe("sincronizar", () => {
     expect(r.sinRed).toBe(false);
     const filas = await db.eventos_pendientes.toArray();
     expect(filas).toHaveLength(2);
+    expect(filas.every((f) => f.estado === "pendiente")).toBe(true);
+  });
+
+  it.each([
+    [422, { title: "LOTE_FUERA_DE_ORDEN", status: 422 }, "LOTE_FUERA_DE_ORDEN"],
+    [422, { title: "IDEMPOTENCY_KEY_REUTILIZADA", status: 422 }, "IDEMPOTENCY_KEY_REUTILIZADA"],
+    [422, { detail: [{ msg: "El payload supera 8192 bytes" }] }, "HTTP 422"],
+    [403, { detail: "Forbidden" }, "HTTP 403"],
+  ])("%i permanente: el lote queda rechazado con el código como motivo y la cola sigue con el siguiente lote", async (status, error, motivo) => {
+    await db.eventos_pendientes.bulkAdd(Array.from({ length: 51 }, (_, i) => evento(i + 1)));
+    let primera = true;
+    const c = clienteSimulado(() => {
+      if (!primera) return { status: 200 };
+      primera = false;
+      return { status, error };
+    });
+    const r = await crear(c).s.sincronizar();
+    expect(llamadasEventos(c)).toHaveLength(2);
+    expect(r).toMatchObject({ enviados: 51, rechazados: 50, aceptados: 1 });
+    const filas = await db.eventos_pendientes.toArray();
+    expect(filas).toHaveLength(50);
+    expect(filas.every((f) => f.estado === "rechazado" && f.motivo === motivo)).toBe(true);
+  });
+
+  it.each([500, 503, 408, 429])("%i transitorio: el lote vuelve a pendiente y la cola se detiene", async (status) => {
+    await db.eventos_pendientes.bulkAdd(Array.from({ length: 51 }, (_, i) => evento(i + 1)));
+    const c = clienteSimulado(() => ({ status }));
+    const r = await crear(c).s.sincronizar();
+    expect(llamadasEventos(c)).toHaveLength(1);
+    expect(r.rechazados).toBe(0);
+    const filas = await db.eventos_pendientes.toArray();
     expect(filas.every((f) => f.estado === "pendiente")).toBe(true);
   });
 

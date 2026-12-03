@@ -30,6 +30,12 @@ def sesion_dep(p: Annotated[Principal, Depends(principal_actual)]) -> Iterator[S
     yield from sesion_con_contexto(p)
 
 
+# scope="function": el commit (salida del `with s.begin()`) corre al volver la ruta, ANTES de enviar la
+# respuesta. Con el scope por defecto ("request") FastAPI lo corre después de enviarla y un commit
+# fallido llegaría como 200 (p. ej. `aceptado` en /prueba-campo/eventos y la PWA borraría la cola).
+SesionDep = Annotated[Session, Depends(sesion_dep, scope="function")]
+
+
 def ping() -> str | None:
     """Consulta real a la base: devuelve el rol de conexión, o None si no responde."""
     try:

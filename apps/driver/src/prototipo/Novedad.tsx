@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { borrarBorrador, guardarBorrador, leerBorrador } from "../cola/borrador";
 import { registrarNovedad } from "../cola/eventos";
+import { MAX_OBSERVACION } from "./limites";
 import { Marco } from "./Marco";
 import { SeccionFotos } from "./SeccionFotos";
 import { useParada } from "./useParada";
@@ -143,7 +144,7 @@ export default function Novedad() {
             }}
             error={errorCausa}
           />
-          <AreaTexto tamano="pwa" etiqueta="Observación (opcional)" value={observacion} onChange={(e) => setObservacion(e.target.value)} />
+          <AreaTexto tamano="pwa" etiqueta="Observación (opcional)" maxLength={MAX_OBSERVACION} value={observacion} onChange={(e) => setObservacion(e.target.value)} />
           <SeccionFotos
             envioRef={parada.envio_ref}
             fotos={fotos}

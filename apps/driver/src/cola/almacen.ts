@@ -18,8 +18,13 @@ export async function conReintento<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function guardarEvento(e: Omit<EventoPendiente, "estado" | "intentos">): Promise<void> {
-  await conReintento(() => db.eventos_pendientes.add({ ...e, estado: "pendiente", intentos: 0 }));
+type EventoNuevo = Omit<EventoPendiente, "estado" | "intentos">;
+
+/** Fila de la cola para un evento recién registrado (para escribirla dentro de una transacción propia). */
+export const filaPendiente = (e: EventoNuevo): EventoPendiente => ({ ...e, estado: "pendiente", intentos: 0 });
+
+export async function guardarEvento(e: EventoNuevo): Promise<void> {
+  await conReintento(() => db.eventos_pendientes.add(filaPendiente(e)));
 }
 
 /** Escribe la foto una sola vez con id nuevo y la relee para comprobar el tamaño (Pitfall 3). */

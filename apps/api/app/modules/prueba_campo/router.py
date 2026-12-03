@@ -7,10 +7,9 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_rol
-from app.core.db import sesion_dep
+from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia
 from app.modules.prueba_campo import ruta_prueba, servicio
 from app.modules.prueba_campo.esquemas import FotoConfirmadaOut, FotosIn, FotosOut, LoteIn, LoteOut, RutaOut
@@ -21,7 +20,6 @@ _repartidor = requiere_rol("repartidor")
 router = APIRouter(prefix="/prueba-campo", tags=["prueba-campo"], dependencies=[Depends(_repartidor)])
 
 PrincipalDep = Annotated[Principal, Depends(_repartidor)]
-SesionDep = Annotated[Session, Depends(sesion_dep)]
 
 
 @router.get("/ruta", response_model=RutaOut)
@@ -46,8 +44,8 @@ def eventos(lote: LoteIn, p: PrincipalDep, s: SesionDep, clave: ClaveIdempotenci
 
 
 @router.post("/fotos/urls", response_model=FotosOut)
-def fotos_urls(cuerpo: FotosIn, s: SesionDep, _clave: ClaveIdempotencia) -> FotosOut:
-    return FotosOut.model_validate(servicio.firmar_fotos(s, cuerpo))
+def fotos_urls(cuerpo: FotosIn, p: PrincipalDep, s: SesionDep, _clave: ClaveIdempotencia) -> FotosOut:
+    return FotosOut.model_validate(servicio.firmar_fotos(s, p, cuerpo))
 
 
 @router.patch("/fotos/{foto_id}", response_model=FotoConfirmadaOut)

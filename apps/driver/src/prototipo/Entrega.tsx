@@ -6,6 +6,7 @@ import { borrarBorrador, guardarBorrador, leerBorrador } from "../cola/borrador"
 import { registrarEntrega } from "../cola/eventos";
 import { tomarPosicion, type Posicion } from "../cola/gps";
 import { digitos, pesos } from "./formato";
+import { MAX_NOMBRE, MAX_VALOR } from "./limites";
 import { Marco } from "./Marco";
 import { SeccionFotos } from "./SeccionFotos";
 import { useParada } from "./useParada";
@@ -176,7 +177,8 @@ export default function Entrega() {
         recaudo: parada.recaudo != null ? { esperado: parada.recaudo, recibido: Number(digitos(recibido) || 0) } : null,
       });
       await borrarBorrador(clave).catch(() => {});
-      setExito(navigator.onLine ? "Entrega guardada y enviada." : "Entrega guardada. Se enviará cuando haya señal.");
+      // Guardar no es enviar: el envío lo informa el contador de la cola, no navigator.onLine.
+      setExito(navigator.onLine ? "Entrega guardada." : "Entrega guardada. Se enviará cuando haya señal.");
     } catch {
       setFallo(true);
     } finally {
@@ -284,6 +286,7 @@ export default function Entrega() {
             <Campo
               tamano="pwa"
               etiqueta="Nombre de quien recibe"
+              maxLength={MAX_NOMBRE}
               value={nombre}
               onChange={(e) => {
                 setNombre(e.target.value);
@@ -322,6 +325,7 @@ export default function Entrega() {
                 tamano="pwa"
                 etiqueta="Valor recibido"
                 inputMode="numeric"
+                maxLength={MAX_VALOR}
                 value={recibido}
                 onChange={(e) => setRecibidoEditado(e.target.value)}
                 autoComplete="off"

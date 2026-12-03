@@ -43,6 +43,16 @@ export interface DepsSync {
 const vacio = (): ResultadoSync => ({ enviados: 0, aceptados: 0, duplicados: 0, rechazados: 0, fotosSubidas: 0, sinRed: false });
 const porHora = (a: { hora_dispositivo: string }, b: { hora_dispositivo: string }) => (a.hora_dispositivo < b.hora_dispositivo ? -1 : a.hora_dispositivo > b.hora_dispositivo ? 1 : 0);
 
+// 401 se resuelve refrescando la sesión; 408 y 429 son transitorios. El resto de 4xx es permanente.
+const TRANSITORIOS_4XX = new Set([401, 408, 429]);
+const esRechazoPermanente = (status: number) => status >= 400 && status < 500 && !TRANSITORIOS_4XX.has(status);
+
+/** Código estable del problem+json (`title`, p. ej. LOTE_FUERA_DE_ORDEN) o, si no lo hay, `HTTP <status>`. */
+function motivoDeError(error: unknown, status: number): string {
+  const titulo = (error as { title?: unknown } | undefined)?.title;
+  return typeof titulo === "string" && titulo ? titulo : `HTTP ${status}`;
+}
+
 function aItem(e: EventoEnviable): ItemApi {
   return { id: e.id, tipo: e.tipo as ItemApi["tipo"], envio_ref: e.envio_ref, bulto_ref: e.bulto_ref ?? null, hora_dispositivo: e.hora_dispositivo, payload: e.payload };
 }
@@ -94,6 +104,16 @@ export function crearSincronizador(deps: DepsSync) {
       return false;
     }
     if (!respuesta.data) {
+      const status = respuesta.response.status;
+      if (esRechazoPermanente(status)) {
+        // Un 4xx no cambia al reintentar: dejarlo pendiente bloquearía la cola para siempre. Queda
+        // rechazado y visible en Cola como los rechazos por ítem; la cola sigue con el siguiente lote.
+        const motivo = motivoDeError(respuesta.error, status);
+        await conReintento(() => db.eventos_pendientes.where("id").anyOf(ids).modify((f) => { f.estado = "rechazado"; f.motivo = motivo; }));
+        res.enviados += ids.length;
+        res.rechazados += ids.length;
+        return true;
+      }
       await volverAPendiente(ids);
       return false;
     }

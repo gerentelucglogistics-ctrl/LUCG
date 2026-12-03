@@ -10,13 +10,14 @@ async function foto(id: string, evento_id: string) {
   await db.fotos_pendientes.add({ id, evento_id, clase: "foto", datos: new Uint8Array([1, 2, 3, 4]).buffer, tipo: "image/jpeg", bytes: 4, estado: "pendiente" });
 }
 
-function simulados(opciones: { putOk?: boolean; patchEstado?: string } = {}) {
+function simulados(opciones: { putOk?: boolean; putStatus?: number; patchEstado?: string } = {}) {
   const POST = vi.fn(async (_r: string, init: { body: { fotos: { id: string }[] } }) => ({
     data: { fotos: init.body.fotos.map((f) => ({ id: f.id, estado: "PENDIENTE", url: `https://storage.local/firmada/${f.id}` })) },
     response: { status: 200, ok: true },
   }));
   const PATCH = vi.fn(async () => ({ data: { estado: opciones.patchEstado ?? "SUBIDA" }, response: { status: 200, ok: true } }));
-  const subir = vi.fn(async () => ({ ok: opciones.putOk ?? true, status: opciones.putOk === false ? 500 : 200 }));
+  const putStatus = opciones.putStatus ?? (opciones.putOk === false ? 500 : 200);
+  const subir = vi.fn(async () => ({ ok: putStatus < 300, status: putStatus }));
   return { POST, PATCH, subir, deps: { api: { POST, PATCH } as never, subir: subir as never } };
 }
 
@@ -80,5 +81,23 @@ describe("subirFotos", () => {
     s.subir.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     expect(await subirFotos(s.deps)).toBe(0);
     expect((await db.fotos_pendientes.get("f5"))?.datos.byteLength).toBe(4);
+  });
+
+  it.each([400, 409])("si Storage ya tiene el objeto (PUT %i, Duplicate) se confirma igual y la foto no queda bloqueada", async (status) => {
+    await foto("f6", EV_OK);
+    const s = simulados({ putStatus: status });
+    expect(await subirFotos(s.deps)).toBe(1);
+    expect(s.PATCH).toHaveBeenCalledTimes(1);
+    expect((await db.fotos_pendientes.get("f6"))?.estado).toBe("subida");
+  });
+
+  it("si el objeto no estaba y el PATCH responde 409 FOTO_NO_SUBIDA la foto sigue pendiente con sus datos", async () => {
+    await foto("f7", EV_OK);
+    const s = simulados({ putStatus: 400 });
+    s.PATCH.mockResolvedValueOnce({ data: undefined, response: { status: 409, ok: false } } as never);
+    expect(await subirFotos(s.deps)).toBe(0);
+    const f = await db.fotos_pendientes.get("f7");
+    expect(f?.estado).toBe("pendiente");
+    expect(f?.datos.byteLength).toBe(4);
   });
 });

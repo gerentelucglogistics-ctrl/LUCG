@@ -120,12 +120,18 @@ def _ruta_foto(fecha: str, evento_id: uuid.UUID, foto_id: uuid.UUID) -> str:
     return f"{fecha}/{evento_id}/{foto_id}.jpg"
 
 
-def _firmar_foto(s: Session, foto: FotoIn) -> dict[str, Any]:
+def _rechazada(foto: FotoIn, motivo: str) -> dict[str, Any]:
+    return {"id": str(foto.id), "estado": "rechazada", "url": None, "motivo": motivo}
+
+
+def _firmar_foto(s: Session, p: Principal, foto: FotoIn) -> dict[str, Any]:
+    # Solo quien registró el evento sube sus fotos (el bucket es de la cuenta de prueba, no del usuario).
     evento = s.execute(
-        text("select 1 from app.prueba_campo_eventos where id = :id"), {"id": foto.evento_id}
+        text("select 1 from app.prueba_campo_eventos where id = :id and usuario_id = :usuario"),
+        {"id": foto.evento_id, "usuario": p.user_id},
     ).first()
     if evento is None:
-        return {"id": str(foto.id), "estado": "rechazada", "url": None, "motivo": "El evento no existe"}
+        return _rechazada(foto, "El evento no existe")
     ruta = _ruta_foto(hoy_bogota().date().isoformat(), foto.evento_id, foto.id)
     s.execute(
         text(
@@ -141,8 +147,10 @@ def _firmar_foto(s: Session, foto: FotoIn) -> dict[str, Any]:
         },
     )
     fila = s.execute(
-        text("select ruta, estado from app.prueba_campo_fotos where id = :id"), {"id": foto.id}
+        text("select evento_id, ruta, estado from app.prueba_campo_fotos where id = :id"), {"id": foto.id}
     ).one()
+    if fila.evento_id != foto.evento_id:
+        return _rechazada(foto, "La foto ya pertenece a otro evento")
     if fila.estado == "SUBIDA":
         return {"id": str(foto.id), "estado": "SUBIDA", "url": None, "motivo": None}
     return {
@@ -153,9 +161,9 @@ def _firmar_foto(s: Session, foto: FotoIn) -> dict[str, Any]:
     }
 
 
-def firmar_fotos(s: Session, cuerpo: FotosIn) -> dict[str, Any]:
+def firmar_fotos(s: Session, p: Principal, cuerpo: FotosIn) -> dict[str, Any]:
     """Firma en cada llamada: las filas ya se deduplican por id y una URL guardada caducaría (2 h)."""
-    return {"fotos": [_firmar_foto(s, f) for f in cuerpo.fotos]}
+    return {"fotos": [_firmar_foto(s, p, f) for f in cuerpo.fotos]}
 
 
 def confirmar_foto(s: Session, foto_id: uuid.UUID) -> dict[str, Any]:

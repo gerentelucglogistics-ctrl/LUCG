@@ -47,8 +47,17 @@ export async function iniciarEscaneo(video: HTMLVideoElement, alLeer: (r: Lectur
   const avisar = filtrarRepeticiones(alLeer);
   const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
   const v = video as VideoConCuadros;
+  const apagar = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    v.srcObject = null;
+  };
   v.srcObject = stream;
-  await v.play();
+  try {
+    await v.play();
+  } catch (e) {
+    apagar(); // si no, la cámara quedaría encendida: aún no existe `detener` que la apague
+    throw e;
+  }
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   let activo = true;
@@ -90,8 +99,7 @@ export async function iniciarEscaneo(video: HTMLVideoElement, alLeer: (r: Lectur
     activo = false;
     if (v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(id);
     else cancelAnimationFrame(id);
-    stream.getTracks().forEach((t) => t.stop());
-    v.srcObject = null;
+    apagar();
     canvas.width = 0;
     canvas.height = 0;
   };

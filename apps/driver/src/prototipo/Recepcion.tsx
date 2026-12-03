@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { registrarLectura, registrarRecepcion, type LeidoPor } from "../cola/eventos";
 import { db, type BultoLocal } from "../db";
 import { Marco } from "./Marco";
+import { MAX_GUIA } from "./limites";
 import { useEscaner } from "./useEscaner";
 
 const TEXTO_ERROR_CAMARA = "No pudimos abrir la cámara. Toca «Reintentar» o usa «Escribir guía».";
@@ -138,6 +139,7 @@ export default function Recepcion() {
             <Campo
               tamano="pwa"
               etiqueta="Escribir guía"
+              maxLength={MAX_GUIA}
               value={guia}
               onChange={(e) => setGuia(e.target.value)}
               autoCapitalize="characters"
