@@ -36,3 +36,4 @@ Ventana desde 2026-12-03T17:31:27Z. Los conteos salen de consultas de solo lectu
 | ADR-003 | Sigue en «Propuesta» el 2026-12-03 (plan 17): prueba de campo parcial por decisión del desarrollador. La prueba completa queda pendiente antes de usar la PWA en ruta real |
 | Compuerta H0 | Estados, transiciones, catálogos y reglas (0.2) y pantallas (0.3) aprobados. La confirmación de ADR-003 queda abierta |
 | Revisión de la fase | Desde el PR 1 (`6626d1d`) solo cambió documentación (planificación, ADR-003, evidencia), sin código: no hubo nada que pasar por `/simplify` ni `/code-review` |
+| Dev (cierre) | PR https://github.com/gerentelucglogistics-ctrl/LUCG/pull/27 fusionado por el bot (`["lucglogisticsbot","MERGED"]`); visual-sitio en `pass`; run de Despliegue a dev https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47174937305 en `success`; MERGE_SHA `d7b11a42c6faf5b4d240a078995f27081b3b4a1c`; `repartidor-dev` = 200 |
