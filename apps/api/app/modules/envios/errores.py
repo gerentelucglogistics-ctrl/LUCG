@@ -68,3 +68,10 @@ class EventoPorBultoNoSoportado(ErrorDominio):
             "Los eventos por bulto todavía no se admiten: registre el evento sobre el envío",
             status=422,
         )
+
+
+class PayloadInvalido(ErrorDominio):
+    """Un campo del payload del evento está mal formado (por ejemplo, custodia_id no es un UUID). 422."""
+
+    def __init__(self, detalle: str) -> None:
+        super().__init__("PAYLOAD_INVALIDO", detalle, status=422)

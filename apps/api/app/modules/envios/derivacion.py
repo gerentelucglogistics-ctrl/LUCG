@@ -8,8 +8,9 @@ Orden de evaluación en `aplicar`:
 2. EVENTOS_SIN_CAMBIO, si el estado de origen está permitido: recaudo con su propia secuencia, TRANSFERENCIA
    entre repartidores, RECEPCION_CERRADA y CARGO_GENERADO.
 3. MATRIZ.
-4. Sin fila: un evento CONECTOR deja la proyección igual y agrega `MARCA_CONFLICTO` (D-12); cualquier otro
-   actor lanza `TransicionInvalida` (D-05). La marca la decide esta función, nunca la lectura del payload, de
+4. Sin fila: un evento CONECTOR sobre un envío existente deja la proyección igual y agrega `MARCA_CONFLICTO`
+   (D-12); sobre un envío nuevo, o de cualquier otro actor, lanza `TransicionInvalida` (D-05).
+   La marca la decide esta función, nunca la lectura del payload, de
    modo que en vivo y en la re-derivación sale lo mismo (Pitfall 5).
 
 Decisiones registradas:
@@ -34,7 +35,7 @@ from decimal import Decimal
 from functools import reduce
 from typing import Any
 
-from app.modules.envios.errores import CorreccionInvalida, TransicionInvalida
+from app.modules.envios.errores import CorreccionInvalida, PayloadInvalido, TransicionInvalida
 from app.modules.envios.estados import (
     EVENTOS_SIN_CAMBIO,
     IGUAL,
@@ -163,7 +164,10 @@ def _corregir(p: Proyeccion, e: EventoAplicable) -> Proyeccion:
 def _custodia_id(custodia: TipoCustodia, e: EventoAplicable) -> uuid.UUID | None:
     """A5: id del custodio según el tipo de custodia."""
     if custodia is TipoCustodia.REPARTIDOR:
-        return _uuid(e.payload.get("custodia_id")) or e.actor_id
+        try:
+            return _uuid(e.payload.get("custodia_id")) or e.actor_id
+        except ValueError:
+            raise PayloadInvalido("custodia_id no es un UUID válido") from None
     if custodia is TipoCustodia.BODEGA:
         return e.ubicacion_id
     return None
@@ -210,9 +214,9 @@ def aplicar(
 
     destinos = MATRIZ.get((p.estado, e.tipo, e.actor_tipo))
     if destinos is None:
-        if e.actor_tipo is ActorTipo.CONECTOR:
-            origen = p.estado.value if p.estado is not None else "(nuevo)"
-            motivo = f"{e.tipo.value} no aplica sobre {origen}: se registra sin cambiar el estado"
+        # Sin envío no hay proyección que marcar: el conflicto del conector solo aplica a envíos existentes.
+        if e.actor_tipo is ActorTipo.CONECTOR and p.estado is not None:
+            motivo = f"{e.tipo.value} no aplica sobre {p.estado.value}: se registra sin cambiar el estado"
             return Aplicacion(replace(p, marcas=p.marcas | {MARCA_CONFLICTO}), motivo)
         raise TransicionInvalida(p.estado, e.tipo, e.actor_tipo)
 

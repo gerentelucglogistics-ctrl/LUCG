@@ -25,7 +25,8 @@ alter table app.tarifas_repartidor enable row level security;
 create policy interno_todo on app.tarifas_repartidor for all using (app.es_interno()) with check (app.es_interno());
 -- repartidores.tarifa_por_entrega se conserva un ciclo de migraciones (agregar antes de quitar).
 insert into app.tarifas_repartidor (repartidor_id, valor, vigente_desde)
-select id, tarifa_por_entrega, current_date from app.repartidores where tarifa_por_entrega is not null;
+-- Vigente desde el alta del repartidor: las entregas anteriores a esta migración también encuentran tarifa.
+select id, tarifa_por_entrega, creado_en::date from app.repartidores where tarifa_por_entrega is not null;
 
 -- §4 y §4c: default nuevo de contratos.reglas ------------------------------
 -- El JSON se declara una vez: el default y el relleno de contratos existentes salen del mismo valor.
@@ -93,7 +94,7 @@ begin
   if tg_op = 'INSERT' then
     if (new.estado_operativo, new.custodia_tipo, new.custodia_id, new.estado_recaudo, new.estado_facturacion, new.marcas)
        is distinct from ('GUIA_CREADA'::app.estado_operativo, 'REMITENTE'::app.tipo_custodia, null::uuid,
-                         case when coalesce(new.monto_recaudo, 0) = 0 then 'NO_APLICA'::app.estado_recaudo
+                         case when coalesce(new.monto_recaudo, 0) <= 0 then 'NO_APLICA'::app.estado_recaudo
                               else 'PENDIENTE'::app.estado_recaudo end,
                          'NO_FACTURABLE'::app.estado_facturacion, '{}'::text[]) then
       raise exception 'La proyección de un envío nuevo solo la fija registrar_evento' using errcode = 'P0001';

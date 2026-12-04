@@ -28,6 +28,7 @@ from app.modules.envios.errores import (
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoPorBultoNoSoportado,
+    PayloadInvalido,
     TransicionInvalida,
 )
 from app.modules.envios.estados import (
@@ -557,3 +558,15 @@ def test_errores_tipados() -> None:
         assert err.detalle
     assert "(nuevo)" in casos[0][0].detalle
     assert str(eid) in casos[1][0].detalle
+
+
+def test_conector_sin_fila_sobre_envio_nuevo_es_invalido() -> None:
+    """Sin envío no hay proyección que marcar: no se devuelve un estado None con la marca de conflicto."""
+    with pytest.raises(TransicionInvalida):
+        aplicar(inicial(None), ev(T.RECAUDO_COBRADO, A.CONECTOR))
+
+
+def test_custodia_id_mal_formado_es_payload_invalido() -> None:
+    p = proy(EstadoOperativo.EN_PODER_REPARTIDOR)
+    with pytest.raises(PayloadInvalido):
+        aplicar(p, ev(T.TRANSFERENCIA, A.USUARIO, payload={"custodia_id": "abc"}))
