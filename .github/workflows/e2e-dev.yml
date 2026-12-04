@@ -24,6 +24,8 @@ jobs:
       E2E_TOKEN_ADMIN: ${{ secrets.E2E_TOKEN_ADMIN }}
       E2E_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       E2E_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+      # Cuenta de pruebas «E2E IMILE» (plan 09); sin ella importaciones-api.spec.ts se salta.
+      E2E_CUENTA_IMILE: ${{ vars.E2E_CUENTA_IMILE }}
     steps:
       - uses: actions/checkout@v7
       - name: Humo
