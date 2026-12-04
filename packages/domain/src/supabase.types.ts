@@ -217,6 +217,64 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"importacion_filas": {
+                  Row: {
+                    "creado_en": string,"cuenta_id": string,"diferencias": (string)[],"envio_id": string | null,"evento_id": string | null,"fila": number,"guia": string | null,"id": number,"importacion_id": string,"marcas": (string)[],"motivo": string | null,"resultado": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "creado_en"?: string,"cuenta_id": string,"diferencias"?: (string)[],"envio_id"?: string | null,"evento_id"?: string | null,"fila": number,"guia"?: string | null,"id"?: number,"importacion_id": string,"marcas"?: (string)[],"motivo"?: string | null,"resultado": string
+                  }
+                  Update: {
+                    "creado_en"?: string,"cuenta_id"?: string,"diferencias"?: (string)[],"envio_id"?: string | null,"evento_id"?: string | null,"fila"?: number,"guia"?: string | null,"id"?: number,"importacion_id"?: string,"marcas"?: (string)[],"motivo"?: string | null,"resultado"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "importacion_filas_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "importacion_filas_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "importacion_filas_evento_id_fkey"
+      columns: ["evento_id"]
+isOneToOne: false
+      referencedRelation: "eventos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "importacion_filas_importacion_id_fkey"
+      columns: ["importacion_id"]
+isOneToOne: false
+      referencedRelation: "importaciones"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"importaciones": {
+                  Row: {
+                    "actualizado_en": string,"aplicadas": number,"conector": string,"conflictos": number,"creadas": number,"creado_en": string,"cuenta_id": string,"error": string | null,"errores": number,"estado": string,"filas_total": number | null,"fuera_cobertura": number,"id": string,"iniciado_en": string | null,"nombre_archivo": string | null,"origen": string,"repetidas": number,"ruta_storage": string,"sha256": string,"sin_llegada_registrada": number,"terminado_en": string | null,"tipo": string,"usuario_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actualizado_en"?: string,"aplicadas"?: number,"conector"?: string,"conflictos"?: number,"creadas"?: number,"creado_en"?: string,"cuenta_id": string,"error"?: string | null,"errores"?: number,"estado"?: string,"filas_total"?: number | null,"fuera_cobertura"?: number,"id"?: string,"iniciado_en"?: string | null,"nombre_archivo"?: string | null,"origen": string,"repetidas"?: number,"ruta_storage": string,"sha256": string,"sin_llegada_registrada"?: number,"terminado_en"?: string | null,"tipo": string,"usuario_id"?: string | null
+                  }
+                  Update: {
+                    "actualizado_en"?: string,"aplicadas"?: number,"conector"?: string,"conflictos"?: number,"creadas"?: number,"creado_en"?: string,"cuenta_id"?: string,"error"?: string | null,"errores"?: number,"estado"?: string,"filas_total"?: number | null,"fuera_cobertura"?: number,"id"?: string,"iniciado_en"?: string | null,"nombre_archivo"?: string | null,"origen"?: string,"repetidas"?: number,"ruta_storage"?: string,"sha256"?: string,"sin_llegada_registrada"?: number,"terminado_en"?: string | null,"tipo"?: string,"usuario_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "importaciones_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"motivos_bloqueo": {
                   Row: {
                     "activo": boolean,"codigo": string,"nombre": string
