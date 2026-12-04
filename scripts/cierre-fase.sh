@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Cierre de fase: push, PR a dev, fusión con scripts/fusionar-dev.sh (bot, checks de D-14), despliegue a dev con pruebas en dev.
 # Uso: ./scripts/cierre-fase.sh "H1 / 1.2 Importador IMILE"
-# Nunca toca main: prod se publica cuando el desarrollador fusiona el PR dev -> main con la cuenta LUCG
-# y jaras97 aprueba una vez el entorno prod (ADR-009).
+# Nunca toca main: al terminar la fase, scripts/promover-prod.sh lleva dev a main y jaras97 aprueba
+# una vez el entorno prod (ADR-013).
 set -euo pipefail
 BASE=dev
 TITULO="${1:-$(git branch --show-current)}"

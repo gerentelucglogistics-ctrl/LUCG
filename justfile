@@ -63,6 +63,10 @@ smoke entorno:
 cierre-fase:
 	./scripts/cierre-fase.sh
 
+# Al cerrar la fase (tras el ciclo de docs): PR dev -> main del bot, fusión y enlace para aprobar prod (ADR-013)
+promover-prod titulo:
+	./scripts/promover-prod.sh "{{titulo}}"
+
 # Fusiona en dev un PR del bot con los checks de D-14: just fusionar-dev 12
 fusionar-dev pr:
 	./scripts/fusionar-dev.sh {{pr}}

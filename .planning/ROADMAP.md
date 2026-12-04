@@ -15,6 +15,7 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 ## H1 Conector IMILE (sem 4–6) — R10–R14, R20–R26
 
 - [x] 1.1 Modelo: cuentas, envíos, referencias, bultos, eventos, registrar_evento, derivar_estado (TDD)
+- [ ] 1.1.1 Promoción a prod en un clic (ADR-013): el bot lleva dev a main con scripts/promover-prod.sh; el único paso humano por fase es aprobar prod con jaras97
 - [ ] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 - [ ] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 - [ ] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado

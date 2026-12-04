@@ -1,5 +1,5 @@
 name: Despliegue a prod
-# Prod se publica cuando el desarrollador fusiona el PR dev -> main con la cuenta LUCG (ADR-009).
+# Prod se publica cuando el bot fusiona el PR dev -> main con scripts/promover-prod.sh al cerrar una fase (ADR-013).
 # Un solo job en el entorno prod: GitHub pide UNA aprobación, la de jaras97, y después migra,
 # despliega API y worker, corre el humo (incluido registro cerrado, D-19) y crea la release de Sentry.
 # No crear otros jobs con environment: prod ni entornos sin revisores con secretos de prod.
@@ -27,7 +27,7 @@ jobs:
       - name: Confirmación manual
         run: |
           echo "Supabase Free no tiene respaldos automáticos (D-04); prod no tiene datos reales hasta H4."
-          echo "Aprobar solo si el PR dev -> main lo fusionó el desarrollador al cerrar una fase."
+          echo "Aprobar solo si el PR dev -> main corresponde al cierre de una fase verificada en dev (ADR-013)."
       # Historia completa: set-commits busca el SHA de la release anterior.
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
