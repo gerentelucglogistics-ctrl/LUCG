@@ -59,3 +59,25 @@ def test_llegada_sin_zona_es_error() -> None:
 def test_corte_desconocido_es_error() -> None:
     with pytest.raises(ValueError, match="plazo_corte"):
         calcular_fecha_limite(datetime(2026, 12, 1, tzinfo=BOGOTA), {**REGLAS_2_DIAS, "plazo_corte": "x"})
+
+
+def test_cero_dias_habiles_en_fin_de_semana_vence_el_lunes() -> None:
+    llegada = datetime(2026, 12, 5, 9, 0, tzinfo=BOGOTA)  # sábado
+    reglas = {"plazo_dias": 0, "plazo_habiles": True}
+    assert calcular_fecha_limite(llegada, reglas) == datetime(2026, 12, 7, 23, 59, tzinfo=BOGOTA)
+
+
+@pytest.mark.parametrize(
+    "reglas",
+    [
+        {"plazo_dias": -1},
+        {"plazo_dias": 1.5},
+        {"plazo_dias": "2"},
+        {"plazo_dias": True},
+        {"plazo_dias": 2, "plazo_habiles": "false"},
+        {"plazo_dias": 2, "plazo_corte": "horas", "plazo_habiles": True},
+    ],
+)
+def test_reglas_mal_tipadas_son_error(reglas: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        calcular_fecha_limite(datetime(2026, 12, 1, 10, 0, tzinfo=BOGOTA), reglas)

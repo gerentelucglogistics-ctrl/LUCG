@@ -5,7 +5,9 @@ aplicar la llegada del conector, con la hora del dispositivo (Scan Time) y las `
 Con `plazo_corte = "fin_de_dia"` (por defecto) vence a las 23:59 America/Bogota del día `plazo_dias`
 después de la fecha de llegada en Bogotá; con `"horas"`, a llegada + `plazo_dias` * 24 h.
 Se devuelve en UTC (regla 7).
-`plazo_habiles` cuenta lunes a viernes sin festivos (el calendario de festivos es de 4.3).
+`plazo_habiles` cuenta lunes a viernes sin festivos (el calendario de festivos es de 4.3); un plazo hábil
+nunca vence en fin de semana (0 días con llegada en sábado vence el lunes). No aplica con `"horas"`.
+Reglas mal tipadas (plazo no entero o negativo, `plazo_habiles` no booleano) se rechazan con ValueError.
 """
 
 from collections.abc import Mapping
@@ -24,6 +26,8 @@ def _sumar_habiles(dia: date, n: int) -> date:
         dia += timedelta(days=1)
         if dia.weekday() < 5:
             n -= 1
+    while dia.weekday() >= 5:
+        dia += timedelta(days=1)
     return dia
 
 
@@ -33,12 +37,18 @@ def calcular_fecha_limite(llegada: datetime, reglas: Mapping[str, Any]) -> datet
     plazo = reglas.get("plazo_dias")
     if plazo is None:
         return None
-    dias = int(plazo)
+    if isinstance(plazo, bool) or not isinstance(plazo, int) or plazo < 0:
+        raise ValueError(f"plazo_dias debe ser un entero >= 0: {plazo!r}")
+    habiles = reglas.get("plazo_habiles", False)
+    if not isinstance(habiles, bool):
+        raise ValueError(f"plazo_habiles debe ser booleano: {habiles!r}")
     corte = reglas.get("plazo_corte") or CORTE_FIN_DE_DIA
     if corte == CORTE_HORAS:
-        return (llegada + timedelta(hours=24 * dias)).astimezone(UTC)
+        if habiles:
+            raise ValueError("plazo_habiles no aplica con plazo_corte 'horas'")
+        return (llegada + timedelta(hours=24 * plazo)).astimezone(UTC)
     if corte != CORTE_FIN_DE_DIA:
         raise ValueError(f"plazo_corte desconocido: {corte!r}")
     dia = llegada.astimezone(BOGOTA).date()
-    dia = _sumar_habiles(dia, dias) if reglas.get("plazo_habiles") else dia + timedelta(days=dias)
+    dia = _sumar_habiles(dia, plazo) if habiles else dia + timedelta(days=plazo)
     return datetime.combine(dia, _HORA_CORTE, tzinfo=BOGOTA).astimezone(UTC)

@@ -105,6 +105,16 @@ def test_eventos_sin_cambio_iguales_al_documento() -> None:
     assert {(e.value, a.value) for e, a in EVENTOS_SIN_CAMBIO} == doc
 
 
+def test_eventos_sin_cambio_origenes_restringidos() -> None:
+    """Notas de transiciones.md: TRANSFERENCIA solo entre repartidores; el acta se cierra en recepción."""
+    u = ActorTipo.USUARIO
+    assert EVENTOS_SIN_CAMBIO[(TipoEvento.TRANSFERENCIA, u)] == {EstadoOperativo.EN_PODER_REPARTIDOR}
+    assert EVENTOS_SIN_CAMBIO[(TipoEvento.RECEPCION_CERRADA, u)] == {
+        EstadoOperativo.RECIBIDO_BODEGA,
+        EstadoOperativo.CON_DIFERENCIA_RECEPCION,
+    }
+
+
 def test_casos_de_borde_del_conector_no_estan_en_la_matriz() -> None:
     """D-12: la derivación los trata como conflicto."""
     c = ActorTipo.CONECTOR

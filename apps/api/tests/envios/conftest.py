@@ -31,8 +31,11 @@ def fijar_contexto(s: Session, org_tipo: str, org_id: uuid.UUID | None, roles: l
 def sesion_lucg(engine_lucg: Engine) -> Iterator[Session]:
     with engine_lucg.connect() as con:
         trans = con.begin()
+        # Contexto en la transacción externa: un s.rollback() dentro de la prueba no lo deshace.
+        con.execute(
+            text("select app.set_contexto(:t, :o, :r)"), {"t": "lucg", "o": None, "r": ["coordinador"]}
+        )
         s = Session(bind=con, join_transaction_mode="create_savepoint")
-        fijar_contexto(s, "lucg", None, ["coordinador"])
         try:
             yield s
         finally:
