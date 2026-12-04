@@ -107,8 +107,8 @@ def test_hora_opcional() -> None:
     assert hora_opcional("") is None
     assert hora_opcional("  ") is None
     assert hora_opcional("2026-11-01 09:33:29") == HORA_UTC
-    with pytest.raises(ErrorFila):
-        hora_opcional("mañana")
+    assert hora_opcional("mañana") is None
+    assert hora_opcional(object()) is None
 
 
 # --- coordenadas y textos --------------------------------------------------------------------------

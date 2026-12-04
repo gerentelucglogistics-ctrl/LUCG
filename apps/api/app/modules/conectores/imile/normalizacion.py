@@ -102,10 +102,16 @@ def hora_bogota_a_utc(valor: object) -> datetime:
 
 
 def hora_opcional(valor: object) -> datetime | None:
-    """Como `hora_bogota_a_utc`, pero una celda vacía o ausente → None."""
+    """Como `hora_bogota_a_utc`, pero vacía, ausente o mal formada → None.
+
+    Igual que una coordenada mal formada: un dato opcional ilegible no invalida la fila.
+    """
     if valor is None or (isinstance(valor, str) and not valor.strip()):
         return None
-    return hora_bogota_a_utc(valor)
+    try:
+        return hora_bogota_a_utc(valor)
+    except ErrorFila:
+        return None
 
 
 def coordenadas(valor: object) -> list[float] | None:

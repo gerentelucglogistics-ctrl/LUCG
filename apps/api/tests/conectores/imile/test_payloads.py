@@ -324,9 +324,10 @@ def test_payload_demasiado_grande_es_error_sin_valores() -> None:
     assert e.value.__suppress_context__ is True
 
 
-def test_entrega_sin_conexion_invalida_es_error() -> None:
-    with pytest.raises(ErrorFila):
-        _armar(TipoArchivo.ENTREGAS, _entrega(**{c.EN_SIN_CONEXION: "ayer"}))
+def test_entrega_sin_conexion_invalida_queda_vacia() -> None:
+    """Dato opcional: mal formado → None (como las coordenadas), la fila no se rechaza."""
+    p = _armar(TipoArchivo.ENTREGAS, _entrega(**{c.EN_SIN_CONEXION: "ayer"})).evento.payload
+    assert p["entrega_sin_conexion"] is None
 
 
 # --- minimización (D-12, T-01.2-09) ----------------------------------------------------------------

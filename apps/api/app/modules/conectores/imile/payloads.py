@@ -21,7 +21,7 @@ IMILE_ENTREGA
 - `coordenadas_reportadas` (Feedback coordinates), `coordenadas_foto` (POD Shoot Coordinate):
   [lat, lng] o null — 1.3 (SIN_COORDENADAS, MISMO_PUNTO)
 - `origen_datos` (Data source: REDeliveryApp | Web), `dispositivo` (Operate Device) — 1.3
-- `entrega_sin_conexion` (Offline Delivered time en UTC ISO, o null) — 1.3 (OFFLINE_TARDIO)
+- `entrega_sin_conexion` (Offline Delivered time en UTC ISO; vacía o ilegible → null) — 1.3 (OFFLINE_TARDIO)
 - `pod_origen` (POD Source)
 
 Ambos llevan `_origen = {"importacion_id": str, "fila": int, "sha256": str}` (`CLAVE_ORIGEN`), que no
