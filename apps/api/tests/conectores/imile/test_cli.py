@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile import cli, lectura, servicio
 from app.modules.conectores.imile.columnas import LL_GUIA, LL_HORA
+from app.modules.conectores.imile.errores import StorageNoDisponible
 from app.modules.conectores.imile.esquemas import ConteosOut, ImportacionOut
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
 
@@ -177,6 +179,63 @@ def test_usa_el_servicio_una_vez_y_fallida_sale_con_1(
     assert llamadas[1][1] == creada.importacion.id
     k = llamadas[0][1]
     assert (k["cuenta_id"], k["datos"], k["nombre_archivo"]) == (cuenta, b"contenido", "llegada.xlsx")
-    assert (k["origen"], k["principal"], k["clave"]) == ("CLI", None, None)
+    assert (k["origen"], k["principal"]) == ("CLI", None)
+    assert k["clave"] == cli.clave_idempotencia(b"contenido", cuenta)
     assert "FALLIDA" in salida.out
     assert "SHA256_NO_COINCIDE" in salida.err
+
+
+def test_clave_igual_a_la_de_importar_dev() -> None:
+    """sha256(«sha256(archivo)\\n» + cuenta): el mismo valor que calcula scripts/importar-dev.sh."""
+    cuenta = uuid.UUID("11111111-2222-3333-4444-555555555555")
+    assert cli.clave_idempotencia(b"hola", cuenta) == (
+        "58602b0eded3e77e9d3c02757a84db4317e7ef3605e706f24747d1f329c7deed"
+    )
+    assert cli.clave_idempotencia(b"hola", uuid.uuid4()) != cli.clave_idempotencia(b"hola", cuenta)
+
+
+def _importaciones(engine: Engine, cuenta: uuid.UUID) -> list[dict[str, Any]]:
+    with engine.connect() as con:
+        sql = "select id, estado, error from app.importaciones where cuenta_id = :c"
+        return [dict(f) for f in con.execute(text(sql), {"c": cuenta}).mappings()]
+
+
+def test_reejecutar_el_mismo_archivo_devuelve_la_misma_importacion(
+    tmp_path: Path,
+    cuenta_confirmada: uuid.UUID,
+    engine_admin: Engine,
+    storage_falso: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cabecera, valores = _filas_llegada_unicas(1)
+    ruta = _escribir(tmp_path, cabecera, valores)
+
+    assert cli.main([str(ruta), "--cuenta", str(cuenta_confirmada)]) == 0
+    primera = capsys.readouterr().out.split()[1]
+    assert cli.main([str(ruta), "--cuenta", str(cuenta_confirmada)]) == 0
+    segunda = capsys.readouterr().out.split()[1]
+
+    assert primera == segunda
+    assert len(_importaciones(engine_admin, cuenta_confirmada)) == 1
+
+
+def test_error_de_dominio_al_procesar_deja_fallida(
+    tmp_path: Path,
+    cuenta_confirmada: uuid.UUID,
+    engine_admin: Engine,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def caido(_s: Session, _id: uuid.UUID) -> ImportacionOut:
+        raise StorageNoDisponible()
+
+    monkeypatch.setattr(servicio, "procesar_importacion", caido)
+    cabecera, valores = _filas_llegada_unicas(1)
+    ruta = _escribir(tmp_path, cabecera, valores)
+
+    assert cli.main([str(ruta), "--cuenta", str(cuenta_confirmada)]) == 1
+
+    assert "STORAGE_NO_DISPONIBLE" in capsys.readouterr().err
+    [imp] = _importaciones(engine_admin, cuenta_confirmada)
+    assert (imp["estado"], imp["error"]) == ("FALLIDA", "STORAGE_NO_DISPONIBLE")

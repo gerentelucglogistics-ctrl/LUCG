@@ -8,10 +8,15 @@ Usa el mismo servicio que el endpoint (`crear_importacion` y `procesar_importaci
 procesa en el acto (no encola). Toma la base y el Storage de las variables del entorno (local por defecto).
 La salida solo trae el id, el estado y los conteos; nunca valores de celdas.
 
+Idempotency-Key = sha256(sha256(archivo) + cuenta), la misma que `scripts/importar-dev.sh` (regla 4):
+reejecutar con el mismo archivo y cuenta devuelve la misma importación (y reanuda la que quedó a medias).
+Un error de dominio durante el proceso deja la importación FALLIDA con su código.
+
 Código de salida: 0 COMPLETADA, 2 COMPLETADA_CON_ERRORES, 1 FALLIDA o error.
 """
 
 import argparse
+import hashlib
 import sys
 import uuid
 from pathlib import Path
@@ -33,6 +38,11 @@ def _resumen(imp: ImportacionOut) -> str:
     return f"importación {imp.id}: {imp.estado} total={imp.filas_total or 0} {conteos}"
 
 
+def clave_idempotencia(datos: bytes, cuenta: uuid.UUID) -> str:
+    """sha256 de «sha256(archivo)\\n» + cuenta, igual que importar-dev.sh (`cut` deja el salto de línea)."""
+    return hashlib.sha256(f"{hashlib.sha256(datos).hexdigest()}\n{cuenta}".encode()).hexdigest()
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="importar-imile", description=__doc__)
     p.add_argument("archivo")
@@ -49,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         _aviso("no se pudo leer el archivo")
         return 1
 
+    creada: servicio.ImportacionCreada | None = None
     try:
         with SessionLocal() as s:
             creada = servicio.crear_importacion(
@@ -58,11 +69,14 @@ def main(argv: list[str] | None = None) -> int:
                 nombre_archivo=ruta.name,
                 origen="CLI",
                 principal=None,
-                clave=None,
+                clave=clave_idempotencia(datos, args.cuenta),
             )
             imp = servicio.procesar_importacion(s, creada.importacion.id)
     except ErrorDominio as e:
         _aviso(e.codigo)
+        if creada is not None:  # no queda en PROCESANDO
+            with SessionLocal() as s:
+                servicio.marcar_fallida(s, creada.importacion.id, e.codigo)
         return 1
 
     print(_resumen(imp))
