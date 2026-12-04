@@ -103,7 +103,7 @@ espera 1 "IMILE en impacto" "IMILE" -- corre
 # C6 Preguntas
 copia c6a; mut borrar $L/preguntas/gerencia.md "**Propuesta por defecto:**"
 espera 1 "pregunta sin propuesta por defecto" "Propuesta" -- corre
-copia c6b; mut cambiar_todo $L/preguntas/gerencia.md "Habilitación" "Permiso"
+copia c6b; mut cambiar_todo $L/preguntas/gerencia.md "Habilitación" "Permiso"; mut cambiar_todo $L/preguntas/gerencia.md "habilitación" "permiso"
 espera 1 "GL-01 sin habilitación" "GL-01" -- corre
 
 # C7 Textos
