@@ -6,6 +6,9 @@ La sesión trae el contexto RLS (`app.set_contexto`); sin contexto interno el en
 
 Orden (RESEARCH, Patrón 4):
 1. `bulto_id` → EventoPorBultoNoSoportado (D-06); sin `envio_id` ni `envio_nuevo` → PayloadInvalido.
+   CORRECCION (D-09, D-10): exige `actor_id` (CorreccionInvalida; la auditoría necesita quién) y rol interno
+   coordinador o superadministrador (CorreccionSinPermiso, 403) ANTES de la idempotencia: sin rol, reenviar
+   la corrección de otro es 403 y no duplicado. `corrige_evento_id` ya llega normalizado por `EventoNuevo`.
 2. Idempotencia temprana (D-11): si el id ya existe, duplicado o EventoIdReutilizado ANTES de crear o validar
    nada, así un reenvío nunca crea un envío ni falla como transición inválida.
 3. En un SAVEPOINT (cualquier error lo revierte: no queda envío, bulto, referencia ni evento; D-05):
@@ -13,11 +16,9 @@ Orden (RESEARCH, Patrón 4):
    `FOR UPDATE` del envío (D-04), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
    `aplicar`, INSERT del evento y UPDATE de la proyección del envío y de todos sus bultos (D-06),
    anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
-   CORRECCION (D-09, D-10): `corrige_evento_id` se toma de la columna o del payload (deben coincidir) antes de
-   la idempotencia; tras ella, rol interno coordinador o superadministrador (CorreccionSinPermiso, 403, sin
-   escribir nada); en el savepoint, payload validado (`leer_correccion`), el evento corregido debe ser del
-   mismo envío (CorreccionInvalida) y una fila en `app.auditoria` con la proyección antes y después y el
-   motivo.
+   CORRECCION: payload validado (`leer_correccion`), el evento corregido debe ser del mismo envío
+   (CorreccionInvalida) y una fila en `app.auditoria` con el actor, la proyección antes y después, el motivo
+   y el enlace al evento (`evento_id` y `corrige_evento_id` en `valor_nuevo`).
 4. Carreras: si el id aparece con el envío bloqueado o el INSERT choca con la PK de eventos, el savepoint se
    revierte (no queda el envío recién creado) y se resuelve como en el paso 2; si el id no es visible (otra
    cuenta), EventoIdReutilizado. Si al crear el envío una referencia o un bulto ya es de otro envío de la
@@ -100,13 +101,13 @@ def registrar_evento(
     if ev.envio_id is None and envio_nuevo is None:
         raise PayloadInvalido("El evento necesita envio_id o los datos del envío nuevo")
     if ev.tipo is TipoEvento.CORRECCION:
-        ev = _con_corrige_evento_id(ev)
+        if ev.actor_id is None:
+            raise CorreccionInvalida("La corrección exige actor_id (quien la registra)")
+        _exigir_rol_correccion(s)
 
     existente = _evento_existente(s, ev.id)
     if existente is not None:
         return _duplicado(s, existente, ev, envio_nuevo)
-    if ev.tipo is TipoEvento.CORRECCION:
-        _exigir_rol_correccion(s)
 
     try:
         return _registrar(s, ev, envio_nuevo)
@@ -186,23 +187,6 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
 # --- CORRECCION (D-09, D-10) -----------------------------------------------------------------------
 
 
-def _con_corrige_evento_id(ev: EventoNuevo) -> EventoNuevo:
-    """`corrige_evento_id` puede llegar en la columna o en el payload; si vienen ambos deben coincidir.
-
-    Se normaliza antes de la idempotencia para que la columna guardada y la del reenvío se comparen igual.
-    """
-    valor = ev.payload.get("corrige_evento_id")
-    if valor is None:
-        return ev
-    try:
-        en_payload = uuid.UUID(str(valor))
-    except ValueError:
-        raise CorreccionInvalida("corrige_evento_id no es un UUID válido") from None
-    if ev.corrige_evento_id not in (None, en_payload):
-        raise CorreccionInvalida("corrige_evento_id del evento y del payload no coinciden")
-    return ev.model_copy(update={"corrige_evento_id": en_payload})
-
-
 def _exigir_rol_correccion(s: Session) -> None:
     """D-10: solo usuarios internos coordinador o superadministrador (A4: «admin» = superadministrador)."""
     permitido: bool = s.execute(
@@ -225,24 +209,26 @@ def _exigir_evento_del_envio(s: Session, evento_id: uuid.UUID, envio_id: uuid.UU
         raise CorreccionInvalida(f"corrige_evento_id {evento_id} no es un evento de este envío")
 
 
-def _proyeccion_json(p: Proyeccion) -> str:
-    return json.dumps(
-        {
-            "estado": p.estado.value if p.estado is not None else None,
-            "custodia_tipo": p.custodia_tipo.value,
-            "custodia_id": p.custodia_id,
-            "estado_recaudo": p.estado_recaudo.value,
-            "estado_facturacion": p.estado_facturacion.value,
-            "marcas": sorted(p.marcas),
-        },
-        default=str,
-    )
+def _proyeccion_dict(p: Proyeccion) -> dict[str, Any]:
+    return {
+        "estado": p.estado.value if p.estado is not None else None,
+        "custodia_tipo": p.custodia_tipo.value,
+        "custodia_id": p.custodia_id,
+        "estado_recaudo": p.estado_recaudo.value,
+        "estado_facturacion": p.estado_facturacion.value,
+        "marcas": sorted(p.marcas),
+    }
 
 
 def _auditar_correccion(
     s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, nueva: Proyeccion, motivo: str
 ) -> None:
-    """D-09: rastro con la proyección antes y después, en la misma transacción del evento."""
+    """D-09: rastro con la proyección antes y después, en la misma transacción del evento.
+
+    `valor_nuevo` lleva además el id de la CORRECCION y el del evento corregido, para enlazar la fila con el
+    evento (la tabla no tiene otra columna para eso). `actor_id` no es None: registrar_evento lo exige.
+    """
+    despues = {**_proyeccion_dict(nueva), "evento_id": ev.id, "corrige_evento_id": ev.corrige_evento_id}
     s.execute(
         text(
             "insert into app.auditoria"
@@ -253,8 +239,8 @@ def _auditar_correccion(
         {
             "actor": ev.actor_id,
             "envio": envio.id,
-            "antes": _proyeccion_json(envio.proyeccion),
-            "despues": _proyeccion_json(nueva),
+            "antes": json.dumps(_proyeccion_dict(envio.proyeccion), default=str),
+            "despues": json.dumps(despues, default=str),
             "motivo": motivo,
         },
     )

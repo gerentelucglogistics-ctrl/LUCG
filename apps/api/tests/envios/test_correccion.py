@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.envios.errores import CorreccionInvalida, CorreccionSinPermiso
+from app.modules.envios.errores import CorreccionInvalida, CorreccionSinPermiso, PayloadInvalido
 from app.modules.envios.esquemas import EventoRegistrado
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
@@ -181,12 +181,10 @@ def test_correccion_corrige_evento_id_mal_formado_en_payload(sesion_lucg: Sessio
 def test_correccion_auditoria_en_la_misma_transaccion(sesion_lucg: Session) -> None:
     envio_id, _ = _entregado(sesion_lucg)
     actor = uuid.uuid4()
-    registrar_evento(
-        sesion_lucg,
-        _correccion(
-            envio_id, {"estado_destino": "RECIBIDO_BODEGA", "motivo": f"  {MOTIVO} "}, actor_id=actor
-        ),
+    ev = _correccion(
+        envio_id, {"estado_destino": "RECIBIDO_BODEGA", "motivo": f"  {MOTIVO} "}, actor_id=actor
     )
+    registrar_evento(sesion_lucg, ev)
     filas = _auditoria(sesion_lucg, envio_id)
     assert len(filas) == 1
     a = filas[0]
@@ -205,7 +203,12 @@ def test_correccion_auditoria_en_la_misma_transaccion(sesion_lucg: Session) -> N
         "estado_facturacion": "FACTURABLE",
         "marcas": [],
     }
-    assert a["valor_nuevo"] == {**a["valor_anterior"], "estado": "RECIBIDO_BODEGA"}
+    assert a["valor_nuevo"] == {
+        **a["valor_anterior"],
+        "estado": "RECIBIDO_BODEGA",
+        "evento_id": str(ev.id),
+        "corrige_evento_id": None,
+    }
 
 
 def test_correccion_idempotente_sin_segunda_auditoria(sesion_lucg: Session) -> None:
@@ -249,3 +252,55 @@ def test_correccion_rol_sin_permiso_no_inserta(sesion_lucg: Session, org_tipo: s
     fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
     assert _conteo(sesion_lucg, envio_id) == antes
     assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "ENTREGADO"
+
+
+def test_correccion_reenviada_sin_rol_es_403_no_duplicado(sesion_lucg: Session) -> None:
+    """El rol se exige antes de la idempotencia: reenviar la corrección de otro no la da por registrada."""
+    envio_id, _ = _entregado(sesion_lucg)
+    ev = _correccion(envio_id)
+    registrar_evento(sesion_lucg, ev)
+    fijar_contexto(sesion_lucg, "lucg", None, ["repartidor"])
+    try:
+        with pytest.raises(CorreccionSinPermiso):
+            registrar_evento(sesion_lucg, ev)
+    finally:
+        fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+
+
+# --- actor y evento corregido (code-review ola 5) --------------------------------------------------
+
+
+def test_correccion_sin_actor_id_no_inserta(sesion_lucg: Session) -> None:
+    """La auditoría exige actor: una CORRECCION sin actor_id es inválida y no deja rastro."""
+    envio_id, _ = _entregado(sesion_lucg)
+    antes = _conteo(sesion_lucg, envio_id)
+    with pytest.raises(CorreccionInvalida):
+        registrar_evento(sesion_lucg, _correccion(envio_id, actor_id=None))
+    assert _conteo(sesion_lucg, envio_id) == antes
+    assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "ENTREGADO"
+
+
+@pytest.mark.parametrize("en_payload", [False, True])
+def test_corrige_evento_id_fuera_de_correccion_se_rechaza(sesion_lucg: Session, en_payload: bool) -> None:
+    """Solo una CORRECCION apunta a otro evento; en cualquier otro tipo es PAYLOAD_INVALIDO."""
+    envio_id, _ = _entregado(sesion_lucg)
+    _, otra_entrega = _entregado(sesion_lucg)
+    corrige = otra_entrega.evento_id
+    kw: dict[str, Any] = (
+        {"payload": {"corrige_evento_id": str(corrige)}} if en_payload else {"corrige_evento_id": corrige}
+    )
+    antes = _conteo(sesion_lucg, envio_id)
+    with pytest.raises(PayloadInvalido):
+        registrar_evento(
+            sesion_lucg,
+            nuevo_evento(TipoEvento.SINIESTRO, USUARIO, envio_id=envio_id, actor_id=uuid.uuid4(), **kw),
+        )
+    assert _conteo(sesion_lucg, envio_id) == antes
+
+
+def test_correccion_auditoria_enlaza_el_evento(sesion_lucg: Session) -> None:
+    envio_id, entrega = _entregado(sesion_lucg)
+    ev = _correccion(envio_id, corrige_evento_id=entrega.evento_id)
+    registrar_evento(sesion_lucg, ev)
+    nuevo = _auditoria(sesion_lucg, envio_id)[0]["valor_nuevo"]
+    assert (nuevo["evento_id"], nuevo["corrige_evento_id"]) == (str(ev.id), str(entrega.evento_id))

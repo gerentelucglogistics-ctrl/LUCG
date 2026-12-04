@@ -8,10 +8,11 @@ import uuid
 from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Self
 
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
+from app.modules.envios.errores import CorreccionInvalida, PayloadInvalido
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 
 MAX_PAYLOAD_BYTES = 8192
@@ -63,6 +64,35 @@ class EventoNuevo(BaseModel):
         if len(serializar_json(v).encode()) > MAX_PAYLOAD_BYTES:
             raise ValueError(f"El payload supera {MAX_PAYLOAD_BYTES} bytes")
         return v
+
+    @model_validator(mode="after")
+    def _corrige_evento_id(self) -> Self:
+        """`corrige_evento_id` (D-09) se normaliza aquí una vez: llega en la columna o en el payload.
+
+        - Fuera de una CORRECCION no se admite en ninguno de los dos: PayloadInvalido (422). Así nunca se
+          guarda un enlace sin verificar a un evento de otro envío.
+        - En una CORRECCION es opcional; el del payload se pliega a la columna y, si vienen ambos, deben
+          coincidir (CorreccionInvalida, 422). Al normalizar al construir, un reenvío con el id solo en el
+          payload compara igual en la idempotencia.
+
+        Se lanzan los errores de dominio (no ValueError) para conservar sus códigos estables; Pydantic no
+        envuelve otras excepciones y el manejador de `ErrorDominio` las convierte en problem+json.
+        """
+        if self.tipo is not TipoEvento.CORRECCION:
+            if self.corrige_evento_id is not None or "corrige_evento_id" in self.payload:
+                raise PayloadInvalido("corrige_evento_id solo se admite en una CORRECCION")
+            return self
+        valor = self.payload.get("corrige_evento_id")
+        if valor is None:
+            return self
+        try:
+            en_payload = uuid.UUID(str(valor))
+        except ValueError:
+            raise CorreccionInvalida("corrige_evento_id no es un UUID válido") from None
+        if self.corrige_evento_id not in (None, en_payload):
+            raise CorreccionInvalida("corrige_evento_id del evento y del payload no coinciden")
+        self.corrige_evento_id = en_payload
+        return self
 
 
 class DatosEnvioNuevo(BaseModel):
