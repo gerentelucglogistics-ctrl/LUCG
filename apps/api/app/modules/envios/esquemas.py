@@ -194,7 +194,8 @@ class ResolucionOut(BaseModel):
     candidatos: list[CandidatoOut]
 
 
-class BultoOut(BaseModel):
+class BultoEnvioOut(BaseModel):
+    # No «BultoOut»: ese nombre es de prueba_campo y el choque renombraría ambos esquemas en el OpenAPI.
     id: uuid.UUID
     codigo: str
     estado: EstadoOperativo
@@ -238,6 +239,6 @@ class EnvioOut(BaseModel):
     fecha_limite: HoraUTC | None
     municipio_codigo: str | None
     creado_en: HoraUTC
-    bultos: list[BultoOut]
+    bultos: list[BultoEnvioOut]
     referencias: list[ReferenciaOut]
     eventos: list[EventoOut]

@@ -229,3 +229,9 @@ def test_solo_lectura_en_openapi(client: TestClient) -> None:
     }
     assert set(rutas) == {"/api/v1/envios/resolver", "/api/v1/envios/{envio_id}"}
     assert all(set(metodos) == {"get"} for metodos in rutas.values())
+
+
+def test_openapi_sin_nombres_de_esquema_repetidos(client: TestClient) -> None:
+    # Dos modelos con el mismo nombre se publican como «app__modules__...»: el cliente TS perdería el nombre.
+    esquemas = client.get("/openapi.json").json()["components"]["schemas"]
+    assert not [nombre for nombre in esquemas if "__" in nombre]
