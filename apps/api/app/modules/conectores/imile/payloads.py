@@ -34,7 +34,6 @@ evento tienen otro sentido (este último participa en la idempotencia).
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import ValidationError
@@ -74,10 +73,6 @@ class FilaArmada:
     envio: DatosEnvioNuevo
 
 
-def _utc_iso(hora: datetime | None) -> str | None:
-    return None if hora is None else hora.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _da(valor: object) -> tuple[str | None, str | None]:
     """DA crudo (tal cual, para ver variantes) y normalizado; vacío → (None, None)."""
     if valor is None:
@@ -102,6 +97,7 @@ def _llegada(v: Mapping[str, Any]) -> dict[str, Any]:
 def _entrega(v: Mapping[str, Any], cat: n.Catalogos) -> dict[str, Any]:
     da, da_normalizado = _da(v.get(c.EN_DA))
     relacion = n.texto_opcional(v.get(c.EN_RELACION))
+    sin_conexion = n.hora_opcional(v.get(c.EN_SIN_CONEXION))
     return {
         "pedido": n.texto_opcional(v.get(c.EN_PEDIDO)),
         "da": da,
@@ -114,7 +110,7 @@ def _entrega(v: Mapping[str, Any], cat: n.Catalogos) -> dict[str, Any]:
         "coordenadas_foto": n.coordenadas(v.get(c.EN_COORD_FOTO)),
         "origen_datos": n.texto_opcional(v.get(c.EN_ORIGEN_DATOS)),
         "dispositivo": n.texto_opcional(v.get(c.EN_DISPOSITIVO)),
-        "entrega_sin_conexion": _utc_iso(n.hora_opcional(v.get(c.EN_SIN_CONEXION))),
+        "entrega_sin_conexion": None if sin_conexion is None else n.utc_iso(sin_conexion),
         "pod_origen": n.texto_opcional(v.get(c.EN_POD_ORIGEN)),
     }
 

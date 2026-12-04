@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.errores import EnvioNoEncontrado
-from app.modules.envios.esquemas import CLAVE_ORIGEN, CLAVE_SERVIDOR
+from app.modules.envios.esquemas import CLAVES_METADATOS
 
 # Lista explícita de columnas. Sin `coordenadas`: el `point` crudo no se expone (T-01.1-31).
 # Eventos en el orden de la derivación (hora_servidor, id) (D-03).
@@ -40,7 +40,7 @@ _DETALLE = text(
 # Vista para usuarios de cuenta (aliados, clientes): sin identificadores internos de LUCG (quién operó,
 # con qué dispositivo, en qué ubicación, qué repartidor custodia) ni lo que agrega el servidor al payload.
 _EVENTO_INTERNO = ("actor_id", "ubicacion_id", "dispositivo_id")
-_PAYLOAD_INTERNO = (CLAVE_SERVIDOR, CLAVE_ORIGEN, "custodia_id")
+_PAYLOAD_INTERNO = (*CLAVES_METADATOS, "custodia_id")
 
 
 def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:

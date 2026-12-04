@@ -51,7 +51,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import RowMapping, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -74,8 +74,8 @@ from app.modules.envios.errores import (
     ReglasContratoInvalidas,
 )
 from app.modules.envios.esquemas import (
-    CLAVE_ORIGEN,
     CLAVE_SERVIDOR,
+    CLAVES_METADATOS,
     DatosEnvioNuevo,
     EventoNuevo,
     EventoRegistrado,
@@ -151,12 +151,9 @@ def _restriccion(e: IntegrityError) -> str | None:
 def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None) -> EventoRegistrado:
     """Paso 3: todo en un SAVEPOINT; cualquier excepción (incluida _YaRegistrado) lo revierte (D-05)."""
     with s.begin_nested():
-        envio_id: uuid.UUID | None
-        envio_creado = False
-        if envio_nuevo is not None:
-            envio_id, envio_creado = _resolver_o_crear(s, ev, envio_nuevo)
-        else:
-            envio_id = ev.envio_id
+        envio_id, envio_creado = (
+            _resolver_o_crear(s, ev, envio_nuevo) if envio_nuevo is not None else (ev.envio_id, False)
+        )
         assert envio_id is not None  # garantizado por la validación de registrar_evento
         envio = _bloquear(s, envio_id)
         if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
@@ -351,13 +348,12 @@ def _diferencias(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | No
     claves = s.execute(
         text(
             "select coalesce(a.key, b.key) from jsonb_each("
-            "(select payload - :servidor - :origen from app.eventos where id = :id)) a"
-            " full join jsonb_each(cast(:p as jsonb) - :origen) b on a.key = b.key"
+            "(select payload - cast(:meta as text[]) from app.eventos where id = :id)) a"
+            " full join jsonb_each(cast(:p as jsonb) - cast(:meta as text[])) b on a.key = b.key"
             " where a.value is distinct from b.value"
         ),
         {
-            "servidor": CLAVE_SERVIDOR,
-            "origen": CLAVE_ORIGEN,
+            "meta": list(CLAVES_METADATOS),
             "p": serializar_json(ev.payload),
             "id": ev.id,
         },
@@ -383,7 +379,6 @@ def _duplicado(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | None
         envio_id=fila["envio_id"],
         hora_servidor=fila["hora_servidor"],
         duplicado=True,
-        envio_creado=False,
         conflicto=servidor.get("conflicto"),
         estado_operativo=EstadoOperativo(envio["estado"]),
         marcas=sorted(envio["marcas"]),
@@ -493,17 +488,27 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
 # --- reglas del contrato ---------------------------------------------------------------------------
 
 
+def contrato_vigente(s: Session, cuenta_id: uuid.UUID) -> RowMapping | None:
+    """Contrato de la cuenta vigente en la fecha de Bogotá (el más reciente); None si no hay."""
+    return (
+        s.execute(
+            text(
+                "select * from app.contratos where cuenta_id = :c"
+                " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
+                " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date)"
+                " order by vigente_desde desc limit 1"
+            ),
+            {"c": cuenta_id},
+        )
+        .mappings()
+        .one_or_none()
+    )
+
+
 def _reglas_vigentes(s: Session, cuenta_id: uuid.UUID) -> Mapping[str, Any]:
     """Reglas del contrato vigente en la fecha de Bogotá; sin contrato, {} (defaults del dominio)."""
-    reglas = s.execute(
-        text(
-            "select reglas from app.contratos where cuenta_id = :c"
-            " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
-            " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date)"
-            " order by vigente_desde desc limit 1"
-        ),
-        {"c": cuenta_id},
-    ).scalar_one_or_none()
+    contrato = contrato_vigente(s, cuenta_id)
+    reglas = None if contrato is None else contrato["reglas"]
     if reglas is None:
         return {}
     if not isinstance(reglas, Mapping):

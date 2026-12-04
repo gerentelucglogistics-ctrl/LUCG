@@ -128,6 +128,11 @@ def coordenadas(valor: object) -> list[float] | None:
     return [lat, lng]
 
 
+def utc_iso(hora: datetime) -> str:
+    """Hora en UTC como `%Y-%m-%dT%H:%M:%SZ` (sin microsegundos); forma fija de `id_evento`."""
+    return hora.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def id_evento(cuenta_id: uuid.UUID, tipo: TipoEvento, guia: str, hora_utc: datetime) -> uuid.UUID:
     """Id determinista del evento de una fila (D-11 de 1.2).
 
@@ -135,8 +140,7 @@ def id_evento(cuenta_id: uuid.UUID, tipo: TipoEvento, guia: str, hora_utc: datet
     con la guía ya normalizada y la hora sin microsegundos. Cambiar la fórmula rompe la idempotencia de
     todo lo ya importado.
     """
-    hora = hora_utc.astimezone(UTC).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return uuid.uuid5(NAMESPACE_EVENTOS_IMILE, f"{cuenta_id}|{tipo.value}|{guia}|{hora}")
+    return uuid.uuid5(NAMESPACE_EVENTOS_IMILE, f"{cuenta_id}|{tipo.value}|{guia}|{utc_iso(hora_utc)}")
 
 
 @dataclass(frozen=True)

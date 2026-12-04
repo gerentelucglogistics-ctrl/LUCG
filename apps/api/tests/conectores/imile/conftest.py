@@ -5,6 +5,7 @@ terminan en rollback; las que confirman de verdad (worker, CLI, API real) usan c
 `app.eventos` no admite DELETE y lo confirmado se queda en la base local.
 """
 
+import os
 import uuid
 from collections.abc import Iterator
 from io import BytesIO
@@ -14,6 +15,7 @@ from typing import Any
 import httpx
 import pytest
 from openpyxl import Workbook
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
 from tests.envios.conftest import crear_contrato, crear_cuenta
@@ -45,6 +47,23 @@ def cuenta_imile(sesion_lucg: Session) -> uuid.UUID:
     """Cuenta ALIADO nueva con contrato vigente (plazo de 2 días con corte a fin de día)."""
     cuenta = crear_cuenta(sesion_lucg, f"IMILE prueba {uuid.uuid4().hex[:8]}")
     crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 2, "plazo_corte": "fin_de_dia"})
+    return cuenta
+
+
+@pytest.fixture(scope="module")
+def engine_admin() -> Iterator[Engine]:
+    engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def cuenta_confirmada(engine_admin: Engine) -> uuid.UUID:
+    """Cuenta ALIADO con contrato vigente, confirmada de verdad (el worker y el CLI abren otra conexión)."""
+    with Session(engine_admin) as s:
+        cuenta = crear_cuenta(s, f"IMILE confirmada {uuid.uuid4().hex[:8]}")
+        crear_contrato(s, cuenta, {"plazo_dias": 2, "plazo_corte": "fin_de_dia"})
+        s.commit()
     return cuenta
 
 

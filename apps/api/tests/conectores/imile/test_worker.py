@@ -4,16 +4,14 @@ Las pruebas con el worker real confirman datos de verdad (app.eventos no admite 
 únicas.
 """
 
-import os
 import uuid
-from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from procrastinate import JobContext
 from procrastinate.jobs import Job
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -29,26 +27,8 @@ from app.modules.conectores.imile.errores import (
     StorageNoDisponible,
 )
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
-from tests.envios.conftest import crear_contrato, crear_cuenta
 
 # --- con base y worker reales -------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def engine_admin() -> Iterator[Engine]:
-    engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def cuenta_confirmada(engine_admin: Engine) -> uuid.UUID:
-    """Cuenta ALIADO con contrato vigente, confirmada de verdad (el worker la ve desde otra conexión)."""
-    with Session(engine_admin) as s:
-        cuenta = crear_cuenta(s, f"IMILE worker {uuid.uuid4().hex[:8]}")
-        crear_contrato(s, cuenta, {"plazo_dias": 2, "plazo_corte": "fin_de_dia"})
-        s.commit()
-    return cuenta
 
 
 def _libro_llegada_unico(n: int) -> bytes:

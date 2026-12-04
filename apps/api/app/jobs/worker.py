@@ -4,10 +4,9 @@ import procrastinate
 from procrastinate.exceptions import AlreadyEnqueued
 from procrastinate.jobs import Job
 from procrastinate.retry import RetryDecision
-from sqlalchemy.exc import DBAPIError, OperationalError
 
 from app.core.config import get_settings
-from app.core.db import SessionLocal
+from app.core.db import SessionLocal, conexion_caida
 from app.core.errors import ErrorDominio
 from app.core.observabilidad import iniciar_sentry
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
@@ -47,13 +46,11 @@ _ESPERA_REINTENTO_S = 10
 
 def es_reintentable(e: BaseException) -> bool:
     """Fallo pasajero de infraestructura: Storage caído o sin configurar, base caída o conexión perdida."""
-    if isinstance(e, StorageNoDisponible | StorageNoConfigurado | OperationalError):
-        return True
-    return isinstance(e, DBAPIError) and e.connection_invalidated
+    return isinstance(e, StorageNoDisponible | StorageNoConfigurado) or conexion_caida(e)
 
 
 class _ReintentoImportacion(procrastinate.RetryStrategy):
-    """RetryStrategy que además exige `es_reintentable` (DBAPIError solo con la conexión invalidada).
+    """RetryStrategy filtrada solo por `es_reintentable` (sin `retry_exceptions`: None reintenta todo).
 
     `max_attempts` de procrastinate cuenta reintentos, no ejecuciones: MAX_INTENTOS_IMPORTACION - 1.
     """
@@ -74,7 +71,6 @@ def _codigo(e: BaseException) -> str:
     retry=_ReintentoImportacion(
         max_attempts=MAX_INTENTOS_IMPORTACION - 1,
         wait=_ESPERA_REINTENTO_S,
-        retry_exceptions={OperationalError, DBAPIError, StorageNoDisponible, StorageNoConfigurado},
     ),
 )
 def procesar_importacion_imile(context: procrastinate.JobContext, importacion_id: str) -> None:

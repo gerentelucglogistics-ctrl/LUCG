@@ -3,38 +3,17 @@
 Las pruebas que importan de verdad confirman datos (app.eventos no admite DELETE): cuentas y guías únicas.
 """
 
-import os
 import uuid
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile import cli, lectura, servicio
 from app.modules.conectores.imile.columnas import LL_GUIA, LL_HORA
 from app.modules.conectores.imile.esquemas import ConteosOut, ImportacionOut
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
-from tests.envios.conftest import crear_contrato, crear_cuenta
-
-
-@pytest.fixture(scope="module")
-def engine_admin() -> Iterator[Engine]:
-    engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def cuenta_confirmada(engine_admin: Engine) -> uuid.UUID:
-    """Cuenta ALIADO con contrato vigente, confirmada de verdad (el CLI abre su propia sesión)."""
-    with Session(engine_admin) as s:
-        cuenta = crear_cuenta(s, f"IMILE cli {uuid.uuid4().hex[:8]}")
-        crear_contrato(s, cuenta, {"plazo_dias": 2, "plazo_corte": "fin_de_dia"})
-        s.commit()
-    return cuenta
 
 
 def _filas_llegada_unicas(n: int) -> tuple[list[str], list[dict[str, Any]]]:

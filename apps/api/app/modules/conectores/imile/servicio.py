@@ -21,18 +21,18 @@ import uuid
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
 
 import sentry_sdk
 from sqlalchemy import RowMapping, text
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.core.db import conexion_caida, fijar_contexto
 from app.core.errors import ErrorDominio
 from app.core.idempotency import ejecutar_idempotente
 from app.modules.conectores.imile import lectura, payloads, storage
-from app.modules.conectores.imile.columnas import MAX_BYTES, TipoArchivo
+from app.modules.conectores.imile.columnas import TipoArchivo
 from app.modules.conectores.imile.errores import (
     ArchivoDemasiadoGrande,
     ArchivoInvalido,
@@ -55,10 +55,8 @@ from app.modules.conectores.imile.normalizacion import Catalogos, clave_catalogo
 from app.modules.envios.errores import EventoIdReutilizado
 from app.modules.envios.esquemas import EventoRegistrado
 from app.modules.envios.estados import MARCA_FUERA_COBERTURA, MARCA_SIN_LLEGADA
-from app.modules.envios.servicio import registrar_evento
+from app.modules.envios.servicio import contrato_vigente, registrar_evento
 
-# Contexto del worker y del CLI: interno, sin cuenta; registrar_evento solo pide roles para CORRECCION.
-_CONTEXTO_SISTEMA = ("lucg", None, ["sistema"])
 _CONTEOS = tuple(ConteosOut.model_fields)
 _TERMINALES = frozenset({"COMPLETADA", "COMPLETADA_CON_ERRORES", "FALLIDA"})
 
@@ -71,31 +69,12 @@ class ImportacionCreada:
     encolar: bool
 
 
-def _fijar_contexto(s: Session, principal: Principal | None) -> None:
-    """Contexto RLS de la transacción en curso: el del principal o, sin principal, el de sistema."""
-    if principal is None:
-        tipo, org, roles = _CONTEXTO_SISTEMA
-    else:
-        tipo, org, roles = principal.org_tipo, principal.org_id, principal.roles
-    s.execute(
-        text("select app.set_contexto(:t, cast(:o as uuid), :r)"), {"t": tipo, "o": org, "r": list(roles)}
-    )
-
-
 def _exigir_contrato(s: Session, cuenta_id: uuid.UUID) -> None:
     """Contrato vigente en la fecha de Bogotá (mismo criterio que registrar_evento); si no, CuentaSinContrato.
 
     No depende del nombre de la cuenta (D-07 de 0.4).
     """
-    vigente = s.execute(
-        text(
-            "select exists (select 1 from app.contratos where cuenta_id = :c"
-            " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
-            " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date))"
-        ),
-        {"c": cuenta_id},
-    ).scalar_one()
-    if not vigente:
+    if contrato_vigente(s, cuenta_id) is None:
         raise CuentaSinContrato()
 
 
@@ -132,14 +111,12 @@ def crear_importacion(
     El tipo se detecta antes de subir nada (422 sin tocar Storage ni la base). Con `clave`, reenviar el mismo
     archivo a la misma cuenta devuelve la misma importación; otro archivo con la misma clave es 422.
     """
-    if len(datos) > MAX_BYTES:
-        raise ArchivoDemasiadoGrande(MAX_BYTES)
-    tipo = lectura.tipo_de(datos)
-    _fijar_contexto(s, principal)
+    tipo = lectura.tipo_de(datos)  # también rechaza el archivo demasiado grande
+    fijar_contexto(s, principal)
     _exigir_contrato(s, cuenta_id)
     sha256 = hashlib.sha256(datos).hexdigest()
 
-    def ejecutar() -> dict[str, Any]:
+    def insertar() -> ImportacionOut:
         ruta = storage.ruta_original(sha256, datetime.now(UTC))
         storage.subir(ruta, datos)
         fila = (
@@ -162,21 +139,21 @@ def crear_importacion(
             .mappings()
             .one()
         )
-        return _importacion_out(fila).model_dump(mode="json")
+        return _importacion_out(fila)
 
     if clave is None:
-        respuesta = ejecutar()
+        importacion = insertar()
     else:
         respuesta = ejecutar_idempotente(
             s,
             ambito="importaciones-imile",
             clave=clave,
             cuerpo={"sha256": sha256, "cuenta_id": str(cuenta_id), "tipo": tipo.value},
-            ejecutar=ejecutar,
+            ejecutar=lambda: insertar().model_dump(mode="json"),
         )
-    # Estado actual (no el guardado en la respuesta idempotente): un reenvío de algo ya procesado no se
-    # encola otra vez, y uno que quedó PENDIENTE (caída entre el commit y el encolado) sí.
-    importacion = _importacion_out(_leer_importacion(s, uuid.UUID(str(respuesta["id"]))))
+        # Estado actual (no el guardado en la respuesta idempotente): un reenvío de algo ya procesado no
+        # se encola otra vez, y uno que quedó PENDIENTE (caída entre el commit y el encolado) sí.
+        importacion = _importacion_out(_leer_importacion(s, uuid.UUID(str(respuesta["id"]))))
     s.commit()
     return ImportacionCreada(importacion=importacion, encolar=importacion.estado == "PENDIENTE")
 
@@ -214,7 +191,7 @@ def marcar_fallida(s: Session, importacion_id: uuid.UUID, error: str) -> None:
 
     El no-op evita que un job huérfano (plan 06) falle en bucle.
     """
-    _fijar_contexto(s, None)
+    fijar_contexto(s, None)
     s.execute(
         text(
             "update app.importaciones set estado = 'FALLIDA', error = :e, terminado_en = now() where id = :id"
@@ -299,9 +276,15 @@ def _envio_del_evento(s: Session, evento_id: uuid.UUID) -> uuid.UUID | None:
     return None if envio is None else uuid.UUID(str(envio))
 
 
+def _reiniciar_transaccion(s: Session) -> None:
+    """Descarta lo hecho por la fila y vuelve a fijar el contexto de sistema (es local a la transacción)."""
+    s.rollback()
+    fijar_contexto(s, None)
+
+
 def _procesar_fila(s: Session, ctx: _Contexto, fila: FilaLeida) -> None:
     """Una fila en su propia transacción: evento y fila del reporte se confirman juntos o ninguno."""
-    _fijar_contexto(s, None)
+    fijar_contexto(s, None)
     try:
         armada = payloads.armar(
             ctx.tipo, fila, cuenta_id=ctx.cuenta_id, origen=ctx.origen, catalogos=ctx.catalogos
@@ -324,8 +307,7 @@ def _procesar_fila(s: Session, ctx: _Contexto, fila: FilaLeida) -> None:
         )
     except EventoIdReutilizado as e:
         # D-11: mismo id con otro contenido; gana la primera versión y la fila lo reporta sin valores.
-        s.rollback()
-        _fijar_contexto(s, None)
+        _reiniciar_transaccion(s)
         _insertar_fila(
             s,
             ctx,
@@ -337,11 +319,10 @@ def _procesar_fila(s: Session, ctx: _Contexto, fila: FilaLeida) -> None:
             envio_id=_envio_del_evento(s, armada.evento.id),
         )
     except ErrorDominio as e:
-        s.rollback()
-        _fijar_contexto(s, None)
+        _reiniciar_transaccion(s)
         _insertar_fila(s, ctx, fila.numero, "error", guia=armada.guia, motivo=e.codigo)
     except DBAPIError as e:
-        if isinstance(e, OperationalError) or e.connection_invalidated:
+        if conexion_caida(e):
             # La base se cayó: se propaga para que el job reintente; la fila no se escribe (Pitfall 7).
             with suppress(DBAPIError):
                 s.rollback()
@@ -354,8 +335,7 @@ def _procesar_fila(s: Session, ctx: _Contexto, fila: FilaLeida) -> None:
 
 def _inesperado(s: Session, ctx: _Contexto, fila: int, guia: str, e: Exception) -> None:
     """Fila en error ERROR_INESPERADO y aviso a Sentry solo con metadatos (sin frames ni valores)."""
-    s.rollback()
-    _fijar_contexto(s, None)
+    _reiniciar_transaccion(s)
     _insertar_fila(s, ctx, fila, "error", guia=guia, motivo="ERROR_INESPERADO")
     sentry_sdk.capture_message(
         f"importación IMILE: fila con error inesperado ({type(e).__name__})",
@@ -366,7 +346,7 @@ def _inesperado(s: Session, ctx: _Contexto, fila: int, guia: str, e: Exception) 
 
 def _cerrar(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
     """Contadores = agregado de importacion_filas; estado final según haya errores; hace commit."""
-    _fijar_contexto(s, None)
+    fijar_contexto(s, None)
     fila = (
         s.execute(
             text(
@@ -399,7 +379,7 @@ def _cerrar(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
 
 
 def _releer(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
-    _fijar_contexto(s, None)
+    fijar_contexto(s, None)
     imp = _importacion_out(_leer_importacion(s, importacion_id))
     s.commit()
     return imp
@@ -436,7 +416,7 @@ def procesar_importacion(s: Session, importacion_id: uuid.UUID) -> ImportacionOu
     Una importación ya terminada se devuelve sin tocar. Las filas ya escritas en importacion_filas
     (unique (importacion_id, fila)) se saltan, así que reanudar tras una caída no duplica nada.
     """
-    _fijar_contexto(s, None)
+    fijar_contexto(s, None)
     imp = _leer_importacion(s, importacion_id, bloquear=True)
     if imp["estado"] in _TERMINALES:
         s.rollback()
@@ -454,7 +434,7 @@ def procesar_importacion(s: Session, importacion_id: uuid.UUID) -> ImportacionOu
     if filas is None:
         return _releer(s, importacion_id)
 
-    _fijar_contexto(s, None)
+    fijar_contexto(s, None)
     ctx = _Contexto(
         importacion_id=importacion_id,
         cuenta_id=uuid.UUID(str(imp["cuenta_id"])),

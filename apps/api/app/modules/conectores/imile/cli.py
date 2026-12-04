@@ -29,13 +29,8 @@ def _aviso(mensaje: str) -> None:
 
 
 def _resumen(imp: ImportacionOut) -> str:
-    c = imp.conteos
-    return (
-        f"importación {imp.id}: {imp.estado} total={imp.filas_total or 0}"
-        f" creadas={c.creadas} aplicadas={c.aplicadas} repetidas={c.repetidas}"
-        f" conflictos={c.conflictos} errores={c.errores}"
-        f" sin_llegada_registrada={c.sin_llegada_registrada} fuera_cobertura={c.fuera_cobertura}"
-    )
+    conteos = " ".join(f"{k}={v}" for k, v in imp.conteos.model_dump().items())
+    return f"importación {imp.id}: {imp.estado} total={imp.filas_total or 0} {conteos}"
 
 
 def main(argv: list[str] | None = None) -> int:

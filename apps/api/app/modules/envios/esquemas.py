@@ -36,6 +36,8 @@ CLAVE_SERVIDOR = "_servidor"
 # Clave del payload con la trazabilidad del origen (archivo, fila); no participa en la idempotencia
 # (D-12 de 1.2).
 CLAVE_ORIGEN = "_origen"
+# Claves de metadatos del payload: no son contenido del evento (idempotencia, lectura pública).
+CLAVES_METADATOS = (CLAVE_SERVIDOR, CLAVE_ORIGEN)
 # Longitud máxima de una referencia o código de bulto; el resolvedor usa la misma (D-08).
 MAX_REFERENCIA = 100
 
