@@ -1,0 +1,433 @@
+"""registrar_evento: único escritor de eventos y de la proyección (regla 3; D-01, D-03..D-07, D-11, D-12).
+
+Contrato de transacción: todo ocurre dentro de la transacción de la sesión recibida; no hace commit propio.
+La sesión trae el contexto RLS (`app.set_contexto`); sin contexto interno el envío no es visible para
+`FOR UPDATE` y el resultado es EnvioNoEncontrado (404).
+
+Orden (RESEARCH, Patrón 4):
+1. `bulto_id` → EventoPorBultoNoSoportado (D-06); sin `envio_id` ni `envio_nuevo` → PayloadInvalido.
+2. Idempotencia temprana (D-11): si el id ya existe, duplicado o EventoIdReutilizado ANTES de crear o validar
+   nada, así un reenvío nunca crea un envío ni falla como transición inválida.
+3. En un SAVEPOINT (cualquier error lo revierte: no queda envío, bulto, referencia ni evento; D-05):
+   creación serializada por `pg_advisory_xact_lock` (cuenta, tipo y valor de la primera referencia), bloqueo
+   `FOR UPDATE` del envío (D-04), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
+   `aplicar`, INSERT del evento y UPDATE de la proyección del envío y de todos sus bultos (D-06),
+   anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
+
+Decisiones:
+- `hora_servidor` = greatest(clock_timestamp(), última del envío + 1 µs), calculada con el envío bloqueado:
+  estrictamente creciente por envío aunque haya varios eventos en una transacción (D-03, Pitfall 2).
+- Contrato vigente: el de la fecha de Bogotá del registro. Reglas mal tipadas (las rechaza
+  `calcular_fecha_limite` o `evento_facturable` fuera del catálogo) → ReglasContratoInvalidas (409): la
+  solicitud es válida y lo que falla es la configuración del contrato; nunca un 500.
+- `fecha_limite` se fija cuando IMILE_LLEGADA crea el envío (A6), desde `hora_dispositivo` (Scan Time) o, si
+  falta, `hora_servidor`. Ninguna condición depende del nombre de la cuenta (D-07 de 0.4).
+- Lo que agrega el servidor al payload va bajo `_servidor` y no participa en la comparación de idempotencia
+  (Pitfall 4); tampoco `hora_servidor`.
+"""
+
+import json
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.modules.envios.derivacion import (
+    EVENTO_FACTURABLE_DEFECTO,
+    EventoAplicable,
+    Proyeccion,
+    aplicar,
+    inicial,
+)
+from app.modules.envios.errores import (
+    EnvioNoEncontrado,
+    EventoIdReutilizado,
+    EventoPorBultoNoSoportado,
+    PayloadInvalido,
+    ReglasContratoInvalidas,
+)
+from app.modules.envios.esquemas import CLAVE_SERVIDOR, DatosEnvioNuevo, EventoNuevo, EventoRegistrado
+from app.modules.envios.estados import (
+    EstadoFacturacion,
+    EstadoOperativo,
+    EstadoRecaudo,
+    TipoCustodia,
+    TipoEvento,
+)
+from app.modules.envios.plazos import calcular_fecha_limite
+
+
+@dataclass(frozen=True)
+class _EnvioBloqueado:
+    id: uuid.UUID
+    cuenta_id: uuid.UUID
+    proyeccion: Proyeccion
+
+
+def registrar_evento(
+    s: Session, ev: EventoNuevo, *, envio_nuevo: DatosEnvioNuevo | None = None
+) -> EventoRegistrado:
+    """Registra un evento y actualiza la proyección del envío y sus bultos en la transacción de `s`."""
+    if ev.bulto_id is not None:
+        raise EventoPorBultoNoSoportado()
+    if ev.envio_id is None and envio_nuevo is None:
+        raise PayloadInvalido("El evento necesita envio_id o los datos del envío nuevo")
+
+    existente = _evento_existente(s, ev.id)
+    if existente is not None:
+        return _duplicado(s, existente, ev)
+
+    with s.begin_nested():
+        envio_id = _resolver_o_crear(s, ev, envio_nuevo) if envio_nuevo is not None else ev.envio_id
+        assert envio_id is not None  # garantizado por la validación de arriba
+        envio = _bloquear(s, envio_id)
+        existente = _evento_existente(s, ev.id)  # con el envío bloqueado: otra transacción pudo ganarnos
+        if existente is not None:
+            return _duplicado(s, existente, ev)
+
+        reglas = _reglas_vigentes(s, envio.cuenta_id)
+        hora = _hora_servidor(s, envio.id)
+        # CORRECCION: el rol, la validación de corrige_evento_id y la auditoría llegan en el plan 08.
+        resultado = aplicar(envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas))
+        nueva = resultado.proyeccion
+        assert nueva.estado is not None  # aplicar siempre deja un estado o lanza
+        fecha_limite = (
+            _fecha_limite(ev.hora_dispositivo or hora, reglas)
+            if envio.proyeccion.estado is None and ev.tipo is TipoEvento.IMILE_LLEGADA
+            else None
+        )
+
+        payload = dict(ev.payload)
+        if resultado.conflicto is not None:
+            payload[CLAVE_SERVIDOR] = {"conflicto": resultado.conflicto, "estado_actual": nueva.estado.value}
+        _insertar_evento(s, ev, envio, hora, payload)
+        _actualizar_proyeccion(s, envio.id, nueva, fecha_limite, ev.id)
+
+    return EventoRegistrado(
+        evento_id=ev.id,
+        envio_id=envio.id,
+        hora_servidor=hora,
+        duplicado=False,
+        conflicto=resultado.conflicto,
+        estado_operativo=nueva.estado,
+        marcas=sorted(nueva.marcas),
+    )
+
+
+# --- idempotencia (D-11) ---------------------------------------------------------------------------
+
+
+def _evento_existente(s: Session, evento_id: uuid.UUID) -> Any:
+    return (
+        s.execute(
+            text(
+                "select envio_id, bulto_id, tipo::text as tipo, actor_tipo::text as actor_tipo, actor_id,"
+                " hora_dispositivo, hora_servidor, ubicacion_id, coordenadas[0] as cx, coordenadas[1] as cy,"
+                " dispositivo_id, payload, corrige_evento_id"
+                " from app.eventos where id = :id"
+            ),
+            {"id": evento_id},
+        )
+        .mappings()
+        .one_or_none()
+    )
+
+
+def _iso(hora: datetime | None) -> str | None:
+    return hora.astimezone(UTC).isoformat() if hora is not None else None
+
+
+def _huella(contenido: Mapping[str, Any]) -> str:
+    """JSON canónico (mismo criterio que core/idempotency.py)."""
+    return json.dumps(contenido, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _contenido_guardado(fila: Any) -> dict[str, Any]:
+    coordenadas = [fila["cx"], fila["cy"]] if fila["cx"] is not None else None
+    payload = {k: v for k, v in fila["payload"].items() if k != CLAVE_SERVIDOR}
+    return {
+        "envio_id": fila["envio_id"],
+        "bulto_id": fila["bulto_id"],
+        "tipo": fila["tipo"],
+        "actor_tipo": fila["actor_tipo"],
+        "actor_id": fila["actor_id"],
+        "hora_dispositivo": _iso(fila["hora_dispositivo"]),
+        "ubicacion_id": fila["ubicacion_id"],
+        "coordenadas": coordenadas,
+        "dispositivo_id": fila["dispositivo_id"],
+        "payload": payload,
+        "corrige_evento_id": fila["corrige_evento_id"],
+    }
+
+
+def _contenido_entrada(ev: EventoNuevo, envio_guardado: uuid.UUID) -> dict[str, Any]:
+    # Sin envio_id (el conector reenvía con envio_nuevo) se compara contra el envío del evento guardado.
+    return {
+        "envio_id": ev.envio_id or envio_guardado,
+        "bulto_id": ev.bulto_id,
+        "tipo": ev.tipo.value,
+        "actor_tipo": ev.actor_tipo.value,
+        "actor_id": ev.actor_id,
+        "hora_dispositivo": _iso(ev.hora_dispositivo),
+        "ubicacion_id": ev.ubicacion_id,
+        "coordenadas": list(ev.coordenadas) if ev.coordenadas is not None else None,
+        "dispositivo_id": ev.dispositivo_id,
+        "payload": ev.payload,
+        "corrige_evento_id": ev.corrige_evento_id,
+    }
+
+
+def _duplicado(s: Session, fila: Any, ev: EventoNuevo) -> EventoRegistrado:
+    if _huella(_contenido_guardado(fila)) != _huella(_contenido_entrada(ev, fila["envio_id"])):
+        raise EventoIdReutilizado(ev.id)
+    envio = (
+        s.execute(
+            text("select estado_operativo::text as estado, marcas from app.envios where id = :id"),
+            {"id": fila["envio_id"]},
+        )
+        .mappings()
+        .one()
+    )
+    servidor = fila["payload"].get(CLAVE_SERVIDOR) or {}
+    return EventoRegistrado(
+        evento_id=ev.id,
+        envio_id=fila["envio_id"],
+        hora_servidor=fila["hora_servidor"],
+        duplicado=True,
+        conflicto=servidor.get("conflicto"),
+        estado_operativo=EstadoOperativo(envio["estado"]),
+        marcas=sorted(envio["marcas"]),
+    )
+
+
+# --- envío: creación y bloqueo (D-04, D-07) --------------------------------------------------------
+
+
+def _resolver_o_crear(s: Session, ev: EventoNuevo, d: DatosEnvioNuevo) -> uuid.UUID:
+    """Envío de la cuenta con la primera referencia; si no existe, lo crea con la proyección inicial."""
+    tipo, valor = d.referencias[0]
+    s.execute(
+        text("select pg_advisory_xact_lock(hashtextextended(:clave, 0))"),
+        {"clave": f"{d.cuenta_id}:{tipo}:{valor}"},
+    )
+    encontrado = s.execute(
+        text(
+            "select envio_id from app.referencias_externas where cuenta_id = :c and tipo = :t and valor = :v"
+        ),
+        {"c": d.cuenta_id, "t": tipo, "v": valor},
+    ).scalar_one_or_none()
+    if encontrado is not None:
+        envio_id = uuid.UUID(str(encontrado))
+    else:
+        envio_id = _crear_envio(s, d)
+    if ev.envio_id is not None and ev.envio_id != envio_id:
+        raise PayloadInvalido("envio_id no corresponde al envío de la referencia")
+    return envio_id
+
+
+def _crear_envio(s: Session, d: DatosEnvioNuevo) -> uuid.UUID:
+    """INSERT con la proyección por defecto (el trigger de D-02 lo exige); el primer evento la fija."""
+    envio_id = uuid.UUID(
+        str(
+            s.execute(
+                text(
+                    "insert into app.envios (cuenta_id, destinatario, direccion, municipio_codigo, servicio,"
+                    " monto_recaudo, valor_declarado, estado_recaudo)"
+                    " values (:c, cast(:dest as jsonb), :dir, :mun, :serv, :monto, :valor,"
+                    " cast(:recaudo as app.estado_recaudo)) returning id"
+                ),
+                {
+                    "c": d.cuenta_id,
+                    "dest": json.dumps(d.destinatario, ensure_ascii=False),
+                    "dir": d.direccion,
+                    "mun": d.municipio_codigo,
+                    "serv": d.servicio,
+                    "monto": d.monto_recaudo,
+                    "valor": d.valor_declarado,
+                    # El trigger de D-02 exige el recaudo inicial que corresponde al monto.
+                    "recaudo": inicial(d.monto_recaudo).estado_recaudo.value,
+                },
+            ).scalar_one()
+        )
+    )
+    s.execute(
+        text(
+            "insert into app.referencias_externas (envio_id, cuenta_id, tipo, valor) values (:e, :c, :t, :v)"
+        ),
+        [{"e": envio_id, "c": d.cuenta_id, "t": t, "v": v} for t, v in d.referencias],
+    )
+    # D-07: el código del bulto es el del origen tal cual; nunca se reetiqueta.
+    s.execute(
+        text("insert into app.bultos (envio_id, cuenta_id, codigo) values (:e, :c, :cod)"),
+        [{"e": envio_id, "c": d.cuenta_id, "cod": codigo} for codigo in d.bultos],
+    )
+    return envio_id
+
+
+def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
+    fila = (
+        s.execute(
+            text(
+                "select e.cuenta_id, e.monto_recaudo, e.estado_operativo::text as estado,"
+                " e.custodia_tipo::text as custodia_tipo, e.custodia_id,"
+                " e.estado_recaudo::text as estado_recaudo, e.estado_facturacion::text as estado_facturacion,"
+                " e.marcas, exists (select 1 from app.eventos v where v.envio_id = e.id) as tiene_eventos"
+                " from app.envios e where e.id = :id for update of e"
+            ),
+            {"id": envio_id},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if fila is None:  # no existe o la RLS no lo deja ver ni bloquear
+        raise EnvioNoEncontrado(envio_id)
+    cuenta_id = uuid.UUID(str(fila["cuenta_id"]))
+    if not fila["tiene_eventos"]:
+        # Antes del primer evento el estado es None, aunque la columna diga GUIA_CREADA.
+        monto: Decimal | None = fila["monto_recaudo"]
+        return _EnvioBloqueado(envio_id, cuenta_id, inicial(monto))
+    proyeccion = Proyeccion(
+        EstadoOperativo(fila["estado"]),
+        TipoCustodia(fila["custodia_tipo"]),
+        fila["custodia_id"],
+        EstadoRecaudo(fila["estado_recaudo"]),
+        EstadoFacturacion(fila["estado_facturacion"]),
+        frozenset(fila["marcas"]),
+    )
+    return _EnvioBloqueado(envio_id, cuenta_id, proyeccion)
+
+
+# --- reglas del contrato ---------------------------------------------------------------------------
+
+
+def _reglas_vigentes(s: Session, cuenta_id: uuid.UUID) -> Mapping[str, Any]:
+    """Reglas del contrato vigente en la fecha de Bogotá; sin contrato, {} (defaults del dominio)."""
+    reglas = s.execute(
+        text(
+            "select reglas from app.contratos where cuenta_id = :c"
+            " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
+            " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date)"
+            " order by vigente_desde desc limit 1"
+        ),
+        {"c": cuenta_id},
+    ).scalar_one_or_none()
+    if reglas is None:
+        return {}
+    if not isinstance(reglas, Mapping):
+        raise ReglasContratoInvalidas("las reglas deben ser un objeto JSON")
+    return reglas
+
+
+def _facturable(reglas: Mapping[str, Any]) -> str:
+    valor = reglas.get("evento_facturable", EVENTO_FACTURABLE_DEFECTO)
+    if not isinstance(valor, str) or valor not in EstadoOperativo.__members__:
+        raise ReglasContratoInvalidas(f"evento_facturable no es un estado operativo: {valor!r}")
+    return str(valor)
+
+
+def _fecha_limite(llegada: datetime, reglas: Mapping[str, Any]) -> datetime | None:
+    try:
+        return calcular_fecha_limite(llegada, reglas)
+    except ValueError as e:
+        raise ReglasContratoInvalidas(str(e)) from None
+
+
+# --- escritura -------------------------------------------------------------------------------------
+
+
+def _hora_servidor(s: Session, envio_id: uuid.UUID) -> datetime:
+    """Estrictamente creciente por envío (D-03, Pitfall 2); segura porque el envío está bloqueado."""
+    hora: datetime = s.execute(
+        text(
+            "select greatest(clock_timestamp(),"
+            " (select max(hora_servidor) from app.eventos where envio_id = :e) + interval '1 microsecond')"
+        ),
+        {"e": envio_id},
+    ).scalar_one()
+    return hora
+
+
+def _aplicable(ev: EventoNuevo, hora: datetime) -> EventoAplicable:
+    return EventoAplicable(
+        id=ev.id,
+        tipo=ev.tipo,
+        actor_tipo=ev.actor_tipo,
+        hora_servidor=hora,
+        actor_id=ev.actor_id,
+        ubicacion_id=ev.ubicacion_id,
+        payload=ev.payload,
+    )
+
+
+def _insertar_evento(
+    s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, hora: datetime, payload: Mapping[str, Any]
+) -> None:
+    cx, cy = ev.coordenadas if ev.coordenadas is not None else (None, None)
+    s.execute(
+        text(
+            "insert into app.eventos (id, envio_id, bulto_id, cuenta_id, tipo, hora_servidor,"
+            " hora_dispositivo, actor_tipo, actor_id, ubicacion_id, coordenadas, dispositivo_id, payload,"
+            " corrige_evento_id)"
+            " values (:id, :envio, null, :cuenta, cast(:tipo as app.tipo_evento), :hora, :hd,"
+            " cast(:actor as app.actor_tipo), :actor_id, :ubicacion,"
+            " point(cast(:cx as float8), cast(:cy as float8)), :disp, cast(:payload as jsonb), :corrige)"
+        ),
+        {
+            "id": ev.id,
+            "envio": envio.id,
+            "cuenta": envio.cuenta_id,
+            "tipo": ev.tipo.value,
+            "hora": hora,
+            "hd": ev.hora_dispositivo,
+            "actor": ev.actor_tipo.value,
+            "actor_id": ev.actor_id,
+            "ubicacion": ev.ubicacion_id,
+            "cx": cx,
+            "cy": cy,
+            "disp": ev.dispositivo_id,
+            "payload": json.dumps(payload, ensure_ascii=False),
+            "corrige": ev.corrige_evento_id,
+        },
+    )
+
+
+def _actualizar_proyeccion(
+    s: Session, envio_id: uuid.UUID, p: Proyeccion, fecha_limite: datetime | None, evento_id: uuid.UUID
+) -> None:
+    """D-01 y D-06: envío y todos sus bultos al mismo estado y custodia, con el evento anunciado (D-02)."""
+    assert p.estado is not None
+    s.execute(text("select set_config('app.evento_en_curso', :id, true)"), {"id": str(evento_id)})
+    s.execute(
+        text(
+            "update app.envios set estado_operativo = cast(:estado as app.estado_operativo),"
+            " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid,"
+            " estado_recaudo = cast(:recaudo as app.estado_recaudo),"
+            " estado_facturacion = cast(:facturacion as app.estado_facturacion), marcas = :marcas,"
+            " fecha_limite = coalesce(cast(:fl as timestamptz), fecha_limite)"
+            " where id = :id"
+        ),
+        {
+            "id": envio_id,
+            "estado": p.estado.value,
+            "ct": p.custodia_tipo.value,
+            "cid": p.custodia_id,
+            "recaudo": p.estado_recaudo.value,
+            "facturacion": p.estado_facturacion.value,
+            "marcas": sorted(p.marcas),
+            "fl": fecha_limite,
+        },
+    )
+    s.execute(
+        text(
+            "update app.bultos set estado = cast(:estado as app.estado_operativo),"
+            " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid where envio_id = :id"
+        ),
+        {"id": envio_id, "estado": p.estado.value, "ct": p.custodia_tipo.value, "cid": p.custodia_id},
+    )
+    # Sin esto, otro UPDATE de la proyección en la misma transacción pasaría el trigger (D-02).
+    s.execute(text("select set_config('app.evento_en_curso', '', true)"))

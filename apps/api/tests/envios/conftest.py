@@ -1,19 +1,23 @@
 """Fixtures de envíos: sesión `lucg_api` en una transacción externa con savepoint (nada queda en la base).
 
 `app.eventos` no admite DELETE: las pruebas limpian con el rollback de la transacción externa.
-Las fábricas se importan con `from tests.envios.conftest import crear_cuenta, crear_contrato, fijar_contexto`.
+Las fábricas se importan con `from tests.envios.conftest import crear_cuenta, crear_contrato, fijar_contexto`;
+`nuevo_evento` y `datos_envio` arman las entradas de `registrar_evento`.
 """
 
 import json
 import os
 import uuid
 from collections.abc import Iterator, Mapping
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
+
+from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo
+from app.modules.envios.estados import ActorTipo, TipoEvento
 
 
 @pytest.fixture(scope="session")
@@ -72,3 +76,26 @@ def crear_contrato(
         )
         params["r"] = json.dumps(dict(reglas))
     return uuid.UUID(str(s.execute(text(sql), params).scalar_one()))
+
+
+def nuevo_evento(tipo: TipoEvento, actor: ActorTipo, **kw: Any) -> EventoNuevo:
+    """EventoNuevo con id aleatorio y hora del dispositivo actual (aware); `kw` pisa cualquier campo."""
+    datos: dict[str, Any] = {
+        "id": uuid.uuid4(),
+        "tipo": tipo,
+        "actor_tipo": actor,
+        "hora_dispositivo": datetime.now(UTC),
+        **kw,
+    }
+    return EventoNuevo.model_validate(datos)
+
+
+def datos_envio(cuenta_id: uuid.UUID, guia: str, **kw: Any) -> DatosEnvioNuevo:
+    """Envío nuevo de un aliado: referencia guia_aliado y un bulto con la guía tal cual (D-07)."""
+    datos: dict[str, Any] = {
+        "cuenta_id": cuenta_id,
+        "referencias": [("guia_aliado", guia)],
+        "bultos": [guia],
+        **kw,
+    }
+    return DatosEnvioNuevo.model_validate(datos)

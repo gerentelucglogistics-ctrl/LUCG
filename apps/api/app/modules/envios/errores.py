@@ -75,3 +75,16 @@ class PayloadInvalido(ErrorDominio):
 
     def __init__(self, detalle: str) -> None:
         super().__init__("PAYLOAD_INVALIDO", detalle, status=422)
+
+
+class ReglasContratoInvalidas(ErrorDominio):
+    """Las reglas del contrato vigente están mal tipadas (plazo, corte o evento facturable). 409.
+
+    La solicitud es válida; lo que impide registrarla es la configuración actual del contrato, que debe
+    corregir un coordinador. Por eso es 409 (como TRANSICION_INVALIDA) y no 422 ni 500.
+    """
+
+    def __init__(self, detalle: str) -> None:
+        super().__init__(
+            "REGLAS_CONTRATO_INVALIDAS", f"Reglas del contrato vigente inválidas: {detalle}", status=409
+        )
