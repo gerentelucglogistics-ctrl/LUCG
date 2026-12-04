@@ -1,0 +1,251 @@
+"""CORRECCION en registrar_evento: rol, payload, corrige_evento_id y auditoría (D-09, D-10; R14).
+
+Todo corre en la transacción externa de `sesion_lucg` (contexto interno coordinador) y se revierte al final.
+"""
+
+import uuid
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.modules.envios.errores import CorreccionInvalida, CorreccionSinPermiso
+from app.modules.envios.esquemas import EventoRegistrado
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.envios.servicio import registrar_evento
+from tests.envios.conftest import crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
+
+CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
+MOTIVO = "Entrega registrada por error"
+
+
+def _entregado(s: Session) -> tuple[uuid.UUID, EventoRegistrado]:
+    """Envío ENTREGADO vía IMILE_LLEGADA + IMILE_ENTREGA; devuelve el envío y el registro de la entrega."""
+    cuenta, guia = crear_cuenta(s), f"GUIA{uuid.uuid4().hex[:10].upper()}"
+    llegada = registrar_evento(
+        s,
+        nuevo_evento(TipoEvento.IMILE_LLEGADA, CONECTOR),
+        envio_nuevo=datos_envio(cuenta, guia, bultos=[guia, f"{guia}-2"]),
+    )
+    entrega = registrar_evento(s, nuevo_evento(TipoEvento.IMILE_ENTREGA, CONECTOR, envio_id=llegada.envio_id))
+    assert entrega.estado_operativo is EstadoOperativo.ENTREGADO
+    return llegada.envio_id, entrega
+
+
+def _correccion(envio_id: uuid.UUID, payload: dict[str, Any] | None = None, **kw: Any) -> Any:
+    return nuevo_evento(
+        TipoEvento.CORRECCION,
+        USUARIO,
+        envio_id=envio_id,
+        actor_id=kw.pop("actor_id", uuid.uuid4()),
+        payload=payload if payload is not None else {"estado_destino": "RECIBIDO_BODEGA", "motivo": MOTIVO},
+        **kw,
+    )
+
+
+def _envio(s: Session, envio_id: uuid.UUID) -> Any:
+    return s.execute(text("select * from app.envios where id = :id"), {"id": envio_id}).mappings().one()
+
+
+def _bultos(s: Session, envio_id: uuid.UUID) -> list[Any]:
+    sql = "select estado, custodia_tipo, custodia_id from app.bultos where envio_id = :id order by codigo"
+    return [tuple(f) for f in s.execute(text(sql), {"id": envio_id})]
+
+
+def _auditoria(s: Session, envio_id: uuid.UUID) -> list[Any]:
+    return list(
+        s.execute(
+            text("select * from app.auditoria where objeto = 'envios' and objeto_id = :id order by id"),
+            {"id": envio_id},
+        ).mappings()
+    )
+
+
+def _conteo(s: Session, envio_id: uuid.UUID) -> tuple[int, int]:
+    """(eventos, filas de auditoría) del envío; leído con contexto interno."""
+    eventos = s.execute(
+        text("select count(*) from app.eventos where envio_id = :id"), {"id": envio_id}
+    ).scalar_one()
+    return int(eventos), len(_auditoria(s, envio_id))
+
+
+# --- terminal y payload (D-09) ---------------------------------------------------------------------
+
+
+def test_correccion_terminal_sale_de_entregado(sesion_lucg: Session) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    ev = _correccion(envio_id)
+    r = registrar_evento(sesion_lucg, ev)
+    assert r.estado_operativo is EstadoOperativo.RECIBIDO_BODEGA and not r.duplicado
+    assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "RECIBIDO_BODEGA"
+    assert [b[0] for b in _bultos(sesion_lucg, envio_id)] == ["RECIBIDO_BODEGA"] * 2
+    payload = sesion_lucg.execute(
+        text("select payload from app.eventos where id = :id"), {"id": ev.id}
+    ).scalar_one()
+    assert payload == {"estado_destino": "RECIBIDO_BODEGA", "motivo": MOTIVO}
+
+
+def test_correccion_custodia_fija_envio_y_bultos(sesion_lucg: Session) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    bodega = uuid.uuid4()
+    payload = {
+        "estado_destino": "RECIBIDO_BODEGA",
+        "motivo": MOTIVO,
+        "custodia": {"tipo": "BODEGA", "id": str(bodega)},
+    }
+    registrar_evento(sesion_lucg, _correccion(envio_id, payload))
+    envio = _envio(sesion_lucg, envio_id)
+    assert (envio["custodia_tipo"], envio["custodia_id"]) == ("BODEGA", bodega)
+    assert _bultos(sesion_lucg, envio_id) == [("RECIBIDO_BODEGA", "BODEGA", bodega)] * 2
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"estado_destino": "RECIBIDO_BODEGA"},
+        {"estado_destino": "RECIBIDO_BODEGA", "motivo": "   "},
+        {"estado_destino": "NO_EXISTE", "motivo": MOTIVO},
+        {"motivo": MOTIVO},
+    ],
+)
+def test_correccion_payload_invalido_no_inserta(sesion_lucg: Session, payload: dict[str, Any]) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    antes = _conteo(sesion_lucg, envio_id)
+    with pytest.raises(CorreccionInvalida):
+        registrar_evento(sesion_lucg, _correccion(envio_id, payload))
+    assert _conteo(sesion_lucg, envio_id) == antes
+    assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "ENTREGADO"
+
+
+# --- corrige_evento_id (D-09; T-01.1-25) -----------------------------------------------------------
+
+
+def _corrige_guardado(s: Session, evento_id: uuid.UUID) -> Any:
+    return s.execute(
+        text("select corrige_evento_id from app.eventos where id = :id"), {"id": evento_id}
+    ).scalar_one()
+
+
+def test_correccion_corrige_evento_id_en_columna(sesion_lucg: Session) -> None:
+    envio_id, entrega = _entregado(sesion_lucg)
+    ev = _correccion(envio_id, corrige_evento_id=entrega.evento_id)
+    registrar_evento(sesion_lucg, ev)
+    assert _corrige_guardado(sesion_lucg, ev.id) == entrega.evento_id
+
+
+def test_correccion_corrige_evento_id_en_payload_va_a_la_columna(sesion_lucg: Session) -> None:
+    envio_id, entrega = _entregado(sesion_lucg)
+    payload = {
+        "estado_destino": "RECIBIDO_BODEGA",
+        "motivo": MOTIVO,
+        "corrige_evento_id": str(entrega.evento_id),
+    }
+    ev = _correccion(envio_id, payload)
+    registrar_evento(sesion_lucg, ev)
+    assert _corrige_guardado(sesion_lucg, ev.id) == entrega.evento_id
+    # Reenviar lo mismo (sin la columna, solo en el payload) sigue siendo un duplicado.
+    assert registrar_evento(sesion_lucg, ev).duplicado
+
+
+def test_correccion_corrige_evento_id_columna_y_payload_distintos(sesion_lucg: Session) -> None:
+    envio_id, entrega = _entregado(sesion_lucg)
+    payload = {"estado_destino": "RECIBIDO_BODEGA", "motivo": MOTIVO, "corrige_evento_id": str(uuid.uuid4())}
+    antes = _conteo(sesion_lucg, envio_id)
+    with pytest.raises(CorreccionInvalida):
+        registrar_evento(sesion_lucg, _correccion(envio_id, payload, corrige_evento_id=entrega.evento_id))
+    assert _conteo(sesion_lucg, envio_id) == antes
+
+
+def test_correccion_corrige_evento_id_de_otro_envio_o_inexistente(sesion_lucg: Session) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    _, otra_entrega = _entregado(sesion_lucg)
+    antes = _conteo(sesion_lucg, envio_id)
+    for corrige in (otra_entrega.evento_id, uuid.uuid4()):
+        with pytest.raises(CorreccionInvalida):
+            registrar_evento(sesion_lucg, _correccion(envio_id, corrige_evento_id=corrige))
+    assert _conteo(sesion_lucg, envio_id) == antes
+    assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "ENTREGADO"
+
+
+def test_correccion_corrige_evento_id_mal_formado_en_payload(sesion_lucg: Session) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    payload = {"estado_destino": "RECIBIDO_BODEGA", "motivo": MOTIVO, "corrige_evento_id": "no-uuid"}
+    with pytest.raises(CorreccionInvalida):
+        registrar_evento(sesion_lucg, _correccion(envio_id, payload))
+
+
+# --- auditoría (D-09; T-01.1-24) -------------------------------------------------------------------
+
+
+def test_correccion_auditoria_en_la_misma_transaccion(sesion_lucg: Session) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    actor = uuid.uuid4()
+    registrar_evento(
+        sesion_lucg,
+        _correccion(
+            envio_id, {"estado_destino": "RECIBIDO_BODEGA", "motivo": f"  {MOTIVO} "}, actor_id=actor
+        ),
+    )
+    filas = _auditoria(sesion_lucg, envio_id)
+    assert len(filas) == 1
+    a = filas[0]
+    assert (a["accion"], a["objeto"], a["objeto_id"], a["actor_id"], a["motivo"]) == (
+        "CORRECCION",
+        "envios",
+        envio_id,
+        actor,
+        MOTIVO,
+    )
+    assert a["valor_anterior"] == {
+        "estado": "ENTREGADO",
+        "custodia_tipo": "DESTINATARIO",
+        "custodia_id": None,
+        "estado_recaudo": "NO_APLICA",
+        "estado_facturacion": "FACTURABLE",
+        "marcas": [],
+    }
+    assert a["valor_nuevo"] == {**a["valor_anterior"], "estado": "RECIBIDO_BODEGA"}
+
+
+def test_correccion_idempotente_sin_segunda_auditoria(sesion_lucg: Session) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    ev = _correccion(envio_id)
+    registrar_evento(sesion_lucg, ev)
+    r = registrar_evento(sesion_lucg, ev)
+    assert r.duplicado and r.estado_operativo is EstadoOperativo.RECIBIDO_BODEGA
+    assert _conteo(sesion_lucg, envio_id)[1] == 1
+
+
+# --- rol (D-10; T-01.1-23) -------------------------------------------------------------------------
+
+
+def test_correccion_rol_coordinador_y_superadministrador_pasan(sesion_lucg: Session) -> None:
+    for roles in (["coordinador"], ["bodega", "superadministrador"]):
+        envio_id, _ = _entregado(sesion_lucg)
+        fijar_contexto(sesion_lucg, "lucg", None, roles)
+        r = registrar_evento(sesion_lucg, _correccion(envio_id))
+        assert r.estado_operativo is EstadoOperativo.RECIBIDO_BODEGA
+        fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+
+
+@pytest.mark.parametrize(
+    ("org_tipo", "roles"),
+    [
+        ("lucg", ["repartidor"]),
+        ("lucg", ["bodega", "servicio_cliente"]),
+        ("lucg", []),
+        ("cuenta", ["admin_cuenta"]),
+        ("cuenta", ["coordinador"]),  # el rol no sirve fuera de un contexto interno
+    ],
+)
+def test_correccion_rol_sin_permiso_no_inserta(sesion_lucg: Session, org_tipo: str, roles: list[str]) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    cuenta = _envio(sesion_lucg, envio_id)["cuenta_id"]
+    antes = _conteo(sesion_lucg, envio_id)
+    fijar_contexto(sesion_lucg, org_tipo, cuenta if org_tipo == "cuenta" else None, roles)
+    with pytest.raises(CorreccionSinPermiso):
+        registrar_evento(sesion_lucg, _correccion(envio_id))
+    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+    assert _conteo(sesion_lucg, envio_id) == antes
+    assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "ENTREGADO"
