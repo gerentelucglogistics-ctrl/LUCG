@@ -47,14 +47,14 @@ isOneToOne: false
                   ]
                 },"causas_novedad": {
                   Row: {
-                    "activo": boolean,"codigo": string,"nombre": string,"origen": string
+                    "activo": boolean,"alias": (string)[],"categoria": string,"codigo": string,"nombre": string,"origen": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "activo"?: boolean,"codigo": string,"nombre": string,"origen": string
+                    "activo"?: boolean,"alias"?: (string)[],"categoria": string,"codigo": string,"nombre": string,"origen": string
                   }
                   Update: {
-                    "activo"?: boolean,"codigo"?: string,"nombre"?: string,"origen"?: string
+                    "activo"?: boolean,"alias"?: (string)[],"categoria"?: string,"codigo"?: string,"nombre"?: string,"origen"?: string
                   }
                   Relationships: [
                     
@@ -75,14 +75,14 @@ isOneToOne: false
                   ]
                 },"contratos": {
                   Row: {
-                    "actualizado_en": string,"creado_en": string,"cuenta_id": string,"formato_reporte": NonNullable<Json>,"id": string,"reglas": NonNullable<Json>,"vigente_desde": string,"vigente_hasta": string | null
+                    "actualizado_en": string,"creado_en": string,"cuenta_id": string,"formato_reporte": NonNullable<Json>,"id": string,"modalidad_legal": string,"operador_responsable": Json | null,"reglas": NonNullable<Json>,"vigente_desde": string,"vigente_hasta": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "actualizado_en"?: string,"creado_en"?: string,"cuenta_id": string,"formato_reporte"?: NonNullable<Json>,"id"?: string,"reglas"?: NonNullable<Json>,"vigente_desde": string,"vigente_hasta"?: string | null
+                    "actualizado_en"?: string,"creado_en"?: string,"cuenta_id": string,"formato_reporte"?: NonNullable<Json>,"id"?: string,"modalidad_legal"?: string,"operador_responsable"?: Json | null,"reglas"?: NonNullable<Json>,"vigente_desde": string,"vigente_hasta"?: string | null
                   }
                   Update: {
-                    "actualizado_en"?: string,"creado_en"?: string,"cuenta_id"?: string,"formato_reporte"?: NonNullable<Json>,"id"?: string,"reglas"?: NonNullable<Json>,"vigente_desde"?: string,"vigente_hasta"?: string | null
+                    "actualizado_en"?: string,"creado_en"?: string,"cuenta_id"?: string,"formato_reporte"?: NonNullable<Json>,"id"?: string,"modalidad_legal"?: string,"operador_responsable"?: Json | null,"reglas"?: NonNullable<Json>,"vigente_desde"?: string,"vigente_hasta"?: string | null
                   }
                   Relationships: [
                     {
@@ -217,6 +217,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"motivos_bloqueo": {
+                  Row: {
+                    "activo": boolean,"codigo": string,"nombre": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"codigo": string,"nombre": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"codigo"?: string,"nombre"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"municipios": {
                   Row: {
                     "activo": boolean,"alias": (string)[],"codigo": string,"departamento": string,"nombre": string
@@ -227,6 +241,20 @@ isOneToOne: false
                   }
                   Update: {
                     "activo"?: boolean,"alias"?: (string)[],"codigo"?: string,"departamento"?: string,"nombre"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"parametros": {
+                  Row: {
+                    "actualizado_en": string,"clave": string,"descripcion": string,"valor": Json | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actualizado_en"?: string,"clave": string,"descripcion": string,"valor"?: Json | null
+                  }
+                  Update: {
+                    "actualizado_en"?: string,"clave"?: string,"descripcion"?: string,"valor"?: Json | null
                   }
                   Relationships: [
                     
@@ -323,16 +351,42 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"tipos_receptor": {
+                },"tarifas_repartidor": {
                   Row: {
-                    "activo": boolean,"codigo": string,"nombre": string
+                    "actualizado_en": string,"creado_en": string,"id": string,"municipio_codigo": string | null,"repartidor_id": string,"valor": number,"vigente_desde": string,"vigente_hasta": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "activo"?: boolean,"codigo": string,"nombre": string
+                    "actualizado_en"?: string,"creado_en"?: string,"id"?: string,"municipio_codigo"?: string | null,"repartidor_id": string,"valor": number,"vigente_desde": string,"vigente_hasta"?: string | null
                   }
                   Update: {
-                    "activo"?: boolean,"codigo"?: string,"nombre"?: string
+                    "actualizado_en"?: string,"creado_en"?: string,"id"?: string,"municipio_codigo"?: string | null,"repartidor_id"?: string,"valor"?: number,"vigente_desde"?: string,"vigente_hasta"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tarifas_repartidor_municipio_codigo_fkey"
+      columns: ["municipio_codigo"]
+isOneToOne: false
+      referencedRelation: "municipios"
+      referencedColumns: ["codigo"]
+    },{
+      foreignKeyName: "tarifas_repartidor_repartidor_id_fkey"
+      columns: ["repartidor_id"]
+isOneToOne: false
+      referencedRelation: "repartidores"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tipos_receptor": {
+                  Row: {
+                    "activo": boolean,"alias": (string)[],"codigo": string,"nombre": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"alias"?: (string)[],"codigo": string,"nombre": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"alias"?: (string)[],"codigo"?: string,"nombre"?: string
                   }
                   Relationships: [
                     
@@ -385,6 +439,9 @@ isOneToOne: false
           Functions: {
             "es_interno":
 { Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"evento_en_curso_es_ultimo":
+{ Args: { "p_envio": string }; Returns: boolean
                            },
 "org_id":
 { Args: Record<PropertyKey, never>; Returns: string

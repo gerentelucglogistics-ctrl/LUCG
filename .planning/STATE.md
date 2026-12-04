@@ -2,19 +2,19 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 00.4
-current_phase_name: legal-y-contable
-current_plan: 6
+current_phase: 01.1
+current_phase_name: modelo
+current_plan: 1
 status: executing
-stopped_at: Phase 0.4 context gathered
-last_updated: "2026-12-04T00:44:01.746Z"
+stopped_at: Phase 1.1 planned (10 plans, 7 waves)
+last_updated: "2026-12-04T06:58:29.351Z"
 last_activity: 2026-12-04
 progress:
   total_phases: 36
-  completed_phases: 4
-  total_plans: 66
-  completed_plans: 65
-  percent: 11
+  completed_phases: 5
+  total_plans: 76
+  completed_plans: 66
+  percent: 14
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -28,6 +28,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.4 Legal y contable · Est
 - Stack fijado (ver CLAUDE.md). ADR-1..8 en docs/adr.
 - Un solo repo: el del sitio público, convertido en monorepo; el sitio vive en `apps/site` (ADR-007).
 - Ambientes: `dev` (rama `dev`, automático) y `prod` (rama `main`, PR fusionado a mano) (ADR-008).
+- ADR-012: `app.tarifas_repartidor` sin cuenta_id (tabla interna, L-03), excepción acotada a la regla 1.
 - ADR-009 (enmienda ADR-008): el bot `lucglogisticsbot` fusiona a dev solo con `scripts/fusionar-dev.sh`; prod con una sola aprobación de jaras97 en el entorno `prod`. Las credenciales de jaras97 siguen en la máquina (riesgo aceptado AR-09, R7).
 - GSD: modo yolo, perfil balanced con Opus para decidir/analizar y Sonnet para ejecutar (`.planning/config.json`).
 - Identidad visual única en `packages/ui/src/tokens.css`; el sitio público se ajusta a ella.
@@ -50,6 +51,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.4 Legal y contable · Est
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
 - Confirmar con LUCG: IMILE primero; portal (H5) y finanzas (H6) después del MVP.
+- Dominio (1.1): IMILE_LLEGADA sobre un envío creado por RELACION_IMPORTADA (GUIA_CREADA) no tiene fila; hoy cae en la regla general del conector (sin cambio + CONFLICTO_CONECTOR). Confirmar en el discuss de 1.2 (con Open Question 6).
 - Prueba de campo de la PWA dada por hecha por el desarrollador (2026-12-03) con evidencia parcial: solo escaneo sin red en un iPhone. ADR-003 sigue en «Propuesta» (detalle en `00.3-identidad/verificacion.md`).
 
 ## Última verificación en dev
@@ -70,24 +72,24 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.4 Legal y contable · Est
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 00.4 — legal-y-contable
+**Current focus:** Phase 01.1 — modelo
 
 ## Current Position
 
-Phase: 00.4 (legal-y-contable) — EXECUTING
-Plan: 6 of 8
-**Current Phase:** 00.4
-**Current Phase Name:** legal-y-contable
-**Current Plan:** 6
-**Total Plans in Phase:** 8
-**Status:** Ready to execute
+Phase: 01.1 (modelo) — EXECUTING
+Plan: 1 of 10
+**Current Phase:** 01.1
+**Current Phase Name:** modelo
+**Current Plan:** 1
+**Total Plans in Phase:** 10
+**Status:** Executing Phase 01.1
 **Last Activity:** 2026-12-04
-**Last Activity Description:** Phase 00.4 execution started
+**Last Activity Description:** Phase 01.1 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-03T22:48:58.737Z
-**Stopped at:** Phase 0.4 context gathered
-**Resume File:** .planning/phases/00.4-legal-y-contable/00.4-CONTEXT.md
+**Last session:** 2026-12-04T05:42:43.425Z
+**Stopped at:** Phase 1.1 planned (10 plans, 7 waves)
+**Resume File:** .planning/phases/01.1-modelo/01.1-01-PLAN.md

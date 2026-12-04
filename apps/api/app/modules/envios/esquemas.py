@@ -1,0 +1,246 @@
+"""Esquemas de `registrar_evento` y de la API de lectura de envíos (D-01, D-07, D-11, D-16; R10, R11).
+
+Los enums de `estados.py` son los tipos de los campos, para que el OpenAPI los exponga tal cual.
+"""
+
+import json
+import uuid
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+from app.modules.envios.errores import CorreccionInvalida, PayloadInvalido
+from app.modules.envios.estados import (
+    ActorTipo,
+    EstadoFacturacion,
+    EstadoOperativo,
+    EstadoRecaudo,
+    TipoCustodia,
+    TipoEvento,
+)
+
+MAX_PAYLOAD_BYTES = 8192
+# Clave del payload reservada para lo que agrega el servidor (motivo de un conflicto, D-12; Pitfall 4).
+CLAVE_SERVIDOR = "_servidor"
+# Longitud máxima de una referencia o código de bulto; el resolvedor usa la misma (D-08).
+MAX_REFERENCIA = 100
+
+
+def serializar_json(valor: Mapping[str, Any]) -> str:
+    """JSON tal como se guarda en una columna jsonb (payload, destinatario).
+
+    Valores que no son JSON (fechas, Decimal, NaN, infinitos) → ValueError, para que el esquema los rechace
+    como error de validación y no como un 500.
+    """
+    try:
+        return json.dumps(valor, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"Debe ser JSON: {e}") from None
+
+
+def _sin_repetidos(valores: list[Any], que: str) -> None:
+    if len(set(valores)) != len(valores):
+        raise ValueError(f"Hay {que} repetidos en la entrada")
+
+
+class EventoNuevo(BaseModel):
+    """Un evento tal como lo envía el origen; `id` lo genera el origen (idempotencia natural, D-11)."""
+
+    id: uuid.UUID
+    envio_id: uuid.UUID | None = None
+    bulto_id: uuid.UUID | None = None
+    tipo: TipoEvento
+    actor_tipo: ActorTipo
+    actor_id: uuid.UUID | None = None
+    hora_dispositivo: AwareDatetime | None = None
+    ubicacion_id: uuid.UUID | None = None
+    coordenadas: tuple[float, float] | None = None
+    dispositivo_id: str | None = Field(default=None, max_length=200)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    corrige_evento_id: uuid.UUID | None = None
+
+    @field_validator("payload")
+    @classmethod
+    def _payload_valido(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if CLAVE_SERVIDOR in v:
+            raise ValueError(f"La clave {CLAVE_SERVIDOR} del payload está reservada para el servidor")
+        # Bytes UTF-8 tal como se guarda (ensure_ascii=False), igual que en prueba_campo.
+        if len(serializar_json(v).encode()) > MAX_PAYLOAD_BYTES:
+            raise ValueError(f"El payload supera {MAX_PAYLOAD_BYTES} bytes")
+        return v
+
+    @model_validator(mode="after")
+    def _corrige_evento_id(self) -> Self:
+        """`corrige_evento_id` (D-09) se normaliza aquí una vez: llega en la columna o en el payload.
+
+        - Fuera de una CORRECCION no se admite en ninguno de los dos: PayloadInvalido (422). Así nunca se
+          guarda un enlace sin verificar a un evento de otro envío.
+        - En una CORRECCION es opcional; el del payload se pliega a la columna y, si vienen ambos, deben
+          coincidir (CorreccionInvalida, 422). Al normalizar al construir, un reenvío con el id solo en el
+          payload compara igual en la idempotencia.
+
+        Se lanzan los errores de dominio (no ValueError) para conservar sus códigos estables; Pydantic no
+        envuelve otras excepciones y el manejador de `ErrorDominio` las convierte en problem+json.
+        """
+        if self.tipo is not TipoEvento.CORRECCION:
+            if self.corrige_evento_id is not None or "corrige_evento_id" in self.payload:
+                raise PayloadInvalido("corrige_evento_id solo se admite en una CORRECCION")
+            return self
+        valor = self.payload.get("corrige_evento_id")
+        if valor is None:
+            return self
+        try:
+            en_payload = uuid.UUID(str(valor))
+        except ValueError:
+            raise CorreccionInvalida("corrige_evento_id no es un UUID válido") from None
+        if self.corrige_evento_id not in (None, en_payload):
+            raise CorreccionInvalida("corrige_evento_id del evento y del payload no coinciden")
+        self.corrige_evento_id = en_payload
+        return self
+
+
+class DatosEnvioNuevo(BaseModel):
+    """Datos para crear el envío si no existe (D-07). La primera referencia lo identifica en la cuenta."""
+
+    cuenta_id: uuid.UUID
+    referencias: list[tuple[str, str]] = Field(min_length=1)
+    bultos: list[str] = Field(min_length=1)
+    municipio_codigo: str | None = None
+    direccion: str | None = None
+    servicio: str | None = None
+    destinatario: dict[str, Any] = Field(default_factory=dict)
+    monto_recaudo: Decimal | None = None
+    valor_declarado: Decimal | None = None
+
+    @field_validator("destinatario")
+    @classmethod
+    def _destinatario_json(cls, v: dict[str, Any]) -> dict[str, Any]:
+        serializar_json(v)
+        return v
+
+    @field_validator("referencias")
+    @classmethod
+    def _referencias_validas(cls, v: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        limpias = [(tipo.strip(), valor.strip()) for tipo, valor in v]
+        for tipo, valor in limpias:
+            if not tipo or not 1 <= len(valor) <= MAX_REFERENCIA:
+                raise ValueError(f"Cada referencia lleva tipo y un valor de 1 a {MAX_REFERENCIA} caracteres")
+        # Únicas por cuenta en la base: repetirlas en la entrada no debe llegar al INSERT (sería un 500).
+        _sin_repetidos(limpias, "referencias")
+        return limpias
+
+    @field_validator("bultos")
+    @classmethod
+    def _bultos_validos(cls, v: list[str]) -> list[str]:
+        # D-07: el código del bulto es el del origen (sin reetiquetar). Se normaliza como las referencias
+        # (sin espacios en los extremos, 1..MAX_REFERENCIA) para que el resolvedor encuentre lo guardado.
+        limpios = [codigo.strip() for codigo in v]
+        if any(not 1 <= len(codigo) <= MAX_REFERENCIA for codigo in limpios):
+            raise ValueError(f"Cada código de bulto lleva de 1 a {MAX_REFERENCIA} caracteres")
+        _sin_repetidos(limpios, "códigos de bulto")
+        return limpios
+
+
+class EventoRegistrado(BaseModel):
+    """Resultado de `registrar_evento`: el evento, la proyección resultante y si fue un reenvío."""
+
+    evento_id: uuid.UUID
+    envio_id: uuid.UUID
+    hora_servidor: datetime
+    duplicado: bool
+    conflicto: str | None
+    estado_operativo: EstadoOperativo
+    marcas: list[str]
+
+
+# --- salida de la API de lectura (D-16, D-08; regla 7) ---------------------------------------------
+
+
+def _a_utc(hora: datetime) -> datetime:
+    """Regla 7: las horas salen en UTC con zona explícita (ISO 8601 con «Z»); la consola las pasa a Bogotá."""
+    return hora.astimezone(UTC)
+
+
+HoraUTC = Annotated[AwareDatetime, AfterValidator(_a_utc)]
+
+
+class CandidatoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    envio_id: uuid.UUID
+    cuenta_id: uuid.UUID
+    guia_lucg: str
+    estado_operativo: EstadoOperativo
+
+
+class ResolucionOut(BaseModel):
+    """Resultado del resolvedor por HTTP. NO_ENCONTRADO no llega aquí: es un 404 problem+json."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    resultado: Literal["ENCONTRADO", "AMBIGUO"]
+    nivel: Literal["guia_lucg", "bulto", "referencia"]
+    candidatos: list[CandidatoOut]
+    # Un AMBIGUO devuelve a lo sumo 50 candidatos; True si había más (afinar con `cuenta_id`).
+    truncado: bool = False
+
+
+class BultoEnvioOut(BaseModel):
+    # No «BultoOut»: ese nombre es de prueba_campo y el choque renombraría ambos esquemas en el OpenAPI.
+    id: uuid.UUID
+    codigo: str
+    estado: EstadoOperativo
+    custodia_tipo: TipoCustodia
+    custodia_id: uuid.UUID | None
+
+
+class ReferenciaOut(BaseModel):
+    tipo: str
+    valor: str
+
+
+class EventoOut(BaseModel):
+    """Un evento de la historia del envío. Las coordenadas no se exponen (T-01.1-31)."""
+
+    id: uuid.UUID
+    tipo: TipoEvento
+    actor_tipo: ActorTipo
+    actor_id: uuid.UUID | None
+    bulto_id: uuid.UUID | None
+    hora_servidor: HoraUTC
+    hora_dispositivo: HoraUTC | None
+    ubicacion_id: uuid.UUID | None
+    dispositivo_id: str | None
+    payload: dict[str, Any]
+    corrige_evento_id: uuid.UUID | None
+
+
+class EnvioOut(BaseModel):
+    """Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03)."""
+
+    id: uuid.UUID
+    guia_lucg: str
+    cuenta_id: uuid.UUID
+    estado_operativo: EstadoOperativo
+    custodia_tipo: TipoCustodia
+    custodia_id: uuid.UUID | None
+    estado_recaudo: EstadoRecaudo
+    estado_facturacion: EstadoFacturacion
+    marcas: list[str]
+    fecha_limite: HoraUTC | None
+    municipio_codigo: str | None
+    creado_en: HoraUTC
+    bultos: list[BultoEnvioOut]
+    referencias: list[ReferenciaOut]
+    eventos: list[EventoOut]

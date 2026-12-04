@@ -2,7 +2,7 @@
 
 Los catálogos tienen códigos estables y descripciones editables (regla 8): el código no cambia nunca; el nombre, el alias y la categoría los ajusta LUCG sin tocar el código.
 
-La columna `categoría` de las causas y las columnas `alias` de causas y receptores **no existen aún** en la base. Se agregan en la migración de 1.1 (ver `especificacion-migracion-1.1.md`) y por eso el seed de 0.2 no las usa. Los códigos de este documento son los mismos de `supabase/seed.sql`; el verificador de la fase exige que coincidan.
+La columna `categoría` de las causas y las columnas `alias` de causas y receptores existen desde la migración 0004 (ver `especificacion-migracion-1.1.md`). Los catálogos llegan a cualquier base por la migración de datos idempotente 0005 (`supabase/migrations/*_0005_catalogos.sql`, ADR-010), no por el seed: los códigos de este documento son los de esa migración y el verificador del dominio exige que coincidan. Un cambio de catálogo es una migración nueva.
 
 Marca de pendientes: `«por confirmar: gerencia|bodega|coordinación|liquidación»`. Cada una se lista en `riesgos-abiertos.md`.
 
@@ -44,19 +44,20 @@ Arranque con una zona por municipio (D-19), con el código estable que siembra e
 
 | código | nombre | categoría | origen | alias |
 |---|---|---|---|---|
-| AUSENTE | Destinatario ausente | No entregado | DESTINATARIO | — |
+| AUSENTE | Destinatario ausente | No entregado | DESTINATARIO | No reclamado |
 | NO_CONTACTABLE | No contactable | No entregado | DESTINATARIO | Apagado |
-| RECHAZADO | Rechazado | No entregado | DESTINATARIO | — |
-| DIRECCION_INCORRECTA | Dirección incorrecta | Debido al remitente (informe: «Debido al cliente») | REMITENTE | — |
+| RECHAZADO | Rechazado | No entregado | DESTINATARIO | Rehusado |
+| DIRECCION_INCORRECTA | Dirección incorrecta | Debido al remitente (informe: «Debido al cliente») | REMITENTE | Dirección errada, Desconocido, No reside |
 | ZONA_RIESGO | Zona peligrosa | Reprogramado | EXTERNO | — |
 | CLIMA | Condiciones naturales | Reprogramado | EXTERNO | — |
 | DANO | Bulto dañado | Novedad | LUCG | — |
 | REPROGRAMADO_DESTINATARIO | Reprogramado por el destinatario | Reprogramado | DESTINATARIO | — |
-| OTRO | Otras novedades | Novedad | OTRO | — |
+| OTRO | Otras novedades | Novedad | OTRO | Otros |
 
 Notas:
 
 - «Apagado» es alias de `NO_CONTACTABLE`: el informe lista «No contactable / Apagado» como una sola razón.
+- Los motivos de devolución de la CRC (Desconocido, Rehusado, No reside, No reclamado, Dirección errada, Otros) son alias, sin estados nuevos (HP-07). Mapa adoptado por el desarrollador en nombre de LUCG (A2), base de los reportes CRC de 3.3: Rehusado → `RECHAZADO`; Dirección errada, Desconocido y No reside → `DIRECCION_INCORRECTA`; No reclamado → `AUSENTE`; Otros → `OTRO`.
 - «Debido al cliente» del informe se propone como «Debido al remitente», porque el glosario no admite «cliente» a secas «por confirmar: gerencia».
 - El informe escribe «No Entregado» y «No entregado»: se normaliza a «No entregado».
 - `DANO` arranca con origen LUCG «por confirmar: bodega»: el bulto también puede llegar dañado desde el aliado. Default adoptado (B-05): el evento lleva el origen real (aliado, LUCG o tercero) y se decide caso a caso; con los orígenes actuales, aliado y tercero se registran como EXTERNO u OTRO.
@@ -94,6 +95,20 @@ Defaults adoptados (L-04 a L-06): `INTENTO` existe en el catálogo pero el inten
 | PERDIDO | Envío perdido | PAGO |
 | PAGO_ENTREGA | Pago al repartidor por entrega | PAGO |
 | DESCUENTO_FALTANTE | Descuento por faltante | COBRO |
+
+### motivos_bloqueo
+
+Por qué un envío queda retenido en bodega; lo libera el coordinador (B-04).
+
+Nota: valores iniciales adoptados; los confirma bodega «por confirmar: bodega». Los códigos son estables; un motivo nuevo es una migración nueva.
+
+| código | nombre |
+|---|---|
+| RETENIDO_POR_CUENTA | Retenido por solicitud de la cuenta |
+| DANO_EN_REVISION | Bulto dañado en revisión |
+| DATOS_INCOMPLETOS | Datos incompletos |
+| DIRECCION_EN_VERIFICACION | Dirección en verificación |
+| OTRO | Otro motivo |
 
 ## Repartidores, equivalencias y tarifas
 

@@ -39,6 +39,7 @@ sembrar-local-repartidor:
 # Pruebas unitarias e integración (API) y unitarias (apps)
 test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing
+	cd apps/api && uv run coverage report --include="app/modules/envios/*" --fail-under=90
 	pnpm test
 
 lint:
