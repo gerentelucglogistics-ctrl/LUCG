@@ -135,3 +135,50 @@ def test_eventos_sin_columnas_nuevas(conexion: Connection) -> None:
         .all()
     )
     assert list(columnas) == COLUMNAS_EVENTOS
+
+
+# Tablas internas de 1.1 (sin cuenta_id): solo el personal de LUCG las ve ----------
+CONTAR_INTERNAS = {
+    "app.tarifas_repartidor": "select count(*) from app.tarifas_repartidor",
+    "app.motivos_bloqueo": "select count(*) from app.motivos_bloqueo",
+    "app.parametros": "select count(*) from app.parametros",
+}
+TABLAS_INTERNAS = list(CONTAR_INTERNAS)
+
+
+def _sembrar_internas(con: Connection) -> None:
+    """Como `postgres`: una fila en cada tabla interna (parametros ya trae lucg_habilitacion_postal)."""
+    repartidor = con.execute(
+        text("insert into app.repartidores (nombre) values ('Repartidor RLS') returning id")
+    ).scalar_one()
+    con.execute(
+        text(
+            "insert into app.tarifas_repartidor (repartidor_id, valor, vigente_desde)"
+            " values (:r, 5000, current_date)"
+        ),
+        {"r": repartidor},
+    )
+    con.execute(
+        text(
+            "insert into app.motivos_bloqueo (codigo, nombre) values ('PRUEBA_RLS', 'Motivo de prueba RLS')"
+            " on conflict (codigo) do nothing"
+        )
+    )
+
+
+@pytest.mark.parametrize("tabla", TABLAS_INTERNAS)
+def test_rls_internas_sin_contexto_ve_cero(conexion: Connection, tabla: str) -> None:
+    _sembrar_internas(conexion)
+    assert conexion.execute(text(CONTAR_INTERNAS[tabla])).scalar_one() >= 1
+    conexion.execute(text("set local role lucg_api"))
+    assert conexion.execute(text(CONTAR_INTERNAS[tabla])).scalar_one() == 0
+
+
+@pytest.mark.parametrize("tabla", TABLAS_INTERNAS)
+def test_rls_internas_cuenta_ve_cero(conexion: Connection, tabla: str) -> None:
+    _sembrar_internas(conexion)
+    conexion.execute(text("set local role lucg_api"))
+    conexion.execute(text("select app.set_contexto('cuenta', :o, '{}')"), {"o": uuid.uuid4()})
+    assert conexion.execute(text(CONTAR_INTERNAS[tabla])).scalar_one() == 0
+    conexion.execute(text("select app.set_contexto('lucg', null, '{coordinador}')"))
+    assert conexion.execute(text(CONTAR_INTERNAS[tabla])).scalar_one() >= 1
