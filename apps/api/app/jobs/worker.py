@@ -44,8 +44,23 @@ MAX_INTENTOS_IMPORTACION = 3
 _ESPERA_REINTENTO_S = 10
 
 
+class FalloImportacion(Exception):
+    """Lo único que sale del job hacia procrastinate y Sentry: el código del error, sin valores.
+
+    La excepción original puede traer `[parameters: ...]` de SQLAlchemy (nombres, coordenadas) o valores en
+    su mensaje; por eso no se propaga ni se encadena. `reintentable` conserva la decisión de reintento.
+    """
+
+    def __init__(self, codigo: str, *, reintentable: bool) -> None:
+        super().__init__(codigo)
+        self.codigo = codigo
+        self.reintentable = reintentable
+
+
 def es_reintentable(e: BaseException) -> bool:
     """Fallo pasajero de infraestructura: Storage caído o sin configurar, base caída o conexión perdida."""
+    if isinstance(e, FalloImportacion):
+        return e.reintentable
     return isinstance(e, StorageNoDisponible | StorageNoConfigurado) or conexion_caida(e)
 
 
@@ -77,18 +92,23 @@ def procesar_importacion_imile(context: procrastinate.JobContext, importacion_id
     """Procesa una importación PENDIENTE (o reanuda una PROCESANDO) hasta su estado final.
 
     Un fallo pasajero se reintenta; en el último intento, o ante un error no previsto, la importación queda
-    FALLIDA con el código del error y la excepción se propaga (el job queda failed y Sentry la recibe).
+    FALLIDA con el código del error. Se propaga un `FalloImportacion` con solo el código (el job queda
+    failed y Sentry lo recibe sin valores); se lanza fuera del `except` para no encadenar el original ni
+    dejarlo entre las variables del frame.
     """
     id_ = uuid.UUID(importacion_id)
+    fallo: FalloImportacion | None = None
     try:
         with SessionLocal() as s:
             procesar_importacion(s, id_)
     except Exception as e:
-        ultimo = context.job.attempts + 1 >= MAX_INTENTOS_IMPORTACION
-        if ultimo or not es_reintentable(e):
-            with SessionLocal() as s2:
-                marcar_fallida(s2, id_, _codigo(e))
-        raise
+        fallo = FalloImportacion(_codigo(e), reintentable=es_reintentable(e))
+    if fallo is None:
+        return
+    if not fallo.reintentable or context.job.attempts + 1 >= MAX_INTENTOS_IMPORTACION:
+        with SessionLocal() as s2:
+            marcar_fallida(s2, id_, fallo.codigo)
+    raise fallo
 
 
 async def encolar_importacion(importacion_id: uuid.UUID) -> None:

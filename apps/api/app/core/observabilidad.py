@@ -30,6 +30,7 @@ def iniciar_sentry() -> None:
             "url_query_params": {"mode": "off"},
             "database_query_data": False,
             "queues": False,
-            "stack_frame_variables": {"mode": "denylist", "terms": ["password", "token", "secret", "key"]},
+            # Sin variables de los frames: en el worker y los conectores guardan filas con datos personales.
+            "stack_frame_variables": False,
         },
     )

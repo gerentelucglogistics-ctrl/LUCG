@@ -9,8 +9,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.auth import Principal, principal_actual
 from app.core.config import get_settings
 
+# hide_parameters: los errores de SQLAlchemy no llevan `[parameters: ...]` (datos personales) a Sentry.
 _engine = create_engine(
-    get_settings().database_url, pool_pre_ping=True, pool_size=3, max_overflow=2, future=True
+    get_settings().database_url,
+    pool_pre_ping=True,
+    pool_size=3,
+    max_overflow=2,
+    future=True,
+    hide_parameters=True,
 )
 SessionLocal = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
 

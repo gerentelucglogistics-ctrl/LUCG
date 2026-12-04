@@ -17,8 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
 from app.jobs import worker
+from app.jobs.worker import FalloImportacion, encolar_importacion, procesar_importacion_imile
 from app.jobs.worker import app as worker_app
-from app.jobs.worker import encolar_importacion, procesar_importacion_imile
 from app.modules.conectores.imile import lectura, servicio
 from app.modules.conectores.imile.columnas import LL_GUIA
 from app.modules.conectores.imile.errores import (
@@ -144,7 +144,7 @@ def test_ultimo_intento_marca_fallida_y_propaga(
     importacion_id = uuid.uuid4()
     ultimo = worker.MAX_INTENTOS_IMPORTACION - 1
 
-    with pytest.raises(StorageNoDisponible):
+    with pytest.raises(FalloImportacion, match=r"^STORAGE_NO_DISPONIBLE$"):
         procesar_importacion_imile.func(_contexto(ultimo), importacion_id=str(importacion_id))
 
     assert llamadas == [(importacion_id, "STORAGE_NO_DISPONIBLE")]
@@ -156,10 +156,14 @@ def test_intento_intermedio_propaga_sin_marcar_fallida(
 ) -> None:
     _fallar_con(monkeypatch, OperationalError("select 1", {}, Exception("caida")))
 
-    with pytest.raises(OperationalError):
+    with pytest.raises(FalloImportacion) as exc:
         procesar_importacion_imile.func(_contexto(intentos_previos), importacion_id=str(uuid.uuid4()))
 
     assert llamadas == []
+    # Lo que ve procrastinate sigue siendo reintentable.
+    estrategia = procesar_importacion_imile.retry_strategy
+    assert estrategia is not None
+    assert estrategia.get_retry_exception(exc.value, _job(intentos_previos)) is not None
 
 
 def test_error_no_previsto_marca_fallida_en_el_primer_intento(
@@ -168,10 +172,30 @@ def test_error_no_previsto_marca_fallida_en_el_primer_intento(
     _fallar_con(monkeypatch, ValueError("inesperado"))
     importacion_id = uuid.uuid4()
 
-    with pytest.raises(ValueError, match="inesperado"):
+    with pytest.raises(FalloImportacion, match=r"^ValueError$"):
         procesar_importacion_imile.func(_contexto(0), importacion_id=str(importacion_id))
 
     assert llamadas == [(importacion_id, "ValueError")]
+
+
+def test_la_excepcion_propagada_no_lleva_valores_ni_encadena_el_original(
+    monkeypatch: pytest.MonkeyPatch, llamadas: list[tuple[uuid.UUID, str]]
+) -> None:
+    """Pasa a Sentry: ni `[parameters: ...]` de SQLAlchemy ni el original como causa o contexto."""
+    original = DBAPIError(
+        "insert into app.eventos values (%(p)s)", {"p": "Juana Pérez 7.88,-76.62"}, Exception("restricción")
+    )
+    _fallar_con(monkeypatch, original)
+
+    with pytest.raises(FalloImportacion) as exc:
+        procesar_importacion_imile.func(_contexto(0), importacion_id=str(uuid.uuid4()))
+
+    assert str(exc.value) == "DBAPIError"
+    assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
+    assert "Juana" not in repr(exc.value)
+    assert not exc.value.reintentable
+    assert len(llamadas) == 1
 
 
 def test_importacion_no_encontrada_no_se_reintenta(
@@ -180,7 +204,7 @@ def test_importacion_no_encontrada_no_se_reintenta(
     _fallar_con(monkeypatch, ImportacionNoEncontrada())
     importacion_id = uuid.uuid4()
 
-    with pytest.raises(ImportacionNoEncontrada):
+    with pytest.raises(FalloImportacion, match=r"^IMPORTACION_NO_ENCONTRADA$"):
         procesar_importacion_imile.func(_contexto(0), importacion_id=str(importacion_id))
 
     assert llamadas == [(importacion_id, "IMPORTACION_NO_ENCONTRADA")]
@@ -203,6 +227,8 @@ _INVALIDADA = DBAPIError("select 1", {}, Exception("conexión perdida"), connect
         (DBAPIError("select 1", {}, Exception("restricción")), False),
         (ImportacionNoEncontrada(), False),
         (ValueError("x"), False),
+        (FalloImportacion("STORAGE_NO_DISPONIBLE", reintentable=True), True),
+        (FalloImportacion("ValueError", reintentable=False), False),
     ],
 )
 def test_estrategia_de_reintento(error: BaseException, reintenta: bool) -> None:

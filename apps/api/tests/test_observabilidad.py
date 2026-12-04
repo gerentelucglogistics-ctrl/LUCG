@@ -81,3 +81,16 @@ def test_configuracion_restrictiva(monkeypatch: pytest.MonkeyPatch) -> None:
     assert datos["database_query_data"] is False
     assert "idempotency-key" in datos["http_headers"]["request"]["terms"]
     assert datos["http_headers"]["request"]["mode"] == "denylist"
+    assert datos["stack_frame_variables"] is False
+
+
+def test_los_errores_de_la_base_no_llevan_los_parametros() -> None:
+    """hide_parameters: un error de SQLAlchemy no lleva `[parameters: ...]` (datos personales) a Sentry."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    from app.core.db import SessionLocal
+
+    with SessionLocal() as s, pytest.raises(DBAPIError) as exc:
+        s.execute(text("select cast(:v as text), 1 / 0"), {"v": "Juana Pérez"})
+    assert "Juana" not in str(exc.value)
