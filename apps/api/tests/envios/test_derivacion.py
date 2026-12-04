@@ -1,0 +1,559 @@
+"""Derivación pura del estado del envío (D-01, D-03, D-05, D-09, D-12, D-15; R12, R13, R14).
+
+Pruebas unitarias sin base de datos: `aplicar` es la única función de transición y `derivar_estado` su fold.
+"""
+
+import itertools
+import uuid
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from app.core.errors import ErrorDominio
+from app.modules.envios.derivacion import (
+    Aplicacion,
+    EventoAplicable,
+    Proyeccion,
+    aplicar,
+    derivar_estado,
+    inicial,
+    leer_correccion,
+)
+from app.modules.envios.errores import (
+    CorreccionInvalida,
+    CorreccionSinPermiso,
+    EnvioNoEncontrado,
+    EventoIdReutilizado,
+    EventoPorBultoNoSoportado,
+    TransicionInvalida,
+)
+from app.modules.envios.estados import (
+    EVENTOS_SIN_CAMBIO,
+    IGUAL,
+    MARCA_CONFLICTO,
+    MARCA_SIN_LLEGADA,
+    MATRIZ,
+    NO_TERMINALES,
+    TERMINALES,
+    ActorTipo,
+    Clave,
+    Destino,
+    EstadoFacturacion,
+    EstadoOperativo,
+    EstadoRecaudo,
+    TipoCustodia,
+    TipoEvento,
+)
+
+E = EstadoOperativo
+T = TipoEvento
+A = ActorTipo
+C = TipoCustodia
+R = EstadoRecaudo
+F = EstadoFacturacion
+
+BASE = datetime(2026, 12, 1, 13, 0, tzinfo=UTC)
+_reloj = itertools.count()
+ID_PREVIO = uuid.UUID(int=99)
+REPARTIDOR_1 = uuid.UUID(int=101)
+REPARTIDOR_2 = uuid.UUID(int=102)
+UBICACION = uuid.UUID(int=201)
+
+
+def ev(
+    tipo: TipoEvento,
+    actor: ActorTipo = A.USUARIO,
+    *,
+    hora: datetime | None = None,
+    payload: Mapping[str, Any] | None = None,
+    actor_id: uuid.UUID | None = None,
+    ubicacion_id: uuid.UUID | None = None,
+    id: uuid.UUID | None = None,
+) -> EventoAplicable:
+    """Evento con hora_servidor creciente salvo que se indique otra."""
+    return EventoAplicable(
+        id=id or uuid.uuid4(),
+        tipo=tipo,
+        actor_tipo=actor,
+        hora_servidor=hora or BASE + timedelta(seconds=next(_reloj)),
+        actor_id=actor_id,
+        ubicacion_id=ubicacion_id,
+        payload=payload or {},
+    )
+
+
+def proy(
+    estado: EstadoOperativo | None,
+    custodia: TipoCustodia = C.ALIADO,
+    custodia_id: uuid.UUID | None = ID_PREVIO,
+    recaudo: EstadoRecaudo = R.NO_APLICA,
+    facturacion: EstadoFacturacion = F.NO_FACTURABLE,
+    marcas: frozenset[str] = frozenset(),
+) -> Proyeccion:
+    return Proyeccion(estado, custodia, custodia_id, recaudo, facturacion, marcas)
+
+
+def corr(estado_destino: str, motivo: str = "error de digitación", **extra: Any) -> EventoAplicable:
+    return ev(T.CORRECCION, payload={"estado_destino": estado_destino, "motivo": motivo, **extra})
+
+
+def _id(clave: Clave, d: Destino) -> str:
+    origen = clave[0].value if clave[0] else "nuevo"
+    return f"{origen}-{clave[1].value}-{clave[2].value}-{d.hacia.value}"
+
+
+CASOS_MATRIZ = [(clave, d) for clave, destinos in MATRIZ.items() for d in destinos]
+
+
+# --- Proyección inicial
+
+
+def test_inicial_sin_recaudo() -> None:
+    assert inicial(None) == Proyeccion(None, C.REMITENTE, None, R.NO_APLICA, F.NO_FACTURABLE, frozenset())
+
+
+def test_inicial_con_monto_queda_pendiente() -> None:
+    assert inicial(Decimal("50000")).estado_recaudo is R.PENDIENTE
+
+
+def test_inicial_con_monto_cero_no_aplica() -> None:
+    assert inicial(Decimal("0")).estado_recaudo is R.NO_APLICA
+
+
+# --- Matriz (R12, R13)
+
+
+@pytest.mark.parametrize(("clave", "destino"), CASOS_MATRIZ, ids=[_id(c, d) for c, d in CASOS_MATRIZ])
+def test_cada_fila_de_la_matriz(clave: Clave, destino: Destino) -> None:
+    desde, tipo, actor = clave
+    payload = {"incluye_recogida": destino.hacia is E.PENDIENTE_RECOGIDA}
+    e = ev(tipo, actor, payload=payload, actor_id=REPARTIDOR_1, ubicacion_id=UBICACION)
+    r = aplicar(proy(desde), e)
+    assert isinstance(r, Aplicacion)
+    assert r.conflicto is None
+    assert r.proyeccion.estado is destino.hacia
+    if destino.custodia is IGUAL:
+        assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.ALIADO, ID_PREVIO)
+    else:
+        assert r.proyeccion.custodia_tipo is destino.custodia
+        esperado = {C.REPARTIDOR: REPARTIDOR_1, C.BODEGA: UBICACION}.get(destino.custodia)
+        assert r.proyeccion.custodia_id == esperado
+
+
+def test_envio_creado_con_recogida() -> None:
+    r = aplicar(inicial(None), ev(T.ENVIO_CREADO, payload={"incluye_recogida": True}))
+    assert r.proyeccion.estado is E.PENDIENTE_RECOGIDA
+    assert r.proyeccion.custodia_tipo is C.REMITENTE
+
+
+@pytest.mark.parametrize("payload", [{}, {"incluye_recogida": False}])
+def test_envio_creado_sin_recogida(payload: dict[str, Any]) -> None:
+    assert aplicar(inicial(None), ev(T.ENVIO_CREADO, payload=payload)).proyeccion.estado is E.GUIA_CREADA
+
+
+def test_imile_llegada_crea_en_bodega() -> None:
+    r = aplicar(inicial(None), ev(T.IMILE_LLEGADA, A.CONECTOR))
+    assert (r.proyeccion.estado, r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (
+        E.RECIBIDO_BODEGA,
+        C.BODEGA,
+        None,
+    )
+    assert r.proyeccion.marcas == frozenset()
+    assert r.conflicto is None
+
+
+def test_imile_entrega_sin_llegada_crea_entregado_con_marca() -> None:
+    r = aplicar(inicial(None), ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert r.proyeccion.estado is E.ENTREGADO
+    assert r.proyeccion.custodia_tipo is C.DESTINATARIO
+    assert r.proyeccion.marcas == frozenset({MARCA_SIN_LLEGADA})
+    assert r.proyeccion.estado_facturacion is F.FACTURABLE
+    assert r.conflicto is None
+
+
+def test_imile_entrega_tras_llegada_sin_marca() -> None:
+    p = aplicar(inicial(None), ev(T.IMILE_LLEGADA, A.CONECTOR)).proyeccion
+    r = aplicar(p, ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert r.proyeccion.estado is E.ENTREGADO
+    assert MARCA_SIN_LLEGADA not in r.proyeccion.marcas
+
+
+@pytest.mark.parametrize("desde", sorted(NO_TERMINALES))
+def test_siniestro_desde_no_terminal(desde: EstadoOperativo) -> None:
+    r = aplicar(proy(desde), ev(T.SINIESTRO))
+    assert (r.proyeccion.estado, r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (
+        E.SINIESTRADO,
+        C.NINGUNA,
+        None,
+    )
+
+
+# --- Custodia id (A5)
+
+
+def test_custodia_repartidor_prefiere_payload() -> None:
+    e = ev(T.CUSTODIA_REPARTIDOR, payload={"custodia_id": str(REPARTIDOR_2)}, actor_id=REPARTIDOR_1)
+    r = aplicar(proy(E.ASIGNADO), e)
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.REPARTIDOR, REPARTIDOR_2)
+
+
+def test_custodia_repartidor_usa_actor_sin_payload() -> None:
+    r = aplicar(proy(E.ASIGNADO), ev(T.CUSTODIA_REPARTIDOR, actor_id=REPARTIDOR_1))
+    assert r.proyeccion.custodia_id == REPARTIDOR_1
+
+
+def test_custodia_bodega_usa_ubicacion() -> None:
+    r = aplicar(proy(E.EN_RUTA), ev(T.RETORNO_BODEGA, actor_id=REPARTIDOR_1, ubicacion_id=UBICACION))
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.BODEGA, UBICACION)
+
+
+def test_custodia_destinatario_sin_id() -> None:
+    r = aplicar(proy(E.EN_RUTA), ev(T.INTENTO_EXITOSO, actor_id=REPARTIDOR_1, ubicacion_id=UBICACION))
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.DESTINATARIO, None)
+
+
+def test_custodia_troncal_sin_id() -> None:
+    r = aplicar(proy(E.GUIA_CREADA), ev(T.TRANSFERENCIA, actor_id=REPARTIDOR_1))
+    assert (r.proyeccion.estado, r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (
+        E.EN_TRANSITO_A_LUCG,
+        C.VEHICULO_TRONCAL,
+        None,
+    )
+
+
+# --- Conflictos del conector (D-12)
+
+CONFLICTOS = [
+    (E.ENTREGADO, T.IMILE_ENTREGA),
+    (E.SINIESTRADO, T.IMILE_ENTREGA),
+    (E.RECIBIDO_BODEGA, T.IMILE_LLEGADA),
+    (E.ENTREGADO, T.IMILE_LLEGADA),  # archivos fuera de orden (Open Question 6): regla genérica
+    (E.GUIA_CREADA, T.IMILE_LLEGADA),  # sin fila en la matriz ni en D-12: pregunta abierta para 1.2
+]
+
+
+@pytest.mark.parametrize(("desde", "tipo"), CONFLICTOS)
+def test_conflicto_conector_no_cambia_y_marca(desde: EstadoOperativo, tipo: TipoEvento) -> None:
+    p = proy(desde, marcas=frozenset({MARCA_SIN_LLEGADA}))
+    r = aplicar(p, ev(tipo, A.CONECTOR))
+    assert r.proyeccion == proy(desde, marcas=frozenset({MARCA_SIN_LLEGADA, MARCA_CONFLICTO}))
+    assert isinstance(r.conflicto, str)
+    assert tipo.value in r.conflicto and desde.value in r.conflicto
+
+
+def test_conflicto_repetido_no_duplica_marca() -> None:
+    p = proy(E.ENTREGADO)
+    una = aplicar(p, ev(T.IMILE_ENTREGA, A.CONECTOR)).proyeccion
+    dos = aplicar(una, ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert dos.proyeccion == una
+    assert dos.proyeccion.marcas == frozenset({MARCA_CONFLICTO})
+    assert dos.conflicto is not None
+
+
+# --- Transiciones inválidas (D-05, R14)
+
+
+def _assert_transicion_invalida(exc: pytest.ExceptionInfo[ErrorDominio]) -> None:
+    assert isinstance(exc.value, TransicionInvalida)
+    assert exc.value.codigo == "TRANSICION_INVALIDA"
+    assert exc.value.status == 409
+
+
+def test_intento_exitoso_desde_bodega_es_invalido() -> None:
+    with pytest.raises(ErrorDominio) as exc:
+        aplicar(proy(E.RECIBIDO_BODEGA), ev(T.INTENTO_EXITOSO))
+    _assert_transicion_invalida(exc)
+    assert "RECIBIDO_BODEGA" in exc.value.detalle and "INTENTO_EXITOSO" in exc.value.detalle
+
+
+def test_clasificado_sobre_terminal_es_invalido() -> None:
+    with pytest.raises(ErrorDominio) as exc:
+        aplicar(proy(E.ENTREGADO), ev(T.CLASIFICADO))
+    _assert_transicion_invalida(exc)
+
+
+def test_sistema_no_permitido_es_invalido() -> None:
+    with pytest.raises(ErrorDominio) as exc:
+        aplicar(proy(E.RECIBIDO_BODEGA), ev(T.CLASIFICADO, A.SISTEMA))
+    _assert_transicion_invalida(exc)
+
+
+def test_cargo_generado_por_usuario_es_invalido() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.SINIESTRADO), ev(T.CARGO_GENERADO, A.USUARIO))
+
+
+CASOS_TERMINALES = [
+    (t, tipo)
+    for t in sorted(TERMINALES)
+    for tipo in TipoEvento
+    if tipo is not T.CORRECCION and (tipo, A.USUARIO) not in EVENTOS_SIN_CAMBIO
+]
+
+
+@pytest.mark.parametrize(("terminal", "tipo"), CASOS_TERMINALES)
+def test_terminal_solo_sale_por_correccion(terminal: EstadoOperativo, tipo: TipoEvento) -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(terminal), ev(tipo, payload={"incluye_recogida": True}))
+
+
+def test_evento_usuario_sobre_nuevo_es_invalido() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(inicial(None), ev(T.CLASIFICADO))
+
+
+# --- CORRECCION (D-09, R14)
+
+
+def test_correccion_sale_de_terminal_sin_revalidar() -> None:
+    p = proy(E.ENTREGADO, C.DESTINATARIO, None, marcas=frozenset({MARCA_SIN_LLEGADA}))
+    r = aplicar(p, corr("EN_RUTA"))
+    assert r.proyeccion.estado is E.EN_RUTA
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.DESTINATARIO, None)
+    assert r.proyeccion.marcas == p.marcas
+    assert r.conflicto is None
+
+
+def test_correccion_fija_custodia_del_payload() -> None:
+    e = corr("EN_RUTA", custodia={"tipo": "REPARTIDOR", "id": str(REPARTIDOR_2)})
+    r = aplicar(proy(E.ENTREGADO, C.DESTINATARIO, None), e)
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.REPARTIDOR, REPARTIDOR_2)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"estado_destino": "EN_RUTA"},
+        {"estado_destino": "EN_RUTA", "motivo": ""},
+        {"estado_destino": "EN_RUTA", "motivo": "   "},
+        {"motivo": "sin destino"},
+        {"estado_destino": "VOLANDO", "motivo": "estado inventado"},
+        {"estado_destino": "EN_RUTA", "motivo": "x", "custodia": {"tipo": "NAVE"}},
+        {"estado_destino": "EN_RUTA", "motivo": "x", "custodia": {"tipo": "REPARTIDOR", "id": "no-uuid"}},
+        {"estado_destino": "EN_RUTA", "motivo": "x", "custodia": "REPARTIDOR"},
+        {"estado_destino": "EN_RUTA", "motivo": "x", "corrige_evento_id": "no-uuid"},
+    ],
+)
+def test_correccion_mal_formada(payload: dict[str, Any]) -> None:
+    with pytest.raises(ErrorDominio) as exc:
+        aplicar(proy(E.ENTREGADO), ev(T.CORRECCION, payload=payload))
+    assert isinstance(exc.value, CorreccionInvalida)
+    assert (exc.value.codigo, exc.value.status) == ("CORRECCION_INVALIDA", 422)
+
+
+def test_leer_correccion_completa() -> None:
+    corrige = uuid.uuid4()
+    c = leer_correccion(
+        {
+            "estado_destino": "DISPONIBLE_ASIGNACION",
+            "motivo": "  se escaneó la guía equivocada ",
+            "custodia": {"tipo": "BODEGA", "id": str(UBICACION)},
+            "corrige_evento_id": str(corrige),
+        }
+    )
+    assert c.estado_destino is E.DISPONIBLE_ASIGNACION
+    assert (c.custodia_tipo, c.custodia_id) == (C.BODEGA, UBICACION)
+    assert c.motivo == "se escaneó la guía equivocada"
+    assert c.corrige_evento_id == corrige
+
+
+def test_leer_correccion_minima() -> None:
+    c = leer_correccion({"estado_destino": "EN_RUTA", "motivo": "m"})
+    assert (c.custodia_tipo, c.custodia_id, c.corrige_evento_id) == (None, None, None)
+
+
+def test_correccion_sobre_envio_inexistente_es_invalida() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(inicial(None), corr("GUIA_CREADA"))
+
+
+@pytest.mark.parametrize("actor", [A.CONECTOR, A.SISTEMA])
+def test_correccion_solo_por_usuario(actor: ActorTipo) -> None:
+    e = ev(T.CORRECCION, actor, payload={"estado_destino": "EN_RUTA", "motivo": "m"})
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.ENTREGADO), e)
+
+
+# --- Eventos sin cambio de estado y recaudo (D-15)
+
+
+def test_recaudo_no_aplica_rechaza_cobro() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.EN_RUTA), ev(T.RECAUDO_COBRADO))
+
+
+def test_recaudo_secuencia_completa() -> None:
+    p = proy(E.ENTREGADO, recaudo=R.PENDIENTE)
+    for tipo, esperado in [
+        (T.RECAUDO_COBRADO, R.COBRADO),
+        (T.RECAUDO_LEGALIZADO, R.LEGALIZADO),
+        (T.RECAUDO_GIRADO, R.GIRADO),
+    ]:
+        r = aplicar(p, ev(tipo))
+        assert r.proyeccion.estado_recaudo is esperado
+        assert r.proyeccion.estado is E.ENTREGADO
+        assert r.proyeccion.custodia_tipo is p.custodia_tipo
+        p = r.proyeccion
+
+
+def test_recaudo_no_salta_pasos() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.ENTREGADO, recaudo=R.PENDIENTE), ev(T.RECAUDO_GIRADO))
+
+
+def test_recaudo_no_se_repite() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.ENTREGADO, recaudo=R.COBRADO), ev(T.RECAUDO_COBRADO))
+
+
+def test_cargo_generado_sobre_siniestrado_no_cambia() -> None:
+    p = proy(E.SINIESTRADO, C.NINGUNA, None)
+    r = aplicar(p, ev(T.CARGO_GENERADO, A.SISTEMA))
+    assert r == Aplicacion(p, None)
+
+
+def test_transferencia_entre_repartidores() -> None:
+    p = proy(E.EN_PODER_REPARTIDOR, C.REPARTIDOR, REPARTIDOR_1)
+    e = ev(T.TRANSFERENCIA, payload={"custodia_id": str(REPARTIDOR_2)}, actor_id=REPARTIDOR_1)
+    r = aplicar(p, e)
+    assert r.proyeccion.estado is E.EN_PODER_REPARTIDOR
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.REPARTIDOR, REPARTIDOR_2)
+
+
+def test_transferencia_en_ruta_es_invalida() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.EN_RUTA, C.REPARTIDOR, REPARTIDOR_1), ev(T.TRANSFERENCIA))
+
+
+def test_recepcion_cerrada_en_bodega_no_cambia() -> None:
+    p = proy(E.RECIBIDO_BODEGA, C.BODEGA, UBICACION)
+    assert aplicar(p, ev(T.RECEPCION_CERRADA)) == Aplicacion(p, None)
+
+
+def test_recepcion_cerrada_en_ruta_es_invalida() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.EN_RUTA), ev(T.RECEPCION_CERRADA))
+
+
+# --- Facturación (D-15)
+
+
+def test_facturable_al_recibir_si_el_contrato_lo_dice() -> None:
+    r = aplicar(inicial(None), ev(T.IMILE_LLEGADA, A.CONECTOR), evento_facturable="RECIBIDO_BODEGA")
+    assert r.proyeccion.estado_facturacion is F.FACTURABLE
+
+
+def test_facturable_por_defecto_al_entregar() -> None:
+    p = aplicar(inicial(None), ev(T.IMILE_LLEGADA, A.CONECTOR)).proyeccion
+    assert p.estado_facturacion is F.NO_FACTURABLE
+    p = aplicar(p, ev(T.IMILE_ENTREGA, A.CONECTOR)).proyeccion
+    assert p.estado_facturacion is F.FACTURABLE
+
+
+def test_correccion_hacia_entregado_factura() -> None:
+    r = aplicar(proy(E.EN_RUTA), corr("ENTREGADO"))
+    assert r.proyeccion.estado_facturacion is F.FACTURABLE
+
+
+def test_facturable_es_pegajoso() -> None:
+    r = aplicar(proy(E.ENTREGADO, facturacion=F.FACTURABLE), corr("EN_RUTA"))
+    assert r.proyeccion.estado_facturacion is F.FACTURABLE
+
+
+def test_prefacturado_no_retrocede() -> None:
+    r = aplicar(proy(E.EN_RUTA, facturacion=F.PREFACTURADO), ev(T.INTENTO_EXITOSO))
+    assert r.proyeccion.estado_facturacion is F.PREFACTURADO
+
+
+# --- derivar_estado (D-01, D-03)
+
+
+def _ciclo_imile() -> list[EventoAplicable]:
+    return [
+        ev(T.IMILE_LLEGADA, A.CONECTOR),
+        ev(T.IMILE_ENTREGA, A.CONECTOR),
+        ev(T.RECAUDO_COBRADO),
+        ev(T.IMILE_ENTREGA, A.CONECTOR),
+    ]
+
+
+def test_derivar_sin_eventos_es_inicial() -> None:
+    assert derivar_estado([], monto_recaudo=Decimal("1000")) == inicial(Decimal("1000"))
+
+
+def test_derivar_es_el_fold_de_aplicar() -> None:
+    eventos = _ciclo_imile()
+    p = inicial(Decimal("1000"))
+    for e in eventos:
+        p = aplicar(p, e).proyeccion
+    assert derivar_estado(eventos, monto_recaudo=Decimal("1000")) == p
+    assert p == Proyeccion(
+        E.ENTREGADO, C.DESTINATARIO, None, R.COBRADO, F.FACTURABLE, frozenset({MARCA_CONFLICTO})
+    )
+
+
+def test_derivar_ordena_por_hora_servidor() -> None:
+    eventos = _ciclo_imile()
+    desordenados = [eventos[2], eventos[0], eventos[3], eventos[1]]
+    assert derivar_estado(desordenados, monto_recaudo=Decimal("1000")) == derivar_estado(
+        eventos, monto_recaudo=Decimal("1000")
+    )
+
+
+def test_derivar_desempata_por_id() -> None:
+    hora = BASE + timedelta(days=1)
+    llegada_primero = [
+        ev(T.IMILE_ENTREGA, A.CONECTOR, hora=hora, id=uuid.UUID(int=2)),
+        ev(T.IMILE_LLEGADA, A.CONECTOR, hora=hora, id=uuid.UUID(int=1)),
+    ]
+    entrega_primero = [
+        ev(T.IMILE_ENTREGA, A.CONECTOR, hora=hora, id=uuid.UUID(int=1)),
+        ev(T.IMILE_LLEGADA, A.CONECTOR, hora=hora, id=uuid.UUID(int=2)),
+    ]
+    assert derivar_estado(llegada_primero, monto_recaudo=None).marcas == frozenset()
+    assert derivar_estado(entrega_primero, monto_recaudo=None).marcas == frozenset(
+        {MARCA_SIN_LLEGADA, MARCA_CONFLICTO}
+    )
+
+
+def test_derivar_no_tolera_usuario_tras_terminal() -> None:
+    eventos = [ev(T.IMILE_ENTREGA, A.CONECTOR), ev(T.CLASIFICADO)]
+    with pytest.raises(TransicionInvalida):
+        derivar_estado(eventos, monto_recaudo=None)
+
+
+def test_derivar_conector_tras_terminal_solo_marca() -> None:
+    eventos = [ev(T.IMILE_LLEGADA, A.CONECTOR), ev(T.SINIESTRO), ev(T.IMILE_ENTREGA, A.CONECTOR)]
+    p = derivar_estado(eventos, monto_recaudo=None)
+    assert (p.estado, p.custodia_tipo, p.marcas) == (E.SINIESTRADO, C.NINGUNA, frozenset({MARCA_CONFLICTO}))
+
+
+def test_derivar_respeta_evento_facturable() -> None:
+    eventos = [ev(T.IMILE_LLEGADA, A.CONECTOR)]
+    assert derivar_estado(eventos, monto_recaudo=None).estado_facturacion is F.NO_FACTURABLE
+    p = derivar_estado(eventos, monto_recaudo=None, evento_facturable="RECIBIDO_BODEGA")
+    assert p.estado_facturacion is F.FACTURABLE
+
+
+# --- Errores del módulo
+
+
+def test_errores_tipados() -> None:
+    eid = uuid.uuid4()
+    casos: list[tuple[ErrorDominio, str, int]] = [
+        (TransicionInvalida(None, T.CLASIFICADO, A.USUARIO), "TRANSICION_INVALIDA", 409),
+        (EventoIdReutilizado(eid), "EVENTO_ID_REUTILIZADO", 422),
+        (EnvioNoEncontrado(eid), "ENVIO_NO_ENCONTRADO", 404),
+        (CorreccionSinPermiso(), "CORRECCION_SIN_PERMISO", 403),
+        (CorreccionInvalida("falta motivo"), "CORRECCION_INVALIDA", 422),
+        (EventoPorBultoNoSoportado(), "EVENTO_POR_BULTO_NO_SOPORTADO", 422),
+    ]
+    for err, codigo, status in casos:
+        assert isinstance(err, ErrorDominio)
+        assert (err.codigo, err.status) == (codigo, status)
+        assert err.detalle
+    assert "(nuevo)" in casos[0][0].detalle
+    assert str(eid) in casos[1][0].detalle
