@@ -1,11 +1,9 @@
 """URL firmadas de fotos y confirmación (D-12) contra Storage local."""
 
 import os
-import subprocess
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -14,7 +12,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-RAIZ = Path(__file__).resolve().parents[3]
 # JPEG mínimo (SOI + APP0 + EOI): Storage valida el Content-Type declarado, no el contenido.
 JPEG = bytes.fromhex("ffd8ffe000104a46494600010100000100010000ffd9")
 
@@ -22,29 +19,6 @@ JPEG = bytes.fromhex("ffd8ffe000104a46494600010100000100010000ffd9")
 @pytest.fixture(autouse=True)
 def _jwks(jwks_falso: Callable[..., None]) -> None:
     jwks_falso()
-
-
-@pytest.fixture
-def clave_servicio(monkeypatch: pytest.MonkeyPatch) -> str:
-    from app.core.config import get_settings
-
-    clave = os.environ.get("SUPABASE_SERVICE_KEY", "")
-    if not clave:
-        salida = subprocess.run(
-            ["supabase", "status", "-o", "env"],  # noqa: S607
-            cwd=RAIZ,
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout
-        valores = {k: v.strip('"') for k, _, v in (ln.partition("=") for ln in salida.splitlines())}
-        clave = valores.get("SERVICE_ROLE_KEY") or valores.get("SECRET_KEY") or ""
-    if not clave:
-        pytest.fail("No hay SUPABASE_SERVICE_KEY ni `supabase status` disponible: levanta Supabase local.")
-    monkeypatch.setenv("SUPABASE_SERVICE_KEY", clave)
-    get_settings.cache_clear()
-    yield_clave = clave
-    return yield_clave
 
 
 @pytest.fixture(autouse=True)

@@ -1,20 +1,18 @@
-"""Fixtures de envíos: sesión `lucg_api` en una transacción externa con savepoint (nada queda en la base).
+"""Fábricas de envíos; las fixtures de sesión (`engine_lucg`, `sesion_lucg`) viven en tests/conftest.py.
 
-`app.eventos` no admite DELETE: las pruebas limpian con el rollback de la transacción externa.
+`app.eventos` no admite DELETE: las pruebas limpian con el rollback de la transacción de `sesion_lucg`.
 Las fábricas se importan con `from tests.envios.conftest import crear_cuenta, crear_contrato, fijar_contexto`;
 `nuevo_evento` y `datos_envio` arman las entradas de `registrar_evento`. `eventos_aplicables`,
 `proyeccion_guardada` y `bultos_guardados` leen lo guardado para compararlo con `derivar_estado`.
 """
 
 import json
-import os
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-import pytest
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.derivacion import EventoAplicable, Proyeccion
@@ -29,31 +27,8 @@ from app.modules.envios.estados import (
 )
 
 
-@pytest.fixture(scope="session")
-def engine_lucg() -> Iterator[Engine]:
-    engine = create_engine(os.environ["DATABASE_URL"])  # rol lucg_api, sin BYPASSRLS
-    yield engine
-    engine.dispose()
-
-
 def fijar_contexto(s: Session, org_tipo: str, org_id: uuid.UUID | None, roles: list[str]) -> None:
     s.execute(text("select app.set_contexto(:t, :o, :r)"), {"t": org_tipo, "o": org_id, "r": roles})
-
-
-@pytest.fixture
-def sesion_lucg(engine_lucg: Engine) -> Iterator[Session]:
-    with engine_lucg.connect() as con:
-        trans = con.begin()
-        # Contexto en la transacción externa: un s.rollback() dentro de la prueba no lo deshace.
-        con.execute(
-            text("select app.set_contexto(:t, :o, :r)"), {"t": "lucg", "o": None, "r": ["coordinador"]}
-        )
-        s = Session(bind=con, join_transaction_mode="create_savepoint")
-        try:
-            yield s
-        finally:
-            s.close()
-            trans.rollback()
 
 
 def crear_cuenta(s: Session, nombre: str | None = None, tipo: str = "ALIADO") -> uuid.UUID:
