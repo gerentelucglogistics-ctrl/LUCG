@@ -50,7 +50,8 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.4 Legal y contable · Est
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
 - Confirmar con LUCG: IMILE primero; portal (H5) y finanzas (H6) después del MVP.
-- Dominio (1.1, code-review ola 1): IMILE_LLEGADA sobre un envío ya creado por RELACION_IMPORTADA (GUIA_CREADA) no está en la matriz ni en los casos de conflicto; hoy sería transición inválida. Decidir en transiciones.md si es transición o MARCA_CONFLICTO.
+- Dominio (1.1): IMILE_LLEGADA sobre un envío creado por RELACION_IMPORTADA (GUIA_CREADA) no tiene fila; hoy cae en la regla general del conector (sin cambio + CONFLICTO_CONECTOR). Confirmar en el discuss de 1.2 (con Open Question 6).
+- Regla 1 de CLAUDE.md: `app.tarifas_repartidor` no lleva cuenta_id (decisión L-03, tarifa única para todas las cuentas). Registrar la excepción en un ADR o agregar cuenta_id nullable antes de cerrar 1.1.
 - Prueba de campo de la PWA dada por hecha por el desarrollador (2026-12-03) con evidencia parcial: solo escaneo sin red en un iPhone. ADR-003 sigue en «Propuesta» (detalle en `00.3-identidad/verificacion.md`).
 
 ## Última verificación en dev
