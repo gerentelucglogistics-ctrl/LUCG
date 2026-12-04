@@ -11,12 +11,15 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.modules.envios import servicio
 from app.modules.envios.derivacion import EventoAplicable, Proyeccion, derivar_estado
 from app.modules.envios.errores import (
+    CodigoDeOtroEnvio,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoPorBultoNoSoportado,
@@ -40,6 +43,7 @@ from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import crear_contrato, crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
+SIN_NADA = {"referencias": 0, "bultos": 0, "envios": 0, "eventos": 0}
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 
 
@@ -162,6 +166,50 @@ def test_creacion_con_envio_id_distinto_de_la_referencia_es_payload_invalido(ses
     ev = nuevo_evento(ENTREGA, CONECTOR, envio_id=uuid.uuid4())
     with pytest.raises(PayloadInvalido):
         registrar_evento(sesion_lucg, ev, envio_nuevo=datos_envio(cuenta, guia))
+    assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [
+        {"referencias": [("guia_aliado", "A1"), ("guia_aliado", " A1 ")]},
+        {"bultos": ["B1", "B1 "]},
+    ],
+)
+def test_creacion_duplicados_en_la_entrada_se_rechazan(cambio: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="repet"):
+        datos_envio(uuid.uuid4(), "A1", **cambio)
+
+
+def test_creacion_destinatario_no_json_se_rechaza() -> None:
+    with pytest.raises(ValidationError, match="JSON"):
+        datos_envio(uuid.uuid4(), "G1", destinatario={"nacido": datetime(2000, 1, 1, tzinfo=UTC)})
+
+
+def test_creacion_bulto_se_normaliza_como_las_referencias() -> None:
+    """Lo que se guarda es lo que el resolvedor busca: sin espacios y de 1 a 100 caracteres."""
+    assert datos_envio(uuid.uuid4(), "G1", bultos=["  B1  "]).bultos == ["B1"]
+    with pytest.raises(ValidationError):
+        datos_envio(uuid.uuid4(), "G1", bultos=["B" * 101])
+
+
+@pytest.mark.parametrize(
+    "datos",
+    [
+        lambda guia, ajena: {"referencias": [("guia_aliado", guia), ("guia_aliado", ajena)]},
+        lambda guia, ajena: {"bultos": [guia, ajena]},
+    ],
+    ids=["referencia_ajena", "bulto_ajeno"],
+)
+def test_creacion_codigo_de_otro_envio_es_error_de_dominio_y_no_deja_nada(
+    sesion_lucg: Session, datos: Any
+) -> None:
+    cuenta, ajena, guia = crear_cuenta(sesion_lucg), _guia(), _guia()
+    _, r = _llegada(sesion_lucg, cuenta, ajena)
+    with pytest.raises(CodigoDeOtroEnvio) as e:
+        _llegada(sesion_lucg, cuenta, guia, datos=datos_envio(cuenta, guia, **datos(guia, ajena)))
+    assert (e.value.codigo, e.value.status) == ("CODIGO_DE_OTRO_ENVIO", 409)
+    assert _conteo_guia(sesion_lucg, cuenta, guia) == SIN_NADA
     assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
 
 
@@ -353,17 +401,13 @@ def test_idempotencia_antes_de_validar(sesion_lucg: Session) -> None:
     assert otra.estado_operativo is EstadoOperativo.ENTREGADO
 
 
-def test_idempot_sin_crear_con_otra_guia(sesion_lucg: Session) -> None:
+def test_idempot_mismo_id_con_otra_guia_es_id_reutilizado_sin_crear(sesion_lucg: Session) -> None:
+    """El mismo id con envio_nuevo de otro envío (otra primera referencia) no es un reenvío."""
     cuenta, guia, otra_guia = crear_cuenta(sesion_lucg), _guia(), _guia()
-    ev, r = _llegada(sesion_lucg, cuenta, guia)
-    otra = registrar_evento(sesion_lucg, ev, envio_nuevo=datos_envio(cuenta, otra_guia))
-    assert otra.duplicado is True and otra.envio_id == r.envio_id
-    assert _conteo_guia(sesion_lucg, cuenta, otra_guia) == {
-        "referencias": 0,
-        "bultos": 0,
-        "envios": 0,
-        "eventos": 0,
-    }
+    ev, _ = _llegada(sesion_lucg, cuenta, guia)
+    with pytest.raises(EventoIdReutilizado):
+        registrar_evento(sesion_lucg, ev, envio_nuevo=datos_envio(cuenta, otra_guia))
+    assert _conteo_guia(sesion_lucg, cuenta, otra_guia) == SIN_NADA
 
 
 def test_idempot_reenvio_conector_sin_envio_id(sesion_lucg: Session) -> None:
@@ -379,6 +423,63 @@ def test_idempot_reenvio_conector_sin_envio_id(sesion_lucg: Session) -> None:
     # Con otro envio_id ya no es el mismo contenido.
     with pytest.raises(EventoIdReutilizado):
         registrar_evento(sesion_lucg, ev.model_copy(update={"envio_id": uuid.uuid4()}))
+
+
+@pytest.mark.parametrize("payload", [{"n": 1e20}, {"x": 1.50}, {"a": [1e-7, 2.0, {"b": 3.10}]}])
+def test_idempot_payload_numerico_normalizado_por_jsonb_es_duplicado(
+    sesion_lucg: Session, payload: dict[str, Any]
+) -> None:
+    """JSONB reescribe los números (1e20 vuelve como 100000000000000000000): el reenvío sigue siendo igual."""
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    ev, r = _llegada(sesion_lucg, cuenta, guia, payload=payload)
+    otra = registrar_evento(sesion_lucg, ev, envio_nuevo=datos_envio(cuenta, guia))
+    assert otra.duplicado is True and otra.envio_id == r.envio_id
+    assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
+
+
+def _carrera(monkeypatch: pytest.MonkeyPatch, consultas_ocultas: int) -> None:
+    """Simula que otra transacción registró el evento entre consultas: las primeras `consultas_ocultas`
+    búsquedas del id no lo ven (1 = pasa la idempotencia temprana; 2 = además la posterior al bloqueo)."""
+    real = servicio._evento_existente
+    llamadas = {"n": 0}
+
+    def simulada(s: Session, evento_id: uuid.UUID) -> Any:
+        llamadas["n"] += 1
+        return None if llamadas["n"] <= consultas_ocultas else real(s, evento_id)
+
+    monkeypatch.setattr(servicio, "_evento_existente", simulada)
+
+
+@pytest.mark.parametrize("consultas_ocultas", [1, 2])
+def test_idempot_carrera_mismo_contenido_es_duplicado(
+    sesion_lucg: Session, monkeypatch: pytest.MonkeyPatch, consultas_ocultas: int
+) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    ev, r = _llegada(sesion_lucg, cuenta, guia)
+    _carrera(monkeypatch, consultas_ocultas)
+    otra = registrar_evento(sesion_lucg, ev, envio_nuevo=datos_envio(cuenta, guia))
+    assert otra.duplicado is True and otra.envio_id == r.envio_id
+    assert _conteo_guia(sesion_lucg, cuenta, guia) == {
+        "referencias": 1,
+        "bultos": 1,
+        "envios": 1,
+        "eventos": 1,
+    }
+
+
+@pytest.mark.parametrize("consultas_ocultas", [1, 2, 99])
+def test_idempot_carrera_otra_guia_no_deja_envio_huerfano(
+    sesion_lucg: Session, monkeypatch: pytest.MonkeyPatch, consultas_ocultas: int
+) -> None:
+    """El envío nuevo creado dentro del savepoint antes de detectar el id repetido no queda (D-05).
+    Con 2, el id aparece al chocar con la PK de eventos; con 99 nunca se ve (como si la RLS lo ocultara
+    por ser de otra cuenta) y también es EventoIdReutilizado, nunca un 500."""
+    cuenta, guia, otra_guia = crear_cuenta(sesion_lucg), _guia(), _guia()
+    ev, _ = _llegada(sesion_lucg, cuenta, guia)
+    _carrera(monkeypatch, consultas_ocultas)
+    with pytest.raises(EventoIdReutilizado):
+        registrar_evento(sesion_lucg, ev, envio_nuevo=datos_envio(cuenta, otra_guia))
+    assert _conteo_guia(sesion_lucg, cuenta, otra_guia) == SIN_NADA
 
 
 # --- orden y proyección (D-02, D-03) ---------------------------------------------------------------
@@ -487,6 +588,14 @@ def test_campos_r11_se_guardan(sesion_lucg: Session) -> None:
 def test_payload_con_clave_reservada_se_rechaza() -> None:
     with pytest.raises(ValueError, match="_servidor"):
         nuevo_evento(LLEGADA, CONECTOR, payload={"_servidor": {}})
+
+
+@pytest.mark.parametrize(
+    "payload", [{"d": datetime(2026, 12, 1, tzinfo=UTC)}, {"m": Decimal("1.5")}, {"n": float("nan")}]
+)
+def test_payload_no_json_se_rechaza(payload: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="JSON"):
+        nuevo_evento(LLEGADA, CONECTOR, payload=payload)
 
 
 # --- errores de entrada y RLS ----------------------------------------------------------------------

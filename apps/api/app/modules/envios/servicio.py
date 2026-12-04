@@ -13,6 +13,11 @@ Orden (RESEARCH, Patrón 4):
    `FOR UPDATE` del envío (D-04), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
    `aplicar`, INSERT del evento y UPDATE de la proyección del envío y de todos sus bultos (D-06),
    anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
+4. Carreras: si el id aparece con el envío bloqueado o el INSERT choca con la PK de eventos, el savepoint se
+   revierte (no queda el envío recién creado) y se resuelve como en el paso 2; si el id no es visible (otra
+   cuenta), EventoIdReutilizado. Si al crear el envío una referencia o un bulto ya es de otro envío de la
+   cuenta (unicidad por cuenta), CodigoDeOtroEnvio (409); se detecta por la restricción, sin consulta previa,
+   así no hay ventana de carrera ni depende de lo que la RLS deje ver.
 
 Decisiones:
 - `hora_servidor` = greatest(clock_timestamp(), última del envío + 1 µs), calculada con el envío bloqueado:
@@ -23,7 +28,8 @@ Decisiones:
 - `fecha_limite` se fija cuando IMILE_LLEGADA crea el envío (A6), desde `hora_dispositivo` (Scan Time) o, si
   falta, `hora_servidor`. Ninguna condición depende del nombre de la cuenta (D-07 de 0.4).
 - Lo que agrega el servidor al payload va bajo `_servidor` y no participa en la comparación de idempotencia
-  (Pitfall 4); tampoco `hora_servidor`.
+  (Pitfall 4); tampoco `hora_servidor`. El payload se compara con igualdad de jsonb en Postgres (los números
+  se normalizan) y, si llega `envio_nuevo`, su primera referencia debe ser del envío del evento guardado.
 """
 
 import json
@@ -35,6 +41,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.modules.envios.derivacion import (
@@ -45,13 +52,20 @@ from app.modules.envios.derivacion import (
     inicial,
 )
 from app.modules.envios.errores import (
+    CodigoDeOtroEnvio,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoPorBultoNoSoportado,
     PayloadInvalido,
     ReglasContratoInvalidas,
 )
-from app.modules.envios.esquemas import CLAVE_SERVIDOR, DatosEnvioNuevo, EventoNuevo, EventoRegistrado
+from app.modules.envios.esquemas import (
+    CLAVE_SERVIDOR,
+    DatosEnvioNuevo,
+    EventoNuevo,
+    EventoRegistrado,
+    serializar_json,
+)
 from app.modules.envios.estados import (
     EstadoFacturacion,
     EstadoOperativo,
@@ -80,15 +94,49 @@ def registrar_evento(
 
     existente = _evento_existente(s, ev.id)
     if existente is not None:
-        return _duplicado(s, existente, ev)
+        return _duplicado(s, existente, ev, envio_nuevo)
 
+    try:
+        return _registrar(s, ev, envio_nuevo)
+    except _YaRegistrado:
+        pass
+    except IntegrityError as e:
+        if _restriccion(e) in _UNICAS_DE_CODIGO:
+            raise CodigoDeOtroEnvio() from None
+        if _restriccion(e) != _PK_EVENTOS:
+            raise
+    # Carrera: otra transacción registró el id entre la idempotencia temprana y el INSERT. El savepoint ya
+    # se revirtió (no queda el envío que se hubiera creado); se resuelve como reenvío con lo guardado.
+    existente = _evento_existente(s, ev.id)
+    if existente is None:  # el id existe pero la RLS no lo deja ver: es de otra cuenta
+        raise EventoIdReutilizado(ev.id)
+    return _duplicado(s, existente, ev, envio_nuevo)
+
+
+class _YaRegistrado(Exception):
+    """Interna: el id del evento apareció con el envío bloqueado; revierte el savepoint al propagarse."""
+
+
+_PK_EVENTOS = "eventos_pkey"
+# Unicidad por cuenta de referencias y códigos de bulto: chocar al crear el envío es un error de dominio.
+_UNICAS_DE_CODIGO = frozenset(
+    {"referencias_externas_cuenta_id_tipo_valor_key", "bultos_cuenta_id_codigo_key"}
+)
+
+
+def _restriccion(e: IntegrityError) -> str | None:
+    diag = getattr(e.orig, "diag", None)
+    return getattr(diag, "constraint_name", None)
+
+
+def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None) -> EventoRegistrado:
+    """Paso 3: todo en un SAVEPOINT; cualquier excepción (incluida _YaRegistrado) lo revierte (D-05)."""
     with s.begin_nested():
         envio_id = _resolver_o_crear(s, ev, envio_nuevo) if envio_nuevo is not None else ev.envio_id
-        assert envio_id is not None  # garantizado por la validación de arriba
+        assert envio_id is not None  # garantizado por la validación de registrar_evento
         envio = _bloquear(s, envio_id)
-        existente = _evento_existente(s, ev.id)  # con el envío bloqueado: otra transacción pudo ganarnos
-        if existente is not None:
-            return _duplicado(s, existente, ev)
+        if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
+            raise _YaRegistrado()
 
         reglas = _reglas_vigentes(s, envio.cuenta_id)
         hora = _hora_servidor(s, envio.id)
@@ -149,7 +197,6 @@ def _huella(contenido: Mapping[str, Any]) -> str:
 
 def _contenido_guardado(fila: Any) -> dict[str, Any]:
     coordenadas = [fila["cx"], fila["cy"]] if fila["cx"] is not None else None
-    payload = {k: v for k, v in fila["payload"].items() if k != CLAVE_SERVIDOR}
     return {
         "envio_id": fila["envio_id"],
         "bulto_id": fila["bulto_id"],
@@ -160,13 +207,13 @@ def _contenido_guardado(fila: Any) -> dict[str, Any]:
         "ubicacion_id": fila["ubicacion_id"],
         "coordenadas": coordenadas,
         "dispositivo_id": fila["dispositivo_id"],
-        "payload": payload,
         "corrige_evento_id": fila["corrige_evento_id"],
     }
 
 
 def _contenido_entrada(ev: EventoNuevo, envio_guardado: uuid.UUID) -> dict[str, Any]:
-    # Sin envio_id (el conector reenvía con envio_nuevo) se compara contra el envío del evento guardado.
+    # Sin envio_id (el conector reenvía con envio_nuevo) el envío lo identifica la primera referencia, que
+    # `_mismo_contenido` compara aparte contra las referencias del envío guardado.
     return {
         "envio_id": ev.envio_id or envio_guardado,
         "bulto_id": ev.bulto_id,
@@ -177,13 +224,36 @@ def _contenido_entrada(ev: EventoNuevo, envio_guardado: uuid.UUID) -> dict[str, 
         "ubicacion_id": ev.ubicacion_id,
         "coordenadas": list(ev.coordenadas) if ev.coordenadas is not None else None,
         "dispositivo_id": ev.dispositivo_id,
-        "payload": ev.payload,
         "corrige_evento_id": ev.corrige_evento_id,
     }
 
 
-def _duplicado(s: Session, fila: Any, ev: EventoNuevo) -> EventoRegistrado:
+def _mismo_contenido(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | None) -> bool:
     if _huella(_contenido_guardado(fila)) != _huella(_contenido_entrada(ev, fila["envio_id"])):
+        return False
+    if d is not None:
+        # El envío que identifica envio_nuevo (cuenta + primera referencia) debe ser el del evento guardado.
+        tipo, valor = d.referencias[0]
+        mismo_envio = s.execute(
+            text(
+                "select exists (select 1 from app.referencias_externas"
+                " where envio_id = :e and cuenta_id = :c and tipo = :t and valor = :v)"
+            ),
+            {"e": fila["envio_id"], "c": d.cuenta_id, "t": tipo, "v": valor},
+        ).scalar_one()
+        if not mismo_envio:
+            return False
+    # El payload se compara en Postgres: JSONB normaliza los números (1e20 vuelve como
+    # 100000000000000000000) y el texto no coincidiría. `_servidor` no participa (Pitfall 4).
+    igual: bool = s.execute(
+        text("select (payload - :clave) = cast(:p as jsonb) from app.eventos where id = :id"),
+        {"clave": CLAVE_SERVIDOR, "p": serializar_json(ev.payload), "id": ev.id},
+    ).scalar_one()
+    return igual
+
+
+def _duplicado(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | None) -> EventoRegistrado:
+    if not _mismo_contenido(s, fila, ev, d):
         raise EventoIdReutilizado(ev.id)
     envio = (
         s.execute(
@@ -209,7 +279,11 @@ def _duplicado(s: Session, fila: Any, ev: EventoNuevo) -> EventoRegistrado:
 
 
 def _resolver_o_crear(s: Session, ev: EventoNuevo, d: DatosEnvioNuevo) -> uuid.UUID:
-    """Envío de la cuenta con la primera referencia; si no existe, lo crea con la proyección inicial."""
+    """Envío de la cuenta con la primera referencia; si no existe, lo crea con la proyección inicial.
+
+    `envio_nuevo` solo se aplica al crear: si el envío ya existe, sus demás referencias, bultos y datos
+    se ignoran (no se concilian; eso lo decide el conector de la fase 1.2).
+    """
     tipo, valor = d.referencias[0]
     s.execute(
         text("select pg_advisory_xact_lock(hashtextextended(:clave, 0))"),
@@ -243,7 +317,7 @@ def _crear_envio(s: Session, d: DatosEnvioNuevo) -> uuid.UUID:
                 ),
                 {
                     "c": d.cuenta_id,
-                    "dest": json.dumps(d.destinatario, ensure_ascii=False),
+                    "dest": serializar_json(d.destinatario),
                     "dir": d.direccion,
                     "mun": d.municipio_codigo,
                     "serv": d.servicio,
@@ -390,7 +464,7 @@ def _insertar_evento(
             "cx": cx,
             "cy": cy,
             "disp": ev.dispositivo_id,
-            "payload": json.dumps(payload, ensure_ascii=False),
+            "payload": serializar_json(payload),
             "corrige": ev.corrige_evento_id,
         },
     )

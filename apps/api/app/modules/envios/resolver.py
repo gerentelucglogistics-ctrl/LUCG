@@ -14,11 +14,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.errores import ReferenciaInvalida
+from app.modules.envios.esquemas import MAX_REFERENCIA
 
 Resultado = Literal["ENCONTRADO", "AMBIGUO", "NO_ENCONTRADO"]
 Nivel = Literal["guia_lucg", "bulto", "referencia"]
 
-LONGITUD_MAXIMA = 100
+LONGITUD_MAXIMA = MAX_REFERENCIA  # la misma con que se validan referencias y bultos al guardarlos
 
 # Cada nivel devuelve envíos distintos con su cuenta, guía y estado. Los fragmentos son constantes.
 _NIVELES: tuple[tuple[Nivel, str], ...] = (
