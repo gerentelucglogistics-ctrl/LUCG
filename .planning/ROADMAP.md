@@ -227,8 +227,8 @@ Plans:
 - [x] 00.4-02-PLAN.md — Habilitación postal (LUCG subcontratista, servicio propio bloqueado, obligaciones latentes, PQR 15 días hábiles) y pólizas y siniestros
 - [x] 00.4-03-PLAN.md — Datos personales: roles responsable/encargado, obligaciones, transmisión internacional, retención por tipo de dato, seguimiento mínimo
 - [x] 00.4-04-PLAN.md — Pago a repartidores: vinculación, documento soporte semanal, exportable de 1.4, requisitos D-20, Ley 2466 y límites contra subordinación
-- [ ] 00.4-05-PLAN.md — Borradores de política, aviso, autorización del repartidor y cláusula de transmisión
-- [ ] 00.4-06-PLAN.md — Guía de preguntas a gerencia y contador y registro de riesgos legales enlazado desde el dominio
+- [x] 00.4-05-PLAN.md — Borradores de política, aviso, autorización del repartidor y cláusula de transmisión
+- [x] 00.4-06-PLAN.md — Guía de preguntas a gerencia y contador y registro de riesgos legales enlazado desde el dominio
 - [ ] 00.4-07-PLAN.md — Impacto por fase y sección 4c de la especificación de 1.1 (modalidad_legal, operador_responsable, pqr_plazo_habiles)
 - [ ] 00.4-08-PLAN.md — Acta legal aprobada por el desarrollador (solo hash), criterios de éxito en ROADMAP y cierre de fase en dev
 
