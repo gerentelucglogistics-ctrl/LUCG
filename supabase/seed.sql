@@ -6,7 +6,9 @@ alter role lucg_api password 'lucg_api';
 -- Cuenta IMILE (aliado): 2 días calendario con corte al final del día, 3 intentos en 3 días (fase 0.2; por confirmar con el contrato)
 insert into app.cuentas (id, tipo, nombre) values ('00000000-0000-0000-0000-000000000001','ALIADO','IMILE') on conflict do nothing;
 -- Contrato y operador responsable ficticios, solo local; en dev y prod el contrato lo carga 1.4/1.5.
-insert into app.contratos (cuenta_id, vigente_desde, modalidad_legal, operador_responsable, reglas) values
- ('00000000-0000-0000-0000-000000000001', current_date, 'SUBCONTRATISTA',
+-- Idempotente como la cuenta de arriba: correr el seed dos veces no crea un segundo contrato vigente.
+insert into app.contratos (cuenta_id, vigente_desde, modalidad_legal, operador_responsable, reglas)
+select '00000000-0000-0000-0000-000000000001', current_date, 'SUBCONTRATISTA',
   '{"razon_social":"Operador habilitado ficticio","nit":"000000000-0"}',
-  '{"intentos_max":3,"intentos_ventana_dias":3,"plazo_dias":2,"plazo_habiles":false,"plazo_corte":"fin_de_dia","multa":{"tipo":null,"valor":null},"riesgo_perdido_dias":null,"semaforo_amarillo_horas":24,"pqr_plazo_habiles":15,"pqr_recurso_plazo_habiles":15,"evidencias_requeridas":["foto"],"receptores_permitidos":["DESTINATARIO","FAMILIAR","HIJO","PADRE","AMIGO","AUTORIZADO","PORTERIA","VECINO","OTRO"],"firma_delegada_permitida":false,"recaudo_permitido":false,"evento_facturable":"ENTREGADO"}');
+  '{"intentos_max":3,"intentos_ventana_dias":3,"plazo_dias":2,"plazo_habiles":false,"plazo_corte":"fin_de_dia","multa":{"tipo":null,"valor":null},"riesgo_perdido_dias":null,"semaforo_amarillo_horas":24,"pqr_plazo_habiles":15,"pqr_recurso_plazo_habiles":15,"evidencias_requeridas":["foto"],"receptores_permitidos":["DESTINATARIO","FAMILIAR","HIJO","PADRE","AMIGO","AUTORIZADO","PORTERIA","VECINO","OTRO"],"firma_delegada_permitida":false,"recaudo_permitido":false,"evento_facturable":"ENTREGADO"}'
+where not exists (select 1 from app.contratos where cuenta_id = '00000000-0000-0000-0000-000000000001');

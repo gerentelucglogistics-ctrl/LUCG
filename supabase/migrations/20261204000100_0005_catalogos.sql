@@ -1,6 +1,6 @@
 -- 0005_catalogos: catálogos del dominio como migración de datos idempotente (D-13, ADR-010). Nunca pisa nombres editados por LUCG.
 -- migrate.yml aplica migraciones sin seed: esta es la única vía de los catálogos a dev y prod.
--- Reaplicar no cambia conteos: `on conflict (codigo)` conserva el nombre; los alias se unen y la categoría solo se rellena si falta.
+-- Reaplicar no cambia conteos: `on conflict (codigo)` conserva el nombre; los alias nuevos se agregan al final (el orden existente se conserva) y la categoría solo se rellena si falta.
 -- Cambios futuros de catálogo van en una migración nueva; este archivo no se edita (ADR-010).
 
 -- Los 9 municipios de cobertura (alias = nombre normalizado sin acentos)
@@ -14,7 +14,7 @@ insert into app.municipios (codigo, nombre, alias) values
  ('05659','SAN JUAN DE URABÁ',array['SAN JUAN DE URABA']),
  ('05051','ARBOLETES',array['ARBOLETES']),
  ('05837','TURBO',array['TURBO'])
-on conflict (codigo) do update set alias = array(select distinct unnest(app.municipios.alias || excluded.alias));
+on conflict (codigo) do update set alias = app.municipios.alias || array(select x from unnest(excluded.alias) x where x <> all(app.municipios.alias));
 
 -- Una zona por municipio al arranque (D-19); las subzonas las carga LUCG en el catálogo
 insert into app.zonas (municipio_codigo, codigo, nombre) values
@@ -41,8 +41,8 @@ insert into app.causas_novedad (codigo, nombre, origen, categoria, alias) values
  ('REPROGRAMADO_DESTINATARIO','Reprogramado por el destinatario','DESTINATARIO','Reprogramado',array[]::text[]),
  ('OTRO','Otras novedades','OTRO','Novedad',array['Otros'])
 on conflict (codigo) do update set
-  categoria = coalesce(app.causas_novedad.categoria, excluded.categoria),
-  alias = array(select distinct unnest(app.causas_novedad.alias || excluded.alias));
+  categoria = coalesce(nullif(app.causas_novedad.categoria, ''), excluded.categoria),
+  alias = app.causas_novedad.alias || array(select x from unnest(excluded.alias) x where x <> all(app.causas_novedad.alias));
 
 -- Tipos de receptor: el alias es el valor de Signer Relationship de IMILE
 insert into app.tipos_receptor (codigo, nombre, alias) values
@@ -56,7 +56,7 @@ insert into app.tipos_receptor (codigo, nombre, alias) values
  ('VECINO','Vecino',array['Vecino']),
  ('TIENDA','Tienda o establecimiento autorizado',array[]::text[]),
  ('OTRO','Otro receptor',array['otros'])
-on conflict (codigo) do update set alias = array(select distinct unnest(app.tipos_receptor.alias || excluded.alias));
+on conflict (codigo) do update set alias = app.tipos_receptor.alias || array(select x from unnest(excluded.alias) x where x <> all(app.tipos_receptor.alias));
 
 insert into app.conceptos_cargo (codigo, nombre, sentido) values
  ('ENTREGA','Envío entregado','COBRO'),
@@ -78,5 +78,7 @@ insert into app.motivos_bloqueo (codigo, nombre) values
 on conflict (codigo) do nothing;
 
 -- §1 pasos 2 y 3 de 3: toda causa queda con categoría y la columna pasa a not null (Pitfall 9)
-update app.causas_novedad set categoria = 'Novedad' where categoria is null;
+update app.causas_novedad set categoria = 'Novedad' where categoria is null or categoria = '';
 alter table app.causas_novedad alter column categoria set not null;
+alter table app.causas_novedad drop constraint if exists causas_novedad_categoria_no_vacia;
+alter table app.causas_novedad add constraint causas_novedad_categoria_no_vacia check (categoria <> '');
