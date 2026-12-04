@@ -267,7 +267,7 @@ Plans:
 - [x] 01.1-06-PLAN.md — (ola 4) (TDD) registrar_evento: creación, bloqueo, idempotencia, conflictos, hora monótona, bultos y fecha_limite
 - [x] 01.1-07-PLAN.md — (ola 4) (TDD) resolver_referencia por niveles con ambigüedad y RLS
 - [x] 01.1-08-PLAN.md — (ola 5) CORRECCION con rol y auditoría; propiedades (hypothesis) y concurrencia
-- [ ] 01.1-09-PLAN.md — (ola 6) GET /envios/resolver y /envios/{id}, OpenAPI y cliente regenerados
+- [x] 01.1-09-PLAN.md — (ola 6) GET /envios/resolver y /envios/{id}, OpenAPI y cliente regenerados
 - [ ] 01.1-10-PLAN.md — (ola 7) Compuerta de cobertura 90 %, e2e de la API, /simplify y /code-review, cierre en dev con evidencia
 
 ### Phase 1.2: Importador de llegada y de entregas
