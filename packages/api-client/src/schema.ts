@@ -95,6 +95,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/envios/resolver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resolver
+         * @description Resuelve una referencia escaneada: 200 ENCONTRADO o AMBIGUO; 404 si no hay coincidencias (D-08).
+         */
+        get: operations["resolver_api_v1_envios_resolver_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/envios/{envio_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detalle
+         * @description Envío con bultos, referencias y eventos en orden (hora_servidor, id); 404 si no es visible.
+         */
+        get: operations["detalle_api_v1_envios__envio_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -167,10 +207,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ActorTipo
+         * @description Espejo de app.actor_tipo (mismo orden).
+         * @enum {string}
+         */
+        ActorTipo: "USUARIO" | "CONECTOR" | "SISTEMA";
+        /** BultoEnvioOut */
+        BultoEnvioOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Codigo */
+            codigo: string;
+            estado: components["schemas"]["EstadoOperativo"];
+            custodia_tipo: components["schemas"]["TipoCustodia"];
+            /** Custodia Id */
+            custodia_id: string | null;
+        };
         /** BultoOut */
         BultoOut: {
             /** Bulto Ref */
             bulto_ref: string;
+        };
+        /** CandidatoOut */
+        CandidatoOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            estado_operativo: components["schemas"]["EstadoOperativo"];
         };
         /** CatalogosOut */
         CatalogosOut: {
@@ -188,12 +264,105 @@ export interface components {
             /** Categoria */
             categoria: string;
         };
+        /**
+         * EnvioOut
+         * @description Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03).
+         */
+        EnvioOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            estado_operativo: components["schemas"]["EstadoOperativo"];
+            custodia_tipo: components["schemas"]["TipoCustodia"];
+            /** Custodia Id */
+            custodia_id: string | null;
+            estado_recaudo: components["schemas"]["EstadoRecaudo"];
+            estado_facturacion: components["schemas"]["EstadoFacturacion"];
+            /** Marcas */
+            marcas: string[];
+            /** Fecha Limite */
+            fecha_limite: string | null;
+            /** Municipio Codigo */
+            municipio_codigo: string | null;
+            /**
+             * Creado En
+             * Format: date-time
+             */
+            creado_en: string;
+            /** Bultos */
+            bultos: components["schemas"]["BultoEnvioOut"][];
+            /** Referencias */
+            referencias: components["schemas"]["ReferenciaOut"][];
+            /** Eventos */
+            eventos: components["schemas"]["EventoOut"][];
+        };
+        /**
+         * EstadoFacturacion
+         * @description Espejo de app.estado_facturacion (mismo orden).
+         * @enum {string}
+         */
+        EstadoFacturacion: "NO_FACTURABLE" | "FACTURABLE" | "PREFACTURADO" | "FACTURADO";
         /** EstadoJobOut */
         EstadoJobOut: {
             /** Job Id */
             job_id: number;
             /** Estado */
             estado: string;
+        };
+        /**
+         * EstadoOperativo
+         * @description Espejo de app.estado_operativo (mismo orden). Lista cerrada de 21 estados (D-11).
+         * @enum {string}
+         */
+        EstadoOperativo: "GUIA_CREADA" | "PENDIENTE_RECOGIDA" | "EN_TRANSITO_A_LUCG" | "RECIBIDO_BODEGA" | "CON_DIFERENCIA_RECEPCION" | "DISPONIBLE_ASIGNACION" | "BLOQUEADO_BODEGA" | "ASIGNADO" | "EN_PODER_REPARTIDOR" | "EN_RUTA" | "ENTREGADO" | "ENTREGADO_PARCIAL" | "CON_NOVEDAD" | "REPROGRAMADO" | "DEVUELTO_BODEGA" | "FALTANTE" | "EN_DEVOLUCION" | "DEVUELTO_REMITENTE" | "ENTREGADO_TRANSPORTADOR_TERCERO" | "SINIESTRADO" | "ANULADO";
+        /**
+         * EstadoRecaudo
+         * @description Espejo de app.estado_recaudo (mismo orden).
+         * @enum {string}
+         */
+        EstadoRecaudo: "NO_APLICA" | "PENDIENTE" | "COBRADO" | "LEGALIZADO" | "GIRADO";
+        /**
+         * EventoOut
+         * @description Un evento de la historia del envío. Las coordenadas no se exponen (T-01.1-31).
+         */
+        EventoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            tipo: components["schemas"]["TipoEvento"];
+            actor_tipo: components["schemas"]["ActorTipo"];
+            /** Actor Id */
+            actor_id: string | null;
+            /** Bulto Id */
+            bulto_id: string | null;
+            /**
+             * Hora Servidor
+             * Format: date-time
+             */
+            hora_servidor: string;
+            /** Hora Dispositivo */
+            hora_dispositivo: string | null;
+            /** Ubicacion Id */
+            ubicacion_id: string | null;
+            /** Dispositivo Id */
+            dispositivo_id: string | null;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Corrige Evento Id */
+            corrige_evento_id: string | null;
         };
         /** FotoConfirmadaOut */
         FotoConfirmadaOut: {
@@ -364,6 +533,31 @@ export interface components {
             /** Nombre */
             nombre: string;
         };
+        /** ReferenciaOut */
+        ReferenciaOut: {
+            /** Tipo */
+            tipo: string;
+            /** Valor */
+            valor: string;
+        };
+        /**
+         * ResolucionOut
+         * @description Resultado del resolvedor por HTTP. NO_ENCONTRADO no llega aquí: es un 404 problem+json.
+         */
+        ResolucionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "ENCONTRADO" | "AMBIGUO";
+            /**
+             * Nivel
+             * @enum {string}
+             */
+            nivel: "guia_lucg" | "bulto" | "referencia";
+            /** Candidatos */
+            candidatos: components["schemas"]["CandidatoOut"][];
+        };
         /** RutaOut */
         RutaOut: {
             /**
@@ -395,6 +589,18 @@ export interface components {
             /** Env */
             env: string;
         };
+        /**
+         * TipoCustodia
+         * @description Espejo de app.tipo_custodia (mismo orden).
+         * @enum {string}
+         */
+        TipoCustodia: "ALIADO" | "VEHICULO_TRONCAL" | "BODEGA" | "REPARTIDOR" | "DESTINATARIO" | "REMITENTE" | "TRANSPORTADOR_TERCERO" | "NINGUNA";
+        /**
+         * TipoEvento
+         * @description Espejo de app.tipo_evento (mismo orden). No se inventan tipos de evento.
+         * @enum {string}
+         */
+        TipoEvento: "ENVIO_CREADO" | "RELACION_IMPORTADA" | "RECEPCION_ESCANEO" | "RECEPCION_CERRADA" | "DIFERENCIA_RECEPCION" | "CLASIFICADO" | "BLOQUEADO" | "DESBLOQUEADO" | "ASIGNADO" | "DESASIGNADO" | "CUSTODIA_REPARTIDOR" | "RUTA_INICIADA" | "INTENTO_EXITOSO" | "INTENTO_PARCIAL" | "INTENTO_FALLIDO" | "NOVEDAD_DECISION" | "REPROGRAMADO" | "TRANSFERENCIA" | "RETORNO_BODEGA" | "FALTANTE" | "LOTE_DEVOLUCION" | "DEVUELTO" | "ENTREGA_TRANSPORTADOR_TERCERO" | "SINIESTRO" | "ANULADO" | "RECAUDO_COBRADO" | "RECAUDO_LEGALIZADO" | "RECAUDO_GIRADO" | "CARGO_GENERADO" | "IMILE_LLEGADA" | "IMILE_ENTREGA" | "CORRECCION";
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -572,6 +778,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["YoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolver_api_v1_envios_resolver_get: {
+        parameters: {
+            query: {
+                ref: string;
+                cuenta_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolucionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    detalle_api_v1_envios__envio_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                envio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvioOut"];
                 };
             };
             /** @description Validation Error */

@@ -1,4 +1,4 @@
-"""Esquemas de entrada y salida de `registrar_evento` (D-01, D-07, D-11; R10, R11).
+"""Esquemas de `registrar_evento` y de la API de lectura de envíos (D-01, D-07, D-11, D-16; R10, R11).
 
 Los enums de `estados.py` son los tipos de los campos, para que el OpenAPI los exponga tal cual.
 """
@@ -6,14 +6,29 @@ Los enums de `estados.py` son los tipos de los campos, para que el OpenAPI los e
 import json
 import uuid
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from app.modules.envios.errores import CorreccionInvalida, PayloadInvalido
-from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.envios.estados import (
+    ActorTipo,
+    EstadoFacturacion,
+    EstadoOperativo,
+    EstadoRecaudo,
+    TipoCustodia,
+    TipoEvento,
+)
 
 MAX_PAYLOAD_BYTES = 8192
 # Clave del payload reservada para lo que agrega el servidor (motivo de un conflicto, D-12; Pitfall 4).
@@ -147,3 +162,83 @@ class EventoRegistrado(BaseModel):
     conflicto: str | None
     estado_operativo: EstadoOperativo
     marcas: list[str]
+
+
+# --- salida de la API de lectura (D-16, D-08; regla 7) ---------------------------------------------
+
+
+def _a_utc(hora: datetime) -> datetime:
+    """Regla 7: las horas salen en UTC con zona explícita (ISO 8601 con «Z»); la consola las pasa a Bogotá."""
+    return hora.astimezone(UTC)
+
+
+HoraUTC = Annotated[AwareDatetime, AfterValidator(_a_utc)]
+
+
+class CandidatoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    envio_id: uuid.UUID
+    cuenta_id: uuid.UUID
+    guia_lucg: str
+    estado_operativo: EstadoOperativo
+
+
+class ResolucionOut(BaseModel):
+    """Resultado del resolvedor por HTTP. NO_ENCONTRADO no llega aquí: es un 404 problem+json."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    resultado: Literal["ENCONTRADO", "AMBIGUO"]
+    nivel: Literal["guia_lucg", "bulto", "referencia"]
+    candidatos: list[CandidatoOut]
+
+
+class BultoEnvioOut(BaseModel):
+    # No «BultoOut»: ese nombre es de prueba_campo y el choque renombraría ambos esquemas en el OpenAPI.
+    id: uuid.UUID
+    codigo: str
+    estado: EstadoOperativo
+    custodia_tipo: TipoCustodia
+    custodia_id: uuid.UUID | None
+
+
+class ReferenciaOut(BaseModel):
+    tipo: str
+    valor: str
+
+
+class EventoOut(BaseModel):
+    """Un evento de la historia del envío. Las coordenadas no se exponen (T-01.1-31)."""
+
+    id: uuid.UUID
+    tipo: TipoEvento
+    actor_tipo: ActorTipo
+    actor_id: uuid.UUID | None
+    bulto_id: uuid.UUID | None
+    hora_servidor: HoraUTC
+    hora_dispositivo: HoraUTC | None
+    ubicacion_id: uuid.UUID | None
+    dispositivo_id: str | None
+    payload: dict[str, Any]
+    corrige_evento_id: uuid.UUID | None
+
+
+class EnvioOut(BaseModel):
+    """Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03)."""
+
+    id: uuid.UUID
+    guia_lucg: str
+    cuenta_id: uuid.UUID
+    estado_operativo: EstadoOperativo
+    custodia_tipo: TipoCustodia
+    custodia_id: uuid.UUID | None
+    estado_recaudo: EstadoRecaudo
+    estado_facturacion: EstadoFacturacion
+    marcas: list[str]
+    fecha_limite: HoraUTC | None
+    municipio_codigo: str | None
+    creado_en: HoraUTC
+    bultos: list[BultoEnvioOut]
+    referencias: list[ReferenciaOut]
+    eventos: list[EventoOut]
