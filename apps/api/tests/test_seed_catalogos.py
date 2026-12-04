@@ -23,9 +23,11 @@ TABLAS_CATALOGO = [
     "motivos_bloqueo",
 ]
 
-MIGRACION_CATALOGOS = next(
+_MIGRACIONES_0005 = sorted(
     (Path(__file__).resolve().parents[3] / "supabase" / "migrations").glob("*_0005_catalogos.sql")
 )
+assert len(_MIGRACIONES_0005) == 1, f"se esperaba una sola migración 0005: {_MIGRACIONES_0005}"
+SQL_0005 = _MIGRACIONES_0005[0].read_text(encoding="utf-8")
 
 # Alias del informe y de la CRC (docs/dominio/catalogos.md) -> causa
 ALIAS_CAUSAS = {
@@ -173,9 +175,8 @@ def test_migracion_catalogos_idempotente(conexion: Connection) -> None:
     )
     conexion.execute(text("update app.causas_novedad set nombre = 'Editado' where codigo = 'OTRO'"))
     conexion.execute(text("update app.motivos_bloqueo set nombre = 'Editado' where codigo = 'OTRO'"))
-    sql = MIGRACION_CATALOGOS.read_text(encoding="utf-8")
-    conexion.exec_driver_sql(sql)
-    conexion.exec_driver_sql(sql)
+    conexion.exec_driver_sql(SQL_0005)
+    conexion.exec_driver_sql(SQL_0005)
     assert _conteos(conexion) == antes
     alias_despues = dict(
         conexion.execute(text("select codigo, cardinality(alias) from app.causas_novedad")).all()
@@ -194,7 +195,7 @@ def test_migracion_catalogos_idempotente_rellena_categoria(conexion: Connection)
             "insert into app.causas_novedad (codigo, nombre, origen) values ('PRUEBA_0005', 'Prueba', 'OTRO')"
         )
     )
-    conexion.exec_driver_sql(MIGRACION_CATALOGOS.read_text(encoding="utf-8"))
+    conexion.exec_driver_sql(SQL_0005)
     categoria = conexion.execute(
         text("select categoria from app.causas_novedad where codigo = 'PRUEBA_0005'")
     ).scalar_one()
