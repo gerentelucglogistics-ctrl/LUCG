@@ -223,9 +223,9 @@ Plans:
 
 Plans:
 
-- [ ] 00.4-01-PLAN.md — Verificador legal_check.py (contrato C1-C10, --parcial, --cierre) con fixture y casos rotos en CI; índice y trazabilidad D-01..D-21 de docs/legal
-- [ ] 00.4-02-PLAN.md — Habilitación postal (LUCG subcontratista, servicio propio bloqueado, obligaciones latentes, PQR 15 días hábiles) y pólizas y siniestros
-- [ ] 00.4-03-PLAN.md — Datos personales: roles responsable/encargado, obligaciones, transmisión internacional, retención por tipo de dato, seguimiento mínimo
+- [x] 00.4-01-PLAN.md — Verificador legal_check.py (contrato C1-C10, --parcial, --cierre) con fixture y casos rotos en CI; índice y trazabilidad D-01..D-21 de docs/legal
+- [x] 00.4-02-PLAN.md — Habilitación postal (LUCG subcontratista, servicio propio bloqueado, obligaciones latentes, PQR 15 días hábiles) y pólizas y siniestros
+- [x] 00.4-03-PLAN.md — Datos personales: roles responsable/encargado, obligaciones, transmisión internacional, retención por tipo de dato, seguimiento mínimo
 - [ ] 00.4-04-PLAN.md — Pago a repartidores: vinculación, documento soporte semanal, exportable de 1.4, requisitos D-20, Ley 2466 y límites contra subordinación
 - [ ] 00.4-05-PLAN.md — Borradores de política, aviso, autorización del repartidor y cláusula de transmisión
 - [ ] 00.4-06-PLAN.md — Guía de preguntas a gerencia y contador y registro de riesgos legales enlazado desde el dominio
