@@ -78,6 +78,7 @@ test-scripts:
 	python3 -I scripts/tests/legal_check.py
 	python3 -I scripts/glosario.py --check
 	bash scripts/tests/legal_check.test.sh
+	bash scripts/tests/acta-legal.test.sh
 
 # Auditoría de solo lectura de GitHub (entornos, bot, dev, main)
 auditar-github:
