@@ -47,14 +47,14 @@ isOneToOne: false
                   ]
                 },"causas_novedad": {
                   Row: {
-                    "activo": boolean,"alias": (string)[],"categoria": string | null,"codigo": string,"nombre": string,"origen": string
+                    "activo": boolean,"alias": (string)[],"categoria": string,"codigo": string,"nombre": string,"origen": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "activo"?: boolean,"alias"?: (string)[],"categoria"?: string | null,"codigo": string,"nombre": string,"origen": string
+                    "activo"?: boolean,"alias"?: (string)[],"categoria": string,"codigo": string,"nombre": string,"origen": string
                   }
                   Update: {
-                    "activo"?: boolean,"alias"?: (string)[],"categoria"?: string | null,"codigo"?: string,"nombre"?: string,"origen"?: string
+                    "activo"?: boolean,"alias"?: (string)[],"categoria"?: string,"codigo"?: string,"nombre"?: string,"origen"?: string
                   }
                   Relationships: [
                     
