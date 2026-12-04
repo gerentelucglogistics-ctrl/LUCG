@@ -138,6 +138,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/importaciones/imile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Importar Imile
+         * @description Registra la importación (llegada o entregas, se detecta por la cabecera) y encola su procesamiento.
+         */
+        post: operations["importar_imile_api_v1_importaciones_imile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/importaciones/{importacion_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reporte
+         * @description Estado, conteos y filas con `fila >= desde_fila` (a lo sumo `limite`); 404 si no es visible.
+         */
+        get: operations["reporte_api_v1_importaciones__importacion_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -216,6 +256,16 @@ export interface components {
          * @enum {string}
          */
         ActorTipo: "USUARIO" | "CONECTOR" | "SISTEMA";
+        /** Body_importar_imile_api_v1_importaciones_imile_post */
+        Body_importar_imile_api_v1_importaciones_imile_post: {
+            /** Archivo */
+            archivo: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+        };
         /** BultoEnvioOut */
         BultoEnvioOut: {
             /**
@@ -266,6 +316,26 @@ export interface components {
             nombre: string;
             /** Categoria */
             categoria: string;
+        };
+        /**
+         * ConteosOut
+         * @description Agregado de `importacion_filas`. Las marcas cuentan filas no repetidas ni error cuyo envío la tiene.
+         */
+        ConteosOut: {
+            /** Creadas */
+            creadas: number;
+            /** Aplicadas */
+            aplicadas: number;
+            /** Repetidas */
+            repetidas: number;
+            /** Conflictos */
+            conflictos: number;
+            /** Errores */
+            errores: number;
+            /** Sin Llegada Registrada */
+            sin_llegada_registrada: number;
+            /** Fuera Cobertura */
+            fuera_cobertura: number;
         };
         /**
          * EnvioOut
@@ -367,6 +437,31 @@ export interface components {
             /** Corrige Evento Id */
             corrige_evento_id: string | null;
         };
+        /**
+         * FilaImportacionOut
+         * @description Resultado de una fila. `motivo` y `diferencias` nunca llevan valores de celdas.
+         */
+        FilaImportacionOut: {
+            /** Fila */
+            fila: number;
+            /** Guia */
+            guia: string | null;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "creada" | "aplicada" | "repetida" | "conflicto" | "error";
+            /** Motivo */
+            motivo: string | null;
+            /** Diferencias */
+            diferencias: string[];
+            /** Marcas */
+            marcas: string[];
+            /** Evento Id */
+            evento_id: string | null;
+            /** Envio Id */
+            envio_id: string | null;
+        };
         /** FotoConfirmadaOut */
         FotoConfirmadaOut: {
             /**
@@ -428,6 +523,50 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** ImportacionOut */
+        ImportacionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Conector */
+            conector: string;
+            tipo: components["schemas"]["TipoArchivo"];
+            /** Sha256 */
+            sha256: string;
+            /** Nombre Archivo */
+            nombre_archivo: string | null;
+            /**
+             * Origen
+             * @enum {string}
+             */
+            origen: "API" | "CLI";
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "PENDIENTE" | "PROCESANDO" | "COMPLETADA" | "COMPLETADA_CON_ERRORES" | "FALLIDA";
+            /** Filas Total */
+            filas_total: number | null;
+            conteos: components["schemas"]["ConteosOut"];
+            /** Error */
+            error: string | null;
+            /**
+             * Creado En
+             * Format: date-time
+             */
+            creado_en: string;
+            /** Iniciado En */
+            iniciado_en: string | null;
+            /** Terminado En */
+            terminado_en: string | null;
         };
         /** ItemIn */
         ItemIn: {
@@ -544,6 +683,57 @@ export interface components {
             valor: string;
         };
         /**
+         * ReporteImportacionOut
+         * @description Importación con una página de filas; `siguiente_fila` es el `desde_fila` de la página siguiente.
+         */
+        ReporteImportacionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Conector */
+            conector: string;
+            tipo: components["schemas"]["TipoArchivo"];
+            /** Sha256 */
+            sha256: string;
+            /** Nombre Archivo */
+            nombre_archivo: string | null;
+            /**
+             * Origen
+             * @enum {string}
+             */
+            origen: "API" | "CLI";
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "PENDIENTE" | "PROCESANDO" | "COMPLETADA" | "COMPLETADA_CON_ERRORES" | "FALLIDA";
+            /** Filas Total */
+            filas_total: number | null;
+            conteos: components["schemas"]["ConteosOut"];
+            /** Error */
+            error: string | null;
+            /**
+             * Creado En
+             * Format: date-time
+             */
+            creado_en: string;
+            /** Iniciado En */
+            iniciado_en: string | null;
+            /** Terminado En */
+            terminado_en: string | null;
+            /** Filas */
+            filas: components["schemas"]["FilaImportacionOut"][];
+            /** Siguiente Fila */
+            siguiente_fila: number | null;
+        };
+        /**
          * ResolucionOut
          * @description Resultado del resolvedor por HTTP. NO_ENCONTRADO no llega aquí: es un 404 problem+json.
          */
@@ -597,6 +787,12 @@ export interface components {
             /** Env */
             env: string;
         };
+        /**
+         * TipoArchivo
+         * @description Tipo de archivo IMILE, detectado por su cabecera.
+         * @enum {string}
+         */
+        TipoArchivo: "LLEGADA" | "ENTREGAS";
         /**
          * TipoCustodia
          * @description Espejo de app.tipo_custodia (mismo orden).
@@ -853,6 +1049,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    importar_imile_api_v1_importaciones_imile_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_importar_imile_api_v1_importaciones_imile_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reporte_api_v1_importaciones__importacion_id__get: {
+        parameters: {
+            query?: {
+                resultado?: ("creada" | "aplicada" | "repetida" | "conflicto" | "error") | null;
+                desde_fila?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                importacion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteImportacionOut"];
                 };
             };
             /** @description Validation Error */
