@@ -3,11 +3,13 @@
 Numeración estable. Cada fase referencia los requisitos que cubre.
 
 ## Cuentas y reglas
+
 - R01 Cuentas tipo aliado, cliente directo, ocasional y tienda, con contratos vigentes por fecha.
 - R02 Reglas por cuenta en el contrato: intentos, plazo, ventana horaria, evidencias, receptores permitidos, firma delegada, recaudo, evento facturable, formato de reporte.
 - R03 Usuarios internos (superadministrador, coordinador, bodega, repartidor; luego servicio al cliente, cartera, comercial, gerencia) y externos (administrador, operador, consulta) con separación estricta por cuenta.
 
 ## Envíos y eventos
+
 - R10 Envío con bultos, referencias externas múltiples y guía LUCG; el escáner resuelve cualquier referencia.
 - R11 Tabla de eventos inmutable con actor, hora del dispositivo y del servidor, ubicación, dispositivo y payload.
 - R12 Estado operativo, de recaudo y de facturación derivados de los eventos; transiciones validadas.
@@ -15,6 +17,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 - R14 Correcciones solo por evento CORRECCION con motivo; auditoría de acciones sensibles.
 
 ## Conector IMILE
+
 - R20 Importar archivo de llegada: crea envíos, registra recepción, inicia plazo del contrato.
 - R21 Importar archivo de entregas: cierra envíos, registra repartidor, receptor, coordenadas, dispositivo, modo offline.
 - R22 Idempotencia por fila; reimportar no duplica; reporte de importación.
@@ -25,6 +28,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 - R27 Exportación de novedades/devoluciones en formato IMILE cuando IMILE la acepte.
 
 ## Bodega
+
 - R30 Relación de llegada por archivo, API, portal o captura rápida; etiqueta LUCG solo para bultos sin código.
 - R31 Recepción por escaneo contra relación; acta con faltantes, sobrantes y daños; aceptación tácita a 24 h.
 - R32 Clasificación por zona; inventario físico contra lógico; bloqueos.
@@ -32,6 +36,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 - R34 Vehículos: placa, tipo, capacidad, propietario o proveedor, conductor autorizado, estado, documentos con vencimiento; vehículo por defecto del repartidor en la hoja de ruta; salida y regreso con responsable; el historial del envío conserva el vehículo de cada etapa.
 
 ## Rutas y app del repartidor
+
 - R40 Hojas de ruta por repartidor y fecha; asignación por escaneo; confirmación de recepción física; transferencias con red.
 - R41 PWA instalable en Android e iPhone; ruta, navegación, llamada y WhatsApp al destinatario.
 - R42 Entrega con tipo de receptor (destinatario, familiar, hijo/hija, padre/madre, amigo, persona autorizada, portería, vecino, tienda autorizada, otro), nombre, firma, fotos, coordenadas; entrega parcial por bulto.
@@ -40,6 +45,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 - R45 Evidencias sin datos sensibles innecesarios: guía en pantalla para no fotografiar rostros ni documentos; marca de agua con guía y hora.
 
 ## Devoluciones, reclamaciones y comunicaciones
+
 - R50 Lotes de devolución al remitente o al aliado con acta.
 - R51 Reclamaciones/PQR con responsable, plazo legal y resolución; siniestros con valor declarado e investigación.
 - R52 Reporte diario a cuentas por correo (y WhatsApp por enlace); avisos al destinatario desde H5.
@@ -47,6 +53,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 - R54 La cuenta ve la novedad desde el primer intento fallido, con el teléfono de contacto de quien tiene el envío (reporte diario en el MVP; portal en H5).
 
 ## Portal y clientes directos (H5)
+
 - R60 Tarifas por cuenta, zona, peso y servicio con historial.
 - R61 Portal: crear envíos individuales y masivos, etiqueta, seguimiento, evidencias, responder novedades; portal de aliados en lectura.
 - R62 Mostrador con cobro y comprobante; envíos salientes a otras ciudades con entrega a transportador tercero.
@@ -56,6 +63,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 - R66 Dirección de entrega con ubicación en mapa opcional al crear el envío.
 
 ## Dinero (H6)
+
 - R70 Recaudo completo: caja por repartidor, legalización, giros, conciliación; dinero de terceros.
 - R71 Cargos, prefacturas por cuenta, integración con software contable, cartera y cuentas por pagar.
 - R72 Liquidación por modalidad (nómina, contratista, por entrega, ruta, jornada) y documento soporte.
@@ -64,6 +72,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 - R75 Gastos generales (arriendo, servicios, insumos, software) con presupuesto contra ejecutado, sin duplicar personal; flujo de caja (recaudo, cartera, cuentas por pagar) separado de la rentabilidad.
 
 ## No funcionales
+
 - N01 Picos de 600 llegadas y 600 entregas por día; diseñar para 2.000; 30 repartidores concurrentes.
 - N02 Escaneo < 1 s; sincronización de un intento con 3 fotos < 10 s en 4G.
 - N03 Disponibilidad 99,5 %; respaldo diario; restauración probada por trimestre.
@@ -72,7 +81,6 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 - N06 Cobertura de pruebas 90 % en envíos y conector IMILE, 70 % global; Playwright en vista previa y en dev.
 - N07 Cada fase desplegada en dev y verificada allí antes de cerrarse; prod solo por PR `dev → main` fusionado a mano.
 - N08 Identidad visual única (tokens compartidos) en sitio público, consola, portal y PWA.
-
 
 <!-- Sección agregada al adoptar GSD (2026-11-26). Se deriva solo de los encabezados de hito de ROADMAP.md y de las
      fases que nombran un requisito en su texto (3.1, 4.3, 5.6, 6.5). No cambia la numeración. La fase exacta de cada
@@ -85,11 +93,11 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R01 | H2 (fase por definir) | Pending |
 | R02 | H2 (fase por definir) | Pending |
 | R03 | H2 (fase por definir) | Pending |
-| R10 | H1 (fase por definir) | Pending |
-| R11 | H1 (fase por definir) | Pending |
-| R12 | H1 (fase por definir) | Pending |
-| R13 | H1 (fase por definir) | Pending |
-| R14 | H1 (fase por definir) | Pending |
+| R10 | 1.1 | Complete |
+| R11 | 1.1 | Complete |
+| R12 | 1.1 | Complete |
+| R13 | 1.1 | Complete |
+| R14 | 1.1 | Complete |
 | R20 | H1 (fase por definir) | Pending |
 | R21 | H1 (fase por definir) | Pending |
 | R22 | H1 (fase por definir) | Pending |
@@ -137,6 +145,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | N08 | Transversal (sin hito asignado) | Pending |
 
 **Coverage:**
+
 - Requisitos: 53 en total (45 funcionales R, 8 no funcionales N)
 - Asignados a un hito en ROADMAP: 44
 - Sin asignar: 9 ⚠️ (R27, N01, N02, N03, N04, N05, N06, N07, N08)

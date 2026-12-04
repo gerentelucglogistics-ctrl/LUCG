@@ -2,32 +2,33 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 01.1
-current_phase_name: modelo
-current_plan: 1
-status: executing
-stopped_at: Phase 1.1 planned (10 plans, 7 waves)
-last_updated: "2026-12-04T06:58:29.351Z"
+current_phase: 1.2
+current_phase_name: importador de llegada y de entregas
+current_plan: Not started
+status: planning
+stopped_at: Phase 1.1 cerrada en dev (10 planes, 7 olas, gsd-verifier passed)
+last_updated: "2026-12-04T08:47:29.700Z"
 last_activity: 2026-12-04
 progress:
   total_phases: 36
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 76
-  completed_plans: 66
-  percent: 14
+  completed_plans: 76
+  percent: 17
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-Hito: H0 Arranque y descubrimiento · Fase en curso: 0.4 Legal y contable · Estado: cerrada en dev el 2026-12-03 (8/8 planes). Acta legal aprobada por el desarrollador en nombre de LUCG (solo hash en `.planning/phases/00.4-legal-y-contable/verificacion.md`); 24 riesgos legales abiertos con default. Siguiente fase: 1.1
+Hito: H1 · Fase 1.1 Modelo: cerrada en dev el 2026-12-04 (10/10 planes, gsd-verifier passed, 667 pruebas, cobertura de envíos 99 %). Siguiente fase: 1.2 Importador de llegada y de entregas.
 
 ## Decisiones vigentes
 
 - Stack fijado (ver CLAUDE.md). ADR-1..8 en docs/adr.
 - Un solo repo: el del sitio público, convertido en monorepo; el sitio vive en `apps/site` (ADR-007).
 - Ambientes: `dev` (rama `dev`, automático) y `prod` (rama `main`, PR fusionado a mano) (ADR-008).
+- Fase 1.1: modelo por eventos con proyección protegida por triggers (ADR-011), catálogos por migración idempotente (ADR-010), `registrar_evento` único escritor, API de lectura `/api/v1/envios`.
 - ADR-012: `app.tarifas_repartidor` sin cuenta_id (tabla interna, L-03), excepción acotada a la regla 1.
 - ADR-009 (enmienda ADR-008): el bot `lucglogisticsbot` fusiona a dev solo con `scripts/fusionar-dev.sh`; prod con una sola aprobación de jaras97 en el entorno `prod`. Las credenciales de jaras97 siguen en la máquina (riesgo aceptado AR-09, R7).
 - GSD: modo yolo, perfil balanced con Opus para decidir/analizar y Sonnet para ejecutar (`.planning/config.json`).
@@ -58,6 +59,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.4 Legal y contable · Est
 
 2026-11-29, fase 0.1.1 (guardia normalizada): dev (`6a4820e`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46292620089, PR #14 fusionado por el bot) verificado; evidencia en `.planning/phases/00.1.1-endurecimiento-de-seguridad/verificacion.md`. Prod sigue en `8e0b133` (2026-11-28).
 2026-12-03, fase 0.3 (PR 1): dev (`6626d1d`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47161338029, PR #26 fusionado por el bot, e2e-dev 96 pruebas) verificado; evidencia en `.planning/phases/00.3-identidad/verificacion.md`.
+2026-12-04, fase 1.1: dev (`b5a6022`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47299143773, PR #31 fusionado por el bot, e2e-dev 100 pruebas con las 4 de envios-api) verificado; catálogos y migraciones 0004/0005 consultados en la base de dev. Evidencia en `.planning/phases/01.1-modelo/verificacion.md`.
 
 ## Próximo paso
 
@@ -66,6 +68,8 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.4 Legal y contable · Est
 2026-12-03: planes 01-16 de 0.3 ejecutados; PR 1 en dev. Siguiente: plan 17 (prueba de campo en teléfonos, humano) y plan 18 (aprobar acta de pantallas desde dev, humano); luego plan 19 (cierre final).
 2026-12-03: fase 0.3 cerrada en dev. Acta de pantallas aprobada (SHA-256 en `verificacion.md`); prueba de campo parcial por decisión del desarrollador. Siguiente paso humano: fusionar dev → main con la cuenta LUCG y la aprobación de jaras97. La migración 0003 llega a prod con tablas y bucket vacíos, y el router de prueba no se monta en prod. Luego `/clear` y `/gsd:discuss-phase 0.4`.
 2026-12-03: fase 0.4 cerrada en dev (8 planes, 5 oleadas). Acta legal aprobada (SHA-256 en `verificacion.md`); `legal_check.py` en CI. Siguiente paso humano: el desarrollador fusiona dev → main con la cuenta LUCG y jaras97 aprueba prod (ADR-009). Luego `/clear` y `/gsd:discuss-phase 1.1`, que lee `docs/legal/impacto-por-fase.md`. Backlog de la revisión: conectar `legal_check.py --cierre` a `cierre-fase.sh`, ampliar C8 (celulares y montos con formato), decidir si las preguntas GL/CT entran al PDF del acta.
+
+2026-12-04: fase 1.1 cerrada en dev (10 planes, 7 olas; gsd-verifier passed). Siguiente paso humano: el desarrollador fusiona dev → main con la cuenta LUCG y jaras97 aprueba prod (ADR-009); 0004 y 0005 llegan a prod con catálogos y contrato real pendiente (1.4/1.5). Luego `/clear` y `/gsd:discuss-phase 1.2`, con las preguntas de dominio de este archivo (IMILE_LLEGADA sobre GUIA_CREADA o tras IMILE_ENTREGA). Backlog de 1.1: mover `HoraUTC` a `app/core` cuando lo use otro módulo; el nivel `referencia` del resolvedor no filtra por tipo; generalizar `fecha_limite` con el conector.
 
 ## Project Reference
 
@@ -76,15 +80,15 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 01.1 (modelo) — EXECUTING
-Plan: 1 of 10
-**Current Phase:** 01.1
-**Current Phase Name:** modelo
-**Current Plan:** 1
+Phase: 1.2 (importador de llegada y de entregas) — READY TO PLAN
+Plan: Not started
+**Current Phase:** 1.2
+**Current Phase Name:** importador de llegada y de entregas
+**Current Plan:** Not started
 **Total Plans in Phase:** 10
-**Status:** Executing Phase 01.1
+**Status:** Ready to plan
 **Last Activity:** 2026-12-04
-**Last Activity Description:** Phase 01.1 execution started
+**Last Activity Description:** Phase 01.1 complete, transitioned to Phase 1.2
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
