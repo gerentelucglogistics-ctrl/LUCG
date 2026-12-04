@@ -5,6 +5,7 @@ Los enums de `estados.py` son los tipos de los campos, para que el OpenAPI los e
 
 import json
 import uuid
+from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -16,7 +17,25 @@ from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 MAX_PAYLOAD_BYTES = 8192
 # Clave del payload reservada para lo que agrega el servidor (motivo de un conflicto, D-12; Pitfall 4).
 CLAVE_SERVIDOR = "_servidor"
+# Longitud máxima de una referencia o código de bulto; el resolvedor usa la misma (D-08).
 MAX_REFERENCIA = 100
+
+
+def serializar_json(valor: Mapping[str, Any]) -> str:
+    """JSON tal como se guarda en una columna jsonb (payload, destinatario).
+
+    Valores que no son JSON (fechas, Decimal, NaN, infinitos) → ValueError, para que el esquema los rechace
+    como error de validación y no como un 500.
+    """
+    try:
+        return json.dumps(valor, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"Debe ser JSON: {e}") from None
+
+
+def _sin_repetidos(valores: list[Any], que: str) -> None:
+    if len(set(valores)) != len(valores):
+        raise ValueError(f"Hay {que} repetidos en la entrada")
 
 
 class EventoNuevo(BaseModel):
@@ -41,7 +60,7 @@ class EventoNuevo(BaseModel):
         if CLAVE_SERVIDOR in v:
             raise ValueError(f"La clave {CLAVE_SERVIDOR} del payload está reservada para el servidor")
         # Bytes UTF-8 tal como se guarda (ensure_ascii=False), igual que en prueba_campo.
-        if len(json.dumps(v, separators=(",", ":"), ensure_ascii=False).encode()) > MAX_PAYLOAD_BYTES:
+        if len(serializar_json(v).encode()) > MAX_PAYLOAD_BYTES:
             raise ValueError(f"El payload supera {MAX_PAYLOAD_BYTES} bytes")
         return v
 
@@ -59,6 +78,12 @@ class DatosEnvioNuevo(BaseModel):
     monto_recaudo: Decimal | None = None
     valor_declarado: Decimal | None = None
 
+    @field_validator("destinatario")
+    @classmethod
+    def _destinatario_json(cls, v: dict[str, Any]) -> dict[str, Any]:
+        serializar_json(v)
+        return v
+
     @field_validator("referencias")
     @classmethod
     def _referencias_validas(cls, v: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -66,15 +91,20 @@ class DatosEnvioNuevo(BaseModel):
         for tipo, valor in limpias:
             if not tipo or not 1 <= len(valor) <= MAX_REFERENCIA:
                 raise ValueError(f"Cada referencia lleva tipo y un valor de 1 a {MAX_REFERENCIA} caracteres")
+        # Únicas por cuenta en la base: repetirlas en la entrada no debe llegar al INSERT (sería un 500).
+        _sin_repetidos(limpias, "referencias")
         return limpias
 
     @field_validator("bultos")
     @classmethod
     def _bultos_validos(cls, v: list[str]) -> list[str]:
-        # D-07: el código del bulto se guarda tal cual (sin reetiquetar); solo se rechaza el vacío.
-        if any(not codigo.strip() for codigo in v):
-            raise ValueError("Los códigos de bulto no pueden ser vacíos")
-        return v
+        # D-07: el código del bulto es el del origen (sin reetiquetar). Se normaliza como las referencias
+        # (sin espacios en los extremos, 1..MAX_REFERENCIA) para que el resolvedor encuentre lo guardado.
+        limpios = [codigo.strip() for codigo in v]
+        if any(not 1 <= len(codigo) <= MAX_REFERENCIA for codigo in limpios):
+            raise ValueError(f"Cada código de bulto lleva de 1 a {MAX_REFERENCIA} caracteres")
+        _sin_repetidos(limpios, "códigos de bulto")
+        return limpios
 
 
 class EventoRegistrado(BaseModel):

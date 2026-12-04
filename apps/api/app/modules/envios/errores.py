@@ -97,3 +97,17 @@ class ReferenciaInvalida(ErrorDominio):
         super().__init__(
             "REFERENCIA_INVALIDA", f"La referencia debe tener entre 1 y {maximo} caracteres", status=422
         )
+
+
+class CodigoDeOtroEnvio(ErrorDominio):
+    """Al crear un envío, una referencia o un código de bulto ya pertenece a otro envío de la cuenta. 409.
+
+    La solicitud está bien formada; choca con datos existentes (unicidad por cuenta), por eso 409 y no 422.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CODIGO_DE_OTRO_ENVIO",
+            "Una referencia o un código de bulto del envío nuevo ya pertenece a otro envío de la cuenta",
+            status=409,
+        )
