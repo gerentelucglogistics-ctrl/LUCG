@@ -13,6 +13,11 @@ Orden (RESEARCH, Patrón 4):
    `FOR UPDATE` del envío (D-04), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
    `aplicar`, INSERT del evento y UPDATE de la proyección del envío y de todos sus bultos (D-06),
    anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
+   CORRECCION (D-09, D-10): `corrige_evento_id` se toma de la columna o del payload (deben coincidir) antes de
+   la idempotencia; tras ella, rol interno coordinador o superadministrador (CorreccionSinPermiso, 403, sin
+   escribir nada); en el savepoint, payload validado (`leer_correccion`), el evento corregido debe ser del
+   mismo envío (CorreccionInvalida) y una fila en `app.auditoria` con la proyección antes y después y el
+   motivo.
 4. Carreras: si el id aparece con el envío bloqueado o el INSERT choca con la PK de eventos, el savepoint se
    revierte (no queda el envío recién creado) y se resuelve como en el paso 2; si el id no es visible (otra
    cuenta), EventoIdReutilizado. Si al crear el envío una referencia o un bulto ya es de otro envío de la
@@ -50,9 +55,12 @@ from app.modules.envios.derivacion import (
     Proyeccion,
     aplicar,
     inicial,
+    leer_correccion,
 )
 from app.modules.envios.errores import (
     CodigoDeOtroEnvio,
+    CorreccionInvalida,
+    CorreccionSinPermiso,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoPorBultoNoSoportado,
@@ -91,10 +99,14 @@ def registrar_evento(
         raise EventoPorBultoNoSoportado()
     if ev.envio_id is None and envio_nuevo is None:
         raise PayloadInvalido("El evento necesita envio_id o los datos del envío nuevo")
+    if ev.tipo is TipoEvento.CORRECCION:
+        ev = _con_corrige_evento_id(ev)
 
     existente = _evento_existente(s, ev.id)
     if existente is not None:
         return _duplicado(s, existente, ev, envio_nuevo)
+    if ev.tipo is TipoEvento.CORRECCION:
+        _exigir_rol_correccion(s)
 
     try:
         return _registrar(s, ev, envio_nuevo)
@@ -140,7 +152,9 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
 
         reglas = _reglas_vigentes(s, envio.cuenta_id)
         hora = _hora_servidor(s, envio.id)
-        # CORRECCION: el rol, la validación de corrige_evento_id y la auditoría llegan en el plan 08.
+        correccion = leer_correccion(ev.payload) if ev.tipo is TipoEvento.CORRECCION else None
+        if correccion is not None and ev.corrige_evento_id is not None:
+            _exigir_evento_del_envio(s, ev.corrige_evento_id, envio.id)
         resultado = aplicar(envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas))
         nueva = resultado.proyeccion
         assert nueva.estado is not None  # aplicar siempre deja un estado o lanza
@@ -155,6 +169,8 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
             payload[CLAVE_SERVIDOR] = {"conflicto": resultado.conflicto, "estado_actual": nueva.estado.value}
         _insertar_evento(s, ev, envio, hora, payload)
         _actualizar_proyeccion(s, envio.id, nueva, fecha_limite, ev.id)
+        if correccion is not None:
+            _auditar_correccion(s, ev, envio, nueva, correccion.motivo)
 
     return EventoRegistrado(
         evento_id=ev.id,
@@ -164,6 +180,83 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
         conflicto=resultado.conflicto,
         estado_operativo=nueva.estado,
         marcas=sorted(nueva.marcas),
+    )
+
+
+# --- CORRECCION (D-09, D-10) -----------------------------------------------------------------------
+
+
+def _con_corrige_evento_id(ev: EventoNuevo) -> EventoNuevo:
+    """`corrige_evento_id` puede llegar en la columna o en el payload; si vienen ambos deben coincidir.
+
+    Se normaliza antes de la idempotencia para que la columna guardada y la del reenvío se comparen igual.
+    """
+    valor = ev.payload.get("corrige_evento_id")
+    if valor is None:
+        return ev
+    try:
+        en_payload = uuid.UUID(str(valor))
+    except ValueError:
+        raise CorreccionInvalida("corrige_evento_id no es un UUID válido") from None
+    if ev.corrige_evento_id not in (None, en_payload):
+        raise CorreccionInvalida("corrige_evento_id del evento y del payload no coinciden")
+    return ev.model_copy(update={"corrige_evento_id": en_payload})
+
+
+def _exigir_rol_correccion(s: Session) -> None:
+    """D-10: solo usuarios internos coordinador o superadministrador (A4: «admin» = superadministrador)."""
+    permitido: bool = s.execute(
+        text(
+            "select coalesce(app.es_interno() and"
+            " (app.tiene_rol('coordinador') or app.tiene_rol('superadministrador')), false)"
+        )
+    ).scalar_one()
+    if not permitido:
+        raise CorreccionSinPermiso()
+
+
+def _exigir_evento_del_envio(s: Session, evento_id: uuid.UUID, envio_id: uuid.UUID) -> None:
+    """El evento corregido debe ser del mismo envío (T-01.1-25); otro envío o inexistente: 422."""
+    existe = s.execute(
+        text("select exists (select 1 from app.eventos where id = :id and envio_id = :e)"),
+        {"id": evento_id, "e": envio_id},
+    ).scalar_one()
+    if not existe:
+        raise CorreccionInvalida(f"corrige_evento_id {evento_id} no es un evento de este envío")
+
+
+def _proyeccion_json(p: Proyeccion) -> str:
+    return json.dumps(
+        {
+            "estado": p.estado.value if p.estado is not None else None,
+            "custodia_tipo": p.custodia_tipo.value,
+            "custodia_id": p.custodia_id,
+            "estado_recaudo": p.estado_recaudo.value,
+            "estado_facturacion": p.estado_facturacion.value,
+            "marcas": sorted(p.marcas),
+        },
+        default=str,
+    )
+
+
+def _auditar_correccion(
+    s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, nueva: Proyeccion, motivo: str
+) -> None:
+    """D-09: rastro con la proyección antes y después, en la misma transacción del evento."""
+    s.execute(
+        text(
+            "insert into app.auditoria"
+            " (actor_id, accion, objeto, objeto_id, valor_anterior, valor_nuevo, motivo)"
+            " values (:actor, 'CORRECCION', 'envios', :envio, cast(:antes as jsonb),"
+            " cast(:despues as jsonb), :motivo)"
+        ),
+        {
+            "actor": ev.actor_id,
+            "envio": envio.id,
+            "antes": _proyeccion_json(envio.proyeccion),
+            "despues": _proyeccion_json(nueva),
+            "motivo": motivo,
+        },
     )
 
 
