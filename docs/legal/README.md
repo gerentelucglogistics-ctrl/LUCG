@@ -1,6 +1,6 @@
 # Marco legal y contable de LUCG
 
-Estado del documento: Borrador (fase 0.4), 2026-12-03. Los valores son defaults propuestos; los puntos legales quedan «validar con abogado» (D-02) y los contables «por confirmar: contador» (D-01).
+Estado del documento: Aprobado (fase 0.4), 2026-12-03. Las respuestas de gerencia y contador son defaults adoptados por el desarrollador en nombre de LUCG; siguen abiertos en [riesgos.md](riesgos.md). Los puntos legales siguen «validar con abogado».
 
 Este directorio reúne lo que cada fase posterior debe cumplir en habilitación postal, datos personales, pólizas y siniestros, y pago a repartidores. Cada obligación trae su norma con fuente y fecha de consulta, un valor por defecto editable y la fase que la implementa. No es asesoría jurídica ni contable: LUCG no tiene abogado, así que lo legal lo investiga el agente y queda marcado para validación; lo contable lo confirma el contador. Esta fase no hace trámites (no solicita habilitaciones, no registra bases de datos ni contrata pólizas, PROJECT.md): solo documenta qué hay que hacer y cuándo.
 
