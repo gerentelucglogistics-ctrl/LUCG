@@ -6,6 +6,7 @@ Pruebas unitarias sin base de datos: `aplicar` es la única función de transici
 import itertools
 import uuid
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -35,6 +36,7 @@ from app.modules.envios.estados import (
     EVENTOS_SIN_CAMBIO,
     IGUAL,
     MARCA_CONFLICTO,
+    MARCA_FUERA_COBERTURA,
     MARCA_SIN_LLEGADA,
     MATRIZ,
     NO_TERMINALES,
@@ -182,6 +184,115 @@ def test_imile_entrega_tras_llegada_sin_marca() -> None:
     assert MARCA_SIN_LLEGADA not in r.proyeccion.marcas
 
 
+# --- Llegada tardía (D-09 de 1.2) y llegada sobre GUIA_CREADA (D-10 de 1.2)
+
+
+def test_llegada_tardia_completa_la_entrega_sin_conflicto() -> None:
+    p = aplicar(inicial(None), ev(T.IMILE_ENTREGA, A.CONECTOR)).proyeccion
+    r = aplicar(p, ev(T.IMILE_LLEGADA, A.CONECTOR))
+    assert r.proyeccion.estado is E.ENTREGADO
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.estado_facturacion) == (C.DESTINATARIO, F.FACTURABLE)
+    assert r.proyeccion.marcas == frozenset()
+    assert r.conflicto is None
+    assert r.completa_llegada is True
+
+
+def test_llegada_tardia_conserva_otras_marcas() -> None:
+    p = proy(E.ENTREGADO, marcas=frozenset({MARCA_SIN_LLEGADA, "otra"}))
+    r = aplicar(p, ev(T.IMILE_LLEGADA, A.CONECTOR))
+    assert r.proyeccion.marcas == frozenset({"otra"})
+    assert r.completa_llegada is True
+
+
+def test_llegada_tardia_sin_marca_sigue_en_conflicto() -> None:
+    p = proy(E.ENTREGADO)
+    r = aplicar(p, ev(T.IMILE_LLEGADA, A.CONECTOR))
+    assert r.proyeccion == replace(p, marcas=frozenset({MARCA_CONFLICTO}))
+    assert r.conflicto is not None
+    assert r.completa_llegada is False
+
+
+@pytest.mark.parametrize("actor", [A.USUARIO, A.SISTEMA])
+def test_llegada_tardia_solo_del_conector(actor: ActorTipo) -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.ENTREGADO, marcas=frozenset({MARCA_SIN_LLEGADA})), ev(T.IMILE_LLEGADA, actor))
+
+
+def test_llegada_tardia_no_esta_en_la_matriz() -> None:
+    assert (E.ENTREGADO, T.IMILE_LLEGADA, A.CONECTOR) not in MATRIZ
+
+
+def test_llegada_sobre_guia_creada_sigue_en_conflicto() -> None:
+    p = proy(E.GUIA_CREADA, C.REMITENTE, None)
+    r = aplicar(p, ev(T.IMILE_LLEGADA, A.CONECTOR, payload={"fuera_cobertura": True}))
+    assert r.proyeccion == replace(p, marcas=frozenset({MARCA_CONFLICTO}))
+    assert r.conflicto is not None
+    assert r.completa_llegada is False
+
+
+def test_llegada_que_crea_el_envio_completa_llegada() -> None:
+    assert aplicar(inicial(None), ev(T.IMILE_LLEGADA, A.CONECTOR)).completa_llegada is True
+
+
+@pytest.mark.parametrize(
+    ("previa", "e"),
+    [
+        (None, ev(T.IMILE_ENTREGA, A.CONECTOR)),
+        (None, ev(T.ENVIO_CREADO)),
+        (E.RECIBIDO_BODEGA, ev(T.CLASIFICADO)),
+        (E.RECIBIDO_BODEGA, ev(T.IMILE_ENTREGA, A.CONECTOR)),
+        (E.RECIBIDO_BODEGA, ev(T.IMILE_LLEGADA, A.CONECTOR)),
+        (E.ENTREGADO, corr("EN_RUTA")),
+    ],
+)
+def test_completa_llegada_solo_en_llegadas(previa: EstadoOperativo | None, e: EventoAplicable) -> None:
+    p = inicial(None) if previa is None else proy(previa)
+    assert aplicar(p, e).completa_llegada is False
+
+
+# --- Marca fuera_cobertura derivada del payload del conector (D-08 de 1.2)
+
+
+def test_cobertura_marca_si_el_conector_la_indica() -> None:
+    r = aplicar(inicial(None), ev(T.IMILE_LLEGADA, A.CONECTOR, payload={"fuera_cobertura": True}))
+    assert r.proyeccion.marcas == frozenset({MARCA_FUERA_COBERTURA})
+
+
+@pytest.mark.parametrize("payload", [{}, {"fuera_cobertura": False}, {"fuera_cobertura": "true"}])
+def test_cobertura_sin_indicador_estricto_no_marca(payload: dict[str, Any]) -> None:
+    r = aplicar(inicial(None), ev(T.IMILE_LLEGADA, A.CONECTOR, payload=payload))
+    assert MARCA_FUERA_COBERTURA not in r.proyeccion.marcas
+
+
+def test_cobertura_solo_del_conector() -> None:
+    r = aplicar(proy(E.RECIBIDO_BODEGA), ev(T.CLASIFICADO, payload={"fuera_cobertura": True}))
+    assert MARCA_FUERA_COBERTURA not in r.proyeccion.marcas
+
+
+def test_cobertura_no_en_conflicto() -> None:
+    p = proy(E.RECIBIDO_BODEGA)
+    r = aplicar(p, ev(T.IMILE_LLEGADA, A.CONECTOR, payload={"fuera_cobertura": True}))
+    assert r.proyeccion.marcas == frozenset({MARCA_CONFLICTO})
+
+
+def test_cobertura_con_entrega_que_crea() -> None:
+    r = aplicar(inicial(None), ev(T.IMILE_ENTREGA, A.CONECTOR, payload={"fuera_cobertura": True}))
+    assert r.proyeccion.marcas == frozenset({MARCA_SIN_LLEGADA, MARCA_FUERA_COBERTURA})
+
+
+def test_cobertura_en_llegada_tardia() -> None:
+    p = proy(E.ENTREGADO, marcas=frozenset({MARCA_SIN_LLEGADA}))
+    r = aplicar(p, ev(T.IMILE_LLEGADA, A.CONECTOR, payload={"fuera_cobertura": True}))
+    assert r.proyeccion.marcas == frozenset({MARCA_FUERA_COBERTURA})
+    assert r.conflicto is None
+
+
+def test_cobertura_se_conserva_tras_otros_eventos() -> None:
+    p = aplicar(inicial(None), ev(T.IMILE_LLEGADA, A.CONECTOR, payload={"fuera_cobertura": True})).proyeccion
+    r = aplicar(p, ev(T.CLASIFICADO))
+    assert MARCA_FUERA_COBERTURA in r.proyeccion.marcas
+
+
 @pytest.mark.parametrize("desde", sorted(NO_TERMINALES))
 def test_siniestro_desde_no_terminal(desde: EstadoOperativo) -> None:
     r = aplicar(proy(desde), ev(T.SINIESTRO))
@@ -231,8 +342,7 @@ CONFLICTOS = [
     (E.ENTREGADO, T.IMILE_ENTREGA),
     (E.SINIESTRADO, T.IMILE_ENTREGA),
     (E.RECIBIDO_BODEGA, T.IMILE_LLEGADA),
-    (E.ENTREGADO, T.IMILE_LLEGADA),  # archivos fuera de orden (Open Question 6): regla genérica
-    (E.GUIA_CREADA, T.IMILE_LLEGADA),  # sin fila en la matriz ni en D-12: pregunta abierta para 1.2
+    (E.GUIA_CREADA, T.IMILE_LLEGADA),  # D-10 de 1.2: conflicto hasta la fase 2.3
 ]
 
 
@@ -506,6 +616,25 @@ def test_derivar_ordena_por_hora_servidor() -> None:
 
 def test_derivar_desempata_por_id() -> None:
     hora = BASE + timedelta(days=1)
+    llegada = ev(T.IMILE_LLEGADA, A.CONECTOR, hora=BASE)
+    a_ruta = {"estado_destino": "EN_RUTA", "motivo": "x"}
+    correccion_primero = [
+        llegada,
+        ev(T.IMILE_ENTREGA, A.CONECTOR, hora=hora, id=uuid.UUID(int=2)),
+        ev(T.CORRECCION, payload=a_ruta, hora=hora, id=uuid.UUID(int=1)),
+    ]
+    entrega_primero = [
+        llegada,
+        ev(T.IMILE_ENTREGA, A.CONECTOR, hora=hora, id=uuid.UUID(int=1)),
+        ev(T.CORRECCION, payload=a_ruta, hora=hora, id=uuid.UUID(int=2)),
+    ]
+    assert derivar_estado(correccion_primero, monto_recaudo=None).estado is E.ENTREGADO
+    assert derivar_estado(entrega_primero, monto_recaudo=None).estado is E.EN_RUTA
+
+
+def test_derivar_llegada_y_entrega_en_cualquier_orden() -> None:
+    """D-09 de 1.2: importar entregas antes que llegadas termina igual que en el orden natural."""
+    hora = BASE + timedelta(days=1)
     llegada_primero = [
         ev(T.IMILE_ENTREGA, A.CONECTOR, hora=hora, id=uuid.UUID(int=2)),
         ev(T.IMILE_LLEGADA, A.CONECTOR, hora=hora, id=uuid.UUID(int=1)),
@@ -514,10 +643,9 @@ def test_derivar_desempata_por_id() -> None:
         ev(T.IMILE_ENTREGA, A.CONECTOR, hora=hora, id=uuid.UUID(int=1)),
         ev(T.IMILE_LLEGADA, A.CONECTOR, hora=hora, id=uuid.UUID(int=2)),
     ]
-    assert derivar_estado(llegada_primero, monto_recaudo=None).marcas == frozenset()
-    assert derivar_estado(entrega_primero, monto_recaudo=None).marcas == frozenset(
-        {MARCA_SIN_LLEGADA, MARCA_CONFLICTO}
-    )
+    a = derivar_estado(llegada_primero, monto_recaudo=None)
+    b = derivar_estado(entrega_primero, monto_recaudo=None)
+    assert (a.estado, a.marcas) == (b.estado, b.marcas) == (E.ENTREGADO, frozenset())
 
 
 def test_derivar_no_tolera_usuario_tras_terminal() -> None:

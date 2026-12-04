@@ -182,3 +182,86 @@ def test_rls_internas_cuenta_ve_cero(conexion: Connection, tabla: str) -> None:
     assert conexion.execute(text(CONTAR_INTERNAS[tabla])).scalar_one() == 0
     conexion.execute(text("select app.set_contexto('lucg', null, '{coordinador}')"))
     assert conexion.execute(text(CONTAR_INTERNAS[tabla])).scalar_one() >= 1
+
+
+# Importaciones de conectores (0006, D-07): cada cuenta ve solo su reporte y no escribe ---------
+CONTAR_IMPORTACIONES = {
+    "app.importaciones": "select count(*) from app.importaciones",
+    "app.importacion_filas": "select count(*) from app.importacion_filas",
+}
+TABLAS_IMPORTACIONES = list(CONTAR_IMPORTACIONES)
+MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _sembrar_importacion(con: Connection) -> uuid.UUID:
+    """Como `postgres`: una cuenta, una importación y una fila de esa importación. Devuelve la cuenta."""
+    cuenta = con.execute(
+        text("insert into app.cuentas (tipo, nombre) values ('ALIADO', 'Importación RLS') returning id")
+    ).scalar_one()
+    importacion = con.execute(
+        text(
+            "insert into app.importaciones (cuenta_id, tipo, sha256, ruta_storage, origen)"
+            " values (:c, 'LLEGADA', :s, 'rls/prueba.xlsx', 'CLI') returning id"
+        ),
+        {"c": cuenta, "s": "0" * 64},
+    ).scalar_one()
+    con.execute(
+        text(
+            "insert into app.importacion_filas (importacion_id, cuenta_id, fila, resultado)"
+            " values (:i, :c, 2, 'creada')"
+        ),
+        {"i": importacion, "c": cuenta},
+    )
+    return uuid.UUID(str(cuenta))
+
+
+@pytest.mark.parametrize("tabla", TABLAS_IMPORTACIONES)
+def test_rls_importacion_sin_contexto_ve_cero(conexion: Connection, tabla: str) -> None:
+    _sembrar_importacion(conexion)
+    assert conexion.execute(text(CONTAR_IMPORTACIONES[tabla])).scalar_one() >= 1
+    conexion.execute(text("set local role lucg_api"))
+    assert conexion.execute(text(CONTAR_IMPORTACIONES[tabla])).scalar_one() == 0
+
+
+@pytest.mark.parametrize("tabla", TABLAS_IMPORTACIONES)
+def test_rls_importacion_otra_cuenta_ve_cero(conexion: Connection, tabla: str) -> None:
+    _sembrar_importacion(conexion)
+    conexion.execute(text("set local role lucg_api"))
+    conexion.execute(text("select app.set_contexto('cuenta', :o, '{}')"), {"o": uuid.uuid4()})
+    assert conexion.execute(text(CONTAR_IMPORTACIONES[tabla])).scalar_one() == 0
+    conexion.execute(text("select app.set_contexto('lucg', null, '{coordinador}')"))
+    assert conexion.execute(text(CONTAR_IMPORTACIONES[tabla])).scalar_one() >= 1
+
+
+@pytest.mark.parametrize("tabla", TABLAS_IMPORTACIONES)
+def test_rls_importacion_cuenta_duena_ve_lo_suyo(conexion: Connection, tabla: str) -> None:
+    cuenta = _sembrar_importacion(conexion)
+    conexion.execute(text("set local role lucg_api"))
+    conexion.execute(text("select app.set_contexto('cuenta', :o, '{}')"), {"o": cuenta})
+    assert conexion.execute(text(CONTAR_IMPORTACIONES[tabla])).scalar_one() == 1
+
+
+def test_rls_importacion_cuenta_no_inserta(conexion: Connection) -> None:
+    cuenta = _sembrar_importacion(conexion)
+    conexion.execute(text("set local role lucg_api"))
+    conexion.execute(text("select app.set_contexto('cuenta', :o, '{}')"), {"o": cuenta})
+    with pytest.raises(ProgrammingError, match="row-level security"):
+        conexion.execute(
+            text(
+                "insert into app.importaciones (cuenta_id, tipo, sha256, ruta_storage, origen)"
+                " values (:c, 'ENTREGAS', :s, 'rls/otra.xlsx', 'API')"
+            ),
+            {"c": cuenta, "s": "1" * 64},
+        )
+
+
+def test_bucket_importaciones_privado(conexion: Connection) -> None:
+    fila = conexion.execute(
+        text(
+            "select public, file_size_limit, allowed_mime_types"
+            " from storage.buckets where id = 'importaciones'"
+        )
+    ).one()
+    assert fila.public is False
+    assert fila.file_size_limit == 10485760
+    assert list(fila.allowed_mime_types) == [MIME_XLSX]

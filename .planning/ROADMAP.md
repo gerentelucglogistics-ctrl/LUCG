@@ -276,12 +276,31 @@ Plans:
 **Hito**: H1 Conector IMILE
 **Goal**: Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 **Depends on**: Phase 1.1
-**Requirements**: TBD (hito H1: R10–R14, R20–R26)
+**Requirements**: R20, R21, R22 (R23–R26 quedan para 1.3–1.5)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 1.2. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+  1. Importar las fixtures en una cuenta con contrato de 2 días da conteos estables: `llegada.xlsx` 219 creadas (RECIBIDO_BODEGA, `fecha_limite` 23:59 Bogotá + 2 días, 1 `fuera_cobertura`); luego `entregas_dia.xlsx` 13 aplicadas; luego `entregas_mes.xlsx` 503 creadas con `sin_llegada_registrada` (2 `fuera_cobertura`); 722 envíos y 735 eventos; reimportar cualquiera crea una importación nueva con todo `repetida` y no cambia esos conteos (R20, R21, R22, D-04, D-11).
+  2. Importar `entregas_dia` antes que la llegada termina con los 13 envíos ENTREGADO, `fecha_limite` fijada desde el Scan Time, sin `sin_llegada_registrada` y sin `CONFLICTO_CONECTOR` (206 creadas y 13 aplicadas); la regla vive en `modules/envios` y en `transiciones.md` (D-09).
+  3. Una fila mala queda `error` con su número y motivo, el resto entra y la importación termina COMPLETADA_CON_ERRORES; una caída de la base no culpa filas y el job reanuda sin duplicar (D-05, ADR-014).
+  4. `POST /api/v1/importaciones/imile` responde 202 (coordinador, `Idempotency-Key`, 422 con cabecera desconocida antes de encolar), el original queda en el bucket privado `importaciones` y el worker de dev procesa la importación hasta COMPLETADA (e2e-dev `importaciones-api`); CI exige 90 % de cobertura en `app/modules/envios` y `app/modules/conectores/imile` (D-01, D-03).
+  5. El CLI (`just importar-imile`) usa el mismo servicio y el mes privado queda cargado en la cuenta IMILE de dev por el endpoint, con sus conteos en `verificacion.md`, como preparación de la compuerta de H1 (D-02).
 
-**Plans**: TBD
+  Compuerta del hito H1 (se cierra en 1.5): un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+
+**Plans**: 10 plans en 7 olas (gsd-executor en opus durante la fase; ninguna ola comparte la base local con un `db reset`)
+
+Plans:
+
+- [x] 01.2-01-PLAN.md — (ola 1) envios: llegada tardía D-09, fuera_cobertura derivada, `_origen` ignorado, diferencias en EventoIdReutilizado, envio_creado
+- [x] 01.2-02-PLAN.md — (ola 1) defusedxml justificada; paquete del conector, columnas, errores y lector endurecido por cabecera
+- [x] 01.2-03-PLAN.md — (ola 2) normalización, UUID v5 determinista y payload mínimo
+- [x] 01.2-04-PLAN.md — (ola 2) migración 0006 (importaciones, filas, RLS, bucket), tipos y fixtures compartidas
+- [x] 01.2-05-PLAN.md — (ola 3) Storage del original, crear/procesar/obtener importación reanudable por fila, ADR-014
+- [x] 01.2-06-PLAN.md — (ola 4) job procesar_importacion_imile con reintentos y locks, Sentry en el worker
+- [x] 01.2-07-PLAN.md — (ola 5) CLI, gate de cobertura del conector y script de carga a dev
+- [x] 01.2-08-PLAN.md — (ola 5) endpoint POST 202 y GET del reporte, cliente regenerado, e2e de dev
+- [ ] 01.2-09-PLAN.md — (ola 6) verificación local con /simplify y /code-review, preparación de dev y ciclo 1 de cierre
+- [ ] 01.2-10-PLAN.md — (ola 7) carga del mes privado en dev, verificacion.md y ciclo 2 de cierre
 
 ### Phase 1.3: Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 

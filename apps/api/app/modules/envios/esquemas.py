@@ -33,6 +33,11 @@ from app.modules.envios.estados import (
 MAX_PAYLOAD_BYTES = 8192
 # Clave del payload reservada para lo que agrega el servidor (motivo de un conflicto, D-12; Pitfall 4).
 CLAVE_SERVIDOR = "_servidor"
+# Clave del payload con la trazabilidad del origen (archivo, fila); no participa en la idempotencia
+# (D-12 de 1.2).
+CLAVE_ORIGEN = "_origen"
+# Claves de metadatos del payload: no son contenido del evento (idempotencia, lectura pública).
+CLAVES_METADATOS = (CLAVE_SERVIDOR, CLAVE_ORIGEN)
 # Longitud máxima de una referencia o código de bulto; el resolvedor usa la misma (D-08).
 MAX_REFERENCIA = 100
 
@@ -79,6 +84,13 @@ class EventoNuevo(BaseModel):
         if len(serializar_json(v).encode()) > MAX_PAYLOAD_BYTES:
             raise ValueError(f"El payload supera {MAX_PAYLOAD_BYTES} bytes")
         return v
+
+    @model_validator(mode="after")
+    def _origen_solo_de_conector(self) -> Self:
+        """`_origen` lo agrega un conector del servidor; desde otro actor (usuario, PWA) es suplantación."""
+        if CLAVE_ORIGEN in self.payload and self.actor_tipo is not ActorTipo.CONECTOR:
+            raise ValueError(f"La clave {CLAVE_ORIGEN} del payload está reservada para los conectores")
+        return self
 
     @model_validator(mode="after")
     def _corrige_evento_id(self) -> Self:
@@ -153,12 +165,16 @@ class DatosEnvioNuevo(BaseModel):
 
 
 class EventoRegistrado(BaseModel):
-    """Resultado de `registrar_evento`: el evento, la proyección resultante y si fue un reenvío."""
+    """Resultado de `registrar_evento`: el evento, la proyección resultante y si fue un reenvío.
+
+    `envio_creado`: este registro creó el envío (D-06 de 1.2); en un reenvío siempre es False.
+    """
 
     evento_id: uuid.UUID
     envio_id: uuid.UUID
     hora_servidor: datetime
     duplicado: bool
+    envio_creado: bool = False
     conflicto: str | None
     estado_operativo: EstadoOperativo
     marcas: list[str]

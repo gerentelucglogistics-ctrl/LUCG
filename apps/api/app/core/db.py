@@ -3,25 +3,50 @@ from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.auth import Principal, principal_actual
 from app.core.config import get_settings
 
+# hide_parameters: los errores de SQLAlchemy no llevan `[parameters: ...]` (datos personales) a Sentry.
 _engine = create_engine(
-    get_settings().database_url, pool_pre_ping=True, pool_size=3, max_overflow=2, future=True
+    get_settings().database_url,
+    pool_pre_ping=True,
+    pool_size=3,
+    max_overflow=2,
+    future=True,
+    hide_parameters=True,
 )
 SessionLocal = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
+
+
+# Contexto del worker y del CLI: interno, sin cuenta; registrar_evento solo pide roles para CORRECCION.
+CONTEXTO_SISTEMA = ("lucg", None, ["sistema"])
+
+
+def fijar_contexto(s: Session, principal: Principal | None) -> None:
+    """Fija el contexto RLS de la transacción en curso: el del principal o, sin principal, el de sistema."""
+    if principal is None:
+        tipo, org, roles = CONTEXTO_SISTEMA
+    else:
+        tipo, org, roles = principal.org_tipo, principal.org_id, principal.roles
+    s.execute(
+        text("select app.set_contexto(:t, cast(:o as uuid), :r)"), {"t": tipo, "o": org, "r": list(roles)}
+    )
+
+
+def conexion_caida(e: BaseException) -> bool:
+    """Fallo pasajero de la base: caída (OperationalError) o conexión invalidada."""
+    if isinstance(e, OperationalError):
+        return True
+    return isinstance(e, DBAPIError) and e.connection_invalidated
 
 
 def sesion_con_contexto(principal: Principal) -> Iterator[Session]:
     """Abre una transacción y fija el contexto de RLS (app.set_contexto) para el usuario autenticado."""
     with SessionLocal() as s, s.begin():
-        s.execute(
-            text("select app.set_contexto(:tipo, :org, :roles)"),
-            {"tipo": principal.org_tipo, "org": principal.org_id, "roles": principal.roles},
-        )
+        fijar_contexto(s, principal)
         yield s
 
 
