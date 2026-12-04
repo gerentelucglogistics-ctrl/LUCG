@@ -279,7 +279,7 @@ def _origenes(desde: str) -> Iterable[EstadoOperativo | None]:
     if desde == NUEVO:
         return (None,)
     if desde == NO_TERMINAL:
-        return sorted(NO_TERMINALES, key=list(EstadoOperativo).index)
+        return tuple(e for e in EstadoOperativo if e in NO_TERMINALES)
     return (EstadoOperativo(desde),)
 
 

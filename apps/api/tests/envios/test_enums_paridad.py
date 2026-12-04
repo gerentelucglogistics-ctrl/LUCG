@@ -2,6 +2,7 @@
 
 import re
 from enum import StrEnum
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -49,9 +50,13 @@ def test_enum_python_igual_a_pg(sesion_lucg: Session, tipo: str, enum: type[StrE
     assert list(pg) == [x.value for x in enum]
 
 
+@cache
+def _index_ts() -> str:
+    return INDEX_TS.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize(("nombre", "enum"), ARRAYS_TS, ids=[n for n, _ in ARRAYS_TS])
 def test_packages_domain_igual_a_python(nombre: str, enum: type[StrEnum]) -> None:
-    texto = INDEX_TS.read_text(encoding="utf-8")
-    m = re.search(rf"export const {nombre} = \[(.*?)\] as const;", texto, re.DOTALL)
+    m = re.search(rf"export const {nombre} = \[(.*?)\] as const;", _index_ts(), re.DOTALL)
     assert m, f"{nombre} no está en packages/domain/src/index.ts"
     assert re.findall(r'"([A-Z_0-9]+)"', m.group(1)) == [x.value for x in enum]

@@ -1,6 +1,7 @@
 """La matriz del código es exactamente la del acta firmada (docs/dominio/transiciones.md). T-01.1-06."""
 
 import re
+from functools import cache
 from pathlib import Path
 
 from app.modules.envios.estados import (
@@ -51,9 +52,13 @@ def tablas(texto: str) -> list[tuple[list[str], list[list[str]]]]:
     return res
 
 
+@cache
+def _tablas_doc() -> list[tuple[list[str], list[list[str]]]]:
+    return tablas(TRANSICIONES.read_text(encoding="utf-8"))
+
+
 def _filas_doc(cabecera: list[str]) -> list[list[str]]:
-    texto = TRANSICIONES.read_text(encoding="utf-8")
-    return [f for cab, fs in tablas(texto) if cab == cabecera for f in fs]
+    return [f for cab, fs in _tablas_doc() if cab == cabecera for f in fs]
 
 
 def _expandir_doc(desde: str) -> list[str]:
