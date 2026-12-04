@@ -262,7 +262,7 @@ Plans:
 - [x] 01.1-01-PLAN.md — (ola 2) Migración 0004: esquema §1–4c, trigger de proyección (D-02), eventos inmutables, índice de bultos, ADR-011 y reset local
 - [x] 01.1-02-PLAN.md — (ola 1) estados.py declarativo contra transiciones.md, paridad de enums, calcular_fecha_limite y fixtures de tests/envios
 - [x] 01.1-03-PLAN.md — (ola 1) Legitimidad de hypothesis verificada por la API de PyPI e instalación como dependencia de desarrollo
-- [ ] 01.1-04-PLAN.md — (ola 3) Migración 0005 de catálogos idempotente, seed ficticio, dominio_check y catalogos.md, ADR-010
+- [x] 01.1-04-PLAN.md — (ola 3) Migración 0005 de catálogos idempotente, seed ficticio, dominio_check y catalogos.md, ADR-010
 - [x] 01.1-05-PLAN.md — (ola 2) (TDD) Derivación pura: aplicar y derivar_estado, errores de dominio
 - [ ] 01.1-06-PLAN.md — (ola 4) (TDD) registrar_evento: creación, bloqueo, idempotencia, conflictos, hora monótona, bultos y fecha_limite
 - [ ] 01.1-07-PLAN.md — (ola 4) (TDD) resolver_referencia por niveles con ambigüedad y RLS
