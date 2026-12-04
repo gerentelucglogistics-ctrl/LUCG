@@ -1,0 +1,204 @@
+"""Servicio del conector IMILE: crear, procesar y consultar importaciones (R20, R21, R22; ADR-014).
+
+El endpoint (plan 08), el worker (plan 06) y el CLI (plan 07) llaman a estas mismas funciones (D-02).
+
+- `crear_importacion` valida el archivo, exige contrato vigente, guarda el original en el bucket privado y
+  registra la importación PENDIENTE (idempotente por `Idempotency-Key`; sin clave, D-04: cada subida es una
+  importación nueva).
+- `obtener_importacion` lee el reporte con el contexto RLS que ya trae la sesión (no lo fija).
+
+Ninguna línea de este módulo escribe en app.eventos ni en app.envios: eso solo lo hace `registrar_evento`
+(regla 3). `app.set_contexto` es local a la transacción: se fija al comienzo de cada una (Pitfall 6).
+"""
+
+import hashlib
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import RowMapping, text
+from sqlalchemy.orm import Session
+
+from app.core.auth import Principal
+from app.core.idempotency import ejecutar_idempotente
+from app.modules.conectores.imile import lectura, storage
+from app.modules.conectores.imile.columnas import MAX_BYTES
+from app.modules.conectores.imile.errores import (
+    ArchivoDemasiadoGrande,
+    CuentaSinContrato,
+    ImportacionNoEncontrada,
+)
+from app.modules.conectores.imile.esquemas import (
+    ConteosOut,
+    FilaImportacionOut,
+    ImportacionOut,
+    OrigenImportacion,
+    ReporteImportacionOut,
+    ResultadoFila,
+)
+
+# Contexto del worker y del CLI: interno, sin cuenta; registrar_evento solo pide roles para CORRECCION.
+_CONTEXTO_SISTEMA = ("lucg", None, ["sistema"])
+_CONTEOS = tuple(ConteosOut.model_fields)
+
+
+@dataclass(frozen=True)
+class ImportacionCreada:
+    """Importación registrada y si hay que encolar su procesamiento (estado PENDIENTE en la base)."""
+
+    importacion: ImportacionOut
+    encolar: bool
+
+
+def _fijar_contexto(s: Session, principal: Principal | None) -> None:
+    """Contexto RLS de la transacción en curso: el del principal o, sin principal, el de sistema."""
+    if principal is None:
+        tipo, org, roles = _CONTEXTO_SISTEMA
+    else:
+        tipo, org, roles = principal.org_tipo, principal.org_id, principal.roles
+    s.execute(
+        text("select app.set_contexto(:t, cast(:o as uuid), :r)"), {"t": tipo, "o": org, "r": list(roles)}
+    )
+
+
+def _exigir_contrato(s: Session, cuenta_id: uuid.UUID) -> None:
+    """Contrato vigente en la fecha de Bogotá (mismo criterio que registrar_evento); si no, CuentaSinContrato.
+
+    No depende del nombre de la cuenta (D-07 de 0.4).
+    """
+    vigente = s.execute(
+        text(
+            "select exists (select 1 from app.contratos where cuenta_id = :c"
+            " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
+            " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date))"
+        ),
+        {"c": cuenta_id},
+    ).scalar_one()
+    if not vigente:
+        raise CuentaSinContrato()
+
+
+def _importacion_out(fila: RowMapping) -> ImportacionOut:
+    return ImportacionOut.model_validate(
+        {**fila, "conteos": ConteosOut.model_validate({c: fila[c] for c in _CONTEOS})}
+    )
+
+
+_SELECT_IMPORTACION = "select * from app.importaciones where id = :id"
+_SELECT_IMPORTACION_BLOQUEADA = _SELECT_IMPORTACION + " for update"
+
+
+def _leer_importacion(s: Session, importacion_id: uuid.UUID, *, bloquear: bool = False) -> RowMapping:
+    sql = _SELECT_IMPORTACION_BLOQUEADA if bloquear else _SELECT_IMPORTACION
+    fila = s.execute(text(sql), {"id": importacion_id}).mappings().one_or_none()
+    if fila is None:  # no existe o la RLS no la deja ver
+        raise ImportacionNoEncontrada()
+    return fila
+
+
+def crear_importacion(
+    s: Session,
+    *,
+    cuenta_id: uuid.UUID,
+    datos: bytes,
+    nombre_archivo: str | None,
+    origen: OrigenImportacion,
+    principal: Principal | None,
+    clave: str | None,
+) -> ImportacionCreada:
+    """Valida, guarda el original en Storage y registra la importación PENDIENTE; hace commit.
+
+    El tipo se detecta antes de subir nada (422 sin tocar Storage ni la base). Con `clave`, reenviar el mismo
+    archivo a la misma cuenta devuelve la misma importación; otro archivo con la misma clave es 422.
+    """
+    if len(datos) > MAX_BYTES:
+        raise ArchivoDemasiadoGrande(MAX_BYTES)
+    tipo = lectura.tipo_de(datos)
+    _fijar_contexto(s, principal)
+    _exigir_contrato(s, cuenta_id)
+    sha256 = hashlib.sha256(datos).hexdigest()
+
+    def ejecutar() -> dict[str, Any]:
+        ruta = storage.ruta_original(sha256, datetime.now(UTC))
+        storage.subir(ruta, datos)
+        fila = (
+            s.execute(
+                text(
+                    "insert into app.importaciones"
+                    " (cuenta_id, tipo, sha256, ruta_storage, nombre_archivo, origen, usuario_id)"
+                    " values (:c, :t, :sha, :ruta, :nombre, :origen, cast(:u as uuid)) returning *"
+                ),
+                {
+                    "c": cuenta_id,
+                    "t": tipo.value,
+                    "sha": sha256,
+                    "ruta": ruta,
+                    "nombre": nombre_archivo,
+                    "origen": origen,
+                    "u": principal.user_id if principal else None,
+                },
+            )
+            .mappings()
+            .one()
+        )
+        return _importacion_out(fila).model_dump(mode="json")
+
+    if clave is None:
+        respuesta = ejecutar()
+    else:
+        respuesta = ejecutar_idempotente(
+            s,
+            ambito="importaciones-imile",
+            clave=clave,
+            cuerpo={"sha256": sha256, "cuenta_id": str(cuenta_id), "tipo": tipo.value},
+            ejecutar=ejecutar,
+        )
+    # Estado actual (no el guardado en la respuesta idempotente): un reenvío de algo ya procesado no se
+    # encola otra vez, y uno que quedó PENDIENTE (caída entre el commit y el encolado) sí.
+    importacion = _importacion_out(_leer_importacion(s, uuid.UUID(str(respuesta["id"]))))
+    s.commit()
+    return ImportacionCreada(importacion=importacion, encolar=importacion.estado == "PENDIENTE")
+
+
+def obtener_importacion(
+    s: Session,
+    importacion_id: uuid.UUID,
+    *,
+    resultado: ResultadoFila | None = None,
+    desde_fila: int = 2,
+    limite: int = 100,
+) -> ReporteImportacionOut:
+    """Reporte con una página de filas (`fila >= desde_fila`, a lo sumo `limite`), con el contexto de `s`."""
+    importacion = _importacion_out(_leer_importacion(s, importacion_id))
+    filas = (
+        s.execute(
+            text(
+                "select fila, guia, resultado, motivo, diferencias, marcas, evento_id, envio_id"
+                " from app.importacion_filas where importacion_id = :id and fila >= :desde"
+                " and (cast(:r as text) is null or resultado = :r)"
+                " order by fila limit :lim"
+            ),
+            {"id": importacion_id, "desde": desde_fila, "r": resultado, "lim": limite + 1},
+        )
+        .mappings()
+        .all()
+    )
+    pagina = [FilaImportacionOut.model_validate(f) for f in filas[:limite]]
+    siguiente = filas[limite]["fila"] if len(filas) > limite else None
+    return ReporteImportacionOut(**importacion.model_dump(), filas=pagina, siguiente_fila=siguiente)
+
+
+def marcar_fallida(s: Session, importacion_id: uuid.UUID, error: str) -> None:
+    """Deja la importación FALLIDA con el código del error; hace commit. Un id inexistente es no-op.
+
+    El no-op evita que un job huérfano (plan 06) falle en bucle.
+    """
+    _fijar_contexto(s, None)
+    s.execute(
+        text(
+            "update app.importaciones set estado = 'FALLIDA', error = :e, terminado_en = now() where id = :id"
+        ),
+        {"id": importacion_id, "e": error},
+    )
+    s.commit()
