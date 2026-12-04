@@ -243,12 +243,32 @@ Plans:
 **Hito**: H1 Conector IMILE
 **Goal**: Modelo: cuentas, envíos, referencias, bultos, eventos, registrar_evento, derivar_estado (TDD)
 **Depends on**: Phase 0.4
-**Requirements**: TBD (hito H1: R10–R14, R20–R26)
+**Requirements**: R10, R11, R12, R13, R14 (R20–R26 son de 1.2–1.5; 1.1 deja `registrar_evento` con actor CONECTOR, `tarifas_repartidor`, `fecha_limite` y marcas)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 1.1. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+  1. `supabase db reset` aplica 0004 (especificación §1–4c: categoria, alias, `tarifas_repartidor`, `motivos_bloqueo`, `modalidad_legal` con default SUBCONTRATISTA, `operador_responsable`, `app.parametros` con `lucg_habilitacion_postal`, reglas con `pqr_plazo_habiles` y `pqr_recurso_plazo_habiles` en 15) y 0005 (catálogos idempotentes, categoria not null); el seed solo trae lo ficticio local, `dominio_check.py` sigue verde y ADR-010 está escrito (D-13, D-14).
+  2. La proyección del envío y de sus bultos solo cambia con `registrar_evento`: un UPDATE directo falla en la base (trigger `evento_en_curso`) y `app.eventos` no admite UPDATE ni DELETE para ningún rol (D-02, R11).
+  3. `estados.py` coincide fila a fila con `docs/dominio/transiciones.md`; `derivar_estado` es puro y una prueba de propiedades demuestra que la proyección guardada (envíos y bultos) es igual a la derivación de los eventos; un terminal solo sale por CORRECCION de coordinador o superadministrador, con motivo y fila de auditoría (D-01, D-05, D-09, D-10, R12, R14).
+  4. Los casos del conector funcionan: la llegada crea el envío con un bulto igual a la guía, referencia `guia_aliado` y `fecha_limite`; la entrega sin llegada crea ENTREGADO con `sin_llegada_registrada`; los conflictos se registran con `CONFLICTO_CONECTOR` sin cambiar el estado; el reenvío del mismo evento es idempotente y `hora_servidor` es creciente (D-03, D-07, D-11, D-12, R10, R13).
+  5. `GET /api/v1/envios/resolver` y `GET /api/v1/envios/{id}` responden con RLS (404 entre cuentas), el cliente `packages/api-client` está regenerado y CI exige 90 % de cobertura en `app/modules/envios` (D-08, D-16).
+  6. Cambios fusionados en dev por el bot con CI verde; en dev están las migraciones 0004 y 0005 con los catálogos y e2e-dev pasa la prueba de la API de envíos; evidencia en `verificacion.md`.
 
-**Plans**: TBD
+  Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+
+**Plans**: 10 plans en 7 olas (ninguna ola comparte la base local con un plan que hace `db reset` o commits reales)
+
+Plans:
+
+- [ ] 01.1-01-PLAN.md — (ola 2) Migración 0004: esquema §1–4c, trigger de proyección (D-02), eventos inmutables, índice de bultos, ADR-011 y reset local
+- [ ] 01.1-02-PLAN.md — (ola 1) estados.py declarativo contra transiciones.md, paridad de enums, calcular_fecha_limite y fixtures de tests/envios
+- [ ] 01.1-03-PLAN.md — (ola 1) Legitimidad de hypothesis verificada por la API de PyPI e instalación como dependencia de desarrollo
+- [ ] 01.1-04-PLAN.md — (ola 3) Migración 0005 de catálogos idempotente, seed ficticio, dominio_check y catalogos.md, ADR-010
+- [ ] 01.1-05-PLAN.md — (ola 2) (TDD) Derivación pura: aplicar y derivar_estado, errores de dominio
+- [ ] 01.1-06-PLAN.md — (ola 4) (TDD) registrar_evento: creación, bloqueo, idempotencia, conflictos, hora monótona, bultos y fecha_limite
+- [ ] 01.1-07-PLAN.md — (ola 4) (TDD) resolver_referencia por niveles con ambigüedad y RLS
+- [ ] 01.1-08-PLAN.md — (ola 5) CORRECCION con rol y auditoría; propiedades (hypothesis) y concurrencia
+- [ ] 01.1-09-PLAN.md — (ola 6) GET /envios/resolver y /envios/{id}, OpenAPI y cliente regenerados
+- [ ] 01.1-10-PLAN.md — (ola 7) Compuerta de cobertura 90 %, e2e de la API, /simplify y /code-review, cierre en dev con evidencia
 
 ### Phase 1.2: Importador de llegada y de entregas
 
