@@ -86,6 +86,13 @@ class EventoNuevo(BaseModel):
         return v
 
     @model_validator(mode="after")
+    def _origen_solo_de_conector(self) -> Self:
+        """`_origen` lo agrega un conector del servidor; desde otro actor (usuario, PWA) es suplantación."""
+        if CLAVE_ORIGEN in self.payload and self.actor_tipo is not ActorTipo.CONECTOR:
+            raise ValueError(f"La clave {CLAVE_ORIGEN} del payload está reservada para los conectores")
+        return self
+
+    @model_validator(mode="after")
     def _corrige_evento_id(self) -> Self:
         """`corrige_evento_id` (D-09) se normaliza aquí una vez: llega en la columna o en el payload.
 

@@ -591,6 +591,13 @@ def test_payload_con_clave_reservada_se_rechaza() -> None:
         nuevo_evento(LLEGADA, CONECTOR, payload={"_servidor": {}})
 
 
+@pytest.mark.parametrize("actor", [ActorTipo.USUARIO, ActorTipo.SISTEMA])
+def test_payload_con_origen_fuera_de_un_conector_se_rechaza(actor: ActorTipo) -> None:
+    with pytest.raises(ValidationError, match=CLAVE_ORIGEN):
+        nuevo_evento(LLEGADA, actor, payload={CLAVE_ORIGEN: {"fila": 2}})
+    assert CLAVE_ORIGEN in nuevo_evento(LLEGADA, CONECTOR, payload={CLAVE_ORIGEN: {"fila": 2}}).payload
+
+
 @pytest.mark.parametrize(
     "payload", [{"d": datetime(2026, 12, 1, tzinfo=UTC)}, {"m": Decimal("1.5")}, {"n": float("nan")}]
 )
