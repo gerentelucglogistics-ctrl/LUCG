@@ -5,9 +5,12 @@ Es la única fuente de la matriz en el código: la usan la derivación del estad
 `tests/envios/test_estados_vs_doc.py` exige igualdad exacta con el documento. Lo que no está en `MATRIZ`
 ni en `EVENTOS_SIN_CAMBIO` es una transición inválida.
 
-Los casos de borde del conector (IMILE_ENTREGA sobre ENTREGADO o SINIESTRADO, IMILE_LLEGADA sobre
-RECIBIDO_BODEGA) no están en la matriz a propósito: la derivación los trata como conflicto
-(`MARCA_CONFLICTO`), D-12.
+Los casos de borde del conector no están en la matriz a propósito; los resuelve la derivación:
+- IMILE_ENTREGA sobre ENTREGADO o SINIESTRADO e IMILE_LLEGADA sobre RECIBIDO_BODEGA (reingreso): conflicto
+  (`MARCA_CONFLICTO`), D-12.
+- IMILE_LLEGADA sobre ENTREGADO con `MARCA_SIN_LLEGADA` (llegada tardía, D-09 de 1.2): no cambia el estado,
+  quita la marca y fija el plazo, sin conflicto. Sin la marca sigue siendo conflicto.
+- IMILE_LLEGADA sobre GUIA_CREADA (D-10 de 1.2): conflicto hasta la fase 2.3.
 Ninguna regla depende del nombre de una cuenta (D-07 de 0.4); `IMILE_*` son solo valores del enum.
 """
 
@@ -138,6 +141,8 @@ IGUAL = Igual.IGUAL
 
 MARCA_CONFLICTO = "CONFLICTO_CONECTOR"
 MARCA_SIN_LLEGADA = "sin_llegada_registrada"
+# D-08 de 1.2: derivada del indicador `fuera_cobertura` que trae el payload de un evento del conector.
+MARCA_FUERA_COBERTURA = "fuera_cobertura"
 
 # Literales del documento.
 NUEVO = "(nuevo)"

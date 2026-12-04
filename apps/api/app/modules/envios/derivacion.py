@@ -20,10 +20,14 @@ Decisiones registradas:
   vigente a la `hora_servidor` del evento; sin contrato, «ENTREGADO»). FACTURABLE es pegajoso: una vez
   alcanzado no vuelve atrás, ni con una CORRECCION. Cambiar `evento_facturable` a mitad de vida no
   re-deriva: límite aceptado.
-- IMILE_LLEGADA sobre un ENTREGADO creado por IMILE_ENTREGA (archivos fuera de orden, Open Question 6)
-  sigue la regla genérica de conflicto: no fija fecha_limite ni quita `sin_llegada_registrada`; queda para
-  el discuss de 1.2. Lo mismo para IMILE_LLEGADA sobre GUIA_CREADA (envío creado por RELACION_IMPORTADA):
-  no está en la matriz ni en los casos de borde de D-12, así que hoy es conflicto; pregunta abierta.
+- Llegada tardía (D-09 de 1.2): IMILE_LLEGADA del CONECTOR sobre un ENTREGADO con `MARCA_SIN_LLEGADA`
+  (los archivos se importaron en otro orden) no cambia el estado ni marca conflicto: quita la marca y
+  `completa_llegada` le dice a `registrar_evento` que fije la fecha límite. Va antes de la matriz y no es una
+  fila de ella (ningún terminal sale por la matriz). Sin la marca, la regla genérica de conflicto.
+- IMILE_LLEGADA sobre GUIA_CREADA (D-10 de 1.2): sigue en conflicto hasta la fase 2.3.
+- `MARCA_FUERA_COBERTURA` (D-08 de 1.2): la agrega un evento del CONECTOR cuyo payload trae
+  `fuera_cobertura` igual a true, en la rama de matriz o de llegada tardía; nunca en conflicto ni en
+  CORRECCION. Es determinista porque sale del payload del origen, no de lo que agrega el servidor.
 - Ninguna regla depende del nombre de una cuenta; `IMILE_*` son solo valores de TipoEvento.
 """
 
@@ -40,6 +44,7 @@ from app.modules.envios.estados import (
     EVENTOS_SIN_CAMBIO,
     IGUAL,
     MARCA_CONFLICTO,
+    MARCA_FUERA_COBERTURA,
     MARCA_SIN_LLEGADA,
     MATRIZ,
     ActorTipo,
@@ -88,10 +93,15 @@ class EventoAplicable:
 
 @dataclass(frozen=True)
 class Aplicacion:
-    """Resultado de aplicar un evento; `conflicto` explica en español un conflicto del conector (D-12)."""
+    """Resultado de aplicar un evento; `conflicto` explica en español un conflicto del conector (D-12).
+
+    `completa_llegada`: la llegada fija el plazo; crea el envío o completa una entrega sin llegada
+    (D-09 de 1.2).
+    """
 
     proyeccion: Proyeccion
     conflicto: str | None
+    completa_llegada: bool = False
 
 
 @dataclass(frozen=True)
@@ -201,6 +211,23 @@ def _elegir(destinos: tuple[Destino, ...], e: EventoAplicable) -> Destino:
     return next(d for d in destinos if d.hacia is quiere)
 
 
+def _llegada_tardia(p: Proyeccion, e: EventoAplicable) -> bool:
+    """D-09 de 1.2: la llegada del conector sobre una entrega importada antes que su llegada."""
+    return (
+        e.tipo is TipoEvento.IMILE_LLEGADA
+        and e.actor_tipo is ActorTipo.CONECTOR
+        and p.estado is EstadoOperativo.ENTREGADO
+        and MARCA_SIN_LLEGADA in p.marcas
+    )
+
+
+def _con_cobertura(nueva: Proyeccion, e: EventoAplicable) -> Proyeccion:
+    """D-08 de 1.2: marca fuera_cobertura solo si el conector la indica con un booleano true."""
+    if e.actor_tipo is ActorTipo.CONECTOR and e.payload.get("fuera_cobertura") is True:
+        return replace(nueva, marcas=nueva.marcas | {MARCA_FUERA_COBERTURA})
+    return nueva
+
+
 def aplicar(
     p: Proyeccion, e: EventoAplicable, *, evento_facturable: str = EVENTO_FACTURABLE_DEFECTO
 ) -> Aplicacion:
@@ -211,6 +238,10 @@ def aplicar(
     permitidos = EVENTOS_SIN_CAMBIO.get((e.tipo, e.actor_tipo))
     if permitidos is not None and p.estado in permitidos:
         return Aplicacion(_sin_cambio(p, e), None)
+
+    if _llegada_tardia(p, e):
+        sin_marca = replace(p, marcas=p.marcas - {MARCA_SIN_LLEGADA})
+        return Aplicacion(_con_cobertura(sin_marca, e), None, completa_llegada=True)
 
     destinos = MATRIZ.get((p.estado, e.tipo, e.actor_tipo))
     if destinos is None:
@@ -227,7 +258,10 @@ def aplicar(
         nueva = replace(p, estado=d.hacia, custodia_tipo=d.custodia, custodia_id=_custodia_id(d.custodia, e))
     if p.estado is None and e.tipo is TipoEvento.IMILE_ENTREGA:
         nueva = replace(nueva, marcas=nueva.marcas | {MARCA_SIN_LLEGADA})
-    return Aplicacion(_facturar(nueva, evento_facturable), None)
+    crea_por_llegada = p.estado is None and e.tipo is TipoEvento.IMILE_LLEGADA
+    return Aplicacion(
+        _facturar(_con_cobertura(nueva, e), evento_facturable), None, completa_llegada=crea_por_llegada
+    )
 
 
 def derivar_estado(

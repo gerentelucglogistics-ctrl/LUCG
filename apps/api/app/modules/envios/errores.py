@@ -28,14 +28,20 @@ class TransicionInvalida(ErrorDominio):
 
 
 class EventoIdReutilizado(ErrorDominio):
-    """El id del evento ya existe con otro contenido (coherente con IDEMPOTENCY_KEY_REUTILIZADA). 422."""
+    """El id del evento ya existe con otro contenido (coherente con IDEMPOTENCY_KEY_REUTILIZADA). 422.
 
-    def __init__(self, evento_id: uuid.UUID) -> None:
+    `diferencias` (D-11 de 1.2): nombres de las columnas y claves del payload que difieren, ordenados y sin
+    repetir; nunca valores. Vacía si no se pudo comparar (el id es de otra cuenta).
+    """
+
+    def __init__(self, evento_id: uuid.UUID, diferencias: list[str] | None = None) -> None:
         super().__init__(
             "EVENTO_ID_REUTILIZADO",
             f"El evento {evento_id} ya fue registrado con otro contenido",
             status=422,
         )
+        self.evento_id = evento_id
+        self.diferencias = sorted(set(diferencias or []))
 
 
 class EnvioNoEncontrado(ErrorDominio):
