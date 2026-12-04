@@ -17,6 +17,7 @@ dependencies = [
   "python-multipart>=0.0.12",
   "sentry-sdk>=3,<4",
   "structlog>=24.4",
+  "defusedxml>=0.7.1",
 ]
 
 [dependency-groups]
