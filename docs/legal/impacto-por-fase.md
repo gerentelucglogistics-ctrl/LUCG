@@ -1,0 +1,60 @@
+# Impacto por fase
+
+Este documento dice qué debe construir cada fase del plan por las obligaciones legales de los cuatro temas de la carpeta
+(habilitación postal, datos personales, pólizas y siniestros, pago a repartidores). Es el insumo que cada fase lee en su
+discuss-phase para no olvidar una obligación ni migrar dos veces (D-03c).
+
+Los nombres de campos, tablas y pantallas son propuesta (convenciones de `supabase-convenciones`); los fija cada fase.
+Las reglas legales van por contrato con `modalidad_legal` (`SUBCONTRATISTA` o `SERVICIO_PROPIO`), nunca por aliado. La
+capa responsable es siempre el servidor: la API decide y valida, el navegador solo muestra (regla 5 de `CLAUDE.md`).
+Las obligaciones de operador habilitado tienen su campo diseñado desde ya, aunque solo se activen con `SERVICIO_PROPIO`
+(D-08). Las fuentes y los puntos sin validar están en `docs/legal/riesgos.md`.
+
+## Tabla de impacto
+
+| obligación o decisión | fase | campo, regla o pantalla | origen |
+|-----------------------|------|-------------------------|--------|
+| Modalidad legal del contrato | 1.1 | `contratos.modalidad_legal text not null default 'SUBCONTRATISTA'` con check (`SUBCONTRATISTA`, `SERVICIO_PROPIO`); regla dura que la API valida | D-07; HP-03 |
+| Operador responsable de la guía | 1.1 | `contratos.operador_responsable jsonb` (razón social y NIT del operador habilitado; obligatorio con `SUBCONTRATISTA`) | D-07; HP-03 |
+| Dato de habilitación de LUCG | 1.1 | Parámetro global `lucg_habilitacion_postal` (nulo = sin habilitación) | D-06; HP-01 |
+| Plazo de respuesta de PQR | 1.1 | `contratos.reglas.pqr_plazo_habiles` = 15 y `pqr_recurso_plazo_habiles` = 15, parámetros editables | D-11; HP-10 |
+| Valor declarado del envío | 1.1 | `envios.valor_declarado` ya existe; no se crea | D-10; PS-05 |
+| Motivos de devolución de la CRC | 1.1 | Alias en `causas_novedad.alias` (Desconocido, Rehusado, No reside, No reclamado, Dirección errada, Otros), sin estados nuevos | HP-07 |
+| Exportable de liquidación | 1.4 | Una fila por entrega o repartidor, con valor bruto, fecha de entrega y semana ISO; sin retención, ICA ni documento soporte (eso es de 6.4); sin reglas de subordinación | D-18; D-19; PR-02; PR-16 |
+| Vinculación y contrato realidad | 1.4 | La liquidación no codifica turnos, exclusividad ni sanciones automáticas; periodo mensual y descuentos con aprobación | D-17; PR-01; PR-11 |
+| Bloqueo del servicio propio sin habilitación | 2.1 | La API rechaza contratos `SERVICIO_PROPIO` si `lucg_habilitacion_postal` es nulo | D-06; HP-01; HP-02 |
+| Vinculación del repartidor | 2.1 | `repartidores.vinculacion` ya existe (default `POR_ENTREGA`); catálogo `POR_ENTREGA`, `NOMINA`, `MIXTO` | D-17; PR-01 |
+| Documentos del repartidor con vencimiento | 2.1 | `repartidores.documentos` ya existe: `LICENCIA`, `CONTRATO`, `PILA`, ARL, con número y vencimiento; alerta de vencimiento | D-20; PR-07; PR-09; PR-13; PR-17 |
+| Aceptación de textos legales | 2.1 | Tabla `aceptaciones_legales(cuenta_id, usuario_id, texto_codigo, version, hash_texto, aceptado_en, aceptado_en_dispositivo)` con `cuenta_id` y RLS (`interno_todo`, `cuenta_propia`) | D-12; D-15; DP-01; DP-02; DP-08 |
+| Transmisión internacional | 2.1 | Cláusulas contractuales con el proveedor de base de datos y con cada aliado (`CLAUSULA_TRANSMISION`) | DP-09 |
+| Guía con 15 campos mínimos | 2.4 | Etiqueta de servicio propio con los campos de la CRC; solo para `SERVICIO_PROPIO`; con aliados no se reetiqueta | D-08; HP-05 |
+| Peso máximo por envío | 2.4 | Parámetro del contrato, sin regla fija | HP-04 |
+| Vehículos con SOAT y revisión técnico-mecánica | 3.1 | `vehiculos.soat_vence`, `vehiculos.rtm_vence` obligatorios para asignar rutas; exportable «relación de vehículos» para el operador aliado | PS-06; PR-14; HP-03 |
+| Seguridad vial y no subordinación | 3.1 | Sin Plan Estratégico de Seguridad Vial hasta que gerencia lo decida; la asignación de rutas no sanciona por desempeño | PR-15; PR-11 |
+| Autorización del repartidor en la PWA | 3.2 | Texto de autorización con aceptación registrada en `aceptaciones_legales`; datos sensibles solo si son necesarios | D-12; DP-02; DP-03; DP-04 |
+| GPS solo durante la ruta | 3.2 | La PWA activa la ubicación con la ruta iniciada y la apaga al cerrarla; retención corta | D-12; DP-13 |
+| Prueba de entrega | 3.3 | Payload del evento: `receptor_nombre`, `receptor_documento`, observaciones, fecha y hora (UTC y dispositivo), intentos, `motivo_devolucion`; firma y fotos con URL firmada | D-08; HP-06; HP-07; DP-14 |
+| Intentos de entrega en días hábiles | 3.4 | Al menos 2 intentos con no más de 3 días hábiles entre ellos | HP-08 |
+| PQR y consultas | 4.3 | `pqr` con CUN (solo servicio propio), campos de la CRC, `vence_en` con calendario de festivos y recursos; revisar en 4.3 si la CRC reformó el régimen postal; los plazos son parámetro (D-11) | D-11; HP-10; HP-11 |
+| Consultas y reclamos de habeas data | 4.3 | Cola con plazos de 10 y 15 días hábiles; el reclamo se registra como evento | DP-06 |
+| Siniestro e indemnización | 4.3 | Siniestro con valor declarado; fórmula de indemnización con tope legal solo en `SERVICIO_PROPIO`; cargo `PERDIDO` frente al operador aliado | D-10; PS-01; PS-02; PS-03; PS-04 |
+| Aviso de privacidad en el portal | 5.2 | Texto AVISO_PRIVACIDAD visible en el login y el registro, con aceptación registrada | D-15; DP-04 |
+| Identificación del usuario en mostrador | 5.3 | Captura del documento del remitente al crear el envío propio | HP-14 |
+| Seguimiento público | 5.5 | Estado, municipio, fechas y receptor enmascarado; visible al menos 3 meses desde la admisión; enmascarado en la API; aviso corto; operadores que intervienen | D-16; HP-09; HP-13; HP-15; DP-04; DP-12 |
+| Política de tratamiento en el sitio | 5.6 | Texto POLITICA_TRATAMIENTO publicado con versión y fecha de vigencia; área de protección de datos en un cargo de gerencia | D-15; DP-05; DP-07; HP-13 |
+| Integración contable | 6.2 | Formato del software del contador | D-19 |
+| Documento soporte, retención, ICA, PILA, ARL y Ley 2466 | 6.4 | Documento soporte electrónico con corte semanal, retención en la fuente, ICA, verificación de PILA y ARL, base de aportes | D-18; PR-02; PR-03; PR-04; PR-05; PR-06; PR-07; PR-08; PR-09; PR-10 |
+| Retención y purga por tipo de dato | futura | Catálogo `politicas_retencion(codigo text unique, nombre, descripcion, activo, dias, accion, base_legal)`; conservación de guías y pruebas por 3 años; soportes de pago por 10 años | D-13; HP-12; DP-10; DP-15; PR-12 |
+| Registro Nacional de Bases de Datos | futura | LUCG no está obligada hoy; se revisa si cambian los activos | D-14; DP-11 |
+| Campos de póliza no migrados | futura | `aseguradora`, `numero_poliza`, `tipo`, `tope`, `deducible`, `vigente_desde`, `vigente_hasta`; en el siniestro `poliza_id`, `numero_reclamo`, `valor_reclamado`, `valor_pagado` | D-10; PS-07 |
+
+## Lo que 0.4 no construye
+
+- Purga automática de datos: solo se documenta la retención; el catálogo y el proceso son de una fase futura.
+- Trámites ante MinTIC (habilitación) y la inscripción en el RNBD: se averiguan y deciden fuera del código.
+- Pólizas: no se contratan ni se migran sus campos; solo se especifican.
+
+## Cómo usar este documento
+
+Cada fase listada (1.1, 1.4, 2.1, 2.4, 3.1, 3.2, 3.3, 3.4, 4.3, 5.2, 5.3, 5.5, 5.6, 6.2, 6.4) lee sus filas en su
+discuss-phase y las cita en su PLAN. Si una fila cambia, se actualiza aquí y en el tema que la origina el mismo día.
