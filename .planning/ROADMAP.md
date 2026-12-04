@@ -6,15 +6,15 @@ Estado: [ ] pendiente · [~] en curso · [x] verificada en dev
 
 - [ ] 0.1 Arranque técnico: monorepo sobre el repo del sitio (`apps/site`), ramas `dev`/`main`, Claude Code + GSD, Supabase dev y prod, API y apps base, proyectos de Vercel (site, web, driver) con dominios dev y prod, CI/CD, Sentry; el sitio importa `tokens.css`
 - [ ] 0.1.1 Endurecimiento de seguridad (hallazgos de `00.1-SECURITY.md`): reportes de Playwright sin secretos (login por API con `storageState`, bypass sin URL en pasos/trazas), guardia del agente contra `gh api`/`gh secret`/`gh variable` hacia main y prod, el agente aprueba y fusiona lo de `dev` (el desarrollador solo aprueba prod al cerrar cada fase), entorno prod sin bypass de admin ni autoaprobación, evidencia de registro público desactivado en prod. La rotación de secretos queda para el cierre del proyecto (AR-07)
-- [ ] 0.2 Dominio: entrevistas, catálogos, estados (decidir si "En clasificación" es estado o solo evento `CLASIFICADO`), reglas IMILE (plazo, multas, perdidos), equivalencias de repartidores; contraste con `docs/requerimientos/informe-lucg.md`
-- [ ] 0.3 Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado
-- [ ] 0.4 Legal y contable: habilitación postal, política de datos, pólizas, modelo de pago a repartidores
+- [x] 0.2 Dominio: entrevistas, catálogos, estados (decidir si "En clasificación" es estado o solo evento `CLASIFICADO`), reglas IMILE (plazo, multas, perdidos), equivalencias de repartidores; contraste con `docs/requerimientos/informe-lucg.md`
+- [x] 0.3 Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado (cerrada el 2026-12-03 por decisión del desarrollador: prueba de campo parcial, ADR-3 sigue en Propuesta y la prueba completa queda pendiente)
+- [x] 0.4 Legal y contable: habilitación postal, política de datos, pólizas, modelo de pago a repartidores
 
 Compuerta: LUCG firma estados, catálogos y pantallas.
 
 ## H1 Conector IMILE (sem 4–6) — R10–R14, R20–R26
 
-- [ ] 1.1 Modelo: cuentas, envíos, referencias, bultos, eventos, registrar_evento, derivar_estado (TDD)
+- [x] 1.1 Modelo: cuentas, envíos, referencias, bultos, eventos, registrar_evento, derivar_estado (TDD)
 - [ ] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 - [ ] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 - [ ] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
@@ -120,7 +120,7 @@ Plans:
   2. Un PR del agente a `dev` llega a fusionarse y desplegarse en dev sin ninguna acción del desarrollador; un intento del agente de fusionar o aprobar hacia `main`/prod sigue bloqueado.
   3. El cierre de una fase pide al desarrollador una sola aprobación: la de prod.
 
-**Plans**: 12 plans
+**Plans**: 16 plans (13 a 16 de cierre de brechas)
 
 Plans:
 
@@ -133,9 +133,13 @@ Plans:
 - [x] 00.1.1-07-PLAN.md — fusionar-dev.sh, cierre-fase con fusión del bot, job guardia requerido en dev
 - [x] 00.1.1-08-PLAN.md — deploy-prod con un solo job en prod (acción compuesta de migración) y humo con registro cerrado
 - [x] 00.1.1-09-PLAN.md — ADR-009, CLAUDE.md, memoria; 00.1-SECURITY.md con C-1/C-2/C-4 cerradas, AR-08 y R1-R6
-- [ ] 00.1.1-10-PLAN.md — [humano] Cierre a dev por el bot con evidencia; el desarrollador fusiona dev→main
-- [ ] 00.1.1-11-PLAN.md — [humano] Bot sin poder de aprobar, aprobación única de prod, evidencia de C-3
-- [ ] 00.1.1-12-PLAN.md — [sesión principal] /gsd:secure-phase 0.1 → threats_open: 0; PR de evidencia fusionado por el bot
+- [x] 00.1.1-10-PLAN.md — [humano] Cierre a dev por el bot con evidencia; el desarrollador fusiona dev→main
+- [x] 00.1.1-11-PLAN.md — [humano] Bot sin poder de aprobar, aprobación única de prod, evidencia de C-3
+- [x] 00.1.1-12-PLAN.md — [sesión principal] /gsd:secure-phase 0.1 → threats_open: 0; PR de evidencia fusionado por el bot (re-auditoría en el plan 14)
+- [x] 00.1.1-13-PLAN.md — [brechas] Guardia normalizada en Python (shlex, flags globales, multilínea, llavero de jaras97, falla cerrada) con regresión ampliada
+- [x] 00.1.1-14-PLAN.md — [brechas] SECURITY/ADR-009 con la guardia normalizada y re-auditoría /gsd:secure-phase 0.1 [sesión principal] (OPEN_THREATS por percent-encoding; Task 3 reemplazada por el 16)
+- [x] 00.1.1-15-PLAN.md — [brechas] Guardia con rutas de la API decodificadas y canónicas (percent-encoding, %2F, ., ..) y sin reescrituras del cliente (globbing de curl, --request-target, {branch}), regresión con las sondas de la re-auditoría; deny de settings.json con las rutas de D-06; evidencia en SECURITY/ADR-009 (W1 estrecho; W2 en R1; W3 por D-06)
+- [x] 00.1.1-16-PLAN.md — [brechas] /simplify, /code-review y /gsd:secure-phase 0.1 [sesión principal]; cierre a dev por el bot con evidencia en dev
 
 ### Phase 0.2: Dominio
 
@@ -145,9 +149,27 @@ Plans:
 **Requirements**: TBD (el hito H0 no tiene requisitos asignados en este ROADMAP)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 0.2. Compuerta del hito H0: LUCG firma estados, catálogos y pantallas.
+  1. `docs/dominio/` tiene los 21 estados (nombre, hito, grupo del panel), la matriz completa con sección CONECTOR, catálogos y reglas IMILE como parámetros, coherentes con el enum, el seed y la skill (`dominio_check.py` y `glosario.py --check` en CI).
+  2. Las entrevistas por área se hicieron con la guía y los cuestionarios; las respuestas están incorporadas y lo no respondido queda como riesgo abierto con valor por defecto (D-04). Enmienda 2026-12-02: sin entrevistas; el desarrollador adoptó los defaults en nombre de LUCG (D-05 enmendada).
+  3. El seed tiene catálogos reales no personales (9 zonas, 3 intentos en 3 días, reglas nuevas) probado tras `db reset`, y la especificación de la migración de 1.1 está escrita (sin migración en 0.2).
+  4. Las fixtures IMILE anonimizadas pasan `test_fixtures_imile.py` contra la skill (corregida si los Excel reales difieren) con verificación de fuga en cero; el cruce DA ↔ repartidores está confirmado en la carpeta privada.
+  5. El desarrollador aprobó el acta PDF en lugar de gerencia de LUCG (enmienda D-05, 2026-12-02) (estados, transiciones, catálogos y reglas; las pantallas se firman en 0.3); en el repo solo queda su SHA-256 en `verificacion.md` y ningún PDF ni dato real.
 
-**Plans**: TBD
+**Plans**: 11/11 plans executed
+
+Plans:
+
+- [x] 00.2-01-PLAN.md — Borrador de estados (21, nombres del informe, hitos, panel) y matriz de transiciones con sección CONECTOR
+- [x] 00.2-02-PLAN.md — Borrador de catálogos (causas con categoría y origen, zonas, receptores), reglas IMILE como parámetros y riesgos abiertos
+- [x] 00.2-03-PLAN.md — Guía de entrevista y cuestionarios de gerencia (contrato IMILE primero), bodega, coordinación y liquidación
+- [x] 00.2-04-PLAN.md — Seed con zonas y contrato IMILE de 3 intentos, prueba de seed y especificación de la migración de 1.1
+- [x] 00.2-05-PLAN.md — Herramientas locales de anonimización y cruce de repartidores probadas con Excel sintético (seudónimos sin 3 inicial, teléfonos vaciados)
+- [x] 00.2-06-PLAN.md — Plantilla del acta y generador Markdown → HTML → PDF sin dependencias nuevas
+- [x] 00.2-07-PLAN.md — Verificador de coherencia del dominio en CI, skill lucg-dominio y glosario generado; borrador a dev
+- [x] 00.2-08-PLAN.md — Prueba de fixtures contra la skill (skip); [humano] Excel reales y lista de repartidores; skill imile-conector contrastada y propuesta de cruce privada
+- [x] 00.2-09-PLAN.md — [humano] Cruce confirmado; fixtures IMILE anonimizadas con verificación de fuga
+- [x] 00.2-10-PLAN.md — [humano] Respuestas de LUCG incorporadas en dominio, seed, especificación, skill y glosario
+- [x] 00.2-11-PLAN.md — Acta PDF aprobada por el desarrollador (D-05 enmendada), SHA-256 en verificacion.md y cierre de fase en dev
 
 ### Phase 0.3: Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado
 
@@ -157,9 +179,35 @@ Plans:
 **Requirements**: TBD (el hito H0 no tiene requisitos asignados en este ROADMAP)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 0.3. Compuerta del hito H0: LUCG firma estados, catálogos y pantallas.
+  1. `packages/ui` tiene tokens nuevos (sin redefinir los existentes, `visual-sitio` igual) y la biblioteca de componentes sobre shadcn/ui reescrita a los tokens LUCG, con pruebas de contraste y de componentes (D-01, D-02, D-20, D-21).
+  2. La consola (8 pantallas según D-06: ingreso con navegación, tablero IMILE, detalle de envío, carga IMILE con reporte de importación, equivalencias, liquidación, cierre de mes IMILE y recepción por escaneo) y la PWA (flujo de ruta completo) son prototipos navegables con datos falsos coherentes con `docs/dominio/`, con los cuatro estados por pantalla, accesibles y fuera de prod (D-03 a D-08).
+  3. La PWA del prototipo usa la cola Dexie real, escáner, firma, fotos comprimidas y GPS contra un endpoint desechable de dev con `Idempotency-Key`, tablas con RLS y bucket privado (migración 0003 aplicada por `migrate.yml`) (D-10 a D-12, D-17 a D-19).
+  4. La prueba de campo en un Android de gama baja y un iPhone reales sin señal llegó a dev sin pérdida ni duplicados (conteos del agente en `verificacion.md`) y ADR-003 quedó Aceptado o Rechazado-parcial con fase de Capacitor el mismo día (D-13 a D-16).
+  5. El desarrollador aprobó el acta de pantallas en nombre de LUCG; solo su SHA-256 queda en `verificacion.md` (D-09). Compuerta del hito H0: estados, catálogos y pantallas firmados.
 
-**Plans**: TBD
+**Plans**: 19 plans
+
+Plans:
+
+- [x] 00.3-01-PLAN.md — Base de packages/ui: dependencias de la fase, tokens nuevos con prueba de contraste, cn, base.css y fuentes, guarda del sitio
+- [x] 00.3-02-PLAN.md — Componentes base (botón, campos, avisos, estados de lista, diálogos de confirmación, banda del prototipo)
+- [x] 00.3-03-PLAN.md — Componentes de consola (semáforo de plazo, tabla, pestañas, hoja lateral, línea de eventos, carga de archivo)
+- [x] 00.3-04-PLAN.md — Componentes de la PWA (contador de pendientes, barra de acción, visor de escaneo, panel de firma)
+- [x] 00.3-05-PLAN.md — [BLOCKING] Migración 0003 de prueba de campo (tablas con RLS, bucket privado) e idempotencia en la API
+- [x] 00.3-06-PLAN.md — Módulo desechable prueba_campo en la API (ruta de prueba, eventos, URLs firmadas de fotos), solo fuera de prod
+- [x] 00.3-07-PLAN.md — Infraestructura de dev: excepción de protección de la PWA (ADR-008), CORS, usuario repartidor y proyectos Playwright
+- [x] 00.3-08-PLAN.md — Base offline de la PWA: Dexie v2, fotos comprimidas, escáner zxing-wasm local, GPS, fixtures y etiquetas de prueba
+- [x] 00.3-09-PLAN.md — (TDD) Sincronización por lotes idempotentes, subida de fotos y disparadores
+- [x] 00.3-10-PLAN.md — PWA: marco del prototipo, ingreso, registro del teléfono, ruta del día y parada
+- [x] 00.3-11-PLAN.md — PWA: recepción, entrega (firma, fotos, parcial, recaudo) y novedad con borrador
+- [x] 00.3-12-PLAN.md — PWA: cierre de ruta, cola, lista guiada de la prueba de campo (con escaneo sin red) y e2e sin red, de estados y de accesibilidad
+- [x] 00.3-13-PLAN.md — Consola: marco del prototipo, datos falsos, login y consola migrados, guarda de prototipos fuera de prod
+- [x] 00.3-14-PLAN.md — Consola: tablero IMILE, detalle de envío y carga de archivos con reporte
+- [x] 00.3-15-PLAN.md — Consola: equivalencias, liquidación, cierre de mes, recepción por escaneo y e2e con accesibilidad
+- [x] 00.3-16-PLAN.md — Generador del acta de pantallas y primer cierre a dev verificado
+- [x] 00.3-17-PLAN.md — [humano] Prueba de campo en Android e iPhone, conteos en dev y ADR-003 decidido (parcial: solo escaneo sin red en un iPhone; ADR-003 sigue en Propuesta)
+- [x] 00.3-18-PLAN.md — [humano] Acta de pantallas desde dev aprobada por el desarrollador en nombre de LUCG
+- [x] 00.3-19-PLAN.md — Hash del acta, ROADMAP y STATE, cierre final de la fase en dev
 
 ### Phase 0.4: Legal y contable
 
@@ -169,21 +217,58 @@ Plans:
 **Requirements**: TBD (el hito H0 no tiene requisitos asignados en este ROADMAP)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 0.4. Compuerta del hito H0: LUCG firma estados, catálogos y pantallas.
+  1. `docs/legal/` tiene los 4 temas, el README, el impacto por fase, los riesgos y los 4 textos, con fuente y fecha en cada afirmación normativa (`legal_check.py` en verde).
+  2. Cada fase posterior afectada (1.1, 1.4, 2.1, 2.4, 3.1, 3.2, 3.3, 4.3, 5.2, 5.5, 5.6, 6.2, 6.4) tiene al menos una obligación asignada, y la especificación 1.1 incluye la modalidad legal y el plazo PQR.
+  3. Cada punto sin respuesta tiene un default y una fila con destinatario (gerencia, contador o abogado).
+  4. El acta queda aprobada, con su hash en `verificacion.md`; PR a dev fusionado por el bot con CI verde.
+  5. La especificación de 1.1 incluye `modalidad_legal`, `operador_responsable` y `pqr_plazo_habiles`, y ninguna regla legal nombra a un aliado (D-07).
 
-**Plans**: TBD
+  Compuerta del hito H0: LUCG firma estados, catálogos y pantallas.
+
+**Plans**: 8 plans
+
+Plans:
+
+- [x] 00.4-01-PLAN.md — Verificador legal_check.py (contrato C1-C10, --parcial, --cierre) con fixture y casos rotos en CI; índice y trazabilidad D-01..D-21 de docs/legal
+- [x] 00.4-02-PLAN.md — Habilitación postal (LUCG subcontratista, servicio propio bloqueado, obligaciones latentes, PQR 15 días hábiles) y pólizas y siniestros
+- [x] 00.4-03-PLAN.md — Datos personales: roles responsable/encargado, obligaciones, transmisión internacional, retención por tipo de dato, seguimiento mínimo
+- [x] 00.4-04-PLAN.md — Pago a repartidores: vinculación, documento soporte semanal, exportable de 1.4, requisitos D-20, Ley 2466 y límites contra subordinación
+- [x] 00.4-05-PLAN.md — Borradores de política, aviso, autorización del repartidor y cláusula de transmisión
+- [x] 00.4-06-PLAN.md — Guía de preguntas a gerencia y contador y registro de riesgos legales enlazado desde el dominio
+- [x] 00.4-07-PLAN.md — Impacto por fase y sección 4c de la especificación de 1.1 (modalidad_legal, operador_responsable, pqr_plazo_habiles)
+- [x] 00.4-08-PLAN.md — Acta legal aprobada por el desarrollador (solo hash), criterios de éxito en ROADMAP y cierre de fase en dev
 
 ### Phase 1.1: Modelo
 
 **Hito**: H1 Conector IMILE
 **Goal**: Modelo: cuentas, envíos, referencias, bultos, eventos, registrar_evento, derivar_estado (TDD)
 **Depends on**: Phase 0.4
-**Requirements**: TBD (hito H1: R10–R14, R20–R26)
+**Requirements**: R10, R11, R12, R13, R14 (R20–R26 son de 1.2–1.5; 1.1 deja `registrar_evento` con actor CONECTOR, `tarifas_repartidor`, `fecha_limite` y marcas)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 1.1. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+  1. `supabase db reset` aplica 0004 (especificación §1–4c: categoria, alias, `tarifas_repartidor`, `motivos_bloqueo`, `modalidad_legal` con default SUBCONTRATISTA, `operador_responsable`, `app.parametros` con `lucg_habilitacion_postal`, reglas con `pqr_plazo_habiles` y `pqr_recurso_plazo_habiles` en 15) y 0005 (catálogos idempotentes, categoria not null); el seed solo trae lo ficticio local, `dominio_check.py` sigue verde y ADR-010 está escrito (D-13, D-14).
+  2. La proyección del envío y de sus bultos solo cambia con `registrar_evento`: un UPDATE directo falla en la base (trigger `evento_en_curso`) y `app.eventos` no admite UPDATE ni DELETE para ningún rol (D-02, R11).
+  3. `estados.py` coincide fila a fila con `docs/dominio/transiciones.md`; `derivar_estado` es puro y una prueba de propiedades demuestra que la proyección guardada (envíos y bultos) es igual a la derivación de los eventos; un terminal solo sale por CORRECCION de coordinador o superadministrador, con motivo y fila de auditoría (D-01, D-05, D-09, D-10, R12, R14).
+  4. Los casos del conector funcionan: la llegada crea el envío con un bulto igual a la guía, referencia `guia_aliado` y `fecha_limite`; la entrega sin llegada crea ENTREGADO con `sin_llegada_registrada`; los conflictos se registran con `CONFLICTO_CONECTOR` sin cambiar el estado; el reenvío del mismo evento es idempotente y `hora_servidor` es creciente (D-03, D-07, D-11, D-12, R10, R13).
+  5. `GET /api/v1/envios/resolver` y `GET /api/v1/envios/{id}` responden con RLS (404 entre cuentas), el cliente `packages/api-client` está regenerado y CI exige 90 % de cobertura en `app/modules/envios` (D-08, D-16).
+  6. Cambios fusionados en dev por el bot con CI verde; en dev están las migraciones 0004 y 0005 con los catálogos y e2e-dev pasa la prueba de la API de envíos; evidencia en `verificacion.md`.
 
-**Plans**: TBD
+  Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+
+**Plans**: 10 plans en 7 olas (ninguna ola comparte la base local con un plan que hace `db reset` o commits reales)
+
+Plans:
+
+- [x] 01.1-01-PLAN.md — (ola 2) Migración 0004: esquema §1–4c, trigger de proyección (D-02), eventos inmutables, índice de bultos, ADR-011 y reset local
+- [x] 01.1-02-PLAN.md — (ola 1) estados.py declarativo contra transiciones.md, paridad de enums, calcular_fecha_limite y fixtures de tests/envios
+- [x] 01.1-03-PLAN.md — (ola 1) Legitimidad de hypothesis verificada por la API de PyPI e instalación como dependencia de desarrollo
+- [x] 01.1-04-PLAN.md — (ola 3) Migración 0005 de catálogos idempotente, seed ficticio, dominio_check y catalogos.md, ADR-010
+- [x] 01.1-05-PLAN.md — (ola 2) (TDD) Derivación pura: aplicar y derivar_estado, errores de dominio
+- [x] 01.1-06-PLAN.md — (ola 4) (TDD) registrar_evento: creación, bloqueo, idempotencia, conflictos, hora monótona, bultos y fecha_limite
+- [x] 01.1-07-PLAN.md — (ola 4) (TDD) resolver_referencia por niveles con ambigüedad y RLS
+- [x] 01.1-08-PLAN.md — (ola 5) CORRECCION con rol y auditoría; propiedades (hypothesis) y concurrencia
+- [x] 01.1-09-PLAN.md — (ola 6) GET /envios/resolver y /envios/{id}, OpenAPI y cliente regenerados
+- [x] 01.1-10-PLAN.md — (ola 7) Compuerta de cobertura 90 %, e2e de la API, /simplify y /code-review, cierre en dev con evidencia
 
 ### Phase 1.2: Importador de llegada y de entregas
 
@@ -217,6 +302,7 @@ Plans:
 **Requirements**: TBD (hito H1: R10–R14, R20–R26)
 **Success Criteria** (what must be TRUE):
 
+  0. Arrastre de 0.2: confirmar el cruce DA ↔ repartidores contra la lista real de LUCG (18 repartidores); en 0.2 solo se cruzó contra los 22 DA del Excel.
   1. TBD en /gsd:discuss-phase 1.4. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
 
 **Plans**: TBD

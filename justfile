@@ -32,9 +32,14 @@ migrate:
 sembrar-local:
 	./scripts/sembrar-usuario-e2e.sh local
 
+# Crea el usuario repartidor de prueba en la base local (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR, E2E_PASS_REPARTIDOR)
+sembrar-local-repartidor:
+	./scripts/sembrar-usuario-repartidor.sh local
+
 # Pruebas unitarias e integración (API) y unitarias (apps)
 test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing
+	cd apps/api && uv run coverage report --include="app/modules/envios/*" --fail-under=90
 	pnpm test
 
 lint:
@@ -62,13 +67,19 @@ cierre-fase:
 fusionar-dev pr:
 	./scripts/fusionar-dev.sh {{pr}}
 
-# Pruebas de scripts (guardia, compuerta, fusionar-dev, registro, artefactos)
+# Pruebas de scripts (guardia, compuerta, fusionar-dev, registro, artefactos, dominio, legal, glosario)
 test-scripts:
 	bash scripts/tests/guardia.test.sh
 	bash scripts/tests/compuerta.test.sh
 	bash scripts/tests/fusionar-dev.test.sh
 	bash scripts/tests/registro-cerrado.test.sh
 	bash scripts/tests/artefactos.test.sh
+	bash scripts/tests/acta-pantallas.test.sh
+	python3 -I scripts/tests/dominio_check.py
+	python3 -I scripts/tests/legal_check.py
+	python3 -I scripts/glosario.py --check
+	bash scripts/tests/legal_check.test.sh
+	bash scripts/tests/acta-legal.test.sh
 
 # Auditoría de solo lectura de GitHub (entornos, bot, dev, main)
 auditar-github:

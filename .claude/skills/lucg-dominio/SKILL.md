@@ -16,6 +16,8 @@ description: Glosario, estados, transiciones y reglas de custodia de la platafor
 - **Viaje troncal**: trayecto Medellín–Urabá o entre municipios (no "despacho").
 - **Hoja de ruta**: trabajo de un repartidor en una fecha. **Custodia**: quién tiene físicamente el bulto.
 - **Intento**, **Novedad** (causa por la que no avanza), **Reclamación/PQR**, **Recaudo** (dinero de terceros), **Cargo**, **Prefactura**, **Liquidación**, **Evento**.
+- **En clasificación**: es el evento CLASIFICADO (asigna zona), no un estado; «Recibido sin clasificar» es RECIBIDO_BODEGA (D-07).
+- **Pendiente de reintento**: REPROGRAMADO cuando el evento trae fecha acordada; sin fecha se muestra «Reprogramado» (D-08).
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,
@@ -26,28 +28,40 @@ DEVUELTO_REMITENTE, ENTREGADO_TRANSPORTADOR_TERCERO, SINIESTRADO, ANULADO.
 Estados independientes: recaudo (NO_APLICA, PENDIENTE, COBRADO, LEGALIZADO, GIRADO) y
 facturación (NO_FACTURABLE, FACTURABLE, PREFACTURADO, FACTURADO).
 
-## Transiciones permitidas (resumen; la matriz completa vive en `apps/api/app/modules/envios/estados.py`)
-- GUIA_CREADA → RECIBIDO_BODEGA | EN_TRANSITO_A_LUCG | PENDIENTE_RECOGIDA | ANULADO
-- RECIBIDO_BODEGA → DISPONIBLE_ASIGNACION | CON_DIFERENCIA_RECEPCION | BLOQUEADO_BODEGA
-- DISPONIBLE_ASIGNACION → ASIGNADO | BLOQUEADO_BODEGA | EN_DEVOLUCION
+## Transiciones permitidas (resumen; la matriz completa vive en `docs/dominio/transiciones.md` y desde 1.1 en `apps/api/app/modules/envios/estados.py`)
+Defaults adoptados por el desarrollador el 2026-12-02 (sin entrevista a LUCG), por confirmar con LUCG en el acta de 0.2. Todo lo que no está en la matriz es inválido.
+- GUIA_CREADA → RECIBIDO_BODEGA | EN_TRANSITO_A_LUCG (entrega al vehículo troncal) | ANULADO
+- PENDIENTE_RECOGIDA → EN_TRANSITO_A_LUCG | RECIBIDO_BODEGA | ANULADO (la guía nace PENDIENTE_RECOGIDA si el servicio incluye recogida)
+- EN_TRANSITO_A_LUCG → RECIBIDO_BODEGA
+- RECIBIDO_BODEGA → DISPONIBLE_ASIGNACION (evento CLASIFICADO) | CON_DIFERENCIA_RECEPCION | BLOQUEADO_BODEGA
+- CON_DIFERENCIA_RECEPCION → DISPONIBLE_ASIGNACION | BLOQUEADO_BODEGA | EN_DEVOLUCION
+- DISPONIBLE_ASIGNACION → ASIGNADO | BLOQUEADO_BODEGA | EN_DEVOLUCION | ENTREGADO_TRANSPORTADOR_TERCERO
+- BLOQUEADO_BODEGA → DISPONIBLE_ASIGNACION | EN_DEVOLUCION
 - ASIGNADO → EN_PODER_REPARTIDOR | DISPONIBLE_ASIGNACION (desasignar)
 - EN_PODER_REPARTIDOR → EN_RUTA | DEVUELTO_BODEGA (transferencia: sigue EN_PODER_REPARTIDOR, cambia custodia)
 - EN_RUTA → ENTREGADO | ENTREGADO_PARCIAL | CON_NOVEDAD | DEVUELTO_BODEGA | FALTANTE
-- CON_NOVEDAD → REPROGRAMADO | DISPONIBLE_ASIGNACION | DEVUELTO_BODEGA | SINIESTRADO
+- ENTREGADO_PARCIAL → ENTREGADO | DEVUELTO_BODEGA | FALTANTE
+- CON_NOVEDAD → REPROGRAMADO | ENTREGADO | DISPONIBLE_ASIGNACION | DEVUELTO_BODEGA
+- REPROGRAMADO → EN_RUTA | ASIGNADO | DEVUELTO_BODEGA
 - DEVUELTO_BODEGA → DISPONIBLE_ASIGNACION | EN_DEVOLUCION | BLOQUEADO_BODEGA
+- FALTANTE → DEVUELTO_BODEGA (el bulto aparece)
 - EN_DEVOLUCION → DEVUELTO_REMITENTE
-- Terminales: ENTREGADO, DEVUELTO_REMITENTE, ENTREGADO_TRANSPORTADOR_TERCERO, SINIESTRADO, ANULADO.
-- IMILE: IMILE_LLEGADA produce RECIBIDO_BODEGA (actor conector); IMILE_ENTREGA produce ENTREGADO.
+- SINIESTRO (declarado por IMILE o por la cuenta): desde cualquier no terminal → SINIESTRADO, y genera el cargo PERDIDO (D-15).
+- Terminales: ENTREGADO, DEVUELTO_REMITENTE, ENTREGADO_TRANSPORTADOR_TERCERO, SINIESTRADO, ANULADO. Solo salen por un evento CORRECCION.
+- IMILE (actor CONECTOR): IMILE_LLEGADA crea el envío en RECIBIDO_BODEGA; IMILE_ENTREGA lleva a ENTREGADO desde cualquier no terminal o crea el envío ya entregado.
 
 ## Reglas de custodia
 - La custodia cambia solo con escaneo de quien recibe (bodega, repartidor) o con evento del conector.
 - Asignar no mueve custodia. Transferir exige red y escaneo del que recibe.
+- TRANSFERENCIA entre repartidores no cambia el estado (sigue EN_PODER_REPARTIDOR). La única excepción es la entrega al vehículo del viaje troncal (GUIA_CREADA → EN_TRANSITO_A_LUCG, custodia VEHICULO_TRONCAL), por confirmar con gerencia (igual que `docs/dominio/transiciones.md`).
 - Un bulto que no aparece al cerrar ruta pasa a FALTANTE con responsable = último custodio.
 
 ## Reglas por cuenta (viven en `contratos.reglas`, nunca en código)
-intentos_max, plazo_dias, plazo_habiles, ventana_horaria, evidencias_requeridas, receptores_permitidos,
-firma_delegada_permitida, recaudo_permitido, evento_facturable, formato_reporte.
-Valor por defecto: 3 intentos / 3 días; IMILE: 2 días.
+intentos_max, intentos_ventana_dias, plazo_dias, plazo_habiles, plazo_corte, multa, riesgo_perdido_dias,
+semaforo_amarillo_horas, ventana_horaria, evidencias_requeridas, receptores_permitidos,
+firma_delegada_permitida, recaudo_permitido, evento_facturable, formato_reporte
+(los nombres intentos_ventana_dias, plazo_corte, multa, riesgo_perdido_dias y semaforo_amarillo_horas son propuestos; los fija 1.1).
+Valor por defecto: 3 intentos en 3 días. IMILE: plazo de 2 días calendario que vence a las 23:59 America/Bogota (por confirmar con el contrato); perdido lo declara IMILE.
 
 ## Qué nunca se hace
 - Escribir `estado_operativo` a mano. Editar o borrar eventos. Reetiquetar bultos de IMILE.

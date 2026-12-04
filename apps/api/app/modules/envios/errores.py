@@ -1,0 +1,120 @@
+"""Errores de dominio del módulo envios: códigos estables para la interfaz.
+
+Son subclases de `ErrorDominio`; el manejador de `app.core.errors` ya las convierte en problem+json.
+"""
+
+import uuid
+
+from app.core.errors import ErrorDominio
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+
+
+class TransicionInvalida(ErrorDominio):
+    """La matriz no permite el evento desde el estado actual (D-05). 409."""
+
+    def __init__(
+        self,
+        desde: EstadoOperativo | None,
+        tipo: TipoEvento,
+        actor: ActorTipo,
+        motivo: str | None = None,
+    ) -> None:
+        origen = desde.value if desde is not None else "(nuevo)"
+        detalle = f"Transición inválida: {tipo.value} registrado por {actor.value} desde {origen}"
+        if motivo:
+            detalle = f"{detalle} ({motivo})"
+        super().__init__("TRANSICION_INVALIDA", detalle, status=409)
+        self.desde, self.tipo, self.actor = desde, tipo, actor
+
+
+class EventoIdReutilizado(ErrorDominio):
+    """El id del evento ya existe con otro contenido (coherente con IDEMPOTENCY_KEY_REUTILIZADA). 422."""
+
+    def __init__(self, evento_id: uuid.UUID) -> None:
+        super().__init__(
+            "EVENTO_ID_REUTILIZADO",
+            f"El evento {evento_id} ya fue registrado con otro contenido",
+            status=422,
+        )
+
+
+class EnvioNoEncontrado(ErrorDominio):
+    """El envío no existe o no es visible en el contexto actual. 404."""
+
+    def __init__(self, envio_id: uuid.UUID) -> None:
+        super().__init__("ENVIO_NO_ENCONTRADO", f"No se encontró el envío {envio_id}", status=404)
+
+
+class CorreccionSinPermiso(ErrorDominio):
+    """El usuario no tiene un rol que pueda registrar correcciones. 403."""
+
+    def __init__(self) -> None:
+        super().__init__("CORRECCION_SIN_PERMISO", "Su rol no puede registrar correcciones", status=403)
+
+
+class CorreccionInvalida(ErrorDominio):
+    """El payload de la CORRECCION está incompleto o mal formado (D-09). 422."""
+
+    def __init__(self, detalle: str) -> None:
+        super().__init__("CORRECCION_INVALIDA", detalle, status=422)
+
+
+class EventoPorBultoNoSoportado(ErrorDominio):
+    """Los eventos por bulto llegan en H3 (D-06). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "EVENTO_POR_BULTO_NO_SOPORTADO",
+            "Los eventos por bulto todavía no se admiten: registre el evento sobre el envío",
+            status=422,
+        )
+
+
+class PayloadInvalido(ErrorDominio):
+    """Un campo del payload del evento está mal formado (por ejemplo, custodia_id no es un UUID). 422."""
+
+    def __init__(self, detalle: str) -> None:
+        super().__init__("PAYLOAD_INVALIDO", detalle, status=422)
+
+
+class ReglasContratoInvalidas(ErrorDominio):
+    """Las reglas del contrato vigente están mal tipadas (plazo, corte o evento facturable). 409.
+
+    La solicitud es válida; lo que impide registrarla es la configuración actual del contrato, que debe
+    corregir un coordinador. Por eso es 409 (como TRANSICION_INVALIDA) y no 422 ni 500.
+    """
+
+    def __init__(self, detalle: str) -> None:
+        super().__init__(
+            "REGLAS_CONTRATO_INVALIDAS", f"Reglas del contrato vigente inválidas: {detalle}", status=409
+        )
+
+
+class ReferenciaInvalida(ErrorDominio):
+    """La referencia escaneada está vacía o excede la longitud máxima (D-08). 422."""
+
+    def __init__(self, maximo: int) -> None:
+        super().__init__(
+            "REFERENCIA_INVALIDA", f"La referencia debe tener entre 1 y {maximo} caracteres", status=422
+        )
+
+
+class CodigoDeOtroEnvio(ErrorDominio):
+    """Al crear un envío, una referencia o un código de bulto ya pertenece a otro envío de la cuenta. 409.
+
+    La solicitud está bien formada; choca con datos existentes (unicidad por cuenta), por eso 409 y no 422.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CODIGO_DE_OTRO_ENVIO",
+            "Una referencia o un código de bulto del envío nuevo ya pertenece a otro envío de la cuenta",
+            status=409,
+        )
+
+
+class ReferenciaNoEncontrada(ErrorDominio):
+    """Ningún envío visible coincide con la referencia escaneada (D-08). 404."""
+
+    def __init__(self) -> None:
+        super().__init__("REFERENCIA_NO_ENCONTRADA", "No hay envíos con esa referencia.", status=404)

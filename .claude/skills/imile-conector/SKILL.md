@@ -12,12 +12,16 @@ description: Estructura de los archivos Excel de IMILE (llegada y entregas), reg
 `Destination City` (municipio; alias en catálogo), `Consignee ZipCode`, `Operator` (quién escaneó en LUCG).
 Detección: cabecera contiene `Waybill Number` y `Scan Type`.
 
-**Entregas** (`Delivered`, 32 columnas). Columnas usadas:
+**Entregas** (hoja `sheet1`, 32 columnas; el archivo del mes y el del día tienen la misma estructura). Columnas usadas:
 `Waybill No.`, `Order No.`, `Delivered time`, `DA` (repartidor, texto libre con espacios), `Recipient City`,
-`Consignee`, `Signer Name`, `Signer Relationship` (En persona, otros, Amigo, Padres, Hijo/Hija, Vecino, Concierge),
+`Consignee`, `Signer Name`, `Signer Relationship` (valores observados: En persona, otros, Amigo, Padres, Hijo/Hija, Vecino, Concierge y vacío),
 `Feedback coordinates`, `POD Shoot Coordinate` (`0.00000,0.00000` = ausente), `Data source` (REDeliveryApp | Web),
 `Operate Device`, `Offline Delivered time`, `POD Source`.
-Detección: cabecera contiene `Waybill No.` y `Delivered time`.
+Detección: cabecera contiene `Waybill No.` y `Delivered time`. Llegada y entregas usan ambas la hoja `sheet1`: se
+distinguen solo por cabecera. Otras columnas reales de entregas: `Scan time`, `Scan Type`, `Bag No.`, `Pallet No.`,
+`DA Type`, `Operator`, `Delivered Remark`, `Certificate Type`, `Certificate Id` (observaciones y documento: sensibles,
+el anonimizador las vacía). La llegada trae además `Data Source` (S mayúscula; no es el `Data source` de entregas),
+`Bag Number`, `Device Code`, `Label Code`, `Warning Reason`, `Operation Instruction`.
 
 ## Reglas de importación
 1. Guardar el archivo original en Storage `importaciones/imile/{fecha}/{sha256}.xlsx` antes de procesar.

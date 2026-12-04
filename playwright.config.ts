@@ -1,7 +1,19 @@
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const web = process.env.BASE_URL_WEB ?? "http://localhost:5173";
 const driver = process.env.BASE_URL_DRIVER ?? "http://localhost:5174";
+
+// Urabá: misma geolocalización en todas las pruebas de la PWA.
+const geolocalizacion = { latitude: 7.8839, longitude: -76.6273 };
+// Cámara falsa de Chromium: reproduce un código de barras Code 128 (fixture del plan 08).
+const camaraFalsa = {
+  args: [
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+    `--use-file-for-fake-video-capture=${path.resolve(__dirname, "e2e/fixtures/codigo128.y4m")}`,
+  ],
+};
 
 export default defineConfig({
   testDir: "e2e",
@@ -27,14 +39,26 @@ export default defineConfig({
     {
       name: "local",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { driver },
     },
     {
       name: "local-driver",
-      testMatch: /driver-offline/,
-      use: { ...devices["Pixel 7"], baseURL: driver, permissions: ["camera", "geolocation"], geolocation: { latitude: 7.8839, longitude: -76.6273 } },
+      testMatch: [/driver-offline/, /prototipo-pwa/],
+      use: {
+        ...devices["Pixel 7"],
+        baseURL: driver,
+        permissions: ["camera", "geolocation"],
+        geolocation: geolocalizacion,
+        launchOptions: camaraFalsa,
+      },
+    },
+    {
+      // WebKit con el perfil de iPhone: la prueba real en el teléfono es de campo (fase 0.3).
+      name: "local-driver-webkit",
+      testMatch: /prototipo-pwa/,
+      use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
     },
     {
       name: "preview",
@@ -46,15 +70,48 @@ export default defineConfig({
     {
       name: "dev",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
     {
       // chromium: D-13 se prueba en chromium; la prueba real en iPhone es de la fase 0.3.
       name: "dev-driver",
-      testMatch: /driver-offline/,
-      use: { ...devices["Pixel 7"], baseURL: driver, permissions: ["camera", "geolocation"] },
+      testMatch: [/driver-offline/, /prototipo-pwa/],
+      use: {
+        ...devices["Pixel 7"],
+        baseURL: driver,
+        permissions: ["camera", "geolocation"],
+        geolocation: geolocalizacion,
+        launchOptions: camaraFalsa,
+      },
+      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
+    },
+    // Capturas del acta de la fase 0.3 (no forman parte de e2e:dev).
+    {
+      name: "acta-consola",
+      dependencies: ["setup"],
+      testMatch: /acta-pantallas/,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, baseURL: web, geolocation: geolocalizacion },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    {
+      name: "acta-consola-movil",
+      dependencies: ["setup"],
+      testMatch: /acta-pantallas/,
+      use: { ...devices["Pixel 7"], baseURL: web, geolocation: geolocalizacion },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    {
+      name: "acta-pwa-android",
+      testMatch: /acta-pantallas/,
+      use: { ...devices["Pixel 7"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
+      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
+    },
+    {
+      name: "acta-pwa-iphone",
+      testMatch: /acta-pantallas/,
+      use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
       metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
     },
     {

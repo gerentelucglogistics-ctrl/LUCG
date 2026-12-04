@@ -1,16 +1,17 @@
+import { Aviso, Boton, DialogoConfirmacion } from "@lucg/ui";
 import * as Sentry from "@sentry/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, supabase } from "../lib";
 
-const boton =
-  "h-11 rounded border border-line px-4 text-sm font-semibold text-navy-900 focus-visible:outline-2 focus-visible:outline-navy-700";
+type ErrorDePrueba = "api" | "consola";
 
 export default function Consola() {
   const salud = useQuery({ queryKey: ["health"], queryFn: async () => (await api.GET("/api/v1/health")).data });
   const [conSesion, setConSesion] = useState<boolean | null>(null);
   const [estado, setEstado] = useState<string | null>(null);
+  const [confirmar, setConfirmar] = useState<ErrorDePrueba | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setConSesion(!!data.session));
@@ -29,7 +30,6 @@ export default function Consola() {
   });
 
   async function errorApi() {
-    if (!window.confirm("Se enviará un error de prueba desde la API a Sentry. ¿Continuar?")) return;
     try {
       const r = await api.POST("/api/v1/diagnostico/error");
       const codigo = r.response.status;
@@ -41,9 +41,13 @@ export default function Consola() {
   }
 
   function errorConsola() {
-    if (!window.confirm("Se enviará un error de prueba de la consola a Sentry. ¿Continuar?")) return;
     Sentry.captureException(new Error("Error de prueba Sentry (consola)"));
     setEstado("Error de prueba enviado desde la consola");
+  }
+
+  function alConfirmar() {
+    if (confirmar === "api") void errorApi();
+    else if (confirmar === "consola") errorConsola();
   }
 
   return (
@@ -54,21 +58,25 @@ export default function Consola() {
       </p>
 
       {conSesion === false && (
-        <Link to="/login" className="font-semibold text-brand-700 underline">
-          Iniciar sesión
-        </Link>
+        <Boton asChild variante="fantasma">
+          <Link to="/login">Iniciar sesión</Link>
+        </Boton>
       )}
 
       {conSesion && (
         <section className="flex flex-col gap-4">
           {yo.isPending && <p>Cargando…</p>}
           {yo.isError && (
-            <p role="alert" className="text-estado-error">
-              No pudimos cargar tu perfil.{" "}
-              <button type="button" onClick={() => yo.refetch()} className="font-semibold underline">
-                Reintentar
-              </button>
-            </p>
+            <Aviso
+              tipo="error"
+              accion={
+                <Boton variante="secundario" onClick={() => yo.refetch()}>
+                  Reintentar
+                </Boton>
+              }
+            >
+              No pudimos cargar tu perfil.
+            </Aviso>
           )}
           {yo.data && (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -81,15 +89,15 @@ export default function Consola() {
             </dl>
           )}
           <div className="flex flex-wrap gap-3">
-            <button type="button" className={boton} onClick={errorApi}>
+            <Boton variante="secundario" onClick={() => setConfirmar("api")}>
               Enviar error de prueba (API)
-            </button>
-            <button type="button" className={boton} onClick={errorConsola}>
+            </Boton>
+            <Boton variante="secundario" onClick={() => setConfirmar("consola")}>
               Enviar error de prueba (consola)
-            </button>
-            <button type="button" className={boton} onClick={() => supabase.auth.signOut()}>
+            </Boton>
+            <Boton variante="secundario" onClick={() => supabase.auth.signOut()}>
               Salir
-            </button>
+            </Boton>
           </div>
           {estado && (
             <p role="status" className="text-sm text-estado-info">
@@ -98,6 +106,23 @@ export default function Consola() {
           )}
         </section>
       )}
+
+      <DialogoConfirmacion
+        abierto={confirmar !== null}
+        alCambiarAbierto={(abierto) => {
+          if (!abierto) setConfirmar(null);
+        }}
+        titulo="Enviar error de prueba"
+        cuerpo={
+          confirmar === "api"
+            ? "Se enviará un error de prueba desde la API a Sentry. ¿Continuar?"
+            : "Se enviará un error de prueba de la consola a Sentry. ¿Continuar?"
+        }
+        textoVolver="Cancelar"
+        textoConfirmar="Enviar error"
+        variante="principal"
+        alConfirmar={alConfirmar}
+      />
     </main>
   );
 }

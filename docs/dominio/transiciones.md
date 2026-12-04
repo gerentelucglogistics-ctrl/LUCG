@@ -1,0 +1,147 @@
+# Transiciones de estado
+
+Borrador para revisión de LUCG (fase 0.2). Cada fila dice: desde qué estado, con qué evento, quién lo registra, a qué
+estado llega, en poder de quién queda el envío y desde qué hito se usa. Los estados están en [estados.md](estados.md).
+
+## Cómo leer la tabla
+
+- `(nuevo)`: el envío no existía; el evento lo crea.
+- `* no terminal`: cualquiera de los 16 estados no terminales.
+- `*`: cualquier estado; solo se usa con CORRECCION.
+- `(igual)` en `custodia`: la custodia no cambia.
+- `(corregido)` en `hacia`: el estado que indica el evento de corrección.
+- Regla R14: un estado terminal (ENTREGADO, DEVUELTO_REMITENTE, ENTREGADO_TRANSPORTADOR_TERCERO, SINIESTRADO, ANULADO)
+  solo sale por un evento CORRECCION; ningún otro evento parte de un terminal.
+- Regla de custodia: la custodia cambia solo con el escaneo de quien recibe o con un evento del conector. Asignar un envío
+  a un repartidor no mueve la custodia.
+- Todo lo que no está en la matriz es una transición inválida y la API la rechaza.
+
+## Transiciones por actor USUARIO y SISTEMA
+
+| desde | evento | actor | hacia | custodia | hito | condición |
+|---|---|---|---|---|---|---|
+| (nuevo) | ENVIO_CREADO | USUARIO | GUIA_CREADA | REMITENTE | H2 | guía creada en consola o portal |
+| (nuevo) | ENVIO_CREADO | USUARIO | PENDIENTE_RECOGIDA | REMITENTE | H5 | el servicio incluye recogida |
+| (nuevo) | RELACION_IMPORTADA | USUARIO | GUIA_CREADA | ALIADO | H2 | relación de llegada de una cuenta |
+| GUIA_CREADA | RECEPCION_ESCANEO | USUARIO | RECIBIDO_BODEGA | BODEGA | H2 | la bodega escanea el envío al recibirlo |
+| GUIA_CREADA | TRANSFERENCIA | USUARIO | EN_TRANSITO_A_LUCG | VEHICULO_TRONCAL | H5 | entrega al vehículo del viaje troncal «por confirmar: gerencia» |
+| GUIA_CREADA | ANULADO | USUARIO | ANULADO | NINGUNA | H2 | antes de cualquier recepción física |
+| PENDIENTE_RECOGIDA | CUSTODIA_REPARTIDOR | USUARIO | EN_TRANSITO_A_LUCG | REPARTIDOR | H5 | acta de recogida |
+| PENDIENTE_RECOGIDA | RECEPCION_ESCANEO | USUARIO | RECIBIDO_BODEGA | BODEGA | H5 | el remitente lo lleva a bodega |
+| PENDIENTE_RECOGIDA | ANULADO | USUARIO | ANULADO | NINGUNA | H5 | «por confirmar: gerencia» |
+| EN_TRANSITO_A_LUCG | RECEPCION_ESCANEO | USUARIO | RECIBIDO_BODEGA | BODEGA | H5 | llegada del vehículo o del repartidor a la bodega |
+| RECIBIDO_BODEGA | CLASIFICADO | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H2 | asigna zona (D-07) |
+| RECIBIDO_BODEGA | DIFERENCIA_RECEPCION | USUARIO | CON_DIFERENCIA_RECEPCION | (igual) | H2 | la recepción encontró una diferencia |
+| RECIBIDO_BODEGA | BLOQUEADO | USUARIO | BLOQUEADO_BODEGA | (igual) | H2 | la bodega lo retiene |
+| CON_DIFERENCIA_RECEPCION | CLASIFICADO | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H2 | diferencia aceptada «por confirmar: bodega» |
+| CON_DIFERENCIA_RECEPCION | BLOQUEADO | USUARIO | BLOQUEADO_BODEGA | (igual) | H2 | la bodega lo retiene mientras se resuelve |
+| CON_DIFERENCIA_RECEPCION | LOTE_DEVOLUCION | USUARIO | EN_DEVOLUCION | (igual) | H4 | «por confirmar: bodega» |
+| DISPONIBLE_ASIGNACION | ASIGNADO | USUARIO | ASIGNADO | (igual) | H3 | asignar no mueve custodia |
+| DISPONIBLE_ASIGNACION | BLOQUEADO | USUARIO | BLOQUEADO_BODEGA | (igual) | H2 | la bodega lo retiene |
+| DISPONIBLE_ASIGNACION | LOTE_DEVOLUCION | USUARIO | EN_DEVOLUCION | (igual) | H4 | se incluye en un lote de devolución |
+| DISPONIBLE_ASIGNACION | ENTREGA_TRANSPORTADOR_TERCERO | USUARIO | ENTREGADO_TRANSPORTADOR_TERCERO | TRANSPORTADOR_TERCERO | H5 | destino fuera de cobertura «por confirmar: gerencia» |
+| BLOQUEADO_BODEGA | DESBLOQUEADO | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H2 | el coordinador libera el envío (B-04) |
+| BLOQUEADO_BODEGA | LOTE_DEVOLUCION | USUARIO | EN_DEVOLUCION | (igual) | H4 | se incluye en un lote de devolución |
+| ASIGNADO | CUSTODIA_REPARTIDOR | USUARIO | EN_PODER_REPARTIDOR | REPARTIDOR | H3 | escaneo del repartidor |
+| ASIGNADO | DESASIGNADO | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H3 | se retira la asignación |
+| EN_PODER_REPARTIDOR | RUTA_INICIADA | USUARIO | EN_RUTA | (igual) | H3 | el repartidor inicia la ruta |
+| EN_PODER_REPARTIDOR | RETORNO_BODEGA | USUARIO | DEVUELTO_BODEGA | BODEGA | H3 | el repartidor regresa el envío sin salir a ruta |
+| EN_RUTA | INTENTO_EXITOSO | USUARIO | ENTREGADO | DESTINATARIO | H3 | entrega completa con evidencia |
+| EN_RUTA | INTENTO_PARCIAL | USUARIO | ENTREGADO_PARCIAL | (igual) | H3 | los bultos restantes siguen con el repartidor |
+| EN_RUTA | INTENTO_FALLIDO | USUARIO | CON_NOVEDAD | (igual) | H3 | causa del catálogo; la novedad es visible para la cuenta desde este primer intento (R54) |
+| EN_RUTA | RETORNO_BODEGA | USUARIO | DEVUELTO_BODEGA | BODEGA | H3 | el repartidor regresa el envío a la bodega |
+| EN_RUTA | FALTANTE | USUARIO | FALTANTE | NINGUNA | H3 | al cerrar ruta; responsable = último custodio |
+| ENTREGADO_PARCIAL | INTENTO_EXITOSO | USUARIO | ENTREGADO | DESTINATARIO | H3 | se entregan los bultos restantes |
+| ENTREGADO_PARCIAL | RETORNO_BODEGA | USUARIO | DEVUELTO_BODEGA | BODEGA | H3 | los bultos restantes regresan a la bodega |
+| ENTREGADO_PARCIAL | FALTANTE | USUARIO | FALTANTE | NINGUNA | H3 | los bultos restantes no aparecen al cerrar ruta |
+| CON_NOVEDAD | REPROGRAMADO | USUARIO | REPROGRAMADO | (igual) | H3 | D-08 |
+| CON_NOVEDAD | INTENTO_EXITOSO | USUARIO | ENTREGADO | DESTINATARIO | H3 | reintento en la misma salida «por confirmar: coordinación» |
+| CON_NOVEDAD | NOVEDAD_DECISION | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H3 | decisión del coordinador: reasignar |
+| CON_NOVEDAD | RETORNO_BODEGA | USUARIO | DEVUELTO_BODEGA | BODEGA | H3 | el repartidor regresa el envío a la bodega |
+| REPROGRAMADO | RUTA_INICIADA | USUARIO | EN_RUTA | (igual) | H3 | sigue con el mismo repartidor |
+| REPROGRAMADO | ASIGNADO | USUARIO | ASIGNADO | (igual) | H3 | nueva hoja de ruta en la fecha acordada |
+| REPROGRAMADO | RETORNO_BODEGA | USUARIO | DEVUELTO_BODEGA | BODEGA | H3 | el repartidor regresa el envío a la bodega |
+| DEVUELTO_BODEGA | NOVEDAD_DECISION | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H3 | decisión: reintentar |
+| DEVUELTO_BODEGA | LOTE_DEVOLUCION | USUARIO | EN_DEVOLUCION | (igual) | H4 | decisión: devolver al remitente |
+| DEVUELTO_BODEGA | BLOQUEADO | USUARIO | BLOQUEADO_BODEGA | (igual) | H3 | la bodega lo retiene |
+| FALTANTE | RETORNO_BODEGA | USUARIO | DEVUELTO_BODEGA | BODEGA | H3 | el bulto aparece «por confirmar: coordinación» |
+| EN_DEVOLUCION | DEVUELTO | USUARIO | DEVUELTO_REMITENTE | REMITENTE | H4 | acta de devolución |
+| * no terminal | SINIESTRO | USUARIO | SINIESTRADO | NINGUNA | H1 | declarado por IMILE o por la cuenta, con el valor cobrado; genera el cargo PERDIDO (D-15) |
+| * | CORRECCION | USUARIO | (corregido) | (igual) | H1 | única salida de un terminal (R14, ADR-004) |
+
+Nota 1. La skill de dominio decía GUIA_CREADA → PENDIENTE_RECOGIDA. Aquí la recogida se decide al crear la guía
+(ENVIO_CREADO). Si LUCG necesita pedir recogida de una guía ya creada, 1.1 agrega un evento nuevo
+«por confirmar: gerencia». No se inventan tipos de evento en esta tabla.
+
+Nota 2. La skill define TRANSFERENCIA como cambio de custodia sin cambio de estado (entre repartidores). La fila
+GUIA_CREADA · TRANSFERENCIA → EN_TRANSITO_A_LUCG (custodia VEHICULO_TRONCAL) es la única excepción y queda
+«por confirmar: gerencia»; si gerencia no la acepta, 1.1 agrega un evento de salida troncal y la fila se quita.
+
+## Transiciones por actor CONECTOR
+
+| desde | evento | actor | hacia | custodia | hito | condición |
+|---|---|---|---|---|---|---|
+| (nuevo) | IMILE_LLEGADA | CONECTOR | RECIBIDO_BODEGA | BODEGA | H1 | crea el envío (cuenta IMILE, referencia guia_aliado) y fija fecha_limite |
+| (nuevo) | IMILE_ENTREGA | CONECTOR | ENTREGADO | DESTINATARIO | H1 | crea el envío con marca sin_llegada_registrada |
+| * no terminal | IMILE_ENTREGA | CONECTOR | ENTREGADO | DESTINATARIO | H1 | el repartidor entregó en la aplicación de IMILE, sin hoja de ruta LUCG |
+
+En lenguaje operativo: los envíos de IMILE entran a bodega cuando se importa el archivo de llegada y se cierran como
+entregados cuando se importa el archivo de entregas, aunque en LUCG no se haya asignado ruta, porque los repartidores
+entregan en la aplicación de IMILE.
+
+### Casos de borde del conector
+
+| caso | evento | estado actual | efecto | marca | hito |
+|---|---|---|---|---|---|
+| Entrega de IMILE sobre un envío ya entregado, con otra hora | IMILE_ENTREGA | ENTREGADO | no cambia estado; se registra el evento con marca de conflicto para el coordinador | «por confirmar: gerencia» | H1 |
+| Entrega de IMILE sobre un envío siniestrado | IMILE_ENTREGA | SINIESTRADO | no cambia estado; se registra el evento con marca de conflicto para el coordinador | «por confirmar: gerencia» | H1 |
+| Llegada de IMILE sobre un envío que ya tiene llegada (reingreso) | IMILE_LLEGADA | RECIBIDO_BODEGA | no cambia estado; se registra el evento con marca de conflicto para el coordinador | «por confirmar: gerencia» | H1 |
+| Entrega de IMILE sin llegada registrada | IMILE_ENTREGA | (nuevo) | sí crea el envío como ENTREGADO con marca sin_llegada_registrada (ya cubierto arriba) | «por confirmar: gerencia» | H1 |
+
+## Eventos sin cambio de estado
+
+| evento | actor | efecto | hito |
+|---|---|---|---|
+| RECEPCION_CERRADA | USUARIO | cierra el acta de recepción | H2 |
+| TRANSFERENCIA | USUARIO | entre repartidores (repartidor ↔ repartidor): sigue EN_PODER_REPARTIDOR y solo cambia custodia; exige red y escaneo de quien recibe; la entrega al vehículo del viaje troncal es la única excepción, ver la matriz | H3 |
+| RECAUDO_COBRADO | USUARIO | mueve el estado de recaudo, no el operativo | H3 |
+| RECAUDO_LEGALIZADO | USUARIO | mueve el estado de recaudo, no el operativo | H3 |
+| RECAUDO_GIRADO | USUARIO | mueve el estado de recaudo, no el operativo | H3 |
+| CARGO_GENERADO | SISTEMA | genera un cargo a la cuenta o al repartidor | H4 |
+
+## Diagrama
+
+Flujo principal, sin comodines ni CORRECCION. En el acta manda la tabla, no el diagrama.
+
+```mermaid
+stateDiagram-v2
+    [*] --> GUIA_CREADA: ENVIO_CREADO
+    [*] --> PENDIENTE_RECOGIDA: ENVIO_CREADO
+    [*] --> RECIBIDO_BODEGA: IMILE_LLEGADA
+    GUIA_CREADA --> RECIBIDO_BODEGA: RECEPCION_ESCANEO
+    GUIA_CREADA --> ANULADO: ANULADO
+    PENDIENTE_RECOGIDA --> EN_TRANSITO_A_LUCG: CUSTODIA_REPARTIDOR
+    EN_TRANSITO_A_LUCG --> RECIBIDO_BODEGA: RECEPCION_ESCANEO
+    RECIBIDO_BODEGA --> DISPONIBLE_ASIGNACION: CLASIFICADO
+    RECIBIDO_BODEGA --> CON_DIFERENCIA_RECEPCION: DIFERENCIA_RECEPCION
+    RECIBIDO_BODEGA --> BLOQUEADO_BODEGA: BLOQUEADO
+    BLOQUEADO_BODEGA --> DISPONIBLE_ASIGNACION: DESBLOQUEADO
+    DISPONIBLE_ASIGNACION --> ASIGNADO: ASIGNADO
+    ASIGNADO --> EN_PODER_REPARTIDOR: CUSTODIA_REPARTIDOR
+    EN_PODER_REPARTIDOR --> EN_RUTA: RUTA_INICIADA
+    EN_RUTA --> ENTREGADO: INTENTO_EXITOSO
+    EN_RUTA --> ENTREGADO_PARCIAL: INTENTO_PARCIAL
+    EN_RUTA --> CON_NOVEDAD: INTENTO_FALLIDO
+    EN_RUTA --> DEVUELTO_BODEGA: RETORNO_BODEGA
+    EN_RUTA --> FALTANTE: FALTANTE
+    CON_NOVEDAD --> REPROGRAMADO: REPROGRAMADO
+    REPROGRAMADO --> EN_RUTA: RUTA_INICIADA
+    DEVUELTO_BODEGA --> EN_DEVOLUCION: LOTE_DEVOLUCION
+    EN_DEVOLUCION --> DEVUELTO_REMITENTE: DEVUELTO
+    DISPONIBLE_ASIGNACION --> ENTREGADO_TRANSPORTADOR_TERCERO: ENTREGA_TRANSPORTADOR_TERCERO
+    ENTREGADO --> [*]
+    DEVUELTO_REMITENTE --> [*]
+    ENTREGADO_TRANSPORTADOR_TERCERO --> [*]
+    SINIESTRADO --> [*]
+    ANULADO --> [*]
+```

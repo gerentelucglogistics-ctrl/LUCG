@@ -1,6 +1,8 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import * as Sentry from "@sentry/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
 import { db } from "./db";
 import "./index.css";
 
@@ -8,6 +10,9 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({ dsn: import.meta.env.VITE_SENTRY_DSN, environment: import.meta.env.VITE_APP_ENV, release: __APP_VERSION__ });
 }
 navigator.storage?.persist?.();
+// Import diferido: obliga a Vite a emitir el chunk del escáner y su wasm, que el service worker precachea. El wasm
+// no se compila aquí (lo calientan Recepción y Cierre); un fallo llega a Sentry como rechazo no atendido.
+void import("./cola/escaner");
 
 function App() {
   const [pendientes, setPendientes] = React.useState(0);
@@ -50,5 +55,34 @@ function Diagnostico() {
   );
 }
 
-const Raiz = location.pathname === "/diagnostico" ? Diagnostico : App;
+// D-04: el prototipo existe solo en dev (lista permitida, nunca "distinto de prod"). Vite resuelve la bandera en el
+// build, así que en prod la rama muere y React.lazy no deja ningún fragmento del prototipo en el paquete.
+const PROTOTIPOS = import.meta.env.DEV || import.meta.env.VITE_APP_ENV === "dev";
+const consultas = new QueryClient();
+
+function crearRouter(Rutas: React.LazyExoticComponent<React.ComponentType>) {
+  return createBrowserRouter([
+    { path: "/", element: <Navigate to="/prototipo/ruta" replace /> },
+    { path: "/diagnostico", element: <Diagnostico /> },
+    {
+      path: "/prototipo/*",
+      element: (
+        <React.Suspense fallback={null}>
+          <Rutas />
+        </React.Suspense>
+      ),
+    },
+  ]);
+}
+const router = PROTOTIPOS ? crearRouter(React.lazy(() => import("./prototipo/Rutas"))) : null;
+
+function Raiz() {
+  if (!router) return location.pathname === "/diagnostico" ? <Diagnostico /> : <App />;
+  return (
+    <QueryClientProvider client={consultas}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode><Raiz /></React.StrictMode>);

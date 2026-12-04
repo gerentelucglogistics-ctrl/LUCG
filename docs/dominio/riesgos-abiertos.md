@@ -1,0 +1,60 @@
+# Riesgos abiertos del dominio
+
+Decisión D-04: si LUCG no responde un punto antes de firmar, queda el valor por defecto editable (en `contratos.reglas` o en el catálogo) y se anota aquí como riesgo abierto. Un punto abierto no bloquea la firma. Cuando se resuelve, `estado` pasa a `resuelto` y se anota la respuesta.
+
+Respuestas del 2026-12-02: LUCG no fue entrevistado. El desarrollador adoptó la «Propuesta por defecto» de las 41 preguntas (G, B, C, L). Esos valores son defaults adoptados, por confirmar con LUCG en el acta (plan 11); no son respuestas confirmadas de LUCG. Quedan `resuelto` solo los puntos de proceso o herramientas que decide el desarrollador. Las marcas «por confirmar» se conservan en los demás documentos hasta que LUCG confirme; varias marcas comparten una misma fila de esta tabla.
+
+Riesgos legales y contables (fase 0.4): viven en `docs/legal/riesgos.md` ([enlace](../legal/riesgos.md)), con destinatario gerencia, contador o abogado. No se repiten aquí para no mezclar las áreas de este registro.
+
+| punto | valor por defecto | dónde vive | a quién | estado |
+|---|---|---|---|---|
+| Hitos por estado (qué evento marca cada estado) | Los propuestos en estados.md (default adoptado G-09, por confirmar con LUCG) | estados.md | coordinación | abierto |
+| Nombres propuestos de estados | Los del glosario sin sinónimos (default adoptado G-08, por confirmar con LUCG) | estados.md | gerencia | abierto |
+| Partición del panel de estados | La propuesta en estados.md (default adoptado G-10, por confirmar con LUCG) | estados.md | coordinación | abierto |
+| Recogida de guía ya creada | Se permite asociar a la guía existente (default adoptado G-12, por confirmar con LUCG) | transiciones.md | bodega | abierto |
+| Viaje troncal entre bodegas | Un solo tramo, sin estado intermedio (default adoptado G-12, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
+| Diferencia aceptada al recibir | Se registra la diferencia y se acepta con nota (default adoptado B-03, por confirmar con LUCG) | transiciones.md | bodega | abierto |
+| Devolución desde diferencia | Se permite iniciar devolución desde una diferencia (default adoptado B-03, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
+| Destino fuera de cobertura | Fila válida marcada fuera_cobertura (default adoptado G-13, por confirmar con LUCG) | transiciones.md | gerencia | abierto |
+| Reintento en la misma salida | Se permite un reintento antes de volver a bodega (default adoptado C-07, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
+| Faltante que aparece después | Se registra evento y vuelve a su estado previo (default adoptado C-08, por confirmar con LUCG) | transiciones.md | bodega | abierto |
+| Casos de borde del conector IMILE | Fila marcada y enviada a revisión (default adoptado G-14, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
+| Subzonas dentro de cada municipio | Una zona por municipio (default adoptado B-02, por confirmar con LUCG) | catálogo zonas | bodega | abierto |
+| Nombre «Debido al remitente» (informe: «Debido al cliente») | Debido al remitente (default adoptado G-11, por confirmar con LUCG) | catálogo causas_novedad | gerencia | abierto |
+| Origen de DANO | LUCG (default adoptado B-05, por confirmar con LUCG) | catálogo causas_novedad | bodega | abierto |
+| Alias de Signer Relationship en receptores | Los propuestos en catalogos.md (default adoptado C-10, por confirmar con LUCG) | catálogo tipos_receptor | coordinación | abierto |
+| Tarifa del repartidor por cuenta | Una tarifa por repartidor, sin variar por cuenta (default adoptado L-03, por confirmar con LUCG) | tarifas_repartidor (1.1) | liquidación | abierto |
+| Plazo y corte del contrato | 2 días calendario, corte 23:59 America/Bogota (default adoptado G-02, por confirmar con LUCG) | contratos.reglas (plazo_dias, plazo_habiles, plazo_corte) | gerencia | abierto |
+| Multa por retraso | tipo null, valor null (sin cálculo) (default adoptado G-03, por confirmar con LUCG) | contratos.reglas (multa) | gerencia | abierto |
+| Días de riesgo de perdido | null (sin alerta) (default adoptado G-04, por confirmar con LUCG) | contratos.reglas (riesgo_perdido_dias) | gerencia | abierto |
+| Intentos máximos y ventana | 3 intentos en 3 días (default adoptado G-05, por confirmar con LUCG) | contratos.reglas (intentos_max, intentos_ventana_dias) | gerencia | abierto |
+| Umbral del semáforo amarillo | 24 horas (default adoptado G-15, por confirmar con LUCG) | contratos.reglas (semaforo_amarillo_horas) | gerencia | abierto |
+| Exportaciones IMILE de ruta, fallidos y devoluciones | Solo llegada y entregas (default adoptado G-06, por confirmar con LUCG) | conector IMILE | gerencia | abierto |
+| Contrato IMILE (multas, plazos, valores) | El desarrollador lo recibe y lo guarda en la carpeta privada; al agente solo llegan decisiones sin montos (G-01) | carpeta privada de LUCG | gerencia | resuelto |
+| Orden de las fases de la hoja de ruta | El orden vigente de STATE.md (G-16) | ROADMAP | gerencia | resuelto |
+| Quién firma el acta | El gerente, manuscrita y escaneada (G-17) | acta | gerencia | resuelto |
+| Lista de repartidores y alias | CSV privado con columna `nombre`; un nombre por repartidor y alias en el CSV (C-01, C-02) | carpeta privada | coordinación | resuelto |
+| Operador y horario de recepción IMILE | Un operador de bodega por turno; horario como dato de operación (B-07) | operación | bodega | resuelto |
+| Motivos de bloqueo en bodega | Catálogo `motivos_bloqueo`; lo libera el coordinador (default adoptado B-04, por confirmar con LUCG) | especificacion-migracion-1.1.md | bodega | abierto |
+| Tarifa por vigencia vs lo liquidado | Fecha de inicio y fin; el cambio no afecta lo liquidado (default adoptado L-01, L-02, por confirmar con LUCG) | tarifas_repartidor (1.1) | liquidación | abierto |
+| Conceptos de cargo INTENTO, DESCUENTO_FALTANTE, MULTA_RETRASO y PERDIDO | INTENTO sin pago; descuento solo con aprobación de gerencia; multa y perdido sin reparto automático (default adoptado L-04, L-05, L-06, por confirmar con LUCG) | catálogo conceptos_cargo | liquidación | abierto |
+
+## Respuestas adoptadas por pregunta
+
+| ID | archivo que decide | resultado |
+|---|---|---|
+| B-01 | estados.md | default adoptado, por confirmar con LUCG |
+| B-02 | catalogos.md | default adoptado, por confirmar con LUCG |
+| B-03 | transiciones.md | default adoptado, por confirmar con LUCG |
+| B-04 | transiciones.md, especificacion-migracion-1.1.md | default adoptado, por confirmar con LUCG (el coordinador libera; motivos en catálogo) |
+| B-05 | catalogos.md | default adoptado, por confirmar con LUCG |
+| B-06 | transiciones.md | default adoptado, por confirmar con LUCG |
+| B-07 | reglas-imile.md (decisión del desarrollador) | resuelto |
+| C-01, C-02 | catalogos.md (decisión del desarrollador) | resuelto |
+| C-03 a C-10 | transiciones.md, catalogos.md | default adoptado, por confirmar con LUCG |
+| G-01 | reglas-imile.md (decisión del desarrollador) | resuelto |
+| G-02 a G-15 | reglas-imile.md, estados.md, transiciones.md | default adoptado, por confirmar con LUCG |
+| G-16, G-17 | roadmap y acta (decisión del desarrollador) | resuelto |
+| L-01 a L-07 | catalogos.md, especificacion-migracion-1.1.md | default adoptado, por confirmar con LUCG |
+
+Ninguna respuesta añadió estados nuevos ni pidió un cambio de alcance (D-11). Las 21 filas de `estados.md` no cambian.

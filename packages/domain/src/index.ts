@@ -1,4 +1,4 @@
-// Enums de dominio. Deben coincidir con los enums de app.* en supabase/migrations (CI lo verifica en fase 1.1).
+// Enums de dominio. Deben coincidir con los enums de app.* en supabase/migrations (CI lo verifica: apps/api/tests/envios/test_enums_paridad.py).
 export const ESTADOS_OPERATIVOS = [
   "GUIA_CREADA","PENDIENTE_RECOGIDA","EN_TRANSITO_A_LUCG","RECIBIDO_BODEGA","CON_DIFERENCIA_RECEPCION",
   "DISPONIBLE_ASIGNACION","BLOQUEADO_BODEGA","ASIGNADO","EN_PODER_REPARTIDOR","EN_RUTA","ENTREGADO",

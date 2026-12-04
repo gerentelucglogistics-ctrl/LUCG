@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "API y worker de la plataforma LUCG"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "fastapi>=0.115",
+  "fastapi>=0.121",
   "uvicorn[standard]>=0.32",
   "pydantic>=2.9",
   "pydantic-settings>=2.6",
@@ -21,7 +21,13 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-  "pytest>=8.3", "pytest-asyncio>=0.24", "pytest-cov>=6.0", "ruff>=0.8", "mypy>=1.13", "factory-boy>=3.3",
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "pytest-cov>=6.0",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "factory-boy>=3.3",
+  "hypothesis>=6.170",
 ]
 
 [tool.ruff]
@@ -32,6 +38,7 @@ select = ["E", "F", "I", "B", "UP", "N", "S", "RUF"]
 ignore = ["S101", "N818"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106"]
+"scripts/**" = ["S603", "S607"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
@@ -39,3 +46,4 @@ plugins = ["pydantic.mypy"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+pythonpath = [".", "scripts"]
