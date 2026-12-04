@@ -59,7 +59,8 @@ def _repartidor(con: Connection) -> uuid.UUID:
 @pytest.mark.parametrize(
     ("tabla", "columna", "nulable"),
     [
-        ("causas_novedad", "categoria", "YES"),
+        # 0004 la crea nullable; 0005 la rellena y la vuelve not null (§1 pasos 2 y 3).
+        ("causas_novedad", "categoria", "NO"),
         ("causas_novedad", "alias", "NO"),
         ("tipos_receptor", "alias", "NO"),
     ],

@@ -7,15 +7,17 @@ Solo biblioteca estándar, Python 3.9+, sin git (CI no trae la historia). Compru
 (2) la matriz de transiciones usa solo estados, eventos, actores y custodias válidos; los terminales salen solo por
     CORRECCION; hay sección CONECTOR con IMILE_LLEGADA e IMILE_ENTREGA; SINIESTRO sale de cualquier no terminal; cada no
     terminal tiene salida explícita y cada estado tiene entrada; los 32 eventos aparecen en la matriz o en la tabla de eventos;
-(3) los códigos de catalogos.md son los del seed, con categoría y origen válidos en las causas y el alias Apagado;
+(3) los códigos de catalogos.md son los de la migración 0005_catalogos, con categoría y origen válidos en las causas,
+    toda causa de la migración con categoría, y los alias Apagado y de la CRC en la migración y en el documento;
 (4) docs/dominio/ no tiene montos, celulares ni correos, y no hay PDF bajo docs/;
 (5) toda marca «por confirmar» nombra un área válida y riesgos-abiertos.md tiene la cabecera y estados válidos;
 (6) los 5 archivos de entrevistas existen, con una propuesta por defecto por pregunta;
-(7) la especificación de 1.1 y las reglas IMILE coinciden con el seed;
+(7) la especificación de 1.1 y las reglas IMILE coinciden con el contrato del seed (que trae también las claves PQR);
 (8) la skill remite a docs/dominio/transiciones.md y no usa «paquete»;
 (9) el acta menciona 0.3 y, si existe, la línea «Acta firmada» de verificacion.md trae 64 hex (obligatoria con --cierre).
 Con DOMINIO_RAIZ se prueba sobre una copia (solo para pruebas). Salida: `dominio: OK (...)` o `dominio: N fallos` + detalle.
 """
+import glob
 import os
 import re
 import sys
@@ -43,7 +45,11 @@ CAB_RIESGOS = ["punto", "valor por defecto", "dónde vive", "a quién", "estado"
 CAB_CAUSAS = ["código", "nombre", "categoría", "origen", "alias"]
 ENTREVISTAS = {"guia.md": None, "gerencia-contrato-imile.md": "G", "bodega.md": "B", "coordinacion-rutas.md": "C",
                "liquidacion.md": "L"}
-CATALOGOS = ["municipios", "zonas", "causas_novedad", "tipos_receptor", "conceptos_cargo"]
+CATALOGOS = ["municipios", "zonas", "causas_novedad", "tipos_receptor", "conceptos_cargo", "motivos_bloqueo"]
+# Motivos de devolución de la CRC como alias de causas_novedad (docs/legal/impacto-por-fase.md, HP-07)
+ALIAS_CRC = ["Desconocido", "Rehusado", "No reside", "No reclamado", "Dirección errada", "Otros"]
+CLAVES_PQR = ["pqr_plazo_habiles", "pqr_recurso_plazo_habiles"]
+MIG_CATALOGOS = "0005_catalogos"
 
 fallos = []
 
@@ -238,20 +244,26 @@ def bloques_seed(seed):
     return res
 
 
-def comprobar_catalogos(seed, texto):
-    seed_b = bloques_seed(seed)
-    seed_codigos = {}
-    seed_origen = {}
+def comprobar_catalogos(mig, texto):
+    mig_b = bloques_seed(mig)
+    mig_codigos = {}
     for t in CATALOGOS:
-        bloque = seed_b.get(t, "")
+        bloque = mig_b.get(t, "")
         if t == "zonas":
-            seed_codigos[t] = set(re.findall(r"\('[0-9]+','([A-Z_0-9]+)'", bloque))
+            mig_codigos[t] = set(re.findall(r"\('[0-9]+','([A-Z_0-9]+)'", bloque))
         else:
-            seed_codigos[t] = set(re.findall(r"\('([A-Z_0-9]+)'", bloque))
-        if not seed_codigos[t]:
-            fallos.append("seed: sin códigos para app.%s" % t)
-    for cod, ori in re.findall(r"\('([A-Z_0-9]+)','[^']*','([A-Z]+)'\)", seed_b.get("causas_novedad", "")):
-        seed_origen[cod] = ori
+            mig_codigos[t] = set(re.findall(r"\('([A-Z_0-9]+)'", bloque))
+        if not mig_codigos[t]:
+            fallos.append("%s: sin códigos para app.%s" % (MIG_CATALOGOS, t))
+    causas = mig_b.get("causas_novedad", "")
+    mig_origen = dict(re.findall(r"\('([A-Z_0-9]+)','[^']*','([A-Z]+)'", causas))
+    categorias = dict(re.findall(r"\('([A-Z_0-9]+)','[^']*','[A-Z]+','([^']*)'", causas))
+    for cod in sorted(mig_codigos["causas_novedad"]):
+        if not categorias.get(cod):
+            fallos.append("%s: la causa %s no tiene categoría" % (MIG_CATALOGOS, cod))
+    for a in ALIAS_CRC:
+        if "'%s'" % a not in causas:
+            fallos.append("%s: falta el alias CRC «%s» en causas_novedad" % (MIG_CATALOGOS, a))
     secciones = re.split(r"^### (\w+)\s*$", texto, flags=re.MULTILINE)
     doc = {}
     for i in range(1, len(secciones) - 1, 2):
@@ -268,9 +280,9 @@ def comprobar_catalogos(seed, texto):
         if cab[0] != "código":
             fallos.append("catalogos.md: la primera columna de %s debe ser «código»" % t)
         codigos = set(c[0] for _, c in filas)
-        if codigos != seed_codigos[t]:
-            fallos.append("catalogos.md: %s difiere del seed (solo en el documento: %s; solo en el seed: %s)" % (
-                t, sorted(codigos - seed_codigos[t]), sorted(seed_codigos[t] - codigos)))
+        if codigos != mig_codigos[t]:
+            fallos.append("catalogos.md: %s difiere de %s (solo en el documento: %s; solo en la migración: %s)" % (
+                t, MIG_CATALOGOS, sorted(codigos - mig_codigos[t]), sorted(mig_codigos[t] - codigos)))
         if t == "causas_novedad":
             if cab != CAB_CAUSAS:
                 fallos.append("catalogos.md: cabecera de causas_novedad inválida")
@@ -280,8 +292,13 @@ def comprobar_catalogos(seed, texto):
                     fallos.append("catalogos.md: la causa %s no tiene categoría" % c[0])
                 if c[3] not in ORIGENES:
                     fallos.append("catalogos.md: la causa %s tiene origen inválido «%s»" % (c[0], c[3]))
-                elif c[0] in seed_origen and seed_origen[c[0]] != c[3]:
-                    fallos.append("catalogos.md: el origen de %s (%s) difiere del seed (%s)" % (c[0], c[3], seed_origen[c[0]]))
+                elif c[0] in mig_origen and mig_origen[c[0]] != c[3]:
+                    fallos.append("catalogos.md: el origen de %s (%s) difiere de %s (%s)" % (
+                        c[0], c[3], MIG_CATALOGOS, mig_origen[c[0]]))
+            alias_doc = " ".join(c[4] for _, c in filas)
+            for a in ALIAS_CRC:
+                if a not in alias_doc:
+                    fallos.append("catalogos.md: falta el alias CRC «%s» en causas_novedad" % a)
             fila = [c for _, c in filas if c[0] == "NO_CONTACTABLE"]
             if not fila or "Apagado" not in " ".join(fila[0]):
                 fallos.append("catalogos.md: NO_CONTACTABLE debe tener el alias Apagado")
@@ -371,6 +388,9 @@ def comprobar_reglas(seed, reglas):
             fallos.append("reglas-imile.md: falta la clave %s" % clave)
         if '"%s"' % clave not in contrato:
             fallos.append("seed: el contrato IMILE no tiene la clave %s" % clave)
+    for clave in CLAVES_PQR:
+        if '"%s"' % clave not in contrato:
+            fallos.append("seed: el contrato IMILE no tiene la clave %s" % clave)
 
 
 def comprobar_skill(skill):
@@ -399,6 +419,14 @@ def comprobar_acta(cierre):
         fallos.append("verificacion.md: la línea «Acta firmada» no trae un SHA-256 de 64 hex")
 
 
+def leer_migracion_catalogos():
+    rutas = glob.glob(os.path.join(RAIZ, "supabase", "migrations", "*_%s.sql" % MIG_CATALOGOS))
+    if len(rutas) != 1:
+        fallos.append("supabase/migrations: se espera exactamente una migración *_%s.sql (hay %d)" % (MIG_CATALOGOS, len(rutas)))
+        return ""
+    return leer_abs(rutas[0])
+
+
 def main():
     cierre = "--cierre" in sys.argv[1:]
     sql = leer("supabase", "migrations", "20261105000000_0001_base.sql")
@@ -414,7 +442,7 @@ def main():
         fallos.append("enum tipo_evento tiene %d eventos (se esperan 32)" % len(eventos))
     n_estados = comprobar_estados(estados, custodias, skill, leer("docs", "dominio", "estados.md"))
     n_trans = comprobar_matriz(estados, eventos, actores, custodias, leer("docs", "dominio", "transiciones.md"))
-    comprobar_catalogos(seed, leer("docs", "dominio", "catalogos.md"))
+    comprobar_catalogos(leer_migracion_catalogos(), leer("docs", "dominio", "catalogos.md"))
     archivos = archivos_md()
     for ruta in archivos:
         for fila in re.findall(r"^\|.*$", leer_abs(ruta), re.MULTILINE):

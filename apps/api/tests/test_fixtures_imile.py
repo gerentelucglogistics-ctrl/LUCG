@@ -63,7 +63,7 @@ USADAS_ENTREGAS = [
     "POD Source",
 ]
 ARCHIVOS_ENTREGAS = ["entregas_mes.xlsx", "entregas_dia.xlsx"]
-# Alias de municipios del seed (supabase/seed.sql), ya normalizados: lo demás es fuera_cobertura.
+# Alias de municipios de la migración 0005_catalogos, ya normalizados: lo demás es fuera_cobertura.
 ALIAS_COBERTURA = {
     normalizar(a)
     for a in [
@@ -294,14 +294,14 @@ def test_caso_municipio_distinto(llegada: Tabla, entregas_filas: list[dict[str, 
 
 
 def test_caso_municipio_fuera_de_cobertura(llegada: Tabla, entregas_filas: list[dict[str, Any]]) -> None:
-    """Regla 6: fila válida pero marcada fuera_cobertura (ciudad sin alias en el seed)."""
+    """Regla 6: fila válida pero marcada fuera_cobertura (ciudad sin alias en el catálogo)."""
     ciudades = {
         normalizar(str(f["Destination City"])) for f in llegada[1] if not _vacio(f["Destination City"])
     }
     ciudades |= {
         normalizar(str(f["Recipient City"])) for f in entregas_filas if not _vacio(f["Recipient City"])
     }
-    assert ciudades - ALIAS_COBERTURA, "falta caso fuera_cobertura (toda ciudad tiene alias en el seed)"
+    assert ciudades - ALIAS_COBERTURA, "falta caso fuera_cobertura (toda ciudad tiene alias en el catálogo)"
 
 
 def test_caso_variante_de_da(entregas_filas: list[dict[str, Any]]) -> None:
