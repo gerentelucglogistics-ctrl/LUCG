@@ -8,7 +8,7 @@ Estado: [ ] pendiente · [~] en curso · [x] verificada en dev
 - [ ] 0.1.1 Endurecimiento de seguridad (hallazgos de `00.1-SECURITY.md`): reportes de Playwright sin secretos (login por API con `storageState`, bypass sin URL en pasos/trazas), guardia del agente contra `gh api`/`gh secret`/`gh variable` hacia main y prod, el agente aprueba y fusiona lo de `dev` (el desarrollador solo aprueba prod al cerrar cada fase), entorno prod sin bypass de admin ni autoaprobación, evidencia de registro público desactivado en prod. La rotación de secretos queda para el cierre del proyecto (AR-07)
 - [x] 0.2 Dominio: entrevistas, catálogos, estados (decidir si "En clasificación" es estado o solo evento `CLASIFICADO`), reglas IMILE (plazo, multas, perdidos), equivalencias de repartidores; contraste con `docs/requerimientos/informe-lucg.md`
 - [x] 0.3 Identidad y prototipos de consola y PWA sobre `tokens.css` (el sitio público se ajusta a la misma identidad); prueba de PWA en Android e iPhone reales sin señal; ADR-3 confirmado (cerrada el 2026-12-03 por decisión del desarrollador: prueba de campo parcial, ADR-3 sigue en Propuesta y la prueba completa queda pendiente)
-- [ ] 0.4 Legal y contable: habilitación postal, política de datos, pólizas, modelo de pago a repartidores
+- [x] 0.4 Legal y contable: habilitación postal, política de datos, pólizas, modelo de pago a repartidores
 
 Compuerta: LUCG firma estados, catálogos y pantallas.
 
@@ -217,9 +217,26 @@ Plans:
 **Requirements**: TBD (el hito H0 no tiene requisitos asignados en este ROADMAP)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 0.4. Compuerta del hito H0: LUCG firma estados, catálogos y pantallas.
+  1. `docs/legal/` tiene los 4 temas, el README, el impacto por fase, los riesgos y los 4 textos, con fuente y fecha en cada afirmación normativa (`legal_check.py` en verde).
+  2. Cada fase posterior afectada (1.1, 1.4, 2.1, 2.4, 3.1, 3.2, 3.3, 4.3, 5.2, 5.5, 5.6, 6.2, 6.4) tiene al menos una obligación asignada, y la especificación 1.1 incluye la modalidad legal y el plazo PQR.
+  3. Cada punto sin respuesta tiene un default y una fila con destinatario (gerencia, contador o abogado).
+  4. El acta queda aprobada, con su hash en `verificacion.md`; PR a dev fusionado por el bot con CI verde.
+  5. La especificación de 1.1 incluye `modalidad_legal`, `operador_responsable` y `pqr_plazo_habiles`, y ninguna regla legal nombra a un aliado (D-07).
 
-**Plans**: TBD
+  Compuerta del hito H0: LUCG firma estados, catálogos y pantallas.
+
+**Plans**: 8 plans
+
+Plans:
+
+- [x] 00.4-01-PLAN.md — Verificador legal_check.py (contrato C1-C10, --parcial, --cierre) con fixture y casos rotos en CI; índice y trazabilidad D-01..D-21 de docs/legal
+- [x] 00.4-02-PLAN.md — Habilitación postal (LUCG subcontratista, servicio propio bloqueado, obligaciones latentes, PQR 15 días hábiles) y pólizas y siniestros
+- [x] 00.4-03-PLAN.md — Datos personales: roles responsable/encargado, obligaciones, transmisión internacional, retención por tipo de dato, seguimiento mínimo
+- [x] 00.4-04-PLAN.md — Pago a repartidores: vinculación, documento soporte semanal, exportable de 1.4, requisitos D-20, Ley 2466 y límites contra subordinación
+- [x] 00.4-05-PLAN.md — Borradores de política, aviso, autorización del repartidor y cláusula de transmisión
+- [x] 00.4-06-PLAN.md — Guía de preguntas a gerencia y contador y registro de riesgos legales enlazado desde el dominio
+- [x] 00.4-07-PLAN.md — Impacto por fase y sección 4c de la especificación de 1.1 (modalidad_legal, operador_responsable, pqr_plazo_habiles)
+- [x] 00.4-08-PLAN.md — Acta legal aprobada por el desarrollador (solo hash), criterios de éxito en ROADMAP y cierre de fase en dev
 
 ### Phase 1.1: Modelo
 
