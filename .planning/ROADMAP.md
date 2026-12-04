@@ -14,7 +14,7 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 
 ## H1 Conector IMILE (sem 4–6) — R10–R14, R20–R26
 
-- [ ] 1.1 Modelo: cuentas, envíos, referencias, bultos, eventos, registrar_evento, derivar_estado (TDD)
+- [x] 1.1 Modelo: cuentas, envíos, referencias, bultos, eventos, registrar_evento, derivar_estado (TDD)
 - [ ] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 - [ ] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 - [ ] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
@@ -268,7 +268,7 @@ Plans:
 - [x] 01.1-07-PLAN.md — (ola 4) (TDD) resolver_referencia por niveles con ambigüedad y RLS
 - [x] 01.1-08-PLAN.md — (ola 5) CORRECCION con rol y auditoría; propiedades (hypothesis) y concurrencia
 - [x] 01.1-09-PLAN.md — (ola 6) GET /envios/resolver y /envios/{id}, OpenAPI y cliente regenerados
-- [ ] 01.1-10-PLAN.md — (ola 7) Compuerta de cobertura 90 %, e2e de la API, /simplify y /code-review, cierre en dev con evidencia
+- [x] 01.1-10-PLAN.md — (ola 7) Compuerta de cobertura 90 %, e2e de la API, /simplify y /code-review, cierre en dev con evidencia
 
 ### Phase 1.2: Importador de llegada y de entregas
 
