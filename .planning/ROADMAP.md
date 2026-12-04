@@ -297,8 +297,8 @@ Plans:
 - [x] 01.2-04-PLAN.md — (ola 2) migración 0006 (importaciones, filas, RLS, bucket), tipos y fixtures compartidas
 - [x] 01.2-05-PLAN.md — (ola 3) Storage del original, crear/procesar/obtener importación reanudable por fila, ADR-014
 - [x] 01.2-06-PLAN.md — (ola 4) job procesar_importacion_imile con reintentos y locks, Sentry en el worker
-- [ ] 01.2-07-PLAN.md — (ola 5) CLI, gate de cobertura del conector y script de carga a dev
-- [ ] 01.2-08-PLAN.md — (ola 5) endpoint POST 202 y GET del reporte, cliente regenerado, e2e de dev
+- [x] 01.2-07-PLAN.md — (ola 5) CLI, gate de cobertura del conector y script de carga a dev
+- [x] 01.2-08-PLAN.md — (ola 5) endpoint POST 202 y GET del reporte, cliente regenerado, e2e de dev
 - [ ] 01.2-09-PLAN.md — (ola 6) verificación local con /simplify y /code-review, preparación de dev y ciclo 1 de cierre
 - [ ] 01.2-10-PLAN.md — (ola 7) carga del mes privado en dev, verificacion.md y ciclo 2 de cierre
 
