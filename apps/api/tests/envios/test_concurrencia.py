@@ -18,18 +18,18 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.modules.envios.derivacion import EventoAplicable, Proyeccion, derivar_estado
+from app.modules.envios.derivacion import Proyeccion, derivar_estado
 from app.modules.envios.esquemas import EventoRegistrado
-from app.modules.envios.estados import (
-    ActorTipo,
-    EstadoFacturacion,
-    EstadoOperativo,
-    EstadoRecaudo,
-    TipoCustodia,
-    TipoEvento,
-)
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
+from tests.envios.conftest import (
+    crear_cuenta,
+    datos_envio,
+    eventos_aplicables,
+    fijar_contexto,
+    nuevo_evento,
+    proyeccion_guardada,
+)
 
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 ESPERA = "300ms"
@@ -68,34 +68,12 @@ def _llegada(s: Session, cuenta: uuid.UUID, guia: str) -> EventoRegistrado:
 
 def _proyeccion_y_derivacion(engine: Engine, envio_id: uuid.UUID) -> tuple[Proyeccion, Proyeccion]:
     with _sesion(engine) as s:
-        e = s.execute(text("select * from app.envios where id = :id"), {"id": envio_id}).mappings().one()
-        eventos = [
-            EventoAplicable(
-                id=f["id"],
-                tipo=TipoEvento(f["tipo"]),
-                actor_tipo=ActorTipo(f["actor_tipo"]),
-                hora_servidor=f["hora_servidor"],
-                actor_id=f["actor_id"],
-                ubicacion_id=f["ubicacion_id"],
-                payload=f["payload"],
-            )
-            for f in s.execute(
-                text(
-                    "select id, tipo, actor_tipo, hora_servidor, actor_id, ubicacion_id, payload"
-                    " from app.eventos where envio_id = :id order by hora_servidor, id"
-                ),
-                {"id": envio_id},
-            ).mappings()
-        ]
-        guardada = Proyeccion(
-            EstadoOperativo(e["estado_operativo"]),
-            TipoCustodia(e["custodia_tipo"]),
-            e["custodia_id"],
-            EstadoRecaudo(e["estado_recaudo"]),
-            EstadoFacturacion(e["estado_facturacion"]),
-            frozenset(e["marcas"]),
+        monto = s.execute(
+            text("select monto_recaudo from app.envios where id = :id"), {"id": envio_id}
+        ).scalar_one()
+        return proyeccion_guardada(s, envio_id), derivar_estado(
+            eventos_aplicables(s, envio_id), monto_recaudo=monto
         )
-        return guardada, derivar_estado(eventos, monto_recaudo=e["monto_recaudo"])
 
 
 def test_concurrencia_for_update_serializa_el_envio(engine: Engine) -> None:

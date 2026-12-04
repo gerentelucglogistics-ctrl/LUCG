@@ -2,7 +2,8 @@
 
 `app.eventos` no admite DELETE: las pruebas limpian con el rollback de la transacción externa.
 Las fábricas se importan con `from tests.envios.conftest import crear_cuenta, crear_contrato, fijar_contexto`;
-`nuevo_evento` y `datos_envio` arman las entradas de `registrar_evento`.
+`nuevo_evento` y `datos_envio` arman las entradas de `registrar_evento`. `eventos_aplicables`,
+`proyeccion_guardada` y `bultos_guardados` leen lo guardado para compararlo con `derivar_estado`.
 """
 
 import json
@@ -16,8 +17,16 @@ import pytest
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
+from app.modules.envios.derivacion import EventoAplicable, Proyeccion
 from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo
-from app.modules.envios.estados import ActorTipo, TipoEvento
+from app.modules.envios.estados import (
+    ActorTipo,
+    EstadoFacturacion,
+    EstadoOperativo,
+    EstadoRecaudo,
+    TipoCustodia,
+    TipoEvento,
+)
 
 
 @pytest.fixture(scope="session")
@@ -99,3 +108,48 @@ def datos_envio(cuenta_id: uuid.UUID, guia: str, **kw: Any) -> DatosEnvioNuevo:
         **kw,
     }
     return DatosEnvioNuevo.model_validate(datos)
+
+
+# --- lectura de lo guardado ------------------------------------------------------------------------
+
+
+def eventos_aplicables(s: Session, envio_id: uuid.UUID) -> list[EventoAplicable]:
+    """Eventos guardados del envío en el orden de la derivación (hora_servidor, id)."""
+    filas = s.execute(
+        text(
+            "select id, tipo, actor_tipo, hora_servidor, actor_id, ubicacion_id, payload from app.eventos"
+            " where envio_id = :id order by hora_servidor, id"
+        ),
+        {"id": envio_id},
+    ).mappings()
+    return [
+        EventoAplicable(
+            id=f["id"],
+            tipo=TipoEvento(f["tipo"]),
+            actor_tipo=ActorTipo(f["actor_tipo"]),
+            hora_servidor=f["hora_servidor"],
+            actor_id=f["actor_id"],
+            ubicacion_id=f["ubicacion_id"],
+            payload=f["payload"],
+        )
+        for f in filas
+    ]
+
+
+def proyeccion_guardada(s: Session, envio_id: uuid.UUID) -> Proyeccion:
+    """Proyección tal como quedó en la fila de `app.envios`."""
+    e = s.execute(text("select * from app.envios where id = :id"), {"id": envio_id}).mappings().one()
+    return Proyeccion(
+        EstadoOperativo(e["estado_operativo"]),
+        TipoCustodia(e["custodia_tipo"]),
+        e["custodia_id"],
+        EstadoRecaudo(e["estado_recaudo"]),
+        EstadoFacturacion(e["estado_facturacion"]),
+        frozenset(e["marcas"]),
+    )
+
+
+def bultos_guardados(s: Session, envio_id: uuid.UUID) -> list[tuple[Any, ...]]:
+    """(estado, custodia_tipo, custodia_id) de cada bulto del envío, ordenados por código."""
+    sql = "select estado, custodia_tipo, custodia_id from app.bultos where envio_id = :id order by codigo"
+    return [tuple(b) for b in s.execute(text(sql), {"id": envio_id})]
