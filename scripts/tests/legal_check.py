@@ -93,7 +93,7 @@ def cargar(*partes):
 
 
 def leer(*partes):
-    return leer_abs(os.path.join(RAIZ, *partes), "falta el archivo %s" % "/".join(partes), "")
+    return leer_abs(os.path.join(RAIZ, *partes), "falta el archivo %s" % "/".join(partes))
 
 
 def rel(ruta):
@@ -252,7 +252,7 @@ def comprobar_riesgos(texto, obligaciones, preguntas):
     if not ts:
         fallos.append("riesgos.md: falta la tabla con la cabecera «%s»" % " | ".join(CAB_RIESGOS))
         return 0
-    filas = ts[0][2]
+    filas = [f for t in ts for f in t[2]]
     abiertos = 0
     for n, c in filas:
         if c[3] not in DESTINOS:
@@ -437,10 +437,10 @@ def comprobar_datos(archivos):
 def comprobar_dominio():
     """C9."""
     riesgos = leer("docs", "dominio", "riesgos-abiertos.md")
-    if riesgos and "docs/legal/riesgos.md" not in riesgos:
+    if riesgos is not None and "docs/legal/riesgos.md" not in riesgos:
         fallos.append("docs/dominio/riesgos-abiertos.md: debe enlazar docs/legal/riesgos.md")
     spec = leer("docs", "dominio", "especificacion-migracion-1.1.md")
-    if spec:
+    if spec is not None:
         for palabra in ("modalidad_legal", "operador_responsable", "pqr_plazo_habiles"):
             if palabra not in spec:
                 fallos.append("especificacion-migracion-1.1.md: falta «%s»" % palabra)
@@ -453,20 +453,23 @@ def comprobar_acta(cierre):
         if cierre:
             fallos.append("verificacion.md: es obligatorio con --cierre (Acta firmada)")
         return
-    lineas = [x for x in leer_abs(ruta, defecto="").split("\n") if "Acta firmada" in x]
+    lineas = [x for x in leer_abs(ruta, defecto="").split("\n") if re.match(r"^\|\s*Acta firmada\s*\|", x)]
     if not lineas:
         if cierre:
             fallos.append("verificacion.md: falta la línea «Acta firmada» (obligatoria con --cierre)")
         return
-    if not re.search(r"\b[0-9a-f]{64}\b", lineas[0]):
+    if not all(re.search(r"\b[0-9a-f]{64}\b", x) for x in lineas):
         fallos.append("verificacion.md: la línea «Acta firmada» no trae un SHA-256 de 64 hex")
 
 
 def main():
     global parcial
     args = sys.argv[1:]
+    if set(args) - {"--cierre", "--parcial"} or len(set(args)) > 1:
+        print("uso: legal_check.py [--parcial | --cierre]", file=sys.stderr)
+        return 2
     cierre = "--cierre" in args
-    parcial = "--parcial" in args and not cierre
+    parcial = "--parcial" in args
     readme = cargar("README.md")
     if readme is not None:
         comprobar_readme(readme)

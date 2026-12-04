@@ -150,5 +150,13 @@ espera 0 "--parcial con solo temas y README" "" -- corre --parcial
 mut cambiar $L/habilitacion-postal.md "| validar con abogado |" "| aprobado |"
 espera 1 "--parcial sigue exigiendo el contrato de lo presente" "estado" -- corre --parcial
 
+# Argumentos
+copia a1
+espera 2 "bandera desconocida" "uso" -- corre --cierr
+espera 2 "--parcial y --cierre juntos" "uso" -- corre --parcial --cierre
+copia a2; mut cambiar docs/dominio/especificacion-migracion-1.1.md "modalidad_legal" "modalidad_legal"
+: > "$D/docs/dominio/especificacion-migracion-1.1.md"
+espera 1 "especificación 1.1 vacía" "modalidad_legal" -- corre
+
 [ "$falla" = 0 ] || exit 1
 echo "legal_check: ok"

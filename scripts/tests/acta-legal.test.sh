@@ -24,6 +24,11 @@ espera 2 "sin argumentos" -- bash scripts/acta-legal.sh
 espera 2 "demasiados argumentos" -- bash scripts/acta-legal.sh "$FUERA" "$FUERA"
 espera 1 "salida dentro del repo" -- bash scripts/acta-legal.sh "$RAIZ/docs"
 espera 1 "salida que no existe" -- bash scripts/acta-legal.sh "$FUERA/no-existe"
+# Ruta relativa: se resuelve desde la carpeta de quien llama (scripts/tests existe ahí, no en la raíz).
+if ! (cd scripts && bash acta-legal.sh tests 2>&1 || true) | grep -qF "fuera del repo"; then
+  echo "FALLA: salida relativa resuelta desde la raíz y no desde quien llama" >&2
+  falla=1
+fi
 espera 2 "acta-pdf.cjs sin argumentos" -- node scripts/acta-pdf.cjs
 
 [ "$falla" = 0 ] || exit 1

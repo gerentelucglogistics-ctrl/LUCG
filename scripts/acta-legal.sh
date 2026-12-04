@@ -10,9 +10,10 @@ if [ $# -ne 1 ]; then
   exit 2
 fi
 
+# La salida se resuelve desde la carpeta de quien llama, antes de pasar a la raíz del repo.
+SALIDA="$(cd "$1" && pwd -P)" || { echo "acta: carpeta de salida inválida" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 RAIZ="$(pwd -P)"
-SALIDA="$(cd "$1" && pwd -P)" || { echo "acta: carpeta de salida inválida" >&2; exit 1; }
 case "$SALIDA/" in
   "$RAIZ"/*) echo "acta: la salida debe estar fuera del repo (D-22)" >&2; exit 1 ;;
 esac
@@ -35,6 +36,11 @@ ARCHIVOS=(
 for f in "${ARCHIVOS[@]}"; do
   [ -f "$f" ] || { echo "acta: falta $f" >&2; exit 1; }
 done
+# El nombre del PDF lleva el commit: su contenido debe ser el de ese commit (D-03f, D-04).
+if [ -n "$(git status --porcelain -- "${ARCHIVOS[@]}")" ]; then
+  echo "acta: hay cambios sin commit en los documentos del acta; haz commit antes de generar el PDF" >&2
+  exit 1
+fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
