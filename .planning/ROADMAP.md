@@ -264,8 +264,8 @@ Plans:
 - [x] 01.1-03-PLAN.md — (ola 1) Legitimidad de hypothesis verificada por la API de PyPI e instalación como dependencia de desarrollo
 - [x] 01.1-04-PLAN.md — (ola 3) Migración 0005 de catálogos idempotente, seed ficticio, dominio_check y catalogos.md, ADR-010
 - [x] 01.1-05-PLAN.md — (ola 2) (TDD) Derivación pura: aplicar y derivar_estado, errores de dominio
-- [ ] 01.1-06-PLAN.md — (ola 4) (TDD) registrar_evento: creación, bloqueo, idempotencia, conflictos, hora monótona, bultos y fecha_limite
-- [ ] 01.1-07-PLAN.md — (ola 4) (TDD) resolver_referencia por niveles con ambigüedad y RLS
+- [x] 01.1-06-PLAN.md — (ola 4) (TDD) registrar_evento: creación, bloqueo, idempotencia, conflictos, hora monótona, bultos y fecha_limite
+- [x] 01.1-07-PLAN.md — (ola 4) (TDD) resolver_referencia por niveles con ambigüedad y RLS
 - [ ] 01.1-08-PLAN.md — (ola 5) CORRECCION con rol y auditoría; propiedades (hypothesis) y concurrencia
 - [ ] 01.1-09-PLAN.md — (ola 6) GET /envios/resolver y /envios/{id}, OpenAPI y cliente regenerados
 - [ ] 01.1-10-PLAN.md — (ola 7) Compuerta de cobertura 90 %, e2e de la API, /simplify y /code-review, cierre en dev con evidencia
