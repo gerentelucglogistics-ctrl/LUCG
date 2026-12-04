@@ -5,6 +5,8 @@ El endpoint (plan 08), el worker (plan 06) y el CLI (plan 07) llaman a estas mis
 - `crear_importacion` valida el archivo, exige contrato vigente, guarda el original en el bucket privado y
   registra la importación PENDIENTE (idempotente por `Idempotency-Key`; sin clave, D-04: cada subida es una
   importación nueva).
+- `procesar_importacion` descarga el original y registra cada fila en su propia transacción, con el INSERT
+  del reporte en la misma transacción del evento; reanudar salta las filas ya escritas.
 - `obtener_importacion` lee el reporte con el contexto RLS que ya trae la sesión (no lo fija).
 
 Ninguna línea de este módulo escribe en app.eventos ni en app.envios: eso solo lo hace `registrar_evento`
@@ -21,12 +23,14 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.core.errors import ErrorDominio
 from app.core.idempotency import ejecutar_idempotente
-from app.modules.conectores.imile import lectura, storage
-from app.modules.conectores.imile.columnas import MAX_BYTES
+from app.modules.conectores.imile import lectura, payloads, storage
+from app.modules.conectores.imile.columnas import MAX_BYTES, TipoArchivo
 from app.modules.conectores.imile.errores import (
     ArchivoDemasiadoGrande,
     CuentaSinContrato,
+    ErrorFila,
     ImportacionNoEncontrada,
 )
 from app.modules.conectores.imile.esquemas import (
@@ -37,10 +41,17 @@ from app.modules.conectores.imile.esquemas import (
     ReporteImportacionOut,
     ResultadoFila,
 )
+from app.modules.conectores.imile.lectura import FilaLeida
+from app.modules.conectores.imile.normalizacion import Catalogos, clave_catalogo
+from app.modules.envios.errores import EventoIdReutilizado
+from app.modules.envios.esquemas import EventoRegistrado
+from app.modules.envios.estados import MARCA_FUERA_COBERTURA, MARCA_SIN_LLEGADA
+from app.modules.envios.servicio import registrar_evento
 
 # Contexto del worker y del CLI: interno, sin cuenta; registrar_evento solo pide roles para CORRECCION.
 _CONTEXTO_SISTEMA = ("lucg", None, ["sistema"])
 _CONTEOS = tuple(ConteosOut.model_fields)
+_TERMINALES = frozenset({"COMPLETADA", "COMPLETADA_CON_ERRORES", "FALLIDA"})
 
 
 @dataclass(frozen=True)
@@ -202,3 +213,204 @@ def marcar_fallida(s: Session, importacion_id: uuid.UUID, error: str) -> None:
         {"id": importacion_id, "e": error},
     )
     s.commit()
+
+
+# --- procesamiento ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Contexto:
+    """Lo que comparten todas las filas de una importación."""
+
+    importacion_id: uuid.UUID
+    cuenta_id: uuid.UUID
+    tipo: TipoArchivo
+    origen: payloads.Origen
+    catalogos: Catalogos
+
+
+def _catalogo(s: Session, tabla: str) -> dict[str, str]:
+    """`clave_catalogo(nombre|alias) → código` de los registros activos de un catálogo."""
+    sql = {
+        "municipios": "select codigo, nombre, alias from app.municipios where activo",
+        "tipos_receptor": "select codigo, nombre, alias from app.tipos_receptor where activo",
+    }[tabla]
+    return {
+        clave_catalogo(texto): codigo
+        for codigo, nombre, alias in s.execute(text(sql))
+        for texto in (nombre, *alias)
+        if texto and texto.strip()
+    }
+
+
+def _insertar_fila(
+    s: Session,
+    ctx: _Contexto,
+    fila: int,
+    resultado: ResultadoFila,
+    *,
+    guia: str | None = None,
+    motivo: str | None = None,
+    diferencias: list[str] | None = None,
+    marcas: list[str] | None = None,
+    evento_id: uuid.UUID | None = None,
+    envio_id: uuid.UUID | None = None,
+) -> None:
+    s.execute(
+        text(
+            "insert into app.importacion_filas (importacion_id, cuenta_id, fila, guia, resultado, motivo,"
+            " diferencias, marcas, evento_id, envio_id)"
+            " values (:i, :c, :f, :g, :r, :m, :d, :ma, :ev, :en)"
+        ),
+        {
+            "i": ctx.importacion_id,
+            "c": ctx.cuenta_id,
+            "f": fila,
+            "g": guia,
+            "r": resultado,
+            "m": motivo,
+            "d": diferencias or [],
+            "ma": marcas or [],
+            "ev": evento_id,
+            "en": envio_id,
+        },
+    )
+
+
+def _resultado(r: EventoRegistrado) -> ResultadoFila:
+    if r.duplicado:
+        return "repetida"
+    if r.conflicto is not None:
+        return "conflicto"
+    return "creada" if r.envio_creado else "aplicada"
+
+
+def _envio_del_evento(s: Session, evento_id: uuid.UUID) -> uuid.UUID | None:
+    envio = s.execute(text("select envio_id from app.eventos where id = :id"), {"id": evento_id}).scalar()
+    return None if envio is None else uuid.UUID(str(envio))
+
+
+def _procesar_fila(s: Session, ctx: _Contexto, fila: FilaLeida) -> None:
+    """Una fila en su propia transacción: evento y fila del reporte se confirman juntos o ninguno."""
+    _fijar_contexto(s, None)
+    try:
+        armada = payloads.armar(
+            ctx.tipo, fila, cuenta_id=ctx.cuenta_id, origen=ctx.origen, catalogos=ctx.catalogos
+        )
+    except ErrorFila as e:
+        _insertar_fila(s, ctx, fila.numero, "error", motivo=e.motivo)
+        s.commit()
+        return
+    try:
+        r = registrar_evento(s, armada.evento, envio_nuevo=armada.envio)
+        _insertar_fila(
+            s,
+            ctx,
+            fila.numero,
+            _resultado(r),
+            guia=armada.guia,
+            marcas=r.marcas,
+            evento_id=r.evento_id,
+            envio_id=r.envio_id,
+        )
+    except EventoIdReutilizado as e:
+        # D-11: mismo id con otro contenido; gana la primera versión y la fila lo reporta sin valores.
+        s.rollback()
+        _fijar_contexto(s, None)
+        _insertar_fila(
+            s,
+            ctx,
+            fila.numero,
+            "repetida",
+            guia=armada.guia,
+            diferencias=e.diferencias,
+            evento_id=armada.evento.id,
+            envio_id=_envio_del_evento(s, armada.evento.id),
+        )
+    except ErrorDominio as e:
+        s.rollback()
+        _fijar_contexto(s, None)
+        _insertar_fila(s, ctx, fila.numero, "error", guia=armada.guia, motivo=e.codigo)
+    s.commit()
+
+
+def _cerrar(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
+    """Contadores = agregado de importacion_filas; estado final según haya errores; hace commit."""
+    _fijar_contexto(s, None)
+    fila = (
+        s.execute(
+            text(
+                "update app.importaciones i set"
+                " creadas = a.creadas, aplicadas = a.aplicadas, repetidas = a.repetidas,"
+                " conflictos = a.conflictos, errores = a.errores,"
+                " sin_llegada_registrada = a.sin_llegada, fuera_cobertura = a.fuera_cobertura,"
+                " estado = case when a.errores > 0 then 'COMPLETADA_CON_ERRORES' else 'COMPLETADA' end,"
+                " terminado_en = now()"
+                " from (select"
+                "  count(*) filter (where resultado = 'creada') as creadas,"
+                "  count(*) filter (where resultado = 'aplicada') as aplicadas,"
+                "  count(*) filter (where resultado = 'repetida') as repetidas,"
+                "  count(*) filter (where resultado = 'conflicto') as conflictos,"
+                "  count(*) filter (where resultado = 'error') as errores,"
+                "  count(*) filter (where resultado not in ('repetida', 'error') and :sin = any(marcas))"
+                "   as sin_llegada,"
+                "  count(*) filter (where resultado not in ('repetida', 'error') and :fuera = any(marcas))"
+                "   as fuera_cobertura"
+                "  from app.importacion_filas where importacion_id = :id) a"
+                " where i.id = :id returning i.*"
+            ),
+            {"id": importacion_id, "sin": MARCA_SIN_LLEGADA, "fuera": MARCA_FUERA_COBERTURA},
+        )
+        .mappings()
+        .one()
+    )
+    s.commit()
+    return _importacion_out(fila)
+
+
+def procesar_importacion(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
+    """Procesa la importación fila por fila con commit por fila; reanudable e idempotente.
+
+    Una importación ya terminada se devuelve sin tocar. Las filas ya escritas en importacion_filas
+    (unique (importacion_id, fila)) se saltan, así que reanudar tras una caída no duplica nada.
+    """
+    _fijar_contexto(s, None)
+    imp = _leer_importacion(s, importacion_id, bloquear=True)
+    if imp["estado"] in _TERMINALES:
+        s.rollback()
+        return _importacion_out(imp)
+    s.execute(
+        text(
+            "update app.importaciones set estado = 'PROCESANDO', iniciado_en = coalesce(iniciado_en, now())"
+            " where id = :id"
+        ),
+        {"id": importacion_id},
+    )
+    s.commit()
+
+    datos = storage.descargar(imp["ruta_storage"])
+    _, filas = lectura.leer(datos)
+
+    _fijar_contexto(s, None)
+    ctx = _Contexto(
+        importacion_id=importacion_id,
+        cuenta_id=uuid.UUID(str(imp["cuenta_id"])),
+        tipo=TipoArchivo(imp["tipo"]),
+        origen=payloads.Origen(importacion_id=importacion_id, sha256=imp["sha256"]),
+        catalogos=Catalogos(municipios=_catalogo(s, "municipios"), receptores=_catalogo(s, "tipos_receptor")),
+    )
+    hechas = set(
+        s.execute(
+            text("select fila from app.importacion_filas where importacion_id = :id"), {"id": importacion_id}
+        ).scalars()
+    )
+    s.execute(
+        text("update app.importaciones set filas_total = :n where id = :id"),
+        {"id": importacion_id, "n": len(filas)},
+    )
+    s.commit()
+
+    for fila in filas:
+        if fila.numero not in hechas:
+            _procesar_fila(s, ctx, fila)
+    return _cerrar(s, importacion_id)
