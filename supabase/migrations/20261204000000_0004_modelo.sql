@@ -70,6 +70,8 @@ on conflict (clave) do nothing;
 create index on app.bultos (codigo);
 -- registrar_evento actualiza los bultos de un envío en cada evento (D-06): la FK no crea índice.
 create index on app.bultos (envio_id);
+-- La ficha del envío (GET /envios/{id}) lee sus referencias por envio_id; 0001 solo indexó (valor).
+create index on app.referencias_externas (envio_id);
 
 -- D-02: la proyección solo cambia con registrar_evento ---------------------
 -- registrar_evento inserta el evento y anuncia su id en el GUC transaccional app.evento_en_curso antes de escribir la

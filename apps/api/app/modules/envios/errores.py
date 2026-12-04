@@ -111,3 +111,10 @@ class CodigoDeOtroEnvio(ErrorDominio):
             "Una referencia o un código de bulto del envío nuevo ya pertenece a otro envío de la cuenta",
             status=409,
         )
+
+
+class ReferenciaNoEncontrada(ErrorDominio):
+    """Ningún envío visible coincide con la referencia escaneada (D-08). 404."""
+
+    def __init__(self) -> None:
+        super().__init__("REFERENCIA_NO_ENCONTRADA", "No hay envíos con esa referencia.", status=404)

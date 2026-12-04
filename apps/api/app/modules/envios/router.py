@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, Query
 
 from app.core.auth import principal_actual
 from app.core.db import SesionDep
-from app.core.errors import ErrorDominio
 from app.modules.envios.consulta import obtener_envio
+from app.modules.envios.errores import ReferenciaNoEncontrada
 from app.modules.envios.esquemas import MAX_REFERENCIA, EnvioOut, ResolucionOut
 from app.modules.envios.resolver import resolver_referencia
 
@@ -29,7 +29,7 @@ def resolver(
     """Resuelve una referencia escaneada: 200 ENCONTRADO o AMBIGUO; 404 si no hay coincidencias (D-08)."""
     r = resolver_referencia(s, ref, cuenta_id)
     if r.resultado == "NO_ENCONTRADO":
-        raise ErrorDominio("REFERENCIA_NO_ENCONTRADA", "No hay envíos con esa referencia.", status=404)
+        raise ReferenciaNoEncontrada
     return ResolucionOut.model_validate(r)
 
 
