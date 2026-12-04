@@ -6,24 +6,29 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 import pytest
+import sentry_sdk
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
 from app.core.errors import ErrorDominio
-from app.modules.conectores.imile import lectura, normalizacion, servicio
+from app.modules.conectores.imile import lectura, normalizacion, servicio, storage
 from app.modules.conectores.imile.columnas import MAX_BYTES
 from app.modules.conectores.imile.errores import (
     ArchivoDemasiadoGrande,
     ArchivoNoReconocido,
     CuentaSinContrato,
     ImportacionNoEncontrada,
+    StorageNoConfigurado,
+    StorageNoDisponible,
 )
 from app.modules.conectores.imile.esquemas import FilaImportacionOut, ImportacionOut
 from app.modules.conectores.imile.lectura import FilaLeida
 from app.modules.conectores.imile.normalizacion import hora_bogota_a_utc
 from app.modules.envios.estados import MARCA_SIN_LLEGADA
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
+from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
 from tests.envios.conftest import crear_contrato, crear_cuenta, fijar_contexto
 
@@ -460,3 +465,175 @@ def test_procesar_importacion_terminada_no_hace_nada(
 def test_procesar_importacion_inexistente(sesion_lucg: Session) -> None:
     with pytest.raises(ImportacionNoEncontrada):
         servicio.procesar_importacion(sesion_lucg, uuid.uuid4())
+
+
+# --- fallos, reanudación y errores inesperados -----------------------------------------------------
+
+
+def _sustituir_original(
+    s: Session, storage_falso: dict[str, bytes], importacion_id: uuid.UUID, datos: bytes, *, con_sha: bool
+) -> None:
+    """Cambia el original guardado; con `con_sha` también el sha256 registrado (pasa la verificación)."""
+    fila = _fila_bd(s, importacion_id)
+    storage_falso[str(fila["ruta_storage"])] = datos
+    if con_sha:
+        s.execute(
+            text("update app.importaciones set sha256 = :sha where id = :id"),
+            {"sha": hashlib.sha256(datos).hexdigest(), "id": importacion_id},
+        )
+
+
+def _libro_llegada(n: int) -> bytes:
+    return _libro_de("llegada.xlsx", [_valores("llegada.xlsx", i) for i in range(n)])
+
+
+def test_fallida_original_ausente(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    imp = _crear(sesion_lucg, cuenta_imile, _libro_llegada(1)).importacion
+    storage_falso.clear()
+    out = servicio.procesar_importacion(sesion_lucg, imp.id)
+    assert (out.estado, out.error) == ("FALLIDA", "ORIGINAL_NO_ENCONTRADO")
+    assert out.terminado_en is not None
+    assert _filas(sesion_lucg, imp.id) == []
+
+
+def test_fallida_sha256_no_coincide(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    imp = _crear(sesion_lucg, cuenta_imile, _libro_llegada(1)).importacion
+    _sustituir_original(sesion_lucg, storage_falso, imp.id, _libro_llegada(2), con_sha=False)
+    out = servicio.procesar_importacion(sesion_lucg, imp.id)
+    assert (out.estado, out.error) == ("FALLIDA", "SHA256_NO_COINCIDE")
+    assert _filas(sesion_lucg, imp.id) == []
+
+
+@pytest.mark.parametrize(
+    ("datos", "codigo"),
+    [
+        (b"esto no es un xlsx", "ARCHIVO_INVALIDO"),
+        (hacer_libro(["Columna"], [["x"]]), "ARCHIVO_NO_RECONOCIDO"),
+        (fixture_bytes("entregas_dia.xlsx"), "TIPO_NO_COINCIDE"),
+    ],
+)
+def test_fallida_original_ilegible_o_de_otro_tipo(
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    datos: bytes,
+    codigo: str,
+) -> None:
+    imp = _crear(sesion_lucg, cuenta_imile, _libro_llegada(1)).importacion
+    _sustituir_original(sesion_lucg, storage_falso, imp.id, datos, con_sha=True)
+    out = servicio.procesar_importacion(sesion_lucg, imp.id)
+    assert (out.estado, out.error) == ("FALLIDA", codigo)
+
+
+@pytest.mark.parametrize("error", [StorageNoDisponible, StorageNoConfigurado])
+def test_fallida_no_se_marca_si_storage_falla(
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[ErrorDominio],
+) -> None:
+    imp = _crear(sesion_lucg, cuenta_imile, _libro_llegada(1)).importacion
+    descargar_real = storage.descargar
+
+    def caido(_ruta: str) -> bytes:
+        raise error()
+
+    monkeypatch.setattr(storage, "descargar", caido)
+    with pytest.raises(error):
+        servicio.procesar_importacion(sesion_lucg, imp.id)
+    fila = _fila_bd(sesion_lucg, imp.id)
+    assert (fila["estado"], fila["error"]) == ("PROCESANDO", None)
+    monkeypatch.setattr(storage, "descargar", descargar_real)
+    assert servicio.procesar_importacion(sesion_lucg, imp.id).estado == "COMPLETADA"
+
+
+def test_fallida_marcar_fallida_y_no_op_con_id_inexistente(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    servicio.marcar_fallida(sesion_lucg, uuid.uuid4(), "JOB_HUERFANO")  # no lanza
+    imp = _crear(sesion_lucg, cuenta_imile, _libro_llegada(1)).importacion
+    servicio.marcar_fallida(sesion_lucg, imp.id, "PRUEBA")
+    fila = _fila_bd(sesion_lucg, imp.id)
+    assert (fila["estado"], fila["error"]) == ("FALLIDA", "PRUEBA")
+    assert fila["terminado_en"] is not None
+
+
+def _falla_en_llamada(monkeypatch: pytest.MonkeyPatch, numero: int, error: BaseException) -> list[int]:
+    """registrar_evento real, salvo la llamada `numero` (1-based), que lanza `error`."""
+    original = servicio.registrar_evento
+    llamadas: list[int] = []
+
+    def envoltura(*a: Any, **k: Any) -> Any:
+        llamadas.append(1)
+        if len(llamadas) == numero:
+            raise error
+        return original(*a, **k)
+
+    monkeypatch.setattr(servicio, "registrar_evento", envoltura)
+    return llamadas
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OperationalError("select 1", {}, Exception("conexión perdida")),
+        DBAPIError("select 1", {}, Exception("conexión invalidada"), connection_invalidated=True),
+    ],
+)
+def test_reanudar_tras_caida_de_la_base_no_duplica(
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    error: DBAPIError,
+) -> None:
+    imp = _crear(sesion_lucg, cuenta_imile, _libro_llegada(4)).importacion
+    _falla_en_llamada(monkeypatch, 3, error)
+    with pytest.raises(DBAPIError):
+        servicio.procesar_importacion(sesion_lucg, imp.id)
+    assert [f.fila for f in _filas(sesion_lucg, imp.id)] == [2, 3]  # ni la 4 (la que falló) ni la 5
+    assert _fila_bd(sesion_lucg, imp.id)["estado"] == "PROCESANDO"
+
+    monkeypatch.setattr(servicio, "registrar_evento", registrar_evento)
+    out = servicio.procesar_importacion(sesion_lucg, imp.id)
+    assert out.estado == "COMPLETADA"
+    assert _conteos(out) == _esperado(creadas=4)
+    assert [f.fila for f in _filas(sesion_lucg, imp.id)] == [2, 3, 4, 5]
+    assert _totales(sesion_lucg, cuenta_imile) == (4, 4)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("dato personal de la celda"),
+        IntegrityError("insert", {}, Exception("dato personal de la celda")),
+    ],
+)
+def test_inesperado_fila_en_error_y_sentry_sin_valores(
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+) -> None:
+    avisos: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(sentry_sdk, "capture_message", lambda m, **k: avisos.append((m, k)))
+    monkeypatch.setattr(
+        sentry_sdk, "capture_exception", lambda *_a, **_k: pytest.fail("capture_exception no se usa")
+    )
+    _falla_en_llamada(monkeypatch, 2, error)
+    imp = _importar(sesion_lucg, cuenta_imile, _libro_llegada(3))
+    assert imp.estado == "COMPLETADA_CON_ERRORES"
+    assert _conteos(imp) == _esperado(creadas=2, errores=1)
+    (fila,) = [f for f in _filas(sesion_lucg, imp.id) if f.resultado == "error"]
+    assert (fila.fila, fila.motivo) == (3, "ERROR_INESPERADO")
+    ((mensaje, kw),) = avisos
+    assert type(error).__name__ in mensaje
+    assert "dato personal" not in mensaje
+    assert kw["level"] == "error"
+    assert kw["tags"] == {"importacion_id": str(imp.id), "fila": "3"}

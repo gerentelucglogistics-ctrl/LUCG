@@ -7,6 +7,9 @@ El endpoint (plan 08), el worker (plan 06) y el CLI (plan 07) llaman a estas mis
   importación nueva).
 - `procesar_importacion` descarga el original y registra cada fila en su propia transacción, con el INSERT
   del reporte en la misma transacción del evento; reanudar salta las filas ya escritas.
+  Errores de infraestructura (base caída, Storage no disponible) se propagan para que el job reintente
+  sin culpar a la fila (Pitfall 7); problemas del original (ausente, alterado, ilegible) dejan la
+  importación FALLIDA; un error inesperado de una fila la deja en error y va a Sentry sin valores.
 - `obtener_importacion` lee el reporte con el contexto RLS que ya trae la sesión (no lo fija).
 
 Ninguna línea de este módulo escribe en app.eventos ni en app.envios: eso solo lo hace `registrar_evento`
@@ -15,11 +18,14 @@ Ninguna línea de este módulo escribe en app.eventos ni en app.envios: eso solo
 
 import hashlib
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+import sentry_sdk
 from sqlalchemy import RowMapping, text
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
@@ -29,9 +35,12 @@ from app.modules.conectores.imile import lectura, payloads, storage
 from app.modules.conectores.imile.columnas import MAX_BYTES, TipoArchivo
 from app.modules.conectores.imile.errores import (
     ArchivoDemasiadoGrande,
+    ArchivoInvalido,
+    ArchivoNoReconocido,
     CuentaSinContrato,
     ErrorFila,
     ImportacionNoEncontrada,
+    OriginalNoEncontrado,
 )
 from app.modules.conectores.imile.esquemas import (
     ConteosOut,
@@ -331,7 +340,28 @@ def _procesar_fila(s: Session, ctx: _Contexto, fila: FilaLeida) -> None:
         s.rollback()
         _fijar_contexto(s, None)
         _insertar_fila(s, ctx, fila.numero, "error", guia=armada.guia, motivo=e.codigo)
+    except DBAPIError as e:
+        if isinstance(e, OperationalError) or e.connection_invalidated:
+            # La base se cayó: se propaga para que el job reintente; la fila no se escribe (Pitfall 7).
+            with suppress(DBAPIError):
+                s.rollback()
+            raise
+        _inesperado(s, ctx, fila.numero, armada.guia, e)
+    except Exception as e:  # una fila rara no debe tumbar la importación entera
+        _inesperado(s, ctx, fila.numero, armada.guia, e)
     s.commit()
+
+
+def _inesperado(s: Session, ctx: _Contexto, fila: int, guia: str, e: Exception) -> None:
+    """Fila en error ERROR_INESPERADO y aviso a Sentry solo con metadatos (sin frames ni valores)."""
+    s.rollback()
+    _fijar_contexto(s, None)
+    _insertar_fila(s, ctx, fila, "error", guia=guia, motivo="ERROR_INESPERADO")
+    sentry_sdk.capture_message(
+        f"importación IMILE: fila con error inesperado ({type(e).__name__})",
+        level="error",
+        tags={"importacion_id": str(ctx.importacion_id), "fila": str(fila)},
+    )
 
 
 def _cerrar(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
@@ -368,6 +398,38 @@ def _cerrar(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
     return _importacion_out(fila)
 
 
+def _releer(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
+    _fijar_contexto(s, None)
+    imp = _importacion_out(_leer_importacion(s, importacion_id))
+    s.commit()
+    return imp
+
+
+def _filas_del_original(s: Session, imp: RowMapping) -> list[FilaLeida] | None:
+    """Filas del original guardado; None si quedó FALLIDA (ausente, alterado, ilegible o de otro tipo).
+
+    `StorageNoDisponible` y `StorageNoConfigurado` se propagan: el job reintenta (plan 06).
+    """
+    importacion_id = uuid.UUID(str(imp["id"]))
+    try:
+        datos = storage.descargar(imp["ruta_storage"])
+    except OriginalNoEncontrado as e:
+        marcar_fallida(s, importacion_id, e.codigo)
+        return None
+    if hashlib.sha256(datos).hexdigest() != imp["sha256"]:  # T-01.2-20: original sustituido
+        marcar_fallida(s, importacion_id, "SHA256_NO_COINCIDE")
+        return None
+    try:
+        tipo, filas = lectura.leer(datos)
+    except (ArchivoInvalido, ArchivoNoReconocido, ArchivoDemasiadoGrande) as e:
+        marcar_fallida(s, importacion_id, e.codigo)
+        return None
+    if tipo.value != imp["tipo"]:
+        marcar_fallida(s, importacion_id, "TIPO_NO_COINCIDE")
+        return None
+    return filas
+
+
 def procesar_importacion(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
     """Procesa la importación fila por fila con commit por fila; reanudable e idempotente.
 
@@ -388,8 +450,9 @@ def procesar_importacion(s: Session, importacion_id: uuid.UUID) -> ImportacionOu
     )
     s.commit()
 
-    datos = storage.descargar(imp["ruta_storage"])
-    _, filas = lectura.leer(datos)
+    filas = _filas_del_original(s, imp)
+    if filas is None:
+        return _releer(s, importacion_id)
 
     _fijar_contexto(s, None)
     ctx = _Contexto(
