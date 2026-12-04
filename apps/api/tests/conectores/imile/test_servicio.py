@@ -714,3 +714,39 @@ def test_fila_del_reporte_repetida_no_lanza(
     servicio._insertar_fila(sesion_lucg, ctx, 2, "creada")  # otra ejecución con la misma fila: no-op
     filas = _filas(sesion_lucg, imp.id)
     assert [(f.fila, f.resultado, f.motivo) for f in filas] == [(2, "error", "PRIMERA")]
+
+
+def test_dos_peticiones_con_la_misma_clave_a_la_vez_no_dejan_huerfanas(
+    cuenta_confirmada: uuid.UUID,
+    engine_admin: Engine,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Las dos pasan la lectura de la clave antes de que ninguna la guarde (barrera en la subida)."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from app.core.db import SessionLocal
+
+    barrera = Barrier(2, timeout=10)
+    subir_real = storage.subir
+
+    def subir(ruta: str, datos: bytes) -> None:
+        barrera.wait()
+        subir_real(ruta, datos)
+
+    monkeypatch.setattr(storage, "subir", subir)
+    datos = _libro_llegada(1)
+    clave = f"k-{uuid.uuid4()}"
+
+    def crear() -> uuid.UUID:
+        with SessionLocal() as s:
+            return _crear(s, cuenta_confirmada, datos, clave=clave, principal=COORDINADOR).importacion.id
+
+    with ThreadPoolExecutor(2) as ex:
+        ids = list(ex.map(lambda _: crear(), range(2)))
+
+    assert ids[0] == ids[1]
+    with engine_admin.connect() as con:
+        sql = "select id from app.importaciones where cuenta_id = :c"
+        assert [r[0] for r in con.execute(text(sql), {"c": cuenta_confirmada})] == [ids[0]]

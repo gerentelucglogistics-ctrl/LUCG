@@ -145,13 +145,31 @@ def crear_importacion(
     if clave is None:
         importacion = insertar()
     else:
-        respuesta = ejecutar_idempotente(
-            s,
-            ambito="importaciones-imile",
-            clave=clave,
-            cuerpo={"sha256": sha256, "cuenta_id": str(cuenta_id), "tipo": tipo.value},
-            ejecutar=lambda: insertar().model_dump(mode="json"),
-        )
+        # Savepoint: si otra petición con la misma clave guardó primero (carrera), ejecutar_idempotente
+        # devuelve la suya y la importación insertada aquí se deshace en vez de quedar huérfana.
+        punto = s.begin_nested()
+        insertada: list[str] = []
+
+        def ejecutar() -> dict[str, object]:
+            respuesta = insertar().model_dump(mode="json")
+            insertada.append(str(respuesta["id"]))
+            return respuesta
+
+        try:
+            respuesta = ejecutar_idempotente(
+                s,
+                ambito="importaciones-imile",
+                clave=clave,
+                cuerpo={"sha256": sha256, "cuenta_id": str(cuenta_id), "tipo": tipo.value},
+                ejecutar=ejecutar,
+            )
+        except BaseException:
+            punto.rollback()
+            raise
+        if insertada and insertada[0] != str(respuesta["id"]):
+            punto.rollback()
+        else:
+            punto.commit()
         # Estado actual (no el guardado en la respuesta idempotente): un reenvío de algo ya procesado no
         # se encola otra vez, y uno que quedó PENDIENTE (caída entre el commit y el encolado) sí.
         importacion = _importacion_out(_leer_importacion(s, uuid.UUID(str(respuesta["id"]))))
