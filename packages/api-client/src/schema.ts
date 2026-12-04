@@ -125,6 +125,9 @@ export interface paths {
         /**
          * Detalle
          * @description Envío con bultos, referencias y eventos en orden (hora_servidor, id); 404 si no es visible.
+         *
+         *     Un usuario de cuenta recibe la vista reducida: sin ids internos de actor, dispositivo, ubicación ni
+         *     custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema).
          */
         get: operations["detalle_api_v1_envios__envio_id__get"];
         put?: never;
@@ -557,6 +560,11 @@ export interface components {
             nivel: "guia_lucg" | "bulto" | "referencia";
             /** Candidatos */
             candidatos: components["schemas"]["CandidatoOut"][];
+            /**
+             * Truncado
+             * @default false
+             */
+            truncado: boolean;
         };
         /** RutaOut */
         RutaOut: {

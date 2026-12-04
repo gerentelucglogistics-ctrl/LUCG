@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
-from app.modules.envios.resolver import Candidato, Resolucion, resolver_referencia
+from app.modules.envios.resolver import MAX_CANDIDATOS, Candidato, Resolucion, resolver_referencia
 from tests.envios.conftest import crear_cuenta, fijar_contexto
 
 
@@ -197,3 +197,24 @@ def test_normaliza_sin_like(sesion_lucg: Session) -> None:
 def test_no_encontrado(sesion_lucg: Session) -> None:
     r = resolver_referencia(sesion_lucg, valor_unico("NADA"))
     assert r == Resolucion("NO_ENCONTRADO", None, ())
+    assert r.truncado is False
+
+
+def test_ambiguo_acotado_a_cincuenta_candidatos(sesion_lucg: Session) -> None:
+    """Code-review ola 6: los candidatos de un AMBIGUO se acotan; `truncado` avisa que hay más."""
+    codigo = valor_unico("TOPE")
+    for _ in range(MAX_CANDIDATOS + 1):
+        sembrar_envio(sesion_lucg, crear_cuenta(sesion_lucg), bultos=(codigo,))
+    r = resolver_referencia(sesion_lucg, codigo)
+    assert (r.resultado, r.nivel) == ("AMBIGUO", "bulto")
+    assert len(r.candidatos) == MAX_CANDIDATOS == 50
+    assert r.truncado is True
+
+
+def test_ambiguo_justo_en_el_tope_no_trunca(sesion_lucg: Session) -> None:
+    codigo = valor_unico("TOPE")
+    for _ in range(MAX_CANDIDATOS):
+        sembrar_envio(sesion_lucg, crear_cuenta(sesion_lucg), bultos=(codigo,))
+    r = resolver_referencia(sesion_lucg, codigo)
+    assert (r.resultado, len(r.candidatos)) == ("AMBIGUO", MAX_CANDIDATOS)
+    assert r.truncado is False
