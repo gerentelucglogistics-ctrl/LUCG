@@ -19,7 +19,8 @@ Glosario y reglas de dominio: skill `lucg-dominio` y `docs/glosario.md`. Nunca i
 - `just dev` (todo), `just db-start`, `just db-reset`, `just migrate`, `just test`, `just e2e`, `just gen-client`
 - API: `cd apps/api && uv run uvicorn app.main:app --reload`, `uv run pytest -q`, `uv run ruff check`, `uv run mypy app`
 - Web/PWA: `pnpm --filter web dev`, `pnpm --filter driver dev --host`, `pnpm lint`, `pnpm typecheck`, `pnpm test`
-- Cierre de fase: `just cierre-fase` (push, PR a `dev`, CI, merge, despliegue a dev, pruebas contra dev)
+- Cierre de fase: `just cierre-fase` (push, PR a `dev`, CI, merge, despliegue a dev, pruebas contra dev);
+  al final de la fase, `just promover-prod "<título>"` (PR del bot a `main` y enlace para que jaras97 apruebe prod)
 
 ## Reglas que no se negocian
 1. Toda tabla de negocio lleva `cuenta_id` y RLS. La API se conecta con el rol `lucg_api` y llama `app.set_contexto(...)` por transacción.
@@ -30,7 +31,7 @@ Glosario y reglas de dominio: skill `lucg-dominio` y `docs/glosario.md`. Nunca i
 6. Evidencias (fotos, firmas, archivos IMILE) van a Storage privado y se sirven con URLs firmadas.
 7. Fechas: se guardan en UTC, se muestran en America/Bogota, se conserva también la hora del dispositivo.
 8. Catálogos con códigos estables; descripciones editables.
-9. No se fusiona, aprueba ni administra prod ni `main` desde una sesión de agente. El agente (bot) fusiona a `dev` solo con `scripts/fusionar-dev.sh`. El MCP de Supabase apunta solo a dev.
+9. El agente no aprueba prod, no hace push a `main` ni administra el repo. El bot fusiona a `dev` solo con `scripts/fusionar-dev.sh` y a `main` solo con `scripts/promover-prod.sh`, una vez por fase cerrada (ADR-013); prod se despliega solo con la aprobación de jaras97. El MCP de Supabase apunta solo a dev.
 
 ## Proceso (GSD estricto)
 - No escribas código sin fase planeada en `.planning/phases/<fase>/PLAN.md` y tarea asignada.
@@ -57,16 +58,17 @@ Glosario y reglas de dominio: skill `lucg-dominio` y `docs/glosario.md`. Nunca i
 ## Modo YOLO
 El trabajo se hace con `defaultMode: bypassPermissions` (o `claude --dangerously-skip-permissions`): el agente no pregunta
 por lecturas, escrituras, pruebas, migraciones locales, push ni PR. Límites que sí se respetan (deny en `.claude/settings.json`
-+ hook `.claude/hooks/guardia-prod.sh`): nada contra prod, nada de push ni PR hacia `main`, nada de `gh pr merge` a mano,
++ hook `.claude/hooks/guardia-prod.sh`): nada contra prod, nada de push a `main` ni PR hacia `main` fuera de `promover-prod.sh`, nada de `gh pr merge` a mano,
 nada de `git push --force`, nada de leer `.env`.
 - Identidad: la sesión usa al bot (`.claude/settings.local.json`); los commits llevan al bot como autor y
   `Co-Authored-By: jaras97 <169089679+jaras97@users.noreply.github.com>`. Están bloqueados (deny + hook) `gh pr merge` crudo,
   `gh api` de escritura sobre main/prod, `gh secret`/`gh variable` de prod, `gh auth token/switch/login` y `gh pr review --approve`.
   La renovación del token del bot es humana.
 
-## Ambientes y ramas (ADR-008, ADR-009)
+## Ambientes y ramas (ADR-008, ADR-009, ADR-013)
 - `fase/...` → PR del bot → `scripts/fusionar-dev.sh` → `dev` → ambiente **dev** (automático).
-- `dev` → PR → `main`, fusionado por la cuenta LUCG → `deploy-prod.yml` con una sola aprobación de jaras97 en el entorno `prod`.
+- Al cerrar la fase: `just promover-prod "<título>"` → PR del bot `dev` → `main`, fusionado con checks en verde → `deploy-prod.yml`
+  espera una sola aprobación de jaras97 en el entorno `prod` (el único paso humano por fase).
 - Trabaja siempre en rama `fase/...`; el peor caso de un error del agente es un PR que CI rechaza o un dev roto.
 
 ## Qué no hacer

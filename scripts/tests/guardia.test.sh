@@ -177,6 +177,8 @@ caso 0 'gh variable set X --body y'
 caso 0 'gh variable list --env prod'
 # Fusión autorizada y cierre de fase
 caso 0 './scripts/fusionar-dev.sh 12'
+caso 0 './scripts/promover-prod.sh "H1 / 1.2 Importador IMILE"'
+caso 0 'just promover-prod "H1 / 1.2"'
 caso 0 'scripts/fusionar-dev.sh 12'
 caso 0 'just fusionar-dev 12'
 caso 0 'just cierre-fase'

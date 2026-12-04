@@ -4,7 +4,8 @@
 # python3 del PATH (puede ser 3.9), y debe fallar cerrado en vez de lanzar un error de sintaxis si el intérprete es más viejo.
 """Guardia del agente (hook PreToolUse de Bash), ADR-009 y D-04/D-07.
 
-El agente (bot) fusiona a dev solo con scripts/fusionar-dev.sh; no fusiona, aprueba ni administra main ni prod, y no lee las
+El agente (bot) fusiona a dev solo con scripts/fusionar-dev.sh y a main solo con scripts/promover-prod.sh (ADR-013); no aprueba
+prod, no hace push a main ni administra el repo, y no lee las
 credenciales de jaras97. Esta guardia evalúa el comando NORMALIZADO, no el texto crudo:
 
 - une las continuaciones ``\\<salto>`` y trata cada salto de línea como separador de comandos;
@@ -37,7 +38,7 @@ import shlex
 import sys
 from urllib.parse import unquote
 
-MENSAJE = "Bloqueado: {}. Prod y main los maneja el desarrollador; dev se fusiona con scripts/fusionar-dev.sh."
+MENSAJE = "Bloqueado: {}. Dev se fusiona con scripts/fusionar-dev.sh y main con scripts/promover-prod.sh; prod lo aprueba jaras97."
 MAX_PROFUNDIDAD = 4
 MAX_DECODIFICAR = 8
 SUB = "$SUB"
