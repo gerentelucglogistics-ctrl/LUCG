@@ -97,6 +97,7 @@ entregan en la aplicación de IMILE.
 | Entrega de IMILE sobre un envío siniestrado | IMILE_ENTREGA | SINIESTRADO | no cambia estado; se registra el evento con marca de conflicto para el coordinador | «por confirmar: gerencia» | H1 |
 | Llegada de IMILE sobre un envío que ya tiene llegada (reingreso) | IMILE_LLEGADA | RECIBIDO_BODEGA | no cambia estado; se registra el evento con marca de conflicto para el coordinador | «por confirmar: gerencia» | H1 |
 | Entrega de IMILE sin llegada registrada | IMILE_ENTREGA | (nuevo) | sí crea el envío como ENTREGADO con marca sin_llegada_registrada (ya cubierto arriba) | «por confirmar: gerencia» | H1 |
+| Llegada de IMILE después de su entrega (los archivos se importaron en otro orden) | IMILE_LLEGADA | ENTREGADO (con sin_llegada_registrada) | no cambia estado; fija la fecha límite desde la hora de la llegada y quita sin_llegada_registrada, sin conflicto (D-09 de 1.2) | — | H1 |
 
 ## Eventos sin cambio de estado
 
