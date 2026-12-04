@@ -1,13 +1,44 @@
-"""Resolvedor único del escáner (R10, D-08). Esqueleto RED: el contrato existe, la lógica no."""
+"""Resolvedor único del escáner (R10, D-08): cualquier referencia escaneada lleva a un envío.
+
+Busca por niveles (guía LUCG, código de bulto, referencia externa) y se detiene en el primero con
+coincidencias. Dentro del nivel deduplica por envío: uno ⇒ ENCONTRADO; varios ⇒ AMBIGUO sin elegir.
+La RLS de la sesión decide qué envíos ve cada cuenta; el filtro `cuenta_id` explícito solo se agrega si llega.
+Solo igualdad exacta con parámetros enlazados: los comodines (`%`, `_`) no tienen significado.
+"""
 
 import uuid
 from dataclasses import dataclass
 from typing import Literal
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+from app.core.errors import ErrorDominio
 
 Resultado = Literal["ENCONTRADO", "AMBIGUO", "NO_ENCONTRADO"]
 Nivel = Literal["guia_lucg", "bulto", "referencia"]
+
+LONGITUD_MAXIMA = 100
+
+# Cada nivel devuelve envíos distintos con su cuenta, guía y estado. Los fragmentos son constantes.
+_NIVELES: tuple[tuple[Nivel, str], ...] = (
+    (
+        "guia_lucg",
+        "select e.id, e.cuenta_id, e.guia_lucg, e.estado_operativo from app.envios e where e.guia_lucg = :v",
+    ),
+    (
+        "bulto",
+        "select distinct e.id, e.cuenta_id, e.guia_lucg, e.estado_operativo"
+        " from app.bultos b join app.envios e on e.id = b.envio_id where b.codigo = :v",
+    ),
+    (
+        "referencia",
+        "select distinct e.id, e.cuenta_id, e.guia_lucg, e.estado_operativo"
+        " from app.referencias_externas r join app.envios e on e.id = r.envio_id where r.valor = :v",
+    ),
+)
+_FILTRO_CUENTA = " and e.cuenta_id = :c"
+_ORDEN = " order by e.guia_lucg"
 
 
 @dataclass(frozen=True)
@@ -25,5 +56,32 @@ class Resolucion:
     candidatos: tuple[Candidato, ...]
 
 
+def _normalizar(valor: str) -> str:
+    v = valor.strip()
+    if not v or len(v) > LONGITUD_MAXIMA:
+        raise ErrorDominio(
+            "REFERENCIA_INVALIDA",
+            f"La referencia debe tener entre 1 y {LONGITUD_MAXIMA} caracteres",
+            status=422,
+        )
+    return v
+
+
 def resolver_referencia(s: Session, valor: str, cuenta_id: uuid.UUID | None = None) -> Resolucion:
-    raise NotImplementedError
+    v = _normalizar(valor)
+    params: dict[str, object] = {"v": v}
+    filtro = ""
+    if cuenta_id is not None:
+        params["c"] = cuenta_id
+        filtro = _FILTRO_CUENTA
+    for nivel, sql in _NIVELES:
+        filas = s.execute(text(sql + filtro + _ORDEN), params).all()
+        if filas:
+            candidatos = tuple(
+                Candidato(
+                    uuid.UUID(str(f.id)), uuid.UUID(str(f.cuenta_id)), f.guia_lucg, str(f.estado_operativo)
+                )
+                for f in filas
+            )
+            return Resolucion("ENCONTRADO" if len(candidatos) == 1 else "AMBIGUO", nivel, candidatos)
+    return Resolucion("NO_ENCONTRADO", None, ())
