@@ -28,6 +28,7 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.4 Legal y contable · Est
 - Stack fijado (ver CLAUDE.md). ADR-1..8 en docs/adr.
 - Un solo repo: el del sitio público, convertido en monorepo; el sitio vive en `apps/site` (ADR-007).
 - Ambientes: `dev` (rama `dev`, automático) y `prod` (rama `main`, PR fusionado a mano) (ADR-008).
+- ADR-012: `app.tarifas_repartidor` sin cuenta_id (tabla interna, L-03), excepción acotada a la regla 1.
 - ADR-009 (enmienda ADR-008): el bot `lucglogisticsbot` fusiona a dev solo con `scripts/fusionar-dev.sh`; prod con una sola aprobación de jaras97 en el entorno `prod`. Las credenciales de jaras97 siguen en la máquina (riesgo aceptado AR-09, R7).
 - GSD: modo yolo, perfil balanced con Opus para decidir/analizar y Sonnet para ejecutar (`.planning/config.json`).
 - Identidad visual única en `packages/ui/src/tokens.css`; el sitio público se ajusta a ella.
@@ -51,7 +52,6 @@ Hito: H0 Arranque y descubrimiento · Fase en curso: 0.4 Legal y contable · Est
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
 - Confirmar con LUCG: IMILE primero; portal (H5) y finanzas (H6) después del MVP.
 - Dominio (1.1): IMILE_LLEGADA sobre un envío creado por RELACION_IMPORTADA (GUIA_CREADA) no tiene fila; hoy cae en la regla general del conector (sin cambio + CONFLICTO_CONECTOR). Confirmar en el discuss de 1.2 (con Open Question 6).
-- Regla 1 de CLAUDE.md: `app.tarifas_repartidor` no lleva cuenta_id (decisión L-03, tarifa única para todas las cuentas). Registrar la excepción en un ADR o agregar cuenta_id nullable antes de cerrar 1.1.
 - Prueba de campo de la PWA dada por hecha por el desarrollador (2026-12-03) con evidencia parcial: solo escaneo sin red en un iPhone. ADR-003 sigue en «Propuesta» (detalle en `00.3-identidad/verificacion.md`).
 
 ## Última verificación en dev
