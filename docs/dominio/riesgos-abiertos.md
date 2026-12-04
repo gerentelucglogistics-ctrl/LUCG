@@ -4,6 +4,8 @@ Decisión D-04: si LUCG no responde un punto antes de firmar, queda el valor por
 
 Respuestas del 2026-12-02: LUCG no fue entrevistado. El desarrollador adoptó la «Propuesta por defecto» de las 41 preguntas (G, B, C, L). Esos valores son defaults adoptados, por confirmar con LUCG en el acta (plan 11); no son respuestas confirmadas de LUCG. Quedan `resuelto` solo los puntos de proceso o herramientas que decide el desarrollador. Las marcas «por confirmar» se conservan en los demás documentos hasta que LUCG confirme; varias marcas comparten una misma fila de esta tabla.
 
+Riesgos legales y contables (fase 0.4): viven en `docs/legal/riesgos.md` ([enlace](../legal/riesgos.md)), con destinatario gerencia, contador o abogado. No se repiten aquí para no mezclar las áreas de este registro.
+
 | punto | valor por defecto | dónde vive | a quién | estado |
 |---|---|---|---|---|
 | Hitos por estado (qué evento marca cada estado) | Los propuestos en estados.md (default adoptado G-09, por confirmar con LUCG) | estados.md | coordinación | abierto |
