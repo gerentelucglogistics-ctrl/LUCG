@@ -1,6 +1,10 @@
 import procrastinate
 
 from app.core.config import get_settings
+from app.core.observabilidad import iniciar_sentry
+
+# Pitfall 8: el worker no importa app.main; inicializa Sentry por su cuenta (mismo init restrictivo).
+iniciar_sentry()
 
 # Cola de trabajos sobre PostgreSQL (ADR-005). Arranque: `procrastinate --app app.jobs.worker.app worker`
 # Pool chico (1 a 3 conexiones) para no agotar el pooler de sesión de Supabase.
