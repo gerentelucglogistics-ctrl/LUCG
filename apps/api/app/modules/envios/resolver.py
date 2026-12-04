@@ -13,7 +13,7 @@ from typing import Literal
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.errors import ErrorDominio
+from app.modules.envios.errores import ReferenciaInvalida
 
 Resultado = Literal["ENCONTRADO", "AMBIGUO", "NO_ENCONTRADO"]
 Nivel = Literal["guia_lucg", "bulto", "referencia"]
@@ -59,11 +59,7 @@ class Resolucion:
 def _normalizar(valor: str) -> str:
     v = valor.strip()
     if not v or len(v) > LONGITUD_MAXIMA:
-        raise ErrorDominio(
-            "REFERENCIA_INVALIDA",
-            f"La referencia debe tener entre 1 y {LONGITUD_MAXIMA} caracteres",
-            status=422,
-        )
+        raise ReferenciaInvalida(LONGITUD_MAXIMA)
     return v
 
 

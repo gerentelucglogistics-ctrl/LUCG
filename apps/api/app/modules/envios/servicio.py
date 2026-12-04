@@ -402,32 +402,34 @@ def _actualizar_proyeccion(
     """D-01 y D-06: envío y todos sus bultos al mismo estado y custodia, con el evento anunciado (D-02)."""
     assert p.estado is not None
     s.execute(text("select set_config('app.evento_en_curso', :id, true)"), {"id": str(evento_id)})
-    s.execute(
-        text(
-            "update app.envios set estado_operativo = cast(:estado as app.estado_operativo),"
-            " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid,"
-            " estado_recaudo = cast(:recaudo as app.estado_recaudo),"
-            " estado_facturacion = cast(:facturacion as app.estado_facturacion), marcas = :marcas,"
-            " fecha_limite = coalesce(cast(:fl as timestamptz), fecha_limite)"
-            " where id = :id"
-        ),
-        {
-            "id": envio_id,
-            "estado": p.estado.value,
-            "ct": p.custodia_tipo.value,
-            "cid": p.custodia_id,
-            "recaudo": p.estado_recaudo.value,
-            "facturacion": p.estado_facturacion.value,
-            "marcas": sorted(p.marcas),
-            "fl": fecha_limite,
-        },
-    )
-    s.execute(
-        text(
-            "update app.bultos set estado = cast(:estado as app.estado_operativo),"
-            " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid where envio_id = :id"
-        ),
-        {"id": envio_id, "estado": p.estado.value, "ct": p.custodia_tipo.value, "cid": p.custodia_id},
-    )
-    # Sin esto, otro UPDATE de la proyección en la misma transacción pasaría el trigger (D-02).
-    s.execute(text("select set_config('app.evento_en_curso', '', true)"))
+    try:
+        s.execute(
+            text(
+                "update app.envios set estado_operativo = cast(:estado as app.estado_operativo),"
+                " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid,"
+                " estado_recaudo = cast(:recaudo as app.estado_recaudo),"
+                " estado_facturacion = cast(:facturacion as app.estado_facturacion), marcas = :marcas,"
+                " fecha_limite = coalesce(cast(:fl as timestamptz), fecha_limite)"
+                " where id = :id"
+            ),
+            {
+                "id": envio_id,
+                "estado": p.estado.value,
+                "ct": p.custodia_tipo.value,
+                "cid": p.custodia_id,
+                "recaudo": p.estado_recaudo.value,
+                "facturacion": p.estado_facturacion.value,
+                "marcas": sorted(p.marcas),
+                "fl": fecha_limite,
+            },
+        )
+        s.execute(
+            text(
+                "update app.bultos set estado = cast(:estado as app.estado_operativo),"
+                " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid where envio_id = :id"
+            ),
+            {"id": envio_id, "estado": p.estado.value, "ct": p.custodia_tipo.value, "cid": p.custodia_id},
+        )
+    finally:
+        # Sin esto, otro UPDATE de la proyección en la misma transacción pasaría el trigger (D-02).
+        s.execute(text("select set_config('app.evento_en_curso', '', true)"))

@@ -88,3 +88,12 @@ class ReglasContratoInvalidas(ErrorDominio):
         super().__init__(
             "REGLAS_CONTRATO_INVALIDAS", f"Reglas del contrato vigente inválidas: {detalle}", status=409
         )
+
+
+class ReferenciaInvalida(ErrorDominio):
+    """La referencia escaneada está vacía o excede la longitud máxima (D-08). 422."""
+
+    def __init__(self, maximo: int) -> None:
+        super().__init__(
+            "REFERENCIA_INVALIDA", f"La referencia debe tener entre 1 y {maximo} caracteres", status=422
+        )
