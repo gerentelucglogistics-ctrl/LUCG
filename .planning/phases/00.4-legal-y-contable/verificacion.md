@@ -12,4 +12,4 @@ Fecha (UTC): 2026-12-03 · Rama: `fase/00.4-legal-y-contable` → `dev`
 | Coherencia del dominio | `dominio_check.py` OK |
 | Sin PDF | `git ls-files '*.pdf'` vacío |
 | Alcance | documentos y especificaciones; sin código de producto ni trámites (PROJECT.md) |
-| Revisión de la fase | `/simplify` y `/code-review` del orquestador sobre los planes 01-08 (se completa en la Task 3) |
+| Revisión de la fase | `/simplify` y `/code-review` del orquestador sobre los planes 01-08; commits `fe393b4` y `0986dca` (ningún documento del acta cambió: el hash sigue valiendo) |
