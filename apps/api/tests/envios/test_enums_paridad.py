@@ -38,14 +38,18 @@ ARRAYS_TS: list[tuple[str, type[StrEnum]]] = [
 
 @pytest.mark.parametrize(("tipo", "enum"), ENUMS_PG, ids=[t for t, _ in ENUMS_PG])
 def test_enum_python_igual_a_pg(sesion_lucg: Session, tipo: str, enum: type[StrEnum]) -> None:
-    pg = sesion_lucg.execute(
-        text(
-            "select e.enumlabel from pg_enum e join pg_type t on t.oid = e.enumtypid "
-            "join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'app' and t.typname = :t "
-            "order by e.enumsortorder"
-        ),
-        {"t": tipo},
-    ).scalars().all()
+    pg = (
+        sesion_lucg.execute(
+            text(
+                "select e.enumlabel from pg_enum e join pg_type t on t.oid = e.enumtypid "
+                "join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'app' and t.typname = :t "
+                "order by e.enumsortorder"
+            ),
+            {"t": tipo},
+        )
+        .scalars()
+        .all()
+    )
     assert pg, f"app.{tipo} no existe"
     assert list(pg) == [x.value for x in enum]
 
