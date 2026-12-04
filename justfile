@@ -66,7 +66,7 @@ cierre-fase:
 fusionar-dev pr:
 	./scripts/fusionar-dev.sh {{pr}}
 
-# Pruebas de scripts (guardia, compuerta, fusionar-dev, registro, artefactos, dominio, glosario)
+# Pruebas de scripts (guardia, compuerta, fusionar-dev, registro, artefactos, dominio, legal, glosario)
 test-scripts:
 	bash scripts/tests/guardia.test.sh
 	bash scripts/tests/compuerta.test.sh
@@ -75,7 +75,9 @@ test-scripts:
 	bash scripts/tests/artefactos.test.sh
 	bash scripts/tests/acta-pantallas.test.sh
 	python3 -I scripts/tests/dominio_check.py
+	python3 -I scripts/tests/legal_check.py
 	python3 -I scripts/glosario.py --check
+	bash scripts/tests/legal_check.test.sh
 
 # Auditoría de solo lectura de GitHub (entornos, bot, dev, main)
 auditar-github:
