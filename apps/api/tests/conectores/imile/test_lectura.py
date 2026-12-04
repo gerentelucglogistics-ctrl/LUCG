@@ -17,6 +17,7 @@ import pytest
 from imile_da import tipo_de_archivo
 from openpyxl import Workbook, load_workbook
 
+from app.core.errors import ErrorDominio
 from app.modules.conectores.imile import lectura
 from app.modules.conectores.imile.columnas import (
     CABECERA_ENTREGAS,
@@ -30,6 +31,12 @@ from app.modules.conectores.imile.errores import (
     ArchivoDemasiadoGrande,
     ArchivoInvalido,
     ArchivoNoReconocido,
+    CuentaSinContrato,
+    ErrorFila,
+    ImportacionNoEncontrada,
+    OriginalNoEncontrado,
+    StorageNoConfigurado,
+    StorageNoDisponible,
 )
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "imile"
@@ -235,7 +242,7 @@ def test_seguridad_archivo_demasiado_grande() -> None:
     "datos",
     [
         b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 100,  # .xls viejo (OLE)
-        "Waybill No.,Delivered time\nG1,hoy\n".encode(),  # CSV
+        b"Waybill No.,Delivered time\nG1,hoy\n",  # CSV
         b"",
         b"PK\x03\x04 esto no es un zip",
     ],
@@ -313,3 +320,28 @@ def test_seguridad_mensajes_sin_valores_de_celdas() -> None:
     with pytest.raises(ArchivoNoReconocido) as e2:
         lectura.tipo_de(desconocido)
     assert CENTINELA not in mensaje(e2)
+
+
+# --- Contrato de errores del conector -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "codigo", "status"),
+    [
+        (ArchivoNoReconocido(), "ARCHIVO_NO_RECONOCIDO", 422),
+        (ArchivoInvalido("x"), "ARCHIVO_INVALIDO", 422),
+        (ArchivoDemasiadoGrande(MAX_BYTES), "ARCHIVO_DEMASIADO_GRANDE", 413),
+        (CuentaSinContrato(), "CUENTA_SIN_CONTRATO", 409),
+        (ImportacionNoEncontrada(), "IMPORTACION_NO_ENCONTRADA", 404),
+        (StorageNoConfigurado(), "STORAGE_NO_CONFIGURADO", 503),
+        (StorageNoDisponible(), "STORAGE_NO_DISPONIBLE", 503),
+        (OriginalNoEncontrado(), "ORIGINAL_NO_ENCONTRADO", 404),
+    ],
+)
+def test_errores_del_conector(error: ErrorDominio, codigo: str, status: int) -> None:
+    assert (error.codigo, error.status) == (codigo, status)
+
+
+def test_error_fila_guarda_el_motivo() -> None:
+    e = ErrorFila("hora con formato inválido en Delivered time")
+    assert e.motivo == str(e) == "hora con formato inválido en Delivered time"

@@ -44,6 +44,10 @@ ignore = ["S101", "N818"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
+[[tool.mypy.overrides]]
+# openpyxl no publica tipos; se evita sumar types-openpyxl como dependencia (plan 01.2-02).
+module = ["openpyxl", "openpyxl.*"]
+ignore_missing_imports = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
