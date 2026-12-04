@@ -7,13 +7,13 @@ from typing import Any
 
 import pytest
 import sentry_sdk
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
 from app.core.errors import ErrorDominio
-from app.modules.conectores.imile import lectura, normalizacion, servicio, storage
+from app.modules.conectores.imile import lectura, normalizacion, payloads, servicio, storage
 from app.modules.conectores.imile.columnas import MAX_BYTES
 from app.modules.conectores.imile.errores import (
     ArchivoDemasiadoGrande,
@@ -637,3 +637,80 @@ def test_inesperado_fila_en_error_y_sentry_sin_valores(
     assert "dato personal" not in mensaje
     assert kw["level"] == "error"
     assert kw["tags"] == {"importacion_id": str(imp.id), "fila": "3"}
+
+
+# --- concurrencia: una sola ejecución por importación ------------------------------------------------
+
+
+def _intentar_bloqueo(engine: Engine, importacion_id: uuid.UUID) -> bool:
+    """Toma y suelta el advisory lock de la importación desde otra conexión; True si estaba libre."""
+    clave = {"k": f"importacion-imile:{importacion_id}"}
+    with engine.connect() as con:
+        libre = bool(
+            con.execute(text("select pg_try_advisory_lock(hashtextextended(:k, 0))"), clave).scalar()
+        )
+        if libre:
+            con.execute(text("select pg_advisory_unlock(hashtextextended(:k, 0))"), clave)
+        return libre
+
+
+def test_otra_ejecucion_con_el_bloqueo_no_procesa(
+    sesion_lucg: Session, engine_lucg: Engine, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    imp = _crear(sesion_lucg, cuenta_imile, _libro_llegada(2)).importacion
+    clave = {"k": f"importacion-imile:{imp.id}"}
+    with engine_lucg.connect() as otra:
+        otra.execute(text("select pg_advisory_lock(hashtextextended(:k, 0))"), clave)
+        out = servicio.procesar_importacion(sesion_lucg, imp.id)
+        assert out.estado == "PENDIENTE"
+        assert _filas(sesion_lucg, imp.id) == []
+        otra.execute(text("select pg_advisory_unlock(hashtextextended(:k, 0))"), clave)
+
+    assert servicio.procesar_importacion(sesion_lucg, imp.id).estado == "COMPLETADA"
+    assert _intentar_bloqueo(engine_lucg, imp.id)  # se soltó al terminar
+
+
+def test_el_bloqueo_sobrevive_a_los_commits_por_fila(
+    sesion_lucg: Session,
+    engine_lucg: Engine,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    imp = _crear(sesion_lucg, cuenta_imile, _libro_llegada(3)).importacion
+    original = servicio.registrar_evento
+    libre_durante: list[bool] = []
+
+    def envoltura(*a: Any, **k: Any) -> Any:
+        libre_durante.append(_intentar_bloqueo(engine_lucg, imp.id))
+        return original(*a, **k)
+
+    monkeypatch.setattr(servicio, "registrar_evento", envoltura)
+    assert servicio.procesar_importacion(sesion_lucg, imp.id).estado == "COMPLETADA"
+    assert libre_durante == [False, False, False]
+    assert _intentar_bloqueo(engine_lucg, imp.id)
+
+
+def test_el_bloqueo_se_suelta_si_el_proceso_falla(sesion_lucg: Session, engine_lucg: Engine) -> None:
+    inexistente = uuid.uuid4()
+    with pytest.raises(ImportacionNoEncontrada):
+        servicio.procesar_importacion(sesion_lucg, inexistente)
+    assert _intentar_bloqueo(engine_lucg, inexistente)
+
+
+def test_fila_del_reporte_repetida_no_lanza(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    imp = _crear(sesion_lucg, cuenta_imile, _libro_llegada(1)).importacion
+    ctx = servicio._Contexto(
+        importacion_id=imp.id,
+        cuenta_id=cuenta_imile,
+        tipo=imp.tipo,
+        origen=payloads.Origen(importacion_id=imp.id, sha256=imp.sha256),
+        catalogos=normalizacion.Catalogos(municipios={}, receptores={}),
+    )
+    fijar_contexto(sesion_lucg, "lucg", None, ["sistema"])
+    servicio._insertar_fila(sesion_lucg, ctx, 2, "error", motivo="PRIMERA")
+    servicio._insertar_fila(sesion_lucg, ctx, 2, "creada")  # otra ejecución con la misma fila: no-op
+    filas = _filas(sesion_lucg, imp.id)
+    assert [(f.fila, f.resultado, f.motivo) for f in filas] == [(2, "error", "PRIMERA")]

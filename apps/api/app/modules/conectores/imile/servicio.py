@@ -18,7 +18,8 @@ Ninguna línea de este módulo escribe en app.eventos ni en app.envios: eso solo
 
 import hashlib
 import uuid
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -247,6 +248,7 @@ def _insertar_fila(
             "insert into app.importacion_filas (importacion_id, cuenta_id, fila, guia, resultado, motivo,"
             " diferencias, marcas, evento_id, envio_id)"
             " values (:i, :c, :f, :g, :r, :m, :d, :ma, :ev, :en)"
+            " on conflict (importacion_id, fila) do nothing"
         ),
         {
             "i": ctx.importacion_id,
@@ -410,12 +412,48 @@ def _filas_del_original(s: Session, imp: RowMapping) -> list[FilaLeida] | None:
     return filas
 
 
+@contextmanager
+def _bloqueo_importacion(s: Session, importacion_id: uuid.UUID) -> Iterator[bool]:
+    """Advisory lock de sesión por importación en una conexión propia, abierta durante todo el proceso.
+
+    Es de sesión (no de transacción) para sobrevivir a los commits por fila, y va en una conexión aparte
+    porque la `Session` puede devolver la suya al pool entre transacciones. Si no se puede soltar, la
+    conexión se invalida (cerrarla libera el lock; devolverla al pool lo dejaría tomado).
+    """
+    clave = {"k": f"importacion-imile:{importacion_id}"}
+    con = s.get_bind().engine.connect()
+    try:
+        obtenido = bool(
+            con.execute(text("select pg_try_advisory_lock(hashtextextended(:k, 0))"), clave).scalar()
+        )
+        con.commit()
+        try:
+            yield obtenido
+        finally:
+            if obtenido:
+                try:
+                    con.execute(text("select pg_advisory_unlock(hashtextextended(:k, 0))"), clave)
+                    con.commit()
+                except DBAPIError:
+                    con.invalidate()
+    finally:
+        con.close()
+
+
 def procesar_importacion(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
     """Procesa la importación fila por fila con commit por fila; reanudable e idempotente.
 
     Una importación ya terminada se devuelve sin tocar. Las filas ya escritas en importacion_filas
-    (unique (importacion_id, fila)) se saltan, así que reanudar tras una caída no duplica nada.
+    (unique (importacion_id, fila)) se saltan, así que reanudar tras una caída no duplica nada. Si otra
+    ejecución tiene la importación (advisory lock), se devuelve su estado actual sin procesar.
     """
+    with _bloqueo_importacion(s, importacion_id) as obtenido:
+        if not obtenido:
+            return _releer(s, importacion_id)
+        return _procesar(s, importacion_id)
+
+
+def _procesar(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
     fijar_contexto(s, None)
     imp = _leer_importacion(s, importacion_id, bloquear=True)
     if imp["estado"] in _TERMINALES:
