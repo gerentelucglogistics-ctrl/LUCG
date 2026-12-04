@@ -28,19 +28,19 @@ insert into app.tarifas_repartidor (repartidor_id, valor, vigente_desde)
 select id, tarifa_por_entrega, current_date from app.repartidores where tarifa_por_entrega is not null;
 
 -- §4 y §4c: default nuevo de contratos.reglas ------------------------------
-alter table app.contratos alter column reglas set default
- '{"intentos_max":3,"intentos_ventana_dias":3,"plazo_dias":3,"plazo_habiles":false,"plazo_corte":"fin_de_dia",
+-- El JSON se declara una vez: el default y el relleno de contratos existentes salen del mismo valor.
+-- Contratos existentes: se completan las claves que falten; lo existente gana (|| : la derecha pisa a la izquierda).
+do $$
+declare
+  d jsonb := '{"intentos_max":3,"intentos_ventana_dias":3,"plazo_dias":3,"plazo_habiles":false,"plazo_corte":"fin_de_dia",
    "multa":{"tipo":null,"valor":null},"riesgo_perdido_dias":null,"semaforo_amarillo_horas":24,
    "pqr_plazo_habiles":15,"pqr_recurso_plazo_habiles":15,"evidencias_requeridas":["foto"],
    "receptores_permitidos":["DESTINATARIO"],"firma_delegada_permitida":false,"recaudo_permitido":false,
    "evento_facturable":"ENTREGADO"}'::jsonb;
--- Contratos existentes: se completan las claves que falten; lo existente gana (|| : la derecha pisa a la izquierda).
-update app.contratos set reglas =
- '{"intentos_max":3,"intentos_ventana_dias":3,"plazo_dias":3,"plazo_habiles":false,"plazo_corte":"fin_de_dia",
-   "multa":{"tipo":null,"valor":null},"riesgo_perdido_dias":null,"semaforo_amarillo_horas":24,
-   "pqr_plazo_habiles":15,"pqr_recurso_plazo_habiles":15,"evidencias_requeridas":["foto"],
-   "receptores_permitidos":["DESTINATARIO"],"firma_delegada_permitida":false,"recaudo_permitido":false,
-   "evento_facturable":"ENTREGADO"}'::jsonb || reglas;
+begin
+  execute format('alter table app.contratos alter column reglas set default %L::jsonb', d);
+  update app.contratos set reglas = d || reglas;
+end $$;
 
 -- §4b: catálogo de motivos de bloqueo (B-04); valores en 0005 ---------------
 create table app.motivos_bloqueo (codigo text primary key, nombre text not null, activo boolean not null default true);
@@ -74,10 +74,21 @@ create index on app.bultos (codigo);
 -- (hora_servidor >= now(), que es el inicio de la transacción). No se compara xmin con el xid actual porque los
 -- SAVEPOINT insertan con un subxid distinto. `marcas` también se protege: es parte de la proyección (D-01).
 -- Corre como invocador (sin security definer): sin contexto interno no ve el evento y falla cerrado (ADR-011).
-create or replace function app.proteger_proyeccion_envio() returns trigger language plpgsql as $$
+-- Regla única de ADR-011 para envíos y bultos: el evento anunciado es el más reciente del envío y es de esta transacción.
+create or replace function app.evento_en_curso_es_ultimo(p_envio uuid) returns boolean language plpgsql stable as $$
 declare
   v_evento uuid := nullif(current_setting('app.evento_en_curso', true), '')::uuid;
   v_ultimo record;
+begin
+  if v_evento is null then
+    return false;
+  end if;
+  select e.id, e.hora_servidor into v_ultimo from app.eventos e
+   where e.envio_id = p_envio order by e.hora_servidor desc, e.id desc limit 1;
+  return v_ultimo.id is not null and v_ultimo.id = v_evento and v_ultimo.hora_servidor >= now();
+end $$;
+
+create or replace function app.proteger_proyeccion_envio() returns trigger language plpgsql as $$
 begin
   if tg_op = 'INSERT' then
     if (new.estado_operativo, new.custodia_tipo, new.custodia_id, new.estado_recaudo, new.estado_facturacion, new.marcas)
@@ -91,9 +102,7 @@ begin
   end if;
   if (new.estado_operativo, new.custodia_tipo, new.custodia_id, new.estado_recaudo, new.estado_facturacion, new.marcas)
      is distinct from (old.estado_operativo, old.custodia_tipo, old.custodia_id, old.estado_recaudo, old.estado_facturacion, old.marcas) then
-    select e.id, e.hora_servidor into v_ultimo from app.eventos e
-     where e.envio_id = new.id order by e.hora_servidor desc, e.id desc limit 1;
-    if v_ultimo.id is null or v_ultimo.id is distinct from v_evento or v_ultimo.hora_servidor < now() then
+    if not app.evento_en_curso_es_ultimo(new.id) then
       raise exception 'La proyección del envío % solo cambia con registrar_evento', new.id using errcode = 'P0001';
     end if;
   end if;
@@ -101,9 +110,6 @@ begin
 end $$;
 
 create or replace function app.proteger_proyeccion_bulto() returns trigger language plpgsql as $$
-declare
-  v_evento uuid := nullif(current_setting('app.evento_en_curso', true), '')::uuid;
-  v_ultimo record;
 begin
   if tg_op = 'INSERT' then
     if (new.estado, new.custodia_tipo, new.custodia_id)
@@ -113,18 +119,19 @@ begin
     return new;
   end if;
   if (new.estado, new.custodia_tipo, new.custodia_id) is distinct from (old.estado, old.custodia_tipo, old.custodia_id) then
-    select e.id, e.hora_servidor into v_ultimo from app.eventos e
-     where e.envio_id = new.envio_id order by e.hora_servidor desc, e.id desc limit 1;
-    if v_ultimo.id is null or v_ultimo.id is distinct from v_evento or v_ultimo.hora_servidor < now() then
+    if not app.evento_en_curso_es_ultimo(new.envio_id) then
       raise exception 'La proyección del bulto % solo cambia con registrar_evento', new.id using errcode = 'P0001';
     end if;
   end if;
   return new;
 end $$;
 
-create trigger t_envios_proyeccion before insert or update on app.envios
+-- Solo se disparan si el UPDATE nombra una columna de la proyección (otras columnas no pagan la comprobación).
+create trigger t_envios_proyeccion
+  before insert or update of estado_operativo, custodia_tipo, custodia_id, estado_recaudo, estado_facturacion, marcas
+  on app.envios
   for each row execute function app.proteger_proyeccion_envio();
-create trigger t_bultos_proyeccion before insert or update on app.bultos
+create trigger t_bultos_proyeccion before insert or update of estado, custodia_tipo, custodia_id on app.bultos
   for each row execute function app.proteger_proyeccion_bulto();
 
 -- Inmutabilidad de app.eventos para todos los roles (ADR-004, ADR-011) ------
@@ -138,4 +145,4 @@ create trigger t_eventos_inmutables before update or delete on app.eventos
   for each row execute function app.eventos_inmutables();
 
 -- Las funciones nuevas quedan ejecutables por lucg_api (el grant de 0001 solo cubrió las de entonces).
-grant execute on function app.proteger_proyeccion_envio(), app.proteger_proyeccion_bulto(), app.eventos_inmutables() to lucg_api;
+grant execute on function app.evento_en_curso_es_ultimo(uuid), app.proteger_proyeccion_envio(), app.proteger_proyeccion_bulto(), app.eventos_inmutables() to lucg_api;

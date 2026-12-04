@@ -440,6 +440,9 @@ isOneToOne: false
             "es_interno":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"evento_en_curso_es_ultimo":
+{ Args: { "p_envio": string }; Returns: boolean
+                           },
 "org_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
