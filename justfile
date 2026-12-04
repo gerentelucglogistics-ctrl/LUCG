@@ -55,6 +55,11 @@ gen-client:
 	curl -sf http://localhost:8000/openapi.json > packages/api-client/openapi.json
 	pnpm gen-client
 
+# Importa un archivo IMILE con el mismo servicio que el endpoint (D-02): just importar-imile <archivo.xlsx> <cuenta>
+# Ruta absoluta o relativa a apps/api; usa la base y el Storage de las variables del entorno (local por defecto)
+importar-imile archivo cuenta:
+	cd apps/api && uv run python -m app.modules.conectores.imile.cli "{{archivo}}" --cuenta "{{cuenta}}"
+
 # Humo contra un entorno: just smoke dev | prod
 smoke entorno:
 	./scripts/smoke.sh {{entorno}}
