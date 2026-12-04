@@ -20,6 +20,8 @@ Resultado = Literal["ENCONTRADO", "AMBIGUO", "NO_ENCONTRADO"]
 Nivel = Literal["guia_lucg", "bulto", "referencia"]
 
 LONGITUD_MAXIMA = MAX_REFERENCIA  # la misma con que se validan referencias y bultos al guardarlos
+# Tope de candidatos de un AMBIGUO; se pide uno más para saber si hubo más (`truncado`).
+MAX_CANDIDATOS = 50
 
 # Cada nivel devuelve envíos distintos con su cuenta, guía y estado. Los fragmentos son constantes.
 _NIVELES: tuple[tuple[Nivel, str], ...] = (
@@ -39,7 +41,7 @@ _NIVELES: tuple[tuple[Nivel, str], ...] = (
     ),
 )
 _FILTRO_CUENTA = " and e.cuenta_id = :c"
-_ORDEN = " order by e.guia_lucg"
+_ORDEN = f" order by e.guia_lucg limit {MAX_CANDIDATOS + 1}"
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,7 @@ class Resolucion:
     resultado: Resultado
     nivel: Nivel | None
     candidatos: tuple[Candidato, ...]
+    truncado: bool = False  # True si había más de MAX_CANDIDATOS y solo se devuelven los primeros
 
 
 def _normalizar(valor: str) -> str:
@@ -78,7 +81,8 @@ def resolver_referencia(s: Session, valor: str, cuenta_id: uuid.UUID | None = No
                 Candidato(
                     uuid.UUID(str(f.id)), uuid.UUID(str(f.cuenta_id)), f.guia_lucg, str(f.estado_operativo)
                 )
-                for f in filas
+                for f in filas[:MAX_CANDIDATOS]
             )
-            return Resolucion("ENCONTRADO" if len(candidatos) == 1 else "AMBIGUO", nivel, candidatos)
+            resultado: Resultado = "ENCONTRADO" if len(filas) == 1 else "AMBIGUO"
+            return Resolucion(resultado, nivel, candidatos, truncado=len(filas) > MAX_CANDIDATOS)
     return Resolucion("NO_ENCONTRADO", None, ())

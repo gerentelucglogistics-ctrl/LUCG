@@ -8,11 +8,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.auth import principal_actual
+from app.core.auth import Principal, principal_actual
 from app.core.db import SesionDep
 from app.modules.envios.consulta import obtener_envio
 from app.modules.envios.errores import ReferenciaNoEncontrada
-from app.modules.envios.esquemas import MAX_REFERENCIA, EnvioOut, ResolucionOut
+from app.modules.envios.esquemas import EnvioOut, ResolucionOut
 from app.modules.envios.resolver import resolver_referencia
 
 # principal_actual exige el token (401); SesionDep fija con él el contexto de RLS.
@@ -22,7 +22,8 @@ router = APIRouter(prefix="/envios", tags=["envios"], dependencies=[Depends(prin
 # Declarada ANTES de /{envio_id}: si no, «resolver» se tomaría como un id (Pitfall 8).
 @router.get("/resolver", response_model=ResolucionOut)
 def resolver(
-    ref: Annotated[str, Query(min_length=1, max_length=MAX_REFERENCIA)],
+    # Sin max_length: el resolvedor recorta (el escáner agrega «\n») y LUEGO mide (ReferenciaInvalida, 422).
+    ref: Annotated[str, Query(min_length=1)],
     s: SesionDep,
     cuenta_id: uuid.UUID | None = None,
 ) -> ResolucionOut:
@@ -34,6 +35,12 @@ def resolver(
 
 
 @router.get("/{envio_id}", response_model=EnvioOut)
-def detalle(envio_id: uuid.UUID, s: SesionDep) -> EnvioOut:
-    """Envío con bultos, referencias y eventos en orden (hora_servidor, id); 404 si no es visible."""
-    return EnvioOut.model_validate(obtener_envio(s, envio_id))
+def detalle(
+    envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(principal_actual)]
+) -> EnvioOut:
+    """Envío con bultos, referencias y eventos en orden (hora_servidor, id); 404 si no es visible.
+
+    Un usuario de cuenta recibe la vista reducida: sin ids internos de actor, dispositivo, ubicación ni
+    custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema).
+    """
+    return EnvioOut.model_validate(obtener_envio(s, envio_id, interno=p.org_tipo == "lucg"))

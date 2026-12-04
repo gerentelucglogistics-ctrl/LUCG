@@ -192,6 +192,8 @@ class ResolucionOut(BaseModel):
     resultado: Literal["ENCONTRADO", "AMBIGUO"]
     nivel: Literal["guia_lucg", "bulto", "referencia"]
     candidatos: list[CandidatoOut]
+    # Un AMBIGUO devuelve a lo sumo 50 candidatos; True si había más (afinar con `cuenta_id`).
+    truncado: bool = False
 
 
 class BultoEnvioOut(BaseModel):

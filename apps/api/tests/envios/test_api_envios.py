@@ -7,16 +7,19 @@ sesión: `sesion_dep` se sustituye por un generador que fija el contexto de RLS 
 
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from typing import Annotated, Any
 
 import pytest
 from fastapi import Depends
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, principal_actual
 from app.core.db import sesion_dep
+from app.modules.envios.consulta import obtener_envio
+from app.modules.envios.derivacion import EventoAplicable, derivar_estado
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
@@ -229,6 +232,121 @@ def test_solo_lectura_en_openapi(client: TestClient) -> None:
     }
     assert set(rutas) == {"/api/v1/envios/resolver", "/api/v1/envios/{envio_id}"}
     assert all(set(metodos) == {"get"} for metodos in rutas.values())
+
+
+def test_detalle_en_una_sola_sentencia(sesion_lucg: Session) -> None:
+    """Code-review ola 6: proyección, bultos, referencias y eventos salen de la MISMA instantánea.
+
+    En READ COMMITTED cada sentencia toma su propia instantánea; con una sola sentencia el estado y los
+    eventos no pueden venir de momentos distintos."""
+    cuenta = crear_cuenta(sesion_lucg)
+    envio = _llegada(sesion_lucg, cuenta, _guia())
+    sentencias: list[str] = []
+
+    def _contar(_con: Any, _cur: Any, sql: str, *_: Any) -> None:
+        sentencias.append(sql)
+
+    con = sesion_lucg.connection()
+    event.listen(con, "before_cursor_execute", _contar)
+    try:
+        detalle = obtener_envio(sesion_lucg, envio)
+    finally:
+        event.remove(con, "before_cursor_execute", _contar)
+    assert len(sentencias) == 1, sentencias
+    assert "coordenadas" not in sentencias[0]
+    assert detalle["bultos"] and detalle["referencias"] and detalle["eventos"]
+
+
+def test_detalle_estado_coherente_con_sus_eventos(
+    api: TestClient, sesion_lucg: Session, interno: dict[str, str]
+) -> None:
+    """El estado de la respuesta es la derivación de los eventos de la MISMA respuesta (D-03)."""
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    envio = _llegada(sesion_lucg, cuenta, guia)
+    registrar_evento(sesion_lucg, nuevo_evento(ENTREGA, CONECTOR, envio_id=envio))
+    registrar_evento(sesion_lucg, nuevo_evento(ENTREGA, CONECTOR, envio_id=envio))  # conflicto
+
+    e = api.get(f"/api/v1/envios/{envio}", headers=interno).json()
+    aplicables = [
+        EventoAplicable(
+            id=uuid.UUID(ev["id"]),
+            tipo=TipoEvento(ev["tipo"]),
+            actor_tipo=ActorTipo(ev["actor_tipo"]),
+            hora_servidor=datetime.fromisoformat(ev["hora_servidor"]),
+            actor_id=uuid.UUID(ev["actor_id"]) if ev["actor_id"] else None,
+            ubicacion_id=uuid.UUID(ev["ubicacion_id"]) if ev["ubicacion_id"] else None,
+            payload=ev["payload"],
+        )
+        for ev in e["eventos"]
+    ]
+    assert len(aplicables) == 3
+    p = derivar_estado(aplicables, monto_recaudo=None)
+    assert p.estado is not None
+    assert e["estado_operativo"] == p.estado.value
+    assert e["custodia_tipo"] == p.custodia_tipo.value
+
+
+# --- vista reducida para cuentas (code-review ola 6, T-01.1-3x) -----------------------------------
+
+
+def _envio_con_internos(s: Session, cuenta: uuid.UUID) -> uuid.UUID:
+    """Envío en bodega (custodia = ubicación) con actor, dispositivo y un conflicto (`_servidor`)."""
+    ubicacion = uuid.uuid4()
+    llegada = nuevo_evento(
+        LLEGADA, CONECTOR, actor_id=uuid.uuid4(), ubicacion_id=ubicacion, dispositivo_id="SCAN-07"
+    )
+    envio = registrar_evento(s, llegada, envio_nuevo=datos_envio(cuenta, _guia())).envio_id
+    registrar_evento(s, nuevo_evento(LLEGADA, CONECTOR, envio_id=envio, payload={"fila": 2}))
+    return envio
+
+
+def test_detalle_interno_ve_campos_internos(
+    api: TestClient, sesion_lucg: Session, interno: dict[str, str]
+) -> None:
+    envio = _envio_con_internos(sesion_lucg, crear_cuenta(sesion_lucg))
+    e = api.get(f"/api/v1/envios/{envio}", headers=interno).json()
+    primero = e["eventos"][0]
+    assert primero["actor_id"] and primero["ubicacion_id"] and primero["dispositivo_id"] == "SCAN-07"
+    assert e["custodia_tipo"] == "BODEGA" and e["custodia_id"] == primero["ubicacion_id"]
+    assert any("_servidor" in ev["payload"] for ev in e["eventos"])
+
+
+def test_detalle_cuenta_recibe_vista_reducida(
+    api: TestClient, sesion_lucg: Session, de_cuenta: Callable[[uuid.UUID], dict[str, str]]
+) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    envio = _envio_con_internos(sesion_lucg, cuenta)
+    r = api.get(f"/api/v1/envios/{envio}", headers=de_cuenta(cuenta))
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert e["custodia_tipo"] == "BODEGA" and e["custodia_id"] is None
+    assert all(b["custodia_id"] is None for b in e["bultos"])
+    for ev in e["eventos"]:
+        assert (ev["actor_id"], ev["ubicacion_id"], ev["dispositivo_id"]) == (None, None, None)
+        assert "_servidor" not in ev["payload"]
+    assert {"fila": 2}.items() <= e["eventos"][1]["payload"].items()
+    # Mismo esquema: los campos siguen presentes, solo en null (el OpenAPI no se bifurca).
+    assert {"actor_id", "ubicacion_id", "dispositivo_id"} <= set(e["eventos"][0])
+
+
+# --- resolver: normalización y tope (code-review ola 6) --------------------------------------------
+
+
+def test_resolver_cien_caracteres_con_salto_de_linea(
+    api: TestClient, sesion_lucg: Session, interno: dict[str, str]
+) -> None:
+    """El escáner suele agregar «\\n»: el resolvedor recorta antes de medir; la Query no debe adelantarse."""
+    guia = "Z" * 90 + uuid.uuid4().hex[:10].upper()
+    envio = _llegada(sesion_lucg, crear_cuenta(sesion_lucg), guia)
+    r = api.get("/api/v1/envios/resolver", params={"ref": guia + "\n"}, headers=interno)
+    assert r.status_code == 200, r.text
+    assert r.json()["candidatos"][0]["envio_id"] == str(envio)
+
+
+def test_resolver_publica_truncado(api: TestClient, sesion_lucg: Session, interno: dict[str, str]) -> None:
+    envio = _llegada(sesion_lucg, crear_cuenta(sesion_lucg), _guia())
+    r = api.get("/api/v1/envios/resolver", params={"ref": _guia_lucg(sesion_lucg, envio)}, headers=interno)
+    assert r.json()["truncado"] is False
 
 
 def test_openapi_sin_nombres_de_esquema_repetidos(client: TestClient) -> None:
