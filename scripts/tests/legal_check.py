@@ -51,10 +51,6 @@ FUENTE = re.compile(r"^- \[F(\d+)\] .+https?://\S+ .*consultad[oa] el (\d{4}-\d{
 ID_OBLIG = re.compile(r"\b(HP|DP|PS|PR)-\d{2}\b")
 FASE_TOKEN = re.compile(r"^\d\.\d(\.\d)?$")
 LINEA_ESTADO = "Estado: Borrador 0.4 — validar con abogado antes de publicar"
-ARCHIVOS_ESPERADOS = (list(TEMAS) + ["impacto-por-fase.md", "riesgos.md", "preguntas/guia.md", "preguntas/gerencia.md",
-                                     "preguntas/contador.md", "textos/politica-tratamiento.md",
-                                     "textos/aviso-privacidad.md", "textos/autorizacion-repartidor.md",
-                                     "textos/clausula-transmision.md", "acta/acta.md", "acta/firma.md"])
 # (encabezados exactos, palabras sin distinguir mayúsculas, palabras exactas)
 TEXTOS = {
     "politica-tratamiento.md": (
@@ -69,43 +65,43 @@ TEXTOS = {
         [], ["principios", "seguridad", "confidencialidad", "subencargad", "transmisión internacional"], []),
 }
 PREGUNTAS = {"gerencia.md": "GL", "contador.md": "CT"}
+DESTINO_PREGUNTA = {"GL": "gerencia", "CT": "contador"}
+ARCHIVOS_ESPERADOS = (list(TEMAS) + ["impacto-por-fase.md", "riesgos.md", "preguntas/guia.md"]
+                      + ["preguntas/" + n for n in PREGUNTAS] + ["textos/" + n for n in TEXTOS]
+                      + ["acta/acta.md", "acta/firma.md"])
 ETIQUETAS = ["**Pregunta:**", "**Propuesta por defecto:**", "**Decide:**", "**Respuesta:**"]
 
 fallos = []
 parcial = False
 
 
-def cargar(*partes):
-    """Lee un archivo de docs/legal; en modo normal su ausencia es fallo, en parcial devuelve None sin fallo."""
-    ruta = os.path.join(LEG, *partes)
+def leer_abs(ruta, falta=None, defecto=None):
+    """Lee un archivo; si no existe registra `falta` como fallo (si se da) y devuelve `defecto`."""
     try:
         with open(ruta, encoding="utf-8") as f:
             return f.read()
     except OSError:
-        if not parcial:
-            fallos.append("falta el archivo docs/legal/%s" % "/".join(partes))
-        return None
+        if falta:
+            fallos.append(falta)
+        return defecto
+
+
+def cargar(*partes):
+    """Lee un archivo de docs/legal; en modo normal su ausencia es fallo, en parcial devuelve None sin fallo."""
+    falta = None if parcial else "falta el archivo docs/legal/%s" % "/".join(partes)
+    return leer_abs(os.path.join(LEG, *partes), falta)
 
 
 def leer(*partes):
-    ruta = os.path.join(RAIZ, *partes)
-    try:
-        with open(ruta, encoding="utf-8") as f:
-            return f.read()
-    except OSError:
-        fallos.append("falta el archivo %s" % "/".join(partes))
-        return ""
-
-
-def leer_abs(ruta):
-    with open(ruta, encoding="utf-8") as f:
-        return f.read()
+    return leer_abs(os.path.join(RAIZ, *partes), "falta el archivo %s" % "/".join(partes), "")
 
 
 def rel(ruta):
     return os.path.relpath(ruta, RAIZ)
 
 
+# celdas, tablas, completa y tabla reflejan las de dominio_check.py (no se comparten por `python3 -I`):
+# un arreglo en el parser de tablas va en los dos archivos.
 def celdas(linea):
     return [c.strip() for c in linea.strip().strip("|").split("|")]
 
@@ -267,17 +263,16 @@ def comprobar_riesgos(texto, obligaciones, preguntas):
             abiertos += 1
     for ident, estado in obligaciones:
         exige_destinatario(filas, ESTADOS_OBLIG.get(estado, "abogado"), " (%s)" % estado, ident)
-    for ident in preguntas.get("GL", []):
-        exige_destinatario(filas, "gerencia", "", ident)
-    for ident in preguntas.get("CT", []):
-        exige_destinatario(filas, "contador", "", ident)
+    for prefijo, destino in DESTINO_PREGUNTA.items():
+        for ident in preguntas.get(prefijo, []):
+            exige_destinatario(filas, destino, "", ident)
     resp = tabla(texto, CAB_RESPUESTAS, "riesgos.md")
     if not resp:
         fallos.append("riesgos.md: falta la tabla «%s» bajo «## Respuestas adoptadas por pregunta»" % " | ".join(
             CAB_RESPUESTAS))
         return abiertos
     ids_resp = [c[0] for t in resp for _, c in t[2]]
-    for ident in preguntas.get("GL", []) + preguntas.get("CT", []):
+    for ident in (i for ids in preguntas.values() for i in ids):
         if not any(re.search(r"\b%s\b" % re.escape(ident), x) for x in ids_resp):
             fallos.append("riesgos.md: %s no aparece en la tabla de respuestas adoptadas" % ident)
     return abiertos
@@ -331,14 +326,9 @@ def comprobar_readme(texto):
         fallos.append("%s: falta la sección «## Índice»" % n)
     else:
         enl = set(enlaces(indice))
-        if parcial:
-            esperados = [os.path.relpath(p, LEG) for p in archivos_md() if os.path.relpath(p, LEG) != "README.md"]
-        else:
-            esperados = [a for a in ARCHIVOS_ESPERADOS]
-            for p in archivos_md():
-                r = os.path.relpath(p, LEG)
-                if r != "README.md" and r not in esperados:
-                    esperados.append(r)
+        esperados = {os.path.relpath(p, LEG) for p in archivos_md()} - {"README.md"}
+        if not parcial:
+            esperados |= set(ARCHIVOS_ESPERADOS)
         for r in sorted(esperados):
             if r not in enl:
                 fallos.append("%s: el índice no enlaza %s" % (n, r))
@@ -346,11 +336,11 @@ def comprobar_readme(texto):
     if traza is None:
         fallos.append("%s: falta la sección «## Trazabilidad de decisiones»" % n)
         return
-    ts = tabla("## Trazabilidad de decisiones\n" + traza.split("\n", 1)[1], CAB_TRAZA, "README.md")
-    filas = [f for t in ts for f in t[2]]
+    ts = tabla(traza, CAB_TRAZA, "README.md")
     if not ts:
         fallos.append("%s: falta la tabla «%s»" % (n, " | ".join(CAB_TRAZA)))
         return
+    filas = [f for t in ts for f in t[2]]
     for i in range(1, 22):
         ident = "D-%02d" % i
         propias = [(ln, c) for ln, c in filas if c[0] == ident]
@@ -433,7 +423,7 @@ def comprobar_datos(archivos):
     patrones = [(r"\$\s?\d", "monto"), (r"\bCOP\b", "monto"), (r"\b3\d{9}\b", "celular"),
                 (r"[\w.+-]+@[\w-]+\.[\w.]+", "correo")]
     for ruta in archivos:
-        for n, linea in enumerate(leer_abs(ruta).split("\n"), 1):
+        for n, linea in enumerate(leer_abs(ruta, defecto="").split("\n"), 1):
             sin_marcas = re.sub(r"\[[^\]]*\]", "", linea)
             for pat, que in patrones:
                 if re.search(pat, sin_marcas):
@@ -463,7 +453,7 @@ def comprobar_acta(cierre):
         if cierre:
             fallos.append("verificacion.md: es obligatorio con --cierre (Acta firmada)")
         return
-    lineas = [x for x in leer_abs(ruta).split("\n") if "Acta firmada" in x]
+    lineas = [x for x in leer_abs(ruta, defecto="").split("\n") if "Acta firmada" in x]
     if not lineas:
         if cierre:
             fallos.append("verificacion.md: falta la línea «Acta firmada» (obligatoria con --cierre)")

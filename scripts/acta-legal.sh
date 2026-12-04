@@ -17,7 +17,21 @@ case "$SALIDA/" in
   "$RAIZ"/*) echo "acta: la salida debe estar fuera del repo (D-22)" >&2; exit 1 ;;
 esac
 
-ARCHIVOS=(docs/legal/acta/acta.md docs/legal/README.md docs/legal/habilitacion-postal.md docs/legal/datos-personales.md docs/legal/polizas-y-siniestros.md docs/legal/pago-repartidores.md docs/legal/impacto-por-fase.md docs/legal/riesgos.md docs/legal/textos/politica-tratamiento.md docs/legal/textos/aviso-privacidad.md docs/legal/textos/autorizacion-repartidor.md docs/legal/textos/clausula-transmision.md docs/legal/acta/firma.md)
+ARCHIVOS=(
+  docs/legal/acta/acta.md
+  docs/legal/README.md
+  docs/legal/habilitacion-postal.md
+  docs/legal/datos-personales.md
+  docs/legal/polizas-y-siniestros.md
+  docs/legal/pago-repartidores.md
+  docs/legal/impacto-por-fase.md
+  docs/legal/riesgos.md
+  docs/legal/textos/politica-tratamiento.md
+  docs/legal/textos/aviso-privacidad.md
+  docs/legal/textos/autorizacion-repartidor.md
+  docs/legal/textos/clausula-transmision.md
+  docs/legal/acta/firma.md
+)
 for f in "${ARCHIVOS[@]}"; do
   [ -f "$f" ] || { echo "acta: falta $f" >&2; exit 1; }
 done
