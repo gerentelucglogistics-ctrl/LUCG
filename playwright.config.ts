@@ -70,7 +70,7 @@ export default defineConfig({
     {
       name: "dev",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },

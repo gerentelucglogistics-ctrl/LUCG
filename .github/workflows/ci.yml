@@ -41,6 +41,9 @@ jobs:
         working-directory: ${{ github.workspace }}
       - name: Pruebas
         run: uv run pytest -q --cov=app --cov-report=xml --cov-fail-under=70
+      # CLAUDE.md: 90 % en app/modules/envios además del 70 % global (Pitfall 12). Usa el .coverage del paso anterior.
+      - name: Cobertura de envíos (90 %)
+        run: uv run coverage report --include="app/modules/envios/*" --fail-under=90
       - name: OpenAPI
         run: uv run python -c "import json; from app.main import app; print(json.dumps(app.openapi()))" > ../../packages/api-client/openapi.json
       - uses: actions/upload-artifact@v7
