@@ -16,22 +16,21 @@ from typing import Any
 
 from hypothesis import HealthCheck, event, given, settings
 from hypothesis import strategies as st
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.envios.derivacion import EventoAplicable, Proyeccion, aplicar, derivar_estado, inicial
+from app.modules.envios.derivacion import aplicar, derivar_estado, inicial
 from app.modules.envios.errores import TransicionInvalida
-from app.modules.envios.estados import (
-    TERMINALES,
-    ActorTipo,
-    EstadoFacturacion,
-    EstadoOperativo,
-    EstadoRecaudo,
-    TipoCustodia,
-    TipoEvento,
-)
+from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, TipoCustodia, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import crear_contrato, crear_cuenta, datos_envio, nuevo_evento
+from tests.envios.conftest import (
+    bultos_guardados,
+    crear_contrato,
+    crear_cuenta,
+    datos_envio,
+    eventos_aplicables,
+    nuevo_evento,
+    proyeccion_guardada,
+)
 
 T = TipoEvento
 CONECTOR, USUARIO, SISTEMA = ActorTipo.CONECTOR, ActorTipo.USUARIO, ActorTipo.SISTEMA
@@ -75,54 +74,10 @@ _correccion = st.tuples(
     ),
 )
 Paso = tuple[tuple[TipoEvento, ActorTipo], uuid.UUID, uuid.UUID, dict[str, Any] | None]
+# `_paso_simple` va dos veces a propósito: pesa 2/3 frente a la CORRECCION, para que haya secuencias largas.
 SECUENCIAS = st.lists(st.one_of(_paso_simple, _paso_simple, _correccion), min_size=1, max_size=12)
 FACTURABLES = st.sampled_from(["ENTREGADO", "RECIBIDO_BODEGA", "EN_RUTA"])
 MONTOS = st.sampled_from([None, Decimal("0"), Decimal("45000")])
-
-
-def _eventos(s: Session, envio_id: uuid.UUID) -> list[EventoAplicable]:
-    filas = s.execute(
-        text(
-            "select id, tipo, actor_tipo, hora_servidor, actor_id, ubicacion_id, payload from app.eventos"
-            " where envio_id = :id order by hora_servidor, id"
-        ),
-        {"id": envio_id},
-    ).mappings()
-    return [
-        EventoAplicable(
-            id=f["id"],
-            tipo=T(f["tipo"]),
-            actor_tipo=ActorTipo(f["actor_tipo"]),
-            hora_servidor=f["hora_servidor"],
-            actor_id=f["actor_id"],
-            ubicacion_id=f["ubicacion_id"],
-            payload=f["payload"],
-        )
-        for f in filas
-    ]
-
-
-def _guardada(s: Session, envio_id: uuid.UUID) -> tuple[Proyeccion, list[tuple[Any, ...]]]:
-    e = s.execute(text("select * from app.envios where id = :id"), {"id": envio_id}).mappings().one()
-    proyeccion = Proyeccion(
-        EstadoOperativo(e["estado_operativo"]),
-        TipoCustodia(e["custodia_tipo"]),
-        e["custodia_id"],
-        EstadoRecaudo(e["estado_recaudo"]),
-        EstadoFacturacion(e["estado_facturacion"]),
-        frozenset(e["marcas"]),
-    )
-    bultos = [
-        tuple(b)
-        for b in s.execute(
-            text(
-                "select estado, custodia_tipo, custodia_id from app.bultos"
-                " where envio_id = :id order by codigo"
-            ),
-            {"id": envio_id},
-        )
-    ]
-    return proyeccion, bultos
 
 
 def _registrar_secuencia(s: Session, envio_id: uuid.UUID, pasos: Sequence[Paso]) -> None:
@@ -137,13 +92,12 @@ def _registrar_secuencia(s: Session, envio_id: uuid.UUID, pasos: Sequence[Paso])
 
 
 def _verificar(s: Session, envio_id: uuid.UUID, monto: Decimal | None, facturable: str) -> None:
-    eventos = _eventos(s, envio_id)
+    eventos = eventos_aplicables(s, envio_id)
     derivada = derivar_estado(eventos, monto_recaudo=monto, evento_facturable=facturable)
-    guardada, bultos = _guardada(s, envio_id)
-    assert derivada == guardada
+    assert derivada == proyeccion_guardada(s, envio_id)
     assert derivada.estado is not None
     custodia = (derivada.estado.value, derivada.custodia_tipo.value, derivada.custodia_id)
-    assert bultos == [custodia] * 2
+    assert bultos_guardados(s, envio_id) == [custodia] * 2
 
     # R14: desde un terminal solo una CORRECCION cambia el estado.
     p = inicial(monto)
@@ -177,8 +131,8 @@ def test_propiedad_proyeccion_igual_a_derivacion(
     try:
         envio_id = _caso(sesion_lucg, pasos, monto, facturable)
         # Estadística (--hypothesis-show-statistics): cuántos eventos quedaron y en qué estado terminó.
-        event(f"eventos: {len(_eventos(sesion_lucg, envio_id))}")
-        event(f"estado: {_guardada(sesion_lucg, envio_id)[0].estado}")
+        event(f"eventos: {len(eventos_aplicables(sesion_lucg, envio_id))}")
+        event(f"estado: {proyeccion_guardada(sesion_lucg, envio_id).estado}")
     finally:
         savepoint.rollback()
 

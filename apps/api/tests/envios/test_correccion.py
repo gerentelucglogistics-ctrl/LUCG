@@ -14,7 +14,7 @@ from app.modules.envios.errores import CorreccionInvalida, CorreccionSinPermiso,
 from app.modules.envios.esquemas import EventoRegistrado
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
+from tests.envios.conftest import bultos_guardados, crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
 
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 MOTIVO = "Entrega registrada por error"
@@ -48,11 +48,6 @@ def _envio(s: Session, envio_id: uuid.UUID) -> Any:
     return s.execute(text("select * from app.envios where id = :id"), {"id": envio_id}).mappings().one()
 
 
-def _bultos(s: Session, envio_id: uuid.UUID) -> list[Any]:
-    sql = "select estado, custodia_tipo, custodia_id from app.bultos where envio_id = :id order by codigo"
-    return [tuple(f) for f in s.execute(text(sql), {"id": envio_id})]
-
-
 def _auditoria(s: Session, envio_id: uuid.UUID) -> list[Any]:
     return list(
         s.execute(
@@ -79,14 +74,14 @@ def test_correccion_terminal_sale_de_entregado(sesion_lucg: Session) -> None:
     r = registrar_evento(sesion_lucg, ev)
     assert r.estado_operativo is EstadoOperativo.RECIBIDO_BODEGA and not r.duplicado
     assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "RECIBIDO_BODEGA"
-    assert [b[0] for b in _bultos(sesion_lucg, envio_id)] == ["RECIBIDO_BODEGA"] * 2
+    assert [b[0] for b in bultos_guardados(sesion_lucg, envio_id)] == ["RECIBIDO_BODEGA"] * 2
     payload = sesion_lucg.execute(
         text("select payload from app.eventos where id = :id"), {"id": ev.id}
     ).scalar_one()
     assert payload == {"estado_destino": "RECIBIDO_BODEGA", "motivo": MOTIVO}
 
 
-def test_correccion_custodia_fija_envio_y_bultos(sesion_lucg: Session) -> None:
+def test_correccion_custodia_fija_envio_ybultos_guardados(sesion_lucg: Session) -> None:
     envio_id, _ = _entregado(sesion_lucg)
     bodega = uuid.uuid4()
     payload = {
@@ -97,7 +92,7 @@ def test_correccion_custodia_fija_envio_y_bultos(sesion_lucg: Session) -> None:
     registrar_evento(sesion_lucg, _correccion(envio_id, payload))
     envio = _envio(sesion_lucg, envio_id)
     assert (envio["custodia_tipo"], envio["custodia_id"]) == ("BODEGA", bodega)
-    assert _bultos(sesion_lucg, envio_id) == [("RECIBIDO_BODEGA", "BODEGA", bodega)] * 2
+    assert bultos_guardados(sesion_lucg, envio_id) == [("RECIBIDO_BODEGA", "BODEGA", bodega)] * 2
 
 
 @pytest.mark.parametrize(
