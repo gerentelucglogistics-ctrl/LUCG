@@ -54,6 +54,27 @@ Claves propuestas dentro del jsonb `contratos.reglas` (caben sin cambio de esque
 Default adoptado (B-04): `BLOQUEADO_BODEGA` lleva un motivo tomado de un catálogo nuevo `motivos_bloqueo` (código estable,
 descripción editable); 1.1 define la tabla y sus valores iniciales con bodega. Lo libera el coordinador.
 
+## 4c. Obligaciones legales (fase 0.4)
+
+Campos que la migración de 1.1 agrega por el marco legal (fase 0.4). Detalle, normas y fuentes en
+`docs/legal/impacto-por-fase.md` y `docs/legal/habilitacion-postal.md`; los puntos sin validar están en
+`docs/legal/riesgos.md`. Son propuesta; los nombres los fija 1.1.
+
+| Clave o columna | Valores | Decisión |
+|---|---|---|
+| `contratos.modalidad_legal` | `SUBCONTRATISTA` (por defecto) o `SERVICIO_PROPIO`; columna con check, porque la API de 2.1 hace cumplir la regla | D-07 |
+| `contratos.operador_responsable` | jsonb con razón social y NIT del operador habilitado responsable de la guía; obligatorio con `SUBCONTRATISTA` | D-07 |
+| `lucg_habilitacion_postal` | parámetro global; nulo mientras LUCG no tenga habilitación; con nulo la API rechaza `SERVICIO_PROPIO` | D-06 |
+| `contratos.reglas.pqr_plazo_habiles` | entero, defecto 15 | D-11 |
+| `contratos.reglas.pqr_recurso_plazo_habiles` | entero, defecto 15 | D-11 |
+| `causas_novedad.alias` (CRC) | Desconocido, Rehusado, No reside, No reclamado, Dirección errada, Otros; sin estados nuevos | D-08 |
+
+- El contrato sembrado del aliado actual queda con `SUBCONTRATISTA`.
+- `envios.valor_declarado` ya existe (D-10); no se crea.
+- La tabla `aceptaciones_legales` (con `cuenta_id` y RLS) y el catálogo de `repartidores.vinculacion`
+  (`POR_ENTREGA`, `NOMINA`, `MIXTO`) son de 2.1.
+- El calendario de festivos que piden los plazos PQR en días hábiles es de 4.3.
+
 ## 5. Catálogos en bases alojadas
 
 Hallazgo verificado: `.github/workflows/migrate.yml` aplica migraciones «sin seed» (el seed lleva la contraseña local de
@@ -86,4 +107,4 @@ comodines `* no terminal` y `*` se expanden con la lista de estados terminales d
 ## 8. Lo que no entra
 
 - Carga de datos reales (repartidores, tarifas, equivalencias confirmadas): fases 1.4/1.5 desde la consola.
-- Calendario de festivos de Colombia: solo si el contrato IMILE resulta en días hábiles (idea diferida).
+- Calendario de festivos de Colombia: no entra en 1.1; lo necesitará 4.3 por los plazos PQR y de habeas data en días hábiles (idea diferida).
