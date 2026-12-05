@@ -1,6 +1,6 @@
 # Verificación en dev — fase 1.2 Importador de llegada y de entregas
 
-**Fecha:** 2026-12-05 · **Rama:** `fase/01.2-importador-imile` · **Veredicto gsd-verifier:** pendiente (`01.2-VERIFICATION.md`)
+**Fecha:** 2026-12-05 · **Rama:** `fase/01.2-importador-imile` · **Veredicto gsd-verifier:** passed (5/5 criterios; criterio 5 con override aceptado por el desarrollador; `01.2-VERIFICATION.md`)
 
 ## Ciclo 1: código
 

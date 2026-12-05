@@ -6,12 +6,12 @@ current_phase: 01.2
 current_phase_name: importador de llegada y de entregas
 current_plan: 10
 status: executing
-stopped_at: Plan 01.2-10 completo; falta gsd-verifier
+stopped_at: Fase 1.2 verificada; falta promover-prod
 last_updated: "2026-12-04T19:14:22.949Z"
 last_activity: 2026-12-04
 progress:
   total_phases: 36
-  completed_phases: 6
+  completed_phases: 7
   total_plans: 86
   completed_plans: 77
   percent: 17
@@ -21,7 +21,7 @@ progress:
 
 ## Dónde vamos
 
-Hito: H1 · Fase 1.2 Importador IMILE: cerrada en dev el 2026-12-05 (10/10 planes, 1003 pruebas, cobertura de envíos y del conector 99 %; mes real cargado en dev), a la espera de gsd-verifier. Siguiente: `just promover-prod` con los pasos humanos de prod y luego la fase 1.3.
+Hito: H1 · Fase 1.2 Importador IMILE: cerrada en dev el 2026-12-05 (10/10 planes, 1003 pruebas, cobertura de envíos y del conector 99 %; mes real cargado en dev), gsd-verifier passed (criterio 5 con override: mes por CLI en el entorno de dev). Siguiente: `just promover-prod` con los pasos humanos de prod y luego la fase 1.3.
 
 ## Decisiones vigentes
 
@@ -78,7 +78,7 @@ Hito: H1 · Fase 1.2 Importador IMILE: cerrada en dev el 2026-12-05 (10/10 plane
 
 2026-12-04: prod al día con 1.1. Fase 1.1.1 (ADR-013): `promover-prod.sh`; pendiente humano único y de una vez: la cuenta LUCG cambia la regla de `main` a PR obligatorio con checks (ver ADR-013). Luego `/clear` y `/gsd:discuss-phase 1.2`.
 
-2026-12-05: fase 1.2 cerrada en dev (10 planes, 7 olas), a la espera de gsd-verifier. Siguiente: `just promover-prod "H1 / 1.2 Importador IMILE"` con los pasos humanos de `verificacion.md` (cargar `SUPABASE_SERVICE_KEY` en el worker de prod; jaras97 aprueba prod). Luego `/clear` y `/gsd:discuss-phase 1.3`. Backlog de 1.2: los omitidos de /simplify y /code-review en `01.2-09-SUMMARY.md`; medir Pitfall 4 con la primera carga diaria solapada; confirmar con LUCG los 12 envíos fuera de cobertura. `scripts/railway-dev.sh` da acceso de solo dev al entorno de Railway.
+2026-12-05: fase 1.2 cerrada en dev (10 planes, 7 olas; gsd-verifier passed con override del criterio 5). Siguiente: `just promover-prod "H1 / 1.2 Importador IMILE"` con los pasos humanos de `verificacion.md` (cargar `SUPABASE_SERVICE_KEY` en el worker de prod; jaras97 aprueba prod). Luego `/clear` y `/gsd:discuss-phase 1.3`. Backlog de 1.2: los omitidos de /simplify y /code-review en `01.2-09-SUMMARY.md`; medir Pitfall 4 con la primera carga diaria solapada; confirmar con LUCG los 12 envíos fuera de cobertura. `scripts/railway-dev.sh` da acceso de solo dev al entorno de Railway.
 
 ## Project Reference
 
@@ -95,7 +95,7 @@ Plan: 10 of 10
 **Current Phase Name:** importador de llegada y de entregas
 **Current Plan:** 10
 **Total Plans in Phase:** 10
-**Status:** Phase 01.2 cerrada en dev; pendiente gsd-verifier
+**Status:** Phase 01.2 cerrada en dev; gsd-verifier passed
 **Last Activity:** 2026-12-05
 **Last Activity Description:** Plan 01.2-10: mes real en dev, verificacion.md y ciclo 2 de cierre
 
@@ -104,5 +104,5 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 ## Session Continuity
 
 **Last session:** 2026-12-04T18:06:02.996Z
-**Stopped at:** Plan 01.2-10 completo; falta gsd-verifier
+**Stopped at:** Fase 1.2 verificada; falta promover-prod
 **Resume File:** .planning/phases/01.2-importador-de-llegada-y-de-entregas/verificacion.md
