@@ -300,7 +300,7 @@ Plans:
 - [x] 01.2-07-PLAN.md — (ola 5) CLI, gate de cobertura del conector y script de carga a dev
 - [x] 01.2-08-PLAN.md — (ola 5) endpoint POST 202 y GET del reporte, cliente regenerado, e2e de dev
 - [x] 01.2-09-PLAN.md — (ola 6) verificación local con /simplify y /code-review, preparación de dev y ciclo 1 de cierre
-- [ ] 01.2-10-PLAN.md — (ola 7) carga del mes privado en dev, verificacion.md y ciclo 2 de cierre
+- [x] 01.2-10-PLAN.md — (ola 7) carga del mes privado en dev, verificacion.md y ciclo 2 de cierre
 
 ### Phase 1.3: Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 

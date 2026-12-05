@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 01.2
 current_phase_name: importador de llegada y de entregas
-current_plan: 1
+current_plan: 10
 status: executing
-stopped_at: Phase 1.2 context gathered
+stopped_at: Plan 01.2-10 completo; falta gsd-verifier
 last_updated: "2026-12-04T19:14:22.949Z"
 last_activity: 2026-12-04
 progress:
   total_phases: 36
   completed_phases: 6
   total_plans: 86
-  completed_plans: 76
+  completed_plans: 77
   percent: 17
 ---
 
@@ -21,13 +21,14 @@ progress:
 
 ## Dónde vamos
 
-Hito: H1 · Fase 1.1 Modelo: cerrada en dev el 2026-12-04 (10/10 planes, gsd-verifier passed, 667 pruebas, cobertura de envíos 99 %). Siguiente fase: 1.2 Importador de llegada y de entregas.
+Hito: H1 · Fase 1.2 Importador IMILE: cerrada en dev el 2026-12-05 (10/10 planes, 1003 pruebas, cobertura de envíos y del conector 99 %; mes real cargado en dev), a la espera de gsd-verifier. Siguiente: `just promover-prod` con los pasos humanos de prod y luego la fase 1.3.
 
 ## Decisiones vigentes
 
 - Stack fijado (ver CLAUDE.md). ADR-1..8 en docs/adr.
 - Un solo repo: el del sitio público, convertido en monorepo; el sitio vive en `apps/site` (ADR-007).
 - Ambientes: `dev` (rama `dev`, automático) y `prod` (rama `main`, PR fusionado a mano) (ADR-008).
+- Fase 1.2: importación IMILE por endpoint 202 + worker (procrastinate) o CLI con el mismo servicio; original en Storage privado; Idempotency-Key = sha256(sha256 + cuenta); reporte por fila reanudable (ADR-014).
 - Fase 1.1: modelo por eventos con proyección protegida por triggers (ADR-011), catálogos por migración idempotente (ADR-010), `registrar_evento` único escritor, API de lectura `/api/v1/envios`.
 - ADR-013 (enmienda ADR-009): el bot lleva dev a main con `scripts/promover-prod.sh` al cerrar cada fase; el único paso humano es aprobar prod con jaras97.
 - ADR-012: `app.tarifas_repartidor` sin cuenta_id (tabla interna, L-03), excepción acotada a la regla 1.
@@ -53,7 +54,7 @@ Hito: H1 · Fase 1.1 Modelo: cerrada en dev el 2026-12-04 (10/10 planes, gsd-ver
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
 - Confirmar con LUCG: IMILE primero; portal (H5) y finanzas (H6) después del MVP.
-- Dominio (1.1): IMILE_LLEGADA sobre un envío creado por RELACION_IMPORTADA (GUIA_CREADA) no tiene fila; hoy cae en la regla general del conector (sin cambio + CONFLICTO_CONECTOR). Confirmar en el discuss de 1.2 (con Open Question 6).
+- Dominio (1.1): IMILE_LLEGADA sobre un envío creado por RELACION_IMPORTADA (GUIA_CREADA) no tiene fila; hoy cae en la regla general del conector (sin cambio + CONFLICTO_CONECTOR). Diferido a 2.3 (D-10 de 1.2).
 - Prueba de campo de la PWA dada por hecha por el desarrollador (2026-12-03) con evidencia parcial: solo escaneo sin red en un iPhone. ADR-003 sigue en «Propuesta» (detalle en `00.3-identidad/verificacion.md`).
 
 ## Última verificación en dev
@@ -61,6 +62,8 @@ Hito: H1 · Fase 1.1 Modelo: cerrada en dev el 2026-12-04 (10/10 planes, gsd-ver
 2026-11-29, fase 0.1.1 (guardia normalizada): dev (`6a4820e`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46292620089, PR #14 fusionado por el bot) verificado; evidencia en `.planning/phases/00.1.1-endurecimiento-de-seguridad/verificacion.md`. Prod sigue en `8e0b133` (2026-11-28).
 2026-12-03, fase 0.3 (PR 1): dev (`6626d1d`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47161338029, PR #26 fusionado por el bot, e2e-dev 96 pruebas) verificado; evidencia en `.planning/phases/00.3-identidad/verificacion.md`.
 2026-12-04, fase 1.1: dev (`b5a6022`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47299143773, PR #31 fusionado por el bot, e2e-dev 100 pruebas con las 4 de envios-api) verificado; catálogos y migraciones 0004/0005 consultados en la base de dev. Evidencia en `.planning/phases/01.1-modelo/verificacion.md`.
+2026-12-04, fase 1.2 (ciclo 1): dev (`10cbe0b`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47422057689, PR #36 fusionado por el bot, e2e-dev con `importaciones-api`) verificado.
+2026-12-05, fase 1.2 (mes real): llegada 219, día 13 y mes 1 586 filas cargados en la cuenta IMILE de dev, todos COMPLETADA con 0 errores y 0 conflictos (sin guías compartidas, Pitfall 4 sin medir). Evidencia en `.planning/phases/01.2-importador-de-llegada-y-de-entregas/verificacion.md`.
 2026-12-04, prod: PR #33 (0.1.1–1.1) fusionado por la cuenta LUCG y aprobado por jaras97; deploy-prod https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47385183636 en verde (migraciones, API y worker, humo, Sentry). Prod en `1f0cff0`.
 
 ## Próximo paso
@@ -75,6 +78,8 @@ Hito: H1 · Fase 1.1 Modelo: cerrada en dev el 2026-12-04 (10/10 planes, gsd-ver
 
 2026-12-04: prod al día con 1.1. Fase 1.1.1 (ADR-013): `promover-prod.sh`; pendiente humano único y de una vez: la cuenta LUCG cambia la regla de `main` a PR obligatorio con checks (ver ADR-013). Luego `/clear` y `/gsd:discuss-phase 1.2`.
 
+2026-12-05: fase 1.2 cerrada en dev (10 planes, 7 olas), a la espera de gsd-verifier. Siguiente: `just promover-prod "H1 / 1.2 Importador IMILE"` con los pasos humanos de `verificacion.md` (cargar `SUPABASE_SERVICE_KEY` en el worker de prod; jaras97 aprueba prod). Luego `/clear` y `/gsd:discuss-phase 1.3`. Backlog de 1.2: los omitidos de /simplify y /code-review en `01.2-09-SUMMARY.md`; medir Pitfall 4 con la primera carga diaria solapada; confirmar con LUCG los 12 envíos fuera de cobertura. `scripts/railway-dev.sh` da acceso de solo dev al entorno de Railway.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
@@ -84,20 +89,20 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 01.2 (importador de llegada y de entregas) — EXECUTING
-Plan: 1 of 10
+Phase: 01.2 (importador de llegada y de entregas) — CERRADA EN DEV
+Plan: 10 of 10
 **Current Phase:** 01.2
 **Current Phase Name:** importador de llegada y de entregas
-**Current Plan:** 1
+**Current Plan:** 10
 **Total Plans in Phase:** 10
-**Status:** Executing Phase 01.2
-**Last Activity:** 2026-12-04
-**Last Activity Description:** Phase 01.2 execution started
+**Status:** Phase 01.2 cerrada en dev; pendiente gsd-verifier
+**Last Activity:** 2026-12-05
+**Last Activity Description:** Plan 01.2-10: mes real en dev, verificacion.md y ciclo 2 de cierre
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
 **Last session:** 2026-12-04T18:06:02.996Z
-**Stopped at:** Phase 1.2 context gathered
-**Resume File:** .planning/phases/01.2-importador-de-llegada-y-de-entregas/01.2-CONTEXT.md
+**Stopped at:** Plan 01.2-10 completo; falta gsd-verifier
+**Resume File:** .planning/phases/01.2-importador-de-llegada-y-de-entregas/verificacion.md
