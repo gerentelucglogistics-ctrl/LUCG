@@ -7,12 +7,14 @@
 - Montos como `Decimal`; sin valor en el contrato la celda dice «por confirmar: gerencia» (D-06).
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from decimal import Decimal
 from io import BytesIO
 
 from openpyxl import Workbook
+from openpyxl.cell import Cell, WriteOnlyCell
+from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
 from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut, VencimientoOut
 from app.modules.envios.plazos import BOGOTA
@@ -48,6 +50,15 @@ def _monto(estado: str, monto: Decimal | None) -> Decimal | str:
     return monto if estado == "CALCULADA" and monto is not None else LEYENDA_POR_CONFIRMAR
 
 
+def _celda(hoja: WriteOnlyWorksheet, valor: Celda) -> Celda | Cell:
+    """El valor tal cual, salvo un texto con prefijo de fórmula: celda forzada a texto (T-01.3-22)."""
+    if not (isinstance(valor, str) and valor.startswith(_PREFIJOS_FORMULA)):
+        return valor
+    celda = WriteOnlyCell(hoja, value=valor)
+    celda.data_type = "s"
+    return celda
+
+
 def _fila(v: VencimientoOut) -> list[Celda]:
     return [
         v.guia,
@@ -64,13 +75,18 @@ def _fila(v: VencimientoOut) -> list[Celda]:
     ]
 
 
-def vencimientos_xlsx(filas: Sequence[VencimientoOut], multa: MultaOut, aviso: AvisoDatosOut) -> bytes:
-    """Libro con una hoja «vencimientos»: aviso (fila 1), multa total (fila 2), cabecera (fila 3) y datos."""
-    libro = Workbook()
-    hoja = libro.active
-    assert hoja is not None
-    hoja.title = "vencimientos"
-    hoja.append(
+def vencimientos_xlsx(filas: Iterable[VencimientoOut], multa: MultaOut, aviso: AvisoDatosOut) -> bytes:
+    """Libro con una hoja «vencimientos»: aviso (fila 1), multa total (fila 2), cabecera (fila 3) y datos.
+
+    Modo `write_only` (en flujo, una sola pasada): un texto que parece fórmula va como celda de texto.
+    """
+    libro = Workbook(write_only=True)
+    hoja = libro.create_sheet("vencimientos")
+
+    def agregar(valores: Sequence[Celda]) -> None:
+        hoja.append([_celda(hoja, v) for v in valores])
+
+    agregar(
         [
             "Calculado en (hora de Bogotá)",
             _hora(aviso.calculado_en),
@@ -80,16 +96,10 @@ def vencimientos_xlsx(filas: Sequence[VencimientoOut], multa: MultaOut, aviso: A
             _hora(aviso.ultima_importacion_entregas),
         ]
     )
-    hoja.append(
-        ["Multa estimada", multa.estado, "Tipo", multa.tipo, "Total", _monto(multa.estado, multa.total)]
-    )
-    hoja.append(list(CABECERA))
+    agregar(["Multa estimada", multa.estado, "Tipo", multa.tipo, "Total", _monto(multa.estado, multa.total)])
+    agregar(CABECERA)
     for v in filas:
-        hoja.append(_fila(v))
-    for fila in hoja.iter_rows():
-        for celda in fila:
-            if isinstance(celda.value, str) and celda.value.startswith(_PREFIJOS_FORMULA):
-                celda.data_type = "s"
+        agregar(_fila(v))
     salida = BytesIO()
     libro.save(salida)
     return salida.getvalue()

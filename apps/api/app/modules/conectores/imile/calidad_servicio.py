@@ -12,8 +12,10 @@ las reglas, de `envios.servicio.reglas_vigentes`. Solo escribe sus dos tablas: `
 
 import json
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from datetime import date
+from typing import Any
 
 import sentry_sdk
 from sqlalchemy import text
@@ -32,14 +34,14 @@ from app.modules.conectores.imile.errores import ImportacionNoEncontrada
 from app.modules.conectores.imile.esquemas_calidad import HallazgoOut, PaginaHallazgosOut
 from app.modules.conectores.imile.normalizacion import normalizar_texto
 from app.modules.envios.consulta import (
-    cuentas_con_entregas_imile,
     dias_de_entrega,
     entregas_imile_del_dia,
+    entregas_imile_por_cuenta,
     entregas_por_dia,
     guias_aliado,
 )
 from app.modules.envios.errores import ReglasContratoInvalidas
-from app.modules.envios.servicio import reglas_vigentes
+from app.modules.envios.servicio import contratos_vigentes, reglas_del_contrato, reglas_vigentes
 
 _BLOQUEO = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))")
 _BORRAR_DIA = text("delete from app.hallazgos_calidad where cuenta_id = :c and dia = :d")
@@ -61,8 +63,8 @@ _ENVIOS_IMPORTACION = text(
     "select distinct envio_id from app.importacion_filas where importacion_id = :id"
     " and resultado in ('creada', 'aplicada', 'conflicto') and envio_id is not null"
 )
-_CALCULOS_CUENTA = text(
-    "select dia, huella_umbrales, entregas from app.calculos_calidad where cuenta_id = :c"
+_CALCULOS = text(
+    "select cuenta_id, dia, huella_umbrales, entregas from app.calculos_calidad where cuenta_id = any(:ids)"
 )
 
 # Lista de hallazgos: filtros opcionales con binds (sin SQL armado). Los conteos usan los mismos filtros salvo
@@ -99,16 +101,20 @@ class ResultadoRecalculo:
     hallazgos: int
 
 
-def _umbrales(s: Session, cuenta_id: uuid.UUID) -> UmbralesCalidad:
-    """Umbrales efectivos del contrato vigente (sin contrato, los de D-12).
+def _umbrales_de(reglas: Mapping[str, Any]) -> UmbralesCalidad:
+    """Umbrales efectivos de las reglas de un contrato (sin `controles_calidad`, los de D-12).
 
     Inválidos → ReglasContratoInvalidas, con un mensaje que no repite los valores del contrato.
     """
-    reglas = reglas_vigentes(s, cuenta_id)
     try:
         return umbrales_efectivos(reglas)
     except ValueError:
         raise ReglasContratoInvalidas("controles_calidad inválido") from None
+
+
+def _umbrales(s: Session, cuenta_id: uuid.UUID) -> UmbralesCalidad:
+    """Umbrales efectivos del contrato vigente (sin contrato, los de D-12)."""
+    return _umbrales_de(reglas_vigentes(s, cuenta_id))
 
 
 def recalcular_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> ResultadoRecalculo:
@@ -179,28 +185,31 @@ def dias_afectados(s: Session, importacion_id: uuid.UUID) -> tuple[uuid.UUID, li
     return cuenta, dias_de_entrega(s, envios)
 
 
-def dias_por_revisar(s: Session) -> list[tuple[uuid.UUID, date]]:
-    """(cuenta, día) con entregas IMILE cuyo cálculo falta o está desactualizado (contexto de sistema).
+def dias_por_revisar(s: Session) -> dict[uuid.UUID, list[date]]:
+    """Días de Bogotá, por cuenta, con entregas IMILE cuyo cálculo falta o quedó desactualizado.
 
-    Desactualizado: la huella de los umbrales efectivos actuales o el número de entregas del día no coinciden
-    con lo registrado. Una cuenta con reglas inválidas se omite y se avisa a Sentry solo con su id.
+    Contexto de sistema. Desactualizado: la huella de los umbrales efectivos actuales o el número de
+    entregas del día no coinciden con lo registrado. Una cuenta con reglas inválidas se omite y se avisa a
+    Sentry solo con su id. Tres consultas en total (entregas por cuenta y día, contratos vigentes y
+    cálculos), no tres por cuenta.
     """
     fijar_contexto(s, None)
-    pendientes: list[tuple[uuid.UUID, date]] = []
-    for cuenta in cuentas_con_entregas_imile(s):
+    entregas = entregas_imile_por_cuenta(s)
+    cuentas = list(entregas)
+    contratos = contratos_vigentes(s, cuentas)
+    calculados = {(c, dia): (h, n) for c, dia, h, n in s.execute(_CALCULOS, {"ids": cuentas})}
+    pendientes: dict[uuid.UUID, list[date]] = {}
+    for cuenta, por_dia in entregas.items():
         try:
-            huella = huella_umbrales(_umbrales(s, cuenta))
+            huella = huella_umbrales(_umbrales_de(reglas_del_contrato(contratos.get(cuenta))))
         except ReglasContratoInvalidas:
             sentry_sdk.capture_message(
                 "calidad: reglas inválidas en una cuenta", level="warning", tags={"cuenta_id": str(cuenta)}
             )
             continue
-        calculados = {dia: (h, n) for dia, h, n in s.execute(_CALCULOS_CUENTA, {"c": cuenta})}
-        pendientes.extend(
-            (cuenta, dia)
-            for dia, n in entregas_por_dia(s, cuenta).items()
-            if calculados.get(dia) != (huella, n)
-        )
+        dias = [dia for dia, n in por_dia.items() if calculados.get((cuenta, dia)) != (huella, n)]
+        if dias:
+            pendientes[cuenta] = dias
     return pendientes
 
 

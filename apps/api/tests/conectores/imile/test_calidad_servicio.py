@@ -354,7 +354,7 @@ def test_dias_afectados_importacion_inexistente(sesion_lucg: Session) -> None:
 
 
 def _de_cuenta(s: Session, cuenta: uuid.UUID) -> list[date]:
-    return [d for c, d in dias_por_revisar(s) if c == cuenta]
+    return dias_por_revisar(s).get(cuenta, [])
 
 
 def test_dias_por_revisar_ciclo(

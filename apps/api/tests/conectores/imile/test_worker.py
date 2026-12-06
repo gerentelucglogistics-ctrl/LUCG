@@ -499,7 +499,7 @@ async def test_revisar_encola_sin_calculo_y_tras_cambiar_umbrales(
 
 
 def test_revisar_falla_solo_con_el_codigo(monkeypatch: pytest.MonkeyPatch) -> None:
-    def falla(_s: Session) -> list[tuple[uuid.UUID, date]]:
+    def falla(_s: Session) -> dict[uuid.UUID, list[date]]:
         raise DBAPIError("select %(p)s", {"p": "Juana Pérez 7.88,-76.62"}, Exception("restricción"))
 
     monkeypatch.setattr(worker.calidad_servicio, "dias_por_revisar", falla)
@@ -515,9 +515,9 @@ def test_revisar_falla_solo_con_el_codigo(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_revisar_encola_por_cuenta(monkeypatch: pytest.MonkeyPatch) -> None:
     a, b = uuid.uuid4(), uuid.uuid4()
-    pares = [(a, DIA), (b, DIA), (a, date(2026, 11, 5))]
+    por_cuenta = {a: [DIA, date(2026, 11, 5)], b: [DIA]}
     encolados: list[tuple[uuid.UUID, list[date]]] = []
-    monkeypatch.setattr(worker.calidad_servicio, "dias_por_revisar", lambda _s: pares)
+    monkeypatch.setattr(worker.calidad_servicio, "dias_por_revisar", lambda _s: por_cuenta)
     monkeypatch.setattr(worker, "encolar_recalculo", lambda c, d: encolados.append((c, list(d))) or len(d))
 
     worker.revisar_calidad.func(_CONTEXTO_PERIODICO, timestamp=0)

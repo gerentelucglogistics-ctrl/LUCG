@@ -1,5 +1,4 @@
 import uuid
-from collections import defaultdict
 from collections.abc import Callable, Iterable
 from datetime import date
 
@@ -226,11 +225,8 @@ def revisar_calidad(context: procrastinate.JobContext, timestamp: int) -> None:
 
     def revisar() -> None:
         with SessionLocal() as s:
-            pares = calidad_servicio.dias_por_revisar(s)
-        por_cuenta: dict[uuid.UUID, list[date]] = defaultdict(list)
-        for cuenta, dia in pares:
-            por_cuenta[cuenta].append(dia)
-        for cuenta, dias in por_cuenta.items():
+            pendientes = calidad_servicio.dias_por_revisar(s)
+        for cuenta, dias in pendientes.items():
             encolar_recalculo(cuenta, dias)
 
     _, fallo = _sin_valores(revisar)

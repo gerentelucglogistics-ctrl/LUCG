@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile import lectura
 from app.modules.envios.consulta import (
-    cuentas_con_entregas_imile,
     dias_de_entrega,
     entregas_imile_del_dia,
+    entregas_imile_por_cuenta,
     entregas_por_dia,
     guias_aliado,
 )
@@ -135,7 +135,9 @@ def test_cuentas_y_guias(
 ) -> None:
     importar_fixture(sesion_lucg, cuenta_imile, "entregas_dia.xlsx")
     _contexto(sesion_lucg)
-    assert cuenta_imile in cuentas_con_entregas_imile(sesion_lucg)
+    por_cuenta = entregas_imile_por_cuenta(sesion_lucg)
+    assert cuenta_imile in por_cuenta
+    assert por_cuenta[cuenta_imile] == entregas_por_dia(sesion_lucg, cuenta_imile)
     entregas = entregas_imile_del_dia(sesion_lucg, cuenta_imile, DIA)
     guias = guias_aliado(sesion_lucg, [e.envio_id for e in entregas])
     assert guias == {e.envio_id: e.payload["guia"] for e in entregas}
@@ -149,4 +151,4 @@ def test_rls_cuenta_ajena_no_ve_entregas(
     _contexto(sesion_lucg, "cuenta", uuid.uuid4(), [])
     assert entregas_imile_del_dia(sesion_lucg, cuenta_imile, DIA) == []
     assert entregas_por_dia(sesion_lucg, cuenta_imile) == {}
-    assert cuenta_imile not in cuentas_con_entregas_imile(sesion_lucg)
+    assert cuenta_imile not in entregas_imile_por_cuenta(sesion_lucg)

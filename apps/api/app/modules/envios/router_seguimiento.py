@@ -17,7 +17,6 @@ from app.core.auth import requiere_rol
 from app.core.db import SesionDep
 from app.core.paginacion import Limite, Posicion
 from app.modules.envios import exportacion, seguimiento
-from app.modules.envios.errores import ExportacionDemasiadoGrande
 from app.modules.envios.esquemas_seguimiento import (
     PaginaPendientesOut,
     PaginaVencimientosOut,
@@ -80,10 +79,14 @@ def vencimientos_xlsx(
     """Todos los vencimientos filtrados con la multa, en .xlsx (horas de Bogotá); 422 si superan el tope."""
     ahora = datetime.now(UTC)
     filas, multa = seguimiento.filas_vencimientos(
-        s, cuenta_id, ahora=ahora, tipo=tipo, fecha_desde=fecha_desde, fecha_hasta=fecha_hasta
+        s,
+        cuenta_id,
+        ahora=ahora,
+        tipo=tipo,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
+        max_filas=exportacion.MAX_FILAS_XLSX,
     )
-    if len(filas) > exportacion.MAX_FILAS_XLSX:
-        raise ExportacionDemasiadoGrande
     datos = exportacion.vencimientos_xlsx(filas, multa, seguimiento.aviso_datos(s, cuenta_id, ahora=ahora))
     # El nombre solo lleva la fecha de Bogotá: nunca datos del usuario en la cabecera (T-01.3-23).
     nombre = f"vencimientos-{ahora.astimezone(BOGOTA).date().isoformat()}.xlsx"
