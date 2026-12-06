@@ -195,16 +195,22 @@ def dias_con_entregas(
     return list(entregas_por_dia(s, cuenta_id, desde=desde, hasta=hasta))  # ya ordenados por día (SQL)
 
 
+def cuenta_de_importacion(s: Session, importacion_id: uuid.UUID) -> uuid.UUID:
+    """Cuenta de la importación, en contexto de sistema; inexistente → ImportacionNoEncontrada."""
+    fijar_contexto(s, None)
+    cuenta: uuid.UUID | None = s.execute(_CUENTA_IMPORTACION, {"id": importacion_id}).scalar_one_or_none()
+    if cuenta is None:
+        raise ImportacionNoEncontrada()
+    return cuenta
+
+
 def dias_afectados(s: Session, importacion_id: uuid.UUID) -> tuple[uuid.UUID, list[date]]:
     """Cuenta de la importación y días de Bogotá a recalcular: los de las entregas de los envíos que tocó.
 
     Sirve para entregas y para llegadas (una llegada tardía cambia MUNICIPIO_DISTINTO). Cuentan las filas
     creada, aplicada o conflicto. Contexto de sistema; importación inexistente → ImportacionNoEncontrada.
     """
-    fijar_contexto(s, None)
-    cuenta = s.execute(_CUENTA_IMPORTACION, {"id": importacion_id}).scalar_one_or_none()
-    if cuenta is None:
-        raise ImportacionNoEncontrada()
+    cuenta = cuenta_de_importacion(s, importacion_id)
     envios = list(s.execute(_ENVIOS_IMPORTACION, {"id": importacion_id}).scalars())
     return cuenta, dias_de_entrega(s, envios)
 

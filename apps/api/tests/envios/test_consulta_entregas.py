@@ -14,9 +14,12 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal
 from app.modules.envios.consulta import (
     MarcaEventos,
+    cuentas_con_entregas_imile,
     dias_de_entrega,
     dias_imile_desde,
     entregas_imile_del_dia,
+    entregas_para_cargos,
+    entregas_por_da,
     entregas_por_dia,
     guias_aliado,
     marca_de,
@@ -197,3 +200,69 @@ def test_dias_imile_desde_por_llegada_reciente(
         # Las entregas quedan antes de `desde`: el día solo puede venir del lado de las llegadas.
         assert dias_imile_desde(s, {cuenta: marca + timedelta(microseconds=1)})[cuenta] == [DIA]
         assert cuenta not in dias_imile_desde(s, {cuenta: despues.marca + timedelta(microseconds=1)})
+
+
+# --- liquidación (fase 1.4, ADR-006) --------------------------------------------------------------------
+# `cuenta_todo` trae entregas_mes.xlsx y entregas_dia.xlsx (más la llegada): escenario de cuadre de RESEARCH.
+
+ENTREGAS_CUADRE = 516
+
+
+def test_entregas_para_cargos_cuadre(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    _contexto(sesion_lucg)
+    entregas = entregas_para_cargos(sesion_lucg, cuenta_todo)
+    assert len(entregas) == ENTREGAS_CUADRE == sum(entregas_por_dia(sesion_lucg, cuenta_todo).values())
+    assert entregas == sorted(entregas, key=lambda e: (e.hora, e.evento_id))
+    assert all(e.cuenta_id == cuenta_todo and e.hora.utcoffset() is not None for e in entregas)
+    assert all(e.da_normalizado for e in entregas)
+    assert {e.estado_operativo for e in entregas} == {"ENTREGADO"}
+    assert sum(e.municipio_codigo is None for e in entregas) == 2  # fuera de cobertura
+
+
+def test_entregas_por_da_cuadre(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    _contexto(sesion_lucg)
+    por_da = entregas_por_da(sesion_lucg, cuenta_todo)
+    assert len(por_da) == 21 and sum(por_da.values()) == ENTREGAS_CUADRE
+    # Medido: el día trae 12 de DA 02 y 1 de DA 01 (RESEARCH los anotó al revés).
+    assert (por_da["repartidor 01"], por_da["repartidor 02"]) == (15, 80)  # 14 + 1 y 68 + 12
+    assert "" not in por_da
+
+
+def _para_cargos_y_por_da(s: Session, cuenta: uuid.UUID) -> tuple[object, ...]:
+    _contexto(s)
+    return entregas_para_cargos(s, cuenta), entregas_por_da(s, cuenta)
+
+
+def test_para_cargos_y_por_da_no_cambian_al_reimportar(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    antes = _para_cargos_y_por_da(sesion_lucg, cuenta_todo)
+    importar_fixture(sesion_lucg, cuenta_todo, "entregas_dia.xlsx")
+    assert _para_cargos_y_por_da(sesion_lucg, cuenta_todo) == antes
+
+
+def test_para_cargos_y_por_da_sin_conflicto(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    antes = _para_cargos_y_por_da(sesion_lucg, cuenta_dos)
+    fila = valores_fila("entregas_dia.xlsx")
+    hora = datetime.strptime(fila["Delivered time"], FORMATO) + timedelta(minutes=1)
+    fila["Delivered time"] = hora.strftime(FORMATO)
+    imp = importar_bytes(sesion_lucg, cuenta_dos, libro_de("entregas_dia.xlsx", [fila]))
+    assert imp.conteos.conflictos == 1
+    assert _eventos_entrega(sesion_lucg, cuenta_dos) == 14  # el conflicto sí es un evento
+    assert _para_cargos_y_por_da(sesion_lucg, cuenta_dos) == antes
+    assert len(entregas_para_cargos(sesion_lucg, cuenta_dos)) == 13
+
+
+def test_cuentas_con_entregas_imile(
+    sesion_lucg: Session, cuenta_todo: uuid.UUID, cuenta_dos: uuid.UUID, cuenta_imile: uuid.UUID
+) -> None:
+    _contexto(sesion_lucg)
+    cuentas = cuentas_con_entregas_imile(sesion_lucg)
+    assert {cuenta_todo, cuenta_dos} <= set(cuentas)
+    assert cuenta_imile not in cuentas
+    assert cuentas == sorted(cuentas)
+
+
+def test_para_cargos_rls_cuenta_ajena(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    fijar_contexto(sesion_lucg, "cuenta", uuid.uuid4(), [])
+    assert entregas_para_cargos(sesion_lucg, cuenta_todo) == []
+    assert entregas_por_da(sesion_lucg, cuenta_todo) == {}
+    assert cuenta_todo not in cuentas_con_entregas_imile(sesion_lucg)

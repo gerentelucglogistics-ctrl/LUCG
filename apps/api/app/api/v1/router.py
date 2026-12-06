@@ -6,6 +6,7 @@ from app.modules.conectores.imile import router as importaciones_imile
 from app.modules.conectores.imile import router_calidad
 from app.modules.envios import router as envios
 from app.modules.envios import router_seguimiento
+from app.modules.liquidacion import router as liquidacion
 from app.modules.prueba_campo import router as prueba_campo
 
 api_v1 = APIRouter(prefix="/api/v1")
@@ -16,6 +17,9 @@ api_v1.include_router(envios.router)
 api_v1.include_router(importaciones_imile.router)
 api_v1.include_router(router_seguimiento.router)
 api_v1.include_router(router_calidad.router)
+api_v1.include_router(liquidacion.router_equivalencias)
+api_v1.include_router(liquidacion.router_repartidores)
+api_v1.include_router(liquidacion.router_liquidacion)
 # Lista permitida, nunca denegada: un ambiente nuevo o mal escrito (p. ej. "staging") no expone el módulo
 # desechable de la prueba de campo (fase 0.3, T-00.3-15).
 if get_settings().app_env in {"local", "test", "dev"}:

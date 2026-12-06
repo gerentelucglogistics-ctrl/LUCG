@@ -336,15 +336,35 @@ Plans:
 ### Phase 1.4: Equivalencias de repartidor, cargos y liquidación por paquete entregado
 
 **Hito**: H1 Conector IMILE
-**Goal**: Equivalencias de repartidor, cargos y liquidación por paquete entregado
+**Goal**: El backend convierte el DA de cada entrega IMILE en un repartidor de LUCG mediante equivalencias sugeridas y confirmadas por una persona, genera el cargo `PAGO_ENTREGA` con la tarifa vigente (evento `CARGO_GENERADO` + `app.cargos`, reversos por `CORRECCION`) y produce la liquidación mensual por repartidor con cierre explícito, huella y exportable para el contador; API, CLI y jobs, sin pantalla; cruce y cuadre del mes real en dev
 **Depends on**: Phase 1.3
-**Requirements**: TBD (hito H1: R10–R14, R20–R26)
+**Requirements**: R23, R26 (parte de repartidores; el cierre de mes para IMILE es de 1.5), R14
 **Success Criteria** (what must be TRUE):
 
-  0. Arrastre de 0.2: confirmar el cruce DA ↔ repartidores contra la lista real de LUCG (18 repartidores); en 0.2 solo se cruzó contra los 22 DA del Excel.
-  1. TBD en /gsd:discuss-phase 1.4. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+  0. Arrastre de 0.2: el cruce de los DA del mes real en dev queda confirmado contra la lista real de repartidores de LUCG, con los conteos en `verificacion.md`: con repartidor, no liquidables y pendientes, sin nombres (D-06, D-07, D-12).
+  1. Con las fixtures y tarifas sintéticas, la liquidación por repartidor y periodo da totales exactos, incluidos varios DA por repartidor, un DA no liquidable, uno pendiente, uno sin tarifa y un cambio de tarifa a mitad de mes; regenerar o reimportar no duplica cargos (D-01..D-04, D-09, D-10, D-13, D-19).
+  2. Confirmar una equivalencia, cargar una tarifa o reasignar genera o reversa los cargos de los periodos abiertos sin tocar los cerrados; una entrega tardía después del cierre cae en el primer periodo abierto con su fecha real y su semana ISO; toda acción queda auditada (D-05, D-14, D-16, D-17, R14).
+  3. Los endpoints de equivalencias, repartidores y liquidación y el exportable (.xlsx y .csv con las 10 columnas de `docs/legal/pago-repartidores.md`) responden 200 a un coordinador y 401 sin token en dev (e2e-dev `liquidacion-api`); las pruebas locales cubren el 403; `packages/api-client` queda regenerado (D-11, D-15, D-18).
+  4. Sobre el mes real en dev, las entregas por repartidor (liquidables, sin tarifa y no liquidables) cuadran contra un SQL independiente, con los conteos en `verificacion.md`; los montos reales esperan las tarifas de gerencia (D-19).
 
-**Plans**: TBD
+  Compuerta del hito H1 (se cierra en 1.5): un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+
+**Plans**: 12 plans en 11 olas (la migración corre en la ola 1 solo junto a la capa pura; de la ola 4 en adelante los planes con pruebas de base van en serie)
+
+Plans:
+
+- [x] 01.4-01-PLAN.md — (ola 1) migración 0008 (cargos inmutables, periodos, equivalencias confirmables, repartidores con documento, tarifas sin solape), tipos y ADR-016
+- [x] 01.4-02-PLAN.md — (ola 1) capa pura de liquidación: periodo y semana ISO de Bogotá, tarifa vigente, periodo de destino, ids v5, sugerencia (hypothesis) y gate del 90 %
+- [x] 01.4-03-PLAN.md — (ola 2) envios.cargos (CARGO_GENERADO y reverso por CORRECCION) y lecturas tipadas de entregas
+- [x] 01.4-04-PLAN.md — (ola 3) contratos del módulo, generación idempotente de cargos y equivalencias pendientes, cuadre con las fixtures
+- [x] 01.4-05-PLAN.md — (ola 4) equivalencias (confirmar, no liquidable, reasignar con reversos) y repartidores y tarifas con auditoría
+- [x] 01.4-06-PLAN.md — (ola 5) periodos: resumen, cierre con huella, tardía y concurrencia; exportable .xlsx y .csv
+- [x] 01.4-07-PLAN.md — (ola 6) job de cargos encadenado tras la importación, periódico reconciliar_cargos, CLI de importación y regla 4 de la skill
+- [x] 01.4-08-PLAN.md — (ola 7) API de equivalencias, repartidores y liquidación
+- [x] 01.4-09-PLAN.md — (ola 8) CLI de carga desde CSV privado, generar y cerrar periodo, recetas just
+- [x] 01.4-10-PLAN.md — (ola 9) cliente regenerado, e2e liquidacion-api de solo lectura y glosario
+- [ ] 01.4-11-PLAN.md — (ola 10) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
+- [ ] 01.4-12-PLAN.md — (ola 11) carga real en dev (ruta del CSV: único insumo humano), cruce y cuadre del mes, verificacion.md y ciclo 2
 
 ### Phase 1.5: Consola
 

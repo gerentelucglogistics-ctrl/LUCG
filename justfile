@@ -41,6 +41,7 @@ test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
 	cd apps/api && uv run coverage report --include="app/modules/envios/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/conectores/imile/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/liquidacion/*" --fail-under=90
 	pnpm test
 
 lint:
@@ -65,6 +66,19 @@ importar-imile archivo cuenta:
 # Mismo servicio que el worker; imprime solo conteos por día
 recalcular-calidad cuenta *args:
 	cd apps/api && uv run python -m app.modules.conectores.imile.cli_calidad --cuenta "{{cuenta}}" {{args}}
+
+# Carga repartidores, DA y tarifas desde un CSV privado (D-07): just cargar-repartidores <csv fuera del repo> <cuenta> <actor>
+# Mismo servicio que la API, idempotente, nunca reasigna; imprime solo conteos
+cargar-repartidores csv cuenta actor:
+	cd apps/api && uv run python -m app.modules.liquidacion.cli_carga "{{csv}}" --cuenta "{{cuenta}}" --actor "{{actor}}"
+
+# Genera en el acto los cargos que faltan de una cuenta (D-03): just liquidar-cargos <cuenta>
+liquidar-cargos cuenta:
+	cd apps/api && uv run python -m app.modules.liquidacion.cli_liquidacion generar --cuenta "{{cuenta}}"
+
+# Cierra un periodo de liquidación con totales y huella (D-16): just cerrar-periodo <AAAA-MM> <actor>
+cerrar-periodo periodo actor:
+	cd apps/api && uv run python -m app.modules.liquidacion.cli_liquidacion cerrar --periodo "{{periodo}}" --actor "{{actor}}"
 
 # Sube un archivo IMILE al API de dev por el endpoint y espera el reporte; nunca apunta a prod (lee .env.dev)
 importar-imile-dev archivo cuenta:

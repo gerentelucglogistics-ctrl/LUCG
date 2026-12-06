@@ -278,6 +278,277 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/equivalencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Equivalencias
+         * @description DA de la cuenta con estado, sugerencia y entregas; los de más entregas primero.
+         */
+        get: operations["listar_equivalencias_api_v1_equivalencias_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equivalencias/{equivalencia_id}/confirmar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmar Equivalencia
+         * @description Confirma el repartidor del DA y encola la generación de cargos de la cuenta tras el commit.
+         */
+        post: operations["confirmar_equivalencia_api_v1_equivalencias__equivalencia_id__confirmar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equivalencias/{equivalencia_id}/no-liquidable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Equivalencia No Liquidable
+         * @description Marca el DA como no liquidable (con motivo); reversa los cargos que hubiera.
+         */
+        post: operations["equivalencia_no_liquidable_api_v1_equivalencias__equivalencia_id__no_liquidable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equivalencias/{equivalencia_id}/reasignar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reasignar Equivalencia
+         * @description Cambia el destino de una equivalencia confirmada, con reversos y cargos nuevos; tras el commit encola
+         *     la cuenta (las entregas del DA sin cargo pueden quedar por generar con el repartidor nuevo).
+         */
+        post: operations["reasignar_equivalencia_api_v1_equivalencias__equivalencia_id__reasignar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repartidores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar Repartidores */
+        get: operations["listar_repartidores_api_v1_repartidores_get"];
+        put?: never;
+        /** Crear Repartidor */
+        post: operations["crear_repartidor_api_v1_repartidores_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repartidores/{repartidor_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Actualizar Repartidor */
+        patch: operations["actualizar_repartidor_api_v1_repartidores__repartidor_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/repartidores/{repartidor_id}/tarifas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar Tarifas */
+        get: operations["listar_tarifas_api_v1_repartidores__repartidor_id__tarifas_get"];
+        put?: never;
+        /**
+         * Crear Tarifa
+         * @description Crea la tarifa y, tras el commit, encola la generación de cargos de cada cuenta con entregas.
+         */
+        post: operations["crear_tarifa_api_v1_repartidores__repartidor_id__tarifas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repartidores/{repartidor_id}/tarifas/{tarifa_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Corregir Tarifa
+         * @description Corrige la tarifa y, tras el commit, encola cada cuenta con entregas (como `crear_tarifa`).
+         */
+        patch: operations["corregir_tarifa_api_v1_repartidores__repartidor_id__tarifas__tarifa_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/liquidacion/periodos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar Periodos */
+        get: operations["listar_periodos_api_v1_liquidacion_periodos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/liquidacion/periodos/{periodo}/resumen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resumen Periodo
+         * @description Borrador al momento si el periodo está abierto; lo congelado si está cerrado.
+         */
+        get: operations["resumen_periodo_api_v1_liquidacion_periodos__periodo__resumen_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/liquidacion/periodos/{periodo}/cargos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cargos Periodo */
+        get: operations["cargos_periodo_api_v1_liquidacion_periodos__periodo__cargos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/liquidacion/periodos/{periodo}/exportable.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exportable Xlsx
+         * @description Exportable para el contador en .xlsx; «-borrador» en el nombre si el periodo sigue abierto.
+         */
+        get: operations["exportable_xlsx_api_v1_liquidacion_periodos__periodo__exportable_xlsx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/liquidacion/periodos/{periodo}/exportable.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exportable Csv
+         * @description Exportable para el contador en .csv (UTF-8 con BOM).
+         */
+        get: operations["exportable_csv_api_v1_liquidacion_periodos__periodo__exportable_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/liquidacion/periodos/{periodo}/cerrar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cerrar Periodo
+         * @description Congela el periodo con totales y huella; cerrar de nuevo devuelve lo congelado.
+         */
+        post: operations["cerrar_periodo_api_v1_liquidacion_periodos__periodo__cerrar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -401,6 +672,60 @@ export interface components {
             guia_lucg: string;
             estado_operativo: components["schemas"]["EstadoOperativo"];
         };
+        /** CargoOut */
+        CargoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Evento Entrega Id
+             * Format: uuid
+             */
+            evento_entrega_id: string;
+            /** Concepto */
+            concepto: string;
+            /** Repartidor Id */
+            repartidor_id: string | null;
+            /** Tarifa Id */
+            tarifa_id: string | null;
+            /** Cantidad */
+            cantidad: number;
+            /** Valor Unitario */
+            valor_unitario: string;
+            /** Valor */
+            valor: string;
+            /**
+             * Fecha Entrega
+             * Format: date
+             */
+            fecha_entrega: string;
+            /** Semana Iso */
+            semana_iso: string;
+            /** Municipio Codigo */
+            municipio_codigo: string | null;
+            /** Periodo Entrega */
+            periodo_entrega: string;
+            /** Periodo */
+            periodo: string;
+            /** Version */
+            version: number;
+            /** Revierte Cargo Id */
+            revierte_cargo_id: string | null;
+            /** De Periodo Anterior */
+            de_periodo_anterior: boolean;
+        };
         /** CatalogosOut */
         CatalogosOut: {
             /** Causas Novedad */
@@ -416,6 +741,32 @@ export interface components {
             nombre: string;
             /** Categoria */
             categoria: string;
+        };
+        /** ConfirmarEquivalenciaIn */
+        ConfirmarEquivalenciaIn: {
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Motivo */
+            motivo?: string | null;
+        };
+        /** ConteoEntregasOut */
+        ConteoEntregasOut: {
+            /** Das */
+            das: number;
+            /** Entregas */
+            entregas: number;
+        };
+        /** ConteosEquivalenciasOut */
+        ConteosEquivalenciasOut: {
+            /** Pendiente */
+            PENDIENTE: number;
+            /** Confirmada */
+            CONFIRMADA: number;
+            /** No Liquidable */
+            NO_LIQUIDABLE: number;
         };
         /**
          * ConteosOut
@@ -442,6 +793,32 @@ export interface components {
          * @enum {string}
          */
         ControlCalidad: "WEB_SIN_APP" | "SIN_COORDENADAS" | "MISMO_PUNTO" | "RAFAGA" | "RECEPTOR_OTROS_SIN_NOMBRE" | "FUERA_HORARIO" | "OFFLINE_TARDIO" | "MUNICIPIO_DISTINTO";
+        /**
+         * DescuentosOut
+         * @description Descuentos pendientes de aprobación de gerencia: en 0 hasta que se definan.
+         */
+        DescuentosOut: {
+            /**
+             * Descuento Faltante
+             * @default 0
+             */
+            DESCUENTO_FALTANTE: string;
+            /**
+             * Multa Retraso
+             * @default 0
+             */
+            MULTA_RETRASO: string;
+            /**
+             * Perdido
+             * @default 0
+             */
+            PERDIDO: string;
+            /**
+             * Leyenda
+             * @default por aprobar: gerencia
+             */
+            leyenda: string;
+        };
         /**
          * EnvioOut
          * @description Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03).
@@ -482,6 +859,37 @@ export interface components {
             referencias: components["schemas"]["ReferenciaOut"][];
             /** Eventos */
             eventos: components["schemas"]["EventoOut"][];
+        };
+        /** EquivalenciaOut */
+        EquivalenciaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Da */
+            da: string;
+            /** Entregas */
+            entregas: number;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "PENDIENTE" | "CONFIRMADA" | "NO_LIQUIDABLE";
+            /** Repartidor Id */
+            repartidor_id: string | null;
+            sugerencia: components["schemas"]["SugerenciaOut"] | null;
+            /** Motivo */
+            motivo: string | null;
+            /** Confirmado Por */
+            confirmado_por: string | null;
+            /** Confirmado En */
+            confirmado_en: string | null;
         };
         /**
          * EstadoFacturacion
@@ -798,6 +1206,34 @@ export interface components {
             /** Leyenda */
             leyenda: string | null;
         };
+        /** NoLiquidableIn */
+        NoLiquidableIn: {
+            /** Motivo */
+            motivo: string;
+        };
+        /** PaginaCargosOut */
+        PaginaCargosOut: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["CargoOut"][];
+        };
+        /** PaginaEquivalenciasOut */
+        PaginaEquivalenciasOut: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            conteos: components["schemas"]["ConteosEquivalenciasOut"];
+            /** Items */
+            items: components["schemas"]["EquivalenciaOut"][];
+        };
         /**
          * PaginaHallazgosOut
          * @description Página de hallazgos con el total filtrado, conteos por control y el estado de los cálculos.
@@ -922,6 +1358,29 @@ export interface components {
             /** Marcas */
             marcas: string[];
         };
+        /** PeriodoOut */
+        PeriodoOut: {
+            /** Periodo */
+            periodo: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "CERRADO";
+            /** Cerrado En */
+            cerrado_en: string | null;
+            /** Cerrado Por */
+            cerrado_por: string | null;
+            /** Huella */
+            huella: string | null;
+        };
+        /** ReasignarEquivalenciaIn */
+        ReasignarEquivalenciaIn: {
+            /** Repartidor Id */
+            repartidor_id: string | null;
+            /** Motivo */
+            motivo: string;
+        };
         /** ReceptorOut */
         ReceptorOut: {
             /** Codigo */
@@ -935,6 +1394,73 @@ export interface components {
             tipo: string;
             /** Valor */
             valor: string;
+        };
+        /** RepartidorCambiosIn */
+        RepartidorCambiosIn: {
+            /** Nombre */
+            nombre?: string | null;
+            /** Tipo Documento */
+            tipo_documento?: ("CC" | "CE" | "PPT" | "PEP" | "PA" | "NIT") | null;
+            /** Numero Documento */
+            numero_documento?: string | null;
+            /** Activo */
+            activo?: boolean | null;
+        };
+        /** RepartidorIn */
+        RepartidorIn: {
+            /** Nombre */
+            nombre: string;
+            /** Tipo Documento */
+            tipo_documento?: ("CC" | "CE" | "PPT" | "PEP" | "PA" | "NIT") | null;
+            /** Numero Documento */
+            numero_documento?: string | null;
+            /**
+             * Activo
+             * @default true
+             */
+            activo: boolean;
+        };
+        /** RepartidorLiquidacionOut */
+        RepartidorLiquidacionOut: {
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Nombre */
+            nombre: string;
+            /** Entregas Liquidadas */
+            entregas_liquidadas: number;
+            /** Valor Bruto */
+            valor_bruto: string;
+            /** Entregas Sin Tarifa */
+            entregas_sin_tarifa: number;
+            /** Entregas Por Generar */
+            entregas_por_generar: number;
+            /** De Periodo Anterior */
+            de_periodo_anterior: number;
+            /** Reversos */
+            reversos: number;
+            /** Sin Documento */
+            sin_documento: boolean;
+        };
+        /** RepartidorOut */
+        RepartidorOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
+            /** Tipo Documento */
+            tipo_documento: ("CC" | "CE" | "PPT" | "PEP" | "PA" | "NIT") | null;
+            /** Numero Documento */
+            numero_documento: string | null;
+            /** Activo */
+            activo: boolean;
+            /** Sin Documento */
+            sin_documento: boolean;
         };
         /**
          * ReporteImportacionOut
@@ -1010,6 +1536,37 @@ export interface components {
              */
             truncado: boolean;
         };
+        /** ResumenLiquidacionOut */
+        ResumenLiquidacionOut: {
+            /** Periodo */
+            periodo: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "CERRADO";
+            /** Por Repartidor */
+            por_repartidor: components["schemas"]["RepartidorLiquidacionOut"][];
+            no_liquidables: components["schemas"]["ConteoEntregasOut"];
+            pendientes: components["schemas"]["ConteoEntregasOut"];
+            no_entregados: components["schemas"]["ConteoEntregasOut"];
+            /** Repartidores Sin Documento */
+            repartidores_sin_documento: number;
+            descuentos: components["schemas"]["DescuentosOut"];
+            /** Inconsistentes */
+            inconsistentes: number;
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+            /** Cerrado En */
+            cerrado_en: string | null;
+            /** Cerrado Por */
+            cerrado_por: string | null;
+            /** Huella */
+            huella: string | null;
+        };
         /** ResumenOut */
         ResumenOut: {
             /**
@@ -1069,6 +1626,80 @@ export interface components {
             version: string;
             /** Env */
             env: string;
+        };
+        /**
+         * SugerenciaOut
+         * @description Repartidor más cercano al DA; es solo una sugerencia, nunca confirma (D-13).
+         */
+        SugerenciaOut: {
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Nombre */
+            nombre: string;
+            /** Distancia */
+            distancia: number;
+        };
+        /** TarifaCambiosIn */
+        TarifaCambiosIn: {
+            /** Valor */
+            valor?: number | string | null;
+            /** Vigente Hasta */
+            vigente_hasta?: string | null;
+            /**
+             * Corregir
+             * @default false
+             */
+            corregir: boolean;
+            /** Motivo */
+            motivo?: string | null;
+        };
+        /** TarifaIn */
+        TarifaIn: {
+            /** Valor */
+            valor: number | string;
+            /**
+             * Vigente Desde
+             * Format: date
+             */
+            vigente_desde: string;
+            /** Vigente Hasta */
+            vigente_hasta?: string | null;
+            /** Municipio Codigo */
+            municipio_codigo?: string | null;
+            /**
+             * Corregir
+             * @default false
+             */
+            corregir: boolean;
+            /** Motivo */
+            motivo?: string | null;
+        };
+        /** TarifaOut */
+        TarifaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Valor */
+            valor: string;
+            /**
+             * Vigente Desde
+             * Format: date
+             */
+            vigente_desde: string;
+            /** Vigente Hasta */
+            vigente_hasta: string | null;
+            /** Municipio Codigo */
+            municipio_codigo: string | null;
         };
         /**
          * TipoArchivo
@@ -1637,6 +2268,567 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaginaHallazgosOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_equivalencias_api_v1_equivalencias_get: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+                estado?: ("PENDIENTE" | "CONFIRMADA" | "NO_LIQUIDABLE") | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaEquivalenciasOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirmar_equivalencia_api_v1_equivalencias__equivalencia_id__confirmar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                equivalencia_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmarEquivalenciaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquivalenciaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    equivalencia_no_liquidable_api_v1_equivalencias__equivalencia_id__no_liquidable_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                equivalencia_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoLiquidableIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquivalenciaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reasignar_equivalencia_api_v1_equivalencias__equivalencia_id__reasignar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                equivalencia_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasignarEquivalenciaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquivalenciaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_repartidores_api_v1_repartidores_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepartidorOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    crear_repartidor_api_v1_repartidores_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepartidorIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepartidorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    actualizar_repartidor_api_v1_repartidores__repartidor_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                repartidor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepartidorCambiosIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepartidorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_tarifas_api_v1_repartidores__repartidor_id__tarifas_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                repartidor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TarifaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    crear_tarifa_api_v1_repartidores__repartidor_id__tarifas_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                repartidor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TarifaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TarifaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    corregir_tarifa_api_v1_repartidores__repartidor_id__tarifas__tarifa_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                repartidor_id: string;
+                tarifa_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TarifaCambiosIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TarifaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_periodos_api_v1_liquidacion_periodos_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeriodoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resumen_periodo_api_v1_liquidacion_periodos__periodo__resumen_get: {
+        parameters: {
+            query?: {
+                cuenta_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumenLiquidacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cargos_periodo_api_v1_liquidacion_periodos__periodo__cargos_get: {
+        parameters: {
+            query?: {
+                repartidor_id?: string | null;
+                cuenta_id?: string | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaCargosOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    exportable_xlsx_api_v1_liquidacion_periodos__periodo__exportable_xlsx_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    exportable_csv_api_v1_liquidacion_periodos__periodo__exportable_csv_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv; charset=utf-8": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cerrar_periodo_api_v1_liquidacion_periodos__periodo__cerrar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeriodoOut"];
                 };
             };
             /** @description Validation Error */

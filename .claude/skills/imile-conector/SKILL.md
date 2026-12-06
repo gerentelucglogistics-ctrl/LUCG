@@ -29,7 +29,9 @@ el anonimizador las vacía). La llegada trae además `Data Source` (S mayúscula
 3. Llegada: crear envío si no existe (cuenta IMILE, ref tipo `guia_aliado`), evento `IMILE_LLEGADA`,
    estado RECIBIDO_BODEGA, `fecha_limite = llegada + plazo del contrato`.
 4. Entrega: si el envío no existe, crearlo con marca `sin_llegada_registrada`; evento `IMILE_ENTREGA` con todo
-   el payload; estado ENTREGADO; `CARGO_GENERADO` al repartidor con tarifa vigente solo si la equivalencia está confirmada.
+   el payload; estado ENTREGADO; tras la importación, por job (fase 1.4, D-03): `CARGO_GENERADO` al repartidor
+   solo si la equivalencia está confirmada con repartidor y hay tarifa vigente en la fecha de Bogotá; sin tarifa
+   no hay cargo.
 5. Nombres de `DA`: normalizar (trim, minúsculas, sin acentos, espacios simples) y buscar en `equivalencias_repartidor`;
    sin equivalencia → sugerir por distancia de edición y dejar "pendiente de confirmar".
 6. Municipios: normalizar y resolver por alias; desconocido → fila válida pero marcada `fuera_cobertura`.
