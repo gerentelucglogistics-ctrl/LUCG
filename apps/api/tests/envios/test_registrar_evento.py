@@ -6,7 +6,7 @@ nunca se borran eventos.
 
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.modules.envios import servicio
+from app.modules.envios.consulta import obtener_envio
 from app.modules.envios.derivacion import EventoAplicable, Proyeccion, derivar_estado
 from app.modules.envios.errores import (
     CodigoDeOtroEnvio,
@@ -27,7 +28,7 @@ from app.modules.envios.errores import (
     ReglasContratoInvalidas,
     TransicionInvalida,
 )
-from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo, EventoRegistrado
+from app.modules.envios.esquemas import CLAVE_ORIGEN, DatosEnvioNuevo, EventoNuevo, EventoRegistrado
 from app.modules.envios.estados import (
     MARCA_CONFLICTO,
     MARCA_SIN_LLEGADA,
@@ -38,9 +39,10 @@ from app.modules.envios.estados import (
     TipoCustodia,
     TipoEvento,
 )
-from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import crear_contrato, crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
+from tests.envios.conftest import datos_envio, nuevo_evento
+from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
 SIN_NADA = {"referencias": 0, "bultos": 0, "envios": 0, "eventos": 0}
@@ -590,6 +592,13 @@ def test_payload_con_clave_reservada_se_rechaza() -> None:
         nuevo_evento(LLEGADA, CONECTOR, payload={"_servidor": {}})
 
 
+@pytest.mark.parametrize("actor", [ActorTipo.USUARIO, ActorTipo.SISTEMA])
+def test_payload_con_origen_fuera_de_un_conector_se_rechaza(actor: ActorTipo) -> None:
+    with pytest.raises(ValidationError, match=CLAVE_ORIGEN):
+        nuevo_evento(LLEGADA, actor, payload={CLAVE_ORIGEN: {"fila": 2}})
+    assert CLAVE_ORIGEN in nuevo_evento(LLEGADA, CONECTOR, payload={CLAVE_ORIGEN: {"fila": 2}}).payload
+
+
 @pytest.mark.parametrize(
     "payload", [{"d": datetime(2026, 12, 1, tzinfo=UTC)}, {"m": Decimal("1.5")}, {"n": float("nan")}]
 )
@@ -656,3 +665,145 @@ def test_recaudo_sin_monto_rechaza_cobro(sesion_lucg: Session) -> None:
     with pytest.raises(TransicionInvalida):
         registrar_evento(sesion_lucg, nuevo_evento(TipoEvento.RECAUDO_COBRADO, USUARIO, envio_id=r.envio_id))
     assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
+
+
+# --- llegada tardía (D-09 de 1.2) y envio_creado (D-06 de 1.2) ------------------------------------
+
+PLAZO_2_DIAS = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
+
+
+def test_llegada_tardia_fija_plazo_y_quita_marca_sin_conflicto(sesion_lucg: Session) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    crear_contrato(sesion_lucg, cuenta, PLAZO_2_DIAS)
+    entrega = registrar_evento(
+        sesion_lucg, nuevo_evento(ENTREGA, CONECTOR), envio_nuevo=datos_envio(cuenta, guia)
+    )
+    assert entrega.envio_creado is True
+    assert _envio(sesion_lucg, entrega.envio_id)["fecha_limite"] is None
+
+    martes_10 = datetime(2026, 12, 1, 10, 0, tzinfo=BOGOTA)
+    _, r = _llegada(sesion_lucg, cuenta, guia, hora_dispositivo=martes_10)
+    assert (r.envio_id, r.conflicto, r.envio_creado, r.duplicado) == (entrega.envio_id, None, False, False)
+    assert r.estado_operativo is EstadoOperativo.ENTREGADO
+    assert MARCA_SIN_LLEGADA not in r.marcas and MARCA_CONFLICTO not in r.marcas
+    envio = _envio(sesion_lucg, r.envio_id)
+    esperado = calcular_fecha_limite(martes_10, PLAZO_2_DIAS)
+    assert esperado is not None
+    assert envio["fecha_limite"] == esperado
+    assert esperado.astimezone(BOGOTA).date() == date(2026, 12, 3)
+    assert envio["estado_operativo"] == "ENTREGADO" and envio["marcas"] == []
+
+
+def test_llegada_tardia_sin_marca_es_conflicto_y_no_fija_plazo(sesion_lucg: Session) -> None:
+    """D-13: el reingreso no mueve la fecha límite; la llegada sobre un ENTREGADO normal es conflicto."""
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    crear_contrato(sesion_lucg, cuenta, PLAZO_2_DIAS)
+    _, primera = _llegada(
+        sesion_lucg, cuenta, guia, hora_dispositivo=datetime(2026, 12, 1, 10, tzinfo=BOGOTA)
+    )
+    plazo = _envio(sesion_lucg, primera.envio_id)["fecha_limite"]
+    assert primera.envio_creado is True and plazo is not None
+
+    _, reingreso = _llegada(
+        sesion_lucg, cuenta, guia, hora_dispositivo=datetime(2026, 12, 5, 10, tzinfo=BOGOTA)
+    )
+    assert reingreso.conflicto and MARCA_CONFLICTO in reingreso.marcas
+    assert reingreso.envio_creado is False
+    assert _envio(sesion_lucg, primera.envio_id)["fecha_limite"] == plazo
+
+    registrar_evento(sesion_lucg, nuevo_evento(ENTREGA, CONECTOR, envio_id=primera.envio_id))
+    _, tarde = _llegada(sesion_lucg, cuenta, guia, hora_dispositivo=datetime(2026, 12, 9, 10, tzinfo=BOGOTA))
+    assert tarde.conflicto and tarde.estado_operativo is EstadoOperativo.ENTREGADO
+    assert _envio(sesion_lucg, primera.envio_id)["fecha_limite"] == plazo
+
+
+def test_envio_creado_falso_sin_envio_nuevo_y_en_duplicado(sesion_lucg: Session) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    ev, r = _llegada(sesion_lucg, cuenta, guia)
+    assert r.envio_creado is True
+    otra = registrar_evento(sesion_lucg, ev, envio_nuevo=datos_envio(cuenta, guia))
+    assert (otra.duplicado, otra.envio_creado) == (True, False)
+    entrega = registrar_evento(sesion_lucg, nuevo_evento(ENTREGA, CONECTOR, envio_id=r.envio_id))
+    assert entrega.envio_creado is False
+
+
+# --- trazabilidad _origen y diferencias (D-12, D-11 de 1.2) --------------------------------------
+
+
+def test_origen_distinto_es_duplicado(sesion_lucg: Session) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    origen = {"archivo": "llegada-1.xlsx", "fila": 4}
+    ev, r = _llegada(sesion_lucg, cuenta, guia, payload={"scan": "x", CLAVE_ORIGEN: origen})
+    otro_origen = {"scan": "x", CLAVE_ORIGEN: {"archivo": "otro", "fila": 9}}
+    otra = registrar_evento(
+        sesion_lucg, ev.model_copy(update={"payload": otro_origen}), envio_nuevo=datos_envio(cuenta, guia)
+    )
+    assert (otra.duplicado, otra.envio_creado, otra.envio_id) == (True, False, r.envio_id)
+    sin_origen = ev.model_copy(update={"payload": {"scan": "x"}})
+    assert registrar_evento(sesion_lucg, sin_origen, envio_nuevo=datos_envio(cuenta, guia)).duplicado is True
+    assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
+    assert _evento_guardado(sesion_lucg, ev.id)["payload"][CLAVE_ORIGEN] == origen  # gana la primera
+
+
+def test_origen_no_sale_en_la_vista_de_cuenta(sesion_lucg: Session) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    _, r = _llegada(sesion_lucg, cuenta, guia, payload={"scan": "x", CLAVE_ORIGEN: {"fila": 4}})
+    interno = obtener_envio(sesion_lucg, r.envio_id, interno=True)
+    vista_cuenta = obtener_envio(sesion_lucg, r.envio_id, interno=False)
+    assert CLAVE_ORIGEN in interno["eventos"][0]["payload"]
+    assert vista_cuenta["eventos"][0]["payload"] == {"scan": "x"}
+
+
+def test_diferencias_en_el_payload(sesion_lucg: Session) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    payload = {"pod_origen": "a", "scan": "x", CLAVE_ORIGEN: {"fila": 1}}
+    ev, r = _llegada(sesion_lucg, cuenta, guia, payload=payload)
+    cambiado = {**payload, "pod_origen": "b", CLAVE_ORIGEN: {"fila": 2}}
+    with pytest.raises(EventoIdReutilizado) as e:
+        registrar_evento(
+            sesion_lucg, ev.model_copy(update={"payload": cambiado}), envio_nuevo=datos_envio(cuenta, guia)
+        )
+    assert e.value.diferencias == ["pod_origen"]
+    assert (e.value.codigo, e.value.status, e.value.evento_id) == ("EVENTO_ID_REUTILIZADO", 422, ev.id)
+    assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
+
+
+def test_diferencias_claves_que_sobran_o_faltan(sesion_lucg: Session) -> None:
+    """Las claves que solo están de un lado cuentan; los números iguales para JSONB no."""
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    ev, _ = _llegada(sesion_lucg, cuenta, guia, payload={"a": 1, "b": 2})
+    otro = ev.model_copy(update={"payload": {"b": 2.0, "c": 3}})
+    with pytest.raises(EventoIdReutilizado) as e:
+        registrar_evento(sesion_lucg, otro, envio_nuevo=datos_envio(cuenta, guia))
+    assert e.value.diferencias == ["a", "c"]
+
+
+def test_diferencias_en_columnas_y_envio(sesion_lucg: Session) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    ev, _ = _llegada(sesion_lucg, cuenta, guia, dispositivo_id="d1")
+    otra = ev.model_copy(
+        update={"hora_dispositivo": datetime(2026, 1, 1, tzinfo=UTC), "dispositivo_id": "d2"}
+    )
+    with pytest.raises(EventoIdReutilizado) as e:
+        registrar_evento(sesion_lucg, otra, envio_nuevo=datos_envio(cuenta, _guia()))
+    assert e.value.diferencias == ["dispositivo_id", "envio", "hora_dispositivo"]
+
+
+def test_diferencias_ignoran_lo_que_agrega_el_servidor(sesion_lucg: Session) -> None:
+    """El `_servidor` guardado en un conflicto no aparece como diferencia."""
+    cuenta = crear_cuenta(sesion_lucg)
+    _, r = _llegada(sesion_lucg, cuenta, _guia())
+    registrar_evento(sesion_lucg, nuevo_evento(ENTREGA, CONECTOR, envio_id=r.envio_id))
+    ev = nuevo_evento(ENTREGA, CONECTOR, envio_id=r.envio_id, payload={"fila": 3})
+    assert registrar_evento(sesion_lucg, ev).conflicto
+    with pytest.raises(EventoIdReutilizado) as e:
+        registrar_evento(sesion_lucg, ev.model_copy(update={"payload": {"fila": 4}}))
+    assert e.value.diferencias == ["fila"]
+
+
+def test_diferencias_error_sin_lista_y_ordenado() -> None:
+    evento_id = uuid.uuid4()
+    assert EventoIdReutilizado(evento_id).diferencias == []
+    e = EventoIdReutilizado(evento_id, ["b", "a", "b"])
+    assert e.diferencias == ["a", "b"]
+    assert e.detalle == f"El evento {evento_id} ya fue registrado con otro contenido"  # sin claves ni valores

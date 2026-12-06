@@ -28,14 +28,20 @@ class TransicionInvalida(ErrorDominio):
 
 
 class EventoIdReutilizado(ErrorDominio):
-    """El id del evento ya existe con otro contenido (coherente con IDEMPOTENCY_KEY_REUTILIZADA). 422."""
+    """El id del evento ya existe con otro contenido (coherente con IDEMPOTENCY_KEY_REUTILIZADA). 422.
 
-    def __init__(self, evento_id: uuid.UUID) -> None:
+    `diferencias` (D-11 de 1.2): nombres de las columnas y claves del payload que difieren, ordenados y sin
+    repetir; nunca valores. Vacía si no se pudo comparar (el id es de otra cuenta).
+    """
+
+    def __init__(self, evento_id: uuid.UUID, diferencias: list[str] | None = None) -> None:
         super().__init__(
             "EVENTO_ID_REUTILIZADO",
             f"El evento {evento_id} ya fue registrado con otro contenido",
             status=422,
         )
+        self.evento_id = evento_id
+        self.diferencias = sorted(set(diferencias or []))
 
 
 class EnvioNoEncontrado(ErrorDominio):
@@ -118,3 +124,14 @@ class ReferenciaNoEncontrada(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("REFERENCIA_NO_ENCONTRADA", "No hay envíos con esa referencia.", status=404)
+
+
+class ExportacionDemasiadoGrande(ErrorDominio):
+    """La exportación supera el tope de filas del .xlsx (T-01.3-24): hay que filtrar. 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "EXPORTACION_DEMASIADO_GRANDE",
+            "La exportación tiene demasiadas filas: filtre por fechas o por tipo",
+            status=422,
+        )

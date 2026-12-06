@@ -1,19 +1,29 @@
 import os
+import subprocess
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Annotated, Any
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
+from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy.orm import Session
+
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta_imile, fijar_contexto
 
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://lucg_api:lucg_api@127.0.0.1:55322/postgres")
 os.environ.setdefault("DATABASE_URL_ADMIN", "postgresql+psycopg://postgres:postgres@127.0.0.1:55322/postgres")
 os.environ.setdefault("SUPABASE_URL", "http://127.0.0.1:55321")
 os.environ.setdefault("SUPABASE_JWKS_URL", "http://127.0.0.1:55321/auth/v1/.well-known/jwks.json")
+
+RAIZ = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture
@@ -60,3 +70,204 @@ def jwks_falso(monkeypatch: pytest.MonkeyPatch, clave_ec: ec.EllipticCurvePrivat
         monkeypatch.setattr("app.core.auth._jwks", lambda: falso)
 
     return _instalar
+
+
+# Fixtures compartidas por tests/envios y tests/conectores ---------------------------------------
+
+
+@pytest.fixture(scope="session")
+def engine_lucg() -> Iterator[Engine]:
+    engine = create_engine(os.environ["DATABASE_URL"])  # rol lucg_api, sin BYPASSRLS
+    yield engine
+    engine.dispose()
+
+
+@contextmanager
+def _transaccion_externa(engine: Engine) -> Iterator[Connection]:
+    """Conexión `lucg_api` con una transacción que siempre se revierte y el contexto de coordinador.
+
+    El contexto va en la transacción externa: un s.rollback() dentro de la prueba no lo deshace.
+    """
+    with engine.connect() as con:
+        trans = con.begin()
+        con.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+        try:
+            yield con
+        finally:
+            trans.rollback()
+
+
+@pytest.fixture
+def sesion_lucg(engine_lucg: Engine) -> Iterator[Session]:
+    """Sesión `lucg_api` en una transacción externa con savepoint; nada queda en la base."""
+    with _transaccion_externa(engine_lucg) as con:
+        s = Session(bind=con, join_transaction_mode="create_savepoint")
+        try:
+            yield s
+        finally:
+            s.close()
+
+
+# Datos compartidos por módulo (plan 01.3-09): importar las fixtures IMILE una vez por módulo y no por prueba.
+# Un módulo que los usa redefine `sesion_lucg` como `sesion_compartida`: cada prueba corre en un SAVEPOINT de
+# la transacción del módulo y lo revierte al terminar (datos, contexto RLS y reglas cambiadas). Un commit de
+# la sesión solo libera su propio savepoint; nada queda en la base. No sirve para pruebas que confirman de
+# verdad ni para las que abren otra conexión (worker, CLI): no verían los datos.
+
+
+@pytest.fixture(scope="module")
+def conexion_compartida(engine_lucg: Engine) -> Iterator[Connection]:
+    """Transacción `lucg_api` abierta todo el módulo; se revierte al final."""
+    with _transaccion_externa(engine_lucg) as con:
+        yield con
+
+
+@pytest.fixture
+def sesion_compartida(conexion_compartida: Connection) -> Iterator[Session]:
+    """`sesion_lucg` sobre los datos del módulo, dentro de un SAVEPOINT que se revierte al terminar."""
+    savepoint = conexion_compartida.begin_nested()
+    s = Session(bind=conexion_compartida, join_transaction_mode="create_savepoint")
+    try:
+        yield s
+    finally:
+        s.close()
+        if savepoint.is_active:
+            savepoint.rollback()
+
+
+@pytest.fixture(scope="module")
+def storage_compartido() -> Iterator[dict[str, bytes]]:
+    """`storage_falso` para todo el módulo (los datos compartidos se importan antes de cada prueba)."""
+    with pytest.MonkeyPatch.context() as mp, _storage_en_memoria(mp) as objetos:
+        yield objetos
+
+
+@pytest.fixture(scope="session")
+def engine_admin() -> Iterator[Engine]:
+    engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def cuenta_imile(sesion_lucg: Session) -> uuid.UUID:
+    """Cuenta ALIADO nueva con contrato vigente (plazo de 2 días con corte a fin de día)."""
+    return crear_cuenta_imile(sesion_lucg)
+
+
+@pytest.fixture
+def cuenta_confirmada(engine_admin: Engine) -> uuid.UUID:
+    """Cuenta ALIADO con contrato vigente, confirmada de verdad (el worker y el CLI abren otra conexión)."""
+    with Session(engine_admin) as s:
+        cuenta = crear_cuenta_imile(s, "IMILE confirmada")
+        s.commit()
+    return cuenta
+
+
+PREFIJO_STORAGE = "/storage/v1/object/importaciones/"
+
+
+@contextmanager
+def _storage_en_memoria(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
+    """Storage en memoria: los POST guardan el archivo por ruta y los GET lo devuelven (o 400 not_found)."""
+    from app.core.config import get_settings
+    from app.modules.conectores.imile import storage
+
+    objetos: dict[str, bytes] = {}
+
+    def responder(r: httpx.Request) -> httpx.Response:
+        ruta = r.url.path.removeprefix(PREFIJO_STORAGE)
+        if r.method == "POST":
+            # Cuerpo multipart: basta con extraer el contenido del único campo `file`.
+            cuerpo = r.read()
+            frontera = r.headers["content-type"].split("boundary=")[1].encode()
+            parte = cuerpo.split(b"--" + frontera)[1]
+            objetos[ruta] = parte.split(b"\r\n\r\n", 1)[1].removesuffix(b"\r\n")
+            return httpx.Response(200, json={"Key": f"importaciones/{ruta}"})
+        if ruta in objetos:
+            return httpx.Response(200, content=objetos[ruta])
+        return httpx.Response(400, json={"statusCode": "404", "error": "not_found"})
+
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "clave-falsa-de-prueba")
+    get_settings.cache_clear()
+    monkeypatch.setattr(storage, "_cliente", httpx.Client(transport=httpx.MockTransport(responder)))
+    try:
+        yield objetos
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.fixture
+def storage_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
+    """Storage en memoria para una prueba (ver `_storage_en_memoria`)."""
+    with _storage_en_memoria(monkeypatch) as objetos:
+        yield objetos
+
+
+@pytest.fixture
+def clave_servicio(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Clave de servicio del Supabase local (o de SUPABASE_SERVICE_KEY) puesta en el entorno de Settings."""
+    from app.core.config import get_settings
+
+    clave = os.environ.get("SUPABASE_SERVICE_KEY", "")
+    if not clave:
+        salida = subprocess.run(
+            ["supabase", "status", "-o", "env"],  # noqa: S607
+            cwd=RAIZ,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        valores = {k: v.strip('"') for k, _, v in (ln.partition("=") for ln in salida.splitlines())}
+        clave = valores.get("SERVICE_ROLE_KEY") or valores.get("SECRET_KEY") or ""
+    if not clave:
+        pytest.fail("No hay SUPABASE_SERVICE_KEY ni `supabase status` disponible: levanta Supabase local.")
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", clave)
+    get_settings.cache_clear()
+    yield clave
+    get_settings.cache_clear()
+
+
+# Lectura por HTTP (plan 01.3-06: /seguimiento y /calidad) ----------------------------------------
+
+
+@pytest.fixture
+def api_lectura(
+    client: TestClient, sesion_lucg: Session, jwks_falso: Callable[..., None]
+) -> Iterator[TestClient]:
+    """Cliente con JWKS falso cuyos endpoints usan `sesion_lucg` con el contexto de RLS del token."""
+    from fastapi import Depends
+
+    from app.core.auth import Principal, principal_actual
+    from app.core.db import sesion_dep
+    from app.main import app
+
+    jwks_falso()
+
+    def _sesion(p: Annotated[Principal, Depends(principal_actual)]) -> Iterator[Session]:
+        fijar_contexto(sesion_lucg, p.org_tipo, uuid.UUID(p.org_id) if p.org_id else None, p.roles)
+        try:
+            yield sesion_lucg
+        finally:
+            fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+
+    app.dependency_overrides[sesion_dep] = _sesion
+    try:
+        yield client
+    finally:
+        app.dependency_overrides.pop(sesion_dep, None)
+
+
+@pytest.fixture
+def cabeceras_lectura(emitir_token: Callable[..., str]) -> Callable[..., dict[str, str]]:
+    """Fábrica de cabeceras con solo `Authorization` (roles por defecto: coordinador)."""
+
+    def _cabeceras(
+        roles: list[str] | None = None, org_tipo: str = "lucg", org_id: uuid.UUID | None = None
+    ) -> dict[str, str]:
+        meta: dict[str, Any] = {"org_tipo": org_tipo, "roles": roles or ["coordinador"]}
+        if org_id is not None:
+            meta["org_id"] = str(org_id)
+        return {"Authorization": f"Bearer {emitir_token(app_metadata=meta)}"}
+
+    return _cabeceras

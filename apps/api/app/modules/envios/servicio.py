@@ -31,22 +31,27 @@ Decisiones:
 - Contrato vigente: el de la fecha de Bogotá del registro. Reglas mal tipadas (las rechaza
   `calcular_fecha_limite` o `evento_facturable` fuera del catálogo) → ReglasContratoInvalidas (409): la
   solicitud es válida y lo que falla es la configuración del contrato; nunca un 500.
-- `fecha_limite` se fija cuando IMILE_LLEGADA crea el envío (A6), desde `hora_dispositivo` (Scan Time) o, si
-  falta, `hora_servidor`. Ninguna condición depende del nombre de la cuenta (D-07 de 0.4).
+- `fecha_limite` se fija cuando la llegada fija el plazo (`Aplicacion.completa_llegada`): IMILE_LLEGADA crea
+  el envío (A6) o completa una entrega sin llegada (D-09 de 1.2); desde `hora_dispositivo` (Scan Time) o, si
+  falta, `hora_servidor`. Un reingreso no la mueve.
+  Ninguna condición depende del nombre de la cuenta (D-07 de 0.4).
 - Lo que agrega el servidor al payload va bajo `_servidor` y no participa en la comparación de idempotencia
-  (Pitfall 4); tampoco `hora_servidor`. El payload se compara con igualdad de jsonb en Postgres (los números
-  se normalizan) y, si llega `envio_nuevo`, su primera referencia debe ser del envío del evento guardado.
+  (Pitfall 4); tampoco `hora_servidor` ni la trazabilidad `_origen` (D-12 de 1.2: gana la primera versión).
+  El payload se compara clave por clave en Postgres (los números se normalizan) y, si llega `envio_nuevo`, su
+  primera referencia debe ser del envío del evento guardado. Lo que difiere viaja en
+  `EventoIdReutilizado.diferencias` (D-11 de 1.2), solo nombres, nunca valores.
+- `EventoRegistrado.envio_creado` (D-06 de 1.2): True solo si este registro creó el envío.
 """
 
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import RowMapping, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -70,6 +75,7 @@ from app.modules.envios.errores import (
 )
 from app.modules.envios.esquemas import (
     CLAVE_SERVIDOR,
+    CLAVES_METADATOS,
     DatosEnvioNuevo,
     EventoNuevo,
     EventoRegistrado,
@@ -145,22 +151,23 @@ def _restriccion(e: IntegrityError) -> str | None:
 def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None) -> EventoRegistrado:
     """Paso 3: todo en un SAVEPOINT; cualquier excepción (incluida _YaRegistrado) lo revierte (D-05)."""
     with s.begin_nested():
-        envio_id = _resolver_o_crear(s, ev, envio_nuevo) if envio_nuevo is not None else ev.envio_id
+        envio_id, envio_creado = (
+            _resolver_o_crear(s, ev, envio_nuevo) if envio_nuevo is not None else (ev.envio_id, False)
+        )
         assert envio_id is not None  # garantizado por la validación de registrar_evento
         envio = _bloquear(s, envio_id)
         if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
             raise _YaRegistrado()
 
-        reglas = _reglas_vigentes(s, envio.cuenta_id)
+        reglas = reglas_vigentes(s, envio.cuenta_id)
         hora = _hora_servidor(s, envio.id)
         motivo = _validar_correccion(s, ev, envio.id)
         resultado = aplicar(envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas))
         nueva = resultado.proyeccion
         assert nueva.estado is not None  # aplicar siempre deja un estado o lanza
+        # La llegada fija el plazo al crear el envío o al completar una entrega sin llegada (D-09 de 1.2).
         fecha_limite = (
-            _fecha_limite(ev.hora_dispositivo or hora, reglas)
-            if envio.proyeccion.estado is None and ev.tipo is TipoEvento.IMILE_LLEGADA
-            else None
+            _fecha_limite(ev.hora_dispositivo or hora, reglas) if resultado.completa_llegada else None
         )
 
         payload = dict(ev.payload)
@@ -176,6 +183,7 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
         envio_id=envio.id,
         hora_servidor=hora,
         duplicado=False,
+        envio_creado=envio_creado,
         conflicto=resultado.conflicto,
         estado_operativo=nueva.estado,
         marcas=sorted(nueva.marcas),
@@ -299,7 +307,7 @@ def _contenido_guardado(fila: Any) -> dict[str, Any]:
 
 def _contenido_entrada(ev: EventoNuevo, envio_guardado: uuid.UUID) -> dict[str, Any]:
     # Sin envio_id (el conector reenvía con envio_nuevo) el envío lo identifica la primera referencia, que
-    # `_mismo_contenido` compara aparte contra las referencias del envío guardado.
+    # `_diferencias` compara aparte contra las referencias del envío guardado.
     return {
         "envio_id": ev.envio_id or envio_guardado,
         "bulto_id": ev.bulto_id,
@@ -314,9 +322,14 @@ def _contenido_entrada(ev: EventoNuevo, envio_guardado: uuid.UUID) -> dict[str, 
     }
 
 
-def _mismo_contenido(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | None) -> bool:
-    if _huella(_contenido_guardado(fila)) != _huella(_contenido_entrada(ev, fila["envio_id"])):
-        return False
+def _diferencias(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | None) -> list[str]:
+    """Nombres de lo que difiere entre el evento guardado y el reenviado (D-11 de 1.2); vacía = mismo evento.
+
+    Columnas por nombre (`hora_dispositivo`, `dispositivo_id`, ...), «envio» si `envio_nuevo` identifica otro
+    envío y las claves del payload. Nunca valores.
+    """
+    guardado, entrada = _contenido_guardado(fila), _contenido_entrada(ev, fila["envio_id"])
+    distintas = [k for k in guardado if _huella({k: guardado[k]}) != _huella({k: entrada[k]})]
     if d is not None:
         # El envío que identifica envio_nuevo (cuenta + primera referencia) debe ser el del evento guardado.
         tipo, valor = d.referencias[0]
@@ -328,19 +341,30 @@ def _mismo_contenido(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo 
             {"e": fila["envio_id"], "c": d.cuenta_id, "t": tipo, "v": valor},
         ).scalar_one()
         if not mismo_envio:
-            return False
+            distintas.append("envio")
     # El payload se compara en Postgres: JSONB normaliza los números (1e20 vuelve como
-    # 100000000000000000000) y el texto no coincidiría. `_servidor` no participa (Pitfall 4).
-    igual: bool = s.execute(
-        text("select (payload - :clave) = cast(:p as jsonb) from app.eventos where id = :id"),
-        {"clave": CLAVE_SERVIDOR, "p": serializar_json(ev.payload), "id": ev.id},
-    ).scalar_one()
-    return igual
+    # 100000000000000000000) y el texto no coincidiría. `_servidor` (Pitfall 4) y `_origen` (D-12 de 1.2)
+    # no participan.
+    claves = s.execute(
+        text(
+            "select coalesce(a.key, b.key) from jsonb_each("
+            "(select payload - cast(:meta as text[]) from app.eventos where id = :id)) a"
+            " full join jsonb_each(cast(:p as jsonb) - cast(:meta as text[])) b on a.key = b.key"
+            " where a.value is distinct from b.value"
+        ),
+        {
+            "meta": list(CLAVES_METADATOS),
+            "p": serializar_json(ev.payload),
+            "id": ev.id,
+        },
+    ).scalars()
+    return distintas + list(claves)
 
 
 def _duplicado(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | None) -> EventoRegistrado:
-    if not _mismo_contenido(s, fila, ev, d):
-        raise EventoIdReutilizado(ev.id)
+    diferencias = _diferencias(s, fila, ev, d)
+    if diferencias:
+        raise EventoIdReutilizado(ev.id, diferencias)
     envio = (
         s.execute(
             text("select estado_operativo::text as estado, marcas from app.envios where id = :id"),
@@ -364,8 +388,9 @@ def _duplicado(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | None
 # --- envío: creación y bloqueo (D-04, D-07) --------------------------------------------------------
 
 
-def _resolver_o_crear(s: Session, ev: EventoNuevo, d: DatosEnvioNuevo) -> uuid.UUID:
-    """Envío de la cuenta con la primera referencia; si no existe, lo crea con la proyección inicial.
+def _resolver_o_crear(s: Session, ev: EventoNuevo, d: DatosEnvioNuevo) -> tuple[uuid.UUID, bool]:
+    """(envío, creado): el envío de la cuenta con la primera referencia; si no existe, lo crea con la
+    proyección inicial y `creado` es True (D-06 de 1.2).
 
     `envio_nuevo` solo se aplica al crear: si el envío ya existe, sus demás referencias, bultos y datos
     se ignoran (no se concilian; eso lo decide el conector de la fase 1.2).
@@ -381,13 +406,11 @@ def _resolver_o_crear(s: Session, ev: EventoNuevo, d: DatosEnvioNuevo) -> uuid.U
         ),
         {"c": d.cuenta_id, "t": tipo, "v": valor},
     ).scalar_one_or_none()
-    if encontrado is not None:
-        envio_id = uuid.UUID(str(encontrado))
-    else:
-        envio_id = _crear_envio(s, d)
+    creado = encontrado is None
+    envio_id = _crear_envio(s, d) if creado else uuid.UUID(str(encontrado))
     if ev.envio_id is not None and ev.envio_id != envio_id:
         raise PayloadInvalido("envio_id no corresponde al envío de la referencia")
-    return envio_id
+    return envio_id, creado
 
 
 def _crear_envio(s: Session, d: DatosEnvioNuevo) -> uuid.UUID:
@@ -465,22 +488,44 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
 # --- reglas del contrato ---------------------------------------------------------------------------
 
 
-def _reglas_vigentes(s: Session, cuenta_id: uuid.UUID) -> Mapping[str, Any]:
-    """Reglas del contrato vigente en la fecha de Bogotá; sin contrato, {} (defaults del dominio)."""
-    reglas = s.execute(
-        text(
-            "select reglas from app.contratos where cuenta_id = :c"
-            " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
-            " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date)"
-            " order by vigente_desde desc limit 1"
-        ),
-        {"c": cuenta_id},
-    ).scalar_one_or_none()
+# El más reciente por cuenta entre los vigentes en la fecha de Bogotá.
+_CONTRATOS_VIGENTES = text(
+    "select distinct on (cuenta_id) * from app.contratos where cuenta_id = any(:ids)"
+    " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
+    " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date)"
+    " order by cuenta_id, vigente_desde desc"
+)
+
+
+def contratos_vigentes(s: Session, cuenta_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, RowMapping]:
+    """Contrato vigente en la fecha de Bogotá (el más reciente) por cuenta; sin contrato, no aparece."""
+    if not cuenta_ids:
+        return {}
+    filas = s.execute(_CONTRATOS_VIGENTES, {"ids": list(cuenta_ids)}).mappings()
+    return {f["cuenta_id"]: f for f in filas}
+
+
+def contrato_vigente(s: Session, cuenta_id: uuid.UUID) -> RowMapping | None:
+    """Contrato de la cuenta vigente en la fecha de Bogotá (el más reciente); None si no hay."""
+    return contratos_vigentes(s, [cuenta_id]).get(cuenta_id)
+
+
+def reglas_del_contrato(contrato: RowMapping | None) -> Mapping[str, Any]:
+    """Reglas de un contrato leído (`contrato_vigente`); sin contrato o reglas null, {} (defaults).
+
+    Reglas que no son un objeto JSON → ReglasContratoInvalidas, con un mensaje sin valores.
+    """
+    reglas = None if contrato is None else contrato["reglas"]
     if reglas is None:
         return {}
     if not isinstance(reglas, Mapping):
         raise ReglasContratoInvalidas("las reglas deben ser un objeto JSON")
     return reglas
+
+
+def reglas_vigentes(s: Session, cuenta_id: uuid.UUID) -> Mapping[str, Any]:
+    """Reglas del contrato vigente en la fecha de Bogotá; sin contrato, {} (defaults del dominio)."""
+    return reglas_del_contrato(contrato_vigente(s, cuenta_id))
 
 
 def _facturable(reglas: Mapping[str, Any]) -> str:

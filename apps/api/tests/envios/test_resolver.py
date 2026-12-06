@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
 from app.modules.envios.resolver import MAX_CANDIDATOS, Candidato, Resolucion, resolver_referencia
-from tests.envios.conftest import crear_cuenta, fijar_contexto
+from tests.fabricas import crear_cuenta, fijar_contexto
 
 
 def valor_unico(prefijo: str) -> str:

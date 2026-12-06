@@ -121,6 +121,8 @@ def test_casos_de_borde_del_conector_no_estan_en_la_matriz() -> None:
     assert (EstadoOperativo.ENTREGADO, TipoEvento.IMILE_ENTREGA, c) not in MATRIZ
     assert (EstadoOperativo.SINIESTRADO, TipoEvento.IMILE_ENTREGA, c) not in MATRIZ
     assert (EstadoOperativo.RECIBIDO_BODEGA, TipoEvento.IMILE_LLEGADA, c) not in MATRIZ
+    # D-09 de 1.2: la llegada tardía es un caso de borde de la derivación, no una fila de la matriz.
+    assert (EstadoOperativo.ENTREGADO, TipoEvento.IMILE_LLEGADA, c) not in MATRIZ
 
 
 def test_ningun_terminal_sale_por_la_matriz() -> None:

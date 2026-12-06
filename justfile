@@ -38,8 +38,9 @@ sembrar-local-repartidor:
 
 # Pruebas unitarias e integración (API) y unitarias (apps)
 test:
-	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing
+	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
 	cd apps/api && uv run coverage report --include="app/modules/envios/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/conectores/imile/*" --fail-under=90
 	pnpm test
 
 lint:
@@ -54,6 +55,20 @@ e2e:
 gen-client:
 	curl -sf http://localhost:8000/openapi.json > packages/api-client/openapi.json
 	pnpm gen-client
+
+# Importa un archivo IMILE con el mismo servicio que el endpoint (D-02): just importar-imile <archivo.xlsx> <cuenta>
+# Ruta absoluta o relativa a apps/api; usa la base y el Storage de las variables del entorno (local por defecto)
+importar-imile archivo cuenta:
+	cd apps/api && uv run python -m app.modules.conectores.imile.cli "{{archivo}}" --cuenta "{{cuenta}}"
+
+# Recalcula en el acto los hallazgos de calidad IMILE de una cuenta (D-11): just recalcular-calidad <cuenta> [--desde AAAA-MM-DD --hasta AAAA-MM-DD]
+# Mismo servicio que el worker; imprime solo conteos por día
+recalcular-calidad cuenta *args:
+	cd apps/api && uv run python -m app.modules.conectores.imile.cli_calidad --cuenta "{{cuenta}}" {{args}}
+
+# Sube un archivo IMILE al API de dev por el endpoint y espera el reporte; nunca apunta a prod (lee .env.dev)
+importar-imile-dev archivo cuenta:
+	./scripts/importar-dev.sh "{{archivo}}" "{{cuenta}}"
 
 # Humo contra un entorno: just smoke dev | prod
 smoke entorno:
@@ -71,7 +86,7 @@ promover-prod titulo:
 fusionar-dev pr:
 	./scripts/fusionar-dev.sh {{pr}}
 
-# Pruebas de scripts (guardia, compuerta, fusionar-dev, registro, artefactos, dominio, legal, glosario)
+# Pruebas de scripts (guardia, compuerta, fusionar-dev, registro, artefactos, dominio, legal, glosario, importar-dev)
 test-scripts:
 	bash scripts/tests/guardia.test.sh
 	bash scripts/tests/compuerta.test.sh
@@ -84,6 +99,7 @@ test-scripts:
 	python3 -I scripts/glosario.py --check
 	bash scripts/tests/legal_check.test.sh
 	bash scripts/tests/acta-legal.test.sh
+	bash scripts/tests/importar-dev.test.sh
 
 # Auditoría de solo lectura de GitHub (entornos, bot, dev, main)
 auditar-github:

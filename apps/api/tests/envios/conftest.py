@@ -1,20 +1,18 @@
-"""Fixtures de envíos: sesión `lucg_api` en una transacción externa con savepoint (nada queda en la base).
+"""Fábricas de envíos; las fixtures de sesión (`engine_lucg`, `sesion_lucg`) viven en tests/conftest.py.
 
-`app.eventos` no admite DELETE: las pruebas limpian con el rollback de la transacción externa.
-Las fábricas se importan con `from tests.envios.conftest import crear_cuenta, crear_contrato, fijar_contexto`;
-`nuevo_evento` y `datos_envio` arman las entradas de `registrar_evento`. `eventos_aplicables`,
+`app.eventos` no admite DELETE: las pruebas limpian con el rollback de la transacción de `sesion_lucg`.
+`crear_cuenta`, `crear_contrato` y `fijar_contexto` viven en `tests/fabricas.py`; `nuevo_evento` y
+`datos_envio` arman las entradas de `registrar_evento`. `eventos_aplicables`,
 `proyeccion_guardada` y `bultos_guardados` leen lo guardado para compararlo con `derivar_estado`.
+`cuenta_todo` y `cuenta_dos` son cuentas con las fixtures IMILE importadas una vez por módulo (seguimiento).
 """
 
-import json
-import os
 import uuid
-from collections.abc import Iterator, Mapping
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.derivacion import EventoAplicable, Proyeccion
@@ -27,64 +25,8 @@ from app.modules.envios.estados import (
     TipoCustodia,
     TipoEvento,
 )
-
-
-@pytest.fixture(scope="session")
-def engine_lucg() -> Iterator[Engine]:
-    engine = create_engine(os.environ["DATABASE_URL"])  # rol lucg_api, sin BYPASSRLS
-    yield engine
-    engine.dispose()
-
-
-def fijar_contexto(s: Session, org_tipo: str, org_id: uuid.UUID | None, roles: list[str]) -> None:
-    s.execute(text("select app.set_contexto(:t, :o, :r)"), {"t": org_tipo, "o": org_id, "r": roles})
-
-
-@pytest.fixture
-def sesion_lucg(engine_lucg: Engine) -> Iterator[Session]:
-    with engine_lucg.connect() as con:
-        trans = con.begin()
-        # Contexto en la transacción externa: un s.rollback() dentro de la prueba no lo deshace.
-        con.execute(
-            text("select app.set_contexto(:t, :o, :r)"), {"t": "lucg", "o": None, "r": ["coordinador"]}
-        )
-        s = Session(bind=con, join_transaction_mode="create_savepoint")
-        try:
-            yield s
-        finally:
-            s.close()
-            trans.rollback()
-
-
-def crear_cuenta(s: Session, nombre: str | None = None, tipo: str = "ALIADO") -> uuid.UUID:
-    nombre = nombre or f"Cuenta de prueba {uuid.uuid4().hex[:8]}"
-    fila = s.execute(
-        text("insert into app.cuentas (tipo, nombre) values (cast(:t as app.tipo_cuenta), :n) returning id"),
-        {"t": tipo, "n": nombre},
-    ).scalar_one()
-    return uuid.UUID(str(fila))
-
-
-def crear_contrato(
-    s: Session,
-    cuenta_id: uuid.UUID,
-    reglas: Mapping[str, Any] | None = None,
-    vigente_desde: date | None = None,
-) -> uuid.UUID:
-    """Contrato vigente. `vigente_desde` queda 30 días en el pasado por defecto, para que la diferencia entre
-    la fecha UTC y la de Bogotá a medianoche no lo deje fuera de vigencia. Con `reglas` None usa el default
-    de la columna."""
-    desde = vigente_desde or date.today() - timedelta(days=30)
-    params: dict[str, Any] = {"c": cuenta_id, "d": desde}
-    if reglas is None:
-        sql = "insert into app.contratos (cuenta_id, vigente_desde) values (:c, :d) returning id"
-    else:
-        sql = (
-            "insert into app.contratos (cuenta_id, vigente_desde, reglas) "
-            "values (:c, :d, cast(:r as jsonb)) returning id"
-        )
-        params["r"] = json.dumps(dict(reglas))
-    return uuid.UUID(str(s.execute(text(sql), params).scalar_one()))
+from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, importar_todas
+from tests.fabricas import crear_cuenta_imile, sesion_en
 
 
 def nuevo_evento(tipo: TipoEvento, actor: ActorTipo, **kw: Any) -> EventoNuevo:
@@ -153,3 +95,25 @@ def bultos_guardados(s: Session, envio_id: uuid.UUID) -> list[tuple[Any, ...]]:
     """(estado, custodia_tipo, custodia_id) de cada bulto del envío, ordenados por código."""
     sql = "select estado, custodia_tipo, custodia_id from app.bultos where envio_id = :id order by codigo"
     return [tuple(b) for b in s.execute(text(sql), {"id": envio_id})]
+
+
+# --- datos de seguimiento compartidos por módulo (ver `conexion_compartida` en tests/conftest.py) ---------
+
+
+def _cuenta_con_fixtures(con: Connection, *nombres: str) -> uuid.UUID:
+    with sesion_en(con) as s:
+        cuenta = crear_cuenta_imile(s)
+        importar_todas(s, cuenta, *nombres)
+    return cuenta
+
+
+@pytest.fixture(scope="module")
+def cuenta_todo(conexion_compartida: Connection, storage_compartido: dict[str, bytes]) -> uuid.UUID:
+    """Cuenta IMILE (`PLAZO_IMILE`) con llegada, entregas del día y entregas del mes importadas."""
+    return _cuenta_con_fixtures(conexion_compartida, *ARCHIVOS_FIXTURES)
+
+
+@pytest.fixture(scope="module")
+def cuenta_dos(conexion_compartida: Connection, storage_compartido: dict[str, bytes]) -> uuid.UUID:
+    """Cuenta IMILE (`PLAZO_IMILE`) con llegada y entregas del día importadas."""
+    return _cuenta_con_fixtures(conexion_compartida, *ARCHIVOS_FIXTURES[:2])

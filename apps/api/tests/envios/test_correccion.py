@@ -14,7 +14,8 @@ from app.modules.envios.errores import CorreccionInvalida, CorreccionSinPermiso,
 from app.modules.envios.esquemas import EventoRegistrado
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import bultos_guardados, crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
+from tests.envios.conftest import bultos_guardados, datos_envio, nuevo_evento
+from tests.fabricas import crear_cuenta, fijar_contexto
 
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 MOTIVO = "Entrega registrada por error"

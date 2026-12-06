@@ -16,8 +16,8 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 
 - [x] 1.1 Modelo: cuentas, envíos, referencias, bultos, eventos, registrar_evento, derivar_estado (TDD)
 - [ ] 1.1.1 Promoción a prod en un clic (ADR-013): el bot lleva dev a main con scripts/promover-prod.sh; el único paso humano por fase es aprobar prod con jaras97
-- [ ] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
-- [ ] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
+- [x] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
+- [x] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 - [ ] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
 - [ ] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
 
@@ -276,24 +276,62 @@ Plans:
 **Hito**: H1 Conector IMILE
 **Goal**: Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 **Depends on**: Phase 1.1
-**Requirements**: TBD (hito H1: R10–R14, R20–R26)
+**Requirements**: R20, R21, R22 (R23–R26 quedan para 1.3–1.5)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 1.2. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+  1. Importar las fixtures en una cuenta con contrato de 2 días da conteos estables: `llegada.xlsx` 219 creadas (RECIBIDO_BODEGA, `fecha_limite` 23:59 Bogotá + 2 días, 1 `fuera_cobertura`); luego `entregas_dia.xlsx` 13 aplicadas; luego `entregas_mes.xlsx` 503 creadas con `sin_llegada_registrada` (2 `fuera_cobertura`); 722 envíos y 735 eventos; reimportar cualquiera crea una importación nueva con todo `repetida` y no cambia esos conteos (R20, R21, R22, D-04, D-11).
+  2. Importar `entregas_dia` antes que la llegada termina con los 13 envíos ENTREGADO, `fecha_limite` fijada desde el Scan Time, sin `sin_llegada_registrada` y sin `CONFLICTO_CONECTOR` (206 creadas y 13 aplicadas); la regla vive en `modules/envios` y en `transiciones.md` (D-09).
+  3. Una fila mala queda `error` con su número y motivo, el resto entra y la importación termina COMPLETADA_CON_ERRORES; una caída de la base no culpa filas y el job reanuda sin duplicar (D-05, ADR-014).
+  4. `POST /api/v1/importaciones/imile` responde 202 (coordinador, `Idempotency-Key`, 422 con cabecera desconocida antes de encolar), el original queda en el bucket privado `importaciones` y el worker de dev procesa la importación hasta COMPLETADA (e2e-dev `importaciones-api`); CI exige 90 % de cobertura en `app/modules/envios` y `app/modules/conectores/imile` (D-01, D-03).
+  5. El CLI (`just importar-imile`) usa el mismo servicio y el mes privado queda cargado en la cuenta IMILE de dev por el endpoint, con sus conteos en `verificacion.md`, como preparación de la compuerta de H1 (D-02).
 
-**Plans**: TBD
+  Compuerta del hito H1 (se cierra en 1.5): un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+
+**Plans**: 10 plans en 7 olas (gsd-executor en opus durante la fase; ninguna ola comparte la base local con un `db reset`)
+
+Plans:
+
+- [x] 01.2-01-PLAN.md — (ola 1) envios: llegada tardía D-09, fuera_cobertura derivada, `_origen` ignorado, diferencias en EventoIdReutilizado, envio_creado
+- [x] 01.2-02-PLAN.md — (ola 1) defusedxml justificada; paquete del conector, columnas, errores y lector endurecido por cabecera
+- [x] 01.2-03-PLAN.md — (ola 2) normalización, UUID v5 determinista y payload mínimo
+- [x] 01.2-04-PLAN.md — (ola 2) migración 0006 (importaciones, filas, RLS, bucket), tipos y fixtures compartidas
+- [x] 01.2-05-PLAN.md — (ola 3) Storage del original, crear/procesar/obtener importación reanudable por fila, ADR-014
+- [x] 01.2-06-PLAN.md — (ola 4) job procesar_importacion_imile con reintentos y locks, Sentry en el worker
+- [x] 01.2-07-PLAN.md — (ola 5) CLI, gate de cobertura del conector y script de carga a dev
+- [x] 01.2-08-PLAN.md — (ola 5) endpoint POST 202 y GET del reporte, cliente regenerado, e2e de dev
+- [x] 01.2-09-PLAN.md — (ola 6) verificación local con /simplify y /code-review, preparación de dev y ciclo 1 de cierre
+- [x] 01.2-10-PLAN.md — (ola 7) carga del mes privado en dev, verificacion.md y ciclo 2 de cierre
 
 ### Phase 1.3: Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 
 **Hito**: H1 Conector IMILE
-**Goal**: Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
+**Goal**: El backend calcula y expone, sobre los envíos IMILE importados, los pendientes con su antigüedad, los vencidos y entregados tarde contra `fecha_limite`, la multa estimada según el contrato y los hallazgos de los 8 controles de calidad con umbrales por cuenta; API de lectura más exportación .xlsx, sin pantalla
 **Depends on**: Phase 1.2
-**Requirements**: TBD (hito H1: R10–R14, R20–R26)
+**Requirements**: R24, R25
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 1.3. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+  1. Con las fixtures (llegada, entregas del día y del mes) y un «ahora» congelado en 2026-11-05 12:00 de Bogotá, el resumen da conteos exactos: 206 pendientes (todos en el rango 3–5), 206 vencidos, 13 entregados tarde y 503 sin plazo, con la hora de la última entrega importada; reimportar no cambia nada (R24, D-01..D-05, D-17).
+  2. La multa estimada se calcula para FIJO_POR_ENVIO, FIJO_POR_DIA (día iniciado: un minuto tarde = 1 día) y PORCENTAJE_FLETE sobre vencidos (hasta ahora) y tarde (hasta la entrega); con `multa.tipo`, `multa.valor` o `flete_por_envio` en null el monto sale null con «por confirmar: gerencia» y los vencidos se siguen listando (R24, D-06..D-09).
+  3. Cada uno de los 8 controles tiene un caso que lo dispara y otro que no; cambiar un umbral en `contratos.reglas.controles_calidad` y recalcular cambia los hallazgos de `app.hallazgos_calidad` sin tocar `app.eventos` ni `envios.marcas`; el recalculo se encadena tras cada importación, lo reconcilia un periódico por huella y se corre a mano por CLI (R25, D-11..D-14).
+  4. `GET /api/v1/seguimiento/{resumen,pendientes,vencimientos,vencimientos.xlsx}` y `GET /api/v1/calidad/hallazgos` responden 200 a un coordinador y 401 sin token en dev (e2e-dev `seguimiento-api`), y las pruebas de API locales cubren el 403 a un usuario de cuenta o sin rol; `packages/api-client` queda regenerado (D-15, D-16).
+  5. El resumen sobre el mes cargado en la cuenta IMILE de dev cuadra con un SQL independiente y los conteos (pendientes por rango, vencidos, tarde, sin plazo, hallazgos por control) quedan en `verificacion.md` (D-17).
 
-**Plans**: TBD
+  Compuerta del hito H1 (se cierra en 1.5): un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+
+**Plans**: 10 plans en 6 olas (la migración corre en la ola 1 junto a planes puros, sin pruebas de base en paralelo con el `db reset`)
+
+Plans:
+
+- [x] 01.3-01-PLAN.md — (ola 1) migración 0007 (hallazgos_calidad, calculos_calidad, catálogo de controles, claves flete_por_envio y controles_calidad), seed, tipos, helper importar_fixture y reglas-imile.md
+- [x] 01.3-02-PLAN.md — (ola 1) capa pura de rangos, vencimiento, días iniciados y multa (hypothesis)
+- [x] 01.3-03-PLAN.md — (ola 1) capa pura de los 8 controles de calidad, umbrales efectivos y huella (hypothesis)
+- [x] 01.3-04-PLAN.md — (ola 2) consultas de seguimiento: hechos por envío, resumen, pendientes y vencimientos con «ahora» inyectado
+- [x] 01.3-05-PLAN.md — (ola 2) lecturas tipadas de entregas en envios.consulta (ADR-006), recalculo de hallazgos por (cuenta, día) y lista de hallazgos
+- [x] 01.3-06-PLAN.md — (ola 3) endpoints de seguimiento y de hallazgos, exportación .xlsx de vencimientos
+- [x] 01.3-07-PLAN.md — (ola 3) CLI de recalculo, recalculo encadenado tras la importación (worker y CLI), periódico revisar_calidad y ADR-015
+- [x] 01.3-08-PLAN.md — (ola 4) cliente regenerado, e2e seguimiento-api y glosario
+- [x] 01.3-09-PLAN.md — (ola 5) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
+- [x] 01.3-10-PLAN.md — (ola 6) cuadre del mes en dev contra SQL independiente, verificacion.md y ciclo 2 de cierre
 
 ### Phase 1.4: Equivalencias de repartidor, cargos y liquidación por paquete entregado
 

@@ -98,12 +98,12 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R12 | 1.1 | Complete |
 | R13 | 1.1 | Complete |
 | R14 | 1.1 | Complete |
-| R20 | H1 (fase por definir) | Pending |
-| R21 | H1 (fase por definir) | Pending |
-| R22 | H1 (fase por definir) | Pending |
+| R20 | 1.2 | Complete |
+| R21 | 1.2 | Complete |
+| R22 | 1.2 | Complete |
 | R23 | H1 (fase por definir) | Pending |
-| R24 | H1 (fase por definir) | Pending |
-| R25 | H1 (fase por definir) | Pending |
+| R24 | 1.3 | Complete |
+| R25 | 1.3 | Complete |
 | R26 | H1 (fase por definir) | Pending |
 | R27 | Sin asignar en ROADMAP | Pending |
 | R30 | H2 (fase por definir) | Pending |
