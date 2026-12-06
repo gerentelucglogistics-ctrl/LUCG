@@ -21,8 +21,11 @@ NAMESPACE_CARGOS = uuid.UUID("179ae4f2-7b08-4121-a125-e76403405e60")
 UMBRAL_SUGERENCIA = 2
 # Periodo de liquidación: mes calendario de Bogotá, AAAA-MM.
 FORMATO_PERIODO = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
-# Bloqueo de periodos: el cierre lo toma exclusivo y los generadores compartido.
+# Bloqueos de liquidación, siempre en este orden (ADR-016 § Enmienda): periodos, tarifas, `cargos:{cuenta}`
+# (cuentas en orden de id) y después las filas. Periodos: el cierre lo toma exclusivo y los demás compartido.
+# Tarifas: un cambio de tarifa lo toma exclusivo y los generadores y reversos compartido.
 CLAVE_BLOQUEO_PERIODOS = "liquidacion:periodos"
+CLAVE_BLOQUEO_TARIFAS = "liquidacion:tarifas"
 
 
 @dataclass(frozen=True)

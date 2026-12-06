@@ -33,6 +33,12 @@ Clase = Literal["CON_CARGO", "NO_ENTREGADO", "PENDIENTE", "NO_LIQUIDABLE", "SIN_
 _BLOQUEO_PERIODOS = text("select pg_advisory_xact_lock_shared(hashtextextended(:k, 0))").bindparams(
     k=calculo.CLAVE_BLOQUEO_PERIODOS
 )
+_BLOQUEO_TARIFAS = text("select pg_advisory_xact_lock_shared(hashtextextended(:k, 0))").bindparams(
+    k=calculo.CLAVE_BLOQUEO_TARIFAS
+)
+_BLOQUEO_TARIFAS_EXCLUSIVO = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))").bindparams(
+    k=calculo.CLAVE_BLOQUEO_TARIFAS
+)
 _BLOQUEO_CARGOS = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))")
 _CERRADOS = text("select periodo from app.periodos_liquidacion where estado = 'CERRADO'")
 _ASEGURAR_PERIODO = text(
@@ -141,9 +147,18 @@ class _Equivalencia:
 
 
 def tomar_bloqueos(s: Session, cuenta_id: uuid.UUID) -> None:
-    """Bloqueo compartido de periodos y luego exclusivo de la cuenta, siempre en ese orden."""
+    """Periodos y tarifas compartidos y luego la cuenta exclusiva, siempre en ese orden y antes de leer las
+    tarifas: un cambio de tarifa no puede colarse entre la lectura y los cargos que salen de ella."""
     s.execute(_BLOQUEO_PERIODOS)
+    s.execute(_BLOQUEO_TARIFAS)
     s.execute(_BLOQUEO_CARGOS, {"k": f"cargos:{cuenta_id}"})
+
+
+def bloquear_tarifas(s: Session) -> None:
+    """Para cambiar tarifas: periodos compartido y tarifas exclusivo, antes de cualquier fila. Espera a los
+    generadores y reversos en curso de TODAS las cuentas (una tarifa es del repartidor, no de una cuenta)."""
+    s.execute(_BLOQUEO_PERIODOS)
+    s.execute(_BLOQUEO_TARIFAS_EXCLUSIVO)
 
 
 def periodos_cerrados(s: Session) -> frozenset[str]:

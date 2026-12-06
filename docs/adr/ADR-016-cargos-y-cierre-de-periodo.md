@@ -54,3 +54,15 @@
 - El periodo global se revisa si L-03 cambia (A3).
 - Los payloads de `CARGO_GENERADO` no llevan nombres ni documentos: `app.eventos` no se borra.
 - Ningún monto vive en este ADR ni en la migración: los valores salen de `app.tarifas_repartidor`.
+
+## Enmienda 1 (code-review de 1.4, 2026-12-06)
+- **Orden global de bloqueos.** Toda transacción de liquidación toma los bloqueos en este orden y antes de bloquear
+  filas: `liquidacion:periodos` → `liquidacion:tarifas` → `cargos:{cuenta}` (varias cuentas, en orden de
+  `cuenta_id`) → filas (`equivalencias_repartidor`, `tarifas_repartidor`, `envios` con `FOR UPDATE`).
+  - Generadores y reversos (`tomar_bloqueos`): periodos compartido, tarifas compartido y la cuenta exclusiva,
+    antes de leer las tarifas.
+  - Cambio de tarifa (`bloquear_tarifas`): periodos compartido y tarifas exclusivo. Espera a los generadores de
+    todas las cuentas, no solo a las que ya tenían cargos del repartidor: así ningún generador crea cargos con
+    la tarifa vieja que el cambio no vería. No toma `FOR UPDATE` sobre el repartidor (la FK de `app.cargos`
+    pide `FOR KEY SHARE` y eso interbloqueaba con un generador que ya tenía su cuenta).
+  - Cierre: periodos exclusivo; espera a todos los demás.

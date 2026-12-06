@@ -29,8 +29,8 @@ from app.modules.liquidacion.auditoria import auditar
 from app.modules.liquidacion.calculo import Tarifa
 from app.modules.liquidacion.cargos_servicio import (
     CargoActivo,
+    bloquear_tarifas,
     cargos_activos_del_repartidor_en_todas_las_cuentas,
-    tomar_bloqueos,
 )
 from app.modules.liquidacion.errores import (
     MotivoObligatorio,
@@ -87,9 +87,7 @@ _INSERTAR_TARIFA = text(
 _ACTUALIZAR_TARIFA = text(
     f"update app.tarifas_repartidor set valor = :v, vigente_hasta = :h where id = :id returning {_COL_TAR}"
 )
-_CUENTAS_CON_CARGOS = text(
-    "select distinct cuenta_id from app.cargos where repartidor_id = :r and cantidad = 1"
-)
+_EXISTE_REPARTIDOR = text("select 1 from app.repartidores where id = :id")
 
 
 def _restriccion(e: IntegrityError) -> str | None:
@@ -238,16 +236,12 @@ def cargos_afectados(
     return afectados
 
 
-def _exigir_repartidor(s: Session, repartidor_id: uuid.UUID) -> None:
-    if s.execute(_REPARTIDOR, {"id": repartidor_id}).first() is None:
+def _bloquear_y_exigir_repartidor(s: Session, repartidor_id: uuid.UUID) -> None:
+    """Bloqueos de tarifas primero y sin bloquear la fila del repartidor: un generador con los bloqueos de su
+    cuenta inserta cargos con FK al repartidor (FOR KEY SHARE) y un FOR UPDATE aquí lo interbloquearía."""
+    bloquear_tarifas(s)
+    if s.execute(_EXISTE_REPARTIDOR, {"id": repartidor_id}).first() is None:
         raise RepartidorNoEncontrado()
-
-
-def _bloquear_cuentas(s: Session, repartidor_id: uuid.UUID) -> None:
-    """Bloqueos de cada cuenta con cargos del repartidor, en orden de cuenta_id (sin interbloqueos)."""
-    cuentas = sorted(s.execute(_CUENTAS_CON_CARGOS, {"r": repartidor_id}).scalars(), key=lambda c: c.int)
-    for cuenta in cuentas:
-        tomar_bloqueos(s, cuenta)
 
 
 def _regenerar(
@@ -283,9 +277,8 @@ def _validar_vigencia(desde: date, hasta: date | None) -> None:
 
 def crear_tarifa(s: Session, repartidor_id: uuid.UUID, datos: TarifaIn, *, actor_id: uuid.UUID) -> TarifaOut:
     """Crea la tarifa. Si cambia la vigente de cargos ya generados exige `corregir` con motivo."""
-    _exigir_repartidor(s, repartidor_id)
     _validar_vigencia(datos.vigente_desde, datos.vigente_hasta)
-    _bloquear_cuentas(s, repartidor_id)
+    _bloquear_y_exigir_repartidor(s, repartidor_id)
     params = {
         "r": repartidor_id,
         "m": datos.municipio_codigo,
@@ -320,14 +313,13 @@ def corregir_tarifa(
     actor_id: uuid.UUID,
 ) -> TarifaOut:
     """Corrige valor o fin de vigencia. Si cambia la vigente de cargos ya generados exige `corregir`."""
-    _exigir_repartidor(s, repartidor_id)
+    _bloquear_y_exigir_repartidor(s, repartidor_id)
     actual = s.execute(_TARIFA, {"id": tarifa_id, "r": repartidor_id}).mappings().first()
     if actual is None:
         raise TarifaNoEncontrada()
     valor = cambios.valor if cambios.valor is not None else actual["valor"]
     hasta = cambios.vigente_hasta if "vigente_hasta" in cambios.model_fields_set else actual["vigente_hasta"]
     _validar_vigencia(actual["vigente_desde"], hasta)
-    _bloquear_cuentas(s, repartidor_id)
     with _savepoint(s, _SIN_SOLAPE, TarifaSolapada):
         f = s.execute(_ACTUALIZAR_TARIFA, {"id": tarifa_id, "v": valor, "h": hasta}).mappings().one()
         reversados = _regenerar(
