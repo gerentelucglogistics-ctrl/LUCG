@@ -362,7 +362,7 @@ Plans:
 - [x] 01.4-07-PLAN.md — (ola 6) job de cargos encadenado tras la importación, periódico reconciliar_cargos, CLI de importación y regla 4 de la skill
 - [x] 01.4-08-PLAN.md — (ola 7) API de equivalencias, repartidores y liquidación
 - [x] 01.4-09-PLAN.md — (ola 8) CLI de carga desde CSV privado, generar y cerrar periodo, recetas just
-- [ ] 01.4-10-PLAN.md — (ola 9) cliente regenerado, e2e liquidacion-api de solo lectura y glosario
+- [x] 01.4-10-PLAN.md — (ola 9) cliente regenerado, e2e liquidacion-api de solo lectura y glosario
 - [ ] 01.4-11-PLAN.md — (ola 10) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
 - [ ] 01.4-12-PLAN.md — (ola 11) carga real en dev (ruta del CSV: único insumo humano), cruce y cuadre del mes, verificacion.md y ciclo 2
 
