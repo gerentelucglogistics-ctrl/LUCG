@@ -327,8 +327,8 @@ Plans:
 - [x] 01.3-03-PLAN.md — (ola 1) capa pura de los 8 controles de calidad, umbrales efectivos y huella (hypothesis)
 - [x] 01.3-04-PLAN.md — (ola 2) consultas de seguimiento: hechos por envío, resumen, pendientes y vencimientos con «ahora» inyectado
 - [x] 01.3-05-PLAN.md — (ola 2) lecturas tipadas de entregas en envios.consulta (ADR-006), recalculo de hallazgos por (cuenta, día) y lista de hallazgos
-- [ ] 01.3-06-PLAN.md — (ola 3) endpoints de seguimiento y de hallazgos, exportación .xlsx de vencimientos
-- [ ] 01.3-07-PLAN.md — (ola 3) CLI de recalculo, recalculo encadenado tras la importación (worker y CLI), periódico revisar_calidad y ADR-015
+- [x] 01.3-06-PLAN.md — (ola 3) endpoints de seguimiento y de hallazgos, exportación .xlsx de vencimientos
+- [x] 01.3-07-PLAN.md — (ola 3) CLI de recalculo, recalculo encadenado tras la importación (worker y CLI), periódico revisar_calidad y ADR-015
 - [ ] 01.3-08-PLAN.md — (ola 4) cliente regenerado, e2e seguimiento-api y glosario
 - [ ] 01.3-09-PLAN.md — (ola 5) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
 - [ ] 01.3-10-PLAN.md — (ola 6) cuadre del mes en dev contra SQL independiente, verificacion.md y ciclo 2 de cierre
