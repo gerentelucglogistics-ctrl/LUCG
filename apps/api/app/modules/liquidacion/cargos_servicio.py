@@ -403,6 +403,12 @@ def _inconsistentes(
     return n
 
 
+def contar_inconsistentes(s: Session, cuenta_id: uuid.UUID) -> int:
+    """Cargos activos de la cuenta que ya no concuerdan: el mismo cálculo del generador (solo informativo)."""
+    equivalencias, activos, tarifas = _estado_de_cuenta(s, cuenta_id)
+    return _inconsistentes(entregas_para_cargos(s, cuenta_id), equivalencias, activos, tarifas)
+
+
 def _preparar_lote(s: Session, cuenta_id: uuid.UUID) -> frozenset[str]:
     """Contexto de sistema, bloqueos y periodos cerrados leídos después de los bloqueos."""
     fijar_contexto(s, None)
