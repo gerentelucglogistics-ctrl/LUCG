@@ -205,8 +205,13 @@ class _Parcial:
 
 
 def _parciales(s: Session, periodo: str, cuentas: Sequence[uuid.UUID]) -> dict[uuid.UUID, _Parcial]:
-    """Un parcial por cuenta: un solo agregado de cargos para todas y una clasificación por cuenta."""
+    """Un parcial por cuenta: un solo agregado de cargos para todas y una clasificación por cuenta.
+
+    Las entregas cuentan en el periodo donde se liquidarían (`periodo_destino`, D-17), igual que los cargos
+    (`c.periodo`): lo que queda de un mes cerrado aparece en el primer periodo abierto.
+    """
     partes = {c: _Parcial() for c in cuentas}
+    cerrados = periodos_cerrados(s)
     filas = s.execute(_AGREGADO, {"p": periodo, "k": CONCEPTO_PAGO, "cuentas": list(cuentas)}).mappings()
     for f in filas:
         partes[f["cuenta_id"]].agregados[f["repartidor_id"]] = _Agregado(
@@ -215,7 +220,7 @@ def _parciales(s: Session, periodo: str, cuentas: Sequence[uuid.UUID]) -> dict[u
     for cuenta, parte in partes.items():
         clasificacion = clasificar_entregas(s, cuenta)
         for c in clasificacion.items:
-            if c.periodo_entrega != periodo:
+            if calculo.periodo_destino(c.periodo_entrega, cerrados) != periodo:
                 continue
             parte.clases.setdefault(c.clase, []).append(c)
             if c.repartidor_id is not None and c.clase == "SIN_TARIFA":

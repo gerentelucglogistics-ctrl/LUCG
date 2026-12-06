@@ -319,6 +319,24 @@ def test_tardia_va_al_primer_periodo_abierto(sesion_lucg: Session, cuenta: uuid.
     )
 
 
+def test_lo_pendiente_de_un_mes_cerrado_cuenta_en_el_primer_abierto(
+    sesion_lucg: Session, cuenta: uuid.UUID
+) -> None:
+    """Las 9 entregas sin tarifa de C son de 2026-10; cerrado 2026-10, se liquidarían en 2026-11 (D-17)."""
+    ids = _generado(sesion_lucg, cuenta)
+    assert (
+        _fila(resumen(sesion_lucg, "2026-10", cuenta_id=cuenta, ahora=AHORA), ids["c"]).entregas_sin_tarifa
+        == 9
+    )
+    abierto = resumen(sesion_lucg, "2026-11", cuenta_id=cuenta, ahora=AHORA)
+    assert ids["c"] not in {f.repartidor_id for f in abierto.por_repartidor}
+    no_liquidables = abierto.no_liquidables.entregas
+    cerrar_periodo(sesion_lucg, "2026-10", actor_id=ACTOR, ahora=AHORA)
+    abierto = resumen(sesion_lucg, "2026-11", cuenta_id=cuenta, ahora=AHORA)
+    assert _fila(abierto, ids["c"]).entregas_sin_tarifa == 9
+    assert abierto.no_liquidables.entregas == no_liquidables + 5
+
+
 # --- concurrencia (dos conexiones reales, sin commit) --------------------
 
 
