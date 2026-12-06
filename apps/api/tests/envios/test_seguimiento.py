@@ -7,6 +7,7 @@ Todo corre en `sesion_lucg` y termina en rollback.
 
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from openpyxl import load_workbook
@@ -14,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios import seguimiento
+from app.modules.envios.errores import ReglasContratoInvalidas
 from app.modules.envios.esquemas_seguimiento import ResumenOut
 from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo
 from app.modules.envios.plazos import BOGOTA
@@ -187,3 +189,194 @@ def test_pendiente_sin_llegada_cuenta_aparte(sesion_lucg: Session) -> None:
     r = seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
     assert (r.pendientes, r.pendientes_sin_llegada, r.riesgo_perdido) == (1, 1, 0)
     assert r.pendientes_por_rango == RANGOS_VACIOS
+
+
+# --- Task 2: listas, multa, origen de novedad y riesgo de perdido ----------------------------------
+
+PLAZO = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
+
+
+def _cuenta_con(s: Session, **reglas: object) -> uuid.UUID:
+    """Cuenta con contrato sintético (D-09: valores de prueba) y llegada + entregas del día."""
+    cuenta = crear_cuenta(s)
+    crear_contrato(s, cuenta, {**PLAZO, **reglas})
+    _importar_todo(s, cuenta, ARCHIVOS[:2])
+    return cuenta
+
+
+def test_lista_pendientes(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    _importar_todo(sesion_lucg, cuenta_imile)
+    pagina = seguimiento.pendientes(sesion_lucg, cuenta_imile, ahora=AHORA)
+    assert (pagina.total, len(pagina.items), pagina.posicion, pagina.limite) == (206, 100, 0, 100)
+    primero = pagina.items[0]
+    assert (primero.rango, primero.dias_antiguedad, primero.vencido) == ("3-5", 4, True)
+    assert primero.llegada is not None and primero.fecha_limite == LIMITE
+    assert primero.estado_operativo in {e.value for e in NO_TERMINALES}
+    assert pagina.ultima_importacion_entregas is not None
+
+    assert seguimiento.pendientes(sesion_lucg, cuenta_imile, ahora=AHORA, rango="0").total == 0
+    assert seguimiento.pendientes(sesion_lucg, cuenta_imile, ahora=AHORA, vencido=False).total == 0
+    assert seguimiento.pendientes(sesion_lucg, cuenta_imile, ahora=AHORA, vencido=True).total == 206
+    assert len(seguimiento.pendientes(sesion_lucg, cuenta_imile, ahora=AHORA, posicion=200).items) == 6
+    assert len(seguimiento.pendientes(sesion_lucg, cuenta_imile, ahora=AHORA, limite=1).items) == 1
+
+    todos = seguimiento.pendientes(sesion_lucg, cuenta_imile, ahora=AHORA, limite=500).items
+    otra_vez = seguimiento.pendientes(sesion_lucg, cuenta_imile, ahora=AHORA, limite=500).items
+    assert [p.envio_id for p in todos] == [p.envio_id for p in otra_vez]
+    claves = [(p.llegada or AHORA, p.envio_id) for p in todos]
+    assert claves == sorted(claves)
+
+
+def test_lista_pendientes_sin_llegada(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, PLAZO)
+    sesion_lucg.execute(text("insert into app.envios (cuenta_id) values (:c)"), {"c": cuenta})
+    (p,) = seguimiento.pendientes(sesion_lucg, cuenta, ahora=AHORA).items
+    assert (p.llegada, p.dias_antiguedad, p.rango, p.vencido) == (None, None, None, False)
+
+
+def test_lista_vencimientos(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    _importar_todo(sesion_lucg, cuenta_imile)
+    pagina = seguimiento.vencimientos(sesion_lucg, cuenta_imile, ahora=AHORA, limite=500)
+    assert (pagina.total, len(pagina.items)) == (219, 219)
+    claves = [(v.fecha_limite, v.envio_id) for v in pagina.items]
+    assert claves == sorted(claves)
+
+    tarde = seguimiento.vencimientos(sesion_lucg, cuenta_imile, ahora=AHORA, tipo="TARDE")
+    assert tarde.total == 13
+    for v in tarde.items:
+        assert v.entregado_en is not None and v.entregado_en > LIMITE
+        assert 12 < v.retraso_horas < 15 and v.dias_retraso == 1
+
+    vencidos = seguimiento.vencimientos(sesion_lucg, cuenta_imile, ahora=AHORA, tipo="VENCIDO")
+    assert vencidos.total == 206
+    assert all(v.entregado_en is None and v.dias_retraso == 2 for v in vencidos.items)
+    assert vencidos.items[0].retraso_horas == round((AHORA - LIMITE).total_seconds() / 3600, 2)
+
+    dia, otro = date(2026, 11, 3), date(2026, 11, 4)
+    assert seguimiento.vencimientos(sesion_lucg, cuenta_imile, ahora=AHORA, fecha_desde=dia).total == 219
+    assert seguimiento.vencimientos(sesion_lucg, cuenta_imile, ahora=AHORA, fecha_hasta=dia).total == 219
+    assert seguimiento.vencimientos(sesion_lucg, cuenta_imile, ahora=AHORA, fecha_desde=otro).total == 0
+    pagina2 = seguimiento.vencimientos(sesion_lucg, cuenta_imile, ahora=AHORA, posicion=210, limite=100)
+    assert (pagina2.total, len(pagina2.items)) == (219, 9)
+
+
+def test_multa_por_confirmar(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    _importar_todo(sesion_lucg, cuenta_imile)
+    pagina = seguimiento.vencimientos(sesion_lucg, cuenta_imile, ahora=AHORA, limite=500)
+    esperada = {"estado": "POR_CONFIRMAR", "tipo": None, "total": None, "leyenda": "por confirmar: gerencia"}
+    assert pagina.multa.model_dump() == esperada
+    assert pagina.total == 219
+    assert all(v.multa_estado == "POR_CONFIRMAR" and v.multa_monto is None for v in pagina.items)
+    assert seguimiento.resumen(sesion_lucg, cuenta_imile, ahora=AHORA).multa.model_dump() == esperada
+
+
+def test_multa_fijo_por_envio(sesion_lucg: Session, storage_falso: dict[str, bytes]) -> None:
+    cuenta = _cuenta_con(sesion_lucg, multa={"tipo": "FIJO_POR_ENVIO", "valor": 1000})
+    r = seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+    assert (r.multa.estado, r.multa.tipo, r.multa.total, r.multa.leyenda) == (
+        "CALCULADA",
+        "FIJO_POR_ENVIO",
+        Decimal("219000.00"),
+        None,
+    )
+    pagina = seguimiento.vencimientos(sesion_lucg, cuenta, ahora=AHORA, limite=1)
+    assert pagina.multa.total == Decimal("219000.00")  # total del conjunto, no de la página
+    assert pagina.model_dump(mode="json")["multa"]["total"] == "219000.00"
+
+
+def test_multa_fijo_por_dia(sesion_lucg: Session, storage_falso: dict[str, bytes]) -> None:
+    cuenta = _cuenta_con(sesion_lucg, multa={"tipo": "FIJO_POR_DIA", "valor": 1000})
+    filas, multa = seguimiento.filas_vencimientos(sesion_lucg, cuenta, ahora=AHORA)
+    vencidos = [v for v in filas if v.tipo == "VENCIDO"]
+    tarde = [v for v in filas if v.tipo == "TARDE"]
+    assert (len(vencidos), len(tarde)) == (206, 13)
+    assert {v.multa_monto for v in vencidos} == {Decimal("2000.00")}  # 36 h 1 min → 2 días iniciados
+    assert {v.multa_monto for v in tarde} == {Decimal("1000.00")}  # < 24 h → 1 día
+    assert multa.total == Decimal("2000.00") * 206 + Decimal("1000.00") * 13
+
+    solo_tarde, multa_tarde = seguimiento.filas_vencimientos(sesion_lucg, cuenta, ahora=AHORA, tipo="TARDE")
+    assert len(solo_tarde) == 13 and multa_tarde.total == Decimal("13000.00")
+
+
+def test_multa_porcentaje_flete(sesion_lucg: Session, storage_falso: dict[str, bytes]) -> None:
+    cuenta = _cuenta_con(sesion_lucg, multa={"tipo": "PORCENTAJE_FLETE", "valor": 10}, flete_por_envio=5000)
+    filas, multa = seguimiento.filas_vencimientos(sesion_lucg, cuenta, ahora=AHORA)
+    assert {v.multa_monto for v in filas} == {Decimal("500.00")}
+    assert multa.total == Decimal("109500.00")
+
+
+def test_multa_porcentaje_sin_flete_por_confirmar(
+    sesion_lucg: Session, storage_falso: dict[str, bytes]
+) -> None:
+    cuenta = _cuenta_con(sesion_lucg, multa={"tipo": "PORCENTAJE_FLETE", "valor": 10}, flete_por_envio=None)
+    r = seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+    assert (r.multa.estado, r.multa.tipo, r.multa.total) == ("POR_CONFIRMAR", "PORCENTAJE_FLETE", None)
+    assert r.vencidos == 206
+
+
+@pytest.mark.parametrize(
+    "reglas",
+    [
+        {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": True}},
+        {"multa": {"tipo": "OTRO", "valor": 1}},
+        {"riesgo_perdido_dias": "3"},
+    ],
+)
+def test_multa_reglas_invalidas(sesion_lucg: Session, reglas: dict[str, object]) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, {**PLAZO, **reglas})
+    with pytest.raises(ReglasContratoInvalidas) as e:
+        seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+    assert e.value.status == 409
+    assert "True" not in e.value.detalle and "OTRO" not in e.value.detalle  # sin valores en el mensaje
+    with pytest.raises(ReglasContratoInvalidas):
+        seguimiento.vencimientos(sesion_lucg, cuenta, ahora=AHORA)
+
+
+def test_multa_reglas_no_objeto(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    contrato = crear_contrato(sesion_lucg, cuenta, PLAZO)
+    sesion_lucg.execute(
+        text("update app.contratos set reglas = cast(:r as jsonb) where id = :id"),
+        {"r": "[1]", "id": contrato},
+    )
+    with pytest.raises(ReglasContratoInvalidas):
+        seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+
+
+def test_multa_sin_contrato_por_confirmar(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    r = seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+    assert (r.multa.estado, r.riesgo_perdido) == ("POR_CONFIRMAR", None)
+
+
+def test_origen_novedad_null_en_h1(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    _importar_todo(sesion_lucg, cuenta_imile, ARCHIVOS[:2])
+    pagina = seguimiento.vencimientos(sesion_lucg, cuenta_imile, ahora=AHORA, limite=500)
+    assert pagina.total == 219
+    for v in pagina.items:
+        assert "origen_novedad" in v.model_dump() and v.origen_novedad is None
+
+
+@pytest.mark.parametrize(("dias", "esperado"), [(3, 206), (4, 206), (5, 0)])
+def test_riesgo_perdido(
+    sesion_lucg: Session, storage_falso: dict[str, bytes], dias: int, esperado: int
+) -> None:
+    cuenta = _cuenta_con(sesion_lucg, riesgo_perdido_dias=dias)
+    assert seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA).riesgo_perdido == esperado
+
+
+def test_riesgo_perdido_null(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    _importar_todo(sesion_lucg, cuenta_imile, ARCHIVOS[:1])
+    assert seguimiento.resumen(sesion_lucg, cuenta_imile, ahora=AHORA).riesgo_perdido is None

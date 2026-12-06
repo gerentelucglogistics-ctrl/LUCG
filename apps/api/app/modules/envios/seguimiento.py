@@ -12,6 +12,12 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
   `payload._servidor`: un evento en conflicto no cambia la hora que aplicó (D-03).
 - Sin `fecha_limite` el envío es «sin plazo»: no vence, no es tarde y no suma multa (D-04).
 - La decisión (rango, vencido, retraso, multa) es de la capa pura `vencimientos.py`.
+- La multa se estima con el contrato vigente hoy, no con el del día de la entrega (supuesto A3): mientras no
+  haya histórico (D-18), cambiar el contrato cambia también las estimaciones viejas.
+- `origen_novedad` (D-10) forma parte del contrato de salida, pero en H1 ningún evento trae la causa de la
+  novedad (`INTENTO_FALLIDO` con causa llega en H3): siempre es null y no se lee ninguna clave de payload.
+- Paginación por `posicion`/`limite` en Python, después de filtrar y ordenar; `total` y la multa total son
+  del conjunto filtrado completo, no de la página. Los límites (1..500) los valida el router.
 """
 
 import uuid
@@ -28,7 +34,12 @@ from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.esquemas_seguimiento import (
     AvisoDatosOut,
     MultaOut,
+    PaginaPendientesOut,
+    PaginaVencimientosOut,
+    PendienteOut,
     ResumenOut,
+    TipoVencimiento,
+    VencimientoOut,
 )
 from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
@@ -38,6 +49,7 @@ from app.modules.envios.vencimientos import (
     RANGOS,
     ConfigMulta,
     EstimacionMulta,
+    Rango,
     dias_antiguedad,
     dias_iniciados,
     es_vencido,
@@ -163,32 +175,39 @@ def _reglas(s: Session, cuenta_id: uuid.UUID) -> _Reglas:
         ) from None
 
 
-def _multa_out(cfg: ConfigMulta, total: EstimacionMulta) -> MultaOut:
-    por_confirmar = total.estado == "POR_CONFIRMAR"
-    return MultaOut(
-        estado=total.estado,
-        tipo=cfg.tipo,
-        total=total.monto,
-        leyenda=LEYENDA_POR_CONFIRMAR if por_confirmar else None,
-    )
-
-
 def _en_fechas(fecha_limite: datetime, desde: date | None, hasta: date | None) -> bool:
     """Fecha de Bogotá de `fecha_limite` dentro de [desde, hasta] (inclusive); None = sin tope."""
     dia = fecha_limite.astimezone(BOGOTA).date()
     return (desde is None or dia >= desde) and (hasta is None or dia <= hasta)
 
 
-@dataclass(frozen=True)
-class _Vencimiento:
-    """Un vencido o entregado tarde con su retraso y su multa estimada."""
+def _pendientes(hechos: list[_Hechos], ahora: datetime) -> list[PendienteOut]:
+    """Pendientes ordenados por (llegada, envio_id), con los sin llegada al final.
 
-    hechos: _Hechos
-    fecha_limite: datetime
-    vencido: bool  # True: VENCIDO (pendiente); False: TARDE
-    multa: EstimacionMulta
-    retraso_segundos: float
-    dias_retraso: int
+    Un pendiente sin llegada (imposible en H1, posible desde H2) no tiene antigüedad ni rango.
+    """
+    salida: list[PendienteOut] = []
+    for h in sorted(
+        (h for h in hechos if h.pendiente),
+        key=lambda h: (h.llegada is None, h.llegada or ahora, h.envio_id),
+    ):
+        dias = None if h.llegada is None else dias_antiguedad(h.llegada, ahora)
+        salida.append(
+            PendienteOut(
+                envio_id=h.envio_id,
+                guia_lucg=h.guia_lucg,
+                guia=h.guia,
+                estado_operativo=h.estado.value,
+                llegada=h.llegada,
+                fecha_limite=h.fecha_limite,
+                dias_antiguedad=dias,
+                rango=None if dias is None else rango_de(dias),
+                vencido=es_vencido(h.fecha_limite, ahora),
+                municipio_codigo=h.municipio_codigo,
+                marcas=h.marcas,
+            )
+        )
+    return salida
 
 
 def _vencimientos(
@@ -197,27 +216,53 @@ def _vencimientos(
     ahora: datetime,
     fecha_desde: date | None,
     fecha_hasta: date | None,
-) -> list[_Vencimiento]:
+) -> list[VencimientoOut]:
     """Vencidos (multa que crece hasta `ahora`) y tarde (multa fija en la entrega) (D-06).
 
     Filtrados por la fecha de Bogotá de `fecha_limite` y ordenados por (fecha_limite, envio_id).
     """
-    salida: list[_Vencimiento] = []
-    for h in hechos:
+    salida: list[VencimientoOut] = []
+    for h in sorted(hechos, key=lambda h: (h.fecha_limite or ahora, h.envio_id)):
         fl = h.fecha_limite
         if fl is None or not _en_fechas(fl, fecha_desde, fecha_hasta):
             continue
+        tipo: TipoVencimiento
         if h.pendiente and es_vencido(fl, ahora):
-            r, vencido = retraso(fl, ahora), True
+            r, tipo = retraso(fl, ahora), "VENCIDO"
         elif h.tarde and h.entregado_en is not None:
-            r, vencido = retraso(fl, h.entregado_en), False
+            r, tipo = retraso(fl, h.entregado_en), "TARDE"
         else:
             continue
+        multa = estimar_multa(cfg, r)
         salida.append(
-            _Vencimiento(h, fl, vencido, estimar_multa(cfg, r), r.total_seconds(), dias_iniciados(r))
+            VencimientoOut(
+                envio_id=h.envio_id,
+                guia_lucg=h.guia_lucg,
+                guia=h.guia,
+                tipo=tipo,
+                llegada=h.llegada,
+                fecha_limite=fl,
+                entregado_en=h.entregado_en if tipo == "TARDE" else None,
+                retraso_horas=round(r.total_seconds() / 3600, 2),
+                dias_retraso=dias_iniciados(r),
+                multa_estado=multa.estado,
+                multa_monto=multa.monto,
+                origen_novedad=None,
+                municipio_codigo=h.municipio_codigo,
+                marcas=h.marcas,
+            )
         )
-    salida.sort(key=lambda v: (v.fecha_limite, v.hechos.envio_id))
     return salida
+
+
+def _total_multa(cfg: ConfigMulta, filas: list[VencimientoOut]) -> MultaOut:
+    total = sumar_montos(cfg, (EstimacionMulta(v.multa_estado, v.multa_monto) for v in filas))
+    return MultaOut(
+        estado=total.estado,
+        tipo=cfg.tipo,
+        total=total.monto,
+        leyenda=LEYENDA_POR_CONFIRMAR if total.estado == "POR_CONFIRMAR" else None,
+    )
 
 
 def aviso_datos(s: Session, cuenta_id: uuid.UUID, *, ahora: datetime) -> AvisoDatosOut:
@@ -257,31 +302,97 @@ def resumen(
     hechos = _hechos(s, cuenta_id)
     sin_plazo = int(s.execute(_SIN_PLAZO, {"cuenta": cuenta_id}).scalar_one())
 
+    pendientes = _pendientes(hechos, ahora)
     por_rango: dict[str, int] = {etiqueta: 0 for etiqueta, _, _ in RANGOS}
-    pendientes = sin_llegada = en_riesgo = 0
-    for h in hechos:
-        if not h.pendiente:
-            continue
-        pendientes += 1
-        if h.llegada is None:
-            sin_llegada += 1
-            continue
-        dias = dias_antiguedad(h.llegada, ahora)
-        por_rango[rango_de(dias)] += 1
-        if reglas.riesgo_perdido_dias is not None and dias >= reglas.riesgo_perdido_dias:
-            en_riesgo += 1
+    for p in pendientes:
+        if p.rango is not None:
+            por_rango[p.rango] += 1
+    limite_riesgo = reglas.riesgo_perdido_dias
+    riesgo = None
+    if limite_riesgo is not None:
+        riesgo = sum(
+            1 for p in pendientes if p.dias_antiguedad is not None and p.dias_antiguedad >= limite_riesgo
+        )
 
     filas = _vencimientos(hechos, reglas.multa, ahora, fecha_desde, fecha_hasta)
-    vencidos = sum(1 for v in filas if v.vencido)
-    total = sumar_montos(reglas.multa, (v.multa for v in filas))
+    vencidos = sum(1 for v in filas if v.tipo == "VENCIDO")
     return ResumenOut(
         **aviso_datos(s, cuenta_id, ahora=ahora).model_dump(),
-        pendientes=pendientes,
+        pendientes=len(pendientes),
         pendientes_por_rango=por_rango,
-        pendientes_sin_llegada=sin_llegada,
+        pendientes_sin_llegada=sum(1 for p in pendientes if p.rango is None),
         vencidos=vencidos,
         entregados_tarde=len(filas) - vencidos,
         sin_plazo=sin_plazo,
-        multa=_multa_out(reglas.multa, total),
-        riesgo_perdido=None if reglas.riesgo_perdido_dias is None else en_riesgo,
+        multa=_total_multa(reglas.multa, filas),
+        riesgo_perdido=riesgo,
+    )
+
+
+def pendientes(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    *,
+    ahora: datetime,
+    rango: Rango | None = None,
+    vencido: bool | None = None,
+    posicion: int = 0,
+    limite: int = 100,
+) -> PaginaPendientesOut:
+    """Página de pendientes ordenados por (llegada, envio_id), con filtros opcionales de rango y vencido."""
+    filas = [
+        p
+        for p in _pendientes(_hechos(s, cuenta_id), ahora)
+        if (rango is None or p.rango == rango) and (vencido is None or p.vencido == vencido)
+    ]
+    return PaginaPendientesOut(
+        **aviso_datos(s, cuenta_id, ahora=ahora).model_dump(),
+        total=len(filas),
+        posicion=posicion,
+        limite=limite,
+        items=filas[posicion : posicion + limite],
+    )
+
+
+def filas_vencimientos(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    *,
+    ahora: datetime,
+    tipo: TipoVencimiento | None = None,
+    fecha_desde: date | None = None,
+    fecha_hasta: date | None = None,
+) -> tuple[list[VencimientoOut], MultaOut]:
+    """Todos los vencimientos filtrados (sin paginar, para el .xlsx) y su multa total."""
+    reglas = _reglas(s, cuenta_id)
+    filas = [
+        v
+        for v in _vencimientos(_hechos(s, cuenta_id), reglas.multa, ahora, fecha_desde, fecha_hasta)
+        if tipo is None or v.tipo == tipo
+    ]
+    return filas, _total_multa(reglas.multa, filas)
+
+
+def vencimientos(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    *,
+    ahora: datetime,
+    tipo: TipoVencimiento | None = None,
+    fecha_desde: date | None = None,
+    fecha_hasta: date | None = None,
+    posicion: int = 0,
+    limite: int = 100,
+) -> PaginaVencimientosOut:
+    """Página de vencidos y tarde por (fecha_limite, envio_id); la multa es del conjunto filtrado."""
+    filas, multa = filas_vencimientos(
+        s, cuenta_id, ahora=ahora, tipo=tipo, fecha_desde=fecha_desde, fecha_hasta=fecha_hasta
+    )
+    return PaginaVencimientosOut(
+        **aviso_datos(s, cuenta_id, ahora=ahora).model_dump(),
+        total=len(filas),
+        posicion=posicion,
+        limite=limite,
+        multa=multa,
+        items=filas[posicion : posicion + limite],
     )
