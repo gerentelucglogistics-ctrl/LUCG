@@ -322,9 +322,9 @@ Plans:
 
 Plans:
 
-- [ ] 01.3-01-PLAN.md — (ola 1) migración 0007 (hallazgos_calidad, calculos_calidad, catálogo de controles, claves flete_por_envio y controles_calidad), seed, tipos, helper importar_fixture y reglas-imile.md
-- [ ] 01.3-02-PLAN.md — (ola 1) capa pura de rangos, vencimiento, días iniciados y multa (hypothesis)
-- [ ] 01.3-03-PLAN.md — (ola 1) capa pura de los 8 controles de calidad, umbrales efectivos y huella (hypothesis)
+- [x] 01.3-01-PLAN.md — (ola 1) migración 0007 (hallazgos_calidad, calculos_calidad, catálogo de controles, claves flete_por_envio y controles_calidad), seed, tipos, helper importar_fixture y reglas-imile.md
+- [x] 01.3-02-PLAN.md — (ola 1) capa pura de rangos, vencimiento, días iniciados y multa (hypothesis)
+- [x] 01.3-03-PLAN.md — (ola 1) capa pura de los 8 controles de calidad, umbrales efectivos y huella (hypothesis)
 - [ ] 01.3-04-PLAN.md — (ola 2) consultas de seguimiento: hechos por envío, resumen, pendientes y vencimientos con «ahora» inyectado
 - [ ] 01.3-05-PLAN.md — (ola 2) lecturas tipadas de entregas en envios.consulta (ADR-006), recalculo de hallazgos por (cuenta, día) y lista de hallazgos
 - [ ] 01.3-06-PLAN.md — (ola 3) endpoints de seguimiento y de hallazgos, exportación .xlsx de vencimientos
