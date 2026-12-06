@@ -66,3 +66,12 @@
     la tarifa vieja que el cambio no vería. No toma `FOR UPDATE` sobre el repartidor (la FK de `app.cargos`
     pide `FOR KEY SHARE` y eso interbloqueaba con un generador que ya tenía su cuenta).
   - Cierre: periodos exclusivo; espera a todos los demás.
+- **Un pago por envío** (precisa el punto 4). Se paga el envío entregado, no cada `IMILE_ENTREGA`: si una entrega
+  se corrige fuera de ENTREGADO e IMILE la reporta otra vez, el envío tiene dos eventos sin conflicto.
+  - Un envío con un cargo activo en cualquiera de sus entregas no genera otro.
+  - Sin cargo activo, solo genera la última entrega sin conflicto del envío por (`hora_dispositivo`, id); las
+    anteriores quedan «reemplazadas». El id del cargo sigue siendo `uuid5` de (evento de entrega, concepto,
+    versión) y regenerar no duplica.
+  - Un segundo cargo activo del mismo envío (datos previos a esta enmienda) cuenta como inconsistente.
+  - El reverso de una reasignación o de una corrección de tarifa regenera solo si el generador también lo haría
+    hoy: entrega sin conflicto, última de su envío y envío en ENTREGADO. Si no, queda solo el reverso.

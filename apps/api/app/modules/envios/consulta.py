@@ -152,16 +152,24 @@ _ENTREGAS_POR_DIA = text(
 )
 
 # Liquidación (fase 1.4, ADR-006): la generación de cargos no lee eventos con SQL propio. Entregas IMILE sin
-# conflicto con el DA (para la equivalencia de repartidor), el municipio de la propia entrega y el estado
-# actual del envío (una entrega corregida fuera de ENTREGADO no se cobra).
+# conflicto con el DA (para la equivalencia de repartidor), el municipio de la propia entrega, el estado
+# actual del envío (una entrega corregida fuera de ENTREGADO no se cobra) y si es la última entrega sin
+# conflicto de su envío por (hora_dispositivo, id): se paga una vez por envío. `ultima` se calcula sobre
+# todas las entregas del envío, antes de los filtros opcionales por DA o por evento.
 _ENTREGAS_PARA_CARGOS = text(
-    "select v.id as evento_id, v.envio_id, v.cuenta_id, v.hora_dispositivo as hora,"
+    "select x.evento_id, x.envio_id, x.cuenta_id, x.hora, x.da_normalizado, x.municipio_codigo,"
+    " x.estado_operativo, x.ultima from ("
+    " select v.id as evento_id, v.envio_id, v.cuenta_id, v.hora_dispositivo as hora,"
     " v.payload ->> 'da_normalizado' as da_normalizado, v.payload ->> 'municipio_codigo' as municipio_codigo,"
-    " e.estado_operativo::text as estado_operativo"
+    " e.estado_operativo::text as estado_operativo,"
+    " row_number() over (partition by v.envio_id order by v.hora_dispositivo desc, v.id desc) = 1 as ultima"
     " from app.eventos v join app.envios e on e.id = v.envio_id"
     " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
-    " and (cast(:da as text) is null or v.payload ->> 'da_normalizado' = :da)"
-    " order by v.hora_dispositivo, v.id"
+    " and (cast(:ids as uuid[]) is null or v.envio_id in (select w.envio_id from app.eventos w"
+    "  where w.id = any(cast(:ids as uuid[]))))"
+    ") x where (cast(:da as text) is null or x.da_normalizado = :da)"
+    " and (cast(:ids as uuid[]) is null or x.evento_id = any(cast(:ids as uuid[])))"
+    " order by x.hora, x.evento_id"
 )
 
 _ENTREGAS_POR_DA = text(
@@ -306,7 +314,8 @@ def guias_aliado(s: Session, envio_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, 
 @dataclass(frozen=True)
 class EntregaParaCargo:
     """Un IMILE_ENTREGA sin conflicto para la liquidación: `hora` = hora_dispositivo (aware), DA normalizado y
-    municipio del payload de la entrega (None fuera de cobertura) y estado actual del envío."""
+    municipio del payload de la entrega (None fuera de cobertura), estado actual del envío y `ultima` (es la
+    última entrega sin conflicto de su envío)."""
 
     evento_id: uuid.UUID
     envio_id: uuid.UUID
@@ -315,15 +324,26 @@ class EntregaParaCargo:
     da_normalizado: str | None
     municipio_codigo: str | None
     estado_operativo: str
+    ultima: bool
 
 
 def entregas_para_cargos(
-    s: Session, cuenta_id: uuid.UUID, *, da_normalizado: str | None = None
+    s: Session,
+    cuenta_id: uuid.UUID,
+    *,
+    da_normalizado: str | None = None,
+    evento_ids: Sequence[uuid.UUID] | None = None,
 ) -> list[EntregaParaCargo]:
-    """IMILE_ENTREGA sin conflicto de la cuenta (solo las de un DA si se pide), en orden (hora, id), para
-    generar cargos (ADR-006)."""
+    """IMILE_ENTREGA sin conflicto de la cuenta (solo las de un DA o las de esos eventos si se pide), en
+    orden (hora, id), para generar cargos (ADR-006). Un evento con conflicto o de otra cuenta no aparece."""
     filas = s.execute(
-        _ENTREGAS_PARA_CARGOS, {"c": cuenta_id, "clave": CLAVE_SERVIDOR, "da": da_normalizado}
+        _ENTREGAS_PARA_CARGOS,
+        {
+            "c": cuenta_id,
+            "clave": CLAVE_SERVIDOR,
+            "da": da_normalizado,
+            "ids": None if evento_ids is None else list(evento_ids),
+        },
     ).mappings()
     return [EntregaParaCargo(**f) for f in filas]
 

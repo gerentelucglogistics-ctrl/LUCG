@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile.normalizacion import normalizar_texto
-from app.modules.envios.consulta import entregas_para_cargos, entregas_por_da
+from app.modules.envios.consulta import entregas_para_cargos, entregas_por_da, guias_aliado
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from app.modules.liquidacion import calculo
@@ -25,7 +25,9 @@ from app.modules.liquidacion.cargos_servicio import (
     cuentas_por_reconciliar,
     generar_cargos_cuenta,
 )
-from tests.conectores.imile.conftest import importar_fixture
+from app.modules.liquidacion.equivalencias import reasignar
+from app.modules.liquidacion.esquemas import ReasignarEquivalenciaIn
+from tests.conectores.imile.conftest import importar_bytes, importar_fixture, libro_de, valores_fila
 from tests.envios.conftest import nuevo_evento
 from tests.fabricas import fijar_contexto
 from tests.liquidacion.conftest import (
@@ -389,3 +391,86 @@ def test_nombre_normalizado_del_repartidor(sesion_lucg: Session) -> None:
         text("select nombre_normalizado from app.repartidores where id = :i"), {"i": r}
     ).scalar_one()
     assert n == normalizar_texto("Repartidor 01")
+
+
+# --- un solo pago por envío (code-review de 1.4) --------------------------------------------------------
+
+
+def _segunda_entrega(s: Session, cuenta: uuid.UUID, envio_id: uuid.UUID, hora: str) -> uuid.UUID:
+    """IMILE reporta otra vez la entrega del envío (misma guía, otra hora); devuelve el evento nuevo."""
+    (guia,) = guias_aliado(s, [envio_id]).values()
+    fila = valores_fila("entregas_mes.xlsx")
+    fila.update({"Waybill No.": guia, "DA": "Repartidor 01", "Delivered time": hora, "Scan time": hora})
+    importar_bytes(s, cuenta, libro_de("entregas_mes.xlsx", [fila]))
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    (nueva,) = [
+        e
+        for e in entregas_para_cargos(s, cuenta)
+        if e.envio_id == envio_id and calculo.fecha_bogota(e.hora) == date.fromisoformat(hora[:10])
+    ]
+    return nueva.evento_id
+
+
+def _activos_del_envio(s: Session, envio_id: uuid.UUID) -> int:
+    return int(
+        s.execute(
+            text(
+                "select count(*) from app.cargos c where c.envio_id = :e and c.cantidad = 1"
+                " and not exists (select 1 from app.cargos r where r.revierte_cargo_id = c.id)"
+            ),
+            {"e": envio_id},
+        ).scalar_one()
+    )
+
+
+def test_una_entrega_repetida_del_envio_no_paga_dos_veces(
+    sesion_lucg: Session, cuenta: uuid.UUID, storage_compartido: dict[str, bytes]
+) -> None:
+    a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
+    crear_tarifa(sesion_lucg, a, T1, DESDE)
+    confirmar_da(sesion_lucg, cuenta, da(1), a)
+    generar_cargos_cuenta(sesion_lucg, cuenta)
+    primera = next(e for e in entregas_para_cargos(sesion_lucg, cuenta) if e.da_normalizado == da(1))
+    assert _activos_del_envio(sesion_lucg, primera.envio_id) == 1
+    _sacar_de_entregado(sesion_lucg, primera.envio_id)
+    nueva = _segunda_entrega(sesion_lucg, cuenta, primera.envio_id, "2026-10-30 12:00:00")
+    assert nueva != primera.evento_id
+    clases = {c.entrega.evento_id: c.clase for c in clasificar_entregas(sesion_lucg, cuenta).items}
+    assert clases[nueva] != "POR_GENERAR"
+    r = generar_cargos_cuenta(sesion_lucg, cuenta)
+    assert r.generados == 0
+    assert _activos_del_envio(sesion_lucg, primera.envio_id) == 1
+
+
+def test_reasignar_no_regenera_un_envio_fuera_de_entregado_y_la_nueva_entrega_paga_una_vez(
+    sesion_lucg: Session, cuenta: uuid.UUID, storage_compartido: dict[str, bytes]
+) -> None:
+    a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
+    d = crear_repartidor(sesion_lucg, f"Repartidor D {sufijo()}")
+    crear_tarifa(sesion_lucg, a, T1, DESDE)
+    crear_tarifa(sesion_lucg, d, T2, DESDE)
+    eq = confirmar_da(sesion_lucg, cuenta, da(1), a)
+    generar_cargos_cuenta(sesion_lucg, cuenta)
+    primera = next(e for e in entregas_para_cargos(sesion_lucg, cuenta) if e.da_normalizado == da(1))
+    _sacar_de_entregado(sesion_lucg, primera.envio_id)
+    reasignar(
+        sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo="Lo cubrió D"), actor_id=uuid.uuid4()
+    )
+    # El reverso sí; el cargo nuevo no: el envío ya no está ENTREGADO (los demás del DA sí se regeneran).
+    assert _activos_del_envio(sesion_lucg, primera.envio_id) == 0
+    activos_d = sesion_lucg.execute(
+        text(
+            "select count(*) from app.cargos c where c.cuenta_id = :c and c.repartidor_id = :r"
+            " and c.cantidad = 1"
+        ),
+        {"c": cuenta, "r": d},
+    ).scalar_one()
+    assert activos_d == 14
+    # IMILE vuelve a reportar la entrega: se paga una vez, con la entrega nueva; la vieja queda REEMPLAZADA.
+    nueva = _segunda_entrega(sesion_lucg, cuenta, primera.envio_id, "2026-10-30 12:00:00")
+    clases = {c.entrega.evento_id: c.clase for c in clasificar_entregas(sesion_lucg, cuenta).items}
+    assert (clases[primera.evento_id], clases[nueva]) == ("REEMPLAZADA", "POR_GENERAR")
+    assert generar_cargos_cuenta(sesion_lucg, cuenta).generados == 1
+    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+    assert _activos_del_envio(sesion_lucg, primera.envio_id) == 1
+    assert clasificar_entregas(sesion_lucg, cuenta).inconsistentes == 0

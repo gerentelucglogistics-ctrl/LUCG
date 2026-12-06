@@ -6,6 +6,9 @@ registra `envios.cargos`; aquí se arma el payload y la fila de `app.cargos`.
 
 Los reversos y los cargos nuevos de una entrega cuyo periodo está cerrado van al primer periodo abierto con su
 fecha real de entrega; las filas del periodo cerrado no cambian.
+
+El cargo nuevo sale solo si el generador también lo crearía hoy: la entrega sigue sin conflicto, es la última
+de su envío y el envío está en ENTREGADO (ADR-016 punto 4), leído de `envios.consulta` bajo los bloqueos.
 """
 
 import uuid
@@ -15,7 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.cargos import registrar_reverso_cargo
-from app.modules.envios.consulta import EntregaParaCargo
+from app.modules.envios.consulta import EntregaParaCargo, entregas_para_cargos
 from app.modules.liquidacion import calculo
 from app.modules.liquidacion.calculo import Tarifa
 from app.modules.liquidacion.cargos_servicio import (
@@ -40,7 +43,8 @@ def tarifas_de(s: Session, repartidor_id: uuid.UUID) -> list[Tarifa]:
 
 
 def entrega_de_cargo(c: CargoActivo) -> EntregaParaCargo:
-    """La entrega que originó el cargo, armada desde el propio cargo (hora y municipio guardados)."""
+    """La entrega que originó el cargo, armada desde el propio cargo (hora y municipio guardados), solo para
+    la fila del reverso: refleja el cargo tal como fue. El estado y `ultima` no se usan ahí."""
     return EntregaParaCargo(
         evento_id=c.evento_entrega_id,
         envio_id=c.envio_id,
@@ -48,7 +52,8 @@ def entrega_de_cargo(c: CargoActivo) -> EntregaParaCargo:
         hora=c.hora_entrega,
         da_normalizado=None,
         municipio_codigo=c.municipio_codigo,
-        estado_operativo=ENTREGADO,
+        estado_operativo="",
+        ultima=False,
     )
 
 
@@ -80,7 +85,8 @@ def revertir_y_regenerar(
     actor_id: uuid.UUID,
     motivo: str,
 ) -> tuple[int, int]:
-    """Reversa cada cargo activo y, si hay repartidor con tarifa vigente, crea el cargo nuevo (versión + 1).
+    """Reversa cada cargo activo y, si hay repartidor con tarifa vigente y la entrega sigue pagable (sin
+    conflicto, última de su envío y el envío en ENTREGADO), crea el cargo nuevo (versión + 1).
 
     Devuelve (reversos, cargos nuevos). Toma los bloqueos de la cuenta antes de leer los periodos cerrados;
     no hace commit.
@@ -88,6 +94,15 @@ def revertir_y_regenerar(
     tomar_bloqueos(s, cuenta_id)
     cerrados = periodos_cerrados(s)
     tarifas = [] if repartidor_nuevo is None else tarifas_de(s, repartidor_nuevo)
+    pagables = (
+        {}
+        if repartidor_nuevo is None
+        else {
+            e.evento_id: e
+            for e in entregas_para_cargos(s, cuenta_id, evento_ids=[c.evento_entrega_id for c in cargos])
+            if e.ultima and e.estado_operativo == ENTREGADO
+        }
+    )
     reversos = nuevos = 0
     for c in sorted(cargos, key=lambda x: x.id.int):
         periodo = calculo.periodo_destino(c.periodo, cerrados)
@@ -102,11 +117,10 @@ def revertir_y_regenerar(
             motivo=motivo,
             cargo=_payload_reverso(c, periodo),
         )
-        entrega = entrega_de_cargo(c)
         insertar_fila_cargo(
             s,
             id=reverso_id,
-            entrega=entrega,
+            entrega=entrega_de_cargo(c),
             repartidor_id=c.repartidor_id,
             tarifa_id=c.tarifa_id,
             cantidad=-1,
@@ -117,9 +131,10 @@ def revertir_y_regenerar(
             motivo=motivo,
         )
         reversos += 1
-        if repartidor_nuevo is None:
+        entrega = pagables.get(c.evento_entrega_id)
+        if repartidor_nuevo is None or entrega is None:
             continue
-        tarifa = calculo.tarifa_vigente(tarifas, repartidor_nuevo, c.fecha_entrega, c.municipio_codigo)
+        tarifa = calculo.tarifa_vigente(tarifas, repartidor_nuevo, c.fecha_entrega, entrega.municipio_codigo)
         if tarifa is not None:
             crear_cargo(s, entrega, repartidor_nuevo, tarifa, cerrados)
             nuevos += 1

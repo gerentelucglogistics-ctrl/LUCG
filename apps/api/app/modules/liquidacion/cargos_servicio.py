@@ -28,7 +28,11 @@ from app.modules.liquidacion.calculo import Candidato, Tarifa
 CONCEPTO_PAGO = "PAGO_ENTREGA"
 ENTREGADO = "ENTREGADO"
 
-Clase = Literal["CON_CARGO", "NO_ENTREGADO", "PENDIENTE", "NO_LIQUIDABLE", "SIN_TARIFA", "POR_GENERAR"]
+# REEMPLAZADA: entrega de un envío con otra entrega sin conflicto posterior; se paga una vez por envío y
+# la que cuenta es la última (ADR-016 § Enmienda).
+Clase = Literal[
+    "CON_CARGO", "REEMPLAZADA", "NO_ENTREGADO", "PENDIENTE", "NO_LIQUIDABLE", "SIN_TARIFA", "POR_GENERAR"
+]
 
 _BLOQUEO_PERIODOS = text("select pg_advisory_xact_lock_shared(hashtextextended(:k, 0))").bindparams(
     k=calculo.CLAVE_BLOQUEO_PERIODOS
@@ -329,6 +333,7 @@ def _clasificar(
     tarifas: Sequence[Tarifa],
 ) -> list[tuple[EntregaClasificada, Tarifa | None]]:
     salida: list[tuple[EntregaClasificada, Tarifa | None]] = []
+    pagados = {c.envio_id for c in activos.values()}
     for e in entregas:
         fecha = calculo.fecha_bogota(e.hora)
         periodo = calculo.periodo_de(fecha)
@@ -336,8 +341,10 @@ def _clasificar(
         repartidor = eq.repartidor_id if eq is not None and eq.confirmado else None
         tarifa: Tarifa | None = None
         clase: Clase
-        if e.evento_id in activos:
+        if e.evento_id in activos or e.envio_id in pagados:
             clase = "CON_CARGO"
+        elif not e.ultima:
+            clase = "REEMPLAZADA"
         elif e.estado_operativo != ENTREGADO:
             clase = "NO_ENTREGADO"
         elif eq is None or not eq.confirmado:
@@ -363,8 +370,9 @@ def _estado_de_cuenta(
 
 
 def clasificar_entregas(s: Session, cuenta_id: uuid.UUID) -> Clasificacion:
-    """Una sola clase por entrega, en este orden: CON_CARGO, NO_ENTREGADO, PENDIENTE, NO_LIQUIDABLE,
-    SIN_TARIFA, POR_GENERAR; y los inconsistentes con el mismo cálculo del generador (solo informativo)."""
+    """Una sola clase por entrega, en este orden: CON_CARGO (ella u otra entrega de su envío tiene cargo
+    activo), REEMPLAZADA, NO_ENTREGADO, PENDIENTE, NO_LIQUIDABLE, SIN_TARIFA, POR_GENERAR; y los
+    inconsistentes con el mismo cálculo del generador (solo informativo)."""
     equivalencias, activos, tarifas = _estado_de_cuenta(s, cuenta_id)
     entregas = entregas_para_cargos(s, cuenta_id)
     return Clasificacion(
@@ -424,10 +432,16 @@ def _inconsistentes(
     activos: dict[uuid.UUID, CargoActivo],
     tarifas: Sequence[Tarifa],
 ) -> int:
-    """Cargos activos que ya no concuerdan con su envío, su equivalencia o su tarifa vigente."""
+    """Cargos activos que ya no concuerdan con su envío, su equivalencia o su tarifa vigente, más los que
+    sobran cuando un envío tiene más de uno (se paga una vez por envío)."""
     por_evento = {e.evento_id: e for e in entregas}
     n = 0
+    envios: set[uuid.UUID] = set()
     for evento_id, cargo in activos.items():
+        if cargo.envio_id in envios:
+            n += 1
+            continue
+        envios.add(cargo.envio_id)
         e = por_evento.get(evento_id)
         if e is None:
             continue
