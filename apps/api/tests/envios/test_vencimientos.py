@@ -7,6 +7,8 @@ sobre 24 h para cualquier duración (D-07). Solo corren sobre funciones puras, s
 """
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
 
 import pytest
 from hypothesis import example, given
@@ -14,12 +16,19 @@ from hypothesis import strategies as st
 
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.vencimientos import (
+    LEYENDA_POR_CONFIRMAR,
     RANGOS,
+    ConfigMulta,
+    EstimacionMulta,
     dias_antiguedad,
     dias_iniciados,
     es_vencido,
+    estimar_multa,
+    leer_config_multa,
     rango_de,
     retraso,
+    riesgo_perdido_dias,
+    sumar_montos,
 )
 
 LIMITE = datetime(2026, 11, 3, 23, 59, tzinfo=BOGOTA)
@@ -155,3 +164,177 @@ def test_dias_iniciados_es_el_techo(r: timedelta) -> None:
     d = dias_iniciados(r)
     assert d >= 1
     assert (d - 1) * 86_400 < r.total_seconds() <= d * 86_400
+
+
+# --- multa (valores sintéticos, D-09: nunca montos reales sin contrato) ---
+
+UN_MINUTO = timedelta(minutes=1)
+POR_CONFIRMAR = EstimacionMulta("POR_CONFIRMAR", None)
+
+
+def _cfg(tipo: str | None, valor: Any, flete: Any = None) -> ConfigMulta:
+    return leer_config_multa({"multa": {"tipo": tipo, "valor": valor}, "flete_por_envio": flete})
+
+
+def test_multa_leyenda_por_confirmar() -> None:
+    assert LEYENDA_POR_CONFIRMAR == "por confirmar: gerencia"
+
+
+@pytest.mark.parametrize(
+    "reglas",
+    [
+        {},
+        {"multa": None},
+        {"multa": {"tipo": None, "valor": None}},
+        {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": None}},
+        {"multa": {"tipo": None, "valor": 1000}},
+        {"multa": {"tipo": "PORCENTAJE_FLETE", "valor": 10}, "flete_por_envio": None},
+        {"multa": {"tipo": "PORCENTAJE_FLETE", "valor": 10}},
+    ],
+)
+def test_multa_por_confirmar_sin_monto(reglas: dict[str, Any]) -> None:
+    cfg = leer_config_multa(reglas)
+    assert cfg.por_confirmar is True
+    assert estimar_multa(cfg, UN_MINUTO) == POR_CONFIRMAR
+    assert estimar_multa(cfg, timedelta(days=30)) == POR_CONFIRMAR
+
+
+def test_multa_sin_reglas_lee_todo_null() -> None:
+    assert leer_config_multa({}) == ConfigMulta(None, None, None)
+    assert leer_config_multa({"multa": {"tipo": None, "valor": None}}) == ConfigMulta(None, None, None)
+
+
+@pytest.mark.parametrize("r", [UN_MINUTO, timedelta(hours=25), timedelta(days=40)])
+def test_multa_fijo_por_envio_no_depende_del_retraso(r: timedelta) -> None:
+    assert estimar_multa(_cfg("FIJO_POR_ENVIO", 15000), r) == EstimacionMulta(
+        "CALCULADA", Decimal("15000.00")
+    )
+
+
+@pytest.mark.parametrize(
+    ("r", "esperado"),
+    [(UN_MINUTO, "2500.50"), (timedelta(hours=24), "2500.50"), (timedelta(hours=25), "5001.00")],
+)
+def test_multa_fijo_por_dia_por_dia_iniciado(r: timedelta, esperado: str) -> None:
+    assert estimar_multa(_cfg("FIJO_POR_DIA", 2500.5), r) == EstimacionMulta("CALCULADA", Decimal(esperado))
+
+
+@pytest.mark.parametrize("r", [timedelta(hours=1), timedelta(days=10)])
+def test_multa_porcentaje_flete_una_vez_por_envio(r: timedelta) -> None:
+    cfg = _cfg("PORCENTAJE_FLETE", 10, 7333)
+    assert estimar_multa(cfg, r) == EstimacionMulta("CALCULADA", Decimal("733.30"))
+
+
+def test_multa_redondeo_half_up() -> None:
+    assert estimar_multa(_cfg("PORCENTAJE_FLETE", 33.333, 100), UN_MINUTO).monto == Decimal("33.33")
+    assert estimar_multa(_cfg("FIJO_POR_ENVIO", 0.005), UN_MINUTO).monto == Decimal("0.01")
+    assert estimar_multa(_cfg("FIJO_POR_ENVIO", 0.004), UN_MINUTO).monto == Decimal("0.00")
+
+
+def test_multa_monto_es_decimal_exacto() -> None:
+    # 0.1 + 0.2 en float no es 0.3; con Decimal(str(x)) y 3 días sí da 0.30 exacto por día.
+    monto = estimar_multa(_cfg("FIJO_POR_DIA", 0.1), timedelta(days=3)).monto
+    assert isinstance(monto, Decimal)
+    assert monto == Decimal("0.30")
+
+
+def test_multa_valor_cero_es_calculada() -> None:
+    assert estimar_multa(_cfg("FIJO_POR_ENVIO", 0), UN_MINUTO) == EstimacionMulta(
+        "CALCULADA", Decimal("0.00")
+    )
+
+
+@pytest.mark.parametrize(
+    "reglas",
+    [
+        {"multa": {"tipo": "OTRO", "valor": 1}},
+        {"multa": {"tipo": 1, "valor": 1}},
+        {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": True}},
+        {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": -1}},
+        {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": "abc"}},
+        {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": "10"}},
+        {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": float("nan")}},
+        {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": float("inf")}},
+        {"multa": {"tipo": "PORCENTAJE_FLETE", "valor": 10}, "flete_por_envio": False},
+        {"multa": {"tipo": "PORCENTAJE_FLETE", "valor": 10}, "flete_por_envio": -5},
+        {"multa": "FIJO_POR_ENVIO"},
+        {"multa": [1, 2]},
+    ],
+)
+def test_multa_invalida_se_rechaza(reglas: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        leer_config_multa(reglas)
+
+
+@pytest.mark.parametrize("r", [timedelta(0), timedelta(seconds=-1)])
+def test_multa_sin_retraso_se_rechaza(r: timedelta) -> None:
+    with pytest.raises(ValueError, match="retraso positivo"):
+        estimar_multa(_cfg("FIJO_POR_ENVIO", 1000), r)
+
+
+_retrasos = st.timedeltas(min_value=timedelta(seconds=1), max_value=timedelta(days=400))
+_valores = st.decimals(min_value=0, max_value=1_000_000, places=2, allow_nan=False, allow_infinity=False)
+
+
+@given(_valores, _retrasos, _retrasos)
+def test_multa_fijo_por_dia_no_decrece_con_el_retraso(valor: Decimal, a: timedelta, b: timedelta) -> None:
+    cfg = ConfigMulta("FIJO_POR_DIA", valor, None)
+    menor, mayor = sorted((a, b))
+    m1, m2 = estimar_multa(cfg, menor).monto, estimar_multa(cfg, mayor).monto
+    assert m1 is not None and m2 is not None
+    assert m1 <= m2
+
+
+@given(_valores, _valores, _retrasos, _retrasos)
+def test_multa_fija_y_porcentaje_no_dependen_del_retraso(
+    valor: Decimal, flete: Decimal, a: timedelta, b: timedelta
+) -> None:
+    for cfg in (ConfigMulta("FIJO_POR_ENVIO", valor, None), ConfigMulta("PORCENTAJE_FLETE", valor, flete)):
+        assert estimar_multa(cfg, a) == estimar_multa(cfg, b)
+
+
+# --- sumar montos ---
+
+
+def test_sumar_redondeados_por_envio() -> None:
+    cfg = _cfg("FIJO_POR_ENVIO", 0.005)
+    estimaciones = [estimar_multa(cfg, UN_MINUTO) for _ in range(3)]
+    assert sumar_montos(cfg, estimaciones) == EstimacionMulta("CALCULADA", Decimal("0.03"))
+
+
+def test_sumar_lista_vacia_es_cero() -> None:
+    assert sumar_montos(_cfg("FIJO_POR_DIA", 100), []) == EstimacionMulta("CALCULADA", Decimal("0.00"))
+
+
+def test_sumar_con_config_por_confirmar() -> None:
+    assert sumar_montos(leer_config_multa({}), []) == POR_CONFIRMAR
+
+
+def test_sumar_con_una_estimacion_por_confirmar() -> None:
+    cfg = _cfg("FIJO_POR_ENVIO", 10)
+    estimaciones = [EstimacionMulta("CALCULADA", Decimal("10.00")), POR_CONFIRMAR]
+    assert sumar_montos(cfg, estimaciones) == POR_CONFIRMAR
+
+
+def test_sumar_acepta_iterables() -> None:
+    cfg = _cfg("FIJO_POR_DIA", 10)
+    total = sumar_montos(cfg, (estimar_multa(cfg, timedelta(hours=h)) for h in (1, 25, 49)))
+    assert total == EstimacionMulta("CALCULADA", Decimal("60.00"))
+
+
+# --- riesgo de perdido ---
+
+
+@pytest.mark.parametrize(("reglas", "esperado"), [({}, None), ({"riesgo_perdido_dias": None}, None)])
+def test_riesgo_perdido_sin_valor(reglas: dict[str, Any], esperado: None) -> None:
+    assert riesgo_perdido_dias(reglas) is esperado
+
+
+def test_riesgo_perdido_con_valor() -> None:
+    assert riesgo_perdido_dias({"riesgo_perdido_dias": 10}) == 10
+
+
+@pytest.mark.parametrize("valor", [0, -1, True, "10", 10.0])
+def test_riesgo_perdido_invalido(valor: Any) -> None:
+    with pytest.raises(ValueError, match="riesgo_perdido_dias"):
+        riesgo_perdido_dias({"riesgo_perdido_dias": valor})
