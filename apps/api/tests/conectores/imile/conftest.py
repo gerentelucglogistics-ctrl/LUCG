@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from openpyxl import Workbook
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile import lectura, servicio
@@ -90,6 +91,14 @@ def libro_de(nombre: str, filas: list[dict[str, Any]]) -> bytes:
     """Libro con la cabecera de la fixture `nombre` y las filas dadas (valores por nombre de columna)."""
     cabecera = list(_leida(nombre)[0])
     return hacer_libro(cabecera, [[f.get(c) for c in cabecera] for f in filas])
+
+
+DATO_PERSONAL = "Juan Perez 3001234567"
+
+
+def error_de_base(*_: object, **__: object) -> None:
+    """OperationalError de SQLAlchemy con parámetros ligados: su str() los incluye."""
+    raise OperationalError("select :firmante", {"firmante": DATO_PERSONAL}, Exception("conexión perdida"))
 
 
 # --- datos de calidad compartidos por módulo ---------------------------------------------------------

@@ -13,8 +13,9 @@ reejecutar con el mismo archivo y cuenta devuelve la misma importación (y reanu
 Un error de dominio durante el proceso deja la importación FALLIDA con su código.
 
 Terminada la importación (COMPLETADA o COMPLETADA_CON_ERRORES), recalcula en el acto los hallazgos de calidad
-de los días afectados (D-11) e imprime `calidad: dias=N hallazgos=M`. Un error de dominio del recalculo se
-avisa con su código y no cambia el código de salida (lo repara `just recalcular-calidad` o el periódico).
+de los días afectados (D-11) e imprime `calidad: dias=N hallazgos=M`. Un error del recalculo se avisa con su
+código (dominio) o solo con el nombre de su tipo (cualquier otro, p. ej. la base; nunca su texto, que trae
+los parámetros) y no cambia el código de salida (lo repara `just recalcular-calidad` o el periódico).
 
 Código de salida: 0 COMPLETADA, 2 COMPLETADA_CON_ERRORES, 1 FALLIDA o error.
 """
@@ -39,6 +40,11 @@ def _aviso(mensaje: str) -> None:
     print(f"imile: {mensaje}", file=sys.stderr)
 
 
+def aviso_sin_recalcular(e: Exception) -> str:
+    """Solo el nombre del tipo: str() de un error de SQLAlchemy trae la sentencia y sus parámetros."""
+    return f"calidad sin recalcular ({type(e).__name__})"
+
+
 def _resumen(imp: ImportacionOut) -> str:
     conteos = " ".join(f"{k}={v}" for k, v in imp.conteos.model_dump().items())
     return f"importación {imp.id}: {imp.estado} total={imp.filas_total or 0} {conteos}"
@@ -57,6 +63,9 @@ def _recalcular_calidad(importacion_id: uuid.UUID) -> None:
             hallazgos = sum(recalcular_dia(s, cuenta, dia).hallazgos for dia in dias)
     except ErrorDominio as e:
         _aviso(e.codigo)
+        return
+    except Exception as e:  # p. ej. la base: no cambia el código de salida de la importación
+        _aviso(aviso_sin_recalcular(e))
         return
     print(f"calidad: dias={len(dias)} hallazgos={hallazgos}")
 

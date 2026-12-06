@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
 from app.modules.conectores.imile import cli_calidad, lectura
-from tests.conectores.imile.conftest import fixture_bytes, importar_fixture
+from tests.conectores.imile.conftest import DATO_PERSONAL, error_de_base, fixture_bytes, importar_fixture
 from tests.fabricas import fusionar_reglas
 
 DIA = date(2026, 11, 4)
@@ -106,3 +106,16 @@ def test_cli_reglas_invalidas_sale_con_1_y_solo_el_codigo(
     assert salida.err.strip() == "imile: REGLAS_CONTRATO_INVALIDAS"
     assert "-5" not in salida.out + salida.err
     assert _calculos(engine_admin, con_entregas) == {}
+
+
+def test_cli_error_de_base_sale_con_1_y_solo_el_tipo(
+    con_entregas: uuid.UUID, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli_calidad, "recalcular_dia", error_de_base)
+
+    codigo = cli_calidad.main(["--cuenta", str(con_entregas)])
+
+    salida = capsys.readouterr()
+    assert codigo == 1
+    assert salida.err.strip() == "imile: calidad sin recalcular (OperationalError)"
+    assert DATO_PERSONAL not in salida.out + salida.err
