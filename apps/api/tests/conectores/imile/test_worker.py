@@ -4,13 +4,16 @@ Las pruebas con el worker real confirman datos de verdad (app.eventos no admite 
 únicas.
 """
 
+import json
 import uuid
+from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from procrastinate import JobContext
 from procrastinate.jobs import Job
+from procrastinate.utils import sync_to_async
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
@@ -20,13 +23,13 @@ from app.jobs import worker
 from app.jobs.worker import FalloImportacion, encolar_importacion, procesar_importacion_imile
 from app.jobs.worker import app as worker_app
 from app.modules.conectores.imile import lectura, servicio
-from app.modules.conectores.imile.columnas import LL_GUIA
+from app.modules.conectores.imile.columnas import EN_HORA, LL_GUIA
 from app.modules.conectores.imile.errores import (
     ImportacionNoEncontrada,
     StorageNoConfigurado,
     StorageNoDisponible,
 )
-from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
+from tests.conectores.imile.conftest import fixture_bytes, hacer_libro, importar_fixture
 
 # --- con base y worker reales -------------------------------------------------------------------------
 
@@ -273,3 +276,250 @@ async def test_retry_stalled_jobs_reintenta_los_atascados() -> None:
     contexto = cast(JobContext, SimpleNamespace(app=SimpleNamespace(job_manager=gestor)))
     await worker.retry_stalled_jobs.func(contexto, timestamp=0)
     assert reintentados == atascados
+
+
+# --- calidad: recalculo encolado tras la importación (D-11, Pitfall 6) ----------------------------------
+
+DIA = date(2026, 11, 4)
+
+
+def _lock_calidad(cuenta: uuid.UUID, dia: date = DIA) -> str:
+    return f"calidad:{cuenta}:{dia.isoformat()}"
+
+
+def _jobs_calidad(engine: Engine, cuenta: uuid.UUID, dia: date = DIA) -> list[dict[str, Any]]:
+    with engine.connect() as con:
+        sql = (
+            "select id, status, task_name from procrastinate_jobs where queueing_lock = :l or lock = :l"
+            " order by id"
+        )
+        return [dict(f) for f in con.execute(text(sql), {"l": _lock_calidad(cuenta, dia)}).mappings()]
+
+
+def _calculo(engine: Engine, cuenta: uuid.UUID, dia: date = DIA) -> dict[str, Any] | None:
+    with engine.connect() as con:
+        sql = "select entregas, hallazgos from app.calculos_calidad where cuenta_id = :c and dia = :d"
+        fila = con.execute(text(sql), {"c": cuenta, "d": dia}).mappings().one_or_none()
+        return None if fila is None else dict(fila)
+
+
+def _crear_con(cuenta: uuid.UUID, datos: bytes) -> uuid.UUID:
+    with SessionLocal() as s:
+        creada = servicio.crear_importacion(
+            s,
+            cuenta_id=cuenta,
+            datos=datos,
+            nombre_archivo="archivo.xlsx",
+            origen="CLI",
+            principal=None,
+            clave=None,
+        )
+    return creada.importacion.id
+
+
+def _entregas_con_una_fila_mala() -> bytes:
+    _, filas = lectura.leer(fixture_bytes("entregas_dia.xlsx"))
+    cabecera = list(filas[0].valores)
+    datos = [[f.valores.get(c) for c in cabecera] for f in filas]
+    datos[-1][cabecera.index(EN_HORA)] = "ayer por la tarde"
+    return hacer_libro(cabecera, datos)
+
+
+def _reglas_invalidas(engine: Engine, cuenta: uuid.UUID) -> None:
+    reglas = {"controles_calidad": {"MISMO_PUNTO": {"radio_m": -5}}}
+    with Session(engine) as s:
+        s.execute(
+            text("update app.contratos set reglas = reglas || cast(:r as jsonb) where cuenta_id = :c"),
+            {"r": json.dumps(reglas), "c": cuenta},
+        )
+        s.commit()
+
+
+async def test_calidad_encolar_no_duplica_el_dia(cuenta_confirmada: uuid.UUID, engine_admin: Engine) -> None:
+    otro = date(2026, 11, 5)
+    async with worker_app.open_async():
+        # Como en el worker: la función síncrona corre en un hilo con la app abierta.
+        assert await sync_to_async(worker.encolar_recalculo, cuenta_confirmada, [DIA, otro]) == 2
+        assert await sync_to_async(worker.encolar_recalculo, cuenta_confirmada, [DIA, otro]) == 0
+        for dia in (DIA, otro):
+            jobs = _jobs_calidad(engine_admin, cuenta_confirmada, dia)
+            assert [(j["status"], j["task_name"]) for j in jobs] == [("todo", "recalcular_calidad_imile")]
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    for dia in (DIA, otro):
+        assert [j["status"] for j in _jobs_calidad(engine_admin, cuenta_confirmada, dia)] == ["succeeded"]
+
+
+async def test_calidad_worker_recalcula_el_dia(
+    cuenta_confirmada: uuid.UUID, engine_admin: Engine, storage_falso: dict[str, bytes]
+) -> None:
+    with SessionLocal() as s:
+        importar_fixture(s, cuenta_confirmada, "entregas_dia.xlsx")  # procesada en el acto: sin encadenado
+    assert _jobs_calidad(engine_admin, cuenta_confirmada) == []
+
+    async with worker_app.open_async():
+        await sync_to_async(worker.encolar_recalculo, cuenta_confirmada, [DIA])
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    assert [j["status"] for j in _jobs_calidad(engine_admin, cuenta_confirmada)] == ["succeeded"]
+    calculo = _calculo(engine_admin, cuenta_confirmada)
+    assert calculo is not None
+    assert calculo["entregas"] > 0
+    assert calculo["hallazgos"] > 0
+    with engine_admin.connect() as con:
+        sql = "select count(*) from app.hallazgos_calidad where cuenta_id = :c and dia = :d"
+        n = con.execute(text(sql), {"c": cuenta_confirmada, "d": DIA}).scalar_one()
+    assert n == calculo["hallazgos"]
+
+
+async def test_calidad_encadenado_tras_entregas_y_llegada(
+    cuenta_confirmada: uuid.UUID, engine_admin: Engine, storage_falso: dict[str, bytes]
+) -> None:
+    entregas = _crear_con(cuenta_confirmada, fixture_bytes("entregas_dia.xlsx"))
+    async with worker_app.open_async():
+        await encolar_importacion(entregas)
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    assert _importacion(engine_admin, entregas)["estado"] == "COMPLETADA"
+    tras_entregas = [(j["status"], j["task_name"]) for j in _jobs_calidad(engine_admin, cuenta_confirmada)]
+    assert tras_entregas == [("succeeded", "recalcular_calidad_imile")]
+    assert _calculo(engine_admin, cuenta_confirmada) is not None
+
+    # Llegada tardía sobre envíos ya entregados (cambia MUNICIPIO_DISTINTO): encola otra vez el mismo día.
+    llegada = _crear_con(cuenta_confirmada, fixture_bytes("llegada.xlsx"))
+    async with worker_app.open_async():
+        await encolar_importacion(llegada)
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    assert _importacion(engine_admin, llegada)["estado"] in {"COMPLETADA", "COMPLETADA_CON_ERRORES"}
+    tras_llegada = _jobs_calidad(engine_admin, cuenta_confirmada)
+    assert [j["status"] for j in tras_llegada] == ["succeeded", "succeeded"]
+
+
+async def test_calidad_encadenado_con_errores_y_sin_duplicar(
+    cuenta_confirmada: uuid.UUID, engine_admin: Engine, storage_falso: dict[str, bytes]
+) -> None:
+    importacion_id = _crear_con(cuenta_confirmada, _entregas_con_una_fila_mala())
+    async with worker_app.open_async():
+        # La tarea corre en un hilo, como en el worker; la cola no se procesa todavía.
+        await sync_to_async(procesar_importacion_imile.func, _contexto(0), importacion_id=str(importacion_id))
+        assert _importacion(engine_admin, importacion_id)["estado"] == "COMPLETADA_CON_ERRORES"
+        assert [j["status"] for j in _jobs_calidad(engine_admin, cuenta_confirmada)] == ["todo"]
+        assert _calculo(engine_admin, cuenta_confirmada) is None  # encola, no recalcula en línea
+        await sync_to_async(worker._encadenar_calidad, importacion_id)  # el mismo día otra vez
+        assert [j["status"] for j in _jobs_calidad(engine_admin, cuenta_confirmada)] == ["todo"]
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    assert [j["status"] for j in _jobs_calidad(engine_admin, cuenta_confirmada)] == ["succeeded"]
+    assert _calculo(engine_admin, cuenta_confirmada) is not None
+
+
+def test_calidad_encolado_falla_no_tumba_la_importacion(
+    cuenta_confirmada: uuid.UUID,
+    engine_admin: Engine,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    avisos: list[tuple[str, dict[str, Any]]] = []
+
+    def encolar(_cuenta: uuid.UUID, _dias: Any) -> int:
+        raise RuntimeError("Juana Pérez 7.88,-76.62")
+
+    monkeypatch.setattr(worker, "encolar_recalculo", encolar)
+    monkeypatch.setattr(worker.sentry_sdk, "capture_message", lambda m, **kw: avisos.append((m, kw)))
+    importacion_id = _crear_con(cuenta_confirmada, fixture_bytes("entregas_dia.xlsx"))
+
+    procesar_importacion_imile.func(_contexto(0), importacion_id=str(importacion_id))
+
+    assert _importacion(engine_admin, importacion_id)["estado"] == "COMPLETADA"
+    assert avisos == [("calidad: no se pudo encolar el recalculo (RuntimeError)", {"level": "warning"})]
+
+
+def test_calidad_falla_job_solo_con_el_codigo(cuenta_confirmada: uuid.UUID, engine_admin: Engine) -> None:
+    _reglas_invalidas(engine_admin, cuenta_confirmada)
+
+    with pytest.raises(FalloImportacion) as exc:
+        worker.recalcular_calidad_imile.func(cuenta_id=str(cuenta_confirmada), dia=DIA.isoformat())
+
+    assert exc.value.codigo == "REGLAS_CONTRATO_INVALIDAS"
+    assert str(exc.value) == "REGLAS_CONTRATO_INVALIDAS"
+    assert not exc.value.reintentable
+    assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
+    estrategia = worker.recalcular_calidad_imile.retry_strategy
+    assert estrategia is not None
+    assert estrategia.get_retry_exception(exc.value, _job(0)) is None
+
+
+# --- calidad: periódico de reconciliación (D-11) ------------------------------------------------------------
+
+_CONTEXTO_PERIODICO = cast(JobContext, SimpleNamespace(job=SimpleNamespace(attempts=0)))
+
+
+def test_revisar_calidad_es_periodica() -> None:
+    periodicas = {p.task.name: p for p in worker_app.periodic_registry.periodic_tasks.values()}
+    assert periodicas["revisar_calidad"].cron == "*/15 * * * *"
+    assert worker.revisar_calidad.queueing_lock == "revisar_calidad"
+
+
+async def _revisar() -> None:
+    await sync_to_async(worker.revisar_calidad.func, _CONTEXTO_PERIODICO, timestamp=0)
+
+
+async def test_revisar_encola_sin_calculo_y_tras_cambiar_umbrales(
+    cuenta_confirmada: uuid.UUID, engine_admin: Engine, storage_falso: dict[str, bytes]
+) -> None:
+    """La base es compartida: revisar_calidad también encola días de otras cuentas; solo se mira esta."""
+    with SessionLocal() as s:
+        importar_fixture(s, cuenta_confirmada, "entregas_dia.xlsx")  # en el acto: sin encadenado ni cálculo
+
+    async with worker_app.open_async():
+        await _revisar()  # sin cálculo → encola
+        assert len(_jobs_calidad(engine_admin, cuenta_confirmada)) == 1
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+        assert [j["status"] for j in _jobs_calidad(engine_admin, cuenta_confirmada)] == ["succeeded"]
+        assert _calculo(engine_admin, cuenta_confirmada) is not None
+
+        await _revisar()  # al día: no encola
+        assert len(_jobs_calidad(engine_admin, cuenta_confirmada)) == 1
+
+        # Cambio de umbral por SQL: la huella cambia y el día vuelve a encolarse sin intervención.
+        reglas = {"controles_calidad": {"RAFAGA": {"min_segundos": 90}}}
+        with Session(engine_admin) as s:
+            s.execute(
+                text("update app.contratos set reglas = reglas || cast(:r as jsonb) where cuenta_id = :c"),
+                {"r": json.dumps(reglas), "c": cuenta_confirmada},
+            )
+            s.commit()
+        await _revisar()
+        assert len(_jobs_calidad(engine_admin, cuenta_confirmada)) == 2
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    assert [j["status"] for j in _jobs_calidad(engine_admin, cuenta_confirmada)] == ["succeeded", "succeeded"]
+
+
+def test_revisar_falla_solo_con_el_codigo(monkeypatch: pytest.MonkeyPatch) -> None:
+    def falla(_s: Session) -> list[tuple[uuid.UUID, date]]:
+        raise DBAPIError("select %(p)s", {"p": "Juana Pérez 7.88,-76.62"}, Exception("restricción"))
+
+    monkeypatch.setattr(worker.calidad_servicio, "dias_por_revisar", falla)
+
+    with pytest.raises(FalloImportacion) as exc:
+        worker.revisar_calidad.func(_CONTEXTO_PERIODICO, timestamp=0)
+
+    assert str(exc.value) == "DBAPIError"
+    assert "Juana" not in repr(exc.value)
+    assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
+
+
+def test_revisar_encola_por_cuenta(monkeypatch: pytest.MonkeyPatch) -> None:
+    a, b = uuid.uuid4(), uuid.uuid4()
+    pares = [(a, DIA), (b, DIA), (a, date(2026, 11, 5))]
+    encolados: list[tuple[uuid.UUID, list[date]]] = []
+    monkeypatch.setattr(worker.calidad_servicio, "dias_por_revisar", lambda _s: pares)
+    monkeypatch.setattr(worker, "encolar_recalculo", lambda c, d: encolados.append((c, list(d))) or len(d))
+
+    worker.revisar_calidad.func(_CONTEXTO_PERIODICO, timestamp=0)
+
+    assert encolados == [(a, [DIA, date(2026, 11, 5)]), (b, [DIA])]
