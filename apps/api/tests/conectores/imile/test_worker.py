@@ -29,6 +29,8 @@ from app.modules.conectores.imile.errores import (
     StorageNoDisponible,
 )
 from tests.conectores.imile.conftest import (
+    DATO_PERSONAL,
+    error_de_base,
     fixture_bytes,
     hacer_libro,
     importar_fixture,
@@ -439,6 +441,7 @@ def test_calidad_encolado_falla_no_tumba_la_importacion(
         raise RuntimeError("Juana Pérez 7.88,-76.62")
 
     monkeypatch.setattr(worker, "encolar_recalculo", encolar)
+    monkeypatch.setattr(worker, "encolar_cargos", lambda _c: True)  # el de cargos tiene su propia prueba
     monkeypatch.setattr(worker.sentry_sdk, "capture_message", lambda m, **kw: avisos.append((m, kw)))
     importacion_id = _crear_con(cuenta_confirmada, fixture_bytes("entregas_dia.xlsx"))
 
@@ -533,3 +536,147 @@ def test_revisar_encola_por_cuenta(monkeypatch: pytest.MonkeyPatch) -> None:
     worker.revisar_calidad.func(_CONTEXTO_PERIODICO, timestamp=0)
 
     assert encolados == [(a, [DIA, date(2026, 11, 5)]), (b, [DIA])]
+
+
+# --- cargos: generación encolada tras la importación y reconciliación periódica (D-03 de 1.4) --------------
+# Cuenta propia sin repartidores ni equivalencias confirmadas: el job solo crea equivalencias PENDIENTE de
+# esa cuenta; nunca repartidores, tarifas, periodos ni cargos.
+
+
+def _jobs_cargos(engine: Engine, cuenta: uuid.UUID) -> list[dict[str, Any]]:
+    with engine.connect() as con:
+        sql = (
+            "select id, status, task_name, args from procrastinate_jobs"
+            " where queueing_lock = :l or lock = :l order by id"
+        )
+        return [dict(f) for f in con.execute(text(sql), {"l": f"cargos:{cuenta}"}).mappings()]
+
+
+def _equivalencias(engine: Engine, cuenta: uuid.UUID) -> list[dict[str, Any]]:
+    with engine.connect() as con:
+        sql = "select repartidor_id, confirmado from app.equivalencias_repartidor where cuenta_id = :c"
+        return [dict(f) for f in con.execute(text(sql), {"c": cuenta}).mappings()]
+
+
+def _cargos(engine: Engine, cuenta: uuid.UUID) -> int:
+    with engine.connect() as con:
+        sql = "select count(*) from app.cargos where cuenta_id = :c"
+        return int(con.execute(text(sql), {"c": cuenta}).scalar_one())
+
+
+def test_cargos_tareas_registradas_y_reconciliar_periodica() -> None:
+    periodicas = {p.task.name: p for p in worker_app.periodic_registry.periodic_tasks.values()}
+    assert periodicas["reconciliar_cargos"].cron == "*/15 * * * *"
+    assert worker.reconciliar_cargos.queueing_lock == "reconciliar_cargos"
+    assert "generar_cargos" in worker_app.tasks
+    estrategia = worker.generar_cargos.retry_strategy
+    assert estrategia is not None
+    assert estrategia.get_retry_exception(StorageNoDisponible(), _job(0)) is not None
+
+
+async def test_cargos_encolar_no_duplica_la_cuenta(
+    cuenta_confirmada: uuid.UUID, engine_admin: Engine
+) -> None:
+    async with worker_app.open_async():
+        assert await sync_to_async(worker.encolar_cargos, cuenta_confirmada) is True
+        assert await sync_to_async(worker.encolar_cargos, cuenta_confirmada) is False  # AlreadyEnqueued
+        jobs = _jobs_cargos(engine_admin, cuenta_confirmada)
+        assert [(j["status"], j["task_name"]) for j in jobs] == [("todo", "generar_cargos")]
+        assert jobs[0]["args"] == {"cuenta_id": str(cuenta_confirmada)}
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    assert [j["status"] for j in _jobs_cargos(engine_admin, cuenta_confirmada)] == ["succeeded"]
+
+
+async def test_cargos_encadenado_tras_la_importacion_crea_pendientes(
+    cuenta_confirmada: uuid.UUID, engine_admin: Engine, storage_falso: dict[str, bytes]
+) -> None:
+    entregas = _crear_con(cuenta_confirmada, fixture_bytes("entregas_dia.xlsx"))
+    async with worker_app.open_async():
+        await encolar_importacion(entregas)
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    assert _importacion(engine_admin, entregas)["estado"] == "COMPLETADA"
+    jobs = _jobs_cargos(engine_admin, cuenta_confirmada)
+    assert [(j["status"], j["task_name"]) for j in jobs] == [("succeeded", "generar_cargos")]
+    equivalencias = _equivalencias(engine_admin, cuenta_confirmada)
+    assert equivalencias  # los DA del archivo quedan PENDIENTE
+    assert all(not e["confirmado"] and e["repartidor_id"] is None for e in equivalencias)
+    assert _cargos(engine_admin, cuenta_confirmada) == 0  # sin equivalencia confirmada no hay cargo
+
+
+def test_cargos_encolado_falla_no_tumba_la_importacion(
+    cuenta_confirmada: uuid.UUID,
+    engine_admin: Engine,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    avisos: list[tuple[str, dict[str, Any]]] = []
+
+    def encolar(_cuenta: uuid.UUID) -> bool:
+        raise RuntimeError("Juana Pérez 7.88,-76.62")
+
+    monkeypatch.setattr(worker, "encolar_recalculo", lambda _c, _d: 0)
+    monkeypatch.setattr(worker, "encolar_cargos", encolar)
+    monkeypatch.setattr(worker.sentry_sdk, "capture_message", lambda m, **kw: avisos.append((m, kw)))
+    importacion_id = _crear_con(cuenta_confirmada, fixture_bytes("entregas_dia.xlsx"))
+
+    procesar_importacion_imile.func(_contexto(0), importacion_id=str(importacion_id))
+
+    assert _importacion(engine_admin, importacion_id)["estado"] == "COMPLETADA"
+    assert avisos == [
+        ("liquidacion: no se pudo encolar la generación de cargos (RuntimeError)", {"level": "warning"})
+    ]
+
+
+def test_cargos_reconciliar_encola_cada_cuenta(monkeypatch: pytest.MonkeyPatch) -> None:
+    cuentas = [uuid.uuid4(), uuid.uuid4()]
+    encoladas: list[uuid.UUID] = []
+    monkeypatch.setattr(worker.cargos_servicio, "cuentas_por_reconciliar", lambda _s: cuentas)
+    monkeypatch.setattr(worker, "encolar_cargos", lambda c: encoladas.append(c) or True)
+
+    worker.reconciliar_cargos.func(_CONTEXTO_PERIODICO, timestamp=0)
+
+    assert encoladas == cuentas
+
+
+async def test_cargos_reconciliar_repara_un_encolado_perdido(
+    cuenta_confirmada: uuid.UUID, engine_admin: Engine, storage_falso: dict[str, bytes]
+) -> None:
+    """La base es compartida: reconciliar_cargos también encola otras cuentas; solo se mira esta."""
+    with SessionLocal() as s:
+        importar_fixture(s, cuenta_confirmada, "entregas_dia.xlsx")  # en el acto: sin encadenado
+    assert _jobs_cargos(engine_admin, cuenta_confirmada) == []
+    assert _equivalencias(engine_admin, cuenta_confirmada) == []
+
+    async with worker_app.open_async():
+        await sync_to_async(worker.reconciliar_cargos.func, _CONTEXTO_PERIODICO, timestamp=0)
+        assert [j["status"] for j in _jobs_cargos(engine_admin, cuenta_confirmada)] == ["todo"]
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    assert [j["status"] for j in _jobs_cargos(engine_admin, cuenta_confirmada)] == ["succeeded"]
+    assert _equivalencias(engine_admin, cuenta_confirmada)
+
+
+def test_cargos_error_de_base_sale_solo_con_el_codigo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker.cargos_servicio, "generar_cargos_cuenta", error_de_base)
+
+    with pytest.raises(FalloImportacion) as exc:
+        worker.generar_cargos.func(cuenta_id=str(uuid.uuid4()))
+
+    assert str(exc.value) == "OperationalError"
+    assert exc.value.reintentable
+    assert DATO_PERSONAL not in repr(exc.value)
+    assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
+
+
+def test_cargos_reconciliar_falla_solo_con_el_codigo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker.cargos_servicio, "cuentas_por_reconciliar", error_de_base)
+
+    with pytest.raises(FalloImportacion) as exc:
+        worker.reconciliar_cargos.func(_CONTEXTO_PERIODICO, timestamp=0)
+
+    assert str(exc.value) == "OperationalError"
+    assert DATO_PERSONAL not in repr(exc.value)
+    assert exc.value.__cause__ is None
