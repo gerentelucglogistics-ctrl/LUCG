@@ -54,7 +54,10 @@ Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está 
 ## Requirements
 
 ### Validated
-(Ninguno todavía. Un requisito se valida cuando su fase está verificada en dev; ver N07.)
+Un requisito se valida cuando su fase está verificada en dev (N07).
+
+- R24 Pendientes con antigüedad y vencimientos; multa estimada por contrato: validado en la fase 1.3 (gsd-verifier passed, 2026-12-06).
+- R25 Controles de calidad configurables sobre entregas importadas: validado en la fase 1.3 (gsd-verifier passed, 2026-12-06).
 
 ### Active
 Todos los de `.planning/REQUIREMENTS.md` (R01–R75, N01–N08), en el orden de hitos de `.planning/ROADMAP.md`.
@@ -74,6 +77,7 @@ Ver «Fuera de alcance (hasta H6)» arriba.
 | Monolito modular (ADR-006) | Despliegue y depuración simples | — Pendiente |
 | Un solo repo; el sitio público vive en `apps/site` (ADR-007) | Una identidad, un CI, activos en la cuenta de LUCG | — Pendiente |
 | Ambientes dev (`dev`) y prod (`main`, fusión a mano) (ADR-008) | El peor error del agente queda en dev | — Pendiente |
+| Derivados recalculables con huella y marca de agua (ADR-015, fase 1.3) | Los hallazgos de calidad se recalculan por (cuenta, día) sin tocar eventos; tras importar, cada 15 min y a mano | ✓ Verificado en dev (1.3) |
 
 ## Evolution
 Este documento se actualiza al cerrar cada fase y cada hito.
@@ -85,4 +89,4 @@ existentes); una decisión nueva entra en Key Decisions y, si es de arquitectura
 **Al cerrar cada hito:** se revisan todas las secciones, el Core Value y las razones de Fuera de alcance.
 
 ---
-*Última actualización: 2026-11-26, al adoptar GSD sobre la planeación existente.*
+*Última actualización: 2026-12-06, al cerrar la fase 1.3.*
