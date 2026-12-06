@@ -275,7 +275,8 @@ def test_cli_calidad_encadenado_recalcula_en_el_acto(
     assert set(calculos) == {DIA_ENTREGAS}
     lineas = salida.out.splitlines()
     assert lineas[0].startswith("importación ")
-    assert lineas[1:] == [f"calidad: dias=1 hallazgos={calculos[DIA_ENTREGAS]}"]
+    assert lineas[1] == f"calidad: dias=1 hallazgos={calculos[DIA_ENTREGAS]}"
+    assert lineas[2].startswith("cargos: ")
     with engine_admin.connect() as con:
         encolados = con.execute(
             text("select count(*) from procrastinate_jobs where lock = :l"),
@@ -333,3 +334,78 @@ def test_cli_calidad_error_de_base_no_cambia_el_codigo_ni_filtra_parametros(
     assert salida.err.strip().splitlines()[-1] == "imile: calidad sin recalcular (OperationalError)"
     assert DATO_PERSONAL not in salida.out + salida.err
     assert "Traceback" not in salida.err
+
+
+# --- cargos en el acto (D-03 de 1.4) -----------------------------------------------------------------------
+
+
+def _textos_de_entregas() -> set[str]:
+    _, filas = lectura.leer(fixture_bytes("entregas_dia.xlsx"))
+    return _textos_de_celdas([dict(f.valores) for f in filas])
+
+
+def test_cli_cargos_genera_en_el_acto_tras_la_calidad(
+    tmp_path: Path,
+    cuenta_confirmada: uuid.UUID,
+    engine_admin: Engine,
+    storage_falso: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    codigo = cli.main([str(_entregas_dia(tmp_path)), "--cuenta", str(cuenta_confirmada)])
+
+    salida = capsys.readouterr()
+    assert codigo == 0
+    lineas = salida.out.splitlines()
+    assert lineas[1].startswith("calidad: ")
+    # Cuenta sin repartidores: todo queda PENDIENTE (DA sin confirmar), nada se genera.
+    assert lineas[2:] == ["cargos: generados=0 sin_tarifa=0 pendientes=13"]
+    with engine_admin.connect() as con:
+        sql = "select count(*) from app.equivalencias_repartidor where cuenta_id = :c and not confirmado"
+        pendientes = con.execute(text(sql), {"c": cuenta_confirmada}).scalar_one()
+        sql = "select count(*) from procrastinate_jobs where lock = :l"
+        encolados = con.execute(text(sql), {"l": f"cargos:{cuenta_confirmada}"}).scalar_one()
+    assert pendientes > 0
+    assert encolados == 0  # en el acto, sin encolar
+    for texto in _textos_de_entregas():
+        assert texto not in salida.out + salida.err
+
+
+def test_cli_cargos_error_de_base_no_cambia_el_codigo_ni_filtra_parametros(
+    tmp_path: Path,
+    cuenta_confirmada: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cli, "generar_cargos_cuenta", error_de_base)
+
+    codigo = cli.main([str(_entregas_dia(tmp_path)), "--cuenta", str(cuenta_confirmada)])
+
+    salida = capsys.readouterr()
+    assert codigo == 0
+    assert "cargos:" not in salida.out
+    assert salida.err.strip().splitlines()[-1] == "imile: cargos sin generar (OperationalError)"
+    assert DATO_PERSONAL not in salida.out + salida.err
+    assert "Traceback" not in salida.err
+    for texto in _textos_de_entregas():
+        assert texto not in salida.out + salida.err
+
+
+def test_cli_cargos_error_de_dominio_sale_con_su_codigo(
+    tmp_path: Path,
+    cuenta_confirmada: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def falla(_s: Session, _c: uuid.UUID) -> None:
+        raise StorageNoDisponible()
+
+    monkeypatch.setattr(cli, "generar_cargos_cuenta", falla)
+
+    codigo = cli.main([str(_entregas_dia(tmp_path)), "--cuenta", str(cuenta_confirmada)])
+
+    salida = capsys.readouterr()
+    assert codigo == 0
+    assert "cargos:" not in salida.out
+    assert salida.err.strip().splitlines()[-1] == "imile: STORAGE_NO_DISPONIBLE"
