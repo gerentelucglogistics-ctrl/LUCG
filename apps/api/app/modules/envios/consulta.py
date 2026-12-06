@@ -9,13 +9,17 @@ aplica igual dentro de las subconsultas.
 """
 
 import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.errores import EnvioNoEncontrado
-from app.modules.envios.esquemas import CLAVES_METADATOS
+from app.modules.envios.esquemas import CLAVE_SERVIDOR, CLAVES_METADATOS
+from app.modules.envios.plazos import BOGOTA
 
 # Lista explícita de columnas. Sin `coordenadas`: el `point` crudo no se expone (T-01.1-31).
 # Eventos en el orden de la derivación (hora_servidor, id) (D-03).
@@ -70,3 +74,116 @@ def obtener_envio(s: Session, envio_id: uuid.UUID, *, interno: bool = True) -> d
         raise EnvioNoEncontrado(envio_id)
     detalle = dict(fila)
     return detalle if interno else _vista_cuenta(detalle)
+
+
+# --- Lecturas tipadas de entregas IMILE para otros módulos (ADR-006) -------------------------------------
+#
+# Los módulos no comparten tablas: el conector IMILE (controles de calidad, 1.3) pide aquí los datos de
+# envíos y eventos en vez de leerlos con SQL propio. Solo lectura (regla 3: solo `registrar_evento` escribe
+# eventos) y siempre con el contexto RLS de `s`. Se excluyen los eventos con `payload._servidor`
+# (CLAVE_SERVIDOR): son los repetidos con otra hora (conflicto, Pitfall 4 de 1.2) y contarlos duplicaría
+# entregas. Los días son de America/Bogota; los límites se convierten a UTC en Python para usar el índice
+# (cuenta_id, tipo, hora_dispositivo) de 0007.
+
+_ENTREGAS_DEL_DIA = text(
+    "select v.id as evento_id, v.envio_id, v.hora_dispositivo as hora, v.payload,"
+    " (select l.payload ->> 'municipio_codigo' from app.eventos l"
+    "  where l.envio_id = v.envio_id and l.tipo = 'IMILE_LLEGADA'"
+    "  and (l.payload -> cast(:clave as text)) is null"
+    "  order by l.hora_servidor, l.id limit 1) as municipio_llegada"
+    " from app.eventos v"
+    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " and v.hora_dispositivo >= :inicio and v.hora_dispositivo < :fin"
+    " order by v.hora_dispositivo, v.id"
+)
+
+_DIAS_DE_ENTREGA = text(
+    "select distinct (v.hora_dispositivo at time zone 'America/Bogota')::date as dia from app.eventos v"
+    " where v.envio_id = any(:ids) and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text)) is null order by dia"
+)
+
+_ENTREGAS_POR_DIA = text(
+    "select (v.hora_dispositivo at time zone 'America/Bogota')::date as dia, count(*) as n from app.eventos v"
+    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " and (cast(:inicio as timestamptz) is null or v.hora_dispositivo >= :inicio)"
+    " and (cast(:fin as timestamptz) is null or v.hora_dispositivo < :fin)"
+    " group by dia order by dia"
+)
+
+_CUENTAS_CON_ENTREGAS = text(
+    "select distinct v.cuenta_id from app.eventos v"
+    " where v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null order by v.cuenta_id"
+)
+
+_GUIAS_ALIADO = text(
+    "select r.envio_id, r.valor from app.referencias_externas r"
+    " where r.envio_id = any(:ids) and r.tipo = 'guia_aliado'"
+)
+
+
+@dataclass(frozen=True)
+class EntregaImile:
+    """Un IMILE_ENTREGA sin conflicto: `hora` = hora_dispositivo (aware) y municipio de su primera llegada."""
+
+    evento_id: uuid.UUID
+    envio_id: uuid.UUID
+    hora: datetime
+    payload: dict[str, Any]
+    municipio_llegada: str | None
+
+
+def _inicio_utc(dia: date) -> datetime:
+    """Inicio del día de Bogotá en UTC."""
+    return datetime.combine(dia, time(0), BOGOTA).astimezone(UTC)
+
+
+def entregas_imile_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> list[EntregaImile]:
+    """IMILE_ENTREGA sin conflicto de la cuenta cuya hora_dispositivo cae en `dia` de Bogotá."""
+    filas = s.execute(
+        _ENTREGAS_DEL_DIA,
+        {
+            "c": cuenta_id,
+            "clave": CLAVE_SERVIDOR,
+            "inicio": _inicio_utc(dia),
+            "fin": _inicio_utc(dia + timedelta(days=1)),
+        },
+    ).mappings()
+    return [EntregaImile(**f) for f in filas]
+
+
+def dias_de_entrega(s: Session, envio_ids: Sequence[uuid.UUID]) -> list[date]:
+    """Días de Bogotá (distintos, ordenados) de los IMILE_ENTREGA sin conflicto de esos envíos."""
+    if not envio_ids:
+        return []
+    filas = s.execute(_DIAS_DE_ENTREGA, {"ids": list(envio_ids), "clave": CLAVE_SERVIDOR}).scalars()
+    return list(filas)
+
+
+def entregas_por_dia(
+    s: Session, cuenta_id: uuid.UUID, *, desde: date | None = None, hasta: date | None = None
+) -> dict[date, int]:
+    """Número de IMILE_ENTREGA sin conflicto por día de Bogotá, con `desde` y `hasta` incluidos."""
+    filas = s.execute(
+        _ENTREGAS_POR_DIA,
+        {
+            "c": cuenta_id,
+            "clave": CLAVE_SERVIDOR,
+            "inicio": None if desde is None else _inicio_utc(desde),
+            "fin": None if hasta is None else _inicio_utc(hasta + timedelta(days=1)),
+        },
+    )
+    return {dia: int(n) for dia, n in filas}
+
+
+def cuentas_con_entregas_imile(s: Session) -> list[uuid.UUID]:
+    """Cuentas visibles en el contexto de `s` con al menos un IMILE_ENTREGA sin conflicto."""
+    return list(s.execute(_CUENTAS_CON_ENTREGAS, {"clave": CLAVE_SERVIDOR}).scalars())
+
+
+def guias_aliado(s: Session, envio_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """Referencia `guia_aliado` de cada envío (los que no la tienen no aparecen)."""
+    if not envio_ids:
+        return {}
+    filas = s.execute(_GUIAS_ALIADO, {"ids": list(envio_ids)})
+    return {envio_id: valor for envio_id, valor in filas}
