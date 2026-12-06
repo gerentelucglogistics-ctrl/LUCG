@@ -253,11 +253,16 @@ def confirmar_por_da(
     motivo: str | None,
     actor_id: uuid.UUID,
 ) -> ResultadoPorDa:
-    """Para el CLI: crea o confirma la equivalencia del DA; nunca reasigna (otro destino → CONFLICTO)."""
+    """Para el CLI: crea o confirma la equivalencia del DA; nunca reasigna (otro destino → CONFLICTO).
+
+    Como `confirmar`, un repartidor inactivo o inexistente es error (el CLI cuenta la fila con error).
+    """
     clave = {"c": cuenta_id, "da": normalizar_texto(da)}
     resultado: ResultadoPorDa = "CONFIRMADA" if repartidor_id is not None else "NO_LIQUIDABLE"
     accion = f"EQUIVALENCIA_{resultado}"
     f = s.execute(_POR_DA, clave).mappings().first()
+    if repartidor_id is not None and (f is None or not f["confirmado"]):
+        _exigir_repartidor_activo(s, repartidor_id)
     if f is None:
         nuevo = s.execute(
             _INSERTAR, {**clave, "r": repartidor_id, "m": motivo, "actor": actor_id}

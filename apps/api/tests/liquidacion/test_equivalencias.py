@@ -420,3 +420,25 @@ def test_confirmar_por_da(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
     assert [f["accion"] for f in _auditoria(sesion_lucg, "equivalencias_repartidor", eq)] == [
         "EQUIVALENCIA_CONFIRMADA"
     ]
+
+
+def test_confirmar_por_da_exige_repartidor_activo(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+    """Como la API: el CLI no confirma un DA a un repartidor inactivo o inexistente (fila con error)."""
+    inactivo = crear_repartidor(sesion_lucg, f"Repartidor Inactivo {sufijo()}", activo=False)
+    with pytest.raises(RepartidorInactivo):
+        confirmar_por_da(
+            sesion_lucg, cuenta, "DA Inactivo", repartidor_id=inactivo, motivo=None, actor_id=ACTOR
+        )
+    _pendientes(sesion_lucg, cuenta)
+    with pytest.raises(RepartidorInactivo):
+        confirmar_por_da(sesion_lucg, cuenta, da(7), repartidor_id=inactivo, motivo=None, actor_id=ACTOR)
+    with pytest.raises(RepartidorNoEncontrado):
+        confirmar_por_da(sesion_lucg, cuenta, da(7), repartidor_id=uuid.uuid4(), motivo=None, actor_id=ACTOR)
+    existe = sesion_lucg.execute(
+        text(
+            "select count(*) from app.equivalencias_repartidor"
+            " where cuenta_id = :c and nombre_externo_normalizado = 'da inactivo'"
+        ),
+        {"c": cuenta},
+    ).scalar_one()
+    assert existe == 0
