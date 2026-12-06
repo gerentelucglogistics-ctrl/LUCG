@@ -124,3 +124,14 @@ class ReferenciaNoEncontrada(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("REFERENCIA_NO_ENCONTRADA", "No hay envíos con esa referencia.", status=404)
+
+
+class ExportacionDemasiadoGrande(ErrorDominio):
+    """La exportación supera el tope de filas del .xlsx (T-01.3-24): hay que filtrar. 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "EXPORTACION_DEMASIADO_GRANDE",
+            "La exportación tiene demasiadas filas: filtre por fechas o por tipo",
+            status=422,
+        )
