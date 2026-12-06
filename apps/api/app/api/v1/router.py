@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1 import diagnostico, health, yo
 from app.core.config import get_settings
 from app.modules.conectores.imile import router as importaciones_imile
+from app.modules.conectores.imile import router_calidad
 from app.modules.envios import router as envios
 from app.modules.envios import router_seguimiento
 from app.modules.prueba_campo import router as prueba_campo
@@ -14,6 +15,7 @@ api_v1.include_router(yo.router)
 api_v1.include_router(envios.router)
 api_v1.include_router(importaciones_imile.router)
 api_v1.include_router(router_seguimiento.router)
+api_v1.include_router(router_calidad.router)
 # Lista permitida, nunca denegada: un ambiente nuevo o mal escrito (p. ej. "staging") no expone el módulo
 # desechable de la prueba de campo (fase 0.3, T-00.3-15).
 if get_settings().app_env in {"local", "test", "dev"}:
