@@ -1,4 +1,4 @@
-"""Capa pura de liquidación: periodo, semana ISO, tarifa vigente, destino, ids y huella (D-02, D-04, D-16, D-17)."""
+"""Capa pura de liquidación: periodo, semana ISO, tarifa vigente, destino, ids y huella (D-02..D-17)."""
 
 import uuid
 from datetime import UTC, date, datetime
@@ -26,7 +26,9 @@ REP = uuid.UUID(int=10)
 OTRO = uuid.UUID(int=11)
 
 
-def _t(n: int, desde: date, hasta: date | None = None, municipio: str | None = None, rep: uuid.UUID = REP) -> Tarifa:
+def _t(
+    n: int, desde: date, hasta: date | None = None, municipio: str | None = None, rep: uuid.UUID = REP
+) -> Tarifa:
     return Tarifa(uuid.UUID(int=n), rep, Decimal("1000"), desde, hasta, municipio)
 
 

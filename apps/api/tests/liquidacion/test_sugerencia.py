@@ -1,4 +1,4 @@
-"""distancia (paridad con scripts/imile_da.py) y sugerir (D-13): nunca confirma; empate o lejos -> sin candidato."""
+"""distancia (paridad con scripts/imile_da.py) y sugerir (D-13): nunca confirma."""
 
 import uuid
 

@@ -47,6 +47,8 @@ jobs:
       # CLAUDE.md: 90 % también en el conector IMILE.
       - name: Cobertura del conector IMILE (90 %)
         run: uv run coverage report --include="app/modules/conectores/imile/*" --fail-under=90
+      - name: Cobertura de liquidación (90 %)
+        run: uv run coverage report --include="app/modules/liquidacion/*" --fail-under=90
       - name: OpenAPI
         run: uv run python -c "import json; from app.main import app; print(json.dumps(app.openapi()))" > ../../packages/api-client/openapi.json
       - uses: actions/upload-artifact@v7
