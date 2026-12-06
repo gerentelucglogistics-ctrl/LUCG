@@ -2,26 +2,26 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 01.4
-current_phase_name: equivalencias-de-repartidor-cargos-y-liquidaci-n-por-paquete
-current_plan: 11
-status: executing
+current_phase: 1.5
+current_phase_name: consola
+current_plan: Not started
+status: planning
 stopped_at: Phase 1.4 context gathered
-last_updated: "2026-12-06T19:42:31.562Z"
+last_updated: "2026-12-06T22:00:13.209Z"
 last_activity: 2026-12-06
 progress:
   total_phases: 36
-  completed_phases: 8
+  completed_phases: 9
   total_plans: 108
-  completed_plans: 106
-  percent: 22
+  completed_plans: 108
+  percent: 25
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-12-06 (10/10 planes, 1336 pruebas, cobertura de envíos y del conector 99 %; resumen del mes en dev cuadrado contra SQL independiente en T = 2026-12-06T03:45Z: 206 pendientes en 6+, 206 vencidos, 13 tarde, 1 586 sin plazo; hallazgos de 14/14 días), gsd-verifier passed (5/5). Fase 1.2 cerrada en dev, aún sin promover a prod. Siguiente: `just promover-prod "H1 / 1.3 Pendientes, vencimientos y calidad"` (lleva 1.2 y 1.3 en el mismo PR dev → main).
+Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada en dev el 2026-12-06 (12/12 planes, 1543 pruebas, cobertura global 99 %, envíos, conector IMILE y liquidación 99 %), a la espera de gsd-verifier. Carga real en dev: 22 repartidores y 22 equivalencias confirmadas (1599 entregas, 0 pendientes), cuadre del mes (2026-10 y 2026-11) contra SQL independiente con diferencia 0; `app.cargos` = 0 porque aún no hay tarifas reales (D-06). Fases 1.2 y 1.3 cerradas en dev, aún sin promover a prod. Siguiente: `just promover-prod "H1 / 1.4 Equivalencias, cargos y liquidación"` (1.2 y 1.3 no se han promovido: van en el mismo PR dev → main); luego `/clear` y `/gsd:discuss-phase 1.5`.
 
 ## Decisiones vigentes
 
@@ -45,13 +45,15 @@ Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-
 
 - Fase 1.3: seguimiento calculado al momento con `ahora` inyectado (D-01, D-18); hallazgos de calidad en tabla derivada recalculable con huella y marca de agua, periódico `revisar_calidad` cada 15 min (ADR-015); multa y flete en null hasta que gerencia confirme (D-09).
 
+- Fase 1.4: ADR-016 (con Enmienda 1): cada cargo es un evento `CARGO_GENERADO` más una fila inmutable de `app.cargos`; reverso por `CORRECCION` hecho por una persona; `app.periodos_liquidacion` global (segunda excepción acotada a la regla 1, como ADR-012); cierre de periodo en orden y con huella, sin reapertura; orden global de candados y un solo pago por envío (última entrega). Equivalencias solo por confirmación humana, nunca por similitud (D-13).
+
 ## Bloqueos y pendientes externos
 
 - GitHub: no se pudo crear la organización de LUCG (2026-11-27). El repo sigue en `gerentelucglogistics-ctrl/LUCG`; esa cuenta hace los ajustes de admin. Transferir cuando exista la organización (D-19 enmendada). Revisar el 2027-02-28 (AR-08).
 - Token classic del bot vence el 2027-02-26: lo renueva el desarrollador (`gh auth login` en el GH_CONFIG_DIR del bot desde su terminal).
 - IMILE: ¿exportaciones de salida a ruta, fallidos y devoluciones? ¿correo automático o API?
 - Contrato IMILE: fórmula de multas y valor por perdido.
-- Lista de 18 repartidores con nombre exacto en IMILE y tarifa.
+- Repartidores: resuelto en dev (2026-12-06): los 22 DA confirmados en 0.2 corresponden a 22 repartidores, cargados en la cuenta IMILE de dev. Pendiente de gerencia: tarifas reales por repartidor (sin ellas todo sale «sin tarifa»).
 - Legal: respuestas de gerencia (GL-01..GL-09) y contador (CT-01..CT-07) y validación de un abogado; ver docs/legal/riesgos.md.
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
@@ -89,6 +91,10 @@ Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-
 
 2026-12-06: gsd-verifier de 1.3 passed (5/5 criterios, R24 y R25 cubiertos; `01.3-VERIFICATION.md`); 1.3 marcada en la lista del hito. Siguiente: `just promover-prod "H1 / 1.2 y 1.3 Importador, pendientes y calidad"` con la aprobación de jaras97 (lleva 1.2 y 1.3; pasos de prod del worker de 1.2); luego `/clear` y `/gsd:discuss-phase 1.4`.
 
+2026-12-06: fase 1.4 cerrada en dev (12 planes, 11 olas; ciclo 1 PR #43, ciclo 2 de documentos), a la espera de gsd-verifier (sesión principal; con passed se marca 1.4 en la lista del hito). Siguiente: `just promover-prod "H1 / 1.4 Equivalencias, cargos y liquidación"` (lleva 1.2, 1.3 y 1.4 en el mismo PR dev → main; la migración 0008 llega a prod con tablas vacías; único paso humano: aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 1.5`.
+
+Backlog de 1.4: (1) preguntas al contador A1 (tipos de documento) y A6 (CSV con BOM y coma, CT-02); (2) tarifas reales de repartidores, de gerencia; (3) sembrar `app.usuarios` para los usuarios e2e (o esperar a 2.1) para que el actor de los CLI funcione en dev sin fila manual; en prod los CLI no tendrán actor hasta que 2.1/1.5 cree usuarios; (4) omitidos de /simplify y /code-review: `dentro_del_repo` duplicado con `scripts/imile_comun.py` (se mantiene con prueba de paridad), relectura por lote de ADR-016, `auditar` en envios, índices nuevos y ajustes menores de worker/router (detalle en `01.4-11-SUMMARY.md`).
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
@@ -99,14 +105,14 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 01.4 (equivalencias-de-repartidor-cargos-y-liquidaci-n-por-paquete) — EXECUTING
-Plan: 11 of 12
-**Current Phase:** 01.4
-**Current Phase Name:** equivalencias-de-repartidor-cargos-y-liquidaci-n-por-paquete
-**Current Plan:** 11
+Plan: 12 of 12
+**Current Phase:** 1.5
+**Current Phase Name:** consola
+**Current Plan:** Not started
 **Total Plans in Phase:** 12
-**Status:** Ready to execute
+**Status:** Ready to plan
 **Last Activity:** 2026-12-06
-**Last Activity Description:** Phase 01.4 execution started
+**Last Activity Description:** Phase 01.4 complete, transitioned to Phase 1.5
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 

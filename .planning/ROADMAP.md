@@ -18,7 +18,7 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 - [ ] 1.1.1 Promoción a prod en un clic (ADR-013): el bot lleva dev a main con scripts/promover-prod.sh; el único paso humano por fase es aprobar prod con jaras97
 - [x] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 - [x] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
-- [ ] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
+- [x] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
 - [ ] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
 
 Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
@@ -363,8 +363,8 @@ Plans:
 - [x] 01.4-08-PLAN.md — (ola 7) API de equivalencias, repartidores y liquidación
 - [x] 01.4-09-PLAN.md — (ola 8) CLI de carga desde CSV privado, generar y cerrar periodo, recetas just
 - [x] 01.4-10-PLAN.md — (ola 9) cliente regenerado, e2e liquidacion-api de solo lectura y glosario
-- [ ] 01.4-11-PLAN.md — (ola 10) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
-- [ ] 01.4-12-PLAN.md — (ola 11) carga real en dev (ruta del CSV: único insumo humano), cruce y cuadre del mes, verificacion.md y ciclo 2
+- [x] 01.4-11-PLAN.md — (ola 10) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
+- [x] 01.4-12-PLAN.md — (ola 11) carga real en dev (ruta del CSV: único insumo humano), cruce y cuadre del mes, verificacion.md y ciclo 2
 
 ### Phase 1.5: Consola
 
