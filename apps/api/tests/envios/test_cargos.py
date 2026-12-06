@@ -12,7 +12,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.cargos import registrar_cargo_generado, registrar_reverso_cargo
-from app.modules.envios.errores import CorreccionInvalida, CorreccionSinPermiso, EventoIdReutilizado
+from app.modules.envios.errores import (
+    CorreccionInvalida,
+    CorreccionSinPermiso,
+    EnvioNoEncontrado,
+    EventoIdReutilizado,
+)
 from app.modules.envios.estados import EstadoOperativo
 from tests.envios.conftest import proyeccion_guardada
 from tests.envios.test_correccion import _auditoria, _entregado
@@ -180,3 +185,16 @@ def test_reverso_cargo_de_otro_envio_falla(sesion_lucg: Session) -> None:
         )
     assert _eventos(sesion_lucg, reverso_id) == []
     assert _auditoria(sesion_lucg, otro_envio) == []
+
+
+def test_reverso_cargo_de_envio_inexistente(sesion_lucg: Session) -> None:
+    with pytest.raises(EnvioNoEncontrado):
+        registrar_reverso_cargo(
+            sesion_lucg,
+            reverso_id=uuid.uuid4(),
+            envio_id=uuid.uuid4(),
+            cargo_id=uuid.uuid4(),
+            actor_id=uuid.uuid4(),
+            motivo=MOTIVO,
+            cargo={},
+        )
