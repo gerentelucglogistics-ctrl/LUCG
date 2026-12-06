@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 01.3
 current_phase_name: pendientes-vencimientos-multa-y-calidad
-current_plan: 1
-status: executing
-stopped_at: Contexto de la fase 1.3 capturado
-last_updated: "2026-12-06T00:18:29.132Z"
+current_plan: 10
+status: verifying
+stopped_at: Fase 1.3 cerrada en dev (10/10 planes); espera gsd-verifier
+last_updated: "2026-12-06T04:00:00.000Z"
 last_activity: 2026-12-06
 progress:
   total_phases: 36
   completed_phases: 7
   total_plans: 96
-  completed_plans: 86
+  completed_plans: 96
   percent: 19
 ---
 
@@ -21,7 +21,7 @@ progress:
 
 ## Dónde vamos
 
-Hito: H1 · Fase 1.2 Importador IMILE: cerrada en dev el 2026-12-05 (10/10 planes, 1003 pruebas, cobertura de envíos y del conector 99 %; mes real cargado en dev), gsd-verifier passed (criterio 5 con override: mes por CLI en el entorno de dev). Siguiente: `just promover-prod` con los pasos humanos de prod y luego la fase 1.3.
+Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-12-06 (10/10 planes, 1336 pruebas, cobertura de envíos y del conector 99 %; resumen del mes en dev cuadrado contra SQL independiente en T = 2026-12-06T03:45Z: 206 pendientes en 6+, 206 vencidos, 13 tarde, 1 586 sin plazo; hallazgos de 14/14 días), a la espera de gsd-verifier. Fase 1.2 cerrada en dev, aún sin promover a prod. Siguiente: `just promover-prod "H1 / 1.3 Pendientes, vencimientos y calidad"` (lleva 1.2 y 1.3 en el mismo PR dev → main).
 
 ## Decisiones vigentes
 
@@ -42,6 +42,8 @@ Hito: H1 · Fase 1.2 Importador IMILE: cerrada en dev el 2026-12-05 (10/10 plane
 - Plazo IMILE: 2 días calendario, corte 23:59 (default adoptado G-02, por confirmar con LUCG).
 - Aprobaciones de LUCG (2026-12-02, D-05 enmendada): las da el desarrollador en su nombre; no crear pausas para firmas de gerencia.
 - Legal (fase 0.4): LUCG opera como subcontratista de operadores postales habilitados; el servicio propio con guía LUCG queda bloqueado hasta obtener la habilitación postal (bloquea la salida a prod de H5). Marco en `docs/legal/`; impacto por fase en `docs/legal/impacto-por-fase.md`.
+
+- Fase 1.3: seguimiento calculado al momento con `ahora` inyectado (D-01, D-18); hallazgos de calidad en tabla derivada recalculable con huella y marca de agua, periódico `revisar_calidad` cada 15 min (ADR-015); multa y flete en null hasta que gerencia confirme (D-09).
 
 ## Bloqueos y pendientes externos
 
@@ -64,6 +66,7 @@ Hito: H1 · Fase 1.2 Importador IMILE: cerrada en dev el 2026-12-05 (10/10 plane
 2026-12-04, fase 1.1: dev (`b5a6022`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47299143773, PR #31 fusionado por el bot, e2e-dev 100 pruebas con las 4 de envios-api) verificado; catálogos y migraciones 0004/0005 consultados en la base de dev. Evidencia en `.planning/phases/01.1-modelo/verificacion.md`.
 2026-12-04, fase 1.2 (ciclo 1): dev (`10cbe0b`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47422057689, PR #36 fusionado por el bot, e2e-dev con `importaciones-api`) verificado.
 2026-12-05, fase 1.2 (mes real): llegada 219, día 13 y mes 1 586 filas cargados en la cuenta IMILE de dev, todos COMPLETADA con 0 errores y 0 conflictos (sin guías compartidas, Pitfall 4 sin medir). Evidencia en `.planning/phases/01.2-importador-de-llegada-y-de-entregas/verificacion.md`.
+2026-12-06, fase 1.3 (ciclo 1): dev (`75666f7`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47603935890, PR #39 fusionado por el bot, e2e-dev 108 pruebas con las 5 de `seguimiento-api`) verificado; migración 0007 en dev; cuadre del mes y hallazgos en `.planning/phases/01.3-pendientes-vencimientos-multa-y-calidad/verificacion.md`.
 2026-12-04, prod: PR #33 (0.1.1–1.1) fusionado por la cuenta LUCG y aprobado por jaras97; deploy-prod https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47385183636 en verde (migraciones, API y worker, humo, Sentry). Prod en `1f0cff0`.
 
 ## Próximo paso
@@ -82,6 +85,8 @@ Hito: H1 · Fase 1.2 Importador IMILE: cerrada en dev el 2026-12-05 (10/10 plane
 
 2026-12-05: contexto de la fase 1.3 capturado (D-01..D-18) en la rama `fase/01.3-pendientes-y-calidad`: vencimiento contra la hora actual con aviso de la última entrega importada; entregados tarde aparte; sin llegada = «sin plazo»; multa sobre vencidos y tarde (FIJO_POR_DIA con día iniciado; `flete_por_envio` null); hallazgos de calidad en una tabla derivada recalculable con umbrales en `contratos.reglas.controles_calidad`; API de lectura + .xlsx para coordinador. Siguiente: `/clear` y `/gsd:plan-phase 1.3`. Sigue pendiente `just promover-prod` de 1.2.
 
+2026-12-06: fase 1.3 cerrada en dev (10 planes, 6 olas; ciclo 1 PR #39, ciclo 2 de documentos). Resumen del mes en dev cuadrado con SQL independiente (D-17) y hallazgos de calidad de los 14 días por el periódico; multa en null con «por confirmar: gerencia» (D-09). Siguiente: gsd-verifier (sesión principal) y, con passed, marcar 1.3 en la lista del hito; luego `just promover-prod "H1 / 1.3 Pendientes, vencimientos y calidad"` (1.2 aún no está en prod: va en el mismo PR dev → main; siguen sus pasos de prod del worker) con la aprobación de jaras97; luego `/clear` y `/gsd:discuss-phase 1.4`. Backlog de 1.3 (`verificacion.md` § Deuda): code-review 5 (`_HECHOS` sin filtros en SQL), 6 (`_AVISO` lee `app.importaciones`, ADR-006), 7 (`rango=6+` sin codificar; nombre `FalloImportacion`); solape del worker al desplegar (TaskNotFound, se repite al promover); `just gen-client` frágil con el puerto 8000 ocupado; límite residual de la marca de agua (ADR-015); preguntas A1–A3 para gerencia (fórmula PORCENTAJE_FLETE, redondeo, contrato vigente hoy); borde 23:59 del vencimiento estricto; Pitfall 4 de 1.2 aún sin medir.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
@@ -91,20 +96,20 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 01.3 (pendientes-vencimientos-multa-y-calidad) — EXECUTING
-Plan: 1 of 10
+Phase: 01.3 (pendientes-vencimientos-multa-y-calidad) — CERRADA EN DEV, ESPERA GSD-VERIFIER
+Plan: 10 of 10
 **Current Phase:** 01.3
 **Current Phase Name:** pendientes-vencimientos-multa-y-calidad
-**Current Plan:** 1
+**Current Plan:** 10
 **Total Plans in Phase:** 10
-**Status:** Executing Phase 01.3
+**Status:** Phase 01.3 cerrada en dev; espera gsd-verifier y promover-prod
 **Last Activity:** 2026-12-06
-**Last Activity Description:** Phase 01.3 execution started
+**Last Activity Description:** Plan 01.3-10: cuadre del mes en dev y ciclo 2 de cierre
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-05T20:48:50.324Z
-**Stopped at:** Contexto de la fase 1.3 capturado
-**Resume File:** .planning/phases/01.3-pendientes-vencimientos-multa-y-calidad/01.3-CONTEXT.md
+**Last session:** 2026-12-06T04:00:00.000Z
+**Stopped at:** Fase 1.3 cerrada en dev; espera gsd-verifier
+**Resume File:** .planning/phases/01.3-pendientes-vencimientos-multa-y-calidad/verificacion.md

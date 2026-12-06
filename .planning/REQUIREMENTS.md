@@ -102,8 +102,8 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R21 | 1.2 | Complete |
 | R22 | 1.2 | Complete |
 | R23 | H1 (fase por definir) | Pending |
-| R24 | H1 (fase por definir) | Pending |
-| R25 | H1 (fase por definir) | Pending |
+| R24 | 1.3 | Complete |
+| R25 | 1.3 | Complete |
 | R26 | H1 (fase por definir) | Pending |
 | R27 | Sin asignar en ROADMAP | Pending |
 | R30 | H2 (fase por definir) | Pending |

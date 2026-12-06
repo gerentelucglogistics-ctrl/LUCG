@@ -330,8 +330,8 @@ Plans:
 - [x] 01.3-06-PLAN.md — (ola 3) endpoints de seguimiento y de hallazgos, exportación .xlsx de vencimientos
 - [x] 01.3-07-PLAN.md — (ola 3) CLI de recalculo, recalculo encadenado tras la importación (worker y CLI), periódico revisar_calidad y ADR-015
 - [x] 01.3-08-PLAN.md — (ola 4) cliente regenerado, e2e seguimiento-api y glosario
-- [ ] 01.3-09-PLAN.md — (ola 5) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
-- [ ] 01.3-10-PLAN.md — (ola 6) cuadre del mes en dev contra SQL independiente, verificacion.md y ciclo 2 de cierre
+- [x] 01.3-09-PLAN.md — (ola 5) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
+- [x] 01.3-10-PLAN.md — (ola 6) cuadre del mes en dev contra SQL independiente, verificacion.md y ciclo 2 de cierre
 
 ### Phase 1.4: Equivalencias de repartidor, cargos y liquidación por paquete entregado
 
