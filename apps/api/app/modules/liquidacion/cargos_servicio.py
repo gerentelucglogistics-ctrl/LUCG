@@ -1,7 +1,7 @@
 """Generación idempotente de cargos de pago por entrega (fase 1.4; D-01..D-04, D-09, D-10, D-13, D-17).
 
 ADR-006: este módulo no lee las tablas de envíos con SQL propio: las entregas salen de `envios.consulta` y los
-eventos se escriben solo por `envios.cargos` (regla 3). Nunca llama a registrar_reverso_cargo: el job no puede
+eventos se escriben solo por `envios.cargos` (regla 3). Nunca registra reversos: el job no puede
 registrar una CORRECCION (es de un usuario); lo inconsistente se cuenta y se avisa, no se corrige (Pitfall 1).
 
 Un mismo servicio sirve al job, al CLI y a la reconciliación. Genera solo lo que falta: el id del cargo es
@@ -60,7 +60,8 @@ _TARIFAS = text(
 _ACTIVOS = text(
     "select c.id, c.cuenta_id, c.envio_id, c.evento_entrega_id, c.concepto, c.repartidor_id, c.tarifa_id,"
     " c.valor_unitario, c.hora_entrega, c.fecha_entrega, c.semana_iso, c.municipio_codigo, c.periodo_entrega,"
-    " c.periodo, c.version from app.cargos c where c.cuenta_id = :c and c.cantidad = 1"
+    " c.periodo, c.version from app.cargos c where (cast(:c as uuid) is null or c.cuenta_id = :c)"
+    " and c.cantidad = 1"
     " and not exists (select 1 from app.cargos r where r.revierte_cargo_id = c.id)"
     " and (cast(:ids as uuid[]) is null or c.evento_entrega_id = any(cast(:ids as uuid[])))"
     " and (cast(:rep as uuid) is null or c.repartidor_id = :rep)"
@@ -152,13 +153,13 @@ def _cargo_activo(f: Any) -> CargoActivo:
 
 def cargos_activos(
     s: Session,
-    cuenta_id: uuid.UUID,
+    cuenta_id: uuid.UUID | None,
     *,
     evento_ids: Collection[uuid.UUID] | None = None,
     repartidor_id: uuid.UUID | None = None,
     tarifa_id: uuid.UUID | None = None,
 ) -> list[CargoActivo]:
-    """Cargos de la cuenta con cantidad 1 que ningún reverso revierte, con filtros opcionales."""
+    """Cargos con cantidad 1 que ningún reverso revierte (de la cuenta, o de todas con None), con filtros."""
     ids = None if evento_ids is None else list(evento_ids)
     filas = s.execute(
         _ACTIVOS, {"c": cuenta_id, "ids": ids, "rep": repartidor_id, "tar": tarifa_id}
