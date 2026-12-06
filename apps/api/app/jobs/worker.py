@@ -1,6 +1,6 @@
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import date
 
 import procrastinate
@@ -15,7 +15,7 @@ from app.core.errors import ErrorDominio
 from app.core.observabilidad import iniciar_sentry
 from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
-from app.modules.conectores.imile.servicio import marcar_fallida, procesar_importacion
+from app.modules.conectores.imile.servicio import COMPLETADAS, marcar_fallida, procesar_importacion
 
 # Pitfall 8: el worker no importa app.main; inicializa Sentry por su cuenta (mismo init restrictivo).
 iniciar_sentry()
@@ -47,8 +47,6 @@ def latido(timestamp: int) -> None:
 #: Ejecuciones en total de un job de importación (la primera y dos reintentos).
 MAX_INTENTOS_IMPORTACION = 3
 _ESPERA_REINTENTO_S = 10
-#: Estados finales con filas aplicadas: tras ellos se encadena el recalculo de calidad (D-11).
-_ESTADOS_TERMINADOS = frozenset({"COMPLETADA", "COMPLETADA_CON_ERRORES"})
 
 
 class FalloImportacion(Exception):
@@ -87,6 +85,18 @@ def _codigo(e: BaseException) -> str:
     return e.codigo if isinstance(e, ErrorDominio) else type(e).__name__
 
 
+def _sin_valores[T](fn: Callable[[], T]) -> tuple[T | None, FalloImportacion | None]:
+    """Ejecuta `fn`; un error vuelve como `FalloImportacion` con solo su código y la decisión de reintento.
+
+    El llamador lo lanza fuera de este `except`: así no se encadena el original ni queda entre las variables
+    del frame (puede traer `[parameters: ...]` de SQLAlchemy o valores en su mensaje).
+    """
+    try:
+        return fn(), None
+    except Exception as e:
+        return None, FalloImportacion(_codigo(e), reintentable=es_reintentable(e))
+
+
 @app.task(
     name="procesar_importacion_imile",
     pass_context=True,
@@ -107,15 +117,14 @@ def procesar_importacion_imile(context: procrastinate.JobContext, importacion_id
     de los días afectados (D-11); un fallo al encolar no cambia el resultado de la importación (Pitfall 6).
     """
     id_ = uuid.UUID(importacion_id)
-    fallo: FalloImportacion | None = None
-    estado: str | None = None
-    try:
+
+    def procesar() -> str:
         with SessionLocal() as s:
-            estado = procesar_importacion(s, id_).estado
-    except Exception as e:
-        fallo = FalloImportacion(_codigo(e), reintentable=es_reintentable(e))
+            return procesar_importacion(s, id_).estado
+
+    estado, fallo = _sin_valores(procesar)
     if fallo is None:
-        if estado in _ESTADOS_TERMINADOS:
+        if estado in COMPLETADAS:
             _encadenar_calidad(id_)
         return
     if not fallo.reintentable or context.job.attempts + 1 >= MAX_INTENTOS_IMPORTACION:
@@ -159,12 +168,12 @@ def recalcular_calidad_imile(cuenta_id: str, dia: str) -> None:
     Como en la importación, solo sale `FalloImportacion` con el código (lanzado fuera del `except`, sin
     encadenar): reglas inválidas en el contrato → REGLAS_CONTRATO_INVALIDAS, sin reintento.
     """
-    fallo: FalloImportacion | None = None
-    try:
+
+    def recalcular() -> None:
         with SessionLocal() as s:
             calidad_servicio.recalcular_dia(s, uuid.UUID(cuenta_id), date.fromisoformat(dia))
-    except Exception as e:
-        fallo = FalloImportacion(_codigo(e), reintentable=es_reintentable(e))
+
+    _, fallo = _sin_valores(recalcular)
     if fallo is not None:
         raise fallo
 
@@ -214,8 +223,8 @@ def revisar_calidad(context: procrastinate.JobContext, timestamp: int) -> None:
     tras una importación y entregas nuevas en un día ya calculado. Cuando 2.1 agregue la edición de contratos,
     podrá llamar `encolar_recalculo` directamente. Un error sale solo con su código (`FalloImportacion`).
     """
-    fallo: FalloImportacion | None = None
-    try:
+
+    def revisar() -> None:
         with SessionLocal() as s:
             pares = calidad_servicio.dias_por_revisar(s)
         por_cuenta: dict[uuid.UUID, list[date]] = defaultdict(list)
@@ -223,8 +232,8 @@ def revisar_calidad(context: procrastinate.JobContext, timestamp: int) -> None:
             por_cuenta[cuenta].append(dia)
         for cuenta, dias in por_cuenta.items():
             encolar_recalculo(cuenta, dias)
-    except Exception as e:
-        fallo = FalloImportacion(_codigo(e), reintentable=es_reintentable(e))
+
+    _, fallo = _sin_valores(revisar)
     if fallo is not None:
         raise fallo
 

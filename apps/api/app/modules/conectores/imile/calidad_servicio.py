@@ -6,13 +6,13 @@ completos los hallazgos del día y deja constancia en el registro de cálculos (
 entregas evaluadas, hallazgos).
 
 ADR-006: este módulo no lee las tablas de envíos con SQL propio. Las entregas salen de `envios.consulta` y
-las reglas, de `envios.servicio.contrato_vigente`. Solo escribe sus dos tablas: `app.hallazgos_calidad` y
+las reglas, de `envios.servicio.reglas_vigentes`. Solo escribe sus dos tablas: `app.hallazgos_calidad` y
 `app.calculos_calidad`. En 1.3 solo se detecta y se lista (D-14): no hay revisión ni descarte.
 """
 
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 
 import sentry_sdk
@@ -39,7 +39,7 @@ from app.modules.envios.consulta import (
     guias_aliado,
 )
 from app.modules.envios.errores import ReglasContratoInvalidas
-from app.modules.envios.servicio import contrato_vigente
+from app.modules.envios.servicio import reglas_vigentes
 
 _BLOQUEO = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))")
 _BORRAR_DIA = text("delete from app.hallazgos_calidad where cuenta_id = :c and dia = :d")
@@ -104,10 +104,7 @@ def _umbrales(s: Session, cuenta_id: uuid.UUID) -> UmbralesCalidad:
 
     Inválidos → ReglasContratoInvalidas, con un mensaje que no repite los valores del contrato.
     """
-    contrato = contrato_vigente(s, cuenta_id)
-    reglas = {} if contrato is None or contrato["reglas"] is None else contrato["reglas"]
-    if not isinstance(reglas, dict):
-        raise ReglasContratoInvalidas("las reglas deben ser un objeto JSON")
+    reglas = reglas_vigentes(s, cuenta_id)
     try:
         return umbrales_efectivos(reglas)
     except ValueError:
@@ -127,10 +124,7 @@ def recalcular_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> ResultadoReca
     except ReglasContratoInvalidas:
         s.rollback()
         raise
-    entregas = [
-        EntregaEvaluada(e.evento_id, e.envio_id, e.hora, e.payload, e.municipio_llegada)
-        for e in entregas_imile_del_dia(s, cuenta_id, dia)
-    ]
+    entregas = [EntregaEvaluada(**asdict(e)) for e in entregas_imile_del_dia(s, cuenta_id, dia)]
     hallazgos = evaluar(entregas, umbrales)
     s.execute(_BORRAR_DIA, {"c": cuenta_id, "d": dia})
     if hallazgos:
@@ -168,7 +162,7 @@ def dias_con_entregas(
 ) -> list[date]:
     """Días de Bogotá con entregas IMILE de la cuenta (contexto de sistema), ordenados; rango incluido."""
     fijar_contexto(s, None)
-    return sorted(entregas_por_dia(s, cuenta_id, desde=desde, hasta=hasta))
+    return list(entregas_por_dia(s, cuenta_id, desde=desde, hasta=hasta))  # ya ordenados por día (SQL)
 
 
 def dias_afectados(s: Session, importacion_id: uuid.UUID) -> tuple[uuid.UUID, list[date]]:

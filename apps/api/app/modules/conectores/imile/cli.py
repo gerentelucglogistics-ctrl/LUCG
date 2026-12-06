@@ -32,6 +32,7 @@ from app.modules.conectores.imile.calidad_servicio import dias_afectados, recalc
 from app.modules.conectores.imile.esquemas import ImportacionOut
 
 _CODIGOS = {"COMPLETADA": 0, "COMPLETADA_CON_ERRORES": 2}
+assert _CODIGOS.keys() == servicio.COMPLETADAS  # un estado completado nuevo necesita su código de salida
 
 
 def _aviso(mensaje: str) -> None:
@@ -99,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     print(_resumen(imp))
     if imp.error:
         _aviso(imp.error)
-    if imp.estado in _CODIGOS:  # COMPLETADA o COMPLETADA_CON_ERRORES
+    if imp.estado in servicio.COMPLETADAS:
         _recalcular_calidad(imp.id)
     return _CODIGOS.get(imp.estado, 1)
 

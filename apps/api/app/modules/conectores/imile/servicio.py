@@ -59,7 +59,9 @@ from app.modules.envios.estados import MARCA_FUERA_COBERTURA, MARCA_SIN_LLEGADA
 from app.modules.envios.servicio import contrato_vigente, registrar_evento
 
 _CONTEOS = tuple(ConteosOut.model_fields)
-_TERMINALES = frozenset({"COMPLETADA", "COMPLETADA_CON_ERRORES", "FALLIDA"})
+#: Estados finales con filas aplicadas (tras ellos se recalcula la calidad, D-11 de 1.3).
+COMPLETADAS = frozenset({"COMPLETADA", "COMPLETADA_CON_ERRORES"})
+_TERMINALES = COMPLETADAS | {"FALLIDA"}
 
 
 @dataclass(frozen=True)

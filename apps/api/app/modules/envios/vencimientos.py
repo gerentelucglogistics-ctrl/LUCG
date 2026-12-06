@@ -160,16 +160,16 @@ def estimar_multa(cfg: ConfigMulta, r: timedelta) -> EstimacionMulta:
     """
     if r <= timedelta(0):
         raise ValueError(f"la multa solo se estima con retraso positivo: {r!r}")
-    valor, flete = cfg.valor, cfg.flete
-    if cfg.tipo is None or valor is None:
+    if cfg.por_confirmar:
         return _POR_CONFIRMAR
+    valor, flete = cfg.valor, cfg.flete
+    assert valor is not None  # por_confirmar ya descartó la falta de valor (y de flete en el porcentaje)
     if cfg.tipo == "FIJO_POR_ENVIO":
         monto = valor
     elif cfg.tipo == "FIJO_POR_DIA":
         monto = valor * dias_iniciados(r)
-    elif flete is None:
-        return _POR_CONFIRMAR
     else:
+        assert flete is not None
         monto = flete * valor / 100
     return EstimacionMulta("CALCULADA", _redondear(monto))
 

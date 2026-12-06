@@ -21,10 +21,8 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
 """
 
 import uuid
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -43,7 +41,7 @@ from app.modules.envios.esquemas_seguimiento import (
 )
 from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
-from app.modules.envios.servicio import contrato_vigente
+from app.modules.envios.servicio import reglas_vigentes
 from app.modules.envios.vencimientos import (
     LEYENDA_POR_CONFIRMAR,
     RANGOS,
@@ -92,6 +90,7 @@ _AVISO = text(
     "   and (v.payload -> :clave_servidor) is null) as ultima_entrega_importada,"
     " (select max(i.terminado_en) from app.importaciones i"
     "   where i.cuenta_id = :cuenta and i.tipo = 'ENTREGAS'"
+    # Mismos estados que `conectores.imile.servicio.COMPLETADAS` (envios no importa el conector).
     "   and i.estado in ('COMPLETADA', 'COMPLETADA_CON_ERRORES')) as ultima_importacion_entregas"
 )
 
@@ -161,12 +160,7 @@ def _reglas(s: Session, cuenta_id: uuid.UUID) -> _Reglas:
 
     Reglas mal tipadas → ReglasContratoInvalidas (409) con un mensaje sin valores (T-01.3-13).
     """
-    contrato = contrato_vigente(s, cuenta_id)
-    reglas: Any = None if contrato is None else contrato["reglas"]
-    if reglas is None:
-        reglas = {}
-    if not isinstance(reglas, Mapping):
-        raise ReglasContratoInvalidas("las reglas deben ser un objeto JSON")
+    reglas = reglas_vigentes(s, cuenta_id)
     try:
         return _Reglas(leer_config_multa(reglas), riesgo_perdido_dias(reglas))
     except ValueError:

@@ -10,12 +10,12 @@ Solo coordinador (o superadministrador) interno: un usuario de cuenta recibe 403
 
 import uuid
 from datetime import UTC, date, datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Response
 
 from app.core.auth import requiere_rol
 from app.core.db import SesionDep
+from app.core.paginacion import Limite, Posicion
 from app.modules.envios import exportacion, seguimiento
 from app.modules.envios.errores import ExportacionDemasiadoGrande
 from app.modules.envios.esquemas_seguimiento import (
@@ -31,9 +31,6 @@ from app.modules.envios.vencimientos import Rango
 _coordinador = requiere_rol("coordinador")
 
 router = APIRouter(prefix="/seguimiento", tags=["seguimiento"], dependencies=[Depends(_coordinador)])
-
-Posicion = Annotated[int, Query(ge=0)]
-Limite = Annotated[int, Query(ge=1, le=500)]
 
 
 @router.get("/resumen", response_model=ResumenOut)

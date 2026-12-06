@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.core.auth import requiere_rol
 from app.core.db import SesionDep
+from app.core.paginacion import Limite, Posicion
 from app.modules.conectores.imile.calidad import ControlCalidad
 from app.modules.conectores.imile.calidad_servicio import listar_hallazgos
 from app.modules.conectores.imile.esquemas_calidad import PaginaHallazgosOut
@@ -34,8 +35,8 @@ def hallazgos(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
     da: Annotated[str | None, Query(max_length=200)] = None,
-    posicion: Annotated[int, Query(ge=0)] = 0,
-    limite: Annotated[int, Query(ge=1, le=500)] = 100,
+    posicion: Posicion = 0,
+    limite: Limite = 100,
 ) -> PaginaHallazgosOut:
     """Página de hallazgos (día, control, evento) con conteos por control; DA vacío = sin filtro."""
     return listar_hallazgos(
