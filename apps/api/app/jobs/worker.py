@@ -1,6 +1,9 @@
 import uuid
+from collections.abc import Iterable
+from datetime import date
 
 import procrastinate
+import sentry_sdk
 from procrastinate.exceptions import AlreadyEnqueued
 from procrastinate.jobs import Job
 from procrastinate.retry import RetryDecision
@@ -9,6 +12,7 @@ from app.core.config import get_settings
 from app.core.db import SessionLocal, conexion_caida
 from app.core.errors import ErrorDominio
 from app.core.observabilidad import iniciar_sentry
+from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
 from app.modules.conectores.imile.servicio import marcar_fallida, procesar_importacion
 
@@ -42,6 +46,8 @@ def latido(timestamp: int) -> None:
 #: Ejecuciones en total de un job de importación (la primera y dos reintentos).
 MAX_INTENTOS_IMPORTACION = 3
 _ESPERA_REINTENTO_S = 10
+#: Estados finales con filas aplicadas: tras ellos se encadena el recalculo de calidad (D-11).
+_ESTADOS_TERMINADOS = frozenset({"COMPLETADA", "COMPLETADA_CON_ERRORES"})
 
 
 class FalloImportacion(Exception):
@@ -95,15 +101,21 @@ def procesar_importacion_imile(context: procrastinate.JobContext, importacion_id
     FALLIDA con el código del error. Se propaga un `FalloImportacion` con solo el código (el job queda
     failed y Sentry lo recibe sin valores); se lanza fuera del `except` para no encadenar el original ni
     dejarlo entre las variables del frame.
+
+    Terminada (COMPLETADA o COMPLETADA_CON_ERRORES, de llegada o de entregas), encola el recalculo de calidad
+    de los días afectados (D-11); un fallo al encolar no cambia el resultado de la importación (Pitfall 6).
     """
     id_ = uuid.UUID(importacion_id)
     fallo: FalloImportacion | None = None
+    estado: str | None = None
     try:
         with SessionLocal() as s:
-            procesar_importacion(s, id_)
+            estado = procesar_importacion(s, id_).estado
     except Exception as e:
         fallo = FalloImportacion(_codigo(e), reintentable=es_reintentable(e))
     if fallo is None:
+        if estado in _ESTADOS_TERMINADOS:
+            _encadenar_calidad(id_)
         return
     if not fallo.reintentable or context.job.attempts + 1 >= MAX_INTENTOS_IMPORTACION:
         with SessionLocal() as s2:
@@ -130,4 +142,65 @@ async def retry_stalled_jobs(context: procrastinate.JobContext, timestamp: int) 
         await context.app.job_manager.retry_job(job)
 
 
-# Fase 1.3+: procesar_evidencia, generar_acta, reporte_diario, calcular_vencimientos, notificar
+# --- calidad IMILE (D-11 de 1.3, ADR-015) -----------------------------------------------------------------
+
+#: Reintentos (no ejecuciones) de un recalculo de calidad ante un fallo pasajero de la base.
+_REINTENTOS_CALIDAD = 2
+
+
+@app.task(
+    name="recalcular_calidad_imile",
+    retry=_ReintentoImportacion(max_attempts=_REINTENTOS_CALIDAD, wait=_ESPERA_REINTENTO_S),
+)
+def recalcular_calidad_imile(cuenta_id: str, dia: str) -> None:
+    """Reemplaza los hallazgos de calidad de (cuenta, día de Bogotá) con `recalcular_dia`.
+
+    Como en la importación, solo sale `FalloImportacion` con el código (lanzado fuera del `except`, sin
+    encadenar): reglas inválidas en el contrato → REGLAS_CONTRATO_INVALIDAS, sin reintento.
+    """
+    fallo: FalloImportacion | None = None
+    try:
+        with SessionLocal() as s:
+            calidad_servicio.recalcular_dia(s, uuid.UUID(cuenta_id), date.fromisoformat(dia))
+    except Exception as e:
+        fallo = FalloImportacion(_codigo(e), reintentable=es_reintentable(e))
+    if fallo is not None:
+        raise fallo
+
+
+def encolar_recalculo(cuenta_id: uuid.UUID, dias: Iterable[date]) -> int:
+    """Encola un `recalcular_calidad_imile` por día y devuelve cuántos encoló.
+
+    `lock` y `queueing_lock` = `calidad:{cuenta}:{día}`: un día ya en cola no se duplica (AlreadyEnqueued se
+    ignora) y dos recalculos del mismo día no corren a la vez. Uno por uno: un AlreadyEnqueued en un lote
+    revertiría el lote entero. Síncrono: lo llaman tareas síncronas del worker (defer desde su hilo).
+    """
+    encolados = 0
+    for dia in dias:
+        k = f"calidad:{cuenta_id}:{dia.isoformat()}"
+        try:
+            recalcular_calidad_imile.configure(lock=k, queueing_lock=k).defer(
+                cuenta_id=str(cuenta_id), dia=dia.isoformat()
+            )
+        except AlreadyEnqueued:
+            continue
+        encolados += 1
+    return encolados
+
+
+def _encadenar_calidad(importacion_id: uuid.UUID) -> None:
+    """Encola el recalculo de los días que tocó la importación; nunca falla (Pitfall 6).
+
+    Un error se reporta a Sentry solo con el nombre de su tipo; el periódico `revisar_calidad` repara el día.
+    """
+    try:
+        with SessionLocal() as s:
+            cuenta, dias = calidad_servicio.dias_afectados(s, importacion_id)
+        encolar_recalculo(cuenta, dias)
+    except Exception as e:
+        sentry_sdk.capture_message(
+            f"calidad: no se pudo encolar el recalculo ({type(e).__name__})", level="warning"
+        )
+
+
+# Fase 4+: procesar_evidencia, generar_acta, reporte_diario, notificar
