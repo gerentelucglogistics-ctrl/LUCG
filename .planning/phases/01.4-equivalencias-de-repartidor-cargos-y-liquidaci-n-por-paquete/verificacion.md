@@ -17,7 +17,7 @@ Nada contra prod ni `main`: sin migraciones remotas a mano, sin `gh pr merge` a 
 | Despliegue a dev (migraciones, apps, API y worker, sembrar-e2e, Sentry, e2e) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47700008095 (success) |
 | e2e-dev | 118 pruebas en verde, entre ellas las 10 de `e2e/liquidacion-api.spec.ts` (`liquidacion-api`: equivalencias, repartidores, periodos, resumen, cargos, exportable .xlsx y .csv, 422 de periodo inválido, 404 de equivalencia inexistente, 401) |
 
-Ciclo 2: PR y despliegue — se completa al fusionar
+Ciclo 2: PR de documentación (verificacion.md, 01.4-VERIFICATION.md con gsd-verifier passed 5/5, cierre en ROADMAP/STATE) fusionado a dev por el bot con scripts/fusionar-dev.sh; URL del PR y del despliegue en STATE.md.
 
 ## Base de dev (MCP de Supabase, solo lectura; plan 11)
 

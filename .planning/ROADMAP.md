@@ -18,7 +18,7 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 - [ ] 1.1.1 Promoción a prod en un clic (ADR-013): el bot lleva dev a main con scripts/promover-prod.sh; el único paso humano por fase es aprobar prod con jaras97
 - [x] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 - [x] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
-- [ ] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
+- [x] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
 - [ ] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
 
 Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
