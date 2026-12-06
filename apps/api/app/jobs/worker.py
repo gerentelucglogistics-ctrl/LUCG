@@ -5,7 +5,7 @@ from datetime import date
 import procrastinate
 import sentry_sdk
 from procrastinate.exceptions import AlreadyEnqueued
-from procrastinate.jobs import Job
+from procrastinate.jobs import Job, JobDeferrer
 from procrastinate.retry import RetryDecision
 
 from app.core.config import get_settings
@@ -264,15 +264,30 @@ def generar_cargos(cuenta_id: str) -> None:
         raise fallo
 
 
+def _generar_cargos_de(cuenta_id: uuid.UUID) -> JobDeferrer:
+    k = f"cargos:{cuenta_id}"
+    return generar_cargos.configure(lock=k, queueing_lock=k)
+
+
 def encolar_cargos(cuenta_id: uuid.UUID) -> bool:
     """Encola `generar_cargos` de la cuenta; True si encoló.
 
     `lock` y `queueing_lock` = `cargos:{cuenta}`: una cuenta ya en cola no se duplica (AlreadyEnqueued no es
-    error) y dos generaciones de la misma cuenta no corren a la vez. Síncrono, como `encolar_recalculo`.
+    error) y dos generaciones de la misma cuenta no corren a la vez. Síncrono, como `encolar_recalculo`: solo
+    para las tareas del worker; la API usa `encolar_cargos_async`.
     """
-    k = f"cargos:{cuenta_id}"
     try:
-        generar_cargos.configure(lock=k, queueing_lock=k).defer(cuenta_id=str(cuenta_id))
+        _generar_cargos_de(cuenta_id).defer(cuenta_id=str(cuenta_id))
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+async def encolar_cargos_async(cuenta_id: uuid.UUID) -> bool:
+    """`encolar_cargos` para la API: encola en el bucle donde el lifespan abrió el pool (como
+    `encolar_importacion`). Un `defer` síncrono desde el hilo de una ruta usaría el pool desde otro bucle."""
+    try:
+        await _generar_cargos_de(cuenta_id).defer_async(cuenta_id=str(cuenta_id))
     except AlreadyEnqueued:
         return False
     return True

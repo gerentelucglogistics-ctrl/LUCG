@@ -5,17 +5,21 @@ de negocio aquí: los servicios de `liquidacion` calculan y auditan; el router v
 (`principal.user_id`, R14) y toma el reloj en un único punto (`_ahora`).
 
 Los POST que cambian lo que se liquida encolan `generar_cargos` DESPUÉS del commit (Pitfall 5 de 1.2); por eso
-usan una sesión sin transacción. El job periódico repara un encolado perdido.
-Las rutas son síncronas: FastAPI las corre en su hilo de trabajo, igual que `envios/router_seguimiento.py`.
+usan una sesión sin transacción. Esas rutas son asíncronas como `importar_imile`: el trabajo con la base va al
+hilo de trabajo (`run_in_threadpool`) y el encolado, en el bucle donde el lifespan abrió el pool de
+procrastinate. Un fallo al encolar no vuelve 500 lo ya guardado: va a Sentry solo con su tipo y el periódico
+`reconciliar_cargos` (15 min) lo repara. Las demás rutas son síncronas, como `envios/router_seguimiento.py`.
 """
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
+import sentry_sdk
 from fastapi import APIRouter, Depends, Path, Response
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import Principal, requiere_rol
 from app.core.db import SesionDep, SessionLocal, fijar_contexto
@@ -62,6 +66,31 @@ def sesion_sin_transaccion() -> Iterator[Session]:
 
 SesionSinTransaccion = Annotated[Session, Depends(sesion_sin_transaccion)]
 
+
+def _en_transaccion[T](s: Session, p: Principal, accion: Callable[[Session], T]) -> T:
+    """Una transacción con el contexto del coordinador; sale con commit hecho (o sin nada si falló)."""
+    with s.begin():
+        fijar_contexto(s, p)
+        return accion(s)
+
+
+def _cuentas_con_entregas(s: Session) -> list[uuid.UUID]:
+    with s.begin():
+        return cuentas_por_reconciliar(s)
+
+
+async def _encolar_cargos(cuentas: Iterable[uuid.UUID]) -> None:
+    """Encola la generación de cada cuenta, ya hecho el commit; nunca falla (Pitfall 6 de 1.2)."""
+    for cuenta in cuentas:
+        try:
+            await worker.encolar_cargos_async(cuenta)
+        except Exception as e:
+            sentry_sdk.capture_message(
+                f"liquidacion: no se pudo encolar la generación de cargos ({type(e).__name__})",
+                level="warning",
+            )
+
+
 router_equivalencias = APIRouter(
     prefix="/equivalencias", tags=["equivalencias"], dependencies=[Depends(_coordinador)]
 )
@@ -89,14 +118,17 @@ def listar_equivalencias(
 
 
 @router_equivalencias.post("/{equivalencia_id}/confirmar", response_model=EquivalenciaOut)
-def confirmar_equivalencia(
+async def confirmar_equivalencia(
     equivalencia_id: uuid.UUID, datos: ConfirmarEquivalenciaIn, p: PrincipalDep, s: SesionSinTransaccion
 ) -> EquivalenciaOut:
     """Confirma el repartidor del DA y encola la generación de cargos de la cuenta tras el commit."""
-    with s.begin():
-        fijar_contexto(s, p)
-        salida = equivalencias.confirmar(s, equivalencia_id, datos, actor_id=uuid.UUID(p.user_id))
-    worker.encolar_cargos(salida.cuenta_id)
+    salida = await run_in_threadpool(
+        _en_transaccion,
+        s,
+        p,
+        lambda t: equivalencias.confirmar(t, equivalencia_id, datos, actor_id=uuid.UUID(p.user_id)),
+    )
+    await _encolar_cargos([salida.cuenta_id])
     return salida
 
 
@@ -142,17 +174,17 @@ def listar_tarifas(repartidor_id: uuid.UUID, s: SesionDep) -> list[TarifaOut]:
 
 
 @router_repartidores.post("/{repartidor_id}/tarifas", response_model=TarifaOut, status_code=201)
-def crear_tarifa(
+async def crear_tarifa(
     repartidor_id: uuid.UUID, datos: TarifaIn, p: PrincipalDep, s: SesionSinTransaccion
 ) -> TarifaOut:
     """Crea la tarifa y, tras el commit, encola la generación de cargos de cada cuenta con entregas."""
-    with s.begin():
-        fijar_contexto(s, p)
-        salida = repartidores.crear_tarifa(s, repartidor_id, datos, actor_id=uuid.UUID(p.user_id))
-    with s.begin():
-        cuentas = cuentas_por_reconciliar(s)
-    for cuenta in cuentas:
-        worker.encolar_cargos(cuenta)
+    salida = await run_in_threadpool(
+        _en_transaccion,
+        s,
+        p,
+        lambda t: repartidores.crear_tarifa(t, repartidor_id, datos, actor_id=uuid.UUID(p.user_id)),
+    )
+    await _encolar_cargos(await run_in_threadpool(_cuentas_con_entregas, s))
     return salida
 
 

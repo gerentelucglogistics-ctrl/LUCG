@@ -7,8 +7,10 @@ Los nombres sintéticos llevan sufijo uuid y las aserciones se acotan por cuenta
 """
 
 import io
+import time
 import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -16,7 +18,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.orm import Session
 
 from app.jobs import worker
@@ -55,7 +57,12 @@ def cuenta(datos_liquidacion: DatosLiquidacion) -> uuid.UUID:
 @pytest.fixture
 def encolados(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
     registro: list[uuid.UUID] = []
-    monkeypatch.setattr(worker, "encolar_cargos", lambda c: registro.append(c) or True)
+
+    async def _encolar(c: uuid.UUID) -> bool:
+        registro.append(c)
+        return True
+
+    monkeypatch.setattr(worker, "encolar_cargos_async", _encolar)
     return registro
 
 
@@ -424,3 +431,115 @@ def test_cierre_y_exportable_cerrado(
 
 def test_ahora_es_utc() -> None:
     assert router._ahora().tzinfo is not None
+
+
+# --- encolado real (sin sustituir `encolar_cargos`) ----------------------------------------------------
+
+
+def _jobs_cargos(engine: Engine, cuenta: uuid.UUID) -> list[str]:
+    with engine.connect() as con:
+        return list(
+            con.execute(
+                text("select status::text from procrastinate_jobs where queueing_lock = :l"),
+                {"l": f"cargos:{cuenta}"},
+            ).scalars()
+        )
+
+
+@pytest.fixture
+def cola_real(engine_admin: Engine, cuenta: uuid.UUID) -> Iterator[None]:
+    """El pool de procrastinate del lifespan encola de verdad; los jobs de la cuenta se borran al final."""
+    yield
+    with engine_admin.begin() as con:
+        con.execute(
+            text("delete from procrastinate_jobs where queueing_lock = :l"), {"l": f"cargos:{cuenta}"}
+        )
+
+
+def test_confirmar_y_crear_tarifa_encolan_con_el_pool_del_lifespan(
+    api_lectura: TestClient,
+    sin_transaccion: None,
+    cola_real: None,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    engine_admin: Engine,
+) -> None:
+    h = cabeceras_lectura()
+    a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
+    _pendientes(sesion_lucg, cuenta)
+    eq = _equivalencia_id(api_lectura, h, cuenta, da(1))
+    r = api_lectura.post(f"{EQ}/{eq}/confirmar", json={"repartidor_id": str(a)}, headers=h)
+    assert r.status_code == 200, r.text
+    assert _jobs_cargos(engine_admin, cuenta) == ["todo"]
+    # Ya en cola: AlreadyEnqueued no es error y no duplica.
+    r = api_lectura.post(
+        f"{REP}/{a}/tarifas", json={"valor": "1000.00", "vigente_desde": "2026-10-01"}, headers=h
+    )
+    assert r.status_code == 201, r.text
+    assert _jobs_cargos(engine_admin, cuenta) == ["todo"]
+
+
+def test_confirmar_encola_aunque_el_pool_este_ocupado(
+    api_lectura: TestClient,
+    sin_transaccion: None,
+    cola_real: None,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    engine_admin: Engine,
+) -> None:
+    """Con el pool de procrastinate lleno, el encolado espera en el bucle del lifespan y sigue al liberarse.
+
+    Encolar desde otro bucle (defer síncrono en el hilo de la ruta) esperaría un aviso que nunca le llega.
+    """
+    h = cabeceras_lectura()
+    a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
+    _pendientes(sesion_lucg, cuenta)
+    eq = _equivalencia_id(api_lectura, h, cuenta, da(1))
+    pool = worker.app.connector.pool  # type: ignore[attr-defined]
+    portal = api_lectura.portal
+    assert portal is not None
+
+    async def tomar() -> list[Any]:
+        return [await pool.getconn() for _ in range(pool.max_size)]
+
+    async def devolver(conexiones: list[Any]) -> None:
+        for c in conexiones:
+            await pool.putconn(c)
+
+    ocupadas = portal.call(tomar)
+    with ThreadPoolExecutor(1) as ex:
+        futuro = ex.submit(
+            api_lectura.post, f"{EQ}/{eq}/confirmar", json={"repartidor_id": str(a)}, headers=h
+        )
+        time.sleep(0.5)
+        assert not futuro.done()
+        portal.call(devolver, ocupadas)
+        r = futuro.result(timeout=10)
+    assert r.status_code == 200, r.text
+    assert _jobs_cargos(engine_admin, cuenta) == ["todo"]
+
+
+def test_un_encolado_fallido_no_vuelve_500_lo_guardado(
+    api_lectura: TestClient,
+    sin_transaccion: None,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _cae(_c: uuid.UUID) -> bool:
+        raise ConnectionError("detalle con valores que no deben salir")
+
+    avisos: list[str] = []
+    monkeypatch.setattr(worker, "encolar_cargos_async", _cae)
+    monkeypatch.setattr(router.sentry_sdk, "capture_message", lambda m, **_kw: avisos.append(m))
+    h = cabeceras_lectura()
+    a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
+    _pendientes(sesion_lucg, cuenta)
+    eq = _equivalencia_id(api_lectura, h, cuenta, da(1))
+    r = api_lectura.post(f"{EQ}/{eq}/confirmar", json={"repartidor_id": str(a)}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["estado"] == "CONFIRMADA"
+    assert avisos == ["liquidacion: no se pudo encolar la generación de cargos (ConnectionError)"]
