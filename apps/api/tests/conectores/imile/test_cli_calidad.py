@@ -3,7 +3,6 @@
 Las importaciones confirman datos de verdad (app.eventos no admite DELETE): cada prueba usa su propia cuenta.
 """
 
-import json
 import uuid
 from datetime import date
 from typing import Any
@@ -15,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal
 from app.modules.conectores.imile import cli_calidad, lectura
 from tests.conectores.imile.conftest import fixture_bytes, importar_fixture
+from tests.fabricas import fusionar_reglas
 
 DIA = date(2026, 11, 4)
 
@@ -96,10 +96,7 @@ def test_cli_reglas_invalidas_sale_con_1_y_solo_el_codigo(
 ) -> None:
     reglas = {"controles_calidad": {"MISMO_PUNTO": {"radio_m": -5}}}
     with Session(engine_admin) as s:
-        s.execute(
-            text("update app.contratos set reglas = reglas || cast(:r as jsonb) where cuenta_id = :c"),
-            {"r": json.dumps(reglas), "c": con_entregas},
-        )
+        fusionar_reglas(s, con_entregas, reglas)
         s.commit()
 
     codigo = cli_calidad.main(["--cuenta", str(con_entregas)])

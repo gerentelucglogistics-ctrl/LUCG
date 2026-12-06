@@ -4,7 +4,6 @@ Las pruebas con el worker real confirman datos de verdad (app.eventos no admite 
 únicas.
 """
 
-import json
 import uuid
 from datetime import date
 from types import SimpleNamespace
@@ -23,13 +22,20 @@ from app.jobs import worker
 from app.jobs.worker import FalloImportacion, encolar_importacion, procesar_importacion_imile
 from app.jobs.worker import app as worker_app
 from app.modules.conectores.imile import lectura, servicio
-from app.modules.conectores.imile.columnas import EN_HORA, LL_GUIA
+from app.modules.conectores.imile.columnas import EN_GUIA, EN_HORA, LL_GUIA
 from app.modules.conectores.imile.errores import (
     ImportacionNoEncontrada,
     StorageNoConfigurado,
     StorageNoDisponible,
 )
-from tests.conectores.imile.conftest import fixture_bytes, hacer_libro, importar_fixture
+from tests.conectores.imile.conftest import (
+    fixture_bytes,
+    hacer_libro,
+    importar_fixture,
+    libro_de,
+    valores_fila,
+)
+from tests.fabricas import fusionar_reglas
 
 # --- con base y worker reales -------------------------------------------------------------------------
 
@@ -328,10 +334,7 @@ def _entregas_con_una_fila_mala() -> bytes:
 def _reglas_invalidas(engine: Engine, cuenta: uuid.UUID) -> None:
     reglas = {"controles_calidad": {"MISMO_PUNTO": {"radio_m": -5}}}
     with Session(engine) as s:
-        s.execute(
-            text("update app.contratos set reglas = reglas || cast(:r as jsonb) where cuenta_id = :c"),
-            {"r": json.dumps(reglas), "c": cuenta},
-        )
+        fusionar_reglas(s, cuenta, reglas)
         s.commit()
 
 
@@ -372,6 +375,16 @@ async def test_calidad_worker_recalcula_el_dia(
     assert n == calculo["hallazgos"]
 
 
+def _llegada_de_entregas(n: int) -> bytes:
+    """Llegada de `n` filas con las guías de las primeras `n` entregas del día (llegada tardía)."""
+    filas = []
+    for i in range(n):
+        fila = valores_fila("llegada.xlsx", i)
+        fila[LL_GUIA] = valores_fila("entregas_dia.xlsx", i)[EN_GUIA]
+        filas.append(fila)
+    return libro_de("llegada.xlsx", filas)
+
+
 async def test_calidad_encadenado_tras_entregas_y_llegada(
     cuenta_confirmada: uuid.UUID, engine_admin: Engine, storage_falso: dict[str, bytes]
 ) -> None:
@@ -386,7 +399,7 @@ async def test_calidad_encadenado_tras_entregas_y_llegada(
     assert _calculo(engine_admin, cuenta_confirmada) is not None
 
     # Llegada tardía sobre envíos ya entregados (cambia MUNICIPIO_DISTINTO): encola otra vez el mismo día.
-    llegada = _crear_con(cuenta_confirmada, fixture_bytes("llegada.xlsx"))
+    llegada = _crear_con(cuenta_confirmada, _llegada_de_entregas(2))
     async with worker_app.open_async():
         await encolar_importacion(llegada)
         await worker_app.run_worker_async(queues=["default"], wait=False)
@@ -486,10 +499,7 @@ async def test_revisar_encola_sin_calculo_y_tras_cambiar_umbrales(
         # Cambio de umbral por SQL: la huella cambia y el día vuelve a encolarse sin intervención.
         reglas = {"controles_calidad": {"RAFAGA": {"min_segundos": 90}}}
         with Session(engine_admin) as s:
-            s.execute(
-                text("update app.contratos set reglas = reglas || cast(:r as jsonb) where cuenta_id = :c"),
-                {"r": json.dumps(reglas), "c": cuenta_confirmada},
-            )
+            fusionar_reglas(s, cuenta_confirmada, reglas)
             s.commit()
         await _revisar()
         assert len(_jobs_calidad(engine_admin, cuenta_confirmada)) == 2

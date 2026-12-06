@@ -41,7 +41,8 @@ from app.modules.envios.estados import (
 )
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import crear_contrato, crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
+from tests.envios.conftest import datos_envio, nuevo_evento
+from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
 SIN_NADA = {"referencias": 0, "bultos": 0, "envios": 0, "eventos": 0}

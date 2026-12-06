@@ -2,7 +2,8 @@
 
 Los endpoints usan `sesion_lucg` (rollback al final) con el contexto RLS del token (`api_lectura`). El reloj
 es el real: las llegadas de las fixtures (2026-11-01) quedan muy atrás, así que las pruebas afirman conteos
-y no rangos de antigüedad.
+y no rangos de antigüedad. Las fixtures IMILE se importan una vez por módulo (`cuenta_todo`, `cuenta_dos`) y
+cada prueba corre en un savepoint que se revierte.
 """
 
 import uuid
@@ -21,8 +22,8 @@ from sqlalchemy.orm import Session
 from app.modules.envios import exportacion
 from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut, VencimientoOut
 from app.modules.envios.plazos import BOGOTA
-from tests.conectores.imile.conftest import FIXTURES, hacer_libro, importar_bytes, importar_fixture
-from tests.envios.conftest import crear_contrato, crear_cuenta
+from tests.conectores.imile.conftest import FIXTURES, hacer_libro, importar_bytes
+from tests.fabricas import crear_contrato, crear_cuenta, fusionar_reglas
 
 BASE = "/api/v1/seguimiento"
 XLSX = f"{BASE}/vencimientos.xlsx"
@@ -39,9 +40,10 @@ def _problema(r: Any, status: int, codigo: str) -> None:
     assert r.json()["title"] == codigo
 
 
-def _importar(s: Session, cuenta: uuid.UUID, *archivos: str) -> None:
-    for nombre in archivos or ("llegada.xlsx", "entregas_dia.xlsx", "entregas_mes.xlsx"):
-        importar_fixture(s, cuenta, nombre)
+@pytest.fixture
+def sesion_lucg(sesion_compartida: Session) -> Session:
+    """Savepoint sobre la transacción del módulo, donde viven `cuenta_todo` y `cuenta_dos`."""
+    return sesion_compartida
 
 
 def _get(api: TestClient, ruta: str, cuenta: uuid.UUID | str, h: dict[str, str], **params: Any) -> Any:
@@ -84,13 +86,11 @@ def test_aviso_en_las_tres_respuestas(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    cuenta_imile: uuid.UUID,
-    storage_falso: dict[str, bytes],
+    cuenta_dos: uuid.UUID,
 ) -> None:
-    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
     antes = datetime.now().astimezone()
     for ruta in RUTAS:
-        cuerpo = _get(api_lectura, ruta, cuenta_imile, cabeceras_lectura()).json()
+        cuerpo = _get(api_lectura, ruta, cuenta_dos, cabeceras_lectura()).json()
         for clave in ("calculado_en", "ultima_entrega_importada", "ultima_importacion_entregas"):
             assert cuerpo[clave].endswith("Z"), (ruta, clave, cuerpo[clave])
         assert datetime.fromisoformat(cuerpo["calculado_en"]) >= antes.replace(microsecond=0)
@@ -109,11 +109,9 @@ def test_resumen_api_fixtures(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    cuenta_imile: uuid.UUID,
-    storage_falso: dict[str, bytes],
+    cuenta_todo: uuid.UUID,
 ) -> None:
-    _importar(sesion_lucg, cuenta_imile)
-    r = _get(api_lectura, "/resumen", cuenta_imile, cabeceras_lectura())
+    r = _get(api_lectura, "/resumen", cuenta_todo, cabeceras_lectura())
     assert r.status_code == 200, r.text
     cuerpo = r.json()
     assert cuerpo["pendientes"] == 206
@@ -121,7 +119,7 @@ def test_resumen_api_fixtures(
     assert set(cuerpo["pendientes_por_rango"]) == {"0", "1", "2", "3-5", "6+"}
     assert (cuerpo["vencidos"], cuerpo["entregados_tarde"], cuerpo["sin_plazo"]) == (206, 13, 503)
     # Filtro de fechas: solo afecta a los vencimientos (2026-11-03 es la fecha límite de todos).
-    fuera = _get(api_lectura, "/resumen", cuenta_imile, cabeceras_lectura(), fecha_desde="2026-11-04").json()
+    fuera = _get(api_lectura, "/resumen", cuenta_todo, cabeceras_lectura(), fecha_desde="2026-11-04").json()
     assert (fuera["pendientes"], fuera["vencidos"], fuera["entregados_tarde"]) == (206, 0, 0)
 
 
@@ -129,16 +127,14 @@ def test_resumen_api_pendientes_paginados_y_filtros(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    cuenta_imile: uuid.UUID,
-    storage_falso: dict[str, bytes],
+    cuenta_dos: uuid.UUID,
 ) -> None:
-    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
     h = cabeceras_lectura()
-    pagina = _get(api_lectura, "/pendientes", cuenta_imile, h, posicion=200, limite=10).json()
+    pagina = _get(api_lectura, "/pendientes", cuenta_dos, h, posicion=200, limite=10).json()
     assert (pagina["total"], pagina["posicion"], pagina["limite"], len(pagina["items"])) == (206, 200, 10, 6)
-    assert _get(api_lectura, "/pendientes", cuenta_imile, h, vencido="false").json()["total"] == 0
-    assert _get(api_lectura, "/pendientes", cuenta_imile, h, rango="0").json()["total"] == 0
-    tarde = _get(api_lectura, "/vencimientos", cuenta_imile, h, tipo="TARDE").json()
+    assert _get(api_lectura, "/pendientes", cuenta_dos, h, vencido="false").json()["total"] == 0
+    assert _get(api_lectura, "/pendientes", cuenta_dos, h, rango="0").json()["total"] == 0
+    tarde = _get(api_lectura, "/vencimientos", cuenta_dos, h, tipo="TARDE").json()
     assert tarde["total"] == 13 and {v["tipo"] for v in tarde["items"]} == {"TARDE"}
 
 
@@ -195,11 +191,9 @@ def test_multa_api_por_confirmar(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    cuenta_imile: uuid.UUID,
-    storage_falso: dict[str, bytes],
+    cuenta_dos: uuid.UUID,
 ) -> None:
-    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
-    cuerpo = _get(api_lectura, "/vencimientos", cuenta_imile, cabeceras_lectura(), limite=500).json()
+    cuerpo = _get(api_lectura, "/vencimientos", cuenta_dos, cabeceras_lectura(), limite=500).json()
     assert cuerpo["multa"] == {
         "estado": "POR_CONFIRMAR",
         "tipo": None,
@@ -214,11 +208,10 @@ def test_multa_api_montos_como_string_decimal(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    storage_falso: dict[str, bytes],
+    cuenta_dos: uuid.UUID,
 ) -> None:
-    cuenta = crear_cuenta(sesion_lucg)
-    crear_contrato(sesion_lucg, cuenta, {**PLAZO, "multa": {"tipo": "FIJO_POR_ENVIO", "valor": 1000}})
-    _importar(sesion_lucg, cuenta, "llegada.xlsx", "entregas_dia.xlsx")
+    cuenta = cuenta_dos
+    fusionar_reglas(sesion_lucg, cuenta, {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": 1000}})
     cuerpo = _get(api_lectura, "/vencimientos", cuenta, cabeceras_lectura(), limite=1).json()
     assert cuerpo["multa"]["estado"] == "CALCULADA"
     assert cuerpo["multa"]["total"] == "219000.00"
@@ -231,11 +224,9 @@ def test_origen_novedad_presente_y_null(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    cuenta_imile: uuid.UUID,
-    storage_falso: dict[str, bytes],
+    cuenta_dos: uuid.UUID,
 ) -> None:
-    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
-    items = _get(api_lectura, "/vencimientos", cuenta_imile, cabeceras_lectura(), limite=500).json()["items"]
+    items = _get(api_lectura, "/vencimientos", cuenta_dos, cabeceras_lectura(), limite=500).json()["items"]
     assert items and all("origen_novedad" in v and v["origen_novedad"] is None for v in items)
 
 
@@ -264,12 +255,10 @@ def test_xlsx_fixtures(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    cuenta_imile: uuid.UUID,
-    storage_falso: dict[str, bytes],
+    cuenta_dos: uuid.UUID,
 ) -> None:
-    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
     hoy = datetime.now(UTC).astimezone(BOGOTA).date().isoformat()
-    r = api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_imile)}, headers=cabeceras_lectura())
+    r = api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_dos)}, headers=cabeceras_lectura())
     assert r.status_code == 200, r.text
     assert r.headers["content-type"] == exportacion.MIME_XLSX
     assert r.headers["content-disposition"] == f'attachment; filename="vencimientos-{hoy}.xlsx"'
@@ -289,7 +278,7 @@ def test_xlsx_fixtures(
     assert {f[9] for f in datos} == {None}  # origen de novedad (D-10)
 
     tarde = api_lectura.get(
-        XLSX, params={"cuenta_id": str(cuenta_imile), "tipo": "TARDE"}, headers=cabeceras_lectura()
+        XLSX, params={"cuenta_id": str(cuenta_dos), "tipo": "TARDE"}, headers=cabeceras_lectura()
     )
     assert len(_datos(_hoja(tarde.content))) == 13
 
@@ -298,14 +287,12 @@ def test_xlsx_horas_bogota_sin_zona(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    cuenta_imile: uuid.UUID,
-    storage_falso: dict[str, bytes],
+    cuenta_dos: uuid.UUID,
 ) -> None:
-    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
     h = cabeceras_lectura()
-    json = _get(api_lectura, "/vencimientos", cuenta_imile, h, limite=500).json()
+    json = _get(api_lectura, "/vencimientos", cuenta_dos, h, limite=500).json()
     por_guia = {v["guia_lucg"]: v for v in json["items"]}
-    hoja = _hoja(api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_imile)}, headers=h).content)
+    hoja = _hoja(api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_dos)}, headers=h).content)
     assert hoja.cell(1, 4).value == _bogota(json["ultima_entrega_importada"])
     datos = _datos(hoja)
     assert len(datos) == len(por_guia)
@@ -392,12 +379,10 @@ def test_xlsx_privacidad(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    cuenta_imile: uuid.UUID,
-    storage_falso: dict[str, bytes],
+    cuenta_dos: uuid.UUID,
 ) -> None:
-    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
     hoja = _hoja(
-        api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_imile)}, headers=cabeceras_lectura()).content
+        api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_dos)}, headers=cabeceras_lectura()).content
     )
     textos = {str(c.value) for fila in hoja.iter_rows() for c in fila if c.value is not None}
     cabeceras = " ".join(str(c.value).lower() for c in hoja[FILA_CABECERA])
@@ -418,13 +403,11 @@ def test_xlsx_tope_de_filas_422(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
-    cuenta_imile: uuid.UUID,
-    storage_falso: dict[str, bytes],
+    cuenta_dos: uuid.UUID,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx")
     monkeypatch.setattr(exportacion, "MAX_FILAS_XLSX", 5)
-    r = api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_imile)}, headers=cabeceras_lectura())
+    r = api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_dos)}, headers=cabeceras_lectura())
     _problema(r, 422, "EXPORTACION_DEMASIADO_GRANDE")
     assert r.json()["detail"] == "La exportación tiene demasiadas filas: filtre por fechas o por tipo"
 

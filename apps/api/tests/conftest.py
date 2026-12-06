@@ -3,6 +3,7 @@ import subprocess
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Any
@@ -12,8 +13,10 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.orm import Session
+
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta_imile, fijar_contexto
 
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://lucg_api:lucg_api@127.0.0.1:55322/postgres")
 os.environ.setdefault("DATABASE_URL_ADMIN", "postgresql+psycopg://postgres:postgres@127.0.0.1:55322/postgres")
@@ -79,49 +82,84 @@ def engine_lucg() -> Iterator[Engine]:
     engine.dispose()
 
 
+@contextmanager
+def _transaccion_externa(engine: Engine) -> Iterator[Connection]:
+    """Conexión `lucg_api` con una transacción que siempre se revierte y el contexto de coordinador.
+
+    El contexto va en la transacción externa: un s.rollback() dentro de la prueba no lo deshace.
+    """
+    with engine.connect() as con:
+        trans = con.begin()
+        con.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+        try:
+            yield con
+        finally:
+            trans.rollback()
+
+
 @pytest.fixture
 def sesion_lucg(engine_lucg: Engine) -> Iterator[Session]:
     """Sesión `lucg_api` en una transacción externa con savepoint; nada queda en la base."""
-    with engine_lucg.connect() as con:
-        trans = con.begin()
-        # Contexto en la transacción externa: un s.rollback() dentro de la prueba no lo deshace.
-        con.execute(
-            text("select app.set_contexto(:t, :o, :r)"), {"t": "lucg", "o": None, "r": ["coordinador"]}
-        )
+    with _transaccion_externa(engine_lucg) as con:
         s = Session(bind=con, join_transaction_mode="create_savepoint")
         try:
             yield s
         finally:
             s.close()
-            trans.rollback()
+
+
+# Datos compartidos por módulo (plan 01.3-09): importar las fixtures IMILE una vez por módulo y no por prueba.
+# Un módulo que los usa redefine `sesion_lucg` como `sesion_compartida`: cada prueba corre en un SAVEPOINT de
+# la transacción del módulo y lo revierte al terminar (datos, contexto RLS y reglas cambiadas). Un commit de
+# la sesión solo libera su propio savepoint; nada queda en la base. No sirve para pruebas que confirman de
+# verdad ni para las que abren otra conexión (worker, CLI): no verían los datos.
 
 
 @pytest.fixture(scope="module")
+def conexion_compartida(engine_lucg: Engine) -> Iterator[Connection]:
+    """Transacción `lucg_api` abierta todo el módulo; se revierte al final."""
+    with _transaccion_externa(engine_lucg) as con:
+        yield con
+
+
+@pytest.fixture
+def sesion_compartida(conexion_compartida: Connection) -> Iterator[Session]:
+    """`sesion_lucg` sobre los datos del módulo, dentro de un SAVEPOINT que se revierte al terminar."""
+    savepoint = conexion_compartida.begin_nested()
+    s = Session(bind=conexion_compartida, join_transaction_mode="create_savepoint")
+    try:
+        yield s
+    finally:
+        s.close()
+        if savepoint.is_active:
+            savepoint.rollback()
+
+
+@pytest.fixture(scope="module")
+def storage_compartido() -> Iterator[dict[str, bytes]]:
+    """`storage_falso` para todo el módulo (los datos compartidos se importan antes de cada prueba)."""
+    with pytest.MonkeyPatch.context() as mp, _storage_en_memoria(mp) as objetos:
+        yield objetos
+
+
+@pytest.fixture(scope="session")
 def engine_admin() -> Iterator[Engine]:
     engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
     yield engine
     engine.dispose()
 
 
-# Las fábricas se importan dentro de las fixtures: este módulo fija el entorno antes de cargar `app`.
 @pytest.fixture
 def cuenta_imile(sesion_lucg: Session) -> uuid.UUID:
     """Cuenta ALIADO nueva con contrato vigente (plazo de 2 días con corte a fin de día)."""
-    from tests.envios.conftest import crear_contrato, crear_cuenta
-
-    cuenta = crear_cuenta(sesion_lucg, f"IMILE prueba {uuid.uuid4().hex[:8]}")
-    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 2, "plazo_corte": "fin_de_dia"})
-    return cuenta
+    return crear_cuenta_imile(sesion_lucg)
 
 
 @pytest.fixture
 def cuenta_confirmada(engine_admin: Engine) -> uuid.UUID:
     """Cuenta ALIADO con contrato vigente, confirmada de verdad (el worker y el CLI abren otra conexión)."""
-    from tests.envios.conftest import crear_contrato, crear_cuenta
-
     with Session(engine_admin) as s:
-        cuenta = crear_cuenta(s, f"IMILE confirmada {uuid.uuid4().hex[:8]}")
-        crear_contrato(s, cuenta, {"plazo_dias": 2, "plazo_corte": "fin_de_dia"})
+        cuenta = crear_cuenta_imile(s, "IMILE confirmada")
         s.commit()
     return cuenta
 
@@ -129,8 +167,8 @@ def cuenta_confirmada(engine_admin: Engine) -> uuid.UUID:
 PREFIJO_STORAGE = "/storage/v1/object/importaciones/"
 
 
-@pytest.fixture
-def storage_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
+@contextmanager
+def _storage_en_memoria(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
     """Storage en memoria: los POST guardan el archivo por ruta y los GET lo devuelven (o 400 not_found)."""
     from app.core.config import get_settings
     from app.modules.conectores.imile import storage
@@ -153,8 +191,17 @@ def storage_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]
     monkeypatch.setenv("SUPABASE_SERVICE_KEY", "clave-falsa-de-prueba")
     get_settings.cache_clear()
     monkeypatch.setattr(storage, "_cliente", httpx.Client(transport=httpx.MockTransport(responder)))
-    yield objetos
-    get_settings.cache_clear()
+    try:
+        yield objetos
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.fixture
+def storage_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
+    """Storage en memoria para una prueba (ver `_storage_en_memoria`)."""
+    with _storage_en_memoria(monkeypatch) as objetos:
+        yield objetos
 
 
 @pytest.fixture
@@ -194,7 +241,6 @@ def api_lectura(
     from app.core.auth import Principal, principal_actual
     from app.core.db import sesion_dep
     from app.main import app
-    from tests.envios.conftest import fijar_contexto
 
     jwks_falso()
 

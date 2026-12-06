@@ -22,7 +22,7 @@ from app.modules.conectores.imile import router as router_imile
 from app.modules.conectores.imile.columnas import MAX_BYTES
 from app.modules.conectores.imile.servicio import crear_importacion, procesar_importacion
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
-from tests.envios.conftest import crear_cuenta, fijar_contexto
+from tests.fabricas import crear_cuenta, fijar_contexto
 
 URL = "/api/v1/importaciones/imile"
 MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
