@@ -2,26 +2,26 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 01.3
-current_phase_name: pendientes-vencimientos-multa-y-calidad
-current_plan: 10
-status: verifying
-stopped_at: Fase 1.3 cerrada en dev (10/10 planes); espera gsd-verifier
-last_updated: "2026-12-06T04:00:00.000Z"
+current_phase: 1.4
+current_phase_name: equivalencias de repartidor, cargos y liquidación por paquete entregado
+current_plan: Not started
+status: planning
+stopped_at: Fase 1.3 cerrada en dev y verificada (gsd-verifier passed); espera promover-prod
+last_updated: "2026-12-06T04:20:17.677Z"
 last_activity: 2026-12-06
 progress:
   total_phases: 36
-  completed_phases: 7
+  completed_phases: 8
   total_plans: 96
   completed_plans: 96
-  percent: 19
+  percent: 22
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-12-06 (10/10 planes, 1336 pruebas, cobertura de envíos y del conector 99 %; resumen del mes en dev cuadrado contra SQL independiente en T = 2026-12-06T03:45Z: 206 pendientes en 6+, 206 vencidos, 13 tarde, 1 586 sin plazo; hallazgos de 14/14 días), a la espera de gsd-verifier. Fase 1.2 cerrada en dev, aún sin promover a prod. Siguiente: `just promover-prod "H1 / 1.3 Pendientes, vencimientos y calidad"` (lleva 1.2 y 1.3 en el mismo PR dev → main).
+Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-12-06 (10/10 planes, 1336 pruebas, cobertura de envíos y del conector 99 %; resumen del mes en dev cuadrado contra SQL independiente en T = 2026-12-06T03:45Z: 206 pendientes en 6+, 206 vencidos, 13 tarde, 1 586 sin plazo; hallazgos de 14/14 días), gsd-verifier passed (5/5). Fase 1.2 cerrada en dev, aún sin promover a prod. Siguiente: `just promover-prod "H1 / 1.3 Pendientes, vencimientos y calidad"` (lleva 1.2 y 1.3 en el mismo PR dev → main).
 
 ## Decisiones vigentes
 
@@ -87,6 +87,8 @@ Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-
 
 2026-12-06: fase 1.3 cerrada en dev (10 planes, 6 olas; ciclo 1 PR #39, ciclo 2 de documentos). Resumen del mes en dev cuadrado con SQL independiente (D-17) y hallazgos de calidad de los 14 días por el periódico; multa en null con «por confirmar: gerencia» (D-09). Siguiente: gsd-verifier (sesión principal) y, con passed, marcar 1.3 en la lista del hito; luego `just promover-prod "H1 / 1.3 Pendientes, vencimientos y calidad"` (1.2 aún no está en prod: va en el mismo PR dev → main; siguen sus pasos de prod del worker) con la aprobación de jaras97; luego `/clear` y `/gsd:discuss-phase 1.4`. Backlog de 1.3 (`verificacion.md` § Deuda): code-review 5 (`_HECHOS` sin filtros en SQL), 6 (`_AVISO` lee `app.importaciones`, ADR-006), 7 (`rango=6+` sin codificar; nombre `FalloImportacion`); solape del worker al desplegar (TaskNotFound, se repite al promover); `just gen-client` frágil con el puerto 8000 ocupado; límite residual de la marca de agua (ADR-015); preguntas A1–A3 para gerencia (fórmula PORCENTAJE_FLETE, redondeo, contrato vigente hoy); borde 23:59 del vencimiento estricto; Pitfall 4 de 1.2 aún sin medir.
 
+2026-12-06: gsd-verifier de 1.3 passed (5/5 criterios, R24 y R25 cubiertos; `01.3-VERIFICATION.md`); 1.3 marcada en la lista del hito. Siguiente: `just promover-prod "H1 / 1.2 y 1.3 Importador, pendientes y calidad"` con la aprobación de jaras97 (lleva 1.2 y 1.3; pasos de prod del worker de 1.2); luego `/clear` y `/gsd:discuss-phase 1.4`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
@@ -96,20 +98,20 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 01.3 (pendientes-vencimientos-multa-y-calidad) — CERRADA EN DEV, ESPERA GSD-VERIFIER
+Phase: 1.4 (equivalencias de repartidor, cargos y liquidación) — POR DISCUTIR; 1.3 verificada (passed)
 Plan: 10 of 10
-**Current Phase:** 01.3
-**Current Phase Name:** pendientes-vencimientos-multa-y-calidad
-**Current Plan:** 10
+**Current Phase:** 1.4
+**Current Phase Name:** equivalencias de repartidor, cargos y liquidación por paquete entregado
+**Current Plan:** Not started
 **Total Plans in Phase:** 10
-**Status:** Phase 01.3 cerrada en dev; espera gsd-verifier y promover-prod
+**Status:** Ready to plan
 **Last Activity:** 2026-12-06
-**Last Activity Description:** Plan 01.3-10: cuadre del mes en dev y ciclo 2 de cierre
+**Last Activity Description:** Phase 01.3 complete, transitioned to Phase 1.4
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
 **Last session:** 2026-12-06T04:00:00.000Z
-**Stopped at:** Fase 1.3 cerrada en dev; espera gsd-verifier
+**Stopped at:** Fase 1.3 cerrada en dev y verificada; espera `just promover-prod` (1.2 + 1.3)
 **Resume File:** .planning/phases/01.3-pendientes-vencimientos-multa-y-calidad/verificacion.md
