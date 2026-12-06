@@ -29,7 +29,7 @@ from app.modules.conectores.imile.normalizacion import hora_bogota_a_utc
 from app.modules.envios.estados import MARCA_SIN_LLEGADA
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
-from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
+from tests.conectores.imile.conftest import fixture_bytes, hacer_libro, importar_bytes
 from tests.envios.conftest import crear_contrato, crear_cuenta, fijar_contexto
 
 COORDINADOR = Principal(
@@ -270,8 +270,7 @@ CONTEOS = (
 
 
 def _importar(s: Session, cuenta: uuid.UUID, datos: bytes) -> ImportacionOut:
-    imp = _crear(s, cuenta, datos).importacion
-    return servicio.procesar_importacion(s, imp.id)
+    return importar_bytes(s, cuenta, datos)
 
 
 def _conteos(imp: ImportacionOut) -> dict[str, int]:

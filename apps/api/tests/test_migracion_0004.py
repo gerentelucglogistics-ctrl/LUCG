@@ -120,7 +120,7 @@ def test_default_de_reglas_trae_las_claves_nuevas(conexion: Connection) -> None:
         text("insert into app.contratos (cuenta_id, vigente_desde) values (:c, :d) returning reglas"),
         {"c": cuenta, "d": date(2026, 12, 1)},
     ).scalar_one()
-    # Migraciones posteriores agregan claves (0007: flete_por_envio, controles_calidad); las de 0004 siguen iguales.
+    # Migraciones posteriores agregan claves (0007: flete_por_envio, controles_calidad); estas no cambian.
     assert {clave: reglas[clave] for clave in CLAVES_REGLAS} == CLAVES_REGLAS
 
 

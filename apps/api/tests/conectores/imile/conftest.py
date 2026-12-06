@@ -1,24 +1,22 @@
-"""Fixtures del conector IMILE.
+"""Funciones auxiliares del conector IMILE.
 
-`sesion_lucg`, `engine_lucg` y `clave_servicio` se heredan de tests/conftest.py. Las pruebas con `sesion_lucg`
-terminan en rollback; las que confirman de verdad (worker, CLI, API real) usan cuentas y guías únicas porque
-`app.eventos` no admite DELETE y lo confirmado se queda en la base local.
+Las fixtures (`sesion_lucg`, `engine_lucg`, `clave_servicio`, `engine_admin`, `cuenta_imile`,
+`cuenta_confirmada` y `storage_falso`) viven en tests/conftest.py para que tests/envios y tests/conectores las
+vean sin importar fixtures entre carpetas. Aquí solo hay funciones normales, que sí se importan. Las pruebas
+con `sesion_lucg` terminan en rollback; las que confirman de verdad (worker, CLI, API real) usan cuentas y
+guías únicas porque `app.eventos` no admite DELETE y lo confirmado se queda en la base local.
 """
 
-import os
 import uuid
-from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-import httpx
-import pytest
 from openpyxl import Workbook
-from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
-from tests.envios.conftest import crear_contrato, crear_cuenta
+from app.modules.conectores.imile import servicio
+from app.modules.conectores.imile.esquemas import ImportacionOut
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "imile"
 
@@ -42,57 +40,23 @@ def hacer_libro(cabecera: list[str], filas: list[list[Any]]) -> bytes:
     return salida.getvalue()
 
 
-@pytest.fixture
-def cuenta_imile(sesion_lucg: Session) -> uuid.UUID:
-    """Cuenta ALIADO nueva con contrato vigente (plazo de 2 días con corte a fin de día)."""
-    cuenta = crear_cuenta(sesion_lucg, f"IMILE prueba {uuid.uuid4().hex[:8]}")
-    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 2, "plazo_corte": "fin_de_dia"})
-    return cuenta
+def importar_bytes(s: Session, cuenta: uuid.UUID, datos: bytes) -> ImportacionOut:
+    """Crea la importación (origen CLI, sin principal ni clave) y la procesa en la misma sesión.
+
+    Requiere la fixture `storage_falso` activa: el original se sube a Storage antes de procesar.
+    """
+    imp = servicio.crear_importacion(
+        s,
+        cuenta_id=cuenta,
+        datos=datos,
+        nombre_archivo="archivo.xlsx",
+        origen="CLI",
+        principal=None,
+        clave=None,
+    ).importacion
+    return servicio.procesar_importacion(s, imp.id)
 
 
-@pytest.fixture(scope="module")
-def engine_admin() -> Iterator[Engine]:
-    engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def cuenta_confirmada(engine_admin: Engine) -> uuid.UUID:
-    """Cuenta ALIADO con contrato vigente, confirmada de verdad (el worker y el CLI abren otra conexión)."""
-    with Session(engine_admin) as s:
-        cuenta = crear_cuenta(s, f"IMILE confirmada {uuid.uuid4().hex[:8]}")
-        crear_contrato(s, cuenta, {"plazo_dias": 2, "plazo_corte": "fin_de_dia"})
-        s.commit()
-    return cuenta
-
-
-PREFIJO_STORAGE = "/storage/v1/object/importaciones/"
-
-
-@pytest.fixture
-def storage_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
-    """Storage en memoria: los POST guardan el archivo por ruta y los GET lo devuelven (o 400 not_found)."""
-    from app.core.config import get_settings
-    from app.modules.conectores.imile import storage
-
-    objetos: dict[str, bytes] = {}
-
-    def responder(r: httpx.Request) -> httpx.Response:
-        ruta = r.url.path.removeprefix(PREFIJO_STORAGE)
-        if r.method == "POST":
-            # Cuerpo multipart: basta con extraer el contenido del único campo `file`.
-            cuerpo = r.read()
-            frontera = r.headers["content-type"].split("boundary=")[1].encode()
-            parte = cuerpo.split(b"--" + frontera)[1]
-            objetos[ruta] = parte.split(b"\r\n\r\n", 1)[1].removesuffix(b"\r\n")
-            return httpx.Response(200, json={"Key": f"importaciones/{ruta}"})
-        if ruta in objetos:
-            return httpx.Response(200, content=objetos[ruta])
-        return httpx.Response(400, json={"statusCode": "404", "error": "not_found"})
-
-    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "clave-falsa-de-prueba")
-    get_settings.cache_clear()
-    monkeypatch.setattr(storage, "_cliente", httpx.Client(transport=httpx.MockTransport(responder)))
-    yield objetos
-    get_settings.cache_clear()
+def importar_fixture(s: Session, cuenta: uuid.UUID, nombre: str) -> ImportacionOut:
+    """Importa una fixture anonimizada de tests/fixtures/imile (requiere `storage_falso`)."""
+    return importar_bytes(s, cuenta, fixture_bytes(nombre))
