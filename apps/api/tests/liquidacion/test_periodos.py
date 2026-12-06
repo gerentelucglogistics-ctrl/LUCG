@@ -204,6 +204,15 @@ def test_cerrar_anterior_abierto(sesion_lucg: Session) -> None:
         cerrar_periodo(sesion_lucg, "2026-11", actor_id=ACTOR, ahora=AHORA)
 
 
+def test_cerrar_con_mes_anterior_sin_fila_pero_con_entregas(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+    """2026-10 tiene entregas pero ningún cargo (todo PENDIENTE), así que no tiene fila: sigue abierto."""
+    assert sesion_lucg.execute(text("select count(*) from app.periodos_liquidacion")).scalar_one() == 0
+    with pytest.raises(PeriodoAnteriorAbierto):
+        cerrar_periodo(sesion_lucg, "2026-11", actor_id=ACTOR, ahora=AHORA)
+    cerrar_periodo(sesion_lucg, "2026-10", actor_id=ACTOR, ahora=AHORA)
+    assert cerrar_periodo(sesion_lucg, "2026-11", actor_id=ACTOR, ahora=AHORA).estado == "CERRADO"
+
+
 def _auditorias(s: Session, periodo: str) -> list[Any]:
     return list(
         s.execute(

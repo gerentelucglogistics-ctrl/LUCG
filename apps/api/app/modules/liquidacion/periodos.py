@@ -29,6 +29,7 @@ from app.modules.liquidacion.cargos_servicio import (
     EntregaClasificada,
     asegurar_periodo,
     clasificar_entregas,
+    periodos_cerrados,
 )
 from app.modules.liquidacion.errores import (
     IntegridadPeriodo,
@@ -363,6 +364,16 @@ def _cuentas_del_periodo(s: Session, periodo: str) -> list[uuid.UUID]:
     return sorted(cuentas, key=lambda c: c.int)
 
 
+def _anterior_abierto(s: Session, periodo: str) -> bool:
+    """Un mes anterior sigue abierto si tiene fila ABIERTO o si tiene entregas IMILE y ninguna fila: un mes
+    con solo entregas pendientes o sin tarifa no tiene fila (nace con el primer cargo) y también se cierra
+    en orden (ADR-016 § Enmienda)."""
+    if s.execute(_ANTERIOR_ABIERTO, {"p": periodo}).first() is not None:
+        return True
+    cerrados = periodos_cerrados(s)
+    return any(p < periodo and p not in cerrados for p in periodos_con_entregas_imile(s))
+
+
 def _json_de(r: ResumenLiquidacionOut) -> Any:
     return r.model_dump(mode="json")
 
@@ -379,7 +390,7 @@ def cerrar_periodo(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: date
         return _periodo_out(fila)
     if calculo.periodo_de(calculo.fecha_bogota(ahora)) <= periodo:
         raise PeriodoNoTerminado()
-    if s.execute(_ANTERIOR_ABIERTO, {"p": periodo}).first() is not None:
+    if _anterior_abierto(s, periodo):
         raise PeriodoAnteriorAbierto()
     asegurar_periodo(s, periodo)
     partes = _parciales(s, periodo, _cuentas_del_periodo(s, periodo))

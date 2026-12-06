@@ -75,3 +75,6 @@
   - Un segundo cargo activo del mismo envío (datos previos a esta enmienda) cuenta como inconsistente.
   - El reverso de una reasignación o de una corrección de tarifa regenera solo si el generador también lo haría
     hoy: entrega sin conflicto, última de su envío y envío en ENTREGADO. Si no, queda solo el reverso.
+- **Cierre en orden también sin fila** (precisa el punto 6). Un mes anterior con entregas IMILE y sin fila en
+  `app.periodos_liquidacion` (solo pendientes, no liquidables o sin tarifa: la fila nace con el primer cargo)
+  cuenta como abierto: hay que cerrarlo antes que los siguientes.
