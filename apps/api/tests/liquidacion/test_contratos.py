@@ -24,6 +24,7 @@ ESPERADOS = {
     "RepartidorInactivo": (409, "REPARTIDOR_INACTIVO"),
     "RepartidorDuplicado": (409, "REPARTIDOR_DUPLICADO"),
     "TarifaSolapada": (409, "TARIFA_SOLAPADA"),
+    "TarifaVigenciaInvalida": (422, "TARIFA_VIGENCIA_INVALIDA"),
     "TarifaAfectaCargos": (409, "TARIFA_AFECTA_CARGOS"),
     "MotivoObligatorio": (422, "MOTIVO_OBLIGATORIO"),
     "PeriodoCerrado": (409, "PERIODO_CERRADO"),

@@ -116,3 +116,12 @@ class ActorSinPermiso(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("ACTOR_SIN_PERMISO", "El actor no tiene permiso para esta acción", status=403)
+
+
+class TarifaVigenciaInvalida(ErrorDominio):
+    """La vigencia de la tarifa termina antes de empezar. 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "TARIFA_VIGENCIA_INVALIDA", "La tarifa no puede terminar antes de empezar", status=422
+        )
