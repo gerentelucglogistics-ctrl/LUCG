@@ -359,7 +359,7 @@ Plans:
 - [x] 01.4-04-PLAN.md — (ola 3) contratos del módulo, generación idempotente de cargos y equivalencias pendientes, cuadre con las fixtures
 - [x] 01.4-05-PLAN.md — (ola 4) equivalencias (confirmar, no liquidable, reasignar con reversos) y repartidores y tarifas con auditoría
 - [x] 01.4-06-PLAN.md — (ola 5) periodos: resumen, cierre con huella, tardía y concurrencia; exportable .xlsx y .csv
-- [ ] 01.4-07-PLAN.md — (ola 6) job de cargos encadenado tras la importación, periódico reconciliar_cargos, CLI de importación y regla 4 de la skill
+- [x] 01.4-07-PLAN.md — (ola 6) job de cargos encadenado tras la importación, periódico reconciliar_cargos, CLI de importación y regla 4 de la skill
 - [ ] 01.4-08-PLAN.md — (ola 7) API de equivalencias, repartidores y liquidación
 - [ ] 01.4-09-PLAN.md — (ola 8) CLI de carga desde CSV privado, generar y cerrar periodo, recetas just
 - [ ] 01.4-10-PLAN.md — (ola 9) cliente regenerado, e2e liquidacion-api de solo lectura y glosario
