@@ -7,17 +7,25 @@ y no rangos de antigüedad.
 
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
+from decimal import Decimal
+from io import BytesIO
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy.orm import Session
 
-from tests.conectores.imile.conftest import importar_fixture
+from app.modules.envios import exportacion
+from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut, VencimientoOut
+from app.modules.envios.plazos import BOGOTA
+from tests.conectores.imile.conftest import FIXTURES, hacer_libro, importar_bytes, importar_fixture
 from tests.envios.conftest import crear_contrato, crear_cuenta
 
 BASE = "/api/v1/seguimiento"
+XLSX = f"{BASE}/vencimientos.xlsx"
 PROBLEMA = "application/problem+json"
 RUTAS = ("/resumen", "/pendientes", "/vencimientos")
 PLAZO = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
@@ -229,3 +237,217 @@ def test_origen_novedad_presente_y_null(
     _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
     items = _get(api_lectura, "/vencimientos", cuenta_imile, cabeceras_lectura(), limite=500).json()["items"]
     assert items and all("origen_novedad" in v and v["origen_novedad"] is None for v in items)
+
+
+# --- exportación .xlsx (D-06, D-15) ------------------------------------------------------------------
+
+FILA_CABECERA = 3  # fila 1: aviso; fila 2: multa; fila 3: cabecera; datos desde la 4
+
+
+def _hoja(contenido: bytes) -> Worksheet:
+    hoja = load_workbook(BytesIO(contenido)).active
+    assert isinstance(hoja, Worksheet)
+    return hoja
+
+
+def _datos(hoja: Worksheet) -> list[tuple[Any, ...]]:
+    return list(hoja.iter_rows(min_row=FILA_CABECERA + 1, values_only=True))
+
+
+def _bogota(iso: str | None) -> datetime | None:
+    if iso is None:
+        return None
+    return datetime.fromisoformat(iso).astimezone(BOGOTA).replace(tzinfo=None)
+
+
+def test_xlsx_fixtures(
+    api_lectura: TestClient,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+) -> None:
+    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
+    hoy = datetime.now(UTC).astimezone(BOGOTA).date().isoformat()
+    r = api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_imile)}, headers=cabeceras_lectura())
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == exportacion.MIME_XLSX
+    assert r.headers["content-disposition"] == f'attachment; filename="vencimientos-{hoy}.xlsx"'
+    hoja = _hoja(r.content)
+    assert hoja.title == "vencimientos"
+    aviso = [c.value for c in hoja[1]]
+    assert aviso[0] == "Calculado en (hora de Bogotá)" and isinstance(aviso[1], datetime)
+    assert aviso[2] == "Última entrega importada (hora de Bogotá)" and isinstance(aviso[3], datetime)
+    assert aviso[4] == "Última importación de entregas (hora de Bogotá)" and isinstance(aviso[5], datetime)
+    multa = [c.value for c in hoja[2]][:6]
+    assert multa == ["Multa estimada", "POR_CONFIRMAR", "Tipo", None, "Total", "por confirmar: gerencia"]
+    assert tuple(c.value for c in hoja[FILA_CABECERA]) == exportacion.CABECERA
+    datos = _datos(hoja)
+    assert len(datos) == 219
+    assert {f[2] for f in datos} == {"VENCIDO", "TARDE"}
+    assert {f[8] for f in datos} == {"por confirmar: gerencia"}  # D-06: siguen listados todos
+    assert {f[9] for f in datos} == {None}  # origen de novedad (D-10)
+
+    tarde = api_lectura.get(
+        XLSX, params={"cuenta_id": str(cuenta_imile), "tipo": "TARDE"}, headers=cabeceras_lectura()
+    )
+    assert len(_datos(_hoja(tarde.content))) == 13
+
+
+def test_xlsx_horas_bogota_sin_zona(
+    api_lectura: TestClient,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+) -> None:
+    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
+    h = cabeceras_lectura()
+    json = _get(api_lectura, "/vencimientos", cuenta_imile, h, limite=500).json()
+    por_guia = {v["guia_lucg"]: v for v in json["items"]}
+    hoja = _hoja(api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_imile)}, headers=h).content)
+    assert hoja.cell(1, 4).value == _bogota(json["ultima_entrega_importada"])
+    datos = _datos(hoja)
+    assert len(datos) == len(por_guia)
+    for f in datos:
+        v = por_guia[f[1]]
+        assert (f[0], f[2]) == (v["guia"], v["tipo"])
+        assert (f[3], f[4], f[5]) == (
+            _bogota(v["llegada"]),
+            _bogota(v["fecha_limite"]),
+            _bogota(v["entregado_en"]),
+        )
+        assert all(x is None or (isinstance(x, datetime) and x.tzinfo is None) for x in f[3:6])
+        assert (f[6], f[7], f[10]) == (v["retraso_horas"], v["dias_retraso"], v["municipio_codigo"])
+    # La fecha límite de las fixtures es 2026-11-03 23:59 en Bogotá (no la hora UTC).
+    assert {f[4] for f in datos} == {datetime(2026, 11, 3, 23, 59)}
+
+
+def test_xlsx_formulas_se_guardan_como_texto(
+    api_lectura: TestClient,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+) -> None:
+    hoja_llegada = load_workbook(FIXTURES / "llegada.xlsx").active
+    assert hoja_llegada is not None
+    filas = [list(f) for f in hoja_llegada.iter_rows(values_only=True)]
+    cabecera, fila = [str(c) for c in filas[0]], filas[1]
+    fila[cabecera.index("Waybill Number")] = "=1+2"
+    # hacer_libro guardaría «=1+2» como fórmula (y la importación, con data_only, leería None): se fija texto.
+    libro = load_workbook(BytesIO(hacer_libro(cabecera, [fila])))
+    hoja_libro = libro.active
+    assert hoja_libro is not None
+    hoja_libro.cell(2, cabecera.index("Waybill Number") + 1).data_type = "s"
+    salida = BytesIO()
+    libro.save(salida)
+    imp = importar_bytes(sesion_lucg, cuenta_imile, salida.getvalue())
+    assert (imp.conteos.creadas, imp.conteos.errores) == (1, 0), imp.conteos
+
+    r = api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_imile)}, headers=cabeceras_lectura())
+    hoja = _hoja(r.content)
+    celdas = [c for fila_xlsx in hoja.iter_rows() for c in fila_xlsx]
+    assert not [c.coordinate for c in celdas if c.data_type == "f"]
+    guia = [c for c in celdas if c.value == "=1+2"]
+    assert len(guia) == 1 and guia[0].data_type == "s"
+
+
+def test_xlsx_formulas_prefijos_y_multa_calculada() -> None:
+    ahora = datetime(2026, 11, 5, 17, 0, tzinfo=UTC)
+    base = {
+        "envio_id": uuid.uuid4(),
+        "tipo": "VENCIDO",
+        "llegada": None,
+        "fecha_limite": datetime(2026, 11, 4, 4, 59, tzinfo=UTC),
+        "entregado_en": None,
+        "retraso_horas": 36.02,
+        "dias_retraso": 2,
+        "multa_estado": "CALCULADA",
+        "multa_monto": Decimal("2000.00"),
+        "origen_novedad": None,
+        "marcas": [],
+    }
+    filas = [
+        VencimientoOut(**base, guia=f"{p}GUIA", guia_lucg=f"L{p}", municipio_codigo=f"{p}05837")
+        for p in ("=", "+", "-", "@")
+    ]
+    multa = MultaOut(estado="CALCULADA", tipo="FIJO_POR_DIA", total=Decimal("8000.00"), leyenda=None)
+    aviso = AvisoDatosOut(calculado_en=ahora, ultima_entrega_importada=None, ultima_importacion_entregas=None)
+    hoja = _hoja(exportacion.vencimientos_xlsx(filas, multa, aviso))
+    celdas = [c for fila in hoja.iter_rows() for c in fila]
+    assert not [c for c in celdas if c.data_type == "f"]
+    multa_fila = [c.value for c in hoja[2]][:6]
+    assert multa_fila == ["Multa estimada", "CALCULADA", "Tipo", "FIJO_POR_DIA", "Total", 8000]
+    datos = _datos(hoja)
+    assert [f[0] for f in datos] == ["=GUIA", "+GUIA", "-GUIA", "@GUIA"]
+    assert [f[10] for f in datos] == ["=05837", "+05837", "-05837", "@05837"]
+    assert {f[8] for f in datos} == {2000}
+    assert datos[0][4] == datetime(2026, 11, 3, 23, 59)
+    assert hoja.cell(1, 2).value == datetime(2026, 11, 5, 12, 0)
+    assert (hoja.cell(1, 4).value, hoja.cell(1, 6).value) == (None, None)
+
+
+def test_xlsx_privacidad(
+    api_lectura: TestClient,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+) -> None:
+    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx", "entregas_dia.xlsx")
+    hoja = _hoja(
+        api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_imile)}, headers=cabeceras_lectura()).content
+    )
+    textos = {str(c.value) for fila in hoja.iter_rows() for c in fila if c.value is not None}
+    cabeceras = " ".join(str(c.value).lower() for c in hoja[FILA_CABECERA])
+    for prohibida in ("coordenad", "firmante", "consignatario", "receptor", "repartidor", "nombre"):
+        assert prohibida not in cabeceras
+    assert "DA" not in cabeceras.upper().split()
+    # Ningún valor personal de la fixture de entregas aparece en el libro.
+    entregas = load_workbook(FIXTURES / "entregas_dia.xlsx").active
+    assert entregas is not None
+    filas = list(entregas.iter_rows(values_only=True))
+    cab = [str(c) for c in filas[0]]
+    columnas = ("DA", "Consignee", "Signer Name", "Feedback coordinates", "POD Shoot Coordinate")
+    personales = {str(f[cab.index(col)]) for f in filas[1:] for col in columnas if f[cab.index(col)]}
+    assert personales and not personales & textos
+
+
+def test_xlsx_tope_de_filas_422(
+    api_lectura: TestClient,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _importar(sesion_lucg, cuenta_imile, "llegada.xlsx")
+    monkeypatch.setattr(exportacion, "MAX_FILAS_XLSX", 5)
+    r = api_lectura.get(XLSX, params={"cuenta_id": str(cuenta_imile)}, headers=cabeceras_lectura())
+    _problema(r, 422, "EXPORTACION_DEMASIADO_GRANDE")
+    assert r.json()["detail"] == "La exportación tiene demasiadas filas: filtre por fechas o por tipo"
+
+
+def test_xlsx_permisos(
+    api_lectura: TestClient, cabeceras_lectura: Cabeceras, cuenta_imile: uuid.UUID
+) -> None:
+    params = {"cuenta_id": str(cuenta_imile)}
+    de_cuenta = cabeceras_lectura(["coordinador"], org_tipo="cuenta", org_id=cuenta_imile)
+    assert api_lectura.get(XLSX, params=params, headers=de_cuenta).status_code == 403
+    assert api_lectura.get(XLSX, params=params).status_code == 401
+    sin_datos = api_lectura.get(XLSX, params=params, headers=cabeceras_lectura(["superadministrador"]))
+    assert sin_datos.status_code == 200 and _datos(_hoja(sin_datos.content)) == []
+    assert (
+        api_lectura.get(XLSX, params={**params, "tipo": "OTRO"}, headers=cabeceras_lectura()).status_code
+        == 422
+    )
+
+
+def test_openapi_documenta_xlsx() -> None:
+    from app.main import app
+
+    ruta = app.openapi()["paths"]["/api/v1/seguimiento/vencimientos.xlsx"]["get"]
+    assert exportacion.MIME_XLSX in ruta["responses"]["200"]["content"]
+    nombres = {p["name"] for p in ruta["parameters"]} - {"authorization"}
+    assert nombres == {"cuenta_id", "tipo", "fecha_desde", "fecha_hasta"}
