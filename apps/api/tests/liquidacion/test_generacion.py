@@ -15,11 +15,12 @@ import sentry_sdk
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.db import fijar_contexto as fijar_contexto_db
 from app.modules.conectores.imile.normalizacion import normalizar_texto
 from app.modules.envios.consulta import entregas_para_cargos, entregas_por_da, guias_aliado
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from app.modules.liquidacion import calculo
+from app.modules.liquidacion import calculo, cargos_servicio
 from app.modules.liquidacion.cargos_servicio import (
     clasificar_entregas,
     cuentas_por_reconciliar,
@@ -474,3 +475,31 @@ def test_reasignar_no_regenera_un_envio_fuera_de_entregado_y_la_nueva_entrega_pa
     fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
     assert _activos_del_envio(sesion_lucg, primera.envio_id) == 1
     assert clasificar_entregas(sesion_lucg, cuenta).inconsistentes == 0
+
+
+def test_cada_lote_relee_las_entregas(
+    sesion_lucg: Session, cuenta: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Entre lotes se sueltan los bloqueos: una corrección hecha entonces se ve en el lote siguiente."""
+    a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
+    crear_tarifa(sesion_lucg, a, T1, DESDE)
+    confirmar_da(sesion_lucg, cuenta, da(1), a)
+    objetivo = [e for e in entregas_para_cargos(sesion_lucg, cuenta) if e.da_normalizado == da(1)][-1]
+    original = cargos_servicio.crear_cargo
+    corregido: list[bool] = []
+
+    def crear_y_corregir_una_vez(s: Session, *args: Any) -> uuid.UUID:
+        cargo = original(s, *args)
+        if not corregido:
+            corregido.append(True)
+            _sacar_de_entregado(s, objetivo.envio_id)  # otra petición, entre este lote y el siguiente
+            fijar_contexto_db(s, None)
+        return cargo
+
+    monkeypatch.setattr(cargos_servicio, "crear_cargo", crear_y_corregir_una_vez)
+    r = generar_cargos_cuenta(sesion_lucg, cuenta, lote=1)
+    assert r.generados == 14
+    existe = sesion_lucg.execute(
+        text("select count(*) from app.cargos where evento_entrega_id = :e"), {"e": objetivo.evento_id}
+    ).scalar_one()
+    assert existe == 0

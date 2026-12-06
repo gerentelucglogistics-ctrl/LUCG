@@ -482,7 +482,10 @@ def generar_cargos_cuenta(s: Session, cuenta_id: uuid.UUID, *, lote: int = 200) 
     s.commit()
     generados = 0
     while True:
+        # Todo se relee en cada lote, bajo sus bloqueos: entre lotes se suelta la cuenta y otra petición pudo
+        # corregir un envío, reasignar un DA o cambiar una tarifa.
         cerrados = _preparar_lote(s, cuenta_id)
+        entregas = entregas_para_cargos(s, cuenta_id)
         equivalencias, activos, tarifas = _estado_de_cuenta(s, cuenta_id)
         por_generar = [
             (c, t)
@@ -497,6 +500,7 @@ def generar_cargos_cuenta(s: Session, cuenta_id: uuid.UUID, *, lote: int = 200) 
         if len(por_generar) <= lote:
             break
     _preparar_lote(s, cuenta_id)
+    entregas = entregas_para_cargos(s, cuenta_id)
     equivalencias, activos, tarifas = _estado_de_cuenta(s, cuenta_id)
     clases = [c.clase for c, _ in _clasificar(entregas, equivalencias, activos, tarifas)]
     inconsistentes = _inconsistentes(entregas, equivalencias, activos, tarifas)
