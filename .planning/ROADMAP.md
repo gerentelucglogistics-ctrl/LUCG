@@ -313,7 +313,7 @@ Plans:
   1. Con las fixtures (llegada, entregas del día y del mes) y un «ahora» congelado en 2026-11-05 12:00 de Bogotá, el resumen da conteos exactos: 206 pendientes (todos en el rango 3–5), 206 vencidos, 13 entregados tarde y 503 sin plazo, con la hora de la última entrega importada; reimportar no cambia nada (R24, D-01..D-05, D-17).
   2. La multa estimada se calcula para FIJO_POR_ENVIO, FIJO_POR_DIA (día iniciado: un minuto tarde = 1 día) y PORCENTAJE_FLETE sobre vencidos (hasta ahora) y tarde (hasta la entrega); con `multa.tipo`, `multa.valor` o `flete_por_envio` en null el monto sale null con «por confirmar: gerencia» y los vencidos se siguen listando (R24, D-06..D-09).
   3. Cada uno de los 8 controles tiene un caso que lo dispara y otro que no; cambiar un umbral en `contratos.reglas.controles_calidad` y recalcular cambia los hallazgos de `app.hallazgos_calidad` sin tocar `app.eventos` ni `envios.marcas`; el recalculo se encadena tras cada importación, lo reconcilia un periódico por huella y se corre a mano por CLI (R25, D-11..D-14).
-  4. `GET /api/v1/seguimiento/{resumen,pendientes,vencimientos,vencimientos.xlsx}` y `GET /api/v1/calidad/hallazgos` responden en dev a un coordinador (e2e-dev `seguimiento-api`), 403 a un usuario de cuenta y 401 sin token; `packages/api-client` queda regenerado (D-15, D-16).
+  4. `GET /api/v1/seguimiento/{resumen,pendientes,vencimientos,vencimientos.xlsx}` y `GET /api/v1/calidad/hallazgos` responden 200 a un coordinador y 401 sin token en dev (e2e-dev `seguimiento-api`), y las pruebas de API locales cubren el 403 a un usuario de cuenta o sin rol; `packages/api-client` queda regenerado (D-15, D-16).
   5. El resumen sobre el mes cargado en la cuenta IMILE de dev cuadra con un SQL independiente y los conteos (pendientes por rango, vencidos, tarde, sin plazo, hallazgos por control) quedan en `verificacion.md` (D-17).
 
   Compuerta del hito H1 (se cierra en 1.5): un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
@@ -326,9 +326,9 @@ Plans:
 - [ ] 01.3-02-PLAN.md — (ola 1) capa pura de rangos, vencimiento, días iniciados y multa (hypothesis)
 - [ ] 01.3-03-PLAN.md — (ola 1) capa pura de los 8 controles de calidad, umbrales efectivos y huella (hypothesis)
 - [ ] 01.3-04-PLAN.md — (ola 2) consultas de seguimiento: hechos por envío, resumen, pendientes y vencimientos con «ahora» inyectado
-- [ ] 01.3-05-PLAN.md — (ola 2) recalculo de hallazgos por (cuenta, día), lista de hallazgos y CLI de recalculo
+- [ ] 01.3-05-PLAN.md — (ola 2) lecturas tipadas de entregas en envios.consulta (ADR-006), recalculo de hallazgos por (cuenta, día) y lista de hallazgos
 - [ ] 01.3-06-PLAN.md — (ola 3) endpoints de seguimiento y de hallazgos, exportación .xlsx de vencimientos
-- [ ] 01.3-07-PLAN.md — (ola 3) recalculo encadenado tras la importación (worker y CLI), periódico revisar_calidad y ADR-015
+- [ ] 01.3-07-PLAN.md — (ola 3) CLI de recalculo, recalculo encadenado tras la importación (worker y CLI), periódico revisar_calidad y ADR-015
 - [ ] 01.3-08-PLAN.md — (ola 4) cliente regenerado, e2e seguimiento-api y glosario
 - [ ] 01.3-09-PLAN.md — (ola 5) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
 - [ ] 01.3-10-PLAN.md — (ola 6) cuadre del mes en dev contra SQL independiente, verificacion.md y ciclo 2 de cierre
