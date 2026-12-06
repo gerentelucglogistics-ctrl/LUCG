@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Annotated, Any
 
 import httpx
 import jwt
@@ -179,3 +179,49 @@ def clave_servicio(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     get_settings.cache_clear()
     yield clave
     get_settings.cache_clear()
+
+
+# Lectura por HTTP (plan 01.3-06: /seguimiento y /calidad) ----------------------------------------
+
+
+@pytest.fixture
+def api_lectura(
+    client: TestClient, sesion_lucg: Session, jwks_falso: Callable[..., None]
+) -> Iterator[TestClient]:
+    """Cliente con JWKS falso cuyos endpoints usan `sesion_lucg` con el contexto de RLS del token."""
+    from fastapi import Depends
+
+    from app.core.auth import Principal, principal_actual
+    from app.core.db import sesion_dep
+    from app.main import app
+    from tests.envios.conftest import fijar_contexto
+
+    jwks_falso()
+
+    def _sesion(p: Annotated[Principal, Depends(principal_actual)]) -> Iterator[Session]:
+        fijar_contexto(sesion_lucg, p.org_tipo, uuid.UUID(p.org_id) if p.org_id else None, p.roles)
+        try:
+            yield sesion_lucg
+        finally:
+            fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+
+    app.dependency_overrides[sesion_dep] = _sesion
+    try:
+        yield client
+    finally:
+        app.dependency_overrides.pop(sesion_dep, None)
+
+
+@pytest.fixture
+def cabeceras_lectura(emitir_token: Callable[..., str]) -> Callable[..., dict[str, str]]:
+    """Fábrica de cabeceras con solo `Authorization` (roles por defecto: coordinador)."""
+
+    def _cabeceras(
+        roles: list[str] | None = None, org_tipo: str = "lucg", org_id: uuid.UUID | None = None
+    ) -> dict[str, str]:
+        meta: dict[str, Any] = {"org_tipo": org_tipo, "roles": roles or ["coordinador"]}
+        if org_id is not None:
+            meta["org_id"] = str(org_id)
+        return {"Authorization": f"Bearer {emitir_token(app_metadata=meta)}"}
+
+    return _cabeceras
