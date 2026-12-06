@@ -12,7 +12,7 @@ Las rutas son síncronas: FastAPI las corre en su hilo de trabajo, igual que `en
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Response
 from sqlalchemy.orm import Session
@@ -22,6 +22,7 @@ from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.paginacion import Limite, Posicion
 from app.jobs import worker
 from app.modules.liquidacion import equivalencias, exportacion, periodos, repartidores
+from app.modules.liquidacion.calculo import FORMATO_PERIODO
 from app.modules.liquidacion.cargos_servicio import cuentas_por_reconciliar
 from app.modules.liquidacion.esquemas import (
     ConfirmarEquivalenciaIn,
@@ -45,7 +46,7 @@ from app.modules.liquidacion.esquemas import (
 _coordinador = requiere_rol("coordinador")
 PrincipalDep = Annotated[Principal, Depends(_coordinador)]
 
-Periodo = Annotated[str, Path(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+Periodo = Annotated[str, Path(pattern=FORMATO_PERIODO.pattern)]
 
 
 def _ahora() -> datetime:
@@ -192,7 +193,9 @@ def cargos_periodo(
     )
 
 
-def _estado_exportable(s: Session, periodo: str, ahora: datetime) -> tuple[str, str | None, str]:
+def _estado_exportable(
+    s: Session, periodo: str, ahora: datetime
+) -> tuple[Literal["BORRADOR", "CERRADO"], str | None, str]:
     """(estado del archivo, huella, sufijo del nombre): BORRADOR si el periodo sigue abierto."""
     r = periodos.resumen(s, periodo, ahora=ahora)
     if r.estado == "CERRADO":
@@ -220,7 +223,7 @@ def exportable_xlsx(periodo: Periodo, s: SesionDep) -> Response:
     datos = exportacion.exportable_xlsx(
         filas,
         periodo=periodo,
-        estado="CERRADO" if estado == "CERRADO" else "BORRADOR",
+        estado=estado,
         huella=huella,
         generado_en=ahora,
     )

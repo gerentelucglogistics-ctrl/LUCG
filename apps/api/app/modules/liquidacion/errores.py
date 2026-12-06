@@ -83,6 +83,13 @@ class MotivoObligatorio(ErrorDominio):
         super().__init__("MOTIVO_OBLIGATORIO", "El motivo es obligatorio", status=422)
 
 
+class PeriodoInvalido(ErrorDominio):
+    """El periodo no tiene formato AAAA-MM. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("PERIODO_INVALIDO", "El periodo debe tener formato AAAA-MM", status=422)
+
+
 class PeriodoCerrado(ErrorDominio):
     """El periodo está cerrado y no admite cambios. 409."""
 

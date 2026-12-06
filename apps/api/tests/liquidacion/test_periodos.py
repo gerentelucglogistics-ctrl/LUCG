@@ -23,7 +23,12 @@ from app.modules.liquidacion.cargos_servicio import (
     clasificar_entregas,
     generar_cargos_cuenta,
 )
-from app.modules.liquidacion.errores import IntegridadPeriodo, PeriodoAnteriorAbierto, PeriodoNoTerminado
+from app.modules.liquidacion.errores import (
+    IntegridadPeriodo,
+    PeriodoAnteriorAbierto,
+    PeriodoInvalido,
+    PeriodoNoTerminado,
+)
 from app.modules.liquidacion.periodos import (
     cerrar_periodo,
     detalle,
@@ -160,7 +165,7 @@ def test_resumen_sin_documento(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
 
 
 def test_resumen_periodo_con_formato_invalido(sesion_lucg: Session) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(PeriodoInvalido):
         resumen(sesion_lucg, "2026-13", ahora=AHORA)
 
 

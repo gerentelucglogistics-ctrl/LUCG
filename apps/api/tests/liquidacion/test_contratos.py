@@ -27,6 +27,7 @@ ESPERADOS = {
     "TarifaVigenciaInvalida": (422, "TARIFA_VIGENCIA_INVALIDA"),
     "TarifaAfectaCargos": (409, "TARIFA_AFECTA_CARGOS"),
     "MotivoObligatorio": (422, "MOTIVO_OBLIGATORIO"),
+    "PeriodoInvalido": (422, "PERIODO_INVALIDO"),
     "PeriodoCerrado": (409, "PERIODO_CERRADO"),
     "PeriodoNoTerminado": (409, "PERIODO_NO_TERMINADO"),
     "PeriodoAnteriorAbierto": (409, "PERIODO_ANTERIOR_ABIERTO"),

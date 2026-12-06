@@ -41,6 +41,7 @@ from app.modules.conectores.imile.normalizacion import normalizar_texto
 from app.modules.envios.consulta import entregas_por_da
 from app.modules.liquidacion.actor import actor_interno
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
+from app.modules.liquidacion.cli_comun import aviso, ejecutar
 from app.modules.liquidacion.equivalencias import confirmar_por_da
 from app.modules.liquidacion.errores import RepartidorDuplicado, TarifaAfectaCargos, TarifaSolapada
 from app.modules.liquidacion.esquemas import RepartidorCambiosIn, RepartidorIn, TarifaIn
@@ -65,10 +66,6 @@ COLUMNAS = (
 )
 _DOCUMENTO = text("select documento from app.repartidores where id = :id")
 Fila = dict[str, str | None]
-
-
-def _aviso(mensaje: str) -> None:
-    sys.stderr.write(f"liquidacion: {mensaje}\n")
 
 
 def dentro_del_repo(ruta: Path) -> bool:
@@ -258,7 +255,7 @@ def _procesar(s: Session, filas: list[Fila], cuenta: uuid.UUID, actor: uuid.UUID
             carga.fila(fila)
         except (_FilaInvalida, ValueError, ArithmeticError, ErrorDominio, IntegrityError) as e:
             carga.conteos["filas_con_error"] += 1
-            _aviso(f"fila {n} inválida ({getattr(e, 'codigo', type(e).__name__)})")
+            aviso(f"fila {n} inválida ({getattr(e, 'codigo', type(e).__name__)})")
     return carga.conteos
 
 
@@ -273,27 +270,23 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     ruta = Path(args.csv)
     if dentro_del_repo(ruta):
-        _aviso("el CSV no puede estar dentro del repositorio: use una carpeta privada")
+        aviso("el CSV no puede estar dentro del repositorio: use una carpeta privada")
         return 1
     filas = _leer(ruta)
     if filas is None:
-        _aviso("no se pudo leer el CSV o falta una columna de la cabecera")
+        aviso("no se pudo leer el CSV o falta una columna de la cabecera")
         return 1
 
-    try:
-        with SessionLocal() as s:
-            fijar_contexto(s, None)
-            actor = actor_interno(s, args.actor)
-            c = _procesar(s, filas, args.cuenta, actor)
-            s.commit()
-            r = generar_cargos_cuenta(s, args.cuenta)
-    except ErrorDominio as e:
-        _aviso(e.codigo)
-        return 1
-    except Exception as e:  # sin traza: el texto de un error de la base trae los parámetros
-        _aviso(f"carga interrumpida ({type(e).__name__})")
-        return 1
+    return ejecutar(lambda: _cargar(filas, args.cuenta, args.actor), interrumpida="carga interrumpida")
 
+
+def _cargar(filas: list[Fila], cuenta: uuid.UUID, actor_id: uuid.UUID) -> int:
+    with SessionLocal() as s:
+        fijar_contexto(s, None)
+        actor = actor_interno(s, actor_id)
+        c = _procesar(s, filas, cuenta, actor)
+        s.commit()
+        r = generar_cargos_cuenta(s, cuenta)
     sys.stdout.write(
         f"liquidacion: repartidores creados={c['repartidores_creados']}"
         f" actualizados={c['repartidores_actualizados']} sin_cambio={c['repartidores_sin_cambio']}"

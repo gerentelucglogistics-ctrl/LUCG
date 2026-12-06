@@ -9,7 +9,6 @@
 """
 
 import json
-import re
 import uuid
 from collections import Counter
 from collections.abc import Sequence
@@ -32,7 +31,12 @@ from app.modules.liquidacion.cargos_servicio import (
     clasificar_entregas,
     contar_inconsistentes,
 )
-from app.modules.liquidacion.errores import IntegridadPeriodo, PeriodoAnteriorAbierto, PeriodoNoTerminado
+from app.modules.liquidacion.errores import (
+    IntegridadPeriodo,
+    PeriodoAnteriorAbierto,
+    PeriodoInvalido,
+    PeriodoNoTerminado,
+)
 from app.modules.liquidacion.esquemas import (
     CargoOut,
     ConteoEntregasOut,
@@ -43,9 +47,9 @@ from app.modules.liquidacion.esquemas import (
     ResumenLiquidacionOut,
 )
 
-_FORMATO_PERIODO = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
-
-_BLOQUEO_CIERRE = text("select pg_advisory_xact_lock(hashtextextended('liquidacion:periodos', 0))")
+_BLOQUEO_CIERRE = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))").bindparams(
+    k=calculo.CLAVE_BLOQUEO_PERIODOS
+)
 _PERIODO = text(
     "select periodo, estado, cerrado_por, cerrado_en, totales, huella from app.periodos_liquidacion"
     " where periodo = :p"
@@ -110,8 +114,8 @@ class FilaExportable:
 
 
 def _validar(periodo: str) -> None:
-    if not _FORMATO_PERIODO.match(periodo):
-        raise ValueError("periodo con formato AAAA-MM")
+    if not calculo.FORMATO_PERIODO.match(periodo):
+        raise PeriodoInvalido()
 
 
 def _periodo_out(f: Any) -> PeriodoOut:

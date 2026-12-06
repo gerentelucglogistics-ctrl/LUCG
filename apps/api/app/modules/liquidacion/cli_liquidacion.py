@@ -15,22 +15,16 @@ solo con el nombre de su tipo, sin traza ni parámetros).
 """
 
 import argparse
-import re
 import sys
 import uuid
 from datetime import UTC, datetime
 
 from app.core.db import SessionLocal, fijar_contexto
-from app.core.errors import ErrorDominio
 from app.modules.liquidacion.actor import actor_interno
+from app.modules.liquidacion.calculo import FORMATO_PERIODO
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
+from app.modules.liquidacion.cli_comun import ejecutar
 from app.modules.liquidacion.periodos import cerrar_periodo
-
-_PERIODO = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
-
-
-def _aviso(mensaje: str) -> None:
-    sys.stderr.write(f"liquidacion: {mensaje}\n")
 
 
 def _ahora() -> datetime:
@@ -39,7 +33,7 @@ def _ahora() -> datetime:
 
 
 def _periodo(valor: str) -> str:
-    if not _PERIODO.match(valor):
+    if not FORMATO_PERIODO.match(valor):
         raise argparse.ArgumentTypeError("periodo con formato AAAA-MM")
     return valor
 
@@ -75,16 +69,12 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit:
         return 1
 
-    try:
+    def orden() -> int:
         linea = _generar(args.cuenta) if args.orden == "generar" else _cerrar(args.periodo, args.actor)
-    except ErrorDominio as e:
-        _aviso(e.codigo)
-        return 1
-    except Exception as e:  # sin traza: el texto de un error de la base trae los parámetros
-        _aviso(f"operación interrumpida ({type(e).__name__})")
-        return 1
-    sys.stdout.write(f"{linea}\n")
-    return 0
+        sys.stdout.write(f"{linea}\n")
+        return 0
+
+    return ejecutar(orden)
 
 
 if __name__ == "__main__":

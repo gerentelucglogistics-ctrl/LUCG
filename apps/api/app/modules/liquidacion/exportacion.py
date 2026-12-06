@@ -16,11 +16,9 @@ from decimal import Decimal
 from typing import Literal
 
 from openpyxl import Workbook
-from openpyxl.cell import Cell, WriteOnlyCell
-from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
 from app.modules.envios.errores import ExportacionDemasiadoGrande
-from app.modules.envios.exportacion import MAX_FILAS_XLSX, MIME_XLSX
+from app.modules.envios.exportacion import MAX_FILAS_XLSX, MIME_XLSX, PREFIJOS_FORMULA, celda_segura
 from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion.periodos import FilaExportable
 
@@ -45,19 +43,6 @@ CABECERA_EXPORTABLE = (
     "valor_bruto",
 )
 MIME_CSV = "text/csv; charset=utf-8"
-_PREFIJOS_FORMULA = ("=", "+", "-", "@")
-
-Celda = str | int | Decimal | datetime | None
-
-
-def _celda(hoja: WriteOnlyWorksheet, valor: object) -> object | Cell:
-    """El valor tal cual, salvo un texto con prefijo de fórmula: celda forzada a texto (copiado de
-    envios/exportacion.py)."""
-    if not (isinstance(valor, str) and valor.startswith(_PREFIJOS_FORMULA)):
-        return valor
-    celda = WriteOnlyCell(hoja, value=valor)
-    celda.data_type = "s"
-    return celda
 
 
 def _verificar_tope(filas: Sequence[FilaExportable]) -> None:
@@ -94,7 +79,7 @@ def exportable_xlsx(
     hoja = libro.create_sheet("liquidacion")
     hoja.append(list(CABECERA_EXPORTABLE))
     for f in filas:
-        hoja.append([_celda(hoja, v) for v in _valores(f)])
+        hoja.append([celda_segura(hoja, v) for v in _valores(f)])
     datos = libro.create_sheet("resumen")
     generado = generado_en.astimezone(BOGOTA).replace(tzinfo=None)
     datos.append(["periodo", periodo])
@@ -111,7 +96,7 @@ def _texto_csv(valor: object) -> str:
     if valor is None:
         return ""
     if isinstance(valor, str):
-        return "'" + valor if valor.startswith(_PREFIJOS_FORMULA) else valor
+        return "'" + valor if valor.startswith(PREFIJOS_FORMULA) else valor
     if isinstance(valor, Decimal):
         return f"{valor:.2f}"
     return valor.isoformat() if isinstance(valor, date) else str(valor)

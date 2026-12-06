@@ -30,7 +30,9 @@ ENTREGADO = "ENTREGADO"
 
 Clase = Literal["CON_CARGO", "NO_ENTREGADO", "PENDIENTE", "NO_LIQUIDABLE", "SIN_TARIFA", "POR_GENERAR"]
 
-_BLOQUEO_PERIODOS = text("select pg_advisory_xact_lock_shared(hashtextextended('liquidacion:periodos', 0))")
+_BLOQUEO_PERIODOS = text("select pg_advisory_xact_lock_shared(hashtextextended(:k, 0))").bindparams(
+    k=calculo.CLAVE_BLOQUEO_PERIODOS
+)
 _BLOQUEO_CARGOS = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))")
 _CERRADOS = text("select periodo from app.periodos_liquidacion where estado = 'CERRADO'")
 _ASEGURAR_PERIODO = text(

@@ -7,6 +7,7 @@ confirma: una persona decide (D-13).
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
@@ -18,6 +19,10 @@ from app.modules.envios.plazos import BOGOTA
 # Constante fija: cambiarla rompe la idempotencia de los cargos ya generados (D-02).
 NAMESPACE_CARGOS = uuid.UUID("179ae4f2-7b08-4121-a125-e76403405e60")
 UMBRAL_SUGERENCIA = 2
+# Periodo de liquidación: mes calendario de Bogotá, AAAA-MM.
+FORMATO_PERIODO = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+# Bloqueo de periodos: el cierre lo toma exclusivo y los generadores compartido.
+CLAVE_BLOQUEO_PERIODOS = "liquidacion:periodos"
 
 
 @dataclass(frozen=True)
