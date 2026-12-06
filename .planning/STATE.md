@@ -6,8 +6,8 @@ current_phase: 1.4
 current_phase_name: equivalencias de repartidor, cargos y liquidación por paquete entregado
 current_plan: Not started
 status: planning
-stopped_at: Fase 1.3 cerrada en dev y verificada (gsd-verifier passed); espera promover-prod
-last_updated: "2026-12-06T04:20:17.677Z"
+stopped_at: Phase 1.4 context gathered
+last_updated: "2026-12-06T15:31:29.869Z"
 last_activity: 2026-12-06
 progress:
   total_phases: 36
@@ -112,6 +112,6 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-06T04:00:00.000Z
-**Stopped at:** Fase 1.3 cerrada en dev y verificada; espera `just promover-prod` (1.2 + 1.3)
-**Resume File:** .planning/phases/01.3-pendientes-vencimientos-multa-y-calidad/verificacion.md
+**Last session:** 2026-12-06T15:31:29.864Z
+**Stopped at:** Phase 1.4 context gathered
+**Resume File:** .planning/phases/01.4-equivalencias-de-repartidor-cargos-y-liquidaci-n-por-paquete/01.4-CONTEXT.md
