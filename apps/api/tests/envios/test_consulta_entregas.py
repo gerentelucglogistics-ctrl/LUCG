@@ -11,12 +11,16 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.db import SessionLocal
 from app.modules.envios.consulta import (
+    MarcaEventos,
     dias_de_entrega,
+    dias_imile_desde,
     entregas_imile_del_dia,
-    entregas_imile_por_cuenta,
     entregas_por_dia,
     guias_aliado,
+    marca_de,
+    marcas_por_dia,
 )
 from app.modules.envios.plazos import BOGOTA
 from tests.conectores.imile.conftest import importar_bytes, importar_fixture, libro_de, valores_fila
@@ -112,9 +116,6 @@ def test_entregas_por_dia_suma_y_rango(sesion_lucg: Session, cuenta_todo: uuid.U
 
 def test_cuentas_y_guias(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
     _contexto(sesion_lucg)
-    por_cuenta = entregas_imile_por_cuenta(sesion_lucg)
-    assert cuenta_dos in por_cuenta
-    assert por_cuenta[cuenta_dos] == entregas_por_dia(sesion_lucg, cuenta_dos)
     entregas = entregas_imile_del_dia(sesion_lucg, cuenta_dos, DIA)
     guias = guias_aliado(sesion_lucg, [e.envio_id for e in entregas])
     assert guias == {e.envio_id: e.payload["guia"] for e in entregas}
@@ -142,4 +143,57 @@ def test_rls_cuenta_ajena_no_ve_entregas(sesion_lucg: Session, cuenta_dos: uuid.
     fijar_contexto(sesion_lucg, "cuenta", uuid.uuid4(), [])
     assert entregas_imile_del_dia(sesion_lucg, cuenta_dos, DIA) == []
     assert entregas_por_dia(sesion_lucg, cuenta_dos) == {}
-    assert cuenta_dos not in entregas_imile_por_cuenta(sesion_lucg)
+    assert cuenta_dos not in dias_imile_desde(sesion_lucg, {})
+    assert marcas_por_dia(sesion_lucg, cuenta_dos, [DIA]) == {}
+
+
+# --- marca de agua del recalculo de calidad (ADR-015) -------------------------------------------------
+
+
+def test_marcas_por_dia_igual_a_marca_de_las_entregas(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    _contexto(sesion_lucg)
+    dias = list(entregas_por_dia(sesion_lucg, cuenta_todo))
+    marcas = marcas_por_dia(sesion_lucg, cuenta_todo, [*dias, date(2000, 1, 1)])
+    assert marcas == {d: marca_de(entregas_imile_del_dia(sesion_lucg, cuenta_todo, d)) for d in dias}
+    assert marcas[DIA].entregas == 13 and marcas[DIA].llegadas == 13  # entregas_dia trae llegada
+    assert all(m.llegadas == 0 and m.marca is not None for d, m in marcas.items() if d != DIA)
+    assert marcas_por_dia(sesion_lucg, cuenta_todo, []) == {}
+    assert marca_de([]) == MarcaEventos(0, 0, None)
+
+
+def test_dias_imile_desde(sesion_lucg: Session, cuenta_todo: uuid.UUID, cuenta_dos: uuid.UUID) -> None:
+    _contexto(sesion_lucg)
+    marca = marcas_por_dia(sesion_lucg, cuenta_dos, [DIA])[DIA].marca
+    assert marca is not None
+    completo = dias_imile_desde(sesion_lucg, {})
+    assert completo[cuenta_todo] == list(entregas_por_dia(sesion_lucg, cuenta_todo))
+    assert completo[cuenta_dos] == [DIA]
+    acotado = dias_imile_desde(sesion_lucg, {cuenta_dos: marca + timedelta(seconds=1)})
+    assert cuenta_dos not in acotado and cuenta_todo in acotado
+    assert dias_imile_desde(sesion_lucg, {cuenta_dos: marca})[cuenta_dos] == [DIA]
+
+
+def test_dias_imile_desde_por_llegada_reciente(
+    cuenta_confirmada: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    """Una llegada posterior a `desde` trae el día de la entrega de su envío aunque la entrega sea anterior.
+
+    Dos transacciones confirmadas (hora_servidor = inicio de cada una): datos que se quedan en la base local,
+    en una cuenta propia.
+    """
+    cuenta = cuenta_confirmada
+    with SessionLocal() as s:
+        importar_fixture(s, cuenta, "entregas_dia.xlsx")
+    with SessionLocal() as s:
+        _contexto(s)
+        marca = marcas_por_dia(s, cuenta, [DIA])[DIA].marca
+    assert marca is not None
+    with SessionLocal() as s:
+        importar_fixture(s, cuenta, "llegada.xlsx")
+    with SessionLocal() as s:
+        _contexto(s)
+        despues = marcas_por_dia(s, cuenta, [DIA])[DIA]
+        assert despues.llegadas == 13 and despues.marca is not None and despues.marca > marca
+        # Las entregas quedan antes de `desde`: el día solo puede venir del lado de las llegadas.
+        assert dias_imile_desde(s, {cuenta: marca + timedelta(microseconds=1)})[cuenta] == [DIA]
+        assert cuenta not in dias_imile_desde(s, {cuenta: despues.marca + timedelta(microseconds=1)})
