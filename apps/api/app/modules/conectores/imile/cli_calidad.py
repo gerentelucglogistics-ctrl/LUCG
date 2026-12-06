@@ -21,10 +21,7 @@ from datetime import date
 from app.core.db import SessionLocal
 from app.core.errors import ErrorDominio
 from app.modules.conectores.imile.calidad_servicio import dias_con_entregas, recalcular_dia
-
-
-def _aviso(mensaje: str) -> None:
-    print(f"imile: {mensaje}", file=sys.stderr)
+from app.modules.conectores.imile.cli import _aviso
 
 
 def main(argv: list[str] | None = None) -> int:

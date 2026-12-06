@@ -10,7 +10,6 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.conectores.imile import lectura
 from app.modules.conectores.imile.calidad import ControlCalidad
 from app.modules.conectores.imile.calidad_servicio import (
     dias_afectados,
@@ -25,11 +24,15 @@ from app.modules.envios.errores import ReglasContratoInvalidas
 from tests.conectores.imile import recuento_calidad
 from tests.conectores.imile.conftest import (
     FIXTURES,
-    fixture_bytes,
-    hacer_libro,
+    DatosCalidad,
+    foto_eventos_y_marcas,
     importar_bytes,
     importar_fixture,
+    libro_de,
+    recalcular_todo,
+    valores_fila,
 )
+from tests.fabricas import fijar_contexto, fusionar_reglas
 
 DIA = date(2026, 11, 4)
 DIA_SIN_ENTREGAS = date(2026, 11, 3)
@@ -52,20 +55,14 @@ ESPERADO_DIA = {"RAFAGA": 2, "MUNICIPIO_DISTINTO": 1}
 # --- auxiliares ------------------------------------------------------------------------------------
 
 
+@pytest.fixture
+def sesion_lucg(sesion_compartida: Session) -> Session:
+    """Todas las pruebas del módulo corren en un savepoint sobre `datos_calidad` (importado una vez)."""
+    return sesion_compartida
+
+
 def _coordinador(s: Session) -> None:
-    s.execute(text("select app.set_contexto('lucg', null, '{coordinador}')"))
-
-
-def _importar_todo(s: Session, cuenta: uuid.UUID) -> None:
-    for nombre in ("llegada.xlsx", "entregas_dia.xlsx", "entregas_mes.xlsx"):
-        importar_fixture(s, cuenta, nombre)
-
-
-def _recalcular_todo(s: Session, cuenta: uuid.UUID) -> list[date]:
-    dias = dias_con_entregas(s, cuenta)
-    for dia in dias:
-        recalcular_dia(s, cuenta, dia)
-    return dias
+    fijar_contexto(s, "lucg", None, ["coordinador"])
 
 
 def _hallazgos(s: Session, cuenta: uuid.UUID, dia: date | None = None) -> set[tuple[uuid.UUID, str, str]]:
@@ -103,39 +100,10 @@ def _calculo(s: Session, cuenta: uuid.UUID, dia: date) -> dict[str, Any]:
 
 
 def _cambiar_regla(s: Session, cuenta: uuid.UUID, control: str, clave: str, valor: object) -> None:
-    """Solo en pruebas: edita contratos.reglas.controles_calidad.<control>.<clave> y confirma.
-
-    El contrato de `cuenta_imile` trae reglas explícitas sin `controles_calidad`: primero se crean el objeto
-    y el control (jsonb_set no crea niveles intermedios).
-    """
+    """Solo en pruebas: fija contratos.reglas.controles_calidad.<control>.<clave> y confirma."""
     _coordinador(s)
-    ruta = ["controles_calidad", control]
-    s.execute(
-        text(
-            "update app.contratos set reglas = jsonb_set(jsonb_set(reglas, '{controles_calidad}',"
-            " coalesce(reglas -> 'controles_calidad', '{}')), cast(:ruta as text[]),"
-            " coalesce(reglas #> cast(:ruta as text[]), '{}')) where cuenta_id = :c"
-        ),
-        {"ruta": ruta, "c": cuenta},
-    )
-    s.execute(
-        text(
-            "update app.contratos set reglas = jsonb_set(reglas, cast(:ruta as text[]), cast(:v as jsonb))"
-            " where cuenta_id = :c"
-        ),
-        {"ruta": [*ruta, clave], "v": json.dumps(valor), "c": cuenta},
-    )
+    fusionar_reglas(s, cuenta, {"controles_calidad": {control: {clave: valor}}})
     s.commit()
-
-
-def _libro(nombre: str, filas: list[dict[str, Any]]) -> bytes:
-    _, originales = lectura.leer(fixture_bytes(nombre))
-    cabecera = list(originales[0].valores)
-    return hacer_libro(cabecera, [[f.get(c) for c in cabecera] for f in filas])
-
-
-def _fila(nombre: str, i: int = 0) -> dict[str, Any]:
-    return dict(lectura.leer(fixture_bytes(nombre))[1][i].valores)
 
 
 # --- catálogo y referencias -------------------------------------------------------------------------
@@ -153,12 +121,8 @@ def test_recuento_independiente_de_los_excel() -> None:
     assert recuento_calidad.contar(ARCHIVOS_ENTREGAS, dia) == {"RAFAGA": 2, "MISMO_PUNTO": 0}
 
 
-def test_fixtures_conteos_de_referencia(
-    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
-) -> None:
-    s = sesion_lucg
-    _importar_todo(s, cuenta_imile)
-    _recalcular_todo(s, cuenta_imile)
+def test_fixtures_conteos_de_referencia(sesion_lucg: Session, con_hallazgos: uuid.UUID) -> None:
+    s, cuenta_imile = sesion_lucg, con_hallazgos
     guias_mes = recuento_calidad.guias(FIXTURES / "entregas_mes.xlsx")
     guias_dia = recuento_calidad.guias(FIXTURES / "entregas_dia.xlsx")
     mes = _conteo_por_guias(s, cuenta_imile, guias_mes)
@@ -175,12 +139,8 @@ def test_fixtures_conteos_de_referencia(
 # --- recalcular_dia ---------------------------------------------------------------------------------
 
 
-def test_calculos_una_fila_por_dia(
-    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
-) -> None:
-    s = sesion_lucg
-    _importar_todo(s, cuenta_imile)
-    dias = _recalcular_todo(s, cuenta_imile)
+def test_calculos_una_fila_por_dia(sesion_lucg: Session, datos_calidad: DatosCalidad) -> None:
+    s, cuenta_imile, dias = sesion_lucg, datos_calidad.cuenta, datos_calidad.dias
     _coordinador(s)
     filas = s.execute(
         text("select dia, entregas, hallazgos from app.calculos_calidad where cuenta_id = :c order by dia"),
@@ -210,30 +170,10 @@ def test_idempotente_mismo_conjunto(
     assert n.scalar_one() == 1
 
 
-def test_no_toca_eventos_ni_marcas(
-    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
-) -> None:
-    s = sesion_lucg
-
-    def foto() -> tuple[Any, ...]:
-        _coordinador(s)
-        eventos = s.execute(
-            text(
-                "select count(*), md5(string_agg(id::text || payload::text, ',' order by id))"
-                " from app.eventos where cuenta_id = :c"
-            ),
-            {"c": cuenta_imile},
-        ).one()
-        marcas = s.execute(
-            text("select array_agg(marcas::text order by id) from app.envios where cuenta_id = :c"),
-            {"c": cuenta_imile},
-        ).scalar_one()
-        return (*eventos, marcas)
-
-    _importar_todo(s, cuenta_imile)
-    antes = foto()
-    _recalcular_todo(s, cuenta_imile)
-    assert foto() == antes
+def test_no_toca_eventos_ni_marcas(sesion_lucg: Session, datos_calidad: DatosCalidad) -> None:
+    # La foto «antes» se toma en `datos_calidad` entre la importación y el recalculo de todos los días.
+    foto = foto_eventos_y_marcas(sesion_lucg, datos_calidad.cuenta)
+    assert foto == datos_calidad.foto_antes_de_recalcular
 
 
 def test_umbral_cambia_los_hallazgos(
@@ -241,7 +181,7 @@ def test_umbral_cambia_los_hallazgos(
 ) -> None:
     s = sesion_lucg
     importar_fixture(s, cuenta_imile, "entregas_mes.xlsx")
-    _recalcular_todo(s, cuenta_imile)
+    recalcular_todo(s, cuenta_imile)
     _coordinador(s)
     dia_mp = s.execute(
         text(
@@ -291,13 +231,13 @@ def test_municipio_distinto_solo_con_llegada(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
 ) -> None:
     s = sesion_lucg
-    llegada = _fila("llegada.xlsx")
+    llegada = valores_fila("llegada.xlsx")
     llegada.update({"Waybill Number": "CAL-MUN-1", "Destination City": "TURBO"})
-    importar_bytes(s, cuenta_imile, _libro("llegada.xlsx", [llegada]))
-    con_llegada, sin_llegada = _fila("entregas_dia.xlsx", 0), _fila("entregas_dia.xlsx", 1)
+    importar_bytes(s, cuenta_imile, libro_de("llegada.xlsx", [llegada]))
+    con_llegada, sin_llegada = valores_fila("entregas_dia.xlsx", 0), valores_fila("entregas_dia.xlsx", 1)
     con_llegada.update({"Waybill No.": "CAL-MUN-1", "Recipient City": "APARTADO"})
     sin_llegada.update({"Waybill No.": "CAL-MUN-2", "Recipient City": "APARTADO"})
-    importar_bytes(s, cuenta_imile, _libro("entregas_dia.xlsx", [con_llegada, sin_llegada]))
+    importar_bytes(s, cuenta_imile, libro_de("entregas_dia.xlsx", [con_llegada, sin_llegada]))
     recalcular_dia(s, cuenta_imile, DIA)
     _coordinador(s)
     filas = s.execute(
@@ -354,7 +294,7 @@ def test_dias_afectados_importacion_inexistente(sesion_lucg: Session) -> None:
 
 
 def _de_cuenta(s: Session, cuenta: uuid.UUID) -> list[date]:
-    return [d for c, d in dias_por_revisar(s) if c == cuenta]
+    return dias_por_revisar(s).get(cuenta, [])
 
 
 def test_dias_por_revisar_ciclo(
@@ -364,16 +304,16 @@ def test_dias_por_revisar_ciclo(
     importar_fixture(s, cuenta_imile, "entregas_mes.xlsx")
     todos = dias_con_entregas(s, cuenta_imile)
     assert _de_cuenta(s, cuenta_imile) == todos  # sin cálculos
-    _recalcular_todo(s, cuenta_imile)
+    recalcular_todo(s, cuenta_imile)
     assert _de_cuenta(s, cuenta_imile) == []
     _cambiar_regla(s, cuenta_imile, "RAFAGA", "min_segundos", 90)  # huella distinta
     assert _de_cuenta(s, cuenta_imile) == todos
-    _recalcular_todo(s, cuenta_imile)
+    recalcular_todo(s, cuenta_imile)
     assert _de_cuenta(s, cuenta_imile) == []
     # Una entrega nueva en un día ya calculado: cambia el número de entregas de ese día.
-    nueva = _fila("entregas_mes.xlsx")
+    nueva = valores_fila("entregas_mes.xlsx")
     nueva["Waybill No."] = "CAL-NUEVA-1"
-    importar_bytes(s, cuenta_imile, _libro("entregas_mes.xlsx", [nueva]))
+    importar_bytes(s, cuenta_imile, libro_de("entregas_mes.xlsx", [nueva]))
     (dia_nueva,) = dias_con_entregas(s, cuenta_imile, desde=todos[0], hasta=todos[0])
     assert _de_cuenta(s, cuenta_imile) == [dia_nueva]
 
@@ -402,16 +342,6 @@ def test_dias_por_revisar_omite_reglas_invalidas(
 
 
 # --- lista de hallazgos ----------------------------------------------------------------------------
-
-
-@pytest.fixture
-def con_hallazgos(
-    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
-) -> uuid.UUID:
-    _importar_todo(sesion_lucg, cuenta_imile)
-    _recalcular_todo(sesion_lucg, cuenta_imile)
-    _coordinador(sesion_lucg)
-    return cuenta_imile
 
 
 def _todos(s: Session, cuenta: uuid.UUID, **filtros: Any) -> list[Any]:
@@ -474,6 +404,6 @@ def test_listar_pagina(sesion_lucg: Session, con_hallazgos: uuid.UUID) -> None:
 
 def test_listar_rls_cuenta_ajena(sesion_lucg: Session, con_hallazgos: uuid.UUID) -> None:
     s = sesion_lucg
-    s.execute(text("select app.set_contexto('cuenta', :o, '{}')"), {"o": con_hallazgos})
+    fijar_contexto(s, "cuenta", con_hallazgos, [])
     pagina = listar_hallazgos(s, con_hallazgos)
     assert (pagina.total, pagina.items, pagina.dias_calculados, pagina.calculado_hasta) == (0, [], 0, None)

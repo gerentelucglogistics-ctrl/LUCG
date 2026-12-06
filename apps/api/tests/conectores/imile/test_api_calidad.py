@@ -1,7 +1,7 @@
 """API de hallazgos de calidad: GET /api/v1/calidad/hallazgos (R25; D-14, D-15, D-16 de 1.3).
 
 Los endpoints usan `sesion_lucg` (rollback al final) con el contexto RLS del token (`api_lectura`).
-Las fixtures se importan y se recalculan todos los días con entregas, como en `test_calidad_servicio.py`.
+Las fixtures se importan y se recalculan una vez por módulo (`con_hallazgos`, en el conftest de imile).
 """
 
 import json
@@ -16,9 +16,6 @@ from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile import router_calidad
 from app.modules.conectores.imile.calidad import ControlCalidad
-from app.modules.conectores.imile.calidad_servicio import dias_con_entregas, recalcular_dia
-from tests.conectores.imile.conftest import importar_fixture
-from tests.envios.conftest import fijar_contexto
 
 URL = "/api/v1/calidad/hallazgos"
 DIA = date(2026, 11, 4)
@@ -27,15 +24,9 @@ Cabeceras = Callable[..., dict[str, str]]
 
 
 @pytest.fixture
-def con_hallazgos(
-    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
-) -> uuid.UUID:
-    for nombre in ("llegada.xlsx", "entregas_dia.xlsx", "entregas_mes.xlsx"):
-        importar_fixture(sesion_lucg, cuenta_imile, nombre)
-    for dia in dias_con_entregas(sesion_lucg, cuenta_imile):
-        recalcular_dia(sesion_lucg, cuenta_imile, dia)
-    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
-    return cuenta_imile
+def sesion_lucg(sesion_compartida: Session) -> Session:
+    """Las pruebas corren en un savepoint sobre `datos_calidad` (importado y recalculado una vez)."""
+    return sesion_compartida
 
 
 def _get(api: TestClient, cuenta: uuid.UUID | str, h: dict[str, str], **params: Any) -> Any:

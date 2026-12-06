@@ -3,7 +3,6 @@
 Las pruebas que importan de verdad confirman datos (app.eventos no admite DELETE): cuentas y guías únicas.
 """
 
-import json
 import uuid
 from datetime import date
 from pathlib import Path
@@ -18,6 +17,7 @@ from app.modules.conectores.imile.columnas import LL_GUIA, LL_HORA
 from app.modules.conectores.imile.errores import StorageNoDisponible
 from app.modules.conectores.imile.esquemas import ConteosOut, ImportacionOut
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
+from tests.fabricas import fusionar_reglas
 
 
 def _filas_llegada_unicas(n: int) -> tuple[list[str], list[dict[str, Any]]]:
@@ -296,10 +296,7 @@ def test_cli_calidad_reglas_invalidas_no_cambian_el_codigo_de_salida(
 ) -> None:
     reglas = {"controles_calidad": {"MISMO_PUNTO": {"radio_m": -5}}}
     with Session(engine_admin) as s:
-        s.execute(
-            text("update app.contratos set reglas = reglas || cast(:r as jsonb) where cuenta_id = :c"),
-            {"r": json.dumps(reglas), "c": cuenta_confirmada},
-        )
+        fusionar_reglas(s, cuenta_confirmada, reglas)
         s.commit()
 
     codigo = cli.main([str(_entregas_dia(tmp_path)), "--cuenta", str(cuenta_confirmada)])

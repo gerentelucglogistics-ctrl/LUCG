@@ -111,9 +111,14 @@ _ENTREGAS_POR_DIA = text(
     " group by dia order by dia"
 )
 
-_CUENTAS_CON_ENTREGAS = text(
-    "select distinct v.cuenta_id from app.eventos v"
-    " where v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null order by v.cuenta_id"
+# Por cuenta (lateral sobre app.cuentas): cada subconsulta usa el índice (cuenta_id, tipo, hora_dispositivo)
+# en vez de recorrer todos los eventos.
+_ENTREGAS_POR_CUENTA_Y_DIA = text(
+    "select c.id as cuenta_id, d.dia, d.n from app.cuentas c cross join lateral ("
+    " select (v.hora_dispositivo at time zone 'America/Bogota')::date as dia, count(*) as n"
+    " from app.eventos v where v.cuenta_id = c.id and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text)) is null"
+    " group by dia) d order by c.id, d.dia"
 )
 
 _GUIAS_ALIADO = text(
@@ -176,9 +181,15 @@ def entregas_por_dia(
     return {dia: int(n) for dia, n in filas}
 
 
-def cuentas_con_entregas_imile(s: Session) -> list[uuid.UUID]:
-    """Cuentas visibles en el contexto de `s` con al menos un IMILE_ENTREGA sin conflicto."""
-    return list(s.execute(_CUENTAS_CON_ENTREGAS, {"clave": CLAVE_SERVIDOR}).scalars())
+def entregas_imile_por_cuenta(s: Session) -> dict[uuid.UUID, dict[date, int]]:
+    """`entregas_por_dia` de todas las cuentas visibles en el contexto de `s`, en una sola consulta.
+
+    Solo aparecen las cuentas con al menos un IMILE_ENTREGA sin conflicto; días ordenados.
+    """
+    salida: dict[uuid.UUID, dict[date, int]] = {}
+    for cuenta, dia, n in s.execute(_ENTREGAS_POR_CUENTA_Y_DIA, {"clave": CLAVE_SERVIDOR}):
+        salida.setdefault(cuenta, {})[dia] = int(n)
+    return salida
 
 
 def guias_aliado(s: Session, envio_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:

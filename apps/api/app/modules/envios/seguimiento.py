@@ -21,15 +21,14 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.envios.errores import ReglasContratoInvalidas
+from app.modules.envios.errores import ExportacionDemasiadoGrande, ReglasContratoInvalidas
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.esquemas_seguimiento import (
     AvisoDatosOut,
@@ -43,7 +42,7 @@ from app.modules.envios.esquemas_seguimiento import (
 )
 from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
-from app.modules.envios.servicio import contrato_vigente
+from app.modules.envios.servicio import reglas_vigentes
 from app.modules.envios.vencimientos import (
     LEYENDA_POR_CONFIRMAR,
     RANGOS,
@@ -92,6 +91,7 @@ _AVISO = text(
     "   and (v.payload -> :clave_servidor) is null) as ultima_entrega_importada,"
     " (select max(i.terminado_en) from app.importaciones i"
     "   where i.cuenta_id = :cuenta and i.tipo = 'ENTREGAS'"
+    # Mismos estados que `conectores.imile.servicio.COMPLETADAS` (envios no importa el conector).
     "   and i.estado in ('COMPLETADA', 'COMPLETADA_CON_ERRORES')) as ultima_importacion_entregas"
 )
 
@@ -161,12 +161,7 @@ def _reglas(s: Session, cuenta_id: uuid.UUID) -> _Reglas:
 
     Reglas mal tipadas → ReglasContratoInvalidas (409) con un mensaje sin valores (T-01.3-13).
     """
-    contrato = contrato_vigente(s, cuenta_id)
-    reglas: Any = None if contrato is None else contrato["reglas"]
-    if reglas is None:
-        reglas = {}
-    if not isinstance(reglas, Mapping):
-        raise ReglasContratoInvalidas("las reglas deben ser un objeto JSON")
+    reglas = reglas_vigentes(s, cuenta_id)
     try:
         return _Reglas(leer_config_multa(reglas), riesgo_perdido_dias(reglas))
     except ValueError:
@@ -216,12 +211,12 @@ def _vencimientos(
     ahora: datetime,
     fecha_desde: date | None,
     fecha_hasta: date | None,
-) -> list[VencimientoOut]:
+) -> Iterator[VencimientoOut]:
     """Vencidos (multa que crece hasta `ahora`) y tarde (multa fija en la entrega) (D-06).
 
-    Filtrados por la fecha de Bogotá de `fecha_limite` y ordenados por (fecha_limite, envio_id).
+    Filtrados por la fecha de Bogotá de `fecha_limite` y ordenados por (fecha_limite, envio_id). Generador:
+    el .xlsx corta en el tope de filas sin armar las demás.
     """
-    salida: list[VencimientoOut] = []
     for h in sorted(hechos, key=lambda h: (h.fecha_limite or ahora, h.envio_id)):
         fl = h.fecha_limite
         if fl is None or not _en_fechas(fl, fecha_desde, fecha_hasta):
@@ -234,25 +229,22 @@ def _vencimientos(
         else:
             continue
         multa = estimar_multa(cfg, r)
-        salida.append(
-            VencimientoOut(
-                envio_id=h.envio_id,
-                guia_lucg=h.guia_lucg,
-                guia=h.guia,
-                tipo=tipo,
-                llegada=h.llegada,
-                fecha_limite=fl,
-                entregado_en=h.entregado_en if tipo == "TARDE" else None,
-                retraso_horas=round(r.total_seconds() / 3600, 2),
-                dias_retraso=dias_iniciados(r),
-                multa_estado=multa.estado,
-                multa_monto=multa.monto,
-                origen_novedad=None,
-                municipio_codigo=h.municipio_codigo,
-                marcas=h.marcas,
-            )
+        yield VencimientoOut(
+            envio_id=h.envio_id,
+            guia_lucg=h.guia_lucg,
+            guia=h.guia,
+            tipo=tipo,
+            llegada=h.llegada,
+            fecha_limite=fl,
+            entregado_en=h.entregado_en if tipo == "TARDE" else None,
+            retraso_horas=round(r.total_seconds() / 3600, 2),
+            dias_retraso=dias_iniciados(r),
+            multa_estado=multa.estado,
+            multa_monto=multa.monto,
+            origen_novedad=None,
+            municipio_codigo=h.municipio_codigo,
+            marcas=h.marcas,
         )
-    return salida
 
 
 def _total_multa(cfg: ConfigMulta, filas: list[VencimientoOut]) -> MultaOut:
@@ -314,7 +306,7 @@ def resumen(
             1 for p in pendientes if p.dias_antiguedad is not None and p.dias_antiguedad >= limite_riesgo
         )
 
-    filas = _vencimientos(hechos, reglas.multa, ahora, fecha_desde, fecha_hasta)
+    filas = list(_vencimientos(hechos, reglas.multa, ahora, fecha_desde, fecha_hasta))
     vencidos = sum(1 for v in filas if v.tipo == "VENCIDO")
     return ResumenOut(
         **aviso_datos(s, cuenta_id, ahora=ahora).model_dump(),
@@ -362,14 +354,20 @@ def filas_vencimientos(
     tipo: TipoVencimiento | None = None,
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
+    max_filas: int | None = None,
 ) -> tuple[list[VencimientoOut], MultaOut]:
-    """Todos los vencimientos filtrados (sin paginar, para el .xlsx) y su multa total."""
+    """Todos los vencimientos filtrados (sin paginar, para el .xlsx) y su multa total.
+
+    Con `max_filas`, más filas que esas → ExportacionDemasiadoGrande en cuanto se pasa el tope.
+    """
     reglas = _reglas(s, cuenta_id)
-    filas = [
-        v
-        for v in _vencimientos(_hechos(s, cuenta_id), reglas.multa, ahora, fecha_desde, fecha_hasta)
-        if tipo is None or v.tipo == tipo
-    ]
+    filas: list[VencimientoOut] = []
+    for v in _vencimientos(_hechos(s, cuenta_id), reglas.multa, ahora, fecha_desde, fecha_hasta):
+        if tipo is not None and v.tipo != tipo:
+            continue
+        filas.append(v)
+        if max_filas is not None and len(filas) > max_filas:
+            raise ExportacionDemasiadoGrande
     return filas, _total_multa(reglas.multa, filas)
 
 

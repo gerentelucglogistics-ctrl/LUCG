@@ -1,5 +1,6 @@
-import type { APIRequestContext } from "@playwright/test";
+import { request as pwRequest } from "@playwright/test";
 import { expect, test } from "./bypass";
+import { sesionPorApi } from "./sesion";
 
 // API de seguimiento y calidad en dev (fase 1.3, D-15/D-16): solo lectura, forma y tipos.
 // Siempre contra la cuenta de pruebas «E2E IMILE», nunca contra la cuenta IMILE real. Los conteos dependen del orden de
@@ -7,12 +8,12 @@ import { expect, test } from "./bypass";
 const usuario = process.env.E2E_USER_ADMIN;
 const clave = process.env.E2E_PASS_ADMIN;
 const api = process.env.BASE_URL_API;
-const supabaseUrl = process.env.E2E_SUPABASE_URL;
-const apikey = process.env.E2E_SUPABASE_PUBLISHABLE_KEY;
 const cuentaImile = process.env.E2E_CUENTA_IMILE;
+// sesionPorApi lee E2E_SUPABASE_URL y E2E_SUPABASE_PUBLISHABLE_KEY; sin ellas se salta, como antes.
+const conSupabase = !!process.env.E2E_SUPABASE_URL && !!process.env.E2E_SUPABASE_PUBLISHABLE_KEY;
 
 test.skip(
-  !usuario || !clave || !api || !supabaseUrl || !apikey || !cuentaImile,
+  !usuario || !clave || !api || !conSupabase || !cuentaImile,
   "faltan variables de e2e (usuario, API, Supabase o E2E_CUENTA_IMILE)",
 );
 
@@ -21,16 +22,18 @@ const RANGOS = ["0", "1", "2", "3-5", "6+"];
 const url = (ruta: string, consulta = "") =>
   `${api}/api/v1/${ruta}?cuenta_id=${encodeURIComponent(cuentaImile!)}${consulta}`;
 
-// El token nunca se imprime (T-01.3-31).
-async function cabecerasAuth(request: APIRequestContext) {
-  const login = await request.post(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
-    headers: { apikey: apikey! },
-    data: { email: usuario, password: clave },
-  });
-  expect(login.ok()).toBeTruthy();
-  const { access_token: token } = await login.json();
-  return { Authorization: `Bearer ${token}` };
-}
+// Un solo login por API para todo el archivo (sesionPorApi, como auth.setup). El token nunca se imprime (T-01.3-31).
+let auth: Record<string, string>;
+
+test.beforeAll(async () => {
+  const rc = await pwRequest.newContext();
+  try {
+    const sesion = await sesionPorApi(rc, { email: usuario!, password: clave! });
+    auth = { Authorization: `Bearer ${sesion.access_token}` };
+  } finally {
+    await rc.dispose();
+  }
+});
 
 // Aviso de D-01: hasta dónde llegan los datos importados.
 function esperarAviso(cuerpo: Record<string, unknown>) {
@@ -40,7 +43,7 @@ function esperarAviso(cuerpo: Record<string, unknown>) {
 }
 
 test("resumen de seguimiento responde 200 con rangos, vencidos, multa y aviso", async ({ request }) => {
-  const r = await request.get(url("seguimiento/resumen"), { headers: await cabecerasAuth(request) });
+  const r = await request.get(url("seguimiento/resumen"), { headers: auth });
   expect(r.status()).toBe(200);
   const cuerpo = await r.json();
   esperarAviso(cuerpo);
@@ -52,7 +55,6 @@ test("resumen de seguimiento responde 200 con rangos, vencidos, multa y aviso", 
 });
 
 test("pendientes y vencimientos paginados responden 200 con total, items y aviso", async ({ request }) => {
-  const auth = await cabecerasAuth(request);
   for (const ruta of ["seguimiento/pendientes", "seguimiento/vencimientos"]) {
     const r = await request.get(url(ruta, "&limite=5"), { headers: auth });
     expect(r.status()).toBe(200);
@@ -65,7 +67,7 @@ test("pendientes y vencimientos paginados responden 200 con total, items y aviso
 });
 
 test("vencimientos.xlsx llega como Excel adjunto", async ({ request }) => {
-  const r = await request.get(url("seguimiento/vencimientos.xlsx"), { headers: await cabecerasAuth(request) });
+  const r = await request.get(url("seguimiento/vencimientos.xlsx"), { headers: auth });
   expect(r.status()).toBe(200);
   expect(r.headers()["content-type"]).toMatch(new RegExp(`^${MIME_XLSX.replace(/\./g, "\\.")}`));
   expect(r.headers()["content-disposition"]).toContain("attachment");
@@ -74,7 +76,7 @@ test("vencimientos.xlsx llega como Excel adjunto", async ({ request }) => {
 });
 
 test("hallazgos de calidad responden 200 con total y conteos por control", async ({ request }) => {
-  const r = await request.get(url("calidad/hallazgos"), { headers: await cabecerasAuth(request) });
+  const r = await request.get(url("calidad/hallazgos"), { headers: auth });
   expect(r.status()).toBe(200);
   const cuerpo = await r.json();
   expect(typeof cuerpo.total).toBe("number");

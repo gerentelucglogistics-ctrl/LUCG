@@ -45,7 +45,7 @@ Decisiones:
 
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -159,7 +159,7 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
         if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
             raise _YaRegistrado()
 
-        reglas = _reglas_vigentes(s, envio.cuenta_id)
+        reglas = reglas_vigentes(s, envio.cuenta_id)
         hora = _hora_servidor(s, envio.id)
         motivo = _validar_correccion(s, ev, envio.id)
         resultado = aplicar(envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas))
@@ -488,32 +488,44 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
 # --- reglas del contrato ---------------------------------------------------------------------------
 
 
+# El más reciente por cuenta entre los vigentes en la fecha de Bogotá.
+_CONTRATOS_VIGENTES = text(
+    "select distinct on (cuenta_id) * from app.contratos where cuenta_id = any(:ids)"
+    " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
+    " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date)"
+    " order by cuenta_id, vigente_desde desc"
+)
+
+
+def contratos_vigentes(s: Session, cuenta_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, RowMapping]:
+    """Contrato vigente en la fecha de Bogotá (el más reciente) por cuenta; sin contrato, no aparece."""
+    if not cuenta_ids:
+        return {}
+    filas = s.execute(_CONTRATOS_VIGENTES, {"ids": list(cuenta_ids)}).mappings()
+    return {f["cuenta_id"]: f for f in filas}
+
+
 def contrato_vigente(s: Session, cuenta_id: uuid.UUID) -> RowMapping | None:
     """Contrato de la cuenta vigente en la fecha de Bogotá (el más reciente); None si no hay."""
-    return (
-        s.execute(
-            text(
-                "select * from app.contratos where cuenta_id = :c"
-                " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
-                " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date)"
-                " order by vigente_desde desc limit 1"
-            ),
-            {"c": cuenta_id},
-        )
-        .mappings()
-        .one_or_none()
-    )
+    return contratos_vigentes(s, [cuenta_id]).get(cuenta_id)
 
 
-def _reglas_vigentes(s: Session, cuenta_id: uuid.UUID) -> Mapping[str, Any]:
-    """Reglas del contrato vigente en la fecha de Bogotá; sin contrato, {} (defaults del dominio)."""
-    contrato = contrato_vigente(s, cuenta_id)
+def reglas_del_contrato(contrato: RowMapping | None) -> Mapping[str, Any]:
+    """Reglas de un contrato leído (`contrato_vigente`); sin contrato o reglas null, {} (defaults).
+
+    Reglas que no son un objeto JSON → ReglasContratoInvalidas, con un mensaje sin valores.
+    """
     reglas = None if contrato is None else contrato["reglas"]
     if reglas is None:
         return {}
     if not isinstance(reglas, Mapping):
         raise ReglasContratoInvalidas("las reglas deben ser un objeto JSON")
     return reglas
+
+
+def reglas_vigentes(s: Session, cuenta_id: uuid.UUID) -> Mapping[str, Any]:
+    """Reglas del contrato vigente en la fecha de Bogotá; sin contrato, {} (defaults del dominio)."""
+    return reglas_del_contrato(contrato_vigente(s, cuenta_id))
 
 
 def _facturable(reglas: Mapping[str, Any]) -> str:

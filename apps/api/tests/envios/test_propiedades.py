@@ -24,13 +24,12 @@ from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, T
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
     bultos_guardados,
-    crear_contrato,
-    crear_cuenta,
     datos_envio,
     eventos_aplicables,
     nuevo_evento,
     proyeccion_guardada,
 )
+from tests.fabricas import crear_contrato, crear_cuenta
 
 T = TipoEvento
 CONECTOR, USUARIO, SISTEMA = ActorTipo.CONECTOR, ActorTipo.USUARIO, ActorTipo.SISTEMA

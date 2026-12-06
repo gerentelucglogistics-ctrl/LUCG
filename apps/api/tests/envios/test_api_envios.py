@@ -22,7 +22,8 @@ from app.modules.envios.consulta import obtener_envio
 from app.modules.envios.derivacion import EventoAplicable, derivar_estado
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import crear_cuenta, datos_envio, fijar_contexto, nuevo_evento
+from tests.envios.conftest import datos_envio, nuevo_evento
+from tests.fabricas import crear_cuenta, fijar_contexto
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
 CONECTOR = ActorTipo.CONECTOR
