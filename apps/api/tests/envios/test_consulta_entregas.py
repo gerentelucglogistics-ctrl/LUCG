@@ -121,6 +121,23 @@ def test_cuentas_y_guias(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
     assert guias_aliado(sesion_lucg, []) == {}
 
 
+def test_guias_aliado_varias_referencias_toma_la_menor(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    """Con varias `guia_aliado` gana la menor por valor, la misma regla de `seguimiento._HECHOS`."""
+    _contexto(sesion_lucg)
+    entrega = entregas_imile_del_dia(sesion_lucg, cuenta_dos, DIA)[0]
+    guia = entrega.payload["guia"]
+    menor, mayor = f"{guia[:-1]}0-A", f"{guia}-Z"
+    for valor in (menor, mayor):  # la mayor se inserta al final: el orden físico no decide
+        sesion_lucg.execute(
+            text(
+                "insert into app.referencias_externas (cuenta_id, envio_id, tipo, valor)"
+                " values (:c, :e, 'guia_aliado', :v)"
+            ),
+            {"c": cuenta_dos, "e": entrega.envio_id, "v": valor},
+        )
+    assert guias_aliado(sesion_lucg, [entrega.envio_id]) == {entrega.envio_id: min(guia, menor)}
+
+
 def test_rls_cuenta_ajena_no_ve_entregas(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
     fijar_contexto(sesion_lucg, "cuenta", uuid.uuid4(), [])
     assert entregas_imile_del_dia(sesion_lucg, cuenta_dos, DIA) == []

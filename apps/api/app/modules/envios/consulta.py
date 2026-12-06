@@ -121,9 +121,10 @@ _ENTREGAS_POR_CUENTA_Y_DIA = text(
     " group by dia) d order by c.id, d.dia"
 )
 
+# Con varias `guia_aliado` gana la menor por valor, la misma regla de `seguimiento._HECHOS`.
 _GUIAS_ALIADO = text(
-    "select r.envio_id, r.valor from app.referencias_externas r"
-    " where r.envio_id = any(:ids) and r.tipo = 'guia_aliado'"
+    "select r.envio_id, min(r.valor) from app.referencias_externas r"
+    " where r.envio_id = any(:ids) and r.tipo = 'guia_aliado' group by r.envio_id"
 )
 
 
@@ -193,7 +194,7 @@ def entregas_imile_por_cuenta(s: Session) -> dict[uuid.UUID, dict[date, int]]:
 
 
 def guias_aliado(s: Session, envio_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
-    """Referencia `guia_aliado` de cada envío (los que no la tienen no aparecen)."""
+    """Referencia `guia_aliado` de cada envío, la menor si hay varias (los que no la tienen no aparecen)."""
     if not envio_ids:
         return {}
     filas = s.execute(_GUIAS_ALIADO, {"ids": list(envio_ids)})
