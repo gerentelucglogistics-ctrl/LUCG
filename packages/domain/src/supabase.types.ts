@@ -65,6 +65,80 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"cargos": {
+                  Row: {
+                    "cantidad": number,"concepto": string,"creado_en": string,"cuenta_id": string,"envio_id": string,"evento_entrega_id": string,"fecha_entrega": string,"hora_entrega": string,"id": string,"motivo": string | null,"municipio_codigo": string | null,"periodo": string,"periodo_entrega": string,"repartidor_id": string | null,"revierte_cargo_id": string | null,"semana_iso": string,"tarifa_id": string | null,"valor": number,"valor_unitario": number,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cantidad": number,"concepto": string,"creado_en"?: string,"cuenta_id": string,"envio_id": string,"evento_entrega_id": string,"fecha_entrega": string,"hora_entrega": string,"id": string,"motivo"?: string | null,"municipio_codigo"?: string | null,"periodo": string,"periodo_entrega": string,"repartidor_id"?: string | null,"revierte_cargo_id"?: string | null,"semana_iso": string,"tarifa_id"?: string | null,"valor": number,"valor_unitario": number,"version": number
+                  }
+                  Update: {
+                    "cantidad"?: number,"concepto"?: string,"creado_en"?: string,"cuenta_id"?: string,"envio_id"?: string,"evento_entrega_id"?: string,"fecha_entrega"?: string,"hora_entrega"?: string,"id"?: string,"motivo"?: string | null,"municipio_codigo"?: string | null,"periodo"?: string,"periodo_entrega"?: string,"repartidor_id"?: string | null,"revierte_cargo_id"?: string | null,"semana_iso"?: string,"tarifa_id"?: string | null,"valor"?: number,"valor_unitario"?: number,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cargos_concepto_fkey"
+      columns: ["concepto"]
+isOneToOne: false
+      referencedRelation: "conceptos_cargo"
+      referencedColumns: ["codigo"]
+    },{
+      foreignKeyName: "cargos_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cargos_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cargos_evento_entrega_id_fkey"
+      columns: ["evento_entrega_id"]
+isOneToOne: false
+      referencedRelation: "eventos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cargos_id_fkey"
+      columns: ["id"]
+isOneToOne: true
+      referencedRelation: "eventos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cargos_municipio_codigo_fkey"
+      columns: ["municipio_codigo"]
+isOneToOne: false
+      referencedRelation: "municipios"
+      referencedColumns: ["codigo"]
+    },{
+      foreignKeyName: "cargos_periodo_fkey"
+      columns: ["periodo"]
+isOneToOne: false
+      referencedRelation: "periodos_liquidacion"
+      referencedColumns: ["periodo"]
+    },{
+      foreignKeyName: "cargos_repartidor_id_fkey"
+      columns: ["repartidor_id"]
+isOneToOne: false
+      referencedRelation: "repartidores"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cargos_revierte_cargo_id_fkey"
+      columns: ["revierte_cargo_id"]
+isOneToOne: true
+      referencedRelation: "cargos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cargos_tarifa_id_fkey"
+      columns: ["tarifa_id"]
+isOneToOne: false
+      referencedRelation: "tarifas_repartidor"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"causas_novedad": {
                   Row: {
                     "activo": boolean,"alias": (string)[],"categoria": string,"codigo": string,"nombre": string,"origen": string
@@ -175,14 +249,14 @@ isOneToOne: false
                   ]
                 },"equivalencias_repartidor": {
                   Row: {
-                    "confirmado": boolean,"creado_en": string,"cuenta_id": string,"id": string,"nombre_externo_normalizado": string,"repartidor_id": string | null
+                    "actualizado_en": string,"confirmado": boolean,"confirmado_en": string | null,"confirmado_por": string | null,"creado_en": string,"cuenta_id": string,"distancia": number | null,"id": string,"motivo": string | null,"nombre_externo_normalizado": string,"repartidor_id": string | null,"sugerido_repartidor_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "confirmado"?: boolean,"creado_en"?: string,"cuenta_id": string,"id"?: string,"nombre_externo_normalizado": string,"repartidor_id"?: string | null
+                    "actualizado_en"?: string,"confirmado"?: boolean,"confirmado_en"?: string | null,"confirmado_por"?: string | null,"creado_en"?: string,"cuenta_id": string,"distancia"?: number | null,"id"?: string,"motivo"?: string | null,"nombre_externo_normalizado": string,"repartidor_id"?: string | null,"sugerido_repartidor_id"?: string | null
                   }
                   Update: {
-                    "confirmado"?: boolean,"creado_en"?: string,"cuenta_id"?: string,"id"?: string,"nombre_externo_normalizado"?: string,"repartidor_id"?: string | null
+                    "actualizado_en"?: string,"confirmado"?: boolean,"confirmado_en"?: string | null,"confirmado_por"?: string | null,"creado_en"?: string,"cuenta_id"?: string,"distancia"?: number | null,"id"?: string,"motivo"?: string | null,"nombre_externo_normalizado"?: string,"repartidor_id"?: string | null,"sugerido_repartidor_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -194,6 +268,12 @@ isOneToOne: false
     },{
       foreignKeyName: "equivalencias_repartidor_repartidor_id_fkey"
       columns: ["repartidor_id"]
+isOneToOne: false
+      referencedRelation: "repartidores"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "equivalencias_repartidor_sugerido_repartidor_id_fkey"
+      columns: ["sugerido_repartidor_id"]
 isOneToOne: false
       referencedRelation: "repartidores"
       referencedColumns: ["id"]
@@ -389,6 +469,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"periodos_liquidacion": {
+                  Row: {
+                    "actualizado_en": string,"cerrado_en": string | null,"cerrado_por": string | null,"creado_en": string,"estado": string,"huella": string | null,"periodo": string,"totales": Json | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actualizado_en"?: string,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"creado_en"?: string,"estado"?: string,"huella"?: string | null,"periodo": string,"totales"?: Json | null
+                  }
+                  Update: {
+                    "actualizado_en"?: string,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"creado_en"?: string,"estado"?: string,"huella"?: string | null,"periodo"?: string,"totales"?: Json | null
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"prueba_campo_eventos": {
                   Row: {
                     "bulto_ref": string | null,"cuenta_id": string,"dispositivo_id": string,"envio_ref": string,"hora_dispositivo": string,"hora_servidor": string,"id": string,"lote_id": string,"payload": NonNullable<Json>,"tipo": string,"usuario_id": string
@@ -463,14 +557,14 @@ isOneToOne: false
                   ]
                 },"repartidores": {
                   Row: {
-                    "activo": boolean,"actualizado_en": string,"creado_en": string,"documento": string | null,"documentos": NonNullable<Json>,"id": string,"municipios": (string)[],"nombre": string,"tarifa_por_entrega": number | null,"usuario_id": string | null,"vinculacion": string
+                    "activo": boolean,"actualizado_en": string,"creado_en": string,"documento": string | null,"documentos": NonNullable<Json>,"id": string,"municipios": (string)[],"nombre": string,"nombre_normalizado": string | null,"tipo_documento": string | null,"usuario_id": string | null,"vinculacion": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "activo"?: boolean,"actualizado_en"?: string,"creado_en"?: string,"documento"?: string | null,"documentos"?: NonNullable<Json>,"id"?: string,"municipios"?: (string)[],"nombre": string,"tarifa_por_entrega"?: number | null,"usuario_id"?: string | null,"vinculacion"?: string
+                    "activo"?: boolean,"actualizado_en"?: string,"creado_en"?: string,"documento"?: string | null,"documentos"?: NonNullable<Json>,"id"?: string,"municipios"?: (string)[],"nombre": string,"nombre_normalizado"?: string | null,"tipo_documento"?: string | null,"usuario_id"?: string | null,"vinculacion"?: string
                   }
                   Update: {
-                    "activo"?: boolean,"actualizado_en"?: string,"creado_en"?: string,"documento"?: string | null,"documentos"?: NonNullable<Json>,"id"?: string,"municipios"?: (string)[],"nombre"?: string,"tarifa_por_entrega"?: number | null,"usuario_id"?: string | null,"vinculacion"?: string
+                    "activo"?: boolean,"actualizado_en"?: string,"creado_en"?: string,"documento"?: string | null,"documentos"?: NonNullable<Json>,"id"?: string,"municipios"?: (string)[],"nombre"?: string,"nombre_normalizado"?: string | null,"tipo_documento"?: string | null,"usuario_id"?: string | null,"vinculacion"?: string
                   }
                   Relationships: [
                     {
@@ -592,165 +686,12 @@ isOneToOne: false
           CompositeTypes: {
             [_ in never]: never
           }
-        },"public": {
-          Tables: {
-            "procrastinate_events": {
-                  Row: {
-                    "at": string | null,"id": number,"job_id": number,"type": Database["public"]['Enums']["procrastinate_job_event_type"] | null
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "at"?: string | null,"id"?: number,"job_id": number,"type"?: Database["public"]['Enums']["procrastinate_job_event_type"] | null
-                  }
-                  Update: {
-                    "at"?: string | null,"id"?: number,"job_id"?: number,"type"?: Database["public"]['Enums']["procrastinate_job_event_type"] | null
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "procrastinate_events_job_id_fkey"
-      columns: ["job_id"]
-isOneToOne: false
-      referencedRelation: "procrastinate_jobs"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"procrastinate_jobs": {
-                  Row: {
-                    "abort_requested": boolean,"args": NonNullable<Json>,"attempts": number,"id": number,"lock": string | null,"lock_mode": Database["public"]['Enums']["procrastinate_lock_mode"],"priority": number,"queue_name": string,"queueing_lock": string | null,"scheduled_at": string | null,"status": Database["public"]['Enums']["procrastinate_job_status"],"task_name": string,"worker_id": number | null
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "abort_requested"?: boolean,"args"?: NonNullable<Json>,"attempts"?: number,"id"?: number,"lock"?: string | null,"lock_mode"?: Database["public"]['Enums']["procrastinate_lock_mode"],"priority"?: number,"queue_name": string,"queueing_lock"?: string | null,"scheduled_at"?: string | null,"status"?: Database["public"]['Enums']["procrastinate_job_status"],"task_name": string,"worker_id"?: number | null
-                  }
-                  Update: {
-                    "abort_requested"?: boolean,"args"?: NonNullable<Json>,"attempts"?: number,"id"?: number,"lock"?: string | null,"lock_mode"?: Database["public"]['Enums']["procrastinate_lock_mode"],"priority"?: number,"queue_name"?: string,"queueing_lock"?: string | null,"scheduled_at"?: string | null,"status"?: Database["public"]['Enums']["procrastinate_job_status"],"task_name"?: string,"worker_id"?: number | null
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "procrastinate_jobs_worker_id_fkey"
-      columns: ["worker_id"]
-isOneToOne: false
-      referencedRelation: "procrastinate_workers"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"procrastinate_periodic_defers": {
-                  Row: {
-                    "defer_timestamp": number | null,"id": number,"job_id": number | null,"periodic_id": string,"task_name": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "defer_timestamp"?: number | null,"id"?: number,"job_id"?: number | null,"periodic_id"?: string,"task_name": string
-                  }
-                  Update: {
-                    "defer_timestamp"?: number | null,"id"?: number,"job_id"?: number | null,"periodic_id"?: string,"task_name"?: string
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "procrastinate_periodic_defers_job_id_fkey"
-      columns: ["job_id"]
-isOneToOne: false
-      referencedRelation: "procrastinate_jobs"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"procrastinate_workers": {
-                  Row: {
-                    "id": number,"last_heartbeat": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "id"?: never,"last_heartbeat"?: string
-                  }
-                  Update: {
-                    "id"?: never,"last_heartbeat"?: string
-                  }
-                  Relationships: [
-                    
-                  ]
-                }
-          }
-          Views: {
-            [_ in never]: never
-          }
-          Functions: {
-            "procrastinate_cancel_job_v1":
-{ Args: { "abort": boolean,"delete_job": boolean,"job_id": number }; Returns: number
-                           },
-"procrastinate_defer_jobs_v2":
-{ Args: { "jobs": (Database["public"]['CompositeTypes']["procrastinate_job_to_defer_v2"])[] }; Returns: (number)[]
-                           },
-"procrastinate_defer_periodic_job_v3":
-{ Args: { "_args": Json,"_defer_timestamp": number,"_lock": string,"_lock_mode": Database["public"]['Enums']["procrastinate_lock_mode"],"_periodic_id": string,"_priority": number,"_queue_name": string,"_queueing_lock": string,"_task_name": string }; Returns: number
-                           },
-"procrastinate_fetch_job_v2":
-{ Args: { "p_worker_id": number,"target_queue_names": (string)[] }; Returns: {
-              "abort_requested": boolean,
-"args": NonNullable<Json>,
-"attempts": number,
-"id": number,
-"lock": string | null,
-"lock_mode": Database["public"]['Enums']["procrastinate_lock_mode"],
-"priority": number,
-"queue_name": string,
-"queueing_lock": string | null,
-"scheduled_at": string | null,
-"status": Database["public"]['Enums']["procrastinate_job_status"],
-"task_name": string,
-"worker_id": number | null
-            }
-                          SetofOptions: {
-        from: "*"
-        to: "procrastinate_jobs"
-        isOneToOne: true
-        isSetofReturn: false
-      } },
-"procrastinate_finish_job_v1":
-{ Args: { "delete_job": boolean,"end_status": Database["public"]['Enums']["procrastinate_job_status"],"job_id": number }; Returns: undefined
-                           },
-"procrastinate_prune_stalled_workers_v1":
-{ Args: { "seconds_since_heartbeat": number }; Returns: {
-              "worker_id": number
-            }[]
-                           },
-"procrastinate_register_worker_v1":
-{ Args: Record<PropertyKey, never>; Returns: {
-              "worker_id": number
-            }[]
-                           },
-"procrastinate_retry_job_v1":
-{ Args: { "job_id": number,"new_lock": string,"new_priority": number,"new_queue_name": string,"retry_at": string }; Returns: undefined
-                           },
-"procrastinate_retry_job_v2":
-{ Args: { "job_id": number,"new_lock": string,"new_priority": number,"new_queue_name": string,"retry_at": string }; Returns: undefined
-                           },
-"procrastinate_unregister_worker_v1":
-{ Args: { "worker_id": number }; Returns: undefined
-                           },
-"procrastinate_update_heartbeat_v1":
-{ Args: { "worker_id": number }; Returns: undefined
-                           },
-"show_limit":
-{ Args: Record<PropertyKey, never>; Returns: number
-                           },
-"show_trgm":
-{ Args: { "": string }; Returns: (string)[]
-                           }
-          }
-          Enums: {
-            "procrastinate_job_event_type": "deferred"|"started"|"deferred_for_retry"|"failed"|"succeeded"|"cancelled"|"abort_requested"|"aborted"|"scheduled"|"retried","procrastinate_job_status": "todo"|"doing"|"succeeded"|"failed"|"cancelled"|"aborting"|"aborted","procrastinate_lock_mode": "ordered"|"mutex"
-          }
-          CompositeTypes: {
-            "procrastinate_job_to_defer_v2": {
-                        "queue_name": string | null,"task_name": string | null,"priority": number | null,"lock": string | null,"queueing_lock": string | null,"args": Json | null,"scheduled_at": string | null,"lock_mode": Database["public"]['Enums']["procrastinate_lock_mode"] | null
-                      }
-          }
         }
 }
 
 type DatabaseWithoutInternals = Omit<Database, '__InternalSupabase'>
 
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "app">]
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
@@ -857,10 +798,6 @@ export const Constants = {
   "app": {
           Enums: {
             "actor_tipo": ["USUARIO", "CONECTOR", "SISTEMA"],"estado_facturacion": ["NO_FACTURABLE", "FACTURABLE", "PREFACTURADO", "FACTURADO"],"estado_operativo": ["GUIA_CREADA", "PENDIENTE_RECOGIDA", "EN_TRANSITO_A_LUCG", "RECIBIDO_BODEGA", "CON_DIFERENCIA_RECEPCION", "DISPONIBLE_ASIGNACION", "BLOQUEADO_BODEGA", "ASIGNADO", "EN_PODER_REPARTIDOR", "EN_RUTA", "ENTREGADO", "ENTREGADO_PARCIAL", "CON_NOVEDAD", "REPROGRAMADO", "DEVUELTO_BODEGA", "FALTANTE", "EN_DEVOLUCION", "DEVUELTO_REMITENTE", "ENTREGADO_TRANSPORTADOR_TERCERO", "SINIESTRADO", "ANULADO"],"estado_recaudo": ["NO_APLICA", "PENDIENTE", "COBRADO", "LEGALIZADO", "GIRADO"],"tipo_cuenta": ["ALIADO", "DIRECTO", "OCASIONAL", "TIENDA"],"tipo_custodia": ["ALIADO", "VEHICULO_TRONCAL", "BODEGA", "REPARTIDOR", "DESTINATARIO", "REMITENTE", "TRANSPORTADOR_TERCERO", "NINGUNA"],"tipo_evento": ["ENVIO_CREADO", "RELACION_IMPORTADA", "RECEPCION_ESCANEO", "RECEPCION_CERRADA", "DIFERENCIA_RECEPCION", "CLASIFICADO", "BLOQUEADO", "DESBLOQUEADO", "ASIGNADO", "DESASIGNADO", "CUSTODIA_REPARTIDOR", "RUTA_INICIADA", "INTENTO_EXITOSO", "INTENTO_PARCIAL", "INTENTO_FALLIDO", "NOVEDAD_DECISION", "REPROGRAMADO", "TRANSFERENCIA", "RETORNO_BODEGA", "FALTANTE", "LOTE_DEVOLUCION", "DEVUELTO", "ENTREGA_TRANSPORTADOR_TERCERO", "SINIESTRO", "ANULADO", "RECAUDO_COBRADO", "RECAUDO_LEGALIZADO", "RECAUDO_GIRADO", "CARGO_GENERADO", "IMILE_LLEGADA", "IMILE_ENTREGA", "CORRECCION"]
-          }
-        },"public": {
-          Enums: {
-            "procrastinate_job_event_type": ["deferred", "started", "deferred_for_retry", "failed", "succeeded", "cancelled", "abort_requested", "aborted", "scheduled", "retried"],"procrastinate_job_status": ["todo", "doing", "succeeded", "failed", "cancelled", "aborting", "aborted"],"procrastinate_lock_mode": ["ordered", "mutex"]
           }
         }
 } as const
