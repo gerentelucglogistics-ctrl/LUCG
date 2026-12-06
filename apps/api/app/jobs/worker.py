@@ -1,4 +1,5 @@
 import uuid
+from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date
 
@@ -201,6 +202,31 @@ def _encadenar_calidad(importacion_id: uuid.UUID) -> None:
         sentry_sdk.capture_message(
             f"calidad: no se pudo encolar el recalculo ({type(e).__name__})", level="warning"
         )
+
+
+@app.periodic(cron="*/15 * * * *")
+@app.task(name="revisar_calidad", queueing_lock="revisar_calidad", pass_context=True)
+def revisar_calidad(context: procrastinate.JobContext, timestamp: int) -> None:
+    """Reconciliación de D-11: encola los (cuenta, día) cuyo cálculo falta o quedó desactualizado.
+
+    `dias_por_revisar` compara la huella de los umbrales efectivos y el número de entregas con lo registrado
+    en `app.calculos_calidad`, así que repara un cambio de umbrales por SQL o migración, un encolado perdido
+    tras una importación y entregas nuevas en un día ya calculado. Cuando 2.1 agregue la edición de contratos,
+    podrá llamar `encolar_recalculo` directamente. Un error sale solo con su código (`FalloImportacion`).
+    """
+    fallo: FalloImportacion | None = None
+    try:
+        with SessionLocal() as s:
+            pares = calidad_servicio.dias_por_revisar(s)
+        por_cuenta: dict[uuid.UUID, list[date]] = defaultdict(list)
+        for cuenta, dia in pares:
+            por_cuenta[cuenta].append(dia)
+        for cuenta, dias in por_cuenta.items():
+            encolar_recalculo(cuenta, dias)
+    except Exception as e:
+        fallo = FalloImportacion(_codigo(e), reintentable=es_reintentable(e))
+    if fallo is not None:
+        raise fallo
 
 
 # Fase 4+: procesar_evidencia, generar_acta, reporte_diario, notificar

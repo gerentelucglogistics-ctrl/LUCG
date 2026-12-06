@@ -449,3 +449,77 @@ def test_calidad_falla_job_solo_con_el_codigo(cuenta_confirmada: uuid.UUID, engi
     estrategia = worker.recalcular_calidad_imile.retry_strategy
     assert estrategia is not None
     assert estrategia.get_retry_exception(exc.value, _job(0)) is None
+
+
+# --- calidad: periódico de reconciliación (D-11) ------------------------------------------------------------
+
+_CONTEXTO_PERIODICO = cast(JobContext, SimpleNamespace(job=SimpleNamespace(attempts=0)))
+
+
+def test_revisar_calidad_es_periodica() -> None:
+    periodicas = {p.task.name: p for p in worker_app.periodic_registry.periodic_tasks.values()}
+    assert periodicas["revisar_calidad"].cron == "*/15 * * * *"
+    assert worker.revisar_calidad.queueing_lock == "revisar_calidad"
+
+
+async def _revisar() -> None:
+    await sync_to_async(worker.revisar_calidad.func, _CONTEXTO_PERIODICO, timestamp=0)
+
+
+async def test_revisar_encola_sin_calculo_y_tras_cambiar_umbrales(
+    cuenta_confirmada: uuid.UUID, engine_admin: Engine, storage_falso: dict[str, bytes]
+) -> None:
+    """La base es compartida: revisar_calidad también encola días de otras cuentas; solo se mira esta."""
+    with SessionLocal() as s:
+        importar_fixture(s, cuenta_confirmada, "entregas_dia.xlsx")  # en el acto: sin encadenado ni cálculo
+
+    async with worker_app.open_async():
+        await _revisar()  # sin cálculo → encola
+        assert len(_jobs_calidad(engine_admin, cuenta_confirmada)) == 1
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+        assert [j["status"] for j in _jobs_calidad(engine_admin, cuenta_confirmada)] == ["succeeded"]
+        assert _calculo(engine_admin, cuenta_confirmada) is not None
+
+        await _revisar()  # al día: no encola
+        assert len(_jobs_calidad(engine_admin, cuenta_confirmada)) == 1
+
+        # Cambio de umbral por SQL: la huella cambia y el día vuelve a encolarse sin intervención.
+        reglas = {"controles_calidad": {"RAFAGA": {"min_segundos": 90}}}
+        with Session(engine_admin) as s:
+            s.execute(
+                text("update app.contratos set reglas = reglas || cast(:r as jsonb) where cuenta_id = :c"),
+                {"r": json.dumps(reglas), "c": cuenta_confirmada},
+            )
+            s.commit()
+        await _revisar()
+        assert len(_jobs_calidad(engine_admin, cuenta_confirmada)) == 2
+        await worker_app.run_worker_async(queues=["default"], wait=False)
+
+    assert [j["status"] for j in _jobs_calidad(engine_admin, cuenta_confirmada)] == ["succeeded", "succeeded"]
+
+
+def test_revisar_falla_solo_con_el_codigo(monkeypatch: pytest.MonkeyPatch) -> None:
+    def falla(_s: Session) -> list[tuple[uuid.UUID, date]]:
+        raise DBAPIError("select %(p)s", {"p": "Juana Pérez 7.88,-76.62"}, Exception("restricción"))
+
+    monkeypatch.setattr(worker.calidad_servicio, "dias_por_revisar", falla)
+
+    with pytest.raises(FalloImportacion) as exc:
+        worker.revisar_calidad.func(_CONTEXTO_PERIODICO, timestamp=0)
+
+    assert str(exc.value) == "DBAPIError"
+    assert "Juana" not in repr(exc.value)
+    assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
+
+
+def test_revisar_encola_por_cuenta(monkeypatch: pytest.MonkeyPatch) -> None:
+    a, b = uuid.uuid4(), uuid.uuid4()
+    pares = [(a, DIA), (b, DIA), (a, date(2026, 11, 5))]
+    encolados: list[tuple[uuid.UUID, list[date]]] = []
+    monkeypatch.setattr(worker.calidad_servicio, "dias_por_revisar", lambda _s: pares)
+    monkeypatch.setattr(worker, "encolar_recalculo", lambda c, d: encolados.append((c, list(d))) or len(d))
+
+    worker.revisar_calidad.func(_CONTEXTO_PERIODICO, timestamp=0)
+
+    assert encolados == [(a, [DIA, date(2026, 11, 5)]), (b, [DIA])]
