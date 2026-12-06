@@ -272,7 +272,7 @@ def confirmar_por_da(
         auditar(
             s,
             actor_id=actor_id,
-            accion="EQUIVALENCIA_CONFIRMADA",
+            accion="EQUIVALENCIA_CONFIRMADA" if repartidor_id is not None else "EQUIVALENCIA_NO_LIQUIDABLE",
             objeto=OBJETO,
             objeto_id=nuevo,
             antes=None,
