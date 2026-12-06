@@ -8,10 +8,12 @@ coordenada hasta ±0,003°, así que no prueban el radio).
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from app.modules.conectores.imile.calidad import (
     ControlCalidad,
@@ -19,6 +21,7 @@ from app.modules.conectores.imile.calidad import (
     Hallazgo,
     UmbralesCalidad,
     dia_bogota,
+    distancia_m,
     evaluar,
     huella_umbrales,
     umbrales_efectivos,
@@ -320,7 +323,8 @@ def test_municipio_igual_o_sin_dato_no_se_marca(codigo: str | None, llegada: str
 
 
 def entregas_que_disparan_todo() -> list[EntregaEvaluada]:
-    return [
+    """Una entrega por control individual (cada una con su DA) y un grupo para MISMO_PUNTO y RAFAGA."""
+    individuales = [
         entrega(origen_datos="Web"),
         entrega(coordenadas_foto=None, coordenadas_reportadas=None),
         entrega(tipo_receptor="OTRO", firmante=""),
@@ -328,23 +332,26 @@ def entregas_que_disparan_todo() -> list[EntregaEvaluada]:
         entrega(hora=HORA_18Z, entrega_sin_conexion="2026-11-04T11:00:00Z"),
         entrega(municipio_codigo="05045", municipio_llegada="05837"),
     ]
+    individuales = [
+        EntregaEvaluada(
+            e.evento_id, e.envio_id, e.hora, {**e.payload, "da_normalizado": f"da {i}"}, e.municipio_llegada
+        )
+        for i, e in enumerate(individuales)
+    ]
+    grupo = [entrega(hora=HORA_BASE + timedelta(seconds=30 * i), da_normalizado="grupo") for i in range(6)]
+    return individuales + grupo
 
 
-@pytest.mark.parametrize(
-    "control",
-    [
-        C.WEB_SIN_APP,
-        C.SIN_COORDENADAS,
-        C.RECEPTOR_OTROS_SIN_NOMBRE,
-        C.FUERA_HORARIO,
-        C.OFFLINE_TARDIO,
-        C.MUNICIPIO_DISTINTO,
-    ],
-)
+@pytest.mark.parametrize("control", list(C))
 def test_inactivo_no_produce_hallazgos(control: ControlCalidad) -> None:
     xs = entregas_que_disparan_todo()
     assert control in controles(evaluar(xs, DEFECTO))
     assert control not in controles(evaluar(xs, con(**{control.value: {"activo": False}})))
+
+
+def test_inactivo_individuales_no_se_cruzan_con_los_de_grupo() -> None:
+    hallazgos = evaluar(entregas_que_disparan_todo()[:6], DEFECTO)
+    assert sorted(controles(hallazgos)) == sorted(set(C) - {C.MISMO_PUNTO, C.RAFAGA})
 
 
 # --- privacidad y contrato ------------------------------------------------------------------------------
@@ -354,7 +361,7 @@ _PROHIBIDAS = {"coordenadas_foto", "coordenadas_reportadas", "firmante", "consig
 
 def test_privacidad_el_detalle_no_lleva_datos_personales() -> None:
     hallazgos = evaluar(entregas_que_disparan_todo(), DEFECTO)
-    assert len({h.control for h in hallazgos}) == 6
+    assert {h.control for h in hallazgos} == set(C)
     for h in hallazgos:
         assert not _PROHIBIDAS & h.detalle.keys()
         texto = repr(h.detalle)
@@ -388,3 +395,214 @@ def test_codigos_estables() -> None:
         "MUNICIPIO_DISTINTO",
     ]
     assert list(UmbralesCalidad.model_fields) == [c.value for c in C]
+
+
+# --- distancia ------------------------------------------------------------------------------------------
+
+LAT, LNG = PUNTO
+DIEZ_M = 0.00009  # ~10 m de latitud
+TREINTA_M = 0.00027  # ~30 m de latitud
+
+
+def test_distancia_cero_y_desplazamientos_conocidos() -> None:
+    assert distancia_m((LAT, LNG), (LAT, LNG)) == 0
+    assert 9.5 <= distancia_m((LAT, LNG), (LAT + DIEZ_M, LNG)) <= 10.5
+    assert 29.5 <= distancia_m((LAT, LNG), (LAT + TREINTA_M, LNG)) <= 30.5
+    assert distancia_m((LAT, LNG), (LAT + DIEZ_M, LNG)) == distancia_m((LAT + DIEZ_M, LNG), (LAT, LNG))
+
+
+# --- mismo_punto ----------------------------------------------------------------------------------------
+
+
+def en_punto(
+    dlat: float, i: int, *, da: str | None = "juan perez", hora: datetime = HORA_BASE
+) -> EntregaEvaluada:
+    """Entrega con foto desplazada `dlat` grados de PUNTO; separadas 10 min para no disparar RAFAGA."""
+    coordenada = [LAT + dlat, LNG]
+    return entrega(
+        hora=hora + timedelta(minutes=10 * i),
+        da_normalizado=da,
+        coordenadas_foto=coordenada,
+        coordenadas_reportadas=coordenada,
+    )
+
+
+def mismo_punto(hallazgos: list[Hallazgo]) -> list[Hallazgo]:
+    return [h for h in hallazgos if h.control is C.MISMO_PUNTO]
+
+
+def test_mismo_punto_seis_a_diez_metros_se_marcan() -> None:
+    xs = [en_punto(DIEZ_M * (i % 2), i) for i in range(6)]
+    hallazgos = mismo_punto(evaluar(xs, DEFECTO))
+    assert {h.evento_id for h in hallazgos} == {e.evento_id for e in xs}
+    esperado = {"entregas_en_radio": 6, "max_por_dia": 5, "radio_m": 20.0, "fuente": "foto"}
+    assert all(h.detalle == esperado for h in hallazgos)
+
+
+def test_mismo_punto_cinco_no_se_marcan() -> None:
+    assert evaluar([en_punto(0, i) for i in range(5)], DEFECTO) == []
+
+
+def test_mismo_punto_una_a_treinta_metros_no_cuenta_con_radio_20() -> None:
+    xs = [en_punto(0, i) for i in range(5)] + [en_punto(TREINTA_M, 5)]
+    assert mismo_punto(evaluar(xs, DEFECTO)) == []
+
+
+def test_mismo_punto_con_radio_50_la_de_treinta_metros_cuenta() -> None:
+    xs = [en_punto(0, i) for i in range(5)] + [en_punto(TREINTA_M, 5)]
+    hallazgos = mismo_punto(evaluar(xs, con(MISMO_PUNTO={"radio_m": 50})))
+    assert len(hallazgos) == 6
+    assert {h.detalle["radio_m"] for h in hallazgos} == {50.0}
+
+
+def test_mismo_punto_sin_foto_usa_la_reportada() -> None:
+    xs = [
+        entrega(
+            hora=HORA_BASE + timedelta(minutes=10 * i), coordenadas_foto=None, coordenadas_reportadas=PUNTO
+        )
+        for i in range(6)
+    ]
+    hallazgos = mismo_punto(evaluar(xs, DEFECTO))
+    assert len(hallazgos) == 6
+    assert {h.detalle["fuente"] for h in hallazgos} == {"reportada"}
+
+
+def test_mismo_punto_sin_coordenadas_o_sin_da_no_participan() -> None:
+    cerca = [en_punto(0, i) for i in range(5)]
+    sin_coordenadas = entrega(
+        hora=HORA_BASE + timedelta(hours=2), coordenadas_foto=None, coordenadas_reportadas=None
+    )
+    sin_da = en_punto(0, 6, da=None)
+    malformada = entrega(
+        hora=HORA_BASE + timedelta(hours=3), coordenadas_foto=["x", 1], coordenadas_reportadas=None
+    )
+    hallazgos = evaluar([*cerca, sin_coordenadas, sin_da, malformada], DEFECTO)
+    assert mismo_punto(hallazgos) == []
+    assert {h.evento_id for h in hallazgos} == {sin_coordenadas.evento_id}
+
+
+def test_mismo_punto_dos_da_distintos_no_se_suman() -> None:
+    xs = [en_punto(0, i, da="ana") for i in range(3)] + [en_punto(0, i, da="beto") for i in range(3, 6)]
+    assert evaluar(xs, DEFECTO) == []
+
+
+def test_mismo_punto_dos_dias_de_bogota_no_se_suman() -> None:
+    hoy = datetime(2026, 11, 4, 9, 0, tzinfo=BOGOTA)
+    manana = hoy + timedelta(days=1)
+    xs = [en_punto(0, i, hora=hoy) for i in range(3)] + [en_punto(0, i, hora=manana) for i in range(3)]
+    assert evaluar(xs, DEFECTO) == []
+
+
+def test_mismo_punto_max_por_dia_cero_marca_cualquier_entrega_con_punto() -> None:
+    [h] = evaluar([en_punto(0, 0)], con(MISMO_PUNTO={"max_por_dia": 0}))
+    assert h.detalle["entregas_en_radio"] == 1
+
+
+# --- rafaga ---------------------------------------------------------------------------------------------
+
+
+def a_las(
+    segundos: int, *, da: str | None = "juan perez", evento_id: uuid.UUID | None = None
+) -> EntregaEvaluada:
+    return entrega(hora=HORA_BASE + timedelta(seconds=segundos), da_normalizado=da, evento_id=evento_id)
+
+
+def test_rafaga_dos_a_59_segundos_se_marcan() -> None:
+    a, b = a_las(0), a_las(59)
+    hallazgos = evaluar([a, b], DEFECTO)
+    assert controles(hallazgos) == [C.RAFAGA, C.RAFAGA]
+    detalle = {h.evento_id: h.detalle for h in hallazgos}
+    assert detalle[a.evento_id] == {"segundos": 59, "min_segundos": 60, "evento_vecino": str(b.evento_id)}
+    assert detalle[b.evento_id] == {"segundos": 59, "min_segundos": 60, "evento_vecino": str(a.evento_id)}
+
+
+def test_rafaga_a_60_segundos_no_se_marca() -> None:
+    assert evaluar([a_las(0), a_las(60)], DEFECTO) == []
+
+
+def test_rafaga_tres_seguidas_se_marcan_una_vez_cada_una() -> None:
+    a, b, c = a_las(0), a_las(30), a_las(50)
+    hallazgos = evaluar([c, a, b], DEFECTO)
+    assert sorted(h.evento_id for h in hallazgos) == sorted([a.evento_id, b.evento_id, c.evento_id])
+    medio = next(h for h in hallazgos if h.evento_id == b.evento_id)
+    assert medio.detalle["segundos"] == 20
+    assert medio.detalle["evento_vecino"] == str(c.evento_id)
+
+
+def test_rafaga_da_distintos_o_sin_da_no_se_marca() -> None:
+    assert evaluar([a_las(0, da="ana"), a_las(10, da="beto")], DEFECTO) == []
+    assert evaluar([a_las(0, da=None), a_las(10, da=None)], DEFECTO) == []
+
+
+def test_rafaga_empate_de_hora_ordena_por_evento_id() -> None:
+    menor, mayor = uuid.UUID(int=1), uuid.UUID(int=2)
+    hallazgos = evaluar([a_las(0, evento_id=mayor), a_las(0, evento_id=menor)], DEFECTO)
+    assert [h.evento_id for h in hallazgos] == [menor, mayor]
+    assert [h.detalle["evento_vecino"] for h in hallazgos] == [str(mayor), str(menor)]
+    assert all(h.detalle["segundos"] == 0 for h in hallazgos)
+
+
+def test_rafaga_segundos_fraccionarios() -> None:
+    a = entrega(hora=HORA_BASE)
+    b = entrega(hora=HORA_BASE + timedelta(seconds=1, milliseconds=500))
+    assert {h.detalle["segundos"] for h in evaluar([a, b], DEFECTO)} == {1.5}
+
+
+def test_rafaga_con_umbral_propio() -> None:
+    xs = [a_las(0), a_las(90)]
+    assert evaluar(xs, DEFECTO) == []
+    assert len(evaluar(xs, con(RAFAGA={"min_segundos": 120}))) == 2
+
+
+# --- orden (propiedades) --------------------------------------------------------------------------------
+
+_DAS = st.sampled_from(["ana", "beto", "carla"])
+_REJILLA = st.tuples(st.integers(0, 3), st.integers(0, 3)).map(
+    lambda c: [LAT + c[0] * 1e-4, LNG + c[1] * 1e-4]
+)
+_COORDENADA = st.one_of(st.none(), _REJILLA)
+
+
+@st.composite
+def entregas(draw: st.DrawFn) -> list[EntregaEvaluada]:
+    """0..30 entregas de 3 DA, en un mismo día, con coordenadas en una rejilla de ~11 m o null."""
+    ids = draw(st.lists(st.uuids(), max_size=30, unique=True))
+    return [
+        EntregaEvaluada(
+            evento_id=evento_id,
+            envio_id=uuid.uuid4(),
+            hora=HORA_BASE + timedelta(seconds=draw(st.integers(0, 1800))),
+            payload=payload_base(
+                da_normalizado=draw(_DAS),
+                coordenadas_foto=draw(_COORDENADA),
+                coordenadas_reportadas=draw(_COORDENADA),
+                origen_datos=draw(st.sampled_from(["REDeliveryApp", "Web", None])),
+                tipo_receptor=draw(st.sampled_from(["DESTINATARIO", "OTRO", None])),
+                firmante=draw(st.sampled_from(["Ana", "", None])),
+            ),
+            municipio_llegada="05045",
+        )
+        for evento_id in ids
+    ]
+
+
+@settings(max_examples=200, deadline=None)
+@given(entregas())
+def test_orden_evaluar_no_depende_del_orden_de_entrada(xs: list[EntregaEvaluada]) -> None:
+    resultado = evaluar(xs, DEFECTO)
+    assert evaluar(list(reversed(xs)), DEFECTO) == resultado
+    assert evaluar(sorted(xs, key=lambda e: e.evento_id), DEFECTO) == resultado
+    claves = [(h.evento_id, h.control) for h in resultado]
+    assert len(claves) == len(set(claves))
+    assert {h.evento_id for h in resultado} <= {e.evento_id for e in xs}
+    assert resultado == sorted(resultado, key=lambda h: (h.dia, h.control, h.evento_id))
+
+
+@settings(max_examples=200, deadline=None)
+@given(entregas())
+def test_umbral_cambia_rafaga_mas_alto_es_superconjunto_y_sin_mismo_punto(xs: list[EntregaEvaluada]) -> None:
+    def ids(u: UmbralesCalidad, control: ControlCalidad) -> set[uuid.UUID]:
+        return {h.evento_id for h in evaluar(xs, u) if h.control is control}
+
+    assert ids(DEFECTO, C.RAFAGA) <= ids(con(RAFAGA={"min_segundos": 120}), C.RAFAGA)
+    assert ids(con(MISMO_PUNTO={"activo": False}), C.MISMO_PUNTO) == set()

@@ -35,11 +35,14 @@ destinatario), nombres, firmante ni consignatario.
 
 import hashlib
 import json
+import math
 import uuid
-from collections.abc import Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from enum import StrEnum
+from itertools import pairwise
 from typing import Annotated, Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, Strict, StrictBool, ValidationError, model_validator
@@ -235,6 +238,91 @@ def _municipio_distinto(e: EntregaEvaluada) -> dict[str, Any] | None:
     return {"llegada": llegada, "entrega": entrega}
 
 
+RADIO_TIERRA_M = 6_371_008.8
+Punto = tuple[float, float]
+
+
+def distancia_m(a: Punto, b: Punto) -> float:
+    """Distancia haversine en metros entre dos puntos (lat, lng) en grados (radio medio 6 371 008,8 m)."""
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * RADIO_TIERRA_M * math.asin(math.sqrt(h))
+
+
+def _punto(valor: object) -> Punto | None:
+    """`[lat, lng]` numérico y finito → (lat, lng); cualquier otra cosa → None."""
+    if not isinstance(valor, list | tuple) or len(valor) != 2:
+        return None
+    if not all(isinstance(x, int | float) and not isinstance(x, bool) and math.isfinite(x) for x in valor):
+        return None
+    return float(valor[0]), float(valor[1])
+
+
+def _ubicacion(e: EntregaEvaluada) -> tuple[Punto, str] | None:
+    """Punto de MISMO_PUNTO (D-13): el de la foto o, sin foto, el reportado, con su fuente."""
+    foto = _punto(e.payload.get("coordenadas_foto"))
+    if foto is not None:
+        return foto, "foto"
+    reportada = _punto(e.payload.get("coordenadas_reportadas"))
+    return None if reportada is None else (reportada, "reportada")
+
+
+def _grupos(entregas: Sequence[EntregaEvaluada]) -> list[list[EntregaEvaluada]]:
+    """Entregas agrupadas por (da_normalizado, día de Bogotá); las que no tienen DA no participan."""
+    grupos: defaultdict[tuple[str, date], list[EntregaEvaluada]] = defaultdict(list)
+    for e in entregas:
+        da = _texto(e.payload.get("da_normalizado"))
+        if da is not None:
+            grupos[(da, dia_bogota(e.hora))].append(e)
+    return list(grupos.values())
+
+
+def _mismo_punto(
+    grupo: list[EntregaEvaluada], u: UmbralMismoPunto
+) -> Iterator[tuple[EntregaEvaluada, dict[str, Any]]]:
+    """Vecinos por punto: entregas del grupo a <= radio_m (incluida ella); se marca si son > max_por_dia."""
+    ubicadas = [(e, *ubicacion) for e in grupo if (ubicacion := _ubicacion(e)) is not None]
+    for e, punto, fuente in ubicadas:
+        en_radio = sum(1 for _, otro, _ in ubicadas if distancia_m(punto, otro) <= u.radio_m)
+        if en_radio > u.max_por_dia:
+            yield (
+                e,
+                {
+                    "entregas_en_radio": en_radio,
+                    "max_por_dia": u.max_por_dia,
+                    "radio_m": u.radio_m,
+                    "fuente": fuente,
+                },
+            )
+
+
+def _rafaga(
+    grupo: list[EntregaEvaluada], u: UmbralRafaga
+) -> Iterator[tuple[EntregaEvaluada, dict[str, Any]]]:
+    """Consecutivas por (hora, evento_id) a < min_segundos: se marcan las dos, con la menor distancia."""
+    orden = sorted(grupo, key=lambda e: (e.hora, e.evento_id))
+    cercania: dict[uuid.UUID, tuple[float, EntregaEvaluada]] = {}
+    for a, b in pairwise(orden):
+        segundos = (b.hora - a.hora).total_seconds()
+        if segundos >= u.min_segundos:
+            continue
+        for e, vecino in ((a, b), (b, a)):
+            previa = cercania.get(e.evento_id)
+            if previa is None or segundos < previa[0]:
+                cercania[e.evento_id] = (segundos, vecino)
+    for e in orden:
+        if e.evento_id in cercania:
+            segundos, vecino = cercania[e.evento_id]
+            yield (
+                e,
+                {
+                    "segundos": int(segundos) if segundos.is_integer() else round(segundos, 3),
+                    "min_segundos": u.min_segundos,
+                    "evento_vecino": str(vecino.evento_id),
+                },
+            )
+
+
 def evaluar(entregas: Sequence[EntregaEvaluada], u: UmbralesCalidad) -> list[Hallazgo]:
     """Hallazgos de los controles activos, únicos por (evento_id, control), por (día, control, id)."""
     hallazgos: dict[tuple[uuid.UUID, ControlCalidad], Hallazgo] = {}
@@ -261,5 +349,13 @@ def evaluar(entregas: Sequence[EntregaEvaluada], u: UmbralesCalidad) -> list[Hal
         for control, detalle in resultados:
             if isinstance(detalle, dict):
                 marcar(e, control, detalle)
+
+    for grupo in _grupos(entregas):
+        if u.MISMO_PUNTO.activo:
+            for e, detalle in _mismo_punto(grupo, u.MISMO_PUNTO):
+                marcar(e, C.MISMO_PUNTO, detalle)
+        if u.RAFAGA.activo:
+            for e, detalle in _rafaga(grupo, u.RAFAGA):
+                marcar(e, C.RAFAGA, detalle)
 
     return sorted(hallazgos.values(), key=lambda h: (h.dia, h.control, h.evento_id))
