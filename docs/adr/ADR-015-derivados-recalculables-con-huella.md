@@ -18,24 +18,35 @@
    recalculo de un (cuenta, día): se borra y se inserta en una sola transacción bajo
    `pg_advisory_xact_lock(hashtextextended('calidad:{cuenta}:{día}', 0))`. Nunca se edita a mano. Recalcular no
    escribe eventos ni marcas (regla 3).
-2. **Registro de cálculo con huella.** `app.calculos_calidad` (uno por cuenta y día) guarda la huella sha256 de los
-   umbrales efectivos, el número de entregas evaluadas, el número de hallazgos y la hora del cálculo.
+2. **Registro de cálculo con huella y marca de agua.** `app.calculos_calidad` (uno por cuenta y día) guarda la huella
+   sha256 de los umbrales efectivos, el número de hallazgos, la hora del cálculo y la marca de agua de los eventos que
+   leyó: `entregas` (IMILE_ENTREGA sin conflicto del día), `llegadas` (IMILE_LLEGADA sin conflicto de esos envíos) y
+   `marca_eventos` (la mayor `hora_servidor` entre todos ellos). La marca sale de la misma sentencia que las
+   entregas evaluadas (misma instantánea). Como `app.eventos` nunca se borra, (entregas, llegadas) solo crece: si no
+   cambia, el resultado del día tampoco. Los conteos son la comparación exacta; `marca_eventos` acota la búsqueda.
+   No basta comparar solo `marca_eventos`: `hora_servidor` es el inicio de la transacción que insertó el evento
+   (`now()`), no su commit, y una importación larga puede confirmar eventos «más viejos» que una marca ya registrada.
 3. **Tres disparadores, el mismo servicio (`recalcular_dia`):**
    - **Encadenado al final de la importación.** El worker (`procesar_importacion_imile`), tras COMPLETADA o
      COMPLETADA_CON_ERRORES, de llegada o de entregas, encola un `recalcular_calidad_imile` por cada día afectado,
      con `lock` y `queueing_lock` = `calidad:{cuenta}:{día}` (encolar dos veces deja un solo job). Un fallo al
      encolar no cambia el resultado de la importación; va a Sentry solo con el nombre del tipo de error. El CLI
      de importación recalcula en el acto (D-02 de 1.2).
-   - **Periódico `revisar_calidad`** cada 15 minutos. Compara la huella y el número de entregas de cada día con
-     lo registrado y encola los días sin cálculo o desactualizados. Así repara un cambio de umbral por SQL, un
-     encolado perdido y entregas nuevas, sin intervención.
+   - **Periódico `revisar_calidad`** cada 15 minutos. Compara la huella y la marca de agua de cada día con lo
+     registrado y encola los días sin cálculo o desactualizados. Así repara un cambio de umbral por SQL, un encolado
+     perdido (de entregas o de llegadas: una llegada tardía cambia MUNICIPIO_DISTINTO sin cambiar las entregas del
+     día) y entregas nuevas, sin intervención. No recorre toda la historia cada vez: de cada cuenta solo mira los
+     eventos (entregas, y llegadas con las entregas de su envío) con `hora_servidor` desde su `marca_eventos` más
+     reciente menos un margen de 6 h (`MARGEN_REVISION`: cubre la transacción larga, la cadencia y la cola), con los
+     índices de 0001 `(cuenta_id, tipo, hora_servidor)` y `(envio_id, hora_servidor)`. Una cuenta sin cálculos se
+     mira completa; una cuyos umbrales cambiaron (alguna huella registrada distinta de la actual), todos sus días.
    - **A mano:** `just recalcular-calidad <cuenta> [--desde --hasta]`, en el acto y sin encolar.
 4. **No se encola desde un disparador SQL.** Hacerlo acoplaría el esquema de negocio a las funciones internas de
    procrastinate (`procrastinate_defer_jobs_v2`). ADR-014 aplica la misma regla a las importaciones.
 5. **Ubicación y ADR-006, sin excepciones.** El seguimiento (pendientes, vencimientos, multa) vive en
    `app/modules/envios`. La calidad vive en `app/modules/conectores/imile`. Lee envíos y eventos solo por funciones
-   tipadas de `envios.consulta` (`entregas_imile_del_dia`, `dias_de_entrega`, `entregas_por_dia`,
-   `cuentas_con_entregas_imile`, `guias_aliado`) y el contrato por `envios.servicio.contrato_vigente`. Escribe solo
+   tipadas de `envios.consulta` (`entregas_imile_del_dia`, `marca_de`, `marcas_por_dia`, `dias_imile_desde`,
+   `dias_de_entrega`, `entregas_por_dia`, `guias_aliado`) y el contrato por `envios.servicio.contrato_vigente`. Escribe solo
    sus dos tablas. Aplican los umbrales de cobertura del 90 % que ya existen para `envios` y para el conector.
 6. **Pendientes y vencimientos no se persisten.** Se calculan al momento con `ahora` inyectado (D-01, D-18). Solo
    se persiste lo que es caro de calcular y depende de umbrales configurables.
@@ -47,7 +58,9 @@
 + El patrón vale para futuros derivados configurables (por ejemplo, el semáforo de 4.3): tabla por clave natural,
   registro con huella y los mismos tres disparadores.
 − Tras cambiar umbrales por SQL puede haber hasta 15 minutos de retraso (más la cola).
-− Una llegada tardía que no pase por el encadenado no cambia la huella ni el número de entregas del día. Su
-  MUNICIPIO_DISTINTO depende del encadenado o del CLI de recalculo.
++ Una llegada tardía cuyo encolado se pierde cambia la marca de agua del día y el periódico la repara.
+− Un día sin calcular cuyos eventos queden más de 6 h por detrás de la marca más reciente de su cuenta (p. ej. su
+  recalculo falló del todo mientras otro día posterior sí se calculó y el periódico no corrió en ese lapso) queda
+  fuera de la ventana. Lo repara un cambio de umbrales o `just recalcular-calidad`.
 − MISMO_PUNTO es O(n²) por grupo (DA y día). Con el volumen de IMILE (decenas de entregas por DA y día) es
   aceptable, y se vigila si crece.

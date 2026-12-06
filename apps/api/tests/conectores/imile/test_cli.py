@@ -16,7 +16,7 @@ from app.modules.conectores.imile import cli, lectura, servicio
 from app.modules.conectores.imile.columnas import LL_GUIA, LL_HORA
 from app.modules.conectores.imile.errores import StorageNoDisponible
 from app.modules.conectores.imile.esquemas import ConteosOut, ImportacionOut
-from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
+from tests.conectores.imile.conftest import DATO_PERSONAL, error_de_base, fixture_bytes, hacer_libro
 from tests.fabricas import fusionar_reglas
 
 
@@ -307,3 +307,29 @@ def test_cli_calidad_reglas_invalidas_no_cambian_el_codigo_de_salida(
     assert "calidad:" not in salida.out
     assert salida.err.strip() == "imile: REGLAS_CONTRATO_INVALIDAS"
     assert _calculos(engine_admin, cuenta_confirmada) == {}
+
+
+@pytest.mark.parametrize(("hora_invalida", "esperado"), [(False, 0), (True, 2)])
+def test_cli_calidad_error_de_base_no_cambia_el_codigo_ni_filtra_parametros(
+    tmp_path: Path,
+    cuenta_confirmada: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    hora_invalida: bool,
+    esperado: int,
+) -> None:
+    cabecera, valores = _filas_llegada_unicas(2)
+    if hora_invalida:
+        valores[1][LL_HORA] = "ayer por la tarde"
+    monkeypatch.setattr(cli, "dias_afectados", lambda _s, _i: (cuenta_confirmada, [DIA_ENTREGAS]))
+    monkeypatch.setattr(cli, "recalcular_dia", error_de_base)
+
+    codigo = cli.main([str(_escribir(tmp_path, cabecera, valores)), "--cuenta", str(cuenta_confirmada)])
+
+    salida = capsys.readouterr()
+    assert codigo == esperado
+    assert "calidad:" not in salida.out
+    assert salida.err.strip().splitlines()[-1] == "imile: calidad sin recalcular (OperationalError)"
+    assert DATO_PERSONAL not in salida.out + salida.err
+    assert "Traceback" not in salida.err

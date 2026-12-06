@@ -167,8 +167,9 @@ def test_rls_hallazgos_cuenta_ajena_ve_cero(conexion: Connection) -> None:
     _hallazgo(conexion, cuenta, envio, evento, "RAFAGA")
     conexion.execute(
         text(
-            "insert into app.calculos_calidad (cuenta_id, dia, huella_umbrales, entregas, hallazgos)"
-            " values (:c, :d, 'h', 1, 1)"
+            "insert into app.calculos_calidad"
+            " (cuenta_id, dia, huella_umbrales, entregas, llegadas, hallazgos)"
+            " values (:c, :d, 'h', 1, 0, 1)"
         ),
         {"c": cuenta, "d": date(2026, 11, 4)},
     )
@@ -213,8 +214,8 @@ def test_hallazgo_defaults(conexion: Connection) -> None:
 def test_calculo_unico_por_cuenta_y_dia(conexion: Connection) -> None:
     cuenta = _cuenta(conexion)
     sql = text(
-        "insert into app.calculos_calidad (cuenta_id, dia, huella_umbrales, entregas, hallazgos)"
-        " values (:c, :d, 'h', 3, 0)"
+        "insert into app.calculos_calidad (cuenta_id, dia, huella_umbrales, entregas, llegadas, hallazgos)"
+        " values (:c, :d, 'h', 3, 0, 0)"
     )
     conexion.execute(sql, {"c": cuenta, "d": date(2026, 11, 4)})
     with pytest.raises(DBAPIError, match="calculos_calidad_pkey"):
@@ -280,3 +281,24 @@ def test_indice_hallazgos(conexion: Connection, tabla: str, sufijo: str) -> None
         .all()
     )
     assert any(d.endswith(sufijo) for d in definiciones), definiciones
+
+
+def test_calculos_guardan_la_marca_de_agua(conexion: Connection) -> None:
+    """ADR-015: llegadas evaluadas (obligatoria) y max(hora_servidor) de lo leído (null sin entregas)."""
+    columnas = dict(
+        conexion.execute(
+            text(
+                "select column_name, data_type || ':' || is_nullable from information_schema.columns"
+                " where table_schema = 'app' and table_name = 'calculos_calidad'"
+            )
+        ).all()
+    )
+    assert columnas["llegadas"] == "integer:NO"
+    assert columnas["marca_eventos"] == "timestamp with time zone:YES"
+    cuenta = _cuenta(conexion)
+    sql = (
+        "insert into app.calculos_calidad (cuenta_id, dia, huella_umbrales, entregas, hallazgos)"
+        " values (:c, :d, 'h', 0, 0)"
+    )
+    with pytest.raises(DBAPIError, match="llegadas"):
+        conexion.execute(text(sql), {"c": cuenta, "d": date(2026, 11, 4)})

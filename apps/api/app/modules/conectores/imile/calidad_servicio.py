@@ -3,7 +3,7 @@
 Tabla derivada y recalculable: un hallazgo no es un evento ni una proyección (D-11, ADR-011) y recalcular
 nunca escribe eventos ni marcas (regla 3: solo `registrar_evento` escribe eventos). Cada recalculo reemplaza
 completos los hallazgos del día y deja constancia en el registro de cálculos (huella de los umbrales,
-entregas evaluadas, hallazgos).
+hallazgos y marca de agua de los eventos leídos: entregas, llegadas y mayor hora_servidor; ADR-015).
 
 ADR-006: este módulo no lee las tablas de envíos con SQL propio. Las entregas salen de `envios.consulta` y
 las reglas, de `envios.servicio.reglas_vigentes`. Solo escribe sus dos tablas: `app.hallazgos_calidad` y
@@ -13,8 +13,8 @@ las reglas, de `envios.servicio.reglas_vigentes`. Solo escribe sus dos tablas: `
 import json
 import uuid
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import sentry_sdk
@@ -34,11 +34,14 @@ from app.modules.conectores.imile.errores import ImportacionNoEncontrada
 from app.modules.conectores.imile.esquemas_calidad import HallazgoOut, PaginaHallazgosOut
 from app.modules.conectores.imile.normalizacion import normalizar_texto
 from app.modules.envios.consulta import (
+    MarcaEventos,
     dias_de_entrega,
+    dias_imile_desde,
     entregas_imile_del_dia,
-    entregas_imile_por_cuenta,
     entregas_por_dia,
     guias_aliado,
+    marca_de,
+    marcas_por_dia,
 )
 from app.modules.envios.errores import ReglasContratoInvalidas
 from app.modules.envios.servicio import contratos_vigentes, reglas_del_contrato, reglas_vigentes
@@ -51,10 +54,12 @@ _INSERTAR = text(
     " values (:c, :envio_id, :evento_id, :dia, :control, :da, cast(:detalle as jsonb))"
 )
 _REGISTRAR_CALCULO = text(
-    "insert into app.calculos_calidad (cuenta_id, dia, huella_umbrales, entregas, hallazgos)"
-    " values (:c, :d, :huella, :entregas, :hallazgos)"
+    "insert into app.calculos_calidad"
+    " (cuenta_id, dia, huella_umbrales, entregas, llegadas, marca_eventos, hallazgos)"
+    " values (:c, :d, :huella, :entregas, :llegadas, :marca, :hallazgos)"
     " on conflict (cuenta_id, dia) do update set huella_umbrales = excluded.huella_umbrales,"
-    " entregas = excluded.entregas, hallazgos = excluded.hallazgos, calculado_en = now()"
+    " entregas = excluded.entregas, llegadas = excluded.llegadas, marca_eventos = excluded.marca_eventos,"
+    " hallazgos = excluded.hallazgos, calculado_en = now()"
 )
 
 # Tablas propias del conector: la importación y sus filas (de ahí salen la cuenta y los envíos tocados).
@@ -63,9 +68,22 @@ _ENVIOS_IMPORTACION = text(
     "select distinct envio_id from app.importacion_filas where importacion_id = :id"
     " and resultado in ('creada', 'aplicada', 'conflicto') and envio_id is not null"
 )
-_CALCULOS = text(
-    "select cuenta_id, dia, huella_umbrales, entregas from app.calculos_calidad where cuenta_id = any(:ids)"
+# Por cuenta: la marca de agua más reciente ya calculada (acota la búsqueda del periódico) y las huellas
+# registradas (si alguna difiere de la actual, cambiaron los umbrales y se revisan todos los días).
+_RESUMEN_POR_CUENTA = text(
+    "select cuenta_id, max(marca_eventos), array_agg(distinct huella_umbrales)"
+    " from app.calculos_calidad group by cuenta_id"
 )
+_CALCULOS_DE_DIAS = text(
+    "select dia, huella_umbrales, entregas, llegadas, marca_eventos from app.calculos_calidad"
+    " where cuenta_id = :c and dia = any(:dias)"
+)
+
+#: Holgura de la ventana del periódico respecto de la marca de agua más reciente de la cuenta. hora_servidor
+#: es el inicio de la transacción que insertó el evento (now()), no su commit: una importación larga, o una
+#: que termina mientras se calcula otro día, deja eventos «más viejos» que una marca ya registrada. La
+#: holgura cubre esa transacción, la cadencia de 15 min y la cola del worker.
+MARGEN_REVISION = timedelta(hours=6)
 
 # Lista de hallazgos: filtros opcionales con binds (sin SQL armado). Los conteos usan los mismos filtros salvo
 # el de control; la página, todos.
@@ -130,7 +148,11 @@ def recalcular_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> ResultadoReca
     except ReglasContratoInvalidas:
         s.rollback()
         raise
-    entregas = [EntregaEvaluada(**asdict(e)) for e in entregas_imile_del_dia(s, cuenta_id, dia)]
+    leidas = entregas_imile_del_dia(s, cuenta_id, dia)
+    marca = marca_de(leidas)  # misma sentencia que las entregas evaluadas: misma instantánea
+    entregas = [
+        EntregaEvaluada(e.evento_id, e.envio_id, e.hora, e.payload, e.municipio_llegada) for e in leidas
+    ]
     hallazgos = evaluar(entregas, umbrales)
     s.execute(_BORRAR_DIA, {"c": cuenta_id, "d": dia})
     if hallazgos:
@@ -155,7 +177,9 @@ def recalcular_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> ResultadoReca
             "c": cuenta_id,
             "d": dia,
             "huella": huella_umbrales(umbrales),
-            "entregas": len(entregas),
+            "entregas": marca.entregas,
+            "llegadas": marca.llegadas,
+            "marca": marca.marca,
             "hallazgos": len(hallazgos),
         },
     )
@@ -186,20 +210,25 @@ def dias_afectados(s: Session, importacion_id: uuid.UUID) -> tuple[uuid.UUID, li
 
 
 def dias_por_revisar(s: Session) -> dict[uuid.UUID, list[date]]:
-    """Días de Bogotá, por cuenta, con entregas IMILE cuyo cálculo falta o quedó desactualizado.
+    """Días de Bogotá, por cuenta, con entregas IMILE cuyo cálculo falta o quedó desactualizado (ADR-015).
 
-    Contexto de sistema. Desactualizado: la huella de los umbrales efectivos actuales o el número de
-    entregas del día no coinciden con lo registrado. Una cuenta con reglas inválidas se omite y se avisa a
-    Sentry solo con su id. Tres consultas en total (entregas por cuenta y día, contratos vigentes y
-    cálculos), no tres por cuenta.
+    Contexto de sistema. Desactualizado: la huella de los umbrales efectivos actuales o la marca de agua del
+    día (entregas, llegadas de esos envíos y su mayor hora_servidor) no coinciden con lo registrado. Así
+    también se repara una llegada tardía cuyo encolado se perdió (cambia MUNICIPIO_DISTINTO sin cambiar las
+    entregas del día).
+
+    Búsqueda acotada: de cada cuenta solo se miran los eventos con hora_servidor desde su marca de agua más
+    reciente menos `MARGEN_REVISION`; una cuenta sin cálculos se mira completa, y una cuyos umbrales
+    cambiaron, todos sus días. Una cuenta con reglas inválidas se omite y se avisa a Sentry solo con su id.
     """
     fijar_contexto(s, None)
-    entregas = entregas_imile_por_cuenta(s)
-    cuentas = list(entregas)
+    resumen = {c: (m, set(h)) for c, m, h in s.execute(_RESUMEN_POR_CUENTA)}
+    desde: dict[uuid.UUID, datetime] = {c: m - MARGEN_REVISION for c, (m, _) in resumen.items() if m}
+    candidatos = dias_imile_desde(s, desde)
+    cuentas = sorted(set(candidatos) | set(resumen))
     contratos = contratos_vigentes(s, cuentas)
-    calculados = {(c, dia): (h, n) for c, dia, h, n in s.execute(_CALCULOS, {"ids": cuentas})}
     pendientes: dict[uuid.UUID, list[date]] = {}
-    for cuenta, por_dia in entregas.items():
+    for cuenta in cuentas:
         try:
             huella = huella_umbrales(_umbrales_de(reglas_del_contrato(contratos.get(cuenta))))
         except ReglasContratoInvalidas:
@@ -207,10 +236,27 @@ def dias_por_revisar(s: Session) -> dict[uuid.UUID, list[date]]:
                 "calidad: reglas inválidas en una cuenta", level="warning", tags={"cuenta_id": str(cuenta)}
             )
             continue
-        dias = [dia for dia, n in por_dia.items() if calculados.get((cuenta, dia)) != (huella, n)]
+        if cuenta in resumen and resumen[cuenta][1] != {huella}:
+            dias = list(entregas_por_dia(s, cuenta))  # cambiaron los umbrales: todos los días
+        else:
+            dias = candidatos.get(cuenta, [])
+        dias = _desactualizados(s, cuenta, huella, dias)
         if dias:
             pendientes[cuenta] = dias
     return pendientes
+
+
+def _desactualizados(s: Session, cuenta: uuid.UUID, huella: str, dias: list[date]) -> list[date]:
+    """Los `dias` sin cálculo o cuyo registro no coincide con la huella y la marca de agua actuales."""
+    if not dias:
+        return []
+    actuales = marcas_por_dia(s, cuenta, dias)
+    registrados = {
+        dia: (h, MarcaEventos(e, n, m))
+        for dia, h, e, n, m in s.execute(_CALCULOS_DE_DIAS, {"c": cuenta, "dias": dias})
+    }
+    vacia = MarcaEventos(0, 0, None)
+    return [dia for dia in dias if registrados.get(dia) != (huella, actuales.get(dia, vacia))]
 
 
 def listar_hallazgos(

@@ -3,7 +3,7 @@
 import json
 import uuid
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile.calidad import ControlCalidad
 from app.modules.conectores.imile.calidad_servicio import (
+    MARGEN_REVISION,
     dias_afectados,
     dias_con_entregas,
     dias_por_revisar,
@@ -93,7 +94,7 @@ def _conteo_por_guias(s: Session, cuenta: uuid.UUID, guias: set[str]) -> dict[st
 def _calculo(s: Session, cuenta: uuid.UUID, dia: date) -> dict[str, Any]:
     _coordinador(s)
     sql = (
-        "select huella_umbrales, entregas, hallazgos from app.calculos_calidad"
+        "select huella_umbrales, entregas, llegadas, marca_eventos, hallazgos from app.calculos_calidad"
         " where cuenta_id = :c and dia = :d"
     )
     return dict(s.execute(text(sql), {"c": cuenta, "d": dia}).mappings().one())
@@ -339,6 +340,51 @@ def test_dias_por_revisar_omite_reglas_invalidas(
     ) in avisos
     # Solo el código y el id de la cuenta: ni el valor ni la clave inválida (otros UUID pueden contener «-5»).
     assert all("-5" not in m and "radio_m" not in m and set(kw["tags"]) == {"cuenta_id"} for m, kw in avisos)
+
+
+def _municipio_distinto(s: Session, cuenta: uuid.UUID) -> int:
+    return sum(1 for _, control, _ in _hallazgos(s, cuenta, DIA) if control == "MUNICIPIO_DISTINTO")
+
+
+def test_dias_por_revisar_llegada_tardia_sin_encolado(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    """Entregas calculadas sin llegada; la llegada llega después y su encolado se pierde (aquí no se encola):
+    la marca de agua del día cambia, el periódico lo devuelve y el recalculo agrega MUNICIPIO_DISTINTO."""
+    s = sesion_lucg
+    importar_fixture(s, cuenta_imile, "entregas_dia.xlsx")
+    recalcular_dia(s, cuenta_imile, DIA)
+    assert _municipio_distinto(s, cuenta_imile) == 0
+    assert _calculo(s, cuenta_imile, DIA)["llegadas"] == 0
+    assert _de_cuenta(s, cuenta_imile) == []
+
+    importar_fixture(s, cuenta_imile, "llegada.xlsx")  # sin `_encadenar_calidad`: encolado perdido
+    assert _de_cuenta(s, cuenta_imile) == [DIA]
+    recalcular_dia(s, cuenta_imile, DIA)
+    assert _municipio_distinto(s, cuenta_imile) == ESPERADO_DIA["MUNICIPIO_DISTINTO"]
+    assert _calculo(s, cuenta_imile, DIA)["llegadas"] == 13
+    assert _de_cuenta(s, cuenta_imile) == []
+
+
+def test_dias_por_revisar_ventana_acotada_por_la_marca(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    """Solo se miran los eventos con hora_servidor desde la marca más reciente de la cuenta menos el margen:
+    con la marca registrada más allá del margen, la llegada nueva queda fuera de la búsqueda."""
+    s = sesion_lucg
+    importar_fixture(s, cuenta_imile, "entregas_dia.xlsx")
+    recalcular_dia(s, cuenta_imile, DIA)
+    marca = _calculo(s, cuenta_imile, DIA)["marca_eventos"]
+    assert marca is not None
+    s.execute(
+        text("update app.calculos_calidad set marca_eventos = :m where cuenta_id = :c"),
+        {"m": marca + MARGEN_REVISION + timedelta(hours=1), "c": cuenta_imile},
+    )
+    importar_fixture(s, cuenta_imile, "llegada.xlsx")
+    assert _de_cuenta(s, cuenta_imile) == []
+    # Un cambio de umbrales revisa todos los días aunque estén fuera de la ventana.
+    _cambiar_regla(s, cuenta_imile, "RAFAGA", "min_segundos", 90)
+    assert _de_cuenta(s, cuenta_imile) == [DIA]
 
 
 # --- lista de hallazgos ----------------------------------------------------------------------------

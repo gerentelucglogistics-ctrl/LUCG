@@ -434,3 +434,30 @@ def test_openapi_documenta_xlsx() -> None:
     assert exportacion.MIME_XLSX in ruta["responses"]["200"]["content"]
     nombres = {p["name"] for p in ruta["parameters"]} - {"authorization"}
     assert nombres == {"cuenta_id", "tipo", "fecha_desde", "fecha_hasta"}
+
+
+def test_llegada_futura_200_sin_antiguedad(
+    api_lectura: TestClient,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    storage_falso: dict[str, bytes],
+) -> None:
+    """Una llegada con fecha futura no tumba /resumen ni /pendientes de la cuenta (antes: 500)."""
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, PLAZO)
+    hoja_llegada = load_workbook(FIXTURES / "llegada.xlsx").active
+    assert hoja_llegada is not None
+    filas = [list(f) for f in hoja_llegada.iter_rows(values_only=True)]
+    cabecera, fila = [str(c) for c in filas[0]], filas[1]
+    fila[cabecera.index("Scan Time")] = "2099-01-01 09:00:00"
+    imp = importar_bytes(sesion_lucg, cuenta, hacer_libro(cabecera, [fila]))
+    assert (imp.conteos.creadas, imp.conteos.errores) == (1, 0), imp.conteos
+
+    h = cabeceras_lectura()
+    r = _get(api_lectura, "/resumen", cuenta, h)
+    assert r.status_code == 200, r.text
+    assert (r.json()["pendientes"], r.json()["pendientes_sin_llegada"]) == (1, 1)
+    p = _get(api_lectura, "/pendientes", cuenta, h)
+    assert p.status_code == 200, p.text
+    (item,) = p.json()["items"]
+    assert item["llegada"] is not None and (item["dias_antiguedad"], item["rango"]) == (None, None)

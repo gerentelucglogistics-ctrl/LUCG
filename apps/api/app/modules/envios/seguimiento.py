@@ -179,7 +179,9 @@ def _en_fechas(fecha_limite: datetime, desde: date | None, hasta: date | None) -
 def _pendientes(hechos: list[_Hechos], ahora: datetime) -> list[PendienteOut]:
     """Pendientes ordenados por (llegada, envio_id), con los sin llegada al final.
 
-    Un pendiente sin llegada (imposible en H1, posible desde H2) no tiene antigüedad ni rango.
+    Un pendiente sin llegada (imposible en H1, posible desde H2) no tiene antigüedad ni rango. Tampoco uno
+    cuya llegada cae en un día de Bogotá posterior a `ahora` (reloj del escáner adelantado): se muestra la
+    llegada tal cual, pero sin antigüedad ni rango, y cuenta en `pendientes_sin_llegada` como el anterior.
     """
     salida: list[PendienteOut] = []
     for h in sorted(
@@ -187,6 +189,8 @@ def _pendientes(hechos: list[_Hechos], ahora: datetime) -> list[PendienteOut]:
         key=lambda h: (h.llegada is None, h.llegada or ahora, h.envio_id),
     ):
         dias = None if h.llegada is None else dias_antiguedad(h.llegada, ahora)
+        if dias is not None and dias < 0:
+            dias = None
         salida.append(
             PendienteOut(
                 envio_id=h.envio_id,

@@ -47,14 +47,14 @@ isOneToOne: false
                   ]
                 },"calculos_calidad": {
                   Row: {
-                    "calculado_en": string,"cuenta_id": string,"dia": string,"entregas": number,"hallazgos": number,"huella_umbrales": string
+                    "calculado_en": string,"cuenta_id": string,"dia": string,"entregas": number,"hallazgos": number,"huella_umbrales": string,"llegadas": number,"marca_eventos": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "calculado_en"?: string,"cuenta_id": string,"dia": string,"entregas": number,"hallazgos": number,"huella_umbrales": string
+                    "calculado_en"?: string,"cuenta_id": string,"dia": string,"entregas": number,"hallazgos": number,"huella_umbrales": string,"llegadas": number,"marca_eventos"?: string | null
                   }
                   Update: {
-                    "calculado_en"?: string,"cuenta_id"?: string,"dia"?: string,"entregas"?: number,"hallazgos"?: number,"huella_umbrales"?: string
+                    "calculado_en"?: string,"cuenta_id"?: string,"dia"?: string,"entregas"?: number,"hallazgos"?: number,"huella_umbrales"?: string,"llegadas"?: number,"marca_eventos"?: string | null
                   }
                   Relationships: [
                     {

@@ -217,10 +217,14 @@ def _encadenar_calidad(importacion_id: uuid.UUID) -> None:
 def revisar_calidad(context: procrastinate.JobContext, timestamp: int) -> None:
     """Reconciliación de D-11: encola los (cuenta, día) cuyo cálculo falta o quedó desactualizado.
 
-    `dias_por_revisar` compara la huella de los umbrales efectivos y el número de entregas con lo registrado
-    en `app.calculos_calidad`, así que repara un cambio de umbrales por SQL o migración, un encolado perdido
-    tras una importación y entregas nuevas en un día ya calculado. Cuando 2.1 agregue la edición de contratos,
-    podrá llamar `encolar_recalculo` directamente. Un error sale solo con su código (`FalloImportacion`).
+    `dias_por_revisar` compara la huella de los umbrales efectivos y la marca de agua de cada día (entregas,
+    llegadas de esos envíos y su mayor hora_servidor) con lo registrado en `app.calculos_calidad` (ADR-015),
+    así que repara un cambio de umbrales por SQL o migración, un encolado perdido tras una importación de
+    entregas o de llegadas (una llegada tardía cambia MUNICIPIO_DISTINTO) y entregas nuevas en un día ya
+    calculado. No recorre toda la historia: de cada cuenta mira los eventos con hora_servidor desde su marca
+    más reciente menos `MARGEN_REVISION` (completa si no tiene cálculos o si cambiaron sus umbrales). Cuando
+    2.1 agregue la edición de contratos, podrá llamar `encolar_recalculo` directamente. Un error sale solo con
+    su código (`FalloImportacion`).
     """
 
     def revisar() -> None:

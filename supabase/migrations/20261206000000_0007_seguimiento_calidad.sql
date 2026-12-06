@@ -33,13 +33,19 @@ create table app.hallazgos_calidad (
 create index on app.hallazgos_calidad (cuenta_id, dia);
 create index on app.hallazgos_calidad (cuenta_id, control, dia);
 
--- Un registro por (cuenta, día) calculado: huella de los umbrales aplicados, entregas evaluadas (el periódico detecta
--- días con entregas nuevas sin recalcular), hallazgos y hora del cálculo aunque no haya hallazgos.
+-- Un registro por (cuenta, día) calculado: huella de los umbrales aplicados, entregas evaluadas, hallazgos y hora del
+-- cálculo aunque no haya hallazgos. Marca de agua de los eventos que leyó (ADR-015): `llegadas` = IMILE_LLEGADA de los
+-- envíos entregados ese día y `marca_eventos` = max(hora_servidor) de esas entregas y llegadas. Los eventos nunca se
+-- borran, así que (entregas, llegadas) solo crece: el periódico detecta entregas nuevas y llegadas tardías aunque se
+-- haya perdido el encolado, y acota su búsqueda a los eventos con hora_servidor reciente respecto de `marca_eventos`
+-- (índices de 0001 (cuenta_id, tipo, hora_servidor) y (envio_id, hora_servidor); no hace falta uno nuevo).
 create table app.calculos_calidad (
   cuenta_id uuid not null references app.cuentas(id),
   dia date not null,
   huella_umbrales text not null,
   entregas int not null,
+  llegadas int not null,
+  marca_eventos timestamptz,                 -- null solo si el día no tuvo entregas al calcular
   hallazgos int not null,
   calculado_en timestamptz not null default now(),
   primary key (cuenta_id, dia)

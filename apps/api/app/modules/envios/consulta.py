@@ -9,7 +9,7 @@ aplica igual dentro de las subconsultas.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -85,16 +85,56 @@ def obtener_envio(s: Session, envio_id: uuid.UUID, *, interno: bool = True) -> d
 # entregas. Los días son de America/Bogota; los límites se convierten a UTC en Python para usar el índice
 # (cuenta_id, tipo, hora_dispositivo) de 0007.
 
+# `ll`: llegadas sin conflicto del envío de cada entrega. Municipio de la primera (orden de la derivación),
+# cuántas son y su mayor hora_servidor (marca de agua del recalculo, ADR-015). Un agregado sin group by
+# siempre da una fila. `_MARCAS_POR_DIA` repite el mismo lateral (literal: sin SQL armado).
 _ENTREGAS_DEL_DIA = text(
     "select v.id as evento_id, v.envio_id, v.hora_dispositivo as hora, v.payload,"
-    " (select l.payload ->> 'municipio_codigo' from app.eventos l"
-    "  where l.envio_id = v.envio_id and l.tipo = 'IMILE_LLEGADA'"
-    "  and (l.payload -> cast(:clave as text)) is null"
-    "  order by l.hora_servidor, l.id limit 1) as municipio_llegada"
-    " from app.eventos v"
+    " ll.municipio as municipio_llegada, v.hora_servidor, ll.n as llegadas, ll.marca as marca_llegadas"
+    " from app.eventos v cross join lateral (select"
+    "  (array_agg(l.payload ->> 'municipio_codigo' order by l.hora_servidor, l.id))[1] as municipio,"
+    "  count(*) as n, max(l.hora_servidor) as marca"
+    "  from app.eventos l where l.envio_id = v.envio_id and l.tipo = 'IMILE_LLEGADA'"
+    "  and (l.payload -> cast(:clave as text)) is null) ll"
     " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
     " and v.hora_dispositivo >= :inicio and v.hora_dispositivo < :fin"
     " order by v.hora_dispositivo, v.id"
+)
+
+# Lo mismo que `marca_de(entregas_imile_del_dia(...))`, agregado en SQL por cada día pedido. Los límites
+# del día de Bogotá se calculan por fila: cada día usa el índice (cuenta_id, tipo, hora_dispositivo).
+_MARCAS_POR_DIA = text(
+    "select d.dia, count(*) as entregas, coalesce(sum(ll.n), 0) as llegadas,"
+    " max(greatest(v.hora_servidor, ll.marca)) as marca"
+    " from unnest(cast(:dias as date[])) as d(dia)"
+    " join app.eventos v on v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text)) is null"
+    " and v.hora_dispositivo >= (d.dia::timestamp at time zone 'America/Bogota')"
+    " and v.hora_dispositivo < ((d.dia + 1)::timestamp at time zone 'America/Bogota')"
+    " cross join lateral (select count(*) as n, max(l.hora_servidor) as marca"
+    "  from app.eventos l where l.envio_id = v.envio_id and l.tipo = 'IMILE_LLEGADA'"
+    "  and (l.payload -> cast(:clave as text)) is null) ll"
+    " group by d.dia"
+)
+
+# Días de Bogotá tocados por eventos con hora_servidor >= `desde` de la cuenta: entregas recientes y
+# entregas de envíos con una llegada reciente. Por cuenta (lateral sobre app.cuentas) con el índice
+# (cuenta_id, tipo, hora_servidor) de 0001; una cuenta sin `desde` se revisa completa.
+_DIAS_DESDE = text(
+    "select c.id as cuenta_id, d.dia from app.cuentas c"
+    " left join unnest(cast(:ids as uuid[]), cast(:desdes as timestamptz[])) as p(cuenta_id, desde)"
+    " on p.cuenta_id = c.id"
+    " cross join lateral ("
+    " select (v.hora_dispositivo at time zone 'America/Bogota')::date as dia from app.eventos v"
+    " where v.cuenta_id = c.id and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " and v.hora_servidor >= coalesce(p.desde, '-infinity')"
+    " union"
+    " select (v.hora_dispositivo at time zone 'America/Bogota')::date from app.eventos l"
+    " join app.eventos v on v.envio_id = l.envio_id and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text)) is null"
+    " where l.cuenta_id = c.id and l.tipo = 'IMILE_LLEGADA' and (l.payload -> cast(:clave as text)) is null"
+    " and l.hora_servidor >= coalesce(p.desde, '-infinity')"
+    ") d order by c.id, d.dia"
 )
 
 _DIAS_DE_ENTREGA = text(
@@ -111,31 +151,47 @@ _ENTREGAS_POR_DIA = text(
     " group by dia order by dia"
 )
 
-# Por cuenta (lateral sobre app.cuentas): cada subconsulta usa el índice (cuenta_id, tipo, hora_dispositivo)
-# en vez de recorrer todos los eventos.
-_ENTREGAS_POR_CUENTA_Y_DIA = text(
-    "select c.id as cuenta_id, d.dia, d.n from app.cuentas c cross join lateral ("
-    " select (v.hora_dispositivo at time zone 'America/Bogota')::date as dia, count(*) as n"
-    " from app.eventos v where v.cuenta_id = c.id and v.tipo = 'IMILE_ENTREGA'"
-    " and (v.payload -> cast(:clave as text)) is null"
-    " group by dia) d order by c.id, d.dia"
-)
-
 _GUIAS_ALIADO = text(
-    "select r.envio_id, r.valor from app.referencias_externas r"
-    " where r.envio_id = any(:ids) and r.tipo = 'guia_aliado'"
+    "select r.envio_id, min(r.valor) from app.referencias_externas r"
+    " where r.envio_id = any(:ids) and r.tipo = 'guia_aliado' group by r.envio_id"
 )
 
 
 @dataclass(frozen=True)
 class EntregaImile:
-    """Un IMILE_ENTREGA sin conflicto: `hora` = hora_dispositivo (aware) y municipio de su primera llegada."""
+    """Un IMILE_ENTREGA sin conflicto: `hora` = hora_dispositivo (aware) y municipio de su primera llegada.
+
+    `hora_servidor`, `llegadas` (llegadas sin conflicto del envío) y `marca_llegadas` (su mayor hora_servidor)
+    alimentan la marca de agua del recalculo (`marca_de`).
+    """
 
     evento_id: uuid.UUID
     envio_id: uuid.UUID
     hora: datetime
     payload: dict[str, Any]
     municipio_llegada: str | None
+    hora_servidor: datetime
+    llegadas: int
+    marca_llegadas: datetime | None
+
+
+@dataclass(frozen=True)
+class MarcaEventos:
+    """Marca de agua de un (cuenta, día) (ADR-015).
+
+    Entregas sin conflicto del día, llegadas sin conflicto de esos envíos y la mayor hora_servidor entre todas
+    (None sin entregas). Los eventos nunca se borran: si la marca no cambia, el cálculo del día tampoco.
+    """
+
+    entregas: int
+    llegadas: int
+    marca: datetime | None
+
+
+def marca_de(entregas: Sequence[EntregaImile]) -> MarcaEventos:
+    """Marca de agua de las entregas de un día leídas con `entregas_imile_del_dia` (misma instantánea)."""
+    horas = [h for e in entregas for h in (e.hora_servidor, e.marca_llegadas) if h is not None]
+    return MarcaEventos(len(entregas), sum(e.llegadas for e in entregas), max(horas, default=None))
 
 
 def _inicio_utc(dia: date) -> datetime:
@@ -181,19 +237,32 @@ def entregas_por_dia(
     return {dia: int(n) for dia, n in filas}
 
 
-def entregas_imile_por_cuenta(s: Session) -> dict[uuid.UUID, dict[date, int]]:
-    """`entregas_por_dia` de todas las cuentas visibles en el contexto de `s`, en una sola consulta.
+def marcas_por_dia(s: Session, cuenta_id: uuid.UUID, dias: Sequence[date]) -> dict[date, MarcaEventos]:
+    """Marca de agua actual de cada día pedido; los días sin entregas no aparecen."""
+    if not dias:
+        return {}
+    filas = s.execute(_MARCAS_POR_DIA, {"c": cuenta_id, "clave": CLAVE_SERVIDOR, "dias": list(dias)})
+    return {dia: MarcaEventos(int(e), int(n), m) for dia, e, n, m in filas}
 
-    Solo aparecen las cuentas con al menos un IMILE_ENTREGA sin conflicto; días ordenados.
+
+def dias_imile_desde(
+    s: Session, desde_por_cuenta: Mapping[uuid.UUID, datetime]
+) -> dict[uuid.UUID, list[date]]:
+    """Días de Bogotá, por cuenta visible en el contexto de `s`, con entregas IMILE (sin conflicto) que tocan
+    eventos de hora_servidor >= `desde` de la cuenta: la entrega misma o una llegada de su envío.
+
+    Una cuenta fuera de `desde_por_cuenta` se revisa completa. Solo aparecen cuentas con días; días ordenados.
     """
-    salida: dict[uuid.UUID, dict[date, int]] = {}
-    for cuenta, dia, n in s.execute(_ENTREGAS_POR_CUENTA_Y_DIA, {"clave": CLAVE_SERVIDOR}):
-        salida.setdefault(cuenta, {})[dia] = int(n)
+    cuentas = list(desde_por_cuenta)
+    params = {"clave": CLAVE_SERVIDOR, "ids": cuentas, "desdes": [desde_por_cuenta[c] for c in cuentas]}
+    salida: dict[uuid.UUID, list[date]] = {}
+    for cuenta, dia in s.execute(_DIAS_DESDE, params):
+        salida.setdefault(cuenta, []).append(dia)
     return salida
 
 
 def guias_aliado(s: Session, envio_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
-    """Referencia `guia_aliado` de cada envío (los que no la tienen no aparecen)."""
+    """Referencia `guia_aliado` de cada envío, la menor si hay varias (los que no la tienen no aparecen)."""
     if not envio_ids:
         return {}
     filas = s.execute(_GUIAS_ALIADO, {"ids": list(envio_ids)})

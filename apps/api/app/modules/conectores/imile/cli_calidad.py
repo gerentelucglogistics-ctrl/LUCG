@@ -10,7 +10,8 @@ cada día de Bogotá con entregas IMILE de la cuenta dentro del rango (incluido)
 tras la importación y del periódico `revisar_calidad`. La salida solo trae conteos por día; nunca guías, DA,
 coordenadas ni firmantes.
 
-Código de salida: 0 bien, 1 error (argumentos o reglas de calidad inválidas en el contrato).
+Código de salida: 0 bien, 1 error (argumentos, reglas de calidad inválidas en el contrato u otro error, que
+se avisa solo con el nombre de su tipo, sin traza ni parámetros).
 """
 
 import argparse
@@ -21,7 +22,7 @@ from datetime import date
 from app.core.db import SessionLocal
 from app.core.errors import ErrorDominio
 from app.modules.conectores.imile.calidad_servicio import dias_con_entregas, recalcular_dia
-from app.modules.conectores.imile.cli import _aviso
+from app.modules.conectores.imile.cli import _aviso, aviso_sin_recalcular
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,6 +48,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"calidad {dia.isoformat()}: entregas={r.entregas} hallazgos={r.hallazgos}")
     except ErrorDominio as e:
         _aviso(e.codigo)
+        return 1
+    except Exception as e:  # sin traza: el texto de un error de la base trae los parámetros
+        _aviso(aviso_sin_recalcular(e))
         return 1
 
     print(f"calidad: dias={len(dias)} hallazgos={total}")
