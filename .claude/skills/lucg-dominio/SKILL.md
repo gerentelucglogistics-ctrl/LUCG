@@ -22,6 +22,12 @@ description: Glosario, estados, transiciones y reglas de custodia de la platafor
 - **Entregado tarde**: envío entregado después de su fecha límite; su retraso y su multa quedan fijos en la hora de entrega.
 - **Sin plazo**: envío sin fecha límite (por ejemplo, entregado sin relación de llegada registrada); no entra en vencidos, tarde ni multa.
 - **Hallazgo de calidad**: resultado de un control de calidad sobre una entrega importada (WEB_SIN_APP, SIN_COORDENADAS, MISMO_PUNTO, RAFAGA, RECEPTOR_OTROS_SIN_NOMBRE, FUERA_HORARIO, OFFLINE_TARDIO, MUNICIPIO_DISTINTO); es derivado y recalculable, no es un evento ni una marca.
+- **Equivalencia de repartidor**: relación confirmada por una persona entre el nombre del repartidor que trae un aliado, normalizado, y un repartidor de LUCG; la plataforma sugiere y nunca confirma sola.
+- **No liquidable**: equivalencia confirmada sin repartidor, con motivo, para quien no es de LUCG; sus entregas no generan cargo.
+- **Sin tarifa**: entrega de un repartidor confirmado sin tarifa vigente en su fecha; no genera cargo hasta que se cargue la tarifa.
+- **Cargo de reverso**: cargo de signo contrario que anula otro, registrado como CORRECCION con motivo; el original no se edita.
+- **Periodo de liquidación**: mes calendario de Bogotá según la fecha de la entrega; se cierra de forma explícita y queda congelado.
+- **De periodo anterior**: cargo cuya entrega es de un periodo ya cerrado y que se liquida en el primer periodo abierto con su fecha real.
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,
