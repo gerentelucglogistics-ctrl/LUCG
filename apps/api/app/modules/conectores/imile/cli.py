@@ -33,7 +33,11 @@ from pathlib import Path
 from app.core.db import SessionLocal
 from app.core.errors import ErrorDominio
 from app.modules.conectores.imile import servicio
-from app.modules.conectores.imile.calidad_servicio import dias_afectados, recalcular_dia
+from app.modules.conectores.imile.calidad_servicio import (
+    cuenta_de_importacion,
+    dias_afectados,
+    recalcular_dia,
+)
 from app.modules.conectores.imile.esquemas import ImportacionOut
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
 
@@ -79,7 +83,7 @@ def _generar_cargos(importacion_id: uuid.UUID) -> None:
     """Genera en el acto los cargos que faltan de la cuenta de la importación; solo conteos en la salida."""
     try:
         with SessionLocal() as s:
-            cuenta = dias_afectados(s, importacion_id)[0]
+            cuenta = cuenta_de_importacion(s, importacion_id)
             r = generar_cargos_cuenta(s, cuenta)
     except ErrorDominio as e:
         _aviso(e.codigo)

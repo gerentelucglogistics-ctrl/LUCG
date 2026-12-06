@@ -38,23 +38,19 @@ from app.modules.liquidacion.reversos import revertir_y_regenerar
 OBJETO = "equivalencias_repartidor"
 ResultadoPorDa = Literal["CREADA", "CONFIRMADA", "NO_LIQUIDABLE", "SIN_CAMBIO", "CONFLICTO"]
 
+_COL_EQ = "e.id, e.cuenta_id, e.nombre_externo_normalizado as da, e.repartidor_id, e.confirmado, e.motivo"
 _COLUMNAS = (
-    "e.id, e.cuenta_id, e.nombre_externo_normalizado as da, e.repartidor_id, e.confirmado, e.motivo,"
-    " e.confirmado_por, e.confirmado_en, e.sugerido_repartidor_id as sugerido, e.distancia,"
+    f"{_COL_EQ}, e.confirmado_por, e.confirmado_en, e.sugerido_repartidor_id as sugerido, e.distancia,"
     " r.nombre as sugerido_nombre"
 )
-_DESDE = (
-    " from app.equivalencias_repartidor e left join app.repartidores r on r.id = e.sugerido_repartidor_id"
-)
+_DESDE_EQ = " from app.equivalencias_repartidor e"
+_DESDE = f"{_DESDE_EQ} left join app.repartidores r on r.id = e.sugerido_repartidor_id"
 _TODAS = text(f"select {_COLUMNAS}{_DESDE} where e.cuenta_id = :c")
 _UNA = text(f"select {_COLUMNAS}{_DESDE} where e.id = :id")
-_BLOQUEAR = text(
-    "select id, cuenta_id, nombre_externo_normalizado as da, repartidor_id, confirmado, motivo"
-    " from app.equivalencias_repartidor where id = :id for update"
-)
+_CUENTA = text("select cuenta_id from app.equivalencias_repartidor where id = :id")
+_BLOQUEAR = text(f"select {_COL_EQ}{_DESDE_EQ} where e.id = :id for update")
 _POR_DA = text(
-    "select id, cuenta_id, nombre_externo_normalizado as da, repartidor_id, confirmado, motivo"
-    " from app.equivalencias_repartidor where cuenta_id = :c and nombre_externo_normalizado = :da for update"
+    f"select {_COL_EQ}{_DESDE_EQ} where e.cuenta_id = :c and e.nombre_externo_normalizado = :da for update"
 )
 _CAMBIAR = text(
     "update app.equivalencias_repartidor set repartidor_id = :r, confirmado = true, motivo = :m,"
@@ -128,10 +124,10 @@ def listar_equivalencias(
 
 
 def _cuenta_de(s: Session, equivalencia_id: uuid.UUID) -> uuid.UUID:
-    fila = s.execute(_UNA, {"id": equivalencia_id}).mappings().first()
-    if fila is None:
+    cuenta: uuid.UUID | None = s.execute(_CUENTA, {"id": equivalencia_id}).scalar_one_or_none()
+    if cuenta is None:
         raise EquivalenciaNoEncontrada()
-    return uuid.UUID(str(fila["cuenta_id"]))
+    return cuenta
 
 
 def _bloquear(s: Session, equivalencia_id: uuid.UUID, *, con_cargos: bool) -> RowMapping:
@@ -258,31 +254,30 @@ def confirmar_por_da(
     actor_id: uuid.UUID,
 ) -> ResultadoPorDa:
     """Para el CLI: crea o confirma la equivalencia del DA; nunca reasigna (otro destino → CONFLICTO)."""
-    da_normalizado = normalizar_texto(da)
-    f = s.execute(_POR_DA, {"c": cuenta_id, "da": da_normalizado}).mappings().first()
+    clave = {"c": cuenta_id, "da": normalizar_texto(da)}
+    resultado: ResultadoPorDa = "CONFIRMADA" if repartidor_id is not None else "NO_LIQUIDABLE"
+    accion = f"EQUIVALENCIA_{resultado}"
+    f = s.execute(_POR_DA, clave).mappings().first()
     if f is None:
         nuevo = s.execute(
-            _INSERTAR,
-            {"c": cuenta_id, "da": da_normalizado, "r": repartidor_id, "m": motivo, "actor": actor_id},
+            _INSERTAR, {**clave, "r": repartidor_id, "m": motivo, "actor": actor_id}
         ).scalar_one_or_none()
-        if nuevo is None:
-            return confirmar_por_da(
-                s, cuenta_id, da, repartidor_id=repartidor_id, motivo=motivo, actor_id=actor_id
+        if nuevo is not None:
+            auditar(
+                s,
+                actor_id=actor_id,
+                accion=accion,
+                objeto=OBJETO,
+                objeto_id=nuevo,
+                antes=None,
+                despues=_estado_json(True, repartidor_id),
+                motivo=motivo,
             )
-        auditar(
-            s,
-            actor_id=actor_id,
-            accion="EQUIVALENCIA_CONFIRMADA" if repartidor_id is not None else "EQUIVALENCIA_NO_LIQUIDABLE",
-            objeto=OBJETO,
-            objeto_id=nuevo,
-            antes=None,
-            despues=_estado_json(True, repartidor_id),
-            motivo=motivo,
-        )
-        return "CREADA"
+            return "CREADA"
+        # Otra transacción la creó entre la lectura y el insert: se relee ya existente.
+        f = s.execute(_POR_DA, clave).mappings().one()
     if f["confirmado"]:
         return "SIN_CAMBIO" if f["repartidor_id"] == repartidor_id else "CONFLICTO"
-    accion = "EQUIVALENCIA_CONFIRMADA" if repartidor_id is not None else "EQUIVALENCIA_NO_LIQUIDABLE"
     _aplicar(s, f, repartidor_id, motivo, actor_id)
     auditar(s, **_datos_auditoria(f, repartidor_id, motivo, actor_id, accion))
-    return "CONFIRMADA" if repartidor_id is not None else "NO_LIQUIDABLE"
+    return resultado

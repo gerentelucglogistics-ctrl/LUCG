@@ -285,7 +285,7 @@ def _encadenar_cargos(importacion_id: uuid.UUID) -> None:
     """
     try:
         with SessionLocal() as s:
-            cuenta = calidad_servicio.dias_afectados(s, importacion_id)[0]
+            cuenta = calidad_servicio.cuenta_de_importacion(s, importacion_id)
         encolar_cargos(cuenta)
     except Exception as e:
         sentry_sdk.capture_message(

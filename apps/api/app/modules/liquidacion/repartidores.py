@@ -12,7 +12,8 @@ reversan y se regeneran en la misma transacción del coordinador (D-05, D-04).
 # ruff: noqa: S608
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import date
 from typing import Any, Literal
 
@@ -21,6 +22,7 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.errors import ErrorDominio
 from app.modules.conectores.imile.normalizacion import normalizar_texto
 from app.modules.liquidacion import calculo
 from app.modules.liquidacion.auditoria import auditar
@@ -96,6 +98,18 @@ def _restriccion(e: IntegrityError) -> str | None:
     return nombre if isinstance(nombre, str) else None
 
 
+@contextmanager
+def _savepoint(s: Session, restriccion: str, error: Callable[[], ErrorDominio]) -> Iterator[None]:
+    """SAVEPOINT cuya violación de `restriccion` se vuelve el error de dominio; otra integridad se propaga."""
+    try:
+        with s.begin_nested():
+            yield
+    except IntegrityError as e:
+        if _restriccion(e) == restriccion:
+            raise error() from e
+        raise
+
+
 def _repartidor_out(f: RowMapping) -> RepartidorOut:
     return RepartidorOut(
         id=f["id"],
@@ -148,13 +162,8 @@ def crear_repartidor(s: Session, datos: RepartidorIn, *, actor_id: uuid.UUID) ->
         "doc": datos.numero_documento,
         "activo": datos.activo,
     }
-    try:
-        with s.begin_nested():
-            f = s.execute(_INSERTAR_REPARTIDOR, params).mappings().one()
-    except IntegrityError as e:
-        if _restriccion(e) == _UNICO_DOCUMENTO:
-            raise RepartidorDuplicado() from e
-        raise
+    with _savepoint(s, _UNICO_DOCUMENTO, RepartidorDuplicado):
+        f = s.execute(_INSERTAR_REPARTIDOR, params).mappings().one()
     auditar(
         s,
         actor_id=actor_id,
@@ -187,13 +196,8 @@ def actualizar_repartidor(
         "doc": doc,
         "activo": activo,
     }
-    try:
-        with s.begin_nested():
-            f = s.execute(_ACTUALIZAR_REPARTIDOR, params).mappings().one()
-    except IntegrityError as e:
-        if _restriccion(e) == _UNICO_DOCUMENTO:
-            raise RepartidorDuplicado() from e
-        raise
+    with _savepoint(s, _UNICO_DOCUMENTO, RepartidorDuplicado):
+        f = s.execute(_ACTUALIZAR_REPARTIDOR, params).mappings().one()
     despues: dict[str, Any] = {}
     if (tipo, doc) != (actual["tipo_documento"], actual["documento"]):
         despues["documento_cambiado"] = True
@@ -289,26 +293,21 @@ def crear_tarifa(s: Session, repartidor_id: uuid.UUID, datos: TarifaIn, *, actor
         "d": datos.vigente_desde,
         "h": datos.vigente_hasta,
     }
-    try:
-        with s.begin_nested():
-            f = s.execute(_INSERTAR_TARIFA, params).mappings().one()
-            reversados = _regenerar(
-                s, repartidor_id, corregir=datos.corregir, motivo=datos.motivo, actor_id=actor_id
-            )
-            auditar(
-                s,
-                actor_id=actor_id,
-                accion="TARIFA_CREADA",
-                objeto=OBJETO_TARIFA,
-                objeto_id=f["id"],
-                antes=None,
-                despues={**_tarifa_json(f), "repartidor_id": str(repartidor_id), "reversados": reversados},
-                motivo=datos.motivo,
-            )
-    except IntegrityError as e:
-        if _restriccion(e) == _SIN_SOLAPE:
-            raise TarifaSolapada() from e
-        raise
+    with _savepoint(s, _SIN_SOLAPE, TarifaSolapada):
+        f = s.execute(_INSERTAR_TARIFA, params).mappings().one()
+        reversados = _regenerar(
+            s, repartidor_id, corregir=datos.corregir, motivo=datos.motivo, actor_id=actor_id
+        )
+        auditar(
+            s,
+            actor_id=actor_id,
+            accion="TARIFA_CREADA",
+            objeto=OBJETO_TARIFA,
+            objeto_id=f["id"],
+            antes=None,
+            despues={**_tarifa_json(f), "repartidor_id": str(repartidor_id), "reversados": reversados},
+            motivo=datos.motivo,
+        )
     return _tarifa_out(f)
 
 
@@ -329,24 +328,19 @@ def corregir_tarifa(
     hasta = cambios.vigente_hasta if "vigente_hasta" in cambios.model_fields_set else actual["vigente_hasta"]
     _validar_vigencia(actual["vigente_desde"], hasta)
     _bloquear_cuentas(s, repartidor_id)
-    try:
-        with s.begin_nested():
-            f = s.execute(_ACTUALIZAR_TARIFA, {"id": tarifa_id, "v": valor, "h": hasta}).mappings().one()
-            reversados = _regenerar(
-                s, repartidor_id, corregir=cambios.corregir, motivo=cambios.motivo, actor_id=actor_id
-            )
-            auditar(
-                s,
-                actor_id=actor_id,
-                accion="TARIFA_CORREGIDA",
-                objeto=OBJETO_TARIFA,
-                objeto_id=tarifa_id,
-                antes=_tarifa_json(actual),
-                despues={**_tarifa_json(f), "reversados": reversados},
-                motivo=cambios.motivo,
-            )
-    except IntegrityError as e:
-        if _restriccion(e) == _SIN_SOLAPE:
-            raise TarifaSolapada() from e
-        raise
+    with _savepoint(s, _SIN_SOLAPE, TarifaSolapada):
+        f = s.execute(_ACTUALIZAR_TARIFA, {"id": tarifa_id, "v": valor, "h": hasta}).mappings().one()
+        reversados = _regenerar(
+            s, repartidor_id, corregir=cambios.corregir, motivo=cambios.motivo, actor_id=actor_id
+        )
+        auditar(
+            s,
+            actor_id=actor_id,
+            accion="TARIFA_CORREGIDA",
+            objeto=OBJETO_TARIFA,
+            objeto_id=tarifa_id,
+            antes=_tarifa_json(actual),
+            despues={**_tarifa_json(f), "reversados": reversados},
+            motivo=cambios.motivo,
+        )
     return _tarifa_out(f)
