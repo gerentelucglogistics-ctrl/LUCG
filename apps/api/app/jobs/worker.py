@@ -15,6 +15,7 @@ from app.core.observabilidad import iniciar_sentry
 from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
 from app.modules.conectores.imile.servicio import COMPLETADAS, marcar_fallida, procesar_importacion
+from app.modules.liquidacion import cargos_servicio
 
 # Pitfall 8: el worker no importa app.main; inicializa Sentry por su cuenta (mismo init restrictivo).
 iniciar_sentry()
@@ -113,7 +114,8 @@ def procesar_importacion_imile(context: procrastinate.JobContext, importacion_id
     dejarlo entre las variables del frame.
 
     Terminada (COMPLETADA o COMPLETADA_CON_ERRORES, de llegada o de entregas), encola el recalculo de calidad
-    de los días afectados (D-11); un fallo al encolar no cambia el resultado de la importación (Pitfall 6).
+    de los días afectados (D-11) y la generación de cargos de su cuenta (D-03 de 1.4); un fallo al encolar
+    no cambia el resultado de la importación (Pitfall 6).
     """
     id_ = uuid.UUID(importacion_id)
 
@@ -125,6 +127,7 @@ def procesar_importacion_imile(context: procrastinate.JobContext, importacion_id
     if fallo is None:
         if estado in COMPLETADAS:
             _encadenar_calidad(id_)
+            _encadenar_cargos(id_)
         return
     if not fallo.reintentable or context.job.attempts + 1 >= MAX_INTENTOS_IMPORTACION:
         with SessionLocal() as s2:
@@ -234,6 +237,79 @@ def revisar_calidad(context: procrastinate.JobContext, timestamp: int) -> None:
             encolar_recalculo(cuenta, dias)
 
     _, fallo = _sin_valores(revisar)
+    if fallo is not None:
+        raise fallo
+
+
+# --- cargos de liquidación (D-03 de 1.4, ADR-015) ---------------------------------------------------------
+
+
+@app.task(
+    name="generar_cargos",
+    retry=_ReintentoImportacion(max_attempts=_REINTENTOS_CALIDAD, wait=_ESPERA_REINTENTO_S),
+)
+def generar_cargos(cuenta_id: str) -> None:
+    """Genera los cargos que faltan de la cuenta con `generar_cargos_cuenta` (idempotente).
+
+    Solo crea equivalencias PENDIENTE y cargos de DA confirmados con tarifa vigente; nunca reversa (las
+    anulaciones son acciones de usuario, Pitfall 1). Un error sale solo con su código (`FalloImportacion`).
+    """
+
+    def generar() -> None:
+        with SessionLocal() as s:
+            cargos_servicio.generar_cargos_cuenta(s, uuid.UUID(cuenta_id))
+
+    _, fallo = _sin_valores(generar)
+    if fallo is not None:
+        raise fallo
+
+
+def encolar_cargos(cuenta_id: uuid.UUID) -> bool:
+    """Encola `generar_cargos` de la cuenta; True si encoló.
+
+    `lock` y `queueing_lock` = `cargos:{cuenta}`: una cuenta ya en cola no se duplica (AlreadyEnqueued no es
+    error) y dos generaciones de la misma cuenta no corren a la vez. Síncrono, como `encolar_recalculo`.
+    """
+    k = f"cargos:{cuenta_id}"
+    try:
+        generar_cargos.configure(lock=k, queueing_lock=k).defer(cuenta_id=str(cuenta_id))
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+def _encadenar_cargos(importacion_id: uuid.UUID) -> None:
+    """Encola la generación de cargos de la cuenta de la importación; nunca falla (Pitfall 6).
+
+    Un error se reporta a Sentry solo con el nombre de su tipo; el periódico `reconciliar_cargos` lo repara.
+    """
+    try:
+        with SessionLocal() as s:
+            cuenta = calidad_servicio.dias_afectados(s, importacion_id)[0]
+        encolar_cargos(cuenta)
+    except Exception as e:
+        sentry_sdk.capture_message(
+            f"liquidacion: no se pudo encolar la generación de cargos ({type(e).__name__})", level="warning"
+        )
+
+
+@app.periodic(cron="*/15 * * * *")
+@app.task(name="reconciliar_cargos", queueing_lock="reconciliar_cargos", pass_context=True)
+def reconciliar_cargos(context: procrastinate.JobContext, timestamp: int) -> None:
+    """Reconciliación de D-03: encola `generar_cargos` de cada cuenta con entregas IMILE.
+
+    Repara un encolado perdido tras una importación y genera los cargos que quedaron listos al confirmar una
+    equivalencia o crear una tarifa. Job aparte de `revisar_calidad` para separar responsabilidades y fallos.
+    Un error sale solo con su código (`FalloImportacion`).
+    """
+
+    def reconciliar() -> None:
+        with SessionLocal() as s:
+            cuentas = cargos_servicio.cuentas_por_reconciliar(s)
+        for cuenta in cuentas:
+            encolar_cargos(cuenta)
+
+    _, fallo = _sin_valores(reconciliar)
     if fallo is not None:
         raise fallo
 
