@@ -355,7 +355,7 @@ Plans:
 
 - [x] 01.4-01-PLAN.md — (ola 1) migración 0008 (cargos inmutables, periodos, equivalencias confirmables, repartidores con documento, tarifas sin solape), tipos y ADR-016
 - [x] 01.4-02-PLAN.md — (ola 1) capa pura de liquidación: periodo y semana ISO de Bogotá, tarifa vigente, periodo de destino, ids v5, sugerencia (hypothesis) y gate del 90 %
-- [ ] 01.4-03-PLAN.md — (ola 2) envios.cargos (CARGO_GENERADO y reverso por CORRECCION) y lecturas tipadas de entregas
+- [x] 01.4-03-PLAN.md — (ola 2) envios.cargos (CARGO_GENERADO y reverso por CORRECCION) y lecturas tipadas de entregas
 - [ ] 01.4-04-PLAN.md — (ola 3) contratos del módulo, generación idempotente de cargos y equivalencias pendientes, cuadre con las fixtures
 - [ ] 01.4-05-PLAN.md — (ola 4) equivalencias (confirmar, no liquidable, reasignar con reversos) y repartidores y tarifas con auditoría
 - [ ] 01.4-06-PLAN.md — (ola 5) periodos: resumen, cierre con huella, tardía y concurrencia; exportable .xlsx y .csv
