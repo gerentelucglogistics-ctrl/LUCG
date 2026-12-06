@@ -41,6 +41,7 @@ test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
 	cd apps/api && uv run coverage report --include="app/modules/envios/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/conectores/imile/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/liquidacion/*" --fail-under=90
 	pnpm test
 
 lint:
