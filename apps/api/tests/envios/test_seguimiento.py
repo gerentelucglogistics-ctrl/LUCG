@@ -359,3 +359,17 @@ def test_riesgo_perdido(sesion_lucg: Session, cuenta_dos: uuid.UUID, dias: int, 
 
 def test_riesgo_perdido_null(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
     assert seguimiento.resumen(sesion_lucg, cuenta_dos, ahora=AHORA).riesgo_perdido is None
+
+
+def test_llegada_futura_se_trata_como_sin_llegada(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    """Una llegada posterior a `ahora` (reloj del escáner adelantado) no tiene antigüedad ni rango: cuenta
+    en pendientes_sin_llegada, como un pendiente sin llegada, en vez de tumbar el resumen con un 500."""
+    antes_de_la_llegada = datetime(2026, 10, 31, 12, 0, tzinfo=BOGOTA)
+    _cuenta_con(sesion_lucg, cuenta_dos, riesgo_perdido_dias=1)
+    r = seguimiento.resumen(sesion_lucg, cuenta_dos, ahora=antes_de_la_llegada)
+    assert (r.pendientes, r.pendientes_sin_llegada, r.riesgo_perdido) == (206, 206, 0)
+    assert r.pendientes_por_rango == RANGOS_VACIOS
+
+    pagina = seguimiento.pendientes(sesion_lucg, cuenta_dos, ahora=antes_de_la_llegada, limite=500)
+    assert pagina.total == 206
+    assert all(p.llegada is not None and (p.dias_antiguedad, p.rango) == (None, None) for p in pagina.items)
