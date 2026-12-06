@@ -18,6 +18,10 @@ description: Glosario, estados, transiciones y reglas de custodia de la platafor
 - **Intento**, **Novedad** (causa por la que no avanza), **Reclamación/PQR**, **Recaudo** (dinero de terceros), **Cargo**, **Prefactura**, **Liquidación**, **Evento**.
 - **En clasificación**: es el evento CLASIFICADO (asigna zona), no un estado; «Recibido sin clasificar» es RECIBIDO_BODEGA (D-07).
 - **Pendiente de reintento**: REPROGRAMADO cuando el evento trae fecha acordada; sin fecha se muestra «Reprogramado» (D-08).
+- **Vencido**: envío pendiente cuya fecha límite ya pasó respecto de la hora actual; la multa estimada crece hasta ahora (fase 1.3).
+- **Entregado tarde**: envío entregado después de su fecha límite; su retraso y su multa quedan fijos en la hora de entrega.
+- **Sin plazo**: envío sin fecha límite (por ejemplo, entregado sin relación de llegada registrada); no entra en vencidos, tarde ni multa.
+- **Hallazgo de calidad**: resultado de un control de calidad sobre una entrega importada (WEB_SIN_APP, SIN_COORDENADAS, MISMO_PUNTO, RAFAGA, RECEPTOR_OTROS_SIN_NOMBRE, FUERA_HORARIO, OFFLINE_TARDIO, MUNICIPIO_DISTINTO); es derivado y recalculable, no es un evento ni una marca.
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,
