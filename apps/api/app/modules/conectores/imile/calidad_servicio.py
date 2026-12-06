@@ -15,18 +15,29 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 
+import sentry_sdk
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.db import fijar_contexto
 from app.modules.conectores.imile.calidad import (
+    ControlCalidad,
     EntregaEvaluada,
     UmbralesCalidad,
     evaluar,
     huella_umbrales,
     umbrales_efectivos,
 )
-from app.modules.envios.consulta import entregas_imile_del_dia, entregas_por_dia
+from app.modules.conectores.imile.errores import ImportacionNoEncontrada
+from app.modules.conectores.imile.esquemas_calidad import HallazgoOut, PaginaHallazgosOut
+from app.modules.conectores.imile.normalizacion import normalizar_texto
+from app.modules.envios.consulta import (
+    cuentas_con_entregas_imile,
+    dias_de_entrega,
+    entregas_imile_del_dia,
+    entregas_por_dia,
+    guias_aliado,
+)
 from app.modules.envios.errores import ReglasContratoInvalidas
 from app.modules.envios.servicio import contrato_vigente
 
@@ -42,6 +53,41 @@ _REGISTRAR_CALCULO = text(
     " values (:c, :d, :huella, :entregas, :hallazgos)"
     " on conflict (cuenta_id, dia) do update set huella_umbrales = excluded.huella_umbrales,"
     " entregas = excluded.entregas, hallazgos = excluded.hallazgos, calculado_en = now()"
+)
+
+# Tablas propias del conector: la importación y sus filas (de ahí salen la cuenta y los envíos tocados).
+_CUENTA_IMPORTACION = text("select cuenta_id from app.importaciones where id = :id")
+_ENVIOS_IMPORTACION = text(
+    "select distinct envio_id from app.importacion_filas where importacion_id = :id"
+    " and resultado in ('creada', 'aplicada', 'conflicto') and envio_id is not null"
+)
+_CALCULOS_CUENTA = text(
+    "select dia, huella_umbrales, entregas from app.calculos_calidad where cuenta_id = :c"
+)
+
+# Lista de hallazgos: filtros opcionales con binds (sin SQL armado). Los conteos usan los mismos filtros salvo
+# el de control; la página, todos.
+_CONTEOS = text(
+    "select h.control, count(*) from app.hallazgos_calidad h where h.cuenta_id = :c"
+    " and (cast(:dia as date) is null or h.dia = :dia)"
+    " and (cast(:desde as date) is null or h.dia >= :desde)"
+    " and (cast(:hasta as date) is null or h.dia <= :hasta)"
+    " and (cast(:da as text) is null or h.da_normalizado = :da)"
+    " group by h.control"
+)
+_PAGINA = text(
+    "select h.id, h.envio_id, h.evento_id, h.dia, h.control, h.da_normalizado, h.detalle, h.calculado_en"
+    " from app.hallazgos_calidad h where h.cuenta_id = :c"
+    " and (cast(:control as text) is null or h.control = :control)"
+    " and (cast(:dia as date) is null or h.dia = :dia)"
+    " and (cast(:desde as date) is null or h.dia >= :desde)"
+    " and (cast(:hasta as date) is null or h.dia <= :hasta)"
+    " and (cast(:da as text) is null or h.da_normalizado = :da)"
+    " order by h.dia, h.control, h.evento_id limit :limite offset :posicion"
+)
+_RESUMEN_CALCULOS = text(
+    "select max(calculado_en) as calculado_hasta, count(*) as dias"
+    " from app.calculos_calidad where cuenta_id = :c"
 )
 
 
@@ -123,3 +169,83 @@ def dias_con_entregas(
     """Días de Bogotá con entregas IMILE de la cuenta (contexto de sistema), ordenados; rango incluido."""
     fijar_contexto(s, None)
     return sorted(entregas_por_dia(s, cuenta_id, desde=desde, hasta=hasta))
+
+
+def dias_afectados(s: Session, importacion_id: uuid.UUID) -> tuple[uuid.UUID, list[date]]:
+    """Cuenta de la importación y días de Bogotá a recalcular: los de las entregas de los envíos que tocó.
+
+    Sirve para entregas y para llegadas (una llegada tardía cambia MUNICIPIO_DISTINTO). Cuentan las filas
+    creada, aplicada o conflicto. Contexto de sistema; importación inexistente → ImportacionNoEncontrada.
+    """
+    fijar_contexto(s, None)
+    cuenta = s.execute(_CUENTA_IMPORTACION, {"id": importacion_id}).scalar_one_or_none()
+    if cuenta is None:
+        raise ImportacionNoEncontrada()
+    envios = list(s.execute(_ENVIOS_IMPORTACION, {"id": importacion_id}).scalars())
+    return cuenta, dias_de_entrega(s, envios)
+
+
+def dias_por_revisar(s: Session) -> list[tuple[uuid.UUID, date]]:
+    """(cuenta, día) con entregas IMILE cuyo cálculo falta o está desactualizado (contexto de sistema).
+
+    Desactualizado: la huella de los umbrales efectivos actuales o el número de entregas del día no coinciden
+    con lo registrado. Una cuenta con reglas inválidas se omite y se avisa a Sentry solo con su id.
+    """
+    fijar_contexto(s, None)
+    pendientes: list[tuple[uuid.UUID, date]] = []
+    for cuenta in cuentas_con_entregas_imile(s):
+        try:
+            huella = huella_umbrales(_umbrales(s, cuenta))
+        except ReglasContratoInvalidas:
+            sentry_sdk.capture_message(
+                "calidad: reglas inválidas en una cuenta", level="warning", tags={"cuenta_id": str(cuenta)}
+            )
+            continue
+        calculados = {dia: (h, n) for dia, h, n in s.execute(_CALCULOS_CUENTA, {"c": cuenta})}
+        pendientes.extend(
+            (cuenta, dia)
+            for dia, n in entregas_por_dia(s, cuenta).items()
+            if calculados.get(dia) != (huella, n)
+        )
+    return pendientes
+
+
+def listar_hallazgos(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    *,
+    control: ControlCalidad | str | None = None,
+    dia: date | None = None,
+    fecha_desde: date | None = None,
+    fecha_hasta: date | None = None,
+    da: str | None = None,
+    posicion: int = 0,
+    limite: int = 100,
+) -> PaginaHallazgosOut:
+    """Página de hallazgos de la cuenta con el contexto RLS de `s` (D-14..D-16; solo lectura).
+
+    Filtros opcionales por control, día o rango de días (incluidos) y DA, normalizado como en la importación.
+    Orden (día, control, evento). Sin revisión ni descarte en 1.3.
+    """
+    da_normalizado = (normalizar_texto(da) or None) if da is not None else None
+    filtros = {"c": cuenta_id, "dia": dia, "desde": fecha_desde, "hasta": fecha_hasta, "da": da_normalizado}
+    conteos = dict.fromkeys((c.value for c in ControlCalidad), 0)
+    conteos.update({c: int(n) for c, n in s.execute(_CONTEOS, filtros)})
+    codigo = None if control is None else str(control)
+    total = sum(conteos.values()) if codigo is None else conteos.get(codigo, 0)
+    filas = (
+        s.execute(_PAGINA, {**filtros, "control": codigo, "limite": limite, "posicion": posicion})
+        .mappings()
+        .all()
+    )
+    guias = guias_aliado(s, list({f["envio_id"] for f in filas}))
+    resumen = s.execute(_RESUMEN_CALCULOS, {"c": cuenta_id}).mappings().one()
+    return PaginaHallazgosOut(
+        total=total,
+        posicion=posicion,
+        limite=limite,
+        items=[HallazgoOut(**f, guia=guias.get(f["envio_id"])) for f in filas],
+        conteos_por_control=conteos,
+        calculado_hasta=resumen["calculado_hasta"],
+        dias_calculados=int(resumen["dias"]),
+    )

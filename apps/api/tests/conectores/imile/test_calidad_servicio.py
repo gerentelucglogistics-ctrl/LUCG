@@ -12,7 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile import lectura
 from app.modules.conectores.imile.calidad import ControlCalidad
-from app.modules.conectores.imile.calidad_servicio import dias_con_entregas, recalcular_dia
+from app.modules.conectores.imile.calidad_servicio import (
+    dias_afectados,
+    dias_con_entregas,
+    dias_por_revisar,
+    listar_hallazgos,
+    recalcular_dia,
+)
+from app.modules.conectores.imile.errores import ImportacionNoEncontrada
 from app.modules.envios.consulta import entregas_imile_del_dia
 from app.modules.envios.errores import ReglasContratoInvalidas
 from tests.conectores.imile import recuento_calidad
@@ -323,3 +330,150 @@ def test_dia_vacio_borra_hallazgos_viejos(
     assert _hallazgos(s, cuenta_imile, DIA_SIN_ENTREGAS) == set()
     calculo = _calculo(s, cuenta_imile, DIA_SIN_ENTREGAS)
     assert (calculo["entregas"], calculo["hallazgos"]) == (0, 0)
+
+
+# --- días afectados y por revisar ------------------------------------------------------------------
+
+
+def test_dias_afectados_entregas_y_llegada_tardia(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    s = sesion_lucg
+    entregas = importar_fixture(s, cuenta_imile, "entregas_dia.xlsx")
+    assert dias_afectados(s, entregas.id) == (cuenta_imile, [DIA])
+    llegada = importar_fixture(s, cuenta_imile, "llegada.xlsx")  # llegada tardía: cambia MUNICIPIO_DISTINTO
+    assert dias_afectados(s, llegada.id) == (cuenta_imile, [DIA])
+    repetida = importar_fixture(s, cuenta_imile, "entregas_dia.xlsx")  # todas repetidas
+    assert repetida.conteos.repetidas == 13
+    assert dias_afectados(s, repetida.id) == (cuenta_imile, [])
+
+
+def test_dias_afectados_importacion_inexistente(sesion_lucg: Session) -> None:
+    with pytest.raises(ImportacionNoEncontrada):
+        dias_afectados(sesion_lucg, uuid.uuid4())
+
+
+def _de_cuenta(s: Session, cuenta: uuid.UUID) -> list[date]:
+    return [d for c, d in dias_por_revisar(s) if c == cuenta]
+
+
+def test_dias_por_revisar_ciclo(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    s = sesion_lucg
+    importar_fixture(s, cuenta_imile, "entregas_mes.xlsx")
+    todos = dias_con_entregas(s, cuenta_imile)
+    assert _de_cuenta(s, cuenta_imile) == todos  # sin cálculos
+    _recalcular_todo(s, cuenta_imile)
+    assert _de_cuenta(s, cuenta_imile) == []
+    _cambiar_regla(s, cuenta_imile, "RAFAGA", "min_segundos", 90)  # huella distinta
+    assert _de_cuenta(s, cuenta_imile) == todos
+    _recalcular_todo(s, cuenta_imile)
+    assert _de_cuenta(s, cuenta_imile) == []
+    # Una entrega nueva en un día ya calculado: cambia el número de entregas de ese día.
+    nueva = _fila("entregas_mes.xlsx")
+    nueva["Waybill No."] = "CAL-NUEVA-1"
+    importar_bytes(s, cuenta_imile, _libro("entregas_mes.xlsx", [nueva]))
+    (dia_nueva,) = dias_con_entregas(s, cuenta_imile, desde=todos[0], hasta=todos[0])
+    assert _de_cuenta(s, cuenta_imile) == [dia_nueva]
+
+
+def test_dias_por_revisar_omite_reglas_invalidas(
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = sesion_lucg
+    avisos: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        "app.modules.conectores.imile.calidad_servicio.sentry_sdk.capture_message",
+        lambda mensaje, **kw: avisos.append((mensaje, kw)),
+    )
+    importar_fixture(s, cuenta_imile, "entregas_dia.xlsx")
+    _cambiar_regla(s, cuenta_imile, "MISMO_PUNTO", "radio_m", -5)
+    assert _de_cuenta(s, cuenta_imile) == []
+    assert (
+        "calidad: reglas inválidas en una cuenta",
+        {"level": "warning", "tags": {"cuenta_id": str(cuenta_imile)}},
+    ) in avisos
+    # Solo el código y el id de la cuenta: ni el valor ni la clave inválida (otros UUID pueden contener «-5»).
+    assert all("-5" not in m and "radio_m" not in m and set(kw["tags"]) == {"cuenta_id"} for m, kw in avisos)
+
+
+# --- lista de hallazgos ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def con_hallazgos(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> uuid.UUID:
+    _importar_todo(sesion_lucg, cuenta_imile)
+    _recalcular_todo(sesion_lucg, cuenta_imile)
+    _coordinador(sesion_lucg)
+    return cuenta_imile
+
+
+def _todos(s: Session, cuenta: uuid.UUID, **filtros: Any) -> list[Any]:
+    return listar_hallazgos(s, cuenta, limite=10_000, **filtros).items
+
+
+def test_listar_total_orden_y_guias(sesion_lucg: Session, con_hallazgos: uuid.UUID) -> None:
+    s, c = sesion_lucg, con_hallazgos
+    pagina = listar_hallazgos(s, c, limite=10_000)
+    filas = s.execute(text("select count(*) from app.hallazgos_calidad where cuenta_id = :c"), {"c": c})
+    assert pagina.total == len(pagina.items) == filas.scalar_one()
+    assert [(h.dia, h.control, h.evento_id) for h in pagina.items] == sorted(
+        (h.dia, h.control, h.evento_id) for h in pagina.items
+    )
+    assert set(pagina.conteos_por_control) == {x.value for x in ControlCalidad}
+    por_control = Counter(h.control for h in pagina.items)
+    assert pagina.conteos_por_control == {x.value: por_control[x.value] for x in ControlCalidad}
+    referencias = dict(
+        s.execute(
+            text(
+                "select envio_id, valor from app.referencias_externas"
+                " where cuenta_id = :c and tipo = 'guia_aliado'"
+            ),
+            {"c": c},
+        ).all()
+    )
+    assert all(h.guia == referencias[h.envio_id] for h in pagina.items)
+    calculos = s.execute(text("select count(*) from app.calculos_calidad where cuenta_id = :c"), {"c": c})
+    assert pagina.calculado_hasta is not None
+    assert pagina.dias_calculados == calculos.scalar_one()
+
+
+def test_listar_filtros(sesion_lucg: Session, con_hallazgos: uuid.UUID) -> None:
+    s, c = sesion_lucg, con_hallazgos
+    todos = _todos(s, c)
+    rafaga = listar_hallazgos(s, c, control=ControlCalidad.RAFAGA, limite=10_000)
+    assert rafaga.items == [h for h in todos if h.control == "RAFAGA"]
+    assert rafaga.total == rafaga.conteos_por_control["RAFAGA"] == len(rafaga.items)
+    assert _todos(s, c, dia=DIA) == [h for h in todos if h.dia == DIA]
+    desde, hasta = date(2026, 10, 25), date(2026, 10, 31)
+    assert _todos(s, c, fecha_desde=desde, fecha_hasta=hasta) == [h for h in todos if desde <= h.dia <= hasta]
+    da = next(h.da_normalizado for h in todos if h.da_normalizado)
+    por_da = _todos(s, c, da=da)
+    assert por_da == [h for h in todos if h.da_normalizado == da]
+    assert _todos(s, c, da=f"  {da.upper().replace(' ', '   ')} ") == por_da
+    assert _todos(s, c, da="   ") == todos  # DA vacío = sin filtro
+    vacio = listar_hallazgos(s, c, dia=DIA_SIN_ENTREGAS)
+    assert (vacio.total, vacio.items, set(vacio.conteos_por_control.values())) == (0, [], {0})
+
+
+def test_listar_pagina(sesion_lucg: Session, con_hallazgos: uuid.UUID) -> None:
+    s, c = sesion_lucg, con_hallazgos
+    todos = _todos(s, c)
+    primera = listar_hallazgos(s, c, posicion=0, limite=5)
+    segunda = listar_hallazgos(s, c, posicion=5, limite=5)
+    assert (primera.posicion, primera.limite, primera.total) == (0, 5, len(todos))
+    assert primera.items + segunda.items == todos[:10]
+    assert listar_hallazgos(s, c, posicion=len(todos), limite=5).items == []
+
+
+def test_listar_rls_cuenta_ajena(sesion_lucg: Session, con_hallazgos: uuid.UUID) -> None:
+    s = sesion_lucg
+    s.execute(text("select app.set_contexto('cuenta', :o, '{}')"), {"o": con_hallazgos})
+    pagina = listar_hallazgos(s, con_hallazgos)
+    assert (pagina.total, pagina.items, pagina.dias_calculados, pagina.calculado_hasta) == (0, [], 0, None)
