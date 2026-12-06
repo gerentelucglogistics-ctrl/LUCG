@@ -29,8 +29,8 @@ from app.modules.conectores.imile.normalizacion import hora_bogota_a_utc
 from app.modules.envios.estados import MARCA_SIN_LLEGADA
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
-from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
-from tests.envios.conftest import crear_contrato, crear_cuenta, fijar_contexto
+from tests.conectores.imile.conftest import fixture_bytes, hacer_libro, importar_bytes, libro_de, valores_fila
+from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto
 
 COORDINADOR = Principal(
     user_id=str(uuid.uuid4()), org_tipo="lucg", org_id=None, roles=["coordinador"], dispositivo_id=None
@@ -270,8 +270,7 @@ CONTEOS = (
 
 
 def _importar(s: Session, cuenta: uuid.UUID, datos: bytes) -> ImportacionOut:
-    imp = _crear(s, cuenta, datos).importacion
-    return servicio.procesar_importacion(s, imp.id)
+    return importar_bytes(s, cuenta, datos)
 
 
 def _conteos(imp: ImportacionOut) -> dict[str, int]:
@@ -302,17 +301,6 @@ def _envio(s: Session, envio_id: uuid.UUID | None) -> dict[str, Any]:
 
 def _scan_time(fila: FilaLeida) -> datetime:
     return hora_bogota_a_utc(fila.valores["Scan Time"])
-
-
-def _libro_de(nombre: str, filas: list[dict[str, Any]]) -> bytes:
-    """Libro con la cabecera de la fixture `nombre` y las filas dadas (valores por nombre de columna)."""
-    _, originales = lectura.leer(fixture_bytes(nombre))
-    cabecera = list(originales[0].valores)
-    return hacer_libro(cabecera, [[f.get(c) for c in cabecera] for f in filas])
-
-
-def _valores(nombre: str, i: int = 0) -> dict[str, Any]:
-    return dict(lectura.leer(fixture_bytes(nombre))[1][i].valores)
 
 
 def test_llegada_entregas_y_reimportar_conteos_de_las_fixtures(
@@ -382,9 +370,9 @@ def test_orden_inverso_entregas_y_luego_llegada_d09(
 def test_error_fila_hora_invalida_y_las_demas_entran(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
 ) -> None:
-    filas = [_valores("llegada.xlsx", i) for i in range(3)]
+    filas = [valores_fila("llegada.xlsx", i) for i in range(3)]
     filas[1]["Scan Time"] = "ayer por la tarde"
-    imp = _importar(sesion_lucg, cuenta_imile, _libro_de("llegada.xlsx", filas))
+    imp = _importar(sesion_lucg, cuenta_imile, libro_de("llegada.xlsx", filas))
     assert imp.estado == "COMPLETADA_CON_ERRORES"
     assert _conteos(imp) == _esperado(creadas=2, errores=1)
     error = [f for f in _filas(sesion_lucg, imp.id) if f.resultado == "error"]
@@ -404,8 +392,8 @@ def test_error_fila_error_de_dominio_de_registrar_evento(
         raise ErrorDominio("REGLA_DE_PRUEBA", "detalle con datos", status=409)
 
     monkeypatch.setattr(servicio, "registrar_evento", falla)
-    filas = [_valores("llegada.xlsx", i) for i in range(2)]
-    imp = _importar(sesion_lucg, cuenta_imile, _libro_de("llegada.xlsx", filas))
+    filas = [valores_fila("llegada.xlsx", i) for i in range(2)]
+    imp = _importar(sesion_lucg, cuenta_imile, libro_de("llegada.xlsx", filas))
     assert imp.estado == "COMPLETADA_CON_ERRORES"
     assert _conteos(imp) == _esperado(errores=2)
     resultado = {(f.motivo, f.guia is not None) for f in _filas(sesion_lucg, imp.id)}
@@ -416,9 +404,9 @@ def test_diferencias_mismo_id_otro_pod_source_d11(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
 ) -> None:
     primera = _importar(sesion_lucg, cuenta_imile, fixture_bytes("entregas_dia.xlsx"))
-    fila = _valores("entregas_dia.xlsx")
+    fila = valores_fila("entregas_dia.xlsx")
     fila["POD Source"] = f"{fila['POD Source']}-OTRO"
-    imp = _importar(sesion_lucg, cuenta_imile, _libro_de("entregas_dia.xlsx", [fila]))
+    imp = _importar(sesion_lucg, cuenta_imile, libro_de("entregas_dia.xlsx", [fila]))
     assert _conteos(imp) == _esperado(repetidas=1)
     (f,) = _filas(sesion_lucg, imp.id)
     original = _filas(sesion_lucg, primera.id)[0]
@@ -430,12 +418,12 @@ def test_diferencias_mismo_id_otro_pod_source_d11(
 def test_guia_duplicada_en_la_llegada_otro_scan_time_d13(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
 ) -> None:
-    base = _valores("llegada.xlsx")
+    base = valores_fila("llegada.xlsx")
     despues = dict(base)
     despues["Scan Time"] = (
         (_scan_time(FilaLeida(2, base)) + timedelta(hours=3)).astimezone(BOGOTA).strftime("%Y-%m-%d %H:%M:%S")
     )
-    imp = _importar(sesion_lucg, cuenta_imile, _libro_de("llegada.xlsx", [base, despues]))
+    imp = _importar(sesion_lucg, cuenta_imile, libro_de("llegada.xlsx", [base, despues]))
     filas = _filas(sesion_lucg, imp.id)
     assert [f.resultado for f in filas] == ["creada", "conflicto"]
     assert _conteos(imp)["conflictos"] == 1
@@ -447,8 +435,8 @@ def test_guia_duplicada_en_la_llegada_otro_scan_time_d13(
 def test_guia_duplicada_mismo_scan_time_repetida_d13(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
 ) -> None:
-    base = _valores("llegada.xlsx")
-    imp = _importar(sesion_lucg, cuenta_imile, _libro_de("llegada.xlsx", [base, dict(base)]))
+    base = valores_fila("llegada.xlsx")
+    imp = _importar(sesion_lucg, cuenta_imile, libro_de("llegada.xlsx", [base, dict(base)]))
     assert [f.resultado for f in _filas(sesion_lucg, imp.id)] == ["creada", "repetida"]
     assert _conteos(imp) == _esperado(creadas=1, repetidas=1)
 
@@ -456,7 +444,7 @@ def test_guia_duplicada_mismo_scan_time_repetida_d13(
 def test_procesar_importacion_terminada_no_hace_nada(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
 ) -> None:
-    imp = _importar(sesion_lucg, cuenta_imile, _libro_de("llegada.xlsx", [_valores("llegada.xlsx")]))
+    imp = _importar(sesion_lucg, cuenta_imile, libro_de("llegada.xlsx", [valores_fila("llegada.xlsx")]))
     storage_falso.clear()  # si volviera a procesar, la descarga fallaría
     assert servicio.procesar_importacion(sesion_lucg, imp.id) == imp
     assert len(_filas(sesion_lucg, imp.id)) == 1
@@ -484,7 +472,7 @@ def _sustituir_original(
 
 
 def _libro_llegada(n: int) -> bytes:
-    return _libro_de("llegada.xlsx", [_valores("llegada.xlsx", i) for i in range(n)])
+    return libro_de("llegada.xlsx", [valores_fila("llegada.xlsx", i) for i in range(n)])
 
 
 def test_fallida_original_ausente(
@@ -614,7 +602,7 @@ def test_reanudar_tras_caida_de_la_base_no_duplica(
         IntegrityError("insert", {}, Exception("dato personal de la celda")),
     ],
 )
-def test_inesperado_fila_en_error_y_sentry_sin_valores(
+def test_inesperado_fila_en_error_y_sentry_sinvalores_fila(
     sesion_lucg: Session,
     cuenta_imile: uuid.UUID,
     storage_falso: dict[str, bytes],

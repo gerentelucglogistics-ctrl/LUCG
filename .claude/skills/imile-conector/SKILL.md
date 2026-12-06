@@ -35,10 +35,17 @@ el anonimizador las vacía). La llegada trae además `Data Source` (S mayúscula
 6. Municipios: normalizar y resolver por alias; desconocido → fila válida pero marcada `fuera_cobertura`.
 7. Nunca borrar ni modificar eventos importados; una corrección es un evento `CORRECCION`.
 
-## Controles de calidad (marcas sobre `IMILE_ENTREGA`, umbral configurable por cuenta)
-WEB_SIN_APP, SIN_COORDENADAS, MISMO_PUNTO (>5/día mismo repartidor y coordenada), RAFAGA (<60 s entre entregas
-del mismo repartidor), RECEPTOR_OTROS_SIN_NOMBRE, FUERA_HORARIO (<06:00 o >21:00), OFFLINE_TARDIO (>6 h),
-MUNICIPIO_DISTINTO (entrega vs destino de llegada).
+## Controles de calidad (hallazgos en `app.hallazgos_calidad`, umbral configurable por cuenta)
+WEB_SIN_APP, SIN_COORDENADAS, MISMO_PUNTO (>5/día mismo repartidor dentro de un radio de 20 m), RAFAGA (<60 s entre
+entregas del mismo repartidor), RECEPTOR_OTROS_SIN_NOMBRE, FUERA_HORARIO (<06:00 o >21:00 en Bogotá),
+OFFLINE_TARDIO (>6 h), MUNICIPIO_DISTINTO (entrega vs destino de llegada).
+- Los hallazgos se guardan en `app.hallazgos_calidad`, tabla derivada y recalculable por (cuenta, día de Bogotá)
+  (ADR-015). Nunca son eventos ni `envios.marcas`.
+- Los umbrales viven en `contratos.reglas.controles_calidad` (`{CODIGO: {activo, ...umbral}}`); lo que falte toma los
+  valores por defecto de D-12 (los de arriba) y el radio de 20 m de MISMO_PUNTO.
+- La definición fina de cada control está en `docs/dominio/reglas-imile.md`; el código, en `conectores/imile/calidad.py`.
+- Se recalculan tras cada importación, cada 15 min con la tarea periódica `revisar_calidad` o a mano con
+  `just recalcular-calidad <cuenta>`.
 
 ## Pruebas
 Fixtures anonimizadas en `apps/api/tests/fixtures/imile/` (llegada.xlsx, entregas_mes.xlsx, entregas_dia.xlsx).

@@ -178,6 +178,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/seguimiento/resumen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resumen
+         * @description Conteos de pendientes por rango, vencidos, tarde, sin plazo y la multa total estimada.
+         */
+        get: operations["resumen_api_v1_seguimiento_resumen_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/seguimiento/pendientes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pendientes
+         * @description Página de pendientes ordenados por llegada, con filtros de rango de antigüedad y vencido.
+         */
+        get: operations["pendientes_api_v1_seguimiento_pendientes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/seguimiento/vencimientos.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vencimientos Xlsx
+         * @description Todos los vencimientos filtrados con la multa, en .xlsx (horas de Bogotá); 422 si superan el tope.
+         */
+        get: operations["vencimientos_xlsx_api_v1_seguimiento_vencimientos_xlsx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/seguimiento/vencimientos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vencimientos
+         * @description Página de vencidos y entregados tarde con retraso y multa; la multa total es del conjunto filtrado.
+         */
+        get: operations["vencimientos_api_v1_seguimiento_vencimientos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calidad/hallazgos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hallazgos
+         * @description Página de hallazgos (día, control, evento) con conteos por control; DA vacío = sin filtro.
+         */
+        get: operations["hallazgos_api_v1_calidad_hallazgos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -337,6 +437,11 @@ export interface components {
             /** Fuera Cobertura */
             fuera_cobertura: number;
         };
+        /**
+         * ControlCalidad
+         * @enum {string}
+         */
+        ControlCalidad: "WEB_SIN_APP" | "SIN_COORDENADAS" | "MISMO_PUNTO" | "RAFAGA" | "RECEPTOR_OTROS_SIN_NOMBRE" | "FUERA_HORARIO" | "OFFLINE_TARDIO" | "MUNICIPIO_DISTINTO";
         /**
          * EnvioOut
          * @description Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03).
@@ -524,6 +629,44 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HallazgoOut
+         * @description Un hallazgo: el control que disparó una entrega IMILE, con los valores medidos y el umbral.
+         */
+        HallazgoOut: {
+            /** Id */
+            id: number;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            /** Guia */
+            guia: string | null;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            /** Control */
+            control: string;
+            /** Da Normalizado */
+            da_normalizado: string | null;
+            /** Detalle */
+            detalle: {
+                [key: string]: unknown;
+            };
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+        };
         /** ImportacionOut */
         ImportacionOut: {
             /**
@@ -638,6 +781,89 @@ export interface components {
             /** Items */
             items: components["schemas"]["ItemOut"][];
         };
+        /**
+         * MultaOut
+         * @description Multa estimada total. POR_CONFIRMAR: sin valor cargado en el contrato, `total` null (D-06, D-09).
+         */
+        MultaOut: {
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "CALCULADA" | "POR_CONFIRMAR";
+            /** Tipo */
+            tipo: string | null;
+            /** Total */
+            total: string | null;
+            /** Leyenda */
+            leyenda: string | null;
+        };
+        /**
+         * PaginaHallazgosOut
+         * @description Página de hallazgos con el total filtrado, conteos por control y el estado de los cálculos.
+         *
+         *     `conteos_por_control` trae los 8 códigos (0 si no hay) con los mismos filtros salvo el de control.
+         *     `calculado_hasta` es la hora del último cálculo de la cuenta (null si nunca se calculó).
+         */
+        PaginaHallazgosOut: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["HallazgoOut"][];
+            /** Conteos Por Control */
+            conteos_por_control: {
+                [key: string]: number;
+            };
+            /** Calculado Hasta */
+            calculado_hasta: string | null;
+            /** Dias Calculados */
+            dias_calculados: number;
+        };
+        /** PaginaPendientesOut */
+        PaginaPendientesOut: {
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+            /** Ultima Entrega Importada */
+            ultima_entrega_importada: string | null;
+            /** Ultima Importacion Entregas */
+            ultima_importacion_entregas: string | null;
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["PendienteOut"][];
+        };
+        /** PaginaVencimientosOut */
+        PaginaVencimientosOut: {
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+            /** Ultima Entrega Importada */
+            ultima_entrega_importada: string | null;
+            /** Ultima Importacion Entregas */
+            ultima_importacion_entregas: string | null;
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            multa: components["schemas"]["MultaOut"];
+            /** Items */
+            items: components["schemas"]["VencimientoOut"][];
+        };
         /** ParadaOut */
         ParadaOut: {
             /**
@@ -667,6 +893,34 @@ export interface components {
             bultos: components["schemas"]["BultoOut"][];
             /** Recaudo */
             recaudo: number | null;
+        };
+        /** PendienteOut */
+        PendienteOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /** Guia */
+            guia: string | null;
+            /** Estado Operativo */
+            estado_operativo: string;
+            /** Llegada */
+            llegada: string | null;
+            /** Fecha Limite */
+            fecha_limite: string | null;
+            /** Dias Antiguedad */
+            dias_antiguedad: number | null;
+            /** Rango */
+            rango: string | null;
+            /** Vencido */
+            vencido: boolean;
+            /** Municipio Codigo */
+            municipio_codigo: string | null;
+            /** Marcas */
+            marcas: string[];
         };
         /** ReceptorOut */
         ReceptorOut: {
@@ -756,6 +1010,35 @@ export interface components {
              */
             truncado: boolean;
         };
+        /** ResumenOut */
+        ResumenOut: {
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+            /** Ultima Entrega Importada */
+            ultima_entrega_importada: string | null;
+            /** Ultima Importacion Entregas */
+            ultima_importacion_entregas: string | null;
+            /** Pendientes */
+            pendientes: number;
+            /** Pendientes Por Rango */
+            pendientes_por_rango: {
+                [key: string]: number;
+            };
+            /** Pendientes Sin Llegada */
+            pendientes_sin_llegada: number;
+            /** Vencidos */
+            vencidos: number;
+            /** Entregados Tarde */
+            entregados_tarde: number;
+            /** Sin Plazo */
+            sin_plazo: number;
+            multa: components["schemas"]["MultaOut"];
+            /** Riesgo Perdido */
+            riesgo_perdido: number | null;
+        };
         /** RutaOut */
         RutaOut: {
             /**
@@ -817,6 +1100,52 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VencimientoOut
+         * @description Un envío vencido (pendiente pasado el plazo) o entregado tarde.
+         */
+        VencimientoOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /** Guia */
+            guia: string | null;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "VENCIDO" | "TARDE";
+            /** Llegada */
+            llegada: string | null;
+            /**
+             * Fecha Limite
+             * Format: date-time
+             */
+            fecha_limite: string;
+            /** Entregado En */
+            entregado_en: string | null;
+            /** Retraso Horas */
+            retraso_horas: number;
+            /** Dias Retraso */
+            dias_retraso: number;
+            /**
+             * Multa Estado
+             * @enum {string}
+             */
+            multa_estado: "CALCULADA" | "POR_CONFIRMAR";
+            /** Multa Monto */
+            multa_monto: string | null;
+            /** Origen Novedad */
+            origen_novedad: ("DESTINATARIO" | "REMITENTE") | null;
+            /** Municipio Codigo */
+            municipio_codigo: string | null;
+            /** Marcas */
+            marcas: string[];
         };
         /** YoOut */
         YoOut: {
@@ -1122,6 +1451,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReporteImportacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resumen_api_v1_seguimiento_resumen_get: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+                fecha_desde?: string | null;
+                fecha_hasta?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pendientes_api_v1_seguimiento_pendientes_get: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+                rango?: ("0" | "1" | "2" | "3-5" | "6+") | null;
+                vencido?: boolean | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaPendientesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vencimientos_xlsx_api_v1_seguimiento_vencimientos_xlsx_get: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+                tipo?: ("VENCIDO" | "TARDE") | null;
+                fecha_desde?: string | null;
+                fecha_hasta?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vencimientos_api_v1_seguimiento_vencimientos_get: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+                tipo?: ("VENCIDO" | "TARDE") | null;
+                fecha_desde?: string | null;
+                fecha_hasta?: string | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaVencimientosOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hallazgos_api_v1_calidad_hallazgos_get: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+                control?: components["schemas"]["ControlCalidad"] | null;
+                dia?: string | null;
+                fecha_desde?: string | null;
+                fecha_hasta?: string | null;
+                da?: string | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaHallazgosOut"];
                 };
             };
             /** @description Validation Error */

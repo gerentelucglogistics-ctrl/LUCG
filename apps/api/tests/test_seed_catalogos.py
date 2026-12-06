@@ -117,6 +117,18 @@ def test_contrato_imile(conexion: Connection) -> None:
     assert reglas["semaforo_amarillo_horas"] == 24
     assert reglas["pqr_plazo_habiles"] == 15
     assert reglas["pqr_recurso_plazo_habiles"] == 15
+    assert reglas["flete_por_envio"] is None
+    assert reglas["controles_calidad"]["MISMO_PUNTO"] == {"activo": True, "max_por_dia": 5, "radio_m": 20}
+    assert set(reglas["controles_calidad"]) == {
+        "WEB_SIN_APP",
+        "SIN_COORDENADAS",
+        "MISMO_PUNTO",
+        "RAFAGA",
+        "RECEPTOR_OTROS_SIN_NOMBRE",
+        "FUERA_HORARIO",
+        "OFFLINE_TARDIO",
+        "MUNICIPIO_DISTINTO",
+    }
 
 
 def test_contrato_imile_legal(conexion: Connection) -> None:

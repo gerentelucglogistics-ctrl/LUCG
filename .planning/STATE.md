@@ -2,19 +2,19 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 01.2
-current_phase_name: importador de llegada y de entregas
-current_plan: 10
+current_phase: 01.3
+current_phase_name: pendientes-vencimientos-multa-y-calidad
+current_plan: 1
 status: executing
-stopped_at: Fase 1.2 verificada; falta promover-prod
-last_updated: "2026-12-04T19:14:22.949Z"
-last_activity: 2026-12-04
+stopped_at: Contexto de la fase 1.3 capturado
+last_updated: "2026-12-06T00:18:29.132Z"
+last_activity: 2026-12-06
 progress:
   total_phases: 36
   completed_phases: 7
-  total_plans: 86
-  completed_plans: 77
-  percent: 17
+  total_plans: 96
+  completed_plans: 86
+  percent: 19
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -80,29 +80,31 @@ Hito: H1 · Fase 1.2 Importador IMILE: cerrada en dev el 2026-12-05 (10/10 plane
 
 2026-12-05: fase 1.2 cerrada en dev (10 planes, 7 olas; gsd-verifier passed con override del criterio 5). Siguiente: `just promover-prod "H1 / 1.2 Importador IMILE"` con los pasos humanos de `verificacion.md` (cargar `SUPABASE_SERVICE_KEY` en el worker de prod; jaras97 aprueba prod). Luego `/clear` y `/gsd:discuss-phase 1.3`. Backlog de 1.2: los omitidos de /simplify y /code-review en `01.2-09-SUMMARY.md`; medir Pitfall 4 con la primera carga diaria solapada; confirmar con LUCG los 12 envíos fuera de cobertura. `scripts/railway-dev.sh` da acceso de solo dev al entorno de Railway.
 
+2026-12-05: contexto de la fase 1.3 capturado (D-01..D-18) en la rama `fase/01.3-pendientes-y-calidad`: vencimiento contra la hora actual con aviso de la última entrega importada; entregados tarde aparte; sin llegada = «sin plazo»; multa sobre vencidos y tarde (FIJO_POR_DIA con día iniciado; `flete_por_envio` null); hallazgos de calidad en una tabla derivada recalculable con umbrales en `contratos.reglas.controles_calidad`; API de lectura + .xlsx para coordinador. Siguiente: `/clear` y `/gsd:plan-phase 1.3`. Sigue pendiente `just promover-prod` de 1.2.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 01.2 — importador de llegada y de entregas
+**Current focus:** Phase 01.3 — pendientes-vencimientos-multa-y-calidad
 
 ## Current Position
 
-Phase: 01.2 (importador de llegada y de entregas) — CERRADA EN DEV
-Plan: 10 of 10
-**Current Phase:** 01.2
-**Current Phase Name:** importador de llegada y de entregas
-**Current Plan:** 10
+Phase: 01.3 (pendientes-vencimientos-multa-y-calidad) — EXECUTING
+Plan: 1 of 10
+**Current Phase:** 01.3
+**Current Phase Name:** pendientes-vencimientos-multa-y-calidad
+**Current Plan:** 1
 **Total Plans in Phase:** 10
-**Status:** Phase 01.2 cerrada en dev; gsd-verifier passed
-**Last Activity:** 2026-12-05
-**Last Activity Description:** Plan 01.2-10: mes real en dev, verificacion.md y ciclo 2 de cierre
+**Status:** Executing Phase 01.3
+**Last Activity:** 2026-12-06
+**Last Activity Description:** Phase 01.3 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-04T18:06:02.996Z
-**Stopped at:** Fase 1.2 verificada; falta promover-prod
-**Resume File:** .planning/phases/01.2-importador-de-llegada-y-de-entregas/verificacion.md
+**Last session:** 2026-12-05T20:48:50.324Z
+**Stopped at:** Contexto de la fase 1.3 capturado
+**Resume File:** .planning/phases/01.3-pendientes-vencimientos-multa-y-calidad/01.3-CONTEXT.md

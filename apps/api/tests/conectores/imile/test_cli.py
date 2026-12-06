@@ -4,6 +4,7 @@ Las pruebas que importan de verdad confirman datos (app.eventos no admite DELETE
 """
 
 import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,8 @@ from app.modules.conectores.imile import cli, lectura, servicio
 from app.modules.conectores.imile.columnas import LL_GUIA, LL_HORA
 from app.modules.conectores.imile.errores import StorageNoDisponible
 from app.modules.conectores.imile.esquemas import ConteosOut, ImportacionOut
-from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
+from tests.conectores.imile.conftest import DATO_PERSONAL, error_de_base, fixture_bytes, hacer_libro
+from tests.fabricas import fusionar_reglas
 
 
 def _filas_llegada_unicas(n: int) -> tuple[list[str], list[dict[str, Any]]]:
@@ -239,3 +241,95 @@ def test_error_de_dominio_al_procesar_deja_fallida(
     assert "STORAGE_NO_DISPONIBLE" in capsys.readouterr().err
     [imp] = _importaciones(engine_admin, cuenta_confirmada)
     assert (imp["estado"], imp["error"]) == ("FALLIDA", "STORAGE_NO_DISPONIBLE")
+
+
+# --- recalculo de calidad en el acto (D-11) ----------------------------------------------------------------
+
+DIA_ENTREGAS = date(2026, 11, 4)
+
+
+def _calculos(engine: Engine, cuenta: uuid.UUID) -> dict[date, int]:
+    with engine.connect() as con:
+        sql = "select dia, hallazgos from app.calculos_calidad where cuenta_id = :c"
+        return {d: int(h) for d, h in con.execute(text(sql), {"c": cuenta})}
+
+
+def _entregas_dia(tmp_path: Path) -> Path:
+    ruta = tmp_path / "entregas.xlsx"
+    ruta.write_bytes(fixture_bytes("entregas_dia.xlsx"))
+    return ruta
+
+
+def test_cli_calidad_encadenado_recalcula_en_el_acto(
+    tmp_path: Path,
+    cuenta_confirmada: uuid.UUID,
+    engine_admin: Engine,
+    storage_falso: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    codigo = cli.main([str(_entregas_dia(tmp_path)), "--cuenta", str(cuenta_confirmada)])
+
+    salida = capsys.readouterr()
+    assert codigo == 0
+    calculos = _calculos(engine_admin, cuenta_confirmada)
+    assert set(calculos) == {DIA_ENTREGAS}
+    lineas = salida.out.splitlines()
+    assert lineas[0].startswith("importación ")
+    assert lineas[1:] == [f"calidad: dias=1 hallazgos={calculos[DIA_ENTREGAS]}"]
+    with engine_admin.connect() as con:
+        encolados = con.execute(
+            text("select count(*) from procrastinate_jobs where lock = :l"),
+            {"l": f"calidad:{cuenta_confirmada}:{DIA_ENTREGAS.isoformat()}"},
+        ).scalar_one()
+    assert encolados == 0  # en el acto, sin encolar
+    _, filas = lectura.leer(fixture_bytes("entregas_dia.xlsx"))
+    for texto in _textos_de_celdas([dict(f.valores) for f in filas]):
+        assert texto not in salida.out + salida.err
+
+
+def test_cli_calidad_reglas_invalidas_no_cambian_el_codigo_de_salida(
+    tmp_path: Path,
+    cuenta_confirmada: uuid.UUID,
+    engine_admin: Engine,
+    storage_falso: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    reglas = {"controles_calidad": {"MISMO_PUNTO": {"radio_m": -5}}}
+    with Session(engine_admin) as s:
+        fusionar_reglas(s, cuenta_confirmada, reglas)
+        s.commit()
+
+    codigo = cli.main([str(_entregas_dia(tmp_path)), "--cuenta", str(cuenta_confirmada)])
+
+    salida = capsys.readouterr()
+    assert codigo == 0
+    assert "COMPLETADA" in salida.out
+    assert "calidad:" not in salida.out
+    assert salida.err.strip() == "imile: REGLAS_CONTRATO_INVALIDAS"
+    assert _calculos(engine_admin, cuenta_confirmada) == {}
+
+
+@pytest.mark.parametrize(("hora_invalida", "esperado"), [(False, 0), (True, 2)])
+def test_cli_calidad_error_de_base_no_cambia_el_codigo_ni_filtra_parametros(
+    tmp_path: Path,
+    cuenta_confirmada: uuid.UUID,
+    storage_falso: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    hora_invalida: bool,
+    esperado: int,
+) -> None:
+    cabecera, valores = _filas_llegada_unicas(2)
+    if hora_invalida:
+        valores[1][LL_HORA] = "ayer por la tarde"
+    monkeypatch.setattr(cli, "dias_afectados", lambda _s, _i: (cuenta_confirmada, [DIA_ENTREGAS]))
+    monkeypatch.setattr(cli, "recalcular_dia", error_de_base)
+
+    codigo = cli.main([str(_escribir(tmp_path, cabecera, valores)), "--cuenta", str(cuenta_confirmada)])
+
+    salida = capsys.readouterr()
+    assert codigo == esperado
+    assert "calidad:" not in salida.out
+    assert salida.err.strip().splitlines()[-1] == "imile: calidad sin recalcular (OperationalError)"
+    assert DATO_PERSONAL not in salida.out + salida.err
+    assert "Traceback" not in salida.err

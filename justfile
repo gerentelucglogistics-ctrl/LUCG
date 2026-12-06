@@ -61,6 +61,11 @@ gen-client:
 importar-imile archivo cuenta:
 	cd apps/api && uv run python -m app.modules.conectores.imile.cli "{{archivo}}" --cuenta "{{cuenta}}"
 
+# Recalcula en el acto los hallazgos de calidad IMILE de una cuenta (D-11): just recalcular-calidad <cuenta> [--desde AAAA-MM-DD --hasta AAAA-MM-DD]
+# Mismo servicio que el worker; imprime solo conteos por día
+recalcular-calidad cuenta *args:
+	cd apps/api && uv run python -m app.modules.conectores.imile.cli_calidad --cuenta "{{cuenta}}" {{args}}
+
 # Sube un archivo IMILE al API de dev por el endpoint y espera el reporte; nunca apunta a prod (lee .env.dev)
 importar-imile-dev archivo cuenta:
 	./scripts/importar-dev.sh "{{archivo}}" "{{cuenta}}"

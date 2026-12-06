@@ -21,6 +21,7 @@ from starlette.types import Message
 from app.core.auth import Principal, requiere_rol
 from app.core.db import SesionDep, SessionLocal
 from app.core.idempotency import ClaveIdempotencia
+from app.core.paginacion import Limite
 from app.jobs.worker import encolar_importacion
 from app.modules.conectores.imile.columnas import MAX_BYTES
 from app.modules.conectores.imile.errores import ArchivoDemasiadoGrande, ArchivoInvalido
@@ -136,7 +137,7 @@ def reporte(
     s: SesionDep,
     resultado: ResultadoFila | None = None,
     desde_fila: Annotated[int, Query(ge=2)] = 2,
-    limite: Annotated[int, Query(ge=1, le=500)] = 100,
+    limite: Limite = 100,
 ) -> ReporteImportacionOut:
     """Estado, conteos y filas con `fila >= desde_fila` (a lo sumo `limite`); 404 si no es visible."""
     return obtener_importacion(s, importacion_id, resultado=resultado, desde_fila=desde_fila, limite=limite)

@@ -1,0 +1,375 @@
+"""Seguimiento de pendientes y vencimientos sobre las fixtures IMILE (R24; D-01..D-10, D-17 de 1.3).
+
+Escenario: llegada del 2026-11-01 (219 guías), plazo de 2 días a fin de día → fecha_limite 2026-11-03 23:59
+Bogotá; las 13 entregas del día son del 2026-11-04 (tarde) y las 503 del mes no tienen llegada (sin plazo).
+Todo corre en `sesion_lucg` y termina en rollback. Las pruebas de solo lectura comparten las cuentas del
+módulo `cuenta_todo` (los tres archivos) y `cuenta_dos` (llegada y entregas del día), importadas una vez:
+cada prueba corre en un savepoint que se revierte (también los cambios de reglas del contrato).
+"""
+
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from openpyxl import load_workbook
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.modules.envios import seguimiento
+from app.modules.envios.errores import ReglasContratoInvalidas
+from app.modules.envios.esquemas_seguimiento import ResumenOut
+from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo
+from app.modules.envios.plazos import BOGOTA
+from tests.conectores.imile.conftest import (
+    FIXTURES,
+    hacer_libro,
+    importar_bytes,
+    importar_fixture,
+    importar_todas,
+)
+from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, fusionar_reglas
+
+AHORA = datetime(2026, 11, 5, 12, 0, tzinfo=BOGOTA)
+LIMITE = datetime(2026, 11, 3, 23, 59, tzinfo=BOGOTA)
+ARCHIVOS = ("llegada.xlsx", "entregas_dia.xlsx", "entregas_mes.xlsx")
+RANGOS_VACIOS = {"0": 0, "1": 0, "2": 0, "3-5": 0, "6+": 0}
+
+
+@pytest.fixture
+def sesion_lucg(sesion_compartida: Session) -> Session:
+    """Savepoint sobre la transacción del módulo, donde viven `cuenta_todo` y `cuenta_dos`."""
+    return sesion_compartida
+
+
+def _sin_calculado_en(r: ResumenOut) -> dict[str, object]:
+    return r.model_dump(exclude={"calculado_en"})
+
+
+def _ultima_entrega_fixtures() -> datetime:
+    horas: list[datetime] = []
+    for nombre in ("entregas_dia.xlsx", "entregas_mes.xlsx"):
+        hoja = load_workbook(FIXTURES / nombre, read_only=True).active
+        assert hoja is not None
+        filas = hoja.iter_rows(values_only=True)
+        col = next(filas).index("Delivered time")
+        horas += [
+            datetime.strptime(str(f[col]), "%Y-%m-%d %H:%M:%S").replace(tzinfo=BOGOTA)
+            for f in filas
+            if f[col]
+        ]
+    return max(horas)
+
+
+# --- Task 1: resumen -------------------------------------------------------------------------------
+
+
+def test_resumen_fixtures(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    r = seguimiento.resumen(sesion_lucg, cuenta_todo, ahora=AHORA)
+    assert r.pendientes == 206
+    assert r.pendientes_por_rango == {"0": 0, "1": 0, "2": 0, "3-5": 206, "6+": 0}
+    assert r.pendientes_sin_llegada == 0
+    assert (r.vencidos, r.entregados_tarde, r.sin_plazo) == (206, 13, 503)
+    assert r.ultima_entrega_importada == _ultima_entrega_fixtures()
+    assert r.ultima_importacion_entregas is not None
+    assert r.calculado_en == AHORA
+    assert r.calculado_en.tzinfo == UTC
+
+
+def test_resumen_fixtures_reimportar_no_cambia(
+    sesion_lucg: Session, cuenta_todo: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    antes = seguimiento.resumen(sesion_lucg, cuenta_todo, ahora=AHORA)
+    importar_todas(sesion_lucg, cuenta_todo, *ARCHIVOS)  # los tres archivos otra vez
+    despues = seguimiento.resumen(sesion_lucg, cuenta_todo, ahora=AHORA + timedelta(seconds=1))
+    assert _sin_calculado_en(antes) == _sin_calculado_en(despues)
+
+
+def test_vencido_es_estricto(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    assert seguimiento.resumen(sesion_lucg, cuenta_todo, ahora=LIMITE).vencidos == 0
+    assert seguimiento.resumen(sesion_lucg, cuenta_todo, ahora=LIMITE + timedelta(seconds=1)).vencidos == 206
+
+
+def test_pendiente_no_terminal(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    esperado = sesion_lucg.execute(
+        text(
+            "select count(*) from app.envios where cuenta_id = :c"
+            " and estado_operativo = any(cast(:nt as app.estado_operativo[]))"
+        ),
+        {"c": cuenta_dos, "nt": sorted(e.value for e in NO_TERMINALES)},
+    ).scalar_one()
+    entregados = sesion_lucg.execute(
+        text("select count(*) from app.envios where cuenta_id = :c and estado_operativo = :e"),
+        {"c": cuenta_dos, "e": EstadoOperativo.ENTREGADO.value},
+    ).scalar_one()
+    r = seguimiento.resumen(sesion_lucg, cuenta_dos, ahora=AHORA)
+    assert (r.pendientes, entregados) == (esperado, 13)
+    assert r.pendientes == 206
+
+
+def test_tarde_no_cambia_con_entrega_en_conflicto(
+    sesion_lucg: Session, cuenta_dos: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    antes = seguimiento.resumen(sesion_lucg, cuenta_dos, ahora=AHORA)
+
+    hoja = load_workbook(FIXTURES / "entregas_dia.xlsx").active
+    assert hoja is not None
+    filas = [list(f) for f in hoja.iter_rows(values_only=True)]
+    cabecera, fila = [str(c) for c in filas[0]], filas[1]
+    col = cabecera.index("Delivered time")
+    otra = datetime.strptime(str(fila[col]), "%Y-%m-%d %H:%M:%S") - timedelta(hours=1)
+    fila[col] = otra.strftime("%Y-%m-%d %H:%M:%S")
+    imp = importar_bytes(sesion_lucg, cuenta_dos, hacer_libro(cabecera, [fila]))
+    assert imp.conteos.conflictos == 1
+
+    despues = seguimiento.resumen(sesion_lucg, cuenta_dos, ahora=AHORA)
+    assert _sin_calculado_en(antes) == _sin_calculado_en(despues)
+    assert despues.entregados_tarde == 13
+
+
+def test_sin_plazo_solo_entregas_mes(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    importar_fixture(sesion_lucg, cuenta_imile, "entregas_mes.xlsx")
+    r = seguimiento.resumen(sesion_lucg, cuenta_imile, ahora=AHORA)
+    assert (r.sin_plazo, r.vencidos, r.entregados_tarde, r.pendientes) == (503, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("dia", "vencidos", "tarde"),
+    [(date(2026, 11, 4), 0, 0), (date(2026, 11, 3), 206, 13)],
+)
+def test_resumen_filtro_fechas(
+    sesion_lucg: Session,
+    cuenta_todo: uuid.UUID,
+    dia: date,
+    vencidos: int,
+    tarde: int,
+) -> None:
+    r = seguimiento.resumen(sesion_lucg, cuenta_todo, ahora=AHORA, fecha_desde=dia, fecha_hasta=dia)
+    assert r.pendientes == 206
+    assert r.pendientes_por_rango == {"0": 0, "1": 0, "2": 0, "3-5": 206, "6+": 0}
+    assert r.sin_plazo == 503
+    assert (r.vencidos, r.entregados_tarde) == (vencidos, tarde)
+
+
+def test_aviso_cuenta_vacia(sesion_lucg: Session, cuenta_imile: uuid.UUID) -> None:
+    r = seguimiento.resumen(sesion_lucg, cuenta_imile, ahora=AHORA)
+    assert r.ultima_entrega_importada is None and r.ultima_importacion_entregas is None
+    assert r.pendientes_por_rango == RANGOS_VACIOS
+    assert (r.pendientes, r.pendientes_sin_llegada, r.vencidos, r.entregados_tarde, r.sin_plazo) == (0,) * 5
+    aviso = seguimiento.aviso_datos(sesion_lucg, cuenta_imile, ahora=AHORA)
+    assert aviso.ultima_entrega_importada is None and aviso.calculado_en == AHORA
+
+
+def test_rls_contexto_ajeno_ve_cero(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    ajena = crear_cuenta(sesion_lucg)
+    fijar_contexto(sesion_lucg, "cuenta", ajena, ["administrador_cuenta"])
+    r = seguimiento.resumen(sesion_lucg, cuenta_todo, ahora=AHORA)
+    assert r.pendientes_por_rango == RANGOS_VACIOS
+    assert (r.pendientes, r.vencidos, r.entregados_tarde, r.sin_plazo) == (0, 0, 0, 0)
+    assert r.ultima_entrega_importada is None and r.ultima_importacion_entregas is None
+
+
+def test_pendiente_sin_llegada_cuenta_aparte(sesion_lucg: Session) -> None:
+    """Un pendiente sin IMILE_LLEGADA (posible desde H2) no tiene rango y cuenta en pendientes_sin_llegada."""
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(
+        sesion_lucg, cuenta, {"plazo_dias": 2, "plazo_corte": "fin_de_dia", "riesgo_perdido_dias": 1}
+    )
+    # Envío sin eventos: GUIA_CREADA (no terminal) y sin llegada.
+    sesion_lucg.execute(text("insert into app.envios (cuenta_id) values (:c)"), {"c": cuenta})
+    r = seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+    assert (r.pendientes, r.pendientes_sin_llegada, r.riesgo_perdido) == (1, 1, 0)
+    assert r.pendientes_por_rango == RANGOS_VACIOS
+
+
+# --- Task 2: listas, multa, origen de novedad y riesgo de perdido ----------------------------------
+
+PLAZO = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
+
+
+def _cuenta_con(s: Session, cuenta: uuid.UUID, **reglas: object) -> uuid.UUID:
+    """`cuenta_dos` (llegada + entregas del día) con reglas sintéticas (D-09: valores de prueba).
+
+    El contrato ya trae `PLAZO`; el cambio vive en el savepoint de la prueba.
+    """
+    fusionar_reglas(s, cuenta, reglas)
+    return cuenta
+
+
+def test_lista_pendientes(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    pagina = seguimiento.pendientes(sesion_lucg, cuenta_todo, ahora=AHORA)
+    assert (pagina.total, len(pagina.items), pagina.posicion, pagina.limite) == (206, 100, 0, 100)
+    primero = pagina.items[0]
+    assert (primero.rango, primero.dias_antiguedad, primero.vencido) == ("3-5", 4, True)
+    assert primero.llegada is not None and primero.fecha_limite == LIMITE
+    assert primero.estado_operativo in {e.value for e in NO_TERMINALES}
+    assert pagina.ultima_importacion_entregas is not None
+
+    assert seguimiento.pendientes(sesion_lucg, cuenta_todo, ahora=AHORA, rango="0").total == 0
+    assert seguimiento.pendientes(sesion_lucg, cuenta_todo, ahora=AHORA, vencido=False).total == 0
+    assert seguimiento.pendientes(sesion_lucg, cuenta_todo, ahora=AHORA, vencido=True).total == 206
+    assert len(seguimiento.pendientes(sesion_lucg, cuenta_todo, ahora=AHORA, posicion=200).items) == 6
+    assert len(seguimiento.pendientes(sesion_lucg, cuenta_todo, ahora=AHORA, limite=1).items) == 1
+
+    todos = seguimiento.pendientes(sesion_lucg, cuenta_todo, ahora=AHORA, limite=500).items
+    otra_vez = seguimiento.pendientes(sesion_lucg, cuenta_todo, ahora=AHORA, limite=500).items
+    assert [p.envio_id for p in todos] == [p.envio_id for p in otra_vez]
+    claves = [(p.llegada or AHORA, p.envio_id) for p in todos]
+    assert claves == sorted(claves)
+
+
+def test_lista_pendientes_sin_llegada(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, PLAZO)
+    sesion_lucg.execute(text("insert into app.envios (cuenta_id) values (:c)"), {"c": cuenta})
+    (p,) = seguimiento.pendientes(sesion_lucg, cuenta, ahora=AHORA).items
+    assert (p.llegada, p.dias_antiguedad, p.rango, p.vencido) == (None, None, None, False)
+
+
+def test_lista_vencimientos(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    pagina = seguimiento.vencimientos(sesion_lucg, cuenta_todo, ahora=AHORA, limite=500)
+    assert (pagina.total, len(pagina.items)) == (219, 219)
+    claves = [(v.fecha_limite, v.envio_id) for v in pagina.items]
+    assert claves == sorted(claves)
+
+    tarde = seguimiento.vencimientos(sesion_lucg, cuenta_todo, ahora=AHORA, tipo="TARDE")
+    assert tarde.total == 13
+    for v in tarde.items:
+        assert v.entregado_en is not None and v.entregado_en > LIMITE
+        assert 12 < v.retraso_horas < 15 and v.dias_retraso == 1
+
+    vencidos = seguimiento.vencimientos(sesion_lucg, cuenta_todo, ahora=AHORA, tipo="VENCIDO")
+    assert vencidos.total == 206
+    assert all(v.entregado_en is None and v.dias_retraso == 2 for v in vencidos.items)
+    assert vencidos.items[0].retraso_horas == round((AHORA - LIMITE).total_seconds() / 3600, 2)
+
+    dia, otro = date(2026, 11, 3), date(2026, 11, 4)
+    assert seguimiento.vencimientos(sesion_lucg, cuenta_todo, ahora=AHORA, fecha_desde=dia).total == 219
+    assert seguimiento.vencimientos(sesion_lucg, cuenta_todo, ahora=AHORA, fecha_hasta=dia).total == 219
+    assert seguimiento.vencimientos(sesion_lucg, cuenta_todo, ahora=AHORA, fecha_desde=otro).total == 0
+    pagina2 = seguimiento.vencimientos(sesion_lucg, cuenta_todo, ahora=AHORA, posicion=210, limite=100)
+    assert (pagina2.total, len(pagina2.items)) == (219, 9)
+
+
+def test_multa_por_confirmar(sesion_lucg: Session, cuenta_todo: uuid.UUID) -> None:
+    pagina = seguimiento.vencimientos(sesion_lucg, cuenta_todo, ahora=AHORA, limite=500)
+    esperada = {"estado": "POR_CONFIRMAR", "tipo": None, "total": None, "leyenda": "por confirmar: gerencia"}
+    assert pagina.multa.model_dump() == esperada
+    assert pagina.total == 219
+    assert all(v.multa_estado == "POR_CONFIRMAR" and v.multa_monto is None for v in pagina.items)
+    assert seguimiento.resumen(sesion_lucg, cuenta_todo, ahora=AHORA).multa.model_dump() == esperada
+
+
+def test_multa_fijo_por_envio(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    cuenta = _cuenta_con(sesion_lucg, cuenta_dos, multa={"tipo": "FIJO_POR_ENVIO", "valor": 1000})
+    r = seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+    assert (r.multa.estado, r.multa.tipo, r.multa.total, r.multa.leyenda) == (
+        "CALCULADA",
+        "FIJO_POR_ENVIO",
+        Decimal("219000.00"),
+        None,
+    )
+    pagina = seguimiento.vencimientos(sesion_lucg, cuenta, ahora=AHORA, limite=1)
+    assert pagina.multa.total == Decimal("219000.00")  # total del conjunto, no de la página
+    assert pagina.model_dump(mode="json")["multa"]["total"] == "219000.00"
+
+
+def test_multa_fijo_por_dia(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    cuenta = _cuenta_con(sesion_lucg, cuenta_dos, multa={"tipo": "FIJO_POR_DIA", "valor": 1000})
+    filas, multa = seguimiento.filas_vencimientos(sesion_lucg, cuenta, ahora=AHORA)
+    vencidos = [v for v in filas if v.tipo == "VENCIDO"]
+    tarde = [v for v in filas if v.tipo == "TARDE"]
+    assert (len(vencidos), len(tarde)) == (206, 13)
+    assert {v.multa_monto for v in vencidos} == {Decimal("2000.00")}  # 36 h 1 min → 2 días iniciados
+    assert {v.multa_monto for v in tarde} == {Decimal("1000.00")}  # < 24 h → 1 día
+    assert multa.total == Decimal("2000.00") * 206 + Decimal("1000.00") * 13
+
+    solo_tarde, multa_tarde = seguimiento.filas_vencimientos(sesion_lucg, cuenta, ahora=AHORA, tipo="TARDE")
+    assert len(solo_tarde) == 13 and multa_tarde.total == Decimal("13000.00")
+
+
+def test_multa_porcentaje_flete(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    cuenta = _cuenta_con(
+        sesion_lucg, cuenta_dos, multa={"tipo": "PORCENTAJE_FLETE", "valor": 10}, flete_por_envio=5000
+    )
+    filas, multa = seguimiento.filas_vencimientos(sesion_lucg, cuenta, ahora=AHORA)
+    assert {v.multa_monto for v in filas} == {Decimal("500.00")}
+    assert multa.total == Decimal("109500.00")
+
+
+def test_multa_porcentaje_sin_flete_por_confirmar(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    cuenta = _cuenta_con(
+        sesion_lucg, cuenta_dos, multa={"tipo": "PORCENTAJE_FLETE", "valor": 10}, flete_por_envio=None
+    )
+    r = seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+    assert (r.multa.estado, r.multa.tipo, r.multa.total) == ("POR_CONFIRMAR", "PORCENTAJE_FLETE", None)
+    assert r.vencidos == 206
+
+
+@pytest.mark.parametrize(
+    "reglas",
+    [
+        {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": True}},
+        {"multa": {"tipo": "OTRO", "valor": 1}},
+        {"riesgo_perdido_dias": "3"},
+    ],
+)
+def test_multa_reglas_invalidas(sesion_lucg: Session, reglas: dict[str, object]) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, {**PLAZO, **reglas})
+    with pytest.raises(ReglasContratoInvalidas) as e:
+        seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+    assert e.value.status == 409
+    assert "True" not in e.value.detalle and "OTRO" not in e.value.detalle  # sin valores en el mensaje
+    with pytest.raises(ReglasContratoInvalidas):
+        seguimiento.vencimientos(sesion_lucg, cuenta, ahora=AHORA)
+
+
+def test_multa_reglas_no_objeto(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    contrato = crear_contrato(sesion_lucg, cuenta, PLAZO)
+    sesion_lucg.execute(
+        text("update app.contratos set reglas = cast(:r as jsonb) where id = :id"),
+        {"r": "[1]", "id": contrato},
+    )
+    with pytest.raises(ReglasContratoInvalidas):
+        seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+
+
+def test_multa_sin_contrato_por_confirmar(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    r = seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
+    assert (r.multa.estado, r.riesgo_perdido) == ("POR_CONFIRMAR", None)
+
+
+def test_origen_novedad_null_en_h1(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    pagina = seguimiento.vencimientos(sesion_lucg, cuenta_dos, ahora=AHORA, limite=500)
+    assert pagina.total == 219
+    for v in pagina.items:
+        assert "origen_novedad" in v.model_dump() and v.origen_novedad is None
+
+
+@pytest.mark.parametrize(("dias", "esperado"), [(3, 206), (4, 206), (5, 0)])
+def test_riesgo_perdido(sesion_lucg: Session, cuenta_dos: uuid.UUID, dias: int, esperado: int) -> None:
+    cuenta = _cuenta_con(sesion_lucg, cuenta_dos, riesgo_perdido_dias=dias)
+    assert seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA).riesgo_perdido == esperado
+
+
+def test_riesgo_perdido_null(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    assert seguimiento.resumen(sesion_lucg, cuenta_dos, ahora=AHORA).riesgo_perdido is None
+
+
+def test_llegada_futura_se_trata_como_sin_llegada(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    """Una llegada posterior a `ahora` (reloj del escáner adelantado) no tiene antigüedad ni rango: cuenta
+    en pendientes_sin_llegada, como un pendiente sin llegada, en vez de tumbar el resumen con un 500."""
+    antes_de_la_llegada = datetime(2026, 10, 31, 12, 0, tzinfo=BOGOTA)
+    _cuenta_con(sesion_lucg, cuenta_dos, riesgo_perdido_dias=1)
+    r = seguimiento.resumen(sesion_lucg, cuenta_dos, ahora=antes_de_la_llegada)
+    assert (r.pendientes, r.pendientes_sin_llegada, r.riesgo_perdido) == (206, 206, 0)
+    assert r.pendientes_por_rango == RANGOS_VACIOS
+
+    pagina = seguimiento.pendientes(sesion_lucg, cuenta_dos, ahora=antes_de_la_llegada, limite=500)
+    assert pagina.total == 206
+    assert all(p.llegada is not None and (p.dias_antiguedad, p.rango) == (None, None) for p in pagina.items)

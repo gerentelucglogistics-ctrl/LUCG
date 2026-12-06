@@ -22,14 +22,8 @@ from app.modules.envios.derivacion import Proyeccion, derivar_estado
 from app.modules.envios.esquemas import EventoRegistrado
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import (
-    crear_cuenta,
-    datos_envio,
-    eventos_aplicables,
-    fijar_contexto,
-    nuevo_evento,
-    proyeccion_guardada,
-)
+from tests.envios.conftest import datos_envio, eventos_aplicables, nuevo_evento, proyeccion_guardada
+from tests.fabricas import crear_cuenta, fijar_contexto
 
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 ESPERA = "300ms"

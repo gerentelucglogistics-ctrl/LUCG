@@ -45,6 +45,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"calculos_calidad": {
+                  Row: {
+                    "calculado_en": string,"cuenta_id": string,"dia": string,"entregas": number,"hallazgos": number,"huella_umbrales": string,"llegadas": number,"marca_eventos": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "calculado_en"?: string,"cuenta_id": string,"dia": string,"entregas": number,"hallazgos": number,"huella_umbrales": string,"llegadas": number,"marca_eventos"?: string | null
+                  }
+                  Update: {
+                    "calculado_en"?: string,"cuenta_id"?: string,"dia"?: string,"entregas"?: number,"hallazgos"?: number,"huella_umbrales"?: string,"llegadas"?: number,"marca_eventos"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "calculos_calidad_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"causas_novedad": {
                   Row: {
                     "activo": boolean,"alias": (string)[],"categoria": string,"codigo": string,"nombre": string,"origen": string
@@ -92,6 +112,20 @@ isOneToOne: false
       referencedRelation: "cuentas"
       referencedColumns: ["id"]
     }
+                  ]
+                },"controles_calidad": {
+                  Row: {
+                    "activo": boolean,"codigo": string,"nombre": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"codigo": string,"nombre": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"codigo"?: string,"nombre"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"cuentas": {
                   Row: {
@@ -200,6 +234,44 @@ isOneToOne: false
       columns: ["envio_id"]
 isOneToOne: false
       referencedRelation: "envios"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"hallazgos_calidad": {
+                  Row: {
+                    "calculado_en": string,"control": string,"cuenta_id": string,"da_normalizado": string | null,"detalle": NonNullable<Json>,"dia": string,"envio_id": string,"evento_id": string,"id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "calculado_en"?: string,"control": string,"cuenta_id": string,"da_normalizado"?: string | null,"detalle"?: NonNullable<Json>,"dia": string,"envio_id": string,"evento_id": string,"id"?: number
+                  }
+                  Update: {
+                    "calculado_en"?: string,"control"?: string,"cuenta_id"?: string,"da_normalizado"?: string | null,"detalle"?: NonNullable<Json>,"dia"?: string,"envio_id"?: string,"evento_id"?: string,"id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "hallazgos_calidad_control_fkey"
+      columns: ["control"]
+isOneToOne: false
+      referencedRelation: "controles_calidad"
+      referencedColumns: ["codigo"]
+    },{
+      foreignKeyName: "hallazgos_calidad_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "hallazgos_calidad_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "hallazgos_calidad_evento_id_fkey"
+      columns: ["evento_id"]
+isOneToOne: false
+      referencedRelation: "eventos"
       referencedColumns: ["id"]
     }
                   ]
