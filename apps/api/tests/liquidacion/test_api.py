@@ -543,3 +543,27 @@ def test_un_encolado_fallido_no_vuelve_500_lo_guardado(
     assert r.status_code == 200, r.text
     assert r.json()["estado"] == "CONFIRMADA"
     assert avisos == ["liquidacion: no se pudo encolar la generación de cargos (ConnectionError)"]
+
+
+def test_reasignar_y_corregir_tarifa_encolan_tras_el_commit(
+    api: TestClient,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    encolados: list[uuid.UUID],
+) -> None:
+    """Ambos pueden dejar entregas por generar (p. ej., las SIN_TARIFA del DA reasignado a quien sí tiene
+    tarifa, o las que una vigencia extendida cubre): encolan como confirmar y crear_tarifa."""
+    h = cabeceras_lectura()
+    a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
+    d = crear_repartidor(sesion_lucg, f"Repartidor D {sufijo()}")
+    corta = crear_tarifa(sesion_lucg, d, T2, DESDE, date(2026, 10, 5))
+    confirmar_da(sesion_lucg, cuenta, da(1), a)
+    _pendientes(sesion_lucg, cuenta)
+    eq = _equivalencia_id(api, h, cuenta, da(1))
+    r = api.post(f"{EQ}/{eq}/reasignar", json={"repartidor_id": str(d), "motivo": "Lo cubrió D"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert encolados == [cuenta]
+    r = api.patch(f"{REP}/{d}/tarifas/{corta}", json={"vigente_hasta": None}, headers=h)
+    assert r.status_code == 200, r.text
+    assert encolados.count(cuenta) == 2

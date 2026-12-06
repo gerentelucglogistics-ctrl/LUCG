@@ -349,7 +349,8 @@ export interface paths {
         put?: never;
         /**
          * Reasignar Equivalencia
-         * @description Cambia el destino de una equivalencia confirmada, con reversos y cargos nuevos.
+         * @description Cambia el destino de una equivalencia confirmada, con reversos y cargos nuevos; tras el commit encola
+         *     la cuenta (las entregas del DA sin cargo pueden quedar por generar con el repartidor nuevo).
          */
         post: operations["reasignar_equivalencia_api_v1_equivalencias__equivalencia_id__reasignar_post"];
         delete?: never;
@@ -427,7 +428,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Corregir Tarifa */
+        /**
+         * Corregir Tarifa
+         * @description Corrige la tarifa y, tras el commit, encola cada cuenta con entregas (como `crear_tarifa`).
+         */
         patch: operations["corregir_tarifa_api_v1_repartidores__repartidor_id__tarifas__tarifa_id__patch"];
         trace?: never;
     };

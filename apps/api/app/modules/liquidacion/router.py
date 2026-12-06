@@ -141,11 +141,19 @@ def equivalencia_no_liquidable(
 
 
 @router_equivalencias.post("/{equivalencia_id}/reasignar", response_model=EquivalenciaOut)
-def reasignar_equivalencia(
-    equivalencia_id: uuid.UUID, datos: ReasignarEquivalenciaIn, p: PrincipalDep, s: SesionDep
+async def reasignar_equivalencia(
+    equivalencia_id: uuid.UUID, datos: ReasignarEquivalenciaIn, p: PrincipalDep, s: SesionSinTransaccion
 ) -> EquivalenciaOut:
-    """Cambia el destino de una equivalencia confirmada, con reversos y cargos nuevos."""
-    return equivalencias.reasignar(s, equivalencia_id, datos, actor_id=uuid.UUID(p.user_id))
+    """Cambia el destino de una equivalencia confirmada, con reversos y cargos nuevos; tras el commit encola
+    la cuenta (las entregas del DA sin cargo pueden quedar por generar con el repartidor nuevo)."""
+    salida = await run_in_threadpool(
+        _en_transaccion,
+        s,
+        p,
+        lambda t: equivalencias.reasignar(t, equivalencia_id, datos, actor_id=uuid.UUID(p.user_id)),
+    )
+    await _encolar_cargos([salida.cuenta_id])
+    return salida
 
 
 # --- repartidores y tarifas ----------------------------------------------------------------------------
@@ -189,10 +197,24 @@ async def crear_tarifa(
 
 
 @router_repartidores.patch("/{repartidor_id}/tarifas/{tarifa_id}", response_model=TarifaOut)
-def corregir_tarifa(
-    repartidor_id: uuid.UUID, tarifa_id: uuid.UUID, cambios: TarifaCambiosIn, p: PrincipalDep, s: SesionDep
+async def corregir_tarifa(
+    repartidor_id: uuid.UUID,
+    tarifa_id: uuid.UUID,
+    cambios: TarifaCambiosIn,
+    p: PrincipalDep,
+    s: SesionSinTransaccion,
 ) -> TarifaOut:
-    return repartidores.corregir_tarifa(s, repartidor_id, tarifa_id, cambios, actor_id=uuid.UUID(p.user_id))
+    """Corrige la tarifa y, tras el commit, encola cada cuenta con entregas (como `crear_tarifa`)."""
+    salida = await run_in_threadpool(
+        _en_transaccion,
+        s,
+        p,
+        lambda t: repartidores.corregir_tarifa(
+            t, repartidor_id, tarifa_id, cambios, actor_id=uuid.UUID(p.user_id)
+        ),
+    )
+    await _encolar_cargos(await run_in_threadpool(_cuentas_con_entregas, s))
+    return salida
 
 
 # --- liquidación por periodo ---------------------------------------------------------------------------
