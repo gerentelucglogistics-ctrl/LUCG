@@ -160,6 +160,7 @@ _ENTREGAS_PARA_CARGOS = text(
     " e.estado_operativo::text as estado_operativo"
     " from app.eventos v join app.envios e on e.id = v.envio_id"
     " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " and (cast(:da as text) is null or v.payload ->> 'da_normalizado' = :da)"
     " order by v.hora_dispositivo, v.id"
 )
 
@@ -175,6 +176,13 @@ _CUENTAS_CON_ENTREGAS = text(
     "select c.id from app.cuentas c where exists (select 1 from app.eventos v"
     " where v.cuenta_id = c.id and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null)"
     " order by c.id"
+)
+
+# Meses de Bogotá (AAAA-MM) con alguna entrega de `_ENTREGAS_PARA_CARGOS`, en las cuentas visibles.
+_PERIODOS_CON_ENTREGAS = text(
+    "select distinct to_char(v.hora_dispositivo at time zone 'America/Bogota', 'YYYY-MM')"
+    " from app.eventos v join app.envios e on e.id = v.envio_id"
+    " where v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
 )
 
 _GUIAS_ALIADO = text(
@@ -309,9 +317,14 @@ class EntregaParaCargo:
     estado_operativo: str
 
 
-def entregas_para_cargos(s: Session, cuenta_id: uuid.UUID) -> list[EntregaParaCargo]:
-    """IMILE_ENTREGA sin conflicto de la cuenta, en orden (hora, id), para generar cargos (ADR-006)."""
-    filas = s.execute(_ENTREGAS_PARA_CARGOS, {"c": cuenta_id, "clave": CLAVE_SERVIDOR}).mappings()
+def entregas_para_cargos(
+    s: Session, cuenta_id: uuid.UUID, *, da_normalizado: str | None = None
+) -> list[EntregaParaCargo]:
+    """IMILE_ENTREGA sin conflicto de la cuenta (solo las de un DA si se pide), en orden (hora, id), para
+    generar cargos (ADR-006)."""
+    filas = s.execute(
+        _ENTREGAS_PARA_CARGOS, {"c": cuenta_id, "clave": CLAVE_SERVIDOR, "da": da_normalizado}
+    ).mappings()
     return [EntregaParaCargo(**f) for f in filas]
 
 
@@ -324,3 +337,8 @@ def entregas_por_da(s: Session, cuenta_id: uuid.UUID) -> dict[str, int]:
 def cuentas_con_entregas_imile(s: Session) -> list[uuid.UUID]:
     """Cuentas visibles en el contexto de `s` con al menos un IMILE_ENTREGA sin conflicto."""
     return list(s.execute(_CUENTAS_CON_ENTREGAS, {"clave": CLAVE_SERVIDOR}).scalars())
+
+
+def periodos_con_entregas_imile(s: Session) -> list[str]:
+    """Meses de Bogotá (AAAA-MM) con algún IMILE_ENTREGA sin conflicto en las cuentas visibles en `s`."""
+    return list(s.execute(_PERIODOS_CON_ENTREGAS, {"clave": CLAVE_SERVIDOR}).scalars())

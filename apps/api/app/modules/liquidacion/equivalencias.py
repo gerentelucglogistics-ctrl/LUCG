@@ -195,7 +195,7 @@ def confirmar(
 
 
 def _cargos_del_da(s: Session, f: RowMapping) -> list[Any]:
-    eventos = {e.evento_id for e in entregas_para_cargos(s, f["cuenta_id"]) if e.da_normalizado == f["da"]}
+    eventos = {e.evento_id for e in entregas_para_cargos(s, f["cuenta_id"], da_normalizado=f["da"])}
     return cargos_activos(s, f["cuenta_id"], evento_ids=eventos)
 
 

@@ -131,7 +131,7 @@ def test_resumen_abierto_cuadra_con_el_generador(sesion_lucg: Session, cuenta: u
     # Lo pendiente de octubre y noviembre es todo lo que ningún DA confirmado cubre (312 en el cuadre).
     r11 = resumen(sesion_lucg, "2026-11", cuenta_id=cuenta, ahora=AHORA)
     assert r.pendientes.entregas + r11.pendientes.entregas == 312
-    clases = [x for x in clasificar_entregas(sesion_lucg, cuenta) if x.periodo_entrega == "2026-10"]
+    clases = [x for x in clasificar_entregas(sesion_lucg, cuenta).items if x.periodo_entrega == "2026-10"]
     assert r.pendientes.entregas == sum(1 for x in clases if x.clase == "PENDIENTE")
     assert _fila(r11, ids["a"]).entregas_liquidadas == 13
 

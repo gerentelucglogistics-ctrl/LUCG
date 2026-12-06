@@ -275,7 +275,7 @@ def test_envio_fuera_de_entregado(sesion_lucg: Session, cuenta: uuid.UUID) -> No
     del_da = [e for e in entregas_para_cargos(sesion_lucg, cuenta) if e.da_normalizado == da(1)]
     sin_cargo, con_cargo = del_da[0], del_da[1]
     _sacar_de_entregado(sesion_lucg, sin_cargo.envio_id)
-    clases = {c.entrega.evento_id: c.clase for c in clasificar_entregas(sesion_lucg, cuenta)}
+    clases = {c.entrega.evento_id: c.clase for c in clasificar_entregas(sesion_lucg, cuenta).items}
     assert clases[sin_cargo.evento_id] == "NO_ENTREGADO"
     r = generar_cargos_cuenta(sesion_lucg, cuenta)
     assert r.generados == 14
@@ -297,13 +297,13 @@ def test_envio_fuera_de_entregado(sesion_lucg: Session, cuenta: uuid.UUID) -> No
 def test_clasificar_una_clase_por_entrega(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
     _escenario(sesion_lucg, cuenta)
     total = len(entregas_para_cargos(sesion_lucg, cuenta))
-    antes = clasificar_entregas(sesion_lucg, cuenta)
+    antes = clasificar_entregas(sesion_lucg, cuenta).items
     assert len(antes) == total == len({c.entrega.evento_id for c in antes})
     cuenta_antes = Counter(c.clase for c in antes)
     assert cuenta_antes["POR_GENERAR"] == 82 + 13 + 95 and cuenta_antes["CON_CARGO"] == 0
     assert cuenta_antes["SIN_TARIFA"] == 9 and cuenta_antes["NO_LIQUIDABLE"] == 5
     generar_cargos_cuenta(sesion_lucg, cuenta)
-    despues = Counter(c.clase for c in clasificar_entregas(sesion_lucg, cuenta))
+    despues = Counter(c.clase for c in clasificar_entregas(sesion_lucg, cuenta).items)
     assert despues["CON_CARGO"] == 190 and despues["POR_GENERAR"] == 0
     assert sum(despues.values()) == total
 
@@ -335,7 +335,7 @@ def test_cuadre_por_repartidor_y_periodo(sesion_lucg: Session, cuenta: uuid.UUID
     por_da = entregas_por_da(sesion_lucg, cuenta)
     sin_confirmar = sum(n for d, n in por_da.items() if d not in {da(1), da(2), da(3), da(5), da(11)})
     assert r.pendientes == sin_confirmar
-    clases = Counter((x.periodo_entrega, x.clase) for x in clasificar_entregas(sesion_lucg, cuenta))
+    clases = Counter((x.periodo_entrega, x.clase) for x in clasificar_entregas(sesion_lucg, cuenta).items)
     assert clases[("2026-10", "SIN_TARIFA")] == 9 and clases[("2026-10", "NO_LIQUIDABLE")] == 5
 
 

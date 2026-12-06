@@ -102,6 +102,14 @@ class EntregaClasificada:
 
 
 @dataclass(frozen=True)
+class Clasificacion:
+    """Una clase por entrega de la cuenta más los cargos activos que ya no concuerdan."""
+
+    items: list[EntregaClasificada]
+    inconsistentes: int
+
+
+@dataclass(frozen=True)
 class CargoActivo:
     id: uuid.UUID
     cuenta_id: uuid.UUID
@@ -153,20 +161,37 @@ def _cargo_activo(f: Any) -> CargoActivo:
     return CargoActivo(**dict(f))
 
 
-def cargos_activos(
+def _activos(
     s: Session,
     cuenta_id: uuid.UUID | None,
-    *,
-    evento_ids: Collection[uuid.UUID] | None = None,
-    repartidor_id: uuid.UUID | None = None,
-    tarifa_id: uuid.UUID | None = None,
+    evento_ids: Collection[uuid.UUID] | None,
+    repartidor_id: uuid.UUID | None,
+    tarifa_id: uuid.UUID | None,
 ) -> list[CargoActivo]:
-    """Cargos con cantidad 1 que ningún reverso revierte (de la cuenta, o de todas con None), con filtros."""
     ids = None if evento_ids is None else list(evento_ids)
     filas = s.execute(
         _ACTIVOS, {"c": cuenta_id, "ids": ids, "rep": repartidor_id, "tar": tarifa_id}
     ).mappings()
     return [_cargo_activo(f) for f in filas]
+
+
+def cargos_activos(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    *,
+    evento_ids: Collection[uuid.UUID] | None = None,
+    repartidor_id: uuid.UUID | None = None,
+    tarifa_id: uuid.UUID | None = None,
+) -> list[CargoActivo]:
+    """Cargos de la cuenta con cantidad 1 que ningún reverso revierte, con filtros opcionales."""
+    return _activos(s, cuenta_id, evento_ids, repartidor_id, tarifa_id)
+
+
+def cargos_activos_del_repartidor_en_todas_las_cuentas(
+    s: Session, repartidor_id: uuid.UUID
+) -> list[CargoActivo]:
+    """Cargos activos del repartidor en TODAS las cuentas: una tarifa es del repartidor, no de una cuenta."""
+    return _activos(s, None, None, repartidor_id, None)
 
 
 def version_siguiente(s: Session, evento_entrega_id: uuid.UUID) -> int:
@@ -322,12 +347,15 @@ def _estado_de_cuenta(
     return equivalencias, activos, _tarifas(s, repartidores)
 
 
-def clasificar_entregas(s: Session, cuenta_id: uuid.UUID) -> list[EntregaClasificada]:
+def clasificar_entregas(s: Session, cuenta_id: uuid.UUID) -> Clasificacion:
     """Una sola clase por entrega, en este orden: CON_CARGO, NO_ENTREGADO, PENDIENTE, NO_LIQUIDABLE,
-    SIN_TARIFA, POR_GENERAR."""
+    SIN_TARIFA, POR_GENERAR; y los inconsistentes con el mismo cálculo del generador (solo informativo)."""
     equivalencias, activos, tarifas = _estado_de_cuenta(s, cuenta_id)
     entregas = entregas_para_cargos(s, cuenta_id)
-    return [c for c, _ in _clasificar(entregas, equivalencias, activos, tarifas)]
+    return Clasificacion(
+        items=[c for c, _ in _clasificar(entregas, equivalencias, activos, tarifas)],
+        inconsistentes=_inconsistentes(entregas, equivalencias, activos, tarifas),
+    )
 
 
 # --- equivalencias pendientes (D-13) ------------------------------------------------------------------
@@ -403,12 +431,6 @@ def _inconsistentes(
         ):
             n += 1
     return n
-
-
-def contar_inconsistentes(s: Session, cuenta_id: uuid.UUID) -> int:
-    """Cargos activos de la cuenta que ya no concuerdan: el mismo cálculo del generador (solo informativo)."""
-    equivalencias, activos, tarifas = _estado_de_cuenta(s, cuenta_id)
-    return _inconsistentes(entregas_para_cargos(s, cuenta_id), equivalencias, activos, tarifas)
 
 
 def _preparar_lote(s: Session, cuenta_id: uuid.UUID) -> frozenset[str]:

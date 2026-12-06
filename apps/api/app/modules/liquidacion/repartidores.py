@@ -25,7 +25,11 @@ from app.modules.conectores.imile.normalizacion import normalizar_texto
 from app.modules.liquidacion import calculo
 from app.modules.liquidacion.auditoria import auditar
 from app.modules.liquidacion.calculo import Tarifa
-from app.modules.liquidacion.cargos_servicio import CargoActivo, cargos_activos, tomar_bloqueos
+from app.modules.liquidacion.cargos_servicio import (
+    CargoActivo,
+    cargos_activos_del_repartidor_en_todas_las_cuentas,
+    tomar_bloqueos,
+)
 from app.modules.liquidacion.errores import (
     MotivoObligatorio,
     RepartidorDuplicado,
@@ -223,7 +227,7 @@ def cargos_afectados(
     """Cargos activos del repartidor cuya tarifa vigente, con las tarifas tal como quedarían, ya no es la
     suya o tiene otro valor."""
     afectados = []
-    for c in cargos_activos(s, None, repartidor_id=repartidor_id):
+    for c in cargos_activos_del_repartidor_en_todas_las_cuentas(s, repartidor_id):
         t = calculo.tarifa_vigente(tarifas_resultantes, repartidor_id, c.fecha_entrega, c.municipio_codigo)
         if t is None or t.id != c.tarifa_id or t.valor != c.valor_unitario:
             afectados.append(c)
