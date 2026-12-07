@@ -317,7 +317,8 @@ def _comparar(args: argparse.Namespace) -> int:
     Contrato de clases (D-13): el reconteo no conoce tarifas ni cargos, así que sus liquidables por repartidor
     deben igualar entregas_liquidadas + entregas_sin_tarifa + entregas_por_generar (las tres clases de la API
     para una entrega con repartidor confirmado). Un repartidor con de_periodo_anterior > 0 es diferencia: con
-    todos los periodos abiertos no debe haber arrastre.
+    todos los periodos abiertos no debe haber arrastre. Un repartidor presente en un solo lado también es
+    diferencia, aunque su conteo sea 0.
     """
     if not (args.reporte_api or args.liquidacion_api):
         raise Fallo("falta --reporte-api o --liquidacion-api")
@@ -348,8 +349,11 @@ def _comparar(args: argparse.Namespace) -> int:
             )
             if int(r.get("de_periodo_anterior") or 0) > 0:
                 diferencias.append(("de_periodo_anterior", int(r["de_periodo_anterior"])))
-        for clave in sorted(set(mios) | set(suyos)):
-            comparar("repartidor.liquidables", int(mios.get(clave, 0)), suyos.get(clave, 0))
+        # Un repartidor de un solo lado es diferencia aunque su conteo sea 0 (decisión de jaras97).
+        for clave in sorted(set(mios) ^ set(suyos)):
+            diferencias.append(("repartidor.solo_un_lado", int(mios.get(clave, suyos.get(clave, 0)))))
+        for clave in sorted(set(mios) & set(suyos)):
+            comparar("repartidor.liquidables", int(mios[clave]), suyos[clave])
         for grupo in ("no_liquidables", "pendientes"):
             for campo in ("das", "entregas"):
                 comparar(f"{grupo}.{campo}", _conteo(reconteo, grupo, campo), _conteo(api, grupo, campo))

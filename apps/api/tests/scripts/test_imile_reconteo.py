@@ -275,6 +275,21 @@ def test_comparar_repartidor_solo_en_un_lado(tmp_path: Path, capsys: pytest.Capt
     assert "diferencias=1" in capsys.readouterr().out
 
 
+def test_comparar_repartidor_ausente_de_un_lado_es_diferencia_aunque_sea_cero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rec = json.loads(Path(_recuento(tmp_path)).read_text(encoding="utf-8"))
+    rec["por_repartidor"] = {}
+    ruta = tmp_path / "priv" / "rec.json"
+    ruta.write_text(json.dumps(rec), encoding="utf-8")
+    codigo = rc.main(["comparar", "--reconteo", str(ruta), "--liquidacion-api", _liq(tmp_path, 0, 0, 0)])
+    out = capsys.readouterr().out
+    assert codigo == 1
+    assert "diferencias=1" in out
+    assert "diferencia: campo=repartidor.solo_un_lado conteo=0" in out
+    assert "ana" not in out.lower()
+
+
 def _reporte_api(tmp_path: Path, *, entregas: int = 9, vencidos: int = 2, tarde: int = 1) -> Path:
     """JSON con la forma real de GET /api/v1/cierres/imile/{periodo}, armado con el modelo de la API."""
     from app.modules.conectores.imile.cierre_mes import corte_del_periodo
