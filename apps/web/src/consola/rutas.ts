@@ -1,4 +1,4 @@
-import { GitMerge, History, LayoutDashboard, Search, ShieldAlert, Stethoscope, Upload, type LucideIcon } from "lucide-react";
+import { GitMerge, History, LayoutDashboard, Search, ShieldAlert, Stethoscope, Upload, Users, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import Carga from "./pantallas/Carga";
 import Equivalencias from "./pantallas/Equivalencias";
@@ -6,6 +6,7 @@ import Diagnostico from "./pantallas/Diagnostico";
 import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
+import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
 import Tablero from "./pantallas/Tablero";
 
 export type RutaConsola = {
@@ -34,6 +35,15 @@ export const rutasConsola: RutaConsola[] = [
   },
   { path: "imile/hallazgos", texto: "Hallazgos de calidad", Icono: ShieldAlert, seccion: "IMILE", Pantalla: Hallazgos },
   { path: "imile/equivalencias", texto: "Equivalencias", Icono: GitMerge, seccion: "IMILE", Pantalla: Equivalencias },
+  { path: "repartidores", texto: "Repartidores", Icono: Users, seccion: "Liquidación", Pantalla: ListaRepartidores },
+  {
+    path: "repartidores/:id",
+    texto: "Tarifas del repartidor",
+    Icono: Users,
+    seccion: "Liquidación",
+    Pantalla: TarifasRepartidor,
+    oculta: true,
+  },
   { path: "envios", texto: "Buscar envío", Icono: Search, seccion: "Envíos", Pantalla: BuscarEnvio },
   { path: "envios/:id", texto: "Detalle de envío", Icono: Search, seccion: "Envíos", Pantalla: DetalleEnvio, oculta: true },
   { path: "diagnostico", texto: "Diagnóstico", Icono: Stethoscope, seccion: "Sistema", Pantalla: Diagnostico },
