@@ -1,17 +1,15 @@
 """Esquema de la migración 0009 (fase 1.5, D-06): reporte IMILE congelado con el cierre del periodo.
 
-Se conectan como `postgres` dentro de una transacción que siempre termina en rollback.
+Se conectan como `postgres` con la fixture `conexion` de conftest (transacción con rollback al final).
 Cada intento que debe fallar va en un SAVEPOINT (`begin_nested`) para que la transacción siga usable.
 """
 
 import json
-import os
 import uuid
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
@@ -22,20 +20,6 @@ from tests.test_migracion_0008 import _cuenta, _debe_fallar, _periodo
 
 HUELLA = "a" * 64
 PERIODO = "2026-10"
-
-
-@pytest.fixture
-def conexion() -> Iterator[Connection]:
-    engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
-    with engine.connect() as con:
-        trans = con.begin()
-        try:
-            # `postgres` no es superusuario en Supabase: necesita pertenecer al rol para hacer SET ROLE.
-            con.execute(text("grant lucg_api to postgres"))
-            yield con
-        finally:
-            trans.rollback()
-    engine.dispose()
 
 
 def _cerrar(con: Connection, periodo: str = PERIODO) -> None:
@@ -128,6 +112,24 @@ def test_huella_invalida_falla(conexion: Connection, huella: str) -> None:
 def test_cuenta_y_periodo_unicos(conexion: Connection) -> None:
     cuenta, _ = _reporte(conexion)
     _debe_fallar(conexion, _INSERTAR, _params(cuenta), "reportes_cierre_imile_cuenta_id_periodo_key")
+
+
+def test_indices_sin_redundancia(conexion: Connection) -> None:
+    """El unique (cuenta_id, periodo) cubre el filtro por cuenta; hay índice por periodo y uno parcial para
+    las importaciones en curso de la verificación previa (EF-12)."""
+    indices = dict(
+        conexion.execute(
+            text(
+                "select indexname, indexdef from pg_indexes where schemaname = 'app'"
+                " and tablename in ('reportes_cierre_imile', 'importaciones')"
+            )
+        ).all()
+    )
+    del_reporte = [d for d in indices.values() if "reportes_cierre_imile" in d]
+    assert not any(d.endswith("USING btree (cuenta_id)") for d in del_reporte)
+    assert any(d.endswith("USING btree (periodo)") for d in del_reporte)
+    en_curso = indices["importaciones_en_curso"]
+    assert "WHERE" in en_curso and "PENDIENTE" in en_curso and "PROCESANDO" in en_curso
 
 
 def test_rls_cuenta_ajena_cero_y_propia_una(conexion: Connection) -> None:

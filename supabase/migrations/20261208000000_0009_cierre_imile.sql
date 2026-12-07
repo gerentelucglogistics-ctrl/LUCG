@@ -13,9 +13,13 @@ create table app.reportes_cierre_imile (
   cerrado_por uuid not null,
   cerrado_en timestamptz not null,
   creado_en timestamptz not null default now(),
-  unique (cuenta_id, periodo)
+  unique (cuenta_id, periodo)  -- su índice empieza por cuenta_id: sirve también para filtrar por cuenta
 );
-create index on app.reportes_cierre_imile (cuenta_id);
+create index on app.reportes_cierre_imile (periodo);  -- huellas del periodo al leer lo congelado
+
+-- Verificación previa del cierre (D-09): importaciones sin terminar de todas las cuentas. Parcial: la tabla crece
+-- con cada carga y casi todas quedan terminadas.
+create index importaciones_en_curso on app.importaciones (estado) where estado in ('PENDIENTE', 'PROCESANDO');
 
 alter table app.reportes_cierre_imile enable row level security;
 -- Patrón de app.eventos: lectura e inserción, nunca UPDATE ni DELETE.

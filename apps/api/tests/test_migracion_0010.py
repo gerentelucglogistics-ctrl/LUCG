@@ -1,17 +1,16 @@
 # ruff: noqa: E501
 """Migración 0010 (fase 1.5): trigger t_sincronizar_usuario de auth.users hacia app.usuarios (D-15, D-18, ADR-019).
 
-Se conectan como `postgres` dentro de una transacción que siempre termina en rollback.
+Se conectan como `postgres` con la fixture `conexion` de conftest (transacción con rollback al final).
 """
 
 import json
 import os
 import uuid
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 MIGRACION = os.path.join(
@@ -23,18 +22,6 @@ MIGRACION = os.path.join(
     "migrations",
     "20261208000100_0010_usuarios_lucg.sql",
 )
-
-
-@pytest.fixture
-def conexion() -> Iterator[Connection]:
-    engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
-    with engine.connect() as con:
-        trans = con.begin()
-        try:
-            yield con
-        finally:
-            trans.rollback()
-    engine.dispose()
 
 
 def _alta(con: Connection, app_meta: Any, user_meta: Any = None, correo: str | None = None) -> uuid.UUID:
@@ -92,6 +79,40 @@ def test_usuario_actualizar_roles_conserva_nombre_y_estado(conexion: Connection)
     assert fila.roles == ["superadministrador"]
     assert fila.nombre == "Editado a mano"
     assert fila.estado == "INACTIVO"
+
+
+def _cambiar_metadatos(con: Connection, uid: uuid.UUID, app_meta: Any) -> None:
+    con.execute(
+        text("update auth.users set raw_app_meta_data = cast(:a as jsonb) where id = :id"),
+        {"id": uid, "a": json.dumps(app_meta)},
+    )
+
+
+@pytest.mark.parametrize(
+    "app_meta",
+    [
+        {"org_tipo": "cuenta", "org_id": str(uuid.uuid4()), "roles": ["operador"]},
+        {"roles": ["coordinador"]},
+        {"org_tipo": "lucg", "roles": []},
+        {"org_tipo": "lucg"},
+    ],
+)
+def test_usuario_que_deja_de_ser_interno_o_sin_roles_queda_inactivo(
+    conexion: Connection, app_meta: dict[str, Any]
+) -> None:
+    """CR-7: si deja de ser lucg o se le quitan los roles, la fila queda sin roles e INACTIVO."""
+    uid = _alta(conexion, {"org_tipo": "lucg", "roles": ["coordinador"]}, {"nombre": "Coordinación"})
+    _cambiar_metadatos(conexion, uid, app_meta)
+    fila = _fila(conexion, uid)
+    assert (fila.org_tipo, fila.roles, fila.estado, fila.nombre) == ("lucg", [], "INACTIVO", "Coordinación")
+
+
+def test_usuario_inactivo_por_quitarle_roles_no_se_reactiva_solo(conexion: Connection) -> None:
+    uid = _alta(conexion, {"org_tipo": "lucg", "roles": ["coordinador"]})
+    _cambiar_metadatos(conexion, uid, {"org_tipo": "lucg", "roles": []})
+    _cambiar_metadatos(conexion, uid, {"org_tipo": "lucg", "roles": ["coordinador"]})
+    fila = _fila(conexion, uid)
+    assert (fila.roles, fila.estado) == (["coordinador"], "INACTIVO")
 
 
 def test_usuario_de_cuenta_se_ignora(conexion: Connection) -> None:

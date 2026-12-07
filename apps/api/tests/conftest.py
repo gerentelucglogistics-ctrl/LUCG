@@ -150,6 +150,22 @@ def engine_admin() -> Iterator[Engine]:
 
 
 @pytest.fixture
+def conexion(engine_admin: Engine) -> Iterator[Connection]:
+    """Conexión `postgres` en una transacción que siempre termina en rollback (pruebas de migraciones).
+
+    `postgres` no es superusuario en Supabase: necesita pertenecer a `lucg_api` para hacer SET ROLE. Los
+    módulos que definen su propia `conexion` la sobrescriben.
+    """
+    with engine_admin.connect() as con:
+        trans = con.begin()
+        try:
+            con.execute(text("grant lucg_api to postgres"))
+            yield con
+        finally:
+            trans.rollback()
+
+
+@pytest.fixture
 def cuenta_imile(sesion_lucg: Session) -> uuid.UUID:
     """Cuenta ALIADO nueva con contrato vigente (plazo de 2 días con corte a fin de día)."""
     return crear_cuenta_imile(sesion_lucg)
