@@ -97,3 +97,26 @@ export function textoEstadoImportacion(estado: string): string {
 export function textoControl(control: string): string {
   return TEXTO_CONTROL[control] ?? control;
 }
+
+/** Mismo mínimo que el motivo de `DialogoConfirmacion` (la API acepta 1..500; la consola pide más para dejar rastro). */
+export const MIN_MOTIVO = 10;
+
+/** Tipos de documento de repartidores (docs/legal/pago-repartidores.md); el código es estable. */
+export const TEXTO_TIPO_DOCUMENTO: Record<string, string> = {
+  CC: "Cédula de ciudadanía",
+  CE: "Cédula de extranjería",
+  PPT: "Permiso por protección temporal",
+  PEP: "Permiso especial de permanencia",
+  PA: "Pasaporte",
+  NIT: "NIT",
+};
+
+export function textoTipoDocumento(tipo: string): string {
+  return TEXTO_TIPO_DOCUMENTO[tipo] ?? tipo;
+}
+
+export const TEXTO_ESTADO_EQUIVALENCIA: Record<string, string> = {
+  PENDIENTE: "Pendientes",
+  CONFIRMADA: "Confirmadas",
+  NO_LIQUIDABLE: "No liquidables",
+};

@@ -17,6 +17,14 @@ export const claves = {
   importacionesPagina: (cuenta: string, filtros: object) => ["importaciones", cuenta, filtros] as const,
   importacion: (id: string, resultado: string) => ["importacion", id, resultado] as const,
   hallazgos: (cuenta: string, filtros: object) => ["hallazgos", cuenta, filtros] as const,
+  equivalencias: ["equivalencias"] as const,
+  equivalenciasPagina: (cuenta: string, estado: string, posicion: number) =>
+    ["equivalencias", cuenta, estado, posicion] as const,
+  // Prefijos: los planes de liquidación y cierre cuelgan sus consultas de estos.
+  liquidacion: ["liquidacion"] as const,
+  cierre: ["cierre"] as const,
+  repartidores: ["repartidores"] as const,
+  tarifas: (repartidor: string) => ["repartidores", repartidor, "tarifas"] as const,
 };
 
 /** Filas por página de las tablas del tablero. */
@@ -256,5 +264,205 @@ export function useHallazgos(
       if (!r.data) throw errorDe(r.response, r.error);
       return r.data;
     },
+  });
+}
+
+export type EstadoEquivalencia = "PENDIENTE" | "CONFIRMADA" | "NO_LIQUIDABLE";
+
+/** Página de DA por estado, con conteos de las tres pestañas y sugerencia (solo ayuda visible, D-13 de 1.4). */
+export function useEquivalencias(cuenta: string | undefined, estado: EstadoEquivalencia, posicion: number) {
+  return useQuery({
+    queryKey: claves.equivalenciasPagina(cuenta ?? "", estado, posicion),
+    enabled: cuenta !== undefined,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/equivalencias", {
+        params: { query: { cuenta_id: cuenta!, estado, posicion, limite: LIMITE_PAGINA } },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
+
+/** Tras cambiar una equivalencia o una tarifa los cargos los regenera el worker; la web solo refresca lo que muestra. */
+function useInvalidarLiquidacion() {
+  const cliente = useQueryClient();
+  return () =>
+    Promise.all([
+      cliente.invalidateQueries({ queryKey: claves.equivalencias }),
+      cliente.invalidateQueries({ queryKey: claves.repartidores }),
+      cliente.invalidateQueries({ queryKey: claves.liquidacion }),
+      cliente.invalidateQueries({ queryKey: claves.cierre }),
+    ]);
+}
+
+/**
+ * Las mutaciones de escritura usan `networkMode: "always"`: sin red fallan en el acto en vez de quedar en cola y
+ * enviarse después por sorpresa; las pantallas ya deshabilitan los botones sin conexión.
+ */
+export function useConfirmarEquivalencia() {
+  const invalidar = useInvalidarLiquidacion();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({ id, repartidorId }: { id: string; repartidorId: string }) => {
+      const r = await api.POST("/api/v1/equivalencias/{equivalencia_id}/confirmar", {
+        params: { path: { equivalencia_id: id } },
+        body: { repartidor_id: repartidorId },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+    onSettled: invalidar,
+  });
+}
+
+export function useNoLiquidable() {
+  const invalidar = useInvalidarLiquidacion();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({ id, motivo }: { id: string; motivo: string }) => {
+      const r = await api.POST("/api/v1/equivalencias/{equivalencia_id}/no-liquidable", {
+        params: { path: { equivalencia_id: id } },
+        body: { motivo },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+    onSettled: invalidar,
+  });
+}
+
+/** `repartidorId: null` deja la equivalencia confirmada sin repartidor. */
+export function useReasignar() {
+  const invalidar = useInvalidarLiquidacion();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({ id, repartidorId, motivo }: { id: string; repartidorId: string | null; motivo: string }) => {
+      const r = await api.POST("/api/v1/equivalencias/{equivalencia_id}/reasignar", {
+        params: { path: { equivalencia_id: id } },
+        body: { repartidor_id: repartidorId, motivo },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+    onSettled: invalidar,
+  });
+}
+
+/** Lista completa de repartidores (la API no pagina). */
+export function useRepartidores() {
+  return useQuery({
+    queryKey: claves.repartidores,
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/repartidores");
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
+
+export type TipoDocumento = "CC" | "CE" | "PPT" | "PEP" | "PA" | "NIT";
+type RepartidorEntrada = {
+  nombre: string;
+  tipo_documento?: TipoDocumento | null;
+  numero_documento?: string | null;
+  activo: boolean;
+};
+type RepartidorCambios = Partial<Omit<RepartidorEntrada, "activo">> & { activo?: boolean };
+
+export function useCrearRepartidor() {
+  const invalidar = useInvalidarLiquidacion();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (datos: RepartidorEntrada) => {
+      const r = await api.POST("/api/v1/repartidores", { body: datos });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+    onSettled: invalidar,
+  });
+}
+
+export function useEditarRepartidor() {
+  const invalidar = useInvalidarLiquidacion();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({ id, cambios }: { id: string; cambios: RepartidorCambios }) => {
+      const r = await api.PATCH("/api/v1/repartidores/{repartidor_id}", {
+        params: { path: { repartidor_id: id } },
+        body: cambios,
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+    onSettled: invalidar,
+  });
+}
+
+export function useTarifas(repartidor: string | undefined) {
+  return useQuery({
+    queryKey: claves.tarifas(repartidor ?? ""),
+    enabled: repartidor !== undefined,
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/repartidores/{repartidor_id}/tarifas", {
+        params: { path: { repartidor_id: repartidor! } },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
+
+/** `valor` viaja como texto con 2 decimales: la API lo recibe como Decimal, nunca como float. */
+export type TarifaNueva = {
+  valor: string;
+  vigente_desde: string;
+  vigente_hasta?: string | null;
+  municipio_codigo?: string | null;
+  /** Solo si la tarifa cambia cargos ya generados: la API exige motivo y la web no decide cuándo. */
+  motivo?: string;
+};
+
+export function useCrearTarifa(repartidor: string) {
+  const invalidar = useInvalidarLiquidacion();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (datos: TarifaNueva) => {
+      const r = await api.POST("/api/v1/repartidores/{repartidor_id}/tarifas", {
+        params: { path: { repartidor_id: repartidor } },
+        body: { ...datos, corregir: datos.motivo !== undefined },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+    onSettled: invalidar,
+  });
+}
+
+/** Corregir exige motivo y manda `corregir: true`; si afecta cargos ya generados, la API decide y responde. */
+export function useCorregirTarifa(repartidor: string) {
+  const invalidar = useInvalidarLiquidacion();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({
+      id,
+      valor,
+      vigenteHasta,
+      motivo,
+    }: {
+      id: string;
+      valor?: string;
+      vigenteHasta?: string | null;
+      motivo: string;
+    }) => {
+      const r = await api.PATCH("/api/v1/repartidores/{repartidor_id}/tarifas/{tarifa_id}", {
+        params: { path: { repartidor_id: repartidor, tarifa_id: id } },
+        body: { valor, vigente_hasta: vigenteHasta, corregir: true, motivo },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+    onSettled: invalidar,
   });
 }

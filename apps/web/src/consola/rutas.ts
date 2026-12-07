@@ -1,6 +1,7 @@
-import { History, LayoutDashboard, Search, ShieldAlert, Stethoscope, Upload, type LucideIcon } from "lucide-react";
+import { GitMerge, History, LayoutDashboard, Search, ShieldAlert, Stethoscope, Upload, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import Carga from "./pantallas/Carga";
+import Equivalencias from "./pantallas/Equivalencias";
 import Diagnostico from "./pantallas/Diagnostico";
 import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Hallazgos from "./pantallas/Hallazgos";
@@ -32,6 +33,7 @@ export const rutasConsola: RutaConsola[] = [
     oculta: true,
   },
   { path: "imile/hallazgos", texto: "Hallazgos de calidad", Icono: ShieldAlert, seccion: "IMILE", Pantalla: Hallazgos },
+  { path: "imile/equivalencias", texto: "Equivalencias", Icono: GitMerge, seccion: "IMILE", Pantalla: Equivalencias },
   { path: "envios", texto: "Buscar envío", Icono: Search, seccion: "Envíos", Pantalla: BuscarEnvio },
   { path: "envios/:id", texto: "Detalle de envío", Icono: Search, seccion: "Envíos", Pantalla: DetalleEnvio, oculta: true },
   { path: "diagnostico", texto: "Diagnóstico", Icono: Stethoscope, seccion: "Sistema", Pantalla: Diagnostico },
