@@ -45,3 +45,6 @@ e2e/__visual__/
 *.xlsx
 !apps/api/tests/fixtures/imile/*.xlsx
 docs/**/*.pdf
+
+# Estado de ejecución que regenera la herramienta GSD (no es fuente)
+.planning/state.json
