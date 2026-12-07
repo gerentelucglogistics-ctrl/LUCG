@@ -35,49 +35,14 @@ if [ "$ENLACE" = "si" ]; then
   [ -n "${URL_CLAVE:-}" ] || { echo "URL_CLAVE requerido para mandar el enlace" >&2; exit 1; }
 fi
 
-AUTH="${SUPABASE_URL%/}/auth/v1"
-METADATOS=$(jq -n --arg r "$ROL" '{org_tipo:"lucg",roles:[$r]}')
+# shellcheck source=lib/supabase-admin.sh
+source "$(dirname "$0")/lib/supabase-admin.sh"
+METADATOS=$(metadatos_lucg "$ROL")
 DATOS=$(jq -n --arg n "$NOMBRE" 'if $n == "" then {} else {nombre:$n} end')
 REDIRECT=""
 if [ "$ENLACE" = "si" ]; then
   REDIRECT=$(jq -rn --arg u "$URL_CLAVE" '$u|@uri')
 fi
-salida=$(mktemp)
-trap 'rm -f "$salida"' EXIT
-
-llamar() { # metodo url [cuerpo] → imprime el código HTTP; la respuesta queda en $salida
-  local args=(-s -o "$salida" -w '%{http_code}' -X "$1" "$2"
-    -H "apikey: ${SUPABASE_SECRET_KEY}" -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}"
-    -H "Content-Type: application/json")
-  [ $# -ge 3 ] && args+=(-d "$3")
-  curl "${args[@]}" || true # sin conexión, -w ya imprime 000
-}
-
-fallar_si_error() { # codigo accion
-  case "$1" in
-    200|201|204) return 0 ;;
-  esac
-  if grep -q 'email_address_not_authorized' "$salida" 2>/dev/null; then
-    echo "el correo de Supabase no puede enviar a esta dirección: configurar SMTP (ver runbook)" >&2
-    exit 3
-  fi
-  echo "Error HTTP $1 al $2 (${ROL})" >&2
-  exit 1
-}
-
-# Buscar el usuario por correo, página por página (la Admin API no filtra por correo exacto).
-buscar_id() {
-  local pagina=1 codigo n id
-  while [ "$pagina" -le 100 ]; do
-    codigo=$(llamar GET "${AUTH}/admin/users?page=${pagina}&per_page=200")
-    fallar_si_error "$codigo" "listar usuarios"
-    id=$(jq -r --arg e "$CORREO" '[.users[]? | select((.email // "" | ascii_downcase) == ($e | ascii_downcase))][0].id // empty' "$salida")
-    if [ -n "$id" ]; then printf '%s' "$id"; return 0; fi
-    n=$(jq -r '.users | length' "$salida" 2>/dev/null || echo 0)
-    [ "$n" -ge 200 ] || return 0
-    pagina=$((pagina + 1))
-  done
-}
 
 poner_rol() { # id
   local cuerpo codigo
@@ -86,7 +51,7 @@ poner_rol() { # id
   fallar_si_error "$codigo" "asignar el rol"
 }
 
-id=$(buscar_id)
+id=$(buscar_id "$CORREO")
 if [ -z "$id" ]; then
   if [ "$ENLACE" = "si" ]; then
     cuerpo=$(jq -n --arg e "$CORREO" --argjson d "$DATOS" '{email:$e,data:$d}')
