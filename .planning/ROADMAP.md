@@ -19,7 +19,7 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 - [x] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 - [x] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 - [x] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
-- [ ] 1.4.1 CI rápido para PR de documentación (INSERTADA)
+- [x] 1.4.1 CI rápido para PR de documentación (INSERTADA)
 - [ ] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
 
 Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
@@ -380,7 +380,7 @@ Plans:
   3. Tras fusionar un commit solo de documentación, el despliegue a dev no ejecuta el e2e completo ni redespliega la API; con código, todo igual que hoy.
   4. La protección de ramas de `dev` y `main` y la guardia de prod no se debilitan; el PR dev → main del cierre de fase sigue exigiendo todos los checks.
 
-**Plans:** 3 plans
+**Plans:** 3/3 plans complete
 
 Plans:
 
