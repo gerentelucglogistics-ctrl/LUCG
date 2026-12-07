@@ -402,7 +402,7 @@ Plans:
   4. El workflow de usuarios (y cuenta IMILE) de prod existe, es idempotente y queda probado en dev; la guía de arranque en prod queda en `docs/runbooks/arranque-prod.md` con los pasos humanos (SMTP, redirecciones) explícitos.
   5. Playwright e2e, capturas de escritorio y móvil y Lighthouse de la consola en dev quedan en `verificacion.md`; R26 pasa a Complete.
 
-**Plans**: 2/16 plans executed en 11 olas
+**Plans**: 3/16 plans executed en 11 olas
 
 Plans:
 **Wave 1**
@@ -410,7 +410,7 @@ Plans:
 - [x] 01.5-02-PLAN.md — (ola 1) reconteo independiente desde los Excel IMILE (contar y comparar)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 01.5-03-PLAN.md — (ola 2) migración 0009, reporte IMILE al corte congelado con huella y cierre conjunto (servicio), ADR-018
+- [x] 01.5-03-PLAN.md — (ola 2) migración 0009, reporte IMILE al corte congelado con huella y cierre conjunto (servicio), ADR-018
 - [ ] 01.5-04-PLAN.md — (ola 2) marco de la consola, pruebas web, tablero resumen, diagnóstico, SelectorCuenta y Paginador
 
 **Wave 3** *(blocked on Wave 2 completion)*

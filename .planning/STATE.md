@@ -3,13 +3,13 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "01.5"
 current_phase_name: Consola
-current_plan: 3
+current_plan: 4
 status: executing
-stopped_at: Completed 01.5-01-PLAN.md
-last_updated: "2026-12-07T11:57:06.600Z"
+stopped_at: Completed 01.5-03-PLAN.md
+last_updated: "2026-12-07T13:26:28.484Z"
 last_activity: 2026-12-07
 last_activity_desc: Phase 01.5 execution started
-state_head: f785d2008de9ed746426a827ed82e15074745247
+state_head: 16bdd8742f344ba3f306f652ca6ce6c331865e65
 progress:
   total_phases: 31
   completed_phases: 10
@@ -115,10 +115,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 01.5 (Consola) — EXECUTING
-Plan: 3 of 16
+Plan: 4 of 16
 **Current Phase:** 01.5
 **Current Phase Name:** Consola
-**Current Plan:** 3
+**Current Plan:** 4
 **Total Plans in Phase:** 16
 **Status:** Ready to execute
 **Last Activity:** 2026-12-07 — Phase 01.5 execution started
@@ -128,6 +128,17 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-07T11:54:07.812Z
-**Stopped at:** Completed 01.5-01-PLAN.md
+**Last session:** 2026-12-07T13:26:28.311Z
+**Stopped at:** Completed 01.5-03-PLAN.md
 **Resume File:** None
+
+## Performance Metrics
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 01.5 P03 | 78min | 3 tasks | 13 files |
+
+## Decisions
+
+- [Phase 01.5]: 1.5-03: la huella del reporte IMILE excluye aviso.congelado_en y aviso.ultima_importacion_entregas; el aviso se mide hasta el corte (ADR-018)
+- [Phase 01.5]: 1.5-03: cerrar_mes es la única vía de cierre; la ruta HTTP de 1.4 y el reconteo (claves anidadas de ReporteCierreImileOut) se ajustan en el plan 05
