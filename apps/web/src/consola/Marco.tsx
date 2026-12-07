@@ -5,6 +5,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import logo from "../../../../brand/LUCG_Logistics_logo_transparente.svg?url";
 import { useYo } from "./lib/consultas";
 import { useSalir } from "./lib/useSalir";
+import { SIN_CONEXION } from "./lib/textos";
 import { useCuenta } from "./lib/useCuenta";
 import { useEnLinea } from "./lib/useEnLinea";
 import { rutasConsola } from "./rutas";
@@ -92,9 +93,7 @@ export default function Marco() {
         <main className="min-w-0 flex-1 bg-paper p-4 lg:p-8">
           <div className="mx-auto flex max-w-[1280px] flex-col gap-4">
             {enLinea ? null : (
-              <AvisoSinConexion>
-                Sin conexión. Los datos pueden estar desactualizados. Reintentaremos al volver la conexión.
-              </AvisoSinConexion>
+              <AvisoSinConexion>{SIN_CONEXION}</AvisoSinConexion>
             )}
             <Outlet />
           </div>
