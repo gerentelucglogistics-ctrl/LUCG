@@ -143,11 +143,52 @@ como `-escritorio.png` y `-movil.png`.
 
 ## Lighthouse de la consola (D-14)
 
-Se llena en la Task 2 del plan 16.
+**Legitimidad del paquete** (agente, `npm view lighthouse@13.7.0 … --json`, 2026-12-07, antes de ejecutarlo):
+
+| Campo | Valor |
+|---|---|
+| versión | 13.7.0 (fijada; solo `pnpm dlx lighthouse@13.7.0`, nada entra al lockfile) |
+| repositorio | `github.com/GoogleChrome/lighthouse` |
+| mantenedores | 3, del equipo de Chrome (uno con dominio chromium.org) |
+| integridad | `sha512-sJeSt+pgsL37ITLZLOex1JbgrbhAIo+ohfI135paBgM3dUAix6zMYMMcEhuJi0hGxj/nN7ODNZ7456gmXGWl2g==` |
+| scripts de instalación | sin scripts de instalación (`preinstall`, `install` y `postinstall` vacíos) |
+
+**Medición con sesión** (`e2e/lighthouse-consola.spec.ts`, proyecto `lighthouse-dev`, 2026-12-07): Chromium persistente
+lanzado por Playwright con `--remote-debugging-port`, sesión del proyecto `setup` aplicada en localStorage, cookie y
+cabecera de bypass de Vercel, y `lighthouse --port --disable-storage-reset`. Antes de medir, el spec espera el indicador
+de pendientes del tablero (la sesión funciona); después afirma que `finalDisplayedUrl` de cada JSON es `/consola/imile`
+(no `/login`). Ruta medida: `/consola/imile`. Los JSON quedaron solo en la carpeta privada del scratchpad; el perfil y el
+archivo de cabeceras se borraron al terminar (`git status --porcelain` sin `lh-*.json`). A6 confirmado.
+
+```
+lighthouse: escritorio performance=98 accessibility=100 best-practices=96
+lighthouse: movil performance=100 accessibility=100 best-practices=96
+```
 
 ## Workflow de usuarios en dev (D-15)
 
-Se llena en la Task 2 del plan 16.
+Opción A del plan 10: el agente lanzó `usuarios.yml` en `dev` con `entorno=dev` explícito; nunca prod.
+
+| Corrida | Comando (entradas) | Enlace | Resultado |
+|---|---|---|---|
+| modo usuario | `--ref dev -f entorno=dev -f modo=usuario -f usuario_e2e=true -f enlace=false -f rol=superadministrador` | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47915321016 | success: «entradas válidas (dev, usuario)», «usuario interno (superadministrador) actualizado sin enlace» |
+| modo cuenta-imile | `--ref dev -f entorno=dev -f modo=cuenta-imile` con el operador ficticio del seed | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47915400635 | success: «cuenta IMILE: ya existía; contrato: ya vigente» (no insertó nada) |
+
+`rol=superadministrador` porque es el rol actual del usuario e2e de CI; con coordinador se le quitaría y fallarían
+e2e-dev y la compuerta (T-01.5-64).
+
+### Consultas dev — [sesión principal]
+
+El ejecutor no tiene el MCP de Supabase. Consultas de solo lectura en lucg-dev (`mrmmnotufnenuanapdng`); anotar solo
+conteos o booleanos.
+
+| # | SQL | Esperado | Resultado |
+|---|---|---|---|
+| 1 | `select 'superadministrador' = any(u.roles) as superadmin from app.usuarios u join auth.users a on a.id = u.id where a.id = '44fce852-6cc9-41fd-9fbd-4a99e26fb8d9';` (usuario e2e de CI) | `true` | |
+| 2 | `select a.raw_app_meta_data->'roles' ? 'superadministrador' as superadmin_auth from auth.users a where a.id = '44fce852-6cc9-41fd-9fbd-4a99e26fb8d9';` | `true` | |
+| 3 | `select count(*) from app.usuarios u join auth.users a on a.id = u.id where a.raw_app_meta_data->>'org_tipo' = 'lucg';` frente a `select count(*) from auth.users where raw_app_meta_data->>'org_tipo' = 'lucg';` | iguales (D-18), sin filas nuevas por la corrida | |
+| 4 | `select count(*) from app.cuentas where tipo = 'ALIADO' and nombre = 'IMILE';` | 1 | |
+| 5 | `select count(*) from app.contratos c join app.cuentas k on k.id = c.cuenta_id where k.tipo = 'ALIADO' and k.nombre = 'IMILE' and (c.vigente_hasta is null or c.vigente_hasta >= current_date);` | 1 | |
 
 ## Pasos humanos de prod
 
