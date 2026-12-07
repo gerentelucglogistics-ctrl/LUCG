@@ -11,7 +11,7 @@
 import json
 import uuid
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -383,10 +383,19 @@ def _json_de(r: ResumenLiquidacionOut) -> Any:
     return r.model_dump(mode="json")
 
 
-def cerrar_periodo(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: datetime) -> PeriodoOut:
+def cerrar_periodo(
+    s: Session,
+    periodo: str,
+    *,
+    actor_id: uuid.UUID,
+    ahora: datetime,
+    reportes_imile: Mapping[str, str] | None = None,
+) -> PeriodoOut:
     """Congela el periodo con totales (global y por cuenta) y huella; cerrar de nuevo devuelve lo congelado.
 
     Toma el bloqueo exclusivo de periodos: espera a los generadores en curso. No hace commit.
+    `reportes_imile` ({cuenta_id: huella del reporte IMILE}, fase 1.5, ADR-018) queda en
+    `totales.reportes_imile` dentro del mismo UPDATE: la fila inmutable del periodo encadena esas huellas.
     """
     _validar(periodo)
     s.execute(_BLOQUEO_CIERRE)
@@ -399,10 +408,12 @@ def cerrar_periodo(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: date
         raise PeriodoAnteriorAbierto()
     asegurar_periodo(s, periodo)
     partes = _parciales(s, periodo, _cuentas_del_periodo(s, periodo))
-    totales = {
+    totales: dict[str, Any] = {
         "global": _json_de(_resumen_abierto(s, periodo, _suma(partes.values()), ahora)),
         "por_cuenta": {str(c): _json_de(_resumen_abierto(s, periodo, p, ahora)) for c, p in partes.items()},
     }
+    if reportes_imile is not None:
+        totales["reportes_imile"] = dict(reportes_imile)
     huella = _huella_de(s, periodo)
     s.execute(
         _CERRAR,

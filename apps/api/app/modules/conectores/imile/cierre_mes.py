@@ -1,0 +1,256 @@
+"""Cierre de mes IMILE: cierra el periodo de liquidación y congela el reporte IMILE de cada cuenta en la misma
+transacción (fase 1.5; D-06..D-10, ADR-018).
+
+- `cerrar_mes` es la única vía de cierre (CLI de 1.4, HTTP de 1.4 y HTTP de 1.5): toma el bloqueo exclusivo
+  `liquidacion:periodos` (el mismo de `periodos.cerrar_periodo`, reentrante en la transacción), calcula los
+  reportes, cierra el periodo con `totales.reportes_imile = {cuenta_id: huella}` en el mismo UPDATE e
+  inserta un reporte por cuenta. Si el insert falla, el rollback deja el periodo ABIERTO (T-01.5-09).
+- Cerrar de nuevo devuelve lo congelado sin recalcular: un periodo cerrado no se reabre y su reporte no se
+  sobrescribe (P-01.5-03, T-01.5-08).
+- Cuentas del cierre: las que tienen algún IMILE_LLEGADA o IMILE_ENTREGA sin conflicto hasta el corte, aunque
+  solo tengan pendientes viejos (resolución 4 de la investigación).
+- El corte es el último instante del mes en Bogotá (D-08); la huella es sha256 del JSON canónico del reporte,
+  sin `aviso.congelado_en`, para que el borrador y lo congelado coincidan.
+- Solo lee `app.eventos` (reglas 2 y 3: nunca escribe eventos, P-01.5-04). No hace commit: el llamador (router
+  o CLI) ya fijó el contexto y confirma. La hora actual siempre llega como parámetro (`ahora`).
+"""
+
+import hashlib
+import json
+import uuid
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.modules.conectores.imile.esquemas_cierre import (
+    AvisoCierreImile,
+    CierreMesOut,
+    ClaseRepartidorImile,
+    EntregasMesImile,
+    EntregasMunicipioImile,
+    EntregasRepartidorImile,
+    HuellaReporteImile,
+    ReporteImile,
+)
+from app.modules.envios.consulta import EntregaParaCargo, entregas_para_cargos
+from app.modules.envios.esquemas import CLAVE_SERVIDOR
+from app.modules.envios.esquemas_seguimiento import MultaOut
+from app.modules.envios.estados import TipoEvento
+from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.seguimiento import aviso_datos
+from app.modules.liquidacion import calculo, periodos
+from app.modules.liquidacion.errores import PeriodoInvalido, PeriodoNoTerminado
+from app.modules.liquidacion.esquemas import PeriodoOut
+
+BLOQUEO_CIERRE = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))").bindparams(
+    k=calculo.CLAVE_BLOQUEO_PERIODOS
+)
+PERIODO = text(
+    "select periodo, estado, cerrado_por, cerrado_en, totales, huella from app.periodos_liquidacion"
+    " where periodo = :p"
+)
+CUENTAS_DEL_CIERRE = text(
+    "select c.id from app.cuentas c where exists (select 1 from app.eventos v"
+    " where v.cuenta_id = c.id and v.tipo = any(cast(:tipos as app.tipo_evento[]))"
+    " and (v.payload -> cast(:clave as text)) is null and v.hora_dispositivo <= :corte)"
+    " order by c.id"
+)
+EQUIVALENCIAS = text(
+    "select q.nombre_externo_normalizado as da, q.confirmado, q.repartidor_id, r.nombre"
+    " from app.equivalencias_repartidor q left join app.repartidores r on r.id = q.repartidor_id"
+    " where q.cuenta_id = :c"
+)
+INSERTAR_REPORTE = text(
+    "insert into app.reportes_cierre_imile"
+    " (cuenta_id, periodo, corte, reporte, huella, cerrado_por, cerrado_en)"
+    " values (:c, :p, :corte, cast(:reporte as jsonb), :huella, :actor, :ahora)"
+)
+HUELLAS_CONGELADAS = text(
+    "select cuenta_id, huella from app.reportes_cierre_imile where periodo = :p order by cuenta_id"
+)
+
+_TIPOS_IMILE = [TipoEvento.IMILE_LLEGADA.value, TipoEvento.IMILE_ENTREGA.value]
+_ORDEN_CLASE: dict[ClaseRepartidorImile, int] = {"LIQUIDABLE": 0, "NO_LIQUIDABLE": 1, "PENDIENTE": 2}
+
+
+def _validar(periodo: str) -> None:
+    if not calculo.FORMATO_PERIODO.match(periodo):
+        raise PeriodoInvalido()
+
+
+def corte_del_periodo(periodo: str) -> datetime:
+    """Último instante del mes en Bogotá, en UTC (D-08, regla 7)."""
+    _validar(periodo)
+    anio, mes = (int(x) for x in periodo.split("-"))
+    siguiente = datetime(anio + (mes == 12), 1 if mes == 12 else mes + 1, 1, tzinfo=BOGOTA)
+    return (siguiente - timedelta(microseconds=1)).astimezone(UTC)
+
+
+def _cuentas_del_cierre(s: Session, corte: datetime) -> list[uuid.UUID]:
+    """Cuentas con algún IMILE_LLEGADA o IMILE_ENTREGA sin conflicto hasta el corte, en orden de id."""
+    filas = s.execute(CUENTAS_DEL_CIERRE, {"tipos": _TIPOS_IMILE, "clave": CLAVE_SERVIDOR, "corte": corte})
+    return list(filas.scalars())
+
+
+# --- entregas del mes -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Equivalencia:
+    confirmado: bool
+    repartidor_id: uuid.UUID | None
+    nombre: str | None
+
+
+def _equivalencias(s: Session, cuenta_id: uuid.UUID) -> dict[str, _Equivalencia]:
+    filas = s.execute(EQUIVALENCIAS, {"c": cuenta_id}).mappings()
+    return {f["da"]: _Equivalencia(f["confirmado"], f["repartidor_id"], f["nombre"]) for f in filas}
+
+
+def _clase(
+    e: EntregaParaCargo, equivalencias: Mapping[str, _Equivalencia]
+) -> tuple[ClaseRepartidorImile, _Equivalencia | None]:
+    """Igual que la liquidación: sin DA o sin equivalencia confirmada es PENDIENTE (Pitfall 4)."""
+    eq = equivalencias.get(e.da_normalizado) if e.da_normalizado else None
+    if eq is None or not eq.confirmado:
+        return "PENDIENTE", None
+    if eq.repartidor_id is None:
+        return "NO_LIQUIDABLE", None
+    return "LIQUIDABLE", eq
+
+
+def _entregas_del_mes(s: Session, cuenta_id: uuid.UUID, periodo: str) -> EntregasMesImile:
+    """Una por envío: la última IMILE_ENTREGA sin conflicto, si su fecha de Bogotá cae en el periodo."""
+    entregas = [
+        e
+        for e in entregas_para_cargos(s, cuenta_id)
+        if e.ultima and calculo.periodo_de(calculo.fecha_bogota(e.hora)) == periodo
+    ]
+    equivalencias = _equivalencias(s, cuenta_id)
+    municipios = Counter(e.municipio_codigo for e in entregas)
+    conteo: Counter[tuple[ClaseRepartidorImile, uuid.UUID | None]] = Counter()
+    das: dict[tuple[ClaseRepartidorImile, uuid.UUID | None], set[str]] = {}
+    nombres: dict[uuid.UUID | None, str | None] = {None: None}
+    for e in entregas:
+        clase, eq = _clase(e, equivalencias)
+        clave = (clase, None if eq is None else eq.repartidor_id)
+        if eq is not None:
+            nombres[eq.repartidor_id] = eq.nombre
+        conteo[clave] += 1
+        das.setdefault(clave, set()).update([e.da_normalizado] if e.da_normalizado else [])
+    por_repartidor = [
+        EntregasRepartidorImile(
+            repartidor_id=rep, nombre=nombres[rep], clase=clase, das=sorted(das[(clase, rep)]), entregas=n
+        )
+        for (clase, rep), n in conteo.items()
+    ]
+    por_repartidor.sort(key=lambda r: (_ORDEN_CLASE[r.clase], r.nombre or "", str(r.repartidor_id)))
+    return EntregasMesImile(
+        total=len(entregas),
+        por_municipio=[
+            EntregasMunicipioImile(municipio_codigo=m, entregas=n)
+            for m, n in sorted(municipios.items(), key=lambda x: (x[0] is None, x[0] or ""))
+        ],
+        por_repartidor=por_repartidor,
+    )
+
+
+# --- reporte --------------------------------------------------------------------------------------------
+
+
+def calcular_reporte(s: Session, cuenta_id: uuid.UUID, periodo: str, *, ahora: datetime) -> ReporteImile:
+    """Reporte IMILE de la cuenta en el periodo, medido al corte (o a `ahora` si el mes no ha terminado)."""
+    corte = corte_del_periodo(periodo)
+    referencia = min(corte, ahora)
+    return ReporteImile(
+        periodo=periodo,
+        corte=corte,
+        entregas=_entregas_del_mes(s, cuenta_id, periodo),
+        pendientes_al_corte=0,
+        vencidos=[],
+        tarde=[],
+        multa=MultaOut(estado="POR_CONFIRMAR", tipo=None, total=None, leyenda=None),
+        aviso=AvisoCierreImile(**aviso_datos(s, cuenta_id, ahora=referencia).model_dump()),
+    )
+
+
+def _huella(datos: Mapping[str, Any]) -> str:
+    """sha256 del JSON canónico (sort_keys, sin espacios; montos y horas ya como texto) sin `congelado_en`."""
+    aviso = {k: v for k, v in datos["aviso"].items() if k != "congelado_en"}
+    canonico = json.dumps({**datos, "aviso": aviso}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonico.encode()).hexdigest()
+
+
+def huella_reporte(reporte: ReporteImile) -> str:
+    return _huella(reporte.model_dump(mode="json"))
+
+
+# --- cierre ---------------------------------------------------------------------------------------------
+
+
+def _congelado(s: Session, fila: Any) -> CierreMesOut:
+    huellas = s.execute(HUELLAS_CONGELADAS, {"p": fila["periodo"]}).mappings()
+    return CierreMesOut(
+        periodo=fila["periodo"],
+        estado=fila["estado"],
+        cerrado_en=fila["cerrado_en"],
+        cerrado_por=fila["cerrado_por"],
+        huella=fila["huella"],
+        reportes=[HuellaReporteImile(cuenta_id=h["cuenta_id"], huella=h["huella"]) for h in huellas],
+    )
+
+
+def _salida(cerrado: PeriodoOut, huellas: Sequence[tuple[uuid.UUID, str]]) -> CierreMesOut:
+    return CierreMesOut(
+        **cerrado.model_dump(),
+        reportes=[HuellaReporteImile(cuenta_id=c, huella=h) for c, h in huellas],
+    )
+
+
+def cerrar_mes(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: datetime) -> CierreMesOut:
+    """Cierra el periodo de liquidación y congela el reporte IMILE de cada cuenta, en una transacción.
+
+    Orden: bloqueo → (si ya está CERRADO, lo congelado) → reportes al corte → `cerrar_periodo` con sus huellas
+    → INSERT de los reportes. No hace commit.
+    """
+    _validar(periodo)
+    s.execute(BLOQUEO_CIERRE)
+    fila = s.execute(PERIODO, {"p": periodo}).mappings().first()
+    if fila is not None and fila["estado"] == "CERRADO":
+        return _congelado(s, fila)
+    if calculo.periodo_de(calculo.fecha_bogota(ahora)) <= periodo:
+        raise PeriodoNoTerminado()  # antes de calcular los reportes de todas las cuentas
+    corte = corte_del_periodo(periodo)
+    reportes = [(c, calcular_reporte(s, c, periodo, ahora=ahora)) for c in _cuentas_del_cierre(s, corte)]
+    huellas = [(c, huella_reporte(r)) for c, r in reportes]
+    cerrado = periodos.cerrar_periodo(
+        s, periodo, actor_id=actor_id, ahora=ahora, reportes_imile={str(c): h for c, h in huellas}
+    )
+    if reportes:
+        s.execute(
+            INSERTAR_REPORTE,
+            [
+                {
+                    "c": c,
+                    "p": periodo,
+                    "corte": corte,
+                    "reporte": _congelar(r, ahora).model_dump_json(),
+                    "huella": h,
+                    "actor": actor_id,
+                    "ahora": ahora,
+                }
+                for (c, r), (_, h) in zip(reportes, huellas, strict=True)
+            ],
+        )
+    return _salida(cerrado, huellas)
+
+
+def _congelar(reporte: ReporteImile, ahora: datetime) -> ReporteImile:
+    """El reporte con `aviso.congelado_en`; la huella no lo incluye."""
+    aviso = reporte.aviso.model_copy(update={"congelado_en": ahora.astimezone(UTC)})
+    return reporte.model_copy(update={"aviso": aviso})
