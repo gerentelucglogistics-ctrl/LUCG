@@ -776,10 +776,10 @@ export interface components {
          */
         ActorTipo: "USUARIO" | "CONECTOR" | "SISTEMA";
         /**
-         * AvisoCierreImile
-         * @description D-01 de 1.3 con `calculado_en` = corte; `congelado_en` solo en lo congelado (fuera de la huella).
+         * AvisoDatosOut
+         * @description D-01: el cálculo depende de lo importado; toda respuesta dice hasta dónde llegan los datos.
          */
-        AvisoCierreImile: {
+        AvisoDatosOut: {
             /**
              * Calculado En
              * Format: date-time
@@ -789,8 +789,6 @@ export interface components {
             ultima_entrega_importada: string | null;
             /** Ultima Importacion Entregas */
             ultima_importacion_entregas: string | null;
-            /** Congelado En */
-            congelado_en?: string | null;
         };
         /** Body_importar_imile_api_v1_importaciones_imile_post */
         Body_importar_imile_api_v1_importaciones_imile_post: {
@@ -1024,7 +1022,7 @@ export interface components {
         };
         /**
          * EntregasMesImile
-         * @description Una entrega por envío (la última sin conflicto) cuya fecha de Bogotá cae en el periodo.
+         * @description Una entrega por envío: la última sin conflicto entre el inicio del periodo y el corte (Bogotá).
          */
         EntregasMesImile: {
             /** Total */
@@ -1879,7 +1877,7 @@ export interface components {
             /** Tarde */
             tarde: components["schemas"]["FilaCorteImile"][];
             multa: components["schemas"]["MultaOut"];
-            aviso: components["schemas"]["AvisoCierreImile"];
+            aviso: components["schemas"]["AvisoDatosOut"];
         };
         /**
          * ReporteImportacionOut
