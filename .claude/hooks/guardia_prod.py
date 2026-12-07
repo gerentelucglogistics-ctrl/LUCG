@@ -91,6 +91,7 @@ WORKFLOWS_DEV = frozenset(
     ("ci.yml", "ci", "e2e-dev.yml", "pruebas en dev", "deploy-dev.yml", "despliegue a dev", "salud.yml", "salud diaria")
 )
 WORKFLOWS_MIGRAR = frozenset(("migrate.yml", "migraciones"))
+WORKFLOWS_USUARIOS = frozenset(("usuarios.yml", "usuarios"))  # ADR-019: solo dev y con entorno=dev explícito
 
 
 def bloquear(motivo):
@@ -390,10 +391,12 @@ def _regla_workflow_run(tokens):
     campos = valores(tokens, ["-f", "-F"], ["--field", "--raw-field"])
     if objetivo in WORKFLOWS_DEV:
         return
-    if objetivo in WORKFLOWS_MIGRAR and "--json" not in tokens:
-        entornos = [c.partition("=")[2] for c in campos if c.startswith("entorno=")]
-        if all(e == "dev" for e in entornos):
-            return
+    entornos = [c.partition("=")[2] for c in campos if c.startswith("entorno=")]
+    solo_dev = "--json" not in tokens and all(e == "dev" for e in entornos)
+    if objetivo in WORKFLOWS_MIGRAR and solo_dev:
+        return
+    if objetivo in WORKFLOWS_USUARIOS and solo_dev and entornos:  # usuarios exige entorno=dev explícito
+        return
     bloquear("lanzar un workflow fuera de la lista de dev (deploy-prod y migraciones de prod los lanza el desarrollador)")
 
 

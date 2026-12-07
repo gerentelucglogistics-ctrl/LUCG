@@ -31,16 +31,37 @@
    (`email_address_not_authorized`), termina con código 3 y pide configurar SMTP.
 4. **La clave la fija el usuario en `/clave`** con la sesión del enlace (`supabase.auth.updateUser({ password })`).
 5. `scripts/sembrar-usuario-e2e.sh` (solo dev y local) pone `user_metadata.nombre`; su fila la crea el mismo trigger.
+6. **Workflow `.github/workflows/usuarios.yml`** (`workflow_dispatch`, plan 10 de 1.5): un solo job `provisionar` con
+   `environment: ${{ inputs.entorno }}` y `permissions: contents: read`. En prod lo dispara jaras97 **desde `main`**
+   después de `just promover-prod` y lo aprueba en el entorno `prod`; el paso de validación rechaza prod desde otra rama.
+   El primer paso enmascara el correo y el operador con `::add-mask::`; las entradas llegan a los scripts solo por `env`
+   (nunca `${{ }}` dentro de un `run`); cada secreto va solo en el paso que lo usa; nunca se usa `generate_link`.
+   - Modo `usuario`: corre `provisionar-usuario.sh` con `URL_CLAVE` = `vars.URL_WEB_PROD` o `vars.URL_WEB_DEV` + `/clave`.
+     `usuario_e2e` (solo dev) usa el secreto `E2E_USER_ADMIN` en vez del correo; no se aceptan los dos juntos.
+   - Modo `cuenta-imile` (**paso 0 del arranque**): `scripts/provisionar-cuenta-imile.sh` crea de forma idempotente la
+     cuenta ALIADO «IMILE» y su contrato SUBCONTRATISTA vigente con las reglas por defecto G-02 (plazo 2, `fin_de_dia`,
+     multa y flete nulos) y el operador responsable (razón social y NIT validados con listas blancas) por
+     `supabase db query --remote` (CLI 3.5.0, Management API). Sin esa cuenta, la consola de prod no carga nada
+     (`CuentaSinContrato`).
+7. **Guardia del agente: opción A, elegida por jaras97 el 2026-12-07.** `guardia_prod.py` permite
+   `gh workflow run usuarios.yml` (o `usuarios`) solo sin `--json`, con al menos un `entorno=` y todos iguales a `dev`
+   (más estricta que la regla de `migrate.yml`, que acepta el entorno por defecto). Siguen bloqueados `entorno=prod` con
+   `-f`, `-F` o `--field`, la mezcla dev/prod, sin entorno, por id numérico y `gh api …/dispatches`
+   (`scripts/tests/guardia.test.sh`). El agente nunca dispara con `entorno=prod` ni lee secretos o variables de prod.
 
 ## Consecuencias
 - Un trigger en `auth.users` corre en cada alta y cada cambio de metadatos; quitarlo o cambiarlo es otra migración.
-- La provisión en prod depende de que el correo llegue: con el servicio integrado de Supabase solo llega a miembros del
-  equipo. El paso humano probable es configurar SMTP propio en prod (runbook del plan 10).
-
-## Pendiente (plan 10)
-- Workflow `.github/workflows/usuarios.yml` (`workflow_dispatch`, entorno dev o prod, correo enmascarado) que corre el
-  script; en prod lo dispara y aprueba jaras97.
-- Modo `cuenta-imile` para usuarios de la cuenta IMILE.
-- Decisión sobre la guardia del agente (`guardia_prod.py`): permitir disparar el workflow solo con `entorno=dev`.
-- Enmienda explícita de la regla de `deploy-prod.yml` («No crear otros jobs con environment: prod»), porque el workflow
-  de usuarios usa el entorno `prod` con revisor jaras97.
+- **Enmienda de `deploy-prod.yml`**: su regla pasa a «No crear otros jobs con environment: prod salvo usuarios.yml
+  (ADR-019) ni entornos sin revisores con secretos de prod.». Es un segundo job con secretos de prod; lo mitigan el mismo
+  revisor (jaras97), `contents: read`, los secretos por paso y la rama `main`.
+- El correo y los datos del operador son entradas de `workflow_dispatch` visibles a quien lee Actions (aceptado,
+  T-01.5-42): no son secretos y no se guardan en el repositorio. `::add-mask::` los oculta en los logs de los pasos, pero
+  la cabecera `env` del primer paso puede mostrar el correo una vez antes de que la máscara aplique (también aceptado
+  dentro de T-01.5-42).
+- **SMTP**: el correo integrado de Supabase solo envía a miembros del equipo (A3). Sin SMTP propio en prod, las
+  invitaciones a coordinadores terminan con código 3. Configurar SMTP propio y agregar `<web prod>/clave` a las Redirect
+  URLs de Auth de prod es un paso humano (runbook `arranque-prod.md`).
+- `SUPABASE_SECRET_KEY` y `SUPABASE_ACCESS_TOKEN` en el entorno prod no se pudieron verificar (A2: la guardia bloquea leer
+  secretos de prod): jaras97 los verifica antes del paso 0.
+- La prueba en dev la corre el agente en el plan 16 de 1.5 (opción A).
+- 2.1 reemplaza este workflow por la gestión de usuarios en la consola.
