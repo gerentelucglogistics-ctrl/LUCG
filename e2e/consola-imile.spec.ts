@@ -144,12 +144,13 @@ test.describe("periodos de liquidación y cierre (solo lectura, Pitfall 6)", () 
     await expect(page.getByRole("heading", { level: 1, name: /^Cierre de mes IMILE · / })).toBeVisible();
     const boton = page.getByRole("button", { name: "Cerrar mes", exact: true });
     const congelado = page.getByText(/Reporte congelado/).first();
-    await expect(boton.or(congelado)).toBeVisible();
-    if ((await boton.count()) > 0) {
+    // La rama la decide la verificación de la API, no el botón: mientras cargan los datos el botón se pinta aunque el
+    // periodo resulte CERRADO (con todos los periodos cerrados en dev, contar el botón era una carrera).
+    const r = await verificacion;
+    expect(r.ok()).toBe(true);
+    const { estado, puede_cerrar } = (await r.json()) as { estado: string; puede_cerrar: boolean };
+    if (estado !== "CERRADO") {
       // ABIERTO: el botón existe y su estado sigue a puede_cerrar de la verificación (la API decide, no la web).
-      const r = await verificacion;
-      expect(r.ok()).toBe(true);
-      const { puede_cerrar } = (await r.json()) as { puede_cerrar: boolean };
       if (puede_cerrar) await expect(boton).toBeEnabled();
       else {
         await expect(boton).toBeDisabled();
