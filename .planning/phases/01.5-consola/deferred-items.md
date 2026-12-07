@@ -47,8 +47,6 @@
 
 ## Del plan 16 (ciclo 2)
 
-- **«Cerrar mes» se pinta antes de cargar la verificación (cosmético):** en `CierreMes.tsx`, `cerrado` es false hasta que
-  llegan la verificación o el reporte, así que el botón aparece deshabilitado un instante y desaparece si el periodo
-  resulta CERRADO. No permite cerrar (está deshabilitado), pero hizo carrera en `consola-imile.spec.ts:137` (e2e-dev de
-  la corrida 47923417050, 3 de 3 intentos); la prueba ahora decide por `estado` de la verificación. Mejora: no pintar
-  el botón hasta tener la verificación.
+- **«Cerrar mes» se pintaba antes de cargar la verificación — resuelto en el ciclo 3:** `CierreMes.tsx` solo pinta el
+  botón cuando ya llegó la verificación y el periodo no está cerrado (revisión /simplify del fix de la prueba). Antes hizo
+  carrera en `consola-imile.spec.ts:137` (e2e-dev 47923417050); la prueba además decide por `estado` de la verificación.

@@ -148,6 +148,21 @@ async function cierreListo() {
 }
 
 describe("Cierre de mes: verificación y reporte", () => {
+  it("sin la verificación de la API todavía no pinta «Cerrar mes» (no se sabe si el mes sigue abierto)", async () => {
+    let soltar: (v: { data: unknown }) => void = () => {};
+    const enEspera = new Promise<{ data: unknown }>((r) => (soltar = r));
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation((ruta: string) =>
+      ruta === "/api/v1/cierres/imile/{periodo}/verificacion" ? enEspera : base(ruta),
+    );
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await screen.findByRole("heading", { name: /Cierre de mes IMILE/ });
+    await waitFor(() => expect(GET).toHaveBeenCalledWith("/api/v1/cierres/imile/{periodo}/verificacion", expect.anything()));
+    expect(screen.queryByRole("button", { name: "Cerrar mes" })).toBeNull();
+    await act(async () => soltar({ data: VERIFICACION_LIBRE }));
+    expect(await screen.findByRole("button", { name: "Cerrar mes" })).toBeEnabled();
+  });
+
   it("con un bloqueo deshabilita «Cerrar mes» y muestra la cuenta, el conteo y la importación atascada", async () => {
     datos.verificacion = VERIFICACION_BLOQUEADA;
     renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
