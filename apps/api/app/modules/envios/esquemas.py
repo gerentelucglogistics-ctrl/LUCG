@@ -16,16 +16,21 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    computed_field,
     field_validator,
     model_validator,
 )
 
 from app.modules.envios.errores import CorreccionInvalida, PayloadInvalido
 from app.modules.envios.estados import (
+    GRUPO_PANEL,
+    NOMBRE_ESTADO,
+    NOMBRE_GRUPO,
     ActorTipo,
     EstadoFacturacion,
     EstadoOperativo,
     EstadoRecaudo,
+    GrupoPanel,
     TipoCustodia,
     TipoEvento,
 )
@@ -191,6 +196,30 @@ def _a_utc(hora: datetime) -> datetime:
 HoraUTC = Annotated[AwareDatetime, AfterValidator(_a_utc)]
 
 
+class ConEstadoPresentado(BaseModel):
+    """Salida con estado operativo, más nombre y grupo del panel calculados en la API (skill lucg-ui).
+
+    El navegador solo muestra `estado_nombre`, `grupo_panel` y `grupo_nombre`; no los deriva del código.
+    """
+
+    estado_operativo: EstadoOperativo
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def estado_nombre(self) -> str:
+        return NOMBRE_ESTADO[self.estado_operativo]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def grupo_panel(self) -> GrupoPanel:
+        return GRUPO_PANEL[self.estado_operativo]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def grupo_nombre(self) -> str:
+        return NOMBRE_GRUPO[GRUPO_PANEL[self.estado_operativo]]
+
+
 class CandidatoOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -242,13 +271,12 @@ class EventoOut(BaseModel):
     corrige_evento_id: uuid.UUID | None
 
 
-class EnvioOut(BaseModel):
+class EnvioOut(ConEstadoPresentado):
     """Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03)."""
 
     id: uuid.UUID
     guia_lucg: str
     cuenta_id: uuid.UUID
-    estado_operativo: EstadoOperativo
     custodia_tipo: TipoCustodia
     custodia_id: uuid.UUID | None
     estado_recaudo: EstadoRecaudo

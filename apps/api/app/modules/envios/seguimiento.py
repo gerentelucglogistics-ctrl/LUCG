@@ -237,6 +237,7 @@ def _vencimientos(
             envio_id=h.envio_id,
             guia_lucg=h.guia_lucg,
             guia=h.guia,
+            estado_operativo=h.estado,
             tipo=tipo,
             llegada=h.llegada,
             fecha_limite=fl,

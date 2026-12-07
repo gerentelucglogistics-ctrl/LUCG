@@ -130,6 +130,88 @@ TERMINALES: frozenset[EstadoOperativo] = frozenset(
 )
 NO_TERMINALES: frozenset[EstadoOperativo] = frozenset(e for e in EstadoOperativo if e not in TERMINALES)
 
+# --- presentación: nombre del estado y grupo del panel (fase 1.5; skill lucg-ui, regla 5) -------------------
+# Copia de `docs/dominio/estados.md`; `tests/envios/test_grupo_panel.py` exige paridad con el documento.
+# La consola recibe estos valores calculados y nunca los deriva. Los códigos de grupo son estables (regla 8).
+
+GrupoPanel = Literal[
+    "por-recibir",
+    "en-inventario",
+    "asignados",
+    "en-ruta",
+    "con-novedades",
+    "devueltos-bodega",
+    "en-devolucion",
+    "entregados",
+    "cerrados",
+]
+
+NOMBRE_GRUPO: Mapping[GrupoPanel, str] = MappingProxyType(
+    {
+        "por-recibir": "Por recibir",
+        "en-inventario": "En inventario",
+        "asignados": "Asignados a repartidores",
+        "en-ruta": "En ruta",
+        "con-novedades": "Con novedades",
+        "devueltos-bodega": "Devueltos a bodega",
+        "en-devolucion": "En devolución",
+        "entregados": "Entregados",
+        "cerrados": "Cerrados sin entrega",
+    }
+)
+
+NOMBRE_ESTADO: Mapping[EstadoOperativo, str] = MappingProxyType(
+    {
+        _E.GUIA_CREADA: "Guía creada",
+        _E.PENDIENTE_RECOGIDA: "Pendiente de recogida",
+        _E.EN_TRANSITO_A_LUCG: "En viaje troncal hacia LUCG",
+        _E.RECIBIDO_BODEGA: "Recibido en bodega",
+        _E.CON_DIFERENCIA_RECEPCION: "Recibido con diferencia",
+        _E.DISPONIBLE_ASIGNACION: "Disponible para asignación",
+        _E.BLOQUEADO_BODEGA: "Retenido en bodega",
+        _E.ASIGNADO: "Asignado al repartidor",
+        _E.EN_PODER_REPARTIDOR: "Recibido por repartidor",
+        _E.EN_RUTA: "En ruta de entrega",
+        _E.ENTREGADO: "Entregado",
+        _E.ENTREGADO_PARCIAL: "Entregado parcialmente",
+        _E.CON_NOVEDAD: "Novedad reportada",
+        _E.REPROGRAMADO: "Pendiente de reintento / Reprogramado",
+        _E.DEVUELTO_BODEGA: "Devuelto a bodega",
+        _E.FALTANTE: "Faltante",
+        _E.EN_DEVOLUCION: "En proceso de devolución al remitente",
+        _E.DEVUELTO_REMITENTE: "Devuelto al remitente",
+        _E.ENTREGADO_TRANSPORTADOR_TERCERO: "Entregado a otra transportadora",
+        _E.SINIESTRADO: "Siniestrado (perdido o dañado sin reparación)",
+        _E.ANULADO: "Anulado",
+    }
+)
+
+GRUPO_PANEL: Mapping[EstadoOperativo, GrupoPanel] = MappingProxyType(
+    {
+        _E.GUIA_CREADA: "por-recibir",
+        _E.PENDIENTE_RECOGIDA: "por-recibir",
+        _E.EN_TRANSITO_A_LUCG: "por-recibir",
+        _E.RECIBIDO_BODEGA: "en-inventario",
+        _E.CON_DIFERENCIA_RECEPCION: "en-inventario",
+        _E.DISPONIBLE_ASIGNACION: "en-inventario",
+        _E.BLOQUEADO_BODEGA: "en-inventario",
+        _E.ASIGNADO: "asignados",
+        _E.EN_PODER_REPARTIDOR: "asignados",
+        _E.EN_RUTA: "en-ruta",
+        _E.ENTREGADO: "entregados",
+        _E.ENTREGADO_PARCIAL: "en-ruta",
+        _E.CON_NOVEDAD: "con-novedades",
+        _E.REPROGRAMADO: "con-novedades",
+        _E.DEVUELTO_BODEGA: "devueltos-bodega",
+        _E.FALTANTE: "con-novedades",
+        _E.EN_DEVOLUCION: "en-devolucion",
+        _E.DEVUELTO_REMITENTE: "cerrados",
+        _E.ENTREGADO_TRANSPORTADOR_TERCERO: "entregados",
+        _E.SINIESTRADO: "cerrados",
+        _E.ANULADO: "cerrados",
+    }
+)
+
 
 class Igual(Enum):
     """Centinela de custodia «(igual)»: el evento no mueve la custodia."""

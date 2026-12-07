@@ -138,6 +138,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cuentas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar
+         * @description Cuentas que usan el conector, con contrato vigente primero.
+         */
+        get: operations["listar_api_v1_cuentas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogos/municipios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Municipios
+         * @description Municipios ordenados por nombre; el código es el estable.
+         */
+        get: operations["municipios_api_v1_catalogos_municipios_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/importaciones/imile": {
         parameters: {
             query?: never;
@@ -152,6 +192,26 @@ export interface paths {
          * @description Registra la importación (llegada o entregas, se detecta por la cabecera) y encola su procesamiento.
          */
         post: operations["importar_imile_api_v1_importaciones_imile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/importaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lista
+         * @description Importaciones de la cuenta, la más reciente primero; filtros por tipo y estado (D-01.2 de 1.5).
+         */
+        get: operations["lista_api_v1_importaciones_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -794,6 +854,23 @@ export interface components {
          */
         ControlCalidad: "WEB_SIN_APP" | "SIN_COORDENADAS" | "MISMO_PUNTO" | "RAFAGA" | "RECEPTOR_OTROS_SIN_NOMBRE" | "FUERA_HORARIO" | "OFFLINE_TARDIO" | "MUNICIPIO_DISTINTO";
         /**
+         * CuentaOut
+         * @description Cuenta con conector; `contrato_vigente` no expone reglas ni montos, solo si hay contrato hoy.
+         */
+        CuentaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
+            /** Tipo */
+            tipo: string;
+            /** Contrato Vigente */
+            contrato_vigente: boolean;
+        };
+        /**
          * DescuentosOut
          * @description Descuentos pendientes de aprobación de gerencia: en 0 hasta que se definan.
          */
@@ -824,6 +901,7 @@ export interface components {
          * @description Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03).
          */
         EnvioOut: {
+            estado_operativo: components["schemas"]["EstadoOperativo"];
             /**
              * Id
              * Format: uuid
@@ -836,7 +914,6 @@ export interface components {
              * Format: uuid
              */
             cuenta_id: string;
-            estado_operativo: components["schemas"]["EstadoOperativo"];
             custodia_tipo: components["schemas"]["TipoCustodia"];
             /** Custodia Id */
             custodia_id: string | null;
@@ -859,6 +936,15 @@ export interface components {
             referencias: components["schemas"]["ReferenciaOut"][];
             /** Eventos */
             eventos: components["schemas"]["EventoOut"][];
+            /** Estado Nombre */
+            readonly estado_nombre: string;
+            /**
+             * Grupo Panel
+             * @enum {string}
+             */
+            readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
+            /** Grupo Nombre */
+            readonly grupo_nombre: string;
         };
         /** EquivalenciaOut */
         EquivalenciaOut: {
@@ -1206,6 +1292,15 @@ export interface components {
             /** Leyenda */
             leyenda: string | null;
         };
+        /** MunicipioOut */
+        MunicipioOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Activo */
+            activo: boolean;
+        };
         /** NoLiquidableIn */
         NoLiquidableIn: {
             /** Motivo */
@@ -1258,6 +1353,20 @@ export interface components {
             calculado_hasta: string | null;
             /** Dias Calculados */
             dias_calculados: number;
+        };
+        /**
+         * PaginaImportacionesOut
+         * @description Página de importaciones de una cuenta, la más reciente primero (misma forma que liquidación).
+         */
+        PaginaImportacionesOut: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["ImportacionOut"][];
         };
         /** PaginaPendientesOut */
         PaginaPendientesOut: {
@@ -1332,6 +1441,7 @@ export interface components {
         };
         /** PendienteOut */
         PendienteOut: {
+            estado_operativo: components["schemas"]["EstadoOperativo"];
             /**
              * Envio Id
              * Format: uuid
@@ -1341,8 +1451,6 @@ export interface components {
             guia_lucg: string;
             /** Guia */
             guia: string | null;
-            /** Estado Operativo */
-            estado_operativo: string;
             /** Llegada */
             llegada: string | null;
             /** Fecha Limite */
@@ -1357,6 +1465,15 @@ export interface components {
             municipio_codigo: string | null;
             /** Marcas */
             marcas: string[];
+            /** Estado Nombre */
+            readonly estado_nombre: string;
+            /**
+             * Grupo Panel
+             * @enum {string}
+             */
+            readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
+            /** Grupo Nombre */
+            readonly grupo_nombre: string;
         };
         /** PeriodoOut */
         PeriodoOut: {
@@ -1737,6 +1854,7 @@ export interface components {
          * @description Un envío vencido (pendiente pasado el plazo) o entregado tarde.
          */
         VencimientoOut: {
+            estado_operativo: components["schemas"]["EstadoOperativo"];
             /**
              * Envio Id
              * Format: uuid
@@ -1777,6 +1895,15 @@ export interface components {
             municipio_codigo: string | null;
             /** Marcas */
             marcas: string[];
+            /** Estado Nombre */
+            readonly estado_nombre: string;
+            /**
+             * Grupo Panel
+             * @enum {string}
+             */
+            readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
+            /** Grupo Nombre */
+            readonly grupo_nombre: string;
         };
         /** YoOut */
         YoOut: {
@@ -2022,6 +2149,70 @@ export interface operations {
             };
         };
     };
+    listar_api_v1_cuentas_get: {
+        parameters: {
+            query: {
+                conector: "IMILE";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    municipios_api_v1_catalogos_municipios_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MunicipioOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     importar_imile_api_v1_importaciones_imile_post: {
         parameters: {
             query?: never;
@@ -2045,6 +2236,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lista_api_v1_importaciones_get: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+                tipo?: components["schemas"]["TipoArchivo"] | null;
+                estado?: ("PENDIENTE" | "PROCESANDO" | "COMPLETADA" | "COMPLETADA_CON_ERRORES" | "FALLIDA") | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaImportacionesOut"];
                 };
             };
             /** @description Validation Error */

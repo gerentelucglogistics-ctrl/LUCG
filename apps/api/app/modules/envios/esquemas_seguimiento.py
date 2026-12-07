@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from app.modules.envios.esquemas import HoraUTC
+from app.modules.envios.esquemas import ConEstadoPresentado, HoraUTC
 
 EstadoMulta = Literal["CALCULADA", "POR_CONFIRMAR"]
 TipoVencimiento = Literal["VENCIDO", "TARDE"]
@@ -48,11 +48,10 @@ class ResumenOut(AvisoDatosOut):
     riesgo_perdido: int | None
 
 
-class PendienteOut(BaseModel):
+class PendienteOut(ConEstadoPresentado):
     envio_id: uuid.UUID
     guia_lucg: str
     guia: str | None
-    estado_operativo: str
     llegada: HoraUTC | None
     fecha_limite: HoraUTC | None
     dias_antiguedad: int | None
@@ -69,7 +68,7 @@ class PaginaPendientesOut(AvisoDatosOut):
     items: list[PendienteOut]
 
 
-class VencimientoOut(BaseModel):
+class VencimientoOut(ConEstadoPresentado):
     """Un envío vencido (pendiente pasado el plazo) o entregado tarde."""
 
     envio_id: uuid.UUID
