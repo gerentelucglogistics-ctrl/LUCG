@@ -108,6 +108,7 @@ test-scripts:
 	bash scripts/tests/clasificar-cambios.test.sh
 	bash scripts/tests/registro-cerrado.test.sh
 	bash scripts/tests/artefactos.test.sh
+	bash scripts/tests/provisionar-usuario.test.sh
 	bash scripts/tests/acta-pantallas.test.sh
 	python3 -I scripts/tests/dominio_check.py
 	python3 -I scripts/tests/legal_check.py
