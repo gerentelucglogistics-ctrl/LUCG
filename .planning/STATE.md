@@ -3,13 +3,13 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "01.5"
 current_phase_name: Consola
-current_plan: 8
+current_plan: 9
 status: executing
-stopped_at: Completed 01.5-07-PLAN.md
-last_updated: "2026-12-07T14:08:57.085Z"
+stopped_at: Completed 01.5-08-PLAN.md
+last_updated: "2026-12-07T14:18:14.673Z"
 last_activity: 2026-12-07
 last_activity_desc: Phase 01.5 execution started
-state_head: 3154fedee81992cb526c8a2dac7b1b9d16c7c311
+state_head: ace23e7b196c68e82e8fba78dd956d9cebad6b36
 progress:
   total_phases: 31
   completed_phases: 10
@@ -115,10 +115,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 01.5 (Consola) — EXECUTING
-Plan: 8 of 16
+Plan: 9 of 16
 **Current Phase:** 01.5
 **Current Phase Name:** Consola
-**Current Plan:** 8
+**Current Plan:** 9
 **Total Plans in Phase:** 16
 **Status:** Ready to execute
 **Last Activity:** 2026-12-07 — Phase 01.5 execution started
@@ -128,8 +128,8 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-07T14:08:56.959Z
-**Stopped at:** Completed 01.5-07-PLAN.md
+**Last session:** 2026-12-07T14:18:14.565Z
+**Stopped at:** Completed 01.5-08-PLAN.md
 **Resume File:** None
 
 ## Performance Metrics
@@ -140,6 +140,7 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 | Phase 01.5 P04 | 35min | 3 tasks | 24 files |
 | Phase 01.5 P05 | 21m | 3 tasks | 21 files |
 | Phase 01.5 P07 | 25min | 3 tasks | 12 files |
+| Phase 01.5 P08 | 25min | 2 tasks | 12 files |
 
 ## Decisions
 
@@ -147,3 +148,4 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 01.5]: 1.5-03: cerrar_mes es la única vía de cierre; la ruta HTTP de 1.4 y el reconteo (claves anidadas de ReporteCierreImileOut) se ajustan en el plan 05
 - [Phase 01.5]: 1.5-04: rutas.ts es la fuente única de navegación y rutas de la consola; el estado sin conexión se evalúa antes que isPending (Pitfall 8) — Evita esqueletos eternos con consultas pausadas y duplicar listas de rutas
 - [Phase 01.5]: 01.5-05: cerrar_mes valida actor y D-09 bajo el candado con la misma verificar() del GET; la ruta de 1.4 delega en cerrar_mes; imile_reconteo comparar exige la forma real de ReporteCierreImileOut
+- [Phase 01.5]: Fase 1.5 plan 08: el trigger t_sincronizar_usuario (auth.users a app.usuarios) es el servicio único de dev y prod; en conflicto solo cambia roles (ADR-019)
