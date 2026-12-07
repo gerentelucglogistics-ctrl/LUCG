@@ -35,6 +35,7 @@ from tests.liquidacion.conftest import (
     crear_tarifa,
     sufijo,
 )
+from tests.liquidacion.test_cli_carga import crear_usuario
 
 Cabeceras = Callable[..., dict[str, str]]
 
@@ -144,10 +145,22 @@ _RUTAS: list[tuple[str, str, dict[str, Any] | None]] = [
 ]
 
 
+def cabeceras_actor(
+    s: Session, emitir_token: Callable[..., str], roles: list[str] | None = None
+) -> dict[str, str]:
+    """Cabeceras de un usuario interno con fila activa en app.usuarios: el cierre valida el actor (R14)."""
+    roles = roles or ["coordinador"]
+    usuario = crear_usuario(s, roles=roles)
+    token = emitir_token(sub=str(usuario), app_metadata={"org_tipo": "lucg", "roles": roles})
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.mark.parametrize(("metodo", "url", "cuerpo"), _RUTAS)
 def test_permisos_por_ruta(
     api: TestClient,
     cabeceras_lectura: Cabeceras,
+    emitir_token: Callable[..., str],
+    sesion_lucg: Session,
     metodo: str,
     url: str,
     cuerpo: dict[str, Any] | None,
@@ -159,7 +172,7 @@ def test_permisos_por_ruta(
     assert llamar(cabeceras_lectura(roles=["usuario"], org_tipo="cuenta", org_id=uuid.uuid4())) == 403
     assert llamar(cabeceras_lectura(roles=["repartidor"])) == 403
     for roles in (["coordinador"], ["superadministrador"]):
-        assert llamar(cabeceras_lectura(roles=roles)) not in (401, 403)
+        assert llamar(cabeceras_actor(sesion_lucg, emitir_token, roles)) not in (401, 403)
 
 
 def test_permisos_lecturas_dan_200(api: TestClient, cabeceras_lectura: Cabeceras, cuenta: uuid.UUID) -> None:
@@ -394,27 +407,36 @@ def test_exportables_borrador(
 
 def test_cierre_y_exportable_cerrado(
     api: TestClient,
-    cabeceras_lectura: Cabeceras,
+    emitir_token: Callable[..., str],
     sesion_lucg: Session,
     cuenta: uuid.UUID,
     monkeypatch: pytest.MonkeyPatch,
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
-    h = cabeceras_lectura()
+    h = cabeceras_actor(sesion_lucg, emitir_token)
     _escenario(sesion_lucg, cuenta)
+    cierre_sin_bloqueos(sesion_lucg)  # el cierre es global: ningún DA pendiente en ninguna cuenta
     # Con octubre abierto, cerrar noviembre exige cerrar antes el anterior.
-    monkeypatch.setattr(router, "_ahora", lambda: datetime(2026, 12, 15, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 12, 15, 12, 0, tzinfo=UTC))
     r = api.post(f"{LIQ}/2026-11/cerrar", headers=h)
     assert r.status_code == 409 and r.json()["title"] == "PERIODO_ANTERIOR_ABIERTO"
-    monkeypatch.setattr(router, "_ahora", lambda: datetime(2026, 10, 20, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 10, 20, 12, 0, tzinfo=UTC))
     r = api.post(f"{LIQ}/2026-10/cerrar", headers=h)
     assert r.status_code == 409 and r.json()["title"] == "PERIODO_NO_TERMINADO"
 
-    monkeypatch.setattr(router, "_ahora", lambda: datetime(2026, 11, 15, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 11, 15, 12, 0, tzinfo=UTC))
     r = api.post(f"{LIQ}/2026-10/cerrar", headers=h)
     assert r.status_code == 200, r.text
     cerrado = r.json()
     assert cerrado["estado"] == "CERRADO" and cerrado["huella"] and cerrado["cerrado_por"]
     assert api.post(f"{LIQ}/2026-10/cerrar", headers=h).json() == cerrado  # idempotente
+    # La vía de 1.4 delega en el cierre conjunto: también congela el reporte IMILE de la cuenta (ADR-018).
+    assert set(cerrado) == {"periodo", "estado", "cerrado_en", "cerrado_por", "huella"}
+    reporte = sesion_lucg.execute(
+        text("select huella from app.reportes_cierre_imile where cuenta_id = :c and periodo = '2026-10'"),
+        {"c": cuenta},
+    ).scalar_one()
+    assert len(reporte) == 64
     assert any(p["periodo"] == "2026-10" and p["estado"] == "CERRADO" for p in api.get(LIQ, headers=h).json())
 
     r = api.get(f"{LIQ}/2026-10/exportable.xlsx", headers=h)
@@ -429,8 +451,38 @@ def test_cierre_y_exportable_cerrado(
     assert api.get(f"{LIQ}/2026-10/resumen", headers=h).json()["estado"] == "CERRADO"
 
 
+def test_cerrar_con_da_pendiente_da_409_cierre_bloqueado(
+    api: TestClient,
+    emitir_token: Callable[..., str],
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    cierre_sin_bloqueos: Callable[[Session], None],
+) -> None:
+    """La vía de 1.4 aplica los bloqueos de D-09 (T-01.5-21): un DA sin confirmar impide cerrar."""
+    s = sesion_lucg
+    h = cabeceras_actor(s, emitir_token)
+    cierre_sin_bloqueos(s)
+    s.execute(
+        text(
+            "update app.equivalencias_repartidor set confirmado = false, motivo = null, confirmado_en = null"
+            " where cuenta_id = :c and nombre_externo_normalizado = :da"
+        ),
+        {"c": cuenta, "da": da(2)},
+    )
+    monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 11, 15, 12, 0, tzinfo=UTC))
+    r = api.post(f"{LIQ}/2026-10/cerrar", headers=h)
+    assert r.status_code == 409, r.text
+    assert r.json()["title"] == "CIERRE_BLOQUEADO"
+    assert {"codigo": "DAS_PENDIENTES", "cuenta_id": str(cuenta), "conteo": 1} in r.json()["extra"][
+        "bloqueos"
+    ]
+    estado = s.execute(text("select estado from app.periodos_liquidacion where periodo = '2026-10'"))
+    assert estado.scalar_one_or_none() in (None, "ABIERTO")
+
+
 def test_ahora_es_utc() -> None:
-    assert router._ahora().tzinfo is not None
+    assert router.hora_actual().tzinfo is not None
 
 
 # --- encolado real (sin sustituir `encolar_cargos`) ----------------------------------------------------

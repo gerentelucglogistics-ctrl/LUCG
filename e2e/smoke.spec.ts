@@ -1,7 +1,8 @@
 import { expect, test } from "./bypass";
 
-test("la consola carga y muestra la versión de la API", async ({ page }) => {
+// La versión de la API vive en /consola/diagnostico (D-04, requiere sesión; la cubre consola-sesion.spec.ts).
+test("la consola sin sesión lleva al ingreso", async ({ page }) => {
   await page.goto("/consola");
-  await expect(page.getByRole("heading", { name: "Consola administrativa" })).toBeVisible();
-  await expect(page.getByTestId("api-version")).not.toHaveText(/…/);
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
 });

@@ -2,12 +2,21 @@ import { Aviso, Boton, Campo, EstadoLista, useEstadoDemo, type TipoAviso } from 
 import { CircleAlert, CircleCheck, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { RELACION_LLEGADA, RESULTADOS_ESCANEO } from "../datos/recepcion";
-import type { ResultadoEscaneo } from "../datos/tipos";
-import { quitarDemo } from "../etiquetas";
+import { RELACION_LLEGADA, RESULTADOS_ESCANEO, type ResultadoEscaneo } from "../datos/recepcion";
 
 // T-00.3-57: el texto del lector solo se compara con los datos falsos y se renderiza como texto.
 const LONGITUD_MAXIMA = 50;
+
+/** Quita `?demo=` de la URL (el «Reintentar» de los estados) y avisa a `useEstadoDemo`. */
+function quitarDemo(
+  params: URLSearchParams,
+  poner: (siguiente: URLSearchParams, opciones: { replace: boolean }) => void,
+): void {
+  const siguiente = new URLSearchParams(params);
+  siguiente.delete("demo");
+  poner(siguiente, { replace: true });
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
 
 type ResultadoMostrado = ResultadoEscaneo | "ya-en-lote";
 type Elemento = { guia: string; resultado: ResultadoEscaneo };

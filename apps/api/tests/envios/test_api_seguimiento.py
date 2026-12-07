@@ -344,6 +344,7 @@ def test_xlsx_formulas_prefijos_y_multa_calculada() -> None:
     ahora = datetime(2026, 11, 5, 17, 0, tzinfo=UTC)
     base = {
         "envio_id": uuid.uuid4(),
+        "estado_operativo": "RECIBIDO_BODEGA",
         "tipo": "VENCIDO",
         "llegada": None,
         "fecha_limite": datetime(2026, 11, 4, 4, 59, tzinfo=UTC),

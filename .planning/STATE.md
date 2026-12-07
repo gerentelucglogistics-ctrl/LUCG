@@ -1,20 +1,21 @@
 ---
-gsd_state_version: 1.0
+gsd_state_version: "1.0"
 milestone: v1.0
-milestone_name: milestone
-current_phase: 1.5
-current_phase_name: consola
-current_plan: Not started
-status: planning
-stopped_at: Phase 1.4 context gathered
-last_updated: "2026-12-07T01:01:27.435Z"
+current_phase: "01.5"
+current_phase_name: Consola
+current_plan: 14
+status: executing
+stopped_at: Completed 01.5-13-PLAN.md
+last_updated: "2026-12-07T15:28:39.431Z"
 last_activity: 2026-12-07
+last_activity_desc: Phase 01.5 execution started
+state_head: efff4da54494c06e40b15b5814b6b81e08930549
 progress:
-  total_phases: 37
+  total_phases: 31
   completed_phases: 10
-  total_plans: 111
+  total_plans: 61
   completed_plans: 111
-  percent: 27
+milestone_name: milestone
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -102,29 +103,54 @@ Backlog de 1.4: (1) preguntas al contador A1 (tipos de documento) y A6 (CSV con 
 
 2026-12-07: fase 01.4.1 ejecutada (3 olas, 3 planes; /simplify y /code-review hechos, 1 hallazgo importante corregido). Ciclo 1 PR #45 (código) fusionado por el bot; despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47724497880 en verde con `desplegar-api`. Ciclos 2 y 3 (solo `.planning/`) demuestran el camino rápido; evidencia en `.planning/phases/01.4.1-ci-r-pido-para-pr-de-documentaci-n/verificacion.md`. gsd-verifier passed 4/4; 1.4.1 marcada en la lista del hito. Siguiente: `just promover-prod` (1.2, 1.3, 1.4 y 01.4.1) y `/clear` + `/gsd:discuss-phase 1.5`. Backlog de /simplify: workflow reutilizable para la cadena de deploy-dev; reusar la lista de `cambios` en "Detectar cambios en el sitio"; `fetch-depth` menor si el repo crece.
 
+2026-12-06: contexto de 1.5 (Consola) capturado en `.planning/phases/01.5-consola/01.5-CONTEXT.md` (rama `fase/01.5-consola`). Nueve pantallas reales sobre las API de 1.2–1.4; los prototipos reemplazados se borran; «Cerrar mes» congela en una transacción la liquidación y el reporte IMILE (entregas; vencidos, tarde y multa con corte a fin de mes en Bogotá), bloqueado por DA pendientes o importación en curso; compuerta H1 en dev por la consola con reconteo independiente desde los Excel originales (conteos reales, montos sintéticos); usuarios de prod por workflow en el entorno `prod` aprobado por jaras97 (ADR nuevo); carga real en prod fuera de la compuerta, con runbook. Siguiente: `/clear` y `/gsd:plan-phase 1.5`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 01.4.1 — ci-rapido-para-pr-de-documentacion
+**Current focus:** Phase 01.5 — Consola
 
 ## Current Position
 
-Phase: 1.5 (consola) — READY TO PLAN
-Plan: not started
-**Current Phase:** 1.5
-**Current Phase Name:** consola
-**Current Plan:** Not started
-**Total Plans in Phase:** 3
-**Status:** Ready to plan
-**Last Activity:** 2026-12-07
-**Last Activity Description:** Phase 01.4.1 complete, transitioned to Phase 1.5
+Phase: 01.5 (Consola) — EXECUTING
+Plan: 14 of 16
+**Current Phase:** 01.5
+**Current Phase Name:** Consola
+**Current Plan:** 14
+**Total Plans in Phase:** 16
+**Status:** Ready to execute
+**Last Activity:** 2026-12-07 — Phase 01.5 execution started
+**Last Activity Description:** Phase 01.5 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-06T15:31:29.864Z
-**Stopped at:** Phase 1.4 context gathered
-**Resume File:** .planning/phases/01.4-equivalencias-de-repartidor-cargos-y-liquidaci-n-por-paquete/01.4-CONTEXT.md
+**Last session:** 2026-12-07T15:28:39.308Z
+**Stopped at:** Completed 01.5-13-PLAN.md
+**Resume File:** None
+
+## Performance Metrics
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 01.5 P03 | 78min | 3 tasks | 13 files |
+| Phase 01.5 P04 | 35min | 3 tasks | 24 files |
+| Phase 01.5 P05 | 21m | 3 tasks | 21 files |
+| Phase 01.5 P07 | 25min | 3 tasks | 12 files |
+| Phase 01.5 P08 | 25min | 2 tasks | 12 files |
+| Phase 01.5 P09 | 20 min | 2 tasks | 7 files |
+| Phase 01.5 P10 | 35min | 3 tasks | 11 files |
+| Phase 01.5 P12 | 75 min | 3 tasks | 22 files |
+
+## Decisions
+
+- [Phase 01.5]: 1.5-03: la huella del reporte IMILE excluye aviso.congelado_en y aviso.ultima_importacion_entregas; el aviso se mide hasta el corte (ADR-018)
+- [Phase 01.5]: 1.5-03: cerrar_mes es la única vía de cierre; la ruta HTTP de 1.4 y el reconteo (claves anidadas de ReporteCierreImileOut) se ajustan en el plan 05
+- [Phase 01.5]: 1.5-04: rutas.ts es la fuente única de navegación y rutas de la consola; el estado sin conexión se evalúa antes que isPending (Pitfall 8) — Evita esqueletos eternos con consultas pausadas y duplicar listas de rutas
+- [Phase 01.5]: 01.5-05: cerrar_mes valida actor y D-09 bajo el candado con la misma verificar() del GET; la ruta de 1.4 delega en cerrar_mes; imile_reconteo comparar exige la forma real de ReporteCierreImileOut
+- [Phase 01.5]: Fase 1.5 plan 08: el trigger t_sincronizar_usuario (auth.users a app.usuarios) es el servicio único de dev y prod; en conflicto solo cambia roles (ADR-019)
+- [Phase 01.5]: 01.5-10: guardia opción A (jaras97, 2026-12-07): el agente lanza usuarios.yml solo con entorno=dev explícito, nunca prod
+- [Phase 01.5]: 01.5-10: usuarios.yml es la única excepción a un solo job con environment: prod (ADR-019); prod solo desde main

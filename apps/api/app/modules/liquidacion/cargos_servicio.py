@@ -13,7 +13,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import sentry_sdk
 from sqlalchemy import text
@@ -145,6 +145,23 @@ class _Equivalencia:
     repartidor_id: uuid.UUID | None
     sugerido: uuid.UUID | None
     distancia: int | None
+
+
+class Equivalencia(Protocol):
+    @property
+    def confirmado(self) -> bool: ...
+    @property
+    def repartidor_id(self) -> uuid.UUID | None: ...
+
+
+def repartidor_de(eq: Equivalencia | None) -> uuid.UUID | Literal["PENDIENTE", "NO_LIQUIDABLE"]:
+    """A quién se paga una entrega según la equivalencia de su DA: sin DA, sin equivalencia o sin confirmar es
+    PENDIENTE (Pitfall 4 de 1.5); confirmada sin repartidor, NO_LIQUIDABLE; si no, el repartidor (D-13).
+
+    La misma regla clasifica la liquidación y el reporte de cierre IMILE."""
+    if eq is None or not eq.confirmado:
+        return "PENDIENTE"
+    return "NO_LIQUIDABLE" if eq.repartidor_id is None else eq.repartidor_id
 
 
 # --- bloqueos y periodos -------------------------------------------------------------------------------
@@ -337,8 +354,8 @@ def _clasificar(
     for e in entregas:
         fecha = calculo.fecha_bogota(e.hora)
         periodo = calculo.periodo_de(fecha)
-        eq = equivalencias.get(e.da_normalizado) if e.da_normalizado else None
-        repartidor = eq.repartidor_id if eq is not None and eq.confirmado else None
+        destino = repartidor_de(equivalencias.get(e.da_normalizado) if e.da_normalizado else None)
+        repartidor = None if isinstance(destino, str) else destino
         tarifa: Tarifa | None = None
         clase: Clase
         if e.evento_id in activos or e.envio_id in pagados:
@@ -347,12 +364,10 @@ def _clasificar(
             clase = "REEMPLAZADA"
         elif e.estado_operativo != ENTREGADO:
             clase = "NO_ENTREGADO"
-        elif eq is None or not eq.confirmado:
-            clase = "PENDIENTE"
-        elif repartidor is None:
-            clase = "NO_LIQUIDABLE"
+        elif isinstance(destino, str):
+            clase = destino
         else:
-            tarifa = calculo.tarifa_vigente(tarifas, repartidor, fecha, e.municipio_codigo)
+            tarifa = calculo.tarifa_vigente(tarifas, destino, fecha, e.municipio_codigo)
             clase = "POR_GENERAR" if tarifa is not None else "SIN_TARIFA"
         salida.append((EntregaClasificada(e, clase, repartidor, periodo), tarifa))
     return salida
@@ -445,8 +460,8 @@ def _inconsistentes(
         e = por_evento.get(evento_id)
         if e is None:
             continue
-        eq = equivalencias.get(e.da_normalizado) if e.da_normalizado else None
-        repartidor = eq.repartidor_id if eq is not None and eq.confirmado else None
+        destino = repartidor_de(equivalencias.get(e.da_normalizado) if e.da_normalizado else None)
+        repartidor = None if isinstance(destino, str) else destino
         tarifa = (
             calculo.tarifa_vigente(tarifas, repartidor, cargo.fecha_entrega, e.municipio_codigo)
             if repartidor is not None

@@ -1,0 +1,328 @@
+import { focusManager, onlineManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Link, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderConConsulta } from "../lib/prueba";
+import CierreMes from "./CierreMes";
+
+const GET = vi.fn();
+const POST = vi.fn();
+vi.mock("../../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a), POST: (...a: unknown[]) => POST(...a) } }));
+const descargar = vi.fn();
+vi.mock("../lib/descargar", () => ({ descargar: (...a: unknown[]) => descargar(...a) }));
+
+const CUENTA = { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true };
+const MUNICIPIOS = [{ codigo: "05837", nombre: "Turbo", activo: true }];
+
+const OK = (codigo: string) => ({ codigo, cumplido: true, bloquea: true, conteo: 0, cuenta_id: null, detalle: null });
+const VERIFICACION_LIBRE = {
+  periodo: "2026-11",
+  estado: "ABIERTO",
+  puede_cerrar: true,
+  items: [OK("IMPORTACIONES_EN_CURSO"), OK("DAS_PENDIENTES"), OK("MES_NO_TERMINADO")],
+};
+const VERIFICACION_BLOQUEADA = {
+  periodo: "2026-11",
+  estado: "ABIERTO",
+  puede_cerrar: false,
+  items: [
+    OK("MES_NO_TERMINADO"),
+    { codigo: "DAS_PENDIENTES", cumplido: false, bloquea: true, conteo: 3, cuenta_id: "c1", detalle: null },
+    {
+      codigo: "IMPORTACIONES_EN_CURSO",
+      cumplido: false,
+      bloquea: true,
+      conteo: 1,
+      cuenta_id: "c1",
+      detalle: [{ id: "i1", tipo: "ENTREGAS", estado: "PROCESANDO", creado_en: "2026-12-01T15:00:00Z" }],
+    },
+  ],
+};
+const REPORTE = {
+  periodo: "2026-11",
+  cuenta_id: "c1",
+  estado: "BORRADOR",
+  mes_terminado: true,
+  corte: "2026-12-01T04:59:59Z",
+  huella: null,
+  congelado_en: null,
+  cerrado_por: null,
+  reporte: {
+    periodo: "2026-11",
+    corte: "2026-12-01T04:59:59Z",
+    entregas: {
+      total: 40,
+      por_municipio: [{ municipio_codigo: "05837", entregas: 40 }],
+      por_repartidor: [
+        { repartidor_id: "r1", nombre: "Ana Pérez", clase: "LIQUIDABLE", das: ["DA-1", "DA-2"], entregas: 30 },
+        { repartidor_id: null, nombre: null, clase: "PENDIENTE", das: ["DA-9"], entregas: 10 },
+      ],
+    },
+    pendientes_al_corte: 5,
+    vencidos: [
+      {
+        guia: "IM1",
+        guia_lucg: "LUCG-1",
+        municipio_codigo: "05837",
+        llegada: null,
+        fecha_limite: "2026-11-20T04:59:00Z",
+        entregado_en: null,
+        retraso_dias: 10,
+        multa_estado: "POR_CONFIRMAR",
+        multa_monto: null,
+      },
+    ],
+    tarde: [],
+    multa: { estado: "POR_CONFIRMAR", tipo: null, total: null, leyenda: "por confirmar: gerencia" },
+    aviso: {
+      calculado_en: "2026-12-07T15:00:00Z",
+      ultima_entrega_importada: "2026-11-30T20:00:00Z",
+      ultima_importacion_entregas: "2026-12-01T05:00:00Z",
+    },
+  },
+};
+const REPORTE_CERRADO = {
+  ...REPORTE,
+  estado: "CERRADO",
+  huella: "a".repeat(64),
+  congelado_en: "2026-12-07T16:00:00Z",
+  cerrado_por: "u1",
+};
+const CIERRE_OK = {
+  periodo: "2026-11",
+  estado: "CERRADO",
+  cerrado_en: "2026-12-07T16:00:00Z",
+  cerrado_por: "u1",
+  huella: "b".repeat(64),
+  reportes: [],
+};
+
+let datos: { periodos: unknown; verificacion: unknown; reporte: unknown };
+
+beforeEach(() => {
+  GET.mockReset();
+  POST.mockReset();
+  descargar.mockReset();
+  descargar.mockResolvedValue(undefined);
+  datos = {
+    periodos: [
+      { periodo: "2026-10", estado: "CERRADO", cerrado_en: "2026-11-05T15:00:00Z", cerrado_por: "u1", huella: "c".repeat(64) },
+      { periodo: "2026-11", estado: "ABIERTO", cerrado_en: null, cerrado_por: null, huella: null },
+    ],
+    verificacion: VERIFICACION_LIBRE,
+    reporte: REPORTE,
+  };
+  GET.mockImplementation(async (ruta: string) => {
+    if (ruta === "/api/v1/cuentas") return { data: [CUENTA] };
+    if (ruta === "/api/v1/catalogos/municipios") return { data: MUNICIPIOS };
+    if (ruta === "/api/v1/liquidacion/periodos") return { data: datos.periodos };
+    if (ruta === "/api/v1/cierres/imile/{periodo}/verificacion") return { data: datos.verificacion };
+    if (ruta === "/api/v1/cierres/imile/{periodo}") return { data: datos.reporte };
+    return { data: {} };
+  });
+});
+afterEach(() => act(() => onlineManager.setOnline(true)));
+
+function Ubicacion() {
+  return <span data-testid="ubicacion">{useLocation().pathname}</span>;
+}
+
+function renderCierre(ruta: string) {
+  return renderConConsulta(
+    <>
+      <Routes>
+        <Route path="/consola/imile/cierre" element={<CierreMes />} />
+        <Route path="/consola/imile/cierre/:periodo" element={<CierreMes />} />
+      </Routes>
+      <Link to="/consola/imile/cierre/2026-12?cuenta=c1">Ir a diciembre</Link>
+      <Ubicacion />
+    </>,
+    { ruta },
+  );
+}
+
+async function cierreListo() {
+  await screen.findByRole("heading", { name: /Cierre de mes IMILE/ });
+  await screen.findByRole("heading", { name: /Reporte (en borrador|congelado)/ });
+}
+
+describe("Cierre de mes: verificación y reporte", () => {
+  it("con un bloqueo deshabilita «Cerrar mes» y muestra la cuenta, el conteo y la importación atascada", async () => {
+    datos.verificacion = VERIFICACION_BLOQUEADA;
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    expect(screen.getByRole("button", { name: "Cerrar mes" })).toBeDisabled();
+    expect(screen.getByText("3 DA sin equivalencia resuelta.")).toBeInTheDocument();
+    expect(screen.getAllByText("Cuenta: IMILE").length).toBe(2);
+    expect(screen.getByText("Hay 1 importación en curso o atascada.")).toBeInTheDocument();
+    expect(screen.getByText(/Archivo de entregas · Procesando · 2026-12-01 10:00/)).toBeInTheDocument();
+    expect(screen.getByText(/Vuelve a subir el mismo archivo en «Cargar archivo» para reanudarla/)).toBeInTheDocument();
+    expect(screen.getAllByText("Bloquea el cierre")).toHaveLength(2);
+    expect(screen.getByText("Resuelve los bloqueos de la verificación para poder cerrar el mes.")).toBeInTheDocument();
+  });
+
+  it("muestra el reporte: indicadores, repartidores, municipios, vencidos, multa por confirmar y la última entrega", async () => {
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    expect(screen.getByText("Entregas del mes").nextSibling).toHaveTextContent("40");
+    expect(screen.getByText("Pendientes al corte").nextSibling).toHaveTextContent("5");
+    expect(screen.getAllByText("Multa")[0]!.nextSibling).toHaveTextContent("por confirmar: gerencia");
+    expect(screen.getAllByText("Ana Pérez").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("DA-1, DA-2").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Sin repartidor").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Turbo").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("IM1").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Última entrega importada de este periodo: 2026-11-30 15:00/)).toBeInTheDocument();
+    expect(screen.getByText(/mes de entrega y la liquidación, por periodo de destino/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Descargar reporte .xlsx" })).toBeEnabled();
+  });
+
+  it("volver a la pestaña no recalcula la verificación ni el reporte (son costosos)", async () => {
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    const pedidos = () =>
+      GET.mock.calls.filter((c) => c[0] === "/api/v1/cierres/imile/{periodo}/verificacion" || c[0] === "/api/v1/cierres/imile/{periodo}").length;
+    const antes = pedidos();
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(pedidos()).toBe(antes);
+  });
+
+  it("descarga el .xlsx del reporte", async () => {
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    await userEvent.click(screen.getByRole("button", { name: "Descargar reporte .xlsx" }));
+    expect(descargar).toHaveBeenCalledWith(expect.anything(), "reporte-cierre-imile-2026-11.xlsx");
+    expect(GET).toHaveBeenCalledWith("/api/v1/cierres/imile/{periodo}/reporte.xlsx", {
+      params: { path: { periodo: "2026-11" }, query: { cuenta_id: "c1" } },
+      parseAs: "blob",
+    });
+  });
+});
+
+describe("Cierre de mes: cerrar", () => {
+  it("confirma sin motivo, llama al POST y muestra CERRADO, quién, cuándo y la huella", async () => {
+    POST.mockImplementation(async () => {
+      datos.reporte = REPORTE_CERRADO;
+      datos.verificacion = { ...VERIFICACION_LIBRE, estado: "CERRADO", items: [] };
+      return { data: CIERRE_OK };
+    });
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar mes" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(within(dialogo).queryByLabelText("Motivo")).toBeNull();
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar mes" }));
+
+    expect(POST).toHaveBeenCalledWith("/api/v1/cierres/imile/{periodo}/cerrar", {
+      params: { path: { periodo: "2026-11" } },
+    });
+    expect(await screen.findByText(/Estado: CERRADO/)).toBeInTheDocument();
+    expect(screen.getByText(/Cerrado por u1/)).toBeInTheDocument();
+    expect(screen.getByText(/Reporte congelado el 2026-12-07 11:00/)).toBeInTheDocument();
+    expect(screen.getByText("b".repeat(64))).toBeInTheDocument();
+    // Tras el cierre ya no se ofrece cerrar y el reporte se vuelve a pedir ya congelado.
+    expect(screen.queryByRole("button", { name: "Cerrar mes" })).toBeNull();
+    expect(await screen.findByText("Reporte congelado")).toBeInTheDocument();
+  });
+
+  it("al cerrar un mes y pasar a otro, el otro se muestra abierto y con «Cerrar mes» (no hereda el cierre)", async () => {
+    POST.mockResolvedValue({ data: CIERRE_OK });
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar mes" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cerrar mes" }));
+    expect(await screen.findByText(/Estado: CERRADO/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("link", { name: "Ir a diciembre" }));
+    expect(await screen.findByRole("heading", { name: /diciembre de 2026/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Estado: CERRADO/)).toBeNull();
+    expect(await screen.findByRole("button", { name: "Cerrar mes" })).toBeEnabled();
+  });
+
+  it("un 409 CIERRE_BLOQUEADO muestra los bloqueos que devolvió la API aunque la verificación dijera que sí", async () => {
+    POST.mockResolvedValue({
+      error: {
+        title: "CIERRE_BLOQUEADO",
+        detail: "El cierre del mes tiene bloqueos pendientes; revisa la verificación previa",
+        extra: { bloqueos: [{ codigo: "DAS_PENDIENTES", cuenta_id: "c1", conteo: 2 }] },
+      },
+      response: { status: 409 },
+    });
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar mes" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cerrar mes" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("El cierre del mes tiene bloqueos pendientes");
+    expect(alerta).toHaveTextContent("2 DA sin equivalencia resuelta.");
+    expect(screen.getByRole("button", { name: "Cerrar mes" })).toBeEnabled();
+  });
+
+  it("un 403 dice que el usuario no puede cerrar el mes", async () => {
+    POST.mockResolvedValue({ error: { title: "ACTOR_SIN_PERMISO", detail: "x" }, response: { status: 403 } });
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar mes" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cerrar mes" }));
+    expect(await screen.findByText("Tu usuario no puede cerrar el mes.")).toBeInTheDocument();
+  });
+
+  it("sin conexión deshabilita «Cerrar mes» y lo explica", async () => {
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    act(() => onlineManager.setOnline(false));
+    expect(await screen.findByText("El cierre no está disponible sin conexión.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cerrar mes" })).toBeDisabled();
+  });
+
+  it("con el periodo CERRADO no ofrece cerrar y dice que el reporte está congelado", async () => {
+    datos.reporte = REPORTE_CERRADO;
+    datos.verificacion = { ...VERIFICACION_LIBRE, estado: "CERRADO", items: [] };
+    datos.periodos = [
+      { periodo: "2026-11", estado: "CERRADO", cerrado_en: "2026-12-07T16:00:00Z", cerrado_por: "u1", huella: "a".repeat(64) },
+    ];
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    expect(screen.queryByRole("button", { name: "Cerrar mes" })).toBeNull();
+    expect(screen.getByText(/Reporte congelado el 2026-12-07 11:00/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Descargar reporte .xlsx" })).toBeEnabled();
+    expect(screen.queryByText("Verificación previa")).toBeNull();
+  });
+});
+
+describe("Cierre de mes sin periodo en la URL", () => {
+  it("va al periodo ABIERTO más antiguo", async () => {
+    datos.periodos = [
+      { periodo: "2026-10", estado: "CERRADO", cerrado_en: null, cerrado_por: null, huella: null },
+      { periodo: "2026-11", estado: "ABIERTO", cerrado_en: null, cerrado_por: null, huella: null },
+      { periodo: "2026-12", estado: "ABIERTO", cerrado_en: null, cerrado_por: null, huella: null },
+    ];
+    renderCierre("/consola/imile/cierre?cuenta=c1");
+    await waitFor(() => expect(screen.getByTestId("ubicacion")).toHaveTextContent("/consola/imile/cierre/2026-11"));
+  });
+
+  it("con todos cerrados va al más reciente, en solo lectura", async () => {
+    datos.periodos = [
+      { periodo: "2026-10", estado: "CERRADO", cerrado_en: "2026-11-05T15:00:00Z", cerrado_por: "u1", huella: "c".repeat(64) },
+      { periodo: "2026-11", estado: "CERRADO", cerrado_en: "2026-12-07T16:00:00Z", cerrado_por: "u1", huella: "a".repeat(64) },
+    ];
+    datos.reporte = REPORTE_CERRADO;
+    datos.verificacion = { ...VERIFICACION_LIBRE, estado: "CERRADO", items: [] };
+    renderCierre("/consola/imile/cierre?cuenta=c1");
+    await cierreListo();
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent("/consola/imile/cierre/2026-11");
+    expect(screen.queryByRole("button", { name: "Cerrar mes" })).toBeNull();
+  });
+
+  it("sin periodos muestra el estado vacío con instrucción y no redirige", async () => {
+    datos.periodos = [];
+    renderCierre("/consola/imile/cierre");
+    expect(
+      await screen.findByText("Aún no hay periodos de liquidación. Se crean al importar entregas."),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent(/^\/consola\/imile\/cierre$/);
+  });
+});

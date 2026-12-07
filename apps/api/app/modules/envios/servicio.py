@@ -47,7 +47,7 @@ import json
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -488,26 +488,30 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
 # --- reglas del contrato ---------------------------------------------------------------------------
 
 
-# El más reciente por cuenta entre los vigentes en la fecha de Bogotá.
+# El más reciente por cuenta entre los vigentes en una fecha de Bogotá: `:en` o, sin ella, la de hoy.
 _CONTRATOS_VIGENTES = text(
     "select distinct on (cuenta_id) * from app.contratos where cuenta_id = any(:ids)"
-    " and vigente_desde <= (now() at time zone 'America/Bogota')::date"
-    " and (vigente_hasta is null or vigente_hasta >= (now() at time zone 'America/Bogota')::date)"
+    " and vigente_desde <= coalesce(cast(:en as date), (now() at time zone 'America/Bogota')::date)"
+    " and (vigente_hasta is null"
+    "  or vigente_hasta >= coalesce(cast(:en as date), (now() at time zone 'America/Bogota')::date))"
     " order by cuenta_id, vigente_desde desc"
 )
 
 
-def contratos_vigentes(s: Session, cuenta_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, RowMapping]:
-    """Contrato vigente en la fecha de Bogotá (el más reciente) por cuenta; sin contrato, no aparece."""
+def contratos_vigentes(
+    s: Session, cuenta_ids: Sequence[uuid.UUID], *, en: date | None = None
+) -> dict[uuid.UUID, RowMapping]:
+    """Contrato vigente en la fecha de Bogotá `en` (hoy si falta), el más reciente, por cuenta; sin contrato,
+    no aparece. El reporte de cierre de mes pasa la fecha del corte (Pitfall 2 de 1.5)."""
     if not cuenta_ids:
         return {}
-    filas = s.execute(_CONTRATOS_VIGENTES, {"ids": list(cuenta_ids)}).mappings()
+    filas = s.execute(_CONTRATOS_VIGENTES, {"ids": list(cuenta_ids), "en": en}).mappings()
     return {f["cuenta_id"]: f for f in filas}
 
 
-def contrato_vigente(s: Session, cuenta_id: uuid.UUID) -> RowMapping | None:
-    """Contrato de la cuenta vigente en la fecha de Bogotá (el más reciente); None si no hay."""
-    return contratos_vigentes(s, [cuenta_id]).get(cuenta_id)
+def contrato_vigente(s: Session, cuenta_id: uuid.UUID, *, en: date | None = None) -> RowMapping | None:
+    """Contrato de la cuenta vigente en la fecha de Bogotá `en` (hoy si falta); None si no hay."""
+    return contratos_vigentes(s, [cuenta_id], en=en).get(cuenta_id)
 
 
 def reglas_del_contrato(contrato: RowMapping | None) -> Mapping[str, Any]:
@@ -523,9 +527,9 @@ def reglas_del_contrato(contrato: RowMapping | None) -> Mapping[str, Any]:
     return reglas
 
 
-def reglas_vigentes(s: Session, cuenta_id: uuid.UUID) -> Mapping[str, Any]:
-    """Reglas del contrato vigente en la fecha de Bogotá; sin contrato, {} (defaults del dominio)."""
-    return reglas_del_contrato(contrato_vigente(s, cuenta_id))
+def reglas_vigentes(s: Session, cuenta_id: uuid.UUID, *, en: date | None = None) -> Mapping[str, Any]:
+    """Reglas del contrato vigente en la fecha de Bogotá `en` (hoy si falta); sin contrato, {} (defaults)."""
+    return reglas_del_contrato(contrato_vigente(s, cuenta_id, en=en))
 
 
 def _facturable(reglas: Mapping[str, Any]) -> str:

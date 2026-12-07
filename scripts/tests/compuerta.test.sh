@@ -11,6 +11,11 @@ trap 'rm -rf "$TMP"' EXIT
 fallos=0
 falla() { echo "FALLO: $1" >&2; fallos=$((fallos + 1)); }
 
+# Hermética: los secretos del entorno de quien corre (p. ej. E2E_PASS_ADMIN de `just sembrar-local`) no entran a los casos.
+for nombre in $(compgen -e); do
+  case "$nombre" in E2E_USER_*|E2E_PASS_*|E2E_TOKEN_*|VERCEL_BYPASS_*) unset "$nombre" ;; esac
+done
+
 # Secreto falso con caracteres especiales (&, /, +, espacio, comillas dobles). Nunca es real.
 export E2E_PASS_PRUEBA="s3cr&t/x+y z\"$(date +%s)$RANDOM"
 export E2E_PASS_PRUEBA
@@ -123,6 +128,19 @@ rc=0
 python3 -I scripts/compuerta-secretos.py "$TMP/no-existe" >"$TMP/n.txt" 2>&1 || rc=$?
 [ "$rc" -eq 0 ] || falla "inexistente: rc=$rc"
 grep -q "no hay reporte" "$TMP/n.txt" || falla "inexistente: falta el aviso"
+
+# 8b. Capturas de la fase (--capturas): detecta, no borra y nombra solo la variable
+d="$TMP/repo-capturas"; mkdir -p "$d/.planning/phases/x/capturas"
+printf 'png-%s-fin' "$E2E_PASS_PRUEBA" >"$d/.planning/phases/x/capturas/a.png"
+rc=0
+(cd "$d" && python3 -I "$RAIZ/scripts/compuerta-secretos.py" --capturas >"$TMP/cap.txt" 2>&1) || rc=$?
+[ "$rc" -eq 1 ] || falla "capturas con secreto: rc=$rc"
+grep -q "E2E_PASS_PRUEBA" "$TMP/cap.txt" || falla "capturas: no nombra la variable"
+[ -f "$d/.planning/phases/x/capturas/a.png" ] || falla "capturas: se borró un archivo del repo"
+printf 'png limpio' >"$d/.planning/phases/x/capturas/a.png"
+rc=0
+(cd "$d" && python3 -I "$RAIZ/scripts/compuerta-secretos.py" --capturas >"$TMP/cap.txt" 2>&1) || rc=$?
+[ "$rc" -eq 0 ] || falla "capturas limpias: rc=$rc"
 
 # 9. Reporte real de Playwright
 if (pnpm exec playwright --version >/dev/null 2>&1); then

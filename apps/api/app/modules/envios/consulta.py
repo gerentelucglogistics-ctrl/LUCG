@@ -155,7 +155,8 @@ _ENTREGAS_POR_DIA = text(
 # conflicto con el DA (para la equivalencia de repartidor), el municipio de la propia entrega, el estado
 # actual del envío (una entrega corregida fuera de ENTREGADO no se cobra) y si es la última entrega sin
 # conflicto de su envío por (hora_dispositivo, id): se paga una vez por envío. `ultima` se calcula sobre
-# todas las entregas del envío, antes de los filtros opcionales por DA o por evento.
+# todas las entregas del envío dentro de la ventana opcional [desde, hasta] (sin ventana, todas), antes de los
+# filtros opcionales por DA o por evento.
 _ENTREGAS_PARA_CARGOS = text(
     "select x.evento_id, x.envio_id, x.cuenta_id, x.hora, x.da_normalizado, x.municipio_codigo,"
     " x.estado_operativo, x.ultima from ("
@@ -165,6 +166,8 @@ _ENTREGAS_PARA_CARGOS = text(
     " row_number() over (partition by v.envio_id order by v.hora_dispositivo desc, v.id desc) = 1 as ultima"
     " from app.eventos v join app.envios e on e.id = v.envio_id"
     " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " and (cast(:desde as timestamptz) is null or v.hora_dispositivo >= :desde)"
+    " and (cast(:hasta as timestamptz) is null or v.hora_dispositivo <= :hasta)"
     " and (cast(:ids as uuid[]) is null or v.envio_id in (select w.envio_id from app.eventos w"
     "  where w.id = any(cast(:ids as uuid[]))))"
     ") x where (cast(:da as text) is null or x.da_normalizado = :da)"
@@ -333,9 +336,15 @@ def entregas_para_cargos(
     *,
     da_normalizado: str | None = None,
     evento_ids: Sequence[uuid.UUID] | None = None,
+    desde: datetime | None = None,
+    hasta: datetime | None = None,
 ) -> list[EntregaParaCargo]:
     """IMILE_ENTREGA sin conflicto de la cuenta (solo las de un DA o las de esos eventos si se pide), en
-    orden (hora, id), para generar cargos (ADR-006). Un evento con conflicto o de otra cuenta no aparece."""
+    orden (hora, id), para generar cargos (ADR-006). Un evento con conflicto o de otra cuenta no aparece.
+
+    Con `desde`/`hasta` solo cuentan las entregas con `hora` en esa ventana (inclusive) y `ultima` es la
+    última de la ventana: el reporte de cierre de un mes no cambia con una entrega posterior al corte
+    (1.5)."""
     filas = s.execute(
         _ENTREGAS_PARA_CARGOS,
         {
@@ -343,6 +352,8 @@ def entregas_para_cargos(
             "clave": CLAVE_SERVIDOR,
             "da": da_normalizado,
             "ids": None if evento_ids is None else list(evento_ids),
+            "desde": desde,
+            "hasta": hasta,
         },
     ).mappings()
     return [EntregaParaCargo(**f) for f in filas]

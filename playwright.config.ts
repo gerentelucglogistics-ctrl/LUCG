@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
@@ -86,6 +87,42 @@ export default defineConfig({
         launchOptions: camaraFalsa,
       },
       metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
+    },
+    // Consola real de IMILE (fase 1.5): recorre repartidores, liquidación y cierre con datos reales de dev, así que no deja
+    // capturas, trazas ni video y la salida de Playwright va fuera del repo (T-01.5-48). Sirve a local y a dev según
+    // BASE_URL_WEB; `e2e` y `e2e:dev` lo incluyen.
+    {
+      name: "consola-imile",
+      dependencies: ["setup"],
+      testMatch: /consola-imile/,
+      outputDir: path.join(os.tmpdir(), "lucg-consola-imile"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    // Compuerta H1 por la consola (plan 1.5-13, D-12): se corre a mano, una vez; NO entra a dev, e2e:dev ni CI (Pitfalls 6 y 7).
+    // Capturas, trazas y video apagados y salida de Playwright fuera del repo: ven datos reales (T-01.5-50, T-01.5-62).
+    {
+      name: "compuerta-dev",
+      dependencies: ["setup"],
+      testMatch: /compuerta-dev/,
+      timeout: 30 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    // Capturas de la consola con fixtures y SOLO contra la base local (D-14); nunca contra dev.
+    {
+      name: "consola-capturas",
+      dependencies: ["setup"],
+      testMatch: /consola-capturas/,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, baseURL: web },
+    },
+    {
+      name: "consola-capturas-movil",
+      // Después del escritorio: ambos preparan los mismos datos en la misma base y no pueden correr a la vez.
+      dependencies: ["setup", "consola-capturas"],
+      testMatch: /consola-capturas/,
+      use: { ...devices["Pixel 7"], baseURL: web },
     },
     // Capturas del acta de la fase 0.3 (no forman parte de e2e:dev).
     {
