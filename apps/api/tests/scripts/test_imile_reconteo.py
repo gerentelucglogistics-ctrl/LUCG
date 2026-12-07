@@ -1,6 +1,7 @@
 """Pruebas de imile_reconteo.py con Excel sintéticos."""
 
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -274,15 +275,114 @@ def test_comparar_repartidor_solo_en_un_lado(tmp_path: Path, capsys: pytest.Capt
     assert "diferencias=1" in capsys.readouterr().out
 
 
-def test_comparar_reporte(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def _reporte_api(tmp_path: Path, *, entregas: int = 9, vencidos: int = 2, tarde: int = 1) -> Path:
+    """JSON con la forma real de GET /api/v1/cierres/imile/{periodo}, armado con el modelo de la API."""
+    from app.modules.conectores.imile.cierre_mes import corte_del_periodo
+    from app.modules.conectores.imile.esquemas_cierre import (
+        AvisoCierreImile,
+        EntregasMesImile,
+        FilaCorteImile,
+        ReporteCierreImileOut,
+        ReporteImile,
+    )
+    from app.modules.envios.esquemas_seguimiento import MultaOut
+
+    corte = corte_del_periodo("2026-11")
+    fila = FilaCorteImile(
+        guia="G1",
+        guia_lucg="LUCG000000001",
+        municipio_codigo=None,
+        llegada=corte,
+        fecha_limite=corte,
+        entregado_en=None,
+        retraso_dias=1,
+        multa_estado="POR_CONFIRMAR",
+        multa_monto=None,
+    )
+    salida = ReporteCierreImileOut(
+        periodo="2026-11",
+        cuenta_id=uuid.uuid4(),
+        estado="BORRADOR",
+        mes_terminado=True,
+        corte=corte,
+        huella=None,
+        congelado_en=None,
+        cerrado_por=None,
+        reporte=ReporteImile(
+            periodo="2026-11",
+            corte=corte,
+            entregas=EntregasMesImile(total=entregas, por_municipio=[], por_repartidor=[]),
+            pendientes_al_corte=3,
+            vencidos=[fila] * vencidos,
+            tarde=[fila] * tarde,
+            multa=MultaOut(estado="POR_CONFIRMAR", tipo=None, total=None, leyenda="por confirmar: gerencia"),
+            aviso=AvisoCierreImile(
+                calculado_en=corte, ultima_entrega_importada=None, ultima_importacion_entregas=None
+            ),
+        ),
+    )
+    ruta = tmp_path / "priv" / "rep.json"
+    ruta.parent.mkdir(exist_ok=True)
+    ruta.write_text(salida.model_dump_json(), encoding="utf-8")
+    return ruta
+
+
+def _con_periodo(ruta: str, periodo: str) -> str:
+    datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
+    Path(ruta).write_text(json.dumps({**datos, "periodo": periodo}), encoding="utf-8")
+    return ruta
+
+
+def test_comparar_reporte_con_la_forma_real(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rec = _con_periodo(_recuento(tmp_path), "2026-11")
+    assert rc.main(["comparar", "--reconteo", rec, "--reporte-api", str(_reporte_api(tmp_path))]) == 0
+    assert "diferencias=0" in capsys.readouterr().out
+    # El reporte interno congelado (`reporte`) también sirve.
+    interno = tmp_path / "priv" / "interno.json"
+    interno.write_text(
+        json.dumps(json.loads(_reporte_api(tmp_path).read_text(encoding="utf-8"))["reporte"]),
+        encoding="utf-8",
+    )
+    assert rc.main(["comparar", "--reconteo", rec, "--reporte-api", str(interno)]) == 0
+    capsys.readouterr()
+
+    rep = _reporte_api(tmp_path, entregas=8, vencidos=3)
+    assert rc.main(["comparar", "--reconteo", rec, "--reporte-api", str(rep)]) == 1
+    out = capsys.readouterr().out
+    assert "diferencias=2" in out
+    assert "campo=entregas conteo=1" in out and "campo=vencidos conteo=1" in out
+
+
+def test_comparar_reporte_sin_las_claves_falla_fuerte(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """La forma vieja, un JSON ajeno o uno parcial no comparan «nada» (o una parte) con diferencias=0."""
     rep = tmp_path / "priv" / "rep.json"
     rep.parent.mkdir(exist_ok=True)
-    rep.write_text(json.dumps({"entregas": 9, "vencidos": 2, "tarde": 1, "pendientes": 3}), encoding="utf-8")
-    assert rc.main(["comparar", "--reconteo", _recuento(tmp_path), "--reporte-api", str(rep)]) == 0
-    assert "diferencias=0" in capsys.readouterr().out
-    rep.write_text(json.dumps({"entregas": 8, "vencidos": 2}), encoding="utf-8")
-    assert rc.main(["comparar", "--reconteo", _recuento(tmp_path), "--reporte-api", str(rep)]) == 1
-    assert "diferencias=1" in capsys.readouterr().out
+    for datos in (
+        {"entregas": 9, "vencidos": 2, "tarde": 1, "pendientes": 3},  # forma vieja: enteros en la raíz
+        {"reporte": {"otra": 1}},
+        {"reporte": {"entregas": {"total": 9}, "vencidos": [], "tarde": []}},  # parcial
+    ):
+        rep.write_text(json.dumps(datos), encoding="utf-8")
+        assert rc.main(["comparar", "--reconteo", _recuento(tmp_path), "--reporte-api", str(rep)]) == 1
+        captura = capsys.readouterr()
+        assert "diferencias=" not in captura.out
+        assert "pendientes_al_corte" in captura.err
+
+
+def test_comparar_reporte_de_otro_periodo_falla(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rec = _con_periodo(_recuento(tmp_path), "2026-10")
+    assert rc.main(["comparar", "--reconteo", rec, "--reporte-api", str(_reporte_api(tmp_path))]) == 1
+    assert "diferencias=" not in capsys.readouterr().out
+
+
+def test_comparar_liquidacion_sin_la_forma_falla(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    liq = tmp_path / "priv" / "liq.json"
+    liq.parent.mkdir(exist_ok=True)
+    liq.write_text(json.dumps({"periodo": "2026-11"}), encoding="utf-8")
+    assert rc.main(["comparar", "--reconteo", _recuento(tmp_path), "--liquidacion-api", str(liq)]) == 1
+    assert "diferencias=" not in capsys.readouterr().out
 
 
 def test_comparar_rutas_dentro_del_repo(tmp_path: Path) -> None:

@@ -9,16 +9,16 @@ Ninguna regla aquí: `cierre_mes` verifica, calcula, congela y audita. El router
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from app.core.db import SesionDep
-from app.modules.conectores.imile import cierre_mes
+from app.modules.conectores.imile import cierre_mes, exportacion_cierre
 from app.modules.conectores.imile.esquemas_cierre import (
     CierreMesOut,
     ReporteCierreImileOut,
     VerificacionCierreOut,
 )
-from app.modules.liquidacion.router import Periodo, PrincipalDep, _coordinador
+from app.modules.liquidacion.router import Periodo, PrincipalDep, _coordinador, _descarga
 
 router = APIRouter(prefix="/cierres/imile", tags=["cierres"], dependencies=[Depends(_coordinador)])
 
@@ -35,6 +35,21 @@ def _ahora() -> datetime:
 def verificacion(periodo: Periodo, s: SesionDep) -> VerificacionCierreOut:
     """Verificación previa: los mismos ítems con los que el POST decide el 409, para todas las cuentas."""
     return cierre_mes.verificar(s, periodo, ahora=_ahora())
+
+
+@router.get(
+    "/{periodo}/reporte.xlsx",
+    response_class=Response,
+    responses={200: {"content": {exportacion_cierre.MIME_XLSX: {}}}},
+)
+def reporte_xlsx(periodo: Periodo, cuenta_id: uuid.UUID, s: SesionDep) -> Response:
+    """El reporte de la cuenta en .xlsx, desde lo mismo que GET /{periodo}; «-borrador» si sigue abierto."""
+    ahora = _ahora()
+    r = cierre_mes.obtener_reporte(s, periodo, cuenta_id, ahora=ahora)
+    datos = exportacion_cierre.libro_reporte(r, generado_en=ahora)
+    return _descarga(
+        datos, exportacion_cierre.MIME_XLSX, exportacion_cierre.nombre_archivo(periodo, r.estado)
+    )
 
 
 @router.get("/{periodo}", response_model=ReporteCierreImileOut)

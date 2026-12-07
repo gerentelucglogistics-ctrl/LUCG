@@ -338,6 +338,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cierres/imile/{periodo}/verificacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verificacion
+         * @description Verificación previa: los mismos ítems con los que el POST decide el 409, para todas las cuentas.
+         */
+        get: operations["verificacion_api_v1_cierres_imile__periodo__verificacion_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cierres/imile/{periodo}/reporte.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reporte Xlsx
+         * @description El reporte de la cuenta en .xlsx, desde lo mismo que GET /{periodo}; «-borrador» si sigue abierto.
+         */
+        get: operations["reporte_xlsx_api_v1_cierres_imile__periodo__reporte_xlsx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cierres/imile/{periodo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reporte
+         * @description Reporte IMILE de la cuenta: BORRADOR al corte si el periodo está abierto; CERRADO desde lo congelado
+         *     (huella verificada), nunca recalculado.
+         */
+        get: operations["reporte_api_v1_cierres_imile__periodo__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cierres/imile/{periodo}/cerrar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cerrar
+         * @description Cierra el mes para todas las cuentas: congela la liquidación y el reporte IMILE de cada cuenta.
+         *
+         *     409 CIERRE_BLOQUEADO (con `extra.bloqueos`) si la verificación previa tiene un bloqueo; cerrar de nuevo
+         *     devuelve lo congelado.
+         */
+        post: operations["cerrar_api_v1_cierres_imile__periodo__cerrar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/equivalencias": {
         parameters: {
             query?: never;
@@ -601,6 +685,10 @@ export interface paths {
         /**
          * Cerrar Periodo
          * @description Congela el periodo con totales y huella; cerrar de nuevo devuelve lo congelado.
+         *
+         *     Delega en el cierre conjunto `cierre_mes.cerrar_mes` (ADR-018): ninguna vía cierra sin la verificación
+         *     previa (409 CIERRE_BLOQUEADO), sin el actor validado ni sin congelar el reporte IMILE de cada cuenta. La
+         *     respuesta conserva el contrato de 1.4 (`PeriodoOut`).
          */
         post: operations["cerrar_periodo_api_v1_liquidacion_periodos__periodo__cerrar_post"];
         delete?: never;
@@ -687,6 +775,23 @@ export interface components {
          * @enum {string}
          */
         ActorTipo: "USUARIO" | "CONECTOR" | "SISTEMA";
+        /**
+         * AvisoCierreImile
+         * @description D-01 de 1.3 con `calculado_en` = corte; `congelado_en` solo en lo congelado (fuera de la huella).
+         */
+        AvisoCierreImile: {
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+            /** Ultima Entrega Importada */
+            ultima_entrega_importada: string | null;
+            /** Ultima Importacion Entregas */
+            ultima_importacion_entregas: string | null;
+            /** Congelado En */
+            congelado_en?: string | null;
+        };
         /** Body_importar_imile_api_v1_importaciones_imile_post */
         Body_importar_imile_api_v1_importaciones_imile_post: {
             /** Archivo */
@@ -802,6 +907,27 @@ export interface components {
             /** Categoria */
             categoria: string;
         };
+        /**
+         * CierreMesOut
+         * @description El periodo de liquidación cerrado y la huella del reporte IMILE de cada cuenta del cierre.
+         */
+        CierreMesOut: {
+            /** Periodo */
+            periodo: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "CERRADO";
+            /** Cerrado En */
+            cerrado_en: string | null;
+            /** Cerrado Por */
+            cerrado_por: string | null;
+            /** Huella */
+            huella: string | null;
+            /** Reportes */
+            reportes: components["schemas"]["HuellaReporteImile"][];
+        };
         /** ConfirmarEquivalenciaIn */
         ConfirmarEquivalenciaIn: {
             /**
@@ -895,6 +1021,46 @@ export interface components {
              * @default por aprobar: gerencia
              */
             leyenda: string;
+        };
+        /**
+         * EntregasMesImile
+         * @description Una entrega por envío (la última sin conflicto) cuya fecha de Bogotá cae en el periodo.
+         */
+        EntregasMesImile: {
+            /** Total */
+            total: number;
+            /** Por Municipio */
+            por_municipio: components["schemas"]["EntregasMunicipioImile"][];
+            /** Por Repartidor */
+            por_repartidor: components["schemas"]["EntregasRepartidorImile"][];
+        };
+        /** EntregasMunicipioImile */
+        EntregasMunicipioImile: {
+            /** Municipio Codigo */
+            municipio_codigo: string | null;
+            /** Entregas */
+            entregas: number;
+        };
+        /**
+         * EntregasRepartidorImile
+         * @description LIQUIDABLE: un repartidor de LUCG con sus DA.
+         *
+         *     NO_LIQUIDABLE y PENDIENTE agrupan sus DA, sin repartidor.
+         */
+        EntregasRepartidorImile: {
+            /** Repartidor Id */
+            repartidor_id: string | null;
+            /** Nombre */
+            nombre: string | null;
+            /**
+             * Clase
+             * @enum {string}
+             */
+            clase: "LIQUIDABLE" | "NO_LIQUIDABLE" | "PENDIENTE";
+            /** Das */
+            das: string[];
+            /** Entregas */
+            entregas: number;
         };
         /**
          * EnvioOut
@@ -1037,6 +1203,36 @@ export interface components {
             corrige_evento_id: string | null;
         };
         /**
+         * FilaCorteImile
+         * @description Un vencido al corte (retraso hasta el corte) o un entregado tarde del mes (hasta la entrega).
+         */
+        FilaCorteImile: {
+            /** Guia */
+            guia: string | null;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /** Municipio Codigo */
+            municipio_codigo: string | null;
+            /** Llegada */
+            llegada: string | null;
+            /**
+             * Fecha Limite
+             * Format: date-time
+             */
+            fecha_limite: string;
+            /** Entregado En */
+            entregado_en: string | null;
+            /** Retraso Dias */
+            retraso_dias: number;
+            /**
+             * Multa Estado
+             * @enum {string}
+             */
+            multa_estado: "CALCULADA" | "POR_CONFIRMAR";
+            /** Multa Monto */
+            multa_monto: string | null;
+        };
+        /**
          * FilaImportacionOut
          * @description Resultado de una fila. `motivo` y `diferencias` nunca llevan valores de celdas.
          */
@@ -1161,6 +1357,36 @@ export interface components {
              */
             calculado_en: string;
         };
+        /** HuellaReporteImile */
+        HuellaReporteImile: {
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Huella */
+            huella: string;
+        };
+        /**
+         * ImportacionEnCursoOut
+         * @description Importación PENDIENTE o PROCESANDO; si está atascada, se sube otra vez el mismo archivo (Pitfall 5).
+         */
+        ImportacionEnCursoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Tipo */
+            tipo: string;
+            /** Estado */
+            estado: string;
+            /**
+             * Creado En
+             * Format: date-time
+             */
+            creado_en: string;
+        };
         /** ImportacionOut */
         ImportacionOut: {
             /**
@@ -1247,6 +1473,30 @@ export interface components {
             motivo?: string | null;
             /** Hora Servidor */
             hora_servidor?: string | null;
+        };
+        /**
+         * ItemVerificacionOut
+         * @description Un ítem de la verificación previa (D-09). Con `cuenta_id` es de esa cuenta; sin él, del periodo.
+         *
+         *     `bloquea`: si no se cumple, el cierre responde 409 CIERRE_BLOQUEADO (o el error propio de 1.4 para
+         *     MES_NO_TERMINADO y PERIODO_ANTERIOR_ABIERTO); los demás solo avisan.
+         */
+        ItemVerificacionOut: {
+            /**
+             * Codigo
+             * @enum {string}
+             */
+            codigo: "IMPORTACIONES_EN_CURSO" | "DAS_PENDIENTES" | "MES_NO_TERMINADO" | "PERIODO_ANTERIOR_ABIERTO" | "ENTREGAS_SIN_TARIFA" | "REPARTIDORES_SIN_DOCUMENTO" | "MULTA_POR_CONFIRMAR" | "ENTREGAS_SIN_DA";
+            /** Cumplido */
+            cumplido: boolean;
+            /** Bloquea */
+            bloquea: boolean;
+            /** Conteo */
+            conteo: number;
+            /** Cuenta Id */
+            cuenta_id?: string | null;
+            /** Detalle */
+            detalle?: components["schemas"]["ImportacionEnCursoOut"][] | null;
         };
         /** JobOut */
         JobOut: {
@@ -1580,6 +1830,58 @@ export interface components {
             sin_documento: boolean;
         };
         /**
+         * ReporteCierreImileOut
+         * @description BORRADOR: calculado al corte (o a `ahora` si el mes no terminó, `mes_terminado` false), sin huella.
+         *     CERRADO: el JSON congelado tal cual, con su huella verificada al leer.
+         */
+        ReporteCierreImileOut: {
+            /** Periodo */
+            periodo: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "BORRADOR" | "CERRADO";
+            /** Mes Terminado */
+            mes_terminado: boolean;
+            /**
+             * Corte
+             * Format: date-time
+             */
+            corte: string;
+            /** Huella */
+            huella: string | null;
+            /** Congelado En */
+            congelado_en: string | null;
+            /** Cerrado Por */
+            cerrado_por: string | null;
+            reporte: components["schemas"]["ReporteImile"];
+        };
+        /** ReporteImile */
+        ReporteImile: {
+            /** Periodo */
+            periodo: string;
+            /**
+             * Corte
+             * Format: date-time
+             */
+            corte: string;
+            entregas: components["schemas"]["EntregasMesImile"];
+            /** Pendientes Al Corte */
+            pendientes_al_corte: number;
+            /** Vencidos */
+            vencidos: components["schemas"]["FilaCorteImile"][];
+            /** Tarde */
+            tarde: components["schemas"]["FilaCorteImile"][];
+            multa: components["schemas"]["MultaOut"];
+            aviso: components["schemas"]["AvisoCierreImile"];
+        };
+        /**
          * ReporteImportacionOut
          * @description Importación con una página de filas; `siguiente_fila` es el `desde_fila` de la página siguiente.
          */
@@ -1904,6 +2206,25 @@ export interface components {
             readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
             /** Grupo Nombre */
             readonly grupo_nombre: string;
+        };
+        /**
+         * VerificacionCierreOut
+         * @description Verificación previa del cierre del periodo, para todas las cuentas del cierre (Pitfall 3).
+         *
+         *     Un periodo CERRADO no tiene ítems y no se puede cerrar de nuevo.
+         */
+        VerificacionCierreOut: {
+            /** Periodo */
+            periodo: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "CERRADO";
+            /** Puede Cerrar */
+            puede_cerrar: boolean;
+            /** Items */
+            items: components["schemas"]["ItemVerificacionOut"][];
         };
         /** YoOut */
         YoOut: {
@@ -2496,6 +2817,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaginaHallazgosOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verificacion_api_v1_cierres_imile__periodo__verificacion_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificacionCierreOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reporte_xlsx_api_v1_cierres_imile__periodo__reporte_xlsx_get: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reporte_api_v1_cierres_imile__periodo__get: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteCierreImileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cerrar_api_v1_cierres_imile__periodo__cerrar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CierreMesOut"];
                 };
             };
             /** @description Validation Error */

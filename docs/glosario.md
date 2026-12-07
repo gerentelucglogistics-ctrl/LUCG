@@ -28,6 +28,9 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Sin tarifa**: entrega de un repartidor confirmado sin tarifa vigente en su fecha; no genera cargo hasta que se cargue la tarifa.
 - **Cargo de reverso**: cargo de signo contrario que anula otro, registrado como CORRECCION con motivo; el original no se edita.
 - **Periodo de liquidación**: mes calendario de Bogotá según la fecha de la entrega; se cierra de forma explícita y queda congelado.
+- **Corte**: último instante del mes en Bogotá; los pendientes, vencidos y la multa del reporte de cierre IMILE se miden a esa hora, así da lo mismo cerrar el día 2 o el día 5 (ADR-018).
+- **Reporte de cierre IMILE**: reporte del mes por cuenta (entregas por municipio y repartidor, pendientes, vencidos y entregados tarde al corte, multa estimada) que se congela con huella en la misma transacción que cierra el periodo de liquidación; cerrado, nunca se recalcula (ADR-018).
+- **Verificación previa**: ítems que la API revisa en todas las cuentas antes de cerrar el mes; bloquean las importaciones sin terminar y los DA con entregas sin confirmar, y solo avisan las entregas sin tarifa o sin DA, los repartidores sin documento y la multa por confirmar.
 - **De periodo anterior**: cargo cuya entrega es de un periodo ya cerrado y que se liquida en el primer periodo abierto con su fecha real.
 
 ## Estados operativos del envío (lista cerrada)

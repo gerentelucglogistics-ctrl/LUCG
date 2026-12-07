@@ -6,6 +6,7 @@ despeja primero los bloqueos de todas las cuentas visibles (`despejar_bloqueos_c
 bloqueo que quiere probar. El actor sale del `sub` del token y se valida contra `app.usuarios`.
 """
 
+import io
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
@@ -263,6 +265,7 @@ _ID = "00000000-0000-4000-8000-000000000001"
 _RUTAS: list[tuple[str, str]] = [
     ("get", f"{CIERRES}/2026-10/verificacion"),
     ("get", f"{CIERRES}/2026-10?cuenta_id={_ID}"),
+    ("get", f"{CIERRES}/2026-10/reporte.xlsx?cuenta_id={_ID}"),
     ("post", f"{CIERRES}/2026-10/cerrar"),
 ]
 
@@ -415,3 +418,45 @@ def test_reporte_periodo_invalido_422(
 
 def test_ahora_es_utc() -> None:
     assert router_cierre._ahora().tzinfo is not None
+
+
+# --- .xlsx (Task 3) -------------------------------------------------------------------------------------
+
+
+def _resumen_xlsx(contenido: bytes) -> dict[str, Any]:
+    return {f[0]: f[1] for f in load_workbook(io.BytesIO(contenido))["resumen"].iter_rows(values_only=True)}
+
+
+def test_xlsx_borrador_y_cerrado(
+    api: TestClient, coordinador: dict[str, str], sesion_lucg: Session, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    despejar_bloqueos_cierre(s)
+    url = f"{CIERRES}/2026-10/reporte.xlsx?cuenta_id={cuenta}"
+    r = api.get(url, headers=coordinador)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-disposition"] == 'attachment; filename="cierre-imile-2026-10-borrador.xlsx"'
+    assert r.headers["content-type"].startswith("application/vnd.openxmlformats")
+    borrador = _resumen_xlsx(r.content)
+    assert (borrador["estado"], borrador["huella"]) == ("BORRADOR", None)
+
+    cerrado = api.post(f"{CIERRES}/2026-10/cerrar", headers=coordinador).json()
+    (mio,) = [x for x in cerrado["reportes"] if x["cuenta_id"] == str(cuenta)]
+    r = api.get(url, headers=coordinador)
+    assert r.headers["content-disposition"] == 'attachment; filename="cierre-imile-2026-10.xlsx"'
+    resumen = _resumen_xlsx(r.content)
+    assert (resumen["estado"], resumen["huella"]) == ("CERRADO", mio["huella"])
+    assert resumen["entregas del mes"] == borrador["entregas del mes"] > 0
+
+
+def test_verificacion_con_multa_mal_formada_da_409_sin_valores(
+    sesion_lucg: Session, cuenta: uuid.UUID
+) -> None:
+    from app.modules.envios.errores import ReglasContratoInvalidas
+    from tests.fabricas import fusionar_reglas
+
+    s = sesion_lucg
+    fusionar_reglas(s, cuenta, {"multa": {"tipo": "FIJO_POR_DIA", "valor": "mil"}})
+    with pytest.raises(ReglasContratoInvalidas) as e:  # contrato vigente en la fecha del corte de noviembre
+        cierre_mes.verificar(s, "2026-11", ahora=AHORA_DIC)
+    assert "mil" not in e.value.detalle

@@ -275,15 +275,45 @@ def _conteo(d: dict[str, Any], clave: str, campo: str) -> int:
     return int(valor) if valor is not None else 0
 
 
+def _conteos_reporte(datos: dict[str, Any]) -> dict[str, int]:
+    """Conteos del reporte de cierre de la API: `ReporteCierreImileOut` (GET /cierres/imile/{periodo}) o
+    su `reporte` interno (`ReporteImile`, el JSON congelado).
+
+    Forma real (plan 05): `reporte.entregas.total`, `reporte.pendientes_al_corte` y las listas
+    `reporte.vencidos` y `reporte.tarde`. Falla cerrado si falta alguna: comparar solo una parte (o nada)
+    no puede dar diferencias=0.
+    """
+    reporte = datos.get("reporte", datos)
+    if not isinstance(reporte, dict):
+        raise Fallo("el JSON del reporte no tiene la forma de ReporteCierreImileOut")
+    conteos: dict[str, int] = {}
+    entregas = reporte.get("entregas")
+    if isinstance(entregas, dict) and "total" in entregas:
+        conteos["entregas"] = int(entregas["total"])
+    for campo in ("vencidos", "tarde"):
+        if isinstance(reporte.get(campo), list):
+            conteos[campo] = len(reporte[campo])
+    if "pendientes_al_corte" in reporte:
+        conteos["pendientes_al_corte"] = int(reporte["pendientes_al_corte"])
+    faltan = [c for c in ("entregas", "vencidos", "tarde", "pendientes_al_corte") if c not in conteos]
+    if faltan:
+        raise Fallo(
+            f"el JSON del reporte no trae {', '.join(faltan)}:"
+            " se espera la respuesta de GET /api/v1/cierres/imile/{periodo}"
+        )
+    return conteos
+
+
 def _comparar(args: argparse.Namespace) -> int:
     """Compara el reconteo con los JSON de la API; imprime solo conteos de diferencias.
 
-    Claves leídas (las fija el plan 05 para el reporte; ajustar allí si cambian):
-    - reporte-api (`ReporteCierreImileOut`): `entregas`, `vencidos`, `tarde` y, si las trae, `pendientes`
-      (pendientes al corte). Solo se comparan las claves presentes.
+    Claves leídas:
+    - reporte-api (`ReporteCierreImileOut`, ver `_conteos_reporte`): entregas del mes, vencidos y tarde
+      (largo de las listas) y pendientes al corte. Si el reporte es de otro periodo que el reconteo, falla.
     - liquidacion-api (`ResumenLiquidacionOut`): `por_repartidor[]` con `nombre`, `entregas_liquidadas`,
       `entregas_sin_tarifa`, `entregas_por_generar` y `de_periodo_anterior`; y en global
       `no_liquidables.{das,entregas}` y `pendientes.{das,entregas}`. `no_entregados` no se compara.
+      Sin `por_repartidor` ni esos grupos, falla (no compara nada en silencio).
     Contrato de clases (D-13): el reconteo no conoce tarifas ni cargos, así que sus liquidables por repartidor
     deben igualar entregas_liquidadas + entregas_sin_tarifa + entregas_por_generar (las tres clases de la API
     para una entrega con repartidor confirmado). Un repartidor con de_periodo_anterior > 0 es diferencia: con
@@ -300,17 +330,16 @@ def _comparar(args: argparse.Namespace) -> int:
             diferencias.append((campo, abs(esperado - api)))
 
     if args.reporte_api:
-        reporte = _cargar(args.reporte_api)
-        for campo, clave in (
-            ("entregas", "entregas"),
-            ("vencidos", "vencidos"),
-            ("tarde", "tarde"),
-            ("pendientes", "pendientes_al_corte"),
-        ):
-            if campo in reporte:
-                comparar(campo, int(reconteo.get(clave, 0)), int(reporte[campo]))
+        datos = _cargar(args.reporte_api)
+        periodo = datos.get("periodo", (datos.get("reporte") or {}).get("periodo"))
+        if periodo is not None and reconteo.get("periodo") not in (None, periodo):
+            raise Fallo("el reporte de la API y el reconteo son de periodos distintos")
+        for campo, n in _conteos_reporte(datos).items():
+            comparar(campo, int(reconteo.get(campo, 0)), n)
     if args.liquidacion_api:
         api = _cargar(args.liquidacion_api)
+        if not ({"por_repartidor", "no_liquidables", "pendientes"} & set(api)):
+            raise Fallo("el JSON de liquidación no tiene la forma de ResumenLiquidacionOut")
         mios = {k: v["liquidables"] for k, v in (reconteo.get("por_repartidor") or {}).items()}
         suyos: Counter[str] = Counter()
         for r in api.get("por_repartidor") or []:
