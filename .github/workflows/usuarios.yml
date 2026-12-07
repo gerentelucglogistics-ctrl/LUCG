@@ -1,0 +1,108 @@
+name: Usuarios
+# Provisión de usuarios internos y de la cuenta IMILE antes de 2.1 (D-15, ADR-019). En prod lo dispara jaras97 desde main
+# después de `just promover-prod` y lo aprueba en el entorno prod; el agente nunca lo dispara con entorno=prod (regla 9).
+# Es la única excepción a «un solo job con environment: prod» de deploy-prod.yml (ADR-019).
+# - modo usuario: scripts/provisionar-usuario.sh (invitación o recuperación de Supabase; el trigger 0010 crea app.usuarios).
+# - modo cuenta-imile: scripts/provisionar-cuenta-imile.sh (cuenta ALIADO IMILE y contrato SUBCONTRATISTA, paso 0).
+# Seguridad: las entradas llegan a los scripts solo por env (nunca ${{ }} dentro de run, T-01.5-38); el correo y el operador
+# se enmascaran en el primer paso; cada secreto va solo en el paso que lo usa. Las entradas quedan visibles a quien lee
+# Actions (aceptado en ADR-019). Lo comprueba scripts/tests/usuarios_workflow_check.py.
+on:
+  workflow_dispatch:
+    inputs:
+      entorno:
+        description: dev | prod (prod solo desde main y con la aprobación de jaras97)
+        type: choice
+        options: [dev, prod]
+        default: dev
+      modo:
+        description: usuario (invitar o actualizar un usuario interno) | cuenta-imile (paso 0 del arranque)
+        type: choice
+        options: [usuario, cuenta-imile]
+        default: usuario
+      correo:
+        description: Correo del usuario interno (modo usuario)
+        type: string
+        required: false
+      rol:
+        description: Rol del usuario interno (modo usuario)
+        type: choice
+        options: [coordinador, superadministrador]
+        default: coordinador
+      enlace:
+        description: Mandar el correo para fijar la clave en /clave
+        type: boolean
+        default: true
+      usuario_e2e:
+        description: Solo dev, el usuario e2e (secreto E2E_USER_ADMIN) en vez del correo
+        type: boolean
+        default: false
+      operador_razon_social:
+        description: Razón social del operador habilitado del contrato con IMILE (modo cuenta-imile)
+        type: string
+        required: false
+      operador_nit:
+        description: NIT del operador habilitado, formato 900123456-7 (modo cuenta-imile)
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: usuarios-${{ inputs.entorno }}
+  cancel-in-progress: false
+jobs:
+  provisionar:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.entorno }}
+    steps:
+      - name: Enmascarar
+        env:
+          CORREO: ${{ inputs.correo }}
+          RAZON: ${{ inputs.operador_razon_social }}
+          NIT: ${{ inputs.operador_nit }}
+        run: |
+          [ -z "$CORREO" ] || echo "::add-mask::$CORREO"
+          [ -z "$RAZON" ] || echo "::add-mask::$RAZON"
+          [ -z "$NIT" ] || echo "::add-mask::$NIT"
+      - uses: actions/checkout@v7
+      - name: Validar entradas
+        env:
+          ENTORNO: ${{ inputs.entorno }}
+          MODO: ${{ inputs.modo }}
+          CORREO: ${{ inputs.correo }}
+          USUARIO_E2E: ${{ inputs.usuario_e2e }}
+          RAMA: ${{ github.ref }}
+        run: |
+          fallo() { echo "::error::$1"; exit 1; }
+          if [ "$ENTORNO" = "prod" ] && [ "$RAMA" != "refs/heads/main" ]; then fallo "prod se dispara solo desde main (ADR-019)"; fi
+          if [ "$USUARIO_E2E" = "true" ] && [ "$ENTORNO" != "dev" ]; then fallo "usuario_e2e solo existe en dev"; fi
+          if [ "$MODO" = "usuario" ]; then
+            if [ "$USUARIO_E2E" = "true" ] && [ -n "$CORREO" ]; then fallo "usar correo o usuario_e2e, no los dos"; fi
+            if [ "$USUARIO_E2E" != "true" ] && [ -z "$CORREO" ]; then fallo "modo usuario requiere correo o usuario_e2e"; fi
+            if [ -n "$CORREO" ] && ! [[ "$CORREO" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then fallo "correo no válido"; fi
+          fi
+          echo "entradas válidas (${ENTORNO}, ${MODO})"
+      - name: Provisionar usuario
+        if: inputs.modo == 'usuario'
+        env:
+          ENTORNO: ${{ inputs.entorno }}
+          ROL: ${{ inputs.rol }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          PROVISION_CORREO: ${{ inputs.usuario_e2e && secrets.E2E_USER_ADMIN || inputs.correo }}
+          PROVISION_ENLACE: ${{ inputs.enlace && 'si' || 'no' }}
+          URL_WEB: ${{ inputs.entorno == 'prod' && vars.URL_WEB_PROD || vars.URL_WEB_DEV }}
+        run: URL_CLAVE="${URL_WEB%/}/clave" ./scripts/provisionar-usuario.sh "$ENTORNO" "$ROL"
+      # 3.5.0: primera versión de la CLI con `db query --remote` verificada (la acción de migraciones fija 3.4.0).
+      - uses: supabase/setup-cli@v3
+        if: inputs.modo == 'cuenta-imile'
+        with: { version: 3.5.0 }
+      - name: Provisionar cuenta IMILE
+        if: inputs.modo == 'cuenta-imile'
+        env:
+          ENTORNO: ${{ inputs.entorno }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          OPERADOR_RAZON_SOCIAL: ${{ inputs.operador_razon_social }}
+          OPERADOR_NIT: ${{ inputs.operador_nit }}
+        run: ./scripts/provisionar-cuenta-imile.sh "$ENTORNO"
