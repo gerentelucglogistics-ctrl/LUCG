@@ -229,3 +229,32 @@ export function useImportaciones(
     },
   });
 }
+
+export type ControlCalidad =
+  | "WEB_SIN_APP"
+  | "SIN_COORDENADAS"
+  | "MISMO_PUNTO"
+  | "RAFAGA"
+  | "RECEPTOR_OTROS_SIN_NOMBRE"
+  | "FUERA_HORARIO"
+  | "OFFLINE_TARDIO"
+  | "MUNICIPIO_DISTINTO";
+
+/** Hallazgos de calidad de la cuenta (solo lectura, D-02); los filtros los aplica la API. */
+export function useHallazgos(
+  cuenta: string | undefined,
+  filtros: { control?: ControlCalidad; dia?: string; da?: string; posicion: number },
+) {
+  return useQuery({
+    queryKey: claves.hallazgos(cuenta ?? "", filtros),
+    enabled: cuenta !== undefined,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/calidad/hallazgos", {
+        params: { query: { cuenta_id: cuenta!, ...filtros, limite: LIMITE_PAGINA } },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}

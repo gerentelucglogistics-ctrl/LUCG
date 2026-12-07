@@ -1,5 +1,6 @@
 // Solo presentación (regla 5): traducen códigos que ya vienen de la API. Un código sin texto se muestra tal cual.
-const TEXTO_MARCA: Record<string, string> = {
+/** Los 8 controles de calidad IMILE (códigos estables, regla 8; skill imile-conector). */
+export const TEXTO_CONTROL: Record<string, string> = {
   WEB_SIN_APP: "Entrega desde la web, sin la app",
   SIN_COORDENADAS: "Sin coordenadas",
   MISMO_PUNTO: "Mismo punto de entrega",
@@ -12,7 +13,7 @@ const TEXTO_MARCA: Record<string, string> = {
 
 /** Las marcas transversales («Entrega urgente», «PQR») ya vienen como texto; las de control, como código. */
 export function textoMarca(marca: string): string {
-  return TEXTO_MARCA[marca] ?? marca;
+  return TEXTO_CONTROL[marca] ?? marca;
 }
 
 // Nombres de los tipos de evento (docs/dominio/transiciones.md); los términos son los del glosario.
@@ -91,4 +92,8 @@ export function textoTipoArchivo(tipo: string): string {
 }
 export function textoEstadoImportacion(estado: string): string {
   return TEXTO_ESTADO_IMPORTACION[estado] ?? estado;
+}
+
+export function textoControl(control: string): string {
+  return TEXTO_CONTROL[control] ?? control;
 }
