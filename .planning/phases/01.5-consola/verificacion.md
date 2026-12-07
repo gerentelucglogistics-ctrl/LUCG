@@ -209,10 +209,27 @@ Los hace jaras97; ninguno bloquea el cierre de la fase en dev (resolución 2):
 - Secretos `SUPABASE_SECRET_KEY` y `SUPABASE_ACCESS_TOKEN` (y la variable `SUPABASE_PROJECT_REF`) en el entorno `prod` de
   GitHub; el agente no puede leerlos (A2).
 - Runbook `docs/runbooks/arranque-prod.md` desde el paso 0.
+- VERCEL_BYPASS_WEB: rotar al cierre del proyecto (C-1 de 00.1-SECURITY.md más la exposición del plan 16).
 
 ## Después de aprobar prod (jaras97)
 
-Se completa en la Task 3 del plan 16.
+D-16, pasos 0 y 1 del runbook `docs/runbooks/arranque-prod.md`, en este orden. El agente no aprueba el entorno prod ni
+dispara `usuarios.yml` contra prod.
+
+1. Aprobar el despliegue en el entorno `prod` (corrida de `deploy-prod.yml` de la promoción, enlace en «Promoción»).
+2. Requisitos humanos de Auth de prod (resolución 2): SMTP propio con el dominio de LUCG; `<web prod>/clave` (variable
+   `URL_WEB_PROD`) en Redirect URLs; `SUPABASE_SECRET_KEY` y `SUPABASE_ACCESS_TOKEN` (y `SUPABASE_PROJECT_REF`) en el
+   entorno `prod` de GitHub.
+3. Actions → Usuarios → Run workflow en `main`, entorno `prod`, modo `cuenta-imile`, con la razón social y el NIT del
+   operador habilitado del contrato con IMILE (paso 0); aprobar el entorno. Esperado: «cuenta IMILE: creada|ya existía;
+   contrato: creado|ya vigente».
+4. Modo `usuario` en prod (paso 1): jaras97 como `superadministrador` primero; luego uno o dos coordinadores de LUCG con rol
+   `coordinador`, una corrida por persona, cada uno con su correo como entrada y `enlace` activado.
+5. Cada usuario abre el correo y fija su clave en `/clave`; después entra por `/login`.
+
+### Promoción
+
+Se completa al correr `just promover-prod "Fase 1.5: Consola"`.
 
 ## Supuestos (RESEARCH)
 
