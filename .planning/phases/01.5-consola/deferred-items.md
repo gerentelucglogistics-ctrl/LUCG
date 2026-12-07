@@ -50,3 +50,13 @@
 - **«Cerrar mes» se pintaba antes de cargar la verificación — resuelto en el ciclo 3:** `CierreMes.tsx` solo pinta el
   botón cuando ya llegó la verificación y el periodo no está cerrado (revisión /simplify del fix de la prueba). Antes hizo
   carrera en `consola-imile.spec.ts:137` (e2e-dev 47923417050); la prueba además decide por `estado` de la verificación.
+
+## Del plan 16 (promoción)
+
+- **Vista previa del sitio ignorada por Vercel en la promoción (fase nueva):** en el PR #53 (dev → main) el check
+  `visual-sitio` detectó cambios del sitio en el diff completo, pero Vercel ignoró la build del sitio para `0f8b859`
+  (paso de build ignorado, despliegue CANCELED); la espera y el respaldo A10 fallaron. Se salió creando a mano, por la
+  API de Vercel y solo para ese sha, una vista previa sin el paso de ignorar (`dpl_Bpu1Wa7tt81wiB3JQwyNQy65MTJC`) y
+  volviendo a correr el job. Arreglo de fondo: backlog de STATE «respaldo de preview por rama en CI» (Vercel omite commits
+  que no tocan sus proyectos); que `visual-sitio` compare contra el despliegue de la rama cuando el sha no tiene build, o
+  que el detector mire solo el diff del último commit que Vercel construyó.

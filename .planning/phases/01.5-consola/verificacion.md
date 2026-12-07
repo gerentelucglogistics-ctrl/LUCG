@@ -229,7 +229,35 @@ dispara `usuarios.yml` contra prod.
 
 ### Promoción
 
-Se completa al correr `just promover-prod "Fase 1.5: Consola"`.
+| Evidencia | Valor |
+|---|---|
+| PR dev → main | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/53 («Fase 1.5: Consola»), abierto por `lucglogisticsbot` con `scripts/promover-prod.sh` |
+| Fusionado por | `lucglogisticsbot` con `scripts/promover-prod.sh` (merge commit), 2026-12-07T23:47:04Z |
+| Merge en `main` | `3428fcfb2c15c2953d37c3063023bb1f76d495f5` |
+| `deploy-prod.yml` | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47947681506, estado `waiting` |
+| Aprobación (jaras97) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47947681506 → Review deployments → prod → Approve and deploy |
+| Comentario con los pasos 1-5 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/53#issuecomment-7499873942 |
+
+El agente no aprobó el entorno prod ni disparó nada contra prod. El PR lleva también 1.4 y 01.4.1 (1.2 y 1.3 ya estaban en
+`main` por el PR #42).
+
+**visual-sitio en el PR #53:** Vercel ignoró la vista previa del sitio para `0f8b859` (el paso de build ignorado la dejó
+CANCELED) y el check falló por tiempo y en el respaldo A10. La sesión principal creó por la API de Vercel una vista previa
+(no producción) para ese mismo sha, solo en ese despliegue y sin cambiar la configuración del proyecto
+(`dpl_Bpu1Wa7tt81wiB3JQwyNQy65MTJC`, READY), y volvió a correr solo el job fallado de la corrida 47941910698: en verde.
+Arreglo de fondo: backlog «respaldo de preview por rama en CI» (fase nueva; ver `deferred-items.md`).
+
+## Ciclos 2 a 4 (cierre en dev)
+
+| Ciclo | PR | Merge | Despliegue a dev | Resultado |
+|---|---|---|---|---|
+| 2 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/51 | `2cf91d7` | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47923417050 | e2e-dev falló 3/3 en `consola-imile.spec.ts:137` (carrera de «Cerrar mes») |
+| 3 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/52 | `ded4bc7` | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47932644081 | todo en success; e2e-dev 133 passed, 2 skipped. El check `web` del PR #53 falló después por un mock del tablero |
+| 4 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/54 | `0f8b859` | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47941895314 | todo en success; e2e-dev 133 passed, 2 skipped (`login.spec.ts`, solo local, y `consola-imile.spec.ts:167`, sin DA pendientes en dev) |
+
+Correcciones: `8f6bb79` y `204c3fc` (el botón «Cerrar mes» solo aparece con la verificación de la API; prueba unitaria
+que fallaba antes), `d640758` y `af344d6` (el mock de «contrato no vigente» reusa `responder` para todas las rutas).
+/simplify y /code-review de las cuatro: [sesión principal].
 
 ## Supuestos (RESEARCH)
 
