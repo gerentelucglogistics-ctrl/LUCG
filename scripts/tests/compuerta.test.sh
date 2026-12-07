@@ -11,6 +11,11 @@ trap 'rm -rf "$TMP"' EXIT
 fallos=0
 falla() { echo "FALLO: $1" >&2; fallos=$((fallos + 1)); }
 
+# Hermética: los secretos del entorno de quien corre (p. ej. E2E_PASS_ADMIN de `just sembrar-local`) no entran a los casos.
+for nombre in $(compgen -e); do
+  case "$nombre" in E2E_USER_*|E2E_PASS_*|E2E_TOKEN_*|VERCEL_BYPASS_*) unset "$nombre" ;; esac
+done
+
 # Secreto falso con caracteres especiales (&, /, +, espacio, comillas dobles). Nunca es real.
 export E2E_PASS_PRUEBA="s3cr&t/x+y z\"$(date +%s)$RANDOM"
 export E2E_PASS_PRUEBA
