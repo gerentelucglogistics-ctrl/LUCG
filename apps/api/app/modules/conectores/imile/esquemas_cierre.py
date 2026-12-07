@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, EstadoMulta, MultaOut
-from app.modules.liquidacion.esquemas import PeriodoOut
+from app.modules.liquidacion.esquemas import EstadoPeriodo, PeriodoOut
 
 ClaseRepartidorImile = Literal["LIQUIDABLE", "NO_LIQUIDABLE", "PENDIENTE"]
 EstadoReporteImile = Literal["BORRADOR", "CERRADO"]
@@ -86,6 +86,54 @@ class CierreMesOut(PeriodoOut):
     """El periodo de liquidación cerrado y la huella del reporte IMILE de cada cuenta del cierre."""
 
     reportes: list[HuellaReporteImile]
+
+
+CodigoVerificacion = Literal[
+    "IMPORTACIONES_EN_CURSO",
+    "DAS_PENDIENTES",
+    "MES_NO_TERMINADO",
+    "PERIODO_ANTERIOR_ABIERTO",
+    "ENTREGAS_SIN_TARIFA",
+    "REPARTIDORES_SIN_DOCUMENTO",
+    "MULTA_POR_CONFIRMAR",
+    "ENTREGAS_SIN_DA",
+]
+
+
+class ImportacionEnCursoOut(BaseModel):
+    """Importación PENDIENTE o PROCESANDO; si está atascada, se sube otra vez el mismo archivo (Pitfall 5)."""
+
+    id: uuid.UUID
+    tipo: str
+    estado: str
+    creado_en: HoraUTC
+
+
+class ItemVerificacionOut(BaseModel):
+    """Un ítem de la verificación previa (D-09). Con `cuenta_id` es de esa cuenta; sin él, del periodo.
+
+    `bloquea`: si no se cumple, el cierre responde 409 CIERRE_BLOQUEADO (o el error propio de 1.4 para
+    MES_NO_TERMINADO y PERIODO_ANTERIOR_ABIERTO); los demás solo avisan.
+    """
+
+    codigo: CodigoVerificacion
+    cumplido: bool
+    bloquea: bool
+    conteo: int
+    cuenta_id: uuid.UUID | None = None
+    detalle: list[ImportacionEnCursoOut] | None = None
+
+
+class VerificacionCierreOut(BaseModel):
+    """Verificación previa del cierre del periodo, para todas las cuentas del cierre (Pitfall 3).
+
+    Un periodo CERRADO no tiene ítems y no se puede cerrar de nuevo.
+    """
+
+    periodo: str
+    estado: EstadoPeriodo
+    puede_cerrar: bool
+    items: list[ItemVerificacionOut]
 
 
 class ReporteCierreImileOut(BaseModel):

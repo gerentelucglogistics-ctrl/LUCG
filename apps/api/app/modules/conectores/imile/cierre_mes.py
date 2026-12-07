@@ -2,9 +2,15 @@
 transacción (fase 1.5; D-06..D-10, ADR-018).
 
 - `cerrar_mes` es la única vía de cierre (CLI de 1.4, HTTP de 1.4 y HTTP de 1.5): toma el bloqueo exclusivo
-  `liquidacion:periodos` (el mismo de `periodos.cerrar_periodo`, reentrante en la transacción), calcula los
-  reportes, cierra el periodo con `totales.reportes_imile = {cuenta_id: huella}` en el mismo UPDATE e
-  inserta un reporte por cuenta. Si el insert falla, el rollback deja el periodo ABIERTO (T-01.5-09).
+  `liquidacion:periodos` (el mismo de `periodos.cerrar_periodo`, reentrante en la transacción), valida el
+  actor contra `app.usuarios` (R14), evalúa la verificación previa de D-09 para TODAS las cuentas del cierre
+  bajo el candado (Pitfall 3; 409 CIERRE_BLOQUEADO), calcula los reportes, cierra el periodo con
+  `totales.reportes_imile = {cuenta_id: huella}` en el mismo UPDATE, inserta un reporte por cuenta y audita
+  `MES_IMILE_CERRADO`. Si el insert falla, el rollback deja el periodo ABIERTO (T-01.5-09).
+- `verificar` es la misma función que decide el 409 y la que sirve la verificación previa por HTTP: bloquean
+  las importaciones en curso y los DA con entregas del periodo sin confirmar (`das > 0`, Pitfall 4), además
+  del mes sin terminar y del periodo anterior abierto de 1.4; solo avisan las entregas sin tarifa, los
+  repartidores sin documento, la multa por confirmar y las entregas sin DA.
 - Cerrar de nuevo devuelve lo congelado sin recalcular: un periodo cerrado no se reabre y su reporte no se
   sobrescribe (P-01.5-03, T-01.5-08). `obtener_reporte` lee un periodo CERRADO de lo congelado y verifica su
   huella contra la fila y contra `totales.reportes_imile`; si no cuadra, Sentry sin valores (T-01.5-12) y
@@ -34,28 +40,41 @@ import sentry_sdk
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.conectores.imile.errores import IntegridadReporte, ReporteNoExiste
+from app.modules.conectores.imile.errores import CierreBloqueado, IntegridadReporte, ReporteNoExiste
 from app.modules.conectores.imile.esquemas_cierre import (
     AvisoCierreImile,
     CierreMesOut,
     ClaseRepartidorImile,
+    CodigoVerificacion,
     EntregasMesImile,
     EntregasMunicipioImile,
     EntregasRepartidorImile,
     FilaCorteImile,
     HuellaReporteImile,
+    ImportacionEnCursoOut,
+    ItemVerificacionOut,
     ReporteCierreImileOut,
     ReporteImile,
+    VerificacionCierreOut,
 )
 from app.modules.envios.consulta import EntregaParaCargo, entregas_para_cargos
+from app.modules.envios.errores import ReglasContratoInvalidas
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.esquemas_seguimiento import MultaOut
 from app.modules.envios.estados import TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.seguimiento import CorteImile, FilaCorte, al_corte, aviso_datos
-from app.modules.envios.vencimientos import LEYENDA_POR_CONFIRMAR, EstimacionMulta, sumar_montos
+from app.modules.envios.servicio import reglas_vigentes
+from app.modules.envios.vencimientos import (
+    LEYENDA_POR_CONFIRMAR,
+    EstimacionMulta,
+    leer_config_multa,
+    sumar_montos,
+)
 from app.modules.liquidacion import calculo, periodos
-from app.modules.liquidacion.errores import PeriodoInvalido, PeriodoNoTerminado
+from app.modules.liquidacion.actor import actor_interno
+from app.modules.liquidacion.auditoria import auditar
+from app.modules.liquidacion.errores import PeriodoAnteriorAbierto, PeriodoInvalido, PeriodoNoTerminado
 from app.modules.liquidacion.esquemas import PeriodoOut
 
 BLOQUEO_CIERRE = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))").bindparams(
@@ -87,6 +106,12 @@ REPORTE_CONGELADO = text(
 )
 HUELLAS_CONGELADAS = text(
     "select cuenta_id, huella from app.reportes_cierre_imile where periodo = :p order by cuenta_id"
+)
+# Todas las importaciones sin terminar, de cualquier cuenta: una atascada en una cuenta sin eventos todavía
+# (primera carga) también puede traer entregas del mes (Pitfall 5).
+IMPORTACIONES_EN_CURSO = text(
+    "select id, cuenta_id, tipo, estado, creado_en from app.importaciones"
+    " where estado in ('PENDIENTE', 'PROCESANDO') order by cuenta_id, creado_en, id"
 )
 
 _TIPOS_IMILE = [TipoEvento.IMILE_LLEGADA.value, TipoEvento.IMILE_ENTREGA.value]
@@ -236,6 +261,98 @@ def huella_reporte(reporte: ReporteImile) -> str:
     return _huella(reporte.model_dump(mode="json"))
 
 
+# --- verificación previa (D-09) -------------------------------------------------------------------------
+
+_BLOQUEANTES: frozenset[CodigoVerificacion] = frozenset(
+    {"IMPORTACIONES_EN_CURSO", "DAS_PENDIENTES", "MES_NO_TERMINADO", "PERIODO_ANTERIOR_ABIERTO"}
+)
+
+
+def _mes_terminado(periodo: str, ahora: datetime) -> bool:
+    return calculo.periodo_de(calculo.fecha_bogota(ahora)) > periodo
+
+
+def _item(
+    codigo: CodigoVerificacion,
+    conteo: int,
+    cuenta_id: uuid.UUID | None = None,
+    detalle: list[ImportacionEnCursoOut] | None = None,
+) -> ItemVerificacionOut:
+    return ItemVerificacionOut(
+        codigo=codigo,
+        cumplido=conteo == 0,
+        bloquea=codigo in _BLOQUEANTES,
+        conteo=conteo,
+        cuenta_id=cuenta_id,
+        detalle=detalle,
+    )
+
+
+def _por_cuenta(codigo: CodigoVerificacion, conteos: Mapping[uuid.UUID, int]) -> list[ItemVerificacionOut]:
+    """Un ítem por cuenta con conteo > 0 (no cumplido); si ninguna, un solo ítem cumplido sin cuenta."""
+    items = [_item(codigo, n, c) for c, n in sorted(conteos.items(), key=lambda x: x[0].int) if n > 0]
+    return items or [_item(codigo, 0)]
+
+
+def _multa_por_confirmar(s: Session, cuenta_id: uuid.UUID, periodo: str) -> bool:
+    """El contrato vigente en la fecha de Bogotá del corte no tiene la multa cargada (D-06 de 1.3)."""
+    try:
+        cfg = leer_config_multa(
+            reglas_vigentes(s, cuenta_id, en=corte_del_periodo(periodo).astimezone(BOGOTA).date())
+        )
+    except ValueError:
+        raise ReglasContratoInvalidas("la multa o el flete del contrato están mal formados") from None
+    return cfg.por_confirmar
+
+
+def _items(
+    s: Session, periodo: str, cuentas: Sequence[uuid.UUID], *, ahora: datetime
+) -> list[ItemVerificacionOut]:
+    """Los ítems de la verificación previa para todas las cuentas del cierre (Pitfall 3), en orden fijo:
+    primero los que bloquean, luego los avisos."""
+    en_curso: dict[uuid.UUID, list[ImportacionEnCursoOut]] = {}
+    for f in s.execute(IMPORTACIONES_EN_CURSO).mappings():
+        en_curso.setdefault(f["cuenta_id"], []).append(ImportacionEnCursoOut.model_validate(dict(f)))
+    partes = periodos._parciales(s, periodo, cuentas)
+    pendientes = {c: p.clases.get("PENDIENTE", []) for c, p in partes.items()}
+    resumen = periodos._resumen_abierto(s, periodo, periodos._suma(partes.values()), ahora)
+    importaciones = [
+        _item("IMPORTACIONES_EN_CURSO", len(v), c, v)
+        for c, v in sorted(en_curso.items(), key=lambda x: x[0].int)
+    ] or [_item("IMPORTACIONES_EN_CURSO", 0)]
+    return [
+        *importaciones,
+        *_por_cuenta("DAS_PENDIENTES", {c: periodos._conteo(v).das for c, v in pendientes.items()}),
+        _item("MES_NO_TERMINADO", int(not _mes_terminado(periodo, ahora))),
+        _item("PERIODO_ANTERIOR_ABIERTO", int(periodos._anterior_abierto(s, periodo))),
+        *_por_cuenta("ENTREGAS_SIN_TARIFA", {c: sum(p.sin_tarifa.values()) for c, p in partes.items()}),
+        _item("REPARTIDORES_SIN_DOCUMENTO", resumen.repartidores_sin_documento),
+        *_por_cuenta("MULTA_POR_CONFIRMAR", {c: int(_multa_por_confirmar(s, c, periodo)) for c in cuentas}),
+        *_por_cuenta(
+            "ENTREGAS_SIN_DA",
+            {c: sum(1 for e in v if not e.entrega.da_normalizado) for c, v in pendientes.items()},
+        ),
+    ]
+
+
+def verificar(s: Session, periodo: str, *, ahora: datetime) -> VerificacionCierreOut:
+    """Verificación previa del cierre: la misma evaluación con la que `cerrar_mes` decide el 409.
+
+    Sin candado (lectura); el cierre la repite bajo el candado. Un periodo CERRADO no tiene ítems.
+    """
+    _validar(periodo)
+    fila = s.execute(PERIODO, {"p": periodo}).mappings().first()
+    if fila is not None and fila["estado"] == "CERRADO":
+        return VerificacionCierreOut(periodo=periodo, estado="CERRADO", puede_cerrar=False, items=[])
+    items = _items(s, periodo, _cuentas_del_cierre(s, corte_del_periodo(periodo)), ahora=ahora)
+    return VerificacionCierreOut(
+        periodo=periodo,
+        estado="ABIERTO",
+        puede_cerrar=all(i.cumplido for i in items if i.bloquea),
+        items=items,
+    )
+
+
 # --- cierre ---------------------------------------------------------------------------------------------
 
 
@@ -261,18 +378,31 @@ def _salida(cerrado: PeriodoOut, huellas: Sequence[tuple[uuid.UUID, str]]) -> Ci
 def cerrar_mes(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: datetime) -> CierreMesOut:
     """Cierra el periodo de liquidación y congela el reporte IMILE de cada cuenta, en una transacción.
 
-    Orden: bloqueo → (si ya está CERRADO, lo congelado) → reportes al corte → `cerrar_periodo` con sus huellas
-    → INSERT de los reportes. No hace commit.
+    Orden: bloqueo → (si ya está CERRADO, lo congelado) → actor interno activo (403) → mes terminado y
+    periodo anterior cerrado (errores de 1.4) → verificación previa de D-09 bajo el candado (409
+    CIERRE_BLOQUEADO) → reportes al corte → `cerrar_periodo` con sus huellas → INSERT de los reportes →
+    auditoría `MES_IMILE_CERRADO`. No hace commit.
     """
     _validar(periodo)
     s.execute(BLOQUEO_CIERRE)
     fila = s.execute(PERIODO, {"p": periodo}).mappings().first()
     if fila is not None and fila["estado"] == "CERRADO":
         return _congelado(s, fila)
-    if calculo.periodo_de(calculo.fecha_bogota(ahora)) <= periodo:
-        raise PeriodoNoTerminado()  # antes de calcular los reportes de todas las cuentas
+    actor_interno(s, actor_id)
+    if not _mes_terminado(periodo, ahora):
+        raise PeriodoNoTerminado()  # antes de calcular nada sobre todas las cuentas
+    if periodos._anterior_abierto(s, periodo):
+        raise PeriodoAnteriorAbierto()
     corte = corte_del_periodo(periodo)
-    reportes = [(c, calcular_reporte(s, c, periodo, ahora=ahora)) for c in _cuentas_del_cierre(s, corte)]
+    cuentas = _cuentas_del_cierre(s, corte)
+    bloqueos = [
+        (i.codigo, i.cuenta_id, i.conteo)
+        for i in _items(s, periodo, cuentas, ahora=ahora)
+        if i.bloquea and not i.cumplido
+    ]
+    if bloqueos:
+        raise CierreBloqueado(bloqueos)
+    reportes = [(c, calcular_reporte(s, c, periodo, ahora=ahora)) for c in cuentas]
     huellas = [(c, huella_reporte(r)) for c, r in reportes]
     cerrado = periodos.cerrar_periodo(
         s, periodo, actor_id=actor_id, ahora=ahora, reportes_imile={str(c): h for c, h in huellas}
@@ -293,6 +423,16 @@ def cerrar_mes(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: datetime
                 for (c, r), (_, h) in zip(reportes, huellas, strict=True)
             ],
         )
+    auditar(
+        s,
+        actor_id=actor_id,
+        accion="MES_IMILE_CERRADO",
+        objeto="reportes_cierre_imile",
+        objeto_id=None,
+        antes=None,
+        despues={"periodo": periodo, "huellas": {str(c): h for c, h in huellas}},
+        motivo=None,
+    )
     return _salida(cerrado, huellas)
 
 
@@ -324,7 +464,7 @@ def obtener_reporte(
     Un periodo CERRADO nunca se recalcula: importar entregas del mes después del cierre no cambia lo leído.
     """
     corte = corte_del_periodo(periodo)
-    mes_terminado = calculo.periodo_de(calculo.fecha_bogota(ahora)) > periodo
+    mes_terminado = _mes_terminado(periodo, ahora)
     periodo_fila = s.execute(PERIODO, {"p": periodo}).mappings().first()
     if periodo_fila is None or periodo_fila["estado"] != "CERRADO":
         return ReporteCierreImileOut(

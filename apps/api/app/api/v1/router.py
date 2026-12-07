@@ -4,7 +4,7 @@ from app.api.v1 import diagnostico, health, yo
 from app.core.config import get_settings
 from app.modules.catalogos import router as catalogos
 from app.modules.conectores.imile import router as importaciones_imile
-from app.modules.conectores.imile import router_calidad
+from app.modules.conectores.imile import router_calidad, router_cierre
 from app.modules.cuentas import router as cuentas
 from app.modules.envios import router as envios
 from app.modules.envios import router_seguimiento
@@ -21,6 +21,7 @@ api_v1.include_router(catalogos.router)
 api_v1.include_router(importaciones_imile.router)
 api_v1.include_router(router_seguimiento.router)
 api_v1.include_router(router_calidad.router)
+api_v1.include_router(router_cierre.router)
 api_v1.include_router(liquidacion.router_equivalencias)
 api_v1.include_router(liquidacion.router_repartidores)
 api_v1.include_router(liquidacion.router_liquidacion)

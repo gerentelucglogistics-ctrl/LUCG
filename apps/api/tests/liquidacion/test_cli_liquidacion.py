@@ -14,6 +14,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.modules.liquidacion import cli_liquidacion
+from tests.conectores.imile.conftest import despejar_bloqueos_cierre
 from tests.liquidacion.conftest import (
     T1,
     DatosLiquidacion,
@@ -91,6 +92,7 @@ def test_cerrar_periodo_y_repetir(
     assert generar(cuenta) == 0
     capsys.readouterr()
     fijar_ahora(monkeypatch, 2026, 11, 15, 12)
+    despejar_bloqueos_cierre(sesion_lucg)  # el cierre es global: ningún DA pendiente en ninguna cuenta
 
     assert cerrar("2026-10", coordinador) == 0
     primera, err = lineas(capsys)
@@ -188,6 +190,7 @@ def test_cerrar_congela_el_reporte_imile_del_mes(
     """El CLI pasa por cierre_mes: el periodo y el reporte IMILE de la cuenta quedan congelados juntos."""
     superadmin = crear_usuario(sesion_lucg, roles=["superadministrador"])
     fijar_ahora(monkeypatch, 2026, 12, 1, 12)
+    despejar_bloqueos_cierre(sesion_lucg)
     assert cerrar("2026-10", superadmin) == 0
     assert cerrar("2026-11", superadmin) == 0
     salida, err = lineas(capsys)
