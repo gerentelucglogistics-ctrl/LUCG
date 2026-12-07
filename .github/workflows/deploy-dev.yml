@@ -25,12 +25,10 @@ jobs:
           set +e
           salida="solo_docs=false"
           base=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-dev.yml/runs" -f branch=dev -f event=push -f status=success -f per_page=1 --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null)
-          if [ -n "$base" ] && git merge-base --is-ancestor "$base" "$GITHUB_SHA" 2>/dev/null; then
-            lista=$(git -c core.quotepath=off diff --no-renames --name-only "$base" "$GITHUB_SHA" 2>/dev/null)
-            if [ $? -eq 0 ]; then
-              r=$(printf '%s\n' "$lista" | bash scripts/clasificar-cambios.sh 2>/dev/null)
-              if [ $? -eq 0 ]; then salida="$r"; fi
-            fi
+          if [ -n "$base" ] && git merge-base --is-ancestor "$base" "$GITHUB_SHA" 2>/dev/null &&
+             lista=$(git -c core.quotepath=off diff --no-renames --name-only "$base" "$GITHUB_SHA" 2>/dev/null) &&
+             r=$(printf '%s\n' "$lista" | bash scripts/clasificar-cambios.sh 2>/dev/null); then
+            salida="$r"
           fi
           case "$salida" in
             "solo_docs=true"|"solo_docs=false") ;;
@@ -88,7 +86,7 @@ jobs:
 
   apps:
     needs: migraciones
-    # Compuerta explícita (ADR-017, actions/runner#491): el success() implícito mira toda la cadena de ancestros.
+    # Compuerta explícita: ver arriba (ADR-017).
     if: ${{ !cancelled() && needs.migraciones.result == 'success' }}
     runs-on: ubuntu-latest
     environment: dev
@@ -119,7 +117,7 @@ jobs:
 
   sembrar-e2e:
     needs: migraciones
-    # Compuerta explícita (ADR-017, actions/runner#491): el success() implícito mira toda la cadena de ancestros.
+    # Compuerta explícita: ver arriba (ADR-017).
     if: ${{ !cancelled() && needs.migraciones.result == 'success' }}
     runs-on: ubuntu-latest
     environment: dev
@@ -136,14 +134,14 @@ jobs:
       - run: ./scripts/sembrar-usuario-repartidor.sh dev
 
   e2e:
-    # Compuerta explícita (ADR-017, actions/runner#491): el success() implícito mira toda la cadena de ancestros.
+    # Compuerta explícita: ver arriba (ADR-017).
     needs: [desplegar-api, apps, sembrar-e2e]
     if: ${{ !cancelled() && needs.desplegar-api.result == 'success' && needs.apps.result == 'success' && needs.sembrar-e2e.result == 'success' }}
     uses: ./.github/workflows/e2e-dev.yml
     secrets: inherit
 
   sentry:
-    # Compuerta explícita (ADR-017, actions/runner#491): el success() implícito mira toda la cadena de ancestros.
+    # Compuerta explícita: ver arriba (ADR-017).
     needs: [desplegar-api, apps]
     if: ${{ !cancelled() && needs.desplegar-api.result == 'success' && needs.apps.result == 'success' }}
     runs-on: ubuntu-latest

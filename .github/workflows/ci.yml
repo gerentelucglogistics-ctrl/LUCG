@@ -31,12 +31,10 @@ jobs:
           salida="solo_docs=false"
           if [ "$EVENTO" = "pull_request" ] && [ "$BASE_REF" = "dev" ]; then
             # El clasificador sale de la BASE, no del PR: un PR que lo edita no decide su propio CI (ADR-017).
-            if git show "origin/${BASE_REF}:scripts/clasificar-cambios.sh" > "$RUNNER_TEMP/clasificar.sh" 2>/dev/null; then
-              lista=$(git -c core.quotepath=off diff --no-renames --name-only "origin/${BASE_REF}...HEAD" 2>/dev/null)
-              if [ $? -eq 0 ]; then
-                r=$(printf '%s\n' "$lista" | bash "$RUNNER_TEMP/clasificar.sh" --evento "$EVENTO" --base "$BASE_REF" 2>/dev/null)
-                if [ $? -eq 0 ]; then salida="$r"; fi
-              fi
+            if git show "origin/${BASE_REF}:scripts/clasificar-cambios.sh" > "$RUNNER_TEMP/clasificar.sh" 2>/dev/null &&
+               lista=$(git -c core.quotepath=off diff --no-renames --name-only "origin/${BASE_REF}...HEAD" 2>/dev/null) &&
+               r=$(printf '%s\n' "$lista" | bash "$RUNNER_TEMP/clasificar.sh" --evento "$EVENTO" --base "$BASE_REF" 2>/dev/null); then
+              salida="$r"
             fi
           fi
           case "$salida" in
@@ -140,7 +138,7 @@ jobs:
     # Check exigido por fusionar-dev.sh (D-14); no es requerido por la protección de dev.
     # Los forks no reciben secretos: el job solo corre si el head es de este repo.
     # Solo PR hacia dev: en los PR con main no hay vista previa de Vercel (main publica en Production).
-    # Compuerta explícita (ADR-017, actions/runner#491): no depender del success() implícito sobre la cadena de ancestros.
+    # Compuerta explícita: ver arriba (ADR-017).
     if: ${{ !cancelled() && needs.web.result == 'success' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -214,7 +212,7 @@ jobs:
 
   visual-sitio:
     # Check requerido: siempre reporta. Solo compara si el PR toca el sitio o la identidad visual (D-11).
-    # Compuerta explícita (ADR-017, actions/runner#491): no depender del success() implícito sobre la cadena de ancestros.
+    # Compuerta explícita: ver arriba (ADR-017).
     if: ${{ !cancelled() && needs.web.result == 'success' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     needs: web
