@@ -1,11 +1,16 @@
-/** Error de la API: solo el estado y el título del problema; nunca el cuerpo ni el token (T-01.5-14). */
+/**
+ * Error de la API: el estado, el título del problema y, si la API lo trae como texto, su `detail` (mensaje
+ * pensado para la persona, p. ej. «filtre por fechas»); nunca el cuerpo completo ni el token (T-01.5-14).
+ */
 export class ErrorApi extends Error {
   readonly status: number;
+  readonly detalle?: string;
 
-  constructor(status: number, title: string) {
+  constructor(status: number, title: string, detalle?: string) {
     super(title);
     this.name = "ErrorApi";
     this.status = status;
+    this.detalle = detalle;
   }
 }
 
@@ -20,5 +25,9 @@ export function errorDe(respuesta: Response | undefined, error: unknown): ErrorA
     typeof error === "object" && error !== null && "title" in error && typeof error.title === "string"
       ? error.title
       : "ERROR_API";
-  return new ErrorApi(respuesta?.status ?? 0, title);
+  const detalle =
+    typeof error === "object" && error !== null && "detail" in error && typeof error.detail === "string"
+      ? error.detail
+      : undefined;
+  return new ErrorApi(respuesta?.status ?? 0, title, detalle);
 }
