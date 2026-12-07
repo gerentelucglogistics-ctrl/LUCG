@@ -24,7 +24,7 @@ esac
 CORREO="${PROVISION_CORREO:-}"
 NOMBRE="${PROVISION_NOMBRE:-}"
 ENLACE="${PROVISION_ENLACE:-si}"
-[ -n "$CORREO" ] || { echo "PROVISION_CORREO requerido" >&2; exit 1; }
+[ -n "$CORREO" ] || { printf '%s\n' "PROVISION_CORREO requerido" >&2; exit 1; } # el nombre de la variable, nunca su valor
 case "$ENLACE" in
   si|no) ;;
   *) echo "PROVISION_ENLACE debe ser si o no" >&2; exit 1 ;;
