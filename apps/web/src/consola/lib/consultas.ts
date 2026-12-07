@@ -209,3 +209,23 @@ export function useImportacion(id: string | undefined, resultado: ResultadoFila 
 
 /** Filas del reporte por página. */
 export const LIMITE_FILAS = 100;
+
+/** Página de importaciones de la cuenta; se refresca cada 5 s mientras alguna siga PENDIENTE o PROCESANDO. */
+export function useImportaciones(
+  cuenta: string | undefined,
+  filtros: { tipo?: TipoArchivo; estado?: EstadoImportacion; posicion: number },
+) {
+  return useQuery({
+    queryKey: claves.importacionesPagina(cuenta ?? "", filtros),
+    enabled: cuenta !== undefined,
+    placeholderData: keepPreviousData,
+    refetchInterval: (q) => (q.state.data?.items.some((i) => estaEnCurso(i.estado)) ? 5000 : false),
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/importaciones", {
+        params: { query: { cuenta_id: cuenta!, ...filtros, limite: LIMITE_PAGINA } },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
