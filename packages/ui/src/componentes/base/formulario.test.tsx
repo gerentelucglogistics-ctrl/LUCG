@@ -66,6 +66,17 @@ describe("Selector", () => {
     );
     expect(screen.getByLabelText("Municipio")).toHaveTextContent("Apartadó");
   });
+  it("la lista abierta no pasa del espacio disponible: con muchas opciones se desplaza", async () => {
+    // Radix usa estas APIs del navegador que jsdom no trae.
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.setPointerCapture ??= () => {};
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+    const opciones = Array.from({ length: 30 }, (_, n) => ({ valor: String(n), texto: "Repartidor " + n }));
+    render(<Selector etiqueta="Repartidor" opciones={opciones} valor="0" alCambiar={() => {}} />);
+    await userEvent.click(screen.getByRole("combobox", { name: "Repartidor" }));
+    expect(screen.getByRole("listbox").className).toContain("max-h-(--radix-select-content-available-height)");
+  });
 });
 
 describe("GrupoOpciones", () => {

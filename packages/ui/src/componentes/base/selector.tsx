@@ -50,7 +50,7 @@ export function Selector({
           <Select.Content
             position="popper"
             sideOffset={4}
-            className="z-50 min-w-(--radix-select-trigger-width) rounded-control border border-line bg-white shadow-tarjeta"
+            className="z-50 max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) rounded-control border border-line bg-white shadow-tarjeta"
           >
             <Select.Viewport className="p-1">
               {opciones.map((o) => (
