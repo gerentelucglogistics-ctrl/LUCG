@@ -402,46 +402,57 @@ Plans:
   4. El workflow de usuarios (y cuenta IMILE) de prod existe, es idempotente y queda probado en dev; la guía de arranque en prod queda en `docs/runbooks/arranque-prod.md` con los pasos humanos (SMTP, redirecciones) explícitos.
   5. Playwright e2e, capturas de escritorio y móvil y Lighthouse de la consola en dev quedan en `verificacion.md`; R26 pasa a Complete.
 
-**Plans**: 14/16 plans executed en 11 olas
+**Plans**: 16/16 plans executed en 11 olas (cerrada en dev el 2026-12-07; evidencia en `.planning/phases/01.5-consola/verificacion.md`; gsd-verifier lo corre la sesión principal)
 
 Plans:
 **Wave 1**
+
 - [x] 01.5-01-PLAN.md — (ola 1) lecturas para la consola: lista de importaciones, cuentas, municipios y grupos del panel calculados en la API
 - [x] 01.5-02-PLAN.md — (ola 1) reconteo independiente desde los Excel IMILE (contar y comparar)
 
 **Wave 2** *(blocked on Wave 1 completion)*
+
 - [x] 01.5-03-PLAN.md — (ola 2) migración 0009, reporte IMILE al corte congelado con huella y cierre conjunto (servicio), ADR-018
 - [x] 01.5-04-PLAN.md — (ola 2) marco de la consola, pruebas web, tablero resumen, diagnóstico, SelectorCuenta y Paginador
 
 **Wave 3** *(blocked on Wave 2 completion)*
+
 - [x] 01.5-05-PLAN.md — (ola 3) cierre de mes por HTTP: verificación previa, cierre, reporte y .xlsx; paridad con el reconteo
 - [x] 01.5-06-PLAN.md — (ola 3) tablero completo (pendientes, vencimientos, tarde) y detalle de envío
 
 **Wave 4** *(blocked on Wave 3 completion)*
+
 - [x] 01.5-07-PLAN.md — (ola 4) carga de archivos idempotente, importaciones y hallazgos
 - [x] 01.5-08-PLAN.md — (ola 4) migración 0010 (auth.users → app.usuarios), script de provisión y pantalla /clave
 
 **Wave 5** *(blocked on Wave 4 completion)*
+
 - [x] 01.5-09-PLAN.md — (ola 5) equivalencias y repartidores con tarifas
 - [x] 01.5-10-PLAN.md — (ola 5) workflow de usuarios y cuenta IMILE, decisión de la guardia, ADR-019 y runbook de arranque en prod
 
 **Wave 6** *(blocked on Wave 5 completion)*
+
 - [x] 01.5-11-PLAN.md — (ola 6) pantallas de cierre de mes y de liquidación, ListaVerificacion
 
 **Wave 7** *(blocked on Wave 6 completion)*
+
 - [x] 01.5-12-PLAN.md — (ola 7) e2e de las nueve pantallas con estados y axe; borrar prototipos reemplazados
 
 **Wave 8** *(blocked on Wave 7 completion)*
+
 - [x] 01.5-13-PLAN.md — (ola 8) spec de la compuerta H1 (fuera de e2e:dev) y capturas con fixtures
 
 **Wave 9** *(blocked on Wave 8 completion)*
+
 - [x] 01.5-14-PLAN.md — (ola 9) verificación local, /simplify, /code-review y ciclo 1 en dev con 0009 y 0010
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 01.5-15-PLAN.md — (ola 10) compuerta H1 en dev: mes real por la consola, diferencias=0 y cierre único de 2026-10 y 2026-11
+
+- [x] 01.5-15-PLAN.md — (ola 10) compuerta H1 en dev: mes real por la consola, diferencias=0 y cierre único de 2026-10 y 2026-11
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 01.5-16-PLAN.md — (ola 11) verificacion.md, Lighthouse, workflow de usuarios en dev, R26 Complete, ciclo 2 y promoción
+
+- [x] 01.5-16-PLAN.md — (ola 11) verificacion.md, Lighthouse, workflow de usuarios en dev, R26 Complete, ciclo 2 y promoción
 
 ### Phase 2.1: Cuentas, contratos y reglas; usuarios y roles; RLS completa
 

@@ -4,6 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect as expectBase } from "./bypass";
 import { apiConSesion, haySesion as hay, subirImportacion, testConSesion as test } from "./consola";
 import { type FilaCsv, leerCsv as leerTextoCsv, normalizarDa, revisarPendientes, TEXTO_TIPO } from "./compuerta-csv";
+import { fueraDelRepo } from "./fuera-del-repo";
 
 // Compuerta H1 de la fase 1.5 (D-12) hecha como el coordinador y solo por la consola: carga de los archivos reales de
 // IMILE, equivalencias de DA según un CSV privado, revisión de liquidación y, aparte, el cierre irreversible de los
@@ -19,7 +20,6 @@ import { type FilaCsv, leerCsv as leerTextoCsv, normalizarDa, revisarPendientes,
 
 const expect = expectBase.configure({ timeout: 30_000 });
 
-const RAIZ_REPO = path.resolve(__dirname, "..");
 const FASE = process.env.COMPUERTA_FASE;
 const CONFIRMADO = process.env.CONFIRMAR_CIERRE === "si";
 const API = process.env.BASE_URL_API ?? "";
@@ -31,23 +31,6 @@ const PREFIJO_FILA = "equivalencia-";
 // ---------------------------------------------------------------------------------------------------------------
 // Entradas privadas
 // ---------------------------------------------------------------------------------------------------------------
-
-/** Resuelve enlaces simbólicos del tramo existente (en macOS /var es /private/var) sin exigir que la ruta exista. */
-function rutaReal(ruta: string): string {
-  let actual = path.resolve(ruta);
-  const resto: string[] = [];
-  while (!fs.existsSync(actual) && path.dirname(actual) !== actual) {
-    resto.unshift(path.basename(actual));
-    actual = path.dirname(actual);
-  }
-  return path.join(fs.realpathSync(actual), ...resto);
-}
-
-/** True si la ruta (existente o no) queda fuera del repositorio. */
-export function fueraDelRepo(ruta: string): boolean {
-  const relativa = path.relative(rutaReal(RAIZ_REPO), rutaReal(ruta));
-  return relativa === ".." || relativa.startsWith(".." + path.sep) || path.isAbsolute(relativa);
-}
 
 /** Valida una entrada privada sin mostrar su ruta. */
 function privada(nombre: string): string {
