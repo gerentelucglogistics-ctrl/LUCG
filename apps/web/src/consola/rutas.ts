@@ -1,6 +1,7 @@
-import { LayoutDashboard, Stethoscope, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Search, Stethoscope, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import Diagnostico from "./pantallas/Diagnostico";
+import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Tablero from "./pantallas/Tablero";
 
 export type RutaConsola = {
@@ -10,10 +11,14 @@ export type RutaConsola = {
   Icono: LucideIcon;
   seccion: string;
   Pantalla: ComponentType;
+  /** Ruta con parámetros: existe en el enrutador pero no en la navegación. */
+  oculta?: boolean;
 };
 
 /** Única lista: de ella salen la navegación del marco y las rutas del enrutador (D-04). */
 export const rutasConsola: RutaConsola[] = [
   { path: "imile", texto: "Tablero IMILE", Icono: LayoutDashboard, seccion: "IMILE", Pantalla: Tablero },
+  { path: "envios", texto: "Buscar envío", Icono: Search, seccion: "Envíos", Pantalla: BuscarEnvio },
+  { path: "envios/:id", texto: "Detalle de envío", Icono: Search, seccion: "Envíos", Pantalla: DetalleEnvio, oculta: true },
   { path: "diagnostico", texto: "Diagnóstico", Icono: Stethoscope, seccion: "Sistema", Pantalla: Diagnostico },
 ];

@@ -21,7 +21,8 @@ export type EventoLinea = {
   actor: string;
   custodia?: string;
   codigo: string;
-  grupo: GrupoPanel;
+  /** Sin grupo (los eventos de la API no lo traen) el punto es neutro. */
+  grupo?: GrupoPanel;
 };
 
 /** Lista vertical en el orden recibido (la API entrega el más reciente primero). */
@@ -30,7 +31,7 @@ export function LineaEventos({ eventos }: { eventos: EventoLinea[] }) {
     <ol className="flex flex-col gap-4">
       {eventos.map((e) => (
         <li key={e.id} className="flex gap-3">
-          <span aria-hidden className={cn("mt-1.5 size-3 shrink-0 rounded-full", BG_GRUPO[e.grupo])} />
+          <span aria-hidden className={cn("mt-1.5 size-3 shrink-0 rounded-full", e.grupo ? BG_GRUPO[e.grupo] : "bg-muted")} />
           <div className="flex flex-col">
             <span className="text-base font-bold text-ink">{e.nombre}</span>
             <span className="text-sm text-muted">{e.fecha}</span>

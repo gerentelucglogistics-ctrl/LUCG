@@ -8,7 +8,8 @@ import { useYo } from "./lib/consultas";
 import { useEnLinea } from "./lib/useEnLinea";
 import { rutasConsola } from "./rutas";
 
-const SECCIONES = [...new Set(rutasConsola.map((r) => r.seccion))];
+const EN_MENU = rutasConsola.filter((r) => !r.oculta);
+const SECCIONES = [...new Set(EN_MENU.map((r) => r.seccion))];
 
 function Navegacion({ alNavegar }: { alNavegar?: () => void }) {
   return (
@@ -16,7 +17,7 @@ function Navegacion({ alNavegar }: { alNavegar?: () => void }) {
       {SECCIONES.map((seccion) => (
         <div key={seccion} className="flex flex-col gap-1">
           <p className="px-3 text-sm font-bold text-muted">{seccion}</p>
-          {rutasConsola
+          {EN_MENU
             .filter((r) => r.seccion === seccion)
             .map(({ path, texto, Icono }) => (
               <NavLink
