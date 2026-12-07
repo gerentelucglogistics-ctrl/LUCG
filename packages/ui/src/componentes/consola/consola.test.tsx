@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { CargaArchivo, HojaLateral, LineaEventos, Paginador, Pestanas, SelectorCuenta, Tabla } from "./index";
+import { CargaArchivo, HojaLateral, LineaEventos, ListaVerificacion, Paginador, Pestanas, SelectorCuenta, Tabla } from "./index";
 
 type Fila = { guia: string; bultos: number };
 const filas: Fila[] = [
@@ -171,5 +171,29 @@ describe("Paginador", () => {
     render(<Paginador total={0} limite={50} posicion={0} alCambiar={() => {}} />);
     expect(screen.getByText("0–0 de 0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+  });
+});
+
+describe("ListaVerificacion", () => {
+  it("marca cumplidos y pendientes con icono y texto para lectores de pantalla", () => {
+    render(
+      <ListaVerificacion
+        items={[
+          { clave: "a", texto: "Sin importaciones en curso", cumplido: true, bloquea: true },
+          { clave: "b", texto: "Mes terminado", cumplido: true, bloquea: true },
+          { clave: "c", texto: "Hay 3 DA pendientes", cumplido: false, bloquea: true, detalle: "Cuenta E2E" },
+          { clave: "d", texto: "Entregas sin tarifa", cumplido: false, bloquea: false },
+        ]}
+      />,
+    );
+    const lista = screen.getByRole("list", { name: "Verificación previa" });
+    expect(within(lista).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(lista).getAllByText("Cumplido:", { exact: false })).toHaveLength(2);
+    expect(within(lista).getAllByText("Pendiente:", { exact: false })).toHaveLength(2);
+    expect(within(lista).getAllByText("Cumplido:", { exact: false })[0]!.className).toContain("sr-only");
+    expect(within(lista).getByText("Cuenta E2E")).toBeInTheDocument();
+    // Solo el pendiente que bloquea lleva la marca visible.
+    expect(within(lista).getAllByText("Bloquea el cierre")).toHaveLength(1);
+    expect(lista.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(4);
   });
 });

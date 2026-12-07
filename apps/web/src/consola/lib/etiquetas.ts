@@ -120,3 +120,66 @@ export const TEXTO_ESTADO_EQUIVALENCIA: Record<string, string> = {
   CONFIRMADA: "Confirmadas",
   NO_LIQUIDABLE: "No liquidables",
 };
+
+export type CodigoVerificacion =
+  | "IMPORTACIONES_EN_CURSO"
+  | "DAS_PENDIENTES"
+  | "MES_NO_TERMINADO"
+  | "PERIODO_ANTERIOR_ABIERTO"
+  | "ENTREGAS_SIN_TARIFA"
+  | "REPARTIDORES_SIN_DOCUMENTO"
+  | "MULTA_POR_CONFIRMAR"
+  | "ENTREGAS_SIN_DA";
+
+/** Texto de cada ítem de la verificación previa del cierre (ocho códigos estables, plan 05): `[cumplido, pendiente]`. */
+export const TEXTO_VERIFICACION: Record<CodigoVerificacion, { cumplido: string; pendiente: (conteo: number) => string }> = {
+  IMPORTACIONES_EN_CURSO: {
+    cumplido: "No hay importaciones en curso.",
+    pendiente: (n) => (n === 1 ? "Hay 1 importación en curso o atascada." : `Hay ${n} importaciones en curso o atascadas.`),
+  },
+  DAS_PENDIENTES: {
+    cumplido: "Todos los DA tienen equivalencia resuelta.",
+    pendiente: (n) => (n === 1 ? "1 DA sin equivalencia resuelta." : `${n} DA sin equivalencia resuelta.`),
+  },
+  MES_NO_TERMINADO: {
+    cumplido: "El mes ya terminó.",
+    pendiente: () => "El mes aún no termina. El reporte es un borrador.",
+  },
+  PERIODO_ANTERIOR_ABIERTO: {
+    cumplido: "No hay periodos anteriores abiertos.",
+    pendiente: () => "Hay un periodo anterior abierto. Ciérralo primero.",
+  },
+  ENTREGAS_SIN_TARIFA: {
+    cumplido: "Todas las entregas liquidables tienen tarifa.",
+    pendiente: (n) => (n === 1 ? "1 entrega sin tarifa." : `${n} entregas sin tarifa.`),
+  },
+  REPARTIDORES_SIN_DOCUMENTO: {
+    cumplido: "Todos los repartidores tienen documento.",
+    pendiente: (n) => (n === 1 ? "1 repartidor sin documento." : `${n} repartidores sin documento.`),
+  },
+  MULTA_POR_CONFIRMAR: {
+    cumplido: "La multa por retraso está confirmada.",
+    pendiente: () => "La multa por retraso está por confirmar: gerencia.",
+  },
+  ENTREGAS_SIN_DA: {
+    cumplido: "Todas las entregas tienen DA.",
+    pendiente: (n) => (n === 1 ? "1 entrega sin DA." : `${n} entregas sin DA.`),
+  },
+};
+
+/** Un código desconocido se muestra tal cual. */
+export function textoVerificacion(codigo: string, cumplido: boolean, conteo: number): string {
+  const t = TEXTO_VERIFICACION[codigo as CodigoVerificacion];
+  if (!t) return codigo;
+  return cumplido ? t.cumplido : t.pendiente(conteo);
+}
+
+export const TEXTO_CLASE_REPARTIDOR: Record<string, string> = {
+  LIQUIDABLE: "Liquidable",
+  NO_LIQUIDABLE: "No liquidable",
+  PENDIENTE: "Pendiente",
+};
+
+export function textoClaseRepartidor(clase: string): string {
+  return TEXTO_CLASE_REPARTIDOR[clase] ?? clase;
+}

@@ -24,6 +24,12 @@ export const claves = {
   liquidacion: ["liquidacion"] as const,
   cierre: ["cierre"] as const,
   repartidores: ["repartidores"] as const,
+  periodos: ["liquidacion", "periodos"] as const,
+  verificacionCierre: (periodo: string) => ["cierre", "verificacion", periodo] as const,
+  reporteCierre: (periodo: string, cuenta: string) => ["cierre", "reporte", periodo, cuenta] as const,
+  resumenLiquidacion: (periodo: string, cuenta: string) => ["liquidacion", "resumen", periodo, cuenta] as const,
+  cargos: (periodo: string, repartidor: string, cuenta: string, posicion: number) =>
+    ["liquidacion", "cargos", periodo, repartidor, cuenta, posicion] as const,
   tarifas: (repartidor: string) => ["repartidores", repartidor, "tarifas"] as const,
 };
 
@@ -464,5 +470,139 @@ export function useCorregirTarifa(repartidor: string) {
       return r.data;
     },
     onSettled: invalidar,
+  });
+}
+
+/** Periodos de liquidación (globales) con su estado y, si están cerrados, quién y cuándo. */
+export function usePeriodos() {
+  return useQuery({
+    queryKey: claves.periodos,
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/liquidacion/periodos");
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
+
+type PeriodoResumen = { periodo: string; estado: "ABIERTO" | "CERRADO" };
+
+/**
+ * Periodo al que navegar cuando la URL no trae uno. Solo elige con los estados que da la API (no es regla de
+ * negocio): el ABIERTO más reciente o más antiguo y, si no queda ninguno abierto, el más reciente (solo lectura).
+ * Los periodos son `AAAA-MM`, así que el orden de texto es el cronológico.
+ */
+export function periodoPorDefecto(
+  periodos: readonly PeriodoResumen[],
+  abierto: "abierto-mas-reciente" | "abierto-mas-antiguo",
+): string | undefined {
+  const orden = [...periodos].sort((a, b) => a.periodo.localeCompare(b.periodo));
+  const abiertos = orden.filter((p) => p.estado === "ABIERTO");
+  const elegido = abiertos.length > 0 ? (abierto === "abierto-mas-antiguo" ? abiertos[0] : abiertos.at(-1)) : orden.at(-1);
+  return elegido?.periodo;
+}
+
+/** Verificación previa del cierre: la misma función que decide el 409 del POST (plan 05). */
+export function useVerificacionCierre(periodo: string) {
+  return useQuery({
+    queryKey: claves.verificacionCierre(periodo),
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/cierres/imile/{periodo}/verificacion", { params: { path: { periodo } } });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
+
+/** Reporte IMILE del periodo: borrador calculado o congelado, según el estado que da la API. */
+export function useReporteCierre(periodo: string, cuenta: string | undefined) {
+  return useQuery({
+    queryKey: claves.reporteCierre(periodo, cuenta ?? ""),
+    enabled: cuenta !== undefined,
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/cierres/imile/{periodo}", {
+        params: { path: { periodo }, query: { cuenta_id: cuenta! } },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
+
+export function pedirReporteCierreXlsx(periodo: string, cuenta: string) {
+  return api.GET("/api/v1/cierres/imile/{periodo}/reporte.xlsx", {
+    params: { path: { periodo }, query: { cuenta_id: cuenta } },
+    parseAs: "blob",
+  });
+}
+
+/**
+ * Cierra el mes. La API decide (409 con bloqueos, 403 sin permiso); no hay motivo ni vuelta atrás (ADR-018). Sin red falla
+ * en el acto: un cierre nunca queda en cola para enviarse después (T-01.5-44).
+ */
+export function useCerrarMes() {
+  const invalidar = useInvalidarLiquidacion();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (periodo: string) => {
+      const r = await api.POST("/api/v1/cierres/imile/{periodo}/cerrar", { params: { path: { periodo } } });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+    onSettled: invalidar,
+  });
+}
+
+/** Resumen por repartidor del periodo; se refresca cada 5 s mientras la API diga que faltan cargos por generar. */
+export function useResumenLiquidacion(periodo: string | undefined, cuenta: string | undefined) {
+  return useQuery({
+    queryKey: claves.resumenLiquidacion(periodo ?? "", cuenta ?? ""),
+    enabled: periodo !== undefined,
+    refetchInterval: (q) => (q.state.data?.por_repartidor.some((r) => r.entregas_por_generar > 0) ? 5000 : false),
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/liquidacion/periodos/{periodo}/resumen", {
+        params: { path: { periodo: periodo! }, query: { cuenta_id: cuenta } },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
+
+/** Cargos de un repartidor en el periodo, paginados por la API. */
+export function useCargos(
+  periodo: string | undefined,
+  repartidor: string | undefined,
+  cuenta: string | undefined,
+  posicion: number,
+) {
+  return useQuery({
+    queryKey: claves.cargos(periodo ?? "", repartidor ?? "", cuenta ?? "", posicion),
+    enabled: periodo !== undefined && repartidor !== undefined,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/liquidacion/periodos/{periodo}/cargos", {
+        params: {
+          path: { periodo: periodo! },
+          query: { repartidor_id: repartidor, cuenta_id: cuenta, posicion, limite: LIMITE_PAGINA },
+        },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
+
+export function pedirExportableXlsx(periodo: string) {
+  return api.GET("/api/v1/liquidacion/periodos/{periodo}/exportable.xlsx", {
+    params: { path: { periodo } },
+    parseAs: "blob",
+  });
+}
+
+export function pedirExportableCsv(periodo: string) {
+  return api.GET("/api/v1/liquidacion/periodos/{periodo}/exportable.csv", {
+    params: { path: { periodo } },
+    parseAs: "blob",
   });
 }

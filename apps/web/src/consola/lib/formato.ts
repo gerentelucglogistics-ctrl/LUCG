@@ -33,3 +33,25 @@ export function fecha(iso: string): string {
 export function pesos(valor: number | string): string {
   return `$ ${PESOS.format(Number(valor))}`;
 }
+
+const MESES = [
+  "enero",
+  "febrero",
+  "marzo",
+  "abril",
+  "mayo",
+  "junio",
+  "julio",
+  "agosto",
+  "septiembre",
+  "octubre",
+  "noviembre",
+  "diciembre",
+];
+
+/** `2026-11` → `noviembre de 2026`; un texto que no sea un periodo se devuelve igual. */
+export function mesTexto(periodo: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(periodo);
+  const nombre = m ? MESES[Number(m[2]) - 1] : undefined;
+  return m && nombre ? `${nombre} de ${m[1]}` : periodo;
+}

@@ -1,5 +1,6 @@
-import { GitMerge, History, LayoutDashboard, Search, ShieldAlert, Stethoscope, Upload, Users, type LucideIcon } from "lucide-react";
+import { GitMerge, History, LayoutDashboard, Lock, Search, ShieldAlert, Stethoscope, Upload, Users, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
+import CierreMes from "./pantallas/CierreMes";
 import Carga from "./pantallas/Carga";
 import Equivalencias from "./pantallas/Equivalencias";
 import Diagnostico from "./pantallas/Diagnostico";
@@ -35,6 +36,15 @@ export const rutasConsola: RutaConsola[] = [
   },
   { path: "imile/hallazgos", texto: "Hallazgos de calidad", Icono: ShieldAlert, seccion: "IMILE", Pantalla: Hallazgos },
   { path: "imile/equivalencias", texto: "Equivalencias", Icono: GitMerge, seccion: "IMILE", Pantalla: Equivalencias },
+  { path: "imile/cierre", texto: "Cierre de mes", Icono: Lock, seccion: "IMILE", Pantalla: CierreMes },
+  {
+    path: "imile/cierre/:periodo",
+    texto: "Cierre de mes",
+    Icono: Lock,
+    seccion: "IMILE",
+    Pantalla: CierreMes,
+    oculta: true,
+  },
   { path: "repartidores", texto: "Repartidores", Icono: Users, seccion: "Liquidación", Pantalla: ListaRepartidores },
   {
     path: "repartidores/:id",

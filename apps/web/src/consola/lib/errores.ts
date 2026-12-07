@@ -5,12 +5,15 @@
 export class ErrorApi extends Error {
   readonly status: number;
   readonly detalle?: string;
+  /** `extra` estructurado de la API (solo códigos y conteos, p. ej. los bloqueos del cierre); sin interpretar. */
+  readonly extra?: Record<string, unknown>;
 
-  constructor(status: number, title: string, detalle?: string) {
+  constructor(status: number, title: string, detalle?: string, extra?: Record<string, unknown>) {
     super(title);
     this.name = "ErrorApi";
     this.status = status;
     this.detalle = detalle;
+    this.extra = extra;
   }
 }
 
@@ -29,5 +32,9 @@ export function errorDe(respuesta: Response | undefined, error: unknown): ErrorA
     typeof error === "object" && error !== null && "detail" in error && typeof error.detail === "string"
       ? error.detail
       : undefined;
-  return new ErrorApi(respuesta?.status ?? 0, title, detalle);
+  const extra =
+    typeof error === "object" && error !== null && "extra" in error && typeof error.extra === "object" && error.extra !== null
+      ? (error.extra as Record<string, unknown>)
+      : undefined;
+  return new ErrorApi(respuesta?.status ?? 0, title, detalle, extra);
 }

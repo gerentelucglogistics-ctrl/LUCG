@@ -8,3 +8,4 @@ export { LineaEventos, type EventoLinea } from "./linea-eventos";
 export { CargaArchivo, type PropsCargaArchivo } from "./carga-archivo";
 export { SelectorCuenta, type PropsSelectorCuenta } from "./selector-cuenta";
 export { Paginador, type PropsPaginador } from "./paginador";
+export { ListaVerificacion, type ItemVerificacion, type PropsListaVerificacion } from "./lista-verificacion";
