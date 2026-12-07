@@ -1,10 +1,11 @@
-import { AvisoSinConexion, Boton, HojaLateral, cn } from "@lucg/ui";
+import { AvisoSinConexion, Boton, HojaLateral, SelectorCuenta, cn } from "@lucg/ui";
 import { Menu } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import logo from "../../../../brand/LUCG_Logistics_logo_transparente.svg?url";
 import { supabase } from "../lib";
 import { useYo } from "./lib/consultas";
+import { useCuenta } from "./lib/useCuenta";
 import { useEnLinea } from "./lib/useEnLinea";
 import { rutasConsola } from "./rutas";
 
@@ -47,6 +48,7 @@ export default function Marco() {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const enLinea = useEnLinea();
   const yo = useYo(true);
+  const { cuentaId, cuentas, elegir } = useCuenta();
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -64,6 +66,13 @@ export default function Marco() {
           <img src={logo} alt="LUCG LOGISTICS" className="h-10 w-auto" />
         </div>
         <div className="flex items-center gap-3">
+          {cuentaId && cuentas.data && cuentas.data.length > 1 ? (
+            <SelectorCuenta
+              cuentas={cuentas.data.map((c) => ({ id: c.id, nombre: c.nombre, contratoVigente: c.contrato_vigente }))}
+              valor={cuentaId}
+              alCambiar={elegir}
+            />
+          ) : null}
           <span className="text-sm text-ink">{yo.data?.usuario ?? ""}</span>
           <Boton variante="fantasma" onClick={() => supabase.auth.signOut()}>
             Salir

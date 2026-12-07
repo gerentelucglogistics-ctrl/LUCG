@@ -6,3 +6,5 @@ export { Pestanas, type PropsPestanas } from "./pestanas";
 export { HojaLateral, type PropsHojaLateral } from "./hoja-lateral";
 export { LineaEventos, type EventoLinea } from "./linea-eventos";
 export { CargaArchivo, type PropsCargaArchivo } from "./carga-archivo";
+export { SelectorCuenta, type PropsSelectorCuenta } from "./selector-cuenta";
+export { Paginador, type PropsPaginador } from "./paginador";

@@ -21,5 +21,14 @@ export function useCuenta() {
   }, [enUrl, porDefecto, params, setParams]);
 
   const cuentaId = enUrl ?? porDefecto?.id;
-  return { cuentaId, cuenta: lista?.find((c) => c.id === cuentaId), cuentas };
+
+  /** Cambia `?cuenta=` sin recargar, conserva el resto de la URL y vuelve a la primera página. */
+  function elegir(id: string) {
+    const siguiente = new URLSearchParams(params);
+    siguiente.set("cuenta", id);
+    siguiente.delete("posicion");
+    setParams(siguiente);
+  }
+
+  return { cuentaId, cuenta: lista?.find((c) => c.id === cuentaId), cuentas, elegir };
 }
