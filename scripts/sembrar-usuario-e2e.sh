@@ -21,8 +21,10 @@ CLAVE="${!VAR_CLAVE:-}"
 
 BASE="${SUPABASE_URL%/}/auth/v1/admin/users"
 METADATOS=$(jq -n --arg r "$ROL" '{org_tipo:"lucg",roles:[$r]}')
-cuerpo=$(jq -n --arg e "$USUARIO" --arg p "$CLAVE" --argjson m "$METADATOS" \
-  '{email:$e,password:$p,email_confirm:true,app_metadata:$m}')
+# user_metadata.nombre: el trigger t_sincronizar_usuario (0010, ADR-019) crea la fila de app.usuarios con ese nombre (D-18).
+DATOS=$(jq -n --arg r "$ROL" '{nombre:("E2E " + $r)}')
+cuerpo=$(jq -n --arg e "$USUARIO" --arg p "$CLAVE" --argjson m "$METADATOS" --argjson d "$DATOS" \
+  '{email:$e,password:$p,email_confirm:true,app_metadata:$m,user_metadata:$d}')
 salida=$(mktemp)
 trap 'rm -f "$salida"' EXIT
 
@@ -43,7 +45,8 @@ lista=$(curl -sf -H "apikey: ${SUPABASE_SECRET_KEY}" -H "Authorization: Bearer $
   "${BASE}?page=1&per_page=200") || { echo "Error al listar usuarios" >&2; exit 1; }
 id=$(echo "$lista" | jq -r --arg e "$USUARIO" '[.users[]? | select(.email == $e)][0].id // empty')
 [ -n "$id" ] || { echo "El usuario existe pero no se encontró su id" >&2; exit 1; }
-cuerpo_put=$(jq -n --arg p "$CLAVE" --argjson m "$METADATOS" '{password:$p,email_confirm:true,app_metadata:$m}')
+cuerpo_put=$(jq -n --arg p "$CLAVE" --argjson m "$METADATOS" --argjson d "$DATOS" \
+  '{password:$p,email_confirm:true,app_metadata:$m,user_metadata:$d}')
 codigo=$(llamar PUT "${BASE}/${id}" "$cuerpo_put")
 [ "$codigo" = "200" ] || { echo "Error HTTP ${codigo} al actualizar el usuario de e2e (${ROL})" >&2; exit 1; }
 echo "usuario de e2e (${ROL}) listo"
