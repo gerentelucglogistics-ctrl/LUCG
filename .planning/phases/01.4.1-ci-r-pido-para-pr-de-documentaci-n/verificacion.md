@@ -35,4 +35,34 @@ Criterio 2 ✅ (los cinco jobs de antes corren igual, más `cambios`). Criterio 
 
 ## Ciclo 2: documentación (criterios 1 y 3, rama docs)
 
-Pendiente: se completa en el ciclo 3 con la evidencia del PR de este archivo (solo `.planning/`).
+PR solo de `.planning/` (este archivo, el SUMMARY del plan 03, ROADMAP y STATE). Clasificador de la base (`origin/dev` =
+`366eb5c`, ya con el clasificador) y despliegue clasificado desde el run del ciclo 1 (último iniciado, success).
+
+| Evidencia | Valor |
+|---|---|
+| PR | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/46 |
+| Fusionado por | `lucglogisticsbot` con `scripts/fusionar-dev.sh` (2026-12-07T00:55:26Z) |
+| Commit de fusión | `1eb4c4c8bcde0542bf44ef1526e2009d71149b97` |
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47725457097 (success) |
+| Log de `cambios` (CI) | `solo_docs=true` |
+| Checks del PR (`gh pr checks 46`) | `cambios` pass 6 s · `guardia` pass 44 s · `api`, `web`, `e2e-preview`, `visual-sitio` **skipping** |
+| Tiempo de cola del CI | 2 s (creado 00:54:15, primer job 00:54:17) |
+| Tiempo de ejecución del CI | 45 s (00:54:17 → 00:55:02); run completo 47 s. Ciclo 1 (código): ~18,5 min |
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47725599482 (success; 00:55:29 → 00:55:40, 11 s; ciclo 1: ~7 min) |
+| Log de `cambios` (despliegue) | `solo_docs=true` (con "Solo documentación desde 366eb5c" en el resumen del run) |
+| Jobs del despliegue | cambios=success; migraciones, desplegar-api, apps, sembrar-e2e, e2e, sentry = **skipped** |
+
+Criterio 1 ✅ (todos los checks requeridos reportan éxito en 47 s, < 2 min, y el bot fusionó; D-14 intacto).
+Criterio 3, rama docs ✅ (sin migrar, sin redesplegar la API y sin e2e).
+
+## Resumen de criterios
+
+| Criterio | Estado | Evidencia |
+|---|---|---|
+| 1. PR solo docs < 2 min y fusionado | ✅ | Ciclo 2: 47 s, PR #46 por el bot |
+| 2. PR de código corre los mismos jobs | ✅ | Ciclo 1: `api`, `web`, `e2e-preview`, `visual-sitio`, `guardia` en pass |
+| 3. Despliegue: docs sin e2e ni API; código igual | ✅ | Ciclo 2 todo skipped salvo `cambios`; ciclo 1 todo success |
+| 4. Protección y guardia sin debilitar | ✅ | Diff vacío de `.claude/` y scripts del bot; push y PR a `main` siempre completos; auditar-github solo con el hallazgo previo `main_ruleset` |
+
+El ciclo 3 (este registro, solo `.planning/`) vuelve a pasar por el camino rápido; sus URLs quedan en el informe de la
+sesión, no en el repo.
