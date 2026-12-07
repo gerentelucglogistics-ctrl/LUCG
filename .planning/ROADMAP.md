@@ -391,14 +391,57 @@ Plans:
 ### Phase 1.5: Consola
 
 **Hito**: H1 Conector IMILE
-**Goal**: Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
+**Goal**: Consola: el coordinador carga los archivos IMILE, sigue el tablero, resuelve equivalencias, revisa la liquidación y cierra el mes con el reporte IMILE congelado, sin usar CLI
 **Depends on**: Phase 1.4
-**Requirements**: TBD (hito H1: R10–R14, R20–R26)
+**Requirements**: R10, R11, R14, R20, R21, R22, R23, R24, R25, R26
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 1.5. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+  1. Las nueve pantallas de D-01 funcionan en dev contra la API real con sus estados (cargando, vacío, error con reintento, sin conexión) y los prototipos reemplazados ya no existen; un coordinador recorre carga → tablero → equivalencias → liquidación → cierre sin usar CLI.
+  2. Compuerta del hito H1: el mes real se carga en dev desde la consola; pendientes, vencidos, entregados tarde y entregas por repartidor (liquidables, sin tarifa, no liquidables) cuadran con el reconteo independiente desde los Excel originales (diferencias=0, cifras en `verificacion.md`); volver a subir un archivo no duplica nada.
+  3. «Cerrar mes» congela en una sola transacción la liquidación y el reporte IMILE del mes, con huella y corte a fin de mes en Bogotá; lo rechazan los DA pendientes o una importación en curso; después del cierre, el reporte y su .xlsx no cambian aunque se importe más.
+  4. El workflow de usuarios (y cuenta IMILE) de prod existe, es idempotente y queda probado en dev; la guía de arranque en prod queda en `docs/runbooks/arranque-prod.md` con los pasos humanos (SMTP, redirecciones) explícitos.
+  5. Playwright e2e, capturas de escritorio y móvil y Lighthouse de la consola en dev quedan en `verificacion.md`; R26 pasa a Complete.
 
-**Plans**: TBD
+**Plans**: 16 plans en 11 olas
+
+Plans:
+**Wave 1**
+- [ ] 01.5-01-PLAN.md — (ola 1) lecturas para la consola: lista de importaciones, cuentas, municipios y grupos del panel calculados en la API
+- [ ] 01.5-02-PLAN.md — (ola 1) reconteo independiente desde los Excel IMILE (contar y comparar)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 01.5-03-PLAN.md — (ola 2) migración 0009, reporte IMILE al corte congelado con huella y cierre conjunto (servicio), ADR-018
+- [ ] 01.5-04-PLAN.md — (ola 2) marco de la consola, pruebas web, tablero resumen, diagnóstico, SelectorCuenta y Paginador
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 01.5-05-PLAN.md — (ola 3) cierre de mes por HTTP: verificación previa, cierre, reporte y .xlsx; paridad con el reconteo
+- [ ] 01.5-06-PLAN.md — (ola 3) tablero completo (pendientes, vencimientos, tarde) y detalle de envío
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 01.5-07-PLAN.md — (ola 4) carga de archivos idempotente, importaciones y hallazgos
+- [ ] 01.5-08-PLAN.md — (ola 4) migración 0010 (auth.users → app.usuarios), script de provisión y pantalla /clave
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 01.5-09-PLAN.md — (ola 5) equivalencias y repartidores con tarifas
+- [ ] 01.5-10-PLAN.md — (ola 5) workflow de usuarios y cuenta IMILE, decisión de la guardia, ADR-019 y runbook de arranque en prod
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 01.5-11-PLAN.md — (ola 6) pantallas de cierre de mes y de liquidación, ListaVerificacion
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 01.5-12-PLAN.md — (ola 7) e2e de las nueve pantallas con estados y axe; borrar prototipos reemplazados
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 01.5-13-PLAN.md — (ola 8) spec de la compuerta H1 (fuera de e2e:dev) y capturas con fixtures
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 01.5-14-PLAN.md — (ola 9) verificación local, /simplify, /code-review y ciclo 1 en dev con 0009 y 0010
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 01.5-15-PLAN.md — (ola 10) compuerta H1 en dev: mes real por la consola, diferencias=0 y cierre único de 2026-10 y 2026-11
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 01.5-16-PLAN.md — (ola 11) verificacion.md, Lighthouse, workflow de usuarios en dev, R26 Complete, ciclo 2 y promoción
 
 ### Phase 2.1: Cuentas, contratos y reglas; usuarios y roles; RLS completa
 
