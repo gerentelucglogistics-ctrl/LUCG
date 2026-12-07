@@ -4,7 +4,8 @@ El endpoint (plan 08), el worker (plan 06) y el CLI (plan 07) llaman a estas mis
 
 - `crear_importacion` valida el archivo, exige contrato vigente, guarda el original en el bucket privado y
   registra la importación PENDIENTE (idempotente por `Idempotency-Key`; sin clave, D-04: cada subida es una
-  importación nueva).
+  importación nueva). Reenviar con la misma clave reencola una PENDIENTE o PROCESANDO (reanudar) y crea una
+  nueva si la repetida quedó FALLIDA.
 - `procesar_importacion` descarga el original y registra cada fila en su propia transacción, con el INSERT
   del reporte en la misma transacción del evento; reanudar salta las filas ya escritas.
   Errores de infraestructura (base caída, Storage no disponible) se propagan para que el job reintente
@@ -31,7 +32,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import Principal
 from app.core.db import conexion_caida, fijar_contexto
 from app.core.errors import ErrorDominio
-from app.core.idempotency import ejecutar_idempotente
+from app.core.idempotency import ejecutar_idempotente, reemplazar_respuesta
 from app.modules.conectores.imile import lectura, payloads, storage
 from app.modules.conectores.imile.columnas import TipoArchivo
 from app.modules.conectores.imile.errores import (
@@ -63,6 +64,9 @@ _CONTEOS = tuple(ConteosOut.model_fields)
 #: Estados finales con filas aplicadas (tras ellos se recalcula la calidad, D-11 de 1.3).
 COMPLETADAS = frozenset({"COMPLETADA", "COMPLETADA_CON_ERRORES"})
 _TERMINALES = COMPLETADAS | {"FALLIDA"}
+#: Estados en los que un reenvío con la misma clave vuelve a encolar el procesamiento (reanudable).
+_POR_ENCOLAR = frozenset({"PENDIENTE", "PROCESANDO"})
+_AMBITO = "importaciones-imile"
 
 
 @dataclass(frozen=True)
@@ -199,7 +203,7 @@ def crear_importacion(
         try:
             respuesta = ejecutar_idempotente(
                 s,
-                ambito="importaciones-imile",
+                ambito=_AMBITO,
                 clave=clave,
                 cuerpo={"sha256": sha256, "cuenta_id": str(cuenta_id), "tipo": tipo.value},
                 ejecutar=ejecutar,
@@ -211,11 +215,18 @@ def crear_importacion(
             punto.rollback()
         else:
             punto.commit()
-        # Estado actual (no el guardado en la respuesta idempotente): un reenvío de algo ya procesado no
-        # se encola otra vez, y uno que quedó PENDIENTE (caída entre el commit y el encolado) sí.
+        # Estado actual (no el guardado en la respuesta idempotente): un reenvío de algo ya completado no se
+        # encola otra vez; uno PENDIENTE (caída entre el commit y el encolado) o PROCESANDO (el job se cayó a
+        # mitad; es reanudable y el lock por importación evita dos a la vez) sí. Uno que quedó FALLIDA
+        # (original ausente, alterado o ilegible) es una importación nueva y la clave pasa a devolver esa.
         importacion = _importacion_out(_leer_importacion(s, uuid.UUID(str(respuesta["id"]))))
+        if importacion.estado == "FALLIDA":
+            importacion = insertar()
+            reemplazar_respuesta(
+                s, ambito=_AMBITO, clave=clave, respuesta=importacion.model_dump(mode="json")
+            )
     s.commit()
-    return ImportacionCreada(importacion=importacion, encolar=importacion.estado == "PENDIENTE")
+    return ImportacionCreada(importacion=importacion, encolar=importacion.estado in _POR_ENCOLAR)
 
 
 def obtener_importacion(

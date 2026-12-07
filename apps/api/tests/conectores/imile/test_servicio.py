@@ -173,17 +173,60 @@ def test_crear_misma_clave_mismo_cuerpo_devuelve_la_misma(
     assert _cantidad_importaciones(sesion_lucg, cuenta_imile) == 1
 
 
-def test_crear_reenvio_de_importacion_terminada_no_encola(
+def _poner_estado(s: Session, importacion_id: uuid.UUID, estado: str) -> None:
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    s.execute(
+        text("update app.importaciones set estado = :e where id = :id"), {"id": importacion_id, "e": estado}
+    )
+    s.commit()
+
+
+def test_crear_reenvio_de_importacion_completada_no_encola(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
 ) -> None:
     datos = fixture_bytes("llegada.xlsx")
     clave = f"k-{uuid.uuid4()}"
     primera = _crear(sesion_lucg, cuenta_imile, datos, clave=clave)
-    servicio.marcar_fallida(sesion_lucg, primera.importacion.id, "PRUEBA")
+    _poner_estado(sesion_lucg, primera.importacion.id, "COMPLETADA")
     segunda = _crear(sesion_lucg, cuenta_imile, datos, clave=clave)
     assert segunda.importacion.id == primera.importacion.id
-    assert segunda.importacion.estado == "FALLIDA"
+    assert segunda.importacion.estado == "COMPLETADA"
     assert segunda.encolar is False
+
+
+def test_crear_reenvio_de_importacion_procesando_reencola(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    """El job se cayó a mitad: subir el mismo archivo la reanuda (misma importación, otra vez en cola)."""
+    datos = fixture_bytes("llegada.xlsx")
+    clave = f"k-{uuid.uuid4()}"
+    primera = _crear(sesion_lucg, cuenta_imile, datos, clave=clave)
+    _poner_estado(sesion_lucg, primera.importacion.id, "PROCESANDO")
+    segunda = _crear(sesion_lucg, cuenta_imile, datos, clave=clave)
+    assert segunda.importacion.id == primera.importacion.id
+    assert segunda.importacion.estado == "PROCESANDO"
+    assert segunda.encolar is True
+    assert _cantidad_importaciones(sesion_lucg, cuenta_imile) == 1
+
+
+def test_crear_reenvio_de_importacion_fallida_crea_una_nueva(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    """La repetida quedó FALLIDA: el mismo archivo con la misma clave es una importación nueva PENDIENTE,
+    con el original subido otra vez, y desde entonces la clave devuelve la nueva."""
+    datos = fixture_bytes("llegada.xlsx")
+    clave = f"k-{uuid.uuid4()}"
+    primera = _crear(sesion_lucg, cuenta_imile, datos, clave=clave)
+    servicio.marcar_fallida(sesion_lucg, primera.importacion.id, "PRUEBA")
+    storage_falso.clear()
+    segunda = _crear(sesion_lucg, cuenta_imile, datos, clave=clave)
+    assert segunda.importacion.id != primera.importacion.id
+    assert (segunda.importacion.estado, segunda.encolar) == ("PENDIENTE", True)
+    assert list(storage_falso.values()) == [datos]
+    tercera = _crear(sesion_lucg, cuenta_imile, datos, clave=clave)
+    assert tercera.importacion.id == segunda.importacion.id
+    assert _cantidad_importaciones(sesion_lucg, cuenta_imile) == 2
+    assert _fila_bd(sesion_lucg, primera.importacion.id)["estado"] == "FALLIDA"
 
 
 def test_crear_misma_clave_otro_archivo_422(
