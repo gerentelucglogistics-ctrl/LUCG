@@ -2,19 +2,19 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 1.5
-current_phase_name: consola
-current_plan: Not started
-status: planning
+current_phase: 01.4.1
+current_phase_name: ci-rapido-para-pr-de-documentacion
+current_plan: 3
+status: executing
 stopped_at: Phase 1.4 context gathered
-last_updated: "2026-12-06T22:00:13.209Z"
-last_activity: 2026-12-06
+last_updated: "2026-12-07T00:16:18.021Z"
+last_activity: 2026-12-07
 progress:
-  total_phases: 36
+  total_phases: 37
   completed_phases: 9
-  total_plans: 108
-  completed_plans: 108
-  percent: 25
+  total_plans: 111
+  completed_plans: 110
+  percent: 24
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -93,6 +93,8 @@ Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada e
 
 2026-12-06: fase 1.4 cerrada en dev (12 planes, 11 olas; ciclo 1 PR #43, ciclo 2 de documentos), a la espera de gsd-verifier (sesión principal; con passed se marca 1.4 en la lista del hito). Siguiente: `just promover-prod "H1 / 1.4 Equivalencias, cargos y liquidación"` (lleva 1.2, 1.3 y 1.4 en el mismo PR dev → main; la migración 0008 llega a prod con tablas vacías; único paso humano: aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 1.5`.
 
+2026-12-06: gsd-verifier de 1.4 passed (5/5 criterios; `01.4-VERIFICATION.md`); ciclo 2 de documentos PR #44 fusionado por el bot (11e9732). Fase 1.4.1 INSERTADA tras 1.4 a pedido del desarrollador: CI rápido para PR de documentación (el ciclo 2, solo docs, corrió api, web y e2e como un PR de código). Siguiente: `just promover-prod "H1 / 1.4 Equivalencias, cargos y liquidación"` (lleva 1.2, 1.3 y 1.4), luego `/clear` y `/gsd:plan-phase 1.4.1` (rama `fase/01.4.1-ci-rapido-docs`); después `/gsd:discuss-phase 1.5`.
+
 Backlog de 1.4: (1) preguntas al contador A1 (tipos de documento) y A6 (CSV con BOM y coma, CT-02); (2) tarifas reales de repartidores, de gerencia; (3) sembrar `app.usuarios` para los usuarios e2e (o esperar a 2.1) para que el actor de los CLI funcione en dev sin fila manual; en prod los CLI no tendrán actor hasta que 2.1/1.5 cree usuarios; (4) omitidos de /simplify y /code-review: `dentro_del_repo` duplicado con `scripts/imile_comun.py` (se mantiene con prueba de paridad), relectura por lote de ADR-016, `auditar` en envios, índices nuevos y ajustes menores de worker/router (detalle en `01.4-11-SUMMARY.md`).
 
 ## Project Reference
@@ -100,19 +102,19 @@ Backlog de 1.4: (1) preguntas al contador A1 (tipos de documento) y A6 (CSV con 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 01.4 — equivalencias-de-repartidor-cargos-y-liquidaci-n-por-paquete
+**Current focus:** Phase 01.4.1 — ci-rapido-para-pr-de-documentacion
 
 ## Current Position
 
-Phase: 01.4 (equivalencias-de-repartidor-cargos-y-liquidaci-n-por-paquete) — EXECUTING
-Plan: 12 of 12
-**Current Phase:** 1.5
-**Current Phase Name:** consola
-**Current Plan:** Not started
-**Total Plans in Phase:** 12
-**Status:** Ready to plan
-**Last Activity:** 2026-12-06
-**Last Activity Description:** Phase 01.4 complete, transitioned to Phase 1.5
+Phase: 01.4.1 (ci-rapido-para-pr-de-documentacion) — EXECUTING
+Plan: 3 of 3
+**Current Phase:** 01.4.1
+**Current Phase Name:** ci-rapido-para-pr-de-documentacion
+**Current Plan:** 3
+**Total Plans in Phase:** 3
+**Status:** Ready to execute
+**Last Activity:** 2026-12-07
+**Last Activity Description:** Phase 01.4.1 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 

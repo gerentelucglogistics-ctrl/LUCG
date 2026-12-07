@@ -19,6 +19,7 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 - [x] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 - [x] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 - [x] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
+- [ ] 1.4.1 CI rápido para PR de documentación (INSERTADA)
 - [ ] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
 
 Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
@@ -365,6 +366,27 @@ Plans:
 - [x] 01.4-10-PLAN.md — (ola 9) cliente regenerado, e2e liquidacion-api de solo lectura y glosario
 - [x] 01.4-11-PLAN.md — (ola 10) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
 - [x] 01.4-12-PLAN.md — (ola 11) carga real en dev (ruta del CSV: único insumo humano), cruce y cuadre del mes, verificacion.md y ciclo 2
+
+### Phase 01.4.1: CI rápido para PR de documentación (INSERTED)
+
+**Hito**: H1 Conector IMILE (infraestructura de CI)
+**Goal:** Que los PR que solo cambian documentación (`.planning/`, `docs/`, `*.md`) pasen CI y se fusionen a dev en minutos, sin correr `api` (pytest con cobertura), `web` ni `e2e-preview`, y que el despliegue a dev no repita el e2e completo cuando el commit fusionado solo trae documentación.
+**Requirements**: ninguno de producto (pedido del desarrollador el 2026-12-06: el ciclo 2 de la fase 1.4, solo documentación, tardó como un PR de código)
+**Depends on:** Phase 1.4
+**Success Criteria** (what must be TRUE):
+
+  1. Un PR solo de documentación pasa todos los checks requeridos en menos de 2 minutos y `scripts/fusionar-dev.sh` lo fusiona (D-14 sigue cumpliéndose: los checks requeridos reportan éxito, no quedan pendientes).
+  2. Un PR que toca código (o `supabase/`, `.github/`, `package.json`, `pyproject.toml`, lockfiles, `justfile`, `scripts/`) corre exactamente los mismos jobs que hoy.
+  3. Tras fusionar un commit solo de documentación, el despliegue a dev no ejecuta el e2e completo ni redespliega la API; con código, todo igual que hoy.
+  4. La protección de ramas de `dev` y `main` y la guardia de prod no se debilitan; el PR dev → main del cierre de fase sigue exigiendo todos los checks.
+
+**Plans:** 2/3 plans executed
+
+Plans:
+
+- [x] 01.4.1-01-PLAN.md — (ola 1) clasificador de cambios con lista blanca y pruebas sin red; caso solo docs en fusionar-dev
+- [x] 01.4.1-02-PLAN.md — (ola 2) job cambios en ci.yml y deploy-dev.yml, desplegar-api, ADR-017 y mensaje de cierre-fase
+- [ ] 01.4.1-03-PLAN.md — (ola 3) verificación local, ciclo de código y ciclo de documentación en dev, verificacion.md
 
 ### Phase 1.5: Consola
 
