@@ -33,9 +33,12 @@
    `totales`: además de `global` y `por_cuenta`, un periodo cerrado desde 1.5 trae `reportes_imile` (un mapa vacío si
    ninguna cuenta tuvo eventos IMILE). Los periodos cerrados antes no la tienen.
 4. **Huella del reporte.** sha256 del JSON canónico (`sort_keys`, separadores sin espacios, montos y horas como
-   texto) del reporte, sin dos campos del aviso que dependen del momento del cálculo y no del mes:
-   `aviso.congelado_en` y `aviso.ultima_importacion_entregas`. Así el borrador y lo congelado tienen la misma huella,
-   y una importación del mes siguiente no la mueve. Al leer un reporte CERRADO se recalcula la huella y se compara con
+   texto) del reporte entero, sin exclusiones (revisión de 1.5, CR-8 y AL-1). El aviso se mide dentro del periodo
+   hasta el corte: `ultima_entrega_importada` es la última entrega del mes hasta el corte y
+   `ultima_importacion_entregas` la última importación de entregas terminada entre el inicio del mes y el corte, así
+   que nada del mes siguiente lo mueve. La hora del congelado no va en el JSON: es `cerrado_en` de la fila (y
+   `congelado_en` de la respuesta). Así el borrador y lo congelado tienen la misma huella, y una importación del mes
+   siguiente no la mueve. Al leer un reporte CERRADO se recalcula la huella y se compara con
    la de la fila y con `totales.reportes_imile`; si no coincide, Sentry recibe un mensaje sin valores (solo el tag
    `periodo`) y la lectura falla con `INTEGRIDAD_REPORTE`.
 5. **Corte = último instante del mes en Bogotá** (D-08; regla 7, guardado en UTC). Pendientes, vencidos y tarde se

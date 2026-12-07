@@ -60,12 +60,6 @@ class FilaCorteImile(BaseModel):
     multa_monto: Decimal | None
 
 
-class AvisoCierreImile(AvisoDatosOut):
-    """D-01 de 1.3 con `calculado_en` = corte; `congelado_en` solo en lo congelado (fuera de la huella)."""
-
-    congelado_en: HoraUTC | None = None
-
-
 class ReporteImile(BaseModel):
     periodo: str
     corte: HoraUTC
@@ -74,7 +68,9 @@ class ReporteImile(BaseModel):
     vencidos: list[FilaCorteImile]
     tarde: list[FilaCorteImile]
     multa: MultaOut
-    aviso: AvisoCierreImile
+    # D-01 de 1.3 medido dentro del periodo hasta el corte (`calculado_en` = corte); entra en la huella.
+    # La hora del congelado vive en la fila (`cerrado_en`), no aquí.
+    aviso: AvisoDatosOut
 
 
 class HuellaReporteImile(BaseModel):

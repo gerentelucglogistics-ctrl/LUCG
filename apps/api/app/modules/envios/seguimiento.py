@@ -23,11 +23,11 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
 """
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, Protocol
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -91,19 +91,23 @@ _HECHOS = text(
 # D-04: sin plazo en cualquier estado.
 _SIN_PLAZO = text("select count(*) from app.envios where cuenta_id = :cuenta and fecha_limite is null")
 
-# Aviso de D-01 (supuesto A4: también cuentan las importaciones COMPLETADA_CON_ERRORES). Con `:hasta`, la
-# última entrega se mide hasta esa hora (reporte al corte de 1.5: una entrega del mes siguiente no lo cambia).
+# Aviso de D-01 (supuesto A4: también cuentan las importaciones COMPLETADA_CON_ERRORES). Con `:desde`/`:hasta`
+# la última entrega y la última importación se miden dentro de esa ventana (reporte al corte de 1.5: lo del
+# mes siguiente no lo cambia y ambas entran en la huella).
 _AVISO = text(
     "select"
     " (select max(v.hora_dispositivo) from app.eventos v"
     "   where v.cuenta_id = :cuenta and v.tipo = cast(:entrega as app.tipo_evento)"
     "   and (v.payload -> :clave_servidor) is null"
+    "   and (cast(:desde as timestamptz) is null or v.hora_dispositivo >= :desde)"
     "   and (cast(:hasta as timestamptz) is null or v.hora_dispositivo <= :hasta))"
     " as ultima_entrega_importada,"
     " (select max(i.terminado_en) from app.importaciones i"
     "   where i.cuenta_id = :cuenta and i.tipo = 'ENTREGAS'"
     # Mismos estados que `conectores.imile.servicio.COMPLETADAS` (envios no importa el conector).
-    "   and i.estado in ('COMPLETADA', 'COMPLETADA_CON_ERRORES')) as ultima_importacion_entregas"
+    "   and i.estado in ('COMPLETADA', 'COMPLETADA_CON_ERRORES')"
+    "   and (cast(:desde as timestamptz) is null or i.terminado_en >= :desde)"
+    "   and (cast(:hasta as timestamptz) is null or i.terminado_en <= :hasta)) as ultima_importacion_entregas"
 )
 
 
@@ -265,7 +269,17 @@ def _vencimientos(
         )
 
 
-def _total_multa(cfg: ConfigMulta, filas: list[VencimientoOut]) -> MultaOut:
+class ConMulta(Protocol):
+    """Una fila con su multa estimada (`VencimientoOut` o `FilaCorte`)."""
+
+    @property
+    def multa_estado(self) -> Literal["CALCULADA", "POR_CONFIRMAR"]: ...
+    @property
+    def multa_monto(self) -> Decimal | None: ...
+
+
+def total_multa(cfg: ConfigMulta, filas: Iterable[ConMulta]) -> MultaOut:
+    """Multa total de las filas, con la leyenda de D-06 de 1.3 si queda por confirmar."""
     total = sumar_montos(cfg, (EstimacionMulta(v.multa_estado, v.multa_monto) for v in filas))
     return MultaOut(
         estado=total.estado,
@@ -276,9 +290,15 @@ def _total_multa(cfg: ConfigMulta, filas: list[VencimientoOut]) -> MultaOut:
 
 
 def aviso_datos(
-    s: Session, cuenta_id: uuid.UUID, *, ahora: datetime, hasta: datetime | None = None
+    s: Session,
+    cuenta_id: uuid.UUID,
+    *,
+    ahora: datetime,
+    desde: datetime | None = None,
+    hasta: datetime | None = None,
 ) -> AvisoDatosOut:
-    """Hasta dónde llegan los datos (D-01); con `hasta`, la última entrega se mide hasta esa hora."""
+    """Hasta dónde llegan los datos (D-01); con `desde`/`hasta`, la última entrega y la última importación de
+    entregas se miden dentro de esa ventana (reporte de cierre del mes)."""
     fila = (
         s.execute(
             _AVISO,
@@ -286,6 +306,7 @@ def aviso_datos(
                 "cuenta": cuenta_id,
                 "entrega": TipoEvento.IMILE_ENTREGA.value,
                 "clave_servidor": CLAVE_SERVIDOR,
+                "desde": desde,
                 "hasta": hasta,
             },
         )
@@ -338,7 +359,7 @@ def resumen(
         vencidos=vencidos,
         entregados_tarde=len(filas) - vencidos,
         sin_plazo=sin_plazo,
-        multa=_total_multa(reglas.multa, filas),
+        multa=total_multa(reglas.multa, filas),
         riesgo_perdido=riesgo,
     )
 
@@ -390,7 +411,7 @@ def filas_vencimientos(
         filas.append(v)
         if max_filas is not None and len(filas) > max_filas:
             raise ExportacionDemasiadoGrande
-    return filas, _total_multa(reglas.multa, filas)
+    return filas, total_multa(reglas.multa, filas)
 
 
 def vencimientos(

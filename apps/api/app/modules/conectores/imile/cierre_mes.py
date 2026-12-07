@@ -20,9 +20,9 @@ transacción (fase 1.5; D-06..D-10, ADR-018).
 - El corte es el último instante del mes en Bogotá (D-08). Pendientes, vencidos y tarde se miden al corte con
   `seguimiento.al_corte` (llegada y entrega contra el corte, contrato vigente en la fecha del corte), así que
   da lo mismo calcular el día 2 o el día 5 del mes siguiente.
-- La huella es sha256 del JSON canónico del reporte sin lo que depende del momento del cálculo:
-  `aviso.congelado_en` y `aviso.ultima_importacion_entregas` (una importación del mes siguiente la mueve sin
-  cambiar el mes). Así el borrador y lo congelado coinciden.
+- La huella es sha256 del JSON canónico del reporte entero: el aviso se mide dentro del periodo hasta el
+  corte (nada del mes siguiente lo mueve) y la hora del congelado vive en la fila (`cerrado_en`), no en el
+  JSON. Así el borrador y lo congelado coinciden.
 - Solo lee `app.eventos` (reglas 2 y 3: nunca escribe eventos, P-01.5-04). No hace commit: el llamador (router
   o CLI) ya fijó el contexto y confirma. La hora actual siempre llega como parámetro (`ahora`).
 """
@@ -42,7 +42,6 @@ from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile.errores import CierreBloqueado, IntegridadReporte, ReporteNoExiste
 from app.modules.conectores.imile.esquemas_cierre import (
-    AvisoCierreImile,
     CierreMesOut,
     ClaseRepartidorImile,
     CodigoVerificacion,
@@ -60,16 +59,12 @@ from app.modules.conectores.imile.esquemas_cierre import (
 from app.modules.envios.consulta import entregas_para_cargos
 from app.modules.envios.errores import ReglasContratoInvalidas
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
-from app.modules.envios.esquemas_seguimiento import MultaOut
 from app.modules.envios.estados import TipoEvento
 from app.modules.envios.plazos import BOGOTA
-from app.modules.envios.seguimiento import CorteImile, FilaCorte, al_corte, aviso_datos
+from app.modules.envios.seguimiento import FilaCorte, al_corte, aviso_datos, total_multa
 from app.modules.envios.servicio import reglas_vigentes
 from app.modules.envios.vencimientos import (
-    LEYENDA_POR_CONFIRMAR,
-    EstimacionMulta,
     leer_config_multa,
-    sumar_montos,
 )
 from app.modules.liquidacion import calculo, periodos
 from app.modules.liquidacion.actor import actor_interno
@@ -117,8 +112,6 @@ IMPORTACIONES_EN_CURSO = text(
 
 _TIPOS_IMILE = [TipoEvento.IMILE_LLEGADA.value, TipoEvento.IMILE_ENTREGA.value]
 _ORDEN_CLASE: dict[ClaseRepartidorImile, int] = {"LIQUIDABLE": 0, "NO_LIQUIDABLE": 1, "PENDIENTE": 2}
-# Campos del aviso que dependen del momento del cálculo y no del mes: fuera de la huella.
-_FUERA_DE_HUELLA = frozenset({"congelado_en", "ultima_importacion_entregas"})
 
 
 def _validar(periodo: str) -> None:
@@ -211,26 +204,16 @@ def _fila(f: FilaCorte) -> FilaCorteImile:
     return FilaCorteImile.model_validate(f, from_attributes=True)
 
 
-def _multa(c: CorteImile) -> MultaOut:
-    filas = c.vencidos + c.tarde
-    total = sumar_montos(c.config, (EstimacionMulta(f.multa_estado, f.multa_monto) for f in filas))
-    return MultaOut(
-        estado=total.estado,
-        tipo=c.config.tipo,
-        total=total.monto,
-        leyenda=LEYENDA_POR_CONFIRMAR if total.estado == "POR_CONFIRMAR" else None,
-    )
-
-
 def calcular_reporte(s: Session, cuenta_id: uuid.UUID, periodo: str, *, ahora: datetime) -> ReporteImile:
     """Reporte IMILE de la cuenta en el periodo, medido al corte (o a `ahora` si el mes no ha terminado).
 
-    Borrador: `aviso.congelado_en` es None; el cierre lo fija al congelar.
+    El aviso (última entrega y última importación de entregas) se mide dentro del periodo hasta la misma
+    referencia: lo del mes siguiente no lo mueve, así que entra entero en la huella.
     """
     corte = corte_del_periodo(periodo)
     referencia = min(corte, ahora)
-    c = al_corte(s, cuenta_id, corte=referencia, periodo_desde=inicio_del_periodo(periodo))
-    aviso = aviso_datos(s, cuenta_id, ahora=referencia, hasta=referencia)
+    inicio = inicio_del_periodo(periodo)
+    c = al_corte(s, cuenta_id, corte=referencia, periodo_desde=inicio)
     return ReporteImile(
         periodo=periodo,
         corte=corte,
@@ -238,16 +221,14 @@ def calcular_reporte(s: Session, cuenta_id: uuid.UUID, periodo: str, *, ahora: d
         pendientes_al_corte=c.pendientes,
         vencidos=[_fila(f) for f in c.vencidos],
         tarde=[_fila(f) for f in c.tarde],
-        multa=_multa(c),
-        aviso=AvisoCierreImile(**aviso.model_dump()),
+        multa=total_multa(c.config, c.vencidos + c.tarde),
+        aviso=aviso_datos(s, cuenta_id, ahora=referencia, desde=inicio, hasta=referencia),
     )
 
 
 def _huella(datos: Mapping[str, Any]) -> str:
-    """sha256 del JSON canónico (sort_keys, sin espacios; montos y horas ya como texto), sin los campos del
-    aviso que dependen del momento del cálculo (`_FUERA_DE_HUELLA`)."""
-    aviso = {k: v for k, v in datos["aviso"].items() if k not in _FUERA_DE_HUELLA}
-    canonico = json.dumps({**datos, "aviso": aviso}, sort_keys=True, separators=(",", ":"))
+    """sha256 del JSON canónico del reporte entero (sort_keys, sin espacios; montos y horas ya como texto)."""
+    canonico = json.dumps(datos, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonico.encode()).hexdigest()
 
 
@@ -396,12 +377,13 @@ def cerrar_mes(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: datetime
     ]
     if bloqueos:
         raise CierreBloqueado(bloqueos)
-    reportes = [(c, calcular_reporte(s, c, periodo, ahora=ahora)) for c in cuentas]
-    huellas = [(c, huella_reporte(r)) for c, r in reportes]
+    # Cada reporte se serializa una vez: el mismo dict da la huella y el JSON congelado.
+    datos = [(c, calcular_reporte(s, c, periodo, ahora=ahora).model_dump(mode="json")) for c in cuentas]
+    huellas = [(c, _huella(d)) for c, d in datos]
     cerrado = periodos.cerrar_periodo(
         s, periodo, actor_id=actor_id, ahora=ahora, reportes_imile={str(c): h for c, h in huellas}
     )
-    if reportes:
+    if datos:
         s.execute(
             INSERTAR_REPORTE,
             [
@@ -409,12 +391,12 @@ def cerrar_mes(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: datetime
                     "c": c,
                     "p": periodo,
                     "corte": corte,
-                    "reporte": _congelar(r, ahora).model_dump_json(),
+                    "reporte": json.dumps(d),
                     "huella": h,
                     "actor": actor_id,
                     "ahora": ahora,
                 }
-                for (c, r), (_, h) in zip(reportes, huellas, strict=True)
+                for (c, d), (_, h) in zip(datos, huellas, strict=True)
             ],
         )
     auditar(
@@ -428,12 +410,6 @@ def cerrar_mes(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: datetime
         motivo=None,
     )
     return _salida(cerrado, huellas)
-
-
-def _congelar(reporte: ReporteImile, ahora: datetime) -> ReporteImile:
-    """El reporte con `aviso.congelado_en`; la huella no lo incluye."""
-    aviso = reporte.aviso.model_copy(update={"congelado_en": ahora.astimezone(UTC)})
-    return reporte.model_copy(update={"aviso": aviso})
 
 
 # --- lectura --------------------------------------------------------------------------------------------

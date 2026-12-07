@@ -294,13 +294,12 @@ def _reporte_api(tmp_path: Path, *, entregas: int = 9, vencidos: int = 2, tarde:
     """JSON con la forma real de GET /api/v1/cierres/imile/{periodo}, armado con el modelo de la API."""
     from app.modules.conectores.imile.cierre_mes import corte_del_periodo
     from app.modules.conectores.imile.esquemas_cierre import (
-        AvisoCierreImile,
         EntregasMesImile,
         FilaCorteImile,
         ReporteCierreImileOut,
         ReporteImile,
     )
-    from app.modules.envios.esquemas_seguimiento import MultaOut
+    from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut
 
     corte = corte_del_periodo("2026-11")
     fila = FilaCorteImile(
@@ -331,7 +330,7 @@ def _reporte_api(tmp_path: Path, *, entregas: int = 9, vencidos: int = 2, tarde:
             vencidos=[fila] * vencidos,
             tarde=[fila] * tarde,
             multa=MultaOut(estado="POR_CONFIRMAR", tipo=None, total=None, leyenda="por confirmar: gerencia"),
-            aviso=AvisoCierreImile(
+            aviso=AvisoDatosOut(
                 calculado_en=corte, ultima_entrega_importada=None, ultima_importacion_entregas=None
             ),
         ),

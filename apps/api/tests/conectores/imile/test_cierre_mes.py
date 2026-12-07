@@ -29,12 +29,11 @@ from app.modules.conectores.imile.cierre_mes import (
 )
 from app.modules.conectores.imile.errores import IntegridadReporte, ReporteNoExiste
 from app.modules.conectores.imile.esquemas_cierre import (
-    AvisoCierreImile,
     CierreMesOut,
     EntregasMesImile,
     ReporteImile,
 )
-from app.modules.envios.esquemas_seguimiento import MultaOut
+from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
@@ -169,7 +168,7 @@ def test_tracer_cerrar_mes_congela_periodo_y_reporte(sesion_lucg: Session, cuent
     assert (rep["periodo"], rep["huella"], rep["cerrado_por"]) == ("2026-10", mio.huella, ACTOR)
     assert rep["corte"] == corte_del_periodo("2026-10") and rep["cerrado_en"] == AHORA_NOV
     assert rep["reporte"]["entregas"]["total"] == _ultimas_en(s, cuenta, "2026-10") > 0
-    assert rep["reporte"]["aviso"]["congelado_en"] is not None
+    assert "congelado_en" not in rep["reporte"]["aviso"]  # la hora del congelado es la de la fila
 
 
 def test_tracer_reporte_de_entregas_por_municipio_y_repartidor(
@@ -183,7 +182,6 @@ def test_tracer_reporte_de_entregas_por_municipio_y_repartidor(
     assert all(x.repartidor_id is None and x.nombre is None for x in e.por_repartidor)
     assert e.por_repartidor[0].das == sorted(e.por_repartidor[0].das) and e.por_repartidor[0].das
     assert r.corte == corte_del_periodo("2026-10") and r.aviso.calculado_en == r.corte
-    assert r.aviso.congelado_en is None
 
 
 def test_tracer_reporte_agrupa_por_repartidor_confirmado(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
@@ -237,7 +235,7 @@ def test_tracer_cerrar_mes_no_escribe_eventos(sesion_lucg: Session, cuenta: uuid
     assert s.execute(contar, {"c": cuenta}).scalar_one() == antes
 
 
-def test_huella_es_sha256_del_json_canonico_sin_congelado_en(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_huella_es_sha256_del_json_canonico_entero(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
     s = sesion_lucg
     despejar_bloqueos_cierre(s)  # antes del borrador: resolver los DA cambia su clase en el reporte
     borrador = calcular_reporte(s, cuenta, "2026-10", ahora=AHORA_NOV)
@@ -256,7 +254,7 @@ def test_transaccion_rollback_si_falla_el_insert_del_reporte(
 ) -> None:
     s = sesion_lucg
     # Una huella que la base rechaza (check de 64 hex): el insert falla después del UPDATE del periodo.
-    monkeypatch.setattr(cierre_mes, "huella_reporte", lambda _r: "no-es-una-huella")
+    monkeypatch.setattr(cierre_mes, "_huella", lambda _d: "no-es-una-huella")
     with pytest.raises(DBAPIError, match="check"), s.begin_nested():
         _cerrar(s, "2026-10", ahora=AHORA_NOV)
     fila = _fila_periodo(s, "2026-10")
@@ -412,6 +410,34 @@ def test_corte_importar_entrega_del_mes_siguiente_no_cambia_la_huella(
     assert despues.aviso.ultima_entrega_importada == _bogota("2026-11-28 10:00:00")
 
 
+def test_corte_aviso_acotado_al_periodo_y_dentro_de_la_huella(
+    sesion_lucg: Session, escenario: Escenario
+) -> None:
+    """La última importación de entregas del aviso es la terminada dentro del periodo hasta el corte: una
+    importación de diciembre no la mueve, así que entra en la huella (CR-8, AL-1)."""
+    s = sesion_lucg
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    s.execute(
+        text("update app.importaciones set terminado_en = :t where cuenta_id = :c and tipo = 'ENTREGAS'"),
+        {"c": escenario.cuenta, "t": _bogota("2026-11-29 09:00:00")},
+    )
+    antes = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_2)
+    assert antes.aviso.ultima_importacion_entregas == _bogota("2026-11-29 09:00:00")
+    assert antes.aviso.ultima_entrega_importada == _bogota("2026-11-28 10:00:00")
+    # Termina «ahora» (reloj real), después del corte de noviembre.
+    _importar_entregas(s, escenario.cuenta, [(escenario.guias["D"], ENTREGA_D)])
+    despues = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5)
+    assert despues.aviso == antes.aviso
+    assert huella_reporte(despues) == huella_reporte(antes)
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    s.execute(
+        text("update app.importaciones set terminado_en = :t where cuenta_id = :c and tipo = 'ENTREGAS'"),
+        {"c": escenario.cuenta, "t": _bogota("2026-11-30 09:00:00")},
+    )
+    otra = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5)
+    assert huella_reporte(otra) != huella_reporte(antes)  # dentro del periodo sí cuenta
+
+
 def test_corte_segunda_entrega_del_mes_siguiente_no_saca_la_del_mes(
     sesion_lucg: Session, escenario: Escenario
 ) -> None:
@@ -526,11 +552,10 @@ def reporte_minimo(periodo: str) -> ReporteImile:
         vencidos=[],
         tarde=[],
         multa=MultaOut(estado="POR_CONFIRMAR", tipo=None, total=None, leyenda=LEYENDA_POR_CONFIRMAR),
-        aviso=AvisoCierreImile(
+        aviso=AvisoDatosOut(
             calculado_en=corte,
             ultima_entrega_importada=None,
             ultima_importacion_entregas=None,
-            congelado_en=corte,
         ),
     )
 
@@ -594,7 +619,6 @@ def test_huella_cerrado_lee_lo_congelado(
     leido = obtener_reporte(s, "2026-10", cuenta, ahora=AHORA_DIC)
     assert (leido.estado, leido.mes_terminado, leido.huella) == ("CERRADO", True, mio.huella)
     assert (leido.congelado_en, leido.cerrado_por) == (AHORA_NOV, ACTOR)
-    assert leido.reporte.aviso.congelado_en == AHORA_NOV
     total = leido.reporte.entregas.total
 
     # Una entrega de octubre importada después del cierre no cambia lo congelado.

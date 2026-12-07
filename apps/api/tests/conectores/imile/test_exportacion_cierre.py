@@ -15,7 +15,6 @@ from openpyxl import load_workbook
 from app.modules.conectores.imile import exportacion_cierre
 from app.modules.conectores.imile.cierre_mes import corte_del_periodo
 from app.modules.conectores.imile.esquemas_cierre import (
-    AvisoCierreImile,
     EntregasMesImile,
     EntregasMunicipioImile,
     EntregasRepartidorImile,
@@ -29,7 +28,7 @@ from app.modules.conectores.imile.exportacion_cierre import (
     nombre_archivo,
 )
 from app.modules.envios.errores import ExportacionDemasiadoGrande
-from app.modules.envios.esquemas_seguimiento import MultaOut
+from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut
 from app.modules.envios.vencimientos import LEYENDA_POR_CONFIRMAR
 
 CORTE = corte_del_periodo("2026-11")
@@ -84,7 +83,7 @@ def _reporte(
         vencidos=vencidos if vencidos is not None else [_fila(FORMULA)],
         tarde=tarde if tarde is not None else [_fila("G2")],
         multa=multa or MultaOut(estado="POR_CONFIRMAR", tipo=None, total=None, leyenda=LEYENDA_POR_CONFIRMAR),
-        aviso=AvisoCierreImile(
+        aviso=AvisoDatosOut(
             calculado_en=CORTE,
             ultima_entrega_importada=datetime(2026, 11, 28, 15, 0, tzinfo=UTC),
             ultima_importacion_entregas=None,
