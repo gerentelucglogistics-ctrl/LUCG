@@ -3,13 +3,13 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "01.5"
 current_phase_name: Consola
-current_plan: 14
+current_plan: 15
 status: executing
-stopped_at: Completed 01.5-13-PLAN.md
-last_updated: "2026-12-07T15:28:39.431Z"
+stopped_at: Completed 01.5-14-PLAN.md
+last_updated: "2026-12-07T17:25:38.437Z"
 last_activity: 2026-12-07
 last_activity_desc: Phase 01.5 execution started
-state_head: efff4da54494c06e40b15b5814b6b81e08930549
+state_head: cb14be0fbf207aa5ea3a98a455909a7197dbb3c5
 progress:
   total_phases: 31
   completed_phases: 10
@@ -115,10 +115,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 01.5 (Consola) — EXECUTING
-Plan: 14 of 16
+Plan: 15 of 16
 **Current Phase:** 01.5
 **Current Phase Name:** Consola
-**Current Plan:** 14
+**Current Plan:** 15
 **Total Plans in Phase:** 16
 **Status:** Ready to execute
 **Last Activity:** 2026-12-07 — Phase 01.5 execution started
@@ -128,8 +128,8 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-07T15:28:39.308Z
-**Stopped at:** Completed 01.5-13-PLAN.md
+**Last session:** 2026-12-07T17:25:38.332Z
+**Stopped at:** Completed 01.5-14-PLAN.md
 **Resume File:** None
 
 ## Performance Metrics
@@ -144,6 +144,7 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 | Phase 01.5 P09 | 20 min | 2 tasks | 7 files |
 | Phase 01.5 P10 | 35min | 3 tasks | 11 files |
 | Phase 01.5 P12 | 75 min | 3 tasks | 22 files |
+| Phase 01.5 P14 | ~2h 30m | 2 tasks | 5 files |
 
 ## Decisions
 
@@ -154,3 +155,4 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 01.5]: Fase 1.5 plan 08: el trigger t_sincronizar_usuario (auth.users a app.usuarios) es el servicio único de dev y prod; en conflicto solo cambia roles (ADR-019)
 - [Phase 01.5]: 01.5-10: guardia opción A (jaras97, 2026-12-07): el agente lanza usuarios.yml solo con entorno=dev explícito, nunca prod
 - [Phase 01.5]: 01.5-10: usuarios.yml es la única excepción a un solo job con environment: prod (ADR-019); prod solo desde main
+- [Phase 01.5]: 01.5-14: login.spec (solo local) lee el contexto en /consola/diagnostico; compuerta.test.sh hermetica frente a E2E_* heredadas; .planning/state.json en .gitignore
