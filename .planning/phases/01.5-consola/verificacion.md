@@ -180,15 +180,15 @@ e2e-dev y la compuerta (T-01.5-64).
 ### Consultas dev — [sesión principal]
 
 El ejecutor no tiene el MCP de Supabase. Consultas de solo lectura en lucg-dev (`mrmmnotufnenuanapdng`); anotar solo
-conteos o booleanos.
+conteos o booleanos. Corridas el 2026-12-07 por la sesión principal (MCP de Supabase, `read_only=true`).
 
 | # | SQL | Esperado | Resultado |
 |---|---|---|---|
-| 1 | `select 'superadministrador' = any(u.roles) as superadmin from app.usuarios u join auth.users a on a.id = u.id where a.id = '44fce852-6cc9-41fd-9fbd-4a99e26fb8d9';` (usuario e2e de CI) | `true` | |
-| 2 | `select a.raw_app_meta_data->'roles' ? 'superadministrador' as superadmin_auth from auth.users a where a.id = '44fce852-6cc9-41fd-9fbd-4a99e26fb8d9';` | `true` | |
-| 3 | `select count(*) from app.usuarios u join auth.users a on a.id = u.id where a.raw_app_meta_data->>'org_tipo' = 'lucg';` frente a `select count(*) from auth.users where raw_app_meta_data->>'org_tipo' = 'lucg';` | iguales (D-18), sin filas nuevas por la corrida | |
-| 4 | `select count(*) from app.cuentas where tipo = 'ALIADO' and nombre = 'IMILE';` | 1 | |
-| 5 | `select count(*) from app.contratos c join app.cuentas k on k.id = c.cuenta_id where k.tipo = 'ALIADO' and k.nombre = 'IMILE' and (c.vigente_hasta is null or c.vigente_hasta >= current_date);` | 1 | |
+| 1 | `select 'superadministrador' = any(u.roles) as superadmin from app.usuarios u join auth.users a on a.id = u.id where a.id = '44fce852-6cc9-41fd-9fbd-4a99e26fb8d9';` (usuario e2e de CI) | `true` | `true` ✓ |
+| 2 | `select a.raw_app_meta_data->'roles' ? 'superadministrador' as superadmin_auth from auth.users a where a.id = '44fce852-6cc9-41fd-9fbd-4a99e26fb8d9';` | `true` | `true` ✓ |
+| 3 | `select count(*) from app.usuarios u join auth.users a on a.id = u.id where a.raw_app_meta_data->>'org_tipo' = 'lucg';` frente a `select count(*) from auth.users where raw_app_meta_data->>'org_tipo' = 'lucg';` | iguales (D-18), sin filas nuevas por la corrida | 3 = 3 ✓ (2 del plan 14 más el superadministrador dedicado de la compuerta del plan 15; la corrida de usuarios.yml no agregó filas) |
+| 4 | `select count(*) from app.cuentas where tipo = 'ALIADO' and nombre = 'IMILE';` | 1 | 1 ✓ |
+| 5 | `select count(*) from app.contratos c join app.cuentas k on k.id = c.cuenta_id where k.tipo = 'ALIADO' and k.nombre = 'IMILE' and (c.vigente_hasta is null or c.vigente_hasta >= current_date);` | 1 | 1 ✓ |
 
 ## Pasos humanos de prod
 
