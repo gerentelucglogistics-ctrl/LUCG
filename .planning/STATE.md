@@ -6,8 +6,8 @@ current_phase: 1.5
 current_phase_name: consola
 current_plan: Not started
 status: planning
-stopped_at: Phase 1.4 context gathered
-last_updated: "2026-12-07T01:01:27.435Z"
+stopped_at: Phase 1.5 context gathered
+last_updated: "2026-12-07T02:23:40.208Z"
 last_activity: 2026-12-07
 progress:
   total_phases: 37
@@ -102,6 +102,8 @@ Backlog de 1.4: (1) preguntas al contador A1 (tipos de documento) y A6 (CSV con 
 
 2026-12-07: fase 01.4.1 ejecutada (3 olas, 3 planes; /simplify y /code-review hechos, 1 hallazgo importante corregido). Ciclo 1 PR #45 (código) fusionado por el bot; despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47724497880 en verde con `desplegar-api`. Ciclos 2 y 3 (solo `.planning/`) demuestran el camino rápido; evidencia en `.planning/phases/01.4.1-ci-r-pido-para-pr-de-documentaci-n/verificacion.md`. gsd-verifier passed 4/4; 1.4.1 marcada en la lista del hito. Siguiente: `just promover-prod` (1.2, 1.3, 1.4 y 01.4.1) y `/clear` + `/gsd:discuss-phase 1.5`. Backlog de /simplify: workflow reutilizable para la cadena de deploy-dev; reusar la lista de `cambios` en "Detectar cambios en el sitio"; `fetch-depth` menor si el repo crece.
 
+2026-12-06: contexto de 1.5 (Consola) capturado en `.planning/phases/01.5-consola/01.5-CONTEXT.md` (rama `fase/01.5-consola`). Nueve pantallas reales sobre las API de 1.2–1.4; los prototipos reemplazados se borran; «Cerrar mes» congela en una transacción la liquidación y el reporte IMILE (entregas; vencidos, tarde y multa con corte a fin de mes en Bogotá), bloqueado por DA pendientes o importación en curso; compuerta H1 en dev por la consola con reconteo independiente desde los Excel originales (conteos reales, montos sintéticos); usuarios de prod por workflow en el entorno `prod` aprobado por jaras97 (ADR nuevo); carga real en prod fuera de la compuerta, con runbook. Siguiente: `/clear` y `/gsd:plan-phase 1.5`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
@@ -125,6 +127,6 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-06T15:31:29.864Z
-**Stopped at:** Phase 1.4 context gathered
-**Resume File:** .planning/phases/01.4-equivalencias-de-repartidor-cargos-y-liquidaci-n-por-paquete/01.4-CONTEXT.md
+**Last session:** 2026-12-07T02:23:40.187Z
+**Stopped at:** Phase 1.5 context gathered
+**Resume File:** .planning/phases/01.5-consola/01.5-CONTEXT.md
