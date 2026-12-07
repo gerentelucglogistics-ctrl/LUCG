@@ -110,6 +110,17 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
+    // Lighthouse de /consola/imile con sesión en dev (D-14): se corre a mano; NO entra a dev, e2e:dev ni CI. El spec lanza
+    // su propio Chromium persistente y deja los JSON solo en LIGHTHOUSE_SALIDA_PRIVADA (fuera del repo).
+    {
+      name: "lighthouse-dev",
+      dependencies: ["setup"],
+      testMatch: /lighthouse-consola/,
+      timeout: 300_000,
+      outputDir: path.join(os.tmpdir(), "lucg-lighthouse-dev"),
+      use: { baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
     // Capturas de la consola con fixtures y SOLO contra la base local (D-14); nunca contra dev.
     {
       name: "consola-capturas",
