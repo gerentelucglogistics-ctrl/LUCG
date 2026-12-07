@@ -156,8 +156,12 @@ describe("Tablero", () => {
   });
 
   it("avisa cuando la cuenta no tiene contrato vigente", async () => {
+    // `responder` da a cada ruta su forma; solo se cambia la cuenta. Antes todas las rutas recibían el resumen y el
+    // catálogo de municipios fallaba en `.map` según el orden de resolución de las consultas (CI del PR #53).
+    responder({ data: RESUMEN });
+    const base = GET.getMockImplementation()!;
     GET.mockImplementation(async (ruta: string) =>
-      ruta === "/api/v1/cuentas" ? { data: [{ ...CUENTA, contrato_vigente: false }] } : { data: RESUMEN },
+      ruta === "/api/v1/cuentas" ? { data: [{ ...CUENTA, contrato_vigente: false }] } : base(ruta),
     );
     renderConConsulta(<Tablero />, { ruta: "/consola/imile" });
     expect(await screen.findByText("La cuenta no tiene contrato vigente")).toBeInTheDocument();
