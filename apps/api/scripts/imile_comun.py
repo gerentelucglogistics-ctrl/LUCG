@@ -147,3 +147,21 @@ def hojas(ruta: str | Path) -> Iterator[list[tuple[str, list[str], Iterator[tupl
         ]
     finally:
         wb.close()
+
+
+def das_de(archivos: list[str], *, solo_entregas: bool = False) -> Iterator[tuple[str, str]]:
+    """(DA crudo, DA normalizado con la regla 5) de cada fila con DA no vacío de las hojas con columna `DA`;
+    con `solo_entregas`, solo de las hojas con cabecera de entregas."""
+    for ruta in archivos:
+        with hojas(ruta) as libro:
+            for _titulo, cab, filas in libro:
+                if "DA" not in cab or (solo_entregas and not CABECERAS_ENTREGAS <= set(cab)):
+                    continue
+                k = cab.index("DA")
+                for f in filas:
+                    if len(f) <= k or f[k] is None:
+                        continue
+                    crudo = str(f[k])
+                    norm = normalizar(crudo)
+                    if norm:
+                        yield crudo, norm

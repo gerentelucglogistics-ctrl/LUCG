@@ -22,26 +22,15 @@ import argparse
 import csv
 from pathlib import Path
 
-from imile_comun import CABECERAS_ENTREGAS, Fallo, dentro_del_repo, ejecutar, hojas, normalizar
+from imile_comun import Fallo, das_de, dentro_del_repo, ejecutar
 
 CABECERA = ["nombre", "tipo_documento", "numero_documento", "da", "no_liquidable_motivo"]
 MOTIVO = "ensayo local no liquidable"
 
 
 def _das(archivos: list[str]) -> list[str]:
-    """DA distintos normalizados, en orden alfabético."""
-    vistos: set[str] = set()
-    for ruta in archivos:
-        with hojas(ruta) as libro:
-            for _titulo, cab, filas in libro:
-                if not CABECERAS_ENTREGAS <= set(cab) or "DA" not in cab:
-                    continue
-                k = cab.index("DA")
-                for f in filas:
-                    da = normalizar(str(f[k])) if len(f) > k and f[k] is not None else ""
-                    if da:
-                        vistos.add(da)
-    return sorted(vistos)
+    """DA distintos normalizados de los archivos de entregas, en orden alfabético."""
+    return sorted({norm for _crudo, norm in das_de(archivos, solo_entregas=True)})
 
 
 def _filas(das: list[str], omitir: int) -> tuple[list[list[str]], int]:

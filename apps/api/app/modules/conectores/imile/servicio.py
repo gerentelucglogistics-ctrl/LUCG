@@ -104,19 +104,17 @@ def _leer_importacion(s: Session, importacion_id: uuid.UUID, *, bloquear: bool =
     return fila
 
 
-_TOTAL_IMPORTACIONES = """
-    select count(*) from app.importaciones
+# Un solo WHERE para el total y la página; `tipo` y `estado` filtran solo si vienen.
+_IMPORTACIONES_FILTRADAS = """
+    from app.importaciones
     where cuenta_id = :c
       and (cast(:t as text) is null or tipo = :t)
       and (cast(:e as text) is null or estado = :e)
 """
-_PAGINA_IMPORTACIONES = """
-    select * from app.importaciones
-    where cuenta_id = :c
-      and (cast(:t as text) is null or tipo = :t)
-      and (cast(:e as text) is null or estado = :e)
-    order by creado_en desc, id offset :pos limit :lim
-"""
+_TOTAL_IMPORTACIONES = "select count(*)" + _IMPORTACIONES_FILTRADAS
+_PAGINA_IMPORTACIONES = (
+    "select *" + _IMPORTACIONES_FILTRADAS + " order by creado_en desc, id offset :pos limit :lim"
+)
 
 
 def listar_importaciones(
