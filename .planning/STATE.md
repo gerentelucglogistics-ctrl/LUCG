@@ -21,7 +21,7 @@ progress:
 
 ## Dónde vamos
 
-Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada en dev el 2026-12-06 (12/12 planes, 1543 pruebas, cobertura global 99 %, envíos, conector IMILE y liquidación 99 %), a la espera de gsd-verifier. Carga real en dev: 22 repartidores y 22 equivalencias confirmadas (1599 entregas, 0 pendientes), cuadre del mes (2026-10 y 2026-11) contra SQL independiente con diferencia 0; `app.cargos` = 0 porque aún no hay tarifas reales (D-06). Fases 1.2 y 1.3 cerradas en dev, aún sin promover a prod. Siguiente: `just promover-prod "H1 / 1.4 Equivalencias, cargos y liquidación"` (1.2 y 1.3 no se han promovido: van en el mismo PR dev → main); luego `/clear` y `/gsd:discuss-phase 1.5`.
+Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada en dev el 2026-12-06 (12/12 planes, 1543 pruebas, cobertura global 99 %, envíos, conector IMILE y liquidación 99 %), a la espera de gsd-verifier. Carga real en dev: 22 repartidores y 22 equivalencias confirmadas (1599 entregas, 0 pendientes), cuadre del mes (2026-10 y 2026-11) contra SQL independiente con diferencia 0; `app.cargos` = 0 porque aún no hay tarifas reales (D-06). Fases 1.2 y 1.3 cerradas en dev, aún sin promover a prod. Fase 01.4.1 (CI rápido para PR de documentación, ADR-017): cerrada en dev el 2026-12-07 (3/3 planes; ciclo 1 PR #45), a la espera de gsd-verifier. Siguiente: `just promover-prod "H1 / 1.4 y 1.4.1 Liquidación y CI rápido"` (lleva 1.2, 1.3, 1.4 y 01.4.1 en el mismo PR dev → main; único paso humano: aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 1.5`.
 
 ## Decisiones vigentes
 
@@ -47,6 +47,8 @@ Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada e
 
 - Fase 1.4: ADR-016 (con Enmienda 1): cada cargo es un evento `CARGO_GENERADO` más una fila inmutable de `app.cargos`; reverso por `CORRECCION` hecho por una persona; `app.periodos_liquidacion` global (segunda excepción acotada a la regla 1, como ADR-012); cierre de periodo en orden y con huella, sin reapertura; orden global de candados y un solo pago por envío (última entrega). Equivalencias solo por confirmación humana, nunca por similitud (D-13).
 
+- Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
+
 ## Bloqueos y pendientes externos
 
 - GitHub: no se pudo crear la organización de LUCG (2026-11-27). El repo sigue en `gerentelucglogistics-ctrl/LUCG`; esa cuenta hace los ajustes de admin. Transferir cuando exista la organización (D-19 enmendada). Revisar el 2027-02-28 (AR-08).
@@ -59,6 +61,7 @@ Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada e
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
 - Confirmar con LUCG: IMILE primero; portal (H5) y finanzas (H6) después del MVP.
 - Dominio (1.1): IMILE_LLEGADA sobre un envío creado por RELACION_IMPORTADA (GUIA_CREADA) no tiene fila; hoy cae en la regla general del conector (sin cambio + CONFLICTO_CONECTOR). Diferido a 2.3 (D-10 de 1.2).
+- `scripts/auditar-github.sh` falla en `main_ruleset` (exige Restrict updates, regla que el ruleset de `main` ya no tiene desde ADR-013): hallazgo previo, diferido a una fase de mantenimiento (visto en 01.4.1).
 - Prueba de campo de la PWA dada por hecha por el desarrollador (2026-12-03) con evidencia parcial: solo escaneo sin red en un iPhone. ADR-003 sigue en «Propuesta» (detalle en `00.3-identidad/verificacion.md`).
 
 ## Última verificación en dev
@@ -96,6 +99,8 @@ Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada e
 2026-12-06: gsd-verifier de 1.4 passed (5/5 criterios; `01.4-VERIFICATION.md`); ciclo 2 de documentos PR #44 fusionado por el bot (11e9732). Fase 1.4.1 INSERTADA tras 1.4 a pedido del desarrollador: CI rápido para PR de documentación (el ciclo 2, solo docs, corrió api, web y e2e como un PR de código). Siguiente: `just promover-prod "H1 / 1.4 Equivalencias, cargos y liquidación"` (lleva 1.2, 1.3 y 1.4), luego `/clear` y `/gsd:plan-phase 1.4.1` (rama `fase/01.4.1-ci-rapido-docs`); después `/gsd:discuss-phase 1.5`.
 
 Backlog de 1.4: (1) preguntas al contador A1 (tipos de documento) y A6 (CSV con BOM y coma, CT-02); (2) tarifas reales de repartidores, de gerencia; (3) sembrar `app.usuarios` para los usuarios e2e (o esperar a 2.1) para que el actor de los CLI funcione en dev sin fila manual; en prod los CLI no tendrán actor hasta que 2.1/1.5 cree usuarios; (4) omitidos de /simplify y /code-review: `dentro_del_repo` duplicado con `scripts/imile_comun.py` (se mantiene con prueba de paridad), relectura por lote de ADR-016, `auditar` en envios, índices nuevos y ajustes menores de worker/router (detalle en `01.4-11-SUMMARY.md`).
+
+2026-12-07: fase 01.4.1 ejecutada (3 olas, 3 planes; /simplify y /code-review hechos, 1 hallazgo importante corregido). Ciclo 1 PR #45 (código) fusionado por el bot; despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47724497880 en verde con `desplegar-api`. Ciclos 2 y 3 (solo `.planning/`) demuestran el camino rápido; evidencia en `.planning/phases/01.4.1-ci-r-pido-para-pr-de-documentaci-n/verificacion.md`. Siguiente: gsd-verifier (sesión principal), `just promover-prod` (1.2, 1.3, 1.4 y 01.4.1) y `/gsd:discuss-phase 1.5`. Backlog de /simplify: workflow reutilizable para la cadena de deploy-dev; reusar la lista de `cambios` en "Detectar cambios en el sitio"; `fetch-depth` menor si el repo crece.
 
 ## Project Reference
 
