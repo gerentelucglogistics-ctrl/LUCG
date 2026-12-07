@@ -67,7 +67,8 @@ from app.modules.envios.vencimientos import (
 _NO_TERMINALES = sorted(e.value for e in NO_TERMINALES)
 
 # Candidatos: los pendientes (no terminales) y los entregados con plazo (posibles «tarde»). Sin filtro de
-# fechas: el filtro por `fecha_limite` se aplica en Python solo a los vencimientos.
+# fechas: el filtro por `fecha_limite` se aplica en Python solo a los vencimientos. Con `:entregado_desde`
+# (reporte al corte de 1.5) quedan fuera los entregados antes de esa hora: no son pendientes ni tarde del mes.
 _HECHOS = text(
     "select e.id, e.guia_lucg, e.estado_operativo, e.fecha_limite, e.municipio_codigo, e.marcas,"
     " (select r.valor from app.referencias_externas r"
@@ -82,6 +83,9 @@ _HECHOS = text(
     " where e.cuenta_id = :cuenta"
     " and (e.estado_operativo = any(cast(:no_terminales as app.estado_operativo[]))"
     "  or (e.estado_operativo = cast(:entregado as app.estado_operativo) and e.fecha_limite is not null))"
+    " and (cast(:entregado_desde as timestamptz) is null or not exists (select 1 from app.eventos v"
+    "   where v.envio_id = e.id and v.tipo = cast(:entrega as app.tipo_evento)"
+    "   and (v.payload -> :clave_servidor) is null and v.hora_dispositivo < :entregado_desde))"
 )
 
 # D-04: sin plazo en cualquier estado.
@@ -135,10 +139,11 @@ class _Reglas:
     riesgo_perdido_dias: int | None
 
 
-def _hechos(s: Session, cuenta_id: uuid.UUID) -> list[_Hechos]:
+def _hechos(s: Session, cuenta_id: uuid.UUID, *, entregado_desde: datetime | None = None) -> list[_Hechos]:
     filas = s.execute(
         _HECHOS,
         {
+            "entregado_desde": entregado_desde,
             "cuenta": cuenta_id,
             "llegada": TipoEvento.IMILE_LLEGADA.value,
             "entrega": TipoEvento.IMILE_ENTREGA.value,
@@ -476,7 +481,8 @@ def al_corte(s: Session, cuenta_id: uuid.UUID, *, corte: datetime, periodo_desde
     vencidos: list[FilaCorte] = []
     tarde: list[FilaCorte] = []
     pendientes = 0
-    for h in sorted(_hechos(s, cuenta_id), key=lambda h: (h.fecha_limite or corte, h.envio_id)):
+    hechos = _hechos(s, cuenta_id, entregado_desde=periodo_desde)  # sin lo entregado antes del mes (EF-4)
+    for h in sorted(hechos, key=lambda h: (h.fecha_limite or corte, h.envio_id)):
         fl, entrega = h.fecha_limite, h.entregado_en
         if h.llegada is not None and h.llegada <= corte and (entrega is None or entrega > corte):
             pendientes += 1

@@ -39,7 +39,7 @@ class EntregasRepartidorImile(BaseModel):
 
 
 class EntregasMesImile(BaseModel):
-    """Una entrega por envío (la última sin conflicto) cuya fecha de Bogotá cae en el periodo."""
+    """Una entrega por envío: la última sin conflicto entre el inicio del periodo y el corte (Bogotá)."""
 
     total: int
     por_municipio: list[EntregasMunicipioImile]

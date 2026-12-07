@@ -57,7 +57,7 @@ from app.modules.conectores.imile.esquemas_cierre import (
     ReporteImile,
     VerificacionCierreOut,
 )
-from app.modules.envios.consulta import EntregaParaCargo, entregas_para_cargos
+from app.modules.envios.consulta import entregas_para_cargos
 from app.modules.envios.errores import ReglasContratoInvalidas
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.esquemas_seguimiento import MultaOut
@@ -74,6 +74,7 @@ from app.modules.envios.vencimientos import (
 from app.modules.liquidacion import calculo, periodos
 from app.modules.liquidacion.actor import actor_interno
 from app.modules.liquidacion.auditoria import auditar
+from app.modules.liquidacion.cargos_servicio import repartidor_de
 from app.modules.liquidacion.errores import PeriodoAnteriorAbierto, PeriodoInvalido, PeriodoNoTerminado
 from app.modules.liquidacion.esquemas import PeriodoOut
 
@@ -128,9 +129,7 @@ def _validar(periodo: str) -> None:
 def corte_del_periodo(periodo: str) -> datetime:
     """Último instante del mes en Bogotá, en UTC (D-08, regla 7)."""
     _validar(periodo)
-    anio, mes = (int(x) for x in periodo.split("-"))
-    siguiente = datetime(anio + (mes == 12), 1 if mes == 12 else mes + 1, 1, tzinfo=BOGOTA)
-    return (siguiente - timedelta(microseconds=1)).astimezone(UTC)
+    return inicio_del_periodo(calculo.periodo_siguiente(periodo)) - timedelta(microseconds=1)
 
 
 def inicio_del_periodo(periodo: str) -> datetime:
@@ -161,24 +160,15 @@ def _equivalencias(s: Session, cuenta_id: uuid.UUID) -> dict[str, _Equivalencia]
     return {f["da"]: _Equivalencia(f["confirmado"], f["repartidor_id"], f["nombre"]) for f in filas}
 
 
-def _clase(
-    e: EntregaParaCargo, equivalencias: Mapping[str, _Equivalencia]
-) -> tuple[ClaseRepartidorImile, _Equivalencia | None]:
-    """Igual que la liquidación: sin DA o sin equivalencia confirmada es PENDIENTE (Pitfall 4)."""
-    eq = equivalencias.get(e.da_normalizado) if e.da_normalizado else None
-    if eq is None or not eq.confirmado:
-        return "PENDIENTE", None
-    if eq.repartidor_id is None:
-        return "NO_LIQUIDABLE", None
-    return "LIQUIDABLE", eq
-
-
 def _entregas_del_mes(s: Session, cuenta_id: uuid.UUID, periodo: str) -> EntregasMesImile:
-    """Una por envío: la última IMILE_ENTREGA sin conflicto, si su fecha de Bogotá cae en el periodo."""
+    """Una por envío: la última IMILE_ENTREGA sin conflicto entre el inicio del periodo y el corte. Una
+    entrega posterior al corte del mismo envío no saca la del mes: cerrar más tarde da el mismo reporte."""
     entregas = [
         e
-        for e in entregas_para_cargos(s, cuenta_id)
-        if e.ultima and calculo.periodo_de(calculo.fecha_bogota(e.hora)) == periodo
+        for e in entregas_para_cargos(
+            s, cuenta_id, desde=inicio_del_periodo(periodo), hasta=corte_del_periodo(periodo)
+        )
+        if e.ultima
     ]
     equivalencias = _equivalencias(s, cuenta_id)
     municipios = Counter(e.municipio_codigo for e in entregas)
@@ -186,10 +176,14 @@ def _entregas_del_mes(s: Session, cuenta_id: uuid.UUID, periodo: str) -> Entrega
     das: dict[tuple[ClaseRepartidorImile, uuid.UUID | None], set[str]] = {}
     nombres: dict[uuid.UUID | None, str | None] = {None: None}
     for e in entregas:
-        clase, eq = _clase(e, equivalencias)
-        clave = (clase, None if eq is None else eq.repartidor_id)
-        if eq is not None:
-            nombres[eq.repartidor_id] = eq.nombre
+        eq = equivalencias.get(e.da_normalizado) if e.da_normalizado else None
+        destino = repartidor_de(eq)  # la misma regla de la liquidación (Pitfall 4)
+        clave: tuple[ClaseRepartidorImile, uuid.UUID | None]
+        if isinstance(destino, str):
+            clave = (destino, None)
+        else:
+            clave = ("LIQUIDABLE", destino)
+            nombres[destino] = None if eq is None else eq.nombre
         conteo[clave] += 1
         das.setdefault(clave, set()).update([e.da_normalizado] if e.da_normalizado else [])
     por_repartidor = [

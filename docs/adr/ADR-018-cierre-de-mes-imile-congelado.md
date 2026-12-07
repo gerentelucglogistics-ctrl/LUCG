@@ -53,8 +53,11 @@
 7. **Contrato vigente en el corte** (Pitfall 2). La multa usa el contrato vigente en la fecha de Bogotá del corte:
    `contratos_vigentes`, `contrato_vigente` y `reglas_vigentes` aceptan `en: date`; sin él siguen usando hoy. Si
    gerencia carga la multa en diciembre, el reporte de noviembre sigue «por confirmar: gerencia».
-8. **Reporte por `periodo_entrega`, liquidación por `periodo_destino`.** Las entregas del reporte son una por envío
-   (la última IMILE_ENTREGA sin conflicto) cuya fecha de Bogotá cae en el mes. La liquidación cuenta por
+8. **Reporte por `periodo_entrega`, liquidación por `periodo_destino`.** Las entregas del reporte son una por envío:
+   la última IMILE_ENTREGA sin conflicto entre el inicio del mes y el corte (revisión de 1.5, CR-6: no la última
+   de toda la historia, así una entrega del mismo envío después del corte no la saca del mes y cerrar más tarde
+   da la misma huella). La clase del DA (LIQUIDABLE, NO_LIQUIDABLE, PENDIENTE) sale de la misma regla de la
+   liquidación (`cargos_servicio.repartidor_de`). La liquidación cuenta por
    `periodo_destino` (D-17 de 1.4: lo que llega tarde de un mes cerrado cae en el primer periodo abierto). En el primer
    cierre coinciden; después pueden diferir y la pantalla lo dice.
 9. **Cuentas incluidas** (resolución 4 de la investigación): toda cuenta con algún IMILE_LLEGADA o IMILE_ENTREGA sin

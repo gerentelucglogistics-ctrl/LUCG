@@ -35,7 +35,9 @@ from app.modules.conectores.imile.esquemas_cierre import (
     ReporteImile,
 )
 from app.modules.envios.esquemas_seguimiento import MultaOut
+from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.servicio import registrar_evento
 from app.modules.envios.vencimientos import LEYENDA_POR_CONFIRMAR
 from app.modules.liquidacion.errores import PeriodoInvalido
 from tests.conectores.imile.conftest import (
@@ -46,11 +48,13 @@ from tests.conectores.imile.conftest import (
     libro_de,
     valores_fila,
 )
+from tests.envios.conftest import nuevo_evento
 from tests.fabricas import (
     PLAZO_IMILE,
     crear_contrato,
     crear_cuenta,
     crear_cuenta_imile,
+    fijar_contexto,
     fusionar_reglas,
     sesion_en,
 )
@@ -406,6 +410,43 @@ def test_corte_importar_entrega_del_mes_siguiente_no_cambia_la_huella(
     assert huella_reporte(antes) == huella_reporte(despues)
     # La última entrega importada del aviso se mide hasta el corte.
     assert despues.aviso.ultima_entrega_importada == _bogota("2026-11-28 10:00:00")
+
+
+def test_corte_segunda_entrega_del_mes_siguiente_no_saca_la_del_mes(
+    sesion_lucg: Session, escenario: Escenario
+) -> None:
+    """C se entregó el 28/11; se corrige fuera de ENTREGADO e IMILE la reporta otra vez el 02/12 (sin
+    conflicto): noviembre la sigue contando como entrega del mes y su huella no cambia (CR-6)."""
+    s, c = sesion_lucg, escenario.guias["C"]
+    antes = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_2)
+    (envio_c,) = s.execute(
+        text("select envio_id from app.referencias_externas where tipo = 'guia_aliado' and valor = :g"),
+        {"g": c},
+    ).scalars()
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    registrar_evento(
+        s,
+        nuevo_evento(
+            TipoEvento.CORRECCION,
+            ActorTipo.USUARIO,
+            envio_id=envio_c,
+            actor_id=uuid.uuid4(),
+            payload={"estado_destino": "RECIBIDO_BODEGA", "motivo": "Entrega registrada por error"},
+        ),
+    )
+    _importar_entregas(s, escenario.cuenta, [(c, "2026-12-02 12:00:00")])
+    sin_conflicto = s.execute(
+        text(
+            "select count(*) from app.eventos where envio_id = :e and tipo = 'IMILE_ENTREGA'"
+            " and (payload -> '_servidor') is null"
+        ),
+        {"e": envio_c},
+    ).scalar_one()
+    assert sin_conflicto == 2
+    despues = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5)
+    assert despues.entregas.total == antes.entregas.total == 1
+    assert huella_reporte(despues) == huella_reporte(antes)
+    assert calcular_reporte(s, escenario.cuenta, "2026-12", ahora=DIA_5).entregas.total == 2  # A y C
 
 
 def test_corte_multa_por_confirmar_con_leyenda(sesion_lucg: Session, escenario: Escenario) -> None:
