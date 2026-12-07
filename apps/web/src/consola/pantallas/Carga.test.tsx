@@ -136,6 +136,9 @@ describe("Carga de archivos IMILE", () => {
     renderConConsulta(<Carga />);
     await elegirYCargar();
     expect((await screen.findAllByText("G5")).length).toBeGreaterThan(0);
+    // La API rechaza desde_fila < 2 (la fila 1 es el encabezado): la primera página empieza en 2.
+    const primera = GET.mock.calls.find((c) => c[0] === "/api/v1/importaciones/{importacion_id}")!;
+    expect(primera[1].params.query.desde_fila).toBe(2);
     expect(screen.getAllByText("guía ausente o con formato no reconocido").length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: "Ver más" }));
     expect((await screen.findAllByText("G9")).length).toBeGreaterThan(0);

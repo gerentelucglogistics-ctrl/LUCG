@@ -214,12 +214,16 @@ export function useImportacion(id: string | undefined, resultado: ResultadoFila 
   return useInfiniteQuery({
     queryKey: claves.importacion(id ?? "", resultado ?? "todas"),
     enabled: id !== undefined,
-    initialPageParam: 0,
+    // La fila 1 del Excel es el encabezado: la API acepta desde_fila >= 2 (con 0 responde 422).
+    initialPageParam: PRIMERA_FILA,
     queryFn: ({ pageParam }) => pedirPagina(pageParam),
     getNextPageParam: (ultima) => ultima.siguiente_fila ?? undefined,
     refetchInterval: (q) => (estaEnCurso(q.state.data?.pages[0]?.estado) ? 2000 : false),
   });
 }
+
+/** Primera fila de datos del Excel (la 1 es el encabezado); el mínimo que acepta la API. */
+const PRIMERA_FILA = 2;
 
 /** Filas del reporte por página. */
 export const LIMITE_FILAS = 100;
