@@ -37,7 +37,8 @@ CABECERA = (
     "Origen de novedad",
     "Municipio",
 )
-_PREFIJOS_FORMULA = ("=", "+", "-", "@")
+# Prefijos con los que una hoja de cálculo interpreta un texto como fórmula (T-01.3-22).
+PREFIJOS_FORMULA = ("=", "+", "-", "@")
 
 Celda = str | int | float | Decimal | datetime | None
 
@@ -50,9 +51,9 @@ def _monto(estado: str, monto: Decimal | None) -> Decimal | str:
     return monto if estado == "CALCULADA" and monto is not None else LEYENDA_POR_CONFIRMAR
 
 
-def _celda(hoja: WriteOnlyWorksheet, valor: Celda) -> Celda | Cell:
+def celda_segura[T](hoja: WriteOnlyWorksheet, valor: T) -> T | Cell:
     """El valor tal cual, salvo un texto con prefijo de fórmula: celda forzada a texto (T-01.3-22)."""
-    if not (isinstance(valor, str) and valor.startswith(_PREFIJOS_FORMULA)):
+    if not (isinstance(valor, str) and valor.startswith(PREFIJOS_FORMULA)):
         return valor
     celda = WriteOnlyCell(hoja, value=valor)
     celda.data_type = "s"
@@ -84,7 +85,7 @@ def vencimientos_xlsx(filas: Iterable[VencimientoOut], multa: MultaOut, aviso: A
     hoja = libro.create_sheet("vencimientos")
 
     def agregar(valores: Sequence[Celda]) -> None:
-        hoja.append([_celda(hoja, v) for v in valores])
+        hoja.append([celda_segura(hoja, v) for v in valores])
 
     agregar(
         [

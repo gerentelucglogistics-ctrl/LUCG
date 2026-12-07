@@ -1,0 +1,91 @@
+import { onlineManager } from "@tanstack/react-query";
+import { act, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderConConsulta } from "./lib/prueba";
+import Marco from "./Marco";
+
+const CUENTAS = [
+  { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true },
+  { id: "c2", nombre: "IMILE Norte", tipo: "ALIADO", contrato_vigente: true },
+];
+const signOut = vi.fn();
+vi.mock("../lib", () => ({
+  api: {
+    GET: async (ruta: string) =>
+      ruta === "/api/v1/cuentas"
+        ? { data: CUENTAS }
+        : { data: { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" } },
+  },
+  supabase: { auth: { signOut: (...a: unknown[]) => signOut(...a) } },
+}));
+
+function Contenido() {
+  const { pathname, search } = useLocation();
+  return <p>{`contenido ${pathname}${search}`}</p>;
+}
+
+const ui = (
+  <Routes>
+    <Route element={<Marco />}>
+      <Route path="/consola/imile" element={<Contenido />} />
+      <Route path="/consola/imile/importaciones/:id" element={<Contenido />} />
+    </Route>
+  </Routes>
+);
+
+afterEach(() => act(() => onlineManager.setOnline(true)));
+
+describe("Marco", () => {
+  it("muestra la navegación desde rutas.ts y el usuario de /yo", async () => {
+    renderConConsulta(ui, { ruta: "/consola/imile" });
+    expect(await screen.findAllByRole("link", { name: "Tablero IMILE" })).not.toHaveLength(0);
+    expect(await screen.findByText("ana")).toBeInTheDocument();
+    expect(screen.queryByText(/Sin conexión/)).not.toBeInTheDocument();
+  });
+
+  it("no lista en la navegación las rutas con parámetros", async () => {
+    renderConConsulta(ui, { ruta: "/consola/imile" });
+    expect(await screen.findAllByRole("link", { name: "Buscar envío" })).not.toHaveLength(0);
+    expect(screen.queryByRole("link", { name: "Detalle de envío" })).not.toBeInTheDocument();
+  });
+
+  it("sin conexión muestra el aviso de datos desactualizados", async () => {
+    act(() => onlineManager.setOnline(false));
+    renderConConsulta(ui, { ruta: "/consola/imile" });
+    expect(await screen.findByText(/Sin conexión\. Los datos pueden estar desactualizados/)).toBeInTheDocument();
+  });
+
+  it("cambiar de cuenta actualiza ?cuenta= y conserva la ruta y la página sin recargar", async () => {
+    renderConConsulta(ui, { ruta: "/consola/imile?cuenta=c1&rango=3-5&posicion=50" });
+    const selector = await screen.findByLabelText("Cuenta");
+    expect(selector).toHaveTextContent("IMILE");
+    await userEvent.click(selector);
+    await userEvent.click(await screen.findByRole("option", { name: "IMILE Norte" }));
+    expect(await screen.findByText("contenido /consola/imile?cuenta=c2&rango=3-5")).toBeInTheDocument();
+  });
+
+  it("los enlaces del menú conservan ?cuenta= para no volver a la cuenta por defecto", async () => {
+    renderConConsulta(ui, { ruta: "/consola/imile?cuenta=c2" });
+    const enlaces = await screen.findAllByRole("link", { name: "Cargar archivo" });
+    expect(enlaces[0]).toHaveAttribute("href", "/consola/imile/carga?cuenta=c2");
+  });
+
+  it("en una página de detalle queda resaltada su sección y no el tablero", async () => {
+    renderConConsulta(ui, { ruta: "/consola/imile/importaciones/abc?cuenta=c1" });
+    const [importaciones] = await screen.findAllByRole("link", { name: "Importaciones" });
+    const [tablero] = screen.getAllByRole("link", { name: "Tablero IMILE" });
+    expect(importaciones).toHaveAttribute("aria-current", "page");
+    expect(tablero).not.toHaveAttribute("aria-current");
+  });
+
+  it("al salir cierra la sesión y vacía la caché de consultas", async () => {
+    const { cliente } = renderConConsulta(ui, { ruta: "/consola/imile" });
+    await screen.findByText("ana");
+    expect(cliente.getQueryCache().getAll().length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "Salir" }));
+    expect(signOut).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(cliente.getQueryCache().getAll()).toHaveLength(0));
+  });
+});

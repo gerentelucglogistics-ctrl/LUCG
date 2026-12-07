@@ -6,13 +6,57 @@ concurrency: { group: deploy-dev, cancel-in-progress: false }
 permissions:
   contents: read
 jobs:
+  # Clasifica desde lo que corre en dev (ADR-017): el último run de push a dev en INICIAR (incluye re-ejecuciones), no el SHA
+  # previo del evento push (la concurrencia cancela runs pendientes). Si ese run no terminó en éxito (pudo migrar o desplegar
+  # a medias) se despliega todo. El clasificador sale de esa base, no del commit que se despliega (como en ci.yml).
+  # Falla cerrado: cualquier error deja solo_docs=false y se despliega todo.
+  cambios:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
+    outputs:
+      solo_docs: ${{ steps.clasificar.outputs.solo_docs }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Clasificar desde el último despliegue a dev
+        id: clasificar
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          salida="solo_docs=false"
+          # Vacío si el último run en iniciar no fue exitoso: entonces se despliega todo.
+          base=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-dev.yml/runs" -f branch=dev -f event=push -f status=completed -f per_page=30 \
+            --jq '[.workflow_runs[] | select(.run_started_at != null)] | max_by(.run_started_at) | select(.conclusion == "success") | .head_sha // empty' 2>/dev/null)
+          if [ -n "$base" ] && git merge-base --is-ancestor "$base" "$GITHUB_SHA" 2>/dev/null &&
+             git show "${base}:scripts/clasificar-cambios.sh" > "$RUNNER_TEMP/clasificar.sh" 2>/dev/null &&
+             lista=$(git -c core.quotepath=off diff --no-renames --name-only "$base" "$GITHUB_SHA" 2>/dev/null) &&
+             r=$(printf '%s\n' "$lista" | bash "$RUNNER_TEMP/clasificar.sh" 2>/dev/null); then
+            salida="$r"
+          fi
+          case "$salida" in
+            "solo_docs=true"|"solo_docs=false") ;;
+            *) salida="solo_docs=false" ;;
+          esac
+          echo "$salida" | tee -a "$GITHUB_OUTPUT"
+          if [ "$salida" = "solo_docs=true" ]; then
+            echo "Solo documentación desde ${base:0:7}: sin migrar, sin desplegar la API y sin pruebas en dev." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
+
   migraciones:
+    needs: cambios
+    if: ${{ !cancelled() && needs.cambios.outputs.solo_docs != 'true' }}
     uses: ./.github/workflows/migrate.yml
     with: { entorno: dev }
     secrets: inherit
 
-  api:
+  # Se llama desplegar-api para no compartir nombre con el check requerido `api` de main (ADR-017).
+  desplegar-api:
     needs: migraciones
+    # Compuerta explícita (ADR-017, actions/runner#491): el success() implícito mira toda la cadena de ancestros.
+    if: ${{ !cancelled() && needs.migraciones.result == 'success' }}
     runs-on: ubuntu-latest
     environment: dev
     env:
@@ -47,6 +91,8 @@ jobs:
 
   apps:
     needs: migraciones
+    # Compuerta explícita: ver arriba (ADR-017).
+    if: ${{ !cancelled() && needs.migraciones.result == 'success' }}
     runs-on: ubuntu-latest
     environment: dev
     env:
@@ -76,6 +122,8 @@ jobs:
 
   sembrar-e2e:
     needs: migraciones
+    # Compuerta explícita: ver arriba (ADR-017).
+    if: ${{ !cancelled() && needs.migraciones.result == 'success' }}
     runs-on: ubuntu-latest
     environment: dev
     env:
@@ -91,12 +139,16 @@ jobs:
       - run: ./scripts/sembrar-usuario-repartidor.sh dev
 
   e2e:
-    needs: [api, apps, sembrar-e2e]
+    # Compuerta explícita: ver arriba (ADR-017).
+    needs: [desplegar-api, apps, sembrar-e2e]
+    if: ${{ !cancelled() && needs.desplegar-api.result == 'success' && needs.apps.result == 'success' && needs.sembrar-e2e.result == 'success' }}
     uses: ./.github/workflows/e2e-dev.yml
     secrets: inherit
 
   sentry:
-    needs: [api, apps]
+    # Compuerta explícita: ver arriba (ADR-017).
+    needs: [desplegar-api, apps]
+    if: ${{ !cancelled() && needs.desplegar-api.result == 'success' && needs.apps.result == 'success' }}
     runs-on: ubuntu-latest
     environment: dev
     steps:

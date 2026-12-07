@@ -439,3 +439,94 @@ def test_sesion_importacion_abre_sesion_sin_transaccion() -> None:
     assert isinstance(s, Session)
     assert not s.in_transaction()
     gen.close()
+
+
+# --- lista paginada (D-01.2 de 1.5) ---------------------------------------------------------------
+
+LISTA = "/api/v1/importaciones"
+
+
+def _insertar_importacion(
+    s: Session, cuenta: uuid.UUID, *, tipo: str = "LLEGADA", estado: str = "COMPLETADA", hace_min: int = 0
+) -> uuid.UUID:
+    """Importación sembrada directo en la tabla, con `creado_en` explícito (now() es fijo)."""
+    fila = s.execute(
+        text(
+            "insert into app.importaciones (cuenta_id, tipo, sha256, ruta_storage, origen, estado, creado_en)"
+            " values (:c, :t, :sha, 'x/y.xlsx', 'CLI', :e, now() - make_interval(mins => :m)) returning id"
+        ),
+        {"c": cuenta, "t": tipo, "sha": uuid.uuid4().hex + uuid.uuid4().hex, "e": estado, "m": hace_min},
+    ).scalar_one()
+    return uuid.UUID(str(fila))
+
+
+def test_lista_importaciones_pagina_orden_y_total(
+    api: TestClient, sesion_lucg: Session, cuenta_imile: uuid.UUID, cabeceras: Callable[..., dict[str, str]]
+) -> None:
+    otra = crear_cuenta(sesion_lucg)
+    ids = [_insertar_importacion(sesion_lucg, cuenta_imile, hace_min=m) for m in (30, 20, 10)]
+    _insertar_importacion(sesion_lucg, otra)
+    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+    h = cabeceras()
+
+    r = api.get(LISTA, params={"cuenta_id": str(cuenta_imile), "limite": 2}, headers=h)
+    assert r.status_code == 200, r.text
+    cuerpo = r.json()
+    assert (cuerpo["total"], cuerpo["posicion"], cuerpo["limite"]) == (3, 0, 2)
+    assert [i["id"] for i in cuerpo["items"]] == [str(ids[2]), str(ids[1])]
+    assert cuerpo["items"][0]["conteos"]["aplicadas"] == 0
+
+    resto = api.get(
+        LISTA, params={"cuenta_id": str(cuenta_imile), "posicion": 2, "limite": 2}, headers=h
+    ).json()
+    assert [i["id"] for i in resto["items"]] == [str(ids[0])]
+
+    ajena = api.get(LISTA, params={"cuenta_id": str(otra)}, headers=h).json()
+    assert ajena["total"] == 1
+
+
+def test_lista_importaciones_filtros_tipo_y_estado(
+    api: TestClient, sesion_lucg: Session, cuenta_imile: uuid.UUID, cabeceras: Callable[..., dict[str, str]]
+) -> None:
+    _insertar_importacion(sesion_lucg, cuenta_imile, tipo="LLEGADA", estado="COMPLETADA", hace_min=3)
+    entregas = _insertar_importacion(sesion_lucg, cuenta_imile, tipo="ENTREGAS", estado="FALLIDA", hace_min=2)
+    _insertar_importacion(sesion_lucg, cuenta_imile, tipo="ENTREGAS", estado="COMPLETADA", hace_min=1)
+    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+    h = cabeceras()
+    base = {"cuenta_id": str(cuenta_imile)}
+
+    por_tipo = api.get(LISTA, params={**base, "tipo": "ENTREGAS"}, headers=h).json()
+    assert por_tipo["total"] == 2
+    assert {i["tipo"] for i in por_tipo["items"]} == {"ENTREGAS"}
+
+    por_estado = api.get(LISTA, params={**base, "estado": "COMPLETADA"}, headers=h).json()
+    assert por_estado["total"] == 2
+
+    ambos = api.get(LISTA, params={**base, "tipo": "ENTREGAS", "estado": "FALLIDA"}, headers=h).json()
+    assert [i["id"] for i in ambos["items"]] == [str(entregas)]
+
+    assert api.get(LISTA, params={**base, "tipo": "OTRO"}, headers=h).status_code == 422
+    assert api.get(LISTA, params={**base, "estado": "OTRO"}, headers=h).status_code == 422
+
+
+def test_lista_importaciones_vacia_y_parametros(
+    api: TestClient, sesion_lucg: Session, cabeceras: Callable[..., dict[str, str]]
+) -> None:
+    vacia = crear_cuenta(sesion_lucg)
+    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+    h = cabeceras()
+    r = api.get(LISTA, params={"cuenta_id": str(vacia)}, headers=h).json()
+    assert (r["total"], r["items"]) == (0, [])
+    assert api.get(LISTA, headers=h).status_code == 422  # cuenta_id es obligatoria
+    assert api.get(LISTA, params={"cuenta_id": str(vacia), "limite": 501}, headers=h).status_code == 422
+
+
+def test_lista_importaciones_permisos(
+    api: TestClient, cuenta_imile: uuid.UUID, cabeceras: Callable[..., dict[str, str]]
+) -> None:
+    params = {"cuenta_id": str(cuenta_imile)}
+    assert api.get(LISTA, params=params).status_code == 401
+    cuenta = cabeceras(roles=["usuario_cuenta"], org_tipo="cuenta", org_id=cuenta_imile)
+    assert api.get(LISTA, params=params, headers=cuenta).status_code == 403
+    assert api.get(LISTA, params=params, headers=cabeceras(roles=["repartidor"])).status_code == 403
+    assert api.get(LISTA, params=params, headers=cabeceras(roles=["superadministrador"])).status_code == 200

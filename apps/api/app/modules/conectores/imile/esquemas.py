@@ -44,6 +44,15 @@ class ImportacionOut(BaseModel):
     terminado_en: HoraUTC | None
 
 
+class PaginaImportacionesOut(BaseModel):
+    """Página de importaciones de una cuenta, la más reciente primero (misma forma que liquidación)."""
+
+    total: int
+    posicion: int
+    limite: int
+    items: list[ImportacionOut]
+
+
 class FilaImportacionOut(BaseModel):
     """Resultado de una fila. `motivo` y `diferencias` nunca llevan valores de celdas."""
 

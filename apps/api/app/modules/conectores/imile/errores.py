@@ -4,6 +4,9 @@ Son subclases de `ErrorDominio`; el manejador de `app.core.errors` ya las convie
 Ningún mensaje incluye valores de celdas (datos personales).
 """
 
+import uuid
+from collections.abc import Sequence
+
 from app.core.errors import ErrorDominio
 
 
@@ -97,3 +100,39 @@ class ErrorFila(Exception):
     def __init__(self, motivo: str) -> None:
         super().__init__(motivo)
         self.motivo = motivo
+
+
+class IntegridadReporte(ErrorDominio):
+    """La huella del reporte IMILE congelado no cuadra con lo guardado (fase 1.5, D-06). 500."""
+
+    def __init__(self) -> None:
+        super().__init__("INTEGRIDAD_REPORTE", "El reporte congelado no cuadra con su huella", status=500)
+
+
+class CierreBloqueado(ErrorDominio):
+    """Algún ítem bloqueante de la verificación previa no se cumple en alguna cuenta del cierre (D-09). 409.
+
+    `extra.bloqueos` lleva solo códigos, cuenta_id y conteos: nunca nombres, DA ni guías (T-01.5-19).
+    """
+
+    def __init__(self, bloqueos: Sequence[tuple[str, uuid.UUID | None, int]]) -> None:
+        super().__init__(
+            "CIERRE_BLOQUEADO",
+            "El cierre del mes tiene bloqueos pendientes; revisa la verificación previa",
+            status=409,
+            extra={
+                "bloqueos": [
+                    {"codigo": codigo, "cuenta_id": None if cuenta is None else str(cuenta), "conteo": conteo}
+                    for codigo, cuenta, conteo in bloqueos
+                ]
+            },
+        )
+
+
+class ReporteNoExiste(ErrorDominio):
+    """El periodo está cerrado y la cuenta no tiene reporte IMILE congelado. 404."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "REPORTE_NO_EXISTE", "No hay reporte IMILE congelado de la cuenta en el periodo", status=404
+        )

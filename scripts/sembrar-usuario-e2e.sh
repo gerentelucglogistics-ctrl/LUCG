@@ -19,18 +19,14 @@ CLAVE="${!VAR_CLAVE:-}"
 [ -n "$USUARIO" ] || { echo "${VAR_USUARIO} requerido" >&2; exit 1; }
 [ -n "$CLAVE" ] || { echo "${VAR_CLAVE} requerido" >&2; exit 1; }
 
-BASE="${SUPABASE_URL%/}/auth/v1/admin/users"
-METADATOS=$(jq -n --arg r "$ROL" '{org_tipo:"lucg",roles:[$r]}')
-cuerpo=$(jq -n --arg e "$USUARIO" --arg p "$CLAVE" --argjson m "$METADATOS" \
-  '{email:$e,password:$p,email_confirm:true,app_metadata:$m}')
-salida=$(mktemp)
-trap 'rm -f "$salida"' EXIT
-
-llamar() { # metodo url cuerpo
-  curl -s -o "$salida" -w '%{http_code}' -X "$1" "$2" \
-    -H "apikey: ${SUPABASE_SECRET_KEY}" -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
-    -H "Content-Type: application/json" -d "$3"
-}
+# shellcheck source=lib/supabase-admin.sh
+source "$(dirname "$0")/lib/supabase-admin.sh"
+BASE="${AUTH}/admin/users"
+METADATOS=$(metadatos_lucg "$ROL")
+# user_metadata.nombre: el trigger t_sincronizar_usuario (0010, ADR-019) crea la fila de app.usuarios con ese nombre (D-18).
+DATOS=$(jq -n --arg r "$ROL" '{nombre:("E2E " + $r)}')
+cuerpo=$(jq -n --arg e "$USUARIO" --arg p "$CLAVE" --argjson m "$METADATOS" --argjson d "$DATOS" \
+  '{email:$e,password:$p,email_confirm:true,app_metadata:$m,user_metadata:$d}')
 
 codigo=$(llamar POST "$BASE" "$cuerpo")
 case "$codigo" in
@@ -39,11 +35,10 @@ case "$codigo" in
   *) echo "Error HTTP ${codigo} al crear el usuario de e2e (${ROL})" >&2; exit 1 ;;
 esac
 
-lista=$(curl -sf -H "apikey: ${SUPABASE_SECRET_KEY}" -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
-  "${BASE}?page=1&per_page=200") || { echo "Error al listar usuarios" >&2; exit 1; }
-id=$(echo "$lista" | jq -r --arg e "$USUARIO" '[.users[]? | select(.email == $e)][0].id // empty')
+id=$(buscar_id "$USUARIO")
 [ -n "$id" ] || { echo "El usuario existe pero no se encontró su id" >&2; exit 1; }
-cuerpo_put=$(jq -n --arg p "$CLAVE" --argjson m "$METADATOS" '{password:$p,email_confirm:true,app_metadata:$m}')
+cuerpo_put=$(jq -n --arg p "$CLAVE" --argjson m "$METADATOS" --argjson d "$DATOS" \
+  '{password:$p,email_confirm:true,app_metadata:$m,user_metadata:$d}')
 codigo=$(llamar PUT "${BASE}/${id}" "$cuerpo_put")
 [ "$codigo" = "200" ] || { echo "Error HTTP ${codigo} al actualizar el usuario de e2e (${ROL})" >&2; exit 1; }
 echo "usuario de e2e (${ROL}) listo"

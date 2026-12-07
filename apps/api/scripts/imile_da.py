@@ -25,6 +25,7 @@ from imile_comun import (
     CABECERAS_LLEGADA,
     Fallo,
     aviso,
+    das_de,
     dentro_del_repo,
     ejecutar,
     hojas,
@@ -78,21 +79,9 @@ def _das(archivos: list[str]) -> dict[str, tuple[set[str], int]]:
     """DA normalizado -> (variantes crudas, filas)."""
     variantes: defaultdict[str, set[str]] = defaultdict(set)
     filas_por_da: Counter[str] = Counter()
-    for ruta in archivos:
-        with hojas(ruta) as libro:
-            for _titulo, cab, filas in libro:
-                if "DA" not in cab:
-                    continue
-                k = cab.index("DA")
-                for f in filas:
-                    if len(f) <= k or f[k] is None:
-                        continue
-                    crudo = str(f[k])
-                    norm = normalizar(crudo)
-                    if not norm:
-                        continue
-                    variantes[norm].add(crudo)
-                    filas_por_da[norm] += 1
+    for crudo, norm in das_de(archivos):
+        variantes[norm].add(crudo)
+        filas_por_da[norm] += 1
     return {norm: (v, filas_por_da[norm]) for norm, v in variantes.items()}
 
 

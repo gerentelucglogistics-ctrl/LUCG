@@ -2,7 +2,7 @@ name: Despliegue a prod
 # Prod se publica cuando el bot fusiona el PR dev -> main con scripts/promover-prod.sh al cerrar una fase (ADR-013).
 # Un solo job en el entorno prod: GitHub pide UNA aprobación, la de jaras97, y después migra,
 # despliega API y worker, corre el humo (incluido registro cerrado, D-19) y crea la release de Sentry.
-# No crear otros jobs con environment: prod ni entornos sin revisores con secretos de prod.
+# No crear otros jobs con environment: prod salvo usuarios.yml (ADR-019) ni entornos sin revisores con secretos de prod.
 on:
   push:
     branches: [main]

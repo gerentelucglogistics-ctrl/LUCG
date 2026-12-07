@@ -11,12 +11,17 @@ VERCEL_BYPASS_* en forma cruda, URL-encoded (quote y quote_plus), escapada en JS
 y escapada en HTML. Decodifica el zip base64 de <template id="playwrightReportBase64">
 en index.html y entra de forma recursiva en los zips (incluidos zips dentro de zips).
 
+Con `--capturas` revisa en su lugar `.planning/phases/*/capturas/` (capturas de la consola, D-14) antes de un
+commit: mismos patrones, sin borrar nada (son archivos del repo) y sale 1 con un hallazgo. Esa revisión no detecta
+datos reales dentro de la imagen: eso lo evita la regla de que las capturas solo se toman contra la base local.
+
 Con un hallazgo imprime solo `ruta/entrada: NOMBRE_VARIABLE` (nunca un valor), borra el
 directorio y sale 1. Sin secretos definidos o sin directorio sale 0 con un aviso.
 Solo biblioteca estándar.
 """
 
 import base64
+import glob
 import html
 import io
 import json
@@ -103,11 +108,13 @@ class Escaner:
 
 def main() -> int:
     if len(sys.argv) != 2:
-        aviso("uso: compuerta-secretos.py <directorio-del-reporte>")
+        aviso("uso: compuerta-secretos.py <directorio-del-reporte> | --capturas")
         return 2
-    directorio = sys.argv[1]
-    if not os.path.isdir(directorio):
-        aviso(f"no hay reporte en {directorio}; nada que revisar")
+    capturas = sys.argv[1] == "--capturas"
+    directorios = sorted(glob.glob(".planning/phases/*/capturas")) if capturas else [sys.argv[1]]
+    directorios = [d for d in directorios if os.path.isdir(d)]
+    if not directorios:
+        aviso("no hay capturas; nada que revisar" if capturas else f"no hay reporte en {sys.argv[1]}; nada que revisar")
         return 0
     secretos = cargar_secretos()
     if not secretos:
@@ -115,10 +122,10 @@ def main() -> int:
         return 0
 
     escaner = Escaner(secretos)
-    for raiz, _dirs, archivos in os.walk(directorio):
+    for directorio, raiz, archivos in ((d, r, a) for d in directorios for r, _dirs, a in os.walk(d)):
         for archivo in archivos:
             ruta = os.path.join(raiz, archivo)
-            lugar = os.path.relpath(ruta, directorio)
+            lugar = ruta if capturas else os.path.relpath(ruta, directorio)
             if os.path.getsize(ruta) > BYTES_MAX:
                 escaner.marcar(lugar, "ILEGIBLE_TAMANO")
                 continue
@@ -133,6 +140,9 @@ def main() -> int:
     if escaner.hallazgos:
         for linea in escaner.hallazgos:
             print(linea, file=sys.stderr)
+        if capturas:
+            aviso(f"{len(escaner.hallazgos)} hallazgos en las capturas; no las commitees")
+            return 1
         shutil.rmtree(directorio)
         aviso(f"{len(escaner.hallazgos)} hallazgos; el reporte se borró y no se sube")
         return 1

@@ -93,18 +93,18 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R01 | H2 (fase por definir) | Pending |
 | R02 | H2 (fase por definir) | Pending |
 | R03 | H2 (fase por definir) | Pending |
-| R10 | 1.1 | Complete |
-| R11 | 1.1 | Complete |
+| R10 | 1.1 | Complete (1.5: la consola busca cualquier envío por su referencia y muestra su detalle) |
+| R11 | 1.1 | Complete (1.5: línea de eventos del envío en hora de Bogotá en la consola) |
 | R12 | 1.1 | Complete |
 | R13 | 1.1 | Complete |
-| R14 | 1.1 | Complete |
-| R20 | 1.2 | Complete |
-| R21 | 1.2 | Complete |
-| R22 | 1.2 | Complete |
-| R23 | H1 (fase por definir) | Pending |
-| R24 | 1.3 | Complete |
-| R25 | 1.3 | Complete |
-| R26 | H1 (fase por definir) | Pending |
+| R14 | 1.1 | Complete (1.5: auditoría MES_IMILE_CERRADO, reasignación con motivo y provisión de usuarios por workflow, ADR-019) |
+| R20 | 1.2 | Complete (1.5: carga del archivo de llegada desde la consola) |
+| R21 | 1.2 | Complete (1.5: carga del archivo de entregas desde la consola) |
+| R22 | 1.2 | Complete (1.5: re-subida idempotente por la consola, historial de importaciones y reporte por fila) |
+| R23 | 1.4 | Complete (1.5: pantalla de equivalencias con sugerencia, confirmación, no liquidable y reasignación) |
+| R24 | 1.3 | Complete (1.5: tablero IMILE con pendientes por rango, vencidos, tarde y multa) |
+| R25 | 1.3 | Complete (1.5: pantalla de hallazgos de calidad) |
+| R26 | 1.4, 1.5 | Complete (1.5, ver .planning/phases/01.5-consola/verificacion.md) |
 | R27 | Sin asignar en ROADMAP | Pending |
 | R30 | H2 (fase por definir) | Pending |
 | R31 | H2 (fase por definir) | Pending |

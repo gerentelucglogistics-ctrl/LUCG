@@ -17,6 +17,10 @@ de los días afectados (D-11) e imprime `calidad: dias=N hallazgos=M`. Un error 
 código (dominio) o solo con el nombre de su tipo (cualquier otro, p. ej. la base; nunca su texto, que trae
 los parámetros) y no cambia el código de salida (lo repara `just recalcular-calidad` o el periódico).
 
+Después genera en el acto los cargos de la cuenta (D-03 de 1.4, `generar_cargos_cuenta`) e imprime
+`cargos: generados=N sin_tarifa=M pendientes=K`. Un error se avisa igual (código o nombre del tipo) y tampoco
+cambia el código de salida (lo repara el periódico `reconciliar_cargos`).
+
 Código de salida: 0 COMPLETADA, 2 COMPLETADA_CON_ERRORES, 1 FALLIDA o error.
 """
 
@@ -29,8 +33,13 @@ from pathlib import Path
 from app.core.db import SessionLocal
 from app.core.errors import ErrorDominio
 from app.modules.conectores.imile import servicio
-from app.modules.conectores.imile.calidad_servicio import dias_afectados, recalcular_dia
+from app.modules.conectores.imile.calidad_servicio import (
+    cuenta_de_importacion,
+    dias_afectados,
+    recalcular_dia,
+)
 from app.modules.conectores.imile.esquemas import ImportacionOut
+from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
 
 _CODIGOS = {"COMPLETADA": 0, "COMPLETADA_CON_ERRORES": 2}
 assert _CODIGOS.keys() == servicio.COMPLETADAS  # un estado completado nuevo necesita su código de salida
@@ -68,6 +77,21 @@ def _recalcular_calidad(importacion_id: uuid.UUID) -> None:
         _aviso(aviso_sin_recalcular(e))
         return
     print(f"calidad: dias={len(dias)} hallazgos={hallazgos}")
+
+
+def _generar_cargos(importacion_id: uuid.UUID) -> None:
+    """Genera en el acto los cargos que faltan de la cuenta de la importación; solo conteos en la salida."""
+    try:
+        with SessionLocal() as s:
+            cuenta = cuenta_de_importacion(s, importacion_id)
+            r = generar_cargos_cuenta(s, cuenta)
+    except ErrorDominio as e:
+        _aviso(e.codigo)
+        return
+    except Exception as e:  # p. ej. la base: no cambia el código de salida de la importación
+        _aviso(f"cargos sin generar ({type(e).__name__})")
+        return
+    print(f"cargos: generados={r.generados} sin_tarifa={r.sin_tarifa} pendientes={r.pendientes}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -111,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         _aviso(imp.error)
     if imp.estado in servicio.COMPLETADAS:
         _recalcular_calidad(imp.id)
+        _generar_cargos(imp.id)
     return _CODIGOS.get(imp.estado, 1)
 
 

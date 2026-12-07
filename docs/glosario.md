@@ -23,6 +23,15 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Entregado tarde**: envío entregado después de su fecha límite; su retraso y su multa quedan fijos en la hora de entrega.
 - **Sin plazo**: envío sin fecha límite (por ejemplo, entregado sin relación de llegada registrada); no entra en vencidos, tarde ni multa.
 - **Hallazgo de calidad**: resultado de un control de calidad sobre una entrega importada (WEB_SIN_APP, SIN_COORDENADAS, MISMO_PUNTO, RAFAGA, RECEPTOR_OTROS_SIN_NOMBRE, FUERA_HORARIO, OFFLINE_TARDIO, MUNICIPIO_DISTINTO); es derivado y recalculable, no es un evento ni una marca.
+- **Equivalencia de repartidor**: relación confirmada por una persona entre el nombre del repartidor que trae un aliado, normalizado, y un repartidor de LUCG; la plataforma sugiere y nunca confirma sola.
+- **No liquidable**: equivalencia confirmada sin repartidor, con motivo, para quien no es de LUCG; sus entregas no generan cargo.
+- **Sin tarifa**: entrega de un repartidor confirmado sin tarifa vigente en su fecha; no genera cargo hasta que se cargue la tarifa.
+- **Cargo de reverso**: cargo de signo contrario que anula otro, registrado como CORRECCION con motivo; el original no se edita.
+- **Periodo de liquidación**: mes calendario de Bogotá según la fecha de la entrega; se cierra de forma explícita y queda congelado.
+- **Corte**: último instante del mes en Bogotá; los pendientes, vencidos y la multa del reporte de cierre IMILE se miden a esa hora, así da lo mismo cerrar el día 2 o el día 5 (ADR-018).
+- **Reporte de cierre IMILE**: reporte del mes por cuenta (entregas por municipio y repartidor, pendientes, vencidos y entregados tarde al corte, multa estimada) que se congela con huella en la misma transacción que cierra el periodo de liquidación; cerrado, nunca se recalcula (ADR-018).
+- **Verificación previa**: ítems que la API revisa en todas las cuentas antes de cerrar el mes; bloquean las importaciones sin terminar y los DA con entregas sin confirmar, y solo avisan las entregas sin tarifa o sin DA, los repartidores sin documento y la multa por confirmar.
+- **De periodo anterior**: cargo cuya entrega es de un periodo ya cerrado y que se liquida en el primer periodo abierto con su fecha real.
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,

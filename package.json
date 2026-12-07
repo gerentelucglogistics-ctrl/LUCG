@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@11.20.0",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.18"
   },
   "scripts": {
     "dev": "pnpm -r --parallel dev",
@@ -11,9 +11,9 @@
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "e2e": "playwright test --project=local",
+    "e2e": "playwright test --project=local --project=consola-imile",
     "e2e:preview": "playwright test --project=preview",
-    "e2e:dev": "playwright test --project=dev --project=dev-driver",
+    "e2e:dev": "playwright test --project=dev --project=consola-imile --project=dev-driver",
     "gen-client": "pnpm --filter @lucg/api-client gen"
   },
   "devDependencies": {

@@ -1,27 +1,29 @@
 ---
-gsd_state_version: 1.0
+gsd_state_version: "1.0"
 milestone: v1.0
 milestone_name: milestone
-current_phase: 1.4
-current_phase_name: equivalencias de repartidor, cargos y liquidación por paquete entregado
-current_plan: Not started
-status: planning
-stopped_at: Fase 1.3 cerrada en dev y verificada (gsd-verifier passed); espera promover-prod
-last_updated: "2026-12-06T04:20:17.677Z"
-last_activity: 2026-12-06
+current_phase: "01.5"
+current_phase_name: Consola
+current_plan: 16
+status: executing
+stopped_at: Completed 01.5-16-PLAN.md
+last_updated: "2026-12-07T20:39:15.777Z"
+last_activity: 2026-12-07
+last_activity_desc: Plan 01.5-16 completado (fase 1.5 cerrada en dev, promoción a prod pendiente de jaras97)
+state_head: cb14be0fbf207aa5ea3a98a455909a7197dbb3c5
 progress:
-  total_phases: 36
-  completed_phases: 8
-  total_plans: 96
-  completed_plans: 96
-  percent: 22
+  total_phases: 37
+  completed_phases: 10
+  total_plans: 127
+  completed_plans: 127
+  percent: 27
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-12-06 (10/10 planes, 1336 pruebas, cobertura de envíos y del conector 99 %; resumen del mes en dev cuadrado contra SQL independiente en T = 2026-12-06T03:45Z: 206 pendientes en 6+, 206 vencidos, 13 tarde, 1 586 sin plazo; hallazgos de 14/14 días), gsd-verifier passed (5/5). Fase 1.2 cerrada en dev, aún sin promover a prod. Siguiente: `just promover-prod "H1 / 1.3 Pendientes, vencimientos y calidad"` (lleva 1.2 y 1.3 en el mismo PR dev → main).
+Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada en dev el 2026-12-06 (12/12 planes, 1543 pruebas, cobertura global 99 %, envíos, conector IMILE y liquidación 99 %), a la espera de gsd-verifier. Carga real en dev: 22 repartidores y 22 equivalencias confirmadas (1599 entregas, 0 pendientes), cuadre del mes (2026-10 y 2026-11) contra SQL independiente con diferencia 0; `app.cargos` = 0 porque aún no hay tarifas reales (D-06). Fases 1.2 y 1.3 cerradas en dev, aún sin promover a prod. Fase 01.4.1 (CI rápido para PR de documentación, ADR-017): cerrada en dev el 2026-12-07 (3/3 planes; ciclos PR #45 código, #46 y #47 documentación en 47 y 49 s); gsd-verifier passed 4/4 (`01.4.1-VERIFICATION.md`). Siguiente: `just promover-prod "H1 / 1.4 y 1.4.1 Liquidación y CI rápido"` (lleva 1.2, 1.3, 1.4 y 01.4.1 en el mismo PR dev → main; único paso humano: aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 1.5`.
 
 ## Decisiones vigentes
 
@@ -45,20 +47,28 @@ Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-
 
 - Fase 1.3: seguimiento calculado al momento con `ahora` inyectado (D-01, D-18); hallazgos de calidad en tabla derivada recalculable con huella y marca de agua, periódico `revisar_calidad` cada 15 min (ADR-015); multa y flete en null hasta que gerencia confirme (D-09).
 
+- Fase 1.4: ADR-016 (con Enmienda 1): cada cargo es un evento `CARGO_GENERADO` más una fila inmutable de `app.cargos`; reverso por `CORRECCION` hecho por una persona; `app.periodos_liquidacion` global (segunda excepción acotada a la regla 1, como ADR-012); cierre de periodo en orden y con huella, sin reapertura; orden global de candados y un solo pago por envío (última entrega). Equivalencias solo por confirmación humana, nunca por similitud (D-13).
+
+- Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
+
 ## Bloqueos y pendientes externos
 
 - GitHub: no se pudo crear la organización de LUCG (2026-11-27). El repo sigue en `gerentelucglogistics-ctrl/LUCG`; esa cuenta hace los ajustes de admin. Transferir cuando exista la organización (D-19 enmendada). Revisar el 2027-02-28 (AR-08).
 - Token classic del bot vence el 2027-02-26: lo renueva el desarrollador (`gh auth login` en el GH_CONFIG_DIR del bot desde su terminal).
 - IMILE: ¿exportaciones de salida a ruta, fallidos y devoluciones? ¿correo automático o API?
 - Contrato IMILE: fórmula de multas y valor por perdido.
-- Lista de 18 repartidores con nombre exacto en IMILE y tarifa.
+- Repartidores: resuelto en dev (2026-12-06): los 22 DA confirmados en 0.2 corresponden a 22 repartidores, cargados en la cuenta IMILE de dev. Pendiente de gerencia: tarifas reales por repartidor (sin ellas todo sale «sin tarifa»).
 - Legal: respuestas de gerencia (GL-01..GL-09) y contador (CT-01..CT-07) y validación de un abogado; ver docs/legal/riesgos.md.
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
 - Confirmar con LUCG: IMILE primero; portal (H5) y finanzas (H6) después del MVP.
 - Dominio (1.1): IMILE_LLEGADA sobre un envío creado por RELACION_IMPORTADA (GUIA_CREADA) no tiene fila; hoy cae en la regla general del conector (sin cambio + CONFLICTO_CONECTOR). Diferido a 2.3 (D-10 de 1.2).
+- `scripts/auditar-github.sh` falla en `main_ruleset` (exige Restrict updates, regla que el ruleset de `main` ya no tiene desde ADR-013): hallazgo previo, diferido a una fase de mantenimiento (visto en 01.4.1).
 - Prueba de campo de la PWA dada por hecha por el desarrollador (2026-12-03) con evidencia parcial: solo escaneo sin red en un iPhone. ADR-003 sigue en «Propuesta» (detalle en `00.3-identidad/verificacion.md`).
 
+- Tras aprobar prod (D-16, jaras97): usuarios.yml en prod, cuenta-imile y luego usuarios (jaras97 superadministrador, uno o dos coordinadores); antes, SMTP propio y `/clave` en Redirect URLs de Auth de prod y secretos del entorno prod; ver verificacion.md de 1.5 («Después de aprobar prod»).
+- VERCEL_BYPASS_WEB: rotar al cierre del proyecto (C-1 de 00.1-SECURITY.md más la exposición del plan 16 de 1.5).
+- Pendientes de 1.5 para el usuario: (1) `imile_reconteo.py` ¿última entrega por guía hasta el corte, como la API, o la más temprana? (sin efecto en la compuerta: 0 guías con dos entregas); (2) revisar los nombres de tipos de evento en `apps/web/src/consola/lib/etiquetas.ts`; (3) ¿borrar el superadministrador dedicado de dev de la compuerta del plan 15?
 ## Última verificación en dev
 
 2026-11-29, fase 0.1.1 (guardia normalizada): dev (`6a4820e`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46292620089, PR #14 fusionado por el bot) verificado; evidencia en `.planning/phases/00.1.1-endurecimiento-de-seguridad/verificacion.md`. Prod sigue en `8e0b133` (2026-11-28).
@@ -89,29 +99,69 @@ Hito: H1 · Fase 1.3 Pendientes, vencimientos y calidad: cerrada en dev el 2026-
 
 2026-12-06: gsd-verifier de 1.3 passed (5/5 criterios, R24 y R25 cubiertos; `01.3-VERIFICATION.md`); 1.3 marcada en la lista del hito. Siguiente: `just promover-prod "H1 / 1.2 y 1.3 Importador, pendientes y calidad"` con la aprobación de jaras97 (lleva 1.2 y 1.3; pasos de prod del worker de 1.2); luego `/clear` y `/gsd:discuss-phase 1.4`.
 
+2026-12-06: fase 1.4 cerrada en dev (12 planes, 11 olas; ciclo 1 PR #43, ciclo 2 de documentos), a la espera de gsd-verifier (sesión principal; con passed se marca 1.4 en la lista del hito). Siguiente: `just promover-prod "H1 / 1.4 Equivalencias, cargos y liquidación"` (lleva 1.2, 1.3 y 1.4 en el mismo PR dev → main; la migración 0008 llega a prod con tablas vacías; único paso humano: aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 1.5`.
+
+2026-12-06: gsd-verifier de 1.4 passed (5/5 criterios; `01.4-VERIFICATION.md`); ciclo 2 de documentos PR #44 fusionado por el bot (11e9732). Fase 1.4.1 INSERTADA tras 1.4 a pedido del desarrollador: CI rápido para PR de documentación (el ciclo 2, solo docs, corrió api, web y e2e como un PR de código). Siguiente: `just promover-prod "H1 / 1.4 Equivalencias, cargos y liquidación"` (lleva 1.2, 1.3 y 1.4), luego `/clear` y `/gsd:plan-phase 1.4.1` (rama `fase/01.4.1-ci-rapido-docs`); después `/gsd:discuss-phase 1.5`.
+
+Backlog de 1.4: (1) preguntas al contador A1 (tipos de documento) y A6 (CSV con BOM y coma, CT-02); (2) tarifas reales de repartidores, de gerencia; (3) sembrar `app.usuarios` para los usuarios e2e (o esperar a 2.1) para que el actor de los CLI funcione en dev sin fila manual; en prod los CLI no tendrán actor hasta que 2.1/1.5 cree usuarios; (4) omitidos de /simplify y /code-review: `dentro_del_repo` duplicado con `scripts/imile_comun.py` (se mantiene con prueba de paridad), relectura por lote de ADR-016, `auditar` en envios, índices nuevos y ajustes menores de worker/router (detalle en `01.4-11-SUMMARY.md`).
+
+2026-12-07: fase 01.4.1 ejecutada (3 olas, 3 planes; /simplify y /code-review hechos, 1 hallazgo importante corregido). Ciclo 1 PR #45 (código) fusionado por el bot; despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47724497880 en verde con `desplegar-api`. Ciclos 2 y 3 (solo `.planning/`) demuestran el camino rápido; evidencia en `.planning/phases/01.4.1-ci-r-pido-para-pr-de-documentaci-n/verificacion.md`. gsd-verifier passed 4/4; 1.4.1 marcada en la lista del hito. Siguiente: `just promover-prod` (1.2, 1.3, 1.4 y 01.4.1) y `/clear` + `/gsd:discuss-phase 1.5`. Backlog de /simplify: workflow reutilizable para la cadena de deploy-dev; reusar la lista de `cambios` en "Detectar cambios en el sitio"; `fetch-depth` menor si el repo crece.
+
+2026-12-06: contexto de 1.5 (Consola) capturado en `.planning/phases/01.5-consola/01.5-CONTEXT.md` (rama `fase/01.5-consola`). Nueve pantallas reales sobre las API de 1.2–1.4; los prototipos reemplazados se borran; «Cerrar mes» congela en una transacción la liquidación y el reporte IMILE (entregas; vencidos, tarde y multa con corte a fin de mes en Bogotá), bloqueado por DA pendientes o importación en curso; compuerta H1 en dev por la consola con reconteo independiente desde los Excel originales (conteos reales, montos sintéticos); usuarios de prod por workflow en el entorno `prod` aprobado por jaras97 (ADR nuevo); carga real en prod fuera de la compuerta, con runbook. Siguiente: `/clear` y `/gsd:plan-phase 1.5`.
+
+2026-12-07: fase 1.5 cerrada en dev (16 planes, 11 olas): compuerta H1 con diferencias=0 en 2026-10 y 2026-11, ambos meses cerrados con reporte IMILE congelado, Lighthouse autenticado de /consola/imile, usuarios.yml probado en dev. Evidencia en `.planning/phases/01.5-consola/verificacion.md`. Promoción con `just promover-prod "Fase 1.5: Consola"` (lleva también 1.4 y 01.4.1; 1.2 y 1.3 ya están en main por el PR #42): único paso humano, aprobar prod con jaras97; después, los pasos de D-16. Siguiente: gsd-verifier de 1.5 (sesión principal), luego `/clear` y `/gsd:discuss-phase 2.1`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 01.3 — pendientes-vencimientos-multa-y-calidad
+**Current focus:** Phase 01.5 — Consola
 
 ## Current Position
 
-Phase: 1.4 (equivalencias de repartidor, cargos y liquidación) — POR DISCUTIR; 1.3 verificada (passed)
-Plan: 10 of 10
-**Current Phase:** 1.4
-**Current Phase Name:** equivalencias de repartidor, cargos y liquidación por paquete entregado
-**Current Plan:** Not started
-**Total Plans in Phase:** 10
-**Status:** Ready to plan
-**Last Activity:** 2026-12-06
-**Last Activity Description:** Phase 01.3 complete, transitioned to Phase 1.4
+Phase: 01.5 (Consola) — EXECUTING
+Plan: 16 of 16
+**Current Phase:** 01.5
+**Current Phase Name:** Consola
+**Current Plan:** 16
+**Total Plans in Phase:** 16
+**Status:** Phase complete — ready for verification
+**Last Activity:** 2026-12-07
+**Last Activity Description:** Plan 01.5-16 completado (fase 1.5 cerrada en dev, promoción a prod pendiente de jaras97)
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-06T04:00:00.000Z
-**Stopped at:** Fase 1.3 cerrada en dev y verificada; espera `just promover-prod` (1.2 + 1.3)
-**Resume File:** .planning/phases/01.3-pendientes-vencimientos-multa-y-calidad/verificacion.md
+**Last session:** 2026-12-07T20:39:15.774Z
+**Stopped at:** Completed 01.5-16-PLAN.md
+**Resume File:** None
+
+## Performance Metrics
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 01.5 P03 | 78min | 3 tasks | 13 files |
+| Phase 01.5 P04 | 35min | 3 tasks | 24 files |
+| Phase 01.5 P05 | 21m | 3 tasks | 21 files |
+| Phase 01.5 P07 | 25min | 3 tasks | 12 files |
+| Phase 01.5 P08 | 25min | 2 tasks | 12 files |
+| Phase 01.5 P09 | 20 min | 2 tasks | 7 files |
+| Phase 01.5 P10 | 35min | 3 tasks | 11 files |
+| Phase 01.5 P12 | 75 min | 3 tasks | 22 files |
+| Phase 01.5 P14 | ~2h 30m | 2 tasks | 5 files |
+| Phase 01.5 P15 | ~2h | 3 tasks | 6 files |
+
+## Decisions
+
+- [Phase 01.5]: 1.5-03: la huella del reporte IMILE excluye aviso.congelado_en y aviso.ultima_importacion_entregas; el aviso se mide hasta el corte (ADR-018)
+- [Phase 01.5]: 1.5-03: cerrar_mes es la única vía de cierre; la ruta HTTP de 1.4 y el reconteo (claves anidadas de ReporteCierreImileOut) se ajustan en el plan 05
+- [Phase 01.5]: 1.5-04: rutas.ts es la fuente única de navegación y rutas de la consola; el estado sin conexión se evalúa antes que isPending (Pitfall 8) — Evita esqueletos eternos con consultas pausadas y duplicar listas de rutas
+- [Phase 01.5]: 01.5-05: cerrar_mes valida actor y D-09 bajo el candado con la misma verificar() del GET; la ruta de 1.4 delega en cerrar_mes; imile_reconteo comparar exige la forma real de ReporteCierreImileOut
+- [Phase 01.5]: Fase 1.5 plan 08: el trigger t_sincronizar_usuario (auth.users a app.usuarios) es el servicio único de dev y prod; en conflicto solo cambia roles (ADR-019)
+- [Phase 01.5]: 01.5-10: guardia opción A (jaras97, 2026-12-07): el agente lanza usuarios.yml solo con entorno=dev explícito, nunca prod
+- [Phase 01.5]: 01.5-10: usuarios.yml es la única excepción a un solo job con environment: prod (ADR-019); prod solo desde main
+- [Phase 01.5]: 01.5-14: login.spec (solo local) lee el contexto en /consola/diagnostico; compuerta.test.sh hermetica frente a E2E_* heredadas; .planning/state.json en .gitignore
+- [Phase 01.5]: 01.5-15: la compuerta valida el CSV privado solo para los DA pendientes (opción 2)
+- [Phase 01.5]: 01.5-15: huella de liquidación igual en 2026-10 y 2026-11 (sha256 de []) porque dev no tiene tarifas ni cargos; esperado

@@ -1,0 +1,207 @@
+import { onlineManager } from "@tanstack/react-query";
+import { act, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderConConsulta } from "../lib/prueba";
+import { ListaRepartidores, TarifasRepartidor } from "./Repartidores";
+
+const GET = vi.fn();
+const POST = vi.fn();
+const PATCH = vi.fn();
+vi.mock("../../lib", () => ({
+  api: {
+    GET: (...a: unknown[]) => GET(...a),
+    POST: (...a: unknown[]) => POST(...a),
+    PATCH: (...a: unknown[]) => PATCH(...a),
+  },
+}));
+
+const ANA = { id: "r1", nombre: "Ana Pérez", tipo_documento: "CC", numero_documento: "1001", activo: true, sin_documento: false };
+const LUIS = { id: "r2", nombre: "Luis Gómez", tipo_documento: null, numero_documento: null, activo: true, sin_documento: true };
+const MUNICIPIOS = [
+  { codigo: "05045", nombre: "Apartadó", activo: true },
+  { codigo: "05837", nombre: "Turbo", activo: true },
+  { codigo: "05999", nombre: "Antiguo", activo: false },
+];
+const TARIFAS = [
+  { id: "t1", repartidor_id: "r1", valor: "3500.00", vigente_desde: "2026-01-01", vigente_hasta: null, municipio_codigo: "05837" },
+  { id: "t2", repartidor_id: "r1", valor: "3000.00", vigente_desde: "2025-01-01", vigente_hasta: "2025-12-31", municipio_codigo: null },
+];
+
+beforeEach(() => {
+  GET.mockReset();
+  POST.mockReset();
+  PATCH.mockReset();
+  GET.mockImplementation(async (ruta: string) => {
+    if (ruta === "/api/v1/repartidores") return { data: [ANA, LUIS] };
+    if (ruta === "/api/v1/catalogos/municipios") return { data: MUNICIPIOS };
+    if (ruta === "/api/v1/repartidores/{repartidor_id}/tarifas") return { data: TARIFAS };
+    return { data: {} };
+  });
+});
+afterEach(() => act(() => onlineManager.setOnline(true)));
+
+function renderTarifas() {
+  return renderConConsulta(
+    <Routes>
+      <Route path="/consola/repartidores/:id" element={<TarifasRepartidor />} />
+    </Routes>,
+    { ruta: "/consola/repartidores/r1" },
+  );
+}
+
+describe("Lista de repartidores", () => {
+  it("muestra nombre, documento, estado e insignia «sin documento»", async () => {
+    renderConConsulta(<ListaRepartidores />);
+    expect((await screen.findAllByText("Ana Pérez")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("CC 1001").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("sin documento").length).toBeGreaterThan(0);
+  });
+
+  it("crea un repartidor con tipo y número de documento", async () => {
+    POST.mockResolvedValue({ data: { ...ANA, id: "r9", nombre: "Nuevo Rep" } });
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Ana Pérez");
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo repartidor" }));
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Nombre"), "Nuevo Rep");
+    await userEvent.click(within(dialogo).getByRole("combobox", { name: "Tipo de documento" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Cédula de extranjería" }));
+    await userEvent.type(within(dialogo).getByLabelText("Número de documento"), "777");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+
+    expect(POST).toHaveBeenCalledWith("/api/v1/repartidores", {
+      body: { nombre: "Nuevo Rep", activo: true, tipo_documento: "CE", numero_documento: "777" },
+    });
+    expect(await screen.findByText("Repartidor creado.")).toBeInTheDocument();
+  });
+
+  it("editar manda solo los campos cambiados", async () => {
+    PATCH.mockResolvedValue({ data: { ...ANA, nombre: "Ana María" } });
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Ana Pérez");
+    await userEvent.click(screen.getAllByRole("button", { name: "Editar Ana Pérez" })[0]!);
+    const dialogo = screen.getByRole("dialog");
+    const nombre = within(dialogo).getByLabelText("Nombre");
+    await userEvent.clear(nombre);
+    await userEvent.type(nombre, "Ana María");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+
+    expect(PATCH).toHaveBeenCalledWith("/api/v1/repartidores/{repartidor_id}", {
+      params: { path: { repartidor_id: "r1" } },
+      body: { nombre: "Ana María" },
+    });
+    expect(await screen.findByText("Repartidor actualizado.")).toBeInTheDocument();
+  });
+
+  it("un 409 de la API se muestra con su detalle y el formulario sigue abierto", async () => {
+    POST.mockResolvedValue({
+      error: { title: "REPARTIDOR_DUPLICADO", detail: "Ya existe un repartidor con ese documento" },
+      response: { status: 409 },
+    });
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Ana Pérez");
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo repartidor" }));
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Nombre"), "Otro");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("Ya existe un repartidor con ese documento");
+  });
+
+  it("sin conexión deshabilita las escrituras y lo explica", async () => {
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Ana Pérez");
+    act(() => onlineManager.setOnline(false));
+    expect(await screen.findByText("Las acciones no están disponibles sin conexión.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nuevo repartidor" })).toBeDisabled();
+    for (const b of screen.getAllByRole("button", { name: "Editar Ana Pérez" })) expect(b).toBeDisabled();
+  });
+});
+
+describe("Tarifas de un repartidor", () => {
+  it("lista valor en pesos, vigencia y municipio por nombre o «Todos»", async () => {
+    renderTarifas();
+    expect(await screen.findByRole("heading", { name: "Tarifas de Ana Pérez" })).toBeInTheDocument();
+    expect(screen.getAllByText("$ 3.500").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Turbo").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Todos").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Sin fin").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("2025-12-31").length).toBeGreaterThan(0);
+  });
+
+  it("nueva tarifa manda el valor como texto con 2 decimales y el municipio del catálogo", async () => {
+    POST.mockResolvedValue({ data: TARIFAS[0] });
+    renderTarifas();
+    await screen.findAllByText("$ 3.500");
+    await userEvent.click(screen.getByRole("button", { name: "Nueva tarifa" }));
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Valor por entrega (COP)"), "4000");
+    await userEvent.type(within(dialogo).getByLabelText("Vigente desde"), "2026-06-01");
+    await userEvent.click(within(dialogo).getByRole("combobox", { name: "Municipio" }));
+    expect(screen.queryByRole("option", { name: "Antiguo" })).toBeNull();
+    await userEvent.click(await screen.findByRole("option", { name: "Apartadó" }));
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar tarifa" }));
+
+    expect(POST).toHaveBeenCalledWith("/api/v1/repartidores/{repartidor_id}/tarifas", {
+      params: { path: { repartidor_id: "r1" } },
+      body: {
+        valor: "4000.00",
+        vigente_desde: "2026-06-01",
+        vigente_hasta: null,
+        municipio_codigo: "05045",
+        motivo: undefined,
+        corregir: false,
+      },
+    });
+    expect(await screen.findByText("Tarifa creada. Los cargos se generan en unos segundos.")).toBeInTheDocument();
+  });
+
+  it("un 409 de la API (vigencias) se muestra tal cual, sin validación en la web", async () => {
+    POST.mockResolvedValue({
+      error: { title: "TARIFA_SOLAPADA", detail: "Detalle de la API sobre la vigencia" },
+      response: { status: 409 },
+    });
+    renderTarifas();
+    await screen.findAllByText("$ 3.500");
+    await userEvent.click(screen.getByRole("button", { name: "Nueva tarifa" }));
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Valor por entrega (COP)"), "4000,5");
+    await userEvent.type(within(dialogo).getByLabelText("Vigente desde"), "2026-01-01");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar tarifa" }));
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("Detalle de la API sobre la vigencia");
+    expect(POST.mock.calls[0]![1].body.valor).toBe("4000.50");
+  });
+
+  it("corregir exige motivo de 10 caracteres y manda corregir=true con el motivo", async () => {
+    PATCH.mockResolvedValue({ data: { ...TARIFAS[0], valor: "3800.00" } });
+    renderTarifas();
+    await screen.findAllByText("$ 3.500");
+    await userEvent.click(screen.getAllByRole("button", { name: "Corregir tarifa" })[0]!);
+    const dialogo = screen.getByRole("dialog");
+    const valor = within(dialogo).getByLabelText("Valor por entrega (COP)");
+    await userEvent.clear(valor);
+    await userEvent.type(valor, "3800");
+    const guardar = within(dialogo).getByRole("button", { name: "Corregir tarifa" });
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "123456789");
+    expect(guardar).toBeDisabled();
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "0");
+    expect(guardar).toBeEnabled();
+    await userEvent.click(guardar);
+
+    expect(PATCH).toHaveBeenCalledWith("/api/v1/repartidores/{repartidor_id}/tarifas/{tarifa_id}", {
+      params: { path: { repartidor_id: "r1", tarifa_id: "t1" } },
+      body: { valor: "3800.00", vigente_hasta: undefined, corregir: true, motivo: "1234567890" },
+    });
+    expect(await screen.findByText("Tarifa corregida. Los cargos se regeneran en unos segundos.")).toBeInTheDocument();
+  });
+
+  it("sin conexión deshabilita las escrituras y lo explica", async () => {
+    renderTarifas();
+    await screen.findAllByText("$ 3.500");
+    act(() => onlineManager.setOnline(false));
+    expect(await screen.findByText("Las acciones no están disponibles sin conexión.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nueva tarifa" })).toBeDisabled();
+    for (const b of screen.getAllByRole("button", { name: "Corregir tarifa" })) expect(b).toBeDisabled();
+  });
+});

@@ -1,4 +1,5 @@
-import type { ResultadoEscaneo } from "./tipos";
+// Todo viene ya calculado (regla 5).
+export type ResultadoEscaneo = "coincide" | "no-en-relacion" | "no-reconocida";
 
 // Relación de llegada del día y el resultado de cada guía escaneada, precalculados como los daría la API.
 export const RELACION_LLEGADA: string[] = [

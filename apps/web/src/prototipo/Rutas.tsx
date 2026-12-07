@@ -2,7 +2,7 @@ import { BandaPrototipo } from "@lucg/ui";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Marco } from "./Marco";
 import { Ingreso } from "./pantallas/Ingreso";
-import { rutasConsola } from "./rutasConsola";
+import RecepcionEscaneo from "./pantallas/RecepcionEscaneo";
 
 export default function RutasPrototipo() {
   return (
@@ -10,11 +10,10 @@ export default function RutasPrototipo() {
       <BandaPrototipo />
       <Routes>
         <Route path="consola/ingreso" element={<Ingreso />} />
-        <Route path="consola" element={<Navigate to="imile" replace />} />
+        <Route path="consola" element={<Navigate to="recepcion" replace />} />
         <Route element={<Marco />}>
-          {rutasConsola.map(({ path, Pantalla }) => (
-            <Route key={path} path={path} element={<Pantalla />} />
-          ))}
+          {/* D-03 de 1.5: el resto de la consola ya es real (/consola/...); solo se conserva la recepción por escaneo (H2). */}
+          <Route path="consola/recepcion" element={<RecepcionEscaneo />} />
         </Route>
         <Route path="*" element={<Navigate to="consola/ingreso" replace />} />
       </Routes>

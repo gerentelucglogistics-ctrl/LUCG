@@ -18,7 +18,8 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 - [ ] 1.1.1 Promoción a prod en un clic (ADR-013): el bot lleva dev a main con scripts/promover-prod.sh; el único paso humano por fase es aprobar prod con jaras97
 - [x] 1.2 Importador de llegada y de entregas: detección, parseo, normalización, idempotencia, reporte
 - [x] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
-- [ ] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
+- [x] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
+- [x] 1.4.1 CI rápido para PR de documentación (INSERTADA)
 - [ ] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
 
 Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
@@ -336,27 +337,122 @@ Plans:
 ### Phase 1.4: Equivalencias de repartidor, cargos y liquidación por paquete entregado
 
 **Hito**: H1 Conector IMILE
-**Goal**: Equivalencias de repartidor, cargos y liquidación por paquete entregado
+**Goal**: El backend convierte el DA de cada entrega IMILE en un repartidor de LUCG mediante equivalencias sugeridas y confirmadas por una persona, genera el cargo `PAGO_ENTREGA` con la tarifa vigente (evento `CARGO_GENERADO` + `app.cargos`, reversos por `CORRECCION`) y produce la liquidación mensual por repartidor con cierre explícito, huella y exportable para el contador; API, CLI y jobs, sin pantalla; cruce y cuadre del mes real en dev
 **Depends on**: Phase 1.3
-**Requirements**: TBD (hito H1: R10–R14, R20–R26)
+**Requirements**: R23, R26 (parte de repartidores; el cierre de mes para IMILE es de 1.5), R14
 **Success Criteria** (what must be TRUE):
 
-  0. Arrastre de 0.2: confirmar el cruce DA ↔ repartidores contra la lista real de LUCG (18 repartidores); en 0.2 solo se cruzó contra los 22 DA del Excel.
-  1. TBD en /gsd:discuss-phase 1.4. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+  0. Arrastre de 0.2: el cruce de los DA del mes real en dev queda confirmado contra la lista real de repartidores de LUCG, con los conteos en `verificacion.md`: con repartidor, no liquidables y pendientes, sin nombres (D-06, D-07, D-12).
+  1. Con las fixtures y tarifas sintéticas, la liquidación por repartidor y periodo da totales exactos, incluidos varios DA por repartidor, un DA no liquidable, uno pendiente, uno sin tarifa y un cambio de tarifa a mitad de mes; regenerar o reimportar no duplica cargos (D-01..D-04, D-09, D-10, D-13, D-19).
+  2. Confirmar una equivalencia, cargar una tarifa o reasignar genera o reversa los cargos de los periodos abiertos sin tocar los cerrados; una entrega tardía después del cierre cae en el primer periodo abierto con su fecha real y su semana ISO; toda acción queda auditada (D-05, D-14, D-16, D-17, R14).
+  3. Los endpoints de equivalencias, repartidores y liquidación y el exportable (.xlsx y .csv con las 10 columnas de `docs/legal/pago-repartidores.md`) responden 200 a un coordinador y 401 sin token en dev (e2e-dev `liquidacion-api`); las pruebas locales cubren el 403; `packages/api-client` queda regenerado (D-11, D-15, D-18).
+  4. Sobre el mes real en dev, las entregas por repartidor (liquidables, sin tarifa y no liquidables) cuadran contra un SQL independiente, con los conteos en `verificacion.md`; los montos reales esperan las tarifas de gerencia (D-19).
 
-**Plans**: TBD
+  Compuerta del hito H1 (se cierra en 1.5): un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+
+**Plans**: 12 plans en 11 olas (la migración corre en la ola 1 solo junto a la capa pura; de la ola 4 en adelante los planes con pruebas de base van en serie)
+
+Plans:
+
+- [x] 01.4-01-PLAN.md — (ola 1) migración 0008 (cargos inmutables, periodos, equivalencias confirmables, repartidores con documento, tarifas sin solape), tipos y ADR-016
+- [x] 01.4-02-PLAN.md — (ola 1) capa pura de liquidación: periodo y semana ISO de Bogotá, tarifa vigente, periodo de destino, ids v5, sugerencia (hypothesis) y gate del 90 %
+- [x] 01.4-03-PLAN.md — (ola 2) envios.cargos (CARGO_GENERADO y reverso por CORRECCION) y lecturas tipadas de entregas
+- [x] 01.4-04-PLAN.md — (ola 3) contratos del módulo, generación idempotente de cargos y equivalencias pendientes, cuadre con las fixtures
+- [x] 01.4-05-PLAN.md — (ola 4) equivalencias (confirmar, no liquidable, reasignar con reversos) y repartidores y tarifas con auditoría
+- [x] 01.4-06-PLAN.md — (ola 5) periodos: resumen, cierre con huella, tardía y concurrencia; exportable .xlsx y .csv
+- [x] 01.4-07-PLAN.md — (ola 6) job de cargos encadenado tras la importación, periódico reconciliar_cargos, CLI de importación y regla 4 de la skill
+- [x] 01.4-08-PLAN.md — (ola 7) API de equivalencias, repartidores y liquidación
+- [x] 01.4-09-PLAN.md — (ola 8) CLI de carga desde CSV privado, generar y cerrar periodo, recetas just
+- [x] 01.4-10-PLAN.md — (ola 9) cliente regenerado, e2e liquidacion-api de solo lectura y glosario
+- [x] 01.4-11-PLAN.md — (ola 10) verificación local con /simplify y /code-review, ciclo 1 de cierre en dev
+- [x] 01.4-12-PLAN.md — (ola 11) carga real en dev (ruta del CSV: único insumo humano), cruce y cuadre del mes, verificacion.md y ciclo 2
+
+### Phase 01.4.1: CI rápido para PR de documentación (INSERTED)
+
+**Hito**: H1 Conector IMILE (infraestructura de CI)
+**Goal:** Que los PR que solo cambian documentación (`.planning/`, `docs/`, `*.md`) pasen CI y se fusionen a dev en minutos, sin correr `api` (pytest con cobertura), `web` ni `e2e-preview`, y que el despliegue a dev no repita el e2e completo cuando el commit fusionado solo trae documentación.
+**Requirements**: ninguno de producto (pedido del desarrollador el 2026-12-06: el ciclo 2 de la fase 1.4, solo documentación, tardó como un PR de código)
+**Depends on:** Phase 1.4
+**Success Criteria** (what must be TRUE):
+
+  1. Un PR solo de documentación pasa todos los checks requeridos en menos de 2 minutos y `scripts/fusionar-dev.sh` lo fusiona (D-14 sigue cumpliéndose: los checks requeridos reportan éxito, no quedan pendientes).
+  2. Un PR que toca código (o `supabase/`, `.github/`, `package.json`, `pyproject.toml`, lockfiles, `justfile`, `scripts/`) corre exactamente los mismos jobs que hoy.
+  3. Tras fusionar un commit solo de documentación, el despliegue a dev no ejecuta el e2e completo ni redespliega la API; con código, todo igual que hoy.
+  4. La protección de ramas de `dev` y `main` y la guardia de prod no se debilitan; el PR dev → main del cierre de fase sigue exigiendo todos los checks.
+
+**Plans:** 3/3 plans complete
+
+Plans:
+
+- [x] 01.4.1-01-PLAN.md — (ola 1) clasificador de cambios con lista blanca y pruebas sin red; caso solo docs en fusionar-dev
+- [x] 01.4.1-02-PLAN.md — (ola 2) job cambios en ci.yml y deploy-dev.yml, desplegar-api, ADR-017 y mensaje de cierre-fase
+- [x] 01.4.1-03-PLAN.md — (ola 3) verificación local, ciclo de código y ciclo de documentación en dev, verificacion.md
 
 ### Phase 1.5: Consola
 
 **Hito**: H1 Conector IMILE
-**Goal**: Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
+**Goal**: Consola: el coordinador carga los archivos IMILE, sigue el tablero, resuelve equivalencias, revisa la liquidación y cierra el mes con el reporte IMILE congelado, sin usar CLI
 **Depends on**: Phase 1.4
-**Requirements**: TBD (hito H1: R10–R14, R20–R26)
+**Requirements**: R10, R11, R14, R20, R21, R22, R23, R24, R25, R26
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 1.5. Compuerta del hito H1: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
+  1. Las nueve pantallas de D-01 funcionan en dev contra la API real con sus estados (cargando, vacío, error con reintento, sin conexión) y los prototipos reemplazados ya no existen; un coordinador recorre carga → tablero → equivalencias → liquidación → cierre sin usar CLI.
+  2. Compuerta del hito H1: el mes real se carga en dev desde la consola; pendientes, vencidos, entregados tarde y entregas por repartidor (liquidables, sin tarifa, no liquidables) cuadran con el reconteo independiente desde los Excel originales (diferencias=0, cifras en `verificacion.md`); volver a subir un archivo no duplica nada.
+  3. «Cerrar mes» congela en una sola transacción la liquidación y el reporte IMILE del mes, con huella y corte a fin de mes en Bogotá; lo rechazan los DA pendientes o una importación en curso; después del cierre, el reporte y su .xlsx no cambian aunque se importe más.
+  4. El workflow de usuarios (y cuenta IMILE) de prod existe, es idempotente y queda probado en dev; la guía de arranque en prod queda en `docs/runbooks/arranque-prod.md` con los pasos humanos (SMTP, redirecciones) explícitos.
+  5. Playwright e2e, capturas de escritorio y móvil y Lighthouse de la consola en dev quedan en `verificacion.md`; R26 pasa a Complete.
 
-**Plans**: TBD
+**Plans**: 16/16 plans executed en 11 olas (cerrada en dev el 2026-12-07; evidencia en `.planning/phases/01.5-consola/verificacion.md`; gsd-verifier lo corre la sesión principal)
+
+Plans:
+**Wave 1**
+
+- [x] 01.5-01-PLAN.md — (ola 1) lecturas para la consola: lista de importaciones, cuentas, municipios y grupos del panel calculados en la API
+- [x] 01.5-02-PLAN.md — (ola 1) reconteo independiente desde los Excel IMILE (contar y comparar)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 01.5-03-PLAN.md — (ola 2) migración 0009, reporte IMILE al corte congelado con huella y cierre conjunto (servicio), ADR-018
+- [x] 01.5-04-PLAN.md — (ola 2) marco de la consola, pruebas web, tablero resumen, diagnóstico, SelectorCuenta y Paginador
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 01.5-05-PLAN.md — (ola 3) cierre de mes por HTTP: verificación previa, cierre, reporte y .xlsx; paridad con el reconteo
+- [x] 01.5-06-PLAN.md — (ola 3) tablero completo (pendientes, vencimientos, tarde) y detalle de envío
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 01.5-07-PLAN.md — (ola 4) carga de archivos idempotente, importaciones y hallazgos
+- [x] 01.5-08-PLAN.md — (ola 4) migración 0010 (auth.users → app.usuarios), script de provisión y pantalla /clave
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [x] 01.5-09-PLAN.md — (ola 5) equivalencias y repartidores con tarifas
+- [x] 01.5-10-PLAN.md — (ola 5) workflow de usuarios y cuenta IMILE, decisión de la guardia, ADR-019 y runbook de arranque en prod
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [x] 01.5-11-PLAN.md — (ola 6) pantallas de cierre de mes y de liquidación, ListaVerificacion
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
+- [x] 01.5-12-PLAN.md — (ola 7) e2e de las nueve pantallas con estados y axe; borrar prototipos reemplazados
+
+**Wave 8** *(blocked on Wave 7 completion)*
+
+- [x] 01.5-13-PLAN.md — (ola 8) spec de la compuerta H1 (fuera de e2e:dev) y capturas con fixtures
+
+**Wave 9** *(blocked on Wave 8 completion)*
+
+- [x] 01.5-14-PLAN.md — (ola 9) verificación local, /simplify, /code-review y ciclo 1 en dev con 0009 y 0010
+
+**Wave 10** *(blocked on Wave 9 completion)*
+
+- [x] 01.5-15-PLAN.md — (ola 10) compuerta H1 en dev: mes real por la consola, diferencias=0 y cierre único de 2026-10 y 2026-11
+
+**Wave 11** *(blocked on Wave 10 completion)*
+
+- [x] 01.5-16-PLAN.md — (ola 11) verificacion.md, Lighthouse, workflow de usuarios en dev, R26 Complete, ciclo 2 y promoción
 
 ### Phase 2.1: Cuentas, contratos y reglas; usuarios y roles; RLS completa
 

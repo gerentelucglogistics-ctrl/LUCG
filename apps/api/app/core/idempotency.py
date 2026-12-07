@@ -101,3 +101,16 @@ def ejecutar_idempotente(
         if fila is not None:
             return _comparar(fila, hash_cuerpo)
     return respuesta
+
+
+def reemplazar_respuesta(s: Session, *, ambito: str, clave: str, respuesta: Mapping[str, Any]) -> None:
+    """Apunta la clave a otra respuesta (mismo cuerpo, plazo renovado): el reenvío de algo que quedó FALLIDA
+    crea un recurso nuevo y desde entonces la clave devuelve ese. Va en la transacción de
+    `ejecutar_idempotente`, que ya bloqueó la fila (`for update`)."""
+    s.execute(
+        text(
+            "update app.idempotencia set respuesta = cast(:r as jsonb), expira_en = now() + interval '7 days'"
+            " where clave = :c"
+        ),
+        {"c": f"{ambito}:{clave}", "r": json.dumps(respuesta, default=str)},
+    )

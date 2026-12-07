@@ -2,6 +2,7 @@
 
 - `POST /importaciones/imile`: valida, guarda el original y registra la importación PENDIENTE (el servicio
   hace commit) y DESPUÉS encola el job; responde 202 sin esperar el procesamiento.
+- `GET /importaciones?cuenta_id=`: historial paginado de la cuenta (D-01.2 de 1.5).
 - `GET /importaciones/{importacion_id}`: estado, conteos y una página de filas del reporte.
 
 Solo coordinador (o superadministrador) interno: el mismo criterio que CORRECCION en 1.1.
@@ -21,12 +22,18 @@ from starlette.types import Message
 from app.core.auth import Principal, requiere_rol
 from app.core.db import SesionDep, SessionLocal
 from app.core.idempotency import ClaveIdempotencia
-from app.core.paginacion import Limite
+from app.core.paginacion import Limite, Posicion
 from app.jobs.worker import encolar_importacion
-from app.modules.conectores.imile.columnas import MAX_BYTES
+from app.modules.conectores.imile.columnas import MAX_BYTES, TipoArchivo
 from app.modules.conectores.imile.errores import ArchivoDemasiadoGrande, ArchivoInvalido
-from app.modules.conectores.imile.esquemas import ImportacionOut, ReporteImportacionOut, ResultadoFila
-from app.modules.conectores.imile.servicio import crear_importacion, obtener_importacion
+from app.modules.conectores.imile.esquemas import (
+    EstadoImportacion,
+    ImportacionOut,
+    PaginaImportacionesOut,
+    ReporteImportacionOut,
+    ResultadoFila,
+)
+from app.modules.conectores.imile.servicio import crear_importacion, listar_importaciones, obtener_importacion
 
 # Holgura para las cabeceras multipart y el campo cuenta_id por encima del tamaño máximo del archivo.
 MARGEN_MULTIPART = 64 * 1024
@@ -129,6 +136,21 @@ async def importar_imile(
     if creada.encolar:
         await encolar_importacion(creada.importacion.id)
     return creada.importacion
+
+
+@router.get("", response_model=PaginaImportacionesOut)
+def lista(
+    cuenta_id: uuid.UUID,
+    s: SesionDep,
+    tipo: TipoArchivo | None = None,
+    estado: EstadoImportacion | None = None,
+    posicion: Posicion = 0,
+    limite: Limite = 50,
+) -> PaginaImportacionesOut:
+    """Importaciones de la cuenta, la más reciente primero; filtros por tipo y estado (D-01.2 de 1.5)."""
+    return listar_importaciones(
+        s, cuenta_id, tipo=tipo.value if tipo else None, estado=estado, posicion=posicion, limite=limite
+    )
 
 
 @router.get("/{importacion_id}", response_model=ReporteImportacionOut)
