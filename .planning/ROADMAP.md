@@ -374,15 +374,17 @@ Plans:
 **Requirements**: ninguno de producto (pedido del desarrollador el 2026-12-06: el ciclo 2 de la fase 1.4, solo documentación, tardó como un PR de código)
 **Depends on:** Phase 1.4
 **Success Criteria** (what must be TRUE):
+
   1. Un PR solo de documentación pasa todos los checks requeridos en menos de 2 minutos y `scripts/fusionar-dev.sh` lo fusiona (D-14 sigue cumpliéndose: los checks requeridos reportan éxito, no quedan pendientes).
   2. Un PR que toca código (o `supabase/`, `.github/`, `package.json`, `pyproject.toml`, lockfiles, `justfile`, `scripts/`) corre exactamente los mismos jobs que hoy.
   3. Tras fusionar un commit solo de documentación, el despliegue a dev no ejecuta el e2e completo ni redespliega la API; con código, todo igual que hoy.
   4. La protección de ramas de `dev` y `main` y la guardia de prod no se debilitan; el PR dev → main del cierre de fase sigue exigiendo todos los checks.
-**Plans:** 3 plans
+
+**Plans:** 1/3 plans executed
 
 Plans:
 
-- [ ] 01.4.1-01-PLAN.md — (ola 1) clasificador de cambios con lista blanca y pruebas sin red; caso solo docs en fusionar-dev
+- [x] 01.4.1-01-PLAN.md — (ola 1) clasificador de cambios con lista blanca y pruebas sin red; caso solo docs en fusionar-dev
 - [ ] 01.4.1-02-PLAN.md — (ola 2) job cambios en ci.yml y deploy-dev.yml, desplegar-api, ADR-017 y mensaje de cierre-fase
 - [ ] 01.4.1-03-PLAN.md — (ola 3) verificación local, ciclo de código y ciclo de documentación en dev, verificacion.md
 
