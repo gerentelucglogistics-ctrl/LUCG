@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -15,9 +14,10 @@ import { ARCHIVO_SESION } from "./sesion";
 // --disable-storage-reset (sin él borra el localStorage y mide /login). Lighthouse abre su pestaña en el contexto por
 // defecto del navegador, por eso el contexto debe ser persistente.
 //
-// Secretos (T-01.5-59, T-01.5-63): el perfil y el archivo de cabeceras viven en un directorio temporal que se borra al
-// terminar; los JSON de Lighthouse (llevan las cabeceras extra) van solo a LIGHTHOUSE_SALIDA_PRIVADA, fuera del repo. Solo
-// se imprime una línea de puntajes por corrida.
+// Secretos (T-01.5-59, T-01.5-63): el bypass de Vercel viaja solo como cookie del host de dev (cookiesDeBypass), nunca
+// como --extra-headers: Lighthouse pondría la cabecera en todas las peticiones de la página (Supabase, API, Sentry) y la
+// guardaría en su JSON. El perfil vive en un directorio temporal que se borra al terminar; los JSON van solo a
+// LIGHTHOUSE_SALIDA_PRIVADA, fuera del repo, con permisos 0600. Solo se imprime una línea de puntajes por corrida.
 
 const WEB_DEV = "https://app-dev.lucglogistics.com";
 const RUTA = "/consola/imile";
@@ -27,20 +27,18 @@ const CATEGORIAS = ["performance", "accessibility", "best-practices"] as const;
 const web = process.env.BASE_URL_WEB ?? "";
 const salidaPrivada = process.env.LIGHTHOUSE_SALIDA_PRIVADA ?? "";
 
-function puertoLibre(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const servidor = net.createServer();
-    servidor.once("error", reject);
-    servidor.listen(0, "127.0.0.1", () => {
-      const { port } = servidor.address() as net.AddressInfo;
-      servidor.close(() => resolve(port));
-    });
-  });
+/** Puerto CDP real: Chromium arranca con --remote-debugging-port=0 y lo escribe en DevToolsActivePort (sin carrera). */
+async function puertoCdp(perfil: string): Promise<number> {
+  const archivo = path.join(perfil, "DevToolsActivePort");
+  for (let i = 0; i < 50 && !fs.existsSync(archivo); i++) await new Promise((r) => setTimeout(r, 100));
+  const puerto = Number(fs.readFileSync(archivo, "utf8").split("\n")[0]);
+  if (!Number.isInteger(puerto) || puerto <= 0) throw new Error("Chromium no publicó su puerto CDP");
+  return puerto;
 }
 
 type Lhr = { finalDisplayedUrl?: string; categories?: Record<string, { score: number | null } | undefined> };
 
-async function medir(formato: "movil" | "escritorio", puerto: number, cabeceras: string): Promise<void> {
+async function medir(formato: "movil" | "escritorio", puerto: number): Promise<void> {
   const salida = path.join(salidaPrivada, `lh-${formato}.json`);
   const args = [
     "dlx",
@@ -51,7 +49,6 @@ async function medir(formato: "movil" | "escritorio", puerto: number, cabeceras:
     `--only-categories=${CATEGORIAS.join(",")}`,
     "--output=json",
     `--output-path=${salida}`,
-    `--extra-headers=${cabeceras}`,
     ...(formato === "escritorio" ? ["--preset=desktop"] : []),
   ];
   // Asíncrono a propósito: Playwright retiene las pestañas nuevas hasta reanudarlas desde su bucle de eventos; con
@@ -63,14 +60,15 @@ async function medir(formato: "movil" | "escritorio", puerto: number, cabeceras:
     const cola = stderr?.trim().split("\n").slice(-5).join("\n") ?? "";
     throw new Error(`lighthouse (${formato}) falló (code=${code} signal=${signal}): ${cola}`);
   }
+  fs.chmodSync(salida, 0o600);
   const lhr = JSON.parse(fs.readFileSync(salida, "utf8")) as Lhr;
   const final = new URL(lhr.finalDisplayedUrl ?? "about:blank").pathname;
   if (final.endsWith("/login")) throw new Error("Lighthouse midió el ingreso: la sesión no se aplicó");
   expect(final, "Lighthouse debe medir la consola").toMatch(/\/consola\/imile\/?$/);
   const puntajes = CATEGORIAS.map((c) => {
     const score = lhr.categories?.[c]?.score;
-    expect(typeof score, `sin puntaje de ${c}`).toBe("number");
-    return `${c}=${Math.round((score as number) * 100)}`;
+    if (score == null) throw new Error(`sin puntaje de ${c}`);
+    return `${c}=${Math.round(score * 100)}`;
   });
   console.log(`lighthouse: ${formato} ${puntajes.join(" ")}`);
 }
@@ -82,6 +80,8 @@ test("Lighthouse de /consola/imile con sesión en dev", async () => {
   const secreto = process.env.VERCEL_BYPASS_WEB;
   if (!secreto) throw new Error("falta VERCEL_BYPASS_WEB");
   fs.mkdirSync(salidaPrivada, { recursive: true, mode: 0o700 });
+  fs.chmodSync(salidaPrivada, 0o700);
+  if (!fs.existsSync(ARCHIVO_SESION)) throw new Error("no hay sesión del proyecto setup (¿faltan E2E_USER_ADMIN/E2E_PASS_ADMIN?)");
 
   const estado = JSON.parse(fs.readFileSync(ARCHIVO_SESION, "utf8")) as {
     origins: { origin: string; localStorage: { name: string; value: string }[] }[];
@@ -90,12 +90,11 @@ test("Lighthouse de /consola/imile con sesión en dev", async () => {
   if (entradas.length === 0) throw new Error("el setup no dejó sesión para la web de dev");
 
   const temporal = fs.mkdtempSync(path.join(os.tmpdir(), "lucg-lighthouse-"));
-  const cabeceras = path.join(temporal, "cabeceras.json");
-  const puerto = await puertoLibre();
-  const contexto = await chromium.launchPersistentContext(path.join(temporal, "perfil"), {
-    args: [`--remote-debugging-port=${puerto}`],
-  });
+  const perfil = path.join(temporal, "perfil");
+  let contexto: Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
   try {
+    contexto = await chromium.launchPersistentContext(perfil, { args: ["--remote-debugging-port=0"] });
+    const puerto = await puertoCdp(perfil);
     await contexto.addCookies(await cookiesDeBypass(WEB_DEV, secreto));
     const pagina = contexto.pages()[0] ?? (await contexto.newPage());
     await pagina.goto(WEB_DEV);
@@ -106,11 +105,10 @@ test("Lighthouse de /consola/imile con sesión en dev", async () => {
     await expect(pagina.getByTestId("indicador-pendientes")).toBeVisible({ timeout: 30_000 });
     expect(new URL(pagina.url()).pathname).toBe(RUTA);
 
-    fs.writeFileSync(cabeceras, JSON.stringify({ "x-vercel-protection-bypass": secreto }), { mode: 0o600 });
-    await medir("movil", puerto, cabeceras);
-    await medir("escritorio", puerto, cabeceras);
+    await medir("movil", puerto);
+    await medir("escritorio", puerto);
   } finally {
-    await contexto.close();
+    await contexto?.close();
     fs.rmSync(temporal, { recursive: true, force: true });
   }
 });

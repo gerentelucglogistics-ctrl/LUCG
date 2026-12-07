@@ -116,7 +116,8 @@ export default defineConfig({
       name: "lighthouse-dev",
       dependencies: ["setup"],
       testMatch: /lighthouse-consola/,
-      timeout: 300_000,
+      // Dos corridas de hasta 120 s cada una, más la descarga de lighthouse con dlx y la carga con sesión.
+      timeout: 600_000,
       outputDir: path.join(os.tmpdir(), "lucg-lighthouse-dev"),
       use: { baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },

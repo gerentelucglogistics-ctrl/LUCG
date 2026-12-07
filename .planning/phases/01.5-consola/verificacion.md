@@ -154,16 +154,26 @@ como `-escritorio.png` y `-movil.png`.
 | scripts de instalación | sin scripts de instalación (`preinstall`, `install` y `postinstall` vacíos) |
 
 **Medición con sesión** (`e2e/lighthouse-consola.spec.ts`, proyecto `lighthouse-dev`, 2026-12-07): Chromium persistente
-lanzado por Playwright con `--remote-debugging-port`, sesión del proyecto `setup` aplicada en localStorage, cookie y
-cabecera de bypass de Vercel, y `lighthouse --port --disable-storage-reset`. Antes de medir, el spec espera el indicador
-de pendientes del tablero (la sesión funciona); después afirma que `finalDisplayedUrl` de cada JSON es `/consola/imile`
-(no `/login`). Ruta medida: `/consola/imile`. Los JSON quedaron solo en la carpeta privada del scratchpad; el perfil y el
-archivo de cabeceras se borraron al terminar (`git status --porcelain` sin `lh-*.json`). A6 confirmado.
+lanzado por Playwright con `--remote-debugging-port=0` (el puerto real sale de `DevToolsActivePort`), sesión del
+proyecto `setup` aplicada en localStorage, solo la cookie de bypass de Vercel, y `lighthouse --port --disable-storage-reset`.
+Antes de medir, el spec espera el indicador de pendientes del tablero (la sesión funciona); después afirma que
+`finalDisplayedUrl` de cada JSON es `/consola/imile` (no `/login`). Ruta medida: `/consola/imile`. Los JSON quedaron solo en
+la carpeta privada del scratchpad con permisos 0600; el perfil temporal se borró al terminar. A6 confirmado.
+
+Corrida vigente (2026-12-07, después de la revisión de `76acabc`):
 
 ```
-lighthouse: escritorio performance=98 accessibility=100 best-practices=96
-lighthouse: movil performance=100 accessibility=100 best-practices=96
+lighthouse: movil performance=98 accessibility=100 best-practices=100
+lighthouse: escritorio performance=99 accessibility=100 best-practices=100
 ```
+
+**Hallazgo de la revisión (`/code-review`, sesión principal).** La primera corrida pasaba el bypass también como
+`--extra-headers`. Lighthouse lo agregó a todas las peticiones de la página (Supabase dev, API dev, Sentry) y lo guardó
+en sus JSON. Sus puntajes fueron móvil 100/100/96 y escritorio 98/100/96; el 96 de best-practices probablemente venía
+de esa cabecera (errores de CORS hacia la API, el mismo motivo por el que `e2e/bypass.ts` no la usa global). Se corrigió
+(solo cookie), los dos JSON con el secreto se borraron y el secreto nunca entró al repo (búsqueda en archivos
+versionados y en la historia de la rama: 0). `VERCEL_BYPASS_WEB` ya estaba en la rotación de secretos del cierre del
+proyecto (C-1 de `00.1-SECURITY.md`); esta exposición se suma a esa misma rotación.
 
 ## Workflow de usuarios en dev (D-15)
 
