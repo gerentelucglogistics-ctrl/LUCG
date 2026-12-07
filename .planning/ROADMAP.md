@@ -402,7 +402,7 @@ Plans:
   4. El workflow de usuarios (y cuenta IMILE) de prod existe, es idempotente y queda probado en dev; la guía de arranque en prod queda en `docs/runbooks/arranque-prod.md` con los pasos humanos (SMTP, redirecciones) explícitos.
   5. Playwright e2e, capturas de escritorio y móvil y Lighthouse de la consola en dev quedan en `verificacion.md`; R26 pasa a Complete.
 
-**Plans**: 12/16 plans executed en 11 olas
+**Plans**: 13/16 plans executed en 11 olas
 
 Plans:
 **Wave 1**
@@ -432,7 +432,7 @@ Plans:
 - [x] 01.5-12-PLAN.md — (ola 7) e2e de las nueve pantallas con estados y axe; borrar prototipos reemplazados
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 01.5-13-PLAN.md — (ola 8) spec de la compuerta H1 (fuera de e2e:dev) y capturas con fixtures
+- [x] 01.5-13-PLAN.md — (ola 8) spec de la compuerta H1 (fuera de e2e:dev) y capturas con fixtures
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 01.5-14-PLAN.md — (ola 9) verificación local, /simplify, /code-review y ciclo 1 en dev con 0009 y 0010
