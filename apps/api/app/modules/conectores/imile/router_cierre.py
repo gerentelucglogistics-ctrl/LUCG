@@ -13,7 +13,11 @@ from fastapi import APIRouter, Depends
 
 from app.core.db import SesionDep
 from app.modules.conectores.imile import cierre_mes
-from app.modules.conectores.imile.esquemas_cierre import CierreMesOut
+from app.modules.conectores.imile.esquemas_cierre import (
+    CierreMesOut,
+    ReporteCierreImileOut,
+    VerificacionCierreOut,
+)
 from app.modules.liquidacion.router import Periodo, PrincipalDep, _coordinador
 
 router = APIRouter(prefix="/cierres/imile", tags=["cierres"], dependencies=[Depends(_coordinador)])
@@ -22,6 +26,22 @@ router = APIRouter(prefix="/cierres/imile", tags=["cierres"], dependencies=[Depe
 def _ahora() -> datetime:
     """Único punto que lee el reloj; los servicios reciben la hora inyectada (las pruebas la fijan)."""
     return datetime.now(UTC)
+
+
+# Orden: las rutas con sufijo antes que `/{periodo}` sola (como envios/router.py).
+
+
+@router.get("/{periodo}/verificacion", response_model=VerificacionCierreOut)
+def verificacion(periodo: Periodo, s: SesionDep) -> VerificacionCierreOut:
+    """Verificación previa: los mismos ítems con los que el POST decide el 409, para todas las cuentas."""
+    return cierre_mes.verificar(s, periodo, ahora=_ahora())
+
+
+@router.get("/{periodo}", response_model=ReporteCierreImileOut)
+def reporte(periodo: Periodo, cuenta_id: uuid.UUID, s: SesionDep) -> ReporteCierreImileOut:
+    """Reporte IMILE de la cuenta: BORRADOR al corte si el periodo está abierto; CERRADO desde lo congelado
+    (huella verificada), nunca recalculado."""
+    return cierre_mes.obtener_reporte(s, periodo, cuenta_id, ahora=_ahora())
 
 
 @router.post("/{periodo}/cerrar", response_model=CierreMesOut)

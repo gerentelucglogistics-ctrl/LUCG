@@ -261,6 +261,8 @@ def test_bloqueo_mes_no_terminado_y_anterior_abierto_con_sus_errores(
 
 _ID = "00000000-0000-4000-8000-000000000001"
 _RUTAS: list[tuple[str, str]] = [
+    ("get", f"{CIERRES}/2026-10/verificacion"),
+    ("get", f"{CIERRES}/2026-10?cuenta_id={_ID}"),
     ("post", f"{CIERRES}/2026-10/cerrar"),
 ]
 
@@ -322,3 +324,94 @@ def test_auditoria_mes_imile_cerrado_con_huellas_e_idempotente(
 
     assert api.post(f"{CIERRES}/2026-10/cerrar", headers=h).json() == cerrado
     assert len(_auditorias(s, actor)) == 1
+
+
+# --- verificación previa y reporte (Task 2) -------------------------------------------------------------
+
+
+def test_verificacion_por_http_nombra_la_cuenta_del_da_pendiente(
+    api: TestClient,
+    coordinador: dict[str, str],
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    storage_compartido: dict[str, bytes],
+) -> None:
+    s = sesion_lucg
+    despejar_bloqueos_cierre(s)
+    _importar_entrega(s, cuenta, da=f"Repartidor nuevo {sufijo()}", hora="2026-10-20 10:00:00")
+    s.execute(
+        text(
+            "insert into app.importaciones (cuenta_id, tipo, sha256, ruta_storage, origen, estado)"
+            " values (:c, 'LLEGADA', :h, 'prueba/atascada.xlsx', 'API', 'PENDIENTE')"
+        ),
+        {"c": cuenta, "h": "b" * 64},
+    )
+    r = api.get(f"{CIERRES}/2026-10/verificacion", headers=coordinador)
+    assert r.status_code == 200, r.text
+    v = r.json()
+    assert (v["periodo"], v["estado"], v["puede_cerrar"]) == ("2026-10", "ABIERTO", False)
+    das = [i for i in v["items"] if i["codigo"] == "DAS_PENDIENTES"]
+    assert das == [
+        {
+            "codigo": "DAS_PENDIENTES",
+            "cumplido": False,
+            "bloquea": True,
+            "conteo": 1,
+            "cuenta_id": str(cuenta),
+            "detalle": None,
+        }
+    ]
+    (imp,) = [i for i in v["items"] if i["codigo"] == "IMPORTACIONES_EN_CURSO"]
+    assert (imp["cumplido"], imp["bloquea"], imp["cuenta_id"]) == (False, True, str(cuenta))
+    assert [(d["tipo"], d["estado"]) for d in imp["detalle"]] == [("LLEGADA", "PENDIENTE")]
+    assert set(imp["detalle"][0]) == {"id", "tipo", "estado", "creado_en"}
+    # Los mismos ítems que decide el POST.
+    r = api.post(f"{CIERRES}/2026-10/cerrar", headers=coordinador)
+    assert r.status_code == 409
+    assert {(b["codigo"], b["cuenta_id"], b["conteo"]) for b in r.json()["extra"]["bloqueos"]} == {
+        ("DAS_PENDIENTES", str(cuenta), 1),
+        ("IMPORTACIONES_EN_CURSO", str(cuenta), 1),
+    }
+
+
+def test_reporte_borrador_cerrado_y_congelado_tras_importar(
+    api: TestClient,
+    coordinador: dict[str, str],
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    storage_compartido: dict[str, bytes],
+) -> None:
+    s = sesion_lucg
+    despejar_bloqueos_cierre(s)
+    url = f"{CIERRES}/2026-10?cuenta_id={cuenta}"
+    borrador = api.get(url, headers=coordinador)
+    assert borrador.status_code == 200, borrador.text
+    b = borrador.json()
+    assert (b["estado"], b["huella"], b["mes_terminado"]) == ("BORRADOR", None, True)
+    assert b["reporte"]["entregas"]["total"] > 0
+
+    cerrado = api.post(f"{CIERRES}/2026-10/cerrar", headers=coordinador)
+    assert cerrado.status_code == 200, cerrado.text
+    (mio,) = [x for x in cerrado.json()["reportes"] if x["cuenta_id"] == str(cuenta)]
+    leido = api.get(url, headers=coordinador).json()
+    assert (leido["estado"], leido["huella"]) == ("CERRADO", mio["huella"])
+    assert leido["reporte"]["entregas"] == b["reporte"]["entregas"]
+
+    # Una entrega de octubre importada después del cierre no cambia lo congelado.
+    _importar_entrega(s, cuenta, da="Repartidor 02", hora="2026-10-25 10:00:00")
+    assert api.get(url, headers=coordinador).json() == leido
+    v = api.get(f"{CIERRES}/2026-10/verificacion", headers=coordinador).json()
+    assert (v["estado"], v["puede_cerrar"], v["items"]) == ("CERRADO", False, [])
+
+
+def test_reporte_periodo_invalido_422(
+    api: TestClient, coordinador: dict[str, str], cuenta: uuid.UUID
+) -> None:
+    for malo in ("2026-13x", "26-10", "octubre"):
+        assert api.get(f"{CIERRES}/{malo}/verificacion", headers=coordinador).status_code == 422
+        assert api.get(f"{CIERRES}/{malo}?cuenta_id={cuenta}", headers=coordinador).status_code == 422
+    assert api.get(f"{CIERRES}/2026-10", headers=coordinador).status_code == 422  # sin cuenta_id
+
+
+def test_ahora_es_utc() -> None:
+    assert router_cierre._ahora().tzinfo is not None

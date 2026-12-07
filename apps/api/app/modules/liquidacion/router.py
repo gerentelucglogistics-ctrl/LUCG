@@ -25,6 +25,7 @@ from app.core.auth import Principal, requiere_rol
 from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.paginacion import Limite, Posicion
 from app.jobs import worker
+from app.modules.conectores.imile import cierre_mes
 from app.modules.liquidacion import equivalencias, exportacion, periodos, repartidores
 from app.modules.liquidacion.calculo import FORMATO_PERIODO
 from app.modules.liquidacion.cargos_servicio import cuentas_por_reconciliar
@@ -298,5 +299,11 @@ def exportable_csv(periodo: Periodo, s: SesionDep) -> Response:
 
 @router_liquidacion.post("/periodos/{periodo}/cerrar", response_model=PeriodoOut)
 def cerrar_periodo(periodo: Periodo, p: PrincipalDep, s: SesionDep) -> PeriodoOut:
-    """Congela el periodo con totales y huella; cerrar de nuevo devuelve lo congelado."""
-    return periodos.cerrar_periodo(s, periodo, actor_id=uuid.UUID(p.user_id), ahora=_ahora())
+    """Congela el periodo con totales y huella; cerrar de nuevo devuelve lo congelado.
+
+    Delega en el cierre conjunto `cierre_mes.cerrar_mes` (ADR-018): ninguna vía cierra sin la verificación
+    previa (409 CIERRE_BLOQUEADO), sin el actor validado ni sin congelar el reporte IMILE de cada cuenta. La
+    respuesta conserva el contrato de 1.4 (`PeriodoOut`).
+    """
+    cerrado = cierre_mes.cerrar_mes(s, periodo, actor_id=uuid.UUID(p.user_id), ahora=_ahora())
+    return PeriodoOut.model_validate(cerrado.model_dump(include=set(PeriodoOut.model_fields)))
