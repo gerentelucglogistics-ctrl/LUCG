@@ -3,13 +3,13 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "01.5"
 current_phase_name: Consola
-current_plan: 10
+current_plan: 11
 status: executing
-stopped_at: Completed 01.5-09-PLAN.md
-last_updated: "2026-12-07T14:24:06.272Z"
+stopped_at: Completed 01.5-10-PLAN.md
+last_updated: "2026-12-07T14:36:09.368Z"
 last_activity: 2026-12-07
 last_activity_desc: Phase 01.5 execution started
-state_head: 9c3f10ed6a32d081c6838889698037e686dd4f9c
+state_head: d7dd2e0e7690156aeab1bfba30fa60f54422565e
 progress:
   total_phases: 31
   completed_phases: 10
@@ -115,10 +115,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 01.5 (Consola) — EXECUTING
-Plan: 10 of 16
+Plan: 11 of 16
 **Current Phase:** 01.5
 **Current Phase Name:** Consola
-**Current Plan:** 10
+**Current Plan:** 11
 **Total Plans in Phase:** 16
 **Status:** Ready to execute
 **Last Activity:** 2026-12-07 — Phase 01.5 execution started
@@ -128,8 +128,8 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-07T14:24:06.162Z
-**Stopped at:** Completed 01.5-09-PLAN.md
+**Last session:** 2026-12-07T14:36:09.236Z
+**Stopped at:** Completed 01.5-10-PLAN.md
 **Resume File:** None
 
 ## Performance Metrics
@@ -142,6 +142,7 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 | Phase 01.5 P07 | 25min | 3 tasks | 12 files |
 | Phase 01.5 P08 | 25min | 2 tasks | 12 files |
 | Phase 01.5 P09 | 20 min | 2 tasks | 7 files |
+| Phase 01.5 P10 | 35min | 3 tasks | 11 files |
 
 ## Decisions
 
@@ -150,3 +151,5 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 01.5]: 1.5-04: rutas.ts es la fuente única de navegación y rutas de la consola; el estado sin conexión se evalúa antes que isPending (Pitfall 8) — Evita esqueletos eternos con consultas pausadas y duplicar listas de rutas
 - [Phase 01.5]: 01.5-05: cerrar_mes valida actor y D-09 bajo el candado con la misma verificar() del GET; la ruta de 1.4 delega en cerrar_mes; imile_reconteo comparar exige la forma real de ReporteCierreImileOut
 - [Phase 01.5]: Fase 1.5 plan 08: el trigger t_sincronizar_usuario (auth.users a app.usuarios) es el servicio único de dev y prod; en conflicto solo cambia roles (ADR-019)
+- [Phase 01.5]: 01.5-10: guardia opción A (jaras97, 2026-12-07): el agente lanza usuarios.yml solo con entorno=dev explícito, nunca prod
+- [Phase 01.5]: 01.5-10: usuarios.yml es la única excepción a un solo job con environment: prod (ADR-019); prod solo desde main
