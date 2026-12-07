@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection
 from sqlalchemy.orm import Session
 
-from app.modules.conectores.imile import router_cierre
+from app.modules.liquidacion import router as router_liquidacion
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
 from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, FIXTURES, importar_todas
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta_imile, fijar_contexto, sesion_en
@@ -83,7 +83,7 @@ def sesion_lucg(sesion_compartida: Session) -> Session:
 def api(
     api_lectura: TestClient, emitir_token: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> tuple[TestClient, dict[str, str]]:
-    monkeypatch.setattr(router_cierre, "_ahora", lambda: AHORA)
+    monkeypatch.setattr(router_liquidacion, "hora_actual", lambda: AHORA)
     token = emitir_token(app_metadata={"org_tipo": "lucg", "roles": ["coordinador"]})
     return api_lectura, {"Authorization": f"Bearer {token}"}
 

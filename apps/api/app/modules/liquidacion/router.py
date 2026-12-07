@@ -2,7 +2,7 @@
 
 Un solo rol (D-15): coordinador o superadministrador interno; usuarios de cuenta reciben 403. Ninguna regla
 de negocio aquí: los servicios de `liquidacion` calculan y auditan; el router valida parámetros, fija el actor
-(`principal.user_id`, R14) y toma el reloj en un único punto (`_ahora`).
+(`principal.user_id`, R14) y toma el reloj en un único punto (`hora_actual`, también del router de cierres).
 
 Los POST que cambian lo que se liquida encolan `generar_cargos` DESPUÉS del commit (Pitfall 5 de 1.2); por eso
 usan una sesión sin transacción. Esas rutas son asíncronas como `importar_imile`: el trabajo con la base va al
@@ -48,13 +48,13 @@ from app.modules.liquidacion.esquemas import (
 )
 
 # Una sola instancia: FastAPI la resuelve una vez por petición aunque la usen el router y las rutas.
-_coordinador = requiere_rol("coordinador")
-PrincipalDep = Annotated[Principal, Depends(_coordinador)]
+coordinador = requiere_rol("coordinador")
+PrincipalDep = Annotated[Principal, Depends(coordinador)]
 
 Periodo = Annotated[str, Path(pattern=FORMATO_PERIODO.pattern)]
 
 
-def _ahora() -> datetime:
+def hora_actual() -> datetime:
     """Único punto que lee el reloj; los servicios reciben la hora inyectada (las pruebas la fijan)."""
     return datetime.now(UTC)
 
@@ -93,13 +93,13 @@ async def _encolar_cargos(cuentas: Iterable[uuid.UUID]) -> None:
 
 
 router_equivalencias = APIRouter(
-    prefix="/equivalencias", tags=["equivalencias"], dependencies=[Depends(_coordinador)]
+    prefix="/equivalencias", tags=["equivalencias"], dependencies=[Depends(coordinador)]
 )
 router_repartidores = APIRouter(
-    prefix="/repartidores", tags=["repartidores"], dependencies=[Depends(_coordinador)]
+    prefix="/repartidores", tags=["repartidores"], dependencies=[Depends(coordinador)]
 )
 router_liquidacion = APIRouter(
-    prefix="/liquidacion", tags=["liquidación"], dependencies=[Depends(_coordinador)]
+    prefix="/liquidacion", tags=["liquidación"], dependencies=[Depends(coordinador)]
 )
 
 
@@ -231,7 +231,7 @@ def resumen_periodo(
     periodo: Periodo, s: SesionDep, cuenta_id: uuid.UUID | None = None
 ) -> ResumenLiquidacionOut:
     """Borrador al momento si el periodo está abierto; lo congelado si está cerrado."""
-    return periodos.resumen(s, periodo, cuenta_id=cuenta_id, ahora=_ahora())
+    return periodos.resumen(s, periodo, cuenta_id=cuenta_id, ahora=hora_actual())
 
 
 @router_liquidacion.get("/periodos/{periodo}/cargos", response_model=PaginaCargosOut)
@@ -258,7 +258,7 @@ def _estado_exportable(
     return "BORRADOR", None, "-borrador"
 
 
-def _descarga(datos: bytes, mime: str, nombre: str) -> Response:
+def descarga(datos: bytes, mime: str, nombre: str) -> Response:
     # El nombre solo lleva el periodo y el estado: nunca datos del usuario en la cabecera (T-01.4-39).
     return Response(
         content=datos, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{nombre}"'}
@@ -272,7 +272,7 @@ def _descarga(datos: bytes, mime: str, nombre: str) -> Response:
 )
 def exportable_xlsx(periodo: Periodo, s: SesionDep) -> Response:
     """Exportable para el contador en .xlsx; «-borrador» en el nombre si el periodo sigue abierto."""
-    ahora = _ahora()
+    ahora = hora_actual()
     estado, huella, sufijo = _estado_exportable(s, periodo, ahora)
     filas = periodos.filas_exportable(s, periodo)
     datos = exportacion.exportable_xlsx(
@@ -282,7 +282,7 @@ def exportable_xlsx(periodo: Periodo, s: SesionDep) -> Response:
         huella=huella,
         generado_en=ahora,
     )
-    return _descarga(datos, exportacion.MIME_XLSX, f"liquidacion-{periodo}{sufijo}.xlsx")
+    return descarga(datos, exportacion.MIME_XLSX, f"liquidacion-{periodo}{sufijo}.xlsx")
 
 
 @router_liquidacion.get(
@@ -292,9 +292,9 @@ def exportable_xlsx(periodo: Periodo, s: SesionDep) -> Response:
 )
 def exportable_csv(periodo: Periodo, s: SesionDep) -> Response:
     """Exportable para el contador en .csv (UTF-8 con BOM)."""
-    _, _, sufijo = _estado_exportable(s, periodo, _ahora())
+    _, _, sufijo = _estado_exportable(s, periodo, hora_actual())
     datos = exportacion.exportable_csv(periodos.filas_exportable(s, periodo))
-    return _descarga(datos, exportacion.MIME_CSV, f"liquidacion-{periodo}{sufijo}.csv")
+    return descarga(datos, exportacion.MIME_CSV, f"liquidacion-{periodo}{sufijo}.csv")
 
 
 @router_liquidacion.post("/periodos/{periodo}/cerrar", response_model=PeriodoOut)
@@ -305,5 +305,5 @@ def cerrar_periodo(periodo: Periodo, p: PrincipalDep, s: SesionDep) -> PeriodoOu
     previa (409 CIERRE_BLOQUEADO), sin el actor validado ni sin congelar el reporte IMILE de cada cuenta. La
     respuesta conserva el contrato de 1.4 (`PeriodoOut`).
     """
-    cerrado = cierre_mes.cerrar_mes(s, periodo, actor_id=uuid.UUID(p.user_id), ahora=_ahora())
+    cerrado = cierre_mes.cerrar_mes(s, periodo, actor_id=uuid.UUID(p.user_id), ahora=hora_actual())
     return PeriodoOut.model_validate(cerrado.model_dump(include=set(PeriodoOut.model_fields)))

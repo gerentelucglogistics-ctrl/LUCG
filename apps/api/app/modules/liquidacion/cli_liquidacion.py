@@ -24,7 +24,6 @@ from datetime import UTC, datetime
 
 from app.core.db import SessionLocal, fijar_contexto
 from app.modules.conectores.imile.cierre_mes import cerrar_mes
-from app.modules.liquidacion.actor import actor_interno
 from app.modules.liquidacion.calculo import FORMATO_PERIODO
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
 from app.modules.liquidacion.cli_comun import ejecutar
@@ -53,8 +52,7 @@ def _generar(cuenta: uuid.UUID) -> str:
 def _cerrar(periodo: str, actor: uuid.UUID) -> str:
     with SessionLocal() as s:
         fijar_contexto(s, None)
-        responsable = actor_interno(s, actor)
-        cerrado = cerrar_mes(s, periodo, actor_id=responsable, ahora=_ahora())
+        cerrado = cerrar_mes(s, periodo, actor_id=actor, ahora=_ahora())  # valida el actor (R14)
         s.commit()
     return (
         f"liquidacion: periodo={cerrado.periodo} estado={cerrado.estado} huella={cerrado.huella}"

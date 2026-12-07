@@ -18,7 +18,8 @@ from openpyxl import load_workbook
 from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
-from app.modules.conectores.imile import cierre_mes, router_cierre
+from app.modules.conectores.imile import cierre_mes
+from app.modules.liquidacion import router as router_liquidacion
 from tests.conectores.imile.conftest import (
     despejar_bloqueos_cierre,
     importar_bytes,
@@ -52,7 +53,7 @@ def sesion_lucg(sesion_compartida: Session) -> Session:
 
 @pytest.fixture
 def api(api_lectura: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(router_cierre, "_ahora", lambda: AHORA_NOV)
+    monkeypatch.setattr(router_liquidacion, "hora_actual", lambda: AHORA_NOV)
     return api_lectura
 
 
@@ -251,7 +252,7 @@ def test_bloqueo_mes_no_terminado_y_anterior_abierto_con_sus_errores(
     r = api.post(f"{CIERRES}/2026-11/cerrar", headers=coordinador)
     assert (r.status_code, r.json()["title"]) == (409, "PERIODO_NO_TERMINADO")
 
-    monkeypatch.setattr(router_cierre, "_ahora", lambda: AHORA_DIC)
+    monkeypatch.setattr(router_liquidacion, "hora_actual", lambda: AHORA_DIC)
     v = cierre_mes.verificar(s, "2026-11", ahora=AHORA_DIC)
     item = {i.codigo: i for i in v.items}
     assert item["MES_NO_TERMINADO"].cumplido and not item["PERIODO_ANTERIOR_ABIERTO"].cumplido
@@ -417,7 +418,7 @@ def test_reporte_periodo_invalido_422(
 
 
 def test_ahora_es_utc() -> None:
-    assert router_cierre._ahora().tzinfo is not None
+    assert router_liquidacion.hora_actual().tzinfo is not None
 
 
 # --- .xlsx (Task 3) -------------------------------------------------------------------------------------

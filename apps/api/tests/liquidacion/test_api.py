@@ -417,14 +417,14 @@ def test_cierre_y_exportable_cerrado(
     _escenario(sesion_lucg, cuenta)
     despejar_bloqueos_cierre(sesion_lucg)  # el cierre es global: ningún DA pendiente en ninguna cuenta
     # Con octubre abierto, cerrar noviembre exige cerrar antes el anterior.
-    monkeypatch.setattr(router, "_ahora", lambda: datetime(2026, 12, 15, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 12, 15, 12, 0, tzinfo=UTC))
     r = api.post(f"{LIQ}/2026-11/cerrar", headers=h)
     assert r.status_code == 409 and r.json()["title"] == "PERIODO_ANTERIOR_ABIERTO"
-    monkeypatch.setattr(router, "_ahora", lambda: datetime(2026, 10, 20, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 10, 20, 12, 0, tzinfo=UTC))
     r = api.post(f"{LIQ}/2026-10/cerrar", headers=h)
     assert r.status_code == 409 and r.json()["title"] == "PERIODO_NO_TERMINADO"
 
-    monkeypatch.setattr(router, "_ahora", lambda: datetime(2026, 11, 15, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 11, 15, 12, 0, tzinfo=UTC))
     r = api.post(f"{LIQ}/2026-10/cerrar", headers=h)
     assert r.status_code == 200, r.text
     cerrado = r.json()
@@ -469,7 +469,7 @@ def test_cerrar_con_da_pendiente_da_409_cierre_bloqueado(
         ),
         {"c": cuenta, "da": da(2)},
     )
-    monkeypatch.setattr(router, "_ahora", lambda: datetime(2026, 11, 15, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 11, 15, 12, 0, tzinfo=UTC))
     r = api.post(f"{LIQ}/2026-10/cerrar", headers=h)
     assert r.status_code == 409, r.text
     assert r.json()["title"] == "CIERRE_BLOQUEADO"
@@ -481,7 +481,7 @@ def test_cerrar_con_da_pendiente_da_409_cierre_bloqueado(
 
 
 def test_ahora_es_utc() -> None:
-    assert router._ahora().tzinfo is not None
+    assert router.hora_actual().tzinfo is not None
 
 
 # --- encolado real (sin sustituir `encolar_cargos`) ----------------------------------------------------

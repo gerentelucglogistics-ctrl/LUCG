@@ -15,11 +15,14 @@
    usan el CLI de 1.4 (`just cerrar-periodo` / `cli_liquidacion cerrar`), el `POST` de 1.4
    (`/liquidacion/periodos/{periodo}/cerrar`) y el `POST` de 1.5 (`/cierres/imile/{periodo}/cerrar`). Las dos rutas HTTP
    pasan a delegar en el plan 05. En una sola transacción:
-   1. toma el bloqueo exclusivo `liquidacion:periodos` (el mismo de `cerrar_periodo`, reentrante);
+   1. toma el bloqueo exclusivo `liquidacion:periodos` (`periodos.BLOQUEO_CIERRE`);
    2. si el periodo ya está CERRADO devuelve lo congelado sin recalcular (idempotente);
-   3. calcula el reporte de cada cuenta del cierre y su huella;
-   4. llama `periodos.cerrar_periodo(..., reportes_imile={cuenta_id: huella})`;
-   5. inserta un reporte por cuenta en `app.reportes_cierre_imile`.
+   3. valida actor, mes terminado y periodo anterior cerrado una sola vez, y clasifica las entregas una sola vez
+      sobre la unión de las cuentas del reporte y de la liquidación (verificación previa y totales salen de ahí);
+   4. calcula el reporte de cada cuenta del cierre y su huella;
+   5. llama `periodos.cerrar_con(..., reportes_imile={cuenta_id: huella})`, el paso de liquidación sin bloqueo ni
+      validaciones propias (revisión de 1.5, EF-1: ya no existe `periodos.cerrar_periodo`);
+   6. inserta un reporte por cuenta en `app.reportes_cierre_imile`.
    Si el insert falla, el rollback deja el periodo ABIERTO. El cierre nunca escribe en `app.eventos` (reglas 2 y 3).
 2. **Tabla por cuenta con RLS frente al periodo global** (matiz de D-06). `app.reportes_cierre_imile` (migración 0009)
    lleva `cuenta_id`, `periodo` (FK al periodo global), `corte`, `reporte jsonb`, `huella` (64 hex), `cerrado_por` y

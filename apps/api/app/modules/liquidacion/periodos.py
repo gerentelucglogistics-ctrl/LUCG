@@ -2,7 +2,9 @@
 
 - Un periodo ABIERTO es un borrador calculado al momento desde `app.cargos`; uno CERRADO sale de lo congelado
   y su huella se recalcula en cada lectura (T-01.4-27).
-- El cierre toma el bloqueo exclusivo `liquidacion:periodos`: espera a los generadores y ellos a él.
+- El cierre (`conectores.imile.cierre_mes.cerrar_mes`, la única vía, ADR-018) toma el bloqueo exclusivo
+  `liquidacion:periodos` (`BLOQUEO_CIERRE`): espera a los generadores y ellos a él. Aquí queda su paso de
+  liquidación (`cerrar_con`) y lo que comparte con la verificación previa (`parciales`, `anterior_abierto`).
 - Sin reglas de subordinación ni descuentos automáticos (PR-11, PR-16): los descuentos se muestran en 0 y lo
   inconsistente es información. La hora actual siempre llega como parámetro (`ahora`).
 - Los servicios no hacen commit; el llamador (router o CLI) ya fijó el contexto del coordinador.
@@ -31,12 +33,7 @@ from app.modules.liquidacion.cargos_servicio import (
     clasificar_entregas,
     periodos_cerrados,
 )
-from app.modules.liquidacion.errores import (
-    IntegridadPeriodo,
-    PeriodoAnteriorAbierto,
-    PeriodoInvalido,
-    PeriodoNoTerminado,
-)
+from app.modules.liquidacion.errores import IntegridadPeriodo, PeriodoInvalido
 from app.modules.liquidacion.esquemas import (
     CargoOut,
     ConteoEntregasOut,
@@ -47,10 +44,10 @@ from app.modules.liquidacion.esquemas import (
     ResumenLiquidacionOut,
 )
 
-_BLOQUEO_CIERRE = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))").bindparams(
+BLOQUEO_CIERRE = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))").bindparams(
     k=calculo.CLAVE_BLOQUEO_PERIODOS
 )
-_PERIODO = text(
+PERIODO = text(
     "select periodo, estado, cerrado_por, cerrado_en, totales, huella from app.periodos_liquidacion"
     " where periodo = :p"
 )
@@ -70,6 +67,9 @@ _AGREGADO = text(
 _REPARTIDORES = text(
     "select id, nombre, documento is null as sin_documento from app.repartidores"
     " where id = any(cast(:ids as uuid[]))"
+)
+_SIN_DOCUMENTO = text(
+    "select count(*) from app.repartidores where id = any(cast(:ids as uuid[])) and documento is null"
 )
 _CERRAR = text(
     "update app.periodos_liquidacion set estado = 'CERRADO', cerrado_por = :actor, cerrado_en = :ahora,"
@@ -113,12 +113,12 @@ class FilaExportable:
     valor_bruto: Decimal
 
 
-def _validar(periodo: str) -> None:
+def validar(periodo: str) -> None:
     if not calculo.FORMATO_PERIODO.match(periodo):
         raise PeriodoInvalido()
 
 
-def _periodo_out(f: Any) -> PeriodoOut:
+def periodo_out(f: Any) -> PeriodoOut:
     return PeriodoOut(
         periodo=f["periodo"],
         estado=f["estado"],
@@ -150,7 +150,7 @@ def _verificar_huella(s: Session, fila: Any) -> None:
 
 def listar_periodos(s: Session) -> list[PeriodoOut]:
     """Periodos con fila más los meses de Bogotá con entregas IMILE sin fila (ABIERTO), del más reciente."""
-    por_periodo = {f["periodo"]: _periodo_out(f) for f in s.execute(_PERIODOS).mappings()}
+    por_periodo = {f["periodo"]: periodo_out(f) for f in s.execute(_PERIODOS).mappings()}
     for p in periodos_con_entregas_imile(s):
         por_periodo.setdefault(
             p, PeriodoOut(periodo=p, estado="ABIERTO", cerrado_en=None, cerrado_por=None, huella=None)
@@ -161,7 +161,7 @@ def listar_periodos(s: Session) -> list[PeriodoOut]:
 # --- resumen --------------------------------------------------------------------------------------------
 
 
-def _conteo(items: Sequence[EntregaClasificada]) -> ConteoEntregasOut:
+def conteo(items: Sequence[EntregaClasificada]) -> ConteoEntregasOut:
     das = {c.entrega.da_normalizado for c in items if c.entrega.da_normalizado}
     return ConteoEntregasOut(das=len(das), entregas=len(items))
 
@@ -185,7 +185,7 @@ class _Agregado:
 
 
 @dataclass
-class _Parcial:
+class Parcial:
     """Lo que aporta una cuenta (o la suma de varias) al resumen abierto de un periodo."""
 
     agregados: dict[uuid.UUID, _Agregado] = field(default_factory=dict)
@@ -194,7 +194,7 @@ class _Parcial:
     por_generar: Counter[uuid.UUID] = field(default_factory=Counter)
     inconsistentes: int = 0
 
-    def sumar(self, otro: "_Parcial") -> None:
+    def sumar(self, otro: "Parcial") -> None:
         for r, a in otro.agregados.items():
             self.agregados[r] = self.agregados[r] + a if r in self.agregados else a
         for clase, items in otro.clases.items():
@@ -204,13 +204,13 @@ class _Parcial:
         self.inconsistentes += otro.inconsistentes
 
 
-def _parciales(s: Session, periodo: str, cuentas: Sequence[uuid.UUID]) -> dict[uuid.UUID, _Parcial]:
+def parciales(s: Session, periodo: str, cuentas: Sequence[uuid.UUID]) -> dict[uuid.UUID, Parcial]:
     """Un parcial por cuenta: un solo agregado de cargos para todas y una clasificación por cuenta.
 
     Las entregas cuentan en el periodo donde se liquidarían (`periodo_destino`, D-17), igual que los cargos
     (`c.periodo`): lo que queda de un mes cerrado aparece en el primer periodo abierto.
     """
-    partes = {c: _Parcial() for c in cuentas}
+    partes = {c: Parcial() for c in cuentas}
     cerrados = periodos_cerrados(s)
     filas = s.execute(_AGREGADO, {"p": periodo, "k": CONCEPTO_PAGO, "cuentas": list(cuentas)}).mappings()
     for f in filas:
@@ -231,16 +231,29 @@ def _parciales(s: Session, periodo: str, cuentas: Sequence[uuid.UUID]) -> dict[u
     return partes
 
 
-def _suma(partes: Iterable[_Parcial]) -> _Parcial:
-    total = _Parcial()
+def suma(partes: Iterable[Parcial]) -> Parcial:
+    total = Parcial()
     for p in partes:
         total.sumar(p)
     return total
 
 
-def _resumen_abierto(s: Session, periodo: str, parte: _Parcial, ahora: datetime) -> ResumenLiquidacionOut:
+def _repartidores(parte: Parcial) -> list[uuid.UUID]:
+    """Repartidores del resumen: con cargos, con entregas sin tarifa o por generar, en orden de id."""
+    return sorted(set(parte.agregados) | set(parte.sin_tarifa) | set(parte.por_generar), key=lambda r: r.int)
+
+
+def repartidores_sin_documento(s: Session, parte: Parcial) -> int:
+    """Los mismos que `resumen_abierto(...).repartidores_sin_documento`, sin armar el resumen."""
+    ids = _repartidores(parte)
+    if not ids:
+        return 0
+    return int(s.execute(_SIN_DOCUMENTO, {"ids": ids}).scalar_one())
+
+
+def resumen_abierto(s: Session, periodo: str, parte: Parcial, ahora: datetime) -> ResumenLiquidacionOut:
     agregados = parte.agregados
-    ids = sorted(set(agregados) | set(parte.sin_tarifa) | set(parte.por_generar), key=lambda r: r.int)
+    ids = _repartidores(parte)
     datos = {f["id"]: f for f in s.execute(_REPARTIDORES, {"ids": ids}).mappings()} if ids else {}
     filas = [
         RepartidorLiquidacionOut(
@@ -261,9 +274,9 @@ def _resumen_abierto(s: Session, periodo: str, parte: _Parcial, ahora: datetime)
         periodo=periodo,
         estado="ABIERTO",
         por_repartidor=filas,
-        no_liquidables=_conteo(parte.clases.get("NO_LIQUIDABLE", [])),
-        pendientes=_conteo(parte.clases.get("PENDIENTE", [])),
-        no_entregados=_conteo(parte.clases.get("NO_ENTREGADO", [])),
+        no_liquidables=conteo(parte.clases.get("NO_LIQUIDABLE", [])),
+        pendientes=conteo(parte.clases.get("PENDIENTE", [])),
+        no_entregados=conteo(parte.clases.get("NO_ENTREGADO", [])),
         repartidores_sin_documento=sum(1 for f in filas if f.sin_documento),
         descuentos=DescuentosOut(),
         inconsistentes=parte.inconsistentes,
@@ -304,13 +317,13 @@ def resumen(
     s: Session, periodo: str, *, cuenta_id: uuid.UUID | None = None, ahora: datetime
 ) -> ResumenLiquidacionOut:
     """Borrador calculado al momento si el periodo está abierto; lo congelado (huella verificada) si no."""
-    _validar(periodo)
-    fila = s.execute(_PERIODO, {"p": periodo}).mappings().first()
+    validar(periodo)
+    fila = s.execute(PERIODO, {"p": periodo}).mappings().first()
     if fila is not None and fila["estado"] == "CERRADO":
         _verificar_huella(s, fila)
         return _resumen_congelado(fila, cuenta_id)
-    cuentas = [cuenta_id] if cuenta_id is not None else _cuentas_del_periodo(s, periodo)
-    return _resumen_abierto(s, periodo, _suma(_parciales(s, periodo, cuentas).values()), ahora)
+    cuentas = [cuenta_id] if cuenta_id is not None else cuentas_del_periodo(s, periodo)
+    return resumen_abierto(s, periodo, suma(parciales(s, periodo, cuentas).values()), ahora)
 
 
 # --- detalle y exportable -------------------------------------------------------------------------------
@@ -326,7 +339,7 @@ def detalle(
     limite: int,
 ) -> PaginaCargosOut:
     """Filas de cargo del periodo (orden fecha_entrega, id), con filtros opcionales."""
-    _validar(periodo)
+    validar(periodo)
     filtros = {"p": periodo, "rep": repartidor_id, "c": cuenta_id}
     total = int(s.execute(_TOTAL_DETALLE, filtros).scalar_one())
     filas = s.execute(_DETALLE, {**filtros, "pos": posicion, "lim": limite}).mappings()
@@ -337,8 +350,8 @@ def detalle(
 
 def filas_exportable(s: Session, periodo: str) -> list[FilaExportable]:
     """Una fila por cargo PAGO_ENTREGA del periodo (reversos con -1); huella verificada si cerrado."""
-    _validar(periodo)
-    fila = s.execute(_PERIODO, {"p": periodo}).mappings().first()
+    validar(periodo)
+    fila = s.execute(PERIODO, {"p": periodo}).mappings().first()
     if fila is not None and fila["estado"] == "CERRADO":
         _verificar_huella(s, fila)
     filas = s.execute(_EXPORTABLE, {"p": periodo, "k": CONCEPTO_PAGO}).mappings()
@@ -362,14 +375,14 @@ def filas_exportable(s: Session, periodo: str) -> list[FilaExportable]:
 # --- cierre ---------------------------------------------------------------------------------------------
 
 
-def _cuentas_del_periodo(s: Session, periodo: str) -> list[uuid.UUID]:
+def cuentas_del_periodo(s: Session, periodo: str) -> list[uuid.UUID]:
     """Cuentas con entregas IMILE o con cargos en el periodo, en orden de cuenta_id."""
     cuentas = set(cuentas_con_entregas_imile(s))
     cuentas.update(s.execute(_CUENTAS_CON_CARGOS, {"p": periodo}).scalars())
     return sorted(cuentas, key=lambda c: c.int)
 
 
-def _anterior_abierto(s: Session, periodo: str) -> bool:
+def anterior_abierto(s: Session, periodo: str) -> bool:
     """Un mes anterior sigue abierto si tiene fila ABIERTO o si tiene entregas IMILE y ninguna fila: un mes
     con solo entregas pendientes o sin tarifa no tiene fila (nace con el primer cargo) y también se cierra
     en orden (ADR-016 § Enmienda)."""
@@ -383,37 +396,34 @@ def _json_de(r: ResumenLiquidacionOut) -> Any:
     return r.model_dump(mode="json")
 
 
-def cerrar_periodo(
+def mes_terminado(periodo: str, ahora: datetime) -> bool:
+    """El mes de Bogotá de `ahora` ya es posterior al periodo."""
+    return calculo.periodo_de(calculo.fecha_bogota(ahora)) > periodo
+
+
+def cerrar_con(
     s: Session,
     periodo: str,
+    partes: Mapping[uuid.UUID, Parcial],
     *,
     actor_id: uuid.UUID,
     ahora: datetime,
-    reportes_imile: Mapping[str, str] | None = None,
+    reportes_imile: Mapping[str, str],
 ) -> PeriodoOut:
-    """Congela el periodo con totales (global y por cuenta) y huella; cerrar de nuevo devuelve lo congelado.
+    """Paso de liquidación del cierre: congela el periodo con totales (global y por cuenta, de `partes`) y la
+    huella de sus cargos. No hace commit.
 
-    Toma el bloqueo exclusivo de periodos: espera a los generadores en curso. No hace commit.
-    `reportes_imile` ({cuenta_id: huella del reporte IMILE}, fase 1.5, ADR-018) queda en
-    `totales.reportes_imile` dentro del mismo UPDATE: la fila inmutable del periodo encadena esas huellas.
+    Solo lo llama `conectores.imile.cierre_mes.cerrar_mes` (la única vía de cierre, ADR-018), que ya tomó
+    `BLOQUEO_CIERRE`, comprobó que el periodo sigue abierto, que el mes terminó y que el anterior está
+    cerrado, y clasificó las entregas UNA vez. `reportes_imile` ({cuenta_id: huella del reporte IMILE}) queda
+    en `totales.reportes_imile` dentro del mismo UPDATE: la fila inmutable del periodo encadena esas huellas.
     """
-    _validar(periodo)
-    s.execute(_BLOQUEO_CIERRE)
-    fila = s.execute(_PERIODO, {"p": periodo}).mappings().first()
-    if fila is not None and fila["estado"] == "CERRADO":
-        return _periodo_out(fila)
-    if calculo.periodo_de(calculo.fecha_bogota(ahora)) <= periodo:
-        raise PeriodoNoTerminado()
-    if _anterior_abierto(s, periodo):
-        raise PeriodoAnteriorAbierto()
     asegurar_periodo(s, periodo)
-    partes = _parciales(s, periodo, _cuentas_del_periodo(s, periodo))
     totales: dict[str, Any] = {
-        "global": _json_de(_resumen_abierto(s, periodo, _suma(partes.values()), ahora)),
-        "por_cuenta": {str(c): _json_de(_resumen_abierto(s, periodo, p, ahora)) for c, p in partes.items()},
+        "global": _json_de(resumen_abierto(s, periodo, suma(partes.values()), ahora)),
+        "por_cuenta": {str(c): _json_de(resumen_abierto(s, periodo, p, ahora)) for c, p in partes.items()},
+        "reportes_imile": dict(reportes_imile),
     }
-    if reportes_imile is not None:
-        totales["reportes_imile"] = dict(reportes_imile)
     huella = _huella_de(s, periodo)
     s.execute(
         _CERRAR,

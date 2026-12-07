@@ -16,7 +16,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.modules.liquidacion import calculo
+from app.modules.liquidacion import calculo, periodos
 from app.modules.liquidacion.cargos_servicio import (
     asegurar_periodo,
     cargos_activos,
@@ -29,8 +29,8 @@ from app.modules.liquidacion.errores import (
     PeriodoInvalido,
     PeriodoNoTerminado,
 )
+from app.modules.liquidacion.esquemas import PeriodoOut
 from app.modules.liquidacion.periodos import (
-    cerrar_periodo,
     detalle,
     filas_exportable,
     listar_periodos,
@@ -56,6 +56,24 @@ AHORA = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 BOGOTA = timezone(timedelta(hours=-5))
 ACTOR = uuid.uuid4()
 ESPERA = "300ms"
+
+
+def cerrar_periodo(s: Session, periodo: str, *, actor_id: uuid.UUID, ahora: datetime) -> PeriodoOut:
+    """La parte de liquidación del cierre, con los mismos pasos de `cierre_mes.cerrar_mes` (bloqueo, lo ya
+    cerrado, mes terminado, periodo anterior y `cerrar_con`) pero sin la verificación IMILE de D-09 ni el
+    actor en app.usuarios: esas las prueban test_cierre_mes y test_api_cierre. En la API y el CLI la única vía
+    de cierre es `cerrar_mes` (ADR-018)."""
+    periodos.validar(periodo)
+    s.execute(periodos.BLOQUEO_CIERRE)
+    fila = s.execute(periodos.PERIODO, {"p": periodo}).mappings().first()
+    if fila is not None and fila["estado"] == "CERRADO":
+        return periodos.periodo_out(fila)
+    if not periodos.mes_terminado(periodo, ahora):
+        raise PeriodoNoTerminado()
+    if periodos.anterior_abierto(s, periodo):
+        raise PeriodoAnteriorAbierto()
+    partes = periodos.parciales(s, periodo, periodos.cuentas_del_periodo(s, periodo))
+    return periodos.cerrar_con(s, periodo, partes, actor_id=actor_id, ahora=ahora, reportes_imile={})
 
 
 def da(n: int) -> str:
@@ -238,7 +256,7 @@ def test_cerrar_congela_totales_y_huella(sesion_lucg: Session, cuenta: uuid.UUID
     fila = sesion_lucg.execute(
         text("select totales, huella from app.periodos_liquidacion where periodo = '2026-10'")
     ).one()
-    assert fila.huella == esperada and set(fila.totales) == {"global", "por_cuenta"}
+    assert fila.huella == esperada and set(fila.totales) == {"global", "por_cuenta", "reportes_imile"}
     assert str(cuenta) in fila.totales["por_cuenta"]
     (aud,) = _auditorias(sesion_lucg, "2026-10")
     assert aud["actor_id"] == ACTOR and aud["valor_nuevo"]["huella"] == esperada
