@@ -104,6 +104,7 @@ fusionar-dev pr:
 test-scripts:
 	bash scripts/tests/guardia.test.sh
 	bash scripts/tests/compuerta.test.sh
+	node --test scripts/tests/compuerta-csv.test.ts
 	bash scripts/tests/fusionar-dev.test.sh
 	bash scripts/tests/clasificar-cambios.test.sh
 	bash scripts/tests/registro-cerrado.test.sh

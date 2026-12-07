@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect as expectBase } from "./bypass";
 import { apiConSesion, haySesion as hay, subirImportacion, testConSesion as test } from "./consola";
+import { type FilaCsv, leerCsv as leerTextoCsv, normalizarDa, revisarPendientes, TEXTO_TIPO } from "./compuerta-csv";
 
 // Compuerta H1 de la fase 1.5 (D-12) hecha como el coordinador y solo por la consola: carga de los archivos reales de
 // IMILE, equivalencias de DA según un CSV privado, revisión de liquidación y, aparte, el cierre irreversible de los
@@ -25,15 +26,6 @@ const API = process.env.BASE_URL_API ?? "";
 const CUENTA_REAL = process.env.CUENTA_IMILE_REAL ?? "";
 const CUENTA_E2E = process.env.E2E_CUENTA_IMILE ?? "";
 const MOTIVO_E2E = "cuenta de pruebas e2e";
-const CABECERA_CSV = ["nombre", "tipo_documento", "numero_documento", "da", "no_liquidable_motivo"];
-const TEXTO_TIPO: Record<string, string> = {
-  CC: "Cédula de ciudadanía",
-  CE: "Cédula de extranjería",
-  PPT: "Permiso por protección temporal",
-  PEP: "Permiso especial de permanencia",
-  PA: "Pasaporte",
-  NIT: "NIT",
-};
 const PREFIJO_FILA = "equivalencia-";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -91,68 +83,8 @@ function entradasComunes(): { salida: string } {
   return { salida: privada("IMILE_SALIDA_PRIVADA") };
 }
 
-/** Regla 5 de la skill imile-conector: sin acentos, espacios simples, minúsculas. */
-export function normalizarDa(texto: string): string {
-  return texto
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-}
-
-/** CSV mínimo (comillas dobles, BOM, CRLF); sin dependencias nuevas. */
-export function parsearCsv(texto: string): string[][] {
-  const filas: string[][] = [];
-  let fila: string[] = [];
-  let campo = "";
-  let entre = false;
-  const limpio = texto.replace(/^﻿/, "");
-  for (let i = 0; i < limpio.length; i++) {
-    const c = limpio[i]!;
-    if (entre) {
-      if (c === '"' && limpio[i + 1] === '"') {
-        campo += '"';
-        i++;
-      } else if (c === '"') entre = false;
-      else campo += c;
-    } else if (c === '"') entre = true;
-    else if (c === ",") {
-      fila.push(campo);
-      campo = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && limpio[i + 1] === "\n") i++;
-      fila.push(campo);
-      campo = "";
-      if (fila.some((x) => x.trim() !== "")) filas.push(fila);
-      fila = [];
-    } else campo += c;
-  }
-  fila.push(campo);
-  if (fila.some((x) => x.trim() !== "")) filas.push(fila);
-  return filas;
-}
-
-type FilaCsv = { nombre: string; tipo: string; numero: string; motivo: string };
-
-/** DA normalizado -> fila del CSV. Falla (solo con conteos) si el CSV no es usable. */
-function leerCsv(ruta: string): Map<string, FilaCsv> {
-  const filas = parsearCsv(fs.readFileSync(ruta, "utf8"));
-  const cabecera = (filas[0] ?? []).map((c) => c.trim());
-  exigir(CABECERA_CSV.every((c, i) => cabecera[i] === c), `el CSV privado debe tener la cabecera ${CABECERA_CSV.join(",")}`);
-  const mapa = new Map<string, FilaCsv>();
-  let incompletas = 0;
-  for (const f of filas.slice(1)) {
-    const [nombre = "", tipo = "", numero = "", da = "", motivo = ""] = f.map((x) => x.trim());
-    const clave = normalizarDa(da);
-    if (clave === "") continue;
-    if (motivo === "" && (nombre === "" || tipo === "" || numero === "" || !(tipo in TEXTO_TIPO))) incompletas++;
-    mapa.set(clave, { nombre, tipo, numero, motivo });
-  }
-  exigir(mapa.size > 0, "el CSV privado no trae ningún DA");
-  exigir(incompletas === 0, `filas del CSV privado sin motivo ni repartidor completo: ${incompletas}`);
-  return mapa;
-}
+/** DA normalizado -> fila del CSV privado; solo valida la cabecera (las filas, solo las de DA pendientes). */
+const leerCsv = (ruta: string): Map<string, FilaCsv> => leerTextoCsv(fs.readFileSync(ruta, "utf8"));
 
 function archivosXlsx(dir: string): string[] {
   exigir(fs.existsSync(dir) && fs.statSync(dir).isDirectory(), "IMILE_ARCHIVOS_PRIVADOS no es una carpeta");
@@ -347,9 +279,13 @@ test("borrador: equivalencias de la cuenta real según el CSV privado", async ({
   await conSesion(page);
 
   const pendientes = await pendientesDe(page, CUENTA_REAL);
-  // Falla antes de tocar nada si algún DA pendiente no está en el CSV: nunca se elige un repartidor por sugerencia.
-  const sinFila = pendientes.filter((p) => !csv.has(normalizarDa(p.da))).length;
-  exigir(sinFila === 0, `DA pendientes sin fila en el CSV privado: ${sinFila}`);
+  // Falla antes de tocar nada si algún DA pendiente no está en el CSV o su fila está incompleta: nunca se elige un
+  // repartidor por sugerencia. Las filas de DA ya resueltos no se revisan (no se usan).
+  revisarPendientes(
+    csv,
+    pendientes.map((p) => p.da),
+  );
+  cifras.das_pendientes = pendientes.length;
 
   // Los repartidores que el CSV pide y todavía no existen se crean por la pantalla, como lo haría el coordinador.
   const clave = (tipo: string | null, numero: string | null) => `${tipo ?? ""}|${(numero ?? "").trim()}`;

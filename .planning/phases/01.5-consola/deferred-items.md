@@ -24,3 +24,10 @@
   `EstadoConsulta`; `BuscarEnvio` y `ReporteImportacion` tampoco lo usan (estados propios). Unificarlos si crece la duplicación.
 - **Tanda B (CI):** `scripts/tests/sembrar-usuario-e2e.test.sh` corre con `just test-scripts`, pero el job `guardia` de CI
   tampoco lo ejecuta (misma situación que los demás de provisión, ver plan 10).
+- **Compuerta H1 (revisión de `ffe9cd6`):** la compuerta identifica al repartidor por `tipo|numero` de documento, pero el
+  producto admite repartidores sin documento (aviso de cierre «repartidores sin documento») y el CSV de 1.4 no trae
+  documentos. Con 0 DA pendientes en dev no afecta esta corrida; si aparece un DA pendiente nuevo, la compuerta falla
+  cerrado con «fila incompleta». Mejora: identificar por documento si lo hay y si no por nombre normalizado.
+- **Compuerta H1 (revisión de `ffe9cd6`):** las filas del CSV de los DA pendientes se revisan después de subir los
+  archivos (los pendientes solo se conocen tras la carga). Aceptado: la subida es idempotente y no cambia montos; si una
+  fila falla, la compuerta se detiene antes de confirmar equivalencias o cerrar.
