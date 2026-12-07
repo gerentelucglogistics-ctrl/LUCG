@@ -96,7 +96,7 @@ export function ReporteImportacion({ id }: { id: string }) {
       {primera.estado === "FALLIDA" ? (
         <Aviso tipo="error">
           La importación falló{primera.error ? `: ${primera.error}` : ""}. Revisa que sea el Excel de IMILE sin modificar
-          y vuelve a cargarlo.
+          y vuelve a cargarlo: se crea una importación nueva.
         </Aviso>
       ) : null}
 

@@ -1,10 +1,10 @@
 import { AvisoSinConexion, Boton, HojaLateral, SelectorCuenta, cn } from "@lucg/ui";
 import { Menu } from "lucide-react";
 import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import logo from "../../../../brand/LUCG_Logistics_logo_transparente.svg?url";
-import { supabase } from "../lib";
 import { useYo } from "./lib/consultas";
+import { useSalir } from "./lib/useSalir";
 import { useCuenta } from "./lib/useCuenta";
 import { useEnLinea } from "./lib/useEnLinea";
 import { rutasConsola } from "./rutas";
@@ -13,6 +13,10 @@ const EN_MENU = rutasConsola.filter((r) => !r.oculta);
 const SECCIONES = [...new Set(EN_MENU.map((r) => r.seccion))];
 
 function Navegacion({ alNavegar }: { alNavegar?: () => void }) {
+  // `?cuenta=` viaja en cada enlace: sin él, cada clic del menú volvería a la cuenta por defecto.
+  const { search } = useLocation();
+  const cuenta = new URLSearchParams(search).get("cuenta");
+  const conCuenta = cuenta ? `?${new URLSearchParams({ cuenta })}` : "";
   return (
     <nav aria-label="Principal" className="flex flex-col gap-4">
       {SECCIONES.map((seccion) => (
@@ -23,8 +27,9 @@ function Navegacion({ alNavegar }: { alNavegar?: () => void }) {
             .map(({ path, texto, Icono }) => (
               <NavLink
                 key={path}
-                to={`/consola/${path}`}
-                end
+                to={`/consola/${path}${conCuenta}`}
+                // Solo el tablero es coincidencia exacta: en un detalle (`imile/importaciones/:id`) su sección sigue resaltada.
+                end={path === "imile"}
                 onClick={alNavegar}
                 className={({ isActive }) =>
                   cn(
@@ -47,7 +52,8 @@ function Navegacion({ alNavegar }: { alNavegar?: () => void }) {
 export default function Marco() {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const enLinea = useEnLinea();
-  const yo = useYo(true);
+  const yo = useYo();
+  const salir = useSalir();
   const { cuentaId, cuentas, elegir } = useCuenta();
 
   return (
@@ -74,7 +80,7 @@ export default function Marco() {
             />
           ) : null}
           <span className="text-sm text-ink">{yo.data?.usuario ?? ""}</span>
-          <Boton variante="fantasma" onClick={() => supabase.auth.signOut()}>
+          <Boton variante="fantasma" onClick={() => void salir()}>
             Salir
           </Boton>
         </div>

@@ -1,7 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "../lib/prueba";
 import CierreMes from "./CierreMes";
@@ -135,6 +135,7 @@ function renderCierre(ruta: string) {
         <Route path="/consola/imile/cierre" element={<CierreMes />} />
         <Route path="/consola/imile/cierre/:periodo" element={<CierreMes />} />
       </Routes>
+      <Link to="/consola/imile/cierre/2026-12?cuenta=c1">Ir a diciembre</Link>
       <Ubicacion />
     </>,
     { ruta },
@@ -156,7 +157,7 @@ describe("Cierre de mes: verificación y reporte", () => {
     expect(screen.getAllByText("Cuenta: IMILE").length).toBe(2);
     expect(screen.getByText("Hay 1 importación en curso o atascada.")).toBeInTheDocument();
     expect(screen.getByText(/Archivo de entregas · Procesando · 2026-12-01 10:00/)).toBeInTheDocument();
-    expect(screen.getByText(/Vuelve a subir el mismo archivo para reanudarla/)).toBeInTheDocument();
+    expect(screen.getByText(/Vuelve a subir el mismo archivo en «Cargar archivo» para reanudarla/)).toBeInTheDocument();
     expect(screen.getAllByText("Bloquea el cierre")).toHaveLength(2);
     expect(screen.getByText("Resuelve los bloqueos de la verificación para poder cerrar el mes.")).toBeInTheDocument();
   });
@@ -172,7 +173,7 @@ describe("Cierre de mes: verificación y reporte", () => {
     expect(screen.getAllByText("Sin repartidor").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Turbo").length).toBeGreaterThan(0);
     expect(screen.getAllByText("IM1").length).toBeGreaterThan(0);
-    expect(screen.getByText(/Última entrega importada: 2026-11-30 15:00/)).toBeInTheDocument();
+    expect(screen.getByText(/Última entrega importada de este periodo: 2026-11-30 15:00/)).toBeInTheDocument();
     expect(screen.getByText(/mes de entrega y la liquidación, por periodo de destino/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Descargar reporte .xlsx" })).toBeEnabled();
   });
@@ -213,6 +214,20 @@ describe("Cierre de mes: cerrar", () => {
     // Tras el cierre ya no se ofrece cerrar y el reporte se vuelve a pedir ya congelado.
     expect(screen.queryByRole("button", { name: "Cerrar mes" })).toBeNull();
     expect(await screen.findByText("Reporte congelado")).toBeInTheDocument();
+  });
+
+  it("al cerrar un mes y pasar a otro, el otro se muestra abierto y con «Cerrar mes» (no hereda el cierre)", async () => {
+    POST.mockResolvedValue({ data: CIERRE_OK });
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar mes" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cerrar mes" }));
+    expect(await screen.findByText(/Estado: CERRADO/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("link", { name: "Ir a diciembre" }));
+    expect(await screen.findByRole("heading", { name: /diciembre de 2026/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Estado: CERRADO/)).toBeNull();
+    expect(await screen.findByRole("button", { name: "Cerrar mes" })).toBeEnabled();
   });
 
   it("un 409 CIERRE_BLOQUEADO muestra los bloqueos que devolvió la API aunque la verificación dijera que sí", async () => {

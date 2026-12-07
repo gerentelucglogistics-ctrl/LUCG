@@ -256,20 +256,22 @@ function DialogoOtro({
   alConfirmar: (repartidorId: string) => void;
 }) {
   const [eleccion, setEleccion] = useState("");
+  // Todas las salidas del diálogo (Volver, Escape, confirmar) pasan por aquí: la elección no sobrevive a la fila.
+  function cerrar() {
+    setEleccion("");
+    alCerrar();
+  }
   return (
     <Dialogo
       abierto={fila !== null}
       alCambiarAbierto={(a) => {
-        if (!a) {
-          setEleccion("");
-          alCerrar();
-        }
+        if (!a) cerrar();
       }}
       titulo="Confirmar con otro repartidor"
       descripcion={`¿A quién corresponde el nombre «${fila?.da ?? ""}»?`}
       pie={
         <>
-          <Boton variante="secundario" onClick={alCerrar}>
+          <Boton variante="secundario" onClick={cerrar}>
             Volver a equivalencias
           </Boton>
           <Boton
@@ -308,31 +310,30 @@ function DialogoReasignar({
   const [eleccion, setEleccion] = useState("");
   const [motivo, setMotivo] = useState("");
   const listo = eleccion !== "" && motivo.trim().length >= MIN_MOTIVO;
-  function limpiar() {
+  function cerrar() {
     setEleccion("");
     setMotivo("");
+    alCerrar();
   }
   return (
     <Dialogo
       abierto={fila !== null}
       alCambiarAbierto={(a) => {
-        if (!a) {
-          limpiar();
-          alCerrar();
-        }
+        if (!a) cerrar();
       }}
       titulo="Reasignar equivalencia"
       descripcion={`Los cargos de «${fila?.da ?? ""}» se reversan y se generan de nuevo con el repartidor elegido.`}
       pie={
         <>
-          <Boton variante="secundario" onClick={alCerrar}>
+          <Boton variante="secundario" onClick={cerrar}>
             Volver a equivalencias
           </Boton>
           <Boton
             disabled={!listo}
             onClick={() => {
               alConfirmar(eleccion === SIN_REPARTIDOR ? null : eleccion, motivo.trim());
-              limpiar();
+              setEleccion("");
+              setMotivo("");
             }}
           >
             Reasignar

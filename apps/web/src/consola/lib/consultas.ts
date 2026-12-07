@@ -64,10 +64,9 @@ export function useResumen(cuenta: string | undefined) {
 }
 
 /** Perfil de la persona con sesión (usuario y contexto que aplica la API). */
-export function useYo(habilitada: boolean) {
+export function useYo() {
   return useQuery({
     queryKey: claves.yo,
-    enabled: habilitada,
     queryFn: async () => {
       const r = await api.GET("/api/v1/yo");
       if (!r.data) throw errorDe(r.response, r.error);

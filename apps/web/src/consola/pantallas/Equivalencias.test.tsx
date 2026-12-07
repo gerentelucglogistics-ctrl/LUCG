@@ -119,6 +119,31 @@ describe("Equivalencias", () => {
     );
   });
 
+  it("«Volver a equivalencias» descarta la elección: al abrir otra fila no queda nada elegido", async () => {
+    renderConConsulta(<Equivalencias />, { ruta: "/?cuenta=c1" });
+    await screen.findAllByText("da e2");
+    await userEvent.click(within(fila("e1")).getByRole("button", { name: "Confirmar con otro repartidor" }));
+    await elegir("Repartidor", "Luis Gómez");
+    expect(screen.getByRole("button", { name: "Confirmar equivalencia" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Volver a equivalencias" }));
+    await userEvent.click(within(fila("e2")).getByRole("button", { name: "Confirmar con otro repartidor" }));
+    expect(await screen.findByRole("button", { name: "Confirmar equivalencia" })).toBeDisabled();
+    expect(within(screen.getByRole("dialog")).getByRole("combobox", { name: "Repartidor" })).not.toHaveTextContent("Luis Gómez");
+  });
+
+  it("«Volver a equivalencias» al reasignar descarta la elección y el motivo", async () => {
+    renderConConsulta(<Equivalencias />, { ruta: "/?cuenta=c1&estado=CONFIRMADA" });
+    expect((await screen.findAllByText("Luis Gómez")).length).toBeGreaterThan(0);
+    await userEvent.click(within(fila("e3")).getByRole("button", { name: "Reasignar" }));
+    await elegir("Repartidor", "Ana Pérez");
+    await userEvent.type(within(screen.getByRole("dialog")).getByLabelText("Motivo"), "Era otra persona");
+    await userEvent.click(screen.getByRole("button", { name: "Volver a equivalencias" }));
+    await userEvent.click(within(fila("e3")).getByRole("button", { name: "Reasignar" }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).getByLabelText("Motivo")).toHaveValue("");
+    expect(within(dialogo).getByRole("button", { name: "Reasignar" })).toBeDisabled();
+  });
+
   it("No liquidable no deja confirmar con 9 caracteres y con 10 manda el motivo", async () => {
     POST.mockResolvedValue({ data: eq("e1", { estado: "NO_LIQUIDABLE" }) });
     renderConConsulta(<Equivalencias />, { ruta: "/?cuenta=c1" });

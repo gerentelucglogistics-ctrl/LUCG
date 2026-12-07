@@ -6,13 +6,16 @@ const crear = vi.fn(() => "blob:x");
 const revocar = vi.fn();
 let clic: ReturnType<typeof vi.spyOn>;
 let descargas: string[];
+let conectado: boolean[];
 
 beforeEach(() => {
   descargas = [];
+  conectado = [];
   URL.createObjectURL = crear;
   URL.revokeObjectURL = revocar;
   clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
     descargas.push(this.download);
+    conectado.push(this.isConnected);
   });
 });
 afterEach(() => {
@@ -25,14 +28,31 @@ const respuesta = (cabecera?: string) =>
   new Response(null, { headers: cabecera ? { "Content-Disposition": cabecera } : {} });
 
 describe("descargar", () => {
-  it("crea el enlace temporal con el nombre de Content-Disposition y libera la URL", async () => {
+  it("crea el enlace temporal con el nombre de Content-Disposition", async () => {
     await descargar(
       Promise.resolve({ data: new Blob(["x"]), response: respuesta('attachment; filename="vencimientos-2026-12-07.xlsx"') }),
       "vencimientos.xlsx",
     );
     expect(descargas).toEqual(["vencimientos-2026-12-07.xlsx"]);
     expect(crear).toHaveBeenCalledOnce();
-    expect(revocar).toHaveBeenCalledWith("blob:x");
+  });
+
+  it("adjunta el enlace al documento al hacer clic (Firefox lo exige) y lo quita después", async () => {
+    await descargar(Promise.resolve({ data: new Blob(["x"]), response: respuesta() }), "v.xlsx");
+    expect(conectado).toEqual([true]);
+    expect(document.querySelector("a[download]")).toBeNull();
+  });
+
+  it("no libera la URL en el mismo instante del clic: el navegador aún la está leyendo", async () => {
+    vi.useFakeTimers();
+    try {
+      await descargar(Promise.resolve({ data: new Blob(["x"]), response: respuesta() }), "v.xlsx");
+      expect(revocar).not.toHaveBeenCalled();
+      vi.runAllTimers();
+      expect(revocar).toHaveBeenCalledWith("blob:x");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sin cabecera o con un nombre sospechoso usa el nombre fijo", async () => {

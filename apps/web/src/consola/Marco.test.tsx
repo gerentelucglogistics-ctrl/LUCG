@@ -10,6 +10,7 @@ const CUENTAS = [
   { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true },
   { id: "c2", nombre: "IMILE Norte", tipo: "ALIADO", contrato_vigente: true },
 ];
+const signOut = vi.fn();
 vi.mock("../lib", () => ({
   api: {
     GET: async (ruta: string) =>
@@ -17,7 +18,7 @@ vi.mock("../lib", () => ({
         ? { data: CUENTAS }
         : { data: { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" } },
   },
-  supabase: { auth: { signOut: vi.fn() } },
+  supabase: { auth: { signOut: (...a: unknown[]) => signOut(...a) } },
 }));
 
 function Contenido() {
@@ -29,6 +30,7 @@ const ui = (
   <Routes>
     <Route element={<Marco />}>
       <Route path="/consola/imile" element={<Contenido />} />
+      <Route path="/consola/imile/importaciones/:id" element={<Contenido />} />
     </Route>
   </Routes>
 );
@@ -62,5 +64,28 @@ describe("Marco", () => {
     await userEvent.click(selector);
     await userEvent.click(await screen.findByRole("option", { name: "IMILE Norte" }));
     expect(await screen.findByText("contenido /consola/imile?cuenta=c2&rango=3-5")).toBeInTheDocument();
+  });
+
+  it("los enlaces del menú conservan ?cuenta= para no volver a la cuenta por defecto", async () => {
+    renderConConsulta(ui, { ruta: "/consola/imile?cuenta=c2" });
+    const enlaces = await screen.findAllByRole("link", { name: "Cargar archivo" });
+    expect(enlaces[0]).toHaveAttribute("href", "/consola/imile/carga?cuenta=c2");
+  });
+
+  it("en una página de detalle queda resaltada su sección y no el tablero", async () => {
+    renderConConsulta(ui, { ruta: "/consola/imile/importaciones/abc?cuenta=c1" });
+    const [importaciones] = await screen.findAllByRole("link", { name: "Importaciones" });
+    const [tablero] = screen.getAllByRole("link", { name: "Tablero IMILE" });
+    expect(importaciones).toHaveAttribute("aria-current", "page");
+    expect(tablero).not.toHaveAttribute("aria-current");
+  });
+
+  it("al salir cierra la sesión y vacía la caché de consultas", async () => {
+    const { cliente } = renderConConsulta(ui, { ruta: "/consola/imile" });
+    await screen.findByText("ana");
+    expect(cliente.getQueryCache().getAll().length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "Salir" }));
+    expect(signOut).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(cliente.getQueryCache().getAll()).toHaveLength(0));
   });
 });

@@ -107,7 +107,7 @@ function Detalle({ periodo, item, cuenta }: { periodo: string; item: Verificacio
     partes.push(
       <span key={i.id} className="block">
         {textoTipoArchivo(i.tipo)} · {textoEstadoImportacion(i.estado)} · {fechaHora(i.creado_en)}. Vuelve a subir el mismo
-        archivo para reanudarla.
+        archivo en «Cargar archivo» para reanudarla: no se duplica nada.
       </span>,
     );
   }
@@ -201,7 +201,10 @@ function ReporteMes({ reporte }: { reporte: Reporte }) {
         {reporte.estado === "CERRADO" ? "Reporte congelado" : "Reporte en borrador"}
       </h2>
       <p className="text-sm text-ink">
-        {ultima ? `Última entrega importada: ${fechaHora(ultima)}.` : "Aún no se importan entregas de este periodo."} Corte:{" "}
+        {ultima
+          ? `Última entrega importada de este periodo: ${fechaHora(ultima)}.`
+          : "Aún no se importan entregas de este periodo."}{" "}
+        Corte:{" "}
         {fechaHora(reporte.corte)}.
       </p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -371,5 +374,6 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
 /** Cierre de mes IMILE (D-01.8): verificación previa de la API, reporte y «Cerrar mes». La API decide; la web muestra. */
 export default function CierreMes() {
   const { periodo } = useParams();
-  return periodo ? <CierrePeriodo periodo={periodo} /> : <CierreSinPeriodo />;
+  // `key`: el cierre, el diálogo y los avisos son de un periodo; al cambiar de mes no deben heredarse.
+  return periodo ? <CierrePeriodo key={periodo} periodo={periodo} /> : <CierreSinPeriodo />;
 }

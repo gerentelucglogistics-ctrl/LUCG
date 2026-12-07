@@ -1,15 +1,17 @@
 import { Aviso, Boton, DialogoConfirmacion } from "@lucg/ui";
 import * as Sentry from "@sentry/react";
 import { useState } from "react";
-import { api, supabase } from "../../lib";
+import { api } from "../../lib";
 import { useSalud, useYo } from "../lib/consultas";
+import { useSalir } from "../lib/useSalir";
 
 type ErrorDePrueba = "api" | "consola";
 
 /** Diagnóstico de la fase 0.1 (D-04): versión de la API, perfil de /yo y errores de prueba a Sentry. */
 export default function Diagnostico() {
   const salud = useSalud();
-  const yo = useYo(true);
+  const yo = useYo();
+  const salir = useSalir();
   const [estado, setEstado] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState<ErrorDePrueba | null>(null);
 
@@ -70,7 +72,7 @@ export default function Diagnostico() {
         <Boton variante="secundario" onClick={() => setConfirmar("consola")}>
           Enviar error de prueba (consola)
         </Boton>
-        <Boton variante="secundario" onClick={() => supabase.auth.signOut()}>
+        <Boton variante="secundario" onClick={() => void salir()}>
           Salir
         </Boton>
       </div>
