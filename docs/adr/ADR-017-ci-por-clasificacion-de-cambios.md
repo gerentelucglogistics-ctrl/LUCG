@@ -17,10 +17,14 @@
    de `if:`, que mira toda la cadena de ancestros (actions/runner#491): con un `cambios` fallido saltaría checks
    requeridos y un salto cuenta como Success (fallo abierto). `guardia` corre siempre. Solo clasifica el PR hacia `dev`;
    el push y el PR hacia `main` corren completos.
-3. **Despliegue a dev (`deploy-dev.yml`).** La base es el `head_sha` del último "Despliegue a dev" exitoso en push a
-   `dev`, no el SHA previo del evento (la concurrencia cancela runs pendientes). `migraciones` lleva `if:` sobre
-   `cambios` y `desplegar-api`, `apps`, `sembrar-e2e`, `e2e` y `sentry` llevan compuertas explícitas sobre
-   `needs.<padre>.result`. Si la base falta, no es ancestro, el diff falla o `cambios` falla, se despliega todo.
+3. **Despliegue a dev (`deploy-dev.yml`).** La base es el `head_sha` del último "Despliegue a dev" de push a `dev` en
+   iniciar (`max_by(.run_started_at)` entre los completados, así cuenta una re-ejecución de un run viejo), no el SHA
+   previo del evento (la concurrencia cancela runs pendientes). Si ese run no terminó en éxito, pudo migrar o desplegar
+   la API a medias y se despliega todo (hallazgo de /code-review: con "último exitoso", un revert de solo código tras un
+   run fallido dejaba la API de dev en código que ya no está en `dev`). El clasificador se toma de la base
+   (`git show <base>:scripts/clasificar-cambios.sh`), igual que en ci.yml. `migraciones` lleva `if:` sobre `cambios` y
+   `desplegar-api`, `apps`, `sembrar-e2e`, `e2e` y `sentry` llevan compuertas explícitas sobre `needs.<padre>.result`.
+   Si la base falta, no es ancestro, no tiene el clasificador, el diff falla o `cambios` falla, se despliega todo.
 4. **Renombre.** El job `api` de deploy-dev pasa a `desplegar-api` para no compartir nombre con el check requerido
    `api` de `main`.
 

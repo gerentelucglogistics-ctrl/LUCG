@@ -6,7 +6,9 @@ concurrency: { group: deploy-dev, cancel-in-progress: false }
 permissions:
   contents: read
 jobs:
-  # Clasifica desde el último despliegue exitoso (ADR-017), no desde el SHA previo del evento push: la concurrencia cancela runs pendientes.
+  # Clasifica desde lo que corre en dev (ADR-017): el último run de push a dev en INICIAR (incluye re-ejecuciones), no el SHA
+  # previo del evento push (la concurrencia cancela runs pendientes). Si ese run no terminó en éxito (pudo migrar o desplegar
+  # a medias) se despliega todo. El clasificador sale de esa base, no del commit que se despliega (como en ci.yml).
   # Falla cerrado: cualquier error deja solo_docs=false y se despliega todo.
   cambios:
     runs-on: ubuntu-latest
@@ -16,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - name: Clasificar desde el último despliegue exitoso
+      - name: Clasificar desde el último despliegue a dev
         id: clasificar
         shell: bash
         env:
@@ -24,10 +26,13 @@ jobs:
         run: |
           set +e
           salida="solo_docs=false"
-          base=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-dev.yml/runs" -f branch=dev -f event=push -f status=success -f per_page=1 --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null)
+          # Vacío si el último run en iniciar no fue exitoso: entonces se despliega todo.
+          base=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-dev.yml/runs" -f branch=dev -f event=push -f status=completed -f per_page=30 \
+            --jq '[.workflow_runs[] | select(.run_started_at != null)] | max_by(.run_started_at) | select(.conclusion == "success") | .head_sha // empty' 2>/dev/null)
           if [ -n "$base" ] && git merge-base --is-ancestor "$base" "$GITHUB_SHA" 2>/dev/null &&
+             git show "${base}:scripts/clasificar-cambios.sh" > "$RUNNER_TEMP/clasificar.sh" 2>/dev/null &&
              lista=$(git -c core.quotepath=off diff --no-renames --name-only "$base" "$GITHUB_SHA" 2>/dev/null) &&
-             r=$(printf '%s\n' "$lista" | bash scripts/clasificar-cambios.sh 2>/dev/null); then
+             r=$(printf '%s\n' "$lista" | bash "$RUNNER_TEMP/clasificar.sh" 2>/dev/null); then
             salida="$r"
           fi
           case "$salida" in

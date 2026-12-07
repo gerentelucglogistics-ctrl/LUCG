@@ -70,10 +70,17 @@ caso "justfile" false "justfile"
 caso "package.json" false "package.json"
 caso "pyproject" false "apps/api/pyproject.toml"
 caso "e2e" false "e2e/x.spec.ts"
-caso "renombre" false "apps/api/app/x.py" "docs/x.md"
+caso "mezcla codigo y docs" false "apps/api/app/x.py" "docs/x.md"
 caso "ruta citada" false '".planning/ñ.md"'
 caso_vacio "lista vacia" false
 caso "solo lineas vacias" false "" ""
+
+# Un archivo movido de código a docs/ solo aparece con su ruta vieja si el diff lleva --no-renames: los dos
+# workflows deben conservarlo (hallazgo de /code-review).
+for wf in ci.yml deploy-dev.yml; do
+  grep -q -- 'diff --no-renames --name-only' "${RAIZ}/.github/workflows/${wf}" ||
+    { echo "FALLA ${wf}: el diff del clasificador no lleva --no-renames"; fallos=$((fallos + 1)); }
+done
 
 # Opciones de evento y base
 caso_opts "pr a dev docs" true pull_request dev ".planning/x.md"
