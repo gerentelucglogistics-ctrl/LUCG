@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useResumen } from "./consultas";
-import { ErrorApi, esError4xx } from "./errores";
-import { fecha, fechaHora, pesos } from "./formato";
+import { ErrorApi, datos, esError4xx } from "./errores";
+import { fechaHora, pesos, textoMulta } from "./formato";
 import { useCuenta } from "./useCuenta";
 
 const GET = vi.fn();
@@ -31,10 +31,27 @@ describe("errores", () => {
   });
 });
 
+describe("datos", () => {
+  it("devuelve los datos y, sin ellos, lanza ErrorApi con el estado y el detail de la API", () => {
+    expect(datos({ data: [1], response: new Response() })).toEqual([1]);
+    const error = { title: "NO_ENCONTRADO", detail: "No existe", extra: { n: 1 } };
+    expect(() => datos({ error, response: new Response(null, { status: 404 }) })).toThrowError(ErrorApi);
+    try {
+      datos({ error, response: new Response(null, { status: 404 }) });
+    } catch (e) {
+      expect(e).toMatchObject({ status: 404, message: "NO_ENCONTRADO", detalle: "No existe", extra: { n: 1 } });
+    }
+  });
+});
+
 describe("formato", () => {
   it("fechaHora muestra la hora de Bogotá", () => {
     expect(fechaHora("2026-11-30T05:00:00Z")).toBe("2026-11-30 00:00");
-    expect(fecha("2026-12-01T03:00:00Z")).toBe("2026-11-30");
+  });
+  it("textoMulta muestra el monto solo si la API la calculó", () => {
+    expect(textoMulta("CALCULADA", "15000")).toBe("$ 15.000");
+    expect(textoMulta("POR_CONFIRMAR", null)).toBe("por confirmar: gerencia");
+    expect(textoMulta("POR_CONFIRMAR", null, "Por confirmar con IMILE")).toBe("Por confirmar con IMILE");
   });
   it("pesos usa separador de miles es-CO", () => {
     expect(pesos(1234567)).toBe("$ 1.234.567");

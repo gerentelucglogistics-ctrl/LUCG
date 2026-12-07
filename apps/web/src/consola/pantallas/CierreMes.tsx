@@ -10,13 +10,13 @@ import {
   type ItemVerificacion,
 } from "@lucg/ui";
 import { useState, type ReactNode } from "react";
-import { Link, Navigate, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { AvisoCerrado, RedirigirAPeriodo } from "../lib/componentes";
 import {
   pedirReporteCierreXlsx,
-  periodoPorDefecto,
   useCerrarMes,
   useCuentas,
-  useMunicipios,
+  useNombreMunicipio,
   usePeriodos,
   useReporteCierre,
   useVerificacionCierre,
@@ -24,15 +24,12 @@ import {
 import { descargar } from "../lib/descargar";
 import { ErrorApi } from "../lib/errores";
 import { textoClaseRepartidor, textoEstadoImportacion, textoTipoArchivo, textoVerificacion } from "../lib/etiquetas";
-import { fechaHora, mesTexto, pesos } from "../lib/formato";
+import { fechaHora, mesTexto, textoMulta } from "../lib/formato";
+import { ENLACE, SIN_CONEXION } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
 
-const SIN_CONEXION = "Sin conexión. Los datos pueden estar desactualizados. Reintentaremos al volver la conexión.";
 const SIN_CIERRE = "El cierre no está disponible sin conexión.";
-const POR_CONFIRMAR = "por confirmar: gerencia";
-const ENLACE =
-  "font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
 
 type Reporte = NonNullable<ReturnType<typeof useReporteCierre>["data"]>;
 type Verificacion = NonNullable<ReturnType<typeof useVerificacionCierre>["data"]>;
@@ -61,41 +58,6 @@ function bloqueosDe(e: unknown): Bloqueo[] {
       ? [{ codigo: b.codigo, conteo: b.conteo }]
       : [],
   );
-}
-
-function SinPeriodo() {
-  return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold text-navy-900">Cierre de mes IMILE</h1>
-      <EstadoLista
-        estado="vacio"
-        titulo="Aún no hay periodos de liquidación"
-        instruccion="Aún no hay periodos de liquidación. Se crean al importar entregas."
-      />
-    </div>
-  );
-}
-
-/** `/consola/imile/cierre` sin periodo: va al ABIERTO más antiguo (el que toca cerrar en orden) o al más reciente. */
-function CierreSinPeriodo() {
-  const enLinea = useEnLinea();
-  const { search } = useLocation();
-  const periodos = usePeriodos();
-  const d = periodos.data;
-  if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-  if (periodos.isError) {
-    return (
-      <EstadoLista
-        estado="error"
-        mensaje="No pudimos cargar los periodos. Revisa la conexión y toca «Reintentar»."
-        alReintentar={() => void periodos.refetch()}
-      />
-    );
-  }
-  if (!d) return <EstadoLista estado="cargando" forma="tabla" />;
-  const destino = periodoPorDefecto(d, "abierto-mas-antiguo");
-  if (destino === undefined) return <SinPeriodo />;
-  return <Navigate replace to={`/consola/imile/cierre/${destino}${search}`} />;
 }
 
 function Detalle({ periodo, item, cuenta }: { periodo: string; item: Verificacion["items"][number]; cuenta?: string }) {
@@ -161,14 +123,8 @@ function SeccionVerificacion({ periodo, verificacion }: { periodo: string; verif
   );
 }
 
-function textoMulta(r: Reporte["reporte"]): string {
-  return r.multa.estado === "CALCULADA" && r.multa.total !== null ? pesos(r.multa.total) : POR_CONFIRMAR;
-}
-
 function ReporteMes({ reporte }: { reporte: Reporte }) {
-  const municipios = useMunicipios();
-  const nombres = new Map((municipios.data ?? []).map((m) => [m.codigo, m.nombre]));
-  const nombreMunicipio = (codigo: string | null) => (codigo === null ? "—" : (nombres.get(codigo) ?? codigo));
+  const nombreMunicipio = useNombreMunicipio();
   const r = reporte.reporte;
 
   const porRepartidor: ColumnaTabla<PorRepartidor>[] = [
@@ -190,7 +146,7 @@ function ReporteMes({ reporte }: { reporte: Reporte }) {
       clave: "multa",
       titulo: "Multa",
       numerica: true,
-      celda: (f) => (f.multa_estado === "CALCULADA" && f.multa_monto !== null ? pesos(f.multa_monto) : POR_CONFIRMAR),
+      celda: (f) => textoMulta(f.multa_estado, f.multa_monto),
     },
   ];
   const ultima = r.aviso.ultima_entrega_importada;
@@ -211,7 +167,7 @@ function ReporteMes({ reporte }: { reporte: Reporte }) {
         <TarjetaIndicador etiqueta="Entregas del mes" cifra={String(r.entregas.total)} />
         <TarjetaIndicador etiqueta="Vencidos al corte" cifra={String(r.vencidos.length)} />
         <TarjetaIndicador etiqueta="Entregados tarde" cifra={String(r.tarde.length)} />
-        <TarjetaIndicador etiqueta="Multa" cifra={textoMulta(r)} />
+        <TarjetaIndicador etiqueta="Multa" cifra={textoMulta(r.multa.estado, r.multa.total)} />
         <TarjetaIndicador etiqueta="Pendientes al corte" cifra={String(r.pendientes_al_corte)} />
       </div>
       {r.entregas.por_repartidor.length > 0 ? (
@@ -330,18 +286,13 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
         primer cierre pueden diferir.
       </Aviso>
       {cerrado ? (
-        <Aviso tipo="ok">
+        <AvisoCerrado huella={huella}>
           <span className="block font-bold">Mes cerrado ({mesTexto(periodo)}). Estado: CERRADO.</span>
           <span className="block">
             Reporte congelado{cerradoEn ? ` el ${fechaHora(cerradoEn)}` : ""}
             {cerradoPor ? `. Cerrado por ${cerradoPor}` : ""}. No se puede cerrar ni editar de nuevo.
           </span>
-          {huella ? (
-            <span className="block">
-              Huella: <code className="break-all">{huella}</code>
-            </span>
-          ) : null}
-        </Aviso>
+        </AvisoCerrado>
       ) : null}
       {cerrar.isError ? (
         <Aviso tipo="error">
@@ -375,5 +326,9 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
 export default function CierreMes() {
   const { periodo } = useParams();
   // `key`: el cierre, el diálogo y los avisos son de un periodo; al cambiar de mes no deben heredarse.
-  return periodo ? <CierrePeriodo key={periodo} periodo={periodo} /> : <CierreSinPeriodo />;
+  return periodo ? (
+    <CierrePeriodo key={periodo} periodo={periodo} />
+  ) : (
+    <RedirigirAPeriodo titulo="Cierre de mes IMILE" abierto="abierto-mas-antiguo" destino="/consola/imile/cierre" />
+  );
 }

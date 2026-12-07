@@ -1,4 +1,4 @@
-import { onlineManager } from "@tanstack/react-query";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes, useLocation } from "react-router-dom";
@@ -176,6 +176,18 @@ describe("Cierre de mes: verificación y reporte", () => {
     expect(screen.getByText(/Última entrega importada de este periodo: 2026-11-30 15:00/)).toBeInTheDocument();
     expect(screen.getByText(/mes de entrega y la liquidación, por periodo de destino/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Descargar reporte .xlsx" })).toBeEnabled();
+  });
+
+  it("volver a la pestaña no recalcula la verificación ni el reporte (son costosos)", async () => {
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    const pedidos = () =>
+      GET.mock.calls.filter((c) => c[0] === "/api/v1/cierres/imile/{periodo}/verificacion" || c[0] === "/api/v1/cierres/imile/{periodo}").length;
+    const antes = pedidos();
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(pedidos()).toBe(antes);
   });
 
   it("descarga el .xlsx del reporte", async () => {

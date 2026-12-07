@@ -86,6 +86,23 @@ describe("Carga de archivos IMILE", () => {
     expect(consultas).toBe(llamadas);
   }, 15000);
 
+  it("el sondeo pide solo la cabecera (una fila) y no crece con las páginas cargadas", async () => {
+    POST.mockResolvedValue({ data: importacion("PROCESANDO") });
+    GET.mockImplementation(async (ruta: string) => (ruta === "/api/v1/cuentas" ? { data: [CUENTA] } : { data: importacion("PROCESANDO", { siguiente_fila: 7 }) }));
+    renderConConsulta(<Carga />);
+    await elegirYCargar();
+    await screen.findByText(/Procesando…/);
+    const peticiones = () => GET.mock.calls.filter((c) => c[0] === "/api/v1/importaciones/{importacion_id}");
+    expect(peticiones().some((c) => c[1].params.query.limite === 1)).toBe(true);
+    await userEvent.click(await screen.findByRole("button", { name: "Ver más" }));
+    await vi.waitFor(() => expect(peticiones().filter((c) => c[1].params.query.desde_fila === 7)).toHaveLength(1));
+    const antes = peticiones().filter((c) => c[1].params.query.limite === 100).length;
+    await new Promise((r) => setTimeout(r, 2600));
+    // Con dos páginas cargadas ya no se vuelven a pedir las filas: solo la cabecera.
+    expect(peticiones().filter((c) => c[1].params.query.limite === 100).length).toBe(antes);
+    expect(peticiones().filter((c) => c[1].params.query.limite === 1).length).toBeGreaterThan(1);
+  }, 10000);
+
   it("la misma selección manda siempre la misma clave", async () => {
     POST.mockResolvedValue({ data: importacion("COMPLETADA") });
     GET.mockImplementation(async (ruta: string) => (ruta === "/api/v1/cuentas" ? { data: [CUENTA] } : { data: importacion("COMPLETADA") }));
@@ -136,13 +153,13 @@ describe("Carga de archivos IMILE", () => {
     renderConConsulta(<Carga />);
     await elegirYCargar();
     expect((await screen.findAllByText("G5")).length).toBeGreaterThan(0);
-    // La API rechaza desde_fila < 2 (la fila 1 es el encabezado): la primera página empieza en 2.
-    const primera = GET.mock.calls.find((c) => c[0] === "/api/v1/importaciones/{importacion_id}")!;
-    expect(primera[1].params.query.desde_fila).toBe(2);
+    // La primera página no manda desde_fila: la API empieza sola en la fila 2 (la 1 es el encabezado).
+    const primera = GET.mock.calls.find((c) => c[0] === "/api/v1/importaciones/{importacion_id}" && c[1].params.query.limite === 100)!;
+    expect(primera[1].params.query.desde_fila).toBeUndefined();
     expect(screen.getAllByText("guía ausente o con formato no reconocido").length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: "Ver más" }));
     expect((await screen.findAllByText("G9")).length).toBeGreaterThan(0);
-    const ultima = GET.mock.calls.filter((c) => c[0] === "/api/v1/importaciones/{importacion_id}").at(-1)!;
+    const ultima = GET.mock.calls.filter((c) => c[0] === "/api/v1/importaciones/{importacion_id}" && c[1].params.query.limite === 100).at(-1)!;
     expect(ultima[1].params.query.desde_fila).toBe(7);
     expect(screen.queryByRole("button", { name: "Ver más" })).not.toBeInTheDocument();
   });

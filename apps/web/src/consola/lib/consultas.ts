@@ -1,7 +1,12 @@
+import type { components, paths } from "@lucg/api-client";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { api } from "../../lib";
 import { claveImportacion } from "./clave";
-import { errorDe } from "./errores";
+import { datos } from "./errores";
+
+type Esquemas = components["schemas"];
+type Consulta<Ruta extends keyof paths> = paths[Ruta] extends { get: { parameters: { query?: infer Q } } } ? NonNullable<Q> : never;
 
 // Claves de TanStack Query en un solo sitio: las mutaciones invalidan por aquí.
 export const claves = {
@@ -16,6 +21,7 @@ export const claves = {
   importaciones: ["importaciones"] as const,
   importacionesPagina: (cuenta: string, filtros: object) => ["importaciones", cuenta, filtros] as const,
   importacion: (id: string, resultado: string) => ["importacion", id, resultado] as const,
+  importacionCabecera: (id: string) => ["importacion", id, "cabecera"] as const,
   hallazgos: (cuenta: string, filtros: object) => ["hallazgos", cuenta, filtros] as const,
   equivalencias: ["equivalencias"] as const,
   equivalenciasPagina: (cuenta: string, estado: string, posicion: number) =>
@@ -35,18 +41,15 @@ export const claves = {
 
 /** Filas por página de las tablas del tablero. */
 export const LIMITE_PAGINA = 50;
-export type RangoPendiente = "0" | "1" | "2" | "3-5" | "6+";
-export type TipoVencimiento = "VENCIDO" | "TARDE";
+// Las uniones salen del cliente generado: si la API cambia un código, el compilador lo avisa aquí.
+export type RangoPendiente = NonNullable<Consulta<"/api/v1/seguimiento/pendientes">["rango"]>;
+export type TipoVencimiento = Esquemas["VencimientoOut"]["tipo"];
 
 /** Cuentas del conector IMILE; sin el throw `isError` nunca se activaría (openapi-fetch no lanza en 4xx/5xx). */
 export function useCuentas() {
   return useQuery({
     queryKey: claves.cuentas,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/cuentas", { params: { query: { conector: "IMILE" } } });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    queryFn: async () => datos(await api.GET("/api/v1/cuentas", { params: { query: { conector: "IMILE" } } })),
   });
 }
 
@@ -55,11 +58,7 @@ export function useResumen(cuenta: string | undefined) {
   return useQuery({
     queryKey: claves.resumen(cuenta ?? ""),
     enabled: cuenta !== undefined,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/seguimiento/resumen", { params: { query: { cuenta_id: cuenta! } } });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    queryFn: async () => datos(await api.GET("/api/v1/seguimiento/resumen", { params: { query: { cuenta_id: cuenta! } } })),
   });
 }
 
@@ -67,11 +66,7 @@ export function useResumen(cuenta: string | undefined) {
 export function useYo() {
   return useQuery({
     queryKey: claves.yo,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/yo");
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    queryFn: async () => datos(await api.GET("/api/v1/yo")),
   });
 }
 
@@ -85,11 +80,7 @@ export function useResolver(ref: string, cuenta: string | undefined) {
   return useQuery({
     queryKey: claves.resolver(ref, cuenta ?? ""),
     enabled: ref !== "" && cuenta !== undefined,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/envios/resolver", { params: { query: { ref, cuenta_id: cuenta } } });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    queryFn: async () => datos(await api.GET("/api/v1/envios/resolver", { params: { query: { ref, cuenta_id: cuenta } } })),
   });
 }
 
@@ -97,11 +88,7 @@ export function useResolver(ref: string, cuenta: string | undefined) {
 export function useEnvio(id: string) {
   return useQuery({
     queryKey: claves.envio(id),
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/envios/{envio_id}", { params: { path: { envio_id: id } } });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    queryFn: async () => datos(await api.GET("/api/v1/envios/{envio_id}", { params: { path: { envio_id: id } } })),
   });
 }
 
@@ -114,13 +101,9 @@ export function usePendientes(
     queryKey: claves.pendientes(cuenta ?? "", filtros),
     enabled: cuenta !== undefined,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/seguimiento/pendientes", {
+    queryFn: async () => datos(await api.GET("/api/v1/seguimiento/pendientes", {
         params: { query: { cuenta_id: cuenta!, ...filtros, limite: LIMITE_PAGINA } },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+      })),
   });
 }
 
@@ -130,13 +113,9 @@ export function useVencimientos(cuenta: string | undefined, tipo: TipoVencimient
     queryKey: claves.vencimientos(cuenta ?? "", tipo, posicion),
     enabled: cuenta !== undefined,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/seguimiento/vencimientos", {
+    queryFn: async () => datos(await api.GET("/api/v1/seguimiento/vencimientos", {
         params: { query: { cuenta_id: cuenta!, tipo, posicion, limite: LIMITE_PAGINA } },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+      })),
   });
 }
 
@@ -145,12 +124,15 @@ export function useMunicipios() {
   return useQuery({
     queryKey: claves.municipios,
     staleTime: 5 * 60_000,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/catalogos/municipios");
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    queryFn: async () => datos(await api.GET("/api/v1/catalogos/municipios")),
   });
+}
+
+/** Nombre del municipio por código; un código sin nombre en el catálogo se muestra tal cual y `null` como «—». */
+export function useNombreMunicipio() {
+  const municipios = useMunicipios();
+  const nombres = new Map((municipios.data ?? []).map((m) => [m.codigo, m.nombre]));
+  return (codigo: string | null) => (codigo === null ? "—" : (nombres.get(codigo) ?? codigo));
 }
 
 /** Descarga de los vencimientos filtrados en .xlsx (la API responde 422 sobre 50 000 filas). */
@@ -161,9 +143,9 @@ export function pedirVencimientosXlsx(cuenta: string, tipo: TipoVencimiento | un
   });
 }
 
-export type EstadoImportacion = "PENDIENTE" | "PROCESANDO" | "COMPLETADA" | "COMPLETADA_CON_ERRORES" | "FALLIDA";
-export type TipoArchivo = "LLEGADA" | "ENTREGAS";
-export type ResultadoFila = "creada" | "aplicada" | "repetida" | "conflicto" | "error";
+export type EstadoImportacion = Esquemas["ImportacionOut"]["estado"];
+export type TipoArchivo = Esquemas["TipoArchivo"];
+export type ResultadoFila = Esquemas["FilaImportacionOut"]["resultado"];
 
 /** Una importación sigue en el servidor mientras esté en cola o procesándose: solo entonces se sondea (T-01.5-27). */
 export function estaEnCurso(estado: string | undefined): boolean {
@@ -176,56 +158,71 @@ export function estaEnCurso(estado: string | undefined): boolean {
  */
 export function useSubirImportacion() {
   const cliente = useQueryClient();
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async ({ archivo, cuentaId }: { archivo: File; cuentaId: string }) => {
-      const r = await api.POST("/api/v1/importaciones/imile", {
+  return useEscritura(
+    async ({ archivo, cuentaId }: { archivo: File; cuentaId: string }) =>
+      api.POST("/api/v1/importaciones/imile", {
         // El tipo generado dice `archivo: string`; el serializador manda el File real y deja el boundary al navegador.
         body: { archivo: "", cuenta_id: cuentaId },
         bodySerializer: () => {
-          const datos = new FormData();
-          datos.append("archivo", archivo);
-          datos.append("cuenta_id", cuentaId);
-          return datos;
+          const formulario = new FormData();
+          formulario.append("archivo", archivo);
+          formulario.append("cuenta_id", cuentaId);
+          return formulario;
         },
         headers: { "Idempotency-Key": await claveImportacion(archivo, cuentaId) },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
-    onSettled: () =>
+      }),
+    () =>
       Promise.all([
         cliente.invalidateQueries({ queryKey: claves.importaciones }),
         cliente.invalidateQueries({ queryKey: ["resumen"] }),
       ]),
-  });
+  );
 }
-
-/** Reporte de una importación, página a página por `siguiente_fila`; se sondea cada 2 s mientras esté en curso. */
-export function useImportacion(id: string | undefined, resultado: ResultadoFila | undefined) {
-  async function pedirPagina(desdeFila: number) {
-    const r = await api.GET("/api/v1/importaciones/{importacion_id}", {
-      params: { path: { importacion_id: id! }, query: { resultado, desde_fila: desdeFila, limite: LIMITE_FILAS } },
-    });
-    if (!r.data) throw errorDe(r.response, r.error);
-    return r.data;
-  }
-  return useInfiniteQuery({
-    queryKey: claves.importacion(id ?? "", resultado ?? "todas"),
-    enabled: id !== undefined,
-    // La fila 1 del Excel es el encabezado: la API acepta desde_fila >= 2 (con 0 responde 422).
-    initialPageParam: PRIMERA_FILA,
-    queryFn: ({ pageParam }) => pedirPagina(pageParam),
-    getNextPageParam: (ultima) => ultima.siguiente_fila ?? undefined,
-    refetchInterval: (q) => (estaEnCurso(q.state.data?.pages[0]?.estado) ? 2000 : false),
-  });
-}
-
-/** Primera fila de datos del Excel (la 1 es el encabezado); el mínimo que acepta la API. */
-const PRIMERA_FILA = 2;
 
 /** Filas del reporte por página. */
-export const LIMITE_FILAS = 100;
+const LIMITE_FILAS = 100;
+/** Sondeo del reporte: cada 2 s mientras la importación esté en curso. */
+const SONDEO_IMPORTACION_MS = 2000;
+
+async function pedirReporte(id: string, resultado: ResultadoFila | undefined, desdeFila: number | undefined, limite: number) {
+  return datos(
+    await api.GET("/api/v1/importaciones/{importacion_id}", {
+      params: { path: { importacion_id: id }, query: { resultado, desde_fila: desdeFila, limite } },
+    }),
+  );
+}
+
+/**
+ * Reporte de una importación. `cabecera` (estado y conteos, una fila) se sondea cada 2 s mientras esté en curso; `filas`
+ * pagina por `siguiente_fila` y solo se sondea con una página cargada: así el costo del sondeo no crece con «Ver más» (EF-8).
+ */
+export function useImportacion(id: string | undefined, resultado: ResultadoFila | undefined) {
+  const cabecera = useQuery({
+    queryKey: claves.importacionCabecera(id ?? ""),
+    enabled: id !== undefined,
+    queryFn: () => pedirReporte(id!, undefined, undefined, 1),
+    refetchInterval: (q) => (estaEnCurso(q.state.data?.estado) ? SONDEO_IMPORTACION_MS : false),
+  });
+  const filas = useInfiniteQuery({
+    queryKey: claves.importacion(id ?? "", resultado ?? "todas"),
+    enabled: id !== undefined,
+    // La primera página no manda `desde_fila`: la API empieza en la fila 2 (la 1 del Excel es el encabezado).
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) => pedirReporte(id!, resultado, pageParam, LIMITE_FILAS),
+    getNextPageParam: (ultima) => ultima.siguiente_fila ?? undefined,
+    refetchInterval: (q) =>
+      estaEnCurso(q.state.data?.pages[0]?.estado) && (q.state.data?.pages.length ?? 0) <= 1 ? SONDEO_IMPORTACION_MS : false,
+  });
+  // Al terminar, las filas se piden una vez más: con varias páginas cargadas el sondeo de filas está apagado.
+  const estado = cabecera.data?.estado;
+  const antes = useRef(estado);
+  const { refetch } = filas;
+  useEffect(() => {
+    if (estaEnCurso(antes.current) && estado !== undefined && !estaEnCurso(estado)) void refetch();
+    antes.current = estado;
+  }, [estado, refetch]);
+  return { cabecera, filas };
+}
 
 /** Página de importaciones de la cuenta; se refresca cada 5 s mientras alguna siga PENDIENTE o PROCESANDO. */
 export function useImportaciones(
@@ -237,25 +234,13 @@ export function useImportaciones(
     enabled: cuenta !== undefined,
     placeholderData: keepPreviousData,
     refetchInterval: (q) => (q.state.data?.items.some((i) => estaEnCurso(i.estado)) ? 5000 : false),
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/importaciones", {
+    queryFn: async () => datos(await api.GET("/api/v1/importaciones", {
         params: { query: { cuenta_id: cuenta!, ...filtros, limite: LIMITE_PAGINA } },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+      })),
   });
 }
 
-export type ControlCalidad =
-  | "WEB_SIN_APP"
-  | "SIN_COORDENADAS"
-  | "MISMO_PUNTO"
-  | "RAFAGA"
-  | "RECEPTOR_OTROS_SIN_NOMBRE"
-  | "FUERA_HORARIO"
-  | "OFFLINE_TARDIO"
-  | "MUNICIPIO_DISTINTO";
+export type ControlCalidad = Esquemas["ControlCalidad"];
 
 /** Hallazgos de calidad de la cuenta (solo lectura, D-02); los filtros los aplica la API. */
 export function useHallazgos(
@@ -266,17 +251,13 @@ export function useHallazgos(
     queryKey: claves.hallazgos(cuenta ?? "", filtros),
     enabled: cuenta !== undefined,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/calidad/hallazgos", {
+    queryFn: async () => datos(await api.GET("/api/v1/calidad/hallazgos", {
         params: { query: { cuenta_id: cuenta!, ...filtros, limite: LIMITE_PAGINA } },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+      })),
   });
 }
 
-export type EstadoEquivalencia = "PENDIENTE" | "CONFIRMADA" | "NO_LIQUIDABLE";
+export type EstadoEquivalencia = Esquemas["EquivalenciaOut"]["estado"];
 
 /** Página de DA por estado, con conteos de las tres pestañas y sugerencia (solo ayuda visible, D-13 de 1.4). */
 export function useEquivalencias(cuenta: string | undefined, estado: EstadoEquivalencia, posicion: number) {
@@ -284,13 +265,9 @@ export function useEquivalencias(cuenta: string | undefined, estado: EstadoEquiv
     queryKey: claves.equivalenciasPagina(cuenta ?? "", estado, posicion),
     enabled: cuenta !== undefined,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/equivalencias", {
+    queryFn: async () => datos(await api.GET("/api/v1/equivalencias", {
         params: { query: { cuenta_id: cuenta!, estado, posicion, limite: LIMITE_PAGINA } },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+      })),
   });
 }
 
@@ -308,118 +285,88 @@ function useInvalidarLiquidacion() {
 
 /**
  * Las mutaciones de escritura usan `networkMode: "always"`: sin red fallan en el acto en vez de quedar en cola y
- * enviarse después por sorpresa; las pantallas ya deshabilitan los botones sin conexión.
+ * enviarse después por sorpresa; las pantallas ya deshabilitan los botones sin conexión. `alTerminar` refresca lo que
+ * la escritura pudo cambiar.
  */
-export function useConfirmarEquivalencia() {
-  const invalidar = useInvalidarLiquidacion();
+function useEscritura<V, T>(
+  pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>,
+  alTerminar: () => unknown,
+) {
   return useMutation({
     networkMode: "always",
-    mutationFn: async ({ id, repartidorId }: { id: string; repartidorId: string }) => {
-      const r = await api.POST("/api/v1/equivalencias/{equivalencia_id}/confirmar", {
-        params: { path: { equivalencia_id: id } },
-        body: { repartidor_id: repartidorId },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
-    onSettled: invalidar,
+    mutationFn: async (valores: V) => datos(await pedir(valores)),
+    onSettled: alTerminar,
   });
 }
 
+export function useConfirmarEquivalencia() {
+  return useEscritura(
+    ({ id, repartidorId }: { id: string; repartidorId: string }) =>
+      api.POST("/api/v1/equivalencias/{equivalencia_id}/confirmar", {
+        params: { path: { equivalencia_id: id } },
+        body: { repartidor_id: repartidorId },
+      }),
+    useInvalidarLiquidacion(),
+  );
+}
+
 export function useNoLiquidable() {
-  const invalidar = useInvalidarLiquidacion();
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async ({ id, motivo }: { id: string; motivo: string }) => {
-      const r = await api.POST("/api/v1/equivalencias/{equivalencia_id}/no-liquidable", {
+  return useEscritura(
+    ({ id, motivo }: { id: string; motivo: string }) =>
+      api.POST("/api/v1/equivalencias/{equivalencia_id}/no-liquidable", {
         params: { path: { equivalencia_id: id } },
         body: { motivo },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
-    onSettled: invalidar,
-  });
+      }),
+    useInvalidarLiquidacion(),
+  );
 }
 
 /** `repartidorId: null` deja la equivalencia confirmada sin repartidor. */
 export function useReasignar() {
-  const invalidar = useInvalidarLiquidacion();
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async ({ id, repartidorId, motivo }: { id: string; repartidorId: string | null; motivo: string }) => {
-      const r = await api.POST("/api/v1/equivalencias/{equivalencia_id}/reasignar", {
+  return useEscritura(
+    ({ id, repartidorId, motivo }: { id: string; repartidorId: string | null; motivo: string }) =>
+      api.POST("/api/v1/equivalencias/{equivalencia_id}/reasignar", {
         params: { path: { equivalencia_id: id } },
         body: { repartidor_id: repartidorId, motivo },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
-    onSettled: invalidar,
-  });
+      }),
+    useInvalidarLiquidacion(),
+  );
 }
 
 /** Lista completa de repartidores (la API no pagina). */
 export function useRepartidores() {
   return useQuery({
     queryKey: claves.repartidores,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/repartidores");
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    queryFn: async () => datos(await api.GET("/api/v1/repartidores")),
   });
 }
 
-export type TipoDocumento = "CC" | "CE" | "PPT" | "PEP" | "PA" | "NIT";
-type RepartidorEntrada = {
-  nombre: string;
-  tipo_documento?: TipoDocumento | null;
-  numero_documento?: string | null;
-  activo: boolean;
-};
-type RepartidorCambios = Partial<Omit<RepartidorEntrada, "activo">> & { activo?: boolean };
+export type TipoDocumento = NonNullable<Esquemas["RepartidorIn"]["tipo_documento"]>;
+type RepartidorEntrada = Esquemas["RepartidorIn"];
 
 export function useCrearRepartidor() {
-  const invalidar = useInvalidarLiquidacion();
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async (datos: RepartidorEntrada) => {
-      const r = await api.POST("/api/v1/repartidores", { body: datos });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
-    onSettled: invalidar,
-  });
+  return useEscritura(
+    (entrada: RepartidorEntrada) => api.POST("/api/v1/repartidores", { body: entrada }),
+    useInvalidarLiquidacion(),
+  );
 }
 
 export function useEditarRepartidor() {
-  const invalidar = useInvalidarLiquidacion();
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async ({ id, cambios }: { id: string; cambios: RepartidorCambios }) => {
-      const r = await api.PATCH("/api/v1/repartidores/{repartidor_id}", {
-        params: { path: { repartidor_id: id } },
-        body: cambios,
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
-    onSettled: invalidar,
-  });
+  return useEscritura(
+    ({ id, cambios }: { id: string; cambios: Esquemas["RepartidorCambiosIn"] }) =>
+      api.PATCH("/api/v1/repartidores/{repartidor_id}", { params: { path: { repartidor_id: id } }, body: cambios }),
+    useInvalidarLiquidacion(),
+  );
 }
 
 export function useTarifas(repartidor: string | undefined) {
   return useQuery({
     queryKey: claves.tarifas(repartidor ?? ""),
     enabled: repartidor !== undefined,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/repartidores/{repartidor_id}/tarifas", {
-        params: { path: { repartidor_id: repartidor! } },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/repartidores/{repartidor_id}/tarifas", { params: { path: { repartidor_id: repartidor! } } }),
+      ),
   });
 }
 
@@ -434,57 +381,33 @@ export type TarifaNueva = {
 };
 
 export function useCrearTarifa(repartidor: string) {
-  const invalidar = useInvalidarLiquidacion();
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async (datos: TarifaNueva) => {
-      const r = await api.POST("/api/v1/repartidores/{repartidor_id}/tarifas", {
+  return useEscritura(
+    (tarifa: TarifaNueva) =>
+      api.POST("/api/v1/repartidores/{repartidor_id}/tarifas", {
         params: { path: { repartidor_id: repartidor } },
-        body: { ...datos, corregir: datos.motivo !== undefined },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
-    onSettled: invalidar,
-  });
+        body: { ...tarifa, corregir: tarifa.motivo !== undefined },
+      }),
+    useInvalidarLiquidacion(),
+  );
 }
 
 /** Corregir exige motivo y manda `corregir: true`; si afecta cargos ya generados, la API decide y responde. */
 export function useCorregirTarifa(repartidor: string) {
-  const invalidar = useInvalidarLiquidacion();
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async ({
-      id,
-      valor,
-      vigenteHasta,
-      motivo,
-    }: {
-      id: string;
-      valor?: string;
-      vigenteHasta?: string | null;
-      motivo: string;
-    }) => {
-      const r = await api.PATCH("/api/v1/repartidores/{repartidor_id}/tarifas/{tarifa_id}", {
+  return useEscritura(
+    ({ id, valor, vigenteHasta, motivo }: { id: string; valor?: string; vigenteHasta?: string | null; motivo: string }) =>
+      api.PATCH("/api/v1/repartidores/{repartidor_id}/tarifas/{tarifa_id}", {
         params: { path: { repartidor_id: repartidor, tarifa_id: id } },
         body: { valor, vigente_hasta: vigenteHasta, corregir: true, motivo },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
-    onSettled: invalidar,
-  });
+      }),
+    useInvalidarLiquidacion(),
+  );
 }
 
 /** Periodos de liquidación (globales) con su estado y, si están cerrados, quién y cuándo. */
 export function usePeriodos() {
   return useQuery({
     queryKey: claves.periodos,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/liquidacion/periodos");
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    queryFn: async () => datos(await api.GET("/api/v1/liquidacion/periodos")),
   });
 }
 
@@ -505,15 +428,15 @@ export function periodoPorDefecto(
   return elegido?.periodo;
 }
 
+/** La verificación y el reporte del cierre son costosos de calcular: no se piden de nuevo al volver a la pestaña (EF-6). */
+const SIN_RECARGA_AUTOMATICA = { staleTime: 45_000, refetchOnWindowFocus: false } as const;
+
 /** Verificación previa del cierre: la misma función que decide el 409 del POST (plan 05). */
 export function useVerificacionCierre(periodo: string) {
   return useQuery({
     queryKey: claves.verificacionCierre(periodo),
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/cierres/imile/{periodo}/verificacion", { params: { path: { periodo } } });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+    ...SIN_RECARGA_AUTOMATICA,
+    queryFn: async () => datos(await api.GET("/api/v1/cierres/imile/{periodo}/verificacion", { params: { path: { periodo } } })),
   });
 }
 
@@ -522,13 +445,10 @@ export function useReporteCierre(periodo: string, cuenta: string | undefined) {
   return useQuery({
     queryKey: claves.reporteCierre(periodo, cuenta ?? ""),
     enabled: cuenta !== undefined,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/cierres/imile/{periodo}", {
+    ...SIN_RECARGA_AUTOMATICA,
+    queryFn: async () => datos(await api.GET("/api/v1/cierres/imile/{periodo}", {
         params: { path: { periodo }, query: { cuenta_id: cuenta! } },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+      })),
   });
 }
 
@@ -544,31 +464,30 @@ export function pedirReporteCierreXlsx(periodo: string, cuenta: string) {
  * en el acto: un cierre nunca queda en cola para enviarse después (T-01.5-44).
  */
 export function useCerrarMes() {
-  const invalidar = useInvalidarLiquidacion();
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async (periodo: string) => {
-      const r = await api.POST("/api/v1/cierres/imile/{periodo}/cerrar", { params: { path: { periodo } } });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
-    onSettled: invalidar,
-  });
+  return useEscritura(
+    (periodo: string) => api.POST("/api/v1/cierres/imile/{periodo}/cerrar", { params: { path: { periodo } } }),
+    useInvalidarLiquidacion(),
+  );
 }
 
-/** Resumen por repartidor del periodo; se refresca cada 5 s mientras la API diga que faltan cargos por generar. */
+const SONDEO_INICIAL_MS = 5000;
+const SONDEO_MAXIMO_MS = 30_000;
+
+/**
+ * Resumen por repartidor del periodo; mientras la API diga que faltan cargos por generar se vuelve a pedir con espera
+ * creciente: 5 s, 7,5 s, 11 s… hasta 30 s (EF-7).
+ */
 export function useResumenLiquidacion(periodo: string | undefined, cuenta: string | undefined) {
   return useQuery({
     queryKey: claves.resumenLiquidacion(periodo ?? "", cuenta ?? ""),
     enabled: periodo !== undefined,
-    refetchInterval: (q) => (q.state.data?.por_repartidor.some((r) => r.entregas_por_generar > 0) ? 5000 : false),
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/liquidacion/periodos/{periodo}/resumen", {
+    refetchInterval: (q) =>
+      q.state.data?.por_repartidor.some((r) => r.entregas_por_generar > 0)
+        ? Math.min(SONDEO_MAXIMO_MS, SONDEO_INICIAL_MS * 1.5 ** Math.max(0, q.state.dataUpdateCount - 1))
+        : false,
+    queryFn: async () => datos(await api.GET("/api/v1/liquidacion/periodos/{periodo}/resumen", {
         params: { path: { periodo: periodo! }, query: { cuenta_id: cuenta } },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+      })),
   });
 }
 
@@ -583,16 +502,12 @@ export function useCargos(
     queryKey: claves.cargos(periodo ?? "", repartidor ?? "", cuenta ?? "", posicion),
     enabled: periodo !== undefined && repartidor !== undefined,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const r = await api.GET("/api/v1/liquidacion/periodos/{periodo}/cargos", {
+    queryFn: async () => datos(await api.GET("/api/v1/liquidacion/periodos/{periodo}/cargos", {
         params: {
           path: { periodo: periodo! },
           query: { repartidor_id: repartidor, cuenta_id: cuenta, posicion, limite: LIMITE_PAGINA },
         },
-      });
-      if (!r.data) throw errorDe(r.response, r.error);
-      return r.data;
-    },
+      })),
   });
 }
 

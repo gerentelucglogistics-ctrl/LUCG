@@ -1,3 +1,5 @@
+import type { components } from "@lucg/api-client";
+
 // Solo presentación (regla 5): traducen códigos que ya vienen de la API. Un código sin texto se muestra tal cual.
 /** Los 8 controles de calidad IMILE (códigos estables, regla 8; skill imile-conector). */
 export const TEXTO_CONTROL: Record<string, string> = {
@@ -11,9 +13,9 @@ export const TEXTO_CONTROL: Record<string, string> = {
   MUNICIPIO_DISTINTO: "Municipio distinto",
 };
 
-/** Las marcas transversales («Entrega urgente», «PQR») ya vienen como texto; las de control, como código. */
-export function textoMarca(marca: string): string {
-  return TEXTO_CONTROL[marca] ?? marca;
+/** Control de calidad o marca de un envío: las marcas transversales («Entrega urgente», «PQR») ya vienen como texto. */
+export function textoControl(control: string): string {
+  return TEXTO_CONTROL[control] ?? control;
 }
 
 // Nombres de los tipos de evento (docs/dominio/transiciones.md); los términos son los del glosario.
@@ -57,7 +59,7 @@ export function textoEvento(tipo: string): string {
 }
 
 // Motivos de fila del reporte de importación: la API manda texto sin valores de celdas; solo se traducen los códigos.
-export const TEXTO_MOTIVO_FILA: Record<string, string> = {
+const TEXTO_MOTIVO_FILA: Record<string, string> = {
   ERROR_INESPERADO: "Error inesperado al procesar la fila",
 };
 
@@ -94,10 +96,6 @@ export function textoEstadoImportacion(estado: string): string {
   return TEXTO_ESTADO_IMPORTACION[estado] ?? estado;
 }
 
-export function textoControl(control: string): string {
-  return TEXTO_CONTROL[control] ?? control;
-}
-
 /** Mismo mínimo que el motivo de `DialogoConfirmacion` (la API acepta 1..500; la consola pide más para dejar rastro). */
 export const MIN_MOTIVO = 10;
 
@@ -121,18 +119,10 @@ export const TEXTO_ESTADO_EQUIVALENCIA: Record<string, string> = {
   NO_LIQUIDABLE: "No liquidables",
 };
 
-export type CodigoVerificacion =
-  | "IMPORTACIONES_EN_CURSO"
-  | "DAS_PENDIENTES"
-  | "MES_NO_TERMINADO"
-  | "PERIODO_ANTERIOR_ABIERTO"
-  | "ENTREGAS_SIN_TARIFA"
-  | "REPARTIDORES_SIN_DOCUMENTO"
-  | "MULTA_POR_CONFIRMAR"
-  | "ENTREGAS_SIN_DA";
+type CodigoVerificacion = components["schemas"]["ItemVerificacionOut"]["codigo"];
 
 /** Texto de cada ítem de la verificación previa del cierre (ocho códigos estables, plan 05): `[cumplido, pendiente]`. */
-export const TEXTO_VERIFICACION: Record<CodigoVerificacion, { cumplido: string; pendiente: (conteo: number) => string }> = {
+const TEXTO_VERIFICACION: Record<CodigoVerificacion, { cumplido: string; pendiente: (conteo: number) => string }> = {
   IMPORTACIONES_EN_CURSO: {
     cumplido: "No hay importaciones en curso.",
     pendiente: (n) => (n === 1 ? "Hay 1 importación en curso o atascada." : `Hay ${n} importaciones en curso o atascadas.`),
@@ -174,7 +164,7 @@ export function textoVerificacion(codigo: string, cumplido: boolean, conteo: num
   return cumplido ? t.cumplido : t.pendiente(conteo);
 }
 
-export const TEXTO_CLASE_REPARTIDOR: Record<string, string> = {
+const TEXTO_CLASE_REPARTIDOR: Record<string, string> = {
   LIQUIDABLE: "Liquidable",
   NO_LIQUIDABLE: "No liquidable",
   PENDIENTE: "Pendiente",
@@ -184,7 +174,7 @@ export function textoClaseRepartidor(clase: string): string {
   return TEXTO_CLASE_REPARTIDOR[clase] ?? clase;
 }
 
-export const TEXTO_CONCEPTO_CARGO: Record<string, string> = {
+const TEXTO_CONCEPTO_CARGO: Record<string, string> = {
   PAGO_ENTREGA: "Pago por entrega",
 };
 

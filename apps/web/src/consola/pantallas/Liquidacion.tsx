@@ -1,91 +1,41 @@
+import { Aviso, Boton, EstadoLista, Selector, Tabla, TarjetaIndicador, type ColumnaTabla } from "@lucg/ui";
+import { useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { AvisoCerrado, EstadoConsulta, InsigniaSinDocumento, ListaPaginada, RedirigirAPeriodo } from "../lib/componentes";
 import {
-  Aviso,
-  Boton,
-  EstadoLista,
-  Paginador,
-  Selector,
-  Tabla,
-  TarjetaIndicador,
-  type ColumnaTabla,
-} from "@lucg/ui";
-import { useState, type ReactNode } from "react";
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import {
-  LIMITE_PAGINA,
   pedirExportableCsv,
   pedirExportableXlsx,
-  periodoPorDefecto,
   useCargos,
-  useMunicipios,
+  useNombreMunicipio,
   usePeriodos,
   useResumenLiquidacion,
 } from "../lib/consultas";
 import { descargar } from "../lib/descargar";
 import { textoConceptoCargo } from "../lib/etiquetas";
 import { fechaHora, mesTexto, pesos } from "../lib/formato";
+import { ENLACE, SIN_DESCARGA } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
-
-const SIN_CONEXION = "Sin conexión. Los datos pueden estar desactualizados. Reintentaremos al volver la conexión.";
-const SIN_DESCARGA = "La descarga no está disponible sin conexión.";
-const ENLACE =
-  "font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
+import { useParamsUrl } from "../lib/useParamsUrl";
 
 type Resumen = NonNullable<ReturnType<typeof useResumenLiquidacion>["data"]>;
 type FilaRepartidor = Resumen["por_repartidor"][number];
 type Cargo = NonNullable<ReturnType<typeof useCargos>["data"]>["items"][number];
 
-function SinPeriodos() {
-  return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold text-navy-900">Liquidación</h1>
-      <EstadoLista
-        estado="vacio"
-        titulo="Aún no hay periodos de liquidación"
-        instruccion="Aún no hay periodos de liquidación. Se crean al importar entregas."
-      />
-    </div>
-  );
-}
-
 /** `/consola/liquidacion` sin periodo: el ABIERTO más reciente o, si no queda ninguno, el más reciente (solo lectura). */
 function LiquidacionSinPeriodo() {
-  const enLinea = useEnLinea();
-  const { search } = useLocation();
-  const periodos = usePeriodos();
-  const d = periodos.data;
-  if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-  if (periodos.isError) {
-    return (
-      <EstadoLista
-        estado="error"
-        mensaje="No pudimos cargar los periodos. Revisa la conexión y toca «Reintentar»."
-        alReintentar={() => void periodos.refetch()}
-      />
-    );
-  }
-  if (!d) return <EstadoLista estado="cargando" forma="tabla" />;
-  const destino = periodoPorDefecto(d, "abierto-mas-reciente");
-  if (destino === undefined) return <SinPeriodos />;
-  return <Navigate replace to={`/consola/liquidacion/${destino}${search}`} />;
+  return <RedirigirAPeriodo titulo="Liquidación" abierto="abierto-mas-reciente" destino="/consola/liquidacion" />;
 }
 
 function DetalleCargos({ periodo, repartidor, nombre, cuentaId }: { periodo: string; repartidor: string; nombre: string; cuentaId: string | undefined }) {
-  const enLinea = useEnLinea();
   const [posicion, setPosicion] = useState(0);
   const consulta = useCargos(periodo, repartidor, cuentaId, posicion);
-  const municipios = useMunicipios();
-  const nombres = new Map((municipios.data ?? []).map((m) => [m.codigo, m.nombre]));
-  const d = consulta.data;
+  const municipio = useNombreMunicipio();
 
   const columnas: ColumnaTabla<Cargo>[] = [
     { clave: "fecha", titulo: "Fecha de entrega", celda: (c) => c.fecha_entrega },
     { clave: "concepto", titulo: "Concepto", celda: (c) => textoConceptoCargo(c.concepto) },
-    {
-      clave: "municipio",
-      titulo: "Municipio",
-      celda: (c) => (c.municipio_codigo === null ? "—" : (nombres.get(c.municipio_codigo) ?? c.municipio_codigo)),
-    },
+    { clave: "municipio", titulo: "Municipio", celda: (c) => municipio(c.municipio_codigo) },
     { clave: "cantidad", titulo: "Cantidad", numerica: true, celda: (c) => String(c.cantidad) },
     { clave: "unitario", titulo: "Valor unitario", numerica: true, celda: (c) => pesos(c.valor_unitario) },
     { clave: "valor", titulo: "Valor", numerica: true, celda: (c) => pesos(c.valor) },
@@ -99,37 +49,21 @@ function DetalleCargos({ periodo, repartidor, nombre, cuentaId }: { periodo: str
     },
   ];
 
-  let cuerpo: ReactNode;
-  if (!enLinea && !d) cuerpo = <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-  else if (consulta.isError) {
-    cuerpo = (
-      <EstadoLista
-        estado="error"
-        mensaje="No pudimos cargar los cargos. Revisa la conexión y toca «Reintentar»."
-        alReintentar={() => void consulta.refetch()}
-      />
-    );
-  } else if (!d) cuerpo = <EstadoLista estado="cargando" forma="tabla" />;
-  else if (d.items.length === 0) {
-    cuerpo = (
-      <EstadoLista
-        estado="vacio"
-        titulo="Este repartidor aún no tiene cargos en el periodo"
-        instruccion="Los cargos se generan después de importar sus entregas y de que tengan tarifa."
-      />
-    );
-  } else {
-    cuerpo = (
-      <div className="flex flex-col gap-4">
-        <Tabla etiqueta={`Cargos de ${nombre}`} columnas={columnas} filas={d.items} claveFila={(c) => c.id} />
-        <Paginador total={d.total} posicion={d.posicion} limite={d.limite || LIMITE_PAGINA} alCambiar={setPosicion} />
-      </div>
-    );
-  }
   return (
     <section className="flex flex-col gap-3" aria-label={`Detalle de ${nombre}`}>
       <h2 className="text-xl font-bold text-navy-900">Detalle de {nombre}</h2>
-      {cuerpo}
+      <ListaPaginada
+        consulta={consulta}
+        etiqueta={`Cargos de ${nombre}`}
+        queCargar="los cargos"
+        columnas={columnas}
+        claveFila={(c) => c.id}
+        alPaginar={setPosicion}
+        vacio={{
+          titulo: "Este repartidor aún no tiene cargos en el periodo",
+          instruccion: "Los cargos se generan después de importar sus entregas y de que tengan tarifa.",
+        }}
+      />
     </section>
   );
 }
@@ -138,7 +72,7 @@ function LiquidacionPeriodo({ periodo }: { periodo: string }) {
   const enLinea = useEnLinea();
   const navegar = useNavigate();
   const { search } = useLocation();
-  const [params, setParams] = useSearchParams();
+  const { params, poner } = useParamsUrl();
   const { cuentaId } = useCuenta();
   const periodos = usePeriodos();
   const consulta = useResumenLiquidacion(periodo, cuentaId);
@@ -151,12 +85,7 @@ function LiquidacionPeriodo({ periodo }: { periodo: string }) {
   const huella = d?.huella ?? delPeriodo?.huella ?? null;
   const generando = d?.por_repartidor.some((r) => r.entregas_por_generar > 0) === true;
 
-  function elegir(id: string | null) {
-    const siguiente = new URLSearchParams(params);
-    if (id === null) siguiente.delete("repartidor");
-    else siguiente.set("repartidor", id);
-    setParams(siguiente, { replace: true });
-  }
+  const elegir = (id: string | null) => poner({ repartidor: id });
 
   function irA(nuevo: string) {
     const siguiente = new URLSearchParams(params);
@@ -189,11 +118,7 @@ function LiquidacionPeriodo({ periodo }: { periodo: string }) {
           >
             {f.nombre}
           </button>
-          {f.sin_documento ? (
-            <span className="inline-flex h-6 items-center rounded-full bg-estado-alerta-fondo px-2 text-sm font-bold text-ink">
-              sin documento
-            </span>
-          ) : null}
+          {f.sin_documento ? <InsigniaSinDocumento /> : null}
         </span>
       ),
     },
@@ -204,18 +129,15 @@ function LiquidacionPeriodo({ periodo }: { periodo: string }) {
     { clave: "valor", titulo: "Valor bruto", numerica: true, celda: (f) => pesos(f.valor_bruto) },
   ];
 
-  function cuerpo(): ReactNode {
-    if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-    if (consulta.isError) {
-      return (
-        <EstadoLista
-          estado="error"
-          mensaje="No pudimos cargar la liquidación. Revisa la conexión y toca «Reintentar»."
-          alReintentar={() => void consulta.refetch()}
-        />
-      );
-    }
-    if (!d) return <EstadoLista estado="cargando" forma="tabla" />;
+  function cuerpo() {
+    return (
+      <EstadoConsulta consulta={consulta} queCargar="la liquidación">
+        {(d) => detalle(d)}
+      </EstadoConsulta>
+    );
+  }
+
+  function detalle(d: Resumen) {
     const sinEntregas =
       d.por_repartidor.length === 0 && d.no_liquidables.entregas === 0 && d.pendientes.entregas === 0 && d.no_entregados.entregas === 0;
     if (sinEntregas) {
@@ -288,16 +210,11 @@ function LiquidacionPeriodo({ periodo }: { periodo: string }) {
         cierre pueden diferir.
       </Aviso>
       {cerrado ? (
-        <Aviso tipo="ok">
+        <AvisoCerrado huella={huella}>
           <span className="block">
             Cerrado{cerradoEn ? ` el ${fechaHora(cerradoEn)}` : ""}. La liquidación de este periodo no cambia.
           </span>
-          {huella ? (
-            <span className="block">
-              Huella: <code className="break-all">{huella}</code>
-            </span>
-          ) : null}
-        </Aviso>
+        </AvisoCerrado>
       ) : (
         <Aviso tipo="info">Borrador: el periodo sigue abierto y las cifras pueden cambiar.</Aviso>
       )}

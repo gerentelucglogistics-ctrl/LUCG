@@ -202,6 +202,16 @@ describe("Liquidación de un periodo", () => {
       await vi.advanceTimersByTimeAsync(5100);
     });
     expect(pedidos()).toBeGreaterThan(antes);
+    // La espera crece (5 s, 7,5 s…): 5 s después de la segunda lectura todavía no hay una tercera.
+    const segunda = pedidos();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5100);
+    });
+    expect(pedidos()).toBe(segunda);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(pedidos()).toBeGreaterThan(segunda);
   });
 
   it("descarga el exportable .xlsx y .csv con -borrador y se deshabilita sin conexión", async () => {

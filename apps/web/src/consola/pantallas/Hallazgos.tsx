@@ -1,21 +1,17 @@
 import { Aviso, Boton, Campo, EstadoLista, Paginador, Selector, Tabla, TarjetaIndicador, type ColumnaTabla } from "@lucg/ui";
 import { useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
+import { EstadoConsulta } from "../lib/componentes";
 import { LIMITE_PAGINA, useHallazgos, type ControlCalidad } from "../lib/consultas";
 import { TEXTO_CONTROL, textoControl } from "../lib/etiquetas";
 import { fechaHora } from "../lib/formato";
+import { ENLACE, TODOS } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
-import { useEnLinea } from "../lib/useEnLinea";
-
-const SIN_CONEXION = "Sin conexión. Los datos pueden estar desactualizados. Reintentaremos al volver la conexión.";
-const TODOS = "todos";
+import { useParamsUrl } from "../lib/useParamsUrl";
 const CONTROLES = Object.keys(TEXTO_CONTROL) as ControlCalidad[];
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 type Hallazgo = NonNullable<ReturnType<typeof useHallazgos>["data"]>["items"][number];
-
-const ENLACE =
-  "font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
 
 /** Valores medidos y umbral del hallazgo, tal como los entrega la API (solo escalares). */
 function textoDetalle(detalle: Hallazgo["detalle"]): string {
@@ -27,28 +23,16 @@ function textoDetalle(detalle: Hallazgo["detalle"]): string {
 
 /** Hallazgos de calidad IMILE (D-01.4): solo lectura; la revisión llega en la fase 3.5 (D-02). */
 export default function Hallazgos() {
-  const enLinea = useEnLinea();
-  const [params, setParams] = useSearchParams();
+  const { params, poner, posicion, conCuenta } = useParamsUrl();
   const { cuentaId } = useCuenta();
   // Un valor desconocido de la URL no llega a la API.
   const control = CONTROLES.find((c) => c === params.get("control"));
   const dia = FECHA_ISO.test(params.get("dia") ?? "") ? (params.get("dia") ?? undefined) : undefined;
   const da = params.get("da")?.trim() || undefined;
-  const posicion = Math.max(0, Number.parseInt(params.get("posicion") ?? "0", 10) || 0);
   const consulta = useHallazgos(cuentaId, { control, dia, da, posicion });
-  const d = consulta.data;
   const [borrador, setBorrador] = useState({ dia: dia ?? "", da: da ?? "" });
   const hayFiltros = control !== undefined || dia !== undefined || da !== undefined;
-  const cuentaUrl = params.get("cuenta");
 
-  function poner(cambios: Record<string, string | null>) {
-    const siguiente = new URLSearchParams(params);
-    for (const [clave, valor] of Object.entries(cambios)) {
-      if (valor === null || valor === "") siguiente.delete(clave);
-      else siguiente.set(clave, valor);
-    }
-    setParams(siguiente, { replace: true });
-  }
   function filtrar(e: FormEvent) {
     e.preventDefault();
     poner({ dia: borrador.dia, da: borrador.da.trim(), posicion: null });
@@ -66,7 +50,7 @@ export default function Hallazgos() {
       titulo: "Guía IMILE",
       celda: (h) =>
         h.guia ? (
-          <Link to={`/consola/envios/${h.envio_id}${cuentaUrl ? `?cuenta=${cuentaUrl}` : ""}`} className={ENLACE}>
+          <Link to={`/consola/envios/${h.envio_id}${conCuenta}`} className={ENLACE}>
             {h.guia}
           </Link>
         ) : (
@@ -78,54 +62,47 @@ export default function Hallazgos() {
   ];
 
   function contenido() {
-    if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-    if (consulta.isError) {
-      return (
-        <EstadoLista
-          estado="error"
-          mensaje="No pudimos cargar los hallazgos. Revisa la conexión y toca «Reintentar»."
-          alReintentar={() => void consulta.refetch()}
-        />
-      );
-    }
-    if (!d) return <EstadoLista estado="cargando" forma="tabla" />;
     return (
-      <div className="flex flex-col gap-4">
-        {d.calculado_hasta ? (
-          <Aviso tipo="info">Calculado hasta: {fechaHora(d.calculado_hasta)} (hora de Bogotá)</Aviso>
-        ) : (
-          <Aviso tipo="alerta">Aún no se han calculado los controles de esta cuenta.</Aviso>
-        )}
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          {CONTROLES.map((c) => (
-            <div key={c} data-testid={`conteo-${c}`} className="contents">
-              <TarjetaIndicador
-                etiqueta={textoControl(c)}
-                cifra={String(d.conteos_por_control[c] ?? 0)}
-                detalle={control === c ? "Filtro activo" : undefined}
-                alActivar={() => poner({ control: c, posicion: null })}
-              />
+      <EstadoConsulta consulta={consulta} queCargar="los hallazgos">
+        {(d) => (
+          <div className="flex flex-col gap-4">
+            {d.calculado_hasta ? (
+              <Aviso tipo="info">Calculado hasta: {fechaHora(d.calculado_hasta)} (hora de Bogotá)</Aviso>
+            ) : (
+              <Aviso tipo="alerta">Aún no se han calculado los controles de esta cuenta.</Aviso>
+            )}
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              {CONTROLES.map((c) => (
+                <div key={c} data-testid={`conteo-${c}`} className="contents">
+                  <TarjetaIndicador
+                    etiqueta={textoControl(c)}
+                    cifra={String(d.conteos_por_control[c] ?? 0)}
+                    detalle={control === c ? "Filtro activo" : undefined}
+                    alActivar={() => poner({ control: c, posicion: null })}
+                  />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        {d.items.length === 0 ? (
-          <EstadoLista
-            estado="vacio"
-            titulo="No hay hallazgos para estos filtros"
-            instruccion="Cambia el control, el día o el DA, o limpia los filtros."
-          />
-        ) : (
-          <>
-            <Tabla etiqueta="Hallazgos de calidad" columnas={columnas} filas={d.items} claveFila={(h) => String(h.id)} />
-            <Paginador
-              total={d.total}
-              posicion={d.posicion}
-              limite={d.limite || LIMITE_PAGINA}
-              alCambiar={(p) => poner({ posicion: String(p) })}
-            />
-          </>
+            {d.items.length === 0 ? (
+              <EstadoLista
+                estado="vacio"
+                titulo="No hay hallazgos para estos filtros"
+                instruccion="Cambia el control, el día o el DA, o limpia los filtros."
+              />
+            ) : (
+              <>
+                <Tabla etiqueta="Hallazgos de calidad" columnas={columnas} filas={d.items} claveFila={(h) => String(h.id)} />
+                <Paginador
+                  total={d.total}
+                  posicion={d.posicion}
+                  limite={d.limite || LIMITE_PAGINA}
+                  alCambiar={(p) => poner({ posicion: String(p) })}
+                />
+              </>
+            )}
+          </div>
         )}
-      </div>
+      </EstadoConsulta>
     );
   }
 

@@ -4,82 +4,51 @@ import {
   EstadoLista,
   InsigniaEstado,
   InsigniaMarca,
-  Paginador,
   Pestanas,
   Selector,
-  Tabla,
   TarjetaIndicador,
   type ColumnaTabla,
 } from "@lucg/ui";
-import { useState, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ListaPaginada } from "../lib/componentes";
 import {
   pedirVencimientosXlsx,
-  useMunicipios,
+  useNombreMunicipio,
   usePendientes,
   useResumen,
   useVencimientos,
-  LIMITE_PAGINA,
   type RangoPendiente,
   type TipoVencimiento,
 } from "../lib/consultas";
 import { descargar } from "../lib/descargar";
-import { ErrorApi } from "../lib/errores";
-import { textoMarca } from "../lib/etiquetas";
-import { fechaHora, pesos } from "../lib/formato";
+import { textoControl } from "../lib/etiquetas";
+import { fechaHora, textoMulta } from "../lib/formato";
+import { ENLACE, SIN_CONEXION, SIN_DESCARGA, TODOS, textoFallo } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
-
-const SIN_CONEXION = "Sin conexión. Los datos pueden estar desactualizados. Reintentaremos al volver la conexión.";
-const POR_CONFIRMAR = "por confirmar: gerencia";
-const SIN_DESCARGA = "La descarga no está disponible sin conexión.";
+import { useParamsUrl } from "../lib/useParamsUrl";
 
 type Pantalla = "pendientes" | "vencidos" | "tarde";
 const PANTALLAS: Pantalla[] = ["pendientes", "vencidos", "tarde"];
 const RANGOS: RangoPendiente[] = ["0", "1", "2", "3-5", "6+"];
-const TIPO_DE: Record<Exclude<Pantalla, "pendientes">, TipoVencimiento> = { vencidos: "VENCIDO", tarde: "TARDE" };
-const TODOS = "todos";
-
-const ENLACE =
-  "font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
 
 type Pendiente = NonNullable<ReturnType<typeof usePendientes>["data"]>["items"][number];
 type Vencimiento = NonNullable<ReturnType<typeof useVencimientos>["data"]>["items"][number];
 
 /** Parámetros de la URL: los filtros viven aquí y viajan como query a la API (regla 5). */
 function useFiltros() {
-  const [params, setParams] = useSearchParams();
+  const { params, poner, posicion } = useParamsUrl();
   const pantalla = PANTALLAS.find((p) => p === params.get("tab")) ?? "pendientes";
   // T-00.3-54: un valor desconocido de la URL no llega a la API.
   const rango = RANGOS.find((r) => r === params.get("rango"));
   const vencido = params.get("vencido") === "si" ? true : params.get("vencido") === "no" ? false : undefined;
-  const posicion = Math.max(0, Number.parseInt(params.get("posicion") ?? "0", 10) || 0);
-
-  function poner(cambios: Record<string, string | null>) {
-    const siguiente = new URLSearchParams(params);
-    for (const [clave, valor] of Object.entries(cambios)) {
-      if (valor === null) siguiente.delete(clave);
-      else siguiente.set(clave, valor);
-    }
-    setParams(siguiente, { replace: true });
-  }
   return { pantalla, rango, vencido, posicion, poner };
 }
 
 function useEnlaceEnvio() {
-  const [params] = useSearchParams();
-  const cuenta = params.get("cuenta");
-  return (id: string) => `/consola/envios/${id}${cuenta ? `?cuenta=${cuenta}` : ""}`;
-}
-
-function textoMulta(estado: "CALCULADA" | "POR_CONFIRMAR", monto: string | null) {
-  return estado === "CALCULADA" && monto !== null ? pesos(monto) : POR_CONFIRMAR;
-}
-
-function useNombreMunicipio() {
-  const municipios = useMunicipios();
-  const nombres = new Map((municipios.data ?? []).map((m) => [m.codigo, m.nombre]));
-  return (codigo: string | null) => (codigo === null ? "—" : (nombres.get(codigo) ?? codigo));
+  const { conCuenta } = useParamsUrl();
+  return (id: string) => `/consola/envios/${id}${conCuenta}`;
 }
 
 function Marcas({ marcas }: { marcas: string[] }) {
@@ -87,49 +56,9 @@ function Marcas({ marcas }: { marcas: string[] }) {
   return (
     <span className="flex flex-wrap gap-1">
       {marcas.map((m) => (
-        <InsigniaMarca key={m} texto={textoMarca(m)} />
+        <InsigniaMarca key={m} texto={textoControl(m)} />
       ))}
     </span>
-  );
-}
-
-function ListaPaginada<T>({
-  consulta,
-  enLinea,
-  vacio,
-  filas,
-  columnas,
-  claveFila,
-  etiqueta,
-  alPaginar,
-}: {
-  consulta: { isError: boolean; refetch: () => unknown; data?: { total: number; posicion: number; limite: number } };
-  enLinea: boolean;
-  vacio: { titulo: string; instruccion: string; accion?: ReactNode };
-  filas: T[] | undefined;
-  columnas: ColumnaTabla<T>[];
-  claveFila: (f: T) => string;
-  etiqueta: string;
-  alPaginar: (posicion: number) => void;
-}) {
-  const d = consulta.data;
-  if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-  if (consulta.isError) {
-    return (
-      <EstadoLista
-        estado="error"
-        mensaje={`No pudimos cargar ${etiqueta.toLowerCase()}. Revisa la conexión y toca «Reintentar».`}
-        alReintentar={() => void consulta.refetch()}
-      />
-    );
-  }
-  if (!d || !filas) return <EstadoLista estado="cargando" forma="tabla" />;
-  if (filas.length === 0) return <EstadoLista estado="vacio" titulo={vacio.titulo} instruccion={vacio.instruccion} accion={vacio.accion} />;
-  return (
-    <div className="flex flex-col gap-4">
-      <Tabla etiqueta={etiqueta} columnas={columnas} filas={filas} claveFila={claveFila} />
-      <Paginador total={d.total} posicion={d.posicion} limite={d.limite || LIMITE_PAGINA} alCambiar={alPaginar} />
-    </div>
   );
 }
 
@@ -141,7 +70,6 @@ function VistaPendientes({
   porRango: Record<string, number>;
 }) {
   const { rango, vencido, posicion, poner } = useFiltros();
-  const enLinea = useEnLinea();
   const consulta = usePendientes(cuentaId, { rango, vencido, posicion });
   const enlace = useEnlaceEnvio();
   const municipio = useNombreMunicipio();
@@ -216,8 +144,6 @@ function VistaPendientes({
       </div>
       <ListaPaginada
         consulta={consulta}
-        enLinea={enLinea}
-        filas={consulta.data?.items}
         columnas={columnas}
         claveFila={(e) => e.envio_id}
         etiqueta="Pendientes de IMILE"
@@ -252,7 +178,7 @@ function VistaVencimientos({ cuentaId, tipo }: { cuentaId: string | undefined; t
     try {
       await descargar(pedirVencimientosXlsx(cuentaId, tipo), "vencimientos.xlsx");
     } catch (e) {
-      setFalloDescarga(e instanceof ErrorApi && e.detalle ? e.detalle : "No pudimos descargar el archivo. Inténtalo de nuevo.");
+      setFalloDescarga(textoFallo(e, "No pudimos descargar el archivo. Inténtalo de nuevo."));
     } finally {
       setOcupado(false);
     }
@@ -300,8 +226,6 @@ function VistaVencimientos({ cuentaId, tipo }: { cuentaId: string | undefined; t
       {falloDescarga ? <Aviso tipo="error">{falloDescarga}</Aviso> : null}
       <ListaPaginada
         consulta={consulta}
-        enLinea={enLinea}
-        filas={consulta.data?.items}
         columnas={columnas}
         claveFila={(e) => e.envio_id}
         etiqueta={tipo === "VENCIDO" ? "Envíos vencidos" : "Entregados tarde"}
@@ -366,7 +290,7 @@ export default function Tablero() {
       );
     }
 
-    const multa = r.multa.estado === "CALCULADA" && r.multa.total !== null ? pesos(r.multa.total) : (r.multa.leyenda ?? POR_CONFIRMAR);
+    const multa = textoMulta(r.multa.estado, r.multa.total, r.multa.leyenda);
     return (
       <>
         {r.ultima_entrega_importada ? (
@@ -396,8 +320,8 @@ export default function Tablero() {
           alCambiar={(v) => poner({ tab: v, rango: null, vencido: null, posicion: null })}
           pestanas={[
             { valor: "pendientes", titulo: "Pendientes", contenido: <VistaPendientes cuentaId={cuentaId} porRango={r.pendientes_por_rango} /> },
-            { valor: "vencidos", titulo: "Vencidos", contenido: <VistaVencimientos cuentaId={cuentaId} tipo={TIPO_DE.vencidos} /> },
-            { valor: "tarde", titulo: "Entregados tarde", contenido: <VistaVencimientos cuentaId={cuentaId} tipo={TIPO_DE.tarde} /> },
+            { valor: "vencidos", titulo: "Vencidos", contenido: <VistaVencimientos cuentaId={cuentaId} tipo="VENCIDO" /> },
+            { valor: "tarde", titulo: "Entregados tarde", contenido: <VistaVencimientos cuentaId={cuentaId} tipo="TARDE" /> },
           ]}
         />
       </>

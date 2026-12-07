@@ -38,3 +38,11 @@ export function errorDe(respuesta: Response | undefined, error: unknown): ErrorA
       : undefined;
   return new ErrorApi(respuesta?.status ?? 0, title, detalle, extra);
 }
+
+type Respuesta<T> = { data?: T; error?: unknown; response: Response };
+
+/** Los datos de una respuesta de openapi-fetch (no lanza en 4xx/5xx): sin datos lanza `ErrorApi` con lo que dijo la API. */
+export function datos<T>(r: Respuesta<T>): T {
+  if (!r.data) throw errorDe(r.response, r.error);
+  return r.data;
+}

@@ -1,0 +1,141 @@
+import { Aviso, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
+import type { ReactNode } from "react";
+import { Navigate, useLocation } from "react-router-dom";
+import { LIMITE_PAGINA, periodoPorDefecto, usePeriodos } from "./consultas";
+import { SIN_CONEXION } from "./textos";
+import { useEnLinea } from "./useEnLinea";
+
+type ConsultaMinima<T> = { data?: T; isError: boolean; refetch: () => unknown };
+
+/**
+ * Los tres estados de una consulta antes de tener datos: sin conexión (se evalúa primero: una consulta pausada queda
+ * pendiente y mostraría el esqueleto), error con «Reintentar» y cargando. Con datos llama a `children`.
+ * `queCargar` completa «No pudimos cargar …» (p. ej. «las importaciones»).
+ */
+export function EstadoConsulta<T>({
+  consulta,
+  queCargar,
+  forma = "tabla",
+  children,
+}: {
+  consulta: ConsultaMinima<T>;
+  queCargar: string;
+  forma?: "tabla" | "tarjetas";
+  children: (datos: T) => ReactNode;
+}) {
+  const enLinea = useEnLinea();
+  const d = consulta.data;
+  if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
+  if (consulta.isError) {
+    return (
+      <EstadoLista
+        estado="error"
+        mensaje={`No pudimos cargar ${queCargar}. Revisa la conexión y toca «Reintentar».`}
+        alReintentar={() => void consulta.refetch()}
+      />
+    );
+  }
+  if (!d) return <EstadoLista estado="cargando" forma={forma} />;
+  return <>{children(d)}</>;
+}
+
+type Pagina<T> = { items: T[]; total: number; posicion: number; limite: number };
+
+/** Lista paginada por la API: estados de la consulta, vacío con instrucción, tabla y paginador. */
+export function ListaPaginada<T>({
+  consulta,
+  etiqueta,
+  queCargar = etiqueta.toLowerCase(),
+  vacio,
+  columnas,
+  claveFila,
+  alPaginar,
+  alActivarFila,
+  encima,
+}: {
+  consulta: ConsultaMinima<Pagina<T>>;
+  etiqueta: string;
+  queCargar?: string;
+  vacio: { titulo: string; instruccion: string; accion?: ReactNode };
+  columnas: ColumnaTabla<T>[];
+  claveFila: (fila: T) => string;
+  alPaginar: (posicion: number) => void;
+  alActivarFila?: (fila: T) => void;
+  /** Aviso sobre la tabla, solo cuando hay filas. */
+  encima?: (d: Pagina<T>) => ReactNode;
+}) {
+  return (
+    <EstadoConsulta consulta={consulta} queCargar={queCargar}>
+      {(d) =>
+        d.items.length === 0 ? (
+          <EstadoLista estado="vacio" titulo={vacio.titulo} instruccion={vacio.instruccion} accion={vacio.accion} />
+        ) : (
+          <div className="flex flex-col gap-4">
+            {encima?.(d)}
+            <Tabla etiqueta={etiqueta} columnas={columnas} filas={d.items} claveFila={claveFila} alActivarFila={alActivarFila} />
+            <Paginador total={d.total} posicion={d.posicion} limite={d.limite || LIMITE_PAGINA} alCambiar={alPaginar} />
+          </div>
+        )
+      }
+    </EstadoConsulta>
+  );
+}
+
+/**
+ * Pantalla sin periodo en la URL: lleva al periodo que toca según los estados de la API y conserva `?cuenta=`. Sin periodos
+ * muestra el vacío con instrucción y no redirige.
+ */
+export function RedirigirAPeriodo({
+  titulo,
+  abierto,
+  destino,
+}: {
+  titulo: string;
+  abierto: "abierto-mas-reciente" | "abierto-mas-antiguo";
+  /** Ruta de la pantalla con periodo, sin barra final: `/consola/liquidacion`. */
+  destino: string;
+}) {
+  const { search } = useLocation();
+  const periodos = usePeriodos();
+  return (
+    <EstadoConsulta consulta={periodos} queCargar="los periodos">
+      {(d) => {
+        const periodo = periodoPorDefecto(d, abierto);
+        if (periodo !== undefined) return <Navigate replace to={`${destino}/${periodo}${search}`} />;
+        return (
+          <div className="flex flex-col gap-4">
+            <h1 className="text-2xl font-bold text-navy-900">{titulo}</h1>
+            <EstadoLista
+              estado="vacio"
+              titulo="Aún no hay periodos de liquidación"
+              instruccion="Aún no hay periodos de liquidación. Se crean al importar entregas."
+            />
+          </div>
+        );
+      }}
+    </EstadoConsulta>
+  );
+}
+
+/** Aviso de un periodo cerrado: lo que diga `children` y, si la API la dio, la huella del cierre. */
+export function AvisoCerrado({ huella, children }: { huella: string | null; children: ReactNode }) {
+  return (
+    <Aviso tipo="ok">
+      {children}
+      {huella ? (
+        <span className="block">
+          Huella: <code className="break-all">{huella}</code>
+        </span>
+      ) : null}
+    </Aviso>
+  );
+}
+
+/** Insignia de un repartidor sin documento (docs/legal/pago-repartidores.md): no se le puede pagar hasta tenerlo. */
+export function InsigniaSinDocumento() {
+  return (
+    <span className="inline-flex h-6 items-center rounded-full bg-estado-alerta-fondo px-2 text-sm font-bold text-ink">
+      sin documento
+    </span>
+  );
+}

@@ -1,5 +1,5 @@
 import createClient from "openapi-fetch";
-import type { paths } from "./schema";
+import type { components, paths } from "./schema";
 
 /** Cliente tipado. `getToken` devuelve el access token de Supabase Auth del usuario. */
 export function crearCliente(baseUrl: string, getToken: () => Promise<string | null>) {
@@ -13,4 +13,4 @@ export function crearCliente(baseUrl: string, getToken: () => Promise<string | n
   });
   return client;
 }
-export type { paths };
+export type { components, paths };

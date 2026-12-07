@@ -1,8 +1,7 @@
-import { Aviso, AreaTexto, Boton, Dialogo, DialogoConfirmacion, EstadoLista, Paginador, Pestanas, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, AreaTexto, Boton, Dialogo, DialogoConfirmacion, Pestanas, Selector, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { ListaPaginada } from "../lib/componentes";
 import {
-  LIMITE_PAGINA,
   useConfirmarEquivalencia,
   useEquivalencias,
   useNoLiquidable,
@@ -10,23 +9,19 @@ import {
   useRepartidores,
   type EstadoEquivalencia,
 } from "../lib/consultas";
-import { ErrorApi } from "../lib/errores";
 import { MIN_MOTIVO, TEXTO_ESTADO_EQUIVALENCIA } from "../lib/etiquetas";
+import { SIN_ACCIONES, textoFallo } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
+import { useParamsUrl } from "../lib/useParamsUrl";
 
-const SIN_CONEXION_LINEA = "Las acciones no están disponibles sin conexión.";
-const SIN_DATOS = "Sin conexión. Los datos pueden estar desactualizados. Reintentaremos al volver la conexión.";
 const SIN_REPARTIDOR = "sin-repartidor";
 const ESTADOS = Object.keys(TEXTO_ESTADO_EQUIVALENCIA) as EstadoEquivalencia[];
 
 type Equivalencia = NonNullable<ReturnType<typeof useEquivalencias>["data"]>["items"][number];
 type Accion = { tipo: "otro" | "no-liquidable" | "reasignar"; fila: Equivalencia };
 
-function textoFallo(e: unknown): string {
-  if (e instanceof ErrorApi && e.detalle) return e.detalle;
-  return "No pudimos completar la acción. Revisa la conexión e inténtalo de nuevo.";
-}
+const FALLO_ACCION = "No pudimos completar la acción. Revisa la conexión e inténtalo de nuevo.";
 
 /**
  * Equivalencias de DA de IMILE (D-01.5): la sugerencia es solo una ayuda visible; toda confirmación es un clic
@@ -34,10 +29,9 @@ function textoFallo(e: unknown): string {
  */
 export default function Equivalencias() {
   const enLinea = useEnLinea();
-  const [params, setParams] = useSearchParams();
+  const { params, poner, posicion } = useParamsUrl();
   const { cuentaId, cuentas } = useCuenta();
   const estado = ESTADOS.find((e) => e === params.get("estado")) ?? "PENDIENTE";
-  const posicion = Math.max(0, Number.parseInt(params.get("posicion") ?? "0", 10) || 0);
   const consulta = useEquivalencias(cuentaId, estado, posicion);
   const repartidores = useRepartidores();
   const confirmar = useConfirmarEquivalencia();
@@ -52,16 +46,7 @@ export default function Equivalencias() {
   const nombres = new Map((repartidores.data ?? []).map((r) => [r.id, r.nombre]));
   const activos = (repartidores.data ?? []).filter((r) => r.activo);
 
-  function poner(cambios: Record<string, string | null>) {
-    const siguiente = new URLSearchParams(params);
-    for (const [clave, valor] of Object.entries(cambios)) {
-      if (valor === null) siguiente.delete(clave);
-      else siguiente.set(clave, valor);
-    }
-    setParams(siguiente, { replace: true });
-  }
-
-  const alFallar = (e: unknown) => setAviso({ tipo: "error", texto: textoFallo(e) });
+  const alFallar = (e: unknown) => setAviso({ tipo: "error", texto: textoFallo(e, FALLO_ACCION) });
   const alExito = (texto: string) => () => setAviso({ tipo: "ok", texto });
 
   function confirmarCon(fila: Equivalencia, repartidorId: string) {
@@ -132,42 +117,27 @@ export default function Equivalencias() {
   }
 
   function cuerpo() {
-    if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_DATOS} />;
-    if (consulta.isError) {
-      return (
-        <EstadoLista
-          estado="error"
-          mensaje="No pudimos cargar las equivalencias. Revisa la conexión y toca «Reintentar»."
-          alReintentar={() => void consulta.refetch()}
-        />
-      );
-    }
-    if (!d) return <EstadoLista estado="cargando" forma="tabla" />;
-    if (d.items.length === 0) {
-      return estado === "PENDIENTE" ? (
-        <EstadoLista
-          estado="vacio"
-          titulo="No hay nombres pendientes de confirmar"
-          instruccion="Cuando un archivo de entregas traiga un repartidor nuevo, aparecerá aquí con una sugerencia."
-        />
-      ) : (
-        <EstadoLista
-          estado="vacio"
-          titulo={estado === "CONFIRMADA" ? "Aún no hay equivalencias confirmadas" : "Ningún nombre está marcado como no liquidable"}
-          instruccion="Resuelve los nombres de la pestaña «Pendientes» para que sus entregas se liquiden."
-        />
-      );
-    }
     return (
-      <div className="flex flex-col gap-4">
-        <Tabla etiqueta={`Equivalencias: ${TEXTO_ESTADO_EQUIVALENCIA[estado]}`} columnas={columnas} filas={d.items} claveFila={(e) => e.id} />
-        <Paginador
-          total={d.total}
-          posicion={d.posicion}
-          limite={d.limite || LIMITE_PAGINA}
-          alCambiar={(p) => poner({ posicion: String(p) })}
-        />
-      </div>
+      <ListaPaginada
+        consulta={consulta}
+        etiqueta={`Equivalencias: ${TEXTO_ESTADO_EQUIVALENCIA[estado]}`}
+        queCargar="las equivalencias"
+        columnas={columnas}
+        claveFila={(e) => e.id}
+        alPaginar={(p) => poner({ posicion: String(p) })}
+        vacio={
+          estado === "PENDIENTE"
+            ? {
+                titulo: "No hay nombres pendientes de confirmar",
+                instruccion: "Cuando un archivo de entregas traiga un repartidor nuevo, aparecerá aquí con una sugerencia.",
+              }
+            : {
+                titulo:
+                  estado === "CONFIRMADA" ? "Aún no hay equivalencias confirmadas" : "Ningún nombre está marcado como no liquidable",
+                instruccion: "Resuelve los nombres de la pestaña «Pendientes» para que sus entregas se liquiden.",
+              }
+        }
+      />
     );
   }
 
@@ -181,7 +151,7 @@ export default function Equivalencias() {
         IMILE escribe el repartidor (DA) como texto libre. Confirma a qué repartidor de LUCG corresponde cada nombre
         para que sus entregas se liquiden. La sugerencia es solo una ayuda: nada se confirma sin tu clic.
       </p>
-      {!enLinea ? <p className="text-sm text-ink">{SIN_CONEXION_LINEA}</p> : null}
+      {!enLinea ? <p className="text-sm text-ink">{SIN_ACCIONES}</p> : null}
       {cuentas.isSuccess && cuentas.data.length === 0 ? (
         <Aviso tipo="alerta">No hay una cuenta IMILE configurada. Sigue el runbook de arranque para crearla.</Aviso>
       ) : null}

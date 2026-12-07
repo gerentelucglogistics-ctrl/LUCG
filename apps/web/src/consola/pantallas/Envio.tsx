@@ -1,22 +1,22 @@
 import { Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, LineaEventos, Tarjeta } from "@lucg/ui";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useEnvio, useResolver } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
-import { textoEvento, textoMarca } from "../lib/etiquetas";
+import { textoEvento, textoControl } from "../lib/etiquetas";
 import { fechaHora } from "../lib/formato";
+import { SIN_CONEXION } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
+import { useParamsUrl } from "../lib/useParamsUrl";
 
-const SIN_CONEXION = "Sin conexión. Los datos pueden estar desactualizados. Reintentaremos al volver la conexión.";
-
-const ENLACE =
+const ENLACE_VOLVER =
   "inline-flex min-h-tactil items-center gap-2 text-sm font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
 
 /** Buscador (D-01.9): la referencia va tal cual a GET /envios/resolver; la API la recorta y la mide (T-01.5-22). */
 export function BuscarEnvio() {
-  const [params, setParams] = useSearchParams();
+  const { params, poner, conCuenta } = useParamsUrl();
   const navegar = useNavigate();
   const enLinea = useEnLinea();
   const { cuentaId } = useCuenta();
@@ -24,18 +24,14 @@ export function BuscarEnvio() {
   const [texto, setTexto] = useState(ref);
   const resolucion = useResolver(ref, cuentaId);
   const unico = resolucion.data?.resultado === "ENCONTRADO" ? resolucion.data.candidatos[0]?.envio_id : undefined;
-  const cuentaUrl = params.get("cuenta");
 
   useEffect(() => {
-    if (unico) navegar(`/consola/envios/${unico}${cuentaUrl ? `?cuenta=${cuentaUrl}` : ""}`);
-  }, [unico, navegar, cuentaUrl]);
+    if (unico) navegar(`/consola/envios/${unico}${conCuenta}`);
+  }, [unico, navegar, conCuenta]);
 
   function buscar(e: FormEvent) {
     e.preventDefault();
-    const siguiente = new URLSearchParams(params);
-    if (texto.trim()) siguiente.set("ref", texto.trim());
-    else siguiente.delete("ref");
-    setParams(siguiente, { replace: true });
+    poner({ ref: texto.trim() });
   }
 
   function resultado() {
@@ -70,7 +66,7 @@ export function BuscarEnvio() {
           <ul className="flex flex-col">
             {resolucion.data.candidatos.map((c) => (
               <li key={c.envio_id}>
-                <Link to={`/consola/envios/${c.envio_id}${cuentaUrl ? `?cuenta=${cuentaUrl}` : ""}`} className={ENLACE}>
+                <Link to={`/consola/envios/${c.envio_id}${conCuenta}`} className={ENLACE_VOLVER}>
                   {c.guia_lucg}
                 </Link>
               </li>
@@ -113,7 +109,7 @@ export function DetalleEnvio() {
   const e = envio.data;
 
   const volver = (
-    <Link to="/consola/envios" className={`${ENLACE} self-start`}>
+    <Link to="/consola/envios" className={`${ENLACE_VOLVER} self-start`}>
       <ArrowLeft className="size-4" aria-hidden="true" />
       Buscar otro envío
     </Link>
@@ -161,7 +157,7 @@ export function DetalleEnvio() {
         <div className="flex flex-wrap items-center gap-3">
           <InsigniaEstado nombre={e.estado_nombre} grupo={e.grupo_panel} />
           {e.marcas.map((m) => (
-            <InsigniaMarca key={m} texto={textoMarca(m)} />
+            <InsigniaMarca key={m} texto={textoControl(m)} />
           ))}
         </div>
       </div>

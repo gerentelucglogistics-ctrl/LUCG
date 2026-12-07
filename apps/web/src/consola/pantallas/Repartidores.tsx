@@ -1,38 +1,30 @@
 import { Aviso, AreaTexto, Boton, Campo, Casilla, Dialogo, EstadoLista, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { EstadoConsulta, InsigniaSinDocumento } from "../lib/componentes";
 import {
   useCorregirTarifa,
   useCrearRepartidor,
   useCrearTarifa,
   useEditarRepartidor,
   useMunicipios,
+  useNombreMunicipio,
   useRepartidores,
   useTarifas,
   type TipoDocumento,
 } from "../lib/consultas";
-import { ErrorApi } from "../lib/errores";
 import { MIN_MOTIVO, TEXTO_TIPO_DOCUMENTO, textoTipoDocumento } from "../lib/etiquetas";
 import { pesos } from "../lib/formato";
+import { ENLACE, SIN_ACCIONES, TODOS, textoFallo } from "../lib/textos";
 import { useEnLinea } from "../lib/useEnLinea";
 
-const SIN_CONEXION_LINEA = "Las acciones no están disponibles sin conexión.";
-const SIN_DATOS = "Sin conexión. Los datos pueden estar desactualizados. Reintentaremos al volver la conexión.";
 const SIN_DOCUMENTO = "sin-documento";
-const TODOS_MUNICIPIOS = "todos";
 const TIPOS = Object.keys(TEXTO_TIPO_DOCUMENTO) as TipoDocumento[];
-const ENLACE =
-  "font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
+const FALLO_GUARDAR = "No pudimos guardar. Revisa la conexión e inténtalo de nuevo.";
 
 type Repartidor = NonNullable<ReturnType<typeof useRepartidores>["data"]>[number];
 type Tarifa = NonNullable<ReturnType<typeof useTarifas>["data"]>[number];
 type CambiosRepartidor = Parameters<ReturnType<typeof useEditarRepartidor>["mutate"]>[0]["cambios"];
-
-/** Los errores de la API (409, 422) llegan con su `detail` pensado para la persona; la web no los reinterpreta. */
-function textoFallo(e: unknown): string {
-  if (e instanceof ErrorApi && e.detalle) return e.detalle;
-  return "No pudimos guardar. Revisa la conexión e inténtalo de nuevo.";
-}
 
 /** Valida solo la forma (número con hasta dos decimales) y lo deja como texto con dos decimales; el negocio es de la API. */
 function aDecimal(texto: string): string | null {
@@ -69,7 +61,7 @@ function PieFormulario({
 }
 
 function LineaSinConexion() {
-  return useEnLinea() ? null : <p className="text-sm text-ink">{SIN_CONEXION_LINEA}</p>;
+  return useEnLinea() ? null : <p className="text-sm text-ink">{SIN_ACCIONES}</p>;
 }
 
 function DialogoRepartidor({
@@ -151,7 +143,7 @@ function DialogoRepartidor({
       />
       <Casilla etiqueta="Activo" marcada={activo} alCambiar={setActivo} />
       <LineaSinConexion />
-      {mutacion.isError ? <Aviso tipo="error">{textoFallo(mutacion.error)}</Aviso> : null}
+      {mutacion.isError ? <Aviso tipo="error">{textoFallo(mutacion.error, FALLO_GUARDAR)}</Aviso> : null}
     </Dialogo>
   );
 }
@@ -162,7 +154,6 @@ export function ListaRepartidores() {
   const consulta = useRepartidores();
   const [dialogo, setDialogo] = useState<{ repartidor: Repartidor | null } | null>(null);
   const [exito, setExito] = useState<string | null>(null);
-  const d = consulta.data;
 
   const columnas: ColumnaTabla<Repartidor>[] = [
     {
@@ -179,9 +170,7 @@ export function ListaRepartidores() {
       titulo: "Documento",
       celda: (r) =>
         r.sin_documento || !r.tipo_documento ? (
-          <span className="inline-flex h-6 items-center rounded-full bg-estado-alerta-fondo px-2 text-sm font-bold text-ink">
-            sin documento
-          </span>
+          <InsigniaSinDocumento />
         ) : (
           r.tipo_documento + " " + (r.numero_documento ?? "")
         ),
@@ -206,26 +195,21 @@ export function ListaRepartidores() {
     },
   ];
 
-  let cuerpo: ReactNode;
-  if (!enLinea && !d) cuerpo = <EstadoLista estado="sin-conexion" mensaje={SIN_DATOS} />;
-  else if (consulta.isError) {
-    cuerpo = (
-      <EstadoLista
-        estado="error"
-        mensaje="No pudimos cargar los repartidores. Revisa la conexión y toca «Reintentar»."
-        alReintentar={() => void consulta.refetch()}
-      />
-    );
-  } else if (!d) cuerpo = <EstadoLista estado="cargando" forma="tabla" />;
-  else if (d.length === 0) {
-    cuerpo = (
-      <EstadoLista
-        estado="vacio"
-        titulo="Aún no hay repartidores"
-        instruccion="Crea el primer repartidor para poder confirmar equivalencias y cargar sus tarifas."
-      />
-    );
-  } else cuerpo = <Tabla etiqueta="Repartidores" columnas={columnas} filas={d} claveFila={(r) => r.id} />;
+  const cuerpo = (
+    <EstadoConsulta consulta={consulta} queCargar="los repartidores">
+      {(d) =>
+        d.length === 0 ? (
+          <EstadoLista
+            estado="vacio"
+            titulo="Aún no hay repartidores"
+            instruccion="Crea el primer repartidor para poder confirmar equivalencias y cargar sus tarifas."
+          />
+        ) : (
+          <Tabla etiqueta="Repartidores" columnas={columnas} filas={d} claveFila={(r) => r.id} />
+        )
+      }
+    </EstadoConsulta>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -241,7 +225,7 @@ export function ListaRepartidores() {
           Nuevo repartidor
         </Boton>
       </div>
-      {!enLinea ? <p className="text-sm text-ink">{SIN_CONEXION_LINEA}</p> : null}
+      {!enLinea ? <p className="text-sm text-ink">{SIN_ACCIONES}</p> : null}
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
       {cuerpo}
       {dialogo ? (
@@ -272,7 +256,7 @@ function DialogoNuevaTarifa({
   const [valor, setValor] = useState("");
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
-  const [municipio, setMunicipio] = useState(TODOS_MUNICIPIOS);
+  const [municipio, setMunicipio] = useState(TODOS);
   const [motivo, setMotivo] = useState("");
   const decimal = aDecimal(valor);
   const motivoLimpio = motivo.trim();
@@ -286,7 +270,7 @@ function DialogoNuevaTarifa({
         valor: decimal,
         vigente_desde: desde,
         vigente_hasta: hasta === "" ? null : hasta,
-        municipio_codigo: municipio === TODOS_MUNICIPIOS ? null : municipio,
+        municipio_codigo: municipio === TODOS ? null : municipio,
         motivo: motivoLimpio === "" ? undefined : motivoLimpio,
       },
       { onSuccess: () => alGuardado("Tarifa creada. Los cargos se generan en unos segundos.") },
@@ -329,7 +313,7 @@ function DialogoNuevaTarifa({
         valor={municipio}
         alCambiar={setMunicipio}
         opciones={[
-          { valor: TODOS_MUNICIPIOS, texto: "Todos" },
+          { valor: TODOS, texto: "Todos" },
           ...(municipios.data ?? []).filter((m) => m.activo).map((m) => ({ valor: m.codigo, texto: m.nombre })),
         ]}
       />
@@ -340,7 +324,7 @@ function DialogoNuevaTarifa({
         onChange={(e) => setMotivo(e.target.value)}
       />
       <LineaSinConexion />
-      {crear.isError ? <Aviso tipo="error">{textoFallo(crear.error)}</Aviso> : null}
+      {crear.isError ? <Aviso tipo="error">{textoFallo(crear.error, FALLO_GUARDAR)}</Aviso> : null}
     </Dialogo>
   );
 }
@@ -409,7 +393,7 @@ function DialogoCorregirTarifa({
         onChange={(e) => setMotivo(e.target.value)}
       />
       <LineaSinConexion />
-      {corregir.isError ? <Aviso tipo="error">{textoFallo(corregir.error)}</Aviso> : null}
+      {corregir.isError ? <Aviso tipo="error">{textoFallo(corregir.error, FALLO_GUARDAR)}</Aviso> : null}
     </Dialogo>
   );
 }
@@ -420,12 +404,10 @@ export function TarifasRepartidor() {
   const enLinea = useEnLinea();
   const repartidores = useRepartidores();
   const consulta = useTarifas(id);
-  const municipios = useMunicipios();
+  const municipio = useNombreMunicipio();
   const [dialogo, setDialogo] = useState<{ tarifa: Tarifa | null } | null>(null);
   const [exito, setExito] = useState<string | null>(null);
   const repartidor = repartidores.data?.find((r) => r.id === id);
-  const nombresMunicipio = new Map((municipios.data ?? []).map((m) => [m.codigo, m.nombre]));
-  const d = consulta.data;
 
   const columnas: ColumnaTabla<Tarifa>[] = [
     { clave: "valor", titulo: "Valor por entrega", numerica: true, celda: (t) => pesos(t.valor) },
@@ -434,8 +416,7 @@ export function TarifasRepartidor() {
     {
       clave: "municipio",
       titulo: "Municipio",
-      celda: (t) =>
-        t.municipio_codigo === null ? "Todos" : (nombresMunicipio.get(t.municipio_codigo) ?? t.municipio_codigo),
+      celda: (t) => (t.municipio_codigo === null ? "Todos" : municipio(t.municipio_codigo)),
     },
     {
       clave: "acciones",
@@ -455,26 +436,21 @@ export function TarifasRepartidor() {
     },
   ];
 
-  let cuerpo: ReactNode;
-  if (!enLinea && !d) cuerpo = <EstadoLista estado="sin-conexion" mensaje={SIN_DATOS} />;
-  else if (consulta.isError) {
-    cuerpo = (
-      <EstadoLista
-        estado="error"
-        mensaje="No pudimos cargar las tarifas. Revisa la conexión y toca «Reintentar»."
-        alReintentar={() => void consulta.refetch()}
-      />
-    );
-  } else if (!d) cuerpo = <EstadoLista estado="cargando" forma="tabla" />;
-  else if (d.length === 0) {
-    cuerpo = (
-      <EstadoLista
-        estado="vacio"
-        titulo="Este repartidor aún no tiene tarifas"
-        instruccion="Crea una tarifa con su vigencia para que sus entregas se liquiden."
-      />
-    );
-  } else cuerpo = <Tabla etiqueta="Tarifas" columnas={columnas} filas={d} claveFila={(t) => t.id} />;
+  const cuerpo = (
+    <EstadoConsulta consulta={consulta} queCargar="las tarifas">
+      {(d) =>
+        d.length === 0 ? (
+          <EstadoLista
+            estado="vacio"
+            titulo="Este repartidor aún no tiene tarifas"
+            instruccion="Crea una tarifa con su vigencia para que sus entregas se liquiden."
+          />
+        ) : (
+          <Tabla etiqueta="Tarifas" columnas={columnas} filas={d} claveFila={(t) => t.id} />
+        )
+      }
+    </EstadoConsulta>
+  );
 
   const cerrar = () => setDialogo(null);
   const guardado = (t: string) => {
@@ -499,7 +475,7 @@ export function TarifasRepartidor() {
           Nueva tarifa
         </Boton>
       </div>
-      {!enLinea ? <p className="text-sm text-ink">{SIN_CONEXION_LINEA}</p> : null}
+      {!enLinea ? <p className="text-sm text-ink">{SIN_ACCIONES}</p> : null}
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
       {cuerpo}
       {dialogo && dialogo.tarifa === null ? (

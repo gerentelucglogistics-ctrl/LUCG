@@ -5,8 +5,7 @@ import { TEXTO_RESULTADO_FILA, textoMotivoFila, textoTipoArchivo } from "../lib/
 import { fechaHora } from "../lib/formato";
 import { useEnLinea } from "../lib/useEnLinea";
 
-type Pagina = NonNullable<ReturnType<typeof useImportacion>["data"]>["pages"][number];
-type Fila = Pagina["filas"][number];
+type Fila = NonNullable<ReturnType<typeof useImportacion>["filas"]["data"]>["pages"][number]["filas"][number];
 
 const TODAS = "todas";
 const FILTROS: { valor: string; texto: string }[] = [
@@ -44,19 +43,19 @@ export function ReporteImportacion({ id }: { id: string }) {
   const enLinea = useEnLinea();
   const [filtro, setFiltro] = useState<string>("error");
   const resultado = filtro === TODAS ? undefined : (filtro as ResultadoFila);
-  const consulta = useImportacion(id, resultado);
-  const primera = consulta.data?.pages[0];
+  const { cabecera, filas: consulta } = useImportacion(id, resultado);
+  const primera = cabecera.data ?? consulta.data?.pages[0];
 
   if (!primera) {
     if (!enLinea) {
       return <EstadoLista estado="sin-conexion" mensaje="Sin conexión. Reintentaremos al volver la conexión." />;
     }
-    if (consulta.isError) {
+    if (cabecera.isError || consulta.isError) {
       return (
         <EstadoLista
           estado="error"
           mensaje="No pudimos cargar el reporte de la importación. Revisa la conexión y toca «Reintentar»."
-          alReintentar={() => void consulta.refetch()}
+          alReintentar={() => void Promise.all([cabecera.refetch(), consulta.refetch()])}
         />
       );
     }
