@@ -18,12 +18,16 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
   novedad (`INTENTO_FALLIDO` con causa llega en H3): siempre es null y no se lee ninguna clave de payload.
 - Paginación por `posicion`/`limite` en Python, después de filtrar y ordenar; `total` y la multa total son
   del conjunto filtrado completo, no de la página. Los límites (1..500) los valida el router.
+- `al_corte` (fase 1.5, D-08) mide el mes contra el corte de fin de mes con `llegada` y `entregado_en`, nunca
+  con el estado actual (Pitfall 1), y con el contrato vigente en la fecha del corte (Pitfall 2).
 """
 
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -83,12 +87,15 @@ _HECHOS = text(
 # D-04: sin plazo en cualquier estado.
 _SIN_PLAZO = text("select count(*) from app.envios where cuenta_id = :cuenta and fecha_limite is null")
 
-# Aviso de D-01 (supuesto A4: también cuentan las importaciones COMPLETADA_CON_ERRORES).
+# Aviso de D-01 (supuesto A4: también cuentan las importaciones COMPLETADA_CON_ERRORES). Con `:hasta`, la
+# última entrega se mide hasta esa hora (reporte al corte de 1.5: una entrega del mes siguiente no lo cambia).
 _AVISO = text(
     "select"
     " (select max(v.hora_dispositivo) from app.eventos v"
     "   where v.cuenta_id = :cuenta and v.tipo = cast(:entrega as app.tipo_evento)"
-    "   and (v.payload -> :clave_servidor) is null) as ultima_entrega_importada,"
+    "   and (v.payload -> :clave_servidor) is null"
+    "   and (cast(:hasta as timestamptz) is null or v.hora_dispositivo <= :hasta))"
+    " as ultima_entrega_importada,"
     " (select max(i.terminado_en) from app.importaciones i"
     "   where i.cuenta_id = :cuenta and i.tipo = 'ENTREGAS'"
     # Mismos estados que `conectores.imile.servicio.COMPLETADAS` (envios no importa el conector).
@@ -156,12 +163,13 @@ def _hechos(s: Session, cuenta_id: uuid.UUID) -> list[_Hechos]:
     ]
 
 
-def _reglas(s: Session, cuenta_id: uuid.UUID) -> _Reglas:
-    """Multa y riesgo de perdido del contrato vigente hoy (supuesto A3); sin contrato, defaults (null).
+def _reglas(s: Session, cuenta_id: uuid.UUID, *, en: date | None = None) -> _Reglas:
+    """Multa y riesgo de perdido del contrato vigente en la fecha de Bogotá `en` (hoy si falta, supuesto A3);
+    sin contrato, defaults (null).
 
     Reglas mal tipadas → ReglasContratoInvalidas (409) con un mensaje sin valores (T-01.3-13).
     """
-    reglas = reglas_vigentes(s, cuenta_id)
+    reglas = reglas_vigentes(s, cuenta_id, en=en)
     try:
         return _Reglas(leer_config_multa(reglas), riesgo_perdido_dias(reglas))
     except ValueError:
@@ -262,7 +270,10 @@ def _total_multa(cfg: ConfigMulta, filas: list[VencimientoOut]) -> MultaOut:
     )
 
 
-def aviso_datos(s: Session, cuenta_id: uuid.UUID, *, ahora: datetime) -> AvisoDatosOut:
+def aviso_datos(
+    s: Session, cuenta_id: uuid.UUID, *, ahora: datetime, hasta: datetime | None = None
+) -> AvisoDatosOut:
+    """Hasta dónde llegan los datos (D-01); con `hasta`, la última entrega se mide hasta esa hora."""
     fila = (
         s.execute(
             _AVISO,
@@ -270,6 +281,7 @@ def aviso_datos(s: Session, cuenta_id: uuid.UUID, *, ahora: datetime) -> AvisoDa
                 "cuenta": cuenta_id,
                 "entrega": TipoEvento.IMILE_ENTREGA.value,
                 "clave_servidor": CLAVE_SERVIDOR,
+                "hasta": hasta,
             },
         )
         .mappings()
@@ -399,3 +411,77 @@ def vencimientos(
         multa=multa,
         items=filas[posicion : posicion + limite],
     )
+
+
+# --- reporte al corte de fin de mes (fase 1.5; D-07, D-08) -----------------------------------------------
+
+
+@dataclass(frozen=True)
+class FilaCorte:
+    """Un vencido al corte (retraso hasta el corte, sin entrega) o un entregado tarde del mes."""
+
+    envio_id: uuid.UUID
+    guia: str | None
+    guia_lucg: str
+    municipio_codigo: str | None
+    llegada: datetime | None
+    fecha_limite: datetime
+    entregado_en: datetime | None
+    retraso_dias: int
+    multa_estado: Literal["CALCULADA", "POR_CONFIRMAR"]
+    multa_monto: Decimal | None
+
+
+@dataclass(frozen=True)
+class CorteImile:
+    vencidos: list[FilaCorte]
+    tarde: list[FilaCorte]
+    pendientes: int
+    config: ConfigMulta
+
+
+def _fila_corte(
+    h: _Hechos, fecha_limite: datetime, cfg: ConfigMulta, referencia: datetime, entregado_en: datetime | None
+) -> FilaCorte:
+    r = retraso(fecha_limite, referencia)
+    multa = estimar_multa(cfg, r)
+    return FilaCorte(
+        envio_id=h.envio_id,
+        guia=h.guia,
+        guia_lucg=h.guia_lucg,
+        municipio_codigo=h.municipio_codigo,
+        llegada=h.llegada,
+        fecha_limite=fecha_limite,
+        entregado_en=entregado_en,
+        retraso_dias=dias_iniciados(r),
+        multa_estado=multa.estado,
+        multa_monto=multa.monto,
+    )
+
+
+def al_corte(s: Session, cuenta_id: uuid.UUID, *, corte: datetime, periodo_desde: datetime) -> CorteImile:
+    """Pendientes, vencidos y tarde de un mes medidos AL CORTE, no con el estado actual (Pitfall 1).
+
+    - Pendiente al corte: llegó hasta el corte y no tenía entrega hasta el corte (sin entrega o entregado
+      después). Lo de después del corte no entra: un vencido no lleva su entrega posterior.
+    - Vencido al corte: pendiente al corte con `fecha_limite < corte`; retraso = corte - fecha_limite.
+    - Tarde del mes: entregado en [periodo_desde, corte] después de su fecha límite; retraso hasta la entrega.
+    - Supuesto A1: `_hechos` ya excluye los terminales sin entrega (SINIESTRADO, ANULADO) por su estado
+      actual; uno que pasó a terminal después del corte sale de lo pendiente (en H1 no se puede fechar sin
+      leer su CORRECCION o SINIESTRO; impacto bajo, ADR-018).
+    - La multa usa el contrato vigente en la fecha de Bogotá del corte (Pitfall 2).
+    - Orden (fecha_limite, envio_id), como `_vencimientos`.
+    """
+    cfg = _reglas(s, cuenta_id, en=corte.astimezone(BOGOTA).date()).multa
+    vencidos: list[FilaCorte] = []
+    tarde: list[FilaCorte] = []
+    pendientes = 0
+    for h in sorted(_hechos(s, cuenta_id), key=lambda h: (h.fecha_limite or corte, h.envio_id)):
+        fl, entrega = h.fecha_limite, h.entregado_en
+        if h.llegada is not None and h.llegada <= corte and (entrega is None or entrega > corte):
+            pendientes += 1
+            if fl is not None and es_vencido(fl, corte):
+                vencidos.append(_fila_corte(h, fl, cfg, corte, None))
+        elif fl is not None and entrega is not None and periodo_desde <= entrega <= corte and entrega > fl:
+            tarde.append(_fila_corte(h, fl, cfg, entrega, entrega))
+    return CorteImile(vencidos=vencidos, tarde=tarde, pendientes=pendientes, config=cfg)

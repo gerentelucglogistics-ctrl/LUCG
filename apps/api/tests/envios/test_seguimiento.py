@@ -373,3 +373,52 @@ def test_llegada_futura_se_trata_como_sin_llegada(sesion_lucg: Session, cuenta_d
     pagina = seguimiento.pendientes(sesion_lucg, cuenta_dos, ahora=antes_de_la_llegada, limite=500)
     assert pagina.total == 206
     assert all(p.llegada is not None and (p.dias_antiguedad, p.rango) == (None, None) for p in pagina.items)
+
+
+# --- fase 1.5: contrato en una fecha y reporte al corte de fin de mes (D-08, Pitfalls 1 y 2) --------------
+
+CORTE_NOV = datetime(2026, 12, 1, 0, 0, tzinfo=BOGOTA) - timedelta(microseconds=1)
+DESDE_NOV = datetime(2026, 11, 1, 0, 0, tzinfo=BOGOTA)
+MULTA_DIA = {"tipo": "FIJO_POR_DIA", "valor": 1000}  # valor sintético (D-09 de 1.3)
+
+
+def test_contrato_en_fecha_elige_el_vigente_ese_dia(sesion_lucg: Session) -> None:
+    from app.modules.envios import servicio
+
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    nov = crear_contrato(s, cuenta, PLAZO, vigente_desde=date(2026, 11, 1))
+    s.execute(text("update app.contratos set vigente_hasta = '2026-11-30' where id = :i"), {"i": nov})
+    crear_contrato(s, cuenta, {**PLAZO, "multa": MULTA_DIA}, vigente_desde=date(2026, 12, 1))
+
+    assert servicio.reglas_vigentes(s, cuenta, en=date(2026, 11, 30)).get("multa") is None
+    assert servicio.reglas_vigentes(s, cuenta, en=date(2026, 12, 1))["multa"] == MULTA_DIA
+    assert servicio.contrato_vigente(s, cuenta, en=date(2026, 10, 31)) is None
+    assert servicio.contratos_vigentes(s, [cuenta], en=date(2026, 11, 15))[cuenta]["id"] == nov
+    # Sin `en`, el de hoy en Bogotá (comportamiento de 1.3).
+    hoy = datetime.now(BOGOTA).date()
+    assert servicio.reglas_vigentes(s, cuenta) == servicio.reglas_vigentes(s, cuenta, en=hoy)
+
+
+def test_al_corte_contrato_en_fecha_del_corte(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    s = sesion_lucg
+    _cuenta_con(s, cuenta_dos, multa=MULTA_DIA)
+    nov = seguimiento.al_corte(s, cuenta_dos, corte=CORTE_NOV, periodo_desde=DESDE_NOV)
+    assert not nov.config.por_confirmar  # el contrato de la cuenta está vigente el 30/11
+    # El 31/10 la cuenta aún no tenía contrato: la multa queda por confirmar aunque hoy esté cargada.
+    oct_ = seguimiento.al_corte(
+        s,
+        cuenta_dos,
+        corte=DESDE_NOV - timedelta(microseconds=1),
+        periodo_desde=datetime(2026, 10, 1, tzinfo=BOGOTA),
+    )
+    assert oct_.config.por_confirmar
+    assert (oct_.pendientes, oct_.vencidos, oct_.tarde) == (0, [], [])  # nada había llegado aún
+
+
+def test_al_corte_fixtures_vencidos_y_tarde_del_mes(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+    c = seguimiento.al_corte(sesion_lucg, cuenta_dos, corte=CORTE_NOV, periodo_desde=DESDE_NOV)
+    assert (c.pendientes, len(c.vencidos), len(c.tarde)) == (206, 206, 13)
+    assert all(f.entregado_en is None and f.fecha_limite == LIMITE for f in c.vencidos)
+    assert all(f.entregado_en is not None and f.retraso_dias == 1 for f in c.tarde)
+    assert [f.fecha_limite for f in c.vencidos] == sorted(f.fecha_limite for f in c.vencidos)

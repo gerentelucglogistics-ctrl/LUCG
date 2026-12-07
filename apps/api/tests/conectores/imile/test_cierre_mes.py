@@ -6,9 +6,12 @@ los reportes son inmutables y no se podrían limpiar. Las aserciones se acotan a
 la base local guarda cuentas confirmadas por otras pruebas (CLI, worker).
 """
 
+import json
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -23,9 +26,24 @@ from app.modules.conectores.imile.cierre_mes import (
     corte_del_periodo,
     huella_reporte,
 )
+from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.vencimientos import LEYENDA_POR_CONFIRMAR
 from app.modules.liquidacion.errores import PeriodoInvalido
-from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, importar_todas
-from tests.fabricas import crear_cuenta_imile, sesion_en
+from tests.conectores.imile.conftest import (
+    ARCHIVOS_FIXTURES,
+    importar_bytes,
+    importar_todas,
+    libro_de,
+    valores_fila,
+)
+from tests.fabricas import (
+    PLAZO_IMILE,
+    crear_contrato,
+    crear_cuenta,
+    crear_cuenta_imile,
+    fusionar_reglas,
+    sesion_en,
+)
 from tests.liquidacion.conftest import confirmar_da, crear_repartidor, sufijo
 
 AHORA_NOV = datetime(2026, 11, 15, 12, 0, tzinfo=UTC)
@@ -224,3 +242,204 @@ def test_transaccion_periodo_no_terminado_no_congela(sesion_lucg: Session, cuent
     with pytest.raises(PeriodoNoTerminado):
         cerrar_mes(s, "2026-11", actor_id=ACTOR, ahora=AHORA_NOV)
     assert _reportes(s, cuenta) == []
+
+
+# --- al corte (Task 2): escenario sintético ------------------------------------------------------------
+#
+# Plazo de 2 días a fin de día (23:59 Bogotá). Guías (llegada → límite; entrega):
+#   A: 26/11 → 28/11; entregada el 02/12  → vencida al corte de noviembre, no es «tarde» de noviembre
+#   B: 01/12 → 03/12; sin entrega         → fuera del reporte de noviembre
+#   C: 20/11 → 22/11; entregada el 28/11  → «tarde» de noviembre
+#   D: 23/11 → 25/11; entregada el 03/12  → vencida al corte de noviembre, «tarde» de diciembre
+#   E: 30/11 → 02/12; sin entrega         → pendiente al corte de noviembre, no vencida
+
+LLEGADAS = {
+    "A": "2026-11-26 10:00:00",
+    "B": "2026-12-01 08:00:00",
+    "C": "2026-11-20 10:00:00",
+    "D": "2026-11-23 10:00:00",
+    "E": "2026-11-30 08:00:00",
+}
+ENTREGA_D = "2026-12-03 10:00:00"
+DIA_2 = datetime(2026, 12, 2, 18, 0, tzinfo=UTC)
+DIA_5 = datetime(2026, 12, 5, 18, 0, tzinfo=UTC)
+CORTE_NOV = datetime(2026, 12, 1, 4, 59, 59, 999999, tzinfo=UTC)
+
+
+def _bogota(texto: str) -> datetime:
+    return datetime.strptime(texto, "%Y-%m-%d %H:%M:%S").replace(tzinfo=BOGOTA)
+
+
+def _limite(llegada: str) -> datetime:
+    dia = _bogota(llegada).date() + timedelta(days=2)
+    return datetime(dia.year, dia.month, dia.day, 23, 59, tzinfo=BOGOTA)
+
+
+@dataclass(frozen=True)
+class Escenario:
+    cuenta: uuid.UUID
+    guias: dict[str, str]
+
+
+def _importar_llegadas(s: Session, cuenta: uuid.UUID, guias: dict[str, str]) -> None:
+    filas = []
+    for clave, hora in LLEGADAS.items():
+        fila = valores_fila("llegada.xlsx")
+        fila.update({"Waybill Number": guias[clave], "Scan Time": hora})
+        filas.append(fila)
+    importar_bytes(s, cuenta, libro_de("llegada.xlsx", filas))
+
+
+def _importar_entregas(s: Session, cuenta: uuid.UUID, entregas: list[tuple[str, str]]) -> None:
+    filas = []
+    for guia, hora in entregas:
+        fila = valores_fila("entregas_dia.xlsx")
+        fila.update({"Waybill No.": guia, "Delivered time": hora, "Offline Delivered time": None})
+        filas.append(fila)
+    importar_bytes(s, cuenta, libro_de("entregas_dia.xlsx", filas))
+
+
+def _armar(s: Session, cuenta: uuid.UUID) -> Escenario:
+    guias = {k: f"77{uuid.uuid4().int % 10**11:011d}" for k in LLEGADAS}
+    _importar_llegadas(s, cuenta, guias)
+    _importar_entregas(s, cuenta, [(guias["C"], "2026-11-28 10:00:00"), (guias["A"], "2026-12-02 10:00:00")])
+    return Escenario(cuenta, guias)
+
+
+@pytest.fixture
+def escenario(sesion_lucg: Session, storage_compartido: dict[str, bytes]) -> Escenario:
+    return _armar(sesion_lucg, crear_cuenta_imile(sesion_lucg))
+
+
+def _por_guia(filas: list[Any]) -> dict[str, Any]:
+    return {f.guia: f for f in filas}
+
+
+def test_corte_pendiente_el_30_y_entregado_el_02_es_vencido_no_tarde(
+    sesion_lucg: Session, escenario: Escenario
+) -> None:
+    r = calcular_reporte(sesion_lucg, escenario.cuenta, "2026-11", ahora=DIA_5)
+    a = escenario.guias["A"]
+    vencido = _por_guia(r.vencidos)[a]
+    assert vencido.entregado_en is None  # lo de después del corte no entra en lo congelado
+    assert vencido.fecha_limite == _limite(LLEGADAS["A"])
+    assert vencido.retraso_dias == 3  # corte - 28/11 23:59 = 2 días y 59,999999 s
+    assert a not in _por_guia(r.tarde)
+
+
+def test_corte_llegada_del_01_12_queda_fuera(sesion_lucg: Session, escenario: Escenario) -> None:
+    r = calcular_reporte(sesion_lucg, escenario.cuenta, "2026-11", ahora=DIA_5)
+    b = escenario.guias["B"]
+    assert b not in _por_guia(r.vencidos) and b not in _por_guia(r.tarde)
+    # Pendientes al corte: A, D y E (B llegó después del corte).
+    assert r.pendientes_al_corte == 3
+
+
+def test_corte_entregado_tarde_el_28_es_tarde(sesion_lucg: Session, escenario: Escenario) -> None:
+    r = calcular_reporte(sesion_lucg, escenario.cuenta, "2026-11", ahora=DIA_5)
+    c = escenario.guias["C"]
+    tarde = _por_guia(r.tarde)[c]
+    assert tarde.entregado_en == _bogota("2026-11-28 10:00:00")
+    assert tarde.retraso_dias == 6  # 28/11 10:00 - 22/11 23:59 = 5 días y 10 h
+    assert tarde.multa_estado == "POR_CONFIRMAR" and tarde.multa_monto is None
+    assert c not in _por_guia(r.vencidos)
+    assert [f.guia for f in r.tarde] == [c]
+    assert r.entregas.total == 1  # solo C se entregó en noviembre
+
+
+def test_corte_entregado_el_03_12_con_limite_25_11_vencido_en_nov_y_tarde_en_dic(
+    sesion_lucg: Session, escenario: Escenario
+) -> None:
+    s, d = sesion_lucg, escenario.guias["D"]
+    _importar_entregas(s, escenario.cuenta, [(d, ENTREGA_D)])
+    nov = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5)
+    assert _por_guia(nov.vencidos)[d].retraso_dias == 6  # corte - 25/11 23:59
+    assert d not in _por_guia(nov.tarde)
+    dic = calcular_reporte(s, escenario.cuenta, "2026-12", ahora=DIA_5)
+    assert _por_guia(dic.tarde)[d].entregado_en == _bogota(ENTREGA_D)
+    assert d not in _por_guia(dic.vencidos)
+    assert {f.guia for f in nov.vencidos} == {escenario.guias["A"], d}
+
+
+def test_corte_borrador_del_dia_2_y_del_dia_5_misma_huella(
+    sesion_lucg: Session, escenario: Escenario
+) -> None:
+    s = sesion_lucg
+    dia2 = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_2)
+    dia5 = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5)
+    assert huella_reporte(dia2) == huella_reporte(dia5)
+    assert dia2.aviso.calculado_en == dia5.aviso.calculado_en == CORTE_NOV
+
+
+def test_corte_importar_entrega_del_mes_siguiente_no_cambia_la_huella(
+    sesion_lucg: Session, escenario: Escenario
+) -> None:
+    s = sesion_lucg
+    antes = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_2)
+    _importar_entregas(s, escenario.cuenta, [(escenario.guias["D"], ENTREGA_D)])
+    despues = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5)
+    assert huella_reporte(antes) == huella_reporte(despues)
+    # La última entrega importada del aviso se mide hasta el corte.
+    assert despues.aviso.ultima_entrega_importada == _bogota("2026-11-28 10:00:00")
+
+
+def test_corte_multa_por_confirmar_con_leyenda(sesion_lucg: Session, escenario: Escenario) -> None:
+    r = calcular_reporte(sesion_lucg, escenario.cuenta, "2026-11", ahora=DIA_5)
+    assert (r.multa.estado, r.multa.total, r.multa.leyenda) == ("POR_CONFIRMAR", None, LEYENDA_POR_CONFIRMAR)
+    assert all(f.multa_estado == "POR_CONFIRMAR" for f in r.vencidos + r.tarde)
+
+
+def test_corte_cierre_congela_vencidos_y_tarde(sesion_lucg: Session, escenario: Escenario) -> None:
+    s = sesion_lucg
+    s.execute(
+        text(
+            "insert into app.periodos_liquidacion (periodo, estado, totales, huella, cerrado_en)"
+            " select p, 'CERRADO', '{}'::jsonb, 'prueba', now() from unnest(array['2026-10']) p"
+            " on conflict (periodo) do nothing"
+        )
+    )
+    borrador = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5)
+    cerrar_mes(s, "2026-11", actor_id=ACTOR, ahora=DIA_5)
+    (rep,) = _reportes(s, escenario.cuenta)
+    assert rep["huella"] == huella_reporte(borrador)
+    assert {f["guia"] for f in rep["reporte"]["vencidos"]} == {escenario.guias["A"], escenario.guias["D"]}
+    assert rep["reporte"]["pendientes_al_corte"] == 3
+
+
+def _contratos_nov_y_dic(s: Session, cuenta: uuid.UUID) -> None:
+    """Noviembre con la multa en null; desde diciembre FIJO_POR_DIA (valor sintético, D-09 de 1.3)."""
+    nov = crear_contrato(s, cuenta, PLAZO_IMILE, vigente_desde=date(2026, 11, 1))
+    s.execute(text("update app.contratos set vigente_hasta = '2026-11-30' where id = :i"), {"i": nov})
+    dic = {**PLAZO_IMILE, "multa": {"tipo": "FIJO_POR_DIA", "valor": 1000}}
+    crear_contrato(s, cuenta, dic, vigente_desde=date(2026, 12, 1))
+
+
+def test_contrato_en_fecha_del_corte(sesion_lucg: Session, storage_compartido: dict[str, bytes]) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    _contratos_nov_y_dic(s, cuenta)
+    esc = _armar(s, cuenta)
+    nov = calcular_reporte(s, cuenta, "2026-11", ahora=DIA_5)
+    assert (nov.multa.estado, nov.multa.leyenda) == ("POR_CONFIRMAR", LEYENDA_POR_CONFIRMAR)
+    assert _por_guia(nov.vencidos)[esc.guias["A"]].multa_monto is None
+    dic = calcular_reporte(s, cuenta, "2026-12", ahora=DIA_5)
+    assert dic.multa.estado == "CALCULADA" and dic.multa.leyenda is None
+    a = _por_guia(dic.tarde)[esc.guias["A"]]  # 02/12 10:00 - 28/11 23:59 → 4 días iniciados
+    assert (a.multa_estado, a.multa_monto) == ("CALCULADA", Decimal("4000.00"))
+    assert dic.multa.total == sum((f.multa_monto or Decimal(0)) for f in dic.vencidos + dic.tarde)
+
+
+def test_corte_montos_y_horas_como_texto_en_el_json(sesion_lucg: Session, escenario: Escenario) -> None:
+    s = sesion_lucg
+    fusionar_reglas(s, escenario.cuenta, {"multa": {"tipo": "FIJO_POR_DIA", "valor": 1000}})
+    datos = json.loads(calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5).model_dump_json())
+    # Vencidos A (3 días) y D (6 días) más C tarde (6 días): 15 días a 1 000.
+    assert datos["multa"] == {
+        "estado": "CALCULADA",
+        "tipo": "FIJO_POR_DIA",
+        "total": "15000.00",
+        "leyenda": None,
+    }
+    assert all(isinstance(f["multa_monto"], str) for f in datos["vencidos"] + datos["tarde"])
+    assert datos["corte"] == "2026-12-01T04:59:59.999999Z"
+    assert all(f["fecha_limite"].endswith("Z") for f in datos["vencidos"])

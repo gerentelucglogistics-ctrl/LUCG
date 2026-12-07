@@ -9,8 +9,12 @@ transacción (fase 1.5; D-06..D-10, ADR-018).
   sobrescribe (P-01.5-03, T-01.5-08).
 - Cuentas del cierre: las que tienen algún IMILE_LLEGADA o IMILE_ENTREGA sin conflicto hasta el corte, aunque
   solo tengan pendientes viejos (resolución 4 de la investigación).
-- El corte es el último instante del mes en Bogotá (D-08); la huella es sha256 del JSON canónico del reporte,
-  sin `aviso.congelado_en`, para que el borrador y lo congelado coincidan.
+- El corte es el último instante del mes en Bogotá (D-08). Pendientes, vencidos y tarde se miden al corte con
+  `seguimiento.al_corte` (llegada y entrega contra el corte, contrato vigente en la fecha del corte), así que
+  da lo mismo calcular el día 2 o el día 5 del mes siguiente.
+- La huella es sha256 del JSON canónico del reporte sin lo que depende del momento del cálculo:
+  `aviso.congelado_en` y `aviso.ultima_importacion_entregas` (una importación del mes siguiente la mueve sin
+  cambiar el mes). Así el borrador y lo congelado coinciden.
 - Solo lee `app.eventos` (reglas 2 y 3: nunca escribe eventos, P-01.5-04). No hace commit: el llamador (router
   o CLI) ya fijó el contexto y confirma. La hora actual siempre llega como parámetro (`ahora`).
 """
@@ -34,6 +38,7 @@ from app.modules.conectores.imile.esquemas_cierre import (
     EntregasMesImile,
     EntregasMunicipioImile,
     EntregasRepartidorImile,
+    FilaCorteImile,
     HuellaReporteImile,
     ReporteImile,
 )
@@ -42,7 +47,8 @@ from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.esquemas_seguimiento import MultaOut
 from app.modules.envios.estados import TipoEvento
 from app.modules.envios.plazos import BOGOTA
-from app.modules.envios.seguimiento import aviso_datos
+from app.modules.envios.seguimiento import CorteImile, FilaCorte, al_corte, aviso_datos
+from app.modules.envios.vencimientos import LEYENDA_POR_CONFIRMAR, EstimacionMulta, sumar_montos
 from app.modules.liquidacion import calculo, periodos
 from app.modules.liquidacion.errores import PeriodoInvalido, PeriodoNoTerminado
 from app.modules.liquidacion.esquemas import PeriodoOut
@@ -76,6 +82,8 @@ HUELLAS_CONGELADAS = text(
 
 _TIPOS_IMILE = [TipoEvento.IMILE_LLEGADA.value, TipoEvento.IMILE_ENTREGA.value]
 _ORDEN_CLASE: dict[ClaseRepartidorImile, int] = {"LIQUIDABLE": 0, "NO_LIQUIDABLE": 1, "PENDIENTE": 2}
+# Campos del aviso que dependen del momento del cálculo y no del mes: fuera de la huella.
+_FUERA_DE_HUELLA = frozenset({"congelado_en", "ultima_importacion_entregas"})
 
 
 def _validar(periodo: str) -> None:
@@ -89,6 +97,13 @@ def corte_del_periodo(periodo: str) -> datetime:
     anio, mes = (int(x) for x in periodo.split("-"))
     siguiente = datetime(anio + (mes == 12), 1 if mes == 12 else mes + 1, 1, tzinfo=BOGOTA)
     return (siguiente - timedelta(microseconds=1)).astimezone(UTC)
+
+
+def inicio_del_periodo(periodo: str) -> datetime:
+    """Primer instante del mes en Bogotá, en UTC."""
+    _validar(periodo)
+    anio, mes = (int(x) for x in periodo.split("-"))
+    return datetime(anio, mes, 1, tzinfo=BOGOTA).astimezone(UTC)
 
 
 def _cuentas_del_cierre(s: Session, corte: datetime) -> list[uuid.UUID]:
@@ -163,25 +178,47 @@ def _entregas_del_mes(s: Session, cuenta_id: uuid.UUID, periodo: str) -> Entrega
 # --- reporte --------------------------------------------------------------------------------------------
 
 
+def _fila(f: FilaCorte) -> FilaCorteImile:
+    """Sin `envio_id`: el JSON congelado lleva guía y guía LUCG."""
+    return FilaCorteImile.model_validate(f, from_attributes=True)
+
+
+def _multa(c: CorteImile) -> MultaOut:
+    filas = c.vencidos + c.tarde
+    total = sumar_montos(c.config, (EstimacionMulta(f.multa_estado, f.multa_monto) for f in filas))
+    return MultaOut(
+        estado=total.estado,
+        tipo=c.config.tipo,
+        total=total.monto,
+        leyenda=LEYENDA_POR_CONFIRMAR if total.estado == "POR_CONFIRMAR" else None,
+    )
+
+
 def calcular_reporte(s: Session, cuenta_id: uuid.UUID, periodo: str, *, ahora: datetime) -> ReporteImile:
-    """Reporte IMILE de la cuenta en el periodo, medido al corte (o a `ahora` si el mes no ha terminado)."""
+    """Reporte IMILE de la cuenta en el periodo, medido al corte (o a `ahora` si el mes no ha terminado).
+
+    Borrador: `aviso.congelado_en` es None; el cierre lo fija al congelar.
+    """
     corte = corte_del_periodo(periodo)
     referencia = min(corte, ahora)
+    c = al_corte(s, cuenta_id, corte=referencia, periodo_desde=inicio_del_periodo(periodo))
+    aviso = aviso_datos(s, cuenta_id, ahora=referencia, hasta=referencia)
     return ReporteImile(
         periodo=periodo,
         corte=corte,
         entregas=_entregas_del_mes(s, cuenta_id, periodo),
-        pendientes_al_corte=0,
-        vencidos=[],
-        tarde=[],
-        multa=MultaOut(estado="POR_CONFIRMAR", tipo=None, total=None, leyenda=None),
-        aviso=AvisoCierreImile(**aviso_datos(s, cuenta_id, ahora=referencia).model_dump()),
+        pendientes_al_corte=c.pendientes,
+        vencidos=[_fila(f) for f in c.vencidos],
+        tarde=[_fila(f) for f in c.tarde],
+        multa=_multa(c),
+        aviso=AvisoCierreImile(**aviso.model_dump()),
     )
 
 
 def _huella(datos: Mapping[str, Any]) -> str:
-    """sha256 del JSON canónico (sort_keys, sin espacios; montos y horas ya como texto) sin `congelado_en`."""
-    aviso = {k: v for k, v in datos["aviso"].items() if k != "congelado_en"}
+    """sha256 del JSON canónico (sort_keys, sin espacios; montos y horas ya como texto), sin los campos del
+    aviso que dependen del momento del cálculo (`_FUERA_DE_HUELLA`)."""
+    aviso = {k: v for k, v in datos["aviso"].items() if k not in _FUERA_DE_HUELLA}
     canonico = json.dumps({**datos, "aviso": aviso}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonico.encode()).hexdigest()
 
