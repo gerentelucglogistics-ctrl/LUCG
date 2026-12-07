@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cierre de fase: push, PR a dev, fusión con scripts/fusionar-dev.sh (bot, checks de D-14), despliegue a dev con pruebas en dev.
+# Cierre de fase: push, PR a dev, fusión con scripts/fusionar-dev.sh (bot, checks de D-14), despliegue a dev (migraciones, API y pruebas en dev solo si el commit trae código, ADR-017).
 # Uso: ./scripts/cierre-fase.sh "H1 / 1.2 Importador IMILE"
 # Nunca toca main: al terminar la fase, scripts/promover-prod.sh lleva dev a main y jaras97 aprueba
 # una vez el entorno prod (ADR-013).
@@ -32,7 +32,7 @@ echo "== 3/4 Fusión en ${BASE}"
 MERGE_SHA=$(gh pr view "$PR" --json mergeCommit -q .mergeCommit.oid)
 [ -n "$MERGE_SHA" ] || { echo "No se obtuvo el commit de fusión del PR #${PR}"; exit 1; }
 
-echo "== 4/4 Esperando despliegue a dev (${MERGE_SHA:0:7}, incluye pruebas en dev)"
+echo "== 4/4 Esperando despliegue a dev (${MERGE_SHA:0:7}; migraciones, API y pruebas en dev solo si el commit trae código, ADR-017)"
 RUN=""
 for _ in $(seq 1 18); do
   RUN=$(gh run list --workflow "Despliegue a dev" --commit "$MERGE_SHA" --limit 1 --json databaseId -q '.[0].databaseId // empty')
@@ -47,7 +47,8 @@ cat <<MSG
 Evidencia para .planning/phases/<fase>/verificacion.md
 - PR: $(gh pr view "$PR" --json url -q .url)
 - Fusionado por: $(gh pr view "$PR" --json mergedBy -q .mergedBy.login)
-- Despliegue a dev (con pruebas en dev): $(gh run view "$RUN" --json url -q .url)
+- Despliegue a dev: $(gh run view "$RUN" --json url -q .url)
+- Jobs del despliegue: $(gh run view "$RUN" --json jobs --jq '[.jobs[] | "\(.name)=\(.conclusion)"] | join(", ")')
 - MERGE_SHA (release Sentry): ${MERGE_SHA}
 Siguiente: /gsd:verify-work sobre el entorno dev.
 MSG
