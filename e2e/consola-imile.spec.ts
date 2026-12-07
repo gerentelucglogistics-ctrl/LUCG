@@ -1,10 +1,10 @@
-import fs from "node:fs";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page, Route } from "@playwright/test";
-import { expect, test as base } from "./bypass";
-import { AVISO_SIN_CONEXION, PANTALLAS_REALES, type PantallaReal } from "./consola-pantallas";
-import { ARCHIVO_SESION } from "./sesion";
+import { expect } from "./bypass";
+import { haySesion as hay, subirImportacion, testConSesion as test } from "./consola";
+import { PANTALLAS_REALES, type PantallaReal } from "./consola-pantallas";
+import { AVISO_SIN_CONEXION } from "./matriz-estados";
 
 // Consola real de IMILE (fase 1.5, D-01, D-05, D-14): recorrido con sesión de las pantallas sobre la API real, en los
 // proyectos local y dev (entra a e2e:dev en cada despliegue).
@@ -18,17 +18,8 @@ import { ARCHIVO_SESION } from "./sesion";
 const cuenta = process.env.E2E_CUENTA_IMILE;
 const FIXTURE = path.resolve(__dirname, "../apps/api/tests/fixtures/imile/entregas_dia.xlsx");
 
-// La sesión la escribe el proyecto setup; se comprueba al correr la prueba, no al cargar el archivo.
-const hay = () => fs.existsSync(ARCHIVO_SESION);
-const test = base.extend({
-  storageState: async ({}, use) => {
-    await use(hay() ? ARCHIVO_SESION : undefined);
-  },
-});
-
-// Capturas por fallo apagadas en todo el archivo (T-01.5-48): repartidores, liquidación y cierre muestran nombres reales
-// de dev, y Playwright solo permite cambiar `screenshot` a nivel de archivo (en un describe fuerza otro worker).
-test.use({ screenshot: "off" });
+// Capturas, trazas y video apagados en el proyecto `consola-imile` (T-01.5-48): repartidores, liquidación y cierre
+// muestran nombres reales de dev. Ver playwright.config.ts.
 
 test.beforeEach(() => {
   test.skip(!cuenta, "falta E2E_CUENTA_IMILE (cuenta «E2E IMILE» del ambiente)");
@@ -49,12 +40,7 @@ const devolver = (cuerpo: unknown, estado = 200) => responder((ruta) => ruta.ful
 
 /** Sube el fixture por la pantalla de carga y espera el estado final del reporte; devuelve id y cifras. */
 async function subirFixture(page: Page) {
-  await page.goto(`/consola/imile/carga?cuenta=${cuenta}`);
-  await page.locator('input[type="file"]').setInputFiles(FIXTURE);
-  await expect(page.getByTestId("archivo-nombre")).toContainText("entregas_dia.xlsx");
-  await page.getByRole("button", { name: "Cargar", exact: true }).click();
-  await expect(page).toHaveURL(/importacion=/);
-  const id = new URL(page.url()).searchParams.get("importacion")!;
+  const id = await subirImportacion(page, FIXTURE, cuenta!);
   await expect(page.getByRole("heading", { name: "Reporte de importación" })).toBeVisible();
   // El reporte se sondea cada 2 s: se espera un estado final (COMPLETADA o COMPLETADA_CON_ERRORES), nunca FALLIDA.
   await expect(page.getByText(/^Importación completada/)).toBeVisible({ timeout: 90_000 });

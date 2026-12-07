@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
 import { RELACION_LLEGADA } from "../apps/web/src/prototipo/datos/recepcion";
 import { expect, test } from "./bypass";
-import { ESTADOS_PANTALLA, NO_APLICA, PANTALLAS_CONSOLA } from "./pantallas-consola";
+import { ESTADOS_PANTALLA, NO_APLICA, PANTALLAS_CONSOLA } from "./prototipo-pantallas";
 import { PANTALLAS_PWA } from "./pantallas-pwa";
 import { claveSesion, sesionPorApi } from "./sesion";
 

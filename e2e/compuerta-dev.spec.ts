@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect as expectBase, test as base } from "./bypass";
-import { ARCHIVO_SESION, claveSesion } from "./sesion";
+import { expect as expectBase } from "./bypass";
+import { apiConSesion, haySesion as hay, subirImportacion, testConSesion as test } from "./consola";
 
 // Compuerta H1 de la fase 1.5 (D-12) hecha como el coordinador y solo por la consola: carga de los archivos reales de
 // IMILE, equivalencias de DA según un CSV privado, revisión de liquidación y, aparte, el cierre irreversible de los
@@ -35,14 +35,6 @@ const TEXTO_TIPO: Record<string, string> = {
   NIT: "NIT",
 };
 const PREFIJO_FILA = "equivalencia-";
-
-// La sesión la escribe el proyecto setup; se comprueba al correr la prueba, no al cargar el archivo.
-const hay = () => fs.existsSync(ARCHIVO_SESION);
-const test = base.extend({
-  storageState: async ({}, use) => {
-    await use(hay() ? ARCHIVO_SESION : undefined);
-  },
-});
 
 // ---------------------------------------------------------------------------------------------------------------
 // Entradas privadas
@@ -182,18 +174,7 @@ function guardar(salida: string, nombre: string, datos: unknown): void {
 // API con la sesión de la página (el token nunca se imprime)
 // ---------------------------------------------------------------------------------------------------------------
 
-async function token(page: Page): Promise<string> {
-  const clave = claveSesion(process.env.E2E_SUPABASE_URL!);
-  const crudo = await page.evaluate((k) => localStorage.getItem(k), clave);
-  exigir(crudo !== null, "la página no tiene sesión");
-  return (JSON.parse(crudo!) as { access_token: string }).access_token;
-}
-
-async function leer<T>(page: Page, ruta: string): Promise<T> {
-  const r = await page.request.get(`${API}${ruta}`, { headers: { Authorization: `Bearer ${await token(page)}` } });
-  exigir(r.ok(), `GET ${ruta.split("?")[0]!.replace(/[0-9a-f-]{36}/g, ":id")}: HTTP ${r.status()}`);
-  return (await r.json()) as T;
-}
+const leer = <T>(page: Page, ruta: string) => apiConSesion<T>(page, "GET", ruta);
 
 type Equivalencia = { id: string; da: string; estado: string };
 type Repartidor = {
@@ -230,12 +211,7 @@ async function conSesion(page: Page): Promise<void> {
 
 /** Sube un archivo por la pantalla de carga; devuelve el id de la importación y su reporte (solo conteos). */
 async function subir(page: Page, archivo: string, cuenta: string) {
-  await page.goto(`/consola/imile/carga?cuenta=${cuenta}`);
-  await page.locator('input[type="file"]').setInputFiles(archivo);
-  await expect(page.getByTestId("archivo-nombre")).toBeVisible();
-  await page.getByRole("button", { name: "Cargar", exact: true }).click();
-  await expect(page).toHaveURL(/importacion=/);
-  const id = new URL(page.url()).searchParams.get("importacion")!;
+  const id = await subirImportacion(page, archivo, cuenta);
   type Reporte = {
     estado: string;
     filas_total: number;

@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, test as base } from "./bypass";
+import { expect } from "./bypass";
+import { apiConSesion, haySesion as hay, subirImportacion, testConSesion as test } from "./consola";
 import { PANTALLAS_REALES } from "./consola-pantallas";
-import { ARCHIVO_SESION, claveSesion } from "./sesion";
 
 // Capturas de la consola real (fase 1.5, D-14) en escritorio (1440×900) y móvil (Pixel 7): las nueve pantallas con
 // datos y el diálogo de cierre abierto, sin confirmar. Se guardan en .planning/phases/01.5-consola/capturas/.
@@ -21,13 +21,6 @@ const CAPTURAS = path.resolve(__dirname, "../.planning/phases/01.5-consola/captu
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
 const PENDIENTES_QUE_SE_DEJAN = 3;
 
-const hay = () => fs.existsSync(ARCHIVO_SESION);
-const test = base.extend({
-  storageState: async ({}, use) => {
-    await use(hay() ? ARCHIVO_SESION : undefined);
-  },
-});
-
 test.describe.configure({ mode: "serial" });
 
 test.beforeEach(() => {
@@ -35,20 +28,8 @@ test.beforeEach(() => {
   test.skip(!hay(), "sin sesión de e2e (el setup se omitió por falta de variables)");
 });
 
-async function token(page: Page): Promise<string> {
-  const crudo = await page.evaluate((k) => localStorage.getItem(k), claveSesion(process.env.E2E_SUPABASE_URL!));
-  return (JSON.parse(crudo!) as { access_token: string }).access_token;
-}
-
-async function api<T>(page: Page, metodo: "GET" | "POST", ruta: string, datos?: unknown): Promise<T> {
-  const r = await page.request.fetch(`${API}${ruta}`, {
-    method: metodo,
-    headers: { Authorization: `Bearer ${await token(page)}` },
-    data: datos,
-  });
-  expect(r.ok(), `${metodo} ${ruta.split("?")[0]}: HTTP ${r.status()}`).toBe(true);
-  return (await r.json()) as T;
-}
+const api = <T>(page: Page, metodo: "GET" | "POST", ruta: string, datos?: unknown) =>
+  apiConSesion<T>(page, metodo, ruta, datos, API);
 
 type Pagina<T> = { total: number; items: T[] };
 type Importacion = { id: string; tipo: string };
@@ -56,11 +37,7 @@ type Repartidor = { id: string };
 type Equivalencia = { id: string };
 
 async function importar(page: Page, archivo: string): Promise<void> {
-  await page.goto(`/consola/imile/carga?cuenta=${SEMILLA}`);
-  await page.locator('input[type="file"]').setInputFiles(path.join(FIXTURES, archivo));
-  await page.getByRole("button", { name: "Cargar", exact: true }).click();
-  await expect(page).toHaveURL(/importacion=/);
-  const id = new URL(page.url()).searchParams.get("importacion")!;
+  const id = await subirImportacion(page, path.join(FIXTURES, archivo), SEMILLA);
   await expect
     .poll(async () => (await api<{ estado: string }>(page, "GET", `/api/v1/importaciones/${id}?limite=1`)).estado, {
       timeout: 120_000,

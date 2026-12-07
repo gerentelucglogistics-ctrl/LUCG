@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 // Matriz de las pantallas REALES de la consola (fase 1.5, D-01 y D-05) que recorre consola-imile.spec.ts.
 // Los textos se copian de las pantallas de apps/web/src/consola/pantallas; no es la matriz del prototipo de 0.3
-// (esa vive en pantallas-consola.ts y solo cubre ingreso y recepción).
+// (esa vive en prototipo-pantallas.ts y solo cubre ingreso y recepción).
 
 export type PantallaReal = {
   id: string;
@@ -28,8 +28,6 @@ export type PantallaReal = {
   /** Pantallas con datos globales (nombres reales): sin capturas por fallo (T-01.5-48). */
   datosGlobales: boolean;
 };
-
-export const AVISO_SIN_CONEXION = /Sin conexión\. Los datos pueden estar desactualizados/;
 
 const CONTROLES = [
   "WEB_SIN_APP",

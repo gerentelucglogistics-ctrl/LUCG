@@ -114,7 +114,7 @@ awk -F, 'NR > 1 { if ($1 != "") print $1; if ($4 != "") print $4 }' "$TMP/eq.csv
 
 PASO="carga en la cuenta E2E"
 # Como en dev, «E2E IMILE» ya tiene entregas: sus DA pendientes bloquean el cierre hasta que la fase cerrar los marca.
-pnpm exec playwright test --project=local consola-imile --grep "se sube dos veces" --reporter=list >"$TMP/e2e-carga.log" 2>&1 \
+pnpm exec playwright test --project=consola-imile consola-imile --grep "se sube dos veces" --reporter=list >"$TMP/e2e-carga.log" 2>&1 \
   || { tail -n 15 "$TMP/e2e-carga.log" >&2; fallo "$PASO"; }
 echo "ensayo: cuenta E2E con su carga: ok"
 

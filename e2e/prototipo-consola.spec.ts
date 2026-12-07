@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { RELACION_LLEGADA } from "../apps/web/src/prototipo/datos/recepcion";
 import { expect, test } from "./bypass";
-import { ESTADOS_PANTALLA, NO_APLICA, PANTALLAS_CONSOLA } from "./pantallas-consola";
+import { ESTADOS_PANTALLA, NO_APLICA, PANTALLAS_CONSOLA } from "./prototipo-pantallas";
 
 // Prototipo de la consola que se conserva (D-03 de 0.3; recorte de 1.5): ingreso y recepción por escaneo, con cuatro
 // estados por pantalla y accesibilidad. Las pantallas reales se prueban en consola-imile.spec.ts.
