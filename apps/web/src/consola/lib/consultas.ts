@@ -4,6 +4,7 @@ import { errorDe } from "./errores";
 
 // Claves de TanStack Query en un solo sitio: las mutaciones invalidan por aquí.
 export const claves = {
+  yo: ["yo"] as const,
   cuentas: ["cuentas", "IMILE"] as const,
   resumen: (cuenta: string) => ["resumen", cuenta] as const,
 };
@@ -31,4 +32,22 @@ export function useResumen(cuenta: string | undefined) {
       return r.data;
     },
   });
+}
+
+/** Perfil de la persona con sesión (usuario y contexto que aplica la API). */
+export function useYo(habilitada: boolean) {
+  return useQuery({
+    queryKey: claves.yo,
+    enabled: habilitada,
+    queryFn: async () => {
+      const r = await api.GET("/api/v1/yo");
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+  });
+}
+
+/** Versión de la API (diagnóstico). */
+export function useSalud() {
+  return useQuery({ queryKey: ["health"], queryFn: async () => (await api.GET("/api/v1/health")).data });
 }

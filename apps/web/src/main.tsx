@@ -3,6 +3,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import * as Sentry from "@sentry/react";
+import { esError4xx } from "./consola/lib/errores";
 import "./index.css";
 
 const Consola = React.lazy(() => import("./consola/Consola"));
@@ -18,6 +19,9 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({ dsn: import.meta.env.VITE_SENTRY_DSN, environment: import.meta.env.VITE_APP_ENV, release: __APP_VERSION__ });
 }
 
+// Un 4xx no se arregla reintentando; el resto se reintenta como máximo 2 veces.
+const clienteConsultas = new QueryClient({ defaultOptions: { queries: { retry: (n, e) => !esError4xx(e) && n < 2 } } });
+
 const router = createBrowserRouter([
   { path: "/", element: <Login /> },
   { path: "/login", element: <Login /> },
@@ -29,7 +33,7 @@ const router = createBrowserRouter([
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={clienteConsultas}>
       <React.Suspense fallback={<p>Cargando…</p>}>
         <RouterProvider router={router} />
       </React.Suspense>
