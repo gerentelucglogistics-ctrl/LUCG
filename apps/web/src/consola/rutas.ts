@@ -1,10 +1,11 @@
-import { GitMerge, History, LayoutDashboard, Lock, Search, ShieldAlert, Stethoscope, Upload, Users, type LucideIcon } from "lucide-react";
+import { GitMerge, History, LayoutDashboard, Lock, Search, ShieldAlert, Stethoscope, Upload, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import CierreMes from "./pantallas/CierreMes";
 import Carga from "./pantallas/Carga";
 import Equivalencias from "./pantallas/Equivalencias";
 import Diagnostico from "./pantallas/Diagnostico";
 import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
+import Liquidacion from "./pantallas/Liquidacion";
 import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
 import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
@@ -52,6 +53,15 @@ export const rutasConsola: RutaConsola[] = [
     Icono: Users,
     seccion: "Liquidación",
     Pantalla: TarifasRepartidor,
+    oculta: true,
+  },
+  { path: "liquidacion", texto: "Liquidación", Icono: Wallet, seccion: "Liquidación", Pantalla: Liquidacion },
+  {
+    path: "liquidacion/:periodo",
+    texto: "Liquidación del periodo",
+    Icono: Wallet,
+    seccion: "Liquidación",
+    Pantalla: Liquidacion,
     oculta: true,
   },
   { path: "envios", texto: "Buscar envío", Icono: Search, seccion: "Envíos", Pantalla: BuscarEnvio },

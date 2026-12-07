@@ -183,3 +183,11 @@ export const TEXTO_CLASE_REPARTIDOR: Record<string, string> = {
 export function textoClaseRepartidor(clase: string): string {
   return TEXTO_CLASE_REPARTIDOR[clase] ?? clase;
 }
+
+export const TEXTO_CONCEPTO_CARGO: Record<string, string> = {
+  PAGO_ENTREGA: "Pago por entrega",
+};
+
+export function textoConceptoCargo(concepto: string): string {
+  return TEXTO_CONCEPTO_CARGO[concepto] ?? concepto;
+}
