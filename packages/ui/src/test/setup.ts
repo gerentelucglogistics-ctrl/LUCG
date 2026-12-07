@@ -4,3 +4,11 @@ import { afterEach } from "vitest";
 
 // Sin `globals: true` RTL no limpia solo el DOM entre pruebas.
 afterEach(() => cleanup());
+
+// Radix (Select, Dialog) usa APIs del navegador que jsdom no trae; algunas pruebas corren en entorno node.
+if (typeof Element !== "undefined") {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.setPointerCapture ??= () => {};
+  Element.prototype.releasePointerCapture ??= () => {};
+  Element.prototype.scrollIntoView ??= () => {};
+}

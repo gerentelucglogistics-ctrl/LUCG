@@ -121,10 +121,6 @@ beforeEach(() => {
     if (ruta === "/api/v1/cierres/imile/{periodo}") return { data: datos.reporte };
     return { data: {} };
   });
-  Element.prototype.hasPointerCapture = () => false;
-  Element.prototype.setPointerCapture = () => {};
-  Element.prototype.releasePointerCapture = () => {};
-  Element.prototype.scrollIntoView = () => {};
 });
 afterEach(() => act(() => onlineManager.setOnline(true)));
 

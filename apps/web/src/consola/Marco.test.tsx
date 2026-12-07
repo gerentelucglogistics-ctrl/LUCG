@@ -56,8 +56,6 @@ describe("Marco", () => {
   });
 
   it("cambiar de cuenta actualiza ?cuenta= y conserva la ruta y la página sin recargar", async () => {
-    Element.prototype.hasPointerCapture = () => false;
-    Element.prototype.scrollIntoView = () => undefined;
     renderConConsulta(ui, { ruta: "/consola/imile?cuenta=c1&rango=3-5&posicion=50" });
     const selector = await screen.findByLabelText("Cuenta");
     expect(selector).toHaveTextContent("IMILE");

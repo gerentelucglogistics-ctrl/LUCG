@@ -126,9 +126,6 @@ describe("SelectorCuenta", () => {
   ];
 
   it("muestra la cuenta elegida y llama alCambiar con otra", async () => {
-    // Radix Select necesita estas APIs del navegador que jsdom no trae.
-    Element.prototype.hasPointerCapture = () => false;
-    Element.prototype.scrollIntoView = () => undefined;
     const alCambiar = vi.fn();
     render(<SelectorCuenta cuentas={cuentas} valor="c1" alCambiar={alCambiar} />);
     const selector = screen.getByLabelText("Cuenta");

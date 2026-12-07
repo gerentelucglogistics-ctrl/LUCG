@@ -53,14 +53,6 @@ beforeEach(() => {
 });
 afterEach(() => act(() => onlineManager.setOnline(true)));
 
-// Radix Select usa APIs de puntero que jsdom no trae.
-beforeEach(() => {
-  Element.prototype.hasPointerCapture = () => false;
-  Element.prototype.setPointerCapture = () => {};
-  Element.prototype.releasePointerCapture = () => {};
-  Element.prototype.scrollIntoView = () => {};
-});
-
 async function elegir(etiqueta: string, texto: string) {
   const dialogo = screen.getByRole("dialog");
   await userEvent.click(within(dialogo).getByRole("combobox", { name: etiqueta }));

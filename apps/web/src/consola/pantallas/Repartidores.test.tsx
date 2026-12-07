@@ -39,10 +39,6 @@ beforeEach(() => {
     if (ruta === "/api/v1/repartidores/{repartidor_id}/tarifas") return { data: TARIFAS };
     return { data: {} };
   });
-  Element.prototype.hasPointerCapture = () => false;
-  Element.prototype.setPointerCapture = () => {};
-  Element.prototype.releasePointerCapture = () => {};
-  Element.prototype.scrollIntoView = () => {};
 });
 afterEach(() => act(() => onlineManager.setOnline(true)));
 

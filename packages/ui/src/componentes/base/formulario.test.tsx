@@ -67,7 +67,6 @@ describe("Selector", () => {
     expect(screen.getByLabelText("Municipio")).toHaveTextContent("Apartadó");
   });
   it("la lista abierta no pasa del espacio disponible: con muchas opciones se desplaza", async () => {
-    // Radix usa estas APIs del navegador que jsdom no trae.
     Element.prototype.hasPointerCapture ??= () => false;
     Element.prototype.setPointerCapture ??= () => {};
     Element.prototype.releasePointerCapture ??= () => {};
