@@ -1,21 +1,22 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.0
+milestone_name: milestone
 current_phase: "01.5"
 current_phase_name: Consola
-current_plan: 15
+current_plan: 16
 status: executing
-stopped_at: Completed 01.5-14-PLAN.md
-last_updated: "2026-12-07T17:25:38.437Z"
+stopped_at: Completed 01.5-15-PLAN.md
+last_updated: "2026-12-07T20:39:15.777Z"
 last_activity: 2026-12-07
-last_activity_desc: Phase 01.5 execution started
+last_activity_desc: Plan 01.5-15 completado (compuerta H1 cerrada en dev)
 state_head: cb14be0fbf207aa5ea3a98a455909a7197dbb3c5
 progress:
-  total_phases: 31
+  total_phases: 37
   completed_phases: 10
-  total_plans: 61
-  completed_plans: 111
-milestone_name: milestone
+  total_plans: 127
+  completed_plans: 126
+  percent: 27
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -115,21 +116,21 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 01.5 (Consola) — EXECUTING
-Plan: 15 of 16
+Plan: 16 of 16
 **Current Phase:** 01.5
 **Current Phase Name:** Consola
-**Current Plan:** 15
+**Current Plan:** 16
 **Total Plans in Phase:** 16
 **Status:** Ready to execute
-**Last Activity:** 2026-12-07 — Phase 01.5 execution started
-**Last Activity Description:** Phase 01.5 execution started
+**Last Activity:** 2026-12-07
+**Last Activity Description:** Plan 01.5-15 completado (compuerta H1 cerrada en dev)
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-07T17:25:38.332Z
-**Stopped at:** Completed 01.5-14-PLAN.md
+**Last session:** 2026-12-07T20:39:15.774Z
+**Stopped at:** Completed 01.5-15-PLAN.md
 **Resume File:** None
 
 ## Performance Metrics
@@ -145,6 +146,7 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 | Phase 01.5 P10 | 35min | 3 tasks | 11 files |
 | Phase 01.5 P12 | 75 min | 3 tasks | 22 files |
 | Phase 01.5 P14 | ~2h 30m | 2 tasks | 5 files |
+| Phase 01.5 P15 | ~2h | 3 tasks | 6 files |
 
 ## Decisions
 
@@ -156,3 +158,5 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 01.5]: 01.5-10: guardia opción A (jaras97, 2026-12-07): el agente lanza usuarios.yml solo con entorno=dev explícito, nunca prod
 - [Phase 01.5]: 01.5-10: usuarios.yml es la única excepción a un solo job con environment: prod (ADR-019); prod solo desde main
 - [Phase 01.5]: 01.5-14: login.spec (solo local) lee el contexto en /consola/diagnostico; compuerta.test.sh hermetica frente a E2E_* heredadas; .planning/state.json en .gitignore
+- [Phase 01.5]: 01.5-15: la compuerta valida el CSV privado solo para los DA pendientes (opción 2)
+- [Phase 01.5]: 01.5-15: huella de liquidación igual en 2026-10 y 2026-11 (sha256 de []) porque dev no tiene tarifas ni cargos; esperado
