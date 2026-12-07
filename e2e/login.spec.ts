@@ -11,6 +11,8 @@ test("el administrador entra y la API aplica su contexto", async ({ page }, test
   await page.getByLabel("Contraseña").fill(clave!);
   await page.getByRole("button", { name: "Entrar" }).click();
   await page.waitForURL(/\/consola/);
+  // /consola abre el tablero (D-04); el contexto de la API se ve en el diagnóstico.
+  await page.goto("/consola/diagnostico");
   await expect(page.getByTestId("yo-rol-db")).toHaveText("lucg_api");
   await expect(page.getByTestId("yo-org-tipo")).toHaveText("lucg");
 });
