@@ -1,7 +1,6 @@
-import { ENVIOS_IMILE } from "../apps/web/src/prototipo/datos/envios";
-
-// Matriz declarativa de las pantallas de la consola del prototipo y el texto que cada estado debe mostrar.
-// La usan prototipo-consola.spec.ts y acta-pantallas.spec.ts (plan 16).
+// Matriz declarativa de las pantallas que se conservan del prototipo de la consola (ingreso y recepción por escaneo, H2)
+// y el texto que cada estado debe mostrar. Las demás pantallas de 0.3 se borraron en 1.5 (D-03): son reales y su matriz
+// vive en consola-pantallas.ts. La usan prototipo-consola.spec.ts y acta-pantallas.spec.ts.
 import { CARGANDO, NO_APLICA, type EsperadoEstado, type EstadoPantalla } from "./matriz-estados";
 
 export { ESTADOS_PANTALLA, NO_APLICA } from "./matriz-estados";
@@ -26,72 +25,6 @@ export const PANTALLAS_CONSOLA: PantallaConsola[] = [
       vacio: NO_APLICA,
       error: { texto: "Correo o contraseña incorrectos" },
       "sin-conexion": SIN_CONEXION,
-    },
-  },
-  {
-    id: "tablero",
-    nombre: "Tablero IMILE",
-    ruta: "/prototipo/consola/imile",
-    estados: {
-      cargando: CARGANDO,
-      vacio: { texto: "No hay envíos pendientes de IMILE" },
-      error: { texto: /No pudimos cargar los pendientes de IMILE/ },
-      "sin-conexion": SIN_CONEXION,
-    },
-  },
-  {
-    id: "detalle",
-    nombre: "Detalle de envío",
-    ruta: `/prototipo/consola/envios/${ENVIOS_IMILE[0].guia_lucg}`,
-    estados: {
-      cargando: CARGANDO,
-      vacio: { texto: "Este envío aún no tiene eventos" },
-      error: { texto: /No pudimos cargar el envío/ },
-      "sin-conexion": SIN_CONEXION,
-    },
-  },
-  {
-    id: "carga",
-    nombre: "Carga de archivos IMILE",
-    ruta: "/prototipo/consola/imile/carga",
-    estados: {
-      cargando: CARGANDO,
-      vacio: { texto: "Aún no hay importaciones" },
-      error: { texto: /No pudimos cargar el historial/ },
-      "sin-conexion": { texto: "Importar no está disponible sin conexión." },
-    },
-  },
-  {
-    id: "equivalencias",
-    nombre: "Equivalencias de repartidores",
-    ruta: "/prototipo/consola/imile/equivalencias",
-    estados: {
-      cargando: CARGANDO,
-      vacio: { texto: "No hay nombres pendientes de confirmar" },
-      error: { texto: /No pudimos cargar las equivalencias/ },
-      "sin-conexion": { texto: "Confirmar no está disponible sin conexión." },
-    },
-  },
-  {
-    id: "liquidacion",
-    nombre: "Liquidación",
-    ruta: "/prototipo/consola/imile/liquidacion",
-    estados: {
-      cargando: CARGANDO,
-      vacio: { texto: /No hay entregas para liquidar en/ },
-      error: { texto: /No pudimos cargar la liquidación/ },
-      "sin-conexion": { texto: "Descargar no está disponible sin conexión." },
-    },
-  },
-  {
-    id: "cierre",
-    nombre: "Cierre de mes IMILE",
-    ruta: "/prototipo/consola/imile/cierre",
-    estados: {
-      cargando: CARGANDO,
-      vacio: { texto: /No hay entregas de IMILE en/ },
-      error: { texto: /No pudimos cargar el cierre del mes/ },
-      "sin-conexion": { texto: "Cerrar el mes no está disponible sin conexión." },
     },
   },
   {

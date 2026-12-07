@@ -10,7 +10,7 @@ export default function RutasPrototipo() {
       <BandaPrototipo />
       <Routes>
         <Route path="consola/ingreso" element={<Ingreso />} />
-        <Route path="consola" element={<Navigate to="imile" replace />} />
+        <Route path="consola" element={<Navigate to="recepcion" replace />} />
         <Route element={<Marco />}>
           {rutasConsola.map(({ path, Pantalla }) => (
             <Route key={path} path={path} element={<Pantalla />} />

@@ -7,6 +7,9 @@ import { ESTADOS_PANTALLA, NO_APLICA, PANTALLAS_CONSOLA } from "./pantallas-cons
 import { PANTALLAS_PWA } from "./pantallas-pwa";
 import { claveSesion, sesionPorApi } from "./sesion";
 
+// Recortado el 2026-12-07 (D-03 de la fase 1.5): el acta de 0.3 es histórica (su huella está sobre el PDF, no sobre
+// este spec) y las pantallas de tablero, carga, equivalencias, liquidación, cierre y detalle ya son reales; aquí quedan
+// las de la consola que se conservan (ingreso y recepción) y las de la PWA.
 // Capturas del acta de pantallas (D-09): cada pantalla de la consola y de la PWA en sus estados y viewports del
 // contrato. Las celdas «N/A» de las matrices no se capturan: el acta nunca muestra la vista normal bajo la etiqueta
 // de un estado. Las capturas van a ACTA_CAPTURAS, siempre fuera del repo (T-00.3-61). Las credenciales del
@@ -91,18 +94,6 @@ test.describe("consola", () => {
       }
     });
   }
-
-  test("consola · diálogos de las acciones sensibles", async ({ page }, info) => {
-    await page.goto("/prototipo/consola/imile/equivalencias");
-    await page.getByRole("button", { name: "Confirmar repartidor" }).first().click();
-    await expect(page.getByRole("alertdialog")).toBeVisible();
-    await capturar(page, info, { app: "consola", pantalla: "equivalencias", nombre: "Equivalencias de repartidores", estado: "dialogo-confirmar" });
-
-    await page.goto("/prototipo/consola/imile/cierre?demo=normal");
-    await page.getByRole("button", { name: "Cerrar mes" }).click();
-    await expect(page.getByRole("alertdialog")).toBeVisible();
-    await capturar(page, info, { app: "consola", pantalla: "cierre", nombre: "Cierre de mes IMILE", estado: "dialogo-cierre" });
-  });
 
   test("consola · recepción con cada resultado", async ({ page }, info) => {
     const reg = { app: "consola", pantalla: "recepcion", nombre: "Recepción por escaneo" } as const;

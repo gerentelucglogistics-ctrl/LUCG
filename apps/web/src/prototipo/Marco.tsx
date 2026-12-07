@@ -1,5 +1,5 @@
 import { AvisoSinConexion, Boton, HojaLateral, cn, useEstadoDemo } from "@lucg/ui";
-import { Calculator, CalendarCheck, FileUp, LayoutDashboard, Menu, ScanLine, Users, type LucideIcon } from "lucide-react";
+import { Menu, ScanLine, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import logo from "../../../../brand/LUCG_Logistics_logo_transparente.svg?url";
@@ -9,16 +9,6 @@ type Seccion = { titulo: string; items: Item[] };
 
 const SECCIONES: Seccion[] = [
   { titulo: "Operación", items: [{ texto: "Recepción por escaneo", ruta: "/prototipo/consola/recepcion", Icono: ScanLine }] },
-  {
-    titulo: "IMILE",
-    items: [
-      { texto: "Tablero IMILE", ruta: "/prototipo/consola/imile", Icono: LayoutDashboard },
-      { texto: "Carga de archivos", ruta: "/prototipo/consola/imile/carga", Icono: FileUp },
-      { texto: "Equivalencias de repartidores", ruta: "/prototipo/consola/imile/equivalencias", Icono: Users },
-      { texto: "Liquidación", ruta: "/prototipo/consola/imile/liquidacion", Icono: Calculator },
-      { texto: "Cierre de mes", ruta: "/prototipo/consola/imile/cierre", Icono: CalendarCheck },
-    ],
-  },
 ];
 
 function Navegacion({ alNavegar }: { alNavegar?: () => void }) {

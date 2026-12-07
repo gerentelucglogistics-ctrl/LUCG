@@ -12,7 +12,7 @@ export function Ingreso() {
 
   function entrar(e: FormEvent) {
     e.preventDefault();
-    navegar("/prototipo/consola/imile");
+    navegar("/prototipo/consola/recepcion");
   }
 
   return (

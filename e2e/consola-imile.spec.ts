@@ -220,7 +220,7 @@ test.describe("envío del fixture", () => {
     await page.getByRole("combobox", { name: "Filas" }).click();
     await page.getByRole("option", { name: "Todas", exact: true }).click();
     const tabla = page.getByRole("table", { name: "Filas de la importación" });
-    await expect(tabla.getByRole("row")).not.toHaveCount(1);
+    await expect(tabla.getByRole("cell").first()).toBeVisible();
     const guias = await tabla.getByRole("row").evaluateAll((filas) =>
       filas.map((f) => f.querySelectorAll("td")[1]?.textContent?.trim() ?? "").filter((g) => g !== "" && g !== "—"),
     );
