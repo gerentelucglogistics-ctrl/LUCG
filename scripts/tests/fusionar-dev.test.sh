@@ -72,6 +72,8 @@ caso() { # nombre rc_esperado texto_esperado merge_esperado(si|no) view checks [
 }
 
 caso "valido" 0 "fusionado en dev" si "$OK_VIEW" "$OK_CHECKS"
+caso "solo docs" 0 "fusionado en dev" si "$OK_VIEW" "$(checks skipping skipping skipping skipping pass)"
+caso "solo docs con guardia fail" 1 "guardia" no "$OK_VIEW" "$(checks skipping skipping skipping skipping fail)"
 caso "base main" 1 "no apunta a dev" no "$(vista main bot-prueba false OPEN false)" "$OK_CHECKS"
 caso "autor ajeno" 1 "no lo abrió el bot" no "$(vista dev otra-persona false OPEN false)" "$OK_CHECKS"
 caso "fork" 1 "" no "$(vista dev bot-prueba true OPEN false)" "$OK_CHECKS"

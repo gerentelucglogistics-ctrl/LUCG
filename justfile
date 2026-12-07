@@ -100,11 +100,12 @@ promover-prod titulo:
 fusionar-dev pr:
 	./scripts/fusionar-dev.sh {{pr}}
 
-# Pruebas de scripts (guardia, compuerta, fusionar-dev, registro, artefactos, dominio, legal, glosario, importar-dev)
+# Pruebas de scripts (guardia, compuerta, fusionar-dev, clasificar-cambios, registro, artefactos, dominio, legal, glosario, importar-dev)
 test-scripts:
 	bash scripts/tests/guardia.test.sh
 	bash scripts/tests/compuerta.test.sh
 	bash scripts/tests/fusionar-dev.test.sh
+	bash scripts/tests/clasificar-cambios.test.sh
 	bash scripts/tests/registro-cerrado.test.sh
 	bash scripts/tests/artefactos.test.sh
 	bash scripts/tests/acta-pantallas.test.sh
