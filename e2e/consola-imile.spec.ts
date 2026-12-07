@@ -13,7 +13,7 @@ import { ARCHIVO_SESION } from "./sesion";
 // repartidores ni tarifas y nunca pulsa «Cerrar mes»: solo comprueba el estado de ese botón. La única escritura es
 // subir el fixture entregas_dia.xlsx a la cuenta «E2E IMILE» (E2E_CUENTA_IMILE), que es idempotente: la clave de la carga
 // sale del archivo y de la cuenta, así que repetirla devuelve la misma importación (regla 4, R22).
-// Las pantallas con datos globales (repartidores, liquidación, cierre) apagan las capturas por fallo y no leen nombres.
+// Las capturas por fallo están apagadas (hay pantallas con datos globales: repartidores, liquidación, cierre) y no se leen nombres.
 
 const cuenta = process.env.E2E_CUENTA_IMILE;
 const FIXTURE = path.resolve(__dirname, "../apps/api/tests/fixtures/imile/entregas_dia.xlsx");
@@ -25,6 +25,10 @@ const test = base.extend({
     await use(hay() ? ARCHIVO_SESION : undefined);
   },
 });
+
+// Capturas por fallo apagadas en todo el archivo (T-01.5-48): repartidores, liquidación y cierre muestran nombres reales
+// de dev, y Playwright solo permite cambiar `screenshot` a nivel de archivo (en un describe fuerza otro worker).
+test.use({ screenshot: "off" });
 
 test.beforeEach(() => {
   test.skip(!cuenta, "falta E2E_CUENTA_IMILE (cuenta «E2E IMILE» del ambiente)");
@@ -82,8 +86,6 @@ async function esperarContenido(page: Page, p: PantallaReal) {
 
 for (const p of PANTALLAS_REALES) {
   test.describe(p.nombre, () => {
-    if (p.datosGlobales) test.use({ screenshot: "off" });
-
     test("muestra su contenido con la cuenta E2E", async ({ page }) => {
       await page.goto(p.ruta(cuenta!));
       await esperarContenido(page, p);
@@ -132,3 +134,100 @@ for (const p of PANTALLAS_REALES) {
     });
   });
 }
+
+// Los periodos y el cierre son datos globales: no se leen nombres (T-01.5-48).
+test.describe("periodos de liquidación y cierre (solo lectura, Pitfall 6)", () => {
+  test("liquidación sin periodo en la URL: ABIERTO en borrador o CERRADO en solo lectura", async ({ page }) => {
+    await page.goto(`/consola/liquidacion?cuenta=${cuenta}`);
+    await expect(page.getByRole("heading", { level: 1, name: /^Liquidación · / })).toBeVisible();
+    const borrador = page.getByText(/^Borrador: el periodo sigue abierto/);
+    const cerrado = page.getByText(/La liquidación de este periodo no cambia/);
+    // Dos ramas válidas (la compuerta del plan 15 puede cerrar los periodos de dev); nunca en blanco ni en error.
+    await expect(borrador.or(cerrado)).toBeVisible();
+    await expect(page.getByText(/No pudimos cargar/)).toHaveCount(0);
+    if (await cerrado.isVisible()) await expect(page.getByText(/Cerrado( el .+)?\./).first()).toBeVisible();
+  });
+
+  test("cierre: «Cerrar mes» solo se lee; con el periodo CERRADO no hay botón y se ve «Reporte congelado»", async ({
+    page,
+  }) => {
+    const verificacion = page.waitForResponse(
+      (r) => /\/cierres\/imile\/[\d-]+\/verificacion/.test(r.url()) && r.request().method() === "GET",
+    );
+    await page.goto(`/consola/imile/cierre?cuenta=${cuenta}`);
+    await expect(page.getByRole("heading", { level: 1, name: /^Cierre de mes IMILE · / })).toBeVisible();
+    const boton = page.getByRole("button", { name: "Cerrar mes", exact: true });
+    const congelado = page.getByText(/Reporte congelado/).first();
+    await expect(boton.or(congelado)).toBeVisible();
+    if ((await boton.count()) > 0) {
+      // ABIERTO: el botón existe y su estado sigue a puede_cerrar de la verificación (la API decide, no la web).
+      const r = await verificacion;
+      expect(r.ok()).toBe(true);
+      const { puede_cerrar } = (await r.json()) as { puede_cerrar: boolean };
+      if (puede_cerrar) await expect(boton).toBeEnabled();
+      else {
+        await expect(boton).toBeDisabled();
+        await expect(page.getByText("Resuelve los bloqueos de la verificación para poder cerrar el mes.")).toBeVisible();
+      }
+    } else {
+      // CERRADO: solo lectura.
+      await expect(congelado).toBeVisible();
+      await expect(boton).toHaveCount(0);
+    }
+  });
+});
+
+test.describe("equivalencias: acciones sensibles", () => {
+  test("«No liquidable» abre su diálogo y se cancela sin confirmar", async ({ page }) => {
+    const escrituras: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() !== "GET" && r.method() !== "OPTIONS" && r.url().includes("/api/v1/")) escrituras.push(r.url());
+    });
+    await page.goto(`/consola/imile/equivalencias?cuenta=${cuenta}`);
+    await expect(
+      page.getByRole("table").or(page.getByText("No hay nombres pendientes de confirmar")).first(),
+    ).toBeVisible();
+    const boton = page.getByRole("button", { name: "No liquidable", exact: true }).first();
+    test.skip((await boton.count()) === 0, "la cuenta E2E no tiene nombres pendientes de confirmar");
+    await boton.click();
+    const dialogo = page.getByRole("alertdialog");
+    await expect(dialogo.getByRole("heading", { name: "Marcar como no liquidable" })).toBeVisible();
+    await dialogo.getByRole("button", { name: "Volver a equivalencias" }).click();
+    await expect(dialogo).toBeHidden();
+    expect(escrituras).toEqual([]);
+  });
+});
+
+test.describe("recorrido por la navegación del marco", () => {
+  test("carga → importaciones → tablero → hallazgos → equivalencias → repartidores → liquidación → cierre → envío", async ({
+    page,
+  }) => {
+    await page.goto(PANTALLAS_REALES[0]!.ruta(cuenta!));
+    for (const p of PANTALLAS_REALES) {
+      if (p !== PANTALLAS_REALES[0]) {
+        await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: p.enlace, exact: true }).click();
+      }
+      await expect(page.getByRole("heading", { level: 1 }).first()).toContainText(p.encabezado);
+      await expect(p.contenido(page).first()).toBeVisible();
+    }
+  });
+});
+
+test.describe("envío del fixture", () => {
+  test("la guía que salió de la carga se busca y abre su detalle", async ({ page }) => {
+    await subirFixture(page);
+    // «Todas» las filas: la guía se lee del reporte de la carga, no se escribe a mano.
+    await page.getByRole("combobox", { name: "Filas" }).click();
+    await page.getByRole("option", { name: "Todas", exact: true }).click();
+    const tabla = page.getByRole("table", { name: "Filas de la importación" });
+    await expect(tabla.getByRole("row")).not.toHaveCount(1);
+    const guias = await tabla.getByRole("row").evaluateAll((filas) =>
+      filas.map((f) => f.querySelectorAll("td")[1]?.textContent?.trim() ?? "").filter((g) => g !== "" && g !== "—"),
+    );
+    expect(guias.length).toBeGreaterThan(0);
+    await page.goto(`/consola/envios?cuenta=${cuenta}&ref=${encodeURIComponent(guias[0]!)}`);
+    await expect(page).toHaveURL(/\/consola\/envios\/[0-9a-f-]{36}/);
+    await expect(page.getByRole("heading", { level: 1 }).first()).not.toContainText("Buscar envío");
+    await expect(page.getByText(/No pudimos cargar el envío/)).toHaveCount(0);
+  });
+});

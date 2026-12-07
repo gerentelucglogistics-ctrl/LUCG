@@ -11,6 +11,8 @@ export type PantallaReal = {
   ruta: (cuenta: string) => string;
   /** Ruta para forzar error y vacío cuando la pantalla necesita un estado previo (p. ej. una referencia buscada). */
   rutaEstados?: (cuenta: string) => string;
+  /** Texto exacto del enlace en la navegación del marco. */
+  enlace: string;
   encabezado: RegExp;
   /** Contenido propio de la pantalla cuando hay datos (o su instrucción de vacío si la cuenta aún no tiene). */
   contenido: (page: Page) => Locator;
@@ -29,9 +31,22 @@ export type PantallaReal = {
 
 export const AVISO_SIN_CONEXION = /Sin conexión\. Los datos pueden estar desactualizados/;
 
+const CONTROLES = [
+  "WEB_SIN_APP",
+  "SIN_COORDENADAS",
+  "MISMO_PUNTO",
+  "RAFAGA",
+  "RECEPTOR_OTROS_SIN_NOMBRE",
+  "FUERA_HORARIO",
+  "OFFLINE_TARDIO",
+  "MUNICIPIO_DISTINTO",
+];
+
+/** Orden del coordinador: carga → importaciones → tablero → hallazgos → equivalencias → repartidores → liquidación → cierre → envío. */
 export const PANTALLAS_REALES: PantallaReal[] = [
   {
     id: "carga",
+    enlace: "Cargar archivo",
     nombre: "Carga de archivos",
     ruta: (c) => `/consola/imile/carga?cuenta=${c}`,
     encabezado: /Carga de archivos IMILE/,
@@ -44,7 +59,21 @@ export const PANTALLAS_REALES: PantallaReal[] = [
     datosGlobales: false,
   },
   {
+    id: "importaciones",
+    enlace: "Importaciones",
+    nombre: "Importaciones",
+    ruta: (c) => `/consola/imile/importaciones?cuenta=${c}`,
+    encabezado: /Importaciones IMILE/,
+    contenido: (page) => page.getByRole("table").or(page.getByText("Aún no hay importaciones de esta cuenta")),
+    api: /\/api\/v1\/importaciones(\?|$)/,
+    vacio: { cuerpo: { total: 0, posicion: 0, limite: 50, items: [] }, texto: /Aún no hay importaciones de esta cuenta/ },
+    textoError: /No pudimos cargar las importaciones/,
+    escribe: [],
+    datosGlobales: false,
+  },
+  {
     id: "tablero",
+    enlace: "Tablero IMILE",
     nombre: "Tablero IMILE",
     ruta: (c) => `/consola/imile?cuenta=${c}`,
     encabezado: /Tablero IMILE/,
@@ -67,6 +96,108 @@ export const PANTALLAS_REALES: PantallaReal[] = [
       texto: /Aún no hay envíos de IMILE/,
     },
     textoError: /No pudimos cargar el resumen de IMILE/,
+    escribe: [],
+    datosGlobales: false,
+  },
+  {
+    id: "hallazgos",
+    enlace: "Hallazgos de calidad",
+    nombre: "Hallazgos de calidad",
+    ruta: (c) => `/consola/imile/hallazgos?cuenta=${c}`,
+    encabezado: /Hallazgos de calidad IMILE/,
+    contenido: (page) => page.getByTestId("conteo-RAFAGA"),
+    api: /\/api\/v1\/calidad\/hallazgos/,
+    vacio: {
+      cuerpo: {
+        total: 0,
+        posicion: 0,
+        limite: 50,
+        items: [],
+        conteos_por_control: Object.fromEntries(CONTROLES.map((c) => [c, 0])),
+        calculado_hasta: "2026-12-02T03:30:00Z",
+        dias_calculados: 30,
+      },
+      texto: /No hay hallazgos para estos filtros/,
+    },
+    textoError: /No pudimos cargar los hallazgos/,
+    escribe: [],
+    datosGlobales: false,
+  },
+  {
+    id: "equivalencias",
+    enlace: "Equivalencias",
+    nombre: "Equivalencias",
+    ruta: (c) => `/consola/imile/equivalencias?cuenta=${c}`,
+    encabezado: /Equivalencias de repartidores/,
+    contenido: (page) => page.getByRole("tab", { name: /^Pendientes/ }),
+    api: /\/api\/v1\/equivalencias(\?|$)/,
+    vacio: {
+      cuerpo: { total: 0, posicion: 0, limite: 50, items: [], conteos: { PENDIENTE: 0, CONFIRMADA: 0, NO_LIQUIDABLE: 0 } },
+      texto: /No hay nombres pendientes de confirmar/,
+    },
+    textoError: /No pudimos cargar las equivalencias/,
+    escribe: [
+      { nombre: "Confirmar", exacto: true },
+      { nombre: "Confirmar con otro repartidor", exacto: true },
+      { nombre: "No liquidable", exacto: true },
+    ],
+    textoSinConexion: /Las acciones no están disponibles sin conexión/,
+    datosGlobales: false,
+  },
+  {
+    id: "repartidores",
+    enlace: "Repartidores",
+    nombre: "Repartidores",
+    ruta: (c) => `/consola/repartidores?cuenta=${c}`,
+    encabezado: /^Repartidores$/,
+    contenido: (page) => page.getByRole("table").or(page.getByText("Aún no hay repartidores")),
+    api: /\/api\/v1\/repartidores(\?|$)/,
+    vacio: { cuerpo: [], texto: /Aún no hay repartidores/ },
+    textoError: /No pudimos cargar los repartidores/,
+    escribe: [{ nombre: "Nuevo repartidor", exacto: true }],
+    textoSinConexion: /Las acciones no están disponibles sin conexión/,
+    datosGlobales: true,
+  },
+  {
+    id: "liquidacion",
+    enlace: "Liquidación",
+    nombre: "Liquidación",
+    ruta: (c) => `/consola/liquidacion?cuenta=${c}`,
+    encabezado: /^Liquidación/,
+    contenido: (page) => page.getByRole("heading", { level: 1, name: /^Liquidación · / }),
+    api: /\/api\/v1\/liquidacion\/periodos(\?|$)/,
+    vacio: { cuerpo: [], texto: /Aún no hay periodos de liquidación/ },
+    textoError: /No pudimos cargar los periodos/,
+    escribe: [{ nombre: /^Descargar / }],
+    textoSinConexion: /La descarga no está disponible sin conexión/,
+    datosGlobales: true,
+  },
+  {
+    id: "cierre",
+    enlace: "Cierre de mes",
+    nombre: "Cierre de mes",
+    ruta: (c) => `/consola/imile/cierre?cuenta=${c}`,
+    encabezado: /Cierre de mes IMILE/,
+    contenido: (page) => page.getByRole("heading", { level: 1, name: /^Cierre de mes IMILE · / }),
+    api: /\/api\/v1\/liquidacion\/periodos(\?|$)/,
+    vacio: { cuerpo: [], texto: /Aún no hay periodos de liquidación/ },
+    textoError: /No pudimos cargar los periodos/,
+    // «Cerrar mes» solo se comprueba aquí (deshabilitado sin red) y en el spec; nunca se pulsa (Pitfall 6).
+    escribe: [{ nombre: "Cerrar mes", exacto: true }],
+    textoSinConexion: /El cierre no está disponible sin conexión/,
+    datosGlobales: true,
+  },
+  {
+    id: "envio",
+    enlace: "Buscar envío",
+    nombre: "Buscar envío",
+    ruta: (c) => `/consola/envios?cuenta=${c}`,
+    rutaEstados: (c) => `/consola/envios?cuenta=${c}&ref=E2E-SIN-ENVIO-0000`,
+    encabezado: /Buscar envío/,
+    contenido: (page) => page.getByRole("textbox", { name: "Referencia" }),
+    api: /\/api\/v1\/envios\/resolver/,
+    vacio: { estado: 404, cuerpo: { title: "NO_ENCONTRADO", status: 404 }, texto: /No encontramos un envío con esa referencia/ },
+    textoError: /No pudimos buscar el envío/,
     escribe: [],
     datosGlobales: false,
   },
