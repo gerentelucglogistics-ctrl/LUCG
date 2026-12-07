@@ -97,3 +97,19 @@ class ErrorFila(Exception):
     def __init__(self, motivo: str) -> None:
         super().__init__(motivo)
         self.motivo = motivo
+
+
+class IntegridadReporte(ErrorDominio):
+    """La huella del reporte IMILE congelado no cuadra con lo guardado (fase 1.5, D-06). 500."""
+
+    def __init__(self) -> None:
+        super().__init__("INTEGRIDAD_REPORTE", "El reporte congelado no cuadra con su huella", status=500)
+
+
+class ReporteNoExiste(ErrorDominio):
+    """El periodo está cerrado y la cuenta no tiene reporte IMILE congelado. 404."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "REPORTE_NO_EXISTE", "No hay reporte IMILE congelado de la cuenta en el periodo", status=404
+        )

@@ -86,3 +86,18 @@ class CierreMesOut(PeriodoOut):
     """El periodo de liquidación cerrado y la huella del reporte IMILE de cada cuenta del cierre."""
 
     reportes: list[HuellaReporteImile]
+
+
+class ReporteCierreImileOut(BaseModel):
+    """BORRADOR: calculado al corte (o a `ahora` si el mes no terminó, `mes_terminado` false), sin huella.
+    CERRADO: el JSON congelado tal cual, con su huella verificada al leer."""
+
+    periodo: str
+    cuenta_id: uuid.UUID
+    estado: EstadoReporteImile
+    mes_terminado: bool
+    corte: HoraUTC
+    huella: str | None
+    congelado_en: HoraUTC | None
+    cerrado_por: uuid.UUID | None
+    reporte: ReporteImile

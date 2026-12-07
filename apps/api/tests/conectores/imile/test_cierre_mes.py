@@ -25,7 +25,15 @@ from app.modules.conectores.imile.cierre_mes import (
     cerrar_mes,
     corte_del_periodo,
     huella_reporte,
+    obtener_reporte,
 )
+from app.modules.conectores.imile.errores import IntegridadReporte, ReporteNoExiste
+from app.modules.conectores.imile.esquemas_cierre import (
+    AvisoCierreImile,
+    EntregasMesImile,
+    ReporteImile,
+)
+from app.modules.envios.esquemas_seguimiento import MultaOut
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.vencimientos import LEYENDA_POR_CONFIRMAR
 from app.modules.liquidacion.errores import PeriodoInvalido
@@ -443,3 +451,162 @@ def test_corte_montos_y_horas_como_texto_en_el_json(sesion_lucg: Session, escena
     assert all(isinstance(f["multa_monto"], str) for f in datos["vencidos"] + datos["tarde"])
     assert datos["corte"] == "2026-12-01T04:59:59.999999Z"
     assert all(f["fecha_limite"].endswith("Z") for f in datos["vencidos"])
+
+
+# --- lectura del reporte (Task 3): borrador o congelado con huella verificada ----------------------------
+
+
+def reporte_minimo(periodo: str) -> ReporteImile:
+    """Reporte válido y sin datos para armar estados a mano (también lo usa test_migracion_0009)."""
+    corte = corte_del_periodo(periodo)
+    return ReporteImile(
+        periodo=periodo,
+        corte=corte,
+        entregas=EntregasMesImile(total=1, por_municipio=[], por_repartidor=[]),
+        pendientes_al_corte=0,
+        vencidos=[],
+        tarde=[],
+        multa=MultaOut(estado="POR_CONFIRMAR", tipo=None, total=None, leyenda=LEYENDA_POR_CONFIRMAR),
+        aviso=AvisoCierreImile(
+            calculado_en=corte,
+            ultima_entrega_importada=None,
+            ultima_importacion_entregas=None,
+            congelado_en=corte,
+        ),
+    )
+
+
+def _congelar_a_mano(
+    s: Session, cuenta: uuid.UUID, periodo: str, datos: dict[str, Any], huella: str, encadenada: str
+) -> None:
+    """Periodo CERRADO y reporte de la cuenta escritos sin el servicio (solo pruebas)."""
+    s.execute(
+        text(
+            "insert into app.periodos_liquidacion (periodo, estado, totales, huella, cerrado_en)"
+            " values (:p, 'CERRADO', cast(:t as jsonb), 'prueba', now())"
+        ),
+        {"p": periodo, "t": json.dumps({"reportes_imile": {str(cuenta): encadenada}})},
+    )
+    s.execute(
+        cierre_mes.INSERTAR_REPORTE,
+        {
+            "c": cuenta,
+            "p": periodo,
+            "corte": corte_del_periodo(periodo),
+            "reporte": json.dumps(datos),
+            "huella": huella,
+            "actor": ACTOR,
+            "ahora": AHORA_NOV,
+        },
+    )
+
+
+def _avisos(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    avisos: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        cierre_mes.sentry_sdk, "capture_message", lambda m, **kw: avisos.append({"m": m, **kw})
+    )
+    return avisos
+
+
+def test_huella_borrador_de_periodo_abierto(sesion_lucg: Session, escenario: Escenario) -> None:
+    s = sesion_lucg
+    nov = obtener_reporte(s, "2026-11", escenario.cuenta, ahora=DIA_5)
+    assert (nov.estado, nov.mes_terminado, nov.huella, nov.congelado_en, nov.cerrado_por) == (
+        "BORRADOR",
+        True,
+        None,
+        None,
+        None,
+    )
+    assert (nov.periodo, nov.cuenta_id, nov.corte) == ("2026-11", escenario.cuenta, CORTE_NOV)
+    assert nov.reporte == calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5)
+    # Mes que no ha terminado: se mide a `ahora`, no al corte.
+    dic = obtener_reporte(s, "2026-12", escenario.cuenta, ahora=DIA_5)
+    assert (dic.estado, dic.mes_terminado, dic.reporte.aviso.calculado_en) == ("BORRADOR", False, DIA_5)
+
+
+def test_huella_cerrado_lee_lo_congelado(
+    sesion_lucg: Session, cuenta: uuid.UUID, storage_compartido: dict[str, bytes]
+) -> None:
+    s = sesion_lucg
+    cerrado = cerrar_mes(s, "2026-10", actor_id=ACTOR, ahora=AHORA_NOV)
+    (mio,) = [r for r in cerrado.reportes if r.cuenta_id == cuenta]
+    leido = obtener_reporte(s, "2026-10", cuenta, ahora=AHORA_DIC)
+    assert (leido.estado, leido.mes_terminado, leido.huella) == ("CERRADO", True, mio.huella)
+    assert (leido.congelado_en, leido.cerrado_por) == (AHORA_NOV, ACTOR)
+    assert leido.reporte.aviso.congelado_en == AHORA_NOV
+    total = leido.reporte.entregas.total
+
+    # Una entrega de octubre importada después del cierre no cambia lo congelado.
+    fila = valores_fila("entregas_mes.xlsx")
+    fila.update(
+        {"Waybill No.": f"77{uuid.uuid4().int % 10**11:011d}", "Delivered time": "2026-10-20 10:00:00"}
+    )
+    importar_bytes(s, cuenta, libro_de("entregas_mes.xlsx", [fila]))
+    assert calcular_reporte(s, cuenta, "2026-10", ahora=AHORA_DIC).entregas.total == total + 1
+    despues = obtener_reporte(s, "2026-10", cuenta, ahora=AHORA_DIC)
+    assert despues == leido
+
+
+def test_huella_json_alterado_da_integridad_y_avisa_sin_valores(
+    sesion_lucg: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta_imile(s)
+    reporte = reporte_minimo("2026-07")
+    huella = huella_reporte(reporte)
+    alterado = reporte.model_dump(mode="json")
+    alterado["entregas"]["total"] = 999
+    _congelar_a_mano(s, cuenta, "2026-07", alterado, huella, huella)
+    avisos = _avisos(monkeypatch)
+    with pytest.raises(IntegridadReporte) as e:
+        obtener_reporte(s, "2026-07", cuenta, ahora=AHORA_NOV)
+    assert (e.value.codigo, e.value.status) == ("INTEGRIDAD_REPORTE", 500)
+    assert avisos == [
+        {
+            "m": "imile: huella de reporte de cierre no coincide",
+            "level": "error",
+            "tags": {"periodo": "2026-07"},
+        }
+    ]
+    assert "999" not in str(avisos) and str(cuenta) not in str(avisos)
+
+
+def test_huella_distinta_de_la_encadenada_en_el_periodo(
+    sesion_lucg: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta_imile(s)
+    reporte = reporte_minimo("2026-07")
+    huella = huella_reporte(reporte)
+    _congelar_a_mano(s, cuenta, "2026-07", reporte.model_dump(mode="json"), huella, "b" * 64)
+    avisos = _avisos(monkeypatch)
+    with pytest.raises(IntegridadReporte):
+        obtener_reporte(s, "2026-07", cuenta, ahora=AHORA_NOV)
+    assert len(avisos) == 1 and avisos[0]["tags"] == {"periodo": "2026-07"}
+
+
+def test_huella_congelada_consistente_se_lee(sesion_lucg: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta_imile(s)
+    reporte = reporte_minimo("2026-07")
+    huella = huella_reporte(reporte)
+    _congelar_a_mano(s, cuenta, "2026-07", reporte.model_dump(mode="json"), huella, huella)
+    avisos = _avisos(monkeypatch)
+    leido = obtener_reporte(s, "2026-07", cuenta, ahora=AHORA_NOV)
+    assert (leido.estado, leido.huella, leido.reporte) == ("CERRADO", huella, reporte)
+    assert avisos == []
+
+
+def test_huella_periodo_cerrado_sin_reporte_de_la_cuenta(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cerrar_mes(s, "2026-08", actor_id=ACTOR, ahora=AHORA_NOV)
+    with pytest.raises(ReporteNoExiste) as e:
+        obtener_reporte(s, "2026-08", crear_cuenta_imile(s), ahora=AHORA_NOV)
+    assert (e.value.codigo, e.value.status) == ("REPORTE_NO_EXISTE", 404)
+
+
+def test_huella_periodo_invalido(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+    with pytest.raises(PeriodoInvalido):
+        obtener_reporte(sesion_lucg, "2026-13", cuenta, ahora=AHORA_NOV)

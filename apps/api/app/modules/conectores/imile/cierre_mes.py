@@ -6,7 +6,9 @@ transacción (fase 1.5; D-06..D-10, ADR-018).
   reportes, cierra el periodo con `totales.reportes_imile = {cuenta_id: huella}` en el mismo UPDATE e
   inserta un reporte por cuenta. Si el insert falla, el rollback deja el periodo ABIERTO (T-01.5-09).
 - Cerrar de nuevo devuelve lo congelado sin recalcular: un periodo cerrado no se reabre y su reporte no se
-  sobrescribe (P-01.5-03, T-01.5-08).
+  sobrescribe (P-01.5-03, T-01.5-08). `obtener_reporte` lee un periodo CERRADO de lo congelado y verifica su
+  huella contra la fila y contra `totales.reportes_imile`; si no cuadra, Sentry sin valores (T-01.5-12) y
+  `INTEGRIDAD_REPORTE`.
 - Cuentas del cierre: las que tienen algún IMILE_LLEGADA o IMILE_ENTREGA sin conflicto hasta el corte, aunque
   solo tengan pendientes viejos (resolución 4 de la investigación).
 - El corte es el último instante del mes en Bogotá (D-08). Pendientes, vencidos y tarde se miden al corte con
@@ -28,9 +30,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import sentry_sdk
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.conectores.imile.errores import IntegridadReporte, ReporteNoExiste
 from app.modules.conectores.imile.esquemas_cierre import (
     AvisoCierreImile,
     CierreMesOut,
@@ -40,6 +44,7 @@ from app.modules.conectores.imile.esquemas_cierre import (
     EntregasRepartidorImile,
     FilaCorteImile,
     HuellaReporteImile,
+    ReporteCierreImileOut,
     ReporteImile,
 )
 from app.modules.envios.consulta import EntregaParaCargo, entregas_para_cargos
@@ -75,6 +80,10 @@ INSERTAR_REPORTE = text(
     "insert into app.reportes_cierre_imile"
     " (cuenta_id, periodo, corte, reporte, huella, cerrado_por, cerrado_en)"
     " values (:c, :p, :corte, cast(:reporte as jsonb), :huella, :actor, :ahora)"
+)
+REPORTE_CONGELADO = text(
+    "select reporte, huella, cerrado_por, cerrado_en from app.reportes_cierre_imile"
+    " where cuenta_id = :c and periodo = :p"
 )
 HUELLAS_CONGELADAS = text(
     "select cuenta_id, huella from app.reportes_cierre_imile where periodo = :p order by cuenta_id"
@@ -291,3 +300,56 @@ def _congelar(reporte: ReporteImile, ahora: datetime) -> ReporteImile:
     """El reporte con `aviso.congelado_en`; la huella no lo incluye."""
     aviso = reporte.aviso.model_copy(update={"congelado_en": ahora.astimezone(UTC)})
     return reporte.model_copy(update={"aviso": aviso})
+
+
+# --- lectura --------------------------------------------------------------------------------------------
+
+
+def _verificar_reporte(periodo: str, cuenta_id: uuid.UUID, fila: Any, totales: Any) -> None:
+    """La huella recalculada del JSON congelado debe ser la de la fila y la encadenada en el periodo; si no,
+    aviso a Sentry sin valores (solo el periodo) y error (T-01.5-08, T-01.5-12)."""
+    encadenadas = (totales or {}).get("reportes_imile") or {}
+    if not (_huella(fila["reporte"]) == fila["huella"] == encadenadas.get(str(cuenta_id))):
+        sentry_sdk.capture_message(
+            "imile: huella de reporte de cierre no coincide", level="error", tags={"periodo": periodo}
+        )
+        raise IntegridadReporte()
+
+
+def obtener_reporte(
+    s: Session, periodo: str, cuenta_id: uuid.UUID, *, ahora: datetime
+) -> ReporteCierreImileOut:
+    """BORRADOR calculado al corte si el periodo está abierto; CERRADO desde lo congelado (huella verificada).
+
+    Un periodo CERRADO nunca se recalcula: importar entregas del mes después del cierre no cambia lo leído.
+    """
+    corte = corte_del_periodo(periodo)
+    mes_terminado = calculo.periodo_de(calculo.fecha_bogota(ahora)) > periodo
+    periodo_fila = s.execute(PERIODO, {"p": periodo}).mappings().first()
+    if periodo_fila is None or periodo_fila["estado"] != "CERRADO":
+        return ReporteCierreImileOut(
+            periodo=periodo,
+            cuenta_id=cuenta_id,
+            estado="BORRADOR",
+            mes_terminado=mes_terminado,
+            corte=corte,
+            huella=None,
+            congelado_en=None,
+            cerrado_por=None,
+            reporte=calcular_reporte(s, cuenta_id, periodo, ahora=ahora),
+        )
+    fila = s.execute(REPORTE_CONGELADO, {"c": cuenta_id, "p": periodo}).mappings().first()
+    if fila is None:
+        raise ReporteNoExiste()
+    _verificar_reporte(periodo, cuenta_id, fila, periodo_fila["totales"])
+    return ReporteCierreImileOut(
+        periodo=periodo,
+        cuenta_id=cuenta_id,
+        estado="CERRADO",
+        mes_terminado=mes_terminado,
+        corte=corte,
+        huella=fila["huella"],
+        congelado_en=fila["cerrado_en"],
+        cerrado_por=fila["cerrado_por"],
+        reporte=ReporteImile.model_validate(fila["reporte"]),
+    )

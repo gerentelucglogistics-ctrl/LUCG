@@ -13,7 +13,11 @@ from typing import Any
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
+from sqlalchemy.orm import Session
 
+from app.modules.conectores.imile.cierre_mes import huella_reporte, obtener_reporte
+from app.modules.conectores.imile.errores import IntegridadReporte
+from tests.conectores.imile.test_cierre_mes import reporte_minimo
 from tests.test_migracion_0008 import _cuenta, _debe_fallar, _periodo
 
 HUELLA = "a" * 64
@@ -147,3 +151,47 @@ def test_cuenta_no_inserta(conexion: Connection) -> None:
     # El trigger corre antes que la política y, con la RLS, la cuenta tampoco ve el periodo: falla por
     # cualquiera de los dos.
     _debe_fallar(conexion, _INSERTAR, _params(cuenta), "row-level security|no está cerrado")
+
+
+def test_huella_alterada_como_postgres_falla_la_lectura(
+    conexion: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Alguien con `postgres` salta el trigger (replica) y cambia el JSON: la lectura lo detecta.
+
+    T-01.5-08.
+    """
+    from app.modules.conectores.imile import cierre_mes
+
+    avisos: list[dict[str, Any]] = []
+    monkeypatch.setattr(cierre_mes.sentry_sdk, "capture_message", lambda m, **kw: avisos.append(kw))
+    cuenta = _cuenta(conexion)
+    periodo = "2026-07"
+    reporte = reporte_minimo(periodo)
+    huella = huella_reporte(reporte)
+    conexion.execute(
+        text(
+            "insert into app.periodos_liquidacion (periodo, estado, totales, huella, cerrado_en)"
+            " values (:p, 'CERRADO', cast(:t as jsonb), 'h', now())"
+        ),
+        {"p": periodo, "t": json.dumps({"reportes_imile": {str(cuenta): huella}})},
+    )
+    conexion.execute(
+        text(_INSERTAR),
+        {**_params(cuenta, h=huella, r=reporte.model_dump_json()), "p": periodo},
+    )
+    ahora = cierre_mes.corte_del_periodo("2026-08")
+    s = Session(bind=conexion, join_transaction_mode="create_savepoint")
+    assert obtener_reporte(s, periodo, cuenta, ahora=ahora).huella == huella
+
+    conexion.execute(text("set local session_replication_role = replica"))
+    conexion.execute(
+        text(
+            "update app.reportes_cierre_imile set reporte = jsonb_set(reporte, '{entregas,total}', '7')"
+            " where cuenta_id = :c"
+        ),
+        {"c": cuenta},
+    )
+    conexion.execute(text("set local session_replication_role = origin"))
+    with pytest.raises(IntegridadReporte):
+        obtener_reporte(s, periodo, cuenta, ahora=ahora)
+    assert avisos == [{"level": "error", "tags": {"periodo": periodo}}]
