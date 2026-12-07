@@ -108,7 +108,8 @@ export default defineConfig({
     },
     {
       name: "consola-capturas-movil",
-      dependencies: ["setup"],
+      // Después del escritorio: ambos preparan los mismos datos en la misma base y no pueden correr a la vez.
+      dependencies: ["setup", "consola-capturas"],
       testMatch: /consola-capturas/,
       use: { ...devices["Pixel 7"], baseURL: web },
     },
