@@ -24,6 +24,7 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.auth/
+playwright/.privado/
 # GSD
 .planning/**/scratch/
 # SO y editores

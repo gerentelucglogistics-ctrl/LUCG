@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
@@ -86,6 +87,30 @@ export default defineConfig({
         launchOptions: camaraFalsa,
       },
       metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
+    },
+    // Compuerta H1 por la consola (plan 1.5-13, D-12): se corre a mano, una vez; NO entra a dev, e2e:dev ni CI (Pitfalls 6 y 7).
+    // Capturas, trazas y video apagados y salida de Playwright fuera del repo: ven datos reales (T-01.5-50, T-01.5-62).
+    {
+      name: "compuerta-dev",
+      dependencies: ["setup"],
+      testMatch: /compuerta-dev/,
+      timeout: 30 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    // Capturas de la consola con fixtures y SOLO contra la base local (D-14); nunca contra dev.
+    {
+      name: "consola-capturas",
+      dependencies: ["setup"],
+      testMatch: /consola-capturas/,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, baseURL: web },
+    },
+    {
+      name: "consola-capturas-movil",
+      dependencies: ["setup"],
+      testMatch: /consola-capturas/,
+      use: { ...devices["Pixel 7"], baseURL: web },
     },
     // Capturas del acta de la fase 0.3 (no forman parte de e2e:dev).
     {
