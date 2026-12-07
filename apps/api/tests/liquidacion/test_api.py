@@ -25,7 +25,6 @@ from app.jobs import worker
 from app.modules.liquidacion import router
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
 from app.modules.liquidacion.exportacion import CABECERA_EXPORTABLE, MIME_CSV, MIME_XLSX
-from tests.conectores.imile.conftest import despejar_bloqueos_cierre
 from tests.fabricas import CONTEXTO_COORDINADOR, fijar_contexto
 from tests.liquidacion.conftest import (
     T1,
@@ -412,10 +411,11 @@ def test_cierre_y_exportable_cerrado(
     sesion_lucg: Session,
     cuenta: uuid.UUID,
     monkeypatch: pytest.MonkeyPatch,
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     h = cabeceras_actor(sesion_lucg, emitir_token)
     _escenario(sesion_lucg, cuenta)
-    despejar_bloqueos_cierre(sesion_lucg)  # el cierre es global: ningún DA pendiente en ninguna cuenta
+    cierre_sin_bloqueos(sesion_lucg)  # el cierre es global: ningún DA pendiente en ninguna cuenta
     # Con octubre abierto, cerrar noviembre exige cerrar antes el anterior.
     monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 12, 15, 12, 0, tzinfo=UTC))
     r = api.post(f"{LIQ}/2026-11/cerrar", headers=h)
@@ -457,11 +457,12 @@ def test_cerrar_con_da_pendiente_da_409_cierre_bloqueado(
     sesion_lucg: Session,
     cuenta: uuid.UUID,
     monkeypatch: pytest.MonkeyPatch,
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     """La vía de 1.4 aplica los bloqueos de D-09 (T-01.5-21): un DA sin confirmar impide cerrar."""
     s = sesion_lucg
     h = cabeceras_actor(s, emitir_token)
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     s.execute(
         text(
             "update app.equivalencias_repartidor set confirmado = false, motivo = null, confirmado_en = null"

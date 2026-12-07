@@ -2,7 +2,7 @@
 
 Todo corre en el SAVEPOINT de `sesion_compartida` (cada prueba se revierte): el periodo, los reportes y la
 auditoría son inmutables y no se podrían limpiar. El cierre es global, así que cada prueba que cierra
-despeja primero los bloqueos de todas las cuentas visibles (`despejar_bloqueos_cierre`) y después arma el
+despeja primero los bloqueos de todas las cuentas visibles (fixture `cierre_sin_bloqueos`) y después arma el
 bloqueo que quiere probar. El actor sale del `sub` del token y se valida contra `app.usuarios`.
 """
 
@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session
 from app.modules.conectores.imile import cierre_mes
 from app.modules.liquidacion import router as router_liquidacion
 from tests.conectores.imile.conftest import (
-    despejar_bloqueos_cierre,
     importar_bytes,
     importar_todas,
     libro_de,
@@ -134,9 +133,10 @@ def test_bloqueo_da_pendiente_en_otra_cuenta(
     sesion_lucg: Session,
     cuenta: uuid.UUID,
     storage_compartido: dict[str, bytes],
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     s = sesion_lucg
-    despejar_bloqueos_cierre(s)  # A (la cuenta del módulo) y todas las demás, sin pendientes
+    cierre_sin_bloqueos(s)  # A (la cuenta del módulo) y todas las demás, sin pendientes
     b = crear_cuenta_imile(s)
     _importar_entrega(s, b, da=f"Repartidor bloqueo {sufijo()}", hora="2026-10-20 10:00:00")
 
@@ -151,10 +151,15 @@ def test_bloqueo_da_pendiente_en_otra_cuenta(
 
 @pytest.mark.parametrize("estado", ["PENDIENTE", "PROCESANDO"])
 def test_bloqueo_importacion_en_curso(
-    api: TestClient, coordinador: dict[str, str], sesion_lucg: Session, cuenta: uuid.UUID, estado: str
+    api: TestClient,
+    coordinador: dict[str, str],
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    estado: str,
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     s = sesion_lucg
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     s.execute(
         text(
             "insert into app.importaciones (cuenta_id, tipo, sha256, ruta_storage, origen, estado)"
@@ -176,13 +181,14 @@ def test_bloqueo_los_avisos_no_bloquean(
     sesion_lucg: Session,
     cuenta: uuid.UUID,
     storage_compartido: dict[str, bytes],
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     s = sesion_lucg
     # Repartidor sin documento y sin tarifa con un DA de la cuenta; una entrega sin DA; multa en null.
     rep = crear_repartidor(s, f"Repartidor aviso {sufijo()}")
     confirmar_da(s, cuenta, "repartidor 02", rep)
     _importar_entrega(s, cuenta, da=None, hora="2026-10-21 10:00:00")
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
 
     v = cierre_mes.verificar(s, "2026-10", ahora=AHORA_NOV)
     mios = {i.codigo: i for i in v.items if i.cuenta_id == cuenta}
@@ -199,14 +205,17 @@ def test_bloqueo_los_avisos_no_bloquean(
 
 
 def test_bloqueo_se_decide_con_la_misma_verificacion(
-    sesion_lucg: Session, cuenta: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     """El POST usa los ítems de `verificar`: un ítem bloqueante no cumplido basta para el 409."""
     from app.modules.conectores.imile.errores import CierreBloqueado
 
     s = sesion_lucg
     actor = crear_usuario(s, ["coordinador"])
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     v = cierre_mes.verificar(s, "2026-10", ahora=AHORA_NOV)
     assert v.puede_cerrar and {i.codigo for i in v.items if i.bloquea} == {
         "IMPORTACIONES_EN_CURSO",
@@ -228,10 +237,12 @@ def test_bloqueo_se_decide_con_la_misma_verificacion(
         cierre_mes.cerrar_mes(s, "2026-10", actor_id=actor, ahora=AHORA_NOV)
 
 
-def test_bloqueo_verificacion_de_periodo_cerrado_no_tiene_items(sesion_lucg: Session) -> None:
+def test_bloqueo_verificacion_de_periodo_cerrado_no_tiene_items(
+    sesion_lucg: Session, cierre_sin_bloqueos: Callable[[Session], None]
+) -> None:
     s = sesion_lucg
     actor = crear_usuario(s, ["coordinador"])
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     cierre_mes.cerrar_mes(s, "2026-10", actor_id=actor, ahora=AHORA_NOV)
     v = cierre_mes.verificar(s, "2026-10", ahora=AHORA_NOV)
     assert (v.estado, v.puede_cerrar, v.items) == ("CERRADO", False, [])
@@ -243,9 +254,10 @@ def test_bloqueo_mes_no_terminado_y_anterior_abierto_con_sus_errores(
     sesion_lucg: Session,
     cuenta: uuid.UUID,
     monkeypatch: pytest.MonkeyPatch,
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     s = sesion_lucg
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     v = cierre_mes.verificar(s, "2026-11", ahora=AHORA_NOV)
     item = {i.codigo: i for i in v.items}
     assert not item["MES_NO_TERMINADO"].cumplido and not v.puede_cerrar
@@ -286,10 +298,14 @@ def test_permiso_por_ruta(
 
 
 def test_permiso_actor_sin_fila_en_usuarios(
-    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, cuenta: uuid.UUID
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     s = sesion_lucg
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     r = api.post(f"{CIERRES}/2026-10/cerrar", headers=cabeceras(roles=["superadministrador"]))
     assert (r.status_code, r.json()["title"]) == (403, "ACTOR_SIN_PERMISO")
     inactivo = crear_usuario(s, ["coordinador"], estado="INACTIVO")
@@ -307,12 +323,16 @@ def test_permiso_actor_sin_fila_en_usuarios(
 
 
 def test_auditoria_mes_imile_cerrado_con_huellas_e_idempotente(
-    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, cuenta: uuid.UUID
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     s = sesion_lucg
     actor = crear_usuario(s, ["coordinador"])
     h = cabeceras(actor)
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     r = api.post(f"{CIERRES}/2026-10/cerrar", headers=h)
     assert r.status_code == 200, r.text
     cerrado = r.json()
@@ -339,9 +359,10 @@ def test_verificacion_por_http_nombra_la_cuenta_del_da_pendiente(
     sesion_lucg: Session,
     cuenta: uuid.UUID,
     storage_compartido: dict[str, bytes],
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     s = sesion_lucg
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     _importar_entrega(s, cuenta, da=f"Repartidor nuevo {sufijo()}", hora="2026-10-20 10:00:00")
     s.execute(
         text(
@@ -384,9 +405,10 @@ def test_reporte_borrador_cerrado_y_congelado_tras_importar(
     sesion_lucg: Session,
     cuenta: uuid.UUID,
     storage_compartido: dict[str, bytes],
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     s = sesion_lucg
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     url = f"{CIERRES}/2026-10?cuenta_id={cuenta}"
     borrador = api.get(url, headers=coordinador)
     assert borrador.status_code == 200, borrador.text
@@ -429,10 +451,14 @@ def _resumen_xlsx(contenido: bytes) -> dict[str, Any]:
 
 
 def test_xlsx_borrador_y_cerrado(
-    api: TestClient, coordinador: dict[str, str], sesion_lucg: Session, cuenta: uuid.UUID
+    api: TestClient,
+    coordinador: dict[str, str],
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    cierre_sin_bloqueos: Callable[[Session], None],
 ) -> None:
     s = sesion_lucg
-    despejar_bloqueos_cierre(s)
+    cierre_sin_bloqueos(s)
     url = f"{CIERRES}/2026-10/reporte.xlsx?cuenta_id={cuenta}"
     r = api.get(url, headers=coordinador)
     assert r.status_code == 200, r.text

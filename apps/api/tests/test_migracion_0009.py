@@ -117,7 +117,7 @@ def test_cuenta_y_periodo_unicos(conexion: Connection) -> None:
 def test_indices_sin_redundancia(conexion: Connection) -> None:
     """El unique (cuenta_id, periodo) cubre el filtro por cuenta; hay índice por periodo y uno parcial para
     las importaciones en curso de la verificación previa (EF-12)."""
-    indices = dict(
+    indices: dict[str, str] = dict(
         conexion.execute(
             text(
                 "select indexname, indexdef from pg_indexes where schemaname = 'app'"

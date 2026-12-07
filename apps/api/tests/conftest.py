@@ -287,3 +287,44 @@ def cabeceras_lectura(emitir_token: Callable[..., str]) -> Callable[..., dict[st
         return {"Authorization": f"Bearer {emitir_token(app_metadata=meta)}"}
 
     return _cabeceras
+
+
+# --- cierre de mes sin bloqueos ------------------------------------------------------------------------
+
+MOTIVO_SIN_BLOQUEOS = "Prueba: DA resuelto para cerrar el mes"
+
+
+def _despejar_bloqueos_cierre(s: Session) -> None:
+    """Quita los bloqueos de D-09 de TODAS las cuentas visibles, dentro de la transacción de la prueba.
+
+    El cierre es global y la base local guarda cuentas confirmadas por otras pruebas (worker, CLI) con DA
+    sin confirmar o importaciones a medias. Aquí, solo en el savepoint de la prueba (se revierte): cada DA con
+    entregas sin equivalencia confirmada queda NO_LIQUIDABLE y cada importación en curso, FALLIDA. Las
+    equivalencias ya confirmadas no cambian.
+    """
+    s.execute(
+        text(
+            "insert into app.equivalencias_repartidor (cuenta_id, nombre_externo_normalizado, repartidor_id,"
+            " confirmado, motivo, confirmado_en)"
+            " select distinct v.cuenta_id, v.payload ->> 'da_normalizado', null::uuid, true, :m, now()"
+            " from app.eventos v where v.tipo = 'IMILE_ENTREGA'"
+            " and coalesce(v.payload ->> 'da_normalizado', '') <> ''"
+            " on conflict (cuenta_id, nombre_externo_normalizado) do update"
+            " set confirmado = true, repartidor_id = null, motivo = excluded.motivo, confirmado_en = now()"
+            " where not app.equivalencias_repartidor.confirmado"
+        ),
+        {"m": MOTIVO_SIN_BLOQUEOS},
+    )
+    s.execute(
+        text(
+            "update app.importaciones set estado = 'FALLIDA', error = 'prueba'"
+            " where estado in ('PENDIENTE', 'PROCESANDO')"
+        )
+    )
+
+
+@pytest.fixture
+def cierre_sin_bloqueos() -> Callable[[Session], None]:
+    """Función que quita los bloqueos de D-09 de todas las cuentas en la transacción de la prueba (se llama
+    en el momento que la prueba necesite: antes del borrador, resolver los DA cambia su clase)."""
+    return _despejar_bloqueos_cierre

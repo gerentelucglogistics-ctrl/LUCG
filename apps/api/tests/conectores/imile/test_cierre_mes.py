@@ -8,7 +8,7 @@ la base local guarda cuentas confirmadas por otras pruebas (CLI, worker).
 
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -41,7 +41,6 @@ from app.modules.envios.vencimientos import LEYENDA_POR_CONFIRMAR
 from app.modules.liquidacion.errores import PeriodoInvalido
 from tests.conectores.imile.conftest import (
     ARCHIVOS_FIXTURES,
-    despejar_bloqueos_cierre,
     importar_bytes,
     importar_todas,
     libro_de,
@@ -85,10 +84,18 @@ def sesion_lucg(sesion_compartida: Session) -> Iterator[Session]:
     yield sesion_compartida
 
 
-def _cerrar(s: Session, periodo: str, *, actor_id: uuid.UUID = ACTOR, ahora: datetime) -> CierreMesOut:
+Cerrar = Callable[..., CierreMesOut]
+
+
+@pytest.fixture
+def cerrar(sesion_lucg: Session, cierre_sin_bloqueos: Callable[[Session], None]) -> Cerrar:
     """`cerrar_mes` sin los bloqueos de D-09 de ninguna cuenta (DA resueltos en el savepoint)."""
-    despejar_bloqueos_cierre(s)
-    return cerrar_mes(s, periodo, actor_id=actor_id, ahora=ahora)
+
+    def _cerrar(periodo: str, *, actor_id: uuid.UUID = ACTOR, ahora: datetime) -> CierreMesOut:
+        cierre_sin_bloqueos(sesion_lucg)
+        return cerrar_mes(sesion_lucg, periodo, actor_id=actor_id, ahora=ahora)
+
+    return _cerrar
 
 
 def _ultimas_en(s: Session, cuenta: uuid.UUID, periodo: str) -> int:
@@ -153,9 +160,11 @@ def test_corte_periodo_invalido() -> None:
 # --- tracer: cierre conjunto ----------------------------------------------------------------------------
 
 
-def test_tracer_cerrar_mes_congela_periodo_y_reporte(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_tracer_cerrar_mes_congela_periodo_y_reporte(
+    sesion_lucg: Session, cuenta: uuid.UUID, cerrar: Cerrar
+) -> None:
     s = sesion_lucg
-    cerrado = _cerrar(s, "2026-10", ahora=AHORA_NOV)
+    cerrado = cerrar("2026-10", ahora=AHORA_NOV)
     assert cerrado.estado == "CERRADO" and cerrado.cerrado_por == ACTOR and len(cerrado.huella or "") == 64
     (mio,) = [r for r in cerrado.reportes if r.cuenta_id == cuenta]
 
@@ -212,34 +221,40 @@ def test_tracer_cuentas_del_cierre_hasta_el_corte(sesion_lucg: Session, cuenta: 
     assert cuenta not in cierre_mes._cuentas_del_cierre(s, corte_del_periodo("2026-08"))
 
 
-def test_tracer_periodo_sin_cuentas_imile_cierra_con_mapa_vacio(sesion_lucg: Session) -> None:
+def test_tracer_periodo_sin_cuentas_imile_cierra_con_mapa_vacio(sesion_lucg: Session, cerrar: Cerrar) -> None:
     s = sesion_lucg
-    cerrado = _cerrar(s, "2026-08", ahora=AHORA_NOV)
+    cerrado = cerrar("2026-08", ahora=AHORA_NOV)
     assert cerrado.estado == "CERRADO" and cerrado.reportes == []
     assert _fila_periodo(s, "2026-08")["totales"]["reportes_imile"] == {}
 
 
-def test_tracer_cerrar_dos_veces_devuelve_lo_congelado(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_tracer_cerrar_dos_veces_devuelve_lo_congelado(
+    sesion_lucg: Session, cuenta: uuid.UUID, cerrar: Cerrar
+) -> None:
     s = sesion_lucg
-    primero = _cerrar(s, "2026-10", ahora=AHORA_NOV)
-    segundo = _cerrar(s, "2026-10", actor_id=uuid.uuid4(), ahora=AHORA_DIC)
+    primero = cerrar("2026-10", ahora=AHORA_NOV)
+    segundo = cerrar("2026-10", actor_id=uuid.uuid4(), ahora=AHORA_DIC)
     assert segundo.model_dump() == primero.model_dump()
     assert len(_reportes(s, cuenta)) == 1
 
 
-def test_tracer_cerrar_mes_no_escribe_eventos(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_tracer_cerrar_mes_no_escribe_eventos(
+    sesion_lucg: Session, cuenta: uuid.UUID, cerrar: Cerrar
+) -> None:
     s = sesion_lucg
     contar = text("select count(*) from app.eventos where cuenta_id = :c")
     antes = s.execute(contar, {"c": cuenta}).scalar_one()
-    _cerrar(s, "2026-10", ahora=AHORA_NOV)
+    cerrar("2026-10", ahora=AHORA_NOV)
     assert s.execute(contar, {"c": cuenta}).scalar_one() == antes
 
 
-def test_huella_es_sha256_del_json_canonico_entero(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_huella_es_sha256_del_json_canonico_entero(
+    sesion_lucg: Session, cuenta: uuid.UUID, cerrar: Cerrar, cierre_sin_bloqueos: Callable[[Session], None]
+) -> None:
     s = sesion_lucg
-    despejar_bloqueos_cierre(s)  # antes del borrador: resolver los DA cambia su clase en el reporte
+    cierre_sin_bloqueos(s)  # antes del borrador: resolver los DA cambia su clase en el reporte
     borrador = calcular_reporte(s, cuenta, "2026-10", ahora=AHORA_NOV)
-    cerrado = _cerrar(s, "2026-10", ahora=AHORA_NOV)
+    cerrado = cerrar("2026-10", ahora=AHORA_NOV)
     (mio,) = [r for r in cerrado.reportes if r.cuenta_id == cuenta]
     assert huella_reporte(borrador) == mio.huella
     (rep,) = _reportes(s, cuenta)
@@ -250,24 +265,29 @@ def test_huella_es_sha256_del_json_canonico_entero(sesion_lucg: Session, cuenta:
 
 
 def test_transaccion_rollback_si_falla_el_insert_del_reporte(
-    sesion_lucg: Session, cuenta: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    cerrar: Cerrar,
 ) -> None:
     s = sesion_lucg
     # Una huella que la base rechaza (check de 64 hex): el insert falla después del UPDATE del periodo.
     monkeypatch.setattr(cierre_mes, "_huella", lambda _d: "no-es-una-huella")
     with pytest.raises(DBAPIError, match="check"), s.begin_nested():
-        _cerrar(s, "2026-10", ahora=AHORA_NOV)
+        cerrar("2026-10", ahora=AHORA_NOV)
     fila = _fila_periodo(s, "2026-10")
     assert fila is None or fila["estado"] == "ABIERTO"
     assert _reportes(s, cuenta) == []
 
 
-def test_transaccion_periodo_no_terminado_no_congela(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_transaccion_periodo_no_terminado_no_congela(
+    sesion_lucg: Session, cuenta: uuid.UUID, cerrar: Cerrar
+) -> None:
     from app.modules.liquidacion.errores import PeriodoNoTerminado
 
     s = sesion_lucg
     with pytest.raises(PeriodoNoTerminado):
-        _cerrar(s, "2026-11", ahora=AHORA_NOV)
+        cerrar("2026-11", ahora=AHORA_NOV)
     assert _reportes(s, cuenta) == []
 
 
@@ -481,7 +501,9 @@ def test_corte_multa_por_confirmar_con_leyenda(sesion_lucg: Session, escenario: 
     assert all(f.multa_estado == "POR_CONFIRMAR" for f in r.vencidos + r.tarde)
 
 
-def test_corte_cierre_congela_vencidos_y_tarde(sesion_lucg: Session, escenario: Escenario) -> None:
+def test_corte_cierre_congela_vencidos_y_tarde(
+    sesion_lucg: Session, escenario: Escenario, cerrar: Cerrar, cierre_sin_bloqueos: Callable[[Session], None]
+) -> None:
     s = sesion_lucg
     s.execute(
         text(
@@ -490,9 +512,9 @@ def test_corte_cierre_congela_vencidos_y_tarde(sesion_lucg: Session, escenario: 
             " on conflict (periodo) do nothing"
         )
     )
-    despejar_bloqueos_cierre(s)  # antes del borrador: resolver los DA cambia su clase en el reporte
+    cierre_sin_bloqueos(s)  # antes del borrador: resolver los DA cambia su clase en el reporte
     borrador = calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5)
-    _cerrar(s, "2026-11", ahora=DIA_5)
+    cerrar("2026-11", ahora=DIA_5)
     (rep,) = _reportes(s, escenario.cuenta)
     assert rep["huella"] == huella_reporte(borrador)
     assert {f["guia"] for f in rep["reporte"]["vencidos"]} == {escenario.guias["A"], escenario.guias["D"]}
@@ -611,10 +633,13 @@ def test_huella_borrador_de_periodo_abierto(sesion_lucg: Session, escenario: Esc
 
 
 def test_huella_cerrado_lee_lo_congelado(
-    sesion_lucg: Session, cuenta: uuid.UUID, storage_compartido: dict[str, bytes]
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    storage_compartido: dict[str, bytes],
+    cerrar: Cerrar,
 ) -> None:
     s = sesion_lucg
-    cerrado = _cerrar(s, "2026-10", ahora=AHORA_NOV)
+    cerrado = cerrar("2026-10", ahora=AHORA_NOV)
     (mio,) = [r for r in cerrado.reportes if r.cuenta_id == cuenta]
     leido = obtener_reporte(s, "2026-10", cuenta, ahora=AHORA_DIC)
     assert (leido.estado, leido.mes_terminado, leido.huella) == ("CERRADO", True, mio.huella)
@@ -682,9 +707,9 @@ def test_huella_congelada_consistente_se_lee(sesion_lucg: Session, monkeypatch: 
     assert avisos == []
 
 
-def test_huella_periodo_cerrado_sin_reporte_de_la_cuenta(sesion_lucg: Session) -> None:
+def test_huella_periodo_cerrado_sin_reporte_de_la_cuenta(sesion_lucg: Session, cerrar: Cerrar) -> None:
     s = sesion_lucg
-    _cerrar(s, "2026-08", ahora=AHORA_NOV)
+    cerrar("2026-08", ahora=AHORA_NOV)
     with pytest.raises(ReporteNoExiste) as e:
         obtener_reporte(s, "2026-08", crear_cuenta_imile(s), ahora=AHORA_NOV)
     assert (e.value.codigo, e.value.status) == ("REPORTE_NO_EXISTE", 404)
