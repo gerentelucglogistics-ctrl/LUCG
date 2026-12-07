@@ -2,26 +2,26 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 01.4.1
-current_phase_name: ci-rapido-para-pr-de-documentacion
-current_plan: 3
-status: executing
+current_phase: 1.5
+current_phase_name: consola
+current_plan: Not started
+status: planning
 stopped_at: Phase 1.4 context gathered
-last_updated: "2026-12-07T00:16:18.021Z"
+last_updated: "2026-12-07T01:01:27.435Z"
 last_activity: 2026-12-07
 progress:
   total_phases: 37
-  completed_phases: 9
+  completed_phases: 10
   total_plans: 111
-  completed_plans: 110
-  percent: 24
+  completed_plans: 111
+  percent: 27
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada en dev el 2026-12-06 (12/12 planes, 1543 pruebas, cobertura global 99 %, envíos, conector IMILE y liquidación 99 %), a la espera de gsd-verifier. Carga real en dev: 22 repartidores y 22 equivalencias confirmadas (1599 entregas, 0 pendientes), cuadre del mes (2026-10 y 2026-11) contra SQL independiente con diferencia 0; `app.cargos` = 0 porque aún no hay tarifas reales (D-06). Fases 1.2 y 1.3 cerradas en dev, aún sin promover a prod. Fase 01.4.1 (CI rápido para PR de documentación, ADR-017): cerrada en dev el 2026-12-07 (3/3 planes; ciclo 1 PR #45), a la espera de gsd-verifier. Siguiente: `just promover-prod "H1 / 1.4 y 1.4.1 Liquidación y CI rápido"` (lleva 1.2, 1.3, 1.4 y 01.4.1 en el mismo PR dev → main; único paso humano: aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 1.5`.
+Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada en dev el 2026-12-06 (12/12 planes, 1543 pruebas, cobertura global 99 %, envíos, conector IMILE y liquidación 99 %), a la espera de gsd-verifier. Carga real en dev: 22 repartidores y 22 equivalencias confirmadas (1599 entregas, 0 pendientes), cuadre del mes (2026-10 y 2026-11) contra SQL independiente con diferencia 0; `app.cargos` = 0 porque aún no hay tarifas reales (D-06). Fases 1.2 y 1.3 cerradas en dev, aún sin promover a prod. Fase 01.4.1 (CI rápido para PR de documentación, ADR-017): cerrada en dev el 2026-12-07 (3/3 planes; ciclos PR #45 código, #46 y #47 documentación en 47 y 49 s); gsd-verifier passed 4/4 (`01.4.1-VERIFICATION.md`). Siguiente: `just promover-prod "H1 / 1.4 y 1.4.1 Liquidación y CI rápido"` (lleva 1.2, 1.3, 1.4 y 01.4.1 en el mismo PR dev → main; único paso humano: aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 1.5`.
 
 ## Decisiones vigentes
 
@@ -100,7 +100,7 @@ Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada e
 
 Backlog de 1.4: (1) preguntas al contador A1 (tipos de documento) y A6 (CSV con BOM y coma, CT-02); (2) tarifas reales de repartidores, de gerencia; (3) sembrar `app.usuarios` para los usuarios e2e (o esperar a 2.1) para que el actor de los CLI funcione en dev sin fila manual; en prod los CLI no tendrán actor hasta que 2.1/1.5 cree usuarios; (4) omitidos de /simplify y /code-review: `dentro_del_repo` duplicado con `scripts/imile_comun.py` (se mantiene con prueba de paridad), relectura por lote de ADR-016, `auditar` en envios, índices nuevos y ajustes menores de worker/router (detalle en `01.4-11-SUMMARY.md`).
 
-2026-12-07: fase 01.4.1 ejecutada (3 olas, 3 planes; /simplify y /code-review hechos, 1 hallazgo importante corregido). Ciclo 1 PR #45 (código) fusionado por el bot; despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47724497880 en verde con `desplegar-api`. Ciclos 2 y 3 (solo `.planning/`) demuestran el camino rápido; evidencia en `.planning/phases/01.4.1-ci-r-pido-para-pr-de-documentaci-n/verificacion.md`. Siguiente: gsd-verifier (sesión principal), `just promover-prod` (1.2, 1.3, 1.4 y 01.4.1) y `/gsd:discuss-phase 1.5`. Backlog de /simplify: workflow reutilizable para la cadena de deploy-dev; reusar la lista de `cambios` en "Detectar cambios en el sitio"; `fetch-depth` menor si el repo crece.
+2026-12-07: fase 01.4.1 ejecutada (3 olas, 3 planes; /simplify y /code-review hechos, 1 hallazgo importante corregido). Ciclo 1 PR #45 (código) fusionado por el bot; despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47724497880 en verde con `desplegar-api`. Ciclos 2 y 3 (solo `.planning/`) demuestran el camino rápido; evidencia en `.planning/phases/01.4.1-ci-r-pido-para-pr-de-documentaci-n/verificacion.md`. gsd-verifier passed 4/4; 1.4.1 marcada en la lista del hito. Siguiente: `just promover-prod` (1.2, 1.3, 1.4 y 01.4.1) y `/clear` + `/gsd:discuss-phase 1.5`. Backlog de /simplify: workflow reutilizable para la cadena de deploy-dev; reusar la lista de `cambios` en "Detectar cambios en el sitio"; `fetch-depth` menor si el repo crece.
 
 ## Project Reference
 
@@ -111,15 +111,15 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 01.4.1 (ci-rapido-para-pr-de-documentacion) — EXECUTING
-Plan: 3 of 3
-**Current Phase:** 01.4.1
-**Current Phase Name:** ci-rapido-para-pr-de-documentacion
-**Current Plan:** 3
+Phase: 1.5 (consola) — READY TO PLAN
+Plan: not started
+**Current Phase:** 1.5
+**Current Phase Name:** consola
+**Current Plan:** Not started
 **Total Plans in Phase:** 3
-**Status:** Ready to execute
+**Status:** Ready to plan
 **Last Activity:** 2026-12-07
-**Last Activity Description:** Phase 01.4.1 execution started
+**Last Activity Description:** Phase 01.4.1 complete, transitioned to Phase 1.5
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
