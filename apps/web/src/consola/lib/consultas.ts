@@ -1,5 +1,6 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib";
+import { claveImportacion } from "./clave";
 import { errorDe } from "./errores";
 
 // Claves de TanStack Query en un solo sitio: las mutaciones invalidan por aquí.
@@ -12,6 +13,10 @@ export const claves = {
   pendientes: (cuenta: string, filtros: object) => ["pendientes", cuenta, filtros] as const,
   vencimientos: (cuenta: string, tipo: string, posicion: number) => ["vencimientos", cuenta, tipo, posicion] as const,
   municipios: ["municipios"] as const,
+  importaciones: ["importaciones"] as const,
+  importacionesPagina: (cuenta: string, filtros: object) => ["importaciones", cuenta, filtros] as const,
+  importacion: (id: string, resultado: string) => ["importacion", id, resultado] as const,
+  hallazgos: (cuenta: string, filtros: object) => ["hallazgos", cuenta, filtros] as const,
 };
 
 /** Filas por página de las tablas del tablero. */
@@ -142,3 +147,65 @@ export function pedirVencimientosXlsx(cuenta: string, tipo: TipoVencimiento | un
     parseAs: "blob",
   });
 }
+
+export type EstadoImportacion = "PENDIENTE" | "PROCESANDO" | "COMPLETADA" | "COMPLETADA_CON_ERRORES" | "FALLIDA";
+export type TipoArchivo = "LLEGADA" | "ENTREGAS";
+export type ResultadoFila = "creada" | "aplicada" | "repetida" | "conflicto" | "error";
+
+/** Una importación sigue en el servidor mientras esté en cola o procesándose: solo entonces se sondea (T-01.5-27). */
+export function estaEnCurso(estado: string | undefined): boolean {
+  return estado === "PENDIENTE" || estado === "PROCESANDO";
+}
+
+/**
+ * Sube el .xlsx como multipart con una clave de idempotencia determinista (regla 4). La web no lee el Excel: la API
+ * detecta el tipo y valida. `networkMode: "always"` evita que quede en cola sin red: la pantalla ya deshabilita la carga.
+ */
+export function useSubirImportacion() {
+  const cliente = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({ archivo, cuentaId }: { archivo: File; cuentaId: string }) => {
+      const r = await api.POST("/api/v1/importaciones/imile", {
+        // El tipo generado dice `archivo: string`; el serializador manda el File real y deja el boundary al navegador.
+        body: { archivo: "", cuenta_id: cuentaId },
+        bodySerializer: () => {
+          const datos = new FormData();
+          datos.append("archivo", archivo);
+          datos.append("cuenta_id", cuentaId);
+          return datos;
+        },
+        headers: { "Idempotency-Key": await claveImportacion(archivo, cuentaId) },
+      });
+      if (!r.data) throw errorDe(r.response, r.error);
+      return r.data;
+    },
+    onSettled: () =>
+      Promise.all([
+        cliente.invalidateQueries({ queryKey: claves.importaciones }),
+        cliente.invalidateQueries({ queryKey: ["resumen"] }),
+      ]),
+  });
+}
+
+/** Reporte de una importación, página a página por `siguiente_fila`; se sondea cada 2 s mientras esté en curso. */
+export function useImportacion(id: string | undefined, resultado: ResultadoFila | undefined) {
+  async function pedirPagina(desdeFila: number) {
+    const r = await api.GET("/api/v1/importaciones/{importacion_id}", {
+      params: { path: { importacion_id: id! }, query: { resultado, desde_fila: desdeFila, limite: LIMITE_FILAS } },
+    });
+    if (!r.data) throw errorDe(r.response, r.error);
+    return r.data;
+  }
+  return useInfiniteQuery({
+    queryKey: claves.importacion(id ?? "", resultado ?? "todas"),
+    enabled: id !== undefined,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => pedirPagina(pageParam),
+    getNextPageParam: (ultima) => ultima.siguiente_fila ?? undefined,
+    refetchInterval: (q) => (estaEnCurso(q.state.data?.pages[0]?.estado) ? 2000 : false),
+  });
+}
+
+/** Filas del reporte por página. */
+export const LIMITE_FILAS = 100;

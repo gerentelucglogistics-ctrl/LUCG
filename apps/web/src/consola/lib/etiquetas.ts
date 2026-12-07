@@ -54,3 +54,41 @@ const TEXTO_EVENTO: Record<string, string> = {
 export function textoEvento(tipo: string): string {
   return TEXTO_EVENTO[tipo] ?? tipo;
 }
+
+// Motivos de fila del reporte de importación: la API manda texto sin valores de celdas; solo se traducen los códigos.
+export const TEXTO_MOTIVO_FILA: Record<string, string> = {
+  ERROR_INESPERADO: "Error inesperado al procesar la fila",
+};
+
+export function textoMotivoFila(motivo: string | null): string {
+  if (motivo === null) return "—";
+  return TEXTO_MOTIVO_FILA[motivo] ?? motivo;
+}
+
+export const TEXTO_RESULTADO_FILA: Record<string, string> = {
+  creada: "Creada",
+  aplicada: "Aplicada",
+  repetida: "Repetida",
+  conflicto: "Conflicto",
+  error: "Con error",
+};
+
+export const TEXTO_TIPO_ARCHIVO: Record<string, string> = {
+  LLEGADA: "Archivo de llegada",
+  ENTREGAS: "Archivo de entregas",
+};
+
+export const TEXTO_ESTADO_IMPORTACION: Record<string, string> = {
+  PENDIENTE: "En cola",
+  PROCESANDO: "Procesando",
+  COMPLETADA: "Completada",
+  COMPLETADA_CON_ERRORES: "Completada con errores",
+  FALLIDA: "Fallida",
+};
+
+export function textoTipoArchivo(tipo: string): string {
+  return TEXTO_TIPO_ARCHIVO[tipo] ?? tipo;
+}
+export function textoEstadoImportacion(estado: string): string {
+  return TEXTO_ESTADO_IMPORTACION[estado] ?? estado;
+}
