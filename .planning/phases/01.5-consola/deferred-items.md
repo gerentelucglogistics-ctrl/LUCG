@@ -31,3 +31,16 @@
 - **Compuerta H1 (revisión de `ffe9cd6`):** las filas del CSV de los DA pendientes se revisan después de subir los
   archivos (los pendientes solo se conocen tras la carga). Aceptado: la subida es idempotente y no cambia montos; si una
   fila falla, la compuerta se detiene antes de confirmar equivalencias o cerrar.
+
+## Del plan 15 (compuerta H1 en dev)
+
+- **Instantánea de `totales` al cerrar (cosmético):** el JSON congelado en `periodos_liquidacion.totales` guarda el
+  resumen tomado durante el cierre, así que adentro `global.estado` y `por_cuenta.*.estado` dicen `ABIERTO` y su `huella`
+  es null. Los clientes no lo ven: después del cierre en dev, `GET /liquidacion/periodos` y
+  `GET /liquidacion/periodos/{p}/resumen` (por cuenta y global) devuelven `CERRADO` con `cerrado_en` y `huella` para
+  2026-10 y 2026-11. Mejora: congelar la instantánea con el estado final o quitar esos campos de lo congelado.
+- **Cobertura en dev de `consola-imile.spec.ts:167`** («No liquidable» abre su diálogo y se cancela sin confirmar): se
+  salta en dev (`test.skip` cuando no hay botón) porque la fase `cerrar` de la compuerta marcó no liquidables los 2 DA
+  pendientes de «E2E IMILE» y la reimportación del fixture es idempotente (no crea DA nuevos). e2e-dev 47911960194:
+  133 passed, 2 skipped (este y `login.spec.ts`, solo local). Sigue cubierta en local. Mejora: que el spec cree su propio
+  DA pendiente en una cuenta de pruebas sin cerrar, o aceptar el salto en dev.
