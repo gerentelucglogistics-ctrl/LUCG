@@ -48,6 +48,7 @@ from app.modules.conectores.imile.esquemas import (
     FilaImportacionOut,
     ImportacionOut,
     OrigenImportacion,
+    PaginaImportacionesOut,
     ReporteImportacionOut,
     ResultadoFila,
 )
@@ -97,6 +98,44 @@ def _leer_importacion(s: Session, importacion_id: uuid.UUID, *, bloquear: bool =
     if fila is None:  # no existe o la RLS no la deja ver
         raise ImportacionNoEncontrada()
     return fila
+
+
+_TOTAL_IMPORTACIONES = """
+    select count(*) from app.importaciones
+    where cuenta_id = :c
+      and (cast(:t as text) is null or tipo = :t)
+      and (cast(:e as text) is null or estado = :e)
+"""
+_PAGINA_IMPORTACIONES = """
+    select * from app.importaciones
+    where cuenta_id = :c
+      and (cast(:t as text) is null or tipo = :t)
+      and (cast(:e as text) is null or estado = :e)
+    order by creado_en desc, id offset :pos limit :lim
+"""
+
+
+def listar_importaciones(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    *,
+    tipo: str | None,
+    estado: str | None,
+    posicion: int,
+    limite: int,
+) -> PaginaImportacionesOut:
+    """Historial de importaciones de la cuenta, más reciente primero (D-01.2 de 1.5).
+
+    Usa el contexto RLS que ya trae la sesión; `tipo` y `estado` filtran solo si vienen.
+    """
+    filtros = {"c": cuenta_id, "t": tipo, "e": estado}
+    total = s.execute(text(_TOTAL_IMPORTACIONES), filtros).scalar_one()
+    filas = (
+        s.execute(text(_PAGINA_IMPORTACIONES), {**filtros, "pos": posicion, "lim": limite}).mappings().all()
+    )
+    return PaginaImportacionesOut(
+        total=total, posicion=posicion, limite=limite, items=[_importacion_out(f) for f in filas]
+    )
 
 
 def crear_importacion(
