@@ -264,7 +264,8 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
           <Boton variante="secundario" disabled={!enLinea || !cuentaId || !rep} onClick={bajarReporte}>
             Descargar reporte .xlsx
           </Boton>
-          {cerrado ? null : (
+          {/* Sin verificación no se sabe si el mes sigue abierto: el botón espera a la API (no se pinta y luego desaparece). */}
+          {v && !cerrado ? (
             <Boton
               variante="peligro"
               ocupado={cerrar.isPending}
@@ -273,7 +274,7 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
             >
               Cerrar mes
             </Boton>
-          )}
+          ) : null}
         </div>
       </div>
       {!enLinea ? <p className="text-sm text-ink">{SIN_CIERRE}</p> : null}

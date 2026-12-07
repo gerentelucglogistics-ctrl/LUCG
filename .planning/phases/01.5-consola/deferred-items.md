@@ -44,3 +44,9 @@
   pendientes de «E2E IMILE» y la reimportación del fixture es idempotente (no crea DA nuevos). e2e-dev 47911960194:
   133 passed, 2 skipped (este y `login.spec.ts`, solo local). Sigue cubierta en local. Mejora: que el spec cree su propio
   DA pendiente en una cuenta de pruebas sin cerrar, o aceptar el salto en dev.
+
+## Del plan 16 (ciclo 2)
+
+- **«Cerrar mes» se pintaba antes de cargar la verificación — resuelto en el ciclo 3:** `CierreMes.tsx` solo pinta el
+  botón cuando ya llegó la verificación y el periodo no está cerrado (revisión /simplify del fix de la prueba). Antes hizo
+  carrera en `consola-imile.spec.ts:137` (e2e-dev 47923417050); la prueba además decide por `estado` de la verificación.
