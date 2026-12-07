@@ -16,7 +16,7 @@ const CSV = [
 ].join("\r\n");
 
 test("parsearCsv: BOM, comillas dobles, CRLF y filas vacías", () => {
-  const filas = parsearCsv('﻿a,b\r\n"x,""y""",z\r\n\r\n');
+  const filas = parsearCsv('\uFEFFa,b\r\n"x,""y""",z\r\n\r\n');
   assert.deepEqual(filas, [["a", "b"], ['x,"y"', "z"]]);
 });
 
@@ -62,4 +62,15 @@ test("revisarPendientes: DA pendiente con fila incompleta falla con el conteo y 
 test("revisarPendientes: tipo de documento fuera del catálogo es incompleto", () => {
   const csv = leerCsv(`${CABECERA}\nAlguien,DNI,123,DA X,,`);
   assert.throws(() => revisarPendientes(csv, ["DA X"]), /fila incompleta.*: 1$/);
+});
+
+test("leerCsv falla, con el conteo y sin el DA, si dos filas dan el mismo DA normalizado", () => {
+  const repetido = [CABECERA, "Uno,,,DA Apartadó,,", ",,,da  apartado,motivo,"].join("\n");
+  assert.throws(() => leerCsv(repetido), (e: Error) => e.message === "DA repetidos en el CSV privado: 1");
+});
+
+test("filaCompleta: un nombre heredado del prototipo no es un tipo del catálogo", () => {
+  for (const tipo of ["constructor", "toString", "__proto__"]) {
+    assert.equal(filaCompleta({ nombre: "X", tipo, numero: "1", motivo: "" }), false);
+  }
 });

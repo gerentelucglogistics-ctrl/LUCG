@@ -1,15 +1,11 @@
 // CSV privado de equivalencias de la compuerta H1 (compuerta-dev.spec.ts, D-12). Módulo puro: sin Playwright ni
 // archivos, para probarlo con `node --test` (scripts/tests/compuerta-csv.test.ts). Los errores solo llevan conteos.
 
-export const CABECERA_CSV = ["nombre", "tipo_documento", "numero_documento", "da", "no_liquidable_motivo"];
-export const TEXTO_TIPO: Record<string, string> = {
-  CC: "Cédula de ciudadanía",
-  CE: "Cédula de extranjería",
-  PPT: "Permiso por protección temporal",
-  PEP: "Permiso especial de permanencia",
-  PA: "Pasaporte",
-  NIT: "NIT",
-};
+import { TEXTO_TIPO_DOCUMENTO } from "../apps/web/src/consola/lib/etiquetas.ts";
+
+const CABECERA_CSV = ["nombre", "tipo_documento", "numero_documento", "da", "no_liquidable_motivo"];
+/** Texto de cada tipo de documento en el selector de la consola: el mismo catálogo que usa la pantalla. */
+export const TEXTO_TIPO = TEXTO_TIPO_DOCUMENTO;
 
 export type FilaCsv = { nombre: string; tipo: string; numero: string; motivo: string };
 
@@ -29,7 +25,7 @@ export function parsearCsv(texto: string): string[][] {
   let fila: string[] = [];
   let campo = "";
   let entre = false;
-  const limpio = texto.replace(/^﻿/, "");
+  const limpio = texto.replace(/^\uFEFF/, "");
   for (let i = 0; i < limpio.length; i++) {
     const c = limpio[i]!;
     if (entre) {
@@ -66,18 +62,23 @@ export function leerCsv(texto: string): Map<string, FilaCsv> {
     throw new Error(`el CSV privado debe tener la cabecera ${CABECERA_CSV.join(",")}`);
   }
   const mapa = new Map<string, FilaCsv>();
+  let repetidos = 0;
   for (const f of filas.slice(1)) {
     const [nombre = "", tipo = "", numero = "", da = "", motivo = ""] = f.map((x) => x.trim());
     const clave = normalizarDa(da);
-    if (clave !== "") mapa.set(clave, { nombre, tipo, numero, motivo });
+    if (clave === "") continue;
+    if (mapa.has(clave)) repetidos++;
+    else mapa.set(clave, { nombre, tipo, numero, motivo });
   }
   if (mapa.size === 0) throw new Error("el CSV privado no trae ningún DA");
+  // Dos filas con el mismo DA normalizado serían ambiguas: nunca se elige una en silencio.
+  if (repetidos > 0) throw new Error(`DA repetidos en el CSV privado: ${repetidos}`);
   return mapa;
 }
 
 /** Una fila sirve si trae motivo de no liquidable o un repartidor completo (nombre, tipo del catálogo y número). */
 export function filaCompleta(f: FilaCsv): boolean {
-  return f.motivo !== "" || (f.nombre !== "" && f.numero !== "" && f.tipo in TEXTO_TIPO);
+  return f.motivo !== "" || (f.nombre !== "" && f.numero !== "" && Object.hasOwn(TEXTO_TIPO, f.tipo));
 }
 
 /**
