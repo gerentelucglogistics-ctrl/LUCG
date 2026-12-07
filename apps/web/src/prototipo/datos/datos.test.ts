@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { readFileSync } from "node:fs";
 import { ESTADOS_OPERATIVOS, TIPOS_RECEPTOR } from "@lucg/domain";
 import { describe, expect, it } from "vitest";

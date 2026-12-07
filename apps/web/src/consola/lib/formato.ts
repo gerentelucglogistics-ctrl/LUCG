@@ -1,0 +1,35 @@
+// Solo presentación (regla 5): fechas en America/Bogota y pesos con separador de miles. Ningún cálculo de negocio.
+const ZONA = "America/Bogota";
+
+const FECHA_HORA = new Intl.DateTimeFormat("es-CO", {
+  timeZone: ZONA,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+const FECHA = new Intl.DateTimeFormat("es-CO", { timeZone: ZONA, year: "numeric", month: "2-digit", day: "2-digit" });
+const PESOS = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
+
+function partes(f: Intl.DateTimeFormat, iso: string): Record<string, string> {
+  return Object.fromEntries(f.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
+}
+
+/** `2026-11-30 00:00` en hora de Bogotá, sin depender de la zona de la máquina. */
+export function fechaHora(iso: string): string {
+  const p = partes(FECHA_HORA, iso);
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+
+/** `2026-11-30` en hora de Bogotá. */
+export function fecha(iso: string): string {
+  const p = partes(FECHA, iso);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+/** `$ 1.234.567`: separador de miles es-CO, sin decimales. */
+export function pesos(valor: number | string): string {
+  return `$ ${PESOS.format(Number(valor))}`;
+}
