@@ -2,8 +2,10 @@ from fastapi import APIRouter
 
 from app.api.v1 import diagnostico, health, yo
 from app.core.config import get_settings
+from app.modules.catalogos import router as catalogos
 from app.modules.conectores.imile import router as importaciones_imile
 from app.modules.conectores.imile import router_calidad
+from app.modules.cuentas import router as cuentas
 from app.modules.envios import router as envios
 from app.modules.envios import router_seguimiento
 from app.modules.liquidacion import router as liquidacion
@@ -14,6 +16,8 @@ api_v1.include_router(diagnostico.router)
 api_v1.include_router(health.router)
 api_v1.include_router(yo.router)
 api_v1.include_router(envios.router)
+api_v1.include_router(cuentas.router)
+api_v1.include_router(catalogos.router)
 api_v1.include_router(importaciones_imile.router)
 api_v1.include_router(router_seguimiento.router)
 api_v1.include_router(router_calidad.router)
