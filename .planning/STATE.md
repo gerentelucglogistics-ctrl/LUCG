@@ -83,7 +83,7 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - `scripts/auditar-github.sh` falla en `main_ruleset` (exige Restrict updates, regla que el ruleset de `main` ya no tiene desde ADR-013): hallazgo previo, diferido a una fase de mantenimiento (visto en 01.4.1).
 - Prueba de campo de la PWA dada por hecha por el desarrollador (2026-12-03) con evidencia parcial: solo escaneo sin red en un iPhone. ADR-003 sigue en «Propuesta» (detalle en `00.3-identidad/verificacion.md`).
 
-- Aprobar prod de 1.5 (jaras97): https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47947681506 (Review deployments → prod → Approve and deploy); PR #53 fusionado en main (`3428fcf`).
+- ~~Aprobar prod de 1.5~~: aprobado y desplegado (run 47947681506, success, `3428fcf`).
 - Tras aprobar prod (D-16, jaras97): usuarios.yml en prod, cuenta-imile y luego usuarios (jaras97 superadministrador, uno o dos coordinadores); antes, SMTP propio y `/clave` en Redirect URLs de Auth de prod y secretos del entorno prod; ver verificacion.md de 1.5 («Después de aprobar prod»).
 - VERCEL_BYPASS_WEB: rotar al cierre del proyecto (C-1 de 00.1-SECURITY.md más la exposición del plan 16 de 1.5).
 - Prod de 2.1 (jaras97, pasos humanos; detalle en «Después de aprobar prod» del `verificacion.md` de 2.1): aprobar el

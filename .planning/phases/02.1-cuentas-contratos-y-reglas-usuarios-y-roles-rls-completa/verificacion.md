@@ -243,7 +243,7 @@ El agente no aprueba el entorno prod, no dispara `usuarios.yml` contra prod ni t
 ### Pasos humanos
 
 1. Aprobar el despliegue en el entorno `prod` (corrida de `deploy-prod.yml` de la promoción, enlace en «Ciclo 2 y
-   promoción»). Si la aprobación de prod de 1.5 sigue pendiente, esta corrida lleva también 1.5.
+   promoción»). La 1.5 ya está en prod (run 47947681506, success).
 2. Fijar `URL_CLAVE=<web prod>/clave` en el servicio `api` de Railway prod. Mientras falte, invitar responde 503
    `INVITACION_NO_CONFIGURADA` (T-2.1-89).
 3. Si siguen pendientes de 1.5: SMTP propio en Auth de prod con el dominio de LUCG, y `<web prod>/clave` en Redirect URLs
