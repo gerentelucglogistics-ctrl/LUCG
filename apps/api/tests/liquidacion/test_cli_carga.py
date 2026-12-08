@@ -296,7 +296,7 @@ def test_carga_actor_sin_permiso(
     actores = [
         uuid.uuid4(),
         crear_usuario(sesion_lucg, roles=["repartidor"]),
-        crear_usuario(sesion_lucg, roles=["coordinador"], org="cuenta", cuenta=cuenta),
+        crear_usuario(sesion_lucg, roles=["administrador"], org="cuenta", cuenta=cuenta),
         crear_usuario(sesion_lucg, roles=["coordinador"], estado="INACTIVO"),
     ]
     for actor in actores:
