@@ -261,3 +261,84 @@ def test_superadministrador_crea_y_no_hay_delete(llamar: Llamar, sesion_lucg: Se
     )
     assert r.status_code == 201, r.text
     assert llamar("DELETE", f"/{r.json()['id']}").status_code == 405
+
+
+# --- desactivar, reactivar y cláusula (D-11, D-21) ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("rol", ["bodega", "repartidor", "administrador", "operador", "consulta"])
+def test_inactiva_y_clausula_403_sin_permiso(llamar: Llamar, sesion_lucg: Session, rol: str) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    org = {"roles": [rol]}
+    assert llamar("POST", f"/{cuenta}/desactivar", {"motivo": "m"}, **org).status_code == 403
+    assert llamar("POST", f"/{cuenta}/reactivar", {"motivo": "m"}, **org).status_code == 403
+    cl = {"version": "1", "firmada_el": HOY.isoformat()}
+    assert llamar("PUT", f"/{cuenta}/clausula-transmision", cl, **org).status_code == 403
+
+
+def test_inactiva_desactivar_y_reactivar(llamar: Llamar, sesion_lucg: Session) -> None:
+    cuenta = str(crear_cuenta(sesion_lucg, _nombre(), tipo="DIRECTO"))
+    r = llamar("POST", f"/{cuenta}/desactivar", {"motivo": "Contrato terminado"})
+    assert r.status_code == 200, r.text
+    assert r.json()["estado"] == "INACTIVA"
+    assert _auditoria(sesion_lucg, "CUENTA_DESACTIVADA", cuenta)[0][0] == "Contrato terminado"
+
+    r = llamar("POST", f"/{cuenta}/desactivar", {"motivo": "otra vez"})
+    assert r.status_code == 409 and r.json()["title"] == "CUENTA_YA_INACTIVA"
+
+    r = llamar("POST", f"/{cuenta}/reactivar", {"motivo": "Retoma el servicio"})
+    assert r.status_code == 200 and r.json()["estado"] == "ACTIVA"
+    assert _auditoria(sesion_lucg, "CUENTA_REACTIVADA", cuenta)[0][0] == "Retoma el servicio"
+    r = llamar("POST", f"/{cuenta}/reactivar", {"motivo": "otra vez"})
+    assert r.status_code == 409 and r.json()["title"] == "CUENTA_YA_ACTIVA"
+
+
+def test_inactiva_exige_motivo_y_existencia(llamar: Llamar, sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    assert llamar("POST", f"/{cuenta}/desactivar", {"motivo": "  "}).status_code == 422
+    assert llamar("POST", f"/{cuenta}/desactivar", {}).status_code == 422
+    assert llamar("POST", f"/{cuenta}/desactivar", {"motivo": "m", "x": 1}).status_code == 422
+    assert llamar("POST", f"/{uuid.uuid4()}/desactivar", {"motivo": "m"}).status_code == 404
+    assert llamar("POST", f"/{uuid.uuid4()}/reactivar", {"motivo": "m"}).status_code == 404
+
+
+def test_inactiva_usuario_externo_403(
+    api_lectura: TestClient, sesion_lucg: Session, cabeceras_lectura: Cabeceras, llamar: Llamar
+) -> None:
+    cuenta = crear_cuenta(sesion_lucg, _nombre(), tipo="DIRECTO")
+    externo = cabeceras_lectura(roles=["consulta"], org_tipo="cuenta", org_id=cuenta)
+    assert api_lectura.get("/api/v1/yo", headers=externo).status_code == 200
+    assert llamar("POST", f"/{cuenta}/desactivar", {"motivo": "baja"}).status_code == 200
+    assert api_lectura.get("/api/v1/yo", headers=externo).status_code == 403
+    assert llamar("POST", f"/{cuenta}/reactivar", {"motivo": "vuelve"}).status_code == 200
+    assert api_lectura.get("/api/v1/yo", headers=externo).status_code == 200
+
+
+def test_clausula_aliado(llamar: Llamar, sesion_lucg: Session) -> None:
+    aliado = str(crear_cuenta(sesion_lucg, _nombre("Aliado"), tipo="ALIADO"))
+    assert llamar("GET", f"/{aliado}").json()["clausula_pendiente"] is True
+    en_lista = {c["id"]: c for c in llamar("GET", tipo="ALIADO").json()}
+    assert en_lista[aliado]["clausula_pendiente"] is True and en_lista[aliado]["clausula_transmision"] is None
+
+    cuerpo = {"version": "1", "firmada_el": HOY.isoformat()}
+    r = llamar("PUT", f"/{aliado}/clausula-transmision", cuerpo)
+    assert r.status_code == 200, r.text
+    assert r.json()["clausula_pendiente"] is False
+    assert r.json()["clausula_transmision"] == {"version": "1", "firmada_el": HOY.isoformat()}
+    assert len(_auditoria(sesion_lucg, "CLAUSULA_TRANSMISION_REGISTRADA", aliado)) == 1
+    en_lista = {c["id"]: c for c in llamar("GET", tipo="ALIADO").json()}
+    assert en_lista[aliado]["clausula_pendiente"] is False
+
+
+def test_clausula_solo_aliado_y_validacion(llamar: Llamar, sesion_lucg: Session) -> None:
+    cuerpo = {"version": "1", "firmada_el": HOY.isoformat()}
+    for tipo in ("DIRECTO", "OCASIONAL", "TIENDA"):
+        cuenta = crear_cuenta(sesion_lucg, _nombre(), tipo=tipo)
+        r = llamar("PUT", f"/{cuenta}/clausula-transmision", cuerpo)
+        assert r.status_code == 422 and r.json()["title"] == "CLAUSULA_SOLO_ALIADO"
+    directo = llamar("GET", tipo="DIRECTO").json()
+    assert all(c["clausula_pendiente"] is False for c in directo)
+    aliado = crear_cuenta(sesion_lucg, _nombre("Aliado"))
+    mala = {"version": "", "firmada_el": "x"}
+    assert llamar("PUT", f"/{aliado}/clausula-transmision", mala).status_code == 422
+    assert llamar("PUT", f"/{uuid.uuid4()}/clausula-transmision", cuerpo).status_code == 404

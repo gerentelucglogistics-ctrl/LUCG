@@ -1,9 +1,9 @@
 """Servicio de cuentas (fase 2.1; D-05, D-11, D-12, D-21): alta, edición, estado y cláusula de transmisión.
 
-Las funciones reciben `hoy` (fecha de Bogotá) y `actor_id` inyectados y no hacen commit. Nada se borra: una cuenta
-se desactiva con motivo y se reactiva (D-11). La auditoría nunca guarda NIT ni contacto en claro: solo marcas
-(`nit_cambiado`, `contacto_cambiado`). Lo que ya está en bodega o en ruta de una cuenta inactiva sigue su curso
-(plan 08); sus usuarios externos pierden el acceso por D-01 (`estado_cuenta`).
+Las funciones reciben `hoy` (fecha de Bogotá) y `actor_id` inyectados y no hacen commit. Nada se borra: una
+cuenta se desactiva con motivo y se reactiva (D-11). La auditoría nunca guarda NIT ni contacto en claro: solo
+marcas (`nit_cambiado`, `contacto_cambiado`). Lo que ya está en bodega o en ruta de una cuenta inactiva sigue
+su curso (plan 08); sus usuarios externos pierden el acceso por D-01 (`estado_cuenta`).
 """
 
 import json
@@ -221,7 +221,7 @@ def cambiar_estado_cuenta(
     actor_id: uuid.UUID,
     hoy: date,
 ) -> CuentaFichaOut:
-    """Desactiva (INACTIVA) o reactiva (ACTIVA) la cuenta con motivo; repetir el mismo estado es 409 (D-11)."""
+    """Desactiva (INACTIVA) o reactiva (ACTIVA) con motivo; repetir el estado es 409 (D-11)."""
     actual = _bloquear(s, cuenta_id)
     if actual["estado"] == nuevo:
         raise CuentaYaInactiva() if nuevo == "INACTIVA" else CuentaYaActiva()

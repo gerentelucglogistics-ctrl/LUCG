@@ -1,10 +1,11 @@
-"""API de cuentas y contratos para la consola (D-01 de 1.5; fase 2.1, D-05, D-07, D-08, D-10, D-21).
+"""API de cuentas y contratos para la consola (D-01 de 1.5; fase 2.1, D-05, D-07, D-08, D-10, D-11, D-21).
 
 `GET /cuentas?conector=IMILE` se conserva (el selector de la consola) y admite filtros `tipo` y `estado`.
-Las cuentas y sus contratos se leen con `cuentas.ver`; las cuentas se crean, editan, desactivan y reactivan con
-`cuentas.editar` y los contratos con `contratos.editar` (superadministrador y coordinador); las escrituras
-llevan `Idempotency-Key` con ámbito de la organización. No hay ruta DELETE: ni cuentas ni contratos se borran
-(una cuenta se desactiva con motivo; lo que ya está en bodega o en ruta sigue, D-11). El reloj se toma en un único punto (`hora_actual`; las pruebas lo fijan) y «hoy» es la fecha de Bogotá.
+Las cuentas y sus contratos se leen con `cuentas.ver`; las cuentas se crean, editan, desactivan y reactivan
+con `cuentas.editar` y los contratos con `contratos.editar` (superadministrador y coordinador); las
+escrituras llevan `Idempotency-Key` con ámbito de la organización. No hay ruta DELETE: ni cuentas ni
+contratos se borran (una cuenta se desactiva con motivo; lo que ya está en bodega o en ruta sigue, D-11).
+El reloj se toma en un único punto (`hora_actual`; las pruebas lo fijan) y «hoy» es la fecha de Bogotá.
 """
 
 import uuid
@@ -12,12 +13,14 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia, ejecutar_idempotente
 from app.modules.cuentas import contratos, servicio
 from app.modules.cuentas.esquemas import (
+    ClausulaTransmisionIn,
     ContratoCambiosIn,
     ContratoIn,
     ContratoOut,
@@ -26,6 +29,7 @@ from app.modules.cuentas.esquemas import (
     CuentaIn,
     CuentaOut,
     EstadoCuenta,
+    MotivoCuentaIn,
     OpcionesContratoOut,
     TipoCuenta,
 )
@@ -163,6 +167,70 @@ def actualizar_cuenta(
         cuerpo={"cuenta_id": str(cuenta_id), **cambios.model_dump(mode="json", exclude_unset=True)},
         ejecutar=lambda: servicio.actualizar_cuenta(
             s, cuenta_id, cambios, actor_id=uuid.UUID(p.user_id), hoy=_hoy()
+        ).model_dump(mode="json"),
+    )
+    return CuentaFichaOut.model_validate(respuesta)
+
+
+def _cambiar_estado(
+    cuenta_id: uuid.UUID, datos: MotivoCuentaIn, nuevo: EstadoCuenta, p: Principal, s: Session, clave: str
+) -> CuentaFichaOut:
+    respuesta = ejecutar_idempotente(
+        s,
+        ambito=_ambito_cuentas(p),
+        clave=clave,
+        cuerpo={"cuenta_id": str(cuenta_id), "estado": nuevo, **datos.model_dump(mode="json")},
+        ejecutar=lambda: servicio.cambiar_estado_cuenta(
+            s, cuenta_id, nuevo, datos.motivo, actor_id=uuid.UUID(p.user_id), hoy=_hoy()
+        ).model_dump(mode="json"),
+    )
+    return CuentaFichaOut.model_validate(respuesta)
+
+
+@router.post("/{cuenta_id}/desactivar", response_model=CuentaFichaOut)
+def desactivar_cuenta(
+    cuenta_id: uuid.UUID,
+    datos: MotivoCuentaIn,
+    p: PrincipalCuentasDep,
+    s: SesionDep,
+    clave: ClaveIdempotencia,
+) -> CuentaFichaOut:
+    """Desactiva la cuenta con motivo (nunca se borra).
+
+    Lo que ya está en bodega o en ruta sigue (D-11); sus usuarios externos pierden el acceso en la petición
+    siguiente (D-01) y no se importa ni se crean envíos (plan 08).
+    """
+    return _cambiar_estado(cuenta_id, datos, "INACTIVA", p, s, clave)
+
+
+@router.post("/{cuenta_id}/reactivar", response_model=CuentaFichaOut)
+def reactivar_cuenta(
+    cuenta_id: uuid.UUID,
+    datos: MotivoCuentaIn,
+    p: PrincipalCuentasDep,
+    s: SesionDep,
+    clave: ClaveIdempotencia,
+) -> CuentaFichaOut:
+    """Reactiva la cuenta con motivo."""
+    return _cambiar_estado(cuenta_id, datos, "ACTIVA", p, s, clave)
+
+
+@router.put("/{cuenta_id}/clausula-transmision", response_model=CuentaFichaOut)
+def fijar_clausula_transmision(
+    cuenta_id: uuid.UUID,
+    datos: ClausulaTransmisionIn,
+    p: PrincipalCuentasDep,
+    s: SesionDep,
+    clave: ClaveIdempotencia,
+) -> CuentaFichaOut:
+    """Registra la cláusula de transmisión internacional del aliado (D-21, DP-09); otra cuenta es 422."""
+    respuesta = ejecutar_idempotente(
+        s,
+        ambito=_ambito_cuentas(p),
+        clave=clave,
+        cuerpo={"cuenta_id": str(cuenta_id), **datos.model_dump(mode="json")},
+        ejecutar=lambda: servicio.fijar_clausula_transmision(
+            s, cuenta_id, datos, actor_id=uuid.UUID(p.user_id), hoy=_hoy()
         ).model_dump(mode="json"),
     )
     return CuentaFichaOut.model_validate(respuesta)
