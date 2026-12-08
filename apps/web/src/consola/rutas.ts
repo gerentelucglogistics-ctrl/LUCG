@@ -1,5 +1,6 @@
-import { GitMerge, History, LayoutDashboard, Lock, Search, ShieldAlert, Stethoscope, Upload, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Building2, GitMerge, History, LayoutDashboard, Lock, Search, ShieldAlert, Stethoscope, Upload, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
+import Cuentas from "./pantallas/Cuentas";
 import CierreMes from "./pantallas/CierreMes";
 import Carga from "./pantallas/Carga";
 import Equivalencias from "./pantallas/Equivalencias";
@@ -72,5 +73,6 @@ export const rutasConsola: RutaConsola[] = [
   },
   { path: "envios", texto: "Buscar envío", Icono: Search, seccion: "Envíos", Pantalla: BuscarEnvio, permiso: "envios.ver" },
   { path: "envios/:id", texto: "Detalle de envío", Icono: Search, seccion: "Envíos", Pantalla: DetalleEnvio, oculta: true, permiso: "envios.ver" },
+  { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   { path: "diagnostico", texto: "Diagnóstico", Icono: Stethoscope, seccion: "Sistema", Pantalla: Diagnostico, permiso: "sistema.diagnostico" },
 ];
