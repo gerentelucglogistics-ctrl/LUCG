@@ -82,6 +82,27 @@ caso "existe pero no aparece en la lista: error" 1 $? "POST /admin/users;GET /ad
 
 correr env -u E2E_PASS_ADMIN bash "$S" dev; caso "sin clave" 1 $?
 
+# Modo cuenta (D-18, D-20): usuario externo con app_metadata de cuenta.
+CUENTA_PRUEBA="99999999-aaaa-bbbb-cccc-000000000001"
+correr env E2E_CUENTA_X_ID="$CUENTA_PRUEBA" bash "$S" dev consulta E2E_USER_ADMIN E2E_PASS_ADMIN E2E_CUENTA_X_ID
+caso "modo cuenta: crea el usuario externo" 0 $? "POST /admin/users;"
+grep -q "\"org_tipo\":\"cuenta\",\"org_id\":\"$CUENTA_PRUEBA\",\"roles\":\[\"consulta\"\]" <(tr -d ' \n' < "$tmp/log.cuerpos") \
+  || { echo "FALLO el alta no lleva app_metadata de cuenta con org_id y rol"; fallos=$((fallos + 1)); }
+
+correr env E2E_CUENTA_X_ID="$CUENTA_PRUEBA" bash "$S" local administrador E2E_USER_ADMIN E2E_PASS_ADMIN E2E_CUENTA_X_ID
+caso "modo cuenta: administrador" 0 $? "POST /admin/users;"
+
+correr env E2E_CUENTA_X_ID="$CUENTA_PRUEBA" bash "$S" dev coordinador E2E_USER_ADMIN E2E_PASS_ADMIN E2E_CUENTA_X_ID
+caso "rol interno en modo cuenta: rechazado" 1 $? ""
+correr env E2E_CUENTA_X_ID="$CUENTA_PRUEBA" bash "$S" dev superadministrador E2E_USER_ADMIN E2E_PASS_ADMIN E2E_CUENTA_X_ID
+caso "superadministrador en modo cuenta: rechazado" 1 $? ""
+correr bash "$S" dev consulta
+caso "rol externo sin cuenta: rechazado" 1 $? ""
+correr bash "$S" dev consulta E2E_USER_ADMIN E2E_PASS_ADMIN E2E_CUENTA_X_ID
+caso "modo cuenta con la variable de id vacía" 1 $? ""
+correr env E2E_CUENTA_X_ID="$CUENTA_PRUEBA" bash "$S" prod consulta E2E_USER_ADMIN E2E_PASS_ADMIN E2E_CUENTA_X_ID
+caso "modo cuenta nunca en prod" 1 $? ""
+
 if [ "$fallos" -ne 0 ]; then
   echo "sembrar-usuario-e2e: ${fallos} de ${total} casos con FALLO"
   exit 1
