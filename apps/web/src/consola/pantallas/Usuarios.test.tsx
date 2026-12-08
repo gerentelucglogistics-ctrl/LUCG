@@ -224,6 +224,9 @@ describe("Usuarios", () => {
     await screen.findAllByText("Luis Gómez");
     await userEvent.click(screen.getAllByRole("button", { name: "Reactivar Luis Gómez" })[0]!);
     const dialogo = screen.getByRole("dialog");
+    // WR-07: reactivar solo quita el baneo (D-15); la API no manda correo y el texto no lo promete.
+    expect(within(dialogo).getByText(/recuperará el acceso con su clave actual/)).toBeInTheDocument();
+    expect(within(dialogo).queryByText(/recibirá un correo/)).not.toBeInTheDocument();
     await userEvent.type(within(dialogo).getByLabelText("Motivo"), "regresó a la operación");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Reactivar" }));
     expect(POST.mock.calls[0]![0]).toBe("/api/v1/usuarios/{usuario_id}/reactivar");

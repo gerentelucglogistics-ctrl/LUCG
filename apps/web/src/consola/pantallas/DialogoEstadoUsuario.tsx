@@ -37,7 +37,7 @@ export default function DialogoEstadoUsuario({
       descripcion={
         desactivar
           ? "La persona perderá el acceso en su próxima acción."
-          : "La persona recuperará el acceso y recibirá un correo para fijar su clave."
+          : "La persona recuperará el acceso con su clave actual. Si no la recuerda, invítala de nuevo con su correo: recibirá un enlace para fijar una nueva."
       }
       pie={
         <PieFormulario
