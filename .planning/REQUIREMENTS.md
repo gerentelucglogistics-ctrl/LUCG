@@ -90,9 +90,9 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| R01 | H2 (fase por definir) | Pending |
-| R02 | H2 (fase por definir) | Pending |
-| R03 | H2 (fase por definir) | Pending |
+| R01 | 2.1 | Complete (fase 2.1 (verificacion.md): cuentas de los cuatro tipos con contratos versionados por vigencia, ADR-021; ver .planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md) |
+| R02 | 2.1 | Complete (fase 2.1 (verificacion.md): reglas del contrato validadas por ReglasContrato y FormatoReporte, ADR-021) |
+| R03 | 2.1 | Complete (fase 2.1 (verificacion.md): roles internos y externos por permisos desde app.usuarios, ADR-020; RLS completa probada en CI y en dev) |
 | R10 | 1.1 | Complete (1.5: la consola busca cualquier envío por su referencia y muestra su detalle) |
 | R11 | 1.1 | Complete (1.5: línea de eventos del envío en hora de Bogotá en la consola) |
 | R12 | 1.1 | Complete |
@@ -106,10 +106,10 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R25 | 1.3 | Complete (1.5: pantalla de hallazgos de calidad) |
 | R26 | 1.4, 1.5 | Complete (1.5, ver .planning/phases/01.5-consola/verificacion.md) |
 | R27 | Sin asignar en ROADMAP | Pending |
-| R30 | H2 (fase por definir) | Pending |
-| R31 | H2 (fase por definir) | Pending |
-| R32 | H2 (fase por definir) | Pending |
-| R33 | H2 (fase por definir) | Pending |
+| R30 | 2.3, 2.4 | Pending |
+| R31 | 2.3 | Pending |
+| R32 | 2.5 | Pending |
+| R33 | H2 (fase por definir) | Pending (no es de 2.1: ninguna fase de H2 lo nombra en ROADMAP; se decide en discuss de 2.3) |
 | R34 | Phase 3.1 (H3) | Pending |
 | R40 | H3 (fase por definir) | Pending |
 | R41 | H3 (fase por definir) | Pending |
@@ -152,3 +152,4 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 
 ---
 *Trazabilidad agregada: 2026-11-26, al adoptar GSD.*
+*Actualizada: 2026-12-08, cierre de la fase 2.1 (R01–R03 Complete; R30–R32 asignados a 2.3–2.5; R33 sin fase).*
