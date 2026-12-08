@@ -98,6 +98,18 @@ describe("Marco", () => {
     expect(await screen.findAllByRole("link", { name: "Liquidación" })).not.toHaveLength(0);
   });
 
+  it("«Cuentas» de la sección «Administración» aparece solo con cuentas.ver", async () => {
+    yoPrueba = { usuario: "ana", permisos: ["seguimiento.ver"] };
+    const { unmount } = renderConConsulta(ui, { ruta: "/consola/imile" });
+    await screen.findByText("ana");
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Cuentas" })).not.toBeInTheDocument());
+    unmount();
+
+    yoPrueba = { usuario: "ana", permisos: ["seguimiento.ver", "cuentas.ver"] };
+    renderConConsulta(ui, { ruta: "/consola/imile" });
+    expect(await screen.findAllByRole("link", { name: "Cuentas" })).not.toHaveLength(0);
+  });
+
   it("mientras /yo carga no filtra las entradas existentes", async () => {
     renderConConsulta(ui, { ruta: "/consola/imile" });
     expect(screen.getAllByRole("link", { name: "Repartidores" })).not.toHaveLength(0);

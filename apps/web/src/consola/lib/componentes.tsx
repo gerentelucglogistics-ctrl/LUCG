@@ -1,4 +1,5 @@
 import { Aviso, Boton, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
+import { TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { LIMITE_PAGINA, periodoPorDefecto, usePeriodos } from "./consultas";
@@ -177,4 +178,14 @@ export function PieFormulario({
 /** Línea que avisa que las acciones están deshabilitadas sin conexión. */
 export function LineaSinConexion() {
   return useEnLinea() ? null : <p className="text-sm text-ink">{SIN_ACCIONES}</p>;
+}
+
+/** Insignia de un aliado sin cláusula de transmisión: icono y texto, no solo color (D-21). */
+export function InsigniaClausulaPendiente() {
+  return (
+    <span className="inline-flex h-6 items-center gap-1 rounded-full bg-estado-alerta-fondo px-2 text-sm font-bold text-ink">
+      <TriangleAlert className="size-4" aria-hidden="true" />
+      Falta cláusula de transmisión
+    </span>
+  );
 }
