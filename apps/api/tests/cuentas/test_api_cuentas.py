@@ -3,9 +3,10 @@
 Corren sobre `sesion_lucg` (transacción revertida). «Hoy» es el de Bogotá.
 """
 
+import json
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -186,6 +187,61 @@ def test_alta_idempotente(llamar: Llamar, sesion_lucg: Session) -> None:
         text("select count(*) from app.cuentas where nombre = :n"), {"n": cuerpo["nombre"]}
     ).scalar_one()
     assert n == 1
+
+
+def _respuesta_guardada(s: Session, clave: str) -> str:
+    return str(
+        s.execute(
+            text("select respuesta::text from app.idempotencia where clave like :c"), {"c": f"%:{clave}"}
+        ).scalar_one()
+    )
+
+
+def test_idempotencia_no_guarda_datos_personales_y_el_reenvio_relee(
+    llamar: Llamar, sesion_lucg: Session
+) -> None:
+    """WR-05: `app.idempotencia` guarda solo el id; NIT, contacto y operador responsable no se copian ahí."""
+    cuerpo = {
+        "tipo": "ALIADO",
+        "nombre": _nombre("Privada"),
+        "nit": "900555444-1",
+        "contacto": {"nombre": "Ana Reservada", "telefono": "3109998877", "correo": "ana@privada.co"},
+        "contrato_inicial": _contrato(),
+    }
+    clave = uuid.uuid4().hex
+    a = llamar("POST", "", cuerpo, clave=clave)
+    assert a.status_code == 201, a.text
+    guardada = _respuesta_guardada(sesion_lucg, clave)
+    assert json.loads(guardada) == {"id": a.json()["id"]}
+    for dato in (
+        "900555444",
+        "Reservada",
+        "3109998877",
+        "ana@privada.co",
+        OPERADOR["nit"],
+        "Operador Postal",
+    ):
+        assert dato not in guardada
+    b = llamar("POST", "", cuerpo, clave=clave)
+    assert b.status_code == 201
+    assert b.json() == a.json()  # el reenvío relee la ficha completa, sin escribir otra vez
+
+    cuenta = a.json()["id"]
+    clave = uuid.uuid4().hex
+    cambios = {"contacto": {"nombre": "Otra Reservada", "telefono": "3001112233", "correo": "o@privada.co"}}
+    r = llamar("PATCH", f"/{cuenta}", cambios, clave=clave)
+    assert r.status_code == 200, r.text
+    assert "Otra Reservada" not in _respuesta_guardada(sesion_lucg, clave)
+    assert llamar("PATCH", f"/{cuenta}", cambios, clave=clave).json() == r.json()
+
+    clave = uuid.uuid4().hex
+    contrato = _contrato(vigente_desde=(HOY + timedelta(days=3)).isoformat())
+    r = llamar("POST", f"/{cuenta}/contratos", contrato, clave=clave)
+    assert r.status_code == 201, r.text
+    assert OPERADOR["nit"] not in _respuesta_guardada(sesion_lucg, clave)
+    otra = llamar("POST", f"/{cuenta}/contratos", contrato, clave=clave)
+    assert otra.status_code == 201
+    assert otra.json() == r.json()
 
 
 def test_alta_valida_datos(llamar: Llamar) -> None:

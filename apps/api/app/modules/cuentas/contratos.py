@@ -133,6 +133,14 @@ def listar_contratos(s: Session, cuenta_id: uuid.UUID, *, hoy: date) -> list[Con
     return [_salida(f, hoy) for f in _contratos_de(s, cuenta_id)]
 
 
+def obtener_contrato(s: Session, cuenta_id: uuid.UUID, contrato_id: uuid.UUID, *, hoy: date) -> ContratoOut:
+    """Un contrato de la cuenta con su estado (lo relee el reenvío idempotente)."""
+    fila = next((f for f in _contratos_de(s, cuenta_id) if f["id"] == contrato_id), None)
+    if fila is None:
+        raise ContratoNoEncontrado()
+    return _salida(fila, hoy)
+
+
 def opciones_contrato(s: Session) -> OpcionesContratoOut:
     """Valores por defecto, esquema y catálogos del formulario de contrato (D-10)."""
     receptores = s.execute(_RECEPTORES_ACTIVOS).mappings().all()
