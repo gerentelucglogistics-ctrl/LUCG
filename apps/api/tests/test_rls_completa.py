@@ -1,0 +1,393 @@
+"""RLS completa (D-19, regla 1 de CLAUDE.md; ADR-012, ADR-016, ADR-020): la prueba que obliga a toda tabla.
+
+Dos capas, ambas contra la base local:
+
+A. Estructural, sobre el catálogo del sistema (`pg_class`, `pg_policies`, `pg_proc`). No necesita datos y
+   obliga a las tablas futuras: una tabla nueva en `app` sin RLS, sin políticas o sin `cuenta_id`
+   justificado hace fallar la prueba hasta que alguien la declare en las listas de abajo.
+B. Matriz con dos cuentas (A y B) sembradas en TODAS las tablas con `cuenta_id` y los tres roles externos
+   (administrador, operador, consulta): con el contexto de A no se ve nada de B y no se escribe nada de B.
+
+La separación entre los roles internos (bodega, repartidor, coordinador...) NO se hace en la RLS:
+`interno_todo` les da todo a nivel de base y las restricciones por rol viven en la API (matriz de
+permisos). La última prueba de la matriz lo documenta para que nadie lo dé por hecho.
+
+Las listas son explícitas a propósito: cualquier excepción nueva debe justificarse aquí y, si es de fondo,
+respaldarse con un ADR.
+"""
+
+# Los nombres de tabla de los f-strings salen del catálogo (information_schema), nunca de una entrada externa.
+from dataclasses import dataclass, field
+
+import pytest
+from sqlalchemy import Connection, text
+
+# --- listas de excepciones (toda entrada lleva justificación) --------------------------------------------
+
+#: Tablas de `app` sin `cuenta_id`. Una tabla nueva sin `cuenta_id` falla hasta que se justifique aquí; una
+#: entrada que sí tenga `cuenta_id` (o que ya no exista) también falla: no se acumulan entradas obsoletas.
+EXCEPCIONES_SIN_CUENTA: dict[str, str] = {
+    "municipios": "catálogo global de códigos estables (regla 8); lectura para todos, escritura interna",
+    "zonas": "catálogo global de códigos estables (regla 8); lectura para todos, escritura interna",
+    "causas_novedad": "catálogo global de códigos estables (regla 8); lectura para todos, escritura interna",
+    "tipos_receptor": "catálogo global de códigos estables (regla 8); lectura para todos, escritura interna",
+    "conceptos_cargo": "catálogo global de códigos estables (regla 8); lectura para todos, escritura interna",
+    "roles": "catálogo global de roles por ámbito (ADR-020); lectura para todos, escritura interna",
+    "motivos_bloqueo": "catálogo interno de códigos estables (regla 8): solo el personal de LUCG lo ve",
+    "controles_calidad": "catálogo interno de los controles de calidad de IMILE: solo el personal de LUCG",
+    "cuentas": "es la propia cuenta: se filtra por `id = app.org_id()`, no por `cuenta_id`",
+    "parametros": "parámetros globales de la plataforma: solo el personal de LUCG",
+    "repartidores": "personal de LUCG, no pertenece a ninguna cuenta aliada (ADR-012): solo interno",
+    "tarifas_repartidor": "lo que LUCG paga a sus repartidores, sin cuenta (ADR-012): solo interno",
+    "periodos_liquidacion": "el cierre de mes es global de LUCG y no de una cuenta (ADR-016): solo interno",
+}
+
+#: Tablas cuya política `lectura` abre el SELECT a cualquier contexto de LUCG o de cuenta sin `org_id()`.
+LECTURA_GLOBAL_PERMITIDA: frozenset[str] = frozenset(
+    {"municipios", "zonas", "causas_novedad", "tipos_receptor", "conceptos_cargo", "roles"}
+)
+
+#: Tablas donde una política NO interna deja escribir (INSERT/UPDATE/DELETE/ALL) a un contexto de cuenta.
+ESCRITURA_EXTERNA_PERMITIDA: dict[str, str] = {
+    "usuarios": "el administrador de la cuenta invita y edita a su operador/consulta (D-04, ADR-020)",
+    "idempotencia": "toda escritura de la cuenta lleva Idempotency-Key y la guarda con su cuenta (regla 4)",
+    "auditoria": "el administrador de la cuenta registra su auditoría; no la lee (ADR-020 5b)",
+}
+
+#: Tablas con `cuenta_id` que los contextos de cuenta escriben pero no leen.
+SOLO_ESCRITURA_EXTERNA: dict[str, str] = {
+    "auditoria": "registro interno: los externos escriben su auditoría pero no la leen (ADR-020 5b)",
+}
+
+#: Tablas con `cuenta_id` sin NINGUNA política de lectura para la cuenta: hoy solo las ve el personal de LUCG.
+#: Si un plan les agrega lectura externa, la prueba obliga a quitarlas de aquí (y entran a la matriz).
+SOLO_INTERNAS: dict[str, str] = {
+    "cargos": "lo que se paga a los repartidores es interno (ADR-012, ADR-016); el portal no lo expone aún",
+    "equivalencias_repartidor": "mapa DA a repartidor de LUCG (ADR-012): la cuenta no lo ve",
+    "hallazgos_calidad": "controles de calidad de IMILE: reporte interno (fase 1.3); el portal no lo expone",
+    "calculos_calidad": "huellas del recálculo de calidad (fase 1.3): solo interno",
+}
+
+#: Vistas y vistas materializadas permitidas en `app` (ninguna: una vista saltaría la RLS de sus tablas).
+VISTAS_PERMITIDAS: frozenset[str] = frozenset()
+
+#: Los únicos `security definer` del esquema `app`; todos con `search_path` fijo.
+DEFINERS_CONOCIDOS: frozenset[str] = frozenset(
+    {"sincronizar_usuario", "usuario_sesion", "id_auth_por_correo", "contratos_sin_huecos"}
+)
+
+ROLES_EXTERNOS = ("administrador", "operador", "consulta")
+LECTURAS = ("SELECT", "ALL")
+ESCRITURAS = ("INSERT", "UPDATE", "DELETE", "ALL")
+
+
+# --- A. capa estructural ---------------------------------------------------------------------------------
+
+CONSULTA_TABLAS = text(
+    "select c.relname, c.relkind::text as relkind, c.relrowsecurity,"
+    " exists (select 1 from information_schema.columns k where k.table_schema = 'app'"
+    "   and k.table_name = c.relname and k.column_name = 'cuenta_id') as tiene_cuenta"
+    " from pg_class c join pg_namespace n on n.oid = c.relnamespace"
+    " where n.nspname = 'app' and c.relkind in ('r', 'p', 'v', 'm') order by c.relname"
+)
+CONSULTA_POLITICAS = text(
+    "select tablename, policyname, cmd, coalesce(qual, '') as qual, coalesce(with_check, '') as with_check"
+    " from pg_policies where schemaname = 'app' order by tablename, policyname"
+)
+
+
+@dataclass(frozen=True)
+class Politica:
+    nombre: str
+    cmd: str
+    qual: str
+    with_check: str
+
+    @property
+    def interna(self) -> bool:
+        return self.nombre.startswith("interno_")
+
+    @property
+    def expresion(self) -> str:
+        return f"{self.qual} {self.with_check}"
+
+
+@dataclass
+class Tabla:
+    nombre: str
+    relkind: str
+    rls: bool
+    tiene_cuenta: bool
+    politicas: list[Politica] = field(default_factory=list)
+
+    def externas(self, comandos: tuple[str, ...]) -> list[Politica]:
+        return [p for p in self.politicas if not p.interna and p.cmd in comandos]
+
+
+def leer_catalogo(con: Connection) -> dict[str, Tabla]:
+    tablas = {
+        f.relname: Tabla(f.relname, f.relkind, f.relrowsecurity, f.tiene_cuenta)
+        for f in con.execute(CONSULTA_TABLAS)
+    }
+    for f in con.execute(CONSULTA_POLITICAS):
+        if f.tablename in tablas:
+            tablas[f.tablename].politicas.append(Politica(f.policyname, f.cmd, f.qual, f.with_check))
+    return tablas
+
+
+def revisar_rls_y_politicas(cat: dict[str, Tabla]) -> list[str]:
+    fallos = []
+    for t in cat.values():
+        if t.relkind in ("v", "m") and t.nombre not in VISTAS_PERMITIDAS:
+            fallos.append(f"{t.nombre}: vista no permitida en app (saltaría la RLS)")
+        if not t.rls:
+            fallos.append(f"{t.nombre}: sin RLS activa")
+        if not t.politicas:
+            fallos.append(f"{t.nombre}: sin políticas (nadie la podría leer ni escribir)")
+    return fallos
+
+
+def revisar_tablas_sin_cuenta(cat: dict[str, Tabla]) -> list[str]:
+    fallos = []
+    for t in cat.values():
+        if not t.tiene_cuenta and t.nombre not in EXCEPCIONES_SIN_CUENTA:
+            fallos.append(f"{t.nombre}: sin cuenta_id y sin justificación en EXCEPCIONES_SIN_CUENTA")
+    for nombre, justificacion in EXCEPCIONES_SIN_CUENTA.items():
+        if nombre not in cat:
+            fallos.append(f"{nombre}: entrada obsoleta, la tabla ya no existe")
+        elif cat[nombre].tiene_cuenta:
+            fallos.append(f"{nombre}: entrada obsoleta, la tabla ya tiene cuenta_id")
+        if not justificacion.strip():
+            fallos.append(f"{nombre}: justificación vacía")
+    return fallos
+
+
+def revisar_politicas_externas(cat: dict[str, Tabla]) -> list[str]:
+    """Las políticas no internas filtran por `app.org_id()`; las internas exigen `app.es_interno()`."""
+    fallos = []
+    for t in cat.values():
+        for p in t.politicas:
+            if p.interna:
+                if "app.es_interno()" not in p.expresion:
+                    fallos.append(f"{t.nombre}.{p.nombre}: política interna sin app.es_interno()")
+                continue
+            catalogo_global = t.nombre in LECTURA_GLOBAL_PERMITIDA and p.cmd == "SELECT"
+            if catalogo_global:
+                continue
+            if "app.org_id()" not in p.expresion:
+                fallos.append(f"{t.nombre}.{p.nombre}: política externa sin app.org_id()")
+    for nombre in LECTURA_GLOBAL_PERMITIDA:
+        if nombre not in cat or not cat[nombre].externas(("SELECT",)):
+            fallos.append(f"{nombre}: entrada obsoleta en LECTURA_GLOBAL_PERMITIDA (sin política de lectura)")
+        elif cat[nombre].externas(("INSERT", "UPDATE", "DELETE", "ALL")):
+            fallos.append(f"{nombre}: catálogo de lectura global con escritura externa")
+    return fallos
+
+
+def revisar_sin_true(cat: dict[str, Tabla]) -> list[str]:
+    fallos = []
+    for t in cat.values():
+        for p in t.politicas:
+            for expr in (p.qual, p.with_check):
+                if expr.strip().strip("()").strip().lower() == "true":
+                    fallos.append(f"{t.nombre}.{p.nombre}: política con condición `true`")
+    return fallos
+
+
+def revisar_escritura_externa(cat: dict[str, Tabla]) -> list[str]:
+    fallos = []
+    for t in cat.values():
+        if t.externas(ESCRITURAS) and t.nombre not in ESCRITURA_EXTERNA_PERMITIDA:
+            nombres = ", ".join(p.nombre for p in t.externas(ESCRITURAS))
+            fallos.append(f"{t.nombre}: políticas de escritura externa sin justificar ({nombres})")
+    for nombre in ESCRITURA_EXTERNA_PERMITIDA:
+        if nombre not in cat or not cat[nombre].externas(ESCRITURAS):
+            fallos.append(f"{nombre}: entrada obsoleta en ESCRITURA_EXTERNA_PERMITIDA (no deja escribir)")
+    return fallos
+
+
+def tablas_sin_lectura_externa(cat: dict[str, Tabla]) -> set[str]:
+    return {t.nombre for t in cat.values() if t.tiene_cuenta and not t.externas(LECTURAS)}
+
+
+def revisar_listas_de_lectura(cat: dict[str, Tabla]) -> list[str]:
+    """SOLO_ESCRITURA_EXTERNA y SOLO_INTERNAS coinciden con el catálogo: sin lectura en silencio."""
+    declaradas = set(SOLO_ESCRITURA_EXTERNA) | set(SOLO_INTERNAS)
+    reales = tablas_sin_lectura_externa(cat)
+    fallos = [
+        f"{n}: tiene cuenta_id y ninguna lectura externa, sin justificar" for n in sorted(reales - declaradas)
+    ]
+    fallos += [
+        f"{n}: entrada obsoleta, ya tiene lectura externa o no existe" for n in sorted(declaradas - reales)
+    ]
+    fallos += [
+        f"{n}: SOLO_ESCRITURA_EXTERNA sin escritura externa"
+        for n in SOLO_ESCRITURA_EXTERNA
+        if n not in ESCRITURA_EXTERNA_PERMITIDA
+    ]
+    fallos += [
+        f"{n}: justificación vacía"
+        for n, j in {**SOLO_ESCRITURA_EXTERNA, **SOLO_INTERNAS}.items()
+        if not j.strip()
+    ]
+    return fallos
+
+
+def revisar_catalogo(cat: dict[str, Tabla]) -> list[str]:
+    """Todas las revisiones puras sobre el catálogo (las pruebas las llaman por separado y juntas)."""
+    return [
+        *revisar_rls_y_politicas(cat),
+        *revisar_tablas_sin_cuenta(cat),
+        *revisar_politicas_externas(cat),
+        *revisar_sin_true(cat),
+        *revisar_escritura_externa(cat),
+        *revisar_listas_de_lectura(cat),
+    ]
+
+
+def revisar_privilegios(con: Connection) -> list[str]:
+    fallos = []
+    filas = con.execute(
+        text(
+            "select r.rolname, c.relname from pg_roles r cross join pg_class c"
+            " join pg_namespace n on n.oid = c.relnamespace"
+            " where r.rolname in ('anon', 'authenticated') and n.nspname = 'app'"
+            " and c.relkind in ('r', 'p', 'v', 'm') and has_table_privilege(r.rolname, c.oid,"
+            " 'select,insert,update,delete,truncate,references,trigger')"
+        )
+    )
+    fallos += [f"{f.rolname} tiene privilegios sobre app.{f.relname}" for f in filas]
+    for rol in ("anon", "authenticated"):
+        if con.execute(text("select has_schema_privilege(:r, 'app', 'usage')"), {"r": rol}).scalar_one():
+            fallos.append(f"{rol} tiene usage en el esquema app")
+    return fallos
+
+
+def revisar_lucg_api(con: Connection) -> list[str]:
+    fallos = []
+    rol = con.execute(text("select rolbypassrls, rolsuper from pg_roles where rolname = 'lucg_api'")).one()
+    if rol.rolbypassrls:
+        fallos.append("lucg_api tiene BYPASSRLS")
+    if rol.rolsuper:
+        fallos.append("lucg_api es superusuario")
+    duenas = con.execute(
+        text(
+            "select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace"
+            " where n.nspname = 'app' and c.relowner = (select oid from pg_roles where rolname = 'lucg_api')"
+        )
+    ).scalars()
+    fallos += [f"lucg_api es dueño de app.{n}" for n in duenas]
+    return fallos
+
+
+def revisar_definers(con: Connection) -> list[str]:
+    fallos = []
+    filas = con.execute(
+        text(
+            "select p.proname, coalesce(array_to_string(p.proconfig, ','), '') as config"
+            " from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
+            " where n.nspname = 'app' and p.prosecdef"
+        )
+    ).all()
+    for f in filas:
+        if f.proname not in DEFINERS_CONOCIDOS:
+            fallos.append(f"app.{f.proname}: security definer fuera de la lista")
+        if "search_path=" not in f.config:
+            fallos.append(f"app.{f.proname}: security definer sin search_path fijo")
+    conocidos = {f.proname for f in filas}
+    fallos += [
+        f"app.{n}: entrada obsoleta en DEFINERS_CONOCIDOS" for n in sorted(DEFINERS_CONOCIDOS - conocidos)
+    ]
+    return fallos
+
+
+@pytest.fixture
+def catalogo(conexion: Connection) -> dict[str, Tabla]:
+    return leer_catalogo(conexion)
+
+
+def test_toda_tabla_tiene_rls_y_politicas(catalogo: dict[str, Tabla]) -> None:
+    assert len(catalogo) >= 30  # el catálogo se leyó de verdad
+    assert revisar_rls_y_politicas(catalogo) == []
+
+
+def test_tablas_sin_cuenta_justificadas(catalogo: dict[str, Tabla]) -> None:
+    assert revisar_tablas_sin_cuenta(catalogo) == []
+
+
+def test_excepciones_sin_cuenta_no_incluyen_idempotencia_ni_auditoria() -> None:
+    # 0011 les dio cuenta_id: ya no son excepciones.
+    assert "idempotencia" not in EXCEPCIONES_SIN_CUENTA
+    assert "auditoria" not in EXCEPCIONES_SIN_CUENTA
+    assert all(j.strip() for j in EXCEPCIONES_SIN_CUENTA.values())
+
+
+def test_politicas_externas_usan_org_id(catalogo: dict[str, Tabla]) -> None:
+    assert revisar_politicas_externas(catalogo) == []
+
+
+def test_sin_qual_true_salvo_catalogos(catalogo: dict[str, Tabla]) -> None:
+    assert revisar_sin_true(catalogo) == []
+
+
+def test_escritura_externa_solo_permitida(catalogo: dict[str, Tabla]) -> None:
+    assert revisar_escritura_externa(catalogo) == []
+
+
+def test_listas_de_lectura_externa_al_dia(catalogo: dict[str, Tabla]) -> None:
+    assert revisar_listas_de_lectura(catalogo) == []
+
+
+def test_anon_authenticated_sin_privilegios(conexion: Connection) -> None:
+    assert revisar_privilegios(conexion) == []
+
+
+def test_lucg_api_sin_bypass_ni_dueno(conexion: Connection) -> None:
+    assert revisar_lucg_api(conexion) == []
+
+
+def test_definers_conocidos_con_search_path(conexion: Connection) -> None:
+    assert revisar_definers(conexion) == []
+
+
+def test_la_revision_detecta_una_tabla_sin_rls(conexion: Connection) -> None:
+    """Prueba de la prueba: una tabla nueva sin RLS, sin políticas y sin cuenta_id hace fallar la revisión."""
+    conexion.execute(text("create table app.tabla_temporal_prueba (id int)"))  # revertida por la fixture
+    fallos = revisar_catalogo(leer_catalogo(conexion))
+    assert any(f.startswith("tabla_temporal_prueba: sin RLS") for f in fallos)
+    assert any(f.startswith("tabla_temporal_prueba: sin políticas") for f in fallos)
+    assert any(f.startswith("tabla_temporal_prueba: sin cuenta_id") for f in fallos)
+
+
+def test_la_revision_detecta_politicas_peligrosas(conexion: Connection) -> None:
+    conexion.execute(text("create table app.tabla_temporal_prueba (id int, cuenta_id uuid)"))
+    conexion.execute(text("alter table app.tabla_temporal_prueba enable row level security"))
+    conexion.execute(text("create policy abierta on app.tabla_temporal_prueba for all using (true)"))
+    fallos = revisar_catalogo(leer_catalogo(conexion))
+    assert "tabla_temporal_prueba.abierta: política con condición `true`" in fallos
+    assert "tabla_temporal_prueba.abierta: política externa sin app.org_id()" in fallos
+    assert any(
+        f.startswith("tabla_temporal_prueba: políticas de escritura externa sin justificar") for f in fallos
+    )
+
+
+def test_la_revision_detecta_una_vista_y_privilegios(conexion: Connection) -> None:
+    conexion.execute(text("create view app.vista_temporal_prueba as select 1 as x"))
+    conexion.execute(text("grant select on app.vista_temporal_prueba to anon"))
+    assert any(
+        f.startswith("vista_temporal_prueba: vista no permitida")
+        for f in revisar_catalogo(leer_catalogo(conexion))
+    )
+    assert "anon tiene privilegios sobre app.vista_temporal_prueba" in revisar_privilegios(conexion)
+
+
+def test_la_revision_detecta_un_definer_sin_search_path(conexion: Connection) -> None:
+    conexion.execute(
+        text(
+            "create function app.definer_temporal_prueba() returns int language sql security definer"
+            " as 'select 1'"
+        )
+    )
+    fallos = revisar_definers(conexion)
+    assert "app.definer_temporal_prueba: security definer fuera de la lista" in fallos
+    assert "app.definer_temporal_prueba: security definer sin search_path fijo" in fallos
