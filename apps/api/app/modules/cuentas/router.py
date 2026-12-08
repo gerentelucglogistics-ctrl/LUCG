@@ -1,9 +1,10 @@
 """API de cuentas y contratos para la consola (D-01 de 1.5; fase 2.1, D-05, D-07, D-08, D-10, D-21).
 
-`GET /cuentas?conector=IMILE` se conserva (el selector de la consola). Los contratos se listan con
-`cuentas.ver` y se crean o editan con `contratos.editar` (superadministrador y coordinador); las escrituras
-llevan `Idempotency-Key` con ámbito de la organización. No hay ruta DELETE: los contratos no se borran. El
-reloj se toma en un único punto (`hora_actual`; las pruebas lo fijan) y «hoy» es la fecha de Bogotá.
+`GET /cuentas?conector=IMILE` se conserva (el selector de la consola) y admite filtros `tipo` y `estado`.
+Las cuentas y sus contratos se leen con `cuentas.ver`; las cuentas se crean, editan, desactivan y reactivan con
+`cuentas.editar` y los contratos con `contratos.editar` (superadministrador y coordinador); las escrituras
+llevan `Idempotency-Key` con ámbito de la organización. No hay ruta DELETE: ni cuentas ni contratos se borran
+(una cuenta se desactiva con motivo; lo que ya está en bodega o en ruta sigue, D-11). El reloj se toma en un único punto (`hora_actual`; las pruebas lo fijan) y «hoy» es la fecha de Bogotá.
 """
 
 import uuid
@@ -15,21 +16,26 @@ from fastapi import APIRouter, Depends
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia, ejecutar_idempotente
-from app.modules.cuentas import contratos
+from app.modules.cuentas import contratos, servicio
 from app.modules.cuentas.esquemas import (
     ContratoCambiosIn,
     ContratoIn,
     ContratoOut,
+    CuentaCambiosIn,
+    CuentaFichaOut,
+    CuentaIn,
     CuentaOut,
+    EstadoCuenta,
     OpcionesContratoOut,
+    TipoCuenta,
 )
-from app.modules.cuentas.servicio import cuentas_con_conector
 from app.modules.envios.plazos import BOGOTA
 
 # Una sola instancia por permiso: FastAPI la resuelve una vez por petición.
 _puede_ver = requiere_permiso("cuentas.ver")
 _puede_editar_contratos = requiere_permiso("contratos.editar")
 PrincipalContratosDep = Annotated[Principal, Depends(_puede_editar_contratos)]
+PrincipalCuentasDep = Annotated[Principal, Depends(requiere_permiso("cuentas.editar"))]
 
 router = APIRouter(prefix="/cuentas", tags=["cuentas"], dependencies=[Depends(_puede_ver)])
 
@@ -47,10 +53,36 @@ def _ambito(p: Principal) -> str:
     return f"contratos:{p.org_id or 'lucg'}"
 
 
+def _ambito_cuentas(p: Principal) -> str:
+    return f"cuentas:{p.org_id or 'lucg'}"
+
+
 @router.get("", response_model=list[CuentaOut])
-def listar(conector: Literal["IMILE"], s: SesionDep) -> list[CuentaOut]:
-    """Cuentas que usan el conector, con contrato vigente primero."""
-    return cuentas_con_conector(s, conector)
+def listar(
+    s: SesionDep,
+    conector: Literal["IMILE"] | None = None,
+    tipo: TipoCuenta | None = None,
+    estado: EstadoCuenta | None = None,
+) -> list[CuentaOut]:
+    """Cuentas (con filtros opcionales), con contrato vigente primero; `conector` deja las que lo usan."""
+    return servicio.listar_cuentas(s, tipo=tipo, estado=estado, conector=conector)
+
+
+@router.post("", response_model=CuentaFichaOut, status_code=201)
+def crear_cuenta(
+    datos: CuentaIn, p: PrincipalCuentasDep, s: SesionDep, clave: ClaveIdempotencia
+) -> CuentaFichaOut:
+    """Alta de cuenta de cualquiera de los cuatro tipos, con contrato inicial en la misma transacción."""
+    respuesta = ejecutar_idempotente(
+        s,
+        ambito=_ambito_cuentas(p),
+        clave=clave,
+        cuerpo=datos.model_dump(mode="json"),
+        ejecutar=lambda: servicio.crear_cuenta(
+            s, datos, actor_id=uuid.UUID(p.user_id), hoy=_hoy()
+        ).model_dump(mode="json"),
+    )
+    return CuentaFichaOut.model_validate(respuesta)
 
 
 # Declarada antes de cualquier ruta con `{cuenta_id}`.
@@ -107,3 +139,30 @@ def editar_contrato(
         ).model_dump(mode="json"),
     )
     return ContratoOut.model_validate(respuesta)
+
+
+@router.get("/{cuenta_id}", response_model=CuentaFichaOut)
+def obtener_cuenta(cuenta_id: uuid.UUID, s: SesionDep) -> CuentaFichaOut:
+    """Ficha de la cuenta con su contrato vigente."""
+    return servicio.obtener_cuenta(s, cuenta_id, hoy=_hoy())
+
+
+@router.patch("/{cuenta_id}", response_model=CuentaFichaOut)
+def actualizar_cuenta(
+    cuenta_id: uuid.UUID,
+    cambios: CuentaCambiosIn,
+    p: PrincipalCuentasDep,
+    s: SesionDep,
+    clave: ClaveIdempotencia,
+) -> CuentaFichaOut:
+    """Edita nombre, NIT y contacto; el tipo no se edita."""
+    respuesta = ejecutar_idempotente(
+        s,
+        ambito=_ambito_cuentas(p),
+        clave=clave,
+        cuerpo={"cuenta_id": str(cuenta_id), **cambios.model_dump(mode="json", exclude_unset=True)},
+        ejecutar=lambda: servicio.actualizar_cuenta(
+            s, cuenta_id, cambios, actor_id=uuid.UUID(p.user_id), hoy=_hoy()
+        ).model_dump(mode="json"),
+    )
+    return CuentaFichaOut.model_validate(respuesta)

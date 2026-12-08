@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.modules.cuentas.reglas import FormatoReporte, ReglasContrato
 
+TipoCuenta = Literal["ALIADO", "DIRECTO", "OCASIONAL", "TIENDA"]
+EstadoCuenta = Literal["ACTIVA", "INACTIVA"]
 ModalidadLegal = Literal["SUBCONTRATISTA", "SERVICIO_PROPIO"]
 EstadoContrato = Literal["VIGENTE", "PROGRAMADO", "CERRADO"]
 
@@ -18,13 +20,59 @@ _RazonSocial = Annotated[str, StringConstraints(strip_whitespace=True, min_lengt
 _Nit = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9][0-9.\-]{4,19}$")]
 
 
+class ClausulaTransmisionOut(BaseModel):
+    """Cláusula de transmisión internacional firmada por un aliado (D-21, DP-09)."""
+
+    version: str
+    firmada_el: date
+
+
 class CuentaOut(BaseModel):
-    """Cuenta con conector; `contrato_vigente` no expone reglas ni montos, solo si hay contrato hoy."""
+    """Cuenta de la lista; `contrato_vigente` no expone reglas ni montos, solo si hay contrato hoy.
+
+    `clausula_pendiente` se calcula en la API: ALIADO sin la cláusula de transmisión registrada.
+    """
 
     id: uuid.UUID
     nombre: str
     tipo: str
     contrato_vigente: bool
+    estado: EstadoCuenta
+    clausula_transmision: ClausulaTransmisionOut | None
+    clausula_pendiente: bool
+
+
+class ContactoCuenta(BaseModel):
+    """Contacto de la cuenta (dato personal: la auditoría solo registra que cambió)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = (
+        None
+    )
+    telefono: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] | None = (
+        None
+    )
+    correo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)] | None = (
+        None
+    )
+
+
+class ClausulaTransmisionIn(BaseModel):
+    """Registro de la cláusula de transmisión: versión del texto y fecha de firma."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    firmada_el: date
+
+
+class MotivoCuentaIn(BaseModel):
+    """Motivo obligatorio para desactivar o reactivar una cuenta (D-11)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 class OperadorResponsable(BaseModel):
@@ -89,3 +137,33 @@ class OpcionesContratoOut(BaseModel):
     tipos_multa: list[str]
     plantillas_formato: list[str]
     modalidades: list[str]
+
+
+class CuentaIn(BaseModel):
+    """Alta de cuenta de cualquiera de los cuatro tipos (D-05). OCASIONAL y TIENDA exigen contrato inicial."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tipo: TipoCuenta
+    nombre: _RazonSocial
+    nit: _Nit | None = None
+    contacto: ContactoCuenta | None = None
+    contrato_inicial: ContratoIn | None = None
+
+
+class CuentaCambiosIn(BaseModel):
+    """Cambios de una cuenta; el tipo no se edita y lo que no viene no se toca (`model_fields_set`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: _RazonSocial | None = None
+    nit: _Nit | None = None
+    contacto: ContactoCuenta | None = None
+
+
+class CuentaFichaOut(CuentaOut):
+    """Ficha de la cuenta con su contrato vigente (si lo hay)."""
+
+    nit: str | None
+    contacto: dict[str, Any]
+    contrato: ContratoOut | None
