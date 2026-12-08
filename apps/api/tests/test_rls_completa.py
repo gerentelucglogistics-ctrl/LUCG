@@ -17,10 +17,19 @@ respaldarse con un ADR.
 """
 
 # Los nombres de tabla de los f-strings salen del catálogo (information_schema), nunca de una entrada externa.
+# ruff: noqa: S608
+import os
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from typing import Any
 
 import pytest
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy.exc import DBAPIError, ProgrammingError
+
+from tests.fabricas import crear_cuenta_imile, sembrar_cuenta_completa, sesion_en
 
 # --- listas de excepciones (toda entrada lleva justificación) --------------------------------------------
 
@@ -391,3 +400,334 @@ def test_la_revision_detecta_un_definer_sin_search_path(conexion: Connection) ->
     fallos = revisar_definers(conexion)
     assert "app.definer_temporal_prueba: security definer fuera de la lista" in fallos
     assert "app.definer_temporal_prueba: security definer sin search_path fijo" in fallos
+
+
+# --- B. matriz de dos cuentas y tres roles externos ------------------------------------------------------
+
+
+def _tablas_con_cuenta() -> list[str]:
+    """Tablas base de `app` con `cuenta_id`, del catálogo (una tabla nueva entra sola a la matriz)."""
+    engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
+    try:
+        with engine.connect() as con:
+            return list(
+                con.execute(
+                    text(
+                        "select c.table_name from information_schema.columns c"
+                        " join information_schema.tables t on t.table_schema = c.table_schema"
+                        "   and t.table_name = c.table_name and t.table_type = 'BASE TABLE'"
+                        " where c.table_schema = 'app' and c.column_name = 'cuenta_id' order by c.table_name"
+                    )
+                ).scalars()
+            )
+    finally:
+        engine.dispose()
+
+
+TABLAS = _tablas_con_cuenta()
+SIN_LECTURA = set(SOLO_ESCRITURA_EXTERNA) | set(SOLO_INTERNAS)
+TABLAS_LECTURA = [t for t in TABLAS if t not in SIN_LECTURA]
+TABLAS_SIN_ESCRITURA = [t for t in TABLAS if t not in ESCRITURA_EXTERNA_PERMITIDA]
+
+
+@dataclass(frozen=True)
+class Mundo:
+    """Dos cuentas sembradas: sus ids, sus usuarios por rol y cuántas filas tiene cada una por tabla."""
+
+    con: Connection
+    a: uuid.UUID
+    b: uuid.UUID
+    usuarios_a: dict[str, uuid.UUID]
+    usuarios_b: dict[str, uuid.UUID]
+    filas_a: dict[str, int]
+    filas_b: dict[str, int]
+
+
+@pytest.fixture(scope="module")
+def mundo(engine_admin: Engine, storage_compartido: dict[str, bytes]) -> Iterator[Mundo]:
+    """Siembra A y B como `postgres` en una transacción que se revierte al terminar el módulo."""
+    with engine_admin.connect() as con:
+        trans = con.begin()
+        try:
+            con.execute(text("grant lucg_api to postgres"))
+            with sesion_en(con) as s:
+                a = crear_cuenta_imile(s, "RLS A")
+                b = crear_cuenta_imile(s, "RLS B")
+                usuarios_a = sembrar_cuenta_completa(s, a)
+                usuarios_b = sembrar_cuenta_completa(s, b)
+
+            def contar(cuenta: uuid.UUID) -> dict[str, int]:
+                return {
+                    t: con.execute(
+                        text(f"select count(*) from app.{t} where cuenta_id = :c"), {"c": cuenta}
+                    ).scalar_one()
+                    for t in TABLAS
+                }
+
+            yield Mundo(con, a, b, usuarios_a, usuarios_b, contar(a), contar(b))
+        finally:
+            trans.rollback()
+
+
+@contextmanager
+def como(m: Mundo, rol: str, *, cuenta: uuid.UUID | None = None) -> Iterator[Connection]:
+    """Dentro de un savepoint: rol `lucg_api` con el contexto de un usuario externo de A (o de `cuenta`)."""
+    cuenta = cuenta or m.a
+    usuarios = m.usuarios_a if cuenta == m.a else m.usuarios_b
+    savepoint = m.con.begin_nested()
+    try:
+        m.con.execute(text("set local role lucg_api"))
+        m.con.execute(
+            text("select app.set_contexto('cuenta', :o, cast(:r as text[]), :u)"),
+            {"o": cuenta, "r": "{" + rol + "}", "u": usuarios[rol]},
+        )
+        yield m.con
+    finally:
+        savepoint.rollback()
+        m.con.execute(text("reset role"))
+
+
+def _afectadas(con: Connection, sql: str, params: dict[str, Any]) -> int:
+    """Filas que toca una escritura; un `permission denied` también cuenta como 0 (no tocó nada)."""
+    savepoint = con.begin_nested()
+    try:
+        return int(con.execute(text(sql), params).rowcount)
+    except ProgrammingError as e:
+        assert "permission denied" in str(e)
+        return 0
+    finally:
+        savepoint.rollback()
+
+
+def test_la_matriz_cubre_todas_las_tablas_del_catalogo(mundo: Mundo) -> None:
+    assert len(TABLAS) >= 15
+    assert set(mundo.filas_a) == set(TABLAS) == set(mundo.filas_b)
+
+
+@pytest.mark.parametrize("tabla", TABLAS)
+def test_semilla_en_las_dos_cuentas(mundo: Mundo, tabla: str) -> None:
+    assert mundo.filas_a[tabla] > 0, f"tabla sin semilla: {tabla} (cuenta A)"
+    assert mundo.filas_b[tabla] > 0, f"tabla sin semilla: {tabla} (cuenta B)"
+
+
+@pytest.mark.parametrize("tabla", TABLAS)
+@pytest.mark.parametrize("rol", ROLES_EXTERNOS)
+def test_cuenta_no_ve_filas_ajenas(mundo: Mundo, rol: str, tabla: str) -> None:
+    with como(mundo, rol) as con:
+        ajenas = con.execute(
+            text(f"select count(*) from app.{tabla} where cuenta_id = :b"), {"b": mundo.b}
+        ).scalar_one()
+        total = con.execute(
+            text(f"select count(*) from app.{tabla} where cuenta_id <> :a"), {"a": mundo.a}
+        ).scalar_one()
+    assert ajenas == 0
+    assert total == 0
+
+
+@pytest.mark.parametrize("tabla", TABLAS)
+@pytest.mark.parametrize("rol", ROLES_EXTERNOS)
+def test_cuenta_ve_lo_suyo_si_la_tabla_se_lee(mundo: Mundo, rol: str, tabla: str) -> None:
+    with como(mundo, rol) as con:
+        propias = con.execute(
+            text(f"select count(*) from app.{tabla} where cuenta_id = :a"), {"a": mundo.a}
+        ).scalar_one()
+    if tabla in SIN_LECTURA:
+        # auditoria (solo escritura) y las internas: la semilla existe (comprobada como postgres) y no se ve.
+        assert mundo.filas_a[tabla] > 0, f"tabla sin semilla: {tabla}"
+        assert propias == 0
+    else:
+        assert mundo.filas_a[tabla] > 0, f"tabla sin semilla: {tabla}"
+        assert propias > 0
+
+
+@pytest.mark.parametrize("tabla", TABLAS)
+@pytest.mark.parametrize("rol", ROLES_EXTERNOS)
+def test_update_y_delete_de_filas_de_b_afectan_cero(mundo: Mundo, rol: str, tabla: str) -> None:
+    with como(mundo, rol) as con:
+        assert (
+            _afectadas(
+                con, f"update app.{tabla} set cuenta_id = cuenta_id where cuenta_id = :b", {"b": mundo.b}
+            )
+            == 0
+        )
+        assert _afectadas(con, f"delete from app.{tabla} where cuenta_id = :b", {"b": mundo.b}) == 0
+
+
+@pytest.mark.parametrize("tabla", TABLAS_SIN_ESCRITURA)
+@pytest.mark.parametrize("rol", ROLES_EXTERNOS)
+def test_tablas_sin_politica_de_escritura_no_se_tocan_ni_las_propias(
+    mundo: Mundo, rol: str, tabla: str
+) -> None:
+    with como(mundo, rol) as con:
+        assert (
+            _afectadas(
+                con, f"update app.{tabla} set cuenta_id = cuenta_id where cuenta_id = :a", {"a": mundo.a}
+            )
+            == 0
+        )
+        assert _afectadas(con, f"delete from app.{tabla} where cuenta_id = :a", {"a": mundo.a}) == 0
+
+
+# Inserts cruzados en las tablas donde un contexto de cuenta sí puede escribir -------------------------------
+
+INSERTS: dict[str, str] = {
+    "usuarios": (
+        "insert into app.usuarios (id, org_tipo, cuenta_id, nombre, roles, estado)"
+        " values (gen_random_uuid(), 'cuenta', :c, 'Usuario RLS', '{consulta}', 'ACTIVO')"
+    ),
+    "idempotencia": (
+        "insert into app.idempotencia (clave, hash_cuerpo, respuesta, expira_en, cuenta_id)"
+        " values ('rls-' || gen_random_uuid(), 'h', '{}', now() + interval '1 day', :c)"
+    ),
+    "auditoria": (
+        "insert into app.auditoria (accion, objeto, cuenta_id) values ('PRUEBA_RLS', 'cuenta', :c)"
+    ),
+}
+
+
+def test_los_inserts_cubren_las_escrituras_permitidas() -> None:
+    assert set(INSERTS) == set(ESCRITURA_EXTERNA_PERMITIDA)
+
+
+@pytest.mark.parametrize("tabla", sorted(INSERTS))
+@pytest.mark.parametrize("rol", ROLES_EXTERNOS)
+def test_insert_con_cuenta_ajena_falla_por_rls(mundo: Mundo, rol: str, tabla: str) -> None:
+    with como(mundo, rol) as con, pytest.raises(ProgrammingError, match="row-level security"):
+        con.execute(text(INSERTS[tabla]), {"c": mundo.b})
+
+
+@pytest.mark.parametrize("tabla", ["idempotencia"])
+@pytest.mark.parametrize("rol", ROLES_EXTERNOS)
+def test_insert_propio_en_idempotencia_funciona_para_todo_rol(mundo: Mundo, rol: str, tabla: str) -> None:
+    with como(mundo, rol) as con:
+        assert con.execute(text(INSERTS[tabla]), {"c": mundo.a}).rowcount == 1
+
+
+@pytest.mark.parametrize("tabla", ["auditoria", "usuarios"])
+@pytest.mark.parametrize("rol", ["operador", "consulta"])
+def test_operador_y_consulta_no_insertan_auditoria_ni_usuarios(mundo: Mundo, rol: str, tabla: str) -> None:
+    with como(mundo, rol) as con, pytest.raises(ProgrammingError, match="row-level security"):
+        con.execute(text(INSERTS[tabla]), {"c": mundo.a})
+
+
+def test_administrador_audita_su_cuenta_pero_no_la_lee(mundo: Mundo) -> None:
+    with como(mundo, "administrador") as con:
+        assert con.execute(text(INSERTS["auditoria"]), {"c": mundo.a}).rowcount == 1
+        visibles = con.execute(text("select count(*) from app.auditoria")).scalar_one()
+    assert visibles == 0  # ni lo que acaba de escribir: SOLO_ESCRITURA_EXTERNA
+
+
+def test_administrador_crea_operador_y_consulta_de_su_cuenta(mundo: Mundo) -> None:
+    with como(mundo, "administrador") as con:
+        assert con.execute(text(INSERTS["usuarios"]), {"c": mundo.a}).rowcount == 1
+
+
+@pytest.mark.parametrize("roles", ["{administrador}", "{administrador,consulta}", "{coordinador}", "{}"])
+def test_administrador_no_crea_roles_fuera_de_operador_y_consulta(mundo: Mundo, roles: str) -> None:
+    sql = INSERTS["usuarios"].replace("'{consulta}'", f"'{roles}'")
+    with como(mundo, "administrador") as con, pytest.raises((ProgrammingError, DBAPIError)):
+        con.execute(text(sql), {"c": mundo.a})
+
+
+@pytest.mark.parametrize("rol", ["operador", "consulta"])
+def test_operador_y_consulta_no_actualizan_usuarios(mundo: Mundo, rol: str) -> None:
+    with como(mundo, rol) as con:
+        n = _afectadas(
+            con, "update app.usuarios set nombre = 'Cambiado' where cuenta_id = :a", {"a": mundo.a}
+        )
+    assert n == 0
+
+
+def test_administrador_actualiza_solo_operador_y_consulta_de_su_cuenta(mundo: Mundo) -> None:
+    with como(mundo, "administrador") as con:
+        n = _afectadas(
+            con,
+            "update app.usuarios set nombre = 'Cambiado' where cuenta_id = :a"
+            " and roles <@ array['operador', 'consulta']",
+            {"a": mundo.a},
+        )
+        assert n == 2
+        # El administrador (él mismo incluido) queda fuera: USING exige roles operador/consulta.
+        assert (
+            _afectadas(
+                con,
+                "update app.usuarios set nombre = 'Cambiado' where id = :u",
+                {"u": mundo.usuarios_a["administrador"]},
+            )
+            == 0
+        )
+        assert (
+            _afectadas(
+                con, "update app.usuarios set nombre = 'Cambiado' where cuenta_id = :b", {"b": mundo.b}
+            )
+            == 0
+        )
+
+
+def test_administrador_no_asciende_a_un_operador(mundo: Mundo) -> None:
+    with como(mundo, "administrador") as con, pytest.raises(ProgrammingError, match="row-level security"):
+        con.execute(
+            text("update app.usuarios set roles = '{administrador}' where id = :u"),
+            {"u": mundo.usuarios_a["operador"]},
+        )
+
+
+def test_administrador_no_pasa_un_operador_a_otra_cuenta(mundo: Mundo) -> None:
+    with como(mundo, "administrador") as con, pytest.raises(ProgrammingError, match="row-level security"):
+        con.execute(
+            text("update app.usuarios set cuenta_id = :b where id = :u"),
+            {"b": mundo.b, "u": mundo.usuarios_a["operador"]},
+        )
+
+
+def test_operador_y_consulta_solo_se_ven_a_si_mismos_en_usuarios(mundo: Mundo) -> None:
+    for rol in ("operador", "consulta"):
+        with como(mundo, rol) as con:
+            ids = set(con.execute(text("select id from app.usuarios")).scalars())
+        assert ids == {mundo.usuarios_a[rol]}
+    with como(mundo, "administrador") as con:
+        ids = set(con.execute(text("select id from app.usuarios")).scalars())
+    assert ids == set(mundo.usuarios_a.values())
+
+
+@pytest.mark.parametrize("rol", ROLES_EXTERNOS)
+def test_cuenta_no_lee_la_cuenta_ajena(mundo: Mundo, rol: str) -> None:
+    with como(mundo, rol) as con:
+        ids = set(con.execute(text("select id from app.cuentas")).scalars())
+    assert ids == {mundo.a}
+
+
+# Roles internos: la separación es de la API, no de la RLS --------------------------------------------------
+
+
+@pytest.mark.parametrize("tabla", TABLAS)
+@pytest.mark.parametrize("rol", ["bodega", "repartidor"])
+def test_contexto_interno_ve_las_dos_cuentas_la_separacion_es_de_la_api(
+    mundo: Mundo, rol: str, tabla: str
+) -> None:
+    savepoint = mundo.con.begin_nested()
+    try:
+        mundo.con.execute(text("set local role lucg_api"))
+        mundo.con.execute(
+            text("select app.set_contexto('lucg', null, cast(:r as text[]))"), {"r": "{" + rol + "}"}
+        )
+        visibles = mundo.con.execute(
+            text(f"select count(*) from app.{tabla} where cuenta_id in (:a, :b)"),
+            {"a": mundo.a, "b": mundo.b},
+        ).scalar_one()
+    finally:
+        savepoint.rollback()
+        mundo.con.execute(text("reset role"))
+    assert visibles == mundo.filas_a[tabla] + mundo.filas_b[tabla]
+
+
+def test_sin_contexto_no_se_ve_nada(mundo: Mundo) -> None:
+    savepoint = mundo.con.begin_nested()
+    try:
+        mundo.con.execute(text("set local role lucg_api"))
+        mundo.con.execute(text("select app.set_contexto('', null, '{}')"))
+        visibles = {t: mundo.con.execute(text(f"select count(*) from app.{t}")).scalar_one() for t in TABLAS}
+    finally:
+        savepoint.rollback()
+        mundo.con.execute(text("reset role"))
+    assert visibles == dict.fromkeys(TABLAS, 0)
