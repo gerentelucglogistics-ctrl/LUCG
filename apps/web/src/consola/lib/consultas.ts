@@ -37,6 +37,16 @@ export const claves = {
   cargos: (periodo: string, repartidor: string, cuenta: string, posicion: number) =>
     ["liquidacion", "cargos", periodo, repartidor, cuenta, posicion] as const,
   tarifas: (repartidor: string) => ["repartidores", repartidor, "tarifas"] as const,
+  // Administración de 2.1: los prefijos agrupan la invalidación de cada mutación.
+  cuentasTodas: ["cuentas"] as const,
+  cuentasAdmin: (tipo: string, estado: string) => ["cuentas", "admin", tipo, estado] as const,
+  cuenta: (id: string) => ["cuentas", "ficha", id] as const,
+  contratos: (cuenta: string) => ["contratos", cuenta] as const,
+  opcionesContrato: ["contratos", "opciones"] as const,
+  usuarios: ["usuarios"] as const,
+  usuariosInternos: (filtros: object) => ["usuarios", "internos", filtros] as const,
+  usuariosCuenta: (cuenta: string, filtros: object) => ["usuarios", "cuenta", cuenta, filtros] as const,
+  repartidoresLibres: ["repartidores", "libres"] as const,
 };
 
 /** Filas por página de las tablas del tablero. */
@@ -356,6 +366,224 @@ export function useEditarRepartidor() {
     ({ id, cambios }: { id: string; cambios: Esquemas["RepartidorCambiosIn"] }) =>
       api.PATCH("/api/v1/repartidores/{repartidor_id}", { params: { path: { repartidor_id: id } }, body: cambios }),
     useInvalidarLiquidacion(),
+  );
+}
+
+/** Fichas de repartidor sin usuario: las que se pueden vincular al invitar a un usuario con rol repartidor (D-21). */
+export function useRepartidoresLibres() {
+  return useQuery({
+    queryKey: claves.repartidoresLibres,
+    queryFn: async () => datos(await api.GET("/api/v1/repartidores", { params: { query: { sin_usuario: true } } })),
+  });
+}
+
+// --- Administración de 2.1 (cuentas, contratos, usuarios) ---
+// Cada escritura recibe su `Idempotency-Key` (regla 4): el diálogo la crea una vez al abrirse con
+// `useState(() => crypto.randomUUID())`, así un doble clic o un reintento no duplica y un diálogo nuevo usa otra clave.
+
+export type TipoCuenta = Esquemas["CuentaIn"]["tipo"];
+export type EstadoCuenta = Esquemas["CuentaOut"]["estado"];
+export type EstadoUsuario = Esquemas["UsuarioOut"]["estado"];
+export type CuentaEntrada = Esquemas["CuentaIn"];
+export type CuentaCambios = Esquemas["CuentaCambiosIn"];
+export type ContratoEntrada = Esquemas["ContratoIn"];
+export type ContratoCambios = Esquemas["ContratoCambiosIn"];
+export type AccionEstado = "desactivar" | "reactivar";
+
+/** Cuentas para administrar: todos los conectores, con filtros por tipo y estado que aplica la API. */
+export function useCuentasAdmin(tipo: TipoCuenta | undefined, estado: EstadoCuenta | undefined) {
+  return useQuery({
+    queryKey: claves.cuentasAdmin(tipo ?? "", estado ?? ""),
+    queryFn: async () => datos(await api.GET("/api/v1/cuentas", { params: { query: { tipo, estado } } })),
+  });
+}
+
+/** Ficha de una cuenta (contacto, NIT y cláusula de transmisión). */
+export function useCuenta(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.cuenta(id ?? ""),
+    enabled: id !== undefined,
+    queryFn: async () => datos(await api.GET("/api/v1/cuentas/{cuenta_id}", { params: { path: { cuenta_id: id! } } })),
+  });
+}
+
+function useInvalidarCuentas() {
+  const cliente = useQueryClient();
+  return () =>
+    Promise.all([
+      cliente.invalidateQueries({ queryKey: claves.cuentasTodas }),
+      cliente.invalidateQueries({ queryKey: ["contratos"] }),
+    ]);
+}
+
+export function useCrearCuenta(claveIdempotencia: string) {
+  return useEscritura(
+    (entrada: CuentaEntrada) =>
+      api.POST("/api/v1/cuentas", { body: entrada, params: { header: { "Idempotency-Key": claveIdempotencia } } }),
+    useInvalidarCuentas(),
+  );
+}
+
+export function useEditarCuenta(claveIdempotencia: string) {
+  return useEscritura(
+    ({ id, cambios }: { id: string; cambios: CuentaCambios }) =>
+      api.PATCH("/api/v1/cuentas/{cuenta_id}", {
+        params: { path: { cuenta_id: id }, header: { "Idempotency-Key": claveIdempotencia } },
+        body: cambios,
+      }),
+    useInvalidarCuentas(),
+  );
+}
+
+/** Desactivar o reactivar una cuenta; ambos piden motivo (queda en la auditoría). */
+export function useCambiarEstadoCuenta(claveIdempotencia: string) {
+  return useEscritura(
+    ({ id, accion, motivo }: { id: string; accion: AccionEstado; motivo: string }) =>
+      api.POST(accion === "desactivar" ? "/api/v1/cuentas/{cuenta_id}/desactivar" : "/api/v1/cuentas/{cuenta_id}/reactivar", {
+        params: { path: { cuenta_id: id }, header: { "Idempotency-Key": claveIdempotencia } },
+        body: { motivo },
+      }),
+    useInvalidarCuentas(),
+  );
+}
+
+/** Registra la cláusula de transmisión firmada de la cuenta (versión y fecha de firma). */
+export function useFijarClausula(cuentaId: string, claveIdempotencia: string) {
+  return useEscritura(
+    (clausula: Esquemas["ClausulaTransmisionIn"]) =>
+      api.PUT("/api/v1/cuentas/{cuenta_id}/clausula-transmision", {
+        params: { path: { cuenta_id: cuentaId }, header: { "Idempotency-Key": claveIdempotencia } },
+        body: clausula,
+      }),
+    useInvalidarCuentas(),
+  );
+}
+
+/** Valores por defecto, esquema de reglas y catálogos para el formulario de contrato (la API es la fuente, no el navegador). */
+export function useOpcionesContrato() {
+  return useQuery({
+    queryKey: claves.opcionesContrato,
+    staleTime: 5 * 60_000,
+    queryFn: async () => datos(await api.GET("/api/v1/cuentas/contratos/opciones")),
+  });
+}
+
+export function useContratos(cuentaId: string | undefined) {
+  return useQuery({
+    queryKey: claves.contratos(cuentaId ?? ""),
+    enabled: cuentaId !== undefined,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/cuentas/{cuenta_id}/contratos", { params: { path: { cuenta_id: cuentaId! } } })),
+  });
+}
+
+export function useCrearContrato(cuentaId: string, claveIdempotencia: string) {
+  return useEscritura(
+    (entrada: ContratoEntrada) =>
+      api.POST("/api/v1/cuentas/{cuenta_id}/contratos", {
+        params: { path: { cuenta_id: cuentaId }, header: { "Idempotency-Key": claveIdempotencia } },
+        body: entrada,
+      }),
+    useInvalidarCuentas(),
+  );
+}
+
+export function useEditarContrato(cuentaId: string, claveIdempotencia: string) {
+  return useEscritura(
+    ({ id, cambios }: { id: string; cambios: ContratoCambios }) =>
+      api.PATCH("/api/v1/cuentas/{cuenta_id}/contratos/{contrato_id}", {
+        params: { path: { cuenta_id: cuentaId, contrato_id: id }, header: { "Idempotency-Key": claveIdempotencia } },
+        body: cambios,
+      }),
+    useInvalidarCuentas(),
+  );
+}
+
+type FiltrosUsuarios = { estado?: EstadoUsuario; rol?: string };
+
+/** Usuarios internos de LUCG; el filtro por estado y rol lo aplica la API. */
+export function useUsuariosInternos(filtros: FiltrosUsuarios = {}) {
+  return useQuery({
+    queryKey: claves.usuariosInternos(filtros),
+    queryFn: async () => datos(await api.GET("/api/v1/usuarios", { params: { query: filtros } })),
+  });
+}
+
+/** Usuarios de una cuenta (los ve LUCG o el administrador de esa cuenta). */
+export function useUsuariosCuenta(cuentaId: string | undefined, filtros: FiltrosUsuarios = {}) {
+  return useQuery({
+    queryKey: claves.usuariosCuenta(cuentaId ?? "", filtros),
+    enabled: cuentaId !== undefined,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/cuentas/{cuenta_id}/usuarios", {
+          params: { path: { cuenta_id: cuentaId! }, query: filtros },
+        }),
+      ),
+  });
+}
+
+/** Invitar o cambiar roles toca también a los repartidores: la ficha queda vinculada o libre. */
+function useInvalidarUsuarios() {
+  const cliente = useQueryClient();
+  return () =>
+    Promise.all([
+      cliente.invalidateQueries({ queryKey: claves.usuarios }),
+      cliente.invalidateQueries({ queryKey: claves.repartidores }),
+    ]);
+}
+
+export function useInvitarUsuario(claveIdempotencia: string) {
+  return useEscritura(
+    (entrada: Esquemas["InvitacionInternaIn"]) =>
+      api.POST("/api/v1/usuarios", { body: entrada, params: { header: { "Idempotency-Key": claveIdempotencia } } }),
+    useInvalidarUsuarios(),
+  );
+}
+
+export function useInvitarUsuarioCuenta(cuentaId: string, claveIdempotencia: string) {
+  return useEscritura(
+    (entrada: Esquemas["InvitacionCuentaIn"]) =>
+      api.POST("/api/v1/cuentas/{cuenta_id}/usuarios", {
+        body: entrada,
+        params: { path: { cuenta_id: cuentaId }, header: { "Idempotency-Key": claveIdempotencia } },
+      }),
+    useInvalidarUsuarios(),
+  );
+}
+
+/** Reemplaza los roles de un usuario interno; con el rol repartidor, `repartidorId` vincula su ficha. */
+export function useCambiarRoles(claveIdempotencia: string) {
+  return useEscritura(
+    ({ id, cambios }: { id: string; cambios: Esquemas["RolesUsuarioIn"] }) =>
+      api.PATCH("/api/v1/usuarios/{usuario_id}", {
+        params: { path: { usuario_id: id }, header: { "Idempotency-Key": claveIdempotencia } },
+        body: cambios,
+      }),
+    useInvalidarUsuarios(),
+  );
+}
+
+/** Desactiva o reactiva a un usuario; con `cuentaId` usa la ruta de la cuenta (administrador de cuenta). */
+export function useCambiarEstadoUsuario(claveIdempotencia: string) {
+  return useEscritura(
+    ({ id, accion, motivo, cuentaId }: { id: string; accion: AccionEstado; motivo: string; cuentaId?: string }) => {
+      const params = { header: { "Idempotency-Key": claveIdempotencia } };
+      const body = { motivo };
+      if (cuentaId === undefined) {
+        return api.POST(
+          accion === "desactivar" ? "/api/v1/usuarios/{usuario_id}/desactivar" : "/api/v1/usuarios/{usuario_id}/reactivar",
+          { params: { ...params, path: { usuario_id: id } }, body },
+        );
+      }
+      return api.POST(
+        accion === "desactivar"
+          ? "/api/v1/cuentas/{cuenta_id}/usuarios/{usuario_id}/desactivar"
+          : "/api/v1/cuentas/{cuenta_id}/usuarios/{usuario_id}/reactivar",
+        { params: { ...params, path: { cuenta_id: cuentaId, usuario_id: id } }, body },
+      );
+    },
+    useInvalidarUsuarios(),
   );
 }
 

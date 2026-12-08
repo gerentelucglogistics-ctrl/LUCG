@@ -147,11 +147,341 @@ export interface paths {
         };
         /**
          * Listar
-         * @description Cuentas que usan el conector, con contrato vigente primero.
+         * @description Cuentas (con filtros opcionales), con contrato vigente primero; `conector` deja las que lo usan.
          */
         get: operations["listar_api_v1_cuentas_get"];
         put?: never;
+        /**
+         * Crear Cuenta
+         * @description Alta de cuenta de cualquiera de los cuatro tipos, con contrato inicial en la misma transacción.
+         */
+        post: operations["crear_cuenta_api_v1_cuentas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cuentas/contratos/opciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Opciones
+         * @description Defecto, esquema y catálogos del formulario de contrato: la consola no lleva reglas propias.
+         */
+        get: operations["opciones_api_v1_cuentas_contratos_opciones_get"];
+        put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}/contratos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Contratos
+         * @description Contratos de la cuenta con su estado (VIGENTE, PROGRAMADO o CERRADO), el más reciente primero.
+         */
+        get: operations["listar_contratos_api_v1_cuentas__cuenta_id__contratos_get"];
+        put?: never;
+        /**
+         * Crear Contrato
+         * @description Crea el contrato y cierra el abierto el día antes.
+         */
+        post: operations["crear_contrato_api_v1_cuentas__cuenta_id__contratos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}/contratos/{contrato_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Editar Contrato
+         * @description Edita un contrato futuro; uno vigente o cerrado es 409.
+         */
+        patch: operations["editar_contrato_api_v1_cuentas__cuenta_id__contratos__contrato_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Obtener Cuenta
+         * @description Ficha de la cuenta con su contrato vigente.
+         */
+        get: operations["obtener_cuenta_api_v1_cuentas__cuenta_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Actualizar Cuenta
+         * @description Edita nombre, NIT y contacto; el tipo no se edita.
+         */
+        patch: operations["actualizar_cuenta_api_v1_cuentas__cuenta_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}/desactivar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Desactivar Cuenta
+         * @description Desactiva la cuenta con motivo (nunca se borra).
+         *
+         *     Lo que ya está en bodega o en ruta sigue (D-11); sus usuarios externos pierden el acceso en la petición
+         *     siguiente (D-01) y no se importa ni se crean envíos (plan 08).
+         */
+        post: operations["desactivar_cuenta_api_v1_cuentas__cuenta_id__desactivar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}/reactivar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reactivar Cuenta
+         * @description Reactiva la cuenta con motivo.
+         */
+        post: operations["reactivar_cuenta_api_v1_cuentas__cuenta_id__reactivar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}/clausula-transmision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Fijar Clausula Transmision
+         * @description Registra la cláusula de transmisión internacional del aliado (D-21, DP-09); otra cuenta es 422.
+         */
+        put: operations["fijar_clausula_transmision_api_v1_cuentas__cuenta_id__clausula_transmision_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/aceptaciones-legales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Propias
+         * @description Las aceptaciones del usuario que llama.
+         */
+        get: operations["propias_api_v1_aceptaciones_legales_get"];
+        put?: never;
+        /**
+         * Registrar
+         * @description Deja constancia de que el usuario aceptó un texto publicado; el hash sale del catálogo.
+         */
+        post: operations["registrar_api_v1_aceptaciones_legales_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usuarios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Internos
+         * @description Usuarios internos de LUCG, con filtros por estado y rol.
+         */
+        get: operations["listar_internos_api_v1_usuarios_get"];
+        put?: never;
+        /**
+         * Invitar Interno
+         * @description Invita a un usuario interno: Auth le manda el enlace para fijar su clave (el correo no se devuelve).
+         */
+        post: operations["invitar_interno_api_v1_usuarios_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usuarios/{usuario_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Cambiar Roles
+         * @description Cambia los roles de un usuario interno (sus permisos son la unión, D-03).
+         */
+        patch: operations["cambiar_roles_api_v1_usuarios__usuario_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/usuarios/{usuario_id}/desactivar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Desactivar Interno
+         * @description Desactiva al usuario con motivo (INACTIVO; Auth lo banea tras el commit). Nunca se borra.
+         */
+        post: operations["desactivar_interno_api_v1_usuarios__usuario_id__desactivar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usuarios/{usuario_id}/reactivar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reactivar Interno
+         * @description Reactiva al usuario con motivo (ACTIVO; Auth le quita el baneo tras el commit).
+         */
+        post: operations["reactivar_interno_api_v1_usuarios__usuario_id__reactivar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}/usuarios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar De Cuenta
+         * @description Usuarios de la cuenta, con filtros por estado y rol.
+         */
+        get: operations["listar_de_cuenta_api_v1_cuentas__cuenta_id__usuarios_get"];
+        put?: never;
+        /**
+         * Invitar De Cuenta
+         * @description Invita a un usuario de la cuenta.
+         *
+         *     El administrador de la cuenta solo invita operador y consulta en la suya; el primer administrador de
+         *     cada cuenta lo crea LUCG (D-14).
+         */
+        post: operations["invitar_de_cuenta_api_v1_cuentas__cuenta_id__usuarios_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}/usuarios/{usuario_id}/desactivar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Desactivar De Cuenta
+         * @description Desactiva a un usuario de la cuenta con motivo.
+         */
+        post: operations["desactivar_de_cuenta_api_v1_cuentas__cuenta_id__usuarios__usuario_id__desactivar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}/usuarios/{usuario_id}/reactivar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reactivar De Cuenta
+         * @description Reactiva a un usuario de la cuenta con motivo.
+         */
+        post: operations["reactivar_de_cuenta_api_v1_cuentas__cuenta_id__usuarios__usuario_id__reactivar_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -770,6 +1100,49 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AceptacionIn
+         * @description Qué texto, en qué versión y a qué hora lo aceptó el usuario en su dispositivo.
+         */
+        AceptacionIn: {
+            /** Texto Codigo */
+            texto_codigo: string;
+            /** Version */
+            version: string;
+            /** Aceptado En Dispositivo */
+            aceptado_en_dispositivo?: string | null;
+        };
+        /**
+         * AceptacionOut
+         * @description Aceptación guardada; `hash_texto` es el del catálogo y `aceptado_en` la hora del servidor (UTC).
+         */
+        AceptacionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Cuenta Id */
+            cuenta_id: string | null;
+            /**
+             * Usuario Id
+             * Format: uuid
+             */
+            usuario_id: string;
+            /** Texto Codigo */
+            texto_codigo: string;
+            /** Version */
+            version: string;
+            /** Hash Texto */
+            hash_texto: string;
+            /**
+             * Aceptado En
+             * Format: date-time
+             */
+            aceptado_en: string;
+            /** Aceptado En Dispositivo */
+            aceptado_en_dispositivo: string | null;
+        };
+        /**
          * ActorTipo
          * @description Espejo de app.actor_tipo (mismo orden).
          * @enum {string}
@@ -926,6 +1299,32 @@ export interface components {
             /** Reportes */
             reportes: components["schemas"]["HuellaReporteImile"][];
         };
+        /**
+         * ClausulaTransmisionIn
+         * @description Registro de la cláusula de transmisión: versión del texto y fecha de firma.
+         */
+        ClausulaTransmisionIn: {
+            /** Version */
+            version: string;
+            /**
+             * Firmada El
+             * Format: date
+             */
+            firmada_el: string;
+        };
+        /**
+         * ClausulaTransmisionOut
+         * @description Cláusula de transmisión internacional firmada por un aliado (D-21, DP-09).
+         */
+        ClausulaTransmisionOut: {
+            /** Version */
+            version: string;
+            /**
+             * Firmada El
+             * Format: date
+             */
+            firmada_el: string;
+        };
         /** ConfirmarEquivalenciaIn */
         ConfirmarEquivalenciaIn: {
             /**
@@ -935,6 +1334,18 @@ export interface components {
             repartidor_id: string;
             /** Motivo */
             motivo?: string | null;
+        };
+        /**
+         * ContactoCuenta
+         * @description Contacto de la cuenta (dato personal: la auditoría solo registra que cambió).
+         */
+        ContactoCuenta: {
+            /** Nombre */
+            nombre?: string | null;
+            /** Telefono */
+            telefono?: string | null;
+            /** Correo */
+            correo?: string | null;
         };
         /** ConteoEntregasOut */
         ConteoEntregasOut: {
@@ -973,13 +1384,176 @@ export interface components {
             fuera_cobertura: number;
         };
         /**
+         * ContratoCambiosIn
+         * @description Cambios de un contrato futuro; lo que no viene no se toca (`model_fields_set`).
+         */
+        ContratoCambiosIn: {
+            /** Vigente Desde */
+            vigente_desde?: string | null;
+            reglas?: components["schemas"]["ReglasContrato"] | null;
+            formato_reporte?: components["schemas"]["FormatoReporte"] | null;
+            /** Modalidad Legal */
+            modalidad_legal?: ("SUBCONTRATISTA" | "SERVICIO_PROPIO") | null;
+            operador_responsable?: components["schemas"]["OperadorResponsable"] | null;
+        };
+        /**
+         * ContratoIn
+         * @description Contrato nuevo: vigente desde una fecha, con reglas y formato validados por esquema (D-10).
+         */
+        ContratoIn: {
+            /**
+             * Vigente Desde
+             * Format: date
+             */
+            vigente_desde: string;
+            /**
+             * @default {
+             *       "intentos_max": 3,
+             *       "intentos_ventana_dias": 3,
+             *       "plazo_dias": 3,
+             *       "plazo_habiles": false,
+             *       "plazo_corte": "fin_de_dia",
+             *       "multa": {},
+             *       "semaforo_amarillo_horas": 24,
+             *       "pqr_plazo_habiles": 15,
+             *       "pqr_recurso_plazo_habiles": 15,
+             *       "evidencias_requeridas": [
+             *         "foto"
+             *       ],
+             *       "receptores_permitidos": [
+             *         "DESTINATARIO"
+             *       ],
+             *       "firma_delegada_permitida": false,
+             *       "recaudo_permitido": false,
+             *       "evento_facturable": "ENTREGADO"
+             *     }
+             */
+            reglas: components["schemas"]["ReglasContrato"];
+            /**
+             * @default {
+             *       "plantilla": "LUCG_ESTANDAR"
+             *     }
+             */
+            formato_reporte: components["schemas"]["FormatoReporte"];
+            /**
+             * Modalidad Legal
+             * @enum {string}
+             */
+            modalidad_legal: "SUBCONTRATISTA" | "SERVICIO_PROPIO";
+            operador_responsable?: components["schemas"]["OperadorResponsable"] | null;
+        };
+        /**
+         * ContratoOut
+         * @description Contrato con su estado calculado en la API (regla 5).
+         */
+        ContratoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /**
+             * Vigente Desde
+             * Format: date
+             */
+            vigente_desde: string;
+            /** Vigente Hasta */
+            vigente_hasta: string | null;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "VIGENTE" | "PROGRAMADO" | "CERRADO";
+            /** Reglas */
+            reglas: {
+                [key: string]: unknown;
+            };
+            /** Formato Reporte */
+            formato_reporte: {
+                [key: string]: unknown;
+            };
+            /** Modalidad Legal */
+            modalidad_legal: string;
+            /** Operador Responsable */
+            operador_responsable: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
          * ControlCalidad
          * @enum {string}
          */
         ControlCalidad: "WEB_SIN_APP" | "SIN_COORDENADAS" | "MISMO_PUNTO" | "RAFAGA" | "RECEPTOR_OTROS_SIN_NOMBRE" | "FUERA_HORARIO" | "OFFLINE_TARDIO" | "MUNICIPIO_DISTINTO";
         /**
+         * CuentaCambiosIn
+         * @description Cambios de una cuenta; el tipo no se edita y lo que no viene no se toca (`model_fields_set`).
+         */
+        CuentaCambiosIn: {
+            /** Nombre */
+            nombre?: string | null;
+            /** Nit */
+            nit?: string | null;
+            contacto?: components["schemas"]["ContactoCuenta"] | null;
+        };
+        /**
+         * CuentaFichaOut
+         * @description Ficha de la cuenta con su contrato vigente (si lo hay).
+         */
+        CuentaFichaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
+            /** Tipo */
+            tipo: string;
+            /** Contrato Vigente */
+            contrato_vigente: boolean;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ACTIVA" | "INACTIVA";
+            clausula_transmision: components["schemas"]["ClausulaTransmisionOut"] | null;
+            /** Clausula Pendiente */
+            clausula_pendiente: boolean;
+            /** Nit */
+            nit: string | null;
+            /** Contacto */
+            contacto: {
+                [key: string]: unknown;
+            };
+            contrato: components["schemas"]["ContratoOut"] | null;
+        };
+        /**
+         * CuentaIn
+         * @description Alta de cuenta de cualquiera de los cuatro tipos (D-05). OCASIONAL y TIENDA exigen contrato inicial.
+         */
+        CuentaIn: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "ALIADO" | "DIRECTO" | "OCASIONAL" | "TIENDA";
+            /** Nombre */
+            nombre: string;
+            /** Nit */
+            nit?: string | null;
+            contacto?: components["schemas"]["ContactoCuenta"] | null;
+            contrato_inicial?: components["schemas"]["ContratoIn"] | null;
+        };
+        /**
          * CuentaOut
-         * @description Cuenta con conector; `contrato_vigente` no expone reglas ni montos, solo si hay contrato hoy.
+         * @description Cuenta de la lista; `contrato_vigente` no expone reglas ni montos, solo si hay contrato hoy.
+         *
+         *     `clausula_pendiente` se calcula en la API: ALIADO sin la cláusula de transmisión registrada.
          */
         CuentaOut: {
             /**
@@ -993,6 +1567,14 @@ export interface components {
             tipo: string;
             /** Contrato Vigente */
             contrato_vigente: boolean;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ACTIVA" | "INACTIVA";
+            clausula_transmision: components["schemas"]["ClausulaTransmisionOut"] | null;
+            /** Clausula Pendiente */
+            clausula_pendiente: boolean;
         };
         /**
          * DescuentosOut
@@ -1019,6 +1601,38 @@ export interface components {
              * @default por aprobar: gerencia
              */
             leyenda: string;
+        };
+        /**
+         * DocumentoRepartidorIn
+         * @description Documento de la ficha (D-21): uno por tipo; `vence` obligatorio si el tipo vence (catálogo).
+         */
+        DocumentoRepartidorIn: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "LICENCIA" | "CONTRATO" | "PILA" | "ARL";
+            /** Numero */
+            numero: string;
+            /** Vence */
+            vence?: string | null;
+        };
+        /** DocumentoRepartidorOut */
+        DocumentoRepartidorOut: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "LICENCIA" | "CONTRATO" | "PILA" | "ARL";
+            /** Numero */
+            numero: string;
+            /** Vence */
+            vence?: string | null;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
         };
         /**
          * EntregasMesImile
@@ -1255,6 +1869,18 @@ export interface components {
             /** Envio Id */
             envio_id: string | null;
         };
+        /**
+         * FormatoReporte
+         * @description Formato de reporte de la cuenta (R02); `{}` es válido y toma los valores por defecto.
+         */
+        FormatoReporte: {
+            /**
+             * Plantilla
+             * @default LUCG_ESTANDAR
+             * @enum {string}
+             */
+            plantilla: "LUCG_ESTANDAR" | "IMILE_CIERRE";
+        };
         /** FotoConfirmadaOut */
         FotoConfirmadaOut: {
             /**
@@ -1429,6 +2055,32 @@ export interface components {
             /** Terminado En */
             terminado_en: string | null;
         };
+        /**
+         * InvitacionCuentaIn
+         * @description Invitación de un usuario de una cuenta externa.
+         */
+        InvitacionCuentaIn: {
+            /** Nombre */
+            nombre: string;
+            /** Correo */
+            correo: string;
+            /** Roles */
+            roles: string[];
+        };
+        /**
+         * InvitacionInternaIn
+         * @description Invitación de un usuario interno de LUCG; con rol repartidor lleva la ficha (D-17).
+         */
+        InvitacionInternaIn: {
+            /** Nombre */
+            nombre: string;
+            /** Correo */
+            correo: string;
+            /** Roles */
+            roles: string[];
+            /** Repartidor Id */
+            repartidor_id?: string | null;
+        };
         /** ItemIn */
         ItemIn: {
             /**
@@ -1524,6 +2176,29 @@ export interface components {
             items: components["schemas"]["ItemOut"][];
         };
         /**
+         * MotivoCuentaIn
+         * @description Motivo obligatorio para desactivar o reactivar una cuenta (D-11).
+         */
+        MotivoCuentaIn: {
+            /** Motivo */
+            motivo: string;
+        };
+        /**
+         * MotivoUsuarioIn
+         * @description Motivo obligatorio para desactivar o reactivar a un usuario.
+         */
+        MotivoUsuarioIn: {
+            /** Motivo */
+            motivo: string;
+        };
+        /** Multa */
+        Multa: {
+            /** Tipo */
+            tipo?: ("FIJO_POR_ENVIO" | "FIJO_POR_DIA" | "PORCENTAJE_FLETE") | null;
+            /** Valor */
+            valor?: number | string | null;
+        };
+        /**
          * MultaOut
          * @description Multa estimada total. POR_CONFIRMAR: sin valor cargado en el contrato, `total` null (D-06, D-09).
          */
@@ -1553,6 +2228,40 @@ export interface components {
         NoLiquidableIn: {
             /** Motivo */
             motivo: string;
+        };
+        /**
+         * OpcionesContratoOut
+         * @description Todo lo que la consola necesita para armar el formulario sin reglas propias (D-10).
+         */
+        OpcionesContratoOut: {
+            /** Defecto */
+            defecto: {
+                [key: string]: unknown;
+            };
+            /** Esquema */
+            esquema: {
+                [key: string]: unknown;
+            };
+            /** Receptores */
+            receptores: components["schemas"]["ReceptorOpcionOut"][];
+            /** Estados Facturables */
+            estados_facturables: string[];
+            /** Tipos Multa */
+            tipos_multa: string[];
+            /** Plantillas Formato */
+            plantillas_formato: string[];
+            /** Modalidades */
+            modalidades: string[];
+        };
+        /**
+         * OperadorResponsable
+         * @description Operador postal habilitado responsable del servicio (D-21).
+         */
+        OperadorResponsable: {
+            /** Razon Social */
+            razon_social: string;
+            /** Nit */
+            nit: string;
         };
         /** PaginaCargosOut */
         PaginaCargosOut: {
@@ -1746,6 +2455,13 @@ export interface components {
             /** Motivo */
             motivo: string;
         };
+        /** ReceptorOpcionOut */
+        ReceptorOpcionOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+        };
         /** ReceptorOut */
         ReceptorOut: {
             /** Codigo */
@@ -1760,6 +2476,93 @@ export interface components {
             /** Valor */
             valor: string;
         };
+        /**
+         * ReglasContrato
+         * @description Reglas de un contrato (D-10, R02). Claves desconocidas y tipos laxos se rechazan.
+         */
+        ReglasContrato: {
+            /**
+             * Intentos Max
+             * @default 3
+             */
+            intentos_max: number;
+            /**
+             * Intentos Ventana Dias
+             * @default 3
+             */
+            intentos_ventana_dias: number;
+            /**
+             * Plazo Dias
+             * @default 3
+             */
+            plazo_dias: number | null;
+            /**
+             * Plazo Habiles
+             * @default false
+             */
+            plazo_habiles: boolean;
+            /**
+             * Plazo Corte
+             * @default fin_de_dia
+             * @enum {string}
+             */
+            plazo_corte: "fin_de_dia" | "horas";
+            /** @default {} */
+            multa: components["schemas"]["Multa"];
+            /** Riesgo Perdido Dias */
+            riesgo_perdido_dias?: number | null;
+            /**
+             * Semaforo Amarillo Horas
+             * @default 24
+             */
+            semaforo_amarillo_horas: number;
+            /**
+             * Pqr Plazo Habiles
+             * @default 15
+             */
+            pqr_plazo_habiles: number;
+            /**
+             * Pqr Recurso Plazo Habiles
+             * @default 15
+             */
+            pqr_recurso_plazo_habiles: number;
+            ventana_horaria?: components["schemas"]["VentanaHoraria"] | null;
+            /**
+             * Evidencias Requeridas
+             * @default [
+             *       "foto"
+             *     ]
+             */
+            evidencias_requeridas: ("foto" | "firma")[];
+            /**
+             * Receptores Permitidos
+             * @default [
+             *       "DESTINATARIO"
+             *     ]
+             */
+            receptores_permitidos: string[];
+            /**
+             * Firma Delegada Permitida
+             * @default false
+             */
+            firma_delegada_permitida: boolean;
+            /**
+             * Recaudo Permitido
+             * @default false
+             */
+            recaudo_permitido: boolean;
+            /**
+             * Evento Facturable
+             * @default ENTREGADO
+             */
+            evento_facturable: string;
+            /** Flete Por Envio */
+            flete_por_envio?: number | string | null;
+            /** Controles Calidad */
+            controles_calidad?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** RepartidorCambiosIn */
         RepartidorCambiosIn: {
             /** Nombre */
@@ -1770,6 +2573,10 @@ export interface components {
             numero_documento?: string | null;
             /** Activo */
             activo?: boolean | null;
+            /** Vinculacion */
+            vinculacion?: string | null;
+            /** Documentos */
+            documentos?: components["schemas"]["DocumentoRepartidorIn"][] | null;
         };
         /** RepartidorIn */
         RepartidorIn: {
@@ -1784,6 +2591,10 @@ export interface components {
              * @default true
              */
             activo: boolean;
+            /** Vinculacion */
+            vinculacion?: string | null;
+            /** Documentos */
+            documentos?: components["schemas"]["DocumentoRepartidorIn"][] | null;
         };
         /** RepartidorLiquidacionOut */
         RepartidorLiquidacionOut: {
@@ -1826,6 +2637,17 @@ export interface components {
             activo: boolean;
             /** Sin Documento */
             sin_documento: boolean;
+            /** Vinculacion */
+            vinculacion: string;
+            /** Usuario Id */
+            usuario_id: string | null;
+            /** Documentos */
+            documentos: components["schemas"]["DocumentoRepartidorOut"][];
+            /**
+             * Alerta Documentos
+             * @enum {string}
+             */
+            alerta_documentos: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_DOCUMENTOS";
         };
         /**
          * ReporteCierreImileOut
@@ -2013,6 +2835,16 @@ export interface components {
             /** Riesgo Perdido */
             riesgo_perdido: number | null;
         };
+        /**
+         * RolesUsuarioIn
+         * @description Cambio de roles de un usuario interno (D-03); `repartidor_id` si gana el rol repartidor.
+         */
+        RolesUsuarioIn: {
+            /** Roles */
+            roles: string[];
+            /** Repartidor Id */
+            repartidor_id?: string | null;
+        };
         /** RutaOut */
         RutaOut: {
             /**
@@ -2136,6 +2968,35 @@ export interface components {
          * @enum {string}
          */
         TipoEvento: "ENVIO_CREADO" | "RELACION_IMPORTADA" | "RECEPCION_ESCANEO" | "RECEPCION_CERRADA" | "DIFERENCIA_RECEPCION" | "CLASIFICADO" | "BLOQUEADO" | "DESBLOQUEADO" | "ASIGNADO" | "DESASIGNADO" | "CUSTODIA_REPARTIDOR" | "RUTA_INICIADA" | "INTENTO_EXITOSO" | "INTENTO_PARCIAL" | "INTENTO_FALLIDO" | "NOVEDAD_DECISION" | "REPROGRAMADO" | "TRANSFERENCIA" | "RETORNO_BODEGA" | "FALTANTE" | "LOTE_DEVOLUCION" | "DEVUELTO" | "ENTREGA_TRANSPORTADOR_TERCERO" | "SINIESTRO" | "ANULADO" | "RECAUDO_COBRADO" | "RECAUDO_LEGALIZADO" | "RECAUDO_GIRADO" | "CARGO_GENERADO" | "IMILE_LLEGADA" | "IMILE_ENTREGA" | "CORRECCION";
+        /**
+         * UsuarioOut
+         * @description Usuario sin correo, enlace ni clave.
+         */
+        UsuarioOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
+            /**
+             * Org Tipo
+             * @enum {string}
+             */
+            org_tipo: "lucg" | "cuenta";
+            /** Cuenta Id */
+            cuenta_id: string | null;
+            /** Roles */
+            roles: string[];
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ACTIVO" | "INACTIVO";
+            /** Repartidor Id */
+            repartidor_id: string | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -2205,6 +3066,13 @@ export interface components {
             /** Grupo Nombre */
             readonly grupo_nombre: string;
         };
+        /** VentanaHoraria */
+        VentanaHoraria: {
+            /** Desde */
+            desde: string;
+            /** Hasta */
+            hasta: string;
+        };
         /**
          * VerificacionCierreOut
          * @description Verificación previa del cierre del periodo, para todas las cuentas del cierre (Pitfall 3).
@@ -2236,6 +3104,10 @@ export interface components {
             org_tipo: string | null;
             /** Interno */
             interno: boolean;
+            /** Permisos */
+            permisos: string[];
+            /** Cuenta Id */
+            cuenta_id: string | null;
         };
     };
     responses: never;
@@ -2470,8 +3342,10 @@ export interface operations {
     };
     listar_api_v1_cuentas_get: {
         parameters: {
-            query: {
-                conector: "IMILE";
+            query?: {
+                conector?: "IMILE" | null;
+                tipo?: ("ALIADO" | "DIRECTO" | "OCASIONAL" | "TIENDA") | null;
+                estado?: ("ACTIVA" | "INACTIVA") | null;
             };
             header?: {
                 authorization?: string | null;
@@ -2488,6 +3362,771 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CuentaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    crear_cuenta_api_v1_cuentas_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CuentaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaFichaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    opciones_api_v1_cuentas_contratos_opciones_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpcionesContratoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_contratos_api_v1_cuentas__cuenta_id__contratos_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContratoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    crear_contrato_api_v1_cuentas__cuenta_id__contratos_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContratoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContratoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    editar_contrato_api_v1_cuentas__cuenta_id__contratos__contrato_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+                contrato_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContratoCambiosIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContratoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    obtener_cuenta_api_v1_cuentas__cuenta_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaFichaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    actualizar_cuenta_api_v1_cuentas__cuenta_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CuentaCambiosIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaFichaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    desactivar_cuenta_api_v1_cuentas__cuenta_id__desactivar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotivoCuentaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaFichaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reactivar_cuenta_api_v1_cuentas__cuenta_id__reactivar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotivoCuentaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaFichaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fijar_clausula_transmision_api_v1_cuentas__cuenta_id__clausula_transmision_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClausulaTransmisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaFichaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propias_api_v1_aceptaciones_legales_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AceptacionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registrar_api_v1_aceptaciones_legales_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AceptacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AceptacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_internos_api_v1_usuarios_get: {
+        parameters: {
+            query?: {
+                estado?: ("ACTIVO" | "INACTIVO") | null;
+                rol?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsuarioOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invitar_interno_api_v1_usuarios_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitacionInternaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsuarioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cambiar_roles_api_v1_usuarios__usuario_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                usuario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RolesUsuarioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsuarioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    desactivar_interno_api_v1_usuarios__usuario_id__desactivar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                usuario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotivoUsuarioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsuarioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reactivar_interno_api_v1_usuarios__usuario_id__reactivar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                usuario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotivoUsuarioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsuarioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_de_cuenta_api_v1_cuentas__cuenta_id__usuarios_get: {
+        parameters: {
+            query?: {
+                estado?: ("ACTIVO" | "INACTIVO") | null;
+                rol?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsuarioOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invitar_de_cuenta_api_v1_cuentas__cuenta_id__usuarios_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitacionCuentaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsuarioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    desactivar_de_cuenta_api_v1_cuentas__cuenta_id__usuarios__usuario_id__desactivar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+                usuario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotivoUsuarioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsuarioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reactivar_de_cuenta_api_v1_cuentas__cuenta_id__usuarios__usuario_id__reactivar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+                usuario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotivoUsuarioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsuarioOut"];
                 };
             };
             /** @description Validation Error */
@@ -3113,7 +4752,9 @@ export interface operations {
     };
     listar_repartidores_api_v1_repartidores_get: {
         parameters: {
-            query?: never;
+            query?: {
+                sin_usuario?: boolean;
+            };
             header?: {
                 authorization?: string | null;
             };

@@ -7,19 +7,51 @@ export class ErrorApi extends Error {
   readonly detalle?: string;
   /** `extra` estructurado de la API (solo códigos y conteos, p. ej. los bloqueos del cierre); sin interpretar. */
   readonly extra?: Record<string, unknown>;
+  /** Mensaje por campo (`reglas.intentos_max` → texto): de un 422 de validación o del `extra.campo` de un error de dominio. */
+  readonly campos: Readonly<Record<string, string>>;
 
-  constructor(status: number, title: string, detalle?: string, extra?: Record<string, unknown>) {
+  constructor(
+    status: number,
+    title: string,
+    detalle?: string,
+    extra?: Record<string, unknown>,
+    campos: Record<string, string> = {},
+  ) {
     super(title);
     this.name = "ErrorApi";
     this.status = status;
     this.detalle = detalle;
     this.extra = extra;
+    this.campos = campos;
   }
 }
 
 /** Un 4xx no se arregla reintentando: el cliente no repite esas consultas. */
 export function esError4xx(e: unknown): boolean {
   return e instanceof ErrorApi && e.status >= 400 && e.status < 500;
+}
+
+/** `loc` de Pydantic sin el prefijo `body`/`query` y con puntos: `["body","reglas","intentos_max"]` → `reglas.intentos_max`. */
+function campoDeLoc(loc: unknown): string | undefined {
+  if (!Array.isArray(loc)) return undefined;
+  const partes = loc.filter((p) => p !== "body" && p !== "query").map(String);
+  return partes.length > 0 ? partes.join(".") : undefined;
+}
+
+/** Solo `campo → mensaje`: nada más del cuerpo se conserva (T-2.1-62). */
+function camposDe(error: unknown, detalle: string | undefined, extra: Record<string, unknown> | undefined): Record<string, string> {
+  const campos: Record<string, string> = {};
+  if (typeof error === "object" && error !== null && "detail" in error && Array.isArray(error.detail)) {
+    for (const item of error.detail) {
+      if (typeof item !== "object" || item === null) continue;
+      const campo = campoDeLoc((item as { loc?: unknown }).loc);
+      const msg = (item as { msg?: unknown }).msg;
+      if (campo !== undefined && typeof msg === "string" && !(campo in campos)) campos[campo] = msg;
+    }
+  } else if (typeof extra?.campo === "string" && detalle !== undefined) {
+    campos[extra.campo] = detalle;
+  }
+  return campos;
 }
 
 /** Convierte la respuesta de openapi-fetch en un ErrorApi sin copiar el cuerpo. */
@@ -36,7 +68,7 @@ export function errorDe(respuesta: Response | undefined, error: unknown): ErrorA
     typeof error === "object" && error !== null && "extra" in error && typeof error.extra === "object" && error.extra !== null
       ? (error.extra as Record<string, unknown>)
       : undefined;
-  return new ErrorApi(respuesta?.status ?? 0, title, detalle, extra);
+  return new ErrorApi(respuesta?.status ?? 0, title, detalle, extra, camposDe(error, detalle, extra));
 }
 
 type Respuesta<T> = { data?: T; error?: unknown; response: Response };

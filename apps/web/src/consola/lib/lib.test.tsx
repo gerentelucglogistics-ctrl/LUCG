@@ -1,15 +1,29 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useResumen } from "./consultas";
-import { ErrorApi, datos, esError4xx } from "./errores";
+import { useCrearCuenta, useResumen } from "./consultas";
+import { ErrorApi, datos, errorDe, esError4xx } from "./errores";
+import {
+  textoEstadoContrato,
+  textoEstadoCuenta,
+  textoEstadoDocumento,
+  textoModalidad,
+  textoRol,
+  textoTipoCuenta,
+  textoTipoDocumento,
+  textoVinculacion,
+} from "./etiquetas";
 import { fechaHora, pesos, textoMulta } from "./formato";
 import { useCuenta } from "./useCuenta";
 
 const GET = vi.fn();
-vi.mock("../../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a) }, supabase: {} }));
+const POST = vi.fn();
+vi.mock("../../lib", () => ({
+  api: { GET: (...a: unknown[]) => GET(...a), POST: (...a: unknown[]) => POST(...a) },
+  supabase: {},
+}));
 
 function envoltura(ruta = "/") {
   const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -20,7 +34,10 @@ function envoltura(ruta = "/") {
   );
 }
 
-beforeEach(() => GET.mockReset());
+beforeEach(() => {
+  GET.mockReset();
+  POST.mockReset();
+});
 
 describe("errores", () => {
   it("esError4xx distingue 4xx de 5xx y de errores de red", () => {
@@ -28,6 +45,73 @@ describe("errores", () => {
     expect(esError4xx(new ErrorApi(400, "X"))).toBe(true);
     expect(esError4xx(new ErrorApi(500, "X"))).toBe(false);
     expect(esError4xx(new TypeError("Failed to fetch"))).toBe(false);
+  });
+});
+
+describe("errorDe: campos", () => {
+  const respuesta = new Response(null, { status: 422 });
+
+  it("un 422 de Pydantic deja el mensaje por campo sin el prefijo body", () => {
+    const error = {
+      detail: [
+        { loc: ["body", "reglas", "intentos_max"], msg: "Debe ser mayor que 0", type: "x", input: "secreto" },
+        { loc: ["body", "nombre"], msg: "Campo requerido", type: "y" },
+      ],
+    };
+    const e = errorDe(respuesta, error);
+    expect(e.campos).toEqual({ "reglas.intentos_max": "Debe ser mayor que 0", nombre: "Campo requerido" });
+    expect(JSON.stringify(e)).not.toContain("secreto");
+  });
+
+  it("un error de dominio con extra.campo usa su detalle como mensaje del campo", () => {
+    const e = errorDe(new Response(null, { status: 422 }), {
+      title: "MODALIDAD_NO_VALIDA",
+      detail: "Elige una modalidad.",
+      extra: { campo: "modalidad_legal" },
+    });
+    expect(e.campos).toEqual({ modalidad_legal: "Elige una modalidad." });
+  });
+
+  it("sin cuerpo no hay campos", () => {
+    expect(errorDe(respuesta, undefined).campos).toEqual({});
+    expect(errorDe(respuesta, { title: "X" }).campos).toEqual({});
+  });
+});
+
+describe("etiquetas de administración", () => {
+  it("devuelven el nombre y, ante un código desconocido, el código", () => {
+    expect(textoTipoCuenta("ALIADO")).toBe("Aliado");
+    expect(textoEstadoCuenta("INACTIVA")).toBe("Inactiva");
+    expect(textoRol("administrador")).toBe("Administrador de cuenta");
+    expect(textoVinculacion("NOMINA")).toBe("Nómina");
+    expect(textoEstadoContrato("PROGRAMADO")).toBe("Programado");
+    expect(textoModalidad("SERVICIO_PROPIO")).toBe("Servicio propio");
+    expect(textoTipoDocumento("CC")).toBe("Cédula de ciudadanía");
+    expect(textoEstadoDocumento("POR_VENCER")).toBe("Por vencer");
+    for (const f of [textoTipoCuenta, textoEstadoCuenta, textoRol, textoVinculacion, textoEstadoContrato, textoModalidad, textoTipoDocumento, textoEstadoDocumento]) {
+      expect(f("CODIGO_NUEVO")).toBe("CODIGO_NUEVO");
+    }
+  });
+
+  it("los siete roles tienen texto propio", () => {
+    for (const rol of ["superadministrador", "coordinador", "bodega", "repartidor", "administrador", "operador", "consulta"]) {
+      expect(textoRol(rol)).not.toBe(rol);
+    }
+  });
+});
+
+describe("useCrearCuenta", () => {
+  it("envía la Idempotency-Key recibida y reintentar usa la misma clave", async () => {
+    POST.mockResolvedValue({ data: { id: "c1" }, response: new Response() });
+    const { result } = renderHook(() => useCrearCuenta("clave-1"), { wrapper: envoltura() });
+    const cuerpo = { tipo: "DIRECTO", nombre: "Tienda Uno" } as const;
+    await act(() => result.current.mutateAsync(cuerpo));
+    await act(() => result.current.mutateAsync(cuerpo));
+    expect(POST).toHaveBeenCalledTimes(2);
+    for (const llamada of POST.mock.calls) {
+      expect(llamada[0]).toBe("/api/v1/cuentas");
+      expect(llamada[1].params.header["Idempotency-Key"]).toBe("clave-1");
+    }
   });
 });
 
