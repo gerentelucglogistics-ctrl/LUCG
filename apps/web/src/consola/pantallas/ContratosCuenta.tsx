@@ -33,17 +33,20 @@ function InsigniaContrato({ estado }: { estado: string }) {
   );
 }
 
-/** Alta de un contrato: pide confirmar el cierre del vigente antes de enviar (D-07, D-09). */
+/**
+ * Alta de un contrato: parte de las reglas del contrato abierto (si lo hay) y pide confirmar su cierre antes de enviar
+ * (D-07, D-09).
+ */
 function NuevoContrato({
   cuentaId,
   opciones,
-  hayAbierto,
+  abierto,
   alCerrar,
   alGuardado,
 }: {
   cuentaId: string;
   opciones: Opciones;
-  hayAbierto: boolean;
+  abierto: Contrato | undefined;
   alCerrar: () => void;
   alGuardado: () => void;
 }) {
@@ -58,12 +61,13 @@ function NuevoContrato({
     <>
       <FormularioContrato
         opciones={opciones}
+        plantilla={abierto}
         titulo="Nuevo contrato"
         textoGuardar="Guardar contrato"
         ocupado={crear.isPending}
         error={crear.error}
         alCerrar={alCerrar}
-        alEnviar={(entrada) => (hayAbierto ? setPendiente(entrada) : enviar(entrada))}
+        alEnviar={(entrada) => (abierto ? setPendiente(entrada) : enviar(entrada))}
       />
       {pendiente ? (
         <DialogoConfirmacion
@@ -184,7 +188,7 @@ export default function ContratosCuenta({ cuentaId }: { cuentaId: string }) {
             <NuevoContrato
               cuentaId={cuentaId}
               opciones={opciones.data}
-              hayAbierto={contratos.some((c) => c.vigente_hasta === null)}
+              abierto={contratos.find((c) => c.vigente_hasta === null)}
               alCerrar={() => setCreando(false)}
               alGuardado={() => {
                 setCreando(false);

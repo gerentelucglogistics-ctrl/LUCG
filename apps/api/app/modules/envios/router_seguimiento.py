@@ -1,6 +1,6 @@
 """API de seguimiento: resumen, pendientes y vencimientos con multa (R24; D-01, D-15, D-16 de 1.3).
 
-La lógica vive en `seguimiento.py`; el router solo valida los parámetros, toma `ahora = datetime.now(UTC)` y
+La lógica vive en `seguimiento.py`; el router solo valida los parámetros, toma `ahora = hora_actual()` y
 lo inyecta al servicio (D-01: el cálculo nunca lee la hora en SQL). Prefijo propio `/seguimiento` y no
 `/envios/...`, que tomaría «pendientes» como `{envio_id}` (Pitfall 8 de 1.1). Síncrono, como
 `envios/router.py`.
@@ -26,6 +26,12 @@ from app.modules.envios.esquemas_seguimiento import (
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.vencimientos import Rango
 
+
+def hora_actual() -> datetime:
+    """Único punto que lee el reloj; los servicios reciben la hora inyectada (las pruebas la fijan)."""
+    return datetime.now(UTC)
+
+
 # Una sola instancia: FastAPI la resuelve una vez por petición.
 _puede_ver = requiere_permiso("seguimiento.ver")
 
@@ -41,7 +47,7 @@ def resumen(
 ) -> ResumenOut:
     """Conteos de pendientes por rango, vencidos, tarde, sin plazo y la multa total estimada."""
     return seguimiento.resumen(
-        s, cuenta_id, ahora=datetime.now(UTC), fecha_desde=fecha_desde, fecha_hasta=fecha_hasta
+        s, cuenta_id, ahora=hora_actual(), fecha_desde=fecha_desde, fecha_hasta=fecha_hasta
     )
 
 
@@ -58,7 +64,7 @@ def pendientes(
     return seguimiento.pendientes(
         s,
         cuenta_id,
-        ahora=datetime.now(UTC),
+        ahora=hora_actual(),
         rango=rango,
         vencido=vencido,
         posicion=posicion,
@@ -77,7 +83,7 @@ def vencimientos_xlsx(
     fecha_hasta: date | None = None,
 ) -> Response:
     """Todos los vencimientos filtrados con la multa, en .xlsx (horas de Bogotá); 422 si superan el tope."""
-    ahora = datetime.now(UTC)
+    ahora = hora_actual()
     filas, multa = seguimiento.filas_vencimientos(
         s,
         cuenta_id,
@@ -111,7 +117,7 @@ def vencimientos(
     return seguimiento.vencimientos(
         s,
         cuenta_id,
-        ahora=datetime.now(UTC),
+        ahora=hora_actual(),
         tipo=tipo,
         fecha_desde=fecha_desde,
         fecha_hasta=fecha_hasta,

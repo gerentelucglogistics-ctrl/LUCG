@@ -40,6 +40,7 @@ const OPCIONES = {
   tipos_multa: ["FIJO_POR_ENVIO"],
   plantillas_formato: ["LUCG_ESTANDAR"],
   modalidades: ["SERVICIO_PROPIO", "SUBCONTRATISTA"],
+  umbrales_calidad: {},
 };
 const base = { cuenta_id: "c1", reglas: REGLAS, formato_reporte: { plantilla: "LUCG_ESTANDAR" }, modalidad_legal: "SERVICIO_PROPIO", operador_responsable: null };
 const CERRADO = { ...base, id: "k1", vigente_desde: "2026-01-01", vigente_hasta: "2026-06-30", estado: "CERRADO" };
@@ -132,6 +133,31 @@ describe("Contratos de la cuenta", () => {
     expect(opciones.body.vigente_desde).toBe("2027-01-15");
     expect(opciones.params.header["Idempotency-Key"]).toMatch(/[0-9a-f-]{36}/);
     expect(await screen.findByText("Contrato programado.")).toBeInTheDocument();
+  });
+
+  it("un contrato nuevo parte de las reglas del abierto y solo cambia lo que se toca (D-07)", async () => {
+    const PROPIAS = { ...REGLAS, intentos_max: 5, plazo_dias: 2, semaforo_amarillo_horas: 12 };
+    const SUB = { razon_social: "Operador S.A.S.", nit: "900123456" };
+    responder([{ ...VIGENTE, reglas: PROPIAS, modalidad_legal: "SUBCONTRATISTA", operador_responsable: SUB }]);
+    POST.mockResolvedValue({ data: PROGRAMADO });
+    renderConConsulta(<ContratosCuenta cuentaId="c1" />);
+    await screen.findAllByText("Vigente");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Nuevo contrato" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo contrato" }));
+    expect(screen.getByLabelText("Vigente desde")).toHaveValue("");
+    expect(screen.getByLabelText("Intentos máximos")).toHaveValue(5);
+    const plazo = screen.getByLabelText("Plazo en días");
+    expect(plazo).toHaveValue(2);
+    await userEvent.clear(plazo);
+    await userEvent.type(plazo, "3");
+    await userEvent.type(screen.getByLabelText("Vigente desde"), "2027-01-15");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar contrato" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Programar contrato" }));
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(1));
+    const { body } = (POST.mock.calls[0] as [string, { body: Record<string, unknown> }])[1];
+    expect(body.reglas).toEqual({ ...PROPIAS, plazo_dias: 3 });
+    expect(body.modalidad_legal).toBe("SUBCONTRATISTA");
+    expect(body.operador_responsable).toEqual(SUB);
   });
 
   it("el primer contrato de una cuenta sin contrato se envía sin diálogo de cierre", async () => {

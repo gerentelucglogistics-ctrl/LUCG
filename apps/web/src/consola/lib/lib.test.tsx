@@ -13,7 +13,6 @@ import {
   textoRol,
   textoTipoCuenta,
   textoTipoDocumento,
-  textoVinculacion,
 } from "./etiquetas";
 import { fechaHora, pesos, textoMulta } from "./formato";
 import { useCuenta } from "./useCuenta";
@@ -83,12 +82,11 @@ describe("etiquetas de administración", () => {
     expect(textoTipoCuenta("ALIADO")).toBe("Aliado");
     expect(textoEstadoCuenta("INACTIVA")).toBe("Inactiva");
     expect(textoRol("administrador")).toBe("Administrador de cuenta");
-    expect(textoVinculacion("NOMINA")).toBe("Nómina");
     expect(textoEstadoContrato("PROGRAMADO")).toBe("Programado");
     expect(textoModalidad("SERVICIO_PROPIO")).toBe("Servicio propio");
     expect(textoTipoDocumento("CC")).toBe("Cédula de ciudadanía");
     expect(textoEstadoDocumento("POR_VENCER")).toBe("Por vencer");
-    for (const f of [textoTipoCuenta, textoEstadoCuenta, textoRol, textoVinculacion, textoEstadoContrato, textoModalidad, textoTipoDocumento, textoEstadoDocumento]) {
+    for (const f of [textoTipoCuenta, textoEstadoCuenta, textoRol, textoEstadoContrato, textoModalidad, textoTipoDocumento, textoEstadoDocumento]) {
       expect(f("CODIGO_NUEVO")).toBe("CODIGO_NUEVO");
     }
   });

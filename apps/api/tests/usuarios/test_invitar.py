@@ -223,6 +223,57 @@ def test_invitar_correo_no_enviado_502_y_no_queda_fila(
     assert sesion_lucg.execute(text("select count(*) from app.usuarios")).scalar_one() == antes
 
 
+def test_reintento_tras_correo_no_enviado_con_clave_nueva_reenvia(
+    llamar: Llamar, sesion_lucg: Session, usuario_auth: AuthUsuario, gotrue_falso: GoTrueFalso
+) -> None:
+    """Reinvitar: `/recover` falla DESPUÉS del commit (502). La consola rota la clave (DialogoInvitar):
+    el reintento con clave nueva vuelve a mandar el correo, sin 409 ni fila duplicada. Con la misma clave
+    se repetiría la respuesta guardada sin reenviar; por eso la consola la rota."""
+    usuario, correo = usuario_auth()
+    crear_usuario(sesion_lucg, ["bodega"], usuario_id=usuario)
+    cuerpo = {"nombre": "Reintento", "correo": correo, "roles": ["bodega"]}
+
+    gotrue_falso.forzar = "servidor"
+    r = llamar("POST", "", cuerpo, clave="clave-reintento-1")
+    assert r.status_code == 502
+    assert r.json()["title"] == "CORREO_NO_ENVIADO"
+
+    gotrue_falso.forzar = None
+    misma = llamar("POST", "", cuerpo, clave="clave-reintento-1")
+    assert misma.status_code == 201
+    assert len(gotrue_falso.de("recover")) == 1  # solo el intento fallido: la misma clave no reenvía
+
+    nueva = llamar("POST", "", cuerpo, clave="clave-reintento-2")
+    assert nueva.status_code == 201, nueva.text
+    assert nueva.json()["id"] == str(usuario)
+    assert len(gotrue_falso.de("recover")) == 2
+    assert gotrue_falso.de("invite") == []
+    n = sesion_lucg.execute(text("select count(*) from app.usuarios where id = :i"), {"i": str(usuario)})
+    assert n.scalar_one() == 1
+
+
+def test_reintento_tras_invitacion_fallida_con_clave_nueva_invita(
+    llamar: Llamar, sesion_lucg: Session, gotrue_falso: GoTrueFalso
+) -> None:
+    """Primera invitación: `/invite` falla antes del commit, nada queda (ni fila ni clave guardada) y el
+    reintento con clave nueva invita de verdad."""
+    cuenta = crear_cuenta(sesion_lucg)
+    cuerpo = {"nombre": "Primer Admin", "correo": correo_nuevo(), "roles": ["administrador"]}
+    gotrue_falso.forzar = "servidor"
+    assert (
+        llamar(
+            "POST", "", cuerpo, clave="clave-primera-1", base=f"/api/v1/cuentas/{cuenta}/usuarios"
+        ).status_code
+        == 502
+    )
+
+    gotrue_falso.forzar = None
+    r = llamar("POST", "", cuerpo, clave="clave-primera-2", base=f"/api/v1/cuentas/{cuenta}/usuarios")
+    assert r.status_code == 201, r.text
+    assert len(gotrue_falso.de("invite")) == 2
+    assert _fila(sesion_lucg, r.json()["id"]) == ("cuenta", "ACTIVO", ["administrador"], str(cuenta))
+
+
 def test_invitar_sin_url_clave_503(llamar: Llamar, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.core.config import get_settings
 

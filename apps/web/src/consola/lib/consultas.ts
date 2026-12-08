@@ -18,6 +18,8 @@ export const claves = {
   pendientes: (cuenta: string, filtros: object) => ["pendientes", cuenta, filtros] as const,
   vencimientos: (cuenta: string, tipo: string, posicion: number) => ["vencimientos", cuenta, tipo, posicion] as const,
   municipios: ["municipios"] as const,
+  vinculaciones: ["catalogos", "vinculaciones"] as const,
+  documentosRepartidor: ["catalogos", "documentos-repartidor"] as const,
   importaciones: ["importaciones"] as const,
   importacionesPagina: (cuenta: string, filtros: object) => ["importaciones", cuenta, filtros] as const,
   importacion: (id: string, resultado: string) => ["importacion", id, resultado] as const,
@@ -143,6 +145,24 @@ export function useNombreMunicipio() {
   const municipios = useMunicipios();
   const nombres = new Map((municipios.data ?? []).map((m) => [m.codigo, m.nombre]));
   return (codigo: string | null) => (codigo === null ? "—" : (nombres.get(codigo) ?? codigo));
+}
+
+/** Catálogo de vinculaciones del repartidor (D-21, regla 8): códigos estables y descripciones de la base. */
+export function useVinculaciones() {
+  return useQuery({
+    queryKey: claves.vinculaciones,
+    staleTime: 5 * 60_000,
+    queryFn: async () => datos(await api.GET("/api/v1/catalogos/vinculaciones")),
+  });
+}
+
+/** Catálogo de documentos del repartidor (D-21): `vence` dice si se pide fecha de vencimiento. */
+export function useDocumentosRepartidor() {
+  return useQuery({
+    queryKey: claves.documentosRepartidor,
+    staleTime: 5 * 60_000,
+    queryFn: async () => datos(await api.GET("/api/v1/catalogos/documentos-repartidor")),
+  });
 }
 
 /** Descarga de los vencimientos filtrados en .xlsx (la API responde 422 sobre 50 000 filas). */

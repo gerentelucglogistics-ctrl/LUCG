@@ -216,13 +216,17 @@ function Casillas({
 
 function ControlesCalidad({
   controles,
+  sistema,
   alCambiar,
   error,
 }: {
   controles: Controles;
+  /** Umbrales del sistema (`opciones.umbrales_calidad`): lo que rige donde el contrato no fija el suyo. */
+  sistema: Dato;
   alCambiar: (controles: Controles) => void;
   error?: string;
 }) {
+  const delSistema = (control: string, clave: string) => dato(sistema[control])[clave];
   const poner = (control: string, clave: string, valor: boolean | string) => {
     const propios = { ...controles[control], [clave]: valor };
     if (valor === "") delete propios[clave];
@@ -236,7 +240,7 @@ function ControlesCalidad({
         <div key={control} className="flex flex-col gap-2 border-l-4 border-line pl-3">
           <Casilla
             etiqueta={textoControl(control)}
-            marcada={controles[control]?.activo !== false}
+            marcada={(controles[control]?.activo ?? delSistema(control, "activo")) !== false}
             alCambiar={(activo) => poner(control, "activo", activo)}
           />
           {(UMBRALES[control] ?? []).map((u) => (
@@ -245,7 +249,7 @@ function ControlesCalidad({
               etiqueta={`${textoControl(control)}: ${u.etiqueta}`}
               type={u.numero ? "number" : "text"}
               inputMode={u.numero ? "decimal" : undefined}
-              placeholder="Por defecto"
+              placeholder={"Por defecto: " + texto(delSistema(control, u.clave))}
               value={texto(controles[control]?.[u.clave])}
               onChange={(e) => poner(control, u.clave, e.target.value)}
             />
@@ -260,11 +264,14 @@ function ControlesCalidad({
  * Reglas de un contrato (D-10, R02). Todo se arma desde las opciones de la API (`useOpcionesContrato`): valores por
  * defecto, receptores, estados facturables, tipos de multa, plantillas y modalidades. Sin rangos ni reglas aquí
  * (regla 5): la API valida y sus errores por campo (`reglas.intentos_max`) se muestran junto al campo.
- * `inicial` es el contrato que se edita; sin él se parte de `opciones.defecto`.
+ * `inicial` es el contrato que se edita. `plantilla` es el contrato abierto de la cuenta: un contrato nuevo parte de sus
+ * reglas, formato y modalidad (cambiar una regla = contrato nuevo, D-07) y solo la fecha queda vacía. Sin ninguno de
+ * los dos se parte de `opciones.defecto`.
  */
 export function FormularioContrato({
   opciones,
   inicial,
+  plantilla,
   titulo,
   textoGuardar,
   ocupado,
@@ -274,6 +281,7 @@ export function FormularioContrato({
 }: {
   opciones: Opciones;
   inicial?: Contrato;
+  plantilla?: Contrato;
   titulo: string;
   textoGuardar: string;
   ocupado: boolean;
@@ -283,13 +291,14 @@ export function FormularioContrato({
   alEnviar: (entrada: ContratoEntrada, cambios: ContratoCambios) => void;
 }) {
   const [estadoInicial] = useState<Estado>(() => {
-    const operador = dato(inicial?.operador_responsable);
+    const origen = inicial ?? plantilla;
+    const operador = dato(origen?.operador_responsable);
     return estadoDe(
-      inicial ? inicial.reglas : opciones.defecto,
-      inicial ? inicial.formato_reporte : { plantilla: opciones.plantillas_formato[0] },
+      origen ? origen.reglas : opciones.defecto,
+      origen ? origen.formato_reporte : { plantilla: opciones.plantillas_formato[0] },
       inicial?.vigente_desde ?? "",
       {
-        modalidad: inicial?.modalidad_legal ?? "",
+        modalidad: origen?.modalidad_legal ?? "",
         razonSocial: texto(operador.razon_social),
         nit: texto(operador.nit),
       },
@@ -436,6 +445,7 @@ export function FormularioContrato({
           {calidadAbierta ? (
             <ControlesCalidad
               controles={e.controles}
+              sistema={dato(opciones.umbrales_calidad)}
               alCambiar={(controles) => poner({ controles })}
               error={err("controles_calidad") ?? campos.reglas}
             />

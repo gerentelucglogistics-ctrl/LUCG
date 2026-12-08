@@ -508,6 +508,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalogos/vinculaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vinculaciones
+         * @description Vinculaciones del repartidor, activas e inactivas (para nombrar las históricas), por código.
+         */
+        get: operations["vinculaciones_api_v1_catalogos_vinculaciones_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogos/documentos-repartidor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Documentos Repartidor
+         * @description Documentos que se llevan por repartidor (licencia, contrato, PILA, ARL), ordenados por código.
+         */
+        get: operations["documentos_repartidor_api_v1_catalogos_documentos_repartidor_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/importaciones/imile": {
         parameters: {
             query?: never;
@@ -2252,6 +2292,10 @@ export interface components {
             plantillas_formato: string[];
             /** Modalidades */
             modalidades: string[];
+            /** Umbrales Calidad */
+            umbrales_calidad: {
+                [key: string]: unknown;
+            };
         };
         /**
          * OperadorResponsable
@@ -2962,6 +3006,17 @@ export interface components {
          * @enum {string}
          */
         TipoCustodia: "ALIADO" | "VEHICULO_TRONCAL" | "BODEGA" | "REPARTIDOR" | "DESTINATARIO" | "REMITENTE" | "TRANSPORTADOR_TERCERO" | "NINGUNA";
+        /** TipoDocumentoRepartidorOut */
+        TipoDocumentoRepartidorOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Vence */
+            vence: boolean;
+            /** Activo */
+            activo: boolean;
+        };
         /**
          * TipoEvento
          * @description Espejo de app.tipo_evento (mismo orden). No se inventan tipos de evento.
@@ -3091,6 +3146,15 @@ export interface components {
             puede_cerrar: boolean;
             /** Items */
             items: components["schemas"]["ItemVerificacionOut"][];
+        };
+        /** VinculacionOut */
+        VinculacionOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Activo */
+            activo: boolean;
         };
         /** YoOut */
         YoOut: {
@@ -4158,6 +4222,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MunicipioOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vinculaciones_api_v1_catalogos_vinculaciones_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VinculacionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    documentos_repartidor_api_v1_catalogos_documentos_repartidor_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TipoDocumentoRepartidorOut"][];
                 };
             };
             /** @description Validation Error */

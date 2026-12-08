@@ -19,7 +19,7 @@ from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy.orm import Session
 
-from app.modules.envios import exportacion
+from app.modules.envios import exportacion, router_seguimiento
 from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut, VencimientoOut
 from app.modules.envios.plazos import BOGOTA
 from tests.conectores.imile.conftest import FIXTURES, hacer_libro, importar_bytes
@@ -288,7 +288,12 @@ def test_xlsx_horas_bogota_sin_zona(
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
     cuenta_dos: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Misma hora en las dos peticiones: el retraso de los pendientes vencidos crece con el reloj (redondeado a
+    # 0,01 h = 36 s) y, sin fijarla, la lista y el .xlsx podían caer a lados distintos de ese redondeo.
+    ahora = datetime.now(UTC)
+    monkeypatch.setattr(router_seguimiento, "hora_actual", lambda: ahora)
     h = cabeceras_lectura()
     json = _get(api_lectura, "/vencimientos", cuenta_dos, h, limite=500).json()
     por_guia = {v["guia_lucg"]: v for v in json["items"]}
