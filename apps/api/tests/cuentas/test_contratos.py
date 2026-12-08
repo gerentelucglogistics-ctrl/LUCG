@@ -310,10 +310,33 @@ def test_cuenta_inexistente_404(ctx: Ctx) -> None:
 
 
 def test_cuenta_sin_contrato_abierto_exige_continuidad(ctx: Ctx) -> None:
-    crear_contrato(ctx.s, ctx.cuenta, vigente_desde=dia(-30), vigente_hasta=dia(-10))
-    r = ctx.post(dia(1))
-    assert r.status_code == 409
-    assert r.json()["title"] == "CONTRATO_CON_HUECO"
+    # El último contrato (cerrado, sin siguiente) todavía cubre hoy: el nuevo empieza justo después.
+    crear_contrato(ctx.s, ctx.cuenta, vigente_desde=dia(-30), vigente_hasta=dia(5))
+    for desde in (dia(0), dia(1), dia(7)):
+        r = ctx.post(desde)
+        assert r.status_code in (409, 422), r.text
+        assert r.json()["title"] in ("CONTRATO_CON_HUECO", "CONTRATO_RETROACTIVO")
+    assert ctx.post(dia(6)).status_code == 201
+    ctx.cadena_continua()
+
+
+@pytest.mark.parametrize("cierre", [-10, -1])
+@pytest.mark.parametrize("desde", [0, 3])
+def test_cuenta_con_ultimo_contrato_cerrado_en_el_pasado_se_reanuda(ctx: Ctx, cierre: int, desde: int) -> None:
+    """WR-02: un contrato heredado cerrado en el pasado sin siguiente no deja la cuenta bloqueada para siempre."""
+    crear_contrato(ctx.s, ctx.cuenta, vigente_desde=dia(-30), vigente_hasta=dia(cierre))
+    assert ctx.post(dia(-1)).json()["title"] == "CONTRATO_RETROACTIVO"
+    r = ctx.post(dia(desde))
+    assert r.status_code == 201, r.text
+    # El hueco queda entero antes de la creación del nuevo: el trigger diferido lo admite.
+    ctx.s.execute(text("set constraints all immediate"))
+    ctx.s.execute(text("set constraints all deferred"))
+    # El reanudado se mueve sin re-cerrar el anterior (inmutable, ya terminó).
+    if desde > 0:
+        r = ctx.patch(r.json()["id"], {"vigente_desde": dia(0).isoformat()})
+        assert r.status_code == 200, r.text
+        anterior = [c for c in ctx.lista() if c["vigente_desde"] == dia(-30).isoformat()]
+        assert anterior[0]["vigente_hasta"] == dia(cierre).isoformat()
 
 
 def test_no_hay_ruta_para_borrar(ctx: Ctx) -> None:

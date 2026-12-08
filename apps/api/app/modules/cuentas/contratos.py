@@ -8,6 +8,10 @@ Los traslapes que cerrarían un contrato antes de su propio inicio (check `contr
 mapeado) se detectan aquí, antes de escribir, y salen como 409 `CONTRATO_TRASLAPADO` (T-2.1-95). La exclusión
 gist de 0012 es la segunda defensa. La auditoría no guarda el operador responsable: solo
 `operador_responsable_presente`.
+
+Reanudación (WR-02, ADR-021): si el último contrato de la cuenta ya terminó antes de hoy (dato heredado cerrado sin
+siguiente), la cuenta no tiene contrato hoy y la continuidad es imposible sin retroactividad; el nuevo empieza desde
+hoy y el hueco, todo en el pasado, lo admite `t_contratos_sin_huecos`.
 """
 
 import json
@@ -212,7 +216,8 @@ def crear_contrato(
 
     El primero de la cuenta puede empezar hoy; los siguientes, desde mañana. Si el contrato abierto está
     programado y empieza el mismo día o después, es 409 (cerrarlo en D - 1 violaría su vigencia): se edita con
-    PATCH.
+    PATCH. Sin contrato abierto, el nuevo empieza el día siguiente al último cierre; si ese cierre ya pasó
+    (reanudación), empieza desde hoy.
     """
     _bloquear_cuenta(s, cuenta_id)
     _validar_receptores(s, datos.reglas)
@@ -221,12 +226,14 @@ def crear_contrato(
 
     existentes = _contratos_de(s, cuenta_id)
     desde = datos.vigente_desde
-    if desde < hoy or (existentes and desde <= hoy):
-        raise ContratoRetroactivo()
     abierto = next((f for f in existentes if f["vigente_hasta"] is None), None)
+    # Hay contrato hoy o después (abierto, o el último cerrado en hoy o más tarde): el nuevo empieza desde mañana.
+    cubre_hoy = bool(existentes) and (abierto is not None or existentes[0]["vigente_hasta"] >= hoy)
+    if desde < hoy or (cubre_hoy and desde <= hoy):
+        raise ContratoRetroactivo()
     if abierto is not None and abierto["vigente_desde"] >= desde:
         raise ContratoTraslapado()
-    if abierto is None and existentes and desde != existentes[0]["vigente_hasta"] + _UN_DIA:
+    if abierto is None and cubre_hoy and desde != existentes[0]["vigente_hasta"] + _UN_DIA:
         raise ContratoConHueco()
 
     if abierto is not None:
@@ -273,8 +280,13 @@ def crear_contrato(
 def _validar_nuevo_inicio(
     existentes: Sequence[RowMapping], actual: RowMapping, nuevo: date, *, hoy: date
 ) -> RowMapping | None:
-    """Reglas de fecha de mover un contrato futuro; devuelve el anterior de la cadena (si hay)."""
+    """Reglas de fecha de mover un contrato futuro; devuelve el anterior de la cadena que hay que re-cerrar.
+
+    Un anterior que terminó antes de hoy (reanudación) no se re-cierra ni impide empezar hoy.
+    """
     anterior = next((f for f in existentes if f["vigente_desde"] < actual["vigente_desde"]), None)
+    if anterior is not None and anterior["vigente_hasta"] is not None and anterior["vigente_hasta"] < hoy:
+        anterior = None
     if nuevo < hoy or (anterior is not None and nuevo <= hoy):
         raise ContratoRetroactivo()
     if anterior is not None and anterior["vigente_desde"] >= nuevo:

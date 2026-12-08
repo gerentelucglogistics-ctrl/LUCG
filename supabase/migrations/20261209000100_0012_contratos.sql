@@ -122,6 +122,9 @@ create trigger t_contratos_inmutables before insert or update or delete on app.c
   for each row execute function app.contratos_inmutables();
 
 -- 5. Sin huecos: cadena continua y a lo sumo un contrato abierto, validada al cerrar la transacción ---------------
+-- Única excepción (reanudación, ADR-021): un contrato heredado cerrado sin siguiente deja la cuenta sin contrato;
+-- el siguiente se admite con hueco si el anterior ya había terminado el día en que se creó el nuevo y el nuevo no
+-- empieza antes de ese día (el hueco queda entero antes de su creación, nada retroactivo).
 -- security definer: la revisión debe ver todos los contratos de la cuenta, no solo los que deja ver la RLS del llamador.
 create or replace function app.contratos_sin_huecos() returns trigger language plpgsql
   security definer set search_path = '' as $$
@@ -133,10 +136,16 @@ begin
     select distinct c from unnest(array[new.cuenta_id, case when tg_op = 'UPDATE' then old.cuenta_id end]) c where c is not null
   loop
     select count(*) into malos from (
-      select vigente_hasta, lead(vigente_desde) over (order by vigente_desde) as siguiente
+      select vigente_hasta,
+             lead(vigente_desde) over w as siguiente,
+             lead((creado_en at time zone 'America/Bogota')::date) over w as creado_siguiente
         from app.contratos where cuenta_id = cuenta
+      window w as (order by vigente_desde)
     ) t
-    where siguiente is not null and (vigente_hasta is null or siguiente <> vigente_hasta + 1);
+    where siguiente is not null
+      and (vigente_hasta is null
+           or (siguiente <> vigente_hasta + 1
+               and not (vigente_hasta < creado_siguiente and siguiente >= creado_siguiente)));
     if malos > 0 then
       raise exception 'app.contratos: la cadena de contratos de la cuenta tiene huecos o más de un contrato abierto'
         using errcode = '23514';

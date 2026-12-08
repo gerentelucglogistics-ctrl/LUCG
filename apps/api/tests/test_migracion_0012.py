@@ -265,6 +265,28 @@ def test_la_puerta_de_historia_no_aparece_en_la_api() -> None:
     assert usos == []
 
 
+# --- reanudación tras un contrato cerrado sin siguiente (WR-02) -------------------------------------
+
+
+def test_hueco_de_reanudacion_pasa(conexion: Connection) -> None:
+    """Último contrato cerrado antes de hoy sin siguiente: el nuevo desde hoy o después deja un hueco pasado."""
+    hoy = _hoy(conexion)
+    cuenta = _cuenta(conexion)
+    with conexion.begin_nested():
+        _contrato(conexion, cuenta, hoy - timedelta(days=30), hoy - timedelta(days=10))
+        _contrato(conexion, cuenta, hoy + timedelta(days=2), historia=False)
+        _huecos_inmediato(conexion)
+
+
+def test_hueco_con_el_anterior_aun_vigente_falla(conexion: Connection) -> None:
+    hoy = _hoy(conexion)
+    cuenta = _cuenta(conexion)
+    with pytest.raises(DBAPIError, match="huecos"), conexion.begin_nested():
+        _contrato(conexion, cuenta, hoy - timedelta(days=30), hoy + timedelta(days=3))
+        _contrato(conexion, cuenta, hoy + timedelta(days=6), historia=False)
+        _huecos_inmediato(conexion)
+
+
 # --- re-cierre del contrato vigente cuando su siguiente es programado ------------------------------
 
 

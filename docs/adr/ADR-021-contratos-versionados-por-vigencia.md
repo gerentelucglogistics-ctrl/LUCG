@@ -21,7 +21,15 @@
 4. **Nada retroactivo** (A5, pregunta abierta 2 de RESEARCH, adoptada). El primer contrato de una cuenta empieza hoy en
    Bogotá; un contrato nuevo sobre una cuenta que ya tiene contrato empieza como pronto mañana (422
    `CONTRATO_RETROACTIVO`). Los envíos que ya llegaron hoy tomaron el contrato anterior y las lecturas «al día»
-   (cierre, multa al corte) no deben ver el nuevo.
+   (cierre, multa al corte) no deben ver el nuevo. La base lo exige también (revisión de 2.1, WR-03):
+   `t_contratos_inmutables` rechaza en INSERT un contrato que no es el primero de su cuenta y empieza antes de hoy, y
+   en UPDATE llevar un contrato futuro al pasado o cambiarle cuenta, id o `creado_en`. Solo las fábricas de pruebas
+   escriben historia pasada, con `set_config('app.contratos_historia', 'on', true)`; una prueba impide usarlo en la API.
+   **Reanudación** (WR-02): si el último contrato de una cuenta ya terminó antes de hoy sin siguiente (dato heredado;
+   la API nunca cierra un contrato sin crear el siguiente), la cuenta no tiene contrato hoy y la continuidad exigiría
+   un contrato retroactivo. El nuevo empieza desde hoy (o después) y `t_contratos_sin_huecos` admite ese único hueco:
+   el anterior terminó antes del día en que se creó el nuevo (`creado_en` en Bogotá) y el nuevo no empieza antes de
+   ese día, así que el hueco queda entero en el pasado. Cualquier otro hueco sigue prohibido (D-08).
 5. **Contrato de la fecha de llegada** (D-09, pregunta 7). Un envío usa el contrato vigente en su fecha de llegada
    (Bogotá); si no hay contrato en esa fecha (llegada anterior al primer contrato) usa el vigente hoy, que es el
    comportamiento actual. Tiene prueba.
