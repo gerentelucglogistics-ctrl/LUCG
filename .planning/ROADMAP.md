@@ -26,7 +26,7 @@ Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calcula
 
 ## H2 Núcleo operativo (sem 7–10) — R01–R03, R30–R33
 
-- [ ] 2.1 Cuentas, contratos y reglas; usuarios y roles; RLS completa
+- [x] 2.1 Cuentas, contratos y reglas; usuarios y roles; RLS completa (cerrada en dev el 2026-12-08; evidencia en `.planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md`)
 - [ ] 2.2 Máquina de estados completa y custodia; pruebas de toda transición
 - [ ] 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
 - [ ] 2.4 Captura rápida, etiqueta LUCG e impresión
@@ -459,15 +459,16 @@ Plans:
 **Hito**: H2 Núcleo operativo
 **Goal**: LUCG administra desde la consola las cuentas (cuatro tipos), sus contratos versionados por vigencia con reglas validadas y sus usuarios con roles por permisos; cada usuario externo solo ve su cuenta (RLS completa probada)
 **Depends on**: Phase 1.5
-**Requirements**: R01, R02, R03 (R30–R32 son de 2.3–2.5; R33, viaje troncal, sin fase aún)
+**Requirements**: R01, R02, R03 (R30 es de 2.3 y 2.4, R31 de 2.3 y R32 de 2.5; R33, viaje troncal, sin fase aún: se decide en discuss de 2.3)
 **Success Criteria** (what must be TRUE):
 
   1. Roles, organización y estado salen de `app.usuarios` en cada petición; una baja se nota en la siguiente petición (D-01, D-15).
   2. Contratos sin traslape ni huecos, inmutables una vez vigentes; la `fecha_limite` usa el contrato de la fecha de llegada (D-07, D-08, D-09).
-  3. Toda tabla de `app` con `cuenta_id` tiene RLS, y la matriz de dos cuentas pasa en CI y en dev (D-19, D-20).
-  4. Compuerta D-22 en dev: cuenta DIRECTO con contrato, contrato futuro de IMILE, invitación de un coordinador y de un administrador de cuenta, y baja con rechazo en la siguiente petición.
+  3. Toda tabla de `app` tiene RLS y políticas (excepciones justificadas en la prueba), toda tabla futura queda obligada por `test_rls_completa.py`, y la matriz de dos cuentas pasa en CI y en dev (D-19, D-20).
+  4. Compuerta D-22 en dev: cuenta DIRECTO con contrato, contrato futuro de IMILE, invitación de un coordinador y de un administrador de cuenta, y baja con rechazo en la siguiente petición; matriz RLS en verde; evidencia con Playwright y API en `verificacion.md`.
+  5. R01, R02 y R03 pasan a Complete con referencia a `verificacion.md`.
 
-**Plans**: 23 plans
+**Plans**: 23/23 plans complete en 15 olas (cerrada en dev el 2026-12-08; evidencia en `.planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md`; ciclo 2, promoción y gsd-verifier los corre la sesión principal)
 
 Plans:
 
@@ -492,8 +493,8 @@ Plans:
 - [x] 02.1-15-PLAN.md — consola: usuarios internos y de cuenta (W11)
 - [x] 02.1-18-PLAN.md — compuerta D-22 escrita y verificación local completa (W12)
 - [x] 02.1-19-PLAN.md — comprobaciones en dev y ciclo 1 con migraciones 0011-0013 (W13)
-- [ ] 02.1-20-PLAN.md — compuerta D-22 en dev (W14, con checkpoint)
-- [ ] 02.1-21-PLAN.md — verificación, requisitos, ciclo 2 y promoción (W15)
+- [x] 02.1-20-PLAN.md — compuerta D-22 en dev (W14, con checkpoint)
+- [x] 02.1-21-PLAN.md — verificación, requisitos, ciclo 2 y promoción (W15)
 
 ### Phase 2.2: Máquina de estados completa y custodia; pruebas de toda transición
 
