@@ -488,7 +488,7 @@ Plans:
 - [x] 02.1-17-PLAN.md — usuarios e2e de dos cuentas y rls-externos en dev (W8)
 - [x] 02.1-22-PLAN.md — consola: Cuentas y ficha de cuenta (W9)
 - [x] 02.1-16-PLAN.md — consola: repartidores con vinculación y documentos (W9)
-- [ ] 02.1-14-PLAN.md — consola: contratos de la cuenta (W10)
+- [x] 02.1-14-PLAN.md — consola: contratos de la cuenta (W10)
 - [ ] 02.1-15-PLAN.md — consola: usuarios internos y de cuenta (W11)
 - [ ] 02.1-18-PLAN.md — compuerta D-22 escrita y verificación local completa (W12)
 - [ ] 02.1-19-PLAN.md — comprobaciones en dev y ciclo 1 con migraciones 0011-0013 (W13)
