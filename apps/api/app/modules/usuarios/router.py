@@ -1,8 +1,9 @@
 """API de usuarios para la consola (fase 2.1; D-13, D-15, D-16, D-17).
 
-`/usuarios` gestiona a los internos de LUCG y `/cuentas/{cuenta_id}/usuarios` a los de una cuenta (en este
-plan solo el personal de LUCG; el administrador de cuenta, D-14, se agrega en el plan 10). Las escrituras
-llevan `Idempotency-Key`. No hay ruta DELETE: un usuario se desactiva (nunca se borra).
+`/usuarios` gestiona a los internos de LUCG y `/cuentas/{cuenta_id}/usuarios` a los de una cuenta: el
+personal de LUCG en cualquier cuenta y el administrador de una cuenta externa solo en la suya, y solo
+operador y consulta (D-14; el servicio decide el ámbito y la RLS de 0011 es la segunda barrera).
+Las escrituras llevan `Idempotency-Key`. No hay ruta DELETE: un usuario se desactiva (nunca se borra).
 
 El baneo, el desbaneo y el correo de recuperación de Auth se hacen DESPUÉS del commit: la baja ya vale por
 D-01 (la API rechaza al usuario inactivo en su siguiente petición) y un fallo de Auth no deshace lo guardado.
@@ -36,6 +37,14 @@ _puede_invitar = requiere_permiso("usuarios.invitar")
 _puede_desactivar = requiere_permiso("usuarios.desactivar")
 PrincipalInvitarDep = Annotated[Principal, Depends(_puede_invitar)]
 PrincipalDesactivarDep = Annotated[Principal, Depends(_puede_desactivar)]
+PrincipalVerDep = Annotated[Principal, Depends(_puede_ver)]
+# Rutas de cuenta: además del personal de LUCG las abre el administrador de la cuenta (D-14).
+_cuenta_ver = requiere_permiso("usuarios.ver", "cuenta_usuarios.gestionar")
+_cuenta_invitar = requiere_permiso("usuarios.invitar", "cuenta_usuarios.gestionar")
+_cuenta_desactivar = requiere_permiso("usuarios.desactivar", "cuenta_usuarios.gestionar")
+PrincipalCuentaVerDep = Annotated[Principal, Depends(_cuenta_ver)]
+PrincipalCuentaInvitarDep = Annotated[Principal, Depends(_cuenta_invitar)]
+PrincipalCuentaDesactivarDep = Annotated[Principal, Depends(_cuenta_desactivar)]
 
 
 def sesion_sin_transaccion() -> Iterator[Session]:
@@ -66,12 +75,12 @@ def _en_transaccion(
 # --- usuarios internos ----------------------------------------------------------------------------------
 
 
-@router.get("", response_model=list[UsuarioOut], dependencies=[Depends(_puede_ver)])
+@router.get("", response_model=list[UsuarioOut])
 def listar_internos(
-    s: SesionDep, estado: EstadoUsuario | None = None, rol: str | None = None
+    s: SesionDep, p: PrincipalVerDep, estado: EstadoUsuario | None = None, rol: str | None = None
 ) -> list[UsuarioOut]:
     """Usuarios internos de LUCG, con filtros por estado y rol."""
-    return servicio.listar(s, "lucg", None, estado=estado, rol=rol)
+    return servicio.listar(s, p, "lucg", None, estado=estado, rol=rol)
 
 
 @router.post("", response_model=UsuarioOut, status_code=201)
@@ -140,23 +149,31 @@ def reactivar_interno(
 # --- usuarios de una cuenta -----------------------------------------------------------------------------
 
 
-@router_cuenta.get("", response_model=list[UsuarioOut], dependencies=[Depends(_puede_ver)])
+@router_cuenta.get("", response_model=list[UsuarioOut])
 def listar_de_cuenta(
-    cuenta_id: uuid.UUID, s: SesionDep, estado: EstadoUsuario | None = None, rol: str | None = None
+    cuenta_id: uuid.UUID,
+    s: SesionDep,
+    p: PrincipalCuentaVerDep,
+    estado: EstadoUsuario | None = None,
+    rol: str | None = None,
 ) -> list[UsuarioOut]:
     """Usuarios de la cuenta, con filtros por estado y rol."""
-    return servicio.listar(s, "cuenta", cuenta_id, estado=estado, rol=rol)
+    return servicio.listar(s, p, "cuenta", cuenta_id, estado=estado, rol=rol)
 
 
 @router_cuenta.post("", response_model=UsuarioOut, status_code=201)
 def invitar_de_cuenta(
     cuenta_id: uuid.UUID,
     datos: InvitacionCuentaIn,
-    p: PrincipalInvitarDep,
+    p: PrincipalCuentaInvitarDep,
     s: SesionSinTransaccion,
     clave: ClaveIdempotencia,
 ) -> UsuarioOut:
-    """Invita a un usuario de la cuenta; el primer administrador de cada cuenta lo crea LUCG (D-14)."""
+    """Invita a un usuario de la cuenta.
+
+    El administrador de la cuenta solo invita operador y consulta en la suya; el primer administrador de
+    cada cuenta lo crea LUCG (D-14).
+    """
     return _en_transaccion(
         s, p, lambda t, post: servicio.invitar_de_cuenta(t, p, clave, cuenta_id, datos, post)
     )
@@ -167,7 +184,7 @@ def desactivar_de_cuenta(
     cuenta_id: uuid.UUID,
     usuario_id: uuid.UUID,
     datos: MotivoUsuarioIn,
-    p: PrincipalDesactivarDep,
+    p: PrincipalCuentaDesactivarDep,
     s: SesionSinTransaccion,
     clave: ClaveIdempotencia,
 ) -> UsuarioOut:
@@ -180,7 +197,7 @@ def reactivar_de_cuenta(
     cuenta_id: uuid.UUID,
     usuario_id: uuid.UUID,
     datos: MotivoUsuarioIn,
-    p: PrincipalDesactivarDep,
+    p: PrincipalCuentaDesactivarDep,
     s: SesionSinTransaccion,
     clave: ClaveIdempotencia,
 ) -> UsuarioOut:

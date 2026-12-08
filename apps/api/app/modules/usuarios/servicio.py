@@ -19,6 +19,7 @@ from typing import Any, Literal
 import sentry_sdk
 from fastapi import HTTPException, status
 from sqlalchemy import RowMapping, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import auth_admin
@@ -33,6 +34,7 @@ from app.modules.usuarios.errores import (
     FichaRepartidorRequerida,
     FichaSinRolRepartidor,
     RolFueraDeAmbito,
+    RolNoPermitido,
     UltimoSuperadministrador,
     UsuarioNoEncontrado,
     UsuarioNoInvitable,
@@ -52,6 +54,8 @@ OBJETO_USUARIO = "usuario"
 SUPERIORES = frozenset({"superadministrador", "coordinador"})
 SUPERADMINISTRADOR = "superadministrador"
 REPARTIDOR = "repartidor"
+#: Roles que el administrador de una cuenta externa puede dar y administrar (D-14; la RLS de 0011 lo repite).
+ROLES_DE_CUENTA_GESTIONABLES = frozenset({"operador", "consulta"})
 
 OrgTipo = Literal["lucg", "cuenta"]
 #: Acciones de Auth que corren tras el commit; el router las ejecuta en orden.
@@ -194,11 +198,66 @@ def _bloquear(
     return f
 
 
+def _es_de_cuenta(p: Principal) -> bool:
+    return p.org_tipo == "cuenta"
+
+
+def _exigir_cuenta_propia(p: Principal, cuenta_id: uuid.UUID | None) -> None:
+    """El administrador de una cuenta externa solo actúa sobre la suya (D-14, T-2.1-57)."""
+    if _es_de_cuenta(p) and (cuenta_id is None or str(cuenta_id) != p.org_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sin permiso")
+
+
+def _exigir_roles_gestionables(roles: set[str] | frozenset[str]) -> None:
+    """Roles de entrada del administrador externo: solo operador y consulta (T-2.1-56)."""
+    if not roles <= ROLES_DE_CUENTA_GESTIONABLES:
+        raise RolNoPermitido()
+
+
+def _exigir_gestionable(s: Session, usuario_id: uuid.UUID, cuenta_id: uuid.UUID | None) -> None:
+    """El usuario objetivo de un administrador externo: de su cuenta y solo operador o consulta.
+
+    Otra cuenta o un usuario interno es invisible para la RLS: 404 sin revelar su existencia (T-2.1-58). Un
+    administrador de la misma cuenta se ve, pero no se administra: 403.
+    """
+    f = s.execute(_POR_ID, {"id": usuario_id}).mappings().first()
+    if f is None or f["org_tipo"] != "cuenta" or f["cuenta_id"] != cuenta_id:
+        raise UsuarioNoEncontrado()
+    if not set(f["roles"]) <= ROLES_DE_CUENTA_GESTIONABLES:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sin permiso")
+
+
 def _ambito_idempotencia(p: Principal) -> str:
     return f"usuarios:{p.org_id or 'lucg'}"
 
 
 # --- invitar --------------------------------------------------------------------------------------------
+
+
+def _insertar_existente(
+    s: Session,
+    p: Principal,
+    usuario_id: uuid.UUID,
+    org_tipo: OrgTipo,
+    cuenta_id: uuid.UUID | None,
+    nombre: str,
+    roles: list[str],
+) -> None:
+    """Fila para alguien que ya existe en Auth y no tenía fila visible.
+
+    Con el administrador de una cuenta, la RLS le oculta las filas de otras organizaciones (y las de los
+    administradores): si ya había una, el insert choca con la llave primaria y se responde el 409 genérico de
+    D-06, sin revelar de quién es el correo.
+    """
+    datos = {"id": usuario_id, "org": org_tipo, "cuenta": cuenta_id, "nombre": nombre, "roles": roles}
+    if not _es_de_cuenta(p):
+        s.execute(_INSERTAR, datos)
+        return
+    try:
+        with s.begin_nested():
+            s.execute(_INSERTAR, datos)
+    except IntegrityError:
+        raise UsuarioNoInvitable() from None
 
 
 def _invitar(
@@ -213,6 +272,9 @@ def _invitar(
     repartidor_id: uuid.UUID | None,
     posteriores: Posteriores,
 ) -> dict[str, Any]:
+    _exigir_cuenta_propia(p, cuenta_id)
+    if _es_de_cuenta(p):
+        _exigir_roles_gestionables(set(roles))
     _validar_ambito(s, roles, org_tipo)
     _exigir_superior(p, set(roles))
     _exigir_cuenta(s, org_tipo, cuenta_id)
@@ -240,10 +302,7 @@ def _invitar(
     else:
         usuario_id = existente
         if fila is None:  # existe en Auth sin fila: no tenía acceso (D-01)
-            s.execute(
-                _INSERTAR,
-                {"id": usuario_id, "org": org_tipo, "cuenta": cuenta_id, "nombre": nombre, "roles": roles},
-            )
+            _insertar_existente(s, p, usuario_id, org_tipo, cuenta_id, nombre, roles)
         else:
             s.execute(_ACTUALIZAR_ROLES, {"id": usuario_id, "roles": roles, "estado": "ACTIVO"})
         # Una persona dada de baja y reinvitada vuelve a entrar: primero se quita el baneo y luego se le
@@ -381,6 +440,9 @@ def _cambiar_estado(
     motivo: str,
     posteriores: Posteriores,
 ) -> dict[str, Any]:
+    _exigir_cuenta_propia(p, cuenta_id)
+    if _es_de_cuenta(p):
+        _exigir_gestionable(s, usuario_id, cuenta_id)
     fila = _bloquear(s, usuario_id, org_tipo, cuenta_id)
     if fila["estado"] == nuevo:
         raise UsuarioYaActivo() if nuevo == "ACTIVO" else UsuarioYaInactivo()
@@ -440,6 +502,7 @@ def cambiar_estado(
 
 def listar(
     s: Session,
+    p: Principal,
     org_tipo: OrgTipo,
     cuenta_id: uuid.UUID | None,
     *,
@@ -447,6 +510,7 @@ def listar(
     rol: str | None,
 ) -> list[UsuarioOut]:
     """Usuarios internos (`cuenta_id` nulo) o de una cuenta, con filtros por estado y rol."""
+    _exigir_cuenta_propia(p, cuenta_id)
     _exigir_cuenta(s, org_tipo, cuenta_id)
     filas = s.execute(
         _LISTAR, {"org": org_tipo, "cuenta": cuenta_id, "estado": estado, "rol": rol}

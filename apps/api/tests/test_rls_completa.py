@@ -749,3 +749,144 @@ def test_sin_contexto_no_se_ve_nada(mundo: Mundo) -> None:
         savepoint.rollback()
         mundo.con.execute(text("reset role"))
     assert visibles == dict.fromkeys(TABLAS, 0)
+
+
+# El administrador de una cuenta externa como segunda barrera (fase 2.1, plan 10; D-14, D-19, D-20) ----------
+# La API ya le niega otra cuenta y los roles de más (403/422); estas pruebas dejan la RLS sola, sin servicio.
+
+_INSERT_USUARIO = (
+    "insert into app.usuarios (id, org_tipo, cuenta_id, nombre, roles, estado)"
+    " values (gen_random_uuid(), :tipo, :c, 'Usuario RLS', cast(:roles as text[]), 'ACTIVO')"
+)
+_INSERT_IDEMPOTENCIA = (
+    "insert into app.idempotencia (clave, hash_cuerpo, respuesta, expira_en)"
+    " values (:k, 'h', '{}', now() + interval '1 day')"
+)
+_CONTAR_IDEMPOTENCIA = "select count(*) from app.idempotencia where clave = :k"
+_AUDITAR_SIN_CUENTA = "insert into app.auditoria (accion, objeto) values ('PRUEBA_RLS_A', 'usuario')"
+
+
+def _insertar_usuario(con: Connection, *, tipo: str = "cuenta", cuenta: uuid.UUID, roles: str) -> int:
+    return int(con.execute(text(_INSERT_USUARIO), {"tipo": tipo, "c": cuenta, "roles": roles}).rowcount)
+
+
+def _como_cuenta(con: Connection, cuenta: uuid.UUID, rol: str, usuario: uuid.UUID) -> None:
+    con.execute(
+        text("select app.set_contexto('cuenta', :o, cast(:r as text[]), :u)"),
+        {"o": cuenta, "r": "{" + rol + "}", "u": usuario},
+    )
+
+
+@pytest.mark.parametrize("roles", ["{operador}", "{consulta}", "{operador,consulta}"])
+def test_admin_externo_inserta_operador_y_consulta_de_su_cuenta(mundo: Mundo, roles: str) -> None:
+    with como(mundo, "administrador") as con:
+        assert _insertar_usuario(con, cuenta=mundo.a, roles=roles) == 1
+
+
+@pytest.mark.parametrize("roles", ["{operador}", "{consulta}", "{administrador}"])
+def test_admin_externo_no_inserta_usuarios_de_otra_cuenta(mundo: Mundo, roles: str) -> None:
+    with como(mundo, "administrador") as con, pytest.raises(ProgrammingError, match="row-level security"):
+        _insertar_usuario(con, cuenta=mundo.b, roles=roles)
+
+
+@pytest.mark.parametrize(
+    ("tipo", "roles"),
+    [
+        ("cuenta", "{administrador}"),
+        ("cuenta", "{operador,administrador}"),
+        ("cuenta", "{coordinador}"),
+        ("cuenta", "{superadministrador}"),
+        ("cuenta", "{}"),
+        ("lucg", "{operador}"),
+        ("lucg", "{superadministrador}"),
+        ("lucg", "{bodega}"),
+    ],
+)
+def test_admin_externo_no_inserta_roles_internos_ni_administrador(
+    mundo: Mundo, tipo: str, roles: str
+) -> None:
+    with como(mundo, "administrador") as con, pytest.raises((ProgrammingError, DBAPIError)):
+        _insertar_usuario(con, tipo=tipo, cuenta=mundo.a, roles=roles)
+
+
+def test_admin_externo_no_actualiza_usuarios_de_b_ni_de_lucg(mundo: Mundo) -> None:
+    ajeno = {"u": mundo.usuarios_b["operador"]}
+    with como(mundo, "administrador") as con:
+        assert _afectadas(con, "update app.usuarios set nombre = 'X' where id = :u", ajeno) == 0
+        assert (
+            _afectadas(
+                con, "update app.usuarios set estado = 'INACTIVO' where cuenta_id = :b", {"b": mundo.b}
+            )
+            == 0
+        )
+        assert _afectadas(con, "update app.usuarios set nombre = 'X' where org_tipo = 'lucg'", {}) == 0
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [
+        "roles = '{administrador}'",
+        "roles = '{coordinador}'",
+        "roles = '{operador,administrador}'",
+        "org_tipo = 'lucg'",
+    ],
+)
+def test_admin_externo_no_sube_privilegios_de_un_operador_de_su_cuenta(mundo: Mundo, cambio: str) -> None:
+    with como(mundo, "administrador") as con, pytest.raises((ProgrammingError, DBAPIError)):
+        con.execute(
+            text(f"update app.usuarios set {cambio} where id = :u"), {"u": mundo.usuarios_a["operador"]}
+        )
+
+
+def test_admin_externo_desactiva_a_su_operador_pero_no_al_de_b(mundo: Mundo) -> None:
+    baja = "update app.usuarios set estado = 'INACTIVO' where id = :u"
+    with como(mundo, "administrador") as con:
+        assert _afectadas(con, baja, {"u": mundo.usuarios_a["operador"]}) == 1
+        assert _afectadas(con, baja, {"u": mundo.usuarios_b["operador"]}) == 0
+
+
+def test_admin_externo_audita_con_su_cuenta_y_consulta_no(mundo: Mundo) -> None:
+    with como(mundo, "administrador") as con:
+        assert con.execute(text(_AUDITAR_SIN_CUENTA)).rowcount == 1  # cuenta_id sale de app.org_id()
+        with pytest.raises(ProgrammingError, match="row-level security"):
+            con.execute(text(INSERTS["auditoria"]), {"c": mundo.b})
+    for rol in ("consulta", "operador"):
+        with como(mundo, rol) as con, pytest.raises(ProgrammingError, match="row-level security"):
+            con.execute(text(_AUDITAR_SIN_CUENTA))
+
+
+def test_admin_externo_auditoria_e_idempotencia_de_a_no_son_visibles_para_b(mundo: Mundo) -> None:
+    clave = f"usuarios:{mundo.a}:rls-{uuid.uuid4()}"
+    with como(mundo, "administrador") as con:
+        con.execute(text(_INSERT_IDEMPOTENCIA), {"k": clave})
+        con.execute(text(_AUDITAR_SIN_CUENTA))
+        assert con.execute(text(_CONTAR_IDEMPOTENCIA), {"k": clave}).scalar_one() == 1
+        _como_cuenta(con, mundo.b, "administrador", mundo.usuarios_b["administrador"])
+        assert con.execute(text(_CONTAR_IDEMPOTENCIA), {"k": clave}).scalar_one() == 0
+        auditoria = con.execute(text("select count(*) from app.auditoria where accion = 'PRUEBA_RLS_A'"))
+        assert auditoria.scalar_one() == 0
+
+
+def test_admin_externo_misma_clave_con_ambito_de_cada_cuenta_no_choca(mundo: Mundo) -> None:
+    with como(mundo, "administrador") as con:
+        assert con.execute(text(_INSERT_IDEMPOTENCIA), {"k": f"usuarios:{mundo.a}:misma"}).rowcount == 1
+        _como_cuenta(con, mundo.b, "administrador", mundo.usuarios_b["administrador"])
+        assert con.execute(text(_INSERT_IDEMPOTENCIA), {"k": f"usuarios:{mundo.b}:misma"}).rowcount == 1
+
+
+def test_admin_externo_no_escribe_idempotencia_de_otra_cuenta(mundo: Mundo) -> None:
+    with como(mundo, "administrador") as con, pytest.raises(ProgrammingError, match="row-level security"):
+        con.execute(text(INSERTS["idempotencia"]), {"c": mundo.b})
+
+
+def test_admin_externo_usuario_sesion_es_definer_solo_para_la_api(mundo: Mundo) -> None:
+    """`usuario_sesion` devuelve la fila de cualquier usuario (es definer): solo la API la llama, antes de
+    fijar contexto, con el `sub` ya verificado del token; no está expuesta a anon ni authenticated."""
+    with como(mundo, "administrador") as con:
+        fila = con.execute(
+            text("select * from app.usuario_sesion(:u)"), {"u": mundo.usuarios_b["operador"]}
+        ).one_or_none()
+    assert fila is not None
+    for rol in ("anon", "authenticated"):
+        consulta = text("select has_function_privilege(:r, 'app.usuario_sesion(uuid)', 'execute')")
+        assert mundo.con.execute(consulta, {"r": rol}).scalar_one() is False

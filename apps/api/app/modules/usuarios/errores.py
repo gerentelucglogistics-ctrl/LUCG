@@ -22,6 +22,18 @@ class RolFueraDeAmbito(ErrorDominio):
         )
 
 
+class RolNoPermitido(ErrorDominio):
+    """El administrador de una cuenta solo da los roles operador y consulta (D-14). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "ROL_NO_PERMITIDO",
+            "Solo se pueden asignar los roles operador y consulta",
+            status=422,
+            extra={"campo": "roles"},
+        )
+
+
 class FichaRepartidorRequerida(ErrorDominio):
     """El rol repartidor exige la ficha de repartidor a la que se liga el usuario (D-17). 422."""
 

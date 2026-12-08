@@ -39,8 +39,15 @@ _SIN_PERMISO: dict[tuple[str, str], str] = {
 
 # (método, plantilla de ruta) -> justificación: rutas donde un rol con permiso recibe 403 por los datos
 # (p. ej. el cuenta_id ficticio no es su cuenta). Se acepta 403 para los roles con permiso; a los demás se les
-# sigue exigiendo 403. Empieza vacía; la amplía el plan que agregue una ruta así.
-_403_POR_DATOS: dict[tuple[str, str], str] = {}
+# sigue exigiendo 403. La amplía el plan que agregue una ruta así.
+_USUARIOS_CUENTA = f"{_PREFIJO}/cuentas/{{cuenta_id}}/usuarios"
+_ADMIN_EXTERNO = "administrador externo con permiso: 403 si el cuenta_id de la ruta no es su cuenta (D-14)"
+_403_POR_DATOS: dict[tuple[str, str], str] = {
+    ("GET", _USUARIOS_CUENTA): _ADMIN_EXTERNO,
+    ("POST", _USUARIOS_CUENTA): _ADMIN_EXTERNO,
+    ("POST", f"{_USUARIOS_CUENTA}/{{usuario_id}}/desactivar"): _ADMIN_EXTERNO,
+    ("POST", f"{_USUARIOS_CUENTA}/{{usuario_id}}/reactivar"): _ADMIN_EXTERNO,
+}
 
 # Qué roles pasaban cada ruta antes de 2.1 (requiere_rol: lucg y coordinador o superadministrador, salvo
 # diagnóstico solo superadministrador, prueba de campo repartidor o superadministrador y envíos cualquiera).
