@@ -8,6 +8,7 @@ from app.modules.conectores.imile import router_calidad, router_cierre
 from app.modules.cuentas import router as cuentas
 from app.modules.envios import router as envios
 from app.modules.envios import router_seguimiento
+from app.modules.legal import router as legal
 from app.modules.liquidacion import router as liquidacion
 from app.modules.prueba_campo import router as prueba_campo
 
@@ -17,6 +18,7 @@ api_v1.include_router(health.router)
 api_v1.include_router(yo.router)
 api_v1.include_router(envios.router)
 api_v1.include_router(cuentas.router)
+api_v1.include_router(legal.router)
 api_v1.include_router(catalogos.router)
 api_v1.include_router(importaciones_imile.router)
 api_v1.include_router(router_seguimiento.router)
