@@ -135,10 +135,12 @@ def test_crear_contrato_futuro_o_vencido(sesion_lucg: Session, storage_falso: di
     futura = crear_cuenta(sesion_lucg)
     crear_contrato(sesion_lucg, futura, {"plazo_dias": 2}, vigente_desde=date.today() + timedelta(days=5))
     vencida = crear_cuenta(sesion_lucg)
-    contrato = crear_contrato(sesion_lucg, vencida, {"plazo_dias": 2})
-    sesion_lucg.execute(
-        text("update app.contratos set vigente_hasta = :h where id = :id"),
-        {"h": date.today() - timedelta(days=5), "id": contrato},
+    crear_contrato(
+        sesion_lucg,
+        vencida,
+        {"plazo_dias": 2},
+        vigente_desde=date.today() - timedelta(days=30),
+        vigente_hasta=date.today() - timedelta(days=5),
     )
     for cuenta in (futura, vencida):
         with pytest.raises(CuentaSinContrato):

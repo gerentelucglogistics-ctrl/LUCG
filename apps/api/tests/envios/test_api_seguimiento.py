@@ -23,7 +23,7 @@ from app.modules.envios import exportacion
 from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut, VencimientoOut
 from app.modules.envios.plazos import BOGOTA
 from tests.conectores.imile.conftest import FIXTURES, hacer_libro, importar_bytes
-from tests.fabricas import crear_contrato, crear_cuenta, fusionar_reglas
+from tests.fabricas import crear_contrato, crear_cuenta, versionar_reglas
 
 BASE = "/api/v1/seguimiento"
 XLSX = f"{BASE}/vencimientos.xlsx"
@@ -211,7 +211,7 @@ def test_multa_api_montos_como_string_decimal(
     cuenta_dos: uuid.UUID,
 ) -> None:
     cuenta = cuenta_dos
-    fusionar_reglas(sesion_lucg, cuenta, {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": 1000}})
+    versionar_reglas(sesion_lucg, cuenta, {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": 1000}})
     cuerpo = _get(api_lectura, "/vencimientos", cuenta, cabeceras_lectura(), limite=1).json()
     assert cuerpo["multa"]["estado"] == "CALCULADA"
     assert cuerpo["multa"]["total"] == "219000.00"

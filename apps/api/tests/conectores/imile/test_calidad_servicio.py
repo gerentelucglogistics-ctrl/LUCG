@@ -33,7 +33,7 @@ from tests.conectores.imile.conftest import (
     recalcular_todo,
     valores_fila,
 )
-from tests.fabricas import fijar_contexto, fusionar_reglas
+from tests.fabricas import fijar_contexto, versionar_reglas
 
 DIA = date(2026, 11, 4)
 DIA_SIN_ENTREGAS = date(2026, 11, 3)
@@ -101,9 +101,9 @@ def _calculo(s: Session, cuenta: uuid.UUID, dia: date) -> dict[str, Any]:
 
 
 def _cambiar_regla(s: Session, cuenta: uuid.UUID, control: str, clave: str, valor: object) -> None:
-    """Solo en pruebas: fija contratos.reglas.controles_calidad.<control>.<clave> y confirma."""
+    """Solo en pruebas: nueva versión del contrato con controles_calidad.<control>.<clave> y confirma."""
     _coordinador(s)
-    fusionar_reglas(s, cuenta, {"controles_calidad": {control: {clave: valor}}})
+    versionar_reglas(s, cuenta, {"controles_calidad": {control: {clave: valor}}})
     s.commit()
 
 
@@ -177,27 +177,24 @@ def test_no_toca_eventos_ni_marcas(sesion_lucg: Session, datos_calidad: DatosCal
     assert foto == datos_calidad.foto_antes_de_recalcular
 
 
-def test_umbral_cambia_los_hallazgos(
+def _dia_con_mas_hallazgos(s: Session, cuenta: uuid.UUID, control: str) -> date:
+    return s.execute(
+        text(
+            "select dia from app.hallazgos_calidad where cuenta_id = :c and control = :k"
+            " group by dia order by count(*) desc, dia limit 1"
+        ),
+        {"c": cuenta, "k": control},
+    ).scalar_one()
+
+
+def test_umbral_rafaga_cambia_los_hallazgos(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
 ) -> None:
     s = sesion_lucg
     importar_fixture(s, cuenta_imile, "entregas_mes.xlsx")
     recalcular_todo(s, cuenta_imile)
     _coordinador(s)
-    dia_mp = s.execute(
-        text(
-            "select dia from app.hallazgos_calidad where cuenta_id = :c and control = 'MISMO_PUNTO'"
-            " group by dia order by count(*) desc, dia limit 1"
-        ),
-        {"c": cuenta_imile},
-    ).scalar_one()
-    dia_rafaga = s.execute(
-        text(
-            "select dia from app.hallazgos_calidad where cuenta_id = :c and control = 'RAFAGA'"
-            " group by dia order by count(*) desc, dia limit 1"
-        ),
-        {"c": cuenta_imile},
-    ).scalar_one()
+    dia_rafaga = _dia_con_mas_hallazgos(s, cuenta_imile, "RAFAGA")
 
     def rafagas() -> int:
         return sum(1 for _, c, _ in _hallazgos(s, cuenta_imile, dia_rafaga) if c == "RAFAGA")
@@ -208,6 +205,15 @@ def test_umbral_cambia_los_hallazgos(
     assert rafagas() >= antes > 0
     assert _calculo(s, cuenta_imile, dia_rafaga)["huella_umbrales"] != huella
 
+
+def test_umbral_mismo_punto_inactivo_sin_hallazgos(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    s = sesion_lucg
+    importar_fixture(s, cuenta_imile, "entregas_mes.xlsx")
+    recalcular_todo(s, cuenta_imile)
+    _coordinador(s)
+    dia_mp = _dia_con_mas_hallazgos(s, cuenta_imile, "MISMO_PUNTO")
     _cambiar_regla(s, cuenta_imile, "MISMO_PUNTO", "activo", False)
     recalcular_dia(s, cuenta_imile, dia_mp)
     assert not [c for _, c, _ in _hallazgos(s, cuenta_imile, dia_mp) if c == "MISMO_PUNTO"]

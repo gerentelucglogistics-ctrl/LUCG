@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal
 from app.modules.conectores.imile import cli_calidad, lectura
 from tests.conectores.imile.conftest import DATO_PERSONAL, error_de_base, fixture_bytes, importar_fixture
-from tests.fabricas import fusionar_reglas
+from tests.fabricas import versionar_reglas
 
 DIA = date(2026, 11, 4)
 
@@ -96,7 +96,7 @@ def test_cli_reglas_invalidas_sale_con_1_y_solo_el_codigo(
 ) -> None:
     reglas = {"controles_calidad": {"MISMO_PUNTO": {"radio_m": -5}}}
     with Session(engine_admin) as s:
-        fusionar_reglas(s, con_entregas, reglas)
+        versionar_reglas(s, con_entregas, reglas)
         s.commit()
 
     codigo = cli_calidad.main(["--cuenta", str(con_entregas)])
