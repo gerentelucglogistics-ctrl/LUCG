@@ -20,7 +20,7 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 - [x] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 - [x] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
 - [x] 1.4.1 CI rápido para PR de documentación (INSERTADA)
-- [ ] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
+- [x] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
 
 Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
 
@@ -402,7 +402,7 @@ Plans:
   4. El workflow de usuarios (y cuenta IMILE) de prod existe, es idempotente y queda probado en dev; la guía de arranque en prod queda en `docs/runbooks/arranque-prod.md` con los pasos humanos (SMTP, redirecciones) explícitos.
   5. Playwright e2e, capturas de escritorio y móvil y Lighthouse de la consola en dev quedan en `verificacion.md`; R26 pasa a Complete.
 
-**Plans**: 16/16 plans executed en 11 olas (cerrada en dev el 2026-12-07; evidencia en `.planning/phases/01.5-consola/verificacion.md`; gsd-verifier lo corre la sesión principal)
+**Plans**: 16/16 plans complete en 11 olas (cerrada en dev el 2026-12-07; evidencia en `.planning/phases/01.5-consola/verificacion.md`; gsd-verifier lo corre la sesión principal)
 
 Plans:
 **Wave 1**

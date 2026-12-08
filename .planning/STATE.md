@@ -1,22 +1,21 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.0
-milestone_name: milestone
-current_phase: "01.5"
-current_phase_name: Consola
-current_plan: 16
-status: executing
-stopped_at: Completed 01.5-16-PLAN.md
-last_updated: "2026-12-07T20:39:15.777Z"
+current_phase: 2.1 — Cuentas, contratos y reglas; usuarios y roles; RLS completa
+current_phase_name: Cuentas, contratos y reglas; usuarios y roles; RLS completa
+current_plan: Not started
+status: planning
+stopped_at: Phase 01.5 complete, ready to plan Phase 2.1
+last_updated: "2026-12-08T00:32:06.535Z"
 last_activity: 2026-12-07
-last_activity_desc: Plan 01.5-16 completado (fase 1.5 cerrada en dev, promoción a prod pendiente de jaras97)
-state_head: cb14be0fbf207aa5ea3a98a455909a7197dbb3c5
+last_activity_desc: Phase 01.5 complete, transitioned to Phase 2.1
+state_head: ec63b7a362eaf974bcd720ebcf5b1a75efe4d046
 progress:
-  total_phases: 37
+  total_phases: 31
   completed_phases: 10
-  total_plans: 127
+  total_plans: 61
   completed_plans: 127
-  percent: 27
+milestone_name: milestone
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -66,9 +65,10 @@ Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada e
 - `scripts/auditar-github.sh` falla en `main_ruleset` (exige Restrict updates, regla que el ruleset de `main` ya no tiene desde ADR-013): hallazgo previo, diferido a una fase de mantenimiento (visto en 01.4.1).
 - Prueba de campo de la PWA dada por hecha por el desarrollador (2026-12-03) con evidencia parcial: solo escaneo sin red en un iPhone. ADR-003 sigue en «Propuesta» (detalle en `00.3-identidad/verificacion.md`).
 
+- Aprobar prod de 1.5 (jaras97): https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47947681506 (Review deployments → prod → Approve and deploy); PR #53 fusionado en main (`3428fcf`).
 - Tras aprobar prod (D-16, jaras97): usuarios.yml en prod, cuenta-imile y luego usuarios (jaras97 superadministrador, uno o dos coordinadores); antes, SMTP propio y `/clave` en Redirect URLs de Auth de prod y secretos del entorno prod; ver verificacion.md de 1.5 («Después de aprobar prod»).
 - VERCEL_BYPASS_WEB: rotar al cierre del proyecto (C-1 de 00.1-SECURITY.md más la exposición del plan 16 de 1.5).
-- Pendientes de 1.5 para el usuario: (1) `imile_reconteo.py` ¿última entrega por guía hasta el corte, como la API, o la más temprana? (sin efecto en la compuerta: 0 guías con dos entregas); (2) revisar los nombres de tipos de evento en `apps/web/src/consola/lib/etiquetas.ts`; (3) ¿borrar el superadministrador dedicado de dev de la compuerta del plan 15?
+- Decisiones de 1.5 (2026-12-07): textos de eventos de `etiquetas.ts` aprobados; `imile_reconteo.py` se iguala a la API (última entrega por guía hasta el corte) en una fase rápida propia con prueba de guía con dos entregas. Pendiente del usuario: ¿borrar el superadministrador dedicado de dev de la compuerta del plan 15 (`compuerta-15@lucg-e2e.test`)?
 ## Última verificación en dev
 
 2026-11-29, fase 0.1.1 (guardia normalizada): dev (`6a4820e`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46292620089, PR #14 fusionado por el bot) verificado; evidencia en `.planning/phases/00.1.1-endurecimiento-de-seguridad/verificacion.md`. Prod sigue en `8e0b133` (2026-11-28).
@@ -109,7 +109,7 @@ Backlog de 1.4: (1) preguntas al contador A1 (tipos de documento) y A6 (CSV con 
 
 2026-12-06: contexto de 1.5 (Consola) capturado en `.planning/phases/01.5-consola/01.5-CONTEXT.md` (rama `fase/01.5-consola`). Nueve pantallas reales sobre las API de 1.2–1.4; los prototipos reemplazados se borran; «Cerrar mes» congela en una transacción la liquidación y el reporte IMILE (entregas; vencidos, tarde y multa con corte a fin de mes en Bogotá), bloqueado por DA pendientes o importación en curso; compuerta H1 en dev por la consola con reconteo independiente desde los Excel originales (conteos reales, montos sintéticos); usuarios de prod por workflow en el entorno `prod` aprobado por jaras97 (ADR nuevo); carga real en prod fuera de la compuerta, con runbook. Siguiente: `/clear` y `/gsd:plan-phase 1.5`.
 
-2026-12-07: fase 1.5 cerrada en dev (16 planes, 11 olas): compuerta H1 con diferencias=0 en 2026-10 y 2026-11, ambos meses cerrados con reporte IMILE congelado, Lighthouse autenticado de /consola/imile, usuarios.yml probado en dev. Evidencia en `.planning/phases/01.5-consola/verificacion.md`. Promoción con `just promover-prod "Fase 1.5: Consola"` (lleva también 1.4 y 01.4.1; 1.2 y 1.3 ya están en main por el PR #42): único paso humano, aprobar prod con jaras97; después, los pasos de D-16. Siguiente: gsd-verifier de 1.5 (sesión principal), luego `/clear` y `/gsd:discuss-phase 2.1`.
+2026-12-07: fase 1.5 cerrada en dev (16 planes, 11 olas): compuerta H1 con diferencias=0 en 2026-10 y 2026-11, ambos meses cerrados con reporte IMILE congelado, Lighthouse autenticado de /consola/imile, usuarios.yml probado en dev. Evidencia en `.planning/phases/01.5-consola/verificacion.md`. Hicieron falta los ciclos 2-4 (PR #51, #52, #54; correcciones 8f6bb79, 204c3fc, d640758, af344d6). Promoción: PR #53 (lleva también 1.4 y 01.4.1; 1.2 y 1.3 ya estaban en main por el PR #42) fusionado por el bot en `3428fcf`; `deploy-prod.yml` https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/47947681506 esperando la aprobación de jaras97; después, los pasos de D-16 (comentario en el PR #53). `visual-sitio` del PR #53 necesitó una vista previa del sitio creada a mano por la API de Vercel (build ignorada): sube la prioridad del backlog «respaldo de preview por rama en CI». gsd-verifier: passed 5/5 (verificación humana resuelta). Siguiente: `/clear` y `/gsd:discuss-phase 2.1`.
 
 ## Project Reference
 
@@ -120,22 +120,22 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 01.5 (Consola) — EXECUTING
+Phase: 01.5 (Consola) — VERIFYING (a la espera de gsd-verifier y de la aprobación de prod de jaras97)
 Plan: 16 of 16
-**Current Phase:** 01.5
-**Current Phase Name:** Consola
-**Current Plan:** 16
+**Current Phase:** 2.1 — Cuentas, contratos y reglas; usuarios y roles; RLS completa
+**Current Phase Name:** Cuentas, contratos y reglas; usuarios y roles; RLS completa
+**Current Plan:** Not started
 **Total Plans in Phase:** 16
-**Status:** Phase complete — ready for verification
+**Status:** Ready to plan
 **Last Activity:** 2026-12-07
-**Last Activity Description:** Plan 01.5-16 completado (fase 1.5 cerrada en dev, promoción a prod pendiente de jaras97)
+**Last Activity Description:** Phase 01.5 complete, transitioned to Phase 2.1
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-07T20:39:15.774Z
-**Stopped at:** Completed 01.5-16-PLAN.md
+**Last session:** 2026-12-07T23:59:00.000Z
+**Stopped at:** Phase 01.5 complete, ready to plan Phase 2.1
 **Resume File:** None
 
 ## Performance Metrics
@@ -152,6 +152,7 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 | Phase 01.5 P12 | 75 min | 3 tasks | 22 files |
 | Phase 01.5 P14 | ~2h 30m | 2 tasks | 5 files |
 | Phase 01.5 P15 | ~2h | 3 tasks | 6 files |
+| Phase 01.5 P16 | ~3h 20m | 3 tasks | 13 files |
 
 ## Decisions
 
@@ -165,3 +166,5 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 01.5]: 01.5-14: login.spec (solo local) lee el contexto en /consola/diagnostico; compuerta.test.sh hermetica frente a E2E_* heredadas; .planning/state.json en .gitignore
 - [Phase 01.5]: 01.5-15: la compuerta valida el CSV privado solo para los DA pendientes (opción 2)
 - [Phase 01.5]: 01.5-15: huella de liquidación igual en 2026-10 y 2026-11 (sha256 de []) porque dev no tiene tarifas ni cargos; esperado
+- [Phase 01.5]: 01.5-16: Lighthouse autenticado por CDP (Chromium persistente, sesión en localStorage, bypass solo como cookie) con lighthouse@13.7.0 por pnpm dlx; A6 confirmado
+- [Phase 01.5]: 01.5-16: promover-prod.sh fusiona el PR dev → main por sí mismo (ADR-013); la evidencia es el PR fusionado por el bot y deploy-prod en waiting, no un PR abierto
