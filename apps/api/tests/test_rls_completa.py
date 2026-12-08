@@ -96,7 +96,13 @@ VISTAS_PERMITIDAS: frozenset[str] = frozenset()
 
 #: Los únicos `security definer` del esquema `app`; todos con `search_path` fijo.
 DEFINERS_CONOCIDOS: frozenset[str] = frozenset(
-    {"sincronizar_usuario", "usuario_sesion", "id_auth_por_correo", "contratos_sin_huecos"}
+    {
+        "sincronizar_usuario",
+        "usuario_sesion",
+        "id_auth_por_correo",
+        "contratos_sin_huecos",
+        "contratos_inmutables",  # WR-03: ve todos los contratos de la cuenta para rechazar uno retroactivo
+    }
 )
 
 ROLES_EXTERNOS = ("administrador", "operador", "consulta")

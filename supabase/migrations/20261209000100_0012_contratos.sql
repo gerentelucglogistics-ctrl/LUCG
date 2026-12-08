@@ -73,8 +73,14 @@ alter table app.contratos
   add constraint contratos_sin_traslape
     exclude using gist (cuenta_id with =, daterange(vigente_desde, vigente_hasta, '[]') with &&);
 
--- 4. Inmutabilidad (D-07): vale también para postgres; hoy es el de Bogotá (nunca current_date) ------------------
-create or replace function app.contratos_inmutables() returns trigger language plpgsql as $$
+-- 4. Inmutabilidad y nada retroactivo (D-07, D-08): vale también para postgres; hoy es el de Bogotá (nunca current_date)
+-- INSERT: un contrato que no es el primero de su cuenta no empieza antes de hoy. UPDATE de un contrato futuro: no se
+-- lleva al pasado ni cambia de cuenta, id o creado_en (creado_en decide qué hueco es una reanudación, sección 5).
+-- `app.contratos_historia = 'on'` (set_config local) deja insertar historia pasada: solo lo usan las fábricas de
+-- pruebas; una prueba falla si aparece en apps/api/app. Sin él, el único camino retroactivo es `disable trigger`.
+-- security definer: la revisión debe ver todos los contratos de la cuenta, no solo los que deja ver la RLS.
+create or replace function app.contratos_inmutables() returns trigger language plpgsql
+  security definer set search_path = '' as $$
 declare
   hoy date := (now() at time zone 'America/Bogota')::date;
   nuevo jsonb;
@@ -83,6 +89,14 @@ begin
   if tg_op = 'DELETE' then
     raise exception 'app.contratos no se borra: se cierra con vigente_hasta y se crea el siguiente' using errcode = 'P0001';
   end if;
+  if tg_op = 'INSERT' then
+    if new.vigente_desde < hoy
+       and coalesce(current_setting('app.contratos_historia', true), '') <> 'on'
+       and exists (select 1 from app.contratos c where c.cuenta_id = new.cuenta_id) then
+      raise exception 'app.contratos: un contrato nuevo de una cuenta con contratos no puede ser retroactivo' using errcode = 'P0001';
+    end if;
+    return new;
+  end if;
   nuevo := to_jsonb(new) - 'actualizado_en';
   viejo := to_jsonb(old) - 'actualizado_en';
   -- Comparación textual: en jsonb 3 = 3.0, pero el texto difiere y el esquema no acepta 3.0.
@@ -90,7 +104,11 @@ begin
     return new;  -- no altera nada: permite rellenos idempotentes
   end if;
   if old.vigente_desde > hoy then
-    return new;  -- contrato futuro: se edita libremente
+    if new.vigente_desde < hoy or new.id <> old.id or new.cuenta_id <> old.cuenta_id
+       or new.creado_en <> old.creado_en then
+      raise exception 'app.contratos futuro: no se lleva al pasado ni cambia de cuenta, id o creado_en' using errcode = 'P0001';
+    end if;
+    return new;  -- contrato futuro: se editan sus reglas y su inicio (desde hoy)
   end if;
   if (nuevo - 'vigente_hasta')::text = (viejo - 'vigente_hasta')::text
      and new.vigente_hasta is not null
@@ -100,7 +118,7 @@ begin
   end if;
   raise exception 'app.contratos vigente o cerrado es inmutable: solo se cierra con vigente_hasta' using errcode = 'P0001';
 end $$;
-create trigger t_contratos_inmutables before update or delete on app.contratos
+create trigger t_contratos_inmutables before insert or update or delete on app.contratos
   for each row execute function app.contratos_inmutables();
 
 -- 5. Sin huecos: cadena continua y a lo sumo un contrato abierto, validada al cerrar la transacción ---------------

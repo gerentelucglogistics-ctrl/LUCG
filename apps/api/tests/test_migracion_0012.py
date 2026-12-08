@@ -46,7 +46,11 @@ def _contrato(
     desde: date,
     hasta: date | None = None,
     reglas: dict[str, object] | None = None,
+    *,
+    historia: bool = True,
 ) -> uuid.UUID:
+    """Inserta un contrato; con `historia` (por defecto) puede ser retroactivo, como en una base con pasado."""
+    con.execute(text("select set_config('app.contratos_historia', :v, true)"), {"v": "on" if historia else "off"})
     fila = con.execute(
         text(
             "insert into app.contratos (cuenta_id, vigente_desde, vigente_hasta, reglas)"
@@ -54,6 +58,7 @@ def _contrato(
         ),
         {"c": cuenta, "d": desde, "h": hasta, "r": json.dumps(reglas) if reglas is not None else None},
     ).scalar_one()
+    con.execute(text("select set_config('app.contratos_historia', 'off', true)"))
     return uuid.UUID(str(fila))
 
 
@@ -210,6 +215,54 @@ def test_inmutable_contrato_futuro_se_edita(conexion: Connection) -> None:
         ).scalar_one()
         == "9"
     )
+
+
+# --- nada retroactivo (WR-03) ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("rol", ["postgres", "lucg_api"])
+def test_insertar_contrato_retroactivo_en_cuenta_con_contratos_falla(conexion: Connection, rol: str) -> None:
+    hoy = _hoy(conexion)
+    cuenta = _cuenta(conexion)
+    _contrato(conexion, cuenta, hoy - timedelta(days=20), hoy + timedelta(days=9))
+    if rol == "lucg_api":
+        conexion.execute(text("set local role lucg_api"))
+        conexion.execute(text("select app.set_contexto('lucg', null, '{coordinador}')"))
+    with pytest.raises(DBAPIError, match="retroactivo"), conexion.begin_nested():
+        _contrato(conexion, cuenta, hoy - timedelta(days=1), historia=False)
+
+
+def test_insertar_primer_contrato_en_el_pasado_y_siguiente_desde_hoy_pasa(conexion: Connection) -> None:
+    hoy = _hoy(conexion)
+    cuenta = _cuenta(conexion)
+    anterior = _contrato(conexion, cuenta, hoy - timedelta(days=20), historia=False)
+    conexion.execute(
+        text("update app.contratos set vigente_hasta = :h where id = :i"),
+        {"h": hoy - timedelta(days=1), "i": anterior},
+    )
+    _contrato(conexion, cuenta, hoy, historia=False)
+    _huecos_inmediato(conexion)
+
+
+@pytest.mark.parametrize(
+    "asignacion",
+    [
+        "vigente_desde = (now() at time zone 'America/Bogota')::date - 1",
+        "cuenta_id = (select id from app.cuentas where id <> cuenta_id limit 1)",
+        "creado_en = creado_en - interval '30 days'",
+    ],
+)
+def test_contrato_futuro_no_se_lleva_al_pasado_ni_cambia_de_cuenta(conexion: Connection, asignacion: str) -> None:
+    _cuenta(conexion)
+    contrato = _contrato(conexion, _cuenta(conexion), _hoy(conexion) + timedelta(days=5))
+    _debe_fallar(conexion, f"update app.contratos set {asignacion} where id = :i", {"i": contrato}, "futuro")
+
+
+def test_la_puerta_de_historia_no_aparece_en_la_api() -> None:
+    """`app.contratos_historia` solo existe para las fábricas de pruebas: ningún módulo de la API lo usa."""
+    app = Path(__file__).resolve().parents[1] / "app"
+    usos = [str(p) for p in app.rglob("*.py") if "contratos_historia" in p.read_text(encoding="utf-8")]
+    assert usos == []
 
 
 # --- re-cierre del contrato vigente cuando su siguiente es programado ------------------------------
