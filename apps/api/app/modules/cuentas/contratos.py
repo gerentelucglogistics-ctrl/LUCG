@@ -11,7 +11,9 @@ gist de 0012 es la segunda defensa. La auditoría no guarda el operador responsa
 
 Reanudación (WR-02, ADR-021): si el último contrato de la cuenta ya terminó antes de hoy (dato heredado cerrado sin
 siguiente), la cuenta no tiene contrato hoy y la continuidad es imposible sin retroactividad; el nuevo empieza desde
-hoy y el hueco, todo en el pasado, lo admite `t_contratos_sin_huecos`.
+hoy y el hueco, todo en el pasado, lo admite `t_contratos_sin_huecos`. Al final de cada escritura el trigger diferido
+de huecos se comprueba dentro de un savepoint para que una falla salga como 409 `CONTRATO_CON_HUECO` y no como 500 al
+commit (IN-06).
 """
 
 import json
@@ -53,6 +55,7 @@ from app.modules.envios.vencimientos import TipoMulta
 
 OBJETO_CONTRATO = "contrato"
 _SIN_TRASLAPE = "contratos_sin_traslape"
+_SIN_HUECOS = "t_contratos_sin_huecos"
 _UN_DIA = timedelta(days=1)
 
 _BLOQUEAR_CUENTA = text("select id from app.cuentas where id = :c for update")
@@ -168,6 +171,13 @@ def _bloquear_cuenta(s: Session, cuenta_id: uuid.UUID) -> None:
         raise CuentaNoEncontrada()
 
 
+def _exigir_sin_huecos(s: Session) -> None:
+    """Comprueba ya el trigger diferido de huecos (y lo vuelve a diferir) para mapear su falla (IN-06)."""
+    with savepoint(s, _SIN_HUECOS, ContratoConHueco):
+        s.execute(text(f"set constraints app.{_SIN_HUECOS} immediate"))
+    s.execute(text(f"set constraints app.{_SIN_HUECOS} deferred"))
+
+
 def _cerrar(
     s: Session, contrato: RowMapping, hasta: date, *, actor_id: uuid.UUID | None, cuenta_id: uuid.UUID
 ) -> None:
@@ -252,6 +262,7 @@ def crear_contrato(
                 "o": _json(operador),
             },
         ).scalar_one()
+    _exigir_sin_huecos(s)
     auditar(
         s,
         actor_id=actor_id,
@@ -365,6 +376,7 @@ def editar_contrato_futuro(
         )
         if anterior is not None and desde > actual["vigente_desde"]:
             _cerrar(s, anterior, desde - _UN_DIA, actor_id=actor_id, cuenta_id=cuenta_id)
+    _exigir_sin_huecos(s)
     auditar(
         s,
         actor_id=actor_id,

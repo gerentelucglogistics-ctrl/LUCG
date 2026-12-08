@@ -126,6 +126,7 @@ create trigger t_contratos_inmutables before insert or update or delete on app.c
 -- el siguiente se admite con hueco si el anterior ya había terminado el día en que se creó el nuevo y el nuevo no
 -- empieza antes de ese día (el hueco queda entero antes de su creación, nada retroactivo).
 -- security definer: la revisión debe ver todos los contratos de la cuenta, no solo los que deja ver la RLS del llamador.
+-- `constraint` en el raise: la API lo mapea a CONTRATO_CON_HUECO (IN-06).
 create or replace function app.contratos_sin_huecos() returns trigger language plpgsql
   security definer set search_path = '' as $$
 declare
@@ -148,7 +149,7 @@ begin
                and not (vigente_hasta < creado_siguiente and siguiente >= creado_siguiente)));
     if malos > 0 then
       raise exception 'app.contratos: la cadena de contratos de la cuenta tiene huecos o más de un contrato abierto'
-        using errcode = '23514';
+        using errcode = '23514', constraint = 't_contratos_sin_huecos';
     end if;
   end loop;
   return null;

@@ -339,6 +339,15 @@ def test_cuenta_con_ultimo_contrato_cerrado_en_el_pasado_se_reanuda(ctx: Ctx, ci
         assert anterior[0]["vigente_hasta"] == dia(cierre).isoformat()
 
 
+def test_hueco_que_el_servicio_no_ve_es_409_y_no_500(ctx: Ctx) -> None:
+    """IN-06: el trigger diferido se comprueba dentro de la escritura y su falla sale como CONTRATO_CON_HUECO."""
+    crear_contrato(ctx.s, ctx.cuenta, vigente_desde=dia(-30), vigente_hasta=dia(-20))
+    crear_contrato(ctx.s, ctx.cuenta, vigente_desde=dia(-10))  # hueco heredado que el servicio no revisa
+    r = ctx.post(dia(1))
+    assert r.status_code == 409, r.text
+    assert r.json()["title"] == "CONTRATO_CON_HUECO"
+
+
 def test_no_hay_ruta_para_borrar(ctx: Ctx) -> None:
     v = ctx.post(dia(0)).json()["id"]
     r = ctx.api.delete(url(ctx.cuenta, v), headers=ctx.h)
