@@ -11,6 +11,7 @@ from app.modules.envios import router_seguimiento
 from app.modules.legal import router as legal
 from app.modules.liquidacion import router as liquidacion
 from app.modules.prueba_campo import router as prueba_campo
+from app.modules.usuarios import router as usuarios
 
 api_v1 = APIRouter(prefix="/api/v1")
 api_v1.include_router(diagnostico.router)
@@ -19,6 +20,8 @@ api_v1.include_router(yo.router)
 api_v1.include_router(envios.router)
 api_v1.include_router(cuentas.router)
 api_v1.include_router(legal.router)
+api_v1.include_router(usuarios.router)
+api_v1.include_router(usuarios.router_cuenta)
 api_v1.include_router(catalogos.router)
 api_v1.include_router(importaciones_imile.router)
 api_v1.include_router(router_seguimiento.router)

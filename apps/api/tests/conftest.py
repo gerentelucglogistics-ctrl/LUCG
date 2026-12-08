@@ -226,6 +226,88 @@ def storage_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]
         yield objetos
 
 
+URL_CLAVE_PRUEBA = "https://consola.lucg.test/clave"
+PREFIJO_AUTH = "/auth/v1/"
+
+
+class GoTrueFalso:
+    """Simulador de la Admin API de GoTrue (invite, recover y admin/users): guarda cada petición.
+
+    `forzar` hace fallar invite y recover con `email_address_not_authorized`, `email_exists` (solo invite),
+    `red` (error de conexión) o `servidor` (500); `fallar_baneo` hace fallar `PUT admin/users/{id}`.
+    """
+
+    def __init__(self) -> None:
+        self.peticiones: list[dict[str, Any]] = []
+        self.forzar: str | None = None
+        self.fallar_baneo = False
+        self.ids: dict[str, uuid.UUID] = {}  # correo -> id de Auth
+
+    def de(self, ruta: str) -> list[dict[str, Any]]:
+        """Las peticiones guardadas a una ruta (por ejemplo `invite` o `recover`)."""
+        return [p for p in self.peticiones if p["ruta"] == ruta]
+
+    def baneos(self) -> list[tuple[str, str]]:
+        """(id, ban_duration) de cada `PUT admin/users/{id}`."""
+        return [
+            (p["ruta"].rsplit("/", 1)[-1], p["cuerpo"]["ban_duration"])
+            for p in self.peticiones
+            if p["metodo"] == "PUT"
+        ]
+
+    def responder(self, r: httpx.Request) -> httpx.Response:
+        import json as _json
+
+        ruta = r.url.path.removeprefix(PREFIJO_AUTH)
+        cuerpo = _json.loads(r.content) if r.content else {}
+        self.peticiones.append(
+            {
+                "metodo": r.method,
+                "ruta": ruta,
+                "params": dict(r.url.params),
+                "cuerpo": cuerpo,
+                "cabeceras": dict(r.headers),
+            }
+        )
+        if ruta == "invite" or ruta == "recover":
+            if self.forzar == "red":
+                raise httpx.ConnectError("sin conexion")
+            if self.forzar == "servidor":
+                return httpx.Response(500, json={"msg": "fallo " + cuerpo["email"]})
+            if self.forzar == "email_address_not_authorized":
+                return httpx.Response(
+                    400, json={"error_code": "email_address_not_authorized", "msg": "no a " + cuerpo["email"]}
+                )
+            if self.forzar == "email_exists" and ruta == "invite":
+                return httpx.Response(422, json={"error_code": "email_exists", "msg": "ya existe"})
+            if ruta == "invite":
+                identidad = self.ids.setdefault(cuerpo["email"], uuid.uuid4())
+                return httpx.Response(200, json={"id": str(identidad), "email": cuerpo["email"]})
+            return httpx.Response(200, json={})
+        if ruta.startswith("admin/users/") and r.method == "PUT":
+            if self.fallar_baneo:
+                return httpx.Response(500, json={"msg": "fallo"})
+            return httpx.Response(200, json={"id": ruta.rsplit("/", 1)[-1]})
+        return httpx.Response(404, json={"msg": "ruta desconocida"})
+
+
+@pytest.fixture
+def gotrue_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[GoTrueFalso]:
+    """GoTrue simulado con la clave de servicio y la URL de /clave falsas puestas en Settings."""
+    from app.core import auth_admin
+    from app.core.config import get_settings
+
+    falso = GoTrueFalso()
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "clave-falsa-de-prueba")
+    monkeypatch.setenv("URL_CLAVE", URL_CLAVE_PRUEBA)
+    get_settings.cache_clear()
+    monkeypatch.setattr(auth_admin, "_cliente", httpx.Client(transport=httpx.MockTransport(falso.responder)))
+    try:
+        yield falso
+    finally:
+        get_settings.cache_clear()
+
+
 @pytest.fixture
 def clave_servicio(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     """Clave de servicio del Supabase local (o de SUPABASE_SERVICE_KEY) puesta en el entorno de Settings."""
