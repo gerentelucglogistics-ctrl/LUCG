@@ -53,7 +53,6 @@ from tests.fabricas import (
     crear_cuenta,
     crear_cuenta_imile,
     fijar_contexto,
-    fusionar_reglas,
     sesion_en,
 )
 from tests.liquidacion.conftest import confirmar_da, crear_repartidor, sufijo
@@ -523,8 +522,7 @@ def test_corte_cierre_congela_vencidos_y_tarde(
 
 def _contratos_nov_y_dic(s: Session, cuenta: uuid.UUID) -> None:
     """Noviembre con la multa en null; desde diciembre FIJO_POR_DIA (valor sintético, D-09 de 1.3)."""
-    nov = crear_contrato(s, cuenta, PLAZO_IMILE, vigente_desde=date(2026, 11, 1))
-    s.execute(text("update app.contratos set vigente_hasta = '2026-11-30' where id = :i"), {"i": nov})
+    crear_contrato(s, cuenta, PLAZO_IMILE, vigente_desde=date(2026, 11, 1), vigente_hasta=date(2026, 11, 30))
     dic = {**PLAZO_IMILE, "multa": {"tipo": "FIJO_POR_DIA", "valor": 1000}}
     crear_contrato(s, cuenta, dic, vigente_desde=date(2026, 12, 1))
 
@@ -544,9 +542,19 @@ def test_contrato_en_fecha_del_corte(sesion_lucg: Session, storage_compartido: d
     assert dic.multa.total == sum((f.multa_monto or Decimal(0)) for f in dic.vencidos + dic.tarde)
 
 
-def test_corte_montos_y_horas_como_texto_en_el_json(sesion_lucg: Session, escenario: Escenario) -> None:
+def test_corte_montos_y_horas_como_texto_en_el_json(
+    sesion_lucg: Session, storage_compartido: dict[str, bytes]
+) -> None:
     s = sesion_lucg
-    fusionar_reglas(s, escenario.cuenta, {"multa": {"tipo": "FIJO_POR_DIA", "valor": 1000}})
+    # El reporte lee el contrato vigente el 30/11: la cuenta nace con la multa en su contrato (D-07).
+    cuenta = crear_cuenta(s)
+    crear_contrato(
+        s,
+        cuenta,
+        {**PLAZO_IMILE, "multa": {"tipo": "FIJO_POR_DIA", "valor": 1000}},
+        vigente_desde=date(2026, 11, 1),
+    )
+    escenario = _armar(s, cuenta)
     datos = json.loads(calcular_reporte(s, escenario.cuenta, "2026-11", ahora=DIA_5).model_dump_json())
     # Vencidos A (3 días) y D (6 días) más C tarde (6 días): 15 días a 1 000.
     assert datos["multa"] == {

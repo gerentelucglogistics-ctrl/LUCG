@@ -181,3 +181,60 @@ const TEXTO_CONCEPTO_CARGO: Record<string, string> = {
 export function textoConceptoCargo(concepto: string): string {
   return TEXTO_CONCEPTO_CARGO[concepto] ?? concepto;
 }
+
+// Administración de 2.1: cuentas, contratos, usuarios y documentos. Los códigos vienen de la API; un código sin texto se muestra tal cual.
+const TEXTO_TIPO_CUENTA: Record<string, string> = {
+  ALIADO: "Aliado",
+  DIRECTO: "Directo",
+  OCASIONAL: "Ocasional",
+  TIENDA: "Tienda",
+};
+
+export function textoTipoCuenta(tipo: string): string {
+  return TEXTO_TIPO_CUENTA[tipo] ?? tipo;
+}
+
+const TEXTO_ESTADO_CUENTA: Record<string, string> = { ACTIVA: "Activa", INACTIVA: "Inactiva" };
+
+export function textoEstadoCuenta(estado: string): string {
+  return TEXTO_ESTADO_CUENTA[estado] ?? estado;
+}
+
+/** Siete roles del catálogo `roles` (docs/dominio/catalogos.md). */
+const TEXTO_ROL: Record<string, string> = {
+  superadministrador: "Superadministrador",
+  coordinador: "Coordinador",
+  bodega: "Bodega",
+  repartidor: "Repartidor",
+  administrador: "Administrador de cuenta",
+  operador: "Operador",
+  consulta: "Consulta",
+};
+
+export function textoRol(rol: string): string {
+  return TEXTO_ROL[rol] ?? rol;
+}
+
+const TEXTO_ESTADO_CONTRATO: Record<string, string> = { VIGENTE: "Vigente", PROGRAMADO: "Programado", CERRADO: "Cerrado" };
+
+export function textoEstadoContrato(estado: string): string {
+  return TEXTO_ESTADO_CONTRATO[estado] ?? estado;
+}
+
+const TEXTO_MODALIDAD: Record<string, string> = { SUBCONTRATISTA: "Subcontratista", SERVICIO_PROPIO: "Servicio propio" };
+
+export function textoModalidad(modalidad: string): string {
+  return TEXTO_MODALIDAD[modalidad] ?? modalidad;
+}
+
+const TEXTO_ESTADO_DOCUMENTO: Record<string, string> = {
+  VIGENTE: "Vigente",
+  POR_VENCER: "Por vencer",
+  VENCIDO: "Vencido",
+  SIN_FECHA: "Sin fecha de vencimiento",
+  SIN_DOCUMENTOS: "Sin documentos",
+};
+
+export function textoEstadoDocumento(estado: string): string {
+  return TEXTO_ESTADO_DOCUMENTO[estado] ?? estado;
+}

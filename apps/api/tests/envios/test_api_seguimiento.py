@@ -19,11 +19,11 @@ from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy.orm import Session
 
-from app.modules.envios import exportacion
+from app.modules.envios import exportacion, router_seguimiento
 from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut, VencimientoOut
 from app.modules.envios.plazos import BOGOTA
 from tests.conectores.imile.conftest import FIXTURES, hacer_libro, importar_bytes
-from tests.fabricas import crear_contrato, crear_cuenta, fusionar_reglas
+from tests.fabricas import crear_contrato, crear_cuenta, versionar_reglas
 
 BASE = "/api/v1/seguimiento"
 XLSX = f"{BASE}/vencimientos.xlsx"
@@ -69,7 +69,7 @@ def test_permisos_internos_200(
 def test_permisos_cuenta_y_repartidor_403(
     api_lectura: TestClient, cabeceras_lectura: Cabeceras, cuenta_imile: uuid.UUID, ruta: str
 ) -> None:
-    de_cuenta = cabeceras_lectura(["coordinador"], org_tipo="cuenta", org_id=cuenta_imile)
+    de_cuenta = cabeceras_lectura(["consulta"], org_tipo="cuenta", org_id=cuenta_imile)
     assert _get(api_lectura, ruta, cuenta_imile, de_cuenta).status_code == 403
     assert _get(api_lectura, ruta, cuenta_imile, cabeceras_lectura(["repartidor"])).status_code == 403
 
@@ -211,7 +211,7 @@ def test_multa_api_montos_como_string_decimal(
     cuenta_dos: uuid.UUID,
 ) -> None:
     cuenta = cuenta_dos
-    fusionar_reglas(sesion_lucg, cuenta, {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": 1000}})
+    versionar_reglas(sesion_lucg, cuenta, {"multa": {"tipo": "FIJO_POR_ENVIO", "valor": 1000}})
     cuerpo = _get(api_lectura, "/vencimientos", cuenta, cabeceras_lectura(), limite=1).json()
     assert cuerpo["multa"]["estado"] == "CALCULADA"
     assert cuerpo["multa"]["total"] == "219000.00"
@@ -288,7 +288,12 @@ def test_xlsx_horas_bogota_sin_zona(
     cabeceras_lectura: Cabeceras,
     sesion_lucg: Session,
     cuenta_dos: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Misma hora en las dos peticiones: el retraso de los pendientes vencidos crece con el reloj (redondeado a
+    # 0,01 h = 36 s) y, sin fijarla, la lista y el .xlsx podían caer a lados distintos de ese redondeo.
+    ahora = datetime.now(UTC)
+    monkeypatch.setattr(router_seguimiento, "hora_actual", lambda: ahora)
     h = cabeceras_lectura()
     json = _get(api_lectura, "/vencimientos", cuenta_dos, h, limite=500).json()
     por_guia = {v["guia_lucg"]: v for v in json["items"]}
@@ -417,7 +422,7 @@ def test_xlsx_permisos(
     api_lectura: TestClient, cabeceras_lectura: Cabeceras, cuenta_imile: uuid.UUID
 ) -> None:
     params = {"cuenta_id": str(cuenta_imile)}
-    de_cuenta = cabeceras_lectura(["coordinador"], org_tipo="cuenta", org_id=cuenta_imile)
+    de_cuenta = cabeceras_lectura(["consulta"], org_tipo="cuenta", org_id=cuenta_imile)
     assert api_lectura.get(XLSX, params=params, headers=de_cuenta).status_code == 403
     assert api_lectura.get(XLSX, params=params).status_code == 401
     sin_datos = api_lectura.get(XLSX, params=params, headers=cabeceras_lectura(["superadministrador"]))

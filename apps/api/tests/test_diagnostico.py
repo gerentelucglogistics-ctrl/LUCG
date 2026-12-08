@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -10,7 +11,7 @@ RUTAS = [
     ("get", "/api/v1/diagnostico/jobs/1"),
 ]
 SIN_ROL: list[dict[str, Any]] = [
-    {"org_tipo": "cuenta", "roles": ["superadministrador"]},
+    {"org_tipo": "cuenta", "roles": ["consulta"]},
     {"org_tipo": "lucg", "roles": []},
 ]
 
@@ -26,29 +27,38 @@ def test_diagnostico_sin_rol_403(
     client: TestClient,
     emitir_token: Callable[..., str],
     jwks_falso: Callable[..., None],
+    usuario_confirmado: Callable[..., uuid.UUID],
     metodo: str,
     ruta: str,
     meta: dict[str, Any],
 ) -> None:
     jwks_falso()
-    token = emitir_token(app_metadata=meta)
+    usuario = usuario_confirmado(meta["roles"], org_tipo=meta["org_tipo"])
+    token = emitir_token(sub=str(usuario))
     r = getattr(client, metodo)(ruta, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 403
 
 
 def test_error_de_prueba_lanza(
-    client: TestClient, emitir_token: Callable[..., str], jwks_falso: Callable[..., None]
+    client: TestClient,
+    emitir_token: Callable[..., str],
+    jwks_falso: Callable[..., None],
+    usuario_confirmado: Callable[..., uuid.UUID],
 ) -> None:
     jwks_falso()
+    token = emitir_token(sub=str(usuario_confirmado(["superadministrador"])))
     with pytest.raises(RuntimeError, match="Error de prueba Sentry"):
-        client.post("/api/v1/diagnostico/error", headers={"Authorization": f"Bearer {emitir_token()}"})
+        client.post("/api/v1/diagnostico/error", headers={"Authorization": f"Bearer {token}"})
 
 
 def test_ping_se_encola(
-    client: TestClient, emitir_token: Callable[..., str], jwks_falso: Callable[..., None]
+    client: TestClient,
+    emitir_token: Callable[..., str],
+    jwks_falso: Callable[..., None],
+    usuario_confirmado: Callable[..., uuid.UUID],
 ) -> None:
     jwks_falso()
-    h = {"Authorization": f"Bearer {emitir_token()}"}
+    h = {"Authorization": f"Bearer {emitir_token(sub=str(usuario_confirmado(['superadministrador'])))}"}
     r = client.post("/api/v1/diagnostico/ping", headers=h)
     assert r.status_code == 200
     job_id = r.json()["job_id"]

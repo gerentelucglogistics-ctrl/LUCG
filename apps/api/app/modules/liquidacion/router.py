@@ -13,7 +13,7 @@ procrastinate. Un fallo al encolar no vuelve 500 lo ya guardado: va a Sentry sol
 
 import uuid
 from collections.abc import Callable, Iterable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 import sentry_sdk
@@ -21,11 +21,12 @@ from fastapi import APIRouter, Depends, Path, Response
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.core.auth import Principal, requiere_rol
+from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.paginacion import Limite, Posicion
 from app.jobs import worker
 from app.modules.conectores.imile import cierre_mes
+from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion import equivalencias, exportacion, periodos, repartidores
 from app.modules.liquidacion.calculo import FORMATO_PERIODO
 from app.modules.liquidacion.cargos_servicio import cuentas_por_reconciliar
@@ -47,9 +48,12 @@ from app.modules.liquidacion.esquemas import (
     TarifaOut,
 )
 
-# Una sola instancia: FastAPI la resuelve una vez por petición aunque la usen el router y las rutas.
-coordinador = requiere_rol("coordinador")
-PrincipalDep = Annotated[Principal, Depends(coordinador)]
+# Una sola instancia por permiso: FastAPI la resuelve una vez por petición aunque la usen router y rutas.
+puede_ver = requiere_permiso("liquidacion.ver")
+puede_editar = requiere_permiso("liquidacion.editar")
+puede_cerrar = requiere_permiso("liquidacion.cerrar")
+PrincipalDep = Annotated[Principal, Depends(puede_editar)]
+PrincipalCierreDep = Annotated[Principal, Depends(puede_cerrar)]
 
 Periodo = Annotated[str, Path(pattern=FORMATO_PERIODO.pattern)]
 
@@ -57,6 +61,10 @@ Periodo = Annotated[str, Path(pattern=FORMATO_PERIODO.pattern)]
 def hora_actual() -> datetime:
     """Único punto que lee el reloj; los servicios reciben la hora inyectada (las pruebas la fijan)."""
     return datetime.now(UTC)
+
+
+def _hoy_bogota() -> date:
+    return hora_actual().astimezone(BOGOTA).date()
 
 
 def sesion_sin_transaccion() -> Iterator[Session]:
@@ -93,14 +101,12 @@ async def _encolar_cargos(cuentas: Iterable[uuid.UUID]) -> None:
 
 
 router_equivalencias = APIRouter(
-    prefix="/equivalencias", tags=["equivalencias"], dependencies=[Depends(coordinador)]
+    prefix="/equivalencias", tags=["equivalencias"], dependencies=[Depends(puede_ver)]
 )
 router_repartidores = APIRouter(
-    prefix="/repartidores", tags=["repartidores"], dependencies=[Depends(coordinador)]
+    prefix="/repartidores", tags=["repartidores"], dependencies=[Depends(puede_ver)]
 )
-router_liquidacion = APIRouter(
-    prefix="/liquidacion", tags=["liquidación"], dependencies=[Depends(coordinador)]
-)
+router_liquidacion = APIRouter(prefix="/liquidacion", tags=["liquidación"], dependencies=[Depends(puede_ver)])
 
 
 # --- equivalencias -------------------------------------------------------------------------------------
@@ -161,20 +167,22 @@ async def reasignar_equivalencia(
 
 
 @router_repartidores.get("", response_model=list[RepartidorOut])
-def listar_repartidores(s: SesionDep) -> list[RepartidorOut]:
-    return repartidores.listar_repartidores(s)
+def listar_repartidores(s: SesionDep, sin_usuario: bool = False) -> list[RepartidorOut]:
+    return repartidores.listar_repartidores(s, _hoy_bogota(), sin_usuario=sin_usuario)
 
 
 @router_repartidores.post("", response_model=RepartidorOut, status_code=201)
 def crear_repartidor(datos: RepartidorIn, p: PrincipalDep, s: SesionDep) -> RepartidorOut:
-    return repartidores.crear_repartidor(s, datos, actor_id=uuid.UUID(p.user_id))
+    return repartidores.crear_repartidor(s, datos, actor_id=uuid.UUID(p.user_id), hoy=_hoy_bogota())
 
 
 @router_repartidores.patch("/{repartidor_id}", response_model=RepartidorOut)
 def actualizar_repartidor(
     repartidor_id: uuid.UUID, cambios: RepartidorCambiosIn, p: PrincipalDep, s: SesionDep
 ) -> RepartidorOut:
-    return repartidores.actualizar_repartidor(s, repartidor_id, cambios, actor_id=uuid.UUID(p.user_id))
+    return repartidores.actualizar_repartidor(
+        s, repartidor_id, cambios, actor_id=uuid.UUID(p.user_id), hoy=_hoy_bogota()
+    )
 
 
 @router_repartidores.get("/{repartidor_id}/tarifas", response_model=list[TarifaOut])
@@ -298,7 +306,7 @@ def exportable_csv(periodo: Periodo, s: SesionDep) -> Response:
 
 
 @router_liquidacion.post("/periodos/{periodo}/cerrar", response_model=PeriodoOut)
-def cerrar_periodo(periodo: Periodo, p: PrincipalDep, s: SesionDep) -> PeriodoOut:
+def cerrar_periodo(periodo: Periodo, p: PrincipalCierreDep, s: SesionDep) -> PeriodoOut:
     """Congela el periodo con totales y huella; cerrar de nuevo devuelve lo congelado.
 
     Delega en el cierre conjunto `cierre_mes.cerrar_mes` (ADR-018): ninguna vía cierra sin la verificación

@@ -17,7 +17,7 @@ from app.modules.conectores.imile.columnas import LL_GUIA, LL_HORA
 from app.modules.conectores.imile.errores import StorageNoDisponible
 from app.modules.conectores.imile.esquemas import ConteosOut, ImportacionOut
 from tests.conectores.imile.conftest import DATO_PERSONAL, error_de_base, fixture_bytes, hacer_libro
-from tests.fabricas import fusionar_reglas
+from tests.fabricas import versionar_reglas
 
 
 def _filas_llegada_unicas(n: int) -> tuple[list[str], list[dict[str, Any]]]:
@@ -297,7 +297,7 @@ def test_cli_calidad_reglas_invalidas_no_cambian_el_codigo_de_salida(
 ) -> None:
     reglas = {"controles_calidad": {"MISMO_PUNTO": {"radio_m": -5}}}
     with Session(engine_admin) as s:
-        fusionar_reglas(s, cuenta_confirmada, reglas)
+        versionar_reglas(s, cuenta_confirmada, reglas)
         s.commit()
 
     codigo = cli.main([str(_entregas_dia(tmp_path)), "--cuenta", str(cuenta_confirmada)])

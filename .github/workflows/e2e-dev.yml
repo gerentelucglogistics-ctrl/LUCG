@@ -22,6 +22,11 @@ jobs:
       E2E_USER_REPARTIDOR: ${{ secrets.E2E_USER_REPARTIDOR }}
       E2E_PASS_REPARTIDOR: ${{ secrets.E2E_PASS_REPARTIDOR }}
       E2E_TOKEN_ADMIN: ${{ secrets.E2E_TOKEN_ADMIN }}
+      # Usuarios externos de las cuentas e2e A y B (plan 2.1-17); sin ellos rls-externos.spec.ts se salta.
+      E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}
+      E2E_PASS_CUENTA_A: ${{ secrets.E2E_PASS_CUENTA_A }}
+      E2E_USER_CUENTA_B: ${{ secrets.E2E_USER_CUENTA_B }}
+      E2E_PASS_CUENTA_B: ${{ secrets.E2E_PASS_CUENTA_B }}
       E2E_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       E2E_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
       # Cuenta de pruebas «E2E IMILE» (plan 09); sin ella importaciones-api.spec.ts se salta.

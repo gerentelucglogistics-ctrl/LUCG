@@ -24,11 +24,16 @@ Orden (RESEARCH, Patrón 4):
    cuenta), EventoIdReutilizado. Si al crear el envío una referencia o un bulto ya es de otro envío de la
    cuenta (unicidad por cuenta), CodigoDeOtroEnvio (409); se detecta por la restricción, sin consulta previa,
    así no hay ventana de carrera ni depende de lo que la RLS deje ver.
+   Crear un envío de una cuenta INACTIVA → CuentaInactiva (409, D-11 de 2.1); los eventos sobre envíos
+   existentes de esa cuenta siguen.
 
 Decisiones:
 - `hora_servidor` = greatest(clock_timestamp(), última del envío + 1 µs), calculada con el envío bloqueado:
   estrictamente creciente por envío aunque haya varios eventos en una transacción (D-03, Pitfall 2).
-- Contrato vigente: el de la fecha de Bogotá del registro. Reglas mal tipadas (las rechaza
+- Contrato vigente: el de la fecha de Bogotá del registro para `evento_facturable`; para `fecha_limite`, el
+  vigente el día de llegada en Bogotá (`hora_dispositivo` o, si falta, `hora_servidor`; D-09 de 2.1,
+  Pitfall 4). Sin contrato ese día, el vigente hoy (pregunta 7 de RESEARCH, ADR-021). Un contrato nuevo o
+  cerrado después nunca mueve una `fecha_limite` ya fijada: no se recalcula. Reglas mal tipadas (las rechaza
   `calcular_fecha_limite` o `evento_facturable` fuera del catálogo) → ReglasContratoInvalidas (409): la
   solicitud es válida y lo que falla es la configuración del contrato; nunca un 500.
 - `fecha_limite` se fija cuando la llegada fija el plazo (`Aplicacion.completa_llegada`): IMILE_LLEGADA crea
@@ -67,6 +72,7 @@ from app.modules.envios.errores import (
     CodigoDeOtroEnvio,
     CorreccionInvalida,
     CorreccionSinPermiso,
+    CuentaInactiva,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoPorBultoNoSoportado,
@@ -88,7 +94,7 @@ from app.modules.envios.estados import (
     TipoCustodia,
     TipoEvento,
 )
-from app.modules.envios.plazos import calcular_fecha_limite
+from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 
 
 @dataclass(frozen=True)
@@ -165,10 +171,14 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
         resultado = aplicar(envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas))
         nueva = resultado.proyeccion
         assert nueva.estado is not None  # aplicar siempre deja un estado o lanza
-        # La llegada fija el plazo al crear el envío o al completar una entrega sin llegada (D-09 de 1.2).
-        fecha_limite = (
-            _fecha_limite(ev.hora_dispositivo or hora, reglas) if resultado.completa_llegada else None
-        )
+        # La llegada fija el plazo al crear el envío o al completar una entrega sin llegada (D-09 de 1.2),
+        # con las reglas del contrato vigente el día de llegada en Bogotá (D-09 de 2.1, Pitfall 4).
+        fecha_limite = None
+        if resultado.completa_llegada:
+            llegada = ev.hora_dispositivo or hora
+            fecha_llegada = llegada.astimezone(BOGOTA).date()
+            reglas_llegada = reglas_vigentes(s, envio.cuenta_id, en=fecha_llegada, o_hoy=True)
+            fecha_limite = _fecha_limite(llegada, reglas_llegada)
 
         payload = dict(ev.payload)
         if resultado.conflicto is not None:
@@ -407,10 +417,26 @@ def _resolver_o_crear(s: Session, ev: EventoNuevo, d: DatosEnvioNuevo) -> tuple[
         {"c": d.cuenta_id, "t": tipo, "v": valor},
     ).scalar_one_or_none()
     creado = encontrado is None
+    if creado:
+        exigir_cuenta_activa(s, d.cuenta_id)
     envio_id = _crear_envio(s, d) if creado else uuid.UUID(str(encontrado))
     if ev.envio_id is not None and ev.envio_id != envio_id:
         raise PayloadInvalido("envio_id no corresponde al envío de la referencia")
     return envio_id, creado
+
+
+def exigir_cuenta_activa(s: Session, cuenta_id: uuid.UUID) -> None:
+    """D-11 de 2.1: una cuenta INACTIVA no crea envíos nuevos → CuentaInactiva (409).
+
+    Solo se exige al crear: los eventos sobre envíos existentes (entregas de lo que ya está en bodega o en
+    ruta) siguen. Una cuenta que la RLS no deja ver no se bloquea aquí: crear su envío ya lo impide la RLS.
+    """
+    inactiva: bool = s.execute(
+        text("select exists (select 1 from app.cuentas where id = :c and estado <> 'ACTIVA')"),
+        {"c": cuenta_id},
+    ).scalar_one()
+    if inactiva:
+        raise CuentaInactiva()
 
 
 def _crear_envio(s: Session, d: DatosEnvioNuevo) -> uuid.UUID:
@@ -527,9 +553,18 @@ def reglas_del_contrato(contrato: RowMapping | None) -> Mapping[str, Any]:
     return reglas
 
 
-def reglas_vigentes(s: Session, cuenta_id: uuid.UUID, *, en: date | None = None) -> Mapping[str, Any]:
-    """Reglas del contrato vigente en la fecha de Bogotá `en` (hoy si falta); sin contrato, {} (defaults)."""
-    return reglas_del_contrato(contrato_vigente(s, cuenta_id, en=en))
+def reglas_vigentes(
+    s: Session, cuenta_id: uuid.UUID, *, en: date | None = None, o_hoy: bool = False
+) -> Mapping[str, Any]:
+    """Reglas del contrato vigente en la fecha de Bogotá `en` (hoy si falta); sin contrato, {} (defaults).
+
+    Con `o_hoy`, si no hay contrato en `en` se usan las del vigente hoy (pregunta 7 de RESEARCH de 2.1,
+    ADR-021): una llegada fechada antes del primer contrato conserva el comportamiento previo.
+    """
+    contrato = contrato_vigente(s, cuenta_id, en=en)
+    if contrato is None and o_hoy and en is not None:
+        contrato = contrato_vigente(s, cuenta_id)
+    return reglas_del_contrato(contrato)
 
 
 def _facturable(reglas: Mapping[str, Any]) -> str:

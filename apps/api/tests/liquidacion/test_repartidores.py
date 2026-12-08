@@ -6,15 +6,18 @@ vuelve al de coordinador antes de llamar a los servicios.
 
 import uuid
 from collections import Counter
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
 from app.modules.liquidacion.errores import (
+    DocumentoRepetido,
+    DocumentoTipoNoValido,
     MotivoObligatorio,
     RepartidorDuplicado,
     RepartidorNoEncontrado,
@@ -22,8 +25,11 @@ from app.modules.liquidacion.errores import (
     TarifaNoEncontrada,
     TarifaSolapada,
     TarifaVigenciaInvalida,
+    VencimientoRequerido,
+    VinculacionNoValida,
 )
 from app.modules.liquidacion.esquemas import (
+    DocumentoRepartidorIn,
     RepartidorCambiosIn,
     RepartidorIn,
     TarifaCambiosIn,
@@ -35,10 +41,11 @@ from app.modules.liquidacion.repartidores import (
     corregir_tarifa,
     crear_repartidor,
     crear_tarifa,
+    estado_documento,
     listar_repartidores,
     listar_tarifas,
 )
-from tests.fabricas import fijar_contexto
+from tests.fabricas import crear_usuario, fijar_contexto
 from tests.liquidacion.conftest import (
     T1,
     T2,
@@ -365,3 +372,178 @@ def test_tarifa_mitad_de_mes_por_correccion(sesion_lucg: Session, cuenta: uuid.U
     crear_tarifa(sesion_lucg, r, TarifaIn(valor=T2, vigente_desde=date(2026, 10, 23)), actor_id=ACTOR)
     assert generar_cargos_cuenta(sesion_lucg, cuenta).generados == 33
     assert _neto(sesion_lucg, cuenta, r) == (95, 62 * T1 + 33 * T2)
+
+
+# --- vinculación y documentos (fase 2.1, D-21; D-17) ----------------------------------------------------
+
+HOY = date(2026, 12, 9)
+
+
+def _doc(tipo: str, vence: date | None, numero: str = "NUM-777") -> DocumentoRepartidorIn:
+    return DocumentoRepartidorIn(tipo=tipo, numero=numero, vence=vence)  # type: ignore[arg-type]
+
+
+def test_documentos_estado(sesion_lucg: Session) -> None:
+    coordinador(sesion_lucg)
+    docs = [
+        _doc("LICENCIA", date(2026, 12, 1)),
+        _doc("PILA", date(2026, 12, 20)),
+        _doc("ARL", date(2027, 3, 1)),
+        _doc("CONTRATO", None),
+    ]
+    r = crear_repartidor(
+        sesion_lucg, RepartidorIn(nombre=f"Docs {sufijo()}", documentos=docs), actor_id=ACTOR, hoy=HOY
+    )
+    assert {d.tipo: d.estado for d in r.documentos} == {
+        "LICENCIA": "VENCIDO",
+        "PILA": "POR_VENCER",
+        "ARL": "VIGENTE",
+        "CONTRATO": "SIN_FECHA",
+    }
+    assert r.alerta_documentos == "VENCIDO"
+    assert estado_documento(_doc("ARL", HOY), HOY, 30) == "POR_VENCER"
+    assert estado_documento(_doc("ARL", date(2027, 1, 8)), HOY, 30) == "POR_VENCER"
+    assert estado_documento(_doc("ARL", date(2027, 1, 9)), HOY, 30) == "VIGENTE"
+    sin = crear_repartidor(sesion_lucg, RepartidorIn(nombre=f"Sin {sufijo()}"), actor_id=ACTOR, hoy=HOY)
+    assert (sin.documentos, sin.alerta_documentos, sin.vinculacion) == ([], "SIN_DOCUMENTOS", "POR_ENTREGA")
+    vigente = crear_repartidor(
+        sesion_lucg,
+        RepartidorIn(
+            nombre=f"Vig {sufijo()}", documentos=[_doc("ARL", date(2027, 6, 1)), _doc("CONTRATO", None)]
+        ),
+        actor_id=ACTOR,
+        hoy=HOY,
+    )
+    assert vigente.alerta_documentos == "VIGENTE"
+    por_vencer = crear_repartidor(
+        sesion_lucg,
+        RepartidorIn(nombre=f"PV {sufijo()}", documentos=[_doc("ARL", date(2026, 12, 20))]),
+        actor_id=ACTOR,
+        hoy=HOY,
+    )
+    assert por_vencer.alerta_documentos == "POR_VENCER"
+
+
+def test_documentos_validacion(sesion_lucg: Session) -> None:
+    coordinador(sesion_lucg)
+    with pytest.raises(ValidationError):
+        _doc("PASAPORTE", None)
+    with pytest.raises(ValidationError):
+        _doc("CONTRATO", None, numero="  ")
+    with pytest.raises(ValidationError):
+        DocumentoRepartidorIn.model_validate({"tipo": "ARL", "numero": "1", "extra": 1})
+    with pytest.raises(DocumentoRepetido):
+        crear_repartidor(
+            sesion_lucg,
+            RepartidorIn(
+                nombre=f"Rep {sufijo()}",
+                documentos=[_doc("LICENCIA", HOY), _doc("LICENCIA", date(2027, 1, 1))],
+            ),
+            actor_id=ACTOR,
+        )
+    with pytest.raises(VencimientoRequerido):
+        crear_repartidor(
+            sesion_lucg,
+            RepartidorIn(nombre=f"Sin vence {sufijo()}", documentos=[_doc("LICENCIA", None)]),
+            actor_id=ACTOR,
+        )
+    sesion_lucg.execute(
+        text("update app.tipos_documento_repartidor set activo = false where codigo = 'PILA'")
+    )
+    with pytest.raises(DocumentoTipoNoValido):
+        crear_repartidor(
+            sesion_lucg,
+            RepartidorIn(nombre=f"Inactivo {sufijo()}", documentos=[_doc("PILA", HOY)]),
+            actor_id=ACTOR,
+        )
+
+
+def test_documentos_aviso_parametro(sesion_lucg: Session) -> None:
+    coordinador(sesion_lucg)
+    sesion_lucg.execute(text("update app.parametros set valor = '10' where clave = 'documentos_aviso_dias'"))
+    r = crear_repartidor(
+        sesion_lucg,
+        RepartidorIn(nombre=f"Aviso {sufijo()}", documentos=[_doc("ARL", date(2026, 12, 20))]),
+        actor_id=ACTOR,
+        hoy=HOY,
+    )
+    assert r.documentos[0].estado == "VIGENTE"
+    for valor in ('"abc"', "-5"):
+        sesion_lucg.execute(
+            text("update app.parametros set valor = :v where clave = 'documentos_aviso_dias'"), {"v": valor}
+        )
+        otra = listar_repartidores(sesion_lucg, HOY)
+        assert next(x for x in otra if x.id == r.id).documentos[0].estado == "POR_VENCER"
+
+
+def test_vinculacion(sesion_lucg: Session) -> None:
+    coordinador(sesion_lucg)
+    r = crear_repartidor(sesion_lucg, RepartidorIn(nombre=f"Vinc {sufijo()}"), actor_id=ACTOR)
+    nuevo = actualizar_repartidor(
+        sesion_lucg, r.id, RepartidorCambiosIn(vinculacion="NOMINA"), actor_id=ACTOR
+    )
+    assert nuevo.vinculacion == "NOMINA"
+    with pytest.raises(VinculacionNoValida):
+        actualizar_repartidor(sesion_lucg, r.id, RepartidorCambiosIn(vinculacion="OTRA"), actor_id=ACTOR)
+    with pytest.raises(VinculacionNoValida):
+        crear_repartidor(
+            sesion_lucg, RepartidorIn(nombre=f"Otra {sufijo()}", vinculacion="OTRA"), actor_id=ACTOR
+        )
+    mixto = crear_repartidor(
+        sesion_lucg, RepartidorIn(nombre=f"Mixto {sufijo()}", vinculacion="MIXTO"), actor_id=ACTOR
+    )
+    assert mixto.vinculacion == "MIXTO"
+
+
+def test_documentos_auditoria(sesion_lucg: Session) -> None:
+    coordinador(sesion_lucg)
+    r = crear_repartidor(sesion_lucg, RepartidorIn(nombre=f"Aud {sufijo()}"), actor_id=ACTOR)
+    cambios = RepartidorCambiosIn(documentos=[_doc("LICENCIA", date(2027, 5, 5), numero="LIC-998877")])
+    actualizado = actualizar_repartidor(sesion_lucg, r.id, cambios, actor_id=ACTOR, hoy=HOY)
+    assert actualizado.documentos[0].numero == "LIC-998877"
+    igual = actualizar_repartidor(sesion_lucg, r.id, cambios, actor_id=ACTOR, hoy=HOY)
+    assert [d.numero for d in igual.documentos] == ["LIC-998877"]
+    solo_vinculacion = actualizar_repartidor(
+        sesion_lucg, r.id, RepartidorCambiosIn(vinculacion="MIXTO"), actor_id=ACTOR
+    )
+    assert [d.numero for d in solo_vinculacion.documentos] == ["LIC-998877"]
+    filas = _auditoria(sesion_lucg, "repartidores", r.id)
+    assert [f["valor_nuevo"] for f in filas[1:]] == [
+        {"documentos_cambiados": True},
+        {},
+        {"vinculacion_cambiada": True},
+    ]
+    assert "LIC-998877" not in str(filas)
+    creado = crear_repartidor(
+        sesion_lucg,
+        RepartidorIn(nombre=f"Aud2 {sufijo()}", vinculacion="NOMINA", documentos=[_doc("CONTRATO", None)]),
+        actor_id=ACTOR,
+    )
+    nuevo = _auditoria(sesion_lucg, "repartidores", creado.id)[0]["valor_nuevo"]
+    assert nuevo == {
+        "documento": False,
+        "activo": True,
+        "vinculacion_cambiada": True,
+        "documentos_cambiados": True,
+    }
+
+
+def test_sin_usuario(sesion_lucg: Session) -> None:
+    coordinador(sesion_lucg)
+    libre = crear_repartidor(sesion_lucg, RepartidorIn(nombre=f"Libre {sufijo()}"), actor_id=ACTOR)
+    ligado = crear_repartidor(sesion_lucg, RepartidorIn(nombre=f"Ligado {sufijo()}"), actor_id=ACTOR)
+    usuario = crear_usuario(sesion_lucg, ["repartidor"])
+    sesion_lucg.execute(
+        text("update app.repartidores set usuario_id = :u where id = :i"), {"u": usuario, "i": ligado.id}
+    )
+    libres = {r.id for r in listar_repartidores(sesion_lucg, HOY, sin_usuario=True)}
+    todos = {r.id: r for r in listar_repartidores(sesion_lucg, HOY)}
+    assert libre.id in libres and ligado.id not in libres
+    assert todos[ligado.id].usuario_id == usuario and todos[libre.id].usuario_id is None
+
+
+def test_hoy_bogota_borde_medianoche(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.modules.liquidacion import router
+
+    monkeypatch.setattr(router, "hora_actual", lambda: datetime(2026, 12, 10, 4, 30, tzinfo=UTC))
+    assert router._hoy_bogota() == HOY  # 23:30 del 9 en Bogotá
