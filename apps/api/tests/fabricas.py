@@ -39,9 +39,10 @@ def crear_usuario(
     org_tipo: str = "lucg",
     cuenta_id: uuid.UUID | None = None,
     estado: str = "ACTIVO",
+    usuario_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Fila de app.usuarios (la fuente de roles y estado desde D-01). No confirma."""
-    usuario = uuid.uuid4()
+    usuario = usuario_id or uuid.uuid4()
     s.execute(
         text(
             "insert into app.usuarios (id, org_tipo, cuenta_id, nombre, roles, estado)"
