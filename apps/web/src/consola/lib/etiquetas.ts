@@ -215,12 +215,6 @@ export function textoRol(rol: string): string {
   return TEXTO_ROL[rol] ?? rol;
 }
 
-const TEXTO_VINCULACION: Record<string, string> = { POR_ENTREGA: "Por entrega", NOMINA: "Nómina", MIXTO: "Mixto" };
-
-export function textoVinculacion(vinculacion: string): string {
-  return TEXTO_VINCULACION[vinculacion] ?? vinculacion;
-}
-
 const TEXTO_ESTADO_CONTRATO: Record<string, string> = { VIGENTE: "Vigente", PROGRAMADO: "Programado", CERRADO: "Cerrado" };
 
 export function textoEstadoContrato(estado: string): string {
@@ -231,18 +225,6 @@ const TEXTO_MODALIDAD: Record<string, string> = { SUBCONTRATISTA: "Subcontratist
 
 export function textoModalidad(modalidad: string): string {
   return TEXTO_MODALIDAD[modalidad] ?? modalidad;
-}
-
-/** Documentos que se llevan por repartidor (catálogo `tipos_documento_repartidor`); no es el documento de identidad. */
-const TEXTO_DOCUMENTO_REPARTIDOR: Record<string, string> = {
-  LICENCIA: "Licencia de conducción",
-  CONTRATO: "Contrato",
-  PILA: "Planilla PILA",
-  ARL: "Afiliación a ARL",
-};
-
-export function textoDocumentoRepartidor(tipo: string): string {
-  return TEXTO_DOCUMENTO_REPARTIDOR[tipo] ?? tipo;
 }
 
 const TEXTO_ESTADO_DOCUMENTO: Record<string, string> = {

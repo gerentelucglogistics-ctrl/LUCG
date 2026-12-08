@@ -508,6 +508,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalogos/vinculaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vinculaciones
+         * @description Vinculaciones del repartidor, activas e inactivas (para nombrar las históricas), ordenadas por código.
+         */
+        get: operations["vinculaciones_api_v1_catalogos_vinculaciones_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogos/documentos-repartidor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Documentos Repartidor
+         * @description Documentos que se llevan por repartidor (licencia, contrato, PILA, ARL), ordenados por código.
+         */
+        get: operations["documentos_repartidor_api_v1_catalogos_documentos_repartidor_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/importaciones/imile": {
         parameters: {
             query?: never;
@@ -1617,23 +1657,6 @@ export interface components {
             /** Vence */
             vence?: string | null;
         };
-        /** DocumentoRepartidorOut */
-        DocumentoRepartidorOut: {
-            /**
-             * Tipo
-             * @enum {string}
-             */
-            tipo: "LICENCIA" | "CONTRATO" | "PILA" | "ARL";
-            /** Numero */
-            numero: string;
-            /** Vence */
-            vence?: string | null;
-            /**
-             * Estado
-             * @enum {string}
-             */
-            estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
-        };
         /**
          * EntregasMesImile
          * @description Una entrega por envío: la última sin conflicto entre el inicio del periodo y el corte (Bogotá).
@@ -2642,7 +2665,7 @@ export interface components {
             /** Usuario Id */
             usuario_id: string | null;
             /** Documentos */
-            documentos: components["schemas"]["DocumentoRepartidorOut"][];
+            documentos: components["schemas"]["app__modules__liquidacion__esquemas__DocumentoRepartidorOut"][];
             /**
              * Alerta Documentos
              * @enum {string}
@@ -3092,6 +3115,15 @@ export interface components {
             /** Items */
             items: components["schemas"]["ItemVerificacionOut"][];
         };
+        /** VinculacionOut */
+        VinculacionOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Activo */
+            activo: boolean;
+        };
         /** YoOut */
         YoOut: {
             /** Usuario */
@@ -3108,6 +3140,34 @@ export interface components {
             permisos: string[];
             /** Cuenta Id */
             cuenta_id: string | null;
+        };
+        /** DocumentoRepartidorOut */
+        app__modules__catalogos__router__DocumentoRepartidorOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Vence */
+            vence: boolean;
+            /** Activo */
+            activo: boolean;
+        };
+        /** DocumentoRepartidorOut */
+        app__modules__liquidacion__esquemas__DocumentoRepartidorOut: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "LICENCIA" | "CONTRATO" | "PILA" | "ARL";
+            /** Numero */
+            numero: string;
+            /** Vence */
+            vence?: string | null;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
         };
     };
     responses: never;
@@ -4158,6 +4218,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MunicipioOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vinculaciones_api_v1_catalogos_vinculaciones_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VinculacionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    documentos_repartidor_api_v1_catalogos_documentos_repartidor_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__modules__catalogos__router__DocumentoRepartidorOut"][];
                 };
             };
             /** @description Validation Error */

@@ -39,6 +39,23 @@ const TARIFAS = [
   { id: "t2", repartidor_id: "r1", valor: "3000.00", vigente_desde: "2025-01-01", vigente_hasta: "2025-12-31", municipio_codigo: null },
 ];
 
+// Catálogos de la API (regla 8): los nombres salen de aquí, no de una lista del cliente.
+const VINCULACIONES = [
+  { codigo: "MIXTO", nombre: "Mixto", activo: true },
+  { codigo: "NOMINA", nombre: "Nómina", activo: true },
+  { codigo: "POR_ENTREGA", nombre: "Por entrega", activo: true },
+];
+const DOCUMENTOS = [
+  { codigo: "ARL", nombre: "Afiliación a ARL", vence: true, activo: true },
+  { codigo: "CONTRATO", nombre: "Contrato", vence: false, activo: true },
+  { codigo: "LICENCIA", nombre: "Licencia de conducción", vence: true, activo: true },
+  { codigo: "PILA", nombre: "Planilla PILA", vence: true, activo: true },
+];
+const CATALOGOS: Record<string, unknown> = {
+  "/api/v1/catalogos/vinculaciones": VINCULACIONES,
+  "/api/v1/catalogos/documentos-repartidor": DOCUMENTOS,
+};
+
 beforeEach(() => {
   GET.mockReset();
   POST.mockReset();
@@ -47,6 +64,7 @@ beforeEach(() => {
     if (ruta === "/api/v1/repartidores") return { data: [ANA, LUIS] };
     if (ruta === "/api/v1/catalogos/municipios") return { data: MUNICIPIOS };
     if (ruta === "/api/v1/repartidores/{repartidor_id}/tarifas") return { data: TARIFAS };
+    if (ruta in CATALOGOS) return { data: CATALOGOS[ruta] };
     return { data: {} };
   });
 });
@@ -131,9 +149,11 @@ describe("Lista de repartidores", () => {
 
 describe("Vinculación y documentos", () => {
   beforeEach(() => {
-    GET.mockImplementation(async (ruta: string) =>
-      ruta === "/api/v1/repartidores" ? { data: [BETO, CARLA] } : { data: [] },
-    );
+    GET.mockImplementation(async (ruta: string) => {
+      if (ruta === "/api/v1/repartidores") return { data: [BETO, CARLA] };
+      if (ruta in CATALOGOS) return { data: CATALOGOS[ruta] };
+      return { data: [] };
+    });
   });
 
   it("cuenta los repartidores con alerta y muestra insignias, vinculación y acceso", async () => {
@@ -165,6 +185,40 @@ describe("Vinculación y documentos", () => {
         ],
       },
     });
+  });
+
+  it("toma vinculaciones y documentos de los catálogos de la API: nombres editables, sin inactivos ni vencimiento donde no aplica", async () => {
+    CATALOGOS["/api/v1/catalogos/vinculaciones"] = [
+      { codigo: "MIXTO", nombre: "Mixto", activo: false },
+      { codigo: "NOMINA", nombre: "Nómina directa", activo: true },
+      { codigo: "POR_ENTREGA", nombre: "Por entrega", activo: true },
+    ];
+    try {
+      renderConConsulta(<ListaRepartidores />);
+      expect((await screen.findAllByText("Nómina directa")).length).toBeGreaterThan(0);
+      await userEvent.click(screen.getAllByRole("button", { name: "Editar Carla Mesa" })[0]!);
+      const dialogo = screen.getByRole("dialog");
+      expect(within(dialogo).getByLabelText("Número de Contrato")).toBeInTheDocument();
+      expect(within(dialogo).queryByLabelText("Vencimiento de Contrato")).not.toBeInTheDocument();
+      expect(within(dialogo).getByLabelText("Vencimiento de Afiliación a ARL")).toBeInTheDocument();
+      await userEvent.click(within(dialogo).getByRole("combobox", { name: "Vinculación" }));
+      expect(screen.getByRole("option", { name: "Nómina directa" })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "Mixto" })).not.toBeInTheDocument();
+    } finally {
+      CATALOGOS["/api/v1/catalogos/vinculaciones"] = VINCULACIONES;
+    }
+  });
+
+  it("sin catálogos no deja guardar (la lista de documentos saldría vacía) y avisa", async () => {
+    GET.mockImplementation(async (ruta: string) =>
+      ruta === "/api/v1/repartidores" ? { data: [BETO, CARLA] } : { error: { title: "X" }, response: { status: 500 } },
+    );
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Beto Ríos");
+    await userEvent.click(screen.getAllByRole("button", { name: "Editar Beto Ríos" })[0]!);
+    const dialogo = screen.getByRole("dialog");
+    expect(await within(dialogo).findByText(/No pudimos cargar las vinculaciones y los documentos/)).toBeInTheDocument();
+    expect(within(dialogo).getByRole("button", { name: "Guardar" })).toBeDisabled();
   });
 
   it("un 422 de documento se muestra en el diálogo", async () => {
