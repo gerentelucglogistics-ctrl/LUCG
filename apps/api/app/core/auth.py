@@ -9,6 +9,7 @@ from fastapi import Depends, Header, HTTPException, status
 from jwt import PyJWKClient
 
 from app.core.config import get_settings
+from app.core.permisos import PERMISOS, ambito_requerido, permisos_de
 from app.core.usuario_sesion import FilaUsuario
 
 
@@ -85,10 +86,38 @@ def principal_actual(
     )
 
 
-def requiere_rol(*roles: str) -> Callable[..., Principal]:
+def requiere_rol(*roles: str) -> Callable[..., Principal]:  # se borra en la tarea 2 de 2.1-03
     def dep(p: Annotated[Principal, Depends(principal_actual)]) -> Principal:
         if p.org_tipo == "lucg" and ("superadministrador" in p.roles or any(r in p.roles for r in roles)):
             return p
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Sin permiso")
 
     return dep
+
+
+class PermisoRequerido:
+    """Dependencia de ruta: concede si algún permiso pedido está en la unión de los de los roles (D-03).
+
+    `permisos` queda expuesto para que las pruebas genéricas de rutas lean qué declara cada una. Sin atajo
+    de superadministrador: sus permisos están en la matriz. El ámbito sale de los roles del permiso (D-02).
+    """
+
+    def __init__(self, permisos: tuple[str, ...]) -> None:
+        if not permisos:
+            raise ValueError("requiere_permiso necesita al menos un permiso")
+        for permiso in permisos:
+            if permiso not in PERMISOS:
+                raise KeyError(f"Permiso inexistente: {permiso}")
+        self.permisos: frozenset[str] = frozenset(permisos)
+
+    def __call__(self, p: Annotated[Principal, Depends(principal_actual)]) -> Principal:
+        concedidos = permisos_de(p.roles)
+        for permiso in self.permisos:
+            ambito = ambito_requerido(permiso)
+            if permiso in concedidos and ambito in (None, p.org_tipo):
+                return p
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sin permiso")
+
+
+def requiere_permiso(*permisos: str) -> PermisoRequerido:
+    return PermisoRequerido(permisos)
