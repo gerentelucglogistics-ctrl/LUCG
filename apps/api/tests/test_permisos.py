@@ -1,0 +1,157 @@
+"""La matriz de permisos del código es la del documento y la de app.roles (D-04, T-2.1-21)."""
+
+import re
+from pathlib import Path
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.auth import Principal, requiere_permiso
+from app.core.permisos import EXTERNOS, INTERNOS, PERMISOS, ambito_requerido, permisos_de
+
+RAIZ = Path(__file__).resolve().parents[3]
+DOC = RAIZ / "docs" / "dominio" / "permisos.md"
+ROLES_DOC = [
+    "superadministrador",
+    "coordinador",
+    "bodega",
+    "repartidor",
+    "administrador",
+    "operador",
+    "consulta",
+]
+
+
+# Copia de celdas/tablas de tests/envios/test_estados_vs_doc.py (no se importa entre pruebas).
+def celdas(linea: str) -> list[str]:
+    return [c.strip() for c in linea.strip().strip("|").split("|")]
+
+
+def tablas(texto: str) -> list[tuple[list[str], list[list[str]]]]:
+    res: list[tuple[list[str], list[list[str]]]] = []
+    lineas = texto.split("\n")
+    i = 0
+    while i < len(lineas):
+        linea = lineas[i]
+        if linea.startswith("|") and i + 1 < len(lineas) and re.match(r"^\|[\s:|-]+\|?\s*$", lineas[i + 1]):
+            cab = celdas(linea)
+            filas = []
+            i += 2
+            while i < len(lineas) and lineas[i].startswith("|"):
+                filas.append(celdas(lineas[i]))
+                i += 1
+            res.append((cab, filas))
+            continue
+        i += 1
+    return res
+
+
+def _principal(roles: list[str], org_tipo: str = "lucg") -> Principal:
+    return Principal(user_id="u", org_tipo=org_tipo, org_id=None, roles=roles)
+
+
+def test_matriz_igual_al_documento() -> None:
+    encontradas = [t for t in tablas(DOC.read_text(encoding="utf-8")) if t[0][0] == "permiso"]
+    assert len(encontradas) == 1
+    cab, filas = encontradas[0]
+    assert cab == ["permiso", *ROLES_DOC]
+    doc = {
+        f[0]: frozenset(r for r, marca in zip(ROLES_DOC, f[1:], strict=True) if marca == "✓") for f in filas
+    }
+    assert [f[0] for f in filas] == list(doc), "permiso repetido en el documento"
+    assert doc == PERMISOS
+
+
+def test_roles_del_codigo_son_los_de_app_roles(sesion_lucg: Session) -> None:
+    en_base = {f[0] for f in sesion_lucg.execute(text("select codigo from app.roles")).all()}
+    assert INTERNOS | EXTERNOS == en_base
+    assert INTERNOS.isdisjoint(EXTERNOS)
+    ambitos = dict(sesion_lucg.execute(text("select codigo, ambito from app.roles")).all())
+    assert {r for r, a in ambitos.items() if a == "lucg"} == INTERNOS
+    assert {r for r, a in ambitos.items() if a == "cuenta"} == EXTERNOS
+
+
+def test_todo_permiso_usa_roles_conocidos() -> None:
+    for quienes in PERMISOS.values():
+        assert quienes
+        assert quienes <= INTERNOS | EXTERNOS
+
+
+def test_union_de_roles() -> None:
+    assert permisos_de(["bodega", "repartidor"]) == permisos_de(["bodega"]) | permisos_de(["repartidor"])
+    assert "prueba_campo.registrar" in permisos_de(["bodega", "repartidor"])
+    assert "prueba_campo.registrar" not in permisos_de(["bodega"])
+    assert permisos_de([]) == frozenset()
+
+
+def test_superadministrador_tiene_todo_permiso_interno() -> None:
+    esperados = {p for p, q in PERMISOS.items() if q & INTERNOS}
+    assert permisos_de(["superadministrador"]) == esperados
+    assert "cuenta_usuarios.gestionar" not in esperados
+
+
+def test_permisos_clave_de_cada_decision() -> None:
+    assert PERMISOS["cuentas.editar"] == {"superadministrador", "coordinador"}  # D-05
+    assert PERMISOS["contratos.editar"] == {"superadministrador", "coordinador"}  # D-05
+    assert PERMISOS["usuarios.invitar_superior"] == {"superadministrador"}  # D-16
+    assert PERMISOS["cuenta_usuarios.gestionar"] == {"administrador"}  # D-14
+    assert {"bodega", "repartidor"} <= PERMISOS["envios.ver"]  # D-02
+    assert {"bodega", "repartidor"} <= PERMISOS["aceptaciones.registrar"]
+
+
+def test_ambito_por_permiso() -> None:
+    assert ambito_requerido("cuentas.editar") == "lucg"
+    assert ambito_requerido("cuenta_usuarios.gestionar") == "cuenta"
+    assert ambito_requerido("envios.ver") is None
+
+
+def test_coordinador_lucg_edita_cuentas() -> None:
+    p = _principal(["coordinador"])
+    assert requiere_permiso("cuentas.editar")(p) is p
+
+
+def test_administrador_de_cuenta_no_edita_cuentas() -> None:
+    with pytest.raises(HTTPException) as e:
+        requiere_permiso("cuentas.editar")(_principal(["administrador"], "cuenta"))
+    assert e.value.status_code == 403
+    assert e.value.detail == "Sin permiso"
+
+
+def test_ambito_externo_con_rol_interno_no_pasa() -> None:
+    """T-2.1-20: un principal de cuenta con nombre de rol interno (imposible en base) recibe 403."""
+    with pytest.raises(HTTPException) as e:
+        requiere_permiso("cuentas.editar")(_principal(["coordinador"], "cuenta"))
+    assert e.value.status_code == 403
+
+
+def test_ambito_interno_con_rol_externo_no_pasa() -> None:
+    with pytest.raises(HTTPException):
+        requiere_permiso("cuenta_usuarios.gestionar")(_principal(["administrador"], "lucg"))
+
+
+def test_gestionar_usuarios_de_cuenta_solo_administrador() -> None:
+    dep = requiere_permiso("cuenta_usuarios.gestionar")
+    p = _principal(["administrador"], "cuenta")
+    assert dep(p) is p
+    with pytest.raises(HTTPException):
+        dep(_principal(["superadministrador"]))
+
+
+def test_ruta_con_dos_actores() -> None:
+    dep = requiere_permiso("usuarios.invitar", "cuenta_usuarios.gestionar")
+    assert dep.permisos == frozenset({"usuarios.invitar", "cuenta_usuarios.gestionar"})
+    coordinador = _principal(["coordinador"])
+    administrador = _principal(["administrador"], "cuenta")
+    assert dep(coordinador) is coordinador
+    assert dep(administrador) is administrador
+    with pytest.raises(HTTPException):
+        dep(_principal(["consulta"], "cuenta"))
+
+
+def test_permiso_inexistente_falla_al_crear_la_dependencia() -> None:
+    with pytest.raises(KeyError):
+        requiere_permiso("no.existe")
+    with pytest.raises(ValueError, match="al menos un permiso"):
+        requiere_permiso()

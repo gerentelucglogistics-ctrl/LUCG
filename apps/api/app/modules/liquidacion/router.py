@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, Path, Response
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.core.auth import Principal, requiere_rol
+from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.paginacion import Limite, Posicion
 from app.jobs import worker
@@ -47,9 +47,12 @@ from app.modules.liquidacion.esquemas import (
     TarifaOut,
 )
 
-# Una sola instancia: FastAPI la resuelve una vez por petición aunque la usen el router y las rutas.
-coordinador = requiere_rol("coordinador")
-PrincipalDep = Annotated[Principal, Depends(coordinador)]
+# Una sola instancia por permiso: FastAPI la resuelve una vez por petición aunque la usen router y rutas.
+puede_ver = requiere_permiso("liquidacion.ver")
+puede_editar = requiere_permiso("liquidacion.editar")
+puede_cerrar = requiere_permiso("liquidacion.cerrar")
+PrincipalDep = Annotated[Principal, Depends(puede_editar)]
+PrincipalCierreDep = Annotated[Principal, Depends(puede_cerrar)]
 
 Periodo = Annotated[str, Path(pattern=FORMATO_PERIODO.pattern)]
 
@@ -93,14 +96,12 @@ async def _encolar_cargos(cuentas: Iterable[uuid.UUID]) -> None:
 
 
 router_equivalencias = APIRouter(
-    prefix="/equivalencias", tags=["equivalencias"], dependencies=[Depends(coordinador)]
+    prefix="/equivalencias", tags=["equivalencias"], dependencies=[Depends(puede_ver)]
 )
 router_repartidores = APIRouter(
-    prefix="/repartidores", tags=["repartidores"], dependencies=[Depends(coordinador)]
+    prefix="/repartidores", tags=["repartidores"], dependencies=[Depends(puede_ver)]
 )
-router_liquidacion = APIRouter(
-    prefix="/liquidacion", tags=["liquidación"], dependencies=[Depends(coordinador)]
-)
+router_liquidacion = APIRouter(prefix="/liquidacion", tags=["liquidación"], dependencies=[Depends(puede_ver)])
 
 
 # --- equivalencias -------------------------------------------------------------------------------------
@@ -298,7 +299,7 @@ def exportable_csv(periodo: Periodo, s: SesionDep) -> Response:
 
 
 @router_liquidacion.post("/periodos/{periodo}/cerrar", response_model=PeriodoOut)
-def cerrar_periodo(periodo: Periodo, p: PrincipalDep, s: SesionDep) -> PeriodoOut:
+def cerrar_periodo(periodo: Periodo, p: PrincipalCierreDep, s: SesionDep) -> PeriodoOut:
     """Congela el periodo con totales y huella; cerrar de nuevo devuelve lo congelado.
 
     Delega en el cierre conjunto `cierre_mes.cerrar_mes` (ADR-018): ninguna vía cierra sin la verificación

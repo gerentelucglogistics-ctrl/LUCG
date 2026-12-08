@@ -13,7 +13,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.auth import requiere_rol
+from app.core.auth import requiere_permiso
 from app.core.db import SesionDep
 from app.core.paginacion import Limite, Posicion
 from app.modules.conectores.imile.calidad import ControlCalidad
@@ -21,9 +21,9 @@ from app.modules.conectores.imile.calidad_servicio import listar_hallazgos
 from app.modules.conectores.imile.esquemas_calidad import PaginaHallazgosOut
 
 # Una sola instancia: FastAPI la resuelve una vez por petición.
-_coordinador = requiere_rol("coordinador")
+_puede_ver = requiere_permiso("calidad.ver")
 
-router = APIRouter(prefix="/calidad", tags=["calidad"], dependencies=[Depends(_coordinador)])
+router = APIRouter(prefix="/calidad", tags=["calidad"], dependencies=[Depends(_puede_ver)])
 
 
 @router.get("/hallazgos", response_model=PaginaHallazgosOut)

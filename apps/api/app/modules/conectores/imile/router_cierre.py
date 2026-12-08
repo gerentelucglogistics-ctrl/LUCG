@@ -8,9 +8,11 @@ cierre, nunca la pantalla (P-01.5-07).
 """
 
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
+from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.modules.conectores.imile import cierre_mes, exportacion_cierre
 from app.modules.conectores.imile.esquemas_cierre import (
@@ -19,9 +21,13 @@ from app.modules.conectores.imile.esquemas_cierre import (
     VerificacionCierreOut,
 )
 from app.modules.liquidacion import router as liquidacion
-from app.modules.liquidacion.router import Periodo, PrincipalDep, coordinador, descarga
+from app.modules.liquidacion.router import Periodo, descarga
 
-router = APIRouter(prefix="/cierres/imile", tags=["cierres"], dependencies=[Depends(coordinador)])
+# Una sola instancia: FastAPI la resuelve una vez por petición aunque la usen el router y las rutas.
+puede_cerrar = requiere_permiso("liquidacion.cerrar")
+PrincipalDep = Annotated[Principal, Depends(puede_cerrar)]
+
+router = APIRouter(prefix="/cierres/imile", tags=["cierres"], dependencies=[Depends(puede_cerrar)])
 
 
 # Orden: las rutas con sufijo antes que `/{periodo}` sola (como envios/router.py).

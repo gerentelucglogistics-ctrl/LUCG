@@ -8,18 +8,18 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from app.core.auth import Principal, requiere_rol
+from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia
 from app.modules.prueba_campo import ruta_prueba, servicio
 from app.modules.prueba_campo.esquemas import FotoConfirmadaOut, FotosIn, FotosOut, LoteIn, LoteOut, RutaOut
 
 # Una sola instancia: FastAPI la resuelve una vez por petición aunque la usen el router y las rutas.
-_repartidor = requiere_rol("repartidor")
+_puede_registrar = requiere_permiso("prueba_campo.registrar")
 
-router = APIRouter(prefix="/prueba-campo", tags=["prueba-campo"], dependencies=[Depends(_repartidor)])
+router = APIRouter(prefix="/prueba-campo", tags=["prueba-campo"], dependencies=[Depends(_puede_registrar)])
 
-PrincipalDep = Annotated[Principal, Depends(_repartidor)]
+PrincipalDep = Annotated[Principal, Depends(_puede_registrar)]
 
 
 @router.get("/ruta", response_model=RutaOut)

@@ -8,15 +8,15 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends
 
-from app.core.auth import requiere_rol
+from app.core.auth import requiere_permiso
 from app.core.db import SesionDep
 from app.modules.cuentas.esquemas import CuentaOut
 from app.modules.cuentas.servicio import cuentas_con_conector
 
 # Una sola instancia: FastAPI la resuelve una vez por petición.
-_coordinador = requiere_rol("coordinador")
+_puede_ver = requiere_permiso("cuentas.ver")
 
-router = APIRouter(prefix="/cuentas", tags=["cuentas"], dependencies=[Depends(_coordinador)])
+router = APIRouter(prefix="/cuentas", tags=["cuentas"], dependencies=[Depends(_puede_ver)])
 
 
 @router.get("", response_model=list[CuentaOut])

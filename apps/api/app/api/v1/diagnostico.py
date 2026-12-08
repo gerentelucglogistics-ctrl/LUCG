@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from app.core.auth import requiere_rol
+from app.core.auth import requiere_permiso
 from app.jobs.worker import app as worker_app
 from app.jobs.worker import ping
 
@@ -9,7 +9,7 @@ from app.jobs.worker import ping
 router = APIRouter(
     prefix="/diagnostico",
     tags=["diagnostico"],
-    dependencies=[Depends(requiere_rol("superadministrador"))],
+    dependencies=[Depends(requiere_permiso("sistema.diagnostico"))],
 )
 
 
