@@ -95,6 +95,19 @@ grep -q '"nombre":"E2E Cuenta B","contrato_inicial":{"vigente_desde":"[0-9-]*","
   <(tr -d ' \n' < "$tmp/log.cuerpos" | sed 's/"nombre":"E2ECuentaB"/"nombre":"E2E Cuenta B"/') \
   || { echo "FALLO el alta de B no lleva contrato_inicial SUBCONTRATISTA con operador"; fallos=$((fallos + 1)); }
 
+# WR-01: el contrato inicial de B usa el día de Bogotá, no el de UTC. Un `date` falso simula las 20:00 de Bogotá
+# (ya es mañana en UTC): solo responde el día de Bogotá si recibe TZ=America/Bogota.
+cat > "$tmp/bin/date" <<'FALSO_DATE'
+#!/usr/bin/env bash
+if [ "${TZ-}" = "America/Bogota" ]; then echo "2026-12-08"; else echo "2026-12-09"; fi
+FALSO_DATE
+chmod +x "$tmp/bin/date"
+correr bash "$S" local "$tmp/ids"
+caso "contrato inicial de B con el día de Bogotá" 0 $?
+grep -q '"vigente_desde":"2026-12-08"' <(tr -d ' \n' < "$tmp/log.cuerpos") \
+  || { echo "FALLO el contrato inicial de B no usa el día de Bogotá"; fallos=$((fallos + 1)); }
+rm -f "$tmp/bin/date"
+
 # Solo falta B: un solo POST /cuentas.
 correr env FALSO_CUENTAS="[{\"id\":\"$ID_A\",\"nombre\":\"E2E Cuenta A\"}]" bash "$S" dev "$tmp/ids"
 caso "falta una: un solo POST /cuentas" 0 $? \

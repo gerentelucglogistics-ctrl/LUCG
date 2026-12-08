@@ -80,7 +80,8 @@ fi
 
 ID_B=$(id_por_nombre "$NOMBRE_B")
 if [ -z "$ID_B" ]; then
-  hoy=$(date -u +%Y-%m-%d)
+  # Día de hoy en Bogotá (regla 7): la API decide VIGENTE/PROGRAMADO con la fecha de Bogotá, no con la de UTC.
+  hoy=$(TZ=America/Bogota date +%Y-%m-%d)
   cuerpo_b=$(jq -n --arg n "$NOMBRE_B" --arg h "$hoy" '{
     tipo:"DIRECTO", nombre:$n,
     contrato_inicial:{vigente_desde:$h, modalidad_legal:"SUBCONTRATISTA",
