@@ -6,7 +6,7 @@ nunca se borran eventos.
 
 import re
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -269,6 +269,85 @@ def test_reglas_contrato_invalidas_son_error_de_dominio(sesion_lucg: Session, re
         "envios": 0,
         "eventos": 0,
     }
+
+
+# --- contrato del día de llegada (D-09 de 2.1, Pitfall 4) -----------------------------------------
+
+
+def _hoy_bogota(s: Session) -> date:
+    hoy: date = s.execute(text("select (now() at time zone 'America/Bogota')::date")).scalar_one()
+    return hoy
+
+
+def _cadena_a_b(s: Session, cuenta: uuid.UUID) -> date:
+    """Contrato A (plazo 2) hasta ayer Bogotá y B (plazo 3) desde hoy, sin huecos (0012). Devuelve hoy."""
+    hoy = _hoy_bogota(s)
+    crear_contrato(s, cuenta, {"plazo_dias": 2}, hoy - timedelta(days=30), hoy - timedelta(days=1))
+    crear_contrato(s, cuenta, {"plazo_dias": 3}, hoy)
+    return hoy
+
+
+def _vence(dia: date, plazo: int) -> datetime:
+    return datetime.combine(dia + timedelta(days=plazo), time(23, 59), tzinfo=BOGOTA).astimezone(UTC)
+
+
+def test_contrato_llegada_usa_plazo_del_dia_de_llegada(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    hoy = _cadena_a_b(sesion_lucg, cuenta)
+    ayer = hoy - timedelta(days=1)
+    _, r = _llegada(
+        sesion_lucg, cuenta, _guia(), hora_dispositivo=datetime.combine(ayer, time(10), tzinfo=BOGOTA)
+    )
+    assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == _vence(ayer, 2)
+
+
+def test_contrato_llegada_hoy_usa_contrato_nuevo(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    hoy = _cadena_a_b(sesion_lucg, cuenta)
+    _, r = _llegada(
+        sesion_lucg, cuenta, _guia(), hora_dispositivo=datetime.combine(hoy, time(0, 5), tzinfo=BOGOTA)
+    )
+    assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == _vence(hoy, 3)
+
+
+def test_contrato_llegada_futuro_no_mueve_fechas(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    hoy = _hoy_bogota(sesion_lucg)
+    contrato_a = crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 2}, hoy - timedelta(days=30))
+    _, r = _llegada(sesion_lucg, cuenta, _guia(), hora_dispositivo=datetime.now(UTC))
+    antes = _envio(sesion_lucg, r.envio_id)["fecha_limite"]
+    assert antes == _vence(hoy, 2)
+    sesion_lucg.execute(
+        text("update app.contratos set vigente_hasta = :h where id = :i"), {"h": hoy, "i": contrato_a}
+    )
+    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 9}, hoy + timedelta(days=1))
+    registrar_evento(sesion_lucg, nuevo_evento(ENTREGA, CONECTOR, envio_id=r.envio_id))
+    assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == antes
+
+
+def test_contrato_llegada_sin_contrato_en_fecha_usa_vigente(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    hoy = _hoy_bogota(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 4}, hoy - timedelta(days=30))
+    antes_del_primero = hoy - timedelta(days=60)
+    _, r = _llegada(
+        sesion_lucg,
+        cuenta,
+        _guia(),
+        hora_dispositivo=datetime.combine(antes_del_primero, time(9), tzinfo=BOGOTA),
+    )
+    assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == _vence(antes_del_primero, 4)
+
+
+def test_contrato_llegada_borde_bogota(sesion_lucg: Session) -> None:
+    """23:30 de ayer en Bogotá es 04:30 UTC de hoy: manda el día de Bogotá (contrato A)."""
+    cuenta = crear_cuenta(sesion_lucg)
+    hoy = _cadena_a_b(sesion_lucg, cuenta)
+    ayer = hoy - timedelta(days=1)
+    llegada = datetime.combine(ayer, time(23, 30), tzinfo=BOGOTA).astimezone(UTC)
+    assert llegada.date() == hoy
+    _, r = _llegada(sesion_lucg, cuenta, _guia(), hora_dispositivo=llegada)
+    assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == _vence(ayer, 2)
 
 
 # --- entrega, custodia y conflictos (D-06, D-12) ----------------------------------------------------
