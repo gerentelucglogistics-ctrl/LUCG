@@ -879,12 +879,12 @@ def test_admin_externo_no_escribe_idempotencia_de_otra_cuenta(mundo: Mundo) -> N
         con.execute(text(INSERTS["idempotencia"]), {"c": mundo.b})
 
 
-def test_usuario_sesion_es_definer_solo_para_la_api(mundo: Mundo) -> None:
+def test_admin_externo_usuario_sesion_es_definer_solo_para_la_api(mundo: Mundo) -> None:
     """`usuario_sesion` devuelve la fila de cualquier usuario (es definer): solo la API la llama, antes de
     fijar contexto, con el `sub` ya verificado del token; no está expuesta a anon ni authenticated."""
     with como(mundo, "administrador") as con:
         fila = con.execute(
-            text("select id from app.usuario_sesion(:u)"), {"u": mundo.usuarios_b["operador"]}
+            text("select * from app.usuario_sesion(:u)"), {"u": mundo.usuarios_b["operador"]}
         ).one_or_none()
     assert fila is not None
     for rol in ("anon", "authenticated"):
