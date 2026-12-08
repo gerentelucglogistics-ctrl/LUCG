@@ -60,3 +60,11 @@
   volviendo a correr el job. Arreglo de fondo: backlog de STATE «respaldo de preview por rama en CI» (Vercel omite commits
   que no tocan sus proyectos); que `visual-sitio` compare contra el despliegue de la rama cuando el sha no tiene build, o
   que el detector mire solo el diff del último commit que Vercel construyó.
+
+## Decisiones del cierre de fase (2026-12-07)
+
+- **Reconteo = API (decisión del desarrollador):** `apps/api/scripts/imile_reconteo.py` pasa a contar la última entrega
+  por guía hasta el corte, igual que `cierre_mes._entregas_del_mes`. Fase rápida propia con prueba de una guía con dos
+  entregas en el mes. Sin efecto en la compuerta de 1.5 (0 guías con dos entregas).
+- **Textos de eventos de la consola:** aprobados (AL-6 cerrado).
+
