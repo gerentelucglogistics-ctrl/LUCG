@@ -135,6 +135,8 @@ async function elegir(page: Page, combo: string, opcion: string): Promise<void> 
   await page.getByRole("option", { name: opcion, exact: true }).click();
 }
 
+const sinNulos = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
+
 const tablaContratos = (page: Page) => page.getByRole("table", { name: "Contratos de la cuenta" });
 
 /** Invita por el diálogo de la consola; devuelve "enviada" o, si el SMTP de dev falló (502), "correo_no_enviado". */
@@ -225,6 +227,15 @@ test.describe("imile: contrato futuro sin mover las fechas límite (D-07, D-09)"
     const dialogo = page.getByRole("dialog");
     await dialogo.getByLabel("Vigente desde", { exact: true }).fill(desde);
     await dialogo.getByLabel("Plazo en días", { exact: true }).fill("3");
+    // Un contrato anterior a la 0012 no trae plantilla ni operador y el nuevo los exige (ADR-021: el vigente no se
+    // corrige); solo entonces se completan, con datos de la compuerta.
+    const plantilla = await dialogo.getByRole("combobox", { name: "Plantilla del reporte" }).textContent();
+    if (!plantilla?.includes("Cierre IMILE")) await elegir(page, "Plantilla del reporte", "Cierre IMILE");
+    const razonSocial = dialogo.getByLabel("Razón social del operador", { exact: true });
+    if ((await razonSocial.count()) > 0 && (await razonSocial.inputValue()) === "") {
+      await razonSocial.fill(`${PREFIJO} Operador Postal S.A.S.`);
+      await dialogo.getByLabel("NIT del operador", { exact: true }).fill("900000001");
+    }
     await dialogo.getByRole("button", { name: "Guardar contrato", exact: true }).click();
 
     const confirmacion = page.getByRole("alertdialog");
@@ -238,7 +249,8 @@ test.describe("imile: contrato futuro sin mover las fechas límite (D-07, D-09)"
     const despuesContratos = await contratosDe(page, CUENTA_IMILE);
     const programado = despuesContratos.find((c) => c.estado === "PROGRAMADO");
     exigir(programado?.vigente_desde === desde, "el contrato programado no tiene la fecha pedida");
-    expect(programado!.reglas).toEqual({ ...vigente!.reglas, plazo_dias: 3 });
+    // Una clave ausente y una en null significan lo mismo (el formulario guarda todas las claves).
+    expect(sinNulos(programado!.reglas)).toEqual(sinNulos({ ...vigente!.reglas, plazo_dias: 3 }));
     expect(despuesContratos.find((c) => c.id === vigente!.id)?.vigente_hasta).toBe(diaAnterior(desde));
 
     const despues = await huellaPlazos(page, CUENTA_IMILE);
