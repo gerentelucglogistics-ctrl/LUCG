@@ -1,5 +1,6 @@
 # ADR-019: Provisión de usuarios internos antes de 2.1
 **Estado:** Aceptado · **Fecha:** 2026-12-07 · **Deciden:** desarrollador principal (en nombre de LUCG)
+**Enmendado por ADR-020** (puntos de trigger y `app_metadata`: el trigger solo crea filas que faltan y `app_metadata` ya no autoriza).
 
 ## Contexto
 - La fase 1.5 abre la consola en prod para jaras97 y los coordinadores de LUCG (D-16). La gestión de usuarios con
