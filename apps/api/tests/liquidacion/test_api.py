@@ -274,6 +274,34 @@ def test_repartidores_crud(api: TestClient, cabeceras_lectura: Cabeceras) -> Non
     assert r.status_code == 404 and r.json()["title"] == "REPARTIDOR_NO_ENCONTRADO"
 
 
+def test_repartidores_vinculacion_documentos_y_libres(api: TestClient, cabeceras_lectura: Cabeceras) -> None:
+    h = cabeceras_lectura()
+    docs = [{"tipo": "ARL", "numero": "ARL-1", "vence": "2020-01-01"}]
+    r = api.post(
+        REP,
+        json={"nombre": f"Ficha API {sufijo()}", "vinculacion": "NOMINA", "documentos": docs},
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    ficha = r.json()
+    assert (ficha["vinculacion"], ficha["alerta_documentos"], ficha["usuario_id"]) == (
+        "NOMINA",
+        "VENCIDO",
+        None,
+    )
+    assert ficha["documentos"][0]["estado"] == "VENCIDO"
+    r = api.patch(f"{REP}/{ficha['id']}", json={"vinculacion": "OTRA"}, headers=h)
+    assert r.status_code == 422 and r.json()["title"] == "VINCULACION_NO_VALIDA"
+    r = api.patch(f"{REP}/{ficha['id']}", json={"documentos": [{"tipo": "ARL", "numero": "X"}]}, headers=h)
+    assert r.status_code == 422 and r.json()["title"] == "VENCIMIENTO_REQUERIDO"
+    r = api.patch(
+        f"{REP}/{ficha['id']}", json={"documentos": [{"tipo": "PASAPORTE", "numero": "X"}]}, headers=h
+    )
+    assert r.status_code == 422
+    libres = api.get(REP, params={"sin_usuario": "true"}, headers=h)
+    assert libres.status_code == 200 and ficha["id"] in {x["id"] for x in libres.json()}
+
+
 def test_tarifas_crear_solapar_y_encolar(
     api: TestClient, cabeceras_lectura: Cabeceras, cuenta: uuid.UUID, encolados: list[uuid.UUID]
 ) -> None:

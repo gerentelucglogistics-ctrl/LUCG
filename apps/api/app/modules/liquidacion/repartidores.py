@@ -10,11 +10,12 @@ reversan y se regeneran en la misma transacción del coordinador (D-05, D-04).
 """
 
 # ruff: noqa: S608
+import json
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from sqlalchemy import text
@@ -24,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
 from app.modules.conectores.imile.normalizacion import normalizar_texto
+from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion import calculo
 from app.modules.liquidacion.auditoria import auditar
 from app.modules.liquidacion.calculo import Tarifa
@@ -33,6 +35,8 @@ from app.modules.liquidacion.cargos_servicio import (
     cargos_activos_del_repartidor_en_todas_las_cuentas,
 )
 from app.modules.liquidacion.errores import (
+    DocumentoRepetido,
+    DocumentoTipoNoValido,
     MotivoObligatorio,
     RepartidorDuplicado,
     RepartidorNoEncontrado,
@@ -40,8 +44,14 @@ from app.modules.liquidacion.errores import (
     TarifaNoEncontrada,
     TarifaSolapada,
     TarifaVigenciaInvalida,
+    VencimientoRequerido,
+    VinculacionNoValida,
 )
 from app.modules.liquidacion.esquemas import (
+    AlertaDocumentos,
+    DocumentoRepartidorIn,
+    DocumentoRepartidorOut,
+    EstadoDocumento,
     RepartidorCambiosIn,
     RepartidorIn,
     RepartidorOut,
@@ -56,16 +66,28 @@ OBJETO_TARIFA = "tarifas_repartidor"
 _UNICO_DOCUMENTO = "repartidores_documento_unico"
 _SIN_SOLAPE = "tarifas_sin_solape"
 
-_COL_REP = "id, nombre, tipo_documento, documento, activo"
+AVISO_DIAS_DEFECTO = 30
+VINCULACION_DEFECTO = "POR_ENTREGA"
+_ORDEN_ALERTA: dict[str, int] = {"VIGENTE": 0, "POR_VENCER": 1, "VENCIDO": 2}
+
+_COL_REP = "id, nombre, tipo_documento, documento, activo, vinculacion, documentos, usuario_id"
 _REPARTIDORES = text(f"select {_COL_REP} from app.repartidores order by nombre, id")
+_REPARTIDORES_LIBRES = text(
+    f"select {_COL_REP} from app.repartidores where usuario_id is null order by nombre, id"
+)
+_AVISO_DIAS = text("select valor from app.parametros where clave = 'documentos_aviso_dias'")
+_VINCULACION_ACTIVA = text("select 1 from app.vinculaciones where codigo = :c and activo")
+_TIPOS_DOCUMENTO = text("select codigo, vence from app.tipos_documento_repartidor where activo")
 _REPARTIDOR = text(f"select {_COL_REP} from app.repartidores where id = :id for update")
 _INSERTAR_REPARTIDOR = text(
-    "insert into app.repartidores (nombre, nombre_normalizado, tipo_documento, documento, activo)"
-    f" values (:nombre, :nn, :tipo, :doc, :activo) returning {_COL_REP}"
+    "insert into app.repartidores (nombre, nombre_normalizado, tipo_documento, documento, activo,"
+    " vinculacion, documentos)"
+    f" values (:nombre, :nn, :tipo, :doc, :activo, :vinc, cast(:docs as jsonb)) returning {_COL_REP}"
 )
 _ACTUALIZAR_REPARTIDOR = text(
     "update app.repartidores set nombre = :nombre, nombre_normalizado = :nn, tipo_documento = :tipo,"
-    f" documento = :doc, activo = :activo where id = :id returning {_COL_REP}"
+    " documento = :doc, activo = :activo, vinculacion = :vinc, documentos = cast(:docs as jsonb)"
+    f" where id = :id returning {_COL_REP}"
 )
 _POR_DOCUMENTO = text(
     "select id from app.repartidores where documento = :doc"
@@ -108,7 +130,64 @@ def _savepoint(s: Session, restriccion: str, error: Callable[[], ErrorDominio]) 
         raise
 
 
-def _repartidor_out(f: RowMapping) -> RepartidorOut:
+def estado_documento(d: DocumentoRepartidorIn, hoy: date, aviso_dias: int) -> EstadoDocumento:
+    """Estado de vencimiento con `hoy` (Bogotá) inyectado; el navegador no calcula fechas (regla 5)."""
+    if d.vence is None:
+        return "SIN_FECHA"
+    if d.vence < hoy:
+        return "VENCIDO"
+    if d.vence <= hoy + timedelta(days=aviso_dias):
+        return "POR_VENCER"
+    return "VIGENTE"
+
+
+def _alerta(estados: Sequence[EstadoDocumento]) -> AlertaDocumentos:
+    """El peor estado de los documentos; SIN_FECHA no alerta."""
+    if not estados:
+        return "SIN_DOCUMENTOS"
+    peor = max(_ORDEN_ALERTA.get(e, 0) for e in estados)
+    return "VENCIDO" if peor == 2 else "POR_VENCER" if peor == 1 else "VIGENTE"
+
+
+def hoy_bogota() -> date:
+    return datetime.now(UTC).astimezone(BOGOTA).date()
+
+
+def _aviso_dias(s: Session) -> int:
+    valor = s.execute(_AVISO_DIAS).scalar()
+    try:
+        dias = int(str(valor))
+    except ValueError:
+        return AVISO_DIAS_DEFECTO
+    return dias if dias >= 0 else AVISO_DIAS_DEFECTO
+
+
+def _documentos_json(docs: Sequence[DocumentoRepartidorIn]) -> str:
+    return json.dumps([d.model_dump(mode="json") for d in docs])
+
+
+def _validar_vinculacion(s: Session, codigo: str) -> None:
+    if s.execute(_VINCULACION_ACTIVA, {"c": codigo}).first() is None:
+        raise VinculacionNoValida()
+
+
+def _validar_documentos(s: Session, docs: Sequence[DocumentoRepartidorIn]) -> None:
+    """Un documento por tipo, tipo del catálogo activo y vencimiento obligatorio si el tipo vence."""
+    vencen = {r["codigo"]: r["vence"] for r in s.execute(_TIPOS_DOCUMENTO).mappings()}
+    vistos: set[str] = set()
+    for d in docs:
+        if d.tipo not in vencen:
+            raise DocumentoTipoNoValido()
+        if d.tipo in vistos:
+            raise DocumentoRepetido()
+        vistos.add(d.tipo)
+        if vencen[d.tipo] and d.vence is None:
+            raise VencimientoRequerido()
+
+
+def _repartidor_out(f: RowMapping, hoy: date, aviso_dias: int) -> RepartidorOut:
+    docs = [DocumentoRepartidorIn.model_validate(d) for d in f["documentos"]]
+    estados = [estado_documento(d, hoy, aviso_dias) for d in docs]
     return RepartidorOut(
         id=f["id"],
         nombre=f["nombre"],
@@ -116,6 +195,12 @@ def _repartidor_out(f: RowMapping) -> RepartidorOut:
         numero_documento=f["documento"],
         activo=f["activo"],
         sin_documento=f["documento"] is None,
+        vinculacion=f["vinculacion"],
+        usuario_id=f["usuario_id"],
+        documentos=[
+            DocumentoRepartidorOut(**d.model_dump(), estado=e) for d, e in zip(docs, estados, strict=True)
+        ],
+        alerta_documentos=_alerta(estados),
     )
 
 
@@ -135,8 +220,13 @@ def _tarifa_json(t: RowMapping) -> dict[str, Any]:
 # --- repartidores --------------------------------------------------------------------------------------
 
 
-def listar_repartidores(s: Session) -> list[RepartidorOut]:
-    return [_repartidor_out(f) for f in s.execute(_REPARTIDORES).mappings()]
+def listar_repartidores(
+    s: Session, hoy: date | None = None, *, sin_usuario: bool = False
+) -> list[RepartidorOut]:
+    """`sin_usuario` deja solo las fichas libres, las que se pueden invitar como usuario (D-17)."""
+    hoy, aviso = hoy or hoy_bogota(), _aviso_dias(s)
+    consulta = _REPARTIDORES_LIBRES if sin_usuario else _REPARTIDORES
+    return [_repartidor_out(f, hoy, aviso) for f in s.execute(consulta).mappings()]
 
 
 def buscar_repartidor(
@@ -152,16 +242,29 @@ def buscar_repartidor(
     return uuid.UUID(str(ids[0])) if ids else None
 
 
-def crear_repartidor(s: Session, datos: RepartidorIn, *, actor_id: uuid.UUID) -> RepartidorOut:
+def crear_repartidor(
+    s: Session, datos: RepartidorIn, *, actor_id: uuid.UUID, hoy: date | None = None
+) -> RepartidorOut:
+    vinculacion = datos.vinculacion or VINCULACION_DEFECTO
+    documentos = datos.documentos or []
+    _validar_vinculacion(s, vinculacion)
+    _validar_documentos(s, documentos)
     params = {
         "nombre": datos.nombre,
         "nn": normalizar_texto(datos.nombre),
         "tipo": datos.tipo_documento,
         "doc": datos.numero_documento,
         "activo": datos.activo,
+        "vinc": vinculacion,
+        "docs": _documentos_json(documentos),
     }
     with _savepoint(s, _UNICO_DOCUMENTO, RepartidorDuplicado):
         f = s.execute(_INSERTAR_REPARTIDOR, params).mappings().one()
+    creado: dict[str, Any] = {"documento": f["documento"] is not None, "activo": f["activo"]}
+    if datos.vinculacion is not None:
+        creado["vinculacion_cambiada"] = True
+    if documentos:
+        creado["documentos_cambiados"] = True
     auditar(
         s,
         actor_id=actor_id,
@@ -169,14 +272,19 @@ def crear_repartidor(s: Session, datos: RepartidorIn, *, actor_id: uuid.UUID) ->
         objeto=OBJETO_REPARTIDOR,
         objeto_id=f["id"],
         antes=None,
-        despues={"documento": f["documento"] is not None, "activo": f["activo"]},
+        despues=creado,
         motivo=None,
     )
-    return _repartidor_out(f)
+    return _repartidor_out(f, hoy or hoy_bogota(), _aviso_dias(s))
 
 
 def actualizar_repartidor(
-    s: Session, repartidor_id: uuid.UUID, cambios: RepartidorCambiosIn, *, actor_id: uuid.UUID
+    s: Session,
+    repartidor_id: uuid.UUID,
+    cambios: RepartidorCambiosIn,
+    *,
+    actor_id: uuid.UUID,
+    hoy: date | None = None,
 ) -> RepartidorOut:
     actual = s.execute(_REPARTIDOR, {"id": repartidor_id}).mappings().first()
     if actual is None:
@@ -186,6 +294,16 @@ def actualizar_repartidor(
     tipo = cambios.tipo_documento if "tipo_documento" in campos else actual["tipo_documento"]
     doc = cambios.numero_documento if "numero_documento" in campos else actual["documento"]
     activo = cambios.activo if "activo" in campos and cambios.activo is not None else actual["activo"]
+    vinculacion = (
+        cambios.vinculacion if "vinculacion" in campos and cambios.vinculacion else actual["vinculacion"]
+    )
+    if vinculacion != actual["vinculacion"]:
+        _validar_vinculacion(s, vinculacion)
+    docs_actuales = [DocumentoRepartidorIn.model_validate(d) for d in actual["documentos"]]
+    documentos = (
+        cambios.documentos if "documentos" in campos and cambios.documentos is not None else docs_actuales
+    )
+    _validar_documentos(s, documentos)
     params = {
         "id": repartidor_id,
         "nombre": nombre,
@@ -193,6 +311,8 @@ def actualizar_repartidor(
         "tipo": tipo,
         "doc": doc,
         "activo": activo,
+        "vinc": vinculacion,
+        "docs": _documentos_json(documentos),
     }
     with _savepoint(s, _UNICO_DOCUMENTO, RepartidorDuplicado):
         f = s.execute(_ACTUALIZAR_REPARTIDOR, params).mappings().one()
@@ -203,6 +323,10 @@ def actualizar_repartidor(
         despues["nombre_cambiado"] = True
     if activo != actual["activo"]:
         despues["activo"] = activo
+    if vinculacion != actual["vinculacion"]:
+        despues["vinculacion_cambiada"] = True
+    if documentos != docs_actuales:
+        despues["documentos_cambiados"] = True
     auditar(
         s,
         actor_id=actor_id,
@@ -213,7 +337,7 @@ def actualizar_repartidor(
         despues=despues,
         motivo=None,
     )
-    return _repartidor_out(f)
+    return _repartidor_out(f, hoy or hoy_bogota(), _aviso_dias(s))
 
 
 # --- tarifas -------------------------------------------------------------------------------------------
