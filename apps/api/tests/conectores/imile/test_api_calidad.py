@@ -102,7 +102,7 @@ def test_hallazgos_permisos_internos_200(
 def test_hallazgos_permisos_cuenta_repartidor_y_sin_token(
     api_lectura: TestClient, cabeceras_lectura: Cabeceras, cuenta_imile: uuid.UUID
 ) -> None:
-    de_cuenta = cabeceras_lectura(["coordinador"], org_tipo="cuenta", org_id=cuenta_imile)
+    de_cuenta = cabeceras_lectura(["consulta"], org_tipo="cuenta", org_id=cuenta_imile)
     assert _get(api_lectura, cuenta_imile, de_cuenta).status_code == 403
     assert _get(api_lectura, cuenta_imile, cabeceras_lectura(["repartidor"])).status_code == 403
     assert _get(api_lectura, cuenta_imile, {}).status_code == 401

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.liquidacion import cli_carga
 from app.modules.liquidacion.cli_carga import COLUMNAS
+from tests.fabricas import crear_usuario
 from tests.liquidacion.conftest import (
     DatosLiquidacion,
     confirmar_da,
@@ -41,25 +42,6 @@ def cli_en_savepoint(conexion_compartida: Connection, monkeypatch: pytest.Monkey
         "SessionLocal",
         lambda: Session(bind=conexion_compartida, join_transaction_mode="create_savepoint"),
     )
-
-
-def crear_usuario(
-    s: Session,
-    *,
-    roles: list[str],
-    org: str = "lucg",
-    cuenta: uuid.UUID | None = None,
-    estado: str = "ACTIVO",
-) -> uuid.UUID:
-    usuario = uuid.uuid4()
-    s.execute(
-        text(
-            "insert into app.usuarios (id, org_tipo, cuenta_id, nombre, roles, estado)"
-            " values (:i, :o, :c, 'Usuario de prueba', :r, :e)"
-        ),
-        {"i": usuario, "o": org, "c": cuenta, "r": roles, "e": estado},
-    )
-    return usuario
 
 
 @pytest.fixture
@@ -296,7 +278,7 @@ def test_carga_actor_sin_permiso(
     actores = [
         uuid.uuid4(),
         crear_usuario(sesion_lucg, roles=["repartidor"]),
-        crear_usuario(sesion_lucg, roles=["administrador"], org="cuenta", cuenta=cuenta),
+        crear_usuario(sesion_lucg, roles=["administrador"], org_tipo="cuenta", cuenta_id=cuenta),
         crear_usuario(sesion_lucg, roles=["coordinador"], estado="INACTIVO"),
     ]
     for actor in actores:

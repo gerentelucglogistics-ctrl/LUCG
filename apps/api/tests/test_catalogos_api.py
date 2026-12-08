@@ -26,7 +26,7 @@ def test_municipios_matriz_de_permisos(
 ) -> None:
     cuenta = crear_cuenta(sesion_lucg, f"Cuenta {uuid.uuid4().hex[:8]}")
     assert api_lectura.get(URL).status_code == 401
-    de_cuenta = cabeceras_lectura(roles=["usuario_cuenta"], org_tipo="cuenta", org_id=cuenta)
+    de_cuenta = cabeceras_lectura(roles=["consulta"], org_tipo="cuenta", org_id=cuenta)
     assert api_lectura.get(URL, headers=de_cuenta).status_code == 403
     assert api_lectura.get(URL, headers=cabeceras_lectura(roles=["repartidor"])).status_code == 403
     assert api_lectura.get(URL, headers=cabeceras_lectura(roles=["coordinador"])).status_code == 200

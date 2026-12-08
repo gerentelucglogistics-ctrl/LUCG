@@ -64,7 +64,7 @@ def test_cuentas_matriz_de_permisos(
     fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
     params = {"conector": "IMILE"}
     assert api_lectura.get(URL, params=params).status_code == 401
-    de_cuenta = cabeceras_lectura(roles=["usuario_cuenta"], org_tipo="cuenta", org_id=cuenta)
+    de_cuenta = cabeceras_lectura(roles=["consulta"], org_tipo="cuenta", org_id=cuenta)
     assert api_lectura.get(URL, params=params, headers=de_cuenta).status_code == 403
     assert (
         api_lectura.get(URL, params=params, headers=cabeceras_lectura(roles=["repartidor"])).status_code

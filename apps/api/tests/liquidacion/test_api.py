@@ -25,7 +25,7 @@ from app.jobs import worker
 from app.modules.liquidacion import router
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
 from app.modules.liquidacion.exportacion import CABECERA_EXPORTABLE, MIME_CSV, MIME_XLSX
-from tests.fabricas import CONTEXTO_COORDINADOR, fijar_contexto
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_usuario, fijar_contexto
 from tests.liquidacion.conftest import (
     T1,
     T2,
@@ -35,7 +35,6 @@ from tests.liquidacion.conftest import (
     crear_tarifa,
     sufijo,
 )
-from tests.liquidacion.test_cli_carga import crear_usuario
 
 Cabeceras = Callable[..., dict[str, str]]
 
@@ -151,7 +150,7 @@ def cabeceras_actor(
     """Cabeceras de un usuario interno con fila activa en app.usuarios: el cierre valida el actor (R14)."""
     roles = roles or ["coordinador"]
     usuario = crear_usuario(s, roles=roles)
-    token = emitir_token(sub=str(usuario), app_metadata={"org_tipo": "lucg", "roles": roles})
+    token = emitir_token(sub=str(usuario))
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -169,7 +168,7 @@ def test_permisos_por_ruta(
         return api.request(metodo, url, json=cuerpo, headers=h).status_code
 
     assert llamar({}) == 401
-    assert llamar(cabeceras_lectura(roles=["usuario"], org_tipo="cuenta", org_id=uuid.uuid4())) == 403
+    assert llamar(cabeceras_lectura(roles=["consulta"], org_tipo="cuenta")) == 403
     assert llamar(cabeceras_lectura(roles=["repartidor"])) == 403
     for roles in (["coordinador"], ["superadministrador"]):
         assert llamar(cabeceras_actor(sesion_lucg, emitir_token, roles)) not in (401, 403)

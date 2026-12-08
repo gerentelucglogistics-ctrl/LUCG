@@ -6,24 +6,21 @@ sesión: `sesion_dep` se sustituye por un generador que fija el contexto de RLS 
 """
 
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Any
 
 import pytest
-from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
-from app.core.auth import Principal, principal_actual
-from app.core.db import sesion_dep
 from app.modules.envios.consulta import obtener_envio
 from app.modules.envios.derivacion import EventoAplicable, derivar_estado
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import datos_envio, nuevo_evento
-from tests.fabricas import crear_cuenta, fijar_contexto
+from tests.fabricas import crear_cuenta
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
 CONECTOR = ActorTipo.CONECTOR
@@ -36,35 +33,20 @@ def _jwks(jwks_falso: Callable[..., None]) -> None:
 
 
 @pytest.fixture
-def api(client: TestClient, sesion_lucg: Session) -> Iterator[TestClient]:
-    """Cliente cuyos endpoints leen en `sesion_lucg` con el contexto de RLS del token."""
-    from app.main import app
-
-    def _sesion(p: Annotated[Principal, Depends(principal_actual)]) -> Iterator[Session]:
-        fijar_contexto(sesion_lucg, p.org_tipo, uuid.UUID(p.org_id) if p.org_id else None, p.roles)
-        try:
-            yield sesion_lucg
-        finally:
-            fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
-
-    app.dependency_overrides[sesion_dep] = _sesion
-    try:
-        yield client
-    finally:
-        app.dependency_overrides.pop(sesion_dep, None)
+def api(api_lectura: TestClient) -> TestClient:
+    """Cliente cuyos endpoints leen en `sesion_lucg` con el contexto de RLS del usuario del token."""
+    return api_lectura
 
 
 @pytest.fixture
-def interno(emitir_token: Callable[..., str]) -> dict[str, str]:
-    token = emitir_token(app_metadata={"org_tipo": "lucg", "roles": ["coordinador"]})
-    return {"Authorization": f"Bearer {token}"}
+def interno(cabeceras_lectura: Callable[..., dict[str, str]]) -> dict[str, str]:
+    return cabeceras_lectura(["coordinador"])
 
 
 @pytest.fixture
-def de_cuenta(emitir_token: Callable[..., str]) -> Callable[[uuid.UUID], dict[str, str]]:
+def de_cuenta(cabeceras_lectura: Callable[..., dict[str, str]]) -> Callable[[uuid.UUID], dict[str, str]]:
     def _cabeceras(cuenta_id: uuid.UUID) -> dict[str, str]:
-        meta = {"org_tipo": "cuenta", "org_id": str(cuenta_id), "roles": ["usuario_cuenta"]}
-        return {"Authorization": f"Bearer {emitir_token(app_metadata=meta)}"}
+        return cabeceras_lectura(["consulta"], org_tipo="cuenta", org_id=cuenta_id)
 
     return _cabeceras
 

@@ -8,21 +8,18 @@ llamadas: nada queda en la base, en Storage ni en la cola.
 import asyncio
 import uuid
 from collections.abc import Callable, Iterator
-from typing import Annotated, Any
+from typing import Any
 
 import pytest
-from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.auth import Principal, principal_actual
-from app.core.db import sesion_dep
 from app.modules.conectores.imile import router as router_imile
 from app.modules.conectores.imile.columnas import MAX_BYTES
 from app.modules.conectores.imile.servicio import crear_importacion, procesar_importacion
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
-from tests.fabricas import crear_cuenta, fijar_contexto
+from tests.fabricas import crear_cuenta, crear_usuario, fijar_contexto
 
 URL = "/api/v1/importaciones/imile"
 MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -52,20 +49,13 @@ def encolados(monkeypatch: pytest.MonkeyPatch, sesion_lucg: Session) -> list[tup
 
 @pytest.fixture
 def api(
-    client: TestClient,
+    api_lectura: TestClient,
     sesion_lucg: Session,
     storage_falso: dict[str, bytes],
     encolados: list[tuple[uuid.UUID, bool]],
 ) -> Iterator[TestClient]:
-    """Cliente cuyos endpoints usan `sesion_lucg` con el contexto de RLS del token."""
+    """`api_lectura` (sesión de la prueba y usuarios de app.usuarios) más la sesión de la importación."""
     from app.main import app
-
-    def _sesion(p: Annotated[Principal, Depends(principal_actual)]) -> Iterator[Session]:
-        fijar_contexto(sesion_lucg, p.org_tipo, uuid.UUID(p.org_id) if p.org_id else None, p.roles)
-        try:
-            yield sesion_lucg
-        finally:
-            fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
 
     def _sesion_importacion() -> Iterator[Session]:
         try:
@@ -73,17 +63,15 @@ def api(
         finally:
             fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
 
-    app.dependency_overrides[sesion_dep] = _sesion
     app.dependency_overrides[router_imile.sesion_importacion] = _sesion_importacion
     try:
-        yield client
+        yield api_lectura
     finally:
-        app.dependency_overrides.pop(sesion_dep, None)
         app.dependency_overrides.pop(router_imile.sesion_importacion, None)
 
 
 @pytest.fixture
-def cabeceras(emitir_token: Callable[..., str]) -> Callable[..., dict[str, str]]:
+def cabeceras(emitir_token: Callable[..., str], sesion_lucg: Session) -> Callable[..., dict[str, str]]:
     """Cabeceras con token (org_tipo y roles dados) e Idempotency-Key nueva (o la dada; None la omite)."""
 
     def _cabeceras(
@@ -92,10 +80,8 @@ def cabeceras(emitir_token: Callable[..., str]) -> Callable[..., dict[str, str]]
         org_id: uuid.UUID | None = None,
         clave: str | None = "",
     ) -> dict[str, str]:
-        meta: dict[str, Any] = {"org_tipo": org_tipo, "roles": roles or ["coordinador"]}
-        if org_id is not None:
-            meta["org_id"] = str(org_id)
-        h = {"Authorization": f"Bearer {emitir_token(app_metadata=meta)}"}
+        usuario = crear_usuario(sesion_lucg, roles or ["coordinador"], org_tipo=org_tipo, cuenta_id=org_id)
+        h = {"Authorization": f"Bearer {emitir_token(sub=str(usuario))}"}
         if clave is not None:
             h["Idempotency-Key"] = clave or str(uuid.uuid4())
         return h
@@ -353,7 +339,7 @@ def test_permiso_repartidor_interno_403(
 def test_permiso_usuario_de_cuenta_403(
     api: TestClient, cuenta_imile: uuid.UUID, cabeceras: Callable[..., dict[str, str]]
 ) -> None:
-    h = cabeceras(roles=["usuario_cuenta"], org_tipo="cuenta", org_id=cuenta_imile)
+    h = cabeceras(roles=["consulta"], org_tipo="cuenta", org_id=cuenta_imile)
     assert _subir(api, cuenta_imile, h).status_code == 403
     assert api.get(f"/api/v1/importaciones/{uuid.uuid4()}", headers=h).status_code == 403
 
@@ -526,7 +512,7 @@ def test_lista_importaciones_permisos(
 ) -> None:
     params = {"cuenta_id": str(cuenta_imile)}
     assert api.get(LISTA, params=params).status_code == 401
-    cuenta = cabeceras(roles=["usuario_cuenta"], org_tipo="cuenta", org_id=cuenta_imile)
+    cuenta = cabeceras(roles=["consulta"], org_tipo="cuenta", org_id=cuenta_imile)
     assert api.get(LISTA, params=params, headers=cuenta).status_code == 403
     assert api.get(LISTA, params=params, headers=cabeceras(roles=["repartidor"])).status_code == 403
     assert api.get(LISTA, params=params, headers=cabeceras(roles=["superadministrador"])).status_code == 200
