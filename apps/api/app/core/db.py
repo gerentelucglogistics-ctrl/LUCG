@@ -26,13 +26,15 @@ CONTEXTO_SISTEMA = ("lucg", None, ["sistema"])
 
 
 def fijar_contexto(s: Session, principal: Principal | None) -> None:
-    """Fija el contexto RLS de la transacción en curso: el del principal o, sin principal, el de sistema."""
+    """Fija el contexto RLS de la transacción en curso: el del principal (con su usuario_id, D-01) o, sin
+    principal, el de sistema (sin usuario)."""
     if principal is None:
-        tipo, org, roles = CONTEXTO_SISTEMA
+        (tipo, org, roles), usuario = CONTEXTO_SISTEMA, None
     else:
-        tipo, org, roles = principal.org_tipo, principal.org_id, principal.roles
+        tipo, org, roles, usuario = principal.org_tipo, principal.org_id, principal.roles, principal.user_id
     s.execute(
-        text("select app.set_contexto(:t, cast(:o as uuid), :r)"), {"t": tipo, "o": org, "r": list(roles)}
+        text("select app.set_contexto(:t, cast(:o as uuid), :r, cast(:u as uuid))"),
+        {"t": tipo, "o": org, "r": list(roles), "u": usuario},
     )
 
 

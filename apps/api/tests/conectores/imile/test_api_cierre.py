@@ -26,7 +26,7 @@ from tests.conectores.imile.conftest import (
     libro_de,
     valores_fila,
 )
-from tests.fabricas import crear_cuenta_imile, sesion_en
+from tests.fabricas import crear_cuenta_imile, crear_usuario, sesion_en
 from tests.liquidacion.conftest import confirmar_da, crear_repartidor, sufijo
 
 CIERRES = "/api/v1/cierres/imile"
@@ -54,18 +54,6 @@ def sesion_lucg(sesion_compartida: Session) -> Session:
 def api(api_lectura: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(router_liquidacion, "hora_actual", lambda: AHORA_NOV)
     return api_lectura
-
-
-def crear_usuario(s: Session, roles: list[str], estado: str = "ACTIVO") -> uuid.UUID:
-    usuario = uuid.uuid4()
-    s.execute(
-        text(
-            "insert into app.usuarios (id, org_tipo, nombre, roles, estado)"
-            " values (:i, 'lucg', 'Usuario de prueba', :r, :e)"
-        ),
-        {"i": usuario, "r": roles, "e": estado},
-    )
-    return usuario
 
 
 @pytest.fixture

@@ -16,7 +16,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.orm import Session
 
-from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta_imile, fijar_contexto
+from tests.fabricas import (
+    CONTEXTO_COORDINADOR,
+    crear_cuenta,
+    crear_cuenta_imile,
+    crear_usuario,
+    fijar_contexto,
+)
 
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://lucg_api:lucg_api@127.0.0.1:55322/postgres")
 os.environ.setdefault("DATABASE_URL_ADMIN", "postgresql+psycopg://postgres:postgres@127.0.0.1:55322/postgres")
@@ -251,42 +257,105 @@ def clave_servicio(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 def api_lectura(
     client: TestClient, sesion_lucg: Session, jwks_falso: Callable[..., None]
 ) -> Iterator[TestClient]:
-    """Cliente con JWKS falso cuyos endpoints usan `sesion_lucg` con el contexto de RLS del token."""
+    """Cliente con JWKS falso cuyos endpoints usan `sesion_lucg` con el contexto de RLS del token.
+
+    El cargador de usuarios lee `app.usuario_sesion` con la misma sesión (transacción revertida), así que
+    los usuarios que crean las pruebas con `crear_usuario` en `sesion_lucg` existen para la API (D-01).
+    """
     from fastapi import Depends
 
-    from app.core.auth import Principal, principal_actual
+    from app.core.auth import Principal, cargador_usuarios, principal_actual
     from app.core.db import sesion_dep
+    from app.core.usuario_sesion import FilaUsuario
     from app.main import app
 
     jwks_falso()
 
+    def _cargar(sub: uuid.UUID) -> FilaUsuario | None:
+        consulta = text("select * from app.usuario_sesion(:u)")
+        fila = sesion_lucg.execute(consulta, {"u": sub}).mappings().first()
+        return None if fila is None else FilaUsuario(**fila)
+
     def _sesion(p: Annotated[Principal, Depends(principal_actual)]) -> Iterator[Session]:
-        fijar_contexto(sesion_lucg, p.org_tipo, uuid.UUID(p.org_id) if p.org_id else None, p.roles)
+        fijar_contexto(
+            sesion_lucg,
+            p.org_tipo,
+            uuid.UUID(p.org_id) if p.org_id else None,
+            p.roles,
+            uuid.UUID(p.user_id),
+        )
         try:
             yield sesion_lucg
         finally:
             fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
 
     app.dependency_overrides[sesion_dep] = _sesion
+    app.dependency_overrides[cargador_usuarios] = lambda: _cargar
     try:
         yield client
     finally:
         app.dependency_overrides.pop(sesion_dep, None)
+        app.dependency_overrides.pop(cargador_usuarios, None)
 
 
 @pytest.fixture
-def cabeceras_lectura(emitir_token: Callable[..., str]) -> Callable[..., dict[str, str]]:
-    """Fábrica de cabeceras con solo `Authorization` (roles por defecto: coordinador)."""
+def cabeceras_lectura(
+    emitir_token: Callable[..., str], sesion_lucg: Session
+) -> Callable[..., dict[str, str]]:
+    """Fábrica de cabeceras con solo `Authorization` (roles por defecto: coordinador).
+
+    Crea la fila de app.usuarios en `sesion_lucg` y emite el token con ese `sub`. Con `org_tipo='cuenta'` y
+    sin `org_id` crea una cuenta nueva.
+    """
 
     def _cabeceras(
         roles: list[str] | None = None, org_tipo: str = "lucg", org_id: uuid.UUID | None = None
     ) -> dict[str, str]:
-        meta: dict[str, Any] = {"org_tipo": org_tipo, "roles": roles or ["coordinador"]}
-        if org_id is not None:
-            meta["org_id"] = str(org_id)
-        return {"Authorization": f"Bearer {emitir_token(app_metadata=meta)}"}
+        if org_tipo == "cuenta" and org_id is None:
+            org_id = crear_cuenta(sesion_lucg)
+        usuario = crear_usuario(sesion_lucg, roles or ["coordinador"], org_tipo=org_tipo, cuenta_id=org_id)
+        return {"Authorization": f"Bearer {emitir_token(sub=str(usuario))}"}
 
     return _cabeceras
+
+
+@pytest.fixture
+def usuario_confirmado(engine_admin: Engine) -> Iterator[Callable[..., uuid.UUID]]:
+    """Fábrica de usuarios confirmados de verdad (commit), para pruebas con `client` y el cargador real.
+
+    `estado_cuenta` solo aplica a usuarios de cuenta. Al terminar borra lo que creó.
+    """
+    usuarios: list[uuid.UUID] = []
+    cuentas: list[uuid.UUID] = []
+
+    def _crear(
+        roles: list[str] | None = None,
+        *,
+        org_tipo: str = "lucg",
+        estado: str = "ACTIVO",
+        estado_cuenta: str = "ACTIVA",
+    ) -> uuid.UUID:
+        with Session(engine_admin) as s:
+            cuenta = None
+            if org_tipo == "cuenta":
+                cuenta = crear_cuenta(s)
+                baja = text("update app.cuentas set estado = :e where id = :i")
+                s.execute(baja, {"e": estado_cuenta, "i": cuenta})
+                cuentas.append(cuenta)
+            usuario = crear_usuario(
+                s, roles or ["coordinador"], org_tipo=org_tipo, cuenta_id=cuenta, estado=estado
+            )
+            s.commit()
+        usuarios.append(usuario)
+        return usuario
+
+    yield _crear
+    with Session(engine_admin) as s:
+        for u in usuarios:
+            s.execute(text("delete from app.usuarios where id = :i"), {"i": u})
+        for c in cuentas:
+            s.execute(text("delete from app.cuentas where id = :i"), {"i": c})
+        s.commit()
 
 
 # --- cierre de mes sin bloqueos ------------------------------------------------------------------------

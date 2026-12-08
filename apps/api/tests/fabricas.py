@@ -19,8 +19,37 @@ CONTEXTO_COORDINADOR = {"t": "lucg", "o": None, "r": ["coordinador"]}
 PLAZO_IMILE = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
 
 
-def fijar_contexto(s: Session, org_tipo: str, org_id: uuid.UUID | None, roles: list[str]) -> None:
-    s.execute(text("select app.set_contexto(:t, :o, :r)"), {"t": org_tipo, "o": org_id, "r": roles})
+def fijar_contexto(
+    s: Session,
+    org_tipo: str,
+    org_id: uuid.UUID | None,
+    roles: list[str],
+    usuario_id: uuid.UUID | None = None,
+) -> None:
+    s.execute(
+        text("select app.set_contexto(:t, :o, :r, :u)"),
+        {"t": org_tipo, "o": org_id, "r": roles, "u": usuario_id},
+    )
+
+
+def crear_usuario(
+    s: Session,
+    roles: list[str],
+    *,
+    org_tipo: str = "lucg",
+    cuenta_id: uuid.UUID | None = None,
+    estado: str = "ACTIVO",
+) -> uuid.UUID:
+    """Fila de app.usuarios (la fuente de roles y estado desde D-01). No confirma."""
+    usuario = uuid.uuid4()
+    s.execute(
+        text(
+            "insert into app.usuarios (id, org_tipo, cuenta_id, nombre, roles, estado)"
+            " values (:i, :o, :c, 'Usuario de prueba', :r, :e)"
+        ),
+        {"i": usuario, "o": org_tipo, "c": cuenta_id, "r": roles, "e": estado},
+    )
+    return usuario
 
 
 @contextmanager

@@ -25,7 +25,7 @@ from app.jobs import worker
 from app.modules.liquidacion import router
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
 from app.modules.liquidacion.exportacion import CABECERA_EXPORTABLE, MIME_CSV, MIME_XLSX
-from tests.fabricas import CONTEXTO_COORDINADOR, fijar_contexto
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_usuario, fijar_contexto
 from tests.liquidacion.conftest import (
     T1,
     T2,
@@ -35,7 +35,6 @@ from tests.liquidacion.conftest import (
     crear_tarifa,
     sufijo,
 )
-from tests.liquidacion.test_cli_carga import crear_usuario
 
 Cabeceras = Callable[..., dict[str, str]]
 
