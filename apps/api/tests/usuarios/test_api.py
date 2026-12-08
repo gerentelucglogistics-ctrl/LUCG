@@ -79,7 +79,10 @@ def test_sin_permiso_403(llamar: Llamar, sesion_lucg: Session, token_de: TokenDe
     cuerpo = {"nombre": "X", "correo": correo_nuevo(), "roles": ["bodega"]}
     assert llamar("POST", "", cuerpo, cabeceras=cabeceras).status_code == 403
     assert llamar("POST", f"/{usuario}/desactivar", {"motivo": "x"}, cabeceras=cabeceras).status_code == 403
-    assert llamar("GET", f"/{cuenta}/usuarios", cabeceras=cabeceras, base=CUENTAS).status_code == 403
+    # el administrador sí gestiona SU cuenta desde el plan 10 (D-14, `test_admin_cuenta.py`)
+    esperado = 200 if rol == "administrador" else 403
+    assert llamar("GET", f"/{cuenta}/usuarios", cabeceras=cabeceras, base=CUENTAS).status_code == esperado
+    assert llamar("GET", f"/{uuid.uuid4()}/usuarios", cabeceras=cabeceras, base=CUENTAS).status_code == 403
 
 
 def test_sin_token_401(llamar: Llamar, api_lectura: object) -> None:
