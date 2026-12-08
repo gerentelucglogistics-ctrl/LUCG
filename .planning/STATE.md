@@ -1,21 +1,20 @@
 ---
-gsd_state_version: "1.0"
+gsd_state_version: 1.0
 milestone: v1.0
+milestone_name: milestone
 current_phase: 2.1 — Cuentas, contratos y reglas; usuarios y roles; RLS completa
 current_phase_name: Cuentas, contratos y reglas; usuarios y roles; RLS completa
 current_plan: Not started
 status: planning
-stopped_at: Phase 01.5 complete, ready to plan Phase 2.1
-last_updated: "2026-12-08T00:32:06.535Z"
+stopped_at: Phase 2.1 context gathered
+last_updated: "2026-12-08T04:54:39.492Z"
 last_activity: 2026-12-07
-last_activity_desc: Phase 01.5 complete, transitioned to Phase 2.1
-state_head: ec63b7a362eaf974bcd720ebcf5b1a75efe4d046
 progress:
-  total_phases: 31
-  completed_phases: 10
-  total_plans: 61
+  total_phases: 37
+  completed_phases: 11
+  total_plans: 127
   completed_plans: 127
-milestone_name: milestone
+  percent: 30
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -69,6 +68,7 @@ Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete: cerrada e
 - Tras aprobar prod (D-16, jaras97): usuarios.yml en prod, cuenta-imile y luego usuarios (jaras97 superadministrador, uno o dos coordinadores); antes, SMTP propio y `/clave` en Redirect URLs de Auth de prod y secretos del entorno prod; ver verificacion.md de 1.5 («Después de aprobar prod»).
 - VERCEL_BYPASS_WEB: rotar al cierre del proyecto (C-1 de 00.1-SECURITY.md más la exposición del plan 16 de 1.5).
 - Decisiones de 1.5 (2026-12-07): textos de eventos de `etiquetas.ts` aprobados; `imile_reconteo.py` se iguala a la API (última entrega por guía hasta el corte) en una fase rápida propia con prueba de guía con dos entregas. Pendiente del usuario: ¿borrar el superadministrador dedicado de dev de la compuerta del plan 15 (`compuerta-15@lucg-e2e.test`)?
+
 ## Última verificación en dev
 
 2026-11-29, fase 0.1.1 (guardia normalizada): dev (`6a4820e`, despliegue https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/46292620089, PR #14 fusionado por el bot) verificado; evidencia en `.planning/phases/00.1.1-endurecimiento-de-seguridad/verificacion.md`. Prod sigue en `8e0b133` (2026-11-28).
@@ -134,9 +134,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-07T23:59:00.000Z
-**Stopped at:** Phase 01.5 complete, ready to plan Phase 2.1
-**Resume File:** None
+**Last session:** 2026-12-08T04:54:39.475Z
+**Stopped at:** Phase 2.1 context gathered
+**Resume File:** .planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/02.1-CONTEXT.md
 
 ## Performance Metrics
 
