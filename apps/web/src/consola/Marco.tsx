@@ -8,22 +8,35 @@ import { useSalir } from "./lib/useSalir";
 import { SIN_CONEXION } from "./lib/textos";
 import { useCuenta } from "./lib/useCuenta";
 import { useEnLinea } from "./lib/useEnLinea";
-import { rutasConsola } from "./rutas";
+import { rutasConsola, type RutaConsola } from "./rutas";
 
-const EN_MENU = rutasConsola.filter((r) => !r.oculta);
-const SECCIONES = [...new Set(EN_MENU.map((r) => r.seccion))];
+/** Sección de las pantallas de 2.1: no existía antes, así que no se muestra mientras `/yo` carga (evita el parpadeo). */
+const SECCION_ADMINISTRACION = "Administración";
 
-function Navegacion({ alNavegar }: { alNavegar?: () => void }) {
+/**
+ * Entradas del menú que el usuario puede usar según `/yo.permisos`. Es comodidad, no seguridad (Pitfall 11): la API
+ * responde 403 por sí sola. Mientras `/yo` carga no se filtra, salvo la sección nueva de administración.
+ */
+function entradasDeMenu(permisos: readonly string[] | undefined): RutaConsola[] {
+  return rutasConsola.filter((r) => {
+    if (r.oculta) return false;
+    if (permisos === undefined) return r.seccion !== SECCION_ADMINISTRACION;
+    return r.permiso === undefined || permisos.includes(r.permiso);
+  });
+}
+
+function Navegacion({ alNavegar, entradas }: { alNavegar?: () => void; entradas: RutaConsola[] }) {
+  const secciones = [...new Set(entradas.map((r) => r.seccion))];
   // `?cuenta=` viaja en cada enlace: sin él, cada clic del menú volvería a la cuenta por defecto.
   const { search } = useLocation();
   const cuenta = new URLSearchParams(search).get("cuenta");
   const conCuenta = cuenta ? `?${new URLSearchParams({ cuenta })}` : "";
   return (
     <nav aria-label="Principal" className="flex flex-col gap-4">
-      {SECCIONES.map((seccion) => (
+      {secciones.map((seccion) => (
         <div key={seccion} className="flex flex-col gap-1">
           <p className="px-3 text-sm font-bold text-muted">{seccion}</p>
-          {EN_MENU
+          {entradas
             .filter((r) => r.seccion === seccion)
             .map(({ path, texto, Icono }) => (
               <NavLink
@@ -54,6 +67,7 @@ export default function Marco() {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const enLinea = useEnLinea();
   const yo = useYo();
+  const entradas = entradasDeMenu(yo.data?.permisos);
   const salir = useSalir();
   const { cuentaId, cuentas, elegir } = useCuenta();
 
@@ -88,7 +102,7 @@ export default function Marco() {
       </header>
       <div className="flex flex-1">
         <aside className="hidden w-60 shrink-0 bg-paper p-4 lg:block">
-          <Navegacion />
+          <Navegacion entradas={entradas} />
         </aside>
         <main className="min-w-0 flex-1 bg-paper p-4 lg:p-8">
           <div className="mx-auto flex max-w-[1280px] flex-col gap-4">
@@ -100,7 +114,7 @@ export default function Marco() {
         </main>
       </div>
       <HojaLateral abierta={menuAbierto} alCambiarAbierta={setMenuAbierto} titulo="Menú">
-        <Navegacion alNavegar={() => setMenuAbierto(false)} />
+        <Navegacion entradas={entradas} alNavegar={() => setMenuAbierto(false)} />
       </HojaLateral>
     </div>
   );

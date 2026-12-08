@@ -1,11 +1,17 @@
-import { Aviso, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, Boton, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { LIMITE_PAGINA, periodoPorDefecto, usePeriodos } from "./consultas";
-import { SIN_CONEXION } from "./textos";
+import { ErrorApi } from "./errores";
+import { SIN_ACCIONES, SIN_CONEXION } from "./textos";
 import { useEnLinea } from "./useEnLinea";
 
-type ConsultaMinima<T> = { data?: T; isError: boolean; refetch: () => unknown };
+type ConsultaMinima<T> = { data?: T; error?: unknown; isError: boolean; refetch: () => unknown };
+
+/** Pantalla que la API rechazó con 403: el menú oculta lo que no se puede usar, pero la decisión es de la API (Pitfall 11). */
+export function SinPermiso() {
+  return <EstadoLista estado="vacio" titulo="Sin permiso" instruccion="No tienes permiso para ver esta pantalla." />;
+}
 
 /**
  * Los tres estados de una consulta antes de tener datos: sin conexión (se evalúa primero: una consulta pausada queda
@@ -27,6 +33,7 @@ export function EstadoConsulta<T>({
   const d = consulta.data;
   if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
   if (consulta.isError) {
+    if (consulta.error instanceof ErrorApi && consulta.error.status === 403) return <SinPermiso />;
     return (
       <EstadoLista
         estado="error"
@@ -138,4 +145,36 @@ export function InsigniaSinDocumento() {
       sin documento
     </span>
   );
+}
+
+/** Cancelar y guardar de un diálogo de formulario; guardar se deshabilita sin conexión o mientras se envía. */
+export function PieFormulario({
+  alCerrar,
+  alGuardar,
+  habilitado,
+  ocupado,
+  textoGuardar,
+}: {
+  alCerrar: () => void;
+  alGuardar: () => void;
+  habilitado: boolean;
+  ocupado: boolean;
+  textoGuardar: string;
+}) {
+  const enLinea = useEnLinea();
+  return (
+    <>
+      <Boton variante="secundario" onClick={alCerrar}>
+        Cancelar
+      </Boton>
+      <Boton ocupado={ocupado} disabled={!habilitado || !enLinea || ocupado} onClick={alGuardar}>
+        {textoGuardar}
+      </Boton>
+    </>
+  );
+}
+
+/** Línea que avisa que las acciones están deshabilitadas sin conexión. */
+export function LineaSinConexion() {
+  return useEnLinea() ? null : <p className="text-sm text-ink">{SIN_ACCIONES}</p>;
 }

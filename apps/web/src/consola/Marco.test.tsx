@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,12 +11,13 @@ const CUENTAS = [
   { id: "c2", nombre: "IMILE Norte", tipo: "ALIADO", contrato_vigente: true },
 ];
 const signOut = vi.fn();
+let yoPrueba: Record<string, unknown> = { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" };
 vi.mock("../lib", () => ({
   api: {
     GET: async (ruta: string) =>
       ruta === "/api/v1/cuentas"
         ? { data: CUENTAS }
-        : { data: { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" } },
+        : { data: yoPrueba },
   },
   supabase: { auth: { signOut: (...a: unknown[]) => signOut(...a) } },
 }));
@@ -35,7 +36,10 @@ const ui = (
   </Routes>
 );
 
-afterEach(() => act(() => onlineManager.setOnline(true)));
+afterEach(() => {
+  yoPrueba = { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" };
+  act(() => onlineManager.setOnline(true));
+});
 
 describe("Marco", () => {
   it("muestra la navegación desde rutas.ts y el usuario de /yo", async () => {
@@ -78,6 +82,26 @@ describe("Marco", () => {
     const [tablero] = screen.getAllByRole("link", { name: "Tablero IMILE" });
     expect(importaciones).toHaveAttribute("aria-current", "page");
     expect(tablero).not.toHaveAttribute("aria-current");
+  });
+
+  it("sin liquidacion.ver no lista las entradas de liquidación; con el permiso aparecen", async () => {
+    yoPrueba = { usuario: "ana", permisos: ["seguimiento.ver", "envios.ver"] };
+    const { unmount } = renderConConsulta(ui, { ruta: "/consola/imile" });
+    await screen.findByText("ana");
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Liquidación" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "Repartidores" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Tablero IMILE" })).not.toHaveLength(0);
+    unmount();
+
+    yoPrueba = { usuario: "ana", permisos: ["seguimiento.ver", "liquidacion.ver"] };
+    renderConConsulta(ui, { ruta: "/consola/imile" });
+    expect(await screen.findAllByRole("link", { name: "Liquidación" })).not.toHaveLength(0);
+  });
+
+  it("mientras /yo carga no filtra las entradas existentes", async () => {
+    renderConConsulta(ui, { ruta: "/consola/imile" });
+    expect(screen.getAllByRole("link", { name: "Repartidores" })).not.toHaveLength(0);
+    expect(await screen.findByText("ana")).toBeInTheDocument();
   });
 
   it("al salir cierra la sesión y vacía la caché de consultas", async () => {
