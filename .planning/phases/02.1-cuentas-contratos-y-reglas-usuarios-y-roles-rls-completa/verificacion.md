@@ -286,12 +286,12 @@ agente no aprueba ni dispara prod.
 
 | Evidencia | Valor |
 |---|---|
-| Ciclo 2: PR | (pendiente: lo anota la sesión principal) |
-| Ciclo 2: SHA de fusión | (pendiente: lo anota la sesión principal) |
-| Ciclo 2: despliegue a dev | (pendiente: lo anota la sesión principal) |
-| PR de promoción dev → main | (pendiente: lo anota la sesión principal) |
-| `deploy-prod.yml` (espera la aprobación de jaras97) | (pendiente: lo anota la sesión principal) |
-| Comentario con los pasos humanos de prod | (pendiente: lo anota la sesión principal) |
+| Ciclo 2: PR | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/58 (fusionado por lucglogisticsbot) |
+| Ciclo 2: SHA de fusión | `8af49907ef095d92609f4ec49d12cf8547e689bb` |
+| Ciclo 2: despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48184502218 (cambios, migraciones, apps, desplegar-api, sentry, sembrar-e2e y e2e: success). Comprobado en dev: `GET /cuentas?tipo=XYZ` → 422 `literal_error` «Elige una de las opciones.», sin `input` |
+| PR de promoción dev → main | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/59, fusionado por el bot en `main` (`3702905`) |
+| `deploy-prod.yml` (espera la aprobación de jaras97) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48188188487 |
+| Comentario con los pasos humanos de prod | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/59#issuecomment-7534790694 |
 
 ## Pendientes
 
@@ -300,3 +300,5 @@ agente no aprueba ni dispara prod.
 3. `POST/PATCH /repartidores` sin `Idempotency-Key` (`deferred-items.md`).
 4. Hallazgos informativos abiertos de `02.1-REVIEW.md`: IN-01 a IN-05 e IN-07 a IN-09.
 5. Confirmación de LUCG de los supuestos de la tabla anterior.
+6. Comprobar con SMTP propio y un buzón real la llegada del correo de invitación (única verificación humana de `02.1-VERIFICATION.md`).
+7. El paso `usuarios` de `e2e/compuerta-2-1.spec.ts` exige «enviada»: sin SMTP propio termina en rojo por diseño.

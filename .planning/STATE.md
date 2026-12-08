@@ -2,19 +2,19 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 02.1
-current_phase_name: Cuentas, contratos y reglas; usuarios y roles; RLS completa
-current_plan: 22
-status: executing
+current_phase: 2.2
+current_phase_name: máquina de estados completa y custodia; pruebas de toda transición
+current_plan: Not started
+status: planning
 stopped_at: Phase 2.1 context gathered
-last_updated: "2026-12-08T22:40:40.241Z"
+last_updated: "2026-12-08T23:36:47.297Z"
 last_activity: 2026-12-08
 progress:
   total_phases: 37
-  completed_phases: 11
+  completed_phases: 12
   total_plans: 150
-  completed_plans: 149
-  percent: 30
+  completed_plans: 150
+  percent: 32
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -58,11 +58,14 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - Fase 2.1: ADR-020 (enmienda ADR-019): roles, organización y estado salen de `app.usuarios` en cada petición; el JWT solo
   aporta `sub`; matriz de permisos en código (`app/core/permisos.py`, `docs/dominio/permisos.md`); `t_sincronizar_usuario`
   solo crea filas faltantes; usuarios desde la consola y `usuarios.yml` solo para el arranque (D-18).
+
 - Fase 2.1: ADR-021: cambiar una regla = contrato nuevo; sin traslapes, sin huecos, inmutables una vez vigentes, nada
   retroactivo (un contrato nuevo empieza como pronto mañana); `fecha_limite` con el contrato de la fecha de llegada;
   `ReglasContrato` única validación; contratos en vigor se corrigen por versionado, nunca con `UPDATE` de reglas.
+
 - Fase 2.1: ADR-022: `app.textos_legales` vacío hasta que un abogado publique; aceptaciones inmutables con hash del
   catálogo; `cuenta_id` nulo solo para usuarios internos.
+
 - Fase 2.1: `tests/test_rls_completa.py` obliga a toda tabla de `app` (actual y futura) a tener RLS y políticas, con
   excepciones justificadas.
 
@@ -93,14 +96,17 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   de invitar personas reales); después, el superadministrador de prod crea los usuarios en la consola (D-18). Si el
   contrato IMILE de prod es anterior a la 0012, el primer contrato nuevo de IMILE pedirá plantilla y operador responsable
   reales (no es defecto).
+
 - Pendiente del agente tras aprobar prod de 2.1: leer los avisos 0011/0012 (y 0013) del run de deploy-prod
   (`gh run list --workflow deploy-prod.yml`, `gh run view <id> --log`): migraciones 0011-0013 aplicadas y líneas
   `0011:`/`0012:`/`0013:` con sus conteos, comparadas con las de dev del plan 19 (en dev `supabase db push` no imprimió los
   WARNING; si tampoco salen en prod, anotarlo). Un conteo mayor que 0 se corrige con una migración de datos en 2.2 por
   versionado (ADR-021 decisión 9), nunca a mano en prod.
+
 - Backlog de 2.1: `POST/PATCH /repartidores` sin `Idempotency-Key` (`deferred-items.md` de 2.1); `rls-externos` debe tomar
   cualquier envío IMILE para la prueba 404; IN-01 a IN-05 e IN-07 a IN-09 de `02.1-REVIEW.md`; supuestos A1, A3, A4, A5,
   A9 y preguntas 2-7 de RESEARCH por confirmar con LUCG (tabla en `verificacion.md`).
+
 - Decisiones de 1.5 (2026-12-07): textos de eventos de `etiquetas.ts` aprobados; `imile_reconteo.py` se iguala a la API (última entrega por guía hasta el corte) en una fase rápida propia con prueba de guía con dos entregas. Pendiente del usuario: ¿borrar el superadministrador dedicado de dev de la compuerta del plan 15 (`compuerta-15@lucg-e2e.test`)?
 
 ## Última verificación en dev
@@ -160,14 +166,14 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 02.1 (Cuentas, contratos y reglas; usuarios y roles; RLS completa) — EXECUTING
-Plan: 22 of 23
-**Current Phase:** 02.1
-**Current Phase Name:** Cuentas, contratos y reglas; usuarios y roles; RLS completa
-**Current Plan:** 22
+Plan: 23 of 23
+**Current Phase:** 2.2
+**Current Phase Name:** máquina de estados completa y custodia; pruebas de toda transición
+**Current Plan:** Not started
 **Total Plans in Phase:** 23
-**Status:** Ready to execute
+**Status:** Ready to plan
 **Last Activity:** 2026-12-08
-**Last Activity Description:** Phase 02.1 execution started
+**Last Activity Description:** Phase 02.1 complete, transitioned to Phase 2.2
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
