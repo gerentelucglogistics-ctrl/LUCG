@@ -234,27 +234,58 @@ def test_default_reglas_trae_flete_y_controles(conexion: Connection) -> None:
 
 
 def test_relleno_idempotente_conserva_lo_existente(conexion: Connection) -> None:
-    cuenta = _cuenta(conexion)
+    """El bloque de 0007 es de antes de 0012 y toca TODOS los contratos de la base, incluidos los que otras
+    pruebas confirmaron (no se borran) y a los que sí les cambia las reglas. Para reproducir aquel mundo se
+    desactiva `t_contratos_inmutables` solo dentro de un savepoint que se revierte: es la única excepción
+    de las pruebas a T-2.1-92 (D-07, D-08). Dos cuentas, una por contrato, para no chocar con
+    `contratos_sin_traslape` (una restricción, sigue activa)."""
     propias = {
         "plazo_dias": 2,
         "flete_por_envio": 5000,
         "controles_calidad": {"RAFAGA": {"activo": True, "min_segundos": 90}},
     }
-    contrato = _contrato(conexion, cuenta, propias)
-    sin_claves = _contrato(conexion, cuenta, {"plazo_dias": 4})
+    contrato = _contrato(conexion, _cuenta(conexion), propias)
+    sin_claves = _contrato(conexion, _cuenta(conexion), {"plazo_dias": 4})
     bloque = _bloque_relleno()
     leer = text("select reglas from app.contratos where id = :i")
 
+    # Los inserts dejaron eventos pendientes del constraint trigger diferido: ALTER TABLE no corre con ellos.
+    conexion.execute(text("set constraints all immediate"))
+    sp = conexion.begin_nested()
+    conexion.execute(text("alter table app.contratos disable trigger t_contratos_inmutables"))
     conexion.exec_driver_sql(bloque)
     primera = conexion.execute(leer, {"i": contrato}).scalar_one()
     rellenado = conexion.execute(leer, {"i": sin_claves}).scalar_one()
     conexion.exec_driver_sql(bloque)
     segunda = conexion.execute(leer, {"i": contrato}).scalar_one()
+    relectura = conexion.execute(leer, {"i": sin_claves}).scalar_one()
+    sp.rollback()
 
+    assert _trigger_inmutables_habilitado(conexion)  # el rollback del savepoint lo dejó habilitado
     assert primera == propias  # lo existente gana; controles_calidad no se fusiona por control aquí (D-12)
     assert segunda == primera
     assert rellenado == {"plazo_dias": 4, "flete_por_envio": None, "controles_calidad": CONTROLES_POR_DEFECTO}
-    assert conexion.execute(leer, {"i": sin_claves}).scalar_one() == rellenado
+    assert relectura == rellenado
+
+
+def _trigger_inmutables_habilitado(con: Connection) -> bool:
+    estado = con.execute(
+        text(
+            "select tgenabled from pg_trigger"
+            " where tgrelid = 'app.contratos'::regclass and tgname = 't_contratos_inmutables'"
+        )
+    ).scalar_one()
+    return bool(estado == "O")
+
+
+def test_trigger_contratos_inmutables_habilitado() -> None:
+    """Con una conexión nueva, fuera de cualquier transacción de prueba: nada lo dejó desactivado."""
+    engine = create_engine(os.environ["DATABASE_URL_ADMIN"])
+    try:
+        with engine.connect() as con:
+            assert _trigger_inmutables_habilitado(con)
+    finally:
+        engine.dispose()
 
 
 def test_indice_eventos_por_hora_dispositivo(conexion: Connection) -> None:

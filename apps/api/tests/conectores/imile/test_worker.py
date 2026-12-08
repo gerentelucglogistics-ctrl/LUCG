@@ -37,7 +37,7 @@ from tests.conectores.imile.conftest import (
     libro_de,
     valores_fila,
 )
-from tests.fabricas import fusionar_reglas
+from tests.fabricas import versionar_reglas
 
 # --- con base y worker reales -------------------------------------------------------------------------
 
@@ -336,7 +336,7 @@ def _entregas_con_una_fila_mala() -> bytes:
 def _reglas_invalidas(engine: Engine, cuenta: uuid.UUID) -> None:
     reglas = {"controles_calidad": {"MISMO_PUNTO": {"radio_m": -5}}}
     with Session(engine) as s:
-        fusionar_reglas(s, cuenta, reglas)
+        versionar_reglas(s, cuenta, reglas)
         s.commit()
 
 
@@ -502,7 +502,7 @@ async def test_revisar_encola_sin_calculo_y_tras_cambiar_umbrales(
         # Cambio de umbral por SQL: la huella cambia y el día vuelve a encolarse sin intervención.
         reglas = {"controles_calidad": {"RAFAGA": {"min_segundos": 90}}}
         with Session(engine_admin) as s:
-            fusionar_reglas(s, cuenta_confirmada, reglas)
+            versionar_reglas(s, cuenta_confirmada, reglas)
             s.commit()
         await _revisar()
         assert len(_jobs_calidad(engine_admin, cuenta_confirmada)) == 2

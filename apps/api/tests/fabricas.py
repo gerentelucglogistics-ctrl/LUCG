@@ -80,18 +80,23 @@ def crear_contrato(
     cuenta_id: uuid.UUID,
     reglas: Mapping[str, Any] | None = None,
     vigente_desde: date | None = None,
+    vigente_hasta: date | None = None,
 ) -> uuid.UUID:
     """Contrato vigente. `vigente_desde` queda 30 días en el pasado por defecto, para que la diferencia entre
     la fecha UTC y la de Bogotá a medianoche no lo deje fuera de vigencia. Con `reglas` None usa el default
-    de la columna."""
+    de la columna. Con `vigente_hasta` el contrato nace cerrado (el trigger de inmutabilidad solo actúa en
+    UPDATE/DELETE, así que insertar un contrato ya cerrado es válido)."""
     desde = vigente_desde or date.today() - timedelta(days=30)
-    params: dict[str, Any] = {"c": cuenta_id, "d": desde}
+    params: dict[str, Any] = {"c": cuenta_id, "d": desde, "h": vigente_hasta}
     if reglas is None:
-        sql = "insert into app.contratos (cuenta_id, vigente_desde) values (:c, :d) returning id"
+        sql = (
+            "insert into app.contratos (cuenta_id, vigente_desde, vigente_hasta) "
+            "values (:c, :d, :h) returning id"
+        )
     else:
         sql = (
-            "insert into app.contratos (cuenta_id, vigente_desde, reglas) "
-            "values (:c, :d, cast(:r as jsonb)) returning id"
+            "insert into app.contratos (cuenta_id, vigente_desde, vigente_hasta, reglas) "
+            "values (:c, :d, :h, cast(:r as jsonb)) returning id"
         )
         params["r"] = json.dumps(dict(reglas))
     return uuid.UUID(str(s.execute(text(sql), params).scalar_one()))
@@ -109,16 +114,49 @@ def _fusionar(base: Mapping[str, Any], cambios: Mapping[str, Any]) -> dict[str, 
     return salida
 
 
-def fusionar_reglas(s: Session, cuenta_id: uuid.UUID, cambios: Mapping[str, Any]) -> None:
-    """Solo en pruebas: fusiona `cambios` en `contratos.reglas` de la cuenta (recursivo). No confirma."""
-    contratos = s.execute(
-        text("select id, reglas from app.contratos where cuenta_id = :c"), {"c": cuenta_id}
-    ).all()
-    for contrato_id, reglas in contratos:
+def versionar_reglas(s: Session, cuenta_id: uuid.UUID, cambios: Mapping[str, Any]) -> uuid.UUID:
+    """Solo en pruebas: nueva versión del contrato de la cuenta con `cambios` fusionados (recursivo).
+
+    D-07: las reglas de un contrato vigente no se editan (trigger `t_contratos_inmutables`); un cambio es un
+    contrato nuevo. Cierra el contrato abierto en hoy Bogotá - 1 y crea otro desde hoy con las reglas
+    fusionadas y los mismos `formato_reporte`, `modalidad_legal` y `operador_responsable`.
+    """
+    fila = (
         s.execute(
-            text("update app.contratos set reglas = cast(:r as jsonb) where id = :id"),
-            {"r": json.dumps(_fusionar(reglas or {}, cambios)), "id": contrato_id},
+            text(
+                "select id, reglas, formato_reporte, modalidad_legal, operador_responsable,"
+                " (vigente_desde < (now() at time zone 'America/Bogota')::date) as ya_empezo,"
+                " (now() at time zone 'America/Bogota')::date as hoy"
+                " from app.contratos where cuenta_id = :c and vigente_hasta is null for update"
+            ),
+            {"c": cuenta_id},
         )
+        .mappings()
+        .one()
+    )
+    assert fila["ya_empezo"], "una versión por cuenta y día: crea la cuenta con sus reglas o usa otra cuenta"
+    hoy = fila["hoy"]
+    s.execute(
+        text("update app.contratos set vigente_hasta = :h where id = :i"),
+        {"h": hoy - timedelta(days=1), "i": fila["id"]},
+    )
+    operador = fila["operador_responsable"]
+    nuevo = s.execute(
+        text(
+            "insert into app.contratos (cuenta_id, vigente_desde, reglas, formato_reporte, modalidad_legal,"
+            " operador_responsable) values (:c, :d, cast(:r as jsonb), cast(:f as jsonb), :m,"
+            " cast(:o as jsonb)) returning id"
+        ),
+        {
+            "c": cuenta_id,
+            "d": hoy,
+            "r": json.dumps(_fusionar(fila["reglas"] or {}, cambios)),
+            "f": json.dumps(fila["formato_reporte"]),
+            "m": fila["modalidad_legal"],
+            "o": json.dumps(operador) if operador is not None else None,
+        },
+    ).scalar_one()
+    return uuid.UUID(str(nuevo))
 
 
 def crear_cuenta_imile(s: Session, nombre: str = "IMILE prueba") -> uuid.UUID:

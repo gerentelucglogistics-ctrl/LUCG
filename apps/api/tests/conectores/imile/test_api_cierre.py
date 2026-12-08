@@ -9,7 +9,7 @@ bloqueo que quiere probar. El actor sale del `sub` del token y se valida contra 
 import io
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -469,13 +469,21 @@ def test_xlsx_borrador_y_cerrado(
 
 
 def test_verificacion_con_multa_mal_formada_da_409_sin_valores(
-    sesion_lucg: Session, cuenta: uuid.UUID
+    sesion_lucg: Session, storage_compartido: dict[str, bytes]
 ) -> None:
     from app.modules.envios.errores import ReglasContratoInvalidas
-    from tests.fabricas import fusionar_reglas
+    from tests.fabricas import PLAZO_IMILE, crear_contrato
 
     s = sesion_lucg
-    fusionar_reglas(s, cuenta, {"multa": {"tipo": "FIJO_POR_DIA", "valor": "mil"}})
+    # Lectura en la fecha del corte de noviembre: la cuenta nace con el contrato mal formado (D-07).
+    mala = crear_cuenta(s)
+    crear_contrato(
+        s,
+        mala,
+        {**PLAZO_IMILE, "multa": {"tipo": "FIJO_POR_DIA", "valor": "mil"}},
+        vigente_desde=date(2026, 11, 1),
+    )
+    importar_todas(s, mala, "llegada.xlsx", "entregas_mes.xlsx")
     with pytest.raises(ReglasContratoInvalidas) as e:  # contrato vigente en la fecha del corte de noviembre
         cierre_mes.verificar(s, "2026-11", ahora=AHORA_DIC)
     assert "mil" not in e.value.detalle
