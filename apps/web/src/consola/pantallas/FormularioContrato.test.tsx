@@ -37,6 +37,16 @@ const OPCIONES = {
   tipos_multa: ["FIJO_POR_ENVIO", "FIJO_POR_DIA", "PORCENTAJE_FLETE"],
   plantillas_formato: ["LUCG_ESTANDAR", "IMILE_CIERRE"],
   modalidades: ["SERVICIO_PROPIO", "SUBCONTRATISTA"],
+  umbrales_calidad: {
+    WEB_SIN_APP: { activo: true },
+    SIN_COORDENADAS: { activo: false },
+    MISMO_PUNTO: { activo: true, max_por_dia: 5, radio_m: 20 },
+    RAFAGA: { activo: true, min_segundos: 60 },
+    RECEPTOR_OTROS_SIN_NOMBRE: { activo: true },
+    FUERA_HORARIO: { activo: true, desde: "06:00", hasta: "21:00" },
+    OFFLINE_TARDIO: { activo: true, max_horas: 6 },
+    MUNICIPIO_DISTINTO: { activo: true },
+  },
 };
 
 afterEach(() => act(() => onlineManager.setOnline(true)));
@@ -95,8 +105,22 @@ describe("FormularioContrato", () => {
       "Registro tardío",
       "Municipio distinto",
     ]) {
-      expect(screen.getByRole("checkbox", { name: control })).toBeChecked();
+      expect(screen.getByRole("checkbox", { name: control })).toBeInTheDocument();
     }
+  });
+
+  it("muestra los umbrales del sistema como valor por defecto y no los manda si no se tocan", async () => {
+    const alEnviar = abrir({ inicial: undefined });
+    await userEvent.click(screen.getByRole("button", { name: "Ver controles de calidad" }));
+    expect(screen.getByRole("checkbox", { name: "Mismo punto de entrega" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Sin coordenadas" })).not.toBeChecked();
+    expect(screen.getByLabelText("Mismo punto de entrega: Máximo de entregas por día")).toHaveAttribute("placeholder", "Por defecto: 5");
+    expect(screen.getByLabelText("Fuera de horario: Horario desde (HH:MM)")).toHaveAttribute("placeholder", "Por defecto: 06:00");
+    await userEvent.type(screen.getByLabelText("Vigente desde"), "2027-01-15");
+    await userEvent.click(screen.getByRole("combobox", { name: "Modalidad legal" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Servicio propio" }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar contrato" }));
+    expect((alEnviar.mock.calls[0]![0] as { reglas: { controles_calidad: unknown } }).reglas.controles_calidad).toBeNull();
   });
 
   it("un 422 por campo se muestra junto al campo y HABILITACION_POSTAL_REQUERIDA junto a la modalidad", () => {

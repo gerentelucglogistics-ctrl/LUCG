@@ -40,6 +40,7 @@ const OPCIONES = {
   tipos_multa: ["FIJO_POR_ENVIO"],
   plantillas_formato: ["LUCG_ESTANDAR"],
   modalidades: ["SERVICIO_PROPIO", "SUBCONTRATISTA"],
+  umbrales_calidad: {},
 };
 const base = { cuenta_id: "c1", reglas: REGLAS, formato_reporte: { plantilla: "LUCG_ESTANDAR" }, modalidad_legal: "SERVICIO_PROPIO", operador_responsable: null };
 const CERRADO = { ...base, id: "k1", vigente_desde: "2026-01-01", vigente_hasta: "2026-06-30", estado: "CERRADO" };

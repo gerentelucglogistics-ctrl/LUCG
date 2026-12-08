@@ -517,7 +517,7 @@ export interface paths {
         };
         /**
          * Vinculaciones
-         * @description Vinculaciones del repartidor, activas e inactivas (para nombrar las históricas), ordenadas por código.
+         * @description Vinculaciones del repartidor, activas e inactivas (para nombrar las históricas), por código.
          */
         get: operations["vinculaciones_api_v1_catalogos_vinculaciones_get"];
         put?: never;
@@ -2275,6 +2275,10 @@ export interface components {
             plantillas_formato: string[];
             /** Modalidades */
             modalidades: string[];
+            /** Umbrales Calidad */
+            umbrales_calidad: {
+                [key: string]: unknown;
+            };
         };
         /**
          * OperadorResponsable

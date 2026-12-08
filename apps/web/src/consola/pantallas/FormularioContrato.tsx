@@ -216,13 +216,17 @@ function Casillas({
 
 function ControlesCalidad({
   controles,
+  sistema,
   alCambiar,
   error,
 }: {
   controles: Controles;
+  /** Umbrales del sistema (`opciones.umbrales_calidad`): lo que rige donde el contrato no fija el suyo. */
+  sistema: Dato;
   alCambiar: (controles: Controles) => void;
   error?: string;
 }) {
+  const delSistema = (control: string, clave: string) => dato(sistema[control])[clave];
   const poner = (control: string, clave: string, valor: boolean | string) => {
     const propios = { ...controles[control], [clave]: valor };
     if (valor === "") delete propios[clave];
@@ -236,7 +240,7 @@ function ControlesCalidad({
         <div key={control} className="flex flex-col gap-2 border-l-4 border-line pl-3">
           <Casilla
             etiqueta={textoControl(control)}
-            marcada={controles[control]?.activo !== false}
+            marcada={(controles[control]?.activo ?? delSistema(control, "activo")) !== false}
             alCambiar={(activo) => poner(control, "activo", activo)}
           />
           {(UMBRALES[control] ?? []).map((u) => (
@@ -245,7 +249,7 @@ function ControlesCalidad({
               etiqueta={`${textoControl(control)}: ${u.etiqueta}`}
               type={u.numero ? "number" : "text"}
               inputMode={u.numero ? "decimal" : undefined}
-              placeholder="Por defecto"
+              placeholder={"Por defecto: " + texto(delSistema(control, u.clave))}
               value={texto(controles[control]?.[u.clave])}
               onChange={(e) => poner(control, u.clave, e.target.value)}
             />
@@ -441,6 +445,7 @@ export function FormularioContrato({
           {calidadAbierta ? (
             <ControlesCalidad
               controles={e.controles}
+              sistema={dato(opciones.umbrales_calidad)}
               alCambiar={(controles) => poner({ controles })}
               error={err("controles_calidad") ?? campos.reglas}
             />

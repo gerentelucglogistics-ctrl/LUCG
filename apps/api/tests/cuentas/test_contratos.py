@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.conectores.imile.calidad import UmbralesCalidad
 from app.modules.cuentas import router as router_cuentas
 from app.modules.cuentas.reglas import ReglasContrato
 from app.modules.envios.plazos import BOGOTA
@@ -356,6 +357,10 @@ def test_opciones_del_formulario(ctx: Ctx) -> None:
     assert "FIJO_POR_ENVIO" in o["tipos_multa"]
     assert set(o["plantillas_formato"]) == {"LUCG_ESTANDAR", "IMILE_CIERRE"}
     assert o["modalidades"] == ["SUBCONTRATISTA", "SERVICIO_PROPIO"]
+    # Umbrales del sistema (los que aplica `controles_calidad: null`) para mostrarlos en el formulario.
+    assert o["defecto"]["controles_calidad"] is None
+    assert o["umbrales_calidad"]["MISMO_PUNTO"] == {"activo": True, "max_por_dia": 5, "radio_m": 20}
+    assert set(o["umbrales_calidad"]) == set(UmbralesCalidad.model_fields)
 
 
 # --- permisos e idempotencia ----------------------------------------------------------------------

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auditoria import auditar
 from app.core.restricciones import savepoint
+from app.modules.conectores.imile.calidad import UmbralesCalidad
 from app.modules.cuentas.errores import (
     ContratoConHueco,
     ContratoNoEncontrado,
@@ -136,6 +137,7 @@ def opciones_contrato(s: Session) -> OpcionesContratoOut:
         tipos_multa=list(get_args(TipoMulta)),
         plantillas_formato=list(get_args(FormatoReporte.model_fields["plantilla"].annotation)),
         modalidades=list(get_args(ModalidadLegal)),
+        umbrales_calidad=UmbralesCalidad().model_dump(mode="json"),
     )
 
 

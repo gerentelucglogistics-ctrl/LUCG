@@ -137,6 +137,9 @@ class OpcionesContratoOut(BaseModel):
     tipos_multa: list[str]
     plantillas_formato: list[str]
     modalidades: list[str]
+    # Umbrales que aplica el sistema cuando el contrato no fija los suyos (`controles_calidad: null` o una
+    # clave ausente): solo para mostrarlos; el formulario sigue mandando únicamente lo que la persona cambió.
+    umbrales_calidad: dict[str, Any]
 
 
 class CuentaIn(BaseModel):
