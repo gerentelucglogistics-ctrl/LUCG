@@ -35,6 +35,12 @@ describe("Dialogo", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(disparador).toHaveFocus();
   });
+
+  it("tiene altura tope y se desplaza, para que el pie no quede fuera de una pantalla baja", async () => {
+    render(<Ejemplo />);
+    await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
+    expect(screen.getByRole("dialog")).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-y-auto");
+  });
 });
 
 describe("DialogoConfirmacion", () => {
