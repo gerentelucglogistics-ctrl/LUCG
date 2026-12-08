@@ -33,6 +33,10 @@ ESPERADOS = {
     "PeriodoAnteriorAbierto": (409, "PERIODO_ANTERIOR_ABIERTO"),
     "IntegridadPeriodo": (500, "INTEGRIDAD_PERIODO"),
     "ActorSinPermiso": (403, "ACTOR_SIN_PERMISO"),
+    "VinculacionNoValida": (422, "VINCULACION_NO_VALIDA"),
+    "DocumentoTipoNoValido": (422, "DOCUMENTO_TIPO_NO_VALIDO"),
+    "DocumentoRepetido": (422, "DOCUMENTO_REPETIDO"),
+    "VencimientoRequerido": (422, "VENCIMIENTO_REQUERIDO"),
 }
 
 

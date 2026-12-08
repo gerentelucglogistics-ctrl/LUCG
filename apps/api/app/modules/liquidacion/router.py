@@ -13,7 +13,7 @@ procrastinate. Un fallo al encolar no vuelve 500 lo ya guardado: va a Sentry sol
 
 import uuid
 from collections.abc import Callable, Iterable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 import sentry_sdk
@@ -26,6 +26,7 @@ from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.paginacion import Limite, Posicion
 from app.jobs import worker
 from app.modules.conectores.imile import cierre_mes
+from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion import equivalencias, exportacion, periodos, repartidores
 from app.modules.liquidacion.calculo import FORMATO_PERIODO
 from app.modules.liquidacion.cargos_servicio import cuentas_por_reconciliar
@@ -60,6 +61,10 @@ Periodo = Annotated[str, Path(pattern=FORMATO_PERIODO.pattern)]
 def hora_actual() -> datetime:
     """Único punto que lee el reloj; los servicios reciben la hora inyectada (las pruebas la fijan)."""
     return datetime.now(UTC)
+
+
+def _hoy_bogota() -> date:
+    return hora_actual().astimezone(BOGOTA).date()
 
 
 def sesion_sin_transaccion() -> Iterator[Session]:
@@ -162,20 +167,22 @@ async def reasignar_equivalencia(
 
 
 @router_repartidores.get("", response_model=list[RepartidorOut])
-def listar_repartidores(s: SesionDep) -> list[RepartidorOut]:
-    return repartidores.listar_repartidores(s)
+def listar_repartidores(s: SesionDep, sin_usuario: bool = False) -> list[RepartidorOut]:
+    return repartidores.listar_repartidores(s, _hoy_bogota(), sin_usuario=sin_usuario)
 
 
 @router_repartidores.post("", response_model=RepartidorOut, status_code=201)
 def crear_repartidor(datos: RepartidorIn, p: PrincipalDep, s: SesionDep) -> RepartidorOut:
-    return repartidores.crear_repartidor(s, datos, actor_id=uuid.UUID(p.user_id))
+    return repartidores.crear_repartidor(s, datos, actor_id=uuid.UUID(p.user_id), hoy=_hoy_bogota())
 
 
 @router_repartidores.patch("/{repartidor_id}", response_model=RepartidorOut)
 def actualizar_repartidor(
     repartidor_id: uuid.UUID, cambios: RepartidorCambiosIn, p: PrincipalDep, s: SesionDep
 ) -> RepartidorOut:
-    return repartidores.actualizar_repartidor(s, repartidor_id, cambios, actor_id=uuid.UUID(p.user_id))
+    return repartidores.actualizar_repartidor(
+        s, repartidor_id, cambios, actor_id=uuid.UUID(p.user_id), hoy=_hoy_bogota()
+    )
 
 
 @router_repartidores.get("/{repartidor_id}/tarifas", response_model=list[TarifaOut])

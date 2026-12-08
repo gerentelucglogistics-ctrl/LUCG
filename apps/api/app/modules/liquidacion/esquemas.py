@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.modules.envios.esquemas import HoraUTC
 
@@ -18,10 +18,15 @@ EstadoEquivalencia = Literal["PENDIENTE", "CONFIRMADA", "NO_LIQUIDABLE"]
 EstadoPeriodo = Literal["ABIERTO", "CERRADO"]
 TipoDocumento = Literal["CC", "CE", "PPT", "PEP", "PA", "NIT"]
 
+TipoDocumentoRepartidor = Literal["LICENCIA", "CONTRATO", "PILA", "ARL"]
+EstadoDocumento = Literal["VIGENTE", "POR_VENCER", "VENCIDO", "SIN_FECHA"]
+AlertaDocumentos = Literal["VIGENTE", "POR_VENCER", "VENCIDO", "SIN_DOCUMENTOS"]
+
 Motivo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 Monto = Annotated[Decimal, Field(ge=0, decimal_places=2)]
 Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 NumeroDocumento = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
+NumeroDocumentoFicha = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 
 
 class SugerenciaOut(BaseModel):
@@ -73,11 +78,27 @@ class ReasignarEquivalenciaIn(BaseModel):
     motivo: Motivo
 
 
+class DocumentoRepartidorIn(BaseModel):
+    """Documento de la ficha (D-21): uno por tipo; `vence` obligatorio si el tipo vence (catálogo)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tipo: TipoDocumentoRepartidor
+    numero: NumeroDocumentoFicha
+    vence: date | None = None
+
+
+class DocumentoRepartidorOut(DocumentoRepartidorIn):
+    estado: EstadoDocumento
+
+
 class RepartidorIn(BaseModel):
     nombre: Nombre
     tipo_documento: TipoDocumento | None = None
     numero_documento: NumeroDocumento | None = None
     activo: bool = True
+    vinculacion: str | None = None
+    documentos: list[DocumentoRepartidorIn] | None = None
 
 
 class RepartidorCambiosIn(BaseModel):
@@ -85,6 +106,8 @@ class RepartidorCambiosIn(BaseModel):
     tipo_documento: TipoDocumento | None = None
     numero_documento: NumeroDocumento | None = None
     activo: bool | None = None
+    vinculacion: str | None = None
+    documentos: list[DocumentoRepartidorIn] | None = None
 
 
 class RepartidorOut(BaseModel):
@@ -94,6 +117,10 @@ class RepartidorOut(BaseModel):
     numero_documento: str | None
     activo: bool
     sin_documento: bool
+    vinculacion: str
+    usuario_id: uuid.UUID | None
+    documentos: list[DocumentoRepartidorOut]
+    alerta_documentos: AlertaDocumentos
 
 
 class TarifaIn(BaseModel):
