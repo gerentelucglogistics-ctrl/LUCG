@@ -260,11 +260,14 @@ function ControlesCalidad({
  * Reglas de un contrato (D-10, R02). Todo se arma desde las opciones de la API (`useOpcionesContrato`): valores por
  * defecto, receptores, estados facturables, tipos de multa, plantillas y modalidades. Sin rangos ni reglas aquí
  * (regla 5): la API valida y sus errores por campo (`reglas.intentos_max`) se muestran junto al campo.
- * `inicial` es el contrato que se edita; sin él se parte de `opciones.defecto`.
+ * `inicial` es el contrato que se edita. `plantilla` es el contrato abierto de la cuenta: un contrato nuevo parte de sus
+ * reglas, formato y modalidad (cambiar una regla = contrato nuevo, D-07) y solo la fecha queda vacía. Sin ninguno de
+ * los dos se parte de `opciones.defecto`.
  */
 export function FormularioContrato({
   opciones,
   inicial,
+  plantilla,
   titulo,
   textoGuardar,
   ocupado,
@@ -274,6 +277,7 @@ export function FormularioContrato({
 }: {
   opciones: Opciones;
   inicial?: Contrato;
+  plantilla?: Contrato;
   titulo: string;
   textoGuardar: string;
   ocupado: boolean;
@@ -283,13 +287,14 @@ export function FormularioContrato({
   alEnviar: (entrada: ContratoEntrada, cambios: ContratoCambios) => void;
 }) {
   const [estadoInicial] = useState<Estado>(() => {
-    const operador = dato(inicial?.operador_responsable);
+    const origen = inicial ?? plantilla;
+    const operador = dato(origen?.operador_responsable);
     return estadoDe(
-      inicial ? inicial.reglas : opciones.defecto,
-      inicial ? inicial.formato_reporte : { plantilla: opciones.plantillas_formato[0] },
+      origen ? origen.reglas : opciones.defecto,
+      origen ? origen.formato_reporte : { plantilla: opciones.plantillas_formato[0] },
       inicial?.vigente_desde ?? "",
       {
-        modalidad: inicial?.modalidad_legal ?? "",
+        modalidad: origen?.modalidad_legal ?? "",
         razonSocial: texto(operador.razon_social),
         nit: texto(operador.nit),
       },
