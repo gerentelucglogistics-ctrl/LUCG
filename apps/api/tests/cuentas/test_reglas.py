@@ -49,6 +49,26 @@ def test_invalidos(malo: dict[str, Any]) -> None:
         ReglasContrato.model_validate(malo)
 
 
+@pytest.mark.parametrize("monto", ["0.01", "4500", "1234.56", "12345678901.2345", "999999999999999"])
+def test_montos_exactos_ida_y_vuelta(monto: str) -> None:
+    """Lo que se guarda en jsonb (`_reglas_json`) y lee `vencimientos` es el mismo decimal (sin error de float)."""
+    from decimal import Decimal
+
+    from app.modules.cuentas.contratos import _reglas_json
+    from app.modules.envios.vencimientos import leer_config_multa
+
+    r = _ok(multa={"tipo": "FIJO_POR_ENVIO", "valor": monto}, flete_por_envio=monto)
+    guardado = json.loads(json.dumps(_reglas_json(r)))
+    config = leer_config_multa(guardado)
+    assert config.flete == Decimal(monto)
+    assert config.valor == Decimal(monto)
+
+
+def test_montos_de_mas_de_15_digitos_se_rechazan() -> None:
+    with pytest.raises(ValidationError):
+        _ok(flete_por_envio="1234567890123456.7")
+
+
 def test_nulos_permitidos() -> None:
     r = _ok(multa={"tipo": None, "valor": None}, flete_por_envio=None, plazo_dias=None)
     assert r.multa == Multa()
