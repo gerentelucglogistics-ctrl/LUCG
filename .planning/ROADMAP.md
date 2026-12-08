@@ -483,7 +483,7 @@ Plans:
 - [x] 02.1-11-PLAN.md — migración 0013: repartidores, textos y aceptaciones legales; tipos de la base (W5)
 - [x] 02.1-09-PLAN.md — API de usuarios: invitar, roles, baja y reactivación (W6)
 - [x] 02.1-12-PLAN.md — vinculación y documentos del repartidor (W6)
-- [ ] 02.1-10-PLAN.md — administrador de cuenta gestiona su cuenta (W7)
+- [x] 02.1-10-PLAN.md — administrador de cuenta gestiona su cuenta (W7)
 - [ ] 02.1-13-PLAN.md — consola: cliente, hooks y navegación por permisos (W8)
 - [ ] 02.1-17-PLAN.md — usuarios e2e de dos cuentas y rls-externos en dev (W8)
 - [ ] 02.1-22-PLAN.md — consola: Cuentas y ficha de cuenta (W9)
