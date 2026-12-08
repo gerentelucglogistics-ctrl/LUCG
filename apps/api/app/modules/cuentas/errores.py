@@ -93,3 +93,38 @@ class ReceptorNoValido(ErrorDominio):
             status=422,
             extra={"campo": "receptores_permitidos"},
         )
+
+
+class ContratoInicialRequerido(ErrorDominio):
+    """Una cuenta OCASIONAL o TIENDA nace con su contrato (de reglas por defecto si no trae otras). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CONTRATO_INICIAL_REQUERIDO",
+            "Una cuenta ocasional o tienda exige el contrato inicial",
+            status=422,
+            extra={"campo": "contrato_inicial"},
+        )
+
+
+class CuentaYaInactiva(ErrorDominio):
+    """La cuenta ya está inactiva. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("CUENTA_YA_INACTIVA", "La cuenta ya está inactiva", status=409)
+
+
+class CuentaYaActiva(ErrorDominio):
+    """La cuenta ya está activa. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("CUENTA_YA_ACTIVA", "La cuenta ya está activa", status=409)
+
+
+class ClausulaSoloAliado(ErrorDominio):
+    """La cláusula de transmisión solo aplica a cuentas ALIADO (DP-09). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CLAUSULA_SOLO_ALIADO", "La cláusula de transmisión solo aplica a cuentas aliadas", status=422
+        )
