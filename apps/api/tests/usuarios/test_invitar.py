@@ -318,6 +318,26 @@ def test_invitar_repartidor_exige_y_liga_la_ficha(llamar: Llamar, sesion_lucg: S
     assert llamar("POST", "", sin_rol).status_code == 422
 
 
+def test_reinvitar_sin_el_rol_repartidor_libera_la_ficha(
+    llamar: Llamar, sesion_lucg: Session, usuario_auth: AuthUsuario
+) -> None:
+    """WR-06: la reinvitación que quita el rol repartidor también desliga la ficha."""
+    usuario_id, correo = usuario_auth()
+    crear_usuario(sesion_lucg, ["bodega"], usuario_id=usuario_id)
+    ficha = crear_ficha(sesion_lucg)
+    cuerpo = {"nombre": "Repa", "correo": correo, "roles": ["repartidor"], "repartidor_id": str(ficha)}
+    r = llamar("POST", "", cuerpo)
+    assert r.status_code == 201, r.text
+    usuario = r.json()["id"]
+    assert usuario == str(usuario_id) and r.json()["repartidor_id"] == str(ficha)
+    r = llamar("POST", "", {"nombre": "Repa", "correo": correo, "roles": ["bodega"]})
+    assert r.status_code == 201, r.text
+    assert r.json()["id"] == usuario and r.json()["repartidor_id"] is None
+    libre = sesion_lucg.execute(text("select usuario_id from app.repartidores where id = :i"), {"i": ficha})
+    assert libre.scalar_one() is None
+    assert '"ficha_desligada": true' in _auditoria_texto(sesion_lucg, usuario)
+
+
 def test_invitar_con_la_misma_clave_invita_una_sola_vez(llamar: Llamar, gotrue_falso: GoTrueFalso) -> None:
     cuerpo = {"nombre": "Una Vez", "correo": correo_nuevo(), "roles": ["bodega"]}
     primera = llamar("POST", "", cuerpo, clave="clave-fija-1")

@@ -132,6 +132,40 @@ def test_roles_varios_dan_la_union_de_permisos(
     assert auditoria == 1
 
 
+def _ficha_de(s: Session, ficha: uuid.UUID) -> str | None:
+    valor = s.execute(
+        text("select usuario_id::text from app.repartidores where id = :i"), {"i": ficha}
+    ).scalar_one()
+    return None if valor is None else str(valor)
+
+
+def test_quitar_el_rol_repartidor_libera_la_ficha_y_lo_audita(llamar: Llamar, sesion_lucg: Session) -> None:
+    """WR-06: sin el rol repartidor la ficha queda libre y se puede ligar a otra persona (D-17)."""
+    usuario = crear_usuario(sesion_lucg, ["bodega"])
+    ficha = crear_ficha(sesion_lucg)
+    r = llamar("PATCH", f"/{usuario}", {"roles": ["bodega", "repartidor"], "repartidor_id": str(ficha)})
+    assert r.status_code == 200, r.text
+    assert _ficha_de(sesion_lucg, ficha) == str(usuario)
+
+    r = llamar("PATCH", f"/{usuario}", {"roles": ["bodega"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["repartidor_id"] is None
+    assert _ficha_de(sesion_lucg, ficha) is None
+    marcas = sesion_lucg.execute(
+        text(
+            "select coalesce(valor_nuevo ->> 'ficha_desligada', '-') from app.auditoria"
+            " where accion = 'USUARIO_ROLES_CAMBIADOS' and objeto_id = :i"
+        ),
+        {"i": usuario},
+    ).scalars()
+    assert sorted(marcas) == ["-", "true"]  # solo el cambio que quitó el rol desliga la ficha
+
+    otro = crear_usuario(sesion_lucg, ["bodega"])
+    r = llamar("PATCH", f"/{otro}", {"roles": ["repartidor"], "repartidor_id": str(ficha)})
+    assert r.status_code == 200, r.text
+    assert _ficha_de(sesion_lucg, ficha) == str(otro)
+
+
 def test_roles_rechaza_ambito_ficha_y_superiores(llamar: Llamar, sesion_lucg: Session) -> None:
     usuario = crear_usuario(sesion_lucg, ["bodega"])
     assert llamar("PATCH", f"/{usuario}", {"roles": ["consulta"]}).status_code == 422

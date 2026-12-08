@@ -80,6 +80,7 @@ _EXISTE_CUENTA = text("select 1 from app.cuentas where id = :id")
 _FICHA = text("select id, usuario_id from app.repartidores where id = :id for update")
 _LIGAR_FICHA = text("update app.repartidores set usuario_id = :u where id = :id")
 _TIENE_FICHA = text("select 1 from app.repartidores where usuario_id = :u")
+_DESLIGAR_FICHA = text("update app.repartidores set usuario_id = null where usuario_id = :u returning id")
 _SUPERADMINISTRADORES = text(
     "select id from app.usuarios where org_tipo = 'lucg' and estado = 'ACTIVO'"
     " and :rol = any(roles) for update"
@@ -175,6 +176,16 @@ def _ficha_para(
     if ficha["usuario_id"] is not None and ficha["usuario_id"] != usuario_id:
         raise FichaRepartidorOcupada()
     return True
+
+
+def _desligar_si_deja_de_ser_repartidor(s: Session, roles: list[str], usuario_id: uuid.UUID) -> bool:
+    """Sin el rol repartidor la ficha vuelve a quedar libre para ligarla a otro (D-17, WR-06).
+
+    Devuelve si había una ficha ligada; la auditoría lo registra como `ficha_desligada`.
+    """
+    if REPARTIDOR in roles:
+        return False
+    return s.execute(_DESLIGAR_FICHA, {"u": usuario_id}).first() is not None
 
 
 def _datos_auditoria(f: Mapping[Any, Any]) -> dict[str, Any]:
@@ -290,6 +301,7 @@ def _invitar(
         _exigir_superior(p, set(fila["roles"]))
         if _es_superadministrador_activo(fila) and SUPERADMINISTRADOR not in roles:
             _exigir_otro_superadministrador(s, fila["id"])
+    desligada = False
     if existente is None:
         try:
             usuario_id = auth_admin.invitar(correo, nombre)
@@ -305,6 +317,7 @@ def _invitar(
             _insertar_existente(s, p, usuario_id, org_tipo, cuenta_id, nombre, roles)
         else:
             s.execute(_ACTUALIZAR_ROLES, {"id": usuario_id, "roles": roles, "estado": "ACTIVO"})
+        desligada = _desligar_si_deja_de_ser_repartidor(s, roles, usuario_id)
         # Una persona dada de baja y reinvitada vuelve a entrar: primero se quita el baneo y luego se le
         # manda el enlace para fijar su clave.
         posteriores.append(_sin_fallar(lambda: auth_admin.desbanear(usuario_id), "desbanear"))
@@ -320,7 +333,11 @@ def _invitar(
         objeto=OBJETO_USUARIO,
         objeto_id=usuario_id,
         antes=None if fila is None else _datos_auditoria(fila),
-        despues={**_datos_auditoria(salida.model_dump()), "reinvitado": existente is not None},
+        despues={
+            **_datos_auditoria(salida.model_dump()),
+            "reinvitado": existente is not None,
+            **({"ficha_desligada": True} if desligada else {}),
+        },
         motivo=None,
     )
     return salida.model_dump(mode="json")
@@ -399,6 +416,7 @@ def _cambiar_roles(s: Session, p: Principal, usuario_id: uuid.UUID, datos: Roles
     s.execute(_ACTUALIZAR_ROLES, {"id": usuario_id, "roles": roles, "estado": fila["estado"]})
     if ligar:
         s.execute(_LIGAR_FICHA, {"u": usuario_id, "id": datos.repartidor_id})
+    desligada = _desligar_si_deja_de_ser_repartidor(s, roles, usuario_id)
     salida = _leer(s, usuario_id)
     auditar(
         s,
@@ -407,7 +425,7 @@ def _cambiar_roles(s: Session, p: Principal, usuario_id: uuid.UUID, datos: Roles
         objeto=OBJETO_USUARIO,
         objeto_id=usuario_id,
         antes=_datos_auditoria(fila),
-        despues=_datos_auditoria(salida.model_dump()),
+        despues={**_datos_auditoria(salida.model_dump()), **({"ficha_desligada": True} if desligada else {})},
         motivo=None,
     )
     return salida.model_dump(mode="json")
