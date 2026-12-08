@@ -135,3 +135,15 @@ class ExportacionDemasiadoGrande(ErrorDominio):
             "La exportación tiene demasiadas filas: filtre por fechas o por tipo",
             status=422,
         )
+
+
+class CuentaInactiva(ErrorDominio):
+    """La cuenta está INACTIVA: no importa ni crea envíos nuevos (D-11). 409.
+
+    Lo que ya está en operación sigue. El mensaje no lleva valores (ni nombre ni id de la cuenta).
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CUENTA_INACTIVA", "La cuenta está inactiva: no admite importaciones ni envíos nuevos", status=409
+        )

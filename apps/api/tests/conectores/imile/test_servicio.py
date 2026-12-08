@@ -26,11 +26,12 @@ from app.modules.conectores.imile.errores import (
 from app.modules.conectores.imile.esquemas import FilaImportacionOut, ImportacionOut
 from app.modules.conectores.imile.lectura import FilaLeida
 from app.modules.conectores.imile.normalizacion import hora_bogota_a_utc
+from app.modules.envios.errores import CuentaInactiva
 from app.modules.envios.estados import MARCA_SIN_LLEGADA
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro, importar_bytes, libro_de, valores_fila
-from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto
+from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, poner_estado_cuenta
 
 COORDINADOR = Principal(
     user_id=str(uuid.uuid4()), org_tipo="lucg", org_id=None, roles=["coordinador"], dispositivo_id=None
@@ -239,6 +240,54 @@ def test_crear_misma_clave_otro_archivo_422(
     with pytest.raises(ErrorDominio) as e:
         _crear(sesion_lucg, cuenta_imile, fixture_bytes("entregas_dia.xlsx"), clave=clave)
     assert (e.value.codigo, e.value.status) == ("IDEMPOTENCY_KEY_REUTILIZADA", 422)
+
+
+# --- cuenta INACTIVA (D-11 de 2.1; pregunta 3 de RESEARCH) -----------------------------------------
+
+
+def test_inactiva_importacion_nueva_se_rechaza_sin_subir(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    poner_estado_cuenta(sesion_lucg, cuenta_imile, "INACTIVA")
+    with pytest.raises(CuentaInactiva) as e:
+        _crear(sesion_lucg, cuenta_imile, fixture_bytes("llegada.xlsx"))
+    assert (e.value.codigo, e.value.status) == ("CUENTA_INACTIVA", 409)
+    assert storage_falso == {}
+    assert _cantidad_importaciones(sesion_lucg, cuenta_imile) == 0
+
+
+def test_inactiva_importacion_encolada_termina(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    """Encolada con la cuenta ACTIVA: termina; la guía ya existente se aplica y las nuevas fallan por fila."""
+    s = sesion_lucg
+    filas = [valores_fila("llegada.xlsx", i) for i in range(3)]
+    previa = importar_bytes(s, cuenta_imile, libro_de("llegada.xlsx", filas[:1]))
+    assert previa.conteos.creadas == 1
+    creada = _crear(s, cuenta_imile, libro_de("llegada.xlsx", filas))
+    poner_estado_cuenta(s, cuenta_imile, "INACTIVA")
+
+    imp = servicio.procesar_importacion(s, creada.importacion.id)
+
+    assert imp.estado == "COMPLETADA_CON_ERRORES"
+    assert (imp.conteos.repetidas, imp.conteos.errores, imp.conteos.creadas) == (1, 2, 0)
+    assert [(f.resultado, f.motivo) for f in _filas(s, imp.id)] == [
+        ("repetida", None),
+        ("error", "CUENTA_INACTIVA"),
+        ("error", "CUENTA_INACTIVA"),
+    ]
+
+
+def test_inactiva_reactivada_vuelve_a_importar(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    datos = libro_de("llegada.xlsx", [valores_fila("llegada.xlsx", 0)])
+    poner_estado_cuenta(sesion_lucg, cuenta_imile, "INACTIVA")
+    with pytest.raises(CuentaInactiva):
+        _crear(sesion_lucg, cuenta_imile, datos)
+    poner_estado_cuenta(sesion_lucg, cuenta_imile, "ACTIVA")
+    imp = importar_bytes(sesion_lucg, cuenta_imile, datos)
+    assert (imp.estado, imp.conteos.creadas) == ("COMPLETADA", 1)
 
 
 # --- obtener_importacion ---------------------------------------------------------------------------

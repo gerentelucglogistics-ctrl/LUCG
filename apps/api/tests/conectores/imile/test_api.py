@@ -19,7 +19,7 @@ from app.modules.conectores.imile import router as router_imile
 from app.modules.conectores.imile.columnas import MAX_BYTES
 from app.modules.conectores.imile.servicio import crear_importacion, procesar_importacion
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
-from tests.fabricas import crear_cuenta, crear_usuario, fijar_contexto
+from tests.fabricas import crear_cuenta, crear_usuario, fijar_contexto, poner_estado_cuenta
 
 URL = "/api/v1/importaciones/imile"
 MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -206,6 +206,19 @@ def test_post_cuenta_sin_contrato_409(
 ) -> None:
     cuenta = crear_cuenta(sesion_lucg)
     _problema(_subir(api, cuenta, cabeceras()), 409, "CUENTA_SIN_CONTRATO")
+
+
+def test_inactiva_importacion_nueva_409(
+    api: TestClient,
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    cabeceras: Callable[..., dict[str, str]],
+    storage_falso: dict[str, bytes],
+    encolados: list[tuple[uuid.UUID, bool]],
+) -> None:
+    poner_estado_cuenta(sesion_lucg, cuenta_imile, "INACTIVA")
+    _problema(_subir(api, cuenta_imile, cabeceras()), 409, "CUENTA_INACTIVA")
+    assert (storage_falso, encolados) == ({}, [])
 
 
 def test_post_cuenta_id_no_uuid_422(api: TestClient, cabeceras: Callable[..., dict[str, str]]) -> None:
