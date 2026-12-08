@@ -33,10 +33,10 @@ function DialogoRoles({
   const yo = useYo();
   const puedeSuperior = yo.data?.permisos.includes("usuarios.invitar_superior") ?? false;
   const [roles, setRoles] = useState<string[]>(usuario.roles);
-  const { ficha, setFicha, opciones, resolver } = useFichaRepartidor(usuario.nombre);
   const [ocupado, setOcupado] = useState(false);
   const [fallo, setFallo] = useState<unknown>(null);
   const necesitaFicha = roles.includes("repartidor") && usuario.repartidor_id === null;
+  const { ficha, setFicha, opciones, resolver } = useFichaRepartidor(usuario.nombre, necesitaFicha);
 
   async function guardar() {
     setFallo(null);

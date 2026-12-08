@@ -35,12 +35,12 @@ export default function DialogoInvitar({ ambito, cuentaId = "", alCerrar, alInvi
   const [roles, setRoles] = useState<string[]>([]);
   const [fallo, setFallo] = useState<unknown>(null);
   const [ocupado, setOcupado] = useState(false);
-  const { ficha, setFicha, opciones, resolver } = useFichaRepartidor(nombre);
 
   const puedeSuperior = yo.data?.permisos.includes(PERMISO_SUPERIOR) ?? false;
   const ofrecidos =
     ambito === "cuenta" ? ROLES_CUENTA : ROLES_INTERNOS.filter((r) => puedeSuperior || !ROLES_SUPERIORES.includes(r));
   const esRepartidor = ambito === "lucg" && roles.includes("repartidor");
+  const { ficha, setFicha, opciones, resolver } = useFichaRepartidor(nombre, esRepartidor);
   const campos = fallo instanceof ErrorApi ? fallo.campos : {};
   const valido = nombre.trim() !== "" && correo.trim() !== "" && roles.length > 0 && (!esRepartidor || ficha !== "");
 

@@ -370,9 +370,10 @@ export function useEditarRepartidor() {
 }
 
 /** Fichas de repartidor sin usuario: las que se pueden vincular al invitar a un usuario con rol repartidor (D-21). */
-export function useRepartidoresLibres() {
+export function useRepartidoresLibres(habilitado = true) {
   return useQuery({
     queryKey: claves.repartidoresLibres,
+    enabled: habilitado,
     queryFn: async () => datos(await api.GET("/api/v1/repartidores", { params: { query: { sin_usuario: true } } })),
   });
 }
