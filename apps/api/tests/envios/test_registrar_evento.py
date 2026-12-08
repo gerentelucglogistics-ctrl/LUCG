@@ -21,6 +21,7 @@ from app.modules.envios.consulta import obtener_envio
 from app.modules.envios.derivacion import EventoAplicable, Proyeccion, derivar_estado
 from app.modules.envios.errores import (
     CodigoDeOtroEnvio,
+    CuentaInactiva,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoPorBultoNoSoportado,
@@ -42,7 +43,7 @@ from app.modules.envios.estados import (
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import datos_envio, nuevo_evento
-from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto
+from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, poner_estado_cuenta
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
 SIN_NADA = {"referencias": 0, "bultos": 0, "envios": 0, "eventos": 0}
@@ -348,6 +349,41 @@ def test_contrato_llegada_borde_bogota(sesion_lucg: Session) -> None:
     assert llegada.date() == hoy
     _, r = _llegada(sesion_lucg, cuenta, _guia(), hora_dispositivo=llegada)
     assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == _vence(ayer, 2)
+
+
+# --- cuenta INACTIVA (D-11 de 2.1) -----------------------------------------------------------------
+
+
+def test_inactiva_entrega_de_envio_existente_sigue(sesion_lucg: Session) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    _, r = _llegada(sesion_lucg, cuenta, guia)
+    poner_estado_cuenta(sesion_lucg, cuenta, "INACTIVA")
+    # Como el conector: con los datos del envío; la referencia ya existe, así que no se crea nada.
+    entrega = registrar_evento(
+        sesion_lucg, nuevo_evento(ENTREGA, CONECTOR), envio_nuevo=datos_envio(cuenta, guia)
+    )
+    assert (entrega.envio_id, entrega.envio_creado) == (r.envio_id, False)
+    assert entrega.estado_operativo is EstadoOperativo.ENTREGADO
+
+
+@pytest.mark.parametrize("tipo", [LLEGADA, ENTREGA])
+def test_inactiva_no_crea_envio_nuevo(sesion_lucg: Session, tipo: TipoEvento) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    poner_estado_cuenta(sesion_lucg, cuenta, "INACTIVA")
+    with pytest.raises(CuentaInactiva) as e:
+        registrar_evento(sesion_lucg, nuevo_evento(tipo, CONECTOR), envio_nuevo=datos_envio(cuenta, guia))
+    assert (e.value.codigo, e.value.status) == ("CUENTA_INACTIVA", 409)
+    assert _conteo_guia(sesion_lucg, cuenta, guia) == SIN_NADA
+
+
+def test_inactiva_reactivada_vuelve_a_crear_envios(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    poner_estado_cuenta(sesion_lucg, cuenta, "INACTIVA")
+    with pytest.raises(CuentaInactiva):
+        _llegada(sesion_lucg, cuenta, _guia())
+    poner_estado_cuenta(sesion_lucg, cuenta, "ACTIVA")
+    _, r = _llegada(sesion_lucg, cuenta, _guia())
+    assert r.envio_creado is True
 
 
 # --- entrega, custodia y conflictos (D-06, D-12) ----------------------------------------------------

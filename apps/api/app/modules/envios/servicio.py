@@ -24,6 +24,8 @@ Orden (RESEARCH, Patrón 4):
    cuenta), EventoIdReutilizado. Si al crear el envío una referencia o un bulto ya es de otro envío de la
    cuenta (unicidad por cuenta), CodigoDeOtroEnvio (409); se detecta por la restricción, sin consulta previa,
    así no hay ventana de carrera ni depende de lo que la RLS deje ver.
+   Crear un envío de una cuenta INACTIVA → CuentaInactiva (409, D-11 de 2.1); los eventos sobre envíos
+   existentes de esa cuenta siguen.
 
 Decisiones:
 - `hora_servidor` = greatest(clock_timestamp(), última del envío + 1 µs), calculada con el envío bloqueado:
@@ -70,6 +72,7 @@ from app.modules.envios.errores import (
     CodigoDeOtroEnvio,
     CorreccionInvalida,
     CorreccionSinPermiso,
+    CuentaInactiva,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoPorBultoNoSoportado,
@@ -414,10 +417,26 @@ def _resolver_o_crear(s: Session, ev: EventoNuevo, d: DatosEnvioNuevo) -> tuple[
         {"c": d.cuenta_id, "t": tipo, "v": valor},
     ).scalar_one_or_none()
     creado = encontrado is None
+    if creado:
+        exigir_cuenta_activa(s, d.cuenta_id)
     envio_id = _crear_envio(s, d) if creado else uuid.UUID(str(encontrado))
     if ev.envio_id is not None and ev.envio_id != envio_id:
         raise PayloadInvalido("envio_id no corresponde al envío de la referencia")
     return envio_id, creado
+
+
+def exigir_cuenta_activa(s: Session, cuenta_id: uuid.UUID) -> None:
+    """D-11 de 2.1: una cuenta INACTIVA no crea envíos nuevos → CuentaInactiva (409).
+
+    Solo se exige al crear: los eventos sobre envíos existentes (entregas de lo que ya está en bodega o en
+    ruta) siguen. Una cuenta que la RLS no deja ver no se bloquea aquí: crear su envío ya lo impide la RLS.
+    """
+    inactiva: bool = s.execute(
+        text("select exists (select 1 from app.cuentas where id = :c and estado <> 'ACTIVA')"),
+        {"c": cuenta_id},
+    ).scalar_one()
+    if inactiva:
+        raise CuentaInactiva()
 
 
 def _crear_envio(s: Session, d: DatosEnvioNuevo) -> uuid.UUID:

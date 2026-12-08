@@ -2,10 +2,10 @@
 
 El endpoint (plan 08), el worker (plan 06) y el CLI (plan 07) llaman a estas mismas funciones (D-02).
 
-- `crear_importacion` valida el archivo, exige contrato vigente, guarda el original en el bucket privado y
-  registra la importación PENDIENTE (idempotente por `Idempotency-Key`; sin clave, D-04: cada subida es una
-  importación nueva). Reenviar con la misma clave reencola una PENDIENTE o PROCESANDO (reanudar) y crea una
-  nueva si la repetida quedó FALLIDA.
+- `crear_importacion` valida el archivo, exige cuenta ACTIVA (D-11 de 2.1) y contrato vigente, guarda el
+  original en el bucket privado y registra la importación PENDIENTE (idempotente por `Idempotency-Key`;
+  sin clave, D-04: cada subida es una importación nueva). Reenviar con la misma clave reencola una
+  PENDIENTE o PROCESANDO (reanudar) y crea una nueva si la repetida quedó FALLIDA.
 - `procesar_importacion` descarga el original y registra cada fila en su propia transacción, con el INSERT
   del reporte en la misma transacción del evento; reanudar salta las filas ya escritas.
   Errores de infraestructura (base caída, Storage no disponible) se propagan para que el job reintente
@@ -58,7 +58,7 @@ from app.modules.conectores.imile.normalizacion import Catalogos, clave_catalogo
 from app.modules.envios.errores import EventoIdReutilizado
 from app.modules.envios.esquemas import EventoRegistrado
 from app.modules.envios.estados import MARCA_FUERA_COBERTURA, MARCA_SIN_LLEGADA
-from app.modules.envios.servicio import contrato_vigente, registrar_evento
+from app.modules.envios.servicio import contrato_vigente, exigir_cuenta_activa, registrar_evento
 
 _CONTEOS = tuple(ConteosOut.model_fields)
 #: Estados finales con filas aplicadas (tras ellos se recalcula la calidad, D-11 de 1.3).
@@ -84,6 +84,17 @@ def _exigir_contrato(s: Session, cuenta_id: uuid.UUID) -> None:
     """
     if contrato_vigente(s, cuenta_id) is None:
         raise CuentaSinContrato()
+
+
+def _exigir_cuenta_activa(s: Session, cuenta_id: uuid.UUID) -> None:
+    """D-11 de 2.1: una cuenta INACTIVA no crea importaciones nuevas → CuentaInactiva (409 CUENTA_INACTIVA).
+
+    Pregunta 3 de RESEARCH (adoptada): solo se exige al crear la importación. Una importación ya encolada
+    antes de desactivar la cuenta termina; `procesar_importacion` no vuelve a exigirlo y las filas de guías
+    nuevas quedan en error por fila CUENTA_INACTIVA (lo rechaza `registrar_evento` al crear el envío), sin
+    abortar el lote; las filas de envíos existentes se aplican.
+    """
+    exigir_cuenta_activa(s, cuenta_id)
 
 
 def _importacion_out(fila: RowMapping) -> ImportacionOut:
@@ -157,6 +168,7 @@ def crear_importacion(
     """
     tipo = lectura.tipo_de(datos)  # también rechaza el archivo demasiado grande
     fijar_contexto(s, principal)
+    _exigir_cuenta_activa(s, cuenta_id)
     _exigir_contrato(s, cuenta_id)
     sha256 = hashlib.sha256(datos).hexdigest()
 

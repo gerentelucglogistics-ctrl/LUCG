@@ -75,6 +75,11 @@ def crear_cuenta(s: Session, nombre: str | None = None, tipo: str = "ALIADO") ->
     return uuid.UUID(str(fila))
 
 
+def poner_estado_cuenta(s: Session, cuenta_id: uuid.UUID, estado: str) -> None:
+    """Cambia `app.cuentas.estado` (ACTIVA o INACTIVA, D-11 de 2.1) en la transacción de la prueba."""
+    s.execute(text("update app.cuentas set estado = :e where id = :c"), {"e": estado, "c": cuenta_id})
+
+
 def crear_contrato(
     s: Session,
     cuenta_id: uuid.UUID,
