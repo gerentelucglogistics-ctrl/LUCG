@@ -322,8 +322,10 @@ def test_cuenta_sin_contrato_abierto_exige_continuidad(ctx: Ctx) -> None:
 
 @pytest.mark.parametrize("cierre", [-10, -1])
 @pytest.mark.parametrize("desde", [0, 3])
-def test_cuenta_con_ultimo_contrato_cerrado_en_el_pasado_se_reanuda(ctx: Ctx, cierre: int, desde: int) -> None:
-    """WR-02: un contrato heredado cerrado en el pasado sin siguiente no deja la cuenta bloqueada para siempre."""
+def test_cuenta_con_ultimo_contrato_cerrado_en_el_pasado_se_reanuda(
+    ctx: Ctx, cierre: int, desde: int
+) -> None:
+    """WR-02: un contrato heredado cerrado en el pasado sin siguiente no bloquea la cuenta para siempre."""
     crear_contrato(ctx.s, ctx.cuenta, vigente_desde=dia(-30), vigente_hasta=dia(cierre))
     assert ctx.post(dia(-1)).json()["title"] == "CONTRATO_RETROACTIVO"
     r = ctx.post(dia(desde))
@@ -340,7 +342,7 @@ def test_cuenta_con_ultimo_contrato_cerrado_en_el_pasado_se_reanuda(ctx: Ctx, ci
 
 
 def test_hueco_que_el_servicio_no_ve_es_409_y_no_500(ctx: Ctx) -> None:
-    """IN-06: el trigger diferido se comprueba dentro de la escritura y su falla sale como CONTRATO_CON_HUECO."""
+    """IN-06: el trigger diferido se comprueba en la escritura y su falla sale como CONTRATO_CON_HUECO."""
     crear_contrato(ctx.s, ctx.cuenta, vigente_desde=dia(-30), vigente_hasta=dia(-20))
     crear_contrato(ctx.s, ctx.cuenta, vigente_desde=dia(-10))  # hueco heredado que el servicio no revisa
     r = ctx.post(dia(1))

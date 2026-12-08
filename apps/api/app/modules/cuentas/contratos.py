@@ -9,11 +9,11 @@ mapeado) se detectan aquí, antes de escribir, y salen como 409 `CONTRATO_TRASLA
 gist de 0012 es la segunda defensa. La auditoría no guarda el operador responsable: solo
 `operador_responsable_presente`.
 
-Reanudación (WR-02, ADR-021): si el último contrato de la cuenta ya terminó antes de hoy (dato heredado cerrado sin
-siguiente), la cuenta no tiene contrato hoy y la continuidad es imposible sin retroactividad; el nuevo empieza desde
-hoy y el hueco, todo en el pasado, lo admite `t_contratos_sin_huecos`. Al final de cada escritura el trigger diferido
-de huecos se comprueba dentro de un savepoint para que una falla salga como 409 `CONTRATO_CON_HUECO` y no como 500 al
-commit (IN-06).
+Reanudación (WR-02, ADR-021): si el último contrato de la cuenta ya terminó antes de hoy (dato heredado
+cerrado sin siguiente), la cuenta no tiene contrato hoy y la continuidad es imposible sin retroactividad; el
+nuevo empieza desde hoy y el hueco, todo en el pasado, lo admite `t_contratos_sin_huecos`. Al final de cada
+escritura el trigger diferido de huecos se comprueba dentro de un savepoint para que una falla salga como 409
+`CONTRATO_CON_HUECO` y no como 500 al commit (IN-06).
 """
 
 import json
@@ -237,7 +237,7 @@ def crear_contrato(
     existentes = _contratos_de(s, cuenta_id)
     desde = datos.vigente_desde
     abierto = next((f for f in existentes if f["vigente_hasta"] is None), None)
-    # Hay contrato hoy o después (abierto, o el último cerrado en hoy o más tarde): el nuevo empieza desde mañana.
+    # Hay contrato hoy o después (abierto, o el último cerrado hoy o más tarde): el nuevo empieza mañana.
     cubre_hoy = bool(existentes) and (abierto is not None or existentes[0]["vigente_hasta"] >= hoy)
     if desde < hoy or (cubre_hoy and desde <= hoy):
         raise ContratoRetroactivo()

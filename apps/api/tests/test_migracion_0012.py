@@ -50,7 +50,9 @@ def _contrato(
     historia: bool = True,
 ) -> uuid.UUID:
     """Inserta un contrato; con `historia` (por defecto) puede ser retroactivo, como en una base con pasado."""
-    con.execute(text("select set_config('app.contratos_historia', :v, true)"), {"v": "on" if historia else "off"})
+    con.execute(
+        text("select set_config('app.contratos_historia', :v, true)"), {"v": "on" if historia else "off"}
+    )
     fila = con.execute(
         text(
             "insert into app.contratos (cuenta_id, vigente_desde, vigente_hasta, reglas)"
@@ -252,7 +254,9 @@ def test_insertar_primer_contrato_en_el_pasado_y_siguiente_desde_hoy_pasa(conexi
         "creado_en = creado_en - interval '30 days'",
     ],
 )
-def test_contrato_futuro_no_se_lleva_al_pasado_ni_cambia_de_cuenta(conexion: Connection, asignacion: str) -> None:
+def test_contrato_futuro_no_se_lleva_al_pasado_ni_cambia_de_cuenta(
+    conexion: Connection, asignacion: str
+) -> None:
     _cuenta(conexion)
     contrato = _contrato(conexion, _cuenta(conexion), _hoy(conexion) + timedelta(days=5))
     _debe_fallar(conexion, f"update app.contratos set {asignacion} where id = :i", {"i": contrato}, "futuro")

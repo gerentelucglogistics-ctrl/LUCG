@@ -90,7 +90,7 @@ def crear_contrato(
 ) -> uuid.UUID:
     """Contrato vigente. `vigente_desde` queda 30 días en el pasado por defecto, para que la diferencia entre
     la fecha UTC y la de Bogotá a medianoche no lo deje fuera de vigencia. Con `reglas` None usa el default
-    de la columna. Con `vigente_hasta` el contrato nace cerrado. Puede escribir historia pasada (ver abajo)."""
+    de la columna. Con `vigente_hasta` el contrato nace cerrado. Puede escribir historia pasada."""
     desde = vigente_desde or date.today() - timedelta(days=30)
     params: dict[str, Any] = {"c": cuenta_id, "d": desde, "h": vigente_hasta}
     if reglas is None:
@@ -104,8 +104,9 @@ def crear_contrato(
             "values (:c, :d, :h, cast(:r as jsonb)) returning id"
         )
         params["r"] = json.dumps(dict(reglas))
-    # Historia pasada: `t_contratos_inmutables` rechaza un contrato retroactivo en una cuenta con contratos salvo con
-    # `app.contratos_historia` (solo pruebas, WR-03). Se apaga enseguida para no tapar lo que la prueba ejercita.
+    # Historia pasada: `t_contratos_inmutables` rechaza un contrato retroactivo en una cuenta con contratos
+    # salvo con `app.contratos_historia` (solo pruebas, WR-03). Se apaga enseguida para no tapar lo que la
+    # prueba ejercita.
     s.execute(text("select set_config('app.contratos_historia', 'on', true)"))
     contrato = uuid.UUID(str(s.execute(text(sql), params).scalar_one()))
     s.execute(text("select set_config('app.contratos_historia', 'off', true)"))
