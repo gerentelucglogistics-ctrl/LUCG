@@ -53,7 +53,9 @@ def registrar_aceptacion(s: Session, p: Principal, clave: str, datos: Aceptacion
     """Registra la aceptación del usuario que llama, una sola vez por (ámbito, clave)."""
     respuesta = ejecutar_idempotente(
         s,
-        ambito=f"aceptaciones:{p.org_id or 'lucg'}",
+        # Por usuario (WR-04): la aceptación es un acto propio; dos personas con la misma clave y el mismo cuerpo
+        # nunca comparten la respuesta guardada.
+        ambito=f"aceptaciones:{p.org_id or 'lucg'}:{p.user_id}",
         clave=clave,
         cuerpo=datos.model_dump(mode="json"),
         ejecutar=lambda: _registrar(s, p, datos),

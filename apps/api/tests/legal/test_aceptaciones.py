@@ -98,6 +98,31 @@ def test_misma_clave_misma_respuesta_y_otra_clave_409(
     assert otra.json()["title"] == "ACEPTACION_DUPLICADA"
 
 
+@pytest.mark.parametrize("org_tipo", ["cuenta", "lucg"])
+def test_misma_clave_de_dos_usuarios_de_la_misma_org_registra_las_dos(
+    api_lectura: TestClient, sesion_lucg: Session, cabeceras_lectura: Cabeceras, texto: str, org_tipo: str
+) -> None:
+    """WR-04: el ámbito de idempotencia es por usuario; nadie recibe la aceptación guardada de otro."""
+    cuenta = crear_cuenta(sesion_lucg) if org_tipo == "cuenta" else None
+    roles = ["consulta"] if org_tipo == "cuenta" else ["coordinador"]
+    clave = {"Idempotency-Key": f"aceptacion-{texto}"}  # clave derivada del texto, igual para los dos
+    respuestas = [
+        api_lectura.post(
+            URL,
+            json=_cuerpo(texto),
+            headers=cabeceras_lectura(roles=roles, org_tipo=org_tipo, org_id=cuenta) | clave,
+        )
+        for _ in range(2)
+    ]
+    assert [r.status_code for r in respuestas] == [201, 201]
+    assert respuestas[0].json()["usuario_id"] != respuestas[1].json()["usuario_id"]
+    filas = sesion_lucg.execute(
+        text("select count(distinct usuario_id) from app.aceptaciones_legales where texto_codigo = :c"),
+        {"c": texto},
+    ).scalar_one()
+    assert filas == 2
+
+
 def test_sin_clave_400(api_lectura: TestClient, cabeceras_lectura: Cabeceras, texto: str) -> None:
     r = api_lectura.post(URL, json=_cuerpo(texto), headers=cabeceras_lectura(roles=["coordinador"]))
     assert r.status_code == 400
