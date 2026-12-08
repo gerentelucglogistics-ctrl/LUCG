@@ -1,7 +1,7 @@
 import { Aviso, AreaTexto, Boton, Campo, Casilla, Dialogo, EstadoLista, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { EstadoConsulta, InsigniaSinDocumento } from "../lib/componentes";
+import { EstadoConsulta, InsigniaSinDocumento, LineaSinConexion, PieFormulario } from "../lib/componentes";
 import {
   useCorregirTarifa,
   useCrearRepartidor,
@@ -32,36 +32,6 @@ function aDecimal(texto: string): string | null {
   if (!/^\d+(\.\d{1,2})?$/.test(limpio)) return null;
   const [entero, decimales = ""] = limpio.split(".");
   return entero + "." + decimales.padEnd(2, "0");
-}
-
-function PieFormulario({
-  alCerrar,
-  alGuardar,
-  habilitado,
-  ocupado,
-  textoGuardar,
-}: {
-  alCerrar: () => void;
-  alGuardar: () => void;
-  habilitado: boolean;
-  ocupado: boolean;
-  textoGuardar: string;
-}) {
-  const enLinea = useEnLinea();
-  return (
-    <>
-      <Boton variante="secundario" onClick={alCerrar}>
-        Cancelar
-      </Boton>
-      <Boton ocupado={ocupado} disabled={!habilitado || !enLinea || ocupado} onClick={alGuardar}>
-        {textoGuardar}
-      </Boton>
-    </>
-  );
-}
-
-function LineaSinConexion() {
-  return useEnLinea() ? null : <p className="text-sm text-ink">{SIN_ACCIONES}</p>;
 }
 
 function DialogoRepartidor({
