@@ -10,6 +10,14 @@ Nunca se borra un usuario (D-15): la baja es el estado INACTIVO y el baneo en Au
 
 Un usuario nunca queda sin roles (el esquema exige al menos uno): un interno sin roles recibiría 403 en
 toda la API (plan 03).
+
+Invitar a alguien nuevo en Auth va en dos transacciones (WR-08): la primera valida todo y, justo antes de
+crear el usuario de Auth, sale con `InvitacionAuthPendiente` (se revierte: no escribe ni deja bloqueos); el
+router llama a Auth sin transacción ni conexión retenida y la segunda transacción repite las validaciones con
+el id ya creado y escribe la fila. Si la segunda falla, `deshacer_alta_huerfana` borra ese usuario de Auth
+siempre que no tenga fila. Las dos transacciones y la compensación toman el mismo candado por correo
+(`hashtext`; el correo no se guarda ni se registra): dos invitaciones simultáneas del mismo correo
+no se pisan.
 """
 
 import uuid
@@ -91,6 +99,12 @@ _INSERTAR = text(
 )
 _ACTUALIZAR_ROLES = text("update app.usuarios set roles = :roles, estado = :estado where id = :id")
 _CAMBIAR_ESTADO = text("update app.usuarios set estado = :estado where id = :id")
+_CANDADO_CORREO = text("select pg_advisory_xact_lock(hashtext('usuarios.invitar:' || lower(:correo)))")
+_TIENE_FILA = text("select 1 from app.usuario_sesion(:id)")
+
+
+class InvitacionAuthPendiente(Exception):
+    """Señal interna (WR-08): todo validado; falta crear el usuario en Auth fuera de la transacción."""
 
 
 def _sin_fallar(accion: Callable[[], None], verbo: str) -> Callable[[], None]:
@@ -282,6 +296,7 @@ def _invitar(
     roles: list[str],
     repartidor_id: uuid.UUID | None,
     posteriores: Posteriores,
+    auth_nuevo: uuid.UUID | None,
 ) -> dict[str, Any]:
     _exigir_cuenta_propia(p, cuenta_id)
     if _es_de_cuenta(p):
@@ -290,7 +305,10 @@ def _invitar(
     _exigir_superior(p, set(roles))
     _exigir_cuenta(s, org_tipo, cuenta_id)
 
+    s.execute(_CANDADO_CORREO, {"correo": correo})
     existente = s.execute(_ID_POR_CORREO, {"correo": correo}).scalar_one_or_none()
+    # El usuario de Auth que esta misma petición creó entre las dos transacciones cuenta como nuevo.
+    nuevo_en_auth = existente is None or existente == auth_nuevo
     fila = None if existente is None else s.execute(_BLOQUEAR, {"id": existente}).mappings().first()
     if fila is not None and (fila["org_tipo"] != org_tipo or fila["cuenta_id"] != cuenta_id):
         raise UsuarioNoInvitable()  # D-06: sin revelar a qué organización pertenece
@@ -302,16 +320,16 @@ def _invitar(
         if _es_superadministrador_activo(fila) and SUPERADMINISTRADOR not in roles:
             _exigir_otro_superadministrador(s, fila["id"])
     desligada = False
-    if existente is None:
-        try:
-            usuario_id = auth_admin.invitar(correo, nombre)
-        except auth_admin.UsuarioYaConfirmado:
-            raise UsuarioNoInvitable() from None
+    if nuevo_en_auth:
+        if auth_nuevo is None:
+            raise InvitacionAuthPendiente()
+        usuario_id = auth_nuevo
         s.execute(
             _INSERTAR,
             {"id": usuario_id, "org": org_tipo, "cuenta": cuenta_id, "nombre": nombre, "roles": roles},
         )
     else:
+        assert existente is not None
         usuario_id = existente
         if fila is None:  # existe en Auth sin fila: no tenía acceso (D-01)
             _insertar_existente(s, p, usuario_id, org_tipo, cuenta_id, nombre, roles)
@@ -335,7 +353,7 @@ def _invitar(
         antes=None if fila is None else _datos_auditoria(fila),
         despues={
             **_datos_auditoria(salida.model_dump()),
-            "reinvitado": existente is not None,
+            "reinvitado": not nuevo_en_auth,
             **({"ficha_desligada": True} if desligada else {}),
         },
         motivo=None,
@@ -343,8 +361,33 @@ def _invitar(
     return salida.model_dump(mode="json")
 
 
+def crear_en_auth(correo: str, nombre: str) -> uuid.UUID:
+    """Crea el usuario de Auth y le manda la invitación; se llama sin transacción abierta (WR-08)."""
+    try:
+        return auth_admin.invitar(correo, nombre)
+    except auth_admin.UsuarioYaConfirmado:
+        raise UsuarioNoInvitable() from None
+
+
+def deshacer_alta_huerfana(s: Session, usuario_id: uuid.UUID, correo: str) -> None:
+    """Compensación de WR-08: borra de Auth el usuario recién creado si no quedó con fila en `app.usuarios`.
+
+    Va en una transacción propia con el candado del correo: si otra invitación simultánea del mismo correo ya
+    lo dejó con fila, no se toca. Un fallo de Auth solo se avisa a Sentry sin datos; la reinvitación sigue
+    pudiendo recuperar a la persona (existe en Auth sin fila).
+    """
+    s.execute(_CANDADO_CORREO, {"correo": correo})
+    if s.execute(_TIENE_FILA, {"id": usuario_id}).first() is None:
+        _sin_fallar(lambda: auth_admin.eliminar(usuario_id), "deshacer el alta en Auth")()
+
+
 def invitar_interno(
-    s: Session, p: Principal, clave: str, datos: InvitacionInternaIn, posteriores: Posteriores
+    s: Session,
+    p: Principal,
+    clave: str,
+    datos: InvitacionInternaIn,
+    posteriores: Posteriores,
+    auth_nuevo: uuid.UUID | None = None,
 ) -> UsuarioOut:
     """Invita a un usuario interno de LUCG (D-13); con rol repartidor lo liga a su ficha (D-17)."""
     roles = _sin_repetidos(datos.roles)
@@ -363,6 +406,7 @@ def invitar_interno(
             roles=roles,
             repartidor_id=datos.repartidor_id,
             posteriores=posteriores,
+            auth_nuevo=auth_nuevo,
         ),
     )
     return UsuarioOut.model_validate(respuesta)
@@ -375,6 +419,7 @@ def invitar_de_cuenta(
     cuenta_id: uuid.UUID,
     datos: InvitacionCuentaIn,
     posteriores: Posteriores,
+    auth_nuevo: uuid.UUID | None = None,
 ) -> UsuarioOut:
     """Invita a un usuario de una cuenta externa (el primer administrador lo crea LUCG, D-14)."""
     respuesta = ejecutar_idempotente(
@@ -397,6 +442,7 @@ def invitar_de_cuenta(
             roles=_sin_repetidos(datos.roles),
             repartidor_id=None,
             posteriores=posteriores,
+            auth_nuevo=auth_nuevo,
         ),
     )
     return UsuarioOut.model_validate(respuesta)

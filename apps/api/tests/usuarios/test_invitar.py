@@ -360,3 +360,64 @@ def test_invitar_sin_clave_de_idempotencia_400(
         headers=cabeceras_lectura(),
     )
     assert r.status_code == 400
+
+
+# --- Auth fuera de la transacción y compensación (WR-08) ------------------------------------------------
+
+
+def _sesion_de_la_ruta() -> Session:
+    """La sesión sin transacción que reciben las rutas de escritura (la de la fixture `sin_transaccion`)."""
+    from app.main import app
+    from app.modules.usuarios import router
+
+    sesion: Session = next(app.dependency_overrides[router.sesion_sin_transaccion]())
+    return sesion
+
+
+def test_invitar_llama_a_auth_sin_transaccion_abierta(llamar: Llamar, gotrue_falso: GoTrueFalso) -> None:
+    """WR-08: la invitación a Auth no corre dentro de la transacción (ni sus bloqueos ni su conexión)."""
+    sesion = _sesion_de_la_ruta()
+    en_transaccion: list[bool] = []
+    gotrue_falso.al_invitar = lambda: en_transaccion.append(sesion.in_transaction())
+    r = llamar("POST", "", {"nombre": "Fuera", "correo": correo_nuevo(), "roles": ["bodega"]})
+    assert r.status_code == 201, r.text
+    assert en_transaccion == [False]
+
+
+def test_si_la_escritura_falla_tras_auth_se_borra_el_usuario_de_auth(
+    llamar: Llamar,
+    gotrue_falso: GoTrueFalso,
+    sesion_lucg: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """WR-08: si la fila no se escribe, el usuario recién creado en Auth no queda huérfano."""
+    from app.modules.cuentas.errores import CuentaNoEncontrada
+    from app.modules.usuarios import servicio
+
+    def _falla(*_: object, **__: object) -> None:
+        raise CuentaNoEncontrada()
+
+    monkeypatch.setattr(servicio, "auditar", _falla)
+    correo = correo_nuevo()
+    with caplog.at_level(logging.DEBUG):
+        r = llamar("POST", "", {"nombre": "Huerfano", "correo": correo, "roles": ["bodega"]})
+    assert r.status_code == 404
+    creado = str(gotrue_falso.ids[correo])
+    assert gotrue_falso.eliminados() == [creado]
+    assert _fila(sesion_lucg, creado) is None
+    assert correo not in caplog.text and correo not in r.text
+
+
+def test_la_compensacion_no_borra_a_quien_quedo_con_fila(
+    sesion_lucg: Session, gotrue_falso: GoTrueFalso
+) -> None:
+    """Una invitación simultánea del mismo correo que sí escribió la fila conserva su usuario de Auth."""
+    from app.modules.usuarios import servicio
+
+    con_fila = crear_usuario(sesion_lucg, ["bodega"])
+    servicio.deshacer_alta_huerfana(sesion_lucg, con_fila, correo_nuevo())
+    assert gotrue_falso.eliminados() == []
+    sin_fila = uuid.uuid4()
+    servicio.deshacer_alta_huerfana(sesion_lucg, sin_fila, correo_nuevo())
+    assert gotrue_falso.eliminados() == [str(sin_fila)]

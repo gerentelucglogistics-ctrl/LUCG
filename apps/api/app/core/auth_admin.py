@@ -1,4 +1,4 @@
-"""Cliente de la Admin API de Supabase Auth: invitar, recuperar, banear y desbanear (D-13, D-15; fase 2.1).
+"""Cliente de la Admin API de Supabase Auth: invitar, recuperar, banear, desbanear y eliminar (fase 2.1).
 
 Solo la API, con la clave de servicio, habla con Auth; la consola nunca (regla de seguridad de D-13). La clave
 de servicio, el correo y los enlaces nunca se registran ni se devuelven (T-2.1-46..49): los errores llevan
@@ -114,21 +114,33 @@ def recuperar(correo: str) -> None:
         raise CorreoNoEnviado()
 
 
-def _poner_baneo(usuario_id: uuid.UUID, duracion: str) -> None:
+def _admin_usuario(metodo: str, usuario_id: uuid.UUID, cuerpo: dict[str, str] | None = None) -> None:
+    """`admin/users/{id}` con la clave de servicio; cualquier fallo es `AuthNoDisponible`."""
     cfg = get_settings()
     clave = cfg.supabase_service_key
     if not clave:
         raise AuthNoDisponible()
     base = f"{str(cfg.supabase_url).rstrip('/')}/auth/v1"
     try:
-        r = _cliente.put(
+        r = _cliente.request(
+            metodo,
             f"{base}/admin/users/{usuario_id}",
             headers={"apikey": clave, "Authorization": f"Bearer {clave}"},
-            json={"ban_duration": duracion},
+            json=cuerpo,
         )
         r.raise_for_status()
     except httpx.HTTPError:
         raise AuthNoDisponible() from None
+
+
+def _poner_baneo(usuario_id: uuid.UUID, duracion: str) -> None:
+    _admin_usuario("PUT", usuario_id, {"ban_duration": duracion})
+
+
+def eliminar(usuario_id: uuid.UUID) -> None:
+    """Borra un usuario de Auth. Solo lo usa la compensación de una invitación que no quedó en `app.usuarios`
+    (WR-08): nunca un usuario con fila, que se da de baja con estado INACTIVO y baneo (D-15)."""
+    _admin_usuario("DELETE", usuario_id)
 
 
 def banear(usuario_id: uuid.UUID) -> None:

@@ -108,6 +108,22 @@ def test_baneo_sin_clave_de_servicio(monkeypatch: pytest.MonkeyPatch) -> None:
         get_settings.cache_clear()
 
 
+def test_eliminar_borra_el_usuario_de_auth(gotrue_falso: GoTrueFalso) -> None:
+    usuario = uuid.uuid4()
+    auth_admin.eliminar(usuario)
+    assert gotrue_falso.eliminados() == [str(usuario)]
+
+
+def test_eliminar_sin_clave_de_servicio(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(AuthNoDisponible):
+            auth_admin.eliminar(uuid.uuid4())
+    finally:
+        get_settings.cache_clear()
+
+
 def test_recuperar_manda_la_url_de_clave(gotrue_falso: GoTrueFalso) -> None:
     auth_admin.recuperar(CORREO)
     (peticion,) = gotrue_falso.de("recover")

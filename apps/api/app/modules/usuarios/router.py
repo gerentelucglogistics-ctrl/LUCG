@@ -7,7 +7,9 @@ Las escrituras llevan `Idempotency-Key`. No hay ruta DELETE: un usuario se desac
 
 El baneo, el desbaneo y el correo de recuperación de Auth se hacen DESPUÉS del commit: la baja ya vale por
 D-01 (la API rechaza al usuario inactivo en su siguiente petición) y un fallo de Auth no deshace lo guardado.
-Por eso las escrituras usan una sesión sin transacción propia (como `liquidacion/router.py`).
+Por eso las escrituras usan una sesión sin transacción propia (como `liquidacion/router.py`). Crear a alguien
+nuevo en Auth (la invitación) también va fuera de toda transacción, entre dos transacciones cortas, con
+compensación si la segunda falla (WR-08; ver `servicio`).
 """
 
 import uuid
@@ -72,6 +74,31 @@ def _en_transaccion(
     return salida
 
 
+Invitacion = Callable[[Session, Posteriores, uuid.UUID | None], UsuarioOut]
+
+
+def _invitar_con_auth_fuera(
+    s: Session, p: Principal, correo: str, nombre: str, invitar: Invitacion
+) -> UsuarioOut:
+    """Invitación en dos transacciones con la llamada a Auth en medio, sin bloqueos ni conexión retenida.
+
+    La primera hace todo (reenvíos, reinvitaciones) salvo crear un usuario nuevo de Auth; en ese caso se
+    revierte con `InvitacionAuthPendiente`. La segunda repite todo con el id ya creado; si falla, se borra
+    de Auth ese usuario si quedó sin fila (WR-08) y el error sale tal cual.
+    """
+    try:
+        return _en_transaccion(s, p, lambda t, post: invitar(t, post, None))
+    except servicio.InvitacionAuthPendiente:
+        pass
+    auth_id = servicio.crear_en_auth(correo, nombre)
+    try:
+        return _en_transaccion(s, p, lambda t, post: invitar(t, post, auth_id))
+    except Exception:
+        with s.begin():
+            servicio.deshacer_alta_huerfana(s, auth_id, correo)
+        raise
+
+
 # --- usuarios internos ----------------------------------------------------------------------------------
 
 
@@ -88,7 +115,13 @@ def invitar_interno(
     datos: InvitacionInternaIn, p: PrincipalInvitarDep, s: SesionSinTransaccion, clave: ClaveIdempotencia
 ) -> UsuarioOut:
     """Invita a un usuario interno: Auth le manda el enlace para fijar su clave (el correo no se devuelve)."""
-    return _en_transaccion(s, p, lambda t, post: servicio.invitar_interno(t, p, clave, datos, post))
+    return _invitar_con_auth_fuera(
+        s,
+        p,
+        datos.correo,
+        datos.nombre,
+        lambda t, post, auth_id: servicio.invitar_interno(t, p, clave, datos, post, auth_id),
+    )
 
 
 @router.patch("/{usuario_id}", response_model=UsuarioOut)
@@ -174,8 +207,12 @@ def invitar_de_cuenta(
     El administrador de la cuenta solo invita operador y consulta en la suya; el primer administrador de
     cada cuenta lo crea LUCG (D-14).
     """
-    return _en_transaccion(
-        s, p, lambda t, post: servicio.invitar_de_cuenta(t, p, clave, cuenta_id, datos, post)
+    return _invitar_con_auth_fuera(
+        s,
+        p,
+        datos.correo,
+        datos.nombre,
+        lambda t, post, auth_id: servicio.invitar_de_cuenta(t, p, clave, cuenta_id, datos, post, auth_id),
     )
 
 

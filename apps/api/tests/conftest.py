@@ -235,6 +235,7 @@ class GoTrueFalso:
 
     `forzar` hace fallar invite y recover con `email_address_not_authorized`, `email_exists` (solo invite),
     `red` (error de conexión) o `servidor` (500); `fallar_baneo` hace fallar `PUT admin/users/{id}`.
+    `al_invitar` (si está) se llama en cada `invite`, antes de responder.
     """
 
     def __init__(self) -> None:
@@ -242,6 +243,7 @@ class GoTrueFalso:
         self.forzar: str | None = None
         self.fallar_baneo = False
         self.ids: dict[str, uuid.UUID] = {}  # correo -> id de Auth
+        self.al_invitar: Callable[[], None] | None = None
 
     def de(self, ruta: str) -> list[dict[str, Any]]:
         """Las peticiones guardadas a una ruta (por ejemplo `invite` o `recover`)."""
@@ -254,6 +256,10 @@ class GoTrueFalso:
             for p in self.peticiones
             if p["metodo"] == "PUT"
         ]
+
+    def eliminados(self) -> list[str]:
+        """Ids de cada `DELETE admin/users/{id}`."""
+        return [p["ruta"].rsplit("/", 1)[-1] for p in self.peticiones if p["metodo"] == "DELETE"]
 
     def responder(self, r: httpx.Request) -> httpx.Response:
         import json as _json
@@ -281,6 +287,8 @@ class GoTrueFalso:
             if self.forzar == "email_exists" and ruta == "invite":
                 return httpx.Response(422, json={"error_code": "email_exists", "msg": "ya existe"})
             if ruta == "invite":
+                if self.al_invitar is not None:
+                    self.al_invitar()
                 identidad = self.ids.setdefault(cuerpo["email"], uuid.uuid4())
                 return httpx.Response(200, json={"id": str(identidad), "email": cuerpo["email"]})
             return httpx.Response(200, json={})
@@ -288,6 +296,8 @@ class GoTrueFalso:
             if self.fallar_baneo:
                 return httpx.Response(500, json={"msg": "fallo"})
             return httpx.Response(200, json={"id": ruta.rsplit("/", 1)[-1]})
+        if ruta.startswith("admin/users/") and r.method == "DELETE":
+            return httpx.Response(200, json={})
         return httpx.Response(404, json={"msg": "ruta desconocida"})
 
 
