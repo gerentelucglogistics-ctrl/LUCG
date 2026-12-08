@@ -5,19 +5,57 @@ export type Database = {
   
   "app": {
           Tables: {
-            "auditoria": {
+            "aceptaciones_legales": {
                   Row: {
-                    "accion": string,"actor_id": string | null,"hora": string,"id": number,"motivo": string | null,"objeto": string,"objeto_id": string | null,"valor_anterior": Json | null,"valor_nuevo": Json | null
+                    "aceptado_en": string,"aceptado_en_dispositivo": string | null,"cuenta_id": string | null,"hash_texto": string,"id": string,"texto_codigo": string,"usuario_id": string,"version": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "accion": string,"actor_id"?: string | null,"hora"?: string,"id"?: number,"motivo"?: string | null,"objeto": string,"objeto_id"?: string | null,"valor_anterior"?: Json | null,"valor_nuevo"?: Json | null
+                    "aceptado_en"?: string,"aceptado_en_dispositivo"?: string | null,"cuenta_id"?: string | null,"hash_texto": string,"id"?: string,"texto_codigo": string,"usuario_id": string,"version": string
                   }
                   Update: {
-                    "accion"?: string,"actor_id"?: string | null,"hora"?: string,"id"?: number,"motivo"?: string | null,"objeto"?: string,"objeto_id"?: string | null,"valor_anterior"?: Json | null,"valor_nuevo"?: Json | null
+                    "aceptado_en"?: string,"aceptado_en_dispositivo"?: string | null,"cuenta_id"?: string | null,"hash_texto"?: string,"id"?: string,"texto_codigo"?: string,"usuario_id"?: string,"version"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "aceptaciones_legales_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "aceptaciones_legales_texto_codigo_version_fkey"
+      columns: ["texto_codigo","version"]
+isOneToOne: false
+      referencedRelation: "textos_legales"
+      referencedColumns: ["codigo","version"]
+    },{
+      foreignKeyName: "aceptaciones_legales_usuario_id_fkey"
+      columns: ["usuario_id"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"auditoria": {
+                  Row: {
+                    "accion": string,"actor_id": string | null,"cuenta_id": string | null,"hora": string,"id": number,"motivo": string | null,"objeto": string,"objeto_id": string | null,"valor_anterior": Json | null,"valor_nuevo": Json | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accion": string,"actor_id"?: string | null,"cuenta_id"?: string | null,"hora"?: string,"id"?: number,"motivo"?: string | null,"objeto": string,"objeto_id"?: string | null,"valor_anterior"?: Json | null,"valor_nuevo"?: Json | null
+                  }
+                  Update: {
+                    "accion"?: string,"actor_id"?: string | null,"cuenta_id"?: string | null,"hora"?: string,"id"?: number,"motivo"?: string | null,"objeto"?: string,"objeto_id"?: string | null,"valor_anterior"?: Json | null,"valor_nuevo"?: Json | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "auditoria_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"bultos": {
                   Row: {
@@ -203,14 +241,14 @@ isOneToOne: false
                   ]
                 },"cuentas": {
                   Row: {
-                    "actualizado_en": string,"contacto": NonNullable<Json>,"creado_en": string,"estado": string,"id": string,"nit": string | null,"nombre": string,"tipo": Database["app"]['Enums']["tipo_cuenta"]
+                    "actualizado_en": string,"clausula_transmision": Json | null,"contacto": NonNullable<Json>,"creado_en": string,"estado": string,"id": string,"nit": string | null,"nombre": string,"tipo": Database["app"]['Enums']["tipo_cuenta"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "actualizado_en"?: string,"contacto"?: NonNullable<Json>,"creado_en"?: string,"estado"?: string,"id"?: string,"nit"?: string | null,"nombre": string,"tipo": Database["app"]['Enums']["tipo_cuenta"]
+                    "actualizado_en"?: string,"clausula_transmision"?: Json | null,"contacto"?: NonNullable<Json>,"creado_en"?: string,"estado"?: string,"id"?: string,"nit"?: string | null,"nombre": string,"tipo": Database["app"]['Enums']["tipo_cuenta"]
                   }
                   Update: {
-                    "actualizado_en"?: string,"contacto"?: NonNullable<Json>,"creado_en"?: string,"estado"?: string,"id"?: string,"nit"?: string | null,"nombre"?: string,"tipo"?: Database["app"]['Enums']["tipo_cuenta"]
+                    "actualizado_en"?: string,"clausula_transmision"?: Json | null,"contacto"?: NonNullable<Json>,"creado_en"?: string,"estado"?: string,"id"?: string,"nit"?: string | null,"nombre"?: string,"tipo"?: Database["app"]['Enums']["tipo_cuenta"]
                   }
                   Relationships: [
                     
@@ -357,17 +395,23 @@ isOneToOne: false
                   ]
                 },"idempotencia": {
                   Row: {
-                    "clave": string,"expira_en": string,"hash_cuerpo": string,"respuesta": Json | null
+                    "clave": string,"cuenta_id": string | null,"expira_en": string,"hash_cuerpo": string,"respuesta": Json | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "clave": string,"expira_en": string,"hash_cuerpo": string,"respuesta"?: Json | null
+                    "clave": string,"cuenta_id"?: string | null,"expira_en": string,"hash_cuerpo": string,"respuesta"?: Json | null
                   }
                   Update: {
-                    "clave"?: string,"expira_en"?: string,"hash_cuerpo"?: string,"respuesta"?: Json | null
+                    "clave"?: string,"cuenta_id"?: string | null,"expira_en"?: string,"hash_cuerpo"?: string,"respuesta"?: Json | null
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "idempotencia_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"importacion_filas": {
                   Row: {
@@ -573,7 +617,53 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "usuarios"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "repartidores_vinculacion_fk"
+      columns: ["vinculacion"]
+isOneToOne: false
+      referencedRelation: "vinculaciones"
+      referencedColumns: ["codigo"]
     }
+                  ]
+                },"reportes_cierre_imile": {
+                  Row: {
+                    "cerrado_en": string,"cerrado_por": string,"corte": string,"creado_en": string,"cuenta_id": string,"huella": string,"id": string,"periodo": string,"reporte": NonNullable<Json>
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cerrado_en": string,"cerrado_por": string,"corte": string,"creado_en"?: string,"cuenta_id": string,"huella": string,"id"?: string,"periodo": string,"reporte": NonNullable<Json>
+                  }
+                  Update: {
+                    "cerrado_en"?: string,"cerrado_por"?: string,"corte"?: string,"creado_en"?: string,"cuenta_id"?: string,"huella"?: string,"id"?: string,"periodo"?: string,"reporte"?: NonNullable<Json>
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "reportes_cierre_imile_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "reportes_cierre_imile_periodo_fkey"
+      columns: ["periodo"]
+isOneToOne: false
+      referencedRelation: "periodos_liquidacion"
+      referencedColumns: ["periodo"]
+    }
+                  ]
+                },"roles": {
+                  Row: {
+                    "activo": boolean,"ambito": string,"codigo": string,"nombre": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"ambito": string,"codigo": string,"nombre": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"ambito"?: string,"codigo"?: string,"nombre"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"tarifas_repartidor": {
                   Row: {
@@ -600,6 +690,34 @@ isOneToOne: false
       referencedRelation: "repartidores"
       referencedColumns: ["id"]
     }
+                  ]
+                },"textos_legales": {
+                  Row: {
+                    "codigo": string,"hash_texto": string,"publicado_en": string,"version": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "codigo": string,"hash_texto": string,"publicado_en"?: string,"version": string
+                  }
+                  Update: {
+                    "codigo"?: string,"hash_texto"?: string,"publicado_en"?: string,"version"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"tipos_documento_repartidor": {
+                  Row: {
+                    "activo": boolean,"codigo": string,"nombre": string,"vence": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"codigo": string,"nombre": string,"vence": boolean
+                  }
+                  Update: {
+                    "activo"?: boolean,"codigo"?: string,"nombre"?: string,"vence"?: boolean
+                  }
+                  Relationships: [
+                    
                   ]
                 },"tipos_receptor": {
                   Row: {
@@ -635,6 +753,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"vinculaciones": {
+                  Row: {
+                    "activo": boolean,"codigo": string,"nombre": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"codigo": string,"nombre": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"codigo"?: string,"nombre"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"zonas": {
                   Row: {
                     "activo": boolean,"codigo": string,"id": string,"municipio_codigo": string,"nombre": string
@@ -667,6 +799,9 @@ isOneToOne: false
 "evento_en_curso_es_ultimo":
 { Args: { "p_envio": string }; Returns: boolean
                            },
+"id_auth_por_correo":
+{ Args: { "p_correo": string }; Returns: string
+                           },
 "org_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
@@ -674,10 +809,18 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: string
                            },
 "set_contexto":
-{ Args: { "p_org_id": string,"p_org_tipo": string,"p_roles": (string)[] }; Returns: undefined
+{ Args: { "p_org_id": string,"p_org_tipo": string,"p_roles": (string)[],"p_usuario_id"?: string }; Returns: undefined
                            },
 "tiene_rol":
 { Args: { "r": string }; Returns: boolean
+                           },
+"usuario_id":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"usuario_sesion":
+{ Args: { "p_id": string }; Returns: {
+              "cuenta_id": string,"estado": string,"estado_cuenta": string,"org_tipo": string,"roles": (string)[]
+            }[]
                            }
           }
           Enums: {

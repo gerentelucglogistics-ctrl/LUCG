@@ -231,6 +231,20 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
         ),
         {"k": f"rls-{uuid.uuid4()}", "h": "0" * 64, "c": cuenta_id},
     )
+    # Un texto legal sintético (el catálogo real está vacío hasta que un abogado publique) y una aceptación.
+    s.execute(
+        text(
+            "insert into app.textos_legales (codigo, version, hash_texto) values ('TEXTO_RLS', 'v0', repeat('0', 64))"
+            " on conflict do nothing"
+        )
+    )
+    s.execute(
+        text(
+            "insert into app.aceptaciones_legales (cuenta_id, usuario_id, texto_codigo, version, hash_texto)"
+            " values (:c, :u, 'TEXTO_RLS', 'v0', repeat('0', 64))"
+        ),
+        {"c": cuenta_id, "u": usuarios["operador"]},
+    )
     evento_campo = uuid.uuid4()
     s.execute(
         text(

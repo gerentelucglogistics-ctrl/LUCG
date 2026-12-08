@@ -124,6 +124,27 @@ Roles de usuario con su ámbito (ADR-020). Un usuario interno (`lucg`) solo reci
 | operador | Operador | cuenta |
 | consulta | Consulta | cuenta |
 
+### vinculaciones
+
+Tipo de vinculación del repartidor con LUCG (D-21, migración 0013; FK desde `app.repartidores.vinculacion`). Los códigos son estables; uno nuevo es una migración nueva.
+
+| código | nombre |
+|---|---|
+| POR_ENTREGA | Por entrega |
+| NOMINA | Nómina |
+| MIXTO | Mixto |
+
+### tipos_documento_repartidor
+
+Documentos que se llevan por repartidor (D-21, migración 0013). `vence` indica si el documento tiene fecha de vencimiento; el aviso `POR_VENCER` se calcula con el parámetro `documentos_aviso_dias` (30 días). Los códigos son estables.
+
+| código | nombre | vence |
+|---|---|---|
+| LICENCIA | Licencia de conducción | sí |
+| CONTRATO | Contrato | no |
+| PILA | Planilla PILA | sí |
+| ARL | Afiliación a ARL | sí |
+
 ## Repartidores, equivalencias y tarifas
 
 Sin nombres ni montos (D-22): los nombres reales y las tarifas viven en la carpeta privada de LUCG y se cargan en 1.4 y 1.5 desde la consola.
