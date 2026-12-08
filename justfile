@@ -112,6 +112,7 @@ test-scripts:
 	bash scripts/tests/artefactos.test.sh
 	bash scripts/tests/provisionar-usuario.test.sh
 	bash scripts/tests/sembrar-usuario-e2e.test.sh
+	bash scripts/tests/sembrar-cuentas-e2e.test.sh
 	bash scripts/tests/provisionar-cuenta-imile.test.sh
 	cd apps/api && uv run --frozen python -I ../../scripts/tests/usuarios_workflow_check.py
 	bash scripts/tests/acta-pantallas.test.sh
