@@ -41,7 +41,7 @@ class VinculacionOut(BaseModel):
     activo: bool
 
 
-class DocumentoRepartidorOut(BaseModel):
+class TipoDocumentoRepartidorOut(BaseModel):
     codigo: str
     nombre: str
     # Si el documento lleva fecha de vencimiento (la API la exige y calcula su alerta).
@@ -56,10 +56,10 @@ def vinculaciones(s: SesionDep) -> list[VinculacionOut]:
     return [VinculacionOut.model_validate(f) for f in filas]
 
 
-@router.get("/documentos-repartidor", response_model=list[DocumentoRepartidorOut])
-def documentos_repartidor(s: SesionDep) -> list[DocumentoRepartidorOut]:
+@router.get("/documentos-repartidor", response_model=list[TipoDocumentoRepartidorOut])
+def documentos_repartidor(s: SesionDep) -> list[TipoDocumentoRepartidorOut]:
     """Documentos que se llevan por repartidor (licencia, contrato, PILA, ARL), ordenados por código."""
     filas = s.execute(
         text("select codigo, nombre, vence, activo from app.tipos_documento_repartidor order by codigo")
     ).mappings()
-    return [DocumentoRepartidorOut.model_validate(f) for f in filas]
+    return [TipoDocumentoRepartidorOut.model_validate(f) for f in filas]

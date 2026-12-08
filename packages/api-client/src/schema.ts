@@ -1657,6 +1657,23 @@ export interface components {
             /** Vence */
             vence?: string | null;
         };
+        /** DocumentoRepartidorOut */
+        DocumentoRepartidorOut: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "LICENCIA" | "CONTRATO" | "PILA" | "ARL";
+            /** Numero */
+            numero: string;
+            /** Vence */
+            vence?: string | null;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
+        };
         /**
          * EntregasMesImile
          * @description Una entrega por envío: la última sin conflicto entre el inicio del periodo y el corte (Bogotá).
@@ -2669,7 +2686,7 @@ export interface components {
             /** Usuario Id */
             usuario_id: string | null;
             /** Documentos */
-            documentos: components["schemas"]["app__modules__liquidacion__esquemas__DocumentoRepartidorOut"][];
+            documentos: components["schemas"]["DocumentoRepartidorOut"][];
             /**
              * Alerta Documentos
              * @enum {string}
@@ -2989,6 +3006,17 @@ export interface components {
          * @enum {string}
          */
         TipoCustodia: "ALIADO" | "VEHICULO_TRONCAL" | "BODEGA" | "REPARTIDOR" | "DESTINATARIO" | "REMITENTE" | "TRANSPORTADOR_TERCERO" | "NINGUNA";
+        /** TipoDocumentoRepartidorOut */
+        TipoDocumentoRepartidorOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Vence */
+            vence: boolean;
+            /** Activo */
+            activo: boolean;
+        };
         /**
          * TipoEvento
          * @description Espejo de app.tipo_evento (mismo orden). No se inventan tipos de evento.
@@ -3144,34 +3172,6 @@ export interface components {
             permisos: string[];
             /** Cuenta Id */
             cuenta_id: string | null;
-        };
-        /** DocumentoRepartidorOut */
-        app__modules__catalogos__router__DocumentoRepartidorOut: {
-            /** Codigo */
-            codigo: string;
-            /** Nombre */
-            nombre: string;
-            /** Vence */
-            vence: boolean;
-            /** Activo */
-            activo: boolean;
-        };
-        /** DocumentoRepartidorOut */
-        app__modules__liquidacion__esquemas__DocumentoRepartidorOut: {
-            /**
-             * Tipo
-             * @enum {string}
-             */
-            tipo: "LICENCIA" | "CONTRATO" | "PILA" | "ARL";
-            /** Numero */
-            numero: string;
-            /** Vence */
-            vence?: string | null;
-            /**
-             * Estado
-             * @enum {string}
-             */
-            estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
         };
     };
     responses: never;
@@ -4283,7 +4283,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__modules__catalogos__router__DocumentoRepartidorOut"][];
+                    "application/json": components["schemas"]["TipoDocumentoRepartidorOut"][];
                 };
             };
             /** @description Validation Error */
