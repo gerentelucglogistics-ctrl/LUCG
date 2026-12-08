@@ -8,13 +8,13 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app.core.auth import requiere_rol
+from app.core.auth import requiere_permiso
 from app.core.db import SesionDep
 
 # Una sola instancia: FastAPI la resuelve una vez por petición.
-_coordinador = requiere_rol("coordinador")
+_puede_ver = requiere_permiso("catalogos.ver")
 
-router = APIRouter(prefix="/catalogos", tags=["catalogos"], dependencies=[Depends(_coordinador)])
+router = APIRouter(prefix="/catalogos", tags=["catalogos"], dependencies=[Depends(_puede_ver)])
 
 
 class MunicipioOut(BaseModel):

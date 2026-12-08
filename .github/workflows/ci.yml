@@ -84,6 +84,9 @@ jobs:
         run: uv run coverage report --include="app/modules/conectores/imile/*" --fail-under=90
       - name: Cobertura de liquidación (90 %)
         run: uv run coverage report --include="app/modules/liquidacion/*" --fail-under=90
+      # 2.1: el núcleo de seguridad (autenticación y matriz de permisos) también al 90 %.
+      - name: Cobertura del núcleo de seguridad (90 %)
+        run: uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
       - name: OpenAPI
         run: uv run python -c "import json; from app.main import app; print(json.dumps(app.openapi()))" > ../../packages/api-client/openapi.json
       - uses: actions/upload-artifact@v7

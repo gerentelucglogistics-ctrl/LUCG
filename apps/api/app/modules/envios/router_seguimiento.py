@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, Response
 
-from app.core.auth import requiere_rol
+from app.core.auth import requiere_permiso
 from app.core.db import SesionDep
 from app.core.paginacion import Limite, Posicion
 from app.modules.envios import exportacion, seguimiento
@@ -27,9 +27,9 @@ from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.vencimientos import Rango
 
 # Una sola instancia: FastAPI la resuelve una vez por petición.
-_coordinador = requiere_rol("coordinador")
+_puede_ver = requiere_permiso("seguimiento.ver")
 
-router = APIRouter(prefix="/seguimiento", tags=["seguimiento"], dependencies=[Depends(_coordinador)])
+router = APIRouter(prefix="/seguimiento", tags=["seguimiento"], dependencies=[Depends(_puede_ver)])
 
 
 @router.get("/resumen", response_model=ResumenOut)

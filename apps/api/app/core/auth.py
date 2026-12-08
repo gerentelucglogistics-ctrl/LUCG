@@ -86,15 +86,6 @@ def principal_actual(
     )
 
 
-def requiere_rol(*roles: str) -> Callable[..., Principal]:  # se borra en la tarea 2 de 2.1-03
-    def dep(p: Annotated[Principal, Depends(principal_actual)]) -> Principal:
-        if p.org_tipo == "lucg" and ("superadministrador" in p.roles or any(r in p.roles for r in roles)):
-            return p
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sin permiso")
-
-    return dep
-
-
 class PermisoRequerido:
     """Dependencia de ruta: concede si algún permiso pedido está en la unión de los de los roles (D-03).
 

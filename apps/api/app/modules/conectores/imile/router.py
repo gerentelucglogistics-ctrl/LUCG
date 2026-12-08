@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.types import Message
 
-from app.core.auth import Principal, requiere_rol
+from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, SessionLocal
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
@@ -86,16 +86,17 @@ class RutaConTope(APIRoute):
 
 
 # Una sola instancia: FastAPI la resuelve una vez por petición aunque la usen el router y las rutas.
-_coordinador = requiere_rol("coordinador")
+_puede_ver = requiere_permiso("importacion.ver")
+_puede_ejecutar = requiere_permiso("importacion.ejecutar")
 
 router = APIRouter(
     prefix="/importaciones",
     tags=["importaciones"],
-    dependencies=[Depends(_coordinador)],
+    dependencies=[Depends(_puede_ver)],
     route_class=RutaConTope,
 )
 
-PrincipalDep = Annotated[Principal, Depends(_coordinador)]
+PrincipalDep = Annotated[Principal, Depends(_puede_ejecutar)]
 
 
 def sesion_importacion() -> Iterator[Session]:
