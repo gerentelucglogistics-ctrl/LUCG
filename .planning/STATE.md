@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 02.1
 current_phase_name: Cuentas, contratos y reglas; usuarios y roles; RLS completa
-current_plan: 5
+current_plan: 8
 status: executing
 stopped_at: Phase 2.1 context gathered
-last_updated: "2026-12-08T15:49:29.646Z"
+last_updated: "2026-12-08T16:25:27.190Z"
 last_activity: 2026-12-08
 progress:
   total_phases: 37
   completed_phases: 11
   total_plans: 150
-  completed_plans: 132
+  completed_plans: 135
   percent: 30
 ---
 
@@ -121,10 +121,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 02.1 (Cuentas, contratos y reglas; usuarios y roles; RLS completa) — EXECUTING
-Plan: 5 of 23
+Plan: 8 of 23
 **Current Phase:** 02.1
 **Current Phase Name:** Cuentas, contratos y reglas; usuarios y roles; RLS completa
-**Current Plan:** 5
+**Current Plan:** 8
 **Total Plans in Phase:** 23
 **Status:** Ready to execute
 **Last Activity:** 2026-12-08
