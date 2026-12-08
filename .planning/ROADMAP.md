@@ -491,7 +491,7 @@ Plans:
 - [x] 02.1-14-PLAN.md — consola: contratos de la cuenta (W10)
 - [x] 02.1-15-PLAN.md — consola: usuarios internos y de cuenta (W11)
 - [x] 02.1-18-PLAN.md — compuerta D-22 escrita y verificación local completa (W12)
-- [ ] 02.1-19-PLAN.md — comprobaciones en dev y ciclo 1 con migraciones 0011-0013 (W13)
+- [x] 02.1-19-PLAN.md — comprobaciones en dev y ciclo 1 con migraciones 0011-0013 (W13)
 - [ ] 02.1-20-PLAN.md — compuerta D-22 en dev (W14, con checkpoint)
 - [ ] 02.1-21-PLAN.md — verificación, requisitos, ciclo 2 y promoción (W15)
 
