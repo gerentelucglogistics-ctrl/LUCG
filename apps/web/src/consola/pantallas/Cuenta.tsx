@@ -9,6 +9,7 @@ import { ENLACE, textoFallo } from "../lib/textos";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import ContratosCuenta from "./ContratosCuenta";
+import UsuariosCuenta from "./UsuariosCuenta";
 
 const FALLO_GUARDAR = "No pudimos guardar. Revisa la conexión e inténtalo de nuevo.";
 
@@ -208,6 +209,11 @@ export default function Cuenta() {
         const pestanas = [
           { valor: "datos", titulo: "Datos", contenido: <PestanaDatos cuenta={cuenta} /> },
           { valor: "contratos", titulo: "Contratos", contenido: <ContratosCuenta cuentaId={cuenta.id} /> },
+          {
+            valor: "usuarios",
+            titulo: "Usuarios",
+            contenido: <UsuariosCuenta cuentaId={cuenta.id} cuentaActiva={cuenta.estado === "ACTIVA"} />,
+          },
         ];
         const valor = pestanas.find((p) => p.valor === params.get("pestana"))?.valor ?? "datos";
         return (
