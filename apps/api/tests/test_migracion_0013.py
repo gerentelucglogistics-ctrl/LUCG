@@ -18,7 +18,10 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
 
 MIGRACION = (
-    Path(__file__).resolve().parents[3] / "supabase" / "migrations" / "20261209000200_0013_repartidores_legal.sql"
+    Path(__file__).resolve().parents[3]
+    / "supabase"
+    / "migrations"
+    / "20261209000200_0013_repartidores_legal.sql"
 )
 HASH = "a" * 64
 
@@ -32,7 +35,9 @@ def _cuenta(con: Connection) -> uuid.UUID:
     return uuid.UUID(
         str(
             con.execute(
-                text("insert into app.cuentas (tipo, nombre) values ('ALIADO', 'Cuenta migración 0013') returning id")
+                text(
+                    "insert into app.cuentas (tipo, nombre) values ('ALIADO', 'Cuenta migración 0013') returning id"
+                )
             ).scalar_one()
         )
     )
@@ -45,7 +50,12 @@ def _usuario(con: Connection, cuenta: uuid.UUID | None) -> uuid.UUID:
             "insert into app.usuarios (id, org_tipo, cuenta_id, nombre, roles, estado)"
             " values (:i, :o, :c, 'Usuario 0013', :r, 'ACTIVO')"
         ),
-        {"i": usuario, "o": "cuenta" if cuenta else "lucg", "c": cuenta, "r": ["consulta"] if cuenta else ["coordinador"]},
+        {
+            "i": usuario,
+            "o": "cuenta" if cuenta else "lucg",
+            "c": cuenta,
+            "r": ["consulta"] if cuenta else ["coordinador"],
+        },
     )
     return usuario
 
@@ -57,7 +67,9 @@ def _texto(con: Connection, codigo: str = "TEXTO_PRUEBA", version: str = "v1") -
     )
 
 
-def _aceptar(con: Connection, cuenta: uuid.UUID | None, usuario: uuid.UUID, version: str = "v1", hash_texto: str = HASH) -> None:
+def _aceptar(
+    con: Connection, cuenta: uuid.UUID | None, usuario: uuid.UUID, version: str = "v1", hash_texto: str = HASH
+) -> None:
     con.execute(
         text(
             "insert into app.aceptaciones_legales (cuenta_id, usuario_id, texto_codigo, version, hash_texto)"
@@ -67,7 +79,9 @@ def _aceptar(con: Connection, cuenta: uuid.UUID | None, usuario: uuid.UUID, vers
     )
 
 
-def _repartidor(con: Connection, vinculacion: str = "POR_ENTREGA", usuario: uuid.UUID | None = None) -> uuid.UUID:
+def _repartidor(
+    con: Connection, vinculacion: str = "POR_ENTREGA", usuario: uuid.UUID | None = None
+) -> uuid.UUID:
     return uuid.UUID(
         str(
             con.execute(
@@ -82,7 +96,9 @@ def _repartidor(con: Connection, vinculacion: str = "POR_ENTREGA", usuario: uuid
 
 
 @contextmanager
-def _como(con: Connection, org_tipo: str, org_id: uuid.UUID | None, rol: str, usuario: uuid.UUID | None) -> Iterator[None]:
+def _como(
+    con: Connection, org_tipo: str, org_id: uuid.UUID | None, rol: str, usuario: uuid.UUID | None
+) -> Iterator[None]:
     sp = con.begin_nested()
     try:
         con.execute(text("set local role lucg_api"))
@@ -100,14 +116,23 @@ def _como(con: Connection, org_tipo: str, org_id: uuid.UUID | None, rol: str, us
 
 
 def test_vinculacion_fuera_de_catalogo_falla_y_nomina_pasa(conexion: Connection) -> None:
-    _debe_fallar(conexion, "insert into app.repartidores (nombre, vinculacion) values ('X', 'OTRA')", {}, "repartidores_vinculacion_fk")
+    _debe_fallar(
+        conexion,
+        "insert into app.repartidores (nombre, vinculacion) values ('X', 'OTRA')",
+        {},
+        "repartidores_vinculacion_fk",
+    )
     _repartidor(conexion, "NOMINA")
 
 
 def test_catalogos_sembrados_con_contexto_y_vacios_sin_el(conexion: Connection) -> None:
     with _como(conexion, "lucg", None, "coordinador", None):
         vinc = conexion.execute(text("select codigo from app.vinculaciones order by codigo")).scalars().all()
-        tipos = conexion.execute(text("select codigo from app.tipos_documento_repartidor order by codigo")).scalars().all()
+        tipos = (
+            conexion.execute(text("select codigo from app.tipos_documento_repartidor order by codigo"))
+            .scalars()
+            .all()
+        )
     assert vinc == ["MIXTO", "NOMINA", "POR_ENTREGA"]
     assert tipos == ["ARL", "CONTRATO", "LICENCIA", "PILA"]
     sp = conexion.begin_nested()
@@ -122,7 +147,9 @@ def test_catalogos_sembrados_con_contexto_y_vacios_sin_el(conexion: Connection) 
 
 
 def test_parametro_documentos_aviso_dias(conexion: Connection) -> None:
-    valor = conexion.execute(text("select valor from app.parametros where clave = 'documentos_aviso_dias'")).scalar_one()
+    valor = conexion.execute(
+        text("select valor from app.parametros where clave = 'documentos_aviso_dias'")
+    ).scalar_one()
     assert valor == 30
 
 

@@ -44,9 +44,9 @@ EXCEPCIONES_SIN_CUENTA: dict[str, str] = {
     "roles": "catálogo global de roles por ámbito (ADR-020); lectura para todos, escritura interna",
     "motivos_bloqueo": "catálogo interno de códigos estables (regla 8): solo el personal de LUCG lo ve",
     "controles_calidad": "catálogo interno de los controles de calidad de IMILE: solo el personal de LUCG",
-    "vinculaciones": "catálogo global de códigos estables (regla 8, ADR-010); lectura para todos, escritura interna",
-    "tipos_documento_repartidor": "catálogo global de códigos estables (regla 8, ADR-010); lectura para todos, escritura interna",
-    "textos_legales": "catálogo global de textos legales publicados (ADR-022); lectura para todos, escritura interna",
+    "vinculaciones": "catálogo global de códigos estables (regla 8): lectura para todos, escritura interna",
+    "tipos_documento_repartidor": "catálogo global de códigos estables: lectura global, escritura interna",
+    "textos_legales": "catálogo global de textos legales (ADR-022): lectura para todos, escritura interna",
     "cuentas": "es la propia cuenta: se filtra por `id = app.org_id()`, no por `cuenta_id`",
     "parametros": "parámetros globales de la plataforma: solo el personal de LUCG",
     "repartidores": "personal de LUCG, no pertenece a ninguna cuenta aliada (ADR-012): solo interno",
@@ -74,7 +74,7 @@ ESCRITURA_EXTERNA_PERMITIDA: dict[str, str] = {
     "usuarios": "el administrador de la cuenta invita y edita a su operador/consulta (D-04, ADR-020)",
     "idempotencia": "toda escritura de la cuenta lleva Idempotency-Key y la guarda con su cuenta (regla 4)",
     "auditoria": "el administrador de la cuenta registra su auditoría; no la lee (ADR-020 5b)",
-    "aceptaciones_legales": "cualquier usuario de la cuenta registra su propia aceptación; inmutable (ADR-022)",
+    "aceptaciones_legales": "cualquier usuario de la cuenta registra su aceptación; inmutable (ADR-022)",
 }
 
 #: Tablas con `cuenta_id` que los contextos de cuenta escriben pero no leen.

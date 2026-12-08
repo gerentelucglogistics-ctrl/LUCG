@@ -234,8 +234,8 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     # Un texto legal sintético (el catálogo real está vacío hasta que un abogado publique) y una aceptación.
     s.execute(
         text(
-            "insert into app.textos_legales (codigo, version, hash_texto) values ('TEXTO_RLS', 'v0', repeat('0', 64))"
-            " on conflict do nothing"
+            "insert into app.textos_legales (codigo, version, hash_texto)"
+            " values ('TEXTO_RLS', 'v0', repeat('0', 64)) on conflict do nothing"
         )
     )
     s.execute(
