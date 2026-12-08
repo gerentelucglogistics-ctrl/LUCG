@@ -110,6 +110,20 @@ Nota: valores iniciales adoptados; los confirma bodega «por confirmar: bodega»
 | DIRECCION_EN_VERIFICACION | Dirección en verificación |
 | OTRO | Otro motivo |
 
+### roles
+
+Roles de usuario con su ámbito (ADR-020). Un usuario interno (`lucg`) solo recibe roles de ámbito `lucg`; uno de cuenta solo roles de ámbito `cuenta`. Los códigos son estables (los valida un trigger en `app.usuarios`); un rol nuevo es una migración nueva.
+
+| código | nombre | ámbito |
+|---|---|---|
+| superadministrador | Superadministrador | lucg |
+| coordinador | Coordinador | lucg |
+| bodega | Bodega | lucg |
+| repartidor | Repartidor | lucg |
+| administrador | Administrador de cuenta | cuenta |
+| operador | Operador | cuenta |
+| consulta | Consulta | cuenta |
+
 ## Repartidores, equivalencias y tarifas
 
 Sin nombres ni montos (D-22): los nombres reales y las tarifas viven en la carpeta privada de LUCG y se cargan en 1.4 y 1.5 desde la consola.
