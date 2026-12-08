@@ -226,9 +226,9 @@ def test_invitar_correo_no_enviado_502_y_no_queda_fila(
 def test_reintento_tras_correo_no_enviado_con_clave_nueva_reenvia(
     llamar: Llamar, sesion_lucg: Session, usuario_auth: AuthUsuario, gotrue_falso: GoTrueFalso
 ) -> None:
-    """Reinvitar: `/recover` falla DESPUÉS del commit (502). La consola rota la clave (DialogoInvitar): el reintento
-    con clave nueva vuelve a mandar el correo, sin 409 ni fila duplicada. Con la misma clave se repetiría la
-    respuesta guardada sin reenviar; por eso la consola la rota."""
+    """Reinvitar: `/recover` falla DESPUÉS del commit (502). La consola rota la clave (DialogoInvitar):
+    el reintento con clave nueva vuelve a mandar el correo, sin 409 ni fila duplicada. Con la misma clave
+    se repetiría la respuesta guardada sin reenviar; por eso la consola la rota."""
     usuario, correo = usuario_auth()
     crear_usuario(sesion_lucg, ["bodega"], usuario_id=usuario)
     cuerpo = {"nombre": "Reintento", "correo": correo, "roles": ["bodega"]}
@@ -255,8 +255,8 @@ def test_reintento_tras_correo_no_enviado_con_clave_nueva_reenvia(
 def test_reintento_tras_invitacion_fallida_con_clave_nueva_invita(
     llamar: Llamar, sesion_lucg: Session, gotrue_falso: GoTrueFalso
 ) -> None:
-    """Primera invitación: `/invite` falla antes del commit, nada queda (ni fila ni clave guardada) y el reintento
-    con clave nueva invita de verdad; también con la misma clave, porque no se guardó respuesta."""
+    """Primera invitación: `/invite` falla antes del commit, nada queda (ni fila ni clave guardada) y el
+    reintento con clave nueva invita de verdad."""
     cuenta = crear_cuenta(sesion_lucg)
     cuerpo = {"nombre": "Primer Admin", "correo": correo_nuevo(), "roles": ["administrador"]}
     gotrue_falso.forzar = "servidor"

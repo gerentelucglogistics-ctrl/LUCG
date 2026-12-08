@@ -34,7 +34,7 @@ PQR_RECURSO_PLAZO_HABILES = (1, 60)
 _ESTADOS = frozenset(e.value for e in EstadoOperativo)
 
 # Hasta 15 dígitos significativos: las reglas viajan como número JSON y sus lectores (`json.loads`, luego
-# `vencimientos._monto` vía `str`) pasan por float; con 15 dígitos o menos ese viaje devuelve el mismo decimal.
+# `vencimientos._monto` vía `str`) pasan por float; con 15 dígitos o menos el viaje devuelve el mismo decimal.
 _Dinero = Annotated[Decimal, Field(ge=0, max_digits=15)]
 
 

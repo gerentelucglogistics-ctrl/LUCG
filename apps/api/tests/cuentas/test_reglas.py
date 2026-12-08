@@ -51,7 +51,7 @@ def test_invalidos(malo: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("monto", ["0.01", "4500", "1234.56", "12345678901.2345", "999999999999999"])
 def test_montos_exactos_ida_y_vuelta(monto: str) -> None:
-    """Lo que se guarda en jsonb (`_reglas_json`) y lee `vencimientos` es el mismo decimal (sin error de float)."""
+    """Lo que se guarda en jsonb (`_reglas_json`) y lee `vencimientos` es el mismo decimal."""
     from decimal import Decimal
 
     from app.modules.cuentas.contratos import _reglas_json
