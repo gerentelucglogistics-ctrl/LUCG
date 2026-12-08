@@ -52,6 +52,7 @@ describe("Ficha de cuenta", () => {
     renderFicha();
     expect(await screen.findByRole("heading", { name: "IMILE" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Datos" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Contratos" })).toBeInTheDocument();
     expect(screen.getByLabelText("Nombre")).toHaveValue("IMILE");
     expect(screen.getByLabelText("NIT")).toHaveValue("900111222");
     expect(screen.getByLabelText("Correo de contacto")).toHaveValue("ana@imile.test");
