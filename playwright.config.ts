@@ -71,7 +71,7 @@ export default defineConfig({
     {
       name: "dev",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
@@ -104,7 +104,7 @@ export default defineConfig({
     {
       name: "compuerta-dev",
       dependencies: ["setup"],
-      testMatch: /compuerta-dev/,
+      testMatch: /compuerta-dev\.spec/,
       timeout: 30 * 60_000,
       outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev"),
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
