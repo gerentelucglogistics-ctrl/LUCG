@@ -164,3 +164,82 @@ def crear_cuenta_imile(s: Session, nombre: str = "IMILE prueba") -> uuid.UUID:
     cuenta = crear_cuenta(s, f"{nombre} {uuid.uuid4().hex[:8]}")
     crear_contrato(s, cuenta, PLAZO_IMILE)
     return cuenta
+
+
+def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.UUID]:
+    """Deja al menos una fila de la cuenta en cada tabla de `app` que tiene `cuenta_id` (prueba D-19).
+
+    La cuenta ya existe con su contrato (`crear_cuenta_imile`). Envíos, bultos, referencias, eventos,
+    importaciones, hallazgos y cálculos de calidad salen de importar las fixtures IMILE anonimizadas; los
+    eventos de cargo, de `registrar_evento` dentro de `generar_cargos_cuenta` (regla 3: nunca se insertan
+    eventos a mano). Lo demás (auditoría, idempotencia, reporte de cierre, prueba de campo, usuarios) se
+    inserta directo. Requiere `storage_compartido` o `storage_falso` activo y corre como `postgres` (sin
+    RLS). No confirma. Devuelve el id del usuario de cada rol externo de la cuenta.
+    """
+    # Importes diferidos: este módulo no importa `app` al cargarse (tests/conftest.py fija el entorno antes).
+    from datetime import UTC, datetime
+
+    from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
+    from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, importar_todas, recalcular_todo
+    from tests.liquidacion.conftest import T1, confirmar_da, crear_repartidor, crear_tarifa, marcar_cerrado
+
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    importar_todas(s, cuenta_id, *ARCHIVOS_FIXTURES)
+    recalcular_todo(s, cuenta_id)  # hallazgos_calidad y calculos_calidad
+
+    repartidor = crear_repartidor(s, f"Repartidor RLS {uuid.uuid4().hex[:8]}")
+    crear_tarifa(s, repartidor, T1, date(2026, 10, 1))
+    confirmar_da(s, cuenta_id, "repartidor 01", repartidor)  # equivalencias_repartidor
+    generar_cargos_cuenta(s, cuenta_id)  # cargos (+ eventos CARGO_GENERADO)
+
+    usuarios = {
+        rol: crear_usuario(s, [rol], org_tipo="cuenta", cuenta_id=cuenta_id)
+        for rol in ("administrador", "operador", "consulta")
+    }
+
+    periodo = "2026-09"
+    cerrado = s.execute(
+        text("select 1 from app.periodos_liquidacion where periodo = :p and estado = 'CERRADO'"),
+        {"p": periodo},
+    ).first()
+    if cerrado is None:  # el periodo es global: la segunda cuenta sembrada lo reutiliza
+        marcar_cerrado(s, periodo)
+    ahora = datetime.now(UTC)
+    s.execute(
+        text(
+            "insert into app.reportes_cierre_imile (cuenta_id, periodo, corte, reporte, huella, cerrado_por,"
+            " cerrado_en) values (:c, :p, :t, cast('{}' as jsonb), :h, :u, :t)"
+        ),
+        {"c": cuenta_id, "p": periodo, "t": ahora, "h": "0" * 64, "u": usuarios["administrador"]},
+    )
+    s.execute(
+        text(
+            "insert into app.auditoria (actor_id, accion, objeto, objeto_id, motivo, cuenta_id)"
+            " values (:u, 'PRUEBA_RLS', 'cuenta', :c, 'semilla de la prueba de RLS', :c)"
+        ),
+        {"u": usuarios["administrador"], "c": cuenta_id},
+    )
+    s.execute(
+        text(
+            "insert into app.idempotencia (clave, hash_cuerpo, respuesta, expira_en, cuenta_id)"
+            " values (:k, :h, cast('{}' as jsonb), now() + interval '1 day', :c)"
+        ),
+        {"k": f"rls-{uuid.uuid4()}", "h": "0" * 64, "c": cuenta_id},
+    )
+    evento_campo = uuid.uuid4()
+    s.execute(
+        text(
+            "insert into app.prueba_campo_eventos (id, cuenta_id, lote_id, tipo, envio_ref, hora_dispositivo,"
+            " usuario_id, dispositivo_id) values (:id, :c, :l, 'PASO_PRUEBA', 'ENV-RLS', now(), :u,"
+            " 'disp-rls')"
+        ),
+        {"id": evento_campo, "c": cuenta_id, "l": uuid.uuid4(), "u": usuarios["operador"]},
+    )
+    s.execute(
+        text("insert into app.prueba_campo_fotos (id, evento_id, cuenta_id, ruta) values (:id, :e, :c, :r)"),
+        {"id": uuid.uuid4(), "e": evento_campo, "c": cuenta_id, "r": f"prueba/{uuid.uuid4()}.jpg"},
+    )
+    # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
+    # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
+    s.commit()
+    return usuarios
