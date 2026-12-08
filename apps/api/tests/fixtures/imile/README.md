@@ -25,6 +25,7 @@ Excel reales de IMILE entregados por LUCG en la fase 0.2. Los originales viven e
 | Archivo | Filas | Notas |
 |---------|-------|-------|
 | `llegada.xlsx` | 219 | Un día completo de llegada |
+| `llegada_e2e_cuenta_b.xlsx` | 1 | Sintética (plan 2.1-17): una fila de `llegada.xlsx` con guía `E2E-GUIA-B-0001`; `scripts/sembrar-cuentas-e2e.sh` la sube a la cuenta «E2E Cuenta B» en dev |
 | `entregas_dia.xlsx` | 13 | Un día completo; todas las guías cruzan con la llegada |
 | `entregas_mes.xlsx` | 503 | 500 filas de 2 días del mes (`--dias` y `--max-filas 500`) más 3 sintéticas; ninguna guía cruza con la llegada (casos `sin_llegada_registrada`) |
 

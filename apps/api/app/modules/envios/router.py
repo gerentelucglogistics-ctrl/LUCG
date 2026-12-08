@@ -8,15 +8,18 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.auth import Principal, principal_actual
+from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.modules.envios.consulta import obtener_envio
 from app.modules.envios.errores import ReferenciaNoEncontrada
 from app.modules.envios.esquemas import EnvioOut, ResolucionOut
 from app.modules.envios.resolver import resolver_referencia
 
-# principal_actual exige el token (401); SesionDep fija con él el contexto de RLS.
-router = APIRouter(prefix="/envios", tags=["envios"], dependencies=[Depends(principal_actual)])
+# Una sola instancia: FastAPI la resuelve una vez por petición. Exige el token (401) y el permiso (403);
+# SesionDep fija con el principal el contexto de RLS, que decide qué ve cada uno.
+_puede_ver = requiere_permiso("envios.ver")
+
+router = APIRouter(prefix="/envios", tags=["envios"], dependencies=[Depends(_puede_ver)])
 
 
 # Declarada ANTES de /{envio_id}: si no, «resolver» se tomaría como un id (Pitfall 8).
@@ -35,9 +38,7 @@ def resolver(
 
 
 @router.get("/{envio_id}", response_model=EnvioOut)
-def detalle(
-    envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(principal_actual)]
-) -> EnvioOut:
+def detalle(envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(_puede_ver)]) -> EnvioOut:
     """Envío con bultos, referencias y eventos en orden (hora_servidor, id); 404 si no es visible.
 
     Un usuario de cuenta recibe la vista reducida: sin ids internos de actor, dispositivo, ubicación ni

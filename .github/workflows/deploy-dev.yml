@@ -121,22 +121,42 @@ jobs:
           exit "$fallo"
 
   sembrar-e2e:
-    needs: migraciones
-    # Compuerta explícita: ver arriba (ADR-017).
-    if: ${{ !cancelled() && needs.migraciones.result == 'success' }}
+    # Después de la API: las cuentas se crean y se les importa la llegada sintética por la API desplegada (D-20).
+    needs: [migraciones, desplegar-api]
+    # Compuerta explícita sobre ambos: ver arriba (ADR-017).
+    if: ${{ !cancelled() && needs.migraciones.result == 'success' && needs.desplegar-api.result == 'success' }}
     runs-on: ubuntu-latest
     environment: dev
     env:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+      API_URL: ${{ vars.API_URL_DEV }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       E2E_USER_ADMIN: ${{ secrets.E2E_USER_ADMIN }}
       E2E_PASS_ADMIN: ${{ secrets.E2E_PASS_ADMIN }}
       E2E_USER_REPARTIDOR: ${{ secrets.E2E_USER_REPARTIDOR }}
       E2E_PASS_REPARTIDOR: ${{ secrets.E2E_PASS_REPARTIDOR }}
+      E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}
+      E2E_PASS_CUENTA_A: ${{ secrets.E2E_PASS_CUENTA_A }}
+      E2E_USER_CUENTA_B: ${{ secrets.E2E_USER_CUENTA_B }}
+      E2E_PASS_CUENTA_B: ${{ secrets.E2E_PASS_CUENTA_B }}
     steps:
       - uses: actions/checkout@v7
       - run: ./scripts/sembrar-usuario-e2e.sh dev
       - run: ./scripts/sembrar-usuario-repartidor.sh dev
+      # Usuarios externos e2e de dos cuentas (D-20). Sin los secretos (primer ciclo) se saltan con aviso.
+      - name: Aviso sin secretos de cuentas e2e
+        if: ${{ env.E2E_USER_CUENTA_A == '' || env.E2E_USER_CUENTA_B == '' }}
+        run: echo "Faltan los secretos E2E_USER_CUENTA_A o E2E_USER_CUENTA_B, se omite la siembra de cuentas y usuarios externos."
+      - name: Cuentas e2e A y B (por la API)
+        if: ${{ env.E2E_USER_CUENTA_A != '' && env.E2E_USER_CUENTA_B != '' }}
+        run: ./scripts/sembrar-cuentas-e2e.sh dev "$GITHUB_ENV"
+      - name: Administrador de la cuenta A
+        if: ${{ env.E2E_USER_CUENTA_A != '' && env.E2E_USER_CUENTA_B != '' }}
+        run: ./scripts/sembrar-usuario-e2e.sh dev administrador E2E_USER_CUENTA_A E2E_PASS_CUENTA_A E2E_CUENTA_A_ID
+      - name: Consulta de la cuenta B
+        if: ${{ env.E2E_USER_CUENTA_A != '' && env.E2E_USER_CUENTA_B != '' }}
+        run: ./scripts/sembrar-usuario-e2e.sh dev consulta E2E_USER_CUENTA_B E2E_PASS_CUENTA_B E2E_CUENTA_B_ID
 
   e2e:
     # Compuerta explícita: ver arriba (ADR-017).

@@ -19,8 +19,38 @@ CONTEXTO_COORDINADOR = {"t": "lucg", "o": None, "r": ["coordinador"]}
 PLAZO_IMILE = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
 
 
-def fijar_contexto(s: Session, org_tipo: str, org_id: uuid.UUID | None, roles: list[str]) -> None:
-    s.execute(text("select app.set_contexto(:t, :o, :r)"), {"t": org_tipo, "o": org_id, "r": roles})
+def fijar_contexto(
+    s: Session,
+    org_tipo: str,
+    org_id: uuid.UUID | None,
+    roles: list[str],
+    usuario_id: uuid.UUID | None = None,
+) -> None:
+    s.execute(
+        text("select app.set_contexto(:t, :o, :r, :u)"),
+        {"t": org_tipo, "o": org_id, "r": roles, "u": usuario_id},
+    )
+
+
+def crear_usuario(
+    s: Session,
+    roles: list[str],
+    *,
+    org_tipo: str = "lucg",
+    cuenta_id: uuid.UUID | None = None,
+    estado: str = "ACTIVO",
+    usuario_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Fila de app.usuarios (la fuente de roles y estado desde D-01). No confirma."""
+    usuario = usuario_id or uuid.uuid4()
+    s.execute(
+        text(
+            "insert into app.usuarios (id, org_tipo, cuenta_id, nombre, roles, estado)"
+            " values (:i, :o, :c, 'Usuario de prueba', :r, :e)"
+        ),
+        {"i": usuario, "o": org_tipo, "c": cuenta_id, "r": roles, "e": estado},
+    )
+    return usuario
 
 
 @contextmanager
@@ -46,26 +76,41 @@ def crear_cuenta(s: Session, nombre: str | None = None, tipo: str = "ALIADO") ->
     return uuid.UUID(str(fila))
 
 
+def poner_estado_cuenta(s: Session, cuenta_id: uuid.UUID, estado: str) -> None:
+    """Cambia `app.cuentas.estado` (ACTIVA o INACTIVA, D-11 de 2.1) en la transacción de la prueba."""
+    s.execute(text("update app.cuentas set estado = :e where id = :c"), {"e": estado, "c": cuenta_id})
+
+
 def crear_contrato(
     s: Session,
     cuenta_id: uuid.UUID,
     reglas: Mapping[str, Any] | None = None,
     vigente_desde: date | None = None,
+    vigente_hasta: date | None = None,
 ) -> uuid.UUID:
     """Contrato vigente. `vigente_desde` queda 30 días en el pasado por defecto, para que la diferencia entre
     la fecha UTC y la de Bogotá a medianoche no lo deje fuera de vigencia. Con `reglas` None usa el default
-    de la columna."""
+    de la columna. Con `vigente_hasta` el contrato nace cerrado. Puede escribir historia pasada."""
     desde = vigente_desde or date.today() - timedelta(days=30)
-    params: dict[str, Any] = {"c": cuenta_id, "d": desde}
+    params: dict[str, Any] = {"c": cuenta_id, "d": desde, "h": vigente_hasta}
     if reglas is None:
-        sql = "insert into app.contratos (cuenta_id, vigente_desde) values (:c, :d) returning id"
+        sql = (
+            "insert into app.contratos (cuenta_id, vigente_desde, vigente_hasta) "
+            "values (:c, :d, :h) returning id"
+        )
     else:
         sql = (
-            "insert into app.contratos (cuenta_id, vigente_desde, reglas) "
-            "values (:c, :d, cast(:r as jsonb)) returning id"
+            "insert into app.contratos (cuenta_id, vigente_desde, vigente_hasta, reglas) "
+            "values (:c, :d, :h, cast(:r as jsonb)) returning id"
         )
         params["r"] = json.dumps(dict(reglas))
-    return uuid.UUID(str(s.execute(text(sql), params).scalar_one()))
+    # Historia pasada: `t_contratos_inmutables` rechaza un contrato retroactivo en una cuenta con contratos
+    # salvo con `app.contratos_historia` (solo pruebas, WR-03). Se apaga enseguida para no tapar lo que la
+    # prueba ejercita.
+    s.execute(text("select set_config('app.contratos_historia', 'on', true)"))
+    contrato = uuid.UUID(str(s.execute(text(sql), params).scalar_one()))
+    s.execute(text("select set_config('app.contratos_historia', 'off', true)"))
+    return contrato
 
 
 def _fusionar(base: Mapping[str, Any], cambios: Mapping[str, Any]) -> dict[str, Any]:
@@ -80,16 +125,49 @@ def _fusionar(base: Mapping[str, Any], cambios: Mapping[str, Any]) -> dict[str, 
     return salida
 
 
-def fusionar_reglas(s: Session, cuenta_id: uuid.UUID, cambios: Mapping[str, Any]) -> None:
-    """Solo en pruebas: fusiona `cambios` en `contratos.reglas` de la cuenta (recursivo). No confirma."""
-    contratos = s.execute(
-        text("select id, reglas from app.contratos where cuenta_id = :c"), {"c": cuenta_id}
-    ).all()
-    for contrato_id, reglas in contratos:
+def versionar_reglas(s: Session, cuenta_id: uuid.UUID, cambios: Mapping[str, Any]) -> uuid.UUID:
+    """Solo en pruebas: nueva versión del contrato de la cuenta con `cambios` fusionados (recursivo).
+
+    D-07: las reglas de un contrato vigente no se editan (trigger `t_contratos_inmutables`); un cambio es un
+    contrato nuevo. Cierra el contrato abierto en hoy Bogotá - 1 y crea otro desde hoy con las reglas
+    fusionadas y los mismos `formato_reporte`, `modalidad_legal` y `operador_responsable`.
+    """
+    fila = (
         s.execute(
-            text("update app.contratos set reglas = cast(:r as jsonb) where id = :id"),
-            {"r": json.dumps(_fusionar(reglas or {}, cambios)), "id": contrato_id},
+            text(
+                "select id, reglas, formato_reporte, modalidad_legal, operador_responsable,"
+                " (vigente_desde < (now() at time zone 'America/Bogota')::date) as ya_empezo,"
+                " (now() at time zone 'America/Bogota')::date as hoy"
+                " from app.contratos where cuenta_id = :c and vigente_hasta is null for update"
+            ),
+            {"c": cuenta_id},
         )
+        .mappings()
+        .one()
+    )
+    assert fila["ya_empezo"], "una versión por cuenta y día: crea la cuenta con sus reglas o usa otra cuenta"
+    hoy = fila["hoy"]
+    s.execute(
+        text("update app.contratos set vigente_hasta = :h where id = :i"),
+        {"h": hoy - timedelta(days=1), "i": fila["id"]},
+    )
+    operador = fila["operador_responsable"]
+    nuevo = s.execute(
+        text(
+            "insert into app.contratos (cuenta_id, vigente_desde, reglas, formato_reporte, modalidad_legal,"
+            " operador_responsable) values (:c, :d, cast(:r as jsonb), cast(:f as jsonb), :m,"
+            " cast(:o as jsonb)) returning id"
+        ),
+        {
+            "c": cuenta_id,
+            "d": hoy,
+            "r": json.dumps(_fusionar(fila["reglas"] or {}, cambios)),
+            "f": json.dumps(fila["formato_reporte"]),
+            "m": fila["modalidad_legal"],
+            "o": json.dumps(operador) if operador is not None else None,
+        },
+    ).scalar_one()
+    return uuid.UUID(str(nuevo))
 
 
 def crear_cuenta_imile(s: Session, nombre: str = "IMILE prueba") -> uuid.UUID:
@@ -97,3 +175,96 @@ def crear_cuenta_imile(s: Session, nombre: str = "IMILE prueba") -> uuid.UUID:
     cuenta = crear_cuenta(s, f"{nombre} {uuid.uuid4().hex[:8]}")
     crear_contrato(s, cuenta, PLAZO_IMILE)
     return cuenta
+
+
+def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.UUID]:
+    """Deja al menos una fila de la cuenta en cada tabla de `app` que tiene `cuenta_id` (prueba D-19).
+
+    La cuenta ya existe con su contrato (`crear_cuenta_imile`). Envíos, bultos, referencias, eventos,
+    importaciones, hallazgos y cálculos de calidad salen de importar las fixtures IMILE anonimizadas; los
+    eventos de cargo, de `registrar_evento` dentro de `generar_cargos_cuenta` (regla 3: nunca se insertan
+    eventos a mano). Lo demás (auditoría, idempotencia, reporte de cierre, prueba de campo, usuarios) se
+    inserta directo. Requiere `storage_compartido` o `storage_falso` activo y corre como `postgres` (sin
+    RLS). No confirma. Devuelve el id del usuario de cada rol externo de la cuenta.
+    """
+    # Importes diferidos: este módulo no importa `app` al cargarse (tests/conftest.py fija el entorno antes).
+    from datetime import UTC, datetime
+
+    from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
+    from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, importar_todas, recalcular_todo
+    from tests.liquidacion.conftest import T1, confirmar_da, crear_repartidor, crear_tarifa, marcar_cerrado
+
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    importar_todas(s, cuenta_id, *ARCHIVOS_FIXTURES)
+    recalcular_todo(s, cuenta_id)  # hallazgos_calidad y calculos_calidad
+
+    repartidor = crear_repartidor(s, f"Repartidor RLS {uuid.uuid4().hex[:8]}")
+    crear_tarifa(s, repartidor, T1, date(2026, 10, 1))
+    confirmar_da(s, cuenta_id, "repartidor 01", repartidor)  # equivalencias_repartidor
+    generar_cargos_cuenta(s, cuenta_id)  # cargos (+ eventos CARGO_GENERADO)
+
+    usuarios = {
+        rol: crear_usuario(s, [rol], org_tipo="cuenta", cuenta_id=cuenta_id)
+        for rol in ("administrador", "operador", "consulta")
+    }
+
+    periodo = "2026-09"
+    cerrado = s.execute(
+        text("select 1 from app.periodos_liquidacion where periodo = :p and estado = 'CERRADO'"),
+        {"p": periodo},
+    ).first()
+    if cerrado is None:  # el periodo es global: la segunda cuenta sembrada lo reutiliza
+        marcar_cerrado(s, periodo)
+    ahora = datetime.now(UTC)
+    s.execute(
+        text(
+            "insert into app.reportes_cierre_imile (cuenta_id, periodo, corte, reporte, huella, cerrado_por,"
+            " cerrado_en) values (:c, :p, :t, cast('{}' as jsonb), :h, :u, :t)"
+        ),
+        {"c": cuenta_id, "p": periodo, "t": ahora, "h": "0" * 64, "u": usuarios["administrador"]},
+    )
+    s.execute(
+        text(
+            "insert into app.auditoria (actor_id, accion, objeto, objeto_id, motivo, cuenta_id)"
+            " values (:u, 'PRUEBA_RLS', 'cuenta', :c, 'semilla de la prueba de RLS', :c)"
+        ),
+        {"u": usuarios["administrador"], "c": cuenta_id},
+    )
+    s.execute(
+        text(
+            "insert into app.idempotencia (clave, hash_cuerpo, respuesta, expira_en, cuenta_id)"
+            " values (:k, :h, cast('{}' as jsonb), now() + interval '1 day', :c)"
+        ),
+        {"k": f"rls-{uuid.uuid4()}", "h": "0" * 64, "c": cuenta_id},
+    )
+    # Un texto legal sintético (el catálogo real está vacío hasta que un abogado publique) y una aceptación.
+    s.execute(
+        text(
+            "insert into app.textos_legales (codigo, version, hash_texto)"
+            " values ('TEXTO_RLS', 'v0', repeat('0', 64)) on conflict do nothing"
+        )
+    )
+    s.execute(
+        text(
+            "insert into app.aceptaciones_legales (cuenta_id, usuario_id, texto_codigo, version, hash_texto)"
+            " values (:c, :u, 'TEXTO_RLS', 'v0', repeat('0', 64))"
+        ),
+        {"c": cuenta_id, "u": usuarios["operador"]},
+    )
+    evento_campo = uuid.uuid4()
+    s.execute(
+        text(
+            "insert into app.prueba_campo_eventos (id, cuenta_id, lote_id, tipo, envio_ref, hora_dispositivo,"
+            " usuario_id, dispositivo_id) values (:id, :c, :l, 'PASO_PRUEBA', 'ENV-RLS', now(), :u,"
+            " 'disp-rls')"
+        ),
+        {"id": evento_campo, "c": cuenta_id, "l": uuid.uuid4(), "u": usuarios["operador"]},
+    )
+    s.execute(
+        text("insert into app.prueba_campo_fotos (id, evento_id, cuenta_id, ruta) values (:id, :e, :c, :r)"),
+        {"id": uuid.uuid4(), "e": evento_campo, "c": cuenta_id, "r": f"prueba/{uuid.uuid4()}.jpg"},
+    )
+    # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
+    # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
+    s.commit()
+    return usuarios

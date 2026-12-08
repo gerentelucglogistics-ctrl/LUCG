@@ -5,8 +5,9 @@ import { cn } from "../../lib/utils";
 export const claseSuperposicion =
   "fixed inset-0 z-50 bg-navy-950/60 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 duration-150";
 
+// Altura tope y desplazamiento propio: en pantallas bajas (720 px) un formulario largo no deja el pie fuera de la vista.
 export const claseContenido =
-  "fixed top-1/2 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-tarjeta bg-white p-6 shadow-dialogo data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 duration-150 motion-reduce:animate-none";
+  "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[480px] overflow-y-auto -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-tarjeta bg-white p-6 shadow-dialogo data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 duration-150 motion-reduce:animate-none";
 
 export const claseTitulo = "font-display text-xl font-bold text-navy-900";
 

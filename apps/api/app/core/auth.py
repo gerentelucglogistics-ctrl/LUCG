@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -8,6 +9,8 @@ from fastapi import Depends, Header, HTTPException, status
 from jwt import PyJWKClient
 
 from app.core.config import get_settings
+from app.core.permisos import PERMISOS, ambito_requerido, permisos_de
+from app.core.usuario_sesion import FilaUsuario
 
 
 @dataclass(frozen=True)
@@ -39,27 +42,73 @@ def _decodificar(token: str) -> dict[str, Any]:
     )
 
 
-def principal_actual(authorization: Annotated[str | None, Header()] = None) -> Principal:
+def claims_token(authorization: Annotated[str | None, Header()] = None) -> dict[str, Any]:
+    """Valida el Bearer y devuelve los claims. El JWT solo identifica (`sub`); no autoriza."""
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Falta el token")
     try:
-        claims = _decodificar(authorization.split(" ", 1)[1])
+        return _decodificar(authorization.split(" ", 1)[1])
     except jwt.PyJWTError as e:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token inválido") from e
-    meta = claims.get("app_metadata", {}) or {}
+
+
+def cargador_usuarios() -> Callable[[uuid.UUID], FilaUsuario | None]:
+    """Dependencia que entrega el cargador de la fila de sesión (las pruebas la reemplazan)."""
+    from app.core.usuario_sesion import cargar_usuario  # diferido: db.py importa este módulo
+
+    return cargar_usuario
+
+
+def principal_actual(
+    claims: Annotated[dict[str, Any], Depends(claims_token)],
+    cargar: Annotated[Callable[[uuid.UUID], FilaUsuario | None], Depends(cargador_usuarios)],
+) -> Principal:
+    """Principal desde `app.usuarios` (D-01, ADR-020): roles, organización y estado salen de la fila.
+
+    Ignora los metadatos del JWT (T-2.1-09); la fila se lee en cada petición (T-2.1-10); la cuenta INACTIVA
+    deja sin acceso a sus usuarios (T-2.1-11); un `sub` que no es uuid es un token inválido (T-2.1-12).
+    """
+    try:
+        sub = uuid.UUID(str(claims.get("sub")))
+    except ValueError as e:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token inválido") from e
+    fila = cargar(sub)
+    if fila is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario sin acceso")
+    if fila.estado != "ACTIVO" or (fila.org_tipo == "cuenta" and fila.estado_cuenta != "ACTIVA"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Usuario inactivo")
     return Principal(
-        user_id=claims["sub"],
-        org_tipo=meta.get("org_tipo", "cuenta"),
-        org_id=meta.get("org_id"),
-        roles=list(meta.get("roles", [])),
-        dispositivo_id=meta.get("dispositivo_id"),
+        user_id=str(sub),
+        org_tipo=fila.org_tipo,
+        org_id=str(fila.cuenta_id) if fila.cuenta_id else None,
+        roles=list(fila.roles),
+        dispositivo_id=claims.get("dispositivo_id"),  # informativo: no autoriza
     )
 
 
-def requiere_rol(*roles: str) -> Callable[..., Principal]:
-    def dep(p: Annotated[Principal, Depends(principal_actual)]) -> Principal:
-        if p.org_tipo == "lucg" and ("superadministrador" in p.roles or any(r in p.roles for r in roles)):
-            return p
+class PermisoRequerido:
+    """Dependencia de ruta: concede si algún permiso pedido está en la unión de los de los roles (D-03).
+
+    `permisos` queda expuesto para que las pruebas genéricas de rutas lean qué declara cada una. Sin atajo
+    de superadministrador: sus permisos están en la matriz. El ámbito sale de los roles del permiso (D-02).
+    """
+
+    def __init__(self, permisos: tuple[str, ...]) -> None:
+        if not permisos:
+            raise ValueError("requiere_permiso necesita al menos un permiso")
+        for permiso in permisos:
+            if permiso not in PERMISOS:
+                raise KeyError(f"Permiso inexistente: {permiso}")
+        self.permisos: frozenset[str] = frozenset(permisos)
+
+    def __call__(self, p: Annotated[Principal, Depends(principal_actual)]) -> Principal:
+        concedidos = permisos_de(p.roles)
+        for permiso in self.permisos:
+            ambito = ambito_requerido(permiso)
+            if permiso in concedidos and ambito in (None, p.org_tipo):
+                return p
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Sin permiso")
 
-    return dep
+
+def requiere_permiso(*permisos: str) -> PermisoRequerido:
+    return PermisoRequerido(permisos)

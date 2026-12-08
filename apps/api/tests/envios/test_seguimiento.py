@@ -28,7 +28,7 @@ from tests.conectores.imile.conftest import (
     importar_fixture,
     importar_todas,
 )
-from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, fusionar_reglas
+from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, versionar_reglas
 
 AHORA = datetime(2026, 11, 5, 12, 0, tzinfo=BOGOTA)
 LIMITE = datetime(2026, 11, 3, 23, 59, tzinfo=BOGOTA)
@@ -192,9 +192,11 @@ PLAZO = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
 def _cuenta_con(s: Session, cuenta: uuid.UUID, **reglas: object) -> uuid.UUID:
     """`cuenta_dos` (llegada + entregas del día) con reglas sintéticas (D-09: valores de prueba).
 
-    El contrato ya trae `PLAZO`; el cambio vive en el savepoint de la prueba.
+    El contrato ya trae `PLAZO`; el cambio es una versión nueva desde hoy (D-07) y vive en el savepoint de
+    la prueba. Solo sirve para lecturas de HOY (sin `en=`): una lectura en fecha pasada necesita el contrato
+    desde el insert.
     """
-    fusionar_reglas(s, cuenta, reglas)
+    versionar_reglas(s, cuenta, reglas)
     return cuenta
 
 
@@ -329,10 +331,12 @@ def test_multa_reglas_invalidas(sesion_lucg: Session, reglas: dict[str, object])
 
 def test_multa_reglas_no_objeto(sesion_lucg: Session) -> None:
     cuenta = crear_cuenta(sesion_lucg)
-    contrato = crear_contrato(sesion_lucg, cuenta, PLAZO)
     sesion_lucg.execute(
-        text("update app.contratos set reglas = cast(:r as jsonb) where id = :id"),
-        {"r": "[1]", "id": contrato},
+        text(
+            "insert into app.contratos (cuenta_id, vigente_desde, reglas)"
+            " values (:c, current_date - 30, cast(:r as jsonb))"
+        ),
+        {"c": cuenta, "r": "[1]"},
     )
     with pytest.raises(ReglasContratoInvalidas):
         seguimiento.resumen(sesion_lucg, cuenta, ahora=AHORA)
@@ -387,8 +391,7 @@ def test_contrato_en_fecha_elige_el_vigente_ese_dia(sesion_lucg: Session) -> Non
 
     s = sesion_lucg
     cuenta = crear_cuenta(s)
-    nov = crear_contrato(s, cuenta, PLAZO, vigente_desde=date(2026, 11, 1))
-    s.execute(text("update app.contratos set vigente_hasta = '2026-11-30' where id = :i"), {"i": nov})
+    nov = crear_contrato(s, cuenta, PLAZO, vigente_desde=date(2026, 11, 1), vigente_hasta=date(2026, 11, 30))
     crear_contrato(s, cuenta, {**PLAZO, "multa": MULTA_DIA}, vigente_desde=date(2026, 12, 1))
 
     assert servicio.reglas_vigentes(s, cuenta, en=date(2026, 11, 30)).get("multa") is None
@@ -400,9 +403,14 @@ def test_contrato_en_fecha_elige_el_vigente_ese_dia(sesion_lucg: Session) -> Non
     assert servicio.reglas_vigentes(s, cuenta) == servicio.reglas_vigentes(s, cuenta, en=hoy)
 
 
-def test_al_corte_contrato_en_fecha_del_corte(sesion_lucg: Session, cuenta_dos: uuid.UUID) -> None:
+def test_al_corte_contrato_en_fecha_del_corte(
+    sesion_lucg: Session, storage_compartido: dict[str, bytes]
+) -> None:
     s = sesion_lucg
-    _cuenta_con(s, cuenta_dos, multa=MULTA_DIA)
+    # Lectura en fecha pasada: la cuenta nace con su contrato (desde 2026-11-01, con multa).
+    cuenta_dos = crear_cuenta(s)
+    crear_contrato(s, cuenta_dos, {**PLAZO, "multa": MULTA_DIA}, vigente_desde=date(2026, 11, 1))
+    importar_todas(s, cuenta_dos, *ARCHIVOS[:2])
     nov = seguimiento.al_corte(s, cuenta_dos, corte=CORTE_NOV, periodo_desde=DESDE_NOV)
     assert not nov.config.por_confirmar  # el contrato de la cuenta está vigente el 30/11
     # El 31/10 la cuenta aún no tenía contrato: la multa queda por confirmar aunque hoy esté cargada.

@@ -20,13 +20,13 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 - [x] 1.3 Pendientes, antigüedad, vencimientos, multa estimada, controles de calidad
 - [x] 1.4 Equivalencias de repartidor, cargos y liquidación por paquete entregado
 - [x] 1.4.1 CI rápido para PR de documentación (INSERTADA)
-- [ ] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
+- [x] 1.5 Consola: carga de archivos, tablero IMILE, reporte de cierre de mes
 
 Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
 
 ## H2 Núcleo operativo (sem 7–10) — R01–R03, R30–R33
 
-- [ ] 2.1 Cuentas, contratos y reglas; usuarios y roles; RLS completa
+- [x] 2.1 Cuentas, contratos y reglas; usuarios y roles; RLS completa (cerrada en dev el 2026-12-08; evidencia en `.planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md`)
 - [ ] 2.2 Máquina de estados completa y custodia; pruebas de toda transición
 - [ ] 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
 - [ ] 2.4 Captura rápida, etiqueta LUCG e impresión
@@ -402,7 +402,7 @@ Plans:
   4. El workflow de usuarios (y cuenta IMILE) de prod existe, es idempotente y queda probado en dev; la guía de arranque en prod queda en `docs/runbooks/arranque-prod.md` con los pasos humanos (SMTP, redirecciones) explícitos.
   5. Playwright e2e, capturas de escritorio y móvil y Lighthouse de la consola en dev quedan en `verificacion.md`; R26 pasa a Complete.
 
-**Plans**: 16/16 plans executed en 11 olas (cerrada en dev el 2026-12-07; evidencia en `.planning/phases/01.5-consola/verificacion.md`; gsd-verifier lo corre la sesión principal)
+**Plans**: 16/16 plans complete en 11 olas (cerrada en dev el 2026-12-07; evidencia en `.planning/phases/01.5-consola/verificacion.md`; gsd-verifier lo corre la sesión principal)
 
 Plans:
 **Wave 1**
@@ -457,14 +457,44 @@ Plans:
 ### Phase 2.1: Cuentas, contratos y reglas; usuarios y roles; RLS completa
 
 **Hito**: H2 Núcleo operativo
-**Goal**: Cuentas, contratos y reglas; usuarios y roles; RLS completa
+**Goal**: LUCG administra desde la consola las cuentas (cuatro tipos), sus contratos versionados por vigencia con reglas validadas y sus usuarios con roles por permisos; cada usuario externo solo ve su cuenta (RLS completa probada)
 **Depends on**: Phase 1.5
-**Requirements**: TBD (hito H2: R01–R03, R30–R33)
+**Requirements**: R01, R02, R03 (R30 es de 2.3 y 2.4, R31 de 2.3 y R32 de 2.5; R33, viaje troncal, sin fase aún: se decide en discuss de 2.3)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 2.1. Compuerta del hito H2: una recepción real con diferencias documentada en acta.
+  1. Roles, organización y estado salen de `app.usuarios` en cada petición; una baja se nota en la siguiente petición (D-01, D-15).
+  2. Contratos sin traslape ni huecos, inmutables una vez vigentes; la `fecha_limite` usa el contrato de la fecha de llegada (D-07, D-08, D-09).
+  3. Toda tabla de `app` tiene RLS y políticas (excepciones justificadas en la prueba), toda tabla futura queda obligada por `test_rls_completa.py`, y la matriz de dos cuentas pasa en CI y en dev (D-19, D-20).
+  4. Compuerta D-22 en dev: cuenta DIRECTO con contrato, contrato futuro de IMILE, invitación de un coordinador y de un administrador de cuenta, y baja con rechazo en la siguiente petición; matriz RLS en verde; evidencia con Playwright y API en `verificacion.md`.
+  5. R01, R02 y R03 pasan a Complete con referencia a `verificacion.md`.
 
-**Plans**: TBD
+**Plans**: 23/23 plans complete en 15 olas (cerrada en dev el 2026-12-08; evidencia en `.planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md`; ciclo 2, promoción y gsd-verifier los corre la sesión principal)
+
+Plans:
+
+- [x] 02.1-01-PLAN.md — migración 0011: catálogo de roles, sesión desde app.usuarios, RLS de catálogos (W1)
+- [x] 02.1-23-PLAN.md — esquema estricto de reglas (ReglasContrato) y ADR-021 (W1)
+- [x] 02.1-02-PLAN.md — principal_actual desde app.usuarios y fixtures de prueba ligadas a filas (W2)
+- [x] 02.1-03-PLAN.md — matriz de permisos y requiere_permiso en los 10 routers (W3)
+- [x] 02.1-05-PLAN.md — migración 0012 de contratos y pruebas con contratos versionados (W3)
+- [x] 02.1-04-PLAN.md — prueba de RLS completa: estructural y matriz de dos cuentas (W4)
+- [x] 02.1-06-PLAN.md — API de contratos versionados y auditoría en core (W4)
+- [x] 02.1-08-PLAN.md — fecha_limite con el contrato de llegada; cuenta inactiva no importa (W4)
+- [x] 02.1-07-PLAN.md — API de cuentas: alta, edición, desactivación y cláusula (W5)
+- [x] 02.1-11-PLAN.md — migración 0013: repartidores, textos y aceptaciones legales; tipos de la base (W5)
+- [x] 02.1-09-PLAN.md — API de usuarios: invitar, roles, baja y reactivación (W6)
+- [x] 02.1-12-PLAN.md — vinculación y documentos del repartidor (W6)
+- [x] 02.1-10-PLAN.md — administrador de cuenta gestiona su cuenta (W7)
+- [x] 02.1-13-PLAN.md — consola: cliente, hooks y navegación por permisos (W8)
+- [x] 02.1-17-PLAN.md — usuarios e2e de dos cuentas y rls-externos en dev (W8)
+- [x] 02.1-22-PLAN.md — consola: Cuentas y ficha de cuenta (W9)
+- [x] 02.1-16-PLAN.md — consola: repartidores con vinculación y documentos (W9)
+- [x] 02.1-14-PLAN.md — consola: contratos de la cuenta (W10)
+- [x] 02.1-15-PLAN.md — consola: usuarios internos y de cuenta (W11)
+- [x] 02.1-18-PLAN.md — compuerta D-22 escrita y verificación local completa (W12)
+- [x] 02.1-19-PLAN.md — comprobaciones en dev y ciclo 1 con migraciones 0011-0013 (W13)
+- [x] 02.1-20-PLAN.md — compuerta D-22 en dev (W14, con checkpoint)
+- [x] 02.1-21-PLAN.md — verificación, requisitos, ciclo 2 y promoción (W15)
 
 ### Phase 2.2: Máquina de estados completa y custodia; pruebas de toda transición
 

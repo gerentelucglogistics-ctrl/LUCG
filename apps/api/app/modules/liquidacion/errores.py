@@ -132,3 +132,33 @@ class TarifaVigenciaInvalida(ErrorDominio):
         super().__init__(
             "TARIFA_VIGENCIA_INVALIDA", "La tarifa no puede terminar antes de empezar", status=422
         )
+
+
+class VinculacionNoValida(ErrorDominio):
+    """La vinculación no está en el catálogo activo. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("VINCULACION_NO_VALIDA", "La vinculación no es válida", status=422)
+
+
+class DocumentoTipoNoValido(ErrorDominio):
+    """El tipo de documento no está en el catálogo activo. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("DOCUMENTO_TIPO_NO_VALIDO", "El tipo de documento no es válido", status=422)
+
+
+class DocumentoRepetido(ErrorDominio):
+    """Hay más de un documento del mismo tipo. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("DOCUMENTO_REPETIDO", "Solo puede haber un documento por tipo", status=422)
+
+
+class VencimientoRequerido(ErrorDominio):
+    """El tipo de documento vence y falta la fecha. 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "VENCIMIENTO_REQUERIDO", "Este tipo de documento exige fecha de vencimiento", status=422
+        )

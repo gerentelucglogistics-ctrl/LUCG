@@ -37,8 +37,10 @@ def admin() -> Iterator[Engine]:
 
 
 @pytest.fixture
-def cabeceras(emitir_token: Callable[..., str]) -> dict[str, str]:
-    token = emitir_token(app_metadata={"org_tipo": "lucg", "roles": ["repartidor"]})
+def cabeceras(
+    emitir_token: Callable[..., str], usuario_confirmado: Callable[..., uuid.UUID]
+) -> dict[str, str]:
+    token = emitir_token(sub=str(usuario_confirmado(["repartidor"])))
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -253,12 +255,15 @@ def test_info_objeto_error_de_storage_503(
 
 
 def test_foto_de_evento_ajeno_se_rechaza(
-    client: TestClient, evento: str, clave_servicio: str, emitir_token: Callable[..., str], admin: Engine
+    client: TestClient,
+    evento: str,
+    clave_servicio: str,
+    emitir_token: Callable[..., str],
+    usuario_confirmado: Callable[..., uuid.UUID],
+    admin: Engine,
 ) -> None:
     """Otro repartidor no puede pedir URL para fotos de un evento que no registró."""
-    otro = {
-        "Authorization": "Bearer " + emitir_token(app_metadata={"org_tipo": "lucg", "roles": ["repartidor"]}),
-    }
+    otro = {"Authorization": "Bearer " + emitir_token(sub=str(usuario_confirmado(["repartidor"])))}
     foto_id = str(uuid.uuid4())
     r = _pedir(client, otro, [{"id": foto_id, "evento_id": evento, "bytes": 10}])
     assert r.status_code == 200

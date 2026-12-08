@@ -15,6 +15,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.modules.liquidacion import cli_liquidacion
+from tests.fabricas import crear_usuario
 from tests.liquidacion.conftest import (
     T1,
     DatosLiquidacion,
@@ -23,7 +24,7 @@ from tests.liquidacion.conftest import (
     crear_tarifa,
     sufijo,
 )
-from tests.liquidacion.test_cli_carga import crear_usuario, lineas
+from tests.liquidacion.test_cli_carga import lineas
 
 
 @pytest.fixture

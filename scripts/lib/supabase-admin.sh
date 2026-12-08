@@ -52,3 +52,9 @@ buscar_id() {
 metadatos_lucg() {
   jq -n --arg r "$1" '{org_tipo:"lucg",roles:[$r]}'
 }
+
+# metadatos_cuenta ROL CUENTA_ID: app_metadata de un usuario externo de una cuenta (ADR-020: solo sirve para el arranque
+# e2e; el trigger t_sincronizar_usuario crea la fila de app.usuarios con este ámbito si falta).
+metadatos_cuenta() {
+  jq -n --arg r "$1" --arg c "$2" '{org_tipo:"cuenta",org_id:$c,roles:[$r]}'
+}

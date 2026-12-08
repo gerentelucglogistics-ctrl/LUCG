@@ -66,6 +66,7 @@ def test_usuario_sin_nombre_usa_parte_local_del_correo(conexion: Connection) -> 
 
 
 def test_usuario_actualizar_roles_conserva_nombre_y_estado(conexion: Connection) -> None:
+    """Desde 0011 (ADR-020) el trigger solo crea la fila: cambiar app_metadata no toca roles, nombre ni estado."""
     uid = _alta(conexion, {"org_tipo": "lucg", "roles": ["coordinador"]}, {"nombre": "Coordinación"})
     conexion.execute(
         text("update app.usuarios set nombre = 'Editado a mano', estado = 'INACTIVO' where id = :id"),
@@ -76,7 +77,7 @@ def test_usuario_actualizar_roles_conserva_nombre_y_estado(conexion: Connection)
         {"id": uid, "a": json.dumps({"org_tipo": "lucg", "roles": ["superadministrador"]})},
     )
     fila = _fila(conexion, uid)
-    assert fila.roles == ["superadministrador"]
+    assert fila.roles == ["coordinador"]
     assert fila.nombre == "Editado a mano"
     assert fila.estado == "INACTIVO"
 
@@ -97,25 +98,30 @@ def _cambiar_metadatos(con: Connection, uid: uuid.UUID, app_meta: Any) -> None:
         {"org_tipo": "lucg"},
     ],
 )
-def test_usuario_que_deja_de_ser_interno_o_sin_roles_queda_inactivo(
+def test_usuario_cambio_de_metadatos_no_modifica_la_fila(
     conexion: Connection, app_meta: dict[str, Any]
 ) -> None:
-    """CR-7: si deja de ser lucg o se le quitan los roles, la fila queda sin roles e INACTIVO."""
+    """ADR-020: app_metadata es histórico; quitar roles o cambiar de organización no toca la fila existente."""
     uid = _alta(conexion, {"org_tipo": "lucg", "roles": ["coordinador"]}, {"nombre": "Coordinación"})
     _cambiar_metadatos(conexion, uid, app_meta)
     fila = _fila(conexion, uid)
-    assert (fila.org_tipo, fila.roles, fila.estado, fila.nombre) == ("lucg", [], "INACTIVO", "Coordinación")
+    assert (fila.org_tipo, fila.roles, fila.estado, fila.nombre) == (
+        "lucg",
+        ["coordinador"],
+        "ACTIVO",
+        "Coordinación",
+    )
 
 
-def test_usuario_inactivo_por_quitarle_roles_no_se_reactiva_solo(conexion: Connection) -> None:
+def test_usuario_inactivo_no_se_reactiva_ni_cambia_con_metadatos(conexion: Connection) -> None:
     uid = _alta(conexion, {"org_tipo": "lucg", "roles": ["coordinador"]})
-    _cambiar_metadatos(conexion, uid, {"org_tipo": "lucg", "roles": []})
+    conexion.execute(text("update app.usuarios set estado = 'INACTIVO' where id = :id"), {"id": uid})
     _cambiar_metadatos(conexion, uid, {"org_tipo": "lucg", "roles": ["coordinador"]})
     fila = _fila(conexion, uid)
     assert (fila.roles, fila.estado) == (["coordinador"], "INACTIVO")
 
 
-def test_usuario_de_cuenta_se_ignora(conexion: Connection) -> None:
+def test_usuario_de_cuenta_con_org_inexistente_se_ignora(conexion: Connection) -> None:
     uid = _alta(conexion, {"org_tipo": "cuenta", "org_id": str(uuid.uuid4()), "roles": ["operador"]})
     assert _fila(conexion, uid) is None
 
