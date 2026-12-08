@@ -69,7 +69,7 @@ def test_permisos_internos_200(
 def test_permisos_cuenta_y_repartidor_403(
     api_lectura: TestClient, cabeceras_lectura: Cabeceras, cuenta_imile: uuid.UUID, ruta: str
 ) -> None:
-    de_cuenta = cabeceras_lectura(["coordinador"], org_tipo="cuenta", org_id=cuenta_imile)
+    de_cuenta = cabeceras_lectura(["consulta"], org_tipo="cuenta", org_id=cuenta_imile)
     assert _get(api_lectura, ruta, cuenta_imile, de_cuenta).status_code == 403
     assert _get(api_lectura, ruta, cuenta_imile, cabeceras_lectura(["repartidor"])).status_code == 403
 
@@ -417,7 +417,7 @@ def test_xlsx_permisos(
     api_lectura: TestClient, cabeceras_lectura: Cabeceras, cuenta_imile: uuid.UUID
 ) -> None:
     params = {"cuenta_id": str(cuenta_imile)}
-    de_cuenta = cabeceras_lectura(["coordinador"], org_tipo="cuenta", org_id=cuenta_imile)
+    de_cuenta = cabeceras_lectura(["consulta"], org_tipo="cuenta", org_id=cuenta_imile)
     assert api_lectura.get(XLSX, params=params, headers=de_cuenta).status_code == 403
     assert api_lectura.get(XLSX, params=params).status_code == 401
     sin_datos = api_lectura.get(XLSX, params=params, headers=cabeceras_lectura(["superadministrador"]))

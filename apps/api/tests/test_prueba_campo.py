@@ -50,8 +50,10 @@ def lotes_creados(admin: Engine) -> Iterator[list[str]]:
 
 
 @pytest.fixture
-def cabeceras(emitir_token: Callable[..., str]) -> dict[str, str]:
-    token = emitir_token(app_metadata={"org_tipo": "lucg", "roles": ["repartidor"]})
+def cabeceras(
+    emitir_token: Callable[..., str], usuario_confirmado: Callable[..., uuid.UUID]
+) -> dict[str, str]:
+    token = emitir_token(sub=str(usuario_confirmado(["repartidor"])))
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -89,9 +91,11 @@ def _contar(admin: Engine, tabla: str) -> int:
 # --- ruta (D-11) ---
 
 
-def test_ruta_exige_autenticacion_y_rol(client: TestClient, emitir_token: Callable[..., str]) -> None:
+def test_ruta_exige_autenticacion_y_rol(
+    client: TestClient, emitir_token: Callable[..., str], usuario_confirmado: Callable[..., uuid.UUID]
+) -> None:
     assert client.get("/api/v1/prueba-campo/ruta").status_code == 401
-    cuenta = emitir_token(app_metadata={"org_tipo": "cuenta", "roles": ["repartidor"]})
+    cuenta = emitir_token(sub=str(usuario_confirmado(["consulta"], org_tipo="cuenta")))
     assert (
         client.get("/api/v1/prueba-campo/ruta", headers={"Authorization": f"Bearer {cuenta}"}).status_code
         == 403
@@ -107,11 +111,15 @@ def test_ruta_exige_autenticacion_y_rol(client: TestClient, emitir_token: Callab
     ],
 )
 def test_escrituras_exigen_autenticacion_y_rol(
-    client: TestClient, emitir_token: Callable[..., str], metodo: str, url: str
+    client: TestClient,
+    emitir_token: Callable[..., str],
+    usuario_confirmado: Callable[..., uuid.UUID],
+    metodo: str,
+    url: str,
 ) -> None:
     clave = {"Idempotency-Key": "k"}
     assert client.request(metodo, url, json={}, headers=clave).status_code == 401
-    cuenta = emitir_token(app_metadata={"org_tipo": "cuenta", "roles": ["repartidor"]})
+    cuenta = emitir_token(sub=str(usuario_confirmado(["consulta"], org_tipo="cuenta")))
     r = client.request(metodo, url, json={}, headers={**clave, "Authorization": f"Bearer {cuenta}"})
     assert r.status_code == 403
 
@@ -206,8 +214,8 @@ def test_commit_fallido_no_responde_aceptado(
 
     lote = _lote([_item()])
     lotes_creados.append(lote["lote_id"])
-    with TestClient(app, raise_server_exceptions=False) as c:
-        monkeypatch.setattr(SessionTransaction, "commit", _falla)
+    with TestClient(app, raise_server_exceptions=False) as c, monkeypatch.context() as m:
+        m.setattr(SessionTransaction, "commit", _falla)  # solo durante la petición: la limpieza sí confirma
         r = _enviar(c, cabeceras, lote)
     assert r.status_code == 500
     assert "aceptado" not in r.text

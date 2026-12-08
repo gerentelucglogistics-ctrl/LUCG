@@ -26,7 +26,7 @@ from tests.conectores.imile.conftest import (
     libro_de,
     valores_fila,
 )
-from tests.fabricas import crear_cuenta_imile, crear_usuario, sesion_en
+from tests.fabricas import crear_cuenta, crear_cuenta_imile, crear_usuario, sesion_en
 from tests.liquidacion.conftest import confirmar_da, crear_repartidor, sufijo
 
 CIERRES = "/api/v1/cierres/imile"
@@ -57,8 +57,11 @@ def api(api_lectura: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 
 @pytest.fixture
-def cabeceras(emitir_token: Callable[..., str]) -> Cabeceras:
-    """Cabeceras con `sub` (el actor) y roles; por defecto coordinador interno."""
+def cabeceras(emitir_token: Callable[..., str], sesion_lucg: Session) -> Cabeceras:
+    """Cabeceras con `sub` (el actor); por defecto crea un coordinador interno con fila en app.usuarios.
+
+    Con `sub` el token es de ese usuario (que ya existe, o no: así se prueba el 401 de D-01).
+    """
 
     def _cabeceras(
         sub: uuid.UUID | None = None,
@@ -66,11 +69,11 @@ def cabeceras(emitir_token: Callable[..., str]) -> Cabeceras:
         org_tipo: str = "lucg",
         org_id: uuid.UUID | None = None,
     ) -> dict[str, str]:
-        meta: dict[str, Any] = {"org_tipo": org_tipo, "roles": roles or ["coordinador"]}
-        if org_id is not None:
-            meta["org_id"] = str(org_id)
-        token = emitir_token(sub=str(sub or uuid.uuid4()), app_metadata=meta)
-        return {"Authorization": f"Bearer {token}"}
+        if sub is None:
+            if org_tipo == "cuenta" and org_id is None:
+                org_id = crear_cuenta(sesion_lucg)
+            sub = crear_usuario(sesion_lucg, roles or ["coordinador"], org_tipo=org_tipo, cuenta_id=org_id)
+        return {"Authorization": f"Bearer {emitir_token(sub=str(sub))}"}
 
     return _cabeceras
 
@@ -279,10 +282,10 @@ def test_permiso_por_ruta(
         return api.request(metodo, url, headers=h).status_code
 
     assert llamar({}) == 401
-    assert llamar(cabeceras(roles=["usuario"], org_tipo="cuenta", org_id=uuid.uuid4())) == 403
+    assert llamar(cabeceras(roles=["consulta"], org_tipo="cuenta")) == 403
     assert llamar(cabeceras(roles=["repartidor"])) == 403
     for roles in (["coordinador"], ["superadministrador"]):
-        assert llamar(cabeceras(crear_usuario(sesion_lucg, roles), roles=roles)) not in (401, 403)
+        assert llamar(cabeceras(roles=roles)) not in (401, 403)
 
 
 def test_permiso_actor_sin_fila_en_usuarios(
@@ -294,15 +297,16 @@ def test_permiso_actor_sin_fila_en_usuarios(
 ) -> None:
     s = sesion_lucg
     cierre_sin_bloqueos(s)
-    r = api.post(f"{CIERRES}/2026-10/cerrar", headers=cabeceras(roles=["superadministrador"]))
-    assert (r.status_code, r.json()["title"]) == (403, "ACTOR_SIN_PERMISO")
+    # D-01: sin fila o inactivo, la API corta en la autenticación (antes era ACTOR_SIN_PERMISO del servicio).
+    r = api.post(f"{CIERRES}/2026-10/cerrar", headers=cabeceras(uuid.uuid4()))
+    assert r.status_code == 401
     inactivo = crear_usuario(s, ["coordinador"], estado="INACTIVO")
     r = api.post(f"{CIERRES}/2026-10/cerrar", headers=cabeceras(inactivo))
-    assert (r.status_code, r.json()["title"]) == (403, "ACTOR_SIN_PERMISO")
+    assert r.status_code == 403
     assert _estado_periodo(s, "2026-10") in (None, "ABIERTO")
 
     superadmin = crear_usuario(s, ["superadministrador"])
-    r = api.post(f"{CIERRES}/2026-10/cerrar", headers=cabeceras(superadmin, roles=["superadministrador"]))
+    r = api.post(f"{CIERRES}/2026-10/cerrar", headers=cabeceras(superadmin))
     assert r.status_code == 200, r.text
     assert r.json()["cerrado_por"] == str(superadmin)
 

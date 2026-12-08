@@ -81,11 +81,10 @@ def sesion_lucg(sesion_compartida: Session) -> Session:
 
 @pytest.fixture
 def api(
-    api_lectura: TestClient, emitir_token: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+    api_lectura: TestClient, cabeceras_lectura: Callable[..., dict[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> tuple[TestClient, dict[str, str]]:
     monkeypatch.setattr(router_liquidacion, "hora_actual", lambda: AHORA)
-    token = emitir_token(app_metadata={"org_tipo": "lucg", "roles": ["coordinador"]})
-    return api_lectura, {"Authorization": f"Bearer {token}"}
+    return api_lectura, cabeceras_lectura(["coordinador"])
 
 
 def _equivalencias(ruta: Path, d: Datos) -> Path:
