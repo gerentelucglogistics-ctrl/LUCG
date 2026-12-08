@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     supabase_jwks_url: AnyUrl = Field(alias="SUPABASE_JWKS_URL")
     supabase_jwt_audience: str = Field(default="authenticated", alias="SUPABASE_JWT_AUDIENCE")
     supabase_service_key: str = Field(default="", alias="SUPABASE_SERVICE_KEY")
+    url_clave: str = Field(default="", alias="URL_CLAVE")
     storage_bucket_evidencias: str = Field(default="evidencias", alias="STORAGE_BUCKET_EVIDENCIAS")
     storage_bucket_importaciones: str = Field(default="importaciones", alias="STORAGE_BUCKET_IMPORTACIONES")
     sentry_dsn: str = Field(default="", alias="SENTRY_DSN")
