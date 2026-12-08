@@ -1,4 +1,4 @@
-import { Building2, GitMerge, History, LayoutDashboard, Lock, Search, ShieldAlert, Stethoscope, Upload, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Building2, GitMerge, History, LayoutDashboard, Lock, Search, ShieldAlert, Stethoscope, Upload, UserCog, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import Cuenta from "./pantallas/Cuenta";
 import Cuentas from "./pantallas/Cuentas";
@@ -12,6 +12,7 @@ import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
 import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
 import Tablero from "./pantallas/Tablero";
+import Usuarios from "./pantallas/Usuarios";
 
 export type RutaConsola = {
   /** Relativo a /consola/. */
@@ -84,5 +85,6 @@ export const rutasConsola: RutaConsola[] = [
     permiso: "cuentas.ver",
     oculta: true,
   },
+  { path: "usuarios", texto: "Usuarios", Icono: UserCog, seccion: "Administración", Pantalla: Usuarios, permiso: "usuarios.ver" },
   { path: "diagnostico", texto: "Diagnóstico", Icono: Stethoscope, seccion: "Sistema", Pantalla: Diagnostico, permiso: "sistema.diagnostico" },
 ];
