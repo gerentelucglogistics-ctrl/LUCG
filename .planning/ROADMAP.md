@@ -470,8 +470,9 @@ Plans:
 **Plans**: 23 plans
 
 Plans:
-- [ ] 02.1-01-PLAN.md — migración 0011: catálogo de roles, sesión desde app.usuarios, RLS de catálogos (W1)
-- [ ] 02.1-23-PLAN.md — esquema estricto de reglas (ReglasContrato) y ADR-021 (W1)
+
+- [x] 02.1-01-PLAN.md — migración 0011: catálogo de roles, sesión desde app.usuarios, RLS de catálogos (W1)
+- [x] 02.1-23-PLAN.md — esquema estricto de reglas (ReglasContrato) y ADR-021 (W1)
 - [ ] 02.1-02-PLAN.md — principal_actual desde app.usuarios y fixtures de prueba ligadas a filas (W2)
 - [ ] 02.1-03-PLAN.md — matriz de permisos y requiere_permiso en los 10 routers (W3)
 - [ ] 02.1-05-PLAN.md — migración 0012 de contratos y pruebas con contratos versionados (W3)
