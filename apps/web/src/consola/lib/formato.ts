@@ -55,3 +55,19 @@ export function mesTexto(periodo: string): string {
 export function textoMulta(estado: "CALCULADA" | "POR_CONFIRMAR", monto: string | null, leyenda?: string | null): string {
   return estado === "CALCULADA" && monto !== null ? pesos(monto) : (leyenda ?? POR_CONFIRMAR);
 }
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** `2027-01-05` → `5 ene 2027`. Es una fecha de calendario (sin hora): no se convierte de zona. Otro texto se devuelve igual. */
+export function fechaCorta(fecha: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+  const mes = m ? MESES_CORTOS[Number(m[2]) - 1] : undefined;
+  return m && mes ? `${Number(m[3])} ${mes} ${m[1]}` : fecha;
+}
+
+/** El día anterior de una fecha de calendario `AAAA-MM-DD` (solo para el texto de confirmación; el cierre real lo hace la API). */
+export function diaAnterior(fecha: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+  if (!m) return fecha;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1)).toISOString().slice(0, 10);
+}
