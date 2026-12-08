@@ -1,4 +1,5 @@
 import { Aviso, AreaTexto, Boton, Campo, Casilla, Dialogo, EstadoLista, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
+import { CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { EstadoConsulta, InsigniaSinDocumento, LineaSinConexion, PieFormulario } from "../lib/componentes";
@@ -13,7 +14,15 @@ import {
   useTarifas,
   type TipoDocumento,
 } from "../lib/consultas";
-import { MIN_MOTIVO, TEXTO_TIPO_DOCUMENTO, textoTipoDocumento } from "../lib/etiquetas";
+import { ErrorApi } from "../lib/errores";
+import {
+  MIN_MOTIVO,
+  TEXTO_TIPO_DOCUMENTO,
+  textoDocumentoRepartidor,
+  textoEstadoDocumento,
+  textoTipoDocumento,
+  textoVinculacion,
+} from "../lib/etiquetas";
 import { pesos } from "../lib/formato";
 import { ENLACE, SIN_ACCIONES, TODOS, textoFallo } from "../lib/textos";
 import { useEnLinea } from "../lib/useEnLinea";
@@ -22,7 +31,60 @@ const SIN_DOCUMENTO = "sin-documento";
 const TIPOS = Object.keys(TEXTO_TIPO_DOCUMENTO) as TipoDocumento[];
 const FALLO_GUARDAR = "No pudimos guardar. Revisa la conexión e inténtalo de nuevo.";
 
+const VINCULACIONES = ["POR_ENTREGA", "NOMINA", "MIXTO"];
+const TIPOS_DOC_REPARTIDOR = ["LICENCIA", "CONTRATO", "PILA", "ARL"] as const;
+const ERRORES_DOCUMENTO = ["DOCUMENTO_REPETIDO", "VENCIMIENTO_REQUERIDO", "DOCUMENTO_TIPO_NO_VALIDO"];
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
 type Repartidor = NonNullable<ReturnType<typeof useRepartidores>["data"]>[number];
+type DocumentoIn = { tipo: (typeof TIPOS_DOC_REPARTIDOR)[number]; numero: string; vence?: string | null };
+
+/** `2026-12-05` -> `5 dic 2026`: solo presentación de un día de calendario, sin zonas ni comparaciones. */
+function fechaCorta(dia: string): string {
+  const [anio, mes, d] = dia.split("-");
+  const nombre = MESES_CORTOS[Number(mes) - 1];
+  return nombre ? Number(d) + " " + nombre + " " + anio : dia;
+}
+
+/** El documento que explica la alerta: entre los que la API marcó con ese estado, el de fecha más próxima (orden ISO de texto). */
+function documentoDeAlerta(r: Repartidor) {
+  return (r.documentos ?? [])
+    .filter((x) => x.estado === r.alerta_documentos && x.vence)
+    .sort((a, b) => (a.vence ?? "").localeCompare(b.vence ?? ""))[0];
+}
+
+/** El color acompaña a un ícono y a texto: nunca es el único indicador (lucg-ui). */
+function InsigniaDocumentos({ repartidor }: { repartidor: Repartidor }) {
+  const alerta = repartidor.alerta_documentos;
+  if (alerta === "VENCIDO" || alerta === "POR_VENCER") {
+    const doc = documentoDeAlerta(repartidor);
+    const vencido = alerta === "VENCIDO";
+    const Icono = vencido ? CircleAlert : TriangleAlert;
+    const texto = vencido ? "Vencido" : doc?.vence ? "Vence el " + fechaCorta(doc.vence) : "Por vencer";
+    return (
+      <span
+        className={
+          "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-sm font-bold text-ink " +
+          (vencido ? "border-estado-error bg-estado-error-fondo" : "border-estado-alerta bg-estado-alerta-fondo")
+        }
+        title={doc ? textoDocumentoRepartidor(doc.tipo) : undefined}
+      >
+        <Icono aria-hidden="true" className="size-4" />
+        {texto}
+        {doc ? <span className="sr-only">{" (" + textoDocumentoRepartidor(doc.tipo) + ")"}</span> : null}
+      </span>
+    );
+  }
+  if (alerta === "VIGENTE") {
+    return (
+      <span className="inline-flex items-center gap-1 text-sm text-ink">
+        <CircleCheck aria-hidden="true" className="size-4" />
+        {textoEstadoDocumento("VIGENTE")}
+      </span>
+    );
+  }
+  return <span className="text-sm text-ink">{textoEstadoDocumento("SIN_DOCUMENTOS")}</span>;
+}
 type Tarifa = NonNullable<ReturnType<typeof useTarifas>["data"]>[number];
 type CambiosRepartidor = Parameters<ReturnType<typeof useEditarRepartidor>["mutate"]>[0]["cambios"];
 
@@ -49,8 +111,29 @@ function DialogoRepartidor({
   const [tipo, setTipo] = useState<string>(repartidor?.tipo_documento ?? SIN_DOCUMENTO);
   const [numero, setNumero] = useState(repartidor?.numero_documento ?? "");
   const [activo, setActivo] = useState(repartidor?.activo ?? true);
+  const [vinculacion, setVinculacion] = useState(repartidor?.vinculacion ?? VINCULACIONES[0]!);
+  const [docs, setDocs] = useState<Record<string, { numero: string; vence: string }>>(() =>
+    Object.fromEntries(
+      TIPOS_DOC_REPARTIDOR.map((t) => {
+        const d = repartidor?.documentos?.find((x) => x.tipo === t);
+        return [t, { numero: d?.numero ?? "", vence: d?.vence ?? "" }];
+      }),
+    ),
+  );
   const mutacion = repartidor ? editar : crear;
+  const errorDocumento =
+    mutacion.error instanceof ErrorApi && ERRORES_DOCUMENTO.includes(mutacion.error.message) ? mutacion.error : null;
   const conDocumento = tipo !== SIN_DOCUMENTO;
+
+  /** Una fila por documento con número; el vencimiento vacío no se manda. */
+  const documentosIn = (): DocumentoIn[] =>
+    TIPOS_DOC_REPARTIDOR.filter((t) => docs[t]!.numero.trim() !== "").map((t) => ({
+      tipo: t,
+      numero: docs[t]!.numero.trim(),
+      ...(docs[t]!.vence !== "" ? { vence: docs[t]!.vence } : {}),
+    }));
+  const documentosActuales = (): DocumentoIn[] =>
+    (repartidor?.documentos ?? []).map((d) => ({ tipo: d.tipo, numero: d.numero, ...(d.vence ? { vence: d.vence } : {}) }));
   const nombreLimpio = nombre.trim();
   const numeroLimpio = numero.trim();
   const valido = nombreLimpio !== "" && (conDocumento ? numeroLimpio !== "" : numeroLimpio === "");
@@ -59,9 +142,10 @@ function DialogoRepartidor({
     const documento = conDocumento
       ? { tipo_documento: tipo as TipoDocumento, numero_documento: numeroLimpio }
       : {};
+    const documentos = documentosIn();
     if (!repartidor) {
       crear.mutate(
-        { nombre: nombreLimpio, activo, ...documento },
+        { nombre: nombreLimpio, activo, ...documento, vinculacion, ...(documentos.length > 0 ? { documentos } : {}) },
         { onSuccess: () => alGuardado("Repartidor creado.") },
       );
       return;
@@ -73,6 +157,8 @@ function DialogoRepartidor({
     if (conDocumento && (tipo !== repartidor.tipo_documento || numeroLimpio !== repartidor.numero_documento)) {
       Object.assign(cambios, documento);
     }
+    if (vinculacion !== repartidor.vinculacion) cambios.vinculacion = vinculacion;
+    if (JSON.stringify(documentos) !== JSON.stringify(documentosActuales())) cambios.documentos = documentos;
     if (Object.keys(cambios).length === 0) return alCerrar();
     editar.mutate({ id: repartidor.id, cambios }, { onSuccess: () => alGuardado("Repartidor actualizado.") });
   }
@@ -111,9 +197,36 @@ function DialogoRepartidor({
         disabled={!conDocumento}
         ayuda={conDocumento ? undefined : "Elige un tipo de documento para escribir el número."}
       />
+      <Selector
+        etiqueta="Vinculación"
+        valor={vinculacion}
+        alCambiar={setVinculacion}
+        opciones={VINCULACIONES.map((v) => ({ valor: v, texto: textoVinculacion(v) }))}
+      />
       <Casilla etiqueta="Activo" marcada={activo} alCambiar={setActivo} />
+      <fieldset className="flex flex-col gap-3">
+        <legend className="text-sm font-bold text-navy-900">Documentos del repartidor</legend>
+        {TIPOS_DOC_REPARTIDOR.map((t) => (
+          <div key={t} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Campo
+              etiqueta={"Número de " + textoDocumentoRepartidor(t)}
+              value={docs[t]!.numero}
+              onChange={(e) => setDocs({ ...docs, [t]: { ...docs[t]!, numero: e.target.value } })}
+            />
+            <Campo
+              etiqueta={"Vencimiento de " + textoDocumentoRepartidor(t)}
+              type="date"
+              value={docs[t]!.vence}
+              onChange={(e) => setDocs({ ...docs, [t]: { ...docs[t]!, vence: e.target.value } })}
+            />
+          </div>
+        ))}
+        {errorDocumento ? <Aviso tipo="error">{textoFallo(errorDocumento, FALLO_GUARDAR)}</Aviso> : null}
+      </fieldset>
       <LineaSinConexion />
-      {mutacion.isError ? <Aviso tipo="error">{textoFallo(mutacion.error, FALLO_GUARDAR)}</Aviso> : null}
+      {mutacion.isError && !errorDocumento ? (
+        <Aviso tipo="error">{textoFallo(mutacion.error, FALLO_GUARDAR)}</Aviso>
+      ) : null}
     </Dialogo>
   );
 }
@@ -124,6 +237,10 @@ export function ListaRepartidores() {
   const consulta = useRepartidores();
   const [dialogo, setDialogo] = useState<{ repartidor: Repartidor | null } | null>(null);
   const [exito, setExito] = useState<string | null>(null);
+  // Cuenta lo que dice la API; no compara fechas (regla 5).
+  const conAlerta = (consulta.data ?? []).filter(
+    (r) => r.alerta_documentos === "VENCIDO" || r.alerta_documentos === "POR_VENCER",
+  ).length;
 
   const columnas: ColumnaTabla<Repartidor>[] = [
     {
@@ -146,6 +263,9 @@ export function ListaRepartidores() {
         ),
     },
     { clave: "activo", titulo: "Estado", celda: (r) => (r.activo ? "Activo" : "Inactivo") },
+    { clave: "vinculacion", titulo: "Vinculación", celda: (r) => (r.vinculacion ? textoVinculacion(r.vinculacion) : "") },
+    { clave: "documentos", titulo: "Documentos", celda: (r) => <InsigniaDocumentos repartidor={r} /> },
+    { clave: "acceso", titulo: "Acceso", celda: (r) => (r.usuario_id ? "Con acceso a la app" : "Sin acceso") },
     {
       clave: "acciones",
       titulo: "Acciones",
@@ -196,6 +316,11 @@ export function ListaRepartidores() {
         </Boton>
       </div>
       {!enLinea ? <p className="text-sm text-ink">{SIN_ACCIONES}</p> : null}
+      {conAlerta > 0 ? (
+        <Aviso tipo="alerta">
+          {conAlerta + (conAlerta === 1 ? " repartidor con documentos vencidos o por vencer" : " repartidores con documentos vencidos o por vencer")}
+        </Aviso>
+      ) : null}
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
       {cuerpo}
       {dialogo ? (

@@ -17,7 +17,17 @@ vi.mock("../../lib", () => ({
   },
 }));
 
-const ANA = { id: "r1", nombre: "Ana Pérez", tipo_documento: "CC", numero_documento: "1001", activo: true, sin_documento: false };
+const ANA = { vinculacion: "POR_ENTREGA", id: "r1", nombre: "Ana Pérez", tipo_documento: "CC", numero_documento: "1001", activo: true, sin_documento: false };
+const DOC_VENCIDO = { tipo: "LICENCIA", numero: "L-1", vence: "2026-11-01", estado: "VENCIDO" };
+const DOC_POR_VENCER = { tipo: "ARL", numero: "A-9", vence: "2026-12-20", estado: "POR_VENCER" };
+const BETO = {
+  id: "r3", nombre: "Beto Ríos", tipo_documento: "CC", numero_documento: "2002", activo: true, sin_documento: false,
+  vinculacion: "NOMINA", usuario_id: "u1", documentos: [DOC_VENCIDO], alerta_documentos: "VENCIDO",
+};
+const CARLA = {
+  id: "r4", nombre: "Carla Mesa", tipo_documento: "CC", numero_documento: "3003", activo: true, sin_documento: false,
+  vinculacion: "POR_ENTREGA", usuario_id: null, documentos: [DOC_POR_VENCER], alerta_documentos: "POR_VENCER",
+};
 const LUIS = { id: "r2", nombre: "Luis Gómez", tipo_documento: null, numero_documento: null, activo: true, sin_documento: true };
 const MUNICIPIOS = [
   { codigo: "05045", nombre: "Apartadó", activo: true },
@@ -72,7 +82,7 @@ describe("Lista de repartidores", () => {
     await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
 
     expect(POST).toHaveBeenCalledWith("/api/v1/repartidores", {
-      body: { nombre: "Nuevo Rep", activo: true, tipo_documento: "CE", numero_documento: "777" },
+      body: { nombre: "Nuevo Rep", activo: true, tipo_documento: "CE", numero_documento: "777", vinculacion: "POR_ENTREGA" },
     });
     expect(await screen.findByText("Repartidor creado.")).toBeInTheDocument();
   });
@@ -116,6 +126,59 @@ describe("Lista de repartidores", () => {
     expect(await screen.findByText("Las acciones no están disponibles sin conexión.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Nuevo repartidor" })).toBeDisabled();
     for (const b of screen.getAllByRole("button", { name: "Editar Ana Pérez" })) expect(b).toBeDisabled();
+  });
+});
+
+describe("Vinculación y documentos", () => {
+  beforeEach(() => {
+    GET.mockImplementation(async (ruta: string) =>
+      ruta === "/api/v1/repartidores" ? { data: [BETO, CARLA] } : { data: [] },
+    );
+  });
+
+  it("cuenta los repartidores con alerta y muestra insignias, vinculación y acceso", async () => {
+    renderConConsulta(<ListaRepartidores />);
+    expect(await screen.findByText("2 repartidores con documentos vencidos o por vencer")).toBeInTheDocument();
+    expect(screen.getAllByText("Vencido").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Vence el 20 dic 2026").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Nómina").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Con acceso a la app").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Sin acceso").length).toBeGreaterThan(0);
+  });
+
+  it("editar manda los documentos como lista y la vinculación cambiada", async () => {
+    PATCH.mockResolvedValue({ data: BETO });
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Beto Ríos");
+    await userEvent.click(screen.getAllByRole("button", { name: "Editar Beto Ríos" })[0]!);
+    const dialogo = screen.getByRole("dialog");
+    expect(within(dialogo).getByLabelText("Número de Licencia de conducción")).toHaveValue("L-1");
+    await userEvent.type(within(dialogo).getByLabelText("Número de Planilla PILA"), "P-5");
+    await userEvent.type(within(dialogo).getByLabelText("Vencimiento de Planilla PILA"), "2027-01-31");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    expect(PATCH).toHaveBeenCalledWith("/api/v1/repartidores/{repartidor_id}", {
+      params: { path: { repartidor_id: "r3" } },
+      body: {
+        documentos: [
+          { tipo: "LICENCIA", numero: "L-1", vence: "2026-11-01" },
+          { tipo: "PILA", numero: "P-5", vence: "2027-01-31" },
+        ],
+      },
+    });
+  });
+
+  it("un 422 de documento se muestra en el diálogo", async () => {
+    PATCH.mockResolvedValue({
+      error: { title: "VENCIMIENTO_REQUERIDO", detail: "Este tipo de documento exige fecha de vencimiento" },
+      response: { status: 422 },
+    });
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Carla Mesa");
+    await userEvent.click(screen.getAllByRole("button", { name: "Editar Carla Mesa" })[0]!);
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Número de Contrato"), "C-1");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("exige fecha de vencimiento");
   });
 });
 
