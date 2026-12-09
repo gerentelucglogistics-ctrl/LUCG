@@ -421,6 +421,16 @@ def test_externo_no_actua_sobre_otra_cuenta(sesion_lucg: Session, actores: Actor
     assert r.envio_creado and r.estado_operativo is EstadoOperativo.GUIA_CREADA
 
 
+def test_externo_no_ve_el_estado_de_otra_cuenta(sesion_lucg: Session) -> None:
+    """IN-05: crear sobre otra cuenta es 403 antes de mirarla; no revela que está INACTIVA (409)."""
+    s = sesion_lucg
+    propia, ajena = crear_cuenta(s), crear_cuenta(s)
+    poner_estado_cuenta(s, ajena, "INACTIVA")
+    actor = crear_actor(s, "operador", cuenta_id=propia)
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(s, nuevo_evento(_T.ENVIO_CREADO, _U, actor_id=actor), envio_nuevo=_nuevo(ajena))
+
+
 @pytest.mark.parametrize("contexto", ["interno", "sistema"])
 @pytest.mark.parametrize("rol", ["administrador", "operador"])
 def test_externo_de_cuenta_inactiva_no_anula(

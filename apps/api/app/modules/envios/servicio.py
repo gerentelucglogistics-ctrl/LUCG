@@ -184,6 +184,8 @@ def _registrar(
 ) -> EventoRegistrado:
     """Paso 3: todo en un SAVEPOINT; cualquier excepción (incluida _YaRegistrado) lo revierte (D-05)."""
     with s.begin_nested():
+        if envio_nuevo is not None and _ajena(actor, envio_nuevo.cuenta_id):
+            raise EventoSinPermiso(ev.tipo)  # D-08 antes de crear: no revela el estado de otra cuenta (IN-05)
         envio_id, envio_creado = (
             _resolver_o_crear(s, ev, envio_nuevo) if envio_nuevo is not None else (ev.envio_id, False)
         )
@@ -191,7 +193,7 @@ def _registrar(
         envio = _bloquear(s, envio_id)
         if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
             raise _YaRegistrado()
-        if actor is not None and actor.org_tipo != "lucg" and actor.cuenta_id != envio.cuenta_id:
+        if _ajena(actor, envio.cuenta_id):
             raise EventoSinPermiso(ev.tipo)  # D-08: un externo (todo lo que no es lucg) solo en su cuenta
         if ev.bulto_id is not None and all(b.id != ev.bulto_id for b in envio.proyeccion.bultos):
             raise BultoNoEncontrado()  # de otro envío, de otra cuenta o inexistente (D-01, T-2.2-21)
@@ -249,6 +251,11 @@ class _Actor:
 
     org_tipo: str
     cuenta_id: uuid.UUID | None
+
+
+def _ajena(actor: _Actor | None, cuenta_id: uuid.UUID) -> bool:
+    """D-08: el actor es externo (todo `org_tipo` distinto de `lucg`) y la cuenta no es la suya."""
+    return actor is not None and actor.org_tipo != "lucg" and actor.cuenta_id != cuenta_id
 
 
 def _exigir_permiso(s: Session, ev: EventoNuevo) -> _Actor | None:
