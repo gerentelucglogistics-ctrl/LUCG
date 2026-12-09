@@ -3,6 +3,10 @@
 1. La proyección guardada en `envios` y en cada bulto == `derivar_estado` de los eventos guardados, leídos en
    orden (hora_servidor, id).
 2. Ningún evento distinto de CORRECCION saca un envío de un estado terminal.
+3. D-05 de 2.2 (`test_propiedad_por_bulto_igual_a_derivacion`): con envíos de 1 a 3 bultos y eventos con y
+   sin `bulto_id`, tras cada registro aceptado o rechazado cada bulto guardado == su EstadoBulto de
+   `derivar_envio` y el envío == su vista agregada; con un bulto, además == `derivar_estado`. La propiedad 1
+   sigue siendo el caso sin `bulto_id` (dos bultos iguales).
 
 Cada ejemplo corre en un SAVEPOINT de `sesion_lucg` que se revierte al final (los eventos no se borran);
 la transacción externa del fixture se revierte al terminar la prueba. hypothesis está justificada en el
@@ -19,7 +23,12 @@ from hypothesis import strategies as st
 from sqlalchemy.orm import Session
 
 from app.modules.envios.derivacion import aplicar, derivar_estado, inicial
-from app.modules.envios.errores import TransicionInvalida
+from app.modules.envios.errores import (
+    BultoNoEncontrado,
+    CustodioInvalido,
+    EventoSinPermiso,
+    TransicionInvalida,
+)
 from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, TipoCustodia, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
@@ -27,8 +36,10 @@ from tests.envios.conftest import (
     UBICACION,
     Actores,
     actor_para,
+    bultos_detalle,
     bultos_guardados,
     datos_envio,
+    derivar_guardado,
     eventos_aplicables,
     nuevo_evento,
     proyeccion_guardada,
@@ -188,6 +199,104 @@ def test_propiedad_proyeccion_igual_a_derivacion(
         envio_id = _caso(sesion_lucg, actores, pasos, monto, facturable, primero)
         # Estadística (--hypothesis-show-statistics): cuántos eventos quedaron y en qué estado terminó.
         event(f"eventos: {len(eventos_aplicables(sesion_lucg, envio_id))}")
+        event(f"estado: {proyeccion_guardada(sesion_lucg, envio_id).estado}")
+    finally:
+        savepoint.rollback()
+
+
+# --- D-05 de 2.2: por bulto, con envíos de 1 a 3 bultos y eventos con y sin bulto_id ---------------------
+
+#: Paso por bulto: el paso de `SECUENCIAS` y el índice del bulto (None = todo el envío). El índice se toma
+#: módulo el número de bultos; los tipos del envío (RECAUDO_*, CARGO_GENERADO) van siempre sin bulto_id.
+PasoBulto = tuple[Paso, int | None]
+SECUENCIAS_BULTOS = st.lists(
+    st.tuples(
+        st.one_of(_paso_conector, _paso_simple, _paso_simple, _correccion),
+        st.one_of(st.none(), st.integers(min_value=0, max_value=2)),
+    ),
+    min_size=1,
+    max_size=12,
+)
+_DEL_ENVIO = frozenset({T.RECAUDO_COBRADO, T.RECAUDO_LEGALIZADO, T.RECAUDO_GIRADO, T.CARGO_GENERADO})
+#: Rechazos de la conducta (D-05): no insertan nada y la secuencia sigue.
+_RECHAZOS = (TransicionInvalida, EventoSinPermiso, CustodioInvalido, BultoNoEncontrado)
+
+
+def _verificar_bultos(s: Session, envio_id: uuid.UUID, monto: Decimal | None) -> None:
+    """Cada bulto guardado == su EstadoBulto de `derivar_guardado` y el envío == su vista agregada."""
+    derivada = derivar_guardado(s, envio_id)
+    guardados = [
+        (b["id"], b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bultos_detalle(s, envio_id)
+    ]
+    assert guardados == [
+        (b.id, b.estado.value if b.estado else None, b.custodia_tipo.value, b.custodia_id)
+        for b in derivada.bultos
+    ]
+    assert proyeccion_guardada(s, envio_id) == derivada.como_proyeccion()
+    if len(guardados) == 1:  # regresión: con un bulto, el envío == derivar_estado de los eventos
+        unidad = derivar_estado(eventos_aplicables(s, envio_id), monto_recaudo=monto)
+        assert proyeccion_guardada(s, envio_id) == unidad
+
+
+def _caso_bultos(
+    s: Session, actores: Actores, n_bultos: int, pasos: Sequence[PasoBulto], monto: Decimal | None
+) -> uuid.UUID:
+    cuenta = crear_cuenta(s)
+    crear_contrato(s, cuenta)
+    guia = f"PROPB{uuid.uuid4().hex[:10].upper()}"
+    codigos = [guia, *(f"{guia}-{i}" for i in range(2, n_bultos + 1))]
+    r = registrar_evento(
+        s,
+        nuevo_evento(T.IMILE_LLEGADA, CONECTOR, ubicacion_id=UBICACION),
+        envio_nuevo=datos_envio(cuenta, guia, bultos=codigos, monto_recaudo=monto),
+    )
+    ids = [b["id"] for b in bultos_detalle(s, r.envio_id)]
+    _verificar_bultos(s, r.envio_id, monto)
+    for ((tipo, actor), payload), indice in pasos:
+        bulto_id = None if indice is None or tipo in _DEL_ENVIO else ids[indice % n_bultos]
+        ev = nuevo_evento(
+            tipo,
+            actor,
+            envio_id=r.envio_id,
+            bulto_id=bulto_id,
+            actor_id=actor_para(actores, tipo) if actor is USUARIO else None,
+            ubicacion_id=UBICACION,
+            payload=_payload(tipo, payload, actores),
+        )
+        antes = bultos_detalle(s, r.envio_id), proyeccion_guardada(s, r.envio_id)
+        try:
+            registrar_evento(s, ev)
+        except _RECHAZOS:
+            assert (bultos_detalle(s, r.envio_id), proyeccion_guardada(s, r.envio_id)) == antes
+        _verificar_bultos(s, r.envio_id, monto)
+    return r.envio_id
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(n_bultos=st.integers(min_value=1, max_value=3), pasos=SECUENCIAS_BULTOS, monto=MONTOS)
+@example(
+    n_bultos=2,
+    pasos=[
+        (((T.CLASIFICADO, USUARIO), None), 0),
+        (((T.ASIGNADO, USUARIO), None), 0),
+        (((T.CUSTODIA_REPARTIDOR, USUARIO), None), 0),
+        (((T.RUTA_INICIADA, USUARIO), None), 0),
+        (((T.INTENTO_EXITOSO, USUARIO), None), 0),
+        (((T.IMILE_ENTREGA, CONECTOR), None), None),
+    ],
+    monto=Decimal("45000"),
+)
+def test_propiedad_por_bulto_igual_a_derivacion(
+    sesion_lucg: Session,
+    actores: Actores,
+    n_bultos: int,
+    pasos: list[PasoBulto],
+    monto: Decimal | None,
+) -> None:
+    savepoint = sesion_lucg.begin_nested()
+    try:
+        envio_id = _caso_bultos(sesion_lucg, actores, n_bultos, pasos, monto)
+        event(f"bultos: {n_bultos}")
         event(f"estado: {proyeccion_guardada(sesion_lucg, envio_id).estado}")
     finally:
         savepoint.rollback()
