@@ -6,8 +6,8 @@ current_phase: 2.2
 current_phase_name: máquina de estados completa y custodia; pruebas de toda transición
 current_plan: Not started
 status: planning
-stopped_at: Phase 2.1 context gathered
-last_updated: "2026-12-08T23:36:47.297Z"
+stopped_at: Phase 2.2 context gathered
+last_updated: "2026-12-09T02:07:15.666Z"
 last_activity: 2026-12-08
 progress:
   total_phases: 37
@@ -179,9 +179,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-08T04:54:39.475Z
-**Stopped at:** Phase 2.1 context gathered
-**Resume File:** .planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/02.1-CONTEXT.md
+**Last session:** 2026-12-09T02:07:15.653Z
+**Stopped at:** Phase 2.2 context gathered
+**Resume File:** .planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/02.2-CONTEXT.md
 
 ## Performance Metrics
 
