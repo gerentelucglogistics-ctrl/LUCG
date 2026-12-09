@@ -105,6 +105,10 @@ def test_ambito_por_permiso() -> None:
     assert ambito_requerido("cuentas.editar") == "lucg"
     assert ambito_requerido("cuenta_usuarios.gestionar") == "cuenta"
     assert ambito_requerido("envios.ver") is None
+    # Fase 2.2 (D-08): crear y anular guías los tienen internos y externos, sin ámbito fijo.
+    assert ambito_requerido("envios.crear") is None
+    assert ambito_requerido("envios.anular") is None
+    assert ambito_requerido("envios.siniestro") == "lucg"
 
 
 def test_coordinador_lucg_edita_cuentas() -> None:

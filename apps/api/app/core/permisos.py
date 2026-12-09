@@ -36,6 +36,28 @@ PERMISOS: dict[str, frozenset[str]] = {
     "usuarios.desactivar": frozenset({_S, _C}),
     "cuenta_usuarios.gestionar": frozenset({_A}),
     "aceptaciones.registrar": frozenset({_S, _C, _B, _R, _A, _O, _Q}),
+    # Permisos por tipo de evento (fase 2.2, D-06..D-09); el mapa evento → permiso vive en
+    # `modules/envios/permisos_evento.py`. `envios.corregir` (arriba) cubre CORRECCION.
+    "envios.crear": frozenset({_S, _C, _A, _O}),
+    "envios.anular": frozenset({_S, _C, _A, _O}),
+    "envios.recibir": frozenset({_S, _C, _B}),
+    "envios.clasificar": frozenset({_S, _C, _B}),
+    "envios.bloquear": frozenset({_S, _C, _B}),
+    "envios.desbloquear": frozenset({_S, _C}),
+    "envios.asignar": frozenset({_S, _C}),
+    "envios.custodia_repartidor": frozenset({_S, _R}),
+    "envios.ruta": frozenset({_S, _R}),
+    "envios.intentos": frozenset({_S, _R}),
+    "envios.reprogramar": frozenset({_S, _C, _R}),
+    "envios.retornar": frozenset({_S, _C, _B}),
+    "envios.faltante": frozenset({_S, _C}),
+    "envios.decidir_novedad": frozenset({_S, _C}),
+    "envios.devolver": frozenset({_S, _C}),
+    "envios.transportador_tercero": frozenset({_S, _C}),
+    "envios.siniestro": frozenset({_S, _C}),
+    "recaudo.cobrar": frozenset({_S, _C, _R}),
+    "recaudo.legalizar": frozenset({_S, _C}),
+    "recaudo.girar": frozenset({_S, _C}),
 }
 
 
