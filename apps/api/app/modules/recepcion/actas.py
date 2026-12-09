@@ -9,10 +9,13 @@
 - `leer_acta` recalcula la huella del contenido congelado; si no coincide → INTEGRIDAD_ACTA y aviso a Sentry
   solo con el id del acta.
 - `cerrar_relacion`: el coordinador da por cerrada la relación cuando todo lo recibido ya está en un acta.
+- `procesar_acta` (job reanudable): RECEPCION_CERRADA por envío del acta y PDF en Storage, una sola vez.
 
-Este módulo nunca escribe en app.eventos, app.envios ni app.bultos (regla 3).
+Este módulo nunca escribe en app.eventos, app.envios ni app.bultos: los eventos van por `registrar_evento`
+(regla 3).
 """
 
+import hashlib
 import json
 import uuid
 from dataclasses import dataclass
@@ -23,9 +26,15 @@ import sentry_sdk
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
+from app.core import storage
 from app.core.auditoria import auditar
 from app.core.auth import Principal
+from app.core.config import get_settings
 from app.core.db import fijar_contexto
+from app.modules.envios.errores import EventoSinPermiso, TransicionInvalida
+from app.modules.envios.esquemas import EventoNuevo
+from app.modules.envios.estados import EVENTOS_SIN_CAMBIO, ActorTipo, TipoEvento
+from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion import notificaciones, relaciones
 from app.modules.recepcion.contenido import ContenidoActa, Renglon, huella
 from app.modules.recepcion.errores import (
@@ -46,6 +55,7 @@ from app.modules.recepcion.esquemas import (
     RelacionOut,
 )
 from app.modules.recepcion.lecturas import POR_RECIBIR
+from app.modules.recepcion.pdf import renderizar_acta
 
 #: Espacio de nombres de los ids de RECEPCION_CERRADA (uuid5 por acta y envío): reprocesar no duplica.
 NAMESPACE_ACTAS = uuid.UUID("0c7a3f52-9d4e-4b8a-a1f6-2e5d8c7b9a14")
@@ -404,3 +414,112 @@ def cerrar_relacion(
         motivo=motivo,
     )
     return relaciones.leer_relacion(s, relacion_id)
+
+
+# --- job del acta: RECEPCION_CERRADA y PDF (D-11) -------------------------------------------------------
+
+_ACTA_JOB = text(
+    "select id, cuenta_id, relacion_id, numero, contenido, huella, cerrada_por, cerrada_en, pdf_sha256,"
+    " cierre_eventos_en from app.actas_recepcion where id = :a"
+)
+_ENVIOS_DEL_ACTA = text(
+    "select distinct envio_id from app.acta_renglones where acta_id = :a and envio_id is not null"
+    " order by envio_id"
+)
+_ADMITE_CIERRE = text(
+    "select exists (select 1 from app.bultos where envio_id = :e and estado::text = any(:admiten))"
+)
+# Las tres columnas se fijan una sola vez (de null a valor; el trigger de 0015 lo exige).
+_PROCESADA = text(
+    "update app.actas_recepcion set pdf_ruta = coalesce(pdf_ruta, :ruta),"
+    " pdf_sha256 = coalesce(pdf_sha256, :sha), cierre_eventos_en = coalesce(cierre_eventos_en, now())"
+    " where id = :a"
+)
+_NOTIFICACIONES_PENDIENTES = text(
+    "select id from app.notificaciones where acta_id = :a and estado = 'PENDIENTE' order by creado_en, id"
+)
+#: Estados de bulto que admiten RECEPCION_CERRADA (la tabla «Eventos sin cambio»; GUIA_CREADA por D-10).
+_ADMITEN_CIERRE = sorted(
+    e.value for e in EVENTOS_SIN_CAMBIO[(TipoEvento.RECEPCION_CERRADA, ActorTipo.USUARIO)]
+)
+
+
+def id_cierre(acta_id: uuid.UUID, envio_id: uuid.UUID) -> uuid.UUID:
+    """Id determinista de RECEPCION_CERRADA: reprocesar el acta da `duplicado`, nunca otro evento."""
+    return uuid.uuid5(NAMESPACE_ACTAS, f"{acta_id}|{envio_id}")
+
+
+def ruta_pdf(cuenta_id: uuid.UUID, acta_id: uuid.UUID) -> str:
+    """`{cuenta}/{acta}.pdf` en el bucket de actas (la arma el servidor)."""
+    return f"{cuenta_id}/{acta_id}.pdf"
+
+
+def _cerrar_envio(s: Session, acta: RowMapping, envio_id: uuid.UUID) -> None:
+    """RECEPCION_CERRADA del envío en su propia transacción; se salta si ningún bulto lo admite ya."""
+    fijar_contexto(s, None)
+    if not s.execute(_ADMITE_CIERRE, {"e": envio_id, "admiten": _ADMITEN_CIERRE}).scalar_one():
+        s.rollback()
+        return
+    evento = EventoNuevo(
+        id=id_cierre(acta["id"], envio_id),
+        envio_id=envio_id,
+        tipo=TipoEvento.RECEPCION_CERRADA,
+        actor_tipo=ActorTipo.USUARIO,
+        actor_id=acta["cerrada_por"],
+        hora_dispositivo=acta["cerrada_en"],
+        payload={
+            "relacion_id": str(acta["relacion_id"]),
+            "acta_id": str(acta["id"]),
+            "numero": acta["numero"],
+        },
+    )
+    try:
+        registrar_evento(s, evento)
+    except TransicionInvalida:
+        # Carrera con otro evento entre la comprobación y el registro: el acta sigue siendo la fuente.
+        s.rollback()
+        return
+    except EventoSinPermiso:
+        # Quien cerró ya no puede registrar (inactivo o sin el rol): el acta queda; se avisa sin valores.
+        s.rollback()
+        sentry_sdk.capture_message(
+            "recepcion: cierre de envío sin permiso del actor",
+            level="warning",
+            tags={"acta_id": str(acta["id"])},
+        )
+        return
+    s.commit()
+
+
+def procesar_acta(s: Session, acta_id: uuid.UUID) -> list[uuid.UUID]:
+    """Registra RECEPCION_CERRADA por envío del acta (commit por envío) y sube su PDF; reanudable.
+
+    Un acta inexistente es no-op. Si el job cae a mitad, los cierres ya confirmados quedan y el reintento los
+    ve como duplicados; `pdf_ruta`, `pdf_sha256` y `cierre_eventos_en` se fijan juntos al final, una sola vez
+    (reprocesar no crea eventos ni cambia el PDF). El acta se verifica por huella antes de nada. Devuelve los
+    ids de las notificaciones PENDIENTE del acta, para encolar su envío.
+    """
+    fijar_contexto(s, None)
+    acta = s.execute(_ACTA_JOB, {"a": acta_id}).mappings().one_or_none()
+    if acta is None:
+        s.rollback()
+        return []
+    _verificar(acta_id, acta)
+    envios = [uuid.UUID(str(e)) for e in s.execute(_ENVIOS_DEL_ACTA, {"a": acta_id}).scalars()]
+    s.commit()
+
+    if acta["cierre_eventos_en"] is None:
+        for envio_id in envios:
+            _cerrar_envio(s, acta, envio_id)
+    ruta = sha = None
+    if acta["pdf_sha256"] is None:
+        # Determinista: el mismo contenido da los mismos bytes, así que reintentar la subida es inocuo.
+        datos = renderizar_acta(acta["contenido"], acta["huella"])
+        ruta = ruta_pdf(uuid.UUID(str(acta["cuenta_id"])), acta_id)
+        storage.subir(get_settings().storage_bucket_actas, ruta, datos, "application/pdf")
+        sha = hashlib.sha256(datos).hexdigest()
+    fijar_contexto(s, None)
+    s.execute(_PROCESADA, {"a": acta_id, "ruta": ruta, "sha": sha})
+    pendientes = [uuid.UUID(str(n)) for n in s.execute(_NOTIFICACIONES_PENDIENTES, {"a": acta_id}).scalars()]
+    s.commit()
+    return pendientes
