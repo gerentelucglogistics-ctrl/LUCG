@@ -138,6 +138,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/envios/{envio_id}/custodia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Custodia
+         * @description Cadena de custodia derivada de los eventos: del envío y de cada bulto (o solo de `bulto_id`).
+         *
+         *     404 uniforme si el envío no es visible o el bulto no es suyo. Un usuario de cuenta recibe el mismo esquema
+         *     sin ids internos ni el nombre del repartidor.
+         */
+        get: operations["custodia_api_v1_envios__envio_id__custodia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cuentas": {
         parameters: {
             query?: never;
@@ -1231,6 +1254,33 @@ export interface components {
         BultoOut: {
             /** Bulto Ref */
             bulto_ref: string;
+        };
+        /** CadenaBultoOut */
+        CadenaBultoOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Codigo */
+            codigo: string;
+            /** Tramos */
+            tramos: components["schemas"]["TramoCustodiaOut"][];
+        };
+        /**
+         * CadenaCustodiaOut
+         * @description Cadena de custodia del envío agregado y de cada bulto (o solo del pedido con `bulto_id`).
+         */
+        CadenaCustodiaOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Envio */
+            envio: components["schemas"]["TramoCustodiaOut"][];
+            /** Bultos */
+            bultos: components["schemas"]["CadenaBultoOut"][];
         };
         /** CandidatoOut */
         CandidatoOut: {
@@ -3024,6 +3074,42 @@ export interface components {
          */
         TipoEvento: "ENVIO_CREADO" | "RELACION_IMPORTADA" | "RECEPCION_ESCANEO" | "RECEPCION_CERRADA" | "DIFERENCIA_RECEPCION" | "CLASIFICADO" | "BLOQUEADO" | "DESBLOQUEADO" | "ASIGNADO" | "DESASIGNADO" | "CUSTODIA_REPARTIDOR" | "RUTA_INICIADA" | "INTENTO_EXITOSO" | "INTENTO_PARCIAL" | "INTENTO_FALLIDO" | "NOVEDAD_DECISION" | "REPROGRAMADO" | "TRANSFERENCIA" | "RETORNO_BODEGA" | "FALTANTE" | "LOTE_DEVOLUCION" | "DEVUELTO" | "ENTREGA_TRANSPORTADOR_TERCERO" | "SINIESTRO" | "ANULADO" | "RECAUDO_COBRADO" | "RECAUDO_LEGALIZADO" | "RECAUDO_GIRADO" | "CARGO_GENERADO" | "IMILE_LLEGADA" | "IMILE_ENTREGA" | "CORRECCION";
         /**
+         * TramoCustodiaOut
+         * @description Un tramo de la cadena: quién tuvo el envío o el bulto, desde y hasta cuándo (`hasta` null = vigente).
+         *
+         *     `supuesto`: custodia BODEGA sin id guardado (eventos anteriores a 2.2) presentada como la bodega principal
+         *     (D-15). En la vista de cuenta `custodio_id`, `actor_id` y el nombre del repartidor van en null.
+         */
+        TramoCustodiaOut: {
+            custodia_tipo: components["schemas"]["TipoCustodia"];
+            /** Custodio Id */
+            custodio_id: string | null;
+            /** Custodio Nombre */
+            custodio_nombre: string | null;
+            /** Supuesto */
+            supuesto: boolean;
+            /**
+             * Desde
+             * Format: date-time
+             */
+            desde: string;
+            /** Hasta */
+            hasta: string | null;
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            evento_tipo: components["schemas"]["TipoEvento"];
+            actor_tipo: components["schemas"]["ActorTipo"];
+            /** Actor Id */
+            actor_id: string | null;
+            /** Hora Dispositivo */
+            hora_dispositivo: string | null;
+            /** Custodia Nombre */
+            readonly custodia_nombre: string;
+        };
+        /**
          * UsuarioOut
          * @description Usuario sin correo, enlace ni clave.
          */
@@ -3391,6 +3477,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    custodia_api_v1_envios__envio_id__custodia_get: {
+        parameters: {
+            query?: {
+                bulto_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                envio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CadenaCustodiaOut"];
                 };
             };
             /** @description Validation Error */
