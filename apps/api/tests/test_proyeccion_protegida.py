@@ -13,6 +13,9 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
+from tests.fabricas import BODEGA_PRINCIPAL, crear_actor
 
 SIN_EVENTO_ENVIO = "solo cambia con registrar_evento"
 ENVIO_NUEVO = "La proyección de un envío nuevo solo la fija registrar_evento"
@@ -56,17 +59,33 @@ def _bulto(con: Connection, envio: uuid.UUID, cuenta: uuid.UUID) -> uuid.UUID:
     return uuid.UUID(str(fila))
 
 
+def _bodeguero(con: Connection) -> uuid.UUID:
+    """Usuario real con rol `bodega` (tiene `envios.recibir`), creado en la transacción de la prueba."""
+    with Session(bind=con, join_transaction_mode="create_savepoint") as s:
+        actor = crear_actor(s, "bodega")
+        s.commit()  # libera el savepoint; la transacción externa sigue y termina en rollback
+    return actor
+
+
 def _evento(con: Connection, envio: uuid.UUID, cuenta: uuid.UUID, *, previo: bool = False) -> uuid.UUID:
-    """Inserta un evento como `postgres` con `clock_timestamp()` (orden determinista) o, con `previo`, con una
-    hora anterior al inicio de la transacción."""
+    """Inserta como `postgres` una RECEPCION_ESCANEO de un bodeguero real en la bodega principal, con
+    `clock_timestamp()` (orden determinista) o, con `previo`, con una hora anterior al inicio de la
+    transacción."""
     evento = uuid.uuid4()
     con.execute(
         text(
-            "insert into app.eventos (id, envio_id, cuenta_id, tipo, actor_tipo, hora_servidor)"
-            " values (:id, :e, :c, 'RECEPCION_ESCANEO', 'SISTEMA',"
+            "insert into app.eventos (id, envio_id, cuenta_id, tipo, actor_tipo, actor_id, ubicacion_id,"
+            " hora_servidor) values (:id, :e, :c, 'RECEPCION_ESCANEO', 'USUARIO', :a, :u,"
             " case when :previo then now() - interval '1 hour' else clock_timestamp() end)"
         ),
-        {"id": evento, "e": envio, "c": cuenta, "previo": previo},
+        {
+            "id": evento,
+            "e": envio,
+            "c": cuenta,
+            "a": _bodeguero(con),
+            "u": BODEGA_PRINCIPAL,
+            "previo": previo,
+        },
     )
     return evento
 
@@ -94,7 +113,15 @@ def sembrado(conexion: Connection) -> Sembrado:
 
 
 UPDATE_ESTADO = "update app.envios set estado_operativo = 'RECIBIDO_BODEGA' where id = :id"
-UPDATE_BULTO = "update app.bultos set estado = 'RECIBIDO_BODEGA', custodia_tipo = 'BODEGA' where id = :id"
+UPDATE_BULTO = (
+    "update app.bultos set estado = 'RECIBIDO_BODEGA', custodia_tipo = 'BODEGA', custodia_id = :u"
+    " where id = :id"
+)
+
+
+def _bulto_en_bodega(bulto: uuid.UUID) -> dict[str, Any]:
+    """Parámetros de UPDATE_BULTO: el bulto pasa a custodia de la bodega principal del catálogo."""
+    return {"id": bulto, "u": BODEGA_PRINCIPAL}
 
 
 # Envíos: UPDATE sin evento -------------------------------------------------
@@ -116,7 +143,7 @@ def test_update_estado_sin_evento_falla_como_postgres(conexion: Connection, semb
     [
         "marcas = array['REVISAR']",
         "custodia_tipo = 'BODEGA'",
-        "custodia_id = gen_random_uuid()",
+        f"custodia_id = '{BODEGA_PRINCIPAL}'",
         "estado_recaudo = 'PENDIENTE'",
         "estado_facturacion = 'FACTURABLE'",
     ],
@@ -188,9 +215,10 @@ def test_update_con_evento_en_curso_pasa(conexion: Connection, sembrado: Sembrad
     _como_interno(conexion)
     _anunciar(conexion, evento)
     sql = (
-        "update app.envios set estado_operativo = 'RECIBIDO_BODEGA', custodia_tipo = 'BODEGA' where id = :id"
+        "update app.envios set estado_operativo = 'RECIBIDO_BODEGA', custodia_tipo = 'BODEGA',"
+        " custodia_id = :u where id = :id"
     )
-    conexion.execute(text(sql), {"id": envio})
+    conexion.execute(text(sql), {"id": envio, "u": BODEGA_PRINCIPAL})
     estado = conexion.execute(text("select estado_operativo from app.envios where id = :id"), {"id": envio})
     assert estado.scalar_one() == "RECIBIDO_BODEGA"
 
@@ -247,12 +275,12 @@ def test_update_como_cuenta_no_afecta_filas(conexion: Connection, sembrado: Semb
 def test_bulto_update_sin_evento_falla(conexion: Connection, sembrado: Sembrado) -> None:
     _, _, bulto = sembrado
     _como_interno(conexion)
-    _debe_fallar(conexion, UPDATE_BULTO, {"id": bulto}, SIN_EVENTO_BULTO)
+    _debe_fallar(conexion, UPDATE_BULTO, _bulto_en_bodega(bulto), SIN_EVENTO_BULTO)
 
 
 def test_bulto_update_sin_evento_falla_como_postgres(conexion: Connection, sembrado: Sembrado) -> None:
     _, _, bulto = sembrado
-    _debe_fallar(conexion, UPDATE_BULTO, {"id": bulto}, SIN_EVENTO_ENVIO)
+    _debe_fallar(conexion, UPDATE_BULTO, _bulto_en_bodega(bulto), SIN_EVENTO_ENVIO)
 
 
 def test_bulto_update_con_evento_en_curso_pasa(conexion: Connection, sembrado: Sembrado) -> None:
@@ -260,7 +288,7 @@ def test_bulto_update_con_evento_en_curso_pasa(conexion: Connection, sembrado: S
     evento = _evento(conexion, envio, cuenta)
     _como_interno(conexion)
     _anunciar(conexion, evento)
-    assert conexion.execute(text(UPDATE_BULTO), {"id": bulto}).rowcount == 1
+    assert conexion.execute(text(UPDATE_BULTO), _bulto_en_bodega(bulto)).rowcount == 1
 
 
 def test_bulto_update_con_evento_viejo_falla(conexion: Connection, sembrado: Sembrado) -> None:
@@ -269,7 +297,7 @@ def test_bulto_update_con_evento_viejo_falla(conexion: Connection, sembrado: Sem
     _evento(conexion, envio, cuenta)
     _como_interno(conexion)
     _anunciar(conexion, viejo)
-    _debe_fallar(conexion, UPDATE_BULTO, {"id": bulto}, SIN_EVENTO_ENVIO)
+    _debe_fallar(conexion, UPDATE_BULTO, _bulto_en_bodega(bulto), SIN_EVENTO_ENVIO)
 
 
 def test_bulto_update_con_evento_anterior_a_la_transaccion_falla(
@@ -279,7 +307,7 @@ def test_bulto_update_con_evento_anterior_a_la_transaccion_falla(
     evento = _evento(conexion, envio, cuenta, previo=True)
     _como_interno(conexion)
     _anunciar(conexion, evento)
-    _debe_fallar(conexion, UPDATE_BULTO, {"id": bulto}, SIN_EVENTO_ENVIO)
+    _debe_fallar(conexion, UPDATE_BULTO, _bulto_en_bodega(bulto), SIN_EVENTO_ENVIO)
 
 
 def test_bulto_insert_no_inicial_falla(conexion: Connection, sembrado: Sembrado) -> None:
