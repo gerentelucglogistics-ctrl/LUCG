@@ -55,10 +55,11 @@ class ActaPendiente(ErrorDominio):
 
 
 class IntegridadActa(ErrorDominio):
-    """El contenido congelado del acta no cuadra con su huella. 409."""
+    """El contenido congelado del acta no cuadra con su huella (alteración fuera de la API). 500, como
+    INTEGRIDAD_REPORTE (ADR-018 punto 4)."""
 
     def __init__(self) -> None:
-        super().__init__("INTEGRIDAD_ACTA", "El acta no cuadra con su huella")
+        super().__init__("INTEGRIDAD_ACTA", "El acta no cuadra con su huella", status=500)
 
 
 class TransicionActaInvalida(ErrorDominio):
@@ -73,6 +74,13 @@ class ObjecionTardia(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("OBJECION_TARDIA", "La respuesta llegó después del plazo para objetar el acta")
+
+
+class ObjecionFutura(ErrorDominio):
+    """La hora en que se recibió la objeción es posterior a la hora actual. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("OBJECION_FUTURA", "La objeción no puede haberse recibido en el futuro", status=422)
 
 
 class FotoObligatoria(ErrorDominio):
