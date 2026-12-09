@@ -2,7 +2,8 @@
 
 `app.eventos` no admite DELETE: las pruebas limpian con el rollback de la transacción de `sesion_lucg`.
 `crear_cuenta`, `crear_contrato` y `fijar_contexto` viven en `tests/fabricas.py`; `nuevo_evento` y
-`datos_envio` arman las entradas de `registrar_evento`. `eventos_aplicables`,
+`datos_envio` arman las entradas de `registrar_evento`; `actores`/`actor_para` dan el usuario real con el
+permiso del tipo (D-06) y `UBICACION` la bodega del catálogo (D-11). `eventos_aplicables`,
 `proyeccion_guardada` y `bultos_guardados` leen lo guardado para compararlo con `derivar_estado`.
 `cuenta_todo` y `cuenta_dos` son cuentas con las fixtures IMILE importadas una vez por módulo (seguimiento).
 """
@@ -15,6 +16,7 @@ import pytest
 from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
+from app.core.permisos import PERMISOS
 from app.modules.envios.derivacion import EventoAplicable, Proyeccion
 from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo
 from app.modules.envios.estados import (
@@ -25,8 +27,40 @@ from app.modules.envios.estados import (
     TipoCustodia,
     TipoEvento,
 )
+from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, importar_todas
-from tests.fabricas import crear_cuenta_imile, sesion_en
+from tests.fabricas import BODEGA_PRINCIPAL, crear_actor, crear_cuenta_imile, sesion_en
+
+#: Bodega de los eventos que dejan custodia BODEGA (D-11): la principal del catálogo (0014).
+UBICACION = BODEGA_PRINCIPAL
+#: Roles internos con un actor en `actores`, en el orden en que `actor_para` los prefiere.
+ROLES_ACTOR = ("bodega", "repartidor", "coordinador", "superadministrador")
+#: Payload mínimo de un SINIESTRO de usuario (D-09): valor cobrado en texto decimal y soporte.
+PAYLOAD_SINIESTRO: dict[str, Any] = {"valor_cobrado": "0", "soporte": "prueba"}
+
+Actores = dict[str, uuid.UUID]
+
+
+def crear_actores(s: Session) -> Actores:
+    """Un usuario ACTIVO por rol interno de `ROLES_ACTOR` (el repartidor con ficha activa). No confirma."""
+    return {rol: crear_actor(s, rol) for rol in ROLES_ACTOR}
+
+
+@pytest.fixture
+def actores(sesion_lucg: Session) -> Actores:
+    """Actores reales (rol → id de app.usuarios) en la transacción de `sesion_lucg`."""
+    return crear_actores(sesion_lucg)
+
+
+def actor_para(actores: Actores, tipo: TipoEvento) -> uuid.UUID:
+    """Actor del primer rol de `ROLES_ACTOR` con `PERMISO_EVENTO[tipo]` (la misma fuente del servicio, D-06).
+
+    `KeyError` si el tipo no es de USUARIO (IMILE_*, CARGO_GENERADO) o ningún rol interno lo tiene."""
+    roles = PERMISOS[PERMISO_EVENTO[tipo]]
+    for rol in ROLES_ACTOR:
+        if rol in roles:
+            return actores[rol]
+    raise KeyError(f"ningún rol interno registra {tipo}")
 
 
 def nuevo_evento(tipo: TipoEvento, actor: ActorTipo, **kw: Any) -> EventoNuevo:
