@@ -37,6 +37,12 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Estado agregado del envío**: estado y custodia del envío derivados de los de sus bultos con la tabla de agregación de `docs/dominio/transiciones.md`; con un bulto, son los del bulto.
 - **Cadena de custodia**: tramos derivados de los eventos de un envío o bulto: quién lo tuvo (tipo e id), desde cuándo, hasta cuándo, con qué evento y qué actor; no se escribe a mano.
 - **Responsable del faltante**: custodio anterior (tipo e id) que el evento FALTANTE guarda aunque la custodia pase a NINGUNA; la liquidación lo lee de ahí.
+- **Referencia de la cuenta**: referencia externa con la que una cuenta sin conector (por ejemplo, un cliente directo) identifica un envío en su relación de llegada; tipo `referencia_cuenta`. El escáner la resuelve como cualquier referencia externa.
+- **Faltante de recepción**: bulto anunciado en la relación que no se escaneó al cerrar; sigue por recibir con custodia de la cuenta; no es el evento FALTANTE (ADR-024).
+- **Sobrante**: código leído en la recepción que no pertenece a ninguna relación abierta de la cuenta; es un renglón del acta con observación y foto opcional, no crea envío. Una lectura desconocida no crea un sobrante sola: el operador lo confirma (ADR-024).
+- **Acta complementaria**: acta de recepción adicional de una relación ya cerrada una vez, por bultos que llegaron después; cada acta (la principal y las complementarias) se congela con huella y tiene su propio plazo de aceptación (ADR-024).
+- **Aceptación tácita**: el acta queda aceptada (ACEPTADA_TACITA) si la cuenta no la objeta dentro de las 24 horas corridas desde que el proveedor de correo aceptó la notificación; la marca un periódico del worker (ADR-024).
+- **Objeción del acta**: respuesta de la cuenta, por correo, que no acepta el acta; el coordinador la registra en la consola con la hora de recepción y el acta queda OBJETADA hasta resolverla (RESUELTA). No crea estados operativos: lo que implique sobre los envíos se hace con los eventos existentes (ADR-024).
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,
