@@ -19,7 +19,9 @@ from tests.envios.conftest import (
     UBICACION,
     Actores,
     actor_para,
+    bultos_detalle,
     bultos_guardados,
+    comparar_con_derivacion,
     datos_envio,
     nuevo_evento,
 )
@@ -335,3 +337,54 @@ def test_correccion_auditoria_enlaza_el_evento(sesion_lucg: Session, coordinador
     registrar_evento(sesion_lucg, ev)
     nuevo = _auditoria(sesion_lucg, envio_id)[0]["valor_nuevo"]
     assert (nuevo["evento_id"], nuevo["corrige_evento_id"]) == (str(ev.id), str(entrega.evento_id))
+    assert "bulto_id" not in nuevo  # corrección del envío
+
+
+# --- CORRECCION por bulto (D-04 de 2.2, ADR-023) ----------------------------------------------------
+
+
+def _estados(s: Session, envio_id: uuid.UUID) -> list[str]:
+    return [b["estado"] for b in bultos_detalle(s, envio_id)]
+
+
+def test_correccion_por_bulto_cambia_solo_ese_bulto_y_audita(
+    sesion_lucg: Session, coordinador: uuid.UUID
+) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    b1 = bultos_detalle(sesion_lucg, envio_id)[0]["id"]
+    registrar_evento(sesion_lucg, _correccion(envio_id, coordinador, bulto_id=b1))
+    assert _estados(sesion_lucg, envio_id) == ["RECIBIDO_BODEGA", "ENTREGADO"]
+    comparar_con_derivacion(sesion_lucg, envio_id)
+    [a] = _auditoria(sesion_lucg, envio_id)
+    assert a["valor_nuevo"]["bulto_id"] == str(b1)
+    assert a["valor_nuevo"]["estado"] == _envio(sesion_lucg, envio_id)["estado_operativo"]
+    assert a["valor_anterior"]["estado"] == "ENTREGADO"
+
+
+def test_correccion_por_bulto_sin_motivo_no_inserta(sesion_lucg: Session, coordinador: uuid.UUID) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    b1 = bultos_detalle(sesion_lucg, envio_id)[0]["id"]
+    antes = (_conteo(sesion_lucg, envio_id), bultos_detalle(sesion_lucg, envio_id))
+    sin_motivo = _correccion(envio_id, coordinador, {"estado_destino": "RECIBIDO_BODEGA"}, bulto_id=b1)
+    with pytest.raises(CorreccionInvalida):
+        registrar_evento(sesion_lucg, sin_motivo)
+    assert (_conteo(sesion_lucg, envio_id), bultos_detalle(sesion_lucg, envio_id)) == antes
+
+
+def test_correccion_por_bulto_sin_estado_destino_no_cambia_nada(
+    sesion_lucg: Session, coordinador: uuid.UUID
+) -> None:
+    """A8: solo motivo (con o sin bulto_id) no mueve estado ni custodia; queda la auditoría."""
+    envio_id, _ = _entregado(sesion_lucg)
+    b1 = bultos_detalle(sesion_lucg, envio_id)[0]["id"]
+    registrar_evento(sesion_lucg, _correccion(envio_id, coordinador, bulto_id=b1))
+
+    def foto() -> tuple[Any, ...]:
+        return _envio(sesion_lucg, envio_id)["estado_operativo"], bultos_detalle(sesion_lucg, envio_id)
+
+    antes = foto()
+    for kw in ({"bulto_id": b1}, {}):
+        registrar_evento(sesion_lucg, _correccion(envio_id, coordinador, {"motivo": MOTIVO}, **kw))
+        assert foto() == antes
+    assert _conteo(sesion_lucg, envio_id)[1] == 3
+    comparar_con_derivacion(sesion_lucg, envio_id)

@@ -18,10 +18,19 @@ from app.modules.envios.errores import (
     EnvioNoEncontrado,
     EventoIdReutilizado,
 )
-from app.modules.envios.estados import EstadoOperativo
-from tests.envios.conftest import proyeccion_guardada
+from app.modules.envios.estados import EstadoOperativo, TipoEvento
+from app.modules.envios.servicio import registrar_evento
+from tests.envios.conftest import (
+    Actores,
+    bultos_detalle,
+    comparar_con_derivacion,
+    de_usuario,
+    envio_dos_bultos,
+    llevar_a_ruta,
+    proyeccion_guardada,
+)
 from tests.envios.test_correccion import _auditoria, _entregado
-from tests.fabricas import fijar_contexto
+from tests.fabricas import crear_cuenta, fijar_contexto
 
 MOTIVO = "Tarifa equivocada"
 
@@ -132,7 +141,7 @@ def test_reverso_cargo_corrige_sin_mover_el_envio(sesion_lucg: Session, coordina
         actor,
         cargo_id,
     )
-    assert ev["payload"] == {"estado_destino": "ENTREGADO", "motivo": MOTIVO, "cargo": cargo}
+    assert ev["payload"] == {"motivo": MOTIVO, "cargo": cargo}  # sin estado_destino (Pitfall 3)
     [a] = _auditoria(sesion_lucg, envio_id)
     assert (a["accion"], a["objeto"], a["actor_id"], a["motivo"]) == ("CORRECCION", "envios", actor, MOTIVO)
     assert a["valor_nuevo"]["corrige_evento_id"] == str(cargo_id)
@@ -147,6 +156,38 @@ def test_reverso_cargo_corrige_sin_mover_el_envio(sesion_lucg: Session, coordina
         cargo=cargo,
     )
     assert otra.duplicado and len(_auditoria(sesion_lucg, envio_id)) == 1
+
+
+def test_reverso_cargo_no_aplana_bultos_de_entrega_parcial(
+    sesion_lucg: Session, actores: Actores, coordinador: uuid.UUID
+) -> None:
+    """D-04, Pitfall 3: el reverso sobre un envío ENTREGADO_PARCIAL de dos bultos conserva cada bulto."""
+    envio_id, (b1, _) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
+    llevar_a_ruta(sesion_lucg, actores, envio_id)
+    entrega = registrar_evento(
+        sesion_lucg, de_usuario(actores, TipoEvento.INTENTO_EXITOSO, envio_id=envio_id, bulto_id=b1)
+    )
+    assert entrega.estado_operativo is EstadoOperativo.ENTREGADO_PARCIAL
+    cargo_id, payload = uuid.uuid4(), _payload(entrega.evento_id)
+    registrar_cargo_generado(sesion_lucg, cargo_id=cargo_id, envio_id=envio_id, payload=payload)
+    antes = (proyeccion_guardada(sesion_lucg, envio_id), bultos_detalle(sesion_lucg, envio_id))
+
+    reverso_id = uuid.uuid4()
+    r = registrar_reverso_cargo(
+        sesion_lucg,
+        reverso_id=reverso_id,
+        envio_id=envio_id,
+        cargo_id=cargo_id,
+        actor_id=coordinador,
+        motivo=MOTIVO,
+        cargo={**payload, "cantidad": -1, "valor": "-1500.00"},
+    )
+    assert r.estado_operativo is EstadoOperativo.ENTREGADO_PARCIAL
+    assert [b["estado"] for b in bultos_detalle(sesion_lucg, envio_id)] == ["ENTREGADO", "EN_RUTA"]
+    assert (proyeccion_guardada(sesion_lucg, envio_id), bultos_detalle(sesion_lucg, envio_id)) == antes
+    [ev] = _eventos(sesion_lucg, reverso_id)
+    assert "estado_destino" not in ev["payload"]
+    comparar_con_derivacion(sesion_lucg, envio_id)
 
 
 def test_reverso_cargo_sin_permiso_desde_el_sistema(sesion_lucg: Session, coordinador: uuid.UUID) -> None:

@@ -43,6 +43,7 @@ from app.modules.envios.estados import (
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
+    PAYLOAD_SINIESTRO,
     UBICACION,
     Actores,
     bultos_detalle,
@@ -51,6 +52,7 @@ from tests.envios.conftest import (
     de_usuario,
     envio_dos_bultos,
     eventos_aplicables,
+    llevar_a_ruta,
     nuevo_evento,
 )
 from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, poner_estado_cuenta
@@ -1006,6 +1008,30 @@ def test_bulto_proyeccion_igual_a_derivacion_tras_cada_evento(sesion_lucg: Sessi
         registrar_evento(sesion_lucg, ev)
         comparar_con_derivacion(sesion_lucg, envio_id)
     assert _estados(sesion_lucg, envio_id) == ["ENTREGADO"] * 2
+
+
+def test_bulto_siniestro_por_bulto_y_agregacion(sesion_lucg: Session, actores: Actores) -> None:
+    """D-04: el envío queda SINIESTRADO solo cuando el último bulto vivo lo está."""
+    envio_id, (b1, b2) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
+    llevar_a_ruta(sesion_lucg, actores, envio_id)
+    assert _estados(sesion_lucg, envio_id) == ["EN_RUTA"] * 2
+
+    def siniestro(bulto_id: uuid.UUID) -> EventoRegistrado:
+        ev = de_usuario(
+            actores, TipoEvento.SINIESTRO, envio_id=envio_id, bulto_id=bulto_id, payload=PAYLOAD_SINIESTRO
+        )
+        return registrar_evento(sesion_lucg, ev)
+
+    assert siniestro(b1).estado_operativo is EstadoOperativo.EN_RUTA
+    assert _estados(sesion_lucg, envio_id) == ["SINIESTRADO", "EN_RUTA"]
+    assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "EN_RUTA"
+    comparar_con_derivacion(sesion_lucg, envio_id)
+
+    assert siniestro(b2).estado_operativo is EstadoOperativo.SINIESTRADO
+    assert _estados(sesion_lucg, envio_id) == ["SINIESTRADO"] * 2
+    envio = _envio(sesion_lucg, envio_id)
+    assert (envio["estado_operativo"], envio["custodia_tipo"]) == ("SINIESTRADO", "NINGUNA")
+    comparar_con_derivacion(sesion_lucg, envio_id)
 
 
 def test_diferencias_error_sin_lista_y_ordenado() -> None:
