@@ -82,7 +82,7 @@ def _cuenta(con: Connection) -> uuid.UUID:
 
 
 def _entrega(con: Connection, cuenta: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
-    """Como `postgres`: un envío y un evento IMILE_ENTREGA suyo (sin pasar por registrar_evento)."""
+    """Como `postgres`: un envío y un evento IMILE_ENTREGA del conector (sin pasar por registrar_evento)."""
     envio = uuid.UUID(
         str(
             con.execute(
@@ -94,7 +94,7 @@ def _entrega(con: Connection, cuenta: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
     con.execute(
         text(
             "insert into app.eventos (id, envio_id, cuenta_id, tipo, actor_tipo, hora_dispositivo)"
-            " values (:id, :e, :c, 'IMILE_ENTREGA', 'SISTEMA', now())"
+            " values (:id, :e, :c, 'IMILE_ENTREGA', 'CONECTOR', now())"
         ),
         {"id": evento, "e": envio, "c": cuenta},
     )
