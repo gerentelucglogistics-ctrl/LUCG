@@ -89,7 +89,7 @@ describe("invalidación tras escribir en la recepción", () => {
   it.each(casos)("%s invalida la relación (y con ella su recepción)", async (_nombre, hook, valores) => {
     POST.mockResolvedValue(ok({}));
     const { envoltura, invalidar } = preparar();
-    const { result } = renderHook(hook, { wrapper: envoltura });
+    const { result } = renderHook(() => hook(), { wrapper: envoltura });
     await act(() => (result.current.mutateAsync as (v: unknown) => Promise<unknown>)(valores));
     const invalidadas = invalidar.mock.calls.map(([f]) => f?.queryKey);
     expect(invalidadas).toContainEqual(claves.relacion("r1"));
