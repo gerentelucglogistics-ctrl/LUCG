@@ -512,7 +512,7 @@ Plans:
 
 - [x] 02.2-01-PLAN.md — tabla de agregación bultos → envío en el documento y en código con paridad; faltante (D-17); skill y glosario (W1)
 - [x] 02.2-02-PLAN.md — migración 0014: catálogo app.bodegas con la principal APARTADO [BLOCKING schema local]; fábricas de actores (W1)
-- [ ] 02.2-03-PLAN.md — permisos por tipo de evento (PERMISO_EVENTO) y permisos.md con dos tablas (W1)
+- [x] 02.2-03-PLAN.md — permisos por tipo de evento (PERMISO_EVENTO) y permisos.md con dos tablas (W1)
 - [ ] 02.2-04-PLAN.md — derivación por bulto (aplicar_envio, derivar_envio), errores nuevos, ADR-023 y exhaustiva pura (W2)
 - [ ] 02.2-05-PLAN.md — ola de fixtures en tests/envios: actores reales, bodega del catálogo y repartidor activo (W2)
 - [ ] 02.2-15-PLAN.md — ola de fixtures en liquidación, proyección protegida y migraciones 0007/0008 (W2)
