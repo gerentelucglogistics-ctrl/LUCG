@@ -7,10 +7,23 @@ export type PropsCargaArchivo = {
   alElegir: (archivo: File) => void;
   deshabilitado?: boolean;
   motivoDeshabilitado?: string;
+  /** Extensiones del selector de archivos (atributo `accept`). Por defecto, el Excel de IMILE. */
+  aceptar?: string;
+  /** Texto de la zona. */
+  texto?: string;
+  /** Nombre accesible del campo de archivo. */
+  etiquetaArchivo?: string;
 };
 
 /** Zona de carga. Solo entrega el `File`; no lo lee ni valida su contenido (regla 5). */
-export function CargaArchivo({ alElegir, deshabilitado, motivoDeshabilitado }: PropsCargaArchivo) {
+export function CargaArchivo({
+  alElegir,
+  deshabilitado,
+  motivoDeshabilitado,
+  aceptar = ".xlsx",
+  texto = "Arrastra aquí el archivo de IMILE (.xlsx) o selecciónalo",
+  etiquetaArchivo = "Archivo de IMILE",
+}: PropsCargaArchivo) {
   const entrada = useRef<HTMLInputElement>(null);
   const [arrastrando, setArrastrando] = useState(false);
   const idMotivo = useId();
@@ -38,14 +51,14 @@ export function CargaArchivo({ alElegir, deshabilitado, motivoDeshabilitado }: P
         )}
       >
         <FileSpreadsheet aria-hidden className="size-6 text-navy-900" />
-        <p className="text-base text-ink">Arrastra aquí el archivo de IMILE (.xlsx) o selecciónalo</p>
+        <p className="text-base text-ink">{texto}</p>
         <input
           ref={entrada}
           type="file"
-          accept=".xlsx"
+          accept={aceptar}
           className="sr-only"
           tabIndex={-1}
-          aria-label="Archivo de IMILE"
+          aria-label={etiquetaArchivo}
           disabled={deshabilitado}
           onChange={(e) => {
             const archivo = e.target.files?.[0];
