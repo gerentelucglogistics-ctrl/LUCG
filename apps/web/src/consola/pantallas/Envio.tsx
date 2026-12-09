@@ -2,7 +2,7 @@ import { Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, Li
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useEnvio, useResolver } from "../lib/consultas";
+import { useCustodia, useEnvio, useResolver } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { textoEvento, textoControl } from "../lib/etiquetas";
 import { fechaHora } from "../lib/formato";
@@ -101,6 +101,75 @@ function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
   );
 }
 
+/**
+ * Cadena de custodia por bulto (D-14): pinta lo que da GET /envios/{id}/custodia en el orden recibido; tramos, nombres
+ * y «supuesto» los resuelve la API (regla 5). Su error no tumba el resto del detalle.
+ */
+function CadenaCustodia({ envioId }: { envioId: string }) {
+  const enLinea = useEnLinea();
+  const custodia = useCustodia(envioId);
+  const c = custodia.data;
+
+  function contenido() {
+    if (!enLinea && !c) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
+    if (custodia.isError) {
+      return (
+        <EstadoLista
+          estado="error"
+          mensaje="No pudimos cargar la cadena de custodia. Revisa la conexión y toca «Reintentar»."
+          alReintentar={() => void custodia.refetch()}
+        />
+      );
+    }
+    if (!c) return <EstadoLista estado="cargando" />;
+    if (c.bultos.every((b) => b.tramos.length === 0)) {
+      return (
+        <EstadoLista
+          estado="vacio"
+          titulo="Este envío aún no tiene custodia registrada"
+          instruccion="La custodia aparece cuando el envío se recibe en bodega."
+        />
+      );
+    }
+    return (
+      <div className="flex flex-col gap-4">
+        {c.bultos.map((b) => (
+          <section key={b.bulto_id} data-testid="cadena-bulto" className="flex flex-col gap-2">
+            <h3 className="text-base font-bold text-navy-900">Bulto {b.codigo}</h3>
+            <ol className="flex flex-col gap-2">
+              {b.tramos.map((t) => (
+                <li key={t.evento_id} data-testid="tramo-custodia" className="flex flex-col border-l-4 border-line pl-3 text-base text-ink">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold">{t.custodio_nombre ? `${t.custodia_nombre} · ${t.custodio_nombre}` : t.custodia_nombre}</span>
+                    {t.supuesto ? (
+                      <span className="rounded-control bg-estado-info-fondo px-2 text-sm text-ink" title="Bodega principal supuesta: el evento no guardó la bodega">
+                        supuesto
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="text-sm text-muted">
+                    desde {fechaHora(t.desde)} · {t.hasta ? `hasta ${fechaHora(t.hasta)}` : "vigente"}
+                  </span>
+                  <span className="text-sm text-muted">{textoEvento(t.evento_tipo)}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="cadena-custodia">
+      <Tarjeta className="flex flex-col gap-4">
+        <h2 className="text-xl font-bold text-navy-900">Cadena de custodia</h2>
+        {contenido()}
+      </Tarjeta>
+    </div>
+  );
+}
+
 /** Detalle (D-01.9): proyección de la API, referencias, bultos y eventos en el orden recibido, en hora de Bogotá. */
 export function DetalleEnvio() {
   const { id = "" } = useParams();
@@ -195,6 +264,7 @@ export function DetalleEnvio() {
               </ul>
             )}
           </Tarjeta>
+          <CadenaCustodia envioId={e.id} />
         </div>
         <Tarjeta className="flex flex-col gap-4">
           <h2 className="text-xl font-bold text-navy-900">Eventos</h2>

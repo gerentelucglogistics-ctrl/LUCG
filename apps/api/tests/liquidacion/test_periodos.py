@@ -160,7 +160,7 @@ def test_resumen_global_incluye_la_cuenta(sesion_lucg: Session, cuenta: uuid.UUI
     assert _fila(r, ids["a"]).entregas_liquidadas == 82
 
 
-def test_resumen_con_reverso(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_resumen_con_reverso(sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID) -> None:
     ids = _generado(sesion_lucg, cuenta)
     del_a = [c for c in cargos_activos(sesion_lucg, cuenta, repartidor_id=ids["a"]) if c.periodo == "2026-10"]
     revertir_y_regenerar(
@@ -168,7 +168,7 @@ def test_resumen_con_reverso(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
         cuenta_id=cuenta,
         cargos=del_a[:1],
         repartidor_nuevo=None,
-        actor_id=ACTOR,
+        actor_id=actor,  # el reverso es una CORRECCION: exige un actor real con envios.corregir (D-06)
         motivo="Entrega mal asignada",
     )
     f = _fila(resumen(sesion_lucg, "2026-10", cuenta_id=cuenta, ahora=AHORA), ids["a"])

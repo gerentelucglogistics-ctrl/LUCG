@@ -10,8 +10,10 @@ Contrato de claves del payload del cargo (lo arma liquidacion; aquí solo se reg
 Sin nombres ni documentos: el payload es inmutable (Pitfall 8).
 
 El cargo no mueve el envío (CARGO_GENERADO es un evento sin cambio de estado). El reverso es una CORRECCION
-de un usuario coordinador o superadministrador cuyo `estado_destino` es el estado actual del envío, leído con
-FOR UPDATE en la misma transacción: la proyección queda idéntica y registrar_evento deja la auditoría (R14).
+de un usuario coordinador o superadministrador sin `estado_destino` (solo `motivo` y `cargo`; ADR-023,
+Pitfall 3): no cambia el estado ni la custodia de ningún bulto, así un envío ENTREGADO_PARCIAL conserva el
+estado de cada bulto, y registrar_evento deja la auditoría (R14). Antes llevaba el estado agregado como
+destino, lo que aplanaba los bultos de un envío de varios.
 """
 
 import uuid
@@ -51,11 +53,12 @@ def registrar_reverso_cargo(
     motivo: str,
     cargo: Mapping[str, Any],
 ) -> EventoRegistrado:
-    """CORRECCION del CARGO_GENERADO `cargo_id` que deja el envío en su estado actual (D-05)."""
-    estado = s.execute(
-        text("select estado_operativo::text from app.envios where id = :id for update"), {"id": envio_id}
-    ).scalar_one_or_none()
-    if estado is None:
+    """CORRECCION sin `estado_destino` del CARGO_GENERADO `cargo_id`: no cambia el envío ni sus bultos (D-05;
+    D-04 de 2.2, Pitfall 3)."""
+    existe = s.execute(
+        text("select exists (select 1 from app.envios where id = :id)"), {"id": envio_id}
+    ).scalar_one()
+    if not existe:
         raise EnvioNoEncontrado(envio_id)
     ev = EventoNuevo(
         id=reverso_id,
@@ -64,6 +67,6 @@ def registrar_reverso_cargo(
         actor_tipo=ActorTipo.USUARIO,
         actor_id=actor_id,
         corrige_evento_id=cargo_id,
-        payload={"estado_destino": estado, "motivo": motivo, "cargo": dict(cargo)},
+        payload={"motivo": motivo, "cargo": dict(cargo)},
     )
     return registrar_evento(s, ev)

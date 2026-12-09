@@ -15,6 +15,9 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
+from tests.fabricas import crear_actor
 
 
 @pytest.fixture
@@ -43,14 +46,29 @@ def _cuenta(con: Connection) -> uuid.UUID:
     return uuid.UUID(str(fila))
 
 
+def _coordinador(con: Connection) -> uuid.UUID:
+    """Usuario real con rol `coordinador` (tiene `envios.corregir`), creado en la transacción de la prueba."""
+    with Session(bind=con, join_transaction_mode="create_savepoint") as s:
+        actor = crear_actor(s, "coordinador")
+        s.commit()  # libera el savepoint; la transacción externa sigue y termina en rollback
+    return actor
+
+
 def _evento(con: Connection, envio: uuid.UUID, cuenta: uuid.UUID, tipo: str) -> uuid.UUID:
+    """Inserta como `postgres` un evento con el actor que lo registra en la app: la entrega IMILE es del
+    conector, el reverso (CORRECCION) de un coordinador real y el CARGO_GENERADO del sistema."""
+    actor_tipo, actor_id = "SISTEMA", None
+    if tipo == "IMILE_ENTREGA":
+        actor_tipo = "CONECTOR"
+    elif tipo == "CORRECCION":
+        actor_tipo, actor_id = "USUARIO", _coordinador(con)
     evento = uuid.uuid4()
     con.execute(
         text(
-            "insert into app.eventos (id, envio_id, cuenta_id, tipo, actor_tipo, hora_dispositivo)"
-            " values (:id, :e, :c, :t, 'SISTEMA', now())"
+            "insert into app.eventos (id, envio_id, cuenta_id, tipo, actor_tipo, actor_id, hora_dispositivo)"
+            " values (:id, :e, :c, :t, :at, :a, now())"
         ),
-        {"id": evento, "e": envio, "c": cuenta, "t": tipo},
+        {"id": evento, "e": envio, "c": cuenta, "t": tipo, "at": actor_tipo, "a": actor_id},
     )
     return evento
 

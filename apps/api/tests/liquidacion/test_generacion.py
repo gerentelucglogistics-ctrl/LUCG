@@ -257,7 +257,8 @@ def test_inconsistentes_por_tarifa_distinta(sesion_lucg: Session, cuenta: uuid.U
     assert generar_cargos_cuenta(sesion_lucg, cuenta).inconsistentes == 15
 
 
-def _sacar_de_entregado(s: Session, envio_id: uuid.UUID) -> None:
+def _sacar_de_entregado(s: Session, envio_id: uuid.UUID, actor: uuid.UUID) -> None:
+    """CORRECCION de un coordinador real (`actor`) que devuelve el envío a bodega."""
     fijar_contexto(s, "lucg", None, ["coordinador"])
     registrar_evento(
         s,
@@ -265,19 +266,19 @@ def _sacar_de_entregado(s: Session, envio_id: uuid.UUID) -> None:
             TipoEvento.CORRECCION,
             ActorTipo.USUARIO,
             envio_id=envio_id,
-            actor_id=uuid.uuid4(),
+            actor_id=actor,
             payload={"estado_destino": "RECIBIDO_BODEGA", "motivo": "Entrega registrada por error"},
         ),
     )
 
 
-def test_envio_fuera_de_entregado(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_envio_fuera_de_entregado(sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID) -> None:
     a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
     crear_tarifa(sesion_lucg, a, T1, DESDE)
     confirmar_da(sesion_lucg, cuenta, da(1), a)
     del_da = [e for e in entregas_para_cargos(sesion_lucg, cuenta) if e.da_normalizado == da(1)]
     sin_cargo, con_cargo = del_da[0], del_da[1]
-    _sacar_de_entregado(sesion_lucg, sin_cargo.envio_id)
+    _sacar_de_entregado(sesion_lucg, sin_cargo.envio_id, actor)
     clases = {c.entrega.evento_id: c.clase for c in clasificar_entregas(sesion_lucg, cuenta).items}
     assert clases[sin_cargo.evento_id] == "NO_ENTREGADO"
     r = generar_cargos_cuenta(sesion_lucg, cuenta)
@@ -287,7 +288,7 @@ def test_envio_fuera_de_entregado(sesion_lucg: Session, cuenta: uuid.UUID) -> No
     ).scalar_one()
     assert existe == 0
     # Con cargo activo: se cuenta como inconsistente y no se reversa.
-    _sacar_de_entregado(sesion_lucg, con_cargo.envio_id)
+    _sacar_de_entregado(sesion_lucg, con_cargo.envio_id, actor)
     antes = foto_liquidacion(sesion_lucg, cuenta)
     r = generar_cargos_cuenta(sesion_lucg, cuenta)
     assert (r.generados, r.inconsistentes) == (0, 1)
@@ -425,7 +426,7 @@ def _activos_del_envio(s: Session, envio_id: uuid.UUID) -> int:
 
 
 def test_una_entrega_repetida_del_envio_no_paga_dos_veces(
-    sesion_lucg: Session, cuenta: uuid.UUID, storage_compartido: dict[str, bytes]
+    sesion_lucg: Session, cuenta: uuid.UUID, storage_compartido: dict[str, bytes], actor: uuid.UUID
 ) -> None:
     a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
     crear_tarifa(sesion_lucg, a, T1, DESDE)
@@ -433,7 +434,7 @@ def test_una_entrega_repetida_del_envio_no_paga_dos_veces(
     generar_cargos_cuenta(sesion_lucg, cuenta)
     primera = next(e for e in entregas_para_cargos(sesion_lucg, cuenta) if e.da_normalizado == da(1))
     assert _activos_del_envio(sesion_lucg, primera.envio_id) == 1
-    _sacar_de_entregado(sesion_lucg, primera.envio_id)
+    _sacar_de_entregado(sesion_lucg, primera.envio_id, actor)
     nueva = _segunda_entrega(sesion_lucg, cuenta, primera.envio_id, "2026-10-30 12:00:00")
     assert nueva != primera.evento_id
     clases = {c.entrega.evento_id: c.clase for c in clasificar_entregas(sesion_lucg, cuenta).items}
@@ -444,7 +445,7 @@ def test_una_entrega_repetida_del_envio_no_paga_dos_veces(
 
 
 def test_reasignar_no_regenera_un_envio_fuera_de_entregado_y_la_nueva_entrega_paga_una_vez(
-    sesion_lucg: Session, cuenta: uuid.UUID, storage_compartido: dict[str, bytes]
+    sesion_lucg: Session, cuenta: uuid.UUID, storage_compartido: dict[str, bytes], actor: uuid.UUID
 ) -> None:
     a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
     d = crear_repartidor(sesion_lucg, f"Repartidor D {sufijo()}")
@@ -453,10 +454,8 @@ def test_reasignar_no_regenera_un_envio_fuera_de_entregado_y_la_nueva_entrega_pa
     eq = confirmar_da(sesion_lucg, cuenta, da(1), a)
     generar_cargos_cuenta(sesion_lucg, cuenta)
     primera = next(e for e in entregas_para_cargos(sesion_lucg, cuenta) if e.da_normalizado == da(1))
-    _sacar_de_entregado(sesion_lucg, primera.envio_id)
-    reasignar(
-        sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo="Lo cubrió D"), actor_id=uuid.uuid4()
-    )
+    _sacar_de_entregado(sesion_lucg, primera.envio_id, actor)
+    reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo="Lo cubrió D"), actor_id=actor)
     # El reverso sí; el cargo nuevo no: el envío ya no está ENTREGADO (los demás del DA sí se regeneran).
     assert _activos_del_envio(sesion_lucg, primera.envio_id) == 0
     activos_d = sesion_lucg.execute(
@@ -478,7 +477,7 @@ def test_reasignar_no_regenera_un_envio_fuera_de_entregado_y_la_nueva_entrega_pa
 
 
 def test_cada_lote_relee_las_entregas(
-    sesion_lucg: Session, cuenta: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+    sesion_lucg: Session, cuenta: uuid.UUID, monkeypatch: pytest.MonkeyPatch, actor: uuid.UUID
 ) -> None:
     """Entre lotes se sueltan los bloqueos: una corrección hecha entonces se ve en el lote siguiente."""
     a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
@@ -492,7 +491,7 @@ def test_cada_lote_relee_las_entregas(
         cargo = original(s, *args)
         if not corregido:
             corregido.append(True)
-            _sacar_de_entregado(s, objetivo.envio_id)  # otra petición, entre este lote y el siguiente
+            _sacar_de_entregado(s, objetivo.envio_id, actor)  # otra petición, entre este lote y el siguiente
             fijar_contexto_db(s, None)
         return cargo
 

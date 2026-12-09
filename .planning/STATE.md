@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 2.2
-current_phase_name: máquina de estados completa y custodia; pruebas de toda transición
-current_plan: Not started
-status: planning
-stopped_at: Phase 2.1 context gathered
-last_updated: "2026-12-08T23:36:47.297Z"
-last_activity: 2026-12-08
+current_phase: 02.2
+current_phase_name: m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans
+current_plan: 14
+status: executing
+stopped_at: Phase 2.2 context gathered
+last_updated: "2026-12-09T07:44:53.820Z"
+last_activity: 2026-12-09
 progress:
   total_phases: 37
   completed_phases: 12
-  total_plans: 150
-  completed_plans: 150
+  total_plans: 165
+  completed_plans: 163
   percent: 32
 ---
 
@@ -161,27 +161,27 @@ principal; único paso humano: aprobación de jaras97), luego `/clear` y `/gsd:d
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 02.1 — Cuentas, contratos y reglas; usuarios y roles; RLS completa
+**Current focus:** Phase 02.2 — m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans
 
 ## Current Position
 
-Phase: 02.1 (Cuentas, contratos y reglas; usuarios y roles; RLS completa) — EXECUTING
-Plan: 23 of 23
-**Current Phase:** 2.2
-**Current Phase Name:** máquina de estados completa y custodia; pruebas de toda transición
-**Current Plan:** Not started
-**Total Plans in Phase:** 23
-**Status:** Ready to plan
-**Last Activity:** 2026-12-08
-**Last Activity Description:** Phase 02.1 complete, transitioned to Phase 2.2
+Phase: 02.2 (m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans) — EXECUTING
+Plan: 14 of 15
+**Current Phase:** 02.2
+**Current Phase Name:** m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans
+**Current Plan:** 14
+**Total Plans in Phase:** 15
+**Status:** Ready to execute
+**Last Activity:** 2026-12-09
+**Last Activity Description:** Phase 02.2 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-08T04:54:39.475Z
-**Stopped at:** Phase 2.1 context gathered
-**Resume File:** .planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/02.1-CONTEXT.md
+**Last session:** 2026-12-09T02:07:15.653Z
+**Stopped at:** Phase 2.2 context gathered
+**Resume File:** .planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/02.2-CONTEXT.md
 
 ## Performance Metrics
 

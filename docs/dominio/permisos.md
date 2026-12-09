@@ -33,3 +33,72 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | usuarios.desactivar | ✓ | ✓ |  |  |  |  |  |
 | cuenta_usuarios.gestionar |  |  |  |  | ✓ |  |  |
 | aceptaciones.registrar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| envios.crear | ✓ | ✓ |  |  | ✓ | ✓ |  |
+| envios.anular | ✓ | ✓ |  |  | ✓ | ✓ |  |
+| envios.recibir | ✓ | ✓ | ✓ |  |  |  |  |
+| envios.clasificar | ✓ | ✓ | ✓ |  |  |  |  |
+| envios.bloquear | ✓ | ✓ | ✓ |  |  |  |  |
+| envios.desbloquear | ✓ | ✓ |  |  |  |  |  |
+| envios.asignar | ✓ | ✓ |  |  |  |  |  |
+| envios.custodia_repartidor | ✓ |  |  | ✓ |  |  |  |
+| envios.ruta | ✓ |  |  | ✓ |  |  |  |
+| envios.intentos | ✓ |  |  | ✓ |  |  |  |
+| envios.reprogramar | ✓ | ✓ |  | ✓ |  |  |  |
+| envios.retornar | ✓ | ✓ | ✓ |  |  |  |  |
+| envios.faltante | ✓ | ✓ |  |  |  |  |  |
+| envios.decidir_novedad | ✓ | ✓ |  |  |  |  |  |
+| envios.devolver | ✓ | ✓ |  |  |  |  |  |
+| envios.transportador_tercero | ✓ | ✓ |  |  |  |  |  |
+| envios.siniestro | ✓ | ✓ |  |  |  |  |  |
+| recaudo.cobrar | ✓ | ✓ |  | ✓ |  |  |  |
+| recaudo.legalizar | ✓ | ✓ |  |  |  |  |  |
+| recaudo.girar | ✓ | ✓ |  |  |  |  |  |
+
+## Permisos por evento
+
+Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EVENTO`, fase 2.2); la prueba
+`apps/api/tests/envios/test_permisos_evento.py` falla si esta tabla y el código difieren.
+
+- D-06: `registrar_evento` revisa el permiso del actor para el tipo de evento, además de la matriz de estados.
+  Los eventos de actor CONECTOR y SISTEMA no pasan por roles.
+- D-07: bodega recibe, clasifica, bloquea y escanea los retornos; coordinador hace lo de bodega y además desbloquea,
+  asigna, decide novedades, devuelve, entrega a transportador tercero, declara siniestros, corrige y maneja recaudos;
+  repartidor recibe la custodia, inicia ruta, registra intentos, reprograma y cobra recaudos.
+- D-08: los roles externos (administrador, operador) solo crean y anulan guías de su cuenta; consulta no registra
+  eventos. La escritura en la base para externos se abre con sus pantallas en 5.2.
+- D-09: el siniestro solo lo declaran superadministrador y coordinador.
+- D-12: CUSTODIA_REPARTIDOR y TRANSFERENCIA exigen además que el actor sea el repartidor que recibe; RETORNO_BODEGA lo
+  escanea quien recibe en bodega.
+- El reparto de asignar, faltante, reprogramar y recaudos es «por confirmar: coordinación».
+
+| evento | permiso |
+| --- | --- |
+| ENVIO_CREADO | envios.crear |
+| RELACION_IMPORTADA | envios.crear |
+| RECEPCION_ESCANEO | envios.recibir |
+| RECEPCION_CERRADA | envios.recibir |
+| DIFERENCIA_RECEPCION | envios.recibir |
+| CLASIFICADO | envios.clasificar |
+| BLOQUEADO | envios.bloquear |
+| DESBLOQUEADO | envios.desbloquear |
+| ASIGNADO | envios.asignar |
+| DESASIGNADO | envios.asignar |
+| CUSTODIA_REPARTIDOR | envios.custodia_repartidor |
+| RUTA_INICIADA | envios.ruta |
+| INTENTO_EXITOSO | envios.intentos |
+| INTENTO_PARCIAL | envios.intentos |
+| INTENTO_FALLIDO | envios.intentos |
+| NOVEDAD_DECISION | envios.decidir_novedad |
+| REPROGRAMADO | envios.reprogramar |
+| TRANSFERENCIA | envios.custodia_repartidor |
+| RETORNO_BODEGA | envios.retornar |
+| FALTANTE | envios.faltante |
+| LOTE_DEVOLUCION | envios.devolver |
+| DEVUELTO | envios.devolver |
+| ENTREGA_TRANSPORTADOR_TERCERO | envios.transportador_tercero |
+| SINIESTRO | envios.siniestro |
+| ANULADO | envios.anular |
+| RECAUDO_COBRADO | recaudo.cobrar |
+| RECAUDO_LEGALIZADO | recaudo.legalizar |
+| RECAUDO_GIRADO | recaudo.girar |
+| CORRECCION | envios.corregir |

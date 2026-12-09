@@ -2,8 +2,10 @@
 
 `app.eventos` no admite DELETE: las pruebas limpian con el rollback de la transacción de `sesion_lucg`.
 `crear_cuenta`, `crear_contrato` y `fijar_contexto` viven en `tests/fabricas.py`; `nuevo_evento` y
-`datos_envio` arman las entradas de `registrar_evento`. `eventos_aplicables`,
-`proyeccion_guardada` y `bultos_guardados` leen lo guardado para compararlo con `derivar_estado`.
+`datos_envio` arman las entradas de `registrar_evento`; `actores`/`actor_para` dan el usuario real con el
+permiso del tipo (D-06) y `UBICACION` la bodega del catálogo (D-11). `eventos_aplicables`,
+`proyeccion_guardada`, `bultos_guardados` y `bultos_detalle` leen lo guardado para compararlo con
+`derivar_estado`/`derivar_envio` (`derivar_guardado`, `comparar_con_derivacion`; D-05 de 2.2).
 `cuenta_todo` y `cuenta_dos` son cuentas con las fixtures IMILE importadas una vez por módulo (seguimiento).
 """
 
@@ -15,7 +17,8 @@ import pytest
 from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
-from app.modules.envios.derivacion import EventoAplicable, Proyeccion
+from app.core.permisos import PERMISOS
+from app.modules.envios.derivacion import EventoAplicable, Proyeccion, ProyeccionEnvio, derivar_envio
 from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo
 from app.modules.envios.estados import (
     ActorTipo,
@@ -25,8 +28,47 @@ from app.modules.envios.estados import (
     TipoCustodia,
     TipoEvento,
 )
+from app.modules.envios.permisos_evento import PERMISO_EVENTO
+from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, importar_todas
-from tests.fabricas import crear_cuenta_imile, sesion_en
+from tests.fabricas import BODEGA_PRINCIPAL, crear_actor, crear_cuenta_imile, sesion_en
+
+#: Bodega de los eventos que dejan custodia BODEGA (D-11): la principal del catálogo (0014).
+UBICACION = BODEGA_PRINCIPAL
+#: Roles internos con un actor en `actores`, en el orden en que `actor_para` los prefiere.
+ROLES_ACTOR = ("bodega", "repartidor", "coordinador", "superadministrador")
+#: Payload mínimo de un SINIESTRO de usuario (D-09): valor cobrado en texto decimal y soporte.
+PAYLOAD_SINIESTRO: dict[str, Any] = {"valor_cobrado": "0", "soporte": "prueba"}
+
+Actores = dict[str, uuid.UUID]
+
+
+def crear_actores(s: Session) -> Actores:
+    """Un usuario ACTIVO por rol interno de `ROLES_ACTOR` (el repartidor con ficha activa). No confirma."""
+    return {rol: crear_actor(s, rol) for rol in ROLES_ACTOR}
+
+
+@pytest.fixture
+def actores(sesion_lucg: Session) -> Actores:
+    """Actores reales (rol → id de app.usuarios) en la transacción de `sesion_lucg`."""
+    return crear_actores(sesion_lucg)
+
+
+@pytest.fixture
+def coordinador(actores: Actores) -> uuid.UUID:
+    """Actor real de las correcciones (`envios.corregir`), también del reverso de un cargo."""
+    return actor_para(actores, TipoEvento.CORRECCION)
+
+
+def actor_para(actores: Actores, tipo: TipoEvento) -> uuid.UUID:
+    """Actor del primer rol de `ROLES_ACTOR` con `PERMISO_EVENTO[tipo]` (la misma fuente del servicio, D-06).
+
+    `KeyError` si el tipo no es de USUARIO (IMILE_*, CARGO_GENERADO) o ningún rol interno lo tiene."""
+    roles = PERMISOS[PERMISO_EVENTO[tipo]]
+    for rol in ROLES_ACTOR:
+        if rol in roles:
+            return actores[rol]
+    raise KeyError(f"ningún rol interno registra {tipo}")
 
 
 def nuevo_evento(tipo: TipoEvento, actor: ActorTipo, **kw: Any) -> EventoNuevo:
@@ -52,6 +94,84 @@ def datos_envio(cuenta_id: uuid.UUID, guia: str, **kw: Any) -> DatosEnvioNuevo:
     return DatosEnvioNuevo.model_validate(datos)
 
 
+# --- envíos de varios bultos (D-01..D-05 de 2.2) ----------------------------------------------------
+
+
+def envio_dos_bultos(s: Session, cuenta_id: uuid.UUID) -> tuple[uuid.UUID, list[uuid.UUID]]:
+    """Envío de dos bultos recibido en bodega por el conector: (envío, ids de bultos en orden de código)."""
+    guia = f"GUIA{uuid.uuid4().hex[:10].upper()}"
+    r = registrar_evento(
+        s,
+        nuevo_evento(TipoEvento.IMILE_LLEGADA, ActorTipo.CONECTOR, ubicacion_id=UBICACION),
+        envio_nuevo=datos_envio(cuenta_id, guia, bultos=[guia, f"{guia}-2"]),
+    )
+    return r.envio_id, [b["id"] for b in bultos_detalle(s, r.envio_id)]
+
+
+def de_usuario(actores: Actores, tipo: TipoEvento, **kw: Any) -> EventoNuevo:
+    """Evento USUARIO registrado por el actor real con el permiso del tipo (D-06)."""
+    return nuevo_evento(tipo, ActorTipo.USUARIO, actor_id=actor_para(actores, tipo), **kw)
+
+
+def llevar_a_ruta(
+    s: Session, actores: Actores, envio_id: uuid.UUID, bulto_id: uuid.UUID | None = None
+) -> None:
+    """De RECIBIDO_BODEGA a EN_RUTA por la matriz (CLASIFICADO, ASIGNADO, custodia del repartidor, ruta)."""
+    for tipo in (TipoEvento.CLASIFICADO, TipoEvento.ASIGNADO):
+        registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id, bulto_id=bulto_id))
+    repartidor = actores["repartidor"]
+    for tipo in (TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.RUTA_INICIADA):
+        ev = nuevo_evento(tipo, ActorTipo.USUARIO, actor_id=repartidor, envio_id=envio_id, bulto_id=bulto_id)
+        registrar_evento(s, ev)
+
+
+def envio_imile_legado(s: Session, cuenta_id: uuid.UUID, codigos: list[str]) -> uuid.UUID:
+    """Envío como los del conector IMILE anteriores a 0014 (D-15): IMILE_LLEGADA sin `ubicacion_id` y
+    proyección RECIBIDO_BODEGA en BODEGA con `custodia_id` nulo (envío y bultos).
+
+    Exige una sesión sobre la conexión `postgres` con `set local role lucg_api` (como en test_custodia):
+    escribe como `postgres`, anuncia el evento (ADR-011, el trigger de la proyección lo exige) y vuelve a
+    `lucg_api`. Hora del servidor clock_timestamp() (Pitfall 8)."""
+    s.execute(text("reset role"))
+    try:
+        envio = s.execute(
+            text("insert into app.envios (cuenta_id) values (:c) returning id"), {"c": cuenta_id}
+        ).scalar_one()
+        for codigo in codigos:
+            s.execute(
+                text("insert into app.bultos (envio_id, cuenta_id, codigo) values (:e, :c, :k)"),
+                {"e": envio, "c": cuenta_id, "k": codigo},
+            )
+        evento = uuid.uuid4()
+        s.execute(
+            text(
+                "insert into app.eventos (id, envio_id, cuenta_id, tipo, hora_servidor, hora_dispositivo,"
+                " actor_tipo, payload) values (:id, :e, :c, 'IMILE_LLEGADA', clock_timestamp(), :h,"
+                " 'CONECTOR', '{}'::jsonb)"
+            ),
+            {"id": evento, "e": envio, "c": cuenta_id, "h": datetime.now(UTC)},
+        )
+        s.execute(text("select set_config('app.evento_en_curso', :id, true)"), {"id": str(evento)})
+        s.execute(
+            text(
+                "update app.envios set estado_operativo = 'RECIBIDO_BODEGA', custodia_tipo = 'BODEGA'"
+                " where id = :e"
+            ),
+            {"e": envio},
+        )
+        s.execute(
+            text(
+                "update app.bultos set estado = 'RECIBIDO_BODEGA', custodia_tipo = 'BODEGA'"
+                " where envio_id = :e"
+            ),
+            {"e": envio},
+        )
+        s.execute(text("select set_config('app.evento_en_curso', '', true)"))
+    finally:
+        s.execute(text("set local role lucg_api"))
+    return uuid.UUID(str(envio))
+
+
 # --- lectura de lo guardado ------------------------------------------------------------------------
 
 
@@ -59,8 +179,8 @@ def eventos_aplicables(s: Session, envio_id: uuid.UUID) -> list[EventoAplicable]
     """Eventos guardados del envío en el orden de la derivación (hora_servidor, id)."""
     filas = s.execute(
         text(
-            "select id, tipo, actor_tipo, hora_servidor, actor_id, ubicacion_id, payload from app.eventos"
-            " where envio_id = :id order by hora_servidor, id"
+            "select id, tipo, actor_tipo, hora_servidor, actor_id, ubicacion_id, payload, bulto_id"
+            " from app.eventos where envio_id = :id order by hora_servidor, id"
         ),
         {"id": envio_id},
     ).mappings()
@@ -73,6 +193,7 @@ def eventos_aplicables(s: Session, envio_id: uuid.UUID) -> list[EventoAplicable]
             actor_id=f["actor_id"],
             ubicacion_id=f["ubicacion_id"],
             payload=f["payload"],
+            bulto_id=f["bulto_id"],
         )
         for f in filas
     ]
@@ -95,6 +216,36 @@ def bultos_guardados(s: Session, envio_id: uuid.UUID) -> list[tuple[Any, ...]]:
     """(estado, custodia_tipo, custodia_id) de cada bulto del envío, ordenados por código."""
     sql = "select estado, custodia_tipo, custodia_id from app.bultos where envio_id = :id order by codigo"
     return [tuple(b) for b in s.execute(text(sql), {"id": envio_id})]
+
+
+def bultos_detalle(s: Session, envio_id: uuid.UUID) -> list[dict[str, Any]]:
+    """id, codigo, estado, custodia_tipo y custodia_id de cada bulto, en orden (codigo, id) (D-01)."""
+    sql = (
+        "select id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo, custodia_id"
+        " from app.bultos where envio_id = :id order by codigo, id"
+    )
+    return [dict(b) for b in s.execute(text(sql), {"id": envio_id}).mappings()]
+
+
+def derivar_guardado(s: Session, envio_id: uuid.UUID) -> ProyeccionEnvio:
+    """`derivar_envio` sobre los bultos y eventos guardados del envío (D-05)."""
+    monto = s.execute(
+        text("select monto_recaudo from app.envios where id = :id"), {"id": envio_id}
+    ).scalar_one()
+    bultos = [(b["id"], b["codigo"]) for b in bultos_detalle(s, envio_id)]
+    return derivar_envio(bultos, eventos_aplicables(s, envio_id), monto_recaudo=monto)
+
+
+def comparar_con_derivacion(s: Session, envio_id: uuid.UUID) -> None:
+    """D-05: cada bulto guardado y la fila del envío son iguales a `derivar_envio` sobre lo guardado."""
+    derivada = derivar_guardado(s, envio_id)
+    assert [
+        (b["id"], b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bultos_detalle(s, envio_id)
+    ] == [
+        (b.id, b.estado.value if b.estado else None, b.custodia_tipo.value, b.custodia_id)
+        for b in derivada.bultos
+    ]
+    assert proyeccion_guardada(s, envio_id) == derivada.como_proyeccion()
 
 
 # --- datos de seguimiento compartidos por módulo (ver `conexion_compartida` en tests/conftest.py) ---------

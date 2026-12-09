@@ -30,7 +30,7 @@ from app.modules.liquidacion.errores import (
     RepartidorNoEncontrado,
 )
 from app.modules.liquidacion.esquemas import ConfirmarEquivalenciaIn, NoLiquidableIn, ReasignarEquivalenciaIn
-from tests.fabricas import CONTEXTO_COORDINADOR, fijar_contexto
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor, fijar_contexto
 from tests.liquidacion.conftest import (
     T1,
     T2,
@@ -44,7 +44,6 @@ from tests.liquidacion.conftest import (
 )
 
 DESDE = date(2026, 10, 1)
-ACTOR = uuid.uuid4()
 MOTIVO = "Cambio de ruta de la semana"
 
 
@@ -152,27 +151,29 @@ def test_listar_sugerencia_filtra_y_pagina(sesion_lucg: Session, cuenta: uuid.UU
 # --- confirmar -----------------------------------------------------------------------------------------
 
 
-def test_confirmar_deja_auditoria(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_confirmar_deja_auditoria(sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID) -> None:
     a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
     _pendientes(sesion_lucg, cuenta)
     eq = _equivalencia(sesion_lucg, cuenta, da(3))
     r = confirmar(
-        sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=a, motivo="Es el mismo"), actor_id=ACTOR
+        sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=a, motivo="Es el mismo"), actor_id=actor
     )
-    assert (r.estado, r.repartidor_id, r.confirmado_por, r.entregas) == ("CONFIRMADA", a, ACTOR, 95)
+    assert (r.estado, r.repartidor_id, r.confirmado_por, r.entregas) == ("CONFIRMADA", a, actor, 95)
     assert r.confirmado_en is not None and r.sugerencia is None
     filas = _auditoria(sesion_lucg, "equivalencias_repartidor", eq)
     assert len(filas) == 1
     assert (filas[0]["accion"], filas[0]["actor_id"], filas[0]["motivo"]) == (
         "EQUIVALENCIA_CONFIRMADA",
-        ACTOR,
+        actor,
         "Es el mismo",
     )
     assert filas[0]["valor_anterior"] == {"estado": "PENDIENTE", "repartidor_id": None}
     assert filas[0]["valor_nuevo"] == {"estado": "CONFIRMADA", "repartidor_id": str(a)}
 
 
-def test_confirmar_repetido_otro_inactivo_e_inexistente(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_confirmar_repetido_otro_inactivo_e_inexistente(
+    sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID
+) -> None:
     suf = sufijo()
     a = crear_repartidor(sesion_lucg, f"Repartidor A {suf}")
     b = crear_repartidor(sesion_lucg, f"Repartidor B {suf}")
@@ -180,25 +181,27 @@ def test_confirmar_repetido_otro_inactivo_e_inexistente(sesion_lucg: Session, cu
     _pendientes(sesion_lucg, cuenta)
     eq = _equivalencia(sesion_lucg, cuenta, da(4))
     with pytest.raises(RepartidorInactivo):
-        confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=inactivo), actor_id=ACTOR)
+        confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=inactivo), actor_id=actor)
     with pytest.raises(RepartidorNoEncontrado):
-        confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=uuid.uuid4()), actor_id=ACTOR)
-    confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=a), actor_id=ACTOR)
-    otra = confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=a), actor_id=ACTOR)
+        confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=uuid.uuid4()), actor_id=actor)
+    confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=a), actor_id=actor)
+    otra = confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=a), actor_id=actor)
     assert otra.estado == "CONFIRMADA" and len(_auditoria(sesion_lucg, "equivalencias_repartidor", eq)) == 1
     with pytest.raises(EquivalenciaYaConfirmada):
-        confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=b), actor_id=ACTOR)
+        confirmar(sesion_lucg, eq, ConfirmarEquivalenciaIn(repartidor_id=b), actor_id=actor)
     with pytest.raises(EquivalenciaNoEncontrada):
-        confirmar(sesion_lucg, uuid.uuid4(), ConfirmarEquivalenciaIn(repartidor_id=a), actor_id=ACTOR)
+        confirmar(sesion_lucg, uuid.uuid4(), ConfirmarEquivalenciaIn(repartidor_id=a), actor_id=actor)
 
 
 # --- no liquidable (D-09) ------------------------------------------------------------------------------
 
 
-def test_no_liquidable_pendiente_no_genera_cargos(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_no_liquidable_pendiente_no_genera_cargos(
+    sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID
+) -> None:
     _pendientes(sesion_lucg, cuenta)
     eq = _equivalencia(sesion_lucg, cuenta, da(5))
-    r = marcar_no_liquidable(sesion_lucg, eq, NoLiquidableIn(motivo="Personal de bodega"), actor_id=ACTOR)
+    r = marcar_no_liquidable(sesion_lucg, eq, NoLiquidableIn(motivo="Personal de bodega"), actor_id=actor)
     assert (r.estado, r.repartidor_id, r.motivo) == ("NO_LIQUIDABLE", None, "Personal de bodega")
     p = listar_equivalencias(sesion_lucg, cuenta, estado="PENDIENTE", posicion=0, limite=100)
     assert p.total == 20 and da(5) not in {i.da for i in p.items}
@@ -209,15 +212,17 @@ def test_no_liquidable_pendiente_no_genera_cargos(sesion_lucg: Session, cuenta: 
         "EQUIVALENCIA_NO_LIQUIDABLE"
     ]
     coordinador(sesion_lucg)
-    repetido = marcar_no_liquidable(sesion_lucg, eq, NoLiquidableIn(motivo="Otra vez"), actor_id=ACTOR)
+    repetido = marcar_no_liquidable(sesion_lucg, eq, NoLiquidableIn(motivo="Otra vez"), actor_id=actor)
     assert repetido.motivo == "Personal de bodega"
     assert len(_auditoria(sesion_lucg, "equivalencias_repartidor", eq)) == 1
 
 
-def test_no_liquidable_sobre_confirmada_con_cargos_reversa(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_no_liquidable_sobre_confirmada_con_cargos_reversa(
+    sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID
+) -> None:
     a, _, eq = _con_cargos_de_da1(sesion_lucg, cuenta)
     assert _neto(sesion_lucg, cuenta, a) == (15, 15 * T1)
-    r = marcar_no_liquidable(sesion_lucg, eq, NoLiquidableIn(motivo="No era repartidor"), actor_id=ACTOR)
+    r = marcar_no_liquidable(sesion_lucg, eq, NoLiquidableIn(motivo="No era repartidor"), actor_id=actor)
     assert (r.estado, r.repartidor_id) == ("NO_LIQUIDABLE", None)
     assert _neto(sesion_lucg, cuenta, a) == (0, Decimal(0))
     assert generar_cargos_cuenta(sesion_lucg, cuenta).generados == 0
@@ -226,7 +231,7 @@ def test_no_liquidable_sobre_confirmada_con_cargos_reversa(sesion_lucg: Session,
 # --- reasignar (D-14) ----------------------------------------------------------------------------------
 
 
-def test_reasignar_reversa_y_regenera(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_reasignar_reversa_y_regenera(sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID) -> None:
     a, d, eq = _con_cargos_de_da1(sesion_lucg, cuenta)
     originales = (
         sesion_lucg.execute(
@@ -235,8 +240,8 @@ def test_reasignar_reversa_y_regenera(sesion_lucg: Session, cuenta: uuid.UUID) -
         .scalars()
         .all()
     )
-    r = reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=ACTOR)
-    assert (r.estado, r.repartidor_id, r.confirmado_por) == ("CONFIRMADA", d, ACTOR)
+    r = reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=actor)
+    assert (r.estado, r.repartidor_id, r.confirmado_por) == ("CONFIRMADA", d, actor)
     assert _neto(sesion_lucg, cuenta, a) == (0, Decimal(0))
     assert _neto(sesion_lucg, cuenta, d) == (15, 15 * T2)
     reversos = (
@@ -268,7 +273,7 @@ def test_reasignar_reversa_y_regenera(sesion_lucg: Session, cuenta: uuid.UUID) -
     ).all()
     assert (
         len(eventos) == 15
-        and {e[0] for e in eventos} == {ACTOR}
+        and {e[0] for e in eventos} == {actor}
         and {e[1] for e in eventos} == set(originales)
     )
     assert [f["accion"] for f in _auditoria(sesion_lucg, "equivalencias_repartidor", eq)] == [
@@ -281,29 +286,31 @@ def test_reasignar_reversa_y_regenera(sesion_lucg: Session, cuenta: uuid.UUID) -
     assert foto_liquidacion(sesion_lucg, cuenta) == foto
 
 
-def test_reasignar_mismo_destino_inactivo_y_pendiente(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_reasignar_mismo_destino_inactivo_y_pendiente(
+    sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID
+) -> None:
     a, _, eq = _con_cargos_de_da1(sesion_lucg, cuenta)
     inactivo = crear_repartidor(sesion_lucg, f"Repartidor I {sufijo()}", activo=False)
     foto = foto_liquidacion(sesion_lucg, cuenta)
     igual = reasignar(
-        sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=a, motivo=MOTIVO), actor_id=ACTOR
+        sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=a, motivo=MOTIVO), actor_id=actor
     )
     assert igual.repartidor_id == a and foto_liquidacion(sesion_lucg, cuenta) == foto
     with pytest.raises(RepartidorInactivo):
         reasignar(
-            sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=inactivo, motivo=MOTIVO), actor_id=ACTOR
+            sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=inactivo, motivo=MOTIVO), actor_id=actor
         )
     pendiente = _equivalencia(sesion_lucg, cuenta, da(6))
     with pytest.raises(EquivalenciaNoConfirmada):
         reasignar(
-            sesion_lucg, pendiente, ReasignarEquivalenciaIn(repartidor_id=a, motivo=MOTIVO), actor_id=ACTOR
+            sesion_lucg, pendiente, ReasignarEquivalenciaIn(repartidor_id=a, motivo=MOTIVO), actor_id=actor
         )
     assert _auditoria(sesion_lucg, "equivalencias_repartidor", eq) == []
 
 
-def test_reasignar_a_null_solo_reversa(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_reasignar_a_null_solo_reversa(sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID) -> None:
     a, _, eq = _con_cargos_de_da1(sesion_lucg, cuenta)
-    r = reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=None, motivo=MOTIVO), actor_id=ACTOR)
+    r = reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=None, motivo=MOTIVO), actor_id=actor)
     assert (r.estado, r.repartidor_id, r.motivo) == ("NO_LIQUIDABLE", None, MOTIVO)
     assert _neto(sesion_lucg, cuenta, a) == (0, Decimal(0))
     activos = sesion_lucg.execute(
@@ -316,11 +323,11 @@ def test_reasignar_a_null_solo_reversa(sesion_lucg: Session, cuenta: uuid.UUID) 
     assert activos == 0
 
 
-def test_reasignar_sin_tarifa_solo_reversa(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_reasignar_sin_tarifa_solo_reversa(sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID) -> None:
     a, _, eq = _con_cargos_de_da1(sesion_lucg, cuenta)
     sin_tarifa = crear_repartidor(sesion_lucg, f"Repartidor S {sufijo()}")
     reasignar(
-        sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=sin_tarifa, motivo=MOTIVO), actor_id=ACTOR
+        sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=sin_tarifa, motivo=MOTIVO), actor_id=actor
     )
     assert _neto(sesion_lucg, cuenta, a) == (0, Decimal(0))
     assert _neto(sesion_lucg, cuenta, sin_tarifa) == (0, Decimal(0))
@@ -329,13 +336,15 @@ def test_reasignar_sin_tarifa_solo_reversa(sesion_lucg: Session, cuenta: uuid.UU
     assert _neto(sesion_lucg, cuenta, sin_tarifa) == (15, 15 * T2)
 
 
-def test_reasignar_periodo_cerrado_va_al_primero_abierto(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_reasignar_periodo_cerrado_va_al_primero_abierto(
+    sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID
+) -> None:
     a, d, eq = _con_cargos_de_da1(sesion_lucg, cuenta)
     marcar_cerrado(sesion_lucg, "2026-10")
     cerrado = "select * from app.cargos where cuenta_id = :c and periodo = '2026-10' order by id"
     antes = sesion_lucg.execute(text(cerrado), {"c": cuenta}).all()
     assert len(antes) == 14
-    reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=ACTOR)
+    reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=actor)
     assert sesion_lucg.execute(text(cerrado), {"c": cuenta}).all() == antes
     filas = sesion_lucg.execute(
         text(
@@ -351,15 +360,21 @@ def test_reasignar_periodo_cerrado_va_al_primero_abierto(sesion_lucg: Session, c
 
 
 def test_reasignar_con_contexto_de_sistema_no_puede(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+    """D-06 de 2.2: el contexto de sistema no presta permisos; un actor sin envios.corregir no reasigna."""
     _, d, eq = _con_cargos_de_da1(sesion_lucg, cuenta)
     foto = foto_liquidacion(sesion_lucg, cuenta)
+    sin_permiso = crear_actor(sesion_lucg, "bodega")
     sistema(sesion_lucg)
     with pytest.raises(CorreccionSinPermiso):
-        reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=ACTOR)
+        reasignar(
+            sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=sin_permiso
+        )
     assert foto_liquidacion(sesion_lucg, cuenta) == foto
 
 
-def test_varios_da_suman_al_mismo_repartidor(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_varios_da_suman_al_mismo_repartidor(
+    sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID
+) -> None:
     a = crear_repartidor(sesion_lucg, f"Repartidor A {sufijo()}")
     crear_tarifa(sesion_lucg, a, T1, DESDE)
     _pendientes(sesion_lucg, cuenta)
@@ -368,13 +383,15 @@ def test_varios_da_suman_al_mismo_repartidor(sesion_lucg: Session, cuenta: uuid.
             sesion_lucg,
             _equivalencia(sesion_lucg, cuenta, da(n)),
             ConfirmarEquivalenciaIn(repartidor_id=a),
-            actor_id=ACTOR,
+            actor_id=actor,
         )
     assert generar_cargos_cuenta(sesion_lucg, cuenta).generados == 95
     assert _neto(sesion_lucg, cuenta, a) == (95, 95 * T1)
 
 
-def test_tiempo_de_reasignar_el_da_mas_grande(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_tiempo_de_reasignar_el_da_mas_grande(
+    sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID
+) -> None:
     suf = sufijo()
     a = crear_repartidor(sesion_lucg, f"Repartidor A {suf}")
     d = crear_repartidor(sesion_lucg, f"Repartidor D {suf}")
@@ -385,7 +402,7 @@ def test_tiempo_de_reasignar_el_da_mas_grande(sesion_lucg: Session, cuenta: uuid
     coordinador(sesion_lucg)
     eq = _equivalencia(sesion_lucg, cuenta, da(2))
     inicio = time.perf_counter()
-    reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=ACTOR)
+    reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=actor)
     segundos = time.perf_counter() - inicio
     print(f"\nMEDICION reasignar DA 02 (80 cargos): {segundos:.2f} s")
     assert _neto(sesion_lucg, cuenta, d) == (80, 80 * T2)
@@ -394,25 +411,25 @@ def test_tiempo_de_reasignar_el_da_mas_grande(sesion_lucg: Session, cuenta: uuid
 # --- para el CLI ---------------------------------------------------------------------------------------
 
 
-def test_confirmar_por_da(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_confirmar_por_da(sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID) -> None:
     suf = sufijo()
     a = crear_repartidor(sesion_lucg, f"Repartidor A {suf}")
     b = crear_repartidor(sesion_lucg, f"Repartidor B {suf}")
     nuevo = "DA Nuevo del CLI"
-    por = {"repartidor_id": a, "motivo": None, "actor_id": ACTOR}
+    por = {"repartidor_id": a, "motivo": None, "actor_id": actor}
     assert confirmar_por_da(sesion_lucg, cuenta, nuevo, **por) == "CREADA"  # type: ignore[arg-type]
     assert confirmar_por_da(sesion_lucg, cuenta, nuevo, **por) == "SIN_CAMBIO"  # type: ignore[arg-type]
-    otro = confirmar_por_da(sesion_lucg, cuenta, nuevo, repartidor_id=b, motivo=None, actor_id=ACTOR)
+    otro = confirmar_por_da(sesion_lucg, cuenta, nuevo, repartidor_id=b, motivo=None, actor_id=actor)
     assert otro == "CONFLICTO"
     _pendientes(sesion_lucg, cuenta)
     assert confirmar_por_da(sesion_lucg, cuenta, da(7), **por) == "CONFIRMADA"  # type: ignore[arg-type]
     assert (
-        confirmar_por_da(sesion_lucg, cuenta, da(8), repartidor_id=None, motivo="Bodega", actor_id=ACTOR)
+        confirmar_por_da(sesion_lucg, cuenta, da(8), repartidor_id=None, motivo="Bodega", actor_id=actor)
         == "NO_LIQUIDABLE"
     )
     assert (
         confirmar_por_da(
-            sesion_lucg, cuenta, "DA Sin Destino", repartidor_id=None, motivo="Bodega", actor_id=ACTOR
+            sesion_lucg, cuenta, "DA Sin Destino", repartidor_id=None, motivo="Bodega", actor_id=actor
         )
         == "CREADA"
     )
@@ -422,18 +439,20 @@ def test_confirmar_por_da(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
     ]
 
 
-def test_confirmar_por_da_exige_repartidor_activo(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+def test_confirmar_por_da_exige_repartidor_activo(
+    sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID
+) -> None:
     """Como la API: el CLI no confirma un DA a un repartidor inactivo o inexistente (fila con error)."""
     inactivo = crear_repartidor(sesion_lucg, f"Repartidor Inactivo {sufijo()}", activo=False)
     with pytest.raises(RepartidorInactivo):
         confirmar_por_da(
-            sesion_lucg, cuenta, "DA Inactivo", repartidor_id=inactivo, motivo=None, actor_id=ACTOR
+            sesion_lucg, cuenta, "DA Inactivo", repartidor_id=inactivo, motivo=None, actor_id=actor
         )
     _pendientes(sesion_lucg, cuenta)
     with pytest.raises(RepartidorInactivo):
-        confirmar_por_da(sesion_lucg, cuenta, da(7), repartidor_id=inactivo, motivo=None, actor_id=ACTOR)
+        confirmar_por_da(sesion_lucg, cuenta, da(7), repartidor_id=inactivo, motivo=None, actor_id=actor)
     with pytest.raises(RepartidorNoEncontrado):
-        confirmar_por_da(sesion_lucg, cuenta, da(7), repartidor_id=uuid.uuid4(), motivo=None, actor_id=ACTOR)
+        confirmar_por_da(sesion_lucg, cuenta, da(7), repartidor_id=uuid.uuid4(), motivo=None, actor_id=actor)
     existe = sesion_lucg.execute(
         text(
             "select count(*) from app.equivalencias_repartidor"

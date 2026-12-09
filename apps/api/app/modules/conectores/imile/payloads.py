@@ -27,6 +27,8 @@ IMILE_ENTREGA
 Ambos llevan `_origen = {"importacion_id": str, "fila": int, "sha256": str}` (`CLAVE_ORIGEN`), que no
 participa en la idempotencia; lo lee 1.5 (trazabilidad al archivo y la fila).
 
+IMILE_LLEGADA lleva además la bodega principal en `ubicacion_id` (custodia BODEGA, D-15 de 2.2).
+
 Las coordenadas y el dispositivo van solo en el payload: las columnas `coordenadas` y `dispositivo_id` del
 evento tienen otro sentido (este último participa en la idempotencia).
 """
@@ -122,8 +124,13 @@ def armar(
     cuenta_id: uuid.UUID,
     origen: Origen,
     catalogos: n.Catalogos,
+    bodega: uuid.UUID,
 ) -> FilaArmada:
-    """Fila leída → (guía, EventoNuevo, DatosEnvioNuevo). Lanza `ErrorFila` con un motivo sin valores."""
+    """Fila leída → (guía, EventoNuevo, DatosEnvioNuevo). Lanza `ErrorFila` con un motivo sin valores.
+
+    D-15 de 2.2: la llegada deja la custodia en `bodega` (la principal, `ubicacion_id` del evento); la entrega
+    deja custodia DESTINATARIO y no lleva ubicación.
+    """
     v = fila.valores
     col_guia, col_hora, col_municipio = _COLUMNAS[tipo]
     tipo_evento = _TIPO_EVENTO[tipo]
@@ -152,6 +159,7 @@ def armar(
                 "tipo": tipo_evento,
                 "actor_tipo": ActorTipo.CONECTOR,
                 "hora_dispositivo": hora,
+                "ubicacion_id": bodega if tipo is TipoArchivo.LLEGADA else None,
                 "payload": payload,
             }
         )

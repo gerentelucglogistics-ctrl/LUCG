@@ -110,6 +110,77 @@ entregan en la aplicación de IMILE.
 | RECAUDO_GIRADO | USUARIO | mueve el estado de recaudo, no el operativo | H3 |
 | CARGO_GENERADO | SISTEMA | genera un cargo a la cuenta o al repartidor | H4 |
 
+## Agregación de bultos al envío
+
+Desde 2.2 la matriz de arriba se aplica a cada bulto: cada bulto tiene su estado y su custodia. El estado y la custodia
+del envío se derivan de sus bultos con las reglas de esta sección; nunca se escriben a mano (regla 3). Un evento sin
+`bulto_id` se aplica a todos los bultos del envío para los que la transición es válida y los demás no cambian; si ningún
+bulto la admite, la API la rechaza sin registrar nada. SINIESTRO y CORRECCION se pueden registrar por bulto; el cargo
+PERDIDO sigue siendo por envío y se genera cuando el envío queda SINIESTRADO por agregación, no por cada bulto.
+
+Las reglas se revisan en orden y la primera que aplica gana:
+
+| regla | condición | estado del envío |
+|---|---|---|
+| A1 | todos los bultos en el mismo estado | (el mismo) |
+| A2 | al menos uno ENTREGADO y al menos uno no terminal | ENTREGADO_PARCIAL |
+| A3 | al menos uno por recibir (GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG) y al menos uno no terminal fuera de por recibir | CON_DIFERENCIA_RECEPCION |
+| A4 | ninguna de las anteriores | (menos avanzado) |
+
+«Menos avanzado» es el estado de menor posición en el orden de flujo; el orden y la lectura amplia de A3 (cualquier no
+terminal fuera de por recibir cuenta como recibido) quedan «por confirmar: coordinación».
+
+| posición | estado |
+|---|---|
+| 1 | GUIA_CREADA |
+| 2 | PENDIENTE_RECOGIDA |
+| 3 | EN_TRANSITO_A_LUCG |
+| 4 | FALTANTE |
+| 5 | RECIBIDO_BODEGA |
+| 6 | CON_DIFERENCIA_RECEPCION |
+| 7 | BLOQUEADO_BODEGA |
+| 8 | DEVUELTO_BODEGA |
+| 9 | DISPONIBLE_ASIGNACION |
+| 10 | ASIGNADO |
+| 11 | EN_PODER_REPARTIDOR |
+| 12 | CON_NOVEDAD |
+| 13 | REPROGRAMADO |
+| 14 | EN_RUTA |
+| 15 | ENTREGADO_PARCIAL |
+| 16 | EN_DEVOLUCION |
+| 17 | SINIESTRADO |
+| 18 | ENTREGADO |
+| 19 | ENTREGADO_TRANSPORTADOR_TERCERO |
+| 20 | DEVUELTO_REMITENTE |
+| 21 | ANULADO |
+
+- **Envío terminal si y solo si todos sus bultos son terminales.** A2 y A3 dan estados no terminales, A1 conserva el
+  estado y en A4 los cinco terminales ocupan las posiciones 17 a 21, detrás de todos los no terminales. Así nunca queda
+  un envío cerrado con un bulto todavía en la calle.
+- **Custodia del envío: la del bulto representante.** Candidatos: los bultos cuyo estado es el estado agregado. Si
+  ninguno lo tiene (A2 y A3 producen un estado que puede no tener ningún bulto), en A2 los bultos no terminales y en A3
+  los no terminales fuera de por recibir, y de ellos los de menor posición. El representante es el primero de los
+  candidatos por código e id del bulto; el envío toma su custodia. La custodia real de cada bulto se ve en la cadena de
+  custodia. Regla «por confirmar: coordinación».
+- Con un solo bulto (todo IMILE hoy) el envío queda exactamente como antes: el estado y la custodia de su bulto.
+
+Resultados que conviene confirmar:
+
+- ENTREGADO + DEVUELTO_REMITENTE → ENTREGADO por el orden (18 antes de 20): el envío factura como entregado aunque un
+  bulto volvió al remitente «por confirmar: liquidación».
+- ENTREGADO + SINIESTRADO → SINIESTRADO (17 antes de 18): el envío genera el cargo PERDIDO.
+- ENTREGADO + FALTANTE → ENTREGADO_PARCIAL (A2): el faltante no se ve en el estado del envío, sí en el bulto y en la
+  cadena de custodia.
+- INTENTO_PARCIAL sin `bulto_id` lleva todos los bultos que lo admiten a ENTREGADO_PARCIAL, que como estado de un bulto
+  no dice qué se entregó. La matriz no cambia en 2.2; si INTENTO_PARCIAL debe exigir `bulto_id` o ceder su lugar a
+  INTENTO_EXITOSO por bulto lo decide 3.3 «por confirmar: coordinación».
+
+Nota de CORRECCION. Una CORRECCION sin `estado_destino` no cambia estado ni custodia (por ejemplo, el reverso de un
+cargo): queda solo como auditoría. Con `estado_destino` se aplica como la fila `* · CORRECCION`, que no cambia.
+
+Nota de recepción. RECEPCION_CERRADA (eventos sin cambio de estado) e IMILE_LLEGADA sobre un envío en GUIA_CREADA no
+cambian en 2.2: su semántica (acta por relación de llegada, aceptación tácita, bultos no escaneados) la define 2.3.
+
 ## Diagrama
 
 Flujo principal, sin comodines ni CORRECCION. En el acta manda la tabla, no el diagrama.

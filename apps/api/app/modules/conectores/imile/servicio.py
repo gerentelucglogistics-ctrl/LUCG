@@ -11,6 +11,8 @@ El endpoint (plan 08), el worker (plan 06) y el CLI (plan 07) llaman a estas mis
   Errores de infraestructura (base caída, Storage no disponible) se propagan para que el job reintente
   sin culpar a la fila (Pitfall 7); problemas del original (ausente, alterado, ilegible) dejan la
   importación FALLIDA; un error inesperado de una fila la deja en error y va a Sentry sin valores.
+  La bodega principal activa se lee una vez y va en cada IMILE_LLEGADA (D-15 de 2.2); sin ella, la
+  importación queda FALLIDA `SIN_BODEGA_PRINCIPAL` antes de procesar filas.
 - `obtener_importacion` lee el reporte con el contexto RLS que ya trae la sesión (no lo fija).
 
 Ninguna línea de este módulo escribe en app.eventos ni en app.envios: eso solo lo hace `registrar_evento`
@@ -294,6 +296,18 @@ class _Contexto:
     tipo: TipoArchivo
     origen: payloads.Origen
     catalogos: Catalogos
+    bodega_principal: uuid.UUID
+
+
+#: Código de FALLIDA cuando no hay bodega principal activa (D-11/D-15 de 2.2): sin ella, una llegada dejaría
+#: custodia BODEGA sin custodio.
+SIN_BODEGA_PRINCIPAL = "SIN_BODEGA_PRINCIPAL"
+
+
+def _bodega_principal(s: Session) -> uuid.UUID | None:
+    """Id de la bodega principal activa del catálogo (D-15 de 2.2); se lee una vez por importación."""
+    bodega = s.execute(text("select id from app.bodegas where principal and activo")).scalar_one_or_none()
+    return None if bodega is None else uuid.UUID(str(bodega))
 
 
 def _catalogo(s: Session, tabla: str) -> dict[str, str]:
@@ -369,7 +383,12 @@ def _procesar_fila(s: Session, ctx: _Contexto, fila: FilaLeida) -> None:
     fijar_contexto(s, None)
     try:
         armada = payloads.armar(
-            ctx.tipo, fila, cuenta_id=ctx.cuenta_id, origen=ctx.origen, catalogos=ctx.catalogos
+            ctx.tipo,
+            fila,
+            cuenta_id=ctx.cuenta_id,
+            origen=ctx.origen,
+            catalogos=ctx.catalogos,
+            bodega=ctx.bodega_principal,
         )
     except ErrorFila as e:
         _insertar_fila(s, ctx, fila.numero, "error", motivo=e.motivo)
@@ -553,12 +572,18 @@ def _procesar(s: Session, importacion_id: uuid.UUID) -> ImportacionOut:
         return _releer(s, importacion_id)
 
     fijar_contexto(s, None)
+    bodega = _bodega_principal(s)
+    if bodega is None:
+        # Antes de procesar filas: ningún evento sale sin custodio (D-11 de 2.2).
+        marcar_fallida(s, importacion_id, SIN_BODEGA_PRINCIPAL)
+        return _releer(s, importacion_id)
     ctx = _Contexto(
         importacion_id=importacion_id,
         cuenta_id=uuid.UUID(str(imp["cuenta_id"])),
         tipo=TipoArchivo(imp["tipo"]),
         origen=payloads.Origen(importacion_id=importacion_id, sha256=imp["sha256"]),
         catalogos=Catalogos(municipios=_catalogo(s, "municipios"), receptores=_catalogo(s, "tipos_receptor")),
+        bodega_principal=bodega,
     )
     hechas = set(
         s.execute(

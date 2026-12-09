@@ -23,12 +23,20 @@ from app.modules.envios.plazos import BOGOTA
 
 # Lista explícita de columnas. Sin `coordenadas`: el `point` crudo no se expone (T-01.1-31).
 # Eventos en el orden de la derivación (hora_servidor, id) (D-03).
+# D-15 de 2.2 (ADR-023): una custodia BODEGA con id nulo (eventos del conector anteriores a 0014) se presenta
+# como la bodega principal de `app.bodegas` (por `principal`, nunca por id fijo). Solo al leer: la proyección
+# y los eventos guardados no se tocan (regla 2, regla 3).
 _DETALLE = text(
-    "select e.id, e.guia_lucg, e.cuenta_id, e.estado_operativo, e.custodia_tipo, e.custodia_id,"
+    "select e.id, e.guia_lucg, e.cuenta_id, e.estado_operativo, e.custodia_tipo,"
+    " case when e.custodia_tipo = 'BODEGA'"
+    "  then coalesce(e.custodia_id, (select p.id from app.bodegas p where p.principal))"
+    "  else e.custodia_id end as custodia_id,"
     " e.estado_recaudo, e.estado_facturacion, e.marcas, e.fecha_limite, e.municipio_codigo, e.creado_en,"
     " coalesce((select json_agg(json_build_object("
     "   'id', b.id, 'codigo', b.codigo, 'estado', b.estado, 'custodia_tipo', b.custodia_tipo,"
-    "   'custodia_id', b.custodia_id) order by b.codigo)"
+    "   'custodia_id', case when b.custodia_tipo = 'BODEGA'"
+    "    then coalesce(b.custodia_id, (select p.id from app.bodegas p where p.principal))"
+    "    else b.custodia_id end) order by b.codigo)"
     "  from app.bultos b where b.envio_id = e.id), '[]'::json) as bultos,"
     " coalesce((select json_agg(json_build_object('tipo', r.tipo, 'valor', r.valor) order by r.tipo, r.valor)"
     "  from app.referencias_externas r where r.envio_id = e.id), '[]'::json) as referencias,"
