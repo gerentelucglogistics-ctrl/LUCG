@@ -21,7 +21,14 @@ _engine = create_engine(
 SessionLocal = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
 
 
-# Contexto del worker y del CLI: interno, sin cuenta; registrar_evento solo pide roles para CORRECCION.
+# Contexto del worker y del CLI: interno, sin cuenta ni usuario. Límite de confianza (WR-05 de 2.2): sin
+# usuario de sesión, `registrar_evento` acepta el `actor_id` que le pasen siempre que ese usuario exista,
+# esté ACTIVO y sus propios roles tengan el permiso del tipo (D-06; los externos, con cuenta ACTIVA y solo
+# sobre su cuenta, D-08). Es decir, quien abre este contexto puede registrar a nombre de cualquier usuario
+# con permiso: así lo usan `cargos.registrar_reverso_cargo` y el CLI `cerrar-periodo` (CORRECCION a nombre
+# del coordinador). Ningún código con este contexto debe tomar `actor_id` de una entrada no confiable
+# (archivo importado, cola, payload); si lo necesita, debe fijar el contexto del usuario autenticado
+# (`fijar_contexto(s, principal)`, como `cli_custodia sembrar`), y entonces el actor debe ser ese usuario.
 CONTEXTO_SISTEMA = ("lucg", None, ["sistema"])
 
 

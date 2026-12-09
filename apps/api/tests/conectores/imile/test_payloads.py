@@ -30,6 +30,8 @@ from app.modules.envios.estados import ActorTipo, TipoEvento
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "imile"
 CUENTA = uuid.UUID("00000000-0000-0000-0000-000000000001")
 ORIGEN = Origen(importacion_id=uuid.UUID("11111111-1111-1111-1111-111111111111"), sha256="ab" * 32)
+#: Bodega principal (el servicio la lee del catálogo; aquí cualquier id: la capa es pura).
+BODEGA = uuid.UUID("22222222-2222-2222-2222-222222222222")
 
 _MUNICIPIOS = [
     ("05045", "APARTADÓ", "APARTADO"),
@@ -98,7 +100,7 @@ def _leer(archivo: str) -> tuple[TipoArchivo, list[FilaLeida]]:
 
 def _armar_todo(archivo: str) -> tuple[TipoArchivo, list[FilaLeida], list[FilaArmada]]:
     tipo, filas = _leer(archivo)
-    return tipo, filas, [armar(tipo, f, cuenta_id=CUENTA, origen=ORIGEN, catalogos=CAT) for f in filas]
+    return tipo, filas, [_armar(tipo, f) for f in filas]
 
 
 def _llegada(**cambios: Any) -> FilaLeida:
@@ -139,7 +141,7 @@ def _entrega(**cambios: Any) -> FilaLeida:
 
 
 def _armar(tipo: TipoArchivo, fila: FilaLeida) -> FilaArmada:
-    return armar(tipo, fila, cuenta_id=CUENTA, origen=ORIGEN, catalogos=CAT)
+    return armar(tipo, fila, cuenta_id=CUENTA, origen=ORIGEN, catalogos=CAT, bodega=BODEGA)
 
 
 # --- fixtures --------------------------------------------------------------------------------------
@@ -155,6 +157,7 @@ def test_llegada_fixture_completa() -> None:
         assert ev.actor_tipo is ActorTipo.CONECTOR
         assert ev.hora_dispositivo is not None and ev.hora_dispositivo.tzinfo is not None
         assert ev.id == id_evento(CUENTA, TipoEvento.IMILE_LLEGADA, a.guia, ev.hora_dispositivo)
+        assert ev.ubicacion_id == BODEGA  # D-15 de 2.2: la llegada deja custodia en la bodega principal
         assert a.envio.cuenta_id == CUENTA
         assert a.envio.referencias == [("guia_aliado", a.guia)]
         assert a.envio.bultos == [a.guia]
@@ -177,6 +180,7 @@ def test_entregas_fixture_completa(archivo: str, filas: int, fuera: int) -> None
     for a in armadas:
         assert a.evento.tipo is TipoEvento.IMILE_ENTREGA
         assert a.evento.actor_tipo is ActorTipo.CONECTOR
+        assert a.evento.ubicacion_id is None  # custodia DESTINATARIO: la entrega no aporta bodega
         assert set(a.evento.payload) == CLAVES_ENTREGA
         assert a.envio.referencias == [("guia_aliado", a.guia)]
     assert sum(a.evento.payload["fuera_cobertura"] for a in armadas) == fuera
@@ -208,6 +212,7 @@ def test_llegada_sintetica() -> None:
     a = _armar(TipoArchivo.LLEGADA, _llegada())
     p = a.evento.payload
     assert a.guia == "7369978886086"
+    assert a.evento.ubicacion_id == BODEGA
     assert a.evento.hora_dispositivo == datetime(2026, 11, 1, 14, 33, 29, tzinfo=UTC)
     assert p["hora_local"] == "2026-11-01T09:33:29-05:00"
     assert p["municipio_codigo"] == "05045"
@@ -266,6 +271,7 @@ def test_entrega_sintetica() -> None:
     assert a.evento.hora_dispositivo == datetime(2026, 11, 2, 15, tzinfo=UTC)
     assert a.evento.coordenadas is None
     assert a.evento.dispositivo_id is None
+    assert a.evento.ubicacion_id is None
     assert p["pedido"] == "pedido-1"
     assert p["da"] == " Juan  Pérez "
     assert p["da_normalizado"] == "juan perez"
@@ -302,13 +308,8 @@ def test_entrega_receptor_desconocido_queda_crudo() -> None:
 
 def test_pod_origen_distinto_mismo_evento() -> None:
     uno = _armar(TipoArchivo.ENTREGAS, _entrega(**{c.EN_POD_ORIGEN: "Tomar una foto"}))
-    otro = armar(
-        TipoArchivo.ENTREGAS,
-        FilaLeida(9, {**_entrega().valores, c.EN_POD_ORIGEN: "Álbum de fotos"}),
-        cuenta_id=CUENTA,
-        origen=ORIGEN,
-        catalogos=CAT,
-    )
+    otra_fila = FilaLeida(9, {**_entrega().valores, c.EN_POD_ORIGEN: "Álbum de fotos"})
+    otro = _armar(TipoArchivo.ENTREGAS, otra_fila)
     assert uno.evento.id == otro.evento.id
     distintas = {k for k in CLAVES_ENTREGA if uno.evento.payload[k] != otro.evento.payload[k]}
     assert distintas == {"pod_origen", CLAVE_ORIGEN}
@@ -368,6 +369,6 @@ def test_columnas_sensibles_no_entran_al_payload(cabecera: list[str], fila: dict
     centinela = "CENTINELA-SENSIBLE-123"
     tipo, filas = lectura.leer(_libro_con_sensibles(cabecera, fila, centinela))
     assert all(filas[0].valores[s] == centinela for s in _SENSIBLES)
-    a = armar(tipo, filas[0], cuenta_id=CUENTA, origen=ORIGEN, catalogos=CAT)
+    a = _armar(tipo, filas[0])
     assert centinela not in json.dumps(a.evento.payload, ensure_ascii=False)
     assert centinela not in a.envio.model_dump_json()

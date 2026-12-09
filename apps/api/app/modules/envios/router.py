@@ -1,4 +1,4 @@
-"""API de lectura de envíos (D-16, D-08; R10, R11). Sin escrituras por HTTP en 1.1.
+"""API de lectura de envíos (D-16, D-08; R10, R11) y su cadena de custodia (D-14 de 2.2; R13). Solo GET.
 
 Cualquier usuario autenticado (interno o de cuenta) puede consultar; la RLS de la sesión decide qué ve.
 """
@@ -11,8 +11,9 @@ from fastapi import APIRouter, Depends, Query
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.modules.envios.consulta import obtener_envio
+from app.modules.envios.custodia import obtener_cadena
 from app.modules.envios.errores import ReferenciaNoEncontrada
-from app.modules.envios.esquemas import EnvioOut, ResolucionOut
+from app.modules.envios.esquemas import CadenaCustodiaOut, EnvioOut, ResolucionOut
 from app.modules.envios.resolver import resolver_referencia
 
 # Una sola instancia: FastAPI la resuelve una vez por petición. Exige el token (401) y el permiso (403);
@@ -45,3 +46,19 @@ def detalle(envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(_
     custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema).
     """
     return EnvioOut.model_validate(obtener_envio(s, envio_id, interno=p.org_tipo == "lucg"))
+
+
+@router.get("/{envio_id}/custodia", response_model=CadenaCustodiaOut)
+def custodia(
+    envio_id: uuid.UUID,
+    s: SesionDep,
+    p: Annotated[Principal, Depends(_puede_ver)],
+    bulto_id: uuid.UUID | None = None,
+) -> CadenaCustodiaOut:
+    """Cadena de custodia derivada de los eventos: del envío y de cada bulto (o solo de `bulto_id`).
+
+    404 uniforme si el envío no es visible o el bulto no es suyo. Un usuario de cuenta recibe el mismo esquema
+    sin ids internos ni el nombre del repartidor.
+    """
+    cadena = obtener_cadena(s, envio_id, interno=p.org_tipo == "lucg", bulto_id=bulto_id)
+    return CadenaCustodiaOut.model_validate(cadena)

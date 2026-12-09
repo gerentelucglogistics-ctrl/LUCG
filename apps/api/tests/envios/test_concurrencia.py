@@ -3,7 +3,8 @@
 Estas pruebas hacen COMMIT: es la única forma de que dos transacciones compitan por el mismo bloqueo.
 Los eventos son inmutables (ni DELETE ni UPDATE, ni siquiera para postgres), así que lo sembrado queda en la
 base local. Para que nunca choque con otras pruebas, cada prueba crea su propia cuenta y guía con un sufijo
-uuid4 y nada cuenta filas globales; la base local se limpia con `supabase db reset`.
+uuid4 (el módulo, sus propios actores) y nada cuenta filas globales; la base local se limpia con
+`supabase db reset`.
 
 `lock_timeout` convierte la espera de la segunda transacción en un error observable (LockNotAvailable): así se
 prueba que espera al `FOR UPDATE` del envío (registrar) o al advisory lock de la referencia (crear).
@@ -19,11 +20,19 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.modules.envios.derivacion import Proyeccion, derivar_estado
-from app.modules.envios.esquemas import EventoRegistrado
+from app.modules.envios.esquemas import EventoNuevo, EventoRegistrado
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import datos_envio, eventos_aplicables, nuevo_evento, proyeccion_guardada
-from tests.fabricas import crear_cuenta, fijar_contexto
+from tests.envios.conftest import (
+    UBICACION,
+    Actores,
+    actor_para,
+    datos_envio,
+    eventos_aplicables,
+    nuevo_evento,
+    proyeccion_guardada,
+)
+from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto
 
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 ESPERA = "300ms"
@@ -34,6 +43,22 @@ def engine() -> Iterator[Engine]:
     e = create_engine(os.environ["DATABASE_URL"])  # rol lucg_api, sin BYPASSRLS
     yield e
     e.dispose()
+
+
+@pytest.fixture(scope="module")
+def actores(engine: Engine) -> Actores:
+    """Actor real confirmado (commit) antes de abrir las transacciones que compiten: las dos lo ven.
+
+    Solo `bodega` (CLASIFICADO y BLOQUEADO): lo confirmado queda en la base y un repartidor activo de más
+    rompería las pruebas de liquidación que cuentan repartidores."""
+    with _sesion(engine) as s:
+        creados = {"bodega": crear_actor(s, "bodega")}
+        s.commit()
+    return creados
+
+
+def _de_usuario(actores: Actores, tipo: TipoEvento, envio_id: uuid.UUID) -> EventoNuevo:
+    return nuevo_evento(tipo, USUARIO, envio_id=envio_id, actor_id=actor_para(actores, tipo))
 
 
 def _sesion(engine: Engine, *, espera: bool = False) -> Session:
@@ -56,7 +81,9 @@ def _sembrar(engine: Engine) -> tuple[uuid.UUID, str]:
 
 def _llegada(s: Session, cuenta: uuid.UUID, guia: str) -> EventoRegistrado:
     return registrar_evento(
-        s, nuevo_evento(TipoEvento.IMILE_LLEGADA, CONECTOR), envio_nuevo=datos_envio(cuenta, guia)
+        s,
+        nuevo_evento(TipoEvento.IMILE_LLEGADA, CONECTOR, ubicacion_id=UBICACION),
+        envio_nuevo=datos_envio(cuenta, guia),
     )
 
 
@@ -70,7 +97,7 @@ def _proyeccion_y_derivacion(engine: Engine, envio_id: uuid.UUID) -> tuple[Proye
         )
 
 
-def test_concurrencia_for_update_serializa_el_envio(engine: Engine) -> None:
+def test_concurrencia_for_update_serializa_el_envio(engine: Engine, actores: Actores) -> None:
     cuenta, guia = _sembrar(engine)
     with _sesion(engine) as s:
         envio_id = _llegada(s, cuenta, guia).envio_id
@@ -78,9 +105,9 @@ def test_concurrencia_for_update_serializa_el_envio(engine: Engine) -> None:
 
     a = _sesion(engine)
     try:
-        registrar_evento(a, nuevo_evento(TipoEvento.CLASIFICADO, USUARIO, envio_id=envio_id))
+        registrar_evento(a, _de_usuario(actores, TipoEvento.CLASIFICADO, envio_id))
         # A tiene el envío bloqueado sin commit: B espera el FOR UPDATE hasta el lock_timeout.
-        segundo = nuevo_evento(TipoEvento.BLOQUEADO, USUARIO, envio_id=envio_id)
+        segundo = _de_usuario(actores, TipoEvento.BLOQUEADO, envio_id)
         with _sesion(engine, espera=True) as b, pytest.raises(OperationalError, match="lock timeout"):
             registrar_evento(b, segundo)
         a.commit()

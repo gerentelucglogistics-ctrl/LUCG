@@ -17,7 +17,7 @@ Riesgos legales y contables (fase 0.4): viven en `docs/legal/riesgos.md` ([enlac
 | Devolución desde diferencia | Se permite iniciar devolución desde una diferencia (default adoptado B-03, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
 | Destino fuera de cobertura | Fila válida marcada fuera_cobertura (default adoptado G-13, por confirmar con LUCG) | transiciones.md | gerencia | abierto |
 | Reintento en la misma salida | Se permite un reintento antes de volver a bodega (default adoptado C-07, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
-| Faltante que aparece después | Se registra evento y vuelve a su estado previo (default adoptado C-08, por confirmar con LUCG) | transiciones.md | bodega | abierto |
+| Faltante que aparece después | FALTANTE → DEVUELTO_BODEGA con RETORNO_BODEGA; desde ahí decide el coordinador (default adoptado C-08 corregido en 2.2, por confirmar con LUCG) | transiciones.md | bodega | abierto |
 | Casos de borde del conector IMILE | Fila marcada y enviada a revisión (default adoptado G-14, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
 | Subzonas dentro de cada municipio | Una zona por municipio (default adoptado B-02, por confirmar con LUCG) | catálogo zonas | bodega | abierto |
 | Nombre «Debido al remitente» (informe: «Debido al cliente») | Debido al remitente (default adoptado G-11, por confirmar con LUCG) | catálogo causas_novedad | gerencia | abierto |
@@ -38,6 +38,11 @@ Riesgos legales y contables (fase 0.4): viven en `docs/legal/riesgos.md` ([enlac
 | Motivos de bloqueo en bodega | Catálogo `motivos_bloqueo`; lo libera el coordinador (default adoptado B-04, por confirmar con LUCG) | especificacion-migracion-1.1.md | bodega | abierto |
 | Tarifa por vigencia vs lo liquidado | Fecha de inicio y fin; el cambio no afecta lo liquidado (default adoptado L-01, L-02, por confirmar con LUCG) | tarifas_repartidor (1.1) | liquidación | abierto |
 | Conceptos de cargo INTENTO, DESCUENTO_FALTANTE, MULTA_RETRASO y PERDIDO | INTENTO sin pago; descuento solo con aprobación de gerencia; multa y perdido sin reparto automático (default adoptado L-04, L-05, L-06, por confirmar con LUCG) | catálogo conceptos_cargo | liquidación | abierto |
+| Orden de flujo de la agregación de bultos | Orden de «menos avanzado» y regla A3 amplia de transiciones.md (default adoptado en 2.2, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
+| Terminales mixtos y facturación | ENTREGADO + DEVUELTO_REMITENTE → ENTREGADO: el envío factura como entregado (default adoptado en 2.2, por confirmar con LUCG) | transiciones.md | liquidación | abierto |
+| Entregado en parte y siniestrado | ENTREGADO + SINIESTRADO → SINIESTRADO: cargo PERDIDO completo y el envío nunca factura, aunque un bulto se entregó (default adoptado en 2.2, revisión de 2.2 WR-06; por confirmar: liquidación). Alternativa: ENTREGADO_PARCIAL y prorrateo por bulto en H4/H6 | transiciones.md | liquidación | abierto |
+| INTENTO_PARCIAL con estado por bulto (3.3) | La matriz no cambia; sin `bulto_id` lleva los bultos a ENTREGADO_PARCIAL; 3.3 decide si exige `bulto_id` (por confirmar con LUCG) | transiciones.md | coordinación | abierto |
+| Escritura de usuarios externos en la base (5.2) | 2.2 deja permiso y pruebas con contexto interno. Con el contexto de la cuenta, la RLS solo admite `interno_inserta` en `app.eventos`, da solo SELECT sobre `app.envios` y `app.bultos` y no deja bloquear el envío, así que `registrar_evento` responde 403 antes de tocar nada (revisión de 2.2, WR-03). En 5.2 se abre la RLS de escritura para ENVIO_CREADO, RELACION_IMPORTADA y ANULADO de la propia cuenta, o un endpoint que registre con contexto interno (ADR) | permisos.md, servicio.py | coordinación | abierto |
 
 ## Respuestas adoptadas por pregunta
 

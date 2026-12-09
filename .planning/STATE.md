@@ -2,27 +2,35 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 02.1
-current_phase_name: Cuentas, contratos y reglas; usuarios y roles; RLS completa
-current_plan: 22
-status: executing
-stopped_at: Phase 2.1 context gathered
-last_updated: "2026-12-08T22:40:40.241Z"
-last_activity: 2026-12-08
+current_phase: 2.3
+current_phase_name: relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
+current_plan: Not started
+status: planning
+stopped_at: Phase 2.2 complete (closed in dev, promotion awaiting jaras97)
+last_updated: "2026-12-09T14:27:14.488Z"
+last_activity: 2026-12-09
 progress:
   total_phases: 37
-  completed_phases: 11
-  total_plans: 150
-  completed_plans: 149
-  percent: 30
+  completed_phases: 13
+  total_plans: 165
+  completed_plans: 165
+  percent: 32
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Hito H2 · siguiente fase: 2.2 Máquina de estados completa y custodia; pruebas de toda transición** (`/clear` y
-`/gsd:discuss-phase 2.2`). Fase 2.1 (Cuentas, contratos y reglas; usuarios y roles; RLS completa) cerrada en dev el
+**Hito H2 · siguiente fase: 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación**
+(`/clear` y `/gsd:discuss-phase 2.3`). Fase 2.2 (Máquina de estados completa y custodia por bulto) cerrada en dev el
+2026-12-09: 15/15 planes en 9 olas, API 3451 pruebas con cobertura de envíos e IMILE 99 %; ciclo 1 PR #61 (`7f5b589`) con
+0014 (bodegas, principal APARTADO) en dev; D-20 en dev (comparar 1819/0 distintos, siembra idempotente, cadena por API =
+detalle, Playwright `consola-custodia` passed), repetida en el ciclo 2 con las correcciones de la revisión; R12–R14
+endurecidos, ningún R30–R33 cerrado. Evidencia, ciclo 2 y promoción en
+`.planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md`. Único paso humano:
+jaras97 aprueba el run de `deploy-prod.yml` de la promoción (0014 la aplica el pipeline).
+
+Fase 2.1 (Cuentas, contratos y reglas; usuarios y roles; RLS completa) cerrada en dev el
 2026-12-08: 23/23 planes, API 2479 pruebas con cobertura global 99 % (envíos, conector IMILE y liquidación 99 %; auth y
 permisos 98,8 %), web 203, ui 84, driver 64; ciclo 1 PR #56 (`8da2d87`) con 0011-0013 en dev, ciclo intermedio PR #57
 (`343891b`); compuerta D-22 en la consola de dev (huella de `fecha_limite` igual, baja con 403 y `user_banned`); R01–R03
@@ -58,13 +66,23 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - Fase 2.1: ADR-020 (enmienda ADR-019): roles, organización y estado salen de `app.usuarios` en cada petición; el JWT solo
   aporta `sub`; matriz de permisos en código (`app/core/permisos.py`, `docs/dominio/permisos.md`); `t_sincronizar_usuario`
   solo crea filas faltantes; usuarios desde la consola y `usuarios.yml` solo para el arranque (D-18).
+
 - Fase 2.1: ADR-021: cambiar una regla = contrato nuevo; sin traslapes, sin huecos, inmutables una vez vigentes, nada
   retroactivo (un contrato nuevo empieza como pronto mañana); `fecha_limite` con el contrato de la fecha de llegada;
   `ReglasContrato` única validación; contratos en vigor se corrigen por versionado, nunca con `UPDATE` de reglas.
+
 - Fase 2.1: ADR-022: `app.textos_legales` vacío hasta que un abogado publique; aceptaciones inmutables con hash del
   catálogo; `cuenta_id` nulo solo para usuarios internos.
+
 - Fase 2.1: `tests/test_rls_completa.py` obliga a toda tabla de `app` (actual y futura) a tener RLS y políticas, con
   excepciones justificadas.
+
+- Fase 2.2: ADR-023: estado y custodia por bulto; el envío se agrega por la tabla de `transiciones.md` (nunca se escribe
+  aparte); cada tipo de evento USUARIO exige un permiso (`PERMISO_EVENTO`, `permisos.md`) revisado en `registrar_evento`
+  con el actor de `app.usuario_sesion`; custodio verificado contra `app.bodegas` (0014, principal APARTADO) y repartidores
+  activos; el actor es quien recibe (regla en `servicio._verificar_custodios`, la derivación tolera lo guardado, WR-02);
+  responsable del FALTANTE en `_servidor`; CORRECCION sin `estado_destino` = auditoría; sin endpoints de escritura de
+  eventos hasta 2.3–2.5; cadena de custodia derivada por `GET /envios/{id}/custodia`.
 
 - Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
 
@@ -93,14 +111,31 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   de invitar personas reales); después, el superadministrador de prod crea los usuarios en la consola (D-18). Si el
   contrato IMILE de prod es anterior a la 0012, el primer contrato nuevo de IMILE pedirá plantilla y operador responsable
   reales (no es defecto).
+
 - Pendiente del agente tras aprobar prod de 2.1: leer los avisos 0011/0012 (y 0013) del run de deploy-prod
   (`gh run list --workflow deploy-prod.yml`, `gh run view <id> --log`): migraciones 0011-0013 aplicadas y líneas
   `0011:`/`0012:`/`0013:` con sus conteos, comparadas con las de dev del plan 19 (en dev `supabase db push` no imprimió los
   WARNING; si tampoco salen en prod, anotarlo). Un conteo mayor que 0 se corrige con una migración de datos en 2.2 por
   versionado (ADR-021 decisión 9), nunca a mano en prod.
+
 - Backlog de 2.1: `POST/PATCH /repartidores` sin `Idempotency-Key` (`deferred-items.md` de 2.1); `rls-externos` debe tomar
   cualquier envío IMILE para la prueba 404; IN-01 a IN-05 e IN-07 a IN-09 de `02.1-REVIEW.md`; supuestos A1, A3, A4, A5,
   A9 y preguntas 2-7 de RESEARCH por confirmar con LUCG (tabla en `verificacion.md`).
+
+- Prod de 2.2 (jaras97): aprobar el run de `deploy-prod.yml` de la promoción de 2.2 (enlace en `verificacion.md` de 2.2);
+  sin pasos humanos adicionales. Pendiente del agente tras la aprobación: `gh run view <id> --log` y confirmar «Applying
+  migration 20261210000000_0014_bodegas.sql».
+
+- Confirmaciones de 2.2 por área (tabla «Supuestos adoptados» de `verificacion.md` de 2.2): coordinación (orden de flujo
+  y regla A3 amplia, custodia del envío por representante, custodio REPARTIDOR por `usuarios.id`, CORRECCION sin
+  `estado_destino`, INTENTO_PARCIAL para 3.3); gerencia (reparto de permisos fuera de D-07); bodega (responsable en
+  `_servidor`, faltante que aparece); liquidación (terminales mixtos y facturación; **WR-06 ENTREGADO + SINIESTRADO →
+  SINIESTRADO, por confirmar: liquidación**). Técnico: escritura de externos con la sesión de la cuenta en 5.2 (WR-03).
+
+- Backlog de 2.2: WR-05 (contexto de sistema actúa como cualquier `actor_id`; documentado en `db.py`), IN-01 a IN-04 e
+  IN-06 de `02.2-REVIEW.md`; Sentry de dev de la org de LUCG sin consultar desde el agente si sigue sin acceso
+  (`02.2-HUMAN-UAT.md`).
+
 - Decisiones de 1.5 (2026-12-07): textos de eventos de `etiquetas.ts` aprobados; `imile_reconteo.py` se iguala a la API (última entrega por guía hasta el corte) en una fase rápida propia con prueba de guía con dos entregas. Pendiente del usuario: ¿borrar el superadministrador dedicado de dev de la compuerta del plan 15 (`compuerta-15@lucg-e2e.test`)?
 
 ## Última verificación en dev
@@ -150,32 +185,37 @@ ADR-021 y ADR-022. Evidencia en `.planning/phases/02.1-cuentas-contratos-y-regla
 Siguiente: ciclo 2 (`just cierre-fase`) y `just promover-prod "Fase 2.1: Cuentas, contratos, usuarios y RLS"` (sesión
 principal; único paso humano: aprobación de jaras97), luego `/clear` y `/gsd:discuss-phase 2.2`.
 
+2026-12-09: fase 2.2 cerrada en dev (15 planes, 9 olas): estado y custodia por bulto, permisos por tipo de evento,
+catálogo de bodegas (0014), cadena de custodia en API y consola, exhaustiva de toda transición; ADR-023. Ciclo 2 con las
+correcciones de la revisión y D-20 repetida; `just promover-prod "Fase 2.2: Máquina de estados por bulto y custodia"`
+deja el run de `deploy-prod.yml` esperando a jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 2.3`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 02.1 — Cuentas, contratos y reglas; usuarios y roles; RLS completa
+**Current focus:** Phase 02.2 — m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans
 
 ## Current Position
 
-Phase: 02.1 (Cuentas, contratos y reglas; usuarios y roles; RLS completa) — EXECUTING
-Plan: 22 of 23
-**Current Phase:** 02.1
-**Current Phase Name:** Cuentas, contratos y reglas; usuarios y roles; RLS completa
-**Current Plan:** 22
-**Total Plans in Phase:** 23
-**Status:** Ready to execute
-**Last Activity:** 2026-12-08
-**Last Activity Description:** Phase 02.1 execution started
+Phase: 2.3 (relación de llegada, recepción por escaneo, acta) — NOT STARTED (2.2 complete)
+Plan: —
+**Current Phase:** 2.3
+**Current Phase Name:** relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
+**Current Plan:** Not started
+**Total Plans in Phase:** 15
+**Status:** Ready to plan
+**Last Activity:** 2026-12-09
+**Last Activity Description:** Phase 02.2 complete, transitioned to Phase 2.3
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-08T04:54:39.475Z
-**Stopped at:** Phase 2.1 context gathered
-**Resume File:** .planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/02.1-CONTEXT.md
+**Last session:** 2026-12-09T02:07:15.653Z
+**Stopped at:** Phase 2.2 complete (closed in dev, promotion awaiting jaras97)
+**Resume File:** .planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md
 
 ## Performance Metrics
 

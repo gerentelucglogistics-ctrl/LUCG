@@ -1,0 +1,332 @@
+"""CLI de verificación de la custodia por bulto (D-20 de 2.2): sembrar con el servicio y comparar en solo
+lectura.
+
+El CLI abre su propia conexión y confirma (app.eventos no admite DELETE): cada prueba que escribe usa una
+cuenta nueva (`cuenta_confirmada`) y actores nuevos confirmados con `engine_admin`, como
+tests/conectores/imile/test_cli.
+"""
+
+import uuid
+from collections.abc import Iterator
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.modules.envios import cli_custodia
+from app.modules.envios.cli_custodia import Guardado, difiere, main
+from app.modules.envios.derivacion import EstadoBulto, ProyeccionEnvio
+from app.modules.envios.estados import EstadoFacturacion, EstadoOperativo, EstadoRecaudo, TipoCustodia
+from tests.fabricas import BODEGA_PRINCIPAL, crear_actor
+
+Actores = tuple[uuid.UUID, uuid.UUID]
+
+
+@pytest.fixture(autouse=True)
+def _ambiente_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La guardia exige APP_ENV explícito en el entorno (WR-01): estas pruebas corren como `test`."""
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setattr(get_settings(), "app_env", "test")
+
+
+@pytest.fixture
+def actores_confirmados(engine_admin: Engine) -> Iterator[Actores]:
+    """(superadministrador, repartidor con ficha activa), confirmados.
+
+    Al terminar se desactiva la ficha: otras pruebas exigen que la base local no tenga repartidores activos
+    confirmados (p. ej. tests/liquidacion/test_generacion.py::test_pendientes_sin_repartidores).
+    """
+    with Session(engine_admin) as s:
+        actores = crear_actor(s, "superadministrador"), crear_actor(s, "repartidor")
+        s.commit()
+    yield actores
+    with engine_admin.begin() as c:
+        c.execute(text("update app.repartidores set activo = false where usuario_id = :u"), {"u": actores[1]})
+
+
+def _sembrar(cuenta: uuid.UUID, actores: Actores) -> int:
+    interno, repartidor = actores
+    return main(
+        [
+            "sembrar",
+            "--cuenta",
+            str(cuenta),
+            "--actor-interno",
+            str(interno),
+            "--actor-repartidor",
+            str(repartidor),
+        ]
+    )
+
+
+def _envio_impreso(salida: str) -> uuid.UUID:
+    linea = salida.strip().splitlines()[-1]
+    assert linea.startswith("envío ")
+    return uuid.UUID(linea.split()[1].rstrip(":"))
+
+
+def test_sembrar_deja_el_bulto_1_con_el_repartidor_y_el_2_asignado_en_bodega(
+    cuenta_confirmada: uuid.UUID,
+    actores_confirmados: Actores,
+    engine_admin: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert _sembrar(cuenta_confirmada, actores_confirmados) == 0
+    salida = capsys.readouterr()
+    assert "6 registrados, 0 duplicados" in salida.out
+    envio = _envio_impreso(salida.out)
+
+    with engine_admin.connect() as c:
+        bultos = c.execute(
+            text(
+                "select codigo, estado::text, custodia_tipo::text, custodia_id from app.bultos"
+                " where envio_id = :e order by codigo"
+            ),
+            {"e": envio},
+        ).all()
+        fila = c.execute(
+            text("select cuenta_id, estado_operativo::text from app.envios where id = :e"), {"e": envio}
+        ).one()
+        tipos = c.execute(
+            text(
+                "select tipo::text, bulto_id is not null from app.eventos"
+                " where envio_id = :e order by hora_servidor"
+            ),
+            {"e": envio},
+        ).all()
+    _, repartidor = actores_confirmados
+    assert [tuple(b) for b in bultos] == [
+        ("E2E-CUSTODIA-2-2-1", "EN_PODER_REPARTIDOR", "REPARTIDOR", repartidor),
+        ("E2E-CUSTODIA-2-2-2", "ASIGNADO", "BODEGA", BODEGA_PRINCIPAL),
+    ]
+    assert fila.cuenta_id == cuenta_confirmada
+    assert [tuple(t) for t in tipos] == [
+        ("ENVIO_CREADO", False),
+        ("RECEPCION_ESCANEO", True),
+        ("RECEPCION_ESCANEO", True),
+        ("CLASIFICADO", False),
+        ("ASIGNADO", False),
+        ("CUSTODIA_REPARTIDOR", True),
+    ]
+    # Solo id y conteos: ningún dato del actor ni payload.
+    assert str(actores_confirmados[0]) not in salida.out and str(repartidor) not in salida.out
+    assert salida.err == ""
+
+
+def test_sembrar_dos_veces_es_duplicado_y_comparar_la_cuenta_da_cero(
+    cuenta_confirmada: uuid.UUID, actores_confirmados: Actores, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _sembrar(cuenta_confirmada, actores_confirmados) == 0
+    primero = _envio_impreso(capsys.readouterr().out)
+
+    assert _sembrar(cuenta_confirmada, actores_confirmados) == 0
+    salida = capsys.readouterr().out
+    assert "0 registrados, 6 duplicados" in salida
+    assert _envio_impreso(salida) == primero
+
+    assert main(["comparar", "--cuenta", str(cuenta_confirmada)]) == 0
+    assert capsys.readouterr().out.splitlines() == ["revisados: 1, iguales: 1, distintos: 0"]
+
+
+def test_comparar_toda_la_base_local(
+    cuenta_confirmada: uuid.UUID, actores_confirmados: Actores, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Corrida global: toda la base local (incluido lo que dejaron otras pruebas) coincide con su
+    derivación."""
+    assert _sembrar(cuenta_confirmada, actores_confirmados) == 0
+    capsys.readouterr()
+    codigo = main(["comparar"])
+    salida = capsys.readouterr().out
+    assert "distintos: 0" in salida, salida
+    assert codigo == 0
+
+
+def test_sembrar_con_actor_externo_o_inexistente_sale_1(
+    cuenta_confirmada: uuid.UUID,
+    actores_confirmados: Actores,
+    engine_admin: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with Session(engine_admin) as s:
+        externo = crear_actor(s, "consulta", cuenta_id=cuenta_confirmada)
+        s.commit()
+    _, repartidor = actores_confirmados
+    assert _sembrar(cuenta_confirmada, (externo, repartidor)) == 1
+    assert _sembrar(cuenta_confirmada, (uuid.uuid4(), repartidor)) == 1
+    salida = capsys.readouterr()
+    assert salida.out == ""
+    assert "interno activo" in salida.err
+
+
+def test_sembrar_sin_permiso_avisa_el_codigo(
+    cuenta_confirmada: uuid.UUID,
+    actores_confirmados: Actores,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """El repartidor como actor interno no tiene `envios.crear`: el servicio lo rechaza (D-06)."""
+    _, repartidor = actores_confirmados
+    assert _sembrar(cuenta_confirmada, (repartidor, repartidor)) == 1
+    salida = capsys.readouterr()
+    assert salida.out == ""
+    assert salida.err.strip() == "custodia: EVENTO_SIN_PERMISO"
+
+
+# --- comparación con proyecciones fabricadas -------------------------------------------------------
+
+B1, B2 = uuid.uuid4(), uuid.uuid4()
+REPARTIDOR = uuid.uuid4()
+
+
+def _derivada() -> ProyeccionEnvio:
+    return ProyeccionEnvio(
+        (
+            EstadoBulto(B1, "A-1", EstadoOperativo.EN_PODER_REPARTIDOR, TipoCustodia.REPARTIDOR, REPARTIDOR),
+            EstadoBulto(B2, "A-2", EstadoOperativo.ASIGNADO, TipoCustodia.BODEGA, BODEGA_PRINCIPAL),
+        ),
+        EstadoRecaudo.NO_APLICA,
+        EstadoFacturacion.NO_FACTURABLE,
+        frozenset(),
+    )
+
+
+def _guardado(**cambios: tuple[str | None, str, uuid.UUID | None]) -> Guardado:
+    p = _derivada().como_proyeccion()
+    assert p.estado is not None
+    bultos = {
+        B1: ("EN_PODER_REPARTIDOR", "REPARTIDOR", REPARTIDOR),
+        B2: ("ASIGNADO", "BODEGA", BODEGA_PRINCIPAL),
+    }
+    envio = cambios.pop("envio", (p.estado.value, p.custodia_tipo.value, p.custodia_id))
+    bultos.update({B1 if k == "b1" else B2: v for k, v in cambios.items()})
+    return Guardado(envio, bultos)
+
+
+def test_difiere_compara_envio_y_cada_bulto() -> None:
+    derivada = _derivada()
+    assert not difiere(_guardado(), derivada)
+    assert difiere(_guardado(b2=("ASIGNADO", "BODEGA", None)), derivada)  # id de bodega nulo ≠ principal
+    assert difiere(_guardado(b1=("EN_RUTA", "REPARTIDOR", REPARTIDOR)), derivada)
+    agregado = derivada.como_proyeccion()
+    assert (agregado.estado, agregado.custodia_tipo) == (EstadoOperativo.ASIGNADO, TipoCustodia.BODEGA)
+    assert difiere(_guardado(envio=("ASIGNADO", "BODEGA", None)), derivada)
+    assert difiere(_guardado(envio=("EN_PODER_REPARTIDOR", "REPARTIDOR", REPARTIDOR)), derivada)
+
+
+def test_comparar_con_diferencias_sale_1_y_lista_hasta_el_limite(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    distintos = [uuid.uuid4() for _ in range(3)]
+
+    def _falso(cuenta: uuid.UUID | None) -> Iterator[tuple[uuid.UUID, bool]]:
+        assert cuenta is None
+        yield uuid.uuid4(), True
+        for d in distintos:
+            yield d, False
+
+    monkeypatch.setattr(cli_custodia, "_iguales", _falso)
+    assert main(["comparar", "--limite", "2"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "revisados: 4, iguales: 1, distintos: 3",
+        f"distinto: {distintos[0]}",
+        f"distinto: {distintos[1]}",
+    ]
+
+
+# --- guardia de ambiente (regla 9) -----------------------------------------------------------------
+
+
+def _sin_conexion(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _prohibida() -> None:
+        raise AssertionError("la guardia debe salir antes de abrir conexión")
+
+    monkeypatch.setattr(cli_custodia, "SessionLocal", _prohibida)
+    monkeypatch.setattr(cli_custodia, "cargar_usuario", _prohibida)
+
+
+@pytest.mark.parametrize("ambiente", ["prod", "production", "staging", "PROD"])
+def test_ambiente_no_permitido_sale_3_sin_conexion(
+    ambiente: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _sin_conexion(monkeypatch)
+    monkeypatch.setenv("APP_ENV", ambiente)
+    monkeypatch.setattr(get_settings(), "app_env", ambiente)
+    assert main(["comparar"]) == 3
+    assert "regla 9" in capsys.readouterr().err
+
+
+def test_sin_app_env_explicito_sale_3_sin_conexion(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """WR-01: sin APP_ENV en el entorno no corre, aunque la configuración diga `local` por defecto."""
+    _sin_conexion(monkeypatch)
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setattr(get_settings(), "app_env", "local")
+    assert main(["comparar"]) == 3
+    assert "regla 9" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("explicito", ["", "  ", "prod"])
+def test_app_env_vacio_o_distinto_de_la_configuracion(
+    explicito: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """APP_ENV vacío, o distinto del que lee la configuración (p. ej. un `.env` de dev con APP_ENV=prod en
+    el entorno), se niega."""
+    monkeypatch.setenv("APP_ENV", explicito)
+    monkeypatch.setattr(get_settings(), "app_env", "dev")
+    assert not cli_custodia.ambiente_permitido(["comparar"])
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:p@db.prod.example.com:5432/postgres",
+        "postgresql://u:p@127.0.0.1:5432/lucg_PROD",
+        "no es una url",
+    ],
+)
+def test_database_url_de_prod_o_ilegible_se_niega(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "database_url", url)
+    assert not cli_custodia.ambiente_permitido(["comparar"])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["comparar", "--cuenta", "prod"],
+        ["sembrar", "--cuenta", "x-Prod-y", "--actor-interno", "a", "--actor-repartidor", "b"],
+    ],
+)
+def test_argumento_con_prod_sale_3(
+    argv: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _sin_conexion(monkeypatch)
+    assert main(argv) == 3
+    assert "regla 9" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("ambiente", ["local", "test", "dev", "DEV"])
+def test_ambientes_permitidos(ambiente: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", ambiente)
+    monkeypatch.setattr(get_settings(), "app_env", ambiente)
+    assert cli_custodia.ambiente_permitido(["comparar"])
+
+
+def test_argumentos_invalidos_salen_1(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["sembrar", "--cuenta", "no-es-uuid"]) == 1
+    assert main([]) == 1
+    capsys.readouterr()
+
+
+def test_error_inesperado_avisa_solo_el_tipo(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def _falla(cuenta: uuid.UUID | None) -> Iterator[tuple[uuid.UUID, bool]]:
+        raise RuntimeError("detalle con parámetros que no debe salir")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(cli_custodia, "_iguales", _falla)
+    assert main(["comparar"]) == 1
+    salida = capsys.readouterr()
+    assert salida.err.strip() == "custodia: operación interrumpida (RuntimeError)"
+    assert "parámetros" not in salida.err

@@ -125,7 +125,7 @@ def test_tope_de_filas(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_filas_exportable_cuadra_con_el_resumen(
-    sesion_lucg: Session, datos_liquidacion: DatosLiquidacion
+    sesion_lucg: Session, datos_liquidacion: DatosLiquidacion, actor: uuid.UUID
 ) -> None:
     cuenta = datos_liquidacion.cuenta
     ids = _generado(sesion_lucg, cuenta)
@@ -158,7 +158,7 @@ def test_filas_exportable_cuadra_con_el_resumen(
         cuenta_id=cuenta,
         cargos=uno,
         repartidor_nuevo=None,
-        actor_id=uuid.uuid4(),
+        actor_id=actor,
         motivo="Error",
     )
     negativas = [f for f in filas_exportable(sesion_lucg, "2026-10") if f.cantidad == -1]

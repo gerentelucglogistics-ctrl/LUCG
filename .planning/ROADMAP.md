@@ -27,7 +27,7 @@ Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calcula
 ## H2 Núcleo operativo (sem 7–10) — R01–R03, R30–R33
 
 - [x] 2.1 Cuentas, contratos y reglas; usuarios y roles; RLS completa (cerrada en dev el 2026-12-08; evidencia en `.planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md`)
-- [ ] 2.2 Máquina de estados completa y custodia; pruebas de toda transición
+- [x] 2.2 Máquina de estados completa y custodia; pruebas de toda transición (cerrada en dev el 2026-12-09; evidencia en `.planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md`)
 - [ ] 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
 - [ ] 2.4 Captura rápida, etiqueta LUCG e impresión
 - [ ] 2.5 Clasificación, inventario físico vs lógico, bloqueos
@@ -499,14 +499,36 @@ Plans:
 ### Phase 2.2: Máquina de estados completa y custodia; pruebas de toda transición
 
 **Hito**: H2 Núcleo operativo
-**Goal**: Máquina de estados completa y custodia; pruebas de toda transición
+**Goal**: Máquina de estados completa y custodia por bulto: cada bulto tiene su estado y su custodio verificado, el envío se deriva por una tabla de agregación documentada, cada tipo de evento exige un permiso y toda transición queda probada
 **Depends on**: Phase 2.1
-**Requirements**: TBD (hito H2: R01–R03, R30–R33)
+**Requirements**: ninguno se cierra; endurece R12–R14 y prepara R31 y R4x (R42, R44). R30 es de 2.3 y 2.4, R31 de 2.3, R32 de 2.5; R33 se decide en discuss de 2.3
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 2.2. Compuerta del hito H2: una recepción real con diferencias documentada en acta.
+  1. Toda transición de la matriz se prueba en dos niveles: pura con el oráculo leído de `transiciones.md` y contra Postgres con los 7 roles y actores cruzados; cobertura de `app/modules/envios` ≥ 90 % (D-19).
+  2. Proyección guardada = derivación por bulto y del envío agregado, en las pruebas de propiedades y en toda la base de dev (`comparar` con 0 distintos) (D-05, D-20).
+  3. Custodio verificado contra el catálogo de bodegas (0014) y los repartidores activos, el actor es quien recibe, y la cadena de custodia se consulta por API y en la consola (D-11..D-14).
+  4. Verificación en dev: envío sintético de dos bultos sembrado por el servicio (idempotente), cadena por API igual al detalle y Playwright `consola-custodia` en verde; evidencia en `verificacion.md` (D-20).
+  5. La compuerta del hito H2 (recepción real con diferencias documentada en acta) es de 2.3, no de 2.2.
 
-**Plans**: TBD
+**Plans**: 15/15 plans complete en 9 olas (cerrada en dev el 2026-12-09; evidencia en `.planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md`)
+
+Plans:
+
+- [x] 02.2-01-PLAN.md — tabla de agregación bultos → envío en el documento y en código con paridad; faltante (D-17); skill y glosario (W1)
+- [x] 02.2-02-PLAN.md — migración 0014: catálogo app.bodegas con la principal APARTADO [BLOCKING schema local]; fábricas de actores (W1)
+- [x] 02.2-03-PLAN.md — permisos por tipo de evento (PERMISO_EVENTO) y permisos.md con dos tablas (W1)
+- [x] 02.2-04-PLAN.md — derivación por bulto (aplicar_envio, derivar_envio), errores nuevos, ADR-023 y exhaustiva pura (W2)
+- [x] 02.2-05-PLAN.md — ola de fixtures en tests/envios: actores reales, bodega del catálogo y repartidor activo (W2)
+- [x] 02.2-15-PLAN.md — ola de fixtures en liquidación, proyección protegida y migraciones 0007/0008 (W2)
+- [x] 02.2-06-PLAN.md — conector IMILE con la bodega principal (D-15) y sus pruebas (W3)
+- [x] 02.2-07-PLAN.md — registrar_evento por bulto con envío agregado; siniestro y corrección por bulto; reverso sin aplanar (W3)
+- [x] 02.2-08-PLAN.md — permiso del actor, custodio verificado, responsable del faltante, idempotencia del conector (W4)
+- [x] 02.2-09-PLAN.md — exhaustiva contra Postgres (21 orígenes × tipos × 7 roles y cruzadas de actor) y propiedad proyección = derivación por bulto (W5)
+- [x] 02.2-10-PLAN.md — GET /envios/{id}/custodia (cadena derivada), detalle con la bodega principal en custodia legada y cliente regenerado (W5)
+- [x] 02.2-11-PLAN.md — tarjeta «Cadena de custodia» en el detalle del envío de la consola (W6)
+- [x] 02.2-12-PLAN.md — CLI de verificación en dev (sembrar/comparar) y e2e de la consola (W7)
+- [x] 02.2-13-PLAN.md — ciclo 1 en dev con 0014 [BLOCKING schema dev] y verificación D-20 (W8)
+- [x] 02.2-14-PLAN.md — verificación, roadmap, estado, ciclo 2 y promoción (W9)
 
 ### Phase 2.3: Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
 

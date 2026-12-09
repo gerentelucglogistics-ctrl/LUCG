@@ -1,0 +1,435 @@
+"""Base común de la exhaustiva contra Postgres (D-16, D-19 nivel 2; R12, R13, R14; T-2.2-34, T-2.2-34b).
+
+Módulo auxiliar (no `test_*`): lo importan `test_exhaustivo_db_usuario.py` y `test_exhaustivo_db_cruzado.py`.
+
+- `preparar_escenario` (cuerpo de la fixture de módulo `escenario` sobre `conexion_compartida`): una cuenta
+  con contrato vigente, un actor real por cada uno de los 7 roles (los externos de esa cuenta; solo el
+  repartidor con ficha activa: superadministrador y coordinador SIN ficha a propósito, D-11), un segundo
+  repartidor con ficha (custodio de los orígenes de
+  repartidor, así TRANSFERENCIA cambia de verdad de manos) y, por cada uno de los 21 estados y cada estado de
+  recaudo previo que piden los RECAUDO_*, un envío de dos bultos llevado al origen con el servicio:
+  ENVIO_CREADO (con recaudo) + la cadena de recaudo + CORRECCION del coordinador al estado con la custodia
+  típica de `docs/dominio/estados.md`. Nunca un INSERT directo de eventos (Pitfall 8). El origen None no
+  prepara envío: el caso manda `envio_nuevo` con una referencia única.
+- `resultado_esperado`: el resultado único de un caso, en el orden del servicio (permiso → CORRECCION con su
+  regla propia → oráculo de transiciones.md del plan 04 → custodio D-11).
+- `registrar_y_comprobar`: corre el caso en un SAVEPOINT revertido y comprueba «no inserta nada» o
+  proyección == derivación con el destino del oráculo.
+"""
+
+import itertools
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
+from decimal import Decimal
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import Connection, text
+from sqlalchemy.orm import Session
+
+from app.core.errors import ErrorDominio
+from app.core.permisos import EXTERNOS, INTERNOS, permisos_de
+from app.modules.envios.errores import (
+    CorreccionSinPermiso,
+    CustodioInvalido,
+    EventoSinPermiso,
+    PayloadInvalido,
+    TransicionInvalida,
+)
+from app.modules.envios.estados import (
+    MARCA_CONFLICTO,
+    MARCA_SIN_LLEGADA,
+    ActorTipo,
+    EstadoOperativo,
+    EstadoRecaudo,
+    TipoCustodia,
+    TipoEvento,
+)
+from app.modules.envios.permisos_evento import PERMISO_EVENTO
+from app.modules.envios.servicio import registrar_evento
+from tests.envios.conftest import (
+    UBICACION,
+    actor_para,
+    bultos_detalle,
+    comparar_con_derivacion,
+    datos_envio,
+    nuevo_evento,
+)
+from tests.envios.test_exhaustivo_puro import _PAYLOADS, _RECAUDO_PREVIO, Esperado, esperado, tablas
+from tests.fabricas import crear_actor, crear_cuenta_imile, sesion_en
+
+E = EstadoOperativo
+T = TipoEvento
+A = ActorTipo
+
+#: Los 7 roles, en orden fijo (internos y externos de `app.core.permisos`).
+ROLES: tuple[str, ...] = (
+    "superadministrador",
+    "coordinador",
+    "bodega",
+    "repartidor",
+    "administrador",
+    "operador",
+    "consulta",
+)
+assert set(ROLES) == INTERNOS | EXTERNOS
+
+#: Los 22 orígenes del nivel 1: None (envío nuevo, el evento lleva `envio_nuevo`) + los 21 estados.
+ORIGENES: tuple[EstadoOperativo | None, ...] = (None, *E)
+#: Tipos con actor USUARIO: los que tienen permiso (29). Los demás son solo de CONECTOR o SISTEMA.
+TIPOS_USUARIO: tuple[TipoEvento, ...] = tuple(PERMISO_EVENTO)
+TIPOS_SIN_USUARIO: tuple[TipoEvento, ...] = tuple(t for t in T if t not in PERMISO_EVENTO)
+#: Tipos del envío (no de un bulto): con `bulto_id` son PayloadInvalido (`derivacion._del_envio`).
+TIPOS_DE_ENVIO = frozenset({T.RECAUDO_COBRADO, T.RECAUDO_LEGALIZADO, T.RECAUDO_GIRADO, T.CARGO_GENERADO})
+
+MOTIVO = "Prueba exhaustiva contra Postgres"
+ESTADOS_MD = Path(__file__).resolve().parents[4] / "docs" / "dominio" / "estados.md"
+_CADENA_RECAUDO: dict[EstadoRecaudo, tuple[TipoEvento, ...]] = {
+    EstadoRecaudo.PENDIENTE: (),
+    EstadoRecaudo.COBRADO: (T.RECAUDO_COBRADO,),
+    EstadoRecaudo.LEGALIZADO: (T.RECAUDO_COBRADO, T.RECAUDO_LEGALIZADO),
+}
+
+
+def id_origen(origen: EstadoOperativo | None) -> str:
+    return origen.value if origen else "nuevo"
+
+
+@cache
+def custodia_tipica() -> dict[EstadoOperativo, TipoCustodia]:
+    """Columna «custodia típica» de `docs/dominio/estados.md` por estado."""
+    for cab, filas in tablas(ESTADOS_MD.read_text(encoding="utf-8")):
+        if "custodia típica" in cab:
+            i = cab.index("custodia típica")
+            return {E(f[0]): TipoCustodia(f[i]) for f in filas}
+    raise AssertionError("estados.md perdió la columna «custodia típica»")
+
+
+# --- escenario del módulo ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Escenario:
+    cuenta: uuid.UUID
+    actores: dict[str, uuid.UUID]  # rol → usuario real
+    segundo_repartidor: uuid.UUID
+    envios: dict[tuple[EstadoOperativo, EstadoRecaudo], uuid.UUID]
+
+    def envio(self, origen: EstadoOperativo, tipo: TipoEvento) -> uuid.UUID:
+        """Envío del origen con el recaudo previo que exige el tipo (D-15 de 0.2), PENDIENTE si no."""
+        return self.envios[(origen, _RECAUDO_PREVIO.get(tipo, EstadoRecaudo.PENDIENTE))]
+
+    def rol_de(self, actor: uuid.UUID) -> str:
+        return next(rol for rol, i in self.actores.items() if i == actor)
+
+
+def _custodia_del_origen(
+    origen: EstadoOperativo, segundo: uuid.UUID
+) -> tuple[TipoCustodia, uuid.UUID | None]:
+    tipo = custodia_tipica()[origen]
+    return tipo, {TipoCustodia.BODEGA: UBICACION, TipoCustodia.REPARTIDOR: segundo}.get(tipo)
+
+
+def _llevar_al_origen(
+    s: Session, esc_parcial: dict[str, Any], origen: EstadoOperativo, recaudo: EstadoRecaudo
+) -> uuid.UUID:
+    """Envío de dos bultos con recaudo, la cadena de recaudo y CORRECCION al origen, todo por el servicio."""
+    coordinador = esc_parcial["actores"]["coordinador"]
+    guia = f"EXH{uuid.uuid4().hex[:10].upper()}"
+    r = registrar_evento(
+        s,
+        nuevo_evento(T.ENVIO_CREADO, A.USUARIO, actor_id=coordinador),
+        envio_nuevo=datos_envio(
+            esc_parcial["cuenta"], guia, bultos=[guia, f"{guia}-2"], monto_recaudo=Decimal("1000")
+        ),
+    )
+    for tipo in _CADENA_RECAUDO[recaudo]:
+        registrar_evento(s, nuevo_evento(tipo, A.USUARIO, actor_id=coordinador, envio_id=r.envio_id))
+    ct, cid = _custodia_del_origen(origen, esc_parcial["segundo"])
+    custodia: dict[str, str] = {"tipo": ct.value} | ({} if cid is None else {"id": str(cid)})
+    payload = {"motivo": MOTIVO, "estado_destino": origen.value, "custodia": custodia}
+    registrar_evento(
+        s, nuevo_evento(T.CORRECCION, A.USUARIO, actor_id=coordinador, envio_id=r.envio_id, payload=payload)
+    )
+    guardados = [(b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bultos_detalle(s, r.envio_id)]
+    assert guardados == [(origen.value, ct.value, cid)] * 2, f"no se preparó {origen}"
+    return r.envio_id
+
+
+def preparar_escenario(conexion_compartida: Connection) -> Escenario:
+    """Cuerpo de la fixture de módulo `escenario` que define cada archivo de prueba."""
+    with sesion_en(conexion_compartida) as s:
+        cuenta = crear_cuenta_imile(s, "Exhaustiva")
+        actores = {rol: crear_actor(s, rol, cuenta_id=cuenta) for rol in ROLES}
+        segundo = crear_actor(s, "repartidor")
+        parcial = {"cuenta": cuenta, "actores": actores, "segundo": segundo}
+        envios = {
+            (origen, recaudo): _llevar_al_origen(s, parcial, origen, recaudo)
+            for origen, recaudo in itertools.product(E, _CADENA_RECAUDO)
+        }
+        s.commit()  # libera el savepoint de la sesión; la transacción del módulo se revierte al final
+    return Escenario(cuenta, actores, segundo, envios)
+
+
+# --- resultado esperado ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Resultado:
+    """Error esperado o, si no hay error, el oráculo (VALIDA, SIN_CAMBIO o CONFLICTO) con sus destinos."""
+
+    error: type[ErrorDominio] | None = None
+    oraculo: Esperado | None = None
+
+
+def destino_correccion(origen: EstadoOperativo | None) -> EstadoOperativo:
+    """RECIBIDO_BODEGA salvo que el origen ya lo sea (entonces DISPONIBLE_ASIGNACION); la custodia del payload
+    es la BODEGA principal, así D-11 no interviene."""
+    return E.DISPONIBLE_ASIGNACION if origen is E.RECIBIDO_BODEGA else E.RECIBIDO_BODEGA
+
+
+def payload_correccion(origen: EstadoOperativo | None) -> dict[str, Any]:
+    return {
+        "motivo": MOTIVO,
+        "estado_destino": destino_correccion(origen).value,
+        "custodia": {"tipo": TipoCustodia.BODEGA.value, "id": str(UBICACION)},
+    }
+
+
+def resultado_esperado(
+    origen: EstadoOperativo | None, tipo: TipoEvento, actor: ActorTipo, rol: str | None
+) -> Resultado:
+    """Resultado único del caso, en el orden de revisión de `registrar_evento` (plan 08).
+
+    1. Actor USUARIO: tipo fuera de PERMISO_EVENTO o permiso fuera de `permisos_de([rol])` → EventoSinPermiso
+       (CORRECCION → CorreccionSinPermiso). El externo actúa sobre su cuenta (D-08 no interviene) y el payload
+       del SINIESTRO es válido (D-09 no interviene).
+    1b. CORRECCION (fuera del oráculo del plan 04): fila `* · CORRECCION · USUARIO · (corregido)` de
+       transiciones.md, solo USUARIO y solo sobre un envío existente (`derivacion._corregir`) → si no,
+       TransicionInvalida; si sí, VALIDA hacia `destino_correccion` con custodia BODEGA (la del payload).
+    2. Oráculo `esperado` de transiciones.md (plan 04): INVALIDA → TransicionInvalida; SIN_CAMBIO; CONFLICTO
+       del CONECTOR; VALIDA con destinos.
+    3. D-11: si el evento deja custodia REPARTIDOR (fila con custodia REPARTIDOR o TRANSFERENCIA entre
+       repartidores), el custodio es el actor (D-12) y debe tener ficha activa: solo el repartidor de la
+       fixture → si no, CustodioInvalido. BODEGA pasa siempre (el evento lleva `ubicacion_id = UBICACION`).
+    """
+    if actor is A.USUARIO:
+        assert rol is not None
+        permiso = PERMISO_EVENTO.get(tipo)
+        if permiso is None or permiso not in permisos_de([rol]):
+            return Resultado(CorreccionSinPermiso if tipo is T.CORRECCION else EventoSinPermiso)
+    if tipo is T.CORRECCION:
+        if actor is not A.USUARIO or origen is None:
+            return Resultado(TransicionInvalida)
+        destino = (destino_correccion(origen), TipoCustodia.BODEGA.value)
+        return Resultado(oraculo=Esperado("VALIDA", frozenset({destino})))
+    o = esperado(origen, tipo, actor)
+    if o.tipo == "INVALIDA":
+        return Resultado(TransicionInvalida)
+    deja_repartidor = (o.tipo == "VALIDA" and any(c == "REPARTIDOR" for _, c in o.destinos)) or (
+        o.tipo == "SIN_CAMBIO" and o.mueve_custodia
+    )
+    if deja_repartidor and rol != "repartidor":
+        return Resultado(CustodioInvalido)
+    return Resultado(oraculo=o)
+
+
+def resultado_dirigido(origen: EstadoOperativo, tipo: TipoEvento, rol: str) -> Resultado:
+    """El mismo evento con `bulto_id`: tras el permiso, un tipo del envío con bulto es PayloadInvalido."""
+    r = resultado_esperado(origen, tipo, A.USUARIO, rol)
+    if r.error in (EventoSinPermiso, CorreccionSinPermiso):
+        return r
+    if tipo in TIPOS_DE_ENVIO:
+        return Resultado(PayloadInvalido)
+    return r
+
+
+# --- ejecución y comprobación de un caso -----------------------------------------------------------------
+
+_FOTO = text(
+    "select (select count(*) from app.eventos where cuenta_id = :c),"
+    " (select count(*) from app.envios where cuenta_id = :c),"
+    " (select count(*) from app.bultos where cuenta_id = :c),"
+    " (select count(*) from app.auditoria),"
+    " (select to_jsonb(e)::text from app.envios e where e.id = :e),"
+    " (select jsonb_agg(to_jsonb(b) order by b.codigo, b.id)::text from app.bultos b where b.envio_id = :e)"
+)
+
+
+def foto(s: Session, cuenta: uuid.UUID, envio_id: uuid.UUID | None) -> tuple[Any, ...]:
+    """Conteos de eventos, envíos y bultos de la cuenta, auditoría, y la fila del envío y de sus bultos."""
+    return tuple(s.execute(_FOTO, {"c": cuenta, "e": envio_id}).one())
+
+
+def _custodia_destino(
+    literal: str, previo: dict[str, Any] | None, actor_id: uuid.UUID | None
+) -> tuple[str, uuid.UUID | None]:
+    """D-12: «(igual)» conserva la del bulto, REPARTIDOR = actor, BODEGA = ubicación, otra = sin id."""
+    if literal == "(igual)":
+        assert previo is not None
+        return previo["custodia_tipo"], previo["custodia_id"]
+    return literal, {"REPARTIDOR": actor_id, "BODEGA": UBICACION}.get(literal)
+
+
+def _payloads(origen: EstadoOperativo | None, tipo: TipoEvento) -> list[dict[str, Any]]:
+    if tipo is T.CORRECCION:
+        return [payload_correccion(origen)]
+    return _PAYLOADS.get(tipo, [{}])
+
+
+def registrar_y_comprobar(
+    s: Session,
+    esc: Escenario,
+    origen: EstadoOperativo | None,
+    tipo: TipoEvento,
+    actor: ActorTipo,
+    rol: str | None,
+    *,
+    dirigido: bool = False,
+) -> None:
+    """Un caso (con cada payload mínimo del tipo), cada uno en un SAVEPOINT que se revierte."""
+    caso = f"{id_origen(origen)} · {tipo.value} · {actor.value} · {rol}{' · por bulto' if dirigido else ''}"
+    if dirigido:
+        assert origen is not None and rol is not None
+        r = resultado_dirigido(origen, tipo, rol)
+    else:
+        r = resultado_esperado(origen, tipo, actor, rol)
+    actor_id = esc.actores[rol] if actor is A.USUARIO and rol is not None else None
+    alcanzados: set[EstadoOperativo] = set()
+    for payload in _payloads(origen, tipo):
+        savepoint = s.begin_nested()
+        try:
+            alcanzado = _un_caso(s, esc, origen, tipo, actor, actor_id, payload, r, dirigido, caso)
+            if alcanzado is not None:
+                alcanzados.add(alcanzado)
+        finally:
+            savepoint.rollback()
+    if r.oraculo is not None and r.oraculo.tipo == "VALIDA":
+        assert alcanzados == {hacia for hacia, _ in r.oraculo.destinos}, f"{caso}: faltan destinos"
+
+
+def _un_caso(
+    s: Session,
+    esc: Escenario,
+    origen: EstadoOperativo | None,
+    tipo: TipoEvento,
+    actor: ActorTipo,
+    actor_id: uuid.UUID | None,
+    payload: dict[str, Any],
+    r: Resultado,
+    dirigido: bool,
+    caso: str,
+) -> EstadoOperativo | None:
+    envio_id = None if origen is None else esc.envio(origen, tipo)
+    previos = [] if envio_id is None else bultos_detalle(s, envio_id)
+    nuevo = None
+    if origen is None:
+        guia = f"NVO{uuid.uuid4().hex[:10].upper()}"
+        nuevo = datos_envio(esc.cuenta, guia, bultos=[guia, f"{guia}-2"])
+    ev = nuevo_evento(
+        tipo,
+        actor,
+        actor_id=actor_id,
+        envio_id=envio_id,
+        bulto_id=previos[0]["id"] if dirigido else None,
+        ubicacion_id=UBICACION,
+        payload=payload,
+    )
+    antes = foto(s, esc.cuenta, envio_id)
+
+    if r.error is not None:
+        with pytest.raises(r.error):
+            registrar_evento(s, ev, envio_nuevo=nuevo)
+            pytest.fail(f"{caso}: debía dar {r.error.__name__}")
+        assert foto(s, esc.cuenta, envio_id) == antes, f"{caso}: el rechazo insertó algo"
+        return None
+
+    try:
+        res = registrar_evento(s, ev, envio_nuevo=nuevo)
+    except ErrorDominio as e:
+        pytest.fail(f"{caso}: se esperaba {r.oraculo} y dio {type(e).__name__}: {e}")
+    assert res.envio_creado is (origen is None), caso
+    despues = foto(s, esc.cuenta, res.envio_id)
+    es_correccion = int(tipo is T.CORRECCION)
+    assert despues[:4] == (
+        antes[0] + 1,
+        antes[1] + int(origen is None),
+        antes[2] + 2 * int(origen is None),
+        antes[3] + es_correccion,
+    ), caso
+    comparar_con_derivacion(s, res.envio_id)  # D-05: bultos y envío == derivar_envio de lo guardado
+    return _comprobar_destino(s, res.envio_id, ev.id, previos, r, origen, actor_id, dirigido, caso)
+
+
+def _comprobar_destino(
+    s: Session,
+    envio_id: uuid.UUID,
+    evento_id: uuid.UUID,
+    previos: list[dict[str, Any]],
+    r: Resultado,
+    origen: EstadoOperativo | None,
+    actor_id: uuid.UUID | None,
+    dirigido: bool,
+    caso: str,
+) -> EstadoOperativo | None:
+    o = r.oraculo
+    assert o is not None
+    bultos = bultos_detalle(s, envio_id)
+    marcas = set(s.execute(text("select marcas from app.envios where id = :e"), {"e": envio_id}).scalar_one())
+    conflicto = s.execute(
+        text("select payload -> '_servidor' ->> 'conflicto' from app.eventos where id = :i"), {"i": evento_id}
+    ).scalar_one()
+    terna = [(b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bultos]
+    terna_previa = [(b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in previos]
+    # Con bulto_id solo cambia el primero; el resto queda como estaba.
+    if dirigido:
+        assert terna[1:] == terna_previa[1:], f"{caso}: cambió un bulto no dirigido"
+    objetivos = bultos[:1] if dirigido else bultos
+
+    if o.tipo == "CONFLICTO":
+        assert terna == terna_previa, f"{caso}: el conflicto cambió bultos"
+        assert MARCA_CONFLICTO in marcas and conflicto is not None, caso
+        return None
+    assert conflicto is None, caso
+    if o.tipo == "SIN_CAMBIO":
+        for b, p in zip(objetivos, previos, strict=False):
+            custodia = (
+                ("REPARTIDOR", actor_id) if o.mueve_custodia else (p["custodia_tipo"], p["custodia_id"])
+            )
+            assert (b["estado"], b["custodia_tipo"], b["custodia_id"]) == (p["estado"], *custodia), caso
+        return None
+
+    destinos = dict(o.destinos)
+    estados = {b["estado"] for b in objetivos}
+    assert len(estados) == 1, f"{caso}: los bultos quedaron en {estados}"
+    hacia = E(estados.pop())
+    assert hacia in destinos, f"{caso}: llegó a {hacia}"
+    for i, b in enumerate(objetivos):
+        previo = previos[i] if previos else None
+        custodia = _custodia_destino(destinos[hacia], previo, actor_id)
+        assert (b["custodia_tipo"], b["custodia_id"]) == custodia, f"{caso}: custodia {b['custodia_tipo']}"
+    if origen is None and hacia is E.ENTREGADO:
+        assert MARCA_SIN_LLEGADA in marcas, caso
+    return hacia
+
+
+def rol_de_actor_para(esc: Escenario, tipo: TipoEvento) -> str:
+    """El rol del actor de `actor_para` (primer rol interno con el permiso del tipo)."""
+    return esc.rol_de(actor_para(esc.actores, tipo))
+
+
+def recorrer(
+    s: Session,
+    esc: Escenario,
+    origen: EstadoOperativo | None,
+    casos: Iterable[tuple[TipoEvento, ActorTipo, str | None]],
+) -> int:
+    """Corre cada (tipo, actor, rol) sobre el origen, sin bulto_id, y devuelve cuántos recorrió."""
+    n = 0
+    for tipo, actor, rol in casos:
+        registrar_y_comprobar(s, esc, origen, tipo, actor, rol)
+        n += 1
+    return n

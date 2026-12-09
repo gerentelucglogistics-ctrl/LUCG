@@ -51,6 +51,20 @@ class EnvioNoEncontrado(ErrorDominio):
         super().__init__("ENVIO_NO_ENCONTRADO", f"No se encontró el envío {envio_id}", status=404)
 
 
+class CadenaNoDerivable(ErrorDominio):
+    """Los eventos guardados del envío no se pueden re-derivar para la cadena de custodia (D-14). 409.
+
+    No debería pasar (la proyección sale de la misma función); el mensaje no lleva valores.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CADENA_NO_DERIVABLE",
+            "La cadena de custodia del envío no se puede derivar de sus eventos",
+            status=409,
+        )
+
+
 class CorreccionSinPermiso(ErrorDominio):
     """El usuario no tiene un rol que pueda registrar correcciones. 403."""
 
@@ -58,22 +72,37 @@ class CorreccionSinPermiso(ErrorDominio):
         super().__init__("CORRECCION_SIN_PERMISO", "Su rol no puede registrar correcciones", status=403)
 
 
+class EventoSinPermiso(ErrorDominio):
+    """El actor no tiene un rol con el permiso que exige el tipo de evento (D-06, ADR-023). 403.
+
+    El mensaje no lleva valores; el tipo queda en el atributo para el registro.
+    """
+
+    def __init__(self, tipo: TipoEvento) -> None:
+        super().__init__("EVENTO_SIN_PERMISO", "Su rol no puede registrar este tipo de evento", status=403)
+        self.tipo = tipo
+
+
+class CustodioInvalido(ErrorDominio):
+    """El custodio que deja el evento no es válido: el repartidor no es el actor, o no existe o no está activo
+    (D-11, D-12). 422. `detalle` explica la regla sin valores."""
+
+    def __init__(self, detalle: str) -> None:
+        super().__init__("CUSTODIO_INVALIDO", detalle, status=422)
+
+
+class BultoNoEncontrado(ErrorDominio):
+    """El `bulto_id` del evento no pertenece al envío (D-01). 422."""
+
+    def __init__(self) -> None:
+        super().__init__("BULTO_NO_ENCONTRADO", "El bulto indicado no pertenece al envío", status=422)
+
+
 class CorreccionInvalida(ErrorDominio):
     """El payload de la CORRECCION está incompleto o mal formado (D-09). 422."""
 
     def __init__(self, detalle: str) -> None:
         super().__init__("CORRECCION_INVALIDA", detalle, status=422)
-
-
-class EventoPorBultoNoSoportado(ErrorDominio):
-    """Los eventos por bulto llegan en H3 (D-06). 422."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            "EVENTO_POR_BULTO_NO_SOPORTADO",
-            "Los eventos por bulto todavía no se admiten: registre el evento sobre el envío",
-            status=422,
-        )
 
 
 class PayloadInvalido(ErrorDominio):

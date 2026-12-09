@@ -17,13 +17,15 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios.consulta import obtener_envio
 from app.modules.envios.derivacion import EventoAplicable, derivar_estado
+from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import datos_envio, nuevo_evento
-from tests.fabricas import crear_cuenta
+from tests.conectores.imile.conftest import importar_bytes, libro_de, valores_fila
+from tests.envios.conftest import UBICACION, Actores, actor_para, datos_envio, nuevo_evento
+from tests.fabricas import BODEGA_PRINCIPAL, crear_cuenta, crear_cuenta_imile, fijar_contexto
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
-CONECTOR = ActorTipo.CONECTOR
+CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 PROBLEMA = "application/problem+json"
 
 
@@ -55,8 +57,13 @@ def _guia() -> str:
     return f"IMAPI{uuid.uuid4().hex[:10].upper()}"
 
 
+def _evento_llegada(**kw: Any) -> EventoNuevo:
+    """IMILE_LLEGADA como la arma el conector: sin actor y con la bodega principal (D-15 de 2.2)."""
+    return nuevo_evento(LLEGADA, CONECTOR, ubicacion_id=BODEGA_PRINCIPAL, **kw)
+
+
 def _llegada(s: Session, cuenta: uuid.UUID, guia: str) -> uuid.UUID:
-    r = registrar_evento(s, nuevo_evento(LLEGADA, CONECTOR), envio_nuevo=datos_envio(cuenta, guia))
+    r = registrar_evento(s, _evento_llegada(), envio_nuevo=datos_envio(cuenta, guia))
     return r.envio_id
 
 
@@ -152,7 +159,7 @@ def test_detalle_200_con_bultos_referencias_y_eventos(
     api: TestClient, sesion_lucg: Session, interno: dict[str, str]
 ) -> None:
     cuenta, guia = crear_cuenta(sesion_lucg), _guia()
-    llegada = nuevo_evento(LLEGADA, CONECTOR)
+    llegada = _evento_llegada()
     envio = registrar_evento(sesion_lucg, llegada, envio_nuevo=datos_envio(cuenta, guia)).envio_id
     entrega = nuevo_evento(ENTREGA, CONECTOR, envio_id=envio)
     registrar_evento(sesion_lucg, entrega)
@@ -213,7 +220,11 @@ def test_solo_lectura_en_openapi(client: TestClient) -> None:
     rutas = {
         k: v for k, v in client.get("/openapi.json").json()["paths"].items() if k.startswith("/api/v1/envios")
     }
-    assert set(rutas) == {"/api/v1/envios/resolver", "/api/v1/envios/{envio_id}"}
+    assert set(rutas) == {
+        "/api/v1/envios/resolver",
+        "/api/v1/envios/{envio_id}",
+        "/api/v1/envios/{envio_id}/custodia",
+    }
     assert all(set(metodos) == {"get"} for metodos in rutas.values())
 
 
@@ -272,33 +283,47 @@ def test_detalle_estado_coherente_con_sus_eventos(
 # --- vista reducida para cuentas (code-review ola 6, T-01.1-3x) -----------------------------------
 
 
-def _envio_con_internos(s: Session, cuenta: uuid.UUID) -> uuid.UUID:
-    """Envío en bodega (custodia = ubicación) con actor, dispositivo y un conflicto (`_servidor`)."""
-    ubicacion = uuid.uuid4()
-    llegada = nuevo_evento(
-        LLEGADA, CONECTOR, actor_id=uuid.uuid4(), ubicacion_id=ubicacion, dispositivo_id="SCAN-07"
+def _envio_con_internos(s: Session, cuenta: uuid.UUID, actores: Actores) -> uuid.UUID:
+    """Envío recibido en bodega por un actor real (custodia = UBICACION), con dispositivo y un conflicto
+    del conector (`_servidor`). Actores reales con el permiso del tipo (Pitfall 1 de 2.2)."""
+    creado = nuevo_evento(
+        TipoEvento.ENVIO_CREADO, USUARIO, actor_id=actor_para(actores, TipoEvento.ENVIO_CREADO)
     )
-    envio = registrar_evento(s, llegada, envio_nuevo=datos_envio(cuenta, _guia())).envio_id
-    registrar_evento(s, nuevo_evento(LLEGADA, CONECTOR, envio_id=envio, payload={"fila": 2}))
+    envio = registrar_evento(s, creado, envio_nuevo=datos_envio(cuenta, _guia())).envio_id
+    recepcion = nuevo_evento(
+        TipoEvento.RECEPCION_ESCANEO,
+        USUARIO,
+        envio_id=envio,
+        actor_id=actor_para(actores, TipoEvento.RECEPCION_ESCANEO),
+        ubicacion_id=UBICACION,
+        dispositivo_id="SCAN-07",
+    )
+    registrar_evento(s, recepcion)
+    registrar_evento(s, _evento_llegada(envio_id=envio, payload={"fila": 2}))  # conflicto
     return envio
 
 
 def test_detalle_interno_ve_campos_internos(
-    api: TestClient, sesion_lucg: Session, interno: dict[str, str]
+    api: TestClient, sesion_lucg: Session, interno: dict[str, str], actores: Actores
 ) -> None:
-    envio = _envio_con_internos(sesion_lucg, crear_cuenta(sesion_lucg))
+    envio = _envio_con_internos(sesion_lucg, crear_cuenta(sesion_lucg), actores)
     e = api.get(f"/api/v1/envios/{envio}", headers=interno).json()
-    primero = e["eventos"][0]
-    assert primero["actor_id"] and primero["ubicacion_id"] and primero["dispositivo_id"] == "SCAN-07"
-    assert e["custodia_tipo"] == "BODEGA" and e["custodia_id"] == primero["ubicacion_id"]
+    recepcion = e["eventos"][1]
+    assert recepcion["tipo"] == "RECEPCION_ESCANEO"
+    assert recepcion["actor_id"] == str(actores["bodega"])
+    assert (recepcion["ubicacion_id"], recepcion["dispositivo_id"]) == (str(UBICACION), "SCAN-07")
+    assert (e["custodia_tipo"], e["custodia_id"]) == ("BODEGA", str(UBICACION))
     assert any("_servidor" in ev["payload"] for ev in e["eventos"])
 
 
 def test_detalle_cuenta_recibe_vista_reducida(
-    api: TestClient, sesion_lucg: Session, de_cuenta: Callable[[uuid.UUID], dict[str, str]]
+    api: TestClient,
+    sesion_lucg: Session,
+    de_cuenta: Callable[[uuid.UUID], dict[str, str]],
+    actores: Actores,
 ) -> None:
     cuenta = crear_cuenta(sesion_lucg)
-    envio = _envio_con_internos(sesion_lucg, cuenta)
+    envio = _envio_con_internos(sesion_lucg, cuenta, actores)
     r = api.get(f"/api/v1/envios/{envio}", headers=de_cuenta(cuenta))
     assert r.status_code == 200, r.text
     e = r.json()
@@ -307,7 +332,33 @@ def test_detalle_cuenta_recibe_vista_reducida(
     for ev in e["eventos"]:
         assert (ev["actor_id"], ev["ubicacion_id"], ev["dispositivo_id"]) == (None, None, None)
         assert "_servidor" not in ev["payload"]
-    assert {"fila": 2}.items() <= e["eventos"][1]["payload"].items()
+    assert {"fila": 2}.items() <= e["eventos"][2]["payload"].items()
+
+
+def test_detalle_importado_queda_en_la_bodega_principal(
+    api: TestClient,
+    sesion_lucg: Session,
+    interno: dict[str, str],
+    de_cuenta: Callable[[uuid.UUID], dict[str, str]],
+    storage_falso: dict[str, bytes],
+) -> None:
+    """D-15 de 2.2: un envío importado por el conector IMILE queda en custodia de la bodega principal; la
+    vista de cuenta no ve el custodio."""
+    cuenta = crear_cuenta_imile(sesion_lucg)
+    imp = importar_bytes(sesion_lucg, cuenta, libro_de("llegada.xlsx", [valores_fila("llegada.xlsx")]))
+    assert imp.conteos.creadas == 1
+    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+    (envio,) = sesion_lucg.execute(
+        text("select id from app.envios where cuenta_id = :c"), {"c": cuenta}
+    ).scalars()
+
+    e = api.get(f"/api/v1/envios/{envio}", headers=interno).json()
+    assert (e["custodia_tipo"], e["custodia_id"]) == ("BODEGA", str(BODEGA_PRINCIPAL))
+    assert [b["custodia_id"] for b in e["bultos"]] == [str(BODEGA_PRINCIPAL)]
+    assert e["eventos"][0]["ubicacion_id"] == str(BODEGA_PRINCIPAL)
+
+    reducida = api.get(f"/api/v1/envios/{envio}", headers=de_cuenta(cuenta)).json()
+    assert (reducida["custodia_tipo"], reducida["custodia_id"]) == ("BODEGA", None)
     # Mismo esquema: los campos siguen presentes, solo en null (el OpenAPI no se bifurca).
     assert {"actor_id", "ubicacion_id", "dispositivo_id"} <= set(e["eventos"][0])
 

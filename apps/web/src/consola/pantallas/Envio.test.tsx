@@ -28,14 +28,59 @@ const ENVIO = {
   ],
 };
 
-function responder(resolver: unknown, detalle: unknown = { data: ENVIO }) {
+function tramo(t: Record<string, unknown>) {
+  return {
+    custodia_tipo: "BODEGA",
+    custodia_nombre: "Bodega",
+    custodio_id: "u1",
+    custodio_nombre: "Bodega principal Apartadó",
+    supuesto: false,
+    desde: "2026-12-01T15:00:00Z",
+    hasta: null,
+    evento_id: "v1",
+    evento_tipo: "IMILE_LLEGADA",
+    actor_tipo: "CONECTOR",
+    actor_id: null,
+    hora_dispositivo: null,
+    ...t,
+  };
+}
+
+const CADENA = {
+  envio_id: "e1",
+  envio: [],
+  bultos: [
+    {
+      bulto_id: "b1",
+      codigo: "LUCG-0001-1",
+      tramos: [
+        tramo({ hasta: "2026-12-02T13:00:00Z", supuesto: true }),
+        tramo({
+          custodia_tipo: "REPARTIDOR",
+          custodia_nombre: "Repartidor",
+          custodio_nombre: "Ana Pérez",
+          desde: "2026-12-02T13:00:00Z",
+          evento_id: "v3",
+          evento_tipo: "CUSTODIA_REPARTIDOR",
+          actor_tipo: "USUARIO",
+        }),
+      ],
+    },
+    { bulto_id: "b2", codigo: "LUCG-0001-2", tramos: [tramo({ custodio_nombre: null })] },
+  ],
+};
+
+function responder(resolver: unknown, detalle: unknown = { data: ENVIO }, custodia: unknown = { data: CADENA }) {
   GET.mockImplementation(async (ruta: string) => {
     if (ruta === "/api/v1/cuentas") return { data: [CUENTA] };
     if (ruta === "/api/v1/envios/resolver") return resolver;
     if (ruta === "/api/v1/envios/{envio_id}") return detalle;
+    if (ruta === "/api/v1/envios/{envio_id}/custodia") return typeof custodia === "function" ? custodia() : custodia;
     return { data: {} };
   });
 }
+
+const llamadasCustodia = () => GET.mock.calls.filter(([ruta]) => ruta === "/api/v1/envios/{envio_id}/custodia").length;
 
 const ui = (
   <Routes>
@@ -128,5 +173,66 @@ describe("Detalle de envío", () => {
     responder({ data: undefined });
     renderConConsulta(ui, { ruta: "/consola/envios/e1" });
     expect(await screen.findByText(/Sin conexión/)).toBeInTheDocument();
+  });
+});
+
+describe("Cadena de custodia", () => {
+  it("muestra un bloque por bulto con sus tramos en hora de Bogotá, «vigente» y «supuesto»", async () => {
+    responder({ data: undefined });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const tarjeta = await screen.findByTestId("cadena-custodia");
+    expect(within(tarjeta).getByRole("heading", { name: "Cadena de custodia" })).toBeInTheDocument();
+    const bultos = await within(tarjeta).findAllByTestId("cadena-bulto");
+    expect(bultos).toHaveLength(2);
+    expect(bultos[0]).toHaveTextContent("LUCG-0001-1");
+    expect(bultos[1]).toHaveTextContent("LUCG-0001-2");
+    expect(within(tarjeta).getAllByTestId("tramo-custodia")).toHaveLength(3);
+    expect(GET).toHaveBeenCalledWith("/api/v1/envios/{envio_id}/custodia", { params: { path: { envio_id: "e1" } } });
+
+    const [primero, segundo] = within(bultos[0]!).getAllByTestId("tramo-custodia");
+    expect(primero).toHaveTextContent("Bodega · Bodega principal Apartadó");
+    expect(primero).toHaveTextContent("supuesto");
+    expect(primero).toHaveTextContent("desde 2026-12-01 10:00");
+    expect(primero).toHaveTextContent("hasta 2026-12-02 08:00");
+    expect(primero).not.toHaveTextContent("vigente");
+    expect(segundo).toHaveTextContent("Repartidor · Ana Pérez");
+    expect(segundo).toHaveTextContent("vigente");
+    expect(segundo).toHaveTextContent("En custodia del repartidor");
+    expect(segundo).not.toHaveTextContent("supuesto");
+
+    const [sinNombre] = within(bultos[1]!).getAllByTestId("tramo-custodia");
+    expect(sinNombre).toHaveTextContent(/^Bodega/);
+    expect(sinNombre).not.toHaveTextContent("Bodega ·");
+  });
+
+  it("sin bultos o sin tramos muestra el vacío con instrucción", async () => {
+    responder({ data: undefined }, { data: ENVIO }, { data: { envio_id: "e1", envio: [], bultos: [{ bulto_id: "b1", codigo: "LUCG-0001-1", tramos: [] }] } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const tarjeta = await screen.findByTestId("cadena-custodia");
+    expect(await within(tarjeta).findByText("Este envío aún no tiene custodia registrada")).toBeInTheDocument();
+    expect(within(tarjeta).queryAllByTestId("tramo-custodia")).toHaveLength(0);
+  });
+
+  it("un 500 muestra el error con Reintentar, vuelve a pedir la cadena y no tumba el detalle", async () => {
+    responder({ data: undefined }, { data: ENVIO }, { data: undefined, error: { title: "ERROR" }, response: { status: 500 } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const tarjeta = await screen.findByTestId("cadena-custodia");
+    const aviso = await within(tarjeta).findByRole("alert");
+    expect(screen.getByRole("heading", { name: "LUCG-0001" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Eventos" })).toBeInTheDocument();
+    expect(llamadasCustodia()).toBe(1);
+    responder({ data: undefined });
+    await userEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    expect(await within(tarjeta).findAllByTestId("tramo-custodia")).toHaveLength(3);
+    expect(llamadasCustodia()).toBe(2);
+  });
+
+  it("sin conexión y sin cadena muestra sin conexión dentro de la tarjeta", async () => {
+    responder({ data: undefined }, { data: ENVIO }, () => new Promise(() => {}));
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const tarjeta = await screen.findByTestId("cadena-custodia");
+    act(() => onlineManager.setOnline(false));
+    expect(await within(tarjeta).findByText(/Sin conexión/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "LUCG-0001" })).toBeInTheDocument();
   });
 });
