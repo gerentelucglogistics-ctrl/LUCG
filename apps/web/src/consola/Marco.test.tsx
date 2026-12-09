@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "./lib/prueba";
-import Marco from "./Marco";
+import Marco, { IndiceConsola } from "./Marco";
 
 const CUENTAS = [
   { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true },
@@ -32,6 +32,17 @@ const ui = (
     <Route element={<Marco />}>
       <Route path="/consola/imile" element={<Contenido />} />
       <Route path="/consola/imile/importaciones/:id" element={<Contenido />} />
+    </Route>
+  </Routes>
+);
+
+// Índice real de la consola: rutas relativas a /consola como en Consola.tsx.
+const conIndice = (
+  <Routes>
+    <Route path="/consola" element={<Marco />}>
+      <Route index element={<IndiceConsola />} />
+      <Route path="imile" element={<Contenido />} />
+      <Route path="envios" element={<Contenido />} />
     </Route>
   </Routes>
 );
@@ -123,5 +134,27 @@ describe("Marco", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salir" }));
     expect(signOut).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(cliente.getQueryCache().getAll()).toHaveLength(0));
+  });
+
+  describe("índice de la consola (Pitfall 10)", () => {
+    it("un usuario de bodega aterriza en la primera pantalla que su rol permite, nunca en imile", async () => {
+      yoPrueba = { usuario: "beto", permisos: ["envios.ver", "envios.recibir", "relaciones.ver", "actas.ver"] };
+      renderConConsulta(conIndice, { ruta: "/consola" });
+      expect(await screen.findByText(/^contenido \/consola\/envios(\?|$)/)).toBeInTheDocument();
+      expect(screen.queryByText(/^contenido \/consola\/imile/)).not.toBeInTheDocument();
+    });
+
+    it("el coordinador sigue aterrizando en el tablero IMILE", async () => {
+      yoPrueba = { usuario: "ana", permisos: ["seguimiento.ver", "envios.ver", "liquidacion.ver", "cuentas.ver"] };
+      renderConConsulta(conIndice, { ruta: "/consola" });
+      expect(await screen.findByText(/^contenido \/consola\/imile(\?|$)/)).toBeInTheDocument();
+    });
+
+    it("sin ninguna pantalla permitida muestra «Sin permiso» en vez de navegar", async () => {
+      yoPrueba = { usuario: "eva", permisos: [] };
+      renderConConsulta(conIndice, { ruta: "/consola" });
+      expect(await screen.findByText("No tienes permiso para ver esta pantalla.")).toBeInTheDocument();
+      expect(screen.queryByText(/^contenido/)).not.toBeInTheDocument();
+    });
   });
 });
