@@ -264,4 +264,5 @@ def test_bucket_importaciones_privado(conexion: Connection) -> None:
     ).one()
     assert fila.public is False
     assert fila.file_size_limit == 10485760
-    assert list(fila.allowed_mime_types) == [MIME_XLSX]
+    # 0015 (fase 2.3): la relación de llegada también puede llegar en CSV o XLS.
+    assert list(fila.allowed_mime_types) == [MIME_XLSX, "text/csv", "application/vnd.ms-excel"]
