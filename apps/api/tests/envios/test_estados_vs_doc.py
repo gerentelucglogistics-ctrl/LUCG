@@ -106,13 +106,22 @@ def test_eventos_sin_cambio_iguales_al_documento() -> None:
 
 
 def test_eventos_sin_cambio_origenes_restringidos() -> None:
-    """Notas de transiciones.md: TRANSFERENCIA solo entre repartidores; el acta se cierra en recepción."""
+    """TRANSFERENCIA solo entre repartidores; el acta cierra también bultos por recibir (D-11 de 2.3)."""
     u = ActorTipo.USUARIO
     assert EVENTOS_SIN_CAMBIO[(TipoEvento.TRANSFERENCIA, u)] == {EstadoOperativo.EN_PODER_REPARTIDOR}
     assert EVENTOS_SIN_CAMBIO[(TipoEvento.RECEPCION_CERRADA, u)] == {
+        EstadoOperativo.GUIA_CREADA,
         EstadoOperativo.RECIBIDO_BODEGA,
         EstadoOperativo.CON_DIFERENCIA_RECEPCION,
     }
+
+
+def test_eventos_sin_cambio_origenes_iguales_al_documento() -> None:
+    """Orígenes: los estados que nombra el efecto; si no nombra ninguno, cualquier estado."""
+    for evento, actor, efecto, _ in _filas_doc(CAB_EVENTOS):
+        nombrados = {e for e in EstadoOperativo if re.search(rf"\b{e.value}\b", efecto)}
+        clave = (TipoEvento(evento), ActorTipo(actor))
+        assert EVENTOS_SIN_CAMBIO[clave] == (nombrados or set(EstadoOperativo)), evento
 
 
 def test_casos_de_borde_del_conector_no_estan_en_la_matriz() -> None:

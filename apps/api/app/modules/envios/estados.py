@@ -730,12 +730,14 @@ MATRIZ: Mapping[Clave, tuple[Destino, ...]] = _expandir(FILAS)
 # Recaudo y CARGO_GENERADO ocurren sobre cualquier estado, también terminales (el cargo PERDIDO llega tras
 # SINIESTRADO; el recaudo se cobra al entregar): no cambian el estado operativo, así que no violan R14.
 # TRANSFERENCIA sin cambio es solo entre repartidores (EN_PODER_REPARTIDOR).
-# RECEPCION_CERRADA: decisión adoptada (Open Question 4 de la investigación de 1.1), solo en estados de
-# recepción en bodega; H2 la revisa.
+# RECEPCION_CERRADA (fase 2.3, D-11): el acta cierra también envíos con bultos por recibir (GUIA_CREADA),
+# además de los de recepción en bodega; sin estado ni fila nueva en la matriz (D-10).
 _TODOS: frozenset[EstadoOperativo] = frozenset(EstadoOperativo)
 EVENTOS_SIN_CAMBIO: Mapping[tuple[TipoEvento, ActorTipo], frozenset[EstadoOperativo]] = MappingProxyType(
     {
-        (_T.RECEPCION_CERRADA, _U): frozenset({_E.RECIBIDO_BODEGA, _E.CON_DIFERENCIA_RECEPCION}),
+        (_T.RECEPCION_CERRADA, _U): frozenset(
+            {_E.GUIA_CREADA, _E.RECIBIDO_BODEGA, _E.CON_DIFERENCIA_RECEPCION}
+        ),
         (_T.TRANSFERENCIA, _U): frozenset({_E.EN_PODER_REPARTIDOR}),
         (_T.RECAUDO_COBRADO, _U): _TODOS,
         (_T.RECAUDO_LEGALIZADO, _U): _TODOS,

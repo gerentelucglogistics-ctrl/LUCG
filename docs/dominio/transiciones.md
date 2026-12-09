@@ -103,7 +103,7 @@ entregan en la aplicación de IMILE.
 
 | evento | actor | efecto | hito |
 |---|---|---|---|
-| RECEPCION_CERRADA | USUARIO | cierra el acta de recepción | H2 |
+| RECEPCION_CERRADA | USUARIO | cierra el acta de recepción de una relación de llegada: un evento por envío incluido en el acta, sobre GUIA_CREADA (bultos por recibir), RECIBIDO_BODEGA o CON_DIFERENCIA_RECEPCION; payload relacion_id, acta_id y numero; id determinista por acta y envío; no se registra si ningún bulto lo admite | H2 |
 | TRANSFERENCIA | USUARIO | entre repartidores (repartidor ↔ repartidor): sigue EN_PODER_REPARTIDOR y solo cambia custodia; exige red y escaneo de quien recibe; la entrega al vehículo del viaje troncal es la única excepción, ver la matriz | H3 |
 | RECAUDO_COBRADO | USUARIO | mueve el estado de recaudo, no el operativo | H3 |
 | RECAUDO_LEGALIZADO | USUARIO | mueve el estado de recaudo, no el operativo | H3 |
@@ -182,8 +182,27 @@ Resultados que conviene confirmar:
 Nota de CORRECCION. Una CORRECCION sin `estado_destino` no cambia estado ni custodia (por ejemplo, el reverso de un
 cargo): queda solo como auditoría. Con `estado_destino` se aplica como la fila `* · CORRECCION`, que no cambia.
 
-Nota de recepción. RECEPCION_CERRADA (eventos sin cambio de estado) e IMILE_LLEGADA sobre un envío en GUIA_CREADA no
-cambian en 2.2: su semántica (acta por relación de llegada, aceptación tácita, bultos no escaneados) la define 2.3.
+Nota de recepción (fase 2.3). La recepción por relación de llegada, escaneo y acta es para las cuentas sin conector
+IMILE; IMILE sigue recibiéndose con su archivo de llegada (IMILE_LLEGADA). No hay estados ni filas nuevas en la matriz.
+
+- RELACION_IMPORTADA crea cada envío de la relación en GUIA_CREADA con custodia ALIADO. En esta fila «ALIADO» significa
+  la cuenta que entrega la carga en bodega: el aliado o, en una cuenta DIRECTO u OCASIONAL, el remitente directo. La
+  custodia no cambia de nombre por el tipo de cuenta (decisión de discreción documentada).
+- Cada lectura registra RECEPCION_ESCANEO por bulto (GUIA_CREADA → RECIBIDO_BODEGA, custodia BODEGA). La primera
+  RECEPCION_ESCANEO del envío (antes de ella ningún bulto había salido de GUIA_CREADA, PENDIENTE_RECOGIDA o
+  EN_TRANSITO_A_LUCG) fija fecha_limite con el contrato vigente ese día (ADR-021), como la llegada de IMILE; las
+  siguientes recepciones del mismo envío y el acta no la mueven (D-14). Si una CORRECCION deshace todas las
+  recepciones de un envío, la siguiente RECEPCION_ESCANEO es una nueva primera llegada y vuelve a fijar fecha_limite:
+  decisión consciente, también en ADR-024.
+- Bultos no escaneados al cerrar (D-10): siguen GUIA_CREADA con custodia ALIADO, porque LUCG nunca los tuvo. El acta
+  los lista como faltantes; no se registra FALTANTE, que imputa a un custodio de LUCG. En un envío de varios bultos con
+  unos recibidos y otros no, A3 deja el envío CON_DIFERENCIA_RECEPCION, tanto durante la recepción como después del
+  cierre. Si llegan después, se reciben normal y generan un acta complementaria.
+- RECEPCION_CERRADA (D-11) se admite sin cambio de estado sobre GUIA_CREADA, RECIBIDO_BODEGA y
+  CON_DIFERENCIA_RECEPCION (tabla «Eventos sin cambio de estado»): el acta cierra también envíos con bultos por recibir.
+- IMILE_LLEGADA sobre un envío en GUIA_CREADA (D-03): la importación de relaciones rechaza las cuentas con conector
+  IMILE, así que el caso no ocurre. Si ocurriera, la regla del conector queda como defensa: no cambia el estado y se
+  registra con marca de conflicto para el coordinador.
 
 ## Diagrama
 
