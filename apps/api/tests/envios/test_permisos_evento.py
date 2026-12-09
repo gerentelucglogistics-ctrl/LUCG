@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.db import CONTEXTO_SISTEMA
 from app.core.errors import ErrorDominio
 from app.core.permisos import EXTERNOS, INTERNOS, PERMISOS, permisos_de
 from app.modules.envios.errores import (
@@ -44,7 +45,7 @@ from tests.envios.conftest import (
     de_usuario,
     nuevo_evento,
 )
-from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto
+from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto, poner_estado_cuenta
 
 RAIZ = Path(__file__).resolve().parents[4]
 DOC = RAIZ / "docs" / "dominio" / "permisos.md"
@@ -418,6 +419,29 @@ def test_externo_no_actua_sobre_otra_cuenta(sesion_lucg: Session, actores: Actor
     assert (_foto(s, ajena), _foto(s, propia)) == antes
     r = registrar_evento(s, nuevo_evento(_T.ENVIO_CREADO, _U, actor_id=actor), envio_nuevo=_nuevo(propia))
     assert r.envio_creado and r.estado_operativo is EstadoOperativo.GUIA_CREADA
+
+
+@pytest.mark.parametrize("contexto", ["interno", "sistema"])
+@pytest.mark.parametrize("rol", ["administrador", "operador"])
+def test_externo_de_cuenta_inactiva_no_anula(
+    sesion_lucg: Session, actores: Actores, rol: str, contexto: str
+) -> None:
+    """WR-04: el actor externo de una cuenta INACTIVA no registra nada (ni ANULADO sobre un envío de su
+    cuenta), tampoco con el contexto de sistema del worker o del CLI (sin usuario de sesión)."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio_id = _preparar(s, actores, cuenta, ())
+    actor = crear_actor(s, rol, cuenta_id=cuenta)
+    poner_estado_cuenta(s, cuenta, "INACTIVA")
+    if contexto == "sistema":
+        fijar_contexto(s, *CONTEXTO_SISTEMA)
+    antes = _foto(s, cuenta)
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(s, nuevo_evento(_T.ANULADO, _U, actor_id=actor, envio_id=envio_id))
+    assert _foto(s, cuenta) == antes
+    poner_estado_cuenta(s, cuenta, "ACTIVA")
+    r = registrar_evento(s, nuevo_evento(_T.ANULADO, _U, actor_id=actor, envio_id=envio_id))
+    assert r.estado_operativo is EstadoOperativo.ANULADO
 
 
 # --- D-09: siniestro ---------------------------------------------------------------------------------

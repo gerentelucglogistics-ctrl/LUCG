@@ -10,18 +10,20 @@ Orden (RESEARCH, Patrón 4):
    enmendada por ADR-023).
    Permiso del actor (D-06 de 2.2, ADR-023) ANTES de la idempotencia: todo evento de actor USUARIO exige
    `actor_id` (CORRECCION → CorreccionInvalida; el resto → PayloadInvalido); el actor se lee con
-   `app.usuario_sesion` (no del contexto): debe existir, estar ACTIVO, ser el usuario de la sesión si la
-   sesión trae uno y tener entre los permisos de sus roles el `PERMISO_EVENTO` del tipo; si no,
-   EventoSinPermiso (403; CorreccionSinPermiso para CORRECCION). Así reenviar el evento de otro sin permiso
-   es 403 y no duplicado. CONECTOR y SISTEMA no pasan por roles. SINIESTRO de usuario exige `valor_cobrado`
-   y `soporte` (D-09). `corrige_evento_id` ya llega normalizado por `EventoNuevo`.
+   `app.usuario_sesion` (no del contexto): debe existir, estar ACTIVO, si no es de LUCG (externo, D-08)
+   tener su cuenta ACTIVA, ser el usuario de la sesión si la sesión trae uno y tener entre los permisos de
+   sus roles el `PERMISO_EVENTO` del tipo; si no, EventoSinPermiso (403; CorreccionSinPermiso para
+   CORRECCION). Así reenviar el evento de otro sin permiso es 403 y no duplicado. CONECTOR y SISTEMA no
+   pasan por roles. SINIESTRO de usuario exige `valor_cobrado` y `soporte` (D-09). `corrige_evento_id` ya
+   llega normalizado por `EventoNuevo`.
 2. Idempotencia temprana (D-11): si el id ya existe, duplicado o EventoIdReutilizado ANTES de crear o validar
    nada, así un reenvío nunca crea un envío ni falla como transición inválida.
 3. En un SAVEPOINT (cualquier error lo revierte: no queda envío, bulto, referencia ni evento; D-05):
    creación serializada por `pg_advisory_xact_lock` (cuenta, tipo y valor de la primera referencia), bloqueo
    `FOR UPDATE` del envío (D-04; único candado: los bultos solo se escriben con él tomado), lectura de sus
    bultos en orden (codigo, id), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
-   un actor externo solo sobre envíos de su cuenta (EventoSinPermiso, D-08),
+   un actor externo (todo `org_tipo` distinto de `lucg`) solo sobre envíos de su cuenta (EventoSinPermiso,
+   D-08),
    `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), verificación de cada
    custodio que el evento fija (bodega activa del catálogo o repartidor ACTIVO con ficha activa, aunque el
    custodio no cambie; CustodioInvalido, D-11, D-12), responsables del FALTANTE en `_servidor` (D-13),
@@ -188,8 +190,8 @@ def _registrar(
         envio = _bloquear(s, envio_id)
         if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
             raise _YaRegistrado()
-        if actor is not None and actor.org_tipo == "cuenta" and actor.cuenta_id != envio.cuenta_id:
-            raise EventoSinPermiso(ev.tipo)  # D-08: un externo solo actúa sobre envíos de su cuenta
+        if actor is not None and actor.org_tipo != "lucg" and actor.cuenta_id != envio.cuenta_id:
+            raise EventoSinPermiso(ev.tipo)  # D-08: un externo (todo lo que no es lucg) solo en su cuenta
         if ev.bulto_id is not None and all(b.id != ev.bulto_id for b in envio.proyeccion.bultos):
             raise BultoNoEncontrado()  # de otro envío, de otra cuenta o inexistente (D-01, T-2.2-21)
 
@@ -261,7 +263,8 @@ def _exigir_permiso(s: Session, ev: EventoNuevo) -> _Actor | None:
         raise PayloadInvalido("Un evento de usuario exige actor_id (quien lo registra)")
     fila = (
         s.execute(
-            text("select org_tipo, cuenta_id, roles, estado from app.usuario_sesion(:u)"), {"u": ev.actor_id}
+            text("select org_tipo, cuenta_id, roles, estado, estado_cuenta from app.usuario_sesion(:u)"),
+            {"u": ev.actor_id},
         )
         .mappings()
         .one_or_none()
@@ -272,6 +275,9 @@ def _exigir_permiso(s: Session, ev: EventoNuevo) -> _Actor | None:
     if (
         fila is None
         or fila["estado"] != "ACTIVO"
+        # D-08, cerrado por defecto (WR-04): todo actor que no es de LUCG es externo y su cuenta debe estar
+        # ACTIVA, aunque el contexto sea de sistema (worker, CLI).
+        or (fila["org_tipo"] != "lucg" and fila["estado_cuenta"] != "ACTIVA")
         or (en_sesion is not None and en_sesion != ev.actor_id)
         or permiso is None
         or permiso not in permisos_de(fila["roles"] or ())
