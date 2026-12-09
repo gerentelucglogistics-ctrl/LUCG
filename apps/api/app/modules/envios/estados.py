@@ -14,7 +14,7 @@ Los casos de borde del conector no están en la matriz a propósito; los resuelv
 Ninguna regla depende del nombre de una cuenta (D-07 de 0.4); `IMILE_*` son solo valores del enum.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 from types import MappingProxyType
@@ -211,6 +211,81 @@ GRUPO_PANEL: Mapping[EstadoOperativo, GrupoPanel] = MappingProxyType(
         _E.ANULADO: "cerrados",
     }
 )
+
+# --- agregación de bultos al envío (fase 2.2, D-02) ---------------------------------------------------------
+# Copia de `docs/dominio/transiciones.md`, sección Agregación de bultos al envío;
+# `tests/envios/test_agregacion.py` exige paridad. La matriz se aplica a cada bulto; el estado y la custodia
+# del envío se derivan de sus bultos.
+POR_RECIBIR: frozenset[EstadoOperativo] = frozenset(
+    {_E.GUIA_CREADA, _E.PENDIENTE_RECOGIDA, _E.EN_TRANSITO_A_LUCG}
+)
+
+# Orden de flujo, «menos avanzado» primero; los terminales van detrás de todos los no terminales (17-21).
+ORDEN_FLUJO: tuple[EstadoOperativo, ...] = (
+    _E.GUIA_CREADA,
+    _E.PENDIENTE_RECOGIDA,
+    _E.EN_TRANSITO_A_LUCG,
+    _E.FALTANTE,
+    _E.RECIBIDO_BODEGA,
+    _E.CON_DIFERENCIA_RECEPCION,
+    _E.BLOQUEADO_BODEGA,
+    _E.DEVUELTO_BODEGA,
+    _E.DISPONIBLE_ASIGNACION,
+    _E.ASIGNADO,
+    _E.EN_PODER_REPARTIDOR,
+    _E.CON_NOVEDAD,
+    _E.REPROGRAMADO,
+    _E.EN_RUTA,
+    _E.ENTREGADO_PARCIAL,
+    _E.EN_DEVOLUCION,
+    _E.SINIESTRADO,
+    _E.ENTREGADO,
+    _E.ENTREGADO_TRANSPORTADOR_TERCERO,
+    _E.DEVUELTO_REMITENTE,
+    _E.ANULADO,
+)
+POSICION: Mapping[EstadoOperativo, int] = MappingProxyType({e: i for i, e in enumerate(ORDEN_FLUJO, 1)})
+
+ReglaAgregacion = Literal["A1", "A2", "A3", "A4"]
+# Estado fijo de cada regla; None = el de menor posición entre los bultos (A1 iguales, A4 menos avanzado).
+REGLAS_AGREGACION: Mapping[ReglaAgregacion, EstadoOperativo | None] = MappingProxyType(
+    {"A1": None, "A2": _E.ENTREGADO_PARCIAL, "A3": _E.CON_DIFERENCIA_RECEPCION, "A4": None}
+)
+
+
+def regla_agregacion(estados: Collection[EstadoOperativo]) -> ReglaAgregacion:
+    """Primera regla de la tabla que aplica a los estados de los bultos. Sin bultos → ValueError."""
+    distintos = frozenset(estados)
+    if not distintos:
+        raise ValueError("un envío sin bultos no tiene estado agregado")
+    if len(distintos) == 1:
+        return "A1"
+    no_terminales = distintos & NO_TERMINALES
+    if _E.ENTREGADO in distintos and no_terminales:
+        return "A2"
+    if distintos & POR_RECIBIR and no_terminales - POR_RECIBIR:
+        return "A3"
+    return "A4"
+
+
+def agregar_estado(estados: Collection[EstadoOperativo]) -> EstadoOperativo:
+    """Estado del envío derivado de los estados de sus bultos (tabla de agregación)."""
+    fijo = REGLAS_AGREGACION[regla_agregacion(estados)]
+    return fijo if fijo is not None else min(estados, key=POSICION.__getitem__)
+
+
+def indice_representante(estados: Sequence[EstadoOperativo]) -> int:
+    """Índice del bulto representante en `estados`, ya ordenados por (codigo, id); el envío toma su custodia.
+
+    Es el primer bulto con el estado agregado; si ninguno lo tiene (A2, A3), el primero de menor posición
+    entre los no terminales (A2) o los no terminales fuera de por recibir (A3).
+    """
+    regla = regla_agregacion(estados)
+    agregado = agregar_estado(estados)
+    if agregado in estados:
+        return estados.index(agregado)
+    excluidos = TERMINALES if regla == "A2" else TERMINALES | POR_RECIBIR
+    return min((POSICION[e], i) for i, e in enumerate(estados) if e not in excluidos)[1]
 
 
 class Igual(Enum):
