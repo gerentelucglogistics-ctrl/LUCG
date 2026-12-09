@@ -1,4 +1,4 @@
-"""Cada tipo de evento de actor USUARIO tiene un permiso de negocio (D-06) con el reparto de D-07, D-08 y D-09.
+"""Cada tipo de evento de actor USUARIO tiene un permiso (D-06) con el reparto de D-07, D-08 y D-09.
 
 La parte contra Postgres (sin permiso → 403 sin insertar) la agrega el plan 08 en este mismo archivo.
 """
