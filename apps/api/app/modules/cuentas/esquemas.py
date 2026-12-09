@@ -7,7 +7,7 @@ import uuid
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.modules.cuentas.reglas import FormatoReporte, ReglasContrato
 
@@ -18,6 +18,22 @@ EstadoContrato = Literal["VIGENTE", "PROGRAMADO", "CERRADO"]
 
 _RazonSocial = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 _Nit = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9][0-9.\-]{4,19}$")]
+
+# Correo de notificación (D-13 de 2.3). Expresión estricta propia (sin `email-validator`, que no está
+# instalado): solo la dirección, sin nombre, comas, espacios ni saltos de línea (T-2.3-25). Se guarda en
+# minúsculas; el mensaje de error nunca repite el valor (`core/errors.py`).
+_Correo = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        max_length=254,
+        # pydantic valida el patrón antes de `to_lower`: las clases aceptan mayúsculas
+        pattern=r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?"
+        r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)+$",
+    ),
+]
+MAX_CORREOS_NOTIFICACION = 10
 
 
 class ClausulaTransmisionOut(BaseModel):
@@ -162,11 +178,19 @@ class CuentaCambiosIn(BaseModel):
     nombre: _RazonSocial | None = None
     nit: _Nit | None = None
     contacto: ContactoCuenta | None = None
+    # Destinatarios del acta de recepción (D-13); `[]` los quita. Sin duplicados, en el orden recibido.
+    correos_notificacion: Annotated[list[_Correo], Field(max_length=MAX_CORREOS_NOTIFICACION)] = []
+
+    @field_validator("correos_notificacion")
+    @classmethod
+    def _sin_duplicados(cls, v: list[str]) -> list[str]:
+        return list(dict.fromkeys(v))
 
 
 class CuentaFichaOut(CuentaOut):
-    """Ficha de la cuenta con su contrato vigente (si lo hay)."""
+    """Ficha de la cuenta con su contrato vigente (si lo hay) y sus correos de notificación."""
 
     nit: str | None
     contacto: dict[str, Any]
     contrato: ContratoOut | None
+    correos_notificacion: list[str]
