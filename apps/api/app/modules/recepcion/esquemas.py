@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
-from app.modules.envios.esquemas import HoraUTC
+from app.modules.envios.esquemas import CandidatoOut, HoraUTC
 
 EstadoRelacion = Literal["IMPORTANDO", "ABIERTA", "EN_RECEPCION", "CERRADA", "FALLIDA"]
 FormatoRelacion = Literal["XLSX", "CSV"]
@@ -134,13 +134,6 @@ class LecturaIn(BaseModel):
     codigo: CodigoLeido
     danado: DanoIn | None = None
     hora_dispositivo: AwareDatetime
-
-
-class CandidatoOut(BaseModel):
-    """Un envío posible de una lectura AMBIGUA (solo de la cuenta de la relación, sin datos personales)."""
-
-    envio_id: uuid.UUID
-    guia_lucg: str
 
 
 class LecturaOut(BaseModel):

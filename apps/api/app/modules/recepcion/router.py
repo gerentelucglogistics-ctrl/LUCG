@@ -201,6 +201,8 @@ def sobrante(
     response_model=FotoOut,
     status_code=201,
     dependencies=[Depends(_puede_recibir)],
+    # Sin él, el esquema del multipart se publicaría como «Body_..._relaciones__relacion_id__fotos_post».
+    operation_id="subir_foto_recepcion",
 )
 def foto(relacion_id: uuid.UUID, archivo: UploadFile, s: SesionDep) -> FotoOut:
     """Sube la foto JPEG (≤ 512 KB) de un daño o de un sobrante y devuelve su id (sha256).

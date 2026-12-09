@@ -38,7 +38,7 @@ from app.core.auth import Principal
 from app.core.config import get_settings
 from app.core.db import fijar_contexto
 from app.core.idempotency import ejecutar_idempotente
-from app.modules.envios.esquemas import EventoNuevo
+from app.modules.envios.esquemas import CandidatoOut, EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.resolver import LONGITUD_MAXIMA, resolver_referencia
 from app.modules.envios.servicio import registrar_evento
@@ -57,7 +57,6 @@ from app.modules.recepcion.errores import (
     RelacionNoEncontrada,
 )
 from app.modules.recepcion.esquemas import (
-    CandidatoOut,
     DanoIn,
     EstadoRecepcionOut,
     LecturaOut,
@@ -274,7 +273,7 @@ def _recibir(
     if resolucion.resultado == "NO_ENCONTRADO":
         return salida("NO_ENCONTRADO")
     if resolucion.resultado == "AMBIGUO":
-        candidatos = [CandidatoOut(envio_id=c.envio_id, guia_lucg=c.guia_lucg) for c in resolucion.candidatos]
+        candidatos = [CandidatoOut.model_validate(c) for c in resolucion.candidatos]
         return salida("AMBIGUO", candidatos=candidatos)
 
     envio_id = resolucion.candidatos[0].envio_id
