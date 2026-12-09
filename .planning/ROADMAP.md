@@ -515,7 +515,7 @@ Plans:
 - [x] 02.2-03-PLAN.md — permisos por tipo de evento (PERMISO_EVENTO) y permisos.md con dos tablas (W1)
 - [x] 02.2-04-PLAN.md — derivación por bulto (aplicar_envio, derivar_envio), errores nuevos, ADR-023 y exhaustiva pura (W2)
 - [x] 02.2-05-PLAN.md — ola de fixtures en tests/envios: actores reales, bodega del catálogo y repartidor activo (W2)
-- [ ] 02.2-15-PLAN.md — ola de fixtures en liquidación, proyección protegida y migraciones 0007/0008 (W2)
+- [x] 02.2-15-PLAN.md — ola de fixtures en liquidación, proyección protegida y migraciones 0007/0008 (W2)
 - [ ] 02.2-06-PLAN.md — conector IMILE con la bodega principal (D-15) y sus pruebas (W3)
 - [ ] 02.2-07-PLAN.md — registrar_evento por bulto con envío agregado; siniestro y corrección por bulto; reverso sin aplanar (W3)
 - [ ] 02.2-08-PLAN.md — permiso del actor, custodio verificado, responsable del faltante, idempotencia del conector (W4)
