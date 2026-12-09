@@ -548,11 +548,11 @@ Plans:
 
 Plans:
 
-- [ ] 02.3-01-PLAN.md — migración 0015: relaciones, actas inmutables, notificaciones, buckets y definer [BLOCKING schema local] (W1)
-- [ ] 02.3-02-PLAN.md — RECEPCION_CERRADA desde GUIA_CREADA y `fecha_limite` en la primera recepción; nota de recepción (D-03, D-10) (W1)
-- [ ] 02.3-03-PLAN.md — permisos de relaciones y actas, ADR-024, ADR-025, glosario y R33 a 5.4 (D-16) (W1)
-- [ ] 02.3-04-PLAN.md — Storage genérico con URL firmada y adaptador de correo Resend/memoria (W1)
-- [ ] 02.3-05-PLAN.md — módulo recepcion: errores y plantilla de relación (TDD) (W1)
+- [x] 02.3-01-PLAN.md — migración 0015: relaciones, actas inmutables, notificaciones, buckets y definer [BLOCKING schema local] (W1)
+- [x] 02.3-02-PLAN.md — RECEPCION_CERRADA desde GUIA_CREADA y `fecha_limite` en la primera recepción; nota de recepción (D-03, D-10) (W1)
+- [x] 02.3-03-PLAN.md — permisos de relaciones y actas, ADR-024, ADR-025, glosario y R33 a 5.4 (D-16) (W1)
+- [x] 02.3-04-PLAN.md — Storage genérico con URL firmada y adaptador de correo Resend/memoria (W1)
+- [x] 02.3-05-PLAN.md — módulo recepcion: errores y plantilla de relación (TDD) (W1)
 - [ ] 02.3-07-PLAN.md — `usa_conector` único y correos de notificación de la cuenta (W2)
 - [ ] 02.3-08-PLAN.md — contenido canónico del acta y PDF con fpdf2 (TDD) (W2)
 - [ ] 02.3-09-PLAN.md — relación por archivo: servicio, endpoints y tarea del worker (W3)
@@ -568,7 +568,7 @@ Plans:
 - [ ] 02.3-18-PLAN.md — correo real de dev, ciclo 1 con 0015 [BLOCKING schema dev] y runbook de primera recepción (W10)
 - [ ] 02.3-19-PLAN.md — compuerta H2: simulacro físico en dev (checkpoint humano único de la fase) (W11)
 - [ ] 02.3-20-PLAN.md — verificación, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
-- [ ] 02.3-21-PLAN.md — consola: lector de cámara (zxing-wasm 1.3.5) con paridad con la PWA (W1)
+- [x] 02.3-21-PLAN.md — consola: lector de cámara (zxing-wasm 1.3.5) con paridad con la PWA (W1)
 
 ### Phase 2.4: Captura rápida, etiqueta LUCG e impresión
 
