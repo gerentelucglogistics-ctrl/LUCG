@@ -1,4 +1,4 @@
-"""Adaptador de correo transaccional (D-13, ADR-025): Resend por httpx y transporte en memoria, sin red real."""
+"""Adaptador de correo (D-13, ADR-025): Resend por httpx y transporte en memoria, sin red real."""
 
 import base64
 import json

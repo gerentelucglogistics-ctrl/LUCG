@@ -256,6 +256,22 @@ def storage_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[StorageFalso]:
         yield objetos
 
 
+@pytest.fixture
+def correo_memoria(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """`CORREO_PROVEEDOR=memoria` con un `TransporteMemoria` nuevo: `.enviados` lista (clave, mensaje)."""
+    from app.core import correo
+    from app.core.config import get_settings
+
+    transporte = correo.TransporteMemoria()
+    monkeypatch.setenv("CORREO_PROVEEDOR", "memoria")
+    get_settings.cache_clear()
+    monkeypatch.setattr(correo, "_memoria", transporte)
+    try:
+        yield transporte
+    finally:
+        get_settings.cache_clear()
+
+
 URL_CLAVE_PRUEBA = "https://consola.lucg.test/clave"
 PREFIJO_AUTH = "/auth/v1/"
 
