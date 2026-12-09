@@ -122,8 +122,9 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   cualquier envío IMILE para la prueba 404; IN-01 a IN-05 e IN-07 a IN-09 de `02.1-REVIEW.md`; supuestos A1, A3, A4, A5,
   A9 y preguntas 2-7 de RESEARCH por confirmar con LUCG (tabla en `verificacion.md`).
 
-- Prod de 2.2 (jaras97): aprobar el run de `deploy-prod.yml` de la promoción de 2.2 (enlace en `verificacion.md` de 2.2);
-  sin pasos humanos adicionales. Pendiente del agente tras la aprobación: `gh run view <id> --log` y confirmar «Applying
+- Prod de 2.2 (jaras97): aprobar el run de `deploy-prod.yml` de la promoción de 2.2 (PR #63, `75feda5`, run
+  48341083630); sin pasos humanos adicionales. Está en cola detrás del run de 2.1 (48188188487), que sigue esperando:
+  aprobar ese primero, o rechazarlo y aprobar solo el de 2.2, que contiene 2.1. Pendiente del agente tras la aprobación: `gh run view <id> --log` y confirmar «Applying
   migration 20261210000000_0014_bodegas.sql».
 
 - Confirmaciones de 2.2 por área (tabla «Supuestos adoptados» de `verificacion.md` de 2.2): coordinación (orden de flujo
@@ -133,8 +134,8 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   SINIESTRADO, por confirmar: liquidación**). Técnico: escritura de externos con la sesión de la cuenta en 5.2 (WR-03).
 
 - Backlog de 2.2: WR-05 (contexto de sistema actúa como cualquier `actor_id`; documentado en `db.py`), IN-01 a IN-04 e
-  IN-06 de `02.2-REVIEW.md`; Sentry de dev de la org de LUCG sin consultar desde el agente si sigue sin acceso
-  (`02.2-HUMAN-UAT.md`).
+  IN-06 de `02.2-REVIEW.md`. Sentry de la org de LUCG: se consulta por la API con el token del agente `sentry-lucg` del
+  llavero (el CLI local está en otra organización); respaldo de vista previa por rama cuando Vercel omite un commit.
 
 - Decisiones de 1.5 (2026-12-07): textos de eventos de `etiquetas.ts` aprobados; `imile_reconteo.py` se iguala a la API (última entrega por guía hasta el corte) en una fase rápida propia con prueba de guía con dos entregas. Pendiente del usuario: ¿borrar el superadministrador dedicado de dev de la compuerta del plan 15 (`compuerta-15@lucg-e2e.test`)?
 
