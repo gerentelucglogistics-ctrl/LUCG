@@ -47,6 +47,7 @@ from app.modules.recepcion.errores import (
     NadaQueCerrar,
     ObjecionFutura,
     ObjecionTardia,
+    PdfActaNoListo,
     RelacionCerrada,
     RelacionNoAbierta,
     RelacionNoEncontrada,
@@ -373,6 +374,22 @@ def leer_acta(s: Session, acta_id: uuid.UUID) -> ActaDetalleOut:
             else NotificacionActaOut.model_validate(notificacion),
         }
     )
+
+
+_PDF_RUTA = text("select pdf_ruta from app.actas_recepcion where id = :a")
+#: Vigencia de la URL firmada del PDF del acta (T-2.3-60).
+SEGUNDOS_URL_PDF = 300
+
+
+def url_pdf(s: Session, acta_id: uuid.UUID) -> str:
+    """URL firmada (300 s) del PDF del acta en el bucket privado; 404 si no se ve, 409 PDF_ACTA_NO_LISTO si el
+    job aún no lo generó."""
+    fila = s.execute(_PDF_RUTA, {"a": acta_id}).one_or_none()
+    if fila is None:
+        raise ActaNoEncontrada()
+    if fila.pdf_ruta is None:
+        raise PdfActaNoListo()
+    return storage.firmar_lectura(get_settings().storage_bucket_actas, fila.pdf_ruta, SEGUNDOS_URL_PDF)
 
 
 def listar_actas(

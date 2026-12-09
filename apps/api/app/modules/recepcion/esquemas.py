@@ -330,3 +330,17 @@ class ResolucionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     resolucion: TextoActa
+
+
+class UrlPdfActaOut(BaseModel):
+    """URL firmada de solo lectura del PDF del acta."""
+
+    url: str
+    expira_en_segundos: int
+
+
+class ReenvioOut(BaseModel):
+    """Notificación del acta en curso tras pedir el reenvío (la nueva o la PENDIENTE que ya había)."""
+
+    id: uuid.UUID
+    acta_id: uuid.UUID
