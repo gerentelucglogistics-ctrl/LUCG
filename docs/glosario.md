@@ -32,6 +32,11 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Reporte de cierre IMILE**: reporte del mes por cuenta (entregas por municipio y repartidor, pendientes, vencidos y entregados tarde al corte, multa estimada) que se congela con huella en la misma transacción que cierra el periodo de liquidación; cerrado, nunca se recalcula (ADR-018).
 - **Verificación previa**: ítems que la API revisa en todas las cuentas antes de cerrar el mes; bloquean las importaciones sin terminar y los DA con entregas sin confirmar, y solo avisan las entregas sin tarifa o sin DA, los repartidores sin documento y la multa por confirmar.
 - **De periodo anterior**: cargo cuya entrega es de un periodo ya cerrado y que se liquida en el primer periodo abierto con su fecha real.
+- **Bodega**: lugar físico de LUCG donde se reciben y guardan bultos; catálogo `app.bodegas` con código estable y descripción editable. La principal es `APARTADO` («Bodega principal Apartadó»).
+- **Estado por bulto**: cada bulto tiene su propio estado y su custodia; la matriz de transiciones se aplica a cada bulto.
+- **Estado agregado del envío**: estado y custodia del envío derivados de los de sus bultos con la tabla de agregación de `docs/dominio/transiciones.md`; con un bulto, son los del bulto.
+- **Cadena de custodia**: tramos derivados de los eventos de un envío o bulto: quién lo tuvo (tipo e id), desde cuándo, hasta cuándo, con qué evento y qué actor; no se escribe a mano.
+- **Responsable del faltante**: custodio anterior (tipo e id) que el evento FALTANTE guarda aunque la custodia pase a NINGUNA; la liquidación lo lee de ahí.
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,
@@ -69,6 +74,8 @@ Defaults adoptados por el desarrollador el 2026-12-02 (sin entrevista a LUCG), p
 - Asignar no mueve custodia. Transferir exige red y escaneo del que recibe.
 - TRANSFERENCIA entre repartidores no cambia el estado (sigue EN_PODER_REPARTIDOR). La única excepción es la entrega al vehículo del viaje troncal (GUIA_CREADA → EN_TRANSITO_A_LUCG, custodia VEHICULO_TRONCAL), por confirmar con gerencia (igual que `docs/dominio/transiciones.md`).
 - Un bulto que no aparece al cerrar ruta pasa a FALTANTE con responsable = último custodio.
+- El custodio se verifica: una custodia BODEGA exige una bodega activa del catálogo y una custodia REPARTIDOR un repartidor activo; sin custodio válido no se registra nada.
+- En CUSTODIA_REPARTIDOR y TRANSFERENCIA el actor es quien recibe: el repartidor que queda con el bulto (los eventos del conector quedan exentos).
 
 ## Reglas por cuenta (viven en `contratos.reglas`, nunca en código)
 intentos_max, intentos_ventana_dias, plazo_dias, plazo_habiles, plazo_corte, multa, riesgo_perdido_dias,
