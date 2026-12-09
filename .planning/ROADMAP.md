@@ -24,7 +24,7 @@ Compuerta: LUCG firma estados, catálogos y pantallas.
 
 Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calculado a mano.
 
-## H2 Núcleo operativo (sem 7–10) — R01–R03, R30–R33
+## H2 Núcleo operativo (sem 7–10) — R01–R03, R30–R32 (R33 pasa a 5.4, D-16)
 
 - [x] 2.1 Cuentas, contratos y reglas; usuarios y roles; RLS completa (cerrada en dev el 2026-12-08; evidencia en `.planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md`)
 - [x] 2.2 Máquina de estados completa y custodia; pruebas de toda transición (cerrada en dev el 2026-12-09; evidencia en `.planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md`)
@@ -53,7 +53,7 @@ Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPho
 
 Compuerta: diez días de conciliación sin diferencias; MVP en prod.
 
-## H5 Portal y clientes directos (sem 19–24) — R60–R66
+## H5 Portal y clientes directos (sem 19–24) — R60–R66, R33 (en 5.4, D-16 de 2.3)
 
 - [ ] 5.1 Tarifas con historial
 - [ ] 5.2 Portal transaccional y de aliados
@@ -575,7 +575,7 @@ Plans:
 **Hito**: H2 Núcleo operativo
 **Goal**: Captura rápida, etiqueta LUCG e impresión
 **Depends on**: Phase 2.3
-**Requirements**: TBD (hito H2: R01–R03, R30–R33)
+**Requirements**: TBD (hito H2: R01–R03, R30–R32; R33 pasa a 5.4, D-16)
 **Success Criteria** (what must be TRUE):
 
   1. TBD en /gsd:discuss-phase 2.4. Compuerta del hito H2: una recepción real con diferencias documentada en acta.
@@ -587,7 +587,7 @@ Plans:
 **Hito**: H2 Núcleo operativo
 **Goal**: Clasificación, inventario físico vs lógico, bloqueos
 **Depends on**: Phase 2.4
-**Requirements**: TBD (hito H2: R01–R03, R30–R33)
+**Requirements**: TBD (hito H2: R01–R03, R30–R32; R33 pasa a 5.4, D-16)
 **Success Criteria** (what must be TRUE):
 
   1. TBD en /gsd:discuss-phase 2.5. Compuerta del hito H2: una recepción real con diferencias documentada en acta.
@@ -743,7 +743,7 @@ Plans:
 **Hito**: H5 Portal y clientes directos
 **Goal**: Recogidas y viajes troncales con modalidad y costo
 **Depends on**: Phase 5.3
-**Requirements**: TBD (hito H5: R60–R66)
+**Requirements**: R33 (viaje troncal, D-16 de 2.3); resto TBD (hito H5: R60–R66)
 **Success Criteria** (what must be TRUE):
 
   1. TBD en /gsd:discuss-phase 5.4. Compuerta del hito H5: un cliente directo opera un mes sin ayuda.

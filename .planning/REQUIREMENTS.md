@@ -109,7 +109,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R30 | 2.3, 2.4 | Pending |
 | R31 | 2.3 | Pending (preparado en 2.2: eventos por bulto y responsable del FALTANTE para la recepción bulto a bulto) |
 | R32 | 2.5 | Pending |
-| R33 | H2 (fase por definir) | Pending (no es de 2.1: ninguna fase de H2 lo nombra en ROADMAP; se decide en discuss de 2.3) |
+| R33 | 5.4 (D-16 de 2.3: fuera de H2; junto al prorrateo R74 de 6.5) | Pending (viaje troncal: modalidad, quién entrega y quién paga; las filas troncales de la matriz siguen en H5) |
 | R34 | Phase 3.1 (H3) | Pending |
 | R40 | H3 (fase por definir) | Pending |
 | R41 | H3 (fase por definir) | Pending |
@@ -152,4 +152,4 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 
 ---
 *Trazabilidad agregada: 2026-11-26, al adoptar GSD.*
-*Actualizada: 2026-12-09, cierre de la fase 2.2 (R12–R14 endurecidos; R31, R42 y R44 preparados; ninguno de R30–R33 se cierra). Antes: 2026-12-08, cierre de la fase 2.1 (R01–R03 Complete; R30–R32 asignados a 2.3–2.5; R33 sin fase).*
+*Actualizada: 2026-12-09, plan 02.3-03 (D-16: R33 pasa de «H2, fase por definir» a la fase 5.4, junto al prorrateo R74 de 6.5). Antes: 2026-12-09, cierre de la fase 2.2 (R12–R14 endurecidos; R31, R42 y R44 preparados; ninguno de R30–R33 se cierra). Antes: 2026-12-08, cierre de la fase 2.1 (R01–R03 Complete; R30–R32 asignados a 2.3–2.5; R33 sin fase).*
