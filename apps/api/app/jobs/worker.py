@@ -16,6 +16,7 @@ from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
 from app.modules.conectores.imile.servicio import COMPLETADAS, marcar_fallida, procesar_importacion
 from app.modules.liquidacion import cargos_servicio
+from app.modules.recepcion import relaciones
 
 # Pitfall 8: el worker no importa app.main; inicializa Sentry por su cuenta (mismo init restrictivo).
 iniciar_sentry()
@@ -141,6 +142,49 @@ async def encolar_importacion(importacion_id: uuid.UUID) -> None:
     try:
         await procesar_importacion_imile.configure(lock=lock, queueing_lock=lock).defer_async(
             importacion_id=str(importacion_id)
+        )
+    except AlreadyEnqueued:
+        pass
+
+
+# --- relaciones de llegada (D-01 de 2.3, ADR-014) --------------------------------------------------------
+
+
+@app.task(
+    name="procesar_relacion",
+    pass_context=True,
+    retry=_ReintentoImportacion(
+        max_attempts=MAX_INTENTOS_IMPORTACION - 1,
+        wait=_ESPERA_REINTENTO_S,
+    ),
+)
+def procesar_relacion(context: procrastinate.JobContext, relacion_id: str) -> None:
+    """Procesa una relación IMPORTANDO (o la reanuda) hasta ABIERTA; misma política que la importación IMILE.
+
+    Un fallo pasajero se reintenta; en el último intento, o ante un error no previsto, la relación queda
+    FALLIDA con el código del error y se propaga un `FalloImportacion` sin valores.
+    """
+    id_ = uuid.UUID(relacion_id)
+
+    def procesar() -> None:
+        with SessionLocal() as s:
+            relaciones.procesar_relacion(s, id_)
+
+    _, fallo = _sin_valores(procesar)
+    if fallo is None:
+        return
+    if not fallo.reintentable or context.job.attempts + 1 >= MAX_INTENTOS_IMPORTACION:
+        with SessionLocal() as s2:
+            relaciones.marcar_fallida(s2, id_, fallo.codigo)
+    raise fallo
+
+
+async def encolar_relacion(relacion_id: uuid.UUID) -> None:
+    """Encola el procesamiento; llamar después del commit (Pitfall 5). Encolar dos veces no duplica el job."""
+    lock = f"relacion:{relacion_id}"
+    try:
+        await procesar_relacion.configure(lock=lock, queueing_lock=lock).defer_async(
+            relacion_id=str(relacion_id)
         )
     except AlreadyEnqueued:
         pass
