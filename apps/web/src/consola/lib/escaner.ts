@@ -52,7 +52,9 @@ export async function iniciarEscaneo(video: HTMLVideoElement, alLeer: (r: Lectur
   const v = video as VideoConCuadros;
   const apagar = () => {
     stream.getTracks().forEach((t) => t.stop());
-    v.srcObject = null;
+    // Solo suelta su propio stream: si otro escaneo ya tomó el video (efecto doble de StrictMode o abrir y cerrar
+    // rápido), vaciar srcObject abortaría su play() y la cámara quedaría en error.
+    if (v.srcObject === stream) v.srcObject = null;
   };
   v.srcObject = stream;
   try {
