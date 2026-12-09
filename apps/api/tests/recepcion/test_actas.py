@@ -405,7 +405,14 @@ def test_leer_y_listar_actas(
     assert len(detalle.renglones) == 7
     assert detalle.notificacion is not None and detalle.notificacion.estado == "PENDIENTE"
     assert detalle.notificacion.enviada_en is None
+    assert detalle.notificacion.codigo_error is None
     assert detalle.objecion_motivo is None
+    # La foto del dañado viaja como `foto_id` (fuera de la huella), en el mismo orden que app.acta_renglones.
+    fotos = [r["foto_sha256"] for r in _renglones(s, primera.id)]
+    assert [r.foto_id for r in detalle.renglones] == fotos
+    danado = next(r for r in detalle.renglones if r.tipo == "DANADO")
+    assert danado.foto and danado.foto_id is not None and len(danado.foto_id) == 64
+    assert all(r.foto_id is None for r in detalle.renglones if r.tipo != "DANADO")
 
     pagina = actas.listar_actas(s, cuenta_id=cuenta, relacion_id=None, estado=None, posicion=0, limite=10)
     assert pagina.total == 2

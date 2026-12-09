@@ -293,13 +293,22 @@ class NotificacionActaOut(BaseModel):
 
     estado: EstadoNotificacion
     enviada_en: HoraUTC | None
+    #: Código estable del último fallo (p. ej. SIN_DESTINATARIOS); nunca el mensaje del proveedor.
+    codigo_error: str | None = None
+
+
+class RenglonActaOut(Renglon):
+    """Renglón congelado más el id de su foto (sha256), que no entra en la huella: la consola pide su URL
+    firmada por `/relaciones/{relacion_id}/fotos/{foto_id}/url` bajo demanda."""
+
+    foto_id: str | None = None
 
 
 class ActaDetalleOut(ActaOut):
     """Acta con sus renglones congelados (huella verificada al leer), objeción, resolución y notificación."""
 
     huella_verificada: Literal[True] = True
-    renglones: list[Renglon]
+    renglones: list[RenglonActaOut]
     objecion_recibida_en: HoraUTC | None
     objecion_motivo: str | None
     resuelta_en: HoraUTC | None
