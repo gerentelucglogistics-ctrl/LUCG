@@ -533,14 +533,41 @@ Plans:
 ### Phase 2.3: Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
 
 **Hito**: H2 Núcleo operativo
-**Goal**: Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
+**Goal**: Una cuenta no IMILE anuncia su carga con una relación de llegada subida por archivo en la consola; la bodega la recibe por escaneo bulto a bulto (lector o celular) con daños, sobrantes y faltantes; al cerrar se emite un acta inmutable con huella, se notifica por correo con el PDF y, sin objeción en 24 horas desde el envío, queda aceptada tácitamente
 **Depends on**: Phase 2.2
-**Requirements**: TBD (hito H2: R01–R03, R30–R33)
+**Requirements**: R30 (parte «por archivo»; captura rápida y etiqueta LUCG en 2.4, API y portal en 5.2), R31. R33 pasa a 5.4 (D-16)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 2.3. Compuerta del hito H2: una recepción real con diferencias documentada en acta.
+  1. Una relación .xlsx/.csv se importa con reporte por fila (202 + worker, original en Storage privado, Idempotency-Key) y rechaza cuentas con conector IMILE (D-01..D-05).
+  2. Cada lectura registra RECEPCION_ESCANEO por bulto al instante, sin duplicar; daños con foto y causa, sobrantes como renglón del acta y faltantes que siguen por recibir; la primera recepción fija `fecha_limite` (D-06..D-10, D-14).
+  3. El acta (principal y complementarias) es inmutable con huella, tiene PDF, se notifica por correo con reintentos y se acepta tácitamente a las 24 h del envío o queda objetada por el coordinador (D-11..D-13).
+  4. Cobertura ≥ 90 % en `app/modules/envios`, `app/modules/conectores/imile` y `app/modules/recepcion`; e2e local y dev en verde.
+  5. Compuerta del hito H2: simulacro real en dev con bultos físicos, al menos un faltante, un sobrante y un daño, acta emitida, correo recibido y aceptación tácita; evidencia en `verificacion.md` y runbook de la primera recepción real en prod (D-15).
 
-**Plans**: TBD
+**Plans**: 20 plans en 12 olas
+
+Plans:
+
+- [ ] 02.3-01-PLAN.md — migración 0015: relaciones, actas inmutables, notificaciones, buckets y definer [BLOCKING schema local] (W1)
+- [ ] 02.3-02-PLAN.md — RECEPCION_CERRADA desde GUIA_CREADA y `fecha_limite` en la primera recepción; nota de recepción (D-03, D-10); ejecutor opus (W1)
+- [ ] 02.3-03-PLAN.md — permisos de relaciones y actas, ADR-024, ADR-025, glosario y R33 a 5.4 (D-16) (W1)
+- [ ] 02.3-04-PLAN.md — Storage genérico con URL firmada y adaptador de correo Resend/memoria (W1)
+- [ ] 02.3-05-PLAN.md — módulo recepcion: errores y plantilla de relación (TDD) (W1)
+- [ ] 02.3-06-PLAN.md — checkpoint único previo: cuenta de Resend y clave de dev en el llavero (W1)
+- [ ] 02.3-07-PLAN.md — `usa_conector` único y correos de notificación de la cuenta (W2)
+- [ ] 02.3-08-PLAN.md — contenido canónico del acta y PDF con fpdf2 (TDD) (W2)
+- [ ] 02.3-09-PLAN.md — relación por archivo: servicio, endpoints y tarea del worker (W3)
+- [ ] 02.3-10-PLAN.md — notificación del acta: destinatarios, envío, reintentos y plazo de 24 h (W3)
+- [ ] 02.3-11-PLAN.md — recepción por escaneo: lecturas, daños, sobrantes, fotos y deshacer; ejecutor opus (W4)
+- [ ] 02.3-12-PLAN.md — acta congelada, complementarias, RECEPCION_CERRADA, aceptación tácita y objeción; ejecutor opus (W5)
+- [ ] 02.3-13-PLAN.md — endpoints de actas, worker del acta y del correo, periódicos y CLI con reloj inyectado (W6)
+- [ ] 02.3-14-PLAN.md — consola: cliente regenerado, lector de cámara, hooks, índice por permisos y correos de cuenta (W7)
+- [ ] 02.3-15-PLAN.md — consola: Relaciones, detalle y Recepción (W8)
+- [ ] 02.3-16-PLAN.md — consola: Actas y detalle del acta (W8)
+- [ ] 02.3-17-PLAN.md — sección Recepción en el menú y e2e del flujo completo (W9)
+- [ ] 02.3-18-PLAN.md — correo real de dev, ciclo 1 con 0015 [BLOCKING schema dev] y runbook de primera recepción (W10)
+- [ ] 02.3-19-PLAN.md — compuerta H2: simulacro físico en dev (checkpoint humano único de la fase) (W11)
+- [ ] 02.3-20-PLAN.md — verificación, requisitos, estado, ciclo 2 y promoción (W12)
 
 ### Phase 2.4: Captura rápida, etiqueta LUCG e impresión
 
