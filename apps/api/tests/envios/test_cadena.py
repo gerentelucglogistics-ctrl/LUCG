@@ -16,20 +16,27 @@ from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
 from app.modules.envios import custodia
+from app.modules.envios.cli_custodia import Guardado, difiere
 from app.modules.envios.custodia import Tramo, cadena_custodia
 from app.modules.envios.derivacion import EventoAplicable, derivar_envio
 from app.modules.envios.errores import TransicionInvalida
 from app.modules.envios.estados import ActorTipo, TipoCustodia, TipoEvento
+from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
     UBICACION,
     Actores,
     bultos_detalle,
+    comparar_con_derivacion,
     crear_actores,
+    datos_envio,
+    de_usuario,
+    derivar_guardado,
     envio_dos_bultos,
     envio_imile_legado,
     llevar_a_ruta,
+    nuevo_evento,
 )
-from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor, crear_cuenta
 
 _T = TipoEvento
 USUARIO, CONECTOR = ActorTipo.USUARIO, ActorTipo.CONECTOR
@@ -330,6 +337,73 @@ def test_api_legado_se_presenta_como_la_principal(
     assert tramo["custodio_nombre"] == NOMBRE_PRINCIPAL
     # La lectura no escribe: la proyección guardada sigue con custodia_id nulo.
     assert [b["custodia_id"] for b in bultos_detalle(sesion_lucg, envio)] == [None]
+
+
+def _custodia_legada_para_otro(s: Session, actores: Actores) -> tuple[uuid.UUID, uuid.UUID]:
+    """(envío, otro repartidor): envío ASIGNADO por el servicio y, insertado como `postgres` como lo dejaba
+    el servicio antes de 2.2 (A5), un CUSTODIA_REPARTIDOR del repartidor de la fixture cuyo payload nombra
+    a otro repartidor, con la proyección en ese otro (anunciando el evento, ADR-011)."""
+    cuenta, guia = crear_cuenta(s), f"GUIA{uuid.uuid4().hex[:10].upper()}"
+    r = registrar_evento(
+        s,
+        nuevo_evento(_T.IMILE_LLEGADA, CONECTOR, ubicacion_id=UBICACION),
+        envio_nuevo=datos_envio(cuenta, guia),
+    )
+    for tipo in (_T.CLASIFICADO, _T.ASIGNADO):
+        registrar_evento(s, de_usuario(actores, tipo, envio_id=r.envio_id))
+    otro = crear_actor(s, "repartidor")
+    evento = uuid.uuid4()
+    s.execute(text("reset role"))
+    try:
+        s.execute(
+            text(
+                "insert into app.eventos (id, envio_id, cuenta_id, tipo, hora_servidor, actor_tipo, actor_id,"
+                " payload) values (:id, :e, :c, 'CUSTODIA_REPARTIDOR', clock_timestamp(), 'USUARIO', :a,"
+                " cast(:p as jsonb))"
+            ),
+            {
+                "id": evento,
+                "e": r.envio_id,
+                "c": cuenta,
+                "a": actores["repartidor"],
+                "p": f'{{"custodia_id": "{otro}"}}',
+            },
+        )
+        s.execute(text("select set_config('app.evento_en_curso', :id, true)"), {"id": str(evento)})
+        for sql in (
+            "update app.envios set estado_operativo = 'EN_PODER_REPARTIDOR', custodia_tipo = 'REPARTIDOR',"
+            " custodia_id = :o where id = :e",
+            "update app.bultos set estado = 'EN_PODER_REPARTIDOR', custodia_tipo = 'REPARTIDOR',"
+            " custodia_id = :o where envio_id = :e",
+        ):
+            s.execute(text(sql), {"o": otro, "e": r.envio_id})
+        s.execute(text("select set_config('app.evento_en_curso', '', true)"))
+    finally:
+        s.execute(text("set local role lucg_api"))
+    return r.envio_id, otro
+
+
+def test_evento_legado_con_custodia_de_otro_sigue_derivando(
+    api: TestClient, sesion_lucg: Session, interno: dict[str, str], actores: Actores
+) -> None:
+    """WR-02: D-12 es del servicio; un evento guardado antes de 2.2 con un custodia_id distinto del actor se
+    sigue derivando (proyección = derivación, como `comparar`) y la cadena responde 200, no 409."""
+    envio, otro = _custodia_legada_para_otro(sesion_lucg, actores)
+    comparar_con_derivacion(sesion_lucg, envio)
+    [b] = bultos_detalle(sesion_lucg, envio)
+    guardado = Guardado(
+        ("EN_PODER_REPARTIDOR", "REPARTIDOR", otro),
+        {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"])},
+    )
+    assert not difiere(guardado, derivar_guardado(sesion_lucg, envio))  # lo que mira `comparar`
+    r = api.get(f"/api/v1/envios/{envio}/custodia", headers=interno)
+    assert r.status_code == 200, r.text
+    ultimo = r.json()["bultos"][0]["tramos"][-1]
+    assert (ultimo["custodia_tipo"], ultimo["custodio_id"], ultimo["actor_id"]) == (
+        "REPARTIDOR",
+        str(otro),
+        str(actores["repartidor"]),
+    )
 
 
 def test_api_cadena_no_derivable_409(

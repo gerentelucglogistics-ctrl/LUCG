@@ -27,10 +27,10 @@ Decisiones registradas:
   inválido: ese evento crea todos los bultos.
 - Marcas del envío: se agregan y quitan las que agrega o quita algún bulto que admitió el evento.
   Facturación: sobre el estado agregado y solo si el evento transita (matriz o CORRECCION con destino).
-- `custodia_id` (D-12 de 2.2, A5): REPARTIDOR → `actor_id` (el actor es quien recibe); un
-  `payload["custodia_id"]` distinto del actor → `CustodioInvalido`. BODEGA → `ubicacion_id`; cualquier otra
-  custodia → None; `(igual)` conserva tipo e id. Que el custodio exista y esté activo lo verifica el servicio
-  (D-11), no esta función.
+- `custodia_id` (A5): REPARTIDOR → `payload["custodia_id"]` o, sin él, `actor_id`. BODEGA →
+  `ubicacion_id`; cualquier otra custodia → None; `(igual)` conserva tipo e id. Que el custodio exista y
+  esté activo (D-11) y que sea el actor (D-12 de 2.2) lo exige el servicio a los eventos nuevos, no esta
+  función: así los eventos guardados antes de 2.2 se siguen derivando igual (D-05, WR-02).
 - CORRECCION sin `estado_destino` (Pitfall 3, A8): no cambia estado ni custodia (p. ej., el reverso de un
   cargo); con `custodia` y sin destino solo mueve la custodia. Con destino conserva D-09 de 1.1.
 - Facturación (Pitfall 6, Open Question 5): `evento_facturable` llega como parámetro (el del contrato
@@ -59,7 +59,6 @@ from typing import Any
 from app.modules.envios.errores import (
     BultoNoEncontrado,
     CorreccionInvalida,
-    CustodioInvalido,
     PayloadInvalido,
     TransicionInvalida,
 )
@@ -299,15 +298,17 @@ def _corregir(p: Proyeccion, e: EventoAplicable) -> Proyeccion:
 
 
 def _custodia_id(custodia: TipoCustodia, e: EventoAplicable) -> uuid.UUID | None:
-    """A5 y D-12: id del custodio según el tipo de custodia; el repartidor que recibe es el actor."""
+    """A5: id del custodio por tipo de custodia; REPARTIDOR → `payload["custodia_id"]` o, sin él, el actor.
+
+    Tolerante con lo guardado (D-05): un evento anterior a 2.2 con un `custodia_id` distinto del actor
+    deriva lo que se proyectó entonces. «El actor es quien recibe» (D-12) lo exige el servicio a los
+    eventos nuevos (`servicio._verificar_custodios`), no esta función: re-derivar no lo vuelve a exigir.
+    """
     if custodia is TipoCustodia.REPARTIDOR:
         try:
-            declarado = _uuid(e.payload.get("custodia_id"))
+            return _uuid(e.payload.get("custodia_id")) or e.actor_id
         except ValueError:
             raise PayloadInvalido("custodia_id no es un UUID válido") from None
-        if declarado is not None and declarado != e.actor_id:
-            raise CustodioInvalido("El repartidor que queda con el envío debe ser quien registra el evento")
-        return e.actor_id
     if custodia is TipoCustodia.BODEGA:
         return e.ubicacion_id
     return None
@@ -376,8 +377,8 @@ def _con_cobertura(nueva: Proyeccion, e: EventoAplicable) -> Proyeccion:
 def aplicar(
     p: Proyeccion, e: EventoAplicable, *, evento_facturable: str = EVENTO_FACTURABLE_DEFECTO
 ) -> Aplicacion:
-    """Aplica un evento a una unidad. Lanza TransicionInvalida, CorreccionInvalida, PayloadInvalido o
-    CustodioInvalido si no se admite."""
+    """Aplica un evento a una unidad. Lanza TransicionInvalida, CorreccionInvalida o PayloadInvalido si no
+    se admite."""
     if e.tipo is TipoEvento.CORRECCION:
         corregida = _corregir(p, e)
         if not _transita(p, e):  # sin estado_destino: no factura (A8)

@@ -193,6 +193,35 @@ def test_custodia_para_otro_usuario(sesion_lucg: Session, actores: Actores) -> N
     _rechaza_sin_rastro(sesion_lucg, envio_id, ev, CustodioInvalido)
 
 
+def test_transferencia_para_otro_usuario(sesion_lucg: Session, actores: Actores) -> None:
+    """D-12 en el servicio (WR-02): la TRANSFERENCIA tampoco acepta un custodia_id distinto del actor."""
+    envio_id = _en_poder(sesion_lucg, actores)
+    b, otro = crear_actor(sesion_lucg, "repartidor"), crear_actor(sesion_lucg, "repartidor")
+    ev = nuevo_evento(
+        _T.TRANSFERENCIA, USUARIO, actor_id=b, envio_id=envio_id, payload={"custodia_id": str(otro)}
+    )
+    _rechaza_sin_rastro(sesion_lucg, envio_id, ev, CustodioInvalido)
+    with pytest.raises(CustodioInvalido) as exc:
+        registrar_evento(sesion_lucg, ev)
+    assert (exc.value.codigo, exc.value.status) == ("CUSTODIO_INVALIDO", 422)
+    assert str(otro) not in exc.value.detalle and str(b) not in exc.value.detalle
+
+
+def test_custodia_con_payload_igual_al_actor(sesion_lucg: Session, actores: Actores) -> None:
+    envio_id = _asignado(sesion_lucg, actores)
+    repartidor = actores["repartidor"]
+    ev = nuevo_evento(
+        _T.CUSTODIA_REPARTIDOR,
+        USUARIO,
+        actor_id=repartidor,
+        envio_id=envio_id,
+        payload={"custodia_id": str(repartidor)},
+    )
+    registrar_evento(sesion_lucg, ev)
+    [b] = bultos_detalle(sesion_lucg, envio_id)
+    assert (b["custodia_tipo"], b["custodia_id"]) == ("REPARTIDOR", repartidor)
+
+
 def _reprogramado_asignado(s: Session, actores: Actores) -> uuid.UUID:
     """ASIGNADO otra vez tras una novedad: el bulto sigue en poder del mismo repartidor («(igual)»)."""
     envio_id = _recibido(s, actores)

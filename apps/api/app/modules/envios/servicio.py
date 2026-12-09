@@ -322,9 +322,11 @@ def _fija_custodia(ev: EventoNuevo, previo: EstadoBulto, nuevo: EstadoBulto) -> 
 def _verificar_custodios(s: Session, ev: EventoNuevo, aplicacion: AplicacionEnvio) -> None:
     """D-11: con el envío bloqueado y antes de insertar, cada custodio fijado por el evento es válido.
 
-    BODEGA → una bodega activa de `app.bodegas`; REPARTIDOR → usuario ACTIVO con ficha activa en
-    `app.repartidores` (D-12: es el actor, lo garantiza la derivación). Una consulta por tipo aunque haya
-    varios bultos. Si no → CustodioInvalido (422), con mensaje sin ids; el SAVEPOINT revierte todo.
+    BODEGA → una bodega activa de `app.bodegas`; REPARTIDOR → el actor (D-12: un `custodia_id` del payload
+    distinto del actor no se acepta; la CORRECCION queda fuera, el coordinador fija la custodia que corrige)
+    y usuario ACTIVO con ficha activa en `app.repartidores`. D-12 vive aquí y no en la derivación, para que
+    re-derivar eventos guardados antes de 2.2 no la vuelva a exigir (WR-02). Una consulta por tipo aunque
+    haya varios bultos. Si no → CustodioInvalido (422), con mensaje sin ids; el SAVEPOINT revierte todo.
     """
     nuevos = {b.id: b for b in aplicacion.proyeccion.bultos}
     fijados = [
@@ -332,6 +334,8 @@ def _verificar_custodios(s: Session, ev: EventoNuevo, aplicacion: AplicacionEnvi
     ]
     bodegas = {b.custodia_id for b in fijados if b.custodia_tipo is TipoCustodia.BODEGA}
     repartidores = {b.custodia_id for b in fijados if b.custodia_tipo is TipoCustodia.REPARTIDOR}
+    if ev.tipo is not TipoEvento.CORRECCION and repartidores - {ev.actor_id}:
+        raise CustodioInvalido("El repartidor que queda con el envío debe ser quien registra el evento")
     if bodegas and not _todos_existen(s, _BODEGAS_ACTIVAS, bodegas):
         raise CustodioInvalido("La bodega donde queda el envío debe ser una bodega activa del catálogo")
     if repartidores and not _todos_existen(s, _REPARTIDORES_ACTIVOS, repartidores):
