@@ -506,7 +506,24 @@ Plans:
 
   1. TBD en /gsd:discuss-phase 2.2. Compuerta del hito H2: una recepción real con diferencias documentada en acta.
 
-**Plans**: TBD
+**Plans**: 15 plans
+
+Plans:
+- [ ] 02.2-01-PLAN.md — tabla de agregación bultos → envío en el documento y en código con paridad; faltante (D-17); skill y glosario (W1)
+- [ ] 02.2-02-PLAN.md — migración 0014: catálogo app.bodegas con la principal APARTADO [BLOCKING schema local]; fábricas de actores (W1)
+- [ ] 02.2-03-PLAN.md — permisos por tipo de evento (PERMISO_EVENTO) y permisos.md con dos tablas (W1)
+- [ ] 02.2-04-PLAN.md — derivación por bulto (aplicar_envio, derivar_envio), errores nuevos, ADR-023 y exhaustiva pura (W2)
+- [ ] 02.2-05-PLAN.md — ola de fixtures en tests/envios: actores reales, bodega del catálogo y repartidor activo (W2)
+- [ ] 02.2-15-PLAN.md — ola de fixtures en liquidación, proyección protegida y migraciones 0007/0008 (W2)
+- [ ] 02.2-06-PLAN.md — conector IMILE con la bodega principal (D-15) y sus pruebas (W3)
+- [ ] 02.2-07-PLAN.md — registrar_evento por bulto con envío agregado; siniestro y corrección por bulto; reverso sin aplanar (W3)
+- [ ] 02.2-08-PLAN.md — permiso del actor, custodio verificado, responsable del faltante, idempotencia del conector (W4)
+- [ ] 02.2-09-PLAN.md — exhaustiva contra Postgres (21 orígenes × tipos × 7 roles y cruzadas de actor) y propiedad proyección = derivación por bulto (W5)
+- [ ] 02.2-10-PLAN.md — GET /envios/{id}/custodia (cadena derivada), detalle con la bodega principal en custodia legada y cliente regenerado (W5)
+- [ ] 02.2-11-PLAN.md — tarjeta «Cadena de custodia» en el detalle del envío de la consola (W6)
+- [ ] 02.2-12-PLAN.md — CLI de verificación en dev (sembrar/comparar) y e2e de la consola (W7)
+- [ ] 02.2-13-PLAN.md — ciclo 1 en dev con 0014 [BLOCKING schema dev] y verificación D-20 (W8)
+- [ ] 02.2-14-PLAN.md — verificación, roadmap, estado, ciclo 2 y promoción (W9)
 
 ### Phase 2.3: Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
 
