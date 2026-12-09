@@ -52,3 +52,19 @@ export function textoMotivoFilaRelacion(motivo: string | null): string {
   if (motivo === null) return "—";
   return TEXTO_MOTIVO[motivo] ?? motivo;
 }
+
+// Recepción por escaneo (D-07..D-09). Causas de daño: códigos estables del catálogo de causas de novedad
+// (app.causas_novedad). La consola no tiene ruta de ese catálogo; la API valida que la causa exista y esté activa.
+export const CAUSAS_DANO = [
+  { valor: "DANO", texto: "Bulto dañado" },
+  { valor: "OTRO", texto: "Otra novedad (p. ej. rótulo ilegible)" },
+];
+
+// Orígenes de la novedad (B-05): el aliado y los terceros van como EXTERNO; la API valida el código.
+export const ORIGENES_DANO = [
+  { valor: "EXTERNO", texto: "Aliado o tercero" },
+  { valor: "LUCG", texto: "LUCG" },
+  { valor: "REMITENTE", texto: "Remitente" },
+  { valor: "DESTINATARIO", texto: "Destinatario" },
+  { valor: "OTRO", texto: "Otro" },
+];
