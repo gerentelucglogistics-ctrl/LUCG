@@ -1,9 +1,9 @@
 """Verificación de la custodia por bulto en dev (D-20 de 2.2): sembrar y comparar, sin endpoints de escritura.
 
 Uso:
-    uv run python -m app.modules.envios.cli_custodia sembrar --cuenta <uuid> --actor-interno <usuario> \\
-        --actor-repartidor <usuario>
-    uv run python -m app.modules.envios.cli_custodia comparar [--cuenta <uuid>] [--limite 20]
+    APP_ENV=local uv run python -m app.modules.envios.cli_custodia sembrar --cuenta <uuid> \\
+        --actor-interno <usuario> --actor-repartidor <usuario>
+    APP_ENV=local uv run python -m app.modules.envios.cli_custodia comparar [--cuenta <uuid>] [--limite 20]
     just custodia-dev sembrar ...   (solo dev, con el token de Railway dev)
 
 `sembrar` registra con `registrar_evento` (el mismo servicio de la API, nunca SQL; regla 3 y D-10) un envío
@@ -19,14 +19,17 @@ envío de la base (o de una cuenta) y lo compara con la proyección guardada: es
 cada bulto, comparación exacta (D-05, D-15: los eventos IMILE viejos derivan BODEGA con id nulo, igual que lo
 guardado). Imprime conteos y a lo sumo `--limite` ids distintos.
 
-Regla 9: se niega (código 3) antes de abrir conexión si APP_ENV no es local, test o dev, o si algún argumento
-menciona prod. La salida nunca lleva nombres, correos ni payloads; un error se avisa con su código de dominio
-o solo con el nombre de su tipo (el texto de un error de la base trae los parámetros).
+Regla 9, cerrada por defecto: se niega (código 3) antes de abrir conexión si APP_ENV no viene explícito en el
+entorno del proceso con local, test o dev (sin APP_ENV no corre: el valor por defecto de la configuración no
+cuenta), o si el host o la base de DATABASE_URL o algún argumento mencionan prod. La salida nunca lleva
+nombres, correos ni payloads; un error se avisa con su código de dominio o solo con el nombre de su tipo
+(el texto de un error de la base trae los parámetros).
 
 Código de salida: 0 bien, 1 diferencias o error, 3 ambiente o argumento no permitido.
 """
 
 import argparse
+import os
 import sys
 import uuid
 from collections import defaultdict
@@ -34,7 +37,8 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import make_url, text
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
@@ -82,10 +86,19 @@ def _aviso(mensaje: str) -> None:
 
 
 def ambiente_permitido(argv: Sequence[str]) -> bool:
-    """Regla 9: solo local, test o dev, y ningún argumento que mencione prod."""
-    if get_settings().app_env.lower() not in AMBIENTES:
+    """Regla 9, cerrada por defecto: APP_ENV explícito en el entorno del proceso (no el valor por defecto
+    de la configuración ni el `.env`), en local, test o dev y igual al que lee la configuración; ni el host
+    ni la base de DATABASE_URL ni ningún argumento mencionan prod."""
+    explicito = os.environ.get("APP_ENV", "").strip().lower()
+    settings = get_settings()
+    if explicito not in AMBIENTES or settings.app_env.strip().lower() != explicito:
         return False
-    return not any("prod" in a.lower() for a in argv)
+    try:
+        url = make_url(settings.database_url)
+    except ArgumentError:
+        return False
+    destino = f"{url.host or ''} {url.database or ''}".lower()
+    return "prod" not in destino and not any("prod" in a.lower() for a in argv)
 
 
 def id_evento(cuenta: uuid.UUID, paso: Paso) -> uuid.UUID:
