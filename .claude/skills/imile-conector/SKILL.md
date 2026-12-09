@@ -27,7 +27,10 @@ el anonimizador las vacía). La llegada trae además `Data Source` (S mayúscula
 1. Guardar el archivo original en Storage `importaciones/imile/{fecha}/{sha256}.xlsx` antes de procesar.
 2. Idempotencia por fila: hash(tipo, waybill, hora). Reimportar = no-op contado como "repetida".
 3. Llegada: crear envío si no existe (cuenta IMILE, ref tipo `guia_aliado`), evento `IMILE_LLEGADA`,
-   estado RECIBIDO_BODEGA, `fecha_limite = llegada + plazo del contrato`.
+   estado RECIBIDO_BODEGA, `fecha_limite = llegada + plazo del contrato`. Evento IMILE_LLEGADA con la bodega
+   principal en `ubicacion_id` (desde 2.2, D-15; leída una vez por importación de `app.bodegas` con `principal and
+   activo`; sin ella la importación queda FALLIDA `SIN_BODEGA_PRINCIPAL`); los eventos anteriores sin bodega se
+   presentan como la principal (no se editan, regla 2).
 4. Entrega: si el envío no existe, crearlo con marca `sin_llegada_registrada`; evento `IMILE_ENTREGA` con todo
    el payload; estado ENTREGADO; tras la importación, por job (fase 1.4, D-03): `CARGO_GENERADO` al repartidor
    solo si la equivalencia está confirmada con repartidor y hay tarifa vigente en la fecha de Bogotá; sin tarifa
