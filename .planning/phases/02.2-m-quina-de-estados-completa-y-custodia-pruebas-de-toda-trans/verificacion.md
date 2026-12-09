@@ -9,7 +9,10 @@ códigos HTTP y enlaces: ningún correo, token, clave ni nombre de persona.
 
 ## Resumen
 
-(se completa al final del plan 13)
+La fase llegó a dev en el ciclo 1 (PR #61) con la suite completa en verde desde cero y la migración 0014 aplicada por el
+pipeline: la bodega principal APARTADO existe en dev con RLS. D-20 quedó demostrado en dev: la derivación coincide con la
+proyección en los 1819 envíos de dev (0 distintos), la siembra del envío sintético de dos bultos es idempotente, la cadena
+por API coincide con el detalle del envío, y la consola la muestra (Playwright `dev`, passed).
 
 ## Suite local (plan 13, antes del ciclo 1)
 
@@ -56,3 +59,69 @@ título), como el bot.
 | `app.bodegas` con `principal` y `codigo = 'APARTADO'` | 1 (total de bodegas: 1; id `b0de9a00-0000-4000-8000-000000000001`) |
 | `relrowsecurity` de `app.bodegas` | `true` |
 | tablas de `app` sin RLS | 0 |
+
+## D-20 en dev (plan 13)
+
+Todo con el código de la fase ya desplegado (SHA `7f5b589`). El CLI corrió en local con las variables del servicio `api`
+de Railway dev (`just custodia-dev ...` → `scripts/railway-dev.sh`, `APP_ENV=dev`). Ningún dato de dev se editó a mano.
+
+### 1. Comparación global (D-05, D-15)
+
+`just custodia-dev comparar` (toda la base de dev, solo lectura): **revisados: 1819, iguales: 1819, distintos: 0**; exit 0.
+Los envíos IMILE existentes derivan con el código nuevo igual que su proyección guardada.
+
+### 2. Actores (MCP de Supabase, solo lectura; por `roles`, sin correos)
+
+| Actor | id |
+|---|---|
+| Cuenta e2e B (DIRECTO, ACTIVA, 1 contrato vigente) | `ebf0292d-fa69-4236-bc68-e42aa4627ec4` |
+| Superadministrador e2e (actor interno de la siembra) | `44fce852-6cc9-41fd-9fbd-4a99e26fb8d9` |
+| Repartidor e2e (ACTIVO, rol `repartidor`) | `a1240988-1321-4763-a695-e2d391f29cc2` |
+| Superadministrador dedicado de dev (sesión de la API para las lecturas) | `f593a5e5-160e-41f1-93a2-30a33285ca18` |
+
+El repartidor e2e no tenía ficha. Por la API de dev, con el superadministrador dedicado (clave aleatoria nueva puesta con
+`scripts/sembrar-usuario-e2e.sh dev` vía `railway-dev.sh`; token solo en un archivo modo 600 del scratchpad, nunca
+impreso): `POST /api/v1/repartidores` ficha sintética «E2E» `006b3a6b-04ff-4b32-bde9-0ceffa92630c` (vinculación
+POR_ENTREGA, activa) → **201**; `PATCH /api/v1/usuarios/a1240988-…` con `roles: ["repartidor"]` y esa ficha → **200**
+(repetido con la misma `Idempotency-Key` → 200). No se ligó ninguna ficha de un repartidor real.
+
+### 3. Siembra (R13)
+
+`just custodia-dev sembrar --cuenta ebf0292d-… --actor-interno 44fce852-… --actor-repartidor a1240988-…`:
+
+| Corrida | Salida |
+|---|---|
+| 1 | `envío 01fb64fd-6fc9-4820-97f7-10ffa5401579: 6 registrados, 0 duplicados` |
+| 2 | `envío 01fb64fd-6fc9-4820-97f7-10ffa5401579: 0 registrados, 6 duplicados` (idempotente) |
+
+### 4. Cadena por API
+
+Con el superadministrador dedicado de dev, envío `01fb64fd-6fc9-4820-97f7-10ffa5401579`:
+
+| Llamada | HTTP | Resultado |
+|---|---|---|
+| `GET /api/v1/envios/{id}/custodia` | **200** | 2 bultos. Bulto 1 `69bc8dfb-…` (`E2E-CUSTODIA-2-2-1`): tramos REMITENTE → BODEGA → REPARTIDOR; último REPARTIDOR, custodio `a1240988-…`, sin `hasta` (vigente). Bulto 2 `db8efa6b-…` (`E2E-CUSTODIA-2-2-2`): REMITENTE → BODEGA; último BODEGA, custodio `b0de9a00-…0001` (principal APARTADO), vigente |
+| `GET /api/v1/envios/{id}` | **200** | `estado_operativo` ASIGNADO, custodia del envío BODEGA `b0de9a00-…0001`. Bultos: 1 EN_PODER_REPARTIDOR / REPARTIDOR `a1240988-…`; 2 ASIGNADO / BODEGA `b0de9a00-…0001`. **Coinciden** con el último tramo de cada bulto de la cadena |
+| `GET /api/v1/envios/{id}/custodia?bulto_id=69bc8dfb-…` | **200** | 1 bulto, 3 tramos, último REPARTIDOR `a1240988-…` |
+| `GET /api/v1/envios/{id}/custodia?bulto_id=db8efa6b-…` | **200** | 1 bulto, 2 tramos, último BODEGA `b0de9a00-…0001` |
+
+### 5. Consola de dev (Playwright)
+
+`e2e/consola-custodia.spec.ts` en el proyecto `dev`, dentro del e2e-dev del despliegue del ciclo 1 (job `e2e / verificar`
+del run https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48259284471, que corrió después de la siembra):
+
+```
+✓ 43 [dev] › e2e/consola-custodia.spec.ts:23:1 › la consola muestra la cadena de custodia de los dos bultos del envío sintético (2.6s)
+```
+
+**passed** (no skipped): la referencia resolvió ENCONTRADO, la tarjeta «Cadena de custodia» mostró los dos bultos con
+sus encabezados, ≥ 5 tramos, último tramo del bulto 1 «Repartidor … vigente» y del bulto 2 «Bodega … vigente». Se usó la
+corrida de CI con las variables del entorno `dev` de GitHub porque en esta máquina no existe `.env.dev` (y `.env` no se lee).
+
+### 6. Sentry y logs de dev
+
+- El job `sentry` del despliegue registró el release `7f5b58983de0162beda381fb3cc41fa7d2dd66ef` (success).
+- La organización `lucg-logistics` de Sentry no es consultable desde esta sesión (el CLI local está autenticado en otra
+  organización y el MCP de Sentry requiere OAuth interactivo): queda para la verificación de la sesión principal.
+- Sustituto: logs del servicio `api` de Railway dev desde el redespliegue (553 líneas, cubren siembra, lecturas y
+  e2e-dev): **0 respuestas 5xx, 0 trazas ni excepciones, 0 `CADENA_NO_DERIVABLE`**; 10 peticiones a `/custodia`.
