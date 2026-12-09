@@ -5,7 +5,9 @@ La sesión trae el contexto RLS (`app.set_contexto`); sin contexto interno el en
 `FOR UPDATE` y el resultado es EnvioNoEncontrado (404).
 
 Orden (RESEARCH, Patrón 4):
-1. `bulto_id` → EventoPorBultoNoSoportado (D-06); sin `envio_id` ni `envio_nuevo` → PayloadInvalido.
+1. Sin `envio_id` ni `envio_nuevo` → PayloadInvalido; `bulto_id` con `envio_nuevo` → PayloadInvalido (el
+   primer evento crea todos los bultos). Los eventos por bulto se admiten (D-01 de 2.2; D-06 de 1.1
+   enmendada por ADR-023).
    CORRECCION (D-09, D-10): exige `actor_id` (CorreccionInvalida; la auditoría necesita quién) y rol interno
    coordinador o superadministrador (CorreccionSinPermiso, 403) ANTES de la idempotencia: sin rol, reenviar
    la corrección de otro es 403 y no duplicado. `corrige_evento_id` ya llega normalizado por `EventoNuevo`.
@@ -13,12 +15,15 @@ Orden (RESEARCH, Patrón 4):
    nada, así un reenvío nunca crea un envío ni falla como transición inválida.
 3. En un SAVEPOINT (cualquier error lo revierte: no queda envío, bulto, referencia ni evento; D-05):
    creación serializada por `pg_advisory_xact_lock` (cuenta, tipo y valor de la primera referencia), bloqueo
-   `FOR UPDATE` del envío (D-04), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
-   `aplicar`, INSERT del evento y UPDATE de la proyección del envío y de todos sus bultos (D-06),
-   anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
+   `FOR UPDATE` del envío (D-04; único candado: los bultos solo se escriben con él tomado), lectura de sus
+   bultos en orden (codigo, id), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
+   `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), INSERT del evento con
+   su `bulto_id` y UPDATE del envío con el estado y la custodia agregados y de cada bulto cuyo estado o
+   custodia cambió (D-05), anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
    CORRECCION: payload validado (`leer_correccion`), el evento corregido debe ser del mismo envío
-   (CorreccionInvalida) y una fila en `app.auditoria` con el actor, la proyección antes y después, el motivo
-   y el enlace al evento (`evento_id` y `corrige_evento_id` en `valor_nuevo`).
+   (CorreccionInvalida) y una fila en `app.auditoria` con el actor, la proyección agregada antes y después,
+   el motivo y el enlace al evento (`evento_id`, `corrige_evento_id` y, si es por bulto, `bulto_id` en
+   `valor_nuevo`).
 4. Carreras: si el id aparece con el envío bloqueado o el INSERT choca con la PK de eventos, el savepoint se
    revierte (no queda el envío recién creado) y se resuelve como en el paso 2; si el id no es visible (otra
    cuenta), EventoIdReutilizado. Si al crear el envío una referencia o un bulto ya es de otro envío de la
@@ -36,9 +41,9 @@ Decisiones:
   cerrado después nunca mueve una `fecha_limite` ya fijada: no se recalcula. Reglas mal tipadas (las rechaza
   `calcular_fecha_limite` o `evento_facturable` fuera del catálogo) → ReglasContratoInvalidas (409): la
   solicitud es válida y lo que falla es la configuración del contrato; nunca un 500.
-- `fecha_limite` se fija cuando la llegada fija el plazo (`Aplicacion.completa_llegada`): IMILE_LLEGADA crea
-  el envío (A6) o completa una entrega sin llegada (D-09 de 1.2); desde `hora_dispositivo` (Scan Time) o, si
-  falta, `hora_servidor`. Un reingreso no la mueve.
+- `fecha_limite` se fija cuando la llegada fija el plazo (`AplicacionEnvio.completa_llegada`):
+  IMILE_LLEGADA crea el envío (A6) o completa una entrega sin llegada (D-09 de 1.2); desde
+  `hora_dispositivo` (Scan Time) o, si falta, `hora_servidor`. Un reingreso no la mueve.
   Ninguna condición depende del nombre de la cuenta (D-07 de 0.4).
 - Lo que agrega el servidor al payload va bajo `_servidor` y no participa en la comparación de idempotencia
   (Pitfall 4); tampoco `hora_servidor` ni la trazabilidad `_origen` (D-12 de 1.2: gana la primera versión).
@@ -62,20 +67,23 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios.derivacion import (
     EVENTO_FACTURABLE_DEFECTO,
+    EstadoBulto,
     EventoAplicable,
     Proyeccion,
-    aplicar,
+    ProyeccionEnvio,
+    aplicar_envio,
     inicial,
+    inicial_envio,
     leer_correccion,
 )
 from app.modules.envios.errores import (
+    BultoNoEncontrado,
     CodigoDeOtroEnvio,
     CorreccionInvalida,
     CorreccionSinPermiso,
     CuentaInactiva,
     EnvioNoEncontrado,
     EventoIdReutilizado,
-    EventoPorBultoNoSoportado,
     PayloadInvalido,
     ReglasContratoInvalidas,
 )
@@ -101,17 +109,17 @@ from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 class _EnvioBloqueado:
     id: uuid.UUID
     cuenta_id: uuid.UUID
-    proyeccion: Proyeccion
+    proyeccion: ProyeccionEnvio
 
 
 def registrar_evento(
     s: Session, ev: EventoNuevo, *, envio_nuevo: DatosEnvioNuevo | None = None
 ) -> EventoRegistrado:
     """Registra un evento y actualiza la proyección del envío y sus bultos en la transacción de `s`."""
-    if ev.bulto_id is not None:
-        raise EventoPorBultoNoSoportado()
     if ev.envio_id is None and envio_nuevo is None:
         raise PayloadInvalido("El evento necesita envio_id o los datos del envío nuevo")
+    if ev.bulto_id is not None and envio_nuevo is not None:
+        raise PayloadInvalido("Un evento por bulto va sobre un envío existente, sin datos de envío nuevo")
     if ev.tipo is TipoEvento.CORRECCION:
         if ev.actor_id is None:
             raise CorreccionInvalida("La corrección exige actor_id (quien la registra)")
@@ -164,13 +172,18 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
         envio = _bloquear(s, envio_id)
         if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
             raise _YaRegistrado()
+        if ev.bulto_id is not None and all(b.id != ev.bulto_id for b in envio.proyeccion.bultos):
+            raise BultoNoEncontrado()  # de otro envío, de otra cuenta o inexistente (D-01, T-2.2-21)
 
         reglas = reglas_vigentes(s, envio.cuenta_id)
         hora = _hora_servidor(s, envio.id)
         motivo = _validar_correccion(s, ev, envio.id)
-        resultado = aplicar(envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas))
+        resultado = aplicar_envio(
+            envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas)
+        )
         nueva = resultado.proyeccion
-        assert nueva.estado is not None  # aplicar siempre deja un estado o lanza
+        estado = nueva.estado
+        assert estado is not None  # aplicar_envio siempre deja un estado o lanza
         # La llegada fija el plazo al crear el envío o al completar una entrega sin llegada (D-09 de 1.2),
         # con las reglas del contrato vigente el día de llegada en Bogotá (D-09 de 2.1, Pitfall 4).
         fecha_limite = None
@@ -182,9 +195,9 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
 
         payload = dict(ev.payload)
         if resultado.conflicto is not None:
-            payload[CLAVE_SERVIDOR] = {"conflicto": resultado.conflicto, "estado_actual": nueva.estado.value}
+            payload[CLAVE_SERVIDOR] = {"conflicto": resultado.conflicto, "estado_actual": estado.value}
         _insertar_evento(s, ev, envio, hora, payload)
-        _actualizar_proyeccion(s, envio.id, nueva, fecha_limite, ev.id)
+        _actualizar_proyeccion(s, envio, nueva, fecha_limite, ev.id)
         if motivo is not None:  # la auditoría va después del INSERT del evento
             _auditar_correccion(s, ev, envio, nueva, motivo)
 
@@ -195,7 +208,7 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
         duplicado=False,
         envio_creado=envio_creado,
         conflicto=resultado.conflicto,
-        estado_operativo=nueva.estado,
+        estado_operativo=estado,
         marcas=sorted(nueva.marcas),
     )
 
@@ -246,14 +259,21 @@ def _proyeccion_dict(p: Proyeccion) -> dict[str, Any]:
 
 
 def _auditar_correccion(
-    s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, nueva: Proyeccion, motivo: str
+    s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, nueva: ProyeccionEnvio, motivo: str
 ) -> None:
-    """D-09: rastro con la proyección antes y después, en la misma transacción del evento.
+    """D-09: rastro con la proyección agregada antes y después, en la misma transacción del evento.
 
     `valor_nuevo` lleva además el id de la CORRECCION y el del evento corregido, para enlazar la fila con el
-    evento (la tabla no tiene otra columna para eso). `actor_id` no es None: registrar_evento lo exige.
+    evento (la tabla no tiene otra columna para eso), y el `bulto_id` si la corrección es por bulto
+    (T-2.2-24). `actor_id` no es None: registrar_evento lo exige.
     """
-    despues = {**_proyeccion_dict(nueva), "evento_id": ev.id, "corrige_evento_id": ev.corrige_evento_id}
+    despues = {
+        **_proyeccion_dict(nueva.como_proyeccion()),
+        "evento_id": ev.id,
+        "corrige_evento_id": ev.corrige_evento_id,
+    }
+    if ev.bulto_id is not None:
+        despues["bulto_id"] = ev.bulto_id
     s.execute(
         text(
             "insert into app.auditoria"
@@ -264,7 +284,7 @@ def _auditar_correccion(
         {
             "actor": ev.actor_id,
             "envio": envio.id,
-            "antes": json.dumps(_proyeccion_dict(envio.proyeccion), default=str),
+            "antes": json.dumps(_proyeccion_dict(envio.proyeccion.como_proyeccion()), default=str),
             "despues": json.dumps(despues, default=str),
             "motivo": motivo,
         },
@@ -482,8 +502,7 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
     fila = (
         s.execute(
             text(
-                "select e.cuenta_id, e.monto_recaudo, e.estado_operativo::text as estado,"
-                " e.custodia_tipo::text as custodia_tipo, e.custodia_id,"
+                "select e.cuenta_id, e.monto_recaudo,"
                 " e.estado_recaudo::text as estado_recaudo, e.estado_facturacion::text as estado_facturacion,"
                 " e.marcas, exists (select 1 from app.eventos v where v.envio_id = e.id) as tiene_eventos"
                 " from app.envios e where e.id = :id for update of e"
@@ -496,14 +515,35 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
     if fila is None:  # no existe o la RLS no lo deja ver ni bloquear
         raise EnvioNoEncontrado(envio_id)
     cuenta_id = uuid.UUID(str(fila["cuenta_id"]))
+    # Los bultos se leen con el envío ya bloqueado: ese candado es el único que protege su proyección.
+    bultos = (
+        s.execute(
+            text(
+                "select id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo, custodia_id"
+                " from app.bultos where envio_id = :id order by codigo, id"
+            ),
+            {"id": envio_id},
+        )
+        .mappings()
+        .all()
+    )
     if not fila["tiene_eventos"]:
         # Antes del primer evento el estado es None, aunque la columna diga GUIA_CREADA.
         monto: Decimal | None = fila["monto_recaudo"]
-        return _EnvioBloqueado(envio_id, cuenta_id, inicial(monto))
-    proyeccion = Proyeccion(
-        EstadoOperativo(fila["estado"]),
-        TipoCustodia(fila["custodia_tipo"]),
-        fila["custodia_id"],
+        return _EnvioBloqueado(
+            envio_id, cuenta_id, inicial_envio([(b["id"], b["codigo"]) for b in bultos], monto)
+        )
+    proyeccion = ProyeccionEnvio(
+        tuple(
+            EstadoBulto(
+                b["id"],
+                b["codigo"],
+                EstadoOperativo(b["estado"]),
+                TipoCustodia(b["custodia_tipo"]),
+                b["custodia_id"],
+            )
+            for b in bultos
+        ),
         EstadoRecaudo(fila["estado_recaudo"]),
         EstadoFacturacion(fila["estado_facturacion"]),
         frozenset(fila["marcas"]),
@@ -605,6 +645,7 @@ def _aplicable(ev: EventoNuevo, hora: datetime) -> EventoAplicable:
         actor_id=ev.actor_id,
         ubicacion_id=ev.ubicacion_id,
         payload=ev.payload,
+        bulto_id=ev.bulto_id,
     )
 
 
@@ -617,13 +658,14 @@ def _insertar_evento(
             "insert into app.eventos (id, envio_id, bulto_id, cuenta_id, tipo, hora_servidor,"
             " hora_dispositivo, actor_tipo, actor_id, ubicacion_id, coordenadas, dispositivo_id, payload,"
             " corrige_evento_id)"
-            " values (:id, :envio, null, :cuenta, cast(:tipo as app.tipo_evento), :hora, :hd,"
+            " values (:id, :envio, :bulto, :cuenta, cast(:tipo as app.tipo_evento), :hora, :hd,"
             " cast(:actor as app.actor_tipo), :actor_id, :ubicacion,"
             " point(cast(:cx as float8), cast(:cy as float8)), :disp, cast(:payload as jsonb), :corrige)"
         ),
         {
             "id": ev.id,
             "envio": envio.id,
+            "bulto": ev.bulto_id,
             "cuenta": envio.cuenta_id,
             "tipo": ev.tipo.value,
             "hora": hora,
@@ -641,10 +683,22 @@ def _insertar_evento(
 
 
 def _actualizar_proyeccion(
-    s: Session, envio_id: uuid.UUID, p: Proyeccion, fecha_limite: datetime | None, evento_id: uuid.UUID
+    s: Session,
+    envio: _EnvioBloqueado,
+    nueva: ProyeccionEnvio,
+    fecha_limite: datetime | None,
+    evento_id: uuid.UUID,
 ) -> None:
-    """D-01 y D-06: envío y todos sus bultos al mismo estado y custodia, con el evento anunciado (D-02)."""
+    """D-01 y D-05 de 2.2: el envío con el estado y la custodia agregados y, por id, cada bulto cuyo estado o
+    custodia cambió, con el evento anunciado (D-02)."""
+    p = nueva.como_proyeccion()
     assert p.estado is not None
+    antes = {b.id: b for b in envio.proyeccion.bultos}
+    cambiados = [
+        {"id": b.id, "estado": b.estado.value, "ct": b.custodia_tipo.value, "cid": b.custodia_id}
+        for b in nueva.bultos
+        if b.estado is not None and b != antes[b.id]
+    ]
     s.execute(text("select set_config('app.evento_en_curso', :id, true)"), {"id": str(evento_id)})
     try:
         s.execute(
@@ -657,7 +711,7 @@ def _actualizar_proyeccion(
                 " where id = :id"
             ),
             {
-                "id": envio_id,
+                "id": envio.id,
                 "estado": p.estado.value,
                 "ct": p.custodia_tipo.value,
                 "cid": p.custodia_id,
@@ -667,13 +721,15 @@ def _actualizar_proyeccion(
                 "fl": fecha_limite,
             },
         )
-        s.execute(
-            text(
-                "update app.bultos set estado = cast(:estado as app.estado_operativo),"
-                " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid where envio_id = :id"
-            ),
-            {"id": envio_id, "estado": p.estado.value, "ct": p.custodia_tipo.value, "cid": p.custodia_id},
-        )
+        if cambiados:
+            s.execute(
+                text(
+                    "update app.bultos set estado = cast(:estado as app.estado_operativo),"
+                    " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid"
+                    " where id = :id"
+                ),
+                cambiados,
+            )
     finally:
         # Sin esto, otro UPDATE de la proyección en la misma transacción pasaría el trigger (D-02).
         s.execute(text("select set_config('app.evento_en_curso', '', true)"))
