@@ -124,6 +124,13 @@ class SinDestinatarios(ErrorDominio):
         super().__init__("SIN_DESTINATARIOS", "La cuenta no tiene a quién enviar la notificación")
 
 
+class ActaNoEncontrada(ErrorDominio):
+    """El acta no existe o no es visible en el contexto actual. 404."""
+
+    def __init__(self) -> None:
+        super().__init__("ACTA_NO_ENCONTRADA", "No se encontró el acta de recepción", status=404)
+
+
 class NotificacionYaEnviada(ErrorDominio):
     """La notificación ya se envió: no se reenvía. 409."""
 
