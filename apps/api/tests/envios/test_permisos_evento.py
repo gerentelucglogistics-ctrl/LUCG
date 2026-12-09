@@ -21,6 +21,7 @@ from app.core.permisos import EXTERNOS, INTERNOS, PERMISOS, permisos_de
 from app.modules.envios.errores import (
     CorreccionInvalida,
     CorreccionSinPermiso,
+    CustodioInvalido,
     EventoSinPermiso,
     PayloadInvalido,
 )
@@ -250,8 +251,13 @@ _CAMPOS: dict[TipoEvento, dict[str, Any]] = {
     _T.CORRECCION: {"payload": {"motivo": MOTIVO}},
 }
 
-#: (tipo, rol) con el permiso del tipo cuyo resultado no es «registra» (el plan 08, Task 2, agrega D-11).
-EXCEPCIONES: dict[tuple[TipoEvento, str], type[ErrorDominio]] = {}
+#: (tipo, rol) con el permiso del tipo cuyo resultado no es «registra». D-11: el superadministrador tiene
+#: envios.custodia_repartidor pero no ficha de repartidor; un evento cuya fila deja custodia REPARTIDOR
+#: (el actor) no lo admite. La troncal GUIA_CREADA·TRANSFERENCIA sí (tests/envios/test_custodia.py).
+EXCEPCIONES: dict[tuple[TipoEvento, str], type[ErrorDominio]] = {
+    (_T.CUSTODIA_REPARTIDOR, "superadministrador"): CustodioInvalido,
+    (_T.TRANSFERENCIA, "superadministrador"): CustodioInvalido,
+}
 
 
 def test_origen_cubre_todo_tipo_de_usuario() -> None:

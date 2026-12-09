@@ -22,7 +22,10 @@ Orden (RESEARCH, Patrón 4):
    `FOR UPDATE` del envío (D-04; único candado: los bultos solo se escriben con él tomado), lectura de sus
    bultos en orden (codigo, id), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
    un actor externo solo sobre envíos de su cuenta (EventoSinPermiso, D-08),
-   `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), INSERT del evento con
+   `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), verificación de cada
+   custodio que el evento fija (bodega activa del catálogo o repartidor ACTIVO con ficha activa, aunque el
+   custodio no cambie; CustodioInvalido, D-11, D-12), responsables del FALTANTE en `_servidor` (D-13),
+   INSERT del evento con
    su `bulto_id` y UPDATE del envío con el estado y la custodia agregados y de cada bulto cuyo estado o
    custodia cambió (D-05), anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
    CORRECCION: payload validado (`leer_correccion`), el evento corregido debe ser del mismo envío
@@ -54,7 +57,8 @@ Decisiones:
   (Pitfall 4); tampoco `hora_servidor` ni la trazabilidad `_origen` (D-12 de 1.2: gana la primera versión).
   El payload se compara clave por clave en Postgres (los números se normalizan) y, si llega `envio_nuevo`, su
   primera referencia debe ser del envío del evento guardado. Lo que difiere viaja en
-  `EventoIdReutilizado.diferencias` (D-11 de 1.2), solo nombres, nunca valores.
+  `EventoIdReutilizado.diferencias` (D-11 de 1.2), solo nombres, nunca valores. Un evento del conector
+  guardado sin `ubicacion_id` (antes de 0014) se compara como si fuera la bodega principal (D-15 de 2.2).
 - `EventoRegistrado.envio_creado` (D-06 de 1.2): True solo si este registro creó el envío.
 """
 
@@ -73,6 +77,7 @@ from sqlalchemy.orm import Session
 from app.core.permisos import permisos_de
 from app.modules.envios.derivacion import (
     EVENTO_FACTURABLE_DEFECTO,
+    AplicacionEnvio,
     EstadoBulto,
     EventoAplicable,
     Proyeccion,
@@ -88,6 +93,7 @@ from app.modules.envios.errores import (
     CorreccionInvalida,
     CorreccionSinPermiso,
     CuentaInactiva,
+    CustodioInvalido,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoSinPermiso,
@@ -103,6 +109,8 @@ from app.modules.envios.esquemas import (
     serializar_json,
 )
 from app.modules.envios.estados import (
+    IGUAL,
+    MATRIZ,
     ActorTipo,
     EstadoFacturacion,
     EstadoOperativo,
@@ -203,9 +211,15 @@ def _registrar(
             reglas_llegada = reglas_vigentes(s, envio.cuenta_id, en=fecha_llegada, o_hoy=True)
             fecha_limite = _fecha_limite(llegada, reglas_llegada)
 
+        _verificar_custodios(s, ev, resultado)
         payload = dict(ev.payload)
+        servidor: dict[str, Any] = {}
         if resultado.conflicto is not None:
-            payload[CLAVE_SERVIDOR] = {"conflicto": resultado.conflicto, "estado_actual": estado.value}
+            servidor = {"conflicto": resultado.conflicto, "estado_actual": estado.value}
+        if ev.tipo is TipoEvento.FALTANTE:
+            servidor["responsables"] = _responsables(resultado)
+        if servidor:
+            payload[CLAVE_SERVIDOR] = servidor
         _insertar_evento(s, ev, envio, hora, payload)
         _actualizar_proyeccion(s, envio, nueva, fecha_limite, ev.id)
         if motivo is not None:  # la auditoría va después del INSERT del evento
@@ -284,6 +298,71 @@ def _validar_siniestro(payload: Mapping[str, Any]) -> None:
     soporte = payload.get("soporte")
     if not isinstance(soporte, str) or not soporte.strip():
         raise PayloadInvalido("El siniestro exige soporte (texto no vacío)")
+
+
+# --- custodio (D-11, D-12, D-13 de 2.2) ------------------------------------------------------------
+
+
+def _fija_custodia(ev: EventoNuevo, previo: EstadoBulto, nuevo: EstadoBulto) -> bool:
+    """El evento fija la custodia del bulto explícitamente, cambie o no el custodio.
+
+    Fila aplicada de la matriz con custodia distinta de «(igual)», TRANSFERENCIA (deja siempre al repartidor
+    que recibe), CORRECCION que trae `custodia` o, como red, toda terna de custodia que cambió.
+    """
+    destinos = MATRIZ.get((previo.estado, ev.tipo, ev.actor_tipo), ())
+    if any(d.hacia is nuevo.estado and d.custodia is not IGUAL for d in destinos):
+        return True
+    if ev.tipo is TipoEvento.TRANSFERENCIA:
+        return True
+    if ev.tipo is TipoEvento.CORRECCION and ev.payload.get("custodia") is not None:
+        return True
+    return (previo.custodia_tipo, previo.custodia_id) != (nuevo.custodia_tipo, nuevo.custodia_id)
+
+
+def _verificar_custodios(s: Session, ev: EventoNuevo, aplicacion: AplicacionEnvio) -> None:
+    """D-11: con el envío bloqueado y antes de insertar, cada custodio fijado por el evento es válido.
+
+    BODEGA → una bodega activa de `app.bodegas`; REPARTIDOR → usuario ACTIVO con ficha activa en
+    `app.repartidores` (D-12: es el actor, lo garantiza la derivación). Una consulta por tipo aunque haya
+    varios bultos. Si no → CustodioInvalido (422), con mensaje sin ids; el SAVEPOINT revierte todo.
+    """
+    nuevos = {b.id: b for b in aplicacion.proyeccion.bultos}
+    fijados = [
+        nuevos[i] for i in aplicacion.afectados if _fija_custodia(ev, aplicacion.previos[i], nuevos[i])
+    ]
+    bodegas = {b.custodia_id for b in fijados if b.custodia_tipo is TipoCustodia.BODEGA}
+    repartidores = {b.custodia_id for b in fijados if b.custodia_tipo is TipoCustodia.REPARTIDOR}
+    if bodegas and not _todos_existen(s, _BODEGAS_ACTIVAS, bodegas):
+        raise CustodioInvalido("La bodega donde queda el envío debe ser una bodega activa del catálogo")
+    if repartidores and not _todos_existen(s, _REPARTIDORES_ACTIVOS, repartidores):
+        raise CustodioInvalido("El repartidor que queda con el envío debe estar activo y tener ficha activa")
+
+
+_BODEGAS_ACTIVAS = text("select count(*) from app.bodegas where id = any(:ids) and activo")
+_REPARTIDORES_ACTIVOS = text(
+    "select count(*) from app.repartidores r join app.usuarios u on u.id = r.usuario_id"
+    " where r.usuario_id = any(:ids) and r.activo and u.estado = 'ACTIVO'"
+)
+
+
+def _todos_existen(s: Session, consulta: Any, ids: set[uuid.UUID | None]) -> bool:
+    """Cada id (ninguno nulo) cumple `consulta`, que cuenta las filas válidas entre `:ids`."""
+    if None in ids:
+        return False
+    return bool(s.execute(consulta, {"ids": list(ids)}).scalar_one() == len(ids))
+
+
+def _responsables(aplicacion: AplicacionEnvio) -> list[dict[str, str | None]]:
+    """D-13: el custodio anterior de cada bulto que pasa a FALTANTE, aunque la custodia quede NINGUNA."""
+    previos = [aplicacion.previos[i] for i in aplicacion.afectados]
+    return [
+        {
+            "bulto_id": str(b.id),
+            "custodia_tipo": b.custodia_tipo.value,
+            "custodia_id": None if b.custodia_id is None else str(b.custodia_id),
+        }
+        for b in previos
+    ]
 
 
 # --- CORRECCION (D-09, D-10) -----------------------------------------------------------------------
@@ -420,6 +499,16 @@ def _diferencias(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | No
     envío y las claves del payload. Nunca valores.
     """
     guardado, entrada = _contenido_guardado(fila), _contenido_entrada(ev, fila["envio_id"])
+    if (
+        fila["actor_tipo"] == ActorTipo.CONECTOR.value
+        and guardado["ubicacion_id"] is None
+        and entrada["ubicacion_id"] is not None
+    ):
+        # D-15 de 2.2 (ADR-023, Pitfall 5): los eventos del conector anteriores a 0014 se guardaron sin
+        # bodega y se presentan como la principal; reenviarlos con la principal es el mismo evento.
+        guardado["ubicacion_id"] = s.execute(
+            text("select id from app.bodegas where principal")
+        ).scalar_one_or_none()
     distintas = [k for k in guardado if _huella({k: guardado[k]}) != _huella({k: entrada[k]})]
     if d is not None:
         # El envío que identifica envio_nuevo (cuenta + primera referencia) debe ser el del evento guardado.

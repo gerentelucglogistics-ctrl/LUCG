@@ -526,6 +526,22 @@ def test_idempotencia_distinto_contenido_es_id_reutilizado(
     assert _proyeccion(_envio(sesion_lucg, r.envio_id)) == antes
 
 
+def test_idempot_bodega_principal_solo_equivale_a_nula_en_el_conector(
+    sesion_lucg: Session, actores: Actores
+) -> None:
+    """D-15 de 2.2: la equivalencia «sin bodega = principal» es solo para eventos legados del conector
+    (tests/envios/test_custodia.py); un evento de usuario guardado sin bodega reenviado con ella no es el
+    mismo evento."""
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    _, r = _llegada(sesion_lucg, cuenta, guia)
+    ev = de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=r.envio_id)
+    registrar_evento(sesion_lucg, ev)
+    with pytest.raises(EventoIdReutilizado) as e:
+        registrar_evento(sesion_lucg, ev.model_copy(update={"ubicacion_id": UBICACION}))
+    assert e.value.diferencias == ["ubicacion_id"]
+    assert registrar_evento(sesion_lucg, ev).duplicado is True
+
+
 def test_idempotencia_antes_de_validar(sesion_lucg: Session) -> None:
     cuenta, guia = crear_cuenta(sesion_lucg), _guia()
     ev, r = _llegada(sesion_lucg, cuenta, guia)
