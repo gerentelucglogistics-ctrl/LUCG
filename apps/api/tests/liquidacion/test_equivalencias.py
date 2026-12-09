@@ -30,7 +30,7 @@ from app.modules.liquidacion.errores import (
     RepartidorNoEncontrado,
 )
 from app.modules.liquidacion.esquemas import ConfirmarEquivalenciaIn, NoLiquidableIn, ReasignarEquivalenciaIn
-from tests.fabricas import CONTEXTO_COORDINADOR, fijar_contexto
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor, fijar_contexto
 from tests.liquidacion.conftest import (
     T1,
     T2,
@@ -359,14 +359,16 @@ def test_reasignar_periodo_cerrado_va_al_primero_abierto(
     assert _neto(sesion_lucg, cuenta, d) == (15, 15 * T2)
 
 
-def test_reasignar_con_contexto_de_sistema_no_puede(
-    sesion_lucg: Session, cuenta: uuid.UUID, actor: uuid.UUID
-) -> None:
+def test_reasignar_con_contexto_de_sistema_no_puede(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+    """D-06 de 2.2: el contexto de sistema no presta permisos; un actor sin envios.corregir no reasigna."""
     _, d, eq = _con_cargos_de_da1(sesion_lucg, cuenta)
     foto = foto_liquidacion(sesion_lucg, cuenta)
+    sin_permiso = crear_actor(sesion_lucg, "bodega")
     sistema(sesion_lucg)
     with pytest.raises(CorreccionSinPermiso):
-        reasignar(sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=actor)
+        reasignar(
+            sesion_lucg, eq, ReasignarEquivalenciaIn(repartidor_id=d, motivo=MOTIVO), actor_id=sin_permiso
+        )
     assert foto_liquidacion(sesion_lucg, cuenta) == foto
 
 

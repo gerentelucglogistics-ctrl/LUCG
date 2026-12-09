@@ -8,15 +8,20 @@ Orden (RESEARCH, Patrón 4):
 1. Sin `envio_id` ni `envio_nuevo` → PayloadInvalido; `bulto_id` con `envio_nuevo` → PayloadInvalido (el
    primer evento crea todos los bultos). Los eventos por bulto se admiten (D-01 de 2.2; D-06 de 1.1
    enmendada por ADR-023).
-   CORRECCION (D-09, D-10): exige `actor_id` (CorreccionInvalida; la auditoría necesita quién) y rol interno
-   coordinador o superadministrador (CorreccionSinPermiso, 403) ANTES de la idempotencia: sin rol, reenviar
-   la corrección de otro es 403 y no duplicado. `corrige_evento_id` ya llega normalizado por `EventoNuevo`.
+   Permiso del actor (D-06 de 2.2, ADR-023) ANTES de la idempotencia: todo evento de actor USUARIO exige
+   `actor_id` (CORRECCION → CorreccionInvalida; el resto → PayloadInvalido); el actor se lee con
+   `app.usuario_sesion` (no del contexto): debe existir, estar ACTIVO, ser el usuario de la sesión si la
+   sesión trae uno y tener entre los permisos de sus roles el `PERMISO_EVENTO` del tipo; si no,
+   EventoSinPermiso (403; CorreccionSinPermiso para CORRECCION). Así reenviar el evento de otro sin permiso
+   es 403 y no duplicado. CONECTOR y SISTEMA no pasan por roles. SINIESTRO de usuario exige `valor_cobrado`
+   y `soporte` (D-09). `corrige_evento_id` ya llega normalizado por `EventoNuevo`.
 2. Idempotencia temprana (D-11): si el id ya existe, duplicado o EventoIdReutilizado ANTES de crear o validar
    nada, así un reenvío nunca crea un envío ni falla como transición inválida.
 3. En un SAVEPOINT (cualquier error lo revierte: no queda envío, bulto, referencia ni evento; D-05):
    creación serializada por `pg_advisory_xact_lock` (cuenta, tipo y valor de la primera referencia), bloqueo
    `FOR UPDATE` del envío (D-04; único candado: los bultos solo se escriben con él tomado), lectura de sus
    bultos en orden (codigo, id), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
+   un actor externo solo sobre envíos de su cuenta (EventoSinPermiso, D-08),
    `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), INSERT del evento con
    su `bulto_id` y UPDATE del envío con el estado y la custodia agregados y de cada bulto cuyo estado o
    custodia cambió (D-05), anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
@@ -65,6 +70,7 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.permisos import permisos_de
 from app.modules.envios.derivacion import (
     EVENTO_FACTURABLE_DEFECTO,
     EstadoBulto,
@@ -84,6 +90,7 @@ from app.modules.envios.errores import (
     CuentaInactiva,
     EnvioNoEncontrado,
     EventoIdReutilizado,
+    EventoSinPermiso,
     PayloadInvalido,
     ReglasContratoInvalidas,
 )
@@ -96,12 +103,14 @@ from app.modules.envios.esquemas import (
     serializar_json,
 )
 from app.modules.envios.estados import (
+    ActorTipo,
     EstadoFacturacion,
     EstadoOperativo,
     EstadoRecaudo,
     TipoCustodia,
     TipoEvento,
 )
+from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 
 
@@ -120,17 +129,14 @@ def registrar_evento(
         raise PayloadInvalido("El evento necesita envio_id o los datos del envío nuevo")
     if ev.bulto_id is not None and envio_nuevo is not None:
         raise PayloadInvalido("Un evento por bulto va sobre un envío existente, sin datos de envío nuevo")
-    if ev.tipo is TipoEvento.CORRECCION:
-        if ev.actor_id is None:
-            raise CorreccionInvalida("La corrección exige actor_id (quien la registra)")
-        _exigir_rol_correccion(s)
+    actor = _exigir_permiso(s, ev)
 
     existente = _evento_existente(s, ev.id)
     if existente is not None:
         return _duplicado(s, existente, ev, envio_nuevo)
 
     try:
-        return _registrar(s, ev, envio_nuevo)
+        return _registrar(s, ev, envio_nuevo, actor)
     except _YaRegistrado:
         pass
     except IntegrityError as e:
@@ -162,7 +168,9 @@ def _restriccion(e: IntegrityError) -> str | None:
     return getattr(diag, "constraint_name", None)
 
 
-def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None) -> EventoRegistrado:
+def _registrar(
+    s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None, actor: "_Actor | None"
+) -> EventoRegistrado:
     """Paso 3: todo en un SAVEPOINT; cualquier excepción (incluida _YaRegistrado) lo revierte (D-05)."""
     with s.begin_nested():
         envio_id, envio_creado = (
@@ -172,6 +180,8 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
         envio = _bloquear(s, envio_id)
         if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
             raise _YaRegistrado()
+        if actor is not None and actor.org_tipo == "cuenta" and actor.cuenta_id != envio.cuenta_id:
+            raise EventoSinPermiso(ev.tipo)  # D-08: un externo solo actúa sobre envíos de su cuenta
         if ev.bulto_id is not None and all(b.id != ev.bulto_id for b in envio.proyeccion.bultos):
             raise BultoNoEncontrado()  # de otro envío, de otra cuenta o inexistente (D-01, T-2.2-21)
 
@@ -213,19 +223,70 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
     )
 
 
-# --- CORRECCION (D-09, D-10) -----------------------------------------------------------------------
+# --- permiso del actor (D-06, D-08, D-09 de 2.2) ---------------------------------------------------
 
 
-def _exigir_rol_correccion(s: Session) -> None:
-    """D-10: solo usuarios internos coordinador o superadministrador (A4: «admin» = superadministrador)."""
-    permitido: bool = s.execute(
-        text(
-            "select coalesce(app.es_interno() and"
-            " (app.tiene_rol('coordinador') or app.tiene_rol('superadministrador')), false)"
+@dataclass(frozen=True)
+class _Actor:
+    """Organización del actor USUARIO ya autorizado: la cuenta acota a los externos (D-08)."""
+
+    org_tipo: str
+    cuenta_id: uuid.UUID | None
+
+
+def _exigir_permiso(s: Session, ev: EventoNuevo) -> _Actor | None:
+    """D-06: el actor USUARIO, leído de `app.usuario_sesion` (no del contexto), puede registrar el tipo.
+
+    None para CONECTOR y SISTEMA (no tienen roles). Va antes de la idempotencia (D-10 de 1.1).
+    """
+    if ev.actor_tipo is not ActorTipo.USUARIO:
+        return None
+    if ev.actor_id is None:
+        if ev.tipo is TipoEvento.CORRECCION:
+            raise CorreccionInvalida("La corrección exige actor_id (quien la registra)")
+        raise PayloadInvalido("Un evento de usuario exige actor_id (quien lo registra)")
+    fila = (
+        s.execute(
+            text("select org_tipo, cuenta_id, roles, estado from app.usuario_sesion(:u)"), {"u": ev.actor_id}
         )
-    ).scalar_one()
-    if not permitido:
-        raise CorreccionSinPermiso()
+        .mappings()
+        .one_or_none()
+    )
+    en_sesion = s.execute(text("select app.usuario_id()")).scalar_one()
+    # Los tipos solo de CONECTOR o SISTEMA (IMILE_*, CARGO_GENERADO) no tienen permiso: ningún usuario.
+    permiso = PERMISO_EVENTO.get(ev.tipo)
+    if (
+        fila is None
+        or fila["estado"] != "ACTIVO"
+        or (en_sesion is not None and en_sesion != ev.actor_id)
+        or permiso is None
+        or permiso not in permisos_de(fila["roles"] or ())
+    ):
+        raise CorreccionSinPermiso() if ev.tipo is TipoEvento.CORRECCION else EventoSinPermiso(ev.tipo)
+    if ev.tipo is TipoEvento.SINIESTRO:
+        _validar_siniestro(ev.payload)
+    cuenta = fila["cuenta_id"]
+    return _Actor(fila["org_tipo"], None if cuenta is None else uuid.UUID(str(cuenta)))
+
+
+def _validar_siniestro(payload: Mapping[str, Any]) -> None:
+    """D-09: valor cobrado (texto decimal ≥ 0) y soporte (texto no vacío). Mensajes sin valores.
+
+    Es del servicio y no de la derivación: re-derivar eventos guardados no la vuelve a exigir.
+    """
+    valor = payload.get("valor_cobrado")
+    try:
+        cobrado = Decimal(valor) if isinstance(valor, str) else None
+    except ArithmeticError:
+        cobrado = None
+    if cobrado is None or not cobrado.is_finite() or cobrado < 0:
+        raise PayloadInvalido("El siniestro exige valor_cobrado: un decimal mayor o igual a cero, en texto")
+    soporte = payload.get("soporte")
+    if not isinstance(soporte, str) or not soporte.strip():
+        raise PayloadInvalido("El siniestro exige soporte (texto no vacío)")
+
+
+# --- CORRECCION (D-09, D-10) -----------------------------------------------------------------------
 
 
 def _validar_correccion(s: Session, ev: EventoNuevo, envio_id: uuid.UUID) -> str | None:

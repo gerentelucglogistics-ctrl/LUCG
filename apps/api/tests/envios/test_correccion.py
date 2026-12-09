@@ -25,7 +25,7 @@ from tests.envios.conftest import (
     datos_envio,
     nuevo_evento,
 )
-from tests.fabricas import crear_cuenta, fijar_contexto
+from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto
 
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 MOTIVO = "Entrega registrada por error"
@@ -257,26 +257,15 @@ def test_correccion_rol_coordinador_y_superadministrador_pasan(
         fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
 
 
-@pytest.mark.parametrize(
-    ("org_tipo", "roles"),
-    [
-        ("lucg", ["repartidor"]),
-        ("lucg", ["bodega", "servicio_cliente"]),
-        ("lucg", []),
-        ("cuenta", ["admin_cuenta"]),
-        ("cuenta", ["coordinador"]),  # el rol no sirve fuera de un contexto interno
-    ],
-)
-def test_correccion_rol_sin_permiso_no_inserta(
-    sesion_lucg: Session, coordinador: uuid.UUID, org_tipo: str, roles: list[str]
-) -> None:
+@pytest.mark.parametrize("rol", ["bodega", "repartidor", "administrador", "operador", "consulta"])
+def test_correccion_rol_sin_permiso_no_inserta(sesion_lucg: Session, rol: str) -> None:
+    """D-06 de 2.2: cuenta el rol del actor (app.usuario_sesion), no el del contexto (aquí coordinador)."""
     envio_id, _ = _entregado(sesion_lucg)
     cuenta = _envio(sesion_lucg, envio_id)["cuenta_id"]
+    actor = crear_actor(sesion_lucg, rol, cuenta_id=cuenta)
     antes = _conteo(sesion_lucg, envio_id)
-    fijar_contexto(sesion_lucg, org_tipo, cuenta if org_tipo == "cuenta" else None, roles)
     with pytest.raises(CorreccionSinPermiso):
-        registrar_evento(sesion_lucg, _correccion(envio_id, coordinador))
-    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+        registrar_evento(sesion_lucg, _correccion(envio_id, actor))
     assert _conteo(sesion_lucg, envio_id) == antes
     assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "ENTREGADO"
 
@@ -284,16 +273,14 @@ def test_correccion_rol_sin_permiso_no_inserta(
 def test_correccion_reenviada_sin_rol_es_403_no_duplicado(
     sesion_lucg: Session, coordinador: uuid.UUID
 ) -> None:
-    """El rol se exige antes de la idempotencia: reenviar la corrección de otro no la da por registrada."""
+    """El permiso se exige antes de la idempotencia: reenviar la corrección a nombre de un actor sin
+    permiso no la da por registrada."""
     envio_id, _ = _entregado(sesion_lucg)
     ev = _correccion(envio_id, coordinador)
     registrar_evento(sesion_lucg, ev)
-    fijar_contexto(sesion_lucg, "lucg", None, ["repartidor"])
-    try:
-        with pytest.raises(CorreccionSinPermiso):
-            registrar_evento(sesion_lucg, ev)
-    finally:
-        fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+    otro = ev.model_copy(update={"actor_id": crear_actor(sesion_lucg, "repartidor")})
+    with pytest.raises(CorreccionSinPermiso):
+        registrar_evento(sesion_lucg, otro)
 
 
 # --- actor y evento corregido (code-review ola 5) --------------------------------------------------
