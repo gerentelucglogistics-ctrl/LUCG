@@ -1,8 +1,27 @@
-import { Building2, GitMerge, History, LayoutDashboard, Lock, Search, ShieldAlert, Stethoscope, Upload, UserCog, Users, Wallet, type LucideIcon } from "lucide-react";
+import {
+  Building2,
+  ClipboardList,
+  FileCheck,
+  GitMerge,
+  History,
+  LayoutDashboard,
+  Lock,
+  ScanLine,
+  Search,
+  ShieldAlert,
+  Stethoscope,
+  Upload,
+  UserCog,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import type { ComponentType } from "react";
 import Cuenta from "./pantallas/Cuenta";
 import Cuentas from "./pantallas/Cuentas";
 import CierreMes from "./pantallas/CierreMes";
+import { DetalleActa } from "./pantallas/Acta";
+import { ListaActas } from "./pantallas/Actas";
 import Carga from "./pantallas/Carga";
 import Equivalencias from "./pantallas/Equivalencias";
 import Diagnostico from "./pantallas/Diagnostico";
@@ -10,6 +29,9 @@ import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Liquidacion from "./pantallas/Liquidacion";
 import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
+import Recepcion from "./pantallas/Recepcion";
+import Relacion from "./pantallas/Relacion";
+import Relaciones from "./pantallas/Relaciones";
 import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
 import Tablero from "./pantallas/Tablero";
 import Usuarios from "./pantallas/Usuarios";
@@ -75,6 +97,36 @@ export const rutasConsola: RutaConsola[] = [
   },
   { path: "envios", texto: "Buscar envío", Icono: Search, seccion: "Envíos", Pantalla: BuscarEnvio, permiso: "envios.ver" },
   { path: "envios/:id", texto: "Detalle de envío", Icono: Search, seccion: "Envíos", Pantalla: DetalleEnvio, oculta: true, permiso: "envios.ver" },
+  // Recepción (fase 2.3, D-06): después de Envíos para que la bodega siga aterrizando en «Buscar envío» (Pitfall 10).
+  { path: "relaciones", texto: "Relaciones", Icono: ClipboardList, seccion: "Recepción", Pantalla: Relaciones, permiso: "relaciones.ver" },
+  {
+    path: "relaciones/:id",
+    texto: "Detalle de relación",
+    Icono: ClipboardList,
+    seccion: "Recepción",
+    Pantalla: Relacion,
+    permiso: "relaciones.ver",
+    oculta: true,
+  },
+  {
+    path: "recepcion/:id",
+    texto: "Recepción por escaneo",
+    Icono: ScanLine,
+    seccion: "Recepción",
+    Pantalla: Recepcion,
+    permiso: "envios.recibir",
+    oculta: true,
+  },
+  { path: "actas", texto: "Actas", Icono: FileCheck, seccion: "Recepción", Pantalla: ListaActas, permiso: "actas.ver" },
+  {
+    path: "actas/:id",
+    texto: "Detalle del acta",
+    Icono: FileCheck,
+    seccion: "Recepción",
+    Pantalla: DetalleActa,
+    permiso: "actas.ver",
+    oculta: true,
+  },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   {
     path: "cuentas/:id",
