@@ -111,11 +111,14 @@ def test_ambito_por_permiso() -> None:
     assert ambito_requerido("envios.siniestro") == "lucg"
 
 
-NUEVOS_2_3 = frozenset({"relaciones.ver", "relaciones.importar", "relaciones.cerrar", "actas.ver", "actas.gestionar"})
+NUEVOS_2_3 = frozenset(
+    {"relaciones.ver", "relaciones.importar", "relaciones.cerrar", "actas.ver", "actas.gestionar"}
+)
 
 
 def test_permisos_de_relaciones_y_actas() -> None:
-    """Fase 2.3 (D-07, D-11, D-12, T-2.3-10): bodega ve y recibe; cerrar e importar y gestionar actas, coordinación."""
+    """Fase 2.3 (D-07, D-11, D-12, T-2.3-10): bodega ve y recibe; importar, cerrar y gestionar actas, solo
+    superadministrador y coordinador."""
     bodega = permisos_de(["bodega"])
     assert {"relaciones.ver", "actas.ver", "envios.recibir"} <= bodega
     assert bodega.isdisjoint({"relaciones.importar", "relaciones.cerrar", "actas.gestionar"})

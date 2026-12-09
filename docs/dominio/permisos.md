@@ -53,6 +53,23 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | recaudo.cobrar | ✓ | ✓ |  | ✓ |  |  |  |
 | recaudo.legalizar | ✓ | ✓ |  |  |  |  |  |
 | recaudo.girar | ✓ | ✓ |  |  |  |  |  |
+| relaciones.ver | ✓ | ✓ | ✓ |  |  |  |  |
+| relaciones.importar | ✓ | ✓ |  |  |  |  |  |
+| relaciones.cerrar | ✓ | ✓ |  |  |  |  |  |
+| actas.ver | ✓ | ✓ | ✓ |  |  |  |  |
+| actas.gestionar | ✓ | ✓ |  |  |  |  |  |
+
+## Permisos de relaciones y actas (fase 2.3)
+
+D-07, D-11 y D-12 de la fase 2.3. Ningún rol externo recibe estos permisos (WR-03 sigue en 5.2).
+
+- `relaciones.ver`: ver relaciones de llegada, su avance de recepción y sus renglones (bodega, coordinador).
+- `relaciones.importar`: subir el archivo de relación de llegada. Los eventos `RELACION_IMPORTADA` que crea exigen
+  además `envios.crear` del actor.
+- `relaciones.cerrar`: dar por cerrada una relación que todavía tiene faltantes de recepción.
+- `actas.ver`: ver las actas de recepción (principales y complementarias) y su PDF.
+- `actas.gestionar`: registrar la objeción de la cuenta a un acta, resolverla y reenviar la notificación.
+- `envios.recibir` (existente) cubre lecturas, fotos, sobrantes y cierre de la recepción con emisión del acta.
 
 ## Permisos por evento
 

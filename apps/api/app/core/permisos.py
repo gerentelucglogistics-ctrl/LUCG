@@ -58,6 +58,13 @@ PERMISOS: dict[str, frozenset[str]] = {
     "recaudo.cobrar": frozenset({_S, _C, _R}),
     "recaudo.legalizar": frozenset({_S, _C}),
     "recaudo.girar": frozenset({_S, _C}),
+    # Fase 2.3, recepción por relación y actas (D-07, D-11, D-12). `envios.recibir` (arriba) cubre lecturas,
+    # fotos, sobrantes y emisión del acta; ningún rol externo recibe estos (WR-03 sigue en 5.2).
+    "relaciones.ver": frozenset({_S, _C, _B}),
+    "relaciones.importar": frozenset({_S, _C}),
+    "relaciones.cerrar": frozenset({_S, _C}),
+    "actas.ver": frozenset({_S, _C, _B}),
+    "actas.gestionar": frozenset({_S, _C}),
 }
 
 
