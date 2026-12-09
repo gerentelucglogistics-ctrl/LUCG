@@ -44,6 +44,8 @@ e2e/__visual__/
 # Datos IMILE y actas: los originales viven en la carpeta privada (D-22)
 *.xlsx
 !apps/api/tests/fixtures/imile/*.xlsx
+# Plantilla de relación (fase 2.3): sintéticas, generadas por tests/fixtures/relaciones/generar.py
+!apps/api/tests/fixtures/relaciones/*.xlsx
 docs/**/*.pdf
 
 # Estado de ejecución que regenera la herramienta GSD (no es fuente)

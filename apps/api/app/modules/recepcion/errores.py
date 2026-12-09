@@ -1,0 +1,131 @@
+"""Errores de dominio del módulo recepcion (fase 2.3): códigos estables para la interfaz.
+
+Son subclases de `ErrorDominio`; el manejador de `app.core.errors` las convierte en problem+json. Ningún
+mensaje incluye valores recibidos (datos personales, docs/legal/datos-personales.md). Los errores de archivo
+(`ArchivoInvalido`, `ArchivoDemasiadoGrande`, `ErrorFila`) se reutilizan del conector IMILE.
+"""
+
+from app.core.errors import ErrorDominio
+
+
+class CuentaConConector(ErrorDominio):
+    """La cuenta usa un conector (IMILE): sus envíos llegan por el conector, no por relación. 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CUENTA_CON_CONECTOR", "La cuenta usa un conector: sus envíos no se cargan por relación"
+        )
+
+
+class RelacionNoEncontrada(ErrorDominio):
+    """La relación no existe o no es visible en el contexto actual. 404."""
+
+    def __init__(self) -> None:
+        super().__init__("RELACION_NO_ENCONTRADA", "No se encontró la relación de llegada", status=404)
+
+
+class RelacionNoAbierta(ErrorDominio):
+    """La relación aún se importa o falló (IMPORTANDO, FALLIDA): no admite recepción ni actas. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("RELACION_NO_ABIERTA", "La relación de llegada no está lista para recibir")
+
+
+class RelacionCerrada(ErrorDominio):
+    """La relación ya se cerró: no admite cambios. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("RELACION_CERRADA", "La relación de llegada ya está cerrada")
+
+
+class NadaQueCerrar(ErrorDominio):
+    """Una nueva acta no tendría nada nuevo (recibidos, dañados o sobrantes fuera de acta). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("NADA_QUE_CERRAR", "No hay recepciones nuevas para incluir en un acta")
+
+
+class ActaPendiente(ErrorDominio):
+    """Hay recibidos, dañados o sobrantes fuera de acta: se emite el acta antes de cerrar la relación. 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "ACTA_PENDIENTE", "Hay recepciones sin acta: emita el acta antes de cerrar la relación"
+        )
+
+
+class IntegridadActa(ErrorDominio):
+    """El contenido congelado del acta no cuadra con su huella. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("INTEGRIDAD_ACTA", "El acta no cuadra con su huella")
+
+
+class TransicionActaInvalida(ErrorDominio):
+    """El acta no admite ese cambio de estado. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("TRANSICION_ACTA_INVALIDA", "El acta no admite ese cambio de estado")
+
+
+class ObjecionTardia(ErrorDominio):
+    """La respuesta de la cuenta llegó después del vencimiento del acta. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("OBJECION_TARDIA", "La respuesta llegó después del plazo para objetar el acta")
+
+
+class FotoObligatoria(ErrorDominio):
+    """La novedad de un bulto dañado exige foto. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("FOTO_OBLIGATORIA", "La novedad exige una foto", status=422)
+
+
+class FotoNoEncontrada(ErrorDominio):
+    """La foto no está en Storage o no la referencia ninguna novedad de la relación. 404."""
+
+    def __init__(self) -> None:
+        super().__init__("FOTO_NO_ENCONTRADA", "No se encontró la foto indicada", status=404)
+
+
+class CausaInvalida(ErrorDominio):
+    """La causa no es una activa del catálogo de causas de novedad. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("CAUSA_INVALIDA", "La causa no es una de las permitidas", status=422)
+
+
+class OrigenInvalido(ErrorDominio):
+    """El origen de la novedad no es DESTINATARIO, REMITENTE, EXTERNO, LUCG ni OTRO. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("ORIGEN_INVALIDO", "El origen de la novedad no es uno de los permitidos", status=422)
+
+
+class EnvioYaAnunciado(ErrorDominio):
+    """La referencia ya fue anunciada para la cuenta en otra relación. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("ENVIO_YA_ANUNCIADO", "El envío ya fue anunciado en otra relación de la cuenta")
+
+
+class LecturaEnActa(ErrorDominio):
+    """El bulto ya está en un renglón de un acta: su lectura no se puede deshacer. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LECTURA_EN_ACTA", "La lectura ya quedó en un acta y no se puede deshacer")
+
+
+class SinDestinatarios(ErrorDominio):
+    """La cuenta no tiene correos de notificación ni administradores con correo. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("SIN_DESTINATARIOS", "La cuenta no tiene a quién enviar la notificación")
+
+
+class NotificacionYaEnviada(ErrorDominio):
+    """La notificación ya se envió: no se reenvía. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("NOTIFICACION_YA_ENVIADA", "La notificación ya se envió")
