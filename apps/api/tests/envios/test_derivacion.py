@@ -5,30 +5,40 @@ Pruebas unitarias sin base de datos: `aplicar` es la única función de transici
 
 import itertools
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from app.core.errors import ErrorDominio
 from app.modules.envios.derivacion import (
     Aplicacion,
+    EstadoBulto,
     EventoAplicable,
     Proyeccion,
+    ProyeccionEnvio,
     aplicar,
+    aplicar_envio,
+    derivar_envio,
     derivar_estado,
     inicial,
+    inicial_envio,
     leer_correccion,
 )
 from app.modules.envios.errores import (
+    BultoNoEncontrado,
     CorreccionInvalida,
     CorreccionSinPermiso,
+    CustodioInvalido,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoPorBultoNoSoportado,
+    EventoSinPermiso,
     PayloadInvalido,
     TransicionInvalida,
 )
@@ -75,6 +85,7 @@ def ev(
     actor_id: uuid.UUID | None = None,
     ubicacion_id: uuid.UUID | None = None,
     id: uuid.UUID | None = None,
+    bulto_id: uuid.UUID | None = None,
 ) -> EventoAplicable:
     """Evento con hora_servidor creciente salvo que se indique otra."""
     return EventoAplicable(
@@ -85,6 +96,7 @@ def ev(
         actor_id=actor_id,
         ubicacion_id=ubicacion_id,
         payload=payload or {},
+        bulto_id=bulto_id,
     )
 
 
@@ -306,10 +318,18 @@ def test_siniestro_desde_no_terminal(desde: EstadoOperativo) -> None:
 # --- Custodia id (A5)
 
 
-def test_custodia_repartidor_prefiere_payload() -> None:
+def test_custodia_repartidor_rechaza_payload_distinto_del_actor() -> None:
+    """D-12: el actor es quien recibe; un custodia_id distinto no se acepta ni se ignora en silencio."""
     e = ev(T.CUSTODIA_REPARTIDOR, payload={"custodia_id": str(REPARTIDOR_2)}, actor_id=REPARTIDOR_1)
-    r = aplicar(proy(E.ASIGNADO), e)
-    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.REPARTIDOR, REPARTIDOR_2)
+    with pytest.raises(CustodioInvalido) as exc:
+        aplicar(proy(E.ASIGNADO), e)
+    assert (exc.value.codigo, exc.value.status) == ("CUSTODIO_INVALIDO", 422)
+    assert str(REPARTIDOR_2) not in exc.value.detalle and str(REPARTIDOR_1) not in exc.value.detalle
+
+
+def test_custodia_repartidor_acepta_payload_igual_al_actor() -> None:
+    e = ev(T.CUSTODIA_REPARTIDOR, payload={"custodia_id": str(REPARTIDOR_1)}, actor_id=REPARTIDOR_1)
+    assert aplicar(proy(E.ASIGNADO), e).proyeccion.custodia_id == REPARTIDOR_1
 
 
 def test_custodia_repartidor_usa_actor_sin_payload() -> None:
@@ -440,7 +460,6 @@ def test_correccion_fija_custodia_del_payload() -> None:
         {"estado_destino": "EN_RUTA"},
         {"estado_destino": "EN_RUTA", "motivo": ""},
         {"estado_destino": "EN_RUTA", "motivo": "   "},
-        {"motivo": "sin destino"},
         {"estado_destino": "VOLANDO", "motivo": "estado inventado"},
         {"estado_destino": "EN_RUTA", "motivo": "x", "custodia": {"tipo": "NAVE"}},
         {"estado_destino": "EN_RUTA", "motivo": "x", "custodia": {"tipo": "REPARTIDOR", "id": "no-uuid"}},
@@ -528,7 +547,7 @@ def test_cargo_generado_sobre_siniestrado_no_cambia() -> None:
 
 def test_transferencia_entre_repartidores() -> None:
     p = proy(E.EN_PODER_REPARTIDOR, C.REPARTIDOR, REPARTIDOR_1)
-    e = ev(T.TRANSFERENCIA, payload={"custodia_id": str(REPARTIDOR_2)}, actor_id=REPARTIDOR_1)
+    e = ev(T.TRANSFERENCIA, payload={"custodia_id": str(REPARTIDOR_2)}, actor_id=REPARTIDOR_2)
     r = aplicar(p, e)
     assert r.proyeccion.estado is E.EN_PODER_REPARTIDOR
     assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.REPARTIDOR, REPARTIDOR_2)
@@ -679,6 +698,9 @@ def test_errores_tipados() -> None:
         (CorreccionSinPermiso(), "CORRECCION_SIN_PERMISO", 403),
         (CorreccionInvalida("falta motivo"), "CORRECCION_INVALIDA", 422),
         (EventoPorBultoNoSoportado(), "EVENTO_POR_BULTO_NO_SOPORTADO", 422),
+        (EventoSinPermiso(T.CLASIFICADO), "EVENTO_SIN_PERMISO", 403),
+        (CustodioInvalido("el repartidor debe ser el actor"), "CUSTODIO_INVALIDO", 422),
+        (BultoNoEncontrado(), "BULTO_NO_ENCONTRADO", 422),
     ]
     for err, codigo, status in casos:
         assert isinstance(err, ErrorDominio)
@@ -698,3 +720,288 @@ def test_custodia_id_mal_formado_es_payload_invalido() -> None:
     p = proy(EstadoOperativo.EN_PODER_REPARTIDOR)
     with pytest.raises(PayloadInvalido):
         aplicar(p, ev(T.TRANSFERENCIA, A.USUARIO, payload={"custodia_id": "abc"}))
+
+
+# --- CORRECCION sin estado_destino (Pitfall 3, A8)
+
+
+def test_correccion_sin_destino_no_cambia() -> None:
+    p = proy(E.ENTREGADO, C.DESTINATARIO, None)
+    r = aplicar(p, ev(T.CORRECCION, payload={"motivo": "reverso de cargo"}), evento_facturable="ENTREGADO")
+    assert r == Aplicacion(p, None)
+
+
+def test_correccion_sin_destino_con_custodia_solo_mueve_custodia() -> None:
+    e = ev(T.CORRECCION, payload={"motivo": "m", "custodia": {"tipo": "BODEGA", "id": str(UBICACION)}})
+    r = aplicar(proy(E.DEVUELTO_BODEGA), e)
+    assert (r.proyeccion.estado, r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (
+        E.DEVUELTO_BODEGA,
+        C.BODEGA,
+        UBICACION,
+    )
+
+
+def test_leer_correccion_sin_destino() -> None:
+    assert leer_correccion({"motivo": "reverso"}).estado_destino is None
+
+
+@pytest.mark.parametrize("actor", [A.CONECTOR, A.SISTEMA])
+def test_correccion_sin_destino_sigue_siendo_de_usuario(actor: ActorTipo) -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.ENTREGADO), ev(T.CORRECCION, actor, payload={"motivo": "m"}))
+
+
+# --- Envío por bultos (D-01..D-05, ADR-023)
+
+B1 = uuid.UUID(int=301)
+B2 = uuid.UUID(int=302)
+B_AJENO = uuid.UUID(int=399)
+
+
+def envio(
+    *estados: EstadoOperativo | None,
+    custodia: TipoCustodia = C.BODEGA,
+    custodia_id: uuid.UUID | None = UBICACION,
+    recaudo: EstadoRecaudo = R.NO_APLICA,
+) -> ProyeccionEnvio:
+    """Envío con un bulto por estado: códigos B-1, B-2… e ids B1, B2…"""
+    bultos = tuple(
+        EstadoBulto(uuid.UUID(int=301 + i), f"B-{i + 1}", e, custodia, custodia_id)
+        for i, e in enumerate(estados)
+    )
+    return ProyeccionEnvio(bultos, recaudo, F.NO_FACTURABLE, frozenset())
+
+
+def _estados(p: ProyeccionEnvio) -> list[EstadoOperativo | None]:
+    return [b.estado for b in p.bultos]
+
+
+def test_inicial_envio_ordena_por_codigo_e_id() -> None:
+    p = inicial_envio([(B2, "B-2"), (B1, "B-1")], Decimal("1000"))
+    assert [b.id for b in p.bultos] == [B1, B2]
+    assert p.estado is None and p.estado_recaudo is R.PENDIENTE
+    assert p.como_proyeccion() == inicial(Decimal("1000"))
+
+
+def test_inicial_envio_sin_bultos_falla() -> None:
+    with pytest.raises(ValueError):
+        inicial_envio([], None)
+
+
+def test_evento_sin_bulto_aplica_a_todos() -> None:
+    r = aplicar_envio(envio(E.RECIBIDO_BODEGA, E.RECIBIDO_BODEGA), ev(T.CLASIFICADO))
+    assert _estados(r.proyeccion) == [E.DISPONIBLE_ASIGNACION, E.DISPONIBLE_ASIGNACION]
+    assert r.afectados == (B1, B2)
+    assert r.proyeccion.estado is E.DISPONIBLE_ASIGNACION
+    assert r.conflicto is None
+
+
+def test_evento_dirigido_completa_la_recepcion() -> None:
+    p = envio(E.RECIBIDO_BODEGA, E.GUIA_CREADA)
+    assert p.estado is E.CON_DIFERENCIA_RECEPCION
+    e = ev(T.RECEPCION_ESCANEO, actor_id=REPARTIDOR_1, ubicacion_id=UBICACION, bulto_id=B2)
+    r = aplicar_envio(p, e)
+    assert _estados(r.proyeccion) == [E.RECIBIDO_BODEGA, E.RECIBIDO_BODEGA]
+    assert r.afectados == (B2,)
+    assert dict(r.previos) == {B2: p.bultos[1]}
+    assert r.proyeccion.estado is E.RECIBIDO_BODEGA
+
+
+def test_evento_sin_bulto_solo_donde_es_valido() -> None:
+    """D-03: el bulto que no admite el evento queda igual; el envío queda ENTREGADO_PARCIAL (A2)."""
+    p = envio(E.EN_RUTA, E.DISPONIBLE_ASIGNACION)
+    r = aplicar_envio(p, ev(T.INTENTO_EXITOSO))
+    assert _estados(r.proyeccion) == [E.ENTREGADO, E.DISPONIBLE_ASIGNACION]
+    assert r.proyeccion.bultos[1] == p.bultos[1]
+    assert r.afectados == (B1,)
+    assert r.proyeccion.estado is E.ENTREGADO_PARCIAL
+    assert r.proyeccion.estado_facturacion is F.NO_FACTURABLE  # se factura por el agregado
+
+
+def test_ningun_bulto_admite_el_evento() -> None:
+    with pytest.raises(TransicionInvalida) as exc:
+        aplicar_envio(envio(E.ENTREGADO, E.ENTREGADO), ev(T.INTENTO_EXITOSO))
+    assert exc.value.desde is E.ENTREGADO
+
+
+def test_ninguno_admite_informa_el_estado_agregado() -> None:
+    with pytest.raises(TransicionInvalida) as exc:
+        aplicar_envio(envio(E.ENTREGADO, E.SINIESTRADO), ev(T.CLASIFICADO))
+    assert exc.value.desde is E.SINIESTRADO
+
+
+def test_evento_dirigido_invalido_se_rechaza() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar_envio(envio(E.EN_RUTA, E.DISPONIBLE_ASIGNACION), ev(T.INTENTO_EXITOSO, bulto_id=B2))
+
+
+def test_conector_sin_conflicto_si_un_bulto_lo_admite() -> None:
+    """Pitfall 2: el bulto ya entregado no marca conflicto si el otro admite la entrega."""
+    r = aplicar_envio(envio(E.ENTREGADO, E.EN_RUTA), ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert _estados(r.proyeccion) == [E.ENTREGADO, E.ENTREGADO]
+    assert MARCA_CONFLICTO not in r.proyeccion.marcas
+    assert r.conflicto is None
+    assert r.afectados == (B2,)
+
+
+def test_conector_en_conflicto_si_ningun_bulto_lo_admite() -> None:
+    p = envio(E.ENTREGADO, E.ENTREGADO)
+    r = aplicar_envio(p, ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert r.proyeccion.bultos == p.bultos
+    assert r.proyeccion.marcas == frozenset({MARCA_CONFLICTO})
+    assert r.conflicto is not None and "ENTREGADO" in r.conflicto
+    assert r.afectados == ()
+
+
+def test_siniestro_por_bulto_y_por_agregacion() -> None:
+    """D-04: el envío queda SINIESTRADO solo cuando todos sus bultos lo están."""
+    p = envio(E.EN_RUTA, E.EN_RUTA)
+    uno = aplicar_envio(p, ev(T.SINIESTRO, bulto_id=B1)).proyeccion
+    assert _estados(uno) == [E.SINIESTRADO, E.EN_RUTA]
+    assert uno.estado is E.EN_RUTA
+    dos = aplicar_envio(uno, ev(T.SINIESTRO, bulto_id=B2)).proyeccion
+    assert dos.estado is E.SINIESTRADO
+    assert (dos.custodia_tipo, dos.custodia_id) == (C.NINGUNA, None)
+
+
+def test_correccion_dirigida_solo_cambia_su_bulto() -> None:
+    p = envio(E.ENTREGADO, E.ENTREGADO)
+    e = ev(T.CORRECCION, payload={"estado_destino": "EN_RUTA", "motivo": "m"}, bulto_id=B2)
+    r = aplicar_envio(p, e)
+    assert _estados(r.proyeccion) == [E.ENTREGADO, E.EN_RUTA]
+    assert r.proyeccion.estado is E.ENTREGADO_PARCIAL
+
+
+def test_correccion_sin_destino_no_aplana_los_bultos() -> None:
+    """Pitfall 3: el reverso de cargo sin bulto_id no lleva todos los bultos al estado agregado."""
+    p = envio(E.ENTREGADO, E.EN_RUTA)
+    r = aplicar_envio(p, ev(T.CORRECCION, payload={"motivo": "reverso de cargo"}))
+    assert r.proyeccion == p
+    assert r.afectados == (B1, B2)
+    assert dict(r.previos) == {b.id: b for b in r.proyeccion.bultos}
+
+
+@pytest.mark.parametrize(("tipo", "actor"), [(T.RECAUDO_COBRADO, A.USUARIO), (T.CARGO_GENERADO, A.SISTEMA)])
+def test_eventos_del_envio_no_admiten_bulto(tipo: TipoEvento, actor: ActorTipo) -> None:
+    with pytest.raises(PayloadInvalido):
+        aplicar_envio(envio(E.ENTREGADO, E.EN_RUTA, recaudo=R.PENDIENTE), ev(tipo, actor, bulto_id=B1))
+
+
+def test_recaudo_del_envio_no_toca_bultos() -> None:
+    p = envio(E.ENTREGADO, E.EN_RUTA, recaudo=R.PENDIENTE)
+    r = aplicar_envio(p, ev(T.RECAUDO_COBRADO))
+    assert r.proyeccion == replace(p, estado_recaudo=R.COBRADO)
+    assert r.afectados == ()
+
+
+def test_cargo_del_envio_no_toca_bultos() -> None:
+    p = envio(E.SINIESTRADO, E.SINIESTRADO, custodia=C.NINGUNA, custodia_id=None)
+    assert aplicar_envio(p, ev(T.CARGO_GENERADO, A.SISTEMA)).proyeccion == p
+
+
+def test_bulto_ajeno_no_se_encuentra() -> None:
+    with pytest.raises(BultoNoEncontrado):
+        aplicar_envio(envio(E.RECIBIDO_BODEGA, E.RECIBIDO_BODEGA), ev(T.CLASIFICADO, bulto_id=B_AJENO))
+
+
+def test_bulto_en_el_primer_evento_es_invalido() -> None:
+    p = inicial_envio([(B1, "B-1"), (B2, "B-2")], None)
+    with pytest.raises(PayloadInvalido):
+        aplicar_envio(p, ev(T.ENVIO_CREADO, bulto_id=B1))
+
+
+def test_primer_evento_crea_todos_los_bultos() -> None:
+    p = inicial_envio([(B1, "B-1"), (B2, "B-2")], None)
+    r = aplicar_envio(p, ev(T.IMILE_LLEGADA, A.CONECTOR, ubicacion_id=UBICACION))
+    assert _estados(r.proyeccion) == [E.RECIBIDO_BODEGA, E.RECIBIDO_BODEGA]
+    assert r.completa_llegada is True
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.BODEGA, UBICACION)
+
+
+def test_custodia_del_envio_es_la_del_representante() -> None:
+    p = envio(E.EN_PODER_REPARTIDOR, E.ASIGNADO)
+    r = aplicar_envio(p, ev(T.CUSTODIA_REPARTIDOR, actor_id=REPARTIDOR_1, bulto_id=B2))
+    assert (r.proyeccion.bultos[1].custodia_tipo, r.proyeccion.bultos[1].custodia_id) == (
+        C.REPARTIDOR,
+        REPARTIDOR_1,
+    )
+    assert r.proyeccion.estado is E.EN_PODER_REPARTIDOR
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.BODEGA, UBICACION)  # B-1 representa
+
+
+def test_custodia_repartidor_por_envio_rechaza_otro_custodio() -> None:
+    e = ev(T.CUSTODIA_REPARTIDOR, payload={"custodia_id": str(REPARTIDOR_2)}, actor_id=REPARTIDOR_1)
+    with pytest.raises(CustodioInvalido):
+        aplicar_envio(envio(E.ASIGNADO, E.ASIGNADO), e)
+
+
+def test_facturacion_por_el_agregado() -> None:
+    r = aplicar_envio(envio(E.EN_RUTA, E.ENTREGADO), ev(T.INTENTO_EXITOSO))
+    assert r.proyeccion.estado is E.ENTREGADO
+    assert r.proyeccion.estado_facturacion is F.FACTURABLE
+
+
+def test_derivar_envio_es_el_fold_de_aplicar_envio() -> None:
+    bultos = [(B1, "B-1"), (B2, "B-2")]
+    eventos = [
+        ev(T.IMILE_LLEGADA, A.CONECTOR, ubicacion_id=UBICACION),
+        ev(T.CLASIFICADO),
+        ev(T.SINIESTRO, bulto_id=B1),
+    ]
+    p = inicial_envio(bultos, None)
+    for e in eventos:
+        p = aplicar_envio(p, e).proyeccion
+    assert derivar_envio(bultos, list(reversed(eventos)), monto_recaudo=None) == p
+    assert _estados(p) == [E.SINIESTRADO, E.DISPONIBLE_ASIGNACION]
+
+
+# --- Regresión: con un bulto, derivar_envio == derivar_estado (D-05, todo IMILE)
+
+_TIPOS_ACTORES = [(t, a) for t in TipoEvento for a in ActorTipo]
+_PAYLOADS = st.sampled_from(
+    [
+        {},
+        {"incluye_recogida": True},
+        {"fuera_cobertura": True},
+        {"estado_destino": "EN_RUTA", "motivo": "m"},
+        {"estado_destino": "ENTREGADO", "motivo": "m", "custodia": {"tipo": "DESTINATARIO"}},
+        {"motivo": "reverso de cargo"},
+    ]
+)
+_PASOS = st.lists(st.tuples(st.sampled_from(_TIPOS_ACTORES), _PAYLOADS), min_size=1, max_size=10)
+_PRIMEROS = st.sampled_from(
+    [(T.IMILE_LLEGADA, A.CONECTOR), (T.IMILE_ENTREGA, A.CONECTOR), (T.ENVIO_CREADO, A.USUARIO)]
+)
+
+
+def _resultado(f: Callable[[], Proyeccion]) -> Proyeccion | tuple[type[ErrorDominio], str]:
+    try:
+        return f()
+    except ErrorDominio as err:
+        return (type(err), err.codigo)
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    primero=_PRIMEROS,
+    pasos=_PASOS,
+    monto=st.sampled_from([None, Decimal("45000")]),
+    facturable=st.sampled_from(["ENTREGADO", "RECIBIDO_BODEGA", "EN_RUTA"]),
+)
+def test_un_bulto_deriva_igual_que_antes(
+    primero: tuple[TipoEvento, ActorTipo],
+    pasos: list[tuple[tuple[TipoEvento, ActorTipo], dict[str, Any]]],
+    monto: Decimal | None,
+    facturable: str,
+) -> None:
+    eventos = [
+        ev(t, a, payload=pl, actor_id=REPARTIDOR_1, ubicacion_id=UBICACION)
+        for (t, a), pl in [(primero, {}), *pasos]
+    ]
+    antes = _resultado(lambda: derivar_estado(eventos, monto_recaudo=monto, evento_facturable=facturable))
+    ahora = _resultado(
+        lambda: derivar_envio(
+            [(B1, "B-1")], eventos, monto_recaudo=monto, evento_facturable=facturable
+        ).como_proyeccion()
+    )
+    assert ahora == antes

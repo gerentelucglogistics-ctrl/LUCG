@@ -58,6 +58,32 @@ class CorreccionSinPermiso(ErrorDominio):
         super().__init__("CORRECCION_SIN_PERMISO", "Su rol no puede registrar correcciones", status=403)
 
 
+class EventoSinPermiso(ErrorDominio):
+    """El actor no tiene un rol con el permiso que exige el tipo de evento (D-06, ADR-023). 403.
+
+    El mensaje no lleva valores; el tipo queda en el atributo para el registro.
+    """
+
+    def __init__(self, tipo: TipoEvento) -> None:
+        super().__init__("EVENTO_SIN_PERMISO", "Su rol no puede registrar este tipo de evento", status=403)
+        self.tipo = tipo
+
+
+class CustodioInvalido(ErrorDominio):
+    """El custodio que deja el evento no es válido: el repartidor no es el actor, o no existe o no está activo
+    (D-11, D-12). 422. `detalle` explica la regla sin valores."""
+
+    def __init__(self, detalle: str) -> None:
+        super().__init__("CUSTODIO_INVALIDO", detalle, status=422)
+
+
+class BultoNoEncontrado(ErrorDominio):
+    """El `bulto_id` del evento no pertenece al envío (D-01). 422."""
+
+    def __init__(self) -> None:
+        super().__init__("BULTO_NO_ENCONTRADO", "El bulto indicado no pertenece al envío", status=422)
+
+
 class CorreccionInvalida(ErrorDominio):
     """El payload de la CORRECCION está incompleto o mal formado (D-09). 422."""
 
