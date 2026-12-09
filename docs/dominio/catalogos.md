@@ -145,6 +145,14 @@ Documentos que se llevan por repartidor (D-21, migración 0013). `vence` indica 
 | PILA | Planilla PILA | sí |
 | ARL | Afiliación a ARL | sí |
 
+### bodegas
+
+Bodegas de LUCG donde un bulto queda en custodia (D-11, migración 0014). El código es estable y el nombre editable; a lo sumo una bodega es la principal (índice único parcial). El catálogo cambia por migración (ADR-010): la API solo lo lee. Por ahora no lleva dirección y el municipio es opcional. Más bodegas se agregan cuando LUCG las tenga (idea diferida; sin traslados entre bodegas en esta fase). El código de la aplicación busca la principal por `principal`, nunca por id.
+
+| código | nombre | principal |
+|---|---|---|
+| APARTADO | Bodega principal Apartadó | sí |
+
 ## Repartidores, equivalencias y tarifas
 
 Sin nombres ni montos (D-22): los nombres reales y las tarifas viven en la carpeta privada de LUCG y se cargan en 1.4 y 1.5 desde la consola.

@@ -17,6 +17,9 @@ from sqlalchemy.orm import Session
 CONTEXTO_COORDINADOR = {"t": "lucg", "o": None, "r": ["coordinador"]}
 #: Reglas del contrato de las cuentas IMILE de prueba: plazo de 2 días con corte a fin de día.
 PLAZO_IMILE = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
+#: Id de la bodega principal APARTADO sembrada por la migración 0014 (D-11). Solo pruebas: `app/` la busca
+#: por `principal`, nunca por id.
+BODEGA_PRINCIPAL = uuid.UUID("b0de9a00-0000-4000-8000-000000000001")
 
 
 def fijar_contexto(
@@ -50,6 +53,68 @@ def crear_usuario(
         ),
         {"i": usuario, "o": org_tipo, "c": cuenta_id, "r": roles, "e": estado},
     )
+    return usuario
+
+
+def crear_bodega(
+    s: Session,
+    *,
+    codigo: str,
+    nombre: str = "Bodega de prueba",
+    activo: bool = True,
+    principal: bool = False,
+) -> uuid.UUID:
+    """Fila de app.bodegas (catálogo de 0014). Corre como `postgres`: `lucg_api` solo lee. No confirma."""
+    fila = s.execute(
+        text(
+            "insert into app.bodegas (codigo, nombre, activo, principal) values (:c, :n, :a, :p) returning id"
+        ),
+        {"c": codigo, "n": nombre, "a": activo, "p": principal},
+    ).scalar_one()
+    return uuid.UUID(str(fila))
+
+
+def crear_repartidor(
+    s: Session,
+    usuario_id: uuid.UUID,
+    *,
+    activo: bool = True,
+    nombre: str = "Repartidor de prueba",
+) -> uuid.UUID:
+    """Ficha de app.repartidores enlazada al usuario (una por usuario, índice de 0013). No confirma."""
+    fila = s.execute(
+        text(
+            "insert into app.repartidores (usuario_id, nombre, vinculacion, activo)"
+            " values (:u, :n, 'POR_ENTREGA', :a) returning id"
+        ),
+        {"u": usuario_id, "n": nombre, "a": activo},
+    ).scalar_one()
+    return uuid.UUID(str(fila))
+
+
+def crear_actor(
+    s: Session,
+    rol: str,
+    *,
+    cuenta_id: uuid.UUID | None = None,
+    estado: str = "ACTIVO",
+    ficha_activa: bool = True,
+) -> uuid.UUID:
+    """Usuario real con un rol: interno (`lucg`) o externo (`cuenta`, con `cuenta_id` obligatorio) según el
+    ámbito del rol en app.roles. Con `repartidor` crea además su ficha (`activo=ficha_activa`).
+    No confirma."""
+    ambito = s.execute(
+        text("select ambito from app.roles where codigo = :r"), {"r": rol}
+    ).scalar_one_or_none()
+    if ambito is None:
+        raise ValueError(f"rol fuera del catálogo: {rol}")
+    if ambito == "cuenta" and cuenta_id is None:
+        raise ValueError(f"el rol {rol} es de cuenta: falta cuenta_id")
+    usuario = crear_usuario(
+        s, [rol], org_tipo=ambito, cuenta_id=cuenta_id if ambito == "cuenta" else None, estado=estado
+    )
+    if rol == "repartidor":
+        crear_repartidor(s, usuario, activo=ficha_activa)
     return usuario
 
 
