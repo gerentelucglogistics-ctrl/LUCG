@@ -9,6 +9,10 @@ from collections.abc import Sequence
 
 from app.core.errors import ErrorDominio
 
+# Los errores de Storage viven en el adaptador genérico (fase 2.3); se reexportan con los mismos códigos.
+from app.core.storage import StorageNoConfigurado as StorageNoConfigurado
+from app.core.storage import StorageNoDisponible as StorageNoDisponible
+
 
 class ArchivoNoReconocido(ErrorDominio):
     """Ninguna hoja tiene la cabecera de llegada ni la de entregas. 422."""
@@ -56,28 +60,6 @@ class ImportacionNoEncontrada(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("IMPORTACION_NO_ENCONTRADA", "No se encontró la importación", status=404)
-
-
-class StorageNoConfigurado(ErrorDominio):
-    """Falta la configuración de Storage para guardar el original. 503."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            "STORAGE_NO_CONFIGURADO",
-            "El almacenamiento de archivos no está configurado",
-            status=503,
-        )
-
-
-class StorageNoDisponible(ErrorDominio):
-    """Storage no respondió al guardar o leer el original. 503."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            "STORAGE_NO_DISPONIBLE",
-            "El almacenamiento de archivos no está disponible",
-            status=503,
-        )
 
 
 class OriginalNoEncontrado(ErrorDominio):

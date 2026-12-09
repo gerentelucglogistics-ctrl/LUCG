@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     url_clave: str = Field(default="", alias="URL_CLAVE")
     storage_bucket_evidencias: str = Field(default="evidencias", alias="STORAGE_BUCKET_EVIDENCIAS")
     storage_bucket_importaciones: str = Field(default="importaciones", alias="STORAGE_BUCKET_IMPORTACIONES")
+    storage_bucket_actas: str = Field(default="actas", alias="STORAGE_BUCKET_ACTAS")
     sentry_dsn: str = Field(default="", alias="SENTRY_DSN")
     cors_origins: str = Field(default="", alias="CORS_ORIGINS")
     cors_origin_regex: str | None = Field(default=None, alias="CORS_ORIGIN_REGEX")

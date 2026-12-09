@@ -171,7 +171,8 @@ def test_errores_son_de_dominio_con_codigos_estables() -> None:
         "StorageNoDisponible": ("STORAGE_NO_DISPONIBLE", 503),
         "ObjetoNoEncontrado": ("OBJETO_NO_ENCONTRADO", 404),
     }
-    assert all(issubclass(c, ErrorDominio) for c in (storage.StorageNoConfigurado, storage.ObjetoNoEncontrado))
+    errores = (storage.StorageNoConfigurado, storage.StorageNoDisponible, storage.ObjetoNoEncontrado)
+    assert all(issubclass(c, ErrorDominio) for c in errores)
 
 
 def test_imile_reexporta_los_mismos_errores() -> None:
@@ -183,7 +184,7 @@ def test_imile_reexporta_los_mismos_errores() -> None:
 
 def test_storage_falso_por_bucket_y_ruta(storage_falso: Any) -> None:
     storage.subir("actas", "actas/c/a.pdf", b"%PDF-1", "application/pdf")
-    storage.subir("importaciones", "imile/x.xlsx", b"PK")
+    storage.subir("importaciones", "imile/x.xlsx", b"PK", "application/octet-stream")
     assert storage_falso["actas", "actas/c/a.pdf"] == b"%PDF-1"
     # Las pruebas de IMILE siguen leyendo el bucket de importaciones solo por ruta.
     assert storage_falso["imile/x.xlsx"] == b"PK"

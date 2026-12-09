@@ -10,6 +10,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
+from app.core import storage as core_storage
 from app.core.config import get_settings
 from app.core.errors import ErrorDominio
 from app.modules.conectores.imile import storage
@@ -30,7 +31,8 @@ def _con_transporte(
 ) -> None:
     monkeypatch.setenv("SUPABASE_SERVICE_KEY", CLAVE)
     get_settings.cache_clear()
-    monkeypatch.setattr(storage, "_cliente", httpx.Client(transport=httpx.MockTransport(manejador)))
+    # El cliente HTTP vive en el adaptador genérico (fase 2.3); IMILE delega en él.
+    monkeypatch.setattr(core_storage, "_cliente", httpx.Client(transport=httpx.MockTransport(manejador)))
 
 
 @pytest.fixture(autouse=True)
