@@ -317,13 +317,14 @@ def test_siniestro_desde_no_terminal(desde: EstadoOperativo) -> None:
 # --- Custodia id (A5)
 
 
-def test_custodia_repartidor_rechaza_payload_distinto_del_actor() -> None:
-    """D-12: el actor es quien recibe; un custodia_id distinto no se acepta ni se ignora en silencio."""
-    e = ev(T.CUSTODIA_REPARTIDOR, payload={"custodia_id": str(REPARTIDOR_2)}, actor_id=REPARTIDOR_1)
-    with pytest.raises(CustodioInvalido) as exc:
-        aplicar(proy(E.ASIGNADO), e)
-    assert (exc.value.codigo, exc.value.status) == ("CUSTODIO_INVALIDO", 422)
-    assert str(REPARTIDOR_2) not in exc.value.detalle and str(REPARTIDOR_1) not in exc.value.detalle
+@pytest.mark.parametrize("tipo", [T.CUSTODIA_REPARTIDOR, T.TRANSFERENCIA])
+def test_custodia_repartidor_deriva_el_payload_guardado_distinto_del_actor(tipo: TipoEvento) -> None:
+    """WR-02: la derivación es total sobre lo guardado. Un evento anterior a 2.2 con un custodia_id distinto
+    del actor deriva ese custodio, como se proyectó entonces; D-12 lo exige el servicio a los eventos nuevos
+    (tests/envios/test_custodia.py::test_custodia_para_otro_usuario)."""
+    e = ev(tipo, payload={"custodia_id": str(REPARTIDOR_2)}, actor_id=REPARTIDOR_1)
+    r = aplicar(proy(E.ASIGNADO if tipo is T.CUSTODIA_REPARTIDOR else E.EN_PODER_REPARTIDOR), e)
+    assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.REPARTIDOR, REPARTIDOR_2)
 
 
 def test_custodia_repartidor_acepta_payload_igual_al_actor() -> None:
@@ -927,10 +928,11 @@ def test_custodia_del_envio_es_la_del_representante() -> None:
     assert (r.proyeccion.custodia_tipo, r.proyeccion.custodia_id) == (C.BODEGA, UBICACION)  # B-1 representa
 
 
-def test_custodia_repartidor_por_envio_rechaza_otro_custodio() -> None:
+def test_custodia_repartidor_por_envio_deriva_el_custodio_guardado() -> None:
+    """WR-02: por envío también es total; D-12 lo exige el servicio (test_custodia.py)."""
     e = ev(T.CUSTODIA_REPARTIDOR, payload={"custodia_id": str(REPARTIDOR_2)}, actor_id=REPARTIDOR_1)
-    with pytest.raises(CustodioInvalido):
-        aplicar_envio(envio(E.ASIGNADO, E.ASIGNADO), e)
+    r = aplicar_envio(envio(E.ASIGNADO, E.ASIGNADO), e)
+    assert {(b.custodia_tipo, b.custodia_id) for b in r.proyeccion.bultos} == {(C.REPARTIDOR, REPARTIDOR_2)}
 
 
 def test_facturacion_por_el_agregado() -> None:

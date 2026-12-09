@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.db import CONTEXTO_SISTEMA
 from app.core.errors import ErrorDominio
 from app.core.permisos import EXTERNOS, INTERNOS, PERMISOS, permisos_de
 from app.modules.envios.errores import (
@@ -44,7 +45,7 @@ from tests.envios.conftest import (
     de_usuario,
     nuevo_evento,
 )
-from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto
+from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto, poner_estado_cuenta
 
 RAIZ = Path(__file__).resolve().parents[4]
 DOC = RAIZ / "docs" / "dominio" / "permisos.md"
@@ -418,6 +419,60 @@ def test_externo_no_actua_sobre_otra_cuenta(sesion_lucg: Session, actores: Actor
     assert (_foto(s, ajena), _foto(s, propia)) == antes
     r = registrar_evento(s, nuevo_evento(_T.ENVIO_CREADO, _U, actor_id=actor), envio_nuevo=_nuevo(propia))
     assert r.envio_creado and r.estado_operativo is EstadoOperativo.GUIA_CREADA
+
+
+def test_externo_no_ve_el_estado_de_otra_cuenta(sesion_lucg: Session) -> None:
+    """IN-05: crear sobre otra cuenta es 403 antes de mirarla; no revela que está INACTIVA (409)."""
+    s = sesion_lucg
+    propia, ajena = crear_cuenta(s), crear_cuenta(s)
+    poner_estado_cuenta(s, ajena, "INACTIVA")
+    actor = crear_actor(s, "operador", cuenta_id=propia)
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(s, nuevo_evento(_T.ENVIO_CREADO, _U, actor_id=actor), envio_nuevo=_nuevo(ajena))
+
+
+@pytest.mark.parametrize("contexto", ["interno", "sistema"])
+@pytest.mark.parametrize("rol", ["administrador", "operador"])
+def test_externo_de_cuenta_inactiva_no_anula(
+    sesion_lucg: Session, actores: Actores, rol: str, contexto: str
+) -> None:
+    """WR-04: el actor externo de una cuenta INACTIVA no registra nada (ni ANULADO sobre un envío de su
+    cuenta), tampoco con el contexto de sistema del worker o del CLI (sin usuario de sesión)."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio_id = _preparar(s, actores, cuenta, ())
+    actor = crear_actor(s, rol, cuenta_id=cuenta)
+    poner_estado_cuenta(s, cuenta, "INACTIVA")
+    if contexto == "sistema":
+        fijar_contexto(s, *CONTEXTO_SISTEMA)
+    antes = _foto(s, cuenta)
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(s, nuevo_evento(_T.ANULADO, _U, actor_id=actor, envio_id=envio_id))
+    assert _foto(s, cuenta) == antes
+    poner_estado_cuenta(s, cuenta, "ACTIVA")
+    r = registrar_evento(s, nuevo_evento(_T.ANULADO, _U, actor_id=actor, envio_id=envio_id))
+    assert r.estado_operativo is EstadoOperativo.ANULADO
+
+
+@pytest.mark.parametrize("rol", ["administrador", "operador"])
+def test_externo_con_contexto_de_cuenta_es_403_sin_rastro(
+    sesion_lucg: Session, actores: Actores, rol: str
+) -> None:
+    """WR-03: con la sesión de cuenta del propio actor (como la usará 5.2), la RLS no deja escribir eventos
+    ni envíos ni bloquear el envío. Hasta 5.2 el servicio responde 403 antes de tocar nada, no 404 ni el
+    500 de la RLS; D-08 sigue valiendo con contexto interno (pruebas de arriba)."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio_id = _preparar(s, actores, cuenta, ())
+    actor = crear_actor(s, rol, cuenta_id=cuenta)
+    antes = _foto(s, cuenta)
+    fijar_contexto(s, "cuenta", cuenta, [rol], actor)
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(s, nuevo_evento(_T.ANULADO, _U, actor_id=actor, envio_id=envio_id))
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(s, nuevo_evento(_T.ENVIO_CREADO, _U, actor_id=actor), envio_nuevo=_nuevo(cuenta))
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    assert _foto(s, cuenta) == antes
 
 
 # --- D-09: siniestro ---------------------------------------------------------------------------------

@@ -95,9 +95,9 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R03 | 2.1 | Complete (fase 2.1 (verificacion.md): roles internos y externos por permisos desde app.usuarios, ADR-020; RLS completa probada en CI y en dev) |
 | R10 | 1.1 | Complete (1.5: la consola busca cualquier envío por su referencia y muestra su detalle) |
 | R11 | 1.1 | Complete (1.5: línea de eventos del envío en hora de Bogotá en la consola) |
-| R12 | 1.1 | Complete |
-| R13 | 1.1 | Complete |
-| R14 | 1.1 | Complete (1.5: auditoría MES_IMILE_CERRADO, reasignación con motivo y provisión de usuarios por workflow, ADR-019) |
+| R12 | 1.1 | Complete (endurecido en 2.2 (verificacion.md): estado por bulto con envío agregado y exhaustiva de toda transición en dos niveles, ADR-023; ver .planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md) |
+| R13 | 1.1 | Complete (endurecido en 2.2 (verificacion.md): custodio verificado contra el catálogo de bodegas y los repartidores, el actor es quien recibe y cadena de custodia por API y consola) |
+| R14 | 1.1 | Complete (1.5: auditoría MES_IMILE_CERRADO, reasignación con motivo y provisión de usuarios por workflow, ADR-019; endurecido en 2.2 (verificacion.md): CORRECCION y SINIESTRO por bulto con permiso por tipo de evento) |
 | R20 | 1.2 | Complete (1.5: carga del archivo de llegada desde la consola) |
 | R21 | 1.2 | Complete (1.5: carga del archivo de entregas desde la consola) |
 | R22 | 1.2 | Complete (1.5: re-subida idempotente por la consola, historial de importaciones y reporte por fila) |
@@ -107,15 +107,15 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R26 | 1.4, 1.5 | Complete (1.5, ver .planning/phases/01.5-consola/verificacion.md) |
 | R27 | Sin asignar en ROADMAP | Pending |
 | R30 | 2.3, 2.4 | Pending |
-| R31 | 2.3 | Pending |
+| R31 | 2.3 | Pending (preparado en 2.2: eventos por bulto y responsable del FALTANTE para la recepción bulto a bulto) |
 | R32 | 2.5 | Pending |
 | R33 | H2 (fase por definir) | Pending (no es de 2.1: ninguna fase de H2 lo nombra en ROADMAP; se decide en discuss de 2.3) |
 | R34 | Phase 3.1 (H3) | Pending |
 | R40 | H3 (fase por definir) | Pending |
 | R41 | H3 (fase por definir) | Pending |
-| R42 | H3 (fase por definir) | Pending |
+| R42 | H3 (fase por definir) | Pending (preparado en 2.2: estado por bulto y ENTREGADO_PARCIAL agregado) |
 | R43 | H3 (fase por definir) | Pending |
-| R44 | H3 (fase por definir) | Pending |
+| R44 | H3 (fase por definir) | Pending (preparado en 2.2: FALTANTE por bulto con responsable y faltante que aparece → DEVUELTO_BODEGA) |
 | R45 | H3 (fase por definir) | Pending |
 | R50 | H4 (fase por definir) | Pending |
 | R51 | H4 (fase por definir) | Pending |
@@ -152,4 +152,4 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 
 ---
 *Trazabilidad agregada: 2026-11-26, al adoptar GSD.*
-*Actualizada: 2026-12-08, cierre de la fase 2.1 (R01–R03 Complete; R30–R32 asignados a 2.3–2.5; R33 sin fase).*
+*Actualizada: 2026-12-09, cierre de la fase 2.2 (R12–R14 endurecidos; R31, R42 y R44 preparados; ninguno de R30–R33 se cierra). Antes: 2026-12-08, cierre de la fase 2.1 (R01–R03 Complete; R30–R32 asignados a 2.3–2.5; R33 sin fase).*

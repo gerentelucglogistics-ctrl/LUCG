@@ -23,6 +23,13 @@ from tests.fabricas import BODEGA_PRINCIPAL, crear_actor
 Actores = tuple[uuid.UUID, uuid.UUID]
 
 
+@pytest.fixture(autouse=True)
+def _ambiente_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La guardia exige APP_ENV explícito en el entorno (WR-01): estas pruebas corren como `test`."""
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setattr(get_settings(), "app_env", "test")
+
+
 @pytest.fixture
 def actores_confirmados(engine_admin: Engine) -> Iterator[Actores]:
     """(superadministrador, repartidor con ficha activa), confirmados.
@@ -242,9 +249,45 @@ def test_ambiente_no_permitido_sale_3_sin_conexion(
     ambiente: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _sin_conexion(monkeypatch)
+    monkeypatch.setenv("APP_ENV", ambiente)
     monkeypatch.setattr(get_settings(), "app_env", ambiente)
     assert main(["comparar"]) == 3
     assert "regla 9" in capsys.readouterr().err
+
+
+def test_sin_app_env_explicito_sale_3_sin_conexion(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """WR-01: sin APP_ENV en el entorno no corre, aunque la configuración diga `local` por defecto."""
+    _sin_conexion(monkeypatch)
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setattr(get_settings(), "app_env", "local")
+    assert main(["comparar"]) == 3
+    assert "regla 9" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("explicito", ["", "  ", "prod"])
+def test_app_env_vacio_o_distinto_de_la_configuracion(
+    explicito: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """APP_ENV vacío, o distinto del que lee la configuración (p. ej. un `.env` de dev con APP_ENV=prod en
+    el entorno), se niega."""
+    monkeypatch.setenv("APP_ENV", explicito)
+    monkeypatch.setattr(get_settings(), "app_env", "dev")
+    assert not cli_custodia.ambiente_permitido(["comparar"])
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:p@db.prod.example.com:5432/postgres",
+        "postgresql://u:p@127.0.0.1:5432/lucg_PROD",
+        "no es una url",
+    ],
+)
+def test_database_url_de_prod_o_ilegible_se_niega(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "database_url", url)
+    assert not cli_custodia.ambiente_permitido(["comparar"])
 
 
 @pytest.mark.parametrize(
@@ -264,6 +307,7 @@ def test_argumento_con_prod_sale_3(
 
 @pytest.mark.parametrize("ambiente", ["local", "test", "dev", "DEV"])
 def test_ambientes_permitidos(ambiente: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", ambiente)
     monkeypatch.setattr(get_settings(), "app_env", ambiente)
     assert cli_custodia.ambiente_permitido(["comparar"])
 

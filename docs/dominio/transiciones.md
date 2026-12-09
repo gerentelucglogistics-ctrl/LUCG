@@ -168,7 +168,11 @@ Resultados que conviene confirmar:
 
 - ENTREGADO + DEVUELTO_REMITENTE → ENTREGADO por el orden (18 antes de 20): el envío factura como entregado aunque un
   bulto volvió al remitente «por confirmar: liquidación».
-- ENTREGADO + SINIESTRADO → SINIESTRADO (17 antes de 18): el envío genera el cargo PERDIDO.
+- ENTREGADO + SINIESTRADO → SINIESTRADO (17 antes de 18): el envío genera el cargo PERDIDO completo y nunca pasa a
+  FACTURABLE (el bulto entregado primero solo dejó ENTREGADO_PARCIAL), así que LUCG no cobra la entrega y paga la
+  pérdida entera de un envío en parte entregado «por confirmar: liquidación». La alternativa (ENTREGADO_PARCIAL para
+  esa mezcla, y PERDIDO y facturación prorrateados por bulto en H4/H6) la decide LUCG; el código no cambia hasta
+  entonces.
 - ENTREGADO + FALTANTE → ENTREGADO_PARCIAL (A2): el faltante no se ve en el estado del envío, sí en el bulto y en la
   cadena de custodia.
 - INTENTO_PARCIAL sin `bulto_id` lleva todos los bultos que lo admiten a ENTREGADO_PARCIAL, que como estado de un bulto

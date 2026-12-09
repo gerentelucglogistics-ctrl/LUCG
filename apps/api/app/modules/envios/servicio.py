@@ -2,7 +2,8 @@
 
 Contrato de transacción: todo ocurre dentro de la transacción de la sesión recibida; no hace commit propio.
 La sesión trae el contexto RLS (`app.set_contexto`); sin contexto interno el envío no es visible para
-`FOR UPDATE` y el resultado es EnvioNoEncontrado (404).
+`FOR UPDATE` y el resultado es EnvioNoEncontrado (404); un evento de actor USUARIO con contexto no interno
+(p. ej. de cuenta) es EventoSinPermiso (403) antes de tocar nada (WR-03: la RLS no lo dejaría escribir).
 
 Orden (RESEARCH, Patrón 4):
 1. Sin `envio_id` ni `envio_nuevo` → PayloadInvalido; `bulto_id` con `envio_nuevo` → PayloadInvalido (el
@@ -10,18 +11,20 @@ Orden (RESEARCH, Patrón 4):
    enmendada por ADR-023).
    Permiso del actor (D-06 de 2.2, ADR-023) ANTES de la idempotencia: todo evento de actor USUARIO exige
    `actor_id` (CORRECCION → CorreccionInvalida; el resto → PayloadInvalido); el actor se lee con
-   `app.usuario_sesion` (no del contexto): debe existir, estar ACTIVO, ser el usuario de la sesión si la
-   sesión trae uno y tener entre los permisos de sus roles el `PERMISO_EVENTO` del tipo; si no,
-   EventoSinPermiso (403; CorreccionSinPermiso para CORRECCION). Así reenviar el evento de otro sin permiso
-   es 403 y no duplicado. CONECTOR y SISTEMA no pasan por roles. SINIESTRO de usuario exige `valor_cobrado`
-   y `soporte` (D-09). `corrige_evento_id` ya llega normalizado por `EventoNuevo`.
+   `app.usuario_sesion` (no del contexto): debe existir, estar ACTIVO, si no es de LUCG (externo, D-08)
+   tener su cuenta ACTIVA, ser el usuario de la sesión si la sesión trae uno y tener entre los permisos de
+   sus roles el `PERMISO_EVENTO` del tipo; si no, EventoSinPermiso (403; CorreccionSinPermiso para
+   CORRECCION). Así reenviar el evento de otro sin permiso es 403 y no duplicado. CONECTOR y SISTEMA no
+   pasan por roles. SINIESTRO de usuario exige `valor_cobrado` y `soporte` (D-09). `corrige_evento_id` ya
+   llega normalizado por `EventoNuevo`.
 2. Idempotencia temprana (D-11): si el id ya existe, duplicado o EventoIdReutilizado ANTES de crear o validar
    nada, así un reenvío nunca crea un envío ni falla como transición inválida.
 3. En un SAVEPOINT (cualquier error lo revierte: no queda envío, bulto, referencia ni evento; D-05):
    creación serializada por `pg_advisory_xact_lock` (cuenta, tipo y valor de la primera referencia), bloqueo
    `FOR UPDATE` del envío (D-04; único candado: los bultos solo se escriben con él tomado), lectura de sus
    bultos en orden (codigo, id), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
-   un actor externo solo sobre envíos de su cuenta (EventoSinPermiso, D-08),
+   un actor externo (todo `org_tipo` distinto de `lucg`) solo sobre envíos de su cuenta (EventoSinPermiso,
+   D-08),
    `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), verificación de cada
    custodio que el evento fija (bodega activa del catálogo o repartidor ACTIVO con ficha activa, aunque el
    custodio no cambie; CustodioInvalido, D-11, D-12), responsables del FALTANTE en `_servidor` (D-13),
@@ -181,6 +184,8 @@ def _registrar(
 ) -> EventoRegistrado:
     """Paso 3: todo en un SAVEPOINT; cualquier excepción (incluida _YaRegistrado) lo revierte (D-05)."""
     with s.begin_nested():
+        if envio_nuevo is not None and _ajena(actor, envio_nuevo.cuenta_id):
+            raise EventoSinPermiso(ev.tipo)  # D-08 antes de crear: no revela el estado de otra cuenta (IN-05)
         envio_id, envio_creado = (
             _resolver_o_crear(s, ev, envio_nuevo) if envio_nuevo is not None else (ev.envio_id, False)
         )
@@ -188,8 +193,8 @@ def _registrar(
         envio = _bloquear(s, envio_id)
         if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
             raise _YaRegistrado()
-        if actor is not None and actor.org_tipo == "cuenta" and actor.cuenta_id != envio.cuenta_id:
-            raise EventoSinPermiso(ev.tipo)  # D-08: un externo solo actúa sobre envíos de su cuenta
+        if _ajena(actor, envio.cuenta_id):
+            raise EventoSinPermiso(ev.tipo)  # D-08: un externo (todo lo que no es lucg) solo en su cuenta
         if ev.bulto_id is not None and all(b.id != ev.bulto_id for b in envio.proyeccion.bultos):
             raise BultoNoEncontrado()  # de otro envío, de otra cuenta o inexistente (D-01, T-2.2-21)
 
@@ -248,6 +253,11 @@ class _Actor:
     cuenta_id: uuid.UUID | None
 
 
+def _ajena(actor: _Actor | None, cuenta_id: uuid.UUID) -> bool:
+    """D-08: el actor es externo (todo `org_tipo` distinto de `lucg`) y la cuenta no es la suya."""
+    return actor is not None and actor.org_tipo != "lucg" and actor.cuenta_id != cuenta_id
+
+
 def _exigir_permiso(s: Session, ev: EventoNuevo) -> _Actor | None:
     """D-06: el actor USUARIO, leído de `app.usuario_sesion` (no del contexto), puede registrar el tipo.
 
@@ -261,17 +271,25 @@ def _exigir_permiso(s: Session, ev: EventoNuevo) -> _Actor | None:
         raise PayloadInvalido("Un evento de usuario exige actor_id (quien lo registra)")
     fila = (
         s.execute(
-            text("select org_tipo, cuenta_id, roles, estado from app.usuario_sesion(:u)"), {"u": ev.actor_id}
+            text("select org_tipo, cuenta_id, roles, estado, estado_cuenta from app.usuario_sesion(:u)"),
+            {"u": ev.actor_id},
         )
         .mappings()
         .one_or_none()
     )
-    en_sesion = s.execute(text("select app.usuario_id()")).scalar_one()
+    en_sesion, interno = s.execute(text("select app.usuario_id(), coalesce(app.es_interno(), false)")).one()
     # Los tipos solo de CONECTOR o SISTEMA (IMILE_*, CARGO_GENERADO) no tienen permiso: ningún usuario.
     permiso = PERMISO_EVENTO.get(ev.tipo)
     if (
-        fila is None
+        # WR-03: con un contexto de cuenta la RLS no deja escribir eventos ni envíos (solo `interno_inserta`)
+        # y el envío no se bloquea; antes que un 404 o un 500 de la base, 403. D-08 para externos necesita,
+        # hasta la fase 5.2, un endpoint que registre con contexto interno (riesgos-abiertos.md).
+        not interno
+        or fila is None
         or fila["estado"] != "ACTIVO"
+        # D-08, cerrado por defecto (WR-04): todo actor que no es de LUCG es externo y su cuenta debe estar
+        # ACTIVA, aunque el contexto sea de sistema (worker, CLI).
+        or (fila["org_tipo"] != "lucg" and fila["estado_cuenta"] != "ACTIVA")
         or (en_sesion is not None and en_sesion != ev.actor_id)
         or permiso is None
         or permiso not in permisos_de(fila["roles"] or ())
@@ -322,9 +340,11 @@ def _fija_custodia(ev: EventoNuevo, previo: EstadoBulto, nuevo: EstadoBulto) -> 
 def _verificar_custodios(s: Session, ev: EventoNuevo, aplicacion: AplicacionEnvio) -> None:
     """D-11: con el envío bloqueado y antes de insertar, cada custodio fijado por el evento es válido.
 
-    BODEGA → una bodega activa de `app.bodegas`; REPARTIDOR → usuario ACTIVO con ficha activa en
-    `app.repartidores` (D-12: es el actor, lo garantiza la derivación). Una consulta por tipo aunque haya
-    varios bultos. Si no → CustodioInvalido (422), con mensaje sin ids; el SAVEPOINT revierte todo.
+    BODEGA → una bodega activa de `app.bodegas`; REPARTIDOR → el actor (D-12: un `custodia_id` del payload
+    distinto del actor no se acepta; la CORRECCION queda fuera, el coordinador fija la custodia que corrige)
+    y usuario ACTIVO con ficha activa en `app.repartidores`. D-12 vive aquí y no en la derivación, para que
+    re-derivar eventos guardados antes de 2.2 no la vuelva a exigir (WR-02). Una consulta por tipo aunque
+    haya varios bultos. Si no → CustodioInvalido (422), con mensaje sin ids; el SAVEPOINT revierte todo.
     """
     nuevos = {b.id: b for b in aplicacion.proyeccion.bultos}
     fijados = [
@@ -332,6 +352,8 @@ def _verificar_custodios(s: Session, ev: EventoNuevo, aplicacion: AplicacionEnvi
     ]
     bodegas = {b.custodia_id for b in fijados if b.custodia_tipo is TipoCustodia.BODEGA}
     repartidores = {b.custodia_id for b in fijados if b.custodia_tipo is TipoCustodia.REPARTIDOR}
+    if ev.tipo is not TipoEvento.CORRECCION and repartidores - {ev.actor_id}:
+        raise CustodioInvalido("El repartidor que queda con el envío debe ser quien registra el evento")
     if bodegas and not _todos_existen(s, _BODEGAS_ACTIVAS, bodegas):
         raise CustodioInvalido("La bodega donde queda el envío debe ser una bodega activa del catálogo")
     if repartidores and not _todos_existen(s, _REPARTIDORES_ACTIVOS, repartidores):
