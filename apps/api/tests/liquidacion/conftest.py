@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile.normalizacion import normalizar_texto
 from tests.conectores.imile.conftest import importar_todas
-from tests.fabricas import crear_cuenta_imile, sesion_en
+from tests.fabricas import crear_actor, crear_cuenta_imile, sesion_en
 
 T1 = Decimal("1000.00")
 T2 = Decimal("1200.00")
@@ -133,3 +133,10 @@ def datos_liquidacion(
 def sesion_lucg(sesion_compartida: Session) -> Session:
     """Cada prueba corre en un SAVEPOINT de la transacción del módulo."""
     return sesion_compartida
+
+
+@pytest.fixture
+def actor(sesion_lucg: Session) -> uuid.UUID:
+    """Coordinador real (usuario ACTIVO de app.usuarios): tiene `envios.corregir`, el permiso de la CORRECCION
+    que registran los reversos de cargo (reasignar, no liquidable, corregir tarifa, revertir y regenerar)."""
+    return crear_actor(sesion_lucg, "coordinador")
