@@ -16,6 +16,15 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
 
+from tests.fabricas import (
+    BODEGA_PRINCIPAL,
+    crear_actor,
+    crear_bodega,
+    crear_cuenta,
+    crear_repartidor,
+    sesion_en,
+)
+
 MIGRACION = (
     Path(__file__).resolve().parents[3] / "supabase" / "migrations" / "20261210000000_0014_bodegas.sql"
 )
@@ -145,3 +154,63 @@ def test_sin_contexto_no_se_ve(conexion: Connection) -> None:
 def test_lucg_api_no_escribe_ni_siendo_interno(conexion: Connection, sql: str) -> None:
     with _como(conexion, "lucg", None, "superadministrador"):
         _debe_fallar(conexion, sql, {}, "permission denied")
+
+
+# --- fábricas de actores (tests/fabricas.py) -----------------------------------------------------------
+
+
+def test_bodega_principal_de_las_fabricas_es_la_sembrada() -> None:
+    assert BODEGA_PRINCIPAL == PRINCIPAL
+
+
+def test_crear_bodega_inactiva(conexion: Connection) -> None:
+    with sesion_en(conexion) as s:
+        bodega = crear_bodega(s, codigo="OTRA", activo=False)
+        fila = s.execute(
+            text("select codigo, activo, principal from app.bodegas where id = :i"), {"i": bodega}
+        ).one()
+    assert tuple(fila) == ("OTRA", False, False)
+    assert bodega != PRINCIPAL
+
+
+def test_crear_repartidor_una_ficha_por_usuario(conexion: Connection) -> None:
+    with sesion_en(conexion) as s:
+        usuario = crear_actor(s, "bodega")
+        ficha = crear_repartidor(s, usuario, activo=False)
+        fila = s.execute(
+            text("select usuario_id, activo, vinculacion from app.repartidores where id = :i"), {"i": ficha}
+        ).one()
+        assert tuple(fila) == (usuario, False, "POR_ENTREGA")
+        with pytest.raises(DBAPIError, match="repartidores_usuario_unico"), s.begin_nested():
+            crear_repartidor(s, usuario)
+
+
+def test_crear_actor_por_rol(conexion: Connection) -> None:
+    with sesion_en(conexion) as s:
+        cuenta = crear_cuenta(s)
+        repartidor = crear_actor(s, "repartidor")
+        bodega = crear_actor(s, "bodega")
+        inactivo = crear_actor(s, "repartidor", ficha_activa=False)
+        admin = crear_actor(s, "administrador", cuenta_id=cuenta)
+        with pytest.raises(ValueError, match="cuenta_id"):
+            crear_actor(s, "operador")
+        with pytest.raises(ValueError, match="catálogo"):
+            crear_actor(s, "inventado")
+        ids = [repartidor, bodega, inactivo, admin]
+        usuarios = {
+            f.id: (f.org_tipo, f.cuenta_id, list(f.roles), f.estado)
+            for f in s.execute(
+                text("select id, org_tipo, cuenta_id, roles, estado from app.usuarios where id = any(:i)"),
+                {"i": ids},
+            )
+        }
+        fichas = {
+            f.usuario_id: f.activo
+            for f in s.execute(
+                text("select usuario_id, activo from app.repartidores where usuario_id = any(:i)"), {"i": ids}
+            )
+        }
+    assert usuarios[repartidor] == ("lucg", None, ["repartidor"], "ACTIVO")
+    assert usuarios[bodega] == ("lucg", None, ["bodega"], "ACTIVO")
+    assert usuarios[admin] == ("cuenta", cuenta, ["administrador"], "ACTIVO")
+    assert fichas == {repartidor: True, inactivo: False}
