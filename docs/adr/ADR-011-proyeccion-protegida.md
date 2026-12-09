@@ -35,3 +35,6 @@ historia en dev y prod. D-02 de la fase 1.1 pide que la base rechace los cambios
 (TRUNCATE sigue funcionando porque los triggers de fila no se disparan). − Un arreglo de datos en dev o prod también
 tiene que pasar por un evento `CORRECCION`. − Cada cambio de proyección hace una consulta más sobre
 `app.eventos (envio_id, hora_servidor)`, que ya tiene índice.
+
+## Aclaración (2026-12-08)
+Desde ADR-023 los bultos tienen su propia proyección; el mecanismo del trigger no cambia.

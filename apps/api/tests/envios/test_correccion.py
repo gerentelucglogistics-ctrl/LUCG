@@ -102,7 +102,7 @@ def test_correccion_custodia_fija_envio_ybultos_guardados(sesion_lucg: Session) 
         {"estado_destino": "RECIBIDO_BODEGA"},
         {"estado_destino": "RECIBIDO_BODEGA", "motivo": "   "},
         {"estado_destino": "NO_EXISTE", "motivo": MOTIVO},
-        {"motivo": MOTIVO},
+        # Sin estado_destino ya no es inválida: no cambia estado ni custodia (A8, ADR-023).
     ],
 )
 def test_correccion_payload_invalido_no_inserta(sesion_lucg: Session, payload: dict[str, Any]) -> None:
