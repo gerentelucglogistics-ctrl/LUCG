@@ -57,6 +57,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"bodegas": {
+                  Row: {
+                    "activo": boolean,"actualizado_en": string,"codigo": string,"creado_en": string,"id": string,"municipio_codigo": string | null,"nombre": string,"principal": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"actualizado_en"?: string,"codigo": string,"creado_en"?: string,"id"?: string,"municipio_codigo"?: string | null,"nombre": string,"principal"?: boolean
+                  }
+                  Update: {
+                    "activo"?: boolean,"actualizado_en"?: string,"codigo"?: string,"creado_en"?: string,"id"?: string,"municipio_codigo"?: string | null,"nombre"?: string,"principal"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "bodegas_municipio_codigo_fkey"
+      columns: ["municipio_codigo"]
+isOneToOne: false
+      referencedRelation: "municipios"
+      referencedColumns: ["codigo"]
+    }
+                  ]
                 },"bultos": {
                   Row: {
                     "codigo": string,"cuenta_id": string,"custodia_id": string | null,"custodia_tipo": Database["app"]['Enums']["tipo_custodia"],"dimensiones": Json | null,"envio_id": string,"estado": Database["app"]['Enums']["estado_operativo"],"id": string,"peso": number | null

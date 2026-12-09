@@ -47,6 +47,10 @@ EXCEPCIONES_SIN_CUENTA: dict[str, str] = {
     "vinculaciones": "catálogo global de códigos estables (regla 8): lectura para todos, escritura interna",
     "tipos_documento_repartidor": "catálogo global de códigos estables: lectura global, escritura interna",
     "textos_legales": "catálogo global de textos legales (ADR-022): lectura para todos, escritura interna",
+    "bodegas": (
+        "catálogo global de bodegas de LUCG (regla 8, ADR-010); lectura para todos,"
+        " escritura interna por migración"
+    ),
     "cuentas": "es la propia cuenta: se filtra por `id = app.org_id()`, no por `cuenta_id`",
     "parametros": "parámetros globales de la plataforma: solo el personal de LUCG",
     "repartidores": "personal de LUCG, no pertenece a ninguna cuenta aliada (ADR-012): solo interno",
@@ -66,6 +70,7 @@ LECTURA_GLOBAL_PERMITIDA: frozenset[str] = frozenset(
         "vinculaciones",
         "tipos_documento_repartidor",
         "textos_legales",
+        "bodegas",
     }
 )
 
