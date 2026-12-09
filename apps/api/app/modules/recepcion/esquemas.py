@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 from app.modules.envios.esquemas import CandidatoOut, HoraUTC
+from app.modules.recepcion.contenido import Renglon, TipoActa, TotalesActa
 
 EstadoRelacion = Literal["IMPORTANDO", "ABIERTA", "EN_RECEPCION", "CERRADA", "FALLIDA"]
 FormatoRelacion = Literal["XLSX", "CSV"]
@@ -243,3 +244,89 @@ class EstadoRecepcionOut(BaseModel):
     avance: Avance
     lecturas: list[LecturaRecienteOut]
     sobrantes: list[SobranteOut]
+
+
+# --- acta de recepción (D-10, D-11, D-12; R31) ----------------------------------------------------------
+
+EstadoActa = Literal["EMITIDA", "ACEPTADA_TACITA", "OBJETADA", "RESUELTA"]
+EstadoNotificacion = Literal["PENDIENTE", "ENVIADA", "FALLIDA"]
+MAX_TEXTO_ACTA = 1000
+TextoActa = Annotated[
+    str, BeforeValidator(_recortar), StringConstraints(min_length=1, max_length=MAX_TEXTO_ACTA)
+]
+
+
+class ActaOut(BaseModel):
+    """Un acta emitida, sin renglones. `totales` son los de la relación al cerrar; `vence_en` es null hasta
+    que la notificación sale (D-12)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    cuenta_id: uuid.UUID
+    relacion_id: uuid.UUID
+    numero: int
+    tipo: TipoActa
+    estado: EstadoActa
+    huella: str
+    cerrada_por: uuid.UUID
+    cerrada_en: HoraUTC
+    vence_en: HoraUTC | None
+    aceptada_en: HoraUTC | None
+    pdf_listo: bool
+    totales: TotalesActa
+
+
+class PaginaActasOut(BaseModel):
+    """Página de actas, la más reciente primero."""
+
+    total: int
+    posicion: int
+    limite: int
+    items: list[ActaOut]
+
+
+class NotificacionActaOut(BaseModel):
+    """La notificación más reciente del acta, sin destinatarios."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    estado: EstadoNotificacion
+    enviada_en: HoraUTC | None
+
+
+class ActaDetalleOut(ActaOut):
+    """Acta con sus renglones congelados (huella verificada al leer), objeción, resolución y notificación."""
+
+    huella_verificada: Literal[True] = True
+    renglones: list[Renglon]
+    objecion_recibida_en: HoraUTC | None
+    objecion_motivo: str | None
+    resuelta_en: HoraUTC | None
+    resolucion: str | None
+    notificacion: NotificacionActaOut | None
+
+
+class CierreRelacionIn(BaseModel):
+    """El coordinador da por cerrada la relación (D-11): los faltantes siguen por recibir."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: TextoActa
+
+
+class ObjecionIn(BaseModel):
+    """Objeción de la cuenta (respondió el correo), registrada por el coordinador (D-12)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recibida_en: AwareDatetime
+    motivo: TextoActa
+
+
+class ResolucionIn(BaseModel):
+    """Resolución de una objeción (D-12)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    resolucion: TextoActa
