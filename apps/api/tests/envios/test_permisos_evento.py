@@ -491,19 +491,30 @@ def test_no_hay_post_de_eventos() -> None:
     """D-10: en 2.2 ninguna ruta escribe eventos; 2.3-2.5 agregan endpoints con nombre de negocio.
 
     Se excluye la prueba de campo (fase 0.3, módulo desechable): su `/eventos` escribe sus propias tablas,
-    no `app.eventos`.
+    no `app.eventos`. La cadena de custodia (D-14) es solo lectura: tampoco hay escritura con «custodia».
+
+    Se recorre con `iter_route_contexts` (como test_permisos_rutas): `app.routes` solo trae el router incluido
+    y no sus rutas, así que filtrar `app.routes` no encontraba nada. Se exige ver la ruta de la prueba de
+    campo para que la prueba no quede vacía si el recorrido vuelve a cambiar.
     """
-    from fastapi.routing import APIRoute
+    from fastapi.routing import iter_route_contexts
 
     from app.main import app
 
-    escritura = {"POST", "PUT", "PATCH"}
+    escritura = {"POST", "PUT", "PATCH", "DELETE"}
     rutas = [
-        r.path
-        for r in app.routes
-        if isinstance(r, APIRoute)
-        and r.methods & escritura
-        and "evento" in r.path
-        and not r.endpoint.__module__.startswith("app.modules.prueba_campo")
+        (rc.path or "", rc.methods or set(), rc.endpoint.__module__)
+        for rc in iter_route_contexts(app.routes)
+        if getattr(rc, "endpoint", None) is not None
     ]
-    assert rutas == []
+    sospechosas = [
+        path
+        for path, metodos, modulo in rutas
+        if metodos & escritura
+        and ("evento" in path or "custodia" in path)
+        and not modulo.startswith("app.modules.prueba_campo")
+    ]
+    assert sospechosas == []
+    assert ("/api/v1/prueba-campo/eventos", {"POST"}) in [(p, m) for p, m, _ in rutas]
+    cadena = [m for p, m, _ in rutas if p == "/api/v1/envios/{envio_id}/custodia"]
+    assert cadena == [{"GET"}]

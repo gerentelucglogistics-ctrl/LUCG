@@ -288,3 +288,57 @@ class EnvioOut(ConEstadoPresentado):
     bultos: list[BultoEnvioOut]
     referencias: list[ReferenciaOut]
     eventos: list[EventoOut]
+
+
+# --- cadena de custodia (D-14, D-15 de 2.2) ---------------------------------------------------------
+
+# Texto de negocio de cada tipo de custodia; la consola lo muestra tal cual (skill lucg-ui).
+NOMBRE_CUSTODIA: Mapping[TipoCustodia, str] = {
+    TipoCustodia.ALIADO: "Aliado",
+    TipoCustodia.VEHICULO_TRONCAL: "Vehículo del viaje troncal",
+    TipoCustodia.BODEGA: "Bodega",
+    TipoCustodia.REPARTIDOR: "Repartidor",
+    TipoCustodia.DESTINATARIO: "Destinatario",
+    TipoCustodia.REMITENTE: "Remitente",
+    TipoCustodia.TRANSPORTADOR_TERCERO: "Transportador tercero",
+    TipoCustodia.NINGUNA: "Sin custodia",
+}
+
+
+class TramoCustodiaOut(BaseModel):
+    """Un tramo de la cadena: quién tuvo el envío o el bulto, desde y hasta cuándo (`hasta` null = vigente).
+
+    `supuesto`: custodia BODEGA sin id guardado (eventos anteriores a 2.2) presentada como la bodega principal
+    (D-15). En la vista de cuenta `custodio_id`, `actor_id` y el nombre del repartidor van en null.
+    """
+
+    custodia_tipo: TipoCustodia
+    custodio_id: uuid.UUID | None
+    custodio_nombre: str | None
+    supuesto: bool
+    desde: HoraUTC
+    hasta: HoraUTC | None
+    evento_id: uuid.UUID
+    evento_tipo: TipoEvento
+    actor_tipo: ActorTipo
+    actor_id: uuid.UUID | None
+    hora_dispositivo: HoraUTC | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def custodia_nombre(self) -> str:
+        return NOMBRE_CUSTODIA[self.custodia_tipo]
+
+
+class CadenaBultoOut(BaseModel):
+    bulto_id: uuid.UUID
+    codigo: str
+    tramos: list[TramoCustodiaOut]
+
+
+class CadenaCustodiaOut(BaseModel):
+    """Cadena de custodia del envío agregado y de cada bulto (o solo del pedido con `bulto_id`)."""
+
+    envio_id: uuid.UUID
+    envio: list[TramoCustodiaOut]
+    bultos: list[CadenaBultoOut]

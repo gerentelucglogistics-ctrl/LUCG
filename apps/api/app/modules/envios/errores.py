@@ -51,6 +51,20 @@ class EnvioNoEncontrado(ErrorDominio):
         super().__init__("ENVIO_NO_ENCONTRADO", f"No se encontró el envío {envio_id}", status=404)
 
 
+class CadenaNoDerivable(ErrorDominio):
+    """Los eventos guardados del envío no se pueden re-derivar para la cadena de custodia (D-14). 409.
+
+    No debería pasar (la proyección sale de la misma función); el mensaje no lleva valores.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CADENA_NO_DERIVABLE",
+            "La cadena de custodia del envío no se puede derivar de sus eventos",
+            status=409,
+        )
+
+
 class CorreccionSinPermiso(ErrorDominio):
     """El usuario no tiene un rol que pueda registrar correcciones. 403."""
 
