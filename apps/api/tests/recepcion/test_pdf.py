@@ -87,7 +87,9 @@ def _texto_pdf(datos: bytes) -> list[str]:
         {int(a, 16): chr(int(b, 16)) for a, b in re.findall(par, bloque)}
         for bloque in re.findall(rb"begincmap(.*?)endcmap", todo, re.S)
     ]
-    cadenas = [_desescapar(c) for c in re.findall(rb"\(((?:\\.|[^\\)])*)\) ?Tj", todo, re.S)]
+    # Cadenas de Tj y de los arreglos TJ (texto justificado) dentro de cada bloque BT ... ET.
+    textos = b"".join(re.findall(rb"\bBT\b(.*?)\bET\b", todo, re.S))
+    cadenas = [_desescapar(c) for c in re.findall(rb"\(((?:\\.|[^\\)])*)\)", textos, re.S)]
     codigos = [int.from_bytes(c[i : i + 2], "big") for c in cadenas for i in range(0, len(c), 2)]
     return ["".join(cmap.get(g, "�") for g in codigos) for cmap in cmaps]
 
