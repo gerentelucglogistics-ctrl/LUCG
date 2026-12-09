@@ -21,7 +21,9 @@ _engine = create_engine(
 SessionLocal = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
 
 
-# Contexto del worker y del CLI: interno, sin cuenta; registrar_evento solo pide roles para CORRECCION.
+# Contexto del worker y del CLI: interno, sin cuenta ni usuario. No da permisos de evento: los eventos de
+# actor USUARIO exigen el permiso del propio actor (app.usuario_sesion, D-06 de 2.2); con este contexto solo
+# se registran, en la práctica, eventos de CONECTOR y SISTEMA.
 CONTEXTO_SISTEMA = ("lucg", None, ["sistema"])
 
 

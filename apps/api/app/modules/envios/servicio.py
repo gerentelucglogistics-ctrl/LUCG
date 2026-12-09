@@ -8,16 +8,24 @@ Orden (RESEARCH, Patrón 4):
 1. Sin `envio_id` ni `envio_nuevo` → PayloadInvalido; `bulto_id` con `envio_nuevo` → PayloadInvalido (el
    primer evento crea todos los bultos). Los eventos por bulto se admiten (D-01 de 2.2; D-06 de 1.1
    enmendada por ADR-023).
-   CORRECCION (D-09, D-10): exige `actor_id` (CorreccionInvalida; la auditoría necesita quién) y rol interno
-   coordinador o superadministrador (CorreccionSinPermiso, 403) ANTES de la idempotencia: sin rol, reenviar
-   la corrección de otro es 403 y no duplicado. `corrige_evento_id` ya llega normalizado por `EventoNuevo`.
+   Permiso del actor (D-06 de 2.2, ADR-023) ANTES de la idempotencia: todo evento de actor USUARIO exige
+   `actor_id` (CORRECCION → CorreccionInvalida; el resto → PayloadInvalido); el actor se lee con
+   `app.usuario_sesion` (no del contexto): debe existir, estar ACTIVO, ser el usuario de la sesión si la
+   sesión trae uno y tener entre los permisos de sus roles el `PERMISO_EVENTO` del tipo; si no,
+   EventoSinPermiso (403; CorreccionSinPermiso para CORRECCION). Así reenviar el evento de otro sin permiso
+   es 403 y no duplicado. CONECTOR y SISTEMA no pasan por roles. SINIESTRO de usuario exige `valor_cobrado`
+   y `soporte` (D-09). `corrige_evento_id` ya llega normalizado por `EventoNuevo`.
 2. Idempotencia temprana (D-11): si el id ya existe, duplicado o EventoIdReutilizado ANTES de crear o validar
    nada, así un reenvío nunca crea un envío ni falla como transición inválida.
 3. En un SAVEPOINT (cualquier error lo revierte: no queda envío, bulto, referencia ni evento; D-05):
    creación serializada por `pg_advisory_xact_lock` (cuenta, tipo y valor de la primera referencia), bloqueo
    `FOR UPDATE` del envío (D-04; único candado: los bultos solo se escriben con él tomado), lectura de sus
    bultos en orden (codigo, id), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
-   `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), INSERT del evento con
+   un actor externo solo sobre envíos de su cuenta (EventoSinPermiso, D-08),
+   `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), verificación de cada
+   custodio que el evento fija (bodega activa del catálogo o repartidor ACTIVO con ficha activa, aunque el
+   custodio no cambie; CustodioInvalido, D-11, D-12), responsables del FALTANTE en `_servidor` (D-13),
+   INSERT del evento con
    su `bulto_id` y UPDATE del envío con el estado y la custodia agregados y de cada bulto cuyo estado o
    custodia cambió (D-05), anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
    CORRECCION: payload validado (`leer_correccion`), el evento corregido debe ser del mismo envío
@@ -49,7 +57,8 @@ Decisiones:
   (Pitfall 4); tampoco `hora_servidor` ni la trazabilidad `_origen` (D-12 de 1.2: gana la primera versión).
   El payload se compara clave por clave en Postgres (los números se normalizan) y, si llega `envio_nuevo`, su
   primera referencia debe ser del envío del evento guardado. Lo que difiere viaja en
-  `EventoIdReutilizado.diferencias` (D-11 de 1.2), solo nombres, nunca valores.
+  `EventoIdReutilizado.diferencias` (D-11 de 1.2), solo nombres, nunca valores. Un evento del conector
+  guardado sin `ubicacion_id` (antes de 0014) se compara como si fuera la bodega principal (D-15 de 2.2).
 - `EventoRegistrado.envio_creado` (D-06 de 1.2): True solo si este registro creó el envío.
 """
 
@@ -65,8 +74,10 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.permisos import permisos_de
 from app.modules.envios.derivacion import (
     EVENTO_FACTURABLE_DEFECTO,
+    AplicacionEnvio,
     EstadoBulto,
     EventoAplicable,
     Proyeccion,
@@ -82,8 +93,10 @@ from app.modules.envios.errores import (
     CorreccionInvalida,
     CorreccionSinPermiso,
     CuentaInactiva,
+    CustodioInvalido,
     EnvioNoEncontrado,
     EventoIdReutilizado,
+    EventoSinPermiso,
     PayloadInvalido,
     ReglasContratoInvalidas,
 )
@@ -96,12 +109,16 @@ from app.modules.envios.esquemas import (
     serializar_json,
 )
 from app.modules.envios.estados import (
+    IGUAL,
+    MATRIZ,
+    ActorTipo,
     EstadoFacturacion,
     EstadoOperativo,
     EstadoRecaudo,
     TipoCustodia,
     TipoEvento,
 )
+from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 
 
@@ -120,17 +137,14 @@ def registrar_evento(
         raise PayloadInvalido("El evento necesita envio_id o los datos del envío nuevo")
     if ev.bulto_id is not None and envio_nuevo is not None:
         raise PayloadInvalido("Un evento por bulto va sobre un envío existente, sin datos de envío nuevo")
-    if ev.tipo is TipoEvento.CORRECCION:
-        if ev.actor_id is None:
-            raise CorreccionInvalida("La corrección exige actor_id (quien la registra)")
-        _exigir_rol_correccion(s)
+    actor = _exigir_permiso(s, ev)
 
     existente = _evento_existente(s, ev.id)
     if existente is not None:
         return _duplicado(s, existente, ev, envio_nuevo)
 
     try:
-        return _registrar(s, ev, envio_nuevo)
+        return _registrar(s, ev, envio_nuevo, actor)
     except _YaRegistrado:
         pass
     except IntegrityError as e:
@@ -162,7 +176,9 @@ def _restriccion(e: IntegrityError) -> str | None:
     return getattr(diag, "constraint_name", None)
 
 
-def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None) -> EventoRegistrado:
+def _registrar(
+    s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None, actor: "_Actor | None"
+) -> EventoRegistrado:
     """Paso 3: todo en un SAVEPOINT; cualquier excepción (incluida _YaRegistrado) lo revierte (D-05)."""
     with s.begin_nested():
         envio_id, envio_creado = (
@@ -172,6 +188,8 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
         envio = _bloquear(s, envio_id)
         if _evento_existente(s, ev.id) is not None:  # con el envío bloqueado: otra transacción pudo ganarnos
             raise _YaRegistrado()
+        if actor is not None and actor.org_tipo == "cuenta" and actor.cuenta_id != envio.cuenta_id:
+            raise EventoSinPermiso(ev.tipo)  # D-08: un externo solo actúa sobre envíos de su cuenta
         if ev.bulto_id is not None and all(b.id != ev.bulto_id for b in envio.proyeccion.bultos):
             raise BultoNoEncontrado()  # de otro envío, de otra cuenta o inexistente (D-01, T-2.2-21)
 
@@ -193,9 +211,15 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
             reglas_llegada = reglas_vigentes(s, envio.cuenta_id, en=fecha_llegada, o_hoy=True)
             fecha_limite = _fecha_limite(llegada, reglas_llegada)
 
+        _verificar_custodios(s, ev, resultado)
         payload = dict(ev.payload)
+        servidor: dict[str, Any] = {}
         if resultado.conflicto is not None:
-            payload[CLAVE_SERVIDOR] = {"conflicto": resultado.conflicto, "estado_actual": estado.value}
+            servidor = {"conflicto": resultado.conflicto, "estado_actual": estado.value}
+        if ev.tipo is TipoEvento.FALTANTE:
+            servidor["responsables"] = _responsables(resultado)
+        if servidor:
+            payload[CLAVE_SERVIDOR] = servidor
         _insertar_evento(s, ev, envio, hora, payload)
         _actualizar_proyeccion(s, envio, nueva, fecha_limite, ev.id)
         if motivo is not None:  # la auditoría va después del INSERT del evento
@@ -213,19 +237,135 @@ def _registrar(s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None)
     )
 
 
-# --- CORRECCION (D-09, D-10) -----------------------------------------------------------------------
+# --- permiso del actor (D-06, D-08, D-09 de 2.2) ---------------------------------------------------
 
 
-def _exigir_rol_correccion(s: Session) -> None:
-    """D-10: solo usuarios internos coordinador o superadministrador (A4: «admin» = superadministrador)."""
-    permitido: bool = s.execute(
-        text(
-            "select coalesce(app.es_interno() and"
-            " (app.tiene_rol('coordinador') or app.tiene_rol('superadministrador')), false)"
+@dataclass(frozen=True)
+class _Actor:
+    """Organización del actor USUARIO ya autorizado: la cuenta acota a los externos (D-08)."""
+
+    org_tipo: str
+    cuenta_id: uuid.UUID | None
+
+
+def _exigir_permiso(s: Session, ev: EventoNuevo) -> _Actor | None:
+    """D-06: el actor USUARIO, leído de `app.usuario_sesion` (no del contexto), puede registrar el tipo.
+
+    None para CONECTOR y SISTEMA (no tienen roles). Va antes de la idempotencia (D-10 de 1.1).
+    """
+    if ev.actor_tipo is not ActorTipo.USUARIO:
+        return None
+    if ev.actor_id is None:
+        if ev.tipo is TipoEvento.CORRECCION:
+            raise CorreccionInvalida("La corrección exige actor_id (quien la registra)")
+        raise PayloadInvalido("Un evento de usuario exige actor_id (quien lo registra)")
+    fila = (
+        s.execute(
+            text("select org_tipo, cuenta_id, roles, estado from app.usuario_sesion(:u)"), {"u": ev.actor_id}
         )
-    ).scalar_one()
-    if not permitido:
-        raise CorreccionSinPermiso()
+        .mappings()
+        .one_or_none()
+    )
+    en_sesion = s.execute(text("select app.usuario_id()")).scalar_one()
+    # Los tipos solo de CONECTOR o SISTEMA (IMILE_*, CARGO_GENERADO) no tienen permiso: ningún usuario.
+    permiso = PERMISO_EVENTO.get(ev.tipo)
+    if (
+        fila is None
+        or fila["estado"] != "ACTIVO"
+        or (en_sesion is not None and en_sesion != ev.actor_id)
+        or permiso is None
+        or permiso not in permisos_de(fila["roles"] or ())
+    ):
+        raise CorreccionSinPermiso() if ev.tipo is TipoEvento.CORRECCION else EventoSinPermiso(ev.tipo)
+    if ev.tipo is TipoEvento.SINIESTRO:
+        _validar_siniestro(ev.payload)
+    cuenta = fila["cuenta_id"]
+    return _Actor(fila["org_tipo"], None if cuenta is None else uuid.UUID(str(cuenta)))
+
+
+def _validar_siniestro(payload: Mapping[str, Any]) -> None:
+    """D-09: valor cobrado (texto decimal ≥ 0) y soporte (texto no vacío). Mensajes sin valores.
+
+    Es del servicio y no de la derivación: re-derivar eventos guardados no la vuelve a exigir.
+    """
+    valor = payload.get("valor_cobrado")
+    try:
+        cobrado = Decimal(valor) if isinstance(valor, str) else None
+    except ArithmeticError:
+        cobrado = None
+    if cobrado is None or not cobrado.is_finite() or cobrado < 0:
+        raise PayloadInvalido("El siniestro exige valor_cobrado: un decimal mayor o igual a cero, en texto")
+    soporte = payload.get("soporte")
+    if not isinstance(soporte, str) or not soporte.strip():
+        raise PayloadInvalido("El siniestro exige soporte (texto no vacío)")
+
+
+# --- custodio (D-11, D-12, D-13 de 2.2) ------------------------------------------------------------
+
+
+def _fija_custodia(ev: EventoNuevo, previo: EstadoBulto, nuevo: EstadoBulto) -> bool:
+    """El evento fija la custodia del bulto explícitamente, cambie o no el custodio.
+
+    Fila aplicada de la matriz con custodia distinta de «(igual)», TRANSFERENCIA (deja siempre al repartidor
+    que recibe), CORRECCION que trae `custodia` o, como red, toda terna de custodia que cambió.
+    """
+    destinos = MATRIZ.get((previo.estado, ev.tipo, ev.actor_tipo), ())
+    if any(d.hacia is nuevo.estado and d.custodia is not IGUAL for d in destinos):
+        return True
+    if ev.tipo is TipoEvento.TRANSFERENCIA:
+        return True
+    if ev.tipo is TipoEvento.CORRECCION and ev.payload.get("custodia") is not None:
+        return True
+    return (previo.custodia_tipo, previo.custodia_id) != (nuevo.custodia_tipo, nuevo.custodia_id)
+
+
+def _verificar_custodios(s: Session, ev: EventoNuevo, aplicacion: AplicacionEnvio) -> None:
+    """D-11: con el envío bloqueado y antes de insertar, cada custodio fijado por el evento es válido.
+
+    BODEGA → una bodega activa de `app.bodegas`; REPARTIDOR → usuario ACTIVO con ficha activa en
+    `app.repartidores` (D-12: es el actor, lo garantiza la derivación). Una consulta por tipo aunque haya
+    varios bultos. Si no → CustodioInvalido (422), con mensaje sin ids; el SAVEPOINT revierte todo.
+    """
+    nuevos = {b.id: b for b in aplicacion.proyeccion.bultos}
+    fijados = [
+        nuevos[i] for i in aplicacion.afectados if _fija_custodia(ev, aplicacion.previos[i], nuevos[i])
+    ]
+    bodegas = {b.custodia_id for b in fijados if b.custodia_tipo is TipoCustodia.BODEGA}
+    repartidores = {b.custodia_id for b in fijados if b.custodia_tipo is TipoCustodia.REPARTIDOR}
+    if bodegas and not _todos_existen(s, _BODEGAS_ACTIVAS, bodegas):
+        raise CustodioInvalido("La bodega donde queda el envío debe ser una bodega activa del catálogo")
+    if repartidores and not _todos_existen(s, _REPARTIDORES_ACTIVOS, repartidores):
+        raise CustodioInvalido("El repartidor que queda con el envío debe estar activo y tener ficha activa")
+
+
+_BODEGAS_ACTIVAS = text("select count(*) from app.bodegas where id = any(:ids) and activo")
+_REPARTIDORES_ACTIVOS = text(
+    "select count(*) from app.repartidores r join app.usuarios u on u.id = r.usuario_id"
+    " where r.usuario_id = any(:ids) and r.activo and u.estado = 'ACTIVO'"
+)
+
+
+def _todos_existen(s: Session, consulta: Any, ids: set[uuid.UUID | None]) -> bool:
+    """Cada id (ninguno nulo) cumple `consulta`, que cuenta las filas válidas entre `:ids`."""
+    if None in ids:
+        return False
+    return bool(s.execute(consulta, {"ids": list(ids)}).scalar_one() == len(ids))
+
+
+def _responsables(aplicacion: AplicacionEnvio) -> list[dict[str, str | None]]:
+    """D-13: el custodio anterior de cada bulto que pasa a FALTANTE, aunque la custodia quede NINGUNA."""
+    previos = [aplicacion.previos[i] for i in aplicacion.afectados]
+    return [
+        {
+            "bulto_id": str(b.id),
+            "custodia_tipo": b.custodia_tipo.value,
+            "custodia_id": None if b.custodia_id is None else str(b.custodia_id),
+        }
+        for b in previos
+    ]
+
+
+# --- CORRECCION (D-09, D-10) -----------------------------------------------------------------------
 
 
 def _validar_correccion(s: Session, ev: EventoNuevo, envio_id: uuid.UUID) -> str | None:
@@ -359,6 +499,16 @@ def _diferencias(s: Session, fila: Any, ev: EventoNuevo, d: DatosEnvioNuevo | No
     envío y las claves del payload. Nunca valores.
     """
     guardado, entrada = _contenido_guardado(fila), _contenido_entrada(ev, fila["envio_id"])
+    if (
+        fila["actor_tipo"] == ActorTipo.CONECTOR.value
+        and guardado["ubicacion_id"] is None
+        and entrada["ubicacion_id"] is not None
+    ):
+        # D-15 de 2.2 (ADR-023, Pitfall 5): los eventos del conector anteriores a 0014 se guardaron sin
+        # bodega y se presentan como la principal; reenviarlos con la principal es el mismo evento.
+        guardado["ubicacion_id"] = s.execute(
+            text("select id from app.bodegas where principal")
+        ).scalar_one_or_none()
     distintas = [k for k in guardado if _huella({k: guardado[k]}) != _huella({k: entrada[k]})]
     if d is not None:
         # El envío que identifica envio_nuevo (cuenta + primera referencia) debe ser el del evento guardado.

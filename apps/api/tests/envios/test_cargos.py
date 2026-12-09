@@ -190,7 +190,8 @@ def test_reverso_cargo_no_aplana_bultos_de_entrega_parcial(
     comparar_con_derivacion(sesion_lucg, envio_id)
 
 
-def test_reverso_cargo_sin_permiso_desde_el_sistema(sesion_lucg: Session, coordinador: uuid.UUID) -> None:
+def test_reverso_cargo_sin_permiso_desde_el_sistema(sesion_lucg: Session, actores: Actores) -> None:
+    """D-06 de 2.2: el contexto de sistema no presta permisos; el repartidor no tiene envios.corregir."""
     envio_id, cargo_id, payload = _con_cargo(sesion_lucg)
     reverso_id = uuid.uuid4()
     fijar_contexto(sesion_lucg, "lucg", None, ["sistema"])
@@ -201,7 +202,7 @@ def test_reverso_cargo_sin_permiso_desde_el_sistema(sesion_lucg: Session, coordi
                 reverso_id=reverso_id,
                 envio_id=envio_id,
                 cargo_id=cargo_id,
-                actor_id=coordinador,
+                actor_id=actores["repartidor"],
                 motivo=MOTIVO,
                 cargo=payload,
             )
