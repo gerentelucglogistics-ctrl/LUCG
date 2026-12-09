@@ -38,40 +38,40 @@ OBJETO_CUENTA = "cuenta"
 
 # 1.2 no guarda el conector en la cuenta: lo asocia `app.importaciones.conector`, y la cuenta de IMILE se
 # llama IMILE (seed y runbook). Una cuenta ALIADO usa el conector si su nombre empieza por el del conector o
-# si ya tiene importaciones de él. Con RLS, la lectura solo ve lo que el contexto permite.
-_LISTAR = text(
-    """
+# si ya tiene importaciones de él. Es la única definición (D-03 de 2.3): la usan el listado y `usa_conector`.
+# Con RLS, la lectura solo ve lo que el contexto permite.
+_PREDICADO_CONECTOR = """
+    c.tipo = 'ALIADO'
+    and (
+      upper(btrim(c.nombre)) like upper(:conector) || '%'
+      or exists (select 1 from app.importaciones i where i.cuenta_id = c.id and i.conector = :conector)
+    )
+"""
+_LISTAR = text(  # solo se componen constantes del módulo; los valores van como parámetros
+    f"""
     select c.id, c.nombre, c.tipo::text as tipo, c.estado, c.clausula_transmision
     from app.cuentas c
     where (cast(:tipo as text) is null or c.tipo::text = :tipo)
       and (cast(:estado as text) is null or c.estado = :estado)
-      and (
-        cast(:conector as text) is null
-        or (
-          c.tipo = 'ALIADO'
-          and (
-            upper(btrim(c.nombre)) like upper(:conector) || '%'
-            or exists (select 1 from app.importaciones i where i.cuenta_id = c.id and i.conector = :conector)
-          )
-        )
-      )
-    """
+      and (cast(:conector as text) is null or ({_PREDICADO_CONECTOR}))
+    """  # noqa: S608
 )
-_FICHA = text(
-    "select id, nombre, tipo::text as tipo, nit, estado, contacto, clausula_transmision"
+_USA_CONECTOR = text(
+    f"select exists (select 1 from app.cuentas c where c.id = :id and ({_PREDICADO_CONECTOR}))"  # noqa: S608
+)
+_COLUMNAS_FICHA = (
+    "select id, nombre, tipo::text as tipo, nit, estado, contacto, clausula_transmision, correos_notificacion"
     " from app.cuentas where id = :id"
 )
-_BLOQUEAR = text(
-    "select id, nombre, tipo::text as tipo, nit, estado, contacto, clausula_transmision"
-    " from app.cuentas where id = :id for update"
-)
+_FICHA = text(_COLUMNAS_FICHA)
+_BLOQUEAR = text(_COLUMNAS_FICHA + " for update")
 _INSERTAR = text(
     "insert into app.cuentas (tipo, nombre, nit, contacto)"
     " values (cast(:tipo as app.tipo_cuenta), :nombre, :nit, cast(:contacto as jsonb)) returning id"
 )
 _ACTUALIZAR = text(
     "update app.cuentas set nombre = :nombre, nit = :nit, contacto = cast(:contacto as jsonb),"
-    " actualizado_en = now() where id = :id"
+    " correos_notificacion = cast(:correos as text[]), actualizado_en = now() where id = :id"
 )
 _CAMBIAR_ESTADO = text("update app.cuentas set estado = :estado, actualizado_en = now() where id = :id")
 _FIJAR_CLAUSULA = text(
@@ -120,12 +120,26 @@ def cuentas_con_conector(s: Session, conector: Literal["IMILE"]) -> list[CuentaO
     return listar_cuentas(s, conector=conector)
 
 
+def usa_conector(s: Session, cuenta_id: uuid.UUID, conector: str) -> bool:
+    """True si la cuenta trabaja con el conector (mismo predicado que el listado, D-03 de 2.3).
+
+    Una cuenta inexistente o no visible con el contexto RLS actual no usa el conector.
+    """
+    return bool(s.execute(_USA_CONECTOR, {"id": cuenta_id, "conector": conector}).scalar_one())
+
+
 def _ficha(s: Session, f: RowMapping, *, hoy: date) -> CuentaFichaOut:
     vigente = next(
         (c for c in contratos.listar_contratos(s, f["id"], hoy=hoy) if c.estado == "VIGENTE"), None
     )
     base = _salida(f, vigente is not None)
-    return CuentaFichaOut(**base.model_dump(), nit=f["nit"], contacto=f["contacto"], contrato=vigente)
+    return CuentaFichaOut(
+        **base.model_dump(),
+        nit=f["nit"],
+        contacto=f["contacto"],
+        contrato=vigente,
+        correos_notificacion=list(f["correos_notificacion"]),
+    )
 
 
 def obtener_cuenta(s: Session, cuenta_id: uuid.UUID, *, hoy: date) -> CuentaFichaOut:
@@ -180,7 +194,10 @@ def crear_cuenta(s: Session, datos: CuentaIn, *, actor_id: uuid.UUID, hoy: date)
 def actualizar_cuenta(
     s: Session, cuenta_id: uuid.UUID, cambios: CuentaCambiosIn, *, actor_id: uuid.UUID, hoy: date
 ) -> CuentaFichaOut:
-    """Edita nombre, NIT y contacto (lo que no viene no se toca); el tipo no se edita."""
+    """Edita nombre, NIT, contacto y correos de notificación; lo que no viene no se toca, el tipo no se edita.
+
+    Los correos son datos personales: la auditoría solo marca `correos_notificacion_cambiados` (D-13 de 2.3).
+    """
     actual = _bloquear(s, cuenta_id)
     campos = cambios.model_fields_set
     nombre = cambios.nombre if "nombre" in campos and cambios.nombre is not None else actual["nombre"]
@@ -188,9 +205,12 @@ def actualizar_cuenta(
     contacto = actual["contacto"]
     if "contacto" in campos:
         contacto = cambios.contacto.model_dump(exclude_none=True) if cambios.contacto else {}
+    correos = list(actual["correos_notificacion"])
+    if "correos_notificacion" in campos:
+        correos = cambios.correos_notificacion
     s.execute(
         _ACTUALIZAR,
-        {"id": cuenta_id, "nombre": nombre, "nit": nit, "contacto": json.dumps(contacto)},
+        {"id": cuenta_id, "nombre": nombre, "nit": nit, "contacto": json.dumps(contacto), "correos": correos},
     )
     despues: dict[str, Any] = {}
     if nombre != actual["nombre"]:
@@ -199,6 +219,8 @@ def actualizar_cuenta(
         despues["nit_cambiado"] = True
     if contacto != actual["contacto"]:
         despues["contacto_cambiado"] = True
+    if correos != list(actual["correos_notificacion"]):
+        despues["correos_notificacion_cambiados"] = True
     auditar(
         s,
         actor_id=actor_id,
