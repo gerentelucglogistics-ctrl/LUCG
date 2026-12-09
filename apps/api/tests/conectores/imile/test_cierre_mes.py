@@ -468,14 +468,15 @@ def test_corte_segunda_entrega_del_mes_siguiente_no_saca_la_del_mes(
         text("select envio_id from app.referencias_externas where tipo = 'guia_aliado' and valor = :g"),
         {"g": c},
     ).scalars()
-    fijar_contexto(s, "lucg", None, ["coordinador"])
+    # Pitfall 1 de 2.2: la CORRECCION la registra un coordinador real (ACTOR, activo en app.usuarios).
+    fijar_contexto(s, "lucg", None, ["coordinador"], ACTOR)
     registrar_evento(
         s,
         nuevo_evento(
             TipoEvento.CORRECCION,
             ActorTipo.USUARIO,
             envio_id=envio_c,
-            actor_id=uuid.uuid4(),
+            actor_id=ACTOR,
             payload={"estado_destino": "RECIBIDO_BODEGA", "motivo": "Entrega registrada por error"},
         ),
     )

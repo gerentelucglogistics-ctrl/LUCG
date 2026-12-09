@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 import sentry_sdk
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,15 @@ from app.modules.envios.estados import MARCA_SIN_LLEGADA
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro, importar_bytes, libro_de, valores_fila
-from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, poner_estado_cuenta
+from tests.fabricas import (
+    BODEGA_PRINCIPAL,
+    CONTEXTO_COORDINADOR,
+    crear_contrato,
+    crear_cuenta,
+    crear_cuenta_imile,
+    fijar_contexto,
+    poner_estado_cuenta,
+)
 
 COORDINADOR = Principal(
     user_id=str(uuid.uuid4()), org_tipo="lucg", org_id=None, roles=["coordinador"], dispositivo_id=None
@@ -393,6 +401,20 @@ def _envio(s: Session, envio_id: uuid.UUID | None) -> dict[str, Any]:
     return dict(s.execute(text(sql), {"id": envio_id}).mappings().one())
 
 
+def _custodias(s: Session, cuenta: uuid.UUID) -> set[tuple[str, str, uuid.UUID | None]]:
+    """Ternas distintas (envío o bulto, custodia_tipo, custodia_id) de la cuenta."""
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    filas = s.execute(
+        text(
+            "select 'envio', custodia_tipo::text, custodia_id from app.envios where cuenta_id = :c"
+            " union select 'bulto', b.custodia_tipo::text, b.custodia_id from app.bultos b"
+            " join app.envios e on e.id = b.envio_id where e.cuenta_id = :c"
+        ),
+        {"c": cuenta},
+    )
+    return {(origen, tipo, custodio) for origen, tipo, custodio in filas}
+
+
 def _scan_time(fila: FilaLeida) -> datetime:
     return hora_bogota_a_utc(fila.valores["Scan Time"])
 
@@ -419,6 +441,9 @@ def test_llegada_entregas_y_reimportar_conteos_de_las_fixtures(
         text("select tipo, valor from app.referencias_externas where envio_id = :e"), {"e": primera.envio_id}
     ).one()
     assert tuple(referencia) == ("guia_aliado", primera.guia)
+    # D-15 de 2.2: cada envío creado por la llegada (y su bulto) queda en custodia de la bodega principal.
+    en_bodega = {("envio", "BODEGA", BODEGA_PRINCIPAL), ("bulto", "BODEGA", BODEGA_PRINCIPAL)}
+    assert _custodias(s, cuenta_imile) == en_bodega
 
     del_dia = _importar(s, cuenta_imile, fixture_bytes("entregas_dia.xlsx"))
     assert (del_dia.estado, del_dia.filas_total) == ("COMPLETADA", 13)
@@ -547,6 +572,26 @@ def test_procesar_importacion_terminada_no_hace_nada(
 def test_procesar_importacion_inexistente(sesion_lucg: Session) -> None:
     with pytest.raises(ImportacionNoEncontrada):
         servicio.procesar_importacion(sesion_lucg, uuid.uuid4())
+
+
+def test_sin_bodega_principal_activa_falla_sin_eventos(
+    conexion: Connection, storage_falso: dict[str, bytes]
+) -> None:
+    """D-11/D-15 de 2.2: sin bodega principal activa la importación queda FALLIDA antes de procesar filas."""
+    # `lucg_api` solo lee el catálogo: se desactiva como `postgres` en la transacción de la prueba (rollback).
+    conexion.execute(text("update app.bodegas set activo = false where principal"))
+    conexion.execute(text("set local role lucg_api"))
+    conexion.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+    s = Session(bind=conexion, join_transaction_mode="create_savepoint")
+    try:
+        cuenta = crear_cuenta_imile(s)
+        imp = _importar(s, cuenta, fixture_bytes("llegada.xlsx"))
+        assert (imp.estado, imp.error) == ("FALLIDA", servicio.SIN_BODEGA_PRINCIPAL)
+        assert _conteos(imp) == _esperado()
+        assert _filas(s, imp.id) == []
+        assert _totales(s, cuenta) == (0, 0)
+    finally:
+        s.close()
 
 
 # --- fallos, reanudación y errores inesperados -----------------------------------------------------
@@ -790,6 +835,7 @@ def test_fila_del_reporte_repetida_no_lanza(
         tipo=imp.tipo,
         origen=payloads.Origen(importacion_id=imp.id, sha256=imp.sha256),
         catalogos=normalizacion.Catalogos(municipios={}, receptores={}),
+        bodega_principal=BODEGA_PRINCIPAL,
     )
     fijar_contexto(sesion_lucg, "lucg", None, ["sistema"])
     servicio._insertar_fila(sesion_lucg, ctx, 2, "error", motivo="PRIMERA")
