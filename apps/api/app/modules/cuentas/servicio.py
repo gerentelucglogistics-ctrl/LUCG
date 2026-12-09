@@ -38,24 +38,26 @@ OBJETO_CUENTA = "cuenta"
 
 # 1.2 no guarda el conector en la cuenta: lo asocia `app.importaciones.conector`, y la cuenta de IMILE se
 # llama IMILE (seed y runbook). Una cuenta ALIADO usa el conector si su nombre empieza por el del conector o
-# si ya tiene importaciones de él. Con RLS, la lectura solo ve lo que el contexto permite.
-_LISTAR = text(
-    """
+# si ya tiene importaciones de él. Es la única definición (D-03 de 2.3): la usan el listado y `usa_conector`.
+# Con RLS, la lectura solo ve lo que el contexto permite.
+_PREDICADO_CONECTOR = """
+    c.tipo = 'ALIADO'
+    and (
+      upper(btrim(c.nombre)) like upper(:conector) || '%'
+      or exists (select 1 from app.importaciones i where i.cuenta_id = c.id and i.conector = :conector)
+    )
+"""
+_LISTAR = text(  # solo se componen constantes del módulo; los valores van como parámetros
+    f"""
     select c.id, c.nombre, c.tipo::text as tipo, c.estado, c.clausula_transmision
     from app.cuentas c
     where (cast(:tipo as text) is null or c.tipo::text = :tipo)
       and (cast(:estado as text) is null or c.estado = :estado)
-      and (
-        cast(:conector as text) is null
-        or (
-          c.tipo = 'ALIADO'
-          and (
-            upper(btrim(c.nombre)) like upper(:conector) || '%'
-            or exists (select 1 from app.importaciones i where i.cuenta_id = c.id and i.conector = :conector)
-          )
-        )
-      )
-    """
+      and (cast(:conector as text) is null or ({_PREDICADO_CONECTOR}))
+    """  # noqa: S608
+)
+_USA_CONECTOR = text(
+    f"select exists (select 1 from app.cuentas c where c.id = :id and ({_PREDICADO_CONECTOR}))"  # noqa: S608
 )
 _FICHA = text(
     "select id, nombre, tipo::text as tipo, nit, estado, contacto, clausula_transmision"
@@ -118,6 +120,14 @@ def listar_cuentas(
 def cuentas_con_conector(s: Session, conector: Literal["IMILE"]) -> list[CuentaOut]:
     """Cuentas ALIADO del conector, con contrato vigente primero y luego por nombre."""
     return listar_cuentas(s, conector=conector)
+
+
+def usa_conector(s: Session, cuenta_id: uuid.UUID, conector: str) -> bool:
+    """True si la cuenta trabaja con el conector (mismo predicado que el listado, D-03 de 2.3).
+
+    Una cuenta inexistente o no visible con el contexto RLS actual no usa el conector.
+    """
+    return bool(s.execute(_USA_CONECTOR, {"id": cuenta_id, "conector": conector}).scalar_one())
 
 
 def _ficha(s: Session, f: RowMapping, *, hoy: date) -> CuentaFichaOut:
