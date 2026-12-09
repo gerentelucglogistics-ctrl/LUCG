@@ -6,9 +6,12 @@
 - `GET /relaciones/plantilla`: plantilla .xlsx descargable.
 - `GET /relaciones/cuentas`: cuentas ACTIVAS sin conector IMILE para el selector (D-03).
 - `GET /relaciones/{relacion_id}`: detalle con avance y una página del reporte por fila.
+- Recepción por escaneo (R31): `POST /{relacion_id}/lecturas`, `/sobrantes` y `/fotos`,
+  `GET /{relacion_id}/fotos/{sha256}/url`, `POST /{relacion_id}/anulaciones` y `GET /{relacion_id}/recepcion`.
 
 Solo internos: `relaciones.ver` (coordinador, bodega, superadministrador) para leer y `relaciones.importar`
-(coordinador, superadministrador) para subir y elegir la cuenta.
+(coordinador, superadministrador) para subir y elegir la cuenta. Lecturas, sobrantes y fotos exigen además
+`envios.recibir`; deshacer una lectura, `envios.corregir` (coordinador, superadministrador).
 """
 
 import uuid
@@ -16,7 +19,7 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, Form, Path, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -30,14 +33,23 @@ from app.modules.conectores.imile.errores import ArchivoDemasiadoGrande, Archivo
 
 # Mismo tope que IMILE (10 MB + margen multipart): 413 antes de parsear el multipart (T-2.3-32).
 from app.modules.conectores.imile.router import RutaConTope
-from app.modules.recepcion import relaciones
+from app.modules.recepcion import lecturas, relaciones
 from app.modules.recepcion.esquemas import (
+    AnulacionIn,
+    AnulacionOut,
     CuentaRelacionOut,
     DetalleRelacionOut,
+    EstadoRecepcionOut,
     EstadoRelacion,
+    FotoOut,
+    LecturaIn,
+    LecturaOut,
     PaginaRelacionesOut,
     RelacionOut,
     ResultadoFilaRelacion,
+    SobranteCreadoOut,
+    SobranteIn,
+    UrlFotoOut,
 )
 from app.modules.recepcion.plantilla import Formato, plantilla_xlsx
 
@@ -52,7 +64,12 @@ router = APIRouter(
     route_class=RutaConTope,
 )
 
+_puede_recibir = requiere_permiso("envios.recibir")
+_puede_corregir = requiere_permiso("envios.corregir")
+
 ImportadorDep = Annotated[Principal, Depends(_puede_importar)]
+RecibidorDep = Annotated[Principal, Depends(_puede_recibir)]
+CorrectorDep = Annotated[Principal, Depends(_puede_corregir)]
 _FORMATOS: dict[str, Formato] = {".xlsx": "XLSX", ".csv": "CSV"}
 
 
@@ -137,6 +154,92 @@ def plantilla() -> Response:
 def cuentas(s: SesionDep) -> list[CuentaRelacionOut]:
     """Cuentas ACTIVAS sin conector IMILE: las únicas que suben relaciones (D-03)."""
     return relaciones.cuentas_para_relacion(s)
+
+
+# --- recepción por escaneo (D-05, D-07..D-10; R31) -------------------------------------------------
+
+
+@router.post("/{relacion_id}/lecturas", response_model=LecturaOut)
+def lectura(
+    relacion_id: uuid.UUID, datos: LecturaIn, p: RecibidorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> LecturaOut:
+    """Una lectura: recibe un bulto al instante (o explica por qué no) con el avance de la relación.
+
+    La `Idempotency-Key` la genera la consola por lectura; reenviarla devuelve la respuesta guardada
+    (completa: no lleva datos personales) sin otro evento.
+    """
+    return lecturas.recibir(
+        s,
+        principal=p,
+        relacion_id=relacion_id,
+        codigo=datos.codigo,
+        danado=datos.danado,
+        hora_dispositivo=datos.hora_dispositivo,
+        clave=clave,
+    )
+
+
+@router.post("/{relacion_id}/sobrantes", response_model=SobranteCreadoOut, status_code=201)
+def sobrante(
+    relacion_id: uuid.UUID, datos: SobranteIn, p: RecibidorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> SobranteCreadoOut:
+    """Sobrante confirmado por el operador (D-08): novedad de la relación, sin envío ni evento."""
+    return lecturas.registrar_sobrante(
+        s,
+        principal=p,
+        relacion_id=relacion_id,
+        codigo=datos.codigo,
+        observacion=datos.observacion,
+        foto_id=datos.foto_id,
+        ahora=hora_actual(),
+        clave=clave,
+    )
+
+
+@router.post(
+    "/{relacion_id}/fotos",
+    response_model=FotoOut,
+    status_code=201,
+    dependencies=[Depends(_puede_recibir)],
+    # Sin él, el esquema del multipart se publicaría como «Body_..._relaciones__relacion_id__fotos_post».
+    operation_id="subir_foto_recepcion",
+)
+def foto(relacion_id: uuid.UUID, archivo: UploadFile, s: SesionDep) -> FotoOut:
+    """Sube la foto JPEG (≤ 512 KB) de un daño o de un sobrante y devuelve su id (sha256).
+
+    No exige `Idempotency-Key`: la ruta en Storage sale del contenido y la subida usa `x-upsert`, así que
+    reenviar los mismos bytes escribe el mismo objeto y devuelve el mismo id.
+    """
+    datos = archivo.file.read(lecturas.MAX_BYTES_FOTO + 1)
+    return FotoOut(foto_id=lecturas.subir_foto(s, relacion_id=relacion_id, datos=datos))
+
+
+@router.get("/{relacion_id}/fotos/{sha256}/url", response_model=UrlFotoOut)
+def url_foto(
+    relacion_id: uuid.UUID, sha256: Annotated[str, Path(pattern="^[0-9a-f]{64}$")], s: SesionDep
+) -> UrlFotoOut:
+    """URL firmada (300 s) de una foto que una novedad o un evento de la relación referencia; si no, 404."""
+    url = lecturas.url_foto(s, relacion_id=relacion_id, sha256=sha256)
+    return UrlFotoOut(url=url, expira_en_segundos=lecturas.SEGUNDOS_URL_FOTO)
+
+
+@router.post("/{relacion_id}/anulaciones", response_model=AnulacionOut, status_code=201)
+def anulacion(
+    relacion_id: uuid.UUID, datos: AnulacionIn, p: CorrectorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> AnulacionOut:
+    """Deshace una lectura errónea con una CORRECCION del bulto (solo coordinador o superadministrador)."""
+    evento_id = lecturas.anular_lectura(
+        s, principal=p, relacion_id=relacion_id, bulto_id=datos.bulto_id, motivo=datos.motivo, clave=clave
+    )
+    return AnulacionOut(
+        evento_id=evento_id, bulto_id=datos.bulto_id, avance=relaciones.avance(s, relacion_id)
+    )
+
+
+@router.get("/{relacion_id}/recepcion", response_model=EstadoRecepcionOut)
+def recepcion(relacion_id: uuid.UUID, s: SesionDep) -> EstadoRecepcionOut:
+    """Estado de la sesión de recepción: avance, últimas 20 lecturas y sobrantes."""
+    return lecturas.estado_recepcion(s, relacion_id)
 
 
 @router.get("/{relacion_id}", response_model=DetalleRelacionOut)

@@ -117,6 +117,34 @@ class LecturaEnActa(ErrorDominio):
         super().__init__("LECTURA_EN_ACTA", "La lectura ya quedó en un acta y no se puede deshacer")
 
 
+class LecturaNoAnulable(ErrorDominio):
+    """El bulto no está recibido en bodega (por recibir o ya avanzó): no hay lectura que deshacer. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LECTURA_NO_ANULABLE", "El bulto no tiene una lectura que se pueda deshacer")
+
+
+class BultoFueraDeRelacion(ErrorDominio):
+    """El bulto no es de la relación (o no es visible en el contexto actual). 404."""
+
+    def __init__(self) -> None:
+        super().__init__("BULTO_FUERA_DE_RELACION", "El bulto no es de esta relación de llegada", status=404)
+
+
+class FotoInvalida(ErrorDominio):
+    """La foto no es un JPEG (firma FF D8 FF). 422."""
+
+    def __init__(self) -> None:
+        super().__init__("FOTO_INVALIDA", "La foto debe ser una imagen JPEG", status=422)
+
+
+class FotoDemasiadoGrande(ErrorDominio):
+    """La foto supera el tamaño máximo (512 KB). 413."""
+
+    def __init__(self) -> None:
+        super().__init__("FOTO_DEMASIADO_GRANDE", "La foto supera el máximo de 512 KB", status=413)
+
+
 class SinDestinatarios(ErrorDominio):
     """La cuenta no tiene correos de notificación ni administradores con correo. 409."""
 

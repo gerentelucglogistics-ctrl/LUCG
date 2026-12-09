@@ -5,11 +5,11 @@ Los motivos del reporte por fila son códigos fijos: nunca llevan valores de cel
 
 import uuid
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
-from app.modules.envios.esquemas import HoraUTC
+from app.modules.envios.esquemas import CandidatoOut, HoraUTC
 
 EstadoRelacion = Literal["IMPORTANDO", "ABIERTA", "EN_RECEPCION", "CERRADA", "FALLIDA"]
 FormatoRelacion = Literal["XLSX", "CSV"]
@@ -90,3 +90,156 @@ class CuentaRelacionOut(BaseModel):
     id: uuid.UUID
     nombre: str
     tipo: str
+
+
+# --- recepción por escaneo (D-05, D-07, D-08, D-09; R31) -------------------------------------------
+
+ResultadoLectura = Literal[
+    "RECIBIDO", "RECIBIDO_OTRA_RELACION", "DANO_REGISTRADO", "YA_RECIBIDO", "NO_ENCONTRADO", "AMBIGUO"
+]
+#: Longitud máxima de lo leído por lector o cámara (tras quitar espacios en los extremos).
+MAX_CODIGO_LEIDO = 200
+MAX_OBSERVACION = 500
+
+
+def _recortar(v: object) -> object:
+    return v.strip() if isinstance(v, str) else v
+
+
+CodigoLeido = Annotated[
+    str, BeforeValidator(_recortar), StringConstraints(min_length=1, max_length=MAX_CODIGO_LEIDO)
+]
+Observacion = Annotated[str, BeforeValidator(_recortar), StringConstraints(max_length=MAX_OBSERVACION)]
+#: Id de una foto subida (sha256 en hexadecimal); el formato lo valida el servicio (FOTO_NO_ENCONTRADA).
+FotoId = Annotated[str, Field(max_length=64)]
+
+
+class DanoIn(BaseModel):
+    """Bulto dañado o con rótulo ilegible (D-09). Causa, origen y foto se validan en el servicio para
+    responder con códigos estables (CAUSA_INVALIDA, ORIGEN_INVALIDO, FOTO_OBLIGATORIA, FOTO_NO_ENCONTRADA)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    causa: Annotated[str, Field(max_length=50)]
+    origen: Annotated[str, Field(max_length=20)]
+    foto_id: FotoId | None = None
+    observacion: Observacion | None = None
+
+
+class LecturaIn(BaseModel):
+    """Una lectura del lector o la cámara; la `Idempotency-Key` la genera la consola por lectura."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    codigo: CodigoLeido
+    danado: DanoIn | None = None
+    hora_dispositivo: AwareDatetime
+
+
+class LecturaOut(BaseModel):
+    """Resultado de una lectura (D-05, D-07, D-09).
+
+    - RECIBIDO / RECIBIDO_OTRA_RELACION: se recibió un bulto (en esta relación o en `relacion_id`).
+    - DANO_REGISTRADO: el bulto ya estaba recibido y solo se registró la diferencia (D-09).
+    - YA_RECIBIDO: no queda bulto por recibir (sin evento; la consola ofrece «Registrar como sobrante»).
+    - NO_ENCONTRADO: nada de la cuenta coincide (sin escribir y sin detalles de otras cuentas).
+    - AMBIGUO: varios envíos de la cuenta coinciden; `candidatos` los lista.
+
+    `codigo_bulto` es el del bulto recibido (la consola lo reenvía al marcar un daño, T-2.3-85) y
+    `posicion` es «2 de 3» dentro del envío. `avance` es el de la relación de la sesión.
+    """
+
+    resultado: ResultadoLectura
+    relacion_id: uuid.UUID | None = None
+    envio_id: uuid.UUID | None = None
+    guia_lucg: str | None = None
+    bulto_id: uuid.UUID | None = None
+    codigo_bulto: str | None = None
+    posicion: str | None = None
+    avance: Avance
+    candidatos: list[CandidatoOut] = []
+
+
+class SobranteIn(BaseModel):
+    """Sobrante confirmado por el operador (D-08): código leído, observación y foto opcional."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    codigo: CodigoLeido
+    observacion: Observacion | None = None
+    foto_id: FotoId | None = None
+
+
+class SobranteOut(BaseModel):
+    """Novedad SOBRANTE de la relación (sin envío ni evento); `acta_id` null hasta que un acta la incluye."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    codigo_leido: str
+    observacion: str | None
+    foto_id: str | None
+    registrado_por: uuid.UUID
+    registrado_en: HoraUTC
+    acta_id: uuid.UUID | None
+
+
+class SobranteCreadoOut(SobranteOut):
+    """Sobrante recién registrado, con el avance de la relación."""
+
+    avance: Avance
+
+
+class FotoOut(BaseModel):
+    """Foto subida: `foto_id` es el sha256 de los bytes (idempotente por contenido)."""
+
+    foto_id: str
+
+
+class UrlFotoOut(BaseModel):
+    """URL firmada de solo lectura de una foto de la relación."""
+
+    url: str
+    expira_en_segundos: int
+
+
+class AnulacionIn(BaseModel):
+    """Deshacer una lectura errónea (D-10): CORRECCION del bulto a GUIA_CREADA con custodia de la cuenta."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bulto_id: uuid.UUID
+    motivo: Annotated[str, BeforeValidator(_recortar), StringConstraints(min_length=1, max_length=500)]
+
+
+class AnulacionOut(BaseModel):
+    """La CORRECCION registrada y el avance de la relación después de ella."""
+
+    evento_id: uuid.UUID
+    bulto_id: uuid.UUID
+    avance: Avance
+
+
+class LecturaRecienteOut(BaseModel):
+    """Una RECEPCION_ESCANEO de un bulto de la relación (sin datos del destinatario)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    evento_id: uuid.UUID
+    envio_id: uuid.UUID
+    bulto_id: uuid.UUID
+    codigo_bulto: str
+    posicion: str
+    estado_bulto: str
+    actor_id: uuid.UUID | None
+    hora_servidor: HoraUTC
+    hora_dispositivo: HoraUTC | None
+
+
+class EstadoRecepcionOut(BaseModel):
+    """Sesión de recepción: avance, últimas 20 lecturas (la más reciente primero) y sobrantes."""
+
+    relacion: RelacionOut
+    avance: Avance
+    lecturas: list[LecturaRecienteOut]
+    sobrantes: list[SobranteOut]

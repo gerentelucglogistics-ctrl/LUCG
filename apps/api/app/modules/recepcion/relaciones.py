@@ -121,6 +121,11 @@ def _out(fila: RowMapping) -> RelacionOut:
     return RelacionOut.model_validate(dict(fila))
 
 
+def leer_relacion(s: Session, relacion_id: uuid.UUID) -> RelacionOut:
+    """La relación visible en el contexto de `s`; RelacionNoEncontrada (404) si no existe o no se ve."""
+    return _out(_leer(s, relacion_id))
+
+
 _FILTRADAS = (
     " where (cast(:c as uuid) is null or r.cuenta_id = :c) and (cast(:e as text) is null or r.estado = :e)"
 )
