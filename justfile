@@ -85,6 +85,14 @@ cerrar-periodo periodo actor:
 importar-imile-dev archivo cuenta:
 	./scripts/importar-dev.sh "{{archivo}}" "{{cuenta}}"
 
+# Corre el CLI en local con las variables del servicio api de Railway dev (token de dev del llavero);
+# railway-dev.sh y el CLI rechazan «prod» (regla 9). Escribe solo por registrar_evento; comparar es de solo lectura.
+#   just custodia-dev sembrar --cuenta <uuid> --actor-interno <usuario> --actor-repartidor <usuario>
+#   just custodia-dev comparar [--cuenta <uuid>] [--limite 20]
+# Verificación de la custodia por bulto en dev, solo dev (D-20 de 2.2): sembrar | comparar
+custodia-dev *args:
+	./scripts/railway-dev.sh run --service api -- sh -c 'cd apps/api && uv run python -m app.modules.envios.cli_custodia "$@"' custodia {{args}}
+
 # Humo contra un entorno: just smoke dev | prod
 smoke entorno:
 	./scripts/smoke.sh {{entorno}}
