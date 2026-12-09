@@ -91,17 +91,6 @@ class CorreccionInvalida(ErrorDominio):
         super().__init__("CORRECCION_INVALIDA", detalle, status=422)
 
 
-class EventoPorBultoNoSoportado(ErrorDominio):
-    """Los eventos por bulto llegan en H3 (D-06). 422."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            "EVENTO_POR_BULTO_NO_SOPORTADO",
-            "Los eventos por bulto todavía no se admiten: registre el evento sobre el envío",
-            status=422,
-        )
-
-
 class PayloadInvalido(ErrorDominio):
     """Un campo del payload del evento está mal formado (por ejemplo, custodia_id no es un UUID). 422."""
 

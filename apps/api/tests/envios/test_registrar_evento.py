@@ -18,13 +18,13 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios import servicio
 from app.modules.envios.consulta import obtener_envio
-from app.modules.envios.derivacion import EventoAplicable, Proyeccion, derivar_estado
+from app.modules.envios.derivacion import Proyeccion, derivar_estado
 from app.modules.envios.errores import (
+    BultoNoEncontrado,
     CodigoDeOtroEnvio,
     CuentaInactiva,
     EnvioNoEncontrado,
     EventoIdReutilizado,
-    EventoPorBultoNoSoportado,
     PayloadInvalido,
     ReglasContratoInvalidas,
     TransicionInvalida,
@@ -42,7 +42,17 @@ from app.modules.envios.estados import (
 )
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import UBICACION, Actores, actor_para, datos_envio, nuevo_evento
+from tests.envios.conftest import (
+    UBICACION,
+    Actores,
+    bultos_detalle,
+    comparar_con_derivacion,
+    datos_envio,
+    de_usuario,
+    envio_dos_bultos,
+    eventos_aplicables,
+    nuevo_evento,
+)
 from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, poner_estado_cuenta
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
@@ -443,17 +453,12 @@ def test_conflicto_conector_marca_sin_cambiar_estado(sesion_lucg: Session) -> No
 # --- transiciones inválidas (D-05) -----------------------------------------------------------------
 
 
-def _de_usuario(actores: Actores, tipo: TipoEvento, **kw: Any) -> EventoNuevo:
-    """Evento USUARIO registrado por el actor real con el permiso del tipo (D-06)."""
-    return nuevo_evento(tipo, USUARIO, actor_id=actor_para(actores, tipo), **kw)
-
-
 def test_invalida_no_inserta(sesion_lucg: Session, actores: Actores) -> None:
     cuenta = crear_cuenta(sesion_lucg)
     _, r = _llegada(sesion_lucg, cuenta, _guia())
     antes = _proyeccion(_envio(sesion_lucg, r.envio_id))
     with pytest.raises(TransicionInvalida) as e:
-        registrar_evento(sesion_lucg, _de_usuario(actores, TipoEvento.INTENTO_EXITOSO, envio_id=r.envio_id))
+        registrar_evento(sesion_lucg, de_usuario(actores, TipoEvento.INTENTO_EXITOSO, envio_id=r.envio_id))
     assert e.value.status == 409
     assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
     assert _proyeccion(_envio(sesion_lucg, r.envio_id)) == antes
@@ -464,7 +469,7 @@ def test_invalida_no_inserta_nuevo(sesion_lucg: Session, actores: Actores) -> No
     with pytest.raises(TransicionInvalida):
         registrar_evento(
             sesion_lucg,
-            _de_usuario(actores, TipoEvento.INTENTO_EXITOSO),
+            de_usuario(actores, TipoEvento.INTENTO_EXITOSO),
             envio_nuevo=datos_envio(cuenta, guia),
         )
     assert _conteo_guia(sesion_lucg, cuenta, guia) == {
@@ -612,28 +617,6 @@ def test_idempot_carrera_otra_guia_no_deja_envio_huerfano(
 # --- orden y proyección (D-02, D-03) ---------------------------------------------------------------
 
 
-def _eventos_aplicables(s: Session, envio_id: uuid.UUID) -> list[EventoAplicable]:
-    filas = s.execute(
-        text(
-            "select id, tipo, actor_tipo, hora_servidor, actor_id, ubicacion_id, payload from app.eventos"
-            " where envio_id = :id order by hora_servidor, id"
-        ),
-        {"id": envio_id},
-    ).mappings()
-    return [
-        EventoAplicable(
-            id=f["id"],
-            tipo=TipoEvento(f["tipo"]),
-            actor_tipo=ActorTipo(f["actor_tipo"]),
-            hora_servidor=f["hora_servidor"],
-            actor_id=f["actor_id"],
-            ubicacion_id=f["ubicacion_id"],
-            payload=f["payload"],
-        )
-        for f in filas
-    ]
-
-
 def test_hora_servidor_creciente_en_una_transaccion_y_derivacion_coincide(sesion_lucg: Session) -> None:
     cuenta = crear_cuenta(sesion_lucg)
     # Horas del dispositivo al revés: no deben influir en el orden (D-03).
@@ -649,7 +632,7 @@ def test_hora_servidor_creciente_en_una_transaccion_y_derivacion_coincide(sesion
 
     envio = _envio(sesion_lucg, r1.envio_id)
     derivada = derivar_estado(
-        _eventos_aplicables(sesion_lucg, r1.envio_id), monto_recaudo=envio["monto_recaudo"]
+        eventos_aplicables(sesion_lucg, r1.envio_id), monto_recaudo=envio["monto_recaudo"]
     )
     guardada = Proyeccion(
         EstadoOperativo(envio["estado_operativo"]),
@@ -735,17 +718,6 @@ def test_payload_no_json_se_rechaza(payload: dict[str, Any]) -> None:
 # --- errores de entrada y RLS ----------------------------------------------------------------------
 
 
-def test_bulto_id_no_soportado(sesion_lucg: Session) -> None:
-    cuenta = crear_cuenta(sesion_lucg)
-    _, r = _llegada(sesion_lucg, cuenta, _guia())
-    with pytest.raises(EventoPorBultoNoSoportado) as e:
-        registrar_evento(
-            sesion_lucg, nuevo_evento(ENTREGA, CONECTOR, envio_id=r.envio_id, bulto_id=uuid.uuid4())
-        )
-    assert (e.value.codigo, e.value.status) == ("EVENTO_POR_BULTO_NO_SOPORTADO", 422)
-    assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
-
-
 def test_envio_inexistente(sesion_lucg: Session) -> None:
     with pytest.raises(EnvioNoEncontrado) as e:
         registrar_evento(sesion_lucg, nuevo_evento(ENTREGA, CONECTOR, envio_id=uuid.uuid4()))
@@ -776,7 +748,7 @@ def test_recaudo_pendiente_y_cobrado_sin_tocar_estado(sesion_lucg: Session, acto
     _, r = _llegada(sesion_lucg, cuenta, guia, datos=datos)
     assert _envio(sesion_lucg, r.envio_id)["estado_recaudo"] == "PENDIENTE"
 
-    c = registrar_evento(sesion_lucg, _de_usuario(actores, TipoEvento.RECAUDO_COBRADO, envio_id=r.envio_id))
+    c = registrar_evento(sesion_lucg, de_usuario(actores, TipoEvento.RECAUDO_COBRADO, envio_id=r.envio_id))
     envio = _envio(sesion_lucg, r.envio_id)
     assert envio["estado_recaudo"] == "COBRADO"
     assert c.estado_operativo is EstadoOperativo.RECIBIDO_BODEGA
@@ -788,7 +760,7 @@ def test_recaudo_sin_monto_rechaza_cobro(sesion_lucg: Session, actores: Actores)
     _, r = _llegada(sesion_lucg, cuenta, _guia())
     assert _envio(sesion_lucg, r.envio_id)["estado_recaudo"] == "NO_APLICA"
     with pytest.raises(TransicionInvalida):
-        registrar_evento(sesion_lucg, _de_usuario(actores, TipoEvento.RECAUDO_COBRADO, envio_id=r.envio_id))
+        registrar_evento(sesion_lucg, de_usuario(actores, TipoEvento.RECAUDO_COBRADO, envio_id=r.envio_id))
     assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
 
 
@@ -924,6 +896,116 @@ def test_diferencias_ignoran_lo_que_agrega_el_servidor(sesion_lucg: Session) -> 
     with pytest.raises(EventoIdReutilizado) as e:
         registrar_evento(sesion_lucg, ev.model_copy(update={"payload": {"fila": 4}}))
     assert e.value.diferencias == ["fila"]
+
+
+# --- eventos por bulto (D-01..D-05 de 2.2, ADR-023) ----------------------------------------------
+
+
+def _estados(s: Session, envio_id: uuid.UUID) -> list[str]:
+    return [b["estado"] for b in bultos_detalle(s, envio_id)]
+
+
+def _rastro(s: Session, envio_id: uuid.UUID) -> tuple[Any, ...]:
+    """Todo lo que un evento rechazado no debe tocar: eventos, envío, bultos y auditoría (T-2.2-22)."""
+    auditoria = s.execute(text("select count(*) from app.auditoria")).scalar_one()
+    return (
+        _conteo_eventos(s, envio_id),
+        _proyeccion(_envio(s, envio_id)),
+        bultos_detalle(s, envio_id),
+        auditoria,
+    )
+
+
+def test_bulto_evento_dirigido_cambia_solo_ese_bulto(sesion_lucg: Session, actores: Actores) -> None:
+    envio_id, (b1, b2) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
+    ev = de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id, bulto_id=b1)
+    r = registrar_evento(sesion_lucg, ev)
+
+    assert _estados(sesion_lucg, envio_id) == ["DISPONIBLE_ASIGNACION", "RECIBIDO_BODEGA"]
+    assert _evento_guardado(sesion_lucg, ev.id)["bulto_id"] == b1
+    # El agregado es el del bulto más atrasado (D-02): el envío sigue en bodega.
+    assert r.estado_operativo is EstadoOperativo.RECIBIDO_BODEGA
+    assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "RECIBIDO_BODEGA"
+    comparar_con_derivacion(sesion_lucg, envio_id)
+
+    registrar_evento(sesion_lucg, de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id, bulto_id=b2))
+    assert _estados(sesion_lucg, envio_id) == ["DISPONIBLE_ASIGNACION"] * 2
+    assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "DISPONIBLE_ASIGNACION"
+    comparar_con_derivacion(sesion_lucg, envio_id)
+
+
+def test_bulto_sin_bulto_id_cambia_solo_los_que_lo_admiten(sesion_lucg: Session, actores: Actores) -> None:
+    """D-03: CLASIFICADO del envío con un bulto en RECIBIDO_BODEGA y otro BLOQUEADO_BODEGA."""
+    envio_id, (_, b2) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
+    registrar_evento(sesion_lucg, de_usuario(actores, TipoEvento.BLOQUEADO, envio_id=envio_id, bulto_id=b2))
+    assert _estados(sesion_lucg, envio_id) == ["RECIBIDO_BODEGA", "BLOQUEADO_BODEGA"]
+
+    ev = de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id)
+    registrar_evento(sesion_lucg, ev)
+    assert _estados(sesion_lucg, envio_id) == ["DISPONIBLE_ASIGNACION", "BLOQUEADO_BODEGA"]
+    assert _evento_guardado(sesion_lucg, ev.id)["bulto_id"] is None
+    assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "BLOQUEADO_BODEGA"
+    comparar_con_derivacion(sesion_lucg, envio_id)
+
+
+def test_bulto_ninguno_admite_es_409_sin_rastro(sesion_lucg: Session, actores: Actores) -> None:
+    envio_id, _ = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
+    antes = _rastro(sesion_lucg, envio_id)
+    with pytest.raises(TransicionInvalida) as e:
+        registrar_evento(sesion_lucg, de_usuario(actores, TipoEvento.INTENTO_EXITOSO, envio_id=envio_id))
+    assert e.value.status == 409
+    assert _rastro(sesion_lucg, envio_id) == antes
+
+
+def test_bulto_dirigido_que_no_lo_admite_es_409_sin_rastro(sesion_lucg: Session, actores: Actores) -> None:
+    envio_id, (b1, _) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
+    antes = _rastro(sesion_lucg, envio_id)
+    with pytest.raises(TransicionInvalida):
+        registrar_evento(
+            sesion_lucg, de_usuario(actores, TipoEvento.DESBLOQUEADO, envio_id=envio_id, bulto_id=b1)
+        )
+    assert _rastro(sesion_lucg, envio_id) == antes
+
+
+def test_bulto_de_otro_envio_o_inexistente_es_bulto_no_encontrado(
+    sesion_lucg: Session, actores: Actores
+) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    envio_id, _ = envio_dos_bultos(sesion_lucg, cuenta)
+    _, (ajeno, _) = envio_dos_bultos(sesion_lucg, cuenta)
+    antes = _rastro(sesion_lucg, envio_id)
+    for bulto_id in (ajeno, uuid.uuid4()):
+        with pytest.raises(BultoNoEncontrado) as e:
+            registrar_evento(
+                sesion_lucg,
+                de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id, bulto_id=bulto_id),
+            )
+        assert (e.value.codigo, e.value.status) == ("BULTO_NO_ENCONTRADO", 422)
+    assert _rastro(sesion_lucg, envio_id) == antes
+
+
+def test_bulto_id_con_envio_nuevo_es_payload_invalido(sesion_lucg: Session) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    with pytest.raises(PayloadInvalido):
+        _llegada(sesion_lucg, cuenta, guia, bulto_id=uuid.uuid4())
+    assert _conteo_guia(sesion_lucg, cuenta, guia) == SIN_NADA
+
+
+def test_bulto_proyeccion_igual_a_derivacion_tras_cada_evento(sesion_lucg: Session, actores: Actores) -> None:
+    """D-05: tras cada evento válido, bultos y envío guardados == derivar_envio sobre lo guardado."""
+    envio_id, (b1, b2) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
+    comparar_con_derivacion(sesion_lucg, envio_id)
+    pasos = [
+        de_usuario(actores, TipoEvento.BLOQUEADO, envio_id=envio_id, bulto_id=b2),
+        de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id),
+        de_usuario(actores, TipoEvento.DESBLOQUEADO, envio_id=envio_id, bulto_id=b2),
+        de_usuario(actores, TipoEvento.ASIGNADO, envio_id=envio_id, bulto_id=b1),
+        nuevo_evento(ENTREGA, CONECTOR, envio_id=envio_id),
+    ]
+    for ev in pasos:
+        registrar_evento(sesion_lucg, ev)
+        comparar_con_derivacion(sesion_lucg, envio_id)
+    assert _estados(sesion_lucg, envio_id) == ["ENTREGADO"] * 2
 
 
 def test_diferencias_error_sin_lista_y_ordenado() -> None:
