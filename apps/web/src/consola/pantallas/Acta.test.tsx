@@ -2,7 +2,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "../lib/prueba";
 import { DetalleActa } from "./Acta";
 
@@ -73,7 +73,7 @@ const RUTA = "/consola/actas/a1?cuenta=c9";
 
 const llamadasPost = (ruta: string) => POST.mock.calls.filter((c) => c[0] === ruta);
 
-let abrir: ReturnType<typeof vi.spyOn>;
+let abrir: MockInstance<typeof window.open>;
 beforeEach(() => {
   GET.mockReset();
   POST.mockReset();
