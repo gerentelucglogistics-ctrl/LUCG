@@ -373,4 +373,17 @@ def reconciliar_cargos(context: procrastinate.JobContext, timestamp: int) -> Non
         raise fallo
 
 
+# --- actas de recepción y su correo (D-11..D-13 de 2.3) ---------------------------------------------------
+
+
+async def encolar_acta(acta_id: uuid.UUID) -> None:
+    """Encola el job del acta; llamar después del commit. (Se completa en la tarea 2 del plan 13.)"""
+    raise NotImplementedError
+
+
+async def encolar_notificacion_async(notificacion_id: uuid.UUID) -> bool:
+    """Encola el envío de la notificación desde la API. (Se completa en la tarea 2 del plan 13.)"""
+    raise NotImplementedError
+
+
 # Fase 4+: procesar_evidencia, generar_acta, reporte_diario, notificar

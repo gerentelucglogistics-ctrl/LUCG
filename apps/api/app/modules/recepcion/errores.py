@@ -172,3 +172,10 @@ class NotificacionYaEnviada(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("NOTIFICACION_YA_ENVIADA", "La notificación ya se envió")
+
+
+class PdfActaNoListo(ErrorDominio):
+    """El job del acta aún no generó su PDF. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("PDF_ACTA_NO_LISTO", "El PDF del acta todavía no está listo")

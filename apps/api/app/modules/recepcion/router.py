@@ -9,9 +9,15 @@
 - Recepción por escaneo (R31): `POST /{relacion_id}/lecturas`, `/sobrantes` y `/fotos`,
   `GET /{relacion_id}/fotos/{sha256}/url`, `POST /{relacion_id}/anulaciones` y `GET /{relacion_id}/recepcion`.
 
+- Cierre (D-11): `POST /{relacion_id}/cierres` emite el acta (`envios.recibir`) y `POST /{relacion_id}/cierre`
+  da por cerrada la relación (`relaciones.cerrar`).
+- Actas (`router_actas`, D-11..D-13): `GET /actas`, `GET /actas/{id}`, `GET /actas/{id}/pdf` con `actas.ver`;
+  `POST /actas/{id}/objecion`, `/resolucion` y `/reenvio` con `actas.gestionar`.
+
 Solo internos: `relaciones.ver` (coordinador, bodega, superadministrador) para leer y `relaciones.importar`
 (coordinador, superadministrador) para subir y elegir la cuenta. Lecturas, sobrantes y fotos exigen además
-`envios.recibir`; deshacer una lectura, `envios.corregir` (coordinador, superadministrador).
+`envios.recibir`; deshacer una lectura, `envios.corregir` (coordinador, superadministrador). Bodega cierra la
+recepción pero no la relación ni gestiona actas.
 """
 
 import uuid
@@ -24,32 +30,41 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import Principal, requiere_permiso
-from app.core.db import SesionDep, SessionLocal
-from app.core.idempotency import ClaveIdempotencia
+from app.core.db import SesionDep, SessionLocal, fijar_contexto
+from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
 from app.core.paginacion import Limite, Posicion
-from app.jobs.worker import encolar_relacion
+from app.jobs.worker import encolar_acta, encolar_notificacion_async, encolar_relacion
 from app.modules.conectores.imile.columnas import MIME_XLSX
 from app.modules.conectores.imile.errores import ArchivoDemasiadoGrande, ArchivoInvalido
 
 # Mismo tope que IMILE (10 MB + margen multipart): 413 antes de parsear el multipart (T-2.3-32).
 from app.modules.conectores.imile.router import RutaConTope
-from app.modules.recepcion import lecturas, relaciones
+from app.modules.recepcion import actas, lecturas, notificaciones, relaciones
 from app.modules.recepcion.esquemas import (
+    ActaDetalleOut,
+    ActaOut,
     AnulacionIn,
     AnulacionOut,
+    CierreRelacionIn,
     CuentaRelacionOut,
     DetalleRelacionOut,
+    EstadoActa,
     EstadoRecepcionOut,
     EstadoRelacion,
     FotoOut,
     LecturaIn,
     LecturaOut,
+    ObjecionIn,
+    PaginaActasOut,
     PaginaRelacionesOut,
+    ReenvioOut,
     RelacionOut,
+    ResolucionIn,
     ResultadoFilaRelacion,
     SobranteCreadoOut,
     SobranteIn,
     UrlFotoOut,
+    UrlPdfActaOut,
 )
 from app.modules.recepcion.plantilla import Formato, plantilla_xlsx
 
@@ -70,7 +85,16 @@ _puede_corregir = requiere_permiso("envios.corregir")
 ImportadorDep = Annotated[Principal, Depends(_puede_importar)]
 RecibidorDep = Annotated[Principal, Depends(_puede_recibir)]
 CorrectorDep = Annotated[Principal, Depends(_puede_corregir)]
+CerradorDep = Annotated[Principal, Depends(requiere_permiso("relaciones.cerrar"))]
+GestorActasDep = Annotated[Principal, Depends(requiere_permiso("actas.gestionar"))]
 _FORMATOS: dict[str, Formato] = {".xlsx": "XLSX", ".csv": "CSV"}
+# Ámbitos de `Idempotency-Key`: el cuerpo guardado lleva el id de la ruta (otra relación o acta con la misma
+# clave → 422 IDEMPOTENCY_KEY_REUTILIZADA) y la respuesta guardada es solo el id del recurso.
+_AMBITO_CIERRES = "recepcion.cierres"
+_AMBITO_CIERRES_RELACION = "recepcion.cierres_relacion"
+_AMBITO_OBJECIONES = "actas.objeciones"
+_AMBITO_RESOLUCIONES = "actas.resoluciones"
+_AMBITO_REENVIOS = "actas.reenvios"
 
 
 def hora_actual() -> datetime:
@@ -79,10 +103,11 @@ def hora_actual() -> datetime:
 
 
 def sesion_importacion() -> Iterator[Session]:
-    """Sesión SIN transacción abierta: `crear_relacion` fija el contexto y hace su propio commit.
+    """Sesión SIN transacción abierta para las rutas que encolan: el servicio (o la ruta) fija el contexto y
+    confirma ANTES de encolar (subida de relación, cierre de recepción, reenvío del acta).
 
-    No se usa `SesionDep` en el POST: confirmaría al salir de la ruta, después del encolado, y el job podría
-    buscar una relación que aún no se ve (Pitfall 5).
+    No se usa `SesionDep`: confirmaría al salir de la ruta, después del encolado, y el job podría buscar algo
+    que aún no se ve (Pitfall 5).
     """
     with SessionLocal() as s:
         yield s
@@ -242,6 +267,66 @@ def recepcion(relacion_id: uuid.UUID, s: SesionDep) -> EstadoRecepcionOut:
     return lecturas.estado_recepcion(s, relacion_id)
 
 
+# --- cierre de la recepción (acta) y de la relación (D-11) ------------------------------------------
+
+
+def _cerrar_recepcion(s: Session, p: Principal, relacion_id: uuid.UUID, clave: str) -> ActaOut:
+    fijar_contexto(s, p)
+    acta, _ = idempotente_sin_datos(
+        s,
+        ambito=_AMBITO_CIERRES,
+        clave=clave,
+        cuerpo={"relacion_id": str(relacion_id)},
+        ejecutar=lambda: actas.cerrar(s, principal=p, relacion_id=relacion_id, ahora=hora_actual()),
+        releer=lambda acta_id: actas.leer_acta(s, acta_id),
+    )
+    s.commit()
+    return acta
+
+
+@router.post("/{relacion_id}/cierres", response_model=ActaOut, status_code=201)
+async def cierre_recepcion(
+    relacion_id: uuid.UUID,
+    p: RecibidorDep,
+    clave: ClaveIdempotencia,
+    s: Annotated[Session, Depends(sesion_importacion)],
+) -> ActaOut:
+    """Emite el acta de lo recibido (la primera siempre; las complementarias con algo nuevo), confirma y
+    DESPUÉS encola su job (RECEPCION_CERRADA por envío, PDF y correo).
+
+    La misma `Idempotency-Key` devuelve la misma acta y vuelve a encolar su job (idempotente): repara un
+    encolado perdido entre el commit y la cola.
+    """
+    acta = await run_in_threadpool(_cerrar_recepcion, s, p, relacion_id, clave)
+    await encolar_acta(acta.id)
+    return acta
+
+
+@router.post("/{relacion_id}/cierre", response_model=RelacionOut)
+def cierre_relacion(
+    relacion_id: uuid.UUID, datos: CierreRelacionIn, p: CerradorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> RelacionOut:
+    """El coordinador da por cerrada la relación con motivo; los faltantes siguen por recibir.
+
+    409 ACTA_PENDIENTE si algo recibido, dañado o sobrante no está aún en un acta.
+    """
+    relacion, _ = idempotente_sin_datos(
+        s,
+        ambito=_AMBITO_CIERRES_RELACION,
+        clave=clave,
+        cuerpo={"relacion_id": str(relacion_id), **datos.model_dump(mode="json")},
+        ejecutar=lambda: actas.cerrar_relacion(
+            s,
+            relacion_id=relacion_id,
+            actor_id=uuid.UUID(p.user_id),
+            motivo=datos.motivo,
+            ahora=hora_actual(),
+        ),
+        releer=lambda i: relaciones.leer_relacion(s, i),
+    )
+    return relacion
+
+
 @router.get("/{relacion_id}", response_model=DetalleRelacionOut)
 def detalle(
     relacion_id: uuid.UUID,
@@ -252,3 +337,117 @@ def detalle(
 ) -> DetalleRelacionOut:
     """Relación, avance y filas con `fila >= desde_fila` (a lo sumo `limite`); 404 si no es visible."""
     return relaciones.detalle(s, relacion_id, resultado=resultado, desde_fila=desde_fila, limite=limite)
+
+
+# --- actas de recepción (D-11, D-12, D-13) ----------------------------------------------------------
+
+router_actas = APIRouter(
+    prefix="/actas", tags=["recepcion"], dependencies=[Depends(requiere_permiso("actas.ver"))]
+)
+
+
+@router_actas.get("", response_model=PaginaActasOut)
+def lista_actas(
+    s: SesionDep,
+    cuenta_id: uuid.UUID | None = None,
+    relacion_id: uuid.UUID | None = None,
+    estado: EstadoActa | None = None,
+    posicion: Posicion = 0,
+    limite: Limite = 50,
+) -> PaginaActasOut:
+    """Actas, la más reciente primero; filtros por cuenta, relación y estado."""
+    return actas.listar_actas(
+        s, cuenta_id=cuenta_id, relacion_id=relacion_id, estado=estado, posicion=posicion, limite=limite
+    )
+
+
+@router_actas.get("/{acta_id}", response_model=ActaDetalleOut)
+def detalle_acta(acta_id: uuid.UUID, s: SesionDep) -> ActaDetalleOut:
+    """Acta con sus renglones congelados; la huella se verifica al leer (500 INTEGRIDAD_ACTA si no cuadra)."""
+    return actas.leer_acta(s, acta_id)
+
+
+@router_actas.get("/{acta_id}/pdf", response_model=UrlPdfActaOut)
+def pdf_acta(acta_id: uuid.UUID, s: SesionDep) -> UrlPdfActaOut:
+    """URL firmada (300 s) del PDF; 409 PDF_ACTA_NO_LISTO mientras el job no lo genere."""
+    return UrlPdfActaOut(url=actas.url_pdf(s, acta_id), expira_en_segundos=actas.SEGUNDOS_URL_PDF)
+
+
+@router_actas.post("/{acta_id}/objecion", response_model=ActaOut)
+def objecion(
+    acta_id: uuid.UUID, datos: ObjecionIn, p: GestorActasDep, s: SesionDep, clave: ClaveIdempotencia
+) -> ActaOut:
+    """El coordinador registra la objeción que la cuenta envió respondiendo el correo (D-12)."""
+    acta, _ = idempotente_sin_datos(
+        s,
+        ambito=_AMBITO_OBJECIONES,
+        clave=clave,
+        cuerpo={"acta_id": str(acta_id), **datos.model_dump(mode="json")},
+        ejecutar=lambda: actas.objetar(
+            s,
+            acta_id=acta_id,
+            actor_id=uuid.UUID(p.user_id),
+            recibida_en=datos.recibida_en,
+            motivo=datos.motivo,
+            ahora=hora_actual(),
+        ),
+        releer=lambda i: actas.leer_acta(s, i),
+    )
+    return acta
+
+
+@router_actas.post("/{acta_id}/resolucion", response_model=ActaOut)
+def resolucion(
+    acta_id: uuid.UUID, datos: ResolucionIn, p: GestorActasDep, s: SesionDep, clave: ClaveIdempotencia
+) -> ActaOut:
+    """Resuelve la objeción del acta (OBJETADA → RESUELTA)."""
+    acta, _ = idempotente_sin_datos(
+        s,
+        ambito=_AMBITO_RESOLUCIONES,
+        clave=clave,
+        cuerpo={"acta_id": str(acta_id), **datos.model_dump(mode="json")},
+        ejecutar=lambda: actas.resolver(
+            s,
+            acta_id=acta_id,
+            actor_id=uuid.UUID(p.user_id),
+            resolucion=datos.resolucion,
+            ahora=hora_actual(),
+        ),
+        releer=lambda i: actas.leer_acta(s, i),
+    )
+    return acta
+
+
+def _reenviar(s: Session, p: Principal, acta_id: uuid.UUID, clave: str) -> tuple[ReenvioOut, bool]:
+    fijar_contexto(s, p)
+    hecho = idempotente_sin_datos(
+        s,
+        ambito=_AMBITO_REENVIOS,
+        clave=clave,
+        cuerpo={"acta_id": str(acta_id)},
+        ejecutar=lambda: ReenvioOut(
+            id=notificaciones.reenviar(s, acta_id, actor_id=uuid.UUID(p.user_id), ahora=hora_actual()),
+            acta_id=acta_id,
+        ),
+        releer=lambda i: ReenvioOut(id=i, acta_id=acta_id),
+    )
+    s.commit()
+    return hecho
+
+
+@router_actas.post("/{acta_id}/reenvio", response_model=ReenvioOut, status_code=201)
+async def reenvio(
+    acta_id: uuid.UUID,
+    p: GestorActasDep,
+    clave: ClaveIdempotencia,
+    s: Annotated[Session, Depends(sesion_importacion)],
+) -> ReenvioOut:
+    """Notificación nueva de un acta cuyos correos fallaron todos; confirma y DESPUÉS encola su envío.
+
+    Reenviar la misma `Idempotency-Key` devuelve la misma notificación sin encolar otra vez (el periódico
+    `reintentar_notificaciones` repara un encolado perdido).
+    """
+    notificacion, nueva = await run_in_threadpool(_reenviar, s, p, acta_id, clave)
+    if nueva:
+        await encolar_notificacion_async(notificacion.id)
+    return notificacion
