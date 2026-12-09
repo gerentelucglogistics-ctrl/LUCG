@@ -125,6 +125,53 @@ def llevar_a_ruta(
         registrar_evento(s, ev)
 
 
+def envio_imile_legado(s: Session, cuenta_id: uuid.UUID, codigos: list[str]) -> uuid.UUID:
+    """Envío como los del conector IMILE anteriores a 0014 (D-15): IMILE_LLEGADA sin `ubicacion_id` y
+    proyección RECIBIDO_BODEGA en BODEGA con `custodia_id` nulo (envío y bultos).
+
+    Exige una sesión sobre la conexión `postgres` con `set local role lucg_api` (como en test_custodia):
+    escribe como `postgres`, anuncia el evento (ADR-011, el trigger de la proyección lo exige) y vuelve a
+    `lucg_api`. Hora del servidor clock_timestamp() (Pitfall 8)."""
+    s.execute(text("reset role"))
+    try:
+        envio = s.execute(
+            text("insert into app.envios (cuenta_id) values (:c) returning id"), {"c": cuenta_id}
+        ).scalar_one()
+        for codigo in codigos:
+            s.execute(
+                text("insert into app.bultos (envio_id, cuenta_id, codigo) values (:e, :c, :k)"),
+                {"e": envio, "c": cuenta_id, "k": codigo},
+            )
+        evento = uuid.uuid4()
+        s.execute(
+            text(
+                "insert into app.eventos (id, envio_id, cuenta_id, tipo, hora_servidor, hora_dispositivo,"
+                " actor_tipo, payload) values (:id, :e, :c, 'IMILE_LLEGADA', clock_timestamp(), :h,"
+                " 'CONECTOR', '{}'::jsonb)"
+            ),
+            {"id": evento, "e": envio, "c": cuenta_id, "h": datetime.now(UTC)},
+        )
+        s.execute(text("select set_config('app.evento_en_curso', :id, true)"), {"id": str(evento)})
+        s.execute(
+            text(
+                "update app.envios set estado_operativo = 'RECIBIDO_BODEGA', custodia_tipo = 'BODEGA'"
+                " where id = :e"
+            ),
+            {"e": envio},
+        )
+        s.execute(
+            text(
+                "update app.bultos set estado = 'RECIBIDO_BODEGA', custodia_tipo = 'BODEGA'"
+                " where envio_id = :e"
+            ),
+            {"e": envio},
+        )
+        s.execute(text("select set_config('app.evento_en_curso', '', true)"))
+    finally:
+        s.execute(text("set local role lucg_api"))
+    return uuid.UUID(str(envio))
+
+
 # --- lectura de lo guardado ------------------------------------------------------------------------
 
 

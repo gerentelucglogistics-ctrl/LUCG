@@ -220,7 +220,11 @@ def test_solo_lectura_en_openapi(client: TestClient) -> None:
     rutas = {
         k: v for k, v in client.get("/openapi.json").json()["paths"].items() if k.startswith("/api/v1/envios")
     }
-    assert set(rutas) == {"/api/v1/envios/resolver", "/api/v1/envios/{envio_id}"}
+    assert set(rutas) == {
+        "/api/v1/envios/resolver",
+        "/api/v1/envios/{envio_id}",
+        "/api/v1/envios/{envio_id}/custodia",
+    }
     assert all(set(metodos) == {"get"} for metodos in rutas.values())
 
 
