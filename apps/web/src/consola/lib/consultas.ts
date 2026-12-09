@@ -15,6 +15,8 @@ export const claves = {
   resumen: (cuenta: string) => ["resumen", cuenta] as const,
   resolver: (ref: string, cuenta: string) => ["resolver", cuenta, ref] as const,
   envio: (id: string) => ["envio", id] as const,
+  // Cuelga del prefijo del envío: invalidar el envío refresca también su cadena de custodia.
+  custodia: (id: string) => ["envio", id, "custodia"] as const,
   pendientes: (cuenta: string, filtros: object) => ["pendientes", cuenta, filtros] as const,
   vencimientos: (cuenta: string, tipo: string, posicion: number) => ["vencimientos", cuenta, tipo, posicion] as const,
   municipios: ["municipios"] as const,
@@ -101,6 +103,15 @@ export function useEnvio(id: string) {
   return useQuery({
     queryKey: claves.envio(id),
     queryFn: async () => datos(await api.GET("/api/v1/envios/{envio_id}", { params: { path: { envio_id: id } } })),
+  });
+}
+
+/** Cadena de custodia del envío y de cada bulto (D-14): tramos, nombres y «supuesto» los resuelve la API. */
+export function useCustodia(id: string) {
+  return useQuery({
+    queryKey: claves.custodia(id),
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/envios/{envio_id}/custodia", { params: { path: { envio_id: id } } })),
   });
 }
 

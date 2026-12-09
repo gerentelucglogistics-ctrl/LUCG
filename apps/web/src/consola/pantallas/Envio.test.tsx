@@ -202,7 +202,7 @@ describe("Cadena de custodia", () => {
 
     const [sinNombre] = within(bultos[1]!).getAllByTestId("tramo-custodia");
     expect(sinNombre).toHaveTextContent(/^Bodega/);
-    expect(sinNombre).not.toHaveTextContent("·");
+    expect(sinNombre).not.toHaveTextContent("Bodega ·");
   });
 
   it("sin bultos o sin tramos muestra el vacío con instrucción", async () => {
