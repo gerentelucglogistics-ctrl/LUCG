@@ -237,6 +237,11 @@ def test_decimales_invalidos_sin_el_valor(texto: Any) -> None:
         ({"bultos": "dos"}, "BULTOS_INVALIDO"),
         ({"bultos": 1.5}, "BULTOS_INVALIDO"),
         ({"bultos": True}, "BULTOS_INVALIDO"),
+        ({"bultos": float("nan")}, "BULTOS_INVALIDO"),
+        ({"bultos": float("inf")}, "BULTOS_INVALIDO"),
+        ({"bultos": Decimal("NaN")}, "BULTOS_INVALIDO"),
+        ({"bultos": Decimal("2.5")}, "BULTOS_INVALIDO"),
+        ({"bultos": "   "}, "BULTOS_OBLIGATORIO"),
         ({"bultos": 0}, "BULTOS_FUERA_DE_RANGO"),
         ({"bultos": "100"}, "BULTOS_FUERA_DE_RANGO"),
         ({"bultos": 2, "codigos_bulto": "A;B;C"}, "CODIGOS_NO_COINCIDEN"),
@@ -348,9 +353,44 @@ def test_xlsx_corrupto_o_bomba_zip_es_invalido() -> None:
             leer_filas(datos, "XLSX")
 
 
-def test_csv_que_no_es_texto_es_invalido() -> None:
-    with pytest.raises(ArchivoInvalido):
-        leer_filas(b"\xff\xfe\x00\x00basura\x00", "CSV")
+@pytest.mark.parametrize(
+    "datos",
+    [
+        b"\xff\xfe\x00\x00basura\x00",  # no es UTF-8
+        csv_bytes([";".join(COLUMNAS), "R-1\x00;1"]),  # NUL
+        csv_bytes([";".join(COLUMNAS), "R-1;1;;" + "x" * 200_000]),  # campo más grande que el tope de csv
+    ],
+)
+def test_csv_que_no_es_texto_es_invalido(datos: bytes) -> None:
+    with pytest.raises(ArchivoInvalido) as e:
+        leer_filas(datos, "CSV")
+    assert "x" * 10 not in e.value.detalle and "R-1" not in e.value.detalle
+
+
+def test_csv_con_campo_de_varias_lineas_numera_por_linea_de_inicio() -> None:
+    datos = csv_bytes(
+        [
+            ";".join(COLUMNAS),
+            'R-1;1;;Destinatario Prueba 1;3000000001;Calle 1;Turbo;;;"linea 1',
+            'linea 2"',
+            "R-2;1;;Destinatario Prueba 2;3000000002;Calle 2;Turbo;;;",
+        ]
+    )
+    assert [f.numero for f in leer_filas(datos, "CSV")] == [2, 4]
+
+
+def test_xlsx_usa_la_primera_hoja_con_la_cabecera() -> None:
+    wb = Workbook()
+    otra = wb.active
+    assert otra is not None
+    otra.append(["instrucciones"])
+    hoja = wb.create_sheet("relacion")
+    hoja.append(list(COLUMNAS))
+    hoja.append(["R-1", 1, None, "Destinatario Prueba 1", "3000000001", "Calle 1", "Turbo"])
+    buf = BytesIO()
+    wb.save(buf)
+    (fila,) = validar_todas(buf.getvalue(), "XLSX")
+    assert isinstance(fila, FilaRelacion)
 
 
 def test_mas_de_max_filas_es_invalido() -> None:
