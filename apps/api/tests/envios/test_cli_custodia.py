@@ -24,12 +24,18 @@ Actores = tuple[uuid.UUID, uuid.UUID]
 
 
 @pytest.fixture
-def actores_confirmados(engine_admin: Engine) -> Actores:
-    """(superadministrador, repartidor con ficha activa), confirmados."""
+def actores_confirmados(engine_admin: Engine) -> Iterator[Actores]:
+    """(superadministrador, repartidor con ficha activa), confirmados.
+
+    Al terminar se desactiva la ficha: otras pruebas exigen que la base local no tenga repartidores activos
+    confirmados (p. ej. tests/liquidacion/test_generacion.py::test_pendientes_sin_repartidores).
+    """
     with Session(engine_admin) as s:
         actores = crear_actor(s, "superadministrador"), crear_actor(s, "repartidor")
         s.commit()
-    return actores
+    yield actores
+    with engine_admin.begin() as c:
+        c.execute(text("update app.repartidores set activo = false where usuario_id = :u"), {"u": actores[1]})
 
 
 def _sembrar(cuenta: uuid.UUID, actores: Actores) -> int:
