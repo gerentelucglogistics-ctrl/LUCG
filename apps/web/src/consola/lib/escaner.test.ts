@@ -74,4 +74,26 @@ describe("lector de la consola", () => {
       vi.unstubAllGlobals();
     }
   });
+  it("si otro escaneo ya tomó el video (efecto doble de StrictMode), el que falla no le vacía srcObject", async () => {
+    const { iniciarEscaneo } = await import("./escaner");
+    const pista = { stop: vi.fn() };
+    const stream = { getTracks: () => [pista] };
+    const otro = { getTracks: () => [] };
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => stream) } });
+    const abortado = new DOMException("interrumpido por una carga nueva", "AbortError");
+    const video = {
+      srcObject: null as unknown,
+      play: vi.fn(async () => {
+        video.srcObject = otro; // el segundo escaneo asigna su stream y aborta este play()
+        throw abortado;
+      }),
+    };
+    try {
+      await expect(iniciarEscaneo(video as unknown as HTMLVideoElement, () => {})).rejects.toBe(abortado);
+      expect(pista.stop).toHaveBeenCalledOnce();
+      expect(video.srcObject).toBe(otro);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

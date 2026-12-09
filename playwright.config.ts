@@ -40,7 +40,7 @@ export default defineConfig({
     {
       name: "local",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /recepcion\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { driver },
     },
@@ -71,7 +71,7 @@ export default defineConfig({
     {
       name: "dev",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },

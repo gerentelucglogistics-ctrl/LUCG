@@ -121,6 +121,18 @@ describe("Marco", () => {
     expect(await screen.findAllByRole("link", { name: "Cuentas" })).not.toHaveLength(0);
   });
 
+  it("la bodega ve Relaciones y Actas en «Recepción» y no ve IMILE (D-06)", async () => {
+    yoPrueba = { usuario: "beto", permisos: ["envios.ver", "envios.recibir", "relaciones.ver", "actas.ver"] };
+    renderConConsulta(ui, { ruta: "/consola/imile" });
+    await screen.findByText("beto");
+    expect(await screen.findAllByRole("link", { name: "Relaciones" })).not.toHaveLength(0);
+    expect(screen.getAllByRole("link", { name: "Actas" })).not.toHaveLength(0);
+    expect(screen.getAllByText("Recepción")).not.toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Tablero IMILE" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "Cargar archivo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Detalle de relación" })).not.toBeInTheDocument();
+  });
+
   it("mientras /yo carga no filtra las entradas existentes", async () => {
     renderConConsulta(ui, { ruta: "/consola/imile" });
     expect(screen.getAllByRole("link", { name: "Repartidores" })).not.toHaveLength(0);
