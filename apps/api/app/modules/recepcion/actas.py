@@ -10,6 +10,8 @@
   solo con el id del acta.
 - `cerrar_relacion`: el coordinador da por cerrada la relación cuando todo lo recibido ya está en un acta.
 - `procesar_acta` (job reanudable): RECEPCION_CERRADA por envío del acta y PDF en Storage, una sola vez.
+- D-12: `aceptar_vencidas(ahora)` marca ACEPTADA_TACITA lo que venció; `objetar` y `resolver` las registra el
+  coordinador. El reloj siempre se inyecta; ninguna transición crea estados operativos ni eventos.
 
 Este módulo nunca escribe en app.eventos, app.envios ni app.bultos: los eventos van por `registrar_evento`
 (regla 3).
@@ -23,7 +25,8 @@ from datetime import datetime
 from typing import Any
 
 import sentry_sdk
-from sqlalchemy import RowMapping, text
+from sqlalchemy import RowMapping, TextClause, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core import storage
@@ -42,9 +45,12 @@ from app.modules.recepcion.errores import (
     ActaPendiente,
     IntegridadActa,
     NadaQueCerrar,
+    ObjecionFutura,
+    ObjecionTardia,
     RelacionCerrada,
     RelacionNoAbierta,
     RelacionNoEncontrada,
+    TransicionActaInvalida,
 )
 from app.modules.recepcion.esquemas import (
     ActaDetalleOut,
@@ -523,3 +529,121 @@ def procesar_acta(s: Session, acta_id: uuid.UUID) -> list[uuid.UUID]:
     pendientes = [uuid.UUID(str(n)) for n in s.execute(_NOTIFICACIONES_PENDIENTES, {"a": acta_id}).scalars()]
     s.commit()
     return pendientes
+
+
+# --- aceptación tácita, objeción y resolución (D-12) ----------------------------------------------------
+
+_ACEPTAR_VENCIDAS = text(
+    "update app.actas_recepcion set estado = 'ACEPTADA_TACITA', aceptada_en = :ahora"
+    " where estado = 'EMITIDA' and vence_en is not null and vence_en <= :ahora returning id, vence_en"
+)
+_BLOQUEAR_ACTA = text("select id, estado, vence_en from app.actas_recepcion where id = :a for update")
+_OBJETAR = text(
+    "update app.actas_recepcion set estado = 'OBJETADA', objecion_recibida_en = :recibida,"
+    " objecion_registrada_por = :actor, objecion_motivo = :motivo where id = :a"
+)
+_RESOLVER = text(
+    "update app.actas_recepcion set estado = 'RESUELTA', resuelta_en = :ahora, resuelta_por = :actor,"
+    " resolucion = :resolucion where id = :a"
+)
+#: SQLSTATE de `raise exception` en plpgsql (trigger de 0015).
+_RECHAZO_TRIGGER = "P0001"
+
+
+def aceptar_vencidas(s: Session, *, ahora: datetime) -> int:
+    """Marca ACEPTADA_TACITA (aceptada_en = ahora) las actas EMITIDA cuyo plazo venció (`vence_en <= ahora`) y
+    confirma; devuelve cuántas. Sin `vence_en` (notificación aún sin enviar) nunca se aceptan. Auditoría de
+    sistema (sin actor) por acta."""
+    fijar_contexto(s, None)
+    vencidas = s.execute(_ACEPTAR_VENCIDAS, {"ahora": ahora}).all()
+    for acta_id, vence_en in vencidas:
+        auditar(
+            s,
+            actor_id=None,
+            accion="ACTA_ACEPTADA_TACITA",
+            objeto=OBJETO_ACTA,
+            objeto_id=acta_id,
+            antes={"estado": "EMITIDA"},
+            despues={"estado": "ACEPTADA_TACITA", "aceptada_en": ahora, "vence_en": vence_en},
+            motivo=None,
+        )
+    s.commit()
+    return len(vencidas)
+
+
+def _bloquear_acta(s: Session, acta_id: uuid.UUID) -> RowMapping:
+    fila = s.execute(_BLOQUEAR_ACTA, {"a": acta_id}).mappings().one_or_none()
+    if fila is None:
+        raise ActaNoEncontrada()
+    return fila
+
+
+def _cambiar(s: Session, sql: TextClause, params: dict[str, Any]) -> None:
+    """UPDATE del acta en un savepoint: si el trigger lo rechaza (la validación previa no debería dejarlo
+    pasar) sale TRANSICION_ACTA_INVALIDA (409), nunca un 500, y la sesión sigue usable."""
+    try:
+        with s.begin_nested():
+            s.execute(sql, params)
+    except DBAPIError as e:
+        if getattr(e.orig, "sqlstate", None) == _RECHAZO_TRIGGER:
+            raise TransicionActaInvalida() from None
+        raise
+
+
+def objetar(
+    s: Session,
+    *,
+    acta_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    recibida_en: datetime,
+    motivo: str,
+    ahora: datetime,
+) -> ActaOut:
+    """El coordinador registra la objeción que la cuenta envió respondiendo el correo; sin commit.
+
+    EMITIDA → OBJETADA; ACEPTADA_TACITA → OBJETADA solo si la respuesta llegó dentro del plazo (Pitfall 8).
+    `recibida_en` posterior a `ahora` → 422 OBJECION_FUTURA; posterior a `vence_en` → 409 OBJECION_TARDIA;
+    otro estado → 409 TRANSICION_ACTA_INVALIDA. Auditoría ACTA_OBJETADA con el texto en `motivo`.
+    """
+    acta = _bloquear_acta(s, acta_id)
+    if recibida_en > ahora:
+        raise ObjecionFutura()
+    if acta["estado"] not in ("EMITIDA", "ACEPTADA_TACITA"):
+        raise TransicionActaInvalida()
+    if acta["vence_en"] is not None and recibida_en > acta["vence_en"]:
+        raise ObjecionTardia()
+    _cambiar(s, _OBJETAR, {"a": acta_id, "recibida": recibida_en, "actor": actor_id, "motivo": motivo})
+    auditar(
+        s,
+        actor_id=actor_id,
+        accion="ACTA_OBJETADA",
+        objeto=OBJETO_ACTA,
+        objeto_id=acta_id,
+        antes={"estado": acta["estado"]},
+        despues={"estado": "OBJETADA", "recibida_en": recibida_en, "registrada_en": ahora},
+        motivo=motivo,
+    )
+    return _leer_out(s, acta_id)
+
+
+def resolver(
+    s: Session, *, acta_id: uuid.UUID, actor_id: uuid.UUID, resolucion: str, ahora: datetime
+) -> ActaOut:
+    """OBJETADA → RESUELTA con auditoría ACTA_RESUELTA (texto en `motivo`); sin commit. Las consecuencias
+    sobre los envíos se registran aparte con los eventos existentes. Otro estado → TRANSICION_ACTA_INVALIDA.
+    """
+    acta = _bloquear_acta(s, acta_id)
+    if acta["estado"] != "OBJETADA":
+        raise TransicionActaInvalida()
+    _cambiar(s, _RESOLVER, {"a": acta_id, "ahora": ahora, "actor": actor_id, "resolucion": resolucion})
+    auditar(
+        s,
+        actor_id=actor_id,
+        accion="ACTA_RESUELTA",
+        objeto=OBJETO_ACTA,
+        objeto_id=acta_id,
+        antes={"estado": "OBJETADA"},
+        despues={"estado": "RESUELTA", "resuelta_en": ahora},
+        motivo=resolucion,
+    )
+    return _leer_out(s, acta_id)

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core import storage
 from app.core.db import fijar_contexto
+from app.modules.envios.errores import EventoSinPermiso, TransicionInvalida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
@@ -226,3 +227,31 @@ def test_relacion_del_acta_no_cambia(
         text("select estado from app.relaciones where id = :r"), {"r": acta.relacion_id}
     ).scalar_one()
     assert estado == "EN_RECEPCION"
+
+
+@pytest.mark.parametrize("error", ["permiso", "transicion"])
+def test_cierre_rechazado_no_detiene_el_job(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    acta: ActaOut,
+    monkeypatch: pytest.MonkeyPatch,
+    error: str,
+) -> None:
+    """Quien cerró ya no puede registrar (o hubo una carrera): el envío se salta y el PDF sale igual; solo el
+    caso sin permiso avisa a Sentry, con el id del acta."""
+    avisos: list[dict[str, Any]] = []
+    monkeypatch.setattr(actas.sentry_sdk, "capture_message", lambda m, **kw: avisos.append(kw))
+
+    def rechazar(*_: Any, **__: Any) -> None:
+        if error == "permiso":
+            raise EventoSinPermiso(TipoEvento.RECEPCION_CERRADA)
+        raise TransicionInvalida(None, TipoEvento.RECEPCION_CERRADA, ActorTipo.USUARIO)
+
+    monkeypatch.setattr(actas, "registrar_evento", rechazar)
+
+    actas.procesar_acta(sesion_lucg, acta.id)
+
+    assert _cierres(sesion_lucg, acta.id) == []
+    assert _fila(sesion_lucg, acta.id)["pdf_sha256"] is not None
+    esperados = [{"level": "warning", "tags": {"acta_id": str(acta.id)}}] * 3 if error == "permiso" else []
+    assert avisos == esperados
