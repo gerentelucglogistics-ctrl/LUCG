@@ -109,10 +109,10 @@ def test_cargo_con_decimal_falla(sesion_lucg: Session) -> None:
 # --- reverso (D-05; R14) -----------------------------------------------------------------------------
 
 
-def test_reverso_cargo_corrige_sin_mover_el_envio(sesion_lucg: Session) -> None:
+def test_reverso_cargo_corrige_sin_mover_el_envio(sesion_lucg: Session, coordinador: uuid.UUID) -> None:
     envio_id, cargo_id, payload = _con_cargo(sesion_lucg)
     antes = proyeccion_guardada(sesion_lucg, envio_id)
-    actor, reverso_id = uuid.uuid4(), uuid.uuid4()
+    actor, reverso_id = coordinador, uuid.uuid4()
     cargo = {**payload, "cantidad": -1, "valor": "-1500.00"}
     r = registrar_reverso_cargo(
         sesion_lucg,
@@ -149,7 +149,7 @@ def test_reverso_cargo_corrige_sin_mover_el_envio(sesion_lucg: Session) -> None:
     assert otra.duplicado and len(_auditoria(sesion_lucg, envio_id)) == 1
 
 
-def test_reverso_cargo_sin_permiso_desde_el_sistema(sesion_lucg: Session) -> None:
+def test_reverso_cargo_sin_permiso_desde_el_sistema(sesion_lucg: Session, coordinador: uuid.UUID) -> None:
     envio_id, cargo_id, payload = _con_cargo(sesion_lucg)
     reverso_id = uuid.uuid4()
     fijar_contexto(sesion_lucg, "lucg", None, ["sistema"])
@@ -160,7 +160,7 @@ def test_reverso_cargo_sin_permiso_desde_el_sistema(sesion_lucg: Session) -> Non
                 reverso_id=reverso_id,
                 envio_id=envio_id,
                 cargo_id=cargo_id,
-                actor_id=uuid.uuid4(),
+                actor_id=coordinador,
                 motivo=MOTIVO,
                 cargo=payload,
             )
@@ -169,7 +169,7 @@ def test_reverso_cargo_sin_permiso_desde_el_sistema(sesion_lucg: Session) -> Non
     assert _eventos(sesion_lucg, reverso_id) == []
 
 
-def test_reverso_cargo_de_otro_envio_falla(sesion_lucg: Session) -> None:
+def test_reverso_cargo_de_otro_envio_falla(sesion_lucg: Session, coordinador: uuid.UUID) -> None:
     _, cargo_id, payload = _con_cargo(sesion_lucg)
     otro_envio, _ = _entregado(sesion_lucg)
     reverso_id = uuid.uuid4()
@@ -179,7 +179,7 @@ def test_reverso_cargo_de_otro_envio_falla(sesion_lucg: Session) -> None:
             reverso_id=reverso_id,
             envio_id=otro_envio,
             cargo_id=cargo_id,
-            actor_id=uuid.uuid4(),
+            actor_id=coordinador,
             motivo=MOTIVO,
             cargo=payload,
         )
@@ -187,14 +187,14 @@ def test_reverso_cargo_de_otro_envio_falla(sesion_lucg: Session) -> None:
     assert _auditoria(sesion_lucg, otro_envio) == []
 
 
-def test_reverso_cargo_de_envio_inexistente(sesion_lucg: Session) -> None:
+def test_reverso_cargo_de_envio_inexistente(sesion_lucg: Session, coordinador: uuid.UUID) -> None:
     with pytest.raises(EnvioNoEncontrado):
         registrar_reverso_cargo(
             sesion_lucg,
             reverso_id=uuid.uuid4(),
             envio_id=uuid.uuid4(),
             cargo_id=uuid.uuid4(),
-            actor_id=uuid.uuid4(),
+            actor_id=coordinador,
             motivo=MOTIVO,
             cargo={},
         )

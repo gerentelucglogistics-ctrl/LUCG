@@ -23,6 +23,10 @@ from app.modules.envios.errores import TransicionInvalida
 from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, TipoCustodia, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
+    PAYLOAD_SINIESTRO,
+    UBICACION,
+    Actores,
+    actor_para,
     bultos_guardados,
     datos_envio,
     eventos_aplicables,
@@ -51,35 +55,23 @@ PASOS: tuple[tuple[TipoEvento, ActorTipo], ...] = (
     (T.RECAUDO_COBRADO, USUARIO),
     (T.CARGO_GENERADO, SISTEMA),
 )
-# Pocos actores y ubicaciones: así los custodios se repiten y cambian entre pasos.
-ACTORES = (uuid.UUID(int=1), uuid.UUID(int=2))
-UBICACIONES = (uuid.UUID(int=11), uuid.UUID(int=12))
 
 # D-08 de 1.2: el conector trae (o no) el indicador fuera_cobertura; la marca se deriva de él.
 _payload_conector = st.one_of(st.none(), st.fixed_dictionaries({"fuera_cobertura": st.booleans()}))
-_paso_conector = st.tuples(
-    st.sampled_from(PASOS_CONECTOR), st.sampled_from(ACTORES), st.sampled_from(UBICACIONES), _payload_conector
-)
-_paso_simple = st.tuples(
-    st.sampled_from(PASOS), st.sampled_from(ACTORES), st.sampled_from(UBICACIONES), st.just(None)
-)
+_paso_conector = st.tuples(st.sampled_from(PASOS_CONECTOR), _payload_conector)
+_paso_simple = st.tuples(st.sampled_from(PASOS), st.just(None))
+# La custodia de la corrección trae solo el tipo; `_custodia` pone el id del custodio real (D-11).
 _correccion = st.tuples(
     st.just((T.CORRECCION, USUARIO)),
-    st.sampled_from(ACTORES),
-    st.sampled_from(UBICACIONES),
     st.fixed_dictionaries(
         {
             "estado_destino": st.sampled_from(EstadoOperativo).map(str),
             "motivo": st.just("prueba de propiedades"),
         },
-        optional={
-            "custodia": st.fixed_dictionaries(
-                {"tipo": st.sampled_from(TipoCustodia).map(str), "id": st.sampled_from(UBICACIONES).map(str)}
-            )
-        },
+        optional={"custodia": st.fixed_dictionaries({"tipo": st.sampled_from(TipoCustodia).map(str)})},
     ),
 )
-Paso = tuple[tuple[TipoEvento, ActorTipo], uuid.UUID, uuid.UUID, dict[str, Any] | None]
+Paso = tuple[tuple[TipoEvento, ActorTipo], dict[str, Any] | None]
 # `_paso_simple` va dos veces a propósito: pesa la mitad, para que haya secuencias largas.
 SECUENCIAS = st.lists(
     st.one_of(_paso_conector, _paso_simple, _paso_simple, _correccion), min_size=1, max_size=12
@@ -92,10 +84,30 @@ FACTURABLES = st.sampled_from(["ENTREGADO", "RECIBIDO_BODEGA", "EN_RUTA"])
 MONTOS = st.sampled_from([None, Decimal("0"), Decimal("45000")])
 
 
-def _registrar_secuencia(s: Session, envio_id: uuid.UUID, pasos: Sequence[Paso]) -> None:
-    for (tipo, actor), actor_id, ubicacion, payload in pasos:
+def _custodia(custodia: dict[str, Any], actores: Actores) -> dict[str, Any]:
+    """Custodia de una CORRECCION con el custodio real: la bodega del catálogo o el repartidor con ficha."""
+    ids = {TipoCustodia.BODEGA: UBICACION, TipoCustodia.REPARTIDOR: actores["repartidor"]}
+    custodio = ids.get(TipoCustodia(custodia["tipo"]))
+    return custodia if custodio is None else {**custodia, "id": str(custodio)}
+
+
+def _payload(tipo: TipoEvento, payload: dict[str, Any] | None, actores: Actores) -> dict[str, Any]:
+    if tipo is T.SINIESTRO:
+        return dict(PAYLOAD_SINIESTRO)
+    if payload and "custodia" in payload:
+        return {**payload, "custodia": _custodia(payload["custodia"], actores)}
+    return payload or {}
+
+
+def _registrar_secuencia(s: Session, envio_id: uuid.UUID, pasos: Sequence[Paso], actores: Actores) -> None:
+    for (tipo, actor), payload in pasos:
         ev = nuevo_evento(
-            tipo, actor, envio_id=envio_id, actor_id=actor_id, ubicacion_id=ubicacion, payload=payload or {}
+            tipo,
+            actor,
+            envio_id=envio_id,
+            actor_id=actor_para(actores, tipo) if actor is USUARIO else None,
+            ubicacion_id=UBICACION,
+            payload=_payload(tipo, payload, actores),
         )
         try:
             registrar_evento(s, ev)
@@ -121,7 +133,12 @@ def _verificar(s: Session, envio_id: uuid.UUID, monto: Decimal | None, facturabl
 
 
 def _caso(
-    s: Session, pasos: Sequence[Paso], monto: Decimal | None, facturable: str, primero: Primero = LLEGADA
+    s: Session,
+    actores: Actores,
+    pasos: Sequence[Paso],
+    monto: Decimal | None,
+    facturable: str,
+    primero: Primero = LLEGADA,
 ) -> uuid.UUID:
     cuenta = crear_cuenta(s)
     crear_contrato(s, cuenta, {"evento_facturable": facturable})
@@ -129,10 +146,10 @@ def _caso(
     tipo, payload = primero
     r = registrar_evento(
         s,
-        nuevo_evento(tipo, CONECTOR, ubicacion_id=UBICACIONES[0], payload=payload or {}),
+        nuevo_evento(tipo, CONECTOR, ubicacion_id=UBICACION, payload=payload or {}),
         envio_nuevo=datos_envio(cuenta, guia, bultos=[guia, f"{guia}-2"], monto_recaudo=monto),
     )
-    _registrar_secuencia(s, r.envio_id, pasos)
+    _registrar_secuencia(s, r.envio_id, pasos, actores)
     _verificar(s, r.envio_id, monto, facturable)
     return r.envio_id
 
@@ -140,17 +157,35 @@ def _caso(
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(pasos=SECUENCIAS, monto=MONTOS, facturable=FACTURABLES, primero=PRIMEROS)
 @example(
-    pasos=[((T.IMILE_LLEGADA, CONECTOR), ACTORES[0], UBICACIONES[0], {"fuera_cobertura": True})],
+    pasos=[((T.IMILE_LLEGADA, CONECTOR), {"fuera_cobertura": True})],
     monto=None,
     facturable="ENTREGADO",
     primero=(T.IMILE_ENTREGA, None),
 )
+@example(
+    pasos=[
+        ((T.CUSTODIA_REPARTIDOR, USUARIO), None),
+        (
+            (T.CORRECCION, USUARIO),
+            {"estado_destino": "RECIBIDO_BODEGA", "motivo": "x", "custodia": {"tipo": "BODEGA"}},
+        ),
+        ((T.SINIESTRO, USUARIO), None),
+    ],
+    monto=None,
+    facturable="ENTREGADO",
+    primero=LLEGADA,
+)
 def test_propiedad_proyeccion_igual_a_derivacion(
-    sesion_lucg: Session, pasos: list[Paso], monto: Decimal | None, facturable: str, primero: Primero
+    sesion_lucg: Session,
+    actores: Actores,
+    pasos: list[Paso],
+    monto: Decimal | None,
+    facturable: str,
+    primero: Primero,
 ) -> None:
     savepoint = sesion_lucg.begin_nested()
     try:
-        envio_id = _caso(sesion_lucg, pasos, monto, facturable, primero)
+        envio_id = _caso(sesion_lucg, actores, pasos, monto, facturable, primero)
         # Estadística (--hypothesis-show-statistics): cuántos eventos quedaron y en qué estado terminó.
         event(f"eventos: {len(eventos_aplicables(sesion_lucg, envio_id))}")
         event(f"estado: {proyeccion_guardada(sesion_lucg, envio_id).estado}")
@@ -158,25 +193,25 @@ def test_propiedad_proyeccion_igual_a_derivacion(
         savepoint.rollback()
 
 
-def test_propiedad_ejemplo_terminal_corregido_y_reentregado(sesion_lucg: Session) -> None:
+def test_propiedad_ejemplo_terminal_corregido_y_reentregado(sesion_lucg: Session, actores: Actores) -> None:
     """Ejemplo explícito: entrega, intento de salir sin corrección, corrección y nueva entrega."""
     pasos: list[Paso] = [
-        ((T.IMILE_ENTREGA, CONECTOR), ACTORES[0], UBICACIONES[0], None),
-        ((T.CLASIFICADO, USUARIO), ACTORES[0], UBICACIONES[0], None),  # rechazado: ENTREGADO es terminal
-        ((T.CORRECCION, USUARIO), ACTORES[1], UBICACIONES[1], {"estado_destino": "EN_RUTA", "motivo": "x"}),
-        ((T.IMILE_ENTREGA, CONECTOR), ACTORES[0], UBICACIONES[0], None),
-        ((T.IMILE_LLEGADA, CONECTOR), ACTORES[0], UBICACIONES[0], None),  # conflicto del conector
+        ((T.IMILE_ENTREGA, CONECTOR), None),
+        ((T.CLASIFICADO, USUARIO), None),  # rechazado: ENTREGADO es terminal
+        ((T.CORRECCION, USUARIO), {"estado_destino": "EN_RUTA", "motivo": "x"}),
+        ((T.IMILE_ENTREGA, CONECTOR), None),
+        ((T.IMILE_LLEGADA, CONECTOR), None),  # conflicto del conector
     ]
-    _caso(sesion_lucg, pasos, Decimal("45000"), "ENTREGADO")
+    _caso(sesion_lucg, actores, pasos, Decimal("45000"), "ENTREGADO")
 
 
-def test_propiedad_ejemplo_entrega_antes_que_llegada(sesion_lucg: Session) -> None:
+def test_propiedad_ejemplo_entrega_antes_que_llegada(sesion_lucg: Session, actores: Actores) -> None:
     """D-09 de 1.2: la llegada tardía quita sin_llegada_registrada sin conflicto; D-08: la cobertura queda."""
     pasos: list[Paso] = [
-        ((T.IMILE_LLEGADA, CONECTOR), ACTORES[0], UBICACIONES[0], {"fuera_cobertura": True}),
-        ((T.IMILE_LLEGADA, CONECTOR), ACTORES[0], UBICACIONES[0], None),  # ahora sí es conflicto
+        ((T.IMILE_LLEGADA, CONECTOR), {"fuera_cobertura": True}),
+        ((T.IMILE_LLEGADA, CONECTOR), None),  # ahora sí es conflicto
     ]
-    envio_id = _caso(sesion_lucg, pasos, None, "ENTREGADO", (T.IMILE_ENTREGA, None))
+    envio_id = _caso(sesion_lucg, actores, pasos, None, "ENTREGADO", (T.IMILE_ENTREGA, None))
     p = proyeccion_guardada(sesion_lucg, envio_id)
     assert p.estado is EstadoOperativo.ENTREGADO
     assert p.marcas == frozenset({"fuera_cobertura", "CONFLICTO_CONECTOR"})

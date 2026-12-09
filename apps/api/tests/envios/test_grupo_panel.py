@@ -102,14 +102,14 @@ def test_endpoints_devuelven_nombre_y_grupo(
 ) -> None:
     from app.modules.envios.estados import ActorTipo
     from app.modules.envios.servicio import registrar_evento
-    from tests.envios.conftest import datos_envio, nuevo_evento
+    from tests.envios.conftest import UBICACION, datos_envio, nuevo_evento
     from tests.fabricas import crear_cuenta_imile
 
     cuenta = crear_cuenta_imile(sesion_lucg)
     guia = f"IMGP{uuid.uuid4().hex[:10].upper()}"
     r = registrar_evento(
         sesion_lucg,
-        nuevo_evento(TipoEvento.IMILE_LLEGADA, ActorTipo.CONECTOR),
+        nuevo_evento(TipoEvento.IMILE_LLEGADA, ActorTipo.CONECTOR, ubicacion_id=UBICACION),
         envio_nuevo=datos_envio(cuenta, guia),
     )
     fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])

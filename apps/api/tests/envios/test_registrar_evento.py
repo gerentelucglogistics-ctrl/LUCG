@@ -42,7 +42,7 @@ from app.modules.envios.estados import (
 )
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import datos_envio, nuevo_evento
+from tests.envios.conftest import UBICACION, Actores, actor_para, datos_envio, nuevo_evento
 from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, poner_estado_cuenta
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
@@ -57,7 +57,8 @@ def _guia() -> str:
 def _llegada(
     s: Session, cuenta: uuid.UUID, guia: str, *, datos: DatosEnvioNuevo | None = None, **kw: Any
 ) -> tuple[EventoNuevo, EventoRegistrado]:
-    ev = nuevo_evento(LLEGADA, CONECTOR, **kw)
+    """IMILE_LLEGADA del conector; deja custodia BODEGA, así que lleva la bodega del catálogo (D-11)."""
+    ev = nuevo_evento(LLEGADA, CONECTOR, **{"ubicacion_id": UBICACION, **kw})
     return ev, registrar_evento(s, ev, envio_nuevo=datos or datos_envio(cuenta, guia))
 
 
@@ -125,7 +126,7 @@ def _evento_guardado(s: Session, evento_id: uuid.UUID) -> Any:
 
 def test_creacion_llegada_crea_envio_bulto_referencia_y_evento(sesion_lucg: Session) -> None:
     cuenta, guia = crear_cuenta(sesion_lucg), _guia()
-    ubicacion = uuid.uuid4()
+    ubicacion = UBICACION
     ev, r = _llegada(sesion_lucg, cuenta, guia, ubicacion_id=ubicacion)
 
     assert r.duplicado is False and r.conflicto is None
@@ -371,7 +372,11 @@ def test_inactiva_no_crea_envio_nuevo(sesion_lucg: Session, tipo: TipoEvento) ->
     cuenta, guia = crear_cuenta(sesion_lucg), _guia()
     poner_estado_cuenta(sesion_lucg, cuenta, "INACTIVA")
     with pytest.raises(CuentaInactiva) as e:
-        registrar_evento(sesion_lucg, nuevo_evento(tipo, CONECTOR), envio_nuevo=datos_envio(cuenta, guia))
+        registrar_evento(
+            sesion_lucg,
+            nuevo_evento(tipo, CONECTOR, ubicacion_id=UBICACION),
+            envio_nuevo=datos_envio(cuenta, guia),
+        )
     assert (e.value.codigo, e.value.status) == ("CUENTA_INACTIVA", 409)
     assert _conteo_guia(sesion_lucg, cuenta, guia) == SIN_NADA
 
@@ -438,23 +443,28 @@ def test_conflicto_conector_marca_sin_cambiar_estado(sesion_lucg: Session) -> No
 # --- transiciones inválidas (D-05) -----------------------------------------------------------------
 
 
-def test_invalida_no_inserta(sesion_lucg: Session) -> None:
+def _de_usuario(actores: Actores, tipo: TipoEvento, **kw: Any) -> EventoNuevo:
+    """Evento USUARIO registrado por el actor real con el permiso del tipo (D-06)."""
+    return nuevo_evento(tipo, USUARIO, actor_id=actor_para(actores, tipo), **kw)
+
+
+def test_invalida_no_inserta(sesion_lucg: Session, actores: Actores) -> None:
     cuenta = crear_cuenta(sesion_lucg)
     _, r = _llegada(sesion_lucg, cuenta, _guia())
     antes = _proyeccion(_envio(sesion_lucg, r.envio_id))
     with pytest.raises(TransicionInvalida) as e:
-        registrar_evento(sesion_lucg, nuevo_evento(TipoEvento.INTENTO_EXITOSO, USUARIO, envio_id=r.envio_id))
+        registrar_evento(sesion_lucg, _de_usuario(actores, TipoEvento.INTENTO_EXITOSO, envio_id=r.envio_id))
     assert e.value.status == 409
     assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
     assert _proyeccion(_envio(sesion_lucg, r.envio_id)) == antes
 
 
-def test_invalida_no_inserta_nuevo(sesion_lucg: Session) -> None:
+def test_invalida_no_inserta_nuevo(sesion_lucg: Session, actores: Actores) -> None:
     cuenta, guia = crear_cuenta(sesion_lucg), _guia()
     with pytest.raises(TransicionInvalida):
         registrar_evento(
             sesion_lucg,
-            nuevo_evento(TipoEvento.INTENTO_EXITOSO, USUARIO),
+            _de_usuario(actores, TipoEvento.INTENTO_EXITOSO),
             envio_nuevo=datos_envio(cuenta, guia),
         )
     assert _conteo_guia(sesion_lucg, cuenta, guia) == {
@@ -673,7 +683,7 @@ def test_hora_update_directo_tras_registrar_es_rechazado(sesion_lucg: Session) -
 
 def test_campos_r11_se_guardan(sesion_lucg: Session) -> None:
     cuenta = crear_cuenta(sesion_lucg)
-    actor, ubicacion = uuid.uuid4(), uuid.uuid4()
+    actor, ubicacion = uuid.uuid4(), UBICACION  # actor del CONECTOR: sin roles ni fila de usuario
     hora = datetime(2026, 12, 1, 9, 30, 15, 123456, tzinfo=BOGOTA)
     ev, r = _llegada(
         sesion_lucg,
@@ -760,25 +770,25 @@ def test_envio_inexistente_de_otra_cuenta_por_rls(sesion_lucg: Session) -> None:
 # --- recaudo (D-15) --------------------------------------------------------------------------------
 
 
-def test_recaudo_pendiente_y_cobrado_sin_tocar_estado(sesion_lucg: Session) -> None:
+def test_recaudo_pendiente_y_cobrado_sin_tocar_estado(sesion_lucg: Session, actores: Actores) -> None:
     cuenta, guia = crear_cuenta(sesion_lucg), _guia()
     datos = datos_envio(cuenta, guia, monto_recaudo=Decimal("45000"))
     _, r = _llegada(sesion_lucg, cuenta, guia, datos=datos)
     assert _envio(sesion_lucg, r.envio_id)["estado_recaudo"] == "PENDIENTE"
 
-    c = registrar_evento(sesion_lucg, nuevo_evento(TipoEvento.RECAUDO_COBRADO, USUARIO, envio_id=r.envio_id))
+    c = registrar_evento(sesion_lucg, _de_usuario(actores, TipoEvento.RECAUDO_COBRADO, envio_id=r.envio_id))
     envio = _envio(sesion_lucg, r.envio_id)
     assert envio["estado_recaudo"] == "COBRADO"
     assert c.estado_operativo is EstadoOperativo.RECIBIDO_BODEGA
     assert envio["estado_operativo"] == "RECIBIDO_BODEGA"
 
 
-def test_recaudo_sin_monto_rechaza_cobro(sesion_lucg: Session) -> None:
+def test_recaudo_sin_monto_rechaza_cobro(sesion_lucg: Session, actores: Actores) -> None:
     cuenta = crear_cuenta(sesion_lucg)
     _, r = _llegada(sesion_lucg, cuenta, _guia())
     assert _envio(sesion_lucg, r.envio_id)["estado_recaudo"] == "NO_APLICA"
     with pytest.raises(TransicionInvalida):
-        registrar_evento(sesion_lucg, nuevo_evento(TipoEvento.RECAUDO_COBRADO, USUARIO, envio_id=r.envio_id))
+        registrar_evento(sesion_lucg, _de_usuario(actores, TipoEvento.RECAUDO_COBRADO, envio_id=r.envio_id))
     assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
 
 
