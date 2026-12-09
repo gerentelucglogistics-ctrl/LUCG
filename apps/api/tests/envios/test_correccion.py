@@ -29,12 +29,6 @@ CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 MOTIVO = "Entrega registrada por error"
 
 
-@pytest.fixture
-def coordinador(actores: Actores) -> uuid.UUID:
-    """Actor real de las correcciones (`envios.corregir`)."""
-    return actor_para(actores, TipoEvento.CORRECCION)
-
-
 def _entregado(s: Session) -> tuple[uuid.UUID, EventoRegistrado]:
     """Envío ENTREGADO vía IMILE_LLEGADA + IMILE_ENTREGA; devuelve el envío y el registro de la entrega."""
     cuenta, guia = crear_cuenta(s), f"GUIA{uuid.uuid4().hex[:10].upper()}"

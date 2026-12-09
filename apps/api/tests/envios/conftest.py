@@ -52,6 +52,12 @@ def actores(sesion_lucg: Session) -> Actores:
     return crear_actores(sesion_lucg)
 
 
+@pytest.fixture
+def coordinador(actores: Actores) -> uuid.UUID:
+    """Actor real de las correcciones (`envios.corregir`), también del reverso de un cargo."""
+    return actor_para(actores, TipoEvento.CORRECCION)
+
+
 def actor_para(actores: Actores, tipo: TipoEvento) -> uuid.UUID:
     """Actor del primer rol de `ROLES_ACTOR` con `PERMISO_EVENTO[tipo]` (la misma fuente del servicio, D-06).
 
