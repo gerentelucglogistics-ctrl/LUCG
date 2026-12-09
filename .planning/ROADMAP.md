@@ -523,7 +523,7 @@ Plans:
 - [x] 02.2-10-PLAN.md — GET /envios/{id}/custodia (cadena derivada), detalle con la bodega principal en custodia legada y cliente regenerado (W5)
 - [x] 02.2-11-PLAN.md — tarjeta «Cadena de custodia» en el detalle del envío de la consola (W6)
 - [x] 02.2-12-PLAN.md — CLI de verificación en dev (sembrar/comparar) y e2e de la consola (W7)
-- [ ] 02.2-13-PLAN.md — ciclo 1 en dev con 0014 [BLOCKING schema dev] y verificación D-20 (W8)
+- [x] 02.2-13-PLAN.md — ciclo 1 en dev con 0014 [BLOCKING schema dev] y verificación D-20 (W8)
 - [ ] 02.2-14-PLAN.md — verificación, roadmap, estado, ciclo 2 y promoción (W9)
 
 ### Phase 2.3: Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
