@@ -53,7 +53,8 @@ Decisiones:
   `calcular_fecha_limite` o `evento_facturable` fuera del catálogo) → ReglasContratoInvalidas (409): la
   solicitud es válida y lo que falla es la configuración del contrato; nunca un 500.
 - `fecha_limite` se fija cuando la llegada fija el plazo (`AplicacionEnvio.completa_llegada`):
-  IMILE_LLEGADA crea el envío (A6) o completa una entrega sin llegada (D-09 de 1.2); desde
+  IMILE_LLEGADA crea el envío (A6) o completa una entrega sin llegada (D-09 de 1.2), o es la primera
+  RECEPCION_ESCANEO del envío (D-14 de 2.3; las siguientes no la mueven); desde
   `hora_dispositivo` (Scan Time) o, si falta, `hora_servidor`. Un reingreso no la mueve.
   Ninguna condición depende del nombre de la cuenta (D-07 de 0.4).
 - Lo que agrega el servidor al payload va bajo `_servidor` y no participa en la comparación de idempotencia
@@ -207,7 +208,8 @@ def _registrar(
         nueva = resultado.proyeccion
         estado = nueva.estado
         assert estado is not None  # aplicar_envio siempre deja un estado o lanza
-        # La llegada fija el plazo al crear el envío o al completar una entrega sin llegada (D-09 de 1.2),
+        # La llegada fija el plazo al crear el envío, al completar una entrega sin llegada (D-09 de 1.2) o en
+        # la primera recepción por escaneo (D-14 de 2.3),
         # con las reglas del contrato vigente el día de llegada en Bogotá (D-09 de 2.1, Pitfall 4).
         fecha_limite = None
         if resultado.completa_llegada:

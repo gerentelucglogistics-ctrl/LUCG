@@ -103,7 +103,7 @@ entregan en la aplicación de IMILE.
 
 | evento | actor | efecto | hito |
 |---|---|---|---|
-| RECEPCION_CERRADA | USUARIO | cierra el acta de recepción | H2 |
+| RECEPCION_CERRADA | USUARIO | cierra el acta de recepción de una relación de llegada: un evento por envío incluido en el acta, sobre GUIA_CREADA (bultos por recibir), RECIBIDO_BODEGA o CON_DIFERENCIA_RECEPCION; payload relacion_id, acta_id y numero; id determinista por acta y envío; no se registra si ningún bulto lo admite | H2 |
 | TRANSFERENCIA | USUARIO | entre repartidores (repartidor ↔ repartidor): sigue EN_PODER_REPARTIDOR y solo cambia custodia; exige red y escaneo de quien recibe; la entrega al vehículo del viaje troncal es la única excepción, ver la matriz | H3 |
 | RECAUDO_COBRADO | USUARIO | mueve el estado de recaudo, no el operativo | H3 |
 | RECAUDO_LEGALIZADO | USUARIO | mueve el estado de recaudo, no el operativo | H3 |

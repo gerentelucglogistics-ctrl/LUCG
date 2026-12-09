@@ -941,6 +941,70 @@ def test_facturacion_por_el_agregado() -> None:
     assert r.proyeccion.estado_facturacion is F.FACTURABLE
 
 
+# --- Recepción de 2.3: cierre con bultos por recibir (D-11) y primera recepción (D-14)
+
+
+def _recepcion(bulto_id: uuid.UUID | None = None) -> EventoAplicable:
+    return ev(T.RECEPCION_ESCANEO, actor_id=REPARTIDOR_1, ubicacion_id=UBICACION, bulto_id=bulto_id)
+
+
+def test_recepcion_cerrada_con_bultos_por_recibir_no_cambia() -> None:
+    p = envio(E.GUIA_CREADA, custodia=C.ALIADO, custodia_id=None)
+    r = aplicar_envio(p, ev(T.RECEPCION_CERRADA))
+    assert r.proyeccion == p and r.conflicto is None
+    assert r.afectados == (B1,) and r.completa_llegada is False
+
+
+def test_recepcion_cerrada_con_faltantes_solo_admite_estados_de_recepcion() -> None:
+    """Un envío parcial (A3) se cierra; los bultos no escaneados siguen GUIA_CREADA (D-10)."""
+    p = envio(E.RECIBIDO_BODEGA, E.GUIA_CREADA)
+    r = aplicar_envio(p, ev(T.RECEPCION_CERRADA))
+    assert r.proyeccion == p and r.proyeccion.estado is E.CON_DIFERENCIA_RECEPCION
+    assert r.afectados == (B1, B2)
+
+
+def test_primera_recepcion_completa_la_llegada_y_las_siguientes_no() -> None:
+    b3 = uuid.UUID(int=303)
+    p = envio(E.GUIA_CREADA, E.GUIA_CREADA, E.GUIA_CREADA, custodia=C.ALIADO, custodia_id=None)
+    completas = []
+    for bulto in (B1, B2, b3):
+        r = aplicar_envio(p, _recepcion(bulto))
+        completas.append(r.completa_llegada)
+        p = r.proyeccion
+    assert completas == [True, False, False]
+    assert p.estado is E.RECIBIDO_BODEGA
+
+
+def test_recepcion_sin_bulto_de_un_envio_por_recibir_completa_la_llegada() -> None:
+    p = envio(E.PENDIENTE_RECOGIDA, E.EN_TRANSITO_A_LUCG, custodia=C.REMITENTE, custodia_id=None)
+    assert aplicar_envio(p, _recepcion()).completa_llegada is True
+
+
+def test_recepcion_con_un_bulto_ya_recibido_no_completa_la_llegada() -> None:
+    """Un bulto ya salió de por recibir (p. ej. por una CORRECCION): el plazo ya se fijó."""
+    p = envio(E.RECIBIDO_BODEGA, E.GUIA_CREADA)
+    assert aplicar_envio(p, _recepcion(B2)).completa_llegada is False
+
+
+def test_recepcion_rechazada_no_completa_nada() -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar_envio(envio(E.RECIBIDO_BODEGA), _recepcion())
+
+
+def test_llegada_imile_que_crea_el_envio_sigue_completando_la_llegada() -> None:
+    p = inicial_envio([(B1, "B-1"), (B2, "B-2")], None)
+    r = aplicar_envio(p, ev(T.IMILE_LLEGADA, A.CONECTOR, ubicacion_id=UBICACION))
+    assert r.completa_llegada is True and r.proyeccion.estado is E.RECIBIDO_BODEGA
+
+
+def test_llegada_imile_sobre_guia_creada_sigue_en_conflicto() -> None:
+    """D-03 de 2.3: defensa; la importación de relaciones rechaza cuentas con conector IMILE."""
+    p = envio(E.GUIA_CREADA, custodia=C.ALIADO, custodia_id=None)
+    r = aplicar_envio(p, ev(T.IMILE_LLEGADA, A.CONECTOR, ubicacion_id=UBICACION))
+    assert r.conflicto is not None and r.completa_llegada is False
+    assert _estados(r.proyeccion) == [E.GUIA_CREADA] and MARCA_CONFLICTO in r.proyeccion.marcas
+
+
 def test_derivar_envio_es_el_fold_de_aplicar_envio() -> None:
     bultos = [(B1, "B-1"), (B2, "B-2")]
     eventos = [
