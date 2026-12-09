@@ -6,15 +6,15 @@ current_phase: 2.3
 current_phase_name: relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
 current_plan: Not started
 status: planning
-stopped_at: Phase 2.2 complete (closed in dev, promotion awaiting jaras97)
-last_updated: "2026-12-09T14:27:14.488Z"
+stopped_at: Phase 2.3 context gathered
+last_updated: "2026-12-09T16:10:54.672Z"
 last_activity: 2026-12-09
 progress:
   total_phases: 37
   completed_phases: 13
   total_plans: 165
   completed_plans: 165
-  percent: 32
+  percent: 35
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -214,9 +214,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T02:07:15.653Z
-**Stopped at:** Phase 2.2 complete (closed in dev, promotion awaiting jaras97)
-**Resume File:** .planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md
+**Last session:** 2026-12-09T16:10:54.665Z
+**Stopped at:** Phase 2.3 context gathered
+**Resume File:** .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/02.3-CONTEXT.md
 
 ## Performance Metrics
 
