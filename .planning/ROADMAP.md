@@ -559,7 +559,7 @@ Plans:
 - [x] 02.3-10-PLAN.md — notificación del acta: destinatarios, envío, reintentos y plazo de 24 h (W3)
 - [x] 02.3-11-PLAN.md — recepción por escaneo: lecturas, daños, sobrantes, fotos y deshacer (W4)
 - [x] 02.3-12-PLAN.md — acta congelada, complementarias, RECEPCION_CERRADA, aceptación tácita y objeción (W5)
-- [ ] 02.3-13-PLAN.md — endpoints de actas, worker del acta y del correo, periódicos y CLI con reloj inyectado (W6)
+- [x] 02.3-13-PLAN.md — endpoints de actas, worker del acta y del correo, periódicos y CLI con reloj inyectado (W6)
 - [ ] 02.3-14-PLAN.md — consola: cliente regenerado, hooks, índice por permisos y correos de cuenta (W7)
 - [ ] 02.3-15-PLAN.md — consola: Relaciones, detalle y Recepción (W8)
 - [ ] 02.3-16-PLAN.md — consola: Actas y detalle del acta (W8)
