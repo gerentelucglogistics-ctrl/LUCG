@@ -27,13 +27,12 @@ from tests.envios.conftest import (
     UBICACION,
     Actores,
     actor_para,
-    crear_actores,
     datos_envio,
     eventos_aplicables,
     nuevo_evento,
     proyeccion_guardada,
 )
-from tests.fabricas import crear_cuenta, fijar_contexto
+from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto
 
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 ESPERA = "300ms"
@@ -48,9 +47,12 @@ def engine() -> Iterator[Engine]:
 
 @pytest.fixture(scope="module")
 def actores(engine: Engine) -> Actores:
-    """Actores reales confirmados (commit) antes de abrir las transacciones que compiten: las dos los ven."""
+    """Actor real confirmado (commit) antes de abrir las transacciones que compiten: las dos lo ven.
+
+    Solo `bodega` (CLASIFICADO y BLOQUEADO): lo confirmado queda en la base y un repartidor activo de más
+    rompería las pruebas de liquidación que cuentan repartidores."""
     with _sesion(engine) as s:
-        creados = crear_actores(s)
+        creados = {"bodega": crear_actor(s, "bodega")}
         s.commit()
     return creados
 
