@@ -7,7 +7,7 @@ import json
 import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Connection, text
@@ -253,7 +253,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     RLS). No confirma. Devuelve el id del usuario de cada rol externo de la cuenta.
     """
     # Importes diferidos: este módulo no importa `app` al cargarse (tests/conftest.py fija el entorno antes).
-    from datetime import UTC, datetime
+    from datetime import UTC
 
     from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
     from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, importar_todas, recalcular_todo
@@ -329,7 +329,65 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
         text("insert into app.prueba_campo_fotos (id, evento_id, cuenta_id, ruta) values (:id, :e, :c, :r)"),
         {"id": uuid.uuid4(), "e": evento_campo, "c": cuenta_id, "r": f"prueba/{uuid.uuid4()}.jpg"},
     )
+    _sembrar_recepcion(s, cuenta_id, usuarios["administrador"], ahora)
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
     return usuarios
+
+
+def _sembrar_recepcion(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID, ahora: datetime) -> None:
+    """Una fila por tabla de la fase 2.3 (migración 0015), por INSERT directo como `postgres`.
+
+    La cuenta sembrada es IMILE y el servicio de relaciones la rechazaría (Pitfall 13): no se pasa por él.
+    """
+    p: dict[str, Any] = {"c": cuenta_id, "u": actor, "t": ahora, "h": "0" * 64}
+    p["r"] = s.execute(
+        text(
+            "insert into app.relaciones (cuenta_id, nombre_archivo, sha256, formato, ruta_original,"
+            " fecha_anunciada, estado, creado_por) values (:c, 'relacion-rls.xlsx', :h, 'XLSX',"
+            " 'relaciones/rls.xlsx', current_date, 'ABIERTA', :u) returning id"
+        ),
+        p,
+    ).scalar_one()
+    bulto = s.execute(
+        text("select id, envio_id from app.bultos where cuenta_id = :c order by codigo limit 1"), p
+    ).one()
+    p["b"], p["e"] = bulto.id, bulto.envio_id
+    s.execute(
+        text(
+            "insert into app.relacion_filas (relacion_id, cuenta_id, fila, resultado, envio_id)"
+            " values (:r, :c, 2, 'creada', :e)"
+        ),
+        p,
+    )
+    s.execute(
+        text(
+            "insert into app.relacion_bultos (relacion_id, cuenta_id, envio_id, bulto_id, posicion,"
+            " codigo_propio) values (:r, :c, :e, :b, 1, false)"
+        ),
+        p,
+    )
+    p["a"] = s.execute(
+        text(
+            "insert into app.actas_recepcion (cuenta_id, relacion_id, numero, tipo, contenido, huella,"
+            " cerrada_por, cerrada_en) values (:c, :r, 1, 'PRINCIPAL', cast('{}' as jsonb), :h, :u, :t)"
+            " returning id"
+        ),
+        p,
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.recepcion_novedades (cuenta_id, relacion_id, tipo, codigo_leido, registrado_por,"
+            " registrado_en, acta_id) values (:c, :r, 'SOBRANTE', 'SOBRANTE-RLS', :u, :t, :a)"
+        ),
+        p,
+    )
+    s.execute(
+        text(
+            "insert into app.acta_renglones (acta_id, cuenta_id, orden, tipo, envio_id, bulto_id)"
+            " values (:a, :c, 1, 'RECIBIDO', :e, :b)"
+        ),
+        p,
+    )
+    s.execute(text("insert into app.notificaciones (cuenta_id, acta_id) values (:c, :a)"), p)

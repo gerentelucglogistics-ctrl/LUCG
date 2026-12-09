@@ -107,6 +107,8 @@ DEFINERS_CONOCIDOS: frozenset[str] = frozenset(
         "id_auth_por_correo",
         "contratos_sin_huecos",
         "contratos_inmutables",  # WR-03: ve todos los contratos de la cuenta para rechazar uno retroactivo
+        # lee auth.users para el respaldo de destinatarios del acta, D-13; guardia es_interno
+        "correos_administradores",
     }
 )
 
