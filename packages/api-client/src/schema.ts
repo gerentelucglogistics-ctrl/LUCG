@@ -1642,7 +1642,7 @@ export interface components {
              */
             huella_verificada: true;
             /** Renglones */
-            renglones: components["schemas"]["Renglon"][];
+            renglones: components["schemas"]["RenglonActaOut"][];
             /** Objecion Recibida En */
             objecion_recibida_en: string | null;
             /** Objecion Motivo */
@@ -3141,6 +3141,8 @@ export interface components {
             estado: "PENDIENTE" | "ENVIADA" | "FALLIDA";
             /** Enviada En */
             enviada_en: string | null;
+            /** Codigo Error */
+            codigo_error?: string | null;
         };
         /**
          * ObjecionIn
@@ -3601,8 +3603,12 @@ export interface components {
             /** Cerrada En */
             cerrada_en: string | null;
         };
-        /** Renglon */
-        Renglon: {
+        /**
+         * RenglonActaOut
+         * @description Renglón congelado más el id de su foto (sha256), que no entra en la huella: la consola pide su URL
+         *     firmada por `/relaciones/{relacion_id}/fotos/{foto_id}/url` bajo demanda.
+         */
+        RenglonActaOut: {
             /**
              * Tipo
              * @enum {string}
@@ -3623,6 +3629,8 @@ export interface components {
              * @default false
              */
             foto: boolean;
+            /** Foto Id */
+            foto_id?: string | null;
         };
         /** RepartidorCambiosIn */
         RepartidorCambiosIn: {

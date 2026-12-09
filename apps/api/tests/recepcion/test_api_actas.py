@@ -271,6 +271,9 @@ def test_lista_y_detalle_del_acta(
     assert cuerpo["huella_verificada"] is True
     assert [x["tipo"] for x in cuerpo["renglones"]].count("FALTANTE") == 2
     assert cuerpo["notificacion"]["estado"] == "FALLIDA"  # la cuenta no tiene a quién avisar
+    assert cuerpo["notificacion"]["codigo_error"] == "SIN_DESTINATARIOS"
+    assert set(cuerpo["notificacion"]) == {"estado", "enviada_en", "codigo_error"}  # sin destinatarios
+    assert all("foto_id" in x for x in cuerpo["renglones"])
     _problema(api.get(f"{ACTAS}/{uuid.uuid4()}", headers=h), 404, "ACTA_NO_ENCONTRADA")
 
 

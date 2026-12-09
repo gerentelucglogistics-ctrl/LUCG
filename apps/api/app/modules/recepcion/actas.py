@@ -60,6 +60,7 @@ from app.modules.recepcion.esquemas import (
     NotificacionActaOut,
     PaginaActasOut,
     RelacionOut,
+    RenglonActaOut,
 )
 from app.modules.recepcion.lecturas import POR_RECIBIR
 from app.modules.recepcion.pdf import renderizar_acta
@@ -124,9 +125,11 @@ _ACTA = text(
     " a.resuelta_en, a.resolucion from app.actas_recepcion a where a.id = :a"
 )
 _ULTIMA_NOTIFICACION = text(
-    "select estado, enviada_en from app.notificaciones where acta_id = :a"
+    "select estado, enviada_en, codigo_error from app.notificaciones where acta_id = :a"
     " order by creado_en desc, id desc limit 1"
 )
+#: Foto de cada renglón, en el mismo orden canónico del contenido congelado (`orden` 1..n al emitir).
+_FOTOS_RENGLONES = text("select foto_sha256 from app.acta_renglones where acta_id = :a order by orden")
 _FILTRADAS = (
     " where (cast(:c as uuid) is null or a.cuenta_id = :c)"
     " and (cast(:r as uuid) is null or a.relacion_id = :r)"
@@ -364,11 +367,16 @@ def leer_acta(s: Session, acta_id: uuid.UUID) -> ActaDetalleOut:
     fila = _fila(s, acta_id)
     _verificar(acta_id, fila)
     contenido = ContenidoActa.model_validate(fila["contenido"])
+    # Renglones y contenido se escriben en la misma transacción y ninguno se modifica (triggers de 0015).
+    fotos = s.execute(_FOTOS_RENGLONES, {"a": acta_id}).scalars().all()
     notificacion = s.execute(_ULTIMA_NOTIFICACION, {"a": acta_id}).mappings().one_or_none()
     return ActaDetalleOut.model_validate(
         {
             **fila,
-            "renglones": contenido.renglones,
+            "renglones": [
+                RenglonActaOut(**r.model_dump(), foto_id=f if r.foto else None)
+                for r, f in zip(contenido.renglones, fotos, strict=True)
+            ],
             "notificacion": None
             if notificacion is None
             else NotificacionActaOut.model_validate(notificacion),
