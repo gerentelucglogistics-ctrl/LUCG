@@ -41,7 +41,7 @@ Riesgos legales y contables (fase 0.4): viven en `docs/legal/riesgos.md` ([enlac
 | Orden de flujo de la agregación de bultos | Orden de «menos avanzado» y regla A3 amplia de transiciones.md (default adoptado en 2.2, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
 | Terminales mixtos y facturación | ENTREGADO + DEVUELTO_REMITENTE → ENTREGADO: el envío factura como entregado (default adoptado en 2.2, por confirmar con LUCG) | transiciones.md | liquidación | abierto |
 | INTENTO_PARCIAL con estado por bulto (3.3) | La matriz no cambia; sin `bulto_id` lleva los bultos a ENTREGADO_PARCIAL; 3.3 decide si exige `bulto_id` (por confirmar con LUCG) | transiciones.md | coordinación | abierto |
-| Escritura de usuarios externos en la base (5.2) | 2.2 deja permiso y pruebas; la RLS de escritura se abre en 5.2 | permisos.md | coordinación | abierto |
+| Escritura de usuarios externos en la base (5.2) | 2.2 deja permiso y pruebas con contexto interno. Con el contexto de la cuenta, la RLS solo admite `interno_inserta` en `app.eventos`, da solo SELECT sobre `app.envios` y `app.bultos` y no deja bloquear el envío, así que `registrar_evento` responde 403 antes de tocar nada (revisión de 2.2, WR-03). En 5.2 se abre la RLS de escritura para ENVIO_CREADO, RELACION_IMPORTADA y ANULADO de la propia cuenta, o un endpoint que registre con contexto interno (ADR) | permisos.md, servicio.py | coordinación | abierto |
 
 ## Respuestas adoptadas por pregunta
 

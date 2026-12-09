@@ -2,7 +2,8 @@
 
 Contrato de transacción: todo ocurre dentro de la transacción de la sesión recibida; no hace commit propio.
 La sesión trae el contexto RLS (`app.set_contexto`); sin contexto interno el envío no es visible para
-`FOR UPDATE` y el resultado es EnvioNoEncontrado (404).
+`FOR UPDATE` y el resultado es EnvioNoEncontrado (404); un evento de actor USUARIO con contexto no interno
+(p. ej. de cuenta) es EventoSinPermiso (403) antes de tocar nada (WR-03: la RLS no lo dejaría escribir).
 
 Orden (RESEARCH, Patrón 4):
 1. Sin `envio_id` ni `envio_nuevo` → PayloadInvalido; `bulto_id` con `envio_nuevo` → PayloadInvalido (el
@@ -269,11 +270,15 @@ def _exigir_permiso(s: Session, ev: EventoNuevo) -> _Actor | None:
         .mappings()
         .one_or_none()
     )
-    en_sesion = s.execute(text("select app.usuario_id()")).scalar_one()
+    en_sesion, interno = s.execute(text("select app.usuario_id(), coalesce(app.es_interno(), false)")).one()
     # Los tipos solo de CONECTOR o SISTEMA (IMILE_*, CARGO_GENERADO) no tienen permiso: ningún usuario.
     permiso = PERMISO_EVENTO.get(ev.tipo)
     if (
-        fila is None
+        # WR-03: con un contexto de cuenta la RLS no deja escribir eventos ni envíos (solo `interno_inserta`)
+        # y el envío no se bloquea; antes que un 404 o un 500 de la base, 403. D-08 para externos necesita,
+        # hasta la fase 5.2, un endpoint que registre con contexto interno (riesgos-abiertos.md).
+        not interno
+        or fila is None
         or fila["estado"] != "ACTIVO"
         # D-08, cerrado por defecto (WR-04): todo actor que no es de LUCG es externo y su cuenta debe estar
         # ACTIVA, aunque el contexto sea de sistema (worker, CLI).

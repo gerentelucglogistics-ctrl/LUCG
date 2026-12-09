@@ -444,6 +444,27 @@ def test_externo_de_cuenta_inactiva_no_anula(
     assert r.estado_operativo is EstadoOperativo.ANULADO
 
 
+@pytest.mark.parametrize("rol", ["administrador", "operador"])
+def test_externo_con_contexto_de_cuenta_es_403_sin_rastro(
+    sesion_lucg: Session, actores: Actores, rol: str
+) -> None:
+    """WR-03: con la sesión de cuenta del propio actor (como la usará 5.2), la RLS no deja escribir eventos
+    ni envíos ni bloquear el envío. Hasta 5.2 el servicio responde 403 antes de tocar nada, no 404 ni el
+    500 de la RLS; D-08 sigue valiendo con contexto interno (pruebas de arriba)."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio_id = _preparar(s, actores, cuenta, ())
+    actor = crear_actor(s, rol, cuenta_id=cuenta)
+    antes = _foto(s, cuenta)
+    fijar_contexto(s, "cuenta", cuenta, [rol], actor)
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(s, nuevo_evento(_T.ANULADO, _U, actor_id=actor, envio_id=envio_id))
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(s, nuevo_evento(_T.ENVIO_CREADO, _U, actor_id=actor), envio_nuevo=_nuevo(cuenta))
+    fijar_contexto(s, "lucg", None, ["coordinador"])
+    assert _foto(s, cuenta) == antes
+
+
 # --- D-09: siniestro ---------------------------------------------------------------------------------
 
 

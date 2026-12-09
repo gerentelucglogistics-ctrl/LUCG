@@ -65,7 +65,11 @@ Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EV
   asigna, decide novedades, devuelve, entrega a transportador tercero, declara siniestros, corrige y maneja recaudos;
   repartidor recibe la custodia, inicia ruta, registra intentos, reprograma y cobra recaudos.
 - D-08: los roles externos (administrador, operador) solo crean y anulan guías de su cuenta; consulta no registra
-  eventos. La escritura en la base para externos se abre con sus pantallas en 5.2.
+  eventos. Un externo de una cuenta INACTIVA no registra nada, y todo `org_tipo` distinto de `lucg` cuenta como
+  externo. Hoy D-08 solo corre con contexto interno: con el contexto de la propia cuenta la RLS no deja escribir
+  eventos ni envíos, y `registrar_evento` responde 403 (EVENTO_SIN_PERMISO) antes de tocar nada. La escritura
+  en la base para externos se abre con sus pantallas en 5.2: o políticas de RLS de cuenta para esos tres tipos o
+  un endpoint que registre con contexto interno (riesgos-abiertos.md).
 - D-09: el siniestro solo lo declaran superadministrador y coordinador.
 - D-12: CUSTODIA_REPARTIDOR y TRANSFERENCIA exigen además que el actor sea el repartidor que recibe; RETORNO_BODEGA lo
   escanea quien recibe en bodega.
