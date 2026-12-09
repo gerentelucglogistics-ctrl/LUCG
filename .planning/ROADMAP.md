@@ -519,7 +519,7 @@ Plans:
 - [x] 02.2-06-PLAN.md — conector IMILE con la bodega principal (D-15) y sus pruebas (W3)
 - [x] 02.2-07-PLAN.md — registrar_evento por bulto con envío agregado; siniestro y corrección por bulto; reverso sin aplanar (W3)
 - [x] 02.2-08-PLAN.md — permiso del actor, custodio verificado, responsable del faltante, idempotencia del conector (W4)
-- [ ] 02.2-09-PLAN.md — exhaustiva contra Postgres (21 orígenes × tipos × 7 roles y cruzadas de actor) y propiedad proyección = derivación por bulto (W5)
+- [x] 02.2-09-PLAN.md — exhaustiva contra Postgres (21 orígenes × tipos × 7 roles y cruzadas de actor) y propiedad proyección = derivación por bulto (W5)
 - [ ] 02.2-10-PLAN.md — GET /envios/{id}/custodia (cadena derivada), detalle con la bodega principal en custodia legada y cliente regenerado (W5)
 - [ ] 02.2-11-PLAN.md — tarjeta «Cadena de custodia» en el detalle del envío de la consola (W6)
 - [ ] 02.2-12-PLAN.md — CLI de verificación en dev (sembrar/comparar) y e2e de la consola (W7)
