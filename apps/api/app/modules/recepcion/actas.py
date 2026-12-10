@@ -21,7 +21,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import sentry_sdk
@@ -528,6 +528,22 @@ def _cerrar_envio(s: Session, acta: RowMapping, envio_id: uuid.UUID) -> None:
         )
         return
     s.commit()
+
+
+#: Margen antes de reprocesar un acta sin PDF: su job normal (encolado al cerrar) puede seguir en curso.
+ESPERA_REPROCESO = timedelta(minutes=10)
+_SIN_PROCESAR = text(
+    "select id from app.actas_recepcion where pdf_sha256 is null and cerrada_en <= :limite"
+    " order by cerrada_en, id"
+)
+
+
+def actas_sin_procesar(s: Session, *, ahora: datetime) -> list[uuid.UUID]:
+    """Actas cerradas hace más de ESPERA_REPROCESO que aún no tienen PDF (ni, por tanto, correo): un
+    encolado perdido tras el commit o un job que agotó sus reintentos (ME-04). No confirma."""
+    fijar_contexto(s, None)
+    filas = s.execute(_SIN_PROCESAR, {"limite": ahora - ESPERA_REPROCESO}).scalars()
+    return [uuid.UUID(str(i)) for i in filas]
 
 
 def procesar_acta(s: Session, acta_id: uuid.UUID) -> list[uuid.UUID]:

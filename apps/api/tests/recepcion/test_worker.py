@@ -18,6 +18,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core import storage
 from app.core.correo import ProveedorCorreoNoDisponible, TransporteMemoria
 from app.jobs import worker
 from app.jobs.worker import FalloImportacion
@@ -152,6 +153,42 @@ def test_procesar_acta_registra_cierres_pdf_y_encola_el_correo(
     assert cierres == 2  # un RECEPCION_CERRADA por envío (A y B)
     assert _acta(sesion, acta.id)["pdf_sha256"] is not None
     assert encolados == [n["id"] for n in _notificaciones(sesion, acta.id)]
+
+
+def test_storage_rechazado_no_se_reintenta() -> None:
+    """ME-04: un PDF que Storage rechaza (p. ej. por tamaño) no se reintenta en bucle."""
+    assert not worker.es_reintentable(storage.StorageRechazado())
+    estrategia = worker.procesar_acta.retry_strategy
+    assert estrategia is not None
+    assert estrategia.get_retry_exception(storage.StorageRechazado(), _job(0)) is None
+
+
+def test_reconciliar_actas_encola_las_que_quedaron_sin_procesar(
+    sesion: Session, storage_falso: StorageFalso, acta: ActaOut, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ME-04: un encolado perdido o un job agotado no deja el acta sin PDF ni correo para siempre."""
+    encoladas: list[uuid.UUID] = []
+
+    def _encolar(acta_id: uuid.UUID) -> bool:
+        encoladas.append(acta_id)
+        return True
+
+    monkeypatch.setattr(worker, "encolar_acta_sync", _encolar)
+    worker.reconciliar_actas.func(timestamp=int((CIERRE + timedelta(minutes=5)).timestamp()))
+    assert acta.id not in encoladas  # recién cerrada: su job aún puede estar en curso
+    worker.reconciliar_actas.func(timestamp=int((CIERRE + timedelta(minutes=11)).timestamp()))
+    assert acta.id in encoladas
+
+    worker.procesar_acta.func(acta_id=str(acta.id))
+    encoladas.clear()
+    worker.reconciliar_actas.func(timestamp=int((CIERRE + timedelta(hours=1)).timestamp()))
+    assert acta.id not in encoladas
+
+
+def test_reconciliar_actas_registrado_cada_10_minutos() -> None:
+    periodicas = {p.task.name: p for p in worker_app.periodic_registry.periodic_tasks.values()}
+    assert periodicas["reconciliar_actas"].cron == "*/10 * * * *"
+    assert worker.reconciliar_actas.queueing_lock == "reconciliar_actas"
 
 
 def test_procesar_acta_falla_solo_con_el_codigo(monkeypatch: pytest.MonkeyPatch) -> None:
