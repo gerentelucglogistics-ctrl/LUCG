@@ -210,14 +210,14 @@ creada **después** de aplicar 0016 (con `primer_intento_en` fijado).
 
 | Evidencia | Valor |
 |---|---|
-| PR | pendiente: orquestador |
-| SHA de fusión | pendiente: orquestador |
-| Run de CI | pendiente: orquestador |
-| Run de deploy-dev (migraciones 0016 y 0017, API, worker, web) | pendiente: orquestador |
-| e2e-dev (`recepcion.spec.ts`, no saltado) | pendiente: orquestador |
-| `list_migrations` de dev incluye 0016 y 0017 | pendiente: orquestador |
-| Aceptación tácita sobre un acta creada después de 0016 (`just recepcion-dev aceptar --ahora <vence_en + 1 min>`) | pendiente: orquestador |
-| Sentry o logs de Railway dev sin errores nuevos | pendiente: orquestador |
+| PR | intento 1: https://github.com/gerentelucglogistics-ctrl/LUCG/pull/72 (CI verde y fusionado, pero e2e-dev falló: el selector `Marcar dañado` del e2e quedó ambiguo al agregar el botón en «Últimas lecturas»; arreglado en el e2e con `exact: true`). Intento 2: https://github.com/gerentelucglogistics-ctrl/LUCG/pull/73, fusionado por lucglogisticsbot |
+| SHA de fusión | `6740c12ceaa5b81cceef91d17eaf8ce25c2a4c5f` (release de Sentry) |
+| Run de CI | PR #73: cambios, guardia, api, web, e2e-preview y visual-sitio en success |
+| Run de deploy-dev (migraciones 0016 y 0017, API, worker, web) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48632655316 (cambios, migraciones / migrar, apps, desplegar-api, sembrar-e2e, sentry y e2e / verificar en success) |
+| e2e-dev (`recepcion.spec.ts`, no saltado) | **143 passed, 3 skipped** (las tres omisiones conocidas); `[dev] recepcion.spec.ts:74` pasó en 15.0 s |
+| `list_migrations` de dev incluye 0016 y 0017 | sí (`0016_notificaciones_primer_intento`, `0017_bucket_actas_50mb`); bucket `actas` privado con límite 52428800 bytes |
+| Aceptación tácita sobre un acta creada después de 0016 (`just recepcion-dev aceptar --ahora <vence_en + 1 min>`) | acta del e2e `48f8313b-8631-4c62-9115-260cc7c38c96`: notificación ENVIADA con `proveedor_id` y `primer_intento_en`; `aceptar --ahora 2026-12-11T19:57:13Z` → «actas aceptadas: 1», ACEPTADA_TACITA con `aceptada_en` 2026-12-11T19:57:13Z |
+| Sentry o logs de Railway dev sin errores nuevos | release registrado (job `sentry` en success); logs de Railway dev tras el despliegue: `api` 500 líneas y `worker` 101 líneas, **0 trazas, 0 excepciones, 0 respuestas 5xx** |
 
 ## Después de aprobar prod (jaras97)
 
@@ -241,8 +241,8 @@ dispara prod, no usa `gh pr merge` a mano ni hace push a `main`.
 
 | Evidencia | Valor |
 |---|---|
-| PR de promoción dev → main | pendiente: orquestador |
-| `deploy-prod.yml` (espera la aprobación de jaras97) | pendiente: orquestador |
+| PR de promoción dev → main | lo abre `just promover-prod` después del ciclo de docs; su URL queda en STATE.md |
+| `deploy-prod.yml` (espera la aprobación de jaras97) | se dispara al fusionar el PR de promoción; espera la aprobación de jaras97 en el entorno `prod` |
 
 ## Pendientes
 
