@@ -468,10 +468,13 @@ _ENVIOS_DEL_ACTA = text(
 _ADMITE_CIERRE = text(
     "select exists (select 1 from app.bultos where envio_id = :e and estado::text = any(:admiten))"
 )
-# Las tres columnas se fijan una sola vez (de null a valor; el trigger de 0015 lo exige).
+# Las tres columnas se fijan una sola vez (de null a valor; el trigger de 0015 lo exige). `cierre_eventos_en`
+# solo si todos los cierres quedaron hechos (ME-07): si alguno faltó por permiso, sigue null para reprocesar.
 _PROCESADA = text(
     "update app.actas_recepcion set pdf_ruta = coalesce(pdf_ruta, :ruta),"
-    " pdf_sha256 = coalesce(pdf_sha256, :sha), cierre_eventos_en = coalesce(cierre_eventos_en, now())"
+    " pdf_sha256 = coalesce(pdf_sha256, :sha),"
+    " cierre_eventos_en = case when :cierres_completos then coalesce(cierre_eventos_en, now())"
+    "   else cierre_eventos_en end"
     " where id = :a"
 )
 _NOTIFICACIONES_PENDIENTES = text(
@@ -493,12 +496,16 @@ def ruta_pdf(cuenta_id: uuid.UUID, acta_id: uuid.UUID) -> str:
     return f"{cuenta_id}/{acta_id}.pdf"
 
 
-def _cerrar_envio(s: Session, acta: RowMapping, envio_id: uuid.UUID) -> None:
-    """RECEPCION_CERRADA del envío en su propia transacción; se salta si ningún bulto lo admite ya."""
+def _cerrar_envio(s: Session, acta: RowMapping, envio_id: uuid.UUID) -> bool:
+    """RECEPCION_CERRADA del envío en su propia transacción; se salta si ningún bulto lo admite ya.
+
+    Devuelve False solo si quedó pendiente porque quien cerró ya no puede registrar (ME-07): un reproceso
+    posterior lo intenta de nuevo. Lo demás (registrado, duplicado o ya no admitido) es definitivo.
+    """
     fijar_contexto(s, None)
     if not s.execute(_ADMITE_CIERRE, {"e": envio_id, "admiten": _ADMITEN_CIERRE}).scalar_one():
         s.rollback()
-        return
+        return True
     evento = EventoNuevo(
         id=id_cierre(acta["id"], envio_id),
         envio_id=envio_id,
@@ -515,32 +522,36 @@ def _cerrar_envio(s: Session, acta: RowMapping, envio_id: uuid.UUID) -> None:
     try:
         registrar_evento(s, evento)
     except TransicionInvalida:
-        # Carrera con otro evento entre la comprobación y el registro: el acta sigue siendo la fuente.
+        # Carrera con otro evento entre la comprobación y el registro: el envío ya avanzó y el cierre no le
+        # cabe; el acta sigue siendo la fuente.
         s.rollback()
-        return
+        return True
     except EventoSinPermiso:
-        # Quien cerró ya no puede registrar (inactivo o sin el rol): el acta queda; se avisa sin valores.
+        # Quien cerró ya no puede registrar (inactivo o sin el rol): el acta queda y el cierre queda pendiente
+        # (`cierre_eventos_en` null, `reconciliar_actas` lo reintenta); se avisa sin valores.
         s.rollback()
         sentry_sdk.capture_message(
             "recepcion: cierre de envío sin permiso del actor",
             level="warning",
             tags={"acta_id": str(acta["id"])},
         )
-        return
+        return False
     s.commit()
+    return True
 
 
 #: Margen antes de reprocesar un acta sin PDF: su job normal (encolado al cerrar) puede seguir en curso.
 ESPERA_REPROCESO = timedelta(minutes=10)
 _SIN_PROCESAR = text(
-    "select id from app.actas_recepcion where pdf_sha256 is null and cerrada_en <= :limite"
-    " order by cerrada_en, id"
+    "select id from app.actas_recepcion where (pdf_sha256 is null or cierre_eventos_en is null)"
+    " and cerrada_en <= :limite order by cerrada_en, id"
 )
 
 
 def actas_sin_procesar(s: Session, *, ahora: datetime) -> list[uuid.UUID]:
-    """Actas cerradas hace más de ESPERA_REPROCESO que aún no tienen PDF (ni, por tanto, correo): un
-    encolado perdido tras el commit o un job que agotó sus reintentos (ME-04). No confirma."""
+    """Actas cerradas hace más de ESPERA_REPROCESO que aún no tienen PDF (ni, por tanto, correo) o con cierres
+    de envío pendientes: un encolado perdido tras el commit, un job que agotó sus reintentos (ME-04) o un
+    actor que perdió el permiso (ME-07). No confirma."""
     fijar_contexto(s, None)
     filas = s.execute(_SIN_PROCESAR, {"limite": ahora - ESPERA_REPROCESO}).scalars()
     return [uuid.UUID(str(i)) for i in filas]
@@ -563,9 +574,10 @@ def procesar_acta(s: Session, acta_id: uuid.UUID) -> list[uuid.UUID]:
     envios = [uuid.UUID(str(e)) for e in s.execute(_ENVIOS_DEL_ACTA, {"a": acta_id}).scalars()]
     s.commit()
 
+    completos = True
     if acta["cierre_eventos_en"] is None:
-        for envio_id in envios:
-            _cerrar_envio(s, acta, envio_id)
+        # Sin cortocircuito: cada envío se intenta aunque otro haya quedado pendiente.
+        completos = all([_cerrar_envio(s, acta, envio_id) for envio_id in envios])
     ruta = sha = None
     if acta["pdf_sha256"] is None:
         # Determinista: el mismo contenido da los mismos bytes, así que reintentar la subida es inocuo.
@@ -574,7 +586,7 @@ def procesar_acta(s: Session, acta_id: uuid.UUID) -> list[uuid.UUID]:
         storage.subir(get_settings().storage_bucket_actas, ruta, datos, "application/pdf")
         sha = hashlib.sha256(datos).hexdigest()
     fijar_contexto(s, None)
-    s.execute(_PROCESADA, {"a": acta_id, "ruta": ruta, "sha": sha})
+    s.execute(_PROCESADA, {"a": acta_id, "ruta": ruta, "sha": sha, "cierres_completos": completos})
     pendientes = [uuid.UUID(str(n)) for n in s.execute(_NOTIFICACIONES_PENDIENTES, {"a": acta_id}).scalars()]
     s.commit()
     return pendientes

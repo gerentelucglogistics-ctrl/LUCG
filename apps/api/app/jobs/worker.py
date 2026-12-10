@@ -425,9 +425,10 @@ def encolar_acta_sync(acta_id: uuid.UUID) -> bool:
 @app.periodic(cron="*/10 * * * *")
 @app.task(name="reconciliar_actas", queueing_lock="reconciliar_actas")
 def reconciliar_actas(timestamp: int) -> None:
-    """Vuelve a encolar `procesar_acta` de las actas que siguen sin PDF (ME-04): un encolado perdido tras el
-    commit del cierre o un job que agotó sus reintentos. Un acta que Storage rechaza (STORAGE_RECHAZADO)
-    vuelve a fallar aquí cada vez y a avisar a Sentry con su código: no queda en silencio."""
+    """Vuelve a encolar `procesar_acta` de las actas que siguen sin PDF (ME-04: un encolado perdido tras el
+    commit del cierre o un job que agotó sus reintentos) o con cierres de envío pendientes (ME-07: quien
+    cerró perdió el permiso). Un acta que Storage rechaza (STORAGE_RECHAZADO) o cuyo actor sigue sin permiso
+    vuelve a avisar a Sentry en cada pasada: no queda en silencio."""
     ahora = datetime.fromtimestamp(timestamp, UTC)
 
     def pendientes() -> list[uuid.UUID]:
