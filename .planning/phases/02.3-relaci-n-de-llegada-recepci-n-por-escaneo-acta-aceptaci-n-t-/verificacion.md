@@ -74,3 +74,41 @@ MCP de Supabase, solo dev, solo lectura.
 | Comprobación | Resultado |
 |---|---|
 | Sin errores nuevos de recepción ni de correo tras el despliegue | release registrado por el job `sentry` (success). Como en 2.2, la organización de Sentry no es consultable desde la sesión; sustituto: logs de Railway dev tras el despliegue, `api` (500 líneas) y `worker` (131 líneas, incluye el envío del acta y la aceptación): **0 trazas, 0 excepciones, 0 respuestas 5xx** |
+
+## Compuerta H2 (D-15)
+
+Recepción real con bultos físicos rotulados en la bodega, contra la consola de dev, el 2026-12-10 (plan 19). Preparación
+del agente en la tarea 1 (cuenta DIRECTO «Simulacro H2», relación `.csv` sintética de 5 envíos y 8 bultos subida por la
+consola como coordinador, rótulos Code128 y guion fuera del repo). Verificación del agente en la tarea 3: spec de compuerta,
+consulta de solo lectura de dev (contexto de sistema, transacción `read only`, sin imprimir la conexión) y Resend por id.
+
+| Dato | Valor |
+|---|---|
+| Relación | `26eb1049-b8cc-4b70-93cf-19bbee38d047`: EN_RECEPCION (esperado: el faltante sigue por recibir) |
+| Acta | `1975fecf-6100-489c-be44-6b976680fe3c`, PRINCIPAL: EMITIDA al cerrar, con `huella` y `pdf_sha256` |
+| Rol de quien escaneó | pendiente: orquestador |
+| Iniciales | pendiente: orquestador |
+| Dispositivo (lector o celular) | pendiente: orquestador |
+
+| Comprobación | Resultado |
+|---|---|
+| Renglones del acta por tipo | RECIBIDO 6, DANADO 1, **FALTANTE 1**, **SOBRANTE 4** (los cuatro con el mismo código `…X01`, registrados 17:19:49, 17:23:10, 17:23:21 y 17:24:10 UTC: una sola caja física, ver la observación A) |
+| FALTANTE, SOBRANTE y DANADO ≥ 1 | sí; el bulto sin rótulo es el FALTANTE, el rótulo extra es SOBRANTE y el DANADO tiene foto |
+| `bash scripts/compuerta-2-3.sh verificar <carpeta privada>` (proyecto `compuerta-dev-2-3`, `COMPUERTA_PASO=verificar`) | **2 passed, 1 skipped** (setup y verificar pasan; preparar se omite por paso): la consola muestra faltantes, sobrantes y dañados ≥ 1; `huella_verificada`, `pdf_listo`, notificación ENVIADA y totales iguales a los renglones. El spec ya pedía sobrantes ≥ 1 (no un número exacto): no hubo que relajarlo |
+| Notificación del acta | ENVIADA al primer intento, `proveedor_id` presente, sin `codigo_error`; `enviada_en` 2026-12-10T17:32:23Z, `vence_en` 2026-12-11T17:32:23Z |
+| `scripts/correo-dev.sh correo <proveedor_id>` (subcomando nuevo: solo estado y fecha) | `delivered` (creado 2026-12-10 17:32:23 UTC); la persona confirmó además que el correo con el PDF llegó al buzón del simulacro |
+| Aceptación tácita | **Método: CLI con reloj inyectado** (no habían pasado 24 h): `just recepcion-dev aceptar --ahora 2026-12-11T17:33:23Z` (= `vence_en` + 1 min) → «actas aceptadas: 1». Consulta de solo lectura: acta **ACEPTADA_TACITA** con `aceptada_en` 2026-12-11T17:33:23Z |
+
+### Observaciones de operación (simulacro)
+
+- **A. Sobrante duplicado y sin confirmación en pantalla.** Tras «Registrar sobrante» el diálogo se cerraba, pero el cuadro
+  de resultado seguía mostrando el aviso NO_ENCONTRADO con su botón «Registrar sobrante». La persona creyó que no había
+  pasado nada y tocó cuatro veces; cada diálogo trae su propia `Idempotency-Key`, así que quedaron cuatro SOBRANTE de una
+  sola caja en el acta (el acta es inmutable: queda así y se explica aquí). Corregido en el plan 19 (`fix(fase-2.3)`): la
+  API devuelve el sobrante pendiente del mismo código en la relación en vez de crear otro, y la consola reemplaza el aviso
+  por «Sobrante registrado: <código>» sin botón y vuelve a enfocar el campo.
+- **B. El daño solo se podía marcar justo después de la lectura.** «Marcar dañado» aparecía solo en el último resultado;
+  después de leer otro código, la única salida era «Deshacer» y volver a leer. Corregido en el plan 19: cada lectura
+  recibida de «Últimas lecturas» tiene «Marcar dañado» con el mismo diálogo y el código de ese bulto (la API ya aceptaba
+  el daño de un bulto recibido de la relación abierta: DANO_REGISTRADO, sin otra recepción).
+- Distribución del teclado del lector y lecturas repetidas del lector o la cámara: pendiente: orquestador.
