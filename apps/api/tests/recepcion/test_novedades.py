@@ -17,6 +17,7 @@ from app.modules.envios.plazos import calcular_fecha_limite
 from app.modules.recepcion import actas, lecturas
 from app.modules.recepcion.errores import (
     BultoFueraDeRelacion,
+    CodigoEsperado,
     FotoDemasiadoGrande,
     FotoInvalida,
     FotoNoEncontrada,
@@ -131,6 +132,39 @@ def test_sobrante_crea_novedad_sin_envio_ni_evento(
     assert despues == antes
     estado = "select estado from app.relaciones where id = :r"
     assert sesion_lucg.execute(text(estado), {"r": relacion.id}).scalar_one() == "EN_RECEPCION"
+
+
+def test_codigo_de_un_bulto_esperado_no_es_sobrante(
+    sesion_lucg: Session, relacion: RelacionOut, usuario_bodega: uuid.UUID
+) -> None:
+    """ME-05 (D-08): un sobrante es un código fuera de toda relación abierta de la cuenta."""
+    primera = _leer(sesion_lucg, usuario_bodega, relacion.id, "N2#1")
+    otra_vez = _leer(sesion_lucg, usuario_bodega, relacion.id, "N2#1")
+    assert (otra_vez.resultado, otra_vez.admite_sobrante) == ("YA_RECIBIDO", False)
+    assert primera.admite_sobrante is False
+    for codigo in ("N2#1", "N2", "N1", primera.guia_lucg):
+        assert codigo is not None
+        with pytest.raises(CodigoEsperado):
+            _sobrante(sesion_lucg, usuario_bodega, relacion.id, codigo=codigo)
+    assert _leer(sesion_lucg, usuario_bodega, relacion.id, "N2").avance.sobrantes == 0
+
+
+def test_lectura_de_mas_de_una_referencia_ya_recibida_admite_sobrante(
+    sesion_lucg: Session, relacion: RelacionOut, usuario_bodega: uuid.UUID
+) -> None:
+    """D-05: N lecturas reciben N bultos; la N+1 es una caja de más con la misma referencia."""
+    for _ in range(2):
+        _leer(sesion_lucg, usuario_bodega, relacion.id, "N2")
+    de_mas = _leer(sesion_lucg, usuario_bodega, relacion.id, "N2")
+    assert (de_mas.resultado, de_mas.admite_sobrante) == ("YA_RECIBIDO", True)
+    assert _sobrante(sesion_lucg, usuario_bodega, relacion.id, codigo="N2").codigo_leido == "N2"
+
+
+def test_codigo_desconocido_admite_sobrante(
+    sesion_lucg: Session, relacion: RelacionOut, usuario_bodega: uuid.UUID
+) -> None:
+    r = _leer(sesion_lucg, usuario_bodega, relacion.id, "NADA-QUE-VER")
+    assert (r.resultado, r.admite_sobrante) == ("NO_ENCONTRADO", True)
 
 
 def test_sobrante_con_foto_y_misma_clave_una_sola_novedad(

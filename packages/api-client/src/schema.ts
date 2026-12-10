@@ -2985,12 +2985,14 @@ export interface components {
          *
          *     - RECIBIDO / RECIBIDO_OTRA_RELACION: se recibió un bulto (en esta relación o en `relacion_id`).
          *     - DANO_REGISTRADO: el bulto ya estaba recibido y solo se registró la diferencia (D-09).
-         *     - YA_RECIBIDO: no queda bulto por recibir (sin evento; la consola ofrece «Registrar como sobrante»).
+         *     - YA_RECIBIDO: no queda bulto por recibir (sin evento).
          *     - NO_ENCONTRADO: nada de la cuenta coincide (sin escribir y sin detalles de otras cuentas).
          *     - AMBIGUO: varios envíos de la cuenta coinciden; `candidatos` los lista.
          *
          *     `codigo_bulto` es el del bulto recibido (la consola lo reenvía al marcar un daño, T-2.3-85) y
          *     `posicion` es «2 de 3» dentro del envío. `avance` es el de la relación de la sesión.
+         *     `admite_sobrante` dice si lo leído puede registrarse como sobrante: está fuera de toda relación abierta de
+         *     la cuenta (D-08); un bulto anunciado, aunque ya recibido, no lo admite (ME-05).
          */
         LecturaOut: {
             /**
@@ -3016,6 +3018,11 @@ export interface components {
              * @default []
              */
             candidatos: components["schemas"]["CandidatoOut"][];
+            /**
+             * Admite Sobrante
+             * @default false
+             */
+            admite_sobrante: boolean;
         };
         /**
          * LecturaRecienteOut

@@ -138,7 +138,9 @@ export default function Recepcion() {
     setUltimo({ tipo: "lectura", resultado });
     ponerAvance(resultado.r.avance);
     senal(resultado.r.resultado);
-    if (resultado.r.resultado === "NO_ENCONTRADO") setDialogo({ tipo: "sobrante", codigo: resultado.codigo });
+    if (resultado.r.resultado === "NO_ENCONTRADO" && resultado.r.admite_sobrante) {
+      setDialogo({ tipo: "sobrante", codigo: resultado.codigo });
+    }
   }
 
   async function enviar(lectura: Lectura) {
@@ -438,7 +440,8 @@ function PanelResultado({
   alDano: (codigoBulto: string) => void;
 }) {
   const { r } = resultado;
-  const sobrante = r.resultado === "NO_ENCONTRADO" || r.resultado === "YA_RECIBIDO";
+  // La API dice si lo leído admite sobrante (D-08, regla 5): un bulto anunciado, aunque ya recibido, no.
+  const sobrante = r.admite_sobrante;
   // El daño se reenvía con el código del bulto que la API recibió, nunca con el texto leído: leer de nuevo la referencia
   // recibiría el siguiente bulto pendiente (D-05).
   const codigoBulto = r.resultado === "RECIBIDO" ? r.codigo_bulto : null;

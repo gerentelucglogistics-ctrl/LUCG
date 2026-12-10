@@ -148,15 +148,31 @@ describe("Recepcion", () => {
 
   it("el resultado se anuncia en una región aria-live polite", async () => {
     responder();
-    postear([lectura("YA_RECIBIDO", { codigo_bulto: "C-9" })]);
+    postear([lectura("YA_RECIBIDO", { codigo_bulto: null, admite_sobrante: true })]);
     const campo = await abrir();
-    await userEvent.type(campo, "C-9{Enter}");
-    const texto = await screen.findByText(/Este bulto ya estaba recibido: C-9/);
+    await userEvent.type(campo, "R-9{Enter}");
+    const texto = await screen.findByText(/Este bulto ya estaba recibido: R-9/);
     expect(texto.closest('[aria-live="polite"]')).not.toBeNull();
-    // YA_RECIBIDO ofrece el sobrante sin abrir el diálogo: la cámara puede repetir la lectura.
+    // Si la API lo admite, YA_RECIBIDO ofrece el sobrante sin abrir el diálogo: la cámara puede repetir la lectura.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Registrar sobrante" }));
-    expect(within(screen.getByRole("dialog")).getByLabelText("Código leído")).toHaveValue("C-9");
+    expect(within(screen.getByRole("dialog")).getByLabelText("Código leído")).toHaveValue("R-9");
+  });
+
+  it("sin admite_sobrante no se ofrece ni se abre el sobrante (ME-05)", async () => {
+    responder();
+    postear([
+      lectura("YA_RECIBIDO", { codigo_bulto: "C-9" }),
+      lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null }),
+    ]);
+    const campo = await abrir();
+    await userEvent.type(campo, "C-9{Enter}");
+    await screen.findByText(/Este bulto ya estaba recibido: C-9/);
+    expect(screen.queryByRole("button", { name: "Registrar sobrante" })).not.toBeInTheDocument();
+    await userEvent.type(campo, "R-EN-IMPORTACION{Enter}");
+    await screen.findByText(/R-EN-IMPORTACION/);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar sobrante" })).not.toBeInTheDocument();
   });
 
   it("si la primera llamada falla por red, «Reintentar» usa la misma clave", async () => {
@@ -183,7 +199,7 @@ describe("Recepcion", () => {
 
   it("NO_ENCONTRADO abre «Registrar sobrante» con el código y guardar lo registra", async () => {
     responder();
-    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null })], {
+    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null, admite_sobrante: true })], {
       "/api/v1/relaciones/{relacion_id}/sobrantes": { id: "s1", avance: { ...CERO, sobrantes: 1 } },
     });
     const campo = await abrir();
@@ -201,7 +217,7 @@ describe("Recepcion", () => {
 
   it("guardado el sobrante, la confirmación reemplaza el aviso y su botón, y el campo recupera el foco", async () => {
     responder();
-    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null })], {
+    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null, admite_sobrante: true })], {
       "/api/v1/relaciones/{relacion_id}/sobrantes": {
         id: "s1",
         codigo_leido: "XYZ-77",
@@ -222,7 +238,7 @@ describe("Recepcion", () => {
 
   it("si la API dice que el sobrante ya estaba registrado, la confirmación lo dice", async () => {
     responder();
-    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null })], {
+    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null, admite_sobrante: true })], {
       "/api/v1/relaciones/{relacion_id}/sobrantes": {
         id: "s1",
         codigo_leido: "XYZ-77",
