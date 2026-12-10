@@ -107,6 +107,12 @@ export default function Relacion() {
                   No pudimos procesar el archivo. Revisa que use la plantilla de LUCG y vuelve a subirlo.
                 </Aviso>
               ) : null}
+              {r.estado !== "FALLIDA" && r.codigo_error ? (
+                <Aviso tipo="alerta">
+                  El archivo no se procesó completo. Los envíos creados se pueden recibir; revisa el reporte por fila y
+                  sube en otro archivo las filas que faltan.
+                </Aviso>
+              ) : null}
               {r.estado === "CERRADA" ? (
                 <Aviso tipo="ok">Relación cerrada. Si llegan bultos pendientes, se reciben y generan un acta complementaria.</Aviso>
               ) : null}

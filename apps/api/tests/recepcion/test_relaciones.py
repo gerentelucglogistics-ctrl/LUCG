@@ -15,12 +15,12 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
 from app.modules.conectores.imile.cierre_mes import IMPORTACIONES_EN_CURSO
-from app.modules.recepcion import relaciones
+from app.modules.recepcion import lecturas, relaciones
 from app.modules.recepcion.errores import CuentaConConector, RelacionNoEncontrada
 from app.modules.recepcion.esquemas import RelacionOut
 from tests.conftest import StorageFalso
 from tests.fabricas import crear_contrato, crear_cuenta
-from tests.recepcion.conftest import fixture_bytes
+from tests.recepcion.conftest import fixture_bytes, principal
 
 AHORA = datetime(2026, 12, 9, 15, 0, tzinfo=UTC)
 FECHA = date(2026, 12, 10)
@@ -443,6 +443,58 @@ def test_fallida_con_la_misma_clave_crea_otra(
     segunda = _crear(sesion_lucg, usuario_coordinador, cuenta_directo, datos, clave="clave-rel-f")
     assert segunda.relacion.id != primera.relacion.id
     assert segunda.encolar
+
+
+def test_fallo_despues_de_crear_envios_deja_la_relacion_abierta_y_recibible(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ME-02: si ya hay envíos creados, el fallo no deja huérfanos: ABIERTA con el código del error."""
+    creada = _crear(sesion_lucg, usuario_coordinador, cuenta_directo, fixture_bytes("valida.xlsx"))
+
+    def caido(s: Session, relacion_id: uuid.UUID) -> RelacionOut:
+        raise RuntimeError("fallo al cerrar")
+
+    monkeypatch.setattr(relaciones, "_cerrar", caido)
+    with pytest.raises(RuntimeError):
+        relaciones.procesar_relacion(sesion_lucg, creada.relacion.id)
+    relaciones.marcar_fallida(sesion_lucg, creada.relacion.id, "ERROR_INESPERADO")
+
+    rel = relaciones.leer_relacion(sesion_lucg, creada.relacion.id)
+    assert (rel.estado, rel.codigo_error) == ("ABIERTA", "ERROR_INESPERADO")
+    assert (rel.envios_creados, rel.filas_error) == (3, 0)
+    codigo = sesion_lucg.execute(
+        text(
+            "select b.codigo from app.relacion_bultos rb join app.bultos b on b.id = rb.bulto_id"
+            " where rb.relacion_id = :r order by b.codigo limit 1"
+        ),
+        {"r": rel.id},
+    ).scalar_one()
+    lectura = lecturas.recibir(
+        sesion_lucg,
+        principal=principal(usuario_bodega),
+        relacion_id=rel.id,
+        codigo=codigo,
+        danado=None,
+        hora_dispositivo=datetime(2026, 12, 9, 15, 0, tzinfo=UTC),
+    )
+    assert lectura.resultado == "RECIBIDO"
+
+
+def test_fallo_sin_envios_creados_sigue_fallida(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+) -> None:
+    creada = _crear(sesion_lucg, usuario_coordinador, cuenta_directo, fixture_bytes("valida.xlsx"))
+    relaciones.marcar_fallida(sesion_lucg, creada.relacion.id, "PRUEBA")
+    rel = relaciones.leer_relacion(sesion_lucg, creada.relacion.id)
+    assert (rel.estado, rel.codigo_error, rel.envios_creados) == ("FALLIDA", "PRUEBA", 0)
 
 
 # --- avance, consultas y D-02 --------------------------------------------------------------------------
