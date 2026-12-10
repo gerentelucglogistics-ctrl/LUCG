@@ -70,7 +70,7 @@ describe("useRegistrarLectura", () => {
     const danado = { causa: "GOLPE", origen: "TRANSPORTE", foto_id: "f".repeat(64) };
     let devuelto: unknown;
     await act(async () => {
-      devuelto = await result.current.mutateAsync({ codigo: "X", danado, clave: "k" });
+      devuelto = await result.current.mutateAsync({ codigo: "X", danado, clave: "k", hora: "2026-12-09T15:00:00.000Z" });
     });
     expect(POST.mock.calls[0][1].body.danado).toEqual(danado);
     expect(devuelto).toEqual(respuesta);
@@ -79,7 +79,7 @@ describe("useRegistrarLectura", () => {
 
 describe("invalidación tras escribir en la recepción", () => {
   const casos = [
-    ["lectura", () => useRegistrarLectura("r1"), { codigo: "X", clave: "k" }],
+    ["lectura", () => useRegistrarLectura("r1"), { codigo: "X", clave: "k", hora: "2026-12-09T15:00:00.000Z" }],
     ["sobrante", () => useRegistrarSobrante("r1"), { codigo: "X", clave: "k" }],
     ["anulación", () => useAnularLectura("r1"), { bulto_id: "b1", motivo: "Leído por error", clave: "k" }],
     ["cierre de recepción", () => useCerrarRecepcion("r1"), { clave: "k" }],
