@@ -38,39 +38,39 @@ leer ningún `.env`. Commit base de la corrida: `355f8aa`.
 | `correo-dev.sh estado` | `dominio notificaciones.lucglogistics.com: verified`; DKIM, SPF (MX, TXT) y CNAME `verified`; las 4 variables presentes |
 | Fuga de claves | `grep -rnE "re_[A-Za-z0-9]{20,}" scripts docs` sin resultados |
 
-## Ciclo 1 en dev (pendiente: orquestador)
+## Ciclo 1 en dev
 
 `just cierre-fase` desde el checkout principal.
 
 | Evidencia | Valor |
 |---|---|
-| PR | pendiente: orquestador |
-| Fusionado por | pendiente: orquestador |
-| SHA de fusión | pendiente: orquestador |
-| Run de CI | pendiente: orquestador |
-| Run de deploy-dev (migración, API, worker, web) | pendiente: orquestador |
-| Run de e2e-dev (incluye `recepcion.spec.ts`, no saltado) | pendiente: orquestador |
+| PR | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/65 |
+| Fusionado por | lucglogisticsbot (`scripts/fusionar-dev.sh` vía `just cierre-fase`) |
+| SHA de fusión | `32e3668c2be59772f14ecbf009c0bb73d3fbe787` (release de Sentry) |
+| Run de CI | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48445080575 (cambios, guardia, api, web, e2e-preview, visual-sitio en success; `api` con cobertura ≥ 90 % en envíos, IMILE y recepción; `web` con `schema.ts` al día) |
+| Run de deploy-dev (migración, API, worker, web) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48448300234 (cambios, migraciones / migrar, desplegar-api, apps, sembrar-e2e, sentry, e2e / verificar en success) |
+| Run de e2e-dev (incluye `recepcion.spec.ts`, no saltado) | mismo run: **143 passed, 3 skipped** (las tres omisiones conocidas desde 2.1); `[dev] e2e/recepcion.spec.ts:74 › relación, recepción por lector y cámara, dañado, sobrante, faltante, acta, correo y aceptación` pasó en 15.5 s; Schemathesis en success |
 
-## Esquema en dev [BLOCKING] (pendiente: orquestador)
+## Esquema en dev [BLOCKING]
 
 MCP de Supabase, solo dev, solo lectura.
 
 | Comprobación | Resultado |
 |---|---|
-| `list_migrations` incluye `20261211000000` | pendiente: orquestador |
-| 7 tablas (`relaciones`, `relacion_filas`, `relacion_bultos`, `recepcion_novedades`, `actas_recepcion`, `acta_renglones`, `notificaciones`) con RLS habilitada | pendiente: orquestador |
-| Buckets `evidencias` y `actas` privados | pendiente: orquestador |
-| `app.correos_administradores` existe | pendiente: orquestador |
+| `list_migrations` incluye `20261211000000` | sí (`0015_recepcion`, aplicada por migrate.yml) |
+| 7 tablas (`relaciones`, `relacion_filas`, `relacion_bultos`, `recepcion_novedades`, `actas_recepcion`, `acta_renglones`, `notificaciones`) con RLS habilitada | sí, las 7 con `relrowsecurity = true` |
+| Buckets `evidencias` y `actas` privados | sí (`public = false` en ambos) |
+| `app.correos_administradores` existe | sí |
 
-## Correo y aceptación tácita en dev (pendiente: orquestador)
-
-| Comprobación | Resultado |
-|---|---|
-| Notificación del acta del e2e en ENVIADA con `proveedor_id` de Resend (sin leer destinatarios) | pendiente: orquestador |
-| `just recepcion-dev aceptar --ahora <vence_en + 1 min>` deja el acta ACEPTADA_TACITA | pendiente: orquestador |
-
-## Sentry de dev (pendiente: orquestador)
+## Correo y aceptación tácita en dev
 
 | Comprobación | Resultado |
 |---|---|
-| Sin errores nuevos de recepción ni de correo tras el despliegue | pendiente: orquestador |
+| Notificación del acta del e2e en ENVIADA con `proveedor_id` de Resend (sin leer destinatarios) | sí: acta `39bef28b-8738-4a12-ab38-6ac237d5ab01`, notificación ENVIADA en 2026-12-10T01:32:05Z con `proveedor_id` presente; `vence_en` 2026-12-11T01:32:05Z |
+| `just recepcion-dev aceptar --ahora <vence_en + 1 min>` deja el acta ACEPTADA_TACITA | sí: `just recepcion-dev aceptar --ahora 2026-12-11T01:33:05Z` → «actas aceptadas: 1»; el acta quedó ACEPTADA_TACITA con `aceptada_en` 2026-12-11T01:33:05Z |
+
+## Sentry de dev
+
+| Comprobación | Resultado |
+|---|---|
+| Sin errores nuevos de recepción ni de correo tras el despliegue | release registrado por el job `sentry` (success). Como en 2.2, la organización de Sentry no es consultable desde la sesión; sustituto: logs de Railway dev tras el despliegue, `api` (500 líneas) y `worker` (131 líneas, incluye el envío del acta y la aceptación): **0 trazas, 0 excepciones, 0 respuestas 5xx** |
