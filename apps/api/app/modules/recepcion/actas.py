@@ -76,7 +76,9 @@ _BLOQUEAR_RELACION = text(
     "select r.id, r.cuenta_id, r.estado, r.nombre_archivo, r.fecha_anunciada, c.nombre as cuenta_nombre"
     " from app.relaciones r join app.cuentas c on c.id = r.cuenta_id where r.id = :r for update of r"
 )
-# Cada bulto de la relación con su referencia, si ya salió en un acta y su última DIFERENCIA_RECEPCION.
+# Cada bulto de la relación con su referencia, si ya salió en un acta y su última DIFERENCIA_RECEPCION
+# vigente: la que no tiene después una CORRECCION que devuelve el bulto a antes del daño (por recibir o
+# RECIBIDO_BODEGA), como la de deshacer una lectura (HI-03). `hora_servidor` crece estrictamente por envío.
 _BULTOS = text(
     "select rb.bulto_id, rb.envio_id, b.codigo, b.estado::text as estado, x.valor as referencia,"
     " exists (select 1 from app.acta_renglones ar where ar.bulto_id = rb.bulto_id"
@@ -87,9 +89,14 @@ _BULTOS = text(
     " from app.relacion_bultos rb join app.bultos b on b.id = rb.bulto_id"
     " left join app.referencias_externas x on x.envio_id = rb.envio_id and x.tipo = :tipo_ref"
     " left join lateral (select e.payload from app.eventos e where e.bulto_id = rb.bulto_id"
-    "   and e.tipo = 'DIFERENCIA_RECEPCION' order by e.hora_servidor desc, e.id desc limit 1) d on true"
+    "   and e.tipo = 'DIFERENCIA_RECEPCION'"
+    "   and not exists (select 1 from app.eventos c where c.bulto_id = rb.bulto_id and c.tipo = 'CORRECCION'"
+    "     and c.hora_servidor > e.hora_servidor and c.payload->>'estado_destino' = any(:antes_del_dano))"
+    "   order by e.hora_servidor desc, e.id desc limit 1) d on true"
     " where rb.relacion_id = :r"
 )
+#: Estados a los que una CORRECCION devuelve un bulto dañado deshaciendo el daño (HI-03).
+_ANTES_DEL_DANO = [*POR_RECIBIR, "RECIBIDO_BODEGA"]
 _SOBRANTES = text(
     "select id, codigo_leido, observacion, foto_sha256, acta_id from app.recepcion_novedades"
     " where relacion_id = :r and tipo = 'SOBRANTE' order by registrado_en, id for update"
@@ -172,7 +179,8 @@ def _texto(valor: Any) -> str | None:
 
 def _snapshot(s: Session, relacion_id: uuid.UUID) -> _Snapshot:
     """Lo que el acta incluiría ahora (con la relación ya bloqueada)."""
-    bultos = s.execute(_BULTOS, {"r": relacion_id, "tipo_ref": relaciones.TIPO_REFERENCIA}).mappings().all()
+    parametros = {"r": relacion_id, "tipo_ref": relaciones.TIPO_REFERENCIA, "antes_del_dano": _ANTES_DEL_DANO}
+    bultos = s.execute(_BULTOS, parametros).mappings().all()
     sobrantes = s.execute(_SOBRANTES, {"r": relacion_id}).mappings().all()
     causas = {
         c: n
