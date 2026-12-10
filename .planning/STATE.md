@@ -2,27 +2,40 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 02.3
-current_phase_name: relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
-current_plan: 21
-status: executing
-stopped_at: Phase 2.3 context gathered
-last_updated: "2026-12-10T17:46:26.200Z"
+current_phase: 02.3.1
+current_phase_name: identificación de bultos en la recepción (códigos repetidos, lectura por referencia, fecha límite con la hora del servidor)
+current_plan: 0
+status: ready_to_plan
+stopped_at: Completed 02.3-20-PLAN.md (ciclo 2 y promoción de 2.3 a cargo del orquestador)
+last_updated: "2026-12-10T18:45:00.000Z"
 last_activity: 2026-12-10
 progress:
   total_phases: 37
-  completed_phases: 13
+  completed_phases: 14
   total_plans: 186
-  completed_plans: 185
-  percent: 35
+  completed_plans: 186
+  percent: 38
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Hito H2 · siguiente fase: 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación**
-(`/clear` y `/gsd:discuss-phase 2.3`). Fase 2.2 (Máquina de estados completa y custodia por bulto) cerrada en dev el
+**Hito H2 · siguiente fase: 2.3.1 Identificación de bultos en la recepción (INSERTADA)** (`/clear` y
+`/gsd:discuss-phase 2.3.1` o `/gsd:plan-phase 2.3.1`). Va antes de 2.4 porque debe estar en prod antes de la primera
+recepción real: códigos de bulto repetidos por cuenta (ME-06), lectura por referencia con bultos de código propio (ME-01)
+y `fecha_limite` con la hora del servidor (ME-03), decisión del desarrollador del 2026-12-10. Después, 2.4 (captura
+rápida, etiqueta LUCG e impresión).
+
+Fase 2.3 (Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación) cerrada el 2026-12-10: 21/21
+planes en 12 olas; R31 Complete (endurecido en 2.3.1), R30 «por archivo» cumplido (sigue Pending por 2.4 y 5.2);
+migraciones 0015 (ciclo 1, PR #65), 0016 y 0017 (correcciones de la revisión); compuerta del hito H2 cumplida con un
+simulacro físico en dev (acta con faltante, sobrante y dañado, correo `delivered`, aceptación tácita); REVIEW 18
+hallazgos (HI-01..03 y ME-02/04/05/07 corregidos; ME-01/03/06 a 2.3.1; LO-* diferidos); SECURITY 89/89 cerradas.
+Evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`. Ciclo 2 (completo, no de solo documentación) y `just promover-prod "Fase 2.3: Relación de llegada,
+recepción y acta"`: orquestador; único paso humano: jaras97 aprueba prod y carga las variables `CORREO_*` del worker.
+
+Fase 2.2 (Máquina de estados completa y custodia por bulto) cerrada en dev el
 2026-12-09: 15/15 planes en 9 olas, API 3451 pruebas con cobertura de envíos e IMILE 99 %; ciclo 1 PR #61 (`7f5b589`) con
 0014 (bodegas, principal APARTADO) en dev; D-20 en dev (comparar 1819/0 distintos, siembra idempotente, cadena por API =
 detalle, Playwright `consola-custodia` passed), repetida en el ciclo 2 con las correcciones de la revisión; R12–R14
@@ -84,6 +97,14 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   responsable del FALTANTE en `_servidor`; CORRECCION sin `estado_destino` = auditoría; sin endpoints de escritura de
   eventos hasta 2.3–2.5; cadena de custodia derivada por `GET /envios/{id}/custodia`.
 
+- Fase 2.3: ADR-024 y ADR-025: relación de llegada solo por archivo desde la consola (202 + worker, ADR-014), rechazada
+  para cuentas con conector IMILE; recepción por escaneo en la consola, un `RECEPCION_ESCANEO` por bulto al instante e
+  idempotente; sobrantes como renglón del acta sin crear envío; bultos no escaneados siguen por recibir (sin FALTANTE);
+  acta principal y complementarias congeladas con huella (patrón ADR-018), con PDF en Storage privado; aceptación tácita
+  a 24 h corridas desde la notificación enviada (periódico `aceptar_actas` con `ahora` inyectable), objeción registrada
+  por el coordinador; correo transaccional por la API HTTP de Resend con httpx, desactivado por omisión y en memoria en
+  pruebas; la primera recepción fija `fecha_limite` (D-14); R33 pasa a 5.4.
+
 - Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
 
 ## Bloqueos y pendientes externos
@@ -97,7 +118,6 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
 - Confirmar con LUCG: IMILE primero; portal (H5) y finanzas (H6) después del MVP.
-- Dominio (1.1): IMILE_LLEGADA sobre un envío creado por RELACION_IMPORTADA (GUIA_CREADA) no tiene fila; hoy cae en la regla general del conector (sin cambio + CONFLICTO_CONECTOR). Diferido a 2.3 (D-10 de 1.2).
 - `scripts/auditar-github.sh` falla en `main_ruleset` (exige Restrict updates, regla que el ruleset de `main` ya no tiene desde ADR-013): hallazgo previo, diferido a una fase de mantenimiento (visto en 01.4.1).
 - Prueba de campo de la PWA dada por hecha por el desarrollador (2026-12-03) con evidencia parcial: solo escaneo sin red en un iPhone. ADR-003 sigue en «Propuesta» (detalle en `00.3-identidad/verificacion.md`).
 
@@ -136,6 +156,22 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - Backlog de 2.2: WR-05 (contexto de sistema actúa como cualquier `actor_id`; documentado en `db.py`), IN-01 a IN-04 e
   IN-06 de `02.2-REVIEW.md`. Sentry de la org de LUCG: se consulta por la API con el token del agente `sentry-lucg` del
   llavero (el CLI local está en otra organización); respaldo de vista previa por rama cuando Vercel omite un commit.
+
+- Prod de 2.3 (jaras97): aprobar el run de `deploy-prod.yml` de la promoción de 2.3 (0015, 0016 y 0017 las aplica el
+  pipeline) y cargar en el worker de Railway prod `CORREO_PROVEEDOR`, `RESEND_API_KEY` (clave nueva de prod, Sending
+  access), `CORREO_REMITENTE` y `CORREO_RESPONDER_A` (`docs/runbooks/despliegue.md`). Sin ellas las actas quedan EMITIDA
+  sin plazo. Pendiente del agente tras la aprobación: leer el log del run aprobado y confirmar las tres migraciones.
+- Fase 2.3.1 antes de la primera recepción real en prod (`docs/runbooks/primera-recepcion.md`).
+- Confirmaciones de 2.3 por área (tabla «Supuestos adoptados» de su `verificacion.md`): A1 (24 h corridas) y A2
+  («enviada» = aceptada por el proveedor), gerencia; A3 (buzón de respuesta), A5 (custodia ALIADO en cuentas directas) y
+  A7 (CSV es-CO), coordinación; A6 (deshacer por coordinador), A8 (lector HID) y A11 (código sintético `ref#i`), bodega.
+- Backlog de 2.3: webhooks de rebote de Resend (fase futura; hoy el plazo corre sobre la aceptación del proveedor, A2);
+  LO-01..LO-08 de `02.3-REVIEW.md`; el mismo defecto de StrictMode en `apagar()` de `apps/driver/src/cola/escaner.ts`
+  (corregido en la consola en `c761b66`, no en la PWA); los bultos sin código propio se reciben en orden de texto del
+  código (`REF#1`, `REF#10`, `REF#2`); el catálogo de causas de daño está fijo en la consola (LO-07); dos errores
+  preexistentes de mypy en archivos de prueba (fuera de `mypy app`; ver los SUMMARY 02.3-02 y 02.3-10).
+- Rotar la contraseña de `lucg_api` de dev, expuesta en una transcripción de sesión: ya en la lista de rotación al
+  cierre del proyecto (AR-07).
 
 - Decisiones de 1.5 (2026-12-07): textos de eventos de `etiquetas.ts` aprobados; `imile_reconteo.py` se iguala a la API (última entrega por guía hasta el corte) en una fase rápida propia con prueba de guía con dos entregas. Pendiente del usuario: ¿borrar el superadministrador dedicado de dev de la compuerta del plan 15 (`compuerta-15@lucg-e2e.test`)?
 
@@ -191,32 +227,39 @@ catálogo de bodegas (0014), cadena de custodia en API y consola, exhaustiva de 
 correcciones de la revisión y D-20 repetida; `just promover-prod "Fase 2.2: Máquina de estados por bulto y custodia"`
 deja el run de `deploy-prod.yml` esperando a jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 2.3`.
 
+2026-12-10: fase 2.3 cerrada (21 planes, 12 olas): relación por archivo, recepción por escaneo en la consola, acta
+congelada con huella y PDF, correo por Resend y aceptación tácita; compuerta H2 cumplida con un simulacro físico en dev;
+ADR-024 y ADR-025; R31 Complete. Evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`. Fase 2.3.1 INSERTADA por las decisiones de ME-01, ME-03 y ME-06.
+Siguiente: ciclo 2 completo (`just cierre-fase`, lleva código y 0016/0017; aceptación tácita sobre un acta creada después
+de 0016) y `just promover-prod "Fase 2.3: Relación de llegada, recepción y acta"` (orquestador; aprobación de jaras97);
+luego `/clear` y `/gsd:discuss-phase 2.3.1`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 02.3 — relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
+**Current focus:** Phase 02.3.1 — identificación de bultos en la recepción (antes de la primera recepción real en prod)
 
 ## Current Position
 
-Phase: 02.3 (relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación) — EXECUTING
-Plan: 21 of 21
-**Current Phase:** 02.3
-**Current Phase Name:** relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
-**Current Plan:** 21
-**Total Plans in Phase:** 21
-**Status:** Ready to execute
+Phase: 02.3.1 (identificación de bultos en la recepción) — NEXT (sin planes aún)
+Plan: 0 of 0
+**Current Phase:** 02.3.1
+**Current Phase Name:** identificación de bultos en la recepción (códigos repetidos, lectura por referencia, fecha límite con la hora del servidor)
+**Current Plan:** 0
+**Total Plans in Phase:** 0
+**Status:** Ready to plan
 **Last Activity:** 2026-12-10
-**Last Activity Description:** Phase 02.3 execution started
+**Last Activity Description:** Fase 2.3 cerrada (plan 20); ciclo 2 y promoción a cargo del orquestador
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T16:10:54.665Z
-**Stopped at:** Phase 2.3 context gathered
-**Resume File:** .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/02.3-CONTEXT.md
+**Last session:** 2026-12-10T18:45:00.000Z
+**Stopped at:** Completed 02.3-20-PLAN.md
+**Resume File:** .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md
 
 ## Performance Metrics
 
