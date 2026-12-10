@@ -86,9 +86,9 @@ consulta de solo lectura de dev (contexto de sistema, transacción `read only`, 
 |---|---|
 | Relación | `26eb1049-b8cc-4b70-93cf-19bbee38d047`: EN_RECEPCION (esperado: el faltante sigue por recibir) |
 | Acta | `1975fecf-6100-489c-be44-6b976680fe3c`, PRINCIPAL: EMITIDA al cerrar, con `huella` y `pdf_sha256` |
-| Rol de quien escaneó | pendiente: orquestador |
-| Iniciales | pendiente: orquestador |
-| Dispositivo (lector o celular) | pendiente: orquestador |
+| Rol de quien escaneó | no indicado en la respuesta (la hizo el desarrollador del proyecto, que aprueba por LUCG) |
+| Iniciales | no indicadas en la respuesta |
+| Dispositivo (lector o celular) | lector y celular (cámara) |
 
 | Comprobación | Resultado |
 |---|---|
@@ -111,4 +111,4 @@ consulta de solo lectura de dev (contexto de sistema, transacción `read only`, 
   después de leer otro código, la única salida era «Deshacer» y volver a leer. Corregido en el plan 19: cada lectura
   recibida de «Últimas lecturas» tiene «Marcar dañado» con el mismo diálogo y el código de ese bulto (la API ya aceptaba
   el daño de un bulto recibido de la relación abierta: DANO_REGISTRADO, sin otra recepción).
-- Distribución del teclado del lector y lecturas repetidas del lector o la cámara: pendiente: orquestador.
+- Distribución del teclado del lector y lecturas repetidas: sin incidencias reportadas. El correo con el PDF llegó al buzón del simulacro (confirmado por la persona y por Resend: `delivered`). Durante el simulacro la persona preguntó dónde marcar el daño de un bulto ya leído y tocó cuatro veces «Registrar sobrante» porque la pantalla no confirmaba: ambos arreglados (`237b674`, `be5fbf1`).

@@ -570,6 +570,18 @@ Plans:
 - [ ] 02.3-20-PLAN.md — verificación, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
 - [x] 02.3-21-PLAN.md — consola: lector de cámara (zxing-wasm 1.3.5) con paridad con la PWA (W1)
 
+### Phase 02.3.1: Identificación de bultos en la recepción: códigos repetidos por cuenta (ME-06), lectura por referencia con bultos de código propio (ME-01) y fecha límite con la hora del servidor (ME-03) (INSERTED)
+
+**Hito**: H2 Núcleo operativo
+**Goal:** Antes de la primera recepción real en prod, que la lectura identifique sin ambigüedad el bulto: códigos de bulto que se repiten entre relaciones de la misma cuenta se resuelven contra las relaciones abiertas (ME-06); si los bultos tienen código propio, leer la referencia del envío no recibe ninguno y pide el rótulo de la caja (ME-01); la fecha límite y el contrato se calculan con la hora del servidor, y la del dispositivo se conserva como dato (ME-03, regla 7). Origen: revisión de código de 2.3 (`02.3-REVIEW.md`), decisión del desarrollador del 2026-12-10.
+**Requirements**: R31 (endurecimiento)
+**Depends on:** Phase 2.3
+**Plans:** 0 plans
+
+Plans:
+
+- [ ] TBD (run /gsd:plan-phase 02.3.1 to break down)
+
 ### Phase 2.4: Captura rápida, etiqueta LUCG e impresión
 
 **Hito**: H2 Núcleo operativo
