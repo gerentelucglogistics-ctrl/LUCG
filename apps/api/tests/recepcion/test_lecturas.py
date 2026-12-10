@@ -190,6 +190,26 @@ def test_danado_tras_leer_la_referencia_solo_marca_ese_bulto(
     assert r.avance.danados == 1
 
 
+def test_danado_de_un_bulto_recibido_antes_de_otras_lecturas(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    relacion: RelacionOut,
+    cuenta_directo: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """Compuerta H2: «Marcar dañado» desde «Últimas lecturas» después de leer otros bultos."""
+    primera = _leer(sesion_lucg, usuario_bodega, relacion, "C-1")
+    _leer(sesion_lucg, usuario_bodega, relacion, "R2")
+    foto = poner_foto(storage_falso, cuenta_directo)
+
+    r = _leer(sesion_lucg, usuario_bodega, relacion, "C-1", danado=_dano(foto))
+
+    assert (r.resultado, r.bulto_id) == ("DANO_REGISTRADO", primera.bulto_id)
+    assert _bulto(sesion_lucg, cuenta_directo, "C-1")["estado"] == "CON_DIFERENCIA_RECEPCION"
+    assert len(_eventos(sesion_lucg, cuenta_directo, "RECEPCION_ESCANEO")) == 2
+    assert r.avance.danados == 1
+
+
 def test_danado_valido_recibe_y_registra_la_diferencia(
     sesion_lucg: Session,
     storage_falso: StorageFalso,

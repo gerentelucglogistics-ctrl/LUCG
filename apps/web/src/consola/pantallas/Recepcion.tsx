@@ -300,6 +300,7 @@ export default function Recepcion() {
                 lecturas={d.lecturas}
                 puedeDeshacer={permisos.includes("envios.corregir")}
                 alDeshacer={setDeshacer}
+                alDano={(codigo) => setDialogo({ tipo: "dano", codigo })}
               />
               {anular.isError ? (
                 <Aviso tipo="error">{textoFallo(anular.error, "No pudimos deshacer la lectura. Inténtalo de nuevo.")}</Aviso>
@@ -475,10 +476,13 @@ function UltimasLecturas({
   lecturas,
   puedeDeshacer,
   alDeshacer,
+  alDano,
 }: {
   lecturas: LecturaReciente[];
   puedeDeshacer: boolean;
   alDeshacer: (l: LecturaReciente) => void;
+  /** Daño de un bulto ya recibido, con su `codigo_bulto` (la API registra solo la diferencia). */
+  alDano: (codigoBulto: string) => void;
 }) {
   return (
     <section className="flex flex-col gap-2">
@@ -495,11 +499,18 @@ function UltimasLecturas({
                   Bulto {l.posicion} · {fechaHora(l.hora_servidor)}
                 </span>
               </div>
-              {puedeDeshacer ? (
-                <Boton variante="secundario" onClick={() => alDeshacer(l)} aria-label={`Deshacer lectura de ${l.codigo_bulto}`}>
-                  Deshacer
-                </Boton>
-              ) : null}
+              <div className="flex gap-2">
+                {l.estado_bulto === "RECIBIDO_BODEGA" ? (
+                  <Boton variante="secundario" onClick={() => alDano(l.codigo_bulto)} aria-label={`Marcar dañado ${l.codigo_bulto}`}>
+                    Marcar dañado
+                  </Boton>
+                ) : null}
+                {puedeDeshacer ? (
+                  <Boton variante="secundario" onClick={() => alDeshacer(l)} aria-label={`Deshacer lectura de ${l.codigo_bulto}`}>
+                    Deshacer
+                  </Boton>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>

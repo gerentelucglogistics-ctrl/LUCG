@@ -281,6 +281,30 @@ describe("Recepcion", () => {
     expect(dano.params.header["Idempotency-Key"]).not.toBe(primera.params.header["Idempotency-Key"]);
   });
 
+  it("«Marcar dañado» en una lectura recibida de «Últimas lecturas» reenvía su codigo_bulto con el daño", async () => {
+    const danada = { ...LECTURA_RECIENTE, evento_id: "ev3", bulto_id: "b3", codigo_bulto: "R3", estado_bulto: "CON_DIFERENCIA_RECEPCION" };
+    responder({ lecturas: [LECTURA_RECIENTE, danada] });
+    postear([lectura("DANO_REGISTRADO", { codigo_bulto: "R1", avance: { ...CERO, recibidos: 2, danados: 1 } })], {
+      "/api/v1/relaciones/{relacion_id}/fotos": { foto_id: "c".repeat(64) },
+    });
+    await abrir();
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar dañado R1" }));
+    // Un bulto que ya tiene diferencia no ofrece otro daño.
+    expect(screen.queryByRole("button", { name: "Marcar dañado R3" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Marcar dañado" })).toHaveTextContent("Bulto R1");
+    await elegir("Causa", "Bulto dañado");
+    await elegir("Origen", "LUCG");
+    fireEvent.change(screen.getByLabelText("Foto del daño"), { target: { files: [new File(["x"], "g.jpg")] } });
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Registrar daño" }));
+    await waitFor(() => expect(llamadas(LECTURAS)).toHaveLength(1));
+    const [dano] = llamadas(LECTURAS);
+    expect(dano.body.codigo).toBe("R1");
+    expect(dano.body.danado).toMatchObject({ causa: "DANO", origen: "LUCG", foto_id: "c".repeat(64) });
+    expect(dano.params.header["Idempotency-Key"]).toMatch(UUID);
+    expect(await screen.findByText(/Daño registrado: R1/)).toBeInTheDocument();
+    expect(screen.getByTestId("cifra-danados")).toHaveTextContent("1");
+  });
+
   it("sin conexión el campo se bloquea con «La recepción necesita conexión»", async () => {
     responder();
     const campo = await abrir();
