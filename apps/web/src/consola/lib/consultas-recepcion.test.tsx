@@ -43,7 +43,7 @@ describe("useRegistrarLectura", () => {
     POST.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(ok({ resultado: "RECIBIDO" }));
     const { envoltura } = preparar();
     const { result } = renderHook(() => useRegistrarLectura("r1"), { wrapper: envoltura });
-    const lectura = { codigo: "LUCG-1-1", clave: "uuid-lectura-1" };
+    const lectura = { codigo: "LUCG-1-1", clave: "uuid-lectura-1", hora: "2026-12-09T15:00:00.000Z" };
 
     await act(async () => {
       await expect(result.current.mutateAsync(lectura)).rejects.toThrow("Failed to fetch");
@@ -57,8 +57,8 @@ describe("useRegistrarLectura", () => {
       expect(opciones.params.header["Idempotency-Key"]).toBe("uuid-lectura-1");
       expect(opciones.body.codigo).toBe("LUCG-1-1");
       expect(opciones.body.danado).toBeNull();
-      // Regla 7: la hora del dispositivo viaja en ISO (UTC).
-      expect(opciones.body.hora_dispositivo).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+      // Regla 7 y HI-01: la hora del dispositivo es la que fijó la pantalla al leer, igual en el reintento.
+      expect(opciones.body.hora_dispositivo).toBe("2026-12-09T15:00:00.000Z");
     }
   });
 

@@ -113,7 +113,10 @@ beforeEach(() => {
   detener.mockClear();
   lectorCamara = undefined;
 });
-afterEach(() => act(() => onlineManager.setOnline(true)));
+afterEach(() => {
+  vi.useRealTimers();
+  act(() => onlineManager.setOnline(true));
+});
 
 describe("Recepcion", () => {
   it("Enter envía el código con una clave uuid; el campo queda vacío y con foco", async () => {
@@ -160,12 +163,20 @@ describe("Recepcion", () => {
     responder();
     postear([new TypeError("Failed to fetch"), lectura("RECIBIDO", { codigo_bulto: "C-2" })]);
     const campo = await abrir();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-09T15:00:00Z"));
     await userEvent.type(campo, "C-2{Enter}");
-    await userEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+    const reintentar = await screen.findByRole("button", { name: "Reintentar" });
+    vi.setSystemTime(new Date("2026-12-09T15:01:30Z"));
+    await userEvent.click(reintentar);
+    vi.useRealTimers();
     await waitFor(() => expect(llamadas(LECTURAS)).toHaveLength(2));
     const [primera, segunda] = llamadas(LECTURAS);
     expect(segunda.params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
     expect(segunda.body.codigo).toBe("C-2");
+    // HI-01: la hora del dispositivo se fija al leer y viaja igual en el reintento (mismo cuerpo, misma clave).
+    expect(primera.body.hora_dispositivo).toBe("2026-12-09T15:00:00.000Z");
+    expect(segunda.body.hora_dispositivo).toBe(primera.body.hora_dispositivo);
     expect(await screen.findByText(/Recibido: C-2/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
   });
@@ -279,6 +290,31 @@ describe("Recepcion", () => {
     expect(dano.body.codigo).toBe("R2#1");
     expect(dano.params.header["Idempotency-Key"]).toMatch(UUID);
     expect(dano.params.header["Idempotency-Key"]).not.toBe(primera.params.header["Idempotency-Key"]);
+  });
+
+  it("si el daño falla por red, el segundo intento lleva la misma clave y la misma hora (HI-01)", async () => {
+    responder({ lecturas: [LECTURA_RECIENTE] });
+    postear([new TypeError("Failed to fetch"), lectura("DANO_REGISTRADO", { codigo_bulto: "R1" })], {
+      "/api/v1/relaciones/{relacion_id}/fotos": { foto_id: "d".repeat(64) },
+    });
+    await abrir();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-09T15:00:00Z"));
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar dañado R1" }));
+    await elegir("Causa", "Bulto dañado");
+    await elegir("Origen", "LUCG");
+    fireEvent.change(screen.getByLabelText("Foto del daño"), { target: { files: [new File(["x"], "g.jpg")] } });
+    const registrarDano = within(screen.getByRole("dialog")).getByRole("button", { name: "Registrar daño" });
+    await userEvent.click(registrarDano);
+    await screen.findByText(/No pudimos registrar el daño/);
+    vi.setSystemTime(new Date("2026-12-09T15:02:00Z"));
+    await userEvent.click(registrarDano);
+    vi.useRealTimers();
+    await waitFor(() => expect(llamadas(LECTURAS)).toHaveLength(2));
+    const [primera, segunda] = llamadas(LECTURAS);
+    expect(segunda.params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
+    expect(primera.body.hora_dispositivo).toBe("2026-12-09T15:00:00.000Z");
+    expect(segunda.body.hora_dispositivo).toBe(primera.body.hora_dispositivo);
   });
 
   it("«Marcar dañado» en una lectura recibida de «Últimas lecturas» reenvía su codigo_bulto con el daño", async () => {

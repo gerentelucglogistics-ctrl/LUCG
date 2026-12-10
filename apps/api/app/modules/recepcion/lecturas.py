@@ -233,7 +233,9 @@ def recibir(
     """Recibe el bulto que corresponde a lo leído (o explica por qué no) en la transacción de `s`.
 
     Con `clave`, reenviar la misma lectura devuelve la misma respuesta sin otro evento; la misma clave con
-    otra lectura es 422 IDEMPOTENCY_KEY_REUTILIZADA.
+    otra lectura es 422 IDEMPOTENCY_KEY_REUTILIZADA. `hora_dispositivo` no entra en la comparación (como
+    `ahora` en los sobrantes): un reintento puede traer otra hora del navegador y sigue siendo la misma
+    lectura; vale la hora de la primera.
     """
     fijar_contexto(s, principal)
     actor = uuid.UUID(principal.user_id)
@@ -241,7 +243,6 @@ def recibir(
         "relacion_id": str(relacion_id),
         "codigo": codigo,
         "danado": None if danado is None else danado.model_dump(mode="json"),
-        "hora_dispositivo": hora_dispositivo.isoformat(),
     }
 
     def ejecutar() -> dict[str, Any]:

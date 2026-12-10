@@ -281,6 +281,19 @@ def test_misma_clave_una_sola_recepcion_y_misma_respuesta(
     assert len(_eventos(sesion_lucg, cuenta_directo, "RECEPCION_ESCANEO")) == 1
 
 
+def test_misma_clave_con_otra_hora_del_dispositivo_es_la_misma_lectura(
+    sesion_lucg: Session, relacion: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    """HI-01: un reintento trae otra hora del navegador; con la misma clave es la misma lectura (regla 4)."""
+    clave = str(uuid.uuid4())
+    primera = _leer(sesion_lucg, usuario_bodega, relacion, "R2", clave=clave)
+    otra_hora = datetime(2026, 12, 9, 14, 31, 5, tzinfo=UTC)
+    segunda = _leer(sesion_lucg, usuario_bodega, relacion, "R2", clave=clave, hora=otra_hora)
+    assert segunda == primera
+    (ev,) = _eventos(sesion_lucg, cuenta_directo, "RECEPCION_ESCANEO")
+    assert ev["hora_dispositivo"] == HORA
+
+
 def test_misma_clave_con_otra_lectura_es_422(
     sesion_lucg: Session, relacion: RelacionOut, usuario_bodega: uuid.UUID
 ) -> None:
