@@ -1,0 +1,67 @@
+"""Pitfall 4 (T-2.3-44): dos lecturas concurrentes de la misma referencia reciben bultos distintos.
+
+Dos sesiones reales de `lucg_api` en hilos distintos sobre datos confirmados de verdad (cada sesión debe ver
+la relación): cuentas y referencias únicas por ejecución, porque app.eventos no admite DELETE. Cada sesión
+fija `lock_timeout` para que la prueba nunca se cuelgue.
+"""
+
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
+
+from app.core.db import SessionLocal
+from app.modules.recepcion import lecturas
+from app.modules.recepcion.esquemas import LecturaOut
+from tests.conftest import StorageFalso
+from tests.fabricas import crear_contrato, crear_cuenta, crear_usuario
+from tests.recepcion.conftest import REGLAS_RELACION, fila_csv, importar_relacion, principal
+
+
+def test_dos_lecturas_concurrentes_de_la_misma_referencia_reciben_bultos_distintos(
+    storage_falso: StorageFalso, engine_admin: Engine
+) -> None:
+    with Session(engine_admin) as s:
+        cuenta = crear_cuenta(s, f"Cuenta concurrencia {uuid.uuid4().hex[:8]}", tipo="DIRECTO")
+        crear_contrato(s, cuenta, REGLAS_RELACION)
+        coordinador = crear_usuario(s, ["coordinador"])
+        operadores = [crear_usuario(s, ["bodega"]), crear_usuario(s, ["bodega"])]
+        s.commit()
+    referencia = f"CONC-{uuid.uuid4().hex[:10].upper()}"
+    with SessionLocal() as s:
+        rel = importar_relacion(s, coordinador, cuenta, fila_csv(referencia, 2))
+    assert rel.estado == "ABIERTA"
+
+    salida = threading.Barrier(2)
+
+    def leer(operador: uuid.UUID) -> LecturaOut:
+        with SessionLocal() as s, s.begin():
+            s.execute(text("set local lock_timeout = '10s'"))
+            salida.wait(timeout=10)
+            return lecturas.recibir(
+                s,
+                principal=principal(operador),
+                relacion_id=rel.id,
+                codigo=referencia,
+                danado=None,
+                hora_dispositivo=datetime.now(UTC),
+                clave=str(uuid.uuid4()),
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as hilos:
+        resultados = list(hilos.map(leer, operadores))
+
+    assert [r.resultado for r in resultados] == ["RECIBIDO", "RECIBIDO"]
+    assert {r.codigo_bulto for r in resultados} == {f"{referencia}#1", f"{referencia}#2"}
+    with engine_admin.connect() as con:
+        eventos = con.execute(
+            text(
+                "select count(*), count(distinct bulto_id) from app.eventos"
+                " where cuenta_id = :c and tipo = 'RECEPCION_ESCANEO'"
+            ),
+            {"c": cuenta},
+        ).one()
+    assert tuple(eventos) == (2, 2)

@@ -37,6 +37,76 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"acta_renglones": {
+                  Row: {
+                    "acta_id": string,"bulto_id": string | null,"causa": string | null,"codigo_bulto": string | null,"cuenta_id": string,"envio_id": string | null,"foto_sha256": string | null,"id": string,"novedad_id": string | null,"observacion": string | null,"orden": number,"origen": string | null,"referencia": string | null,"tipo": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "acta_id": string,"bulto_id"?: string | null,"causa"?: string | null,"codigo_bulto"?: string | null,"cuenta_id": string,"envio_id"?: string | null,"foto_sha256"?: string | null,"id"?: string,"novedad_id"?: string | null,"observacion"?: string | null,"orden": number,"origen"?: string | null,"referencia"?: string | null,"tipo": string
+                  }
+                  Update: {
+                    "acta_id"?: string,"bulto_id"?: string | null,"causa"?: string | null,"codigo_bulto"?: string | null,"cuenta_id"?: string,"envio_id"?: string | null,"foto_sha256"?: string | null,"id"?: string,"novedad_id"?: string | null,"observacion"?: string | null,"orden"?: number,"origen"?: string | null,"referencia"?: string | null,"tipo"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "acta_renglones_acta_id_fkey"
+      columns: ["acta_id"]
+isOneToOne: false
+      referencedRelation: "actas_recepcion"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "acta_renglones_bulto_id_fkey"
+      columns: ["bulto_id"]
+isOneToOne: false
+      referencedRelation: "bultos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "acta_renglones_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "acta_renglones_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "acta_renglones_novedad_id_fkey"
+      columns: ["novedad_id"]
+isOneToOne: false
+      referencedRelation: "recepcion_novedades"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"actas_recepcion": {
+                  Row: {
+                    "aceptada_en": string | null,"cerrada_en": string,"cerrada_por": string,"cierre_eventos_en": string | null,"contenido": NonNullable<Json>,"creado_en": string,"cuenta_id": string,"estado": string,"huella": string,"id": string,"numero": number,"objecion_motivo": string | null,"objecion_recibida_en": string | null,"objecion_registrada_por": string | null,"pdf_ruta": string | null,"pdf_sha256": string | null,"relacion_id": string,"resolucion": string | null,"resuelta_en": string | null,"resuelta_por": string | null,"tipo": string,"vence_en": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "aceptada_en"?: string | null,"cerrada_en": string,"cerrada_por": string,"cierre_eventos_en"?: string | null,"contenido": NonNullable<Json>,"creado_en"?: string,"cuenta_id": string,"estado"?: string,"huella": string,"id"?: string,"numero": number,"objecion_motivo"?: string | null,"objecion_recibida_en"?: string | null,"objecion_registrada_por"?: string | null,"pdf_ruta"?: string | null,"pdf_sha256"?: string | null,"relacion_id": string,"resolucion"?: string | null,"resuelta_en"?: string | null,"resuelta_por"?: string | null,"tipo": string,"vence_en"?: string | null
+                  }
+                  Update: {
+                    "aceptada_en"?: string | null,"cerrada_en"?: string,"cerrada_por"?: string,"cierre_eventos_en"?: string | null,"contenido"?: NonNullable<Json>,"creado_en"?: string,"cuenta_id"?: string,"estado"?: string,"huella"?: string,"id"?: string,"numero"?: number,"objecion_motivo"?: string | null,"objecion_recibida_en"?: string | null,"objecion_registrada_por"?: string | null,"pdf_ruta"?: string | null,"pdf_sha256"?: string | null,"relacion_id"?: string,"resolucion"?: string | null,"resuelta_en"?: string | null,"resuelta_por"?: string | null,"tipo"?: string,"vence_en"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "actas_recepcion_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "actas_recepcion_relacion_id_fkey"
+      columns: ["relacion_id"]
+isOneToOne: false
+      referencedRelation: "relaciones"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"auditoria": {
                   Row: {
                     "accion": string,"actor_id": string | null,"cuenta_id": string | null,"hora": string,"id": number,"motivo": string | null,"objeto": string,"objeto_id": string | null,"valor_anterior": Json | null,"valor_nuevo": Json | null
@@ -261,14 +331,14 @@ isOneToOne: false
                   ]
                 },"cuentas": {
                   Row: {
-                    "actualizado_en": string,"clausula_transmision": Json | null,"contacto": NonNullable<Json>,"creado_en": string,"estado": string,"id": string,"nit": string | null,"nombre": string,"tipo": Database["app"]['Enums']["tipo_cuenta"]
+                    "actualizado_en": string,"clausula_transmision": Json | null,"contacto": NonNullable<Json>,"correos_notificacion": (string)[],"creado_en": string,"estado": string,"id": string,"nit": string | null,"nombre": string,"tipo": Database["app"]['Enums']["tipo_cuenta"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "actualizado_en"?: string,"clausula_transmision"?: Json | null,"contacto"?: NonNullable<Json>,"creado_en"?: string,"estado"?: string,"id"?: string,"nit"?: string | null,"nombre": string,"tipo": Database["app"]['Enums']["tipo_cuenta"]
+                    "actualizado_en"?: string,"clausula_transmision"?: Json | null,"contacto"?: NonNullable<Json>,"correos_notificacion"?: (string)[],"creado_en"?: string,"estado"?: string,"id"?: string,"nit"?: string | null,"nombre": string,"tipo": Database["app"]['Enums']["tipo_cuenta"]
                   }
                   Update: {
-                    "actualizado_en"?: string,"clausula_transmision"?: Json | null,"contacto"?: NonNullable<Json>,"creado_en"?: string,"estado"?: string,"id"?: string,"nit"?: string | null,"nombre"?: string,"tipo"?: Database["app"]['Enums']["tipo_cuenta"]
+                    "actualizado_en"?: string,"clausula_transmision"?: Json | null,"contacto"?: NonNullable<Json>,"correos_notificacion"?: (string)[],"creado_en"?: string,"estado"?: string,"id"?: string,"nit"?: string | null,"nombre"?: string,"tipo"?: Database["app"]['Enums']["tipo_cuenta"]
                   }
                   Relationships: [
                     
@@ -519,6 +589,32 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"notificaciones": {
+                  Row: {
+                    "acta_id": string,"actualizado_en": string,"canal": string,"codigo_error": string | null,"creado_en": string,"cuenta_id": string,"destinatarios": (string)[],"enviada_en": string | null,"estado": string,"id": string,"intentos": number,"primer_intento_en": string | null,"proveedor_id": string | null,"siguiente_intento_en": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "acta_id": string,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id": string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
+                  }
+                  Update: {
+                    "acta_id"?: string,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id"?: string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "notificaciones_acta_id_fkey"
+      columns: ["acta_id"]
+isOneToOne: false
+      referencedRelation: "actas_recepcion"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notificaciones_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"parametros": {
                   Row: {
                     "actualizado_en": string,"clave": string,"descripcion": string,"valor": Json | null
@@ -593,6 +689,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"recepcion_novedades": {
+                  Row: {
+                    "acta_id": string | null,"codigo_leido": string,"creado_en": string,"cuenta_id": string,"foto_sha256": string | null,"id": string,"observacion": string | null,"registrado_en": string,"registrado_por": string,"relacion_id": string,"tipo": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "acta_id"?: string | null,"codigo_leido": string,"creado_en"?: string,"cuenta_id": string,"foto_sha256"?: string | null,"id"?: string,"observacion"?: string | null,"registrado_en": string,"registrado_por": string,"relacion_id": string,"tipo": string
+                  }
+                  Update: {
+                    "acta_id"?: string | null,"codigo_leido"?: string,"creado_en"?: string,"cuenta_id"?: string,"foto_sha256"?: string | null,"id"?: string,"observacion"?: string | null,"registrado_en"?: string,"registrado_por"?: string,"relacion_id"?: string,"tipo"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recepcion_novedades_acta_id_fkey"
+      columns: ["acta_id"]
+isOneToOne: false
+      referencedRelation: "actas_recepcion"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recepcion_novedades_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recepcion_novedades_relacion_id_fkey"
+      columns: ["relacion_id"]
+isOneToOne: false
+      referencedRelation: "relaciones"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"referencias_externas": {
                   Row: {
                     "cuenta_id": string,"envio_id": string,"id": string,"tipo": string,"valor": string
@@ -616,6 +744,96 @@ isOneToOne: false
       columns: ["envio_id"]
 isOneToOne: false
       referencedRelation: "envios"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"relacion_bultos": {
+                  Row: {
+                    "bulto_id": string,"codigo_propio": boolean,"cuenta_id": string,"envio_id": string,"posicion": number,"relacion_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bulto_id": string,"codigo_propio": boolean,"cuenta_id": string,"envio_id": string,"posicion": number,"relacion_id": string
+                  }
+                  Update: {
+                    "bulto_id"?: string,"codigo_propio"?: boolean,"cuenta_id"?: string,"envio_id"?: string,"posicion"?: number,"relacion_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "relacion_bultos_bulto_id_fkey"
+      columns: ["bulto_id"]
+isOneToOne: true
+      referencedRelation: "bultos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "relacion_bultos_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "relacion_bultos_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "relacion_bultos_relacion_id_fkey"
+      columns: ["relacion_id"]
+isOneToOne: false
+      referencedRelation: "relaciones"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"relacion_filas": {
+                  Row: {
+                    "creado_en": string,"cuenta_id": string,"envio_id": string | null,"fila": number,"id": string,"motivo": string | null,"referencia": string | null,"relacion_id": string,"resultado": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "creado_en"?: string,"cuenta_id": string,"envio_id"?: string | null,"fila": number,"id"?: string,"motivo"?: string | null,"referencia"?: string | null,"relacion_id": string,"resultado": string
+                  }
+                  Update: {
+                    "creado_en"?: string,"cuenta_id"?: string,"envio_id"?: string | null,"fila"?: number,"id"?: string,"motivo"?: string | null,"referencia"?: string | null,"relacion_id"?: string,"resultado"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "relacion_filas_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "relacion_filas_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "relacion_filas_relacion_id_fkey"
+      columns: ["relacion_id"]
+isOneToOne: false
+      referencedRelation: "relaciones"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"relaciones": {
+                  Row: {
+                    "actualizado_en": string,"cerrada_en": string | null,"cerrada_por": string | null,"codigo_error": string | null,"creado_en": string,"creado_por": string,"cuenta_id": string,"envios_creados": number,"estado": string,"fecha_anunciada": string,"filas_error": number,"filas_repetidas": number,"filas_total": number | null,"formato": string,"id": string,"motivo_cierre": string | null,"nombre_archivo": string | null,"ruta_original": string,"sha256": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actualizado_en"?: string,"cerrada_en"?: string | null,"cerrada_por"?: string | null,"codigo_error"?: string | null,"creado_en"?: string,"creado_por": string,"cuenta_id": string,"envios_creados"?: number,"estado"?: string,"fecha_anunciada": string,"filas_error"?: number,"filas_repetidas"?: number,"filas_total"?: number | null,"formato": string,"id"?: string,"motivo_cierre"?: string | null,"nombre_archivo"?: string | null,"ruta_original": string,"sha256": string
+                  }
+                  Update: {
+                    "actualizado_en"?: string,"cerrada_en"?: string | null,"cerrada_por"?: string | null,"codigo_error"?: string | null,"creado_en"?: string,"creado_por"?: string,"cuenta_id"?: string,"envios_creados"?: number,"estado"?: string,"fecha_anunciada"?: string,"filas_error"?: number,"filas_repetidas"?: number,"filas_total"?: number | null,"formato"?: string,"id"?: string,"motivo_cierre"?: string | null,"nombre_archivo"?: string | null,"ruta_original"?: string,"sha256"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "relaciones_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
       referencedColumns: ["id"]
     }
                   ]
@@ -813,7 +1031,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "es_interno":
+            "correos_administradores":
+{ Args: { "p_cuenta": string }; Returns: string[]
+                           },
+"es_interno":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "evento_en_curso_es_ultimo":

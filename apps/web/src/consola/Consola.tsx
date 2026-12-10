@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { supabase } from "../lib";
-import Marco from "./Marco";
+import Marco, { IndiceConsola } from "./Marco";
 import { rutasConsola } from "./rutas";
 
-/** Enrutador de la consola: sin sesión va a /login; el índice abre el tablero IMILE (D-04). */
+/** Enrutador de la consola: sin sesión va a /login; el índice abre la primera pantalla que permite el rol (Pitfall 10). */
 export default function Consola() {
   const [conSesion, setConSesion] = useState<boolean | null>(null);
 
@@ -20,7 +20,7 @@ export default function Consola() {
   return (
     <Routes>
       <Route element={<Marco />}>
-        <Route index element={<Navigate to="imile" replace />} />
+        <Route index element={<IndiceConsola />} />
         {rutasConsola.map(({ path, Pantalla }) => (
           <Route key={path} path={path} element={<Pantalla />} />
         ))}

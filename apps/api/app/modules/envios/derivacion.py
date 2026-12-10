@@ -41,7 +41,11 @@ Decisiones registradas:
   (los archivos se importaron en otro orden) no cambia el estado ni marca conflicto: quita la marca y
   `completa_llegada` le dice a `registrar_evento` que fije la fecha límite. Va antes de la matriz y no es una
   fila de ella (ningún terminal sale por la matriz). Sin la marca, la regla genérica de conflicto.
-- IMILE_LLEGADA sobre GUIA_CREADA (D-10 de 1.2, D-18 de 2.2): sigue en conflicto hasta la fase 2.3.
+- IMILE_LLEGADA sobre GUIA_CREADA (D-10 de 1.2, D-03 de 2.3): sin cambio y en conflicto, como defensa; no
+  ocurre porque la importación de relaciones rechaza cuentas con conector IMILE.
+- Primera recepción (D-14 de 2.3): una RECEPCION_ESCANEO admitida cuando ningún bulto había salido de por
+  recibir (`POR_RECIBIR`) marca `completa_llegada` en `aplicar_envio`; las siguientes del mismo envío no.
+  Si una CORRECCION devuelve todos los bultos a por recibir, la siguiente es otra primera llegada.
 - `MARCA_FUERA_COBERTURA` (D-08 de 1.2): la agrega un evento del CONECTOR cuyo payload trae
   `fuera_cobertura` igual a true, en la rama de matriz o de llegada tardía; nunca en conflicto ni en
   CORRECCION. Es determinista porque sale del payload del origen, no de lo que agrega el servidor.
@@ -69,6 +73,7 @@ from app.modules.envios.estados import (
     MARCA_FUERA_COBERTURA,
     MARCA_SIN_LLEGADA,
     MATRIZ,
+    POR_RECIBIR,
     ActorTipo,
     Destino,
     EstadoFacturacion,
@@ -218,7 +223,8 @@ class AplicacionEnvio:
     """Resultado de `aplicar_envio`.
 
     `afectados`: bultos a los que se aplicó el evento, en orden; `previos`: su EstadoBulto antes del
-    evento (el responsable del FALTANTE, D-13, sale de ahí).
+    evento (el responsable del FALTANTE, D-13, sale de ahí). `completa_llegada`: la de algún bulto o la
+    primera recepción del envío (D-14 de 2.3).
     """
 
     proyeccion: ProyeccionEnvio
@@ -445,6 +451,14 @@ def _objetivos(p: ProyeccionEnvio, e: EventoAplicable) -> tuple[EstadoBulto, ...
     return objetivo
 
 
+def _primera_recepcion(p: ProyeccionEnvio, e: EventoAplicable) -> bool:
+    """D-14 de 2.3: la RECEPCION_ESCANEO admitida cuando ningún bulto había salido de por recibir.
+
+    Es del envío, no del bulto (por eso no está en `aplicar`): las recepciones siguientes no la cumplen.
+    """
+    return e.tipo is TipoEvento.RECEPCION_ESCANEO and all(b.estado in POR_RECIBIR for b in p.bultos)
+
+
 def aplicar_envio(
     p: ProyeccionEnvio, e: EventoAplicable, *, evento_facturable: str = EVENTO_FACTURABLE_DEFECTO
 ) -> AplicacionEnvio:
@@ -499,7 +513,7 @@ def aplicar_envio(
     return AplicacionEnvio(
         nueva,
         None,
-        any(r.completa_llegada for r in admitidos.values()),
+        any(r.completa_llegada for r in admitidos.values()) or _primera_recepcion(p, e),
         afectados,
         {b.id: b for b in p.bultos if b.id in admitidos},
     )

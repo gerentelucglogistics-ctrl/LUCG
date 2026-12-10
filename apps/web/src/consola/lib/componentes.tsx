@@ -189,3 +189,15 @@ export function InsigniaClausulaPendiente() {
     </span>
   );
 }
+
+/** Cifra de un conteo dentro de un `<dl>`: el valor llega de la API, aquí no se calcula (regla 5). */
+export function Cifra({ clave, etiqueta, valor }: { clave: string; etiqueta: string; valor: number }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-sm text-muted">{etiqueta}</dt>
+      <dd data-testid={`cifra-${clave}`} className="text-2xl font-bold tabular-nums text-navy-900">
+        {valor}
+      </dd>
+    </div>
+  );
+}

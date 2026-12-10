@@ -51,12 +51,8 @@ UBICACION = uuid.UUID(int=201)
 ID_PREVIO = uuid.UUID(int=99)
 HORA = datetime(2026, 12, 8, 13, 0, tzinfo=UTC)
 
-# Lo único que el documento no dice y la prueba necesita (no es un oráculo de transiciones):
-# - RECEPCION_CERRADA solo en estados de recepción en bodega: decisión de 1.1 (Open Question 4); su semántica
-#   la define 2.3 (D-18) y no se toca en 2.2.
-_ORIGENES_SIN_CAMBIO_FUERA_DEL_DOC = {
-    "RECEPCION_CERRADA": frozenset({E.RECIBIDO_BODEGA, E.CON_DIFERENCIA_RECEPCION})
-}
+# Lo único que el documento no dice y la prueba necesita (no es un oráculo de transiciones). Los orígenes de
+# RECEPCION_CERRADA ya los nombra su efecto en el documento (D-11 de 2.3).
 # - Cada RECAUDO_* exige el estado de recaudo anterior (D-15 de 0.2): el origen se prepara con ese estado.
 _RECAUDO_PREVIO = {
     T.RECAUDO_COBRADO: EstadoRecaudo.PENDIENTE,
@@ -151,12 +147,11 @@ def _matriz_doc() -> dict[tuple[EstadoOperativo | None, str, str], frozenset[Des
 @cache
 def _sin_cambio_doc() -> dict[tuple[str, str], tuple[frozenset[EstadoOperativo], bool]]:
     """(evento, actor) → (orígenes permitidos, mueve custodia). Orígenes: los estados que nombra el efecto, si
-    nombra alguno; si no, cualquier envío existente (salvo la excepción declarada arriba)."""
+    nombra alguno; si no, cualquier envío existente."""
     res: dict[tuple[str, str], tuple[frozenset[EstadoOperativo], bool]] = {}
     for evento, actor, efecto, _hito in _filas(CAB_EVENTOS):
         nombrados = frozenset(e for e in E if re.search(rf"\b{e.value}\b", efecto))
-        origenes = _ORIGENES_SIN_CAMBIO_FUERA_DEL_DOC.get(evento, nombrados or frozenset(E))
-        res[(evento, actor)] = (origenes, "cambia custodia" in efecto)
+        res[(evento, actor)] = (nombrados or frozenset(E), "cambia custodia" in efecto)
     return res
 
 
@@ -337,10 +332,13 @@ def test_hay_filas_de_hitos_futuros() -> None:
     assert {f[5] for f in HITOS_FUTUROS} == {"H3", "H4", "H5"}
 
 
-def test_recepcion_sin_cambios_en_2_2() -> None:
-    """D-18: RECEPCION_CERRADA sigue sin cambio en bodega; IMILE_LLEGADA sobre GUIA_CREADA, en conflicto."""
-    assert esperado(E.RECIBIDO_BODEGA, T.RECEPCION_CERRADA, A.USUARIO).tipo == "SIN_CAMBIO"
-    assert esperado(E.GUIA_CREADA, T.RECEPCION_CERRADA, A.USUARIO).tipo == "INVALIDA"
+def test_recepcion_de_2_3() -> None:
+    """D-11: RECEPCION_CERRADA sin cambio también con bultos por recibir; D-03: IMILE_LLEGADA sobre
+    GUIA_CREADA sigue en conflicto (defensa)."""
+    for origen in (E.GUIA_CREADA, E.RECIBIDO_BODEGA, E.CON_DIFERENCIA_RECEPCION):
+        assert esperado(origen, T.RECEPCION_CERRADA, A.USUARIO).tipo == "SIN_CAMBIO"
+    for origen in (E.PENDIENTE_RECOGIDA, E.EN_TRANSITO_A_LUCG, E.DISPONIBLE_ASIGNACION):
+        assert esperado(origen, T.RECEPCION_CERRADA, A.USUARIO).tipo == "INVALIDA"
     assert esperado(E.GUIA_CREADA, T.IMILE_LLEGADA, A.CONECTOR).tipo == "CONFLICTO"
     r = aplicar(proy(E.GUIA_CREADA, T.IMILE_LLEGADA), ev(T.IMILE_LLEGADA, A.CONECTOR, {}))
     assert r.proyeccion.estado is E.GUIA_CREADA and r.conflicto is not None

@@ -111,6 +111,29 @@ def test_ambito_por_permiso() -> None:
     assert ambito_requerido("envios.siniestro") == "lucg"
 
 
+NUEVOS_2_3 = frozenset(
+    {"relaciones.ver", "relaciones.importar", "relaciones.cerrar", "actas.ver", "actas.gestionar"}
+)
+
+
+def test_permisos_de_relaciones_y_actas() -> None:
+    """Fase 2.3 (D-07, D-11, D-12, T-2.3-10): bodega ve y recibe; importar, cerrar y gestionar actas, solo
+    superadministrador y coordinador."""
+    bodega = permisos_de(["bodega"])
+    assert {"relaciones.ver", "actas.ver", "envios.recibir"} <= bodega
+    assert bodega.isdisjoint({"relaciones.importar", "relaciones.cerrar", "actas.gestionar"})
+    assert NUEVOS_2_3 <= permisos_de(["coordinador"])
+    assert NUEVOS_2_3 <= permisos_de(["superadministrador"])
+    assert permisos_de(["repartidor"]).isdisjoint(NUEVOS_2_3)
+
+
+def test_ningun_externo_tiene_permisos_de_relaciones_ni_actas() -> None:
+    """T-2.3-11: WR-03 sigue en 5.2; ningún rol externo recibe permisos de 2.3."""
+    assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_2_3)
+    for permiso in NUEVOS_2_3:
+        assert ambito_requerido(permiso) == "lucg"
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p

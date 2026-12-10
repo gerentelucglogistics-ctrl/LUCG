@@ -142,7 +142,7 @@ def sesion_compartida(conexion_compartida: Connection) -> Iterator[Session]:
 
 
 @pytest.fixture(scope="module")
-def storage_compartido() -> Iterator[dict[str, bytes]]:
+def storage_compartido() -> Iterator["StorageFalso"]:
     """`storage_falso` para todo el módulo (los datos compartidos se importan antes de cada prueba)."""
     with pytest.MonkeyPatch.context() as mp, _storage_en_memoria(mp) as objetos:
         yield objetos
@@ -186,28 +186,58 @@ def cuenta_confirmada(engine_admin: Engine) -> uuid.UUID:
     return cuenta
 
 
-PREFIJO_STORAGE = "/storage/v1/object/importaciones/"
+PREFIJO_OBJETO = "/storage/v1/object/"
+PREFIJO_FIRMA = "/storage/v1/object/sign/"
+BUCKET_POR_OMISION = "importaciones"
+
+
+class StorageFalso(dict[tuple[str, str], bytes]):
+    """Objetos del Storage en memoria por (bucket, ruta).
+
+    Una clave de solo ruta (texto) es del bucket `importaciones`: así la siguen usando las pruebas de IMILE
+    (`storage_falso[ruta]`). Las demás usan `storage_falso[bucket, ruta]`.
+    """
+
+    @staticmethod
+    def _clave(k: str | tuple[str, str]) -> tuple[str, str]:
+        return (BUCKET_POR_OMISION, k) if isinstance(k, str) else k
+
+    def __getitem__(self, k: str | tuple[str, str]) -> bytes:  # type: ignore[override]
+        return super().__getitem__(self._clave(k))
+
+    def __setitem__(self, k: str | tuple[str, str], v: bytes) -> None:  # type: ignore[override]
+        super().__setitem__(self._clave(k), v)
+
+    def __contains__(self, k: object) -> bool:
+        return super().__contains__(self._clave(k) if isinstance(k, str | tuple) else k)
+
+    def get(self, k: str | tuple[str, str], default: bytes | None = None) -> bytes | None:  # type: ignore[override]
+        return super().get(self._clave(k), default)
 
 
 @contextmanager
-def _storage_en_memoria(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
-    """Storage en memoria: los POST guardan el archivo por ruta y los GET lo devuelven (o 400 not_found)."""
+def _storage_en_memoria(monkeypatch: pytest.MonkeyPatch) -> Iterator[StorageFalso]:
+    """Storage en memoria: POST guarda el archivo por (bucket, ruta), GET lo devuelve (o 400 not_found) y
+    POST a `object/sign/...` responde una URL firmada falsa y determinista."""
+    from app.core import storage
     from app.core.config import get_settings
-    from app.modules.conectores.imile import storage
 
-    objetos: dict[str, bytes] = {}
+    objetos = StorageFalso()
 
     def responder(r: httpx.Request) -> httpx.Response:
-        ruta = r.url.path.removeprefix(PREFIJO_STORAGE)
+        if r.url.path.startswith(PREFIJO_FIRMA):
+            objeto = r.url.path.removeprefix(PREFIJO_FIRMA)
+            return httpx.Response(200, json={"signedURL": f"/object/sign/{objeto}?token=firma-falsa"})
+        bucket, _, ruta = r.url.path.removeprefix(PREFIJO_OBJETO).partition("/")
         if r.method == "POST":
             # Cuerpo multipart: basta con extraer el contenido del único campo `file`.
             cuerpo = r.read()
             frontera = r.headers["content-type"].split("boundary=")[1].encode()
             parte = cuerpo.split(b"--" + frontera)[1]
-            objetos[ruta] = parte.split(b"\r\n\r\n", 1)[1].removesuffix(b"\r\n")
-            return httpx.Response(200, json={"Key": f"importaciones/{ruta}"})
-        if ruta in objetos:
-            return httpx.Response(200, content=objetos[ruta])
+            objetos[bucket, ruta] = parte.split(b"\r\n\r\n", 1)[1].removesuffix(b"\r\n")
+            return httpx.Response(200, json={"Key": f"{bucket}/{ruta}"})
+        if (bucket, ruta) in objetos:
+            return httpx.Response(200, content=objetos[bucket, ruta])
         return httpx.Response(400, json={"statusCode": "404", "error": "not_found"})
 
     monkeypatch.setenv("SUPABASE_SERVICE_KEY", "clave-falsa-de-prueba")
@@ -220,10 +250,26 @@ def _storage_en_memoria(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, b
 
 
 @pytest.fixture
-def storage_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
+def storage_falso(monkeypatch: pytest.MonkeyPatch) -> Iterator[StorageFalso]:
     """Storage en memoria para una prueba (ver `_storage_en_memoria`)."""
     with _storage_en_memoria(monkeypatch) as objetos:
         yield objetos
+
+
+@pytest.fixture
+def correo_memoria(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """`CORREO_PROVEEDOR=memoria` con un `TransporteMemoria` nuevo: `.enviados` lista (clave, mensaje)."""
+    from app.core import correo
+    from app.core.config import get_settings
+
+    transporte = correo.TransporteMemoria()
+    monkeypatch.setenv("CORREO_PROVEEDOR", "memoria")
+    get_settings.cache_clear()
+    monkeypatch.setattr(correo, "_memoria", transporte)
+    try:
+        yield transporte
+    finally:
+        get_settings.cache_clear()
 
 
 URL_CLAVE_PRUEBA = "https://consola.lucg.test/clave"

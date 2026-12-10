@@ -40,7 +40,7 @@ export default defineConfig({
     {
       name: "local",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /recepcion\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { driver },
     },
@@ -71,7 +71,7 @@ export default defineConfig({
     {
       name: "dev",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
@@ -118,6 +118,18 @@ export default defineConfig({
       testMatch: /compuerta-2-1\.spec/,
       timeout: 10 * 60_000,
       outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-2-1"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    // Compuerta H2 de la fase 2.3 (D-15), pasos preparar y verificar con COMPUERTA_PASO: se corre a mano con
+    // scripts/compuerta-2-3.sh; NO entra a dev, e2e:dev ni CI. La dirección del simulacro solo por SIMULACRO_CORREO; sin
+    // capturas, trazas ni video y salida fuera del repo (T-2.3-79).
+    {
+      name: "compuerta-dev-2-3",
+      dependencies: ["setup"],
+      testMatch: /compuerta-2-3\.spec/,
+      timeout: 10 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-2-3"),
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },

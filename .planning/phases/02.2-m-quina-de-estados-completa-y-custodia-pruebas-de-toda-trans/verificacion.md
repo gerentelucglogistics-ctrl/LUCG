@@ -15,7 +15,8 @@ proyección en los 1819 envíos de dev (0 distintos), la siembra del envío sint
 por API coincide con el detalle del envío, y la consola la muestra (Playwright `dev`, passed). La revisión de código
 (`02.2-REVIEW.md`) dejó 7 advertencias y 6 informativos: WR-01..WR-04, WR-07 e IN-05 corregidos con prueba, WR-05 y
 WR-06 documentados, IN-01..IN-04 e IN-06 diferidos. El ciclo 2 lleva esas correcciones a dev y D-20 se repite sobre ese
-despliegue (sección «Ciclo 2 y D-20 repetida»). Ningún requisito R30–R33 se cierra en 2.2: la fase endurece R12–R14.
+despliegue (sección «Ciclo 2 y D-20 repetida»: 1820/0 distintos, Playwright passed, Sentry sin issues nuevos). La
+promoción (PR #63) espera la aprobación de jaras97 en prod. Ningún requisito R30–R33 se cierra en 2.2: la fase endurece R12–R14.
 
 ## Criterios de éxito del ROADMAP
 
@@ -141,6 +142,50 @@ corrida de CI con las variables del entorno `dev` de GitHub porque en esta máqu
 - Sustituto: logs del servicio `api` de Railway dev desde el redespliegue (553 líneas, cubren siembra, lecturas y
   e2e-dev): **0 respuestas 5xx, 0 trazas ni excepciones, 0 `CADENA_NO_DERIVABLE`**; 10 peticiones a `/custodia`.
 
+## Ciclo 2 y D-20 repetida (plan 14)
+
+`./scripts/cierre-fase.sh "Fase 2.2: correcciones de la revisión y verificación (ciclo 2)"` como el bot. Lleva a dev las
+correcciones de la revisión (WR-01..WR-04, WR-07, IN-05) y la documentación de cierre.
+
+| Evidencia | Valor |
+|---|---|
+| PR | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/62 |
+| Fusionado por | `lucglogisticsbot` con `scripts/fusionar-dev.sh` |
+| SHA de fusión (release de Sentry) | `3a90eebe8f74bc529aef556e9c0eb48ad286593c` |
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48324615703 (cambios, guardia, api, web, visual-sitio y e2e-preview en success; e2e-preview tras volver a correr solo ese job, ver abajo) |
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48336031233 (cambios, migraciones / migrar, apps, desplegar-api, sentry, sembrar-e2e y e2e / verificar en success) |
+| e2e-dev | **142 passed, 3 skipped** (las mismas tres omisiones conocidas del ciclo 1) |
+
+**Incidencias del ciclo 2 (sin cambio de código):**
+
+1. El PR #62 nació en conflicto con `dev` porque `fusionar-dev.sh` fusiona con squash: `7f5b589` (#61) tenía las mismas
+   líneas que los commits de la rama. Se comprobó que el árbol de `7f5b589` es idéntico al de la cabeza del PR #61
+   (`faedb91`, contenida en la rama) y se integró `origin/dev` con `git merge -s ours` (árbol de la rama sin cambios),
+   sin push forzado.
+2. Vercel omitió las vistas previas del commit de integración (`32f70ab`, «Skipped - Not affected»: no cambia el árbol
+   de `apps/web`) y `e2e-preview` falló en la espera y en el respaldo A10. Como en el PR #53 de 1.5, se creó por la API
+   de Vercel, con el token del agente, una vista previa (no producción) de `lucg-web` solo para ese sha
+   (`dpl_3vAREMh5QiaXZ8cyhPifseC4YBrZ`, READY), sin cambiar la configuración del proyecto, y se volvió a correr solo el
+   job fallado: success. Backlog conocido: «respaldo de preview por rama en CI».
+
+### D-20 repetida sobre `3a90eeb`
+
+| Comprobación | Resultado |
+|---|---|
+| `just custodia-dev comparar` (toda la base de dev, solo lectura; `APP_ENV=dev` desde Railway dev, guardia de WR-01) | **revisados: 1820, iguales: 1820, distintos: 0**; exit 0 |
+| `just custodia-dev sembrar ...` con los mismos actores del ciclo 1 | `envío 01fb64fd-6fc9-4820-97f7-10ffa5401579: 0 registrados, 6 duplicados` (idempotente; nada nuevo escrito) |
+| Playwright `e2e/consola-custodia.spec.ts` (proyecto `dev`, e2e-dev del run 48336031233) | `✓ 43 [dev] › e2e/consola-custodia.spec.ts:31:1 › la consola muestra la cadena de custodia de los dos bultos del envío sintético (3.7s)`: **passed**, no skipped; desde WR-07 la prueba falla en dev si falta el envío |
+
+### Sentry y logs de dev (ciclo 2)
+
+- Sentry (org `lucg-logistics`), por la API con el token del agente del llavero (`sentry-lucg`; el CLI local está en otra
+  organización): proyectos `api`, `web` y `driver` con **0 issues** con `firstSeen` posterior al ciclo 1 (2026-12-09
+  08:00Z) y al ciclo 2 (15:00Z); releases `7f5b589` y `3a90eeb` con `newGroups` 0; 0 issues sin resolver de `api` vistos
+  desde el ciclo 2. Control: la misma consulta sin filtro devuelve los 2 issues históricos de `api` (último 2026-11-27),
+  así que la lista vacía es un cero real. Esto cierra también el pendiente de Sentry del ciclo 1.
+- Logs del servicio `api` de Railway dev desde el redespliegue (553 líneas, cubren comparar, siembra y e2e-dev): **0
+  respuestas 5xx, 0 trazas ni excepciones, 0 `CADENA_NO_DERIVABLE`**.
+
 ## Revisión de código y suite tras las correcciones
 
 `02.2-REVIEW.md` (gsd-code-reviewer, 65 archivos): 0 críticos, 7 advertencias, 6 informativos. Estado de cada hallazgo:
@@ -223,3 +268,29 @@ migración 0014 (catálogo de bodegas con la principal APARTADO) la aplica `depl
 Sin MCP ni credenciales de prod, después de la aprobación: `gh run list --workflow deploy-prod.yml` para ubicar el run
 aprobado y `gh run view <id> --log` para confirmar «Applying migration 20261210000000_0014_bodegas.sql» y los jobs en
 success. Se anota aquí. Si la migración fallara, se corrige con una migración nueva en la fase siguiente, nunca a mano.
+
+## Promoción (plan 14)
+
+Con el ciclo 2 en verde, `just promover-prod "Fase 2.2: Máquina de estados por bulto y custodia"` como el bot. La primera
+corrida se detuvo con «El check api está en pending; no se fusiona» (sin fusionar); la segunda reutilizó el PR, esperó los
+checks y lo fusionó. El agente no aprobó ni disparó prod, no usó `gh pr merge` a mano ni hizo push a `main`.
+
+| Evidencia | Valor |
+|---|---|
+| PR de promoción dev → main | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/63, fusionado por `lucglogisticsbot` con `scripts/promover-prod.sh` en `main` (`75feda51d650fda4580c3fb63f73fac2134385e0`) |
+| `deploy-prod.yml` (espera la aprobación de jaras97) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48341083630 |
+
+**Cola de prod:** `deploy-prod.yml` usa `concurrency: deploy-prod` sin cancelar. El run de la promoción de 2.1
+(https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48188188487, `3702905`) sigue esperando aprobación, así
+que el run de 2.2 queda en `pending` detrás de él. jaras97 decide: aprobar primero el de 2.1 y luego el de 2.2, o
+rechazar el de 2.1 y aprobar solo el de 2.2, que ya contiene 2.1 (las migraciones 0011–0014 se aplican en orden en una
+sola corrida). Los pasos humanos de prod de 2.1 (`URL_CLAVE`, SMTP) siguen vigentes; 2.2 no agrega ninguno.
+
+## Pendientes
+
+1. Aprobación de prod por jaras97 (sección anterior) y, después, la lectura del log del run aprobado por el agente
+   (0014 aplicada; y los avisos 0011–0013 pendientes de 2.1).
+2. Confirmación de LUCG de los supuestos de la tabla «Supuestos adoptados», en especial WR-06 (por confirmar: liquidación).
+3. Diferidos de `02.2-REVIEW.md`: WR-05 (contexto de sistema) e IN-01, IN-02, IN-03, IN-04, IN-06.
+4. Escritura de usuarios externos con la sesión de la cuenta (WR-03), en 5.2.
+5. Backlog de CI: respaldo de vista previa por rama cuando Vercel omite un commit («Not affected»).

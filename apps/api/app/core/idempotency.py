@@ -10,8 +10,9 @@ Todo ocurre dentro de la transacción de la sesión recibida: no hace commit pro
 
 import hashlib
 import json
+import uuid
 from collections.abc import Callable, Mapping
-from typing import Annotated, Any
+from typing import Annotated, Any, Protocol
 
 from fastapi import Depends, Header
 from sqlalchemy import text
@@ -101,6 +102,51 @@ def ejecutar_idempotente(
         if fila is not None:
             return _comparar(fila, hash_cuerpo)
     return respuesta
+
+
+class ConId(Protocol):
+    """Recurso con id: lo único que `idempotente_sin_datos` guarda de él."""
+
+    @property
+    def id(self) -> uuid.UUID: ...
+
+
+def idempotente_sin_datos[Recurso: ConId](
+    s: Session,
+    *,
+    ambito: str,
+    clave: str,
+    cuerpo: Mapping[str, Any],
+    ejecutar: Callable[[], Recurso],
+    releer: Callable[[uuid.UUID], Recurso],
+) -> tuple[Recurso, bool]:
+    """`ejecutar_idempotente` que guarda solo `{"id"}` (WR-05: sin datos personales en `app.idempotencia`).
+
+    Devuelve `(recurso, nuevo)`. La primera vez devuelve lo que se acaba de escribir (`nuevo` = True); un
+    reenvío relee el recurso por su id (`nuevo` = False). Corre en un savepoint: si otra petición con la misma
+    clave guardó primero (carrera), lo escrito aquí se deshace y se relee el de ella; nunca se repite la
+    escritura (regla 4).
+    """
+    hecho: list[Recurso] = []
+
+    def _ejecutar() -> dict[str, Any]:
+        hecho.append(ejecutar())
+        return {"id": str(hecho[0].id)}
+
+    punto = s.begin_nested()
+    try:
+        guardada = ejecutar_idempotente(s, ambito=ambito, clave=clave, cuerpo=cuerpo, ejecutar=_ejecutar)
+    except BaseException:
+        punto.rollback()
+        raise
+    nuevo = bool(hecho) and str(hecho[0].id) == guardada["id"]
+    if hecho and not nuevo:
+        punto.rollback()  # carrera: gana lo que la otra petición guardó
+    else:
+        punto.commit()
+    if nuevo:
+        return hecho[0], True
+    return releer(uuid.UUID(guardada["id"])), False
 
 
 def reemplazar_respuesta(s: Session, *, ambito: str, clave: str, respuesta: Mapping[str, Any]) -> None:

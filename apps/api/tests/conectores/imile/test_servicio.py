@@ -2,7 +2,7 @@
 
 import hashlib
 import uuid
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -27,13 +27,15 @@ from app.modules.conectores.imile.esquemas import FilaImportacionOut, Importacio
 from app.modules.conectores.imile.lectura import FilaLeida
 from app.modules.conectores.imile.normalizacion import hora_bogota_a_utc
 from app.modules.envios.errores import CuentaInactiva
-from app.modules.envios.estados import MARCA_SIN_LLEGADA
+from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo
+from app.modules.envios.estados import MARCA_CONFLICTO, MARCA_SIN_LLEGADA, ActorTipo, TipoEvento
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro, importar_bytes, libro_de, valores_fila
 from tests.fabricas import (
     BODEGA_PRINCIPAL,
     CONTEXTO_COORDINADOR,
+    crear_actor,
     crear_contrato,
     crear_cuenta,
     crear_cuenta_imile,
@@ -549,6 +551,38 @@ def test_guia_duplicada_en_la_llegada_otro_scan_time_d13(
     assert filas[0].envio_id == filas[1].envio_id
     envio = _envio(sesion_lucg, filas[0].envio_id)
     assert envio["fecha_limite"] == calcular_fecha_limite(_scan_time(FilaLeida(2, base)), REGLAS)
+
+
+def test_llegada_sobre_envio_de_relacion_en_guia_creada_queda_en_conflicto_d03(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    """D-03 de 2.3: no ocurre (la importación de relaciones rechaza cuentas con conector IMILE); si
+    ocurriera, la llegada encuentra el envío por su guia_aliado, no lo crea de nuevo, no cambia su estado y
+    queda en conflicto. El código del conector no cambia (D-02)."""
+    s = sesion_lucg
+    fila = valores_fila("llegada.xlsx")
+    guia = normalizacion.guia(fila["Waybill Number"])
+    relacion = EventoNuevo(
+        id=uuid.uuid4(),
+        tipo=TipoEvento.RELACION_IMPORTADA,
+        actor_tipo=ActorTipo.USUARIO,
+        actor_id=crear_actor(s, "coordinador"),
+        hora_dispositivo=datetime.now(UTC),
+    )
+    datos = DatosEnvioNuevo(cuenta_id=cuenta_imile, referencias=[("guia_aliado", guia)], bultos=[guia])
+    creado = registrar_evento(s, relacion, envio_nuevo=datos)
+    envios_antes, eventos_antes = _totales(s, cuenta_imile)
+
+    imp = _importar(s, cuenta_imile, libro_de("llegada.xlsx", [fila]))
+
+    (f,) = _filas(s, imp.id)
+    assert (f.resultado, f.envio_id) == ("conflicto", creado.envio_id)
+    assert _conteos(imp) == _esperado(conflictos=1)
+    envio = _envio(s, creado.envio_id)
+    assert envio["estado"] == "GUIA_CREADA"
+    assert MARCA_CONFLICTO in envio["marcas"]
+    assert envio["fecha_limite"] is None
+    assert _totales(s, cuenta_imile) == (envios_antes, eventos_antes + 1)
 
 
 def test_guia_duplicada_mismo_scan_time_repetida_d13(

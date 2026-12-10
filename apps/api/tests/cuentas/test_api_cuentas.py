@@ -386,6 +386,78 @@ def test_clausula_aliado(llamar: Llamar, sesion_lucg: Session) -> None:
     assert en_lista[aliado]["clausula_pendiente"] is False
 
 
+# --- correos de notificación (fase 2.3, D-13) --------------------------------------------------------------
+
+
+def test_correos_ficha_vacia_por_defecto(llamar: Llamar, sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg, _nombre("Correos"))
+    r = llamar("GET", f"/{cuenta}")
+    assert r.status_code == 200, r.text
+    assert r.json()["correos_notificacion"] == []
+
+
+def test_correos_normaliza_y_audita_sin_direcciones(llamar: Llamar, sesion_lucg: Session) -> None:
+    cuenta = str(crear_cuenta(sesion_lucg, _nombre("Correos")))
+    cuerpo = {"correos_notificacion": [" Ops@Ejemplo.test", "ops@ejemplo.test", "Jefe@Ejemplo.test"]}
+    clave = uuid.uuid4().hex
+    r = llamar("PATCH", f"/{cuenta}", cuerpo, clave=clave)
+    assert r.status_code == 200, r.text
+    assert r.json()["correos_notificacion"] == ["ops@ejemplo.test", "jefe@ejemplo.test"]
+    assert llamar("GET", f"/{cuenta}").json()["correos_notificacion"] == [
+        "ops@ejemplo.test",
+        "jefe@ejemplo.test",
+    ]
+
+    ((_, texto),) = _auditoria(sesion_lucg, "CUENTA_ACTUALIZADA", cuenta)
+    assert json.loads(texto) == {"correos_notificacion_cambiados": True}
+    assert "ejemplo.test" not in texto.lower()
+    assert "ejemplo.test" not in _respuesta_guardada(sesion_lucg, clave)
+
+    # reenviar la misma clave no duplica la auditoría
+    otra = llamar("PATCH", f"/{cuenta}", cuerpo, clave=clave)
+    assert otra.status_code == 200 and otra.json() == r.json()
+    assert len(_auditoria(sesion_lucg, "CUENTA_ACTUALIZADA", cuenta)) == 1
+
+    # lo que no viene no se toca; una lista vacía los quita
+    r = llamar("PATCH", f"/{cuenta}", {"nombre": _nombre("Otra")})
+    assert r.json()["correos_notificacion"] == ["ops@ejemplo.test", "jefe@ejemplo.test"]
+    r = llamar("PATCH", f"/{cuenta}", {"correos_notificacion": []})
+    assert r.status_code == 200 and r.json()["correos_notificacion"] == []
+
+
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "no-es-correo",
+        "a@b",
+        "ops@ejemplo.test\r\nBcc: x@y.test",
+        "ops@ejemplo.test, otro@ejemplo.test",
+        "Nombre <ops@ejemplo.test>",
+    ],
+)
+def test_correos_invalidos_422_sin_el_valor(llamar: Llamar, sesion_lucg: Session, valor: str) -> None:
+    cuenta = crear_cuenta(sesion_lucg, _nombre("Correos"))
+    r = llamar("PATCH", f"/{cuenta}", {"correos_notificacion": ["bien@ejemplo.test", valor]})
+    assert r.status_code == 422, r.text
+    assert valor not in r.text and "bien@ejemplo.test" not in r.text
+
+
+def test_correos_maximo_diez(llamar: Llamar, sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg, _nombre("Correos"))
+    once = [f"c{i}@ejemplo.test" for i in range(11)]
+    assert llamar("PATCH", f"/{cuenta}", {"correos_notificacion": once}).status_code == 422
+    assert llamar("PATCH", f"/{cuenta}", {"correos_notificacion": once[:10]}).status_code == 200
+    assert llamar("PATCH", f"/{cuenta}", {"correos_notificacion": None}).status_code == 422
+
+
+@pytest.mark.parametrize("rol", ["bodega", "repartidor", "operador", "consulta"])
+def test_correos_403_sin_permiso(llamar: Llamar, sesion_lucg: Session, rol: str) -> None:
+    cuenta = crear_cuenta(sesion_lucg, _nombre("Correos"))
+    cuerpo = {"correos_notificacion": ["ops@ejemplo.test"]}
+    assert llamar("PATCH", f"/{cuenta}", cuerpo, roles=[rol]).status_code == 403
+    assert llamar("GET", f"/{cuenta}").json()["correos_notificacion"] == []
+
+
 def test_clausula_solo_aliado_y_validacion(llamar: Llamar, sesion_lucg: Session) -> None:
     cuerpo = {"version": "1", "firmada_el": HOY.isoformat()}
     for tipo in ("DIRECTO", "OCASIONAL", "TIENDA"):

@@ -3,6 +3,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { useEffect, useRef } from "react";
 import { api } from "../../lib";
 import { claveImportacion } from "./clave";
+import { descargar } from "./descargar";
 import { datos } from "./errores";
 
 type Esquemas = components["schemas"];
@@ -51,6 +52,16 @@ export const claves = {
   usuariosInternos: (filtros: object) => ["usuarios", "internos", filtros] as const,
   usuariosCuenta: (cuenta: string, filtros: object) => ["usuarios", "cuenta", cuenta, filtros] as const,
   repartidoresLibres: ["repartidores", "libres"] as const,
+  // Recepción de 2.3: la recepción y el PDF cuelgan de su relación y de su acta, así invalidar el padre los refresca.
+  relaciones: ["relaciones"] as const,
+  relacionesPagina: (filtros: object) => ["relaciones", "lista", filtros] as const,
+  cuentasRelacion: ["relaciones", "cuentas"] as const,
+  relacion: (id: string) => ["relacion", id] as const,
+  relacionFilas: (id: string, filas: object) => ["relacion", id, "filas", filas] as const,
+  recepcion: (id: string) => ["relacion", id, "recepcion"] as const,
+  actas: ["actas"] as const,
+  actasPagina: (filtros: object) => ["actas", "lista", filtros] as const,
+  acta: (id: string) => ["actas", "ficha", id] as const,
 };
 
 /** Filas por página de las tablas del tablero. */
@@ -417,7 +428,11 @@ export type TipoCuenta = Esquemas["CuentaIn"]["tipo"];
 export type EstadoCuenta = Esquemas["CuentaOut"]["estado"];
 export type EstadoUsuario = Esquemas["UsuarioOut"]["estado"];
 export type CuentaEntrada = Esquemas["CuentaIn"];
-export type CuentaCambios = Esquemas["CuentaCambiosIn"];
+/**
+ * El PATCH solo toca los campos que viajan (la API usa los campos enviados): `correos_notificacion` es opcional aquí
+ * aunque el tipo generado lo marque obligatorio por su valor por defecto `[]`; mandarlo vacío sin querer borraría la lista.
+ */
+export type CuentaCambios = Partial<Esquemas["CuentaCambiosIn"]>;
 export type ContratoEntrada = Esquemas["ContratoIn"];
 export type ContratoCambios = Esquemas["ContratoCambiosIn"];
 export type AccionEstado = "desactivar" | "reactivar";
@@ -461,7 +476,7 @@ export function useEditarCuenta(claveIdempotencia: string) {
     ({ id, cambios }: { id: string; cambios: CuentaCambios }) =>
       api.PATCH("/api/v1/cuentas/{cuenta_id}", {
         params: { path: { cuenta_id: id }, header: { "Idempotency-Key": claveIdempotencia } },
-        body: cambios,
+        body: cambios as Esquemas["CuentaCambiosIn"],
       }),
     useInvalidarCuentas(),
   );
@@ -783,4 +798,264 @@ export function pedirExportableCsv(periodo: string) {
     params: { path: { periodo } },
     parseAs: "blob",
   });
+}
+
+// --- Relaciones de llegada, recepción por escaneo y actas (2.3) ---
+// La consola solo presenta: avance, resultados de lectura y estados del acta los calcula la API (regla 5).
+// Cada escritura lleva su `Idempotency-Key` en `clave` (regla 4): la pantalla la crea con `crypto.randomUUID()` antes del
+// POST y la conserva para reintentar la misma escritura; la relación usa la clave determinista de `claveImportacion`.
+
+export type EstadoRelacion = Esquemas["RelacionOut"]["estado"];
+export type ResultadoFilaRelacion = Esquemas["FilaRelacionOut"]["resultado"];
+export type ResultadoLectura = Esquemas["LecturaOut"]["resultado"];
+export type EstadoActa = Esquemas["ActaOut"]["estado"];
+export type Dano = Esquemas["DanoIn"];
+
+/** Sondeo de la relación mientras la API la importa. */
+const SONDEO_RELACION_MS = 2000;
+
+/** La relación sigue importándose en el servidor: solo entonces se sondea. */
+export function relacionEnCurso(estado: string | undefined): boolean {
+  return estado === "IMPORTANDO";
+}
+
+/** Página de relaciones; se refresca cada 5 s mientras alguna siga IMPORTANDO. */
+export function useRelaciones(filtros: { cuenta_id?: string; estado?: EstadoRelacion; posicion: number }) {
+  return useQuery({
+    queryKey: claves.relacionesPagina(filtros),
+    placeholderData: keepPreviousData,
+    refetchInterval: (q) => (q.state.data?.items.some((r) => relacionEnCurso(r.estado)) ? 5000 : false),
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/relaciones", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } })),
+  });
+}
+
+/** Detalle de la relación con su avance y una página de filas; se sondea cada 2 s mientras esté IMPORTANDO. */
+export function useRelacion(
+  id: string | undefined,
+  filas: { resultado?: ResultadoFilaRelacion; desde_fila?: number } = {},
+) {
+  return useQuery({
+    queryKey: claves.relacionFilas(id ?? "", filas),
+    enabled: id !== undefined,
+    // Al cambiar el filtro de filas se conserva la página anterior; nunca la de otra relación.
+    placeholderData: (previa) => (previa?.id === id ? previa : undefined),
+    refetchInterval: (q) => (relacionEnCurso(q.state.data?.estado) ? SONDEO_RELACION_MS : false),
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/relaciones/{relacion_id}", {
+          params: { path: { relacion_id: id! }, query: { ...filas, limite: LIMITE_FILAS } },
+        }),
+      ),
+  });
+}
+
+/** Cuentas que suben relaciones (activas y sin conector IMILE); la API decide cuáles. */
+export function useCuentasRelacion() {
+  return useQuery({
+    queryKey: claves.cuentasRelacion,
+    queryFn: async () => datos(await api.GET("/api/v1/relaciones/cuentas")),
+  });
+}
+
+/** Sube la relación (.xlsx o .csv) con la fecha anunciada; misma clave determinista que la importación IMILE. */
+export function useSubirRelacion() {
+  const cliente = useQueryClient();
+  return useEscritura(
+    async ({ archivo, cuentaId, fechaAnunciada }: { archivo: File; cuentaId: string; fechaAnunciada: string }) =>
+      api.POST("/api/v1/relaciones", {
+        // Igual que en la importación IMILE: el serializador manda el File real y deja el boundary al navegador.
+        body: { archivo: "", cuenta_id: cuentaId, fecha_anunciada: fechaAnunciada },
+        bodySerializer: () => {
+          const formulario = new FormData();
+          formulario.append("archivo", archivo);
+          formulario.append("cuenta_id", cuentaId);
+          formulario.append("fecha_anunciada", fechaAnunciada);
+          return formulario;
+        },
+        params: { header: { "Idempotency-Key": await claveImportacion(archivo, cuentaId) } },
+      }),
+    () => cliente.invalidateQueries({ queryKey: claves.relaciones }),
+  );
+}
+
+/** Descarga la plantilla LUCG de relación de llegada. */
+export function useDescargarPlantilla() {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: () =>
+      descargar(api.GET("/api/v1/relaciones/plantilla", { parseAs: "blob" }), "plantilla-relacion-llegada.xlsx"),
+  });
+}
+
+/** Estado de la sesión de recepción: avance, últimas lecturas y sobrantes, tal como los da la API. */
+export function useEstadoRecepcion(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.recepcion(id ?? ""),
+    enabled: id !== undefined,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/relaciones/{relacion_id}/recepcion", { params: { path: { relacion_id: id! } } })),
+  });
+}
+
+/** Lo que cambia una escritura de recepción: la sesión y la relación (cuelga del mismo prefijo) y la lista. */
+function useInvalidarRecepcion(id: string) {
+  const cliente = useQueryClient();
+  return () =>
+    Promise.all([
+      cliente.invalidateQueries({ queryKey: claves.relacion(id) }),
+      cliente.invalidateQueries({ queryKey: claves.relaciones }),
+    ]);
+}
+
+type ConClave = { clave: string };
+const cabecera = (clave: string) => ({ "Idempotency-Key": clave });
+
+/**
+ * Una lectura de bulto; `hora` es la hora del navegador al leer (regla 7). La pantalla la fija junto con la clave y la
+ * conserva al reintentar: el mismo cuerpo con la misma clave (regla 4, HI-01).
+ */
+export function useRegistrarLectura(id: string) {
+  return useEscritura(
+    ({ codigo, danado, clave, hora }: { codigo: string; danado?: Dano; hora: string } & ConClave) =>
+      api.POST("/api/v1/relaciones/{relacion_id}/lecturas", {
+        params: { path: { relacion_id: id }, header: cabecera(clave) },
+        body: { codigo, danado: danado ?? null, hora_dispositivo: hora },
+      }),
+    useInvalidarRecepcion(id),
+  );
+}
+
+/** Sube la foto JPEG de un daño o un sobrante y devuelve su `foto_id`; reenviar los mismos bytes da el mismo id. */
+export function useSubirFoto(id: string) {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (archivo: Blob) =>
+      datos(
+        await api.POST("/api/v1/relaciones/{relacion_id}/fotos", {
+          params: { path: { relacion_id: id } },
+          body: { archivo: "" },
+          bodySerializer: () => {
+            const formulario = new FormData();
+            formulario.append("archivo", archivo, "foto.jpg");
+            return formulario;
+          },
+        }),
+      ),
+  });
+}
+
+export function useRegistrarSobrante(id: string) {
+  return useEscritura(
+    ({ clave, ...sobrante }: Esquemas["SobranteIn"] & ConClave) =>
+      api.POST("/api/v1/relaciones/{relacion_id}/sobrantes", {
+        params: { path: { relacion_id: id }, header: cabecera(clave) },
+        body: sobrante,
+      }),
+    useInvalidarRecepcion(id),
+  );
+}
+
+/** Deshace una lectura errónea con motivo; la API decide si se puede (solo coordinador o superadministrador). */
+export function useAnularLectura(id: string) {
+  return useEscritura(
+    ({ clave, ...anulacion }: Esquemas["AnulacionIn"] & ConClave) =>
+      api.POST("/api/v1/relaciones/{relacion_id}/anulaciones", {
+        params: { path: { relacion_id: id }, header: cabecera(clave) },
+        body: anulacion,
+      }),
+    useInvalidarRecepcion(id),
+  );
+}
+
+/** Cierra la recepción: la API emite el acta (principal o complementaria) y la devuelve. */
+export function useCerrarRecepcion(id: string) {
+  const invalidarRecepcion = useInvalidarRecepcion(id);
+  const cliente = useQueryClient();
+  return useEscritura(
+    ({ clave }: ConClave) =>
+      api.POST("/api/v1/relaciones/{relacion_id}/cierres", {
+        params: { path: { relacion_id: id }, header: cabecera(clave) },
+      }),
+    () => Promise.all([invalidarRecepcion(), cliente.invalidateQueries({ queryKey: claves.actas })]),
+  );
+}
+
+/** Cierre definitivo de la relación con motivo; 409 ACTA_PENDIENTE si falta emitir un acta. */
+export function useCerrarRelacion(id: string) {
+  return useEscritura(
+    ({ motivo, clave }: { motivo: string } & ConClave) =>
+      api.POST("/api/v1/relaciones/{relacion_id}/cierre", {
+        params: { path: { relacion_id: id }, header: cabecera(clave) },
+        body: { motivo },
+      }),
+    useInvalidarRecepcion(id),
+  );
+}
+
+/** Página de actas; los filtros los aplica la API. */
+export function useActas(filtros: { cuenta_id?: string; relacion_id?: string; estado?: EstadoActa; posicion: number }) {
+  return useQuery({
+    queryKey: claves.actasPagina(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () => datos(await api.GET("/api/v1/actas", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } })),
+  });
+}
+
+/** Acta con sus renglones congelados y su huella (la API la verifica al leer). */
+export function useActa(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.acta(id ?? ""),
+    enabled: id !== undefined,
+    queryFn: async () => datos(await api.GET("/api/v1/actas/{acta_id}", { params: { path: { acta_id: id! } } })),
+  });
+}
+
+/**
+ * URL firmada del PDF, pedida al hacer clic: vence a los 300 s, así que no se guarda en caché.
+ * 409 PDF_ACTA_NO_LISTO mientras el worker no lo genere.
+ */
+export function useUrlPdfActa(id: string) {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async () => datos(await api.GET("/api/v1/actas/{acta_id}/pdf", { params: { path: { acta_id: id } } })),
+  });
+}
+
+/** La ficha del acta cuelga del prefijo `actas`: invalidarlo refresca la lista y la ficha. */
+function useInvalidarActas() {
+  const cliente = useQueryClient();
+  return () => cliente.invalidateQueries({ queryKey: claves.actas });
+}
+
+/** Registra la objeción que la cuenta envió (fecha de recibida y motivo). */
+export function useObjetarActa(id: string) {
+  return useEscritura(
+    ({ clave, ...objecion }: Esquemas["ObjecionIn"] & ConClave) =>
+      api.POST("/api/v1/actas/{acta_id}/objecion", {
+        params: { path: { acta_id: id }, header: cabecera(clave) },
+        body: objecion,
+      }),
+    useInvalidarActas(),
+  );
+}
+
+export function useResolverActa(id: string) {
+  return useEscritura(
+    ({ clave, resolucion }: { resolucion: string } & ConClave) =>
+      api.POST("/api/v1/actas/{acta_id}/resolucion", {
+        params: { path: { acta_id: id }, header: cabecera(clave) },
+        body: { resolucion },
+      }),
+    useInvalidarActas(),
+  );
+}
+
+/** Vuelve a notificar un acta cuyos correos fallaron todos; la API decide si procede. */
+export function useReenviarActa(id: string) {
+  return useEscritura(
+    ({ clave }: ConClave) =>
+      api.POST("/api/v1/actas/{acta_id}/reenvio", { params: { path: { acta_id: id }, header: cabecera(clave) } }),
+    useInvalidarActas(),
+  );
 }
