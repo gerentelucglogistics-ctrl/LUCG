@@ -58,7 +58,7 @@ export function csvRelacion(c: Corrida): Buffer {
  * Escritura en la API con la sesión de la página y su propia `Idempotency-Key` (regla 4). El error solo lleva el método,
  * la ruta sin ids y el estado: nunca el cuerpo ni el token.
  */
-async function escribir<T>(page: Page, metodo: "POST" | "PATCH", ruta: string, datos: unknown): Promise<T> {
+export async function escribir<T>(page: Page, metodo: "POST" | "PATCH", ruta: string, datos: unknown): Promise<T> {
   const api = process.env.BASE_URL_API ?? "";
   const r = await page.request.fetch(`${api}${ruta}`, {
     method: metodo,
