@@ -3956,6 +3956,8 @@ export interface components {
         /**
          * SobranteCreadoOut
          * @description Sobrante recién registrado, con el avance de la relación.
+         *
+         *     `ya_registrado`: el código ya era sobrante de la relación fuera de acta; se devuelve ese sin otra novedad.
          */
         SobranteCreadoOut: {
             /**
@@ -3982,6 +3984,11 @@ export interface components {
             /** Acta Id */
             acta_id: string | null;
             avance: components["schemas"]["Avance"];
+            /**
+             * Ya Registrado
+             * @default false
+             */
+            ya_registrado: boolean;
         };
         /**
          * SobranteIn

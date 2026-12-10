@@ -26,9 +26,12 @@ type EstadoRecepcion = NonNullable<ReturnType<typeof useEstadoRecepcion>["data"]
 type Avance = EstadoRecepcion["avance"];
 type LecturaReciente = EstadoRecepcion["lecturas"][number];
 type LecturaOut = Awaited<ReturnType<ReturnType<typeof useRegistrarLectura>["mutateAsync"]>>;
+type SobranteCreado = Awaited<ReturnType<ReturnType<typeof useRegistrarSobrante>["mutateAsync"]>>;
 /** Una lectura con su `Idempotency-Key`: la clave se crea antes del POST y se conserva al reintentar (regla 4). */
 type Lectura = { codigo: string; clave: string };
 type Resultado = { codigo: string; r: LecturaOut };
+/** Lo último que pasó: una lectura o un sobrante guardado (este reemplaza el aviso que lo ofrecía, sin botón). */
+type Ultimo = { tipo: "lectura"; resultado: Resultado } | { tipo: "sobrante"; sobrante: SobranteCreado };
 type DialogoAbierto = { tipo: "sobrante"; codigo: string } | { tipo: "dano"; codigo: string } | null;
 
 const SIN_RED = "La recepción necesita conexión. Las lecturas no se guardan sin red: espera a que vuelva.";
@@ -111,7 +114,7 @@ export default function Recepcion() {
   const cerrar = useCerrarRecepcion(id);
   const campo = useRef<HTMLInputElement>(null);
   const [texto, setTexto] = useState("");
-  const [ultimo, setUltimo] = useState<Resultado | null>(null);
+  const [ultimo, setUltimo] = useState<Ultimo | null>(null);
   const [fallidas, setFallidas] = useState<{ lectura: Lectura; mensaje: string }[]>([]);
   const [dialogo, setDialogo] = useState<DialogoAbierto>(null);
   const [deshacer, setDeshacer] = useState<LecturaReciente | null>(null);
@@ -129,7 +132,7 @@ export default function Recepcion() {
   }
 
   function mostrar(resultado: Resultado) {
-    setUltimo(resultado);
+    setUltimo({ tipo: "lectura", resultado });
     ponerAvance(resultado.r.avance);
     senal(resultado.r.resultado);
     if (resultado.r.resultado === "NO_ENCONTRADO") setDialogo({ tipo: "sobrante", codigo: resultado.codigo });
@@ -274,13 +277,22 @@ export default function Recepcion() {
                     {lectura.codigo}: {mensaje}
                   </Aviso>
                 ))}
-                {ultimo ? (
+                {ultimo?.tipo === "lectura" ? (
                   <PanelResultado
-                    resultado={ultimo}
+                    resultado={ultimo.resultado}
                     conCuenta={conCuenta}
-                    alSobrante={() => setDialogo({ tipo: "sobrante", codigo: ultimo.codigo })}
+                    alSobrante={() => setDialogo({ tipo: "sobrante", codigo: ultimo.resultado.codigo })}
                     alDano={(codigo) => setDialogo({ tipo: "dano", codigo })}
                   />
+                ) : null}
+                {ultimo?.tipo === "sobrante" ? (
+                  <Aviso tipo="ok">
+                    <span className="font-bold">
+                      {ultimo.sobrante.ya_registrado
+                        ? `Sobrante ya registrado: ${ultimo.sobrante.codigo_leido}. No se volvió a contar.`
+                        : `Sobrante registrado: ${ultimo.sobrante.codigo_leido}.`}
+                    </span>
+                  </Aviso>
                 ) : null}
               </div>
 
@@ -344,8 +356,9 @@ export default function Recepcion() {
           relacionId={id}
           codigo={dialogo.codigo}
           alCerrar={cerrarDialogo}
-          alGuardado={(avance) => {
-            ponerAvance(avance);
+          alGuardado={(sobrante) => {
+            setUltimo({ tipo: "sobrante", sobrante });
+            ponerAvance(sobrante.avance);
             cerrarDialogo();
           }}
         />
@@ -551,7 +564,7 @@ function DialogoSobrante({
   relacionId: string;
   codigo: string;
   alCerrar: () => void;
-  alGuardado: (avance: Avance) => void;
+  alGuardado: (sobrante: SobranteCreado) => void;
 }) {
   const enLinea = useEnLinea();
   const [clave] = useState(() => crypto.randomUUID());
@@ -568,7 +581,7 @@ function DialogoSobrante({
     try {
       const foto_id = await subirFotoComprimida(subirFoto, foto);
       const r = await registrar.mutateAsync({ codigo, observacion: observacion.trim() || null, foto_id, clave });
-      alGuardado(r.avance);
+      alGuardado(r);
     } catch (e) {
       setError(textoError(e, "No pudimos registrar el sobrante. Revisa la conexión e inténtalo de nuevo."));
     } finally {

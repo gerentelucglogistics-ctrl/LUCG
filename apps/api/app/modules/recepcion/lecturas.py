@@ -360,6 +360,11 @@ def _recibir(
 _COLUMNAS_SOBRANTE = (
     "id, codigo_leido, observacion, foto_sha256 as foto_id, registrado_por, registrado_en, acta_id"
 )
+_SOBRANTE_PENDIENTE = text(
+    f"select {_COLUMNAS_SOBRANTE} from app.recepcion_novedades"  # noqa: S608 (columnas constantes)
+    " where relacion_id = :r and tipo = 'SOBRANTE' and codigo_leido = :codigo and acta_id is null"
+    " order by registrado_en, id limit 1"
+)
 
 
 def registrar_sobrante(
@@ -374,6 +379,10 @@ def registrar_sobrante(
     clave: str | None = None,
 ) -> SobranteCreadoOut:
     """Novedad SOBRANTE confirmada por el operador (D-08): sin envío ni evento; la incluye el próximo acta.
+
+    Un mismo `codigo` ya registrado como sobrante de la relación y aún fuera de acta no crea otra novedad,
+    aunque llegue con otra clave: devuelve esa con `ya_registrado` (compuerta H2: cuatro toques dejaron cuatro
+    sobrantes de una caja). Si ya quedó en un acta, el código vuelve a contar para la complementaria.
 
     Toma el candado de la relación (Pitfall 3) y la deja EN_RECEPCION. `ahora` (hora del servidor) no entra en
     la comparación de idempotencia: un reintento trae otra hora y es la misma escritura.
@@ -392,6 +401,12 @@ def registrar_sobrante(
             exigir_foto(uuid.UUID(str(rel["cuenta_id"])), foto_id)
         if _bloquear_relaciones(s, {relacion_id}).get(relacion_id) not in _RECIBEN:
             raise RelacionNoAbierta()
+        # Con el candado de la relación tomado: el mismo código ya registrado y aún fuera de acta es la misma
+        # caja (otro toque del operador con otra clave); se devuelve ese sobrante, sin otra novedad.
+        previo = s.execute(_SOBRANTE_PENDIENTE, {"r": relacion_id, "codigo": codigo}).mappings().one_or_none()
+        if previo is not None:
+            existente = SobranteCreadoOut(**dict(previo), avance=avance(s, relacion_id), ya_registrado=True)
+            return existente.model_dump(mode="json")
         fila = (
             s.execute(
                 text(

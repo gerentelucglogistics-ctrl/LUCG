@@ -188,6 +188,45 @@ describe("Recepcion", () => {
     expect(screen.getByTestId("cifra-sobrantes")).toHaveTextContent("1");
   });
 
+  it("guardado el sobrante, la confirmación reemplaza el aviso y su botón, y el campo recupera el foco", async () => {
+    responder();
+    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null })], {
+      "/api/v1/relaciones/{relacion_id}/sobrantes": {
+        id: "s1",
+        codigo_leido: "XYZ-77",
+        ya_registrado: false,
+        avance: { ...CERO, sobrantes: 1 },
+      },
+    });
+    const campo = await abrir();
+    await userEvent.type(campo, "XYZ-77{Enter}");
+    const dialogo = await screen.findByRole("dialog", { name: "Registrar sobrante" });
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Registrar sobrante" }));
+    expect(await screen.findByText("Sobrante registrado: XYZ-77.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText(/no está en ninguna relación abierta/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar sobrante" })).not.toBeInTheDocument();
+    await waitFor(() => expect(campo).toHaveFocus());
+  });
+
+  it("si la API dice que el sobrante ya estaba registrado, la confirmación lo dice", async () => {
+    responder();
+    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null })], {
+      "/api/v1/relaciones/{relacion_id}/sobrantes": {
+        id: "s1",
+        codigo_leido: "XYZ-77",
+        ya_registrado: true,
+        avance: { ...CERO, sobrantes: 1 },
+      },
+    });
+    const campo = await abrir();
+    await userEvent.type(campo, "XYZ-77{Enter}");
+    const dialogo = await screen.findByRole("dialog", { name: "Registrar sobrante" });
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Registrar sobrante" }));
+    expect(await screen.findByText(/Sobrante ya registrado: XYZ-77/)).toBeInTheDocument();
+    expect(screen.getByTestId("cifra-sobrantes")).toHaveTextContent("1");
+  });
+
   it("«Marcar dañado» exige foto; con causa, origen y foto sube la foto y luego la lectura con el daño", async () => {
     responder();
     postear(

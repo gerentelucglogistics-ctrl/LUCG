@@ -170,6 +170,20 @@ def test_sobrante_201_y_estado_de_la_recepcion(
     assert [s["codigo_leido"] for s in cuerpo["sobrantes"]] == ["EXTRA-9"]
 
 
+def test_sobrante_repetido_con_otra_clave_no_duplica(
+    api: TestClient, relacion: RelacionOut, cabeceras: Cabeceras
+) -> None:
+    """Compuerta H2: el mismo código fuera de acta devuelve el sobrante ya registrado (201, mismo id)."""
+    url = f"{URL}/{relacion.id}/sobrantes"
+    primero = api.post(url, json={"codigo": "EXTRA-9"}, headers=cabeceras())
+    segundo = api.post(url, json={"codigo": "EXTRA-9"}, headers=cabeceras())
+    assert (primero.status_code, segundo.status_code) == (201, 201), segundo.text
+    assert primero.json()["ya_registrado"] is False
+    assert segundo.json()["ya_registrado"] is True
+    assert segundo.json()["id"] == primero.json()["id"]
+    assert segundo.json()["avance"]["sobrantes"] == 1
+
+
 def test_sobrante_sin_clave_es_400(api: TestClient, relacion: RelacionOut, cabeceras: Cabeceras) -> None:
     r = api.post(f"{URL}/{relacion.id}/sobrantes", json={"codigo": "X"}, headers=cabeceras(clave=None))
     _problema(r, 400, "IDEMPOTENCY_KEY_REQUERIDA")

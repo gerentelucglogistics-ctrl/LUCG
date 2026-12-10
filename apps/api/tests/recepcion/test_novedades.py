@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios.errores import CorreccionSinPermiso
 from app.modules.envios.plazos import calcular_fecha_limite
-from app.modules.recepcion import lecturas
+from app.modules.recepcion import actas, lecturas
 from app.modules.recepcion.errores import (
     BultoFueraDeRelacion,
     FotoDemasiadoGrande,
@@ -148,6 +148,46 @@ def test_sobrante_con_foto_y_misma_clave_una_sola_novedad(
     assert primero.foto_id == foto
     novedades = "select count(*) from app.recepcion_novedades where relacion_id = :r"
     assert _contar(sesion_lucg, novedades, r=relacion.id) == 1
+
+
+def test_mismo_codigo_con_otra_clave_devuelve_el_sobrante_pendiente(
+    sesion_lucg: Session, relacion: RelacionOut, usuario_bodega: uuid.UUID
+) -> None:
+    """Compuerta H2: cuatro toques (cuatro claves) sobre la misma caja dejaban cuatro SOBRANTE."""
+    primero = _sobrante(sesion_lucg, usuario_bodega, relacion.id, clave=str(uuid.uuid4()))
+    segundo = _sobrante(
+        sesion_lucg, usuario_bodega, relacion.id, clave=str(uuid.uuid4()), observacion="Otra vez"
+    )
+    otro = _sobrante(
+        sesion_lucg, usuario_bodega, relacion.id, codigo="SIN-RELACION-2", clave=str(uuid.uuid4())
+    )
+
+    assert primero.ya_registrado is False
+    assert segundo.ya_registrado is True
+    assert segundo.id == primero.id
+    assert segundo.observacion == primero.observacion  # se devuelve el registrado, no se reescribe
+    assert segundo.avance.sobrantes == 1
+    assert otro.ya_registrado is False
+    assert otro.avance.sobrantes == 2
+    novedades = "select count(*) from app.recepcion_novedades where relacion_id = :r"
+    assert _contar(sesion_lucg, novedades, r=relacion.id) == 2
+
+
+def test_mismo_codigo_ya_en_acta_cuenta_otra_vez(
+    sesion_lucg: Session, relacion: RelacionOut, usuario_bodega: uuid.UUID
+) -> None:
+    """Un sobrante que ya quedó en un acta no bloquea registrar el mismo código para la complementaria."""
+    primero = _sobrante(sesion_lucg, usuario_bodega, relacion.id)
+    acta = actas.cerrar(
+        sesion_lucg, principal=principal(usuario_bodega), relacion_id=relacion.id, ahora=AHORA
+    )
+    incluido = "select acta_id from app.recepcion_novedades where id = :i"
+    assert sesion_lucg.execute(text(incluido), {"i": primero.id}).scalar_one() == acta.id
+
+    segundo = _sobrante(sesion_lucg, usuario_bodega, relacion.id)
+    assert segundo.ya_registrado is False
+    assert segundo.id != primero.id
+    assert segundo.acta_id is None
 
 
 def test_sobrante_con_foto_inexistente_o_relacion_no_lista(
