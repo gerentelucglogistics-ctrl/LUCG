@@ -591,14 +591,14 @@ isOneToOne: false
                   ]
                 },"notificaciones": {
                   Row: {
-                    "acta_id": string,"actualizado_en": string,"canal": string,"codigo_error": string | null,"creado_en": string,"cuenta_id": string,"destinatarios": (string)[],"enviada_en": string | null,"estado": string,"id": string,"intentos": number,"proveedor_id": string | null,"siguiente_intento_en": string | null
+                    "acta_id": string,"actualizado_en": string,"canal": string,"codigo_error": string | null,"creado_en": string,"cuenta_id": string,"destinatarios": (string)[],"enviada_en": string | null,"estado": string,"id": string,"intentos": number,"primer_intento_en": string | null,"proveedor_id": string | null,"siguiente_intento_en": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "acta_id": string,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id": string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
+                    "acta_id": string,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id": string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
                   }
                   Update: {
-                    "acta_id"?: string,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id"?: string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
+                    "acta_id"?: string,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id"?: string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
                   }
                   Relationships: [
                     {

@@ -52,6 +52,18 @@ class CorreoRechazado(ErrorDominio):
         super().__init__("CORREO_RECHAZADO", "El proveedor de correo rechazó el envío", status=502)
 
 
+class CorreoSinConfirmar(ErrorDominio):
+    """409 `invalid_idempotent_request`: la clave ya se usó en una petición que el proveedor procesó, con otro
+    cuerpo. Reintentar no sirve, pero el correo pudo salir: no es un rechazo (HI-02). 502."""
+
+    reintentable = False
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CORREO_SIN_CONFIRMAR", "El proveedor ya procesó un envío con esta clave", status=502
+        )
+
+
 @dataclass(frozen=True)
 class Adjunto:
     nombre: str
@@ -74,17 +86,23 @@ class TransporteCorreo(Protocol):
         ...
 
 
+def _nombre_409(r: httpx.Response) -> str | None:
+    """El `name` de un 409 de Resend (solo ese campo se lee de la respuesta), o None."""
+    if r.status_code != 409:
+        return None
+    try:
+        cuerpo = r.json()
+    except ValueError:
+        return None
+    nombre = cuerpo.get("name") if isinstance(cuerpo, dict) else None
+    return nombre if isinstance(nombre, str) else None
+
+
 def _reintentable(r: httpx.Response) -> bool:
     """429 y 5xx; también el 409 de otra petición con la misma clave aún en curso (reintentar luego)."""
     if r.status_code == 429 or r.status_code >= 500:
         return True
-    if r.status_code != 409:
-        return False
-    try:
-        cuerpo = r.json()
-    except ValueError:
-        return False
-    return isinstance(cuerpo, dict) and cuerpo.get("name") == "concurrent_idempotent_requests"
+    return _nombre_409(r) == "concurrent_idempotent_requests"
 
 
 class TransporteResend:
@@ -119,6 +137,9 @@ class TransporteResend:
             raise ProveedorCorreoNoDisponible() from None
         if _reintentable(r):
             raise ProveedorCorreoNoDisponible()
+        if _nombre_409(r) == "invalid_idempotent_request":
+            # Docs de Resend: la clave ya se usó con otro cuerpo; reintentar es inútil, pero ya hubo un envío.
+            raise CorreoSinConfirmar()
         if not r.is_success:
             raise CorreoRechazado()
         try:
