@@ -109,7 +109,8 @@ test("relación, recepción por lector y cámara, dañado, sobrante, faltante, a
   await expect(page.getByText(`Recibido: ${c.codigosDos[0]}`)).toBeVisible();
   await leerConLector(page, c.codigosDos[1]);
   await expect(page.getByText(`Recibido: ${c.codigosDos[1]}`)).toBeVisible();
-  await page.getByRole("button", { name: "Marcar dañado" }).click();
+  // Botón del aviso de la última lectura; los de «Últimas lecturas» se llaman «Marcar dañado <código>».
+  await page.getByRole("button", { name: "Marcar dañado", exact: true }).click();
   const dano = page.getByRole("dialog", { name: "Marcar dañado" });
   await elegir(page, "Causa", "Bulto dañado", dano);
   await elegir(page, "Origen", "Aliado o tercero", dano);
