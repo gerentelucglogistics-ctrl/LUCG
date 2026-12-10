@@ -564,7 +564,7 @@ Plans:
 - [x] 02.3-15-PLAN.md — consola: Relaciones, detalle y Recepción (W8)
 - [x] 02.3-16-PLAN.md — consola: Actas y detalle del acta (W8)
 - [x] 02.3-17-PLAN.md — sección Recepción en el menú y e2e del flujo completo (W9)
-- [ ] 02.3-06-PLAN.md — paso humano previo: cuenta de Resend, clave y direcciones de dev en el llavero (W9)
+- [x] 02.3-06-PLAN.md — paso humano previo: cuenta de Resend, clave y direcciones de dev en el llavero (W9)
 - [ ] 02.3-18-PLAN.md — correo real de dev, ciclo 1 con 0015 [BLOCKING schema dev] y runbook de primera recepción (W10)
 - [ ] 02.3-19-PLAN.md — compuerta H2: simulacro físico en dev (checkpoint humano único de la fase) (W11)
 - [ ] 02.3-20-PLAN.md — verificación, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
