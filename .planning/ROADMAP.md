@@ -566,7 +566,7 @@ Plans:
 - [x] 02.3-17-PLAN.md — sección Recepción en el menú y e2e del flujo completo (W9)
 - [x] 02.3-06-PLAN.md — paso humano previo: cuenta de Resend, clave y direcciones de dev en el llavero (W9)
 - [x] 02.3-18-PLAN.md — correo real de dev, ciclo 1 con 0015 [BLOCKING schema dev] y runbook de primera recepción (W10)
-- [ ] 02.3-19-PLAN.md — compuerta H2: simulacro físico en dev (checkpoint humano único de la fase) (W11)
+- [x] 02.3-19-PLAN.md — compuerta H2: simulacro físico en dev (checkpoint humano único de la fase) (W11)
 - [ ] 02.3-20-PLAN.md — verificación, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
 - [x] 02.3-21-PLAN.md — consola: lector de cámara (zxing-wasm 1.3.5) con paridad con la PWA (W1)
 
