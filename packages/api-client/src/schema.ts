@@ -1090,6 +1090,385 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/relaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lista
+         * @description Relaciones, la más reciente primero; filtros por cuenta y estado.
+         */
+        get: operations["lista_api_v1_relaciones_get"];
+        put?: never;
+        /**
+         * Subir Relacion
+         * @description Registra la relación y encola su procesamiento por fila.
+         */
+        post: operations["subir_relacion_api_v1_relaciones_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/plantilla": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plantilla
+         * @description Plantilla LUCG de relación de llegada (.xlsx con una fila de ejemplo e instrucciones).
+         */
+        get: operations["plantilla_api_v1_relaciones_plantilla_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/cuentas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cuentas
+         * @description Cuentas ACTIVAS sin conector IMILE: las únicas que suben relaciones (D-03).
+         */
+        get: operations["cuentas_api_v1_relaciones_cuentas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/{relacion_id}/lecturas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lectura
+         * @description Una lectura: recibe un bulto al instante (o explica por qué no) con el avance de la relación.
+         *
+         *     La `Idempotency-Key` la genera la consola por lectura; reenviarla devuelve la respuesta guardada
+         *     (completa: no lleva datos personales) sin otro evento.
+         */
+        post: operations["lectura_api_v1_relaciones__relacion_id__lecturas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/{relacion_id}/sobrantes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sobrante
+         * @description Sobrante confirmado por el operador (D-08): novedad de la relación, sin envío ni evento.
+         */
+        post: operations["sobrante_api_v1_relaciones__relacion_id__sobrantes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/{relacion_id}/fotos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Foto
+         * @description Sube la foto JPEG (≤ 512 KB) de un daño o de un sobrante y devuelve su id (sha256).
+         *
+         *     No exige `Idempotency-Key`: la ruta en Storage sale del contenido y la subida usa `x-upsert`, así que
+         *     reenviar los mismos bytes escribe el mismo objeto y devuelve el mismo id.
+         */
+        post: operations["subir_foto_recepcion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/{relacion_id}/fotos/{sha256}/url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Url Foto
+         * @description URL firmada (300 s) de una foto que una novedad o un evento de la relación referencia; si no, 404.
+         */
+        get: operations["url_foto_api_v1_relaciones__relacion_id__fotos__sha256__url_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/{relacion_id}/anulaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Anulacion
+         * @description Deshace una lectura errónea con una CORRECCION del bulto (solo coordinador o superadministrador).
+         */
+        post: operations["anulacion_api_v1_relaciones__relacion_id__anulaciones_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/{relacion_id}/recepcion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recepcion
+         * @description Estado de la sesión de recepción: avance, últimas 20 lecturas y sobrantes.
+         */
+        get: operations["recepcion_api_v1_relaciones__relacion_id__recepcion_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/{relacion_id}/cierres": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cierre Recepcion
+         * @description Emite el acta de lo recibido (la primera siempre; las complementarias con algo nuevo), confirma y
+         *     DESPUÉS encola su job (RECEPCION_CERRADA por envío, PDF y correo).
+         *
+         *     La misma `Idempotency-Key` devuelve la misma acta y vuelve a encolar su job (idempotente): repara un
+         *     encolado perdido entre el commit y la cola.
+         */
+        post: operations["cierre_recepcion_api_v1_relaciones__relacion_id__cierres_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/{relacion_id}/cierre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cierre Relacion
+         * @description El coordinador da por cerrada la relación con motivo; los faltantes siguen por recibir.
+         *
+         *     409 ACTA_PENDIENTE si algo recibido, dañado o sobrante no está aún en un acta.
+         */
+        post: operations["cierre_relacion_api_v1_relaciones__relacion_id__cierre_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relaciones/{relacion_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detalle
+         * @description Relación, avance y filas con `fila >= desde_fila` (a lo sumo `limite`); 404 si no es visible.
+         */
+        get: operations["detalle_api_v1_relaciones__relacion_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/actas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lista Actas
+         * @description Actas, la más reciente primero; filtros por cuenta, relación y estado.
+         */
+        get: operations["lista_actas_api_v1_actas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/actas/{acta_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detalle Acta
+         * @description Acta con sus renglones congelados; la huella se verifica al leer (500 INTEGRIDAD_ACTA si no cuadra).
+         */
+        get: operations["detalle_acta_api_v1_actas__acta_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/actas/{acta_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pdf Acta
+         * @description URL firmada (300 s) del PDF; 409 PDF_ACTA_NO_LISTO mientras el job no lo genere.
+         */
+        get: operations["pdf_acta_api_v1_actas__acta_id__pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/actas/{acta_id}/objecion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Objecion
+         * @description El coordinador registra la objeción que la cuenta envió respondiendo el correo (D-12).
+         */
+        post: operations["objecion_api_v1_actas__acta_id__objecion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/actas/{acta_id}/resolucion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolucion
+         * @description Resuelve la objeción del acta (OBJETADA → RESUELTA).
+         */
+        post: operations["resolucion_api_v1_actas__acta_id__resolucion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/actas/{acta_id}/reenvio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reenvio
+         * @description Notificación nueva de un acta cuyos correos fallaron todos; confirma y DESPUÉS encola su envío.
+         *
+         *     Reenviar la misma `Idempotency-Key` devuelve la misma notificación sin encolar otra vez (el periódico
+         *     `reintentar_notificaciones` repara un encolado perdido).
+         */
+        post: operations["reenvio_api_v1_actas__acta_id__reenvio_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -1206,11 +1585,181 @@ export interface components {
             aceptado_en_dispositivo: string | null;
         };
         /**
+         * ActaDetalleOut
+         * @description Acta con sus renglones congelados (huella verificada al leer), objeción, resolución y notificación.
+         */
+        ActaDetalleOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /**
+             * Relacion Id
+             * Format: uuid
+             */
+            relacion_id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "PRINCIPAL" | "COMPLEMENTARIA";
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "EMITIDA" | "ACEPTADA_TACITA" | "OBJETADA" | "RESUELTA";
+            /** Huella */
+            huella: string;
+            /**
+             * Cerrada Por
+             * Format: uuid
+             */
+            cerrada_por: string;
+            /**
+             * Cerrada En
+             * Format: date-time
+             */
+            cerrada_en: string;
+            /** Vence En */
+            vence_en: string | null;
+            /** Aceptada En */
+            aceptada_en: string | null;
+            /** Pdf Listo */
+            pdf_listo: boolean;
+            totales: components["schemas"]["TotalesActa"];
+            /**
+             * Huella Verificada
+             * @default true
+             * @constant
+             */
+            huella_verificada: true;
+            /** Renglones */
+            renglones: components["schemas"]["RenglonActaOut"][];
+            /** Objecion Recibida En */
+            objecion_recibida_en: string | null;
+            /** Objecion Motivo */
+            objecion_motivo: string | null;
+            /** Resuelta En */
+            resuelta_en: string | null;
+            /** Resolucion */
+            resolucion: string | null;
+            notificacion: components["schemas"]["NotificacionActaOut"] | null;
+        };
+        /**
+         * ActaOut
+         * @description Un acta emitida, sin renglones. `totales` son los de la relación al cerrar; `vence_en` es null hasta
+         *     que la notificación sale (D-12).
+         */
+        ActaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /**
+             * Relacion Id
+             * Format: uuid
+             */
+            relacion_id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "PRINCIPAL" | "COMPLEMENTARIA";
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "EMITIDA" | "ACEPTADA_TACITA" | "OBJETADA" | "RESUELTA";
+            /** Huella */
+            huella: string;
+            /**
+             * Cerrada Por
+             * Format: uuid
+             */
+            cerrada_por: string;
+            /**
+             * Cerrada En
+             * Format: date-time
+             */
+            cerrada_en: string;
+            /** Vence En */
+            vence_en: string | null;
+            /** Aceptada En */
+            aceptada_en: string | null;
+            /** Pdf Listo */
+            pdf_listo: boolean;
+            totales: components["schemas"]["TotalesActa"];
+        };
+        /**
          * ActorTipo
          * @description Espejo de app.actor_tipo (mismo orden).
          * @enum {string}
          */
         ActorTipo: "USUARIO" | "CONECTOR" | "SISTEMA";
+        /**
+         * AnulacionIn
+         * @description Deshacer una lectura errónea (D-10): CORRECCION del bulto a GUIA_CREADA con custodia de la cuenta.
+         */
+        AnulacionIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Motivo */
+            motivo: string;
+        };
+        /**
+         * AnulacionOut
+         * @description La CORRECCION registrada y el avance de la relación después de ella.
+         */
+        AnulacionOut: {
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            avance: components["schemas"]["Avance"];
+        };
+        /**
+         * Avance
+         * @description Avance de la recepción, calculado en la API (regla 5: el navegador solo lo muestra).
+         *
+         *     `esperados` es exactamente la lista de bultos de la relación (D-04).
+         */
+        Avance: {
+            /** Esperados */
+            esperados: number;
+            /** Recibidos */
+            recibidos: number;
+            /** Faltantes */
+            faltantes: number;
+            /** Sobrantes */
+            sobrantes: number;
+            /** Danados */
+            danados: number;
+        };
         /**
          * AvisoDatosOut
          * @description D-01: el cálculo depende de lo importado; toda respuesta dice hasta dónde llegan los datos.
@@ -1235,6 +1784,26 @@ export interface components {
              * Format: uuid
              */
             cuenta_id: string;
+        };
+        /** Body_subir_foto_recepcion */
+        Body_subir_foto_recepcion: {
+            /** Archivo */
+            archivo: string;
+        };
+        /** Body_subir_relacion_api_v1_relaciones_post */
+        Body_subir_relacion_api_v1_relaciones_post: {
+            /** Archivo */
+            archivo: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /**
+             * Fecha Anunciada
+             * Format: date
+             */
+            fecha_anunciada: string;
         };
         /** BultoEnvioOut */
         BultoEnvioOut: {
@@ -1388,6 +1957,14 @@ export interface components {
             huella: string | null;
             /** Reportes */
             reportes: components["schemas"]["HuellaReporteImile"][];
+        };
+        /**
+         * CierreRelacionIn
+         * @description El coordinador da por cerrada la relación (D-11): los faltantes siguen por recibir.
+         */
+        CierreRelacionIn: {
+            /** Motivo */
+            motivo: string;
         };
         /**
          * ClausulaTransmisionIn
@@ -1589,10 +2166,15 @@ export interface components {
             /** Nit */
             nit?: string | null;
             contacto?: components["schemas"]["ContactoCuenta"] | null;
+            /**
+             * Correos Notificacion
+             * @default []
+             */
+            correos_notificacion: string[];
         };
         /**
          * CuentaFichaOut
-         * @description Ficha de la cuenta con su contrato vigente (si lo hay).
+         * @description Ficha de la cuenta con su contrato vigente (si lo hay) y sus correos de notificación.
          */
         CuentaFichaOut: {
             /**
@@ -1621,6 +2203,8 @@ export interface components {
                 [key: string]: unknown;
             };
             contrato: components["schemas"]["ContratoOut"] | null;
+            /** Correos Notificacion */
+            correos_notificacion: string[];
         };
         /**
          * CuentaIn
@@ -1667,6 +2251,36 @@ export interface components {
             clausula_pendiente: boolean;
         };
         /**
+         * CuentaRelacionOut
+         * @description Cuenta que puede subir relaciones: ACTIVA y sin conector IMILE (D-03).
+         */
+        CuentaRelacionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
+            /** Tipo */
+            tipo: string;
+        };
+        /**
+         * DanoIn
+         * @description Bulto dañado o con rótulo ilegible (D-09). Causa, origen y foto se validan en el servicio para
+         *     responder con códigos estables (CAUSA_INVALIDA, ORIGEN_INVALIDO, FOTO_OBLIGATORIA, FOTO_NO_ENCONTRADA).
+         */
+        DanoIn: {
+            /** Causa */
+            causa: string;
+            /** Origen */
+            origen: string;
+            /** Foto Id */
+            foto_id?: string | null;
+            /** Observacion */
+            observacion?: string | null;
+        };
+        /**
          * DescuentosOut
          * @description Descuentos pendientes de aprobación de gerencia: en 0 hasta que se definan.
          */
@@ -1691,6 +2305,75 @@ export interface components {
              * @default por aprobar: gerencia
              */
             leyenda: string;
+        };
+        /**
+         * DetalleRelacionOut
+         * @description Relación con su avance y una página del reporte por fila; `siguiente_fila` abre la página siguiente.
+         */
+        DetalleRelacionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Cuenta Nombre */
+            cuenta_nombre: string;
+            /** Nombre Archivo */
+            nombre_archivo: string | null;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Formato
+             * @enum {string}
+             */
+            formato: "XLSX" | "CSV";
+            /**
+             * Fecha Anunciada
+             * Format: date
+             */
+            fecha_anunciada: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "IMPORTANDO" | "ABIERTA" | "EN_RECEPCION" | "CERRADA" | "FALLIDA";
+            /** Filas Total */
+            filas_total: number | null;
+            /** Envios Creados */
+            envios_creados: number;
+            /** Filas Repetidas */
+            filas_repetidas: number;
+            /** Filas Error */
+            filas_error: number;
+            /** Codigo Error */
+            codigo_error: string | null;
+            /**
+             * Creado Por
+             * Format: uuid
+             */
+            creado_por: string;
+            /**
+             * Creado En
+             * Format: date-time
+             */
+            creado_en: string;
+            /**
+             * Actualizado En
+             * Format: date-time
+             */
+            actualizado_en: string;
+            /** Cerrada En */
+            cerrada_en: string | null;
+            avance: components["schemas"]["Avance"];
+            /** Filas */
+            filas: components["schemas"]["FilaRelacionOut"][];
+            /** Siguiente Fila */
+            siguiente_fila: number | null;
         };
         /**
          * DocumentoRepartidorIn
@@ -1871,6 +2554,18 @@ export interface components {
          */
         EstadoRecaudo: "NO_APLICA" | "PENDIENTE" | "COBRADO" | "LEGALIZADO" | "GIRADO";
         /**
+         * EstadoRecepcionOut
+         * @description Sesión de recepción: avance, últimas 20 lecturas (la más reciente primero) y sobrantes.
+         */
+        EstadoRecepcionOut: {
+            relacion: components["schemas"]["RelacionOut"];
+            avance: components["schemas"]["Avance"];
+            /** Lecturas */
+            lecturas: components["schemas"]["LecturaRecienteOut"][];
+            /** Sobrantes */
+            sobrantes: components["schemas"]["SobranteOut"][];
+        };
+        /**
          * EventoOut
          * @description Un evento de la historia del envío. Las coordenadas no se exponen (T-01.1-31).
          */
@@ -1960,6 +2655,25 @@ export interface components {
             envio_id: string | null;
         };
         /**
+         * FilaRelacionOut
+         * @description Resultado de una fila del archivo. `motivo` es un código fijo, sin valores.
+         */
+        FilaRelacionOut: {
+            /** Fila */
+            fila: number;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "creada" | "repetida" | "error";
+            /** Referencia */
+            referencia: string | null;
+            /** Envio Id */
+            envio_id: string | null;
+            /** Motivo */
+            motivo: string | null;
+        };
+        /**
          * FormatoReporte
          * @description Formato de reporte de la cuenta (R02); `{}` es válido y toma los valores por defecto.
          */
@@ -2000,6 +2714,14 @@ export interface components {
             evento_id: string;
             /** Bytes */
             bytes: number;
+        };
+        /**
+         * FotoOut
+         * @description Foto subida: `foto_id` es el sha256 de los bytes (idempotente por contenido).
+         */
+        FotoOut: {
+            /** Foto Id */
+            foto_id: string;
         };
         /** FotoUrlOut */
         FotoUrlOut: {
@@ -2243,6 +2965,94 @@ export interface components {
             /** Job Id */
             job_id: number;
         };
+        /**
+         * LecturaIn
+         * @description Una lectura del lector o la cámara; la `Idempotency-Key` la genera la consola por lectura.
+         */
+        LecturaIn: {
+            /** Codigo */
+            codigo: string;
+            danado?: components["schemas"]["DanoIn"] | null;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * LecturaOut
+         * @description Resultado de una lectura (D-05, D-07, D-09).
+         *
+         *     - RECIBIDO / RECIBIDO_OTRA_RELACION: se recibió un bulto (en esta relación o en `relacion_id`).
+         *     - DANO_REGISTRADO: el bulto ya estaba recibido y solo se registró la diferencia (D-09).
+         *     - YA_RECIBIDO: no queda bulto por recibir (sin evento; la consola ofrece «Registrar como sobrante»).
+         *     - NO_ENCONTRADO: nada de la cuenta coincide (sin escribir y sin detalles de otras cuentas).
+         *     - AMBIGUO: varios envíos de la cuenta coinciden; `candidatos` los lista.
+         *
+         *     `codigo_bulto` es el del bulto recibido (la consola lo reenvía al marcar un daño, T-2.3-85) y
+         *     `posicion` es «2 de 3» dentro del envío. `avance` es el de la relación de la sesión.
+         */
+        LecturaOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "RECIBIDO" | "RECIBIDO_OTRA_RELACION" | "DANO_REGISTRADO" | "YA_RECIBIDO" | "NO_ENCONTRADO" | "AMBIGUO";
+            /** Relacion Id */
+            relacion_id?: string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Codigo Bulto */
+            codigo_bulto?: string | null;
+            /** Posicion */
+            posicion?: string | null;
+            avance: components["schemas"]["Avance"];
+            /**
+             * Candidatos
+             * @default []
+             */
+            candidatos: components["schemas"]["CandidatoOut"][];
+        };
+        /**
+         * LecturaRecienteOut
+         * @description Una RECEPCION_ESCANEO de un bulto de la relación (sin datos del destinatario).
+         */
+        LecturaRecienteOut: {
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Codigo Bulto */
+            codigo_bulto: string;
+            /** Posicion */
+            posicion: string;
+            /** Estado Bulto */
+            estado_bulto: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /**
+             * Hora Servidor
+             * Format: date-time
+             */
+            hora_servidor: string;
+            /** Hora Dispositivo */
+            hora_dispositivo: string | null;
+        };
         /** LoteIn */
         LoteIn: {
             /**
@@ -2320,6 +3130,34 @@ export interface components {
             motivo: string;
         };
         /**
+         * NotificacionActaOut
+         * @description La notificación más reciente del acta, sin destinatarios.
+         */
+        NotificacionActaOut: {
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "PENDIENTE" | "ENVIADA" | "FALLIDA";
+            /** Enviada En */
+            enviada_en: string | null;
+            /** Codigo Error */
+            codigo_error?: string | null;
+        };
+        /**
+         * ObjecionIn
+         * @description Objeción de la cuenta (respondió el correo), registrada por el coordinador (D-12).
+         */
+        ObjecionIn: {
+            /**
+             * Recibida En
+             * Format: date-time
+             */
+            recibida_en: string;
+            /** Motivo */
+            motivo: string;
+        };
+        /**
          * OpcionesContratoOut
          * @description Todo lo que la consola necesita para armar el formulario sin reglas propias (D-10).
          */
@@ -2356,6 +3194,20 @@ export interface components {
             razon_social: string;
             /** Nit */
             nit: string;
+        };
+        /**
+         * PaginaActasOut
+         * @description Página de actas, la más reciente primero.
+         */
+        PaginaActasOut: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["ActaOut"][];
         };
         /** PaginaCargosOut */
         PaginaCargosOut: {
@@ -2438,6 +3290,20 @@ export interface components {
             limite: number;
             /** Items */
             items: components["schemas"]["PendienteOut"][];
+        };
+        /**
+         * PaginaRelacionesOut
+         * @description Página de relaciones, la más reciente primero (misma forma que importaciones).
+         */
+        PaginaRelacionesOut: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["RelacionOut"][];
         };
         /** PaginaVencimientosOut */
         PaginaVencimientosOut: {
@@ -2563,6 +3429,22 @@ export interface components {
             /** Nombre */
             nombre: string;
         };
+        /**
+         * ReenvioOut
+         * @description Notificación del acta en curso tras pedir el reenvío (la nueva o la PENDIENTE que ya había).
+         */
+        ReenvioOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Acta Id
+             * Format: uuid
+             */
+            acta_id: string;
+        };
         /** ReferenciaOut */
         ReferenciaOut: {
             /** Tipo */
@@ -2656,6 +3538,99 @@ export interface components {
             controles_calidad?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * RelacionOut
+         * @description Una relación de llegada con los contadores de su importación.
+         */
+        RelacionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Cuenta Nombre */
+            cuenta_nombre: string;
+            /** Nombre Archivo */
+            nombre_archivo: string | null;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Formato
+             * @enum {string}
+             */
+            formato: "XLSX" | "CSV";
+            /**
+             * Fecha Anunciada
+             * Format: date
+             */
+            fecha_anunciada: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "IMPORTANDO" | "ABIERTA" | "EN_RECEPCION" | "CERRADA" | "FALLIDA";
+            /** Filas Total */
+            filas_total: number | null;
+            /** Envios Creados */
+            envios_creados: number;
+            /** Filas Repetidas */
+            filas_repetidas: number;
+            /** Filas Error */
+            filas_error: number;
+            /** Codigo Error */
+            codigo_error: string | null;
+            /**
+             * Creado Por
+             * Format: uuid
+             */
+            creado_por: string;
+            /**
+             * Creado En
+             * Format: date-time
+             */
+            creado_en: string;
+            /**
+             * Actualizado En
+             * Format: date-time
+             */
+            actualizado_en: string;
+            /** Cerrada En */
+            cerrada_en: string | null;
+        };
+        /**
+         * RenglonActaOut
+         * @description Renglón congelado más el id de su foto (sha256), que no entra en la huella: la consola pide su URL
+         *     firmada por `/relaciones/{relacion_id}/fotos/{foto_id}/url` bajo demanda.
+         */
+        RenglonActaOut: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "RECIBIDO" | "FALTANTE" | "SOBRANTE" | "DANADO";
+            /** Referencia */
+            referencia?: string | null;
+            /** Codigo Bulto */
+            codigo_bulto?: string | null;
+            /** Causa */
+            causa?: string | null;
+            /** Origen */
+            origen?: string | null;
+            /** Observacion */
+            observacion?: string | null;
+            /**
+             * Foto
+             * @default false
+             */
+            foto: boolean;
+            /** Foto Id */
+            foto_id?: string | null;
         };
         /** RepartidorCambiosIn */
         RepartidorCambiosIn: {
@@ -2847,6 +3822,14 @@ export interface components {
             siguiente_fila: number | null;
         };
         /**
+         * ResolucionIn
+         * @description Resolución de una objeción (D-12).
+         */
+        ResolucionIn: {
+            /** Resolucion */
+            resolucion: string;
+        };
+        /**
          * ResolucionOut
          * @description Resultado del resolvedor por HTTP. NO_ENCONTRADO no llega aquí: es un 404 problem+json.
          */
@@ -2971,6 +3954,77 @@ export interface components {
             env: string;
         };
         /**
+         * SobranteCreadoOut
+         * @description Sobrante recién registrado, con el avance de la relación.
+         */
+        SobranteCreadoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Codigo Leido */
+            codigo_leido: string;
+            /** Observacion */
+            observacion: string | null;
+            /** Foto Id */
+            foto_id: string | null;
+            /**
+             * Registrado Por
+             * Format: uuid
+             */
+            registrado_por: string;
+            /**
+             * Registrado En
+             * Format: date-time
+             */
+            registrado_en: string;
+            /** Acta Id */
+            acta_id: string | null;
+            avance: components["schemas"]["Avance"];
+        };
+        /**
+         * SobranteIn
+         * @description Sobrante confirmado por el operador (D-08): código leído, observación y foto opcional.
+         */
+        SobranteIn: {
+            /** Codigo */
+            codigo: string;
+            /** Observacion */
+            observacion?: string | null;
+            /** Foto Id */
+            foto_id?: string | null;
+        };
+        /**
+         * SobranteOut
+         * @description Novedad SOBRANTE de la relación (sin envío ni evento); `acta_id` null hasta que un acta la incluye.
+         */
+        SobranteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Codigo Leido */
+            codigo_leido: string;
+            /** Observacion */
+            observacion: string | null;
+            /** Foto Id */
+            foto_id: string | null;
+            /**
+             * Registrado Por
+             * Format: uuid
+             */
+            registrado_por: string;
+            /**
+             * Registrado En
+             * Format: date-time
+             */
+            registrado_en: string;
+            /** Acta Id */
+            acta_id: string | null;
+        };
+        /**
          * SugerenciaOut
          * @description Repartidor más cercano al DA; es solo una sugerencia, nunca confirma (D-13).
          */
@@ -3073,6 +4127,19 @@ export interface components {
          * @enum {string}
          */
         TipoEvento: "ENVIO_CREADO" | "RELACION_IMPORTADA" | "RECEPCION_ESCANEO" | "RECEPCION_CERRADA" | "DIFERENCIA_RECEPCION" | "CLASIFICADO" | "BLOQUEADO" | "DESBLOQUEADO" | "ASIGNADO" | "DESASIGNADO" | "CUSTODIA_REPARTIDOR" | "RUTA_INICIADA" | "INTENTO_EXITOSO" | "INTENTO_PARCIAL" | "INTENTO_FALLIDO" | "NOVEDAD_DECISION" | "REPROGRAMADO" | "TRANSFERENCIA" | "RETORNO_BODEGA" | "FALTANTE" | "LOTE_DEVOLUCION" | "DEVUELTO" | "ENTREGA_TRANSPORTADOR_TERCERO" | "SINIESTRO" | "ANULADO" | "RECAUDO_COBRADO" | "RECAUDO_LEGALIZADO" | "RECAUDO_GIRADO" | "CARGO_GENERADO" | "IMILE_LLEGADA" | "IMILE_ENTREGA" | "CORRECCION";
+        /** TotalesActa */
+        TotalesActa: {
+            /** Esperados */
+            esperados: number;
+            /** Recibidos */
+            recibidos: number;
+            /** Faltantes */
+            faltantes: number;
+            /** Sobrantes */
+            sobrantes: number;
+            /** Danados */
+            danados: number;
+        };
         /**
          * TramoCustodiaOut
          * @description Un tramo de la cadena: quién tuvo el envío o el bulto, desde y hasta cuándo (`hasta` null = vigente).
@@ -3108,6 +4175,26 @@ export interface components {
             hora_dispositivo: string | null;
             /** Custodia Nombre */
             readonly custodia_nombre: string;
+        };
+        /**
+         * UrlFotoOut
+         * @description URL firmada de solo lectura de una foto de la relación.
+         */
+        UrlFotoOut: {
+            /** Url */
+            url: string;
+            /** Expira En Segundos */
+            expira_en_segundos: number;
+        };
+        /**
+         * UrlPdfActaOut
+         * @description URL firmada de solo lectura del PDF del acta.
+         */
+        UrlPdfActaOut: {
+            /** Url */
+            url: string;
+            /** Expira En Segundos */
+            expira_en_segundos: number;
         };
         /**
          * UsuarioOut
@@ -5400,6 +6487,678 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PeriodoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lista_api_v1_relaciones_get: {
+        parameters: {
+            query?: {
+                cuenta_id?: string | null;
+                estado?: ("IMPORTANDO" | "ABIERTA" | "EN_RECEPCION" | "CERRADA" | "FALLIDA") | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaRelacionesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    subir_relacion_api_v1_relaciones_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_subir_relacion_api_v1_relaciones_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plantilla_api_v1_relaciones_plantilla_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cuentas_api_v1_relaciones_cuentas_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaRelacionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lectura_api_v1_relaciones__relacion_id__lecturas_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                relacion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LecturaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LecturaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sobrante_api_v1_relaciones__relacion_id__sobrantes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                relacion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SobranteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SobranteCreadoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    subir_foto_recepcion: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                relacion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_subir_foto_recepcion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FotoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    url_foto_api_v1_relaciones__relacion_id__fotos__sha256__url_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                relacion_id: string;
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlFotoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    anulacion_api_v1_relaciones__relacion_id__anulaciones_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                relacion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnulacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnulacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recepcion_api_v1_relaciones__relacion_id__recepcion_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                relacion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstadoRecepcionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cierre_recepcion_api_v1_relaciones__relacion_id__cierres_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                relacion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cierre_relacion_api_v1_relaciones__relacion_id__cierre_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                relacion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CierreRelacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    detalle_api_v1_relaciones__relacion_id__get: {
+        parameters: {
+            query?: {
+                resultado?: ("creada" | "repetida" | "error") | null;
+                desde_fila?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                relacion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetalleRelacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lista_actas_api_v1_actas_get: {
+        parameters: {
+            query?: {
+                cuenta_id?: string | null;
+                relacion_id?: string | null;
+                estado?: ("EMITIDA" | "ACEPTADA_TACITA" | "OBJETADA" | "RESUELTA") | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaActasOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    detalle_acta_api_v1_actas__acta_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                acta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActaDetalleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pdf_acta_api_v1_actas__acta_id__pdf_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                acta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlPdfActaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    objecion_api_v1_actas__acta_id__objecion_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                acta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjecionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolucion_api_v1_actas__acta_id__resolucion_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                acta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolucionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reenvio_api_v1_actas__acta_id__reenvio_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                acta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReenvioOut"];
                 };
             };
             /** @description Validation Error */

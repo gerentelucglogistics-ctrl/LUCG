@@ -1,5 +1,6 @@
 import { Aviso, Boton, EstadoLista, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
+import { Cifra } from "../lib/componentes";
 import { estaEnCurso, useImportacion, type ResultadoFila } from "../lib/consultas";
 import { TEXTO_RESULTADO_FILA, textoMotivoFila, textoTipoArchivo } from "../lib/etiquetas";
 import { fechaHora } from "../lib/formato";
@@ -23,17 +24,6 @@ const COLUMNAS: ColumnaTabla<Fila>[] = [
   { clave: "resultado", titulo: "Resultado", celda: (f) => TEXTO_RESULTADO_FILA[f.resultado] ?? f.resultado },
   { clave: "motivo", titulo: "Motivo", celda: (f) => textoMotivoFila(f.motivo) },
 ];
-
-function Cifra({ clave, etiqueta, valor }: { clave: string; etiqueta: string; valor: number }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-sm text-muted">{etiqueta}</dt>
-      <dd data-testid={`cifra-${clave}`} className="text-2xl font-bold tabular-nums text-navy-900">
-        {valor}
-      </dd>
-    </div>
-  );
-}
 
 /**
  * Estado, cifras y reporte por fila de una importación. La API cuenta y clasifica; aquí solo se muestra. Se refresca

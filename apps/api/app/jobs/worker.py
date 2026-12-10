@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Callable, Iterable
-from datetime import date
+from datetime import UTC, date, datetime
 
 import procrastinate
 import sentry_sdk
@@ -9,6 +9,7 @@ from procrastinate.jobs import Job, JobDeferrer
 from procrastinate.retry import RetryDecision
 
 from app.core.config import get_settings
+from app.core.correo import ProveedorCorreoNoDisponible, transporte_configurado
 from app.core.db import SessionLocal, conexion_caida
 from app.core.errors import ErrorDominio
 from app.core.observabilidad import iniciar_sentry
@@ -16,6 +17,7 @@ from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
 from app.modules.conectores.imile.servicio import COMPLETADAS, marcar_fallida, procesar_importacion
 from app.modules.liquidacion import cargos_servicio
+from app.modules.recepcion import actas, notificaciones, relaciones
 
 # Pitfall 8: el worker no importa app.main; inicializa Sentry por su cuenta (mismo init restrictivo).
 iniciar_sentry()
@@ -63,10 +65,12 @@ class FalloImportacion(Exception):
 
 
 def es_reintentable(e: BaseException) -> bool:
-    """Fallo pasajero de infraestructura: Storage caído o sin configurar, base caída o conexión perdida."""
+    """Fallo pasajero de infraestructura: Storage caído o sin configurar, proveedor de correo caído, base
+    caída o conexión perdida."""
     if isinstance(e, FalloImportacion):
         return e.reintentable
-    return isinstance(e, StorageNoDisponible | StorageNoConfigurado) or conexion_caida(e)
+    pasajeros = StorageNoDisponible | StorageNoConfigurado | ProveedorCorreoNoDisponible
+    return isinstance(e, pasajeros) or conexion_caida(e)
 
 
 class _ReintentoImportacion(procrastinate.RetryStrategy):
@@ -141,6 +145,49 @@ async def encolar_importacion(importacion_id: uuid.UUID) -> None:
     try:
         await procesar_importacion_imile.configure(lock=lock, queueing_lock=lock).defer_async(
             importacion_id=str(importacion_id)
+        )
+    except AlreadyEnqueued:
+        pass
+
+
+# --- relaciones de llegada (D-01 de 2.3, ADR-014) --------------------------------------------------------
+
+
+@app.task(
+    name="procesar_relacion",
+    pass_context=True,
+    retry=_ReintentoImportacion(
+        max_attempts=MAX_INTENTOS_IMPORTACION - 1,
+        wait=_ESPERA_REINTENTO_S,
+    ),
+)
+def procesar_relacion(context: procrastinate.JobContext, relacion_id: str) -> None:
+    """Procesa una relación IMPORTANDO (o la reanuda) hasta ABIERTA; misma política que la importación IMILE.
+
+    Un fallo pasajero se reintenta; en el último intento, o ante un error no previsto, la relación queda
+    FALLIDA con el código del error y se propaga un `FalloImportacion` sin valores.
+    """
+    id_ = uuid.UUID(relacion_id)
+
+    def procesar() -> None:
+        with SessionLocal() as s:
+            relaciones.procesar_relacion(s, id_)
+
+    _, fallo = _sin_valores(procesar)
+    if fallo is None:
+        return
+    if not fallo.reintentable or context.job.attempts + 1 >= MAX_INTENTOS_IMPORTACION:
+        with SessionLocal() as s2:
+            relaciones.marcar_fallida(s2, id_, fallo.codigo)
+    raise fallo
+
+
+async def encolar_relacion(relacion_id: uuid.UUID) -> None:
+    """Encola el procesamiento; llamar después del commit (Pitfall 5). Encolar dos veces no duplica el job."""
+    lock = f"relacion:{relacion_id}"
+    try:
+        await procesar_relacion.configure(lock=lock, queueing_lock=lock).defer_async(
+            relacion_id=str(relacion_id)
         )
     except AlreadyEnqueued:
         pass
@@ -329,4 +376,133 @@ def reconciliar_cargos(context: procrastinate.JobContext, timestamp: int) -> Non
         raise fallo
 
 
-# Fase 4+: procesar_evidencia, generar_acta, reporte_diario, notificar
+# --- actas de recepción y su correo (D-11..D-13 de 2.3) ---------------------------------------------------
+
+
+#: Reintentos (no ejecuciones) de procrastinate para los jobs del acta ante un fallo pasajero.
+_REINTENTOS_ACTA = MAX_INTENTOS_IMPORTACION - 1
+
+
+@app.task(
+    name="procesar_acta",
+    retry=_ReintentoImportacion(max_attempts=_REINTENTOS_ACTA, wait=_ESPERA_REINTENTO_S),
+)
+def procesar_acta(acta_id: str) -> None:
+    """RECEPCION_CERRADA por envío y PDF del acta (`actas.procesar_acta`, reanudable); al terminar encola el
+    envío de cada notificación PENDIENTE del acta. Un error sale solo con su código (`FalloImportacion`); el
+    reintento retoma donde quedó (los cierres confirmados son duplicados y el PDF se fija una vez).
+    """
+
+    def procesar() -> list[uuid.UUID]:
+        with SessionLocal() as s:
+            return actas.procesar_acta(s, uuid.UUID(acta_id))
+
+    pendientes, fallo = _sin_valores(procesar)
+    if fallo is not None:
+        raise fallo
+    _encadenar_notificaciones(pendientes or [])
+
+
+async def encolar_acta(acta_id: uuid.UUID) -> None:
+    """Encola el job del acta; llamar después del commit (Pitfall 5). Encolar dos veces no duplica el job."""
+    lock = f"acta:{acta_id}"
+    try:
+        await procesar_acta.configure(lock=lock, queueing_lock=lock).defer_async(acta_id=str(acta_id))
+    except AlreadyEnqueued:
+        pass
+
+
+@app.task(
+    name="enviar_notificacion",
+    retry=_ReintentoImportacion(max_attempts=_REINTENTOS_ACTA, wait=_ESPERA_REINTENTO_S),
+)
+def enviar_notificacion(notificacion_id: str) -> None:
+    """Un intento de envío del correo del acta (`notificaciones.enviar`), con el transporte configurado.
+
+    La hora real es el hecho del envío (arranca el plazo de 24 h), así que es el único punto del ciclo que lee
+    el reloj. Los reintentos del proveedor los lleva la notificación (`siguiente_intento_en`) y los encola
+    `reintentar_notificaciones`; aquí solo sale `FalloImportacion` con el código, nunca destinatarios ni
+    claves.
+    """
+
+    def enviar() -> None:
+        with SessionLocal() as s:
+            notificaciones.enviar(
+                s, uuid.UUID(notificacion_id), transporte=transporte_configurado(), ahora=datetime.now(UTC)
+            )
+
+    _, fallo = _sin_valores(enviar)
+    if fallo is not None:
+        raise fallo
+
+
+def _enviar_notificacion_de(notificacion_id: uuid.UUID) -> JobDeferrer:
+    k = f"notificacion:{notificacion_id}"
+    return enviar_notificacion.configure(lock=k, queueing_lock=k)
+
+
+def encolar_notificacion(notificacion_id: uuid.UUID) -> bool:
+    """Encola el envío de la notificación; True si encoló (una ya en cola no se duplica). Síncrono, para las
+    tareas del worker; la API usa `encolar_notificacion_async`."""
+    try:
+        _enviar_notificacion_de(notificacion_id).defer(notificacion_id=str(notificacion_id))
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+async def encolar_notificacion_async(notificacion_id: uuid.UUID) -> bool:
+    """`encolar_notificacion` para la API (reenvío), en el bucle donde el lifespan abrió el pool."""
+    try:
+        await _enviar_notificacion_de(notificacion_id).defer_async(notificacion_id=str(notificacion_id))
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+def _encadenar_notificaciones(ids: Iterable[uuid.UUID]) -> None:
+    """Encola el envío de cada notificación; nunca falla (Pitfall 6): `reintentar_notificaciones` repara un
+    encolado perdido. Un error se reporta a Sentry solo con el nombre de su tipo."""
+    try:
+        for nid in ids:
+            encolar_notificacion(nid)
+    except Exception as e:
+        sentry_sdk.capture_message(
+            f"recepcion: no se pudo encolar el envío del acta ({type(e).__name__})", level="warning"
+        )
+
+
+@app.periodic(cron="*/5 * * * *")
+@app.task(name="reintentar_notificaciones", queueing_lock="reintentar_notificaciones")
+def reintentar_notificaciones(timestamp: int) -> None:
+    """Encola el envío de las notificaciones PENDIENTE cuya espera ya pasó a la hora programada."""
+    ahora = datetime.fromtimestamp(timestamp, UTC)
+
+    def pendientes() -> list[uuid.UUID]:
+        with SessionLocal() as s:
+            return notificaciones.reintentar_pendientes(s, ahora=ahora)
+
+    ids, fallo = _sin_valores(pendientes)
+    if fallo is not None:
+        raise fallo
+    for nid in ids or []:
+        encolar_notificacion(nid)
+
+
+@app.periodic(cron="*/5 * * * *")
+@app.task(name="aceptar_actas", queueing_lock="aceptar_actas")
+def aceptar_actas(timestamp: int) -> None:
+    """Aceptación tácita (D-12): las actas EMITIDA cuyo plazo venció a la hora PROGRAMADA del periódico (no la
+    real, que es igual o posterior: nunca acepta antes de las 24 h). Un UPDATE idempotente."""
+    ahora = datetime.fromtimestamp(timestamp, UTC)
+
+    def aceptar() -> int:
+        with SessionLocal() as s:
+            return actas.aceptar_vencidas(s, ahora=ahora)
+
+    _, fallo = _sin_valores(aceptar)
+    if fallo is not None:
+        raise fallo
+
+
+# Evidencias, reporte diario y demás jobs llegan con sus fases; el acta y su correo siguen ADR-024 y ADR-025.

@@ -7,6 +7,8 @@
    sin `bulto_id`, tras cada registro aceptado o rechazado cada bulto guardado == su EstadoBulto de
    `derivar_envio` y el envío == su vista agregada; con un bulto, además == `derivar_estado`. La propiedad 1
    sigue siendo el caso sin `bulto_id` (dos bultos iguales).
+4. D-14 de 2.3: la primera RECEPCION_ESCANEO fija `fecha_limite` y las siguientes no la mueven (propiedad
+   pura sobre la derivación y `plazos`, y un ejemplo contra Postgres).
 
 Cada ejemplo corre en un SAVEPOINT de `sesion_lucg` que se revierte al final (los eventos no se borran);
 la transacción externa del fixture se revierte al terminar la prueba. hypothesis está justificada en el
@@ -15,14 +17,23 @@ plan 03.
 
 import uuid
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from hypothesis import HealthCheck, event, example, given, settings
 from hypothesis import strategies as st
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.envios.derivacion import aplicar, derivar_estado, inicial
+from app.modules.envios.derivacion import (
+    EventoAplicable,
+    aplicar,
+    aplicar_envio,
+    derivar_estado,
+    inicial,
+    inicial_envio,
+)
 from app.modules.envios.errores import (
     BultoNoEncontrado,
     CustodioInvalido,
@@ -30,6 +41,7 @@ from app.modules.envios.errores import (
     TransicionInvalida,
 )
 from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, TipoCustodia, TipoEvento
+from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
     PAYLOAD_SINIESTRO,
@@ -324,3 +336,85 @@ def test_propiedad_ejemplo_entrega_antes_que_llegada(sesion_lucg: Session, actor
     p = proyeccion_guardada(sesion_lucg, envio_id)
     assert p.estado is EstadoOperativo.ENTREGADO
     assert p.marcas == frozenset({"fuera_cobertura", "CONFLICTO_CONECTOR"})
+
+
+# --- D-14 de 2.3: la primera recepción fija fecha_limite; las siguientes no la mueven -------------------
+
+_BASE_RECEPCION = datetime(2026, 12, 7, 8, 0, tzinfo=BOGOTA)
+_REGLAS_PLAZO = st.sampled_from(
+    [
+        {"plazo_dias": 2},
+        {"plazo_dias": 1, "plazo_corte": "horas"},
+        {"plazo_dias": 3, "plazo_habiles": True},
+    ]
+)
+
+
+def _recepcion(bulto_id: uuid.UUID, hora: datetime) -> EventoAplicable:
+    return EventoAplicable(
+        uuid.uuid4(), T.RECEPCION_ESCANEO, USUARIO, hora, ubicacion_id=UBICACION, bulto_id=bulto_id
+    )
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    orden=st.integers(min_value=1, max_value=5).flatmap(lambda n: st.permutations(range(n))),
+    saltos=st.lists(st.integers(min_value=1, max_value=72 * 60), min_size=5, max_size=5),
+    reglas=_REGLAS_PLAZO,
+)
+def test_propiedad_fecha_limite_de_la_primera_recepcion(
+    orden: list[int], saltos: list[int], reglas: dict[str, Any]
+) -> None:
+    """Sin base: el modelo del servicio (calcula el plazo solo con `completa_llegada`; un valor no nulo pisa
+    el anterior, el coalesce de `_actualizar_proyeccion`) da siempre el plazo de la primera recepción."""
+    bultos = [(uuid.UUID(int=500 + i), f"B-{i + 1}") for i in range(len(orden))]
+    relacion = EventoAplicable(uuid.uuid4(), T.RELACION_IMPORTADA, USUARIO, _BASE_RECEPCION)
+    p = aplicar_envio(inicial_envio(bultos, None), relacion).proyeccion
+    hora = _BASE_RECEPCION
+    horas: list[datetime] = []
+    fecha_limite: datetime | None = None
+    for i, salto in zip(orden, saltos, strict=False):
+        hora += timedelta(minutes=salto)
+        horas.append(hora)
+        r = aplicar_envio(p, _recepcion(bultos[i][0], hora))
+        if r.completa_llegada:
+            fecha_limite = calcular_fecha_limite(hora, reglas) or fecha_limite
+        p = r.proyeccion
+    assert p.estado is EstadoOperativo.RECIBIDO_BODEGA
+    assert fecha_limite == calcular_fecha_limite(horas[0], reglas)
+
+
+def _fecha_limite(s: Session, envio_id: uuid.UUID) -> datetime | None:
+    valor: datetime | None = s.execute(
+        text("select fecha_limite from app.envios where id = :id"), {"id": envio_id}
+    ).scalar_one()
+    return valor
+
+
+def test_fecha_limite_de_la_primera_recepcion_en_postgres(sesion_lucg: Session, actores: Actores) -> None:
+    """Con el servicio: relación de tres bultos recibidos en tres días; el plazo es el del primero."""
+    cuenta = crear_cuenta(sesion_lucg)
+    reglas = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
+    crear_contrato(sesion_lucg, cuenta, reglas)
+    guia = f"REL{uuid.uuid4().hex[:10].upper()}"
+    r = registrar_evento(
+        sesion_lucg,
+        nuevo_evento(T.RELACION_IMPORTADA, USUARIO, actor_id=actor_para(actores, T.RELACION_IMPORTADA)),
+        envio_nuevo=datos_envio(cuenta, guia, bultos=[guia, f"{guia}-2", f"{guia}-3"]),
+    )
+    assert _fecha_limite(sesion_lucg, r.envio_id) is None
+    esperada = calcular_fecha_limite(_BASE_RECEPCION, reglas)
+    receptor = actor_para(actores, T.RECEPCION_ESCANEO)
+    for dia, b in enumerate(bultos_detalle(sesion_lucg, r.envio_id)):
+        ev = nuevo_evento(
+            T.RECEPCION_ESCANEO,
+            USUARIO,
+            actor_id=receptor,
+            envio_id=r.envio_id,
+            bulto_id=b["id"],
+            ubicacion_id=UBICACION,
+            hora_dispositivo=_BASE_RECEPCION + timedelta(days=dia),
+        )
+        registrar_evento(sesion_lucg, ev)
+        assert _fecha_limite(sesion_lucg, r.envio_id) == esperada
+    assert proyeccion_guardada(sesion_lucg, r.envio_id).estado is EstadoOperativo.RECIBIDO_BODEGA

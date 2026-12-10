@@ -1,8 +1,9 @@
 import { AvisoSinConexion, Boton, HojaLateral, SelectorCuenta, cn } from "@lucg/ui";
 import { Menu } from "lucide-react";
 import { useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import logo from "../../../../brand/LUCG_Logistics_logo_transparente.svg?url";
+import { EstadoConsulta, SinPermiso } from "./lib/componentes";
 import { useYo } from "./lib/consultas";
 import { useSalir } from "./lib/useSalir";
 import { SIN_CONEXION } from "./lib/textos";
@@ -23,6 +24,24 @@ function entradasDeMenu(permisos: readonly string[] | undefined): RutaConsola[] 
     if (permisos === undefined) return r.seccion !== SECCION_ADMINISTRACION;
     return r.permiso === undefined || permisos.includes(r.permiso);
   });
+}
+
+/**
+ * Índice de la consola (Pitfall 10): abre la primera entrada del menú que permite `/yo.permisos`, así un usuario de bodega
+ * no aterriza en el tablero IMILE que su rol no puede ver. Sin ninguna entrada permitida muestra «Sin permiso».
+ */
+export function IndiceConsola() {
+  const yo = useYo();
+  // Conserva `?cuenta=`: el marco la escribe en la URL al cargar las cuentas y no debe perderse al navegar.
+  const { search } = useLocation();
+  return (
+    <EstadoConsulta consulta={yo} queCargar="tu perfil" forma="tarjetas">
+      {({ permisos }) => {
+        const [primera] = entradasDeMenu(permisos);
+        return primera ? <Navigate to={{ pathname: primera.path, search }} replace /> : <SinPermiso />;
+      }}
+    </EstadoConsulta>
+  );
 }
 
 function Navegacion({ alNavegar, entradas }: { alNavegar?: () => void; entradas: RutaConsola[] }) {

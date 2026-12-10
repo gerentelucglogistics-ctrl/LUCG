@@ -2,7 +2,7 @@ import { Aviso, Boton, Campo, EstadoLista, Pestanas } from "@lucg/ui";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { EstadoConsulta, InsigniaClausulaPendiente, LineaSinConexion, SinPermiso } from "../lib/componentes";
-import { useCuenta, useEditarCuenta, useFijarClausula, type CuentaCambios } from "../lib/consultas";
+import { useCuenta, useEditarCuenta, useFijarClausula, useYo, type CuentaCambios } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { textoEstadoCuenta, textoTipoCuenta } from "../lib/etiquetas";
 import { ENLACE, textoFallo } from "../lib/textos";
@@ -12,6 +12,11 @@ import ContratosCuenta from "./ContratosCuenta";
 import UsuariosCuenta from "./UsuariosCuenta";
 
 const FALLO_GUARDAR = "No pudimos guardar. Revisa la conexión e inténtalo de nuevo.";
+/** Tope de la lista en la API (D-13): aquí solo deshabilita «Agregar correo»; la API valida por su cuenta. */
+const MAX_CORREOS = 10;
+// Un 422 de correos nunca repite el valor: se señala el renglón y se da una instrucción fija (T-2.3-25).
+const CORREOS_INVALIDOS = "Revise los correos: cada uno debe ser una dirección válida, sin nombre ni espacios.";
+const CORREO_INVALIDO = "Correo no válido.";
 
 type Ficha = NonNullable<ReturnType<typeof useCuenta>["data"]>;
 
@@ -169,10 +174,114 @@ function BloqueClausula({ cuenta }: { cuenta: Ficha }) {
   );
 }
 
+/**
+ * Destinatarios del acta de recepción (D-13). El PATCH manda la lista completa y solo ella; la API la valida, quita
+ * duplicados y la guarda en minúsculas. Sin `cuentas.editar` se ve en solo lectura.
+ */
+function BloqueCorreos({ cuenta }: { cuenta: Ficha }) {
+  const enLinea = useEnLinea();
+  const puedeEditar = useYo().data?.permisos.includes("cuentas.editar") ?? false;
+  const [clave, setClave] = useState(() => crypto.randomUUID());
+  const editar = useEditarCuenta(clave);
+  const [correos, setCorreos] = useState<string[]>(cuenta.correos_notificacion);
+  const [exito, setExito] = useState(false);
+  const invalido = editar.error instanceof ErrorApi && editar.error.status === 422;
+  const campos = editar.error instanceof ErrorApi ? editar.error.campos : {};
+  const limpios = correos.map((c) => c.trim()).filter((c) => c !== "");
+  const hayCambios = limpios.join("\n") !== cuenta.correos_notificacion.join("\n");
+  const cambiar = (siguientes: string[]) => {
+    setExito(false);
+    editar.reset();
+    setCorreos(siguientes);
+  };
+
+  return (
+    <section className="flex max-w-xl flex-col gap-3" aria-labelledby="correos-titulo">
+      <h2 id="correos-titulo" className="text-lg font-bold text-navy-900">
+        Correos de notificación
+      </h2>
+      <p className="text-sm text-muted">A estos correos llega el acta de recepción de cada relación de llegada.</p>
+      {!puedeEditar ? (
+        cuenta.correos_notificacion.length === 0 ? (
+          <p className="text-base text-ink">Sin correos de notificación.</p>
+        ) : (
+          <ul className="flex flex-col gap-1 text-base text-ink">
+            {cuenta.correos_notificacion.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        )
+      ) : (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!hayCambios || !enLinea) return;
+            editar.mutate(
+              { id: cuenta.id, cambios: { correos_notificacion: limpios } },
+              {
+                onSuccess: (ficha) => {
+                  setCorreos(ficha.correos_notificacion);
+                  setExito(true);
+                  setClave(crypto.randomUUID());
+                },
+              },
+            );
+          }}
+        >
+          {correos.length === 0 ? <p className="text-base text-ink">Sin correos de notificación.</p> : null}
+          {correos.map((correo, i) => (
+            // Renglones controlados: la posición es la identidad (el texto cambia al escribir).
+            <div key={i} className="flex items-start gap-2">
+              <div className="flex-1">
+                <Campo
+                  etiqueta={`Correo ${i + 1}`}
+                  type="email"
+                  autoComplete="off"
+                  value={correo}
+                  onChange={(e) => cambiar(correos.map((c, j) => (j === i ? e.target.value : c)))}
+                  error={campos[`correos_notificacion.${i}`] === undefined ? undefined : CORREO_INVALIDO}
+                />
+              </div>
+              <Boton
+                variante="secundario"
+                className="mt-6"
+                aria-label={`Quitar correo ${i + 1}`}
+                onClick={() => cambiar(correos.filter((_, j) => j !== i))}
+              >
+                Quitar
+              </Boton>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <Boton variante="secundario" disabled={correos.length >= MAX_CORREOS} onClick={() => cambiar([...correos, ""])}>
+              Agregar correo
+            </Boton>
+          </div>
+          {correos.length >= MAX_CORREOS ? (
+            <p className="text-sm text-muted">Puede registrar hasta {MAX_CORREOS} correos.</p>
+          ) : null}
+          <LineaSinConexion />
+          {exito ? <Aviso tipo="ok">Correos guardados.</Aviso> : null}
+          {editar.isError ? (
+            <Aviso tipo="error">{invalido ? CORREOS_INVALIDOS : textoFallo(editar.error, FALLO_GUARDAR)}</Aviso>
+          ) : null}
+          <div>
+            <Boton type="submit" ocupado={editar.isPending} disabled={!hayCambios || !enLinea || editar.isPending}>
+              Guardar correos
+            </Boton>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 function PestanaDatos({ cuenta }: { cuenta: Ficha }) {
   return (
     <div className="flex flex-col gap-8">
       <FormularioDatos cuenta={cuenta} />
+      <BloqueCorreos cuenta={cuenta} />
       {cuenta.tipo === "ALIADO" ? <BloqueClausula cuenta={cuenta} /> : null}
     </div>
   );

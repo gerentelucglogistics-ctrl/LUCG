@@ -1,6 +1,7 @@
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import AnyUrl, Field
+from pydantic import AnyUrl, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +20,14 @@ class Settings(BaseSettings):
     url_clave: str = Field(default="", alias="URL_CLAVE")
     storage_bucket_evidencias: str = Field(default="evidencias", alias="STORAGE_BUCKET_EVIDENCIAS")
     storage_bucket_importaciones: str = Field(default="importaciones", alias="STORAGE_BUCKET_IMPORTACIONES")
+    storage_bucket_actas: str = Field(default="actas", alias="STORAGE_BUCKET_ACTAS")
+    # Correo transaccional (D-13, ADR-025): por omisión desactivado; CI nunca tiene RESEND_API_KEY.
+    correo_proveedor: Literal["resend", "memoria", "desactivado"] = Field(
+        default="desactivado", alias="CORREO_PROVEEDOR"
+    )
+    resend_api_key: SecretStr = Field(default=SecretStr(""), alias="RESEND_API_KEY")
+    correo_remitente: str = Field(default="", alias="CORREO_REMITENTE")
+    correo_responder_a: str = Field(default="", alias="CORREO_RESPONDER_A")
     sentry_dsn: str = Field(default="", alias="SENTRY_DSN")
     cors_origins: str = Field(default="", alias="CORS_ORIGINS")
     cors_origin_regex: str | None = Field(default=None, alias="CORS_ORIGIN_REGEX")

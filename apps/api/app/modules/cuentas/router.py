@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
-from app.core.idempotency import ClaveIdempotencia, ejecutar_idempotente
+from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
 from app.modules.cuentas import contratos, servicio
 from app.modules.cuentas.esquemas import (
     ClausulaTransmisionIn,
@@ -73,21 +73,11 @@ def _idempotente_sin_datos[Recurso: (CuentaFichaOut, ContratoOut)](
     ejecutar: Callable[[], Recurso],
     releer: Callable[[uuid.UUID], Recurso],
 ) -> Recurso:
-    """`ejecutar_idempotente` que guarda solo `{"id"}` (WR-05: sin datos personales en `app.idempotencia`).
-
-    La primera vez devuelve lo que se acaba de escribir; un reenvío (o la carrera que guardó primero) relee el
-    recurso por su id: nunca se repite la escritura (regla 4).
-    """
-    hecho: list[Recurso] = []
-
-    def _ejecutar() -> dict[str, Any]:
-        hecho.append(ejecutar())
-        return {"id": str(hecho[0].id)}
-
-    guardada = ejecutar_idempotente(s, ambito=ambito, clave=clave, cuerpo=cuerpo, ejecutar=_ejecutar)
-    if hecho and str(hecho[0].id) == guardada["id"]:
-        return hecho[0]
-    return releer(uuid.UUID(guardada["id"]))
+    """`idempotente_sin_datos` (guarda solo `{"id"}`; WR-05) sin la marca de recurso nuevo."""
+    recurso, _ = idempotente_sin_datos(
+        s, ambito=ambito, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar, releer=releer
+    )
+    return recurso
 
 
 def _releer_cuenta(s: Session) -> Callable[[uuid.UUID], CuentaFichaOut]:

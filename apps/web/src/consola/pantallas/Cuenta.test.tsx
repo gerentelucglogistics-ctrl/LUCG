@@ -28,7 +28,16 @@ const ALIADA = {
   nit: "900111222",
   contacto: { nombre: "Ana", telefono: "300", correo: "ana@imile.test" },
   contrato: null,
+  correos_notificacion: ["avisos@imile.test"],
 };
+
+let permisos: string[] = ["cuentas.ver", "cuentas.editar"];
+/** La ficha responde a todo GET salvo /yo, que da los permisos de la prueba. */
+function responder(ficha: unknown) {
+  GET.mockImplementation(async (ruta: string) =>
+    ruta === "/api/v1/yo" ? { data: { usuario: "ana", permisos } } : ficha,
+  );
+}
 
 function renderFicha() {
   return renderConConsulta(
@@ -43,7 +52,8 @@ beforeEach(() => {
   GET.mockReset();
   PATCH.mockReset();
   PUT.mockReset();
-  GET.mockResolvedValue({ data: ALIADA });
+  permisos = ["cuentas.ver", "cuentas.editar"];
+  responder({ data: ALIADA });
 });
 afterEach(() => act(() => onlineManager.setOnline(true)));
 
@@ -93,7 +103,7 @@ describe("Ficha de cuenta", () => {
   });
 
   it("un aliado con cláusula muestra su versión y fecha, sin formulario", async () => {
-    GET.mockResolvedValue({
+    responder({
       data: { ...ALIADA, clausula_pendiente: false, clausula_transmision: { version: "v2", firmada_el: "2026-10-01" } },
     });
     renderFicha();
@@ -102,21 +112,21 @@ describe("Ficha de cuenta", () => {
   });
 
   it("una cuenta que no es aliado no muestra la cláusula", async () => {
-    GET.mockResolvedValue({ data: { ...ALIADA, tipo: "DIRECTO", clausula_pendiente: false } });
+    responder({ data: { ...ALIADA, tipo: "DIRECTO", clausula_pendiente: false } });
     renderFicha();
     await screen.findByRole("heading", { name: "IMILE" });
     expect(screen.queryByText("Cláusula de transmisión")).toBeNull();
   });
 
   it("404 muestra «No encontramos esa cuenta» con enlace para volver", async () => {
-    GET.mockResolvedValue({ error: { title: "CUENTA_NO_ENCONTRADA" }, response: { status: 404 } });
+    responder({ error: { title: "CUENTA_NO_ENCONTRADA" }, response: { status: 404 } });
     renderFicha();
     expect(await screen.findByText("No encontramos esa cuenta")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Volver a cuentas" })).toHaveAttribute("href", "/consola/cuentas");
   });
 
   it("403 muestra «Sin permiso»", async () => {
-    GET.mockResolvedValue({ error: { title: "PERMISO" }, response: { status: 403 } });
+    responder({ error: { title: "PERMISO" }, response: { status: 403 } });
     renderFicha();
     expect(await screen.findByText("Sin permiso")).toBeInTheDocument();
   });
@@ -128,5 +138,73 @@ describe("Ficha de cuenta", () => {
     act(() => onlineManager.setOnline(false));
     expect(await screen.findAllByText("Las acciones no están disponibles sin conexión.")).not.toHaveLength(0);
     expect(screen.getByRole("button", { name: "Guardar datos" })).toBeDisabled();
+  });
+
+  describe("correos de notificación (D-13)", () => {
+    it("el coordinador agrega dos correos y guarda: el PATCH lleva solo la lista con su Idempotency-Key", async () => {
+      PATCH.mockResolvedValue({
+        data: { ...ALIADA, correos_notificacion: ["avisos@imile.test", "bodega@imile.test", "gerencia@imile.test"] },
+      });
+      renderFicha();
+      // Editable cuando /yo confirma cuentas.editar.
+      expect(await screen.findByLabelText("Correo 1")).toHaveValue("avisos@imile.test");
+      const guardar = screen.getByRole("button", { name: "Guardar correos" });
+      expect(guardar).toBeDisabled();
+
+      await userEvent.click(screen.getByRole("button", { name: "Agregar correo" }));
+      await userEvent.type(screen.getByLabelText("Correo 2"), "bodega@imile.test");
+      await userEvent.click(screen.getByRole("button", { name: "Agregar correo" }));
+      await userEvent.type(screen.getByLabelText("Correo 3"), "gerencia@imile.test");
+      await userEvent.click(guardar);
+
+      expect(PATCH).toHaveBeenCalledTimes(1);
+      const [ruta, opciones] = PATCH.mock.calls[0];
+      expect(ruta).toBe("/api/v1/cuentas/{cuenta_id}");
+      expect(opciones.body).toEqual({
+        correos_notificacion: ["avisos@imile.test", "bodega@imile.test", "gerencia@imile.test"],
+      });
+      expect(opciones.params.header["Idempotency-Key"]).toEqual(expect.any(String));
+      expect(await screen.findByText("Correos guardados.")).toBeInTheDocument();
+    });
+
+    it("quitar un correo deja la lista sin él; no se pueden agregar más de 10", async () => {
+      PATCH.mockResolvedValue({ data: { ...ALIADA, correos_notificacion: [] } });
+      renderFicha();
+      await userEvent.click(await screen.findByRole("button", { name: "Quitar correo 1" }));
+      await userEvent.click(screen.getByRole("button", { name: "Guardar correos" }));
+      expect(PATCH.mock.calls[0][1].body).toEqual({ correos_notificacion: [] });
+
+      for (let i = 0; i < 10; i++) await userEvent.click(screen.getByRole("button", { name: "Agregar correo" }));
+      expect(screen.getByRole("button", { name: "Agregar correo" })).toBeDisabled();
+      expect(screen.getByLabelText("Correo 10")).toBeInTheDocument();
+    });
+
+    it("un 422 muestra «Revise los correos» y marca el renglón sin repetir el valor", async () => {
+      const malo = "ana@bodega";
+      PATCH.mockResolvedValue({
+        error: { detail: [{ loc: ["body", "correos_notificacion", 1], msg: "Valor no válido", type: "x" }] },
+        response: { status: 422 },
+      });
+      renderFicha();
+      await userEvent.click(await screen.findByRole("button", { name: "Agregar correo" }));
+      await userEvent.type(screen.getByLabelText("Correo 2"), malo);
+      await userEvent.click(screen.getByRole("button", { name: "Guardar correos" }));
+
+      expect(await screen.findByText(/Revise los correos/)).toBeInTheDocument();
+      expect(screen.getByText("Correo no válido.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Correo 2")).toHaveAttribute("aria-invalid", "true");
+      // El valor solo vive en el campo; ningún mensaje lo repite.
+      expect(screen.queryAllByText(new RegExp(malo))).toHaveLength(0);
+    });
+
+    it("sin cuentas.editar los correos se ven en solo lectura", async () => {
+      permisos = ["cuentas.ver"];
+      renderFicha();
+      await screen.findByRole("heading", { name: "Correos de notificación" });
+      expect(await screen.findByText("avisos@imile.test")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Correo 1")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Agregar correo" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Guardar correos" })).toBeNull();
+    });
   });
 });

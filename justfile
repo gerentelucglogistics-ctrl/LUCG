@@ -42,6 +42,7 @@ test:
 	cd apps/api && uv run coverage report --include="app/modules/envios/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/conectores/imile/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/liquidacion/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/recepcion/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
 	pnpm test
 
@@ -92,6 +93,12 @@ importar-imile-dev archivo cuenta:
 # Verificación de la custodia por bulto en dev, solo dev (D-20 de 2.2): sembrar | comparar
 custodia-dev *args:
 	./scripts/railway-dev.sh run --service api -- sh -c 'cd apps/api && uv run python -m app.modules.envios.cli_custodia "$@"' custodia {{args}}
+
+# Uso:
+#   just recepcion-dev aceptar --ahora <ISO-8601 con zona>   (sin --ahora, la hora real)
+# Aceptación tácita de actas con reloj inyectado, solo dev (D-12, D-15 de 2.3); el CLI se niega en prod
+recepcion-dev *args:
+	./scripts/railway-dev.sh run --service worker -- sh -c 'cd apps/api && uv run python -m app.modules.recepcion.cli "$@"' recepcion {{args}}
 
 # Humo contra un entorno: just smoke dev | prod
 smoke entorno:
