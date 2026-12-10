@@ -33,6 +33,13 @@ class StorageNoDisponible(ErrorDominio):
         )
 
 
+class StorageRechazado(ErrorDominio):
+    """Storage rechazó el objeto al subirlo (tamaño o tipo fuera del bucket): reintentar no sirve. 502."""
+
+    def __init__(self) -> None:
+        super().__init__("STORAGE_RECHAZADO", "El almacenamiento rechazó el archivo", status=502)
+
+
 class ObjetoNoEncontrado(ErrorDominio):
     """El objeto no está en el bucket. 404. Los módulos lo traducen a su propio error si lo necesitan."""
 
@@ -65,8 +72,33 @@ def _no_existe(r: httpx.Response) -> bool:
     )
 
 
+#: Respuestas de una subida que rechazan el objeto (tamaño, tipo o validación): no cambian al reintentar.
+#: Un 400 solo si su cuerpo lo dice (Storage responde 400 con `statusCode` 413/415 o `invalid_mime_type`);
+#: un 400 ilegible, 401/403 (clave o permisos) y 5xx siguen siendo `StorageNoDisponible`.
+_RECHAZOS = frozenset({413, 415, 422})
+_RECHAZOS_400 = frozenset({"413", "415", "422", "invalid_mime_type", "Payload too large"})
+
+
+def _rechazado(r: httpx.Response) -> bool:
+    if r.status_code in _RECHAZOS:
+        return True
+    if r.status_code != 400:
+        return False
+    try:
+        cuerpo = r.json()
+    except ValueError:
+        return False
+    return isinstance(cuerpo, dict) and bool(
+        {str(cuerpo.get("statusCode")), str(cuerpo.get("error"))} & _RECHAZOS_400
+    )
+
+
 def subir(bucket: str, ruta: str, datos: bytes, mime: str) -> None:
-    """Sube el objeto con `x-upsert`: reenviar el mismo contenido a la misma ruta no falla."""
+    """Sube el objeto con `x-upsert`: reenviar el mismo contenido a la misma ruta no falla.
+
+    `StorageRechazado` si Storage rechaza el objeto (ME-04: p. ej. un PDF más grande que el bucket); red,
+    5xx y demás son `StorageNoDisponible`.
+    """
     base, cabeceras = _base_y_cabeceras()
     objeto = ruta.rsplit("/", 1)[-1]
     try:
@@ -75,6 +107,11 @@ def subir(bucket: str, ruta: str, datos: bytes, mime: str) -> None:
             headers={**cabeceras, "x-upsert": "true"},
             files={"file": (objeto, datos, mime)},
         )
+    except httpx.HTTPError:
+        raise StorageNoDisponible() from None
+    if _rechazado(r):
+        raise StorageRechazado()
+    try:
         r.raise_for_status()
     except httpx.HTTPError:
         raise StorageNoDisponible() from None

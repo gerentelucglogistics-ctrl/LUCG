@@ -156,6 +156,21 @@ def test_409_concurrente_es_reintentable(monkeypatch: pytest.MonkeyPatch) -> Non
         correo.TransporteResend().enviar(MENSAJE, clave="notif-1")
 
 
+def test_409_clave_usada_con_otro_cuerpo_es_enviado_sin_confirmar(monkeypatch: pytest.MonkeyPatch) -> None:
+    # HI-02: la clave ya se usó en una petición procesada; reintentar no sirve, pero el correo pudo salir.
+    _con_transporte(
+        monkeypatch,
+        lambda _r: httpx.Response(
+            409, json={"statusCode": 409, "name": "invalid_idempotent_request", "message": DESTINO}
+        ),
+    )
+    with pytest.raises(correo.CorreoSinConfirmar) as e:
+        correo.TransporteResend().enviar(MENSAJE, clave="notif-1")
+    assert e.value.reintentable is False
+    assert e.value.codigo == "CORREO_SIN_CONFIRMAR"
+    _sin_datos(e.value)
+
+
 @pytest.mark.parametrize(
     "manejador",
     [

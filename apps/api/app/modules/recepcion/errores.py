@@ -132,6 +132,16 @@ class LecturaNoAnulable(ErrorDominio):
         super().__init__("LECTURA_NO_ANULABLE", "El bulto no tiene una lectura que se pueda deshacer")
 
 
+class CodigoEsperado(ErrorDominio):
+    """El código es de un bulto que una relación de la cuenta espera (o ya recibió): no es un sobrante
+    (D-08). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CODIGO_ESPERADO", "El código es de un bulto anunciado en una relación: regístralo como lectura"
+        )
+
+
 class BultoFueraDeRelacion(ErrorDominio):
     """El bulto no es de la relación (o no es visible en el contexto actual). 404."""
 

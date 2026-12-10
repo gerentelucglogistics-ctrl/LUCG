@@ -412,6 +412,36 @@ async def encolar_acta(acta_id: uuid.UUID) -> None:
         pass
 
 
+def encolar_acta_sync(acta_id: uuid.UUID) -> bool:
+    """`encolar_acta` para las tareas del worker; True si encoló (una ya en cola no se duplica)."""
+    lock = f"acta:{acta_id}"
+    try:
+        procesar_acta.configure(lock=lock, queueing_lock=lock).defer(acta_id=str(acta_id))
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+@app.periodic(cron="*/10 * * * *")
+@app.task(name="reconciliar_actas", queueing_lock="reconciliar_actas")
+def reconciliar_actas(timestamp: int) -> None:
+    """Vuelve a encolar `procesar_acta` de las actas que siguen sin PDF (ME-04: un encolado perdido tras el
+    commit del cierre o un job que agotó sus reintentos) o con cierres de envío pendientes (ME-07: quien
+    cerró perdió el permiso). Un acta que Storage rechaza (STORAGE_RECHAZADO) o cuyo actor sigue sin permiso
+    vuelve a avisar a Sentry en cada pasada: no queda en silencio."""
+    ahora = datetime.fromtimestamp(timestamp, UTC)
+
+    def pendientes() -> list[uuid.UUID]:
+        with SessionLocal() as s:
+            return actas.actas_sin_procesar(s, ahora=ahora)
+
+    ids, fallo = _sin_valores(pendientes)
+    if fallo is not None:
+        raise fallo
+    for acta_id in ids or []:
+        encolar_acta_sync(acta_id)
+
+
 @app.task(
     name="enviar_notificacion",
     retry=_ReintentoImportacion(max_attempts=_REINTENTOS_ACTA, wait=_ESPERA_REINTENTO_S),

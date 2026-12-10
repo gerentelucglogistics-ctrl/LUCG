@@ -190,6 +190,26 @@ def test_danado_tras_leer_la_referencia_solo_marca_ese_bulto(
     assert r.avance.danados == 1
 
 
+def test_danado_de_un_bulto_recibido_antes_de_otras_lecturas(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    relacion: RelacionOut,
+    cuenta_directo: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """Compuerta H2: «Marcar dañado» desde «Últimas lecturas» después de leer otros bultos."""
+    primera = _leer(sesion_lucg, usuario_bodega, relacion, "C-1")
+    _leer(sesion_lucg, usuario_bodega, relacion, "R2")
+    foto = poner_foto(storage_falso, cuenta_directo)
+
+    r = _leer(sesion_lucg, usuario_bodega, relacion, "C-1", danado=_dano(foto))
+
+    assert (r.resultado, r.bulto_id) == ("DANO_REGISTRADO", primera.bulto_id)
+    assert _bulto(sesion_lucg, cuenta_directo, "C-1")["estado"] == "CON_DIFERENCIA_RECEPCION"
+    assert len(_eventos(sesion_lucg, cuenta_directo, "RECEPCION_ESCANEO")) == 2
+    assert r.avance.danados == 1
+
+
 def test_danado_valido_recibe_y_registra_la_diferencia(
     sesion_lucg: Session,
     storage_falso: StorageFalso,
@@ -259,6 +279,19 @@ def test_misma_clave_una_sola_recepcion_y_misma_respuesta(
     segunda = _leer(sesion_lucg, usuario_bodega, relacion, "R2", clave=clave)
     assert segunda == primera
     assert len(_eventos(sesion_lucg, cuenta_directo, "RECEPCION_ESCANEO")) == 1
+
+
+def test_misma_clave_con_otra_hora_del_dispositivo_es_la_misma_lectura(
+    sesion_lucg: Session, relacion: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    """HI-01: un reintento trae otra hora del navegador; con la misma clave es la misma lectura (regla 4)."""
+    clave = str(uuid.uuid4())
+    primera = _leer(sesion_lucg, usuario_bodega, relacion, "R2", clave=clave)
+    otra_hora = datetime(2026, 12, 9, 14, 31, 5, tzinfo=UTC)
+    segunda = _leer(sesion_lucg, usuario_bodega, relacion, "R2", clave=clave, hora=otra_hora)
+    assert segunda == primera
+    (ev,) = _eventos(sesion_lucg, cuenta_directo, "RECEPCION_ESCANEO")
+    assert ev["hora_dispositivo"] == HORA
 
 
 def test_misma_clave_con_otra_lectura_es_422(

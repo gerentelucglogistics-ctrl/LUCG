@@ -163,4 +163,18 @@ describe("Relacion", () => {
     renderConConsulta(ui, { ruta: RUTA });
     expect(await screen.findByText(/No pudimos procesar el archivo/)).toBeInTheDocument();
   });
+
+  it("ABIERTA con codigo_error avisa que el archivo quedó a medias y deja recibir lo creado (ME-02)", async () => {
+    responder("ABIERTA", TODOS, { codigo_error: "ERROR_INESPERADO" });
+    renderConConsulta(ui, { ruta: RUTA });
+    expect(await screen.findByText(/no se procesó completo/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Iniciar recepción" })).toBeInTheDocument();
+  });
+
+  it("ABIERTA sin codigo_error no muestra el aviso de archivo a medias", async () => {
+    responder("ABIERTA", TODOS);
+    renderConConsulta(ui, { ruta: RUTA });
+    await screen.findByTestId("cifra-esperados");
+    expect(screen.queryByText(/no se procesó completo/)).not.toBeInTheDocument();
+  });
 });

@@ -26,9 +26,15 @@ type EstadoRecepcion = NonNullable<ReturnType<typeof useEstadoRecepcion>["data"]
 type Avance = EstadoRecepcion["avance"];
 type LecturaReciente = EstadoRecepcion["lecturas"][number];
 type LecturaOut = Awaited<ReturnType<ReturnType<typeof useRegistrarLectura>["mutateAsync"]>>;
-/** Una lectura con su `Idempotency-Key`: la clave se crea antes del POST y se conserva al reintentar (regla 4). */
-type Lectura = { codigo: string; clave: string };
+type SobranteCreado = Awaited<ReturnType<ReturnType<typeof useRegistrarSobrante>["mutateAsync"]>>;
+/**
+ * Una lectura con su `Idempotency-Key` y la hora del dispositivo: ambas se fijan al leer y se conservan al reintentar
+ * (regla 4, HI-01).
+ */
+type Lectura = { codigo: string; clave: string; hora: string };
 type Resultado = { codigo: string; r: LecturaOut };
+/** Lo último que pasó: una lectura o un sobrante guardado (este reemplaza el aviso que lo ofrecía, sin botón). */
+type Ultimo = { tipo: "lectura"; resultado: Resultado } | { tipo: "sobrante"; sobrante: SobranteCreado };
 type DialogoAbierto = { tipo: "sobrante"; codigo: string } | { tipo: "dano"; codigo: string } | null;
 
 const SIN_RED = "La recepción necesita conexión. Las lecturas no se guardan sin red: espera a que vuelva.";
@@ -111,7 +117,7 @@ export default function Recepcion() {
   const cerrar = useCerrarRecepcion(id);
   const campo = useRef<HTMLInputElement>(null);
   const [texto, setTexto] = useState("");
-  const [ultimo, setUltimo] = useState<Resultado | null>(null);
+  const [ultimo, setUltimo] = useState<Ultimo | null>(null);
   const [fallidas, setFallidas] = useState<{ lectura: Lectura; mensaje: string }[]>([]);
   const [dialogo, setDialogo] = useState<DialogoAbierto>(null);
   const [deshacer, setDeshacer] = useState<LecturaReciente | null>(null);
@@ -129,10 +135,12 @@ export default function Recepcion() {
   }
 
   function mostrar(resultado: Resultado) {
-    setUltimo(resultado);
+    setUltimo({ tipo: "lectura", resultado });
     ponerAvance(resultado.r.avance);
     senal(resultado.r.resultado);
-    if (resultado.r.resultado === "NO_ENCONTRADO") setDialogo({ tipo: "sobrante", codigo: resultado.codigo });
+    if (resultado.r.resultado === "NO_ENCONTRADO" && resultado.r.admite_sobrante) {
+      setDialogo({ tipo: "sobrante", codigo: resultado.codigo });
+    }
   }
 
   async function enviar(lectura: Lectura) {
@@ -148,7 +156,7 @@ export default function Recepcion() {
   function leer(codigo: string) {
     const limpio = codigo.trim();
     if (!limpio || !enLinea) return;
-    void enviar({ codigo: limpio, clave: crypto.randomUUID() });
+    void enviar({ codigo: limpio, clave: crypto.randomUUID(), hora: new Date().toISOString() });
   }
 
   // La cámara llama con el último `leer`; con un diálogo abierto se ignoran sus lecturas.
@@ -274,13 +282,22 @@ export default function Recepcion() {
                     {lectura.codigo}: {mensaje}
                   </Aviso>
                 ))}
-                {ultimo ? (
+                {ultimo?.tipo === "lectura" ? (
                   <PanelResultado
-                    resultado={ultimo}
+                    resultado={ultimo.resultado}
                     conCuenta={conCuenta}
-                    alSobrante={() => setDialogo({ tipo: "sobrante", codigo: ultimo.codigo })}
+                    alSobrante={() => setDialogo({ tipo: "sobrante", codigo: ultimo.resultado.codigo })}
                     alDano={(codigo) => setDialogo({ tipo: "dano", codigo })}
                   />
+                ) : null}
+                {ultimo?.tipo === "sobrante" ? (
+                  <Aviso tipo="ok">
+                    <span className="font-bold">
+                      {ultimo.sobrante.ya_registrado
+                        ? `Sobrante ya registrado: ${ultimo.sobrante.codigo_leido}. No se volvió a contar.`
+                        : `Sobrante registrado: ${ultimo.sobrante.codigo_leido}.`}
+                    </span>
+                  </Aviso>
                 ) : null}
               </div>
 
@@ -288,6 +305,7 @@ export default function Recepcion() {
                 lecturas={d.lecturas}
                 puedeDeshacer={permisos.includes("envios.corregir")}
                 alDeshacer={setDeshacer}
+                alDano={(codigo) => setDialogo({ tipo: "dano", codigo })}
               />
               {anular.isError ? (
                 <Aviso tipo="error">{textoFallo(anular.error, "No pudimos deshacer la lectura. Inténtalo de nuevo.")}</Aviso>
@@ -344,8 +362,9 @@ export default function Recepcion() {
           relacionId={id}
           codigo={dialogo.codigo}
           alCerrar={cerrarDialogo}
-          alGuardado={(avance) => {
-            ponerAvance(avance);
+          alGuardado={(sobrante) => {
+            setUltimo({ tipo: "sobrante", sobrante });
+            ponerAvance(sobrante.avance);
             cerrarDialogo();
           }}
         />
@@ -421,7 +440,8 @@ function PanelResultado({
   alDano: (codigoBulto: string) => void;
 }) {
   const { r } = resultado;
-  const sobrante = r.resultado === "NO_ENCONTRADO" || r.resultado === "YA_RECIBIDO";
+  // La API dice si lo leído admite sobrante (D-08, regla 5): un bulto anunciado, aunque ya recibido, no.
+  const sobrante = r.admite_sobrante;
   // El daño se reenvía con el código del bulto que la API recibió, nunca con el texto leído: leer de nuevo la referencia
   // recibiría el siguiente bulto pendiente (D-05).
   const codigoBulto = r.resultado === "RECIBIDO" ? r.codigo_bulto : null;
@@ -462,10 +482,13 @@ function UltimasLecturas({
   lecturas,
   puedeDeshacer,
   alDeshacer,
+  alDano,
 }: {
   lecturas: LecturaReciente[];
   puedeDeshacer: boolean;
   alDeshacer: (l: LecturaReciente) => void;
+  /** Daño de un bulto ya recibido, con su `codigo_bulto` (la API registra solo la diferencia). */
+  alDano: (codigoBulto: string) => void;
 }) {
   return (
     <section className="flex flex-col gap-2">
@@ -482,11 +505,18 @@ function UltimasLecturas({
                   Bulto {l.posicion} · {fechaHora(l.hora_servidor)}
                 </span>
               </div>
-              {puedeDeshacer ? (
-                <Boton variante="secundario" onClick={() => alDeshacer(l)} aria-label={`Deshacer lectura de ${l.codigo_bulto}`}>
-                  Deshacer
-                </Boton>
-              ) : null}
+              <div className="flex gap-2">
+                {l.estado_bulto === "RECIBIDO_BODEGA" ? (
+                  <Boton variante="secundario" onClick={() => alDano(l.codigo_bulto)} aria-label={`Marcar dañado ${l.codigo_bulto}`}>
+                    Marcar dañado
+                  </Boton>
+                ) : null}
+                {puedeDeshacer ? (
+                  <Boton variante="secundario" onClick={() => alDeshacer(l)} aria-label={`Deshacer lectura de ${l.codigo_bulto}`}>
+                    Deshacer
+                  </Boton>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>
@@ -551,7 +581,7 @@ function DialogoSobrante({
   relacionId: string;
   codigo: string;
   alCerrar: () => void;
-  alGuardado: (avance: Avance) => void;
+  alGuardado: (sobrante: SobranteCreado) => void;
 }) {
   const enLinea = useEnLinea();
   const [clave] = useState(() => crypto.randomUUID());
@@ -568,7 +598,7 @@ function DialogoSobrante({
     try {
       const foto_id = await subirFotoComprimida(subirFoto, foto);
       const r = await registrar.mutateAsync({ codigo, observacion: observacion.trim() || null, foto_id, clave });
-      alGuardado(r.avance);
+      alGuardado(r);
     } catch (e) {
       setError(textoError(e, "No pudimos registrar el sobrante. Revisa la conexión e inténtalo de nuevo."));
     } finally {
@@ -616,6 +646,8 @@ function DialogoDano({
 }) {
   const enLinea = useEnLinea();
   const [clave] = useState(() => crypto.randomUUID());
+  // La hora del primer intento acompaña a la clave en los reintentos (HI-01).
+  const hora = useRef<string | null>(null);
   const subirFoto = useSubirFoto(relacionId);
   const registrar = useRegistrarLectura(relacionId);
   const [causa, setCausa] = useState("");
@@ -629,10 +661,11 @@ function DialogoDano({
   async function guardar() {
     setOcupado(true);
     setError(null);
+    hora.current ??= new Date().toISOString();
     try {
       const foto_id = await subirFotoComprimida(subirFoto, foto);
       const danado = { causa, origen, foto_id, observacion: observacion.trim() || null };
-      alGuardado(await registrar.mutateAsync({ codigo, danado, clave }));
+      alGuardado(await registrar.mutateAsync({ codigo, danado, clave, hora: hora.current }));
     } catch (e) {
       setError(textoError(e, "No pudimos registrar el daño. Revisa la conexión e inténtalo de nuevo."));
     } finally {

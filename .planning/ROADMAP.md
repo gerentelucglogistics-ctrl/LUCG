@@ -28,11 +28,12 @@ Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calcula
 
 - [x] 2.1 Cuentas, contratos y reglas; usuarios y roles; RLS completa (cerrada en dev el 2026-12-08; evidencia en `.planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md`)
 - [x] 2.2 Máquina de estados completa y custodia; pruebas de toda transición (cerrada en dev el 2026-12-09; evidencia en `.planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md`)
-- [ ] 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación
+- [x] 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación (cerrada en dev el 2026-12-10; evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`)
+- [ ] 2.3.1 Identificación de bultos en la recepción: códigos repetidos, lectura por referencia y fecha límite con la hora del servidor (INSERTADA; antes de la primera recepción real en prod)
 - [ ] 2.4 Captura rápida, etiqueta LUCG e impresión
 - [ ] 2.5 Clasificación, inventario físico vs lógico, bloqueos
 
-Compuerta: una recepción real con diferencias documentada en acta.
+Compuerta: una recepción real con diferencias documentada en acta. **Cumplida en 2.3** (simulacro físico en dev del 2026-12-10: acta PRINCIPAL con recibidos, dañado con foto, faltante y sobrantes, huella y PDF, correo `delivered` y aceptación tácita; evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`, sección «Compuerta H2»).
 
 ## H3 Rutas y app del repartidor (sem 11–15) — R34, R40–R45
 
@@ -535,7 +536,7 @@ Plans:
 **Hito**: H2 Núcleo operativo
 **Goal**: Una cuenta no IMILE anuncia su carga con una relación de llegada subida por archivo en la consola; la bodega la recibe por escaneo bulto a bulto (lector o celular) con daños, sobrantes y faltantes; al cerrar se emite un acta inmutable con huella, se notifica por correo con el PDF y, sin objeción en 24 horas desde el envío, queda aceptada tácitamente
 **Depends on**: Phase 2.2
-**Requirements**: R30 (parte «por archivo»; captura rápida y etiqueta LUCG en 2.4, API y portal en 5.2), R31. R33 pasa a 5.4 (D-16)
+**Requirements**: R30 (por archivo), R31. R30 sigue Pending (captura rápida y etiqueta LUCG en 2.4, API y portal en 5.2); R31 Complete, endurecido en 2.3.1. R33 pasa a 5.4 (D-16)
 **Success Criteria** (what must be TRUE):
 
   1. Una relación .xlsx/.csv se importa con reporte por fila (202 + worker, original en Storage privado, Idempotency-Key) y rechaza cuentas con conector IMILE (D-01..D-05).
@@ -544,7 +545,7 @@ Plans:
   4. Cobertura ≥ 90 % en `app/modules/envios`, `app/modules/conectores/imile` y `app/modules/recepcion`; e2e local y dev en verde.
   5. Compuerta del hito H2: simulacro real en dev con bultos físicos, al menos un faltante, un sobrante y un daño, acta emitida, correo recibido y aceptación tácita; evidencia en `verificacion.md` y runbook de la primera recepción real en prod (D-15).
 
-**Plans**: 21 plans en 12 olas
+**Plans**: 21/21 plans complete en 12 olas (cerrada en dev el 2026-12-10; evidencia, cobertura D-01..D-16, ciclo 2 y promoción en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`). Compuerta del hito H2 cumplida en 2.3.
 
 Plans:
 
@@ -565,10 +566,22 @@ Plans:
 - [x] 02.3-16-PLAN.md — consola: Actas y detalle del acta (W8)
 - [x] 02.3-17-PLAN.md — sección Recepción en el menú y e2e del flujo completo (W9)
 - [x] 02.3-06-PLAN.md — paso humano previo: cuenta de Resend, clave y direcciones de dev en el llavero (W9)
-- [ ] 02.3-18-PLAN.md — correo real de dev, ciclo 1 con 0015 [BLOCKING schema dev] y runbook de primera recepción (W10)
-- [ ] 02.3-19-PLAN.md — compuerta H2: simulacro físico en dev (checkpoint humano único de la fase) (W11)
-- [ ] 02.3-20-PLAN.md — verificación, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
+- [x] 02.3-18-PLAN.md — correo real de dev, ciclo 1 con 0015 [BLOCKING schema dev] y runbook de primera recepción (W10)
+- [x] 02.3-19-PLAN.md — compuerta H2: simulacro físico en dev (checkpoint humano único de la fase) (W11)
+- [x] 02.3-20-PLAN.md — verificación, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
 - [x] 02.3-21-PLAN.md — consola: lector de cámara (zxing-wasm 1.3.5) con paridad con la PWA (W1)
+
+### Phase 02.3.1: Identificación de bultos en la recepción: códigos repetidos por cuenta (ME-06), lectura por referencia con bultos de código propio (ME-01) y fecha límite con la hora del servidor (ME-03) (INSERTED)
+
+**Hito**: H2 Núcleo operativo
+**Goal:** Antes de la primera recepción real en prod, que la lectura identifique sin ambigüedad el bulto: códigos de bulto que se repiten entre relaciones de la misma cuenta se resuelven contra las relaciones abiertas (ME-06); si los bultos tienen código propio, leer la referencia del envío no recibe ninguno y pide el rótulo de la caja (ME-01); la fecha límite y el contrato se calculan con la hora del servidor, y la del dispositivo se conserva como dato (ME-03, regla 7). Origen: revisión de código de 2.3 (`02.3-REVIEW.md`), decisión del desarrollador del 2026-12-10.
+**Requirements**: R31 (endurecimiento)
+**Depends on:** Phase 2.3
+**Plans:** 0 plans
+
+Plans:
+
+- [ ] TBD (run /gsd:plan-phase 02.3.1 to break down)
 
 ### Phase 2.4: Captura rápida, etiqueta LUCG e impresión
 

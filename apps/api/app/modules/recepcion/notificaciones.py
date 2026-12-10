@@ -16,6 +16,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from html import escape
 
+import sentry_sdk
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
@@ -26,6 +27,7 @@ from app.core.correo import (
     Adjunto,
     CorreoNoConfigurado,
     CorreoRechazado,
+    CorreoSinConfirmar,
     Mensaje,
     ProveedorCorreoNoDisponible,
     TransporteCorreo,
@@ -49,8 +51,8 @@ _INSERTAR = text(
     " values (:c, :a, :e, :d, :err) returning id"
 )
 _BLOQUEAR = text(
-    "select n.estado, n.destinatarios, n.intentos, n.acta_id, a.numero, a.tipo, a.contenido, a.pdf_ruta,"
-    " c.nombre as cuenta"
+    "select n.estado, n.destinatarios, n.intentos, n.acta_id, n.primer_intento_en, a.numero, a.tipo,"
+    " a.contenido, a.pdf_ruta, c.nombre as cuenta"
     " from app.notificaciones n"
     " join app.actas_recepcion a on a.id = n.acta_id"
     " join app.cuentas c on c.id = n.cuenta_id"
@@ -60,8 +62,16 @@ _ENVIADA = text(
     "update app.notificaciones set estado = 'ENVIADA', enviada_en = :ahora, proveedor_id = :p,"
     " intentos = intentos + 1, siguiente_intento_en = null, codigo_error = null where id = :id"
 )
+_ENVIADA_SIN_CONFIRMAR = text(
+    "update app.notificaciones set estado = 'ENVIADA', enviada_en = :ahora, proveedor_id = null,"
+    " intentos = intentos + 1, siguiente_intento_en = null, codigo_error = :e where id = :id"
+)
 # El trigger del acta no deja cambiar vence_en una vez fijado: solo se fija si aún es null.
 _ARRANCAR_PLAZO = text("update app.actas_recepcion set vence_en = :v where id = :a and vence_en is null")
+# Se fija una sola vez (trigger de la migración 0016): el plazo que anuncia el correo sale de aquí.
+_PRIMER_INTENTO = text(
+    "update app.notificaciones set primer_intento_en = :ahora where id = :id and primer_intento_en is null"
+)
 _EN_ESPERA = text("update app.notificaciones set codigo_error = :e where id = :id")
 _REINTENTO = text(
     "update app.notificaciones set intentos = :n, codigo_error = :e, siguiente_intento_en = :t where id = :id"
@@ -110,12 +120,25 @@ def enviar(
     ENVIADA arranca el plazo del acta en la misma transacción. Proveedor o Storage no disponibles cuentan un
     intento con espera creciente hasta MAX_INTENTOS; un rechazo la deja FALLIDA; sin PDF todavía, sin
     transporte o sin configuración sigue PENDIENTE sin contar intento.
+
+    El cuerpo es el mismo en todos los intentos (HI-02): el plazo que anuncia sale de `primer_intento_en`,
+    que se fija y se confirma antes del primer envío real. Si el proveedor responde que la clave ya se usó con
+    otro cuerpo (CorreoSinConfirmar), el correo pudo salir: queda ENVIADA con ese código y el plazo corre
+    desde ahora.
     """
     fijar_contexto(s, None)
     f = s.execute(_BLOQUEAR, {"id": notificacion_id}).mappings().first()
     estado = None if f is None else _intentar(s, notificacion_id, f, transporte, ahora)
     s.commit()
     return estado
+
+
+def _fijar_primer_intento(s: Session, nid: uuid.UUID, ahora: datetime) -> RowMapping | None:
+    """Fija `primer_intento_en`, lo confirma y vuelve a bloquear la notificación (None si ya no está)."""
+    s.execute(_PRIMER_INTENTO, {"id": nid, "ahora": ahora})
+    s.commit()
+    fijar_contexto(s, None)
+    return s.execute(_BLOQUEAR, {"id": nid}).mappings().first()
 
 
 def _intentar(
@@ -133,7 +156,13 @@ def _intentar(
         return "PENDIENTE"  # el job del acta aún no generó el PDF
     try:
         pdf = storage.descargar(get_settings().storage_bucket_actas, f["pdf_ruta"])
-        proveedor_id = transporte.enviar(_mensaje(f, pdf, ahora), clave=str(nid))
+        if f["primer_intento_en"] is None:
+            # Se confirma antes de enviar: si falla el commit de después, el reintento lleva el mismo cuerpo.
+            bloqueada = _fijar_primer_intento(s, nid, ahora)
+            if bloqueada is None or bloqueada["estado"] != "PENDIENTE":
+                return "PENDIENTE" if bloqueada is None else str(bloqueada["estado"])
+            f = bloqueada
+        proveedor_id = transporte.enviar(_mensaje(f, pdf), clave=str(nid))
     except storage.ObjetoNoEncontrado:
         return "PENDIENTE"
     except (storage.StorageNoConfigurado, CorreoNoConfigurado) as e:
@@ -143,6 +172,15 @@ def _intentar(
     except CorreoRechazado as e:
         s.execute(_FALLIDA, {"id": nid, "n": f["intentos"] + 1, "e": e.codigo})
         return "FALLIDA"
+    except CorreoSinConfirmar as e:
+        s.execute(_ENVIADA_SIN_CONFIRMAR, {"id": nid, "ahora": ahora, "e": e.codigo})
+        s.execute(_ARRANCAR_PLAZO, {"a": f["acta_id"], "v": ahora + PLAZO_ACEPTACION})
+        sentry_sdk.capture_message(
+            "recepcion: notificación del acta enviada sin confirmar (clave ya usada)",
+            level="warning",
+            tags={"notificacion_id": str(nid)},
+        )
+        return "ENVIADA"
     s.execute(_ENVIADA, {"id": nid, "ahora": ahora, "p": proveedor_id})
     s.execute(_ARRANCAR_PLAZO, {"a": f["acta_id"], "v": ahora + PLAZO_ACEPTACION})
     return "ENVIADA"
@@ -174,14 +212,15 @@ def _hora_bogota(t: datetime) -> str:
     return t.astimezone(BOGOTA).strftime("%d/%m/%Y %H:%M")
 
 
-def _mensaje(f: RowMapping, pdf: bytes, ahora: datetime) -> Mensaje:
+def _mensaje(f: RowMapping, pdf: bytes) -> Mensaje:
+    """Determinista por notificación: el plazo anunciado sale de `primer_intento_en` (HI-02)."""
     contenido = f["contenido"]
     relacion, totales = contenido["relacion"], contenido["totales"]
     numero, tipo = int(f["numero"]), str(f["tipo"]).lower()
     cuenta = _limpio(str(f["cuenta"]))
     archivo = _limpio(str(relacion["nombre_archivo"]))
     anunciada = date.fromisoformat(relacion["fecha_anunciada"]).strftime("%d/%m/%Y")
-    vence = _hora_bogota(ahora + PLAZO_ACEPTACION)
+    vence = _hora_bogota(f["primer_intento_en"] + PLAZO_ACEPTACION)
     parrafos = (
         f"Le enviamos el acta de recepción n.º {numero} ({tipo}) de {cuenta}, de la relación de llegada"
         f" «{archivo}» anunciada para el {anunciada}. El acta va adjunta en PDF.",

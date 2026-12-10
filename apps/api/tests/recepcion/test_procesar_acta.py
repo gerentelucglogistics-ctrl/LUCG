@@ -255,3 +255,34 @@ def test_cierre_rechazado_no_detiene_el_job(
     assert _fila(sesion_lucg, acta.id)["pdf_sha256"] is not None
     esperados = [{"level": "warning", "tags": {"acta_id": str(acta.id)}}] * 3 if error == "permiso" else []
     assert avisos == esperados
+
+
+def test_cierre_sin_permiso_queda_pendiente_y_reprocesar_lo_completa(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    acta: ActaOut,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ME-07: sin permiso del actor no se marca `cierre_eventos_en`; el acta sigue en la lista de
+    reconciliación y, cuando el actor vuelve a poder registrar, el reproceso registra los cierres."""
+    monkeypatch.setattr(actas.sentry_sdk, "capture_message", lambda *a, **kw: None)
+    real = actas.registrar_evento
+
+    def sin_permiso(*_: Any, **__: Any) -> None:
+        raise EventoSinPermiso(TipoEvento.RECEPCION_CERRADA)
+
+    with monkeypatch.context() as m:
+        m.setattr(actas, "registrar_evento", sin_permiso)
+        actas.procesar_acta(sesion_lucg, acta.id)
+
+    fila = _fila(sesion_lucg, acta.id)
+    assert fila["pdf_sha256"] is not None and fila["cierre_eventos_en"] is None
+    tarde = CIERRE + actas.ESPERA_REPROCESO
+    assert acta.id in actas.actas_sin_procesar(sesion_lucg, ahora=tarde)
+
+    assert actas.registrar_evento is real
+    actas.procesar_acta(sesion_lucg, acta.id)
+
+    assert [c["referencia"] for c in _cierres(sesion_lucg, acta.id)] == ["A", "B", "D"]
+    assert _fila(sesion_lucg, acta.id)["cierre_eventos_en"] is not None
+    assert acta.id not in actas.actas_sin_procesar(sesion_lucg, ahora=tarde)

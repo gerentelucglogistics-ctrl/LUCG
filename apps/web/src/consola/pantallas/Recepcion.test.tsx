@@ -113,7 +113,10 @@ beforeEach(() => {
   detener.mockClear();
   lectorCamara = undefined;
 });
-afterEach(() => act(() => onlineManager.setOnline(true)));
+afterEach(() => {
+  vi.useRealTimers();
+  act(() => onlineManager.setOnline(true));
+});
 
 describe("Recepcion", () => {
   it("Enter envía el código con una clave uuid; el campo queda vacío y con foco", async () => {
@@ -145,34 +148,58 @@ describe("Recepcion", () => {
 
   it("el resultado se anuncia en una región aria-live polite", async () => {
     responder();
-    postear([lectura("YA_RECIBIDO", { codigo_bulto: "C-9" })]);
+    postear([lectura("YA_RECIBIDO", { codigo_bulto: null, admite_sobrante: true })]);
     const campo = await abrir();
-    await userEvent.type(campo, "C-9{Enter}");
-    const texto = await screen.findByText(/Este bulto ya estaba recibido: C-9/);
+    await userEvent.type(campo, "R-9{Enter}");
+    const texto = await screen.findByText(/Este bulto ya estaba recibido: R-9/);
     expect(texto.closest('[aria-live="polite"]')).not.toBeNull();
-    // YA_RECIBIDO ofrece el sobrante sin abrir el diálogo: la cámara puede repetir la lectura.
+    // Si la API lo admite, YA_RECIBIDO ofrece el sobrante sin abrir el diálogo: la cámara puede repetir la lectura.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Registrar sobrante" }));
-    expect(within(screen.getByRole("dialog")).getByLabelText("Código leído")).toHaveValue("C-9");
+    expect(within(screen.getByRole("dialog")).getByLabelText("Código leído")).toHaveValue("R-9");
+  });
+
+  it("sin admite_sobrante no se ofrece ni se abre el sobrante (ME-05)", async () => {
+    responder();
+    postear([
+      lectura("YA_RECIBIDO", { codigo_bulto: "C-9" }),
+      lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null }),
+    ]);
+    const campo = await abrir();
+    await userEvent.type(campo, "C-9{Enter}");
+    await screen.findByText(/Este bulto ya estaba recibido: C-9/);
+    expect(screen.queryByRole("button", { name: "Registrar sobrante" })).not.toBeInTheDocument();
+    await userEvent.type(campo, "R-EN-IMPORTACION{Enter}");
+    await screen.findByText(/R-EN-IMPORTACION/);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar sobrante" })).not.toBeInTheDocument();
   });
 
   it("si la primera llamada falla por red, «Reintentar» usa la misma clave", async () => {
     responder();
     postear([new TypeError("Failed to fetch"), lectura("RECIBIDO", { codigo_bulto: "C-2" })]);
     const campo = await abrir();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-09T15:00:00Z"));
     await userEvent.type(campo, "C-2{Enter}");
-    await userEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+    const reintentar = await screen.findByRole("button", { name: "Reintentar" });
+    vi.setSystemTime(new Date("2026-12-09T15:01:30Z"));
+    await userEvent.click(reintentar);
+    vi.useRealTimers();
     await waitFor(() => expect(llamadas(LECTURAS)).toHaveLength(2));
     const [primera, segunda] = llamadas(LECTURAS);
     expect(segunda.params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
     expect(segunda.body.codigo).toBe("C-2");
+    // HI-01: la hora del dispositivo se fija al leer y viaja igual en el reintento (mismo cuerpo, misma clave).
+    expect(primera.body.hora_dispositivo).toBe("2026-12-09T15:00:00.000Z");
+    expect(segunda.body.hora_dispositivo).toBe(primera.body.hora_dispositivo);
     expect(await screen.findByText(/Recibido: C-2/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
   });
 
   it("NO_ENCONTRADO abre «Registrar sobrante» con el código y guardar lo registra", async () => {
     responder();
-    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null })], {
+    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null, admite_sobrante: true })], {
       "/api/v1/relaciones/{relacion_id}/sobrantes": { id: "s1", avance: { ...CERO, sobrantes: 1 } },
     });
     const campo = await abrir();
@@ -185,6 +212,45 @@ describe("Recepcion", () => {
     const [sobrante] = llamadas("/api/v1/relaciones/{relacion_id}/sobrantes");
     expect(sobrante.body).toEqual({ codigo: "XYZ-77", observacion: "Caja sin rótulo de la cuenta", foto_id: null });
     expect(sobrante.params.header["Idempotency-Key"]).toMatch(UUID);
+    expect(screen.getByTestId("cifra-sobrantes")).toHaveTextContent("1");
+  });
+
+  it("guardado el sobrante, la confirmación reemplaza el aviso y su botón, y el campo recupera el foco", async () => {
+    responder();
+    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null, admite_sobrante: true })], {
+      "/api/v1/relaciones/{relacion_id}/sobrantes": {
+        id: "s1",
+        codigo_leido: "XYZ-77",
+        ya_registrado: false,
+        avance: { ...CERO, sobrantes: 1 },
+      },
+    });
+    const campo = await abrir();
+    await userEvent.type(campo, "XYZ-77{Enter}");
+    const dialogo = await screen.findByRole("dialog", { name: "Registrar sobrante" });
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Registrar sobrante" }));
+    expect(await screen.findByText("Sobrante registrado: XYZ-77.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText(/no está en ninguna relación abierta/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar sobrante" })).not.toBeInTheDocument();
+    await waitFor(() => expect(campo).toHaveFocus());
+  });
+
+  it("si la API dice que el sobrante ya estaba registrado, la confirmación lo dice", async () => {
+    responder();
+    postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null, admite_sobrante: true })], {
+      "/api/v1/relaciones/{relacion_id}/sobrantes": {
+        id: "s1",
+        codigo_leido: "XYZ-77",
+        ya_registrado: true,
+        avance: { ...CERO, sobrantes: 1 },
+      },
+    });
+    const campo = await abrir();
+    await userEvent.type(campo, "XYZ-77{Enter}");
+    const dialogo = await screen.findByRole("dialog", { name: "Registrar sobrante" });
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Registrar sobrante" }));
+    expect(await screen.findByText(/Sobrante ya registrado: XYZ-77/)).toBeInTheDocument();
     expect(screen.getByTestId("cifra-sobrantes")).toHaveTextContent("1");
   });
 
@@ -240,6 +306,55 @@ describe("Recepcion", () => {
     expect(dano.body.codigo).toBe("R2#1");
     expect(dano.params.header["Idempotency-Key"]).toMatch(UUID);
     expect(dano.params.header["Idempotency-Key"]).not.toBe(primera.params.header["Idempotency-Key"]);
+  });
+
+  it("si el daño falla por red, el segundo intento lleva la misma clave y la misma hora (HI-01)", async () => {
+    responder({ lecturas: [LECTURA_RECIENTE] });
+    postear([new TypeError("Failed to fetch"), lectura("DANO_REGISTRADO", { codigo_bulto: "R1" })], {
+      "/api/v1/relaciones/{relacion_id}/fotos": { foto_id: "d".repeat(64) },
+    });
+    await abrir();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-09T15:00:00Z"));
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar dañado R1" }));
+    await elegir("Causa", "Bulto dañado");
+    await elegir("Origen", "LUCG");
+    fireEvent.change(screen.getByLabelText("Foto del daño"), { target: { files: [new File(["x"], "g.jpg")] } });
+    const registrarDano = within(screen.getByRole("dialog")).getByRole("button", { name: "Registrar daño" });
+    await userEvent.click(registrarDano);
+    await screen.findByText(/No pudimos registrar el daño/);
+    vi.setSystemTime(new Date("2026-12-09T15:02:00Z"));
+    await userEvent.click(registrarDano);
+    vi.useRealTimers();
+    await waitFor(() => expect(llamadas(LECTURAS)).toHaveLength(2));
+    const [primera, segunda] = llamadas(LECTURAS);
+    expect(segunda.params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
+    expect(primera.body.hora_dispositivo).toBe("2026-12-09T15:00:00.000Z");
+    expect(segunda.body.hora_dispositivo).toBe(primera.body.hora_dispositivo);
+  });
+
+  it("«Marcar dañado» en una lectura recibida de «Últimas lecturas» reenvía su codigo_bulto con el daño", async () => {
+    const danada = { ...LECTURA_RECIENTE, evento_id: "ev3", bulto_id: "b3", codigo_bulto: "R3", estado_bulto: "CON_DIFERENCIA_RECEPCION" };
+    responder({ lecturas: [LECTURA_RECIENTE, danada] });
+    postear([lectura("DANO_REGISTRADO", { codigo_bulto: "R1", avance: { ...CERO, recibidos: 2, danados: 1 } })], {
+      "/api/v1/relaciones/{relacion_id}/fotos": { foto_id: "c".repeat(64) },
+    });
+    await abrir();
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar dañado R1" }));
+    // Un bulto que ya tiene diferencia no ofrece otro daño.
+    expect(screen.queryByRole("button", { name: "Marcar dañado R3" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Marcar dañado" })).toHaveTextContent("Bulto R1");
+    await elegir("Causa", "Bulto dañado");
+    await elegir("Origen", "LUCG");
+    fireEvent.change(screen.getByLabelText("Foto del daño"), { target: { files: [new File(["x"], "g.jpg")] } });
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Registrar daño" }));
+    await waitFor(() => expect(llamadas(LECTURAS)).toHaveLength(1));
+    const [dano] = llamadas(LECTURAS);
+    expect(dano.body.codigo).toBe("R1");
+    expect(dano.body.danado).toMatchObject({ causa: "DANO", origen: "LUCG", foto_id: "c".repeat(64) });
+    expect(dano.params.header["Idempotency-Key"]).toMatch(UUID);
+    expect(await screen.findByText(/Daño registrado: R1/)).toBeInTheDocument();
+    expect(screen.getByTestId("cifra-danados")).toHaveTextContent("1");
   });
 
   it("sin conexión el campo se bloquea con «La recepción necesita conexión»", async () => {

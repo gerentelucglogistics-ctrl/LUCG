@@ -2,13 +2,15 @@
 # Correo real de dev (plan 02.3-18, D-13, ADR-025): dominio de envío en Resend, sus registros en Vercel DNS y las
 # variables de correo del worker de Railway dev.
 #
-# Uso: ./scripts/correo-dev.sh <dominio|variables|estado>
+# Uso: ./scripts/correo-dev.sh <dominio|variables|estado|correo <id>>
 #   dominio    crea o reutiliza en Resend el dominio notificaciones.lucglogistics.com, agrega en Vercel DNS los registros
 #              que falten (SPF, DKIM, MX de retorno; nunca toca el apex ni www), pide la verificación y espera
 #              hasta 10 min el estado verified.
 #   variables  fija en el worker de dev CORREO_PROVEEDOR, RESEND_API_KEY, CORREO_REMITENTE y CORREO_RESPONDER_A
 #              (por stdin, nunca como argumento) con scripts/railway-dev.sh. Railway redespliega el worker.
 #   estado     estado del dominio y de sus registros, y NOMBRES de las variables de correo presentes en el worker.
+#   correo <id> estado (último evento) y fecha de un correo enviado, por su id de Resend (`proveedor_id` de la
+#              notificación). Nunca muestra destinatarios, asunto ni cuerpo (plan 02.3-19).
 #
 # Llavero (solo dev): resend-lucg-dev (clave de Resend), lucg-dev-correo-respuesta (buzón de respuesta),
 # vercel-lucg (token del agente en Vercel). Nunca imprime claves ni direcciones. Se niega (exit 3) si algún argumento
@@ -22,8 +24,9 @@ for a in "$@"; do
   fi
 done
 
-if [ "$#" -ne 1 ]; then
-  echo "uso: $0 <dominio|variables|estado>" >&2
+USO="uso: $0 <dominio|variables|estado|correo <id>>"
+if [ "$#" -lt 1 ] || { [ "$1" = correo ] && [ "$#" -ne 2 ]; } || { [ "$1" != correo ] && [ "$#" -ne 1 ]; }; then
+  echo "$USO" >&2
   exit 1
 fi
 
@@ -184,10 +187,21 @@ cmd_estado() {
   done
 }
 
+# correo <id>: solo id, último evento y fecha; jq descarta destinatarios, asunto y cuerpo antes de imprimir.
+cmd_correo() {
+  local id="$1"
+  if [[ ! "$id" =~ ^[A-Za-z0-9-]{1,64}$ ]]; then
+    echo "correo-dev: id de correo inválido" >&2
+    exit 1
+  fi
+  resend GET "/emails/${id}" | jq -r '"correo \(.id): \(.last_event // "desconocido") (creado \(.created_at))"'
+}
+
 requerir_llavero resend-lucg-dev
 case "$1" in
   dominio) requerir_llavero vercel-lucg; cmd_dominio ;;
   variables) requerir_llavero lucg-dev-correo-respuesta; cmd_variables ;;
   estado) cmd_estado ;;
-  *) echo "uso: $0 <dominio|variables|estado>" >&2; exit 1 ;;
+  correo) cmd_correo "$2" ;;
+  *) echo "$USO" >&2; exit 1 ;;
 esac
