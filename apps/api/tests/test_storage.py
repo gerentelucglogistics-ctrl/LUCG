@@ -147,6 +147,28 @@ def test_fallos_de_red_o_servidor_son_no_disponible(
     assert e.value.__cause__ is None
 
 
+@pytest.mark.parametrize(
+    ("status", "cuerpo"),
+    [
+        (400, {"statusCode": "413", "error": "Payload too large"}),
+        (400, {"error": "invalid_mime_type"}),
+        (413, {"error": "Payload too large"}),
+        (415, {}),
+        (422, {}),
+    ],
+)
+def test_subir_rechazado_por_tamano_o_tipo_es_definitivo(
+    monkeypatch: pytest.MonkeyPatch, status: int, cuerpo: dict[str, Any]
+) -> None:
+    """ME-04: un objeto que Storage rechaza (tamaño, tipo) no se arregla reintentando."""
+    _con_transporte(monkeypatch, lambda _r: httpx.Response(status, json=cuerpo))
+    with pytest.raises(storage.StorageRechazado) as e:
+        storage.subir("actas", "c/a.pdf", b"%PDF", "application/pdf")
+    assert (e.value.codigo, e.value.status) == ("STORAGE_RECHAZADO", 502)
+    assert CLAVE not in e.value.detalle
+    assert e.value.__cause__ is None
+
+
 @pytest.mark.parametrize("operacion", ["subir", "descargar", "firmar_lectura"])
 def test_sin_clave_no_configurado(monkeypatch: pytest.MonkeyPatch, operacion: str) -> None:
     monkeypatch.setenv("SUPABASE_SERVICE_KEY", "")

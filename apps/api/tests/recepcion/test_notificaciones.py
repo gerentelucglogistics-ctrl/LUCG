@@ -21,6 +21,7 @@ from app.core import storage
 from app.core.correo import (
     CorreoNoConfigurado,
     CorreoRechazado,
+    CorreoSinConfirmar,
     Mensaje,
     ProveedorCorreoNoDisponible,
     TransporteMemoria,
@@ -253,6 +254,76 @@ def test_enviar_queda_enviada_y_arranca_el_plazo(
         assert "Esperados: 3" in cuerpo and "Faltantes: 1" in cuerpo and "Dañados: 1" in cuerpo
         # Vence el 11/12/2026 a las 10:00 de Bogotá (15:00 UTC + 24 h).
         assert "11/12/2026 10:00" in cuerpo
+
+
+class TransporteQueFallaPrimero:
+    """Falla el primer intento con el error dado y acepta los siguientes; guarda cada mensaje intentado."""
+
+    def __init__(self, error: type[Exception]) -> None:
+        self.error = error
+        self.intentados: list[tuple[str, Mensaje]] = []
+
+    def enviar(self, m: Mensaje, *, clave: str) -> str:
+        self.intentados.append((clave, m))
+        if len(self.intentados) == 1:
+            raise self.error()
+        return f"prov-{clave}"
+
+
+def test_el_reintento_lleva_el_mismo_correo_con_el_plazo_del_primer_intento(
+    sesion_lucg: Session, storage_falso: StorageFalso
+) -> None:
+    """HI-02: misma Idempotency-Key, mismo cuerpo; el plazo aplicado nunca es anterior al anunciado."""
+    acta, nid = _lista(sesion_lucg, storage_falso)
+    transporte = TransporteQueFallaPrimero(ProveedorCorreoNoDisponible)
+    assert notificaciones.enviar(sesion_lucg, nid, transporte=transporte, ahora=AHORA) == "PENDIENTE"
+    assert _notificacion(sesion_lucg, nid)["primer_intento_en"] == AHORA
+    despues = AHORA + timedelta(minutes=1)
+    assert notificaciones.enviar(sesion_lucg, nid, transporte=transporte, ahora=despues) == "ENVIADA"
+    (clave1, m1), (clave2, m2) = transporte.intentados
+    assert clave1 == clave2 == str(nid)
+    assert m2 == m1
+    assert "11/12/2026 10:00" in m2.texto  # AHORA + 24 h en Bogotá, no 10:01
+    n = _notificacion(sesion_lucg, nid)
+    assert (n["primer_intento_en"], n["enviada_en"]) == (AHORA, despues)
+    assert _vence_en(sesion_lucg, acta) == despues + notificaciones.PLAZO_ACEPTACION
+
+
+def test_sin_pdf_o_sin_transporte_no_fija_el_primer_intento(
+    sesion_lucg: Session, storage_falso: StorageFalso, correo_memoria: TransporteMemoria
+) -> None:
+    _, nid = _lista(sesion_lucg, storage_falso)
+    notificaciones.enviar(sesion_lucg, nid, transporte=None, ahora=AHORA)
+    assert _notificacion(sesion_lucg, nid)["primer_intento_en"] is None
+    despues = AHORA + timedelta(hours=3)
+    assert notificaciones.enviar(sesion_lucg, nid, transporte=correo_memoria, ahora=despues) == "ENVIADA"
+    ((_, m),) = correo_memoria.enviados
+    assert "11/12/2026 13:00" in m.texto  # el plazo sale del primer intento real, no de la espera
+    assert _notificacion(sesion_lucg, nid)["primer_intento_en"] == despues
+
+
+def test_primer_intento_se_fija_una_sola_vez(sesion_lucg: Session, storage_falso: StorageFalso) -> None:
+    _, nid = _lista(sesion_lucg, storage_falso)
+    poner = text("update app.notificaciones set primer_intento_en = :t where id = :i")
+    sesion_lucg.execute(poner, {"t": AHORA, "i": nid})
+    with pytest.raises(Exception, match="primer_intento_en ya fijado"), sesion_lucg.begin_nested():
+        sesion_lucg.execute(poner, {"t": AHORA + timedelta(minutes=1), "i": nid})
+
+
+def test_clave_ya_usada_con_otro_cuerpo_queda_enviada_sin_confirmar(
+    sesion_lucg: Session, storage_falso: StorageFalso
+) -> None:
+    """HI-02: el 409 invalid_idempotent_request no es un rechazo: el correo pudo salir. Queda ENVIADA con
+    el código que lo señala y el plazo corre desde ahora (nunca antes de lo que el correo anunció)."""
+    acta, nid = _lista(sesion_lucg, storage_falso)
+    sin_confirmar = TransporteQueFalla(CorreoSinConfirmar)
+    assert notificaciones.enviar(sesion_lucg, nid, transporte=sin_confirmar, ahora=AHORA) == "ENVIADA"
+    n = _notificacion(sesion_lucg, nid)
+    assert (n["estado"], n["codigo_error"], n["proveedor_id"]) == ("ENVIADA", "CORREO_SIN_CONFIRMAR", None)
+    assert (n["enviada_en"], n["intentos"], n["siguiente_intento_en"]) == (AHORA, 1, None)
+    assert _vence_en(sesion_lucg, acta) == AHORA + notificaciones.PLAZO_ACEPTACION
+    assert notificaciones.enviar(sesion_lucg, nid, transporte=sin_confirmar, ahora=AHORA) == "ENVIADA"
+    assert sin_confirmar.llamadas == 1
 
 
 def test_enviar_dos_veces_no_reenvia(

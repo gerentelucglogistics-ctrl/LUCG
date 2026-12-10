@@ -27,8 +27,11 @@ type Avance = EstadoRecepcion["avance"];
 type LecturaReciente = EstadoRecepcion["lecturas"][number];
 type LecturaOut = Awaited<ReturnType<ReturnType<typeof useRegistrarLectura>["mutateAsync"]>>;
 type SobranteCreado = Awaited<ReturnType<ReturnType<typeof useRegistrarSobrante>["mutateAsync"]>>;
-/** Una lectura con su `Idempotency-Key`: la clave se crea antes del POST y se conserva al reintentar (regla 4). */
-type Lectura = { codigo: string; clave: string };
+/**
+ * Una lectura con su `Idempotency-Key` y la hora del dispositivo: ambas se fijan al leer y se conservan al reintentar
+ * (regla 4, HI-01).
+ */
+type Lectura = { codigo: string; clave: string; hora: string };
 type Resultado = { codigo: string; r: LecturaOut };
 /** Lo último que pasó: una lectura o un sobrante guardado (este reemplaza el aviso que lo ofrecía, sin botón). */
 type Ultimo = { tipo: "lectura"; resultado: Resultado } | { tipo: "sobrante"; sobrante: SobranteCreado };
@@ -135,7 +138,9 @@ export default function Recepcion() {
     setUltimo({ tipo: "lectura", resultado });
     ponerAvance(resultado.r.avance);
     senal(resultado.r.resultado);
-    if (resultado.r.resultado === "NO_ENCONTRADO") setDialogo({ tipo: "sobrante", codigo: resultado.codigo });
+    if (resultado.r.resultado === "NO_ENCONTRADO" && resultado.r.admite_sobrante) {
+      setDialogo({ tipo: "sobrante", codigo: resultado.codigo });
+    }
   }
 
   async function enviar(lectura: Lectura) {
@@ -151,7 +156,7 @@ export default function Recepcion() {
   function leer(codigo: string) {
     const limpio = codigo.trim();
     if (!limpio || !enLinea) return;
-    void enviar({ codigo: limpio, clave: crypto.randomUUID() });
+    void enviar({ codigo: limpio, clave: crypto.randomUUID(), hora: new Date().toISOString() });
   }
 
   // La cámara llama con el último `leer`; con un diálogo abierto se ignoran sus lecturas.
@@ -435,7 +440,8 @@ function PanelResultado({
   alDano: (codigoBulto: string) => void;
 }) {
   const { r } = resultado;
-  const sobrante = r.resultado === "NO_ENCONTRADO" || r.resultado === "YA_RECIBIDO";
+  // La API dice si lo leído admite sobrante (D-08, regla 5): un bulto anunciado, aunque ya recibido, no.
+  const sobrante = r.admite_sobrante;
   // El daño se reenvía con el código del bulto que la API recibió, nunca con el texto leído: leer de nuevo la referencia
   // recibiría el siguiente bulto pendiente (D-05).
   const codigoBulto = r.resultado === "RECIBIDO" ? r.codigo_bulto : null;
@@ -640,6 +646,8 @@ function DialogoDano({
 }) {
   const enLinea = useEnLinea();
   const [clave] = useState(() => crypto.randomUUID());
+  // La hora del primer intento acompaña a la clave en los reintentos (HI-01).
+  const hora = useRef<string | null>(null);
   const subirFoto = useSubirFoto(relacionId);
   const registrar = useRegistrarLectura(relacionId);
   const [causa, setCausa] = useState("");
@@ -653,10 +661,11 @@ function DialogoDano({
   async function guardar() {
     setOcupado(true);
     setError(null);
+    hora.current ??= new Date().toISOString();
     try {
       const foto_id = await subirFotoComprimida(subirFoto, foto);
       const danado = { causa, origen, foto_id, observacion: observacion.trim() || null };
-      alGuardado(await registrar.mutateAsync({ codigo, danado, clave }));
+      alGuardado(await registrar.mutateAsync({ codigo, danado, clave, hora: hora.current }));
     } catch (e) {
       setError(textoError(e, "No pudimos registrar el daño. Revisa la conexión e inténtalo de nuevo."));
     } finally {

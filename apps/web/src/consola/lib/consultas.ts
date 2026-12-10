@@ -911,13 +911,16 @@ function useInvalidarRecepcion(id: string) {
 type ConClave = { clave: string };
 const cabecera = (clave: string) => ({ "Idempotency-Key": clave });
 
-/** Una lectura de bulto; `hora_dispositivo` es la hora del navegador al leer (regla 7). */
+/**
+ * Una lectura de bulto; `hora` es la hora del navegador al leer (regla 7). La pantalla la fija junto con la clave y la
+ * conserva al reintentar: el mismo cuerpo con la misma clave (regla 4, HI-01).
+ */
 export function useRegistrarLectura(id: string) {
   return useEscritura(
-    ({ codigo, danado, clave }: { codigo: string; danado?: Dano } & ConClave) =>
+    ({ codigo, danado, clave, hora }: { codigo: string; danado?: Dano; hora: string } & ConClave) =>
       api.POST("/api/v1/relaciones/{relacion_id}/lecturas", {
         params: { path: { relacion_id: id }, header: cabecera(clave) },
-        body: { codigo, danado: danado ?? null, hora_dispositivo: new Date().toISOString() },
+        body: { codigo, danado: danado ?? null, hora_dispositivo: hora },
       }),
     useInvalidarRecepcion(id),
   );

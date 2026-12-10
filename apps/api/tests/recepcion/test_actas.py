@@ -16,6 +16,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
+from app.core.db import fijar_contexto
+from app.modules.envios.esquemas import EventoNuevo
+from app.modules.envios.estados import ActorTipo, TipoEvento
+from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion import actas, lecturas
 from app.modules.recepcion.contenido import huella
 from app.modules.recepcion.errores import (
@@ -355,6 +359,78 @@ def test_dano_de_un_bulto_ya_en_acta_va_en_la_siguiente(
 
     tipos = [(r["tipo"], r["codigo_bulto"]) for r in _renglones(s, segunda.id) if r["tipo"] != "FALTANTE"]
     assert tipos == [("DANADO", "A-1")]
+
+
+def _deshacer(
+    s: Session, coordinador: uuid.UUID, relacion: RelacionOut, cuenta: uuid.UUID, codigo: str
+) -> None:
+    bulto = s.execute(
+        text("select id from app.bultos where cuenta_id = :c and codigo = :v"), {"c": cuenta, "v": codigo}
+    ).scalar_one()
+    lecturas.anular_lectura(
+        s, principal=principal(coordinador), relacion_id=relacion.id, bulto_id=bulto, motivo="Lectura errada"
+    )
+
+
+@pytest.mark.parametrize("dano_al_releer", [False, True])
+def test_dano_deshecho_no_sale_en_el_acta(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    relacion: RelacionOut,
+    cuenta: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    dano_al_releer: bool,
+) -> None:
+    """HI-03: daño, deshacer la lectura y releer el bulto: solo cuenta el daño que sigue vigente."""
+    s = sesion_lucg
+    dano = DanoIn(causa="DANO", origen="EXTERNO", foto_id=poner_foto(storage_falso, cuenta))
+    _leer(s, usuario_bodega, relacion, "A-1", dano)
+    _deshacer(s, usuario_coordinador, relacion, cuenta, "A-1")
+    _leer(s, usuario_bodega, relacion, "A-1", dano if dano_al_releer else None)
+
+    acta = _cerrar(s, usuario_bodega, relacion)
+
+    tipos = [(r["tipo"], r["codigo_bulto"]) for r in _renglones(s, acta.id) if r["tipo"] != "FALTANTE"]
+    esperado = "DANADO" if dano_al_releer else "RECIBIDO"
+    assert tipos == [(esperado, "A-1")]
+    assert acta.totales.danados == int(dano_al_releer)
+
+
+def test_dano_corregido_a_recibido_no_sale_en_el_acta(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    relacion: RelacionOut,
+    cuenta: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+) -> None:
+    """HI-03: una CORRECCION de CON_DIFERENCIA_RECEPCION a RECIBIDO_BODEGA anula el daño para el acta."""
+    s = sesion_lucg
+    dano = DanoIn(causa="DANO", origen="EXTERNO", foto_id=poner_foto(storage_falso, cuenta))
+    _leer(s, usuario_bodega, relacion, "A-1", dano)
+    bulto = s.execute(
+        text("select id, envio_id from app.bultos where cuenta_id = :c and codigo = 'A-1'"), {"c": cuenta}
+    ).one()
+    fijar_contexto(s, principal(usuario_coordinador))
+    registrar_evento(
+        s,
+        EventoNuevo(
+            id=uuid.uuid4(),
+            envio_id=bulto.envio_id,
+            bulto_id=bulto.id,
+            tipo=TipoEvento.CORRECCION,
+            actor_tipo=ActorTipo.USUARIO,
+            actor_id=usuario_coordinador,
+            payload={"motivo": "No estaba dañado", "estado_destino": "RECIBIDO_BODEGA"},
+        ),
+    )
+
+    acta = _cerrar(s, usuario_bodega, relacion)
+
+    tipos = [(r["tipo"], r["codigo_bulto"]) for r in _renglones(s, acta.id) if r["tipo"] != "FALTANTE"]
+    assert tipos == [("RECIBIDO", "A-1")]
+    assert acta.totales.danados == 0
 
 
 def test_solo_un_sobrante_nuevo_basta_para_otra_acta(

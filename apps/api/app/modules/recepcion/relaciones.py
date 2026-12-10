@@ -312,19 +312,28 @@ def crear_relacion(
     return RelacionCreada(relacion=relacion, encolar=relacion.estado == "IMPORTANDO")
 
 
-def marcar_fallida(s: Session, relacion_id: uuid.UUID, codigo: str) -> None:
-    """Deja FALLIDA una relación que aún se importa, con el código del error; hace commit.
+_CON_BULTOS = text("select exists (select 1 from app.relacion_bultos where relacion_id = :id)")
 
-    Un id inexistente o una relación ya importada es no-op (un job huérfano no falla en bucle).
+
+def marcar_fallida(s: Session, relacion_id: uuid.UUID, codigo: str) -> None:
+    """Cierra con el código del error la importación de una relación que aún se importa; hace commit.
+
+    Sin envíos creados queda FALLIDA (subir el archivo de nuevo crea otra). Con envíos ya creados (commit por
+    fila) queda ABIERTA con `codigo_error` y los contadores de lo procesado (ME-02): esos envíos se pueden
+    recibir y salen en el acta; una FALLIDA los dejaría huérfanos. Un id inexistente o una relación ya
+    importada es no-op (un job huérfano no falla en bucle).
     """
     fijar_contexto(s, None)
-    s.execute(
-        text(
-            "update app.relaciones set estado = 'FALLIDA', codigo_error = :e"
-            " where id = :id and estado = 'IMPORTANDO'"
-        ),
-        {"id": relacion_id, "e": codigo},
-    )
+    if s.execute(_CON_BULTOS, {"id": relacion_id}).scalar_one():
+        s.execute(_ABRIR, {"id": relacion_id, "e": codigo})
+    else:
+        s.execute(
+            text(
+                "update app.relaciones set estado = 'FALLIDA', codigo_error = :e"
+                " where id = :id and estado = 'IMPORTANDO'"
+            ),
+            {"id": relacion_id, "e": codigo},
+        )
     s.commit()
 
 
@@ -517,23 +526,24 @@ def _inesperado(s: Session, ctx: _Contexto, fila: int, referencia: str, e: Excep
     )
 
 
+#: Contadores = agregado de relacion_filas; la relación queda ABIERTA (con `codigo_error` si el job falló).
+_ABRIR = text(
+    "update app.relaciones r set"
+    " envios_creados = a.creadas, filas_repetidas = a.repetidas, filas_error = a.errores,"
+    " estado = 'ABIERTA', codigo_error = :e"
+    " from (select"
+    "  count(*) filter (where resultado = 'creada') as creadas,"
+    "  count(*) filter (where resultado = 'repetida') as repetidas,"
+    "  count(*) filter (where resultado = 'error') as errores"
+    "  from app.relacion_filas where relacion_id = :id) a"
+    " where r.id = :id and r.estado = 'IMPORTANDO'"
+)
+
+
 def _cerrar(s: Session, relacion_id: uuid.UUID) -> RelacionOut:
     """Contadores = agregado de relacion_filas; la relación queda ABIERTA para recibir; hace commit."""
     fijar_contexto(s, None)
-    s.execute(
-        text(
-            "update app.relaciones r set"
-            " envios_creados = a.creadas, filas_repetidas = a.repetidas, filas_error = a.errores,"
-            " estado = 'ABIERTA'"
-            " from (select"
-            "  count(*) filter (where resultado = 'creada') as creadas,"
-            "  count(*) filter (where resultado = 'repetida') as repetidas,"
-            "  count(*) filter (where resultado = 'error') as errores"
-            "  from app.relacion_filas where relacion_id = :id) a"
-            " where r.id = :id and r.estado = 'IMPORTANDO'"
-        ),
-        {"id": relacion_id},
-    )
+    s.execute(_ABRIR, {"id": relacion_id, "e": None})
     relacion = _out(_leer(s, relacion_id))
     s.commit()
     return relacion

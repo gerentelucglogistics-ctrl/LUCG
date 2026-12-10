@@ -46,6 +46,7 @@ from app.modules.recepcion import relaciones
 from app.modules.recepcion.errores import (
     BultoFueraDeRelacion,
     CausaInvalida,
+    CodigoEsperado,
     FotoDemasiadoGrande,
     FotoInvalida,
     FotoNoEncontrada,
@@ -197,6 +198,40 @@ def _validar_dano(s: Session, cuenta_id: uuid.UUID, danado: DanoIn) -> None:
     exigir_foto(cuenta_id, danado.foto_id)
 
 
+# --- ¿lo leído es esperado? (D-08) ---------------------------------------------------------------
+
+# Un bulto es esperado si una relación de la cuenta que se importa o recibe lo tiene (identificado por su
+# código, aunque ya esté recibido) o, leído por referencia o guía, si su envío aún tiene bultos por recibir en
+# ella; o si sigue por recibir en una relación CERRADA (llega tarde: acta complementaria).
+_ESPERADO = text(
+    "select exists (select 1 from app.relacion_bultos rb join app.relaciones r on r.id = rb.relacion_id"
+    " join app.bultos b on b.id = rb.bulto_id"
+    " where rb.envio_id = any(:envios) and (cast(:codigo as text) is null or b.codigo = :codigo)"
+    " and ((r.estado in ('IMPORTANDO', 'ABIERTA', 'EN_RECEPCION')"
+    "       and (cast(:codigo as text) is not null or b.estado::text = any(:por_recibir)))"
+    "   or (r.estado = 'CERRADA' and b.estado::text = any(:por_recibir))))"
+)
+
+
+def codigo_esperado(s: Session, cuenta_id: uuid.UUID, codigo: str) -> bool:
+    """True si `codigo` es de un bulto que una relación de la cuenta espera: no admite sobrante (D-08, ME-05).
+
+    La N+1 lectura de una referencia con N bultos ya recibidos no es esperada: es una caja de más.
+    """
+    limpio = codigo.strip()
+    if not limpio or len(limpio) > LONGITUD_MAXIMA:
+        return False
+    resolucion = resolver_referencia(s, limpio, cuenta_id)
+    if resolucion.resultado == "NO_ENCONTRADO":
+        return False
+    parametros = {
+        "envios": [c.envio_id for c in resolucion.candidatos],
+        "codigo": limpio if resolucion.nivel == "bulto" else None,
+        "por_recibir": list(POR_RECIBIR),
+    }
+    return bool(s.execute(_ESPERADO, parametros).scalar_one())
+
+
 # --- recibir -------------------------------------------------------------------------------------
 
 
@@ -233,7 +268,9 @@ def recibir(
     """Recibe el bulto que corresponde a lo leído (o explica por qué no) en la transacción de `s`.
 
     Con `clave`, reenviar la misma lectura devuelve la misma respuesta sin otro evento; la misma clave con
-    otra lectura es 422 IDEMPOTENCY_KEY_REUTILIZADA.
+    otra lectura es 422 IDEMPOTENCY_KEY_REUTILIZADA. `hora_dispositivo` no entra en la comparación (como
+    `ahora` en los sobrantes): un reintento puede traer otra hora del navegador y sigue siendo la misma
+    lectura; vale la hora de la primera.
     """
     fijar_contexto(s, principal)
     actor = uuid.UUID(principal.user_id)
@@ -241,7 +278,6 @@ def recibir(
         "relacion_id": str(relacion_id),
         "codigo": codigo,
         "danado": None if danado is None else danado.model_dump(mode="json"),
-        "hora_dispositivo": hora_dispositivo.isoformat(),
     }
 
     def ejecutar() -> dict[str, Any]:
@@ -265,7 +301,9 @@ def _recibir(
         _validar_dano(s, cuenta_id, danado)
 
     def salida(resultado: ResultadoLectura, **datos: Any) -> LecturaOut:
-        return LecturaOut(resultado=resultado, avance=avance(s, relacion_id), **datos)
+        # La API decide si se ofrece el sobrante (regla 5, ME-05), no la consola.
+        admite = resultado in ("NO_ENCONTRADO", "YA_RECIBIDO") and not codigo_esperado(s, cuenta_id, codigo)
+        return LecturaOut(resultado=resultado, avance=avance(s, relacion_id), admite_sobrante=admite, **datos)
 
     if len(codigo) > LONGITUD_MAXIMA:  # ningún código ni referencia guardado es tan largo
         return salida("NO_ENCONTRADO")
@@ -397,6 +435,8 @@ def registrar_sobrante(
 
     def ejecutar() -> dict[str, Any]:
         rel = _relacion(s, relacion_id)
+        if codigo_esperado(s, uuid.UUID(str(rel["cuenta_id"])), codigo):
+            raise CodigoEsperado()  # D-08, ME-05: un bulto anunciado se recibe, no es sobrante
         if foto_id is not None:
             exigir_foto(uuid.UUID(str(rel["cuenta_id"])), foto_id)
         if _bloquear_relaciones(s, {relacion_id}).get(relacion_id) not in _RECIBEN:
