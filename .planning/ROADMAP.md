@@ -577,11 +577,17 @@ Plans:
 **Goal:** Antes de la primera recepción real en prod, que la lectura identifique sin ambigüedad el bulto: códigos de bulto que se repiten entre relaciones de la misma cuenta se resuelven contra las relaciones abiertas (ME-06); si los bultos tienen código propio, leer la referencia del envío no recibe ninguno y pide el rótulo de la caja (ME-01); la fecha límite y el contrato se calculan con la hora del servidor, y la del dispositivo se conserva como dato (ME-03, regla 7). Origen: revisión de código de 2.3 (`02.3-REVIEW.md`), decisión del desarrollador del 2026-12-10.
 **Requirements**: R31 (endurecimiento)
 **Depends on:** Phase 2.3
-**Plans:** 0 plans
+**Plans:** 7 plans en 6 olas (ejecutor en opus para 01, 04 y 05: fase crítica; de la ola 2 en adelante los planes con pruebas de base van en serie)
 
 Plans:
 
-- [ ] TBD (run /gsd:plan-phase 02.3.1 to break down)
+- [ ] 02.3.1-01-PLAN.md — migración 0018: códigos de bulto únicos por envío [BLOCKING schema local] y servicio de envíos (D-01) (W1)
+- [ ] 02.3.1-02-PLAN.md — ADR-026, enmienda de ADR-024, nota de recepción y runbook de la primera recepción (D-04) (W1)
+- [ ] 02.3.1-03-PLAN.md — plantilla: CODIGO_EN_OTRA_FILA y códigos repetidos entre relaciones (D-01, D-02) (W2)
+- [ ] 02.3.1-04-PLAN.md — fecha límite y contrato con la hora del servidor en RECEPCION_ESCANEO (D-06) (W3)
+- [ ] 02.3.1-05-PLAN.md — recepción: identificación por relación con la sesión primero y LEER_CODIGO_BULTO (D-03, D-05) (W4)
+- [ ] 02.3.1-06-PLAN.md — consola: cliente regenerado, LEER_CODIGO_BULTO, AMBIGUO con relación, motivos y e2e (D-02, D-03, D-05) (W5)
+- [ ] 02.3.1-07-PLAN.md — suite desde cero, ciclo 1 con 0018 [BLOCKING schema dev], verificación, ciclo 2 y promoción (W6)
 
 ### Phase 2.4: Captura rápida, etiqueta LUCG e impresión
 
