@@ -73,8 +73,24 @@ def _no_existe(r: httpx.Response) -> bool:
 
 
 #: Respuestas de una subida que rechazan el objeto (tamaño, tipo o validación): no cambian al reintentar.
-#: 401/403 (clave o permisos) y 5xx siguen siendo `StorageNoDisponible`.
-_RECHAZOS = frozenset({400, 413, 415, 422})
+#: Un 400 solo si su cuerpo lo dice (Storage responde 400 con `statusCode` 413/415 o `invalid_mime_type`);
+#: un 400 ilegible, 401/403 (clave o permisos) y 5xx siguen siendo `StorageNoDisponible`.
+_RECHAZOS = frozenset({413, 415, 422})
+_RECHAZOS_400 = frozenset({"413", "415", "422", "invalid_mime_type", "Payload too large"})
+
+
+def _rechazado(r: httpx.Response) -> bool:
+    if r.status_code in _RECHAZOS:
+        return True
+    if r.status_code != 400:
+        return False
+    try:
+        cuerpo = r.json()
+    except ValueError:
+        return False
+    return isinstance(cuerpo, dict) and bool(
+        {str(cuerpo.get("statusCode")), str(cuerpo.get("error"))} & _RECHAZOS_400
+    )
 
 
 def subir(bucket: str, ruta: str, datos: bytes, mime: str) -> None:
@@ -93,7 +109,7 @@ def subir(bucket: str, ruta: str, datos: bytes, mime: str) -> None:
         )
     except httpx.HTTPError:
         raise StorageNoDisponible() from None
-    if r.status_code in _RECHAZOS:
+    if _rechazado(r):
         raise StorageRechazado()
     try:
         r.raise_for_status()
