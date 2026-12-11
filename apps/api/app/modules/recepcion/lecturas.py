@@ -6,7 +6,8 @@ BODEGA en la bodega principal activa, `hora_dispositivo` conservada). Todo event
 relaciones.
 
 Orden de una lectura (RESEARCH 2.3.1, Patrón 2; Pitfalls 3 y 4 de 2.3), en la transacción de la sesión:
-1. La relación de la sesión debe estar lista para recibir (no IMPORTANDO ni FALLIDA).
+1. La relación de la sesión debe estar lista para recibir (`recibe`: no IMPORTANDO ni FALLIDA, ni una de
+   captura CERRADA, ADR-027 §4).
 2. `_identificar` con la cuenta de la relación (D-03, ADR-026, ADR-027): una etiqueta LUCG (`<guía>-NN`)
    señala primero su bulto único; si no lo es, una sola consulta de candidatos (código de
    bulto, referencia externa o guía LUCG, cada uno con su relación). La relación de la sesión primero, en
@@ -80,8 +81,9 @@ from app.modules.recepcion.relaciones import avance
 ORIGENES = frozenset({"DESTINATARIO", "REMITENTE", "EXTERNO", "LUCG", "OTRO"})
 #: Estados de bulto que todavía no llegaron a LUCG (los mismos del avance).
 POR_RECIBIR = ("GUIA_CREADA", "PENDIENTE_RECOGIDA", "EN_TRANSITO_A_LUCG")
-#: Estados de una relación que admiten recepción (una CERRADA vuelve a EN_RECEPCION, ADR-024).
-_RECIBEN = frozenset({"ABIERTA", "EN_RECEPCION", "CERRADA"})
+#: Estados de una relación que admiten recepción (una CERRADA por archivo vuelve a EN_RECEPCION, ADR-024;
+#: una de captura CERRADA no recibe: la regla completa es `recibe`).
+RECIBEN = frozenset({"ABIERTA", "EN_RECEPCION", "CERRADA"})
 #: Estados de una relación que anuncian sus bultos aunque ya estén recibidos (no admiten sobrante, D-08).
 _ANUNCIAN = frozenset({"IMPORTANDO", "ABIERTA", "EN_RECEPCION"})
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -136,32 +138,42 @@ def _idempotente(
     return respuesta
 
 
-def _relacion(s: Session, relacion_id: uuid.UUID) -> RowMapping:
+def recibe(estado: str, origen: str) -> bool:
+    """Si una relación en `estado` admite recepción (lecturas, sobrantes, anulaciones). Única definición.
+
+    Una relación por archivo CERRADA sigue recibiendo y vuelve a EN_RECEPCION (ADR-024); una de captura
+    CERRADA no (ADR-027 §4): reabrirla chocaría con otra captura abierta de la cuenta.
+    """
+    return estado in RECIBEN and not (origen == "CAPTURA" and estado == "CERRADA")
+
+
+def relacion_de_sesion(s: Session, relacion_id: uuid.UUID) -> RowMapping:
     """La relación (404 si no existe o no es visible) lista para recibir (409 RELACION_NO_ABIERTA si no)."""
     fila = (
         s.execute(
-            text("select id, cuenta_id, estado from app.relaciones where id = :id"), {"id": relacion_id}
+            text("select id, cuenta_id, estado, origen from app.relaciones where id = :id"),
+            {"id": relacion_id},
         )
         .mappings()
         .one_or_none()
     )
     if fila is None:
         raise RelacionNoEncontrada()
-    if fila["estado"] not in _RECIBEN:
+    if not recibe(fila["estado"], fila["origen"]):
         raise RelacionNoAbierta()
     return fila
 
 
-def _bloquear_relaciones(s: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
-    """FOR UPDATE de las relaciones, en orden de id (sin interbloqueos entre sesiones); id → estado."""
+def bloquear_relaciones(s: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, bool]:
+    """FOR UPDATE de las relaciones, en orden de id (sin interbloqueos entre sesiones); id → si recibe."""
     filas = s.execute(
-        text("select id, estado from app.relaciones where id = any(:ids) order by id for update"),
+        text("select id, estado, origen from app.relaciones where id = any(:ids) order by id for update"),
         {"ids": sorted(ids)},
     ).all()
-    return {uuid.UUID(str(f.id)): f.estado for f in filas}
+    return {uuid.UUID(str(f.id)): recibe(f.estado, f.origen) for f in filas}
 
 
-def _abrir_recepcion(s: Session, relacion_id: uuid.UUID) -> None:
+def abrir_recepcion(s: Session, relacion_id: uuid.UUID) -> None:
     """La relación que recibe pasa a EN_RECEPCION (desde ABIERTA o, si llegó tarde, desde CERRADA)."""
     s.execute(
         text(
@@ -172,7 +184,7 @@ def _abrir_recepcion(s: Session, relacion_id: uuid.UUID) -> None:
     )
 
 
-def _bodega_principal(s: Session) -> uuid.UUID | None:
+def bodega_principal(s: Session) -> uuid.UUID | None:
     """Bodega principal activa (custodia BODEGA APARTADO); sin ella `registrar_evento` rechaza la custodia."""
     bodega = s.execute(text("select id from app.bodegas where principal and activo")).scalar_one_or_none()
     return None if bodega is None else uuid.UUID(str(bodega))
@@ -289,7 +301,7 @@ def _por_etiqueta(
     filas = s.execute(_ETIQUETA, {"c": cuenta_id, "g": guia, "p": posicion}).mappings().all()
     for elegible in (
         lambda f: f["relacion_id"] == relacion_id,
-        lambda f: f["estado_relacion"] in _RECIBEN,
+        lambda f: f["estado_relacion"] in RECIBEN,
         lambda f: True,
     ):
         fila = next((f for f in filas if elegible(f)), None)
@@ -357,7 +369,7 @@ def _identificar(
     """
     etiqueta = _por_etiqueta(s, cuenta_id, codigo, relacion_id)
     if etiqueta is not None:
-        if etiqueta["relacion_id"] == relacion_id or etiqueta["estado_relacion"] in _RECIBEN:
+        if etiqueta["relacion_id"] == relacion_id or etiqueta["estado_relacion"] in RECIBEN:
             return _identificacion(etiqueta, bulto=True)
         return Terminal("NO_ENCONTRADO")
 
@@ -365,7 +377,7 @@ def _identificar(
     alcance = [f for f in filas if f["relacion_id"] == relacion_id]
     en_sesion = bool(alcance)
     if not en_sesion:
-        alcance = [f for f in filas if f["estado_relacion"] in _RECIBEN]
+        alcance = [f for f in filas if f["estado_relacion"] in RECIBEN]
     if not alcance:
         return Terminal("NO_ENCONTRADO")
 
@@ -506,7 +518,7 @@ def _recibir(
     danado: DanoIn | None,
     hora: datetime,
 ) -> LecturaOut:
-    rel = _relacion(s, relacion_id)
+    rel = relacion_de_sesion(s, relacion_id)
     cuenta_id = uuid.UUID(str(rel["cuenta_id"]))
     if danado is not None:
         _validar_dano(s, cuenta_id, danado)
@@ -531,10 +543,10 @@ def _recibir(
         return salida("LEER_CODIGO_BULTO", **datos)
 
     # Candados: relaciones (por id) y después el envío; el bulto se elige con el envío bloqueado (Pitfall 4).
-    estados = _bloquear_relaciones(s, {relacion_id, destino})
-    if estados.get(relacion_id) not in _RECIBEN:
+    reciben = bloquear_relaciones(s, {relacion_id, destino})
+    if not reciben.get(relacion_id):
         raise RelacionNoAbierta()
-    if estados.get(destino) not in _RECIBEN:  # la otra relación aún se importa o falló
+    if not reciben.get(destino):  # la otra relación aún se importa, falló o es una captura cerrada
         return salida("NO_ENCONTRADO")
     s.execute(text("select id from app.envios where id = :e for update"), {"e": envio_id})
 
@@ -562,7 +574,7 @@ def _recibir(
         "actor_tipo": ActorTipo.USUARIO,
         "actor_id": actor,
         "hora_dispositivo": hora,
-        "ubicacion_id": _bodega_principal(s),
+        "ubicacion_id": bodega_principal(s),
     }
     por_recibir = bulto["estado"] in POR_RECIBIR
     if not por_recibir and danado is None:
@@ -592,7 +604,7 @@ def _recibir(
                 **base,
             ),
         )
-    _abrir_recepcion(s, destino)
+    abrir_recepcion(s, destino)
     if not por_recibir:
         return salida("DANO_REGISTRADO", **datos)
     return salida("RECIBIDO" if destino == relacion_id else "RECIBIDO_OTRA_RELACION", **datos)
@@ -639,12 +651,12 @@ def registrar_sobrante(
     }
 
     def ejecutar() -> dict[str, Any]:
-        rel = _relacion(s, relacion_id)
+        rel = relacion_de_sesion(s, relacion_id)
         if codigo_esperado(s, uuid.UUID(str(rel["cuenta_id"])), codigo, relacion_id):
             raise CodigoEsperado()  # D-08, ME-05: un bulto anunciado se recibe, no es sobrante
         if foto_id is not None:
             exigir_foto(uuid.UUID(str(rel["cuenta_id"])), foto_id)
-        if _bloquear_relaciones(s, {relacion_id}).get(relacion_id) not in _RECIBEN:
+        if not bloquear_relaciones(s, {relacion_id}).get(relacion_id):
             raise RelacionNoAbierta()
         # Con el candado de la relación tomado: el mismo código ya registrado y aún fuera de acta es la misma
         # caja (otro toque del operador con otra clave); se devuelve ese sobrante, sin otra novedad.
@@ -673,7 +685,7 @@ def registrar_sobrante(
             .mappings()
             .one()
         )
-        _abrir_recepcion(s, relacion_id)
+        abrir_recepcion(s, relacion_id)
         sobrante = SobranteCreadoOut(**dict(fila), avance=avance(s, relacion_id))
         return sobrante.model_dump(mode="json")
 
@@ -690,7 +702,7 @@ def subir_foto(s: Session, *, relacion_id: uuid.UUID, datos: bytes) -> str:
     Idempotente por construcción: la ruta sale del contenido y la subida usa `x-upsert`, así que reenviar los
     mismos bytes escribe el mismo objeto y devuelve el mismo id (T-2.3-46).
     """
-    rel = _relacion(s, relacion_id)
+    rel = relacion_de_sesion(s, relacion_id)
     if len(datos) > MAX_BYTES_FOTO:
         raise FotoDemasiadoGrande()
     if not datos.startswith(_FIRMA_JPEG):
@@ -758,8 +770,8 @@ def anular_lectura(
     cuerpo = {"relacion_id": str(relacion_id), "bulto_id": str(bulto_id), "motivo": motivo}
 
     def ejecutar() -> dict[str, Any]:
-        _relacion(s, relacion_id)
-        if _bloquear_relaciones(s, {relacion_id}).get(relacion_id) not in _RECIBEN:
+        relacion_de_sesion(s, relacion_id)
+        if not bloquear_relaciones(s, {relacion_id}).get(relacion_id):
             raise RelacionNoAbierta()
         bulto = s.execute(_BULTO_DE_LA_RELACION, {"r": relacion_id, "b": bulto_id}).mappings().one_or_none()
         if bulto is None:
@@ -810,9 +822,12 @@ _ULTIMAS = text(
     " where rb.relacion_id = :r and e.tipo = 'RECEPCION_ESCANEO'"
     " order by e.hora_servidor desc, e.id desc limit :lim"
 )
+# Cada sobrante con el envío capturado desde él, si lo hay (D-02 de 2.4).
 _SOBRANTES = text(
-    f"select {_COLUMNAS_SOBRANTE} from app.recepcion_novedades"  # noqa: S608 (constante)
-    " where relacion_id = :r and tipo = 'SOBRANTE' order by registrado_en desc, id"
+    "select n.id, n.codigo_leido, n.observacion, n.foto_sha256 as foto_id, n.registrado_por,"
+    " n.registrado_en, n.acta_id, n.envio_id, e.guia_lucg"
+    " from app.recepcion_novedades n left join app.envios e on e.id = n.envio_id"
+    " where n.relacion_id = :r and n.tipo = 'SOBRANTE' order by n.registrado_en desc, n.id"
 )
 
 

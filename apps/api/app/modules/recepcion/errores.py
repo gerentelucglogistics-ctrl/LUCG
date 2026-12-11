@@ -25,7 +25,8 @@ class RelacionNoEncontrada(ErrorDominio):
 
 
 class RelacionNoAbierta(ErrorDominio):
-    """La relación aún se importa o falló (IMPORTANDO, FALLIDA): no admite recepción ni actas. 409."""
+    """La relación aún se importa o falló (IMPORTANDO, FALLIDA), o es una relación de captura CERRADA
+    (ADR-027 §4): no admite recepción ni actas. 409."""
 
     def __init__(self) -> None:
         super().__init__("RELACION_NO_ABIERTA", "La relación de llegada no está lista para recibir")
@@ -182,6 +183,49 @@ class NotificacionYaEnviada(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("NOTIFICACION_YA_ENVIADA", "La notificación ya se envió")
+
+
+class SobranteNoEncontrado(ErrorDominio):
+    """El sobrante no existe en la relación de la sesión (o no es visible en el contexto actual). 404."""
+
+    def __init__(self) -> None:
+        super().__init__("SOBRANTE_NO_ENCONTRADO", "No se encontró el sobrante en esta relación", status=404)
+
+
+class SobranteYaCapturado(ErrorDominio):
+    """El sobrante ya tiene un envío creado (D-02): no se crea otro. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("SOBRANTE_YA_CAPTURADO", "Ese sobrante ya tiene un envío creado")
+
+
+class SobranteEnActa(ErrorDominio):
+    """El sobrante ya quedó en un acta (D-02): su envío se crea con «Nuevo envío». 409."""
+
+    def __init__(self) -> None:
+        super().__init__("SOBRANTE_EN_ACTA", "El sobrante ya está en un acta: crea el envío con Nuevo envío")
+
+
+class DatoCapturaInvalido(ErrorDominio):
+    """Un dato de la captura no cumple las reglas de la plantilla (D-04). 422.
+
+    El código es el motivo de `ErrorFila` (p. ej. TELEFONO_INVALIDO); el mensaje es fijo y nunca lleva el
+    valor recibido.
+    """
+
+    def __init__(self, motivo: str) -> None:
+        super().__init__(motivo, "Revisa los datos del envío", status=422)
+
+
+class CapturaConPendientes(ErrorDominio):
+    """La relación de captura tiene envíos por recibir: no se da por cerrada (ADR-027 §4). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "CAPTURA_CON_PENDIENTES",
+            "La relación de captura tiene envíos por recibir: recíbelos leyendo su etiqueta antes de darla"
+            " por cerrada",
+        )
 
 
 class PdfActaNoListo(ErrorDominio):
