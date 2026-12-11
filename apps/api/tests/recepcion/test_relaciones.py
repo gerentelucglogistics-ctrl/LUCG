@@ -475,7 +475,8 @@ def test_usuario_sin_permiso_de_crear_deja_filas_en_error(
 ) -> None:
     creada = _crear(sesion_lucg, usuario_coordinador, cuenta_directo, fixture_bytes("valida.xlsx"))
     sesion_lucg.execute(
-        text("update app.usuarios set roles = array['bodega'] where id = :u"), {"u": usuario_coordinador}
+        # repartidor no tiene `envios.crear` (bodega sí, desde 2.4 por ADR-027).
+        text("update app.usuarios set roles = array['repartidor'] where id = :u"), {"u": usuario_coordinador}
     )
     rel = relaciones.procesar_relacion(sesion_lucg, creada.relacion.id)
     assert rel.filas_error == 3
