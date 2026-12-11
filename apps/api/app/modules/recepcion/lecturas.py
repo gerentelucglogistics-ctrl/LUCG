@@ -45,7 +45,7 @@ from app.core.db import fijar_contexto
 from app.core.idempotency import ejecutar_idempotente
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
-from app.modules.envios.resolver import LONGITUD_MAXIMA
+from app.modules.envios.resolver import LONGITUD_MAXIMA, MAX_CANDIDATOS
 from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion import relaciones
 from app.modules.recepcion.errores import (
@@ -231,8 +231,6 @@ _CANDIDATOS = text(
     " join app.envios e on e.id = rb.envio_id"
     " order by r.fecha_anunciada, e.guia_lucg, rb.posicion"
 )
-#: Tope de candidatos de un AMBIGUO (el mismo del resolvedor de la consola).
-MAX_CANDIDATOS = 50
 
 
 @dataclass(frozen=True)
@@ -262,7 +260,10 @@ def _candidatos(s: Session, cuenta_id: uuid.UUID, codigo: str) -> list[RowMappin
 
 
 def _ambiguo(filas: list[RowMapping]) -> Terminal:
-    """AMBIGUO con un candidato por fila (ya vienen en orden de fecha anunciada y guía), sin escribir."""
+    """AMBIGUO con un candidato por fila (ya vienen en orden de fecha anunciada y guía), sin escribir.
+
+    Como mucho `MAX_CANDIDATOS`, el mismo tope del resolvedor de la consola.
+    """
     candidatos = [
         CandidatoLecturaOut(
             envio_id=f["envio_id"],
