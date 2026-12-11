@@ -61,7 +61,8 @@ def _coordinador(s: Session) -> None:
 def _eventos(s: Session, envio_id: uuid.UUID, tipo: str | None = None) -> int:
     n: int = s.execute(
         text(
-            "select count(*) from app.eventos where envio_id = :e and (cast(:t as text) is null or tipo = :t)"
+            "select count(*) from app.eventos"
+            " where envio_id = :e and (cast(:t as text) is null or tipo::text = :t)"
         ),
         {"e": envio_id, "t": tipo},
     ).scalar_one()
