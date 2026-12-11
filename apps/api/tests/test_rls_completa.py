@@ -56,6 +56,7 @@ EXCEPCIONES_SIN_CUENTA: dict[str, str] = {
     "repartidores": "personal de LUCG, no pertenece a ninguna cuenta aliada (ADR-012): solo interno",
     "tarifas_repartidor": "lo que LUCG paga a sus repartidores, sin cuenta (ADR-012): solo interno",
     "periodos_liquidacion": "el cierre de mes es global de LUCG y no de una cuenta (ADR-016): solo interno",
+    "conteos_inventario": "el conteo es de una bodega y cruza cuentas (ADR-028): solo interno",
 }
 
 #: Tablas cuya política `lectura` abre el SELECT a cualquier contexto de LUCG o de cuenta sin `org_id()`.
@@ -94,6 +95,7 @@ SOLO_INTERNAS: dict[str, str] = {
     "equivalencias_repartidor": "mapa DA a repartidor de LUCG (ADR-012): la cuenta no lo ve",
     "hallazgos_calidad": "controles de calidad de IMILE: reporte interno (fase 1.3); el portal no lo expone",
     "calculos_calidad": "huellas del recálculo de calidad (fase 1.3): solo interno",
+    "conteo_lecturas": "inventario de bodega: interno hasta el portal de 5.2 (ADR-028)",
 }
 
 #: Vistas y vistas materializadas permitidas en `app` (ninguna: una vista saltaría la RLS de sus tablas).

@@ -44,6 +44,8 @@ from tests.envios.conftest import (
     datos_envio,
     de_usuario,
     nuevo_evento,
+    payload_bodega,
+    zona_de_catalogo,
 )
 from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto, poner_estado_cuenta
 
@@ -255,6 +257,13 @@ _CAMPOS: dict[TipoEvento, dict[str, Any]] = {
     _T.CORRECCION: {"payload": {"motivo": MOTIVO}},
 }
 
+
+def _campos(s: Session, tipo: TipoEvento) -> dict[str, Any]:
+    """`_CAMPOS` del tipo más el payload de bodega (CLASIFICADO, BLOQUEADO, DESBLOQUEADO; ADR-028)."""
+    bodega = payload_bodega(tipo, zona_de_catalogo(s))
+    return _CAMPOS.get(tipo, {}) | ({"payload": bodega} if bodega else {})
+
+
 #: (tipo, rol) con el permiso del tipo cuyo resultado no es «registra». D-11: el superadministrador tiene
 #: envios.custodia_repartidor pero no ficha de repartidor; un evento cuya fila deja custodia REPARTIDOR
 #: (el actor) no lo admite. La troncal GUIA_CREADA·TRANSFERENCIA sí (tests/envios/test_custodia.py).
@@ -303,7 +312,7 @@ def _preparar(s: Session, actores: Actores, cuenta: uuid.UUID, camino: tuple[Tip
         envio_nuevo=_nuevo(cuenta, monto_recaudo=Decimal("1000")),
     )
     for tipo in camino:
-        registrar_evento(s, de_usuario(actores, tipo, envio_id=r.envio_id, **_CAMPOS.get(tipo, {})))
+        registrar_evento(s, de_usuario(actores, tipo, envio_id=r.envio_id, **_campos(s, tipo)))
     return r.envio_id
 
 
@@ -322,7 +331,7 @@ def test_permiso_por_tipo_y_rol(sesion_lucg: Session, actores: Actores, tipo: Ti
     camino = ORIGEN[tipo]
     envio_id = None if camino is None else _preparar(s, actores, cuenta, camino)
     actor = crear_actor(s, rol, cuenta_id=cuenta)
-    ev = nuevo_evento(tipo, _U, actor_id=actor, envio_id=envio_id, **_CAMPOS.get(tipo, {}))
+    ev = nuevo_evento(tipo, _U, actor_id=actor, envio_id=envio_id, **_campos(s, tipo))
     nuevo = _nuevo(cuenta) if camino is None else None
     antes = _foto(s, cuenta)
     error = _esperado(tipo, rol)
@@ -376,27 +385,37 @@ def test_evento_de_usuario_sin_actor_no_registra(sesion_lucg: Session, actores: 
     assert _foto(sesion_lucg, cuenta) == antes
 
 
-def test_sesion_con_otro_usuario_no_registra_a_nombre_ajeno(sesion_lucg: Session, actores: Actores) -> None:
+def test_sesion_con_otro_usuario_no_registra_a_nombre_ajeno(
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
+) -> None:
     """T-2.2-26: con usuario en la sesión, el actor debe ser ese usuario."""
     cuenta, envio_id = _recibido(sesion_lucg, actores)
     antes = _foto(sesion_lucg, cuenta)
     bodega = actores["bodega"]
+    payload = payload_bodega(_T.CLASIFICADO, zona_activa)
     fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"], actores["coordinador"])
     try:
         with pytest.raises(EventoSinPermiso):
-            registrar_evento(sesion_lucg, de_usuario(actores, _T.CLASIFICADO, envio_id=envio_id))
+            registrar_evento(
+                sesion_lucg, de_usuario(actores, _T.CLASIFICADO, envio_id=envio_id, payload=payload)
+            )
         assert _foto(sesion_lucg, cuenta) == antes
         fijar_contexto(sesion_lucg, "lucg", None, ["bodega"], bodega)
-        r = registrar_evento(sesion_lucg, de_usuario(actores, _T.CLASIFICADO, envio_id=envio_id))
+        ev = de_usuario(actores, _T.CLASIFICADO, envio_id=envio_id, payload=payload)
+        r = registrar_evento(sesion_lucg, ev)
         assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
     finally:
         fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
 
 
-def test_reenvio_a_nombre_de_actor_sin_permiso_es_403(sesion_lucg: Session, actores: Actores) -> None:
+def test_reenvio_a_nombre_de_actor_sin_permiso_es_403(
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
+) -> None:
     """T-2.2-33: el permiso va antes de la idempotencia; no hay «duplicado» para quien no puede."""
     _, envio_id = _recibido(sesion_lucg, actores)
-    ev = de_usuario(actores, _T.CLASIFICADO, envio_id=envio_id)
+    ev = de_usuario(
+        actores, _T.CLASIFICADO, envio_id=envio_id, payload=payload_bodega(_T.CLASIFICADO, zona_activa)
+    )
     registrar_evento(sesion_lucg, ev)
     otro = ev.model_copy(update={"actor_id": actores["repartidor"]})
     with pytest.raises(EventoSinPermiso):

@@ -295,6 +295,76 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"conteo_lecturas": {
+                  Row: {
+                    "bulto_id": string | null,"codigo_leido": string,"conteo_id": string,"cuenta_id": string | null,"envio_id": string | null,"hora_dispositivo": string | null,"id": string,"leido_en": string,"leido_por": string,"resultado": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bulto_id"?: string | null,"codigo_leido": string,"conteo_id": string,"cuenta_id"?: string | null,"envio_id"?: string | null,"hora_dispositivo"?: string | null,"id"?: string,"leido_en"?: string,"leido_por": string,"resultado": string
+                  }
+                  Update: {
+                    "bulto_id"?: string | null,"codigo_leido"?: string,"conteo_id"?: string,"cuenta_id"?: string | null,"envio_id"?: string | null,"hora_dispositivo"?: string | null,"id"?: string,"leido_en"?: string,"leido_por"?: string,"resultado"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "conteo_lecturas_bulto_id_fkey"
+      columns: ["bulto_id"]
+isOneToOne: false
+      referencedRelation: "bultos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conteo_lecturas_conteo_id_fkey"
+      columns: ["conteo_id"]
+isOneToOne: false
+      referencedRelation: "conteos_inventario"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conteo_lecturas_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conteo_lecturas_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"conteos_inventario": {
+                  Row: {
+                    "abierto_en": string,"abierto_por": string,"anulado_en": string | null,"anulado_por": string | null,"bodega_id": string,"cerrado_en": string | null,"cerrado_por": string | null,"contenido": Json | null,"creado_en": string,"estado": string,"filtro_cuenta_id": string | null,"filtro_zona_id": string | null,"huella": string | null,"id": string,"motivo_anulacion": string | null,"numero": number,"pdf_ruta": string | null,"pdf_sha256": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "abierto_en"?: string,"abierto_por": string,"anulado_en"?: string | null,"anulado_por"?: string | null,"bodega_id": string,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"contenido"?: Json | null,"creado_en"?: string,"estado"?: string,"filtro_cuenta_id"?: string | null,"filtro_zona_id"?: string | null,"huella"?: string | null,"id"?: string,"motivo_anulacion"?: string | null,"numero"?: never,"pdf_ruta"?: string | null,"pdf_sha256"?: string | null
+                  }
+                  Update: {
+                    "abierto_en"?: string,"abierto_por"?: string,"anulado_en"?: string | null,"anulado_por"?: string | null,"bodega_id"?: string,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"contenido"?: Json | null,"creado_en"?: string,"estado"?: string,"filtro_cuenta_id"?: string | null,"filtro_zona_id"?: string | null,"huella"?: string | null,"id"?: string,"motivo_anulacion"?: string | null,"numero"?: never,"pdf_ruta"?: string | null,"pdf_sha256"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "conteos_inventario_bodega_id_fkey"
+      columns: ["bodega_id"]
+isOneToOne: false
+      referencedRelation: "bodegas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conteos_inventario_filtro_cuenta_id_fkey"
+      columns: ["filtro_cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conteos_inventario_filtro_zona_id_fkey"
+      columns: ["filtro_zona_id"]
+isOneToOne: false
+      referencedRelation: "zonas"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"contratos": {
                   Row: {
                     "actualizado_en": string,"creado_en": string,"cuenta_id": string,"formato_reporte": NonNullable<Json>,"id": string,"modalidad_legal": string,"operador_responsable": Json | null,"reglas": NonNullable<Json>,"vigente_desde": string,"vigente_hasta": string | null

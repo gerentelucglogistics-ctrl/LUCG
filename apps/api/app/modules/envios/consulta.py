@@ -26,12 +26,15 @@ from app.modules.envios.plazos import BOGOTA
 # D-15 de 2.2 (ADR-023): una custodia BODEGA con id nulo (eventos del conector anteriores a 0014) se presenta
 # como la bodega principal de `app.bodegas` (por `principal`, nunca por id fijo). Solo al leer: la proyección
 # y los eventos guardados no se tocan (regla 2, regla 3).
+# La zona del envío (ADR-028 §1) va con su código y nombre; null si aún no se clasificó.
 _DETALLE = text(
     "select e.id, e.guia_lucg, e.cuenta_id, e.estado_operativo, e.custodia_tipo,"
     " case when e.custodia_tipo = 'BODEGA'"
     "  then coalesce(e.custodia_id, (select p.id from app.bodegas p where p.principal))"
     "  else e.custodia_id end as custodia_id,"
     " e.estado_recaudo, e.estado_facturacion, e.marcas, e.fecha_limite, e.municipio_codigo, e.creado_en,"
+    " case when z.id is null then null"
+    "  else json_build_object('id', z.id, 'codigo', z.codigo, 'nombre', z.nombre) end as zona,"
     " coalesce((select json_agg(json_build_object("
     "   'id', b.id, 'codigo', b.codigo, 'estado', b.estado, 'custodia_tipo', b.custodia_tipo,"
     "   'custodia_id', case when b.custodia_tipo = 'BODEGA'"
@@ -46,7 +49,7 @@ _DETALLE = text(
     "   'ubicacion_id', v.ubicacion_id, 'dispositivo_id', v.dispositivo_id, 'payload', v.payload,"
     "   'corrige_evento_id', v.corrige_evento_id) order by v.hora_servidor, v.id)"
     "  from app.eventos v where v.envio_id = e.id), '[]'::json) as eventos"
-    " from app.envios e where e.id = :id"
+    " from app.envios e left join app.zonas z on z.id = e.zona_id where e.id = :id"
 )
 
 # Vista para usuarios de cuenta (aliados, clientes): sin identificadores internos de LUCG (quién operó,

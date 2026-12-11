@@ -276,6 +276,14 @@ class EventoOut(BaseModel):
     corrige_evento_id: uuid.UUID | None
 
 
+class ZonaRef(BaseModel):
+    """Zona del envío (ADR-028 §1): la fija CLASIFICADO, DESBLOQUEADO o una CORRECCION."""
+
+    id: uuid.UUID
+    codigo: str
+    nombre: str
+
+
 class EnvioOut(ConEstadoPresentado):
     """Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03)."""
 
@@ -289,6 +297,7 @@ class EnvioOut(ConEstadoPresentado):
     marcas: list[str]
     fecha_limite: HoraUTC | None
     municipio_codigo: str | None
+    zona: ZonaRef | None = None
     creado_en: HoraUTC
     bultos: list[BultoEnvioOut]
     referencias: list[ReferenciaOut]

@@ -181,6 +181,23 @@ Resultados que conviene confirmar:
 
 Nota de CORRECCION. Una CORRECCION sin `estado_destino` no cambia estado ni custodia (por ejemplo, el reverso de un
 cargo): queda solo como auditoría. Con `estado_destino` se aplica como la fila `* · CORRECCION`, que no cambia.
+Desde la fase 2.5 (ADR-028, D-06) el payload admite además `zona_id` (zona activa): una CORRECCION con `zona_id` y sin
+`estado_destino` ni `custodia` solo cambia la zona del envío, sin tocar estado, custodia, facturación ni marcas. Es la
+única forma de cambiar la zona de un envío que ya la tiene.
+
+Nota de bodega (fase 2.5, ADR-028). Clasificación, bloqueos e inventario usan las filas CLASIFICADO, BLOQUEADO y
+DESBLOQUEADO de siempre; no hay estados ni filas nuevas en la matriz.
+
+- Payloads obligatorios, validados por `registrar_evento` y tolerados ausentes al derivar (re-derivar eventos viejos da
+  lo mismo): CLASIFICADO lleva `zona_id` de una zona activa y, si el bulto está CON_DIFERENCIA_RECEPCION,
+  `confirma_diferencia = true`; BLOQUEADO lleva `motivo` activo de `motivos_bloqueo` y `observacion` si el motivo es
+  OTRO; DESBLOQUEADO lleva `observacion` y `zona_id` si el envío no tiene zona.
+- La zona es del envío (`envios.zona_id`), se deriva de CLASIFICADO, DESBLOQUEADO y CORRECCION y la protege el trigger
+  de la proyección. Invariante: todo bulto en DISPONIBLE_ASIGNACION pertenece a un envío con zona (se valida en todo
+  evento salvo CORRECCION). Un CLASIFICADO o DESBLOQUEADO con una zona distinta de la del envío se rechaza.
+- Retener un envío registra un BLOQUEADO por cada bulto que la matriz admite, y desbloquear un DESBLOQUEADO por bulto.
+  El motivo NO_UBICADO («No ubicado en conteo») bloquea solo un bulto, desde un conteo cerrado que no lo encontró.
+- El conteo de inventario es un documento: no registra eventos ni mueve estados o custodia.
 
 Nota de recepción (fase 2.3). La recepción por relación de llegada, escaneo y acta es para las cuentas sin conector
 IMILE; IMILE sigue recibiéndose con su archivo de llegada (IMILE_LLEGADA). No hay estados ni filas nuevas en la matriz.

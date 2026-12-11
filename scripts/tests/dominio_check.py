@@ -7,7 +7,8 @@ Solo biblioteca estándar, Python 3.9+, sin git (CI no trae la historia). Compru
 (2) la matriz de transiciones usa solo estados, eventos, actores y custodias válidos; los terminales salen solo por
     CORRECCION; hay sección CONECTOR con IMILE_LLEGADA e IMILE_ENTREGA; SINIESTRO sale de cualquier no terminal; cada no
     terminal tiene salida explícita y cada estado tiene entrada; los 32 eventos aparecen en la matriz o en la tabla de eventos;
-(3) los códigos de catalogos.md son los de la migración 0005_catalogos, con categoría y origen válidos en las causas,
+(3) los códigos de catalogos.md son los de la migración 0005_catalogos más los que agregan las migraciones posteriores
+    (por ejemplo NO_UBICADO en 0020), con categoría y origen válidos en las causas,
     toda causa de la migración con categoría, y los alias Apagado y de la CRC en la migración y en el documento;
 (4) docs/dominio/ no tiene montos, celulares ni correos, y no hay PDF bajo docs/;
 (5) toda marca «por confirmar» nombra un área válida y riesgos-abiertos.md tiene la cabecera y estados válidos;
@@ -244,13 +245,28 @@ def bloques_seed(seed):
     return res
 
 
-def comprobar_catalogos(mig, texto):
+def bloques_catalogo(sql):
+    """Bloques `values` de cada `insert into app.<catálogo>` de una migración posterior a 0005 (todos, no el último).
+
+    La lista de columnas no admite paréntesis: un `insert ... select` de otra tabla no se traga el insert siguiente.
+    """
+    res = {}
+    for m in re.finditer(r"insert into app\.(\w+)\s*\([^()]*\)\s*values(.*?);", sql, re.DOTALL):
+        if m.group(1) in CATALOGOS:
+            res[m.group(1)] = res.get(m.group(1), "") + "\n" + m.group(2)
+    return res
+
+
+def comprobar_catalogos(mig, texto, posteriores=()):
     mig_b = bloques_seed(mig)
+    for sql in posteriores:
+        for t, bloque in bloques_catalogo(sql).items():
+            mig_b[t] = mig_b.get(t, "") + "\n" + bloque
     mig_codigos = {}
     for t in CATALOGOS:
         bloque = mig_b.get(t, "")
         if t == "zonas":
-            mig_codigos[t] = set(re.findall(r"\('[0-9]+','([A-Z_0-9]+)'", bloque))
+            mig_codigos[t] = set(re.findall(r"\('[0-9]+',\s*'([A-Z_0-9]+)'", bloque))
         else:
             mig_codigos[t] = set(re.findall(r"\('([A-Z_0-9]+)'", bloque))
         if not mig_codigos[t]:
@@ -281,8 +297,8 @@ def comprobar_catalogos(mig, texto):
             fallos.append("catalogos.md: la primera columna de %s debe ser «código»" % t)
         codigos = set(c[0] for _, c in filas)
         if codigos != mig_codigos[t]:
-            fallos.append("catalogos.md: %s difiere de %s (solo en el documento: %s; solo en la migración: %s)" % (
-                t, MIG_CATALOGOS, sorted(codigos - mig_codigos[t]), sorted(mig_codigos[t] - codigos)))
+            fallos.append("catalogos.md: %s difiere de las migraciones (solo en el documento: %s; solo en las migraciones:"
+                          " %s)" % (t, sorted(codigos - mig_codigos[t]), sorted(mig_codigos[t] - codigos)))
         if t == "causas_novedad":
             if cab != CAB_CAUSAS:
                 fallos.append("catalogos.md: cabecera de causas_novedad inválida")
@@ -419,12 +435,16 @@ def comprobar_acta(cierre):
         fallos.append("verificacion.md: la línea «Acta firmada» no trae un SHA-256 de 64 hex")
 
 
-def leer_migracion_catalogos():
-    rutas = glob.glob(os.path.join(RAIZ, "supabase", "migrations", "*_%s.sql" % MIG_CATALOGOS))
+def leer_migraciones_catalogos():
+    """La única *_0005_catalogos.sql y, en orden de nombre, el texto de todas las migraciones posteriores."""
+    carpeta = os.path.join(RAIZ, "supabase", "migrations")
+    rutas = glob.glob(os.path.join(carpeta, "*_%s.sql" % MIG_CATALOGOS))
     if len(rutas) != 1:
         fallos.append("supabase/migrations: se espera exactamente una migración *_%s.sql (hay %d)" % (MIG_CATALOGOS, len(rutas)))
-        return ""
-    return leer_abs(rutas[0])
+        return "", []
+    base = os.path.basename(rutas[0])
+    posteriores = sorted(r for r in glob.glob(os.path.join(carpeta, "*.sql")) if os.path.basename(r) > base)
+    return leer_abs(rutas[0]), [leer_abs(r) for r in posteriores]
 
 
 def main():
@@ -442,7 +462,8 @@ def main():
         fallos.append("enum tipo_evento tiene %d eventos (se esperan 32)" % len(eventos))
     n_estados = comprobar_estados(estados, custodias, skill, leer("docs", "dominio", "estados.md"))
     n_trans = comprobar_matriz(estados, eventos, actores, custodias, leer("docs", "dominio", "transiciones.md"))
-    comprobar_catalogos(leer_migracion_catalogos(), leer("docs", "dominio", "catalogos.md"))
+    mig_catalogos, mig_posteriores = leer_migraciones_catalogos()
+    comprobar_catalogos(mig_catalogos, leer("docs", "dominio", "catalogos.md"), mig_posteriores)
     archivos = archivos_md()
     for ruta in archivos:
         for fila in re.findall(r"^\|.*$", leer_abs(ruta), re.MULTILINE):

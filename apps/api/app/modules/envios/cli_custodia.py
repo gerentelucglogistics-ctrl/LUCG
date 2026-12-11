@@ -9,15 +9,15 @@ Uso:
 `sembrar` registra con `registrar_evento` (el mismo servicio de la API, nunca SQL; regla 3 y D-10) un envío
 sintético de dos bultos (referencia `E2E-CUSTODIA-2-2`, bultos `-1` y `-2`): ENVIO_CREADO, recepción del
 bulto 1 en la bodega principal (el envío queda CON_DIFERENCIA_RECEPCION), recepción del bulto 2, CLASIFICADO
-y ASIGNADO del envío y CUSTODIA_REPARTIDOR del bulto 1 por el repartidor. Cada paso va en su transacción con
-el contexto del actor que lo registra (sus roles reales, `app.usuario_sesion`). Los ids de evento son uuid5 de
-la cuenta y el paso: reejecutar es duplicado (regla 4) y reanuda una siembra interrumpida. Imprime el id del
-envío y conteos.
+(con la zona activa del municipio de la bodega principal, ADR-028) y ASIGNADO del envío y CUSTODIA_REPARTIDOR
+del bulto 1 por el repartidor. Cada paso va en su transacción con el contexto del actor que lo registra (sus
+roles reales, `app.usuario_sesion`). Los ids de evento son uuid5 de la cuenta y el paso: reejecutar es
+duplicado (regla 4) y reanuda una siembra interrumpida. Imprime el id del envío y conteos.
 
 `comparar` (solo lectura, `set transaction read only`, contexto de sistema) re-deriva con `derivar_envio` cada
-envío de la base (o de una cuenta) y lo compara con la proyección guardada: estado y custodia del envío y de
-cada bulto, comparación exacta (D-05, D-15: los eventos IMILE viejos derivan BODEGA con id nulo, igual que lo
-guardado). Imprime conteos y a lo sumo `--limite` ids distintos.
+envío de la base (o de una cuenta) y lo compara con la proyección guardada: estado, custodia y zona del envío
+y estado y custodia de cada bulto, comparación exacta (D-05, D-15: los eventos IMILE viejos derivan BODEGA
+con id nulo, igual que lo guardado). Imprime conteos y a lo sumo `--limite` ids distintos.
 
 Regla 9, cerrada por defecto: se niega (código 3) antes de abrir conexión si APP_ENV no viene explícito en el
 entorno del proceso con local, test o dev (sin APP_ENV no corre: el valor por defecto de la configuración no
@@ -116,11 +116,21 @@ def _principal(usuario: uuid.UUID) -> Principal:
     return Principal(user_id=str(usuario), org_tipo="lucg", org_id=None, roles=fila.roles)
 
 
-def _bodega_principal(s: Session) -> uuid.UUID:
-    bodega = s.execute(text("select id from app.bodegas where principal and activo")).scalar_one_or_none()
-    if bodega is None:
-        raise ValueError("no hay bodega principal activa")
-    return uuid.UUID(str(bodega))
+def _bodega_principal(s: Session) -> tuple[uuid.UUID, uuid.UUID]:
+    """(bodega principal activa, zona del CLASIFICADO): la zona activa del municipio de la bodega, donde se
+    recibe el envío sintético (que no tiene municipio); si la bodega no tiene municipio, la primera zona
+    activa por código."""
+    fila = s.execute(
+        text(
+            "select b.id, (select z.id from app.zonas z where z.activo"
+            " order by z.municipio_codigo is not distinct from b.municipio_codigo desc, z.codigo"
+            " limit 1) as zona"
+            " from app.bodegas b where b.principal and b.activo"
+        )
+    ).one_or_none()
+    if fila is None or fila.zona is None:
+        raise ValueError("no hay bodega principal activa o no hay zonas activas")
+    return uuid.UUID(str(fila.id)), uuid.UUID(str(fila.zona))
 
 
 def _bulto_id(s: Session, envio_id: uuid.UUID, codigo: str) -> uuid.UUID:
@@ -133,12 +143,12 @@ def _bulto_id(s: Session, envio_id: uuid.UUID, codigo: str) -> uuid.UUID:
 def sembrar(cuenta: uuid.UUID, interno: uuid.UUID, repartidor: uuid.UUID) -> int:
     try:
         principales = {False: _principal(interno), True: _principal(repartidor)}
+        with SessionLocal() as s, s.begin():
+            fijar_contexto(s, None)
+            bodega, zona = _bodega_principal(s)
     except ValueError as e:
         _aviso(str(e))
         return 1
-    with SessionLocal() as s, s.begin():
-        fijar_contexto(s, None)
-        bodega = _bodega_principal(s)
 
     envio_id: uuid.UUID | None = None
     registrados = duplicados = 0
@@ -158,6 +168,9 @@ def sembrar(cuenta: uuid.UUID, interno: uuid.UUID, repartidor: uuid.UUID) -> int
                 actor_tipo=ActorTipo.USUARIO,
                 actor_id=uuid.UUID(principal.user_id),
                 ubicacion_id=bodega if paso.tipo is _T.RECEPCION_ESCANEO else None,
+                # ADR-028: no reejecutar sembrar en dev; el envío E2E-CUSTODIA-2-2 conserva su CLASIFICADO
+                # sin zona (Pitfall 4).
+                payload={"zona_id": str(zona)} if paso.tipo is _T.CLASIFICADO else {},
             )
             nuevo = None
             if envio_id is None:
@@ -179,10 +192,11 @@ Bulto = tuple[str | None, str, uuid.UUID | None]  # (estado, custodia_tipo, cust
 
 @dataclass(frozen=True)
 class Guardado:
-    """Proyección guardada de un envío: la fila de `app.envios` y la de cada bulto por id."""
+    """Proyección guardada de un envío: la fila de `app.envios` (con su zona) y la de cada bulto por id."""
 
     envio: Bulto
     bultos: dict[uuid.UUID, Bulto]
+    zona_id: uuid.UUID | None = None
 
 
 def _valor(e: Any) -> str | None:
@@ -190,11 +204,12 @@ def _valor(e: Any) -> str | None:
 
 
 def difiere(guardado: Guardado, derivada: ProyeccionEnvio) -> bool:
-    """Estado y custodia del envío y de cada bulto, comparación exacta (D-05)."""
+    """Estado, custodia y zona del envío y estado y custodia de cada bulto, comparación exacta (D-05;
+    la zona es parte de la proyección desde 0020, ADR-028 §1)."""
     p = derivada.como_proyeccion()
     envio: Bulto = (_valor(p.estado), p.custodia_tipo.value, p.custodia_id)
     bultos = {b.id: (_valor(b.estado), b.custodia_tipo.value, b.custodia_id) for b in derivada.bultos}
-    return guardado.envio != envio or guardado.bultos != bultos
+    return (guardado.envio, guardado.zona_id, guardado.bultos) != (envio, derivada.zona_id, bultos)
 
 
 def _por_envio(s: Session, sql: str, ids: list[uuid.UUID]) -> dict[uuid.UUID, list[Any]]:
@@ -206,7 +221,7 @@ def _por_envio(s: Session, sql: str, ids: list[uuid.UUID]) -> dict[uuid.UUID, li
 
 _ENVIOS = (
     "select id, monto_recaudo, estado_operativo::text as estado, custodia_tipo::text as custodia_tipo,"
-    " custodia_id from app.envios where id > :desde"
+    " custodia_id, zona_id from app.envios where id > :desde"
     " and (cast(:c as uuid) is null or cuenta_id = cast(:c as uuid)) order by id limit :n"
 )
 _BULTOS = (
@@ -240,6 +255,7 @@ def _igual(envio: Any, bultos: list[Any], eventos: list[Any]) -> bool:
     guardado = Guardado(
         (envio["estado"], envio["custodia_tipo"], envio["custodia_id"]),
         {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bultos},
+        envio["zona_id"],
     )
     aplicables = [
         EventoAplicable(

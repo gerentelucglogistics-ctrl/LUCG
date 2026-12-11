@@ -63,6 +63,17 @@ export const claves = {
   actas: ["actas"] as const,
   actasPagina: (filtros: object) => ["actas", "lista", filtros] as const,
   acta: (id: string) => ["actas", "ficha", id] as const,
+  // Bodega e inventario de 2.5: la zona del envío cuelga del envío; el conteo, de la lista de conteos.
+  zonasBodega: ["bodega", "zonas"] as const,
+  motivosBloqueo: ["bodega", "motivos-bloqueo"] as const,
+  zonaEnvio: (id: string) => ["envio", id, "zona"] as const,
+  retenidos: ["bodega", "retenidos"] as const,
+  retenidosPagina: (filtros: object) => ["bodega", "retenidos", filtros] as const,
+  bodegasInventario: ["inventario", "bodegas"] as const,
+  conteos: ["inventario", "conteos"] as const,
+  conteosPagina: (filtros: object) => ["inventario", "conteos", "lista", filtros] as const,
+  conteo: (id: string) => ["inventario", "conteos", "ficha", id] as const,
+  cuentasFiltro: (pantalla: string) => ["cuentas-filtro", pantalla] as const,
 };
 
 /** Filas por página de las tablas del tablero. */
@@ -1107,4 +1118,227 @@ export function useReenviarActa(id: string) {
       api.POST("/api/v1/actas/{acta_id}/reenvio", { params: { path: { acta_id: id }, header: cabecera(clave) } }),
     useInvalidarActas(),
   );
+}
+
+// --- Bodega e inventario (2.5): la API decide zonas, motivos, alcance y resultados; la consola solo muestra ---
+
+export type Zona = Esquemas["ZonaOut"];
+export type MotivoBloqueo = Esquemas["MotivoOut"];
+export type ResultadoClasificacion = Esquemas["LecturaClasificacionOut"]["resultado"];
+export type EstadoOperativo = Esquemas["EstadoOperativo"];
+export type ResultadoLecturaConteo = Esquemas["LecturaConteoOut"]["resultado"];
+export type EstadoConteo = Esquemas["ConteoResumenOut"]["estado"];
+export type LecturaRegistrada = Esquemas["LecturaRegistradaOut"];
+
+/** Zonas activas del catálogo para los selectores de bodega. */
+/**
+ * Cuentas (id y nombre) para los filtros de bodega e inventario, con el permiso de cada pantalla (ME-03): el rol
+ * bodega no tiene `cuentas.ver`. `retenidos` usa `envios.bloquear`; `inventario`, `inventario.contar`.
+ */
+export function useCuentasFiltro(pantalla: "retenidos" | "inventario") {
+  return useQuery({
+    queryKey: claves.cuentasFiltro(pantalla),
+    queryFn: async () =>
+      datos(await (pantalla === "retenidos" ? api.GET("/api/v1/bodega/cuentas") : api.GET("/api/v1/inventario/cuentas"))),
+  });
+}
+
+export function useZonasBodega() {
+  return useQuery({
+    queryKey: claves.zonasBodega,
+    queryFn: async () => datos(await api.GET("/api/v1/bodega/zonas")),
+  });
+}
+
+/**
+ * Motivos de bloqueo que se pueden elegir al retener. La API marca cuáles (`seleccionable`): «No ubicado en conteo»
+ * solo se usa desde un conteo cerrado (D-10) y no se ofrece en el selector. Con `todos` (filtros de retenidos) vienen
+ * también los no seleccionables.
+ */
+export function useMotivosBloqueo({ todos = false }: { todos?: boolean } = {}) {
+  return useQuery({
+    queryKey: claves.motivosBloqueo,
+    queryFn: async () => datos(await api.GET("/api/v1/bodega/motivos-bloqueo")),
+    select: (motivos) => (todos ? motivos : motivos.filter((m) => m.seleccionable)),
+  });
+}
+
+/** Zona actual, zona propuesta y si desbloquear exige zona; todo lo decide la API. */
+export function useZonaEnvio(envioId: string | undefined) {
+  return useQuery({
+    queryKey: claves.zonaEnvio(envioId ?? ""),
+    enabled: envioId !== undefined,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/bodega/envios/{envio_id}/zona", { params: { path: { envio_id: envioId! } } })),
+  });
+}
+
+/** Leer un código para clasificar no registra nada: no lleva clave ni invalida. */
+export function useLeerParaClasificar() {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (lectura: Esquemas["LecturaBodegaIn"]) =>
+      datos(await api.POST("/api/v1/bodega/clasificacion/lecturas", { body: lectura })),
+  });
+}
+
+/**
+ * Escritura de bodega: como `useEscritura`, pero invalida el envío que tocó (el de la respuesta o, si falló, el que se
+ * mandó; sin ninguno, todos), los retenidos y la búsqueda.
+ */
+function useEscrituraBodega<V extends ConClave & { envio_id?: string | null; conteo_id?: string | null }, T extends object>(
+  pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>,
+) {
+  const cliente = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (valores: V) => datos(await pedir(valores)),
+    onSettled: (respuesta, _error, valores) => {
+      const envioId = (respuesta as { envio_id?: string } | undefined)?.envio_id ?? valores.envio_id;
+      return Promise.all([
+        cliente.invalidateQueries({ queryKey: envioId ? claves.envio(envioId) : ["envio"] }),
+        cliente.invalidateQueries({ queryKey: claves.retenidos }),
+        cliente.invalidateQueries({ queryKey: ["resolver"] }),
+        // Retener como no ubicado desde un conteo (ME-02): la ficha vuelve a decir qué se puede retener.
+        valores.conteo_id ? cliente.invalidateQueries({ queryKey: claves.conteos }) : undefined,
+      ]);
+    },
+  });
+}
+
+export function useClasificar() {
+  return useEscrituraBodega(({ clave, ...clasificacion }: Esquemas["ClasificacionIn"] & ConClave) =>
+    api.POST("/api/v1/bodega/clasificaciones", { params: { header: cabecera(clave) }, body: clasificacion }),
+  );
+}
+
+/** Retiene un envío o un bulto no ubicado; la respuesta trae el alcance («retenidos» de «total_bultos»). */
+export function useRetener() {
+  return useEscrituraBodega(({ clave, ...retencion }: Esquemas["RetencionIn"] & ConClave) =>
+    api.POST("/api/v1/bodega/bloqueos", { params: { header: cabecera(clave) }, body: retencion }),
+  );
+}
+
+export function useDesbloquear() {
+  return useEscrituraBodega(({ clave, ...desbloqueo }: Esquemas["DesbloqueoIn"] & ConClave) =>
+    api.POST("/api/v1/bodega/desbloqueos", { params: { header: cabecera(clave) }, body: desbloqueo }),
+  );
+}
+
+export function useCorregirZona() {
+  return useEscrituraBodega(({ clave, ...correccion }: Esquemas["CorreccionZonaIn"] & ConClave) =>
+    api.POST("/api/v1/bodega/correcciones-zona", { params: { header: cabecera(clave) }, body: correccion }),
+  );
+}
+
+/** Sube la foto JPEG de un bloqueo y devuelve su `foto_id`; reenviar los mismos bytes da el mismo id. */
+export function useSubirFotoBloqueo(envioId: string) {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (archivo: Blob) =>
+      datos(
+        await api.POST("/api/v1/bodega/envios/{envio_id}/fotos", {
+          params: { path: { envio_id: envioId } },
+          body: { archivo: "" },
+          bodySerializer: () => {
+            const formulario = new FormData();
+            formulario.append("archivo", archivo, "foto.jpg");
+            return formulario;
+          },
+        }),
+      ),
+  });
+}
+
+/** Página de retenidos; filtros y días retenido los calcula la API. */
+export function useRetenidos(filtros: { cuenta_id?: string; motivo?: string; posicion: number }) {
+  return useQuery({
+    queryKey: claves.retenidosPagina(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/bodega/retenidos", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } })),
+  });
+}
+
+export function useBodegasInventario() {
+  return useQuery({
+    queryKey: claves.bodegasInventario,
+    queryFn: async () => datos(await api.GET("/api/v1/inventario/bodegas")),
+  });
+}
+
+export function useConteos(filtros: { estado?: EstadoConteo; posicion: number }) {
+  return useQuery({
+    queryKey: claves.conteosPagina(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/inventario/conteos", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } })),
+  });
+}
+
+/** Conteo con sus últimas lecturas y, si está cerrado, su reporte congelado. */
+export function useConteo(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.conteo(id ?? ""),
+    enabled: id !== undefined,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/inventario/conteos/{conteo_id}", { params: { path: { conteo_id: id! } } })),
+  });
+}
+
+/** La ficha del conteo cuelga de `conteos`: invalidar el prefijo refresca la lista y la ficha. */
+function useInvalidarConteos() {
+  const cliente = useQueryClient();
+  return () => cliente.invalidateQueries({ queryKey: claves.conteos });
+}
+
+export function useAbrirConteo() {
+  return useEscritura(
+    ({ clave, ...conteo }: Esquemas["AbrirConteoIn"] & ConClave) =>
+      api.POST("/api/v1/inventario/conteos", { params: { header: cabecera(clave) }, body: conteo }),
+    useInvalidarConteos(),
+  );
+}
+
+/** Una lectura del conteo; la pantalla fija la clave y la hora al leer y las conserva al reintentar (regla 4). */
+export function useLeerEnConteo(id: string) {
+  return useEscritura(
+    ({ clave, ...lectura }: Esquemas["LecturaConteoIn"] & ConClave) =>
+      api.POST("/api/v1/inventario/conteos/{conteo_id}/lecturas", {
+        params: { path: { conteo_id: id }, header: cabecera(clave) },
+        body: lectura,
+      }),
+    useInvalidarConteos(),
+  );
+}
+
+/** Cierra el conteo: la API congela el reporte (físico contra lógico) y lo devuelve. */
+export function useCerrarConteo(id: string) {
+  return useEscritura(
+    ({ clave }: ConClave) =>
+      api.POST("/api/v1/inventario/conteos/{conteo_id}/cierre", {
+        params: { path: { conteo_id: id }, header: cabecera(clave) },
+      }),
+    useInvalidarConteos(),
+  );
+}
+
+export function useAnularConteo(id: string) {
+  return useEscritura(
+    ({ clave, ...anulacion }: Esquemas["AnularConteoIn"] & ConClave) =>
+      api.POST("/api/v1/inventario/conteos/{conteo_id}/anulacion", {
+        params: { path: { conteo_id: id }, header: cabecera(clave) },
+        body: anulacion,
+      }),
+    useInvalidarConteos(),
+  );
+}
+
+/** URL firmada del PDF del conteo, pedida al hacer clic (vence pronto, no se guarda en caché). */
+export function useUrlPdfConteo(id: string) {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async () =>
+      datos(await api.GET("/api/v1/inventario/conteos/{conteo_id}/pdf", { params: { path: { conteo_id: id } } })),
+  });
 }

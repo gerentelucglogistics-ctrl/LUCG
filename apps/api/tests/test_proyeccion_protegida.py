@@ -21,6 +21,7 @@ SIN_EVENTO_ENVIO = "solo cambia con registrar_evento"
 ENVIO_NUEVO = "La proyección de un envío nuevo solo la fija registrar_evento"
 BULTO_NUEVO = "La proyección de un bulto nuevo solo la fija registrar_evento"
 SIN_EVENTO_BULTO = "La proyección del bulto .* solo cambia con registrar_evento"
+UNA_ZONA = "(select id from app.zonas order by codigo limit 1)"
 
 Sembrado = tuple[uuid.UUID, uuid.UUID, uuid.UUID]  # cuenta, envío, bulto
 
@@ -146,6 +147,7 @@ def test_update_estado_sin_evento_falla_como_postgres(conexion: Connection, semb
         f"custodia_id = '{BODEGA_PRINCIPAL}'",
         "estado_recaudo = 'PENDIENTE'",
         "estado_facturacion = 'FACTURABLE'",
+        f"zona_id = {UNA_ZONA}",
     ],
 )
 def test_update_columna_protegida_sin_evento_falla(
@@ -181,6 +183,12 @@ def test_insert_envio_con_estado_no_inicial_falla(conexion: Connection) -> None:
 def test_insert_envio_con_marcas_falla(conexion: Connection) -> None:
     cuenta = _cuenta(conexion)
     sql = "insert into app.envios (cuenta_id, marcas) values (:c, array['X'])"
+    _debe_fallar(conexion, sql, {"c": cuenta}, ENVIO_NUEVO)
+
+
+def test_insert_envio_con_zona_falla(conexion: Connection) -> None:
+    cuenta = _cuenta(conexion)
+    sql = f"insert into app.envios (cuenta_id, zona_id) values (:c, {UNA_ZONA})"  # noqa: S608 - constante
     _debe_fallar(conexion, sql, {"c": cuenta}, ENVIO_NUEVO)
 
 
@@ -221,6 +229,17 @@ def test_update_con_evento_en_curso_pasa(conexion: Connection, sembrado: Sembrad
     conexion.execute(text(sql), {"id": envio, "u": BODEGA_PRINCIPAL})
     estado = conexion.execute(text("select estado_operativo from app.envios where id = :id"), {"id": envio})
     assert estado.scalar_one() == "RECIBIDO_BODEGA"
+
+
+def test_update_zona_con_evento_en_curso_pasa(conexion: Connection, sembrado: Sembrado) -> None:
+    cuenta, envio, _ = sembrado
+    zona = conexion.execute(text(f"select {UNA_ZONA}")).scalar_one()
+    evento = _evento(conexion, envio, cuenta)
+    _como_interno(conexion)
+    _anunciar(conexion, evento)
+    conexion.execute(text("update app.envios set zona_id = :z where id = :id"), {"z": zona, "id": envio})
+    fila = conexion.execute(text("select zona_id from app.envios where id = :id"), {"id": envio})
+    assert fila.scalar_one() == zona
 
 
 def test_update_con_evento_de_otro_envio_falla(conexion: Connection, sembrado: Sembrado) -> None:

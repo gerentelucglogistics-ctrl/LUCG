@@ -29,6 +29,8 @@ from tests.envios.conftest import (
     envio_dos_bultos,
     llevar_a_ruta,
     nuevo_evento,
+    payload_bodega,
+    zona_de_catalogo,
 )
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor, crear_cuenta, crear_usuario
 
@@ -91,8 +93,9 @@ def _recibido(s: Session, actores: Actores) -> uuid.UUID:
 
 def _asignado(s: Session, actores: Actores) -> uuid.UUID:
     envio_id = _recibido(s, actores)
+    zona = zona_de_catalogo(s)
     for tipo in (_T.CLASIFICADO, _T.ASIGNADO):
-        registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id))
+        registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id, payload=payload_bodega(tipo, zona)))
     return envio_id
 
 
@@ -136,11 +139,16 @@ def test_conector_sin_bodega_no_crea(sesion_lucg: Session) -> None:
     )
 
 
-def test_fila_igual_no_verifica_custodio(sesion_lucg: Session, actores: Actores) -> None:
+def test_fila_igual_no_verifica_custodio(
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
+) -> None:
     """CLASIFICADO es «(igual)»: aunque la bodega que custodia quede inactiva, no se consulta ni falla."""
     envio_id = _recibido(sesion_lucg, actores)
     como_postgres(sesion_lucg, "update app.bodegas set activo = false where id = :b", {"b": UBICACION})
-    r = registrar_evento(sesion_lucg, de_usuario(actores, _T.CLASIFICADO, envio_id=envio_id))
+    ev = de_usuario(
+        actores, _T.CLASIFICADO, envio_id=envio_id, payload=payload_bodega(_T.CLASIFICADO, zona_activa)
+    )
+    r = registrar_evento(sesion_lucg, ev)
     assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
 
 
@@ -316,9 +324,13 @@ def _dos_en_ruta(s: Session, actores: Actores) -> tuple[uuid.UUID, list[uuid.UUI
     """Envío de dos bultos EN_RUTA, cada uno con un repartidor distinto: (envío, bultos, repartidores)."""
     envio_id, bultos = envio_dos_bultos(s, crear_cuenta(s))
     repartidores = [actores["repartidor"], crear_actor(s, "repartidor")]
+    zona = zona_de_catalogo(s)
     for bulto, repartidor in zip(bultos, repartidores, strict=True):
         for tipo in (_T.CLASIFICADO, _T.ASIGNADO):
-            registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id, bulto_id=bulto))
+            ev = de_usuario(
+                actores, tipo, envio_id=envio_id, bulto_id=bulto, payload=payload_bodega(tipo, zona)
+            )
+            registrar_evento(s, ev)
         for tipo in (_T.CUSTODIA_REPARTIDOR, _T.RUTA_INICIADA):
             ev = nuevo_evento(tipo, USUARIO, actor_id=repartidor, envio_id=envio_id, bulto_id=bulto)
             registrar_evento(s, ev)

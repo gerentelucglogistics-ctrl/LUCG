@@ -71,6 +71,18 @@ export function errorDe(respuesta: Response | undefined, error: unknown): ErrorA
   return new ErrorApi(respuesta?.status ?? 0, title, detalle, extra, camposDe(error, detalle, extra));
 }
 
+/** Falla al preparar la foto en el navegador (no de red ni de la API): se muestra tal cual. */
+export const FALLO_FOTO = "No pudimos preparar la foto. Toma otra o elige un archivo JPEG.";
+
+/**
+ * Texto de un fallo de escritura con foto: la foto que no se pudo preparar, el `detail` de la API (409, 422) o
+ * `porDefecto`. Igual que `textoFallo` de `textos.ts`, sin importarlo para no crear un ciclo entre módulos.
+ */
+export function textoError(e: unknown, porDefecto: string): string {
+  if (e instanceof Error && e.message === FALLO_FOTO) return FALLO_FOTO;
+  return e instanceof ErrorApi && e.detalle ? e.detalle : porDefecto;
+}
+
 type Respuesta<T> = { data?: T; error?: unknown; response: Response };
 
 /** Los datos de una respuesta de openapi-fetch (no lanza en 4xx/5xx): sin datos lanza `ErrorApi` con lo que dijo la API. */

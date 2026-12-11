@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 02.5
 current_phase_name: clasificación, inventario físico vs lógico, bloqueos
-current_plan: 0
-status: ready_to_discuss
-stopped_at: Phase 2.4 closed in dev (plan 13, Task 1); cycle 2 and promotion pending
-last_updated: "2026-12-11T10:30:00.000Z"
+current_plan: 16
+status: executing
+stopped_at: Phase 2.5 context gathered
+last_updated: "2026-12-11T18:57:01.080Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 38
   completed_phases: 16
-  total_plans: 206
-  completed_plans: 206
+  total_plans: 223
+  completed_plans: 221
   percent: 42
 ---
 
@@ -170,6 +170,7 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   investigar con `/gsd:debug` antes de la primera recepción real con lector HID; `02.4-HUMAN-UAT.md` («Imprimir etiquetas» en Safari y Chrome reales por
   ME-01; impresión física y lectura con lector HID y cámara); runbook `docs/runbooks/primera-recepcion.md` §9 en la
   primera recepción real; confirmar la regla de HI-01 (lectura de sobrante con envío no anulable).
+
 - Backlog de 2.4: LO-01..LO-06 e IN-01..IN-06 de `02.4-REVIEW.md` (IN-06 requiere migración); captura por la propia
   cuenta (API y portal) en 5.2; plantilla CRC de SERVICIO_PROPIO inactiva hasta la habilitación postal; sin ZPL.
 
@@ -319,23 +320,23 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 02.5 (clasificación, inventario físico vs lógico, bloqueos) — READY TO DISCUSS
-Plan: 0 (sin planear)
+Phase: 02.5 (clasificación, inventario físico vs lógico, bloqueos) — EXECUTING
+Plan: 16 of 17
 **Current Phase:** 02.5
 **Current Phase Name:** clasificación, inventario físico vs lógico, bloqueos
-**Current Plan:** 0
-**Total Plans in Phase:** TBD
-**Status:** Phase 02.4 closed in dev (cycle 2 and promotion pending); next: discuss 02.5
+**Current Plan:** 16
+**Total Plans in Phase:** 17
+**Status:** Ready to execute
 **Last Activity:** 2026-12-11
-**Last Activity Description:** Phase 02.4 plan 13 Task 1: traceability D-01..D-10, requirements, roadmap and state
+**Last Activity Description:** Phase 02.5 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-11T10:30:00.000Z
-**Stopped at:** Phase 2.4 closed in dev (plan 13, Task 1); cycle 2 and promotion pending (Task 2)
-**Resume File:** .planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md
+**Last session:** 2026-12-11T14:45:43.211Z
+**Stopped at:** Phase 2.5 context gathered
+**Resume File:** .planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/02.5-CONTEXT.md
 
 ## Performance Metrics
 

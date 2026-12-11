@@ -54,3 +54,55 @@ describe("rutas de la consola: «Nuevo envío» (fase 2.4, D-03)", () => {
     expect(primera?.path).toBe("envios");
   });
 });
+
+describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", () => {
+  const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+
+  it.each([
+    ["bodega/clasificar", "Clasificar", "envios.clasificar", false],
+    ["bodega/retenidos", "Retenidos", "envios.bloquear", false],
+    ["bodega/conteos", "Inventario", "inventario.contar", false],
+    ["bodega/conteos/:id", "Conteo de inventario", "inventario.contar", true],
+  ])("%s («%s») pide %s y oculta=%s", (path, texto, permiso, oculta) => {
+    const ruta = porPath(path);
+    expect(ruta).toBeDefined();
+    expect(ruta?.seccion).toBe("Bodega");
+    expect(ruta?.texto).toBe(texto);
+    expect(ruta?.permiso).toBe(permiso);
+    expect(Boolean(ruta?.oculta)).toBe(oculta);
+  });
+
+  it("va después de Recepción y antes de Administración, en el orden Clasificar, Retenidos, Inventario", () => {
+    expect(indice("actas/:id")).toBeLessThan(indice("bodega/clasificar"));
+    expect(indice("bodega/clasificar")).toBeLessThan(indice("bodega/retenidos"));
+    expect(indice("bodega/retenidos")).toBeLessThan(indice("bodega/conteos"));
+    expect(indice("bodega/conteos")).toBeLessThan(indice("bodega/conteos/:id"));
+    expect(indice("bodega/conteos/:id")).toBeLessThan(indice("cuentas"));
+  });
+
+  it("las rutas de Bodega van juntas (una sola sección en el menú)", () => {
+    const posiciones = rutasConsola.flatMap((r, i) => (r.seccion === "Bodega" ? [i] : []));
+    expect(posiciones).toHaveLength(4);
+    expect(posiciones[3] - posiciones[0]).toBe(3);
+  });
+
+  it("el menú oculta Bodega sin sus permisos", () => {
+    const visibles = (permisos: string[]) =>
+      rutasConsola
+        .filter((r) => !r.oculta && r.seccion === "Bodega" && (!r.permiso || permisos.includes(r.permiso)))
+        .map((r) => r.path);
+    expect(visibles(["envios.ver"])).toEqual([]);
+    expect(visibles(["envios.clasificar"])).toEqual(["bodega/clasificar"]);
+    expect(visibles(["envios.clasificar", "envios.bloquear", "inventario.contar"])).toEqual([
+      "bodega/clasificar",
+      "bodega/retenidos",
+      "bodega/conteos",
+    ]);
+  });
+
+  it("la bodega con permisos de 2.5 sigue aterrizando en «Buscar envío» (Pitfall 10)", () => {
+    const bodega = ["envios.ver", "envios.recibir", "envios.clasificar", "envios.bloquear", "inventario.contar"];
+    const primera = rutasConsola.find((r) => !r.oculta && (!r.permiso || bodega.includes(r.permiso)));
+    expect(primera?.path).toBe("envios");
+  });
+});

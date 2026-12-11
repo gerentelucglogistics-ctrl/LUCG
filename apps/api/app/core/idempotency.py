@@ -104,6 +104,40 @@ def ejecutar_idempotente(
     return respuesta
 
 
+def idempotente(
+    s: Session,
+    *,
+    ambito: str,
+    clave: str | None,
+    cuerpo: Mapping[str, Any],
+    ejecutar: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    """`ejecutar_idempotente` en un savepoint (regla 4). Sin clave ejecuta sin más.
+
+    Si otra petición con la misma clave guardó su respuesta primero (carrera), lo escrito aquí se deshace: una
+    misma lectura reenviada nunca registra dos eventos.
+    """
+    if clave is None:
+        return ejecutar()
+    punto = s.begin_nested()
+    hecho: list[dict[str, Any]] = []
+
+    def _ejecutar() -> dict[str, Any]:
+        hecho.append(ejecutar())
+        return hecho[0]
+
+    try:
+        respuesta = ejecutar_idempotente(s, ambito=ambito, clave=clave, cuerpo=cuerpo, ejecutar=_ejecutar)
+    except BaseException:
+        punto.rollback()
+        raise
+    if hecho and respuesta is not hecho[0]:
+        punto.rollback()
+    else:
+        punto.commit()
+    return respuesta
+
+
 class ConId(Protocol):
     """Recurso con id: lo único que `idempotente_sin_datos` guarda de él."""
 

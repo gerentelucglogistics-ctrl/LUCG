@@ -11,6 +11,7 @@ import { SIN_CONEXION } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
+import { DialogoCorregirZona, DialogoDesbloquear, DialogoRetener } from "./DialogosBodega";
 
 const ENLACE_VOLVER =
   "inline-flex min-h-tactil items-center gap-2 text-sm font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
@@ -177,7 +178,11 @@ export function DetalleEnvio() {
   const enLinea = useEnLinea();
   const envio = useEnvio(id);
   const permisos = useYo().data?.permisos ?? [];
+  const [dialogo, setDialogo] = useState<"retener" | "desbloquear" | "zona" | null>(null);
+  const cerrarDialogo = () => setDialogo(null);
   const e = envio.data;
+  // «Desbloquear» solo si la API dice que algún bulto está retenido.
+  const hayRetenidos = e?.bultos.some((b) => b.estado === "BLOQUEADO_BODEGA") ?? false;
 
   const volver = (
     <Link to="/consola/envios" className={`${ENLACE_VOLVER} self-start`}>
@@ -226,9 +231,27 @@ export function DetalleEnvio() {
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <h1 className="text-2xl font-bold text-navy-900">{e.guia_lucg}</h1>
-          {permisos.includes("etiquetas.imprimir") ? (
-            <BotonImprimir pedido={{ envio_id: e.id }}>Imprimir etiquetas</BotonImprimir>
-          ) : null}
+          <div className="flex flex-wrap items-start gap-3">
+            {permisos.includes("etiquetas.imprimir") ? (
+              <BotonImprimir pedido={{ envio_id: e.id }}>Imprimir etiquetas</BotonImprimir>
+            ) : null}
+            {/* Visibilidad por permiso y por el estado que trae la API; la API decide si procede (403/409). */}
+            {permisos.includes("envios.bloquear") ? (
+              <Boton variante="secundario" disabled={!enLinea} onClick={() => setDialogo("retener")}>
+                Retener
+              </Boton>
+            ) : null}
+            {permisos.includes("envios.desbloquear") && hayRetenidos ? (
+              <Boton variante="secundario" disabled={!enLinea} onClick={() => setDialogo("desbloquear")}>
+                Desbloquear
+              </Boton>
+            ) : null}
+            {permisos.includes("envios.corregir") ? (
+              <Boton variante="secundario" disabled={!enLinea} onClick={() => setDialogo("zona")}>
+                Corregir zona
+              </Boton>
+            ) : null}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <InsigniaEstado nombre={e.estado_nombre} grupo={e.grupo_panel} />
@@ -243,6 +266,7 @@ export function DetalleEnvio() {
             <h2 className="text-xl font-bold text-navy-900">Datos del envío</h2>
             <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Dato etiqueta="Municipio" valor={e.municipio_codigo ?? "—"} />
+              <Dato etiqueta="Zona" valor={e.zona?.nombre ?? "Sin zona"} />
               <Dato etiqueta="Creado" valor={fechaHora(e.creado_en)} />
               <Dato etiqueta="Fecha límite" valor={e.fecha_limite ? fechaHora(e.fecha_limite) : "Sin plazo"} />
             </dl>
@@ -291,6 +315,21 @@ export function DetalleEnvio() {
           )}
         </Tarjeta>
       </div>
+      {/* Los diálogos invalidan el envío al terminar: zona y estados se vuelven a leer de la API. */}
+      <DialogoRetener envioId={e.id} abierto={dialogo === "retener"} alCerrar={cerrarDialogo} alRetenido={cerrarDialogo} />
+      <DialogoDesbloquear
+        envioId={e.id}
+        abierto={dialogo === "desbloquear"}
+        alCerrar={cerrarDialogo}
+        alDesbloqueado={cerrarDialogo}
+      />
+      <DialogoCorregirZona
+        envioId={e.id}
+        zonaActual={e.zona ?? null}
+        abierto={dialogo === "zona"}
+        alCerrar={cerrarDialogo}
+        alCorregida={cerrarDialogo}
+      />
     </div>
   );
 }

@@ -1069,3 +1069,126 @@ def test_un_bulto_deriva_igual_que_antes(
         ).como_proyeccion()
     )
     assert ahora == antes
+
+
+# --- Zona del envío (D-01, D-06, D-17; ADR-028 §1, §2)
+
+Z1 = uuid.UUID(int=501)
+Z2 = uuid.UUID(int=502)
+
+
+def _con_zona(p: ProyeccionEnvio, zona: uuid.UUID | None) -> ProyeccionEnvio:
+    return replace(p, zona_id=zona)
+
+
+def test_zona_inicial_es_none() -> None:
+    assert inicial_envio([(B1, "B-1")], None).zona_id is None
+
+
+def test_zona_clasificado_con_zona_la_fija() -> None:
+    r = aplicar_envio(envio(E.RECIBIDO_BODEGA), ev(T.CLASIFICADO, payload={"zona_id": str(Z1)}))
+    assert (_estados(r.proyeccion), r.proyeccion.zona_id) == ([E.DISPONIBLE_ASIGNACION], Z1)
+
+
+def test_zona_clasificado_sin_zona_no_la_cambia() -> None:
+    r = aplicar_envio(envio(E.RECIBIDO_BODEGA), ev(T.CLASIFICADO))
+    assert (_estados(r.proyeccion), r.proyeccion.zona_id) == ([E.DISPONIBLE_ASIGNACION], None)
+    r2 = aplicar_envio(_con_zona(envio(E.RECIBIDO_BODEGA), Z1), ev(T.CLASIFICADO))
+    assert r2.proyeccion.zona_id == Z1
+
+
+def test_zona_se_conserva_con_eventos_sin_zona() -> None:
+    p = _con_zona(envio(E.GUIA_CREADA), Z1)
+    r = aplicar_envio(p, ev(T.RECEPCION_ESCANEO, ubicacion_id=UBICACION))
+    assert (_estados(r.proyeccion), r.proyeccion.zona_id) == ([E.RECIBIDO_BODEGA], Z1)
+
+
+def test_zona_ignorada_en_eventos_que_no_la_llevan() -> None:
+    """Solo CLASIFICADO, DESBLOQUEADO y CORRECCION llevan zona: un `zona_id` en otro payload no cuenta."""
+    p = _con_zona(envio(E.RECIBIDO_BODEGA), Z1)
+    r = aplicar_envio(p, ev(T.BLOQUEADO, payload={"zona_id": str(Z2), "motivo": "x"}))
+    assert (_estados(r.proyeccion), r.proyeccion.zona_id) == ([E.BLOQUEADO_BODEGA], Z1)
+
+
+def test_zona_desbloqueado_con_zona_la_fija() -> None:
+    r = aplicar_envio(envio(E.BLOQUEADO_BODEGA), ev(T.DESBLOQUEADO, payload={"zona_id": str(Z1)}))
+    assert (_estados(r.proyeccion), r.proyeccion.zona_id) == ([E.DISPONIBLE_ASIGNACION], Z1)
+
+
+def test_zona_clasificado_no_admitido_no_la_cambia() -> None:
+    """Un bulto ya disponible no admite el CLASIFICADO: dirigido a él se rechaza; sin bulto, solo cambia el
+    que lo admite y la zona se aplica porque hubo al menos un admitido."""
+    p = _con_zona(envio(E.DISPONIBLE_ASIGNACION, E.RECIBIDO_BODEGA), Z1)
+    with pytest.raises(TransicionInvalida):
+        aplicar_envio(p, ev(T.CLASIFICADO, payload={"zona_id": str(Z2)}, bulto_id=B1))
+    r = aplicar_envio(p, ev(T.CLASIFICADO, payload={"zona_id": str(Z2)}))
+    assert (r.afectados, r.proyeccion.zona_id) == ((B2,), Z2)
+
+
+def test_zona_conflicto_del_conector_no_la_cambia() -> None:
+    """La rama sin admitidos (conflicto del conector) conserva la zona anterior."""
+    p = _con_zona(envio(E.EN_RUTA), Z1)
+    r = aplicar_envio(p, ev(T.IMILE_LLEGADA, A.CONECTOR, payload={"zona_id": str(Z2)}))
+    assert (r.conflicto is not None, r.proyeccion.zona_id) == (True, Z1)
+
+
+def test_zona_clasificado_mal_formado_se_ignora_en_la_derivacion() -> None:
+    """La validación es del servicio: re-derivar un evento guardado nunca falla por la zona (WR-02)."""
+    r = aplicar_envio(_con_zona(envio(E.RECIBIDO_BODEGA), Z1), ev(T.CLASIFICADO, payload={"zona_id": "abc"}))
+    assert (_estados(r.proyeccion), r.proyeccion.zona_id) == ([E.DISPONIBLE_ASIGNACION], Z1)
+
+
+def test_zona_correccion_solo_de_zona() -> None:
+    """D-06: una CORRECCION con zona y sin destino ni custodia cambia solo la zona."""
+    p = _con_zona(envio(E.DISPONIBLE_ASIGNACION, E.DISPONIBLE_ASIGNACION, recaudo=R.PENDIENTE), Z1)
+    p = replace(p, marcas=frozenset({MARCA_FUERA_COBERTURA}))
+    r = aplicar_envio(p, ev(T.CORRECCION, payload={"motivo": "zona equivocada", "zona_id": str(Z2)}))
+    assert r.proyeccion == replace(p, zona_id=Z2)
+
+
+def test_zona_correccion_con_destino_y_zona() -> None:
+    p = _con_zona(envio(E.DISPONIBLE_ASIGNACION), Z1)
+    r = aplicar_envio(p, corr("RECIBIDO_BODEGA", zona_id=str(Z2)))
+    assert (_estados(r.proyeccion), r.proyeccion.zona_id) == ([E.RECIBIDO_BODEGA], Z2)
+
+
+def test_zona_correccion_sin_zona_la_conserva() -> None:
+    p = _con_zona(envio(E.DISPONIBLE_ASIGNACION), Z1)
+    assert aplicar_envio(p, corr("RECIBIDO_BODEGA")).proyeccion.zona_id == Z1
+
+
+@pytest.mark.parametrize("zona", ["abc-secreto", 7, {"id": "xyz"}])
+def test_zona_correccion_mal_formada_sin_valores(zona: Any) -> None:
+    with pytest.raises(CorreccionInvalida) as exc:
+        leer_correccion({"motivo": "m", "zona_id": zona})
+    assert "zona_id" in exc.value.detalle
+    assert str(zona) not in exc.value.detalle
+
+
+def test_zona_leer_correccion() -> None:
+    assert leer_correccion({"motivo": "m", "zona_id": str(Z1)}).zona_id == Z1
+    assert leer_correccion({"motivo": "m"}).zona_id is None
+
+
+def test_zona_no_cambia_con_eventos_del_envio() -> None:
+    p = _con_zona(envio(E.DISPONIBLE_ASIGNACION, recaudo=R.PENDIENTE), Z1)
+    assert aplicar_envio(p, ev(T.RECAUDO_COBRADO)).proyeccion.zona_id == Z1
+
+
+def test_zona_rederivar_clasificado_sin_zona() -> None:
+    """E2E-CUSTODIA-2-2: un CLASIFICADO guardado sin zona se deriva igual que antes, con zona None."""
+    eventos = [ev(T.ENVIO_CREADO), ev(T.RECEPCION_ESCANEO, ubicacion_id=UBICACION), ev(T.CLASIFICADO)]
+    p = derivar_envio([(B1, "B-1")], eventos, monto_recaudo=None)
+    assert (p.estado, p.custodia_tipo, p.zona_id) == (E.DISPONIBLE_ASIGNACION, C.BODEGA, None)
+
+
+def test_zona_derivar_toma_la_ultima() -> None:
+    eventos = [
+        ev(T.ENVIO_CREADO),
+        ev(T.RECEPCION_ESCANEO, ubicacion_id=UBICACION),
+        ev(T.CLASIFICADO, payload={"zona_id": str(Z1)}),
+        ev(T.BLOQUEADO, payload={"motivo": "x"}),
+        ev(T.DESBLOQUEADO, payload={"zona_id": str(Z2)}),
+    ]
+    p = derivar_envio([(B1, "B-1")], eventos, monto_recaudo=None)
+    assert (p.estado, p.zona_id) == (E.DISPONIBLE_ASIGNACION, Z2)

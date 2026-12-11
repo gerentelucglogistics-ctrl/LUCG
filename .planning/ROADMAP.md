@@ -625,14 +625,38 @@ Plans:
 ### Phase 2.5: Clasificación, inventario físico vs lógico, bloqueos
 
 **Hito**: H2 Núcleo operativo
-**Goal**: Clasificación, inventario físico vs lógico, bloqueos
+**Goal**: La bodega clasifica cada bulto por zona confirmando la propuesta por municipio (IMILE incluido, sin reetiquetar), retiene y libera con motivo del catálogo (con zona al liberar), y cuenta su inventario por escaneo contra lo que la plataforma dice que está ahí, con reporte congelado con huella y PDF; sin estados ni tipos de evento nuevos (ADR-028)
 **Depends on**: Phase 2.4
-**Requirements**: TBD (hito H2: R01–R03, R30–R32; R33 pasa a 5.4, D-16)
+**Requirements**: R32 (R30 sigue en 5.2; R31 y R01–R03 Complete; R33 en 5.4)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 2.5. Compuerta del hito H2: una recepción real con diferencias documentada en acta.
+  1. Escanear un bulto en «Clasificar» propone la zona del municipio (o la del envío); confirmarla registra CLASIFICADO por bulto con la zona en el payload y en la proyección protegida; CON_DIFERENCIA exige confirmación; AMBIGUO nunca adivina y ofrece etiqueta LUCG solo sin conector (D-01..D-05).
+  2. La zona se corrige solo con CORRECCION del coordinador; todo DISPONIBLE_ASIGNACION tiene zona; re-derivar da la misma proyección (D-06, D-17).
+  3. Retener el envío registra un BLOQUEADO por bulto que la matriz admite, con motivo del catálogo, observación con OTRO y foto opcional; desbloquear (solo coordinador) pide observación y zona si falta; la vista de retenidos muestra motivo, quién, desde y días (D-14..D-18).
+  4. Un conteo por escaneo (total, por cuenta o por zona) no registra eventos; al cerrarlo (coordinador) se congela con huella y PDF el reporte de presentes, no encontrados, fuera de inventario, no identificados, movidos y fuera del filtro; un no encontrado se retiene como NO_UBICADO (D-07..D-13).
+  5. Cobertura ≥ 90 % en `envios`, `bodega` e `inventario`; e2e local y dev en verde; compuerta D-19 en dev; la recepción real con diferencias en prod (compuerta de H2) queda en el runbook sin bloquear la fase.
 
-**Plans**: TBD
+**Plans**: 17 plans en 12 olas
+
+Plans:
+
+- [x] 02.5-01-PLAN.md — ADR-028, notas de dominio y permisos inventario.contar / inventario.cerrar (W1)
+- [x] 02.5-02-PLAN.md — ola 0: payloads de bodega en las pruebas, fixtures y carpetas de bodega e inventario (W1)
+- [x] 02.5-03-PLAN.md — identificar_bulto en el resolvedor e idempotente público en app/core (W1)
+- [x] 02.5-04-PLAN.md — migración 0020: NO_UBICADO, zona protegida, conteo de inventario, RLS [BLOCKING schema local]; dominio_check (W2)
+- [x] 02.5-05-PLAN.md — TDD: zona en la derivación y conjuntos de inventario derivados de la matriz (W2)
+- [x] 02.5-06-PLAN.md — servicio: payloads de bodega, invariante de zona, zona en el detalle y en comparar (W3)
+- [x] 02.5-07-PLAN.md — módulo bodega: clasificación por zona y catálogos (W4)
+- [x] 02.5-08-PLAN.md — bodega: retener, desbloquear, corregir zona, foto y retenidos (W5)
+- [x] 02.5-09-PLAN.md — módulo inventario: abrir, leer sin eventos, anular y listar conteos (W5)
+- [x] 02.5-10-PLAN.md — inventario: reporte al cierre, congelado con huella, PDF; umbrales de cobertura (W6)
+- [x] 02.5-11-PLAN.md — consola: cliente, hooks, textos, componentes compartidos y diálogos de bodega (W7)
+- [x] 02.5-12-PLAN.md — consola: Clasificar, Retenidos y acciones en el detalle del envío (W8)
+- [x] 02.5-13-PLAN.md — consola: Inventario (conteos, sesión y reporte) (W8)
+- [x] 02.5-14-PLAN.md — menú «Bodega», e2e local/dev y proyecto de la compuerta (W9)
+- [x] 02.5-15-PLAN.md — herramienta de la compuerta D-19 y runbook §10 (W10)
+- [ ] 02.5-16-PLAN.md — suite desde cero, ciclo 1 con 0020 [BLOCKING schema dev], comparar y compuerta D-19 en dev (W11)
+- [ ] 02.5-17-PLAN.md — verificación D-01..D-19, R32 Complete, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
 
 ### Phase 3.1: Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
 

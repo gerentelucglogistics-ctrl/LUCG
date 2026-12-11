@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
 from app.core.errors import ErrorDominio
-from app.core.idempotency import ejecutar_idempotente, requerir_clave
+from app.core.idempotency import ejecutar_idempotente, idempotente, requerir_clave
 
 AMBITO = "test_idem"
 
@@ -100,3 +100,72 @@ def test_requerir_clave_invalida(valor: str | None) -> None:
 
 def test_requerir_clave_valida() -> None:
     assert requerir_clave("abc-123") == "abc-123"
+
+
+# --- idempotente: el envoltorio con savepoint (regla 4; antes privado de recepción, 2.5) -------------
+
+
+def _filas(s: Session, clave_guardada: str) -> int:
+    n: int = s.execute(
+        text("select count(*) from app.idempotencia where clave = :c"), {"c": clave_guardada}
+    ).scalar_one()
+    return n
+
+
+def test_idempotente_sin_clave_ejecuta_sin_guardar(s: Session) -> None:
+    llamadas, ejecutar = _contador()
+    antes = s.execute(text("select count(*) from app.idempotencia")).scalar_one()
+    assert idempotente(s, ambito=AMBITO, clave=None, cuerpo={"a": 1}, ejecutar=ejecutar) == {
+        "ok": True,
+        "n": 1,
+    }
+    assert idempotente(s, ambito=AMBITO, clave=None, cuerpo={"a": 1}, ejecutar=ejecutar)["n"] == 2
+    assert len(llamadas) == 2
+    assert s.execute(text("select count(*) from app.idempotencia")).scalar_one() == antes
+
+
+def test_idempotente_clave_nueva_ejecuta_y_guarda(s: Session) -> None:
+    clave = str(uuid.uuid4())
+    llamadas, ejecutar = _contador()
+    r = idempotente(s, ambito=AMBITO, clave=clave, cuerpo={"a": 1}, ejecutar=ejecutar)
+    assert r == {"ok": True, "n": 1}
+    assert len(llamadas) == 1
+    assert _filas(s, f"{AMBITO}:{clave}") == 1
+
+
+def test_idempotente_misma_clave_mismo_cuerpo_no_reejecuta(s: Session) -> None:
+    clave = str(uuid.uuid4())
+    llamadas, ejecutar = _contador()
+    primera = idempotente(s, ambito=AMBITO, clave=clave, cuerpo={"a": 1}, ejecutar=ejecutar)
+    segunda = idempotente(s, ambito=AMBITO, clave=clave, cuerpo={"a": 1}, ejecutar=ejecutar)
+    assert segunda == primera
+    assert len(llamadas) == 1
+
+
+def test_idempotente_misma_clave_otro_cuerpo_422(s: Session) -> None:
+    clave = str(uuid.uuid4())
+    _, ejecutar = _contador()
+    idempotente(s, ambito=AMBITO, clave=clave, cuerpo={"a": 1}, ejecutar=ejecutar)
+    with pytest.raises(ErrorDominio) as e:
+        idempotente(s, ambito=AMBITO, clave=clave, cuerpo={"a": 2}, ejecutar=ejecutar)
+    assert (e.value.codigo, e.value.status) == ("IDEMPOTENCY_KEY_REUTILIZADA", 422)
+
+
+def test_idempotente_si_ejecutar_falla_revierte_el_savepoint(s: Session) -> None:
+    """Lo escrito por `ejecutar` antes de fallar se deshace y no queda fila de idempotencia."""
+    clave, testigo = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def ejecutar() -> dict[str, Any]:
+        s.execute(
+            text(
+                "insert into app.idempotencia (clave, hash_cuerpo, respuesta, expira_en)"
+                " values (:c, 'x', '{}'::jsonb, now() + interval '1 day')"
+            ),
+            {"c": testigo},
+        )
+        raise RuntimeError("falla")
+
+    with pytest.raises(RuntimeError):
+        idempotente(s, ambito=AMBITO, clave=clave, cuerpo={"a": 1}, ejecutar=ejecutar)
+    assert _filas(s, f"{AMBITO}:{clave}") == 0
+    assert _filas(s, testigo) == 0

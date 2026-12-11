@@ -154,6 +154,25 @@ def test_ningun_externo_captura_ni_imprime_etiquetas() -> None:
     assert permisos_de(["repartidor"]).isdisjoint(NUEVOS_2_4)
 
 
+NUEVOS_2_5 = frozenset({"inventario.contar", "inventario.cerrar"})
+
+
+def test_permisos_de_inventario() -> None:
+    """Fase 2.5 (D-12, ADR-028, T-2.5-01): bodega y coordinador cuentan; solo coordinador y superadministrador
+    cierran y anulan."""
+    assert PERMISOS["inventario.contar"] == {"superadministrador", "coordinador", "bodega"}
+    assert PERMISOS["inventario.cerrar"] == {"superadministrador", "coordinador"}
+    for permiso in NUEVOS_2_5:
+        assert ambito_requerido(permiso) == "lucg"
+    assert "inventario.cerrar" not in permisos_de(["bodega"])
+
+
+def test_ningun_externo_cuenta_inventario() -> None:
+    """T-2.5-02: la cuenta no ve inventario hasta 5.2; el repartidor no cuenta."""
+    externos_y_repartidor = permisos_de(EXTERNOS | {"repartidor"})
+    assert not {p for p in externos_y_repartidor if p.startswith("inventario.")}
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p

@@ -59,11 +59,19 @@ _RECAUDO_PREVIO = {
     T.RECAUDO_LEGALIZADO: EstadoRecaudo.COBRADO,
     T.RECAUDO_GIRADO: EstadoRecaudo.LEGALIZADO,
 }
-# Payloads mínimos válidos por tipo (columna «condición»): ENVIO_CREADO cubre sus dos destinos.
+# Zona fija de los payloads de bodega: la derivación no consulta el catálogo (las exhaustivas DB la cambian
+# por una zona activa real con `payload_de`).
+ZONA_PRUEBA = str(uuid.UUID(int=301))
+# Payloads mínimos válidos por tipo (columna «condición»): ENVIO_CREADO cubre sus dos destinos. Los de bodega
+# son los que exige el servicio (ADR-028): CLASIFICADO con zona, BLOQUEADO con motivo (OTRO pide observación)
+# y DESBLOQUEADO con observación (y zona, por si el envío aún no tiene).
 _PAYLOADS: dict[TipoEvento, list[dict[str, Any]]] = {
     T.ENVIO_CREADO: [{"incluye_recogida": False}, {"incluye_recogida": True}],
     T.SINIESTRO: [{"valor_cobrado": "50000", "soporte": "correo de la cuenta"}],
     T.NOVEDAD_DECISION: [{"decision": "reasignar"}],
+    T.CLASIFICADO: [{"zona_id": ZONA_PRUEBA}],
+    T.BLOQUEADO: [{"motivo": "OTRO", "observacion": "prueba exhaustiva"}],
+    T.DESBLOQUEADO: [{"observacion": "prueba exhaustiva", "zona_id": ZONA_PRUEBA}],
 }
 
 

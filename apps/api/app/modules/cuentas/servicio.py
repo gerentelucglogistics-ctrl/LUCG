@@ -29,6 +29,7 @@ from app.modules.cuentas.esquemas import (
     CuentaCambiosIn,
     CuentaFichaOut,
     CuentaIn,
+    CuentaOpcionOut,
     CuentaOut,
     EstadoCuenta,
 )
@@ -57,6 +58,7 @@ _LISTAR = text(  # solo se componen constantes del módulo; los valores van como
       and (cast(:conector as text) is null or ({PREDICADO_CONECTOR}))
     """  # noqa: S608
 )
+_OPCIONES = text("select c.id, c.nombre from app.cuentas c order by lower(c.nombre), c.id")
 _USA_CONECTOR = text(
     f"select exists (select 1 from app.cuentas c where c.id = :id and ({PREDICADO_CONECTOR}))"  # noqa: S608
 )
@@ -114,6 +116,12 @@ def listar_cuentas(
     vigentes = contratos_vigentes(s, [f["id"] for f in filas])
     cuentas = [_salida(f, f["id"] in vigentes) for f in filas]
     return sorted(cuentas, key=lambda c: (not c.contrato_vigente, c.nombre.casefold()))
+
+
+def opciones_cuentas(s: Session) -> list[CuentaOpcionOut]:
+    """Todas las cuentas visibles (activas e inactivas: una inactiva puede tener bultos retenidos o en
+    bodega), solo id y nombre, por nombre. Para los filtros de Retenidos y de Inventario (ME-03 de 2.5)."""
+    return [CuentaOpcionOut.model_validate(dict(f)) for f in s.execute(_OPCIONES).mappings()]
 
 
 def cuentas_con_conector(s: Session, conector: Literal["IMILE"]) -> list[CuentaOut]:

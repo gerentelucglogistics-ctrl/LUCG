@@ -1533,6 +1533,414 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bodega/zonas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Zonas
+         * @description Zonas activas del catálogo, para elegir la zona al clasificar o desbloquear.
+         */
+        get: operations["bodega_listar_zonas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/cuentas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Cuentas
+         * @description Cuentas (id y nombre) para el filtro de la vista de retenidos (D-18).
+         */
+        get: operations["bodega_listar_cuentas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/motivos-bloqueo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Motivos
+         * @description Motivos de bloqueo activos; NO_UBICADO no es seleccionable en el bloqueo general (D-10).
+         */
+        get: operations["bodega_listar_motivos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/envios/{envio_id}/zona": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Zona Envio
+         * @description Zona actual del envío y la propuesta (la actual o la única activa de su municipio).
+         */
+        get: operations["bodega_zona_envio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/clasificacion/lecturas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leer Para Clasificar
+         * @description Identifica lo leído y propone la zona (D-01, D-03..D-05). No escribe nada.
+         */
+        post: operations["bodega_leer_para_clasificar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/clasificaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clasificar
+         * @description Clasifica un bulto en la zona elegida; reenviar con la misma clave devuelve la misma respuesta.
+         */
+        post: operations["bodega_clasificar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/bloqueos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retener
+         * @description Retiene un envío (cada bulto que admite bloqueo) o un bulto NO_UBICADO de un conteo cerrado.
+         */
+        post: operations["bodega_retener"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/desbloqueos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Desbloquear
+         * @description Libera los bultos retenidos del envío (o uno); sin zona en el envío exige `zona_id`.
+         */
+        post: operations["bodega_desbloquear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/correcciones-zona": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Corregir Zona
+         * @description Corrige la zona del envío con una CORRECCION (no cambia estados ni custodia).
+         */
+        post: operations["bodega_corregir_zona"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/retenidos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Retenidos
+         * @description Bultos retenidos con motivo, quién, desde y días retenido (Bogotá), el más antiguo primero.
+         */
+        get: operations["bodega_listar_retenidos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/envios/{envio_id}/fotos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subir Foto
+         * @description Sube la foto JPEG (≤ 512 KB) de un bloqueo y devuelve su id (sha256).
+         *
+         *     Sin `Idempotency-Key`: la ruta en Storage sale del contenido y la subida usa `x-upsert`.
+         */
+        post: operations["bodega_subir_foto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bodega/envios/{envio_id}/fotos/{sha256}/url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Url Foto
+         * @description URL firmada (300 s) de una foto que un BLOQUEADO del envío referencia; si no, 404.
+         */
+        get: operations["bodega_url_foto"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventario/bodegas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Bodegas
+         * @description Bodegas activas, la principal primero.
+         */
+        get: operations["inventario_listar_bodegas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventario/cuentas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Cuentas
+         * @description Cuentas (id y nombre) para el filtro «una cuenta» al abrir un conteo.
+         */
+        get: operations["inventario_listar_cuentas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventario/conteos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Conteos
+         * @description Conteos, el más reciente primero; `estado` filtra solo si viene.
+         */
+        get: operations["inventario_listar_conteos"];
+        put?: never;
+        /**
+         * Abrir Conteo
+         * @description Abre un conteo de una bodega activa (uno solo ABIERTO por bodega y filtros: 409 CONTEO_YA_ABIERTO).
+         */
+        post: operations["inventario_abrir_conteo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventario/conteos/{conteo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detalle Conteo
+         * @description Cabecera, bultos leídos y las últimas 20 lecturas (404 CONTEO_NO_ENCONTRADO).
+         */
+        get: operations["inventario_detalle_conteo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventario/conteos/{conteo_id}/lecturas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leer
+         * @description Registra una lectura en un conteo ABIERTO (409 CONTEO_CERRADO si no); nunca registra eventos.
+         */
+        post: operations["inventario_leer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventario/conteos/{conteo_id}/anulacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Anular Conteo
+         * @description Anula un conteo ABIERTO con motivo (solo coordinador y superadministrador).
+         */
+        post: operations["inventario_anular_conteo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventario/conteos/{conteo_id}/cierre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cerrar Conteo
+         * @description Cierra un conteo ABIERTO con el reporte congelado y su huella (solo coordinador y superadministrador;
+         *     409 CONTEO_CERRADO si ya está cerrado o anulado). Nunca registra eventos.
+         */
+        post: operations["inventario_cerrar_conteo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventario/conteos/{conteo_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pdf Conteo
+         * @description URL firmada (300 s) del PDF del conteo CERRADO; se genera la primera vez (409 CONTEO_NO_CERRADO si
+         *     está abierto o anulado).
+         */
+        get: operations["inventario_pdf_conteo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -1605,6 +2013,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AbrirConteoIn
+         * @description Conteo de una bodega: total, o filtrado por cuenta o por zona (D-07).
+         */
+        AbrirConteoIn: {
+            /**
+             * Bodega Id
+             * Format: uuid
+             */
+            bodega_id: string;
+            /** Filtro Cuenta Id */
+            filtro_cuenta_id?: string | null;
+            /** Filtro Zona Id */
+            filtro_zona_id?: string | null;
+        };
         /**
          * AceptacionIn
          * @description Qué texto, en qué versión y a qué hora lo aceptó el usuario en su dispositivo.
@@ -1806,6 +2229,11 @@ export interface components {
             bulto_id: string;
             avance: components["schemas"]["Avance"];
         };
+        /** AnularConteoIn */
+        AnularConteoIn: {
+            /** Motivo */
+            motivo: string;
+        };
         /**
          * Avance
          * @description Avance de la recepción, calculado en la API (regla 5: el navegador solo lo muestra).
@@ -1838,6 +2266,28 @@ export interface components {
             ultima_entrega_importada: string | null;
             /** Ultima Importacion Entregas */
             ultima_importacion_entregas: string | null;
+        };
+        /**
+         * BodegaOut
+         * @description Bodega activa donde se puede abrir un conteo.
+         */
+        BodegaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Principal */
+            principal: boolean;
+        };
+        /** Body_bodega_subir_foto */
+        Body_bodega_subir_foto: {
+            /** Archivo */
+            archivo: string;
         };
         /** Body_importar_imile_api_v1_importaciones_imile_post */
         Body_importar_imile_api_v1_importaciones_imile_post: {
@@ -1914,6 +2364,36 @@ export interface components {
             envio: components["schemas"]["TramoCustodiaOut"][];
             /** Bultos */
             bultos: components["schemas"]["CadenaBultoOut"][];
+        };
+        /**
+         * CandidatoBultoOut
+         * @description Candidato de una lectura AMBIGUO (D-04): un bulto por fila. `admite_etiqueta` lo decide la API: solo
+         *     cuentas sin conector (ADR-027; nada de IMILE se reetiqueta).
+         */
+        CandidatoBultoOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Cuenta */
+            cuenta: string;
+            /** Posicion */
+            posicion: number | null;
+            /** Admite Etiqueta */
+            admite_etiqueta: boolean;
         };
         /**
          * CandidatoLecturaOut
@@ -2125,6 +2605,62 @@ export interface components {
             motivo: string;
         };
         /**
+         * ClasificacionIn
+         * @description Clasificar un bulto en una zona (D-01). `confirma_diferencia` debe ser `true` (booleano) para un bulto
+         *     en CON_DIFERENCIA_RECEPCION (D-05). La `Idempotency-Key` la genera la consola por clasificación.
+         */
+        ClasificacionIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Zona Id
+             * Format: uuid
+             */
+            zona_id: string;
+            /**
+             * Confirma Diferencia
+             * @default false
+             */
+            confirma_diferencia: boolean;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * ClasificacionOut
+         * @description Resultado de clasificar (Pitfall 7): el estado del bulto **y** el agregado del envío, con cuántos de
+         *     sus bultos están ya clasificados (DISPONIBLE_ASIGNACION).
+         */
+        ClasificacionOut: {
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            estado_bulto: components["schemas"]["EstadoOperativo"];
+            estado_envio: components["schemas"]["EstadoOperativo"];
+            zona: components["schemas"]["ZonaOut"];
+            /** Clasificados */
+            clasificados: number;
+            /** Total Bultos */
+            total_bultos: number;
+        };
+        /**
          * ClausulaTransmisionIn
          * @description Registro de la cláusula de transmisión: versión del texto y fecha de firma.
          */
@@ -2172,12 +2708,138 @@ export interface components {
             /** Correo */
             correo?: string | null;
         };
+        /**
+         * ConteoDetalleOut
+         * @description Cabecera, total de bultos leídos y las últimas 20 lecturas, la más reciente primero; un conteo CERRADO
+         *     trae además su contenido congelado (`ContenidoConteo`, D-13) y la situación actual de sus no encontrados
+         *     (`no_encontrados_actuales`, ME-02).
+         */
+        ConteoDetalleOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Bodega Id
+             * Format: uuid
+             */
+            bodega_id: string;
+            /** Bodega */
+            bodega: string;
+            /** Filtro Cuenta Id */
+            filtro_cuenta_id: string | null;
+            /** Cuenta */
+            cuenta: string | null;
+            /** Filtro Zona Id */
+            filtro_zona_id: string | null;
+            /** Zona */
+            zona: string | null;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "CERRADO" | "ANULADO";
+            /**
+             * Abierto Por
+             * Format: uuid
+             */
+            abierto_por: string;
+            /** Abierto Por Nombre */
+            abierto_por_nombre?: string | null;
+            /**
+             * Abierto En
+             * Format: date-time
+             */
+            abierto_en: string;
+            /** Cerrado En */
+            cerrado_en: string | null;
+            /** Anulado En */
+            anulado_en: string | null;
+            /** Totales */
+            totales?: {
+                [key: string]: number;
+            } | null;
+            /** Motivo Anulacion */
+            motivo_anulacion: string | null;
+            /** Leidos */
+            leidos: number;
+            /** Ultimas */
+            ultimas: components["schemas"]["LecturaRegistradaOut"][];
+            /** Contenido */
+            contenido?: {
+                [key: string]: unknown;
+            } | null;
+            /** Huella */
+            huella?: string | null;
+            /**
+             * No Encontrados Actuales
+             * @default []
+             */
+            no_encontrados_actuales: components["schemas"]["NoEncontradoActualOut"][];
+        };
         /** ConteoEntregasOut */
         ConteoEntregasOut: {
             /** Das */
             das: number;
             /** Entregas */
             entregas: number;
+        };
+        /**
+         * ConteoResumenOut
+         * @description Cabecera de un conteo (sin contenido congelado). `totales` son los del reporte congelado: solo en un
+         *     conteo CERRADO (en uno ABIERTO no hay nada esperado que mostrar, D-09).
+         */
+        ConteoResumenOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Bodega Id
+             * Format: uuid
+             */
+            bodega_id: string;
+            /** Bodega */
+            bodega: string;
+            /** Filtro Cuenta Id */
+            filtro_cuenta_id: string | null;
+            /** Cuenta */
+            cuenta: string | null;
+            /** Filtro Zona Id */
+            filtro_zona_id: string | null;
+            /** Zona */
+            zona: string | null;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "CERRADO" | "ANULADO";
+            /**
+             * Abierto Por
+             * Format: uuid
+             */
+            abierto_por: string;
+            /** Abierto Por Nombre */
+            abierto_por_nombre?: string | null;
+            /**
+             * Abierto En
+             * Format: date-time
+             */
+            abierto_en: string;
+            /** Cerrado En */
+            cerrado_en: string | null;
+            /** Anulado En */
+            anulado_en: string | null;
+            /** Totales */
+            totales?: {
+                [key: string]: number;
+            } | null;
         };
         /** ConteosEquivalenciasOut */
         ConteosEquivalenciasOut: {
@@ -2315,6 +2977,42 @@ export interface components {
          */
         ControlCalidad: "WEB_SIN_APP" | "SIN_COORDENADAS" | "MISMO_PUNTO" | "RAFAGA" | "RECEPTOR_OTROS_SIN_NOMBRE" | "FUERA_HORARIO" | "OFFLINE_TARDIO" | "MUNICIPIO_DISTINTO";
         /**
+         * CorreccionZonaIn
+         * @description Corregir la zona de un envío (D-06): CORRECCION sin `estado_destino`, con motivo y la hora del
+         *     dispositivo (regla 7, LO-05).
+         */
+        CorreccionZonaIn: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Zona Id
+             * Format: uuid
+             */
+            zona_id: string;
+            /** Motivo */
+            motivo: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * CorreccionZonaOut
+         * @description La CORRECCION registrada y la zona del envío después.
+         */
+        CorreccionZonaOut: {
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            zona: components["schemas"]["ZonaOut"];
+        };
+        /**
          * CuentaCambiosIn
          * @description Cambios de una cuenta; el tipo no se edita y lo que no viene no se toca (`model_fields_set`).
          */
@@ -2382,6 +3080,20 @@ export interface components {
             contrato_inicial?: components["schemas"]["ContratoIn"] | null;
         };
         /**
+         * CuentaOpcionOut
+         * @description Cuenta para el selector de filtro de las pantallas de bodega e inventario: solo id y nombre (ME-03 de
+         *     2.5). Se sirve con el permiso de la pantalla, no con `cuentas.ver`, que bodega no tiene.
+         */
+        CuentaOpcionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
+        };
+        /**
          * CuentaOut
          * @description Cuenta de la lista; `contrato_vigente` no expone reglas ni montos, solo si hay contrato hoy.
          *
@@ -2437,6 +3149,52 @@ export interface components {
             foto_id?: string | null;
             /** Observacion */
             observacion?: string | null;
+        };
+        /**
+         * DesbloqueoIn
+         * @description Liberar los bultos retenidos del envío, o solo `bulto_id` (D-17). `zona_id` es obligatoria si el envío
+         *     aún no tiene zona (ZONA_REQUERIDA).
+         */
+        DesbloqueoIn: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Observacion */
+            observacion: string;
+            /** Zona Id */
+            zona_id?: string | null;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * DesbloqueoOut
+         * @description Resultado de desbloquear: un DESBLOQUEADO por bulto liberado y la zona del envío después.
+         *     `omitidos_no_ubicado`: bultos que siguen retenidos porque su bloqueo es NO_UBICADO y se pidió liberar el
+         *     envío entero (ME-01); se liberan uno a uno.
+         */
+        DesbloqueoOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Eventos */
+            eventos: string[];
+            /** Liberados */
+            liberados: number;
+            /**
+             * Omitidos No Ubicado
+             * @default 0
+             */
+            omitidos_no_ubicado: number;
+            zona: components["schemas"]["ZonaOut"] | null;
         };
         /**
          * DescuentosOut
@@ -2666,6 +3424,7 @@ export interface components {
             fecha_limite: string | null;
             /** Municipio Codigo */
             municipio_codigo: string | null;
+            zona?: components["schemas"]["ZonaRef"] | null;
             /**
              * Creado En
              * Format: date-time
@@ -3193,6 +3952,120 @@ export interface components {
             job_id: number;
         };
         /**
+         * LecturaBodegaIn
+         * @description Una lectura del lector o la cámara en bodega (no escribe nada).
+         */
+        LecturaBodegaIn: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * LecturaClasificacionOut
+         * @description Lo leído en la pantalla de clasificación (D-01, D-03..D-05), sin escribir nada.
+         *
+         *     - IDENTIFICADO: un bulto que se puede clasificar, con la zona propuesta (sin ella, el operador elige).
+         *     - NO_CLASIFICABLE: el bulto está en un estado que la matriz no deja clasificar (`estado_bulto`).
+         *     - YA_CLASIFICADO: la guía o la referencia de un envío sin códigos propios que ya no tiene bultos por
+         *       clasificar.
+         *     - AMBIGUO: el código señala varios bultos (`candidatos`); LEER_CODIGO_BULTO: hay que leer el rótulo de la
+         *       caja; NO_ENCONTRADO: nada coincide.
+         *
+         *     `requiere_confirmar_diferencia`: el bulto está en CON_DIFERENCIA_RECEPCION y clasificar exige confirmarlo
+         *     (D-05). `aviso_envio_con_diferencia`: el envío tiene diferencia de recepción pero este bulto no (solo
+         *     informativo). `retenible`: algún bulto del envío se puede bloquear (la consola ofrece «retener»).
+         *     `elegido_por_guia`: se leyó la guía o la referencia de un envío de varios bultos sin código propio y la
+         *     API eligió el primero que se puede clasificar (P1 de ADR-028); la consola pide imprimir la etiqueta LUCG
+         *     para distinguir las cajas (HI-01).
+         */
+        LecturaClasificacionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "IDENTIFICADO" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "YA_CLASIFICADO" | "NO_ENCONTRADO" | "NO_CLASIFICABLE";
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado?: string | null;
+            /** Posicion */
+            posicion?: string | null;
+            /** Cuenta Id */
+            cuenta_id?: string | null;
+            /** Cuenta */
+            cuenta?: string | null;
+            /** Municipio Codigo */
+            municipio_codigo?: string | null;
+            /** Municipio */
+            municipio?: string | null;
+            estado_bulto?: components["schemas"]["EstadoOperativo"] | null;
+            estado_envio?: components["schemas"]["EstadoOperativo"] | null;
+            zona_propuesta?: components["schemas"]["ZonaOut"] | null;
+            /**
+             * Requiere Confirmar Diferencia
+             * @default false
+             */
+            requiere_confirmar_diferencia: boolean;
+            /**
+             * Aviso Envio Con Diferencia
+             * @default false
+             */
+            aviso_envio_con_diferencia: boolean;
+            /**
+             * Retenible
+             * @default false
+             */
+            retenible: boolean;
+            /**
+             * Elegido Por Guia
+             * @default false
+             */
+            elegido_por_guia: boolean;
+            /**
+             * Candidatos
+             * @default []
+             */
+            candidatos: components["schemas"]["CandidatoBultoOut"][];
+        };
+        /**
+         * LecturaConteoIn
+         * @description Una lectura del lector o la cámara durante el conteo.
+         */
+        LecturaConteoIn: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * LecturaConteoOut
+         * @description Resultado de una lectura: qué pasó, la guía y el código mostrado del bulto, y cuántos van leídos.
+         */
+        LecturaConteoOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "LEIDO" | "YA_LEIDO" | "NO_IDENTIFICADO" | "AMBIGUO" | "LEER_CODIGO_BULTO";
+            /** Guia Lucg */
+            guia_lucg?: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado?: string | null;
+            /** Leidos */
+            leidos: number;
+        };
+        /**
          * LecturaIn
          * @description Una lectura del lector o la cámara; la `Idempotency-Key` la genera la consola por lectura.
          */
@@ -3290,6 +4163,37 @@ export interface components {
             /** Hora Dispositivo */
             hora_dispositivo: string | null;
         };
+        /**
+         * LecturaRegistradaOut
+         * @description Una lectura guardada del conteo (lo leído tal cual, sin datos del destinatario).
+         */
+        LecturaRegistradaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Codigo Leido */
+            codigo_leido: string;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "IDENTIFICADO" | "NO_IDENTIFICADO" | "AMBIGUO";
+            /** Envio Id */
+            envio_id: string | null;
+            /** Bulto Id */
+            bulto_id: string | null;
+            /** Guia Lucg */
+            guia_lucg: string | null;
+            /**
+             * Leido En
+             * Format: date-time
+             */
+            leido_en: string;
+            /** Hora Dispositivo */
+            hora_dispositivo: string | null;
+        };
         /** LoteIn */
         LoteIn: {
             /**
@@ -3319,6 +4223,18 @@ export interface components {
         MotivoCuentaIn: {
             /** Motivo */
             motivo: string;
+        };
+        /**
+         * MotivoOut
+         * @description Motivo de bloqueo activo; `seleccionable` es falso para NO_UBICADO (solo desde un conteo, D-10).
+         */
+        MotivoOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Seleccionable */
+            seleccionable: boolean;
         };
         /**
          * MotivoUsuarioIn
@@ -3360,6 +4276,26 @@ export interface components {
             nombre: string;
             /** Activo */
             activo: boolean;
+        };
+        /**
+         * NoEncontradoActualOut
+         * @description Situación de hoy de un bulto NO_ENCONTRADO del reporte congelado (ME-02), que el reporte no cambia.
+         *
+         *     `movimiento_posterior`: después del cierre el bulto tuvo un evento que dice algo de su presencia (se
+         *     escaneó, se liberó, se movió; no un BLOQUEADO ni una CORRECCION solo de zona) o lo leyó otro conteo.
+         *     `retenible`: se puede retener ahora como NO_UBICADO desde este conteo (D-10).
+         */
+        NoEncontradoActualOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            estado: components["schemas"]["EstadoOperativo"];
+            /** Movimiento Posterior */
+            movimiento_posterior: boolean;
+            /** Retenible */
+            retenible: boolean;
         };
         /** NoLiquidableIn */
         NoLiquidableIn: {
@@ -3457,6 +4393,17 @@ export interface components {
             /** Items */
             items: components["schemas"]["CargoOut"][];
         };
+        /** PaginaConteos */
+        PaginaConteos: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["ConteoResumenOut"][];
+        };
         /** PaginaEquivalenciasOut */
         PaginaEquivalenciasOut: {
             /** Total */
@@ -3541,6 +4488,16 @@ export interface components {
             limite: number;
             /** Items */
             items: components["schemas"]["RelacionOut"][];
+        };
+        /**
+         * PaginaRetenidos
+         * @description Una página de retenidos, ordenados por `desde`; `total` con los mismos filtros.
+         */
+        PaginaRetenidos: {
+            /** Total */
+            total: number;
+            /** Renglones */
+            renglones: components["schemas"]["RetenidoOut"][];
         };
         /** PaginaVencimientosOut */
         PaginaVencimientosOut: {
@@ -4154,6 +5111,94 @@ export interface components {
             riesgo_perdido: number | null;
         };
         /**
+         * RetencionIn
+         * @description Retener un envío entero (`envio_id`, D-15) o un bulto no ubicado en un conteo cerrado (`bulto_id` con
+         *     motivo NO_UBICADO y `conteo_id`, D-10): exactamente uno de los dos. `foto_id` es el sha256 de una foto
+         *     subida a `POST /bodega/envios/{envio_id}/fotos` (D-16).
+         */
+        RetencionIn: {
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Motivo */
+            motivo: string;
+            /** Observacion */
+            observacion?: string | null;
+            /** Foto Id */
+            foto_id?: string | null;
+            /** Conteo Id */
+            conteo_id?: string | null;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * RetencionOut
+         * @description Resultado de retener: un evento BLOQUEADO por bulto retenido, «`retenidos` de `total_bultos`».
+         */
+        RetencionOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Eventos */
+            eventos: string[];
+            /** Retenidos */
+            retenidos: number;
+            /** Total Bultos */
+            total_bultos: number;
+        };
+        /**
+         * RetenidoOut
+         * @description Un bulto BLOQUEADO_BODEGA con su bloqueo vigente (el último BLOQUEADO del bulto). `desde` es la hora
+         *     del servidor (UTC); `dias_retenido`, días calendario de America/Bogota hasta ahora, calculados en la API.
+         *     `zona_actual` y `zona_propuesta` sirven al desbloqueo (D-17).
+         */
+        RetenidoOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Codigo */
+            codigo: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Cuenta */
+            cuenta: string;
+            /** Motivo */
+            motivo: string | null;
+            /** Motivo Nombre */
+            motivo_nombre: string | null;
+            /** Observacion */
+            observacion: string | null;
+            /** Retenido Por */
+            retenido_por: string | null;
+            /**
+             * Desde
+             * Format: date-time
+             */
+            desde: string;
+            /** Dias Retenido */
+            dias_retenido: number;
+            zona_actual: components["schemas"]["ZonaOut"] | null;
+            zona_propuesta: components["schemas"]["ZonaOut"] | null;
+        };
+        /**
          * RolesUsuarioIn
          * @description Cambio de roles de un usuario interno (D-03); `repartidor_id` si gana el rol repartidor.
          */
@@ -4453,6 +5498,16 @@ export interface components {
             expira_en_segundos: number;
         };
         /**
+         * UrlPdfConteoOut
+         * @description URL firmada del PDF del conteo en el bucket privado de actas.
+         */
+        UrlPdfConteoOut: {
+            /** Url */
+            url: string;
+            /** Expira En Segundos */
+            expira_en_segundos: number;
+        };
+        /**
          * UsuarioOut
          * @description Usuario sin correo, enlace ni clave.
          */
@@ -4601,6 +5656,48 @@ export interface components {
             permisos: string[];
             /** Cuenta Id */
             cuenta_id: string | null;
+        };
+        /**
+         * ZonaEnvioOut
+         * @description Zona de un envío (D-17): la actual, la propuesta (la actual o la única del municipio) y si le falta.
+         */
+        ZonaEnvioOut: {
+            zona_actual: components["schemas"]["ZonaOut"] | null;
+            zona_propuesta: components["schemas"]["ZonaOut"] | null;
+            /** Requiere Zona */
+            requiere_zona: boolean;
+        };
+        /**
+         * ZonaOut
+         * @description Zona de reparto del catálogo (`app.zonas`).
+         */
+        ZonaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Municipio Codigo */
+            municipio_codigo: string;
+        };
+        /**
+         * ZonaRef
+         * @description Zona del envío (ADR-028 §1): la fija CLASIFICADO, DESBLOQUEADO o una CORRECCION.
+         */
+        ZonaRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
         };
     };
     responses: never;
@@ -7526,6 +8623,727 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_listar_zonas: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZonaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_listar_cuentas: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaOpcionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_listar_motivos: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotivoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_zona_envio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                envio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZonaEnvioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_leer_para_clasificar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LecturaBodegaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LecturaClasificacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_clasificar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClasificacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClasificacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_retener: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetencionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetencionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_desbloquear: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DesbloqueoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesbloqueoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_corregir_zona: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorreccionZonaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorreccionZonaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_listar_retenidos: {
+        parameters: {
+            query?: {
+                cuenta_id?: string | null;
+                motivo?: string | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaRetenidos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_subir_foto: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                envio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_bodega_subir_foto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FotoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bodega_url_foto: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                envio_id: string;
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlFotoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_listar_bodegas: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BodegaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_listar_cuentas: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaOpcionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_listar_conteos: {
+        parameters: {
+            query?: {
+                estado?: ("ABIERTO" | "CERRADO" | "ANULADO") | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaConteos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_abrir_conteo: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbrirConteoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConteoResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_detalle_conteo: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                conteo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConteoDetalleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_leer: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conteo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LecturaConteoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LecturaConteoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_anular_conteo: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conteo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnularConteoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConteoResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_cerrar_conteo: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conteo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConteoDetalleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_pdf_conteo: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                conteo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlPdfConteoOut"];
                 };
             };
             /** @description Validation Error */
