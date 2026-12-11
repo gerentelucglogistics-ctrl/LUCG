@@ -23,6 +23,7 @@ from app.modules.recepcion.plantilla import (
     MAX_FILAS,
     OBLIGATORIAS,
     FilaRelacion,
+    Vistos,
     codigos_de_bultos,
     leer_filas,
     plantilla_xlsx,
@@ -63,7 +64,7 @@ def csv_bytes(lineas: list[str], bom: bool = True) -> bytes:
 def validar(**cambios: Any) -> FilaRelacion:
     from app.modules.conectores.imile.lectura import FilaLeida
 
-    return validar_fila(FilaLeida(2, {**BASE, **cambios}), set())
+    return validar_fila(FilaLeida(2, {**BASE, **cambios}), Vistos())
 
 
 def motivo(**cambios: Any) -> str:
@@ -73,12 +74,12 @@ def motivo(**cambios: Any) -> str:
 
 
 def validar_todas(datos: bytes, formato: str) -> list[FilaRelacion | str]:
-    """Cada fila validada o el motivo de su error, con el mismo conjunto de referencias vistas."""
-    vistas: set[str] = set()
+    """Cada fila validada o el motivo de su error, con las mismas referencias y códigos vistos."""
+    vistos = Vistos()
     salida: list[FilaRelacion | str] = []
     for fila in leer_filas(datos, formato):  # type: ignore[arg-type]
         try:
-            salida.append(validar_fila(fila, vistas))
+            salida.append(validar_fila(fila, vistos))
         except ErrorFila as e:
             salida.append(e.motivo)
     return salida
@@ -296,12 +297,83 @@ def test_limpieza_de_textos_y_numeros_nativos() -> None:
 def test_referencia_repetida_en_el_archivo() -> None:
     from app.modules.conectores.imile.lectura import FilaLeida
 
-    vistas: set[str] = set()
-    validar_fila(FilaLeida(2, BASE), vistas)
-    assert vistas == {"REF-1"}
+    vistos = Vistos()
+    validar_fila(FilaLeida(2, BASE), vistos)
+    assert vistos.referencias == {"REF-1"}
     with pytest.raises(ErrorFila) as e:
-        validar_fila(FilaLeida(3, {**BASE, "referencia": " REF-1 "}), vistas)
+        validar_fila(FilaLeida(3, {**BASE, "referencia": " REF-1 "}), vistos)
     assert e.value.motivo == "REFERENCIA_REPETIDA"
+
+
+# --- códigos de bulto en otra fila (D-02, ADR-026) ----------------------------------------------------
+
+
+def validar_filas(*cambios: dict[str, Any]) -> list[FilaRelacion | str]:
+    """Valida filas consecutivas (2, 3, …) de un mismo archivo: cada una validada o su motivo."""
+    from app.modules.conectores.imile.lectura import FilaLeida
+
+    vistos = Vistos()
+    salida: list[FilaRelacion | str] = []
+    for i, c in enumerate(cambios, start=2):
+        try:
+            salida.append(validar_fila(FilaLeida(i, {**BASE, **c}), vistos))
+        except ErrorFila as e:
+            salida.append(e.motivo)
+    return salida
+
+
+def test_codigo_repetido_en_otra_fila() -> None:
+    primera, segunda = validar_filas(
+        {"referencia": "A", "codigos_bulto": "CAJA-1"}, {"referencia": "B", "codigos_bulto": "CAJA-1"}
+    )
+    assert isinstance(primera, FilaRelacion)
+    assert segunda == "CODIGO_EN_OTRA_FILA"
+    assert "CAJA-1" not in segunda
+
+
+def test_referencia_igual_a_un_codigo_de_otra_fila() -> None:
+    primera, segunda = validar_filas({"referencia": "A", "codigos_bulto": "B"}, {"referencia": "B"})
+    assert isinstance(primera, FilaRelacion)
+    assert segunda == "CODIGO_EN_OTRA_FILA"
+
+
+def test_codigo_igual_a_la_referencia_de_otra_fila() -> None:
+    primera, segunda = validar_filas({"referencia": "B"}, {"referencia": "A", "codigos_bulto": "B"})
+    assert isinstance(primera, FilaRelacion)
+    assert segunda == "CODIGO_EN_OTRA_FILA"
+
+
+def test_codigo_igual_a_un_sintetico_de_otra_fila() -> None:
+    primera, segunda = validar_filas(
+        {"referencia": "R", "bultos": 3}, {"referencia": "S", "codigos_bulto": "R#2"}
+    )
+    assert isinstance(primera, FilaRelacion)
+    assert segunda == "CODIGO_EN_OTRA_FILA"
+
+
+def test_codigo_igual_a_su_propia_referencia_no_es_otra_fila() -> None:
+    sintetico, propio, siguiente = validar_filas(
+        {"referencia": "U"}, {"referencia": "R", "codigos_bulto": "R"}, {"referencia": "S"}
+    )
+    assert isinstance(sintetico, FilaRelacion) and sintetico.codigos_bulto == ()
+    assert isinstance(propio, FilaRelacion) and propio.codigos_bulto == ("R",)
+    assert isinstance(siguiente, FilaRelacion)
+
+
+def test_codigos_de_una_fila_con_error_posterior_quedan_vistos_en_otra_fila() -> None:
+    """Los códigos quedan vistos al pasar su validación, igual que la referencia: el resultado no depende de
+    qué filas ya se hicieron, así que reanudar da los mismos motivos."""
+    primera, segunda = validar_filas(
+        {"referencia": "A", "codigos_bulto": "X", "telefono": "1"}, {"referencia": "B", "codigos_bulto": "X"}
+    )
+    assert primera == "TELEFONO_INVALIDO"
+    assert segunda == "CODIGO_EN_OTRA_FILA"
+
+
+def test_referencia_repetida_gana_sobre_otra_fila() -> None:
+    assert validar_filas({"referencia": "A"}, {"referencia": "A", "codigos_bulto": "Z"})[1] == (
+        "REFERENCIA_REPETIDA"
+    )
 
 
 # --- códigos de bulto (D-05: nunca se reetiqueta) -----------------------------------------------------
@@ -337,7 +409,7 @@ def test_cabecera_normalizada_y_columnas_opcionales_ausentes() -> None:
     (fila,) = leer_filas(datos, "XLSX")
     assert fila.numero == 2
     assert "otra" not in fila.valores
-    validada = validar_fila(fila, set())
+    validada = validar_fila(fila, Vistos())
     assert validada.codigos_bulto == ()
     assert validada.valor_declarado is None
 
