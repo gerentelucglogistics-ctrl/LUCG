@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.recepcion import lecturas
+from app.modules.recepcion.errores import CodigoEsperado
 from app.modules.recepcion.esquemas import DanoIn, LecturaOut, RelacionOut
 from tests.conftest import StorageFalso
 from tests.recepcion.conftest import fila_csv, importar_relacion, poner_foto, principal
@@ -199,7 +200,8 @@ def test_fuera_de_la_sesion_ninguno_por_recibir_es_ya_recibido(
     assert r.resultado == "YA_RECIBIDO"
     assert r.relacion_id in {r1.id, r2.id}
     assert r.bulto_id is None
-    assert r.admite_sobrante is False  # un homónimo anunciado no es sobrante (ME-05)
+    # R3 no anunció CAJA-1 y los homónimos de las otras relaciones ya llegaron: es una caja de más (WR-01).
+    assert r.admite_sobrante is True
     assert _eventos_cuenta(sesion_lucg, cuenta_directo) == antes
 
 
@@ -338,3 +340,70 @@ def test_codigo_esperado_sigue_a_los_homonimos(
     assert not lecturas.codigo_esperado(sesion_lucg, cuenta_directo, "CAJA-1")
     assert not lecturas.codigo_esperado(sesion_lucg, cuenta_directo, "NADIE-1")
     assert not lecturas.codigo_esperado(sesion_lucg, cuenta_directo, "  ")
+
+
+def test_homonimo_recibido_en_otra_relacion_abierta_admite_sobrante_en_la_sesion(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """WR-01: CAJA-1 ya recibida en R1 (abierta) y una caja de más con ese rótulo en el camión de R2."""
+    r1 = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("A1", 1, "CAJA-1"))
+    r2 = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("B1", 1))
+    _leer(sesion_lucg, usuario_bodega, r1, "CAJA-1")
+    assert _estado_relacion(sesion_lucg, r1) == "EN_RECEPCION"
+    antes = _eventos_cuenta(sesion_lucg, cuenta_directo)
+
+    r = _leer(sesion_lucg, usuario_bodega, r2, "CAJA-1")
+
+    assert (r.resultado, r.admite_sobrante) == ("YA_RECIBIDO", True)
+    assert lecturas.codigo_esperado(sesion_lucg, cuenta_directo, "CAJA-1", r1.id)
+    assert not lecturas.codigo_esperado(sesion_lucg, cuenta_directo, "CAJA-1", r2.id)
+    sobrante = lecturas.registrar_sobrante(
+        sesion_lucg,
+        principal=principal(usuario_bodega),
+        relacion_id=r2.id,
+        codigo="CAJA-1",
+        observacion="Caja de más con el rótulo de otra relación",
+        foto_id=None,
+        ahora=HORA,
+    )
+    assert (sobrante.codigo_leido, sobrante.avance.sobrantes) == ("CAJA-1", 1)
+    relacion_del_sobrante = sesion_lucg.execute(
+        text("select relacion_id from app.recepcion_novedades where id = :id"), {"id": sobrante.id}
+    ).scalar_one()
+    assert relacion_del_sobrante == r2.id
+    assert _eventos_cuenta(sesion_lucg, cuenta_directo) == antes
+
+
+def test_releer_en_su_relacion_cerrada_un_bulto_recibido_no_admite_sobrante(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """WR-02: la sesión de una relación CERRADA anuncia sus bultos aunque ya estén recibidos."""
+    rel = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("A1", 1, "CAJA-1"))
+    caja, _ = _bulto(sesion_lucg, rel, "CAJA-1")
+    _leer(sesion_lucg, usuario_bodega, rel, "CAJA-1")
+    _poner_estado(sesion_lucg, rel, "CERRADA")
+
+    otra_vez = _leer(sesion_lucg, usuario_bodega, rel, "CAJA-1")
+
+    assert (otra_vez.resultado, otra_vez.relacion_id, otra_vez.bulto_id) == ("YA_RECIBIDO", rel.id, caja)
+    assert otra_vez.admite_sobrante is False
+    with pytest.raises(CodigoEsperado) as e:
+        lecturas.registrar_sobrante(
+            sesion_lucg,
+            principal=principal(usuario_bodega),
+            relacion_id=rel.id,
+            codigo="CAJA-1",
+            observacion=None,
+            foto_id=None,
+            ahora=HORA,
+        )
+    assert (e.value.codigo, e.value.status) == ("CODIGO_ESPERADO", 409)
+    assert _estado_relacion(sesion_lucg, rel) == "CERRADA"
