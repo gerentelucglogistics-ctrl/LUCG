@@ -98,6 +98,12 @@
 ### Preguntas abiertas resueltas
 - **P1, varios bultos sin código propio:** se clasifica el primer bulto, por (código, id), que admite la operación
   (mismo criterio que D-05 de 2.3 en la recepción); para distinguir cajas, la etiqueta LUCG (ADR-027).
+  - Leer dos veces la misma caja por la guía clasifica otra caja que tal vez no llegó. Por eso la lectura lo dice
+    (`elegido_por_guia`) y la consola pide imprimir la etiqueta LUCG (revisión de 2.5, HI-01).
+  - **No aplica al conteo.** El conteo certifica presencia caja por caja. Ahí la guía o la referencia de un envío
+    de varios bultos, con o sin código propio, da `LEER_CODIGO_BULTO` y nunca elige un bulto. Si eligiera, la misma
+    caja leída N veces daría N bultos PRESENTE y escondería un faltante. Sin código propio se cuenta con la etiqueta
+    LUCG `guía-NN`.
 - **P2, lo leído fuera del filtro:** va al grupo informativo `FUERA_DEL_FILTRO`, sin diferencia.
 - **P3, confirmación de D-05:** se exige solo con el **bulto** en CON_DIFERENCIA_RECEPCION (es la fila de la matriz);
   un envío CON_DIFERENCIA_RECEPCION por A3 (bulto por recibir) solo muestra un aviso.

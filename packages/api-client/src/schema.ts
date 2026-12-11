@@ -3905,6 +3905,9 @@ export interface components {
          *     `requiere_confirmar_diferencia`: el bulto está en CON_DIFERENCIA_RECEPCION y clasificar exige confirmarlo
          *     (D-05). `aviso_envio_con_diferencia`: el envío tiene diferencia de recepción pero este bulto no (solo
          *     informativo). `retenible`: algún bulto del envío se puede bloquear (la consola ofrece «retener»).
+         *     `elegido_por_guia`: se leyó la guía o la referencia de un envío de varios bultos sin código propio y la API
+         *     eligió el primero que se puede clasificar (P1 de ADR-028); la consola pide imprimir la etiqueta LUCG para
+         *     distinguir las cajas (HI-01).
          */
         LecturaClasificacionOut: {
             /**
@@ -3948,6 +3951,11 @@ export interface components {
              * @default false
              */
             retenible: boolean;
+            /**
+             * Elegido Por Guia
+             * @default false
+             */
+            elegido_por_guia: boolean;
             /**
              * Candidatos
              * @default []

@@ -182,7 +182,7 @@ describe("Conteo abierto", () => {
     await waitFor(() => expect(llamadas(LEER)).toHaveLength(5));
     await waitFor(() => expect(screen.getByTestId("leidos")).toHaveTextContent("4"));
     const l = within(lista());
-    await waitFor(() => expect(l.getByText("Lea el rótulo de la caja")).toBeInTheDocument());
+    await waitFor(() => expect(l.getByText("Lea el rótulo o la etiqueta LUCG de la caja")).toBeInTheDocument());
     expect(l.getAllByText("Leído")).toHaveLength(2); // la de la sesión y la guardada
     expect(l.getByText("Ya leído")).toBeInTheDocument();
     expect(l.getByText("No identificado")).toBeInTheDocument();

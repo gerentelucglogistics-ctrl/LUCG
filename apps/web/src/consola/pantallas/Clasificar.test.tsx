@@ -101,6 +101,19 @@ afterEach(() => {
 });
 
 describe("Clasificar", () => {
+  it("avisa cuando la API eligió el bulto por la guía y pide la etiqueta LUCG (HI-01)", async () => {
+    responder();
+    postear({ [LEER]: [leida("IDENTIFICADO", { elegido_por_guia: true }), leida("IDENTIFICADO")] });
+    const campo = await abrir();
+    await userEvent.type(campo, "LUCG-000123{Enter}");
+    expect(
+      await screen.findByText("Bulto 1 de 2 elegido por la guía: imprima la etiqueta LUCG para distinguir las cajas."),
+    ).toBeInTheDocument();
+    await userEvent.type(campo, "LUCG-000123-01{Enter}");
+    await waitFor(() => expect(llamadas(LEER)).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText(/elegido por la guía/)).not.toBeInTheDocument());
+  });
+
   it("muestra la tarjeta con la zona propuesta preseleccionada; Enter confirma y muestra el avance", async () => {
     responder();
     postear({ [LEER]: [leida("IDENTIFICADO")], [CLASIFICAR]: [CLASIFICADO] });

@@ -45,6 +45,8 @@ _AMBITO = "bodega.clasificaciones"
 _CON_DIFERENCIA = EstadoOperativo.CON_DIFERENCIA_RECEPCION.value
 _DISPONIBLE = EstadoOperativo.DISPONIBLE_ASIGNACION.value
 _BLOQUEABLES = sorted(ADMITE_BLOQUEAR)
+#: Niveles que señalan el envío y no la caja: con varios bultos, `identificar_bulto` eligió uno (P1, HI-01).
+_NIVELES_DEL_ENVIO = frozenset({"guia_lucg", "referencia"})
 
 # Lo que la pantalla muestra del bulto identificado (sin datos del destinatario, T-2.5-27). Sin relación
 # (IMILE) la posición es el orden por (codigo, id) dentro del envío; `de_captura`, como en
@@ -129,6 +131,7 @@ def _identificado(s: Session, b: BultoIdentificado) -> LecturaClasificacionOut:
         requiere_confirmar_diferencia=con_diferencia,
         aviso_envio_con_diferencia=d["estado_envio"] == _CON_DIFERENCIA and not con_diferencia,
         retenible=bool(d["retenible"]),
+        elegido_por_guia=b.nivel in _NIVELES_DEL_ENVIO and b.total_bultos > 1,
     )
 
 

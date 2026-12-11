@@ -27,6 +27,7 @@ from app.modules.bodega.esquemas import ClasificacionIn, ClasificacionOut
 from app.modules.envios.errores import DiferenciaSinConfirmar, ZonaDistinta, ZonaInvalida
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
+from app.modules.etiquetas.codigo import codigo_etiqueta
 from tests.envios.conftest import (
     UBICACION,
     Actores,
@@ -198,6 +199,26 @@ def test_leer_guia_sin_codigo_propio_ya_clasificado(
     )
     guia = s.execute(text("select guia_lucg from app.envios where id = :e"), {"e": e.envio_id}).scalar_one()
     assert leer_para_clasificar(s, bodega, codigo=guia).resultado == "YA_CLASIFICADO"
+
+
+def test_leer_guia_sin_codigo_propio_avisa_que_el_bulto_se_eligio_por_guia(
+    sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID, bodega: Principal
+) -> None:
+    """HI-01 (P1 de ADR-028): por guía se clasifica el primer bulto que lo admite, y la lectura lo dice para
+    que la consola pida la etiqueta LUCG; leído por su etiqueta, o con un solo bulto, no hay aviso."""
+    s = sesion_lucg
+    e = crear_envio_bultos(s, cuenta_directo, codigo_propio=False, actores=actores)
+    guia = s.execute(text("select guia_lucg from app.envios where id = :e"), {"e": e.envio_id}).scalar_one()
+    r = leer_para_clasificar(s, bodega, codigo=guia)
+    assert r.resultado == "IDENTIFICADO" and r.bulto_id == e.bultos[0]
+    assert r.elegido_por_guia is True and r.posicion == "1 de 3"
+    por_etiqueta = leer_para_clasificar(s, bodega, codigo=codigo_etiqueta(guia, 2))
+    assert por_etiqueta.bulto_id == e.bultos[1] and por_etiqueta.elegido_por_guia is False
+    uno = crear_envio_bultos(s, cuenta_directo, n=1, codigo_propio=False, actores=actores)
+    guia_uno = s.execute(
+        text("select guia_lucg from app.envios where id = :e"), {"e": uno.envio_id}
+    ).scalar_one()
+    assert leer_para_clasificar(s, bodega, codigo=guia_uno).elegido_por_guia is False
 
 
 def test_leer_guia_con_codigo_propio_pide_rotulo(

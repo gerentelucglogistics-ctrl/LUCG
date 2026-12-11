@@ -93,7 +93,7 @@ export const TEXTO_RESULTADO_CONTEO: Record<ResultadoLecturaConteo, string> = {
   YA_LEIDO: "Ya leído",
   NO_IDENTIFICADO: "No identificado",
   AMBIGUO: "Ambiguo",
-  LEER_CODIGO_BULTO: "Lea el rótulo de la caja",
+  LEER_CODIGO_BULTO: "Lea el rótulo o la etiqueta LUCG de la caja",
 };
 
 /** Qué hacer o qué pasó con una lectura que no contó un bulto nuevo. */
@@ -101,7 +101,7 @@ export const AYUDA_RESULTADO_CONTEO: Partial<Record<ResultadoLecturaConteo, stri
   YA_LEIDO: "El bulto ya estaba contado en este conteo.",
   NO_IDENTIFICADO: "Queda en el reporte como código no identificado.",
   AMBIGUO: "El código corresponde a varios bultos: lea el rótulo de la caja.",
-  LEER_CODIGO_BULTO: "El envío tiene varios bultos: lea el código de cada bulto.",
+  LEER_CODIGO_BULTO: "El envío tiene varios bultos: lea el rótulo de cada caja o, si no trae código propio, su etiqueta LUCG.",
 };
 
 /** Resultado de una lectura ya guardada (las últimas del detalle del conteo). */

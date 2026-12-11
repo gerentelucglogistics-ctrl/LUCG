@@ -267,6 +267,7 @@ def _del_envio(
     params: dict[str, object],
     admite: frozenset[str],
     excluir: frozenset[uuid.UUID],
+    elegir_por_guia: bool,
 ) -> BultoIdentificado | Terminal:
     """El bulto que señala la guía o la referencia de un envío (D-03; criterio de D-05 de 2.3)."""
     bultos = s.execute(_BULTOS_DE_ENVIO, {**params, "e": envio_id}).all()
@@ -274,8 +275,9 @@ def _del_envio(
         return Terminal("NO_ENCONTRADO")
     if len(bultos) == 1:
         return _identificado(bultos[0], nivel)
-    if any(f.codigo_propio for f in bultos):
-        # Cada caja trae su rótulo: leer la guía o la referencia no dice cuál llegó.
+    if not elegir_por_guia or any(f.codigo_propio for f in bultos):
+        # Cada caja trae su rótulo, o quien llama no admite elegir una (conteo, HI-01 de 2.5): leer la guía o
+        # la referencia no dice cuál está.
         return Terminal("LEER_CODIGO_BULTO")
     for f in bultos:  # ya en orden (codigo, id)
         if f.estado in admite and _uuid(f.bulto_id) not in excluir:
@@ -289,6 +291,7 @@ def identificar_bulto(
     *,
     admite: frozenset[str],
     excluir: frozenset[uuid.UUID] = frozenset(),
+    elegir_por_guia: bool = True,
 ) -> BultoIdentificado | Terminal:
     """El bulto único que señala lo leído en bodega o inventario, o por qué no hay uno (nunca adivina).
 
@@ -298,8 +301,9 @@ def identificar_bulto(
        vigentes; si siguen siendo varios, AMBIGUO con un candidato por bulto (D-04).
     3. Guía LUCG y 4. referencia externa: de varios envíos vigentes ⇒ AMBIGUO; de un envío con un bulto ⇒
        ese bulto; con varios bultos de código propio (o sin relación, como IMILE) ⇒ LEER_CODIGO_BULTO; sin
-       código propio ⇒ el primero por (codigo, id) con estado en `admite` y fuera de `excluir` (los ya
-       leídos en un conteo), o AGOTADO.
+       código propio ⇒ el primero por (codigo, id) con estado en `admite` y fuera de `excluir`, o AGOTADO
+       (P1 de ADR-028); con `elegir_por_guia=False` (el conteo, que certifica presencia caja por caja) ⇒
+       LEER_CODIGO_BULTO: hay que leer la etiqueta LUCG del bulto.
     Vacío, más largo que LONGITUD_MAXIMA o sin coincidencias ⇒ NO_ENCONTRADO.
     """
     v = valor.strip()
@@ -322,7 +326,7 @@ def identificar_bulto(
     for nivel, sql in _ENVIOS_POR_NIVEL:
         envios = _vigentes(s.execute(sql, params).all())
         if len(envios) == 1:
-            return _del_envio(s, envios[0].id, nivel, params, admite, excluir)
+            return _del_envio(s, envios[0].id, nivel, params, admite, excluir, elegir_por_guia)
         if envios:
             ids = [_uuid(f.id) for f in envios[:MAX_CANDIDATOS]]
             return _ambiguo(s.execute(_BULTOS_DE_ENVIOS, {**params, "envios": ids}).all())

@@ -297,6 +297,11 @@ function TarjetaLectura({
 
       {r.resultado === "IDENTIFICADO" ? (
         <>
+          {r.elegido_por_guia ? (
+            <Aviso tipo="alerta">
+              {`Bulto ${r.posicion ?? ""} elegido por la guía: imprima la etiqueta LUCG para distinguir las cajas.`}
+            </Aviso>
+          ) : null}
           {r.requiere_confirmar_diferencia ? (
             <>
               <Aviso tipo="alerta">Este bulto tiene diferencia de recepción.</Aviso>

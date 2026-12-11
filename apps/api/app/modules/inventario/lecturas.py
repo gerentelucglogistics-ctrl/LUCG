@@ -7,8 +7,9 @@ en este conteo:
 - bulto identificado → LEIDO (renglón IDENTIFICADO con la cuenta del envío); ya leído → YA_LEIDO sin renglón,
   por la consulta previa o por la unicidad `conteo_lecturas_bulto` (carrera) dentro de un savepoint;
 - sin coincidencias → NO_IDENTIFICADO (renglón sin cuenta; no se crea nada más);
-- rótulo repetido → AMBIGUO (renglón AMBIGUO); guía de varios bultos con código propio → LEER_CODIGO_BULTO
-  sin renglón; guía sin código propio con todos sus bultos leídos (AGOTADO) → YA_LEIDO.
+- rótulo repetido → AMBIGUO (renglón AMBIGUO); guía o referencia de un envío de varios bultos, con o sin
+  código propio → LEER_CODIGO_BULTO sin renglón (HI-01): el conteo certifica presencia caja por caja y leer
+  la guía no dice qué caja está; sin código propio, la etiqueta LUCG `guía-NN` identifica el bulto (ADR-027).
 
 Idempotente por `Idempotency-Key` (ámbito `inventario.lecturas`, cuerpo `{conteo_id, codigo}`). Nunca llama
 registrar_evento ni escribe en eventos, envíos o bultos (D-08).
@@ -99,7 +100,7 @@ def _leer(
     leidos = frozenset(uuid.UUID(str(b)) for b in s.execute(_LEIDOS, {"c": conteo_id}).scalars())
     fila = {"c": conteo_id, "codigo": codigo, "actor": actor, "hora": hora, "envio": None, "bulto": None}
 
-    identificado = identificar_bulto(s, codigo, admite=_ADMITE, excluir=leidos)
+    identificado = identificar_bulto(s, codigo, admite=_ADMITE, excluir=leidos, elegir_por_guia=False)
     if isinstance(identificado, Terminal):
         resultado, registrado = _TERMINALES[identificado.resultado]
         if registrado is not None:

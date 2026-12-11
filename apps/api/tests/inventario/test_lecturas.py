@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
 from app.modules.envios.estados import EstadoOperativo
+from app.modules.etiquetas.codigo import codigo_etiqueta
 from app.modules.inventario import lecturas
 from app.modules.inventario.conteos import abrir_conteo, anular_conteo, detalle_conteo
 from app.modules.inventario.esquemas import AbrirConteoIn, LecturaConteoOut
@@ -145,18 +146,36 @@ def test_guia_de_varios_bultos_con_codigo_propio_pide_el_codigo(
     assert _renglones(sesion_lucg, conteo) == []
 
 
-def test_guia_sin_codigo_propio_lee_bultos_distintos_y_luego_ya_leido(
+def test_guia_sin_codigo_propio_no_elige_bulto_pide_la_etiqueta(
     sesion_lucg: Session, bodega: Principal, actores: Actores, cuenta_directo: uuid.UUID, conteo: uuid.UUID
 ) -> None:
+    """HI-01: leer N veces la guía (o la referencia) de un envío de varios bultos sin código propio no cuenta
+    N bultos: en un conteo nada dice qué caja se leyó. Se pide la etiqueta LUCG, que sí identifica una."""
     e = crear_envio_bultos(sesion_lucg, cuenta_directo, n=3, codigo_propio=False, actores=actores)
     guia = _guia(sesion_lucg, e.envio_id)
-    resultados = [_leer(sesion_lucg, bodega, conteo, guia) for _ in range(3)]
-    assert [r.resultado for r in resultados] == ["LEIDO"] * 3
-    assert [r.leidos for r in resultados] == [1, 2, 3]
-    assert {f["bulto_id"] for f in _renglones(sesion_lucg, conteo)} == set(e.bultos)
-    cuarta = _leer(sesion_lucg, bodega, conteo, guia)
-    assert (cuarta.resultado, cuarta.leidos) == ("YA_LEIDO", 3)
-    assert len(_renglones(sesion_lucg, conteo)) == 3
+    referencia = e.codigos[0].split("#")[0]
+    for codigo in (guia, guia, referencia):
+        assert _leer(sesion_lucg, bodega, conteo, codigo) == LecturaConteoOut(
+            resultado="LEER_CODIGO_BULTO", leidos=0
+        )
+    assert _renglones(sesion_lucg, conteo) == []
+
+    segunda = codigo_etiqueta(guia, 2)
+    r = _leer(sesion_lucg, bodega, conteo, segunda)
+    assert (r.resultado, r.leidos) == ("LEIDO", 1)
+    [fila] = _renglones(sesion_lucg, conteo)
+    assert fila["bulto_id"] == e.bultos[1]
+    otra = _leer(sesion_lucg, bodega, conteo, segunda)
+    assert (otra.resultado, otra.leidos) == ("YA_LEIDO", 1)
+
+
+def test_guia_de_un_solo_bulto_sin_codigo_propio_lo_identifica(
+    sesion_lucg: Session, bodega: Principal, actores: Actores, cuenta_directo: uuid.UUID, conteo: uuid.UUID
+) -> None:
+    e = crear_envio_bultos(sesion_lucg, cuenta_directo, n=1, codigo_propio=False, actores=actores)
+    r = _leer(sesion_lucg, bodega, conteo, _guia(sesion_lucg, e.envio_id))
+    assert (r.resultado, r.leidos) == ("LEIDO", 1)
+    assert [f["bulto_id"] for f in _renglones(sesion_lucg, conteo)] == [e.bultos[0]]
 
 
 # --- conteo cerrado y D-08 ------------------------------------------------------------------------------
