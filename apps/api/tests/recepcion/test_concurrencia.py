@@ -65,3 +65,53 @@ def test_dos_lecturas_concurrentes_de_la_misma_referencia_reciben_bultos_distint
             {"c": cuenta},
         ).one()
     assert tuple(eventos) == (2, 2)
+
+
+def test_dos_lecturas_concurrentes_de_un_codigo_homonimo_reciben_cada_una_el_de_su_relacion(
+    storage_falso: StorageFalso, engine_admin: Engine
+) -> None:
+    """D-03 y Pitfall 1: el mismo código en R1 y R2, leído a la vez en cada sesión; un evento por bulto."""
+    with Session(engine_admin) as s:
+        cuenta = crear_cuenta(s, f"Cuenta homonimos {uuid.uuid4().hex[:8]}", tipo="DIRECTO")
+        crear_contrato(s, cuenta, REGLAS_RELACION)
+        coordinador = crear_usuario(s, ["coordinador"])
+        operadores = [crear_usuario(s, ["bodega"]), crear_usuario(s, ["bodega"])]
+        s.commit()
+    codigo = f"CAJA-{uuid.uuid4().hex[:10].upper()}"
+    with SessionLocal() as s:
+        r1 = importar_relacion(s, coordinador, cuenta, fila_csv(f"{codigo}-A", 1, codigo))
+    with SessionLocal() as s:
+        r2 = importar_relacion(s, coordinador, cuenta, fila_csv(f"{codigo}-B", 1, codigo))
+    assert (r1.estado, r2.estado) == ("ABIERTA", "ABIERTA")
+
+    salida = threading.Barrier(2)
+
+    def leer(par: tuple[uuid.UUID, uuid.UUID]) -> LecturaOut:
+        operador, relacion_id = par
+        with SessionLocal() as s, s.begin():
+            s.execute(text("set local lock_timeout = '10s'"))
+            salida.wait(timeout=10)
+            return lecturas.recibir(
+                s,
+                principal=principal(operador),
+                relacion_id=relacion_id,
+                codigo=codigo,
+                danado=None,
+                hora_dispositivo=datetime.now(UTC),
+                clave=str(uuid.uuid4()),
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as hilos:
+        resultados = list(hilos.map(leer, zip(operadores, (r1.id, r2.id), strict=True)))
+
+    assert [(r.resultado, r.relacion_id) for r in resultados] == [("RECIBIDO", r1.id), ("RECIBIDO", r2.id)]
+    with engine_admin.connect() as con:
+        bultos = con.execute(
+            text(
+                "select rb.relacion_id, rb.bulto_id, count(e.id) from app.relacion_bultos rb"
+                " left join app.eventos e on e.bulto_id = rb.bulto_id and e.tipo = 'RECEPCION_ESCANEO'"
+                " where rb.cuenta_id = :c group by rb.relacion_id, rb.bulto_id"
+            ),
+            {"c": cuenta},
+        ).all()
+    assert {(f[0], f[1], f[2]) for f in bultos} == {(r.relacion_id, r.bulto_id, 1) for r in resultados}
