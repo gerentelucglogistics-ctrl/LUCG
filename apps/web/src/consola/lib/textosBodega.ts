@@ -1,6 +1,5 @@
 import type { EstadoConteo, ResultadoClasificacion, ResultadoLecturaConteo } from "./consultas";
-import { ErrorApi } from "./errores";
-import { textoFallo } from "./textos";
+import { ErrorApi, textoError } from "./errores";
 
 // Textos de clasificación, bloqueos e inventario (2.5): solo presentación de los códigos estables de la API (reglas 5
 // y 8). La API decide resultados, zonas y alcance; un código nuevo cae al `detail` de la API o al texto por defecto.
@@ -24,13 +23,21 @@ const TEXTO_ERROR: Record<string, string> = {
   FILTRO_INVALIDO: "La cuenta o la zona del filtro no es válida.",
 };
 
-/** Texto de un rechazo de bodega o inventario por su código estable (`title`); sin código conocido, el `detail` o `porDefecto`. */
+/**
+ * Texto de un rechazo de bodega o inventario por su código estable (`title`); sin código conocido, la foto que no se
+ * pudo preparar, el `detail` de la API o `porDefecto`.
+ */
 export function textoErrorBodega(e: unknown, porDefecto: string): string {
   if (e instanceof ErrorApi) {
     const texto = TEXTO_ERROR[e.message];
     if (texto) return texto;
   }
-  return textoFallo(e, porDefecto);
+  return textoError(e, porDefecto);
+}
+
+/** Código estable del rechazo (`title`) si vino de la API; para ubicar el error junto a su campo. */
+export function codigoError(e: unknown): string | undefined {
+  return e instanceof ErrorApi ? e.message : undefined;
 }
 
 export const TEXTO_RESULTADO_CLASIFICACION: Record<ResultadoClasificacion, string> = {
