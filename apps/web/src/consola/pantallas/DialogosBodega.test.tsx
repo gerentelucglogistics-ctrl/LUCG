@@ -307,7 +307,12 @@ describe("DialogoCorregirZona", () => {
     const [ruta, opciones] = POST.mock.calls[0];
     expect(ruta).toBe("/api/v1/bodega/correcciones-zona");
     expect(opciones.params.header["Idempotency-Key"]).toMatch(UUID);
-    expect(opciones.body).toEqual({ envio_id: "e1", zona_id: "zb", motivo: "Municipio mal escrito en la relación" });
+    expect(opciones.body).toEqual({
+      envio_id: "e1",
+      zona_id: "zb",
+      motivo: "Municipio mal escrito en la relación",
+      hora_dispositivo: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
   });
 
   it("ZONA_NO_CORREGIBLE se muestra junto al selector", async () => {

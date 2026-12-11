@@ -330,6 +330,7 @@ export function DialogoCorregirZona(props: PropsDialogoCorregirZona) {
 function ContenidoCorregirZona({ envioId, zonaActual, alCerrar, alCorregida }: PropsDialogoCorregirZona) {
   const enLinea = useEnLinea();
   const [clave] = useState(() => crypto.randomUUID());
+  const hora = useHoraFija();
   const zonas = useZonasBodega();
   const corregir = useCorregirZona();
   const [zona, setZona] = useState("");
@@ -343,7 +344,9 @@ function ContenidoCorregirZona({ envioId, zonaActual, alCerrar, alCorregida }: P
     setOcupado(true);
     setFallo(null);
     try {
-      alCorregida(await corregir.mutateAsync({ envio_id: envioId, zona_id: zona, motivo: motivo.trim(), clave }));
+      alCorregida(
+        await corregir.mutateAsync({ envio_id: envioId, zona_id: zona, motivo: motivo.trim(), hora_dispositivo: hora(), clave }),
+      );
     } catch (e) {
       setFallo(e);
     } finally {

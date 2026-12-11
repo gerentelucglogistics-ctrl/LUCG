@@ -284,11 +284,12 @@ def corregir_zona(
     """CORRECCION `{motivo, zona_id}` del envío: cambia solo la zona (ADR-028 §2).
 
     Solo superadministrador y coordinador (`envios.corregir`; bodega → CORRECCION_SIN_PERMISO). La zona la
-    valida `registrar_evento` (ZONA_INVALIDA).
+    valida `registrar_evento` (ZONA_INVALIDA). `hora_dispositivo` no entra en la comparación de idempotencia:
+    vale la de la primera vez.
     """
     fijar_contexto(s, principal)
     actor = uuid.UUID(principal.user_id)
-    cuerpo = datos.model_dump(mode="json")
+    cuerpo = datos.model_dump(mode="json", exclude={"hora_dispositivo"})
 
     def ejecutar() -> dict[str, Any]:
         return _corregir_zona(s, actor, datos, clave).model_dump(mode="json")
@@ -312,7 +313,7 @@ def _corregir_zona(s: Session, actor: uuid.UUID, datos: CorreccionZonaIn, clave:
         envio_id=datos.envio_id,
         bulto_id=None,
         payload={"motivo": datos.motivo, "zona_id": str(datos.zona_id)},
-        hora_dispositivo=None,
+        hora_dispositivo=datos.hora_dispositivo,
     )
     zona = zona_del_envio(s, datos.envio_id)
     assert zona is not None  # la CORRECCION acaba de fijar una zona activa

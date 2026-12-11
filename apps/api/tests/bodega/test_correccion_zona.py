@@ -6,6 +6,7 @@ y nada más.
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -25,6 +26,7 @@ from tests.fabricas import CONTEXTO_COORDINADOR
 from tests.fabricas_bodega import crear_envio_bultos, crear_zona
 
 E = EstadoOperativo
+HORA = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -38,9 +40,12 @@ def coordinador(actores: Actores) -> Principal:
 
 
 def _datos(
-    envio_id: uuid.UUID, zona_id: uuid.UUID, motivo: str = "Dirección en otro barrio"
+    envio_id: uuid.UUID,
+    zona_id: uuid.UUID,
+    motivo: str = "Dirección en otro barrio",
+    hora: datetime = HORA,
 ) -> CorreccionZonaIn:
-    return CorreccionZonaIn(envio_id=envio_id, zona_id=zona_id, motivo=motivo)
+    return CorreccionZonaIn(envio_id=envio_id, zona_id=zona_id, motivo=motivo, hora_dispositivo=hora)
 
 
 def _foto(s: Session, envio_id: uuid.UUID) -> tuple[object, list[tuple[str, str, object]]]:
@@ -80,9 +85,11 @@ def test_corregir_zona_cambia_solo_la_zona(
     assert r.zona.id == otra and _zona(s, e.envio_id) == otra
     assert _foto(s, e.envio_id) == antes
     ev = s.execute(
-        text("select tipo::text, bulto_id, payload from app.eventos where id = :i"), {"i": r.evento_id}
+        text("select tipo::text, bulto_id, payload, hora_dispositivo from app.eventos where id = :i"),
+        {"i": r.evento_id},
     ).one()
     assert ev.tipo == "CORRECCION" and ev.bulto_id is None
+    assert ev.hora_dispositivo == HORA  # regla 7 (LO-05)
     assert ev.payload == {"motivo": "Dirección en otro barrio", "zona_id": str(otra)}
     s.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
     comparar_con_derivacion(s, e.envio_id)
@@ -162,3 +169,30 @@ def test_corregir_zona_bodega_403(
 def test_corregir_zona_motivo_vacio_422(motivo: str) -> None:
     with pytest.raises(ValidationError):
         _datos(uuid.uuid4(), uuid.uuid4(), motivo)
+
+
+def test_corregir_zona_hora_del_dispositivo_no_entra_en_la_idempotencia(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+) -> None:
+    """LO-05: reenviar con la misma clave y otra hora del dispositivo da lo mismo; vale la primera hora."""
+    s = sesion_lucg
+    e = crear_envio_bultos(s, cuenta_directo, estado=E.DISPONIBLE_ASIGNACION, actores=actores)
+    otra = crear_zona(s)
+    clave = str(uuid.uuid4())
+    primera = corregir_zona(s, coordinador, datos=_datos(e.envio_id, otra), clave=clave)
+    tarde = _datos(e.envio_id, otra, hora=HORA + timedelta(minutes=3))
+    assert corregir_zona(s, coordinador, datos=tarde, clave=clave) == primera
+    hora = s.execute(
+        text("select hora_dispositivo from app.eventos where id = :i"), {"i": primera.evento_id}
+    ).scalar_one()
+    assert hora == HORA
+
+
+def test_corregir_zona_exige_hora_del_dispositivo() -> None:
+    with pytest.raises(ValidationError):
+        CorreccionZonaIn.model_validate(
+            {"envio_id": str(uuid.uuid4()), "zona_id": str(uuid.uuid4()), "motivo": "Barrio"}
+        )

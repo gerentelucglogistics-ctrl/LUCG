@@ -2978,7 +2978,8 @@ export interface components {
         ControlCalidad: "WEB_SIN_APP" | "SIN_COORDENADAS" | "MISMO_PUNTO" | "RAFAGA" | "RECEPTOR_OTROS_SIN_NOMBRE" | "FUERA_HORARIO" | "OFFLINE_TARDIO" | "MUNICIPIO_DISTINTO";
         /**
          * CorreccionZonaIn
-         * @description Corregir la zona de un envío (D-06): CORRECCION sin `estado_destino`, con motivo.
+         * @description Corregir la zona de un envío (D-06): CORRECCION sin `estado_destino`, con motivo y la hora del
+         *     dispositivo (regla 7, LO-05).
          */
         CorreccionZonaIn: {
             /**
@@ -2993,6 +2994,11 @@ export interface components {
             zona_id: string;
             /** Motivo */
             motivo: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
         };
         /**
          * CorreccionZonaOut

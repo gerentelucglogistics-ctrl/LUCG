@@ -127,7 +127,12 @@ def test_corregir_zona_bodega_403_coordinador_200(
 ) -> None:
     e = crear_envio_bultos(sesion_lucg, cuenta_directo, estado=E.DISPONIBLE_ASIGNACION, actores=actores)
     otra = crear_zona(sesion_lucg)
-    cuerpo = {"envio_id": str(e.envio_id), "zona_id": str(otra), "motivo": "Barrio mal anunciado"}
+    cuerpo = {
+        "envio_id": str(e.envio_id),
+        "zona_id": str(otra),
+        "motivo": "Barrio mal anunciado",
+        "hora_dispositivo": "2026-12-11T10:00:00-05:00",
+    }
     url = f"{URL}/correcciones-zona"
     assert api.post(url, json=cuerpo, headers=cabeceras("bodega")).status_code == 403
     r = api.post(url, json=cuerpo, headers=cabeceras("coordinador"))
