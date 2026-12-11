@@ -34,12 +34,12 @@ def bodega(actores: Actores) -> Principal:
 
 @pytest.fixture
 def coordinador(actores: Actores) -> Principal:
-    return Principal(
-        user_id=str(actores["coordinador"]), org_tipo="lucg", org_id=None, roles=["coordinador"]
-    )
+    return Principal(user_id=str(actores["coordinador"]), org_tipo="lucg", org_id=None, roles=["coordinador"])
 
 
-def _datos(envio_id: uuid.UUID, zona_id: uuid.UUID, motivo: str = "Dirección en otro barrio") -> CorreccionZonaIn:
+def _datos(
+    envio_id: uuid.UUID, zona_id: uuid.UUID, motivo: str = "Dirección en otro barrio"
+) -> CorreccionZonaIn:
     return CorreccionZonaIn(envio_id=envio_id, zona_id=zona_id, motivo=motivo)
 
 
@@ -70,7 +70,8 @@ def test_corregir_zona_cambia_solo_la_zona(
 ) -> None:
     s = sesion_lucg
     e = crear_envio_bultos(s, cuenta_directo, estado=estado, actores=actores)
-    assert _zona(s, e.envio_id) == zona_activa
+    # El BLOQUEADO de la fábrica sale de RECIBIDO_BODEGA: ese envío aún no tiene zona y la corrección la fija.
+    assert _zona(s, e.envio_id) == (None if estado is E.BLOQUEADO_BODEGA else zona_activa)
     otra = crear_zona(s)
     antes = _foto(s, e.envio_id)
     clave = str(uuid.uuid4())
@@ -141,7 +142,9 @@ def test_corregir_zona_inexistente_422(
 
 def test_corregir_zona_envio_inexistente_404(sesion_lucg: Session, coordinador: Principal) -> None:
     with pytest.raises(ErrorDominio) as exc:
-        corregir_zona(sesion_lucg, coordinador, datos=_datos(uuid.uuid4(), uuid.uuid4()), clave=str(uuid.uuid4()))
+        corregir_zona(
+            sesion_lucg, coordinador, datos=_datos(uuid.uuid4(), uuid.uuid4()), clave=str(uuid.uuid4())
+        )
     assert exc.value.status == 404
 
 

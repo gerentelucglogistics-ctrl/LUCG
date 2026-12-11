@@ -45,9 +45,7 @@ def bodega(actores: Actores) -> Principal:
 
 @pytest.fixture
 def coordinador(actores: Actores) -> Principal:
-    return Principal(
-        user_id=str(actores["coordinador"]), org_tipo="lucg", org_id=None, roles=["coordinador"]
-    )
+    return Principal(user_id=str(actores["coordinador"]), org_tipo="lucg", org_id=None, roles=["coordinador"])
 
 
 def _coordinador(s: Session) -> None:
@@ -125,7 +123,8 @@ def test_retener_envio_bultos_admitidos(
     e = crear_envio_bultos(s, cuenta_directo, estado=E.GUIA_CREADA, actores=actores)
     for b in e.bultos[:2]:
         registrar_evento(
-            s, de_usuario(actores, T.RECEPCION_ESCANEO, envio_id=e.envio_id, bulto_id=b, ubicacion_id=UBICACION)
+            s,
+            de_usuario(actores, T.RECEPCION_ESCANEO, envio_id=e.envio_id, bulto_id=b, ubicacion_id=UBICACION),
         )
     clave = _clave()
     r = retener(s, bodega, datos=_retencion(envio_id=e.envio_id), clave=clave)
@@ -188,7 +187,10 @@ def test_retener_otro_sin_observacion_422(
     assert exc.value.status == 422
     assert _bloqueados(s, e.envio_id) == []
     r = retener(
-        s, bodega, datos=_retencion(envio_id=e.envio_id, motivo="OTRO", observacion="Caja mojada"), clave=_clave()
+        s,
+        bodega,
+        datos=_retencion(envio_id=e.envio_id, motivo="OTRO", observacion="Caja mojada"),
+        clave=_clave(),
     )
     assert r.retenidos == 3
 
@@ -224,7 +226,10 @@ def test_no_ubicado_con_envio_409(
     conteo = _conteo_cerrado(s, actores, [_no_encontrado(e, 0)])
     with pytest.raises(errores.NoUbicadoInvalido) as exc:
         retener(
-            s, bodega, datos=_retencion(envio_id=e.envio_id, motivo="NO_UBICADO", conteo_id=conteo), clave=_clave()
+            s,
+            bodega,
+            datos=_retencion(envio_id=e.envio_id, motivo="NO_UBICADO", conteo_id=conteo),
+            clave=_clave(),
         )
     assert exc.value.status == 409
     assert _bloqueados(s, e.envio_id) == []
@@ -288,7 +293,10 @@ def test_no_ubicado_bulto_que_no_admite_bloqueo_409(
     conteo = _conteo_cerrado(s, actores, [_no_encontrado(e, 0)])
     with pytest.raises(errores.NadaQueRetener):
         retener(
-            s, bodega, datos=_retencion(bulto_id=e.bultos[0], motivo="NO_UBICADO", conteo_id=conteo), clave=_clave()
+            s,
+            bodega,
+            datos=_retencion(bulto_id=e.bultos[0], motivo="NO_UBICADO", conteo_id=conteo),
+            clave=_clave(),
         )
 
 
@@ -316,9 +324,7 @@ def test_retener_idempotente_otro_motivo_misma_clave_422(
     clave = _clave()
     retener(s, bodega, datos=_retencion(envio_id=e.envio_id), clave=clave)
     with pytest.raises(ErrorDominio) as exc:
-        retener(
-            s, bodega, datos=_retencion(envio_id=e.envio_id, motivo="OTRO", observacion="x"), clave=clave
-        )
+        retener(s, bodega, datos=_retencion(envio_id=e.envio_id, motivo="OTRO", observacion="x"), clave=clave)
     assert exc.value.codigo == "IDEMPOTENCY_KEY_REUTILIZADA" and exc.value.status == 422
     assert len(_bloqueados(s, e.envio_id)) == 3
 
@@ -420,7 +426,9 @@ def test_desbloquear_un_bulto_deja_otro_retenido_con_zona(
     r = desbloquear(s, coordinador, datos=_desbloqueo(e.envio_id, bulto_id=e.bultos[0]), clave=_clave())
     assert r.liberados == 1 and r.zona is not None and r.zona.id == zona_activa
     assert _estados(s, e.envio_id) == ["DISPONIBLE_ASIGNACION", "BLOQUEADO_BODEGA", "BLOQUEADO_BODEGA"]
-    payload = s.execute(text("select payload from app.eventos where id = :i"), {"i": r.eventos[0]}).scalar_one()
+    payload = s.execute(
+        text("select payload from app.eventos where id = :i"), {"i": r.eventos[0]}
+    ).scalar_one()
     assert payload == {"observacion": "La cuenta autorizó"}
     _coordinador(s)
     comparar_con_derivacion(s, e.envio_id)
@@ -462,9 +470,14 @@ def test_desbloquear_idempotente(
     s = sesion_lucg
     e = crear_envio_bultos(s, cuenta_directo, estado=E.BLOQUEADO_BODEGA, actores=actores)
     clave = _clave()
-    primera = desbloquear(s, coordinador, datos=_desbloqueo(e.envio_id), clave=clave)
-    assert desbloquear(s, coordinador, datos=_desbloqueo(e.envio_id), clave=clave) == primera
+    datos = _desbloqueo(e.envio_id, zona_id=zona_activa)
+    primera = desbloquear(s, coordinador, datos=datos, clave=clave)
+    assert desbloquear(s, coordinador, datos=datos, clave=clave) == primera
+    with pytest.raises(ErrorDominio) as exc:
+        desbloquear(s, coordinador, datos=_desbloqueo(e.envio_id, observacion="Otra"), clave=clave)
+    assert exc.value.codigo == "IDEMPOTENCY_KEY_REUTILIZADA"
     n = s.execute(
-        text("select count(*) from app.eventos where envio_id = :e and tipo = 'DESBLOQUEADO'"), {"e": e.envio_id}
+        text("select count(*) from app.eventos where envio_id = :e and tipo = 'DESBLOQUEADO'"),
+        {"e": e.envio_id},
     ).scalar_one()
     assert n == 3 and primera.zona is not None and primera.zona.id == zona_activa

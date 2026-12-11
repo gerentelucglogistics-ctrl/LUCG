@@ -6,13 +6,26 @@ cuenta, municipio, estados y zona (T-2.5-27).
 """
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, BeforeValidator, ConfigDict, StrictBool, StringConstraints, model_validator
 
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
-from app.modules.recepcion.esquemas import CodigoLeido
+from app.modules.recepcion.esquemas import MAX_OBSERVACION, CodigoLeido, FotoId, Observacion
+
+
+def _recortar(v: object) -> object:
+    return v.strip() if isinstance(v, str) else v
+
+
+#: Texto obligatorio (observación del desbloqueo, motivo de la corrección): sin espacios en los extremos y
+#: no vacío.
+TextoObligatorio = Annotated[
+    str, BeforeValidator(_recortar), StringConstraints(min_length=1, max_length=MAX_OBSERVACION)
+]
+#: Código de `motivos_bloqueo`; que exista y esté activo lo valida `registrar_evento` (MOTIVO_INVALIDO).
+CodigoMotivo = Annotated[str, BeforeValidator(_recortar), StringConstraints(min_length=1, max_length=40)]
 
 ResultadoClasificacion = Literal[
     "IDENTIFICADO",
@@ -131,3 +144,76 @@ class ClasificacionOut(BaseModel):
     zona: ZonaOut
     clasificados: int
     total_bultos: int
+
+
+# --- bloqueos, desbloqueos y corrección de zona (D-06, D-10, D-14..D-17) ----------------------------------
+
+
+class RetencionIn(BaseModel):
+    """Retener un envío entero (`envio_id`, D-15) o un bulto no ubicado en un conteo cerrado (`bulto_id` con
+    motivo NO_UBICADO y `conteo_id`, D-10): exactamente uno de los dos. `foto_id` es el sha256 de una foto
+    subida a `POST /bodega/envios/{envio_id}/fotos` (D-16)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    envio_id: uuid.UUID | None = None
+    bulto_id: uuid.UUID | None = None
+    motivo: CodigoMotivo
+    observacion: Observacion | None = None
+    foto_id: FotoId | None = None
+    conteo_id: uuid.UUID | None = None
+    hora_dispositivo: HoraUTC
+
+    @model_validator(mode="after")
+    def _envio_o_bulto(self) -> Self:
+        if (self.envio_id is None) == (self.bulto_id is None):
+            raise ValueError("Indique exactamente uno de envio_id o bulto_id")
+        return self
+
+
+class RetencionOut(BaseModel):
+    """Resultado de retener: un evento BLOQUEADO por bulto retenido, «`retenidos` de `total_bultos`»."""
+
+    envio_id: uuid.UUID
+    eventos: list[uuid.UUID]
+    retenidos: int
+    total_bultos: int
+
+
+class DesbloqueoIn(BaseModel):
+    """Liberar los bultos retenidos del envío, o solo `bulto_id` (D-17). `zona_id` es obligatoria si el envío
+    aún no tiene zona (ZONA_REQUERIDA)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    envio_id: uuid.UUID
+    bulto_id: uuid.UUID | None = None
+    observacion: TextoObligatorio
+    zona_id: uuid.UUID | None = None
+    hora_dispositivo: HoraUTC
+
+
+class DesbloqueoOut(BaseModel):
+    """Resultado de desbloquear: un DESBLOQUEADO por bulto liberado y la zona del envío después."""
+
+    envio_id: uuid.UUID
+    eventos: list[uuid.UUID]
+    liberados: int
+    zona: ZonaOut | None
+
+
+class CorreccionZonaIn(BaseModel):
+    """Corregir la zona de un envío (D-06): CORRECCION sin `estado_destino`, con motivo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    envio_id: uuid.UUID
+    zona_id: uuid.UUID
+    motivo: TextoObligatorio
+
+
+class CorreccionZonaOut(BaseModel):
+    """La CORRECCION registrada y la zona del envío después."""
+
+    evento_id: uuid.UUID
+    zona: ZonaOut

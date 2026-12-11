@@ -155,17 +155,22 @@ def bodega_principal(s: Session) -> uuid.UUID | None:
     return None if bodega is None else uuid.UUID(str(bodega))
 
 
-def ruta_foto(cuenta_id: uuid.UUID, sha256: str) -> str:
-    """`recepcion/{cuenta}/{sha256}.jpg` en el bucket evidencias (la arma el servidor, nunca el cliente)."""
-    return f"recepcion/{cuenta_id}/{sha256}.jpg"
+def ruta_foto(cuenta_id: uuid.UUID, sha256: str, *, prefijo: str = "recepcion") -> str:
+    """`{prefijo}/{cuenta}/{sha256}.jpg` en el bucket evidencias (la arma el servidor, nunca el cliente).
+
+    `prefijo` separa las fotos por módulo (`recepcion`; `bloqueos` de bodega): una foto subida para uno no
+    sirve para el otro."""
+    return f"{prefijo}/{cuenta_id}/{sha256}.jpg"
 
 
-def exigir_foto(cuenta_id: uuid.UUID, foto_id: str) -> None:
+def exigir_foto(cuenta_id: uuid.UUID, foto_id: str, *, prefijo: str = "recepcion") -> None:
     """La foto existe en Storage para la cuenta; FOTO_NO_ENCONTRADA si el id no es un sha256 o no está."""
     if not _SHA256.fullmatch(foto_id):
         raise FotoNoEncontrada()
     try:
-        storage.descargar(get_settings().storage_bucket_evidencias, ruta_foto(cuenta_id, foto_id))
+        storage.descargar(
+            get_settings().storage_bucket_evidencias, ruta_foto(cuenta_id, foto_id, prefijo=prefijo)
+        )
     except storage.ObjetoNoEncontrado:
         raise FotoNoEncontrada() from None
 

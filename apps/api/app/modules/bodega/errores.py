@@ -16,10 +16,11 @@ class BultoNoEncontrado(ErrorDominio):
 
 
 class NadaQueRetener(ErrorDominio):
-    """Ningún bulto del envío está en un estado que la matriz deje bloquear (D-15). 409."""
+    """Ningún bulto del envío está en un estado que la matriz deje bloquear (D-15) o, al desbloquear, ninguno
+    está retenido (D-17). 409."""
 
-    def __init__(self) -> None:
-        super().__init__("NADA_QUE_RETENER", "El envío no tiene bultos que se puedan retener")
+    def __init__(self, mensaje: str = "El envío no tiene bultos que se puedan retener") -> None:
+        super().__init__("NADA_QUE_RETENER", mensaje)
 
 
 class NoUbicadoInvalido(ErrorDominio):
@@ -33,7 +34,8 @@ class NoUbicadoInvalido(ErrorDominio):
 
 
 class ZonaNoCorregible(ErrorDominio):
-    """El envío no admite corregir la zona (sin zona todavía, o la misma zona). 409."""
+    """El envío no admite corregir la zona (D-06, P4 de ADR-028): es terminal, ningún bulto está
+    DISPONIBLE_ASIGNACION, BLOQUEADO_BODEGA o ASIGNADO, o la zona pedida es la que ya tiene. 409."""
 
     def __init__(self) -> None:
         super().__init__("ZONA_NO_CORREGIBLE", "La zona del envío no se puede corregir")
