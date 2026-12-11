@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 2.4
 current_phase_name: captura rápida, etiqueta LUCG e impresión
 current_plan: 0
-status: Ready to discuss
-stopped_at: Phase 2.4 context gathered
-last_updated: "2026-12-11T04:06:03.897Z"
+status: Ready to execute
+stopped_at: Phase 2.4 planned (13 plans, 10 waves)
+last_updated: "2026-12-11T05:09:33.925Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 38
   completed_phases: 15
-  total_plans: 193
+  total_plans: 206
   completed_plans: 193
   percent: 39
 ---
@@ -21,7 +21,8 @@ progress:
 
 ## Dónde vamos
 
-**Hito H2 · siguiente fase: 2.4 Captura rápida, etiqueta LUCG e impresión** (`/clear` y `/gsd:discuss-phase 2.4`).
+**Hito H2 · fase en curso: 2.4 Captura rápida, etiqueta LUCG e impresión**, planeada el 2026-12-11 (13 planes en 10
+olas, ADR-027 en el plan 02, ejecutor en opus mientras dure): `/clear` y `/gsd:execute-phase 2.4`.
 Contexto para 2.4 y 2.5: con códigos de bulto repetidos entre envíos vigentes de una cuenta (D-01 de 2.3.1), los
 escaneos que usen `resolver_referencia` (clasificación en 2.5, asignación a ruta en 3.1) verán AMBIGUO con rótulos
 genéricos repetidos; la etiqueta LUCG de 2.4 es la salida. Riesgo residual de la recepción con homónimos fuera de la
@@ -280,10 +281,10 @@ Plan: 0 of 0
 **Current Phase:** 2.4
 **Current Phase Name:** captura rápida, etiqueta LUCG e impresión
 **Current Plan:** 0
-**Total Plans in Phase:** 0
-**Status:** Ready to discuss
+**Total Plans in Phase:** 13
+**Status:** Ready to execute
 **Last Activity:** 2026-12-11
-**Last Activity Description:** Phase 02.3.1 complete (7/7 plans); cycle 1 in dev
+**Last Activity Description:** Phase 2.4 planning complete — 13 plans ready
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
