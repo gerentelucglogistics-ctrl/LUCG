@@ -16,10 +16,18 @@ from app.core.db import fijar_contexto
 from app.core.errors import ErrorDominio
 from app.modules.envios.errores import CuentaInactiva
 from app.modules.envios.plazos import calcular_fecha_limite
-from app.modules.recepcion import captura, lecturas
-from app.modules.recepcion.esquemas import CapturaIn, CapturaOut
+from app.modules.recepcion import actas, captura, lecturas
+from app.modules.recepcion.errores import RelacionNoAbierta
+from app.modules.recepcion.esquemas import (
+    CapturaIn,
+    CapturaOut,
+    EnvioDeSobranteIn,
+    RelacionOut,
+    SobranteCreadoOut,
+)
+from app.modules.recepcion.relaciones import avance
 from tests.conftest import StorageFalso
-from tests.fabricas import BODEGA_PRINCIPAL, crear_contrato, crear_cuenta
+from tests.fabricas import BODEGA_PRINCIPAL, crear_actor, crear_contrato, crear_cuenta
 from tests.recepcion.conftest import REGLAS_RELACION, fila_csv, importar_relacion, principal
 
 AHORA = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
@@ -381,3 +389,321 @@ def test_idempotencia_misma_clave_un_solo_envio(
     with pytest.raises(ErrorDominio) as e:
         capturar(sesion_lucg, usuario_coordinador, datos(cuenta_directo, bultos=3), clave=clave)
     assert e.value.codigo == "IDEMPOTENCY_KEY_REUTILIZADA"
+
+
+# --- sobrante con envío (D-02) ---------------------------------------------------------------------
+
+
+def sobrante_de(cuenta: uuid.UUID, **cambios: Any) -> EnvioDeSobranteIn:
+    base = datos(cuenta).model_dump(exclude={"cuenta_id", "caja_aqui"})
+    return EnvioDeSobranteIn.model_validate({**base, **cambios})
+
+
+def registrar(s: Session, usuario: uuid.UUID, relacion_id: uuid.UUID, codigo: str) -> SobranteCreadoOut:
+    return lecturas.registrar_sobrante(
+        s,
+        principal=principal(usuario),
+        relacion_id=relacion_id,
+        codigo=codigo,
+        observacion=None,
+        foto_id=None,
+        ahora=AHORA,
+    )
+
+
+def capturar_sobrante(
+    s: Session,
+    usuario: uuid.UUID,
+    relacion_id: uuid.UUID,
+    novedad_id: uuid.UUID,
+    d: EnvioDeSobranteIn,
+    *,
+    rol: str = "bodega",
+    clave: str | None = None,
+) -> CapturaOut:
+    return captura.capturar_sobrante(
+        s,
+        principal=principal(usuario, rol),
+        relacion_id=relacion_id,
+        novedad_id=novedad_id,
+        datos=d,
+        ahora=AHORA,
+        clave=clave,
+    )
+
+
+def contar(s: Session, tabla: str, cuenta: uuid.UUID) -> int:
+    fijar_contexto(s, None)
+    sql = f"select count(*) from app.{tabla} where cuenta_id = :c"  # noqa: S608 (tablas de la prueba)
+    return int(s.execute(text(sql), {"c": cuenta}).scalar_one())
+
+
+@pytest.fixture
+def relacion_a(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+) -> RelacionOut:
+    """Relación por archivo ABIERTA con un envío A1 de dos bultos (sin código propio)."""
+    return importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("A1", 2))
+
+
+def test_sobrante_crea_envio_recibido_sin_cambiar_lo_anunciado(
+    sesion_lucg: Session, relacion_a: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    novedad = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-1")
+    antes = avance(sesion_lucg, relacion_a.id)
+
+    out = capturar_sobrante(
+        sesion_lucg, usuario_bodega, relacion_a.id, novedad.id, sobrante_de(cuenta_directo)
+    )
+
+    assert (out.relacion_id, out.recibido, out.estado_operativo) == (relacion_a.id, True, "RECIBIDO_BODEGA")
+    bs = bultos(sesion_lucg, out.id)
+    assert [(b["relacion_id"], b["posicion"], b["anunciado"]) for b in bs] == [
+        (relacion_a.id, 1, False),
+        (relacion_a.id, 2, False),
+    ]
+    assert {(b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bs} == {
+        ("RECIBIDO_BODEGA", "BODEGA", BODEGA_PRINCIPAL)
+    }
+    evs = eventos(sesion_lucg, out.id)
+    assert [e["tipo"] for e in evs] == ["ENVIO_CREADO", "RECEPCION_ESCANEO", "RECEPCION_ESCANEO"]
+    assert evs[0]["payload"]["origen"] == "SOBRANTE"
+    assert {e["actor_id"] for e in evs} == {usuario_bodega}
+    fijar_contexto(sesion_lucg, None)
+    envio_de_la_novedad = sesion_lucg.execute(
+        text("select envio_id from app.recepcion_novedades where id = :n"), {"n": novedad.id}
+    ).scalar_one()
+    assert envio_de_la_novedad == out.id
+    despues = avance(sesion_lucg, relacion_a.id)
+    assert (despues.esperados, despues.recibidos, despues.sobrantes) == (antes.esperados, antes.recibidos, 1)
+    assert relacion(sesion_lucg, relacion_a.id)["estado"] == "EN_RECEPCION"
+
+
+def test_sobrante_en_estado_recepcion_con_su_envio(
+    sesion_lucg: Session, relacion_a: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    novedad = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-1")
+    out = capturar_sobrante(
+        sesion_lucg, usuario_bodega, relacion_a.id, novedad.id, sobrante_de(cuenta_directo)
+    )
+    estado = lecturas.estado_recepcion(sesion_lucg, relacion_a.id)
+    assert [(x.id, x.envio_id, x.guia_lucg) for x in estado.sobrantes] == [
+        (novedad.id, out.id, out.guia_lucg)
+    ]
+
+
+def test_sobrante_releer_etiqueta_o_codigo_no_crea_nada(
+    sesion_lucg: Session, relacion_a: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    novedad = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-1")
+    out = capturar_sobrante(
+        sesion_lucg, usuario_bodega, relacion_a.id, novedad.id, sobrante_de(cuenta_directo)
+    )
+    eventos_antes = contar(sesion_lucg, "eventos", cuenta_directo)
+
+    lectura = lecturas.recibir(
+        sesion_lucg,
+        principal=principal(usuario_bodega),
+        relacion_id=relacion_a.id,
+        codigo=f"{out.guia_lucg}-01",
+        danado=None,
+        hora_dispositivo=HORA_DISPOSITIVO,
+    )
+    assert (lectura.resultado, lectura.admite_sobrante) == ("YA_RECIBIDO", False)
+    otra_vez = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-1")
+    assert (otra_vez.id, otra_vez.ya_registrado) == (novedad.id, True)
+    assert contar(sesion_lucg, "eventos", cuenta_directo) == eventos_antes
+
+
+def test_sobrante_doble_toque_crea_un_solo_envio(
+    sesion_lucg: Session, relacion_a: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    novedad = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-1")
+    d = sobrante_de(cuenta_directo)
+    clave = str(uuid.uuid4())
+    primera = capturar_sobrante(sesion_lucg, usuario_bodega, relacion_a.id, novedad.id, d, clave=clave)
+    misma = capturar_sobrante(sesion_lucg, usuario_bodega, relacion_a.id, novedad.id, d, clave=clave)
+    assert misma == primera
+    envios = contar(sesion_lucg, "envios", cuenta_directo)
+    with pytest.raises(ErrorDominio) as e:
+        capturar_sobrante(sesion_lucg, usuario_bodega, relacion_a.id, novedad.id, d, clave=str(uuid.uuid4()))
+    assert motivo(e) == (409, "SOBRANTE_YA_CAPTURADO")
+    assert contar(sesion_lucg, "envios", cuenta_directo) == envios
+
+
+def test_sobrante_en_acta_es_409(
+    sesion_lucg: Session, relacion_a: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    novedad = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-1")
+    actas.cerrar(sesion_lucg, principal=principal(usuario_bodega), relacion_id=relacion_a.id, ahora=AHORA)
+    with pytest.raises(ErrorDominio) as e:
+        capturar_sobrante(sesion_lucg, usuario_bodega, relacion_a.id, novedad.id, sobrante_de(cuenta_directo))
+    assert motivo(e) == (409, "SOBRANTE_EN_ACTA")
+
+
+def test_sobrante_de_otra_relacion_o_inexistente_es_404(
+    sesion_lucg: Session,
+    relacion_a: RelacionOut,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    otra = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("B1", 1))
+    ajena = registrar(sesion_lucg, usuario_bodega, otra.id, "AJENO-2")
+    for novedad_id in (ajena.id, uuid.uuid4()):
+        with pytest.raises(ErrorDominio) as e:
+            capturar_sobrante(
+                sesion_lucg, usuario_bodega, relacion_a.id, novedad_id, sobrante_de(cuenta_directo)
+            )
+        assert motivo(e) == (404, "SOBRANTE_NO_ENCONTRADO")
+
+
+@pytest.mark.parametrize("estado", ["IMPORTANDO", "FALLIDA"])
+def test_sobrante_en_relacion_que_no_recibe_es_409(
+    sesion_lucg: Session,
+    relacion_a: RelacionOut,
+    cuenta_directo: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+    estado: str,
+) -> None:
+    novedad = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-1")
+    fijar_contexto(sesion_lucg, None)
+    sesion_lucg.execute(
+        text("update app.relaciones set estado = :e where id = :r"), {"e": estado, "r": relacion_a.id}
+    )
+    with pytest.raises(RelacionNoAbierta):
+        capturar_sobrante(sesion_lucg, usuario_bodega, relacion_a.id, novedad.id, sobrante_de(cuenta_directo))
+
+
+def test_sobrante_ocasional_sin_remitente_es_422(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_ocasional: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    rel = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_ocasional, fila_csv("O1", 1))
+    novedad = registrar(sesion_lucg, usuario_bodega, rel.id, "AJENO-3")
+    with pytest.raises(ErrorDominio) as e:
+        capturar_sobrante(sesion_lucg, usuario_bodega, rel.id, novedad.id, sobrante_de(cuenta_ocasional))
+    assert motivo(e) == (422, "REMITENTE_OBLIGATORIO")
+    con_remitente = sobrante_de(
+        cuenta_ocasional, remitente_nombre="Quien Envía", remitente_telefono="3001112233"
+    )
+    out = capturar_sobrante(sesion_lucg, usuario_bodega, rel.id, novedad.id, con_remitente)
+    assert envio(sesion_lucg, out.id)["remitente"] == {"nombre": "Quien Envía", "telefono": "3001112233"}
+
+
+def test_sobrante_actor_sin_permiso_de_crear_envios(
+    sesion_lucg: Session, relacion_a: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    novedad = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-1")
+    repartidor = crear_actor(sesion_lucg, "repartidor")
+    with pytest.raises(ErrorDominio) as e:
+        capturar_sobrante(
+            sesion_lucg, repartidor, relacion_a.id, novedad.id, sobrante_de(cuenta_directo), rol="repartidor"
+        )
+    assert motivo(e) == (403, "EVENTO_SIN_PERMISO")
+
+
+# --- una relación de captura CERRADA no recibe (ADR-027 §4) -----------------------------------------
+
+
+def _captura_cerrada_con_sobrante(
+    s: Session, cuenta: uuid.UUID, coordinador: uuid.UUID, bodega: uuid.UUID
+) -> tuple[CapturaOut, uuid.UUID]:
+    """Relación de captura X con un envío recibido y un sobrante pendiente, CERRADA (sembrada)."""
+    x = capturar(s, coordinador, datos(cuenta, bultos=1))
+    novedad = registrar(s, bodega, x.relacion_id, "AJENO-X")
+    fijar_contexto(s, None)
+    s.execute(text("update app.relaciones set estado = 'CERRADA' where id = :r"), {"r": x.relacion_id})
+    return x, novedad.id
+
+
+def _operaciones_rechazadas(
+    s: Session,
+    cuenta: uuid.UUID,
+    coordinador: uuid.UUID,
+    bodega: uuid.UUID,
+    x: CapturaOut,
+    novedad: uuid.UUID,
+) -> None:
+    conteos = [contar(s, t, cuenta) for t in ("envios", "eventos", "recepcion_novedades")]
+    operaciones = [
+        lambda: capturar_sobrante(s, bodega, x.relacion_id, novedad, sobrante_de(cuenta)),
+        lambda: registrar(s, bodega, x.relacion_id, "OTRO-AJENO"),
+        lambda: lecturas.recibir(
+            s,
+            principal=principal(bodega),
+            relacion_id=x.relacion_id,
+            codigo=f"{x.guia_lucg}-01",
+            danado=None,
+            hora_dispositivo=HORA_DISPOSITIVO,
+        ),
+        lambda: lecturas.anular_lectura(
+            s,
+            principal=principal(coordinador, "coordinador"),
+            relacion_id=x.relacion_id,
+            bulto_id=x.bultos[0].bulto_id,
+            motivo="Lectura errónea",
+        ),
+    ]
+    for operacion in operaciones:
+        with pytest.raises(RelacionNoAbierta):
+            operacion()
+    assert [contar(s, t, cuenta) for t in ("envios", "eventos", "recepcion_novedades")] == conteos
+    assert relacion(s, x.relacion_id)["estado"] == "CERRADA"
+
+
+def test_captura_cerrada_con_otra_abierta_no_recibe(
+    sesion_lucg: Session, cuenta_directo: uuid.UUID, usuario_coordinador: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    x, novedad = _captura_cerrada_con_sobrante(
+        sesion_lucg, cuenta_directo, usuario_coordinador, usuario_bodega
+    )
+    y = capturar(sesion_lucg, usuario_coordinador, datos(cuenta_directo, caja_aqui=False))
+    assert y.relacion_id != x.relacion_id
+    _operaciones_rechazadas(sesion_lucg, cuenta_directo, usuario_coordinador, usuario_bodega, x, novedad)
+    assert relacion(sesion_lucg, y.relacion_id)["estado"] == "ABIERTA"
+
+
+def test_captura_cerrada_sola_no_recibe_y_la_siguiente_crea_otra(
+    sesion_lucg: Session, cuenta_directo: uuid.UUID, usuario_coordinador: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    x, novedad = _captura_cerrada_con_sobrante(
+        sesion_lucg, cuenta_directo, usuario_coordinador, usuario_bodega
+    )
+    _operaciones_rechazadas(sesion_lucg, cuenta_directo, usuario_coordinador, usuario_bodega, x, novedad)
+    siguiente = capturar(sesion_lucg, usuario_coordinador, datos(cuenta_directo))
+    assert siguiente.relacion_id != x.relacion_id
+    assert relacion(sesion_lucg, siguiente.relacion_id)["origen"] == "CAPTURA"
+
+
+def test_captura_cerrada_no_cambia_la_relacion_por_archivo_cerrada(
+    sesion_lucg: Session, relacion_a: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    """Regresión ADR-024: una relación por archivo CERRADA sigue recibiendo y vuelve a EN_RECEPCION."""
+    fijar_contexto(sesion_lucg, None)
+    sesion_lucg.execute(
+        text("update app.relaciones set estado = 'CERRADA' where id = :r"), {"r": relacion_a.id}
+    )
+    nuevo = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-T")
+    assert nuevo.ya_registrado is False
+    assert relacion(sesion_lucg, relacion_a.id)["estado"] == "EN_RECEPCION"
+    fijar_contexto(sesion_lucg, None)
+    sesion_lucg.execute(
+        text("update app.relaciones set estado = 'CERRADA' where id = :r"), {"r": relacion_a.id}
+    )
+    lectura = lecturas.recibir(
+        sesion_lucg,
+        principal=principal(usuario_bodega),
+        relacion_id=relacion_a.id,
+        codigo="A1",
+        danado=None,
+        hora_dispositivo=HORA_DISPOSITIVO,
+    )
+    assert lectura.resultado == "RECIBIDO"
+    assert relacion(sesion_lucg, relacion_a.id)["estado"] == "EN_RECEPCION"

@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import text
+from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
@@ -50,8 +50,18 @@ from app.modules.recepcion.errores import (
     CuentaConConector,
     DatoCapturaInvalido,
     EnvioYaAnunciado,
+    RelacionNoAbierta,
+    SobranteEnActa,
+    SobranteNoEncontrado,
+    SobranteYaCapturado,
 )
-from app.modules.recepcion.esquemas import CapturaIn, CapturaOut, DatosCapturaIn, EtiquetaBultoOut
+from app.modules.recepcion.esquemas import (
+    CapturaIn,
+    CapturaOut,
+    DatosCapturaIn,
+    EnvioDeSobranteIn,
+    EtiquetaBultoOut,
+)
 
 _AMBITO_CAPTURAS = "recepcion.capturas"
 #: Tipo de la referencia sintética de un envío capturado sin referencia de la cuenta (= id de ENVIO_CREADO).
@@ -303,4 +313,77 @@ def capturar(
         return leer_captura(s, envio_id)
 
     cuerpo = datos.model_dump(mode="json", exclude={"hora_dispositivo"})
+    return _idempotente(s, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
+
+
+_NOVEDAD = text(
+    "select id, envio_id, acta_id from app.recepcion_novedades"
+    " where id = :n and relacion_id = :r and tipo = 'SOBRANTE' for update"
+)
+_FIJAR_ENVIO = text(
+    "update app.recepcion_novedades set envio_id = :e where id = :n and envio_id is null and acta_id is null"
+)
+
+
+def _exigir_sobrante_libre(novedad: RowMapping | None) -> None:
+    """El sobrante existe en la relación, no está en un acta y aún no tiene envío (D-02)."""
+    if novedad is None:
+        raise SobranteNoEncontrado()
+    if novedad["acta_id"] is not None:
+        raise SobranteEnActa()
+    if novedad["envio_id"] is not None:
+        raise SobranteYaCapturado()
+
+
+def capturar_sobrante(
+    s: Session,
+    *,
+    principal: Principal,
+    relacion_id: uuid.UUID,
+    novedad_id: uuid.UUID,
+    datos: EnvioDeSobranteIn,
+    ahora: datetime,
+    clave: str | None,
+) -> CapturaOut:
+    """Sobrante con envío (D-02): crea el envío en la relación de la sesión y lo recibe en el mismo acto.
+
+    Los bultos son las cajas presentes (todas se reciben) con `anunciado = false`: esperados y recibidos de
+    la relación no cambian. La cuenta es la de la relación, nunca del cuerpo (T-2.4-25). Candados en orden:
+    relación → novedad → envío nuevo (Pitfall 9). Una relación que no recibe (`lecturas.recibe`; una captura
+    CERRADA, ADR-027 §4) da RELACION_NO_ABIERTA antes de leer la novedad o escribir.
+    """
+    fijar_contexto(s, principal)
+    actor = uuid.UUID(principal.user_id)
+
+    def ejecutar() -> CapturaOut:
+        rel = lecturas.relacion_de_sesion(s, relacion_id)
+        cuenta_id = uuid.UUID(str(rel["cuenta_id"]))
+        _exigir_capturable(s, cuenta_id)
+        if not lecturas.bloquear_relaciones(s, {relacion_id}).get(relacion_id):
+            raise RelacionNoAbierta()
+        parametros = {"n": novedad_id, "r": relacion_id}
+        _exigir_sobrante_libre(s.execute(_NOVEDAD, parametros).mappings().one_or_none())
+        preparada = _preparar(s, cuenta_id, datos)
+        envio_id = _crear(
+            s,
+            actor=actor,
+            relacion_id=relacion_id,
+            preparada=preparada,
+            hora_dispositivo=datos.hora_dispositivo,
+            origen="SOBRANTE",
+            recibir=True,
+            anunciado=False,
+            ahora=ahora,
+        )
+        if s.execute(_FIJAR_ENVIO, {"e": envio_id, "n": novedad_id}).rowcount == 0:  # type: ignore[attr-defined]
+            # Defensa ante una carrera que el candado no cubrió: el error que corresponda, sin escribir.
+            _exigir_sobrante_libre(s.execute(_NOVEDAD, parametros).mappings().one_or_none())
+            raise SobranteYaCapturado()
+        return leer_captura(s, envio_id)
+
+    cuerpo = {
+        "relacion_id": str(relacion_id),
+        "novedad_id": str(novedad_id),
+        **datos.model_dump(mode="json", exclude={"hora_dispositivo"}),
+    }
     return _idempotente(s, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
