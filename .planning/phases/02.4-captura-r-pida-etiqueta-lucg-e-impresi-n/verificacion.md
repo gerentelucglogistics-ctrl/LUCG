@@ -186,3 +186,48 @@ La evidencia del ciclo 1 y de la compuerta D-10 en dev (arriba) es anterior a la
 discreción); IN-04 e IN-05 de `02.3.1-REVIEW.md`; Pitfall 8 de 2.3.1 (orden de sintéticos con 10 o más bultos);
 LO-01..LO-06 e IN-01..IN-06 de `02.4-REVIEW.md`; AMBIGUO de rótulos genéricos en `resolver_referencia` para 2.5 y 3.1,
 con la etiqueta LUCG como salida (el resolvedor ya la reconoce).
+
+## Ciclo 2 en dev (código revisado y documentación)
+
+`just cierre-fase` desde la rama de la fase, con las correcciones de la revisión (HI-01, ME-01..ME-03) y la
+documentación de cierre.
+
+| Evidencia | Valor |
+|---|---|
+| PR del ciclo 2: #81 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/81, fusionado por lucglogisticsbot (`scripts/fusionar-dev.sh`) |
+| SHA de fusión | `f9920c8dc7db69c2bedf2d95331f323c86bd11e9` (release de Sentry) |
+| Run de deploy-dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48760193705 (cambios, migraciones / migrar, desplegar-api, apps, sentry, sembrar-e2e, e2e / verificar en success) |
+| e2e-dev | **146 passed, 3 skipped** (las mismas omisiones conocidas); `captura-envio.spec.ts:61`, `:73` y `:85` pasados |
+
+### Compuerta D-10 repetida con el código revisado
+
+| Corrida | Resultado |
+|---|---|
+| 1.ª (2026-12-11 10:13 UTC) | exit 1 en `escanear`: el contador «recibidos» de la recepción de A quedó en 2 de 3 tras leer los 3 códigos leídos por zxing (lector en modo teclado, código tras código) |
+| 2.ª (2026-12-11 10:14 UTC, sufijo nuevo) | **exit 0**: 4 PDF con Code128 y QR, 0 faltantes o sobrantes; genérico AMBIGUO; etiqueta a pedido ENCONTRADO nivel `etiqueta`; 3 RECIBIDO por etiqueta; sobrante con guía y YA_RECIBIDO; formulario recibido por etiqueta (2 bultos); acta de A (`f9a0d34f-0399-480c-996a-781344cdc10f`) con RECIBIDO 3, FALTANTE 1, SOBRANTE 1 con guía LUCG, DANADO 0, huella verificada |
+
+**Observación abierta (no corregida):** en la 1.ª corrida una de tres lecturas seguidas no quedó registrada. La
+herramienta espera solo el primer aviso «Recibido:» (`.first()`), así que una lectura perdida no se detecta hasta el
+conteo. Puede venir de la herramienta o de la consola (una lectura del lector que llega mientras la anterior sigue en
+curso). No se ajustó la prueba para no ocultarlo; queda para investigar con `/gsd:debug` antes de la primera recepción
+real con lector HID, junto con el runbook §9.
+
+## Promoción a prod
+
+| Evidencia | Valor |
+|---|---|
+| PR de promoción: #82 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/82 «Fase 2.4: Captura rápida, etiqueta LUCG e impresión», dev → main, abierto y fusionado por `scripts/promover-prod.sh` (bot) con checks en verde |
+| Merge commit | `54c7fce9303f54a1fbfb3ffe227f50912390a88a` |
+| Run de «Despliegue a prod» de ese commit | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48763543710: `pending` (espera la aprobación de jaras97) |
+
+Runs de prod anteriores, leídos en solo lectura (2026-12-11 10:26 UTC):
+
+| Run | SHA | Estado |
+|---|---|---|
+| 48188188487 | `3702905` (antiguo) | `waiting` |
+| 48698481288 | `49d57a8` (2.3.1) | `completed / cancelled` (GitHub lo canceló al encolar el de la 2.4: un solo pendiente por grupo `deploy-prod`) |
+
+**Para jaras97:** rechazar el run 48188188487 (SHA antiguo) y aprobar el 48763543710 de la 2.4: despliega la punta de
+`main`, que incluye todo lo anterior, y aplica las migraciones pendientes (0018 y 0019). El agente nunca aprueba,
+cancela ni relanza runs de prod. Después de aprobar prod: la 0019 la aplica deploy-prod; la verificación de solo lectura
+del agente es leer el log del run aprobado.
