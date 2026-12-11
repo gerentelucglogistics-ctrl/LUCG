@@ -28,7 +28,7 @@ def test_en_inventario_es_el_grupo_del_panel() -> None:
 
 
 def _recalculado() -> frozenset[TipoEvento]:
-    """Recalcula desde MATRIZ: un destino sin `hacia` cuenta como el origen; un origen None, fuera del grupo."""
+    """Recalcula desde MATRIZ: un destino sin `hacia` cuenta como el origen; origen None, fuera del grupo."""
     movidos = set()
     for (desde, evento, _), destinos in MATRIZ.items():
         for d in destinos:

@@ -212,6 +212,11 @@ GRUPO_PANEL: Mapping[EstadoOperativo, GrupoPanel] = MappingProxyType(
     }
 )
 
+# Estados del grupo «En inventario» (D-09 de 2.5): el lógico del conteo de inventario. Sale de GRUPO_PANEL.
+EN_INVENTARIO: frozenset[EstadoOperativo] = frozenset(
+    e for e, g in GRUPO_PANEL.items() if g == "en-inventario"
+)
+
 # --- agregación de bultos al envío (fase 2.2, D-02) ---------------------------------------------------------
 # Copia de `docs/dominio/transiciones.md`, sección Agregación de bultos al envío;
 # `tests/envios/test_agregacion.py` exige paridad. La matriz se aplica a cada bulto; el estado y la custodia
@@ -730,6 +735,28 @@ def _expandir(filas: Iterable[Fila]) -> Mapping[Clave, tuple[Destino, ...]]:
 
 
 MATRIZ: Mapping[Clave, tuple[Destino, ...]] = _expandir(FILAS)
+
+
+def _cambia_pertenencia(desde: EstadoOperativo | None, d: Destino) -> bool:
+    """El destino entra o sale de EN_INVENTARIO; `hacia` None = sin cambio, origen None = fuera del grupo."""
+    hacia = desde if d.hacia is None else d.hacia
+    return (desde in EN_INVENTARIO) != (hacia in EN_INVENTARIO)
+
+
+# Tipos de evento que pueden meter o sacar un bulto del grupo «En inventario» (D-09 de 2.5, ADR-028 §6):
+# los de MATRIZ con alguna fila que cambia la pertenencia, más los que no pasan (solo) por la matriz:
+# CORRECCION, IMILE_LLEGADA, IMILE_ENTREGA y SINIESTRO. CLASIFICADO y DESBLOQUEADO no están (pasan entre
+# estados del grupo). Es un prefiltro por tipo, condición necesaria y no suficiente: BLOQUEADO está por
+# DEVUELTO_BODEGA → BLOQUEADO_BODEGA, pero desde RECIBIDO_BODEGA no mueve el bulto, y una CORRECCION solo
+# de zona tampoco. «Se movió durante el conteo» se decide por bulto re-aplicando sus eventos (plan 10 de 2.5).
+EVENTOS_QUE_MUEVEN_INVENTARIO: frozenset[TipoEvento] = frozenset(
+    {
+        evento
+        for (desde, evento, _), destinos in MATRIZ.items()
+        if any(_cambia_pertenencia(desde, d) for d in destinos)
+    }
+    | {_T.CORRECCION, _T.IMILE_LLEGADA, _T.IMILE_ENTREGA, _T.SINIESTRO}
+)
 
 # Tabla «Eventos sin cambio de estado» de transiciones.md, con los estados de origen permitidos (Pitfall 3).
 # Recaudo y CARGO_GENERADO ocurren sobre cualquier estado, también terminales (el cargo PERDIDO llega tras
