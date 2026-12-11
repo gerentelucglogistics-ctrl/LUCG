@@ -1,4 +1,4 @@
-import type { EstadoConteo, ResultadoClasificacion, ResultadoLecturaConteo } from "./consultas";
+import type { EstadoConteo, EstadoOperativo, ResultadoClasificacion, ResultadoLecturaConteo } from "./consultas";
 import { ErrorApi, textoError } from "./errores";
 
 // Textos de clasificación, bloqueos e inventario (2.5): solo presentación de los códigos estables de la API (reglas 5
@@ -42,12 +42,44 @@ export function codigoError(e: unknown): string | undefined {
 
 export const TEXTO_RESULTADO_CLASIFICACION: Record<ResultadoClasificacion, string> = {
   IDENTIFICADO: "Bulto identificado",
-  AMBIGUO: "El código corresponde a varios bultos: elige el bulto.",
+  AMBIGUO: "El código corresponde a varios bultos.",
   LEER_CODIGO_BULTO: "El envío tiene varios bultos: lee el código del bulto.",
   YA_CLASIFICADO: "El bulto ya está clasificado.",
   NO_ENCONTRADO: "No encontramos ningún bulto con ese código.",
   NO_CLASIFICABLE: "El bulto no se puede clasificar en su estado actual.",
 };
+
+/**
+ * Nombre del estado operativo que la API manda como código en las lecturas de bodega (mismos nombres que
+ * `NOMBRE_ESTADO` de la API; regla 8: el código es estable, el texto es presentación). Un código nuevo se muestra tal cual.
+ */
+const NOMBRE_ESTADO: Record<EstadoOperativo, string> = {
+  GUIA_CREADA: "Guía creada",
+  PENDIENTE_RECOGIDA: "Pendiente de recogida",
+  EN_TRANSITO_A_LUCG: "En viaje troncal hacia LUCG",
+  RECIBIDO_BODEGA: "Recibido en bodega",
+  CON_DIFERENCIA_RECEPCION: "Recibido con diferencia",
+  DISPONIBLE_ASIGNACION: "Disponible para asignación",
+  BLOQUEADO_BODEGA: "Retenido en bodega",
+  ASIGNADO: "Asignado al repartidor",
+  EN_PODER_REPARTIDOR: "Recibido por repartidor",
+  EN_RUTA: "En ruta de entrega",
+  ENTREGADO: "Entregado",
+  ENTREGADO_PARCIAL: "Entregado parcialmente",
+  CON_NOVEDAD: "Novedad reportada",
+  REPROGRAMADO: "Pendiente de reintento / Reprogramado",
+  DEVUELTO_BODEGA: "Devuelto a bodega",
+  FALTANTE: "Faltante",
+  EN_DEVOLUCION: "En proceso de devolución al remitente",
+  DEVUELTO_REMITENTE: "Devuelto al remitente",
+  ENTREGADO_TRANSPORTADOR_TERCERO: "Entregado a otra transportadora",
+  SINIESTRADO: "Siniestrado (perdido o dañado sin reparación)",
+  ANULADO: "Anulado",
+};
+
+export function textoEstadoOperativo(estado: string): string {
+  return NOMBRE_ESTADO[estado as EstadoOperativo] ?? estado;
+}
 
 export const TEXTO_RESULTADO_CONTEO: Record<ResultadoLecturaConteo, string> = {
   LEIDO: "Bulto contado",

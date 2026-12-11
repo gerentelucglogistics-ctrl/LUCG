@@ -1124,6 +1124,7 @@ export function useReenviarActa(id: string) {
 export type Zona = Esquemas["ZonaOut"];
 export type MotivoBloqueo = Esquemas["MotivoOut"];
 export type ResultadoClasificacion = Esquemas["LecturaClasificacionOut"]["resultado"];
+export type EstadoOperativo = Esquemas["EstadoOperativo"];
 export type ResultadoLecturaConteo = Esquemas["LecturaConteoOut"]["resultado"];
 export type EstadoConteo = Esquemas["ConteoResumenOut"]["estado"];
 

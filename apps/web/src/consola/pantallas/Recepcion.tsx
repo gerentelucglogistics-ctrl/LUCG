@@ -20,6 +20,7 @@ import { Camara } from "../lib/Camara";
 import { CampoFoto } from "../lib/CampoFoto";
 import { textoError } from "../lib/errores";
 import { fechaCorta, fechaHora } from "../lib/formato";
+import { senalLectura } from "../lib/senal";
 import { subirFotoComprimida } from "../lib/subirFoto";
 import { ENLACE, textoFallo } from "../lib/textos";
 import { CAUSAS_DANO, ORIGENES_DANO, textoEstadoRelacion, textoRechazo } from "../lib/textosRecepcion";
@@ -51,35 +52,8 @@ type DialogoAbierto =
 const SIN_RED = "La recepción necesita conexión. Las lecturas no se guardan sin red: espera a que vuelva.";
 const FALLO_LECTURA = "No pudimos registrar la lectura. Revisa la conexión y toca «Reintentar».";
 
-// --- señales (solo presentación) ---
-
-let audio: AudioContext | null = null;
-
-/** Tono corto con WebAudio (sin archivos); en navegadores sin soporte no suena y nada falla. */
-function tono(hz: number) {
-  try {
-    const Contexto = window.AudioContext ?? (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Contexto) return;
-    audio ??= new Contexto();
-    const oscilador = audio.createOscillator();
-    const volumen = audio.createGain();
-    oscilador.frequency.value = hz;
-    volumen.gain.value = 0.1;
-    oscilador.connect(volumen).connect(audio.destination);
-    oscilador.start();
-    oscilador.stop(audio.currentTime + 0.12);
-  } catch {
-    // sin audio no se pierde nada: el resultado también se ve y se anuncia
-  }
-}
-
 function senal(resultado: LecturaOut["resultado"]) {
-  if (resultado === "RECIBIDO") {
-    tono(880);
-    return;
-  }
-  tono(220);
-  if (typeof navigator.vibrate === "function") navigator.vibrate(200);
+  senalLectura(resultado === "RECIBIDO");
 }
 
 const TIPO_AVISO: Record<LecturaOut["resultado"], "ok" | "info" | "alerta" | "error"> = {
