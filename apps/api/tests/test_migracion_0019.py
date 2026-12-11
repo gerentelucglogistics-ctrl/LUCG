@@ -1,8 +1,8 @@
 """Migración 0019 (fase 2.4): relación de captura, sobrante con envío, guía-posición y auditoría de impresión.
 
 D-02, D-03, D-06, D-07. Se conectan como `postgres` con la fixture `conexion` de conftest (transacción con
-rollback al final). Cada intento que debe fallar va en un SAVEPOINT (`begin_nested`) para que la transacción siga
-usable; los intentos como `lucg_api` van en `_como(...)`.
+rollback al final). Cada intento que debe fallar va en un SAVEPOINT (`begin_nested`) para que la transacción
+siga usable; los intentos como `lucg_api` van en `_como_coordinador(...)`.
 """
 
 import uuid
@@ -47,7 +47,9 @@ def _id(con: Connection, sql: str, params: dict[str, Any]) -> uuid.UUID:
 
 
 def _cuenta(con: Connection) -> uuid.UUID:
-    return _id(con, "insert into app.cuentas (tipo, nombre) values ('ALIADO', 'Cuenta 0019') returning id", {})
+    return _id(
+        con, "insert into app.cuentas (tipo, nombre) values ('ALIADO', 'Cuenta 0019') returning id", {}
+    )
 
 
 def _envio(con: Connection, cuenta: uuid.UUID) -> uuid.UUID:
@@ -64,8 +66,8 @@ def _bulto(con: Connection, envio: uuid.UUID, cuenta: uuid.UUID, codigo: str) ->
 
 SQL_ARCHIVO = (
     "insert into app.relaciones (cuenta_id, nombre_archivo, sha256, formato, ruta_original, fecha_anunciada,"
-    " estado, creado_por) values (:c, 'llegada.xlsx', :h, 'XLSX', 'relaciones/x.xlsx', current_date, 'ABIERTA',"
-    " gen_random_uuid()) returning id"
+    " estado, creado_por) values (:c, 'llegada.xlsx', :h, 'XLSX', 'relaciones/x.xlsx', current_date,"
+    " 'ABIERTA', gen_random_uuid()) returning id"
 )
 SQL_CAPTURA = (
     "insert into app.relaciones (cuenta_id, origen, sha256, fecha_anunciada, estado, creado_por)"
@@ -86,8 +88,8 @@ def _relacion_bulto(
 ) -> None:
     con.execute(
         text(
-            "insert into app.relacion_bultos (relacion_id, cuenta_id, envio_id, bulto_id, posicion, codigo_propio)"
-            " values (:r, :c, :e, :b, :p, false)"
+            "insert into app.relacion_bultos (relacion_id, cuenta_id, envio_id, bulto_id, posicion,"
+            " codigo_propio) values (:r, :c, :e, :b, :p, false)"
         ),
         {"r": relacion, "c": cuenta, "e": envio, "b": bulto, "p": posicion},
     )
@@ -126,7 +128,9 @@ def test_migracion_idempotente(conexion: Connection) -> None:
 
 def test_origen_por_defecto_es_archivo(conexion: Connection) -> None:
     relacion = _relacion_archivo(conexion, _cuenta(conexion))
-    origen = conexion.execute(text("select origen from app.relaciones where id = :i"), {"i": relacion}).scalar_one()
+    origen = conexion.execute(
+        text("select origen from app.relaciones where id = :i"), {"i": relacion}
+    ).scalar_one()
     assert origen == "ARCHIVO"
 
 
@@ -134,12 +138,17 @@ def test_archivo_y_captura_segun_origen(conexion: Connection) -> None:
     cuenta = _cuenta(conexion)
     _debe_fallar(conexion, SQL_ARCHIVO, {"c": cuenta, "h": None}, "relaciones_archivo_por_origen")
     _debe_fallar(
-        conexion, SQL_CAPTURA, {"c": cuenta, "h": HUELLA, "estado": "ABIERTA"}, "relaciones_archivo_por_origen"
+        conexion,
+        SQL_CAPTURA,
+        {"c": cuenta, "h": HUELLA, "estado": "ABIERTA"},
+        "relaciones_archivo_por_origen",
     )
     _debe_fallar(
         conexion, SQL_CAPTURA, {"c": cuenta, "h": None, "estado": "IMPORTANDO"}, "relaciones_captura_estado"
     )
-    _debe_fallar(conexion, SQL_CAPTURA, {"c": cuenta, "h": None, "estado": "FALLIDA"}, "relaciones_captura_estado")
+    _debe_fallar(
+        conexion, SQL_CAPTURA, {"c": cuenta, "h": None, "estado": "FALLIDA"}, "relaciones_captura_estado"
+    )
     _debe_fallar(
         conexion,
         "insert into app.relaciones (cuenta_id, origen, fecha_anunciada, estado, creado_por)"
@@ -155,7 +164,10 @@ def test_una_sola_captura_abierta_por_cuenta(conexion: Connection) -> None:
     _relacion_captura(conexion, cuenta, "CERRADA")
     _relacion_captura(conexion, cuenta)
     _debe_fallar(
-        conexion, SQL_CAPTURA, {"c": cuenta, "h": None, "estado": "EN_RECEPCION"}, "relaciones_captura_abierta"
+        conexion,
+        SQL_CAPTURA,
+        {"c": cuenta, "h": None, "estado": "EN_RECEPCION"},
+        "relaciones_captura_abierta",
     )
     assert _relacion_captura(conexion, _cuenta(conexion))
 
@@ -208,7 +220,10 @@ def test_impresiones_etiqueta_inmutable_para_lucg_api(conexion: Connection) -> N
             "permission denied",
         )
         _debe_fallar(
-            conexion, "delete from app.impresiones_etiqueta where id = :i", {"i": impresion}, "permission denied"
+            conexion,
+            "delete from app.impresiones_etiqueta where id = :i",
+            {"i": impresion},
+            "permission denied",
         )
 
 
@@ -217,7 +232,10 @@ def test_impresiones_etiqueta_con_rls_y_tres_politicas(conexion: Connection) -> 
         text("select relrowsecurity from pg_class where oid = 'app.impresiones_etiqueta'::regclass")
     ).scalar_one()
     politicas = conexion.execute(
-        text("select array_agg(policyname order by policyname) from pg_policies where tablename = 'impresiones_etiqueta'")
+        text(
+            "select array_agg(policyname order by policyname) from pg_policies"
+            " where schemaname = 'app' and tablename = 'impresiones_etiqueta'"
+        )
     ).scalar_one()
     assert rls is True
     assert politicas == ["cuenta_lee", "interno_inserta", "interno_lee"]
