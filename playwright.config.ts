@@ -133,6 +133,18 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
+    // Compuerta de la fase 2.4 (D-10), pasos preparar, escanear y verificar con COMPUERTA_PASO: se corre a mano con
+    // scripts/compuerta-2-4.sh, que entre pasos lee los PDF con zxing; NO entra a dev, e2e:dev ni CI. Sin capturas,
+    // trazas ni video y salida fuera del repo (T-2.4-46).
+    {
+      name: "compuerta-dev-2-4",
+      dependencies: ["setup"],
+      testMatch: /compuerta-2-4\.spec/,
+      timeout: 10 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-2-4"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
     // Lighthouse de /consola/imile con sesión en dev (D-14): se corre a mano; NO entra a dev, e2e:dev ni CI. El spec lanza
     // su propio Chromium persistente y deja los JSON solo en LIGHTHOUSE_SALIDA_PRIVADA (fuera del repo).
     {
