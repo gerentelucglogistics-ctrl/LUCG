@@ -2,7 +2,8 @@ import { Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, Li
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useCustodia, useEnvio, useResolver } from "../lib/consultas";
+import { BotonImprimir } from "../lib/componentes";
+import { useCustodia, useEnvio, useResolver, useYo } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { textoEvento, textoControl } from "../lib/etiquetas";
 import { fechaHora } from "../lib/formato";
@@ -175,6 +176,7 @@ export function DetalleEnvio() {
   const { id = "" } = useParams();
   const enLinea = useEnLinea();
   const envio = useEnvio(id);
+  const permisos = useYo().data?.permisos ?? [];
   const e = envio.data;
 
   const volver = (
@@ -222,7 +224,12 @@ export function DetalleEnvio() {
     <div className="flex flex-col gap-4">
       {volver}
       <div className="flex flex-col gap-3">
-        <h1 className="text-2xl font-bold text-navy-900">{e.guia_lucg}</h1>
+        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <h1 className="text-2xl font-bold text-navy-900">{e.guia_lucg}</h1>
+          {permisos.includes("etiquetas.imprimir") ? (
+            <BotonImprimir pedido={{ envio_id: e.id }}>Imprimir etiquetas</BotonImprimir>
+          ) : null}
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <InsigniaEstado nombre={e.estado_nombre} grupo={e.grupo_panel} />
           {e.marcas.map((m) => (

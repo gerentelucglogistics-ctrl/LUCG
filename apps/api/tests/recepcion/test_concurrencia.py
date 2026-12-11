@@ -9,13 +9,14 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, event, text
 from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
-from app.modules.recepcion import lecturas
-from app.modules.recepcion.esquemas import LecturaOut
+from app.modules.recepcion import captura, lecturas
+from app.modules.recepcion.esquemas import CapturaIn, LecturaOut
 from tests.conftest import StorageFalso
 from tests.fabricas import crear_contrato, crear_cuenta, crear_usuario
 from tests.recepcion.conftest import REGLAS_RELACION, fila_csv, importar_relacion, principal
@@ -172,3 +173,69 @@ def test_dos_lecturas_concurrentes_del_unico_homonimo_de_otra_relacion_reciben_u
         ).scalar_one()
     assert tuple(eventos) == (1, 1)
     assert estado_r1 == "EN_RECEPCION"
+
+
+def test_capturar_mientras_se_cierra_la_relacion_de_captura_crea_otra(engine_admin: Engine) -> None:
+    """ME-02: el insert no inserta (la relación de captura sigue abierta) y, antes del `select … for update`,
+    otra transacción la deja CERRADA y confirma (acta sin faltantes o `cerrar_relacion`). Antes daba 500
+    (`NoResultFound`); ahora la captura entra en una relación de captura nueva.
+    """
+    with Session(engine_admin) as s:
+        cuenta = crear_cuenta(s, f"Cuenta captura {uuid.uuid4().hex[:8]}", tipo="DIRECTO")
+        crear_contrato(s, cuenta, REGLAS_RELACION)
+        coordinador = crear_usuario(s, ["coordinador"])
+        s.commit()
+    datos = CapturaIn.model_validate(
+        {
+            "cuenta_id": cuenta,
+            "caja_aqui": True,
+            "bultos": 1,
+            "destinatario": "Destinatario Prueba",
+            "telefono": "3000000000",
+            "direccion": "Calle 1",
+            "municipio": "Apartadó",
+            "hora_dispositivo": datetime.now(UTC),
+        }
+    )
+    with SessionLocal() as s, s.begin():
+        primera = captura.capturar(
+            s,
+            principal=principal(coordinador, "coordinador"),
+            datos=datos,
+            ahora=datetime.now(UTC),
+            clave=str(uuid.uuid4()),
+        )
+
+    cerrada = False
+
+    def cerrar_antes_del_candado(conn: Connection, cursor: Any, statement: str, *args: Any) -> None:
+        nonlocal cerrada
+        if not cerrada and "origen = 'CAPTURA'" in statement and "for update" in statement:
+            cerrada = True
+            with engine_admin.begin() as otra:
+                otra.execute(
+                    text("update app.relaciones set estado = 'CERRADA' where id = :r"),
+                    {"r": primera.relacion_id},
+                )
+
+    with SessionLocal() as s, s.begin():
+        s.execute(text("set local lock_timeout = '10s'"))
+        event.listen(s.connection(), "before_cursor_execute", cerrar_antes_del_candado)
+        segunda = captura.capturar(
+            s,
+            principal=principal(coordinador, "coordinador"),
+            datos=datos,
+            ahora=datetime.now(UTC),
+            clave=str(uuid.uuid4()),
+        )
+
+    assert cerrada
+    assert segunda.relacion_id != primera.relacion_id
+    with engine_admin.connect() as con:
+        estados = dict(
+            con.execute(
+                text("select id, estado from app.relaciones where cuenta_id = :c and origen = 'CAPTURA'"),
+                {"c": cuenta},
+            ).all()
+        )
+    assert estados == {primera.relacion_id: "CERRADA", segunda.relacion_id: "EN_RECEPCION"}

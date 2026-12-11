@@ -2,38 +2,54 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 2.4
-current_phase_name: captura rápida, etiqueta LUCG e impresión
+current_phase: 02.5
+current_phase_name: clasificación, inventario físico vs lógico, bloqueos
 current_plan: 0
 status: ready_to_discuss
-stopped_at: Completed 02.3.1-07-PLAN.md
-last_updated: "2026-12-11T01:02:54.533Z"
+stopped_at: Phase 2.4 closed in dev (plan 13, Task 1); cycle 2 and promotion pending
+last_updated: "2026-12-11T10:30:00.000Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 38
-  completed_phases: 14
-  total_plans: 193
-  completed_plans: 193
-  percent: 37
+  completed_phases: 16
+  total_plans: 206
+  completed_plans: 206
+  percent: 42
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Hito H2 · siguiente fase: 2.4 Captura rápida, etiqueta LUCG e impresión** (`/clear` y `/gsd:discuss-phase 2.4`).
-Contexto para 2.4 y 2.5: con códigos de bulto repetidos entre envíos vigentes de una cuenta (D-01 de 2.3.1), los
+**Hito H2 · siguiente fase: 2.5 Clasificación, inventario físico vs lógico, bloqueos**: `/clear` y
+`/gsd:discuss-phase 2.5` (ejecutor de vuelta en sonnet).
+Contexto para 2.5 y 3.1: con códigos de bulto repetidos entre envíos vigentes de una cuenta (D-01 de 2.3.1), los
 escaneos que usen `resolver_referencia` (clasificación en 2.5, asignación a ruta en 3.1) verán AMBIGUO con rótulos
-genéricos repetidos; la etiqueta LUCG de 2.4 es la salida. Riesgo residual de la recepción con homónimos fuera de la
-sesión en ADR-026 §Riesgos.
+genéricos repetidos; la salida es la etiqueta LUCG de 2.4 (a pedido para un rótulo genérico de una cuenta sin
+conector), que `resolver_referencia` ya reconoce como nivel `etiqueta`. Riesgo residual de la recepción con homónimos
+fuera de la sesión en ADR-026 §Riesgos.
+
+Fase 2.4 (Captura rápida, etiqueta LUCG e impresión) cerrada en dev el 2026-12-11, pendiente del ciclo 2 y la
+promoción (plan 13, Tarea 2, que completa los detalles de PR y runs): 13/13 planes en 10 olas; migración 0019 en dev
+por el ciclo 1 (PR #80); captura con un solo servicio desde «Nuevo envío» (relación de captura) y desde un sobrante de
+la recepción (sigue sobrante en el acta, con su guía); etiqueta LUCG `guía-posición` derivada (Code128 + QR, PDF
+100×50 mm, auditada, nunca IMILE); ADR-027; compuerta D-10 en dev con los PDF leídos por zxing. Revisión: 16 hallazgos
+(0 críticos, 1 alto, 3 medios, 6 bajos, 6 informativos); HI-01, ME-01, ME-02 y ME-03 corregidos después del ciclo 1
+(LO-01..06 e IN-01..06 diferidos). Suite local tras las correcciones: API 4304 passed, global 98,9 %; web 348, ui 84,
+driver 64. gsd-verifier `human_needed`: 6/6 criterios y 80 verdades. R30 sigue Pending (partes 2.3 y 2.4 cumplidas;
+API y portal en 5.2). Evidencia en `.planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md`.
+Pasos humanos de 2.4: jaras97 aprueba prod (la 0019 la aplica deploy-prod); los puntos de `02.4-HUMAN-UAT.md` (Safari y
+Chrome reales para ME-01; impresión física); runbook `primera-recepcion.md` §9 en la primera recepción real; confirmar
+la regla de HI-01 (la lectura de un sobrante con envío no se deshace).
 
 Fase 2.3.1 (Identificación de bultos en la recepción, INSERTADA) cerrada el 2026-12-11: 7/7 planes en 6 olas; migración
 0018 (códigos de bulto únicos por envío) en dev por el ciclo 1 (PR #76); identificación por relación con la sesión
 primero, `CODIGO_EN_OTRA_FILA`, `LEER_CODIGO_BULTO` y `fecha_limite` con la hora del servidor; ADR-026; revisión con 5
 advertencias corregidas antes del ciclo 1 (IN-04 e IN-05 diferidos); R31 sigue Complete, endurecido. Evidencia en
-`.planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md`. Ciclo 2 y
-promoción «Fase 2.3.1: Identificación de bultos en la recepción»: orquestador; único paso humano: jaras97 aprueba prod
-(la 0018 la aplica deploy-prod) antes de la primera recepción real.
+`.planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md`. gsd-verifier
+passed 43/43. Ciclo 2 (PR #77) y promoción (PR #78, dev → main por `promover-prod.sh`) hechos. Único paso humano, antes
+de la primera recepción real: jaras97 rechaza el run de prod 48188188487 (SHA antiguo) y aprueba el 48698481288 de la
+2.3.1 (la 0018 la aplica deploy-prod). Pendiente del agente tras la aprobación: leer su log con `gh run view --log`.
 
 Fase 2.3 (Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación) cerrada el 2026-12-10: 21/21
 planes en 12 olas; R31 Complete (endurecido en 2.3.1), R30 «por archivo» cumplido (sigue Pending por 2.4 y 5.2);
@@ -120,6 +136,18 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   envío con códigos propios responde `LEER_CODIGO_BULTO` sin registrar; `RECEPCION_ESCANEO` fija `fecha_limite` y el
   contrato con la hora del servidor (enmienda el punto 11 de ADR-024); IMILE_LLEGADA sigue con el Scan Time.
 
+- Fase 2.4: ADR-027: captura rápida con un solo servicio y dos puertas («Nuevo envío» del coordinador y sobrante con
+  envío en la sesión de recepción), con ENVIO_CREADO + RECEPCION_ESCANEO de la matriz (sin tipo de evento nuevo);
+  relación de captura (origen CAPTURA, una no CERRADA por cuenta, `CAPTURA_CON_PENDIENTES`, la CERRADA no recibe:
+  `RELACION_NO_ABIERTA`); el sobrante con envío sigue siendo sobrante en el acta, con su guía, y lo anunciado no cambia;
+  bodega en `envios.crear`, `envios.capturar` y `etiquetas.imprimir`; validación única con la plantilla
+  (`validar_datos`, referencia opcional, remitente de OCASIONAL, `CODIGO_RESERVADO`); etiqueta LUCG
+  `{guía}-{posición:02d}` derivada, paso 0 de la identificación de ADR-026 y nivel `etiqueta` del resolvedor, nunca para
+  cuentas con conector; impresión como auditoría (`app.impresiones_etiqueta`), PDF fpdf2 100×50 mm con Code128 y QR,
+  plantilla CRC de SERVICIO_PROPIO diseñada e inactiva. HI-01 de la revisión (2026-12-11): la lectura de un bulto de
+  sobrante con envío no se deshace (409 `LECTURA_NO_ANULABLE` antes del acta, `LECTURA_EN_ACTA` después); **por
+  confirmar por el desarrollador**.
+
 - Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
 
 ## Bloqueos y pendientes externos
@@ -129,9 +157,18 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - IMILE: ¿exportaciones de salida a ruta, fallidos y devoluciones? ¿correo automático o API?
 - Contrato IMILE: fórmula de multas y valor por perdido.
 - Repartidores: resuelto en dev (2026-12-06): los 22 DA confirmados en 0.2 corresponden a 22 repartidores, cargados en la cuenta IMILE de dev. Pendiente de gerencia: tarifas reales por repartidor (sin ellas todo sale «sin tarifa»).
-- Para 2.4/2.5 (de 2.3.1): escaneos que usen `resolver_referencia` verán AMBIGUO con rótulos genéricos repetidos; la
-  etiqueta LUCG de 2.4 es la salida. Diferidos de la revisión de 2.3.1: IN-04 (único por recibir a nivel envío) e
-  IN-05 (`LEER_CODIGO_BULTO` con el envío ya recibido entero); Pitfall 8 (orden de sintéticos con 10 o más bultos).
+- Para 2.5/3.1 (de 2.3.1, actualizado en 2.4): escaneos que usen `resolver_referencia` (clasificación, asignación a
+  ruta) verán AMBIGUO con rótulos genéricos repetidos; la salida es la etiqueta LUCG de 2.4, que el resolvedor ya
+  reconoce. Diferidos de la revisión de 2.3.1: IN-04 (único por recibir a nivel envío) e IN-05 (`LEER_CODIGO_BULTO` con
+  el envío ya recibido entero); Pitfall 8 (orden de sintéticos con 10 o más bultos).
+
+- Fase 2.4, pasos humanos: jaras97 aprueba el run de prod de la promoción de 2.4 (detalle de runs anteriores en el
+  `verificacion.md` de 2.4, plan 13 Tarea 2); `02.4-HUMAN-UAT.md` («Imprimir etiquetas» en Safari y Chrome reales por
+  ME-01; impresión física y lectura con lector HID y cámara); runbook `docs/runbooks/primera-recepcion.md` §9 en la
+  primera recepción real; confirmar la regla de HI-01 (lectura de sobrante con envío no anulable).
+- Backlog de 2.4: LO-01..LO-06 e IN-01..IN-06 de `02.4-REVIEW.md` (IN-06 requiere migración); captura por la propia
+  cuenta (API y portal) en 5.2; plantilla CRC de SERVICIO_PROPIO inactiva hasta la habilitación postal; sin ZPL.
+
 - Legal: respuestas de gerencia (GL-01..GL-09) y contador (CT-01..CT-07) y validación de un abogado; ver docs/legal/riesgos.md.
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
@@ -256,35 +293,45 @@ de 0016) y `just promover-prod "Fase 2.3: Relación de llegada, recepción y act
 luego `/clear` y `/gsd:discuss-phase 2.3.1`.
 
 2026-12-11: fase 2.3.1 cerrada (7 planes, 6 olas): 0018 en dev (PR #76), identificación por relación, LEER_CODIGO_BULTO,
-CODIGO_EN_OTRA_FILA y hora del servidor en la fecha límite; ADR-026. Siguiente: ciclo 2 y promoción «Fase 2.3.1:
-Identificación de bultos en la recepción» (aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 2.4`.
+CODIGO_EN_OTRA_FILA y hora del servidor en la fecha límite; ADR-026; ciclo 2 (PR #77) y promoción (PR #78), run de prod
+48698481288 esperando a jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 2.4`.
+
+2026-12-11: contexto de 2.4 capturado (D-01..D-10) en la rama `fase/02.4-captura-etiqueta`: captura rápida con un solo
+servicio desde un sobrante de la recepción (sigue sobrante en el acta, con guía) y desde «Nuevo envío» (casilla «la caja
+está aquí»); etiqueta LUCG `guía-posición` derivada que el escáner resuelve siempre (Code128 + QR, nunca IMILE); PDF
+fpdf2 100×50 mm; compuerta: simulacro en dev con el PDF leído por zxing. Siguiente: `/clear` y `/gsd:plan-phase 2.4`.
+
+2026-12-11: fase 2.4 cerrada en dev (13 planes, 10 olas): 0019 en dev (PR #80), compuerta D-10 cumplida, ADR-027,
+revisión con HI-01 y ME-01..03 corregidos, gsd-verifier `human_needed` (6/6). Cobertura D-01..D-10 en su
+`verificacion.md`. Ciclo 2 y `just promover-prod "Fase 2.4: Captura rápida, etiqueta LUCG e impresión"`: plan 13,
+Tarea 2 (orquestador); único paso humano de prod: aprobación de jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 2.5`.
 
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 2.4 — captura rápida, etiqueta LUCG e impresión
+**Current focus:** Phase 02.5 — clasificación, inventario físico vs lógico, bloqueos
 
 ## Current Position
 
-Phase: 2.4 (captura rápida, etiqueta LUCG e impresión) — READY TO DISCUSS
-Plan: 0 of 0
-**Current Phase:** 2.4
-**Current Phase Name:** captura rápida, etiqueta LUCG e impresión
+Phase: 02.5 (clasificación, inventario físico vs lógico, bloqueos) — READY TO DISCUSS
+Plan: 0 (sin planear)
+**Current Phase:** 02.5
+**Current Phase Name:** clasificación, inventario físico vs lógico, bloqueos
 **Current Plan:** 0
-**Total Plans in Phase:** 0
-**Status:** Ready to discuss
+**Total Plans in Phase:** TBD
+**Status:** Phase 02.4 closed in dev (cycle 2 and promotion pending); next: discuss 02.5
 **Last Activity:** 2026-12-11
-**Last Activity Description:** Phase 02.3.1 complete (7/7 plans); cycle 1 in dev
+**Last Activity Description:** Phase 02.4 plan 13 Task 1: traceability D-01..D-10, requirements, roadmap and state
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-10T18:45:00.000Z
-**Stopped at:** Completed 02.3.1-07-PLAN.md
-**Resume File:** .planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md
+**Last session:** 2026-12-11T10:30:00.000Z
+**Stopped at:** Phase 2.4 closed in dev (plan 13, Task 1); cycle 2 and promotion pending (Task 2)
+**Resume File:** .planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md
 
 ## Performance Metrics
 

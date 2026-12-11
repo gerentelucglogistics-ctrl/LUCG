@@ -3,11 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Camera, CameraOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Cifra, EstadoConsulta } from "../lib/componentes";
+import { aCuerpo, camposDeError, capturaCompleta, pideRemitente, valoresVacios, type ValoresCaptura } from "../lib/captura";
+import { BotonImprimir, Cifra, EstadoConsulta } from "../lib/componentes";
 import {
   claves,
   useAnularLectura,
   useCerrarRecepcion,
+  useCrearEnvioDeSobrante,
   useEstadoRecepcion,
   useRegistrarLectura,
   useRegistrarSobrante,
@@ -18,15 +20,18 @@ import { iniciarEscaneo } from "../lib/escaner";
 import { comprimirFoto } from "../lib/foto";
 import { fechaCorta, fechaHora } from "../lib/formato";
 import { ENLACE, textoFallo } from "../lib/textos";
-import { CAUSAS_DANO, ORIGENES_DANO, textoEstadoRelacion } from "../lib/textosRecepcion";
+import { CAUSAS_DANO, ORIGENES_DANO, textoEstadoRelacion, textoRechazo } from "../lib/textosRecepcion";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
+import { CamposCaptura, ResultadoCaptura } from "./FormularioCaptura";
 
 type EstadoRecepcion = NonNullable<ReturnType<typeof useEstadoRecepcion>["data"]>;
 type Avance = EstadoRecepcion["avance"];
 type LecturaReciente = EstadoRecepcion["lecturas"][number];
 type LecturaOut = Awaited<ReturnType<ReturnType<typeof useRegistrarLectura>["mutateAsync"]>>;
 type SobranteCreado = Awaited<ReturnType<ReturnType<typeof useRegistrarSobrante>["mutateAsync"]>>;
+type SobranteDeLista = EstadoRecepcion["sobrantes"][number];
+type Captura = Awaited<ReturnType<ReturnType<typeof useCrearEnvioDeSobrante>["mutateAsync"]>>;
 /**
  * Una lectura con su `Idempotency-Key` y la hora del dispositivo: ambas se fijan al leer y se conservan al reintentar
  * (regla 4, HI-01).
@@ -35,7 +40,11 @@ type Lectura = { codigo: string; clave: string; hora: string };
 type Resultado = { codigo: string; r: LecturaOut };
 /** Lo último que pasó: una lectura o un sobrante guardado (este reemplaza el aviso que lo ofrecía, sin botón). */
 type Ultimo = { tipo: "lectura"; resultado: Resultado } | { tipo: "sobrante"; sobrante: SobranteCreado };
-type DialogoAbierto = { tipo: "sobrante"; codigo: string } | { tipo: "dano"; codigo: string } | null;
+type DialogoAbierto =
+  | { tipo: "sobrante"; codigo: string }
+  | { tipo: "dano"; codigo: string }
+  | { tipo: "envio"; sobrante: SobranteCreado | SobranteDeLista }
+  | null;
 
 const SIN_RED = "La recepción necesita conexión. Las lecturas no se guardan sin red: espera a que vuelva.";
 const FALLO_LECTURA = "No pudimos registrar la lectura. Revisa la conexión y toca «Reintentar».";
@@ -114,6 +123,7 @@ export default function Recepcion() {
   const enLinea = useEnLinea();
   const cliente = useQueryClient();
   const permisos = useYo().data?.permisos ?? [];
+  const puedeImprimir = permisos.includes("etiquetas.imprimir");
   const estado = useEstadoRecepcion(id);
   const registrar = useRegistrarLectura(id);
   const anular = useAnularLectura(id);
@@ -173,6 +183,15 @@ export default function Recepcion() {
   function cerrarDialogo() {
     setDialogo(null);
     enfocar();
+  }
+
+  /** El envío del sobrante quedó creado: el aviso del último sobrante pasa a mostrar su guía (la lista se refresca sola). */
+  function conEnvio(sobranteId: string, captura: Captura) {
+    setUltimo((u) =>
+      u?.tipo === "sobrante" && u.sobrante.id === sobranteId
+        ? { tipo: "sobrante", sobrante: { ...u.sobrante, envio_id: captura.id, guia_lucg: captura.guia_lucg } }
+        : u,
+    );
   }
 
   function confirmarDeshacer(motivo: string) {
@@ -290,17 +309,26 @@ export default function Recepcion() {
                     resultado={ultimo.resultado}
                     relacionId={id}
                     conCuenta={conCuenta}
+                    puedeImprimir={puedeImprimir}
                     alSobrante={() => setDialogo({ tipo: "sobrante", codigo: ultimo.resultado.codigo })}
                     alDano={(codigo) => setDialogo({ tipo: "dano", codigo })}
                   />
                 ) : null}
                 {ultimo?.tipo === "sobrante" ? (
-                  <Aviso tipo="ok">
+                  <Aviso
+                    tipo="ok"
+                    accion={
+                      ultimo.sobrante.envio_id ? undefined : (
+                        <BotonCrearEnvio sobrante={ultimo.sobrante} alAbrir={(sobrante) => setDialogo({ tipo: "envio", sobrante })} />
+                      )
+                    }
+                  >
                     <span className="font-bold">
                       {ultimo.sobrante.ya_registrado
                         ? `Sobrante ya registrado: ${ultimo.sobrante.codigo_leido}. No se volvió a contar.`
                         : `Sobrante registrado: ${ultimo.sobrante.codigo_leido}.`}
                     </span>
+                    {ultimo.sobrante.guia_lucg ? <span className="block text-sm">Guía {ultimo.sobrante.guia_lucg}</span> : null}
                   </Aviso>
                 ) : null}
               </div>
@@ -311,6 +339,7 @@ export default function Recepcion() {
                 alDeshacer={setDeshacer}
                 alDano={(codigo) => setDialogo({ tipo: "dano", codigo })}
               />
+              <SobrantesDeSesion sobrantes={d.sobrantes} alCrearEnvio={(sobrante) => setDialogo({ tipo: "envio", sobrante })} />
               {anular.isError ? (
                 <Aviso tipo="error">{textoFallo(anular.error, "No pudimos deshacer la lectura. Inténtalo de nuevo.")}</Aviso>
               ) : null}
@@ -371,6 +400,17 @@ export default function Recepcion() {
             ponerAvance(sobrante.avance);
             cerrarDialogo();
           }}
+        />
+      ) : null}
+      {dialogo?.tipo === "envio" && estado.data ? (
+        <DialogoEnvioDeSobrante
+          relacionId={id}
+          sobrante={dialogo.sobrante}
+          puedeImprimir={puedeImprimir}
+          // La bodega no ve el tipo de la cuenta: la API dice si el remitente es obligatorio (D-04, ME-03).
+          exigeRemitente={estado.data.exige_remitente}
+          alCerrar={cerrarDialogo}
+          alCrear={(captura) => conEnvio(dialogo.sobrante.id, captura)}
         />
       ) : null}
       {dialogo?.tipo === "dano" ? (
@@ -436,12 +476,15 @@ function PanelResultado({
   resultado,
   relacionId,
   conCuenta,
+  puedeImprimir,
   alSobrante,
   alDano,
 }: {
   resultado: Resultado;
   relacionId: string;
   conCuenta: string;
+  /** `etiquetas.imprimir`: la etiqueta a pedido (D-08) la decide la API; aquí solo se ofrece. */
+  puedeImprimir: boolean;
   alSobrante: () => void;
   alDano: (codigoBulto: string) => void;
 }) {
@@ -468,6 +511,11 @@ function PanelResultado({
     >
       <span className="font-bold">{textoResultado(resultado)}</span>
       {r.guia_lucg ? <span className="block text-sm">Guía LUCG {r.guia_lucg}</span> : null}
+      {r.resultado === "RECIBIDO" && puedeImprimir && r.envio_id && r.bulto_id ? (
+        <div className="mt-2">
+          <BotonImprimir pedido={{ envio_id: r.envio_id, bulto_ids: [r.bulto_id], a_pedido: true }}>Imprimir etiqueta</BotonImprimir>
+        </div>
+      ) : null}
       {r.resultado === "RECIBIDO_OTRA_RELACION" && r.relacion_id ? (
         <Link to={`/consola/relaciones/${r.relacion_id}${conCuenta}`} className={`block ${ENLACE}`}>
           Ver la otra relación
@@ -481,7 +529,7 @@ function PanelResultado({
             const otra = c.relacion_id && c.relacion_id !== relacionId ? c.relacion_id : null;
             return (
               // Un mismo envío puede venir de varias relaciones: la clave lleva las dos.
-              <li key={`${c.envio_id}-${c.relacion_id ?? ""}`}>
+              <li key={`${c.envio_id}-${c.relacion_id ?? ""}-${c.bulto_id ?? ""}`}>
                 {otra ? (
                   <Link to={`/consola/relaciones/${otra}${conCuenta}`} className={ENLACE}>
                     {c.fecha_anunciada ? `${guia}, relación del ${fechaCorta(c.fecha_anunciada)}` : guia}
@@ -491,6 +539,19 @@ function PanelResultado({
                 ) : (
                   guia
                 )}
+                {puedeImprimir && c.bulto_id ? (
+                  // Salida al AMBIGUO (D-08): la etiqueta LUCG del bulto candidato; si no procede, la API lo rechaza.
+                  <div className="mt-1">
+                    <BotonImprimir pedido={{ envio_id: c.envio_id, bulto_ids: [c.bulto_id], a_pedido: true }}>
+                      Etiquetar a pedido
+                      <span className="sr-only">
+                        {" "}
+                        {c.guia_lucg}
+                        {c.posicion ? `, bulto ${c.posicion}` : ""}
+                      </span>
+                    </BotonImprimir>
+                  </div>
+                ) : null}
               </li>
             );
           })}
@@ -717,6 +778,138 @@ function DialogoDano({
       <CampoFoto etiqueta="Foto del daño" foto={foto} alElegir={setFoto} />
       <AreaTexto etiqueta="Observación" value={observacion} maxLength={500} onChange={(e) => setObservacion(e.target.value)} />
       {error ? <Aviso tipo="error">{error}</Aviso> : null}
+    </Dialogo>
+  );
+}
+
+/** «Crear envío» de un sobrante (D-02): deshabilitado sin conexión; la API decide si el sobrante aún admite envío. */
+function BotonCrearEnvio<T extends SobranteCreado | SobranteDeLista>({ sobrante, alAbrir }: { sobrante: T; alAbrir: (s: T) => void }) {
+  const enLinea = useEnLinea();
+  return (
+    <Boton
+      variante="secundario"
+      disabled={!enLinea}
+      onClick={() => alAbrir(sobrante)}
+      aria-label={`Crear envío de ${sobrante.codigo_leido}`}
+    >
+      Crear envío
+    </Boton>
+  );
+}
+
+/** Sobrantes registrados en la sesión: con envío muestran su guía; sin él ofrecen «Crear envío». */
+function SobrantesDeSesion({
+  sobrantes,
+  alCrearEnvio,
+}: {
+  sobrantes: SobranteDeLista[];
+  alCrearEnvio: (s: SobranteDeLista) => void;
+}) {
+  if (sobrantes.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-xl font-bold text-navy-900">Sobrantes de la sesión</h2>
+      <ul className="flex flex-col divide-y divide-line rounded-tarjeta border border-line bg-white">
+        {sobrantes.map((s) => (
+          <li key={s.id} className="flex items-center justify-between gap-3 px-3 py-2">
+            <div className="flex flex-col">
+              <span className="text-base font-bold text-ink">{s.codigo_leido}</span>
+              <span className="text-sm text-muted">
+                {s.guia_lucg ? `Guía ${s.guia_lucg}` : `Sin envío · ${fechaHora(s.registrado_en)}`}
+              </span>
+            </div>
+            {s.envio_id ? null : <BotonCrearEnvio sobrante={s} alAbrir={alCrearEnvio} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const FALLO_ENVIO_SOBRANTE = "No pudimos crear el envío del sobrante. Revisa la conexión e inténtalo de nuevo.";
+
+/**
+ * Envío de un sobrante (D-02): los datos de D-04 y los bultos presentes; la API crea el envío en esta relación y lo
+ * recibe. Una clave por apertura (T-2.4-41). Al terminar muestra la guía, los códigos de etiqueta e «Imprimir etiquetas».
+ */
+function DialogoEnvioDeSobrante({
+  relacionId,
+  sobrante,
+  puedeImprimir,
+  exigeRemitente,
+  alCerrar,
+  alCrear,
+}: {
+  relacionId: string;
+  sobrante: SobranteCreado | SobranteDeLista;
+  puedeImprimir: boolean;
+  /** La cuenta exige remitente (lo dice la API en el estado de la recepción). */
+  exigeRemitente: boolean;
+  alCerrar: () => void;
+  alCrear: (captura: Captura) => void;
+}) {
+  const enLinea = useEnLinea();
+  const [clave] = useState(() => crypto.randomUUID());
+  // La hora del primer intento acompaña a la clave en los reintentos (regla 7, HI-01).
+  const hora = useRef<string | null>(null);
+  const crear = useCrearEnvioDeSobrante(relacionId);
+  const [valores, setValores] = useState<ValoresCaptura>(valoresVacios);
+  const [creada, setCreada] = useState<Captura | null>(null);
+  // Una vez que la API pide el remitente, sus campos no se ocultan mientras se envía ni ante otro rechazo (ME-03).
+  const [pidioRemitente, setPidioRemitente] = useState(false);
+  const conRemitente = exigeRemitente || pidioRemitente;
+
+  function guardar() {
+    hora.current ??= new Date().toISOString();
+    crear.mutate(
+      { ...aCuerpo(valores), hora_dispositivo: hora.current, novedadId: sobrante.id, clave },
+      {
+        onSuccess: (captura) => {
+          setCreada(captura);
+          alCrear(captura);
+        },
+        onError: (e) => {
+          if (pideRemitente(e)) setPidioRemitente(true);
+        },
+      },
+    );
+  }
+
+  return (
+    <Dialogo
+      abierto
+      alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+      titulo="Crear envío del sobrante"
+      descripcion={`Código leído: ${sobrante.codigo_leido}. El envío queda recibido en esta relación; en el acta sigue siendo sobrante.`}
+      pie={
+        creada ? (
+          <Boton onClick={alCerrar}>Listo</Boton>
+        ) : (
+          <>
+            <Boton variante="secundario" onClick={alCerrar}>
+              Cancelar
+            </Boton>
+            <Boton ocupado={crear.isPending} disabled={!capturaCompleta(valores) || !enLinea || crear.isPending} onClick={guardar}>
+              Crear envío
+            </Boton>
+          </>
+        )
+      }
+    >
+      {creada ? (
+        <ResultadoCaptura captura={creada} puedeImprimir={puedeImprimir} />
+      ) : (
+        <>
+          <CamposCaptura
+            valores={valores}
+            alCambiar={setValores}
+            errores={camposDeError(crear.error)}
+            conRemitente={conRemitente}
+            etiquetaBultos="Bultos presentes"
+          />
+          {crear.isError ? <Aviso tipo="error">{textoRechazo(crear.error, FALLO_ENVIO_SOBRANTE)}</Aviso> : null}
+        </>
+      )}
     </Dialogo>
   );
 }

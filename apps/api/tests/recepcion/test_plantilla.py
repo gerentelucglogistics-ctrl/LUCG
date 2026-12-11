@@ -27,7 +27,10 @@ from app.modules.recepcion.plantilla import (
     codigos_de_bultos,
     leer_filas,
     plantilla_xlsx,
+    validar_datos,
     validar_fila,
+    validar_referencia_opcional,
+    validar_remitente,
 )
 from tests.recepcion.conftest import fixture_bytes
 
@@ -494,6 +497,146 @@ def test_formulas_se_leen_como_texto_literal() -> None:
     (literal,) = validar_todas(buf.getvalue(), "XLSX")
     assert isinstance(literal, FilaRelacion)
     assert literal.destinatario == "=texto"
+
+
+# --- validación compartida con la captura (D-04, ADR-027) ---------------------------------------------
+
+# (columna, valor, motivo): la misma tabla corre contra la fila del archivo y contra `validar_datos`.
+CAMPOS_INVALIDOS: list[tuple[str, Any, str]] = [
+    ("bultos", None, "BULTOS_OBLIGATORIO"),
+    ("bultos", "dos", "BULTOS_INVALIDO"),
+    ("bultos", 0, "BULTOS_FUERA_DE_RANGO"),
+    ("bultos", 100, "BULTOS_FUERA_DE_RANGO"),
+    ("codigos_bulto", "A;B", "CODIGOS_NO_COINCIDEN"),
+    ("codigos_bulto", "C" * (MAX_REFERENCIA + 1), "CODIGO_BULTO_INVALIDO"),
+    ("codigos_bulto", "LUCG000000777-01", "CODIGO_RESERVADO"),
+    ("codigos_bulto", "lucg000000777'01", "CODIGO_RESERVADO"),
+    ("destinatario", " ", "DESTINATARIO_OBLIGATORIO"),
+    ("destinatario", "D" * 201, "DESTINATARIO_INVALIDO"),
+    ("telefono", "30012", "TELEFONO_INVALIDO"),
+    ("telefono", None, "TELEFONO_INVALIDO"),
+    ("direccion", None, "DIRECCION_OBLIGATORIA"),
+    ("direccion", "x" * 301, "DIRECCION_INVALIDA"),
+    ("municipio", None, "MUNICIPIO_OBLIGATORIO"),
+    ("valor_declarado", "abc", "VALOR_INVALIDO"),
+    ("recaudo", "-5", "RECAUDO_INVALIDO"),
+    ("observaciones", "o" * 501, "OBSERVACIONES_INVALIDAS"),
+]
+
+
+def _motivo_datos(cambios: dict[str, Any]) -> str:
+    datos = {k: v for k, v in {**BASE, **cambios}.items() if k != "referencia"}
+    with pytest.raises(ErrorFila) as e:
+        validar_datos(datos, referencia="REF-1")
+    return e.value.motivo
+
+
+@pytest.mark.parametrize(("columna", "valor", "codigo"), CAMPOS_INVALIDOS)
+def test_validar_fila_y_validar_datos_dan_el_mismo_motivo(columna: str, valor: Any, codigo: str) -> None:
+    assert motivo(**{columna: valor}) == codigo
+    assert _motivo_datos({columna: valor}) == codigo
+
+
+def test_validar_datos_valido() -> None:
+    fila = validar_datos(
+        {
+            "bultos": 2,
+            "destinatario": "Ana",
+            "telefono": "300 123 4567",
+            "direccion": "Cra 1",
+            "municipio": "Apartadó",
+        },
+        referencia="R-1",
+    )
+    assert (fila.numero, fila.referencia, fila.bultos) == (0, "R-1", 2)
+    assert fila.telefono == "3001234567"
+    assert fila.codigos_bulto == ()
+    assert fila.valor_declarado is None and fila.observaciones is None
+    assert validar_datos({**BASE, "bultos": 1}, referencia="R-2", numero=7).numero == 7
+
+
+def test_validar_datos_sintetico_largo_igual_que_la_fila() -> None:
+    with pytest.raises(ErrorFila) as e:
+        validar_datos({**BASE, "bultos": 2}, referencia="R" * MAX_REFERENCIA)
+    assert e.value.motivo == "REFERENCIA_INVALIDA"
+
+
+def test_validar_datos_no_usa_vistos() -> None:
+    """Sin contexto de archivo: los mismos datos dos veces son válidos las dos."""
+    datos = {**BASE, "codigos_bulto": "CAJA-1"}
+    assert validar_datos(datos, referencia="A").codigos_bulto == ("CAJA-1",)
+    assert validar_datos(datos, referencia="A").codigos_bulto == ("CAJA-1",)
+
+
+@pytest.mark.parametrize("valor", [None, "", "  "])
+def test_validar_referencia_opcional_vacia(valor: Any) -> None:
+    assert validar_referencia_opcional(valor) is None
+
+
+def test_validar_referencia_opcional_limpia_y_numeros() -> None:
+    assert validar_referencia_opcional(" REF-1 ") == "REF-1"
+    assert validar_referencia_opcional(12345.0) == "12345"
+    assert validar_referencia_opcional("R" * MAX_REFERENCIA) == "R" * MAX_REFERENCIA
+
+
+@pytest.mark.parametrize(
+    ("valor", "codigo"),
+    [
+        ("R" * (MAX_REFERENCIA + 1), "REFERENCIA_INVALIDA"),
+        ("LUCG000000123-02", "CODIGO_RESERVADO"),
+        (" lucg000000123-02 ", "CODIGO_RESERVADO"),
+        ("LUCG000000123'02", "CODIGO_RESERVADO"),
+    ],
+)
+def test_validar_referencia_opcional_invalida(valor: str, codigo: str) -> None:
+    with pytest.raises(ErrorFila) as e:
+        validar_referencia_opcional(valor)
+    assert e.value.motivo == codigo
+    assert valor.strip() not in e.value.motivo
+
+
+@pytest.mark.parametrize(
+    "referencia", ["LUCG000000123", "LUCG000000123-00", "LUCG00000123-02", "XLUCG000000123-02"]
+)
+def test_no_reservado_lo_que_no_es_etiqueta(referencia: str) -> None:
+    assert validar_referencia_opcional(referencia) == referencia
+
+
+def test_reservado_en_la_fila_por_referencia_y_por_codigo() -> None:
+    assert motivo(referencia="lucg000000123-02") == "CODIGO_RESERVADO"
+    assert motivo(bultos=2, codigos_bulto="CAJA-1;LUCG000000777-01") == "CODIGO_RESERVADO"
+    assert motivo(referencia="LUCG000000123-02", telefono="1") == "CODIGO_RESERVADO"
+
+
+def test_reservado_va_despues_de_la_longitud_y_antes_de_repetida() -> None:
+    assert motivo(referencia="LUCG000000123-02" + "x" * MAX_REFERENCIA) == "REFERENCIA_INVALIDA"
+    fila, reservada = validar_filas({"referencia": "LUCG000000123-02"}, {"referencia": "LUCG000000123-02"})
+    assert fila == reservada == "CODIGO_RESERVADO"
+
+
+def test_validar_remitente() -> None:
+    assert validar_remitente("Tienda", "3001234567") == {"nombre": "Tienda", "telefono": "3001234567"}
+    assert validar_remitente(" Tienda ", "+57 300 123 4567") == {
+        "nombre": "Tienda",
+        "telefono": "573001234567",
+    }
+
+
+@pytest.mark.parametrize(
+    ("nombre", "telefono", "codigo"),
+    [
+        ("", "3001234567", "REMITENTE_OBLIGATORIO"),
+        (None, "3001234567", "REMITENTE_OBLIGATORIO"),
+        ("N" * 201, "3001234567", "REMITENTE_INVALIDO"),
+        ("Tienda", "30012", "TELEFONO_REMITENTE_INVALIDO"),
+        ("Tienda", None, "TELEFONO_REMITENTE_INVALIDO"),
+        ("Tienda", "300abc0001", "TELEFONO_REMITENTE_INVALIDO"),
+    ],
+)
+def test_validar_remitente_invalido(nombre: Any, telefono: Any, codigo: str) -> None:
+    with pytest.raises(ErrorFila) as e:
+        validar_remitente(nombre, telefono)
+    assert e.value.motivo == codigo
 
 
 # --- errores del módulo -------------------------------------------------------------------------------

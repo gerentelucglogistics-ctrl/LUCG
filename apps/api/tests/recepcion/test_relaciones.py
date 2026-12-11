@@ -14,13 +14,19 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.core.db import fijar_contexto
 from app.modules.conectores.imile.cierre_mes import IMPORTACIONES_EN_CURSO
-from app.modules.recepcion import lecturas, relaciones
+from app.modules.conectores.imile.errores import ErrorFila
+from app.modules.conectores.imile.normalizacion import clave_catalogo
+from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo
+from app.modules.envios.estados import ActorTipo, TipoEvento
+from app.modules.envios.servicio import registrar_evento
+from app.modules.recepcion import lecturas, plantilla, relaciones
 from app.modules.recepcion.errores import CuentaConConector, RelacionNoEncontrada
-from app.modules.recepcion.esquemas import RelacionOut
+from app.modules.recepcion.esquemas import DanoIn, RelacionOut
 from tests.conftest import StorageFalso
 from tests.fabricas import crear_contrato, crear_cuenta
-from tests.recepcion.conftest import fila_csv, fixture_bytes, importar_relacion, principal
+from tests.recepcion.conftest import fila_csv, fixture_bytes, importar_relacion, poner_foto, principal
 
 AHORA = datetime(2026, 12, 9, 15, 0, tzinfo=UTC)
 FECHA = date(2026, 12, 10)
@@ -475,7 +481,9 @@ def test_usuario_sin_permiso_de_crear_deja_filas_en_error(
 ) -> None:
     creada = _crear(sesion_lucg, usuario_coordinador, cuenta_directo, fixture_bytes("valida.xlsx"))
     sesion_lucg.execute(
-        text("update app.usuarios set roles = array['bodega'] where id = :u"), {"u": usuario_coordinador}
+        # repartidor no tiene `envios.crear` (bodega sí, desde 2.4 por ADR-027).
+        text("update app.usuarios set roles = array['repartidor'] where id = :u"),
+        {"u": usuario_coordinador},
     )
     rel = relaciones.procesar_relacion(sesion_lucg, creada.relacion.id)
     assert rel.filas_error == 3
@@ -654,3 +662,224 @@ def test_relacion_importando_no_bloquea_el_cierre_imile(
     en_curso = sesion_lucg.execute(IMPORTACIONES_EN_CURSO).mappings().all()
     assert creada.relacion.id not in {f["id"] for f in en_curso}
     assert cuenta_directo not in {f["cuenta_id"] for f in en_curso}
+
+
+# --- piezas compartidas con la captura (fase 2.4, D-02, D-04; ADR-027 §4) ----------------------------
+
+
+def test_relacion_out_admite_relacion_de_captura() -> None:
+    """Pitfall 4: una relación CAPTURA no tiene sha256 ni formato y expone su origen."""
+    ahora = datetime.now(UTC)
+    rel = RelacionOut.model_validate(
+        {
+            "id": uuid.uuid4(),
+            "cuenta_id": uuid.uuid4(),
+            "cuenta_nombre": "Cuenta",
+            "nombre_archivo": "Captura en consola",
+            "sha256": None,
+            "formato": None,
+            "origen": "CAPTURA",
+            "fecha_anunciada": FECHA,
+            "estado": "ABIERTA",
+            "filas_total": None,
+            "envios_creados": 0,
+            "filas_repetidas": 0,
+            "filas_error": 0,
+            "codigo_error": None,
+            "creado_por": uuid.uuid4(),
+            "creado_en": ahora,
+            "actualizado_en": ahora,
+            "cerrada_en": None,
+        }
+    )
+    assert (rel.origen, rel.sha256, rel.formato) == ("CAPTURA", None, None)
+
+
+def _no_anunciado(s: Session, relacion_id: uuid.UUID, codigo: str) -> None:
+    s.execute(
+        text(
+            "update app.relacion_bultos rb set anunciado = false from app.bultos b"
+            " where b.id = rb.bulto_id and rb.relacion_id = :r and b.codigo = :c"
+        ),
+        {"r": relacion_id, "c": codigo},
+    )
+
+
+def test_avance_no_cuenta_bultos_no_anunciados_salvo_danados(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """D-02: un bulto con `anunciado = false` no suma a esperados ni a recibidos; sí a dañados."""
+    rel = importar_relacion(
+        sesion_lucg,
+        usuario_coordinador,
+        cuenta_directo,
+        fila_csv("A1", 1, "CA-1"),
+        fila_csv("A2", 1, "CA-2"),
+        fila_csv("A3", 1, "CA-3"),
+    )
+    hora = datetime(2026, 12, 9, 14, 0, tzinfo=UTC)
+    foto = poner_foto(storage_falso, cuenta_directo)
+    p = principal(usuario_bodega)
+    dano = DanoIn(causa="DANO", origen="EXTERNO", foto_id=foto)
+    for codigo, danado in (("CA-1", None), ("CA-2", dano)):
+        lecturas.recibir(
+            sesion_lucg, principal=p, relacion_id=rel.id, codigo=codigo, danado=danado, hora_dispositivo=hora
+        )
+    fijar_contexto(sesion_lucg, None)
+    _no_anunciado(sesion_lucg, rel.id, "CA-1")
+    _no_anunciado(sesion_lucg, rel.id, "CA-2")
+    avance = relaciones.avance(sesion_lucg, rel.id)
+    assert avance.model_dump() == {
+        "esperados": 1,
+        "recibidos": 0,
+        "faltantes": 1,
+        "sobrantes": 0,
+        "danados": 1,
+    }
+
+
+def test_armar_datos_envio_igual_que_la_fila(cuenta_directo: uuid.UUID) -> None:
+    fila = plantilla.validar_datos(
+        {
+            "bultos": 2,
+            "destinatario": "Destinatario Prueba",
+            "telefono": "3000000000",
+            "direccion": "Calle 1",
+            "municipio": "Apartadó",
+            "recaudo": "10.000",
+            "observaciones": "Portón verde",
+        },
+        referencia="REF-1",
+    )
+    envio, codigos = relaciones.armar_datos_envio(
+        cuenta_id=cuenta_directo,
+        fila=fila,
+        tipo_referencia=relaciones.TIPO_REFERENCIA,
+        municipios={clave_catalogo("Apartadó"): "05045"},
+        recaudo_permitido=True,
+        remitente={"nombre": "Quien Envía", "telefono": "3001112233"},
+    )
+    assert codigos == [("REF-1#1", False), ("REF-1#2", False)]
+    assert envio.referencias == [("referencia_cuenta", "REF-1")]
+    assert envio.bultos == ["REF-1#1", "REF-1#2"]
+    assert envio.municipio_codigo == "05045"
+    assert envio.destinatario == {
+        "nombre": "Destinatario Prueba",
+        "telefono": "3000000000",
+        "indicaciones": "Portón verde",
+    }
+    assert envio.remitente == {"nombre": "Quien Envía", "telefono": "3001112233"}
+    assert envio.monto_recaudo == 10000
+
+    for municipios, recaudo, motivo in (
+        ({clave_catalogo("Apartadó"): "05045"}, False, "RECAUDO_NO_PERMITIDO"),
+        ({}, True, "MUNICIPIO_DESCONOCIDO"),
+    ):
+        with pytest.raises(ErrorFila) as e:
+            relaciones.armar_datos_envio(
+                cuenta_id=cuenta_directo,
+                fila=fila,
+                tipo_referencia=relaciones.TIPO_REFERENCIA,
+                municipios=municipios,
+                recaudo_permitido=recaudo,
+            )
+        assert e.value.motivo == motivo
+
+
+def test_contexto_cuenta_lee_catalogo_y_recaudo(sesion_lucg: Session, cuenta_directo: uuid.UUID) -> None:
+    fijar_contexto(sesion_lucg, None)
+    municipios, recaudo_permitido = relaciones.contexto_cuenta(sesion_lucg, cuenta_directo)
+    assert recaudo_permitido is True
+    assert clave_catalogo("Apartadó") in municipios
+
+
+def test_insertar_bultos_no_anunciados(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+) -> None:
+    rel = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("B1", 2))
+    # Un envío sin relación (como el de un sobrante capturado) entra a la relación sin ser anunciado.
+    fijar_contexto(sesion_lucg, principal(usuario_coordinador, "coordinador"))
+    envio_id = registrar_evento(
+        sesion_lucg,
+        EventoNuevo(
+            id=uuid.uuid4(),
+            tipo=TipoEvento.ENVIO_CREADO,
+            actor_tipo=ActorTipo.USUARIO,
+            actor_id=usuario_coordinador,
+        ),
+        envio_nuevo=DatosEnvioNuevo(cuenta_id=cuenta_directo, referencias=[("captura", "B2")], bultos=["B2"]),
+    ).envio_id
+    relaciones.insertar_bultos(
+        sesion_lucg,
+        relacion_id=rel.id,
+        cuenta_id=cuenta_directo,
+        envio_id=envio_id,
+        codigos=[("B2", False)],
+        anunciado=False,
+    )
+    filas = sesion_lucg.execute(
+        text("select posicion, anunciado from app.relacion_bultos where relacion_id = :r and envio_id = :e"),
+        {"r": rel.id, "e": envio_id},
+    ).all()
+    assert [tuple(f) for f in filas] == [(1, False)]
+    assert relaciones.avance(sesion_lucg, rel.id).esperados == 2
+
+
+@pytest.mark.parametrize(
+    ("estado", "origen", "esperado"),
+    [
+        ("ABIERTA", "ARCHIVO", True),
+        ("ABIERTA", "CAPTURA", True),
+        ("EN_RECEPCION", "ARCHIVO", True),
+        ("EN_RECEPCION", "CAPTURA", True),
+        ("CERRADA", "ARCHIVO", True),
+        ("CERRADA", "CAPTURA", False),
+        ("IMPORTANDO", "ARCHIVO", False),
+        ("FALLIDA", "ARCHIVO", False),
+    ],
+)
+def test_recibe_por_estado_y_origen(estado: str, origen: str, esperado: bool) -> None:
+    """ADR-027 §4: una relación de captura CERRADA no recibe; una por archivo CERRADA sí (ADR-024)."""
+    assert lecturas.recibe(estado, origen) is esperado
+
+
+def test_estado_recepcion_lista_sobrantes_con_envio(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    rel = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("S1", 1))
+    lecturas.registrar_sobrante(
+        sesion_lucg,
+        principal=principal(usuario_bodega),
+        relacion_id=rel.id,
+        codigo="AJENO-9",
+        observacion=None,
+        foto_id=None,
+        ahora=AHORA,
+    )
+    fijar_contexto(sesion_lucg, None)
+    envio_id, guia = sesion_lucg.execute(
+        text(
+            "select e.id, e.guia_lucg from app.envios e join app.referencias_externas x on x.envio_id = e.id"
+            " where x.cuenta_id = :c and x.valor = 'S1'"
+        ),
+        {"c": cuenta_directo},
+    ).one()
+    estado = lecturas.estado_recepcion(sesion_lucg, rel.id)
+    assert [(x.envio_id, x.guia_lucg) for x in estado.sobrantes] == [(None, None)]
+    sesion_lucg.execute(
+        text("update app.recepcion_novedades set envio_id = :e where relacion_id = :r"),
+        {"e": envio_id, "r": rel.id},
+    )
+    estado = lecturas.estado_recepcion(sesion_lucg, rel.id)
+    assert [(x.envio_id, x.guia_lucg) for x in estado.sobrantes] == [(envio_id, guia)]

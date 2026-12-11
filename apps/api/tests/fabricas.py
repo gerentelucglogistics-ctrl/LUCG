@@ -337,7 +337,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
 
 
 def _sembrar_recepcion(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID, ahora: datetime) -> None:
-    """Una fila por tabla de la fase 2.3 (migración 0015), por INSERT directo como `postgres`.
+    """Una fila por tabla de la recepción (0015) y de la auditoría de impresión (0019), como `postgres`.
 
     La cuenta sembrada es IMILE y el servicio de relaciones la rechazaría (Pitfall 13): no se pasa por él.
     """
@@ -387,6 +387,13 @@ def _sembrar_recepcion(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID, ahora
         text(
             "insert into app.acta_renglones (acta_id, cuenta_id, orden, tipo, envio_id, bulto_id)"
             " values (:a, :c, 1, 'RECIBIDO', :e, :b)"
+        ),
+        p,
+    )
+    s.execute(
+        text(
+            "insert into app.impresiones_etiqueta (cuenta_id, envio_id, bulto_ids, motivo, lote, impreso_por)"
+            " values (:c, :e, array[cast(:b as uuid)], 'PRIMERA', gen_random_uuid(), :u)"
         ),
         p,
     )

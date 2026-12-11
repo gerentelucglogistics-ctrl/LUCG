@@ -96,3 +96,58 @@ Glosario: `docs/glosario.md` (relación de llegada, recepción, acta de recepci�
 
 - Contar al desarrollador la fecha de la primera recepción real, el número del acta y cualquier problema del lector, la
   red o el correo, sin nombres ni correos del cliente, para registrarlo en `.planning/STATE.md`.
+
+## 9. Etiquetas LUCG (fase 2.4)
+
+Prueba física de la etiqueta LUCG y primera recepción real con etiquetas (D-10). La compuerta de la fase ya leyó las
+etiquetas por máquina en dev (zxing sobre el PDF, `scripts/compuerta-2-4.sh`); esta sección es la prueba con papel,
+lector y cámara reales, y **no bloquea el cierre de la fase 2.4**: se hace cuando llegue la impresora y su resultado se
+anota como anexo.
+
+1. **Equipo.** Impresora térmica de 203 dpi, rollo de 100×50 mm, lector de código de barras HID (modo teclado)
+   conectado al computador de bodega y un celular con la consola abierta (para leer con la cámara).
+2. **Primera impresión de prueba.**
+   1. Crear un envío de prueba en una cuenta sin conector («Nuevo envío») y pulsar «Imprimir etiquetas».
+   2. En el diálogo de impresión: impresora térmica, papel de 100×50 mm y escala **«Tamaño real / 100 %»**. Nunca
+      «Ajustar a la página» ni hoja A4: el visor escalaría la etiqueta, cambiaría el ancho de las barras y la térmica la
+      cortaría (Pitfall 10, supuesto A2).
+   3. Comprobar en el papel que la etiqueta no sale cortada, que el código legible (`LUCG#########-NN`) cabe completo
+      bajo el Code128 y que el QR tiene su margen blanco.
+3. **Lector HID.**
+   1. Abrir la recepción de una relación de prueba y leer la etiqueta con el lector en el campo «Código del bulto o
+      guía». Debe dar «Recibido».
+   2. Si en el campo aparece `'` en lugar de `-`, o la lectura da NO_ENCONTRADO, el lector está en otro idioma de
+      teclado: configurarlo con la hoja de códigos del fabricante al idioma del teclado del equipo (español
+      latinoamericano) y repetir (Pitfall 6, supuesto A1). La API ya acepta `'` en lugar de `-`, pero el lector debe
+      quedar bien configurado.
+   3. Leer también el QR con la cámara del celular («Usar cámara» en la recepción).
+   4. Si el Code128 no lee con el lector a ninguna distancia razonable, anotar el modelo del lector y la distancia
+      probada (supuesto A5) y abrir un hallazgo para el desarrollador. Mientras tanto se lee el QR con la cámara.
+4. **Sobrante en la recepción real.** Cuando llegue una caja que no está en la relación: registrar el sobrante, pulsar
+   «Crear envío» en «Sobrantes de la sesión» con los bultos presentes, imprimir las etiquetas, pegarlas en las cajas y
+   leerlas. Ya quedaron recibidas: la lectura debe decir «Este bulto ya estaba recibido». En el acta el sobrante sale con
+   su guía LUCG.
+5. **Mostrador.**
+   1. «Nuevo envío» con «La caja está aquí» marcada cuando la caja está en bodega (queda recibida en el acto), o sin
+      marcar cuando el cliente la trae después (queda pendiente en la relación de captura de la cuenta). Imprimir y pegar
+      las etiquetas; la caja pendiente se recibe leyendo su etiqueta en la recepción de la relación de captura.
+   2. Cierre de la relación de captura (ADR-027 §4): emitir su acta («Cerrar recepción y emitir acta») al final de cada
+      jornada con capturas, o cuando la cuenta pida su constancia. Lo capturado sin la caja sale como faltante de
+      recepción, la cuenta recibe el acta por correo y empieza la aceptación tácita de 24 h. La relación sigue abierta
+      para las capturas siguientes, y el acta emitida sin faltantes es la que la deja cerrada.
+   3. «Dar por cerrada» solo funciona sin pendientes (409 `CAPTURA_CON_PENDIENTES`): primero se recibe la caja leyendo
+      su etiqueta. Ya cerrada, la relación de captura no vuelve a recibir: no aparece «Iniciar recepción», y la
+      siguiente captura abre otra.
+   4. Si la caja de un pendiente nunca llega: en esta fase no se puede anular el envío. La relación de captura sigue
+      EN_RECEPCION y ese envío sigue saliendo como faltante de recepción en cada acta de la relación. Avisar a la cuenta
+      y anotarlo. Anular envíos desde la consola es una idea diferida (ADR-027, Consecuencias).
+6. **Rótulos genéricos repetidos.** Si un rótulo de la cuenta da AMBIGUO (el mismo código en varios envíos), pulsar
+   «Etiquetar a pedido» en el candidato que corresponde y pegar la etiqueta LUCG **sin tapar el rótulo de la cuenta**.
+   Desde ahí, esa caja se lee por su etiqueta.
+7. **Nunca etiquetar bultos de IMILE** ni de aliados con conector: se escanean con su propio código, y reetiquetarlos
+   rompe su trazabilidad. La API lo rechaza (409) y la consola no ofrece el botón, pero tampoco se pega a mano una
+   etiqueta LUCG impresa para otro envío.
+8. **Evidencia.** Después de la primera recepción real en prod con etiquetas, anotar en
+   `.planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md`, como anexo y sin datos personales:
+   la fecha, el número del acta, los conteos (recibidos, faltantes, sobrantes, dañados) y si el lector leyó todas las
+   etiquetas (y, si no, el modelo, la distancia y el hallazgo abierto).

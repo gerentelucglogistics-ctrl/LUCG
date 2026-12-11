@@ -18,9 +18,9 @@ from app.modules.envios.errores import EventoSinPermiso, TransicionInvalida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from app.modules.recepcion import actas, lecturas
+from app.modules.recepcion import actas, captura, lecturas
 from app.modules.recepcion.errores import IntegridadActa
-from app.modules.recepcion.esquemas import ActaOut
+from app.modules.recepcion.esquemas import ActaOut, EnvioDeSobranteIn
 from tests.conftest import StorageFalso
 from tests.fabricas import BODEGA_PRINCIPAL
 from tests.recepcion.conftest import fila_csv, importar_relacion, principal
@@ -286,3 +286,52 @@ def test_cierre_sin_permiso_queda_pendiente_y_reprocesar_lo_completa(
     assert [c["referencia"] for c in _cierres(sesion_lucg, acta.id)] == ["A", "B", "D"]
     assert _fila(sesion_lucg, acta.id)["cierre_eventos_en"] is not None
     assert acta.id not in actas.actas_sin_procesar(sesion_lucg, ahora=tarde)
+
+
+def test_procesar_cierra_tambien_el_envio_del_sobrante_capturado(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """D-02 de 2.4: el renglón SOBRANTE lleva el envío creado; el job le registra RECEPCION_CERRADA."""
+    s = sesion_lucg
+    relacion = importar_relacion(s, usuario_coordinador, cuenta_directo, fila_csv("A", 1, "A-1"))
+    novedad = lecturas.registrar_sobrante(
+        s,
+        principal=principal(usuario_bodega),
+        relacion_id=relacion.id,
+        codigo="AJENO-1",
+        observacion=None,
+        foto_id=None,
+        ahora=HORA,
+    )
+    capturado = captura.capturar_sobrante(
+        s,
+        principal=principal(usuario_bodega),
+        relacion_id=relacion.id,
+        novedad_id=novedad.id,
+        datos=EnvioDeSobranteIn(
+            bultos=2,
+            destinatario="Destinatario Prueba",
+            telefono="3000000000",
+            direccion="Calle 1",
+            municipio="Apartadó",
+        ),
+        ahora=CIERRE,
+        clave=None,
+    )
+    acta = actas.cerrar(s, principal=principal(usuario_bodega), relacion_id=relacion.id, ahora=CIERRE)
+
+    actas.procesar_acta(s, acta.id)
+
+    cierres = s.execute(
+        text(
+            "select envio_id, id from app.eventos where tipo = 'RECEPCION_CERRADA'"
+            " and payload ->> 'acta_id' = :a and envio_id = :e"
+        ),
+        {"a": str(acta.id), "e": capturado.id},
+    ).all()
+    assert [(c.envio_id, c.id) for c in cierres] == [(capturado.id, actas.id_cierre(acta.id, capturado.id))]
+    assert _estado_envio(s, capturado.id) == "RECIBIDO_BODEGA"

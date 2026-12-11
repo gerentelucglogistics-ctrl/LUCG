@@ -440,3 +440,265 @@ def test_releer_en_su_relacion_cerrada_un_bulto_recibido_no_admite_sobrante(
         )
     assert (e.value.codigo, e.value.status) == ("CODIGO_ESPERADO", 409)
     assert _estado_relacion(sesion_lucg, rel) == "CERRADA"
+
+
+# --- etiqueta LUCG primero (fase 2.4, D-07, D-08; ADR-027) -------------------------------------------
+
+
+def _guia(s: Session, cuenta: uuid.UUID, referencia: str) -> str:
+    return str(
+        s.execute(
+            text(
+                "select e.guia_lucg from app.referencias_externas x join app.envios e on e.id = x.envio_id"
+                " where x.cuenta_id = :c and x.valor = :v"
+            ),
+            {"c": cuenta, "v": referencia},
+        ).scalar_one()
+    )
+
+
+def _bulto_en(s: Session, relacion: RelacionOut, guia: str, posicion: int) -> tuple[uuid.UUID, str]:
+    """(id, estado) del bulto en `posicion` del envío `guia` dentro de `relacion`."""
+    fila = s.execute(
+        text(
+            "select b.id, b.estado::text from app.relacion_bultos rb join app.bultos b on b.id = rb.bulto_id"
+            " join app.envios e on e.id = rb.envio_id"
+            " where rb.relacion_id = :r and e.guia_lucg = :g and rb.posicion = :p"
+        ),
+        {"r": relacion.id, "g": guia, "p": posicion},
+    ).one()
+    return uuid.UUID(str(fila[0])), str(fila[1])
+
+
+def _referencia_extra(s: Session, cuenta: uuid.UUID, referencia: str, tipo: str, valor: str) -> None:
+    """Agrega al envío de `referencia` otra referencia externa `valor` (la unicidad es por cuenta y tipo)."""
+    s.execute(
+        text(
+            "insert into app.referencias_externas (envio_id, cuenta_id, tipo, valor)"
+            " select envio_id, cuenta_id, :t, :v from app.referencias_externas"
+            " where cuenta_id = :c and valor = :ref"
+        ),
+        {"c": cuenta, "ref": referencia, "t": tipo, "v": valor},
+    )
+
+
+def test_etiqueta_recibe_el_bulto_de_su_posicion_y_luego_ya_recibido(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    rel = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("E3", 3))
+    guia = _guia(sesion_lucg, cuenta_directo, "E3")
+    segundo, _ = _bulto_en(sesion_lucg, rel, guia, 2)
+
+    r = _leer(sesion_lucg, usuario_bodega, rel, f"{guia}-02")
+
+    assert (r.resultado, r.relacion_id, r.bulto_id, r.posicion) == ("RECIBIDO", rel.id, segundo, "2 de 3")
+    assert _bulto_en(sesion_lucg, rel, guia, 1)[1] == "GUIA_CREADA"  # no el siguiente por recibir
+    assert _bulto_en(sesion_lucg, rel, guia, 2)[1] == "RECIBIDO_BODEGA"
+
+    otra_vez = _leer(sesion_lucg, usuario_bodega, rel, f"{guia}-02")
+
+    assert (otra_vez.resultado, otra_vez.bulto_id) == ("YA_RECIBIDO", segundo)
+    assert otra_vez.admite_sobrante is False
+    assert _eventos(sesion_lucg, segundo).count("RECEPCION_ESCANEO") == 1
+
+
+def test_etiqueta_con_apostrofo_y_minusculas_es_la_misma(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """Lector HID en distribución latinoamericana: «'» en lugar de «-» (Pitfall 6)."""
+    rel = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("E2", 2))
+    guia = _guia(sesion_lucg, cuenta_directo, "E2")
+    segundo, _ = _bulto_en(sesion_lucg, rel, guia, 2)
+
+    r = _leer(sesion_lucg, usuario_bodega, rel, f" {guia.lower()}'02 ")
+
+    assert (r.resultado, r.bulto_id) == ("RECIBIDO", segundo)
+
+
+def test_etiqueta_gana_al_ambiguo_de_rotulos_genericos(
+    sesion_lucg: Session,
+    homonimas: tuple[RelacionOut, RelacionOut, RelacionOut],
+    cuenta_directo: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """CAJA-1 en R1 y R2: leído en R3 es AMBIGUO (con bulto y posición); su etiqueta identifica uno solo."""
+    r1, r2, r3 = homonimas
+    caja_r1, _ = _bulto(sesion_lucg, r1, "CAJA-1")
+    caja_r2, _ = _bulto(sesion_lucg, r2, "CAJA-1")
+
+    ambiguo = _leer(sesion_lucg, usuario_bodega, r3, "CAJA-1")
+
+    assert ambiguo.resultado == "AMBIGUO"
+    assert {(c.relacion_id, c.bulto_id, c.posicion) for c in ambiguo.candidatos} == {
+        (r1.id, caja_r1, 1),
+        (r2.id, caja_r2, 1),
+    }
+
+    r = _leer(sesion_lucg, usuario_bodega, r3, f"{_guia(sesion_lucg, cuenta_directo, 'B1')}-01")
+
+    assert (r.resultado, r.relacion_id, r.bulto_id) == ("RECIBIDO_OTRA_RELACION", r2.id, caja_r2)
+    assert r.candidatos == []
+    assert _bulto(sesion_lucg, r1, "CAJA-1")[1] == "GUIA_CREADA"
+
+
+def test_etiqueta_no_va_en_candidatos_de_nivel_envio(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """D-08: solo los candidatos de nivel bulto llevan `bulto_id` y `posicion`."""
+    rel = importar_relacion(
+        sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("REF-X", 1), fila_csv("REF-Y", 1)
+    )
+    _referencia_extra(sesion_lucg, cuenta_directo, "REF-X", "pedido", "COMUN")
+    _referencia_extra(sesion_lucg, cuenta_directo, "REF-Y", "guia_aliado", "COMUN")
+
+    r = _leer(sesion_lucg, usuario_bodega, rel, "COMUN")
+
+    assert r.resultado == "AMBIGUO"
+    assert len(r.candidatos) == 2
+    assert all(c.bulto_id is None and c.posicion is None for c in r.candidatos)
+
+
+@pytest.mark.parametrize("estado", ["IMPORTANDO", "FALLIDA"])
+def test_etiqueta_de_una_relacion_que_no_recibe_es_no_encontrado(
+    sesion_lucg: Session,
+    homonimas: tuple[RelacionOut, RelacionOut, RelacionOut],
+    cuenta_directo: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+    estado: str,
+) -> None:
+    r1, _, r3 = homonimas
+    _poner_estado(sesion_lucg, r1, estado)
+    antes = _eventos_cuenta(sesion_lucg, cuenta_directo)
+
+    r = _leer(sesion_lucg, usuario_bodega, r3, f"{_guia(sesion_lucg, cuenta_directo, 'A1')}-01")
+
+    assert r.resultado == "NO_ENCONTRADO"
+    assert (r.relacion_id, r.envio_id, r.bulto_id, r.candidatos) == (None, None, None, [])
+    assert r.admite_sobrante is False  # la etiqueta existe en la cuenta: nunca un sobrante falso
+    assert _eventos_cuenta(sesion_lucg, cuenta_directo) == antes
+
+
+def test_etiqueta_de_posicion_inexistente_o_de_otra_cuenta_no_se_encuentra(
+    sesion_lucg: Session,
+    homonimas: tuple[RelacionOut, RelacionOut, RelacionOut],
+    cuenta_directo: uuid.UUID,
+    cuenta_ocasional: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """T-2.4-18: la etiqueta de otra cuenta es idéntica a una inexistente."""
+    _, _, r3 = homonimas
+    importar_relacion(sesion_lucg, usuario_coordinador, cuenta_ocasional, fila_csv("AJ", 1))
+    ajena = f"{_guia(sesion_lucg, cuenta_ocasional, 'AJ')}-01"
+    sin_posicion = f"{_guia(sesion_lucg, cuenta_directo, 'A1')}-02"
+    antes = _eventos_cuenta(sesion_lucg, cuenta_directo)
+
+    r_ajena = _leer(sesion_lucg, usuario_bodega, r3, ajena)
+    r_sin = _leer(sesion_lucg, usuario_bodega, r3, sin_posicion)
+    nadie = _leer(sesion_lucg, usuario_bodega, r3, "LUCG999999999-01")
+
+    assert r_ajena.resultado == "NO_ENCONTRADO"
+    assert r_ajena == r_sin == nadie
+    assert nadie.admite_sobrante is True
+    assert not lecturas.codigo_esperado(sesion_lucg, cuenta_directo, ajena, r3.id)
+    assert _eventos_cuenta(sesion_lucg, cuenta_directo) == antes
+
+
+def test_etiqueta_existente_es_esperada_y_no_admite_sobrante(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """ME-05: una etiqueta de la cuenta nunca se ofrece como sobrante, ni en la sesión ni por cuenta."""
+    rel = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("E2", 2))
+    otra = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("O1", 1))
+    etiqueta = f"{_guia(sesion_lucg, cuenta_directo, 'E2')}-02"
+    _leer(sesion_lucg, usuario_bodega, rel, etiqueta)
+    _poner_estado(sesion_lucg, rel, "CERRADA")
+
+    assert lecturas.codigo_esperado(sesion_lucg, cuenta_directo, etiqueta, rel.id)
+    assert lecturas.codigo_esperado(sesion_lucg, cuenta_directo, etiqueta, otra.id)
+    assert lecturas.codigo_esperado(sesion_lucg, cuenta_directo, etiqueta)
+    with pytest.raises(CodigoEsperado) as e:
+        lecturas.registrar_sobrante(
+            sesion_lucg,
+            principal=principal(usuario_bodega),
+            relacion_id=otra.id,
+            codigo=etiqueta,
+            observacion=None,
+            foto_id=None,
+            ahora=HORA,
+        )
+    assert (e.value.codigo, e.value.status) == ("CODIGO_ESPERADO", 409)
+
+
+def test_etiqueta_no_cambia_la_lectura_de_la_guia_sola(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """D-06: la guía sin posición resuelve el envío (LEER_CODIGO_BULTO con rótulos propios)."""
+    rel = importar_relacion(
+        sesion_lucg,
+        usuario_coordinador,
+        cuenta_directo,
+        fila_csv("PROPIOS", 1, "P-1"),
+        fila_csv("SINTETICOS", 2),
+    )
+    propios = _guia(sesion_lucg, cuenta_directo, "PROPIOS")
+    sinteticos = _guia(sesion_lucg, cuenta_directo, "SINTETICOS")
+
+    r = _leer(sesion_lucg, usuario_bodega, rel, propios)
+    assert (r.resultado, r.guia_lucg, r.bulto_id) == ("LEER_CODIGO_BULTO", propios, None)
+
+    sin = _leer(sesion_lucg, usuario_bodega, rel, sinteticos)
+    assert (sin.resultado, sin.codigo_bulto) == ("RECIBIDO", "SINTETICOS#1")
+
+    # La etiqueta de un bulto con rótulo propio lo recibe directo (el rótulo se sigue mostrando).
+    p = _leer(sesion_lucg, usuario_bodega, rel, f"{propios}-01")
+    assert (p.resultado, p.codigo_bulto) == ("RECIBIDO", "P-1")
+
+
+def test_etiqueta_mostrada_para_bultos_de_captura(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """Pregunta abierta 2: un bulto no anunciado por archivo se muestra con su etiqueta, no con `{ref}#i`."""
+    rel = importar_relacion(
+        sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("CAP", 2), fila_csv("ARCH", 2)
+    )
+    guia = _guia(sesion_lucg, cuenta_directo, "CAP")
+    capturado, _ = _bulto_en(sesion_lucg, rel, guia, 1)
+    sesion_lucg.execute(
+        text("update app.relacion_bultos set anunciado = false where relacion_id = :r and bulto_id = :b"),
+        {"r": rel.id, "b": capturado},
+    )
+
+    r = _leer(sesion_lucg, usuario_bodega, rel, f"{guia}-01")
+    a = _leer(sesion_lucg, usuario_bodega, rel, "ARCH")
+
+    assert (r.resultado, r.codigo_bulto) == ("RECIBIDO", f"{guia}-01")
+    assert (a.resultado, a.codigo_bulto) == ("RECIBIDO", "ARCH#1")
+    ultimas = {lr.bulto_id: lr for lr in lecturas.estado_recepcion(sesion_lucg, rel.id).lecturas}
+    assert (ultimas[capturado].codigo_bulto, ultimas[capturado].posicion) == (f"{guia}-01", "1 de 2")
+    assert a.bulto_id is not None
+    assert ultimas[a.bulto_id].codigo_bulto == "ARCH#1"

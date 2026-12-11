@@ -20,18 +20,27 @@ from app.core.db import fijar_contexto
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from app.modules.recepcion import actas, lecturas
+from app.modules.recepcion import actas, captura, lecturas
 from app.modules.recepcion.contenido import huella
 from app.modules.recepcion.errores import (
     ActaNoEncontrada,
     ActaPendiente,
+    CapturaConPendientes,
     IntegridadActa,
     NadaQueCerrar,
     RelacionCerrada,
     RelacionNoAbierta,
     RelacionNoEncontrada,
 )
-from app.modules.recepcion.esquemas import ActaOut, DanoIn, RelacionOut
+from app.modules.recepcion.esquemas import (
+    ActaOut,
+    CapturaIn,
+    CapturaOut,
+    DanoIn,
+    EnvioDeSobranteIn,
+    RelacionOut,
+)
+from app.modules.recepcion.pdf import renderizar_acta
 from tests.conftest import StorageFalso
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor
 from tests.recepcion.conftest import (
@@ -41,6 +50,7 @@ from tests.recepcion.conftest import (
     poner_foto,
     principal,
 )
+from tests.recepcion.test_pdf import _texto_pdf
 
 HORA = datetime(2026, 12, 9, 14, 30, tzinfo=UTC)
 CIERRE = datetime(2026, 12, 9, 18, 0, tzinfo=UTC)
@@ -637,3 +647,269 @@ def test_relacion_cerrada_que_recibe_un_faltante_emite_complementaria(
     segunda = _cerrar(s, usuario_bodega, relacion)
     assert segunda.tipo == "COMPLEMENTARIA"
     assert [r["codigo_bulto"] for r in _renglones(s, segunda.id) if r["tipo"] == "RECIBIDO"] == ["A-1"]
+
+
+# --- captura rápida en el acta (D-02, D-03 de 2.4; ADR-027 §4) -------------------------------------------
+
+
+def _captura_in(**cambios: Any) -> dict[str, Any]:
+    return {
+        "bultos": 1,
+        "destinatario": "Destinatario Prueba",
+        "telefono": "3000000000",
+        "direccion": "Calle 1",
+        "municipio": "Apartadó",
+        **cambios,
+    }
+
+
+def _capturar(s: Session, coordinador: uuid.UUID, cuenta: uuid.UUID, **cambios: Any) -> CapturaOut:
+    datos = CapturaIn.model_validate({"cuenta_id": cuenta, "caja_aqui": True, **_captura_in(**cambios)})
+    return captura.capturar(
+        s, principal=principal(coordinador, "coordinador"), datos=datos, ahora=CIERRE, clave=None
+    )
+
+
+def _registrar_sobrante(s: Session, usuario: uuid.UUID, relacion_id: uuid.UUID, codigo: str) -> uuid.UUID:
+    return lecturas.registrar_sobrante(
+        s,
+        principal=principal(usuario),
+        relacion_id=relacion_id,
+        codigo=codigo,
+        observacion=None,
+        foto_id=None,
+        ahora=HORA,
+    ).id
+
+
+def _capturar_sobrante(
+    s: Session, usuario: uuid.UUID, relacion_id: uuid.UUID, novedad: uuid.UUID, bultos: int
+) -> CapturaOut:
+    return captura.capturar_sobrante(
+        s,
+        principal=principal(usuario),
+        relacion_id=relacion_id,
+        novedad_id=novedad,
+        datos=EnvioDeSobranteIn.model_validate(_captura_in(bultos=bultos)),
+        ahora=CIERRE,
+        clave=None,
+    )
+
+
+def _cerrar_id(s: Session, usuario: uuid.UUID, relacion_id: uuid.UUID) -> ActaOut:
+    return actas.cerrar(s, principal=principal(usuario), relacion_id=relacion_id, ahora=CIERRE)
+
+
+@pytest.fixture
+def relacion_a(
+    sesion_lucg: Session, storage_falso: StorageFalso, cuenta: uuid.UUID, usuario_coordinador: uuid.UUID
+) -> RelacionOut:
+    """A1 (A1-1) y A2 (A2-1) anunciados."""
+    return importar_relacion(
+        sesion_lucg, usuario_coordinador, cuenta, fila_csv("A1", 1, "A1-1"), fila_csv("A2", 1, "A2-1")
+    )
+
+
+def test_acta_sobrante_capturado_con_guia_y_fuera_de_esperados(
+    sesion_lucg: Session, relacion_a: RelacionOut, usuario_bodega: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _leer(s, usuario_bodega, relacion_a, "A1-1")
+    novedad = _registrar_sobrante(s, usuario_bodega, relacion_a.id, "AJENO-1")
+    capturado = _capturar_sobrante(s, usuario_bodega, relacion_a.id, novedad, 2)
+
+    acta = _cerrar(s, usuario_bodega, relacion_a)
+
+    assert acta.totales.model_dump() == {
+        "esperados": 2,
+        "recibidos": 1,
+        "faltantes": 1,
+        "sobrantes": 1,
+        "danados": 0,
+    }
+    contenido = _fila_acta(s, acta.id)["contenido"]
+    assert [(r["tipo"], r["codigo_bulto"], r["guia_lucg"]) for r in contenido["renglones"]] == [
+        ("FALTANTE", "A2-1", None),
+        ("RECIBIDO", "A1-1", None),
+        ("SOBRANTE", "AJENO-1", capturado.guia_lucg),
+    ]
+    tabla = _renglones(s, acta.id)
+    assert (tabla[-1]["envio_id"], tabla[-1]["novedad_id"], tabla[-1]["bulto_id"]) == (
+        capturado.id,
+        novedad,
+        None,
+    )
+    assert capturado.id not in {r["envio_id"] for r in tabla[:-1]}
+    assert actas.leer_acta(s, acta.id).renglones[-1].guia_lucg == capturado.guia_lucg
+
+
+def test_acta_sobrante_capturado_danado_sale_como_danado(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    relacion_a: RelacionOut,
+    cuenta: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    novedad = _registrar_sobrante(s, usuario_bodega, relacion_a.id, "AJENO-1")
+    capturado = _capturar_sobrante(s, usuario_bodega, relacion_a.id, novedad, 2)
+    lecturas.recibir(
+        s,
+        principal=principal(usuario_bodega),
+        relacion_id=relacion_a.id,
+        codigo=f"{capturado.guia_lucg}-02",
+        danado=DanoIn(causa="DANO", origen="EXTERNO", foto_id=poner_foto(storage_falso, cuenta)),
+        hora_dispositivo=HORA,
+    )
+
+    acta = _cerrar(s, usuario_bodega, relacion_a)
+
+    assert [(r["tipo"], r["codigo_bulto"]) for r in _renglones(s, acta.id)] == [
+        ("DANADO", f"{capturado.guia_lucg}-02"),
+        ("FALTANTE", "A1-1"),
+        ("FALTANTE", "A2-1"),
+        ("SOBRANTE", "AJENO-1"),
+    ]
+    assert (acta.totales.esperados, acta.totales.recibidos, acta.totales.danados) == (2, 0, 1)
+
+
+def test_acta_sobrante_sin_envio_queda_sin_guia(
+    sesion_lucg: Session, relacion_a: RelacionOut, usuario_bodega: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _registrar_sobrante(s, usuario_bodega, relacion_a.id, "AJENO-2")
+    acta = _cerrar(s, usuario_bodega, relacion_a)
+    renglones = _fila_acta(s, acta.id)["contenido"]["renglones"]
+    sobrante = next(r for r in renglones if r["tipo"] == "SOBRANTE")
+    assert (sobrante["codigo_bulto"], sobrante["guia_lucg"]) == ("AJENO-2", None)
+    assert _renglones(s, acta.id)[-1]["envio_id"] is None
+
+
+def test_acta_pdf_muestra_la_guia_del_sobrante_capturado(
+    sesion_lucg: Session, relacion_a: RelacionOut, usuario_bodega: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    novedad = _registrar_sobrante(s, usuario_bodega, relacion_a.id, "AJENO-1")
+    capturado = _capturar_sobrante(s, usuario_bodega, relacion_a.id, novedad, 1)
+    acta = _cerrar(s, usuario_bodega, relacion_a)
+    fila = _fila_acta(s, acta.id)
+    textos = _texto_pdf(renderizar_acta(fila["contenido"], fila["huella"]))
+    assert any(f"Guía {capturado.guia_lucg}" in t for t in textos)
+
+
+def test_acta_de_captura_con_pendientes_queda_en_recepcion_y_no_se_cierra(
+    sesion_lucg: Session, cuenta: uuid.UUID, usuario_coordinador: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    recibido = _capturar(s, usuario_coordinador, cuenta)
+    pendiente = _capturar(s, usuario_coordinador, cuenta, caja_aqui=False)
+    rel = recibido.relacion_id
+
+    acta = _cerrar_id(s, usuario_bodega, rel)
+
+    contenido = _fila_acta(s, acta.id)["contenido"]
+    assert contenido["relacion"]["nombre_archivo"] == "Captura en consola"
+    assert [(r["tipo"], r["codigo_bulto"]) for r in contenido["renglones"]] == [
+        ("FALTANTE", f"{pendiente.guia_lucg}-01"),
+        ("RECIBIDO", f"{recibido.guia_lucg}-01"),
+    ]
+    assert _estado_relacion(s, rel) == "EN_RECEPCION"
+    assert _capturar(s, usuario_coordinador, cuenta).relacion_id == rel
+
+    _cerrar_id(s, usuario_bodega, rel)  # complementaria de la siguiente; el pendiente sigue faltando
+    with pytest.raises(CapturaConPendientes) as e:
+        actas.cerrar_relacion(s, relacion_id=rel, actor_id=usuario_coordinador, motivo="x", ahora=CIERRE)
+    assert (e.value.status, e.value.codigo) == (409, "CAPTURA_CON_PENDIENTES")
+    assert _estado_relacion(s, rel) == "EN_RECEPCION"
+
+
+def test_acta_de_captura_sin_pendientes_la_cierra_y_la_siguiente_crea_otra(
+    sesion_lucg: Session, cuenta: uuid.UUID, usuario_coordinador: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    rel = _capturar(s, usuario_coordinador, cuenta).relacion_id
+    _registrar_sobrante(s, usuario_bodega, rel, "AJENO-C")
+    with pytest.raises(ActaPendiente):
+        actas.cerrar_relacion(s, relacion_id=rel, actor_id=usuario_coordinador, motivo="x", ahora=CIERRE)
+
+    _cerrar_id(s, usuario_bodega, rel)
+
+    assert _estado_relacion(s, rel) == "CERRADA"
+    assert _capturar(s, usuario_coordinador, cuenta).relacion_id != rel
+
+
+def test_captura_cerrada_por_su_acta_no_recibe_ni_se_reabre(
+    sesion_lucg: Session, cuenta: uuid.UUID, usuario_coordinador: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    """De punta a punta: el acta sin faltantes deja CERRADA la captura X; Y se crea; X ya no recibe."""
+    s = sesion_lucg
+    x = _capturar(s, usuario_coordinador, cuenta).relacion_id
+    novedad = _registrar_sobrante(s, usuario_bodega, x, "AJENO-X")
+    _cerrar_id(s, usuario_bodega, x)
+    assert _estado_relacion(s, x) == "CERRADA"
+    y = _capturar(s, usuario_coordinador, cuenta, caja_aqui=False).relacion_id
+    assert y != x
+
+    with pytest.raises(RelacionNoAbierta):
+        _registrar_sobrante(s, usuario_bodega, x, "AJENO-X2")
+    with pytest.raises(RelacionNoAbierta):
+        _capturar_sobrante(s, usuario_bodega, x, novedad, 1)
+
+    fijar_contexto(s, None)
+    assert (_estado_relacion(s, x), _estado_relacion(s, y)) == ("CERRADA", "ABIERTA")
+    abiertas = s.execute(
+        text(
+            "select count(*) from app.relaciones"
+            " where cuenta_id = :c and origen = 'CAPTURA' and estado <> 'CERRADA'"
+        ),
+        {"c": cuenta},
+    ).scalar_one()
+    assert abiertas == 1
+
+
+def test_huella_de_acta_emitida_sin_guia_lucg_sigue_verificando(
+    conexion: Connection, storage_falso: StorageFalso
+) -> None:
+    """Pitfall 3: un acta de 2.3 (renglones sin la clave `guia_lucg`) se lee sin INTEGRIDAD_ACTA."""
+    conexion.execute(text("set local role lucg_api"))
+    conexion.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+    s = Session(bind=conexion, join_transaction_mode="create_savepoint")
+    cuenta = crear_cuenta_relacion(s)
+    coordinador = crear_actor(s, "coordinador")
+    bodega = crear_actor(s, "bodega")
+    relacion = importar_relacion(s, coordinador, cuenta, fila_csv("V1", 1, "V-1"))
+    _sobrante(s, bodega, relacion, "VIEJO-1")
+    acta = _cerrar(s, bodega, relacion)
+    contenido = s.execute(
+        text("select contenido from app.actas_recepcion where id = :a"), {"a": acta.id}
+    ).scalar_one()
+    for r in contenido["renglones"]:
+        del r["guia_lucg"]  # así guardaba los renglones la fase 2.3
+    sello = huella(contenido)
+
+    conexion.execute(text("reset role"))
+    conexion.execute(text("set local session_replication_role = replica"))
+    conexion.execute(
+        text("update app.actas_recepcion set contenido = cast(:c as jsonb), huella = :h where id = :a"),
+        {"c": json.dumps(contenido), "h": sello, "a": acta.id},
+    )
+    conexion.execute(text("set local session_replication_role = origin"))
+    conexion.execute(text("set local role lucg_api"))
+
+    detalle = actas.leer_acta(s, acta.id)
+    assert detalle.huella == sello
+    assert all(r.guia_lucg is None for r in detalle.renglones)
+    assert renderizar_acta(contenido, sello).startswith(b"%PDF")
+    s.close()
+
+
+def test_relacion_por_archivo_con_faltantes_se_cierra_sin_captura_con_pendientes(
+    sesion_lucg: Session, relacion_a: RelacionOut, usuario_bodega: uuid.UUID, usuario_coordinador: uuid.UUID
+) -> None:
+    """Sin regresión de 2.3: la regla de pendientes es solo de las relaciones de captura."""
+    s = sesion_lucg
+    _cerrar(s, usuario_bodega, relacion_a)
+    cerrada = actas.cerrar_relacion(
+        s, relacion_id=relacion_a.id, actor_id=usuario_coordinador, motivo="No llega más", ahora=CIERRE
+    )
+    assert cerrada.estado == "CERRADA"

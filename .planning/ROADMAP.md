@@ -30,7 +30,7 @@ Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calcula
 - [x] 2.2 Máquina de estados completa y custodia; pruebas de toda transición (cerrada en dev el 2026-12-09; evidencia en `.planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md`)
 - [x] 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación (cerrada en dev el 2026-12-10; evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`)
 - [x] 2.3.1 Identificación de bultos en la recepción: códigos repetidos, lectura por referencia y fecha límite con la hora del servidor (INSERTADA; antes de la primera recepción real en prod)
-- [ ] 2.4 Captura rápida, etiqueta LUCG e impresión
+- [x] 2.4 Captura rápida, etiqueta LUCG e impresión (cerrada en dev el 2026-12-11; evidencia en `.planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md`)
 - [ ] 2.5 Clasificación, inventario físico vs lógico, bloqueos
 
 Compuerta: una recepción real con diferencias documentada en acta. **Cumplida en 2.3** (simulacro físico en dev del 2026-12-10: acta PRINCIPAL con recibidos, dañado con foto, faltante y sobrantes, huella y PDF, correo `delivered` y aceptación tácita; evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`, sección «Compuerta H2»).
@@ -592,14 +592,35 @@ Plans:
 ### Phase 2.4: Captura rápida, etiqueta LUCG e impresión
 
 **Hito**: H2 Núcleo operativo
-**Goal**: Captura rápida, etiqueta LUCG e impresión
-**Depends on**: Phase 2.3
-**Requirements**: TBD (hito H2: R01–R03, R30–R32; R33 pasa a 5.4, D-16)
+**Goal**: Un envío se crea sin archivo desde la consola por dos puertas de un mismo servicio (sobrante convertido en envío dentro de la sesión de recepción y formulario «Nuevo envío» con relación de captura), con eventos existentes de la matriz; cada bulto sin código propio (y a pedido, uno con rótulo genérico de una cuenta sin conector) recibe una etiqueta LUCG `guía-posición` derivada que el escáner y el resolvedor identifican siempre como bulto único, impresa en PDF 100×50 mm con Code128 y QR y auditada; nunca para aliados con conector (IMILE)
+**Depends on**: Phase 2.3.1
+**Requirements**: R30 (parte 2.4: captura rápida y etiqueta LUCG; API y portal siguen en 5.2). R31 sin cambio de estado (el acta muestra el sobrante capturado con su guía); R01 y R03 Complete (remitente de OCASIONAL; bodega en `envios.crear`)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 2.4. Compuerta del hito H2: una recepción real con diferencias documentada en acta.
+  1. «Nuevo envío» crea el envío en la relación de captura de la cuenta; con «la caja está aquí» queda RECIBIDO_BODEGA con `fecha_limite` del servidor, sin ella GUIA_CREADA y se recibe después leyendo su etiqueta (D-01, D-03, D-05).
+  2. Un sobrante se convierte en envío recibido dentro de la sesión; en el acta sigue siendo sobrante, ahora con su guía LUCG; lo anunciado no cambia (D-02).
+  3. Los datos se validan con las mismas reglas que la plantilla; referencia opcional; OCASIONAL exige remitente; cuentas con conector rechazadas (D-01, D-04).
+  4. La etiqueta `LUCG#########-NN` se resuelve sin guardar nada en la recepción (antes que cualquier otro código, sin AMBIGUO) y en el resolvedor; nunca para IMILE (D-06, D-07, D-08).
+  5. El PDF 100×50 mm lleva Code128 y QR legibles por zxing, teléfono enmascarado y operador responsable; la impresión queda auditada e idempotente; SERVICIO_PROPIO diseñada e inactiva (D-07, D-09).
+  6. Cobertura ≥ 90 % en `envios`, `recepcion` y `etiquetas`; e2e local y dev en verde; compuerta D-10 en dev con PDF leído por zxing y acta con diferencias; impresión física y primera recepción real en runbook sin bloquear.
 
-**Plans**: TBD
+**Plans**: 13/13 plans complete en 10 olas (cerrada en dev el 2026-12-11; evidencia, cobertura D-01..D-10, revisión y verificación en `.planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md`; ciclo 2 y promoción en el plan 13)
+
+Plans:
+
+- [x] 02.4-01-PLAN.md — migración 0019: relación de captura, anunciado, sobrante con envío, guía-posición única y auditoría de impresión [BLOCKING schema local] (W1)
+- [x] 02.4-02-PLAN.md — permisos (bodega en envios.crear, envios.capturar, etiquetas.imprimir), ADR-027, enmienda de ADR-026, transiciones y glosario (W1)
+- [x] 02.4-03-PLAN.md — módulo etiquetas puro: código derivado, PDF 100×50 con Code128 y QR y lector zxing, sin base (W1)
+- [x] 02.4-04-PLAN.md — envíos: remitente y nivel «etiqueta» en resolver_referencia (W2)
+- [x] 02.4-08-PLAN.md — servicio y endpoint de impresión: selección D-08, rechazo IMILE, auditoría e idempotencia (W2)
+- [x] 02.4-05-PLAN.md — plantilla compartida (validar_datos, CODIGO_RESERVADO, remitente) y etiqueta primero en la recepción (W3)
+- [x] 02.4-06-PLAN.md — servicio de captura: «Nuevo envío» con relación de captura y sobrante con envío (W4)
+- [x] 02.4-07-PLAN.md — acta con sobrante capturado, huella estable y cierre de la relación de captura; endpoints de captura; cobertura en CI (W5)
+- [x] 02.4-09-PLAN.md — consola: cliente regenerado, impresión de etiquetas en envío y relación, relación de captura visible (W6)
+- [x] 02.4-10-PLAN.md — consola: «Nuevo envío», crear envío desde sobrante y etiquetar a pedido (W7)
+- [x] 02.4-11-PLAN.md — e2e de captura, herramienta de la compuerta D-10 y runbook de impresión física (W8)
+- [x] 02.4-12-PLAN.md — suite desde cero, ciclo 1 con 0019 [BLOCKING schema dev] y compuerta D-10 en dev (W9)
+- [x] 02.4-13-PLAN.md — verificación D-01..D-10, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W10)
 
 ### Phase 2.5: Clasificación, inventario físico vs lógico, bloqueos
 

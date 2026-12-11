@@ -1,7 +1,7 @@
 import { Aviso, Boton, DialogoConfirmacion, EstadoLista, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Cifra, EstadoConsulta, LineaSinConexion } from "../lib/componentes";
+import { BotonImprimir, Cifra, EstadoConsulta, LineaSinConexion } from "../lib/componentes";
 import {
   relacionEnCurso,
   useActas,
@@ -70,6 +70,9 @@ export default function Relacion() {
         {(r) => {
           const a = r.avance;
           const recibible = !relacionEnCurso(r.estado) && r.estado !== "FALLIDA";
+          const captura = r.origen === "CAPTURA";
+          // ADR-027 §4: la API no recibe en una relación de captura cerrada (409 RELACION_NO_ABIERTA); no se ofrece.
+          const iniciable = recibible && !(captura && r.estado === "CERRADA");
           const filas = r.filas;
           return (
             <div className="flex flex-col gap-4">
@@ -77,15 +80,18 @@ export default function Relacion() {
                 <div className="flex flex-col gap-1">
                   <h1 className="text-2xl font-bold text-navy-900">Relación de {r.cuenta_nombre}</h1>
                   <p className="text-sm text-muted">
-                    {r.nombre_archivo ?? "Archivo sin nombre"} · Llegada anunciada {fechaCorta(r.fecha_anunciada)} · Subida{" "}
-                    {fechaHora(r.creado_en)} (hora de Bogotá)
+                    {captura ? "Captura en consola" : (r.nombre_archivo ?? "Archivo sin nombre")} · Llegada anunciada{" "}
+                    {fechaCorta(r.fecha_anunciada)} · {captura ? "Creada" : "Subida"} {fechaHora(r.creado_en)} (hora de Bogotá)
                   </p>
                   <p className="text-base text-ink">
                     Estado: <strong>{textoEstadoRelacion(r.estado)}</strong>
                   </p>
                 </div>
                 <div className="flex flex-col gap-2 md:flex-row">
-                  {recibible && permisos.includes("envios.recibir") ? (
+                  {permisos.includes("etiquetas.imprimir") ? (
+                    <BotonImprimir pedido={{ relacion_id: r.id }}>Imprimir etiquetas</BotonImprimir>
+                  ) : null}
+                  {iniciable && permisos.includes("envios.recibir") ? (
                     <Boton asChild>
                       <Link to={`/consola/recepcion/${r.id}${conCuenta}`}>Iniciar recepción</Link>
                     </Boton>
@@ -125,10 +131,14 @@ export default function Relacion() {
                 <Cifra clave="sobrantes" etiqueta="Sobrantes" valor={a.sobrantes} />
                 <Cifra clave="danados" etiqueta="Dañados" valor={a.danados} />
               </dl>
-              <p className="text-sm text-muted">
-                Del archivo: {r.envios_creados} envíos creados, {r.filas_repetidas} filas repetidas y {r.filas_error} con
-                error.
-              </p>
+              {captura ? (
+                <p className="text-sm text-muted">Capturados en consola: {r.envios_creados} envíos.</p>
+              ) : (
+                <p className="text-sm text-muted">
+                  Del archivo: {r.envios_creados} envíos creados, {r.filas_repetidas} filas repetidas y {r.filas_error} con
+                  error.
+                </p>
+              )}
 
               <h2 className="text-xl font-bold text-navy-900">Reporte por fila</h2>
               <div className="md:w-60">
