@@ -224,3 +224,43 @@ seleccionadas en la re-corrida del plan 17 (2026-12-11, todas exit 0; detalle en
 la bodega (fase nueva si la operación la pide); la cuenta ve sus retenidos y su inventario (portal, 5.2); conteo desde la
 PWA o un lector móvil (H3 si hace falta); recepción real con diferencias en prod (runbook §10, paso humano que cierra
 H2); LO-01..LO-04, LO-06 e IN-01..IN-07 de `02.5-REVIEW.md`.
+
+## Ciclo 2 en dev (documentación de cierre y herramienta de la compuerta)
+
+`just cierre-fase` desde la rama de la fase (exit 0), con la documentación de cierre y `87ff622` (herramienta de la
+compuerta). Después se recreó la rama `fase/02.5-clasificacion-inventario-bloqueos` desde `origin/dev` (`a67946e`).
+
+| Evidencia | Valor |
+|---|---|
+| PR del ciclo 2: #85 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/85, fusionado por lucglogisticsbot (`scripts/fusionar-dev.sh`) |
+| SHA de fusión | `a67946e43885a970b2bcbd4a741d6dcb716a5daa` (release de Sentry) |
+| Run de CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48869670953 (api y web en success) |
+| Run de deploy-dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48874433594 (cambios, migraciones / migrar, desplegar-api, apps, sentry, sembrar-e2e, e2e / verificar en success) |
+| e2e-dev | **150 passed, 3 skipped** (las mismas omisiones conocidas) |
+
+## Promoción a prod
+
+Antes de promover no había PR dev → main abierto. La primera corrida de `just promover-prod "Fase 2.5: Clasificación,
+inventario y bloqueos"` abrió el PR #86 y no lo fusionó: el check `web` del CI del push a dev
+(https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48874433839) falló en el build de `apps/site` al no
+poder descargar las fuentes de Google (`next/font/google`, fallo de red; el mismo SHA pasó `web` en el CI del PR
+48876228697). Se relanzó solo el job fallido de ese run de CI de dev (no es un run de prod; pasó en success) y la segunda
+corrida del script fusionó el PR.
+
+| Evidencia | Valor |
+|---|---|
+| PR de promoción: #86 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/86 «Fase 2.5: Clasificación, inventario y bloqueos», dev → main, abierto y fusionado por `scripts/promover-prod.sh` (bot) con checks en verde |
+| Merge commit | `d7ead979dd68a7fdf6745adc986803a5dbb4d4a7` |
+| Run de «Despliegue a prod» de ese commit | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48879720393: `pending` (espera la aprobación de jaras97) |
+
+Runs de prod anteriores, leídos en solo lectura (2026-12-11 21:30 UTC):
+
+| Run | SHA | Estado |
+|---|---|---|
+| 48188188487 | `3702905` (antiguo) | `waiting` |
+| 48763543710 | `54c7fce` (2.4) | `completed / cancelled` (GitHub lo canceló al encolar el de la 2.5: un solo pendiente por grupo `deploy-prod`) |
+
+**Para jaras97:** rechazar el run 48188188487 (SHA antiguo) y aprobar el 48879720393 de la 2.5: despliega la punta de
+`main`, que incluye todo lo anterior (2.3.1, 2.4 y 2.5), y aplica todas las migraciones pendientes, hasta la 0020. El
+agente nunca aprueba, cancela ni relanza runs de prod. Después de aprobar prod: la 0020 la aplica deploy-prod; la
+verificación de solo lectura del agente es leer el log del run aprobado con `gh run view --log`.
