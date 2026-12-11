@@ -42,7 +42,8 @@ def _como(con: Connection, org_tipo: str = "lucg", org_id: uuid.UUID | None = No
     try:
         con.execute(text("set local role lucg_api"))
         con.execute(
-            text("select app.set_contexto(:t, :o, cast(:r as text[]))"), {"t": org_tipo, "o": org_id, "r": roles}
+            text("select app.set_contexto(:t, :o, cast(:r as text[]))"),
+            {"t": org_tipo, "o": org_id, "r": roles},
         )
         yield
     finally:
@@ -94,7 +95,9 @@ def _conteo_cerrado(con: Connection) -> uuid.UUID:
     return conteo
 
 
-def _lectura(con: Connection, conteo: uuid.UUID, cuenta: uuid.UUID, envio: uuid.UUID, bulto: uuid.UUID) -> uuid.UUID:
+def _lectura(
+    con: Connection, conteo: uuid.UUID, cuenta: uuid.UUID, envio: uuid.UUID, bulto: uuid.UUID
+) -> uuid.UUID:
     return _id(con, SQL_LECTURA, {"k": conteo, "c": cuenta, "r": "IDENTIFICADO", "e": envio, "b": bulto})
 
 
@@ -115,8 +118,8 @@ def test_migracion_idempotente(conexion: Connection) -> None:
     ).scalar_one()
     indices = conexion.execute(
         text(
-            "select count(*) from pg_indexes where indexname in ('conteo_lecturas_bulto', 'conteo_lecturas_cuenta',"
-            " 'conteo_lecturas_conteo', 'conteos_uno_abierto', 'bultos_en_bodega')"
+            "select count(*) from pg_indexes where indexname in ('conteo_lecturas_bulto',"
+            " 'conteo_lecturas_cuenta', 'conteo_lecturas_conteo', 'conteos_uno_abierto', 'bultos_en_bodega')"
         )
     ).scalar_one()
     assert (motivo, indices) == (1, 5)
@@ -249,7 +252,10 @@ def test_identificado_exige_bulto_y_no_identificado_no(conexion: Connection) -> 
 
 @pytest.mark.parametrize(
     "sql",
-    ["update app.conteo_lecturas set codigo_leido = 'OTRO' where id = :i", "delete from app.conteo_lecturas where id = :i"],
+    [
+        "update app.conteo_lecturas set codigo_leido = 'OTRO' where id = :i",
+        "delete from app.conteo_lecturas where id = :i",
+    ],
 )
 def test_lecturas_inmutables_para_lucg_api(conexion: Connection, sql: str) -> None:
     cuenta = _cuenta(conexion)
