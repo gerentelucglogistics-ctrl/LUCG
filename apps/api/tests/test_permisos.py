@@ -140,7 +140,7 @@ NUEVOS_2_4 = frozenset({"envios.capturar", "etiquetas.imprimir"})
 def test_permisos_de_captura_y_etiquetas() -> None:
     """Fase 2.4 (D-01, D-02, D-07, D-08, ADR-027): bodega crea el envío de un sobrante e imprime etiquetas;
     la puerta «Nuevo envío» es de superadministrador y coordinador."""
-    assert PERMISOS["envios.crear"] == {"superadministrador", "coordinador", "bodega", "administrador", "operador"}
+    assert PERMISOS["envios.crear"] == INTERNOS - {"repartidor"} | {"administrador", "operador"}
     assert PERMISOS["envios.capturar"] == {"superadministrador", "coordinador"}
     assert PERMISOS["etiquetas.imprimir"] == {"superadministrador", "coordinador", "bodega"}
     assert ambito_requerido("envios.capturar") == "lucg"
