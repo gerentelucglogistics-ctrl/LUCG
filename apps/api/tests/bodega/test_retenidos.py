@@ -1,13 +1,12 @@
 """Vista de retenidos (fase 2.5, D-18; RESEARCH Patrón 5).
 
 Un renglón por bulto BLOQUEADO_BODEGA con su bloqueo vigente (el último BLOQUEADO del bulto): motivo, quién,
-desde y días retenido (días calendario de America/Bogota, con `ahora` inyectable). Para fijar «desde» en el
-pasado se desplaza la hora del servidor de `registrar_evento` mientras se crea y retiene un envío.
+desde y días retenido (días calendario de America/Bogota, con `ahora` inyectable). «desde» no se puede fijar
+en el pasado (ADR-011: la hora del evento que cambia la proyección es >= now()), así que los días se prueban
+moviendo `ahora` y, para el cambio de día en Bogotá, con `dias_retenido` directamente.
 """
 
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -18,7 +17,6 @@ from app.core.auth import Principal
 from app.modules.bodega.bloqueos import desbloquear, retener
 from app.modules.bodega.esquemas import DesbloqueoIn, RetencionIn, RetenidoOut
 from app.modules.bodega.retenidos import dias_retenido, listar_retenidos
-from app.modules.envios import servicio
 from tests.envios.conftest import Actores
 from tests.fabricas_bodega import EnvioBultos, crear_conteo, crear_envio_bultos, renglon_conteo
 from tests.recepcion.conftest import crear_cuenta_relacion
@@ -34,15 +32,6 @@ def bodega(actores: Actores) -> Principal:
 @pytest.fixture
 def coordinador(actores: Actores) -> Principal:
     return Principal(user_id=str(actores["coordinador"]), org_tipo="lucg", org_id=None, roles=["coordinador"])
-
-
-@contextmanager
-def _en_el_pasado(monkeypatch: pytest.MonkeyPatch, desfase: timedelta) -> Iterator[None]:
-    """Los eventos registrados dentro quedan con `hora_servidor` desplazada `desfase` hacia atrás."""
-    original = servicio._hora_servidor
-    with monkeypatch.context() as m:
-        m.setattr(servicio, "_hora_servidor", lambda s, e: original(s, e) - desfase)
-        yield
 
 
 def _retener(
@@ -72,30 +61,31 @@ def test_retenidos_con_motivo_quien_y_dias(
     cuenta_directo: uuid.UUID,
     zona_activa: uuid.UUID,
     bodega: Principal,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     s = sesion_lucg
-    with _en_el_pasado(monkeypatch, timedelta(days=3)):
-        viejo = crear_envio_bultos(s, cuenta_directo, n=1, actores=actores)
-        _retener(s, bodega, viejo, observacion="La cuenta lo pidió")
+    viejo = crear_envio_bultos(s, cuenta_directo, n=1, actores=actores)
+    _retener(s, bodega, viejo, observacion="La cuenta lo pidió")
     nuevo = crear_envio_bultos(s, cuenta_directo, n=1, actores=actores)
     conteo = crear_conteo(s, actores["coordinador"], [renglon_conteo(nuevo, 0)])
     datos = RetencionIn(
         bulto_id=nuevo.bultos[0], motivo="NO_UBICADO", conteo_id=conteo, hora_dispositivo=HORA
     )
     retener(s, bodega, datos=datos, clave=str(uuid.uuid4()))
-    ahora = datetime.now(UTC)
-    r = listar_retenidos(s, cuenta_id=cuenta_directo, motivo=None, posicion=0, limite=100, ahora=ahora)
+    r = listar_retenidos(s, cuenta_id=cuenta_directo, motivo=None, posicion=0, limite=100)
     assert r.total == 2
     a, b = r.renglones
     assert (a.bulto_id, b.bulto_id) == (viejo.bultos[0], nuevo.bultos[0])  # por `desde`
     assert (a.envio_id, a.codigo, a.cuenta_id) == (viejo.envio_id, viejo.codigos[0], cuenta_directo)
     assert a.guia_lucg and a.cuenta
-    assert (a.motivo, a.observacion, a.dias_retenido) == ("RETENIDO_POR_CUENTA", "La cuenta lo pidió", 3)
+    assert (a.motivo, a.observacion, a.dias_retenido) == ("RETENIDO_POR_CUENTA", "La cuenta lo pidió", 0)
     assert a.motivo_nombre == "Retenido por solicitud de la cuenta"
     assert (b.motivo, b.observacion, b.dias_retenido) == ("NO_UBICADO", None, 0)
+    assert b.motivo_nombre == "No ubicado en conteo"
     assert a.retenido_por == b.retenido_por == _nombre(s, actores["bodega"])
-    assert a.desde < b.desde <= ahora and a.desde.tzinfo is not None
+    assert a.desde < b.desde and a.desde.tzinfo is not None
+    # Con `ahora` inyectado tres días después: tres días calendario de Bogotá.
+    tres = _listar(s, cuenta_directo, ahora=b.desde + timedelta(days=3))
+    assert [x.dias_retenido for x in tres] == [3, 3]
     # Sin zona en el envío: propone la única zona activa del municipio.
     assert a.zona_actual is None and a.zona_propuesta is not None and a.zona_propuesta.id == zona_activa
 

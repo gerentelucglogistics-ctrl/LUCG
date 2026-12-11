@@ -18,6 +18,7 @@ La foto del bloqueo vive en `evidencias/bloqueos/<cuenta del envío>/<sha256>.jp
 la única fuente del prefijo para la comprobación al retener, la subida y la URL firmada.
 """
 
+import hashlib
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
@@ -26,7 +27,9 @@ from typing import Any
 from sqlalchemy import Row, text
 from sqlalchemy.orm import Session
 
+from app.core import storage
 from app.core.auth import Principal
+from app.core.config import get_settings
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.modules.bodega.comun import ADMITE_BLOQUEAR, MOTIVO_NO_UBICADO, NAMESPACE_BODEGA, zona_del_envio
@@ -43,7 +46,15 @@ from app.modules.envios.errores import EnvioNoEncontrado
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from app.modules.recepcion.lecturas import bodega_principal, exigir_foto
+from app.modules.recepcion.errores import FotoDemasiadoGrande, FotoInvalida, FotoNoEncontrada
+from app.modules.recepcion.lecturas import (
+    _FIRMA_JPEG,
+    MAX_BYTES_FOTO,
+    SEGUNDOS_URL_FOTO,
+    bodega_principal,
+    exigir_foto,
+    ruta_foto,
+)
 
 #: Prefijo de las fotos de bloqueo en el bucket evidencias (una foto de recepción no sirve aquí).
 PREFIJO_FOTO_BLOQUEO = "bloqueos"
@@ -286,3 +297,45 @@ def _corregir_zona(s: Session, actor: uuid.UUID, datos: CorreccionZonaIn, clave:
     zona = zona_del_envio(s, datos.envio_id)
     assert zona is not None  # la CORRECCION acaba de fijar una zona activa
     return CorreccionZonaOut(evento_id=evento_id, zona=zona)
+
+
+# --- foto del bloqueo (D-16, regla 6) ---------------------------------------------------------------------
+
+_CUENTA_DEL_ENVIO = text("select cuenta_id from app.envios where id = :e")
+_FOTO_REFERENCIADA = text(
+    "select exists (select 1 from app.eventos where envio_id = :e and tipo = 'BLOQUEADO'"
+    " and payload->>'foto_sha256' = :f)"
+)
+
+
+def _cuenta_del_envio(s: Session, envio_id: uuid.UUID) -> uuid.UUID:
+    cuenta = s.execute(_CUENTA_DEL_ENVIO, {"e": envio_id}).scalar_one_or_none()
+    if cuenta is None:
+        raise EnvioNoEncontrado(envio_id)
+    return uuid.UUID(str(cuenta))
+
+
+def subir_foto(s: Session, *, envio_id: uuid.UUID, datos: bytes) -> str:
+    """Sube un JPEG (≤ 512 KB) a `evidencias/bloqueos/{cuenta del envío}/{sha256}.jpg`; devuelve el sha256.
+
+    Idempotente por contenido (ruta del sha256 y `x-upsert`), como en recepción: reenviar los mismos bytes
+    escribe el mismo objeto y devuelve el mismo id.
+    """
+    cuenta = _cuenta_del_envio(s, envio_id)
+    if len(datos) > MAX_BYTES_FOTO:
+        raise FotoDemasiadoGrande()
+    if not datos.startswith(_FIRMA_JPEG):
+        raise FotoInvalida()
+    sha256 = hashlib.sha256(datos).hexdigest()
+    ruta = ruta_foto(cuenta, sha256, prefijo=PREFIJO_FOTO_BLOQUEO)
+    storage.subir(get_settings().storage_bucket_evidencias, ruta, datos, "image/jpeg")
+    return sha256
+
+
+def url_foto(s: Session, *, envio_id: uuid.UUID, sha256: str) -> str:
+    """URL firmada (300 s) de una foto que un BLOQUEADO del envío referencia (T-2.5-33); si no, 404
+    FOTO_NO_ENCONTRADA aunque el objeto esté en Storage."""
+    if not s.execute(_FOTO_REFERENCIADA, {"e": envio_id, "f": sha256}).scalar_one():
+        raise FotoNoEncontrada()
+    ruta = ruta_foto(_cuenta_del_envio(s, envio_id), sha256, prefijo=PREFIJO_FOTO_BLOQUEO)
+    return storage.firmar_lectura(get_settings().storage_bucket_evidencias, ruta, SEGUNDOS_URL_FOTO)

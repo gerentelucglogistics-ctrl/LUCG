@@ -217,3 +217,34 @@ class CorreccionZonaOut(BaseModel):
 
     evento_id: uuid.UUID
     zona: ZonaOut
+
+
+# --- vista de retenidos (D-18) -------------------------------------------------------------------------
+
+
+class RetenidoOut(BaseModel):
+    """Un bulto BLOQUEADO_BODEGA con su bloqueo vigente (el último BLOQUEADO del bulto). `desde` es la hora
+    del servidor (UTC); `dias_retenido`, días calendario de America/Bogota hasta ahora, calculados en la API.
+    `zona_actual` y `zona_propuesta` sirven al desbloqueo (D-17)."""
+
+    bulto_id: uuid.UUID
+    codigo: str
+    envio_id: uuid.UUID
+    guia_lucg: str
+    cuenta_id: uuid.UUID
+    cuenta: str
+    motivo: str | None
+    motivo_nombre: str | None
+    observacion: str | None
+    retenido_por: str | None
+    desde: HoraUTC
+    dias_retenido: int
+    zona_actual: ZonaOut | None
+    zona_propuesta: ZonaOut | None
+
+
+class PaginaRetenidos(BaseModel):
+    """Una página de retenidos, ordenados por `desde`; `total` con los mismos filtros."""
+
+    total: int
+    renglones: list[RetenidoOut]
