@@ -131,6 +131,7 @@ jobs:
           bash scripts/tests/guardia.test.sh
           python3 -I scripts/tests/deny_check.py
           python3 -I scripts/tests/dominio_check.py
+          bash scripts/tests/dominio_check.test.sh
           python3 -I scripts/tests/legal_check.py
           python3 -I scripts/glosario.py --check
           COMPUERTA_REQUIERE_REAL=1 bash scripts/tests/compuerta.test.sh

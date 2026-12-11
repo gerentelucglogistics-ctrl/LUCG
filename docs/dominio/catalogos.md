@@ -109,6 +109,9 @@ Nota: valores iniciales adoptados; los confirma bodega «por confirmar: bodega»
 | DATOS_INCOMPLETOS | Datos incompletos |
 | DIRECCION_EN_VERIFICACION | Dirección en verificación |
 | OTRO | Otro motivo |
+| NO_UBICADO | No ubicado en conteo |
+
+Nota: NO_UBICADO se agrega en la 0020 (fase 2.5, D-10, ADR-028); se usa solo desde el reporte de un conteo cerrado.
 
 ### roles
 
