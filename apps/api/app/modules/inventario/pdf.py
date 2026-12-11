@@ -24,6 +24,9 @@ TITULOS: dict[GrupoConteo, str] = {
 }
 _COLUMNAS_BULTO = ("Cuenta", "Guía", "Bulto", "Estado", "Custodia", "Zona")
 _ANCHOS_BULTO = (20, 18, 22, 18, 12, 14)  # fracciones del ancho útil
+#: Qué cuenta el lógico (D-07, ADR-028 §6: el grupo «En inventario» de GRUPO_PANEL) y qué no (LO-07).
+ALCANCE_LOGICO = "Recibidos, con diferencia, disponibles y retenidos con custodia de esta bodega"
+FUERA_DEL_LOGICO = "Devueltos a bodega ni asignados"
 _COLUMNAS_CODIGO = ("Código leído", "Veces")
 _ANCHOS_CODIGO = (80, 20)
 
@@ -90,6 +93,8 @@ def renderizar_conteo(contenido: ContenidoConteo, huella: str) -> bytes:
     formato = "%d/%m/%Y %H:%M"
     _dato(pdf, "Bodega", c.bodega_nombre)
     _dato(pdf, "Filtro", " · ".join(v for v in (c.filtro_cuenta, c.filtro_zona) if v) or "Toda la bodega")
+    _dato(pdf, "Lógico", ALCANCE_LOGICO)
+    _dato(pdf, "No incluye", FUERA_DEL_LOGICO)
     abierto = c.abierto_en.astimezone(BOGOTA).strftime(formato)
     cerrado = c.cerrado_en.astimezone(BOGOTA).strftime(formato)
     _dato(pdf, "Abierto", f"{abierto} por {c.abierto_por_nombre or '—'}")

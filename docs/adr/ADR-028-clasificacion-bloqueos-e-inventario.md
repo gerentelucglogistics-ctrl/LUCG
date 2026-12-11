@@ -87,6 +87,12 @@
    - Lógico: bultos en estados del grupo «en-inventario» de `GRUPO_PANEL` (no una lista a mano) con custodia BODEGA
      de la bodega del conteo, tratando `custodia_id` nulo como la bodega principal (IMILE legado, D-15 de 2.2), más el
      filtro de cuenta o zona si lo hay.
+   - **Fuera del lógico, a propósito (D-07; revisión de 2.5, LO-07).** DEVUELTO_BODEGA («devueltos-bodega») y
+     ASIGNADO («asignados», D-11) quedan fuera aunque su custodia sea BODEGA. Un devuelto que falta no sale como
+     NO_ENCONTRADO, y uno leído sale FUERA_DE_INVENTARIO con su estado y custodia. Es un hueco aceptado. El PDF lo
+     dice («No incluye: devueltos a bodega ni asignados»). Si LUCG quiere controlar la mercancía devuelta en el
+     conteo, se abre una fase que cambie D-07: el lógico pasaría a ser «custodia BODEGA de esta bodega y estado no
+     terminal».
    - «Movido»: un candidato a `NO_ENCONTRADO` o `FUERA_DE_INVENTARIO` cuyo bulto **cambió de verdad de pertenencia al
      grupo** (estado en «en-inventario» y custodia BODEGA de la bodega del conteo) con algún evento en
      `[abierto_en, cerrado_en]`. Se comprueba re-aplicando los eventos del envío con `aplicar_envio` y comparando la

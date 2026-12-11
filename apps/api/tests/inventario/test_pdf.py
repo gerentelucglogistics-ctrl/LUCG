@@ -105,6 +105,9 @@ def test_pdf_determinista_con_grupos_y_huella() -> None:
         "XYZ-ñ-999",
         "Ñandú",  # unicode en una celda (el nombre completo se parte en dos líneas)
         "Toda la bodega",
+        # LO-07: el PDF dice qué no entra al lógico (D-07: solo el grupo «En inventario»).
+        "No incluye",
+        "Devueltos a bodega ni asignados",
         "11/12/2026 10:30",  # cerrado_en en hora de Colombia
         sello,
     ):
