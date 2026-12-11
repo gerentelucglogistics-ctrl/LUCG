@@ -75,6 +75,22 @@ def test_bodega_lista_bodegas_abre_y_lee(
     assert foto_operativa(sesion_lucg) == antes
 
 
+def test_bodega_lista_cuentas_para_el_filtro_sin_cuentas_ver(
+    api: TestClient, cabeceras: Cabeceras, cuenta_directo: uuid.UUID
+) -> None:
+    """ME-03 (D-12): bodega abre un conteo por cuenta; la lista sale con `inventario.contar`."""
+    h = cabeceras("bodega", clave=None)
+    assert api.get("/api/v1/cuentas", headers=h).status_code == 403
+    r = api.get(f"{URL}/cuentas", headers=h)
+    assert r.status_code == 200, r.text
+    assert {"id": str(cuenta_directo), "nombre": _nombre(api, r, cuenta_directo)} in r.json()
+
+
+def _nombre(api: TestClient, r: Any, cuenta_id: uuid.UUID) -> str:
+    nombre: str = next(c["nombre"] for c in r.json() if c["id"] == str(cuenta_id))
+    return nombre
+
+
 def test_entrada_invalida_422(api: TestClient, cabeceras: Cabeceras) -> None:
     r = api.post(f"{URL}/conteos", json={"bodega_id": str(BODEGA_PRINCIPAL), "x": 1}, headers=cabeceras())
     assert r.status_code == 422
@@ -116,13 +132,14 @@ def test_cuenta_y_repartidor_403_en_todas(
         h = cabeceras(rol)
     respuestas = [
         api.get(f"{URL}/bodegas", headers=h),
+        api.get(f"{URL}/cuentas", headers=h),
         api.get(f"{URL}/conteos", headers=h),
         api.get(f"{URL}/conteos/{conteo_id}", headers=h),
         _abrir(api, h),
         _leer(api, h, conteo_id, "ALGO"),
         _anular(api, h, conteo_id),
     ]
-    assert [r.status_code for r in respuestas] == [403] * 6
+    assert [r.status_code for r in respuestas] == [403] * 7
 
 
 @pytest.mark.parametrize("ruta", ["abrir", "leer", "anular"])

@@ -58,6 +58,28 @@ def test_zonas_con_usuario_de_cuenta_403(
     assert r.status_code == 403
 
 
+def test_cuentas_con_bodega_sin_cuentas_ver(
+    api: TestClient, cabeceras: Cabeceras, cuenta_directo: uuid.UUID, cuenta_imile: uuid.UUID
+) -> None:
+    """ME-03: bodega filtra Retenidos por cuenta sin `cuentas.ver` (GET /cuentas da 403): id y nombre."""
+    h = cabeceras("bodega", clave=None)
+    assert api.get("/api/v1/cuentas", headers=h).status_code == 403
+    r = api.get(f"{URL}/cuentas", headers=h)
+    assert r.status_code == 200, r.text
+    cuentas = {c["id"]: c for c in r.json()}
+    assert {str(cuenta_directo), str(cuenta_imile)} <= set(cuentas)
+    assert set(cuentas[str(cuenta_directo)]) == {"id", "nombre"}
+    nombres = [c["nombre"].casefold() for c in r.json()]
+    assert nombres == sorted(nombres)
+
+
+def test_cuentas_sin_envios_bloquear_403(
+    api: TestClient, sesion_lucg: Session, emitir_token: Any, cuenta_directo: uuid.UUID
+) -> None:
+    r = api.get(f"{URL}/cuentas", headers=_token_de_cuenta(sesion_lucg, emitir_token, cuenta_directo))
+    assert r.status_code == 403
+
+
 def test_motivos_bloqueo(api: TestClient, cabeceras: Cabeceras) -> None:
     r = api.get(f"{URL}/motivos-bloqueo", headers=cabeceras("bodega", clave=None))
     assert r.status_code == 200, r.text
@@ -202,6 +224,7 @@ def test_clasificar_bulto_inexistente_404(
     "operacion",
     [
         "bodega_listar_zonas",
+        "bodega_listar_cuentas",
         "bodega_listar_motivos",
         "bodega_zona_envio",
         "bodega_leer_para_clasificar",

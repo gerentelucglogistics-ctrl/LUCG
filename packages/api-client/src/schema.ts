@@ -1553,6 +1553,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bodega/cuentas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Cuentas
+         * @description Cuentas (id y nombre) para el filtro de la vista de retenidos (D-18).
+         */
+        get: operations["bodega_listar_cuentas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bodega/motivos-bloqueo": {
         parameters: {
             query?: never;
@@ -1767,6 +1787,26 @@ export interface paths {
          * @description Bodegas activas, la principal primero.
          */
         get: operations["inventario_listar_bodegas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventario/cuentas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Cuentas
+         * @description Cuentas (id y nombre) para el filtro «una cuenta» al abrir un conteo.
+         */
+        get: operations["inventario_listar_cuentas"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3032,6 +3072,20 @@ export interface components {
             nit?: string | null;
             contacto?: components["schemas"]["ContactoCuenta"] | null;
             contrato_inicial?: components["schemas"]["ContratoIn"] | null;
+        };
+        /**
+         * CuentaOpcionOut
+         * @description Cuenta para el selector de filtro de las pantallas de bodega e inventario: solo id y nombre (ME-03 de
+         *     2.5). Se sirve con el permiso de la pantalla, no con `cuentas.ver`, que bodega no tiene.
+         */
+        CuentaOpcionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
         };
         /**
          * CuentaOut
@@ -8607,6 +8661,37 @@ export interface operations {
             };
         };
     };
+    bodega_listar_cuentas: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaOpcionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bodega_listar_motivos: {
         parameters: {
             query?: never;
@@ -8975,6 +9060,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BodegaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inventario_listar_cuentas: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaOpcionOut"][];
                 };
             };
             /** @description Validation Error */

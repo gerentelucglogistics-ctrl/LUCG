@@ -2,6 +2,8 @@
 
 Todo el router exige `inventario.contar` (superadministrador, coordinador y bodega; T-2.5-40):
 - `GET /inventario/bodegas`: bodegas activas donde abrir un conteo.
+- `GET /inventario/cuentas`: id y nombre de las cuentas para abrir un conteo por cuenta (D-12), porque bodega
+  no tiene `cuentas.ver` (ME-03).
 - `GET /inventario/conteos` y `GET /inventario/conteos/{conteo_id}`: listado paginado y detalle (cabecera,
   bultos leídos y últimas 20 lecturas).
 - `POST /inventario/conteos` (`Idempotency-Key`): abre un conteo total o filtrado por cuenta o por zona.
@@ -22,6 +24,8 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
+from app.modules.cuentas.esquemas import CuentaOpcionOut
+from app.modules.cuentas.servicio import opciones_cuentas
 from app.modules.inventario import conteos, lecturas
 from app.modules.inventario.esquemas import (
     AbrirConteoIn,
@@ -51,6 +55,13 @@ def listar_bodegas(p: ContadorDep, s: SesionDep) -> list[BodegaOut]:
     """Bodegas activas, la principal primero."""
     fijar_contexto(s, p)
     return conteos.listar_bodegas(s)
+
+
+@router.get("/cuentas", response_model=list[CuentaOpcionOut], operation_id="inventario_listar_cuentas")
+def listar_cuentas(p: ContadorDep, s: SesionDep) -> list[CuentaOpcionOut]:
+    """Cuentas (id y nombre) para el filtro «una cuenta» al abrir un conteo."""
+    fijar_contexto(s, p)
+    return opciones_cuentas(s)
 
 
 @router.get("/conteos", response_model=PaginaConteos, operation_id="inventario_listar_conteos")

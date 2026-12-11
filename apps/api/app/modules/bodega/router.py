@@ -3,6 +3,8 @@
 - `GET /bodega/zonas` (`envios.clasificar`) y `GET /bodega/motivos-bloqueo` (`envios.bloquear`): catálogos
   activos para la consola, porque bodega no tiene `catalogos.ver` (Pitfall 5). NO_UBICADO sale con
   `seleccionable = false` (D-10).
+- `GET /bodega/cuentas` (`envios.bloquear`): id y nombre de las cuentas para filtrar Retenidos, porque bodega
+  no tiene `cuentas.ver` (ME-03; mismo patrón que las zonas).
 - `GET /bodega/envios/{envio_id}/zona` (`envios.clasificar`): zona actual y propuesta del envío (D-17).
 - `POST /bodega/clasificacion/lecturas` (`envios.clasificar`): qué es lo leído y qué zona se propone, sin
   escribir nada y sin `Idempotency-Key`.
@@ -45,6 +47,8 @@ from app.modules.bodega.esquemas import (
     ZonaOut,
 )
 from app.modules.conectores.imile.router import RutaConTope
+from app.modules.cuentas.esquemas import CuentaOpcionOut
+from app.modules.cuentas.servicio import opciones_cuentas
 from app.modules.recepcion.esquemas import FotoOut, UrlFotoOut
 from app.modules.recepcion.lecturas import MAX_BYTES_FOTO, SEGUNDOS_URL_FOTO
 
@@ -69,6 +73,13 @@ def listar_zonas(p: ClasificadorDep, s: SesionDep) -> list[ZonaOut]:
     """Zonas activas del catálogo, para elegir la zona al clasificar o desbloquear."""
     fijar_contexto(s, p)
     return comun.listar_zonas(s)
+
+
+@router.get("/cuentas", response_model=list[CuentaOpcionOut], operation_id="bodega_listar_cuentas")
+def listar_cuentas(p: RetenedorDep, s: SesionDep) -> list[CuentaOpcionOut]:
+    """Cuentas (id y nombre) para el filtro de la vista de retenidos (D-18)."""
+    fijar_contexto(s, p)
+    return opciones_cuentas(s)
 
 
 @router.get("/motivos-bloqueo", response_model=list[MotivoOut], operation_id="bodega_listar_motivos")

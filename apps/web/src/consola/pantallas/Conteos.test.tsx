@@ -39,12 +39,15 @@ function conteo(extra: Record<string, unknown> = {}) {
 }
 
 let permisos: string[] = [];
+let cuentasInventario: unknown = { data: CUENTAS };
 
 function responder(lista: unknown = { data: { total: 1, posicion: 0, limite: 50, items: [conteo()] } }) {
   GET.mockImplementation(async (ruta: string) => {
     if (ruta === "/api/v1/yo") return { data: { usuario: "ana", permisos } };
     if (ruta === "/api/v1/inventario/bodegas") return { data: BODEGAS };
-    if (ruta === "/api/v1/cuentas") return { data: CUENTAS };
+    // El rol bodega no tiene cuentas.ver (ME-03): el diálogo usa la lista de inventario.
+    if (ruta === "/api/v1/cuentas") return { data: undefined, error: { title: "PERMISO_DENEGADO" }, response: { status: 403 } };
+    if (ruta === "/api/v1/inventario/cuentas") return cuentasInventario;
     if (ruta === "/api/v1/bodega/zonas") return { data: ZONAS };
     if (ruta === "/api/v1/inventario/conteos") return typeof lista === "function" ? lista() : lista;
     return { data: {} };
@@ -77,6 +80,7 @@ async function abrirDialogo() {
 }
 
 beforeEach(() => {
+  cuentasInventario = { data: CUENTAS };
   GET.mockReset();
   POST.mockReset();
   permisos = [];
@@ -183,6 +187,20 @@ describe("Conteos", () => {
     await userEvent.click(boton);
     await waitFor(() => expect(POST).toHaveBeenCalled());
     expect(POST.mock.calls[0][1].body).toEqual({ bodega_id: "bod1", filtro_cuenta_id: "c1", filtro_zona_id: null });
+  });
+
+  it("abrir por cuenta sin cuentas cargadas avisa y deja reintentar (ME-03)", async () => {
+    permisos = ["inventario.contar"];
+    cuentasInventario = { data: undefined, error: { title: "ERROR" }, response: { status: 500 } };
+    responder();
+    abrir();
+    const dialogo = await abrirDialogo();
+    await userEvent.click(within(dialogo).getByRole("radio", { name: /Una cuenta/ }));
+    expect(await within(dialogo).findByText("No pudimos cargar las cuentas.")).toBeInTheDocument();
+    cuentasInventario = { data: CUENTAS };
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Reintentar" }));
+    await userEvent.click(within(dialogo).getByRole("combobox", { name: "Cuenta" }));
+    expect(await screen.findByRole("option", { name: "Tienda Uno" })).toBeInTheDocument();
   });
 
   it("abre por zona en otra bodega", async () => {

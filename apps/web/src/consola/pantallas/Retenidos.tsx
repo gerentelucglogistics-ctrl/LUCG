@@ -1,8 +1,8 @@
 import { Boton, Selector, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { LineaSinConexion, ListaPaginada } from "../lib/componentes";
-import { LIMITE_PAGINA, useCuentasAdmin, useMotivosBloqueo, useRetenidos, useYo } from "../lib/consultas";
+import { ErrorCuentas, LineaSinConexion, ListaPaginada } from "../lib/componentes";
+import { LIMITE_PAGINA, useCuentasFiltro, useMotivosBloqueo, useRetenidos, useYo } from "../lib/consultas";
 import { fechaHora } from "../lib/formato";
 import { ENLACE, TODOS } from "../lib/textos";
 import { useEnLinea } from "../lib/useEnLinea";
@@ -20,7 +20,7 @@ export default function Retenidos() {
   const { params, poner, posicion, conCuenta } = useParamsUrl();
   const permisos = useYo().data?.permisos ?? [];
   const puedeLiberar = permisos.includes("envios.desbloquear");
-  const cuentas = useCuentasAdmin(undefined, undefined);
+  const cuentas = useCuentasFiltro("retenidos");
   const motivos = useMotivosBloqueo({ todos: true });
   // `cuenta_id` y no `cuenta`: `?cuenta=` es la cuenta IMILE de trabajo del marco.
   const cuentaId = params.get("cuenta_id") ?? undefined;
@@ -98,6 +98,7 @@ export default function Retenidos() {
           Limpiar filtros
         </Boton>
       </div>
+      {cuentas.isError ? <ErrorCuentas alReintentar={() => void cuentas.refetch()} /> : null}
       {puedeLiberar ? <LineaSinConexion /> : null}
       <ListaPaginada
         consulta={pagina}

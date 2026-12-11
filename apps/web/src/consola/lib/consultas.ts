@@ -73,6 +73,7 @@ export const claves = {
   conteos: ["inventario", "conteos"] as const,
   conteosPagina: (filtros: object) => ["inventario", "conteos", "lista", filtros] as const,
   conteo: (id: string) => ["inventario", "conteos", "ficha", id] as const,
+  cuentasFiltro: (pantalla: string) => ["cuentas-filtro", pantalla] as const,
 };
 
 /** Filas por página de las tablas del tablero. */
@@ -1130,6 +1131,18 @@ export type EstadoConteo = Esquemas["ConteoResumenOut"]["estado"];
 export type LecturaRegistrada = Esquemas["LecturaRegistradaOut"];
 
 /** Zonas activas del catálogo para los selectores de bodega. */
+/**
+ * Cuentas (id y nombre) para los filtros de bodega e inventario, con el permiso de cada pantalla (ME-03): el rol
+ * bodega no tiene `cuentas.ver`. `retenidos` usa `envios.bloquear`; `inventario`, `inventario.contar`.
+ */
+export function useCuentasFiltro(pantalla: "retenidos" | "inventario") {
+  return useQuery({
+    queryKey: claves.cuentasFiltro(pantalla),
+    queryFn: async () =>
+      datos(await (pantalla === "retenidos" ? api.GET("/api/v1/bodega/cuentas") : api.GET("/api/v1/inventario/cuentas"))),
+  });
+}
+
 export function useZonasBodega() {
   return useQuery({
     queryKey: claves.zonasBodega,

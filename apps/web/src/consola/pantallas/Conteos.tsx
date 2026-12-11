@@ -1,12 +1,12 @@
 import { Aviso, Boton, Dialogo, GrupoOpciones, Selector, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LineaSinConexion, ListaPaginada } from "../lib/componentes";
+import { ErrorCuentas, LineaSinConexion, ListaPaginada } from "../lib/componentes";
 import {
   useAbrirConteo,
   useBodegasInventario,
   useConteos,
-  useCuentasAdmin,
+  useCuentasFiltro,
   useYo,
   useZonasBodega,
   type EstadoConteo,
@@ -174,7 +174,7 @@ function ContenidoAbrir({ alCerrar, alAbierto, alVerAbiertos }: PropsDialogo) {
   const enLinea = useEnLinea();
   const [clave] = useState(() => crypto.randomUUID());
   const bodegas = useBodegasInventario();
-  const cuentas = useCuentasAdmin(undefined, undefined);
+  const cuentas = useCuentasFiltro("inventario");
   const zonas = useZonasBodega();
   const abrir = useAbrirConteo();
   const [bodegaElegida, setBodega] = useState<string | null>(null);
@@ -250,6 +250,7 @@ function ContenidoAbrir({ alCerrar, alAbierto, alVerAbiertos }: PropsDialogo) {
           opciones={(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre }))}
         />
       ) : null}
+      {alcance === "CUENTA" && cuentas.isError ? <ErrorCuentas alReintentar={() => void cuentas.refetch()} /> : null}
       {alcance === "ZONA" ? (
         <Selector
           etiqueta="Zona"

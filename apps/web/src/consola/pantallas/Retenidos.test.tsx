@@ -40,11 +40,14 @@ function retenido(extra: Record<string, unknown> = {}) {
 }
 
 let permisos: string[] = [];
+let cuentasBodega: unknown = { data: CUENTAS };
 
 function responder(lista: unknown = { data: { total: 1, renglones: [retenido()] } }) {
   GET.mockImplementation(async (ruta: string) => {
     if (ruta === "/api/v1/yo") return { data: { usuario: "ana", permisos } };
-    if (ruta === "/api/v1/cuentas") return { data: CUENTAS };
+    // El rol bodega no tiene cuentas.ver (ME-03): la pantalla usa la lista de bodega.
+    if (ruta === "/api/v1/cuentas") return { data: undefined, error: { title: "PERMISO_DENEGADO" }, response: { status: 403 } };
+    if (ruta === "/api/v1/bodega/cuentas") return cuentasBodega;
     if (ruta === "/api/v1/bodega/motivos-bloqueo") return { data: MOTIVOS };
     if (ruta === "/api/v1/bodega/retenidos") return typeof lista === "function" ? lista() : lista;
     if (ruta === "/api/v1/bodega/envios/{envio_id}/zona") return { data: { zona_actual: null, zona_propuesta: null, requiere_zona: false } };
@@ -72,6 +75,7 @@ function abrir(ruta = "/consola/retenidos") {
 }
 
 beforeEach(() => {
+  cuentasBodega = { data: CUENTAS };
   GET.mockReset();
   POST.mockReset();
   permisos = [];
@@ -132,6 +136,26 @@ describe("Retenidos", () => {
     await userEvent.click(await screen.findByRole("option", { name: "No ubicado en conteo" }));
     await waitFor(() => expect(screen.getByTestId("ubicacion").textContent).toContain("motivo=NO_UBICADO"));
     await waitFor(() => expect(consultasRetenidos().at(-1)).toMatchObject({ cuenta_id: "c2", motivo: "NO_UBICADO", posicion: 0 }));
+  });
+
+  it("el filtro de cuenta lista las cuentas sin cuentas.ver (ME-03)", async () => {
+    responder();
+    abrir();
+    await screen.findByRole("table", { name: "Bultos retenidos" });
+    await userEvent.click(screen.getByRole("combobox", { name: "Cuenta" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Tienda Uno" }));
+    await waitFor(() => expect(screen.getByTestId("ubicacion").textContent).toContain("cuenta_id=c1"));
+    await waitFor(() => expect(consultasRetenidos().at(-1)).toMatchObject({ cuenta_id: "c1" }));
+  });
+
+  it("si no cargan las cuentas lo dice en vez de dejar el selector vacío (ME-03)", async () => {
+    cuentasBodega = { data: undefined, error: { title: "ERROR" }, response: { status: 500 } };
+    responder();
+    abrir();
+    expect(await screen.findByText("No pudimos cargar las cuentas.")).toBeInTheDocument();
+    cuentasBodega = { data: CUENTAS };
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(screen.queryByText("No pudimos cargar las cuentas.")).not.toBeInTheDocument());
   });
 
   it("sin envios.desbloquear no hay acción", async () => {
