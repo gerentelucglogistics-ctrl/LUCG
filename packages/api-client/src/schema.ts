@@ -1197,6 +1197,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/relaciones/{relacion_id}/sobrantes/{novedad_id}/envio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Envio De Sobrante
+         * @description Sobrante con envío (D-02): el envío se crea en la relación y se recibe; en el acta sigue siendo
+         *     sobrante. La cuenta es la de la relación; reenviar la misma `Idempotency-Key` devuelve el mismo envío.
+         */
+        post: operations["envio_de_sobrante_api_v1_relaciones__relacion_id__sobrantes__novedad_id__envio_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/relaciones/{relacion_id}/fotos": {
         parameters: {
             query?: never;
@@ -1463,6 +1484,49 @@ export interface paths {
          *     `reintentar_notificaciones` repara un encolado perdido).
          */
         post: operations["reenvio_api_v1_actas__acta_id__reenvio_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capturas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Capturar
+         * @description «Nuevo envío»: el envío entra en la relación de captura de la cuenta y, con `caja_aqui`, se recibe.
+         *
+         *     Reenviar la misma `Idempotency-Key` devuelve el mismo envío (sin otro); la respuesta lleva las etiquetas
+         *     de los bultos y nunca datos del destinatario.
+         */
+        post: operations["capturar_api_v1_capturas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/etiquetas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Imprimir
+         * @description PDF con una etiqueta por bulto seleccionado (D-08); 409 para cuentas con conector o sin bultos.
+         */
+        post: operations["imprimir_api_v1_etiquetas_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1870,6 +1934,10 @@ export interface components {
             /** Guia Lucg */
             guia_lucg: string;
             estado_operativo: components["schemas"]["EstadoOperativo"];
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Posicion */
+            posicion?: number | null;
             /** Relacion Id */
             relacion_id?: string | null;
             /** Fecha Anunciada */
@@ -1890,6 +1958,72 @@ export interface components {
             /** Guia Lucg */
             guia_lucg: string;
             estado_operativo: components["schemas"]["EstadoOperativo"];
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Posicion */
+            posicion?: number | null;
+        };
+        /**
+         * CapturaIn
+         * @description «Nuevo envío» (D-03): la cuenta y si la caja está en bodega (se recibe en el mismo acto).
+         */
+        CapturaIn: {
+            /** Referencia */
+            referencia?: string | null;
+            /** Bultos */
+            bultos: number;
+            /** Destinatario */
+            destinatario: string;
+            /** Telefono */
+            telefono: string;
+            /** Direccion */
+            direccion: string;
+            /** Municipio */
+            municipio: string;
+            /** Valor Declarado */
+            valor_declarado?: string | null;
+            /** Recaudo */
+            recaudo?: string | null;
+            /** Observaciones */
+            observaciones?: string | null;
+            /** Remitente Nombre */
+            remitente_nombre?: string | null;
+            /** Remitente Telefono */
+            remitente_telefono?: string | null;
+            /** Hora Dispositivo */
+            hora_dispositivo?: string | null;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Caja Aqui */
+            caja_aqui: boolean;
+        };
+        /**
+         * CapturaOut
+         * @description Envío capturado (sin datos del destinatario): `id` es el envío; `recibido` si ningún bulto sigue en
+         *     GUIA_CREADA.
+         */
+        CapturaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /**
+             * Relacion Id
+             * Format: uuid
+             */
+            relacion_id: string;
+            /** Estado Operativo */
+            estado_operativo: string;
+            /** Recibido */
+            recibido: boolean;
+            /** Bultos */
+            bultos: components["schemas"]["EtiquetaBultoOut"][];
         };
         /** CargoOut */
         CargoOut: {
@@ -2350,12 +2484,14 @@ export interface components {
             /** Nombre Archivo */
             nombre_archivo: string | null;
             /** Sha256 */
-            sha256: string;
+            sha256: string | null;
+            /** Formato */
+            formato: ("XLSX" | "CSV") | null;
             /**
-             * Formato
+             * Origen
              * @enum {string}
              */
-            formato: "XLSX" | "CSV";
+            origen: "ARCHIVO" | "CAPTURA";
             /**
              * Fecha Anunciada
              * Format: date
@@ -2470,6 +2606,36 @@ export interface components {
             das: string[];
             /** Entregas */
             entregas: number;
+        };
+        /**
+         * EnvioDeSobranteIn
+         * @description Envío creado desde un sobrante (D-02): `bultos` son las cajas presentes, que se reciben todas.
+         */
+        EnvioDeSobranteIn: {
+            /** Referencia */
+            referencia?: string | null;
+            /** Bultos */
+            bultos: number;
+            /** Destinatario */
+            destinatario: string;
+            /** Telefono */
+            telefono: string;
+            /** Direccion */
+            direccion: string;
+            /** Municipio */
+            municipio: string;
+            /** Valor Declarado */
+            valor_declarado?: string | null;
+            /** Recaudo */
+            recaudo?: string | null;
+            /** Observaciones */
+            observaciones?: string | null;
+            /** Remitente Nombre */
+            remitente_nombre?: string | null;
+            /** Remitente Telefono */
+            remitente_telefono?: string | null;
+            /** Hora Dispositivo */
+            hora_dispositivo?: string | null;
         };
         /**
          * EnvioOut
@@ -2588,6 +2754,41 @@ export interface components {
             lecturas: components["schemas"]["LecturaRecienteOut"][];
             /** Sobrantes */
             sobrantes: components["schemas"]["SobranteOut"][];
+        };
+        /**
+         * EtiquetaBultoOut
+         * @description Un bulto del envío capturado con el código de su etiqueta LUCG (`<guía>-NN`).
+         */
+        EtiquetaBultoOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Posicion */
+            posicion: number;
+            /** Total */
+            total: number;
+            /** Codigo Etiqueta */
+            codigo_etiqueta: string;
+        };
+        /**
+         * EtiquetasIn
+         * @description Qué etiquetar: un envío o una relación; `bulto_ids` restringe la selección y `a_pedido` permite
+         *     bultos con código propio de una cuenta sin conector (D-08).
+         */
+        EtiquetasIn: {
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Relacion Id */
+            relacion_id?: string | null;
+            /** Bulto Ids */
+            bulto_ids?: string[] | null;
+            /**
+             * A Pedido
+             * @default false
+             */
+            a_pedido: boolean;
         };
         /**
          * EventoOut
@@ -3593,12 +3794,14 @@ export interface components {
             /** Nombre Archivo */
             nombre_archivo: string | null;
             /** Sha256 */
-            sha256: string;
+            sha256: string | null;
+            /** Formato */
+            formato: ("XLSX" | "CSV") | null;
             /**
-             * Formato
+             * Origen
              * @enum {string}
              */
-            formato: "XLSX" | "CSV";
+            origen: "ARCHIVO" | "CAPTURA";
             /**
              * Fecha Anunciada
              * Format: date
@@ -3663,6 +3866,8 @@ export interface components {
              * @default false
              */
             foto: boolean;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
             /** Foto Id */
             foto_id?: string | null;
         };
@@ -3877,7 +4082,7 @@ export interface components {
              * Nivel
              * @enum {string}
              */
-            nivel: "guia_lucg" | "bulto" | "referencia";
+            nivel: "etiqueta" | "guia_lucg" | "bulto" | "referencia";
             /** Candidatos */
             candidatos: components["schemas"]["CandidatoOut"][];
             /**
@@ -4017,6 +4222,10 @@ export interface components {
             registrado_en: string;
             /** Acta Id */
             acta_id: string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
             avance: components["schemas"]["Avance"];
             /**
              * Ya Registrado
@@ -4064,6 +4273,10 @@ export interface components {
             registrado_en: string;
             /** Acta Id */
             acta_id: string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
         };
         /**
          * SugerenciaOut
@@ -6749,6 +6962,45 @@ export interface operations {
             };
         };
     };
+    envio_de_sobrante_api_v1_relaciones__relacion_id__sobrantes__novedad_id__envio_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                relacion_id: string;
+                novedad_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvioDeSobranteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapturaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     subir_foto_recepcion: {
         parameters: {
             query?: never;
@@ -7200,6 +7452,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReenvioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capturar_api_v1_capturas_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapturaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapturaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    imprimir_api_v1_etiquetas_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EtiquetasIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
                 };
             };
             /** @description Validation Error */

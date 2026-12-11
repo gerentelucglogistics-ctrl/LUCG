@@ -1,6 +1,6 @@
 import { errorDe } from "./errores";
 
-type RespuestaBlob = { data?: Blob; error?: unknown; response: Response };
+export type RespuestaBlob = { data?: Blob; error?: unknown; response: Response };
 
 // Solo letras, números, punto, guion y guion bajo: el nombre lo da la API, pero el archivo se nombra en el navegador.
 const NOMBRE_SEGURO = /^[\w.-]+$/;
