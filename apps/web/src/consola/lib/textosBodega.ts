@@ -1,0 +1,57 @@
+import type { EstadoConteo, ResultadoClasificacion, ResultadoLecturaConteo } from "./consultas";
+import { ErrorApi } from "./errores";
+import { textoFallo } from "./textos";
+
+// Textos de clasificación, bloqueos e inventario (2.5): solo presentación de los códigos estables de la API (reglas 5
+// y 8). La API decide resultados, zonas y alcance; un código nuevo cae al `detail` de la API o al texto por defecto.
+
+const TEXTO_ERROR: Record<string, string> = {
+  ZONA_INVALIDA: "La zona no es una zona activa del catálogo.",
+  ZONA_DISTINTA: "El envío ya tiene otra zona: clasifica el bulto en la zona del envío o corrige la zona.",
+  ZONA_REQUERIDA: "El envío aún no tiene zona: elige una zona para liberarlo.",
+  DIFERENCIA_SIN_CONFIRMAR: "El bulto llegó con diferencia en la recepción: confirma la diferencia para clasificarlo.",
+  MOTIVO_INVALIDO: "El motivo no es un motivo de bloqueo activo.",
+  NADA_QUE_RETENER: "El envío no tiene bultos que se puedan retener o liberar en su estado actual.",
+  NO_UBICADO_INVALIDO: "«No ubicado en conteo» solo aplica a un bulto que un conteo cerrado no encontró.",
+  ZONA_NO_CORREGIBLE: "La zona de este envío no se puede corregir en su estado actual o ya es esa zona.",
+  BULTO_NO_ENCONTRADO: "No encontramos ese bulto.",
+  CONTEO_CERRADO: "El conteo ya no está abierto: no admite lecturas ni anulación.",
+  CONTEO_YA_ABIERTO: "Ya hay un conteo abierto de esta bodega con los mismos filtros.",
+  CONTEO_NO_ENCONTRADO: "No encontramos ese conteo.",
+  CONTEO_NO_CERRADO: "El conteo aún no está cerrado: todavía no tiene reporte.",
+  INTEGRIDAD_CONTEO: "El reporte del conteo no coincide con su huella. Avisa a soporte.",
+  BODEGA_INVALIDA: "La bodega no existe o no está activa.",
+  FILTRO_INVALIDO: "La cuenta o la zona del filtro no es válida.",
+};
+
+/** Texto de un rechazo de bodega o inventario por su código estable (`title`); sin código conocido, el `detail` o `porDefecto`. */
+export function textoErrorBodega(e: unknown, porDefecto: string): string {
+  if (e instanceof ErrorApi) {
+    const texto = TEXTO_ERROR[e.message];
+    if (texto) return texto;
+  }
+  return textoFallo(e, porDefecto);
+}
+
+export const TEXTO_RESULTADO_CLASIFICACION: Record<ResultadoClasificacion, string> = {
+  IDENTIFICADO: "Bulto identificado",
+  AMBIGUO: "El código corresponde a varios bultos: elige el bulto.",
+  LEER_CODIGO_BULTO: "El envío tiene varios bultos: lee el código del bulto.",
+  YA_CLASIFICADO: "El bulto ya está clasificado.",
+  NO_ENCONTRADO: "No encontramos ningún bulto con ese código.",
+  NO_CLASIFICABLE: "El bulto no se puede clasificar en su estado actual.",
+};
+
+export const TEXTO_RESULTADO_CONTEO: Record<ResultadoLecturaConteo, string> = {
+  LEIDO: "Bulto contado",
+  YA_LEIDO: "El bulto ya estaba contado en este conteo.",
+  NO_IDENTIFICADO: "Código no identificado: queda en el reporte.",
+  AMBIGUO: "El código corresponde a varios bultos: lee el código del bulto.",
+  LEER_CODIGO_BULTO: "El envío tiene varios bultos: lee el código del bulto.",
+};
+
+export const TEXTO_ESTADO_CONTEO: Record<EstadoConteo, string> = {
+  ABIERTO: "Abierto",
+  CERRADO: "Cerrado",
+  ANULADO: "Anulado",
+};
