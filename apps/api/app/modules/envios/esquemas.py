@@ -137,12 +137,14 @@ class DatosEnvioNuevo(BaseModel):
     direccion: str | None = None
     servicio: str | None = None
     destinatario: dict[str, Any] = Field(default_factory=dict)
+    # D-04 de 2.4: quien envía (la cuenta OCASIONAL lo exige en la captura); vacío si no aplica.
+    remitente: dict[str, Any] = Field(default_factory=dict)
     monto_recaudo: Decimal | None = None
     valor_declarado: Decimal | None = None
 
-    @field_validator("destinatario")
+    @field_validator("destinatario", "remitente")
     @classmethod
-    def _destinatario_json(cls, v: dict[str, Any]) -> dict[str, Any]:
+    def _json_valido(cls, v: dict[str, Any]) -> dict[str, Any]:
         serializar_json(v)
         return v
 
