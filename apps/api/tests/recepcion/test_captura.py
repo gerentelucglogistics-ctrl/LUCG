@@ -544,6 +544,40 @@ def test_sobrante_en_acta_es_409(
     assert motivo(e) == (409, "SOBRANTE_EN_ACTA")
 
 
+@pytest.mark.parametrize(
+    ("con_acta", "esperado"),
+    [(False, (409, "LECTURA_NO_ANULABLE")), (True, (409, "LECTURA_EN_ACTA"))],
+)
+def test_sobrante_con_envio_no_se_deshace_su_lectura(
+    sesion_lucg: Session,
+    relacion_a: RelacionOut,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+    con_acta: bool,
+    esperado: tuple[int, str],
+) -> None:
+    """HI-01: el sobrante con envío se recibe entero (D-02); su renglón SOBRANTE lo representa en el acta."""
+    novedad = registrar(sesion_lucg, usuario_bodega, relacion_a.id, "AJENO-1")
+    out = capturar_sobrante(
+        sesion_lucg, usuario_bodega, relacion_a.id, novedad.id, sobrante_de(cuenta_directo)
+    )
+    if con_acta:
+        actas.cerrar(sesion_lucg, principal=principal(usuario_bodega), relacion_id=relacion_a.id, ahora=AHORA)
+    eventos_antes = contar(sesion_lucg, "eventos", cuenta_directo)
+    with pytest.raises(ErrorDominio) as e:
+        lecturas.anular_lectura(
+            sesion_lucg,
+            principal=principal(usuario_coordinador, "coordinador"),
+            relacion_id=relacion_a.id,
+            bulto_id=out.bultos[0].bulto_id,
+            motivo="Lectura errónea",
+        )
+    assert motivo(e) == esperado
+    assert contar(sesion_lucg, "eventos", cuenta_directo) == eventos_antes
+    assert {b["estado"] for b in bultos(sesion_lucg, out.id)} == {"RECIBIDO_BODEGA"}
+
+
 def test_sobrante_de_otra_relacion_o_inexistente_es_404(
     sesion_lucg: Session,
     relacion_a: RelacionOut,
