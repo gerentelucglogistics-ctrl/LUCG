@@ -122,6 +122,9 @@ def test_siniestro_solo_coordinador() -> None:
 
 _BODEGA = frozenset(
     {
+        # Fase 2.4 (D-02, ADR-027): bodega tiene `envios.crear` para crear el envío de un sobrante.
+        _T.ENVIO_CREADO,
+        _T.RELACION_IMPORTADA,
         _T.RECEPCION_ESCANEO,
         _T.RECEPCION_CERRADA,
         _T.DIFERENCIA_RECEPCION,

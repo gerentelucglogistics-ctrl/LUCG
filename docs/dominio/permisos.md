@@ -33,7 +33,7 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | usuarios.desactivar | ✓ | ✓ |  |  |  |  |  |
 | cuenta_usuarios.gestionar |  |  |  |  | ✓ |  |  |
 | aceptaciones.registrar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| envios.crear | ✓ | ✓ |  |  | ✓ | ✓ |  |
+| envios.crear | ✓ | ✓ | ✓ |  | ✓ | ✓ |  |
 | envios.anular | ✓ | ✓ |  |  | ✓ | ✓ |  |
 | envios.recibir | ✓ | ✓ | ✓ |  |  |  |  |
 | envios.clasificar | ✓ | ✓ | ✓ |  |  |  |  |
@@ -58,6 +58,8 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | relaciones.cerrar | ✓ | ✓ |  |  |  |  |  |
 | actas.ver | ✓ | ✓ | ✓ |  |  |  |  |
 | actas.gestionar | ✓ | ✓ |  |  |  |  |  |
+| envios.capturar | ✓ | ✓ |  |  |  |  |  |
+| etiquetas.imprimir | ✓ | ✓ | ✓ |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -71,6 +73,20 @@ D-07, D-11 y D-12 de la fase 2.3. Ningún rol externo recibe estos permisos (WR-
 - `actas.gestionar`: registrar la objeción de la cuenta a un acta, resolverla y reenviar la notificación.
 - `envios.recibir` (existente) cubre lecturas, fotos, sobrantes y cierre de la recepción con emisión del acta.
 
+## Permisos de captura y etiquetas (fase 2.4)
+
+D-01, D-02, D-07 y D-08 de la fase 2.4 (ADR-027). Ningún rol externo recibe `envios.capturar` ni
+`etiquetas.imprimir`; la captura por la cuenta es de 5.2.
+
+- `envios.crear` (existente) suma a bodega para que el operador de bodega cree el envío de un sobrante. Ninguna
+  ruta exige `envios.crear`: solo es el permiso del evento `ENVIO_CREADO`.
+- `envios.capturar`: la puerta «Nuevo envío» de la consola (superadministrador, coordinador).
+- `etiquetas.imprimir`: generar el PDF de la etiqueta LUCG y reimprimirla (superadministrador, coordinador, bodega).
+- El sobrante con envío exige `envios.recibir` en la ruta y `envios.crear` en el evento `ENVIO_CREADO`.
+- «Nuevo envío» exige `envios.capturar` en la ruta y `envios.crear` en el evento `ENVIO_CREADO`, más
+  `envios.recibir` en cada `RECEPCION_ESCANEO` si la caja está aquí.
+- La tabla evento → permiso no cambia (D-05): la captura usa eventos existentes.
+
 ## Permisos por evento
 
 Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EVENTO`, fase 2.2); la prueba
@@ -80,7 +96,8 @@ Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EV
   Los eventos de actor CONECTOR y SISTEMA no pasan por roles.
 - D-07: bodega recibe, clasifica, bloquea y escanea los retornos; coordinador hace lo de bodega y además desbloquea,
   asigna, decide novedades, devuelve, entrega a transportador tercero, declara siniestros, corrige y maneja recaudos;
-  repartidor recibe la custodia, inicia ruta, registra intentos, reprograma y cobra recaudos.
+  repartidor recibe la custodia, inicia ruta, registra intentos, reprograma y cobra recaudos. Desde la fase 2.4
+  (D-02, ADR-027) bodega también crea envíos (`envios.crear`) para el envío de un sobrante.
 - D-08: los roles externos (administrador, operador) solo crean y anulan guías de su cuenta; consulta no registra
   eventos. Un externo de una cuenta INACTIVA no registra nada, y todo `org_tipo` distinto de `lucg` cuenta como
   externo. Hoy D-08 solo corre con contexto interno: con el contexto de la propia cuenta la RLS no deja escribir

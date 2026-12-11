@@ -203,6 +203,13 @@ IMILE; IMILE sigue recibiéndose con su archivo de llegada (IMILE_LLEGADA). No h
   relación candidata. Si el envío trae código por bulto, leer su referencia o su guía LUCG no recibe ningún bulto
   (resultado LEER_CODIGO_BULTO) y la consola pide el rótulo de la caja, también cuando el envío tiene un solo bulto (D-05 de 2.3.1); sin códigos propios sigue D-05 de 2.3. Son
   resultados de la lectura, no estados: no registran eventos ni agregan filas a la matriz.
+- Etiqueta LUCG (fase 2.4, ADR-027). Antes de ese orden, la lectura prueba la etiqueta LUCG (`guía-posición`, por
+  ejemplo `LUCG000000123-02`): identifica un bulto único y nunca da AMBIGUO. Si el texto tiene el patrón pero no calza
+  con un bulto, sigue el orden de ADR-026. Nunca se etiqueta ni se resuelve por etiqueta un bulto de una cuenta con
+  conector.
+- Captura rápida (fase 2.4, ADR-027). El formulario «Nuevo envío» y el envío de un sobrante usan los eventos existentes:
+  ENVIO_CREADO (fila `(nuevo) · ENVIO_CREADO`, GUIA_CREADA con custodia REMITENTE) y, si la caja está aquí, un
+  RECEPCION_ESCANEO por bulto en la misma transacción. No hay tipo de evento, estado ni filas nuevas en la matriz.
 - Bultos no escaneados al cerrar (D-10): siguen GUIA_CREADA con custodia ALIADO, porque LUCG nunca los tuvo. El acta
   los lista como faltantes; no se registra FALTANTE, que imputa a un custodio de LUCG. En un envío de varios bultos con
   unos recibidos y otros no, A3 deja el envío CON_DIFERENCIA_RECEPCION, tanto durante la recepción como después del

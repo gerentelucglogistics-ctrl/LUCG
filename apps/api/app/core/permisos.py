@@ -38,7 +38,8 @@ PERMISOS: dict[str, frozenset[str]] = {
     "aceptaciones.registrar": frozenset({_S, _C, _B, _R, _A, _O, _Q}),
     # Permisos por tipo de evento (fase 2.2, D-06..D-09); el mapa evento → permiso vive en
     # `modules/envios/permisos_evento.py`. `envios.corregir` (arriba) cubre CORRECCION.
-    "envios.crear": frozenset({_S, _C, _A, _O}),
+    # bodega crea el envío de un sobrante (fase 2.4, D-02, ADR-027).
+    "envios.crear": frozenset({_S, _C, _B, _A, _O}),
     "envios.anular": frozenset({_S, _C, _A, _O}),
     "envios.recibir": frozenset({_S, _C, _B}),
     "envios.clasificar": frozenset({_S, _C, _B}),
@@ -65,6 +66,10 @@ PERMISOS: dict[str, frozenset[str]] = {
     "relaciones.cerrar": frozenset({_S, _C}),
     "actas.ver": frozenset({_S, _C, _B}),
     "actas.gestionar": frozenset({_S, _C}),
+    # Fase 2.4, captura rápida y etiqueta LUCG (D-01, D-07, D-08, ADR-027). `envios.capturar` es la puerta
+    # «Nuevo envío» de la consola; la captura por la cuenta es de 5.2.
+    "envios.capturar": frozenset({_S, _C}),
+    "etiquetas.imprimir": frozenset({_S, _C, _B}),
 }
 
 
