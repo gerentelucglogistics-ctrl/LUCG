@@ -11,6 +11,8 @@
 
 - Cierre (D-11): `POST /{relacion_id}/cierres` emite el acta (`envios.recibir`) y `POST /{relacion_id}/cierre`
   da por cerrada la relación (`relaciones.cerrar`).
+- Captura rápida (2.4, D-01): `POST /capturas` («Nuevo envío», `envios.capturar`) y
+  `POST` del envío de un sobrante de la relación (sobrante con envío, `envios.recibir`).
 - Actas (`router_actas`, D-11..D-13): `GET /actas`, `GET /actas/{id}`, `GET /actas/{id}/pdf` con `actas.ver`;
   `POST /actas/{id}/objecion`, `/resolucion` y `/reenvio` con `actas.gestionar`.
 
@@ -39,15 +41,18 @@ from app.modules.conectores.imile.errores import ArchivoDemasiadoGrande, Archivo
 
 # Mismo tope que IMILE (10 MB + margen multipart): 413 antes de parsear el multipart (T-2.3-32).
 from app.modules.conectores.imile.router import RutaConTope
-from app.modules.recepcion import actas, lecturas, notificaciones, relaciones
+from app.modules.recepcion import actas, captura, lecturas, notificaciones, relaciones
 from app.modules.recepcion.esquemas import (
     ActaDetalleOut,
     ActaOut,
     AnulacionIn,
     AnulacionOut,
+    CapturaIn,
+    CapturaOut,
     CierreRelacionIn,
     CuentaRelacionOut,
     DetalleRelacionOut,
+    EnvioDeSobranteIn,
     EstadoActa,
     EstadoRecepcionOut,
     EstadoRelacion,
@@ -221,6 +226,28 @@ def sobrante(
     )
 
 
+@router.post("/{relacion_id}/sobrantes/{novedad_id}/envio", response_model=CapturaOut, status_code=201)
+def envio_de_sobrante(
+    relacion_id: uuid.UUID,
+    novedad_id: uuid.UUID,
+    datos: EnvioDeSobranteIn,
+    p: RecibidorDep,
+    s: SesionDep,
+    clave: ClaveIdempotencia,
+) -> CapturaOut:
+    """Sobrante con envío (D-02): el envío se crea en la relación y se recibe; en el acta sigue siendo
+    sobrante. La cuenta es la de la relación; reenviar la misma `Idempotency-Key` devuelve el mismo envío."""
+    return captura.capturar_sobrante(
+        s,
+        principal=p,
+        relacion_id=relacion_id,
+        novedad_id=novedad_id,
+        datos=datos,
+        ahora=hora_actual(),
+        clave=clave,
+    )
+
+
 @router.post(
     "/{relacion_id}/fotos",
     response_model=FotoOut,
@@ -337,6 +364,23 @@ def detalle(
 ) -> DetalleRelacionOut:
     """Relación, avance y filas con `fila >= desde_fila` (a lo sumo `limite`); 404 si no es visible."""
     return relaciones.detalle(s, relacion_id, resultado=resultado, desde_fila=desde_fila, limite=limite)
+
+
+# --- captura rápida: «Nuevo envío» (D-01, D-03 de 2.4; ADR-027) ------------------------------------
+
+_puede_capturar = requiere_permiso("envios.capturar")
+router_capturas = APIRouter(prefix="/capturas", tags=["recepcion"], dependencies=[Depends(_puede_capturar)])
+CapturadorDep = Annotated[Principal, Depends(_puede_capturar)]
+
+
+@router_capturas.post("", response_model=CapturaOut, status_code=201)
+def capturar(datos: CapturaIn, p: CapturadorDep, s: SesionDep, clave: ClaveIdempotencia) -> CapturaOut:
+    """«Nuevo envío»: el envío entra en la relación de captura de la cuenta y, con `caja_aqui`, se recibe.
+
+    Reenviar la misma `Idempotency-Key` devuelve el mismo envío (sin otro); la respuesta lleva las etiquetas
+    de los bultos y nunca datos del destinatario.
+    """
+    return captura.capturar(s, principal=p, datos=datos, ahora=hora_actual(), clave=clave)
 
 
 # --- actas de recepción (D-11, D-12, D-13) ----------------------------------------------------------
