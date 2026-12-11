@@ -32,7 +32,7 @@ const TEXTO_MOTIVO: Record<string, string> = {
   CODIGOS_NO_COINCIDEN: "La cantidad de códigos de bulto no coincide con los bultos",
   CODIGOS_REPETIDOS: "Hay códigos de bulto repetidos",
   CODIGO_BULTO_INVALIDO: "Un código de bulto es muy largo",
-  CODIGO_EN_OTRA_FILA: "Un código de bulto se repite en otra fila del archivo o coincide con su referencia",
+  CODIGO_EN_OTRA_FILA: "Un código de bulto o la referencia se repite en otra fila del archivo",
   CODIGO_DE_OTRO_ENVIO: "La referencia ya pertenece a otro envío de la cuenta",
   DESTINATARIO_OBLIGATORIO: "Falta el destinatario",
   DESTINATARIO_INVALIDO: "El destinatario es muy largo",

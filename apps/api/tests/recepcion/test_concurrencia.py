@@ -115,3 +115,60 @@ def test_dos_lecturas_concurrentes_de_un_codigo_homonimo_reciben_cada_una_el_de_
             {"c": cuenta},
         ).all()
     assert {(f[0], f[1], f[2]) for f in bultos} == {(r.relacion_id, r.bulto_id, 1) for r in resultados}
+
+
+def test_dos_lecturas_concurrentes_del_unico_homonimo_de_otra_relacion_reciben_una_vez(
+    storage_falso: StorageFalso, engine_admin: Engine
+) -> None:
+    """IN-06: R0 no tiene el código y R1 tiene el único por recibir; dos lecturas a la vez desde R0.
+
+    Las dos eligen sin candado el mismo bulto de R1; el candado de las relaciones y la relectura del bulto
+    con el envío bloqueado hacen que solo una lo reciba (RECIBIDO_OTRA_RELACION) y la otra dé YA_RECIBIDO.
+    """
+    with Session(engine_admin) as s:
+        cuenta = crear_cuenta(s, f"Cuenta homonimo unico {uuid.uuid4().hex[:8]}", tipo="DIRECTO")
+        crear_contrato(s, cuenta, REGLAS_RELACION)
+        coordinador = crear_usuario(s, ["coordinador"])
+        operadores = [crear_usuario(s, ["bodega"]), crear_usuario(s, ["bodega"])]
+        s.commit()
+    codigo = f"CAJA-{uuid.uuid4().hex[:10].upper()}"
+    with SessionLocal() as s:
+        r0 = importar_relacion(s, coordinador, cuenta, fila_csv(f"{codigo}-0", 1))
+    with SessionLocal() as s:
+        r1 = importar_relacion(s, coordinador, cuenta, fila_csv(f"{codigo}-1", 1, codigo))
+    assert (r0.estado, r1.estado) == ("ABIERTA", "ABIERTA")
+
+    salida = threading.Barrier(2)
+
+    def leer(operador: uuid.UUID) -> LecturaOut:
+        with SessionLocal() as s, s.begin():
+            s.execute(text("set local lock_timeout = '10s'"))
+            salida.wait(timeout=10)
+            return lecturas.recibir(
+                s,
+                principal=principal(operador),
+                relacion_id=r0.id,
+                codigo=codigo,
+                danado=None,
+                hora_dispositivo=datetime.now(UTC),
+                clave=str(uuid.uuid4()),
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as hilos:
+        resultados = list(hilos.map(leer, operadores))
+
+    assert sorted(r.resultado for r in resultados) == ["RECIBIDO_OTRA_RELACION", "YA_RECIBIDO"]
+    assert all(r.relacion_id == r1.id for r in resultados)
+    with engine_admin.connect() as con:
+        eventos = con.execute(
+            text(
+                "select count(*), count(distinct bulto_id) from app.eventos"
+                " where cuenta_id = :c and tipo = 'RECEPCION_ESCANEO'"
+            ),
+            {"c": cuenta},
+        ).one()
+        estado_r1 = con.execute(
+            text("select estado from app.relaciones where id = :r"), {"r": r1.id}
+        ).scalar_one()
+    assert tuple(eventos) == (1, 1)
+    assert estado_r1 == "EN_RECEPCION"

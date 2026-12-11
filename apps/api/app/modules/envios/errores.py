@@ -135,7 +135,7 @@ class ReferenciaInvalida(ErrorDominio):
 
 
 class CodigoDeOtroEnvio(ErrorDominio):
-    """Al crear un envío, una referencia o un código de bulto ya pertenece a otro envío de la cuenta. 409.
+    """Al crear un envío, su referencia externa ya pertenece a otro envío de la cuenta. 409.
 
     La solicitud está bien formada; choca con datos existentes (unicidad por cuenta), por eso 409 y no 422.
     """
@@ -143,7 +143,7 @@ class CodigoDeOtroEnvio(ErrorDominio):
     def __init__(self) -> None:
         super().__init__(
             "CODIGO_DE_OTRO_ENVIO",
-            "Una referencia o un código de bulto del envío nuevo ya pertenece a otro envío de la cuenta",
+            "La referencia del envío nuevo ya pertenece a otro envío de la cuenta",
             status=409,
         )
 

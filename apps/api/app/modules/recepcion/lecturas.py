@@ -45,7 +45,7 @@ from app.core.db import fijar_contexto
 from app.core.idempotency import ejecutar_idempotente
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
-from app.modules.envios.resolver import LONGITUD_MAXIMA
+from app.modules.envios.resolver import LONGITUD_MAXIMA, MAX_CANDIDATOS
 from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion import relaciones
 from app.modules.recepcion.errores import (
@@ -231,8 +231,6 @@ _CANDIDATOS = text(
     " join app.envios e on e.id = rb.envio_id"
     " order by r.fecha_anunciada, e.guia_lucg, rb.posicion"
 )
-#: Tope de candidatos de un AMBIGUO (el mismo del resolvedor de la consola).
-MAX_CANDIDATOS = 50
 
 
 @dataclass(frozen=True)
@@ -262,7 +260,10 @@ def _candidatos(s: Session, cuenta_id: uuid.UUID, codigo: str) -> list[RowMappin
 
 
 def _ambiguo(filas: list[RowMapping]) -> Terminal:
-    """AMBIGUO con un candidato por fila (ya vienen en orden de fecha anunciada y guía), sin escribir."""
+    """AMBIGUO con un candidato por fila (ya vienen en orden de fecha anunciada y guía), sin escribir.
+
+    Como mucho `MAX_CANDIDATOS`, el mismo tope del resolvedor de la consola.
+    """
     candidatos = [
         CandidatoLecturaOut(
             envio_id=f["envio_id"],
@@ -322,7 +323,9 @@ def _identificar(
     if bultos:
         if len(bultos) == 1:
             return _identificacion(bultos[0], bulto=True)
-        if en_sesion:  # la plantilla lo impide (CODIGO_EN_OTRA_FILA); con datos anteriores, no se elige
+        if en_sesion:
+            # Defensa: no debería ocurrir. Antes de 0018 los códigos eran únicos por cuenta y la plantilla
+            # rechaza un código repetido en otra fila (CODIGO_EN_OTRA_FILA); si aparece, no se elige.
             return _ambiguo(bultos)
         por_recibir = [f for f in bultos if f["estado_bulto"] in POR_RECIBIR]
         if len(por_recibir) == 1:
@@ -339,10 +342,19 @@ def _identificar(
     return _identificacion(envios[0], bulto=False)
 
 
-def codigo_esperado(s: Session, cuenta_id: uuid.UUID, codigo: str) -> bool:
+def codigo_esperado(
+    s: Session, cuenta_id: uuid.UUID, codigo: str, relacion_id: uuid.UUID | None = None
+) -> bool:
     """True si `codigo` es de un bulto que una relación de la cuenta espera: no admite sobrante (D-08, ME-05).
 
-    Usa los mismos candidatos que la lectura (así lectura y sobrante nunca discrepan), evaluados aquí:
+    Usa los mismos candidatos y la misma prioridad que la lectura (así lectura y sobrante nunca discrepan).
+    Con `relacion_id` (la sesión de recepción), como en `_identificar`:
+    - si la relación de la sesión tiene lo leído, decide ella: un código de bulto que anunció es esperado
+      aunque ya esté recibido o la relación esté CERRADA (WR-02); una referencia o guía LUCG, solo si a su
+      envío le queda algún bulto por recibir en la sesión (la N+1 lectura es una caja de más);
+    - si no lo tiene, solo cuentan los homónimos por recibir de las otras relaciones: uno ya recibido en
+      otra relación no hace esperada la caja de esta, que con rótulos genéricos es una caja de más (WR-01).
+    Fuera de la sesión (sin `relacion_id`), por cuenta:
     - por código (nivel bulto): una relación IMPORTANDO, ABIERTA o EN_RECEPCION lo tiene, aunque ya esté
       recibido, o sigue por recibir en una CERRADA (llega tarde: acta complementaria);
     - por referencia o guía LUCG: algún bulto del envío sigue por recibir en una de esas relaciones. La N+1
@@ -352,6 +364,12 @@ def codigo_esperado(s: Session, cuenta_id: uuid.UUID, codigo: str) -> bool:
     if not limpio or len(limpio) > LONGITUD_MAXIMA:
         return False
     filas = _candidatos(s, cuenta_id, limpio)
+    if relacion_id is not None:
+        propias = [f for f in filas if f["relacion_id"] == relacion_id]
+        if propias:
+            if any(f["nivel"] == "bulto" for f in propias):
+                return True
+            return any(f["estado_bulto"] in POR_RECIBIR for f in propias)
     por_codigo = [f for f in filas if f["nivel"] == "bulto"]
 
     def esperado(f: RowMapping, *, aunque_recibido: bool) -> bool:
@@ -361,7 +379,7 @@ def codigo_esperado(s: Session, cuenta_id: uuid.UUID, codigo: str) -> bool:
         return f["estado_relacion"] == "CERRADA" and por_recibir
 
     if por_codigo:
-        return any(esperado(f, aunque_recibido=True) for f in por_codigo)
+        return any(esperado(f, aunque_recibido=relacion_id is None) for f in por_codigo)
     return any(esperado(f, aunque_recibido=False) for f in filas)
 
 
@@ -429,7 +447,9 @@ def _recibir(
 
     def salida(resultado: ResultadoLectura, **datos: Any) -> LecturaOut:
         # La API decide si se ofrece el sobrante (regla 5, ME-05), no la consola.
-        admite = resultado in ("NO_ENCONTRADO", "YA_RECIBIDO") and not codigo_esperado(s, cuenta_id, codigo)
+        admite = resultado in ("NO_ENCONTRADO", "YA_RECIBIDO") and not codigo_esperado(
+            s, cuenta_id, codigo, relacion_id
+        )
         return LecturaOut(resultado=resultado, avance=avance(s, relacion_id), admite_sobrante=admite, **datos)
 
     if len(codigo) > LONGITUD_MAXIMA:  # ningún código ni referencia guardado es tan largo
@@ -554,7 +574,7 @@ def registrar_sobrante(
 
     def ejecutar() -> dict[str, Any]:
         rel = _relacion(s, relacion_id)
-        if codigo_esperado(s, uuid.UUID(str(rel["cuenta_id"])), codigo):
+        if codigo_esperado(s, uuid.UUID(str(rel["cuenta_id"])), codigo, relacion_id):
             raise CodigoEsperado()  # D-08, ME-05: un bulto anunciado se recibe, no es sobrante
         if foto_id is not None:
             exigir_foto(uuid.UUID(str(rel["cuenta_id"])), foto_id)

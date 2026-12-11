@@ -96,7 +96,7 @@ function textoResultado({ codigo, r }: Resultado): string {
     case "NO_ENCONTRADO":
       return `El código ${codigo} no está en ninguna relación abierta de la cuenta.`;
     case "AMBIGUO":
-      return `El código ${codigo} está por recibir en varias relaciones de la cuenta: abre la relación que corresponde.`;
+      return `El código ${codigo} coincide con varios envíos de la cuenta: lee el rótulo de la caja o abre la relación que corresponde.`;
     case "LEER_CODIGO_BULTO":
       return `Este envío tiene un código propio en cada bulto: lee el rótulo de la caja, no la referencia (${codigo}).`;
   }
@@ -288,6 +288,7 @@ export default function Recepcion() {
                 {ultimo?.tipo === "lectura" ? (
                   <PanelResultado
                     resultado={ultimo.resultado}
+                    relacionId={id}
                     conCuenta={conCuenta}
                     alSobrante={() => setDialogo({ tipo: "sobrante", codigo: ultimo.resultado.codigo })}
                     alDano={(codigo) => setDialogo({ tipo: "dano", codigo })}
@@ -433,11 +434,13 @@ function Camara({ avance, alLeer }: { avance: Avance; alLeer: (codigo: string) =
 
 function PanelResultado({
   resultado,
+  relacionId,
   conCuenta,
   alSobrante,
   alDano,
 }: {
   resultado: Resultado;
+  relacionId: string;
   conCuenta: string;
   alSobrante: () => void;
   alDano: (codigoBulto: string) => void;
@@ -474,13 +477,17 @@ function PanelResultado({
         <ul className="mt-1 list-disc pl-5 text-sm">
           {r.candidatos.map((c) => {
             const guia = `Guía LUCG ${c.guia_lucg}`;
+            // Solo se enlaza otra relación: los candidatos de la sesión (varios envíos con el mismo valor) se listan.
+            const otra = c.relacion_id && c.relacion_id !== relacionId ? c.relacion_id : null;
             return (
               // Un mismo envío puede venir de varias relaciones: la clave lleva las dos.
               <li key={`${c.envio_id}-${c.relacion_id ?? ""}`}>
-                {c.relacion_id ? (
-                  <Link to={`/consola/relaciones/${c.relacion_id}${conCuenta}`} className={ENLACE}>
+                {otra ? (
+                  <Link to={`/consola/relaciones/${otra}${conCuenta}`} className={ENLACE}>
                     {c.fecha_anunciada ? `${guia}, relación del ${fechaCorta(c.fecha_anunciada)}` : guia}
                   </Link>
+                ) : c.relacion_id ? (
+                  `${guia}, en esta relación`
                 ) : (
                   guia
                 )}
