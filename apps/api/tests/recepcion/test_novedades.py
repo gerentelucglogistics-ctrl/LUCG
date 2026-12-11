@@ -28,6 +28,7 @@ from app.modules.recepcion.errores import (
 )
 from app.modules.recepcion.esquemas import DanoIn, LecturaOut, RelacionOut, SobranteCreadoOut
 from tests.conftest import StorageFalso
+from tests.fabricas import crear_contrato, crear_cuenta
 from tests.recepcion.conftest import (
     JPEG,
     REGLAS_RELACION,
@@ -406,24 +407,42 @@ def test_anular_misma_clave_una_sola_correccion(
 
 def test_anular_todas_las_lecturas_y_recibir_otro_dia_fija_un_nuevo_plazo(
     sesion_lucg: Session,
-    relacion: RelacionOut,
+    storage_falso: StorageFalso,
     usuario_bodega: uuid.UUID,
     usuario_coordinador: uuid.UUID,
 ) -> None:
-    """Nueva primera llegada (ADR-024 punto 11, transiciones.md): comportamiento documentado y fijado aquí."""
+    """Nueva primera llegada (ADR-024 punto 11, transiciones.md): comportamiento documentado y fijado aquí.
+
+    El plazo sale de la `hora_servidor` de cada primera llegada (D-06 de 2.3.1), nunca de la hora del
+    dispositivo. Dentro de la transacción de prueba `clock_timestamp()` solo avanza microsegundos, así que la
+    cuenta tiene un contrato con `plazo_corte: "horas"` (Pitfall 3 de 2.3.1): con corte a fin de día las dos
+    llegadas darían el mismo plazo y la prueba no distinguiría «se recalculó» de «no se movió».
+    """
+    reglas = {**REGLAS_RELACION, "plazo_corte": "horas"}
+    cuenta = crear_cuenta(sesion_lucg, f"Cuenta horas {uuid.uuid4().hex[:8]}", tipo="DIRECTO")
+    crear_contrato(sesion_lucg, cuenta, reglas)
+    relacion = importar_relacion(sesion_lucg, usuario_coordinador, cuenta, fila_csv("N1"))
     dia_1 = datetime.now(UTC).replace(hour=15, minute=0, second=0, microsecond=0) - timedelta(days=5)
     dia_3 = dia_1 + timedelta(days=2)
     plazo = "select fecha_limite from app.envios where id = :e"
+    recepciones = (
+        "select hora_servidor from app.eventos where envio_id = :e and tipo = 'RECEPCION_ESCANEO'"
+        " order by hora_servidor, id"
+    )
 
     r = _leer(sesion_lucg, usuario_bodega, relacion.id, "N1", hora=dia_1)
-    assert sesion_lucg.execute(text(plazo), {"e": r.envio_id}).scalar_one() == calcular_fecha_limite(
-        dia_1, REGLAS_RELACION
-    )
+    (primera,) = sesion_lucg.execute(text(recepciones), {"e": r.envio_id}).scalars()
+    primer_plazo = calcular_fecha_limite(primera, reglas)
+    assert sesion_lucg.execute(text(plazo), {"e": r.envio_id}).scalar_one() == primer_plazo
     _anular(sesion_lucg, usuario_coordinador, relacion.id, r.bulto_id)
     _leer(sesion_lucg, usuario_bodega, relacion.id, "N1", hora=dia_3)
 
-    esperado = calcular_fecha_limite(dia_3, REGLAS_RELACION)
-    assert esperado != calcular_fecha_limite(dia_1, REGLAS_RELACION)
+    anterior, segunda = sesion_lucg.execute(text(recepciones), {"e": r.envio_id}).scalars()
+    assert anterior == primera  # la lectura anulada sigue en app.eventos (regla 2)
+    esperado = calcular_fecha_limite(segunda, reglas)
+    assert esperado is not None and primer_plazo is not None
+    assert esperado > primer_plazo
+    assert esperado != calcular_fecha_limite(dia_3, reglas)
     assert sesion_lucg.execute(text(plazo), {"e": r.envio_id}).scalar_one() == esperado
 
 

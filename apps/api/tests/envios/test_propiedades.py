@@ -391,8 +391,21 @@ def _fecha_limite(s: Session, envio_id: uuid.UUID) -> datetime | None:
     return valor
 
 
+def _primera_recepcion(s: Session, envio_id: uuid.UUID) -> datetime:
+    """`hora_servidor` de la primera RECEPCION_ESCANEO guardada del envío (orden de la derivación)."""
+    hora: datetime = s.execute(
+        text(
+            "select hora_servidor from app.eventos where envio_id = :id and tipo = 'RECEPCION_ESCANEO'"
+            " order by hora_servidor, id limit 1"
+        ),
+        {"id": envio_id},
+    ).scalar_one()
+    return hora
+
+
 def test_fecha_limite_de_la_primera_recepcion_en_postgres(sesion_lucg: Session, actores: Actores) -> None:
-    """Con el servicio: relación de tres bultos recibidos en tres días; el plazo es el del primero."""
+    """Con el servicio: tres bultos leídos con la hora del dispositivo en tres días; el plazo es el de la
+    hora del servidor de la primera recepción (D-06 de 2.3.1) y las siguientes no lo mueven."""
     cuenta = crear_cuenta(sesion_lucg)
     reglas = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
     crear_contrato(sesion_lucg, cuenta, reglas)
@@ -403,7 +416,7 @@ def test_fecha_limite_de_la_primera_recepcion_en_postgres(sesion_lucg: Session, 
         envio_nuevo=datos_envio(cuenta, guia, bultos=[guia, f"{guia}-2", f"{guia}-3"]),
     )
     assert _fecha_limite(sesion_lucg, r.envio_id) is None
-    esperada = calcular_fecha_limite(_BASE_RECEPCION, reglas)
+    esperada: datetime | None = None
     receptor = actor_para(actores, T.RECEPCION_ESCANEO)
     for dia, b in enumerate(bultos_detalle(sesion_lucg, r.envio_id)):
         ev = nuevo_evento(
@@ -415,6 +428,9 @@ def test_fecha_limite_de_la_primera_recepcion_en_postgres(sesion_lucg: Session, 
             ubicacion_id=UBICACION,
             hora_dispositivo=_BASE_RECEPCION + timedelta(days=dia),
         )
-        registrar_evento(sesion_lucg, ev)
+        registrado = registrar_evento(sesion_lucg, ev)
+        if esperada is None:
+            esperada = calcular_fecha_limite(_primera_recepcion(sesion_lucg, r.envio_id), reglas)
+            assert esperada == calcular_fecha_limite(registrado.hora_servidor, reglas)
         assert _fecha_limite(sesion_lucg, r.envio_id) == esperada
     assert proyeccion_guardada(sesion_lucg, r.envio_id).estado is EstadoOperativo.RECIBIDO_BODEGA
