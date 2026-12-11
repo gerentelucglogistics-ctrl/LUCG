@@ -249,6 +249,13 @@ function ContenidoDesbloquear({ envioId, bultoId, alCerrar, alDesbloqueado }: Pr
           {hecho.liberados === 1 ? "Se liberó 1 bulto." : `Se liberaron ${hecho.liberados} bultos.`}
           {hecho.zona ? ` Zona del envío: ${hecho.zona.nombre}.` : null}
         </Aviso>
+        {hecho.omitidos_no_ubicado ? (
+          <Aviso tipo="alerta">
+            {hecho.omitidos_no_ubicado === 1
+              ? "1 bulto sigue retenido como no ubicado en conteo: se libera desde Retenidos cuando aparezca."
+              : `${hecho.omitidos_no_ubicado} bultos siguen retenidos como no ubicados en conteo: se liberan uno a uno desde Retenidos cuando aparezcan.`}
+          </Aviso>
+        ) : null}
       </Dialogo>
     );
   }

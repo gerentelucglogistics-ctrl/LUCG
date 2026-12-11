@@ -198,11 +198,14 @@ class DesbloqueoIn(BaseModel):
 
 
 class DesbloqueoOut(BaseModel):
-    """Resultado de desbloquear: un DESBLOQUEADO por bulto liberado y la zona del envío después."""
+    """Resultado de desbloquear: un DESBLOQUEADO por bulto liberado y la zona del envío después.
+    `omitidos_no_ubicado`: bultos que siguen retenidos porque su bloqueo es NO_UBICADO y se pidió liberar el
+    envío entero (ME-01); se liberan uno a uno."""
 
     envio_id: uuid.UUID
     eventos: list[uuid.UUID]
     liberados: int
+    omitidos_no_ubicado: int = 0
     zona: ZonaOut | None
 
 

@@ -411,6 +411,37 @@ def test_desbloquear_un_bulto_deja_otro_retenido_con_zona(
     comparar_con_derivacion(s, e.envio_id)
 
 
+def test_desbloquear_envio_no_libera_el_bulto_no_ubicado(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_directo: uuid.UUID,
+    bodega: Principal,
+    coordinador: Principal,
+) -> None:
+    """ME-01: liberar el envío deja retenido el bulto NO_UBICADO (no está en la bodega, D-10) y lo cuenta en
+    `omitidos_no_ubicado`; ese bulto se libera solo uno a uno."""
+    s = sesion_lucg
+    e = crear_envio_bultos(s, cuenta_directo, estado=E.DISPONIBLE_ASIGNACION, actores=actores)
+    conteo = _conteo_cerrado(s, actores, [_no_encontrado(e, 0)])
+    no_ubicado = _retencion(bulto_id=e.bultos[0], motivo="NO_UBICADO", conteo_id=conteo)
+    retener(s, bodega, datos=no_ubicado, clave=_clave())
+    retener(s, bodega, datos=_retencion(envio_id=e.envio_id), clave=_clave())
+    assert _estados(s, e.envio_id) == ["BLOQUEADO_BODEGA"] * 3
+
+    r = desbloquear(s, coordinador, datos=_desbloqueo(e.envio_id), clave=_clave())
+    assert (r.liberados, r.omitidos_no_ubicado) == (2, 1)
+    assert _estados(s, e.envio_id) == ["BLOQUEADO_BODEGA", "DISPONIBLE_ASIGNACION", "DISPONIBLE_ASIGNACION"]
+    with pytest.raises(errores.NadaQueRetener) as exc:
+        desbloquear(s, coordinador, datos=_desbloqueo(e.envio_id), clave=_clave())
+    assert "uno a uno" in exc.value.detalle
+
+    uno = desbloquear(s, coordinador, datos=_desbloqueo(e.envio_id, bulto_id=e.bultos[0]), clave=_clave())
+    assert (uno.liberados, uno.omitidos_no_ubicado) == (1, 0)
+    assert _estados(s, e.envio_id) == ["DISPONIBLE_ASIGNACION"] * 3
+    _coordinador(s)
+    comparar_con_derivacion(s, e.envio_id)
+
+
 def test_desbloquear_sin_retenidos_409(
     sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID, coordinador: Principal
 ) -> None:

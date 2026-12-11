@@ -5,7 +5,8 @@
   solo ese bulto, y solo con motivo NO_UBICADO y un conteo CERRADO que lo tiene en el grupo NO_ENCONTRADO
   (D-10).
 - `desbloquear`: un DESBLOQUEADO por bulto BLOQUEADO_BODEGA del envío, o solo el pedido (D-17). Sin zona en el
-  envío exige `zona_id` (ZONA_REQUERIDA, lo valida `registrar_evento`).
+  envío exige `zona_id` (ZONA_REQUERIDA, lo valida `registrar_evento`). Por envío no libera los bultos cuyo
+  bloqueo vigente es NO_UBICADO (no están en la bodega, D-10; ME-01): esos se liberan uno a uno.
 - `corregir_zona`: una CORRECCION `{motivo, zona_id}` sin `estado_destino` (D-06), solo en envíos no
   terminales con algún bulto DISPONIBLE_ASIGNACION, BLOQUEADO_BODEGA o ASIGNADO (P4 de ADR-028).
 
@@ -82,6 +83,15 @@ _ENVIO = text(
 _BULTOS = text("select id, estado::text as estado from app.bultos where envio_id = :e order by codigo, id")
 _CON_BULTO_CORREGIBLE = text(
     "select exists (select 1 from app.bultos where envio_id = :e and estado::text = any(:estados))"
+)
+# Bultos del envío cuyo bloqueo vigente (el último BLOQUEADO del bulto, como en retenidos.py) es NO_UBICADO.
+_NO_UBICADOS = text(
+    "select b.id from app.bultos b join lateral ("
+    "   select x.payload from app.eventos x"
+    "    where x.envio_id = b.envio_id and x.tipo = 'BLOQUEADO' and (x.bulto_id = b.id or x.bulto_id is null)"
+    "    order by x.hora_servidor desc, x.id desc limit 1"
+    " ) ev on true"
+    " where b.envio_id = :e and b.estado = 'BLOQUEADO_BODEGA' and ev.payload->>'motivo' = :motivo"
 )
 # D-10: el bulto está en el grupo NO_ENCONTRADO del contenido congelado de un conteo CERRADO (ADR-028 §5).
 _NO_ENCONTRADO_EN_CONTEO = text(
@@ -229,7 +239,18 @@ def _desbloquear(s: Session, actor: uuid.UUID, datos: DesbloqueoIn, clave: str) 
         for b in _bultos(s, datos.envio_id)
         if b.estado == _BLOQUEADO and (datos.bulto_id is None or b.id == datos.bulto_id)
     ]
+    omitidos: set[uuid.UUID] = set()
+    if datos.bulto_id is None:
+        # ME-01: liberar el envío no pone en DISPONIBLE_ASIGNACION una caja que nadie encontró (D-10).
+        filas = s.execute(_NO_UBICADOS, {"e": datos.envio_id, "motivo": MOTIVO_NO_UBICADO}).scalars()
+        omitidos = {uuid.UUID(str(b)) for b in filas}
+        retenidos = [b for b in retenidos if b not in omitidos]
     if not retenidos:
+        if omitidos:
+            raise NadaQueRetener(
+                "Los bultos retenidos del envío son no ubicados en conteo:"
+                " libérelos uno a uno desde Retenidos"
+            )
         raise NadaQueRetener("El envío no tiene bultos retenidos")
     payload: dict[str, Any] = {"observacion": datos.observacion}
     if datos.zona_id is not None:
@@ -251,6 +272,7 @@ def _desbloquear(s: Session, actor: uuid.UUID, datos: DesbloqueoIn, clave: str) 
         envio_id=datos.envio_id,
         eventos=eventos,
         liberados=len(eventos),
+        omitidos_no_ubicado=len(omitidos),
         zona=zona_del_envio(s, datos.envio_id),
     )
 

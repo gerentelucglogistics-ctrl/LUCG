@@ -232,6 +232,20 @@ describe("DialogoDesbloquear", () => {
     expect(opciones.body).toMatchObject({ envio_id: "e1", bulto_id: null, zona_id: null, observacion: "Cuenta autorizó entrega" });
   });
 
+  it("dice cuántos bultos no ubicados siguieron retenidos al liberar el envío (ME-01)", async () => {
+    responder();
+    POST.mockResolvedValue(ok({ envio_id: "e1", eventos: ["a"], liberados: 1, omitidos_no_ubicado: 2, zona: ZONA_A }));
+    abrir();
+    await userEvent.type(screen.getByLabelText("Observación"), "Cuenta autorizó entrega");
+    await waitFor(() => expect(boton("Liberar")).toBeEnabled());
+    await userEvent.click(boton("Liberar"));
+    expect(
+      await screen.findByText(
+        "2 bultos siguen retenidos como no ubicados en conteo: se liberan uno a uno desde Retenidos cuando aparezcan.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("con requiere_zona muestra el selector con la zona propuesta preseleccionada y la manda", async () => {
     responder({ requiereZona: true });
     POST.mockResolvedValue(ok({ envio_id: "e1", eventos: ["a"], liberados: 1, zona: ZONA_B }));

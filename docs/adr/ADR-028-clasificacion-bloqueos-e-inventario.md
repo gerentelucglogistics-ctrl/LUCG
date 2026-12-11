@@ -53,6 +53,8 @@
      lo guardado y, aunque la fila de idempotencia haya expirado, los eventos salen como duplicados, no como
      transición inválida.
    - El desbloqueo registra un `DESBLOQUEADO` por bulto BLOQUEADO_BODEGA del envío, o solo el del bulto pedido.
+     El desbloqueo del envío entero **no libera** los bultos cuyo bloqueo vigente es `NO_UBICADO`: no están en la
+     bodega. La respuesta los cuenta en `omitidos_no_ubicado` y se liberan uno a uno (revisión de 2.5, ME-01).
    - `NO_UBICADO` bloquea **solo un bulto**: exige `bulto_id` y `conteo_id` de un conteo CERRADO cuyo contenido tiene
      ese bulto en el grupo `NO_ENCONTRADO` (D-10); si no, 409. El motivo `NO_UBICADO` no se ofrece en el bloqueo
      general.
