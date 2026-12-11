@@ -1,0 +1,57 @@
+# Verificación — Fase 2.3.1 Identificación de bultos en la recepción
+
+**Fecha:** 2026-12-11 (UTC) · **Rama:** `fase/02.3.1-identificacion-bultos` · **Requisitos:** R31 (endurecimiento: ME-01, ME-03, ME-06)
+
+Nada contra prod ni `main` desde el agente: sin `supabase db push`, sin `gh pr merge` a mano, sin PR a `main`. El MCP de
+Supabase (solo lectura) y `scripts/railway-dev.sh` apuntan solo a dev. En este archivo solo hay ids técnicos, conteos,
+códigos HTTP, estados y enlaces: ningún correo, token, clave ni nombre de persona.
+
+## Suite local (antes del ciclo 1)
+
+Base local reiniciada desde cero (`just db-reset`: migraciones hasta `20261213000000_0018_codigos_bulto_por_envio.sql`
+y seed), sin leer ningún `.env`. La suite se corrió sobre los planes 01–06 y se repitió tras las correcciones de la
+revisión (`02.3.1-REVIEW.md`, `02.3.1-REVIEW-FIX.md`); los conteos son los de la segunda corrida.
+
+| Comando | Resultado |
+|---|---|
+| `just db-reset` | exit 0; aplica `20261213000000_0018_codigos_bulto_por_envio.sql` sobre base limpia junto con el seed |
+| `just test` (API) | **4056 passed**, 0 failed (321 s); cobertura global 99 % (8751 sentencias, 96 sin cubrir; umbral 70 %) |
+| cobertura `app/modules/envios` | 1849 / 8: 99 % (umbral 90 %) |
+| cobertura `app/modules/conectores/imile` | 1456 / 4: 99 % (umbral 90 %) |
+| cobertura `app/modules/liquidacion` | 1501 / 13: 99 % (umbral 90 %) |
+| cobertura `app/modules/recepcion` | 1759 / 42: 98 % (umbral 90 %); `lecturas.py` 280 / 6: 98 % |
+| cobertura `app/core/auth.py` + `app/core/permisos.py` | 80 / 1: 99 % (umbral 90 %) |
+| `pnpm test` (dentro de `just test`) | web 303 (31 archivos), ui 84, driver 64; `just test` exit 0 |
+| `just lint` (`ruff check`, `ruff format --check`, `mypy app`, `pnpm lint`, `pnpm typecheck`) | exit 0; mypy sin errores (120 archivos) |
+| `python3 -I scripts/tests/dominio_check.py` | OK (21 estados, 51 transiciones, 32 eventos) |
+| `python3 -I scripts/glosario.py --check` | OK |
+| `playwright test e2e/recepcion.spec.ts --project=local` | **2 passed** (setup + recepción, con el paso de ME-01: leer la referencia del envío 2 pide el rótulo y deja «recibidos» en 1); repetido tras las correcciones: 2 passed |
+
+## Ciclo 1 en dev
+
+`just cierre-fase` desde el checkout principal.
+
+| Evidencia | Valor |
+|---|---|
+| PR | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/76 |
+| Fusionado por | lucglogisticsbot (`scripts/fusionar-dev.sh` vía `just cierre-fase`), 2026-12-11T01:58:57Z |
+| SHA de fusión | `ad46b4b88eed4a246205b8ad70628e066889cd51` (release de Sentry) |
+| Run de CI | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48690989286 (cambios, guardia, api, web, e2e-preview, visual-sitio en success; Vercel lucg, lucg-web y lucg-driver en success) |
+| Run de deploy-dev (migración 0018, API, worker, web) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48694499588 (cambios, migraciones / migrar, desplegar-api, apps, sembrar-e2e, sentry, e2e / verificar en success) |
+| Run de e2e-dev (incluye `recepcion.spec.ts`, no saltado) | mismo run: **143 passed, 3 skipped** (las tres omisiones conocidas desde 2.1); `[dev] e2e/recepcion.spec.ts:74 › relación, recepción por lector y cámara, dañado, sobrante, faltante, acta, correo y aceptación` pasó en 15.3 s |
+
+## Esquema en dev [BLOCKING]
+
+MCP de Supabase, solo dev, solo lectura.
+
+| Comprobación | Resultado |
+|---|---|
+| `list_migrations` incluye `20261213000000` | sí (`0018_codigos_bulto_por_envio`, aplicada por migrate.yml) |
+| Unicidad de `app.bultos` (`pg_constraint`, `contype = 'u'`) | solo `bultos_envio_id_codigo_key`; `bultos_cuenta_id_codigo_key` ya no existe |
+| Índice de búsqueda (`pg_indexes`) | `bultos_cuenta_codigo` existe |
+
+## Sentry de dev
+
+| Comprobación | Resultado |
+|---|---|
+| Sin errores nuevos de recepción tras el despliegue (en particular ningún `MultipleResultsFound`) | release registrado por el job `sentry` (success). Como en 2.2 y 2.3, la organización de Sentry no es consultable desde la sesión; sustituto: logs de Railway dev tras el despliegue, `api` (500 líneas) y `worker` (101 líneas): **0 trazas, 0 excepciones, 0 `MultipleResultsFound`, 0 respuestas 5xx** |
