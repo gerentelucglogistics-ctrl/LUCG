@@ -94,3 +94,10 @@ export const TEXTO_ESTADO_CONTEO: Record<EstadoConteo, string> = {
   CERRADO: "Cerrado",
   ANULADO: "Anulado",
 };
+
+/** Alcance de un conteo: «Toda la bodega», «Cuenta: …» o «Zona: …», con los nombres que da la API. */
+export function textoAlcance(c: { cuenta?: string | null; zona?: string | null }): string {
+  if (c.cuenta) return `Cuenta: ${c.cuenta}`;
+  if (c.zona) return `Zona: ${c.zona}`;
+  return "Toda la bodega";
+}
