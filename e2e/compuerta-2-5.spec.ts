@@ -16,8 +16,9 @@ import { escribir, hoyBogota } from "./recepcion-datos";
 //   COMPUERTA_PASO=preparar    relación A por la consola (E1 de 2 bultos con código propio, E2 de 1 bulto con el rótulo
 //                              genérico ROTULO-<sufijo> y E3 de 1 bulto que no llega) y relación B (E4, 1 bulto con el
 //                              mismo rótulo: la plantilla rechaza un código repetido dentro de una relación). Recibe E1 por
-//                              sus códigos y E2 y E4 por su guía LUCG (envío de un bulto → ese bulto, D-03; nunca por el
-//                              rótulo), cierra A con el faltante E3 (acta) y busca por API un envío IMILE de dev en
+//                              sus códigos y E2 y E4 por el rótulo (la relación de la sesión va primero: A → E2, B → E4;
+//                              la guía de un envío con código propio da LEER_CODIGO_BULTO, D-05), cierra A con el
+//                              faltante E3 (acta) y busca por API un envío IMILE de dev en
 //                              RECIBIDO_BODEGA con un solo bulto (A2 de RESEARCH: si no hay, se detiene).
 //   COMPUERTA_PASO=clasificar  clasifica el bulto 1 de E1; el rótulo da AMBIGUO con E2 y E4; imprime la etiqueta LUCG de E2,
 //                              la lee con zxing (`apps/api/scripts/leer_etiquetas.py`) y la escanea → IDENTIFICADO como el
@@ -361,9 +362,10 @@ test.describe("preparar: relaciones A y B, recepción con faltante, acta y enví
       await envioDe(page, s.e4.referencia),
     ];
 
-    // E1 por sus códigos propios; E2 y E4 por su guía LUCG (nunca por el rótulo: el AMBIGUO es solo de Clasificar).
-    await recibir(page, relacionA, [...s.e1.codigos, e2.guia_lucg]);
-    await recibir(page, relacionB, [e4.guia_lucg]);
+    // Cada caja por su rótulo (la guía de un envío con código propio da LEER_CODIGO_BULTO, D-05/ME-01). El rótulo
+    // compartido no es AMBIGUO en la recepción: la relación de la sesión va primero (A → E2, B → E4).
+    await recibir(page, relacionA, [...s.e1.codigos, ...s.e2.codigos]);
+    await recibir(page, relacionB, [...s.e4.codigos]);
 
     // Cierre de A sin E3: acta con faltante (recepción con diferencias).
     await page.goto(`/consola/recepcion/${relacionA}`);
@@ -532,8 +534,9 @@ test.describe("contar: conteo por la cuenta con un no encontrado y un fuera de i
     await expect(page.getByRole("heading", { name: /Conteo de inventario N\.º \d+/ })).toBeVisible();
 
     // Todo lo de la corrida menos el bulto 1 de E1, sin el rótulo compartido: bulto 2 de E1 (código propio), E2 (su
-    // etiqueta LUCG), E4 (su guía LUCG) y el faltante E3 del acta (fuera de inventario).
-    const lecturas = [e.e1.bultos[1]!.codigo, e.etiqueta_e2, e.e4.guia_lucg, e.e3.bultos[0]!.codigo];
+    // etiqueta LUCG), E4 (el código de su etiqueta LUCG: la guía de un envío con código propio da LEER_CODIGO_BULTO,
+    // HI-01) y el faltante E3 del acta (fuera de inventario).
+    const lecturas = [e.e1.bultos[1]!.codigo, e.etiqueta_e2, `${e.e4.guia_lucg}-01`, e.e3.bultos[0]!.codigo];
     const ruta = new RegExp(`/api/v1/inventario/conteos/${conteoId}/lecturas$`);
     for (const [i, codigo] of lecturas.entries()) {
       const r = (await (await leerConLector(page, codigo, ruta)).json()) as { resultado: string };
