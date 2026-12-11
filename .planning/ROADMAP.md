@@ -31,7 +31,7 @@ Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calcula
 - [x] 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación (cerrada en dev el 2026-12-10; evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`)
 - [x] 2.3.1 Identificación de bultos en la recepción: códigos repetidos, lectura por referencia y fecha límite con la hora del servidor (INSERTADA; antes de la primera recepción real en prod)
 - [x] 2.4 Captura rápida, etiqueta LUCG e impresión (cerrada en dev el 2026-12-11; evidencia en `.planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md`)
-- [ ] 2.5 Clasificación, inventario físico vs lógico, bloqueos
+- [x] 2.5 Clasificación, inventario físico vs lógico, bloqueos (cerrada en dev el 2026-12-11; evidencia en `.planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md`)
 
 Compuerta: una recepción real con diferencias documentada en acta. **Cumplida en 2.3** (simulacro físico en dev del 2026-12-10: acta PRINCIPAL con recibidos, dañado con foto, faltante y sobrantes, huella y PDF, correo `delivered` y aceptación tácita; evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`, sección «Compuerta H2»).
 
@@ -636,7 +636,7 @@ Plans:
   4. Un conteo por escaneo (total, por cuenta o por zona) no registra eventos; al cerrarlo (coordinador) se congela con huella y PDF el reporte de presentes, no encontrados, fuera de inventario, no identificados, movidos y fuera del filtro; un no encontrado se retiene como NO_UBICADO (D-07..D-13).
   5. Cobertura ≥ 90 % en `envios`, `bodega` e `inventario`; e2e local y dev en verde; compuerta D-19 en dev; la recepción real con diferencias en prod (compuerta de H2) queda en el runbook sin bloquear la fase.
 
-**Plans**: 17 plans en 12 olas
+**Plans**: 17/17 plans complete en 12 olas (cerrada en dev el 2026-12-11; evidencia, cobertura D-01..D-19, revisión y verificación en `.planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md`; ciclo 2 y promoción en el plan 17)
 
 Plans:
 
@@ -656,7 +656,7 @@ Plans:
 - [x] 02.5-14-PLAN.md — menú «Bodega», e2e local/dev y proyecto de la compuerta (W9)
 - [x] 02.5-15-PLAN.md — herramienta de la compuerta D-19 y runbook §10 (W10)
 - [x] 02.5-16-PLAN.md — suite desde cero, ciclo 1 con 0020 [BLOCKING schema dev], comparar y compuerta D-19 en dev (W11)
-- [ ] 02.5-17-PLAN.md — verificación D-01..D-19, R32 Complete, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
+- [x] 02.5-17-PLAN.md — verificación D-01..D-19, R32 Complete, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
 
 ### Phase 3.1: Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
 

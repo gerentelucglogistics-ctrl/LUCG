@@ -142,3 +142,85 @@ relación B `3c4a8e26-bf49-41ba-a3e1-818c154b7672`.
 
 Recepción real con diferencias en prod (compuerta del hito H2): `docs/runbooks/primera-recepcion.md` §10, paso humano
 que no bloquea la fase (D-19).
+
+## Revisión de código
+
+`02.5-REVIEW.md`: **18 hallazgos** (0 críticos, 1 alto, 3 medios, 7 bajos, 7 informativos). Corregidos antes del ciclo 1
+(`02.5-REVIEW-FIX.md`, sin migración nueva, cada uno con una prueba que falla antes del arreglo), así que la evidencia
+de dev de arriba ya es del código revisado:
+
+| Hallazgo | Commit | Arreglo |
+|---|---|---|
+| HI-01 | `834e4da` | En un conteo, la guía o la referencia de un envío de varios bultos da `LEER_CODIGO_BULTO` sin renglón (`identificar_bulto(elegir_por_guia=False)`); sin código propio se cuenta con la etiqueta LUCG; en «Clasificar» sigue P1 de ADR-028 con el aviso `elegido_por_guia` (`test_guia_sin_codigo_propio_no_elige_bulto_pide_la_etiqueta`) |
+| ME-01 | `65b8c90` | «Desbloquear» del envío no libera los bultos NO_UBICADO (`omitidos_no_ubicado`; solo ellos → 409 `NADA_QUE_RETENER`) (`test_desbloquear_envio_no_libera_el_bulto_no_ubicado`) |
+| ME-02 | `2c81156` | «Retener como no ubicado» desde un reporte viejo responde 409 si el bulto ya se liberó, se movió o se leyó después; el detalle trae `no_encontrados_actuales` |
+| ME-03 | `8526602` | Bodega filtra Retenidos y abre conteos por cuenta sin `cuentas.ver` (`GET /bodega/cuentas`, `GET /inventario/cuentas`) |
+| LO-05 | `1dfbbff` | La corrección de zona exige y conserva `hora_dispositivo` (regla 7), fuera de la idempotencia |
+| LO-07 | `384a268` | Un bulto DEVUELTO_BODEGA con custodia BODEGA entra al lógico del conteo |
+
+HI-01 y ME-01 cambian lógica y quedan marcados «requiere verificación humana» en `02.5-REVIEW-FIX.md`: se cubren con el
+punto 1 de `02.5-HUMAN-UAT.md` (primera operación real). Diferidos: LO-01..LO-04, LO-06 e IN-01..IN-07 (lista en
+`02.5-REVIEW-FIX.md` § Diferidos; IN-03 requiere migración).
+
+## Verificación de la fase
+
+`02.5-VERIFICATION.md` (gsd-verifier): **status `human_needed`**, 5/5 criterios de éxito del ROADMAP y 86 verdades de
+los planes 01–16 revisadas, sin brechas. Los puntos humanos quedan en `02.5-HUMAN-UAT.md`:
+
+1. Primera recepción real con diferencias en prod, seguida de clasificar, retener/liberar y un conteo (runbook
+   `docs/runbooks/primera-recepcion.md` §10; compuerta del hito H2; no bloquea la fase, D-19).
+2. Lectura en «Clasificar» y «Conteo» con lector HID real y con la cámara del teléfono (rótulo IMILE, código propio,
+   etiqueta LUCG impresa).
+
+## Cobertura de decisiones
+
+Pruebas de API corridas desde `apps/api` sobre la base local; los números entre paréntesis son las pruebas
+seleccionadas en la re-corrida del plan 17 (2026-12-11, todas exit 0; detalle en `02.5-VALIDATION.md`).
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 | 04, 05, 06, 07, 12 | `tests/bodega/test_clasificacion.py` (28: `test_propuesta_unica_zona_del_municipio`, `test_propuesta_sin_zona_con_dos_zonas_activas`, `test_propuesta_es_la_zona_del_envio`, `test_clasificar_con_zona_propuesta`); `tests/test_proyeccion_protegida.py` + `tests/test_migracion_0020.py` (48); `tests/envios/test_derivacion.py` + `test_correccion.py` (403); `test_cli_custodia.py` + `test_exhaustivo_db_usuario.py` (58) | dev: E1 clasificado con la zona propuesta; `custodia-dev comparar` 1889/1889 iguales con la zona; trigger `t_envios_proyeccion` con `zona_id` |
+| D-02 | 03, 07 | `test_clasificacion.py -k imile` (3: `test_leer_imile_codigo_unico_identifica_sin_etiqueta`, `test_leer_imile_ambiguo_no_admite_etiqueta`, `test_clasificar_imile_y_luego_entrega`) | compuerta: envío IMILE de dev clasificado por su guía, sin oferta de etiqueta LUCG |
+| D-03 | 03, 07 | `tests/envios/test_resolver.py` + `test_clasificacion.py` (79: `test_leer_guia_con_codigo_propio_pide_rotulo`, `test_leer_guia_sin_codigo_propio_avisa_que_el_bulto_se_eligio_por_guia`, `test_clasificar_todos_los_bultos_deja_el_envio_disponible`) | se clasifica el bulto leído; `LEER_CODIGO_BULTO` con la referencia de un envío con códigos propios |
+| D-04 | 03, 07, 12 | `test_clasificacion.py -k ambiguo` (2: `test_leer_ambiguo_rotulo_repetido_admite_etiqueta`, `test_leer_imile_ambiguo_no_admite_etiqueta`); `Clasificar.test.tsx` | compuerta: rótulo `ROTULO-FG4R950` AMBIGUO con 2 candidatos; etiqueta `LUCG000001895-01` leída por zxing → IDENTIFICADO |
+| D-05 | 06, 07, 12 | `test_clasificacion.py -k diferencia` (4: `test_clasificar_diferencia_sin_confirmar_409`, `test_clasificar_diferencia_confirmada_queda_en_payload`, `test_leer_envio_con_diferencia_por_recibir_solo_avisa`); `test_api_clasificacion.py` | `DIFERENCIA_SIN_CONFIRMAR` en `_validar_bodega`; `confirma_diferencia` en el payload |
+| D-06 | 01, 05, 06, 08, 12 | `tests/bodega/test_correccion_zona.py` (15: `test_corregir_zona_cambia_solo_la_zona`, `test_corregir_zona_bodega_403`, `test_zona_no_corregible_409`); `test_correccion.py` | CORRECCION de zona solo con `envios.corregir` (coordinador); la matriz no cambia (`dominio_check.py`: 21 estados, 51 transiciones, 32 eventos) |
+| D-07 | 04, 09, 10, 13 | `tests/inventario/test_conteos.py`, `test_lecturas.py`, `test_reporte.py` (21: `test_presente_no_encontrado_y_fuera_de_inventario`, `test_codigo_inexistente_no_identificado_sin_crear_nada`, `test_filtro_cuenta_fuera_del_filtro`) | compuerta: conteo N.º 2 por cuenta con PRESENTE 3, NO_ENCONTRADO 25, FUERA_DE_INVENTARIO 1 |
+| D-08 | 09, 10 | `tests/inventario -k sin_eventos` (2: `test_abrir_leer_y_anular_sin_eventos`, `test_cerrar_congela_contenido_con_huella_audita_y_sin_eventos`) | `inventario/*` sin `registrar_evento` ni escritura en eventos, envíos o bultos (gsd-verifier) |
+| D-09 | 05, 10 | `test_reporte.py -k saliente` (3) y los `test_movido_*` (12, incluidos `test_movido_puro_ventana`, `test_movido_sale_y_vuelve`) | lógico al cierre; MOVIDO 0 en la compuerta |
+| D-10 | 04, 08, 10, 13 | `tests/bodega/test_bloqueos.py -k no_ubicado` (13: `test_no_ubicado_bulto_de_conteo_cerrado`, `test_no_ubicado_desde_un_reporte_viejo_tras_liberarlo_409` de ME-02); `test_cierre.py::test_no_ubicado_desde_conteo_cerrado_retiene_el_no_encontrado`; `test_seed_catalogos.py` (22) | dev: motivo NO_UBICADO en el catálogo (1); bulto 1 de E1 retenido como NO_UBICADO y visible en Retenidos |
+| D-11 | 10, 13 | `test_reporte.py -k fuera` (4: `test_fuera_de_otra_bodega`, `test_movido_leido_y_asignado_no_es_fuera`) | compuerta: FUERA_DE_INVENTARIO 1 (E3 en GUIA_CREADA) con estado y custodia, sin bloquearlo |
+| D-12 | 01, 09, 10 | `tests/test_permisos.py` + `test_permisos_rutas.py` (169); `test_api_inventario.py` (`test_cerrar_bodega_403_coordinador_200`, `test_anular_bodega_403_coordinador_200`, `test_cuenta_y_repartidor_403_en_todas`) | `inventario.contar` {S, C, B} e `inventario.cerrar` {S, C} con paridad código-documento (`docs/dominio/permisos.md`) |
+| D-13 | 04, 10, 13 | `tests/inventario -k "huella or pdf"` (9: `test_huella_alterada_da_integridad_conteo`, `test_pdf_determinista_con_grupos_y_huella`, `test_url_pdf_conteo_sube_una_vez_y_firma_300_s`) | compuerta: huella `f849f7c9…3fb05297` recalculada igual; PDF por URL firmada, `%PDF`, 27 625 bytes |
+| D-14 | 08, 11, 12 | `tests/bodega -k idempot` (9: `test_clasificar_idempotente_otra_zona_misma_clave_422`, `test_retener_idempotente_otro_motivo_misma_clave_422`, `test_desbloquear_idempotente`); `test_api_bloqueos.py::test_retener_sin_idempotency_key_400` | un solo servicio para escaneo, detalle y reporte; endpoints con `Idempotency-Key` y `requiere_permiso` |
+| D-15 | 08 | `test_bloqueos.py -k envio` (9: `test_retener_envio_bultos_admitidos`, `test_retener_envio_nada_que_retener_409`, `test_retencion_exactamente_envio_o_bulto`) | un BLOQUEADO por bulto que la matriz admite; NO_UBICADO solo por bulto |
+| D-16 | 06, 08, 11 | `test_bloqueos.py -k "otro or foto"` (9: `test_retener_otro_sin_observacion_422`, `test_foto_en_ruta_de_bloqueos`, `test_foto_de_recepcion_no_sirve`); `test_api_bloqueos.py -k foto_ida_y_vuelta` (1); `test_desbloquear_sin_observacion_422` | foto en `bloqueos/` del Storage privado con `payload.foto_sha256`; la foto no se ve en pantalla (LO-02, diferido) |
+| D-17 | 06, 08, 11 | `test_bloqueos.py -k zona` (3: `test_desbloquear_envio_sin_zona_exige_zona`, `test_desbloquear_un_bulto_deja_otro_retenido_con_zona`) | compuerta: E4 liberado con la zona propuesta preseleccionada; DESBLOQUEADO con `payload.zona_id`; dev: 0 DISPONIBLE_ASIGNACION sin zona |
+| D-18 | 08, 12 | `tests/bodega/test_retenidos.py` (10: `test_retenidos_con_motivo_quien_y_dias`, `test_dias_retenido_en_dias_de_bogota`, `test_retenidos_filtro_por_cuenta_y_motivo`); `Retenidos.test.tsx` | e2e `bodega.spec.ts:74` y `:94` en local y dev (passed) |
+| D-19 | 14, 15, 16 | `scripts/compuerta-2-5.sh` (proyecto `compuerta-dev-2-5`); `e2e/bodega.spec.ts` (4) | compuerta en dev exit 0 (corrida `FG4R950`); runbook `primera-recepcion.md` §10 para la recepción real con diferencias en prod (paso humano, sin bloquear) |
+
+**Preguntas abiertas de RESEARCH (todas resueltas en ADR-028, «Preguntas abiertas resueltas»):**
+1. Varios bultos sin código propio en la clasificación: se clasifica el primero que admite CLASIFICADO; para distinguir
+   cajas, etiqueta LUCG (P1). Tras HI-01, P1 no aplica al conteo: allí la guía de un envío de varios bultos pide el
+   rótulo o la etiqueta (planes 07 y 09; `834e4da`).
+2. Lo leído fuera del filtro de un conteo: grupo informativo FUERA_DEL_FILTRO, sin diferencia (P2, ADR-028 §5; plan 10).
+3. Confirmación de D-05: solo con el bulto en CON_DIFERENCIA_RECEPCION; el envío con diferencia por A3 solo avisa (P3;
+   planes 06 y 07).
+4. Corrección de zona: solo en envíos no terminales con un bulto DISPONIBLE_ASIGNACION, BLOQUEADO_BODEGA o ASIGNADO,
+   control del endpoint (P4; plan 08).
+5. Pantallas: tres entradas («Clasificar», «Retenidos», «Inventario») en la sección «Bodega» del menú (P5; plan 14).
+
+**Supuestos de RESEARCH:**
+- A1 (dev tiene muchos IMILE en RECIBIDO_BODEGA y un conteo total sería inmanejable): confirmado en la práctica; la
+  compuerta contó por la cuenta del simulacro (NO_ENCONTRADO 25, todos de simulacros anteriores en esa cuenta).
+- A2 (hay al menos un envío IMILE en RECIBIDO_BODEGA en dev para clasificar): confirmado; la compuerta clasificó uno
+  por su guía sin importar una llegada sintética.
+- A3 (una zona por envío): adoptado en ADR-028 (`envios.zona_id`); si LUCG la quisiera por bulto, fase nueva.
+- A4 («días retenido» en días calendario de Bogotá): adoptado (`test_dias_retenido_en_dias_de_bogota`).
+- A5 (bodega ve Retenidos con `envios.bloquear`; solo el coordinador libera): adoptado (`test_retenidos_con_bodega_200_y_cuenta_403`, `test_desbloquear_bodega_403_coordinador_200`).
+- A6 (los conteos se pueden anular): adoptado (estado ANULADO con motivo, solo coordinador; `test_anular_con_motivo_audita`).
+
+**Diferido:** subzonas reales de reparto (las carga LUCG en el catálogo; sin código nuevo); ubicación física dentro de
+la bodega (fase nueva si la operación la pide); la cuenta ve sus retenidos y su inventario (portal, 5.2); conteo desde la
+PWA o un lector móvil (H3 si hace falta); recepción real con diferencias en prod (runbook §10, paso humano que cierra
+H2); LO-01..LO-04, LO-06 e IN-01..IN-07 de `02.5-REVIEW.md`.
