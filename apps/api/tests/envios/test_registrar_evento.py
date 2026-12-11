@@ -209,24 +209,29 @@ def test_creacion_bulto_se_normaliza_como_las_referencias() -> None:
         datos_envio(uuid.uuid4(), "G1", bultos=["B" * 101])
 
 
-@pytest.mark.parametrize(
-    "datos",
-    [
-        lambda guia, ajena: {"referencias": [("guia_aliado", guia), ("guia_aliado", ajena)]},
-        lambda guia, ajena: {"bultos": [guia, ajena]},
-    ],
-    ids=["referencia_ajena", "bulto_ajeno"],
-)
-def test_creacion_codigo_de_otro_envio_es_error_de_dominio_y_no_deja_nada(
-    sesion_lucg: Session, datos: Any
-) -> None:
+def test_creacion_codigo_de_otro_envio_es_error_de_dominio_y_no_deja_nada(sesion_lucg: Session) -> None:
+    """Una referencia externa es única por cuenta: la de otro envío es CodigoDeOtroEnvio (409)."""
     cuenta, ajena, guia = crear_cuenta(sesion_lucg), _guia(), _guia()
     _, r = _llegada(sesion_lucg, cuenta, ajena)
+    referencias = [("guia_aliado", guia), ("guia_aliado", ajena)]
     with pytest.raises(CodigoDeOtroEnvio) as e:
-        _llegada(sesion_lucg, cuenta, guia, datos=datos_envio(cuenta, guia, **datos(guia, ajena)))
+        _llegada(sesion_lucg, cuenta, guia, datos=datos_envio(cuenta, guia, referencias=referencias))
     assert (e.value.codigo, e.value.status) == ("CODIGO_DE_OTRO_ENVIO", 409)
     assert _conteo_guia(sesion_lucg, cuenta, guia) == SIN_NADA
     assert _conteo_eventos(sesion_lucg, r.envio_id) == 1
+
+
+def test_codigo_de_bulto_repetido_entre_envios_de_la_cuenta_se_admite(sesion_lucg: Session) -> None:
+    """Códigos de bulto únicos por envío (0018, ADR-026): un rótulo genérico se repite en la cuenta."""
+    cuenta, guia_a, guia_b, rotulo = crear_cuenta(sesion_lucg), _guia(), _guia(), _guia()
+    _, a = _llegada(sesion_lucg, cuenta, guia_a, datos=datos_envio(cuenta, guia_a, bultos=[rotulo]))
+    _, b = _llegada(sesion_lucg, cuenta, guia_b, datos=datos_envio(cuenta, guia_b, bultos=[guia_b, rotulo]))
+    assert a.envio_id != b.envio_id
+    envios_con_rotulo = sesion_lucg.execute(
+        text("select envio_id from app.bultos where cuenta_id = :c and codigo = :r"),
+        {"c": cuenta, "r": rotulo},
+    ).scalars()
+    assert sorted(envios_con_rotulo) == sorted([a.envio_id, b.envio_id])
 
 
 # --- fecha_limite y facturación (A6, D-15) -------------------------------------------------------
@@ -362,6 +367,67 @@ def test_contrato_llegada_borde_bogota(sesion_lucg: Session) -> None:
     assert llegada.date() == hoy
     _, r = _llegada(sesion_lucg, cuenta, _guia(), hora_dispositivo=llegada)
     assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == _vence(ayer, 2)
+
+
+# --- recepción por escaneo: plazo y contrato con la hora del servidor (D-06 de 2.3.1, ME-03) ------------
+
+
+def _recibir_relacion(
+    s: Session, actores: Actores, cuenta: uuid.UUID, hora_dispositivo: datetime
+) -> EventoRegistrado:
+    """RELACION_IMPORTADA de un bulto y su RECEPCION_ESCANEO con la hora del dispositivo dada."""
+    guia = _guia()
+    rel = registrar_evento(
+        s,
+        de_usuario(actores, TipoEvento.RELACION_IMPORTADA),
+        envio_nuevo=datos_envio(cuenta, guia),
+    )
+    assert _envio(s, rel.envio_id)["fecha_limite"] is None
+    (bulto,) = bultos_detalle(s, rel.envio_id)
+    ev = de_usuario(
+        actores,
+        TipoEvento.RECEPCION_ESCANEO,
+        envio_id=rel.envio_id,
+        bulto_id=bulto["id"],
+        ubicacion_id=UBICACION,
+        hora_dispositivo=hora_dispositivo,
+    )
+    return registrar_evento(s, ev)
+
+
+def _horas_del_evento(s: Session, evento_id: uuid.UUID) -> Any:
+    sql = "select hora_servidor, hora_dispositivo from app.eventos where id = :id"
+    return s.execute(text(sql), {"id": evento_id}).mappings().one()
+
+
+def test_recepcion_hora_servidor_fija_la_fecha_limite(sesion_lucg: Session, actores: Actores) -> None:
+    """Un PC con el reloj 90 días adelante no corre el plazo; su hora queda en el evento (regla 7)."""
+    cuenta = crear_cuenta(sesion_lucg)
+    reglas = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
+    crear_contrato(sesion_lucg, cuenta, reglas)
+    adelantada = datetime.now(UTC) + timedelta(days=90)
+    r = _recibir_relacion(sesion_lucg, actores, cuenta, adelantada)
+    horas = _horas_del_evento(sesion_lucg, r.evento_id)
+    assert horas["hora_dispositivo"] == adelantada
+    assert horas["hora_servidor"] == r.hora_servidor
+    fecha_limite = _envio(sesion_lucg, r.envio_id)["fecha_limite"]
+    assert fecha_limite == calcular_fecha_limite(horas["hora_servidor"], reglas)
+    assert fecha_limite < adelantada
+
+
+def test_recepcion_hora_servidor_elige_el_contrato_de_hoy(sesion_lucg: Session, actores: Actores) -> None:
+    """Un contrato programado no se aplica aunque la hora del dispositivo caiga en su vigencia."""
+    cuenta = crear_cuenta(sesion_lucg)
+    hoy = _hoy_bogota(sesion_lucg)
+    inicio_futuro = hoy + timedelta(days=60)
+    hasta = inicio_futuro - timedelta(days=1)
+    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 2}, hoy - timedelta(days=30), hasta)
+    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 10}, inicio_futuro)
+    en_el_futuro = datetime.combine(inicio_futuro + timedelta(days=1), time(10), tzinfo=BOGOTA)
+    r = _recibir_relacion(sesion_lucg, actores, cuenta, en_el_futuro)
+    assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == calcular_fecha_limite(
+        r.hora_servidor, {"plazo_dias": 2}
+    )
 
 
 # --- cuenta INACTIVA (D-11 de 2.1) -----------------------------------------------------------------

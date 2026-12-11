@@ -190,10 +190,19 @@ IMILE; IMILE sigue recibiéndose con su archivo de llegada (IMILE_LLEGADA). No h
   custodia no cambia de nombre por el tipo de cuenta (decisión de discreción documentada).
 - Cada lectura registra RECEPCION_ESCANEO por bulto (GUIA_CREADA → RECIBIDO_BODEGA, custodia BODEGA). La primera
   RECEPCION_ESCANEO del envío (antes de ella ningún bulto había salido de GUIA_CREADA, PENDIENTE_RECOGIDA o
-  EN_TRANSITO_A_LUCG) fija fecha_limite con el contrato vigente ese día (ADR-021), como la llegada de IMILE; las
-  siguientes recepciones del mismo envío y el acta no la mueven (D-14). Si una CORRECCION deshace todas las
-  recepciones de un envío, la siguiente RECEPCION_ESCANEO es una nueva primera llegada y vuelve a fijar fecha_limite:
-  decisión consciente, también en ADR-024.
+  EN_TRANSITO_A_LUCG) fija fecha_limite con la hora del servidor de ese evento y el contrato vigente en esa fecha en
+  Bogotá (ADR-021; D-06 de 2.3.1, ADR-026); la hora del dispositivo se guarda en el evento como dato (regla 7) pero no
+  mueve el plazo. IMILE_LLEGADA sigue usando el Scan Time de su archivo. Las siguientes recepciones del mismo envío y el
+  acta no la mueven (D-14). Si una CORRECCION deshace todas las recepciones de un envío, la siguiente
+  RECEPCION_ESCANEO es una nueva primera llegada y vuelve a fijar fecha_limite: decisión consciente, también en ADR-024.
+- Identificación de la lectura (fase 2.3.1, ADR-026). Un código de bulto es único dentro de su envío, no en toda la
+  cuenta: una cuenta puede repetir rótulos entre relaciones. La recepción busca primero en la relación que se está
+  recibiendo, aunque el bulto ya esté recibido (así un daño o una doble lectura caen en el bulto correcto); después en
+  las otras relaciones de la cuenta que siguen recibiendo; y en cada paso prefiere el bulto al envío. Si el código está
+  por recibir en varias relaciones, la lectura no recibe nada (resultado AMBIGUO) y la consola ofrece abrir cada
+  relación candidata. Si el envío trae código por bulto, leer su referencia o su guía LUCG no recibe ningún bulto
+  (resultado LEER_CODIGO_BULTO) y la consola pide el rótulo de la caja, también cuando el envío tiene un solo bulto (D-05 de 2.3.1); sin códigos propios sigue D-05 de 2.3. Son
+  resultados de la lectura, no estados: no registran eventos ni agregan filas a la matriz.
 - Bultos no escaneados al cerrar (D-10): siguen GUIA_CREADA con custodia ALIADO, porque LUCG nunca los tuvo. El acta
   los lista como faltantes; no se registra FALTANTE, que imputa a un custodio de LUCG. En un envío de varios bultos con
   unos recibidos y otros no, A3 deja el envío CON_DIFERENCIA_RECEPCION, tanto durante la recepción como después del

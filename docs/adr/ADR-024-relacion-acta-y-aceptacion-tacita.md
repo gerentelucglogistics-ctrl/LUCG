@@ -1,6 +1,7 @@
 # ADR-024: Relación de llegada, acta de recepción congelada y aceptación tácita
 **Estado:** Aceptada · **Fecha:** 2026-12-09 · **Deciden:** desarrollador principal (en nombre de LUCG) · Fase 2.3
 (CONTEXT D-01..D-16)
+**Enmendada por ADR-026 (2026-12-10): punto 11 y la identificación de lecturas.**
 
 ## Contexto
 - R30 y R31 piden que una cuenta anuncie lo que entregará (relación de llegada), que bodega reciba bulto a bulto por
@@ -55,7 +56,8 @@
     por bulto del coordinador (`envios.corregir`) a `GUIA_CREADA` con custodia de la cuenta. Nunca se borra el evento
     (regla 2).
 11. **`fecha_limite` en la primera recepción (D-14).** La primera RECEPCION_ESCANEO del envío fija `fecha_limite` con
-    `calcular_fecha_limite` y el contrato vigente ese día (ADR-021); las siguientes no lo mueven. Si una CORRECCION
+    `calcular_fecha_limite` y el contrato vigente ese día (ADR-021), con la hora del servidor de esa RECEPCION_ESCANEO
+    (ADR-026; la del dispositivo se guarda como dato); las siguientes no lo mueven. Si una CORRECCION
     deshace todas las recepciones de un envío, la siguiente recepción es una nueva primera llegada y vuelve a fijar
     `fecha_limite`: decisión consciente.
 12. **Dependencia nueva: fpdf2.** Es la única dependencia Python nueva de la fase (PDF del acta en el worker, Python

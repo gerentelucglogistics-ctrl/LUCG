@@ -3,18 +3,18 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: 02.3.1
-current_phase_name: identificación de bultos en la recepción (códigos repetidos, lectura por referencia, fecha límite con la hora del servidor)
-current_plan: 0
-status: ready_to_plan
-stopped_at: Completed 02.3-20-PLAN.md (ciclo 2 y promoción de 2.3 a cargo del orquestador)
-last_updated: "2026-12-10T18:45:00.000Z"
-last_activity: 2026-12-10
+current_phase_name: identificación de bultos en la recepción
+current_plan: 6
+status: executing
+stopped_at: Completed 02.3-20-PLAN.md
+last_updated: "2026-12-11T01:02:54.533Z"
+last_activity: 2026-12-11
 progress:
-  total_phases: 37
+  total_phases: 38
   completed_phases: 14
-  total_plans: 186
-  completed_plans: 186
-  percent: 38
+  total_plans: 193
+  completed_plans: 192
+  percent: 37
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -161,15 +161,18 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   pipeline) y cargar en el worker de Railway prod `CORREO_PROVEEDOR`, `RESEND_API_KEY` (clave nueva de prod, Sending
   access), `CORREO_REMITENTE` y `CORREO_RESPONDER_A` (`docs/runbooks/despliegue.md`). Sin ellas las actas quedan EMITIDA
   sin plazo. Pendiente del agente tras la aprobación: leer el log del run aprobado y confirmar las tres migraciones.
+
 - Fase 2.3.1 antes de la primera recepción real en prod (`docs/runbooks/primera-recepcion.md`).
 - Confirmaciones de 2.3 por área (tabla «Supuestos adoptados» de su `verificacion.md`): A1 (24 h corridas) y A2
   («enviada» = aceptada por el proveedor), gerencia; A3 (buzón de respuesta), A5 (custodia ALIADO en cuentas directas) y
   A7 (CSV es-CO), coordinación; A6 (deshacer por coordinador), A8 (lector HID) y A11 (código sintético `ref#i`), bodega.
+
 - Backlog de 2.3: webhooks de rebote de Resend (fase futura; hoy el plazo corre sobre la aceptación del proveedor, A2);
   LO-01..LO-08 de `02.3-REVIEW.md`; el mismo defecto de StrictMode en `apagar()` de `apps/driver/src/cola/escaner.ts`
   (corregido en la consola en `c761b66`, no en la PWA); los bultos sin código propio se reciben en orden de texto del
   código (`REF#1`, `REF#10`, `REF#2`); el catálogo de causas de daño está fijo en la consola (LO-07); dos errores
   preexistentes de mypy en archivos de prueba (fuera de `mypy app`; ver los SUMMARY 02.3-02 y 02.3-10).
+
 - Rotar la contraseña de `lucg_api` de dev, expuesta en una transcripción de sesión: ya en la lista de rotación al
   cierre del proyecto (AR-07).
 
@@ -239,19 +242,19 @@ luego `/clear` y `/gsd:discuss-phase 2.3.1`.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 02.3.1 — identificación de bultos en la recepción (antes de la primera recepción real en prod)
+**Current focus:** Phase 02.3.1 — identificación de bultos en la recepción
 
 ## Current Position
 
-Phase: 02.3.1 (identificación de bultos en la recepción) — NEXT (sin planes aún)
-Plan: 0 of 0
+Phase: 02.3.1 (identificación de bultos en la recepción) — EXECUTING
+Plan: 6 of 7
 **Current Phase:** 02.3.1
-**Current Phase Name:** identificación de bultos en la recepción (códigos repetidos, lectura por referencia, fecha límite con la hora del servidor)
-**Current Plan:** 0
-**Total Plans in Phase:** 0
-**Status:** Ready to plan
-**Last Activity:** 2026-12-10
-**Last Activity Description:** Fase 2.3 cerrada (plan 20); ciclo 2 y promoción a cargo del orquestador
+**Current Phase Name:** identificación de bultos en la recepción
+**Current Plan:** 6
+**Total Plans in Phase:** 7
+**Status:** Ready to execute
+**Last Activity:** 2026-12-11
+**Last Activity Description:** Phase 02.3.1 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 

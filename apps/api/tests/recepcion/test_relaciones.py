@@ -20,7 +20,7 @@ from app.modules.recepcion.errores import CuentaConConector, RelacionNoEncontrad
 from app.modules.recepcion.esquemas import RelacionOut
 from tests.conftest import StorageFalso
 from tests.fabricas import crear_contrato, crear_cuenta
-from tests.recepcion.conftest import fixture_bytes, principal
+from tests.recepcion.conftest import fila_csv, fixture_bytes, importar_relacion, principal
 
 AHORA = datetime(2026, 12, 9, 15, 0, tzinfo=UTC)
 FECHA = date(2026, 12, 10)
@@ -343,6 +343,93 @@ def test_con_errores_reporta_codigos_por_fila(
         8: "MUNICIPIO_OBLIGATORIO",
         9: "RECAUDO_INVALIDO",
     }
+
+
+def test_codigo_repetido_entre_relaciones_se_importa(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+) -> None:
+    """D-01 (ADR-026): el código del bulto es único por envío; otra relación de la cuenta puede repetirlo."""
+    primera = importar_relacion(
+        sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("REF-A", 1, "CAJA-0001")
+    )
+    segunda = importar_relacion(
+        sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("REF-B", 1, "CAJA-0001")
+    )
+
+    assert (primera.envios_creados, primera.filas_error) == (1, 0)
+    assert (segunda.estado, segunda.envios_creados, segunda.filas_error) == ("ABIERTA", 1, 0)
+    envios = sesion_lucg.execute(
+        text("select envio_id from app.bultos where cuenta_id = :c and codigo = 'CAJA-0001'"),
+        {"c": cuenta_directo},
+    ).scalars()
+    assert len(set(envios)) == 2  # dos bultos con el mismo código, uno por envío
+    assert {f["motivo"] for f in _filas(sesion_lucg, segunda.id).values()} == {None}
+
+
+#: Filas de un archivo con códigos que chocan entre filas (D-02): código↔código y código↔referencia.
+FILAS_CODIGO_REPETIDO = (
+    fila_csv("REF-A", 2, '"CAJA-0001;CAJA-0002"'),
+    fila_csv("REF-B", 1, "CAJA-0002"),  # código de otra fila
+    fila_csv("REF-C", 1, "REF-A"),  # referencia de otra fila
+    fila_csv("REF-D"),
+)
+MOTIVOS_CODIGO_REPETIDO = {
+    2: ("creada", None),
+    3: ("error", "CODIGO_EN_OTRA_FILA"),
+    4: ("error", "CODIGO_EN_OTRA_FILA"),
+    5: ("creada", None),
+}
+
+
+def _resultados(s: Session, relacion_id: uuid.UUID) -> dict[int, tuple[str, str | None]]:
+    return {n: (f["resultado"], f["motivo"]) for n, f in _filas(s, relacion_id).items()}
+
+
+def test_codigo_repetido_en_el_archivo_reporta_otra_fila(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+) -> None:
+    """D-02: dentro de una relación un código identifica un solo bulto; el motivo no copia el código."""
+    rel = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, *FILAS_CODIGO_REPETIDO)
+
+    assert (rel.envios_creados, rel.filas_error) == (2, 2)
+    assert _resultados(sesion_lucg, rel.id) == MOTIVOS_CODIGO_REPETIDO
+    for f in _filas(sesion_lucg, rel.id).values():
+        assert "CAJA" not in (f["motivo"] or "") and "REF-A" not in (f["motivo"] or "")
+
+
+def test_codigo_repetido_en_el_archivo_al_reanudar_da_los_mismos_motivos(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-02: con la fila 2 ya hecha, reanudar sigue viendo sus códigos y referencia (se recorren todas)."""
+    creada = _crear(
+        sesion_lucg, usuario_coordinador, cuenta_directo, _csv(*FILAS_CODIGO_REPETIDO), formato="CSV"
+    )
+    original = relaciones._procesar_fila
+
+    def cae_en_la_fila_3(s: Session, ctx: Any, numero: int, valida: Any) -> None:
+        if numero == 3:
+            raise RuntimeError("caída a mitad de la importación")
+        original(s, ctx, numero, valida)
+
+    monkeypatch.setattr(relaciones, "_procesar_fila", cae_en_la_fila_3)
+    with pytest.raises(RuntimeError):
+        relaciones.procesar_relacion(sesion_lucg, creada.relacion.id)
+    assert set(_filas(sesion_lucg, creada.relacion.id)) == {2}
+
+    monkeypatch.setattr(relaciones, "_procesar_fila", original)
+    reanudada = relaciones.procesar_relacion(sesion_lucg, creada.relacion.id)
+    assert (reanudada.estado, reanudada.envios_creados, reanudada.filas_error) == ("ABIERTA", 2, 2)
+    assert _resultados(sesion_lucg, creada.relacion.id) == MOTIVOS_CODIGO_REPETIDO
 
 
 def test_municipio_desconocido(

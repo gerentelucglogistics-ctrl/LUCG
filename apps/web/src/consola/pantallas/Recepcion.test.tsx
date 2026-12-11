@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "../lib/prueba";
+import { textoMotivoFilaRelacion } from "../lib/textosRecepcion";
 import Recepcion from "./Recepcion";
 
 const GET = vi.fn();
@@ -433,5 +434,62 @@ describe("Recepcion", () => {
     expect(await screen.findByRole("link", { name: "Ver la otra relación" })).toHaveAttribute("href", "/consola/relaciones/r9");
     await userEvent.type(campo, "REF{Enter}");
     expect(await screen.findByText("Guía LUCG LUCG-2")).toBeInTheDocument();
+  });
+
+  it("LEER_CODIGO_BULTO pide el rótulo de la caja, como alerta y sin botones (D-05)", async () => {
+    responder();
+    postear([lectura("LEER_CODIGO_BULTO", { bulto_id: null })]);
+    const campo = await abrir();
+    await userEvent.type(campo, "REF-9{Enter}");
+    const texto = await screen.findByText(
+      "Este envío tiene un código propio en cada bulto: lee el rótulo de la caja, no la referencia (REF-9).",
+    );
+    expect(texto.closest('[role="status"]')).toHaveClass("border-estado-alerta");
+    expect(screen.queryByRole("button", { name: "Registrar sobrante" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Marcar dañado" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("AMBIGUO enlaza cada candidato de otra relación con la fecha; los de la sesión y sin relación no (D-03)", async () => {
+    responder();
+    const candidato = { envio_id: "e1", cuenta_id: "c1", guia_lucg: "LUCG-1", estado_operativo: "GUIA_CREADA" };
+    postear([
+      lectura("AMBIGUO", {
+        envio_id: null,
+        guia_lucg: null,
+        bulto_id: null,
+        candidatos: [
+          { ...candidato, relacion_id: "ra", fecha_anunciada: "2026-12-01" },
+          { ...candidato, relacion_id: "rb", fecha_anunciada: "2026-12-08" },
+          { ...candidato, envio_id: "e3", guia_lucg: "LUCG-3", relacion_id: null, fecha_anunciada: null },
+          { ...candidato, envio_id: "e4", guia_lucg: "LUCG-4", relacion_id: "r1", fecha_anunciada: "2026-12-09" },
+        ],
+      }),
+    ]);
+    const campo = await abrir();
+    await userEvent.type(campo, "B-1{Enter}");
+    expect(
+      await screen.findByText(
+        "El código B-1 coincide con varios envíos de la cuenta: lee el rótulo de la caja o abre la relación que corresponde.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Guía LUCG LUCG-1, relación del 1 dic 2026" })).toHaveAttribute(
+      "href",
+      "/consola/relaciones/ra",
+    );
+    expect(screen.getByRole("link", { name: "Guía LUCG LUCG-1, relación del 8 dic 2026" })).toHaveAttribute(
+      "href",
+      "/consola/relaciones/rb",
+    );
+    expect(screen.getByText("Guía LUCG LUCG-3").closest("a")).toBeNull();
+    // La sesión es r1: su candidato no se enlaza a la relación que ya está abierta (WR-04).
+    expect(screen.getByText("Guía LUCG LUCG-4, en esta relación").closest("a")).toBeNull();
+  });
+
+  it("los motivos por fila de códigos repetidos tienen texto (D-02)", () => {
+    expect(textoMotivoFilaRelacion("CODIGO_EN_OTRA_FILA")).toBe(
+      "Un código de bulto o la referencia se repite en otra fila del archivo",
+    );
+    expect(textoMotivoFilaRelacion("CODIGO_DE_OTRO_ENVIO")).toBe("La referencia ya pertenece a otro envío de la cuenta");
   });
 });

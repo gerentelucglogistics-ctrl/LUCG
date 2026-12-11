@@ -81,8 +81,8 @@ def test_resuelve_por_bulto_sin_duplicar(sesion_lucg: Session) -> None:
 def test_dedup_bulto_y_referencia_iguales_un_candidato(sesion_lucg: Session) -> None:
     """Caso D-07: el código del bulto coincide con la guía del aliado del mismo envío.
 
-    `unique (cuenta_id, codigo)` impide dos bultos iguales en una cuenta; la deduplicación se prueba con
-    bulto + referencia."""
+    La unicidad de bultos es por envío (0018, ADR-026): un mismo envío no repite código de bulto, así que la
+    deduplicación se prueba con bulto + referencia."""
     cuenta = crear_cuenta(sesion_lucg)
     codigo = valor_unico("DUP")
     envio, _ = sembrar_envio(sesion_lucg, cuenta, bultos=(codigo,), referencias=(codigo,))

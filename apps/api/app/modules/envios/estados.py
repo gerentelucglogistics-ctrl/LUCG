@@ -333,6 +333,11 @@ _T = TipoEvento
 _U = ActorTipo.USUARIO
 _C = ActorTipo.CONECTOR
 
+#: Llegadas cuyo plazo y contrato se fijan con la hora del servidor (ME-03 de 2.3, fase 2.3.1, ADR-026): el
+#: reloj del PC o del teléfono de bodega no es fiable; la hora del dispositivo se conserva en el evento
+#: (regla 7). IMILE_LLEGADA no está: su hora es el Scan Time del archivo del aliado.
+LLEGADA_CON_HORA_DEL_SERVIDOR: frozenset[TipoEvento] = frozenset({_T.RECEPCION_ESCANEO})
+
 # Tabla «Transiciones por actor USUARIO y SISTEMA» y tabla «Transiciones por actor CONECTOR», en orden.
 # Las filas «por confirmar: gerencia» (TRANSFERENCIA troncal, recogida) se implementan tal como se firmaron.
 FILAS: tuple[Fila, ...] = (
