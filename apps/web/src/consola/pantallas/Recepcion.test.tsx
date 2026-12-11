@@ -488,7 +488,7 @@ describe("Recepcion", () => {
 
   it("los motivos por fila de códigos repetidos tienen texto (D-02)", () => {
     expect(textoMotivoFilaRelacion("CODIGO_EN_OTRA_FILA")).toBe(
-      "Un código de bulto se repite en otra fila del archivo o coincide con su referencia",
+      "Un código de bulto o la referencia se repite en otra fila del archivo",
     );
     expect(textoMotivoFilaRelacion("CODIGO_DE_OTRO_ENVIO")).toBe("La referencia ya pertenece a otro envío de la cuenta");
   });
