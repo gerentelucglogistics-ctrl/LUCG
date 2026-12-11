@@ -29,8 +29,9 @@ genéricos repetidos; la salida es la etiqueta LUCG de 2.4 (a pedido para un ró
 conector), que `resolver_referencia` ya reconoce como nivel `etiqueta`. Riesgo residual de la recepción con homónimos
 fuera de la sesión en ADR-026 §Riesgos.
 
-Fase 2.4 (Captura rápida, etiqueta LUCG e impresión) cerrada en dev el 2026-12-11, pendiente del ciclo 2 y la
-promoción (plan 13, Tarea 2, que completa los detalles de PR y runs): 13/13 planes en 10 olas; migración 0019 en dev
+Fase 2.4 (Captura rápida, etiqueta LUCG e impresión) cerrada el 2026-12-11: ciclo 2 (PR #81, con el código revisado;
+compuerta D-10 repetida en dev en verde) y promoción (PR #82, dev → main por `promover-prod.sh`, merge `54c7fce`); el
+run de prod 48763543710 espera a jaras97; 13/13 planes en 10 olas; migración 0019 en dev
 por el ciclo 1 (PR #80); captura con un solo servicio desde «Nuevo envío» (relación de captura) y desde un sobrante de
 la recepción (sigue sobrante en el acta, con su guía); etiqueta LUCG `guía-posición` derivada (Code128 + QR, PDF
 100×50 mm, auditada, nunca IMILE); ADR-027; compuerta D-10 en dev con los PDF leídos por zxing. Revisión: 16 hallazgos
@@ -162,8 +163,11 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   reconoce. Diferidos de la revisión de 2.3.1: IN-04 (único por recibir a nivel envío) e IN-05 (`LEER_CODIGO_BULTO` con
   el envío ya recibido entero); Pitfall 8 (orden de sintéticos con 10 o más bultos).
 
-- Fase 2.4, pasos humanos: jaras97 aprueba el run de prod de la promoción de 2.4 (detalle de runs anteriores en el
-  `verificacion.md` de 2.4, plan 13 Tarea 2); `02.4-HUMAN-UAT.md` («Imprimir etiquetas» en Safari y Chrome reales por
+- Fase 2.4, pasos humanos: jaras97 rechaza el run de prod 48188188487 (SHA antiguo `3702905`, en `waiting`) y aprueba
+  el 48763543710 de la 2.4 (punta de `main`; aplica 0018 y 0019; el 48698481288 de la 2.3.1 ya lo canceló GitHub al
+  encolar este). Pendiente del agente tras la aprobación: leer el log del run aprobado. Observación abierta de la
+  compuerta repetida: una de tres lecturas seguidas no se registró en una corrida (ver `verificacion.md` de 2.4);
+  investigar con `/gsd:debug` antes de la primera recepción real con lector HID; `02.4-HUMAN-UAT.md` («Imprimir etiquetas» en Safari y Chrome reales por
   ME-01; impresión física y lectura con lector HID y cámara); runbook `docs/runbooks/primera-recepcion.md` §9 en la
   primera recepción real; confirmar la regla de HI-01 (lectura de sobrante con envío no anulable).
 - Backlog de 2.4: LO-01..LO-06 e IN-01..IN-06 de `02.4-REVIEW.md` (IN-06 requiere migración); captura por la propia
