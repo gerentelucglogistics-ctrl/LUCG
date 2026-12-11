@@ -16,7 +16,7 @@ vi.mock("../lib/clave", () => ({ claveImportacion: vi.fn(async () => "clave-dete
 
 const ok = (data: unknown) => ({ data, response: new Response() });
 
-function relacion(id: string, estado = "ABIERTA") {
+function relacion(id: string, estado = "ABIERTA", extra: object = {}) {
   return {
     id,
     cuenta_id: "c1",
@@ -24,6 +24,7 @@ function relacion(id: string, estado = "ABIERTA") {
     nombre_archivo: `relacion-${id}.xlsx`,
     sha256: "x",
     formato: "XLSX",
+    origen: "ARCHIVO",
     fecha_anunciada: "2026-12-10",
     estado,
     filas_total: 5,
@@ -35,6 +36,7 @@ function relacion(id: string, estado = "ABIERTA") {
     creado_en: "2026-12-09T03:30:00Z",
     actualizado_en: "2026-12-09T03:30:00Z",
     cerrada_en: null,
+    ...extra,
   };
 }
 
@@ -80,6 +82,15 @@ describe("Relaciones", () => {
     expect(screen.getAllByText("Tienda Uno").length).toBeGreaterThan(0);
     expect(screen.getAllByText("En recepción").length).toBeGreaterThan(0);
     expect(screen.getAllByText("10 dic 2026").length).toBeGreaterThan(0);
+  });
+
+  it("una relación de captura se lista como «Captura en consola», sin nombre de archivo", async () => {
+    const captura = relacion("r3", "ABIERTA", { origen: "CAPTURA", nombre_archivo: null, sha256: null, formato: null });
+    responder({ items: [relacion("r1"), captura] });
+    renderConConsulta(ui, { ruta: RUTA });
+    expect((await screen.findAllByText("Captura en consola")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Sin nombre")).not.toBeInTheDocument();
+    expect(screen.getAllByText("relacion-r1.xlsx").length).toBeGreaterThan(0);
   });
 
   it("los filtros viven en la URL y un estado desconocido no llega a la API", async () => {
