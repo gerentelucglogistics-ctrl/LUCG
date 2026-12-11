@@ -210,6 +210,12 @@ def _crear(
     return envio_id
 
 
+_INSERTAR_CAPTURA = text(
+    "insert into app.relaciones"
+    " (cuenta_id, origen, nombre_archivo, fecha_anunciada, estado, creado_por)"
+    " values (:c, 'CAPTURA', :nombre, :fecha, 'ABIERTA', :u)"
+    " on conflict (cuenta_id) where origen = 'CAPTURA' and estado <> 'CERRADA' do nothing"
+)
 _CAPTURA_ABIERTA = text(
     "select id from app.relaciones where cuenta_id = :c and origen = 'CAPTURA' and estado <> 'CERRADA'"
     " for update"
@@ -220,18 +226,17 @@ def _relacion_de_captura(s: Session, *, cuenta_id: uuid.UUID, actor: uuid.UUID, 
     """La relación de captura no CERRADA de la cuenta, creada si no hay (D-03); queda bloqueada.
 
     Dos capturas concurrentes no crean dos: el índice único parcial hace que la segunda no inserte nada y
-    espere el candado de la primera.
+    espere el candado de la primera. Si entre el insert y el candado otra transacción cierra la relación
+    (acta sin faltantes o `cerrar_relacion`), el `select … for update` no devuelve nada: se intenta una vez
+    más, ya sin conflicto, y se crea la siguiente (ME-02).
     """
-    s.execute(
-        text(
-            "insert into app.relaciones"
-            " (cuenta_id, origen, nombre_archivo, fecha_anunciada, estado, creado_por)"
-            " values (:c, 'CAPTURA', :nombre, :fecha, 'ABIERTA', :u)"
-            " on conflict (cuenta_id) where origen = 'CAPTURA' and estado <> 'CERRADA' do nothing"
-        ),
-        {"c": cuenta_id, "nombre": NOMBRE_CAPTURA, "fecha": ahora.astimezone(BOGOTA).date(), "u": actor},
-    )
-    return uuid.UUID(str(s.execute(_CAPTURA_ABIERTA, {"c": cuenta_id}).scalar_one()))
+    params = {"c": cuenta_id, "nombre": NOMBRE_CAPTURA, "fecha": ahora.astimezone(BOGOTA).date(), "u": actor}
+    for _ in range(2):
+        s.execute(_INSERTAR_CAPTURA, params)
+        fila = s.execute(_CAPTURA_ABIERTA, {"c": cuenta_id}).scalar_one_or_none()
+        if fila is not None:
+            return uuid.UUID(str(fila))
+    raise RelacionNoAbierta()
 
 
 _SALIDA = text(
