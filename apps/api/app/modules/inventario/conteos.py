@@ -89,11 +89,13 @@ _ANULAR = text(
 
 _COLUMNAS = (
     "k.id, k.numero, k.bodega_id, b.nombre as bodega, k.filtro_cuenta_id, cu.nombre as cuenta,"
-    " k.filtro_zona_id, z.nombre as zona, k.estado, k.abierto_por, k.abierto_en, k.cerrado_en, k.anulado_en"
+    " k.filtro_zona_id, z.nombre as zona, k.estado, k.abierto_por, ab.nombre as abierto_por_nombre,"
+    " k.abierto_en, k.cerrado_en, k.anulado_en, k.contenido -> 'totales' as totales"
 )
 _DESDE = (
     " from app.conteos_inventario k join app.bodegas b on b.id = k.bodega_id"
     " left join app.cuentas cu on cu.id = k.filtro_cuenta_id left join app.zonas z on z.id = k.filtro_zona_id"
+    " left join app.usuarios ab on ab.id = k.abierto_por"
 )
 _CONTEO = text(
     f"select {_COLUMNAS}, k.motivo_anulacion, k.contenido, k.huella, k.pdf_ruta,"  # noqa: S608 (constantes)

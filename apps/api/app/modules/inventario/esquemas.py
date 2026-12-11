@@ -71,7 +71,8 @@ class AnularConteoIn(BaseModel):
 
 
 class ConteoResumenOut(BaseModel):
-    """Cabecera de un conteo (sin contenido congelado)."""
+    """Cabecera de un conteo (sin contenido congelado). `totales` son los del reporte congelado: solo en un
+    conteo CERRADO (en uno ABIERTO no hay nada esperado que mostrar, D-09)."""
 
     id: uuid.UUID
     numero: int
@@ -83,9 +84,11 @@ class ConteoResumenOut(BaseModel):
     zona: str | None
     estado: EstadoConteo
     abierto_por: uuid.UUID
+    abierto_por_nombre: str | None = None
     abierto_en: HoraUTC
     cerrado_en: HoraUTC | None
     anulado_en: HoraUTC | None
+    totales: dict[str, int] | None = None
 
 
 class LecturaRegistradaOut(BaseModel):
@@ -109,6 +112,8 @@ class ConteoDetalleOut(ConteoResumenOut):
     leidos: int
     ultimas: list[LecturaRegistradaOut]
     contenido: dict[str, Any] | None = None
+    #: Huella del contenido congelado (verificada al leer); solo en un conteo CERRADO.
+    huella: str | None = None
 
 
 class UrlPdfConteoOut(BaseModel):

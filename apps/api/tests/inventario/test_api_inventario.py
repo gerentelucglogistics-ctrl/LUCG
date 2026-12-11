@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.modules.recepcion.contenido import huella
 from tests.conftest import StorageFalso
 from tests.envios.conftest import Actores
 from tests.fabricas import crear_usuario
@@ -147,11 +148,13 @@ def test_listar_y_detalle(api: TestClient, cabeceras: Cabeceras) -> None:
     r = api.get(f"{URL}/conteos", params={"estado": "ABIERTO"}, headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["total"] == 1 and r.json()["items"][0]["id"] == conteo_id
+    item = r.json()["items"][0]
+    assert item["totales"] is None and item["abierto_por_nombre"]  # abierto: sin reporte, con quién lo abrió
     assert api.get(f"{URL}/conteos", params={"estado": "OTRO"}, headers=h).status_code == 422
 
     d = api.get(f"{URL}/conteos/{conteo_id}", headers=h)
     assert d.status_code == 200, d.text
-    assert d.json()["leidos"] == 0
+    assert d.json()["leidos"] == 0 and d.json()["huella"] is None
     assert [u["resultado"] for u in d.json()["ultimas"]] == ["NO_IDENTIFICADO"]
 
 
@@ -188,6 +191,9 @@ def test_cerrar_bodega_403_coordinador_200(
     assert foto_operativa(sesion_lucg) == antes
     detalle = api.get(f"{URL}/conteos/{conteo_id}", headers=cabeceras("bodega", clave=None))
     assert detalle.json()["contenido"] == d["contenido"]
+    assert d["huella"] == huella(d["contenido"])
+    lista = api.get(f"{URL}/conteos", params={"estado": "CERRADO"}, headers=cabeceras("bodega", clave=None))
+    assert lista.json()["items"][0]["totales"] == d["contenido"]["totales"]
 
 
 def test_pdf_cerrado_200_abierto_409(

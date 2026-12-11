@@ -2706,6 +2706,8 @@ export interface components {
              * Format: uuid
              */
             abierto_por: string;
+            /** Abierto Por Nombre */
+            abierto_por_nombre?: string | null;
             /**
              * Abierto En
              * Format: date-time
@@ -2715,6 +2717,10 @@ export interface components {
             cerrado_en: string | null;
             /** Anulado En */
             anulado_en: string | null;
+            /** Totales */
+            totales?: {
+                [key: string]: number;
+            } | null;
             /** Motivo Anulacion */
             motivo_anulacion: string | null;
             /** Leidos */
@@ -2725,6 +2731,8 @@ export interface components {
             contenido?: {
                 [key: string]: unknown;
             } | null;
+            /** Huella */
+            huella?: string | null;
         };
         /** ConteoEntregasOut */
         ConteoEntregasOut: {
@@ -2735,7 +2743,8 @@ export interface components {
         };
         /**
          * ConteoResumenOut
-         * @description Cabecera de un conteo (sin contenido congelado).
+         * @description Cabecera de un conteo (sin contenido congelado). `totales` son los del reporte congelado: solo en un
+         *     conteo CERRADO (en uno ABIERTO no hay nada esperado que mostrar, D-09).
          */
         ConteoResumenOut: {
             /**
@@ -2770,6 +2779,8 @@ export interface components {
              * Format: uuid
              */
             abierto_por: string;
+            /** Abierto Por Nombre */
+            abierto_por_nombre?: string | null;
             /**
              * Abierto En
              * Format: date-time
@@ -2779,6 +2790,10 @@ export interface components {
             cerrado_en: string | null;
             /** Anulado En */
             anulado_en: string | null;
+            /** Totales */
+            totales?: {
+                [key: string]: number;
+            } | null;
         };
         /** ConteosEquivalenciasOut */
         ConteosEquivalenciasOut: {
