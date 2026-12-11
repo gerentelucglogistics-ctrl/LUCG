@@ -53,9 +53,12 @@ _BODEGAS = text(
 _BODEGA_ACTIVA = text("select activo from app.bodegas where id = :b")
 _CUENTA_EXISTE = text("select exists (select 1 from app.cuentas where id = :c)")
 _ZONA_ACTIVA = text("select exists (select 1 from app.zonas where id = :z and activo)")
+# `abierto_en` con clock_timestamp() (como `hora_servidor` de los eventos): la ventana del cierre (D-09)
+# compara con la hora real, no con la del inicio de la transacción.
 _INSERTAR = text(
-    "insert into app.conteos_inventario (bodega_id, filtro_cuenta_id, filtro_zona_id, abierto_por)"
-    " values (:b, :c, :z, :actor) returning id, numero"
+    "insert into app.conteos_inventario"
+    " (bodega_id, filtro_cuenta_id, filtro_zona_id, abierto_por, abierto_en)"
+    " values (:b, :c, :z, :actor, clock_timestamp()) returning id, numero"
 )
 _BLOQUEAR = text("select estado from app.conteos_inventario where id = :c for update")
 _ANULAR = text(
