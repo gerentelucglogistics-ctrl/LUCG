@@ -22,8 +22,10 @@ def test_codigo_etiqueta_rellena_la_posicion_a_dos_digitos() -> None:
     assert codigo_etiqueta(GUIA, 99) == "LUCG000000123-99"
 
 
-@pytest.mark.parametrize(("guia", "posicion"), [(GUIA, 0), (GUIA, 100), (GUIA, -1), ("LUCG00000123", 1),
-                                                ("lucg000000123", 1), ("IMILE000000123", 1)])
+@pytest.mark.parametrize(
+    ("guia", "posicion"),
+    [(GUIA, 0), (GUIA, 100), (GUIA, -1), ("LUCG00000123", 1), ("lucg000000123", 1), ("IMILE000000123", 1)],
+)
 def test_codigo_etiqueta_rechaza_entradas_fuera_de_rango(guia: str, posicion: int) -> None:
     with pytest.raises(ValueError):
         codigo_etiqueta(guia, posicion)
