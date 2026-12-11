@@ -68,3 +68,46 @@ MCP de Supabase, solo dev, solo lectura.
 | Comprobación | Resultado |
 |---|---|
 | Sin errores nuevos de recepción, captura ni etiquetas tras el despliegue | release registrado por el job `sentry` (success). Como en 2.2, 2.3 y 2.3.1, la organización de Sentry no es consultable desde la sesión; sustituto: logs de Railway dev tras el despliegue (`scripts/railway-dev.sh logs`), `api` (500 líneas) y `worker` (122 líneas): **0 trazas, 0 excepciones, 0 respuestas 5xx** (las 5 coincidencias de «error» son el parámetro `resultado=error` de consultas con 200) |
+
+## Compuerta D-10
+
+`bash scripts/compuerta-2-4.sh todo <carpeta privada en el scratchpad de la sesión>` contra la consola de dev, el
+2026-12-11 (09:04 UTC), sufijo `REEHYDA`, **exit 0** (preparar → leer → escanear → leer → verificar). Nada de la carpeta
+privada se copió al repo (PDF, códigos esperados y leídos quedan fuera); aquí solo hay códigos sintéticos, conteos e ids.
+
+### Lectura de los PDF por máquina (zxing)
+
+`apps/api/scripts/leer_etiquetas.py --esperados` sobre cada PDF: cada página debe tener un **Code128** y un **QR** con el
+mismo texto, y el conjunto leído debe ser igual al esperado.
+
+| PDF | Páginas | Códigos leídos (Code128 y QR) | Faltantes / sobrantes frente a lo esperado |
+|---|---|---|---|
+| etiquetas por defecto de un envío de la relación A | 2 | `LUCG000001853-01`, `LUCG000001853-02` | 0 / 0 |
+| etiqueta a pedido del rótulo genérico repetido | 1 | `LUCG000001854-01` | 0 / 0 |
+| envío del formulario «Nuevo envío» (relación de captura) | 2 | `LUCG000001857-01`, `LUCG000001857-02` | 0 / 0 |
+| sobrante convertido en envío | 1 | `LUCG000001858-01` | 0 / 0 |
+
+### Resolvedor, recepción y captura
+
+| Paso | Resultado |
+|---|---|
+| Rótulo genérico repetido entre las relaciones A y B (`GEN-REEHYDA`) | resolvedor: **AMBIGUO** |
+| Su etiqueta a pedido (`LUCG000001854-01`) | resolvedor: **ENCONTRADO**, nivel `etiqueta` |
+| Lecturas en la recepción de A con los códigos leídos por zxing | **3 RECIBIDO** por etiqueta |
+| Sobrante `SOBR-REEHYDA` convertido en envío desde la sesión | guía LUCG `LUCG000001858`; releerlo da **YA_RECIBIDO** |
+| Envío del formulario (`cc461e34-3395-4cf0-997a-b279833844fa`) en la relación de captura `dbda0ccc-fdb0-4364-a0fc-97824876f20b` | recibido leyendo su etiqueta: **2 bultos recibidos** |
+
+### Acta de la relación A (`e3c6fab4-2240-4a6d-9cdb-d6203c928271`)
+
+| Tipo de renglón | Conteo |
+|---|---|
+| RECIBIDO | 3 |
+| FALTANTE | 1 (`SIM24-REEHYDA-F01`) |
+| SOBRANTE | 1, con guía LUCG `LUCG000001858` |
+| DANADO | 0 |
+| Huella | verificada |
+
+Cuenta del simulacro: `34633303-ed8c-4744-bb54-f63f5aebba03`; relación B: `498fd62e-52fd-40a5-9099-a016aa2f9a17`.
+
+Impresión física con lector real y primera recepción real en prod: `docs/runbooks/primera-recepcion.md` §9, no bloquean la
+fase (D-10).
