@@ -642,7 +642,7 @@ Plans:
 
 - [x] 02.5-01-PLAN.md — ADR-028, notas de dominio y permisos inventario.contar / inventario.cerrar (W1)
 - [x] 02.5-02-PLAN.md — ola 0: payloads de bodega en las pruebas, fixtures y carpetas de bodega e inventario (W1)
-- [ ] 02.5-03-PLAN.md — identificar_bulto en el resolvedor e idempotente público en app/core (W1)
+- [x] 02.5-03-PLAN.md — identificar_bulto en el resolvedor e idempotente público en app/core (W1)
 - [ ] 02.5-04-PLAN.md — migración 0020: NO_UBICADO, zona protegida, conteo de inventario, RLS [BLOCKING schema local]; dominio_check (W2)
 - [ ] 02.5-05-PLAN.md — TDD: zona en la derivación y conjuntos de inventario derivados de la matriz (W2)
 - [ ] 02.5-06-PLAN.md — servicio: payloads de bodega, invariante de zona, zona en el detalle y en comparar (W3)
