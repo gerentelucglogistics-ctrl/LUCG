@@ -76,3 +76,5 @@
   `test_un_solo_homonimo_por_recibir_fuera_de_la_sesion_se_recibe_en_su_relacion`.
   Mitigación: leer cada caja desde la sesión de la relación que la anunció (la consola enlaza a ella cuando el
   resultado es de otra relación) y, desde la fase 2.4, la etiqueta LUCG de cada bulto, que es única.
+
+**Enmendada por ADR-027** (fase 2.4): la etiqueta LUCG `guía-posición` se identifica antes del orden de esta decisión.
