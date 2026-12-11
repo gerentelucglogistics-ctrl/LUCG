@@ -58,7 +58,14 @@ from tests.envios.conftest import (
     datos_envio,
     nuevo_evento,
 )
-from tests.envios.test_exhaustivo_puro import _PAYLOADS, _RECAUDO_PREVIO, Esperado, esperado, tablas
+from tests.envios.test_exhaustivo_puro import (
+    _PAYLOADS,
+    _RECAUDO_PREVIO,
+    ZONA_PRUEBA,
+    Esperado,
+    esperado,
+    tablas,
+)
 from tests.fabricas import crear_actor, crear_cuenta_imile, sesion_en
 
 E = EstadoOperativo
@@ -84,6 +91,8 @@ TIPOS_USUARIO: tuple[TipoEvento, ...] = tuple(PERMISO_EVENTO)
 TIPOS_SIN_USUARIO: tuple[TipoEvento, ...] = tuple(t for t in T if t not in PERMISO_EVENTO)
 #: Tipos del envío (no de un bulto): con `bulto_id` son PayloadInvalido (`derivacion._del_envio`).
 TIPOS_DE_ENVIO = frozenset({T.RECAUDO_COBRADO, T.RECAUDO_LEGALIZADO, T.RECAUDO_GIRADO, T.CARGO_GENERADO})
+#: Tipos de bodega con payload obligatorio en el servicio (ADR-028).
+TIPOS_BODEGA = frozenset({T.CLASIFICADO, T.BLOQUEADO, T.DESBLOQUEADO})
 
 MOTIVO = "Prueba exhaustiva contra Postgres"
 ESTADOS_MD = Path(__file__).resolve().parents[4] / "docs" / "dominio" / "estados.md"
@@ -111,12 +120,28 @@ def custodia_tipica() -> dict[EstadoOperativo, TipoCustodia]:
 # --- escenario del módulo ------------------------------------------------------------------------------
 
 
+def zona_activa_real(s: Session) -> uuid.UUID:
+    """La primera zona activa de `app.zonas` (sembrada por 0005, una por municipio)."""
+    zona: uuid.UUID = s.execute(
+        text("select id from app.zonas where activo order by codigo limit 1")
+    ).scalar_one()
+    return zona
+
+
+def payload_de(tipo: TipoEvento, zona: uuid.UUID) -> dict[str, Any]:
+    """Payload de bodega de la exhaustiva pura (CLASIFICADO, BLOQUEADO, DESBLOQUEADO) con la zona real."""
+    assert tipo in TIPOS_BODEGA, tipo
+    (base,) = _PAYLOADS[tipo]
+    return {k: str(zona) if v == ZONA_PRUEBA else v for k, v in base.items()}
+
+
 @dataclass(frozen=True)
 class Escenario:
     cuenta: uuid.UUID
     actores: dict[str, uuid.UUID]  # rol → usuario real
     segundo_repartidor: uuid.UUID
     envios: dict[tuple[EstadoOperativo, EstadoRecaudo], uuid.UUID]
+    zona: uuid.UUID  # zona activa real: la de la preparación y la de los payloads de bodega
 
     def envio(self, origen: EstadoOperativo, tipo: TipoEvento) -> uuid.UUID:
         """Envío del origen con el recaudo previo que exige el tipo (D-15 de 0.2), PENDIENTE si no."""
@@ -150,7 +175,12 @@ def _llevar_al_origen(
         registrar_evento(s, nuevo_evento(tipo, A.USUARIO, actor_id=coordinador, envio_id=r.envio_id))
     ct, cid = _custodia_del_origen(origen, esc_parcial["segundo"])
     custodia: dict[str, str] = {"tipo": ct.value} | ({} if cid is None else {"id": str(cid)})
-    payload = {"motivo": MOTIVO, "estado_destino": origen.value, "custodia": custodia}
+    payload = {
+        "motivo": MOTIVO,
+        "estado_destino": origen.value,
+        "custodia": custodia,
+        "zona_id": str(esc_parcial["zona"]),
+    }
     registrar_evento(
         s, nuevo_evento(T.CORRECCION, A.USUARIO, actor_id=coordinador, envio_id=r.envio_id, payload=payload)
     )
@@ -165,13 +195,14 @@ def preparar_escenario(conexion_compartida: Connection) -> Escenario:
         cuenta = crear_cuenta_imile(s, "Exhaustiva")
         actores = {rol: crear_actor(s, rol, cuenta_id=cuenta) for rol in ROLES}
         segundo = crear_actor(s, "repartidor")
-        parcial = {"cuenta": cuenta, "actores": actores, "segundo": segundo}
+        zona = zona_activa_real(s)
+        parcial = {"cuenta": cuenta, "actores": actores, "segundo": segundo, "zona": zona}
         envios = {
             (origen, recaudo): _llevar_al_origen(s, parcial, origen, recaudo)
             for origen, recaudo in itertools.product(E, _CADENA_RECAUDO)
         }
         s.commit()  # libera el savepoint de la sesión; la transacción del módulo se revierte al final
-    return Escenario(cuenta, actores, segundo, envios)
+    return Escenario(cuenta, actores, segundo, envios, zona)
 
 
 # --- resultado esperado ----------------------------------------------------------------------------------
@@ -274,9 +305,11 @@ def _custodia_destino(
     return literal, {"REPARTIDOR": actor_id, "BODEGA": UBICACION}.get(literal)
 
 
-def _payloads(origen: EstadoOperativo | None, tipo: TipoEvento) -> list[dict[str, Any]]:
+def _payloads(origen: EstadoOperativo | None, tipo: TipoEvento, zona: uuid.UUID) -> list[dict[str, Any]]:
     if tipo is T.CORRECCION:
         return [payload_correccion(origen)]
+    if tipo in TIPOS_BODEGA:
+        return [payload_de(tipo, zona)]
     return _PAYLOADS.get(tipo, [{}])
 
 
@@ -299,7 +332,7 @@ def registrar_y_comprobar(
         r = resultado_esperado(origen, tipo, actor, rol)
     actor_id = esc.actores[rol] if actor is A.USUARIO and rol is not None else None
     alcanzados: set[EstadoOperativo] = set()
-    for payload in _payloads(origen, tipo):
+    for payload in _payloads(origen, tipo, esc.zona):
         savepoint = s.begin_nested()
         try:
             alcanzado = _un_caso(s, esc, origen, tipo, actor, actor_id, payload, r, dirigido, caso)
