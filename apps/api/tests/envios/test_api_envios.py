@@ -423,3 +423,34 @@ def test_openapi_sin_nombres_de_esquema_repetidos(client: TestClient) -> None:
     # Dos modelos con el mismo nombre se publican como «app__modules__...»: el cliente TS perdería el nombre.
     esquemas = client.get("/openapi.json").json()["components"]["schemas"]
     assert not [nombre for nombre in esquemas if "__" in nombre]
+
+
+# --- zona del envío (ADR-028 §1) -------------------------------------------------------------------
+
+
+def test_detalle_zona_null_sin_clasificar(
+    api: TestClient, sesion_lucg: Session, interno: dict[str, str]
+) -> None:
+    envio = _llegada(sesion_lucg, crear_cuenta(sesion_lucg), _guia())
+    e = api.get(f"/api/v1/envios/{envio}", headers=interno).json()
+    assert e["zona"] is None
+
+
+def test_detalle_zona_con_id_codigo_y_nombre(
+    api: TestClient, sesion_lucg: Session, interno: dict[str, str], actores: Actores, zona_activa: uuid.UUID
+) -> None:
+    envio = _llegada(sesion_lucg, crear_cuenta(sesion_lucg), _guia())
+    clasificado = nuevo_evento(
+        TipoEvento.CLASIFICADO,
+        USUARIO,
+        actor_id=actor_para(actores, TipoEvento.CLASIFICADO),
+        envio_id=envio,
+        payload={"zona_id": str(zona_activa)},
+    )
+    registrar_evento(sesion_lucg, clasificado)
+    codigo, nombre = sesion_lucg.execute(
+        text("select codigo, nombre from app.zonas where id = :z"), {"z": zona_activa}
+    ).one()
+    e = api.get(f"/api/v1/envios/{envio}", headers=interno).json()
+    assert e["zona"] == {"id": str(zona_activa), "codigo": codigo, "nombre": nombre}
+    assert e["estado_operativo"] == "DISPONIBLE_ASIGNACION"

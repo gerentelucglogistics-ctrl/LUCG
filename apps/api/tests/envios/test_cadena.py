@@ -398,9 +398,13 @@ def test_evento_legado_con_custodia_de_otro_sigue_derivando(
     envio, otro = _custodia_legada_para_otro(sesion_lucg, actores)
     comparar_con_derivacion(sesion_lucg, envio)
     [b] = bultos_detalle(sesion_lucg, envio)
+    zona = sesion_lucg.execute(
+        text("select zona_id from app.envios where id = :e"), {"e": envio}
+    ).scalar_one()
     guardado = Guardado(
         ("EN_PODER_REPARTIDOR", "REPARTIDOR", otro),
         {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"])},
+        zona,
     )
     assert not difiere(guardado, derivar_guardado(sesion_lucg, envio))  # lo que mira `comparar`
     r = api.get(f"/api/v1/envios/{envio}/custodia", headers=interno)
