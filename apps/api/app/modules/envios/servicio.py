@@ -37,9 +37,10 @@ Orden (RESEARCH, Patrón 4):
    `valor_nuevo`).
 4. Carreras: si el id aparece con el envío bloqueado o el INSERT choca con la PK de eventos, el savepoint se
    revierte (no queda el envío recién creado) y se resuelve como en el paso 2; si el id no es visible (otra
-   cuenta), EventoIdReutilizado. Si al crear el envío una referencia o un bulto ya es de otro envío de la
+   cuenta), EventoIdReutilizado. Si al crear el envío una referencia externa ya es de otro envío de la
    cuenta (unicidad por cuenta), CodigoDeOtroEnvio (409); se detecta por la restricción, sin consulta previa,
-   así no hay ventana de carrera ni depende de lo que la RLS deje ver.
+   así no hay ventana de carrera ni depende de lo que la RLS deje ver. Los códigos de bulto son únicos por
+   envío (0018, ADR-026): repetir uno de otro envío de la cuenta se admite.
    Crear un envío de una cuenta INACTIVA → CuentaInactiva (409, D-11 de 2.1); los eventos sobre envíos
    existentes de esa cuenta siguen.
 
@@ -169,10 +170,10 @@ class _YaRegistrado(Exception):
 
 
 _PK_EVENTOS = "eventos_pkey"
-# Unicidad por cuenta de referencias y códigos de bulto: chocar al crear el envío es un error de dominio.
-_UNICAS_DE_CODIGO = frozenset(
-    {"referencias_externas_cuenta_id_tipo_valor_key", "bultos_cuenta_id_codigo_key"}
-)
+# Unicidad por cuenta de las referencias externas: chocar al crear el envío es un error de dominio.
+# Los códigos de bulto son únicos por envío (0018, ADR-026); Pydantic ya rechaza códigos repetidos
+# dentro del envío.
+_UNICAS_DE_CODIGO = frozenset({"referencias_externas_cuenta_id_tipo_valor_key"})
 
 
 def _restriccion(e: IntegrityError) -> str | None:
