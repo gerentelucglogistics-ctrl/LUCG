@@ -7,6 +7,8 @@ permiso del tipo (D-06) y `UBICACION` la bodega del catálogo (D-11). `eventos_a
 `proyeccion_guardada`, `bultos_guardados` y `bultos_detalle` leen lo guardado para compararlo con
 `derivar_estado`/`derivar_envio` (`derivar_guardado`, `comparar_con_derivacion`; D-05 de 2.2).
 `cuenta_todo` y `cuenta_dos` son cuentas con las fixtures IMILE importadas una vez por módulo (seguimiento).
+`zona_activa`/`zona_de_catalogo` y `payload_bodega` dan el payload que exige el servicio a CLASIFICADO,
+BLOQUEADO y DESBLOQUEADO (ADR-028); `ZONA_PURA` es la zona fija de las pruebas sin base.
 """
 
 import uuid
@@ -39,6 +41,10 @@ UBICACION = BODEGA_PRINCIPAL
 ROLES_ACTOR = ("bodega", "repartidor", "coordinador", "superadministrador")
 #: Payload mínimo de un SINIESTRO de usuario (D-09): valor cobrado en texto decimal y soporte.
 PAYLOAD_SINIESTRO: dict[str, Any] = {"valor_cobrado": "0", "soporte": "prueba"}
+#: Zona de las pruebas puras: la derivación no consulta el catálogo de zonas.
+ZONA_PURA = uuid.UUID(int=301)
+#: Observación de los payloads de bodega (BLOQUEADO con motivo OTRO y DESBLOQUEADO la exigen, D-16).
+OBSERVACION = "prueba"
 
 Actores = dict[str, uuid.UUID]
 
@@ -52,6 +58,33 @@ def crear_actores(s: Session) -> Actores:
 def actores(sesion_lucg: Session) -> Actores:
     """Actores reales (rol → id de app.usuarios) en la transacción de `sesion_lucg`."""
     return crear_actores(sesion_lucg)
+
+
+def zona_de_catalogo(s: Session) -> uuid.UUID:
+    """La primera zona activa de `app.zonas` (sembrada por 0005, una por municipio)."""
+    zona: uuid.UUID = s.execute(
+        text("select id from app.zonas where activo order by codigo limit 1")
+    ).scalar_one()
+    return zona
+
+
+@pytest.fixture
+def zona_activa(sesion_lucg: Session) -> uuid.UUID:
+    """Una zona activa real del catálogo, para los payloads de bodega."""
+    return zona_de_catalogo(sesion_lucg)
+
+
+def payload_bodega(tipo: TipoEvento, zona: uuid.UUID) -> dict[str, Any]:
+    """Payload que exige el servicio (ADR-028): CLASIFICADO {zona_id}, BLOQUEADO {motivo OTRO, observacion},
+    DESBLOQUEADO {observacion, zona_id} (la zona por si el envío aún no tiene; siempre la misma). `{}` para
+    los demás tipos, así un recorrido de varios tipos lo usa sin distinguir."""
+    if tipo is TipoEvento.CLASIFICADO:
+        return {"zona_id": str(zona)}
+    if tipo is TipoEvento.BLOQUEADO:
+        return {"motivo": "OTRO", "observacion": OBSERVACION}
+    if tipo is TipoEvento.DESBLOQUEADO:
+        return {"observacion": OBSERVACION, "zona_id": str(zona)}
+    return {}
 
 
 @pytest.fixture
@@ -117,8 +150,12 @@ def llevar_a_ruta(
     s: Session, actores: Actores, envio_id: uuid.UUID, bulto_id: uuid.UUID | None = None
 ) -> None:
     """De RECIBIDO_BODEGA a EN_RUTA por la matriz (CLASIFICADO, ASIGNADO, custodia del repartidor, ruta)."""
+    zona = zona_de_catalogo(s)
     for tipo in (TipoEvento.CLASIFICADO, TipoEvento.ASIGNADO):
-        registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id, bulto_id=bulto_id))
+        ev = de_usuario(
+            actores, tipo, envio_id=envio_id, bulto_id=bulto_id, payload=payload_bodega(tipo, zona)
+        )
+        registrar_evento(s, ev)
     repartidor = actores["repartidor"]
     for tipo in (TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.RUTA_INICIADA):
         ev = nuevo_evento(tipo, ActorTipo.USUARIO, actor_id=repartidor, envio_id=envio_id, bulto_id=bulto_id)

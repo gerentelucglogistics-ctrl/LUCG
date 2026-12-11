@@ -57,6 +57,7 @@ from tests.envios.conftest import (
     comparar_con_derivacion,
     datos_envio,
     nuevo_evento,
+    zona_de_catalogo,
 )
 from tests.envios.test_exhaustivo_puro import (
     _PAYLOADS,
@@ -118,14 +119,6 @@ def custodia_tipica() -> dict[EstadoOperativo, TipoCustodia]:
 
 
 # --- escenario del módulo ------------------------------------------------------------------------------
-
-
-def zona_activa_real(s: Session) -> uuid.UUID:
-    """La primera zona activa de `app.zonas` (sembrada por 0005, una por municipio)."""
-    zona: uuid.UUID = s.execute(
-        text("select id from app.zonas where activo order by codigo limit 1")
-    ).scalar_one()
-    return zona
 
 
 def payload_de(tipo: TipoEvento, zona: uuid.UUID) -> dict[str, Any]:
@@ -195,7 +188,7 @@ def preparar_escenario(conexion_compartida: Connection) -> Escenario:
         cuenta = crear_cuenta_imile(s, "Exhaustiva")
         actores = {rol: crear_actor(s, rol, cuenta_id=cuenta) for rol in ROLES}
         segundo = crear_actor(s, "repartidor")
-        zona = zona_activa_real(s)
+        zona = zona_de_catalogo(s)
         parcial = {"cuenta": cuenta, "actores": actores, "segundo": segundo, "zona": zona}
         envios = {
             (origen, recaudo): _llevar_al_origen(s, parcial, origen, recaudo)

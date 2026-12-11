@@ -30,7 +30,9 @@ from tests.envios.conftest import (
     datos_envio,
     eventos_aplicables,
     nuevo_evento,
+    payload_bodega,
     proyeccion_guardada,
+    zona_de_catalogo,
 )
 from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto
 
@@ -57,8 +59,10 @@ def actores(engine: Engine) -> Actores:
     return creados
 
 
-def _de_usuario(actores: Actores, tipo: TipoEvento, envio_id: uuid.UUID) -> EventoNuevo:
-    return nuevo_evento(tipo, USUARIO, envio_id=envio_id, actor_id=actor_para(actores, tipo))
+def _de_usuario(s: Session, actores: Actores, tipo: TipoEvento, envio_id: uuid.UUID) -> EventoNuevo:
+    """Evento de bodega con el payload que exige el servicio (ADR-028)."""
+    payload = payload_bodega(tipo, zona_de_catalogo(s))
+    return nuevo_evento(tipo, USUARIO, envio_id=envio_id, actor_id=actor_para(actores, tipo), payload=payload)
 
 
 def _sesion(engine: Engine, *, espera: bool = False) -> Session:
@@ -105,9 +109,9 @@ def test_concurrencia_for_update_serializa_el_envio(engine: Engine, actores: Act
 
     a = _sesion(engine)
     try:
-        registrar_evento(a, _de_usuario(actores, TipoEvento.CLASIFICADO, envio_id))
+        registrar_evento(a, _de_usuario(a, actores, TipoEvento.CLASIFICADO, envio_id))
         # A tiene el envío bloqueado sin commit: B espera el FOR UPDATE hasta el lock_timeout.
-        segundo = _de_usuario(actores, TipoEvento.BLOQUEADO, envio_id)
+        segundo = _de_usuario(a, actores, TipoEvento.BLOQUEADO, envio_id)
         with _sesion(engine, espera=True) as b, pytest.raises(OperationalError, match="lock timeout"):
             registrar_evento(b, segundo)
         a.commit()

@@ -54,6 +54,7 @@ from tests.envios.conftest import (
     eventos_aplicables,
     llevar_a_ruta,
     nuevo_evento,
+    payload_bodega,
 )
 from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, poner_estado_cuenta
 
@@ -612,14 +613,14 @@ def test_idempotencia_distinto_contenido_es_id_reutilizado(
 
 
 def test_idempot_bodega_principal_solo_equivale_a_nula_en_el_conector(
-    sesion_lucg: Session, actores: Actores
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
 ) -> None:
     """D-15 de 2.2: la equivalencia «sin bodega = principal» es solo para eventos legados del conector
     (tests/envios/test_custodia.py); un evento de usuario guardado sin bodega reenviado con ella no es el
     mismo evento."""
     cuenta, guia = crear_cuenta(sesion_lucg), _guia()
     _, r = _llegada(sesion_lucg, cuenta, guia)
-    ev = de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=r.envio_id)
+    ev = _de_bodega(actores, TipoEvento.CLASIFICADO, zona_activa, envio_id=r.envio_id)
     registrar_evento(sesion_lucg, ev)
     with pytest.raises(EventoIdReutilizado) as e:
         registrar_evento(sesion_lucg, ev.model_copy(update={"ubicacion_id": UBICACION}))
@@ -1004,6 +1005,11 @@ def test_diferencias_ignoran_lo_que_agrega_el_servidor(sesion_lucg: Session) -> 
 # --- eventos por bulto (D-01..D-05 de 2.2, ADR-023) ----------------------------------------------
 
 
+def _de_bodega(actores: Actores, tipo: TipoEvento, zona: uuid.UUID, **kw: Any) -> EventoNuevo:
+    """Evento de bodega con el payload que exige el servicio (ADR-028)."""
+    return de_usuario(actores, tipo, payload=payload_bodega(tipo, zona), **kw)
+
+
 def _estados(s: Session, envio_id: uuid.UUID) -> list[str]:
     return [b["estado"] for b in bultos_detalle(s, envio_id)]
 
@@ -1019,9 +1025,11 @@ def _rastro(s: Session, envio_id: uuid.UUID) -> tuple[Any, ...]:
     )
 
 
-def test_bulto_evento_dirigido_cambia_solo_ese_bulto(sesion_lucg: Session, actores: Actores) -> None:
+def test_bulto_evento_dirigido_cambia_solo_ese_bulto(
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
+) -> None:
     envio_id, (b1, b2) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
-    ev = de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id, bulto_id=b1)
+    ev = _de_bodega(actores, TipoEvento.CLASIFICADO, zona_activa, envio_id=envio_id, bulto_id=b1)
     r = registrar_evento(sesion_lucg, ev)
 
     assert _estados(sesion_lucg, envio_id) == ["DISPONIBLE_ASIGNACION", "RECIBIDO_BODEGA"]
@@ -1031,19 +1039,25 @@ def test_bulto_evento_dirigido_cambia_solo_ese_bulto(sesion_lucg: Session, actor
     assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "RECIBIDO_BODEGA"
     comparar_con_derivacion(sesion_lucg, envio_id)
 
-    registrar_evento(sesion_lucg, de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id, bulto_id=b2))
+    registrar_evento(
+        sesion_lucg, _de_bodega(actores, TipoEvento.CLASIFICADO, zona_activa, envio_id=envio_id, bulto_id=b2)
+    )
     assert _estados(sesion_lucg, envio_id) == ["DISPONIBLE_ASIGNACION"] * 2
     assert _envio(sesion_lucg, envio_id)["estado_operativo"] == "DISPONIBLE_ASIGNACION"
     comparar_con_derivacion(sesion_lucg, envio_id)
 
 
-def test_bulto_sin_bulto_id_cambia_solo_los_que_lo_admiten(sesion_lucg: Session, actores: Actores) -> None:
+def test_bulto_sin_bulto_id_cambia_solo_los_que_lo_admiten(
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
+) -> None:
     """D-03: CLASIFICADO del envío con un bulto en RECIBIDO_BODEGA y otro BLOQUEADO_BODEGA."""
     envio_id, (_, b2) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
-    registrar_evento(sesion_lucg, de_usuario(actores, TipoEvento.BLOQUEADO, envio_id=envio_id, bulto_id=b2))
+    registrar_evento(
+        sesion_lucg, _de_bodega(actores, TipoEvento.BLOQUEADO, zona_activa, envio_id=envio_id, bulto_id=b2)
+    )
     assert _estados(sesion_lucg, envio_id) == ["RECIBIDO_BODEGA", "BLOQUEADO_BODEGA"]
 
-    ev = de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id)
+    ev = _de_bodega(actores, TipoEvento.CLASIFICADO, zona_activa, envio_id=envio_id)
     registrar_evento(sesion_lucg, ev)
     assert _estados(sesion_lucg, envio_id) == ["DISPONIBLE_ASIGNACION", "BLOQUEADO_BODEGA"]
     assert _evento_guardado(sesion_lucg, ev.id)["bulto_id"] is None
@@ -1060,18 +1074,21 @@ def test_bulto_ninguno_admite_es_409_sin_rastro(sesion_lucg: Session, actores: A
     assert _rastro(sesion_lucg, envio_id) == antes
 
 
-def test_bulto_dirigido_que_no_lo_admite_es_409_sin_rastro(sesion_lucg: Session, actores: Actores) -> None:
+def test_bulto_dirigido_que_no_lo_admite_es_409_sin_rastro(
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
+) -> None:
     envio_id, (b1, _) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
     antes = _rastro(sesion_lucg, envio_id)
     with pytest.raises(TransicionInvalida):
         registrar_evento(
-            sesion_lucg, de_usuario(actores, TipoEvento.DESBLOQUEADO, envio_id=envio_id, bulto_id=b1)
+            sesion_lucg,
+            _de_bodega(actores, TipoEvento.DESBLOQUEADO, zona_activa, envio_id=envio_id, bulto_id=b1),
         )
     assert _rastro(sesion_lucg, envio_id) == antes
 
 
 def test_bulto_de_otro_envio_o_inexistente_es_bulto_no_encontrado(
-    sesion_lucg: Session, actores: Actores
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
 ) -> None:
     cuenta = crear_cuenta(sesion_lucg)
     envio_id, _ = envio_dos_bultos(sesion_lucg, cuenta)
@@ -1081,7 +1098,9 @@ def test_bulto_de_otro_envio_o_inexistente_es_bulto_no_encontrado(
         with pytest.raises(BultoNoEncontrado) as e:
             registrar_evento(
                 sesion_lucg,
-                de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id, bulto_id=bulto_id),
+                _de_bodega(
+                    actores, TipoEvento.CLASIFICADO, zona_activa, envio_id=envio_id, bulto_id=bulto_id
+                ),
             )
         assert (e.value.codigo, e.value.status) == ("BULTO_NO_ENCONTRADO", 422)
     assert _rastro(sesion_lucg, envio_id) == antes
@@ -1094,14 +1113,16 @@ def test_bulto_id_con_envio_nuevo_es_payload_invalido(sesion_lucg: Session) -> N
     assert _conteo_guia(sesion_lucg, cuenta, guia) == SIN_NADA
 
 
-def test_bulto_proyeccion_igual_a_derivacion_tras_cada_evento(sesion_lucg: Session, actores: Actores) -> None:
+def test_bulto_proyeccion_igual_a_derivacion_tras_cada_evento(
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
+) -> None:
     """D-05: tras cada evento válido, bultos y envío guardados == derivar_envio sobre lo guardado."""
     envio_id, (b1, b2) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
     comparar_con_derivacion(sesion_lucg, envio_id)
     pasos = [
-        de_usuario(actores, TipoEvento.BLOQUEADO, envio_id=envio_id, bulto_id=b2),
-        de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id),
-        de_usuario(actores, TipoEvento.DESBLOQUEADO, envio_id=envio_id, bulto_id=b2),
+        _de_bodega(actores, TipoEvento.BLOQUEADO, zona_activa, envio_id=envio_id, bulto_id=b2),
+        _de_bodega(actores, TipoEvento.CLASIFICADO, zona_activa, envio_id=envio_id),
+        _de_bodega(actores, TipoEvento.DESBLOQUEADO, zona_activa, envio_id=envio_id, bulto_id=b2),
         de_usuario(actores, TipoEvento.ASIGNADO, envio_id=envio_id, bulto_id=b1),
         nuevo_evento(ENTREGA, CONECTOR, envio_id=envio_id),
     ]

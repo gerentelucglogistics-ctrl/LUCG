@@ -54,7 +54,9 @@ from tests.envios.conftest import (
     derivar_guardado,
     eventos_aplicables,
     nuevo_evento,
+    payload_bodega,
     proyeccion_guardada,
+    zona_de_catalogo,
 )
 from tests.fabricas import crear_contrato, crear_cuenta
 
@@ -114,15 +116,22 @@ def _custodia(custodia: dict[str, Any], actores: Actores) -> dict[str, Any]:
     return custodia if custodio is None else {**custodia, "id": str(custodio)}
 
 
-def _payload(tipo: TipoEvento, payload: dict[str, Any] | None, actores: Actores) -> dict[str, Any]:
+def _payload(
+    tipo: TipoEvento, payload: dict[str, Any] | None, actores: Actores, zona: uuid.UUID
+) -> dict[str, Any]:
+    """Payload válido para el servicio: SINIESTRO (D-09), bodega (ADR-028) y CORRECCION con custodio real y
+    `zona_id` (una corrección a DISPONIBLE_ASIGNACION deja zona; siempre la misma)."""
     if tipo is T.SINIESTRO:
         return dict(PAYLOAD_SINIESTRO)
+    if tipo is T.CORRECCION and payload is not None:
+        payload = {**payload, "zona_id": str(zona)}
     if payload and "custodia" in payload:
         return {**payload, "custodia": _custodia(payload["custodia"], actores)}
-    return payload or {}
+    return payload or payload_bodega(tipo, zona)
 
 
 def _registrar_secuencia(s: Session, envio_id: uuid.UUID, pasos: Sequence[Paso], actores: Actores) -> None:
+    zona = zona_de_catalogo(s)
     for (tipo, actor), payload in pasos:
         ev = nuevo_evento(
             tipo,
@@ -130,7 +139,7 @@ def _registrar_secuencia(s: Session, envio_id: uuid.UUID, pasos: Sequence[Paso],
             envio_id=envio_id,
             actor_id=actor_para(actores, tipo) if actor is USUARIO else None,
             ubicacion_id=UBICACION,
-            payload=_payload(tipo, payload, actores),
+            payload=_payload(tipo, payload, actores, zona),
         )
         try:
             registrar_evento(s, ev)
@@ -263,6 +272,7 @@ def _caso_bultos(
         envio_nuevo=datos_envio(cuenta, guia, bultos=codigos, monto_recaudo=monto),
     )
     ids = [b["id"] for b in bultos_detalle(s, r.envio_id)]
+    zona = zona_de_catalogo(s)
     _verificar_bultos(s, r.envio_id, monto)
     for ((tipo, actor), payload), indice in pasos:
         bulto_id = None if indice is None or tipo in _DEL_ENVIO else ids[indice % n_bultos]
@@ -273,7 +283,7 @@ def _caso_bultos(
             bulto_id=bulto_id,
             actor_id=actor_para(actores, tipo) if actor is USUARIO else None,
             ubicacion_id=UBICACION,
-            payload=_payload(tipo, payload, actores),
+            payload=_payload(tipo, payload, actores, zona),
         )
         antes = bultos_detalle(s, r.envio_id), proyeccion_guardada(s, r.envio_id)
         try:
