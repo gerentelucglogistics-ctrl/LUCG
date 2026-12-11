@@ -27,6 +27,7 @@ function detalle(estado: string, extra: object = {}) {
     nombre_archivo: "llegada.xlsx",
     sha256: "x",
     formato: "XLSX",
+    origen: "ARCHIVO",
     fecha_anunciada: "2026-12-10",
     estado,
     filas_total: 2,
@@ -169,6 +170,71 @@ describe("Relacion", () => {
     renderConConsulta(ui, { ruta: RUTA });
     expect(await screen.findByText(/no se procesó completo/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Iniciar recepción" })).toBeInTheDocument();
+  });
+
+  it("una relación de captura se muestra como «Captura en consola», sin archivo", async () => {
+    responder("ABIERTA", TODOS, { origen: "CAPTURA", nombre_archivo: null, sha256: null, formato: null, filas: [] });
+    renderConConsulta(ui, { ruta: RUTA });
+    expect(await screen.findByText(/Captura en consola/)).toBeInTheDocument();
+    expect(screen.queryByText(/Archivo sin nombre/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Del archivo/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Iniciar recepción" })).toBeInTheDocument();
+  });
+
+  it("una captura CERRADA no ofrece «Iniciar recepción» (ADR-027 §4)", async () => {
+    responder("CERRADA", TODOS, { origen: "CAPTURA", nombre_archivo: null, sha256: null, formato: null, filas: [] });
+    renderConConsulta(ui, { ruta: RUTA });
+    await screen.findByText(/Captura en consola/);
+    expect(screen.queryByRole("link", { name: "Iniciar recepción" })).not.toBeInTheDocument();
+  });
+
+  it("una relación por archivo CERRADA sigue ofreciendo «Iniciar recepción» (ADR-024)", async () => {
+    responder("CERRADA", TODOS);
+    renderConConsulta(ui, { ruta: RUTA });
+    expect(await screen.findByRole("link", { name: "Iniciar recepción" })).toHaveAttribute("href", "/consola/recepcion/r1");
+  });
+
+  it("«Imprimir etiquetas» solo aparece con etiquetas.imprimir", async () => {
+    responder("ABIERTA", TODOS);
+    renderConConsulta(ui, { ruta: RUTA });
+    await screen.findByRole("link", { name: "Iniciar recepción" });
+    expect(screen.queryByRole("button", { name: "Imprimir etiquetas" })).not.toBeInTheDocument();
+  });
+
+  it("«Imprimir etiquetas» pide el PDF de la relación con Idempotency-Key y lo abre", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:pdf");
+    URL.revokeObjectURL = vi.fn();
+    const abrir = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      responder("ABIERTA", [...TODOS, "etiquetas.imprimir"]);
+      POST.mockResolvedValue({ data: new Blob(["%PDF"], { type: "application/pdf" }), response: new Response() });
+      renderConConsulta(ui, { ruta: RUTA });
+      await userEvent.click(await screen.findByRole("button", { name: "Imprimir etiquetas" }));
+      await waitFor(() => expect(abrir).toHaveBeenCalledWith("blob:pdf", "_blank", "noopener"));
+      const [ruta, opciones] = POST.mock.calls[0]!;
+      expect(ruta).toBe("/api/v1/etiquetas");
+      expect(opciones.body).toEqual({ relacion_id: "r1", a_pedido: false });
+      expect(opciones.parseAs).toBe("blob");
+      expect(opciones.params.header["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
+    } finally {
+      abrir.mockRestore();
+    }
+  });
+
+  it("un rechazo de etiquetas muestra el texto de su código, sin valores", async () => {
+    responder("ABIERTA", [...TODOS, "etiquetas.imprimir"]);
+    POST.mockResolvedValue({ error: { title: "SIN_BULTOS_POR_ETIQUETAR" }, response: new Response(null, { status: 409 }) });
+    renderConConsulta(ui, { ruta: RUTA });
+    await userEvent.click(await screen.findByRole("button", { name: "Imprimir etiquetas" }));
+    expect(await screen.findByText(/No hay bultos por etiquetar/)).toBeInTheDocument();
+  });
+
+  it("un 409 CUENTA_CON_CONECTOR al imprimir muestra su texto", async () => {
+    responder("ABIERTA", [...TODOS, "etiquetas.imprimir"]);
+    POST.mockResolvedValue({ error: { title: "CUENTA_CON_CONECTOR" }, response: new Response(null, { status: 409 }) });
+    renderConConsulta(ui, { ruta: RUTA });
+    await userEvent.click(await screen.findByRole("button", { name: "Imprimir etiquetas" }));
+    expect(await screen.findByText(/La cuenta usa un conector/)).toBeInTheDocument();
   });
 
   it("ABIERTA sin codigo_error no muestra el aviso de archivo a medias", async () => {

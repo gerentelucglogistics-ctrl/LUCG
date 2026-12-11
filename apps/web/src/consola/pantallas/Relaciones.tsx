@@ -27,7 +27,7 @@ type Relacion = NonNullable<ReturnType<typeof useRelaciones>["data"]>["items"][n
 const COLUMNAS: ColumnaTabla<Relacion>[] = [
   { clave: "creado", titulo: "Subida", celda: (r) => fechaHora(r.creado_en) },
   { clave: "cuenta", titulo: "Cuenta", celda: (r) => r.cuenta_nombre },
-  { clave: "archivo", titulo: "Archivo", celda: (r) => r.nombre_archivo ?? "Sin nombre" },
+  { clave: "archivo", titulo: "Archivo", celda: (r) => (r.origen === "CAPTURA" ? "Captura en consola" : (r.nombre_archivo ?? "Sin nombre")) },
   { clave: "anunciada", titulo: "Llegada anunciada", celda: (r) => fechaCorta(r.fecha_anunciada) },
   { clave: "estado", titulo: "Estado", celda: (r) => textoEstadoRelacion(r.estado) },
   { clave: "creados", titulo: "Envíos", numerica: true, celda: (r) => String(r.envios_creados) },

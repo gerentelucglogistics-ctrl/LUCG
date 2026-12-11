@@ -5,6 +5,7 @@ import { api } from "../../lib";
 import { claveImportacion } from "./clave";
 import { descargar } from "./descargar";
 import { datos } from "./errores";
+import { imprimirPdf } from "./imprimir";
 
 type Esquemas = components["schemas"];
 type Consulta<Ruta extends keyof paths> = paths[Ruta] extends { get: { parameters: { query?: infer Q } } } ? NonNullable<Q> : never;
@@ -991,6 +992,52 @@ export function useCerrarRelacion(id: string) {
       }),
     useInvalidarRecepcion(id),
   );
+}
+
+/** Captura rápida (D-01..D-04): crea el envío en la relación de captura del día; la API decide todo lo demás. */
+export function useCapturar() {
+  const cliente = useQueryClient();
+  return useEscritura(
+    ({ clave, ...captura }: Esquemas["CapturaIn"] & ConClave) =>
+      api.POST("/api/v1/capturas", { params: { header: cabecera(clave) }, body: captura }),
+    () =>
+      Promise.all([
+        cliente.invalidateQueries({ queryKey: claves.relaciones }),
+        cliente.invalidateQueries({ queryKey: ["resolver"] }),
+      ]),
+  );
+}
+
+/** Crea el envío de un sobrante (D-05) con los datos capturados; la API rechaza un sobrante ya capturado o en acta. */
+export function useCrearEnvioDeSobrante(relacionId: string) {
+  return useEscritura(
+    ({ novedadId, clave, ...envio }: Esquemas["EnvioDeSobranteIn"] & { novedadId: string } & ConClave) =>
+      api.POST("/api/v1/relaciones/{relacion_id}/sobrantes/{novedad_id}/envio", {
+        params: { path: { relacion_id: relacionId, novedad_id: novedadId }, header: cabecera(clave) },
+        body: envio,
+      }),
+    useInvalidarRecepcion(relacionId),
+  );
+}
+
+type PedidoEtiquetas = Omit<Esquemas["EtiquetasIn"], "a_pedido"> & { a_pedido?: boolean };
+
+/**
+ * Pide el PDF de etiquetas de un envío o de una relación (D-07, D-09) y lo abre para imprimir. Una clave por clic:
+ * cada impresión queda auditada. La API decide qué bultos se etiquetan (D-08) y qué datos muestra.
+ */
+export function useImprimirEtiquetas() {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: ({ clave, a_pedido = false, ...pedido }: PedidoEtiquetas & ConClave) =>
+      imprimirPdf(
+        api.POST("/api/v1/etiquetas", {
+          params: { header: cabecera(clave) },
+          body: { ...pedido, a_pedido },
+          parseAs: "blob",
+        }),
+      ),
+  });
 }
 
 /** Página de actas; los filtros los aplica la API. */

@@ -7,7 +7,9 @@ import { renderConConsulta } from "../lib/prueba";
 import { BuscarEnvio, DetalleEnvio } from "./Envio";
 
 const GET = vi.fn();
-vi.mock("../../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a) } }));
+const POST = vi.fn();
+vi.mock("../../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a), POST: (...a: unknown[]) => POST(...a) } }));
+let permisos: string[] = [];
 
 const CUENTA = { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true };
 const ENVIO = {
@@ -73,6 +75,7 @@ const CADENA = {
 function responder(resolver: unknown, detalle: unknown = { data: ENVIO }, custodia: unknown = { data: CADENA }) {
   GET.mockImplementation(async (ruta: string) => {
     if (ruta === "/api/v1/cuentas") return { data: [CUENTA] };
+    if (ruta === "/api/v1/yo") return { data: { usuario: "ana", permisos } };
     if (ruta === "/api/v1/envios/resolver") return resolver;
     if (ruta === "/api/v1/envios/{envio_id}") return detalle;
     if (ruta === "/api/v1/envios/{envio_id}/custodia") return typeof custodia === "function" ? custodia() : custodia;
@@ -89,7 +92,11 @@ const ui = (
   </Routes>
 );
 
-beforeEach(() => GET.mockReset());
+beforeEach(() => {
+  GET.mockReset();
+  POST.mockReset();
+  permisos = [];
+});
 afterEach(() => act(() => onlineManager.setOnline(true)));
 
 async function buscar(texto: string) {
@@ -173,6 +180,62 @@ describe("Detalle de envío", () => {
     responder({ data: undefined });
     renderConConsulta(ui, { ruta: "/consola/envios/e1" });
     expect(await screen.findByText(/Sin conexión/)).toBeInTheDocument();
+  });
+});
+
+describe("Imprimir etiquetas del envío", () => {
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => "blob:pdf");
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  it("sin etiquetas.imprimir no muestra el botón", async () => {
+    responder({ data: undefined });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await screen.findByRole("heading", { name: "LUCG-0001" });
+    expect(screen.queryByRole("button", { name: "Imprimir etiquetas" })).not.toBeInTheDocument();
+  });
+
+  it("pide el PDF del envío con una clave por clic y lo abre en una pestaña", async () => {
+    permisos = ["etiquetas.imprimir"];
+    responder({ data: undefined });
+    POST.mockResolvedValue({ data: new Blob(["%PDF"], { type: "application/pdf" }), response: new Response() });
+    const abrir = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+      const boton = await screen.findByRole("button", { name: "Imprimir etiquetas" });
+      await userEvent.click(boton);
+      await vi.waitFor(() => expect(abrir).toHaveBeenCalledWith("blob:pdf", "_blank", "noopener"));
+      await userEvent.click(boton);
+      await vi.waitFor(() => expect(POST).toHaveBeenCalledTimes(2));
+      const [ruta, opciones] = POST.mock.calls[0]!;
+      expect(ruta).toBe("/api/v1/etiquetas");
+      expect(opciones.body).toEqual({ envio_id: "e1", a_pedido: false });
+      expect(opciones.parseAs).toBe("blob");
+      const claves = POST.mock.calls.map(([, o]) => o.params.header["Idempotency-Key"]);
+      expect(claves[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(claves[0]).not.toBe(claves[1]);
+    } finally {
+      abrir.mockRestore();
+    }
+  });
+
+  it("un 409 CUENTA_CON_CONECTOR muestra su texto", async () => {
+    permisos = ["etiquetas.imprimir"];
+    responder({ data: undefined });
+    POST.mockResolvedValue({ error: { title: "CUENTA_CON_CONECTOR" }, response: new Response(null, { status: 409 }) });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await userEvent.click(await screen.findByRole("button", { name: "Imprimir etiquetas" }));
+    expect(await screen.findByText(/La cuenta usa un conector/)).toBeInTheDocument();
+  });
+
+  it("sin conexión el botón está deshabilitado", async () => {
+    permisos = ["etiquetas.imprimir"];
+    responder({ data: undefined });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const boton = await screen.findByRole("button", { name: "Imprimir etiquetas" });
+    act(() => onlineManager.setOnline(false));
+    expect(boton).toBeDisabled();
   });
 });
 

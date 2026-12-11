@@ -1,4 +1,6 @@
 import type { EstadoRelacion, ResultadoFilaRelacion } from "./consultas";
+import { ErrorApi } from "./errores";
+import { textoFallo } from "./textos";
 
 // Textos de relaciones de llegada y recepción (2.3): solo presentación de los códigos estables de la API (reglas 5 y 8).
 // La API decide estados y resultados; un código nuevo se muestra tal cual hasta tener texto.
@@ -47,12 +49,41 @@ const TEXTO_MOTIVO: Record<string, string> = {
   RECAUDO_NO_PERMITIDO: "La cuenta no tiene recaudo contratado",
   OBSERVACIONES_INVALIDAS: "Las observaciones son muy largas",
   ENVIO_YA_ANUNCIADO: "El envío ya fue anunciado en otra relación de la cuenta",
+  CODIGO_RESERVADO: "La referencia o un código de bulto tiene la forma de una guía LUCG",
+  REMITENTE_OBLIGATORIO: "Falta el remitente",
+  REMITENTE_INVALIDO: "El remitente es muy largo",
+  TELEFONO_REMITENTE_INVALIDO: "El teléfono del remitente no es válido",
   ERROR_INESPERADO: "Error inesperado al procesar la fila",
 };
 
 export function textoMotivoFilaRelacion(motivo: string | null): string {
   if (motivo === null) return "—";
   return TEXTO_MOTIVO[motivo] ?? motivo;
+}
+
+// Rechazos de captura, sobrantes y etiquetas (2.4): la API decide (D-08, regla 5); aquí solo el texto del código.
+// La captura rechaza un dato con el mismo código que una fila de la plantilla, por eso se busca también en TEXTO_MOTIVO.
+const TEXTO_RECHAZO: Record<string, string> = {
+  CUENTA_CON_CONECTOR: "La cuenta usa un conector: sus envíos y etiquetas llegan por el conector, no desde la consola.",
+  SOBRANTE_YA_CAPTURADO: "Ese sobrante ya tiene un envío creado.",
+  SOBRANTE_EN_ACTA: "El sobrante ya está en un acta: crea el envío con «Nuevo envío».",
+  SOBRANTE_NO_ENCONTRADO: "No encontramos ese sobrante en la relación.",
+  SIN_BULTOS_POR_ETIQUETAR: "No hay bultos por etiquetar: todos traen el código de la cuenta.",
+  BULTO_CON_CODIGO_PROPIO: "Ese bulto trae el código de la cuenta: etiquétalo a pedido.",
+  BULTO_NO_ENCONTRADO: "El bulto no pertenece a este envío.",
+  ETIQUETA_CRC_NO_DISPONIBLE: "La etiqueta de servicio propio aún no está habilitada.",
+  DEMASIADAS_ETIQUETAS: "Son demasiadas etiquetas para un solo PDF: imprime por envío.",
+  CAPTURA_CON_PENDIENTES: "La relación de captura tiene envíos por recibir: recíbelos leyendo su etiqueta antes de cerrarla.",
+  OPERADOR_RESPONSABLE_REQUERIDO: "Falta configurar el operador responsable de LUCG. Avisa a soporte.",
+};
+
+/** Texto de un rechazo de la API por su código estable (`title`); sin código conocido, el `detail` o el texto por defecto. */
+export function textoRechazo(e: unknown, porDefecto: string): string {
+  if (e instanceof ErrorApi) {
+    const texto = TEXTO_RECHAZO[e.message] ?? TEXTO_MOTIVO[e.message];
+    if (texto) return texto;
+  }
+  return textoFallo(e, porDefecto);
 }
 
 // Recepción por escaneo (D-07..D-09). Causas de daño: códigos estables del catálogo de causas de novedad
