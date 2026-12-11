@@ -19,6 +19,8 @@ dependencies = [
   "structlog>=24.4",
   "defusedxml>=0.7.1",
   "fpdf2>=2.9,<3",
+  "python-barcode>=0.16,<0.17",
+  "segno>=1.6,<2",
 ]
 
 [dependency-groups]
@@ -30,6 +32,8 @@ dev = [
   "mypy>=1.13",
   "factory-boy>=3.3",
   "hypothesis>=6.170",
+  "zxing-cpp>=3.2,<4",
+  "pypdfium2>=5,<6",
 ]
 
 [tool.ruff]
@@ -48,6 +52,10 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 # openpyxl no publica tipos; se evita sumar types-openpyxl como dependencia (plan 01.2-02).
 module = ["openpyxl", "openpyxl.*"]
+ignore_missing_imports = true
+[[tool.mypy.overrides]]
+# fase 2.4: python-barcode y pypdfium2 no publican tipos (pypdfium2 solo en pruebas y scripts, grupo dev).
+module = ["barcode", "barcode.*", "pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

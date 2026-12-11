@@ -202,6 +202,25 @@ def test_creacion_destinatario_no_json_se_rechaza() -> None:
         datos_envio(uuid.uuid4(), "G1", destinatario={"nacido": datetime(2000, 1, 1, tzinfo=UTC)})
 
 
+def test_creacion_remitente_se_guarda_tal_cual(sesion_lucg: Session) -> None:
+    """D-04 (R01): la cuenta OCASIONAL exige remitente; se guarda por el único camino de escritura."""
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    remitente = {"nombre": "Tienda X", "telefono": "3001234567"}
+    _, r = _llegada(sesion_lucg, cuenta, guia, datos=datos_envio(cuenta, guia, remitente=remitente))
+    assert _envio(sesion_lucg, r.envio_id)["remitente"] == remitente
+
+
+def test_creacion_sin_remitente_queda_vacio(sesion_lucg: Session) -> None:
+    cuenta, guia = crear_cuenta(sesion_lucg), _guia()
+    _, r = _llegada(sesion_lucg, cuenta, guia)
+    assert _envio(sesion_lucg, r.envio_id)["remitente"] == {}
+
+
+def test_creacion_remitente_no_json_se_rechaza() -> None:
+    with pytest.raises(ValidationError, match="JSON"):
+        datos_envio(uuid.uuid4(), "G1", remitente={"desde": datetime(2000, 1, 1, tzinfo=UTC)})
+
+
 def test_creacion_bulto_se_normaliza_como_las_referencias() -> None:
     """Lo que se guarda es lo que el resolvedor busca: sin espacios y de 1 a 100 caracteres."""
     assert datos_envio(uuid.uuid4(), "G1", bultos=["  B1  "]).bultos == ["B1"]

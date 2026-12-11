@@ -22,6 +22,12 @@ from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import importar_bytes, libro_de, valores_fila
 from tests.envios.conftest import UBICACION, Actores, actor_para, datos_envio, nuevo_evento
+from tests.envios.test_resolver import (
+    envio_con_etiquetas,
+    guia_etiqueta,
+    sembrar_envio,
+    sembrar_relacion_bultos,
+)
 from tests.fabricas import BODEGA_PRINCIPAL, crear_cuenta, crear_cuenta_imile, fijar_contexto
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
@@ -97,8 +103,38 @@ def test_resolver_200_por_guia_lucg(api: TestClient, sesion_lucg: Session, inter
             "cuenta_id": str(cuenta),
             "guia_lucg": guia_lucg,
             "estado_operativo": "RECIBIDO_BODEGA",
+            "bulto_id": None,
+            "posicion": None,
         }
     ]
+
+
+def test_resolver_200_por_etiqueta(api: TestClient, sesion_lucg: Session, interno: dict[str, str]) -> None:
+    """D-07 de 2.4: la etiqueta `guía-posición` resuelve al bulto (nivel etiqueta, bulto_id y posición)."""
+    cuenta = crear_cuenta(sesion_lucg)
+    envio, guia, bultos = envio_con_etiquetas(sesion_lucg, cuenta, n=2)
+
+    r = api.get("/api/v1/envios/resolver", params={"ref": f"{guia}-02"}, headers=interno)
+    assert r.status_code == 200, r.text
+    cuerpo = r.json()
+    assert (cuerpo["resultado"], cuerpo["nivel"]) == ("ENCONTRADO", "etiqueta")
+    assert cuerpo["candidatos"][0]["envio_id"] == str(envio)
+    assert (cuerpo["candidatos"][0]["bulto_id"], cuerpo["candidatos"][0]["posicion"]) == (str(bultos[1]), 2)
+
+
+def test_resolver_etiqueta_imile_404(api: TestClient, sesion_lucg: Session, interno: dict[str, str]) -> None:
+    """D-08: una cuenta con conector nunca resuelve por etiqueta, aunque tenga relacion_bultos."""
+    cuenta = crear_cuenta_imile(sesion_lucg)
+    guia = guia_etiqueta()
+    envio, _ = sembrar_envio(sesion_lucg, cuenta, guia_lucg=guia, bultos=(_guia(),))
+    sembrar_relacion_bultos(sesion_lucg, cuenta, envio)
+    # La guía sola sí resuelve; con posición, el código no es ningún bulto ni referencia: 404.
+    assert api.get("/api/v1/envios/resolver", params={"ref": guia}, headers=interno).status_code == 200
+    _problema(
+        api.get("/api/v1/envios/resolver", params={"ref": f"{guia}-01"}, headers=interno),
+        404,
+        "REFERENCIA_NO_ENCONTRADA",
+    )
 
 
 def test_resolver_ambiguo_entre_cuentas(

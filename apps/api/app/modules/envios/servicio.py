@@ -645,14 +645,15 @@ def _crear_envio(s: Session, d: DatosEnvioNuevo) -> uuid.UUID:
         str(
             s.execute(
                 text(
-                    "insert into app.envios (cuenta_id, destinatario, direccion, municipio_codigo, servicio,"
-                    " monto_recaudo, valor_declarado, estado_recaudo)"
-                    " values (:c, cast(:dest as jsonb), :dir, :mun, :serv, :monto, :valor,"
-                    " cast(:recaudo as app.estado_recaudo)) returning id"
+                    "insert into app.envios (cuenta_id, destinatario, remitente, direccion, municipio_codigo,"
+                    " servicio, monto_recaudo, valor_declarado, estado_recaudo)"
+                    " values (:c, cast(:dest as jsonb), cast(:rem as jsonb), :dir, :mun, :serv, :monto,"
+                    " :valor, cast(:recaudo as app.estado_recaudo)) returning id"
                 ),
                 {
                     "c": d.cuenta_id,
                     "dest": serializar_json(d.destinatario),
+                    "rem": serializar_json(d.remitente),
                     "dir": d.direccion,
                     "mun": d.municipio_codigo,
                     "serv": d.servicio,

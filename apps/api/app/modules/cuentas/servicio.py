@@ -38,9 +38,10 @@ OBJETO_CUENTA = "cuenta"
 
 # 1.2 no guarda el conector en la cuenta: lo asocia `app.importaciones.conector`, y la cuenta de IMILE se
 # llama IMILE (seed y runbook). Una cuenta ALIADO usa el conector si su nombre empieza por el del conector o
-# si ya tiene importaciones de él. Es la única definición (D-03 de 2.3): la usan el listado y `usa_conector`.
-# Con RLS, la lectura solo ve lo que el contexto permite.
-_PREDICADO_CONECTOR = """
+# si ya tiene importaciones de él. Es la única definición (D-03 de 2.3): la usan el listado, `usa_conector` y
+# el nivel etiqueta del resolvedor de envíos (D-08 de 2.4). Fragmento sobre el alias `c` de app.cuentas, con
+# el parámetro `:conector`. Con RLS, la lectura solo ve lo que el contexto permite.
+PREDICADO_CONECTOR = """
     c.tipo = 'ALIADO'
     and (
       upper(btrim(c.nombre)) like upper(:conector) || '%'
@@ -53,11 +54,11 @@ _LISTAR = text(  # solo se componen constantes del módulo; los valores van como
     from app.cuentas c
     where (cast(:tipo as text) is null or c.tipo::text = :tipo)
       and (cast(:estado as text) is null or c.estado = :estado)
-      and (cast(:conector as text) is null or ({_PREDICADO_CONECTOR}))
+      and (cast(:conector as text) is null or ({PREDICADO_CONECTOR}))
     """  # noqa: S608
 )
 _USA_CONECTOR = text(
-    f"select exists (select 1 from app.cuentas c where c.id = :id and ({_PREDICADO_CONECTOR}))"  # noqa: S608
+    f"select exists (select 1 from app.cuentas c where c.id = :id and ({PREDICADO_CONECTOR}))"  # noqa: S608
 )
 _COLUMNAS_FICHA = (
     "select id, nombre, tipo::text as tipo, nit, estado, contacto, clausula_transmision, correos_notificacion"

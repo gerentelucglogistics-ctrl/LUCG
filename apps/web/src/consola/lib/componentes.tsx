@@ -1,10 +1,11 @@
 import { Aviso, Boton, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
-import { TriangleAlert } from "lucide-react";
+import { Printer, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { LIMITE_PAGINA, periodoPorDefecto, usePeriodos } from "./consultas";
+import { LIMITE_PAGINA, periodoPorDefecto, useImprimirEtiquetas, usePeriodos } from "./consultas";
 import { ErrorApi } from "./errores";
 import { SIN_ACCIONES, SIN_CONEXION } from "./textos";
+import { textoRechazo } from "./textosRecepcion";
 import { useEnLinea } from "./useEnLinea";
 
 type ConsultaMinima<T> = { data?: T; error?: unknown; isError: boolean; refetch: () => unknown };
@@ -198,6 +199,39 @@ export function Cifra({ clave, etiqueta, valor }: { clave: string; etiqueta: str
       <dd data-testid={`cifra-${clave}`} className="text-2xl font-bold tabular-nums text-navy-900">
         {valor}
       </dd>
+    </div>
+  );
+}
+
+const FALLO_IMPRIMIR = "No pudimos generar las etiquetas. Revisa la conexión e inténtalo de nuevo.";
+
+/**
+ * Pide a la API el PDF de etiquetas de un envío o de una relación y lo abre para imprimir (D-07, D-09). Una clave por
+ * clic: cada impresión queda auditada. Qué bultos se etiquetan lo decide la API (D-08), también a pedido; el rechazo se
+ * muestra con el texto de su código. La pantalla decide si lo muestra (permiso `etiquetas.imprimir`) y pone el texto del botón.
+ */
+export function BotonImprimir({
+  pedido,
+  children,
+}: {
+  /** Con `bulto_ids` y `a_pedido` pide la etiqueta LUCG de un bulto concreto (D-08); la API decide si procede. */
+  pedido: { envio_id: string; bulto_ids?: string[]; a_pedido?: boolean } | { relacion_id: string };
+  children: ReactNode;
+}) {
+  const enLinea = useEnLinea();
+  const imprimir = useImprimirEtiquetas();
+  return (
+    <div className="flex flex-col gap-2">
+      <Boton
+        variante="secundario"
+        ocupado={imprimir.isPending}
+        disabled={!enLinea || imprimir.isPending}
+        onClick={() => imprimir.mutate({ ...pedido, clave: crypto.randomUUID() })}
+      >
+        <Printer className="size-4" aria-hidden="true" />
+        {children}
+      </Boton>
+      {imprimir.isError ? <Aviso tipo="error">{textoRechazo(imprimir.error, FALLO_IMPRIMIR)}</Aviso> : null}
     </div>
   );
 }

@@ -561,6 +561,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"impresiones_etiqueta": {
+                  Row: {
+                    "bulto_ids": (string)[],"cuenta_id": string,"envio_id": string,"id": string,"impreso_en": string,"impreso_por": string,"lote": string,"motivo": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bulto_ids": (string)[],"cuenta_id": string,"envio_id": string,"id"?: string,"impreso_en"?: string,"impreso_por": string,"lote": string,"motivo": string
+                  }
+                  Update: {
+                    "bulto_ids"?: (string)[],"cuenta_id"?: string,"envio_id"?: string,"id"?: string,"impreso_en"?: string,"impreso_por"?: string,"lote"?: string,"motivo"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "impresiones_etiqueta_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "impresiones_etiqueta_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"motivos_bloqueo": {
                   Row: {
                     "activo": boolean,"codigo": string,"nombre": string
@@ -691,14 +717,14 @@ isOneToOne: false
                   ]
                 },"recepcion_novedades": {
                   Row: {
-                    "acta_id": string | null,"codigo_leido": string,"creado_en": string,"cuenta_id": string,"foto_sha256": string | null,"id": string,"observacion": string | null,"registrado_en": string,"registrado_por": string,"relacion_id": string,"tipo": string
+                    "acta_id": string | null,"codigo_leido": string,"creado_en": string,"cuenta_id": string,"envio_id": string | null,"foto_sha256": string | null,"id": string,"observacion": string | null,"registrado_en": string,"registrado_por": string,"relacion_id": string,"tipo": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "acta_id"?: string | null,"codigo_leido": string,"creado_en"?: string,"cuenta_id": string,"foto_sha256"?: string | null,"id"?: string,"observacion"?: string | null,"registrado_en": string,"registrado_por": string,"relacion_id": string,"tipo": string
+                    "acta_id"?: string | null,"codigo_leido": string,"creado_en"?: string,"cuenta_id": string,"envio_id"?: string | null,"foto_sha256"?: string | null,"id"?: string,"observacion"?: string | null,"registrado_en": string,"registrado_por": string,"relacion_id": string,"tipo": string
                   }
                   Update: {
-                    "acta_id"?: string | null,"codigo_leido"?: string,"creado_en"?: string,"cuenta_id"?: string,"foto_sha256"?: string | null,"id"?: string,"observacion"?: string | null,"registrado_en"?: string,"registrado_por"?: string,"relacion_id"?: string,"tipo"?: string
+                    "acta_id"?: string | null,"codigo_leido"?: string,"creado_en"?: string,"cuenta_id"?: string,"envio_id"?: string | null,"foto_sha256"?: string | null,"id"?: string,"observacion"?: string | null,"registrado_en"?: string,"registrado_por"?: string,"relacion_id"?: string,"tipo"?: string
                   }
                   Relationships: [
                     {
@@ -712,6 +738,12 @@ isOneToOne: false
       columns: ["cuenta_id"]
 isOneToOne: false
       referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recepcion_novedades_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "recepcion_novedades_relacion_id_fkey"
@@ -749,14 +781,14 @@ isOneToOne: false
                   ]
                 },"relacion_bultos": {
                   Row: {
-                    "bulto_id": string,"codigo_propio": boolean,"cuenta_id": string,"envio_id": string,"posicion": number,"relacion_id": string
+                    "anunciado": boolean,"bulto_id": string,"codigo_propio": boolean,"cuenta_id": string,"envio_id": string,"posicion": number,"relacion_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "bulto_id": string,"codigo_propio": boolean,"cuenta_id": string,"envio_id": string,"posicion": number,"relacion_id": string
+                    "anunciado"?: boolean,"bulto_id": string,"codigo_propio": boolean,"cuenta_id": string,"envio_id": string,"posicion": number,"relacion_id": string
                   }
                   Update: {
-                    "bulto_id"?: string,"codigo_propio"?: boolean,"cuenta_id"?: string,"envio_id"?: string,"posicion"?: number,"relacion_id"?: string
+                    "anunciado"?: boolean,"bulto_id"?: string,"codigo_propio"?: boolean,"cuenta_id"?: string,"envio_id"?: string,"posicion"?: number,"relacion_id"?: string
                   }
                   Relationships: [
                     {
@@ -819,14 +851,14 @@ isOneToOne: false
                   ]
                 },"relaciones": {
                   Row: {
-                    "actualizado_en": string,"cerrada_en": string | null,"cerrada_por": string | null,"codigo_error": string | null,"creado_en": string,"creado_por": string,"cuenta_id": string,"envios_creados": number,"estado": string,"fecha_anunciada": string,"filas_error": number,"filas_repetidas": number,"filas_total": number | null,"formato": string,"id": string,"motivo_cierre": string | null,"nombre_archivo": string | null,"ruta_original": string,"sha256": string
+                    "actualizado_en": string,"cerrada_en": string | null,"cerrada_por": string | null,"codigo_error": string | null,"creado_en": string,"creado_por": string,"cuenta_id": string,"envios_creados": number,"estado": string,"fecha_anunciada": string,"filas_error": number,"filas_repetidas": number,"filas_total": number | null,"formato": string | null,"id": string,"motivo_cierre": string | null,"nombre_archivo": string | null,"origen": string,"ruta_original": string | null,"sha256": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "actualizado_en"?: string,"cerrada_en"?: string | null,"cerrada_por"?: string | null,"codigo_error"?: string | null,"creado_en"?: string,"creado_por": string,"cuenta_id": string,"envios_creados"?: number,"estado"?: string,"fecha_anunciada": string,"filas_error"?: number,"filas_repetidas"?: number,"filas_total"?: number | null,"formato": string,"id"?: string,"motivo_cierre"?: string | null,"nombre_archivo"?: string | null,"ruta_original": string,"sha256": string
+                    "actualizado_en"?: string,"cerrada_en"?: string | null,"cerrada_por"?: string | null,"codigo_error"?: string | null,"creado_en"?: string,"creado_por": string,"cuenta_id": string,"envios_creados"?: number,"estado"?: string,"fecha_anunciada": string,"filas_error"?: number,"filas_repetidas"?: number,"filas_total"?: number | null,"formato"?: string | null,"id"?: string,"motivo_cierre"?: string | null,"nombre_archivo"?: string | null,"origen"?: string,"ruta_original"?: string | null,"sha256"?: string | null
                   }
                   Update: {
-                    "actualizado_en"?: string,"cerrada_en"?: string | null,"cerrada_por"?: string | null,"codigo_error"?: string | null,"creado_en"?: string,"creado_por"?: string,"cuenta_id"?: string,"envios_creados"?: number,"estado"?: string,"fecha_anunciada"?: string,"filas_error"?: number,"filas_repetidas"?: number,"filas_total"?: number | null,"formato"?: string,"id"?: string,"motivo_cierre"?: string | null,"nombre_archivo"?: string | null,"ruta_original"?: string,"sha256"?: string
+                    "actualizado_en"?: string,"cerrada_en"?: string | null,"cerrada_por"?: string | null,"codigo_error"?: string | null,"creado_en"?: string,"creado_por"?: string,"cuenta_id"?: string,"envios_creados"?: number,"estado"?: string,"fecha_anunciada"?: string,"filas_error"?: number,"filas_repetidas"?: number,"filas_total"?: number | null,"formato"?: string | null,"id"?: string,"motivo_cierre"?: string | null,"nombre_archivo"?: string | null,"origen"?: string,"ruta_original"?: string | null,"sha256"?: string | null
                   }
                   Relationships: [
                     {

@@ -4,6 +4,7 @@ Se siembra con SQL directo y contexto interno: el trigger de 0004 admite INSERT 
 Los valores llevan un sufijo aleatorio para no chocar con datos de otras pruebas que corren en paralelo.
 """
 
+import secrets
 import uuid
 
 import pytest
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
 from app.modules.envios.resolver import MAX_CANDIDATOS, Candidato, Resolucion, resolver_referencia
-from tests.fabricas import crear_cuenta, fijar_contexto
+from tests.fabricas import crear_cuenta, crear_cuenta_imile, fijar_contexto
 
 
 def valor_unico(prefijo: str) -> str:
@@ -218,3 +219,118 @@ def test_ambiguo_justo_en_el_tope_no_trunca(sesion_lucg: Session) -> None:
     r = resolver_referencia(sesion_lucg, codigo)
     assert (r.resultado, len(r.candidatos)) == ("AMBIGUO", MAX_CANDIDATOS)
     assert r.truncado is False
+
+
+# --- etiqueta LUCG guía-posición (D-07, D-08 de 2.4) -------------------------------------------------
+
+
+def guia_etiqueta() -> str:
+    """Guía con la forma `LUCG` + 9 dígitos (la del patrón de la etiqueta), aleatoria para no chocar."""
+    return f"LUCG{secrets.randbelow(10**9):09d}"
+
+
+def sembrar_relacion_bultos(s: Session, cuenta_id: uuid.UUID, envio_id: uuid.UUID) -> list[uuid.UUID]:
+    """Relación CAPTURA con los bultos del envío en posiciones 1..n (por código); requiere contexto interno.
+
+    SQL directo, sin el servicio de relaciones: así también se prueba la defensa del resolvedor para una
+    cuenta IMILE, que por construcción nunca tiene relacion_bultos."""
+    relacion = s.execute(
+        text(
+            "insert into app.relaciones (cuenta_id, origen, fecha_anunciada, estado, creado_por)"
+            " values (:c, 'CAPTURA', current_date, 'ABIERTA', :u) returning id"
+        ),
+        {"c": cuenta_id, "u": uuid.uuid4()},
+    ).scalar_one()
+    bultos = [
+        uuid.UUID(str(b))
+        for b in s.execute(
+            text("select id from app.bultos where envio_id = :e order by codigo"), {"e": envio_id}
+        ).scalars()
+    ]
+    s.execute(
+        text(
+            "insert into app.relacion_bultos (relacion_id, cuenta_id, envio_id, bulto_id, posicion,"
+            " codigo_propio) values (:r, :c, :e, :b, :p, true)"
+        ),
+        [{"r": relacion, "c": cuenta_id, "e": envio_id, "b": b, "p": i} for i, b in enumerate(bultos, 1)],
+    )
+    return bultos
+
+
+def envio_con_etiquetas(
+    s: Session, cuenta_id: uuid.UUID, n: int = 3
+) -> tuple[uuid.UUID, str, list[uuid.UUID]]:
+    """Envío de guía `LUCG` + 9 dígitos con `n` bultos en relacion_bultos (posiciones 1..n)."""
+    guia = guia_etiqueta()
+    codigos = tuple(f"{guia}-{i:02d}" for i in range(1, n + 1))
+    envio, _ = sembrar_envio(s, cuenta_id, guia_lucg=guia, bultos=codigos)
+    return envio, guia, sembrar_relacion_bultos(s, cuenta_id, envio)
+
+
+def test_etiqueta_resuelve_al_bulto(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    envio, guia, bultos = envio_con_etiquetas(sesion_lucg, cuenta)
+    r = resolver_referencia(sesion_lucg, f"{guia}-02")
+    assert (r.resultado, r.nivel) == ("ENCONTRADO", "etiqueta")
+    assert r.candidatos == (Candidato(envio, cuenta, guia, "GUIA_CREADA", bultos[1], 2),)
+
+
+@pytest.mark.parametrize("forma", ["{g}'02", "{gm}-02", "  {g}-02  "])
+def test_etiqueta_apostrofo_minusculas_y_espacios(sesion_lucg: Session, forma: str) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    _, guia, bultos = envio_con_etiquetas(sesion_lucg, cuenta)
+    r = resolver_referencia(sesion_lucg, forma.format(g=guia, gm=guia.lower()))
+    assert (r.resultado, r.nivel) == ("ENCONTRADO", "etiqueta")
+    assert (r.candidatos[0].bulto_id, r.candidatos[0].posicion) == (bultos[1], 2)
+
+
+def test_etiqueta_guia_sola_sigue_en_guia_lucg(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    envio, guia, _ = envio_con_etiquetas(sesion_lucg, cuenta)
+    r = resolver_referencia(sesion_lucg, guia)
+    assert (r.resultado, r.nivel) == ("ENCONTRADO", "guia_lucg")
+    assert r.candidatos == (Candidato(envio, cuenta, guia, "GUIA_CREADA"),)
+
+
+def test_etiqueta_posicion_inexistente_no_encontrado(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    _, guia, _ = envio_con_etiquetas(sesion_lucg, cuenta)
+    assert resolver_referencia(sesion_lucg, f"{guia}-07") == Resolucion("NO_ENCONTRADO", None, ())
+
+
+def test_etiqueta_codigo_antiguo_igual_al_patron_se_encuentra_por_bulto(sesion_lucg: Session) -> None:
+    """D-07: si ningún bulto tiene esa guía y posición, el código de cuenta parecido no se pierde."""
+    cuenta = crear_cuenta(sesion_lucg)
+    codigo = f"{guia_etiqueta()}-01"
+    envio, _ = sembrar_envio(sesion_lucg, cuenta, bultos=(codigo,))
+    r = resolver_referencia(sesion_lucg, codigo)
+    assert (r.resultado, r.nivel) == ("ENCONTRADO", "bulto")
+    assert ids(r) == {envio}
+    assert r.candidatos[0].bulto_id is None
+
+
+def test_etiqueta_de_cuenta_imile_no_resuelve(sesion_lucg: Session) -> None:
+    """D-08 (T-2.4-13): con relacion_bultos sembrado a mano, la etiqueta de un envío IMILE no resuelve."""
+    cuenta = crear_cuenta_imile(sesion_lucg)
+    guia = guia_etiqueta()
+    envio, _ = sembrar_envio(sesion_lucg, cuenta, guia_lucg=guia, bultos=(valor_unico("IMB"),))
+    sembrar_relacion_bultos(sesion_lucg, cuenta, envio)
+    assert resolver_referencia(sesion_lucg, f"{guia}-01") == Resolucion("NO_ENCONTRADO", None, ())
+
+
+def test_etiqueta_con_cuenta_id_ajeno_no_resuelve(sesion_lucg: Session) -> None:
+    """T-2.4-14: el filtro explícito de cuenta también aplica al nivel etiqueta."""
+    cuenta, otra = crear_cuenta(sesion_lucg), crear_cuenta(sesion_lucg)
+    _, guia, _ = envio_con_etiquetas(sesion_lucg, cuenta)
+    assert resolver_referencia(sesion_lucg, f"{guia}-01", cuenta_id=otra) == Resolucion(
+        "NO_ENCONTRADO", None, ()
+    )
+    propio = resolver_referencia(sesion_lucg, f"{guia}-01", cuenta_id=cuenta)
+    assert (propio.resultado, propio.nivel) == ("ENCONTRADO", "etiqueta")
+
+
+def test_etiqueta_rls_cuenta_ajena_no_resuelve(sesion_lucg: Session) -> None:
+    cuenta, otra = crear_cuenta(sesion_lucg), crear_cuenta(sesion_lucg)
+    _, guia, _ = envio_con_etiquetas(sesion_lucg, cuenta)
+    fijar_contexto(sesion_lucg, "cuenta", otra, [])
+    assert resolver_referencia(sesion_lucg, f"{guia}-01") == Resolucion("NO_ENCONTRADO", None, ())

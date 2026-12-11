@@ -129,7 +129,9 @@ def test_creacion_desde_none() -> None:
     r = resultado_esperado(None, T.ENVIO_CREADO, U, "operador")
     assert r.oraculo is not None
     assert {h for h, _ in r.oraculo.destinos} == {E.GUIA_CREADA, E.PENDIENTE_RECOGIDA}
-    assert resultado_esperado(None, T.RELACION_IMPORTADA, U, "bodega").error is EventoSinPermiso
+    # Desde 2.4 (ADR-027) bodega tiene `envios.crear`; consulta sigue sin él.
+    assert resultado_esperado(None, T.RELACION_IMPORTADA, U, "bodega").error is None
+    assert resultado_esperado(None, T.RELACION_IMPORTADA, U, "consulta").error is EventoSinPermiso
     assert resultado_esperado(None, T.CLASIFICADO, U, "bodega").error is TransicionInvalida
 
 

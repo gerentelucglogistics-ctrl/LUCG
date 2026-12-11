@@ -49,13 +49,19 @@ def _causa_origen(r: Renglon) -> str:
     return " / ".join(v for v in (r.causa, r.origen) if v)
 
 
+def _observacion(r: Renglon) -> str:
+    """La observación; el sobrante convertido en envío (D-02) antepone su guía LUCG, sin columnas nuevas."""
+    guia = f"Guía {r.guia_lucg}" if r.guia_lucg else None
+    return " · ".join(v for v in (guia, r.observacion) if v)
+
+
 def _fila(r: Renglon) -> tuple[str, ...]:
     return (
         _TIPOS_RENGLON[r.tipo],
         r.referencia or "",
         r.codigo_bulto or "",
         _causa_origen(r),
-        r.observacion or "",
+        _observacion(r),
         "Sí" if r.foto else "",
     )
 

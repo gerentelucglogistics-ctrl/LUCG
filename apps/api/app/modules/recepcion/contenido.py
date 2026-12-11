@@ -57,6 +57,9 @@ class Renglon(_Cerrado):
     origen: str | None = None
     observacion: str | None = None
     foto: bool = False
+    # Al final y opcional (Pitfall 3 de 2.4): un acta emitida sin la clave sigue verificando su huella, que se
+    # calcula sobre el contenido guardado. Solo la lleva el SOBRANTE convertido en envío (D-02).
+    guia_lucg: str | None = None
 
     @property
     def orden(self) -> tuple[str, str, str]:

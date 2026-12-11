@@ -2,26 +2,27 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 2.4
+current_phase: 02.4
 current_phase_name: captura rápida, etiqueta LUCG e impresión
-current_plan: 0
-status: ready_to_discuss
-stopped_at: Completed 02.3.1-07-PLAN.md
-last_updated: "2026-12-11T01:02:54.533Z"
+current_plan: 12
+status: executing
+stopped_at: Phase 2.4 context gathered
+last_updated: "2026-12-11T07:39:07.303Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 38
-  completed_phases: 14
-  total_plans: 193
-  completed_plans: 193
-  percent: 37
+  completed_phases: 15
+  total_plans: 206
+  completed_plans: 204
+  percent: 39
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Hito H2 · siguiente fase: 2.4 Captura rápida, etiqueta LUCG e impresión** (`/clear` y `/gsd:discuss-phase 2.4`).
+**Hito H2 · fase en curso: 2.4 Captura rápida, etiqueta LUCG e impresión**, planeada el 2026-12-11 (13 planes en 10
+olas, ADR-027 en el plan 02, ejecutor en opus mientras dure): `/clear` y `/gsd:execute-phase 2.4`.
 Contexto para 2.4 y 2.5: con códigos de bulto repetidos entre envíos vigentes de una cuenta (D-01 de 2.3.1), los
 escaneos que usen `resolver_referencia` (clasificación en 2.5, asignación a ruta en 3.1) verán AMBIGUO con rótulos
 genéricos repetidos; la etiqueta LUCG de 2.4 es la salida. Riesgo residual de la recepción con homónimos fuera de la
@@ -133,6 +134,7 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - Para 2.4/2.5 (de 2.3.1): escaneos que usen `resolver_referencia` verán AMBIGUO con rótulos genéricos repetidos; la
   etiqueta LUCG de 2.4 es la salida. Diferidos de la revisión de 2.3.1: IN-04 (único por recibir a nivel envío) e
   IN-05 (`LEER_CODIGO_BULTO` con el envío ya recibido entero); Pitfall 8 (orden de sintéticos con 10 o más bultos).
+
 - Legal: respuestas de gerencia (GL-01..GL-09) y contador (CT-01..CT-07) y validación de un abogado; ver docs/legal/riesgos.md.
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
@@ -260,32 +262,37 @@ luego `/clear` y `/gsd:discuss-phase 2.3.1`.
 CODIGO_EN_OTRA_FILA y hora del servidor en la fecha límite; ADR-026; ciclo 2 (PR #77) y promoción (PR #78), run de prod
 48698481288 esperando a jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 2.4`.
 
+2026-12-11: contexto de 2.4 capturado (D-01..D-10) en la rama `fase/02.4-captura-etiqueta`: captura rápida con un solo
+servicio desde un sobrante de la recepción (sigue sobrante en el acta, con guía) y desde «Nuevo envío» (casilla «la caja
+está aquí»); etiqueta LUCG `guía-posición` derivada que el escáner resuelve siempre (Code128 + QR, nunca IMILE); PDF
+fpdf2 100×50 mm; compuerta: simulacro en dev con el PDF leído por zxing. Siguiente: `/clear` y `/gsd:plan-phase 2.4`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 2.4 — captura rápida, etiqueta LUCG e impresión
+**Current focus:** Phase 02.4 — captura rápida, etiqueta LUCG e impresión
 
 ## Current Position
 
-Phase: 2.4 (captura rápida, etiqueta LUCG e impresión) — READY TO DISCUSS
-Plan: 0 of 0
-**Current Phase:** 2.4
+Phase: 02.4 (captura rápida, etiqueta LUCG e impresión) — EXECUTING
+Plan: 12 of 13
+**Current Phase:** 02.4
 **Current Phase Name:** captura rápida, etiqueta LUCG e impresión
-**Current Plan:** 0
-**Total Plans in Phase:** 0
-**Status:** Ready to discuss
+**Current Plan:** 12
+**Total Plans in Phase:** 13
+**Status:** Executing Phase 02.4
 **Last Activity:** 2026-12-11
-**Last Activity Description:** Phase 02.3.1 complete (7/7 plans); cycle 1 in dev
+**Last Activity Description:** Phase 02.4 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-10T18:45:00.000Z
-**Stopped at:** Completed 02.3.1-07-PLAN.md
-**Resume File:** .planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md
+**Last session:** 2026-12-11T04:06:03.892Z
+**Stopped at:** Phase 2.4 context gathered
+**Resume File:** .planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/02.4-CONTEXT.md
 
 ## Performance Metrics
 

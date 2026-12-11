@@ -1,0 +1,102 @@
+import { Aviso, Boton, Casilla, Selector, Tarjeta } from "@lucg/ui";
+import { useRef, useState } from "react";
+import {
+  aCuerpo,
+  camposDeError,
+  capturaCompleta,
+  pideRemitente,
+  valoresVacios,
+  type ValoresCaptura,
+} from "../lib/captura";
+import { LineaSinConexion } from "../lib/componentes";
+import { useCapturar, useCuentasRelacion, useYo } from "../lib/consultas";
+import { textoRechazo } from "../lib/textosRecepcion";
+import { useEnLinea } from "../lib/useEnLinea";
+import { CamposCaptura, ResultadoCaptura } from "./FormularioCaptura";
+
+const FALLO_CAPTURA = "No pudimos crear el envío. Revisa la conexión e inténtalo de nuevo.";
+
+type Captura = NonNullable<ReturnType<typeof useCapturar>["data"]>;
+
+/**
+ * «Nuevo envío» (D-01, D-03): captura rápida de mostrador para una cuenta sin conector. Una `Idempotency-Key` por
+ * formulario: un doble toque o un reintento devuelven el mismo envío (T-2.4-41). La consola solo exige que los
+ * obligatorios no estén vacíos; el resto lo valida la API y se muestra con el texto de su código (regla 5).
+ */
+export default function NuevoEnvio() {
+  // Cambiar la clave de React reinicia el formulario entero, con una Idempotency-Key nueva («Crear otro»).
+  const [formulario, setFormulario] = useState(() => crypto.randomUUID());
+  return <FormularioNuevoEnvio key={formulario} alCrearOtro={() => setFormulario(crypto.randomUUID())} />;
+}
+
+function FormularioNuevoEnvio({ alCrearOtro }: { alCrearOtro: () => void }) {
+  const enLinea = useEnLinea();
+  const permisos = useYo().data?.permisos ?? [];
+  const cuentas = useCuentasRelacion();
+  const capturar = useCapturar();
+  const [clave] = useState(() => crypto.randomUUID());
+  // La hora del primer intento acompaña a la clave en los reintentos (regla 7, HI-01).
+  const hora = useRef<string | null>(null);
+  const [cuentaId, setCuentaId] = useState("");
+  const [valores, setValores] = useState<ValoresCaptura>(valoresVacios);
+  const [cajaAqui, setCajaAqui] = useState(true);
+  const [creada, setCreada] = useState<Captura | null>(null);
+
+  const cuenta = cuentas.data?.find((c) => c.id === cuentaId);
+  const conRemitente = cuenta?.tipo === "OCASIONAL" || pideRemitente(capturar.error);
+  const listo = cuentaId !== "" && capturaCompleta(valores);
+
+  function crear() {
+    hora.current ??= new Date().toISOString();
+    capturar.mutate(
+      { ...aCuerpo(valores), cuenta_id: cuentaId, caja_aqui: cajaAqui, hora_dispositivo: hora.current, clave },
+      { onSuccess: setCreada },
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="text-2xl font-bold text-navy-900">Nuevo envío</h1>
+      {creada ? (
+        <Tarjeta className="flex flex-col gap-4">
+          <ResultadoCaptura captura={creada} puedeImprimir={permisos.includes("etiquetas.imprimir")} />
+          <div>
+            <Boton variante="secundario" onClick={alCrearOtro}>
+              Crear otro
+            </Boton>
+          </div>
+        </Tarjeta>
+      ) : (
+        <Tarjeta className="flex flex-col gap-4">
+          {cuentas.isSuccess && cuentas.data.length === 0 ? (
+            <Aviso tipo="alerta">No hay cuentas para capturar. Las cuentas IMILE llegan por su conector.</Aviso>
+          ) : null}
+          {cuentas.isError ? <Aviso tipo="error">No pudimos cargar las cuentas. Recarga la página.</Aviso> : null}
+          <div className="md:w-1/2">
+            <Selector
+              etiqueta="Cuenta"
+              valor={cuentaId}
+              alCambiar={setCuentaId}
+              opciones={(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre }))}
+              error={camposDeError(capturar.error).cuenta_id}
+            />
+          </div>
+          <CamposCaptura
+            valores={valores}
+            alCambiar={setValores}
+            errores={camposDeError(capturar.error)}
+            conRemitente={conRemitente}
+          />
+          <Casilla etiqueta="La caja está aquí" marcada={cajaAqui} alCambiar={setCajaAqui} />
+          <LineaSinConexion />
+          {capturar.isError ? <Aviso tipo="error">{textoRechazo(capturar.error, FALLO_CAPTURA)}</Aviso> : null}
+          <div>
+            <Boton ocupado={capturar.isPending} disabled={!listo || !enLinea || capturar.isPending} onClick={crear}>
+              Crear envío
+            </Boton>
+          </div>
+        </Tarjeta>
+      )}
+    </div>
+  );
+}

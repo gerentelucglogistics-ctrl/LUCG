@@ -9,6 +9,13 @@ xlsx nunca se evalúa.
 La cabecera se reconoce por nombre normalizado (minúsculas, sin acentos, espacios internos como `_`), en
 cualquier orden. Cada fila se valida aparte; un error de fila es `ErrorFila` con un código fijo y nunca el
 valor recibido (docs/legal/datos-personales.md).
+
+`validar_datos` (D-04) es la misma validación sin el contexto del archivo: la usa la captura rápida, así el
+archivo y el formulario siguen las mismas reglas. Motivos: REFERENCIA_OBLIGATORIA, REFERENCIA_INVALIDA,
+REFERENCIA_REPETIDA, CODIGO_EN_OTRA_FILA, CODIGO_RESERVADO (referencia o código de bulto con forma de
+etiqueta LUCG, ADR-027), BULTOS_*, CODIGOS_*, CODIGO_BULTO_INVALIDO, {campo}_OBLIGATORIO/INVALIDO,
+TELEFONO_INVALIDO, VALOR_INVALIDO, RECAUDO_INVALIDO, OBSERVACIONES_INVALIDAS, REMITENTE_OBLIGATORIO,
+REMITENTE_INVALIDO y TELEFONO_REMITENTE_INVALIDO.
 """
 
 import csv
@@ -25,6 +32,7 @@ from app.modules.conectores.imile.errores import ArchivoInvalido, ErrorFila
 from app.modules.conectores.imile.lectura import FilaLeida, _libro, _vacia
 from app.modules.conectores.imile.normalizacion import normalizar_texto
 from app.modules.envios.esquemas import MAX_REFERENCIA
+from app.modules.etiquetas.codigo import es_codigo_reservado
 
 COLUMNAS: tuple[str, ...] = (
     "referencia",
@@ -189,29 +197,75 @@ def validar_fila(fila: FilaLeida, vistos: Vistos) -> FilaRelacion:
     `ErrorFila` con un código fijo (p. ej. `TELEFONO_INVALIDO`); nunca copia el valor recibido.
     """
     v = fila.valores
-    referencia = _texto(v.get("referencia"))
+    referencia = validar_referencia_opcional(v.get("referencia"))
     if referencia is None:
         raise ErrorFila("REFERENCIA_OBLIGATORIA")
-    if len(referencia) > MAX_REFERENCIA:
-        raise ErrorFila("REFERENCIA_INVALIDA")
     if referencia in vistos.referencias:
         raise ErrorFila("REFERENCIA_REPETIDA")
     if referencia in vistos.codigos:
         raise ErrorFila("CODIGO_EN_OTRA_FILA")
     vistos.referencias.add(referencia)
 
-    bultos = _bultos(v.get("bultos"))
-    codigos = _codigos(v.get("codigos_bulto"), bultos)
+    bultos, codigos = _validar_bultos(v, referencia)
     de_bultos = [c for c, _ in codigos_de_bultos(referencia, bultos, codigos)]
-    if not codigos and max(len(c) for c in de_bultos) > MAX_REFERENCIA:
-        raise ErrorFila("REFERENCIA_INVALIDA")  # el código sintético `{referencia}#{i}` no cabría
     # Un código puede repetir la referencia de su fila (el sintético de un bulto lo hace), nunca la de otra.
     if any(c in vistos.codigos or (c in vistos.referencias and c != referencia) for c in de_bultos):
         raise ErrorFila("CODIGO_EN_OTRA_FILA")
     vistos.codigos.update(de_bultos)
 
+    return _validar_resto(v, numero=fila.numero, referencia=referencia, bultos=bultos, codigos=codigos)
+
+
+def validar_datos(v: Mapping[str, Any], *, referencia: str, numero: int = 0) -> FilaRelacion:
+    """Los datos de un envío con las mismas reglas y motivos que una fila, sin el contexto del archivo (D-04).
+
+    `referencia` ya validada (`validar_referencia_opcional`) o sintética; `v` trae las columnas de la
+    plantilla salvo `referencia`. Lanza `ErrorFila` con el mismo código fijo que daría la fila.
+    """
+    bultos, codigos = _validar_bultos(v, referencia)
+    return _validar_resto(v, numero=numero, referencia=referencia, bultos=bultos, codigos=codigos)
+
+
+def validar_referencia_opcional(valor: Any) -> str | None:
+    """Referencia limpia o None si viene vacía; REFERENCIA_INVALIDA si es larga, CODIGO_RESERVADO si imita
+    una etiqueta LUCG (ADR-027)."""
+    referencia = _texto(valor)
+    if referencia is None:
+        return None
+    if len(referencia) > MAX_REFERENCIA:
+        raise ErrorFila("REFERENCIA_INVALIDA")
+    if es_codigo_reservado(referencia):
+        raise ErrorFila("CODIGO_RESERVADO")
+    return referencia
+
+
+def validar_remitente(nombre: Any, telefono: Any) -> dict[str, str]:
+    """Nombre y teléfono del remitente con las reglas del destinatario.
+
+    Motivos: REMITENTE_OBLIGATORIO, REMITENTE_INVALIDO y TELEFONO_REMITENTE_INVALIDO.
+    """
+    return {
+        "nombre": _obligatorio(nombre, MAX_DESTINATARIO, "REMITENTE"),
+        "telefono": _telefono(telefono, "TELEFONO_REMITENTE_INVALIDO"),
+    }
+
+
+def _validar_bultos(v: Mapping[str, Any], referencia: str) -> tuple[int, tuple[str, ...]]:
+    """Cantidad y códigos propios; ningún código imita una etiqueta y los sintéticos caben (D-05)."""
+    bultos = _bultos(v.get("bultos"))
+    codigos = _codigos(v.get("codigos_bulto"), bultos)
+    if any(es_codigo_reservado(c) for c in codigos):
+        raise ErrorFila("CODIGO_RESERVADO")
+    if not codigos and max(len(c) for c, _ in codigos_de_bultos(referencia, bultos, ())) > MAX_REFERENCIA:
+        raise ErrorFila("REFERENCIA_INVALIDA")  # el código sintético `{referencia}#{i}` no cabría
+    return bultos, codigos
+
+
+def _validar_resto(
+    v: Mapping[str, Any], *, numero: int, referencia: str, bultos: int, codigos: tuple[str, ...]
+) -> FilaRelacion:
     return FilaRelacion(
-        numero=fila.numero,
+        numero=numero,
         referencia=referencia,
         bultos=bultos,
         codigos_bulto=codigos,
@@ -300,12 +354,12 @@ def _codigos(valor: Any, bultos: int) -> tuple[str, ...]:
     return codigos
 
 
-def _telefono(valor: Any) -> str:
+def _telefono(valor: Any, codigo: str = "TELEFONO_INVALIDO") -> str:
     texto = _texto(valor)
     limpio = "" if texto is None else _SEPARADORES_TELEFONO.sub("", texto)
     minimo, maximo = TELEFONO_DIGITOS
     if not _TELEFONO.fullmatch(limpio) or not minimo <= len(limpio) <= maximo:
-        raise ErrorFila("TELEFONO_INVALIDO")
+        raise ErrorFila(codigo)
     return limpio
 
 

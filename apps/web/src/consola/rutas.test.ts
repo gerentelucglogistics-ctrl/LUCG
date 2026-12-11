@@ -31,3 +31,26 @@ describe("rutas de la consola: sección Recepción (D-06)", () => {
     expect(indice("envios")).toBeLessThan(indice("relaciones"));
   });
 });
+
+describe("rutas de la consola: «Nuevo envío» (fase 2.4, D-03)", () => {
+  const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+
+  it("pide envios.capturar, va en Envíos y se ve en el menú", () => {
+    const ruta = porPath("envios/nuevo");
+    expect(ruta?.seccion).toBe("Envíos");
+    expect(ruta?.permiso).toBe("envios.capturar");
+    expect(ruta?.texto).toBe("Nuevo envío");
+    expect(Boolean(ruta?.oculta)).toBe(false);
+  });
+
+  it("va después de «Buscar envío» y antes de envios/:id (el path fijo gana al parámetro)", () => {
+    expect(indice("envios")).toBeLessThan(indice("envios/nuevo"));
+    expect(indice("envios/nuevo")).toBeLessThan(indice("envios/:id"));
+  });
+
+  it("la bodega (sin envios.capturar) sigue aterrizando en «Buscar envío» (Pitfall 10)", () => {
+    const bodega = ["envios.ver", "envios.recibir", "relaciones.ver", "actas.ver", "etiquetas.imprimir"];
+    const primera = rutasConsola.find((r) => !r.oculta && (!r.permiso || bodega.includes(r.permiso)));
+    expect(primera?.path).toBe("envios");
+  });
+});
