@@ -323,7 +323,9 @@ def _identificar(
     if bultos:
         if len(bultos) == 1:
             return _identificacion(bultos[0], bulto=True)
-        if en_sesion:  # la plantilla lo impide (CODIGO_EN_OTRA_FILA); con datos anteriores, no se elige
+        if en_sesion:
+            # Defensa: no debería ocurrir. Antes de 0018 los códigos eran únicos por cuenta y la plantilla
+            # rechaza un código repetido en otra fila (CODIGO_EN_OTRA_FILA); si aparece, no se elige.
             return _ambiguo(bultos)
         por_recibir = [f for f in bultos if f["estado_bulto"] in POR_RECIBIR]
         if len(por_recibir) == 1:
