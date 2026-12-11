@@ -369,6 +369,67 @@ def test_contrato_llegada_borde_bogota(sesion_lucg: Session) -> None:
     assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == _vence(ayer, 2)
 
 
+# --- recepción por escaneo: plazo y contrato con la hora del servidor (D-06 de 2.3.1, ME-03) ------------
+
+
+def _recibir_relacion(
+    s: Session, actores: Actores, cuenta: uuid.UUID, hora_dispositivo: datetime
+) -> EventoRegistrado:
+    """RELACION_IMPORTADA de un bulto y su RECEPCION_ESCANEO con la hora del dispositivo dada."""
+    guia = _guia()
+    rel = registrar_evento(
+        s,
+        de_usuario(actores, TipoEvento.RELACION_IMPORTADA),
+        envio_nuevo=datos_envio(cuenta, guia),
+    )
+    assert _envio(s, rel.envio_id)["fecha_limite"] is None
+    (bulto,) = bultos_detalle(s, rel.envio_id)
+    ev = de_usuario(
+        actores,
+        TipoEvento.RECEPCION_ESCANEO,
+        envio_id=rel.envio_id,
+        bulto_id=bulto["id"],
+        ubicacion_id=UBICACION,
+        hora_dispositivo=hora_dispositivo,
+    )
+    return registrar_evento(s, ev)
+
+
+def _horas_del_evento(s: Session, evento_id: uuid.UUID) -> Any:
+    sql = "select hora_servidor, hora_dispositivo from app.eventos where id = :id"
+    return s.execute(text(sql), {"id": evento_id}).mappings().one()
+
+
+def test_recepcion_hora_servidor_fija_la_fecha_limite(sesion_lucg: Session, actores: Actores) -> None:
+    """Un PC con el reloj 90 días adelante no corre el plazo; su hora queda en el evento (regla 7)."""
+    cuenta = crear_cuenta(sesion_lucg)
+    reglas = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
+    crear_contrato(sesion_lucg, cuenta, reglas)
+    adelantada = datetime.now(UTC) + timedelta(days=90)
+    r = _recibir_relacion(sesion_lucg, actores, cuenta, adelantada)
+    horas = _horas_del_evento(sesion_lucg, r.evento_id)
+    assert horas["hora_dispositivo"] == adelantada
+    assert horas["hora_servidor"] == r.hora_servidor
+    fecha_limite = _envio(sesion_lucg, r.envio_id)["fecha_limite"]
+    assert fecha_limite == calcular_fecha_limite(horas["hora_servidor"], reglas)
+    assert fecha_limite < adelantada
+
+
+def test_recepcion_hora_servidor_elige_el_contrato_de_hoy(sesion_lucg: Session, actores: Actores) -> None:
+    """Un contrato programado no se aplica aunque la hora del dispositivo caiga en su vigencia."""
+    cuenta = crear_cuenta(sesion_lucg)
+    hoy = _hoy_bogota(sesion_lucg)
+    inicio_futuro = hoy + timedelta(days=60)
+    hasta = inicio_futuro - timedelta(days=1)
+    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 2}, hoy - timedelta(days=30), hasta)
+    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 10}, inicio_futuro)
+    en_el_futuro = datetime.combine(inicio_futuro + timedelta(days=1), time(10), tzinfo=BOGOTA)
+    r = _recibir_relacion(sesion_lucg, actores, cuenta, en_el_futuro)
+    assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == calcular_fecha_limite(
+        r.hora_servidor, {"plazo_dias": 2}
+    )
+
+
 # --- cuenta INACTIVA (D-11 de 2.1) -----------------------------------------------------------------
 
 
