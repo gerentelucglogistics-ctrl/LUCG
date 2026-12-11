@@ -343,7 +343,7 @@ describe("Conteo cerrado", () => {
 
   it("No encontrados ofrece retener solo lo que la API dice retenible hoy (ME-02)", async () => {
     permisos = ["envios.bloquear"];
-    const contenido = CERRADO.contenido as { renglones: object[] };
+    const contenido = CERRADO.contenido as unknown as { renglones: object[] };
     const noEncontrado = (id: string) => renglon("NO_ENCONTRADO", { bulto_id: id, codigo_mostrado: `C-${id}` });
     responder(
       ok({
