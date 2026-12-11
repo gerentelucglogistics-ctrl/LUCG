@@ -137,6 +137,14 @@ class LecturaIn(BaseModel):
     hora_dispositivo: AwareDatetime
 
 
+class CandidatoLecturaOut(CandidatoOut):
+    """Candidato de una lectura AMBIGUO (D-03): el envío con la relación que lo anunció; la consola enlaza la
+    relación para recibirlo desde su sesión."""
+
+    relacion_id: uuid.UUID | None = None
+    fecha_anunciada: date | None = None
+
+
 class LecturaOut(BaseModel):
     """Resultado de una lectura (D-05, D-07, D-09).
 
@@ -144,7 +152,8 @@ class LecturaOut(BaseModel):
     - DANO_REGISTRADO: el bulto ya estaba recibido y solo se registró la diferencia (D-09).
     - YA_RECIBIDO: no queda bulto por recibir (sin evento).
     - NO_ENCONTRADO: nada de la cuenta coincide (sin escribir y sin detalles de otras cuentas).
-    - AMBIGUO: varios envíos de la cuenta coinciden; `candidatos` los lista.
+    - AMBIGUO: el código está por recibir en varias relaciones de la cuenta (o señala varios envíos); cada
+      candidato trae su relación.
 
     `codigo_bulto` es el del bulto recibido (la consola lo reenvía al marcar un daño, T-2.3-85) y
     `posicion` es «2 de 3» dentro del envío. `avance` es el de la relación de la sesión.
@@ -160,7 +169,7 @@ class LecturaOut(BaseModel):
     codigo_bulto: str | None = None
     posicion: str | None = None
     avance: Avance
-    candidatos: list[CandidatoOut] = []
+    candidatos: list[CandidatoLecturaOut] = []
     admite_sobrante: bool = False
 
 

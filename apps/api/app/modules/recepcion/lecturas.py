@@ -5,12 +5,15 @@ BODEGA en la bodega principal activa, `hora_dispositivo` conservada). Todo event
 (regla 3): este módulo nunca escribe en app.eventos, app.envios ni app.bultos; solo cambia el estado de las
 relaciones.
 
-Orden de una lectura (RESEARCH, Patrón 2; Pitfalls 3 y 4), en la transacción de la sesión:
+Orden de una lectura (RESEARCH 2.3.1, Patrón 2; Pitfalls 3 y 4 de 2.3), en la transacción de la sesión:
 1. La relación de la sesión debe estar lista para recibir (no IMPORTANDO ni FALLIDA).
-2. `resolver_referencia` con la cuenta de la relación: lo de otra cuenta es NO_ENCONTRADO, sin detalles
-   (T-2.3-45).
+2. `_identificar` con la cuenta de la relación (D-03, ADR-026): una sola consulta de candidatos (código de
+   bulto, referencia externa o guía LUCG, cada uno con su relación). La relación de la sesión primero, en
+   cualquier estado del bulto; si no lo tiene, las otras relaciones de la cuenta que reciben, eligiendo solo
+   el único por recibir (varios → AMBIGUO). Nivel bulto antes que nivel envío. Lo de otra cuenta o de una
+   relación que no recibe es NO_ENCONTRADO, sin detalles (T-2.3-45). No usa `resolver_referencia` (R10).
 3. Candados en orden fijo: las relaciones implicadas (`FOR UPDATE`, por id) y después el envío (`FOR UPDATE`;
-   `registrar_evento` vuelve a tomarlo sin problema). El bulto se elige con el envío bloqueado: dos lecturas
+   `registrar_evento` vuelve a tomarlo sin problema). El bulto se relee con el envío bloqueado: dos lecturas
    concurrentes de la misma referencia reciben bultos distintos.
 4. Nivel bulto: ese bulto. Referencia o guía LUCG: el primer bulto por recibir de la relación por
    (codigo, id).
@@ -27,6 +30,7 @@ import hashlib
 import re
 import uuid
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -38,9 +42,9 @@ from app.core.auth import Principal
 from app.core.config import get_settings
 from app.core.db import fijar_contexto
 from app.core.idempotency import ejecutar_idempotente
-from app.modules.envios.esquemas import CandidatoOut, EventoNuevo
+from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
-from app.modules.envios.resolver import LONGITUD_MAXIMA, resolver_referencia
+from app.modules.envios.resolver import LONGITUD_MAXIMA
 from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion import relaciones
 from app.modules.recepcion.errores import (
@@ -58,6 +62,7 @@ from app.modules.recepcion.errores import (
     RelacionNoEncontrada,
 )
 from app.modules.recepcion.esquemas import (
+    CandidatoLecturaOut,
     DanoIn,
     EstadoRecepcionOut,
     LecturaOut,
@@ -74,6 +79,8 @@ ORIGENES = frozenset({"DESTINATARIO", "REMITENTE", "EXTERNO", "LUCG", "OTRO"})
 POR_RECIBIR = ("GUIA_CREADA", "PENDIENTE_RECOGIDA", "EN_TRANSITO_A_LUCG")
 #: Estados de una relación que admiten recepción (una CERRADA vuelve a EN_RECEPCION, ADR-024).
 _RECIBEN = frozenset({"ABIERTA", "EN_RECEPCION", "CERRADA"})
+#: Estados de una relación que anuncian sus bultos aunque ya estén recibidos (no admiten sobrante, D-08).
+_ANUNCIAN = frozenset({"IMPORTANDO", "ABIERTA", "EN_RECEPCION"})
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _AMBITO_LECTURAS = "recepcion.lecturas"
 _AMBITO_SOBRANTES = "recepcion.sobrantes"
@@ -198,49 +205,166 @@ def _validar_dano(s: Session, cuenta_id: uuid.UUID, danado: DanoIn) -> None:
     exigir_foto(cuenta_id, danado.foto_id)
 
 
-# --- ¿lo leído es esperado? (D-08) ---------------------------------------------------------------
+# --- identificación de lo leído (D-03, ME-06; ADR-026) ---------------------------------------------
 
-# Un bulto es esperado si una relación de la cuenta que se importa o recibe lo tiene (identificado por su
-# código, aunque ya esté recibido) o, leído por referencia o guía, si su envío aún tiene bultos por recibir en
-# ella; o si sigue por recibir en una relación CERRADA (llega tarde: acta complementaria).
-_ESPERADO = text(
-    "select exists (select 1 from app.relacion_bultos rb join app.relaciones r on r.id = rb.relacion_id"
+# Candidatos de lo leído dentro de la cuenta de la relación (además de la RLS; T-2.3.1-09): un bulto por su
+# código o los bultos de un envío por su referencia externa o su guía LUCG, cada uno con la relación que lo
+# anunció. Un código puede repetirse entre relaciones de la cuenta (0018), así que nunca se espera una fila.
+_CANDIDATOS = text(
+    "with n as ("
+    "  select 'bulto' as nivel, b.envio_id, b.id as bulto_id from app.bultos b"
+    "   where b.cuenta_id = :c and b.codigo = :v"
+    "  union all"
+    "  select 'envio', x.envio_id, null::uuid from app.referencias_externas x"
+    "   where x.cuenta_id = :c and x.valor = :v"
+    "  union all"
+    "  select 'envio', e.id, null::uuid from app.envios e where e.cuenta_id = :c and e.guia_lucg = :v"
+    ")"
+    " select distinct n.nivel, rb.relacion_id, r.estado as estado_relacion, r.fecha_anunciada, rb.cuenta_id,"
+    "  rb.envio_id, rb.bulto_id, rb.posicion, b.estado::text as estado_bulto, rb.codigo_propio, e.guia_lucg,"
+    "  e.estado_operativo::text as estado_operativo"
+    " from n join app.relacion_bultos rb"
+    "   on rb.envio_id = n.envio_id and (n.bulto_id is null or rb.bulto_id = n.bulto_id)"
+    " join app.relaciones r on r.id = rb.relacion_id"
     " join app.bultos b on b.id = rb.bulto_id"
-    " where rb.envio_id = any(:envios) and (cast(:codigo as text) is null or b.codigo = :codigo)"
-    " and ((r.estado in ('IMPORTANDO', 'ABIERTA', 'EN_RECEPCION')"
-    "       and (cast(:codigo as text) is not null or b.estado::text = any(:por_recibir)))"
-    "   or (r.estado = 'CERRADA' and b.estado::text = any(:por_recibir))))"
+    " join app.envios e on e.id = rb.envio_id"
+    " order by r.fecha_anunciada, e.guia_lucg, rb.posicion"
 )
+#: Tope de candidatos de un AMBIGUO (el mismo del resolvedor de la consola).
+MAX_CANDIDATOS = 50
+
+
+@dataclass(frozen=True)
+class Identificacion:
+    """Lo leído señala un envío de la relación `destino`: un bulto (nivel bulto) o el envío (nivel envío).
+
+    `codigo_propio` dice si los bultos del envío traen el código impreso por la cuenta (D-05, ME-01).
+    """
+
+    envio_id: uuid.UUID
+    bulto_id: uuid.UUID | None
+    destino: uuid.UUID
+    codigo_propio: bool
+
+
+@dataclass(frozen=True)
+class Terminal:
+    """La lectura termina sin recibir nada (NO_ENCONTRADO, AMBIGUO o YA_RECIBIDO) y sin eventos."""
+
+    resultado: ResultadoLectura
+    datos: dict[str, Any] = field(default_factory=dict)
+
+
+def _candidatos(s: Session, cuenta_id: uuid.UUID, codigo: str) -> list[RowMapping]:
+    return list(s.execute(_CANDIDATOS, {"c": cuenta_id, "v": codigo}).mappings().all())
+
+
+def _ambiguo(filas: list[RowMapping]) -> Terminal:
+    """AMBIGUO con un candidato por fila (ya vienen en orden de fecha anunciada y guía), sin escribir."""
+    candidatos = [
+        CandidatoLecturaOut(
+            envio_id=f["envio_id"],
+            cuenta_id=f["cuenta_id"],
+            guia_lucg=f["guia_lucg"],
+            estado_operativo=f["estado_operativo"],
+            relacion_id=f["relacion_id"],
+            fecha_anunciada=f["fecha_anunciada"],
+        )
+        for f in filas[:MAX_CANDIDATOS]
+    ]
+    return Terminal("AMBIGUO", {"candidatos": candidatos})
+
+
+def _unicas(filas: list[RowMapping], clave: str) -> list[RowMapping]:
+    """La primera fila por `clave` (bulto_id o envio_id), conservando el orden."""
+    vistas: dict[Any, RowMapping] = {}
+    for f in filas:
+        vistas.setdefault(f[clave], f)
+    return list(vistas.values())
+
+
+def _identificacion(f: RowMapping, *, bulto: bool) -> Identificacion:
+    return Identificacion(
+        envio_id=uuid.UUID(str(f["envio_id"])),
+        bulto_id=uuid.UUID(str(f["bulto_id"])) if bulto else None,
+        destino=uuid.UUID(str(f["relacion_id"])),
+        codigo_propio=bool(f["codigo_propio"]),
+    )
+
+
+def _identificar(
+    s: Session, cuenta_id: uuid.UUID, relacion_id: uuid.UUID, codigo: str
+) -> Identificacion | Terminal:
+    """Qué bulto o envío señala lo leído en la sesión de `relacion_id` (D-03, ADR-026). Sin candados.
+
+    1. La relación de la sesión primero, en cualquier estado del bulto: un doble escaneo o el daño de un bulto
+       ya recibido caen en el de la sesión, nunca en el homónimo de otra relación (Pitfall 2).
+    2. Si la sesión no lo tiene, las otras relaciones de la cuenta que reciben (ABIERTA, EN_RECEPCION,
+       CERRADA); lo que solo está en una IMPORTANDO o FALLIDA, o en otra cuenta, es NO_ENCONTRADO.
+    3. Dentro del alcance, nivel bulto (código) antes que nivel envío (referencia o guía LUCG).
+    4. Fuera de la sesión, entre homónimos se elige solo el único por recibir; varios → AMBIGUO; ninguno →
+       YA_RECIBIDO (un solo candidato se identifica tal cual, como en 2.3).
+    5. Nivel envío: un valor puede señalar varios envíos (la unicidad de referencias es por cuenta, tipo y
+       valor) → AMBIGUO, un candidato por envío.
+    """
+    filas = _candidatos(s, cuenta_id, codigo)
+    alcance = [f for f in filas if f["relacion_id"] == relacion_id]
+    en_sesion = bool(alcance)
+    if not en_sesion:
+        alcance = [f for f in filas if f["estado_relacion"] in _RECIBEN]
+    if not alcance:
+        return Terminal("NO_ENCONTRADO")
+
+    bultos = _unicas([f for f in alcance if f["nivel"] == "bulto"], "bulto_id")
+    if bultos:
+        if len(bultos) == 1:
+            return _identificacion(bultos[0], bulto=True)
+        if en_sesion:  # la plantilla lo impide (CODIGO_EN_OTRA_FILA); con datos anteriores, no se elige
+            return _ambiguo(bultos)
+        por_recibir = [f for f in bultos if f["estado_bulto"] in POR_RECIBIR]
+        if len(por_recibir) == 1:
+            return _identificacion(por_recibir[0], bulto=True)
+        if por_recibir:
+            return _ambiguo(por_recibir)
+        primero = bultos[0]
+        datos = {"relacion_id": primero["relacion_id"], "envio_id": primero["envio_id"]}
+        return Terminal("YA_RECIBIDO", datos)
+
+    envios = _unicas(alcance, "envio_id")
+    if len(envios) > 1:
+        return _ambiguo(envios)
+    return _identificacion(envios[0], bulto=False)
 
 
 def codigo_esperado(s: Session, cuenta_id: uuid.UUID, codigo: str) -> bool:
     """True si `codigo` es de un bulto que una relación de la cuenta espera: no admite sobrante (D-08, ME-05).
 
-    La N+1 lectura de una referencia con N bultos ya recibidos no es esperada: es una caja de más.
+    Usa los mismos candidatos que la lectura (así lectura y sobrante nunca discrepan), evaluados aquí:
+    - por código (nivel bulto): una relación IMPORTANDO, ABIERTA o EN_RECEPCION lo tiene, aunque ya esté
+      recibido, o sigue por recibir en una CERRADA (llega tarde: acta complementaria);
+    - por referencia o guía LUCG: algún bulto del envío sigue por recibir en una de esas relaciones. La N+1
+      lectura de una referencia con N bultos ya recibidos no es esperada: es una caja de más.
     """
     limpio = codigo.strip()
     if not limpio or len(limpio) > LONGITUD_MAXIMA:
         return False
-    resolucion = resolver_referencia(s, limpio, cuenta_id)
-    if resolucion.resultado == "NO_ENCONTRADO":
-        return False
-    parametros = {
-        "envios": [c.envio_id for c in resolucion.candidatos],
-        "codigo": limpio if resolucion.nivel == "bulto" else None,
-        "por_recibir": list(POR_RECIBIR),
-    }
-    return bool(s.execute(_ESPERADO, parametros).scalar_one())
+    filas = _candidatos(s, cuenta_id, limpio)
+    por_codigo = [f for f in filas if f["nivel"] == "bulto"]
+
+    def esperado(f: RowMapping, *, aunque_recibido: bool) -> bool:
+        por_recibir = f["estado_bulto"] in POR_RECIBIR
+        if f["estado_relacion"] in _ANUNCIAN:
+            return aunque_recibido or por_recibir
+        return f["estado_relacion"] == "CERRADA" and por_recibir
+
+    if por_codigo:
+        return any(esperado(f, aunque_recibido=True) for f in por_codigo)
+    return any(esperado(f, aunque_recibido=False) for f in filas)
 
 
 # --- recibir -------------------------------------------------------------------------------------
 
 
-_BULTO_POR_CODIGO = text(
-    "select b.id, b.envio_id, rb.relacion_id from app.bultos b"
-    " left join app.relacion_bultos rb on rb.bulto_id = b.id"
-    " where b.cuenta_id = :c and b.codigo = :v"
-)
-_RELACION_DEL_ENVIO = text("select relacion_id from app.relacion_bultos where envio_id = :e limit 1")
 _SIGUIENTE_POR_RECIBIR = text(
     "select b.id from app.bultos b join app.relacion_bultos rb on rb.bulto_id = b.id"
     " where b.envio_id = :e and rb.relacion_id = :r and b.estado::text = any(:por_recibir)"
@@ -307,23 +431,10 @@ def _recibir(
 
     if len(codigo) > LONGITUD_MAXIMA:  # ningún código ni referencia guardado es tan largo
         return salida("NO_ENCONTRADO")
-    resolucion = resolver_referencia(s, codigo, cuenta_id)
-    if resolucion.resultado == "NO_ENCONTRADO":
-        return salida("NO_ENCONTRADO")
-    if resolucion.resultado == "AMBIGUO":
-        candidatos = [CandidatoOut.model_validate(c) for c in resolucion.candidatos]
-        return salida("AMBIGUO", candidatos=candidatos)
-
-    envio_id = resolucion.candidatos[0].envio_id
-    bulto_leido: uuid.UUID | None = None
-    if resolucion.nivel == "bulto":
-        fila = s.execute(_BULTO_POR_CODIGO, {"c": cuenta_id, "v": codigo.strip()}).one()
-        bulto_leido, destino = uuid.UUID(str(fila.id)), fila.relacion_id
-    else:
-        destino = s.execute(_RELACION_DEL_ENVIO, {"e": envio_id}).scalar_one_or_none()
-    if destino is None:  # un envío de la cuenta que no llegó por relación: no es de ninguna
-        return salida("NO_ENCONTRADO")
-    destino = uuid.UUID(str(destino))
+    identificacion = _identificar(s, cuenta_id, relacion_id, codigo.strip())
+    if isinstance(identificacion, Terminal):
+        return salida(identificacion.resultado, **identificacion.datos)
+    envio_id, bulto_leido, destino = identificacion.envio_id, identificacion.bulto_id, identificacion.destino
 
     # Candados: relaciones (por id) y después el envío; el bulto se elige con el envío bloqueado (Pitfall 4).
     estados = _bloquear_relaciones(s, {relacion_id, destino})
