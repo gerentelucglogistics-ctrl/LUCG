@@ -2,32 +2,53 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 02.5
-current_phase_name: clasificación, inventario físico vs lógico, bloqueos
-current_plan: 16
-status: executing
-stopped_at: Phase 2.5 context gathered
-last_updated: "2026-12-11T18:57:01.080Z"
+current_phase: 03.1
+current_phase_name: hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
+current_plan: 0
+status: ready_to_discuss
+stopped_at: Phase 2.5 closed in dev (plan 17, Task 1); cycle 2 and promotion pending
+last_updated: "2026-12-11T23:00:00.000Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 38
-  completed_phases: 16
+  completed_phases: 17
   total_plans: 223
-  completed_plans: 221
-  percent: 42
+  completed_plans: 223
+  percent: 45
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Hito H2 · siguiente fase: 2.5 Clasificación, inventario físico vs lógico, bloqueos**: `/clear` y
-`/gsd:discuss-phase 2.5` (ejecutor de vuelta en sonnet).
-Contexto para 2.5 y 3.1: con códigos de bulto repetidos entre envíos vigentes de una cuenta (D-01 de 2.3.1), los
-escaneos que usen `resolver_referencia` (clasificación en 2.5, asignación a ruta en 3.1) verán AMBIGUO con rótulos
-genéricos repetidos; la salida es la etiqueta LUCG de 2.4 (a pedido para un rótulo genérico de una cuenta sin
-conector), que `resolver_referencia` ya reconoce como nivel `etiqueta`. Riesgo residual de la recepción con homónimos
-fuera de la sesión en ADR-026 §Riesgos.
+**Hito H3 · siguiente fase: 3.1 Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción,
+transferencias**: `/clear` y `/gsd:discuss-phase 3.1` (ejecutor de vuelta en sonnet).
+Nota para 3.1 (de 2.5, ADR-028): se asigna desde DISPONIBLE_ASIGNACION con zona (`envios.zona_id`, protegida en la
+proyección; la cambia solo `registrar_evento`). DISPONIBLE_ASIGNACION sin zona (legado): **0 bultos y 0 envíos en dev**
+(medido en el plan 16 tras la 0020, e2e-dev y la compuerta); si en prod aparece alguno anterior a la 0020, se corrige con
+la CORRECCION de zona (D-06, coordinador) antes de asignarlo, y 3.1 tolera `zona_id` nulo en ellos mientras tanto.
+Agregación A3/A4 por bulto (ADR-023): un envío puede tener bultos clasificados y otros no; la asignación lee el estado
+del bulto. AMBIGUO (rótulo genérico repetido entre envíos vigentes de una cuenta) → la salida es la etiqueta LUCG
+(`identificar_bulto` de 2.5 la reconoce; nunca para cuentas con conector); la plataforma nunca adivina. Los bultos
+BLOQUEADO_BODEGA (incluidos los NO_UBICADO de un conteo) no se asignan hasta que el coordinador los libere con zona.
+
+Fase 2.5 (Clasificación, inventario físico vs lógico, bloqueos) cerrada el 2026-12-11: 17/17 planes en 12 olas
+(ejecutor en opus durante la fase crítica, de vuelta en sonnet); migración 0020 en dev por el ciclo 1 (PR #84):
+NO_UBICADO en `motivos_bloqueo`, `envios.zona_id` protegida, conteo de inventario con RLS; clasificación por zona
+confirmando la propuesta por municipio (IMILE por su guía, sin reetiquetar), retener y liberar con motivo y zona,
+conteo por escaneo sin eventos congelado con huella y PDF; sin estados ni tipos de evento nuevos (ADR-028). Revisión:
+18 hallazgos (0 críticos, 1 alto, 3 medios, 7 bajos, 7 informativos); HI-01, ME-01, ME-02, ME-03, LO-05 y LO-07
+corregidos antes del ciclo 1 (LO-01..04, LO-06 e IN-01..07 diferidos). Suite local: API 4673 passed, global 99,0 %;
+`envios` 99 %, `bodega` 100 %, `inventario` 99 %; web 451, ui 84, driver 64. Dev: e2e-dev 150 passed / 3 skipped
+conocidos, `custodia-dev comparar` 1889/1889 iguales, compuerta D-19 exit 0 (corrida `FG4R950`). gsd-verifier
+`human_needed`: 5/5 criterios, sin brechas; 2 puntos humanos en `02.5-HUMAN-UAT.md`. R32 Complete. Evidencia en
+`.planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md`. Ciclo 2 y promoción: plan
+17, Tarea 2 (números de PR y del run de prod en ese `verificacion.md`).
+Pasos humanos de 2.5: jaras97 aprueba prod (la 0020 la aplica deploy-prod); compuerta real del hito H2: primera
+recepción real con diferencias en prod seguida de clasificar, retener/liberar y un conteo (runbook
+`docs/runbooks/primera-recepcion.md` §10, sin bloquear la fase, D-19); lectura con lector HID y cámara reales en
+«Clasificar» y «Conteo» (`02.5-HUMAN-UAT.md`); confirmar los cambios de regla de HI-01 (en el conteo la guía de un
+envío de varios bultos pide el rótulo o la etiqueta) y ME-01 («Desbloquear» del envío no libera los NO_UBICADO).
 
 Fase 2.4 (Captura rápida, etiqueta LUCG e impresión) cerrada el 2026-12-11: ciclo 2 (PR #81, con el código revisado;
 compuerta D-10 repetida en dev en verde) y promoción (PR #82, dev → main por `promover-prod.sh`, merge `54c7fce`); el
@@ -149,6 +170,18 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   sobrante con envío no se deshace (409 `LECTURA_NO_ANULABLE` antes del acta, `LECTURA_EN_ACTA` después); **por
   confirmar por el desarrollador**.
 
+- Fase 2.5: ADR-028: zona por envío en la proyección (`envios.zona_id`, solo por `registrar_evento`; CLASIFICADO y
+  DESBLOQUEADO la fijan, CORRECCION con `zona_id` y sin `estado_destino` la corrige, solo coordinador); payloads de
+  bodega validados en `registrar_evento` (CLASIFICADO con zona activa y `confirma_diferencia` con el bulto en
+  CON_DIFERENCIA_RECEPCION; BLOQUEADO con motivo del catálogo y observación con OTRO; DESBLOQUEADO con observación);
+  invariante: todo DISPONIBLE_ASIGNACION tiene zona; retener por envío = un BLOQUEADO por bulto admitido (NO_UBICADO
+  solo por bulto, desde un conteo cerrado); conteo de inventario como documento sin eventos (`conteos_inventario`,
+  `conteo_lecturas`), lógico al cierre con MOVIDO y FUERA_DEL_FILTRO, congelado con huella y PDF; `NO_UBICADO` es un
+  código de `motivos_bloqueo`, no un estado; permisos `inventario.contar` {S, C, B} e `inventario.cerrar` {S, C}. Sin
+  estados ni tipos de evento nuevos. Revisión (2026-12-11): en el conteo la guía de un envío de varios bultos responde
+  `LEER_CODIGO_BULTO` (HI-01) y «Desbloquear» del envío omite los NO_UBICADO (ME-01); **por confirmar por el
+  desarrollador**.
+
 - Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
 
 ## Bloqueos y pendientes externos
@@ -158,9 +191,9 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - IMILE: ¿exportaciones de salida a ruta, fallidos y devoluciones? ¿correo automático o API?
 - Contrato IMILE: fórmula de multas y valor por perdido.
 - Repartidores: resuelto en dev (2026-12-06): los 22 DA confirmados en 0.2 corresponden a 22 repartidores, cargados en la cuenta IMILE de dev. Pendiente de gerencia: tarifas reales por repartidor (sin ellas todo sale «sin tarifa»).
-- Para 2.5/3.1 (de 2.3.1, actualizado en 2.4): escaneos que usen `resolver_referencia` (clasificación, asignación a
-  ruta) verán AMBIGUO con rótulos genéricos repetidos; la salida es la etiqueta LUCG de 2.4, que el resolvedor ya
-  reconoce. Diferidos de la revisión de 2.3.1: IN-04 (único por recibir a nivel envío) e IN-05 (`LEER_CODIGO_BULTO` con
+- Para 3.1 (de 2.3.1, actualizado en 2.4 y 2.5): escaneos que usen `resolver_referencia` o `identificar_bulto`
+  (asignación a ruta) verán AMBIGUO con rótulos genéricos repetidos; la salida es la etiqueta LUCG de 2.4, que el
+  resolvedor ya reconoce. Diferidos de la revisión de 2.3.1: IN-04 (único por recibir a nivel envío) e IN-05 (`LEER_CODIGO_BULTO` con
   el envío ya recibido entero); Pitfall 8 (orden de sintéticos con 10 o más bultos).
 
 - Fase 2.4, pasos humanos: jaras97 rechaza el run de prod 48188188487 (SHA antiguo `3702905`, en `waiting`) y aprueba
@@ -170,6 +203,16 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   investigar con `/gsd:debug` antes de la primera recepción real con lector HID; `02.4-HUMAN-UAT.md` («Imprimir etiquetas» en Safari y Chrome reales por
   ME-01; impresión física y lectura con lector HID y cámara); runbook `docs/runbooks/primera-recepcion.md` §9 en la
   primera recepción real; confirmar la regla de HI-01 (lectura de sobrante con envío no anulable).
+
+- Fase 2.5, pasos humanos: jaras97 aprueba el run de prod de la promoción de 2.5 (punta de `main`; aplica la 0020 y
+  las anteriores pendientes) y rechaza los de SHA antiguo (detalle y números en `verificacion.md` de 2.5); compuerta
+  real del hito H2 (runbook `primera-recepcion.md` §10); `02.5-HUMAN-UAT.md` (lector HID y cámara en «Clasificar» y
+  «Conteo»); confirmar HI-01 y ME-01 de `02.5-REVIEW-FIX.md`. Pendiente del agente tras la aprobación: leer el log del
+  run aprobado con `gh run view --log` (solo lectura).
+
+- Backlog de 2.5: LO-01..LO-04, LO-06 e IN-01..IN-07 de `02.5-REVIEW.md` (IN-03 requiere migración; LO-02: la foto del
+  bloqueo no se ve en pantalla); subzonas reales (catálogo, LUCG); ubicación física en bodega (fase nueva si se pide);
+  retenidos e inventario para la cuenta en el portal (5.2); conteo desde la PWA (H3 si hace falta).
 
 - Backlog de 2.4: LO-01..LO-06 e IN-01..IN-06 de `02.4-REVIEW.md` (IN-06 requiere migración); captura por la propia
   cuenta (API y portal) en 5.2; plantilla CRC de SERVICIO_PROPIO inactiva hasta la habilitación postal; sin ZPL.
@@ -311,32 +354,38 @@ revisión con HI-01 y ME-01..03 corregidos, gsd-verifier `human_needed` (6/6). C
 `verificacion.md`. Ciclo 2 y `just promover-prod "Fase 2.4: Captura rápida, etiqueta LUCG e impresión"`: plan 13,
 Tarea 2 (orquestador); único paso humano de prod: aprobación de jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 2.5`.
 
+2026-12-11: fase 2.5 cerrada en dev (17 planes, 12 olas): 0020 en dev (PR #84), compuerta D-19 cumplida, ADR-028,
+revisión con HI-01, ME-01..03, LO-05 y LO-07 corregidos antes del ciclo 1, gsd-verifier `human_needed` (5/5), R32
+Complete. Cobertura D-01..D-19 en su `verificacion.md`. Ciclo 2 y `just promover-prod "Fase 2.5: Clasificación,
+inventario y bloqueos"`: plan 17, Tarea 2; único paso humano de prod: aprobación de jaras97. Siguiente: `/clear` y
+`/gsd:discuss-phase 3.1`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 02.5 — clasificación, inventario físico vs lógico, bloqueos
+**Current focus:** Phase 03.1 — hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
 
 ## Current Position
 
-Phase: 02.5 (clasificación, inventario físico vs lógico, bloqueos) — EXECUTING
-Plan: 16 of 17
-**Current Phase:** 02.5
-**Current Phase Name:** clasificación, inventario físico vs lógico, bloqueos
-**Current Plan:** 16
-**Total Plans in Phase:** 17
-**Status:** Ready to execute
+Phase: 03.1 (hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias) — READY TO DISCUSS
+Plan: 0 (sin planear)
+**Current Phase:** 03.1
+**Current Phase Name:** hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
+**Current Plan:** 0
+**Total Plans in Phase:** TBD
+**Status:** Phase 02.5 closed in dev (cycle 2 and promotion in plan 17, Task 2); next: discuss 03.1
 **Last Activity:** 2026-12-11
-**Last Activity Description:** Phase 02.5 execution started
+**Last Activity Description:** Phase 02.5 plan 17 Task 1: traceability D-01..D-19, requirements, roadmap and state
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-11T14:45:43.211Z
-**Stopped at:** Phase 2.5 context gathered
-**Resume File:** .planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/02.5-CONTEXT.md
+**Last session:** 2026-12-11T23:00:00.000Z
+**Stopped at:** Phase 2.5 closed in dev (plan 17, Task 1); cycle 2 and promotion (Task 2)
+**Resume File:** .planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md
 
 ## Performance Metrics
 
