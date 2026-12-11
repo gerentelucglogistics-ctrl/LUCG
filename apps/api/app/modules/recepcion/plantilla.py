@@ -14,7 +14,7 @@ valor recibido (docs/legal/datos-personales.md).
 import csv
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from io import BytesIO, StringIO
 from typing import Any, Literal
@@ -169,10 +169,24 @@ def _celda(fila: Sequence[Any], i: int | None) -> Any:
 # --- validación ---------------------------------------------------------------------------------------
 
 
-def validar_fila(fila: FilaLeida, vistas: set[str]) -> FilaRelacion:
-    """Valida una fila y agrega su referencia a `vistas` (referencias ya leídas en el archivo).
+@dataclass
+class Vistos:
+    """Lo ya leído en el archivo (D-02): referencias y códigos de bulto (propios o sintéticos) previos.
 
-    Lanza `ErrorFila` con un código fijo (p. ej. `TELEFONO_INVALIDO`); nunca copia el valor recibido.
+    Dentro de una relación cada valor identifica un solo envío o un solo bulto. Solo guarda los valores para
+    comparar; ningún motivo de error los copia.
+    """
+
+    referencias: set[str] = field(default_factory=set)
+    codigos: set[str] = field(default_factory=set)
+
+
+def validar_fila(fila: FilaLeida, vistos: Vistos) -> FilaRelacion:
+    """Valida una fila y agrega su referencia y sus códigos de bulto a `vistos`.
+
+    Los códigos quedan vistos en cuanto pasan su validación, aunque la fila falle después (como la
+    referencia): el resultado es determinista y reanudar la importación da los mismos motivos. Lanza
+    `ErrorFila` con un código fijo (p. ej. `TELEFONO_INVALIDO`); nunca copia el valor recibido.
     """
     v = fila.valores
     referencia = _texto(v.get("referencia"))
@@ -180,14 +194,21 @@ def validar_fila(fila: FilaLeida, vistas: set[str]) -> FilaRelacion:
         raise ErrorFila("REFERENCIA_OBLIGATORIA")
     if len(referencia) > MAX_REFERENCIA:
         raise ErrorFila("REFERENCIA_INVALIDA")
-    if referencia in vistas:
+    if referencia in vistos.referencias:
         raise ErrorFila("REFERENCIA_REPETIDA")
-    vistas.add(referencia)
+    if referencia in vistos.codigos:
+        raise ErrorFila("CODIGO_EN_OTRA_FILA")
+    vistos.referencias.add(referencia)
 
     bultos = _bultos(v.get("bultos"))
     codigos = _codigos(v.get("codigos_bulto"), bultos)
-    if not codigos and max(len(c) for c, _ in codigos_de_bultos(referencia, bultos, ())) > MAX_REFERENCIA:
+    de_bultos = [c for c, _ in codigos_de_bultos(referencia, bultos, codigos)]
+    if not codigos and max(len(c) for c in de_bultos) > MAX_REFERENCIA:
         raise ErrorFila("REFERENCIA_INVALIDA")  # el código sintético `{referencia}#{i}` no cabría
+    # Un código puede repetir la referencia de su fila (el sintético de un bulto lo hace), nunca la de otra.
+    if any(c in vistos.codigos or (c in vistos.referencias and c != referencia) for c in de_bultos):
+        raise ErrorFila("CODIGO_EN_OTRA_FILA")
+    vistos.codigos.update(de_bultos)
 
     return FilaRelacion(
         numero=fila.numero,
@@ -336,8 +357,9 @@ _INSTRUCCIONES = (
     (
         "codigos_bulto",
         "no",
-        "Códigos impresos en cada bulto separados por «;», uno por bulto. Si se deja vacío, LUCG usa la "
-        "referencia (un bulto) o referencia#1, referencia#2… (varios). Los códigos nunca se cambian.",
+        "Códigos impresos en cada bulto separados por «;», uno por bulto. Cada código es único en el archivo "
+        "y no puede repetir la referencia de otra fila. Si se deja vacío, LUCG usa la referencia (un bulto) "
+        "o referencia#1, referencia#2… (varios). Los códigos nunca se cambian.",
     ),
     ("destinatario", "sí", f"Nombre de quien recibe (hasta {MAX_DESTINATARIO} caracteres)."),
     ("telefono", "sí", "De 7 a 20 dígitos; se ignoran espacios, guiones, paréntesis y «+»."),
