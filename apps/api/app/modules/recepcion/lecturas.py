@@ -738,11 +738,16 @@ def url_foto(s: Session, *, relacion_id: uuid.UUID, sha256: str) -> str:
 # --- deshacer una lectura (D-10, ADR-024 punto 10) -----------------------------------------------
 
 _BULTO_DE_LA_RELACION = text(
-    "select b.envio_id, b.estado::text as estado from app.relacion_bultos rb"
+    "select b.envio_id, b.estado::text as estado, rb.anunciado from app.relacion_bultos rb"
     " join app.bultos b on b.id = rb.bulto_id where rb.relacion_id = :r and rb.bulto_id = :b"
 )
+# Un bulto anunciado está en el acta por su renglón RECIBIDO/DANADO; uno de un sobrante con envío
+# (`anunciado = false`), por el renglón SOBRANTE de su novedad, que no lleva `bulto_id` (HI-01).
 _EN_ACTA = text(
     "select exists (select 1 from app.acta_renglones where bulto_id = :b and tipo in ('RECIBIDO', 'DANADO'))"
+    " or exists (select 1 from app.relacion_bultos rb"
+    "   join app.recepcion_novedades n on n.envio_id = rb.envio_id"
+    "   where rb.bulto_id = :b and not rb.anunciado and n.acta_id is not null)"
 )
 _ULTIMA_RECEPCION = text(
     "select id from app.eventos where bulto_id = :b and tipo = 'RECEPCION_ESCANEO'"
@@ -762,7 +767,8 @@ def anular_lectura(
     """CORRECCION del bulto a GUIA_CREADA con custodia de la cuenta (ALIADO); devuelve el id del evento.
 
     Solo con `envios.corregir` (coordinador o superadministrador; `registrar_evento` lo verifica: bodega →
-    CORRECCION_SIN_PERMISO). Si la lectura ya quedó en un acta → LECTURA_EN_ACTA. Si se deshacen todas las
+    CORRECCION_SIN_PERMISO). Si la lectura ya quedó en un acta → LECTURA_EN_ACTA; la de un bulto de un
+    sobrante con envío nunca se deshace (LECTURA_NO_ANULABLE, HI-01). Si se deshacen todas las
     lecturas de un envío, la siguiente recepción vuelve a fijar `fecha_limite` (nueva primera llegada,
     ADR-024 punto 11). La idempotencia guarda solo el id del evento.
     """
@@ -785,6 +791,10 @@ def anular_lectura(
             raise LecturaNoAnulable()
         if s.execute(_EN_ACTA, {"b": bulto_id}).scalar_one():
             raise LecturaEnActa()
+        if not bulto["anunciado"]:
+            # Sobrante con envío: se recibe entero en el mismo acto (D-02 de 2.4); deshacer una caja dejaría
+            # la novedad incoherente y el bulto fuera de toda acta (HI-01).
+            raise LecturaNoAnulable()
         evento_id = uuid.uuid4()
         registrar_evento(
             s,
@@ -850,4 +860,5 @@ def estado_recepcion(s: Session, relacion_id: uuid.UUID) -> EstadoRecepcionOut:
             for f in lecturas
         ],
         sobrantes=[SobranteOut.model_validate(f) for f in sobrantes],
+        exige_remitente=relaciones.exige_remitente(s, relacion.cuenta_id),
     )

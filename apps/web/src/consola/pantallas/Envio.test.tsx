@@ -200,12 +200,17 @@ describe("Imprimir etiquetas del envío", () => {
     permisos = ["etiquetas.imprimir"];
     responder({ data: undefined });
     POST.mockResolvedValue({ data: new Blob(["%PDF"], { type: "application/pdf" }), response: new Response() });
-    const abrir = vi.spyOn(window, "open").mockImplementation(() => null);
+    const ventana = { location: { href: "about:blank" }, opener: {}, close: vi.fn() };
+    const abrir = vi.spyOn(window, "open").mockImplementation(() => ventana as unknown as Window);
     try {
       renderConConsulta(ui, { ruta: "/consola/envios/e1" });
       const boton = await screen.findByRole("button", { name: "Imprimir etiquetas" });
       await userEvent.click(boton);
-      await vi.waitFor(() => expect(abrir).toHaveBeenCalledWith("blob:pdf", "_blank", "noopener"));
+      // ME-01: la pestaña se abre en el clic (gesto del usuario) y recibe el PDF cuando llega.
+      expect(abrir).toHaveBeenCalledWith("", "_blank");
+      await vi.waitFor(() => expect(ventana.location.href).toBe("blob:pdf"));
+      expect(ventana.opener).toBeNull();
+      expect(screen.queryByRole("link", { name: "Abrir PDF" })).not.toBeInTheDocument();
       await userEvent.click(boton);
       await vi.waitFor(() => expect(POST).toHaveBeenCalledTimes(2));
       const [ruta, opciones] = POST.mock.calls[0]!;
@@ -215,6 +220,23 @@ describe("Imprimir etiquetas del envío", () => {
       const claves = POST.mock.calls.map(([, o]) => o.params.header["Idempotency-Key"]);
       expect(claves[0]).toMatch(/^[0-9a-f-]{36}$/);
       expect(claves[0]).not.toBe(claves[1]);
+    } finally {
+      abrir.mockRestore();
+    }
+  });
+
+  it("si el navegador bloquea la pestaña ofrece el enlace «Abrir PDF»", async () => {
+    permisos = ["etiquetas.imprimir"];
+    responder({ data: undefined });
+    POST.mockResolvedValue({ data: new Blob(["%PDF"], { type: "application/pdf" }), response: new Response() });
+    const abrir = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+      await userEvent.click(await screen.findByRole("button", { name: "Imprimir etiquetas" }));
+      const enlace = await screen.findByRole("link", { name: "Abrir PDF" });
+      expect(enlace).toHaveAttribute("href", "blob:pdf");
+      expect(enlace).toHaveAttribute("target", "_blank");
+      expect(screen.getByText(/El navegador no abrió la pestaña/)).toBeInTheDocument();
     } finally {
       abrir.mockRestore();
     }

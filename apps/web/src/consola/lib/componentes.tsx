@@ -1,10 +1,11 @@
 import { Aviso, Boton, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { Printer, TriangleAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { LIMITE_PAGINA, periodoPorDefecto, useImprimirEtiquetas, usePeriodos } from "./consultas";
 import { ErrorApi } from "./errores";
-import { SIN_ACCIONES, SIN_CONEXION } from "./textos";
+import { abrirVentanaPdf } from "./imprimir";
+import { ENLACE, SIN_ACCIONES, SIN_CONEXION } from "./textos";
 import { textoRechazo } from "./textosRecepcion";
 import { useEnLinea } from "./useEnLinea";
 
@@ -220,18 +221,30 @@ export function BotonImprimir({
 }) {
   const enLinea = useEnLinea();
   const imprimir = useImprimirEtiquetas();
+  // Con la pestaña bloqueada la mutación devuelve la URL del PDF: se ofrece «Abrir PDF» y se libera al cambiar o salir.
+  const enlace = imprimir.data ?? null;
+  useEffect(() => (enlace ? () => URL.revokeObjectURL(enlace) : undefined), [enlace]);
   return (
     <div className="flex flex-col gap-2">
       <Boton
         variante="secundario"
         ocupado={imprimir.isPending}
         disabled={!enLinea || imprimir.isPending}
-        onClick={() => imprimir.mutate({ ...pedido, clave: crypto.randomUUID() })}
+        // La pestaña se abre aquí, dentro del gesto del usuario (ME-01); el PDF llega a ella cuando responde la API.
+        onClick={() => imprimir.mutate({ ...pedido, clave: crypto.randomUUID(), ventana: abrirVentanaPdf() })}
       >
         <Printer className="size-4" aria-hidden="true" />
         {children}
       </Boton>
       {imprimir.isError ? <Aviso tipo="error">{textoRechazo(imprimir.error, FALLO_IMPRIMIR)}</Aviso> : null}
+      {enlace ? (
+        <Aviso tipo="alerta">
+          El navegador no abrió la pestaña de las etiquetas.{" "}
+          <a href={enlace} target="_blank" rel="noopener" className={ENLACE}>
+            Abrir PDF
+          </a>
+        </Aviso>
+      ) : null}
     </div>
   );
 }

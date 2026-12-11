@@ -10,7 +10,6 @@ import {
   useAnularLectura,
   useCerrarRecepcion,
   useCrearEnvioDeSobrante,
-  useCuentasRelacion,
   useEstadoRecepcion,
   useRegistrarLectura,
   useRegistrarSobrante,
@@ -406,11 +405,10 @@ export default function Recepcion() {
       {dialogo?.tipo === "envio" && estado.data ? (
         <DialogoEnvioDeSobrante
           relacionId={id}
-          cuentaId={estado.data.relacion.cuenta_id}
           sobrante={dialogo.sobrante}
           puedeImprimir={puedeImprimir}
-          // Sin `relaciones.importar` la API no da las cuentas: el remitente aparece si la API lo pide.
-          conCuentas={permisos.includes("relaciones.importar")}
+          // La bodega no ve el tipo de la cuenta: la API dice si el remitente es obligatorio (D-04, ME-03).
+          exigeRemitente={estado.data.exige_remitente}
           alCerrar={cerrarDialogo}
           alCrear={(captura) => conEnvio(dialogo.sobrante.id, captura)}
         />
@@ -836,18 +834,17 @@ const FALLO_ENVIO_SOBRANTE = "No pudimos crear el envío del sobrante. Revisa la
  */
 function DialogoEnvioDeSobrante({
   relacionId,
-  cuentaId,
   sobrante,
   puedeImprimir,
-  conCuentas,
+  exigeRemitente,
   alCerrar,
   alCrear,
 }: {
   relacionId: string;
-  cuentaId: string;
   sobrante: SobranteCreado | SobranteDeLista;
   puedeImprimir: boolean;
-  conCuentas: boolean;
+  /** La cuenta exige remitente (lo dice la API en el estado de la recepción). */
+  exigeRemitente: boolean;
   alCerrar: () => void;
   alCrear: (captura: Captura) => void;
 }) {
@@ -856,11 +853,11 @@ function DialogoEnvioDeSobrante({
   // La hora del primer intento acompaña a la clave en los reintentos (regla 7, HI-01).
   const hora = useRef<string | null>(null);
   const crear = useCrearEnvioDeSobrante(relacionId);
-  const cuentas = useCuentasRelacion(conCuentas);
   const [valores, setValores] = useState<ValoresCaptura>(valoresVacios);
   const [creada, setCreada] = useState<Captura | null>(null);
-  const tipo = cuentas.data?.find((c) => c.id === cuentaId)?.tipo;
-  const conRemitente = tipo === "OCASIONAL" || pideRemitente(crear.error);
+  // Una vez que la API pide el remitente, sus campos no se ocultan mientras se envía ni ante otro rechazo (ME-03).
+  const [pidioRemitente, setPidioRemitente] = useState(false);
+  const conRemitente = exigeRemitente || pidioRemitente;
 
   function guardar() {
     hora.current ??= new Date().toISOString();
@@ -870,6 +867,9 @@ function DialogoEnvioDeSobrante({
         onSuccess: (captura) => {
           setCreada(captura);
           alCrear(captura);
+        },
+        onError: (e) => {
+          if (pideRemitente(e)) setPidioRemitente(true);
         },
       },
     );

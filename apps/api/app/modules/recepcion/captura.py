@@ -93,7 +93,6 @@ def _exigir_capturable(s: Session, cuenta_id: uuid.UUID) -> None:
         raise CuentaConConector()
 
 
-_TIPO_CUENTA = text("select tipo::text from app.cuentas where id = :c")
 _REFERENCIA_EXISTE = text(
     "select exists (select 1 from app.referencias_externas where cuenta_id = :c and tipo = :t and valor = :v)"
 )
@@ -121,8 +120,7 @@ def _preparar(s: Session, cuenta_id: uuid.UUID, datos: DatosCapturaIn) -> _Prepa
             referencia=referencia,
         )
         remitente: dict[str, str] | None = None
-        ocasional = s.execute(_TIPO_CUENTA, {"c": cuenta_id}).scalar_one() == "OCASIONAL"
-        if ocasional or datos.remitente_nombre or datos.remitente_telefono:
+        if relaciones.exige_remitente(s, cuenta_id) or datos.remitente_nombre or datos.remitente_telefono:
             remitente = plantilla.validar_remitente(datos.remitente_nombre, datos.remitente_telefono)
         municipios, recaudo_permitido = relaciones.contexto_cuenta(s, cuenta_id)
         envio, codigos = relaciones.armar_datos_envio(
@@ -210,6 +208,12 @@ def _crear(
     return envio_id
 
 
+_INSERTAR_CAPTURA = text(
+    "insert into app.relaciones"
+    " (cuenta_id, origen, nombre_archivo, fecha_anunciada, estado, creado_por)"
+    " values (:c, 'CAPTURA', :nombre, :fecha, 'ABIERTA', :u)"
+    " on conflict (cuenta_id) where origen = 'CAPTURA' and estado <> 'CERRADA' do nothing"
+)
 _CAPTURA_ABIERTA = text(
     "select id from app.relaciones where cuenta_id = :c and origen = 'CAPTURA' and estado <> 'CERRADA'"
     " for update"
@@ -220,18 +224,17 @@ def _relacion_de_captura(s: Session, *, cuenta_id: uuid.UUID, actor: uuid.UUID, 
     """La relación de captura no CERRADA de la cuenta, creada si no hay (D-03); queda bloqueada.
 
     Dos capturas concurrentes no crean dos: el índice único parcial hace que la segunda no inserte nada y
-    espere el candado de la primera.
+    espere el candado de la primera. Si entre el insert y el candado otra transacción cierra la relación
+    (acta sin faltantes o `cerrar_relacion`), el `select … for update` no devuelve nada: se intenta una vez
+    más, ya sin conflicto, y se crea la siguiente (ME-02).
     """
-    s.execute(
-        text(
-            "insert into app.relaciones"
-            " (cuenta_id, origen, nombre_archivo, fecha_anunciada, estado, creado_por)"
-            " values (:c, 'CAPTURA', :nombre, :fecha, 'ABIERTA', :u)"
-            " on conflict (cuenta_id) where origen = 'CAPTURA' and estado <> 'CERRADA' do nothing"
-        ),
-        {"c": cuenta_id, "nombre": NOMBRE_CAPTURA, "fecha": ahora.astimezone(BOGOTA).date(), "u": actor},
-    )
-    return uuid.UUID(str(s.execute(_CAPTURA_ABIERTA, {"c": cuenta_id}).scalar_one()))
+    params = {"c": cuenta_id, "nombre": NOMBRE_CAPTURA, "fecha": ahora.astimezone(BOGOTA).date(), "u": actor}
+    for _ in range(2):
+        s.execute(_INSERTAR_CAPTURA, params)
+        fila = s.execute(_CAPTURA_ABIERTA, {"c": cuenta_id}).scalar_one_or_none()
+        if fila is not None:
+            return uuid.UUID(str(fila))
+    raise RelacionNoAbierta()
 
 
 _SALIDA = text(

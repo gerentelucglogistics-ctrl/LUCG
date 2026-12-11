@@ -851,14 +851,10 @@ export function useRelacion(
   });
 }
 
-/**
- * Cuentas que suben relaciones (activas y sin conector IMILE); la API decide cuáles. `activa = false` no la pide
- * (p. ej. sin `relaciones.importar`, que la API exige).
- */
-export function useCuentasRelacion(activa = true) {
+/** Cuentas que suben relaciones (activas y sin conector IMILE); la API decide cuáles. */
+export function useCuentasRelacion() {
   return useQuery({
     queryKey: claves.cuentasRelacion,
-    enabled: activa,
     queryFn: async () => datos(await api.GET("/api/v1/relaciones/cuentas")),
   });
 }
@@ -1033,13 +1029,15 @@ type PedidoEtiquetas = Omit<Esquemas["EtiquetasIn"], "a_pedido"> & { a_pedido?: 
 export function useImprimirEtiquetas() {
   return useMutation({
     networkMode: "always",
-    mutationFn: ({ clave, a_pedido = false, ...pedido }: PedidoEtiquetas & ConClave) =>
+    // `ventana` se abre en el clic (ver `abrirVentanaPdf`); con `null` la mutación devuelve la URL para «Abrir PDF».
+    mutationFn: ({ clave, ventana, a_pedido = false, ...pedido }: PedidoEtiquetas & ConClave & { ventana: Window | null }) =>
       imprimirPdf(
         api.POST("/api/v1/etiquetas", {
           params: { header: cabecera(clave) },
           body: { ...pedido, a_pedido },
           parseAs: "blob",
         }),
+        ventana,
       ),
   });
 }

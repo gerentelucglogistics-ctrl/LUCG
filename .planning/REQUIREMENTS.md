@@ -106,7 +106,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R25 | 1.3 | Complete (1.5: pantalla de hallazgos de calidad) |
 | R26 | 1.4, 1.5 | Complete (1.5, ver .planning/phases/01.5-consola/verificacion.md) |
 | R27 | Sin asignar en ROADMAP | Pending |
-| R30 | 2.3, 2.4, 5.2 | Pending (parte «por archivo» cumplida en 2.3, ver .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md; faltan captura rápida y etiqueta LUCG en 2.4, API y portal en 5.2) |
+| R30 | 2.3, 2.4, 5.2 | Pending (parte «por archivo» cumplida en 2.3, ver .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md; parte 2.4 cumplida (captura rápida y etiqueta LUCG), ver verificacion.md de 2.4 (.planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md); falta API y portal en 5.2) |
 | R31 | 2.3, 2.3.1 | Complete (2.3, ver .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md: recepción por escaneo, acta con huella y aceptación tácita, compuerta H2 en dev; endurecido en 2.3.1 (ME-01, ME-03, ME-06), ver .planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md; preparado en 2.2) |
 | R32 | 2.5 | Pending |
 | R33 | 5.4 (D-16 de 2.3: fuera de H2; junto al prorrateo R74 de 6.5) | Pending (viaje troncal: modalidad, quién entrega y quién paga; las filas troncales de la matriz siguen en H5) |
@@ -152,4 +152,4 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 
 ---
 *Trazabilidad agregada: 2026-11-26, al adoptar GSD.*
-*Actualizada: 2026-12-10, cierre de la fase 2.3 (plan 02.3-20: R31 Complete, endurecido en 2.3.1; R30 sigue Pending con la parte «por archivo» cumplida; R33 en 5.4). Antes: 2026-12-09, plan 02.3-03 (D-16: R33 pasa de «H2, fase por definir» a la fase 5.4, junto al prorrateo R74 de 6.5). Antes: 2026-12-09, cierre de la fase 2.2 (R12–R14 endurecidos; R31, R42 y R44 preparados; ninguno de R30–R33 se cierra). Antes: 2026-12-08, cierre de la fase 2.1 (R01–R03 Complete; R30–R32 asignados a 2.3–2.5; R33 sin fase).*
+*Actualizada: 2026-12-11, cierre de la fase 2.4 (plan 02.4-13: R30 sigue Pending con las partes «por archivo» (2.3) y «captura rápida y etiqueta LUCG» (2.4) cumplidas; falta API y portal en 5.2; R31 sin cambio). Antes: 2026-12-10, cierre de la fase 2.3 (plan 02.3-20: R31 Complete, endurecido en 2.3.1; R30 sigue Pending con la parte «por archivo» cumplida; R33 en 5.4). Antes: 2026-12-09, plan 02.3-03 (D-16: R33 pasa de «H2, fase por definir» a la fase 5.4, junto al prorrateo R74 de 6.5). Antes: 2026-12-09, cierre de la fase 2.2 (R12–R14 endurecidos; R31, R42 y R44 preparados; ninguno de R30–R33 se cierra). Antes: 2026-12-08, cierre de la fase 2.1 (R01–R03 Complete; R30–R32 asignados a 2.3–2.5; R33 sin fase).*

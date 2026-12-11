@@ -2754,6 +2754,8 @@ export interface components {
             lecturas: components["schemas"]["LecturaRecienteOut"][];
             /** Sobrantes */
             sobrantes: components["schemas"]["SobranteOut"][];
+            /** Exige Remitente */
+            exige_remitente: boolean;
         };
         /**
          * EtiquetaBultoOut

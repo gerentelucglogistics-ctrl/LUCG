@@ -414,6 +414,14 @@ def contexto_cuenta(s: Session, cuenta_id: uuid.UUID) -> tuple[dict[str, str], b
     return _catalogo(s, "municipios"), reglas.get("recaudo_permitido") is True
 
 
+_TIPO_CUENTA = text("select tipo::text from app.cuentas where id = :c")
+
+
+def exige_remitente(s: Session, cuenta_id: uuid.UUID) -> bool:
+    """Una cuenta OCASIONAL exige el remitente en la captura (D-04 de 2.4); la consola lo lee de la API."""
+    return bool(s.execute(_TIPO_CUENTA, {"c": cuenta_id}).scalar_one() == "OCASIONAL")
+
+
 def _armar(ctx: _Contexto, fila: FilaRelacion) -> _Armada:
     """Evento y datos del envío de una fila válida; `ErrorFila` con código si el catálogo o el contrato no
     la admiten. Los datos del destinatario van en el envío, nunca en el payload inmutable (T-2.3-36)."""
