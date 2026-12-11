@@ -5,7 +5,7 @@ mide al cerrar, D-09) ni datos del destinatario: solo guía, código mostrado y 
 """
 
 import uuid
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints
 
@@ -102,11 +102,20 @@ class LecturaRegistradaOut(BaseModel):
 
 
 class ConteoDetalleOut(ConteoResumenOut):
-    """Cabecera, total de bultos leídos y las últimas 20 lecturas, la más reciente primero."""
+    """Cabecera, total de bultos leídos y las últimas 20 lecturas, la más reciente primero; un conteo CERRADO
+    trae además su contenido congelado (`ContenidoConteo`, D-13)."""
 
     motivo_anulacion: str | None
     leidos: int
     ultimas: list[LecturaRegistradaOut]
+    contenido: dict[str, Any] | None = None
+
+
+class UrlPdfConteoOut(BaseModel):
+    """URL firmada del PDF del conteo en el bucket privado de actas."""
+
+    url: str
+    expira_en_segundos: int
 
 
 class PaginaConteos(BaseModel):

@@ -6,28 +6,42 @@
 - `anular_conteo`: solo un conteo ABIERTO (FOR UPDATE; si no, 409 CONTEO_CERRADO), con motivo obligatorio.
   Idempotente (ámbito `inventario.cierres`) y auditado (CONTEO_ANULADO). El permiso (`inventario.cerrar`) lo
   exige la ruta.
-- `listar_conteos`, `detalle_conteo`, `listar_bodegas`: lecturas.
+- `cerrar_conteo` (D-08, D-09, D-13): solo un conteo ABIERTO (FOR UPDATE, que espera a las lecturas en curso
+  con FOR SHARE); calcula el reporte al cierre (`reporte.calcular_reporte`), lo congela con su huella
+  (ADR-018) y audita CONTEO_CERRADO. Idempotente (ámbito `inventario.cierres`, compartido con la anulación).
+- `listar_conteos`, `detalle_conteo`, `listar_bodegas`: lecturas; el detalle de un CERRADO verifica la huella
+  (500 INTEGRIDAD_CONTEO y aviso a Sentry sin valores si no coincide).
+- `url_pdf_conteo`: genera el PDF del conteo cerrado una sola vez (perezoso), lo guarda en el bucket privado
+  de actas y devuelve una URL firmada de 300 s.
 
 Este módulo nunca llama registrar_evento ni escribe en eventos, envíos o bultos (D-08).
 """
 
+import hashlib
+import json
 import uuid
 from typing import Any
 
+import sentry_sdk
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
+from app.core import storage
 from app.core.auditoria import auditar
 from app.core.auth import Principal
+from app.core.config import get_settings
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.core.restricciones import savepoint
+from app.modules.inventario.contenido import ContenidoConteo
 from app.modules.inventario.errores import (
     BodegaInvalida,
     ConteoCerrado,
+    ConteoNoCerrado,
     ConteoNoEncontrado,
     ConteoYaAbierto,
     FiltroInvalido,
+    IntegridadConteo,
 )
 from app.modules.inventario.esquemas import (
     AbrirConteoIn,
@@ -37,11 +51,18 @@ from app.modules.inventario.esquemas import (
     EstadoConteo,
     LecturaRegistradaOut,
     PaginaConteos,
+    UrlPdfConteoOut,
 )
+from app.modules.inventario.pdf import renderizar_conteo
+from app.modules.inventario.reporte import calcular_reporte
+from app.modules.recepcion.contenido import huella
 
 OBJETO_CONTEO = "conteo_inventario"
 _AMBITO_ABRIR = "inventario.conteos"
 _AMBITO_ANULAR = "inventario.cierres"
+_AMBITO_CERRAR = "inventario.cierres"
+#: Vigencia de la URL firmada del PDF del conteo (T-2.5-44).
+SEGUNDOS_URL_PDF = 300
 #: Lecturas que muestra el detalle (la más reciente primero).
 ULTIMAS_LECTURAS = 20
 
@@ -75,7 +96,7 @@ _DESDE = (
     " left join app.cuentas cu on cu.id = k.filtro_cuenta_id left join app.zonas z on z.id = k.filtro_zona_id"
 )
 _CONTEO = text(
-    f"select {_COLUMNAS}, k.motivo_anulacion,"  # noqa: S608 (constantes)
+    f"select {_COLUMNAS}, k.motivo_anulacion, k.contenido, k.huella, k.pdf_ruta,"  # noqa: S608 (constantes)
     " (select count(*) from app.conteo_lecturas l where l.conteo_id = k.id and l.bulto_id is not null)"
     "   as leidos" + _DESDE + " where k.id = :c"
 )
@@ -189,6 +210,59 @@ def _anular(s: Session, actor: uuid.UUID, conteo_id: uuid.UUID, motivo: str) -> 
     return ConteoResumenOut.model_validate(dict(_fila(s, conteo_id)))
 
 
+# --- cerrar ---------------------------------------------------------------------------------------------
+
+_AHORA = text("select clock_timestamp()")
+_CERRAR = text(
+    "update app.conteos_inventario set estado = 'CERRADO', contenido = cast(:contenido as jsonb),"
+    " huella = :h, cerrado_por = :actor, cerrado_en = :en where id = :c"
+)
+
+
+def cerrar_conteo(
+    s: Session, principal: Principal, *, conteo_id: uuid.UUID, clave: str | None
+) -> ConteoDetalleOut:
+    """Cierra un conteo ABIERTO con el reporte congelado (404 si no existe; 409 CONTEO_CERRADO si ya está
+    CERRADO o ANULADO). No registra eventos (D-08). Misma clave: misma respuesta."""
+    fijar_contexto(s, principal)
+    actor = uuid.UUID(principal.user_id)
+
+    def ejecutar() -> dict[str, Any]:
+        return _cerrar(s, actor, conteo_id).model_dump(mode="json")
+
+    cuerpo = {"conteo_id": str(conteo_id), "accion": "CERRAR"}
+    respuesta = idempotente(s, ambito=_AMBITO_CERRAR, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
+    return ConteoDetalleOut.model_validate(respuesta)
+
+
+def _cerrar(s: Session, actor: uuid.UUID, conteo_id: uuid.UUID) -> ConteoDetalleOut:
+    estado = s.execute(_BLOQUEAR, {"c": conteo_id}).scalar_one_or_none()
+    if estado is None:
+        raise ConteoNoEncontrado()
+    if estado != "ABIERTO":
+        raise ConteoCerrado()
+    # Hora real del cierre (no la del inicio de la transacción): cierra la ventana de «movido» (D-09).
+    cerrado_en = s.execute(_AHORA).scalar_one()
+    reporte = calcular_reporte(s, _fila(s, conteo_id), cerrado_en, cerrado_por=actor)
+    contenido = reporte.model_dump(mode="json")
+    sello = huella(contenido)
+    s.execute(
+        _CERRAR,
+        {"c": conteo_id, "contenido": json.dumps(contenido), "h": sello, "actor": actor, "en": cerrado_en},
+    )
+    auditar(
+        s,
+        actor_id=actor,
+        accion="CONTEO_CERRADO",
+        objeto=OBJETO_CONTEO,
+        objeto_id=conteo_id,
+        antes={"estado": "ABIERTO"},
+        despues={"huella": sello, "totales": contenido["totales"]},
+        motivo=None,
+    )
+    return detalle_conteo(s, conteo_id)
+
+
 # --- lectura --------------------------------------------------------------------------------------------
 
 
@@ -211,10 +285,49 @@ def listar_conteos(s: Session, *, estado: EstadoConteo | None, posicion: int, li
     )
 
 
+def _verificar(conteo_id: uuid.UUID, fila: RowMapping) -> None:
+    """La huella recalculada del contenido congelado debe ser la guardada; si no, aviso sin valores."""
+    if huella(fila["contenido"]) != fila["huella"]:
+        sentry_sdk.capture_message(
+            "inventario: huella de conteo no coincide", level="error", tags={"conteo_id": str(conteo_id)}
+        )
+        raise IntegridadConteo()
+
+
 def detalle_conteo(s: Session, conteo_id: uuid.UUID) -> ConteoDetalleOut:
-    """Cabecera, bultos leídos y las últimas lecturas (404 si no existe)."""
+    """Cabecera, bultos leídos y las últimas lecturas (404 si no existe); un CERRADO trae su contenido, con
+    la huella verificada (500 INTEGRIDAD_CONTEO si no coincide)."""
     fila = _fila(s, conteo_id)
+    if fila["estado"] == "CERRADO":
+        _verificar(conteo_id, fila)
     ultimas = s.execute(_ULTIMAS, {"c": conteo_id, "lim": ULTIMAS_LECTURAS}).mappings().all()
     return ConteoDetalleOut.model_validate(
         {**fila, "ultimas": [LecturaRegistradaOut.model_validate(dict(u)) for u in ultimas]}
+    )
+
+
+# --- PDF ------------------------------------------------------------------------------------------------
+
+_FIJAR_PDF = text(
+    "update app.conteos_inventario set pdf_ruta = :r, pdf_sha256 = :h where id = :c and pdf_ruta is null"
+)
+
+
+def url_pdf_conteo(s: Session, conteo_id: uuid.UUID) -> UrlPdfConteoOut:
+    """URL firmada (300 s) del PDF del conteo CERRADO; lo genera y lo sube la primera vez (D-13). 404 si no se
+    ve; 409 CONTEO_NO_CERRADO si está ABIERTO o ANULADO. El PDF es determinista: si dos llamadas lo generan a
+    la vez, suben los mismos bytes a la misma ruta y solo la primera fija `pdf_ruta`."""
+    fila = _fila(s, conteo_id)
+    if fila["estado"] != "CERRADO":
+        raise ConteoNoCerrado()
+    _verificar(conteo_id, fila)
+    bucket = get_settings().storage_bucket_actas
+    ruta = fila["pdf_ruta"]
+    if ruta is None:
+        ruta = f"conteos/{conteo_id}.pdf"
+        pdf = renderizar_conteo(ContenidoConteo.model_validate(fila["contenido"]), fila["huella"])
+        storage.subir(bucket, ruta, pdf, "application/pdf")
+        s.execute(_FIJAR_PDF, {"c": conteo_id, "r": ruta, "h": hashlib.sha256(pdf).hexdigest()})
+    return UrlPdfConteoOut(
+        url=storage.firmar_lectura(bucket, ruta, SEGUNDOS_URL_PDF), expira_en_segundos=SEGUNDOS_URL_PDF
     )

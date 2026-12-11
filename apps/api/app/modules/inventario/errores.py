@@ -20,6 +20,13 @@ class ConteoCerrado(ErrorDominio):
         super().__init__("CONTEO_CERRADO", "El conteo ya no está abierto")
 
 
+class ConteoNoCerrado(ErrorDominio):
+    """El conteo está ABIERTO o ANULADO: no tiene reporte congelado ni PDF. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("CONTEO_NO_CERRADO", "El conteo no está cerrado: no tiene reporte")
+
+
 class ConteoYaAbierto(ErrorDominio):
     """Ya hay un conteo ABIERTO de la misma bodega con los mismos filtros (`conteos_uno_abierto`). 409."""
 
@@ -44,7 +51,7 @@ class FiltroInvalido(ErrorDominio):
 
 
 class IntegridadConteo(ErrorDominio):
-    """La huella del contenido congelado no coincide con la guardada (plan 10). 500."""
+    """La huella del contenido congelado no coincide con la guardada. 500."""
 
     def __init__(self) -> None:
         super().__init__("INTEGRIDAD_CONTEO", "El contenido del conteo no coincide con su huella", status=500)
