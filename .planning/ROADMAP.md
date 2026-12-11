@@ -651,7 +651,7 @@ Plans:
 - [x] 02.5-09-PLAN.md — módulo inventario: abrir, leer sin eventos, anular y listar conteos (W5)
 - [x] 02.5-10-PLAN.md — inventario: reporte al cierre, congelado con huella, PDF; umbrales de cobertura (W6)
 - [x] 02.5-11-PLAN.md — consola: cliente, hooks, textos, componentes compartidos y diálogos de bodega (W7)
-- [ ] 02.5-12-PLAN.md — consola: Clasificar, Retenidos y acciones en el detalle del envío (W8)
+- [x] 02.5-12-PLAN.md — consola: Clasificar, Retenidos y acciones en el detalle del envío (W8)
 - [ ] 02.5-13-PLAN.md — consola: Inventario (conteos, sesión y reporte) (W8)
 - [ ] 02.5-14-PLAN.md — menú «Bodega», e2e local/dev y proyecto de la compuerta (W9)
 - [ ] 02.5-15-PLAN.md — herramienta de la compuerta D-19 y runbook §10 (W10)
