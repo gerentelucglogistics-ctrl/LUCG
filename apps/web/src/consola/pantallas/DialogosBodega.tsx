@@ -310,7 +310,8 @@ function ContenidoDesbloquear({ envioId, bultoId, alCerrar, alDesbloqueado }: Pr
 // --- corregir zona ---
 
 export type PropsDialogoCorregirZona = PropsBase & {
-  zonaActual: Zona | null;
+  /** Basta el nombre: la ficha del envío trae la zona resumida (`ZonaRef`). */
+  zonaActual: Pick<Zona, "nombre"> | null;
   /** Tras corregir, con la zona nueva que devolvió la API. */
   alCorregida: (r: Correccion) => void;
 };
