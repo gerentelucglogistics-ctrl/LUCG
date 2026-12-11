@@ -450,7 +450,7 @@ describe("Recepcion", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("AMBIGUO enlaza cada candidato a su relación con la fecha; sin relación se lista sin enlace (D-03)", async () => {
+  it("AMBIGUO enlaza cada candidato de otra relación con la fecha; los de la sesión y sin relación no (D-03)", async () => {
     responder();
     const candidato = { envio_id: "e1", cuenta_id: "c1", guia_lucg: "LUCG-1", estado_operativo: "GUIA_CREADA" };
     postear([
@@ -462,13 +462,16 @@ describe("Recepcion", () => {
           { ...candidato, relacion_id: "ra", fecha_anunciada: "2026-12-01" },
           { ...candidato, relacion_id: "rb", fecha_anunciada: "2026-12-08" },
           { ...candidato, envio_id: "e3", guia_lucg: "LUCG-3", relacion_id: null, fecha_anunciada: null },
+          { ...candidato, envio_id: "e4", guia_lucg: "LUCG-4", relacion_id: "r1", fecha_anunciada: "2026-12-09" },
         ],
       }),
     ]);
     const campo = await abrir();
     await userEvent.type(campo, "B-1{Enter}");
     expect(
-      await screen.findByText("El código B-1 está por recibir en varias relaciones de la cuenta: abre la relación que corresponde."),
+      await screen.findByText(
+        "El código B-1 coincide con varios envíos de la cuenta: lee el rótulo de la caja o abre la relación que corresponde.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Guía LUCG LUCG-1, relación del 1 dic 2026" })).toHaveAttribute(
       "href",
@@ -479,6 +482,8 @@ describe("Recepcion", () => {
       "/consola/relaciones/rb",
     );
     expect(screen.getByText("Guía LUCG LUCG-3").closest("a")).toBeNull();
+    // La sesión es r1: su candidato no se enlaza a la relación que ya está abierta (WR-04).
+    expect(screen.getByText("Guía LUCG LUCG-4, en esta relación").closest("a")).toBeNull();
   });
 
   it("los motivos por fila de códigos repetidos tienen texto (D-02)", () => {
