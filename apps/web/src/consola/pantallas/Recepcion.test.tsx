@@ -41,12 +41,12 @@ const LECTURA_RECIENTE = {
   hora_dispositivo: null,
 };
 
-function estadoRecepcion(lecturas: unknown[] = []) {
+function estadoRecepcion(lecturas: unknown[] = [], sobrantes: unknown[] = []) {
   return {
-    relacion: { id: "r1", cuenta_nombre: "Tienda Uno", nombre_archivo: "llegada.xlsx", estado: "EN_RECEPCION" },
+    relacion: { id: "r1", cuenta_id: "c1", cuenta_nombre: "Tienda Uno", nombre_archivo: "llegada.xlsx", estado: "EN_RECEPCION" },
     avance: CERO,
     lecturas,
-    sobrantes: [],
+    sobrantes,
   };
 }
 
@@ -65,10 +65,16 @@ function lectura(resultado: string, extra: object = {}) {
   };
 }
 
-function responder({ permisos = ["envios.recibir"], lecturas = [] as unknown[] } = {}) {
+function responder({
+  permisos = ["envios.recibir"],
+  lecturas = [] as unknown[],
+  sobrantes = [] as unknown[],
+  tipoCuenta = "DIRECTO",
+} = {}) {
   GET.mockImplementation(async (ruta: string) => {
     if (ruta === "/api/v1/yo") return ok({ usuario: "ana", permisos });
-    if (ruta === "/api/v1/relaciones/{relacion_id}/recepcion") return ok(estadoRecepcion(lecturas));
+    if (ruta === "/api/v1/relaciones/{relacion_id}/recepcion") return ok(estadoRecepcion(lecturas, sobrantes));
+    if (ruta === "/api/v1/relaciones/cuentas") return ok([{ id: "c1", nombre: "Tienda Uno", tipo: tipoCuenta }]);
     return ok({});
   });
 }
@@ -484,6 +490,194 @@ describe("Recepcion", () => {
     expect(screen.getByText("Guía LUCG LUCG-3").closest("a")).toBeNull();
     // La sesión es r1: su candidato no se enlaza a la relación que ya está abierta (WR-04).
     expect(screen.getByText("Guía LUCG LUCG-4, en esta relación").closest("a")).toBeNull();
+  });
+
+  describe("sobrante con envío y etiqueta a pedido (fase 2.4, D-02, D-08)", () => {
+    const SOBRANTES = "/api/v1/relaciones/{relacion_id}/sobrantes";
+    const ENVIO_SOBRANTE = "/api/v1/relaciones/{relacion_id}/sobrantes/{novedad_id}/envio";
+    const ETIQUETAS = "/api/v1/etiquetas";
+    const SOBRANTE = {
+      id: "s1",
+      codigo_leido: "XYZ-77",
+      observacion: null,
+      foto_id: null,
+      registrado_por: "u1",
+      registrado_en: "2026-12-09T15:00:00Z",
+      acta_id: null,
+      envio_id: null,
+      guia_lucg: null,
+    };
+    const CAPTURA = {
+      id: "e9",
+      guia_lucg: "LUCG-000900",
+      relacion_id: "r1",
+      estado_operativo: "RECIBIDO_BODEGA",
+      recibido: true,
+      bultos: [
+        { bulto_id: "b91", posicion: 1, total: 2, codigo_etiqueta: "LUCG-000900-1" },
+        { bulto_id: "b92", posicion: 2, total: 2, codigo_etiqueta: "LUCG-000900-2" },
+      ],
+    };
+
+    /** Registra el sobrante XYZ-77 y abre «Crear envío» desde su aviso. */
+    async function abrirEnvioDeSobrante(envio: unknown) {
+      postear([lectura("NO_ENCONTRADO", { envio_id: null, guia_lucg: null, bulto_id: null, admite_sobrante: true })], {
+        [SOBRANTES]: { ...SOBRANTE, ya_registrado: false, avance: { ...CERO, sobrantes: 1 } },
+        [ENVIO_SOBRANTE]: envio,
+        [ETIQUETAS]: new Blob(),
+      });
+      const campo = await abrir();
+      await userEvent.type(campo, "XYZ-77{Enter}");
+      const registrar = await screen.findByRole("dialog", { name: "Registrar sobrante" });
+      await userEvent.click(within(registrar).getByRole("button", { name: "Registrar sobrante" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Crear envío de XYZ-77" }));
+      return screen.findByRole("dialog", { name: "Crear envío del sobrante" });
+    }
+
+    async function llenar(dialogo: HTMLElement) {
+      const bultos = within(dialogo).getByLabelText(/^Bultos presentes/);
+      await userEvent.clear(bultos);
+      await userEvent.type(bultos, "2");
+      await userEvent.type(within(dialogo).getByLabelText(/^Destinatario/), "Ana Pérez");
+      await userEvent.type(within(dialogo).getByLabelText(/^Teléfono/), "3001234567");
+      await userEvent.type(within(dialogo).getByLabelText(/^Dirección/), "Calle 1 # 2-3");
+      await userEvent.type(within(dialogo).getByLabelText(/^Municipio/), "Apartadó");
+    }
+
+    it("sobrante con envío: «Crear envío» desde el aviso manda los bultos presentes a la ruta del sobrante con Idempotency-Key", async () => {
+      responder();
+      const dialogo = await abrirEnvioDeSobrante(CAPTURA);
+      const crear = within(dialogo).getByRole("button", { name: "Crear envío" });
+      expect(crear).toBeDisabled();
+      await llenar(dialogo);
+      await userEvent.click(crear);
+      await waitFor(() => expect(llamadas(ENVIO_SOBRANTE)).toHaveLength(1));
+      const [envio] = llamadas(ENVIO_SOBRANTE);
+      expect(envio.params.path).toEqual({ relacion_id: "r1", novedad_id: "s1" });
+      expect(envio.params.header["Idempotency-Key"]).toMatch(UUID);
+      expect(envio.body).toMatchObject({ bultos: 2, destinatario: "Ana Pérez", municipio: "Apartadó", referencia: null });
+      expect(envio.body.hora_dispositivo).toEqual(expect.any(String));
+    });
+
+    it("sobrante con envío: el resultado muestra la guía, cada bulto con su código e «Imprimir etiquetas»; el aviso pasa a la guía", async () => {
+      responder({ permisos: ["envios.recibir", "etiquetas.imprimir"] });
+      const dialogo = await abrirEnvioDeSobrante(CAPTURA);
+      await llenar(dialogo);
+      await userEvent.click(within(dialogo).getByRole("button", { name: "Crear envío" }));
+      expect(await within(dialogo).findByText("Envío creado: guía LUCG LUCG-000900")).toBeInTheDocument();
+      expect(within(dialogo).getByTestId("resultado-captura")).toHaveTextContent("Bulto 1 de 2 · LUCG-000900-1");
+      expect(within(dialogo).getByText("LUCG-000900-2")).toBeInTheDocument();
+      await userEvent.click(within(dialogo).getByRole("button", { name: "Imprimir etiquetas" }));
+      await waitFor(() => expect(llamadas(ETIQUETAS)).toHaveLength(1));
+      expect(llamadas(ETIQUETAS)[0].body).toEqual({ envio_id: "e9", a_pedido: false });
+      await userEvent.click(within(dialogo).getByRole("button", { name: "Listo" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.getByText("Guía LUCG-000900")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Crear envío de XYZ-77" })).not.toBeInTheDocument();
+    });
+
+    it("sobrante con envío: un 409 SOBRANTE_EN_ACTA muestra su texto y deja el formulario", async () => {
+      responder();
+      const dialogo = await abrirEnvioDeSobrante({});
+      POST.mockImplementation(async (ruta: string) =>
+        ruta === ENVIO_SOBRANTE
+          ? { data: undefined, error: { title: "SOBRANTE_EN_ACTA" }, response: new Response(null, { status: 409 }) }
+          : ok({}),
+      );
+      await llenar(dialogo);
+      await userEvent.click(within(dialogo).getByRole("button", { name: "Crear envío" }));
+      expect(
+        await within(dialogo).findByText("El sobrante ya está en un acta: crea el envío con «Nuevo envío»."),
+      ).toBeInTheDocument();
+      expect(within(dialogo).getByLabelText(/^Destinatario/)).toHaveValue("Ana Pérez");
+    });
+
+    it("sobrante con envío: en la lista de la sesión, el que ya tiene envío muestra su guía y no ofrece el botón", async () => {
+      responder({
+        sobrantes: [
+          { ...SOBRANTE, id: "s2", codigo_leido: "CON-ENVIO", envio_id: "e5", guia_lucg: "LUCG-000500" },
+          { ...SOBRANTE, id: "s3", codigo_leido: "SIN-ENVIO" },
+        ],
+      });
+      await abrir();
+      expect(await screen.findByText("Sobrantes de la sesión")).toBeInTheDocument();
+      expect(screen.getByText("Guía LUCG-000500")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Crear envío de CON-ENVIO" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Crear envío de SIN-ENVIO" }));
+      expect(await screen.findByRole("dialog", { name: "Crear envío del sobrante" })).toHaveTextContent("SIN-ENVIO");
+    });
+
+    it("sobrante con envío: con una cuenta OCASIONAL el diálogo pide el remitente", async () => {
+      responder({ permisos: ["envios.recibir", "relaciones.importar"], tipoCuenta: "OCASIONAL", sobrantes: [SOBRANTE] });
+      await abrir();
+      await userEvent.click(await screen.findByRole("button", { name: "Crear envío de XYZ-77" }));
+      const dialogo = await screen.findByRole("dialog", { name: "Crear envío del sobrante" });
+      expect(await within(dialogo).findByLabelText("Nombre del remitente")).toBeInTheDocument();
+    });
+
+    it("sobrante con envío: sin relaciones.importar no pide las cuentas a la API", async () => {
+      responder({ sobrantes: [SOBRANTE] });
+      await abrir();
+      await userEvent.click(await screen.findByRole("button", { name: "Crear envío de XYZ-77" }));
+      await screen.findByRole("dialog", { name: "Crear envío del sobrante" });
+      expect(GET.mock.calls.some((c) => c[0] === "/api/v1/relaciones/cuentas")).toBe(false);
+    });
+
+    it("a pedido: «Etiquetar a pedido» en un AMBIGUO manda a_pedido true con el bulto del candidato", async () => {
+      responder({ permisos: ["envios.recibir", "etiquetas.imprimir"] });
+      const candidato = { envio_id: "e1", cuenta_id: "c1", guia_lucg: "LUCG-1", estado_operativo: "GUIA_CREADA", relacion_id: "r1" };
+      postear(
+        [
+          lectura("AMBIGUO", {
+            envio_id: null,
+            guia_lucg: null,
+            bulto_id: null,
+            candidatos: [
+              { ...candidato, bulto_id: "b7", posicion: 1 },
+              { ...candidato, envio_id: "e2", guia_lucg: "LUCG-2", bulto_id: null },
+            ],
+          }),
+        ],
+        { [ETIQUETAS]: new Blob() },
+      );
+      const campo = await abrir();
+      await userEvent.type(campo, "B-1{Enter}");
+      const botones = await screen.findAllByRole("button", { name: /^Etiquetar a pedido/ });
+      // Solo el candidato de nivel bulto ofrece la etiqueta.
+      expect(botones).toHaveLength(1);
+      expect(botones[0]).toHaveAccessibleName("Etiquetar a pedido LUCG-1, bulto 1");
+      await userEvent.click(botones[0]);
+      await waitFor(() => expect(llamadas(ETIQUETAS)).toHaveLength(1));
+      const [etiqueta] = llamadas(ETIQUETAS);
+      expect(etiqueta.body).toEqual({ envio_id: "e1", bulto_ids: ["b7"], a_pedido: true });
+      expect(etiqueta.params.header["Idempotency-Key"]).toMatch(UUID);
+    });
+
+    it("a pedido: una lectura RECIBIDO ofrece «Imprimir etiqueta» del bulto y muestra el rechazo de la API", async () => {
+      responder({ permisos: ["envios.recibir", "etiquetas.imprimir"] });
+      postear([lectura("RECIBIDO", { codigo_bulto: "C-1", posicion: "1 de 1" })]);
+      const campo = await abrir();
+      await userEvent.type(campo, "C-1{Enter}");
+      const imprimir = await screen.findByRole("button", { name: "Imprimir etiqueta" });
+      POST.mockResolvedValue({
+        data: undefined,
+        error: { title: "CUENTA_CON_CONECTOR" },
+        response: new Response(null, { status: 409 }),
+      });
+      await userEvent.click(imprimir);
+      expect(await screen.findByText(/La cuenta usa un conector/)).toBeInTheDocument();
+      const [etiqueta] = llamadas(ETIQUETAS);
+      expect(etiqueta.body).toEqual({ envio_id: "e1", bulto_ids: ["b1"], a_pedido: true });
+    });
+
+    it("a pedido: sin etiquetas.imprimir no se ofrece la etiqueta", async () => {
+      responder();
+      postear([lectura("RECIBIDO", { codigo_bulto: "C-1", posicion: "1 de 1" })]);
+      const campo = await abrir();
+      await userEvent.type(campo, "C-1{Enter}");
+      await screen.findByText(/Recibido: C-1/);
+      expect(screen.queryByRole("button", { name: "Imprimir etiqueta" })).not.toBeInTheDocument();
+    });
   });
 
   it("los motivos por fila de códigos repetidos tienen texto (D-02)", () => {

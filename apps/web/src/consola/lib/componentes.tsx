@@ -207,14 +207,15 @@ const FALLO_IMPRIMIR = "No pudimos generar las etiquetas. Revisa la conexión e 
 
 /**
  * Pide a la API el PDF de etiquetas de un envío o de una relación y lo abre para imprimir (D-07, D-09). Una clave por
- * clic: cada impresión queda auditada. La consola no elige bultos (D-08 lo decide la API); el rechazo se muestra con
- * el texto de su código. La pantalla decide si lo muestra (permiso `etiquetas.imprimir`) y pone el texto del botón.
+ * clic: cada impresión queda auditada. Qué bultos se etiquetan lo decide la API (D-08), también a pedido; el rechazo se
+ * muestra con el texto de su código. La pantalla decide si lo muestra (permiso `etiquetas.imprimir`) y pone el texto del botón.
  */
 export function BotonImprimir({
   pedido,
   children,
 }: {
-  pedido: { envio_id: string } | { relacion_id: string };
+  /** Con `bulto_ids` y `a_pedido` pide la etiqueta LUCG de un bulto concreto (D-08); la API decide si procede. */
+  pedido: { envio_id: string; bulto_ids?: string[]; a_pedido?: boolean } | { relacion_id: string };
   children: ReactNode;
 }) {
   const enLinea = useEnLinea();
