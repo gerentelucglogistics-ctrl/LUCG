@@ -654,7 +654,7 @@ Plans:
 - [x] 02.5-12-PLAN.md — consola: Clasificar, Retenidos y acciones en el detalle del envío (W8)
 - [x] 02.5-13-PLAN.md — consola: Inventario (conteos, sesión y reporte) (W8)
 - [x] 02.5-14-PLAN.md — menú «Bodega», e2e local/dev y proyecto de la compuerta (W9)
-- [ ] 02.5-15-PLAN.md — herramienta de la compuerta D-19 y runbook §10 (W10)
+- [x] 02.5-15-PLAN.md — herramienta de la compuerta D-19 y runbook §10 (W10)
 - [ ] 02.5-16-PLAN.md — suite desde cero, ciclo 1 con 0020 [BLOCKING schema dev], comparar y compuerta D-19 en dev (W11)
 - [ ] 02.5-17-PLAN.md — verificación D-01..D-19, R32 Complete, estado, ejecutor a sonnet, ciclo 2 y promoción (W12)
 
