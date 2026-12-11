@@ -6,6 +6,7 @@ import {
   History,
   LayoutDashboard,
   Lock,
+  PackagePlus,
   ScanLine,
   Search,
   ShieldAlert,
@@ -29,6 +30,7 @@ import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Liquidacion from "./pantallas/Liquidacion";
 import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
+import NuevoEnvio from "./pantallas/NuevoEnvio";
 import Recepcion from "./pantallas/Recepcion";
 import Relacion from "./pantallas/Relacion";
 import Relaciones from "./pantallas/Relaciones";
@@ -96,6 +98,8 @@ export const rutasConsola: RutaConsola[] = [
     oculta: true,
   },
   { path: "envios", texto: "Buscar envío", Icono: Search, seccion: "Envíos", Pantalla: BuscarEnvio, permiso: "envios.ver" },
+  // Captura rápida (fase 2.4, D-03): después de «Buscar envío», que sigue siendo el índice de la bodega (Pitfall 10).
+  { path: "envios/nuevo", texto: "Nuevo envío", Icono: PackagePlus, seccion: "Envíos", Pantalla: NuevoEnvio, permiso: "envios.capturar" },
   { path: "envios/:id", texto: "Detalle de envío", Icono: Search, seccion: "Envíos", Pantalla: DetalleEnvio, oculta: true, permiso: "envios.ver" },
   // Recepción (fase 2.3, D-06): después de Envíos para que la bodega siga aterrizando en «Buscar envío» (Pitfall 10).
   { path: "relaciones", texto: "Relaciones", Icono: ClipboardList, seccion: "Recepción", Pantalla: Relaciones, permiso: "relaciones.ver" },
