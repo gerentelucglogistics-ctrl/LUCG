@@ -104,6 +104,11 @@ test("relación, recepción por lector y cámara, dañado, sobrante, faltante, a
   }
   await expect(cifra(page, "recibidos")).toHaveText("1");
 
+  // ME-01 (D-05): la referencia de un envío con código propio en cada bulto no recibe nada; pide el rótulo de la caja.
+  await leerConLector(page, `${c.prefijo}-2`);
+  await expect(page.getByText(/lee el rótulo de la caja/)).toBeVisible();
+  await expect(cifra(page, "recibidos")).toHaveText("1");
+
   // Lector: envío 2 completo (el segundo bulto se marca dañado con foto) y el primer bulto del envío 3.
   await leerConLector(page, c.codigosDos[0]);
   await expect(page.getByText(`Recibido: ${c.codigosDos[0]}`)).toBeVisible();

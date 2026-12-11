@@ -20,7 +20,9 @@ Glosario: `docs/glosario.md` (relación de llegada, recepción, acta de recepci�
   - sin respuesta en 24 h, el acta queda **aceptada tácitamente**.
 - [ ] **Plantilla.** Consola › Recepción › Relaciones › descargar la plantilla LUCG y enviarla al cliente. Él la llena
   (una fila por bulto: referencia, destinatario, municipio, dirección, teléfono) y la devuelve en Excel o CSV antes de que
-  salga la mercancía. Revisar que use la plantilla sin cambiar columnas.
+  salga la mercancía. Revisar que use la plantilla sin cambiar columnas. Si trae código por bulto, cada código debe ser
+  único en el archivo y no repetir la referencia de otra fila; si no, esa fila se rechaza con `CODIGO_EN_OTRA_FILA`
+  (ADR-026). Un rótulo que ya se usó en una relación anterior sí se puede repetir en otro envío.
 - [ ] **Subir la relación.** Consola › Recepción › Relaciones › «Archivo de la relación», elegir la cuenta y la
   «Fecha anunciada de llegada». Esperar el estado; si hay filas con error, se corrigen en el archivo y se sube una
   relación complementaria. Las referencias repetidas se informan y no se crean dos veces.
@@ -45,6 +47,11 @@ Glosario: `docs/glosario.md` (relación de llegada, recepción, acta de recepci�
    «Recibidos»; «Esperados» y «Faltantes» se actualizan solos.
    - Lectura equivocada: «Deshacer» en la lectura (queda registrado, no se borra).
    - Rótulo ilegible: escribir el código y pulsar Enter, o usar la cámara del celular.
+   - Si el envío trae código por bulto, leer la referencia o la guía LUCG no recibe nada: la consola pide leer el
+     rótulo de cada caja (también si es un solo bulto). Así nunca se da por recibida una caja que no llegó.
+   - Si la consola dice que el código está por recibir en varias relaciones, abrir la relación que corresponde desde
+     el enlace y leerlo allí.
+   - El plazo de entrega se calcula con la hora del servidor; no importa la hora del PC de bodega ni la del celular.
 3. **Bulto que no está en la relación:** «Registrar sobrante» con el código leído. No se reetiquetan paquetes de IMILE.
 4. **Bulto dañado:** «Marcar dañado», elegir causa y origen, **tomar la foto** y escribir una observación concreta.
 5. Revisar los conteos antes de cerrar: los faltantes de la pantalla son los que irán al acta.

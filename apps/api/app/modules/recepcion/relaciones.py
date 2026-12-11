@@ -652,11 +652,12 @@ def _procesar(s: Session, relacion_id: uuid.UUID) -> RelacionOut:
     )
     s.commit()
 
-    vistas: set[str] = set()  # referencias del archivo: se recorren todas para que reanudar valide igual
+    # Referencias y códigos del archivo: se recorren todas las filas para que reanudar valide igual.
+    vistos = plantilla.Vistos()
     for fila in filas:
         valida: FilaRelacion | ErrorFila
         try:
-            valida = plantilla.validar_fila(fila, vistas)
+            valida = plantilla.validar_fila(fila, vistos)
         except ErrorFila as e:
             valida = e
         if fila.numero not in hechas:

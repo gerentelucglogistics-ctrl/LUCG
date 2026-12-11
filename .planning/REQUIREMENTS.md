@@ -107,7 +107,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R26 | 1.4, 1.5 | Complete (1.5, ver .planning/phases/01.5-consola/verificacion.md) |
 | R27 | Sin asignar en ROADMAP | Pending |
 | R30 | 2.3, 2.4, 5.2 | Pending (parte «por archivo» cumplida en 2.3, ver .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md; faltan captura rápida y etiqueta LUCG en 2.4, API y portal en 5.2) |
-| R31 | 2.3, 2.3.1 | Complete (2.3, ver .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md: recepción por escaneo, acta con huella y aceptación tácita, compuerta H2 en dev; endurecido en 2.3.1: ME-01, ME-03, ME-06; preparado en 2.2) |
+| R31 | 2.3, 2.3.1 | Complete (2.3, ver .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md: recepción por escaneo, acta con huella y aceptación tácita, compuerta H2 en dev; endurecido en 2.3.1 (ME-01, ME-03, ME-06), ver .planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md; preparado en 2.2) |
 | R32 | 2.5 | Pending |
 | R33 | 5.4 (D-16 de 2.3: fuera de H2; junto al prorrateo R74 de 6.5) | Pending (viaje troncal: modalidad, quién entrega y quién paga; las filas troncales de la matriz siguen en H5) |
 | R34 | Phase 3.1 (H3) | Pending |
