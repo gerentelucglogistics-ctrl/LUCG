@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { ErrorApi } from "./errores";
 import { imprimirPdf, LIBERAR_PDF_MS } from "./imprimir";
 
 const crear = vi.fn<(blob: Blob) => string>(() => "blob:pdf");
 const revocar = vi.fn();
-let abrir: ReturnType<typeof vi.spyOn>;
+let abrir: MockInstance<typeof window.open>;
 
 beforeEach(() => {
   URL.createObjectURL = crear;
