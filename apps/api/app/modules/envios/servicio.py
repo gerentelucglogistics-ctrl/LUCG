@@ -48,15 +48,17 @@ Decisiones:
 - `hora_servidor` = greatest(clock_timestamp(), última del envío + 1 µs), calculada con el envío bloqueado:
   estrictamente creciente por envío aunque haya varios eventos en una transacción (D-03, Pitfall 2).
 - Contrato vigente: el de la fecha de Bogotá del registro para `evento_facturable`; para `fecha_limite`, el
-  vigente el día de llegada en Bogotá (`hora_dispositivo` o, si falta, `hora_servidor`; D-09 de 2.1,
-  Pitfall 4). Sin contrato ese día, el vigente hoy (pregunta 7 de RESEARCH, ADR-021). Un contrato nuevo o
-  cerrado después nunca mueve una `fecha_limite` ya fijada: no se recalcula. Reglas mal tipadas (las rechaza
-  `calcular_fecha_limite` o `evento_facturable` fuera del catálogo) → ReglasContratoInvalidas (409): la
-  solicitud es válida y lo que falla es la configuración del contrato; nunca un 500.
+  vigente el día de llegada en Bogotá (D-09 de 2.1, Pitfall 4): para RECEPCION_ESCANEO la `hora_servidor`
+  (`LLEGADA_CON_HORA_DEL_SERVIDOR`, D-06 de 2.3.1); para IMILE_LLEGADA el Scan Time (`hora_dispositivo`) o,
+  si falta, la `hora_servidor`. El evento guarda las dos horas (regla 7). Sin contrato ese día, el vigente
+  hoy (pregunta 7 de RESEARCH, ADR-021). Un contrato nuevo o cerrado después nunca mueve una `fecha_limite`
+  ya fijada: no se recalcula. Reglas mal tipadas (las rechaza `calcular_fecha_limite` o `evento_facturable`
+  fuera del catálogo) → ReglasContratoInvalidas (409): la solicitud es válida y lo que falla es la
+  configuración del contrato; nunca un 500.
 - `fecha_limite` se fija cuando la llegada fija el plazo (`AplicacionEnvio.completa_llegada`):
   IMILE_LLEGADA crea el envío (A6) o completa una entrega sin llegada (D-09 de 1.2), o es la primera
-  RECEPCION_ESCANEO del envío (D-14 de 2.3; las siguientes no la mueven); desde
-  `hora_dispositivo` (Scan Time) o, si falta, `hora_servidor`. Un reingreso no la mueve.
+  RECEPCION_ESCANEO del envío (D-14 de 2.3; las siguientes no la mueven); desde la hora de llegada de arriba
+  (la del servidor en la recepción por escaneo). Un reingreso no la mueve.
   Ninguna condición depende del nombre de la cuenta (D-07 de 0.4).
 - Lo que agrega el servidor al payload va bajo `_servidor` y no participa en la comparación de idempotencia
   (Pitfall 4); tampoco `hora_servidor` ni la trazabilidad `_origen` (D-12 de 1.2: gana la primera versión).
@@ -115,6 +117,7 @@ from app.modules.envios.esquemas import (
 )
 from app.modules.envios.estados import (
     IGUAL,
+    LLEGADA_CON_HORA_DEL_SERVIDOR,
     MATRIZ,
     ActorTipo,
     EstadoFacturacion,
@@ -212,9 +215,11 @@ def _registrar(
         # La llegada fija el plazo al crear el envío, al completar una entrega sin llegada (D-09 de 1.2) o en
         # la primera recepción por escaneo (D-14 de 2.3),
         # con las reglas del contrato vigente el día de llegada en Bogotá (D-09 de 2.1, Pitfall 4).
+        # La recepción por escaneo llega a la hora del servidor (D-06 de 2.3.1): el reloj de bodega no
+        # mueve el plazo ni elige contrato; IMILE_LLEGADA conserva su Scan Time.
         fecha_limite = None
         if resultado.completa_llegada:
-            llegada = ev.hora_dispositivo or hora
+            llegada = hora if ev.tipo in LLEGADA_CON_HORA_DEL_SERVIDOR else (ev.hora_dispositivo or hora)
             fecha_llegada = llegada.astimezone(BOGOTA).date()
             reglas_llegada = reglas_vigentes(s, envio.cuenta_id, en=fecha_llegada, o_hoy=True)
             fecha_limite = _fecha_limite(llegada, reglas_llegada)

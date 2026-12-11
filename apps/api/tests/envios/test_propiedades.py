@@ -404,8 +404,8 @@ def _primera_recepcion(s: Session, envio_id: uuid.UUID) -> datetime:
 
 
 def test_fecha_limite_de_la_primera_recepcion_en_postgres(sesion_lucg: Session, actores: Actores) -> None:
-    """Con el servicio: relación de tres bultos leídos con la hora del dispositivo en tres días; el plazo es el
-    de la hora del servidor de la primera recepción (D-06 de 2.3.1) y las siguientes no lo mueven."""
+    """Con el servicio: tres bultos leídos con la hora del dispositivo en tres días; el plazo es el de la
+    hora del servidor de la primera recepción (D-06 de 2.3.1) y las siguientes no lo mueven."""
     cuenta = crear_cuenta(sesion_lucg)
     reglas = {"plazo_dias": 2, "plazo_corte": "fin_de_dia"}
     crear_contrato(sesion_lucg, cuenta, reglas)
