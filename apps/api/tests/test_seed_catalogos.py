@@ -73,7 +73,7 @@ def conexion() -> Iterator[Connection]:
         ("causas_novedad", 9),
         ("tipos_receptor", 10),
         ("conceptos_cargo", 7),
-        ("motivos_bloqueo", 5),
+        ("motivos_bloqueo", 6),
     ],
 )
 def test_conteo_catalogo(conexion: Connection, tabla: str, esperado: int) -> None:
