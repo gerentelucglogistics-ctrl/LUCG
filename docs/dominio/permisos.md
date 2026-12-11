@@ -60,6 +60,8 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | actas.gestionar | ✓ | ✓ |  |  |  |  |  |
 | envios.capturar | ✓ | ✓ |  |  |  |  |  |
 | etiquetas.imprimir | ✓ | ✓ | ✓ |  |  |  |  |
+| inventario.contar | ✓ | ✓ | ✓ |  |  |  |  |
+| inventario.cerrar | ✓ | ✓ |  |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -86,6 +88,16 @@ D-01, D-02, D-07 y D-08 de la fase 2.4 (ADR-027). Ningún rol externo recibe `en
 - «Nuevo envío» exige `envios.capturar` en la ruta y `envios.crear` en el evento `ENVIO_CREADO`, más
   `envios.recibir` en cada `RECEPCION_ESCANEO` si la caja está aquí.
 - La tabla evento → permiso no cambia (D-05): la captura usa eventos existentes.
+
+## Permisos de inventario (fase 2.5)
+
+D-12 de la fase 2.5 (ADR-028). Ningún rol externo recibe permisos `inventario.*`: la cuenta no ve inventario hasta
+el portal (5.2).
+
+- `inventario.contar`: abrir un conteo de inventario y escanear en él (superadministrador, coordinador, bodega).
+- `inventario.cerrar`: cerrar (congelar con huella) y anular un conteo (superadministrador, coordinador).
+- Clasificar, retener y desbloquear usan los permisos por evento existentes (`envios.clasificar`, `envios.bloquear`,
+  `envios.desbloquear`); la corrección de zona usa `envios.corregir`. La tabla evento → permiso no cambia.
 
 ## Permisos por evento
 

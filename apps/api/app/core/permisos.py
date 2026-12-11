@@ -70,6 +70,11 @@ PERMISOS: dict[str, frozenset[str]] = {
     # «Nuevo envío» de la consola; la captura por la cuenta es de 5.2.
     "envios.capturar": frozenset({_S, _C}),
     "etiquetas.imprimir": frozenset({_S, _C, _B}),
+    # Fase 2.5, clasificación, bloqueos e inventario (D-12, ADR-028). Clasificar, retener y desbloquear
+    # usan los permisos por evento de 2.2 (`envios.clasificar`, `envios.bloquear`, `envios.desbloquear`);
+    # la corrección de zona usa `envios.corregir`.
+    "inventario.contar": frozenset({_S, _C, _B}),
+    "inventario.cerrar": frozenset({_S, _C}),
 }
 
 
