@@ -93,7 +93,6 @@ def _exigir_capturable(s: Session, cuenta_id: uuid.UUID) -> None:
         raise CuentaConConector()
 
 
-_TIPO_CUENTA = text("select tipo::text from app.cuentas where id = :c")
 _REFERENCIA_EXISTE = text(
     "select exists (select 1 from app.referencias_externas where cuenta_id = :c and tipo = :t and valor = :v)"
 )
@@ -121,8 +120,7 @@ def _preparar(s: Session, cuenta_id: uuid.UUID, datos: DatosCapturaIn) -> _Prepa
             referencia=referencia,
         )
         remitente: dict[str, str] | None = None
-        ocasional = s.execute(_TIPO_CUENTA, {"c": cuenta_id}).scalar_one() == "OCASIONAL"
-        if ocasional or datos.remitente_nombre or datos.remitente_telefono:
+        if relaciones.exige_remitente(s, cuenta_id) or datos.remitente_nombre or datos.remitente_telefono:
             remitente = plantilla.validar_remitente(datos.remitente_nombre, datos.remitente_telefono)
         municipios, recaudo_permitido = relaciones.contexto_cuenta(s, cuenta_id)
         envio, codigos = relaciones.armar_datos_envio(

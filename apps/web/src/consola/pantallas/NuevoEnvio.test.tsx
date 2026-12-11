@@ -194,6 +194,38 @@ describe("NuevoEnvio", () => {
     expect(screen.getByLabelText("Nombre del remitente")).toBeInTheDocument();
   });
 
+  it("el remitente que pidió la API no se oculta con otro rechazo", async () => {
+    responder();
+    rechazar(422, "REMITENTE_OBLIGATORIO");
+    renderConConsulta(<NuevoEnvio />);
+    await elegirCuenta("Tienda Uno");
+    await llenarObligatorios();
+    await userEvent.click(crear());
+    expect(await screen.findByText("Falta el remitente")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Nombre del remitente"), "Quien Envía");
+    rechazar(422, "MUNICIPIO_DESCONOCIDO");
+    await userEvent.click(crear());
+    expect(await screen.findByText("El municipio no está en la cobertura de LUCG")).toBeInTheDocument();
+    expect(screen.getByLabelText("Nombre del remitente")).toHaveValue("Quien Envía");
+  });
+
+  it("al cambiar de cuenta se borra el remitente: no se envía oculto", async () => {
+    responder();
+    rechazar(422, "MUNICIPIO_DESCONOCIDO");
+    renderConConsulta(<NuevoEnvio />);
+    await elegirCuenta("Mostrador");
+    await userEvent.type(screen.getByLabelText("Nombre del remitente"), "Quien Envía");
+    await userEvent.type(screen.getByLabelText("Teléfono del remitente"), "3001112233");
+    await elegirCuenta("Tienda Uno");
+    expect(screen.queryByLabelText("Nombre del remitente")).not.toBeInTheDocument();
+    await llenarObligatorios();
+    await userEvent.click(crear());
+    await waitFor(() => expect(POST).toHaveBeenCalledOnce());
+    expect(POST.mock.calls[0]![1].body).toMatchObject({ cuenta_id: "c1", remitente_nombre: null, remitente_telefono: null });
+    await elegirCuenta("Mostrador");
+    expect(screen.getByLabelText("Nombre del remitente")).toHaveValue("");
+  });
+
   it("sin conexión «Crear envío» queda deshabilitado", async () => {
     responder();
     renderConConsulta(<NuevoEnvio />);

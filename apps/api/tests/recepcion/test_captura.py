@@ -631,6 +631,18 @@ def test_sobrante_ocasional_sin_remitente_es_422(
     assert envio(sesion_lucg, out.id)["remitente"] == {"nombre": "Quien Envía", "telefono": "3001112233"}
 
 
+def test_estado_recepcion_dice_si_la_cuenta_exige_remitente(
+    sesion_lucg: Session,
+    relacion_a: RelacionOut,
+    cuenta_ocasional: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+) -> None:
+    """ME-03: la bodega no ve el tipo de la cuenta; la API le dice si el sobrante necesita el remitente."""
+    ocasional = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_ocasional, fila_csv("O1", 1))
+    assert lecturas.estado_recepcion(sesion_lucg, ocasional.id).exige_remitente is True
+    assert lecturas.estado_recepcion(sesion_lucg, relacion_a.id).exige_remitente is False
+
+
 def test_sobrante_actor_sin_permiso_de_crear_envios(
     sesion_lucg: Session, relacion_a: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
 ) -> None:

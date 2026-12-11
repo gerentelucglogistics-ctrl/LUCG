@@ -860,4 +860,5 @@ def estado_recepcion(s: Session, relacion_id: uuid.UUID) -> EstadoRecepcionOut:
             for f in lecturas
         ],
         sobrantes=[SobranteOut.model_validate(f) for f in sobrantes],
+        exige_remitente=relaciones.exige_remitente(s, relacion.cuenta_id),
     )

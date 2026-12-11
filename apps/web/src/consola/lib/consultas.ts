@@ -851,14 +851,10 @@ export function useRelacion(
   });
 }
 
-/**
- * Cuentas que suben relaciones (activas y sin conector IMILE); la API decide cuáles. `activa = false` no la pide
- * (p. ej. sin `relaciones.importar`, que la API exige).
- */
-export function useCuentasRelacion(activa = true) {
+/** Cuentas que suben relaciones (activas y sin conector IMILE); la API decide cuáles. */
+export function useCuentasRelacion() {
   return useQuery({
     queryKey: claves.cuentasRelacion,
-    enabled: activa,
     queryFn: async () => datos(await api.GET("/api/v1/relaciones/cuentas")),
   });
 }

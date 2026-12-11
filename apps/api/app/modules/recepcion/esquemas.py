@@ -336,6 +336,9 @@ class EstadoRecepcionOut(BaseModel):
     avance: Avance
     lecturas: list[LecturaRecienteOut]
     sobrantes: list[SobranteOut]
+    #: La cuenta exige el remitente al crear el envío de un sobrante (OCASIONAL, D-04 de 2.4): la bodega no ve
+    #: el tipo de la cuenta y la consola muestra los campos desde el principio (ME-03).
+    exige_remitente: bool
 
 
 # --- acta de recepción (D-10, D-11, D-12; R31) ----------------------------------------------------------

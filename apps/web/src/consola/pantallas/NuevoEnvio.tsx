@@ -42,15 +42,31 @@ function FormularioNuevoEnvio({ alCrearOtro }: { alCrearOtro: () => void }) {
   const [cajaAqui, setCajaAqui] = useState(true);
   const [creada, setCreada] = useState<Captura | null>(null);
 
+  // Una vez que la API pide el remitente, sus campos no se ocultan mientras se envía ni ante otro rechazo (ME-03).
+  const [pidioRemitente, setPidioRemitente] = useState(false);
+
   const cuenta = cuentas.data?.find((c) => c.id === cuentaId);
-  const conRemitente = cuenta?.tipo === "OCASIONAL" || pideRemitente(capturar.error);
+  const conRemitente = cuenta?.tipo === "OCASIONAL" || pidioRemitente;
   const listo = cuentaId !== "" && capturaCompleta(valores);
+
+  /** Otra cuenta: el remitente tecleado para la anterior se borra, para que no viaje oculto (ME-03). */
+  function cambiarCuenta(id: string) {
+    if (id === cuentaId) return;
+    setCuentaId(id);
+    setPidioRemitente(false);
+    setValores((v) => ({ ...v, remitente_nombre: "", remitente_telefono: "" }));
+  }
 
   function crear() {
     hora.current ??= new Date().toISOString();
     capturar.mutate(
       { ...aCuerpo(valores), cuenta_id: cuentaId, caja_aqui: cajaAqui, hora_dispositivo: hora.current, clave },
-      { onSuccess: setCreada },
+      {
+        onSuccess: setCreada,
+        onError: (e) => {
+          if (pideRemitente(e)) setPidioRemitente(true);
+        },
+      },
     );
   }
 
@@ -76,7 +92,7 @@ function FormularioNuevoEnvio({ alCrearOtro }: { alCrearOtro: () => void }) {
             <Selector
               etiqueta="Cuenta"
               valor={cuentaId}
-              alCambiar={setCuentaId}
+              alCambiar={cambiarCuenta}
               opciones={(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre }))}
               error={camposDeError(capturar.error).cuenta_id}
             />

@@ -41,12 +41,13 @@ const LECTURA_RECIENTE = {
   hora_dispositivo: null,
 };
 
-function estadoRecepcion(lecturas: unknown[] = [], sobrantes: unknown[] = []) {
+function estadoRecepcion(lecturas: unknown[] = [], sobrantes: unknown[] = [], exigeRemitente = false) {
   return {
     relacion: { id: "r1", cuenta_id: "c1", cuenta_nombre: "Tienda Uno", nombre_archivo: "llegada.xlsx", estado: "EN_RECEPCION" },
     avance: CERO,
     lecturas,
     sobrantes,
+    exige_remitente: exigeRemitente,
   };
 }
 
@@ -69,12 +70,11 @@ function responder({
   permisos = ["envios.recibir"],
   lecturas = [] as unknown[],
   sobrantes = [] as unknown[],
-  tipoCuenta = "DIRECTO",
+  exigeRemitente = false,
 } = {}) {
   GET.mockImplementation(async (ruta: string) => {
     if (ruta === "/api/v1/yo") return ok({ usuario: "ana", permisos });
-    if (ruta === "/api/v1/relaciones/{relacion_id}/recepcion") return ok(estadoRecepcion(lecturas, sobrantes));
-    if (ruta === "/api/v1/relaciones/cuentas") return ok([{ id: "c1", nombre: "Tienda Uno", tipo: tipoCuenta }]);
+    if (ruta === "/api/v1/relaciones/{relacion_id}/recepcion") return ok(estadoRecepcion(lecturas, sobrantes, exigeRemitente));
     return ok({});
   });
 }
@@ -607,20 +607,43 @@ describe("Recepcion", () => {
       expect(await screen.findByRole("dialog", { name: "Crear envío del sobrante" })).toHaveTextContent("SIN-ENVIO");
     });
 
-    it("sobrante con envío: con una cuenta OCASIONAL el diálogo pide el remitente", async () => {
-      responder({ permisos: ["envios.recibir", "relaciones.importar"], tipoCuenta: "OCASIONAL", sobrantes: [SOBRANTE] });
+    it("sobrante con envío: si la API dice que la cuenta exige remitente, el diálogo lo pide desde el principio", async () => {
+      // ME-03: la bodega no tiene relaciones.importar ni ve el tipo de la cuenta; lo dice el estado de la recepción.
+      responder({ exigeRemitente: true, sobrantes: [SOBRANTE] });
       await abrir();
       await userEvent.click(await screen.findByRole("button", { name: "Crear envío de XYZ-77" }));
       const dialogo = await screen.findByRole("dialog", { name: "Crear envío del sobrante" });
-      expect(await within(dialogo).findByLabelText("Nombre del remitente")).toBeInTheDocument();
+      expect(within(dialogo).getByLabelText("Nombre del remitente")).toBeInTheDocument();
+      expect(within(dialogo).getByLabelText("Teléfono del remitente")).toBeInTheDocument();
+      expect(GET.mock.calls.some((c) => c[0] === "/api/v1/relaciones/cuentas")).toBe(false);
     });
 
-    it("sobrante con envío: sin relaciones.importar no pide las cuentas a la API", async () => {
+    it("sobrante con envío: sin exigir remitente no muestra sus campos", async () => {
       responder({ sobrantes: [SOBRANTE] });
       await abrir();
       await userEvent.click(await screen.findByRole("button", { name: "Crear envío de XYZ-77" }));
-      await screen.findByRole("dialog", { name: "Crear envío del sobrante" });
-      expect(GET.mock.calls.some((c) => c[0] === "/api/v1/relaciones/cuentas")).toBe(false);
+      const dialogo = await screen.findByRole("dialog", { name: "Crear envío del sobrante" });
+      expect(within(dialogo).queryByLabelText("Nombre del remitente")).not.toBeInTheDocument();
+    });
+
+    it("sobrante con envío: el remitente que pidió la API no se oculta con otro rechazo", async () => {
+      responder();
+      const dialogo = await abrirEnvioDeSobrante({});
+      const rechazo = (title: string) =>
+        POST.mockImplementation(async (ruta: string) =>
+          ruta === ENVIO_SOBRANTE
+            ? { data: undefined, error: { title }, response: new Response(null, { status: 422 }) }
+            : ok({}),
+        );
+      rechazo("REMITENTE_OBLIGATORIO");
+      await llenar(dialogo);
+      await userEvent.click(within(dialogo).getByRole("button", { name: "Crear envío" }));
+      expect(await within(dialogo).findByText("Falta el remitente")).toBeInTheDocument();
+      await userEvent.type(within(dialogo).getByLabelText("Nombre del remitente"), "Quien Envía");
+      rechazo("MUNICIPIO_DESCONOCIDO");
+      await userEvent.click(within(dialogo).getByRole("button", { name: "Crear envío" }));
+      expect(await within(dialogo).findByText("El municipio no está en la cobertura de LUCG")).toBeInTheDocument();
+      expect(within(dialogo).getByLabelText("Nombre del remitente")).toHaveValue("Quien Envía");
     });
 
     it("a pedido: «Etiquetar a pedido» en un AMBIGUO manda a_pedido true con el bulto del candidato", async () => {
