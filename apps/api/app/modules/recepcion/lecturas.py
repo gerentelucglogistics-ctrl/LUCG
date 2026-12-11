@@ -25,14 +25,13 @@ Orden de una lectura (RESEARCH 2.3.1, Patrón 2; Pitfalls 3 y 4 de 2.3), en la t
 6. Con `danado`, DIFERENCIA_RECEPCION en la misma transacción (D-09); sobre un bulto ya recibido identificado
    por su código, solo la diferencia.
 
-La `Idempotency-Key` de cada escritura se resuelve con `ejecutar_idempotente` dentro de un savepoint: si otra
+La `Idempotency-Key` de cada escritura se resuelve con `idempotente` (app.core, en un savepoint): si otra
 petición con la misma clave guardó primero, lo hecho aquí se deshace y se devuelve la respuesta guardada.
 """
 
 import hashlib
 import re
 import uuid
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -44,7 +43,7 @@ from app.core import storage
 from app.core.auth import Principal
 from app.core.config import get_settings
 from app.core.db import fijar_contexto
-from app.core.idempotency import ejecutar_idempotente
+from app.core.idempotency import idempotente
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.resolver import LONGITUD_MAXIMA, MAX_CANDIDATOS
@@ -102,40 +101,6 @@ ULTIMAS_LECTURAS = 20
 
 
 # --- utilidades ----------------------------------------------------------------------------------
-
-
-def _idempotente(
-    s: Session,
-    *,
-    ambito: str,
-    clave: str | None,
-    cuerpo: Mapping[str, Any],
-    ejecutar: Callable[[], dict[str, Any]],
-) -> dict[str, Any]:
-    """`ejecutar_idempotente` en un savepoint (regla 4). Sin clave ejecuta sin más.
-
-    Si otra petición con la misma clave guardó su respuesta primero (carrera), lo escrito aquí se deshace: una
-    misma lectura reenviada nunca registra dos eventos.
-    """
-    if clave is None:
-        return ejecutar()
-    punto = s.begin_nested()
-    hecho: list[dict[str, Any]] = []
-
-    def _ejecutar() -> dict[str, Any]:
-        hecho.append(ejecutar())
-        return hecho[0]
-
-    try:
-        respuesta = ejecutar_idempotente(s, ambito=ambito, clave=clave, cuerpo=cuerpo, ejecutar=_ejecutar)
-    except BaseException:
-        punto.rollback()
-        raise
-    if hecho and respuesta is not hecho[0]:
-        punto.rollback()
-    else:
-        punto.commit()
-    return respuesta
 
 
 def recibe(estado: str, origen: str) -> bool:
@@ -506,7 +471,7 @@ def recibir(
     def ejecutar() -> dict[str, Any]:
         return _recibir(s, actor, relacion_id, codigo, danado, hora_dispositivo).model_dump(mode="json")
 
-    respuesta = _idempotente(s, ambito=_AMBITO_LECTURAS, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
+    respuesta = idempotente(s, ambito=_AMBITO_LECTURAS, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
     return LecturaOut.model_validate(respuesta)
 
 
@@ -689,7 +654,7 @@ def registrar_sobrante(
         sobrante = SobranteCreadoOut(**dict(fila), avance=avance(s, relacion_id))
         return sobrante.model_dump(mode="json")
 
-    respuesta = _idempotente(s, ambito=_AMBITO_SOBRANTES, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
+    respuesta = idempotente(s, ambito=_AMBITO_SOBRANTES, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
     return SobranteCreadoOut.model_validate(respuesta)
 
 
@@ -815,7 +780,7 @@ def anular_lectura(
         )
         return {"id": str(evento_id)}
 
-    respuesta = _idempotente(s, ambito=_AMBITO_ANULACIONES, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
+    respuesta = idempotente(s, ambito=_AMBITO_ANULACIONES, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
     return uuid.UUID(str(respuesta["id"]))
 
 
