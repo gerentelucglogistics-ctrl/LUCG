@@ -1,4 +1,4 @@
-"""Ayudas de las pruebas de etiquetas: lector zxing (una sola implementación, la del script) y fábrica de datos."""
+"""Ayudas de las pruebas de etiquetas: el lector zxing del script (una sola implementación) y la fábrica."""
 
 from __future__ import annotations
 

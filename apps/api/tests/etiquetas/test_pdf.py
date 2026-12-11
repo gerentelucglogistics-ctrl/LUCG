@@ -1,4 +1,4 @@
-"""PDF de etiquetas LUCG 100×50 mm (D-09): tamaño, Code128 y QR leídos por zxing, texto, determinismo y CRC."""
+"""PDF de etiquetas LUCG 100 x 50 mm (D-09): tamaño, Code128 y QR por zxing, texto, determinismo y CRC."""
 
 from __future__ import annotations
 
