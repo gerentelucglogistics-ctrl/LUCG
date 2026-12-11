@@ -176,3 +176,56 @@ class CuentaInactiva(ErrorDominio):
         super().__init__(
             "CUENTA_INACTIVA", "La cuenta está inactiva: no admite importaciones ni envíos nuevos", status=409
         )
+
+
+# --- payloads de bodega e invariante de zona (fase 2.5, ADR-028 §1, §3) ------------------------------
+# Mensajes sin valores: ni el uuid de la zona ni el código del motivo recibidos (T-2.5-22).
+
+
+class ZonaInvalida(ErrorDominio):
+    """Falta la zona o no es una zona activa del catálogo (D-01, D-06, D-17). 422."""
+
+    def __init__(self) -> None:
+        super().__init__("ZONA_INVALIDA", "La zona debe ser una zona activa del catálogo", status=422)
+
+
+class ZonaDistinta(ErrorDominio):
+    """El envío ya tiene otra zona: solo una CORRECCION la cambia (D-01, ADR-028 §1). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "ZONA_DISTINTA",
+            "El envío ya está clasificado en otra zona; para cambiarla se registra una corrección",
+            status=409,
+        )
+
+
+class ZonaRequerida(ErrorDominio):
+    """Un bulto quedaría DISPONIBLE_ASIGNACION en un envío sin zona (D-17, invariante de ADR-028 §1). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "ZONA_REQUERIDA",
+            "El envío no tiene zona: indique la zona para dejarlo disponible para asignación",
+            status=422,
+        )
+
+
+class DiferenciaSinConfirmar(ErrorDominio):
+    """Clasificar un bulto con diferencia de recepción exige `confirma_diferencia = true` (D-05). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "DIFERENCIA_SIN_CONFIRMAR",
+            "El bulto tiene una diferencia de recepción: confirme que la acepta para clasificarlo",
+            status=409,
+        )
+
+
+class MotivoInvalido(ErrorDominio):
+    """El motivo de bloqueo falta o no es un motivo activo del catálogo (D-16). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "MOTIVO_INVALIDO", "El motivo debe ser un motivo de bloqueo activo del catálogo", status=422
+        )

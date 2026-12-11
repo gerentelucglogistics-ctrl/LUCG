@@ -1,4 +1,5 @@
-"""Payloads de bodega e invariante de zona en registrar_evento (fase 2.5; ADR-028 §1, §3; D-01, D-05, D-16, D-17).
+"""Payloads de bodega e invariante de zona en registrar_evento (fase 2.5; ADR-028 §1, §3; D-01, D-05, D-16,
+D-17).
 
 Las valida `_validar_bodega` en el servicio (no la derivación), después de la matriz y antes del custodio. Un
 rechazo no deja evento ni cambia la proyección. Todo corre en la transacción de `sesion_lucg` y se revierte.

@@ -120,9 +120,12 @@ def _payload(
     tipo: TipoEvento, payload: dict[str, Any] | None, actores: Actores, zona: uuid.UUID
 ) -> dict[str, Any]:
     """Payload válido para el servicio: SINIESTRO (D-09), bodega (ADR-028) y CORRECCION con custodio real y
-    `zona_id` (una corrección a DISPONIBLE_ASIGNACION deja zona; siempre la misma)."""
+    `zona_id` (una corrección a DISPONIBLE_ASIGNACION deja zona; siempre la misma). CLASIFICADO confirma la
+    diferencia de recepción (D-05): las secuencias pasan por CON_DIFERENCIA_RECEPCION."""
     if tipo is T.SINIESTRO:
         return dict(PAYLOAD_SINIESTRO)
+    if tipo is T.CLASIFICADO:
+        return {**payload_bodega(tipo, zona), "confirma_diferencia": True}
     if tipo is T.CORRECCION and payload is not None:
         payload = {**payload, "zona_id": str(zona)}
     if payload and "custodia" in payload:

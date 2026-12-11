@@ -25,7 +25,8 @@ Orden (RESEARCH, Patrón 4):
    bultos en orden (codigo, id), idempotencia otra vez (red ante carreras), reglas del contrato vigente,
    un actor externo (todo `org_tipo` distinto de `lucg`) solo sobre envíos de su cuenta (EventoSinPermiso,
    D-08),
-   `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), verificación de cada
+   `aplicar_envio` (un `bulto_id` ajeno al envío → BultoNoEncontrado; D-01, D-03), payloads de bodega e
+   invariante de zona (`_validar_bodega`, fase 2.5, ADR-028 §3), verificación de cada
    custodio que el evento fija (bodega activa del catálogo o repartidor ACTIVO con ficha activa, aunque el
    custodio no cambie; CustodioInvalido, D-11, D-12), responsables del FALTANTE en `_servidor` (D-13),
    INSERT del evento con
@@ -101,11 +102,16 @@ from app.modules.envios.errores import (
     CorreccionSinPermiso,
     CuentaInactiva,
     CustodioInvalido,
+    DiferenciaSinConfirmar,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoSinPermiso,
+    MotivoInvalido,
     PayloadInvalido,
     ReglasContratoInvalidas,
+    ZonaDistinta,
+    ZonaInvalida,
+    ZonaRequerida,
 )
 from app.modules.envios.esquemas import (
     CLAVE_SERVIDOR,
@@ -209,6 +215,7 @@ def _registrar(
         resultado = aplicar_envio(
             envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas)
         )
+        _validar_bodega(s, ev, envio, resultado)  # después de la matriz y antes del custodio (ADR-028 §3)
         nueva = resultado.proyeccion
         estado = nueva.estado
         assert estado is not None  # aplicar_envio siempre deja un estado o lanza
@@ -326,6 +333,70 @@ def _validar_siniestro(payload: Mapping[str, Any]) -> None:
         raise PayloadInvalido("El siniestro exige soporte (texto no vacío)")
 
 
+# --- payloads de bodega e invariante de zona (fase 2.5, ADR-028 §1, §3) ---------------------------
+
+_ZONA_ACTIVA = text("select exists (select 1 from app.zonas where id = :z and activo)")
+_MOTIVO_ACTIVO = text("select exists (select 1 from app.motivos_bloqueo where codigo = :m and activo)")
+#: Eventos que pueden traer `zona_id` opcional (CLASIFICADO la exige siempre).
+_ZONA_OPCIONAL = frozenset({TipoEvento.DESBLOQUEADO, TipoEvento.CORRECCION})
+
+
+def _validar_bodega(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultado: AplicacionEnvio) -> None:
+    """Payloads de bodega (fase 2.5, ADR-028 §3). Del servicio y no de la derivación: re-derivar no los
+    exige (WR-02).
+
+    - Zona: CLASIFICADO la exige; DESBLOQUEADO y CORRECCION, si la traen. Debe ser una zona activa
+      (ZonaInvalida, 422). CLASIFICADO y DESBLOQUEADO no cambian la zona de un envío que ya la tiene
+      (ZonaDistinta, 409): eso es de la CORRECCION (D-06).
+    - CLASIFICADO de un bulto en CON_DIFERENCIA_RECEPCION: `confirma_diferencia` exactamente `true` (D-05,
+      DiferenciaSinConfirmar 409); solo cuenta el bulto que el evento clasifica (P3 de ADR-028).
+    - BLOQUEADO: `motivo` activo de `motivos_bloqueo` (MotivoInvalido, 422) y `observacion` con OTRO;
+      DESBLOQUEADO: `observacion` (PayloadInvalido, 422; D-16).
+    - Invariante (D-17): salvo CORRECCION (no se revalida, D-09 de 1.1), ningún evento deja un bulto en
+      DISPONIBLE_ASIGNACION de un envío sin zona (ZonaRequerida, 422).
+    Mensajes sin el uuid ni el código recibidos (T-2.5-22).
+    """
+    tipo, payload = ev.tipo, ev.payload
+    pedida = payload.get("zona_id")
+    if tipo is TipoEvento.CLASIFICADO or (tipo in _ZONA_OPCIONAL and pedida is not None):
+        zona = _zona_activa(s, pedida)
+        if tipo is not TipoEvento.CORRECCION and envio.proyeccion.zona_id not in (None, zona):
+            raise ZonaDistinta()
+    if tipo is TipoEvento.CLASIFICADO and payload.get("confirma_diferencia") is not True:
+        if any(
+            resultado.previos[i].estado is EstadoOperativo.CON_DIFERENCIA_RECEPCION
+            for i in resultado.afectados
+        ):
+            raise DiferenciaSinConfirmar()
+    if tipo is TipoEvento.BLOQUEADO:
+        motivo = payload.get("motivo")
+        if not isinstance(motivo, str) or not s.execute(_MOTIVO_ACTIVO, {"m": motivo}).scalar_one():
+            raise MotivoInvalido()
+        if motivo == "OTRO" and not _con_texto(payload.get("observacion")):
+            raise PayloadInvalido("El bloqueo con motivo OTRO exige una observación")
+    if tipo is TipoEvento.DESBLOQUEADO and not _con_texto(payload.get("observacion")):
+        raise PayloadInvalido("El desbloqueo exige una observación")
+    if tipo is not TipoEvento.CORRECCION and resultado.proyeccion.zona_id is None:
+        nuevos = {b.id: b for b in resultado.proyeccion.bultos}
+        if any(nuevos[i].estado is EstadoOperativo.DISPONIBLE_ASIGNACION for i in resultado.afectados):
+            raise ZonaRequerida()
+
+
+def _zona_activa(s: Session, valor: Any) -> uuid.UUID:
+    """El uuid de una zona activa del catálogo; si falta, está mal formado o no es activa → ZonaInvalida."""
+    try:
+        zona = valor if isinstance(valor, uuid.UUID) else uuid.UUID(valor) if isinstance(valor, str) else None
+    except ValueError:
+        zona = None
+    if zona is None or not s.execute(_ZONA_ACTIVA, {"z": zona}).scalar_one():
+        raise ZonaInvalida()
+    return zona
+
+
+def _con_texto(valor: Any) -> bool:
+    return isinstance(valor, str) and bool(valor.strip())
+
+
 # --- custodio (D-11, D-12, D-13 de 2.2) ------------------------------------------------------------
 
 
@@ -431,7 +502,8 @@ def _proyeccion_dict(p: Proyeccion) -> dict[str, Any]:
 def _auditar_correccion(
     s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, nueva: ProyeccionEnvio, motivo: str
 ) -> None:
-    """D-09: rastro con la proyección agregada antes y después, en la misma transacción del evento.
+    """D-09: rastro con la proyección agregada antes y después (con la zona del envío, D-06 de 2.5), en la
+    misma transacción del evento.
 
     `valor_nuevo` lleva además el id de la CORRECCION y el del evento corregido, para enlazar la fila con el
     evento (la tabla no tiene otra columna para eso), y el `bulto_id` si la corrección es por bulto
@@ -439,6 +511,7 @@ def _auditar_correccion(
     """
     despues = {
         **_proyeccion_dict(nueva.como_proyeccion()),
+        "zona_id": nueva.zona_id,
         "evento_id": ev.id,
         "corrige_evento_id": ev.corrige_evento_id,
     }
@@ -454,7 +527,10 @@ def _auditar_correccion(
         {
             "actor": ev.actor_id,
             "envio": envio.id,
-            "antes": json.dumps(_proyeccion_dict(envio.proyeccion.como_proyeccion()), default=str),
+            "antes": json.dumps(
+                {**_proyeccion_dict(envio.proyeccion.como_proyeccion()), "zona_id": envio.proyeccion.zona_id},
+                default=str,
+            ),
             "despues": json.dumps(despues, default=str),
             "motivo": motivo,
         },
@@ -685,7 +761,8 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
             text(
                 "select e.cuenta_id, e.monto_recaudo,"
                 " e.estado_recaudo::text as estado_recaudo, e.estado_facturacion::text as estado_facturacion,"
-                " e.marcas, exists (select 1 from app.eventos v where v.envio_id = e.id) as tiene_eventos"
+                " e.marcas, e.zona_id,"
+                " exists (select 1 from app.eventos v where v.envio_id = e.id) as tiene_eventos"
                 " from app.envios e where e.id = :id for update of e"
             ),
             {"id": envio_id},
@@ -728,6 +805,7 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
         EstadoRecaudo(fila["estado_recaudo"]),
         EstadoFacturacion(fila["estado_facturacion"]),
         frozenset(fila["marcas"]),
+        zona_id=fila["zona_id"],
     )
     return _EnvioBloqueado(envio_id, cuenta_id, proyeccion)
 
@@ -870,8 +948,8 @@ def _actualizar_proyeccion(
     fecha_limite: datetime | None,
     evento_id: uuid.UUID,
 ) -> None:
-    """D-01 y D-05 de 2.2: el envío con el estado y la custodia agregados y, por id, cada bulto cuyo estado o
-    custodia cambió, con el evento anunciado (D-02)."""
+    """D-01 y D-05 de 2.2: el envío con el estado y la custodia agregados (y la zona, ADR-028 §1) y, por id,
+    cada bulto cuyo estado o custodia cambió, con el evento anunciado (D-02)."""
     p = nueva.como_proyeccion()
     assert p.estado is not None
     antes = {b.id: b for b in envio.proyeccion.bultos}
@@ -888,6 +966,7 @@ def _actualizar_proyeccion(
                 " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid,"
                 " estado_recaudo = cast(:recaudo as app.estado_recaudo),"
                 " estado_facturacion = cast(:facturacion as app.estado_facturacion), marcas = :marcas,"
+                " zona_id = :zona,"
                 " fecha_limite = coalesce(cast(:fl as timestamptz), fecha_limite)"
                 " where id = :id"
             ),
@@ -899,6 +978,7 @@ def _actualizar_proyeccion(
                 "recaudo": p.estado_recaudo.value,
                 "facturacion": p.estado_facturacion.value,
                 "marcas": sorted(p.marcas),
+                "zona": nueva.zona_id,
                 "fl": fecha_limite,
             },
         )

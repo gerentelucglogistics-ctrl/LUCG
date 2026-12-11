@@ -12,7 +12,7 @@ Módulo auxiliar (no `test_*`): lo importan `test_exhaustivo_db_usuario.py` y `t
   típica de `docs/dominio/estados.md`. Nunca un INSERT directo de eventos (Pitfall 8). El origen None no
   prepara envío: el caso manda `envio_nuevo` con una referencia única.
 - `resultado_esperado`: el resultado único de un caso, en el orden del servicio (permiso → CORRECCION con su
-  regla propia → oráculo de transiciones.md del plan 04 → custodio D-11).
+  regla propia → oráculo de transiciones.md del plan 04 → bodega, ADR-028 §3 → custodio D-11).
 - `registrar_y_comprobar`: corre el caso en un SAVEPOINT revertido y comprueba «no inserta nada» o
   proyección == derivación con el destino del oráculo.
 """
@@ -38,6 +38,7 @@ from app.modules.envios.errores import (
     EventoSinPermiso,
     PayloadInvalido,
     TransicionInvalida,
+    ZonaRequerida,
 )
 from app.modules.envios.estados import (
     MARCA_CONFLICTO,
@@ -122,10 +123,18 @@ def custodia_tipica() -> dict[EstadoOperativo, TipoCustodia]:
 
 
 def payload_de(tipo: TipoEvento, zona: uuid.UUID) -> dict[str, Any]:
-    """Payload de bodega de la exhaustiva pura (CLASIFICADO, BLOQUEADO, DESBLOQUEADO) con la zona real."""
+    """Payload de bodega de la exhaustiva pura (CLASIFICADO, BLOQUEADO, DESBLOQUEADO) con la zona real.
+
+    CLASIFICADO confirma la diferencia de recepción (D-05): así la fila CON_DIFERENCIA_RECEPCION · CLASIFICADO
+    sigue VALIDA y DIFERENCIA_SIN_CONFIRMAR no aparece en la exhaustiva (la cubre test_validar_bodega.py).
+    La zona es la misma de la preparación: ZONA_DISTINTA tampoco aparece.
+    """
     assert tipo in TIPOS_BODEGA, tipo
     (base,) = _PAYLOADS[tipo]
-    return {k: str(zona) if v == ZONA_PRUEBA else v for k, v in base.items()}
+    payload = {k: str(zona) if v == ZONA_PRUEBA else v for k, v in base.items()}
+    if tipo is T.CLASIFICADO:
+        payload["confirma_diferencia"] = True
+    return payload
 
 
 @dataclass(frozen=True)
@@ -236,6 +245,12 @@ def resultado_esperado(
        TransicionInvalida; si sí, VALIDA hacia `destino_correccion` con custodia BODEGA (la del payload).
     2. Oráculo `esperado` de transiciones.md (plan 04): INVALIDA → TransicionInvalida; SIN_CAMBIO; CONFLICTO
        del CONECTOR; VALIDA con destinos.
+    2b. Bodega (ADR-028 §3, `_validar_bodega`): con los payloads de `payload_de` (zona activa, la misma de
+       la preparación; motivo OTRO con observación; diferencia confirmada) solo puede aparecer ZONA_REQUERIDA:
+       un evento VALIDA que no es CORRECCION ni trae zona (CLASIFICADO, DESBLOQUEADO) y deja algún bulto en
+       DISPONIBLE_ASIGNACION de un envío sin zona. Los envíos preparados ya tienen zona (su CORRECCION la
+       trae), así que solo el origen None (envío nuevo) podría darla; hoy ninguna fila desde None llega a
+       DISPONIBLE_ASIGNACION y la regla queda escrita para cuando la matriz cambie.
     3. D-11: si el evento deja custodia REPARTIDOR (fila con custodia REPARTIDOR o TRANSFERENCIA entre
        repartidores), el custodio es el actor (D-12) y debe tener ficha activa: solo el repartidor de la
        fixture → si no, CustodioInvalido. BODEGA pasa siempre (el evento lleva `ubicacion_id = UBICACION`).
@@ -253,6 +268,9 @@ def resultado_esperado(
     o = esperado(origen, tipo, actor)
     if o.tipo == "INVALIDA":
         return Resultado(TransicionInvalida)
+    a_disponible = o.tipo == "VALIDA" and any(h is E.DISPONIBLE_ASIGNACION for h, _ in o.destinos)
+    if a_disponible and origen is None and tipo not in (T.CLASIFICADO, T.DESBLOQUEADO):
+        return Resultado(ZonaRequerida)
     deja_repartidor = (o.tipo == "VALIDA" and any(c == "REPARTIDOR" for _, c in o.destinos)) or (
         o.tipo == "SIN_CAMBIO" and o.mueve_custodia
     )
