@@ -229,6 +229,9 @@ class CandidatoOut(BaseModel):
     cuenta_id: uuid.UUID
     guia_lucg: str
     estado_operativo: EstadoOperativo
+    # Solo con nivel «etiqueta» (D-07 de 2.4): el bulto de la etiqueta y su posición en el envío.
+    bulto_id: uuid.UUID | None = None
+    posicion: int | None = None
 
 
 class ResolucionOut(BaseModel):
@@ -237,7 +240,7 @@ class ResolucionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     resultado: Literal["ENCONTRADO", "AMBIGUO"]
-    nivel: Literal["guia_lucg", "bulto", "referencia"]
+    nivel: Literal["etiqueta", "guia_lucg", "bulto", "referencia"]
     candidatos: list[CandidatoOut]
     # Un AMBIGUO devuelve a lo sumo 50 candidatos; True si había más (afinar con `cuenta_id`).
     truncado: bool = False
