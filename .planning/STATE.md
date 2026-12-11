@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 02.3.1
-current_phase_name: identificación de bultos en la recepción
-current_plan: 6
-status: executing
-stopped_at: Completed 02.3-20-PLAN.md
+current_phase: 2.4
+current_phase_name: captura rápida, etiqueta LUCG e impresión
+current_plan: 0
+status: ready_to_discuss
+stopped_at: Completed 02.3.1-07-PLAN.md
 last_updated: "2026-12-11T01:02:54.533Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 38
   completed_phases: 14
   total_plans: 193
-  completed_plans: 192
+  completed_plans: 193
   percent: 37
 ---
 
@@ -21,11 +21,19 @@ progress:
 
 ## Dónde vamos
 
-**Hito H2 · siguiente fase: 2.3.1 Identificación de bultos en la recepción (INSERTADA)** (`/clear` y
-`/gsd:discuss-phase 2.3.1` o `/gsd:plan-phase 2.3.1`). Va antes de 2.4 porque debe estar en prod antes de la primera
-recepción real: códigos de bulto repetidos por cuenta (ME-06), lectura por referencia con bultos de código propio (ME-01)
-y `fecha_limite` con la hora del servidor (ME-03), decisión del desarrollador del 2026-12-10. Después, 2.4 (captura
-rápida, etiqueta LUCG e impresión).
+**Hito H2 · siguiente fase: 2.4 Captura rápida, etiqueta LUCG e impresión** (`/clear` y `/gsd:discuss-phase 2.4`).
+Contexto para 2.4 y 2.5: con códigos de bulto repetidos entre envíos vigentes de una cuenta (D-01 de 2.3.1), los
+escaneos que usen `resolver_referencia` (clasificación en 2.5, asignación a ruta en 3.1) verán AMBIGUO con rótulos
+genéricos repetidos; la etiqueta LUCG de 2.4 es la salida. Riesgo residual de la recepción con homónimos fuera de la
+sesión en ADR-026 §Riesgos.
+
+Fase 2.3.1 (Identificación de bultos en la recepción, INSERTADA) cerrada el 2026-12-11: 7/7 planes en 6 olas; migración
+0018 (códigos de bulto únicos por envío) en dev por el ciclo 1 (PR #76); identificación por relación con la sesión
+primero, `CODIGO_EN_OTRA_FILA`, `LEER_CODIGO_BULTO` y `fecha_limite` con la hora del servidor; ADR-026; revisión con 5
+advertencias corregidas antes del ciclo 1 (IN-04 e IN-05 diferidos); R31 sigue Complete, endurecido. Evidencia en
+`.planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md`. Ciclo 2 y
+promoción «Fase 2.3.1: Identificación de bultos en la recepción»: orquestador; único paso humano: jaras97 aprueba prod
+(la 0018 la aplica deploy-prod) antes de la primera recepción real.
 
 Fase 2.3 (Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación) cerrada el 2026-12-10: 21/21
 planes en 12 olas; R31 Complete (endurecido en 2.3.1), R30 «por archivo» cumplido (sigue Pending por 2.4 y 5.2);
@@ -105,6 +113,13 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   por el coordinador; correo transaccional por la API HTTP de Resend con httpx, desactivado por omisión y en memoria en
   pruebas; la primera recepción fija `fecha_limite` (D-14); R33 pasa a 5.4.
 
+- Fase 2.3.1: ADR-026: códigos de bulto únicos por envío (0018), no por cuenta; la plantilla rechaza un código o una
+  referencia repetidos en otra fila (`CODIGO_EN_OTRA_FILA`); la recepción identifica con la relación de la sesión
+  primero (aunque el bulto ya esté recibido), luego el único por recibir en otras relaciones que reciben, y AMBIGUO con
+  `relacion_id` si hay varios; la decisión de sobrante sigue la misma regla; leer la referencia o la guía LUCG de un
+  envío con códigos propios responde `LEER_CODIGO_BULTO` sin registrar; `RECEPCION_ESCANEO` fija `fecha_limite` y el
+  contrato con la hora del servidor (enmienda el punto 11 de ADR-024); IMILE_LLEGADA sigue con el Scan Time.
+
 - Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
 
 ## Bloqueos y pendientes externos
@@ -114,6 +129,9 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - IMILE: ¿exportaciones de salida a ruta, fallidos y devoluciones? ¿correo automático o API?
 - Contrato IMILE: fórmula de multas y valor por perdido.
 - Repartidores: resuelto en dev (2026-12-06): los 22 DA confirmados en 0.2 corresponden a 22 repartidores, cargados en la cuenta IMILE de dev. Pendiente de gerencia: tarifas reales por repartidor (sin ellas todo sale «sin tarifa»).
+- Para 2.4/2.5 (de 2.3.1): escaneos que usen `resolver_referencia` verán AMBIGUO con rótulos genéricos repetidos; la
+  etiqueta LUCG de 2.4 es la salida. Diferidos de la revisión de 2.3.1: IN-04 (único por recibir a nivel envío) e
+  IN-05 (`LEER_CODIGO_BULTO` con el envío ya recibido entero); Pitfall 8 (orden de sintéticos con 10 o más bultos).
 - Legal: respuestas de gerencia (GL-01..GL-09) y contador (CT-01..CT-07) y validación de un abogado; ver docs/legal/riesgos.md.
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
@@ -237,32 +255,36 @@ Siguiente: ciclo 2 completo (`just cierre-fase`, lleva código y 0016/0017; acep
 de 0016) y `just promover-prod "Fase 2.3: Relación de llegada, recepción y acta"` (orquestador; aprobación de jaras97);
 luego `/clear` y `/gsd:discuss-phase 2.3.1`.
 
+2026-12-11: fase 2.3.1 cerrada (7 planes, 6 olas): 0018 en dev (PR #76), identificación por relación, LEER_CODIGO_BULTO,
+CODIGO_EN_OTRA_FILA y hora del servidor en la fecha límite; ADR-026. Siguiente: ciclo 2 y promoción «Fase 2.3.1:
+Identificación de bultos en la recepción» (aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 2.4`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 02.3.1 — identificación de bultos en la recepción
+**Current focus:** Phase 2.4 — captura rápida, etiqueta LUCG e impresión
 
 ## Current Position
 
-Phase: 02.3.1 (identificación de bultos en la recepción) — EXECUTING
-Plan: 6 of 7
-**Current Phase:** 02.3.1
-**Current Phase Name:** identificación de bultos en la recepción
-**Current Plan:** 6
-**Total Plans in Phase:** 7
-**Status:** Ready to execute
+Phase: 2.4 (captura rápida, etiqueta LUCG e impresión) — READY TO DISCUSS
+Plan: 0 of 0
+**Current Phase:** 2.4
+**Current Phase Name:** captura rápida, etiqueta LUCG e impresión
+**Current Plan:** 0
+**Total Plans in Phase:** 0
+**Status:** Ready to discuss
 **Last Activity:** 2026-12-11
-**Last Activity Description:** Phase 02.3.1 execution started
+**Last Activity Description:** Phase 02.3.1 complete (7/7 plans); cycle 1 in dev
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
 **Last session:** 2026-12-10T18:45:00.000Z
-**Stopped at:** Completed 02.3-20-PLAN.md
-**Resume File:** .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md
+**Stopped at:** Completed 02.3.1-07-PLAN.md
+**Resume File:** .planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md
 
 ## Performance Metrics
 

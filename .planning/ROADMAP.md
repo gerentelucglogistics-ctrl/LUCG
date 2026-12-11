@@ -29,7 +29,7 @@ Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calcula
 - [x] 2.1 Cuentas, contratos y reglas; usuarios y roles; RLS completa (cerrada en dev el 2026-12-08; evidencia en `.planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md`)
 - [x] 2.2 Máquina de estados completa y custodia; pruebas de toda transición (cerrada en dev el 2026-12-09; evidencia en `.planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md`)
 - [x] 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación (cerrada en dev el 2026-12-10; evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`)
-- [ ] 2.3.1 Identificación de bultos en la recepción: códigos repetidos, lectura por referencia y fecha límite con la hora del servidor (INSERTADA; antes de la primera recepción real en prod)
+- [x] 2.3.1 Identificación de bultos en la recepción: códigos repetidos, lectura por referencia y fecha límite con la hora del servidor (INSERTADA; antes de la primera recepción real en prod)
 - [ ] 2.4 Captura rápida, etiqueta LUCG e impresión
 - [ ] 2.5 Clasificación, inventario físico vs lógico, bloqueos
 
@@ -577,7 +577,7 @@ Plans:
 **Goal:** Antes de la primera recepción real en prod, que la lectura identifique sin ambigüedad el bulto: códigos de bulto que se repiten entre relaciones de la misma cuenta se resuelven contra las relaciones abiertas (ME-06); si los bultos tienen código propio, leer la referencia del envío no recibe ninguno y pide el rótulo de la caja (ME-01); la fecha límite y el contrato se calculan con la hora del servidor, y la del dispositivo se conserva como dato (ME-03, regla 7). Origen: revisión de código de 2.3 (`02.3-REVIEW.md`), decisión del desarrollador del 2026-12-10.
 **Requirements**: R31 (endurecimiento)
 **Depends on:** Phase 2.3
-**Plans:** 6/7 plans executed
+**Plans:** 7/7 plans complete
 
 Plans:
 
@@ -587,7 +587,7 @@ Plans:
 - [x] 02.3.1-04-PLAN.md — fecha límite y contrato con la hora del servidor en RECEPCION_ESCANEO (D-06) (W3)
 - [x] 02.3.1-05-PLAN.md — recepción: identificación por relación con la sesión primero y LEER_CODIGO_BULTO (D-03, D-05) (W4)
 - [x] 02.3.1-06-PLAN.md — consola: cliente regenerado, LEER_CODIGO_BULTO, AMBIGUO con relación, motivos y e2e (D-02, D-03, D-05) (W5)
-- [ ] 02.3.1-07-PLAN.md — suite desde cero, ciclo 1 con 0018 [BLOCKING schema dev], verificación, ciclo 2 y promoción (W6)
+- [x] 02.3.1-07-PLAN.md — suite desde cero, ciclo 1 con 0018 [BLOCKING schema dev], verificación, ciclo 2 y promoción (W6)
 
 ### Phase 2.4: Captura rápida, etiqueta LUCG e impresión
 
