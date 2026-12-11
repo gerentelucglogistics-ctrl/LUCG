@@ -6,7 +6,7 @@ current_phase: 03.1
 current_phase_name: hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
 current_plan: 0
 status: ready_to_discuss
-stopped_at: Phase 2.5 closed in dev (plan 17, Task 1); cycle 2 and promotion pending
+stopped_at: Phase 2.5 closed; cycle 2 (PR 85) and promotion (PR 86) done; prod run 48879720393 waits for jaras97
 last_updated: "2026-12-11T23:00:00.000Z"
 last_activity: 2026-12-11
 progress:
@@ -42,8 +42,9 @@ corregidos antes del ciclo 1 (LO-01..04, LO-06 e IN-01..07 diferidos). Suite loc
 `envios` 99 %, `bodega` 100 %, `inventario` 99 %; web 451, ui 84, driver 64. Dev: e2e-dev 150 passed / 3 skipped
 conocidos, `custodia-dev comparar` 1889/1889 iguales, compuerta D-19 exit 0 (corrida `FG4R950`). gsd-verifier
 `human_needed`: 5/5 criterios, sin brechas; 2 puntos humanos en `02.5-HUMAN-UAT.md`. R32 Complete. Evidencia en
-`.planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md`. Ciclo 2 y promoción: plan
-17, Tarea 2 (números de PR y del run de prod en ese `verificacion.md`).
+`.planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md`. Ciclo 2 (PR #85, `a67946e`;
+e2e-dev 150 passed) y promoción (PR #86, dev → main por `promover-prod.sh`, merge `d7ead97`); el run de prod
+48879720393 espera a jaras97.
 Pasos humanos de 2.5: jaras97 aprueba prod (la 0020 la aplica deploy-prod); compuerta real del hito H2: primera
 recepción real con diferencias en prod seguida de clasificar, retener/liberar y un conteo (runbook
 `docs/runbooks/primera-recepcion.md` §10, sin bloquear la fase, D-19); lectura con lector HID y cámara reales en
@@ -204,8 +205,9 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   ME-01; impresión física y lectura con lector HID y cámara); runbook `docs/runbooks/primera-recepcion.md` §9 en la
   primera recepción real; confirmar la regla de HI-01 (lectura de sobrante con envío no anulable).
 
-- Fase 2.5, pasos humanos: jaras97 aprueba el run de prod de la promoción de 2.5 (punta de `main`; aplica la 0020 y
-  las anteriores pendientes) y rechaza los de SHA antiguo (detalle y números en `verificacion.md` de 2.5); compuerta
+- Fase 2.5, pasos humanos: jaras97 rechaza el run de prod 48188188487 (SHA antiguo `3702905`, en `waiting`) y aprueba
+  el 48879720393 de la 2.5 (punta de `main`; aplica 0018, 0019 y 0020; el 48763543710 de la 2.4 ya lo canceló GitHub al
+  encolar este); compuerta
   real del hito H2 (runbook `primera-recepcion.md` §10); `02.5-HUMAN-UAT.md` (lector HID y cámara en «Clasificar» y
   «Conteo»); confirmar HI-01 y ME-01 de `02.5-REVIEW-FIX.md`. Pendiente del agente tras la aprobación: leer el log del
   run aprobado con `gh run view --log` (solo lectura).
@@ -356,8 +358,8 @@ Tarea 2 (orquestador); único paso humano de prod: aprobación de jaras97. Sigui
 
 2026-12-11: fase 2.5 cerrada en dev (17 planes, 12 olas): 0020 en dev (PR #84), compuerta D-19 cumplida, ADR-028,
 revisión con HI-01, ME-01..03, LO-05 y LO-07 corregidos antes del ciclo 1, gsd-verifier `human_needed` (5/5), R32
-Complete. Cobertura D-01..D-19 en su `verificacion.md`. Ciclo 2 y `just promover-prod "Fase 2.5: Clasificación,
-inventario y bloqueos"`: plan 17, Tarea 2; único paso humano de prod: aprobación de jaras97. Siguiente: `/clear` y
+Complete. Cobertura D-01..D-19 en su `verificacion.md`. Ciclo 2 (PR #85) y promoción (PR #86, merge `d7ead97`); único
+paso humano de prod: jaras97 aprueba el run 48879720393 (y rechaza el 48188188487). Siguiente: `/clear` y
 `/gsd:discuss-phase 3.1`.
 
 ## Project Reference
@@ -375,7 +377,7 @@ Plan: 0 (sin planear)
 **Current Phase Name:** hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
 **Current Plan:** 0
 **Total Plans in Phase:** TBD
-**Status:** Phase 02.5 closed in dev (cycle 2 and promotion in plan 17, Task 2); next: discuss 03.1
+**Status:** Phase 02.5 closed (cycle 2 PR 85, promotion PR 86; prod waits for jaras97); next: discuss 03.1
 **Last Activity:** 2026-12-11
 **Last Activity Description:** Phase 02.5 plan 17 Task 1: traceability D-01..D-19, requirements, roadmap and state
 
@@ -384,7 +386,7 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 ## Session Continuity
 
 **Last session:** 2026-12-11T23:00:00.000Z
-**Stopped at:** Phase 2.5 closed in dev (plan 17, Task 1); cycle 2 and promotion (Task 2)
+**Stopped at:** Phase 2.5 closed; prod run 48879720393 waits for jaras97
 **Resume File:** .planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md
 
 ## Performance Metrics
