@@ -1851,6 +1851,30 @@ export interface components {
             /** Bultos */
             bultos: components["schemas"]["CadenaBultoOut"][];
         };
+        /**
+         * CandidatoLecturaOut
+         * @description Candidato de una lectura AMBIGUO (D-03): el envío con la relación que lo anunció; la consola enlaza la
+         *     relación para recibirlo desde su sesión.
+         */
+        CandidatoLecturaOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            estado_operativo: components["schemas"]["EstadoOperativo"];
+            /** Relacion Id */
+            relacion_id?: string | null;
+            /** Fecha Anunciada */
+            fecha_anunciada?: string | null;
+        };
         /** CandidatoOut */
         CandidatoOut: {
             /**
@@ -2987,7 +3011,10 @@ export interface components {
          *     - DANO_REGISTRADO: el bulto ya estaba recibido y solo se registró la diferencia (D-09).
          *     - YA_RECIBIDO: no queda bulto por recibir (sin evento).
          *     - NO_ENCONTRADO: nada de la cuenta coincide (sin escribir y sin detalles de otras cuentas).
-         *     - AMBIGUO: varios envíos de la cuenta coinciden; `candidatos` los lista.
+         *     - AMBIGUO: el código está por recibir en varias relaciones de la cuenta (o señala varios envíos); cada
+         *       candidato trae su relación.
+         *     - LEER_CODIGO_BULTO: se leyó la referencia o la guía LUCG de un envío cuyos bultos traen código propio;
+         *       no se recibe nada y hay que leer el rótulo de la caja (ME-01, ADR-026).
          *
          *     `codigo_bulto` es el del bulto recibido (la consola lo reenvía al marcar un daño, T-2.3-85) y
          *     `posicion` es «2 de 3» dentro del envío. `avance` es el de la relación de la sesión.
@@ -2999,7 +3026,7 @@ export interface components {
              * Resultado
              * @enum {string}
              */
-            resultado: "RECIBIDO" | "RECIBIDO_OTRA_RELACION" | "DANO_REGISTRADO" | "YA_RECIBIDO" | "NO_ENCONTRADO" | "AMBIGUO";
+            resultado: "RECIBIDO" | "RECIBIDO_OTRA_RELACION" | "DANO_REGISTRADO" | "YA_RECIBIDO" | "NO_ENCONTRADO" | "AMBIGUO" | "LEER_CODIGO_BULTO";
             /** Relacion Id */
             relacion_id?: string | null;
             /** Envio Id */
@@ -3017,7 +3044,7 @@ export interface components {
              * Candidatos
              * @default []
              */
-            candidatos: components["schemas"]["CandidatoOut"][];
+            candidatos: components["schemas"]["CandidatoLecturaOut"][];
             /**
              * Admite Sobrante
              * @default false

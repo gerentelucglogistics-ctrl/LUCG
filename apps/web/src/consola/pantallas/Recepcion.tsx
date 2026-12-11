@@ -16,7 +16,7 @@ import {
 } from "../lib/consultas";
 import { iniciarEscaneo } from "../lib/escaner";
 import { comprimirFoto } from "../lib/foto";
-import { fechaHora } from "../lib/formato";
+import { fechaCorta, fechaHora } from "../lib/formato";
 import { ENLACE, textoFallo } from "../lib/textos";
 import { CAUSAS_DANO, ORIGENES_DANO, textoEstadoRelacion } from "../lib/textosRecepcion";
 import { useEnLinea } from "../lib/useEnLinea";
@@ -78,6 +78,7 @@ const TIPO_AVISO: Record<LecturaOut["resultado"], "ok" | "info" | "alerta" | "er
   RECIBIDO_OTRA_RELACION: "info",
   YA_RECIBIDO: "alerta",
   AMBIGUO: "alerta",
+  LEER_CODIGO_BULTO: "alerta",
   NO_ENCONTRADO: "error",
 };
 
@@ -95,7 +96,9 @@ function textoResultado({ codigo, r }: Resultado): string {
     case "NO_ENCONTRADO":
       return `El código ${codigo} no está en ninguna relación abierta de la cuenta.`;
     case "AMBIGUO":
-      return `El código ${codigo} coincide con varios envíos. Lee el código del bulto o la guía LUCG.`;
+      return `El código ${codigo} está por recibir en varias relaciones de la cuenta: abre la relación que corresponde.`;
+    case "LEER_CODIGO_BULTO":
+      return `Este envío tiene un código propio en cada bulto: lee el rótulo de la caja, no la referencia (${codigo}).`;
   }
 }
 
@@ -469,9 +472,21 @@ function PanelResultado({
       ) : null}
       {r.resultado === "AMBIGUO" && r.candidatos.length > 0 ? (
         <ul className="mt-1 list-disc pl-5 text-sm">
-          {r.candidatos.map((c) => (
-            <li key={c.envio_id}>Guía LUCG {c.guia_lucg}</li>
-          ))}
+          {r.candidatos.map((c) => {
+            const guia = `Guía LUCG ${c.guia_lucg}`;
+            return (
+              // Un mismo envío puede venir de varias relaciones: la clave lleva las dos.
+              <li key={`${c.envio_id}-${c.relacion_id ?? ""}`}>
+                {c.relacion_id ? (
+                  <Link to={`/consola/relaciones/${c.relacion_id}${conCuenta}`} className={ENLACE}>
+                    {c.fecha_anunciada ? `${guia}, relación del ${fechaCorta(c.fecha_anunciada)}` : guia}
+                  </Link>
+                ) : (
+                  guia
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </Aviso>
