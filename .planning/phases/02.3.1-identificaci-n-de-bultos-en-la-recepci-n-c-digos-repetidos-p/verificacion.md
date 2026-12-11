@@ -87,3 +87,30 @@ tres (ADR-026).
 **Diferido:** LO-01..LO-08 de `02.3-REVIEW.md` (LO-04, referencias repetidas entre relaciones, no entra: ME-06 trata
 códigos de bulto); hora de IMILE_LLEGADA (sigue con el Scan Time del archivo); Pitfall 8 (orden lexicográfico de
 sintéticos con 10 o más bultos); IN-04 e IN-05 de `02.3.1-REVIEW.md`.
+
+**Verificación del objetivo:** `02.3.1-VERIFICATION.md`, gsd-verifier **passed 43/43** (3 criterios del ROADMAP y 40
+verdades de los planes; ciclo 2 y promoción fuera del alcance de esa verificación, registrados abajo).
+
+## Ciclo 2 y promoción
+
+PR del ciclo 2: #77 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/77)
+
+| Evidencia | Valor |
+|---|---|
+| Ciclo 2 (`just cierre-fase`, documentación) | PR #77 fusionado por lucglogisticsbot; SHA `c215f72d6090e0ce6d304327b70ee26cdd90821f`; deploy-dev https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48696677796 (cambios en success; migraciones, API, apps y e2e en skipped por ADR-017: solo documentación) |
+| PRs de la rama fusionados a dev | #76 (ciclo 1, código y 0018) y #77 (ciclo 2) |
+| PR abierto dev → main antes de promover (solo lectura) | ninguno: `promover-prod.sh` abrió uno nuevo con el título de esta fase |
+| PR de promoción: #78 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/78 — «Fase 2.3.1: Identificación de bultos en la recepción», dev → main, MERGED por `scripts/promover-prod.sh` con checks en verde; merge commit `49d57a85530a247d28dd653206e9d1b88afbb65a` |
+| Run «Despliegue a prod» del merge commit | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48698481288 — `pending` (grupo de concurrencia `deploy-prod` ocupado por el 48188188487) |
+| Run 48188188487 (2026-12-08, SHA `3702905`) | `waiting` (sin resolver; leído con `gh run view`, solo lectura) |
+| Run 48638473747 (fase 2.3, SHA `ee9c534`) | `completed / cancelled`: GitHub lo canceló al encolarse el de la 2.3.1 (`concurrency: deploy-prod`, `cancel-in-progress: false`, un solo pendiente por grupo), como pasó con 48341083630 en la 2.2 |
+
+El agente no aprobó, canceló ni relanzó ningún run de prod; no hubo `gh pr merge` fuera de los scripts ni push a `main`.
+
+**Para jaras97:** rechazar en Actions el run 48188188487 (SHA antiguo 3702905; el run de la 2.3.1 despliega la punta de
+main, que ya lo incluye y aplica todas las migraciones pendientes). El 48638473747 de la 2.3 ya lo canceló GitHub al
+encolarse el de la 2.3.1. Luego aprobar el run de la 2.3.1 (48698481288). El agente nunca aprueba, cancela ni relanza
+runs de prod.
+
+**Después de aprobar prod:** la 0018 (y 0015–0017 si aún no estaban) la aplica deploy-prod; la verificación de solo
+lectura del agente es leer el log del run aprobado con `gh run view --log`, sin MCP ni credenciales de prod.

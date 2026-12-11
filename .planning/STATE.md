@@ -31,9 +31,10 @@ Fase 2.3.1 (Identificación de bultos en la recepción, INSERTADA) cerrada el 20
 0018 (códigos de bulto únicos por envío) en dev por el ciclo 1 (PR #76); identificación por relación con la sesión
 primero, `CODIGO_EN_OTRA_FILA`, `LEER_CODIGO_BULTO` y `fecha_limite` con la hora del servidor; ADR-026; revisión con 5
 advertencias corregidas antes del ciclo 1 (IN-04 e IN-05 diferidos); R31 sigue Complete, endurecido. Evidencia en
-`.planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md`. Ciclo 2 y
-promoción «Fase 2.3.1: Identificación de bultos en la recepción»: orquestador; único paso humano: jaras97 aprueba prod
-(la 0018 la aplica deploy-prod) antes de la primera recepción real.
+`.planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md`. gsd-verifier
+passed 43/43. Ciclo 2 (PR #77) y promoción (PR #78, dev → main por `promover-prod.sh`) hechos. Único paso humano, antes
+de la primera recepción real: jaras97 rechaza el run de prod 48188188487 (SHA antiguo) y aprueba el 48698481288 de la
+2.3.1 (la 0018 la aplica deploy-prod). Pendiente del agente tras la aprobación: leer su log con `gh run view --log`.
 
 Fase 2.3 (Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación) cerrada el 2026-12-10: 21/21
 planes en 12 olas; R31 Complete (endurecido en 2.3.1), R30 «por archivo» cumplido (sigue Pending por 2.4 y 5.2);
@@ -256,8 +257,8 @@ de 0016) y `just promover-prod "Fase 2.3: Relación de llegada, recepción y act
 luego `/clear` y `/gsd:discuss-phase 2.3.1`.
 
 2026-12-11: fase 2.3.1 cerrada (7 planes, 6 olas): 0018 en dev (PR #76), identificación por relación, LEER_CODIGO_BULTO,
-CODIGO_EN_OTRA_FILA y hora del servidor en la fecha límite; ADR-026. Siguiente: ciclo 2 y promoción «Fase 2.3.1:
-Identificación de bultos en la recepción» (aprobación de jaras97); luego `/clear` y `/gsd:discuss-phase 2.4`.
+CODIGO_EN_OTRA_FILA y hora del servidor en la fecha límite; ADR-026; ciclo 2 (PR #77) y promoción (PR #78), run de prod
+48698481288 esperando a jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 2.4`.
 
 ## Project Reference
 
