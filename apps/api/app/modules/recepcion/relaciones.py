@@ -18,7 +18,7 @@ Los motivos del reporte y lo que va a Sentry son códigos e ids, nunca valores d
 
 import hashlib
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -145,9 +145,9 @@ def listar(
 
 _AVANCE = text(
     "select"
-    " (select count(*) from app.relacion_bultos where relacion_id = :id) as esperados,"
+    " (select count(*) from app.relacion_bultos rb where rb.relacion_id = :id and rb.anunciado) as esperados,"
     " (select count(*) from app.relacion_bultos rb join app.bultos b on b.id = rb.bulto_id"
-    "   where rb.relacion_id = :id and b.estado::text <> all(:sin_recibir)) as recibidos,"
+    "   where rb.relacion_id = :id and rb.anunciado and b.estado::text <> all(:sin_recibir)) as recibidos,"
     " (select count(*) from app.relacion_bultos rb join app.bultos b on b.id = rb.bulto_id"
     "   where rb.relacion_id = :id and b.estado::text = :danado) as danados,"
     " (select count(*) from app.recepcion_novedades"
@@ -156,7 +156,11 @@ _AVANCE = text(
 
 
 def avance(s: Session, relacion_id: uuid.UUID) -> Avance:
-    """Esperados (los bultos de la relación), recibidos, faltantes, sobrantes y dañados (contexto de `s`)."""
+    """Esperados (los bultos anunciados de la relación), recibidos, faltantes, sobrantes y dañados.
+
+    Los bultos de un envío capturado desde un sobrante (`anunciado = false`, D-02 de 2.4) no cuentan en
+    esperados ni en recibidos (la caja sigue siendo un sobrante); sí en dañados. Contexto de `s`.
+    """
     f = (
         s.execute(_AVANCE, {"id": relacion_id, "sin_recibir": list(_SIN_RECIBIR), "danado": _DANADO})
         .mappings()
@@ -365,19 +369,61 @@ def id_evento(cuenta_id: uuid.UUID, relacion_id: uuid.UUID, referencia: str) -> 
     return uuid.uuid5(NAMESPACE_RELACIONES, f"{cuenta_id}|RELACION|{relacion_id}|{referencia}")
 
 
-def _armar(ctx: _Contexto, fila: FilaRelacion) -> _Armada:
-    """Evento y datos del envío de una fila válida; `ErrorFila` con código si el catálogo o el contrato no
-    la admiten. Los datos del destinatario van en el envío, nunca en el payload inmutable (T-2.3-36)."""
-    municipio = ctx.municipios.get(clave_catalogo(fila.municipio_texto))
+def armar_datos_envio(
+    *,
+    cuenta_id: uuid.UUID,
+    fila: FilaRelacion,
+    tipo_referencia: str,
+    municipios: Mapping[str, str],
+    recaudo_permitido: bool,
+    remitente: dict[str, str] | None = None,
+) -> tuple[DatosEnvioNuevo, list[tuple[str, bool]]]:
+    """Datos del envío nuevo de una fila válida y sus códigos de bulto con `codigo_propio` (D-04 de 2.4).
+
+    Única definición para la relación por archivo y la captura: municipio del catálogo
+    (MUNICIPIO_DESCONOCIDO), recaudo 0 o vacío = sin recaudo, RECAUDO_NO_PERMITIDO si el contrato no lo
+    admite. Lanza `ErrorFila` con el código. Los datos personales van en el envío, nunca en un payload.
+    """
+    municipio = municipios.get(clave_catalogo(fila.municipio_texto))
     if municipio is None:
         raise ErrorFila("MUNICIPIO_DESCONOCIDO")
     recaudo = fila.recaudo if fila.recaudo else None  # 0 o vacío: sin recaudo
-    if recaudo is not None and not ctx.recaudo_permitido:
+    if recaudo is not None and not recaudo_permitido:
         raise ErrorFila("RECAUDO_NO_PERMITIDO")
     codigos = plantilla.codigos_de_bultos(fila.referencia, fila.bultos, fila.codigos_bulto)
     destinatario: dict[str, str] = {"nombre": fila.destinatario, "telefono": fila.telefono}
     if fila.observaciones:
         destinatario["indicaciones"] = fila.observaciones
+    envio = DatosEnvioNuevo(
+        cuenta_id=cuenta_id,
+        referencias=[(tipo_referencia, fila.referencia)],
+        bultos=[c for c, _ in codigos],
+        municipio_codigo=municipio,
+        direccion=fila.direccion,
+        destinatario=destinatario,
+        remitente=remitente or {},
+        monto_recaudo=recaudo,
+        valor_declarado=fila.valor_declarado,
+    )
+    return envio, codigos
+
+
+def contexto_cuenta(s: Session, cuenta_id: uuid.UUID) -> tuple[dict[str, str], bool]:
+    """Catálogo de municipios y si el contrato vigente de la cuenta admite recaudo (`recaudo_permitido`)."""
+    reglas = reglas_del_contrato(contrato_vigente(s, cuenta_id))
+    return _catalogo(s, "municipios"), reglas.get("recaudo_permitido") is True
+
+
+def _armar(ctx: _Contexto, fila: FilaRelacion) -> _Armada:
+    """Evento y datos del envío de una fila válida; `ErrorFila` con código si el catálogo o el contrato no
+    la admiten. Los datos del destinatario van en el envío, nunca en el payload inmutable (T-2.3-36)."""
+    envio, codigos = armar_datos_envio(
+        cuenta_id=ctx.cuenta_id,
+        fila=fila,
+        tipo_referencia=TIPO_REFERENCIA,
+        municipios=ctx.municipios,
+        recaudo_permitido=ctx.recaudo_permitido,
+    )
     return _Armada(
         evento=EventoNuevo(
             id=id_evento(ctx.cuenta_id, ctx.relacion_id, fila.referencia),
@@ -387,16 +433,7 @@ def _armar(ctx: _Contexto, fila: FilaRelacion) -> _Armada:
             hora_dispositivo=ctx.creado_en,
             payload={"relacion_id": str(ctx.relacion_id), "fila": fila.numero, "sha256": ctx.sha256},
         ),
-        envio=DatosEnvioNuevo(
-            cuenta_id=ctx.cuenta_id,
-            referencias=[(TIPO_REFERENCIA, fila.referencia)],
-            bultos=[c for c, _ in codigos],
-            municipio_codigo=municipio,
-            direccion=fila.direccion,
-            destinatario=destinatario,
-            monto_recaudo=recaudo,
-            valor_declarado=fila.valor_declarado,
-        ),
+        envio=envio,
         codigos=codigos,
     )
 
@@ -429,10 +466,19 @@ def _insertar_fila(
     )
 
 
-def _insertar_bultos(
-    s: Session, ctx: _Contexto, envio_id: uuid.UUID, codigos: list[tuple[str, bool]]
+def insertar_bultos(
+    s: Session,
+    *,
+    relacion_id: uuid.UUID,
+    cuenta_id: uuid.UUID,
+    envio_id: uuid.UUID,
+    codigos: list[tuple[str, bool]],
+    anunciado: bool = True,
 ) -> None:
-    """Un `relacion_bultos` por bulto del envío recién creado, en el orden del archivo (D-04)."""
+    """Un `relacion_bultos` por bulto del envío recién creado, en el orden de `codigos` (posición 1..n, D-04).
+
+    `anunciado = False` para el envío capturado desde un sobrante (D-02 de 2.4): no suma a lo esperado.
+    """
     ids: dict[str, uuid.UUID] = {
         codigo: id_
         for codigo, id_ in s.execute(
@@ -442,17 +488,18 @@ def _insertar_bultos(
     s.execute(
         text(
             "insert into app.relacion_bultos"
-            " (relacion_id, cuenta_id, envio_id, bulto_id, posicion, codigo_propio)"
-            " values (:r, :c, :e, :b, :p, :propio)"
+            " (relacion_id, cuenta_id, envio_id, bulto_id, posicion, codigo_propio, anunciado)"
+            " values (:r, :c, :e, :b, :p, :propio, :anunciado)"
         ),
         [
             {
-                "r": ctx.relacion_id,
-                "c": ctx.cuenta_id,
+                "r": relacion_id,
+                "c": cuenta_id,
                 "e": envio_id,
                 "b": ids[codigo],
                 "p": i,
                 "propio": propio,
+                "anunciado": anunciado,
             }
             for i, (codigo, propio) in enumerate(codigos, start=1)
         ],
@@ -493,7 +540,13 @@ def _procesar_fila(s: Session, ctx: _Contexto, numero: int, valida: FilaRelacion
         elif not r.envio_creado:
             raise EnvioYaAnunciado()  # carrera con otra relación: se deshace lo aplicado
         else:
-            _insertar_bultos(s, ctx, r.envio_id, armada.codigos)
+            insertar_bultos(
+                s,
+                relacion_id=ctx.relacion_id,
+                cuenta_id=ctx.cuenta_id,
+                envio_id=r.envio_id,
+                codigos=armada.codigos,
+            )
             _insertar_fila(s, ctx, numero, "creada", referencia=referencia, envio_id=r.envio_id)
     except EventoIdReutilizado:
         _reiniciar_transaccion(s)
@@ -631,15 +684,15 @@ def _procesar(s: Session, relacion_id: uuid.UUID) -> RelacionOut:
 
     fijar_contexto(s, None)
     cuenta_id = uuid.UUID(str(rel["cuenta_id"]))
-    reglas = reglas_del_contrato(contrato_vigente(s, cuenta_id))
+    municipios, recaudo_permitido = contexto_cuenta(s, cuenta_id)
     ctx = _Contexto(
         relacion_id=relacion_id,
         cuenta_id=cuenta_id,
         creado_por=uuid.UUID(str(rel["creado_por"])),
         creado_en=rel["creado_en"],
         sha256=rel["sha256"],
-        municipios=_catalogo(s, "municipios"),
-        recaudo_permitido=reglas.get("recaudo_permitido") is True,
+        municipios=municipios,
+        recaudo_permitido=recaudo_permitido,
     )
     hechas = set(
         s.execute(

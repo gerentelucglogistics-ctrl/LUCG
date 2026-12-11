@@ -26,8 +26,10 @@ class RelacionOut(BaseModel):
     cuenta_id: uuid.UUID
     cuenta_nombre: str
     nombre_archivo: str | None
-    sha256: str
-    formato: FormatoRelacion
+    #: Null en una relación de captura (no hay archivo, D-03 de 2.4).
+    sha256: str | None
+    formato: FormatoRelacion | None
+    origen: Literal["ARCHIVO", "CAPTURA"]
     fecha_anunciada: date
     estado: EstadoRelacion
     filas_total: int | None
@@ -203,6 +205,9 @@ class SobranteOut(BaseModel):
     registrado_por: uuid.UUID
     registrado_en: HoraUTC
     acta_id: uuid.UUID | None
+    #: Envío capturado desde el sobrante (D-02 de 2.4); null mientras no se capture.
+    envio_id: uuid.UUID | None = None
+    guia_lucg: str | None = None
 
 
 class SobranteCreadoOut(SobranteOut):
@@ -213,6 +218,69 @@ class SobranteCreadoOut(SobranteOut):
 
     avance: Avance
     ya_registrado: bool = False
+
+
+# --- captura rápida (D-01..D-05 de 2.4; ADR-027) ---------------------------------------------------------
+
+#: Tope de cada texto de la captura; las reglas finas (largos, formatos) son las de la plantilla (D-04).
+MAX_TEXTO_CAPTURA = 500
+TextoCaptura = Annotated[str, Field(max_length=MAX_TEXTO_CAPTURA)]
+
+
+class DatosCapturaIn(BaseModel):
+    """Los datos de un envío capturado en bodega, con las columnas de la plantilla (D-04).
+
+    Se validan en el servicio con `plantilla.validar_datos` (mismos motivos que la relación por archivo); por
+    eso `bultos` no lleva rango aquí: 0 o más de 99 dan BULTOS_FUERA_DE_RANGO, como en el archivo. Los montos
+    son texto es-CO. `hora_dispositivo` es la hora del navegador (regla 7).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    referencia: TextoCaptura | None = None
+    bultos: int
+    destinatario: TextoCaptura
+    telefono: TextoCaptura
+    direccion: TextoCaptura
+    municipio: TextoCaptura
+    valor_declarado: TextoCaptura | None = None
+    recaudo: TextoCaptura | None = None
+    observaciones: TextoCaptura | None = None
+    remitente_nombre: TextoCaptura | None = None
+    remitente_telefono: TextoCaptura | None = None
+    hora_dispositivo: AwareDatetime | None = None
+
+
+class CapturaIn(DatosCapturaIn):
+    """«Nuevo envío» (D-03): la cuenta y si la caja está en bodega (se recibe en el mismo acto)."""
+
+    cuenta_id: uuid.UUID
+    caja_aqui: bool
+
+
+class EnvioDeSobranteIn(DatosCapturaIn):
+    """Envío creado desde un sobrante (D-02): `bultos` son las cajas presentes, que se reciben todas."""
+
+
+class EtiquetaBultoOut(BaseModel):
+    """Un bulto del envío capturado con el código de su etiqueta LUCG (`<guía>-NN`)."""
+
+    bulto_id: uuid.UUID
+    posicion: int
+    total: int
+    codigo_etiqueta: str
+
+
+class CapturaOut(BaseModel):
+    """Envío capturado (sin datos del destinatario): `id` es el envío; `recibido` si ningún bulto sigue en
+    GUIA_CREADA."""
+
+    id: uuid.UUID
+    guia_lucg: str
+    relacion_id: uuid.UUID
+    estado_operativo: str
+    recibido: bool
+    bultos: list[EtiquetaBultoOut]
 
 
 class FotoOut(BaseModel):
