@@ -1,7 +1,7 @@
 """Migración 0018 (fase 2.3.1, D-01): los códigos de bulto son únicos por envío, no por cuenta.
 
-Se conectan como `postgres` con la fixture `conexion` de conftest (transacción con rollback al final). El intento
-que debe fallar va en un SAVEPOINT (`begin_nested`) para que la transacción siga usable.
+Se conectan como `postgres` con la fixture `conexion` de conftest (transacción con rollback al final).
+El intento que debe fallar va en un SAVEPOINT (`begin_nested`) para que la transacción siga usable.
 """
 
 import uuid
