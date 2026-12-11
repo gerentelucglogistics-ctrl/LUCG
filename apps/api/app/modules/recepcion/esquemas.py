@@ -96,7 +96,13 @@ class CuentaRelacionOut(BaseModel):
 # --- recepción por escaneo (D-05, D-07, D-08, D-09; R31) -------------------------------------------
 
 ResultadoLectura = Literal[
-    "RECIBIDO", "RECIBIDO_OTRA_RELACION", "DANO_REGISTRADO", "YA_RECIBIDO", "NO_ENCONTRADO", "AMBIGUO"
+    "RECIBIDO",
+    "RECIBIDO_OTRA_RELACION",
+    "DANO_REGISTRADO",
+    "YA_RECIBIDO",
+    "NO_ENCONTRADO",
+    "AMBIGUO",
+    "LEER_CODIGO_BULTO",
 ]
 #: Longitud máxima de lo leído por lector o cámara (tras quitar espacios en los extremos).
 MAX_CODIGO_LEIDO = 200
@@ -154,6 +160,8 @@ class LecturaOut(BaseModel):
     - NO_ENCONTRADO: nada de la cuenta coincide (sin escribir y sin detalles de otras cuentas).
     - AMBIGUO: el código está por recibir en varias relaciones de la cuenta (o señala varios envíos); cada
       candidato trae su relación.
+    - LEER_CODIGO_BULTO: se leyó la referencia o la guía LUCG de un envío cuyos bultos traen código propio;
+      no se recibe nada y hay que leer el rótulo de la caja (ME-01, ADR-026).
 
     `codigo_bulto` es el del bulto recibido (la consola lo reenvía al marcar un daño, T-2.3-85) y
     `posicion` es «2 de 3» dentro del envío. `avance` es el de la relación de la sesión.

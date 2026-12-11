@@ -15,8 +15,9 @@ Orden de una lectura (RESEARCH 2.3.1, Patrón 2; Pitfalls 3 y 4 de 2.3), en la t
 3. Candados en orden fijo: las relaciones implicadas (`FOR UPDATE`, por id) y después el envío (`FOR UPDATE`;
    `registrar_evento` vuelve a tomarlo sin problema). El bulto se relee con el envío bloqueado: dos lecturas
    concurrentes de la misma referencia reciben bultos distintos.
-4. Nivel bulto: ese bulto. Referencia o guía LUCG: el primer bulto por recibir de la relación por
-   (codigo, id).
+4. Nivel bulto: ese bulto. Referencia o guía LUCG: si los bultos del envío traen código propio,
+   LEER_CODIGO_BULTO sin eventos (D-05, ME-01: hay que leer el rótulo de la caja); si no, el primer bulto por
+   recibir de la relación por (codigo, id).
 5. Un bulto de otra relación de la cuenta se recibe en esa (RECIBIDO_OTRA_RELACION); una relación CERRADA que
    recibe vuelve a EN_RECEPCION (acta complementaria, ADR-024).
 6. Con `danado`, DIFERENCIA_RECEPCION en la misma transacción (D-09); sobre un bulto ya recibido identificado
@@ -245,6 +246,7 @@ class Identificacion:
     bulto_id: uuid.UUID | None
     destino: uuid.UUID
     codigo_propio: bool
+    guia_lucg: str
 
 
 @dataclass(frozen=True)
@@ -289,6 +291,7 @@ def _identificacion(f: RowMapping, *, bulto: bool) -> Identificacion:
         bulto_id=uuid.UUID(str(f["bulto_id"])) if bulto else None,
         destino=uuid.UUID(str(f["relacion_id"])),
         codigo_propio=bool(f["codigo_propio"]),
+        guia_lucg=str(f["guia_lucg"]),
     )
 
 
@@ -435,6 +438,11 @@ def _recibir(
     if isinstance(identificacion, Terminal):
         return salida(identificacion.resultado, **identificacion.datos)
     envio_id, bulto_leido, destino = identificacion.envio_id, identificacion.bulto_id, identificacion.destino
+    if bulto_leido is None and identificacion.codigo_propio:
+        # D-05, ME-01: la cuenta rotuló cada caja; leer la referencia o la guía no dice cuál llegó. No se
+        # registra nada (tampoco con `danado`) y la consola pide leer el rótulo de la caja.
+        datos = {"relacion_id": destino, "envio_id": envio_id, "guia_lucg": identificacion.guia_lucg}
+        return salida("LEER_CODIGO_BULTO", **datos)
 
     # Candados: relaciones (por id) y después el envío; el bulto se elige con el envío bloqueado (Pitfall 4).
     estados = _bloquear_relaciones(s, {relacion_id, destino})

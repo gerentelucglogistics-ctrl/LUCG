@@ -17,7 +17,7 @@ from app.core.errors import ErrorDominio
 from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from app.modules.recepcion import lecturas
+from app.modules.recepcion import actas, lecturas
 from app.modules.recepcion.errores import (
     CausaInvalida,
     FotoNoEncontrada,
@@ -27,6 +27,7 @@ from app.modules.recepcion.errores import (
     RelacionNoEncontrada,
 )
 from app.modules.recepcion.esquemas import DanoIn, LecturaOut, RelacionOut
+from app.modules.recepcion.relaciones import avance
 from tests.conftest import StorageFalso
 from tests.fabricas import BODEGA_PRINCIPAL
 from tests.recepcion.conftest import fila_csv, importar_relacion, poner_foto, principal
@@ -459,3 +460,115 @@ def test_bulto_de_otra_relacion_que_aun_se_importa_es_no_encontrado(
 def test_relacion_inexistente(sesion_lucg: Session, usuario_bodega: uuid.UUID) -> None:
     with pytest.raises(RelacionNoEncontrada):
         _leer(sesion_lucg, usuario_bodega, uuid.uuid4(), "C-1")
+
+
+# --- LEER_CODIGO_BULTO (D-05, ME-01; ADR-026) ------------------------------------------------------
+
+
+def _sin_recepciones(s: Session, cuenta: uuid.UUID) -> bool:
+    tipos = ("RECEPCION_ESCANEO", "DIFERENCIA_RECEPCION")
+    return all(_eventos(s, cuenta, t) == [] for t in tipos)
+
+
+def test_leer_codigo_la_referencia_de_un_envio_con_codigo_propio_no_recibe(
+    sesion_lucg: Session, relacion: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    antes = avance(sesion_lucg, relacion.id)
+
+    r = _leer(sesion_lucg, usuario_bodega, relacion, "P1")
+
+    assert r.resultado == "LEER_CODIGO_BULTO"
+    assert (r.relacion_id, r.bulto_id, r.codigo_bulto, r.posicion) == (relacion.id, None, None, None)
+    assert r.envio_id is not None and r.guia_lucg is not None
+    assert r.admite_sobrante is False
+    assert r.avance == antes
+    assert _sin_recepciones(sesion_lucg, cuenta_directo)
+    assert _bulto(sesion_lucg, cuenta_directo, "C-1")["estado"] == "GUIA_CREADA"
+    assert _estado_relacion(sesion_lucg, relacion.id) == "ABIERTA"
+
+    rotulo = _leer(sesion_lucg, usuario_bodega, relacion, "C-1")
+    assert (rotulo.resultado, rotulo.envio_id) == ("RECIBIDO", r.envio_id)
+
+
+def test_leer_codigo_la_guia_lucg_de_un_envio_con_codigo_propio(
+    sesion_lucg: Session, relacion: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    guia = _leer(sesion_lucg, usuario_bodega, relacion, "P1").guia_lucg
+    assert guia is not None
+
+    r = _leer(sesion_lucg, usuario_bodega, relacion, guia)
+
+    assert (r.resultado, r.guia_lucg, r.bulto_id) == ("LEER_CODIGO_BULTO", guia, None)
+    assert _sin_recepciones(sesion_lucg, cuenta_directo)
+
+
+def test_leer_codigo_con_danado_no_registra_nada(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    relacion: RelacionOut,
+    cuenta_directo: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    foto = poner_foto(storage_falso, cuenta_directo)
+
+    r = _leer(sesion_lucg, usuario_bodega, relacion, "P1", danado=_dano(foto))
+
+    assert (r.resultado, r.bulto_id) == ("LEER_CODIGO_BULTO", None)
+    assert _sin_recepciones(sesion_lucg, cuenta_directo)
+    assert _bulto(sesion_lucg, cuenta_directo, "C-1")["estado"] == "GUIA_CREADA"
+
+
+def test_leer_codigo_misma_clave_repite_la_respuesta_sin_eventos(
+    sesion_lucg: Session, relacion: RelacionOut, cuenta_directo: uuid.UUID, usuario_bodega: uuid.UUID
+) -> None:
+    clave = str(uuid.uuid4())
+    primera = _leer(sesion_lucg, usuario_bodega, relacion, "P1", clave=clave)
+    segunda = _leer(sesion_lucg, usuario_bodega, relacion, "P1", clave=clave)
+
+    assert primera.resultado == "LEER_CODIGO_BULTO"
+    assert segunda == primera
+    assert _sin_recepciones(sesion_lucg, cuenta_directo)
+
+
+def test_leer_codigo_dos_cajas_rotuladas_solo_recibe_la_leida_y_la_otra_falta(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    """ME-01: leer la referencia no recibe ninguna caja; al cerrar, la que no se leyó queda como faltante."""
+    rel = importar_relacion(
+        sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("R", 2, '"CAJA-1;CAJA-2"')
+    )
+
+    ref = _leer(sesion_lucg, usuario_bodega, rel, "R")
+    assert ref.resultado == "LEER_CODIGO_BULTO"
+    assert (ref.avance.esperados, ref.avance.recibidos) == (2, 0)
+
+    caja = _leer(sesion_lucg, usuario_bodega, rel, "CAJA-2")
+    assert (caja.resultado, caja.codigo_bulto, caja.posicion) == ("RECIBIDO", "CAJA-2", "2 de 2")
+    assert (caja.avance.recibidos, caja.avance.faltantes) == (1, 1)
+    assert _bulto(sesion_lucg, cuenta_directo, "CAJA-1")["estado"] == "GUIA_CREADA"
+
+    acta = actas.cerrar(sesion_lucg, principal=principal(usuario_bodega), relacion_id=rel.id, ahora=HORA)
+    renglones = sesion_lucg.execute(
+        text("select tipo, codigo_bulto from app.acta_renglones where acta_id = :a"), {"a": acta.id}
+    ).all()
+    assert {(t, c) for t, c in renglones} == {("RECIBIDO", "CAJA-2"), ("FALTANTE", "CAJA-1")}
+
+
+def test_leer_codigo_envio_de_otra_relacion_con_codigo_propio(
+    sesion_lucg: Session,
+    relacion: RelacionOut,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    usuario_bodega: uuid.UUID,
+) -> None:
+    otra = importar_relacion(sesion_lucg, usuario_coordinador, cuenta_directo, fila_csv("OTRA-P", 1, "OP-1"))
+
+    r = _leer(sesion_lucg, usuario_bodega, relacion, "OTRA-P")
+
+    assert (r.resultado, r.relacion_id, r.bulto_id) == ("LEER_CODIGO_BULTO", otra.id, None)
+    assert _sin_recepciones(sesion_lucg, cuenta_directo)
+    assert _estado_relacion(sesion_lucg, otra.id) == "ABIERTA"
