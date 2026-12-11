@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from tests.conftest import StorageFalso
 from tests.envios.conftest import Actores
 from tests.fabricas import crear_usuario
 from tests.fabricas_bodega import crear_envio_bultos
@@ -157,3 +158,46 @@ def test_listar_y_detalle(api: TestClient, cabeceras: Cabeceras) -> None:
 def test_detalle_inexistente_404(api: TestClient, cabeceras: Cabeceras) -> None:
     r = api.get(f"{URL}/conteos/{uuid.uuid4()}", headers=cabeceras("bodega", clave=None))
     _problema(r, 404, "CONTEO_NO_ENCONTRADO")
+
+
+# --- cierre y PDF (D-13; T-2.5-44, T-2.5-45) ------------------------------------------------------------
+
+
+def _cerrar(api: TestClient, h: dict[str, str], conteo_id: str) -> Any:
+    return api.post(f"{URL}/conteos/{conteo_id}/cierre", headers=h)
+
+
+def test_cerrar_bodega_403_coordinador_200(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID
+) -> None:
+    e = crear_envio_bultos(sesion_lucg, cuenta_directo, n=2, actores=actores)
+    conteo_id = _abierto(api, cabeceras)
+    _leer(api, cabeceras("bodega"), conteo_id, e.codigos[0])
+    antes = foto_operativa(sesion_lucg)
+    assert _cerrar(api, cabeceras("bodega"), conteo_id).status_code == 403
+    h = cabeceras("coordinador")
+    r = _cerrar(api, h, conteo_id)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["estado"] == "CERRADO" and d["contenido"]["totales"]["PRESENTE"] >= 1
+    grupos = {x["bulto_id"]: x["grupo"] for x in d["contenido"]["renglones"] if x.get("bulto_id")}
+    assert grupos[str(e.bultos[0])] == "PRESENTE" and grupos[str(e.bultos[1])] == "NO_ENCONTRADO"
+    assert _cerrar(api, h, conteo_id).json() == d  # misma clave: misma respuesta
+    _problema(_cerrar(api, cabeceras("coordinador"), conteo_id), 409, "CONTEO_CERRADO")
+    _problema(_cerrar(api, cabeceras("coordinador", clave=None), conteo_id), 400, "IDEMPOTENCY_KEY_REQUERIDA")
+    assert foto_operativa(sesion_lucg) == antes
+    detalle = api.get(f"{URL}/conteos/{conteo_id}", headers=cabeceras("bodega", clave=None))
+    assert detalle.json()["contenido"] == d["contenido"]
+
+
+def test_pdf_cerrado_200_abierto_409(
+    api: TestClient, cabeceras: Cabeceras, storage_falso: StorageFalso
+) -> None:
+    conteo_id = _abierto(api, cabeceras)
+    h = cabeceras("bodega", clave=None)
+    _problema(api.get(f"{URL}/conteos/{conteo_id}/pdf", headers=h), 409, "CONTEO_NO_CERRADO")
+    assert _cerrar(api, cabeceras("coordinador"), conteo_id).status_code == 200
+    r = api.get(f"{URL}/conteos/{conteo_id}/pdf", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["expira_en_segundos"] == 300 and f"conteos/{conteo_id}.pdf" in r.json()["url"]
+    assert any(ruta == f"conteos/{conteo_id}.pdf" for _, ruta in storage_falso)

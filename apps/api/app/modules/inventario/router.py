@@ -8,6 +8,9 @@ Todo el router exige `inventario.contar` (superadministrador, coordinador y bode
 - `POST /inventario/conteos/{conteo_id}/lecturas` (`Idempotency-Key`): una lectura, sin eventos (D-08).
 - `POST /inventario/conteos/{conteo_id}/anulacion` (`inventario.cerrar`: superadministrador y coordinador,
   `Idempotency-Key`): anula un conteo ABIERTO con motivo (T-2.5-36).
+- `POST /inventario/conteos/{conteo_id}/cierre` (`inventario.cerrar`, `Idempotency-Key`): cierra el conteo
+  con el reporte congelado y su huella (D-08, D-09, D-13; T-2.5-45).
+- `GET /inventario/conteos/{conteo_id}/pdf`: URL firmada de 300 s del PDF del conteo cerrado (T-2.5-44).
 """
 
 import uuid
@@ -30,6 +33,7 @@ from app.modules.inventario.esquemas import (
     LecturaConteoIn,
     LecturaConteoOut,
     PaginaConteos,
+    UrlPdfConteoOut,
 )
 
 # Una sola instancia por permiso: FastAPI la resuelve una vez por petición.
@@ -95,3 +99,22 @@ def anular_conteo(
 ) -> ConteoResumenOut:
     """Anula un conteo ABIERTO con motivo (solo coordinador y superadministrador)."""
     return conteos.anular_conteo(s, p, conteo_id=conteo_id, motivo=datos.motivo, clave=clave)
+
+
+@router.post(
+    "/conteos/{conteo_id}/cierre", response_model=ConteoDetalleOut, operation_id="inventario_cerrar_conteo"
+)
+def cerrar_conteo(
+    conteo_id: uuid.UUID, p: CerradorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> ConteoDetalleOut:
+    """Cierra un conteo ABIERTO con el reporte congelado y su huella (solo coordinador y superadministrador;
+    409 CONTEO_CERRADO si ya está cerrado o anulado). Nunca registra eventos."""
+    return conteos.cerrar_conteo(s, p, conteo_id=conteo_id, clave=clave)
+
+
+@router.get("/conteos/{conteo_id}/pdf", response_model=UrlPdfConteoOut, operation_id="inventario_pdf_conteo")
+def pdf_conteo(conteo_id: uuid.UUID, p: ContadorDep, s: SesionDep) -> UrlPdfConteoOut:
+    """URL firmada (300 s) del PDF del conteo CERRADO; se genera la primera vez (409 CONTEO_NO_CERRADO si
+    está abierto o anulado)."""
+    fijar_contexto(s, p)
+    return conteos.url_pdf_conteo(s, conteo_id)
