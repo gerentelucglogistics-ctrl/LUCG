@@ -6,7 +6,6 @@ encontrado en un conteo cerrado; desbloquear registra un DESBLOQUEADO por bulto 
 """
 
 import hashlib
-import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -30,7 +29,7 @@ from app.modules.recepcion.errores import FotoNoEncontrada
 from tests.conftest import StorageFalso
 from tests.envios.conftest import UBICACION, Actores, bultos_detalle, comparar_con_derivacion, de_usuario
 from tests.fabricas import CONTEXTO_COORDINADOR
-from tests.fabricas_bodega import EnvioBultos, crear_envio_bultos
+from tests.fabricas_bodega import EnvioBultos, crear_conteo, crear_envio_bultos, renglon_conteo
 
 E = EstadoOperativo
 T = TipoEvento
@@ -84,33 +83,11 @@ def _bloqueados(s: Session, envio_id: uuid.UUID) -> list[dict[str, Any]]:
 def _conteo_cerrado(
     s: Session, actores: Actores, renglones: list[dict[str, Any]], *, estado: str = "CERRADO"
 ) -> uuid.UUID:
-    """Conteo sembrado como `postgres` (solo cabecera) con el contenido congelado de ADR-028 §5."""
-    contenido = {"version": 1, "totales": {}, "renglones": renglones}
-    cerrado = estado == "CERRADO"
-    s.execute(text("reset role"))
-    try:
-        conteo: uuid.UUID = s.execute(
-            text(
-                "insert into app.conteos_inventario (bodega_id, estado, abierto_por, contenido, huella,"
-                " cerrado_por, cerrado_en) values (:b, :e, :u, cast(:c as jsonb), :h, :cp, :ce) returning id"
-            ),
-            {
-                "b": UBICACION,
-                "e": estado,
-                "u": actores["coordinador"],
-                "c": json.dumps(contenido) if cerrado else None,
-                "h": hashlib.sha256(json.dumps(contenido).encode()).hexdigest() if cerrado else None,
-                "cp": actores["coordinador"] if cerrado else None,
-                "ce": AHORA if cerrado else None,
-            },
-        ).scalar_one()
-    finally:
-        s.execute(text("set local role lucg_api"))
-    return conteo
+    return crear_conteo(s, actores["coordinador"], renglones, estado=estado)
 
 
 def _no_encontrado(e: EnvioBultos, i: int, grupo: str = "NO_ENCONTRADO") -> dict[str, Any]:
-    return {"grupo": grupo, "bulto_id": str(e.bultos[i]), "envio_id": str(e.envio_id)}
+    return renglon_conteo(e, i, grupo)
 
 
 # --- retener un envío (D-14, D-15) ----------------------------------------------------------------

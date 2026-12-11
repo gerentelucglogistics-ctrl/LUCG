@@ -8,9 +8,11 @@ una CORRECCION con motivo; nunca con un INSERT de eventos. El envío IMILE legad
 """
 
 import hashlib
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -30,10 +32,12 @@ from tests.envios.conftest import (
 __all__ = [
     "APARTADO",
     "EnvioBultos",
+    "crear_conteo",
     "crear_envio_bultos",
     "crear_rotulo_repetido",
     "crear_zona",
     "envio_imile_legado",
+    "renglon_conteo",
     "zona_de_municipio",
 ]
 
@@ -158,6 +162,42 @@ def _llevar(s: Session, actores: Actores, envio_id: uuid.UUID, estado: E, zona: 
         }
         ev = de_usuario(actores, T.CORRECCION, envio_id=envio_id, payload=payload)
     registrar_evento(s, ev)
+
+
+def renglon_conteo(e: EnvioBultos, i: int, grupo: str = "NO_ENCONTRADO") -> dict[str, Any]:
+    """Renglón del contenido congelado de un conteo (ADR-028 §5) con el bulto `i` del envío en `grupo`."""
+    return {"grupo": grupo, "bulto_id": str(e.bultos[i]), "envio_id": str(e.envio_id)}
+
+
+def crear_conteo(
+    s: Session, coordinador: uuid.UUID, renglones: list[dict[str, Any]], *, estado: str = "CERRADO"
+) -> uuid.UUID:
+    """Cabecera de un conteo de la bodega principal sembrada como `postgres`, sin lecturas: CERRADO con el
+    contenido congelado `{version, totales, renglones}` y su huella, o ABIERTO sin contenido. Para probar
+    NO_UBICADO (D-10) sin depender del cierre real del conteo."""
+    contenido = {"version": 1, "totales": {}, "renglones": renglones}
+    cerrado = estado == "CERRADO"
+    s.execute(text("reset role"))
+    try:
+        conteo: uuid.UUID = s.execute(
+            text(
+                "insert into app.conteos_inventario (bodega_id, estado, abierto_por, contenido, huella,"
+                " cerrado_por, cerrado_en) values (:b, :e, :u, cast(:c as jsonb), :h, :cp,"
+                " case when :cerrado then now() end) returning id"
+            ),
+            {
+                "b": UBICACION,
+                "e": estado,
+                "u": coordinador,
+                "c": json.dumps(contenido) if cerrado else None,
+                "h": hashlib.sha256(json.dumps(contenido).encode()).hexdigest() if cerrado else None,
+                "cp": coordinador if cerrado else None,
+                "cerrado": cerrado,
+            },
+        ).scalar_one()
+    finally:
+        s.execute(text("set local role lucg_api"))
+    return conteo
 
 
 def crear_rotulo_repetido(
