@@ -1138,13 +1138,14 @@ export function useZonasBodega() {
 
 /**
  * Motivos de bloqueo que se pueden elegir al retener. La API marca cuáles (`seleccionable`): «No ubicado en conteo»
- * solo se usa desde un conteo cerrado (D-10) y no se ofrece en el selector.
+ * solo se usa desde un conteo cerrado (D-10) y no se ofrece en el selector. Con `todos` (filtros de retenidos) vienen
+ * también los no seleccionables.
  */
-export function useMotivosBloqueo() {
+export function useMotivosBloqueo({ todos = false }: { todos?: boolean } = {}) {
   return useQuery({
     queryKey: claves.motivosBloqueo,
     queryFn: async () => datos(await api.GET("/api/v1/bodega/motivos-bloqueo")),
-    select: (motivos) => motivos.filter((m) => m.seleccionable),
+    select: (motivos) => (todos ? motivos : motivos.filter((m) => m.seleccionable)),
   });
 }
 
