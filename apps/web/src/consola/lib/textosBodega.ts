@@ -1,4 +1,10 @@
-import type { EstadoConteo, EstadoOperativo, ResultadoClasificacion, ResultadoLecturaConteo } from "./consultas";
+import type {
+  EstadoConteo,
+  EstadoOperativo,
+  LecturaRegistrada,
+  ResultadoClasificacion,
+  ResultadoLecturaConteo,
+} from "./consultas";
 import { ErrorApi, textoError } from "./errores";
 
 // Textos de clasificación, bloqueos e inventario (2.5): solo presentación de los códigos estables de la API (reglas 5
@@ -81,13 +87,45 @@ export function textoEstadoOperativo(estado: string): string {
   return NOMBRE_ESTADO[estado as EstadoOperativo] ?? estado;
 }
 
+/** Resultado de una lectura del conteo, corto para la lista de últimas lecturas (D-07). */
 export const TEXTO_RESULTADO_CONTEO: Record<ResultadoLecturaConteo, string> = {
-  LEIDO: "Bulto contado",
-  YA_LEIDO: "El bulto ya estaba contado en este conteo.",
-  NO_IDENTIFICADO: "Código no identificado: queda en el reporte.",
-  AMBIGUO: "El código corresponde a varios bultos: lee el código del bulto.",
-  LEER_CODIGO_BULTO: "El envío tiene varios bultos: lee el código del bulto.",
+  LEIDO: "Leído",
+  YA_LEIDO: "Ya leído",
+  NO_IDENTIFICADO: "No identificado",
+  AMBIGUO: "Ambiguo",
+  LEER_CODIGO_BULTO: "Lea el rótulo de la caja",
 };
+
+/** Qué hacer o qué pasó con una lectura que no contó un bulto nuevo. */
+export const AYUDA_RESULTADO_CONTEO: Partial<Record<ResultadoLecturaConteo, string>> = {
+  YA_LEIDO: "El bulto ya estaba contado en este conteo.",
+  NO_IDENTIFICADO: "Queda en el reporte como código no identificado.",
+  AMBIGUO: "El código corresponde a varios bultos: lea el rótulo de la caja.",
+  LEER_CODIGO_BULTO: "El envío tiene varios bultos: lea el código de cada bulto.",
+};
+
+/** Resultado de una lectura ya guardada (las últimas del detalle del conteo). */
+export const TEXTO_LECTURA_REGISTRADA: Record<LecturaRegistrada["resultado"], string> = {
+  IDENTIFICADO: "Leído",
+  NO_IDENTIFICADO: "No identificado",
+  AMBIGUO: "Ambiguo",
+};
+
+/** Tipo de custodia del bulto, con los mismos nombres que `NOMBRE_CUSTODIA` de la API. */
+const NOMBRE_CUSTODIA: Record<string, string> = {
+  ALIADO: "Aliado",
+  VEHICULO_TRONCAL: "Vehículo del viaje troncal",
+  BODEGA: "Bodega",
+  REPARTIDOR: "Repartidor",
+  DESTINATARIO: "Destinatario",
+  REMITENTE: "Remitente",
+  TRANSPORTADOR_TERCERO: "Transportador tercero",
+  NINGUNA: "Sin custodia",
+};
+
+export function textoCustodia(tipo: string): string {
+  return NOMBRE_CUSTODIA[tipo] ?? tipo;
+}
 
 export const TEXTO_ESTADO_CONTEO: Record<EstadoConteo, string> = {
   ABIERTO: "Abierto",

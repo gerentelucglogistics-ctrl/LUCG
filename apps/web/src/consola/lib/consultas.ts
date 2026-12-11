@@ -1127,6 +1127,7 @@ export type ResultadoClasificacion = Esquemas["LecturaClasificacionOut"]["result
 export type EstadoOperativo = Esquemas["EstadoOperativo"];
 export type ResultadoLecturaConteo = Esquemas["LecturaConteoOut"]["resultado"];
 export type EstadoConteo = Esquemas["ConteoResumenOut"]["estado"];
+export type LecturaRegistrada = Esquemas["LecturaRegistradaOut"];
 
 /** Zonas activas del catálogo para los selectores de bodega. */
 export function useZonasBodega() {
