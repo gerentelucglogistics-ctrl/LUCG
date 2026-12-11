@@ -12,8 +12,18 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
-from app.modules.envios.resolver import MAX_CANDIDATOS, Candidato, Resolucion, resolver_referencia
+from app.modules.envios.estados import EstadoOperativo
+from app.modules.envios.resolver import (
+    MAX_CANDIDATOS,
+    BultoIdentificado,
+    Candidato,
+    Resolucion,
+    Terminal,
+    identificar_bulto,
+    resolver_referencia,
+)
 from tests.fabricas import crear_cuenta, crear_cuenta_imile, fijar_contexto
+from tests.fabricas_bodega import crear_envio_bultos
 
 
 def valor_unico(prefijo: str) -> str:
@@ -334,3 +344,229 @@ def test_etiqueta_rls_cuenta_ajena_no_resuelve(sesion_lucg: Session) -> None:
     _, guia, _ = envio_con_etiquetas(sesion_lucg, cuenta)
     fijar_contexto(sesion_lucg, "cuenta", otra, [])
     assert resolver_referencia(sesion_lucg, f"{guia}-01") == Resolucion("NO_ENCONTRADO", None, ())
+
+
+# --- identificar_bulto: lo leído en bodega señala un bulto único (D-02, D-03, D-04 de 2.5) ------------
+
+E = EstadoOperativo
+CLASIFICABLES = frozenset({E.RECIBIDO_BODEGA.value, E.CON_DIFERENCIA_RECEPCION.value})
+
+
+def bultos_de(s: Session, envio_id: uuid.UUID) -> list[uuid.UUID]:
+    filas = s.execute(
+        text("select id from app.bultos where envio_id = :e order by codigo, id"), {"e": envio_id}
+    ).scalars()
+    return [uuid.UUID(str(b)) for b in filas]
+
+
+def referencia_de(s: Session, envio_id: uuid.UUID) -> str:
+    valor: str = s.execute(
+        text("select valor from app.referencias_externas where envio_id = :e"), {"e": envio_id}
+    ).scalar_one()
+    return valor
+
+
+def test_identificar_por_etiqueta_da_el_bulto_de_la_posicion(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    envio, guia, bultos = envio_con_etiquetas(sesion_lucg, cuenta)
+    r = identificar_bulto(sesion_lucg, f"{guia}-02", admite=CLASIFICABLES)
+    assert r == BultoIdentificado(
+        bulto_id=bultos[1],
+        envio_id=envio,
+        cuenta_id=cuenta,
+        guia_lucg=guia,
+        codigo=f"{guia}-02",
+        posicion=2,
+        total_bultos=3,
+        estado="GUIA_CREADA",
+        custodia_tipo="REMITENTE",
+        custodia_id=None,
+        nivel="etiqueta",
+    )
+
+
+def test_identificar_etiqueta_nunca_ambiguo(sesion_lucg: Session) -> None:
+    """La etiqueta gana aunque otro envío tenga un bulto con ese mismo texto como código."""
+    cuenta = crear_cuenta(sesion_lucg)
+    _, guia, bultos = envio_con_etiquetas(sesion_lucg, cuenta)
+    sembrar_envio(sesion_lucg, crear_cuenta(sesion_lucg), bultos=(f"{guia}-01",))
+    r = identificar_bulto(sesion_lucg, f"{guia}-01", admite=CLASIFICABLES)
+    assert isinstance(r, BultoIdentificado)
+    assert (r.bulto_id, r.nivel) == (bultos[0], "etiqueta")
+
+
+def test_identificar_etiqueta_de_cuenta_imile_no_resuelve(sesion_lucg: Session) -> None:
+    """D-02: con relacion_bultos sembrado a mano, la etiqueta LUCG de un envío IMILE no identifica nada."""
+    cuenta = crear_cuenta_imile(sesion_lucg)
+    guia = guia_etiqueta()
+    envio, _ = sembrar_envio(sesion_lucg, cuenta, guia_lucg=guia, bultos=(valor_unico("IMB"),))
+    sembrar_relacion_bultos(sesion_lucg, cuenta, envio)
+    assert identificar_bulto(sesion_lucg, f"{guia}-01", admite=CLASIFICABLES) == Terminal("NO_ENCONTRADO")
+
+
+def test_identificar_por_codigo_de_bulto_unico(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    codigo = valor_unico("BUL")
+    envio, guia = sembrar_envio(sesion_lucg, cuenta, bultos=(codigo, valor_unico("OTRO")))
+    r = identificar_bulto(sesion_lucg, f"  {codigo}  ", admite=CLASIFICABLES)
+    assert isinstance(r, BultoIdentificado)
+    assert (r.envio_id, r.guia_lucg, r.codigo, r.nivel, r.total_bultos) == (envio, guia, codigo, "bulto", 2)
+    assert r.posicion is None  # sin relacion_bultos
+
+
+def test_identificar_imile_por_su_guia_sin_relacion_bultos(sesion_lucg: Session) -> None:
+    """D-02: el bulto IMILE se identifica por su código (la guía IMILE) sin fila en relacion_bultos."""
+    cuenta = crear_cuenta_imile(sesion_lucg)
+    guia_imile = valor_unico("6IM")
+    envio, _ = sembrar_envio(sesion_lucg, cuenta, bultos=(guia_imile,), referencias=(guia_imile,))
+    r = identificar_bulto(sesion_lucg, guia_imile, admite=CLASIFICABLES)
+    assert isinstance(r, BultoIdentificado)
+    assert (r.envio_id, r.bulto_id, r.codigo, r.nivel) == (
+        envio,
+        bultos_de(sesion_lucg, envio)[0],
+        guia_imile,
+        "bulto",
+    )
+
+
+def test_identificar_ambiguo_codigo_repetido_admite_etiqueta(sesion_lucg: Session) -> None:
+    """D-04: rótulo genérico repetido entre envíos vigentes: candidatos por bulto, nunca se elige."""
+    cuenta = crear_cuenta(sesion_lucg)
+    codigo = valor_unico("GEN")
+    envio_a, guia_a = sembrar_envio(sesion_lucg, cuenta, bultos=(codigo,))
+    envio_b, guia_b = sembrar_envio(sesion_lucg, cuenta, bultos=(codigo,))
+    r = identificar_bulto(sesion_lucg, codigo, admite=CLASIFICABLES)
+    assert isinstance(r, Terminal)
+    assert r.resultado == "AMBIGUO"
+    assert {(c.bulto_id, c.envio_id, c.guia_lucg) for c in r.candidatos} == {
+        (bultos_de(sesion_lucg, envio_a)[0], envio_a, guia_a),
+        (bultos_de(sesion_lucg, envio_b)[0], envio_b, guia_b),
+    }
+    assert all(c.cuenta_id == cuenta and c.admite_etiqueta for c in r.candidatos)
+    assert all(c.cuenta_nombre.startswith("Cuenta de prueba") for c in r.candidatos)
+    assert all(c.posicion is None for c in r.candidatos)
+
+
+def test_identificar_imile_ambiguo_no_admite_etiqueta(sesion_lucg: Session) -> None:
+    """D-02, T-2.5-07: un código IMILE repetido es AMBIGUO y nunca ofrece reetiquetar."""
+    cuenta = crear_cuenta_imile(sesion_lucg)
+    codigo = valor_unico("6IM")
+    sembrar_envio(sesion_lucg, cuenta, bultos=(codigo,))
+    sembrar_envio(sesion_lucg, cuenta, bultos=(codigo,))
+    r = identificar_bulto(sesion_lucg, codigo, admite=CLASIFICABLES)
+    assert isinstance(r, Terminal)
+    assert (r.resultado, len(r.candidatos)) == ("AMBIGUO", 2)
+    assert not any(c.admite_etiqueta for c in r.candidatos)
+
+
+def test_identificar_codigo_repetido_con_un_solo_envio_vigente(sesion_lucg: Session) -> None:
+    """Un homónimo en un envío terminal no hace AMBIGUO: cuenta solo el vigente."""
+    cuenta = crear_cuenta(sesion_lucg)
+    terminal = crear_envio_bultos(sesion_lucg, cuenta, n=1, estado=E.ANULADO)
+    vigente, _ = sembrar_envio(sesion_lucg, cuenta, bultos=(terminal.codigos[0],))
+    r = identificar_bulto(sesion_lucg, terminal.codigos[0], admite=CLASIFICABLES)
+    assert isinstance(r, BultoIdentificado)
+    assert r.envio_id == vigente
+
+
+def test_identificar_ambiguo_acotado(sesion_lucg: Session) -> None:
+    """T-2.5-08: los candidatos de un AMBIGUO se acotan a MAX_CANDIDATOS."""
+    cuenta = crear_cuenta(sesion_lucg)
+    codigo = valor_unico("TOPE")
+    for _ in range(MAX_CANDIDATOS + 1):
+        sembrar_envio(sesion_lucg, cuenta, bultos=(codigo,))
+    r = identificar_bulto(sesion_lucg, codigo, admite=CLASIFICABLES)
+    assert isinstance(r, Terminal)
+    assert (r.resultado, len(r.candidatos)) == ("AMBIGUO", MAX_CANDIDATOS)
+
+
+def test_identificar_guia_de_envio_de_un_bulto(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    envio, guia = sembrar_envio(sesion_lucg, cuenta, bultos=(valor_unico("UNO"),))
+    r = identificar_bulto(sesion_lucg, guia, admite=CLASIFICABLES)
+    assert isinstance(r, BultoIdentificado)
+    assert (r.bulto_id, r.nivel, r.total_bultos) == (bultos_de(sesion_lucg, envio)[0], "guia_lucg", 1)
+
+
+def test_identificar_referencia_de_envio_de_un_bulto(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    ref = valor_unico("REF")
+    envio, _ = sembrar_envio(sesion_lucg, cuenta, bultos=(valor_unico("UNO"),), referencias=(ref,))
+    r = identificar_bulto(sesion_lucg, ref, admite=CLASIFICABLES)
+    assert isinstance(r, BultoIdentificado)
+    assert (r.envio_id, r.bulto_id, r.nivel) == (envio, bultos_de(sesion_lucg, envio)[0], "referencia")
+
+
+def test_identificar_guia_varios_bultos_con_codigo_propio_pide_rotulo(sesion_lucg: Session) -> None:
+    """D-03: la cuenta rotuló cada caja; leer la guía no dice cuál es."""
+    cuenta = crear_cuenta(sesion_lucg)
+    _, guia, _ = envio_con_etiquetas(sesion_lucg, cuenta)
+    assert identificar_bulto(sesion_lucg, guia, admite=CLASIFICABLES) == Terminal("LEER_CODIGO_BULTO")
+
+
+def test_identificar_imile_varios_bultos_sin_relacion_pide_rotulo(sesion_lucg: Session) -> None:
+    """D-02: sin fila en relacion_bultos (IMILE) cuenta como código propio."""
+    cuenta = crear_cuenta_imile(sesion_lucg)
+    ref = valor_unico("6IM")
+    sembrar_envio(sesion_lucg, cuenta, bultos=(valor_unico("A"), valor_unico("B")), referencias=(ref,))
+    assert identificar_bulto(sesion_lucg, ref, admite=CLASIFICABLES) == Terminal("LEER_CODIGO_BULTO")
+
+
+def test_identificar_referencia_varios_bultos_sin_codigo_propio_primero_admitido(
+    sesion_lucg: Session,
+) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    eb = crear_envio_bultos(sesion_lucg, cuenta, n=3, codigo_propio=False)
+    r = identificar_bulto(sesion_lucg, referencia_de(sesion_lucg, eb.envio_id), admite=CLASIFICABLES)
+    assert isinstance(r, BultoIdentificado)
+    assert (r.bulto_id, r.codigo, r.posicion, r.estado) == (eb.bultos[0], eb.codigos[0], 1, "RECIBIDO_BODEGA")
+    assert (r.custodia_tipo, r.nivel, r.total_bultos) == ("BODEGA", "referencia", 3)
+
+
+def test_identificar_varios_bultos_sin_codigo_propio_agotado(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    eb = crear_envio_bultos(sesion_lucg, cuenta, n=2, codigo_propio=False)
+    admite = frozenset({E.DISPONIBLE_ASIGNACION.value})
+    r = identificar_bulto(sesion_lucg, referencia_de(sesion_lucg, eb.envio_id), admite=admite)
+    assert r == Terminal("AGOTADO")
+
+
+def test_identificar_excluir_salta_los_ya_leidos(sesion_lucg: Session) -> None:
+    """Conteo: el criterio «sin código propio» salta los bultos ya leídos en la sesión."""
+    cuenta = crear_cuenta(sesion_lucg)
+    eb = crear_envio_bultos(sesion_lucg, cuenta, n=3, codigo_propio=False)
+    ref = referencia_de(sesion_lucg, eb.envio_id)
+    r = identificar_bulto(sesion_lucg, ref, admite=CLASIFICABLES, excluir=frozenset(eb.bultos[:2]))
+    assert isinstance(r, BultoIdentificado)
+    assert r.bulto_id == eb.bultos[2]
+    todos = identificar_bulto(sesion_lucg, ref, admite=CLASIFICABLES, excluir=frozenset(eb.bultos))
+    assert todos == Terminal("AGOTADO")
+
+
+def test_identificar_referencia_en_dos_envios_vigentes_ambiguo(sesion_lucg: Session) -> None:
+    ref = valor_unico("REF")
+    a, _ = sembrar_envio(
+        sesion_lucg, crear_cuenta(sesion_lucg), bultos=(valor_unico("A"),), referencias=(ref,)
+    )
+    b, _ = sembrar_envio(
+        sesion_lucg, crear_cuenta(sesion_lucg), bultos=(valor_unico("B"),), referencias=(ref,)
+    )
+    r = identificar_bulto(sesion_lucg, ref, admite=CLASIFICABLES)
+    assert isinstance(r, Terminal)
+    assert r.resultado == "AMBIGUO"
+    assert {c.envio_id for c in r.candidatos} == {a, b}
+
+
+def test_identificar_envio_sin_bultos_no_encontrado(sesion_lucg: Session) -> None:
+    _, guia = sembrar_envio(sesion_lucg, crear_cuenta(sesion_lucg))
+    assert identificar_bulto(sesion_lucg, guia, admite=CLASIFICABLES) == Terminal("NO_ENCONTRADO")
+
+
+@pytest.mark.parametrize("valor", ["", "   ", "X" * 101])
+def test_identificar_vacio_o_largo_no_encontrado(sesion_lucg: Session, valor: str) -> None:
+    assert identificar_bulto(sesion_lucg, valor, admite=CLASIFICABLES) == Terminal("NO_ENCONTRADO")
+
+
+def test_identificar_sin_coincidencias_no_encontrado(sesion_lucg: Session) -> None:
+    r = identificar_bulto(sesion_lucg, valor_unico("NADA"), admite=CLASIFICABLES)
+    assert r == Terminal("NO_ENCONTRADO")
