@@ -647,7 +647,7 @@ Plans:
 - [x] 02.5-05-PLAN.md — TDD: zona en la derivación y conjuntos de inventario derivados de la matriz (W2)
 - [x] 02.5-06-PLAN.md — servicio: payloads de bodega, invariante de zona, zona en el detalle y en comparar (W3)
 - [x] 02.5-07-PLAN.md — módulo bodega: clasificación por zona y catálogos (W4)
-- [ ] 02.5-08-PLAN.md — bodega: retener, desbloquear, corregir zona, foto y retenidos (W5)
+- [x] 02.5-08-PLAN.md — bodega: retener, desbloquear, corregir zona, foto y retenidos (W5)
 - [ ] 02.5-09-PLAN.md — módulo inventario: abrir, leer sin eventos, anular y listar conteos (W5)
 - [ ] 02.5-10-PLAN.md — inventario: reporte al cierre, congelado con huella, PDF; umbrales de cobertura (W6)
 - [ ] 02.5-11-PLAN.md — consola: cliente, hooks, textos, componentes compartidos y diálogos de bodega (W7)
