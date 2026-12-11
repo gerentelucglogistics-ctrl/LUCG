@@ -34,6 +34,7 @@ api_v1.include_router(liquidacion.router_repartidores)
 api_v1.include_router(liquidacion.router_liquidacion)
 api_v1.include_router(recepcion.router)
 api_v1.include_router(recepcion.router_actas)
+api_v1.include_router(recepcion.router_capturas)
 api_v1.include_router(etiquetas.router)
 # Lista permitida, nunca denegada: un ambiente nuevo o mal escrito (p. ej. "staging") no expone el módulo
 # desechable de la prueba de campo (fase 0.3, T-00.3-15).

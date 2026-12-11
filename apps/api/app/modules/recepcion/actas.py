@@ -4,8 +4,10 @@
   RECIBIDO = bultos recibidos que no están en un renglón RECIBIDO/DANADO de un acta anterior; DANADO = bultos
   con DIFERENCIA_RECEPCION aún sin renglón DANADO; FALTANTE = bultos de la relación aún por recibir (en cada
   acta, D-10: siguen GUIA_CREADA con custodia ALIADO, nunca un evento FALTANTE); SOBRANTE = novedades sin
-  acta. Inserta el acta (contenido `ContenidoActa` y su huella), sus renglones, marca las novedades, crea la
-  notificación y audita ACTA_EMITIDA, sin commit propio. Los totales son los de la relación al cerrar.
+  acta. RECIBIDO, FALTANTE y esperados solo cuentan bultos anunciados: los de un sobrante convertido en envío
+  (D-02 de 2.4) siguen siendo el SOBRANTE, que gana la guía LUCG y el envío. Inserta el acta (contenido
+  `ContenidoActa` y su huella), sus renglones, marca las novedades, crea la notificación y audita
+  ACTA_EMITIDA, sin commit propio. Los totales son los de la relación al cerrar.
 - `leer_acta` recalcula la huella del contenido congelado; si no coincide → INTEGRIDAD_ACTA y aviso a Sentry
   solo con el id del acta.
 - `cerrar_relacion`: el coordinador da por cerrada la relación cuando todo lo recibido ya está en un acta.
@@ -38,11 +40,13 @@ from app.modules.envios.errores import EventoSinPermiso, TransicionInvalida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import EVENTOS_SIN_CAMBIO, ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
+from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.recepcion import notificaciones, relaciones
 from app.modules.recepcion.contenido import ContenidoActa, Renglon, huella
 from app.modules.recepcion.errores import (
     ActaNoEncontrada,
     ActaPendiente,
+    CapturaConPendientes,
     IntegridadActa,
     NadaQueCerrar,
     ObjecionFutura,
@@ -73,20 +77,27 @@ OBJETO_RELACION = "relacion"
 # --- SQL ------------------------------------------------------------------------------------------------
 
 _BLOQUEAR_RELACION = text(
-    "select r.id, r.cuenta_id, r.estado, r.nombre_archivo, r.fecha_anunciada, c.nombre as cuenta_nombre"
+    "select r.id, r.cuenta_id, r.estado, r.origen, r.nombre_archivo, r.fecha_anunciada,"
+    " c.nombre as cuenta_nombre"
     " from app.relaciones r join app.cuentas c on c.id = r.cuenta_id where r.id = :r for update of r"
 )
 # Cada bulto de la relación con su referencia, si ya salió en un acta y su última DIFERENCIA_RECEPCION
 # vigente: la que no tiene después una CORRECCION que devuelve el bulto a antes del daño (por recibir o
 # RECIBIDO_BODEGA), como la de deshacer una lectura (HI-03). `hora_servidor` crece estrictamente por envío.
+# `de_captura` (2.4): el bulto de una relación de captura o de un sobrante convertido en envío se muestra con
+# su etiqueta LUCG; `anunciado = false` (D-02) no es esperado: no sale como RECIBIDO ni FALTANTE.
 _BULTOS = text(
-    "select rb.bulto_id, rb.envio_id, b.codigo, b.estado::text as estado, x.valor as referencia,"
+    "select rb.bulto_id, rb.envio_id, rb.anunciado, rb.posicion, en.guia_lucg, b.codigo,"
+    " b.estado::text as estado, x.valor as referencia,"
+    " (r.origen = 'CAPTURA' or not rb.anunciado) as de_captura,"
     " exists (select 1 from app.acta_renglones ar where ar.bulto_id = rb.bulto_id"
     "   and ar.tipo in ('RECIBIDO', 'DANADO')) as en_acta,"
     " exists (select 1 from app.acta_renglones ar where ar.bulto_id = rb.bulto_id"
     "   and ar.tipo = 'DANADO') as danado_en_acta,"
     " d.payload as dano"
     " from app.relacion_bultos rb join app.bultos b on b.id = rb.bulto_id"
+    " join app.relaciones r on r.id = rb.relacion_id"
+    " join app.envios en on en.id = rb.envio_id"
     " left join app.referencias_externas x on x.envio_id = rb.envio_id and x.tipo = :tipo_ref"
     " left join lateral (select e.payload from app.eventos e where e.bulto_id = rb.bulto_id"
     "   and e.tipo = 'DIFERENCIA_RECEPCION'"
@@ -97,9 +108,11 @@ _BULTOS = text(
 )
 #: Estados a los que una CORRECCION devuelve un bulto dañado deshaciendo el daño (HI-03).
 _ANTES_DEL_DANO = [*POR_RECIBIR, "RECIBIDO_BODEGA"]
+# El sobrante convertido en envío (D-02 de 2.4) trae su envío y su guía: sigue siendo un SOBRANTE en el acta.
 _SOBRANTES = text(
-    "select id, codigo_leido, observacion, foto_sha256, acta_id from app.recepcion_novedades"
-    " where relacion_id = :r and tipo = 'SOBRANTE' order by registrado_en, id for update"
+    "select n.id, n.codigo_leido, n.observacion, n.foto_sha256, n.acta_id, n.envio_id, e.guia_lucg"
+    " from app.recepcion_novedades n left join app.envios e on e.id = n.envio_id"
+    " where n.relacion_id = :r and n.tipo = 'SOBRANTE' order by n.registrado_en, n.id for update of n"
 )
 _CAUSAS = text("select codigo, nombre from app.causas_novedad where codigo = any(:c)")
 _SIGUIENTE_NUMERO = text(
@@ -190,14 +203,20 @@ def _snapshot(s: Session, relacion_id: uuid.UUID) -> _Snapshot:
     }
     nuevas: list[_Linea] = []
     faltantes: list[_Linea] = []
-    recibidos = danados = 0
+    esperados = recibidos = danados = 0
     for b in bultos:
-        base = {"referencia": b["referencia"], "codigo_bulto": b["codigo"]}
+        codigo = codigo_mostrado(
+            b["codigo"], de_captura=b["de_captura"], guia=b["guia_lucg"], posicion=b["posicion"]
+        )
+        base = {"referencia": b["referencia"], "codigo_bulto": codigo}
         ids = {"envio_id": b["envio_id"], "bulto_id": b["bulto_id"]}
+        anunciado = b["anunciado"]
+        esperados += anunciado
         if b["estado"] in POR_RECIBIR:
-            faltantes.append(_Linea(Renglon(tipo="FALTANTE", **base), **ids))
+            if anunciado:
+                faltantes.append(_Linea(Renglon(tipo="FALTANTE", **base), **ids))
             continue
-        recibidos += 1
+        recibidos += anunciado
         dano = b["dano"]
         if dano:
             danados += 1
@@ -213,7 +232,7 @@ def _snapshot(s: Session, relacion_id: uuid.UUID) -> _Snapshot:
                 **base,
             )
             nuevas.append(_Linea(renglon, causa=causa, foto_sha256=foto, **ids))
-        elif not b["en_acta"]:
+        elif anunciado and not b["en_acta"]:
             nuevas.append(_Linea(Renglon(tipo="RECIBIDO", **base), **ids))
     pendientes = [f for f in sobrantes if f["acta_id"] is None]
     for f in pendientes:
@@ -222,10 +241,14 @@ def _snapshot(s: Session, relacion_id: uuid.UUID) -> _Snapshot:
             codigo_bulto=f["codigo_leido"],
             observacion=f["observacion"],
             foto=f["foto_sha256"] is not None,
+            guia_lucg=f["guia_lucg"],
         )
-        nuevas.append(_Linea(renglon, foto_sha256=f["foto_sha256"], novedad_id=f["id"]))
+        # Con `envio_id`, `procesar_acta` registra RECEPCION_CERRADA también para el envío del sobrante.
+        nuevas.append(
+            _Linea(renglon, envio_id=f["envio_id"], foto_sha256=f["foto_sha256"], novedad_id=f["id"])
+        )
     totales = {
-        "esperados": len(bultos),
+        "esperados": esperados,
         "recibidos": recibidos,
         "faltantes": len(faltantes),
         "sobrantes": len(sobrantes),
@@ -436,11 +459,15 @@ def cerrar_relacion(
 
     409 ACTA_PENDIENTE si hay recibidos, dañados o sobrantes fuera de un acta. Los faltantes siguen por
     recibir (GUIA_CREADA, custodia ALIADO): si llegan, la relación vuelve a EN_RECEPCION y sale otra acta.
+    Una relación de captura con envíos por recibir no se cierra (409 CAPTURA_CON_PENDIENTES, ADR-027 §4): ya
+    CERRADA no recibe, así sus pendientes quedarían sin puerta.
     """
     rel = _bloquear_relacion(s, relacion_id)
     snap = _snapshot(s, relacion_id)
     if snap.nuevas:
         raise ActaPendiente()
+    if rel["origen"] == "CAPTURA" and snap.faltantes:
+        raise CapturaConPendientes()
     s.execute(_CERRAR_RELACION, {"r": relacion_id, "actor": actor_id, "ahora": ahora, "m": motivo})
     auditar(
         s,
