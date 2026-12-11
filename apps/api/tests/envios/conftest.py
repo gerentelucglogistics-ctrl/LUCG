@@ -283,6 +283,8 @@ def comparar_con_derivacion(s: Session, envio_id: uuid.UUID) -> None:
         for b in derivada.bultos
     ]
     assert proyeccion_guardada(s, envio_id) == derivada.como_proyeccion()
+    zona = s.execute(text("select zona_id from app.envios where id = :id"), {"id": envio_id}).scalar_one()
+    assert zona == derivada.zona_id, "la zona guardada no es la derivada (ADR-028 §1)"
 
 
 # --- datos de seguimiento compartidos por módulo (ver `conexion_compartida` en tests/conftest.py) ---------
