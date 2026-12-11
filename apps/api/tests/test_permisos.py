@@ -134,6 +134,26 @@ def test_ningun_externo_tiene_permisos_de_relaciones_ni_actas() -> None:
         assert ambito_requerido(permiso) == "lucg"
 
 
+NUEVOS_2_4 = frozenset({"envios.capturar", "etiquetas.imprimir"})
+
+
+def test_permisos_de_captura_y_etiquetas() -> None:
+    """Fase 2.4 (D-01, D-02, D-07, D-08, ADR-027): bodega crea el envío de un sobrante e imprime etiquetas;
+    la puerta «Nuevo envío» es de superadministrador y coordinador."""
+    assert PERMISOS["envios.crear"] == {"superadministrador", "coordinador", "bodega", "administrador", "operador"}
+    assert PERMISOS["envios.capturar"] == {"superadministrador", "coordinador"}
+    assert PERMISOS["etiquetas.imprimir"] == {"superadministrador", "coordinador", "bodega"}
+    assert ambito_requerido("envios.capturar") == "lucg"
+    assert ambito_requerido("etiquetas.imprimir") == "lucg"
+    assert "envios.capturar" not in permisos_de(["bodega"])
+
+
+def test_ningun_externo_captura_ni_imprime_etiquetas() -> None:
+    """T-2.4-07, T-2.4-08: la captura por la cuenta es de 5.2; ningún externo imprime etiquetas."""
+    assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_2_4)
+    assert permisos_de(["repartidor"]).isdisjoint(NUEVOS_2_4)
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p
