@@ -5,16 +5,16 @@ milestone_name: milestone
 current_phase: 2.4
 current_phase_name: captura rápida, etiqueta LUCG e impresión
 current_plan: 0
-status: ready_to_discuss
-stopped_at: Completed 02.3.1-07-PLAN.md
-last_updated: "2026-12-11T01:02:54.533Z"
+status: Ready to discuss
+stopped_at: Phase 2.4 context gathered
+last_updated: "2026-12-11T04:06:03.897Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 38
-  completed_phases: 14
+  completed_phases: 15
   total_plans: 193
   completed_plans: 193
-  percent: 37
+  percent: 39
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -133,6 +133,7 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
 - Para 2.4/2.5 (de 2.3.1): escaneos que usen `resolver_referencia` verán AMBIGUO con rótulos genéricos repetidos; la
   etiqueta LUCG de 2.4 es la salida. Diferidos de la revisión de 2.3.1: IN-04 (único por recibir a nivel envío) e
   IN-05 (`LEER_CODIGO_BULTO` con el envío ya recibido entero); Pitfall 8 (orden de sintéticos con 10 o más bultos).
+
 - Legal: respuestas de gerencia (GL-01..GL-09) y contador (CT-01..CT-07) y validación de un abogado; ver docs/legal/riesgos.md.
 - Railway: Config as Code (`apps/api/railway.*.json`) es obsoleto en proyectos nuevos; la configuración vive en cada servicio. Migrar a `.railway/railway.ts` como fase nueva (2026-11-27).
 - Cuentas de terceros (plan 00.1-10) listas el 2026-11-27; nombres de tokens del llavero en `00.1-10-SUMMARY.md`.
@@ -260,6 +261,11 @@ luego `/clear` y `/gsd:discuss-phase 2.3.1`.
 CODIGO_EN_OTRA_FILA y hora del servidor en la fecha límite; ADR-026; ciclo 2 (PR #77) y promoción (PR #78), run de prod
 48698481288 esperando a jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 2.4`.
 
+2026-12-11: contexto de 2.4 capturado (D-01..D-10) en la rama `fase/02.4-captura-etiqueta`: captura rápida con un solo
+servicio desde un sobrante de la recepción (sigue sobrante en el acta, con guía) y desde «Nuevo envío» (casilla «la caja
+está aquí»); etiqueta LUCG `guía-posición` derivada que el escáner resuelve siempre (Code128 + QR, nunca IMILE); PDF
+fpdf2 100×50 mm; compuerta: simulacro en dev con el PDF leído por zxing. Siguiente: `/clear` y `/gsd:plan-phase 2.4`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
@@ -283,9 +289,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-10T18:45:00.000Z
-**Stopped at:** Completed 02.3.1-07-PLAN.md
-**Resume File:** .planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md
+**Last session:** 2026-12-11T04:06:03.892Z
+**Stopped at:** Phase 2.4 context gathered
+**Resume File:** .planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/02.4-CONTEXT.md
 
 ## Performance Metrics
 
