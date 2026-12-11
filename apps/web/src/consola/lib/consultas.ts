@@ -1033,13 +1033,15 @@ type PedidoEtiquetas = Omit<Esquemas["EtiquetasIn"], "a_pedido"> & { a_pedido?: 
 export function useImprimirEtiquetas() {
   return useMutation({
     networkMode: "always",
-    mutationFn: ({ clave, a_pedido = false, ...pedido }: PedidoEtiquetas & ConClave) =>
+    // `ventana` se abre en el clic (ver `abrirVentanaPdf`); con `null` la mutación devuelve la URL para «Abrir PDF».
+    mutationFn: ({ clave, ventana, a_pedido = false, ...pedido }: PedidoEtiquetas & ConClave & { ventana: Window | null }) =>
       imprimirPdf(
         api.POST("/api/v1/etiquetas", {
           params: { header: cabecera(clave) },
           body: { ...pedido, a_pedido },
           parseAs: "blob",
         }),
+        ventana,
       ),
   });
 }

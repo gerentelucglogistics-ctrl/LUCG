@@ -204,13 +204,15 @@ describe("Relacion", () => {
   it("«Imprimir etiquetas» pide el PDF de la relación con Idempotency-Key y lo abre", async () => {
     URL.createObjectURL = vi.fn(() => "blob:pdf");
     URL.revokeObjectURL = vi.fn();
-    const abrir = vi.spyOn(window, "open").mockImplementation(() => null);
+    const ventana = { location: { href: "about:blank" }, opener: {}, close: vi.fn() };
+    const abrir = vi.spyOn(window, "open").mockImplementation(() => ventana as unknown as Window);
     try {
       responder("ABIERTA", [...TODOS, "etiquetas.imprimir"]);
       POST.mockResolvedValue({ data: new Blob(["%PDF"], { type: "application/pdf" }), response: new Response() });
       renderConConsulta(ui, { ruta: RUTA });
       await userEvent.click(await screen.findByRole("button", { name: "Imprimir etiquetas" }));
-      await waitFor(() => expect(abrir).toHaveBeenCalledWith("blob:pdf", "_blank", "noopener"));
+      expect(abrir).toHaveBeenCalledWith("", "_blank");
+      await waitFor(() => expect(ventana.location.href).toBe("blob:pdf"));
       const [ruta, opciones] = POST.mock.calls[0]!;
       expect(ruta).toBe("/api/v1/etiquetas");
       expect(opciones.body).toEqual({ relacion_id: "r1", a_pedido: false });
