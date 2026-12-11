@@ -472,6 +472,7 @@ function ReporteConteo({ conteo }: { conteo: Ficha }) {
               titulo={g.titulo}
               vacio={g.vacio}
               conteoId={conteo.id}
+              actuales={conteo.no_encontrados_actuales ?? []}
               renglones={contenido.renglones.filter((r) => r.grupo === g.grupo)}
             />
           ),
@@ -482,26 +483,52 @@ function ReporteConteo({ conteo }: { conteo: Ficha }) {
 }
 
 type Retener = { envioId: string; bultoId: string; codigo: string };
+type Actual = NonNullable<Ficha["no_encontrados_actuales"]>[number];
 
 function TablaGrupo({
   grupo,
   titulo,
   vacio,
   conteoId,
+  actuales,
   renglones,
 }: {
   grupo: Grupo;
   titulo: string;
   vacio: string;
   conteoId: string;
+  /** Situación de hoy de los no encontrados (ME-02): la API decide cuáles se pueden retener todavía. */
+  actuales: Actual[];
   renglones: Renglon[];
 }) {
   const enLinea = useEnLinea();
   const { conCuenta } = useParamsUrl();
   const puedeRetener = useYo().data?.permisos.includes("envios.bloquear") ?? false;
   const [retener, setRetener] = useState<Retener | null>(null);
-  const [retenidos, setRetenidos] = useState<string[]>([]);
   const [hecho, setHecho] = useState<string | null>(null);
+  const actual = new Map(actuales.map((a) => [a.bulto_id, a]));
+
+  /** Qué ofrecer por cada no encontrado: retener si la API lo dice retenible; si no, por qué no. */
+  function accionNoEncontrado(r: Renglon): ReactNode {
+    const a = r.bulto_id ? actual.get(r.bulto_id) : undefined;
+    if (!a || !r.envio_id) return "—";
+    if (a.retenible) {
+      const codigo = r.codigo_mostrado ?? r.guia_lucg ?? "";
+      return (
+        <Boton
+          variante="secundario"
+          disabled={!enLinea}
+          aria-label={`${RETENER_NO_UBICADO} ${codigo}`.trim()}
+          onClick={() => setRetener({ envioId: r.envio_id!, bultoId: a.bulto_id, codigo })}
+        >
+          {RETENER_NO_UBICADO}
+        </Boton>
+      );
+    }
+    if (a.movimiento_posterior) return "Tuvo movimientos después del conteo";
+    if (a.estado === "BLOQUEADO_BODEGA") return "Retenido";
+    return textoEstadoOperativo(a.estado);
+  }
 
   if (renglones.length === 0) return <p className="text-base text-ink">{vacio}</p>;
 
@@ -545,29 +572,7 @@ function TablaGrupo({
       bulto,
       cuenta,
       zona,
-      {
-        clave: "accion",
-        titulo: "Acción",
-        celda: (r) =>
-          r.bulto_id && r.envio_id ? (
-            retenidos.includes(r.bulto_id) ? (
-              "Retenido"
-            ) : (
-              <Boton
-                variante="secundario"
-                disabled={!enLinea}
-                aria-label={`${RETENER_NO_UBICADO} ${r.codigo_mostrado ?? r.guia_lucg ?? ""}`.trim()}
-                onClick={() =>
-                  setRetener({ envioId: r.envio_id!, bultoId: r.bulto_id!, codigo: r.codigo_mostrado ?? r.guia_lucg ?? "" })
-                }
-              >
-                {RETENER_NO_UBICADO}
-              </Boton>
-            )
-          ) : (
-            "—"
-          ),
-      },
+      { clave: "accion", titulo: "Acción", celda: accionNoEncontrado },
     ];
   } else {
     columnas = [guia, bulto, cuenta, zona];
@@ -588,10 +593,8 @@ function TablaGrupo({
         abierto={retener !== null}
         alCerrar={() => setRetener(null)}
         alRetenido={() => {
-          if (retener) {
-            setRetenidos((r) => [...r, retener.bultoId]);
-            setHecho(`Bulto ${retener.codigo} retenido como no ubicado en conteo.`);
-          }
+          // La acción de la tabla la vuelve a decir la API: retener invalida la ficha del conteo.
+          if (retener) setHecho(`Bulto ${retener.codigo} retenido como no ubicado en conteo.`);
           setRetener(null);
         }}
       />

@@ -174,7 +174,9 @@ def crear_conteo(
 ) -> uuid.UUID:
     """Cabecera de un conteo de la bodega principal sembrada como `postgres`, sin lecturas: CERRADO con el
     contenido congelado `{version, totales, renglones}` y su huella, o ABIERTO sin contenido. Para probar
-    NO_UBICADO (D-10) sin depender del cierre real del conteo."""
+    NO_UBICADO (D-10) sin depender del cierre real del conteo. `cerrado_en` es `clock_timestamp()`, como en
+    el cierre real: lo registrado antes en la transacción queda antes del cierre y lo de después, después
+    (ME-02)."""
     contenido = {"version": 1, "totales": {}, "renglones": renglones}
     cerrado = estado == "CERRADO"
     s.execute(text("reset role"))
@@ -183,7 +185,7 @@ def crear_conteo(
             text(
                 "insert into app.conteos_inventario (bodega_id, estado, abierto_por, contenido, huella,"
                 " cerrado_por, cerrado_en) values (:b, :e, :u, cast(:c as jsonb), :h, :cp,"
-                " case when :cerrado then now() end) returning id"
+                " case when :cerrado then clock_timestamp() end) returning id"
             ),
             {
                 "b": UBICACION,

@@ -21,7 +21,8 @@ from app.core.auth import Principal
 from app.core.db import SessionLocal
 from app.core.errors import ErrorDominio
 from app.modules.bodega.bloqueos import retener
-from app.modules.bodega.esquemas import RetencionIn
+from app.modules.bodega.clasificacion import clasificar
+from app.modules.bodega.esquemas import ClasificacionIn, RetencionIn
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.inventario import conteos
 from app.modules.inventario.conteos import abrir_conteo, anular_conteo, cerrar_conteo, detalle_conteo
@@ -198,6 +199,41 @@ def test_no_ubicado_de_un_presente_409(
     cerrar_conteo(s, coordinador, conteo_id=conteo, clave=_clave())
     with error_dominio("NO_UBICADO_INVALIDO", 409):
         _retener_no_ubicado(s, bodega, e.bultos[0], conteo)
+
+
+def test_detalle_trae_la_situacion_actual_de_los_no_encontrados(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_directo: uuid.UUID,
+    zona_activa: uuid.UUID,
+    bodega: Principal,
+    coordinador: Principal,
+) -> None:
+    """ME-02: el reporte congelado no cambia, pero el detalle dice qué no encontrado se puede retener hoy: el
+    retenido ya no, y el que tuvo un movimiento después del cierre (se escaneó al clasificarlo) tampoco."""
+    s = sesion_lucg
+    e = crear_envio_bultos(s, cuenta_directo, n=3, actores=actores)
+    datos = AbrirConteoIn(bodega_id=BODEGA_PRINCIPAL, filtro_cuenta_id=cuenta_directo)
+    conteo = abrir_conteo(s, bodega, datos=datos, clave=_clave()).id
+    cerrado = cerrar_conteo(s, coordinador, conteo_id=conteo, clave=_clave())
+    assert cerrado.contenido is not None
+    assert {_grupo(cerrado.contenido, b) for b in e.bultos} == {"NO_ENCONTRADO"}
+    assert _retener_no_ubicado(s, bodega, e.bultos[1], conteo) == 1
+    clasificar(
+        s,
+        bodega,
+        datos=ClasificacionIn(bulto_id=e.bultos[2], zona_id=zona_activa, hora_dispositivo=HORA),
+        clave=_clave(),
+    )
+
+    actuales = {a.bulto_id: a for a in detalle_conteo(s, conteo).no_encontrados_actuales}
+    assert set(actuales) == set(e.bultos)
+    assert (actuales[e.bultos[0]].estado, actuales[e.bultos[0]].retenible) == (E.RECIBIDO_BODEGA, True)
+    assert actuales[e.bultos[0]].movimiento_posterior is False
+    assert (actuales[e.bultos[1]].estado, actuales[e.bultos[1]].retenible) == (E.BLOQUEADO_BODEGA, False)
+    assert actuales[e.bultos[1]].movimiento_posterior is False
+    assert (actuales[e.bultos[2]].estado, actuales[e.bultos[2]].retenible) == (E.DISPONIBLE_ASIGNACION, False)
+    assert actuales[e.bultos[2]].movimiento_posterior is True
 
 
 # --- concurrencia (T-2.5-43) ----------------------------------------------------------------------------

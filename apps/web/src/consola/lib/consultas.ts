@@ -1173,7 +1173,7 @@ export function useLeerParaClasificar() {
  * Escritura de bodega: como `useEscritura`, pero invalida el envío que tocó (el de la respuesta o, si falló, el que se
  * mandó; sin ninguno, todos), los retenidos y la búsqueda.
  */
-function useEscrituraBodega<V extends ConClave & { envio_id?: string | null }, T extends object>(
+function useEscrituraBodega<V extends ConClave & { envio_id?: string | null; conteo_id?: string | null }, T extends object>(
   pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>,
 ) {
   const cliente = useQueryClient();
@@ -1186,6 +1186,8 @@ function useEscrituraBodega<V extends ConClave & { envio_id?: string | null }, T
         cliente.invalidateQueries({ queryKey: envioId ? claves.envio(envioId) : ["envio"] }),
         cliente.invalidateQueries({ queryKey: claves.retenidos }),
         cliente.invalidateQueries({ queryKey: ["resolver"] }),
+        // Retener como no ubicado desde un conteo (ME-02): la ficha vuelve a decir qué se puede retener.
+        valores.conteo_id ? cliente.invalidateQueries({ queryKey: claves.conteos }) : undefined,
       ]);
     },
   });

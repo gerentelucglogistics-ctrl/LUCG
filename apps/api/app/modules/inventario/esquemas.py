@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints
 
 from app.modules.envios.esquemas import HoraUTC
+from app.modules.envios.estados import EstadoOperativo
 from app.modules.recepcion.esquemas import MAX_OBSERVACION, CodigoLeido
 
 EstadoConteo = Literal["ABIERTO", "CERRADO", "ANULADO"]
@@ -104,9 +105,23 @@ class LecturaRegistradaOut(BaseModel):
     hora_dispositivo: HoraUTC | None
 
 
+class NoEncontradoActualOut(BaseModel):
+    """Situación de hoy de un bulto NO_ENCONTRADO del reporte congelado (ME-02), que el reporte no cambia.
+
+    `movimiento_posterior`: después del cierre el bulto tuvo un evento que dice algo de su presencia (se
+    escaneó, se liberó, se movió; no un BLOQUEADO ni una CORRECCION solo de zona) o lo leyó otro conteo.
+    `retenible`: se puede retener ahora como NO_UBICADO desde este conteo (D-10)."""
+
+    bulto_id: uuid.UUID
+    estado: EstadoOperativo
+    movimiento_posterior: bool
+    retenible: bool
+
+
 class ConteoDetalleOut(ConteoResumenOut):
     """Cabecera, total de bultos leídos y las últimas 20 lecturas, la más reciente primero; un conteo CERRADO
-    trae además su contenido congelado (`ContenidoConteo`, D-13)."""
+    trae además su contenido congelado (`ContenidoConteo`, D-13) y la situación actual de sus no encontrados
+    (`no_encontrados_actuales`, ME-02)."""
 
     motivo_anulacion: str | None
     leidos: int
@@ -114,6 +129,7 @@ class ConteoDetalleOut(ConteoResumenOut):
     contenido: dict[str, Any] | None = None
     #: Huella del contenido congelado (verificada al leer); solo en un conteo CERRADO.
     huella: str | None = None
+    no_encontrados_actuales: list[NoEncontradoActualOut] = []
 
 
 class UrlPdfConteoOut(BaseModel):

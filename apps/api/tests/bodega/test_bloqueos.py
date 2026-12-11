@@ -25,6 +25,9 @@ from app.modules.bodega.esquemas import DesbloqueoIn, RetencionIn
 from app.modules.envios.errores import EventoSinPermiso, MotivoInvalido, PayloadInvalido, ZonaRequerida
 from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
+from app.modules.inventario.conteos import abrir_conteo
+from app.modules.inventario.esquemas import AbrirConteoIn
+from app.modules.inventario.lecturas import leer_en_conteo
 from app.modules.recepcion.errores import FotoNoEncontrada
 from tests.conftest import StorageFalso
 from tests.envios.conftest import UBICACION, Actores, bultos_detalle, comparar_con_derivacion, de_usuario
@@ -254,6 +257,89 @@ def test_no_ubicado_invalido_409(
         retener(s, bodega, datos=datos, clave=_clave())
     assert exc.value.status == 409
     assert _bloqueados(s, e.envio_id) == []
+
+
+def test_no_ubicado_desde_un_reporte_viejo_tras_liberarlo_409(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_directo: uuid.UUID,
+    bodega: Principal,
+    coordinador: Principal,
+) -> None:
+    """ME-02: el coordinador libera el bulto porque apareció (D-10); el mismo reporte ya no lo retiene."""
+    s = sesion_lucg
+    e = crear_envio_bultos(s, cuenta_directo, estado=E.DISPONIBLE_ASIGNACION, actores=actores)
+    conteo = _conteo_cerrado(s, actores, [_no_encontrado(e, 0)])
+    datos = _retencion(bulto_id=e.bultos[0], motivo="NO_UBICADO", conteo_id=conteo)
+    retener(s, bodega, datos=datos, clave=_clave())
+    desbloquear(s, coordinador, datos=_desbloqueo(e.envio_id, bulto_id=e.bultos[0]), clave=_clave())
+    with pytest.raises(errores.NoUbicadoInvalido) as exc:
+        retener(s, bodega, datos=datos, clave=_clave())
+    assert exc.value.status == 409 and "después del conteo" in exc.value.detalle
+    assert _estados(s, e.envio_id)[0] == "DISPONIBLE_ASIGNACION"
+    assert len(_bloqueados(s, e.envio_id)) == 1
+
+
+def test_no_ubicado_con_movimiento_posterior_409_y_correccion_de_zona_no_cuenta(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_directo: uuid.UUID,
+    bodega: Principal,
+    coordinador: Principal,
+) -> None:
+    """ME-02: un CLASIFICADO posterior al cierre (se escaneó la caja) invalida el NO_UBICADO; una CORRECCION
+    solo de zona (D-06) no dice nada de la presencia y no lo invalida."""
+    s = sesion_lucg
+    e = crear_envio_bultos(s, cuenta_directo, actores=actores)
+    conteo = _conteo_cerrado(s, actores, [_no_encontrado(e, 0), _no_encontrado(e, 1)])
+    _coordinador(s)
+    zona = s.execute(text("select id from app.zonas where activo order by codigo limit 1")).scalar_one()
+    registrar_evento(
+        s,
+        de_usuario(
+            actores, T.CORRECCION, envio_id=e.envio_id, payload={"motivo": "Zona", "zona_id": str(zona)}
+        ),
+    )
+    registrar_evento(
+        s,
+        de_usuario(
+            actores, T.CLASIFICADO, envio_id=e.envio_id, bulto_id=e.bultos[0], payload={"zona_id": str(zona)}
+        ),
+    )
+    with pytest.raises(errores.NoUbicadoInvalido):
+        retener(
+            s,
+            bodega,
+            datos=_retencion(bulto_id=e.bultos[0], motivo="NO_UBICADO", conteo_id=conteo),
+            clave=_clave(),
+        )
+    otro = _retencion(bulto_id=e.bultos[1], motivo="NO_UBICADO", conteo_id=conteo)
+    r = retener(s, bodega, datos=otro, clave=_clave())
+    assert r.retenidos == 1
+
+
+def test_no_ubicado_leido_en_un_conteo_posterior_409(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_directo: uuid.UUID,
+    bodega: Principal,
+    coordinador: Principal,
+) -> None:
+    """ME-02: un conteo posterior leyó el bulto: el NO_ENCONTRADO del reporte viejo ya no vale."""
+    s = sesion_lucg
+    e = crear_envio_bultos(s, cuenta_directo, n=1, actores=actores)
+    viejo = _conteo_cerrado(s, actores, [_no_encontrado(e, 0)])
+    nuevo = abrir_conteo(
+        s, bodega, datos=AbrirConteoIn(bodega_id=UBICACION, filtro_cuenta_id=cuenta_directo), clave=_clave()
+    ).id
+    leer_en_conteo(s, bodega, conteo_id=nuevo, codigo=e.codigos[0], hora_dispositivo=AHORA, clave=_clave())
+    with pytest.raises(errores.NoUbicadoInvalido):
+        retener(
+            s,
+            bodega,
+            datos=_retencion(bulto_id=e.bultos[0], motivo="NO_UBICADO", conteo_id=viejo),
+            clave=_clave(),
+        )
 
 
 def test_no_ubicado_bulto_inexistente_404(sesion_lucg: Session, bodega: Principal) -> None:

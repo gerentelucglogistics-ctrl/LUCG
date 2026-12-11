@@ -102,6 +102,7 @@ const CERRADO = ficha({
       renglon("NO_IDENTIFICADO", { bulto_id: null, envio_id: null, cuenta: null, guia_lucg: null, codigo_mostrado: null, codigo_leido: "XYZ-999", veces: 2 }),
     ],
   },
+  no_encontrados_actuales: [{ bulto_id: "b-NO_ENCONTRADO", estado: "RECIBIDO_BODEGA", movimiento_posterior: false, retenible: true }],
 });
 
 let permisos: string[] = [];
@@ -338,6 +339,32 @@ describe("Conteo cerrado", () => {
     });
     await userEvent.click(await within(await screen.findByRole("dialog", { name: "Retenido" })).findByRole("button", { name: "Listo" }));
     expect(await screen.findByText("Bulto C-NO_ENCONTRADO retenido como no ubicado en conteo.")).toBeInTheDocument();
+  });
+
+  it("No encontrados ofrece retener solo lo que la API dice retenible hoy (ME-02)", async () => {
+    permisos = ["envios.bloquear"];
+    const contenido = CERRADO.contenido as { renglones: object[] };
+    const noEncontrado = (id: string) => renglon("NO_ENCONTRADO", { bulto_id: id, codigo_mostrado: `C-${id}` });
+    responder(
+      ok({
+        ...CERRADO,
+        contenido: { ...contenido, renglones: [noEncontrado("b1"), noEncontrado("b2"), noEncontrado("b3"), noEncontrado("b4")] },
+        no_encontrados_actuales: [
+          { bulto_id: "b1", estado: "RECIBIDO_BODEGA", movimiento_posterior: false, retenible: true },
+          { bulto_id: "b2", estado: "BLOQUEADO_BODEGA", movimiento_posterior: false, retenible: false },
+          { bulto_id: "b3", estado: "DISPONIBLE_ASIGNACION", movimiento_posterior: true, retenible: false },
+          { bulto_id: "b4", estado: "ASIGNADO", movimiento_posterior: false, retenible: false },
+        ],
+      }),
+    );
+    abrir();
+    await userEvent.click(await screen.findByRole("tab", { name: "No encontrados (2)" }));
+    const tabla = await screen.findByRole("table", { name: "No encontrados" });
+    expect(await within(tabla).findByRole("button", { name: "Retener como no ubicado C-b1" })).toBeInTheDocument();
+    expect(within(tabla).getAllByRole("button")).toHaveLength(1);
+    expect(within(tabla).getByText("Retenido")).toBeInTheDocument();
+    expect(within(tabla).getByText("Tuvo movimientos después del conteo")).toBeInTheDocument();
+    expect(within(tabla).getByText("Asignado al repartidor")).toBeInTheDocument();
   });
 
   it("«Descargar PDF» pide la URL firmada y la abre en otra pestaña", async () => {

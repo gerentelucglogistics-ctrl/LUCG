@@ -26,11 +26,10 @@ class NadaQueRetener(ErrorDominio):
 class NoUbicadoInvalido(ErrorDominio):
     """El motivo NO_UBICADO solo bloquea un bulto no encontrado en un conteo cerrado (D-10). 409."""
 
-    def __init__(self) -> None:
-        super().__init__(
-            "NO_UBICADO_INVALIDO",
-            "El motivo no ubicado solo aplica a un bulto no encontrado en un conteo cerrado",
-        )
+    def __init__(
+        self, mensaje: str = "El motivo no ubicado solo aplica a un bulto no encontrado en un conteo cerrado"
+    ) -> None:
+        super().__init__("NO_UBICADO_INVALIDO", mensaje)
 
 
 class ZonaNoCorregible(ErrorDominio):

@@ -10,7 +10,8 @@
   con FOR SHARE); calcula el reporte al cierre (`reporte.calcular_reporte`), lo congela con su huella
   (ADR-018) y audita CONTEO_CERRADO. Idempotente (ámbito `inventario.cierres`, compartido con la anulación).
 - `listar_conteos`, `detalle_conteo`, `listar_bodegas`: lecturas; el detalle de un CERRADO verifica la huella
-  (500 INTEGRIDAD_CONTEO y aviso a Sentry sin valores si no coincide).
+  (500 INTEGRIDAD_CONTEO y aviso a Sentry sin valores si no coincide) y trae la situación actual de sus no
+  encontrados (`no_encontrados_actuales`, la misma regla con la que bodega acepta un NO_UBICADO; ME-02).
 - `url_pdf_conteo`: genera el PDF del conteo cerrado una sola vez (perezoso), lo guarda en el bucket privado
   de actas y devuelve una URL firmada de 300 s.
 
@@ -33,6 +34,8 @@ from app.core.config import get_settings
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.core.restricciones import savepoint
+from app.modules.bodega.comun import ADMITE_BLOQUEAR
+from app.modules.envios.estados import EstadoOperativo
 from app.modules.inventario.contenido import ContenidoConteo
 from app.modules.inventario.errores import (
     BodegaInvalida,
@@ -50,6 +53,7 @@ from app.modules.inventario.esquemas import (
     ConteoResumenOut,
     EstadoConteo,
     LecturaRegistradaOut,
+    NoEncontradoActualOut,
     PaginaConteos,
     UrlPdfConteoOut,
 )
@@ -115,6 +119,43 @@ _ULTIMAS = text(
     " l.hora_dispositivo from app.conteo_lecturas l left join app.envios e on e.id = l.envio_id"
     " where l.conteo_id = :c order by l.leido_en desc, l.id desc limit :lim"
 )
+
+# ME-02: los bultos NO_ENCONTRADO del contenido congelado de un conteo CERRADO con su estado de hoy y si algo
+# posterior al cierre dice que el bulto está: un evento del bulto o del envío que no es BLOQUEADO ni una
+# CORRECCION solo de zona (D-06: no cambia la pertenencia), o una lectura IDENTIFICADO en cualquier conteo.
+_NO_ENCONTRADOS = text(
+    "select b.id as bulto_id, b.estado::text as estado,"
+    " (exists (select 1 from app.eventos x where x.envio_id = b.envio_id"
+    "    and (x.bulto_id = b.id or x.bulto_id is null) and x.hora_servidor > k.cerrado_en"
+    "    and x.tipo <> 'BLOQUEADO' and (x.tipo <> 'CORRECCION'"
+    "      or x.payload->>'estado_destino' is not null or x.payload->'custodia' is not null))"
+    "  or exists (select 1 from app.conteo_lecturas l where l.bulto_id = b.id"
+    "    and l.resultado = 'IDENTIFICADO' and l.leido_en > k.cerrado_en)) as movimiento_posterior"
+    " from app.conteos_inventario k"
+    " cross join lateral jsonb_array_elements(k.contenido->'renglones') r"
+    " join app.bultos b on b.id = cast(r->>'bulto_id' as uuid)"
+    " where k.id = :c and k.estado = 'CERRADO' and r->>'grupo' = 'NO_ENCONTRADO'"
+    " and (cast(:b as uuid) is null or b.id = :b)"
+    " order by b.id"
+)
+
+
+def no_encontrados_actuales(
+    s: Session, conteo_id: uuid.UUID, bulto_id: uuid.UUID | None = None
+) -> list[NoEncontradoActualOut]:
+    """Situación actual de los NO_ENCONTRADO de un conteo CERRADO (o solo `bulto_id`); vacío si el conteo no
+    existe, no está CERRADO o no tiene ese bulto en el grupo. Retenible como NO_UBICADO (D-10): el estado
+    lo admite y nada posterior al cierre dice que el bulto apareció."""
+    filas = s.execute(_NO_ENCONTRADOS, {"c": conteo_id, "b": bulto_id}).mappings().all()
+    return [
+        NoEncontradoActualOut(
+            bulto_id=f["bulto_id"],
+            estado=EstadoOperativo(f["estado"]),
+            movimiento_posterior=f["movimiento_posterior"],
+            retenible=f["estado"] in ADMITE_BLOQUEAR and not f["movimiento_posterior"],
+        )
+        for f in filas
+    ]
 
 
 # --- abrir ----------------------------------------------------------------------------------------------
@@ -303,8 +344,13 @@ def detalle_conteo(s: Session, conteo_id: uuid.UUID) -> ConteoDetalleOut:
     if fila["estado"] == "CERRADO":
         _verificar(conteo_id, fila)
     ultimas = s.execute(_ULTIMAS, {"c": conteo_id, "lim": ULTIMAS_LECTURAS}).mappings().all()
+    actuales = no_encontrados_actuales(s, conteo_id) if fila["estado"] == "CERRADO" else []
     return ConteoDetalleOut.model_validate(
-        {**fila, "ultimas": [LecturaRegistradaOut.model_validate(dict(u)) for u in ultimas]}
+        {
+            **fila,
+            "ultimas": [LecturaRegistradaOut.model_validate(dict(u)) for u in ultimas],
+            "no_encontrados_actuales": actuales,
+        }
     )
 
 

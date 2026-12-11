@@ -58,6 +58,11 @@
    - `NO_UBICADO` bloquea **solo un bulto**: exige `bulto_id` y `conteo_id` de un conteo CERRADO cuyo contenido tiene
      ese bulto en el grupo `NO_ENCONTRADO` (D-10); si no, 409. El motivo `NO_UBICADO` no se ofrece en el bloqueo
      general.
+   - El reporte es inmutable, pero un `NO_ENCONTRADO` deja de valer cuando algo posterior al cierre dice que el
+     bulto está. Eso es un evento del bulto o del envío que no es `BLOQUEADO` ni una CORRECCION solo de zona (por
+     ejemplo, un `DESBLOQUEADO` o un `CLASIFICADO`), o una lectura IDENTIFICADO en otro conteo. Ese caso da 409
+     `NO_UBICADO_INVALIDO`. El detalle del conteo cerrado trae `no_encontrados_actuales` con la misma regla, y la
+     consola ofrece retener solo lo `retenible` (revisión de 2.5, ME-02).
 5. **Conteo de inventario (D-07, D-08, D-12, D-13).** Es un **documento sin eventos**: no registra eventos ni mueve
    estados o custodia; las diferencias se resuelven después con eventos existentes desde el reporte.
    - `app.conteos_inventario` (cabecera) **sin `cuenta_id`**: tercera excepción acotada a la regla 1, como ADR-012 y

@@ -2671,7 +2671,8 @@ export interface components {
         /**
          * ConteoDetalleOut
          * @description Cabecera, total de bultos leídos y las últimas 20 lecturas, la más reciente primero; un conteo CERRADO
-         *     trae además su contenido congelado (`ContenidoConteo`, D-13).
+         *     trae además su contenido congelado (`ContenidoConteo`, D-13) y la situación actual de sus no encontrados
+         *     (`no_encontrados_actuales`, ME-02).
          */
         ConteoDetalleOut: {
             /**
@@ -2733,6 +2734,11 @@ export interface components {
             } | null;
             /** Huella */
             huella?: string | null;
+            /**
+             * No Encontrados Actuales
+             * @default []
+             */
+            no_encontrados_actuales: components["schemas"]["NoEncontradoActualOut"][];
         };
         /** ConteoEntregasOut */
         ConteoEntregasOut: {
@@ -4210,6 +4216,26 @@ export interface components {
             nombre: string;
             /** Activo */
             activo: boolean;
+        };
+        /**
+         * NoEncontradoActualOut
+         * @description Situación de hoy de un bulto NO_ENCONTRADO del reporte congelado (ME-02), que el reporte no cambia.
+         *
+         *     `movimiento_posterior`: después del cierre el bulto tuvo un evento que dice algo de su presencia (se
+         *     escaneó, se liberó, se movió; no un BLOQUEADO ni una CORRECCION solo de zona) o lo leyó otro conteo.
+         *     `retenible`: se puede retener ahora como NO_UBICADO desde este conteo (D-10).
+         */
+        NoEncontradoActualOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            estado: components["schemas"]["EstadoOperativo"];
+            /** Movimiento Posterior */
+            movimiento_posterior: boolean;
+            /** Retenible */
+            retenible: boolean;
         };
         /** NoLiquidableIn */
         NoLiquidableIn: {

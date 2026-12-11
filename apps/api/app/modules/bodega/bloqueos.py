@@ -3,7 +3,7 @@
 - `retener`: un solo servicio para el escaneo, el detalle y el reporte de conteo (D-14). Con `envio_id`, un
   BLOQUEADO por cada bulto del envío que la matriz deja bloquear (`ADMITE_BLOQUEAR`, D-15); con `bulto_id`,
   solo ese bulto, y solo con motivo NO_UBICADO y un conteo CERRADO que lo tiene en el grupo NO_ENCONTRADO
-  (D-10).
+  (D-10) sin nada posterior al cierre que diga que apareció (ME-02, `no_encontrados_actuales`).
 - `desbloquear`: un DESBLOQUEADO por bulto BLOQUEADO_BODEGA del envío, o solo el pedido (D-17). Sin zona en el
   envío exige `zona_id` (ZONA_REQUERIDA, lo valida `registrar_evento`). Por envío no libera los bultos cuyo
   bloqueo vigente es NO_UBICADO (no están en la bodega, D-10; ME-01): esos se liberan uno a uno.
@@ -47,6 +47,7 @@ from app.modules.envios.errores import EnvioNoEncontrado
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
+from app.modules.inventario.conteos import no_encontrados_actuales
 from app.modules.recepcion.errores import FotoDemasiadoGrande, FotoInvalida, FotoNoEncontrada
 from app.modules.recepcion.lecturas import (
     _FIRMA_JPEG,
@@ -92,12 +93,6 @@ _NO_UBICADOS = text(
     "    order by x.hora_servidor desc, x.id desc limit 1"
     " ) ev on true"
     " where b.envio_id = :e and b.estado = 'BLOQUEADO_BODEGA' and ev.payload->>'motivo' = :motivo"
-)
-# D-10: el bulto está en el grupo NO_ENCONTRADO del contenido congelado de un conteo CERRADO (ADR-028 §5).
-_NO_ENCONTRADO_EN_CONTEO = text(
-    "select exists (select 1 from app.conteos_inventario c, jsonb_array_elements(c.contenido->'renglones') r"
-    " where c.id = :c and c.estado = 'CERRADO' and r->>'grupo' = 'NO_ENCONTRADO'"
-    " and r->>'bulto_id' = cast(:b as text))"
 )
 
 
@@ -175,12 +170,15 @@ def _retener(s: Session, actor: uuid.UUID, datos: RetencionIn, clave: str) -> Re
     envio = _envio(s, envio_id)
     bultos = _bultos(s, envio_id)
     if datos.bulto_id is not None:
-        no_encontrado = (
-            datos.conteo_id is not None
-            and s.execute(_NO_ENCONTRADO_EN_CONTEO, {"c": datos.conteo_id, "b": datos.bulto_id}).scalar_one()
-        )
-        if not no_encontrado:
+        # D-10: el bulto está en el grupo NO_ENCONTRADO del contenido congelado de un conteo CERRADO
+        # (ADR-028 §5) y nada posterior al cierre dice que apareció (ME-02: el reporte no caduca solo).
+        actual = no_encontrados_actuales(s, datos.conteo_id, datos.bulto_id) if datos.conteo_id else []
+        if not actual:
             raise NoUbicadoInvalido()
+        if actual[0].movimiento_posterior:
+            raise NoUbicadoInvalido(
+                "El bulto tuvo movimientos o se leyó después del conteo: ya no consta como no ubicado"
+            )
     elegidos = [
         b.id
         for b in bultos
