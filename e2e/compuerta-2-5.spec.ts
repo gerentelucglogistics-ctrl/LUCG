@@ -348,8 +348,8 @@ test.describe("preparar: relaciones A y B, recepción con faltante, acta y enví
     test.setTimeout(6 * 60_000);
     const carpeta = salida();
     await page.goto("/consola");
+    const imile = await envioImile(page); // antes de escribir nada: sin envío IMILE la corrida no empieza
     const cuentaId = await prepararCuenta(page);
-    const imile = await envioImile(page);
     const s = nuevoSimulacro();
 
     const relacionA = await subirRelacion(page, `${s.prefijo}-A.csv`, csv([s.e1, s.e2, s.e3], "A"), 4);
