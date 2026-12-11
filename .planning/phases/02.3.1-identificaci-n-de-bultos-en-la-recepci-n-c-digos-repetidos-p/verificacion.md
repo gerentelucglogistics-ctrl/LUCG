@@ -55,3 +55,35 @@ MCP de Supabase, solo dev, solo lectura.
 | Comprobación | Resultado |
 |---|---|
 | Sin errores nuevos de recepción tras el despliegue (en particular ningún `MultipleResultsFound`) | release registrado por el job `sentry` (success). Como en 2.2 y 2.3, la organización de Sentry no es consultable desde la sesión; sustituto: logs de Railway dev tras el despliegue, `api` (500 líneas) y `worker` (101 líneas): **0 trazas, 0 excepciones, 0 `MultipleResultsFound`, 0 respuestas 5xx** |
+
+## Revisión de código
+
+`02.3.1-REVIEW.md` (profundidad standard, 22 archivos): 0 bloqueantes, 5 advertencias, 6 informativos. Corregidos antes
+del ciclo 1 (`02.3.1-REVIEW-FIX.md`): WR-01 y WR-02 (`codigo_esperado` decide con la sesión, igual que la lectura),
+WR-03 (D-03 se mantiene por ser decisión cerrada; riesgo documentado en ADR-026 §Riesgos y fijado con prueba), WR-04 y
+WR-05 (textos de la consola), IN-01, IN-02, IN-03 e IN-06 (prueba de concurrencia con contención real). Diferidos: IN-04
+(preferencia por el único por recibir a nivel envío) e IN-05 (`LEER_CODIGO_BULTO` con el envío ya recibido entero).
+
+## Cobertura de decisiones
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 | 01, 03 | `tests/test_migracion_0018.py` (6); `test_registrar_evento.py::test_codigo_de_bulto_repetido_entre_envios_de_la_cuenta_se_admite`; `test_relaciones.py -k codigo_repetido` | 0018 en dev (`bultos_envio_id_codigo_key` sí, `bultos_cuenta_id_codigo_key` no, índice `bultos_cuenta_codigo`); suite local 4056 passed |
+| D-02 | 03, 06 | `test_plantilla.py -k otra_fila` (7); `test_relaciones.py::test_codigo_repetido_en_el_archivo_al_reanudar_da_los_mismos_motivos`; `Recepcion.test.tsx` (textos de `CODIGO_EN_OTRA_FILA` y `CODIGO_DE_OTRO_ENVIO`) | motivo por fila sin el valor leído; texto corregido en WR-05 |
+| D-03 | 05, 06 | `tests/recepcion/test_identificacion.py` (sesión primero, otras relaciones, AMBIGUO con `relacion_id`, sobrante por sesión de WR-01/WR-02, riesgo de WR-03); `test_concurrencia.py` (homónimos y contención real de IN-06) | sin `MultipleResultsFound` en los logs de dev; AMBIGUO con enlace por relación en la consola |
+| D-04 | 02 | `dominio_check.py`, `glosario.py --check` | ADR-026 (con §Riesgos de WR-03) y nota en ADR-024; `docs/dominio/transiciones.md` y `docs/runbooks/primera-recepcion.md` |
+| D-05 | 05, 06 | `test_lecturas.py -k leer_codigo` (6: 1 y 2 bultos, guía LUCG, daño, idempotencia); `Recepcion.test.tsx`; `e2e/recepcion.spec.ts` | e2e local y e2e-dev en verde con el paso de ME-01 (la referencia del envío 2 pide el rótulo y «recibidos» queda en 1) |
+| D-06 | 04 | `test_registrar_evento.py::test_recepcion_hora_servidor_fija_la_fecha_limite` y `::test_recepcion_hora_servidor_elige_el_contrato_de_hoy`; `test_plazo.py`, `test_novedades.py` y `test_propiedades.py` (postgres) con `hora_servidor`; `test_fecha_limite_desde_contrato_vigente` (IMILE_LLEGADA) intacta | un reloj del dispositivo 90 días adelantado no mueve `fecha_limite`; `hora_dispositivo` se sigue guardando (regla 7) |
+
+**Correspondencia con la revisión de 2.3:** ME-06 → D-01, D-02, D-03 · ME-01 → D-05 · ME-03 → D-06 · D-04 documenta las
+tres (ADR-026).
+
+**Supuestos de RESEARCH:**
+- A1 (admitir códigos repetidos entre relaciones en lugar de rechazarlos): confirmado como D-01, decisión del desarrollador.
+- A4 (sesión primero aunque el bulto esté recibido): aplicado en D-03; tras WR-01/WR-02 la decisión de sobrante sigue la
+  misma regla. Riesgo residual de homónimos genéricos fuera de la sesión: ADR-026 §Riesgos; salida natural, la etiqueta
+  LUCG de 2.4.
+
+**Diferido:** LO-01..LO-08 de `02.3-REVIEW.md` (LO-04, referencias repetidas entre relaciones, no entra: ME-06 trata
+códigos de bulto); hora de IMILE_LLEGADA (sigue con el Scan Time del archivo); Pitfall 8 (orden lexicográfico de
+sintéticos con 10 o más bultos); IN-04 e IN-05 de `02.3.1-REVIEW.md`.
