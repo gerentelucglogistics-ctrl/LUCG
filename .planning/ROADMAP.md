@@ -619,7 +619,7 @@ Plans:
 - [x] 02.4-09-PLAN.md — consola: cliente regenerado, impresión de etiquetas en envío y relación, relación de captura visible (W6)
 - [x] 02.4-10-PLAN.md — consola: «Nuevo envío», crear envío desde sobrante y etiquetar a pedido (W7)
 - [x] 02.4-11-PLAN.md — e2e de captura, herramienta de la compuerta D-10 y runbook de impresión física (W8)
-- [ ] 02.4-12-PLAN.md — suite desde cero, ciclo 1 con 0019 [BLOCKING schema dev] y compuerta D-10 en dev (W9)
+- [x] 02.4-12-PLAN.md — suite desde cero, ciclo 1 con 0019 [BLOCKING schema dev] y compuerta D-10 en dev (W9)
 - [ ] 02.4-13-PLAN.md — verificación D-01..D-10, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W10)
 
 ### Phase 2.5: Clasificación, inventario físico vs lógico, bloqueos
