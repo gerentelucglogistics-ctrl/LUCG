@@ -1,5 +1,6 @@
 import {
   Building2,
+  ClipboardCheck,
   ClipboardList,
   FileCheck,
   GitMerge,
@@ -9,6 +10,7 @@ import {
   PackagePlus,
   ScanLine,
   Search,
+  Shapes,
   ShieldAlert,
   Stethoscope,
   Upload,
@@ -24,6 +26,9 @@ import CierreMes from "./pantallas/CierreMes";
 import { DetalleActa } from "./pantallas/Acta";
 import { ListaActas } from "./pantallas/Actas";
 import Carga from "./pantallas/Carga";
+import Clasificar from "./pantallas/Clasificar";
+import Conteo from "./pantallas/Conteo";
+import Conteos from "./pantallas/Conteos";
 import Equivalencias from "./pantallas/Equivalencias";
 import Diagnostico from "./pantallas/Diagnostico";
 import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
@@ -35,6 +40,7 @@ import Recepcion from "./pantallas/Recepcion";
 import Relacion from "./pantallas/Relacion";
 import Relaciones from "./pantallas/Relaciones";
 import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
+import Retenidos from "./pantallas/Retenidos";
 import Tablero from "./pantallas/Tablero";
 import Usuarios from "./pantallas/Usuarios";
 
@@ -129,6 +135,20 @@ export const rutasConsola: RutaConsola[] = [
     seccion: "Recepción",
     Pantalla: DetalleActa,
     permiso: "actas.ver",
+    oculta: true,
+  },
+  // Bodega (fase 2.5, D-01, D-07, D-18): clasificación, retenidos e inventario, después de Recepción para que la bodega
+  // siga aterrizando en «Buscar envío» (Pitfall 10).
+  { path: "bodega/clasificar", texto: "Clasificar", Icono: Shapes, seccion: "Bodega", Pantalla: Clasificar, permiso: "envios.clasificar" },
+  { path: "bodega/retenidos", texto: "Retenidos", Icono: ShieldAlert, seccion: "Bodega", Pantalla: Retenidos, permiso: "envios.bloquear" },
+  { path: "bodega/conteos", texto: "Inventario", Icono: ClipboardCheck, seccion: "Bodega", Pantalla: Conteos, permiso: "inventario.contar" },
+  {
+    path: "bodega/conteos/:id",
+    texto: "Conteo de inventario",
+    Icono: ClipboardCheck,
+    seccion: "Bodega",
+    Pantalla: Conteo,
+    permiso: "inventario.contar",
     oculta: true,
   },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
