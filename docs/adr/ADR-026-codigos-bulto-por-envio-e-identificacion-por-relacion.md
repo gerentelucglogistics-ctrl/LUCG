@@ -65,3 +65,14 @@
   rótulos genéricos vigentes repetidos; la salida es la etiqueta LUCG de 2.4.
 − Un homónimo de otra relación leído desde la sesión que ya recibió ese código da YA_RECIBIDO; para recibirlo hay que
   abrir la otra relación (supuesto A4 de RESEARCH).
+
+### Riesgos
+- **Un único homónimo por recibir fuera de la sesión se recibe en la otra relación (WR-03 de `02.3.1-REVIEW.md`).**
+  Con rótulos genéricos, si la sesión no anunció el código y en toda la cuenta hay un solo bulto por recibir con ese
+  rótulo, la lectura lo recibe en su relación (RECIBIDO_OTRA_RELACION), aunque la caja física sea otra (de más, o de
+  otro envío de la cuenta). La caja real de esa relación, al leerse después en su sesión, da YA_RECIBIDO y no admite
+  sobrante: queda un bulto «recibido» que no está en bodega y una caja sin registro. Se mantiene D-03 tal cual
+  (decisión del desarrollador); el comportamiento queda fijado por
+  `test_un_solo_homonimo_por_recibir_fuera_de_la_sesion_se_recibe_en_su_relacion`.
+  Mitigación: leer cada caja desde la sesión de la relación que la anunció (la consola enlaza a ella cuando el
+  resultado es de otra relación) y, desde la fase 2.4, la etiqueta LUCG de cada bulto, que es única.
