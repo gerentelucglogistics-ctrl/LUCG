@@ -111,3 +111,78 @@ Cuenta del simulacro: `34633303-ed8c-4744-bb54-f63f5aebba03`; relación B: `498f
 
 Impresión física con lector real y primera recepción real en prod: `docs/runbooks/primera-recepcion.md` §9, no bloquean la
 fase (D-10).
+
+## Revisión de código
+
+`02.4-REVIEW.md`: **16 hallazgos** (0 críticos, 1 alto, 3 medios, 6 bajos, 6 informativos). Corregidos después del ciclo 1
+y antes del ciclo 2 (`02.4-REVIEW-FIX.md`, sin migración nueva, cada uno con una prueba que falla antes del arreglo):
+
+| Hallazgo | Commit | Arreglo |
+|---|---|---|
+| HI-01 | `a5b2746` | La lectura de un bulto de sobrante con envío no se deshace: antes del acta 409 `LECTURA_NO_ANULABLE`, con acta 409 `LECTURA_EN_ACTA`; sin evento y el bulto sigue en RECIBIDO_BODEGA (`test_sobrante_con_envio_no_se_deshace_su_lectura`) |
+| ME-01 | `9b5927d` | «Imprimir etiquetas» abre la pestaña en el clic, sin `opener`; si el navegador la bloquea, aviso con enlace «Abrir PDF» |
+| ME-02 | `490f06c` | Capturar mientras se cierra la relación de captura crea la siguiente o da 409 `RELACION_NO_ABIERTA`, nunca 500 (`test_capturar_mientras_se_cierra_la_relacion_de_captura_crea_otra`) |
+| ME-03 | `e95e4a1` | `relaciones.exige_remitente` única regla; `EstadoRecepcionOut.exige_remitente`; el diálogo del sobrante pide el remitente de OCASIONAL desde el principio |
+
+**HI-01 cambia una regla** (deshacer la lectura, ADR-024): la lectura de un sobrante con envío queda definitiva, porque
+D-02 lo recibe entero en el mismo acto. Necesita la confirmación humana del desarrollador (por LUCG); está anotada en
+STATE.
+
+Diferidos: LO-01..LO-06 e IN-01..IN-06 (lista en `02.4-REVIEW-FIX.md` § Diferidos).
+
+**Suite local tras las correcciones:** API **4304 passed**, cobertura global 98,9 %; `envios` 99 %, `conectores/imile` 99 %,
+`liquidacion` 99 %, `recepcion` 98 %, `etiquetas` 99 %, `auth` + `permisos` 99 %; web **348**, ui **84**, driver **64**;
+lint, typecheck y build en verde.
+
+## Verificación de la fase
+
+`02.4-VERIFICATION.md` (gsd-verifier): **status `human_needed`**, 6/6 criterios de éxito del ROADMAP y 80/80 verdades de
+los planes 01–12 verificadas. Los puntos humanos quedan en `02.4-HUMAN-UAT.md`:
+
+1. «Imprimir etiquetas» en Safari y Chrome reales (corrección ME-01: bloqueo de ventanas emergentes, que jsdom no
+   reproduce).
+2. Impresión física en térmica de 203 dpi y lectura con lector HID y cámara (runbook §9; no bloquea la fase, D-10).
+
+La evidencia del ciclo 1 y de la compuerta D-10 en dev (arriba) es anterior a las correcciones de la revisión; el ciclo 2
+(plan 13, Tarea 2) vuelve a validar en dev (CI, e2e-dev con `recepcion.spec.ts` y `captura-envio.spec.ts`).
+
+## Cobertura de decisiones
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 | 06, 07, 10 | `tests/recepcion/test_captura.py` (31: formulario y sobrante, `test_imile_no_captura`, `test_idempotencia_misma_clave_un_solo_envio`); `tests/recepcion/test_api_captura.py` (10: `POST /capturas` y `/relaciones/{r}/sobrantes/{n}/envio` con permiso e `Idempotency-Key`); `NuevoEnvio.test.tsx`, `Recepcion.test.tsx` | dos puertas, un servicio (`recepcion/captura.py`); e2e `captura-envio.spec.ts` en local y dev (passed) |
+| D-02 | 01, 06, 07, 10 | `test_captura.py -k sobrante` (`test_sobrante_crea_envio_recibido_sin_cambiar_lo_anunciado`, `test_sobrante_en_acta_es_409`, `test_sobrante_doble_toque_crea_un_solo_envio`, `test_sobrante_con_envio_no_se_deshace_su_lectura` de HI-01); `test_actas.py -k "sobrante or captura"` (`test_acta_sobrante_capturado_con_guia_y_fuera_de_esperados`, `test_acta_pdf_muestra_la_guia_del_sobrante_capturado`) | compuerta D-10: acta de A con SOBRANTE con guía `LUCG000001858`, esperados sin cambio, huella verificada |
+| D-03 | 01, 06, 07, 09, 10 | `test_captura.py` (`test_formulario_caja_aqui_crea_y_recibe`, `test_formulario_fecha_limite_con_hora_del_servidor`, `test_formulario_sin_caja_queda_guia_creada_y_se_recibe_por_etiqueta`, `-k captura_cerrada`); `test_actas.py -k captura_cerrada`; `test_concurrencia.py` (ME-02); `test_migracion_0019.py` (9) | relación de captura `dbda0ccc-…` en dev; envío del formulario recibido leyendo su etiqueta (2 bultos) |
+| D-04 | 04, 05, 06 | `test_plantilla.py -k "validar or reservado or remitente"` (`test_validar_fila_y_validar_datos_dan_el_mismo_motivo`); `test_captura.py` (`test_ocasional_sin_remitente_es_422`, `test_ocasional_con_remitente_lo_guarda`, `test_formulario_datos_invalidos_con_el_motivo_de_la_plantilla`, `test_estado_recepcion_dice_si_la_cuenta_exige_remitente` de ME-03); `test_registrar_evento.py -k remitente` | una sola validación (`plantilla.validar_datos`), referencia opcional con sintética `captura` |
+| D-05 | 02, 06 | `test_permisos.py`, `test_permisos_rutas.py`, `tests/envios/test_permisos_evento.py`; `dominio_check.py` (21 estados, 51 transiciones, 32 eventos, sin tipo nuevo); `glosario.py --check` | ENVIO_CREADO + RECEPCION_ESCANEO de la matriz; ADR-027 y enmienda de ADR-026; bodega en `envios.crear`, `envios.capturar`, `etiquetas.imprimir` con paridad código-documento |
+| D-06 | 03 | `tests/etiquetas/test_codigo.py` (9, con hypothesis: ida y vuelta 1..99, rechazo de 0 y 100, `'` → `-`, paridad con `MAX_BULTOS`); `test_migracion_0019.py` (`unique (envio_id, posicion)`) | códigos `LUCG000001853-01` … `LUCG000001858-01` leídos en dev |
+| D-07 | 04, 05, 08 | `tests/envios/test_resolver.py -k etiqueta` (8, incluye `test_etiqueta_de_cuenta_imile_no_resuelve`); `tests/recepcion/test_identificacion.py -k etiqueta`; `test_servicio.py` (auditoría PRIMERA, REIMPRESION, A_PEDIDO) | dev: genérico repetido AMBIGUO, su etiqueta ENCONTRADO nivel `etiqueta`; 3 RECIBIDO por etiqueta; nada nuevo guardado al resolver |
+| D-08 | 08, 10 | `tests/etiquetas/test_servicio.py -k "imile or a_pedido or codigo_propio"` (`test_cuenta_imile_es_409_sin_auditoria`, `test_a_pedido_imprime_el_bulto_con_codigo_propio`, `test_codigo_propio_sin_a_pedido_es_409`); `test_api_etiquetas.py` | PDF por defecto de A solo con los bultos sin código propio; etiqueta a pedido del rótulo genérico (`LUCG000001854-01`) |
+| D-09 | 03, 08 | `tests/etiquetas/test_pdf.py` (12: 100×50 mm, zxing lee Code128 y QR a 203 y 300 dpi, teléfono enmascarado, operador, determinista, `test_servicio_propio_bloqueado`); `test_api_etiquetas.py` (`application/pdf`, `no-store`) | 4 PDF de dev leídos por zxing con 0 faltantes y 0 sobrantes |
+| D-10 | 11, 12, 13 | `scripts/compuerta-2-4.sh` (`bash -n`), proyecto `compuerta-dev-2-4`; `apps/api/scripts/leer_etiquetas.py` (`tests/scripts/test_leer_etiquetas.py`) | compuerta en dev exit 0 (sufijo `REEHYDA`); runbook `primera-recepcion.md` §9 para la impresión física y la primera recepción real (sin bloquear) |
+
+**Preguntas abiertas de RESEARCH (todas resueltas en ADR-027):**
+1. Sobrante con varios bultos: el diálogo pide los bultos presentes y todos se crean y reciben, un `RECEPCION_ESCANEO`
+   cada uno (ADR-027 §5; planes 06 y 10).
+2. Códigos sintéticos sin referencia: referencia `captura` = id del ENVIO_CREADO, códigos `{ref}#i` con
+   `codigo_propio = false`; la consola y el acta muestran el código de etiqueta; las actas emitidas no se tocan
+   (ADR-027 §6; planes 03, 05, 06 y 07).
+3. Sobrante ya en un acta: 409 `SOBRANTE_EN_ACTA`; ya capturado, 409 `SOBRANTE_YA_CAPTURADO` (ADR-027 §5; plan 06).
+4. Etiquetado por defecto de la relación por archivo: los bultos con `codigo_propio = false`; a pedido, un bulto con
+   código propio de una cuenta sin conector; nunca con conector (ADR-027 §9; planes 08, 09 y 10).
+
+**Supuestos de RESEARCH:**
+- A1 (lector HID con distribución latinoamericana envía `'` por `-`): normalizado en `leer_etiqueta`; la lectura real
+  queda en el runbook §9.
+- A2 (visores de PDF respetan `PrintScaling /None`): sin comprobar con hardware; el runbook §9 pide «Tamaño real / 100 %».
+- A3 (bodega puede crear envíos): adoptado en ADR-027 y en la matriz de permisos (`envios.crear` con bodega).
+- A4 (una relación de captura abierta por cuenta como constancia de mostrador): adoptado (índice
+  `relaciones_captura_abierta`, ADR-027).
+- A5 (X = 0,375 mm legible por lectores HID típicos): zxing lo lee a 203 y 300 dpi; la prueba física queda en el
+  runbook §9.
+
+**Diferido:** captura por la propia cuenta (API y portal, fase 5.2; R30 sigue Pending por eso); plantilla CRC
+`SERVICIO_PROPIO` activa (diseñada e inactiva hasta la habilitación postal, D-08 legal); ZPL (fuera, D-09 y
+discreción); IN-04 e IN-05 de `02.3.1-REVIEW.md`; Pitfall 8 de 2.3.1 (orden de sintéticos con 10 o más bultos);
+LO-01..LO-06 e IN-01..IN-06 de `02.4-REVIEW.md`; AMBIGUO de rótulos genéricos en `resolver_referencia` para 2.5 y 3.1,
+con la etiqueta LUCG como salida (el resolvedor ya la reconoce).

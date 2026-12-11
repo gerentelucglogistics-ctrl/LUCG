@@ -30,7 +30,7 @@ Compuerta: un mes real cargado; pendientes y liquidación cuadran con lo calcula
 - [x] 2.2 Máquina de estados completa y custodia; pruebas de toda transición (cerrada en dev el 2026-12-09; evidencia en `.planning/phases/02.2-m-quina-de-estados-completa-y-custodia-pruebas-de-toda-trans/verificacion.md`)
 - [x] 2.3 Relación de llegada, recepción por escaneo, acta, aceptación tácita, notificación (cerrada en dev el 2026-12-10; evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`)
 - [x] 2.3.1 Identificación de bultos en la recepción: códigos repetidos, lectura por referencia y fecha límite con la hora del servidor (INSERTADA; antes de la primera recepción real en prod)
-- [ ] 2.4 Captura rápida, etiqueta LUCG e impresión
+- [x] 2.4 Captura rápida, etiqueta LUCG e impresión (cerrada en dev el 2026-12-11; evidencia en `.planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md`)
 - [ ] 2.5 Clasificación, inventario físico vs lógico, bloqueos
 
 Compuerta: una recepción real con diferencias documentada en acta. **Cumplida en 2.3** (simulacro físico en dev del 2026-12-10: acta PRINCIPAL con recibidos, dañado con foto, faltante y sobrantes, huella y PDF, correo `delivered` y aceptación tácita; evidencia en `.planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md`, sección «Compuerta H2»).
@@ -604,7 +604,7 @@ Plans:
   5. El PDF 100×50 mm lleva Code128 y QR legibles por zxing, teléfono enmascarado y operador responsable; la impresión queda auditada e idempotente; SERVICIO_PROPIO diseñada e inactiva (D-07, D-09).
   6. Cobertura ≥ 90 % en `envios`, `recepcion` y `etiquetas`; e2e local y dev en verde; compuerta D-10 en dev con PDF leído por zxing y acta con diferencias; impresión física y primera recepción real en runbook sin bloquear.
 
-**Plans**: 13 plans en 10 olas
+**Plans**: 13/13 plans complete en 10 olas (cerrada en dev el 2026-12-11; evidencia, cobertura D-01..D-10, revisión y verificación en `.planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md`; ciclo 2 y promoción en el plan 13)
 
 Plans:
 
@@ -620,7 +620,7 @@ Plans:
 - [x] 02.4-10-PLAN.md — consola: «Nuevo envío», crear envío desde sobrante y etiquetar a pedido (W7)
 - [x] 02.4-11-PLAN.md — e2e de captura, herramienta de la compuerta D-10 y runbook de impresión física (W8)
 - [x] 02.4-12-PLAN.md — suite desde cero, ciclo 1 con 0019 [BLOCKING schema dev] y compuerta D-10 en dev (W9)
-- [ ] 02.4-13-PLAN.md — verificación D-01..D-10, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W10)
+- [x] 02.4-13-PLAN.md — verificación D-01..D-10, requisitos, estado, ejecutor a sonnet, ciclo 2 y promoción (W10)
 
 ### Phase 2.5: Clasificación, inventario físico vs lógico, bloqueos
 
