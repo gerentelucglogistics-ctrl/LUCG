@@ -19,7 +19,7 @@ from app.modules.inventario.conteos import (
     listar_bodegas,
     listar_conteos,
 )
-from app.modules.inventario.esquemas import AbrirConteoIn
+from app.modules.inventario.esquemas import AbrirConteoIn, EstadoConteo
 from app.modules.inventario.lecturas import leer_en_conteo
 from tests.envios.conftest import Actores
 from tests.fabricas_bodega import crear_conteo, crear_zona
@@ -79,12 +79,16 @@ def test_abrir_total_audita_y_uno_solo_abierto(sesion_lucg: Session, bodega: Pri
         _abrir(sesion_lucg, bodega)
 
 
-def test_abrir_misma_clave_mismo_conteo(sesion_lucg: Session, bodega: Principal) -> None:
-    datos = AbrirConteoIn(bodega_id=BODEGA_PRINCIPAL)
+def test_abrir_misma_clave_mismo_conteo(
+    sesion_lucg: Session, bodega: Principal, bodega_propia: uuid.UUID
+) -> None:
+    datos = AbrirConteoIn(bodega_id=bodega_propia)
     a = abrir_conteo(sesion_lucg, bodega, datos=datos, clave="misma")
     b = abrir_conteo(sesion_lucg, bodega, datos=datos, clave="misma")
     assert a == b
-    n = sesion_lucg.execute(text("select count(*) from app.conteos_inventario")).scalar_one()
+    n = sesion_lucg.execute(
+        text("select count(*) from app.conteos_inventario where bodega_id = :b"), {"b": bodega_propia}
+    ).scalar_one()
     assert n == 1
 
 
@@ -178,18 +182,28 @@ def test_listar_paginado_con_filtro_de_estado(
     coordinador: Principal,
     cuenta_directo: uuid.UUID,
     zona_activa: uuid.UUID,
+    bodega_propia: uuid.UUID,
 ) -> None:
-    a = _abrir(sesion_lucg, bodega)
-    b = _abrir(sesion_lucg, bodega, filtro_cuenta_id=cuenta_directo)
-    c = _abrir(sesion_lucg, bodega, filtro_zona_id=zona_activa)
+    """El listado es de todas las bodegas: se cuenta solo lo que esta prueba agrega (la base local puede traer
+    conteos de otras corridas) y lo suyo, que es lo más reciente, va primero."""
+
+    def total(estado: EstadoConteo | None) -> int:
+        return listar_conteos(sesion_lucg, estado=estado, posicion=0, limite=1).total
+
+    antes = {e: total(e) for e in (None, "ABIERTO", "ANULADO")}
+    a = _abrir(sesion_lucg, bodega, bodega_id=bodega_propia)
+    b = _abrir(sesion_lucg, bodega, bodega_id=bodega_propia, filtro_cuenta_id=cuenta_directo)
+    c = _abrir(sesion_lucg, bodega, bodega_id=bodega_propia, filtro_zona_id=zona_activa)
     anular_conteo(sesion_lucg, coordinador, conteo_id=b, motivo="x", clave=str(uuid.uuid4()))
 
-    todos = listar_conteos(sesion_lucg, estado=None, posicion=0, limite=50)
-    assert todos.total == 3 and [x.id for x in todos.items] == [c, b, a]  # el más reciente primero
+    todos = listar_conteos(sesion_lucg, estado=None, posicion=0, limite=3)
+    # El más reciente primero.
+    assert todos.total == antes[None] + 3 and [x.id for x in todos.items] == [c, b, a]
     abiertos = listar_conteos(sesion_lucg, estado="ABIERTO", posicion=0, limite=1)
-    assert abiertos.total == 2 and [x.id for x in abiertos.items] == [c]
+    assert abiertos.total == antes["ABIERTO"] + 2 and [x.id for x in abiertos.items] == [c]
     assert [x.id for x in listar_conteos(sesion_lucg, estado="ABIERTO", posicion=1, limite=1).items] == [a]
-    assert [x.id for x in listar_conteos(sesion_lucg, estado="ANULADO", posicion=0, limite=50).items] == [b]
+    anulados = listar_conteos(sesion_lucg, estado="ANULADO", posicion=0, limite=1)
+    assert anulados.total == antes["ANULADO"] + 1 and [x.id for x in anulados.items] == [b]
 
 
 def test_detalle_total_y_ultimas_20_descendente(sesion_lucg: Session, bodega: Principal) -> None:

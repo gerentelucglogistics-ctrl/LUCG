@@ -122,18 +122,23 @@ def test_pdf_cambia_con_la_huella() -> None:
 # --- servicio: PDF perezoso ------------------------------------------------------------------------------
 
 
-def _cerrado(s: Session, bodega: Principal, coordinador: Principal) -> uuid.UUID:
-    datos = AbrirConteoIn(bodega_id=BODEGA_PRINCIPAL)
+def _cerrado(s: Session, bodega: Principal, coordinador: Principal, bodega_id: uuid.UUID) -> uuid.UUID:
+    """Conteo cerrado de una bodega propia de la prueba: no depende de lo que haya en la principal."""
+    datos = AbrirConteoIn(bodega_id=bodega_id)
     conteo = abrir_conteo(s, bodega, datos=datos, clave=str(uuid.uuid4())).id
     cerrar_conteo(s, coordinador, conteo_id=conteo, clave=str(uuid.uuid4()))
     return conteo
 
 
 def test_url_pdf_conteo_sube_una_vez_y_firma_300_s(
-    sesion_lucg: Session, storage_falso: StorageFalso, bodega: Principal, coordinador: Principal
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    bodega: Principal,
+    coordinador: Principal,
+    bodega_propia: uuid.UUID,
 ) -> None:
     s = sesion_lucg
-    conteo = _cerrado(s, bodega, coordinador)
+    conteo = _cerrado(s, bodega, coordinador, bodega_propia)
     bucket, ruta = get_settings().storage_bucket_actas, f"conteos/{conteo}.pdf"
 
     primera = url_pdf_conteo(s, conteo)
@@ -151,12 +156,14 @@ def test_url_pdf_conteo_sube_una_vez_y_firma_300_s(
 
 
 def test_url_pdf_conteo_abierto_o_anulado_409(
-    sesion_lucg: Session, storage_falso: StorageFalso, bodega: Principal, coordinador: Principal
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    bodega: Principal,
+    coordinador: Principal,
+    bodega_propia: uuid.UUID,
 ) -> None:
     s = sesion_lucg
-    conteo = abrir_conteo(
-        s, bodega, datos=AbrirConteoIn(bodega_id=BODEGA_PRINCIPAL), clave=str(uuid.uuid4())
-    ).id
+    conteo = abrir_conteo(s, bodega, datos=AbrirConteoIn(bodega_id=bodega_propia), clave=str(uuid.uuid4())).id
     with error_dominio("CONTEO_NO_CERRADO", 409):
         url_pdf_conteo(s, conteo)
     anular_conteo(s, coordinador, conteo_id=conteo, motivo="Error", clave=str(uuid.uuid4()))
@@ -168,10 +175,14 @@ def test_url_pdf_conteo_abierto_o_anulado_409(
 
 
 def test_pdf_del_conteo_cerrado_tiene_su_huella(
-    sesion_lucg: Session, storage_falso: StorageFalso, bodega: Principal, coordinador: Principal
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    bodega: Principal,
+    coordinador: Principal,
+    bodega_propia: uuid.UUID,
 ) -> None:
     s = sesion_lucg
-    conteo = _cerrado(s, bodega, coordinador)
+    conteo = _cerrado(s, bodega, coordinador, bodega_propia)
     url_pdf_conteo(s, conteo)
     sello = s.execute(text("select huella from app.conteos_inventario where id = :c"), {"c": conteo})
     pdf = storage_falso[get_settings().storage_bucket_actas, f"conteos/{conteo}.pdf"]

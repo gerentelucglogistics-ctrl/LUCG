@@ -27,6 +27,7 @@ from tests.bodega.conftest import (  # noqa: F401 (fixtures de pytest)
     zona_activa,
 )
 from tests.envios.conftest import UBICACION, Actores
+from tests.fabricas import crear_bodega
 
 __all__ = ["BODEGA_PRINCIPAL", "Cabeceras", "error_dominio", "foto_operativa", "principal"]
 
@@ -59,6 +60,17 @@ def foto_operativa(s: Session) -> dict[str, Any]:
             s.execute(text("select estado_operativo::text, count(*) from app.envios group by 1")).all()
         ),
     }
+
+
+@pytest.fixture
+def bodega_propia(sesion_lucg: Session) -> uuid.UUID:  # noqa: F811
+    """Bodega activa solo de esta prueba: sus conteos no comparten la bodega principal con lo que dejaron
+    otras corridas (por ejemplo, las pruebas e2e contra la base local); la prueba cuenta solo lo suyo."""
+    sesion_lucg.execute(text("reset role"))
+    try:
+        return crear_bodega(sesion_lucg, codigo=f"PRUEBA_{uuid.uuid4().hex[:8].upper()}")
+    finally:
+        sesion_lucg.execute(text("set local role lucg_api"))
 
 
 @contextmanager
