@@ -398,3 +398,29 @@ def _sembrar_recepcion(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID, ahora
         p,
     )
     s.execute(text("insert into app.notificaciones (cuenta_id, acta_id) values (:c, :a)"), p)
+    _sembrar_conteo(s, p)
+
+
+def _sembrar_conteo(s: Session, p: dict[str, Any]) -> None:
+    """Conteo de inventario (0020): una cabecera compartida (sin `cuenta_id`, ADR-028; la segunda cuenta
+    sembrada la reutiliza) y una lectura IDENTIFICADO del bulto de la cuenta, como `postgres`."""
+    p["bp"] = BODEGA_PRINCIPAL
+    abierto = (
+        "select id from app.conteos_inventario where bodega_id = :bp and filtro_cuenta_id is null"
+        " and filtro_zona_id is null and estado = 'ABIERTO'"
+    )
+    s.execute(
+        text(
+            "insert into app.conteos_inventario (bodega_id, abierto_por) select :bp, :u"
+            f" where not exists ({abierto})"
+        ),
+        p,
+    )
+    p["k"] = s.execute(text(abierto), p).scalar_one()
+    s.execute(
+        text(
+            "insert into app.conteo_lecturas (conteo_id, cuenta_id, codigo_leido, resultado, envio_id,"
+            " bulto_id, leido_por) values (:k, :c, 'CONTEO-RLS', 'IDENTIFICADO', :e, :b, :u)"
+        ),
+        p,
+    )

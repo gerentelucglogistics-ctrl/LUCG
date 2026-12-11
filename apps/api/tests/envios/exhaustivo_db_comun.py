@@ -12,7 +12,7 @@ Módulo auxiliar (no `test_*`): lo importan `test_exhaustivo_db_usuario.py` y `t
   típica de `docs/dominio/estados.md`. Nunca un INSERT directo de eventos (Pitfall 8). El origen None no
   prepara envío: el caso manda `envio_nuevo` con una referencia única.
 - `resultado_esperado`: el resultado único de un caso, en el orden del servicio (permiso → CORRECCION con su
-  regla propia → oráculo de transiciones.md del plan 04 → custodio D-11).
+  regla propia → oráculo de transiciones.md del plan 04 → bodega, ADR-028 §3 → custodio D-11).
 - `registrar_y_comprobar`: corre el caso en un SAVEPOINT revertido y comprueba «no inserta nada» o
   proyección == derivación con el destino del oráculo.
 """
@@ -38,6 +38,7 @@ from app.modules.envios.errores import (
     EventoSinPermiso,
     PayloadInvalido,
     TransicionInvalida,
+    ZonaRequerida,
 )
 from app.modules.envios.estados import (
     MARCA_CONFLICTO,
@@ -57,8 +58,16 @@ from tests.envios.conftest import (
     comparar_con_derivacion,
     datos_envio,
     nuevo_evento,
+    zona_de_catalogo,
 )
-from tests.envios.test_exhaustivo_puro import _PAYLOADS, _RECAUDO_PREVIO, Esperado, esperado, tablas
+from tests.envios.test_exhaustivo_puro import (
+    _PAYLOADS,
+    _RECAUDO_PREVIO,
+    ZONA_PRUEBA,
+    Esperado,
+    esperado,
+    tablas,
+)
 from tests.fabricas import crear_actor, crear_cuenta_imile, sesion_en
 
 E = EstadoOperativo
@@ -84,6 +93,8 @@ TIPOS_USUARIO: tuple[TipoEvento, ...] = tuple(PERMISO_EVENTO)
 TIPOS_SIN_USUARIO: tuple[TipoEvento, ...] = tuple(t for t in T if t not in PERMISO_EVENTO)
 #: Tipos del envío (no de un bulto): con `bulto_id` son PayloadInvalido (`derivacion._del_envio`).
 TIPOS_DE_ENVIO = frozenset({T.RECAUDO_COBRADO, T.RECAUDO_LEGALIZADO, T.RECAUDO_GIRADO, T.CARGO_GENERADO})
+#: Tipos de bodega con payload obligatorio en el servicio (ADR-028).
+TIPOS_BODEGA = frozenset({T.CLASIFICADO, T.BLOQUEADO, T.DESBLOQUEADO})
 
 MOTIVO = "Prueba exhaustiva contra Postgres"
 ESTADOS_MD = Path(__file__).resolve().parents[4] / "docs" / "dominio" / "estados.md"
@@ -111,12 +122,28 @@ def custodia_tipica() -> dict[EstadoOperativo, TipoCustodia]:
 # --- escenario del módulo ------------------------------------------------------------------------------
 
 
+def payload_de(tipo: TipoEvento, zona: uuid.UUID) -> dict[str, Any]:
+    """Payload de bodega de la exhaustiva pura (CLASIFICADO, BLOQUEADO, DESBLOQUEADO) con la zona real.
+
+    CLASIFICADO confirma la diferencia de recepción (D-05): así la fila CON_DIFERENCIA_RECEPCION · CLASIFICADO
+    sigue VALIDA y DIFERENCIA_SIN_CONFIRMAR no aparece en la exhaustiva (la cubre test_validar_bodega.py).
+    La zona es la misma de la preparación: ZONA_DISTINTA tampoco aparece.
+    """
+    assert tipo in TIPOS_BODEGA, tipo
+    (base,) = _PAYLOADS[tipo]
+    payload = {k: str(zona) if v == ZONA_PRUEBA else v for k, v in base.items()}
+    if tipo is T.CLASIFICADO:
+        payload["confirma_diferencia"] = True
+    return payload
+
+
 @dataclass(frozen=True)
 class Escenario:
     cuenta: uuid.UUID
     actores: dict[str, uuid.UUID]  # rol → usuario real
     segundo_repartidor: uuid.UUID
     envios: dict[tuple[EstadoOperativo, EstadoRecaudo], uuid.UUID]
+    zona: uuid.UUID  # zona activa real: la de la preparación y la de los payloads de bodega
 
     def envio(self, origen: EstadoOperativo, tipo: TipoEvento) -> uuid.UUID:
         """Envío del origen con el recaudo previo que exige el tipo (D-15 de 0.2), PENDIENTE si no."""
@@ -150,7 +177,12 @@ def _llevar_al_origen(
         registrar_evento(s, nuevo_evento(tipo, A.USUARIO, actor_id=coordinador, envio_id=r.envio_id))
     ct, cid = _custodia_del_origen(origen, esc_parcial["segundo"])
     custodia: dict[str, str] = {"tipo": ct.value} | ({} if cid is None else {"id": str(cid)})
-    payload = {"motivo": MOTIVO, "estado_destino": origen.value, "custodia": custodia}
+    payload = {
+        "motivo": MOTIVO,
+        "estado_destino": origen.value,
+        "custodia": custodia,
+        "zona_id": str(esc_parcial["zona"]),
+    }
     registrar_evento(
         s, nuevo_evento(T.CORRECCION, A.USUARIO, actor_id=coordinador, envio_id=r.envio_id, payload=payload)
     )
@@ -165,13 +197,14 @@ def preparar_escenario(conexion_compartida: Connection) -> Escenario:
         cuenta = crear_cuenta_imile(s, "Exhaustiva")
         actores = {rol: crear_actor(s, rol, cuenta_id=cuenta) for rol in ROLES}
         segundo = crear_actor(s, "repartidor")
-        parcial = {"cuenta": cuenta, "actores": actores, "segundo": segundo}
+        zona = zona_de_catalogo(s)
+        parcial = {"cuenta": cuenta, "actores": actores, "segundo": segundo, "zona": zona}
         envios = {
             (origen, recaudo): _llevar_al_origen(s, parcial, origen, recaudo)
             for origen, recaudo in itertools.product(E, _CADENA_RECAUDO)
         }
         s.commit()  # libera el savepoint de la sesión; la transacción del módulo se revierte al final
-    return Escenario(cuenta, actores, segundo, envios)
+    return Escenario(cuenta, actores, segundo, envios, zona)
 
 
 # --- resultado esperado ----------------------------------------------------------------------------------
@@ -212,6 +245,12 @@ def resultado_esperado(
        TransicionInvalida; si sí, VALIDA hacia `destino_correccion` con custodia BODEGA (la del payload).
     2. Oráculo `esperado` de transiciones.md (plan 04): INVALIDA → TransicionInvalida; SIN_CAMBIO; CONFLICTO
        del CONECTOR; VALIDA con destinos.
+    2b. Bodega (ADR-028 §3, `_validar_bodega`): con los payloads de `payload_de` (zona activa, la misma de
+       la preparación; motivo OTRO con observación; diferencia confirmada) solo puede aparecer ZONA_REQUERIDA:
+       un evento VALIDA que no es CORRECCION ni trae zona (CLASIFICADO, DESBLOQUEADO) y deja algún bulto en
+       DISPONIBLE_ASIGNACION de un envío sin zona. Los envíos preparados ya tienen zona (su CORRECCION la
+       trae), así que solo el origen None (envío nuevo) podría darla; hoy ninguna fila desde None llega a
+       DISPONIBLE_ASIGNACION y la regla queda escrita para cuando la matriz cambie.
     3. D-11: si el evento deja custodia REPARTIDOR (fila con custodia REPARTIDOR o TRANSFERENCIA entre
        repartidores), el custodio es el actor (D-12) y debe tener ficha activa: solo el repartidor de la
        fixture → si no, CustodioInvalido. BODEGA pasa siempre (el evento lleva `ubicacion_id = UBICACION`).
@@ -229,6 +268,9 @@ def resultado_esperado(
     o = esperado(origen, tipo, actor)
     if o.tipo == "INVALIDA":
         return Resultado(TransicionInvalida)
+    a_disponible = o.tipo == "VALIDA" and any(h is E.DISPONIBLE_ASIGNACION for h, _ in o.destinos)
+    if a_disponible and origen is None and tipo not in (T.CLASIFICADO, T.DESBLOQUEADO):
+        return Resultado(ZonaRequerida)
     deja_repartidor = (o.tipo == "VALIDA" and any(c == "REPARTIDOR" for _, c in o.destinos)) or (
         o.tipo == "SIN_CAMBIO" and o.mueve_custodia
     )
@@ -274,9 +316,11 @@ def _custodia_destino(
     return literal, {"REPARTIDOR": actor_id, "BODEGA": UBICACION}.get(literal)
 
 
-def _payloads(origen: EstadoOperativo | None, tipo: TipoEvento) -> list[dict[str, Any]]:
+def _payloads(origen: EstadoOperativo | None, tipo: TipoEvento, zona: uuid.UUID) -> list[dict[str, Any]]:
     if tipo is T.CORRECCION:
         return [payload_correccion(origen)]
+    if tipo in TIPOS_BODEGA:
+        return [payload_de(tipo, zona)]
     return _PAYLOADS.get(tipo, [{}])
 
 
@@ -299,7 +343,7 @@ def registrar_y_comprobar(
         r = resultado_esperado(origen, tipo, actor, rol)
     actor_id = esc.actores[rol] if actor is A.USUARIO and rol is not None else None
     alcanzados: set[EstadoOperativo] = set()
-    for payload in _payloads(origen, tipo):
+    for payload in _payloads(origen, tipo, esc.zona):
         savepoint = s.begin_nested()
         try:
             alcanzado = _un_caso(s, esc, origen, tipo, actor, actor_id, payload, r, dirigido, caso)

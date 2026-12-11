@@ -248,3 +248,19 @@ export function BotonImprimir({
     </div>
   );
 }
+
+/** La lista de cuentas de un filtro no cargó (ME-03): se dice, en vez de dejar el selector vacío. */
+export function ErrorCuentas({ alReintentar }: { alReintentar: () => void }) {
+  return (
+    <Aviso
+      tipo="error"
+      accion={
+        <Boton variante="secundario" onClick={alReintentar}>
+          Reintentar
+        </Boton>
+      }
+    >
+      No pudimos cargar las cuentas.
+    </Aviso>
+  );
+}

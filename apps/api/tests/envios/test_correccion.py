@@ -10,7 +10,12 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.envios.errores import CorreccionInvalida, CorreccionSinPermiso, PayloadInvalido
+from app.modules.envios.errores import (
+    CorreccionInvalida,
+    CorreccionSinPermiso,
+    PayloadInvalido,
+    ZonaInvalida,
+)
 from app.modules.envios.esquemas import EventoRegistrado
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
@@ -23,9 +28,12 @@ from tests.envios.conftest import (
     bultos_guardados,
     comparar_con_derivacion,
     datos_envio,
+    de_usuario,
+    envio_dos_bultos,
     nuevo_evento,
 )
 from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto
+from tests.fabricas_bodega import crear_zona
 
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
 MOTIVO = "Entrega registrada por error"
@@ -222,6 +230,7 @@ def test_correccion_auditoria_en_la_misma_transaccion(sesion_lucg: Session, coor
         "estado_recaudo": "NO_APLICA",
         "estado_facturacion": "FACTURABLE",
         "marcas": [],
+        "zona_id": None,
     }
     assert a["valor_nuevo"] == {
         **a["valor_anterior"],
@@ -374,4 +383,78 @@ def test_correccion_por_bulto_sin_estado_destino_no_cambia_nada(
         registrar_evento(sesion_lucg, _correccion(envio_id, coordinador, {"motivo": MOTIVO}, **kw))
         assert foto() == antes
     assert _conteo(sesion_lucg, envio_id)[1] == 3
+    comparar_con_derivacion(sesion_lucg, envio_id)
+
+
+# --- CORRECCION de zona (D-06 de 2.5, ADR-028 §2) --------------------------------------------------
+
+
+def _clasificado(s: Session, actores: Actores, zona: uuid.UUID) -> uuid.UUID:
+    """Envío de dos bultos clasificado (DISPONIBLE_ASIGNACION) en la zona."""
+    envio_id, _ = envio_dos_bultos(s, crear_cuenta(s))
+    ev = de_usuario(actores, TipoEvento.CLASIFICADO, envio_id=envio_id, payload={"zona_id": str(zona)})
+    registrar_evento(s, ev)
+    return envio_id
+
+
+def test_correccion_de_zona_cambia_solo_la_zona_y_audita(
+    sesion_lucg: Session, actores: Actores, coordinador: uuid.UUID, zona_activa: uuid.UUID
+) -> None:
+    envio_id = _clasificado(sesion_lucg, actores, zona_activa)
+    otra = crear_zona(sesion_lucg)
+    antes = (_envio(sesion_lucg, envio_id)["estado_operativo"], bultos_detalle(sesion_lucg, envio_id))
+    ev = _correccion(envio_id, coordinador, {"motivo": MOTIVO, "zona_id": str(otra)})
+    registrar_evento(sesion_lucg, ev)
+    envio = _envio(sesion_lucg, envio_id)
+    assert envio["zona_id"] == otra
+    assert (envio["estado_operativo"], bultos_detalle(sesion_lucg, envio_id)) == antes
+    (a,) = _auditoria(sesion_lucg, envio_id)
+    assert a["valor_anterior"]["zona_id"] == str(zona_activa)
+    assert a["valor_nuevo"]["zona_id"] == str(otra)
+    assert {
+        k: v for k, v in a["valor_nuevo"].items() if k not in ("zona_id", "evento_id", "corrige_evento_id")
+    } == {k: v for k, v in a["valor_anterior"].items() if k != "zona_id"}
+    comparar_con_derivacion(sesion_lucg, envio_id)
+
+
+def test_correccion_de_zona_por_bodega_es_403(
+    sesion_lucg: Session, actores: Actores, zona_activa: uuid.UUID
+) -> None:
+    envio_id = _clasificado(sesion_lucg, actores, zona_activa)
+    antes = _conteo(sesion_lucg, envio_id)
+    ev = _correccion(envio_id, actores["bodega"], {"motivo": MOTIVO, "zona_id": str(crear_zona(sesion_lucg))})
+    with pytest.raises(CorreccionSinPermiso):
+        registrar_evento(sesion_lucg, ev)
+    assert _conteo(sesion_lucg, envio_id) == antes
+    assert _envio(sesion_lucg, envio_id)["zona_id"] == zona_activa
+
+
+@pytest.mark.parametrize("zona", ["inactiva", "inexistente"])
+def test_correccion_de_zona_no_activa_es_zona_invalida(
+    sesion_lucg: Session, actores: Actores, coordinador: uuid.UUID, zona_activa: uuid.UUID, zona: str
+) -> None:
+    envio_id = _clasificado(sesion_lucg, actores, zona_activa)
+    if zona == "inactiva":
+        valor = crear_zona(sesion_lucg)
+        sesion_lucg.execute(text("update app.zonas set activo = false where id = :z"), {"z": valor})
+    else:
+        valor = uuid.uuid4()
+    antes = _conteo(sesion_lucg, envio_id)
+    with pytest.raises(ZonaInvalida) as info:
+        registrar_evento(
+            sesion_lucg, _correccion(envio_id, coordinador, {"motivo": MOTIVO, "zona_id": str(valor)})
+        )
+    assert str(valor) not in info.value.detalle
+    assert _conteo(sesion_lucg, envio_id) == antes
+    assert _envio(sesion_lucg, envio_id)["zona_id"] == zona_activa
+
+
+def test_correccion_con_estado_y_zona_fija_las_dos(
+    sesion_lucg: Session, coordinador: uuid.UUID, zona_activa: uuid.UUID
+) -> None:
+    envio_id, _ = _entregado(sesion_lucg)
+    payload = {"motivo": MOTIVO, "estado_destino": "DISPONIBLE_ASIGNACION", "zona_id": str(zona_activa)}
+    registrar_evento(sesion_lucg, _correccion(envio_id, coordinador, payload))
+    envio = _envio(sesion_lucg, envio_id)
+    assert (envio["estado_operativo"], envio["zona_id"]) == ("DISPONIBLE_ASIGNACION", zona_activa)
     comparar_con_derivacion(sesion_lucg, envio_id)

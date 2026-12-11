@@ -45,6 +45,10 @@ description: Glosario, estados, transiciones y reglas de custodia de la platafor
 - **Acta complementaria**: acta de recepción adicional de una relación ya cerrada una vez, por bultos que llegaron después; cada acta (la principal y las complementarias) se congela con huella y tiene su propio plazo de aceptación (ADR-024).
 - **Aceptación tácita**: el acta queda aceptada (ACEPTADA_TACITA) si la cuenta no la objeta dentro de las 24 horas corridas desde que el proveedor de correo aceptó la notificación; la marca un periódico del worker (ADR-024).
 - **Objeción del acta**: respuesta de la cuenta, por correo, que no acepta el acta; el coordinador la registra en la consola con la hora de recepción y el acta queda OBJETADA hasta resolverla (RESUELTA). No crea estados operativos: lo que implique sobre los envíos se hace con los eventos existentes (ADR-024).
+- **Zona**: zona de reparto de un envío (catálogo `app.zonas`, una por municipio mientras no haya subzonas); la asigna el evento CLASIFICADO, la propone la plataforma por municipio y la confirma el operador; solo cambia con una CORRECCION. Todo bulto DISPONIBLE_ASIGNACION pertenece a un envío con zona (ADR-028).
+- **Conteo de inventario**: sesión por escaneo en una bodega (total o filtrada por cuenta o zona) que compara lo físico con lo lógico al cierre y deja un reporte congelado con huella (presentes, no encontrados, encontrados fuera de inventario, no identificados, movidos durante el conteo y fuera del filtro); es un documento, no registra eventos (ADR-028).
+- **Retenido**: bulto en BLOQUEADO_BODEGA con un motivo de `motivos_bloqueo`; no se asigna a ruta hasta que el coordinador lo desbloquea con observación. Retener un envío retiene todos sus bultos que lo admiten (ADR-028).
+- **No ubicado**: motivo de bloqueo NO_UBICADO («No ubicado en conteo») para un bulto que la plataforma tiene en bodega y un conteo cerrado no encontró; es un motivo de catálogo, no un estado (ADR-028).
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,

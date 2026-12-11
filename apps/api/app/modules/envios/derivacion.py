@@ -49,6 +49,9 @@ Decisiones registradas:
 - `MARCA_FUERA_COBERTURA` (D-08 de 1.2): la agrega un evento del CONECTOR cuyo payload trae
   `fuera_cobertura` igual a true, en la rama de matriz o de llegada tardía; nunca en conflicto ni en
   CORRECCION. Es determinista porque sale del payload del origen, no de lo que agrega el servidor.
+- Zona del envío (D-01, D-06, D-17 de 2.5; ADR-028): la fijan CLASIFICADO, DESBLOQUEADO o CORRECCION con
+  `zona_id` y admitidos por algún bulto; los demás eventos la conservan. Sin validar catálogo: un CLASIFICADO
+  guardado sin zona se deriva igual que antes, con zona None.
 - Ninguna regla depende del nombre de una cuenta; `IMILE_*` son solo valores de TipoEvento.
 """
 
@@ -142,13 +145,17 @@ class Aplicacion:
 
 @dataclass(frozen=True)
 class Correccion:
-    """Payload validado de un evento CORRECCION (D-09). `estado_destino` None = sin cambio de estado (A8)."""
+    """Payload validado de un evento CORRECCION (D-09). `estado_destino` None = sin cambio de estado (A8).
+
+    `zona_id` None = sin cambio de zona (D-06 de 2.5).
+    """
 
     estado_destino: EstadoOperativo | None
     custodia_tipo: TipoCustodia | None
     custodia_id: uuid.UUID | None
     motivo: str
     corrige_evento_id: uuid.UUID | None
+    zona_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -168,12 +175,14 @@ class ProyeccionEnvio:
 
     Estado y custodia del envío se calculan, nunca se guardan aparte: `estado` con `agregar_estado`, custodia
     del bulto representante. Los bultos quedan ordenados por (codigo, id), el orden de `indice_representante`.
+    `zona_id` es del envío y solo entra por eventos (D-01, D-06 de 2.5; ADR-028 §1, §2).
     """
 
     bultos: tuple[EstadoBulto, ...]
     estado_recaudo: EstadoRecaudo
     estado_facturacion: EstadoFacturacion
     marcas: frozenset[str]
+    zona_id: uuid.UUID | None = None
 
     def __post_init__(self) -> None:
         if not self.bultos:
@@ -280,9 +289,10 @@ def leer_correccion(payload: Mapping[str, Any]) -> Correccion:
             custodia_tipo = TipoCustodia(custodia.get("tipo", ""))
             custodia_id = _uuid(custodia.get("id"))
         corrige = _uuid(payload.get("corrige_evento_id"))
+        zona = _uuid(payload.get("zona_id"))
     except ValueError:
-        raise CorreccionInvalida("custodia o corrige_evento_id mal formados") from None
-    return Correccion(destino, custodia_tipo, custodia_id, motivo.strip(), corrige)
+        raise CorreccionInvalida("custodia, corrige_evento_id o zona_id mal formados") from None
+    return Correccion(destino, custodia_tipo, custodia_id, motivo.strip(), corrige, zona)
 
 
 def _facturar(p: Proyeccion, evento_facturable: str) -> Proyeccion:
@@ -459,10 +469,34 @@ def _primera_recepcion(p: ProyeccionEnvio, e: EventoAplicable) -> bool:
     return e.tipo is TipoEvento.RECEPCION_ESCANEO and all(b.estado in POR_RECIBIR for b in p.bultos)
 
 
+_CON_ZONA: frozenset[TipoEvento] = frozenset(
+    {TipoEvento.CLASIFICADO, TipoEvento.DESBLOQUEADO, TipoEvento.CORRECCION}
+)
+
+
+def _zona_del_evento(e: EventoAplicable) -> uuid.UUID | None:
+    """`payload["zona_id"]` de CLASIFICADO, DESBLOQUEADO o CORRECCION (D-01, D-06, D-17 de 2.5).
+
+    Tolerante: un valor mal formado se ignora (sin zona). Validar la zona (activa, de la cuenta) es del
+    servicio para los eventos nuevos; re-derivar lo guardado nunca falla por la zona (WR-02, ADR-028 §3).
+    Una CORRECCION con zona mal formada ya la rechazó `leer_correccion` en `aplicar`.
+    """
+    if e.tipo not in _CON_ZONA:
+        return None
+    try:
+        return _uuid(e.payload.get("zona_id"))
+    except ValueError:
+        return None
+
+
 def aplicar_envio(
     p: ProyeccionEnvio, e: EventoAplicable, *, evento_facturable: str = EVENTO_FACTURABLE_DEFECTO
 ) -> AplicacionEnvio:
-    """Aplica un evento a los bultos que corresponde y deriva el envío (D-01..D-04, ADR-023)."""
+    """Aplica un evento a los bultos que corresponde y deriva el envío (D-01..D-04, ADR-023).
+
+    La zona del envío cambia solo con un evento de `_CON_ZONA` que trae zona y que admitió al menos un bulto;
+    sin zona en el evento, se conserva la anterior (D-01, D-06 de 2.5).
+    """
     if e.tipo in _DE_ENVIO:
         return _del_envio(p, e, evento_facturable)
 
@@ -506,6 +540,9 @@ def aplicar_envio(
         for b in p.bultos
     )
     nueva = replace(p, bultos=bultos, marcas=(p.marcas - quitadas) | agregadas)
+    zona = _zona_del_evento(e)  # aquí `admitidos` no está vacío
+    if zona is not None:
+        nueva = replace(nueva, zona_id=zona)
     if any(_transita(_unidad(p, b), e) for b in objetivos if b.id in admitidos):
         facturada = _facturar(nueva.como_proyeccion(), evento_facturable)
         nueva = replace(nueva, estado_facturacion=facturada.estado_facturacion)

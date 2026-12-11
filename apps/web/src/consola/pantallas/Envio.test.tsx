@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +79,7 @@ function responder(resolver: unknown, detalle: unknown = { data: ENVIO }, custod
     if (ruta === "/api/v1/envios/resolver") return resolver;
     if (ruta === "/api/v1/envios/{envio_id}") return detalle;
     if (ruta === "/api/v1/envios/{envio_id}/custodia") return typeof custodia === "function" ? custodia() : custodia;
+    if (ruta === "/api/v1/bodega/zonas" || ruta === "/api/v1/bodega/motivos-bloqueo") return { data: [] };
     return { data: {} };
   });
 }
@@ -319,5 +320,91 @@ describe("Cadena de custodia", () => {
     act(() => onlineManager.setOnline(false));
     expect(await within(tarjeta).findByText(/Sin conexión/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "LUCG-0001" })).toBeInTheDocument();
+  });
+});
+
+describe("Zona y acciones de bodega del envío", () => {
+  const ZONA = { id: "z1", codigo: "APA-N", nombre: "Apartadó norte" };
+  const RETENIDO = { ...ENVIO, bultos: [{ id: "b1", codigo: "LUCG-0001-1", estado: "BLOQUEADO_BODEGA" }] };
+  const ACCIONES = ["Retener", "Desbloquear", "Corregir zona"];
+
+  function abrirDetalle(detalle: unknown = ENVIO) {
+    responder({ data: undefined }, { data: detalle });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    return screen.findByRole("heading", { name: "LUCG-0001" });
+  }
+
+  const yaPermisos = () => waitFor(() => expect(GET.mock.calls.some(([ruta]) => ruta === "/api/v1/yo")).toBe(true));
+
+  it("muestra la zona del envío junto al municipio", async () => {
+    await abrirDetalle({ ...ENVIO, zona: ZONA });
+    expect(screen.getByText("Zona")).toBeInTheDocument();
+    expect(screen.getByText("Apartadó norte")).toBeInTheDocument();
+  });
+
+  it("sin zona muestra «Sin zona»", async () => {
+    await abrirDetalle({ ...ENVIO, zona: null });
+    expect(screen.getByText("Sin zona")).toBeInTheDocument();
+  });
+
+  it("sin permisos de bodega no muestra ninguna acción", async () => {
+    await abrirDetalle(RETENIDO);
+    await yaPermisos();
+    for (const nombre of ACCIONES) expect(screen.queryByRole("button", { name: nombre })).not.toBeInTheDocument();
+  });
+
+  it("cada acción aparece con su permiso", async () => {
+    permisos = ["envios.bloquear", "envios.desbloquear", "envios.corregir"];
+    await abrirDetalle(RETENIDO);
+    for (const nombre of ACCIONES) expect(await screen.findByRole("button", { name: nombre })).toBeEnabled();
+  });
+
+  it("«Desbloquear» solo aparece si algún bulto está retenido", async () => {
+    permisos = ["envios.desbloquear"];
+    await abrirDetalle({ ...ENVIO, bultos: [{ id: "b1", codigo: "LUCG-0001-1", estado: "DISPONIBLE_ASIGNACION" }] });
+    await yaPermisos();
+    expect(screen.queryByRole("button", { name: "Desbloquear" })).not.toBeInTheDocument();
+  });
+
+  it("«Desbloquear» abre el diálogo de liberar el envío", async () => {
+    permisos = ["envios.desbloquear"];
+    await abrirDetalle(RETENIDO);
+    await userEvent.click(await screen.findByRole("button", { name: "Desbloquear" }));
+    expect(await screen.findByRole("dialog", { name: "Liberar envío" })).toBeInTheDocument();
+  });
+
+  it("«Corregir zona» abre el diálogo con la zona actual", async () => {
+    permisos = ["envios.corregir"];
+    await abrirDetalle({ ...ENVIO, zona: ZONA });
+    await userEvent.click(await screen.findByRole("button", { name: "Corregir zona" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Corregir zona" });
+    expect(within(dialogo).getByText("Zona actual: Apartadó norte.")).toBeInTheDocument();
+  });
+
+  it("si la API rechaza retener con NADA_QUE_RETENER, el diálogo muestra su texto", async () => {
+    permisos = ["envios.bloquear"];
+    responder({ data: undefined }, { data: ENVIO });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === "/api/v1/bodega/motivos-bloqueo"
+        ? { data: [{ codigo: "RETENIDO_POR_CUENTA", nombre: "Retenido por la cuenta", seleccionable: true }] }
+        : base(ruta, ...resto),
+    );
+    POST.mockResolvedValue({ data: undefined, error: { title: "NADA_QUE_RETENER" }, response: new Response(null, { status: 409 }) });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await userEvent.click(await screen.findByRole("button", { name: "Retener" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Retener envío" });
+    await userEvent.click(within(dialogo).getByRole("combobox", { name: "Motivo" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Retenido por la cuenta" }));
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Retener" }));
+    expect(await within(dialogo).findByText(/no tiene bultos que se puedan retener/)).toBeInTheDocument();
+  });
+
+  it("sin conexión las acciones quedan deshabilitadas", async () => {
+    permisos = ["envios.bloquear", "envios.desbloquear", "envios.corregir"];
+    await abrirDetalle(RETENIDO);
+    const botones = await Promise.all(ACCIONES.map((nombre) => screen.findByRole("button", { name: nombre })));
+    act(() => onlineManager.setOnline(false));
+    for (const boton of botones) expect(boton).toBeDisabled();
   });
 });

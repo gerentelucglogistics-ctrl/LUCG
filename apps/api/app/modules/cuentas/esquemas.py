@@ -138,6 +138,14 @@ class ContratoOut(BaseModel):
     operador_responsable: dict[str, Any] | None
 
 
+class CuentaOpcionOut(BaseModel):
+    """Cuenta para el selector de filtro de las pantallas de bodega e inventario: solo id y nombre (ME-03 de
+    2.5). Se sirve con el permiso de la pantalla, no con `cuentas.ver`, que bodega no tiene."""
+
+    id: uuid.UUID
+    nombre: str
+
+
 class ReceptorOpcionOut(BaseModel):
     codigo: str
     nombre: str

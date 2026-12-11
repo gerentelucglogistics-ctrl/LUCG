@@ -24,6 +24,7 @@ from app.modules.envios.estados import ActorTipo, TipoCustodia, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
     UBICACION,
+    ZONA_PURA,
     Actores,
     bultos_detalle,
     comparar_con_derivacion,
@@ -35,6 +36,8 @@ from tests.envios.conftest import (
     envio_imile_legado,
     llevar_a_ruta,
     nuevo_evento,
+    payload_bodega,
+    zona_de_catalogo,
 )
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor, crear_cuenta
 
@@ -50,6 +53,7 @@ B1, B2 = uuid.uuid4(), uuid.uuid4()
 BULTOS = [(B1, "A-1"), (B2, "A-2")]
 ACTOR, OTRO_REPARTIDOR = uuid.uuid4(), uuid.uuid4()
 T0 = datetime(2026, 12, 1, 12, tzinfo=UTC)
+_CLASIFICADO = payload_bodega(_T.CLASIFICADO, ZONA_PURA)
 
 
 class _Reloj:
@@ -87,7 +91,7 @@ def test_tramos_por_bulto_y_del_envio() -> None:
     ev = _Reloj()
     eventos = [
         *_recibidos(ev),
-        ev(_T.CLASIFICADO, bulto_id=B1),
+        ev(_T.CLASIFICADO, bulto_id=B1, payload=_CLASIFICADO),
         ev(_T.ASIGNADO, bulto_id=B1),
         ev(_T.CUSTODIA_REPARTIDOR, bulto_id=B1),
     ]
@@ -123,7 +127,7 @@ def test_eventos_sin_cambio_no_abren_tramo_y_transferencia_si() -> None:
     hora = datetime(2026, 12, 1, 7, tzinfo=UTC)
     eventos = [
         *_recibidos(ev),
-        ev(_T.CLASIFICADO),
+        ev(_T.CLASIFICADO, payload=_CLASIFICADO),
         ev(_T.ASIGNADO),
         ev(_T.CUSTODIA_REPARTIDOR),
         ev(_T.RECAUDO_COBRADO),
@@ -349,8 +353,11 @@ def _custodia_legada_para_otro(s: Session, actores: Actores) -> tuple[uuid.UUID,
         nuevo_evento(_T.IMILE_LLEGADA, CONECTOR, ubicacion_id=UBICACION),
         envio_nuevo=datos_envio(cuenta, guia),
     )
+    zona = zona_de_catalogo(s)
     for tipo in (_T.CLASIFICADO, _T.ASIGNADO):
-        registrar_evento(s, de_usuario(actores, tipo, envio_id=r.envio_id))
+        registrar_evento(
+            s, de_usuario(actores, tipo, envio_id=r.envio_id, payload=payload_bodega(tipo, zona))
+        )
     otro = crear_actor(s, "repartidor")
     evento = uuid.uuid4()
     s.execute(text("reset role"))
@@ -391,9 +398,13 @@ def test_evento_legado_con_custodia_de_otro_sigue_derivando(
     envio, otro = _custodia_legada_para_otro(sesion_lucg, actores)
     comparar_con_derivacion(sesion_lucg, envio)
     [b] = bultos_detalle(sesion_lucg, envio)
+    zona = sesion_lucg.execute(
+        text("select zona_id from app.envios where id = :e"), {"e": envio}
+    ).scalar_one()
     guardado = Guardado(
         ("EN_PODER_REPARTIDOR", "REPARTIDOR", otro),
         {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"])},
+        zona,
     )
     assert not difiere(guardado, derivar_guardado(sesion_lucg, envio))  # lo que mira `comparar`
     r = api.get(f"/api/v1/envios/{envio}/custodia", headers=interno)

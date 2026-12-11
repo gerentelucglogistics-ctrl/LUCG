@@ -8,6 +8,7 @@ tests/conectores/imile/test_cli.
 
 import uuid
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import Engine, text
@@ -330,3 +331,28 @@ def test_error_inesperado_avisa_solo_el_tipo(
     salida = capsys.readouterr()
     assert salida.err.strip() == "custodia: operación interrumpida (RuntimeError)"
     assert "parámetros" not in salida.err
+
+
+def test_difiere_compara_la_zona_del_envio() -> None:
+    zona = uuid.uuid4()
+    con_zona = replace(_derivada(), zona_id=zona)
+    assert not difiere(replace(_guardado(), zona_id=zona), con_zona)
+    assert difiere(_guardado(), con_zona)  # guardada sin zona, derivada con zona
+    assert difiere(replace(_guardado(), zona_id=uuid.uuid4()), con_zona)
+    assert difiere(replace(_guardado(), zona_id=zona), _derivada())
+
+
+def test_sembrar_clasifica_con_zona_y_comparar_da_cero(
+    cuenta_confirmada: uuid.UUID,
+    actores_confirmados: Actores,
+    engine_admin: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert _sembrar(cuenta_confirmada, actores_confirmados) == 0
+    envio = _envio_impreso(capsys.readouterr().out)
+    with engine_admin.connect() as c:
+        zona = c.execute(text("select zona_id from app.envios where id = :e"), {"e": envio}).scalar_one()
+        activa = c.execute(text("select activo from app.zonas where id = :z"), {"z": zona}).scalar_one()
+    assert zona is not None and activa
+    assert main(["comparar", "--cuenta", str(cuenta_confirmada)]) == 0
+    assert "distintos: 0" in capsys.readouterr().out

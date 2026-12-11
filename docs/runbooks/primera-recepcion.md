@@ -151,3 +151,69 @@ anota como anexo.
    `.planning/phases/02.4-captura-r-pida-etiqueta-lucg-e-impresi-n/verificacion.md`, como anexo y sin datos personales:
    la fecha, el número del acta, los conteos (recibidos, faltantes, sobrantes, dañados) y si el lector leyó todas las
    etiquetas (y, si no, el modelo, la distancia y el hallazgo abierto).
+
+## 10. Clasificación, retenidos e inventario (fase 2.5)
+
+Lo que pasa con un bulto **dentro de la bodega**, entre la recepción y la asignación a ruta. La compuerta de la fase ya
+corrió en dev por la consola (`scripts/compuerta-2-5.sh`, D-19); esta sección es el uso diario en bodega. Todo está en
+Consola › Bodega: «Clasificar», «Retenidos» e «Inventario».
+
+1. **Clasificar después de recibir.** Consola › Bodega › Clasificar. Con el cursor en «Código del bulto o guía», leer
+   cada bulto con el lector (o «Usar cámara» en el celular).
+   1. La consola muestra la guía, el bulto, la cuenta, el municipio y la **zona propuesta ya marcada**. Si el bulto va a
+      esa zona, «Confirmar zona» (o Enter con el campo vacío). Si va a otra, elegirla en «Zona» antes de confirmar.
+   2. Si la pantalla avisa que el bulto tiene diferencia de recepción, revisar la caja y marcar «Confirmo que se
+      clasifica con la diferencia» antes de confirmar. Sin esa marca la consola no deja clasificar.
+   3. «El envío tiene varios bultos: lee el código del bulto»: leer el rótulo de la caja, no la guía.
+   4. **AMBIGUO** («El código corresponde a varios bultos»): el mismo rótulo está en varios envíos y la consola no elige.
+      En cuentas **sin conector**, pulsar «Imprimir etiqueta LUCG» en el candidato que corresponde a la caja, pegar la
+      etiqueta sin tapar el rótulo de la cuenta y leerla: desde ahí esa caja se lee por su etiqueta. Si no aparece el
+      botón, leer otro rótulo de la caja.
+   5. **IMILE se clasifica por su guía y nunca se reetiqueta**: se lee la guía IMILE del paquete (se escanea su código).
+      La consola no ofrece etiqueta LUCG para IMILE ni para aliados con conector, y no se pega a mano una etiqueta de otro
+      envío.
+   6. «El bulto ya está clasificado» o «no se puede clasificar en su estado actual»: no insistir; si el bulto no debería
+      estar ahí, retenerlo (punto 2) y avisar al coordinador.
+2. **Retener.** Desde el detalle del envío («Retener») o desde Clasificar cuando la consola ofrece «Retener».
+   1. Elegir el **motivo del catálogo** (por ejemplo «Retenido por solicitud de la cuenta», «Bulto dañado en revisión»,
+      «Dirección en verificación»). Con «Otro motivo» la **observación es obligatoria** y debe decir qué pasa.
+   2. La **foto es opcional**: tomarla cuando el motivo es un daño o algo que se vea en la caja.
+   3. El bulto retenido no sale a ruta. Aparece en Consola › Bodega › Retenidos con el motivo, quién lo retuvo, desde
+      cuándo y los días retenido.
+3. **Liberar.** Solo el **coordinador**, desde Retenidos › «Desbloquear» en la fila del bulto.
+   1. Escribir la observación (qué se revisó y con quién).
+   2. Si el envío todavía no tiene zona, el diálogo pide la **zona** con la propuesta ya marcada: confirmarla o elegir
+      otra. El bulto queda disponible para asignación en esa zona.
+4. **Conteo de inventario.** Consola › Bodega › Inventario › «Abrir conteo».
+   1. Elegir la bodega y qué se cuenta: **toda la bodega, una cuenta o una zona**. Solo puede haber un conteo abierto
+      con los mismos filtros.
+   2. Recorrer los estantes y **escanear cada bulto sin mirar lo esperado**: la pantalla solo muestra cuántos van
+      leídos y las últimas lecturas. Un mismo bulto leído dos veces no cuenta doble.
+   3. Al terminar, el **coordinador** pulsa «Cerrar conteo». El reporte queda congelado con su huella y no cambia.
+   4. **No encontrados:** bultos que el sistema tenía en bodega y nadie leyó. Buscarlos otra vez; si no aparecen, «Retener
+      como no ubicado» en la fila (motivo «No ubicado en conteo»). Si aparecen después, el coordinador los libera desde
+      Retenidos.
+   5. **Fuera de inventario:** bultos leídos que el sistema no tenía en bodega (por ejemplo un faltante del acta que sí
+      llegó). No se corrige a mano: se **decide con los eventos que ya existen** (recibirlo en su relación, registrar el
+      sobrante, o lo que corresponda) y se anota en la observación.
+   6. «No identificados», «Se movieron» y «Fuera del filtro» son informativos: revisar los códigos no identificados
+      (rótulo mal leído, lector mal configurado, §2).
+   7. «Descargar PDF» y guardarlo con la fecha; el PDF lleva la huella del reporte.
+
+### Compuerta del hito H2 (paso humano, no bloquea la fase 2.5)
+
+La **primera recepción real con diferencias en prod, documentada en acta**, cierra el hito H2. La hace la operación de
+LUCG con la mercancía de un cliente real cuando ocurra; **no bloquea el cierre de la fase 2.5** (la compuerta de la fase
+es el simulacro de dev).
+
+1. **Qué revisar.**
+   - El **acta** de esa recepción tiene al menos un **faltante o un sobrante** (o un dañado), con su huella, y la
+     notificación a la cuenta quedó ENVIADA (§4 y §5).
+   - **Clasificación de lo recibido:** cada bulto recibido quedó clasificado en su zona (Bodega › Clasificar) o retenido
+     con su motivo; los que llegaron con diferencia se clasificaron con la confirmación.
+   - **Retenidos:** lo retenido tiene motivo y observación, y lo liberado se liberó con observación y zona.
+   - Si ese día se hace un conteo de la cuenta, el PDF del conteo se guarda junto al acta.
+2. **Dónde dejar la evidencia.** Sin nombres, correos ni teléfonos del cliente: la fecha, el número del acta, sus conteos
+   (recibidos, faltantes, sobrantes, dañados), cuántos bultos se clasificaron y cuántos quedaron retenidos (y el número
+   del conteo, si lo hubo). Se anota en `.planning/STATE.md` (hito H2 cerrado) y como anexo en la verificación de la
+   fase, `.planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md`.

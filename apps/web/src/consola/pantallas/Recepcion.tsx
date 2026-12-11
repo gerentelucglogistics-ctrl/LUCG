@@ -1,4 +1,4 @@
-import { AreaTexto, Aviso, Boton, Campo, Dialogo, DialogoConfirmacion, Selector, VisorEscaneo } from "@lucg/ui";
+import { AreaTexto, Aviso, Boton, Campo, Dialogo, DialogoConfirmacion, Selector } from "@lucg/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Camera, CameraOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -16,9 +16,12 @@ import {
   useSubirFoto,
   useYo,
 } from "../lib/consultas";
-import { iniciarEscaneo } from "../lib/escaner";
-import { comprimirFoto } from "../lib/foto";
+import { Camara } from "../lib/Camara";
+import { CampoFoto } from "../lib/CampoFoto";
+import { textoError } from "../lib/errores";
 import { fechaCorta, fechaHora } from "../lib/formato";
+import { senalLectura } from "../lib/senal";
+import { subirFotoComprimida } from "../lib/subirFoto";
 import { ENLACE, textoFallo } from "../lib/textos";
 import { CAUSAS_DANO, ORIGENES_DANO, textoEstadoRelacion, textoRechazo } from "../lib/textosRecepcion";
 import { useEnLinea } from "../lib/useEnLinea";
@@ -48,37 +51,9 @@ type DialogoAbierto =
 
 const SIN_RED = "La recepción necesita conexión. Las lecturas no se guardan sin red: espera a que vuelva.";
 const FALLO_LECTURA = "No pudimos registrar la lectura. Revisa la conexión y toca «Reintentar».";
-const FALLO_FOTO = "No pudimos preparar la foto. Toma otra o elige un archivo JPEG.";
-
-// --- señales (solo presentación) ---
-
-let audio: AudioContext | null = null;
-
-/** Tono corto con WebAudio (sin archivos); en navegadores sin soporte no suena y nada falla. */
-function tono(hz: number) {
-  try {
-    const Contexto = window.AudioContext ?? (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Contexto) return;
-    audio ??= new Contexto();
-    const oscilador = audio.createOscillator();
-    const volumen = audio.createGain();
-    oscilador.frequency.value = hz;
-    volumen.gain.value = 0.1;
-    oscilador.connect(volumen).connect(audio.destination);
-    oscilador.start();
-    oscilador.stop(audio.currentTime + 0.12);
-  } catch {
-    // sin audio no se pierde nada: el resultado también se ve y se anuncia
-  }
-}
 
 function senal(resultado: LecturaOut["resultado"]) {
-  if (resultado === "RECIBIDO") {
-    tono(880);
-    return;
-  }
-  tono(220);
-  if (typeof navigator.vibrate === "function") navigator.vibrate(200);
+  senalLectura(resultado === "RECIBIDO");
 }
 
 const TIPO_AVISO: Record<LecturaOut["resultado"], "ok" | "info" | "alerta" | "error"> = {
@@ -287,7 +262,12 @@ export default function Recepcion() {
               </form>
 
               {camara && enLinea ? (
-                <Camara avance={a} alLeer={(codigo) => leerDesdeCamara.current(codigo)} />
+                <Camara
+                  escaneados={a.recibidos}
+                  total={a.esperados}
+                  textoProgreso={`${a.recibidos} de ${a.esperados} bultos recibidos`}
+                  alLeer={(codigo) => leerDesdeCamara.current(codigo)}
+                />
               ) : null}
 
               <div aria-live="polite" className="flex flex-col gap-2">
@@ -428,50 +408,6 @@ export default function Recepcion() {
   );
 }
 
-/** Cámara del celular o del portátil: `iniciarEscaneo` ya filtra las repeticiones; se apaga al desmontar. */
-function Camara({ avance, alLeer }: { avance: Avance; alLeer: (codigo: string) => void }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const [error, setError] = useState(false);
-  const alLeerActual = useRef(alLeer);
-  useEffect(() => {
-    alLeerActual.current = alLeer;
-  });
-  useEffect(() => {
-    const elemento = video.current;
-    if (!elemento) return;
-    let vivo = true;
-    let detener: (() => void) | undefined;
-    iniciarEscaneo(elemento, (r) => alLeerActual.current(r.texto)).then(
-      (d) => {
-        // Si la cámara se cerró mientras abría, se apaga enseguida.
-        if (vivo) detener = d;
-        else d();
-      },
-      () => {
-        if (vivo) setError(true);
-      },
-    );
-    return () => {
-      vivo = false;
-      detener?.();
-    };
-  }, []);
-  return (
-    <div className="flex max-w-md flex-col gap-2">
-      {error ? (
-        <Aviso tipo="error">No pudimos abrir la cámara. Revisa el permiso del navegador o usa el lector.</Aviso>
-      ) : null}
-      <VisorEscaneo
-        refVideo={video}
-        escaneados={avance.recibidos}
-        total={avance.esperados}
-        textoProgreso={`${avance.recibidos} de ${avance.esperados} bultos recibidos`}
-        ayuda="Apunta al código del rótulo y mantén el bulto quieto."
-      />
-    </div>
-  );
-}
-
 function PanelResultado({
   resultado,
   relacionId,
@@ -606,52 +542,6 @@ function UltimasLecturas({
       )}
     </section>
   );
-}
-
-/** Foto con la cámara o desde un archivo; se comprime al guardar. */
-function CampoFoto({ etiqueta, foto, alElegir }: { etiqueta: string; foto: File | null; alElegir: (f: File) => void }) {
-  const entrada = useRef<HTMLInputElement>(null);
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-sm font-bold text-ink">{etiqueta}</span>
-      <input
-        ref={entrada}
-        type="file"
-        accept="image/*"
-        className="sr-only"
-        tabIndex={-1}
-        aria-label={etiqueta}
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) alElegir(f);
-          e.target.value = "";
-        }}
-      />
-      <div className="flex items-center gap-3">
-        <Boton variante="secundario" onClick={() => entrada.current?.click()}>
-          <Camera className="size-4" aria-hidden="true" />
-          {foto ? "Cambiar foto" : "Tomar o elegir foto"}
-        </Boton>
-        {foto ? <span className="text-sm text-ink">{foto.name}</span> : null}
-      </div>
-    </div>
-  );
-}
-
-/** Sube la foto (si hay) comprimida y devuelve su id; un fallo de compresión se distingue del de red. */
-async function subirFotoComprimida(subir: ReturnType<typeof useSubirFoto>, foto: File | null): Promise<string | null> {
-  if (!foto) return null;
-  let jpeg: Blob;
-  try {
-    jpeg = await comprimirFoto(foto);
-  } catch {
-    throw new Error(FALLO_FOTO);
-  }
-  return (await subir.mutateAsync(jpeg)).foto_id;
-}
-
-function textoError(e: unknown, porDefecto: string): string {
-  return e instanceof Error && e.message === FALLO_FOTO ? FALLO_FOTO : textoFallo(e, porDefecto);
 }
 
 /** Sobrante (D-08): el código leído, observación y foto opcional; no crea envío. */
