@@ -608,9 +608,9 @@ Plans:
 
 Plans:
 
-- [ ] 02.4-01-PLAN.md — migración 0019: relación de captura, anunciado, sobrante con envío, guía-posición única y auditoría de impresión [BLOCKING schema local] (W1)
-- [ ] 02.4-02-PLAN.md — permisos (bodega en envios.crear, envios.capturar, etiquetas.imprimir), ADR-027, enmienda de ADR-026, transiciones y glosario (W1)
-- [ ] 02.4-03-PLAN.md — módulo etiquetas puro: código derivado, PDF 100×50 con Code128 y QR y lector zxing, sin base (W1)
+- [x] 02.4-01-PLAN.md — migración 0019: relación de captura, anunciado, sobrante con envío, guía-posición única y auditoría de impresión [BLOCKING schema local] (W1)
+- [x] 02.4-02-PLAN.md — permisos (bodega en envios.crear, envios.capturar, etiquetas.imprimir), ADR-027, enmienda de ADR-026, transiciones y glosario (W1)
+- [x] 02.4-03-PLAN.md — módulo etiquetas puro: código derivado, PDF 100×50 con Code128 y QR y lector zxing, sin base (W1)
 - [ ] 02.4-04-PLAN.md — envíos: remitente y nivel «etiqueta» en resolver_referencia (W2)
 - [ ] 02.4-08-PLAN.md — servicio y endpoint de impresión: selección D-08, rechazo IMILE, auditoría e idempotencia (W2)
 - [ ] 02.4-05-PLAN.md — plantilla compartida (validar_datos, CODIGO_RESERVADO, remitente) y etiqueta primero en la recepción (W3)
