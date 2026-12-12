@@ -106,6 +106,8 @@ from app.modules.envios.errores import (
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoSinPermiso,
+    HojaCerrada,
+    HojaInvalida,
     MotivoInvalido,
     PayloadInvalido,
     ReglasContratoInvalidas,
@@ -216,6 +218,7 @@ def _registrar(
             envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas)
         )
         _validar_bodega(s, ev, envio, resultado)  # después de la matriz y antes del custodio (ADR-028 §3)
+        _validar_rutas(s, ev, envio, resultado)  # después de bodega y antes del custodio (ADR-029 §3)
         nueva = resultado.proyeccion
         estado = nueva.estado
         assert estado is not None  # aplicar_envio siempre deja un estado o lanza
@@ -395,6 +398,72 @@ def _zona_activa(s: Session, valor: Any) -> uuid.UUID:
 
 def _con_texto(valor: Any) -> bool:
     return isinstance(valor, str) and bool(valor.strip())
+
+
+# --- payloads de los eventos de ruta (fase 3.1, ADR-029 §3, D-17) ----------------------------------
+
+_HOJA = text(
+    "select h.repartidor_id, h.vehiculo_id, h.estado, r.usuario_id"
+    " from app.hojas_ruta h join app.repartidores r on r.id = h.repartidor_id where h.id = :h"
+)
+
+
+@dataclass(frozen=True)
+class _Hoja:
+    id: uuid.UUID
+    repartidor_id: uuid.UUID  # repartidores.id (la ficha)
+    vehiculo_id: uuid.UUID
+    cerrada: bool
+    usuario_id: uuid.UUID | None  # usuarios.id del repartidor: el de la custodia (Pitfall 12)
+
+
+def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultado: AplicacionEnvio) -> None:
+    """Payloads de los eventos de ruta (ADR-029 §3, D-17). Del servicio y no de la derivación: re-derivar lo
+    guardado no los exige (WR-02). Va después de `_validar_bodega` (un envío sin zona es ZONA_REQUERIDA) y
+    antes del custodio, dentro del SAVEPOINT; aplica a toda puerta y a todo actor.
+
+    - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA.
+    - DESASIGNADO: `hoja_ruta_id` = la hoja vigente de cada bulto; sin hoja vigente (ASIGNADO por
+      CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`.
+    Mensajes sin el uuid recibido (T-3.1-25): HojaInvalida 422, HojaCerrada 409.
+    """
+    payload = ev.payload
+    if ev.tipo is TipoEvento.ASIGNADO:
+        hoja = _hoja(s, _uuid_del_payload(payload, "hoja_ruta_id"))
+        if (
+            _uuid_del_payload(payload, "vehiculo_id") != hoja.vehiculo_id
+            or _uuid_del_payload(payload, "repartidor_id") != hoja.repartidor_id
+        ):
+            raise HojaInvalida("El vehículo y el repartidor deben ser los de la hoja de ruta")
+        if hoja.cerrada:
+            raise HojaCerrada()
+    elif ev.tipo is TipoEvento.DESASIGNADO:
+        for i in resultado.afectados:
+            vigente = resultado.previos[i].hoja_ruta_id
+            if vigente is None:
+                if payload.get("hoja_ruta_id") is not None:
+                    raise HojaInvalida("El bulto no está en una hoja de ruta: se desasigna sin hoja")
+            elif _uuid_del_payload(payload, "hoja_ruta_id") != vigente:
+                raise HojaInvalida("La hoja de ruta debe ser la hoja en la que está el bulto")
+
+
+def _uuid_del_payload(payload: Mapping[str, Any], clave: str) -> uuid.UUID:
+    """Lector tolerante: el uuid de `clave`; si falta o está mal formado → HojaInvalida (sin el valor)."""
+    valor = payload.get(clave)
+    if isinstance(valor, str):
+        try:
+            return uuid.UUID(valor)
+        except ValueError:
+            pass
+    raise HojaInvalida(f"El evento exige {clave}: un identificador válido")
+
+
+def _hoja(s: Session, hoja_id: uuid.UUID) -> _Hoja:
+    """La hoja de ruta; si no existe → HojaInvalida."""
+    fila = s.execute(_HOJA, {"h": hoja_id}).one_or_none()
+    if fila is None:
+        raise HojaInvalida("La hoja de ruta no existe")
+    return _Hoja(hoja_id, fila.repartidor_id, fila.vehiculo_id, fila.estado == "CERRADA", fila.usuario_id)
 
 
 # --- custodio (D-11, D-12, D-13 de 2.2) ------------------------------------------------------------

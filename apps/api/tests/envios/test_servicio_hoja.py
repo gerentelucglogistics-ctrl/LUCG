@@ -1,8 +1,8 @@
 """Hoja vigente del bulto en la proyección (ADR-029 §2, regla 3; fase 3.1).
 
 `registrar_evento` escribe `app.bultos.hoja_ruta_id` en el mismo UPDATE de la proyección, con
-`app.evento_en_curso` (el trigger 0021 lo acepta), y la lee al bloquear el envío. Sin validación de los
-payloads de ruta todavía (plan 07): basta una hoja real para la llave foránea.
+`app.evento_en_curso` (el trigger 0021 lo acepta), y la lee al bloquear el envío. Los payloads de ruta los
+valida `_validar_rutas` (plan 07, `test_validar_rutas.py`).
 """
 
 import uuid
@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.envios.errores import HojaInvalida
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
@@ -97,10 +98,13 @@ def test_custodia_del_repartidor_conserva_la_hoja_y_desasignado_la_limpia(
     comparar_con_derivacion(sesion_lucg, envio)
 
 
-def test_asignado_sin_hoja_deja_la_columna_nula(sesion_lucg: Session, actores: Actores) -> None:
-    """Como lo sembrado en 2.2: un ASIGNADO sin `hoja_ruta_id` deja la hoja nula (Pitfall 2)."""
+def test_asignado_sin_hoja_lo_rechaza_el_servicio(sesion_lucg: Session, actores: Actores) -> None:
+    """ADR-029 §3: desde el plan 07 `registrar_evento` exige la hoja en ASIGNADO (HOJA_INVALIDA) y la hoja
+    sigue nula. La tolerancia con lo sembrado en 2.2 sin payload (Pitfall 2) es de la derivación
+    (`test_derivacion.py`), no del servicio."""
     envio, _ = _a_disponible(sesion_lucg, actores)
-    _registrar(sesion_lucg, actores, _T.ASIGNADO, envio)
+    with pytest.raises(HojaInvalida):
+        _registrar(sesion_lucg, actores, _T.ASIGNADO, envio)
     assert _hojas(sesion_lucg, envio) == [None, None]
     comparar_con_derivacion(sesion_lucg, envio)
 
