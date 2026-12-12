@@ -1052,25 +1052,67 @@ def test_mover_bulto_no_asignado_409(
     assert _codigo_error(exc) == ("TRANSICION_INVALIDA", 409)
 
 
-def test_mover_y_asignar_un_asignado_sin_hoja_vigente(
+def test_mover_un_asignado_sin_hoja_vigente_422(
     sesion_lucg: Session,
     operacion: Actores,
     cuenta_directo: uuid.UUID,
     coordinador: Principal,
     hoja_a: uuid.UUID,
 ) -> None:
-    """Un ASIGNADO alcanzado por CORRECCION no tiene hoja (ADR-029 §2): no se mueve (HOJA_INVALIDA) ni se
-    asigna (YA_ASIGNADO sin hoja, no movible); se desasigna sin hoja por el servicio."""
+    """Un ASIGNADO alcanzado por CORRECCION no tiene hoja (ADR-029 §2): no hay hoja de origen de la que
+    moverlo (HOJA_INVALIDA); se asigna o se desasigna (WR-03)."""
     s = sesion_lucg
     e = _disponible(s, cuenta_directo, operacion)
     _corregir(s, operacion, e.envio_id, E.ASIGNADO)
     with pytest.raises(ErrorDominio) as exc:
         mover(s, coordinador, hoja_a, _mover(e.bultos[0]), _clave())
     assert _codigo_error(exc) == ("HOJA_INVALIDA", 422)
-    with pytest.raises(ErrorDominio) as exc:
-        asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
-    assert _codigo_error(exc) == ("YA_ASIGNADO", 409)
-    assert exc.value.extra == {"hoja_ruta_id": None, "movible": False}
+
+
+def test_asignar_un_asignado_sin_hoja_vigente_lo_libera_y_lo_asigna(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """WR-03 (revisión 3.1; ADR-029 §3 y A5): un ASIGNADO sin hoja no está en ninguna hoja; la lectura lo da
+    ASIGNABLE y asignarlo registra DESASIGNADO sin hoja y ASIGNADO a esta, en el mismo savepoint."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _corregir(s, operacion, e.envio_id, E.ASIGNADO)
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", None)
+    lectura = leer_para_asignar(s, coordinador, hoja_a, codigo=e.codigos[0])
+    assert lectura.resultado == "ASIGNABLE" and lectura.estado_bulto is E.ASIGNADO
+    clave = _clave()
+    r = asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), clave)
+    assert r.resultado == "ASIGNADO" and r.evento_id is not None
+    desasignado, asignado = _eventos_de(s, e.bultos[0])
+    assert desasignado["tipo"] == "DESASIGNADO" and desasignado["payload"] == {}
+    assert desasignado["id"] == uuid.uuid5(NAMESPACE_RUTAS, f"asignaciones:{clave}:{e.bultos[0]}:desasignado")
+    assert asignado["id"] == r.evento_id and asignado["payload"] == _payload_asignado(s, hoja_a)
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_a)
+    _contexto_coordinador(s)
+    comparar_con_derivacion(s, e.envio_id)
+
+
+def test_desasignar_un_asignado_sin_hoja_vigente(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """WR-03 (revisión 3.1; ADR-029 §3): el ASIGNADO sin hoja se libera con DESASIGNADO sin `hoja_ruta_id`."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _corregir(s, operacion, e.envio_id, E.ASIGNADO)
+    datos = DesasignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA)
+    r = desasignar(s, coordinador, hoja_a, datos, _clave())
+    assert r.estado_bulto is E.DISPONIBLE_ASIGNACION
+    (ev,) = _eventos_de(s, e.bultos[0])
+    assert ev["tipo"] == "DESASIGNADO" and ev["payload"] == {}
+    assert _bulto(s, e.bultos[0]) == ("DISPONIBLE_ASIGNACION", None)
 
 
 # --- permisos y HTTP (D-08, T-3.1-41)--------------------------------------------------------------------

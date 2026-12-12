@@ -201,7 +201,9 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
             ocupacion=f"{en_hoja} de {hoja.capacidad}",
             **comun,
         )
-    if b.estado in ADMITE_ASIGNAR:
+    # Un ASIGNADO sin hoja vigente (CORRECCION o sembrado sin payload) no está en ninguna hoja: se asigna
+    # liberándolo antes sin hoja (WR-03; ADR-029 §3 y A5).
+    if b.estado in ADMITE_ASIGNAR or (b.estado == _ASIGNADO and d["vigente_id"] is None):
         return LecturaAsignacionOut(
             resultado="ASIGNABLE",
             avisos=_avisos(d, hoja, ahora),
@@ -347,8 +349,21 @@ def _asignar(
     # Ya en esta hoja (otra consola u otra clave): nada que registrar. Solo si sigue en su trabajo; un
     # REPROGRAMADO conserva la hoja y se vuelve a asignar con evento (WR-01).
     if b.hoja_ruta_id != h.id or b.estado not in ACTIVOS_EN_HOJA:
-        if b.estado == _ASIGNADO:  # otra consola lo asignó a otra hoja entre la lectura y aquí
-            raise YaAsignado(b.hoja_ruta_id, movible=b.hoja_ruta_id is not None)
+        if b.estado == _ASIGNADO and b.hoja_ruta_id is not None:
+            raise YaAsignado(b.hoja_ruta_id, movible=True)  # otra consola lo asignó a otra hoja
+        if b.estado == _ASIGNADO:
+            # Sin hoja vigente (CORRECCION o sembrado sin payload): se libera sin hoja y se asigna, en el
+            # mismo savepoint de `idempotente` (WR-03; ADR-029 §3 y A5).
+            _evento(
+                s,
+                id_=uuid.uuid5(NAMESPACE_RUTAS, f"asignaciones:{clave}:{datos.bulto_id}:desasignado"),
+                tipo=TipoEvento.DESASIGNADO,
+                actor=actor,
+                envio_id=b.envio_id,
+                bulto_id=datos.bulto_id,
+                payload={},
+                hora_dispositivo=datos.hora_dispositivo,
+            )
         evento_id = _evento(
             s,
             id_=uuid.uuid5(NAMESPACE_RUTAS, f"asignaciones:{clave}:{datos.bulto_id}"),
@@ -394,6 +409,8 @@ def _desasignar(
 ) -> DesasignacionOut:
     hoja_compartida(s, hoja_id)
     b = _bulto_bloqueado(s, datos.bulto_id)
+    # Sin hoja vigente (ASIGNADO por CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`
+    # (ADR-029 §3, WR-03); con otra hoja, el servicio responde HOJA_INVALIDA.
     evento_id = _evento(
         s,
         id_=uuid.uuid5(NAMESPACE_RUTAS, f"desasignaciones:{clave}:{datos.bulto_id}"),
@@ -401,7 +418,7 @@ def _desasignar(
         actor=actor,
         envio_id=b.envio_id,
         bulto_id=datos.bulto_id,
-        payload={"hoja_ruta_id": str(hoja_id)},
+        payload={} if b.hoja_ruta_id is None else {"hoja_ruta_id": str(hoja_id)},
         hora_dispositivo=datos.hora_dispositivo,
     )
     return DesasignacionOut(

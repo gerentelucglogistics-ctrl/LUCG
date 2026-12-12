@@ -145,6 +145,9 @@ inventario); ADR-004 no cambia
 - **A4:** tipos de vehículo iniciales MOTO, CARRO, CAMIONETA, FURGON; se agregan por migración (catálogo).
 - **A5:** en prod no hay bultos ASIGNADO hoy; si los hubiera, quedan con hoja nula, no se ven en ninguna hoja y se
   desasignan y reasignan.
+  - *Nota 2026-12-12 (revisión de 3.1, WR-03):* desde la consola, desasignar uno de esos bultos manda el
+    DESASIGNADO sin `hoja_ruta_id` (§3), y leerlo para asignar lo da ASIGNABLE: asignarlo registra DESASIGNADO sin
+    hoja y ASIGNADO a la hoja en la misma transacción. Mover no aplica (no hay hoja de origen: `HOJA_INVALIDA`).
 - **A6:** el usuario repartidor de las pruebas E2E en dev tiene ficha con `usuario_id`; si no, la compuerta la crea.
 - **A7:** las variables de Vercel del driver y CORS ya cubren el driver en dev (lo usa el prototipo); si no, ajuste de
   infraestructura en dev antes del e2e.
