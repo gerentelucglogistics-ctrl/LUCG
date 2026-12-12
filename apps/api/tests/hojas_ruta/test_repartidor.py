@@ -429,4 +429,3 @@ def test_recibir_con_hoja_en_curso_recarga(
     _asignar(s, operacion, e, hoja)
     r = recibir(s, rep_a, _leer(e.codigos[0]), _clave())
     assert r.resultado == "RECIBIDO" and _bulto(s, e.bultos[0])["hoja_ruta_id"] == hoja
-

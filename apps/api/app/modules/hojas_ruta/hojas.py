@@ -156,13 +156,18 @@ def _bulto(f: Any) -> BultoHojaOut:
     )
 
 
+def bultos_de_hoja(s: Session, hoja_id: uuid.UUID) -> list[BultoHojaOut]:
+    """Bultos con esta hoja vigente, sin datos del destinatario (también la pantalla del repartidor)."""
+    return [_bulto(f) for f in s.execute(_BULTOS, {"h": hoja_id}).mappings()]
+
+
 def _detalle(s: Session, hoja_id: uuid.UUID) -> HojaOut:
     """Cabecera, bultos por recibir y recibidos y avisos: los de aptitud en la fecha de la hoja (D-16), el
     repartidor sin municipios (P5) y, ya con la salida, los asignados que no recibió (P3)."""
     h = s.execute(_DETALLE, {"h": hoja_id}).mappings().one_or_none()
     if h is None:
         raise HojaNoEncontrada()
-    bultos = [_bulto(f) for f in s.execute(_BULTOS, {"h": hoja_id}).mappings()]
+    bultos = bultos_de_hoja(s, hoja_id)
     asignados = [b for b in bultos if b.estado == EstadoOperativo.ASIGNADO]
     recibidos = [b for b in bultos if b.estado != EstadoOperativo.ASIGNADO]
 
