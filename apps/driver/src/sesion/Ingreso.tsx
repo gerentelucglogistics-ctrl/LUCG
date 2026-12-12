@@ -25,13 +25,14 @@ export function Ingreso() {
         return;
       }
       // La app no decide permisos (regla 5): solo evita abrir la PWA a quien no reparte; la API exige el suyo en cada ruta.
-      // Si /yo no responde, la sesión se cierra: no queda abierta sin comprobar el rol.
+      // Si /yo no responde, la sesión se cierra: no queda abierta sin comprobar el rol. `scope: "local"` la borra del
+      // teléfono aunque no haya señal (el cierre global solo la borra si el servidor responde).
       const { data: yo } = await api.GET("/api/v1/yo").catch(() => ({ data: undefined }));
       if (yo?.roles.includes("repartidor")) {
         navegar("/", { replace: true });
         return;
       }
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
       setError(yo ? "Esta app es para repartidores" : "No pudimos iniciar sesión. Intenta de nuevo.");
     } catch {
       setError("No pudimos iniciar sesión. Intenta de nuevo.");
