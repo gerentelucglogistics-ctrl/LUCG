@@ -42,7 +42,9 @@ críticos y advertencias corregidos antes del ciclo 1. Suite local: API 5083 pas
 1922/1922 iguales, compuerta 3.1 exit 0 (corrida `E2E-RUT-MXK8C0BF7763`), «Rutas sin hoja (legado)» = 2 bultos (A5).
 gsd-verifier `human_needed`: 6/6 criterios; zona en la tarjeta de escaneo aceptada tal cual; cámara real pendiente
 (manual, no bloquea). R40 Complete; R34 Pending hasta el regreso del vehículo (3.4). Evidencia, ciclo 2 y promoción en
-`.planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md`.
+`.planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md`. Ciclo 2 (PR #90,
+`ae6eb40`) y promoción (PR #91, dev → main por `promover-prod.sh`, merge `8229452`); el run de prod 48997554803 espera
+a jaras97 (el 48879720393 de la 2.5 lo canceló GitHub al encolarlo).
 Pasos humanos de 3.1: jaras97 aprueba prod (la 0021 la aplica deploy-prod); antes de la primera hoja real, runbook
 `docs/runbooks/primera-hoja-ruta.md` (categorías de licencia de los repartidores, municipios, vehículos con SOAT y RTM,
 y CORS del driver en prod); prueba con cámara real en Android e iPhone (`03.1-HUMAN-UAT.md`); jerarquía de licencias B/C
@@ -246,9 +248,9 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   «Conteo»); confirmar HI-01 y ME-01 de `02.5-REVIEW-FIX.md`. Pendiente del agente tras la aprobación: leer el log del
   run aprobado con `gh run view --log` (solo lectura).
 
-- Fase 3.1, pasos humanos: jaras97 aprueba el run de prod de la 3.1 (punta de `main`; aplica las migraciones
-  pendientes hasta la 0021) y rechaza los de SHA antiguo que sigan esperando (detalle y números en «Promoción a prod»
-  del `verificacion.md` de 3.1); antes de la primera hoja real en prod, `docs/runbooks/primera-hoja-ruta.md`
+- Fase 3.1, pasos humanos: jaras97 rechaza el run de prod 48188188487 (SHA antiguo `3702905`, en `waiting`) y aprueba
+  el 48997554803 de la 3.1 (punta de `main`; aplica las migraciones pendientes hasta la 0021; el 48879720393 de la 2.5
+  ya lo canceló GitHub al encolar este); antes de la primera hoja real en prod, `docs/runbooks/primera-hoja-ruta.md`
   (categorías de licencia, municipios, vehículos y CORS del driver en prod); prueba con cámara real en Android e iPhone
   (`03.1-HUMAN-UAT.md`, manual, no bloquea); jerarquía de licencias B/C con el abogado (A1, PR-13). Pendiente del
   agente tras la aprobación: leer el log del run aprobado con `gh run view --log` (solo lectura).
@@ -410,9 +412,9 @@ paso humano de prod: jaras97 aprueba el run 48879720393 (y rechaza el 4818818848
 
 2026-12-12: fase 3.1 cerrada en dev (20 planes, 14 olas): 0021 en dev (PR #88), compuerta 3.1 cumplida, ADR-029,
 revisión con críticos y advertencias corregidos antes del ciclo 1, gsd-verifier `human_needed` (6/6), R40 Complete, R34
-Pending hasta 3.4. Cobertura D-01..D-18 en su `verificacion.md`. Ciclo 2 y `just promover-prod "Fase 3.1: Hojas de
-ruta, vehículos, asignación, recepción y transferencias"` en el plan 20 (números en `verificacion.md`); único paso
-humano de prod: aprobación de jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 3.2`.
+Pending hasta 3.4. Cobertura D-01..D-18 en su `verificacion.md`. Ciclo 2 (PR #90, `ae6eb40`) y promoción (PR #91, dev → main
+por `promover-prod.sh`, merge `8229452`); único paso humano de prod: jaras97 aprueba el run 48997554803 (y rechaza el
+48188188487). Siguiente: `/clear` y `/gsd:discuss-phase 3.2`.
 
 ## Project Reference
 
