@@ -57,9 +57,12 @@ export function HojaRuta() {
   const { id } = useParams();
   const { conCuenta } = useParamsUrl();
   const consulta = useHoja(id);
+  // «Volver» abre la lista en la fecha de la hoja, no en la de hoy.
+  const fecha = consulta.data?.fecha;
+  const query = [conCuenta.slice(1), fecha ? `fecha=${fecha}` : ""].filter(Boolean).join("&");
   return (
     <div className="flex flex-col gap-4">
-      <Link to={`/consola/rutas/hojas${conCuenta}`} className={ENLACE}>
+      <Link to={`/consola/rutas/hojas${query ? `?${query}` : ""}`} className={ENLACE}>
         Volver a las hojas de ruta
       </Link>
       <EstadoConsulta consulta={consulta} queCargar="la hoja de ruta" forma="tarjetas">
@@ -159,12 +162,15 @@ function AsignarPorEscaneo({ hoja, puedeImprimir }: { hoja: Hoja; puedeImprimir:
   const [falloAsignar, setFalloAsignar] = useState<string | null>(null);
   const [moviendo, setMoviendo] = useState(false);
   const [movido, setMovido] = useState<string | null>(null);
+  // Códigos de lecturas anteriores (ya tapadas por otra) que no quedaron asignados: se avisan para volver a leerlos.
+  const [sinAsignar, setSinAsignar] = useState<string[]>([]);
 
   const enfocar = () => setTimeout(() => campo.current?.focus(), 0);
   const vigente = (l: Lectura) => actual.current === l.clave;
+  const anotarSinAsignar = (codigo: string) => setSinAsignar((t) => (t.includes(codigo) ? t : [...t, codigo]));
 
   async function asignar(l: Lectura, bultoId: string) {
-    setFalloAsignar(null);
+    if (vigente(l)) setFalloAsignar(null);
     try {
       const r = await asignarApi.mutateAsync({ bulto_id: bultoId, hora_dispositivo: l.hora, clave: l.clave });
       if (vigente(l)) setAsignado(r);
@@ -172,6 +178,7 @@ function AsignarPorEscaneo({ hoja, puedeImprimir }: { hoja: Hoja; puedeImprimir:
     } catch (e) {
       senalLectura(false);
       if (vigente(l)) setFalloAsignar(textoErrorRutas(e, FALLO_ASIGNAR));
+      else anotarSinAsignar(l.codigo);
     } finally {
       enfocar();
     }
@@ -187,20 +194,22 @@ function AsignarPorEscaneo({ hoja, puedeImprimir }: { hoja: Hoja; puedeImprimir:
     setMovido(null);
     try {
       const r = await leerApi.mutateAsync({ codigo: l.codigo, hora_dispositivo: l.hora });
-      if (!vigente(l)) return;
-      setLeido(r);
+      // Una respuesta tardía no pisa la pantalla de la lectura nueva, pero su asignación sí se hace (lector en ráfaga).
+      if (vigente(l)) setLeido(r);
       // D-09: como Enter en Clasificar, lo asignable se asigna solo; los avisos no bloquean (D-10, D-11).
       if (r.resultado === "ASIGNABLE" && r.bulto_id) await asignar(l, r.bulto_id);
       else senalLectura(false);
     } catch {
       senalLectura(false);
       if (vigente(l)) setFalloLectura(true);
+      else anotarSinAsignar(l.codigo);
     }
   }
 
   function leer(codigo: string) {
     const limpio = codigo.trim();
     if (!limpio || !enLinea) return;
+    setSinAsignar((t) => t.filter((c) => c !== limpio));
     void consultar({ codigo: limpio, clave: crypto.randomUUID(), hora: new Date().toISOString() });
   }
 
@@ -253,6 +262,9 @@ function AsignarPorEscaneo({ hoja, puedeImprimir }: { hoja: Hoja; puedeImprimir:
       {camara && enLinea ? <Camara alLeer={(codigo) => leerDesdeCamara.current(codigo)} /> : null}
 
       <div aria-live="polite" className="flex flex-col gap-2">
+        {sinAsignar.map((codigo) => (
+          <Aviso key={codigo} tipo="error">{`${codigo}: no se asignó. Escanéelo de nuevo.`}</Aviso>
+        ))}
         {falloLectura && lectura ? (
           <Aviso
             tipo="error"
@@ -464,6 +476,18 @@ function BultosHoja({ hoja, puedeDesasignar }: { hoja: Hoja; puedeDesasignar: bo
   const [fallo, setFallo] = useState<string | null>(null);
   const [hecho, setHecho] = useState<string | null>(null);
   const [pendientes, setPendientes] = useState<Record<string, Pendiente>>({});
+
+  // La clave es de una asignación concreta: si el bulto sale de la hoja (la desasignación pasó aunque se perdiera la
+  // respuesta), se olvida; una desasignación posterior tras reasignarlo es otra intención y lleva otra clave (regla 4).
+  // Se ajusta al renderizar cuando cambia la lista (sin efecto: react.dev «You might not need an effect»).
+  const [asignadosVistos, setAsignadosVistos] = useState(hoja.asignados);
+  if (asignadosVistos !== hoja.asignados) {
+    setAsignadosVistos(hoja.asignados);
+    const vivos = new Set(hoja.asignados.map((b) => b.bulto_id));
+    if (Object.keys(pendientes).some((id) => !vivos.has(id))) {
+      setPendientes(Object.fromEntries(Object.entries(pendientes).filter(([id]) => vivos.has(id))));
+    }
+  }
 
   function pedirConfirmacion(bulto: BultoHoja) {
     const p = pendientes[bulto.bulto_id] ?? { bulto, clave: crypto.randomUUID(), hora: new Date().toISOString() };

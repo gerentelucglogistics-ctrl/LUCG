@@ -417,10 +417,25 @@ export function useRepartidores() {
 export type TipoDocumento = NonNullable<Esquemas["RepartidorIn"]["tipo_documento"]>;
 type RepartidorEntrada = Esquemas["RepartidorIn"];
 
+/**
+ * Un repartidor aparece en las hojas (nombre, municipios, licencia por vencer) y en los conductores de los vehículos:
+ * además de la liquidación, se refrescan hojas y vehículos.
+ */
+function useInvalidarRepartidor() {
+  const cliente = useQueryClient();
+  const liquidacion = useInvalidarLiquidacion();
+  return () =>
+    Promise.all([
+      liquidacion(),
+      cliente.invalidateQueries({ queryKey: claves.hojas }),
+      cliente.invalidateQueries({ queryKey: claves.vehiculos }),
+    ]);
+}
+
 export function useCrearRepartidor() {
   return useEscritura(
     (entrada: RepartidorEntrada) => api.POST("/api/v1/repartidores", { body: entrada }),
-    useInvalidarLiquidacion(),
+    useInvalidarRepartidor(),
   );
 }
 
@@ -428,7 +443,7 @@ export function useEditarRepartidor() {
   return useEscritura(
     ({ id, cambios }: { id: string; cambios: Esquemas["RepartidorCambiosIn"] }) =>
       api.PATCH("/api/v1/repartidores/{repartidor_id}", { params: { path: { repartidor_id: id } }, body: cambios }),
-    useInvalidarLiquidacion(),
+    useInvalidarRepartidor(),
   );
 }
 
@@ -1386,10 +1401,17 @@ export function useCatalogosVehiculo() {
   });
 }
 
-/** La ficha cuelga de `vehiculos`: invalidar el prefijo refresca la lista y la ficha. */
+/**
+ * La ficha cuelga de `vehiculos`: invalidar el prefijo refresca la lista y la ficha. Las hojas muestran la placa, la
+ * capacidad y los avisos de SOAT y RTM que la API deriva del vehículo: también se refrescan.
+ */
 function useInvalidarVehiculos() {
   const cliente = useQueryClient();
-  return () => cliente.invalidateQueries({ queryKey: claves.vehiculos });
+  return () =>
+    Promise.all([
+      cliente.invalidateQueries({ queryKey: claves.vehiculos }),
+      cliente.invalidateQueries({ queryKey: claves.hojas }),
+    ]);
 }
 
 export function useCrearVehiculo() {

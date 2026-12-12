@@ -9,6 +9,7 @@ import {
   useVehiculos,
   type Vehiculo,
 } from "../lib/consultas";
+import { useIntencion } from "../lib/clave";
 import { ErrorApi } from "../lib/errores";
 import { fechaCorta } from "../lib/formato";
 import { TEXTO_MOTIVO_APTITUD, textoErrorRutas, textoRuta } from "../lib/textosRutas";
@@ -16,8 +17,8 @@ import { useEnLinea } from "../lib/useEnLinea";
 
 // Diálogos de la hoja de ruta (D-05, D-06, D-12, D-14..D-17). Solo recogen datos y muestran lo que responde la API:
 // aptitud del vehículo y del conductor, avisos, el vehículo por defecto y si la hoja admite salida los decide ella
-// (regla 5). Cada apertura monta el contenido de nuevo: una `Idempotency-Key` por apertura, fija en los reintentos
-// (regla 4); un rechazo no deja la clave guardada en la API, así que el reintento con otro vehículo la reusa.
+// (regla 5). Cada apertura monta el contenido de nuevo; la `Idempotency-Key` es del cuerpo (`useIntencion`): fija al
+// reintentar los mismos datos y nueva si el operador los cambia, que es otra intención (regla 4).
 
 type HojaCreada = Awaited<ReturnType<ReturnType<typeof useCrearHoja>["mutateAsync"]>>;
 type HojaDetalle = Awaited<ReturnType<ReturnType<typeof useRegistrarSalida>["mutateAsync"]>>;
@@ -129,7 +130,7 @@ export function DialogoNuevaHoja(props: PropsDialogoNuevaHoja) {
 }
 
 function ContenidoNuevaHoja({ fecha: fechaInicial, alCerrar, alCrear }: PropsDialogoNuevaHoja) {
-  const [clave] = useState(() => crypto.randomUUID());
+  const intencion = useIntencion();
   const repartidores = useRepartidores();
   const vehiculos = useVehiculos({ estado: "activo" });
   const crear = useCrearHoja();
@@ -151,7 +152,8 @@ function ContenidoNuevaHoja({ fecha: fechaInicial, alCerrar, alCrear }: PropsDia
     setOcupado(true);
     setFallo(null);
     try {
-      const r = await crear.mutateAsync({ repartidor_id: repartidor, fecha, vehiculo_id: vehiculoElegido, clave });
+      const cuerpo = { repartidor_id: repartidor, fecha, vehiculo_id: vehiculoElegido };
+      const r = await crear.mutateAsync({ ...cuerpo, clave: intencion(cuerpo).clave });
       if (r.avisos.length > 0) setHecha(r);
       else alCrear(r.id);
     } catch (e) {
@@ -275,7 +277,7 @@ export function DialogoCambiarVehiculo(props: PropsDialogoCambiarVehiculo) {
 }
 
 function ContenidoCambiarVehiculo({ hoja, alCerrar }: PropsDialogoCambiarVehiculo) {
-  const [clave] = useState(() => crypto.randomUUID());
+  const intencion = useIntencion();
   const vehiculos = useVehiculos({ estado: "activo" });
   const cambiar = useCambiarVehiculo(hoja.id);
   const [vehiculo, setVehiculo] = useState("");
@@ -290,7 +292,7 @@ function ContenidoCambiarVehiculo({ hoja, alCerrar }: PropsDialogoCambiarVehicul
     setOcupado(true);
     setFallo(null);
     try {
-      const r = await cambiar.mutateAsync({ vehiculo_id: vehiculo, clave });
+      const r = await cambiar.mutateAsync({ vehiculo_id: vehiculo, clave: intencion({ vehiculo_id: vehiculo }).clave });
       if (r.avisos.length > 0) setHecha(r);
       else alCerrar();
     } catch (e) {
@@ -366,8 +368,7 @@ function leerKm(texto: string): number | null | undefined {
 }
 
 function ContenidoSalida({ hoja, alCerrar }: PropsDialogoSalida) {
-  const [clave] = useState(() => crypto.randomUUID());
-  const hora = useHoraFija();
+  const intencion = useIntencion();
   const salida = useRegistrarSalida(hoja.id);
   const [km, setKm] = useState("");
   const [confirmando, setConfirmando] = useState(false);
@@ -381,7 +382,9 @@ function ContenidoSalida({ hoja, alCerrar }: PropsDialogoSalida) {
     setOcupado(true);
     setFallo(null);
     try {
-      setHecha(await salida.mutateAsync({ ...(kmLeido === null ? {} : { km: kmLeido }), hora_dispositivo: hora(), clave }));
+      const cuerpo = kmLeido === null ? {} : { km: kmLeido };
+      const { clave, hora } = intencion(cuerpo);
+      setHecha(await salida.mutateAsync({ ...cuerpo, hora_dispositivo: hora, clave }));
     } catch (e) {
       setFallo(e);
     } finally {

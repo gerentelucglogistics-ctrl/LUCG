@@ -2,7 +2,9 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import * as Sentry from "@sentry/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from "react-router-dom";
+import { Aviso, Boton } from "@lucg/ui";
+import { createBrowserRouter, Navigate, RouterProvider, useRouteError, type RouteObject } from "react-router-dom";
+import { reintentarConsulta } from "./hoja/consultas";
 import { MiHoja } from "./hoja/MiHoja";
 import { Guardia } from "./sesion/Guardia";
 import { Ingreso } from "./sesion/Ingreso";
@@ -39,13 +41,35 @@ function Diagnostico() {
   );
 }
 
+/** Un error de pantalla no deja la app en blanco: se informa a Sentry y se ofrece volver a cargar. */
+function ErrorPantalla() {
+  const error = useRouteError();
+  React.useEffect(() => {
+    Sentry.captureException(error);
+  }, [error]);
+  return (
+    <main className="flex min-h-dvh flex-col gap-4 bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))] text-ink">
+      <Aviso
+        tipo="error"
+        accion={
+          <Boton variante="secundario" tamano="pwa" onClick={() => window.location.reload()}>
+            Volver a cargar
+          </Boton>
+        }
+      >
+        Algo falló en la app. Toca «Volver a cargar».
+      </Aviso>
+    </main>
+  );
+}
+
 /**
  * Rutas del driver en todos los ambientes (D-01): ingreso, «Mi hoja» detrás de la guardia y diagnóstico. El prototipo
  * de 0.3 se agrega solo si se pasa (`PROTOTIPOS`); cualquier otra ruta vuelve a «Mi hoja».
  */
 export function crearRutas(Prototipo: React.ComponentType | null): RouteObject[] {
   const rutas: RouteObject[] = [
-    { path: "/ingreso", element: <Ingreso /> },
+    { path: "/ingreso", element: <Ingreso />, errorElement: <ErrorPantalla /> },
     {
       path: "/",
       element: (
@@ -53,6 +77,7 @@ export function crearRutas(Prototipo: React.ComponentType | null): RouteObject[]
           <MiHoja />
         </Guardia>
       ),
+      errorElement: <ErrorPantalla />,
     },
     { path: "/diagnostico", element: <Diagnostico /> },
     { path: "*", element: <Navigate to="/" replace /> },
@@ -73,7 +98,12 @@ export function crearRutas(Prototipo: React.ComponentType | null): RouteObject[]
 // D-04 de 0.3: el prototipo existe solo en dev (lista permitida, nunca "distinto de prod"). Vite resuelve la bandera en
 // el build, así que en prod la rama muere y React.lazy no deja ningún fragmento del prototipo en el paquete.
 const PROTOTIPOS = import.meta.env.DEV || import.meta.env.VITE_APP_ENV === "dev";
-const consultas = new QueryClient();
+/** Cliente de consultas de la app: un 4xx no se reintenta (no mejora y demoraría el aviso varios segundos). */
+export function crearClienteConsultas(): QueryClient {
+  return new QueryClient({ defaultOptions: { queries: { retry: reintentarConsulta } } });
+}
+
+const consultas = crearClienteConsultas();
 const router = createBrowserRouter(crearRutas(PROTOTIPOS ? React.lazy(() => import("./prototipo/Rutas")) : null));
 
 function Raiz() {

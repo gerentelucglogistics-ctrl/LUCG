@@ -111,6 +111,8 @@ describe("Ingreso del repartidor", () => {
     await entrar();
     expect(await screen.findByText("Esta app es para repartidores")).toBeInTheDocument();
     expect(simulado.signOut).toHaveBeenCalledOnce();
+    // Local: borra la sesión del teléfono aunque el servidor no responda (WR-07).
+    expect(simulado.signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(screen.queryByText("Mi hoja")).not.toBeInTheDocument();
   });
 
@@ -121,6 +123,7 @@ describe("Ingreso del repartidor", () => {
     await entrar();
     expect(await screen.findByText("No pudimos iniciar sesión. Intenta de nuevo.")).toBeInTheDocument();
     expect(simulado.signOut).toHaveBeenCalledOnce();
+    expect(simulado.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 
   it("sin red, «Entrar» está deshabilitado y pide señal", async () => {

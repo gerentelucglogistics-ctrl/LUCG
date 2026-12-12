@@ -2,16 +2,21 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reintentarConsulta } from "./consultas";
 import { MiHoja } from "./MiHoja";
 
 const simulado = vi.hoisted(() => ({
   GET: vi.fn(),
   POST: vi.fn(),
+  signOut: vi.fn(),
   alLeer: null as null | ((r: { texto: string; ms: number }) => void),
   activo: false,
 }));
 
-vi.mock("../lib", () => ({ api: { GET: simulado.GET, POST: simulado.POST } }));
+vi.mock("../lib", () => ({
+  api: { GET: simulado.GET, POST: simulado.POST },
+  supabase: { auth: { signOut: simulado.signOut } },
+}));
 
 // La cámara real no existe en jsdom: se captura el callback para simular una lectura.
 vi.mock("../camara/useEscaner", () => ({
@@ -56,8 +61,7 @@ function enRed(valor: boolean) {
   });
 }
 
-function montar() {
-  const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function montar(cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={cliente}>
       <MiHoja />
@@ -85,6 +89,7 @@ beforeEach(() => {
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => `00000000-0000-4000-8000-00000000000${++n}` as `${string}-${string}-${string}-${string}-${string}`);
   Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
   simulado.GET.mockResolvedValue(respuesta(HOJA));
+  simulado.signOut.mockResolvedValue({ error: null });
   simulado.alLeer = null;
   simulado.activo = false;
 });
@@ -157,13 +162,22 @@ describe("Mi hoja", () => {
     expect(screen.queryByRole("button", { name: "Recibir" })).not.toBeInTheDocument();
   });
 
+  it("un resultado que esta versión no conoce muestra un texto neutro en vez de dejar la pantalla en blanco (WR-06)", async () => {
+    simulado.POST.mockResolvedValue(lectura("RESULTADO_NUEVO"));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir("X-1");
+    expect(await screen.findByText("Lectura enviada. Revisa la lista de bultos.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
+  });
+
   it("un fallo de red se reintenta con la misma clave; una lectura nueva usa otra", async () => {
     simulado.POST.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "2 de 3" }));
     montar();
     await screen.findByText("Recibidos 1 de 3");
     const usuario = await escribir("LUCG-0001-2");
-    await usuario.click(await screen.findByRole("button", { name: "Reintentar" }));
+    await usuario.click(await screen.findByRole("button", { name: "Reintentar LUCG-0001-2" }));
     expect(await screen.findByText("Recibido: LUCG-0001 · bulto 2 de 3")).toBeInTheDocument();
     await escribir("LUCG-0001-3");
     await vi.waitFor(() => expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(3));
@@ -240,6 +254,89 @@ describe("Mi hoja", () => {
     const [llamada] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
     expect(cuerpo(llamada).codigo).toBe("LUCG-0001-3");
     expect(clave(llamada)).toBeTruthy();
+  });
+
+  it("una lectura de la cámara mientras va otra espera su turno y no se pierde (WR-03)", async () => {
+    let soltar: (v: unknown) => void = () => undefined;
+    simulado.POST.mockImplementationOnce(() => new Promise((r) => (soltar = r)));
+    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "3 de 3" }));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Escanear bulto" }));
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-2", ms: 40 }));
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-3", ms: 40 }));
+    expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(1);
+    await act(async () => soltar(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "2 de 3" })));
+    await vi.waitFor(() => expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(2));
+    const [a, b] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
+    expect(cuerpo(a).codigo).toBe("LUCG-0001-2");
+    expect(cuerpo(b).codigo).toBe("LUCG-0001-3");
+    expect(await screen.findByText("Recibido: LUCG-0001 · bulto 3 de 3")).toBeInTheDocument();
+  });
+
+  it("el fallo de una lectura sigue a la vista con su «Reintentar» aunque se lea otra caja (WR-03)", async () => {
+    simulado.POST.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "3 de 3" }));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir("LUCG-0001-2");
+    await screen.findByRole("button", { name: "Reintentar LUCG-0001-2" });
+    await escribir("LUCG-0001-3");
+    expect(await screen.findByText("Recibido: LUCG-0001 · bulto 3 de 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar LUCG-0001-2" })).toBeInTheDocument();
+  });
+
+  it("con la tarjeta de «Recibir» abierta, releer la misma caja no la reemplaza ni pisa la respuesta (WR-04)", async () => {
+    let soltar: (v: unknown) => void = () => undefined;
+    simulado.POST.mockImplementation((ruta: string, op: { body: { codigo?: string } }) => {
+      if (ruta.endsWith("/transferencias")) return new Promise((r) => (soltar = r));
+      return Promise.resolve(
+        op.body.codigo === "LUCG-0009-1"
+          ? lectura("TRANSFERIBLE", { bulto_id: "b9", guia_lucg: "LUCG-0009", posicion: "1 de 1", entrega_repartidor_nombre: "Ana" })
+          : lectura("YA_RECIBIDO"),
+      );
+    });
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    const usuario = userEvent.setup();
+    await usuario.click(screen.getByRole("button", { name: "Escanear bulto" }));
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0009-1", ms: 40 }));
+    expect(await screen.findByText("Lo tiene Ana")).toBeInTheDocument();
+    // La cámara vuelve a ver la misma caja: no hay otra lectura ni otra tarjeta.
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0009-1", ms: 40 }));
+    expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(1);
+    await usuario.click(screen.getByRole("button", { name: "Recibir" }));
+    // Mientras va «Recibir», se lee otra caja; la respuesta tardía no pisa ese resultado.
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-1", ms: 40 }));
+    expect(await screen.findByText("Ya lo tienes")).toBeInTheDocument();
+    await act(async () =>
+      soltar(respuesta({ evento_id: "ev", bulto_id: "b9", envio_id: "e9", hoja_ruta_id: "h1", estado_bulto: "EN_PODER_REPARTIDOR" })),
+    );
+    expect(screen.getByText("Ya lo tienes")).toBeInTheDocument();
+    expect(screen.queryByText("Recibido: LUCG-0009 · bulto 1 de 1")).not.toBeInTheDocument();
+  });
+
+  it("«Salir» cierra la sesión en el teléfono y borra los datos cargados (WR-08)", async () => {
+    const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    montar(cliente);
+    await screen.findByText("Recibidos 1 de 3");
+    const salir = screen.getByRole("button", { name: "Salir" });
+    expect(salir.className).toMatch(/h-tactil-pwa|min-h-tactil-pwa/);
+    await userEvent.setup().click(salir);
+    expect(simulado.signOut).toHaveBeenCalledWith({ scope: "local" });
+    await vi.waitFor(() => expect(cliente.getQueryCache().getAll()).toHaveLength(0));
+  });
+
+  it("un 403 dice que el usuario no tiene acceso, ofrece «Salir» y no reintenta (WR-08)", async () => {
+    simulado.GET.mockResolvedValue({ error: { detail: "Sin permiso" }, response: new Response(null, { status: 403 }) });
+    // Con la política de reintentos de la app (main.tsx): el 4xx se muestra sin esperar reintentos.
+    montar(new QueryClient({ defaultOptions: { queries: { retry: reintentarConsulta } } }));
+    expect(
+      await screen.findByText("Tu usuario no tiene acceso a la app de reparto. Pregunta al coordinador o entra con otro usuario."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Revisa la señal/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Salir" }).length).toBeGreaterThan(0);
+    expect(simulado.GET).toHaveBeenCalledTimes(1);
   });
 
   it("no muestra palabras fuera del glosario del repartidor", async () => {

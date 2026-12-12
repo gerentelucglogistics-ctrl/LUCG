@@ -194,6 +194,13 @@ describe("Vehículos", () => {
     const clave = opciones.params.header["Idempotency-Key"];
     expect(clave).toMatch(/^[0-9a-f-]{36}$/);
     expect(POST.mock.calls[1][1].params.header["Idempotency-Key"]).toBe(clave);
+    // Con otra placa es otra intención: otra clave (WR-02).
+    await userEvent.clear(placa);
+    await userEvent.type(placa, "XYZ34E");
+    await userEvent.click(guardar);
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(3));
+    expect(POST.mock.calls[2][1].body.placa).toBe("XYZ34E");
+    expect(POST.mock.calls[2][1].params.header["Idempotency-Key"]).not.toBe(clave);
   });
 
   it("cada apertura del diálogo usa una clave nueva", async () => {
@@ -272,6 +279,29 @@ describe("Vehículos", () => {
     expect(PATCH.mock.calls[0][1].body).toEqual({ activo: false });
     expect(PATCH.mock.calls[0][1].params.header["Idempotency-Key"]).toBeTruthy();
     expect(await screen.findByText("Vehículo ABC12D desactivado.")).toBeInTheDocument();
+  });
+
+  it("abrir otro diálogo mientras se desactiva no pierde el resultado (WR-10)", async () => {
+    permisos = ["vehiculos.editar"];
+    responder();
+    let responderPatch: (v: unknown) => void = () => undefined;
+    PATCH.mockReturnValue(new Promise((r) => (responderPatch = r)));
+    abrir();
+    await userEvent.click((await screen.findAllByRole("button", { name: "Desactivar ABC12D" }))[0]);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desactivar" }));
+    await waitFor(() => expect(PATCH).toHaveBeenCalledOnce());
+    // Mientras la API responde, la fila no deja desactivar de nuevo ni editar ese vehículo.
+    for (const b of screen.getAllByRole("button", { name: "Desactivar ABC12D" })) expect(b).toBeDisabled();
+    for (const b of screen.getAllByRole("button", { name: "Editar ABC12D" })) expect(b).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo vehículo" }));
+    await screen.findByRole("dialog", { name: "Nuevo vehículo" });
+    responderPatch({
+      data: undefined,
+      error: { title: "HOJA_NO_ABIERTA", detail: "x" },
+      response: new Response(null, { status: 409 }),
+    });
+    expect(await screen.findByText("La hoja de ruta ya no está abierta.")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Nuevo vehículo" })).toBeInTheDocument();
   });
 
   describe("relación de vehículos", () => {

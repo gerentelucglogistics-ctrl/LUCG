@@ -167,6 +167,16 @@ describe("HojaRuta", () => {
     expect(screen.getByText("1 bulto asignado sin recibir")).toBeInTheDocument();
   });
 
+  it("«Volver» lleva a la lista en la fecha de la hoja (IN-01)", async () => {
+    responder();
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    expect(screen.getByRole("link", { name: "Volver a las hojas de ruta" })).toHaveAttribute(
+      "href",
+      "/consola/rutas/hojas?fecha=2026-12-12",
+    );
+  });
+
   it("asigna sola una lectura ASIGNABLE con la clave de la lectura y muestra cifras y avisos de la API", async () => {
     responder();
     postear({
@@ -214,6 +224,51 @@ describe("HojaRuta", () => {
     expect(nueva).not.toBe(primera);
     const horas = llamadas(ASIGNAR).map((c) => c.body.hora_dispositivo);
     expect(horas[1]).toBe(horas[0]);
+  });
+
+  it("dos lecturas seguidas: la primera, que responde después, también se asigna (CR-01)", async () => {
+    responder();
+    let soltarPrimera: (v: unknown) => void = () => undefined;
+    const primera = new Promise((r) => (soltarPrimera = r));
+    let lecturas = 0;
+    POST.mockImplementation(async (ruta: string, op: { body: { bulto_id?: string } }) => {
+      if (ruta === LEER) {
+        lecturas += 1;
+        return lecturas === 1 ? primera : ok(leida("ASIGNABLE", { bulto_id: "b10" }));
+      }
+      if (ruta === ASIGNAR) return ok({ ...ASIGNADO, bulto_id: op.body.bulto_id });
+      return ok({});
+    });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    await userEvent.type(campo, "LUCG-000124-1{Enter}");
+    expect(await screen.findByText("Bulto asignado a esta hoja.")).toBeInTheDocument();
+    soltarPrimera(ok(leida("ASIGNABLE", { bulto_id: "b9" })));
+    await waitFor(() => expect(llamadas(ASIGNAR)).toHaveLength(2));
+    expect(llamadas(ASIGNAR).map((c) => c.body.bulto_id).sort()).toEqual(["b10", "b9"]);
+    // La pantalla sigue mostrando la lectura nueva.
+    expect(screen.getByText("Bulto asignado a esta hoja.")).toBeInTheDocument();
+  });
+
+  it("si la lectura anterior no se asigna, lo avisa con su código para volver a leerla (CR-01)", async () => {
+    responder();
+    let soltarPrimera: (v: unknown) => void = () => undefined;
+    const primera = new Promise((r) => (soltarPrimera = r));
+    let lecturas = 0;
+    POST.mockImplementation(async (ruta: string) => {
+      if (ruta === LEER) {
+        lecturas += 1;
+        return lecturas === 1 ? primera : ok(leida("NO_ENCONTRADO", { bulto_id: null }));
+      }
+      if (ruta === ASIGNAR) throw new Error("red");
+      return ok({});
+    });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    await userEvent.type(campo, "XYZ{Enter}");
+    expect(await screen.findByText("No encontramos ningún bulto con ese código.")).toBeInTheDocument();
+    soltarPrimera(ok(leida("ASIGNABLE")));
+    expect(await screen.findByText("LUCG-000123-2: no se asignó. Escanéelo de nuevo.")).toBeInTheDocument();
   });
 
   it("reintenta la lectura que falló por la red", async () => {
@@ -325,6 +380,34 @@ describe("HojaRuta", () => {
     await waitFor(() => expect(llamadas(DESASIGNAR)).toHaveLength(2));
     expect(llamadas(DESASIGNAR)[1].params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
     expect(await screen.findByText(/LUCG-b1-1 desasignado/)).toBeInTheDocument();
+  });
+
+  it("una desasignación nueva tras reasignar el bulto lleva otra clave aunque la anterior perdiera su respuesta (WR-01)", async () => {
+    responder();
+    let ficha = hoja();
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === "/api/v1/hojas-ruta/{hoja_id}" ? ok(ficha) : base(ruta, ...resto),
+    );
+    postear({
+      [DESASIGNAR]: [new Error("red"), {}],
+      [LEER]: [leida("ASIGNABLE", { bulto_id: "b1" })],
+      [ASIGNAR]: [{ ...ASIGNADO, bulto_id: "b1" }],
+    });
+    abrir();
+    await userEvent.click((await screen.findAllByRole("button", { name: /Desasignar/ }))[0]!);
+    // La API sí desasignó, pero la respuesta se perdió: el refresco ya no trae el bulto.
+    ficha = hoja({ asignados: [] });
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desasignar" }));
+    expect(await screen.findByText("Aún no hay bultos asignados")).toBeInTheDocument();
+    // Se vuelve a asignar por escaneo y se desasigna de nuevo.
+    ficha = hoja();
+    await userEvent.type(screen.getByLabelText("Código del bulto o guía"), "LUCG-b1-1{Enter}");
+    await userEvent.click((await screen.findAllByRole("button", { name: /Desasignar/ }))[0]!);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desasignar" }));
+    await waitFor(() => expect(llamadas(DESASIGNAR)).toHaveLength(2));
+    const [antes, despues] = llamadas(DESASIGNAR).map((c) => c.params.header["Idempotency-Key"]);
+    expect(despues).not.toBe(antes);
   });
 
   it("traduce TRANSICION_INVALIDA al desasignar", async () => {

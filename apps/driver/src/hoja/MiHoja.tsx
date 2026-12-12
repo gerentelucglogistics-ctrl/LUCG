@@ -2,17 +2,28 @@
 // API decide si el bulto queda recibido, si ya lo tiene, si es de otro repartidor o si no está en su hoja (regla 5).
 // Sin botón para no llevar un bulto (D-04): lo que no se escanea queda en «Por recibir». 3.2 extiende esta pantalla.
 import { Aviso, AvisoSinConexion, Boton, Campo, Esqueleto, Tarjeta, VisorEscaneo, cn } from "@lucg/ui";
-import { Camera, CircleAlert, CircleCheck, Info, Keyboard, TriangleAlert } from "lucide-react";
+import { Camera, CircleAlert, CircleCheck, Info, Keyboard, LogOut, TriangleAlert } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useEnLinea } from "../cola/contadores";
 import { useEscaner } from "../camara/useEscaner";
-import { useMiHoja, useRecibir, useTransferir, type BultoHoja, type ConClave } from "./consultas";
+import { supabase } from "../lib";
+import { esSinAcceso, useMiHoja, useRecibir, useTransferir, type BultoHoja, type ConClave } from "./consultas";
 import { TEXTOS, textoFallo, textoLoTiene, textoRecibido, textoRecibidos, textoResultado, type TipoResultado } from "./textos";
 
 /** Lo leído con su clave y hora, fijadas al leer: el reintento de la misma lectura las reusa (regla 4). */
 type Lectura = { codigo: string } & ConClave;
+/** Lectura que no llegó a la API: queda en pantalla con su «Reintentar» aunque se lean otras cajas. */
+type Fallida = Lectura & { texto: string };
 /** Tarjeta de un bulto que tiene otro repartidor; su clave se fija al mostrarla y se reusa al reintentar «Recibir». */
-type Transferible = { bulto_id: string; nombre: string | null; guia: string | null; posicion: string | null } & ConClave;
+type Transferible = {
+  /** Código leído que mostró la tarjeta: releer esa misma caja no la reemplaza. */
+  codigo: string;
+  bulto_id: string;
+  nombre: string | null;
+  guia: string | null;
+  posicion: string | null;
+} & ConClave;
 type Resultado = { tipo: TipoResultado; texto: string };
 
 const nuevaClave = (): ConClave => ({ clave: crypto.randomUUID(), hora: new Date().toISOString() });
@@ -36,7 +47,7 @@ function formatoFecha(fecha: string): string {
 }
 
 function CajaResultado({ tipo, children }: { tipo: TipoResultado; children: ReactNode }) {
-  const { borde, icono, Icono } = ESTILO[tipo];
+  const { borde, icono, Icono } = ESTILO[tipo] ?? ESTILO.info;
   return (
     <div className={cn("flex items-start gap-3 rounded-control border border-l-4 border-line bg-white p-3 text-lg font-medium text-ink", borde)}>
       <Icono className={cn("mt-0.5 size-6 shrink-0", icono)} aria-hidden="true" />
@@ -72,35 +83,60 @@ function ListaBultos({ titulo, bultos }: { titulo: string; bultos: BultoHoja[] }
 
 export function MiHoja() {
   const enLinea = useEnLinea();
+  const cliente = useQueryClient();
   const consulta = useMiHoja();
   const recibir = useRecibir();
   const transferir = useTransferir();
   const video = useRef<HTMLVideoElement>(null);
-  // Evita dos lecturas a la vez (la cámara puede leer otro código antes de que llegue la respuesta).
-  const enviando = useRef(false);
+  // Las lecturas van de una en una y en orden: la cámara puede leer otra caja antes de que llegue la respuesta, y esa
+  // lectura espera su turno en vez de perderse (con señal lenta pasa a menudo).
+  const cola = useRef<Lectura[]>([]);
+  const enCurso = useRef<Lectura | null>(null);
   const [escaneando, setEscaneando] = useState(false);
   const [escribiendo, setEscribiendo] = useState(false);
   const [codigo, setCodigo] = useState("");
-  const [lectura, setLectura] = useState<Lectura | null>(null);
   const [resultado, setResultado] = useState<Resultado | null>(null);
-  const [falloLectura, setFalloLectura] = useState<string | null>(null);
+  const [fallidas, setFallidas] = useState<Fallida[]>([]);
   const [transferible, setTransferible] = useState<Transferible | null>(null);
+  // La tarjeta en pantalla, también para las respuestas que llegan después: solo actualizan la tarjeta que las pidió.
+  const tarjeta = useRef<Transferible | null>(null);
   const [falloTransferir, setFalloTransferir] = useState<string | null>(null);
 
   const hoja = consulta.data?.hoja ?? null;
-  const { camara, reintentar } = useEscaner(video, escaneando && enLinea && hoja !== null, ({ texto }) => leer(texto));
+
+  function mostrarTarjeta(t: Transferible | null) {
+    tarjeta.current = t;
+    setTransferible(t);
+  }
+
+  async function procesar() {
+    if (enCurso.current) return;
+    for (let l = cola.current.shift(); l; l = cola.current.shift()) {
+      enCurso.current = l;
+      try {
+        await enviar(l);
+      } finally {
+        enCurso.current = null;
+      }
+    }
+  }
+
+  /** Pone la lectura en la cola; si ese código ya espera o va en camino, no lo repite. */
+  function encolar(l: Lectura) {
+    if ([enCurso.current, ...cola.current].some((x) => x?.codigo === l.codigo)) return;
+    cola.current.push(l);
+    void procesar();
+  }
 
   async function enviar(l: Lectura) {
-    enviando.current = true;
-    setLectura(l);
     setResultado(null);
-    setFalloLectura(null);
-    setTransferible(null);
+    mostrarTarjeta(null);
     setFalloTransferir(null);
     try {
       const r = await recibir.mutateAsync(l);
       if (r.resultado === "TRANSFERIBLE" && r.bulto_id) {
-        setTransferible({
+        mostrarTarjeta({
+          codigo: l.codigo,
           bulto_id: r.bulto_id,
           nombre: r.entrega_repartidor_nombre ?? null,
           guia: r.guia_lucg ?? null,
@@ -112,35 +148,65 @@ export function MiHoja() {
       }
       if (r.resultado === "RECIBIDO") navigator.vibrate?.(80);
     } catch (e) {
-      setFalloLectura(textoFallo(e, TEXTOS.falloLectura));
-    } finally {
-      enviando.current = false;
+      const fallida = { ...l, texto: textoFallo(e, TEXTOS.falloLectura) };
+      setFallidas((f) => [...f.filter((x) => x.clave !== l.clave), fallida]);
     }
   }
 
   function leer(texto: string) {
     const limpio = texto.trim();
-    if (!limpio || !enLinea || enviando.current) return;
-    void enviar({ codigo: limpio, ...nuevaClave() });
+    if (!limpio || !enLinea) return;
+    // Con la tarjeta de «Recibir» abierta, la cámara sigue viendo la misma caja: esa lectura no la reemplaza.
+    if (tarjeta.current?.codigo === limpio) return;
+    // Leer de nuevo una caja que había fallado es una lectura nueva: reemplaza el fallo anterior.
+    setFallidas((f) => f.filter((x) => x.codigo !== limpio));
+    encolar({ codigo: limpio, ...nuevaClave() });
+  }
+
+  const { camara, reintentar } = useEscaner(video, escaneando && enLinea && hoja !== null, ({ texto }) => leer(texto));
+
+  /** «Reintentar» repite la misma lectura con su clave y su hora (regla 4). */
+  function reintentarLectura(f: Fallida) {
+    setFallidas((t) => t.filter((x) => x.clave !== f.clave));
+    encolar({ codigo: f.codigo, clave: f.clave, hora: f.hora });
   }
 
   function escribirCodigo(e: FormEvent) {
     e.preventDefault();
-    if (!codigo.trim() || !enLinea || enviando.current) return;
+    if (!codigo.trim() || !enLinea) return;
     leer(codigo);
     setCodigo("");
   }
 
+  /**
+   * Cierra la sesión en este teléfono (un teléfono compartido pasa a otro repartidor). `scope: "local"` la borra aunque
+   * no haya señal; la guardia lleva al ingreso al enterarse del cierre.
+   */
+  async function salir() {
+    await supabase.auth.signOut({ scope: "local" });
+    cliente.clear();
+  }
+
+  const botonSalir = (
+    <Boton variante="fantasma" tamano="pwa" onClick={() => void salir()}>
+      <LogOut className="size-5" aria-hidden="true" />
+      {TEXTOS.salir}
+    </Boton>
+  );
+
   async function recibirTransferencia() {
-    if (!transferible || !enLinea) return;
+    const t = tarjeta.current;
+    if (!t || !enLinea) return;
     setFalloTransferir(null);
     try {
-      await transferir.mutateAsync(transferible);
-      setResultado({ tipo: "ok", texto: textoRecibido(transferible.guia, transferible.posicion) });
-      setTransferible(null);
+      await transferir.mutateAsync(t);
+      // Si otra lectura ya cambió la pantalla, esta respuesta no la pisa (la lista se refresca igual).
+      if (tarjeta.current?.clave !== t.clave) return;
+      setResultado({ tipo: "ok", texto: textoRecibido(t.guia, t.posicion) });
+      mostrarTarjeta(null);
       navigator.vibrate?.(80);
     } catch (e) {
-      setFalloTransferir(textoFallo(e, TEXTOS.falloRecibir));
+      if (tarjeta.current?.clave === t.clave) setFalloTransferir(textoFallo(e, TEXTOS.falloRecibir));
     }
   }
 
@@ -156,6 +222,12 @@ export function MiHoja() {
         <Esqueleto className="h-tactil-pwa w-full" />
         <Esqueleto className="h-24 w-full" />
       </div>
+    );
+  } else if (consulta.isError && esSinAcceso(consulta.error)) {
+    contenido = (
+      <Aviso tipo="error" accion={botonSalir}>
+        {TEXTOS.sinAcceso}
+      </Aviso>
     );
   } else if (consulta.isError) {
     contenido = (
@@ -215,18 +287,20 @@ export function MiHoja() {
 
         <div aria-live="polite" className="flex flex-col gap-3">
           {resultado ? <CajaResultado tipo={resultado.tipo}>{resultado.texto}</CajaResultado> : null}
-          {falloLectura && lectura ? (
+          {fallidas.map((f) => (
             <Aviso
+              key={f.clave}
               tipo="error"
               accion={
-                <Boton variante="secundario" tamano="pwa" disabled={!enLinea || recibir.isPending} onClick={() => void enviar(lectura)}>
+                <Boton variante="secundario" tamano="pwa" disabled={!enLinea} onClick={() => reintentarLectura(f)}>
                   {TEXTOS.reintentar}
+                  <span className="sr-only"> {f.codigo}</span>
                 </Boton>
               }
             >
-              {falloLectura}
+              <span className="font-bold">{f.codigo}</span>: {f.texto}
             </Aviso>
-          ) : null}
+          ))}
           {transferible ? (
             <Tarjeta className="flex flex-col gap-3 border-l-4 border-l-estado-info">
               <div className="flex items-start gap-3">
@@ -280,8 +354,11 @@ export function MiHoja() {
 
   return (
     <div className="min-h-dvh bg-white text-ink">
-      <header className={cn("box-content flex h-14 items-center border-b border-line bg-white pt-[env(safe-area-inset-top)]", LADOS)}>
+      <header
+        className={cn("box-content flex h-14 items-center justify-between border-b border-line bg-white pt-[env(safe-area-inset-top)]", LADOS)}
+      >
         <span className="font-display text-2xl font-bold text-navy-900">LUCG</span>
+        {botonSalir}
       </header>
       <main className={cn("flex flex-col gap-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]", LADOS)}>
         <div className="flex flex-col gap-1">
