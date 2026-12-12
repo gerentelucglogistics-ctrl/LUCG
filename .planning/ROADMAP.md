@@ -693,7 +693,7 @@ Plans:
 - [x] 03.1-14-PLAN.md — (ola 9) consola: hojas de ruta y diálogos
 - [x] 03.1-15-PLAN.md — (ola 9) driver: «Mi hoja», recepción, transferencia y router único
 - [x] 03.1-16-PLAN.md — (ola 10) consola: detalle de la hoja con asignación por escaneo y sección Rutas del menú
-- [ ] 03.1-17-PLAN.md — (ola 11) e2e local de consola y driver, segundo repartidor de e2e sembrado en CI
+- [x] 03.1-17-PLAN.md — (ola 11) e2e local de consola y driver, segundo repartidor de e2e sembrado en CI
 - [ ] 03.1-18-PLAN.md — (ola 12) herramienta de la compuerta 3.1, repartidores del simulacro y runbook de la primera hoja real
 - [ ] 03.1-19-PLAN.md — (ola 13) suite desde cero, ciclo 1 con la 0021 en dev [BLOCKING schema dev] y compuerta
 - [ ] 03.1-20-PLAN.md — (ola 14) trazabilidad, requisitos, ejecutor a sonnet, ciclo 2 y promoción a prod
