@@ -40,13 +40,13 @@ export default defineConfig({
     {
       name: "local",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { driver },
     },
     {
       name: "local-driver",
-      testMatch: [/driver-offline/, /prototipo-pwa/],
+      testMatch: [/driver-offline/, /prototipo-pwa/, /driver-hoja/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -71,14 +71,14 @@ export default defineConfig({
     {
       name: "dev",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
     {
       // chromium: D-13 se prueba en chromium; la prueba real en iPhone es de la fase 0.3.
       name: "dev-driver",
-      testMatch: [/driver-offline/, /prototipo-pwa/],
+      testMatch: [/driver-offline/, /prototipo-pwa/, /driver-hoja/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
