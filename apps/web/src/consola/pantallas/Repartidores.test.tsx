@@ -287,6 +287,19 @@ describe("Categoría de la licencia y municipios (D-16, D-10)", () => {
     expect(within(dialogo).queryByText(AVISO)).not.toBeInTheDocument();
   });
 
+  it("si las categorías no cargan, lo avisa junto a la licencia (IN-07)", async () => {
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === "/api/v1/vehiculos/catalogos"
+        ? { error: { title: "ERROR" }, response: new Response(null, { status: 500 }) }
+        : base(ruta, ...resto),
+    );
+    const dialogo = await editar("Beto Ríos");
+    expect(
+      await within(dialogo).findByText("No pudimos cargar las categorías de la licencia. Revisa la conexión e inténtalo de nuevo."),
+    ).toBeInTheDocument();
+  });
+
   it("el multiselector «Municipios» manda los códigos elegidos", async () => {
     PATCH.mockResolvedValue({ data: DORA });
     const dialogo = await editar("Dora Vélez");

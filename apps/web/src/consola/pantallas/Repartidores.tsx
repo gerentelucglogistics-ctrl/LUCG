@@ -140,7 +140,8 @@ function DialogoRepartidor({
   const [buscarMunicipio, setBuscarMunicipio] = useState("");
   const vinculaciones = useVinculaciones();
   const catalogoDocumentos = useDocumentosRepartidor();
-  const categorias = useCatalogosVehiculo().data?.categorias ?? [];
+  const catalogosVehiculo = useCatalogosVehiculo();
+  const categorias = catalogosVehiculo.data?.categorias ?? [];
   const catalogoMunicipios = useMunicipios();
   // Sin catálogos no se guarda: la lista de documentos del PATCH saldría vacía y borraría los que hay.
   const catalogosListos = vinculaciones.data !== undefined && catalogoDocumentos.data !== undefined;
@@ -294,6 +295,9 @@ function DialogoRepartidor({
                 alCambiar={(v) => ponerDoc(LICENCIA, { categoria: v })}
                 opciones={opcionesCategoria}
               />
+            ) : null}
+            {t.codigo === LICENCIA && catalogosVehiculo.isError ? (
+              <Aviso tipo="error">No pudimos cargar las categorías de la licencia. Revisa la conexión e inténtalo de nuevo.</Aviso>
             ) : null}
           </div>
         ))}
