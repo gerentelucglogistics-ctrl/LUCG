@@ -53,8 +53,10 @@ from tests.envios.conftest import (
     datos_envio,
     derivar_guardado,
     eventos_aplicables,
+    hoja_de,
     nuevo_evento,
     payload_bodega,
+    payload_rutas,
     proyeccion_guardada,
     zona_de_catalogo,
 )
@@ -117,11 +119,14 @@ def _custodia(custodia: dict[str, Any], actores: Actores) -> dict[str, Any]:
 
 
 def _payload(
-    tipo: TipoEvento, payload: dict[str, Any] | None, actores: Actores, zona: uuid.UUID
+    tipo: TipoEvento, payload: dict[str, Any] | None, actores: Actores, zona: uuid.UUID, s: Session
 ) -> dict[str, Any]:
     """Payload válido para el servicio: SINIESTRO (D-09), bodega (ADR-028) y CORRECCION con custodio real y
     `zona_id` (una corrección a DISPONIBLE_ASIGNACION deja zona; siempre la misma). CLASIFICADO confirma la
-    diferencia de recepción (D-05): las secuencias pasan por CON_DIFERENCIA_RECEPCION."""
+    diferencia de recepción (D-05): las secuencias pasan por CON_DIFERENCIA_RECEPCION. ASIGNADO y
+    CUSTODIA_REPARTIDOR llevan la hoja de hoy del repartidor de `actores` (ADR-029 §3)."""
+    if tipo in (T.ASIGNADO, T.CUSTODIA_REPARTIDOR):
+        return payload_rutas(tipo, hoja_de(s, actores["repartidor"]))
     if tipo is T.SINIESTRO:
         return dict(PAYLOAD_SINIESTRO)
     if tipo is T.CLASIFICADO:
@@ -142,7 +147,7 @@ def _registrar_secuencia(s: Session, envio_id: uuid.UUID, pasos: Sequence[Paso],
             envio_id=envio_id,
             actor_id=actor_para(actores, tipo) if actor is USUARIO else None,
             ubicacion_id=UBICACION,
-            payload=_payload(tipo, payload, actores, zona),
+            payload=_payload(tipo, payload, actores, zona, s),
         )
         try:
             registrar_evento(s, ev)
@@ -286,7 +291,7 @@ def _caso_bultos(
             bulto_id=bulto_id,
             actor_id=actor_para(actores, tipo) if actor is USUARIO else None,
             ubicacion_id=UBICACION,
-            payload=_payload(tipo, payload, actores, zona),
+            payload=_payload(tipo, payload, actores, zona, s),
         )
         antes = bultos_detalle(s, r.envio_id), proyeccion_guardada(s, r.envio_id)
         try:
