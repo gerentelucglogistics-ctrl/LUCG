@@ -136,6 +136,8 @@ jobs:
       E2E_PASS_ADMIN: ${{ secrets.E2E_PASS_ADMIN }}
       E2E_USER_REPARTIDOR: ${{ secrets.E2E_USER_REPARTIDOR }}
       E2E_PASS_REPARTIDOR: ${{ secrets.E2E_PASS_REPARTIDOR }}
+      E2E_USER_REPARTIDOR_2: ${{ secrets.E2E_USER_REPARTIDOR_2 }}
+      E2E_PASS_REPARTIDOR_2: ${{ secrets.E2E_PASS_REPARTIDOR_2 }}
       E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}
       E2E_PASS_CUENTA_A: ${{ secrets.E2E_PASS_CUENTA_A }}
       E2E_USER_CUENTA_B: ${{ secrets.E2E_USER_CUENTA_B }}
@@ -144,6 +146,13 @@ jobs:
       - uses: actions/checkout@v7
       - run: ./scripts/sembrar-usuario-e2e.sh dev
       - run: ./scripts/sembrar-usuario-repartidor.sh dev
+      # Segundo repartidor de e2e (fase 3.1: transferencia entre repartidores). Sin sus secretos se salta con aviso.
+      - name: Aviso sin secretos del segundo repartidor e2e
+        if: ${{ env.E2E_USER_REPARTIDOR_2 == '' || env.E2E_PASS_REPARTIDOR_2 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_2 o E2E_PASS_REPARTIDOR_2, se omite la siembra del segundo repartidor."
+      - name: Segundo repartidor e2e
+        if: ${{ env.E2E_USER_REPARTIDOR_2 != '' && env.E2E_PASS_REPARTIDOR_2 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 2
       # Usuarios externos e2e de dos cuentas (D-20). Sin los secretos (primer ciclo) se saltan con aviso.
       - name: Aviso sin secretos de cuentas e2e
         if: ${{ env.E2E_USER_CUENTA_A == '' || env.E2E_USER_CUENTA_B == '' }}
