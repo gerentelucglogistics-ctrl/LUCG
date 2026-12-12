@@ -37,6 +37,8 @@ ESPERADOS = {
     "DocumentoTipoNoValido": (422, "DOCUMENTO_TIPO_NO_VALIDO"),
     "DocumentoRepetido": (422, "DOCUMENTO_REPETIDO"),
     "VencimientoRequerido": (422, "VENCIMIENTO_REQUERIDO"),
+    "CategoriaInvalida": (422, "CATEGORIA_INVALIDA"),
+    "MunicipioInvalido": (422, "MUNICIPIO_INVALIDO"),
 }
 
 

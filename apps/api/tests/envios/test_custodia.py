@@ -16,7 +16,13 @@ from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.consulta import obtener_envio
-from app.modules.envios.errores import CustodioInvalido, EventoIdReutilizado, EventoSinPermiso
+from app.modules.envios.errores import (
+    CustodioInvalido,
+    EventoIdReutilizado,
+    EventoSinPermiso,
+    HojaDeOtroRepartidor,
+    HojaInvalida,
+)
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
@@ -27,9 +33,11 @@ from tests.envios.conftest import (
     datos_envio,
     de_usuario,
     envio_dos_bultos,
+    hoja_de,
     llevar_a_ruta,
     nuevo_evento,
     payload_bodega,
+    payload_rutas,
     zona_de_catalogo,
 )
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor, crear_cuenta, crear_usuario
@@ -91,12 +99,27 @@ def _recibido(s: Session, actores: Actores) -> uuid.UUID:
     return envio_id
 
 
-def _asignado(s: Session, actores: Actores) -> uuid.UUID:
+def _asignado(s: Session, actores: Actores, repartidor: uuid.UUID | None = None) -> uuid.UUID:
+    """ASIGNADO a la hoja de hoy del repartidor indicado (por defecto el de `actores`; ADR-029 §3)."""
     envio_id = _recibido(s, actores)
     zona = zona_de_catalogo(s)
+    hoja = hoja_de(s, repartidor or actores["repartidor"])
     for tipo in (_T.CLASIFICADO, _T.ASIGNADO):
-        registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id, payload=payload_bodega(tipo, zona)))
+        payload = payload_bodega(tipo, zona) | payload_rutas(tipo, hoja)
+        registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id, payload=payload))
     return envio_id
+
+
+def _recibe(s: Session, actor: uuid.UUID, envio_id: uuid.UUID, **extra: str) -> Any:
+    """CUSTODIA_REPARTIDOR desde ASIGNADO con la hoja del actor (ADR-029 §3) y las claves `extra`."""
+    payload = payload_rutas(_T.CUSTODIA_REPARTIDOR, hoja_de(s, actor)) | extra
+    return nuevo_evento(_T.CUSTODIA_REPARTIDOR, USUARIO, actor_id=actor, envio_id=envio_id, payload=payload)
+
+
+def _transfiere(s: Session, actor: uuid.UUID, envio_id: uuid.UUID, entrega: uuid.UUID, **extra: str) -> Any:
+    """TRANSFERENCIA desde EN_PODER_REPARTIDOR con la hoja del actor y el custodio anterior (ADR-029 §3)."""
+    payload = payload_rutas(_T.TRANSFERENCIA, hoja_de(s, actor), entrega=entrega) | extra
+    return nuevo_evento(_T.TRANSFERENCIA, USUARIO, actor_id=actor, envio_id=envio_id, payload=payload)
 
 
 def _rechaza_sin_rastro(s: Session, envio_id: uuid.UUID, ev: Any, error: type[Exception]) -> None:
@@ -158,7 +181,7 @@ def test_fila_igual_no_verifica_custodio(
 def test_custodia_repartidor_con_ficha_activa(sesion_lucg: Session, actores: Actores) -> None:
     envio_id = _asignado(sesion_lucg, actores)
     repartidor = actores["repartidor"]
-    ev = nuevo_evento(_T.CUSTODIA_REPARTIDOR, USUARIO, actor_id=repartidor, envio_id=envio_id)
+    ev = _recibe(sesion_lucg, repartidor, envio_id)
     assert registrar_evento(sesion_lucg, ev).estado_operativo is EstadoOperativo.EN_PODER_REPARTIDOR
     [b] = bultos_detalle(sesion_lucg, envio_id)
     assert (b["custodia_tipo"], b["custodia_id"]) == ("REPARTIDOR", repartidor)
@@ -168,22 +191,27 @@ def test_custodia_repartidor_con_ficha_activa(sesion_lucg: Session, actores: Act
 def test_custodia_repartidor_sin_ficha_activa(sesion_lucg: Session, actores: Actores, caso: str) -> None:
     """T-2.2-29: con el permiso del tipo pero sin ficha activa no queda como custodio."""
     s = sesion_lucg
-    envio_id = _asignado(s, actores)
     if caso == "ficha_inactiva":
         actor = crear_actor(s, "repartidor", ficha_activa=False)
-    elif caso == "sin_ficha":
-        actor = crear_usuario(s, ["repartidor"])
+        envio_id = _asignado(s, actores, actor)  # en su propia hoja: llega al custodio
     else:
-        actor = actores["superadministrador"]
-    ev = nuevo_evento(_T.CUSTODIA_REPARTIDOR, USUARIO, actor_id=actor, envio_id=envio_id)
-    _rechaza_sin_rastro(s, envio_id, ev, CustodioInvalido)
+        actor = crear_usuario(s, ["repartidor"]) if caso == "sin_ficha" else actores["superadministrador"]
+        envio_id = _asignado(s, actores)
+    hoja = hoja_de(s, actor if caso == "ficha_inactiva" else actores["repartidor"])
+    payload = payload_rutas(_T.CUSTODIA_REPARTIDOR, hoja)
+    ev = nuevo_evento(_T.CUSTODIA_REPARTIDOR, USUARIO, actor_id=actor, envio_id=envio_id, payload=payload)
+    # ADR-029 §3: rutas va antes que custodio. Sin ficha o superadministrador, el bulto está en la hoja
+    # de otro repartidor (HojaDeOtroRepartidor); la ficha inactiva está en su propia hoja y la rechaza el
+    # custodio (CustodioInvalido).
+    error = CustodioInvalido if caso == "ficha_inactiva" else HojaDeOtroRepartidor
+    _rechaza_sin_rastro(s, envio_id, ev, error)
 
 
 def test_custodia_repartidor_usuario_inactivo(sesion_lucg: Session, actores: Actores) -> None:
     """Un usuario INACTIVO ni siquiera pasa el permiso (D-06): 403 antes de mirar la ficha."""
-    envio_id = _asignado(sesion_lucg, actores)
     actor = crear_actor(sesion_lucg, "repartidor", estado="INACTIVO")
-    ev = nuevo_evento(_T.CUSTODIA_REPARTIDOR, USUARIO, actor_id=actor, envio_id=envio_id)
+    envio_id = _asignado(sesion_lucg, actores, actor)
+    ev = _recibe(sesion_lucg, actor, envio_id)
     _rechaza_sin_rastro(sesion_lucg, envio_id, ev, EventoSinPermiso)
 
 
@@ -191,41 +219,29 @@ def test_custodia_para_otro_usuario(sesion_lucg: Session, actores: Actores) -> N
     """D-12: el repartidor solo recibe para sí; el custodia_id del payload no puede ser otro."""
     envio_id = _asignado(sesion_lucg, actores)
     otro = crear_actor(sesion_lucg, "repartidor")
-    ev = nuevo_evento(
-        _T.CUSTODIA_REPARTIDOR,
-        USUARIO,
-        actor_id=actores["repartidor"],
-        envio_id=envio_id,
-        payload={"custodia_id": str(otro)},
-    )
+    ev = _recibe(sesion_lucg, actores["repartidor"], envio_id, custodia_id=str(otro))
     _rechaza_sin_rastro(sesion_lucg, envio_id, ev, CustodioInvalido)
 
 
 def test_transferencia_para_otro_usuario(sesion_lucg: Session, actores: Actores) -> None:
-    """D-12 en el servicio (WR-02): la TRANSFERENCIA tampoco acepta un custodia_id distinto del actor."""
+    """D-12 en el servicio (WR-02): la TRANSFERENCIA tampoco acepta un custodia_id distinto del actor.
+
+    ADR-029 §3 (Pitfall 6): rutas va antes que custodio y rechaza todo `custodia_id` en la transferencia
+    con HojaInvalida, antes de que el custodio lo compare con el actor."""
     envio_id = _en_poder(sesion_lucg, actores)
     b, otro = crear_actor(sesion_lucg, "repartidor"), crear_actor(sesion_lucg, "repartidor")
-    ev = nuevo_evento(
-        _T.TRANSFERENCIA, USUARIO, actor_id=b, envio_id=envio_id, payload={"custodia_id": str(otro)}
-    )
-    _rechaza_sin_rastro(sesion_lucg, envio_id, ev, CustodioInvalido)
-    with pytest.raises(CustodioInvalido) as exc:
+    ev = _transfiere(sesion_lucg, b, envio_id, actores["repartidor"], custodia_id=str(otro))
+    _rechaza_sin_rastro(sesion_lucg, envio_id, ev, HojaInvalida)
+    with pytest.raises(HojaInvalida) as exc:
         registrar_evento(sesion_lucg, ev)
-    assert (exc.value.codigo, exc.value.status) == ("CUSTODIO_INVALIDO", 422)
+    assert (exc.value.codigo, exc.value.status) == ("HOJA_INVALIDA", 422)
     assert str(otro) not in exc.value.detalle and str(b) not in exc.value.detalle
 
 
 def test_custodia_con_payload_igual_al_actor(sesion_lucg: Session, actores: Actores) -> None:
     envio_id = _asignado(sesion_lucg, actores)
     repartidor = actores["repartidor"]
-    ev = nuevo_evento(
-        _T.CUSTODIA_REPARTIDOR,
-        USUARIO,
-        actor_id=repartidor,
-        envio_id=envio_id,
-        payload={"custodia_id": str(repartidor)},
-    )
-    registrar_evento(sesion_lucg, ev)
+    registrar_evento(sesion_lucg, _recibe(sesion_lucg, repartidor, envio_id, custodia_id=str(repartidor)))
     [b] = bultos_detalle(sesion_lucg, envio_id)
     assert (b["custodia_tipo"], b["custodia_id"]) == ("REPARTIDOR", repartidor)
 
@@ -234,8 +250,9 @@ def _reprogramado_asignado(s: Session, actores: Actores) -> uuid.UUID:
     """ASIGNADO otra vez tras una novedad: el bulto sigue en poder del mismo repartidor («(igual)»)."""
     envio_id = _recibido(s, actores)
     llevar_a_ruta(s, actores, envio_id)
+    hoja = hoja_de(s, actores["repartidor"])
     for tipo in (_T.INTENTO_FALLIDO, _T.REPROGRAMADO, _T.ASIGNADO):
-        registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id))
+        registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id, payload=payload_rutas(tipo, hoja)))
     [b] = bultos_detalle(s, envio_id)
     assert (b["estado"], b["custodia_id"]) == ("ASIGNADO", actores["repartidor"])
     return envio_id
@@ -248,7 +265,7 @@ def test_custodio_sin_cambio_se_verifica(sesion_lucg: Session, actores: Actores,
     envio_id = _reprogramado_asignado(s, actores)
     repartidor = actores["repartidor"]
     _ficha(s, repartidor, activo=ficha_activa)
-    ev = nuevo_evento(_T.CUSTODIA_REPARTIDOR, USUARIO, actor_id=repartidor, envio_id=envio_id)
+    ev = _recibe(s, repartidor, envio_id)
     if ficha_activa:
         assert registrar_evento(s, ev).estado_operativo is EstadoOperativo.EN_PODER_REPARTIDOR
     else:
@@ -258,17 +275,18 @@ def test_custodio_sin_cambio_se_verifica(sesion_lucg: Session, actores: Actores,
 # --- TRANSFERENCIA (D-12) ---------------------------------------------------------------------------
 
 
-def _en_poder(s: Session, actores: Actores) -> uuid.UUID:
-    envio_id = _asignado(s, actores)
-    ev = nuevo_evento(_T.CUSTODIA_REPARTIDOR, USUARIO, actor_id=actores["repartidor"], envio_id=envio_id)
-    registrar_evento(s, ev)
+def _en_poder(s: Session, actores: Actores, repartidor: uuid.UUID | None = None) -> uuid.UUID:
+    """EN_PODER_REPARTIDOR del repartidor indicado (por defecto el de `actores`), en su hoja (ADR-029 §3)."""
+    custodio = repartidor or actores["repartidor"]
+    envio_id = _asignado(s, actores, custodio)
+    registrar_evento(s, _recibe(s, custodio, envio_id))
     return envio_id
 
 
 def test_transferencia_entre_repartidores(sesion_lucg: Session, actores: Actores) -> None:
     envio_id = _en_poder(sesion_lucg, actores)
     b = crear_actor(sesion_lucg, "repartidor")
-    r = registrar_evento(sesion_lucg, nuevo_evento(_T.TRANSFERENCIA, USUARIO, actor_id=b, envio_id=envio_id))
+    r = registrar_evento(sesion_lucg, _transfiere(sesion_lucg, b, envio_id, actores["repartidor"]))
     assert r.estado_operativo is EstadoOperativo.EN_PODER_REPARTIDOR
     [bulto] = bultos_detalle(sesion_lucg, envio_id)
     assert (bulto["custodia_tipo"], bulto["custodia_id"]) == ("REPARTIDOR", b)
@@ -278,7 +296,7 @@ def test_transferencia_entre_repartidores(sesion_lucg: Session, actores: Actores
 def test_transferencia_a_repartidor_sin_ficha_activa(sesion_lucg: Session, actores: Actores) -> None:
     envio_id = _en_poder(sesion_lucg, actores)
     b = crear_actor(sesion_lucg, "repartidor", ficha_activa=False)
-    ev = nuevo_evento(_T.TRANSFERENCIA, USUARIO, actor_id=b, envio_id=envio_id)
+    ev = _transfiere(sesion_lucg, b, envio_id, actores["repartidor"])
     _rechaza_sin_rastro(sesion_lucg, envio_id, ev, CustodioInvalido)
 
 
@@ -286,8 +304,10 @@ def test_transferencia_a_si_mismo_con_ficha_inactiva(sesion_lucg: Session, actor
     """La TRANSFERENCIA siempre fija la custodia: aunque la terna no cambie, la ficha se verifica."""
     envio_id = _en_poder(sesion_lucg, actores)
     repartidor = actores["repartidor"]
+    hoja = hoja_de(sesion_lucg, repartidor)  # la hoja antes de desactivar la ficha
     _ficha(sesion_lucg, repartidor, activo=False)
-    ev = nuevo_evento(_T.TRANSFERENCIA, USUARIO, actor_id=repartidor, envio_id=envio_id)
+    payload = payload_rutas(_T.TRANSFERENCIA, hoja, entrega=repartidor)
+    ev = nuevo_evento(_T.TRANSFERENCIA, USUARIO, actor_id=repartidor, envio_id=envio_id, payload=payload)
     _rechaza_sin_rastro(sesion_lucg, envio_id, ev, CustodioInvalido)
 
 
@@ -326,13 +346,16 @@ def _dos_en_ruta(s: Session, actores: Actores) -> tuple[uuid.UUID, list[uuid.UUI
     repartidores = [actores["repartidor"], crear_actor(s, "repartidor")]
     zona = zona_de_catalogo(s)
     for bulto, repartidor in zip(bultos, repartidores, strict=True):
+        hoja = hoja_de(s, repartidor)
         for tipo in (_T.CLASIFICADO, _T.ASIGNADO):
-            ev = de_usuario(
-                actores, tipo, envio_id=envio_id, bulto_id=bulto, payload=payload_bodega(tipo, zona)
-            )
+            payload = payload_bodega(tipo, zona) | payload_rutas(tipo, hoja)
+            ev = de_usuario(actores, tipo, envio_id=envio_id, bulto_id=bulto, payload=payload)
             registrar_evento(s, ev)
         for tipo in (_T.CUSTODIA_REPARTIDOR, _T.RUTA_INICIADA):
-            ev = nuevo_evento(tipo, USUARIO, actor_id=repartidor, envio_id=envio_id, bulto_id=bulto)
+            payload = payload_rutas(tipo, hoja)
+            ev = nuevo_evento(
+                tipo, USUARIO, actor_id=repartidor, envio_id=envio_id, bulto_id=bulto, payload=payload
+            )
             registrar_evento(s, ev)
     return envio_id, bultos, repartidores
 

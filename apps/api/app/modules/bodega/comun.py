@@ -20,8 +20,9 @@ NAMESPACE_BODEGA = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/bodega")
 MOTIVO_NO_UBICADO = "NO_UBICADO"
 
 
-def _origenes(tipo: TipoEvento) -> frozenset[str]:
-    """Estados desde los que un usuario puede registrar `tipo`, según la matriz."""
+def origenes(tipo: TipoEvento) -> frozenset[str]:
+    """Estados desde los que un usuario puede registrar `tipo`, según la matriz (también la usa
+    `hojas_ruta.comun` para ADMITE_ASIGNAR)."""
     return frozenset(
         desde.value
         for desde, evento, actor in MATRIZ
@@ -29,8 +30,8 @@ def _origenes(tipo: TipoEvento) -> frozenset[str]:
     )
 
 
-ADMITE_CLASIFICAR: frozenset[str] = _origenes(TipoEvento.CLASIFICADO)
-ADMITE_BLOQUEAR: frozenset[str] = _origenes(TipoEvento.BLOQUEADO)
+ADMITE_CLASIFICAR: frozenset[str] = origenes(TipoEvento.CLASIFICADO)
+ADMITE_BLOQUEAR: frozenset[str] = origenes(TipoEvento.BLOQUEADO)
 
 _COLUMNAS_ZONA = "z.id, z.codigo, z.nombre, z.municipio_codigo"
 _ZONA_DEL_ENVIO = text(

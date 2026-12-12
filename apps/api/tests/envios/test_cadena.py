@@ -34,9 +34,11 @@ from tests.envios.conftest import (
     derivar_guardado,
     envio_dos_bultos,
     envio_imile_legado,
+    hoja_de,
     llevar_a_ruta,
     nuevo_evento,
     payload_bodega,
+    payload_rutas,
     zona_de_catalogo,
 )
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor, crear_cuenta
@@ -354,10 +356,10 @@ def _custodia_legada_para_otro(s: Session, actores: Actores) -> tuple[uuid.UUID,
         envio_nuevo=datos_envio(cuenta, guia),
     )
     zona = zona_de_catalogo(s)
+    hoja = hoja_de(s, actores["repartidor"])
     for tipo in (_T.CLASIFICADO, _T.ASIGNADO):
-        registrar_evento(
-            s, de_usuario(actores, tipo, envio_id=r.envio_id, payload=payload_bodega(tipo, zona))
-        )
+        payload = payload_bodega(tipo, zona) | payload_rutas(tipo, hoja)
+        registrar_evento(s, de_usuario(actores, tipo, envio_id=r.envio_id, payload=payload))
     otro = crear_actor(s, "repartidor")
     evento = uuid.uuid4()
     s.execute(text("reset role"))
@@ -403,7 +405,7 @@ def test_evento_legado_con_custodia_de_otro_sigue_derivando(
     ).scalar_one()
     guardado = Guardado(
         ("EN_PODER_REPARTIDOR", "REPARTIDOR", otro),
-        {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"])},
+        {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"], b["hoja_ruta_id"])},
         zona,
     )
     assert not difiere(guardado, derivar_guardado(sesion_lucg, envio))  # lo que mira `comparar`

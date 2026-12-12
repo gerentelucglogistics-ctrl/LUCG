@@ -1,0 +1,54 @@
+"""API del repartidor sobre su hoja de ruta (fase 3.1, R40, R34; D-01..D-04; ADR-029).
+
+- `GET /hojas-ruta/mia`: la hoja de hoy (Bogotá) del repartidor de la sesión, o `hoja = null`.
+- `POST /hojas-ruta/mia/recepciones` (`Idempotency-Key`): lee un bulto y, si está asignado en su hoja, lo
+  recibe en la misma llamada (CUSTODIA_REPARTIDOR, D-02).
+- `POST /hojas-ruta/mia/transferencias` (`Idempotency-Key`): quien recibe registra la transferencia de un
+  bulto que tiene otro repartidor (TRANSFERENCIA, D-03); quien entrega no hace nada.
+
+Todas con `hojas_ruta.mia` (superadministrador y repartidor): coordinador, bodega y usuarios de cuenta → 403.
+Ninguna ruta recibe el id de una hoja: el servidor la resuelve por el usuario de la sesión (T-3.1-44). Lo
+que el repartidor no recibe sigue ASIGNADO y no se registra nada (D-04, PR-11). Este router se incluye
+**antes** del de hojas (ruta con uuid) para que `mia` no se lea como un uuid.
+"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+
+from app.core.auth import Principal, requiere_permiso
+from app.core.db import SesionDep
+from app.core.idempotency import ClaveIdempotencia
+from app.modules.hojas_ruta import repartidor
+from app.modules.hojas_ruta.esquemas import (
+    MiHojaOut,
+    RecepcionIn,
+    RecepcionOut,
+    TransferenciaIn,
+    TransferenciaOut,
+)
+
+router = APIRouter(prefix="/hojas-ruta/mia", tags=["hojas_ruta"])
+
+_es_repartidor = requiere_permiso("hojas_ruta.mia")
+RepartidorDep = Annotated[Principal, Depends(_es_repartidor)]
+
+
+@router.get("", response_model=MiHojaOut, operation_id="hojas_mi_hoja")
+def mi_hoja(p: RepartidorDep, s: SesionDep) -> MiHojaOut:
+    """Mi hoja de hoy con los bultos por recibir y recibidos, sin datos del destinatario."""
+    return repartidor.mi_hoja(s, p)
+
+
+@router.post("/recepciones", response_model=RecepcionOut, operation_id="hojas_recibir")
+def recibir(datos: RecepcionIn, p: RepartidorDep, s: SesionDep, clave: ClaveIdempotencia) -> RecepcionOut:
+    """Lee un bulto: si está asignado en mi hoja, queda recibido (EN_PODER_REPARTIDOR) en esta llamada."""
+    return repartidor.recibir(s, p, datos, clave)
+
+
+@router.post("/transferencias", response_model=TransferenciaOut, operation_id="hojas_transferir")
+def transferir(
+    datos: TransferenciaIn, p: RepartidorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> TransferenciaOut:
+    """Recibo un bulto que tiene otro repartidor: queda en mi poder y en mi hoja de hoy."""
+    return repartidor.transferir(s, p, datos, clave)

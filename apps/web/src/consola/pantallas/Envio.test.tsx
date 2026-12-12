@@ -408,3 +408,40 @@ describe("Zona y acciones de bodega del envío", () => {
     for (const boton of botones) expect(boton).toBeDisabled();
   });
 });
+
+describe("Hoja de ruta vigente de cada bulto (R34)", () => {
+  const HOJA = { id: "h12", numero: 12, fecha: "2026-12-11", repartidor_nombre: "Ana Pérez", vehiculo_placa: "ABC12D" };
+
+  it("un bulto con hoja muestra número, fecha, repartidor y placa con enlace a la hoja", async () => {
+    responder(undefined, {
+      data: {
+        ...ENVIO,
+        bultos: [
+          { id: "b1", codigo: "LUCG-0001-1", hoja_ruta: HOJA },
+          { id: "b2", codigo: "LUCG-0001-2", hoja_ruta: null },
+        ],
+      },
+    });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const lista = await screen.findByTestId("bultos");
+    const enlace = within(lista).getByRole("link", { name: "Hoja 12 · 11 dic 2026 · Ana Pérez · ABC12D" });
+    expect(enlace).toHaveAttribute("href", "/consola/rutas/hojas/h12");
+    expect(within(lista).getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("el enlace a la hoja conserva la cuenta elegida (IN-01)", async () => {
+    responder(undefined, { data: { ...ENVIO, bultos: [{ id: "b1", codigo: "LUCG-0001-1", hoja_ruta: HOJA }] } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1?cuenta=c1" });
+    const lista = await screen.findByTestId("bultos");
+    expect(within(lista).getByRole("link")).toHaveAttribute("href", "/consola/rutas/hojas/h12?cuenta=c1");
+  });
+
+  it("un bulto sin hoja no muestra nada de rutas", async () => {
+    responder(undefined);
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const lista = await screen.findByTestId("bultos");
+    expect(within(lista).getByText("LUCG-0001-1")).toBeInTheDocument();
+    expect(within(lista).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(lista).queryByText(/Hoja/)).not.toBeInTheDocument();
+  });
+});

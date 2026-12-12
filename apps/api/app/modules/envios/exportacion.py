@@ -37,8 +37,9 @@ CABECERA = (
     "Origen de novedad",
     "Municipio",
 )
-# Prefijos con los que una hoja de cálculo interpreta un texto como fórmula (T-01.3-22).
-PREFIJOS_FORMULA = ("=", "+", "-", "@")
+# Prefijos con los que una hoja de cálculo interpreta un texto como fórmula (T-01.3-22); TAB y CR según OWASP
+# (IN-02 de la revisión de 3.1).
+PREFIJOS_FORMULA = ("=", "+", "-", "@", "\t", "\r")
 
 Celda = str | int | float | Decimal | datetime | None
 

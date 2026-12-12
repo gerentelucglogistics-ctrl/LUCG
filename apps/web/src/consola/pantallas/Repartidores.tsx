@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { EstadoConsulta, InsigniaSinDocumento, LineaSinConexion, PieFormulario } from "../lib/componentes";
 import {
+  useCatalogosVehiculo,
   useCorregirTarifa,
   useCrearRepartidor,
   useCrearTarifa,
@@ -39,7 +40,15 @@ const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "s
 
 type Repartidor = NonNullable<ReturnType<typeof useRepartidores>["data"]>[number];
 type TipoDocRepartidor = NonNullable<Repartidor["documentos"]>[number]["tipo"];
-type DocumentoIn = { tipo: TipoDocRepartidor; numero: string; vence?: string | null };
+type DocumentoIn = { tipo: TipoDocRepartidor; numero: string; vence?: string | null; categoria?: string | null };
+type DocFicha = { numero: string; vence: string; categoria: string };
+
+/** Único documento con categoría (D-16): sin ella la API no deja asignarle vehículo (Pitfall 10). */
+const LICENCIA = "LICENCIA";
+const FALTA_CATEGORIA = "Falta la categoría de la licencia: sin ella no se le puede asignar vehículo";
+
+/** Mismos códigos sin importar el orden: así abrir y guardar sin tocar los municipios no los manda. */
+const mismosCodigos = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 
 /** Nombre por código desde un catálogo de la API (regla 8); un código sin nombre se muestra tal cual. */
 function useNombres(consulta: { data?: { codigo: string; nombre: string }[] }): (codigo: string) => string {
@@ -121,11 +130,19 @@ function DialogoRepartidor({
   const [numero, setNumero] = useState(repartidor?.numero_documento ?? "");
   const [activo, setActivo] = useState(repartidor?.activo ?? true);
   const [vinculacion, setVinculacion] = useState(repartidor?.vinculacion ?? VINCULACION_POR_DEFECTO);
-  const [docs, setDocs] = useState<Record<string, { numero: string; vence: string }>>(() =>
-    Object.fromEntries((repartidor?.documentos ?? []).map((d) => [d.tipo, { numero: d.numero, vence: d.vence ?? "" }])),
+  const [docs, setDocs] = useState<Record<string, DocFicha>>(() =>
+    Object.fromEntries(
+      (repartidor?.documentos ?? []).map((d) => [d.tipo, { numero: d.numero, vence: d.vence ?? "", categoria: d.categoria ?? "" }]),
+    ),
   );
+  const municipiosIniciales = repartidor?.municipios ?? [];
+  const [municipios, setMunicipios] = useState<string[]>(municipiosIniciales);
+  const [buscarMunicipio, setBuscarMunicipio] = useState("");
   const vinculaciones = useVinculaciones();
   const catalogoDocumentos = useDocumentosRepartidor();
+  const catalogosVehiculo = useCatalogosVehiculo();
+  const categorias = catalogosVehiculo.data?.categorias ?? [];
+  const catalogoMunicipios = useMunicipios();
   // Sin catálogos no se guarda: la lista de documentos del PATCH saldría vacía y borraría los que hay.
   const catalogosListos = vinculaciones.data !== undefined && catalogoDocumentos.data !== undefined;
   const tenia = (codigo: string) => (repartidor?.documentos ?? []).some((d) => d.tipo === codigo);
@@ -134,9 +151,26 @@ function DialogoRepartidor({
   const opcionesVinculacion = (vinculaciones.data ?? [])
     .filter((v) => v.activo || v.codigo === repartidor?.vinculacion)
     .map((v) => ({ valor: v.codigo, texto: v.nombre }));
-  const doc = (codigo: string) => docs[codigo] ?? { numero: "", vence: "" };
-  const ponerDoc = (codigo: string, cambio: Partial<{ numero: string; vence: string }>) =>
-    setDocs({ ...docs, [codigo]: { ...doc(codigo), ...cambio } });
+  const doc = (codigo: string): DocFicha => docs[codigo] ?? { numero: "", vence: "", categoria: "" };
+  const ponerDoc = (codigo: string, cambio: Partial<DocFicha>) => setDocs({ ...docs, [codigo]: { ...doc(codigo), ...cambio } });
+  // La categoría actual se conserva como opción aunque el catálogo ya no la tenga activa (regla 8).
+  const categoriaActual = doc(LICENCIA).categoria;
+  const opcionesCategoria = [
+    ...categorias.map((c) => ({ valor: c.codigo, texto: c.nombre })),
+    ...(categoriaActual !== "" && !categorias.some((c) => c.codigo === categoriaActual)
+      ? [{ valor: categoriaActual, texto: categoriaActual }]
+      : []),
+  ];
+  const faltaCategoria = doc(LICENCIA).numero.trim() !== "" && categoriaActual === "";
+  // Activos y los que ya tiene, filtrados por el texto de búsqueda (solo presentación).
+  const filtroMunicipio = buscarMunicipio.trim().toLocaleLowerCase("es");
+  const opcionesMunicipio = (catalogoMunicipios.data ?? []).filter(
+    (m) =>
+      (m.activo || municipios.includes(m.codigo)) &&
+      (filtroMunicipio === "" || m.nombre.toLocaleLowerCase("es").includes(filtroMunicipio)),
+  );
+  const marcarMunicipio = (codigo: string, marcado: boolean) =>
+    setMunicipios(marcado ? [...municipios, codigo] : municipios.filter((c) => c !== codigo));
   const mutacion = repartidor ? editar : crear;
   const errorDocumento =
     mutacion.error instanceof ErrorApi && ERRORES_DOCUMENTO.includes(mutacion.error.message) ? mutacion.error : null;
@@ -150,9 +184,15 @@ function DialogoRepartidor({
         tipo: t.codigo as TipoDocRepartidor,
         numero: doc(t.codigo).numero.trim(),
         ...(doc(t.codigo).vence !== "" ? { vence: doc(t.codigo).vence } : {}),
+        ...(t.codigo === LICENCIA && doc(t.codigo).categoria !== "" ? { categoria: doc(t.codigo).categoria } : {}),
       }));
   const documentosActuales = (): DocumentoIn[] =>
-    (repartidor?.documentos ?? []).map((d) => ({ tipo: d.tipo, numero: d.numero, ...(d.vence ? { vence: d.vence } : {}) }));
+    (repartidor?.documentos ?? []).map((d) => ({
+      tipo: d.tipo,
+      numero: d.numero,
+      ...(d.vence ? { vence: d.vence } : {}),
+      ...(d.tipo === LICENCIA && d.categoria ? { categoria: d.categoria } : {}),
+    }));
   const nombreLimpio = nombre.trim();
   const numeroLimpio = numero.trim();
   const valido = nombreLimpio !== "" && (conDocumento ? numeroLimpio !== "" : numeroLimpio === "");
@@ -164,7 +204,14 @@ function DialogoRepartidor({
     const documentos = documentosIn();
     if (!repartidor) {
       crear.mutate(
-        { nombre: nombreLimpio, activo, ...documento, vinculacion, ...(documentos.length > 0 ? { documentos } : {}) },
+        {
+          nombre: nombreLimpio,
+          activo,
+          ...documento,
+          vinculacion,
+          ...(documentos.length > 0 ? { documentos } : {}),
+          ...(municipios.length > 0 ? { municipios } : {}),
+        },
         { onSuccess: () => alGuardado("Repartidor creado.") },
       );
       return;
@@ -178,6 +225,7 @@ function DialogoRepartidor({
     }
     if (vinculacion !== repartidor.vinculacion) cambios.vinculacion = vinculacion;
     if (JSON.stringify(documentos) !== JSON.stringify(documentosActuales())) cambios.documentos = documentos;
+    if (!mismosCodigos(municipios, municipiosIniciales)) cambios.municipios = municipios;
     if (Object.keys(cambios).length === 0) return alCerrar();
     editar.mutate({ id: repartidor.id, cambios }, { onSuccess: () => alGuardado("Repartidor actualizado.") });
   }
@@ -240,9 +288,47 @@ function DialogoRepartidor({
                 onChange={(e) => ponerDoc(t.codigo, { vence: e.target.value })}
               />
             ) : null}
+            {t.codigo === LICENCIA ? (
+              <Selector
+                etiqueta="Categoría de la licencia"
+                valor={categoriaActual}
+                alCambiar={(v) => ponerDoc(LICENCIA, { categoria: v })}
+                opciones={opcionesCategoria}
+              />
+            ) : null}
+            {t.codigo === LICENCIA && catalogosVehiculo.isError ? (
+              <Aviso tipo="error">No pudimos cargar las categorías de la licencia. Revisa la conexión e inténtalo de nuevo.</Aviso>
+            ) : null}
           </div>
         ))}
+        {faltaCategoria ? <Aviso tipo="alerta">{FALTA_CATEGORIA}</Aviso> : null}
         {errorDocumento ? <Aviso tipo="error">{textoFallo(errorDocumento, FALLO_GUARDAR)}</Aviso> : null}
+      </fieldset>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-sm font-bold text-navy-900">Municipios</legend>
+        <p className="text-sm text-muted">
+          {municipios.length === 0
+            ? "Sin municipios asignados."
+            : municipios.length + (municipios.length === 1 ? " municipio elegido" : " municipios elegidos")}
+        </p>
+        <Campo etiqueta="Buscar municipio" value={buscarMunicipio} onChange={(e) => setBuscarMunicipio(e.target.value)} />
+        <div className="flex max-h-60 flex-col overflow-y-auto rounded-control border border-line px-2">
+          {opcionesMunicipio.length === 0 ? (
+            <p className="py-2 text-sm text-muted">Ningún municipio coincide con la búsqueda.</p>
+          ) : (
+            opcionesMunicipio.map((m) => (
+              <Casilla
+                key={m.codigo}
+                etiqueta={m.nombre}
+                marcada={municipios.includes(m.codigo)}
+                alCambiar={(v) => marcarMunicipio(m.codigo, v)}
+              />
+            ))
+          )}
+        </div>
+        {catalogoMunicipios.isError ? (
+          <Aviso tipo="error">No pudimos cargar los municipios. Revisa la conexión e inténtalo de nuevo.</Aviso>
+        ) : null}
       </fieldset>
       {vinculaciones.isError || catalogoDocumentos.isError ? <Aviso tipo="error">{FALLO_CATALOGOS}</Aviso> : null}
       <LineaSinConexion />

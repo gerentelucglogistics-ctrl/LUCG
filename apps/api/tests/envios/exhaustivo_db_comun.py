@@ -11,6 +11,12 @@ Módulo auxiliar (no `test_*`): lo importan `test_exhaustivo_db_usuario.py` y `t
   ENVIO_CREADO (con recaudo) + la cadena de recaudo + CORRECCION del coordinador al estado con la custodia
   típica de `docs/dominio/estados.md`. Nunca un INSERT directo de eventos (Pitfall 8). El origen None no
   prepara envío: el caso manda `envio_nuevo` con una referencia única.
+- Hojas de ruta (ADR-029 §3): una hoja ABIERTA de hoy por repartidor (`hoja` del de la fixture, `hoja_segundo`
+  del segundo), con un vehículo apto del que es conductor autorizado. El oráculo sigue honesto: los orígenes
+  de rutas tienen hoja vigente por eventos reales, ADR-029 §3. ASIGNADO se prepara con CORRECCION a
+  DISPONIBLE_ASIGNACION y ASIGNADO real a `hoja`; EN_PODER_REPARTIDOR, con ASIGNADO real a `hoja_segundo` y
+  CUSTODIA_REPARTIDOR real del segundo repartidor. Los demás orígenes, solo CORRECCION (hoja nula).
+- `payloads_db`: los payloads de la exhaustiva pura con la zona y la hoja reales; sin hoja en los orígenes H5.
 - `resultado_esperado`: el resultado único de un caso, en el orden del servicio (permiso → CORRECCION con su
   regla propia → oráculo de transiciones.md del plan 04 → bodega, ADR-028 §3 → custodio D-11).
 - `registrar_y_comprobar`: corre el caso en un SAVEPOINT revertido y comprueba «no inserta nada» o
@@ -36,6 +42,7 @@ from app.modules.envios.errores import (
     CorreccionSinPermiso,
     CustodioInvalido,
     EventoSinPermiso,
+    HojaDeOtroRepartidor,
     PayloadInvalido,
     TransicionInvalida,
     ZonaRequerida,
@@ -51,6 +58,7 @@ from app.modules.envios.estados import (
 )
 from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.servicio import registrar_evento
+from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.envios.conftest import (
     UBICACION,
     actor_para,
@@ -63,12 +71,18 @@ from tests.envios.conftest import (
 from tests.envios.test_exhaustivo_puro import (
     _PAYLOADS,
     _RECAUDO_PREVIO,
+    ENTREGA_PRUEBA,
+    HOJA_PRUEBA,
+    ORIGENES_SIN_HOJA,
+    REPARTIDOR_PRUEBA,
+    VEHICULO_PRUEBA,
     ZONA_PRUEBA,
     Esperado,
     esperado,
     tablas,
 )
 from tests.fabricas import crear_actor, crear_cuenta_imile, sesion_en
+from tests.fabricas_rutas import crear_hoja, vehiculo_apto
 
 E = EstadoOperativo
 T = TipoEvento
@@ -138,12 +152,23 @@ def payload_de(tipo: TipoEvento, zona: uuid.UUID) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
+class HojaEscenario:
+    """Hoja de ruta real del escenario; `repartidor_ficha_id` es `repartidores.id` (Pitfall 12)."""
+
+    hoja_id: uuid.UUID
+    vehiculo_id: uuid.UUID
+    repartidor_ficha_id: uuid.UUID
+
+
+@dataclass(frozen=True)
 class Escenario:
     cuenta: uuid.UUID
     actores: dict[str, uuid.UUID]  # rol → usuario real
     segundo_repartidor: uuid.UUID
     envios: dict[tuple[EstadoOperativo, EstadoRecaudo], uuid.UUID]
     zona: uuid.UUID  # zona activa real: la de la preparación y la de los payloads de bodega
+    hoja: HojaEscenario  # del repartidor de la fixture: orígenes ASIGNADO y payloads de rutas
+    hoja_segundo: HojaEscenario  # del segundo repartidor: origen EN_PODER_REPARTIDOR
 
     def envio(self, origen: EstadoOperativo, tipo: TipoEvento) -> uuid.UUID:
         """Envío del origen con el recaudo previo que exige el tipo (D-15 de 0.2), PENDIENTE si no."""
@@ -160,10 +185,35 @@ def _custodia_del_origen(
     return tipo, {TipoCustodia.BODEGA: UBICACION, TipoCustodia.REPARTIDOR: segundo}.get(tipo)
 
 
+def _hoja_de(s: Session, usuario: uuid.UUID) -> HojaEscenario:
+    """Vehículo apto con la ficha del usuario como conductor autorizado y su hoja ABIERTA de hoy (Bogotá)."""
+    ficha = s.execute(
+        text("select id from app.repartidores where usuario_id = :u"), {"u": usuario}
+    ).scalar_one()
+    vehiculo = vehiculo_apto(s, conductores=[ficha])
+    hoja = crear_hoja(s, repartidor_id=ficha, vehiculo_id=vehiculo, fecha=hoy_bogota(), creada_por=usuario)
+    return HojaEscenario(hoja, vehiculo, ficha)
+
+
+def _payload_asignado(hoja: HojaEscenario) -> dict[str, str]:
+    return {
+        "hoja_ruta_id": str(hoja.hoja_id),
+        "vehiculo_id": str(hoja.vehiculo_id),
+        "repartidor_id": str(hoja.repartidor_ficha_id),
+    }
+
+
+#: Orígenes de rutas que se preparan por eventos reales con hoja (ADR-029 §3), no solo por CORRECCION.
+_ORIGENES_EN_HOJA = frozenset({E.ASIGNADO, E.EN_PODER_REPARTIDOR})
+
+
 def _llevar_al_origen(
     s: Session, esc_parcial: dict[str, Any], origen: EstadoOperativo, recaudo: EstadoRecaudo
 ) -> uuid.UUID:
-    """Envío de dos bultos con recaudo, la cadena de recaudo y CORRECCION al origen, todo por el servicio."""
+    """Envío de dos bultos con recaudo, la cadena de recaudo y CORRECCION al origen, todo por el servicio.
+
+    ASIGNADO y EN_PODER_REPARTIDOR: CORRECCION a DISPONIBLE_ASIGNACION y luego ASIGNADO real (y, para
+    EN_PODER_REPARTIDOR, CUSTODIA_REPARTIDOR real del segundo repartidor) con la hoja que corresponde."""
     coordinador = esc_parcial["actores"]["coordinador"]
     guia = f"EXH{uuid.uuid4().hex[:10].upper()}"
     r = registrar_evento(
@@ -176,18 +226,41 @@ def _llevar_al_origen(
     for tipo in _CADENA_RECAUDO[recaudo]:
         registrar_evento(s, nuevo_evento(tipo, A.USUARIO, actor_id=coordinador, envio_id=r.envio_id))
     ct, cid = _custodia_del_origen(origen, esc_parcial["segundo"])
-    custodia: dict[str, str] = {"tipo": ct.value} | ({} if cid is None else {"id": str(cid)})
+    en_hoja = origen in _ORIGENES_EN_HOJA
+    corregido = E.DISPONIBLE_ASIGNACION if en_hoja else origen
+    cc, ccid = _custodia_del_origen(corregido, esc_parcial["segundo"])
+    custodia: dict[str, str] = {"tipo": cc.value} | ({} if ccid is None else {"id": str(ccid)})
     payload = {
         "motivo": MOTIVO,
-        "estado_destino": origen.value,
+        "estado_destino": corregido.value,
         "custodia": custodia,
         "zona_id": str(esc_parcial["zona"]),
     }
     registrar_evento(
         s, nuevo_evento(T.CORRECCION, A.USUARIO, actor_id=coordinador, envio_id=r.envio_id, payload=payload)
     )
-    guardados = [(b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bultos_detalle(s, r.envio_id)]
+    if en_hoja:
+        hoja: HojaEscenario = esc_parcial["hoja" if origen is E.ASIGNADO else "hoja_segundo"]
+        asignado = _payload_asignado(hoja)
+        registrar_evento(
+            s,
+            nuevo_evento(T.ASIGNADO, A.USUARIO, actor_id=coordinador, envio_id=r.envio_id, payload=asignado),
+        )
+        if origen is E.EN_PODER_REPARTIDOR:
+            recibe = {k: asignado[k] for k in ("hoja_ruta_id", "vehiculo_id")}
+            ev = nuevo_evento(
+                T.CUSTODIA_REPARTIDOR,
+                A.USUARIO,
+                actor_id=esc_parcial["segundo"],
+                envio_id=r.envio_id,
+                payload=recibe,
+            )
+            registrar_evento(s, ev)
+    detalle = bultos_detalle(s, r.envio_id)
+    guardados = [(b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in detalle]
     assert guardados == [(origen.value, ct.value, cid)] * 2, f"no se preparó {origen}"
+    hoja_vigente = hoja.hoja_id if en_hoja else None
+    assert [b["hoja_ruta_id"] for b in detalle] == [hoja_vigente] * 2, f"hoja de {origen}"
     return r.envio_id
 
 
@@ -198,13 +271,21 @@ def preparar_escenario(conexion_compartida: Connection) -> Escenario:
         actores = {rol: crear_actor(s, rol, cuenta_id=cuenta) for rol in ROLES}
         segundo = crear_actor(s, "repartidor")
         zona = zona_de_catalogo(s)
-        parcial = {"cuenta": cuenta, "actores": actores, "segundo": segundo, "zona": zona}
+        hoja, hoja_segundo = _hoja_de(s, actores["repartidor"]), _hoja_de(s, segundo)
+        parcial = {
+            "cuenta": cuenta,
+            "actores": actores,
+            "segundo": segundo,
+            "zona": zona,
+            "hoja": hoja,
+            "hoja_segundo": hoja_segundo,
+        }
         envios = {
             (origen, recaudo): _llevar_al_origen(s, parcial, origen, recaudo)
             for origen, recaudo in itertools.product(E, _CADENA_RECAUDO)
         }
         s.commit()  # libera el savepoint de la sesión; la transacción del módulo se revierte al final
-    return Escenario(cuenta, actores, segundo, envios, zona)
+    return Escenario(cuenta, actores, segundo, envios, zona, hoja, hoja_segundo)
 
 
 # --- resultado esperado ----------------------------------------------------------------------------------
@@ -232,6 +313,12 @@ def payload_correccion(origen: EstadoOperativo | None) -> dict[str, Any]:
     }
 
 
+#: Orígenes y tipos cuya hoja debe ser del actor (ADR-029 §3): recibir un ASIGNADO y transferirse un bulto.
+_CON_HOJA_DEL_ACTOR = frozenset(
+    {(E.ASIGNADO, T.CUSTODIA_REPARTIDOR), (E.EN_PODER_REPARTIDOR, T.TRANSFERENCIA)}
+)
+
+
 def resultado_esperado(
     origen: EstadoOperativo | None, tipo: TipoEvento, actor: ActorTipo, rol: str | None
 ) -> Resultado:
@@ -251,6 +338,12 @@ def resultado_esperado(
        DISPONIBLE_ASIGNACION de un envío sin zona. Los envíos preparados ya tienen zona (su CORRECCION la
        trae), así que solo el origen None (envío nuevo) podría darla; hoy ninguna fila desde None llega a
        DISPONIBLE_ASIGNACION y la regla queda escrita para cuando la matriz cambie.
+    2c. Rutas (ADR-029 §3, `_validar_rutas`), antes que el custodio: los envíos ASIGNADO y
+       EN_PODER_REPARTIDOR llegan con hoja vigente por eventos reales y `payloads_db` manda la hoja del
+       repartidor de la fixture, así la etapa solo rechaza por actor: CUSTODIA_REPARTIDOR desde ASIGNADO y
+       TRANSFERENCIA desde EN_PODER_REPARTIDOR con un rol distinto de `repartidor` → HojaDeOtroRepartidor.
+       Desde PENDIENTE_RECOGIDA y GUIA_CREADA (H5, sin hoja) no hay etapa de rutas, ni en el CONFLICTO del
+       conector (no aplica a ningún bulto; `_validar_rutas` mira los bultos afectados).
     3. D-11: si el evento deja custodia REPARTIDOR (fila con custodia REPARTIDOR o TRANSFERENCIA entre
        repartidores), el custodio es el actor (D-12) y debe tener ficha activa: solo el repartidor de la
        fixture → si no, CustodioInvalido. BODEGA pasa siempre (el evento lleva `ubicacion_id = UBICACION`).
@@ -271,6 +364,9 @@ def resultado_esperado(
     a_disponible = o.tipo == "VALIDA" and any(h is E.DISPONIBLE_ASIGNACION for h, _ in o.destinos)
     if a_disponible and origen is None and tipo not in (T.CLASIFICADO, T.DESBLOQUEADO):
         return Resultado(ZonaRequerida)
+    # ADR-029 §3: rutas antes que custodio (2c); un CONFLICTO del conector no aplica a ningún bulto.
+    if (origen, tipo) in _CON_HOJA_DEL_ACTOR and o.tipo != "CONFLICTO" and rol != "repartidor":
+        return Resultado(HojaDeOtroRepartidor)
     deja_repartidor = (o.tipo == "VALIDA" and any(c == "REPARTIDOR" for _, c in o.destinos)) or (
         o.tipo == "SIN_CAMBIO" and o.mueve_custodia
     )
@@ -316,12 +412,34 @@ def _custodia_destino(
     return literal, {"REPARTIDOR": actor_id, "BODEGA": UBICACION}.get(literal)
 
 
-def _payloads(origen: EstadoOperativo | None, tipo: TipoEvento, zona: uuid.UUID) -> list[dict[str, Any]]:
+def payloads_db(
+    esc: Escenario, origen: EstadoOperativo | None, tipo: TipoEvento, rol: str | None
+) -> list[dict[str, Any]]:
+    """Payloads del caso: CORRECCION y bodega con la zona real; los de rutas de la exhaustiva pura con la hoja
+    real (ADR-029 §3) y sin hoja en los orígenes H5.
+
+    Todo rol manda la hoja del repartidor de la fixture (`esc.hoja`, la vigente de los envíos ASIGNADO) y la
+    TRANSFERENCIA lleva `entrega_repartidor_id` = segundo repartidor (custodio de EN_PODER_REPARTIDOR, su
+    `usuarios.id`); `rol` no cambia el payload:
+    así la regla de rutas rechaza por actor, no por payload.
+    """
+    del rol  # mismo payload para todo rol (ver docstring)
     if tipo is T.CORRECCION:
         return [payload_correccion(origen)]
     if tipo in TIPOS_BODEGA:
-        return [payload_de(tipo, zona)]
-    return _PAYLOADS.get(tipo, [{}])
+        return [payload_de(tipo, esc.zona)]
+    if origen is not None and (origen, tipo) in ORIGENES_SIN_HOJA:
+        return [{}]
+    reales = {
+        HOJA_PRUEBA: str(esc.hoja.hoja_id),
+        VEHICULO_PRUEBA: str(esc.hoja.vehiculo_id),
+        REPARTIDOR_PRUEBA: str(esc.hoja.repartidor_ficha_id),
+        ENTREGA_PRUEBA: str(esc.segundo_repartidor),
+    }
+    return [
+        {k: reales.get(v, v) if isinstance(v, str) else v for k, v in base.items()}
+        for base in _PAYLOADS.get(tipo, [{}])
+    ]
 
 
 def registrar_y_comprobar(
@@ -343,7 +461,7 @@ def registrar_y_comprobar(
         r = resultado_esperado(origen, tipo, actor, rol)
     actor_id = esc.actores[rol] if actor is A.USUARIO and rol is not None else None
     alcanzados: set[EstadoOperativo] = set()
-    for payload in _payloads(origen, tipo, esc.zona):
+    for payload in payloads_db(esc, origen, tipo, rol):
         savepoint = s.begin_nested()
         try:
             alcanzado = _un_caso(s, esc, origen, tipo, actor, actor_id, payload, r, dirigido, caso)

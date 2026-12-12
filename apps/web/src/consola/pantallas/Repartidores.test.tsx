@@ -236,6 +236,115 @@ describe("Vinculación y documentos", () => {
   });
 });
 
+describe("Categoría de la licencia y municipios (D-16, D-10)", () => {
+  const CATEGORIAS = { tipos: [], categorias: [{ codigo: "A2", nombre: "A2 · Motos" }, { codigo: "B1", nombre: "B1 · Carros" }] };
+  const AVISO = "Falta la categoría de la licencia: sin ella no se le puede asignar vehículo";
+  const DORA = {
+    ...CARLA,
+    id: "r5",
+    nombre: "Dora Vélez",
+    documentos: [{ tipo: "LICENCIA", numero: "L-7", vence: "2027-05-01", categoria: "A2", estado: "VIGENTE" }],
+    alerta_documentos: "VIGENTE",
+    municipios: ["05045"],
+  };
+
+  beforeEach(() => {
+    GET.mockImplementation(async (ruta: string) => {
+      if (ruta === "/api/v1/repartidores") return { data: [BETO, DORA] };
+      if (ruta === "/api/v1/catalogos/municipios") return { data: MUNICIPIOS };
+      if (ruta === "/api/v1/vehiculos/catalogos") return { data: CATEGORIAS };
+      if (ruta in CATALOGOS) return { data: CATALOGOS[ruta] };
+      return { data: [] };
+    });
+  });
+
+  async function editar(nombre: string) {
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText(nombre);
+    await userEvent.click(screen.getAllByRole("button", { name: "Editar " + nombre })[0]!);
+    return screen.getByRole("dialog");
+  }
+
+  it("la licencia tiene «Categoría» con las opciones de la API y se manda en documentos; otros documentos no", async () => {
+    PATCH.mockResolvedValue({ data: BETO });
+    const dialogo = await editar("Beto Ríos");
+    expect(within(dialogo).getAllByRole("combobox", { name: /Categoría/ })).toHaveLength(1);
+    await userEvent.click(within(dialogo).getByRole("combobox", { name: "Categoría de la licencia" }));
+    expect(screen.getByRole("option", { name: "A2 · Motos" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("option", { name: "B1 · Carros" }));
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    expect(PATCH).toHaveBeenCalledWith("/api/v1/repartidores/{repartidor_id}", {
+      params: { path: { repartidor_id: "r3" } },
+      body: { documentos: [{ tipo: "LICENCIA", numero: "L-1", vence: "2026-11-01", categoria: "B1" }] },
+    });
+  });
+
+  it("una licencia sin categoría muestra el aviso (Pitfall 10); con categoría no", async () => {
+    const dialogo = await editar("Beto Ríos");
+    expect(within(dialogo).getByText(AVISO)).toBeInTheDocument();
+    await userEvent.click(within(dialogo).getByRole("combobox", { name: "Categoría de la licencia" }));
+    await userEvent.click(screen.getByRole("option", { name: "A2 · Motos" }));
+    expect(within(dialogo).queryByText(AVISO)).not.toBeInTheDocument();
+  });
+
+  it("si las categorías no cargan, lo avisa junto a la licencia (IN-07)", async () => {
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === "/api/v1/vehiculos/catalogos"
+        ? { error: { title: "ERROR" }, response: new Response(null, { status: 500 }) }
+        : base(ruta, ...resto),
+    );
+    const dialogo = await editar("Beto Ríos");
+    expect(
+      await within(dialogo).findByText("No pudimos cargar las categorías de la licencia. Revisa la conexión e inténtalo de nuevo."),
+    ).toBeInTheDocument();
+  });
+
+  it("el multiselector «Municipios» manda los códigos elegidos", async () => {
+    PATCH.mockResolvedValue({ data: DORA });
+    const dialogo = await editar("Dora Vélez");
+    const grupo = within(dialogo).getByRole("group", { name: "Municipios" });
+    expect(within(grupo).getByRole("checkbox", { name: "Apartadó" })).toBeChecked();
+    expect(within(grupo).queryByRole("checkbox", { name: "Antiguo" })).not.toBeInTheDocument();
+    await userEvent.type(within(grupo).getByLabelText("Buscar municipio"), "tur");
+    expect(within(grupo).queryByRole("checkbox", { name: "Apartadó" })).not.toBeInTheDocument();
+    await userEvent.click(within(grupo).getByRole("checkbox", { name: "Turbo" }));
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    expect(PATCH).toHaveBeenCalledWith("/api/v1/repartidores/{repartidor_id}", {
+      params: { path: { repartidor_id: "r5" } },
+      body: { municipios: ["05045", "05837"] },
+    });
+  });
+
+  it("editar sin tocar categoría ni municipios no los manda", async () => {
+    PATCH.mockResolvedValue({ data: DORA });
+    const dialogo = await editar("Dora Vélez");
+    expect(within(dialogo).queryByText(AVISO)).not.toBeInTheDocument();
+    const nombre = within(dialogo).getByLabelText("Nombre");
+    await userEvent.clear(nombre);
+    await userEvent.type(nombre, "Dora V.");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    expect(PATCH).toHaveBeenCalledWith("/api/v1/repartidores/{repartidor_id}", {
+      params: { path: { repartidor_id: "r5" } },
+      body: { nombre: "Dora V." },
+    });
+  });
+
+  it("al crear, los municipios elegidos van en el alta", async () => {
+    POST.mockResolvedValue({ data: DORA });
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Dora Vélez");
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo repartidor" }));
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Nombre"), "Eva Ruiz");
+    await userEvent.click(within(dialogo).getByRole("checkbox", { name: "Turbo" }));
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    expect(POST).toHaveBeenCalledWith("/api/v1/repartidores", {
+      body: { nombre: "Eva Ruiz", activo: true, vinculacion: "POR_ENTREGA", municipios: ["05837"] },
+    });
+  });
+});
+
 describe("Tarifas de un repartidor", () => {
   it("lista valor en pesos, vigencia y municipio por nombre o «Todos»", async () => {
     renderTarifas();

@@ -1,0 +1,317 @@
+"""Entradas y salidas de la API de hojas de ruta (fase 3.1; ADR-029; regla 7: horas en UTC con zona).
+
+Contratos de todo el módulo: la vida de la hoja (este plan), la asignación por escaneo desde la consola y la
+pantalla del repartidor (planes siguientes). Las entradas rechazan campos de más (`extra="forbid"`). Las
+salidas van **sin datos del destinatario** (nombre, teléfono, dirección; Ley 1581, minimización): solo guía,
+código del bulto, cuenta, municipio y estados (T-3.1-35). Los avisos y motivos son códigos estables que la
+interfaz traduce.
+"""
+
+import uuid
+from datetime import date
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.bodega.esquemas import CandidatoBultoOut, LecturaBodegaIn
+from app.modules.envios.esquemas import HoraUTC
+from app.modules.envios.estados import EstadoOperativo
+
+EstadoHoja = Literal["ABIERTA", "EN_CURSO", "CERRADA"]
+#: Avisos de la hoja: los de aptitud que no bloquean (D-16), el repartidor sin municipios (P5 de ADR-029) y
+#: los bultos asignados que el repartidor aún no recibió (P3).
+AvisoHoja = Literal[
+    "SOAT_POR_VENCER",
+    "RTM_POR_VENCER",
+    "LICENCIA_POR_VENCER",
+    "SIN_MUNICIPIOS",
+    "ASIGNADOS_SIN_RECIBIR",
+]
+Kilometraje = Annotated[int, Field(ge=0, le=10_000_000)]
+
+
+# --- la hoja (crear, cambiar vehículo, salida, lista, detalle) --------------------------------------------
+
+
+class HojaIn(BaseModel):
+    """Crear la hoja de un repartidor (ficha `repartidores.id`) en una fecha de Bogotá de hoy a hoy + 7 (por
+    defecto hoy). Sin `vehiculo_id` toma el vehículo por defecto del repartidor (D-14). Sin datos del
+    destinatario (Ley 1581)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    repartidor_id: uuid.UUID
+    fecha: date | None = None
+    vehiculo_id: uuid.UUID | None = None
+
+
+class CambioVehiculoIn(BaseModel):
+    """Cambiar el vehículo de una hoja ABIERTA (D-06). Sin datos del destinatario (Ley 1581)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vehiculo_id: uuid.UUID
+
+
+class SalidaIn(BaseModel):
+    """Registrar la salida de la hoja (D-17): kilometraje opcional y la hora del dispositivo (regla 7). Quién
+    autoriza y la hora del servidor los pone la API. Sin datos del destinatario (Ley 1581)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    km: Kilometraje | None = None
+    hora_dispositivo: HoraUTC | None = None
+
+
+class AvisoHojaOut(BaseModel):
+    """Un aviso que no bloquea; `cantidad` solo en ASIGNADOS_SIN_RECIBIR."""
+
+    codigo: AvisoHoja
+    cantidad: int | None = None
+
+
+class _CabeceraHoja(BaseModel):
+    id: uuid.UUID
+    numero: int
+    fecha: date
+    estado: EstadoHoja
+    repartidor_id: uuid.UUID
+    repartidor_nombre: str
+    vehiculo_id: uuid.UUID
+    vehiculo_placa: str
+    capacidad: int
+    salida_en: HoraUTC | None = None
+
+
+class HojaResumenOut(_CabeceraHoja):
+    """Una hoja en la lista del día: `asignados` = bultos ASIGNADO (por recibir) y `recibidos` = el resto de
+    los bultos con esta hoja vigente."""
+
+    asignados: int
+    recibidos: int
+
+
+class BultoHojaOut(BaseModel):
+    """Un bulto de la hoja, sin datos del destinatario: guía, código mostrado, «n de N», cuenta, municipio."""
+
+    bulto_id: uuid.UUID
+    envio_id: uuid.UUID
+    guia: str
+    codigo_mostrado: str
+    posicion: str
+    cuenta: str
+    municipio: str | None
+    estado: EstadoOperativo
+
+
+class HojaOut(_CabeceraHoja):
+    """Detalle de la hoja: bultos por recibir (`asignados`) y recibidos, con la salida y los avisos."""
+
+    creado_en: HoraUTC
+    salida_autorizada_por: uuid.UUID | None = None
+    salida_hora_dispositivo: HoraUTC | None = None
+    salida_km: int | None = None
+    asignados: list[BultoHojaOut]
+    recibidos: list[BultoHojaOut]
+    avisos: list[AvisoHojaOut]
+
+
+# --- asignación por escaneo desde la consola (D-09..D-13) -------------------------------------------------
+
+ResultadoAsignacion = Literal[
+    "ASIGNABLE",
+    "EN_ESTA_HOJA",
+    "EN_OTRA_HOJA",
+    "RETENIDO",
+    "NO_ASIGNABLE",
+    "AMBIGUO",
+    "LEER_CODIGO_BULTO",
+    "NO_ENCONTRADO",
+    "AGOTADO",
+]
+AvisoAsignacion = Literal["ZONA_FUERA", "SIN_ZONA", "VENCIDO", "VENCE_HOY", "CAPACIDAD_SUPERADA", "OTRA_HOJA"]
+
+
+class OtraHojaOut(BaseModel):
+    """La hoja en la que ya está el bulto (EN_OTRA_HOJA) o la de otro bulto del mismo envío (OTRA_HOJA)."""
+
+    hoja_ruta_id: uuid.UUID
+    numero: int
+    fecha: date
+    repartidor_nombre: str
+
+
+class LecturaAsignacionOut(BaseModel):
+    """Lo leído en la pantalla de asignar, sin escribir nada (dos pasos como clasificar).
+
+    - ASIGNABLE: se puede asignar a esta hoja, con sus `avisos` (no bloquean, D-10, D-11).
+    - EN_ESTA_HOJA: ya está en esta hoja; EN_OTRA_HOJA: asignado en otra (`otra_hoja`, `movible`, D-12).
+    - RETENIDO: BLOQUEADO_BODEGA con el motivo vigente; NO_ASIGNABLE: otro estado (`estado_bulto`).
+    - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar.
+
+    `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
+    cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
+    ASIGNABLE cuenta el que se asignará: son las cifras de CAPACIDAD_SUPERADA).
+    """
+
+    resultado: ResultadoAsignacion
+    bulto_id: uuid.UUID | None = None
+    envio_id: uuid.UUID | None = None
+    guia_lucg: str | None = None
+    codigo_mostrado: str | None = None
+    posicion: str | None = None
+    cuenta_id: uuid.UUID | None = None
+    cuenta: str | None = None
+    municipio_codigo: str | None = None
+    municipio: str | None = None
+    estado_bulto: EstadoOperativo | None = None
+    avisos: list[AvisoAsignacion] = []
+    en_esta_hoja: str | None = None
+    ocupacion: str | None = None
+    otra_hoja: OtraHojaOut | None = None
+    movible: bool = False
+    motivo_retenido: str | None = None
+    elegido_por_guia: bool = False
+    candidatos: list[CandidatoBultoOut] = []
+
+
+class AsignacionIn(BaseModel):
+    """Asignar un bulto a la hoja (ASIGNADO). La `Idempotency-Key` la genera la consola por lectura. Sin datos
+    del destinatario (Ley 1581)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bulto_id: uuid.UUID
+    hora_dispositivo: HoraUTC
+
+
+class AsignacionOut(BaseModel):
+    """Resultado de asignar: ASIGNADO (con el evento) o EN_ESTA_HOJA (ya estaba, sin evento), con «N de M»."""
+
+    resultado: Literal["ASIGNADO", "EN_ESTA_HOJA"]
+    evento_id: uuid.UUID | None = None
+    bulto_id: uuid.UUID
+    envio_id: uuid.UUID
+    hoja_ruta_id: uuid.UUID
+    estado_bulto: EstadoOperativo
+    en_esta_hoja: int
+    capacidad: int
+
+
+class DesasignacionIn(BaseModel):
+    """Quitar un bulto ASIGNADO de la hoja (DESASIGNADO, D-07). Sin datos del destinatario (Ley 1581)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bulto_id: uuid.UUID
+    hora_dispositivo: HoraUTC
+
+
+class DesasignacionOut(BaseModel):
+    """Resultado de desasignar: el bulto vuelve a DISPONIBLE_ASIGNACION sin hoja."""
+
+    evento_id: uuid.UUID
+    bulto_id: uuid.UUID
+    envio_id: uuid.UUID
+    estado_bulto: EstadoOperativo
+    en_esta_hoja: int
+
+
+class MovimientoIn(BaseModel):
+    """Mover un bulto ASIGNADO de otra hoja a esta (D-12): DESASIGNADO y ASIGNADO en una transacción.
+    `confirma` debe ser `true`. Sin datos del destinatario (Ley 1581)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bulto_id: uuid.UUID
+    confirma: Literal[True]
+    hora_dispositivo: HoraUTC
+
+
+class MovimientoOut(BaseModel):
+    """Resultado de mover: los dos eventos y la hoja de origen."""
+
+    desasignado_id: uuid.UUID
+    asignado_id: uuid.UUID
+    bulto_id: uuid.UUID
+    envio_id: uuid.UUID
+    hoja_origen_id: uuid.UUID
+    hoja_ruta_id: uuid.UUID
+    en_esta_hoja: int
+    capacidad: int
+
+
+# --- pantalla del repartidor (D-01..D-04) -----------------------------------------------------------------
+
+ResultadoRepartidor = Literal[
+    "RECIBIDO",
+    "YA_RECIBIDO",
+    "TRANSFERIBLE",
+    "NO_EN_TU_HOJA",
+    "AMBIGUO",
+    "LEER_CODIGO_BULTO",
+    "NO_ENCONTRADO",
+    "SIN_HOJA",
+]
+
+
+class HojaRepartidorOut(BaseModel):
+    """La hoja del repartidor de la sesión con sus bultos por recibir y recibidos."""
+
+    id: uuid.UUID
+    numero: int
+    fecha: date
+    estado: EstadoHoja
+    vehiculo_placa: str
+    por_recibir: list[BultoHojaOut]
+    recibidos: list[BultoHojaOut]
+
+
+class MiHojaOut(BaseModel):
+    """«Mi hoja» de una fecha (por defecto hoy en Bogotá); `hoja` es null si el repartidor no tiene hoja."""
+
+    fecha: date
+    hoja: HojaRepartidorOut | None
+
+
+#: Lectura del driver: código leído y hora del dispositivo (misma forma que la lectura de bodega).
+RecepcionIn = LecturaBodegaIn
+
+
+class RecepcionOut(BaseModel):
+    """Resultado de leer un bulto en el driver (D-02): RECIBIDO registra CUSTODIA_REPARTIDOR en la misma
+    llamada; TRANSFERIBLE lleva el nombre de quien lo tiene; lo demás no escribe nada."""
+
+    resultado: ResultadoRepartidor
+    evento_id: uuid.UUID | None = None
+    bulto_id: uuid.UUID | None = None
+    envio_id: uuid.UUID | None = None
+    guia_lucg: str | None = None
+    codigo_mostrado: str | None = None
+    posicion: str | None = None
+    municipio: str | None = None
+    estado_bulto: EstadoOperativo | None = None
+    entrega_repartidor_nombre: str | None = None
+    recibidos: int | None = None
+    total: int | None = None
+    candidatos: list[CandidatoBultoOut] = []
+
+
+class TransferenciaIn(BaseModel):
+    """Recibir un bulto que tiene otro repartidor (D-03), después de una lectura TRANSFERIBLE. Sin datos del
+    destinatario (Ley 1581)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bulto_id: uuid.UUID
+    hora_dispositivo: HoraUTC
+
+
+class TransferenciaOut(BaseModel):
+    """Resultado de la transferencia: el bulto queda en poder de quien recibe y en su hoja de hoy."""
+
+    evento_id: uuid.UUID
+    bulto_id: uuid.UUID
+    envio_id: uuid.UUID
+    hoja_ruta_id: uuid.UUID
+    estado_bulto: EstadoOperativo

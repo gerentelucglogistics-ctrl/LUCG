@@ -3,17 +3,17 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: 03.1
-current_phase_name: hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
-current_plan: 0
-status: ready_to_discuss
-stopped_at: Phase 2.5 closed; cycle 2 (PR 85) and promotion (PR 86) done; prod run 48879720393 waits for jaras97
-last_updated: "2026-12-11T23:00:00.000Z"
-last_activity: 2026-12-11
+current_phase_name: hojas de ruta y vehículos
+current_plan: 19
+status: executing
+stopped_at: Phase 3.1 context gathered
+last_updated: "2026-12-12T08:18:10.649Z"
+last_activity: 2026-12-12
 progress:
   total_phases: 38
   completed_phases: 17
-  total_plans: 223
-  completed_plans: 223
+  total_plans: 243
+  completed_plans: 241
   percent: 45
 ---
 
@@ -367,27 +367,27 @@ paso humano de prod: jaras97 aprueba el run 48879720393 (y rechaza el 4818818848
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.1 — hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
+**Current focus:** Phase 03.1 — hojas de ruta y vehículos
 
 ## Current Position
 
-Phase: 03.1 (hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias) — READY TO DISCUSS
-Plan: 0 (sin planear)
+Phase: 03.1 (hojas de ruta y vehículos) — EXECUTING
+Plan: 19 of 20
 **Current Phase:** 03.1
-**Current Phase Name:** hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
-**Current Plan:** 0
-**Total Plans in Phase:** TBD
-**Status:** Phase 02.5 closed (cycle 2 PR 85, promotion PR 86; prod waits for jaras97); next: discuss 03.1
-**Last Activity:** 2026-12-11
-**Last Activity Description:** Phase 02.5 plan 17 Task 1: traceability D-01..D-19, requirements, roadmap and state
+**Current Phase Name:** hojas de ruta y vehículos
+**Current Plan:** 19
+**Total Plans in Phase:** 20
+**Status:** Executing Phase 03.1
+**Last Activity:** 2026-12-12
+**Last Activity Description:** Phase 03.1 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-11T23:00:00.000Z
-**Stopped at:** Phase 2.5 closed; prod run 48879720393 waits for jaras97
-**Resume File:** .planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md
+**Last session:** 2026-12-12T01:46:50.639Z
+**Stopped at:** Phase 3.1 context gathered
+**Resume File:** .planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/03.1-CONTEXT.md
 
 ## Performance Metrics
 

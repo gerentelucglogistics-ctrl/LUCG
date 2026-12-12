@@ -40,13 +40,13 @@ export default defineConfig({
     {
       name: "local",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { driver },
     },
     {
       name: "local-driver",
-      testMatch: [/driver-offline/, /prototipo-pwa/],
+      testMatch: [/driver-offline/, /prototipo-pwa/, /driver-hoja/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -71,14 +71,14 @@ export default defineConfig({
     {
       name: "dev",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
     {
       // chromium: D-13 se prueba en chromium; la prueba real en iPhone es de la fase 0.3.
       name: "dev-driver",
-      testMatch: [/driver-offline/, /prototipo-pwa/],
+      testMatch: [/driver-offline/, /prototipo-pwa/, /driver-hoja/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -153,6 +153,18 @@ export default defineConfig({
       testMatch: /compuerta-2-5\.spec/,
       timeout: 10 * 60_000,
       outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-2-5"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    // Compuerta de la fase 3.1 (consola, driver y API de dev con dos repartidores del simulacro): se corre a mano con
+    // scripts/compuerta-3-1.sh; NO entra a dev, e2e:dev ni CI. El driver va en su propio contexto (BASE_URL_DRIVER,
+    // VERCEL_BYPASS_DRIVER). Sin capturas, trazas ni video y salida fuera del repo (T-3.1-72).
+    {
+      name: "compuerta-dev-3-1",
+      dependencies: ["setup"],
+      testMatch: /compuerta-3-1\.spec/,
+      timeout: 10 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-1"),
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },

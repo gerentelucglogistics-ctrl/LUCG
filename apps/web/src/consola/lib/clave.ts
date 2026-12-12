@@ -1,3 +1,24 @@
+import { useRef } from "react";
+
+/** Idempotency-Key y hora del dispositivo de una intención (reglas 4 y 7). */
+export type Intencion = { clave: string; hora: string };
+
+/**
+ * Clave de un formulario por su cuerpo: reintentar el mismo cuerpo reusa la clave y la hora del primer intento; otro
+ * cuerpo es otra intención y lleva clave y hora nuevas. Así un intento que pasó en la API sin que llegara la respuesta
+ * no deja la clave atada a datos que el operador ya cambió (la API rechaza una clave con otro cuerpo).
+ */
+export function useIntencion(): (cuerpo: unknown) => Intencion {
+  const ultima = useRef<(Intencion & { cuerpo: string }) | null>(null);
+  return (cuerpo) => {
+    const texto = JSON.stringify(cuerpo);
+    if (ultima.current?.cuerpo !== texto) {
+      ultima.current = { cuerpo: texto, clave: crypto.randomUUID(), hora: new Date().toISOString() };
+    }
+    return { clave: ultima.current.clave, hora: ultima.current.hora };
+  };
+}
+
 /** Hex de SHA-256 sobre bytes. */
 async function sha256Hex(bytes: BufferSource): Promise<string> {
   const resumen = await crypto.subtle.digest("SHA-256", bytes);

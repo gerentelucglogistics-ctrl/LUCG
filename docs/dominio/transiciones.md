@@ -199,6 +199,33 @@ DESBLOQUEADO de siempre; no hay estados ni filas nuevas en la matriz.
   El motivo NO_UBICADO («No ubicado en conteo») bloquea solo un bulto, desde un conteo cerrado que no lo encontró.
 - El conteo de inventario es un documento: no registra eventos ni mueve estados o custodia.
 
+Nota de rutas (fase 3.1, ADR-029). Hojas de ruta, asignación por escaneo, recepción del repartidor y transferencia
+usan las filas ASIGNADO, DESASIGNADO, CUSTODIA_REPARTIDOR y TRANSFERENCIA de siempre; no hay estados, eventos ni filas
+nuevas en la matriz.
+
+- Payloads obligatorios para los eventos nuevos, validados por `registrar_evento` según el origen del bulto y tolerados
+  ausentes al derivar (re-derivar los eventos sembrados en 2.2 sin hoja da lo mismo que antes):
+
+| evento de ruta | origen del bulto | payload |
+|----------------|------------------|---------|
+| ASIGNADO | DISPONIBLE_ASIGNACION o REPROGRAMADO | `hoja_ruta_id`, `vehiculo_id`, `repartidor_id`, iguales a los de una hoja no CERRADA |
+| DESASIGNADO | ASIGNADO con hoja vigente | `hoja_ruta_id` = la hoja vigente del bulto |
+| DESASIGNADO | ASIGNADO sin hoja vigente (por CORRECCION o sembrado) | sin `hoja_ruta_id`, para poder liberarlo |
+| CUSTODIA_REPARTIDOR | ASIGNADO | `hoja_ruta_id` (la vigente del bulto, cuyo repartidor es el actor) y `vehiculo_id`; sin hoja vigente no se recibe |
+| CUSTODIA_REPARTIDOR | PENDIENTE_RECOGIDA (acta de recogida, H5) | sin hoja |
+| TRANSFERENCIA | EN_PODER_REPARTIDOR | `hoja_ruta_id` (hoja del que recibe, no CERRADA), `vehiculo_id`, `entrega_repartidor_id` (usuario del custodio anterior); nunca `custodia_id` |
+| TRANSFERENCIA | GUIA_CREADA (viaje troncal, H5) | sin hoja |
+
+- Hoja vigente del bulto (`bultos.hoja_ruta_id`, parte de la proyección): ASIGNADO y TRANSFERENCIA la fijan con su
+  `hoja_ruta_id`; DESASIGNADO la limpia; todo evento que deja el bulto en un estado de inventario o por recibir la
+  limpia; cualquier otro (CUSTODIA_REPARTIDOR, eventos de ruta, terminales) la conserva. Solo la escribe
+  `registrar_evento`.
+- La salida del vehículo es una marca de la hoja de ruta (quién la autorizó, hora, kilometraje), no un evento del
+  envío. El vehículo de cada etapa queda en el payload de ASIGNADO, CUSTODIA_REPARTIDOR y TRANSFERENCIA.
+- No hay rechazo registrado ni indicador por repartidor (PR-11): si el repartidor no escanea un bulto, sigue ASIGNADO
+  con custodia BODEGA y el coordinador lo desasigna o reasigna. Los únicos bloqueos de la fase son legales: SOAT, RTM,
+  licencia y conductor autorizado del vehículo en la fecha de la hoja.
+
 Nota de recepción (fase 2.3). La recepción por relación de llegada, escaneo y acta es para las cuentas sin conector
 IMILE; IMILE sigue recibiéndose con su archivo de llegada (IMILE_LLEGADA). No hay estados ni filas nuevas en la matriz.
 

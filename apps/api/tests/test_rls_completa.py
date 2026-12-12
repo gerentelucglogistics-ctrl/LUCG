@@ -57,6 +57,11 @@ EXCEPCIONES_SIN_CUENTA: dict[str, str] = {
     "tarifas_repartidor": "lo que LUCG paga a sus repartidores, sin cuenta (ADR-012): solo interno",
     "periodos_liquidacion": "el cierre de mes es global de LUCG y no de una cuenta (ADR-016): solo interno",
     "conteos_inventario": "el conteo es de una bodega y cruza cuentas (ADR-028): solo interno",
+    "vehiculos": "vehículo de la operación de LUCG, una hoja cruza cuentas (ADR-029): solo interno",
+    "vehiculo_conductores": "conductores del vehículo de LUCG; la hoja cruza cuentas (ADR-029): solo interno",
+    "hojas_ruta": "la hoja de un repartidor lleva bultos de varias cuentas (ADR-029): solo interno",
+    "tipos_vehiculo": "catálogo global de códigos estables (regla 8): lectura para todos, escritura interna",
+    "categorias_licencia": "catálogo global de códigos estables (regla 8): lectura global, escritura interna",
 }
 
 #: Tablas cuya política `lectura` abre el SELECT a cualquier contexto de LUCG o de cuenta sin `org_id()`.
@@ -72,6 +77,8 @@ LECTURA_GLOBAL_PERMITIDA: frozenset[str] = frozenset(
         "tipos_documento_repartidor",
         "textos_legales",
         "bodegas",
+        "tipos_vehiculo",
+        "categorias_licencia",
     }
 )
 

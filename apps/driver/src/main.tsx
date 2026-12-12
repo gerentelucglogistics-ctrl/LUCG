@@ -2,8 +2,12 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import * as Sentry from "@sentry/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
-import { db } from "./db";
+import { Aviso, Boton } from "@lucg/ui";
+import { createBrowserRouter, Navigate, RouterProvider, useRouteError, type RouteObject } from "react-router-dom";
+import { reintentarConsulta } from "./hoja/consultas";
+import { MiHoja } from "./hoja/MiHoja";
+import { Guardia } from "./sesion/Guardia";
+import { Ingreso } from "./sesion/Ingreso";
 import "./index.css";
 
 if (import.meta.env.VITE_SENTRY_DSN) {
@@ -11,26 +15,8 @@ if (import.meta.env.VITE_SENTRY_DSN) {
 }
 navigator.storage?.persist?.();
 // Import diferido: obliga a Vite a emitir el chunk del escáner y su wasm, que el service worker precachea. El wasm
-// no se compila aquí (lo calientan Recepción y Cierre); un fallo llega a Sentry como rechazo no atendido.
+// no se compila aquí (lo calientan las pantallas con cámara); un fallo llega a Sentry como rechazo no atendido.
 void import("./cola/escaner");
-
-function App() {
-  const [pendientes, setPendientes] = React.useState(0);
-  const [online, setOnline] = React.useState(navigator.onLine);
-  React.useEffect(() => {
-    const on = () => setOnline(true), off = () => setOnline(false);
-    window.addEventListener("online", on); window.addEventListener("offline", off);
-    db.eventos_pendientes.where("estado").equals("pendiente").count().then(setPendientes);
-    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
-  }, []);
-  return (
-    <main style={{ padding: 16, paddingTop: "max(16px, env(safe-area-inset-top))" }}>
-      <h1>Mi ruta de hoy</h1>
-      <p data-testid="estado-red">{online ? "Con red" : "Sin red"} · pendientes de sincronizar: <span data-testid="pendientes">{pendientes}</span></p>
-      <p>Fase 3.2: descarga de ruta, escaneo y entrega.</p>
-    </main>
-  );
-}
 
 // Ruta de diagnóstico (D-15): error de prueba solo de cliente hacia Sentry; no llama a la API.
 function Diagnostico() {
@@ -55,29 +41,72 @@ function Diagnostico() {
   );
 }
 
-// D-04: el prototipo existe solo en dev (lista permitida, nunca "distinto de prod"). Vite resuelve la bandera en el
-// build, así que en prod la rama muere y React.lazy no deja ningún fragmento del prototipo en el paquete.
-const PROTOTIPOS = import.meta.env.DEV || import.meta.env.VITE_APP_ENV === "dev";
-const consultas = new QueryClient();
+/** Un error de pantalla no deja la app en blanco: se informa a Sentry y se ofrece volver a cargar. */
+function ErrorPantalla() {
+  const error = useRouteError();
+  React.useEffect(() => {
+    Sentry.captureException(error);
+  }, [error]);
+  return (
+    <main className="flex min-h-dvh flex-col gap-4 bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))] text-ink">
+      <Aviso
+        tipo="error"
+        accion={
+          <Boton variante="secundario" tamano="pwa" onClick={() => window.location.reload()}>
+            Volver a cargar
+          </Boton>
+        }
+      >
+        Algo falló en la app. Toca «Volver a cargar».
+      </Aviso>
+    </main>
+  );
+}
 
-function crearRouter(Rutas: React.LazyExoticComponent<React.ComponentType>) {
-  return createBrowserRouter([
-    { path: "/", element: <Navigate to="/prototipo/ruta" replace /> },
-    { path: "/diagnostico", element: <Diagnostico /> },
+/**
+ * Rutas del driver en todos los ambientes (D-01): ingreso, «Mi hoja» detrás de la guardia y diagnóstico. El prototipo
+ * de 0.3 se agrega solo si se pasa (`PROTOTIPOS`); cualquier otra ruta vuelve a «Mi hoja».
+ */
+export function crearRutas(Prototipo: React.ComponentType | null): RouteObject[] {
+  const rutas: RouteObject[] = [
+    { path: "/ingreso", element: <Ingreso />, errorElement: <ErrorPantalla /> },
     {
+      path: "/",
+      element: (
+        <Guardia>
+          <MiHoja />
+        </Guardia>
+      ),
+      errorElement: <ErrorPantalla />,
+    },
+    { path: "/diagnostico", element: <Diagnostico /> },
+    { path: "*", element: <Navigate to="/" replace /> },
+  ];
+  if (Prototipo) {
+    rutas.push({
       path: "/prototipo/*",
       element: (
         <React.Suspense fallback={null}>
-          <Rutas />
+          <Prototipo />
         </React.Suspense>
       ),
-    },
-  ]);
+    });
+  }
+  return rutas;
 }
-const router = PROTOTIPOS ? crearRouter(React.lazy(() => import("./prototipo/Rutas"))) : null;
+
+// D-04 de 0.3: el prototipo existe solo en dev (lista permitida, nunca "distinto de prod"). Vite resuelve la bandera en
+// el build, así que en prod la rama muere y React.lazy no deja ningún fragmento del prototipo en el paquete.
+const PROTOTIPOS = import.meta.env.DEV || import.meta.env.VITE_APP_ENV === "dev";
+/** Cliente de consultas de la app: un 4xx no se reintenta (no mejora y demoraría el aviso varios segundos). */
+export function crearClienteConsultas(): QueryClient {
+  return new QueryClient({ defaultOptions: { queries: { retry: reintentarConsulta } } });
+}
+
+const consultas = crearClienteConsultas();
+const router = createBrowserRouter(crearRutas(PROTOTIPOS ? React.lazy(() => import("./prototipo/Rutas")) : null));
 
 function Raiz() {
-  if (!router) return location.pathname === "/diagnostico" ? <Diagnostico /> : <App />;
   return (
     <QueryClientProvider client={consultas}>
       <RouterProvider router={router} />
@@ -85,4 +114,6 @@ function Raiz() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode><Raiz /></React.StrictMode>);
+// Sin #root (pruebas que importan `crearRutas`) no se monta nada.
+const raiz = document.getElementById("root");
+if (raiz) ReactDOM.createRoot(raiz).render(<React.StrictMode><Raiz /></React.StrictMode>);

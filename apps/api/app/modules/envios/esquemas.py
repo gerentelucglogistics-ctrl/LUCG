@@ -6,7 +6,7 @@ Los enums de `estados.py` son los tipos de los campos, para que el OpenAPI los e
 import json
 import uuid
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 
@@ -246,6 +246,19 @@ class ResolucionOut(BaseModel):
     truncado: bool = False
 
 
+class HojaVigenteOut(BaseModel):
+    """Hoja de ruta vigente de un bulto (R34, ADR-029 §2): el historial conserva el vehículo de cada etapa.
+
+    Solo para usuarios internos; para una cuenta siempre es null (T-3.1-16).
+    """
+
+    id: uuid.UUID
+    numero: int
+    fecha: date
+    repartidor_nombre: str
+    vehiculo_placa: str
+
+
 class BultoEnvioOut(BaseModel):
     # No «BultoOut»: ese nombre es de prueba_campo y el choque renombraría ambos esquemas en el OpenAPI.
     id: uuid.UUID
@@ -253,6 +266,7 @@ class BultoEnvioOut(BaseModel):
     estado: EstadoOperativo
     custodia_tipo: TipoCustodia
     custodia_id: uuid.UUID | None
+    hoja_ruta: HojaVigenteOut | None = None
 
 
 class ReferenciaOut(BaseModel):

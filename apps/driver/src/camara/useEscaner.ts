@@ -11,6 +11,12 @@ export function useEscaner(video: RefObject<HTMLVideoElement | null>, activo: bo
   const alLeerRef = useRef(alLeer);
   const [camara, setCamara] = useState<EstadoCamara>("ok");
   const [intento, setIntento] = useState(0);
+  // Al cerrar y volver a abrir la cámara, el error de la apertura anterior ya no vale: se ajusta al renderizar.
+  const [activoVisto, setActivoVisto] = useState(activo);
+  if (activo !== activoVisto) {
+    setActivoVisto(activo);
+    if (activo) setCamara("ok");
+  }
 
   useEffect(() => {
     alLeerRef.current = alLeer;
