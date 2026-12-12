@@ -167,6 +167,16 @@ describe("HojaRuta", () => {
     expect(screen.getByText("1 bulto asignado sin recibir")).toBeInTheDocument();
   });
 
+  it("«Volver» lleva a la lista en la fecha de la hoja (IN-01)", async () => {
+    responder();
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    expect(screen.getByRole("link", { name: "Volver a las hojas de ruta" })).toHaveAttribute(
+      "href",
+      "/consola/rutas/hojas?fecha=2026-12-12",
+    );
+  });
+
   it("asigna sola una lectura ASIGNABLE con la clave de la lectura y muestra cifras y avisos de la API", async () => {
     responder();
     postear({

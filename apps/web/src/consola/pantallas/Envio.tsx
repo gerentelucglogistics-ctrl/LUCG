@@ -175,6 +175,7 @@ function CadenaCustodia({ envioId }: { envioId: string }) {
 /** Detalle (D-01.9): proyección de la API, referencias, bultos y eventos en el orden recibido, en hora de Bogotá. */
 export function DetalleEnvio() {
   const { id = "" } = useParams();
+  const { conCuenta } = useParamsUrl();
   const enLinea = useEnLinea();
   const envio = useEnvio(id);
   const permisos = useYo().data?.permisos ?? [];
@@ -295,7 +296,7 @@ export function DetalleEnvio() {
                     {/* La hoja vigente la da la API (R34); sin hoja no se muestra nada de rutas. */}
                     {b.hoja_ruta ? (
                       <Link
-                        to={`/consola/rutas/hojas/${b.hoja_ruta.id}`}
+                        to={`/consola/rutas/hojas/${b.hoja_ruta.id}${conCuenta}`}
                         className={`${ENLACE} inline-flex min-h-tactil items-center self-start text-sm`}
                       >
                         {`Hoja ${b.hoja_ruta.numero} · ${fechaCorta(b.hoja_ruta.fecha)} · ${b.hoja_ruta.repartidor_nombre} · ${b.hoja_ruta.vehiculo_placa}`}

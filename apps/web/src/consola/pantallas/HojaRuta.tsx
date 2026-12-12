@@ -57,9 +57,12 @@ export function HojaRuta() {
   const { id } = useParams();
   const { conCuenta } = useParamsUrl();
   const consulta = useHoja(id);
+  // «Volver» abre la lista en la fecha de la hoja, no en la de hoy.
+  const fecha = consulta.data?.fecha;
+  const query = [conCuenta.slice(1), fecha ? `fecha=${fecha}` : ""].filter(Boolean).join("&");
   return (
     <div className="flex flex-col gap-4">
-      <Link to={`/consola/rutas/hojas${conCuenta}`} className={ENLACE}>
+      <Link to={`/consola/rutas/hojas${query ? `?${query}` : ""}`} className={ENLACE}>
         Volver a las hojas de ruta
       </Link>
       <EstadoConsulta consulta={consulta} queCargar="la hoja de ruta" forma="tarjetas">
