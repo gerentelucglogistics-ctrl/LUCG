@@ -683,7 +683,7 @@ Plans:
 - [x] 03.1-04-PLAN.md — (ola 3) envios: hoja vigente en derivación, proyección, comparar y detalle del envío
 - [x] 03.1-05-PLAN.md — (ola 3) aptitud pura, categoría de licencia y municipios, fábricas de rutas
 - [x] 03.1-06-PLAN.md — (ola 4) payloads con hoja por origen en exhaustivas, cli_custodia sembrar y ayudas de pruebas
-- [ ] 03.1-07-PLAN.md — (ola 5) _validar_rutas por origen en el servicio de eventos y lista cerrada de expectativas
+- [x] 03.1-07-PLAN.md — (ola 5) _validar_rutas por origen en el servicio de eventos y lista cerrada de expectativas
 - [x] 03.1-08-PLAN.md — (ola 4) módulo vehiculos: catálogo, conductores y relación XLSX
 - [ ] 03.1-09-PLAN.md — (ola 6) módulo hojas_ruta: crear, cambiar vehículo, salida, listar y detalle
 - [ ] 03.1-10-PLAN.md — (ola 7) asignación por escaneo: lectura con avisos, asignar, desasignar, mover, concurrencia
