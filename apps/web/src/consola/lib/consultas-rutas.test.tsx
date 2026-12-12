@@ -8,8 +8,10 @@ import {
   useAsignar,
   useCambiarVehiculo,
   useCrearHoja,
+  useCrearRepartidor,
   useCrearVehiculo,
   useDesasignar,
+  useEditarRepartidor,
   useEditarVehiculo,
   useHojas,
   useLeerParaAsignar,
@@ -191,6 +193,8 @@ describe("vehículos", () => {
     expect(opciones.params.header["Idempotency-Key"]).toBe("k-crear");
     expect(opciones.body).toEqual({ placa: "ABC123" });
     expect(invalidadas(invalidar)).toContainEqual(claves.vehiculos);
+    // Las hojas muestran placa, capacidad y avisos de documentos del vehículo (WR-09).
+    expect(invalidadas(invalidar)).toContainEqual(claves.hojas);
   });
 
   it("editar va por PATCH con clave e invalida la lista de vehículos", async () => {
@@ -201,6 +205,19 @@ describe("vehículos", () => {
     expect(opciones.params).toEqual({ path: { vehiculo_id: "v1" }, header: { "Idempotency-Key": "k-editar" } });
     expect(opciones.body).toEqual({ activo: false });
     expect(invalidadas(invalidar)).toContainEqual(claves.vehiculos);
+    expect(invalidadas(invalidar)).toContainEqual(claves.hojas);
+  });
+
+  it.each([
+    ["crear", () => useCrearRepartidor(), POST, { nombre: "Ana" }],
+    ["editar", () => useEditarRepartidor(), PATCH, { id: "r1", cambios: { municipios: ["05837"] } }],
+  ] as const)("%s un repartidor refresca hojas y vehículos además de la liquidación (WR-09)", async (_n, hook, metodo, valores) => {
+    metodo.mockResolvedValue(ok({ id: "r1" }));
+    const { invalidar } = await escribir(hook, valores);
+    const lista = invalidadas(invalidar);
+    expect(lista).toContainEqual(claves.hojas);
+    expect(lista).toContainEqual(claves.vehiculos);
+    expect(lista).toContainEqual(claves.repartidores);
   });
 
   it("la relación se pide como blob con los filtros", async () => {
