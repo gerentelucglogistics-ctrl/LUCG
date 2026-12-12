@@ -404,7 +404,7 @@ def _con_texto(valor: Any) -> bool:
 # --- payloads de los eventos de ruta (fase 3.1, ADR-029 §3, D-17) ----------------------------------
 
 _HOJA = text(
-    "select h.repartidor_id, h.vehiculo_id, h.estado, r.usuario_id"
+    "select h.repartidor_id, h.vehiculo_id, h.estado, h.fecha, r.usuario_id"
     " from app.hojas_ruta h join app.repartidores r on r.id = h.repartidor_id where h.id = :h"
 )
 
@@ -416,6 +416,7 @@ class _Hoja:
     vehiculo_id: uuid.UUID
     cerrada: bool
     usuario_id: uuid.UUID | None  # usuarios.id del repartidor: el de la custodia (Pitfall 12)
+    de_hoy: bool  # su fecha es hoy en Bogotá (recepción y transferencia, ADR-029 §3 y §7)
 
 
 def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultado: AplicacionEnvio) -> None:
@@ -427,10 +428,11 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
     - DESASIGNADO: `hoja_ruta_id` = la hoja vigente de cada bulto; sin hoja vigente (ASIGNADO por
       CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`.
     - CUSTODIA_REPARTIDOR desde ASIGNADO: `{hoja_ruta_id, vehiculo_id}` de la hoja vigente del bulto (sin
-      hoja vigente → HojaInvalida), cuyo repartidor es el actor (si no, HojaDeOtroRepartidor 409).
+      hoja vigente → HojaInvalida), cuyo repartidor es el actor (si no, HojaDeOtroRepartidor 409), no
+      CERRADA (HojaCerrada) y de hoy en Bogotá (si no, HojaInvalida; WR-05).
     - TRANSFERENCIA desde EN_PODER_REPARTIDOR: `{hoja_ruta_id, vehiculo_id, entrega_repartidor_id}` con la
-      hoja del actor no CERRADA y `entrega_repartidor_id` = `custodia_id` previo del bulto (`usuarios.id`,
-      Pitfall 12); nunca `custodia_id` (Pitfall 6).
+      hoja de hoy (Bogotá; WR-05) del actor no CERRADA y `entrega_repartidor_id` = `custodia_id` previo del
+      bulto (`usuarios.id`, Pitfall 12); nunca `custodia_id` (Pitfall 6).
     - Recogida desde PENDIENTE_RECOGIDA y troncal desde GUIA_CREADA (H5): sin hoja (Pitfall 5).
     Mensajes sin el uuid recibido (T-3.1-25): HojaInvalida 422, HojaCerrada 409.
     """
@@ -478,12 +480,17 @@ def _validar_desasignado(payload: Mapping[str, Any], vigente: uuid.UUID | None) 
 
 
 def _validar_recepcion(s: Session, ev: EventoNuevo, vigente: uuid.UUID | None) -> None:
-    """CUSTODIA_REPARTIDOR desde ASIGNADO: la hoja vigente del bulto, de su repartidor y con su vehículo."""
+    """CUSTODIA_REPARTIDOR desde ASIGNADO: la hoja vigente del bulto, de su repartidor, de hoy (Bogotá), no
+    CERRADA y con su vehículo."""
     if vigente is None:
         raise HojaInvalida("El bulto no está en una hoja de ruta: primero se asigna a una hoja")
     hoja = _hoja(s, vigente)
     if hoja.usuario_id != ev.actor_id:
         raise HojaDeOtroRepartidor()
+    if hoja.cerrada:
+        raise HojaCerrada()
+    if not hoja.de_hoy:  # WR-05: la regla de la pantalla del repartidor, para toda puerta
+        raise HojaInvalida("Se recibe solo en la hoja de ruta de hoy")
     if (
         _uuid_del_payload(ev.payload, "hoja_ruta_id") != vigente
         or _uuid_del_payload(ev.payload, "vehiculo_id") != hoja.vehiculo_id
@@ -492,8 +499,9 @@ def _validar_recepcion(s: Session, ev: EventoNuevo, vigente: uuid.UUID | None) -
 
 
 def _validar_transferencia(s: Session, ev: EventoNuevo, custodio_anterior: uuid.UUID | None) -> None:
-    """TRANSFERENCIA desde EN_PODER_REPARTIDOR: hoja del actor no CERRADA con su vehículo y el custodio
-    anterior del bulto como `entrega_repartidor_id`; sin `custodia_id` (lo leería la derivación)."""
+    """TRANSFERENCIA desde EN_PODER_REPARTIDOR: hoja de hoy (Bogotá) del actor, no CERRADA, con su vehículo
+    y el custodio anterior del bulto como `entrega_repartidor_id`; sin `custodia_id` (lo leería la
+    derivación)."""
     payload = ev.payload
     if "custodia_id" in payload:
         raise HojaInvalida("La transferencia no lleva custodia_id: queda con quien la registra")
@@ -502,6 +510,8 @@ def _validar_transferencia(s: Session, ev: EventoNuevo, custodio_anterior: uuid.
         raise HojaDeOtroRepartidor()
     if hoja.cerrada:
         raise HojaCerrada()
+    if not hoja.de_hoy:  # WR-05: la hoja de hoy de quien recibe (ADR-029 §7), para toda puerta
+        raise HojaInvalida("Quien recibe lo hace en su hoja de ruta de hoy")
     if _uuid_del_payload(payload, "vehiculo_id") != hoja.vehiculo_id:
         raise HojaInvalida("El vehículo debe ser el de la hoja de ruta")
     if _uuid_del_payload(payload, "entrega_repartidor_id") != custodio_anterior:
@@ -524,7 +534,15 @@ def _hoja(s: Session, hoja_id: uuid.UUID) -> _Hoja:
     fila = s.execute(_HOJA, {"h": hoja_id}).one_or_none()
     if fila is None:
         raise HojaInvalida("La hoja de ruta no existe")
-    return _Hoja(hoja_id, fila.repartidor_id, fila.vehiculo_id, fila.estado == "CERRADA", fila.usuario_id)
+    hoy = datetime.now(UTC).astimezone(BOGOTA).date()
+    return _Hoja(
+        hoja_id,
+        fila.repartidor_id,
+        fila.vehiculo_id,
+        fila.estado == "CERRADA",
+        fila.usuario_id,
+        fila.fecha == hoy,
+    )
 
 
 # --- custodio (D-11, D-12, D-13 de 2.2) ------------------------------------------------------------

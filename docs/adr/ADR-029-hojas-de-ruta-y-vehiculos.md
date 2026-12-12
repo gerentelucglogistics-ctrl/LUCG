@@ -69,6 +69,12 @@ inventario); ADR-004 no cambia
      rechaza (Pitfall 5: la fila H5 llevaría el bulto al viaje troncal).
    - **Nunca `custodia_id` en la transferencia** (Pitfall 6): la derivación lo leería como el nuevo custodio. Con
      `custodia_id` → `HOJA_INVALIDA`.
+   - *Nota 2026-12-12 (revisión de 3.1, WR-05):* la regla «hoja de hoy (Bogotá) no CERRADA» de §7 la aplica también
+     el servicio, no solo la pantalla del repartidor: CUSTODIA_REPARTIDOR desde ASIGNADO exige que la hoja vigente
+     del bulto sea de hoy y no esté CERRADA, y TRANSFERENCIA desde EN_PODER_REPARTIDOR, que la hoja de quien recibe
+     sea de hoy. Hoja de otro día → `HOJA_INVALIDA`; CERRADA → `HOJA_CERRADA`. No se recibe en la hoja de otro día:
+     un bulto asignado a la hoja de mañana se recibe mañana, y uno que quedó en la de un día pasado se desasigna y
+     se reasigna.
    - Códigos estables: `HOJA_INVALIDA` 422, `HOJA_DE_OTRO_REPARTIDOR` 409, `HOJA_CERRADA` 409.
    - Orden de las comprobaciones: permiso → idempotencia → matriz → bodega → rutas → custodio. Consecuencias del orden
      (rutas antes que custodio): el superadministrador o un usuario sin ficha que intenta recibir un bulto ASIGNADO de
