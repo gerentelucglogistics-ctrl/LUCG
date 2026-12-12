@@ -159,12 +159,15 @@ function AsignarPorEscaneo({ hoja, puedeImprimir }: { hoja: Hoja; puedeImprimir:
   const [falloAsignar, setFalloAsignar] = useState<string | null>(null);
   const [moviendo, setMoviendo] = useState(false);
   const [movido, setMovido] = useState<string | null>(null);
+  // Códigos de lecturas anteriores (ya tapadas por otra) que no quedaron asignados: se avisan para volver a leerlos.
+  const [sinAsignar, setSinAsignar] = useState<string[]>([]);
 
   const enfocar = () => setTimeout(() => campo.current?.focus(), 0);
   const vigente = (l: Lectura) => actual.current === l.clave;
+  const anotarSinAsignar = (codigo: string) => setSinAsignar((t) => (t.includes(codigo) ? t : [...t, codigo]));
 
   async function asignar(l: Lectura, bultoId: string) {
-    setFalloAsignar(null);
+    if (vigente(l)) setFalloAsignar(null);
     try {
       const r = await asignarApi.mutateAsync({ bulto_id: bultoId, hora_dispositivo: l.hora, clave: l.clave });
       if (vigente(l)) setAsignado(r);
@@ -172,6 +175,7 @@ function AsignarPorEscaneo({ hoja, puedeImprimir }: { hoja: Hoja; puedeImprimir:
     } catch (e) {
       senalLectura(false);
       if (vigente(l)) setFalloAsignar(textoErrorRutas(e, FALLO_ASIGNAR));
+      else anotarSinAsignar(l.codigo);
     } finally {
       enfocar();
     }
@@ -187,20 +191,22 @@ function AsignarPorEscaneo({ hoja, puedeImprimir }: { hoja: Hoja; puedeImprimir:
     setMovido(null);
     try {
       const r = await leerApi.mutateAsync({ codigo: l.codigo, hora_dispositivo: l.hora });
-      if (!vigente(l)) return;
-      setLeido(r);
+      // Una respuesta tardía no pisa la pantalla de la lectura nueva, pero su asignación sí se hace (lector en ráfaga).
+      if (vigente(l)) setLeido(r);
       // D-09: como Enter en Clasificar, lo asignable se asigna solo; los avisos no bloquean (D-10, D-11).
       if (r.resultado === "ASIGNABLE" && r.bulto_id) await asignar(l, r.bulto_id);
       else senalLectura(false);
     } catch {
       senalLectura(false);
       if (vigente(l)) setFalloLectura(true);
+      else anotarSinAsignar(l.codigo);
     }
   }
 
   function leer(codigo: string) {
     const limpio = codigo.trim();
     if (!limpio || !enLinea) return;
+    setSinAsignar((t) => t.filter((c) => c !== limpio));
     void consultar({ codigo: limpio, clave: crypto.randomUUID(), hora: new Date().toISOString() });
   }
 
@@ -253,6 +259,9 @@ function AsignarPorEscaneo({ hoja, puedeImprimir }: { hoja: Hoja; puedeImprimir:
       {camara && enLinea ? <Camara alLeer={(codigo) => leerDesdeCamara.current(codigo)} /> : null}
 
       <div aria-live="polite" className="flex flex-col gap-2">
+        {sinAsignar.map((codigo) => (
+          <Aviso key={codigo} tipo="error">{`${codigo}: no se asignó. Escanéelo de nuevo.`}</Aviso>
+        ))}
         {falloLectura && lectura ? (
           <Aviso
             tipo="error"

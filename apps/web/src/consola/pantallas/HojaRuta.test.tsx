@@ -216,6 +216,51 @@ describe("HojaRuta", () => {
     expect(horas[1]).toBe(horas[0]);
   });
 
+  it("dos lecturas seguidas: la primera, que responde después, también se asigna (CR-01)", async () => {
+    responder();
+    let soltarPrimera: (v: unknown) => void = () => undefined;
+    const primera = new Promise((r) => (soltarPrimera = r));
+    let lecturas = 0;
+    POST.mockImplementation(async (ruta: string, op: { body: { bulto_id?: string } }) => {
+      if (ruta === LEER) {
+        lecturas += 1;
+        return lecturas === 1 ? primera : ok(leida("ASIGNABLE", { bulto_id: "b10" }));
+      }
+      if (ruta === ASIGNAR) return ok({ ...ASIGNADO, bulto_id: op.body.bulto_id });
+      return ok({});
+    });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    await userEvent.type(campo, "LUCG-000124-1{Enter}");
+    expect(await screen.findByText("Bulto asignado a esta hoja.")).toBeInTheDocument();
+    soltarPrimera(ok(leida("ASIGNABLE", { bulto_id: "b9" })));
+    await waitFor(() => expect(llamadas(ASIGNAR)).toHaveLength(2));
+    expect(llamadas(ASIGNAR).map((c) => c.body.bulto_id).sort()).toEqual(["b10", "b9"]);
+    // La pantalla sigue mostrando la lectura nueva.
+    expect(screen.getByText("Bulto asignado a esta hoja.")).toBeInTheDocument();
+  });
+
+  it("si la lectura anterior no se asigna, lo avisa con su código para volver a leerla (CR-01)", async () => {
+    responder();
+    let soltarPrimera: (v: unknown) => void = () => undefined;
+    const primera = new Promise((r) => (soltarPrimera = r));
+    let lecturas = 0;
+    POST.mockImplementation(async (ruta: string) => {
+      if (ruta === LEER) {
+        lecturas += 1;
+        return lecturas === 1 ? primera : ok(leida("NO_ENCONTRADO", { bulto_id: null }));
+      }
+      if (ruta === ASIGNAR) throw new Error("red");
+      return ok({});
+    });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    await userEvent.type(campo, "XYZ{Enter}");
+    expect(await screen.findByText("No encontramos ningún bulto con ese código.")).toBeInTheDocument();
+    soltarPrimera(ok(leida("ASIGNABLE")));
+    expect(await screen.findByText("LUCG-000123-2: no se asignó. Escanéelo de nuevo.")).toBeInTheDocument();
+  });
+
   it("reintenta la lectura que falló por la red", async () => {
     responder();
     postear({ [LEER]: [new Error("red"), leida("NO_ENCONTRADO", { bulto_id: null })] });
