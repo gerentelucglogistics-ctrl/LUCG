@@ -1,0 +1,123 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Guardia } from "./Guardia";
+import { Ingreso } from "./Ingreso";
+
+const simulado = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  onAuthStateChange: vi.fn(),
+  signInWithPassword: vi.fn(),
+  signOut: vi.fn(),
+  GET: vi.fn(),
+}));
+
+vi.mock("../lib", () => ({
+  supabase: {
+    auth: {
+      getSession: simulado.getSession,
+      onAuthStateChange: simulado.onAuthStateChange,
+      signInWithPassword: simulado.signInWithPassword,
+      signOut: simulado.signOut,
+    },
+  },
+  api: { GET: simulado.GET },
+}));
+
+const SESION = { access_token: "t", user: { id: "u1" } };
+
+function enRed(valor: boolean) {
+  Object.defineProperty(window.navigator, "onLine", { value: valor, configurable: true });
+}
+
+function montar(ruta: string) {
+  return render(
+    <MemoryRouter initialEntries={[ruta]}>
+      <Routes>
+        <Route path="/ingreso" element={<Ingreso />} />
+        <Route
+          path="/"
+          element={
+            <Guardia>
+              <p>Mi hoja</p>
+            </Guardia>
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+async function entrar() {
+  const usuario = userEvent.setup();
+  await usuario.type(screen.getByLabelText("Correo"), "repartidor@lucg.co");
+  await usuario.type(screen.getByLabelText("Contraseña"), "secreta");
+  await usuario.click(screen.getByRole("button", { name: "Entrar" }));
+}
+
+beforeEach(() => {
+  enRed(true);
+  simulado.getSession.mockResolvedValue({ data: { session: null } });
+  simulado.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } });
+  simulado.signOut.mockResolvedValue({ error: null });
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("Guardia", () => {
+  it("sin sesión redirige a /ingreso", async () => {
+    montar("/");
+    expect(await screen.findByRole("button", { name: "Entrar" })).toBeInTheDocument();
+    expect(screen.queryByText("Mi hoja")).not.toBeInTheDocument();
+  });
+
+  it("con sesión muestra sus hijos", async () => {
+    simulado.getSession.mockResolvedValue({ data: { session: SESION } });
+    montar("/");
+    expect(await screen.findByText("Mi hoja")).toBeInTheDocument();
+  });
+});
+
+describe("Ingreso del repartidor", () => {
+  it("con credenciales válidas y rol repartidor entra a /", async () => {
+    simulado.signInWithPassword.mockImplementation(async () => {
+      simulado.getSession.mockResolvedValue({ data: { session: SESION } });
+      return { data: { session: SESION }, error: null };
+    });
+    simulado.GET.mockResolvedValue({ data: { roles: ["repartidor"] }, error: undefined });
+    montar("/ingreso");
+    await entrar();
+    expect(await screen.findByText("Mi hoja")).toBeInTheDocument();
+    expect(simulado.signInWithPassword).toHaveBeenCalledWith({ email: "repartidor@lucg.co", password: "secreta" });
+    expect(simulado.GET).toHaveBeenCalledWith("/api/v1/yo");
+    expect(simulado.signOut).not.toHaveBeenCalled();
+  });
+
+  it("con credenciales inválidas muestra «Correo o contraseña incorrectos»", async () => {
+    simulado.signInWithPassword.mockResolvedValue({ data: { session: null }, error: { message: "Invalid login" } });
+    montar("/ingreso");
+    await entrar();
+    expect(await screen.findByText("Correo o contraseña incorrectos")).toBeInTheDocument();
+    expect(simulado.GET).not.toHaveBeenCalled();
+  });
+
+  it("un usuario sin rol repartidor ve «Esta app es para repartidores» y se cierra su sesión", async () => {
+    simulado.signInWithPassword.mockResolvedValue({ data: { session: SESION }, error: null });
+    simulado.GET.mockResolvedValue({ data: { roles: ["operador_bodega"] }, error: undefined });
+    montar("/ingreso");
+    await entrar();
+    expect(await screen.findByText("Esta app es para repartidores")).toBeInTheDocument();
+    expect(simulado.signOut).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Mi hoja")).not.toBeInTheDocument();
+  });
+
+  it("sin red, «Entrar» está deshabilitado y pide señal", async () => {
+    enRed(false);
+    montar("/ingreso");
+    expect(screen.getByText("Necesitas señal para iniciar sesión.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Entrar" })).toBeDisabled();
+  });
+});
