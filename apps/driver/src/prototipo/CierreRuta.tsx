@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { leerResumenCierre, registrarCierreRuta, type ResumenCierre } from "../cola/cierre";
 import { registrarLectura } from "../cola/eventos";
 import { Marco } from "./Marco";
-import { useEscaner } from "./useEscaner";
+import { useEscaner } from "../camara/useEscaner";
 
 const TEXTO_ERROR = "No pudimos cargar el resumen de la ruta. Toca «Reintentar».";
 const TEXTO_SIN_PERMISO = "Permite el uso de la cámara para escanear.";

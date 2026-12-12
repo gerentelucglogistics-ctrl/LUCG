@@ -6,7 +6,7 @@ import { registrarLectura, registrarRecepcion, type LeidoPor } from "../cola/eve
 import { db, type BultoLocal } from "../db";
 import { Marco } from "./Marco";
 import { MAX_GUIA } from "./limites";
-import { useEscaner } from "./useEscaner";
+import { useEscaner } from "../camara/useEscaner";
 
 const TEXTO_ERROR_CAMARA = "No pudimos abrir la cámara. Toca «Reintentar» o usa «Escribir guía».";
 const TEXTO_SIN_PERMISO = "Permite el uso de la cámara para escanear.";

@@ -40,6 +40,8 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         globPatterns: ["**/*.{js,css,html,png,svg,ico,webmanifest,wasm,woff2}"],
         runtimeCaching: [
+          // Mi hoja nunca se sirve vieja (fase 3.1, Pitfall 9); la copia local llega con la cola de 3.2.
+          { urlPattern: ({ url }) => url.pathname.startsWith("/api/v1/hojas-ruta/mia"), handler: "NetworkOnly" },
           { urlPattern: ({ url }) => url.pathname.startsWith("/api/"), handler: "NetworkFirst", options: { cacheName: "api", networkTimeoutSeconds: 8 } },
         ],
       },
