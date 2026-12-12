@@ -1,0 +1,413 @@
+import { onlineManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderConConsulta } from "../lib/prueba";
+import fuente from "./HojaRuta.tsx?raw";
+import { HojaRuta } from "./HojaRuta";
+
+const GET = vi.fn();
+const POST = vi.fn();
+const PATCH = vi.fn();
+vi.mock("../../lib", () => ({
+  api: {
+    GET: (...a: unknown[]) => GET(...a),
+    POST: (...a: unknown[]) => POST(...a),
+    PATCH: (...a: unknown[]) => PATCH(...a),
+  },
+  supabase: {},
+}));
+
+vi.mock("../lib/escaner", () => ({
+  iniciarEscaneo: vi.fn(async () => () => undefined),
+}));
+
+const ok = (data: unknown) => ({ data, response: new Response() });
+const problema = (status: number, title: string, extra?: object) => ({
+  error: { title, extra },
+  response: new Response(null, { status }),
+});
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const LEER = "/api/v1/hojas-ruta/{hoja_id}/lecturas";
+const ASIGNAR = "/api/v1/hojas-ruta/{hoja_id}/asignaciones";
+const DESASIGNAR = "/api/v1/hojas-ruta/{hoja_id}/desasignaciones";
+const MOVER = "/api/v1/hojas-ruta/{hoja_id}/movimientos";
+const TODOS = ["hojas_ruta.ver", "hojas_ruta.asignar", "hojas_ruta.crear", "hojas_ruta.salida", "etiquetas.imprimir"];
+
+const bulto = (id: string, estado: string, extra: object = {}) => ({
+  bulto_id: id,
+  envio_id: `e-${id}`,
+  guia: `LUCG-${id}`,
+  codigo_mostrado: `LUCG-${id}-1`,
+  posicion: "1 de 1",
+  cuenta: "Tienda Uno",
+  municipio: "Apartadó",
+  estado,
+  ...extra,
+});
+
+function hoja(extra: object = {}) {
+  return {
+    id: "h1",
+    numero: 7,
+    fecha: "2026-12-12",
+    estado: "ABIERTA",
+    repartidor_id: "r1",
+    repartidor_nombre: "Ana Ruiz",
+    vehiculo_id: "v1",
+    vehiculo_placa: "ABC12D",
+    capacidad: 30,
+    salida_en: null,
+    creado_en: "2026-12-12T12:00:00Z",
+    asignados: [bulto("b1", "ASIGNADO")],
+    recibidos: [bulto("b2", "EN_PODER_REPARTIDOR")],
+    avisos: [],
+    ...extra,
+  };
+}
+
+function leida(resultado: string, extra: object = {}) {
+  return {
+    resultado,
+    bulto_id: "b9",
+    envio_id: "e9",
+    guia_lucg: "LUCG-000123",
+    codigo_mostrado: "LUCG-000123-2",
+    posicion: "2 de 3",
+    cuenta_id: "c1",
+    cuenta: "Tienda Uno",
+    municipio_codigo: "05837",
+    municipio: "Turbo",
+    estado_bulto: "DISPONIBLE_ASIGNACION",
+    avisos: [],
+    en_esta_hoja: "2 de 3",
+    ocupacion: "12 de 30",
+    otra_hoja: null,
+    movible: false,
+    motivo_retenido: null,
+    elegido_por_guia: false,
+    candidatos: [],
+    ...extra,
+  };
+}
+
+const ASIGNADO = {
+  resultado: "ASIGNADO",
+  evento_id: "ev1",
+  bulto_id: "b9",
+  envio_id: "e9",
+  hoja_ruta_id: "h1",
+  estado_bulto: "ASIGNADO",
+  en_esta_hoja: 2,
+  capacidad: 30,
+};
+
+function responder({ permisos = TODOS, ficha = hoja() }: { permisos?: string[]; ficha?: object | Error } = {}) {
+  GET.mockImplementation(async (ruta: string) => {
+    if (ruta === "/api/v1/yo") return ok({ usuario: "ana", permisos });
+    if (ruta === "/api/v1/hojas-ruta/{hoja_id}") {
+      if (ficha instanceof Error) return problema(500, "ERROR");
+      return ok(ficha);
+    }
+    if (ruta === "/api/v1/bodega/motivos-bloqueo")
+      return ok([{ codigo: "RETENIDO_POR_CUENTA", nombre: "Retenido por la cuenta", seleccionable: true }]);
+    if (ruta === "/api/v1/vehiculos") return ok([]);
+    return ok({});
+  });
+}
+
+/** Respuestas de POST por ruta, en orden; un `Error` se lanza como fallo de red y un objeto `error` es un problema. */
+function postear(porRuta: Record<string, unknown[]>) {
+  const colas = Object.fromEntries(Object.entries(porRuta).map(([k, v]) => [k, [...v]]));
+  POST.mockImplementation(async (ruta: string) => {
+    const r = colas[ruta]?.shift();
+    if (r instanceof Error) throw r;
+    if (r && typeof r === "object" && "error" in r) return r;
+    return ok(r ?? {});
+  });
+}
+
+const llamadas = (ruta: string) => POST.mock.calls.filter((c) => c[0] === ruta).map((c) => c[1]);
+
+function abrir() {
+  return renderConConsulta(
+    <Routes>
+      <Route path="/consola/rutas/hojas/:id" element={<HojaRuta />} />
+    </Routes>,
+    { ruta: "/consola/rutas/hojas/h1" },
+  );
+}
+
+async function lector() {
+  abrir();
+  return screen.findByLabelText("Código del bulto o guía");
+}
+
+beforeEach(() => {
+  GET.mockReset();
+  POST.mockReset();
+  PATCH.mockReset();
+  act(() => onlineManager.setOnline(true));
+});
+afterEach(() => {
+  act(() => onlineManager.setOnline(true));
+});
+
+describe("HojaRuta", () => {
+  it("muestra la cabecera con repartidor, fecha, vehículo con capacidad, estado y salida", async () => {
+    responder({ ficha: hoja({ avisos: [{ codigo: "ASIGNADOS_SIN_RECIBIR", cantidad: 1 }] }) });
+    abrir();
+    expect(await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" })).toBeInTheDocument();
+    expect(screen.getByText("Ana Ruiz")).toBeInTheDocument();
+    expect(screen.getByText("ABC12D · capacidad 30 bultos")).toBeInTheDocument();
+    expect(screen.getByText("Abierta")).toBeInTheDocument();
+    expect(screen.getByText("Sin salida registrada")).toBeInTheDocument();
+    expect(screen.getByText("1 bulto asignado sin recibir")).toBeInTheDocument();
+  });
+
+  it("asigna sola una lectura ASIGNABLE con la clave de la lectura y muestra cifras y avisos de la API", async () => {
+    responder();
+    postear({
+      [LEER]: [leida("ASIGNABLE", { avisos: ["ZONA_FUERA", "CAPACIDAD_SUPERADA"], ocupacion: "31 de 30" })],
+      [ASIGNAR]: [ASIGNADO],
+    });
+    const campo = await lector();
+    expect(campo).toHaveFocus();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    await waitFor(() => expect(llamadas(ASIGNAR)).toHaveLength(1));
+    const [lectura] = llamadas(LEER);
+    const [asignacion] = llamadas(ASIGNAR);
+    expect(lectura.params.path.hoja_id).toBe("h1");
+    expect(lectura.body.codigo).toBe("LUCG-000123-2");
+    expect(asignacion.body).toEqual({ bulto_id: "b9", hora_dispositivo: lectura.body.hora_dispositivo });
+    expect(asignacion.params.header["Idempotency-Key"]).toMatch(UUID);
+    expect(await screen.findByText("Bulto asignado a esta hoja.")).toBeInTheDocument();
+    expect(screen.getByText("2 de 3 bultos del envío en esta hoja")).toBeInTheDocument();
+    expect(screen.getByText("Bulto 2 de 3")).toBeInTheDocument();
+    expect(screen.getByText("Turbo")).toBeInTheDocument();
+    // Avisos con ícono y texto, que no bloquean.
+    const zona = screen.getByText("Zona fuera de las del repartidor").closest("[role=status]")!;
+    expect(zona.querySelector("svg")).not.toBeNull();
+    expect(screen.getByText("Capacidad del vehículo superada (31 de 30)")).toBeInTheDocument();
+    await waitFor(() => expect(campo).toHaveFocus());
+  });
+
+  it("reintentar tras un error de red repite la asignación con la misma clave; una nueva lectura usa otra", async () => {
+    responder();
+    postear({
+      [LEER]: [leida("ASIGNABLE"), leida("ASIGNABLE", { bulto_id: "b10" })],
+      [ASIGNAR]: [new Error("red"), ASIGNADO, ASIGNADO],
+    });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    expect(await screen.findByText("No pudimos asignar el bulto. Revisa la conexión y toca «Reintentar».")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("Bulto asignado a esta hoja.")).toBeInTheDocument();
+    await userEvent.type(campo, "LUCG-000124-1{Enter}");
+    await waitFor(() => expect(llamadas(ASIGNAR)).toHaveLength(3));
+    const [primera, reintento, nueva] = POST.mock.calls
+      .filter((c) => c[0] === ASIGNAR)
+      .map((c) => c[1].params.header["Idempotency-Key"]);
+    expect(reintento).toBe(primera);
+    expect(nueva).not.toBe(primera);
+    const horas = llamadas(ASIGNAR).map((c) => c.body.hora_dispositivo);
+    expect(horas[1]).toBe(horas[0]);
+  });
+
+  it("reintenta la lectura que falló por la red", async () => {
+    responder();
+    postear({ [LEER]: [new Error("red"), leida("NO_ENCONTRADO", { bulto_id: null })] });
+    const campo = await lector();
+    await userEvent.type(campo, "XYZ{Enter}");
+    expect(await screen.findByText(/No pudimos consultar el código/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("No encontramos ningún bulto con ese código.")).toBeInTheDocument();
+    expect(llamadas(LEER)).toHaveLength(2);
+    expect(llamadas(ASIGNAR)).toHaveLength(0);
+  });
+
+  it("EN_OTRA_HOJA ofrece «Mover a esta hoja» y lo confirma con DialogoMover", async () => {
+    responder();
+    const otra = { hoja_ruta_id: "h2", numero: 3, fecha: "2026-12-12", repartidor_nombre: "Luis Mora" };
+    postear({
+      [LEER]: [leida("EN_OTRA_HOJA", { otra_hoja: otra, movible: true, estado_bulto: "ASIGNADO" })],
+      [MOVER]: [{ desasignado_id: "d", asignado_id: "a", bulto_id: "b9", envio_id: "e9", hoja_origen_id: "h2", hoja_ruta_id: "h1" }],
+    });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    expect(await screen.findByText(/Está en la hoja de Luis Mora/)).toBeInTheDocument();
+    expect(llamadas(ASIGNAR)).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Mover a esta hoja" }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).getByText("Mover bulto")).toBeInTheDocument();
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Mover a esta hoja" }));
+    await waitFor(() => expect(llamadas(MOVER)).toHaveLength(1));
+    expect(llamadas(MOVER)[0].body).toMatchObject({ bulto_id: "b9", confirma: true });
+    expect(await screen.findByText("Bulto LUCG-000123-2 movido a esta hoja.")).toBeInTheDocument();
+  });
+
+  it("RETENIDO muestra el motivo del catálogo y ninguna acción", async () => {
+    responder();
+    postear({ [LEER]: [leida("RETENIDO", { motivo_retenido: "RETENIDO_POR_CUENTA", estado_bulto: "BLOQUEADO_BODEGA" })] });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    expect(await screen.findByText("Retenido: Retenido por la cuenta")).toBeInTheDocument();
+    const tarjeta = screen.getByText("Retenido: Retenido por la cuenta").parentElement!;
+    expect(within(tarjeta).queryByRole("button")).toBeNull();
+    expect(llamadas(ASIGNAR)).toHaveLength(0);
+  });
+
+  it("AMBIGUO lista los candidatos y ofrece la etiqueta LUCG solo si la API la admite", async () => {
+    responder();
+    const candidato = (id: string, admite: boolean) => ({
+      bulto_id: id,
+      envio_id: `e-${id}`,
+      guia_lucg: `LUCG-${id}`,
+      cuenta_id: "c1",
+      cuenta: admite ? "Tienda Uno" : "IMILE",
+      posicion: 1,
+      admite_etiqueta: admite,
+    });
+    postear({
+      [LEER]: [
+        leida("AMBIGUO", { bulto_id: null, candidatos: [candidato("x1", false), candidato("x2", false)] }),
+        leida("AMBIGUO", { bulto_id: null, candidatos: [candidato("x3", true), candidato("x4", false)] }),
+      ],
+    });
+    const campo = await lector();
+    await userEvent.type(campo, "123{Enter}");
+    expect(await screen.findByText("LUCG-x1")).toBeInTheDocument();
+    expect(screen.getByText("Lea el rótulo de la caja.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Imprimir etiqueta LUCG/ })).toBeNull();
+    await userEvent.type(campo, "456{Enter}");
+    expect(await screen.findByText("LUCG-x3")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Imprimir etiqueta LUCG/ })).toHaveLength(1);
+  });
+
+  it("LEER_CODIGO_BULTO pide leer el rótulo y NO_ASIGNABLE muestra el estado", async () => {
+    responder();
+    postear({
+      [LEER]: [
+        leida("LEER_CODIGO_BULTO", { bulto_id: null }),
+        leida("NO_ASIGNABLE", { estado_bulto: "ENTREGADO" }),
+      ],
+    });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123{Enter}");
+    expect(await screen.findByText("Lea el rótulo de la caja.")).toBeInTheDocument();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    expect(await screen.findByText("El bulto no se puede asignar en su estado actual.")).toBeInTheDocument();
+    expect(screen.getByText("Entregado")).toBeInTheDocument();
+    expect(llamadas(ASIGNAR)).toHaveLength(0);
+  });
+
+  it("«Desasignar» solo en filas ASIGNADO, con confirmación y el texto de ZONA_REQUERIDA", async () => {
+    responder();
+    postear({ [DESASIGNAR]: [problema(409, "ZONA_REQUERIDA"), {}] });
+    abrir();
+    const botones = await screen.findAllByRole("button", { name: /Desasignar/ });
+    // La tabla y la lista móvil traen la misma fila: un botón por cada una, solo del bulto ASIGNADO.
+    expect(botones).toHaveLength(2);
+    await userEvent.click(botones[0]!);
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(within(dialogo).getByText(/LUCG-b1-1 sale de esta hoja/)).toBeInTheDocument();
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Desasignar" }));
+    expect(
+      await screen.findByText("El envío no tiene zona: corrija la zona antes de desasignarlo."),
+    ).toBeInTheDocument();
+    const primera = llamadas(DESASIGNAR)[0];
+    expect(primera.body.bulto_id).toBe("b1");
+    // Reintentar la misma desasignación reusa su clave (regla 4).
+    await userEvent.click(screen.getAllByRole("button", { name: /Desasignar/ })[0]!);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desasignar" }));
+    await waitFor(() => expect(llamadas(DESASIGNAR)).toHaveLength(2));
+    expect(llamadas(DESASIGNAR)[1].params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
+    expect(await screen.findByText(/LUCG-b1-1 desasignado/)).toBeInTheDocument();
+  });
+
+  it("traduce TRANSICION_INVALIDA al desasignar", async () => {
+    responder();
+    postear({ [DESASIGNAR]: [problema(409, "TRANSICION_INVALIDA")] });
+    abrir();
+    await userEvent.click((await screen.findAllByRole("button", { name: /Desasignar/ }))[0]!);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desasignar" }));
+    expect(await screen.findByText("Ya lo tiene el repartidor: vuelve a bodega con el retorno.")).toBeInTheDocument();
+  });
+
+  it("la pestaña «Recibidos por el repartidor» lista los recibidos sin «Desasignar»", async () => {
+    responder();
+    abrir();
+    await userEvent.click(await screen.findByRole("tab", { name: /Recibidos por el repartidor/ }));
+    expect(await screen.findAllByText("LUCG-b2")).not.toHaveLength(0);
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).queryByRole("button", { name: /Desasignar/ })).toBeNull();
+  });
+
+  it("«Cambiar vehículo» y «Registrar salida» solo con la hoja ABIERTA y con permiso; abren sus diálogos", async () => {
+    responder();
+    abrir();
+    await userEvent.click(await screen.findByRole("button", { name: "Registrar salida" }));
+    expect(await screen.findByRole("dialog", { name: "Registrar salida" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cambiar vehículo" }));
+    expect(await screen.findByRole("dialog", { name: "Cambiar vehículo" })).toBeInTheDocument();
+  });
+
+  it("sin permisos de crear ni de salida no muestra esas acciones", async () => {
+    responder({ permisos: ["hojas_ruta.ver", "hojas_ruta.asignar"] });
+    await lector();
+    expect(screen.queryByRole("button", { name: "Registrar salida" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cambiar vehículo" })).toBeNull();
+  });
+
+  it("con la hoja EN_CURSO no hay salida ni cambio de vehículo, pero el lector sigue activo (recarga)", async () => {
+    responder({ ficha: hoja({ estado: "EN_CURSO", salida_en: "2026-12-12T12:30:00Z", salida_km: 1200 }) });
+    postear({ [LEER]: [leida("ASIGNABLE")], [ASIGNAR]: [ASIGNADO] });
+    const campo = await lector();
+    expect(screen.getByText("En curso")).toBeInTheDocument();
+    expect(screen.getByText(/1200 km/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar salida" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cambiar vehículo" })).toBeNull();
+    expect(campo).toBeEnabled();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    await waitFor(() => expect(llamadas(ASIGNAR)).toHaveLength(1));
+  });
+
+  it("con la hoja CERRADA no hay lector", async () => {
+    responder({ ficha: hoja({ estado: "CERRADA" }) });
+    abrir();
+    expect(await screen.findByText("La hoja de ruta está cerrada: no admite más bultos.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Código del bulto o guía")).toBeNull();
+  });
+
+  it("sin red deshabilita el lector y las escrituras y avisa", async () => {
+    responder();
+    await lector();
+    act(() => onlineManager.setOnline(false));
+    expect(await screen.findByText(/Asignar bultos necesita conexión/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Código del bulto o guía")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Usar cámara" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Registrar salida" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cambiar vehículo" })).toBeDisabled();
+    for (const b of screen.getAllByRole("button", { name: /Desasignar/ })) expect(b).toBeDisabled();
+  });
+
+  it("muestra el vacío con la instrucción de escanear", async () => {
+    responder({ ficha: hoja({ asignados: [], recibidos: [] }) });
+    abrir();
+    expect(await screen.findByText("Escanee los bultos para asignarlos a esta hoja.")).toBeInTheDocument();
+  });
+
+  it("muestra el error de carga con «Reintentar»", async () => {
+    responder({ ficha: new Error("x") });
+    abrir();
+    expect(await screen.findByText(/No pudimos cargar la hoja de ruta/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+
+  it("no calcula zonas, vencimientos ni capacidad en el navegador (regla 5)", () => {
+    expect(fuente).not.toMatch(/fecha_limite|municipios\.includes|capacidad *[<>]/);
+  });
+});

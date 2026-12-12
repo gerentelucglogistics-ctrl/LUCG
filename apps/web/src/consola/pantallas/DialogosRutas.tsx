@@ -65,7 +65,8 @@ function textoAviso(a: AvisoDeHoja): string {
   return textoRuta(a.codigo);
 }
 
-function AvisosHoja({ avisos }: { avisos: AvisoDeHoja[] }) {
+/** Avisos de la hoja que da la API (no bloquean); el detalle de la hoja los muestra en su cabecera. */
+export function AvisosHoja({ avisos }: { avisos: AvisoDeHoja[] }) {
   if (avisos.length === 0) return null;
   return (
     <Aviso tipo="alerta">
