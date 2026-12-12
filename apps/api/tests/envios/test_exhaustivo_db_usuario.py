@@ -19,6 +19,7 @@ from app.modules.envios.errores import (
     CorreccionSinPermiso,
     CustodioInvalido,
     EventoSinPermiso,
+    HojaDeOtroRepartidor,
     PayloadInvalido,
     TransicionInvalida,
 )
@@ -83,10 +84,12 @@ def test_numero_de_casos() -> None:
 
 @pytest.mark.parametrize("origen", [E.PENDIENTE_RECOGIDA, E.ASIGNADO], ids=id_origen)
 def test_custodia_repartidor_exige_ficha(origen: EstadoOperativo) -> None:
-    """D-11: el superadministrador tiene el permiso pero no ficha; el repartidor con ficha pasa."""
-    assert (
-        resultado_esperado(origen, T.CUSTODIA_REPARTIDOR, U, "superadministrador").error is CustodioInvalido
-    )
+    """D-11: el superadministrador tiene el permiso pero no ficha; el repartidor con ficha pasa.
+
+    ADR-029 §3: rutas va antes que custodio; desde ASIGNADO el bulto está en la hoja de otro
+    (HojaDeOtroRepartidor) y desde PENDIENTE_RECOGIDA (H5, sin hoja) sigue CustodioInvalido."""
+    esperado = HojaDeOtroRepartidor if origen is E.ASIGNADO else CustodioInvalido
+    assert resultado_esperado(origen, T.CUSTODIA_REPARTIDOR, U, "superadministrador").error is esperado
     assert resultado_esperado(origen, T.CUSTODIA_REPARTIDOR, U, "coordinador").error is EventoSinPermiso
     ok = resultado_esperado(origen, T.CUSTODIA_REPARTIDOR, U, "repartidor")
     assert ok.error is None and ok.oraculo is not None
@@ -95,7 +98,9 @@ def test_custodia_repartidor_exige_ficha(origen: EstadoOperativo) -> None:
 
 def test_transferencia_entre_repartidores_y_troncal() -> None:
     en_poder = E.EN_PODER_REPARTIDOR
-    assert resultado_esperado(en_poder, T.TRANSFERENCIA, U, "superadministrador").error is CustodioInvalido
+    # ADR-029 §3: rutas antes que custodio; la hoja del payload no es del superadministrador.
+    superadministrador = resultado_esperado(en_poder, T.TRANSFERENCIA, U, "superadministrador")
+    assert superadministrador.error is HojaDeOtroRepartidor
     r = resultado_esperado(en_poder, T.TRANSFERENCIA, U, "repartidor")
     assert r.oraculo is not None and r.oraculo.tipo == "SIN_CAMBIO" and r.oraculo.mueve_custodia
     troncal = resultado_esperado(E.GUIA_CREADA, T.TRANSFERENCIA, U, "superadministrador")

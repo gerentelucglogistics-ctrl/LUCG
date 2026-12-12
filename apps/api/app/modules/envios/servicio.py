@@ -107,6 +107,7 @@ from app.modules.envios.errores import (
     EventoIdReutilizado,
     EventoSinPermiso,
     HojaCerrada,
+    HojaDeOtroRepartidor,
     HojaInvalida,
     MotivoInvalido,
     PayloadInvalido,
@@ -425,6 +426,12 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
     - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA.
     - DESASIGNADO: `hoja_ruta_id` = la hoja vigente de cada bulto; sin hoja vigente (ASIGNADO por
       CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`.
+    - CUSTODIA_REPARTIDOR desde ASIGNADO: `{hoja_ruta_id, vehiculo_id}` de la hoja vigente del bulto (sin
+      hoja vigente → HojaInvalida), cuyo repartidor es el actor (si no, HojaDeOtroRepartidor 409).
+    - TRANSFERENCIA desde EN_PODER_REPARTIDOR: `{hoja_ruta_id, vehiculo_id, entrega_repartidor_id}` con la
+      hoja del actor no CERRADA y `entrega_repartidor_id` = `custodia_id` previo del bulto (`usuarios.id`,
+      Pitfall 12); nunca `custodia_id` (Pitfall 6).
+    - Recogida desde PENDIENTE_RECOGIDA y troncal desde GUIA_CREADA (H5): sin hoja (Pitfall 5).
     Mensajes sin el uuid recibido (T-3.1-25): HojaInvalida 422, HojaCerrada 409.
     """
     payload = ev.payload
@@ -437,14 +444,68 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
             raise HojaInvalida("El vehículo y el repartidor deben ser los de la hoja de ruta")
         if hoja.cerrada:
             raise HojaCerrada()
-    elif ev.tipo is TipoEvento.DESASIGNADO:
-        for i in resultado.afectados:
-            vigente = resultado.previos[i].hoja_ruta_id
-            if vigente is None:
-                if payload.get("hoja_ruta_id") is not None:
-                    raise HojaInvalida("El bulto no está en una hoja de ruta: se desasigna sin hoja")
-            elif _uuid_del_payload(payload, "hoja_ruta_id") != vigente:
-                raise HojaInvalida("La hoja de ruta debe ser la hoja en la que está el bulto")
+        return
+    if ev.tipo not in _RUTAS_POR_BULTO:
+        return
+    # Reglas por origen, ADR-029 §3: cada bulto afectado según su estado antes del evento.
+    for i in resultado.afectados:
+        previo = resultado.previos[i]
+        if ev.tipo is TipoEvento.DESASIGNADO:
+            _validar_desasignado(payload, previo.hoja_ruta_id)
+        elif previo.estado in _ORIGENES_SIN_HOJA:
+            if payload.get("hoja_ruta_id") is not None:
+                raise HojaInvalida("La recogida y el viaje troncal no llevan hoja de ruta")
+        elif ev.tipo is TipoEvento.CUSTODIA_REPARTIDOR:  # desde ASIGNADO
+            _validar_recepcion(s, ev, previo.hoja_ruta_id)
+        else:  # TRANSFERENCIA desde EN_PODER_REPARTIDOR
+            _validar_transferencia(s, ev, previo.custodia_id)
+
+
+#: Eventos de ruta que se validan bulto por bulto según el origen (ASIGNADO no depende del origen).
+_RUTAS_POR_BULTO = frozenset(
+    {TipoEvento.DESASIGNADO, TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.TRANSFERENCIA}
+)
+#: Orígenes H5 sin hoja: acta de recogida (CUSTODIA_REPARTIDOR) y viaje troncal (TRANSFERENCIA).
+_ORIGENES_SIN_HOJA = frozenset({EstadoOperativo.PENDIENTE_RECOGIDA, EstadoOperativo.GUIA_CREADA})
+
+
+def _validar_desasignado(payload: Mapping[str, Any], vigente: uuid.UUID | None) -> None:
+    if vigente is None:
+        if payload.get("hoja_ruta_id") is not None:
+            raise HojaInvalida("El bulto no está en una hoja de ruta: se desasigna sin hoja")
+    elif _uuid_del_payload(payload, "hoja_ruta_id") != vigente:
+        raise HojaInvalida("La hoja de ruta debe ser la hoja en la que está el bulto")
+
+
+def _validar_recepcion(s: Session, ev: EventoNuevo, vigente: uuid.UUID | None) -> None:
+    """CUSTODIA_REPARTIDOR desde ASIGNADO: la hoja vigente del bulto, de su repartidor y con su vehículo."""
+    if vigente is None:
+        raise HojaInvalida("El bulto no está en una hoja de ruta: primero se asigna a una hoja")
+    hoja = _hoja(s, vigente)
+    if hoja.usuario_id != ev.actor_id:
+        raise HojaDeOtroRepartidor()
+    if (
+        _uuid_del_payload(ev.payload, "hoja_ruta_id") != vigente
+        or _uuid_del_payload(ev.payload, "vehiculo_id") != hoja.vehiculo_id
+    ):
+        raise HojaInvalida("La hoja de ruta y el vehículo deben ser los de la hoja en la que está el bulto")
+
+
+def _validar_transferencia(s: Session, ev: EventoNuevo, custodio_anterior: uuid.UUID | None) -> None:
+    """TRANSFERENCIA desde EN_PODER_REPARTIDOR: hoja del actor no CERRADA con su vehículo y el custodio
+    anterior del bulto como `entrega_repartidor_id`; sin `custodia_id` (lo leería la derivación)."""
+    payload = ev.payload
+    if "custodia_id" in payload:
+        raise HojaInvalida("La transferencia no lleva custodia_id: queda con quien la registra")
+    hoja = _hoja(s, _uuid_del_payload(payload, "hoja_ruta_id"))
+    if hoja.usuario_id != ev.actor_id:
+        raise HojaDeOtroRepartidor()
+    if hoja.cerrada:
+        raise HojaCerrada()
+    if _uuid_del_payload(payload, "vehiculo_id") != hoja.vehiculo_id:
+        raise HojaInvalida("El vehículo debe ser el de la hoja de ruta")
+    if _uuid_del_payload(payload, "entrega_repartidor_id") != custodio_anterior:
+        raise HojaInvalida("Quien entrega debe ser el repartidor que tiene el bulto")
 
 
 def _uuid_del_payload(payload: Mapping[str, Any], clave: str) -> uuid.UUID:

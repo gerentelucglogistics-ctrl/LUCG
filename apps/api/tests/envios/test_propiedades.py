@@ -38,6 +38,8 @@ from app.modules.envios.errores import (
     BultoNoEncontrado,
     CustodioInvalido,
     EventoSinPermiso,
+    HojaDeOtroRepartidor,
+    HojaInvalida,
     TransicionInvalida,
 )
 from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, TipoCustodia, TipoEvento
@@ -151,8 +153,10 @@ def _registrar_secuencia(s: Session, envio_id: uuid.UUID, pasos: Sequence[Paso],
         )
         try:
             registrar_evento(s, ev)
-        except TransicionInvalida:
-            pass  # D-05: el rechazo no inserta nada; la secuencia sigue
+        except (TransicionInvalida, HojaInvalida):
+            # D-05: el rechazo no inserta nada; la secuencia sigue. ADR-029 §3: las secuencias al azar llegan
+            # a ASIGNADO por CORRECCION (sin hoja vigente) y ahí la ruta pide hoja (HojaInvalida).
+            pass
 
 
 def _verificar(s: Session, envio_id: uuid.UUID, monto: Decimal | None, facturable: str) -> None:
@@ -248,7 +252,15 @@ SECUENCIAS_BULTOS = st.lists(
 )
 _DEL_ENVIO = frozenset({T.RECAUDO_COBRADO, T.RECAUDO_LEGALIZADO, T.RECAUDO_GIRADO, T.CARGO_GENERADO})
 #: Rechazos de la conducta (D-05): no insertan nada y la secuencia sigue.
-_RECHAZOS = (TransicionInvalida, EventoSinPermiso, CustodioInvalido, BultoNoEncontrado)
+#: ADR-029 §3: rutas antes que custodio (HojaInvalida sin hoja vigente, HojaDeOtroRepartidor).
+_RECHAZOS = (
+    TransicionInvalida,
+    EventoSinPermiso,
+    CustodioInvalido,
+    BultoNoEncontrado,
+    HojaInvalida,
+    HojaDeOtroRepartidor,
+)
 
 
 def _verificar_bultos(s: Session, envio_id: uuid.UUID, monto: Decimal | None) -> None:
