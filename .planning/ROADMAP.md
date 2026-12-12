@@ -689,7 +689,7 @@ Plans:
 - [x] 03.1-10-PLAN.md — (ola 7) asignación por escaneo: lectura con avisos, asignar, desasignar, mover, concurrencia
 - [x] 03.1-11-PLAN.md — (ola 7) API del repartidor: mi hoja, recepción y transferencia
 - [x] 03.1-12-PLAN.md — (ola 8) superficie de permisos, cliente generado y hooks de la consola
-- [ ] 03.1-13-PLAN.md — (ola 9) consola: vehículos, ficha del repartidor y hoja vigente en el envío
+- [x] 03.1-13-PLAN.md — (ola 9) consola: vehículos, ficha del repartidor y hoja vigente en el envío
 - [x] 03.1-14-PLAN.md — (ola 9) consola: hojas de ruta y diálogos
 - [x] 03.1-15-PLAN.md — (ola 9) driver: «Mi hoja», recepción, transferencia y router único
 - [ ] 03.1-16-PLAN.md — (ola 10) consola: detalle de la hoja con asignación por escaneo y sección Rutas del menú
