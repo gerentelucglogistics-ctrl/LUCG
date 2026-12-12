@@ -16,10 +16,19 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.modules.envios import cli_custodia
-from app.modules.envios.cli_custodia import Guardado, difiere, main
+from app.modules.envios.cli_custodia import BultoGuardado, EnvioGuardado, Guardado, difiere, main
 from app.modules.envios.derivacion import EstadoBulto, ProyeccionEnvio
-from app.modules.envios.estados import EstadoFacturacion, EstadoOperativo, EstadoRecaudo, TipoCustodia
-from tests.fabricas import BODEGA_PRINCIPAL, crear_actor
+from app.modules.envios.estados import (
+    ActorTipo,
+    EstadoFacturacion,
+    EstadoOperativo,
+    EstadoRecaudo,
+    TipoCustodia,
+    TipoEvento,
+)
+from app.modules.envios.servicio import registrar_evento
+from tests.envios.conftest import crear_hoja_ruta, nuevo_evento
+from tests.fabricas import BODEGA_PRINCIPAL, crear_actor, fijar_contexto
 
 Actores = tuple[uuid.UUID, uuid.UUID]
 
@@ -191,23 +200,23 @@ def _derivada() -> ProyeccionEnvio:
     )
 
 
-def _guardado(**cambios: tuple[str | None, str, uuid.UUID | None]) -> Guardado:
+def _guardado(
+    *,
+    envio: EnvioGuardado | None = None,
+    b1: BultoGuardado = ("EN_PODER_REPARTIDOR", "REPARTIDOR", REPARTIDOR, None),
+    b2: BultoGuardado = ("ASIGNADO", "BODEGA", BODEGA_PRINCIPAL, None),
+) -> Guardado:
     p = _derivada().como_proyeccion()
     assert p.estado is not None
-    bultos = {
-        B1: ("EN_PODER_REPARTIDOR", "REPARTIDOR", REPARTIDOR),
-        B2: ("ASIGNADO", "BODEGA", BODEGA_PRINCIPAL),
-    }
-    envio = cambios.pop("envio", (p.estado.value, p.custodia_tipo.value, p.custodia_id))
-    bultos.update({B1 if k == "b1" else B2: v for k, v in cambios.items()})
-    return Guardado(envio, bultos)
+    fila = envio or (p.estado.value, p.custodia_tipo.value, p.custodia_id)
+    return Guardado(fila, {B1: b1, B2: b2})
 
 
 def test_difiere_compara_envio_y_cada_bulto() -> None:
     derivada = _derivada()
     assert not difiere(_guardado(), derivada)
-    assert difiere(_guardado(b2=("ASIGNADO", "BODEGA", None)), derivada)  # id de bodega nulo ≠ principal
-    assert difiere(_guardado(b1=("EN_RUTA", "REPARTIDOR", REPARTIDOR)), derivada)
+    assert difiere(_guardado(b2=("ASIGNADO", "BODEGA", None, None)), derivada)  # bodega nula ≠ principal
+    assert difiere(_guardado(b1=("EN_RUTA", "REPARTIDOR", REPARTIDOR, None)), derivada)
     agregado = derivada.como_proyeccion()
     assert (agregado.estado, agregado.custodia_tipo) == (EstadoOperativo.ASIGNADO, TipoCustodia.BODEGA)
     assert difiere(_guardado(envio=("ASIGNADO", "BODEGA", None)), derivada)
@@ -356,3 +365,72 @@ def test_sembrar_clasifica_con_zona_y_comparar_da_cero(
     assert zona is not None and activa
     assert main(["comparar", "--cuenta", str(cuenta_confirmada)]) == 0
     assert "distintos: 0" in capsys.readouterr().out
+
+
+# --- hoja vigente del bulto (ADR-029 §2, fase 3.1) ---------------------------------------------------
+
+HOJA = uuid.uuid4()
+
+
+def test_difiere_compara_la_hoja_de_cada_bulto() -> None:
+    derivada = _derivada()
+    con_hoja = replace(derivada, bultos=(replace(derivada.bultos[0], hoja_ruta_id=HOJA), derivada.bultos[1]))
+    en_hoja: BultoGuardado = ("EN_PODER_REPARTIDOR", "REPARTIDOR", REPARTIDOR, HOJA)
+    assert not difiere(_guardado(b1=en_hoja), con_hoja)
+    assert difiere(_guardado(), con_hoja)  # guardada sin hoja, derivada con hoja
+    assert difiere(_guardado(b1=en_hoja), derivada)  # guardada con hoja, derivada sin hoja
+    assert difiere(_guardado(b1=("EN_PODER_REPARTIDOR", "REPARTIDOR", REPARTIDOR, uuid.uuid4())), con_hoja)
+
+
+def _hoja_sin_trigger(engine_admin: Engine, bulto: uuid.UUID, hoja: uuid.UUID | None) -> None:
+    """Cambia la hoja del bulto saltando el trigger de la proyección (como postgres, confirmado)."""
+    with engine_admin.begin() as c:
+        c.execute(text("set local session_replication_role = replica"))
+        c.execute(text("update app.bultos set hoja_ruta_id = :h where id = :b"), {"h": hoja, "b": bulto})
+
+
+def test_comparar_con_hoja_guardada_da_cero_y_detecta_la_hoja_cambiada(
+    cuenta_confirmada: uuid.UUID,
+    actores_confirmados: Actores,
+    engine_admin: Engine,
+    engine_lucg: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Re-asigna el bulto 2 del envío sembrado a una hoja real: `comparar` da 0 distintos; con la columna
+    cambiada sin evento, 1. Al final se restaura la hoja: la base local queda igual a su derivación."""
+    interno, repartidor = actores_confirmados
+    assert _sembrar(cuenta_confirmada, actores_confirmados) == 0
+    envio = _envio_impreso(capsys.readouterr().out)
+    with Session(engine_admin) as s:
+        hoja = crear_hoja_ruta(s, repartidor)
+        s.commit()
+    with Session(engine_lucg) as s:
+        fijar_contexto(s, "lucg", None, ["superadministrador"], interno)
+        _, bulto = s.execute(
+            text("select id from app.bultos where envio_id = :e order by codigo"), {"e": envio}
+        ).scalars()
+        en_hoja = {"hoja_ruta_id": str(hoja.id)}
+        for tipo in (TipoEvento.DESASIGNADO, TipoEvento.ASIGNADO):
+            ev = nuevo_evento(
+                tipo, ActorTipo.USUARIO, actor_id=interno, envio_id=envio, bulto_id=bulto, payload=en_hoja
+            )
+            registrar_evento(s, ev)
+        s.commit()
+    with engine_admin.connect() as c:
+        guardada = c.execute(text("select hoja_ruta_id from app.bultos where id = :b"), {"b": bulto})
+        assert guardada.scalar_one() == hoja.id
+
+    assert main(["comparar", "--cuenta", str(cuenta_confirmada)]) == 0
+    assert capsys.readouterr().out.splitlines() == ["revisados: 1, iguales: 1, distintos: 0"]
+
+    _hoja_sin_trigger(engine_admin, bulto, None)
+    try:
+        assert main(["comparar", "--cuenta", str(cuenta_confirmada)]) == 1
+        assert capsys.readouterr().out.splitlines() == [
+            "revisados: 1, iguales: 0, distintos: 1",
+            f"distinto: {envio}",
+        ]
+    finally:
+        _hoja_sin_trigger(engine_admin, bulto, hoja.id)
+    assert main(["comparar", "--cuenta", str(cuenta_confirmada)]) == 0
+    capsys.readouterr()

@@ -29,6 +29,7 @@ from app.modules.envios.vencimientos import (
     retraso,
     riesgo_perdido_dias,
     sumar_montos,
+    vence_hoy,
 )
 
 LIMITE = datetime(2026, 11, 3, 23, 59, tzinfo=BOGOTA)
@@ -338,3 +339,48 @@ def test_riesgo_perdido_con_valor() -> None:
 def test_riesgo_perdido_invalido(valor: Any) -> None:
     with pytest.raises(ValueError, match="riesgo_perdido_dias"):
         riesgo_perdido_dias({"riesgo_perdido_dias": valor})
+
+
+# --- vence hoy (D-11 de 3.1) ---
+
+HOY_8 = datetime(2026, 12, 11, 8, 0, tzinfo=BOGOTA)
+
+
+def test_vence_hoy_limite_hoy_mas_tarde() -> None:
+    assert vence_hoy(datetime(2026, 12, 11, 23, 0, tzinfo=BOGOTA), HOY_8)
+
+
+def test_vence_hoy_limite_ya_pasado_es_vencido() -> None:
+    assert not vence_hoy(datetime(2026, 12, 11, 7, 0, tzinfo=BOGOTA), HOY_8)
+
+
+def test_vence_hoy_limite_manana() -> None:
+    assert not vence_hoy(datetime(2026, 12, 12, 0, 0, tzinfo=BOGOTA), HOY_8)
+
+
+def test_vence_hoy_sin_limite() -> None:
+    assert not vence_hoy(None, HOY_8)
+
+
+def test_vence_hoy_en_el_mismo_instante_no_esta_vencido() -> None:
+    """Estricto como `es_vencido` (D-01): en la fecha límite todavía no vence."""
+    assert vence_hoy(HOY_8, HOY_8)
+
+
+def test_vence_hoy_usa_el_dia_de_bogota_y_no_el_de_utc() -> None:
+    """Hoy 20:00 Bogotá = mañana 01:00 UTC: sigue siendo hoy en Bogotá."""
+    limite = datetime(2026, 12, 12, 1, 0, tzinfo=UTC)
+    assert vence_hoy(limite, HOY_8)
+    assert vence_hoy(limite, HOY_8.astimezone(UTC))
+
+
+@pytest.mark.parametrize(
+    ("limite", "ahora"),
+    [
+        (datetime(2026, 12, 11, 23, 0), HOY_8),
+        (datetime(2026, 12, 11, 23, 0, tzinfo=BOGOTA), datetime(2026, 12, 11, 8, 0)),
+    ],
+)
+def test_vence_hoy_exige_zona_horaria(limite: datetime, ahora: datetime) -> None:
+    with pytest.raises(ValueError, match="zona horaria"):
+        vence_hoy(limite, ahora)

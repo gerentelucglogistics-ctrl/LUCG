@@ -1192,3 +1192,154 @@ def test_zona_derivar_toma_la_ultima() -> None:
     ]
     p = derivar_envio([(B1, "B-1")], eventos, monto_recaudo=None)
     assert (p.estado, p.zona_id) == (E.DISPONIBLE_ASIGNACION, Z2)
+
+
+# --- Hoja vigente del bulto (ADR-029 §2, fase 3.1) ---
+
+H1 = uuid.UUID(int=601)
+H2 = uuid.UUID(int=602)
+
+
+def _hojas(p: ProyeccionEnvio) -> list[uuid.UUID | None]:
+    return [b.hoja_ruta_id for b in p.bultos]
+
+
+def _con_hoja(p: ProyeccionEnvio, hoja: uuid.UUID | None) -> ProyeccionEnvio:
+    return replace(p, bultos=tuple(replace(b, hoja_ruta_id=hoja) for b in p.bultos))
+
+
+def _en_hoja(hoja: uuid.UUID) -> dict[str, Any]:
+    return {"hoja_ruta_id": str(hoja)}
+
+
+def test_hoja_inicial_es_none() -> None:
+    assert _hojas(inicial_envio([(B1, "B-1"), (B2, "B-2")], None)) == [None, None]
+
+
+def test_hoja_asignado_la_fija() -> None:
+    r = aplicar_envio(envio(E.DISPONIBLE_ASIGNACION), ev(T.ASIGNADO, payload=_en_hoja(H1)))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.ASIGNADO], [H1])
+
+
+@pytest.mark.parametrize(
+    "payload", [{}, {"hoja_ruta_id": None}, {"hoja_ruta_id": "no-es-uuid"}, {"hoja_ruta_id": 7}]
+)
+def test_hoja_asignado_sin_hoja_o_mal_formada_queda_none(payload: dict[str, Any]) -> None:
+    """Tolerante (WR-02): un ASIGNADO guardado sin hoja o con un valor raro se deriva sin excepción."""
+    r = aplicar_envio(envio(E.DISPONIBLE_ASIGNACION), ev(T.ASIGNADO, payload=payload))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.ASIGNADO], [None])
+
+
+def test_hoja_custodia_repartidor_la_conserva() -> None:
+    p = _con_hoja(envio(E.ASIGNADO), H1)
+    r = aplicar_envio(p, ev(T.CUSTODIA_REPARTIDOR, actor_id=REPARTIDOR_1))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.EN_PODER_REPARTIDOR], [H1])
+
+
+def test_hoja_transferencia_la_cambia_y_mueve_la_custodia() -> None:
+    p = _con_hoja(envio(E.EN_PODER_REPARTIDOR, custodia=C.REPARTIDOR, custodia_id=REPARTIDOR_1), H1)
+    r = aplicar_envio(p, ev(T.TRANSFERENCIA, actor_id=REPARTIDOR_2, payload=_en_hoja(H2)))
+    b = r.proyeccion.bultos[0]
+    assert (b.estado, b.custodia_tipo, b.custodia_id, b.hoja_ruta_id) == (
+        E.EN_PODER_REPARTIDOR,
+        C.REPARTIDOR,
+        REPARTIDOR_2,
+        H2,
+    )
+
+
+def test_hoja_transferencia_troncal_sin_hoja() -> None:
+    """TRANSFERENCIA troncal desde GUIA_CREADA (H5): sin hoja en el payload, queda None."""
+    r = aplicar_envio(envio(E.GUIA_CREADA), ev(T.TRANSFERENCIA))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.EN_TRANSITO_A_LUCG], [None])
+
+
+def test_hoja_desasignado_la_limpia() -> None:
+    r = aplicar_envio(_con_hoja(envio(E.ASIGNADO), H1), ev(T.DESASIGNADO, payload=_en_hoja(H1)))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.DISPONIBLE_ASIGNACION], [None])
+
+
+@pytest.mark.parametrize("destino", [E.RECIBIDO_BODEGA, E.GUIA_CREADA])
+def test_hoja_correccion_a_inventario_o_por_recibir_la_limpia(destino: EstadoOperativo) -> None:
+    r = aplicar_envio(_con_hoja(envio(E.ASIGNADO), H1), corr(destino.value))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([destino], [None])
+
+
+@pytest.mark.parametrize("destino", [E.ASIGNADO, E.EN_PODER_REPARTIDOR])
+def test_hoja_correccion_nunca_la_fija(destino: EstadoOperativo) -> None:
+    """ADR-029 §3: «ASIGNADO sin hoja vigente» sale de una CORRECCION, aunque traiga `hoja_ruta_id`."""
+    r = aplicar_envio(envio(E.DISPONIBLE_ASIGNACION), corr(destino.value, hoja_ruta_id=str(H1)))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([destino], [None])
+
+
+def test_hoja_correccion_a_otro_estado_la_conserva() -> None:
+    r = aplicar_envio(_con_hoja(envio(E.ASIGNADO), H1), corr(E.EN_PODER_REPARTIDOR.value))
+    assert _hojas(r.proyeccion) == [H1]
+
+
+def test_hoja_terminal_la_conserva() -> None:
+    """R34: el bulto entregado conserva la hoja de su etapa (el historial conserva el vehículo)."""
+    p = _con_hoja(envio(E.ASIGNADO), H1)
+    r = aplicar_envio(p, corr(E.ENTREGADO.value))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.ENTREGADO], [H1])
+
+
+def test_hoja_recogida_sin_hoja_queda_none() -> None:
+    """CUSTODIA_REPARTIDOR desde PENDIENTE_RECOGIDA (recogida, H5) no fija hoja."""
+    r = aplicar_envio(envio(E.PENDIENTE_RECOGIDA), ev(T.CUSTODIA_REPARTIDOR, actor_id=REPARTIDOR_1))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.EN_TRANSITO_A_LUCG], [None])
+
+
+def test_hoja_asignado_dirigido_solo_toca_su_bulto() -> None:
+    p = envio(E.DISPONIBLE_ASIGNACION, E.DISPONIBLE_ASIGNACION)
+    r = aplicar_envio(p, ev(T.ASIGNADO, payload=_en_hoja(H1), bulto_id=B1))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == (
+        [E.ASIGNADO, E.DISPONIBLE_ASIGNACION],
+        [H1, None],
+    )
+
+
+def test_hoja_asignado_sin_bulto_la_fija_en_los_admitidos() -> None:
+    p = envio(E.DISPONIBLE_ASIGNACION, E.DISPONIBLE_ASIGNACION)
+    r = aplicar_envio(p, ev(T.ASIGNADO, payload=_en_hoja(H1)))
+    assert _hojas(r.proyeccion) == [H1, H1]
+
+
+def test_hoja_asignado_sin_bulto_no_toca_los_no_admitidos() -> None:
+    p = envio(E.DISPONIBLE_ASIGNACION, E.ASIGNADO)
+    p = replace(p, bultos=(p.bultos[0], replace(p.bultos[1], hoja_ruta_id=H2)))
+    r = aplicar_envio(p, ev(T.ASIGNADO, payload=_en_hoja(H1)))
+    assert (r.afectados, _hojas(r.proyeccion)) == ((B1,), [H1, H2])
+
+
+def test_hoja_conflicto_del_conector_la_conserva() -> None:
+    p = _con_hoja(envio(E.ASIGNADO), H1)
+    r = aplicar_envio(p, ev(T.IMILE_LLEGADA, A.CONECTOR))
+    assert (r.conflicto is not None, _hojas(r.proyeccion)) == (True, [H1])
+
+
+def test_hoja_rederivar_asignado_y_custodia_de_2_2_sin_hoja() -> None:
+    """Pitfall 2: lo guardado en 2.2 (ASIGNADO y CUSTODIA_REPARTIDOR sin hoja) re-deriva a hoja None."""
+    eventos = [
+        ev(T.ENVIO_CREADO),
+        ev(T.RECEPCION_ESCANEO, ubicacion_id=UBICACION),
+        ev(T.CLASIFICADO),
+        ev(T.ASIGNADO),
+        ev(T.CUSTODIA_REPARTIDOR, actor_id=REPARTIDOR_1),
+    ]
+    p = derivar_envio([(B1, "B-1")], eventos, monto_recaudo=None)
+    assert (p.estado, _hojas(p)) == (E.EN_PODER_REPARTIDOR, [None])
+
+
+def test_hoja_derivar_toma_la_ultima() -> None:
+    eventos = [
+        ev(T.ENVIO_CREADO),
+        ev(T.RECEPCION_ESCANEO, ubicacion_id=UBICACION),
+        ev(T.CLASIFICADO),
+        ev(T.ASIGNADO, payload=_en_hoja(H1)),
+        ev(T.DESASIGNADO, payload=_en_hoja(H1)),
+        ev(T.ASIGNADO, payload=_en_hoja(H2)),
+        ev(T.CUSTODIA_REPARTIDOR, actor_id=REPARTIDOR_1),
+    ]
+    p = derivar_envio([(B1, "B-1")], eventos, monto_recaudo=None)
+    assert (p.estado, _hojas(p)) == (E.EN_PODER_REPARTIDOR, [H2])

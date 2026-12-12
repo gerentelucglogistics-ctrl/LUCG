@@ -9,10 +9,12 @@ permiso del tipo (D-06) y `UBICACION` la bodega del catálogo (D-11). `eventos_a
 `cuenta_todo` y `cuenta_dos` son cuentas con las fixtures IMILE importadas una vez por módulo (seguimiento).
 `zona_activa`/`zona_de_catalogo` y `payload_bodega` dan el payload que exige el servicio a CLASIFICADO,
 BLOQUEADO y DESBLOQUEADO (ADR-028); `ZONA_PURA` es la zona fija de las pruebas sin base.
+`crear_hoja_ruta` siembra un vehículo y una hoja real para la hoja vigente del bulto (ADR-029 §2).
 """
 
 import uuid
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -162,6 +164,46 @@ def llevar_a_ruta(
         registrar_evento(s, ev)
 
 
+@dataclass(frozen=True)
+class HojaPrueba:
+    """Hoja de ruta sembrada para las pruebas de la hoja vigente (ADR-029 §2)."""
+
+    id: uuid.UUID
+    numero: int
+    fecha: date
+    repartidor_nombre: str
+    vehiculo_placa: str
+
+
+def crear_hoja_ruta(s: Session, usuario_repartidor: uuid.UUID, fecha: date | None = None) -> HojaPrueba:
+    """Vehículo y hoja ABIERTA del repartidor (por su usuario) con el contexto interno de `s`. No confirma.
+
+    Sin pasar por el módulo `hojas_ruta` (plan 05): solo hace falta una hoja real para la llave foránea de
+    `bultos.hoja_ruta_id`; la validación de los payloads de ruta llega en el plan 07.
+    """
+    placa = f"ZZZ{uuid.uuid4().hex[:6].upper()}"
+    repartidor, nombre = s.execute(
+        text("select id, nombre from app.repartidores where usuario_id = :u"), {"u": usuario_repartidor}
+    ).one()
+    vehiculo = s.execute(
+        text(
+            "insert into app.vehiculos (placa, tipo, capacidad, propietario_tipo,"
+            " categoria_licencia_requerida, soat_vence, rtm_vence, creado_por)"
+            " values (:pl, 'MOTO', 30, 'LUCG', 'A2', current_date + 365, current_date + 365, :u) returning id"
+        ),
+        {"pl": placa, "u": usuario_repartidor},
+    ).scalar_one()
+    fila = s.execute(
+        text(
+            "insert into app.hojas_ruta (repartidor_id, fecha, vehiculo_id, creada_por)"
+            " values (:r, coalesce(cast(:f as date), (now() at time zone 'America/Bogota')::date), :v, :u)"
+            " returning id, numero, fecha"
+        ),
+        {"r": repartidor, "f": fecha, "v": vehiculo, "u": usuario_repartidor},
+    ).one()
+    return HojaPrueba(fila.id, fila.numero, fila.fecha, nombre, placa)
+
+
 def envio_imile_legado(s: Session, cuenta_id: uuid.UUID, codigos: list[str]) -> uuid.UUID:
     """Envío como los del conector IMILE anteriores a 0014 (D-15): IMILE_LLEGADA sin `ubicacion_id` y
     proyección RECIBIDO_BODEGA en BODEGA con `custodia_id` nulo (envío y bultos).
@@ -256,10 +298,11 @@ def bultos_guardados(s: Session, envio_id: uuid.UUID) -> list[tuple[Any, ...]]:
 
 
 def bultos_detalle(s: Session, envio_id: uuid.UUID) -> list[dict[str, Any]]:
-    """id, codigo, estado, custodia_tipo y custodia_id de cada bulto, en orden (codigo, id) (D-01)."""
+    """id, codigo, estado, custodia_tipo, custodia_id y hoja_ruta_id de cada bulto, en orden (codigo, id)
+    (D-01)."""
     sql = (
-        "select id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo, custodia_id"
-        " from app.bultos where envio_id = :id order by codigo, id"
+        "select id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo, custodia_id,"
+        " hoja_ruta_id from app.bultos where envio_id = :id order by codigo, id"
     )
     return [dict(b) for b in s.execute(text(sql), {"id": envio_id}).mappings()]
 
@@ -274,12 +317,14 @@ def derivar_guardado(s: Session, envio_id: uuid.UUID) -> ProyeccionEnvio:
 
 
 def comparar_con_derivacion(s: Session, envio_id: uuid.UUID) -> None:
-    """D-05: cada bulto guardado y la fila del envío son iguales a `derivar_envio` sobre lo guardado."""
+    """D-05: cada bulto guardado (con su hoja vigente, ADR-029 §2) y la fila del envío son iguales a
+    `derivar_envio` sobre lo guardado."""
     derivada = derivar_guardado(s, envio_id)
     assert [
-        (b["id"], b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bultos_detalle(s, envio_id)
+        (b["id"], b["estado"], b["custodia_tipo"], b["custodia_id"], b["hoja_ruta_id"])
+        for b in bultos_detalle(s, envio_id)
     ] == [
-        (b.id, b.estado.value if b.estado else None, b.custodia_tipo.value, b.custodia_id)
+        (b.id, b.estado.value if b.estado else None, b.custodia_tipo.value, b.custodia_id, b.hoja_ruta_id)
         for b in derivada.bultos
     ]
     assert proyeccion_guardada(s, envio_id) == derivada.como_proyeccion()

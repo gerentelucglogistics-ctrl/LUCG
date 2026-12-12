@@ -2332,6 +2332,7 @@ export interface components {
             custodia_tipo: components["schemas"]["TipoCustodia"];
             /** Custodia Id */
             custodia_id: string | null;
+            hoja_ruta?: components["schemas"]["HojaVigenteOut"] | null;
         };
         /** BultoOut */
         BultoOut: {
@@ -3778,6 +3779,30 @@ export interface components {
              * Format: date-time
              */
             calculado_en: string;
+        };
+        /**
+         * HojaVigenteOut
+         * @description Hoja de ruta vigente de un bulto (R34, ADR-029 §2): el historial conserva el vehículo de cada etapa.
+         *
+         *     Solo para usuarios internos; para una cuenta siempre es null (T-3.1-16).
+         */
+        HojaVigenteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /** Repartidor Nombre */
+            repartidor_nombre: string;
+            /** Vehiculo Placa */
+            vehiculo_placa: string;
         };
         /** HuellaReporteImile */
         HuellaReporteImile: {

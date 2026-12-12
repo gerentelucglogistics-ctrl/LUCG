@@ -777,8 +777,8 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
     bultos = (
         s.execute(
             text(
-                "select id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo, custodia_id"
-                " from app.bultos where envio_id = :id order by codigo, id"
+                "select id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo,"
+                " custodia_id, hoja_ruta_id from app.bultos where envio_id = :id order by codigo, id"
             ),
             {"id": envio_id},
         )
@@ -799,6 +799,7 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
                 EstadoOperativo(b["estado"]),
                 TipoCustodia(b["custodia_tipo"]),
                 b["custodia_id"],
+                b["hoja_ruta_id"],
             )
             for b in bultos
         ),
@@ -949,12 +950,18 @@ def _actualizar_proyeccion(
     evento_id: uuid.UUID,
 ) -> None:
     """D-01 y D-05 de 2.2: el envío con el estado y la custodia agregados (y la zona, ADR-028 §1) y, por id,
-    cada bulto cuyo estado o custodia cambió, con el evento anunciado (D-02)."""
+    cada bulto cuyo estado, custodia u hoja vigente (ADR-029 §2) cambió, con el evento anunciado (D-02)."""
     p = nueva.como_proyeccion()
     assert p.estado is not None
     antes = {b.id: b for b in envio.proyeccion.bultos}
     cambiados = [
-        {"id": b.id, "estado": b.estado.value, "ct": b.custodia_tipo.value, "cid": b.custodia_id}
+        {
+            "id": b.id,
+            "estado": b.estado.value,
+            "ct": b.custodia_tipo.value,
+            "cid": b.custodia_id,
+            "hoja": b.hoja_ruta_id,
+        }
         for b in nueva.bultos
         if b.estado is not None and b != antes[b.id]
     ]
@@ -986,8 +993,8 @@ def _actualizar_proyeccion(
             s.execute(
                 text(
                     "update app.bultos set estado = cast(:estado as app.estado_operativo),"
-                    " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid"
-                    " where id = :id"
+                    " custodia_tipo = cast(:ct as app.tipo_custodia), custodia_id = :cid,"
+                    " hoja_ruta_id = :hoja where id = :id"
                 ),
                 cambiados,
             )

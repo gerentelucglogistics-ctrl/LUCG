@@ -187,15 +187,17 @@ def sembrar(cuenta: uuid.UUID, interno: uuid.UUID, repartidor: uuid.UUID) -> int
 
 # --- comparar --------------------------------------------------------------------------------------
 
-Bulto = tuple[str | None, str, uuid.UUID | None]  # (estado, custodia_tipo, custodia_id)
+EnvioGuardado = tuple[str | None, str, uuid.UUID | None]  # (estado, custodia_tipo, custodia_id)
+# (estado, custodia_tipo, custodia_id, hoja_ruta_id): la hoja vigente es parte de la proyección (ADR-029 §2).
+BultoGuardado = tuple[str | None, str, uuid.UUID | None, uuid.UUID | None]
 
 
 @dataclass(frozen=True)
 class Guardado:
     """Proyección guardada de un envío: la fila de `app.envios` (con su zona) y la de cada bulto por id."""
 
-    envio: Bulto
-    bultos: dict[uuid.UUID, Bulto]
+    envio: EnvioGuardado
+    bultos: dict[uuid.UUID, BultoGuardado]
     zona_id: uuid.UUID | None = None
 
 
@@ -204,11 +206,14 @@ def _valor(e: Any) -> str | None:
 
 
 def difiere(guardado: Guardado, derivada: ProyeccionEnvio) -> bool:
-    """Estado, custodia y zona del envío y estado y custodia de cada bulto, comparación exacta (D-05;
-    la zona es parte de la proyección desde 0020, ADR-028 §1)."""
+    """Estado, custodia y zona del envío y estado, custodia y hoja vigente de cada bulto, comparación exacta
+    (D-05; la zona es parte de la proyección desde 0020, ADR-028 §1; la hoja desde 0021, ADR-029 §2)."""
     p = derivada.como_proyeccion()
-    envio: Bulto = (_valor(p.estado), p.custodia_tipo.value, p.custodia_id)
-    bultos = {b.id: (_valor(b.estado), b.custodia_tipo.value, b.custodia_id) for b in derivada.bultos}
+    envio: EnvioGuardado = (_valor(p.estado), p.custodia_tipo.value, p.custodia_id)
+    bultos: dict[uuid.UUID, BultoGuardado] = {
+        b.id: (_valor(b.estado), b.custodia_tipo.value, b.custodia_id, b.hoja_ruta_id)
+        for b in derivada.bultos
+    }
     return (guardado.envio, guardado.zona_id, guardado.bultos) != (envio, derivada.zona_id, bultos)
 
 
@@ -225,8 +230,8 @@ _ENVIOS = (
     " and (cast(:c as uuid) is null or cuenta_id = cast(:c as uuid)) order by id limit :n"
 )
 _BULTOS = (
-    "select envio_id, id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo, custodia_id"
-    " from app.bultos where envio_id = any(:ids)"
+    "select envio_id, id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo, custodia_id,"
+    " hoja_ruta_id from app.bultos where envio_id = any(:ids)"
 )
 _EVENTOS = (
     "select envio_id, id, tipo::text as tipo, actor_tipo::text as actor_tipo, hora_servidor, actor_id,"
@@ -254,7 +259,7 @@ def _iguales(cuenta: uuid.UUID | None) -> Iterator[tuple[uuid.UUID, bool]]:
 def _igual(envio: Any, bultos: list[Any], eventos: list[Any]) -> bool:
     guardado = Guardado(
         (envio["estado"], envio["custodia_tipo"], envio["custodia_id"]),
-        {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bultos},
+        {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"], b["hoja_ruta_id"]) for b in bultos},
         envio["zona_id"],
     )
     aplicables = [
