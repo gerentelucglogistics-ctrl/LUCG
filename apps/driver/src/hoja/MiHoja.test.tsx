@@ -272,6 +272,36 @@ describe("Mi hoja", () => {
     expect(screen.getByRole("button", { name: "Reintentar LUCG-0001-2" })).toBeInTheDocument();
   });
 
+  it("con la tarjeta de «Recibir» abierta, releer la misma caja no la reemplaza ni pisa la respuesta (WR-04)", async () => {
+    let soltar: (v: unknown) => void = () => undefined;
+    simulado.POST.mockImplementation((ruta: string, op: { body: { codigo?: string } }) => {
+      if (ruta.endsWith("/transferencias")) return new Promise((r) => (soltar = r));
+      return Promise.resolve(
+        op.body.codigo === "LUCG-0009-1"
+          ? lectura("TRANSFERIBLE", { bulto_id: "b9", guia_lucg: "LUCG-0009", posicion: "1 de 1", entrega_repartidor_nombre: "Ana" })
+          : lectura("YA_RECIBIDO"),
+      );
+    });
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    const usuario = userEvent.setup();
+    await usuario.click(screen.getByRole("button", { name: "Escanear bulto" }));
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0009-1", ms: 40 }));
+    expect(await screen.findByText("Lo tiene Ana")).toBeInTheDocument();
+    // La cámara vuelve a ver la misma caja: no hay otra lectura ni otra tarjeta.
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0009-1", ms: 40 }));
+    expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(1);
+    await usuario.click(screen.getByRole("button", { name: "Recibir" }));
+    // Mientras va «Recibir», se lee otra caja; la respuesta tardía no pisa ese resultado.
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-1", ms: 40 }));
+    expect(await screen.findByText("Ya lo tienes")).toBeInTheDocument();
+    await act(async () =>
+      soltar(respuesta({ evento_id: "ev", bulto_id: "b9", envio_id: "e9", hoja_ruta_id: "h1", estado_bulto: "EN_PODER_REPARTIDOR" })),
+    );
+    expect(screen.getByText("Ya lo tienes")).toBeInTheDocument();
+    expect(screen.queryByText("Recibido: LUCG-0009 · bulto 1 de 1")).not.toBeInTheDocument();
+  });
+
   it("no muestra palabras fuera del glosario del repartidor", async () => {
     simulado.POST.mockResolvedValue(lectura("TRANSFERIBLE", { bulto_id: "b9", entrega_repartidor_nombre: "Ana" }));
     montar();

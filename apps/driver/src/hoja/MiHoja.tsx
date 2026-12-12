@@ -14,7 +14,14 @@ type Lectura = { codigo: string } & ConClave;
 /** Lectura que no llegó a la API: queda en pantalla con su «Reintentar» aunque se lean otras cajas. */
 type Fallida = Lectura & { texto: string };
 /** Tarjeta de un bulto que tiene otro repartidor; su clave se fija al mostrarla y se reusa al reintentar «Recibir». */
-type Transferible = { bulto_id: string; nombre: string | null; guia: string | null; posicion: string | null } & ConClave;
+type Transferible = {
+  /** Código leído que mostró la tarjeta: releer esa misma caja no la reemplaza. */
+  codigo: string;
+  bulto_id: string;
+  nombre: string | null;
+  guia: string | null;
+  posicion: string | null;
+} & ConClave;
 type Resultado = { tipo: TipoResultado; texto: string };
 
 const nuevaClave = (): ConClave => ({ clave: crypto.randomUUID(), hora: new Date().toISOString() });
@@ -88,9 +95,16 @@ export function MiHoja() {
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [fallidas, setFallidas] = useState<Fallida[]>([]);
   const [transferible, setTransferible] = useState<Transferible | null>(null);
+  // La tarjeta en pantalla, también para las respuestas que llegan después: solo actualizan la tarjeta que las pidió.
+  const tarjeta = useRef<Transferible | null>(null);
   const [falloTransferir, setFalloTransferir] = useState<string | null>(null);
 
   const hoja = consulta.data?.hoja ?? null;
+
+  function mostrarTarjeta(t: Transferible | null) {
+    tarjeta.current = t;
+    setTransferible(t);
+  }
 
   async function procesar() {
     if (enCurso.current) return;
@@ -113,12 +127,13 @@ export function MiHoja() {
 
   async function enviar(l: Lectura) {
     setResultado(null);
-    setTransferible(null);
+    mostrarTarjeta(null);
     setFalloTransferir(null);
     try {
       const r = await recibir.mutateAsync(l);
       if (r.resultado === "TRANSFERIBLE" && r.bulto_id) {
-        setTransferible({
+        mostrarTarjeta({
+          codigo: l.codigo,
           bulto_id: r.bulto_id,
           nombre: r.entrega_repartidor_nombre ?? null,
           guia: r.guia_lucg ?? null,
@@ -138,6 +153,8 @@ export function MiHoja() {
   function leer(texto: string) {
     const limpio = texto.trim();
     if (!limpio || !enLinea) return;
+    // Con la tarjeta de «Recibir» abierta, la cámara sigue viendo la misma caja: esa lectura no la reemplaza.
+    if (tarjeta.current?.codigo === limpio) return;
     // Leer de nuevo una caja que había fallado es una lectura nueva: reemplaza el fallo anterior.
     setFallidas((f) => f.filter((x) => x.codigo !== limpio));
     encolar({ codigo: limpio, ...nuevaClave() });
@@ -159,15 +176,18 @@ export function MiHoja() {
   }
 
   async function recibirTransferencia() {
-    if (!transferible || !enLinea) return;
+    const t = tarjeta.current;
+    if (!t || !enLinea) return;
     setFalloTransferir(null);
     try {
-      await transferir.mutateAsync(transferible);
-      setResultado({ tipo: "ok", texto: textoRecibido(transferible.guia, transferible.posicion) });
-      setTransferible(null);
+      await transferir.mutateAsync(t);
+      // Si otra lectura ya cambió la pantalla, esta respuesta no la pisa (la lista se refresca igual).
+      if (tarjeta.current?.clave !== t.clave) return;
+      setResultado({ tipo: "ok", texto: textoRecibido(t.guia, t.posicion) });
+      mostrarTarjeta(null);
       navigator.vibrate?.(80);
     } catch (e) {
-      setFalloTransferir(textoFallo(e, TEXTOS.falloRecibir));
+      if (tarjeta.current?.clave === t.clave) setFalloTransferir(textoFallo(e, TEXTOS.falloRecibir));
     }
   }
 
