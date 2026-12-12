@@ -65,8 +65,8 @@ _HOJA_DE_HOY = text(
     " where r.usuario_id = :u and h.fecha = :f and h.estado <> 'CERRADA'"
 )
 _ENVIO_DEL_BULTO = text("select envio_id from app.bultos where id = :b")
-# El bulto tal como está ahora, con lo que muestra la pantalla (sin datos del destinatario) y el nombre del
-# repartidor que lo tiene. Sin relación (IMILE) la posición es el orden por (codigo, id) dentro del envío;
+# El bulto tal como está ahora, con lo que muestra la pantalla (sin datos del destinatario). Sin relación
+# (IMILE) la posición es el orden por (codigo, id) dentro del envío;
 # `de_captura`, como en bodega/clasificacion.py.
 _BULTO = text(
     "select b.envio_id, e.guia_lucg, b.codigo, b.estado::text as estado,"
@@ -75,14 +75,17 @@ _BULTO = text(
     " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
     " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
     "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
-    " (select count(*) from app.bultos x where x.envio_id = b.envio_id) as total,"
-    " rp.nombre as custodio_nombre"
+    " (select count(*) from app.bultos x where x.envio_id = b.envio_id) as total"
     " from app.bultos b join app.envios e on e.id = b.envio_id"
     " left join app.municipios m on m.codigo = e.municipio_codigo"
     " left join app.relacion_bultos rb on rb.bulto_id = b.id"
     " left join app.relaciones rel on rel.id = rb.relacion_id"
-    " left join app.repartidores rp on b.custodia_tipo = 'REPARTIDOR' and rp.usuario_id = b.custodia_id"
     " where b.id = :b"
+)
+# Quien tiene el bulto ahora (TRANSFERIBLE): el nombre de su ficha, por `usuarios.id` (Pitfall 12).
+_NOMBRE_CUSTODIO = text(
+    "select rp.nombre from app.bultos b join app.repartidores rp on rp.usuario_id = b.custodia_id"
+    " where b.id = :b and b.custodia_tipo = 'REPARTIDOR'"
 )
 _CONTEOS = text(
     "select count(*) filter (where estado::text <> :asignado) as recibidos, count(*) as total"
@@ -98,7 +101,6 @@ class _Bulto:
     custodia_tipo: str
     custodia_id: uuid.UUID | None
     hoja_ruta_id: uuid.UUID | None
-    custodio_nombre: str | None
     vista: dict[str, Any]  # lo que la salida muestra del bulto
 
 
@@ -112,7 +114,6 @@ def _leer_bulto(s: Session, bulto_id: uuid.UUID) -> _Bulto:
         custodia_tipo=f["custodia_tipo"],
         custodia_id=f["custodio_id"],
         hoja_ruta_id=f["hoja_ruta_id"],
-        custodio_nombre=f["custodio_nombre"],
         vista={
             "bulto_id": bulto_id,
             "envio_id": f["envio_id"],
@@ -180,7 +181,10 @@ def mi_hoja(s: Session, principal: Principal) -> MiHojaOut:
 def recibir(s: Session, principal: Principal, datos: RecepcionIn, clave: str) -> RecepcionOut:
     """Lee un bulto y, si está ASIGNADO en la hoja de hoy del repartidor, lo recibe en la misma llamada.
     Reenviar con la misma clave y código devuelve la misma respuesta sin otro evento; con otro código, 422
-    IDEMPOTENCY_KEY_REUTILIZADA. La hora del dispositivo no entra en la comparación."""
+    IDEMPOTENCY_KEY_REUTILIZADA. La hora del dispositivo no entra en la comparación.
+
+    `app.idempotencia` no guarda nombres (WR-05): el de quien tiene un bulto TRANSFERIBLE se lee al
+    responder."""
     fijar_contexto(s, principal)
     actor = uuid.UUID(principal.user_id)
     respuesta = idempotente(
@@ -190,7 +194,11 @@ def recibir(s: Session, principal: Principal, datos: RecepcionIn, clave: str) ->
         cuerpo={"codigo": datos.codigo},
         ejecutar=lambda: _recibir(s, actor, datos, clave).model_dump(mode="json"),
     )
-    return RecepcionOut.model_validate(respuesta)
+    salida = RecepcionOut.model_validate(respuesta)
+    if salida.resultado == "TRANSFERIBLE":
+        nombre = s.execute(_NOMBRE_CUSTODIO, {"b": salida.bulto_id}).scalar_one_or_none()
+        salida = salida.model_copy(update={"entrega_repartidor_nombre": nombre})
+    return salida
 
 
 def _conteos(s: Session, hoja_id: uuid.UUID) -> dict[str, int]:
@@ -232,9 +240,7 @@ def _recibir(s: Session, actor: uuid.UUID, datos: RecepcionIn, clave: str) -> Re
     if b.estado == _EN_PODER and b.custodia_tipo == _REPARTIDOR:
         if b.custodia_id == actor:
             return RecepcionOut(resultado="YA_RECIBIDO", **b.vista, **conteos)
-        return RecepcionOut(
-            resultado="TRANSFERIBLE", entrega_repartidor_nombre=b.custodio_nombre, **b.vista, **conteos
-        )
+        return RecepcionOut(resultado="TRANSFERIBLE", **b.vista, **conteos)
     # ASIGNADO en otra hoja o cualquier otro estado: «Este bulto no está en tu hoja; pídelo al coordinador».
     return RecepcionOut(resultado="NO_EN_TU_HOJA", **b.vista, **conteos)
 
@@ -301,5 +307,4 @@ def _transferir(s: Session, actor: uuid.UUID, datos: TransferenciaIn, clave: str
         envio_id=b.envio_id,
         hoja_ruta_id=h.id,
         estado_bulto=EstadoOperativo(despues.estado),
-        entrega_repartidor_nombre=b.custodio_nombre,
     )

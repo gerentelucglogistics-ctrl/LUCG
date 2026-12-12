@@ -6385,8 +6385,7 @@ export interface components {
         };
         /**
          * TransferenciaOut
-         * @description Resultado de la transferencia: el bulto queda en poder de quien recibe y en su hoja de hoy;
-         *     `entrega_repartidor_nombre` es quien lo tenía.
+         * @description Resultado de la transferencia: el bulto queda en poder de quien recibe y en su hoja de hoy.
          */
         TransferenciaOut: {
             /**
@@ -6410,8 +6409,6 @@ export interface components {
              */
             hoja_ruta_id: string;
             estado_bulto: components["schemas"]["EstadoOperativo"];
-            /** Entrega Repartidor Nombre */
-            entrega_repartidor_nombre?: string | null;
         };
         /**
          * UrlFotoOut

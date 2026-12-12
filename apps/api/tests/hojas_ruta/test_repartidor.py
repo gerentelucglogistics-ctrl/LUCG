@@ -405,13 +405,21 @@ def test_recibir_bulto_en_poder_de_b_transferible_sin_escribir(
     _asignar(s, operacion, e, hoja_b)
     assert recibir(s, rep_b, _leer(e.codigos[0]), _clave()).resultado == "RECIBIDO"
     antes = _eventos(s, e.envio_id)
-    r = recibir(s, rep_a, _leer(e.codigos[0]), _clave())
+    clave = _clave()
+    r = recibir(s, rep_a, _leer(e.codigos[0]), clave)
     nombre_b = s.execute(
         text("select nombre from app.repartidores where id = :r"), {"r": actores.repartidor_b.repartidor_id}
     ).scalar_one()
     assert r.resultado == "TRANSFERIBLE" and r.bulto_id == e.bultos[0]
     assert r.entrega_repartidor_nombre == nombre_b and r.evento_id is None
     assert _eventos(s, e.envio_id) == antes
+    # WR-05: app.idempotencia no guarda el nombre; el reenvío lo vuelve a leer.
+    guardado = s.execute(
+        text("select respuesta::text from app.idempotencia where clave = :c"),
+        {"c": f"hojas_ruta.recepciones:{clave}"},
+    ).scalar_one()
+    assert nombre_b not in guardado
+    assert recibir(s, rep_a, _leer(e.codigos[0]), clave) == r
     assert _bulto(s, e.bultos[0])["custodia_id"] == actores.repartidor_b.usuario_id
 
 
