@@ -97,10 +97,10 @@ afterEach(() => {
 describe("Mi hoja", () => {
   it("con hoja muestra fecha, placa, el contador y las dos listas", async () => {
     montar();
-    expect(await screen.findByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
+    expect(await screen.findByText("Recibidos 1 de 3")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
     expect(screen.getByText(/ABC123/)).toBeInTheDocument();
     expect(screen.getByText(/12 de diciembre/)).toBeInTheDocument();
-    expect(screen.getByText("Recibidos 1 de 3")).toBeInTheDocument();
     const porRecibir = screen.getByRole("region", { name: "Por recibir" });
     const recibidos = screen.getByRole("region", { name: "Recibidos" });
     expect(within(porRecibir).getAllByRole("listitem")).toHaveLength(2);
