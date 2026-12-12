@@ -74,6 +74,8 @@ const TEXTO_ERROR: Record<string, string> = {
   PLACA_DUPLICADA: "Ya existe un vehículo con esa placa.",
   POR_DEFECTO_DUPLICADO: "El repartidor ya tiene otro vehículo por defecto.",
   BULTO_NO_ENCONTRADO: "No encontramos ese bulto.",
+  IDEMPOTENCY_KEY_REUTILIZADA:
+    "Un intento anterior con otros datos pudo quedar guardado. Cierra el diálogo y revisa la lista antes de repetirlo.",
 };
 
 const TEXTO_GENERICO = "Código no reconocido";

@@ -194,6 +194,13 @@ describe("Vehículos", () => {
     const clave = opciones.params.header["Idempotency-Key"];
     expect(clave).toMatch(/^[0-9a-f-]{36}$/);
     expect(POST.mock.calls[1][1].params.header["Idempotency-Key"]).toBe(clave);
+    // Con otra placa es otra intención: otra clave (WR-02).
+    await userEvent.clear(placa);
+    await userEvent.type(placa, "XYZ34E");
+    await userEvent.click(guardar);
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(3));
+    expect(POST.mock.calls[2][1].body.placa).toBe("XYZ34E");
+    expect(POST.mock.calls[2][1].params.header["Idempotency-Key"]).not.toBe(clave);
   });
 
   it("cada apertura del diálogo usa una clave nueva", async () => {

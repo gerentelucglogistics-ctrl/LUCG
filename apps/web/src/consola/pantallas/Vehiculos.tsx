@@ -25,6 +25,7 @@ import {
   type FiltrosVehiculos,
   type Vehiculo,
 } from "../lib/consultas";
+import { useIntencion } from "../lib/clave";
 import { ErrorApi } from "../lib/errores";
 import { fechaCorta } from "../lib/formato";
 import { SIN_DESCARGA, TODOS } from "../lib/textos";
@@ -99,8 +100,9 @@ function DialogoVehiculo({
   alCerrar: () => void;
   alGuardado: (texto: string) => void;
 }) {
-  // Una clave por apertura: reintentar el mismo guardado nunca crea dos vehículos (regla 4, T-3.1-54).
-  const [clave] = useState(() => crypto.randomUUID());
+  // Clave por cuerpo: reintentar el mismo guardado nunca crea dos vehículos y otros datos son otra intención
+  // (regla 4, T-3.1-54).
+  const intencion = useIntencion();
   const crear = useCrearVehiculo();
   const editar = useEditarVehiculo(vehiculo?.id ?? "");
   const mutacion = vehiculo ? editar : crear;
@@ -161,7 +163,8 @@ function DialogoVehiculo({
       conductores: conductores.map((c) => ({ repartidor_id: c.repartidor_id, por_defecto: c.por_defecto })),
     };
     if (!vehiculo) {
-      crear.mutate({ ...entrada, activo: true, clave }, { onSuccess: () => alGuardado("Vehículo creado.") });
+      const alta = { ...entrada, activo: true };
+      crear.mutate({ ...alta, clave: intencion(alta).clave }, { onSuccess: () => alGuardado("Vehículo creado.") });
       return;
     }
     // PATCH solo con lo que cambió.
@@ -190,7 +193,7 @@ function DialogoVehiculo({
       });
     }
     if (Object.keys(cambios).length === 0) return alCerrar();
-    editar.mutate({ ...cambios, clave }, { onSuccess: () => alGuardado("Vehículo actualizado.") });
+    editar.mutate({ ...cambios, clave: intencion(cambios).clave }, { onSuccess: () => alGuardado("Vehículo actualizado.") });
   }
 
   return (

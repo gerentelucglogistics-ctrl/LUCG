@@ -99,7 +99,7 @@ describe("DialogoNuevaHoja", () => {
     expect(opciones.body).toEqual({ repartidor_id: "r1", fecha: "2026-12-12", vehiculo_id: null });
   });
 
-  it("VEHICULO_NO_APTO muestra cada motivo como requisito legal y deja cambiar el vehículo con la misma clave", async () => {
+  it("VEHICULO_NO_APTO muestra cada motivo como requisito legal y deja cambiar el vehículo con otra clave", async () => {
     responder();
     POST.mockResolvedValueOnce(problema(409, "VEHICULO_NO_APTO", { motivos: ["SOAT_VENCIDO", "LICENCIA_CATEGORIA"] }));
     POST.mockResolvedValueOnce(ok({ id: "h9", numero: 9, avisos: [] }));
@@ -118,7 +118,32 @@ describe("DialogoNuevaHoja", () => {
     await waitFor(() => expect(alCrear).toHaveBeenCalledWith("h9"));
     const [primera, segunda] = llamadas(POST, CREAR);
     expect(segunda.body.vehiculo_id).toBe("v2");
-    expect(segunda.params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
+    // Otro vehículo es otra intención: otra clave (WR-02).
+    expect(segunda.params.header["Idempotency-Key"]).toMatch(UUID);
+    expect(segunda.params.header["Idempotency-Key"]).not.toBe(primera.params.header["Idempotency-Key"]);
+  });
+
+  it("tras un fallo de red reintenta los mismos datos con la misma clave y datos cambiados con otra (WR-02)", async () => {
+    responder();
+    POST.mockRejectedValueOnce(new Error("red"));
+    POST.mockRejectedValueOnce(new Error("red"));
+    POST.mockResolvedValueOnce(problema(422, "IDEMPOTENCY_KEY_REUTILIZADA"));
+    abrir();
+    await elegir("Repartidor", "Ana Ruiz");
+    await userEvent.click(boton("Crear hoja"));
+    await screen.findByText(/No pudimos crear la hoja/);
+    await userEvent.click(boton("Crear hoja"));
+    await waitFor(() => expect(llamadas(POST, CREAR)).toHaveLength(2));
+    const fecha = screen.getByLabelText("Fecha");
+    await userEvent.clear(fecha);
+    await userEvent.type(fecha, "2026-12-13");
+    await userEvent.click(boton("Crear hoja"));
+    await waitFor(() => expect(llamadas(POST, CREAR)).toHaveLength(3));
+    const [a, b, c] = llamadas(POST, CREAR).map((o) => o.params.header["Idempotency-Key"]);
+    expect(b).toBe(a);
+    expect(c).not.toBe(a);
+    expect(llamadas(POST, CREAR)[2].body.fecha).toBe("2026-12-13");
+    expect(await screen.findByText(/Un intento anterior con otros datos pudo quedar guardado/)).toBeInTheDocument();
   });
 
   it("con aviso de la API lo muestra antes de abrir la hoja", async () => {
@@ -249,6 +274,28 @@ describe("DialogoSalida", () => {
     await confirmar();
     await screen.findByText("Salida registrada");
     expect(llamadas(POST, SALIDA)[0].body.km).toBe(15230);
+  });
+
+  it("cambiar el kilometraje tras un fallo es otra intención: otra clave y otra hora (WR-02)", async () => {
+    POST.mockRejectedValueOnce(new Error("red"));
+    POST.mockRejectedValueOnce(new Error("red"));
+    POST.mockResolvedValueOnce(ok({ ...HOJA, estado: "EN_CURSO", avisos: [] }));
+    abrir();
+    const campo = screen.getByLabelText("Kilometraje (opcional)");
+    await userEvent.type(campo, "100");
+    await confirmar();
+    await screen.findByText(/No pudimos registrar la salida/);
+    await confirmar();
+    await waitFor(() => expect(llamadas(POST, SALIDA)).toHaveLength(2));
+    await userEvent.clear(campo);
+    await userEvent.type(campo, "120");
+    await confirmar();
+    await screen.findByText("Salida registrada");
+    const [a, b, c] = llamadas(POST, SALIDA);
+    expect(b.params.header["Idempotency-Key"]).toBe(a.params.header["Idempotency-Key"]);
+    expect(b.body.hora_dispositivo).toBe(a.body.hora_dispositivo);
+    expect(c.params.header["Idempotency-Key"]).not.toBe(a.params.header["Idempotency-Key"]);
+    expect(c.body.km).toBe(120);
   });
 
   it("SALIDA_SIN_BULTOS se muestra en texto", async () => {
