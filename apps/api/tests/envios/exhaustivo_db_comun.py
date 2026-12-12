@@ -42,6 +42,7 @@ from app.modules.envios.errores import (
     CorreccionSinPermiso,
     CustodioInvalido,
     EventoSinPermiso,
+    HojaDeOtroRepartidor,
     PayloadInvalido,
     TransicionInvalida,
     ZonaRequerida,
@@ -312,6 +313,12 @@ def payload_correccion(origen: EstadoOperativo | None) -> dict[str, Any]:
     }
 
 
+#: Orígenes y tipos cuya hoja debe ser del actor (ADR-029 §3): recibir un ASIGNADO y transferirse un bulto.
+_CON_HOJA_DEL_ACTOR = frozenset(
+    {(E.ASIGNADO, T.CUSTODIA_REPARTIDOR), (E.EN_PODER_REPARTIDOR, T.TRANSFERENCIA)}
+)
+
+
 def resultado_esperado(
     origen: EstadoOperativo | None, tipo: TipoEvento, actor: ActorTipo, rol: str | None
 ) -> Resultado:
@@ -331,6 +338,12 @@ def resultado_esperado(
        DISPONIBLE_ASIGNACION de un envío sin zona. Los envíos preparados ya tienen zona (su CORRECCION la
        trae), así que solo el origen None (envío nuevo) podría darla; hoy ninguna fila desde None llega a
        DISPONIBLE_ASIGNACION y la regla queda escrita para cuando la matriz cambie.
+    2c. Rutas (ADR-029 §3, `_validar_rutas`), antes que el custodio: los envíos ASIGNADO y
+       EN_PODER_REPARTIDOR llegan con hoja vigente por eventos reales y `payloads_db` manda la hoja del
+       repartidor de la fixture, así la etapa solo rechaza por actor: CUSTODIA_REPARTIDOR desde ASIGNADO y
+       TRANSFERENCIA desde EN_PODER_REPARTIDOR con un rol distinto de `repartidor` → HojaDeOtroRepartidor.
+       Desde PENDIENTE_RECOGIDA y GUIA_CREADA (H5, sin hoja) no hay etapa de rutas, ni en el CONFLICTO del
+       conector (no aplica a ningún bulto; `_validar_rutas` mira los bultos afectados).
     3. D-11: si el evento deja custodia REPARTIDOR (fila con custodia REPARTIDOR o TRANSFERENCIA entre
        repartidores), el custodio es el actor (D-12) y debe tener ficha activa: solo el repartidor de la
        fixture → si no, CustodioInvalido. BODEGA pasa siempre (el evento lleva `ubicacion_id = UBICACION`).
@@ -351,6 +364,9 @@ def resultado_esperado(
     a_disponible = o.tipo == "VALIDA" and any(h is E.DISPONIBLE_ASIGNACION for h, _ in o.destinos)
     if a_disponible and origen is None and tipo not in (T.CLASIFICADO, T.DESBLOQUEADO):
         return Resultado(ZonaRequerida)
+    # ADR-029 §3: rutas antes que custodio (2c); un CONFLICTO del conector no aplica a ningún bulto.
+    if (origen, tipo) in _CON_HOJA_DEL_ACTOR and o.tipo != "CONFLICTO" and rol != "repartidor":
+        return Resultado(HojaDeOtroRepartidor)
     deja_repartidor = (o.tipo == "VALIDA" and any(c == "REPARTIDOR" for _, c in o.destinos)) or (
         o.tipo == "SIN_CAMBIO" and o.mueve_custodia
     )

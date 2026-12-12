@@ -22,8 +22,8 @@ from app.core.permisos import EXTERNOS, INTERNOS, PERMISOS, permisos_de
 from app.modules.envios.errores import (
     CorreccionInvalida,
     CorreccionSinPermiso,
-    CustodioInvalido,
     EventoSinPermiso,
+    HojaDeOtroRepartidor,
     PayloadInvalido,
 )
 from app.modules.envios.esquemas import EventoNuevo
@@ -275,9 +275,11 @@ def _campos(s: Session, tipo: TipoEvento, hoja: HojaPrueba, entrega: uuid.UUID) 
 #: (tipo, rol) con el permiso del tipo cuyo resultado no es «registra». D-11: el superadministrador tiene
 #: envios.custodia_repartidor pero no ficha de repartidor; un evento cuya fila deja custodia REPARTIDOR
 #: (el actor) no lo admite. La troncal GUIA_CREADA·TRANSFERENCIA sí (tests/envios/test_custodia.py).
+#: ADR-029 §3: rutas va antes que custodio y la hoja del bulto (o la del payload) no es del
+#: superadministrador → HojaDeOtroRepartidor en lugar de CustodioInvalido.
 EXCEPCIONES: dict[tuple[TipoEvento, str], type[ErrorDominio]] = {
-    (_T.CUSTODIA_REPARTIDOR, "superadministrador"): CustodioInvalido,
-    (_T.TRANSFERENCIA, "superadministrador"): CustodioInvalido,
+    (_T.CUSTODIA_REPARTIDOR, "superadministrador"): HojaDeOtroRepartidor,
+    (_T.TRANSFERENCIA, "superadministrador"): HojaDeOtroRepartidor,
 }
 
 

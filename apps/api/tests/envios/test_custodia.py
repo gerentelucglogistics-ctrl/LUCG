@@ -16,7 +16,13 @@ from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.consulta import obtener_envio
-from app.modules.envios.errores import CustodioInvalido, EventoIdReutilizado, EventoSinPermiso
+from app.modules.envios.errores import (
+    CustodioInvalido,
+    EventoIdReutilizado,
+    EventoSinPermiso,
+    HojaDeOtroRepartidor,
+    HojaInvalida,
+)
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.envios.conftest import (
@@ -194,7 +200,11 @@ def test_custodia_repartidor_sin_ficha_activa(sesion_lucg: Session, actores: Act
     hoja = hoja_de(s, actor if caso == "ficha_inactiva" else actores["repartidor"])
     payload = payload_rutas(_T.CUSTODIA_REPARTIDOR, hoja)
     ev = nuevo_evento(_T.CUSTODIA_REPARTIDOR, USUARIO, actor_id=actor, envio_id=envio_id, payload=payload)
-    _rechaza_sin_rastro(s, envio_id, ev, CustodioInvalido)
+    # ADR-029 §3: rutas va antes que custodio. Sin ficha o superadministrador, el bulto está en la hoja
+    # de otro repartidor (HojaDeOtroRepartidor); la ficha inactiva está en su propia hoja y la rechaza el
+    # custodio (CustodioInvalido).
+    error = CustodioInvalido if caso == "ficha_inactiva" else HojaDeOtroRepartidor
+    _rechaza_sin_rastro(s, envio_id, ev, error)
 
 
 def test_custodia_repartidor_usuario_inactivo(sesion_lucg: Session, actores: Actores) -> None:
@@ -214,14 +224,17 @@ def test_custodia_para_otro_usuario(sesion_lucg: Session, actores: Actores) -> N
 
 
 def test_transferencia_para_otro_usuario(sesion_lucg: Session, actores: Actores) -> None:
-    """D-12 en el servicio (WR-02): la TRANSFERENCIA tampoco acepta un custodia_id distinto del actor."""
+    """D-12 en el servicio (WR-02): la TRANSFERENCIA tampoco acepta un custodia_id distinto del actor.
+
+    ADR-029 §3 (Pitfall 6): rutas va antes que custodio y rechaza todo `custodia_id` en la transferencia
+    con HojaInvalida, antes de que el custodio lo compare con el actor."""
     envio_id = _en_poder(sesion_lucg, actores)
     b, otro = crear_actor(sesion_lucg, "repartidor"), crear_actor(sesion_lucg, "repartidor")
     ev = _transfiere(sesion_lucg, b, envio_id, actores["repartidor"], custodia_id=str(otro))
-    _rechaza_sin_rastro(sesion_lucg, envio_id, ev, CustodioInvalido)
-    with pytest.raises(CustodioInvalido) as exc:
+    _rechaza_sin_rastro(sesion_lucg, envio_id, ev, HojaInvalida)
+    with pytest.raises(HojaInvalida) as exc:
         registrar_evento(sesion_lucg, ev)
-    assert (exc.value.codigo, exc.value.status) == ("CUSTODIO_INVALIDO", 422)
+    assert (exc.value.codigo, exc.value.status) == ("HOJA_INVALIDA", 422)
     assert str(otro) not in exc.value.detalle and str(b) not in exc.value.detalle
 
 
