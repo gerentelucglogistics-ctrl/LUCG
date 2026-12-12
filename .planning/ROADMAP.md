@@ -680,7 +680,7 @@ Plans:
 - [x] 03.1-01-PLAN.md — (ola 1) ADR-029 (reglas de rutas por origen), notas de dominio y permisos de rutas
 - [x] 03.1-02-PLAN.md — (ola 1) driver: apagar() de la cámara, useEscaner, sesión del repartidor y NetworkOnly de mi hoja
 - [x] 03.1-03-PLAN.md — (ola 2) migración 0021: catálogos, vehículos, conductores, hojas, bultos.hoja_ruta_id [BLOCKING schema local]
-- [ ] 03.1-04-PLAN.md — (ola 3) envios: hoja vigente en derivación, proyección, comparar y detalle del envío
+- [x] 03.1-04-PLAN.md — (ola 3) envios: hoja vigente en derivación, proyección, comparar y detalle del envío
 - [ ] 03.1-05-PLAN.md — (ola 3) aptitud pura, categoría de licencia y municipios, fábricas de rutas
 - [ ] 03.1-06-PLAN.md — (ola 4) payloads con hoja por origen en exhaustivas, cli_custodia sembrar y ayudas de pruebas
 - [ ] 03.1-07-PLAN.md — (ola 5) _validar_rutas por origen en el servicio de eventos y lista cerrada de expectativas
