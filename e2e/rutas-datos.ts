@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect } from "./bypass";
 import { apiConSesion, tokenDePagina } from "./consola";
 import { crearCuenta, escribir, hoyBogota, nuevaCorrida, type Corrida } from "./recepcion-datos";
@@ -204,14 +204,19 @@ export async function crearVehiculo(page: Page, c: CorridaRutas, d: DatosVehicul
 
 /**
  * Prepara por API la corrida: cuenta y envío de 2 bultos clasificados, la ficha de cada repartidor dado (en orden: A, B)
- * y un vehículo apto por repartidor. La página ya debe tener la sesión de administrador cargada.
+ * y un vehículo apto por repartidor. `nombres` son los de las fichas nuevas (la compuerta usa los suyos para no chocar
+ * con los repartidores de e2e en los selectores de la consola). La página ya debe tener la sesión de administrador.
  */
-export async function prepararRutas(page: Page, creds: Credenciales[]): Promise<Rutas> {
+export async function prepararRutas(
+  page: Page,
+  creds: Credenciales[],
+  nombres: readonly string[] = ["E2E Repartidor A", "E2E Repartidor B"],
+): Promise<Rutas> {
   const c = nuevaCorridaRutas();
   const { cuentaId, envioId, bultos } = await prepararEnvio(page, c);
   const repartidores: Repartidor[] = [];
   for (const [i, cred] of creds.entries()) {
-    const ficha = await asegurarFicha(page, cred, `E2E Repartidor ${"AB"[i]}`);
+    const ficha = await asegurarFicha(page, cred, nombres[i]!);
     const v = await crearVehiculo(page, c, { conductor: ficha.repartidorId, soatVence: fechaBogota(730) });
     repartidores.push({ ...ficha, vehiculoId: v.id });
   }
@@ -256,6 +261,61 @@ export async function asignarPorApi(page: Page, hojaId: string, bultoId: string)
     hora_dispositivo: new Date().toISOString(),
   });
   expect(["ASIGNADO", "EN_ESTA_HOJA"]).toContain(r.resultado);
+}
+
+/** Elige una opción de un Selector (Radix) por su etiqueta. */
+export async function elegir(page: Page, dentro: Locator, etiqueta: string, opcion: string | RegExp) {
+  await dentro.getByLabel(etiqueta, { exact: true }).click();
+  await page.getByRole("option", { name: opcion, exact: typeof opcion === "string" }).click();
+}
+
+type Catalogos = { tipos: { codigo: string; nombre: string }[]; categorias: { codigo: string; nombre: string }[] };
+
+export type VehiculoConsola = { conductor: string; soatVence: string; capacidad?: number };
+
+/**
+ * Crea un vehículo por la consola (MOTO, licencia A2, el conductor por el nombre de su ficha, sin «por defecto») desde
+ * la pantalla de Vehículos ya abierta. Ante «placa duplicada» prueba otra placa, hasta 3 veces. Queda en `c.vehiculos`.
+ */
+export async function crearVehiculoEnConsola(
+  page: Page,
+  c: CorridaRutas,
+  { conductor, soatVence, capacidad = 30 }: VehiculoConsola,
+): Promise<{ id: string; placa: string }> {
+  const catalogos = await apiConSesion<Catalogos>(page, "GET", "/api/v1/vehiculos/catalogos");
+  const tipo = catalogos.tipos.find((t) => t.codigo === TIPO)!.nombre;
+  const categoria = catalogos.categorias.find((x) => x.codigo === CATEGORIA)!.nombre;
+  await page.getByRole("button", { name: "Nuevo vehículo", exact: true }).click();
+  const dialogo = page.getByRole("dialog", { name: "Nuevo vehículo" });
+  await elegir(page, dialogo, "Tipo de vehículo", tipo);
+  await elegir(page, dialogo, "Categoría de licencia requerida", categoria);
+  await dialogo.getByLabel("Capacidad en bultos", { exact: true }).fill(String(capacidad));
+  await dialogo.getByLabel("Vencimiento del SOAT", { exact: true }).fill(soatVence);
+  await dialogo.getByLabel("Vencimiento de la revisión técnico-mecánica", { exact: true }).fill(fechaBogota(730));
+  await elegir(page, dialogo, "Agregar conductor", conductor);
+  await dialogo.getByRole("button", { name: "Agregar", exact: true }).click();
+  for (let intento = 1; ; intento++) {
+    const placa = placaSintetica();
+    await dialogo.getByLabel("Placa", { exact: true }).fill(placa);
+    await dialogo.getByRole("button", { name: "Guardar", exact: true }).click();
+    const creado = page.getByText("Vehículo creado.");
+    const duplicada = dialogo.getByLabel("Placa", { exact: true }).and(page.locator('[aria-invalid="true"]'));
+    await expect(creado.or(duplicada)).toBeVisible();
+    if (await creado.isVisible()) {
+      const id = await vehiculoPorPlaca(page, placa);
+      expect(id, "el vehículo creado aparece en la lista").toBeTruthy();
+      c.vehiculos.push(id!);
+      return { id: id!, placa };
+    }
+    if (intento >= INTENTOS_PLACA) throw new Error("placa duplicada tres veces seguidas");
+  }
+}
+
+/** Lector de código de barras en modo teclado: escribe el código y envía Enter en el campo de la consola. */
+export async function leerConLector(page: Page, codigo: string) {
+  await page.getByLabel("Código del bulto o guía").focus();
+  await page.keyboard.type(codigo);
+  await page.keyboard.press("Enter");
 }
 
 /** Id del vehículo con esa placa (lo creó la consola en la corrida). */

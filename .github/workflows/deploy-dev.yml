@@ -142,6 +142,11 @@ jobs:
       E2E_PASS_CUENTA_A: ${{ secrets.E2E_PASS_CUENTA_A }}
       E2E_USER_CUENTA_B: ${{ secrets.E2E_USER_CUENTA_B }}
       E2E_PASS_CUENTA_B: ${{ secrets.E2E_PASS_CUENTA_B }}
+      # Repartidores propios de la compuerta 3.1 (plan 03.1-18): distintos de los de e2e para no gastar sus hojas del día.
+      SIMULACRO_USER_A: ${{ secrets.SIMULACRO_USER_A }}
+      SIMULACRO_PASS_A: ${{ secrets.SIMULACRO_PASS_A }}
+      SIMULACRO_USER_B: ${{ secrets.SIMULACRO_USER_B }}
+      SIMULACRO_PASS_B: ${{ secrets.SIMULACRO_PASS_B }}
     steps:
       - uses: actions/checkout@v7
       - run: ./scripts/sembrar-usuario-e2e.sh dev
@@ -153,6 +158,12 @@ jobs:
       - name: Segundo repartidor e2e
         if: ${{ env.E2E_USER_REPARTIDOR_2 != '' && env.E2E_PASS_REPARTIDOR_2 != '' }}
         run: ./scripts/sembrar-usuario-repartidor.sh dev 2
+      # Repartidores A y B del simulacro de la compuerta 3.1; sin sus secretos se omite (la compuerta lo dirá al correr).
+      - name: Repartidores del simulacro 3.1
+        if: ${{ env.SIMULACRO_USER_A != '' && env.SIMULACRO_USER_B != '' }}
+        run: |
+          ./scripts/sembrar-usuario-e2e.sh dev repartidor SIMULACRO_USER_A SIMULACRO_PASS_A
+          ./scripts/sembrar-usuario-e2e.sh dev repartidor SIMULACRO_USER_B SIMULACRO_PASS_B
       # Usuarios externos e2e de dos cuentas (D-20). Sin los secretos (primer ciclo) se saltan con aviso.
       - name: Aviso sin secretos de cuentas e2e
         if: ${{ env.E2E_USER_CUENTA_A == '' || env.E2E_USER_CUENTA_B == '' }}
