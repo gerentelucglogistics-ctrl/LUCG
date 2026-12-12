@@ -99,6 +99,35 @@ _RUTAS_ANTES_DE_2_1: list[tuple[str, str, set[str]]] = [
 ]
 
 
+# Superficie exacta de vehículos y hojas de ruta (fase 3.1, D-04, D-13): sin rechazo ni asignación por lista,
+# masiva o por zona. Una ruta nueva bajo estos prefijos hace fallar la prueba hasta agregarla a propósito.
+_VEH = f"{_PREFIJO}/vehiculos"
+_HOJAS = f"{_PREFIJO}/hojas-ruta"
+_HOJA = f"{_HOJAS}/{{hoja_id}}"
+RUTAS_FASE_3_1: set[tuple[str, str]] = {
+    ("GET", _VEH),
+    ("POST", _VEH),
+    ("GET", f"{_VEH}/catalogos"),
+    ("GET", f"{_VEH}/relacion.xlsx"),
+    ("GET", f"{_VEH}/{{vehiculo_id}}"),
+    ("PATCH", f"{_VEH}/{{vehiculo_id}}"),
+    ("GET", _HOJAS),
+    ("POST", _HOJAS),
+    ("GET", _HOJA),
+    ("PATCH", f"{_HOJA}/vehiculo"),
+    ("POST", f"{_HOJA}/salida"),
+    ("POST", f"{_HOJA}/lecturas"),
+    ("POST", f"{_HOJA}/asignaciones"),
+    ("POST", f"{_HOJA}/desasignaciones"),
+    ("POST", f"{_HOJA}/movimientos"),
+    ("GET", f"{_HOJAS}/mia"),
+    ("POST", f"{_HOJAS}/mia/recepciones"),
+    ("POST", f"{_HOJAS}/mia/transferencias"),
+}
+_PREFIJOS_FASE_3_1 = (_VEH, _HOJAS)
+_PROHIBIDO_FASE_3_1 = ("rechaz", "masiv", "lote", "zona")
+
+
 def _ruta_concreta(plantilla: str) -> str:
     """Rellena los parámetros de ruta con valores ficticios válidos."""
     url = plantilla
@@ -206,6 +235,32 @@ def test_toda_ruta_declara_permiso() -> None:
             continue
         assert declarados, f"{metodo} {plantilla} no declara requiere_permiso"
         assert all(permisos for permisos in declarados)
+
+
+def _es_de_la_fase_3_1(plantilla: str) -> bool:
+    return any(plantilla == p or plantilla.startswith(f"{p}/") for p in _PREFIJOS_FASE_3_1)
+
+
+def test_superficie_de_rutas_y_vehiculos() -> None:
+    """D-04, D-13: las rutas de vehículos y hojas son exactamente las de los planes 08..11."""
+    existentes = {(m, p) for m, p, _ in _rutas_de_la_api() if _es_de_la_fase_3_1(p)}
+    assert existentes == RUTAS_FASE_3_1
+
+
+def test_sin_rechazo_ni_asignacion_masiva() -> None:
+    """D-04 (sin rechazo) y D-13 (sin asignación por lista, masiva ni por zona), en path y operation_id."""
+    from app.main import app
+
+    rutas = app.openapi()["paths"]
+    revisadas = 0
+    for path, operaciones in rutas.items():
+        if not _es_de_la_fase_3_1(path):
+            continue
+        for operacion in operaciones.values():
+            revisadas += 1
+            texto = f"{path} {operacion.get('operationId', '')}".lower()
+            assert not any(p in texto for p in _PROHIBIDO_FASE_3_1), texto
+    assert revisadas == len(RUTAS_FASE_3_1)
 
 
 def test_las_rutas_sin_permiso_existen() -> None:
