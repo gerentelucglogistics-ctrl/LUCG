@@ -11,6 +11,8 @@ import { TEXTOS, textoFallo, textoLoTiene, textoRecibido, textoRecibidos, textoR
 
 /** Lo leído con su clave y hora, fijadas al leer: el reintento de la misma lectura las reusa (regla 4). */
 type Lectura = { codigo: string } & ConClave;
+/** Lectura que no llegó a la API: queda en pantalla con su «Reintentar» aunque se lean otras cajas. */
+type Fallida = Lectura & { texto: string };
 /** Tarjeta de un bulto que tiene otro repartidor; su clave se fija al mostrarla y se reusa al reintentar «Recibir». */
 type Transferible = { bulto_id: string; nombre: string | null; guia: string | null; posicion: string | null } & ConClave;
 type Resultado = { tipo: TipoResultado; texto: string };
@@ -76,25 +78,41 @@ export function MiHoja() {
   const recibir = useRecibir();
   const transferir = useTransferir();
   const video = useRef<HTMLVideoElement>(null);
-  // Evita dos lecturas a la vez (la cámara puede leer otro código antes de que llegue la respuesta).
-  const enviando = useRef(false);
+  // Las lecturas van de una en una y en orden: la cámara puede leer otra caja antes de que llegue la respuesta, y esa
+  // lectura espera su turno en vez de perderse (con señal lenta pasa a menudo).
+  const cola = useRef<Lectura[]>([]);
+  const enCurso = useRef<Lectura | null>(null);
   const [escaneando, setEscaneando] = useState(false);
   const [escribiendo, setEscribiendo] = useState(false);
   const [codigo, setCodigo] = useState("");
-  const [lectura, setLectura] = useState<Lectura | null>(null);
   const [resultado, setResultado] = useState<Resultado | null>(null);
-  const [falloLectura, setFalloLectura] = useState<string | null>(null);
+  const [fallidas, setFallidas] = useState<Fallida[]>([]);
   const [transferible, setTransferible] = useState<Transferible | null>(null);
   const [falloTransferir, setFalloTransferir] = useState<string | null>(null);
 
   const hoja = consulta.data?.hoja ?? null;
-  const { camara, reintentar } = useEscaner(video, escaneando && enLinea && hoja !== null, ({ texto }) => leer(texto));
+
+  async function procesar() {
+    if (enCurso.current) return;
+    for (let l = cola.current.shift(); l; l = cola.current.shift()) {
+      enCurso.current = l;
+      try {
+        await enviar(l);
+      } finally {
+        enCurso.current = null;
+      }
+    }
+  }
+
+  /** Pone la lectura en la cola; si ese código ya espera o va en camino, no lo repite. */
+  function encolar(l: Lectura) {
+    if ([enCurso.current, ...cola.current].some((x) => x?.codigo === l.codigo)) return;
+    cola.current.push(l);
+    void procesar();
+  }
 
   async function enviar(l: Lectura) {
-    enviando.current = true;
-    setLectura(l);
     setResultado(null);
-    setFalloLectura(null);
     setTransferible(null);
     setFalloTransferir(null);
     try {
@@ -112,21 +130,30 @@ export function MiHoja() {
       }
       if (r.resultado === "RECIBIDO") navigator.vibrate?.(80);
     } catch (e) {
-      setFalloLectura(textoFallo(e, TEXTOS.falloLectura));
-    } finally {
-      enviando.current = false;
+      const fallida = { ...l, texto: textoFallo(e, TEXTOS.falloLectura) };
+      setFallidas((f) => [...f.filter((x) => x.clave !== l.clave), fallida]);
     }
   }
 
   function leer(texto: string) {
     const limpio = texto.trim();
-    if (!limpio || !enLinea || enviando.current) return;
-    void enviar({ codigo: limpio, ...nuevaClave() });
+    if (!limpio || !enLinea) return;
+    // Leer de nuevo una caja que había fallado es una lectura nueva: reemplaza el fallo anterior.
+    setFallidas((f) => f.filter((x) => x.codigo !== limpio));
+    encolar({ codigo: limpio, ...nuevaClave() });
+  }
+
+  const { camara, reintentar } = useEscaner(video, escaneando && enLinea && hoja !== null, ({ texto }) => leer(texto));
+
+  /** «Reintentar» repite la misma lectura con su clave y su hora (regla 4). */
+  function reintentarLectura(f: Fallida) {
+    setFallidas((t) => t.filter((x) => x.clave !== f.clave));
+    encolar({ codigo: f.codigo, clave: f.clave, hora: f.hora });
   }
 
   function escribirCodigo(e: FormEvent) {
     e.preventDefault();
-    if (!codigo.trim() || !enLinea || enviando.current) return;
+    if (!codigo.trim() || !enLinea) return;
     leer(codigo);
     setCodigo("");
   }
@@ -215,18 +242,20 @@ export function MiHoja() {
 
         <div aria-live="polite" className="flex flex-col gap-3">
           {resultado ? <CajaResultado tipo={resultado.tipo}>{resultado.texto}</CajaResultado> : null}
-          {falloLectura && lectura ? (
+          {fallidas.map((f) => (
             <Aviso
+              key={f.clave}
               tipo="error"
               accion={
-                <Boton variante="secundario" tamano="pwa" disabled={!enLinea || recibir.isPending} onClick={() => void enviar(lectura)}>
+                <Boton variante="secundario" tamano="pwa" disabled={!enLinea} onClick={() => reintentarLectura(f)}>
                   {TEXTOS.reintentar}
+                  <span className="sr-only"> {f.codigo}</span>
                 </Boton>
               }
             >
-              {falloLectura}
+              <span className="font-bold">{f.codigo}</span>: {f.texto}
             </Aviso>
-          ) : null}
+          ))}
           {transferible ? (
             <Tarjeta className="flex flex-col gap-3 border-l-4 border-l-estado-info">
               <div className="flex items-start gap-3">

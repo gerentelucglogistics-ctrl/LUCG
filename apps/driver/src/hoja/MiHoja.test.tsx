@@ -163,7 +163,7 @@ describe("Mi hoja", () => {
     montar();
     await screen.findByText("Recibidos 1 de 3");
     const usuario = await escribir("LUCG-0001-2");
-    await usuario.click(await screen.findByRole("button", { name: "Reintentar" }));
+    await usuario.click(await screen.findByRole("button", { name: "Reintentar LUCG-0001-2" }));
     expect(await screen.findByText("Recibido: LUCG-0001 · bulto 2 de 3")).toBeInTheDocument();
     await escribir("LUCG-0001-3");
     await vi.waitFor(() => expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(3));
@@ -240,6 +240,36 @@ describe("Mi hoja", () => {
     const [llamada] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
     expect(cuerpo(llamada).codigo).toBe("LUCG-0001-3");
     expect(clave(llamada)).toBeTruthy();
+  });
+
+  it("una lectura de la cámara mientras va otra espera su turno y no se pierde (WR-03)", async () => {
+    let soltar: (v: unknown) => void = () => undefined;
+    simulado.POST.mockImplementationOnce(() => new Promise((r) => (soltar = r)));
+    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "3 de 3" }));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Escanear bulto" }));
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-2", ms: 40 }));
+    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-3", ms: 40 }));
+    expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(1);
+    await act(async () => soltar(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "2 de 3" })));
+    await vi.waitFor(() => expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(2));
+    const [a, b] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
+    expect(cuerpo(a).codigo).toBe("LUCG-0001-2");
+    expect(cuerpo(b).codigo).toBe("LUCG-0001-3");
+    expect(await screen.findByText("Recibido: LUCG-0001 · bulto 3 de 3")).toBeInTheDocument();
+  });
+
+  it("el fallo de una lectura sigue a la vista con su «Reintentar» aunque se lea otra caja (WR-03)", async () => {
+    simulado.POST.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "3 de 3" }));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir("LUCG-0001-2");
+    await screen.findByRole("button", { name: "Reintentar LUCG-0001-2" });
+    await escribir("LUCG-0001-3");
+    expect(await screen.findByText("Recibido: LUCG-0001 · bulto 3 de 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar LUCG-0001-2" })).toBeInTheDocument();
   });
 
   it("no muestra palabras fuera del glosario del repartidor", async () => {
