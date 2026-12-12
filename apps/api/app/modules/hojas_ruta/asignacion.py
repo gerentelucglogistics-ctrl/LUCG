@@ -2,6 +2,15 @@
 
 - `leer_para_asignar`: identifica el bulto leído con `identificar_bulto` (nunca adivina; IMILE por su guía,
   sin etiqueta LUCG) y dice qué es para esta hoja, con los avisos calculados aquí (regla 5). No escribe nada.
+- `asignar`, `desasignar` y `mover`: ASIGNADO / DESASIGNADO por `registrar_evento` con `Idempotency-Key`
+  (ámbitos `hojas_ruta.asignaciones`, `.desasignaciones`, `.movimientos`; cuerpo sin la hora del dispositivo)
+  e ids `uuid5(NAMESPACE_RUTAS, "<ámbito>:<clave>:<bulto>[:<paso>]")`. Candados siempre hoja (FOR SHARE) →
+  envío (FOR UPDATE), y el bulto se re-lee con el envío bloqueado (Pitfall 8): ya en esta hoja → EN_ESTA_HOJA
+  sin evento; ASIGNADO en otra → 409 YA_ASIGNADO con la hoja actual. El payload de ruta, la matriz y la zona
+  los valida el servicio de eventos (HOJA_INVALIDA, HOJA_CERRADA, TRANSICION_INVALIDA, ZONA_REQUERIDA). El
+  movimiento (D-12) registra DESASIGNADO de la hoja de origen y ASIGNADO a esta dentro del mismo
+  `idempotente` (savepoint): si el segundo falla, no queda ninguno. La hoja vigente del bulto solo la escribe
+  `registrar_evento` (regla 3).
 
 Los avisos no bloquean (D-10, D-11): ZONA_FUERA (municipio del envío fuera de los del repartidor, solo si su
 lista no está vacía, P5), SIN_ZONA, VENCIDO / VENCE_HOY (fecha límite contra `ahora` del servidor, en Bogotá),
@@ -10,24 +19,52 @@ hoja de otro repartidor). Salidas sin datos del destinatario (T-3.1-35). Todas l
 """
 
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
+from app.core.idempotency import idempotente
+from app.modules.bodega.comun import bloquear_envio
+from app.modules.bodega.errores import BultoNoEncontrado
 from app.modules.bodega.esquemas import CandidatoBultoOut
-from app.modules.envios.estados import EstadoOperativo
+from app.modules.envios.errores import HojaCerrada, HojaInvalida, TransicionInvalida
+from app.modules.envios.esquemas import EventoNuevo
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.resolver import BultoIdentificado, Terminal, identificar_bulto
+from app.modules.envios.servicio import registrar_evento
 from app.modules.envios.vencimientos import es_vencido, vence_hoy
 from app.modules.etiquetas.codigo import codigo_mostrado
-from app.modules.hojas_ruta.comun import ADMITE_ASIGNAR, Hoja, hoja_sin_candado
-from app.modules.hojas_ruta.esquemas import AvisoAsignacion, LecturaAsignacionOut, OtraHojaOut
+from app.modules.hojas_ruta.comun import (
+    ADMITE_ASIGNAR,
+    NAMESPACE_RUTAS,
+    Hoja,
+    hoja_compartida,
+    hoja_sin_candado,
+)
+from app.modules.hojas_ruta.errores import YaAsignado
+from app.modules.hojas_ruta.esquemas import (
+    AsignacionIn,
+    AsignacionOut,
+    AvisoAsignacion,
+    DesasignacionIn,
+    DesasignacionOut,
+    LecturaAsignacionOut,
+    MovimientoIn,
+    MovimientoOut,
+    OtraHojaOut,
+)
+from app.modules.recepcion.lecturas import bodega_principal
 
 _ASIGNADO = EstadoOperativo.ASIGNADO.value
 _RETENIDO = EstadoOperativo.BLOQUEADO_BODEGA.value
+_CERRADA = "CERRADA"
 
 # Lo que la pantalla muestra del bulto y lo que deciden el resultado y los avisos, en una sola consulta. Sin
 # relación (IMILE) la posición es el orden por (codigo, id) dentro del envío; `de_captura`, como en
@@ -174,3 +211,259 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
     if b.estado == _RETENIDO:
         return LecturaAsignacionOut(resultado="RETENIDO", motivo_retenido=d["motivo_retenido"], **comun)
     return LecturaAsignacionOut(resultado="NO_ASIGNABLE", **comun)
+
+
+# --- escrituras (idempotentes) ----------------------------------------------------------------------------
+
+_ENVIO_DEL_BULTO = text("select envio_id from app.bultos where id = :b")
+_BULTO = text("select envio_id, estado::text as estado, hoja_ruta_id from app.bultos where id = :b")
+_EN_HOJA = text("select count(*) from app.bultos where hoja_ruta_id = :h")
+
+
+@dataclass(frozen=True)
+class _Bulto:
+    envio_id: uuid.UUID
+    estado: str
+    hoja_ruta_id: uuid.UUID | None
+
+
+def _leer_bulto(s: Session, bulto_id: uuid.UUID) -> _Bulto:
+    f = s.execute(_BULTO, {"b": bulto_id}).one()
+    hoja = None if f.hoja_ruta_id is None else uuid.UUID(str(f.hoja_ruta_id))
+    return _Bulto(uuid.UUID(str(f.envio_id)), f.estado, hoja)
+
+
+def _bulto_bloqueado(s: Session, bulto_id: uuid.UUID) -> _Bulto:
+    """El bulto re-leído con su envío bloqueado FOR UPDATE; se llama después del candado de la hoja (orden
+    hoja → envío, Pitfall 8). 404 si no existe o no es visible."""
+    envio = s.execute(_ENVIO_DEL_BULTO, {"b": bulto_id}).scalar_one_or_none()
+    if envio is None:
+        raise BultoNoEncontrado()
+    bloquear_envio(s, uuid.UUID(str(envio)))
+    return _leer_bulto(s, bulto_id)
+
+
+def _en_hoja(s: Session, hoja_id: uuid.UUID) -> int:
+    return int(s.execute(_EN_HOJA, {"h": hoja_id}).scalar_one())
+
+
+def _payload_asignado(h: Hoja) -> dict[str, Any]:
+    """ADR-029 §3: el ASIGNADO lleva la hoja, su vehículo (R34) y su repartidor (la ficha)."""
+    return {
+        "hoja_ruta_id": str(h.id),
+        "vehiculo_id": str(h.vehiculo_id),
+        "repartidor_id": str(h.repartidor_id),
+    }
+
+
+def _evento(
+    s: Session,
+    *,
+    id_: uuid.UUID,
+    tipo: TipoEvento,
+    actor: uuid.UUID,
+    envio_id: uuid.UUID,
+    bulto_id: uuid.UUID,
+    payload: dict[str, Any],
+    hora_dispositivo: datetime,
+) -> uuid.UUID:
+    registrado = registrar_evento(
+        s,
+        EventoNuevo(
+            id=id_,
+            envio_id=envio_id,
+            bulto_id=bulto_id,
+            tipo=tipo,
+            actor_tipo=ActorTipo.USUARIO,
+            actor_id=actor,
+            hora_dispositivo=hora_dispositivo,
+            ubicacion_id=bodega_principal(s),
+            payload=payload,
+        ),
+    )
+    return registrado.evento_id
+
+
+def _escribir[M: BaseModel](
+    s: Session,
+    principal: Principal,
+    *,
+    ambito: str,
+    clave: str,
+    hoja_id: uuid.UUID,
+    bulto_id: uuid.UUID,
+    salida: type[M],
+    ejecutar: Callable[[uuid.UUID], M],
+) -> M:
+    """Envoltorio común: contexto e idempotencia (regla 4). El cuerpo canónico es (hoja, bulto): la hora del
+    dispositivo no entra en la comparación y vale la de la primera vez. Reenviar con la misma clave y cuerpo
+    devuelve la misma respuesta sin otro evento; con otro cuerpo, 422 IDEMPOTENCY_KEY_REUTILIZADA."""
+    fijar_contexto(s, principal)
+    actor = uuid.UUID(principal.user_id)
+    respuesta = idempotente(
+        s,
+        ambito=ambito,
+        clave=clave,
+        cuerpo={"hoja_ruta_id": str(hoja_id), "bulto_id": str(bulto_id)},
+        ejecutar=lambda: ejecutar(actor).model_dump(mode="json"),
+    )
+    return salida.model_validate(respuesta)
+
+
+def asignar(
+    s: Session, principal: Principal, hoja_id: uuid.UUID, datos: AsignacionIn, clave: str
+) -> AsignacionOut:
+    """Asigna el bulto leído a la hoja (D-09): ASIGNADO con la hoja, su vehículo y su repartidor. La hoja
+    puede estar EN_CURSO (recarga, D-06), nunca CERRADA."""
+    return _escribir(
+        s,
+        principal,
+        ambito="hojas_ruta.asignaciones",
+        clave=clave,
+        hoja_id=hoja_id,
+        bulto_id=datos.bulto_id,
+        salida=AsignacionOut,
+        ejecutar=lambda actor: _asignar(s, actor, hoja_id, datos, clave),
+    )
+
+
+def _asignar(
+    s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: AsignacionIn, clave: str
+) -> AsignacionOut:
+    h = hoja_compartida(s, hoja_id)
+    if h.estado == _CERRADA:
+        raise HojaCerrada()
+    b = _bulto_bloqueado(s, datos.bulto_id)
+    evento_id: uuid.UUID | None = None
+    if b.hoja_ruta_id != h.id:  # ya en esta hoja (otra consola o otra clave): nada que registrar
+        if b.estado == _ASIGNADO:  # otra consola lo asignó a otra hoja entre la lectura y aquí
+            raise YaAsignado(b.hoja_ruta_id, movible=b.hoja_ruta_id is not None)
+        evento_id = _evento(
+            s,
+            id_=uuid.uuid5(NAMESPACE_RUTAS, f"asignaciones:{clave}:{datos.bulto_id}"),
+            tipo=TipoEvento.ASIGNADO,
+            actor=actor,
+            envio_id=b.envio_id,
+            bulto_id=datos.bulto_id,
+            payload=_payload_asignado(h),
+            hora_dispositivo=datos.hora_dispositivo,
+        )
+    return AsignacionOut(
+        resultado="EN_ESTA_HOJA" if evento_id is None else "ASIGNADO",
+        evento_id=evento_id,
+        bulto_id=datos.bulto_id,
+        envio_id=b.envio_id,
+        hoja_ruta_id=h.id,
+        estado_bulto=EstadoOperativo(_leer_bulto(s, datos.bulto_id).estado),
+        en_esta_hoja=_en_hoja(s, h.id),
+        capacidad=h.capacidad,
+    )
+
+
+def desasignar(
+    s: Session, principal: Principal, hoja_id: uuid.UUID, datos: DesasignacionIn, clave: str
+) -> DesasignacionOut:
+    """Quita de la hoja un bulto que sigue ASIGNADO (D-07): DESASIGNADO → DISPONIBLE_ASIGNACION sin hoja. Uno
+    EN_PODER_REPARTIDOR responde TRANSICION_INVALIDA (vuelve por RETORNO_BODEGA en 3.4); uno de otra hoja,
+    HOJA_INVALIDA; un envío sin zona, ZONA_REQUERIDA (invariante de 2.5)."""
+    return _escribir(
+        s,
+        principal,
+        ambito="hojas_ruta.desasignaciones",
+        clave=clave,
+        hoja_id=hoja_id,
+        bulto_id=datos.bulto_id,
+        salida=DesasignacionOut,
+        ejecutar=lambda actor: _desasignar(s, actor, hoja_id, datos, clave),
+    )
+
+
+def _desasignar(
+    s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: DesasignacionIn, clave: str
+) -> DesasignacionOut:
+    hoja_compartida(s, hoja_id)
+    b = _bulto_bloqueado(s, datos.bulto_id)
+    evento_id = _evento(
+        s,
+        id_=uuid.uuid5(NAMESPACE_RUTAS, f"desasignaciones:{clave}:{datos.bulto_id}"),
+        tipo=TipoEvento.DESASIGNADO,
+        actor=actor,
+        envio_id=b.envio_id,
+        bulto_id=datos.bulto_id,
+        payload={"hoja_ruta_id": str(hoja_id)},
+        hora_dispositivo=datos.hora_dispositivo,
+    )
+    return DesasignacionOut(
+        evento_id=evento_id,
+        bulto_id=datos.bulto_id,
+        envio_id=b.envio_id,
+        estado_bulto=EstadoOperativo(_leer_bulto(s, datos.bulto_id).estado),
+        en_esta_hoja=_en_hoja(s, hoja_id),
+    )
+
+
+def mover(
+    s: Session, principal: Principal, hoja_id: uuid.UUID, datos: MovimientoIn, clave: str
+) -> MovimientoOut:
+    """Mueve a esta hoja un bulto ASIGNADO en otra (D-12, con confirmación): DESASIGNADO de la hoja de origen
+    y ASIGNADO a esta, en ese orden y en la misma transacción. Si el ASIGNADO falla (p. ej. HOJA_CERRADA) no
+    queda el DESASIGNADO."""
+    return _escribir(
+        s,
+        principal,
+        ambito="hojas_ruta.movimientos",
+        clave=clave,
+        hoja_id=hoja_id,
+        bulto_id=datos.bulto_id,
+        salida=MovimientoOut,
+        ejecutar=lambda actor: _mover(s, actor, hoja_id, datos, clave),
+    )
+
+
+def _mover(
+    s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: MovimientoIn, clave: str
+) -> MovimientoOut:
+    h = hoja_compartida(s, hoja_id)
+    b = _bulto_bloqueado(s, datos.bulto_id)
+    if b.hoja_ruta_id == h.id:
+        raise HojaInvalida("El bulto ya está en esta hoja de ruta")
+    if b.estado != _ASIGNADO:
+        raise TransicionInvalida(
+            EstadoOperativo(b.estado),
+            TipoEvento.DESASIGNADO,
+            ActorTipo.USUARIO,
+            "solo se mueve un bulto asignado",
+        )
+    origen = b.hoja_ruta_id
+    if origen is None:
+        raise HojaInvalida("El bulto no está en otra hoja de ruta")
+    comun: dict[str, Any] = {
+        "actor": actor,
+        "envio_id": b.envio_id,
+        "bulto_id": datos.bulto_id,
+        "hora_dispositivo": datos.hora_dispositivo,
+    }
+    desasignado = _evento(
+        s,
+        id_=uuid.uuid5(NAMESPACE_RUTAS, f"movimientos:{clave}:{datos.bulto_id}:desasignado"),
+        tipo=TipoEvento.DESASIGNADO,
+        payload={"hoja_ruta_id": str(origen)},
+        **comun,
+    )
+    asignado = _evento(
+        s,
+        id_=uuid.uuid5(NAMESPACE_RUTAS, f"movimientos:{clave}:{datos.bulto_id}:asignado"),
+        tipo=TipoEvento.ASIGNADO,
+        payload=_payload_asignado(h),
+        **comun,
+    )
+    return MovimientoOut(
+        desasignado_id=desasignado,
+        asignado_id=asignado,
+        bulto_id=datos.bulto_id,
+        envio_id=b.envio_id,
+        hoja_origen_id=origen,
+        hoja_ruta_id=h.id,
+        en_esta_hoja=_en_hoja(s, h.id),
+        capacidad=h.capacidad,
+    )

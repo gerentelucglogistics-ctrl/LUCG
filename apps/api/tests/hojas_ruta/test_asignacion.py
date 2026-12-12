@@ -979,7 +979,28 @@ def test_mover_bulto_no_asignado_409(
     assert _codigo_error(exc) == ("TRANSICION_INVALIDA", 409)
 
 
-# --- permisos y HTTP (D-08, T-3.1-41) --------------------------------------------------------------------
+def test_mover_y_asignar_un_asignado_sin_hoja_vigente(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """Un ASIGNADO alcanzado por CORRECCION no tiene hoja (ADR-029 §2): no se mueve (HOJA_INVALIDA) ni se
+    asigna (YA_ASIGNADO sin hoja, no movible); se desasigna sin hoja por el servicio."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _corregir(s, operacion, e.envio_id, E.ASIGNADO)
+    with pytest.raises(ErrorDominio) as exc:
+        mover(s, coordinador, hoja_a, _mover(e.bultos[0]), _clave())
+    assert _codigo_error(exc) == ("HOJA_INVALIDA", 422)
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
+    assert _codigo_error(exc) == ("YA_ASIGNADO", 409)
+    assert exc.value.extra == {"hoja_ruta_id": None, "movible": False}
+
+
+# --- permisos y HTTP (D-08, T-3.1-41)--------------------------------------------------------------------
 
 
 def test_permisos_bodega_asigna_desasigna_y_mueve_por_http(

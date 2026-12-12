@@ -7,6 +7,9 @@
 - `POST /hojas-ruta/{hoja_id}/salida` (`hojas_ruta.salida`, `Idempotency-Key`): registra la salida (D-17).
 - `POST /hojas-ruta/{hoja_id}/lecturas` (`hojas_ruta.asignar`, sin clave): qué es lo leído para la hoja y sus
   avisos (D-09..D-13); no escribe nada.
+- `POST /hojas-ruta/{hoja_id}/asignaciones`, `/desasignaciones` y `/movimientos` (`hojas_ruta.asignar`,
+  `Idempotency-Key`): ASIGNADO, DESASIGNADO y el movimiento entre hojas (D-07, D-09, D-12). Solo por escaneo:
+  ninguna ruta asigna por lista ni por zona (D-13).
 
 `hojas_ruta.ver`, `hojas_ruta.asignar` y `hojas_ruta.salida` = superadministrador, coordinador y bodega;
 `hojas_ruta.crear` = superadministrador y coordinador (T-3.1-32). Sin permiso de router: cada ruta declara el
@@ -26,11 +29,17 @@ from app.core.idempotency import ClaveIdempotencia
 from app.modules.bodega.esquemas import LecturaBodegaIn
 from app.modules.hojas_ruta import asignacion, hojas
 from app.modules.hojas_ruta.esquemas import (
+    AsignacionIn,
+    AsignacionOut,
     CambioVehiculoIn,
+    DesasignacionIn,
+    DesasignacionOut,
     HojaIn,
     HojaOut,
     HojaResumenOut,
     LecturaAsignacionOut,
+    MovimientoIn,
+    MovimientoOut,
     SalidaIn,
 )
 
@@ -90,3 +99,27 @@ def leer_para_asignar(
 ) -> LecturaAsignacionOut:
     """Identifica el bulto leído y dice si se puede asignar a esta hoja, con sus avisos. No escribe nada."""
     return asignacion.leer_para_asignar(s, p, hoja_id, codigo=datos.codigo)
+
+
+@router.post("/{hoja_id}/asignaciones", response_model=AsignacionOut, operation_id="hojas_asignar")
+def asignar(
+    hoja_id: uuid.UUID, datos: AsignacionIn, p: AsignadorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> AsignacionOut:
+    """Asigna el bulto a la hoja (ASIGNADO con la hoja y su vehículo); ya en esta hoja → EN_ESTA_HOJA."""
+    return asignacion.asignar(s, p, hoja_id, datos, clave)
+
+
+@router.post("/{hoja_id}/desasignaciones", response_model=DesasignacionOut, operation_id="hojas_desasignar")
+def desasignar(
+    hoja_id: uuid.UUID, datos: DesasignacionIn, p: AsignadorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> DesasignacionOut:
+    """Quita de la hoja un bulto que sigue ASIGNADO (DESASIGNADO → DISPONIBLE_ASIGNACION)."""
+    return asignacion.desasignar(s, p, hoja_id, datos, clave)
+
+
+@router.post("/{hoja_id}/movimientos", response_model=MovimientoOut, operation_id="hojas_mover")
+def mover(
+    hoja_id: uuid.UUID, datos: MovimientoIn, p: AsignadorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> MovimientoOut:
+    """Mueve a esta hoja un bulto asignado en otra: DESASIGNADO y ASIGNADO en una transacción."""
+    return asignacion.mover(s, p, hoja_id, datos, clave)
