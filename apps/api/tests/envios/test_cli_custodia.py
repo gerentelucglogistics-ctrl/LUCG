@@ -27,7 +27,7 @@ from app.modules.envios.estados import (
     TipoEvento,
 )
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import crear_hoja_ruta, nuevo_evento
+from tests.envios.conftest import nuevo_evento
 from tests.fabricas import BODEGA_PRINCIPAL, crear_actor, fijar_contexto
 
 Actores = tuple[uuid.UUID, uuid.UUID]
@@ -122,6 +122,76 @@ def test_sembrar_deja_el_bulto_1_con_el_repartidor_y_el_2_asignado_en_bodega(
     # Solo id y conteos: ningún dato del actor ni payload.
     assert str(actores_confirmados[0]) not in salida.out and str(repartidor) not in salida.out
     assert salida.err == ""
+
+
+def test_sembrar_usa_la_hoja_de_hoy_del_repartidor(
+    cuenta_confirmada: uuid.UUID,
+    actores_confirmados: Actores,
+    engine_admin: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """ADR-029 §3: la siembra crea un vehículo apto y la hoja ABIERTA de hoy del repartidor; ASIGNADO lleva
+    {hoja, vehículo, ficha} y CUSTODIA_REPARTIDOR {hoja, vehículo}; los dos bultos quedan en esa hoja.
+    Reejecutar reusa la misma hoja (duplicados) y `comparar` da 0 distintos."""
+    _, repartidor = actores_confirmados
+    assert _sembrar(cuenta_confirmada, actores_confirmados) == 0
+    envio = _envio_impreso(capsys.readouterr().out)
+    with engine_admin.connect() as c:
+        hoja = c.execute(
+            text(
+                "select h.id, h.vehiculo_id, h.repartidor_id, h.estado, v.activo, v.soat_vence, v.rtm_vence,"
+                " exists (select 1 from app.vehiculo_conductores vc"
+                "   where vc.vehiculo_id = v.id and vc.repartidor_id = h.repartidor_id) as autorizado"
+                " from app.hojas_ruta h join app.repartidores r on r.id = h.repartidor_id"
+                " join app.vehiculos v on v.id = h.vehiculo_id"
+                " where r.usuario_id = :u and h.fecha = (now() at time zone 'America/Bogota')::date"
+            ),
+            {"u": repartidor},
+        ).one()
+        hojas = c.execute(
+            text("select hoja_ruta_id from app.bultos where envio_id = :e order by codigo"), {"e": envio}
+        ).scalars()
+        payloads = dict(
+            c.execute(
+                text(
+                    "select tipo::text, payload - '_servidor' from app.eventos where envio_id = :e"
+                    " and tipo in ('ASIGNADO', 'CUSTODIA_REPARTIDOR')"
+                ),
+                {"e": envio},
+            ).all()
+        )
+    assert hoja.estado == "ABIERTA" and hoja.activo and hoja.autorizado
+    assert hoja.soat_vence is not None and hoja.rtm_vence is not None
+    assert list(hojas) == [hoja.id, hoja.id]
+    en_hoja = {"hoja_ruta_id": str(hoja.id), "vehiculo_id": str(hoja.vehiculo_id)}
+    assert payloads == {
+        "ASIGNADO": en_hoja | {"repartidor_id": str(hoja.repartidor_id)},
+        "CUSTODIA_REPARTIDOR": en_hoja,
+    }
+
+    assert _sembrar(cuenta_confirmada, actores_confirmados) == 0
+    assert "0 registrados, 6 duplicados" in capsys.readouterr().out
+    assert main(["comparar", "--cuenta", str(cuenta_confirmada)]) == 0
+    assert "distintos: 0" in capsys.readouterr().out
+
+
+def test_sembrar_sin_ficha_activa_sale_1(
+    cuenta_confirmada: uuid.UUID,
+    actores_confirmados: Actores,
+    engine_admin: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Sin ficha activa no hay hoja del repartidor: avisa sin registrar nada."""
+    interno, _ = actores_confirmados
+    assert _sembrar(cuenta_confirmada, (interno, interno)) == 1
+    salida = capsys.readouterr()
+    assert salida.out == ""
+    assert "ficha activa" in salida.err
+    with engine_admin.connect() as c:
+        eventos = c.execute(
+            text("select count(*) from app.eventos where cuenta_id = :c"), {"c": cuenta_confirmada}
+        ).scalar_one()
+    assert eventos == 0
 
 
 def test_sembrar_dos_veces_es_duplicado_y_comparar_la_cuenta_da_cero(
@@ -396,23 +466,35 @@ def test_comparar_con_hoja_guardada_da_cero_y_detecta_la_hoja_cambiada(
     engine_lucg: Engine,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Re-asigna el bulto 2 del envío sembrado a una hoja real: `comparar` da 0 distintos; con la columna
-    cambiada sin evento, 1. Al final se restaura la hoja: la base local queda igual a su derivación."""
-    interno, repartidor = actores_confirmados
+    """Desasigna y re-asigna el bulto 2 del envío sembrado a la hoja real de la siembra: `comparar` da 0
+    distintos; con la columna cambiada sin evento, 1. Al final se restaura la hoja: la base local queda igual
+    a su derivación."""
+    interno, _ = actores_confirmados
     assert _sembrar(cuenta_confirmada, actores_confirmados) == 0
     envio = _envio_impreso(capsys.readouterr().out)
-    with Session(engine_admin) as s:
-        hoja = crear_hoja_ruta(s, repartidor)
-        s.commit()
     with Session(engine_lucg) as s:
         fijar_contexto(s, "lucg", None, ["superadministrador"], interno)
         _, bulto = s.execute(
             text("select id from app.bultos where envio_id = :e order by codigo"), {"e": envio}
         ).scalars()
-        en_hoja = {"hoja_ruta_id": str(hoja.id)}
-        for tipo in (TipoEvento.DESASIGNADO, TipoEvento.ASIGNADO):
+        hoja = s.execute(
+            text(
+                "select h.id, h.vehiculo_id, h.repartidor_id from app.hojas_ruta h"
+                " join app.bultos b on b.hoja_ruta_id = h.id where b.id = :b"
+            ),
+            {"b": bulto},
+        ).one()
+        payloads = {
+            TipoEvento.DESASIGNADO: {"hoja_ruta_id": str(hoja.id)},
+            TipoEvento.ASIGNADO: {
+                "hoja_ruta_id": str(hoja.id),
+                "vehiculo_id": str(hoja.vehiculo_id),
+                "repartidor_id": str(hoja.repartidor_id),
+            },
+        }
+        for tipo, payload in payloads.items():
             ev = nuevo_evento(
-                tipo, ActorTipo.USUARIO, actor_id=interno, envio_id=envio, bulto_id=bulto, payload=en_hoja
+                tipo, ActorTipo.USUARIO, actor_id=interno, envio_id=envio, bulto_id=bulto, payload=payload
             )
             registrar_evento(s, ev)
         s.commit()
