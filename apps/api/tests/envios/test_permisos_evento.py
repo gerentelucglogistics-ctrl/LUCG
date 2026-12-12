@@ -133,6 +133,9 @@ _BODEGA = frozenset(
         _T.CLASIFICADO,
         _T.BLOQUEADO,
         _T.RETORNO_BODEGA,
+        # Fase 3.1 (D-08, ADR-029): bodega asigna y desasigna por escaneo con `envios.asignar`.
+        _T.ASIGNADO,
+        _T.DESASIGNADO,
     }
 )
 _REPARTIDOR = frozenset(
@@ -406,6 +409,23 @@ def test_sesion_con_otro_usuario_no_registra_a_nombre_ajeno(
         assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
     finally:
         fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+
+
+def test_bodega_asigna_y_desasigna(sesion_lucg: Session, actores: Actores) -> None:
+    """Fase 3.1 (D-08, ADR-029, T-3.1-01): el operador de bodega registra ASIGNADO y DESASIGNADO; el
+    repartidor no asigna (D-04)."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio_id = _preparar(s, actores, cuenta, _DISPONIBLE)
+    antes = _foto(s, cuenta)
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(s, nuevo_evento(_T.ASIGNADO, _U, actor_id=actores["repartidor"], envio_id=envio_id))
+    assert _foto(s, cuenta) == antes
+    bodega = actores["bodega"]
+    r = registrar_evento(s, nuevo_evento(_T.ASIGNADO, _U, actor_id=bodega, envio_id=envio_id))
+    assert r.estado_operativo is EstadoOperativo.ASIGNADO
+    r = registrar_evento(s, nuevo_evento(_T.DESASIGNADO, _U, actor_id=bodega, envio_id=envio_id))
+    assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
 
 
 def test_reenvio_a_nombre_de_actor_sin_permiso_es_403(
