@@ -340,6 +340,52 @@ def test_bulto_insert_no_inicial_falla(conexion: Connection, sembrado: Sembrado)
     )
 
 
+# Bultos: hoja vigente (ADR-029 §2) -------------------------------------------
+
+UPDATE_HOJA = "update app.bultos set hoja_ruta_id = :h where id = :id"
+
+
+def _hoja(con: Connection) -> uuid.UUID:
+    """Hoja ABIERTA sembrada como `postgres` (repartidor y vehículo sintéticos)."""
+    fila = con.execute(
+        text(
+            "with r as (insert into app.repartidores (nombre) values ('Repartidor hoja') returning id),"
+            " v as (insert into app.vehiculos (placa, tipo, capacidad, propietario_tipo,"
+            " categoria_licencia_requerida) values (:p, 'MOTO', 10, 'LUCG', 'A2') returning id)"
+            " insert into app.hojas_ruta (repartidor_id, fecha, vehiculo_id, creada_por)"
+            " select r.id, current_date, v.id, gen_random_uuid() from r, v returning id"
+        ),
+        {"p": f"H{uuid.uuid4().hex[:5].upper()}"},
+    ).scalar_one()
+    return uuid.UUID(str(fila))
+
+
+def test_bulto_hoja_sin_evento_falla(conexion: Connection, sembrado: Sembrado) -> None:
+    _, _, bulto = sembrado
+    hoja = _hoja(conexion)
+    _como_interno(conexion)
+    _debe_fallar(conexion, UPDATE_HOJA, {"h": hoja, "id": bulto}, SIN_EVENTO_BULTO)
+
+
+def test_bulto_hoja_con_evento_en_curso_pasa(conexion: Connection, sembrado: Sembrado) -> None:
+    cuenta, envio, bulto = sembrado
+    hoja = _hoja(conexion)
+    evento = _evento(conexion, envio, cuenta)
+    _como_interno(conexion)
+    _anunciar(conexion, evento)
+    assert conexion.execute(text(UPDATE_HOJA), {"h": hoja, "id": bulto}).rowcount == 1
+
+
+def test_bulto_insert_con_hoja_falla(conexion: Connection, sembrado: Sembrado) -> None:
+    cuenta, envio, _ = sembrado
+    _debe_fallar(
+        conexion,
+        "insert into app.bultos (envio_id, cuenta_id, codigo, hoja_ruta_id) values (:e, :c, 'B-CON-HOJA', :h)",
+        {"e": envio, "c": cuenta, "h": _hoja(conexion)},
+        BULTO_NUEVO,
+    )
+
+
 # Inmutabilidad de eventos ---------------------------------------------------
 
 
