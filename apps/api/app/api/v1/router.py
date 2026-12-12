@@ -10,6 +10,7 @@ from app.modules.cuentas import router as cuentas
 from app.modules.envios import router as envios
 from app.modules.envios import router_seguimiento
 from app.modules.etiquetas import router as etiquetas
+from app.modules.hojas_ruta import router as hojas_ruta
 from app.modules.inventario import router as inventario
 from app.modules.legal import router as legal
 from app.modules.liquidacion import router as liquidacion
@@ -42,8 +43,10 @@ api_v1.include_router(etiquetas.router)
 api_v1.include_router(bodega.router)
 api_v1.include_router(inventario.router)
 api_v1.include_router(vehiculos.router)
+# Las rutas del repartidor (/hojas-ruta/mia...) se incluirán antes de esta (plan 03.1-11).
+api_v1.include_router(hojas_ruta.router)
 # Lista permitida, nunca denegada: un ambiente nuevo o mal escrito (p. ej. "staging") no expone el módulo
 # desechable de la prueba de campo (fase 0.3, T-00.3-15).
 if get_settings().app_env in {"local", "test", "dev"}:
     api_v1.include_router(prueba_campo.router)
-# Fases siguientes: recepciones, hojas_ruta, sync, evidencias, ...
+# Fases siguientes: recepciones, sync, evidencias, ...

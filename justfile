@@ -47,6 +47,7 @@ test:
 	cd apps/api && uv run coverage report --include="app/modules/bodega/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/inventario/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/vehiculos/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/hojas_ruta/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
 	pnpm test
 
