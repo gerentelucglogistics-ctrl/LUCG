@@ -173,6 +173,38 @@ def test_ningun_externo_cuenta_inventario() -> None:
     assert not {p for p in externos_y_repartidor if p.startswith("inventario.")}
 
 
+_S, _C, _B, _R = "superadministrador", "coordinador", "bodega", "repartidor"
+NUEVOS_3_1 = {
+    "vehiculos.ver": {_S, _C, _B},
+    "vehiculos.editar": {_S, _C},
+    "hojas_ruta.ver": {_S, _C, _B},
+    "hojas_ruta.crear": {_S, _C},
+    "hojas_ruta.asignar": {_S, _C, _B},
+    "hojas_ruta.salida": {_S, _C, _B},
+    "hojas_ruta.mia": {_S, _R},
+}
+
+
+def test_permisos_de_rutas_y_vehiculos() -> None:
+    """Fase 3.1 (D-08, D-14, ADR-029, T-3.1-01): bodega asigna y desasigna (`envios.asignar`) y despacha;
+    coordinador crea hojas y edita vehículos; el repartidor solo ve su hoja y no arma hojas (D-04)."""
+    assert PERMISOS["envios.asignar"] == {_S, _C, _B}
+    for permiso, quienes in NUEVOS_3_1.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    repartidor = permisos_de([_R])
+    assert repartidor.isdisjoint({"envios.asignar", "hojas_ruta.asignar", "hojas_ruta.crear"})
+    assert "hojas_ruta.mia" in repartidor
+    assert permisos_de([_B]).isdisjoint({"hojas_ruta.crear", "vehiculos.editar"})
+
+
+def test_ningun_externo_ve_rutas_ni_vehiculos() -> None:
+    """T-3.1-02: vehículos y hojas son de la operación de LUCG; ningún rol externo los ve."""
+    externos = permisos_de(EXTERNOS)
+    assert not {p for p in externos if p.startswith(("vehiculos.", "hojas_ruta."))}
+    assert "envios.asignar" not in externos
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p
