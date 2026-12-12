@@ -17,21 +17,26 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.core.errors import ErrorDominio
 from app.modules.bodega.bloqueos import retener
 from app.modules.bodega.esquemas import RetencionIn
-from app.modules.envios.estados import EstadoOperativo, TipoEvento
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_etiqueta
-from app.modules.hojas_ruta.asignacion import leer_para_asignar
-from app.modules.hojas_ruta.comun import hoja_sin_candado
+from app.modules.hojas_ruta.asignacion import asignar, desasignar, leer_para_asignar, mover
+from app.modules.hojas_ruta.comun import NAMESPACE_RUTAS, hoja_sin_candado
+from app.modules.hojas_ruta.esquemas import AsignacionIn, DesasignacionIn, MovimientoIn
 from tests.envios.conftest import (
     UBICACION,
     Actores,
+    bultos_detalle,
+    comparar_con_derivacion,
     crear_actores,
     de_usuario,
     envio_dos_bultos,
     envio_imile_legado,
+    nuevo_evento,
     payload_bodega,
     zona_de_catalogo,
 )
@@ -550,3 +555,510 @@ def test_lectura_repartidor_y_cuenta_403(
     cuerpo = {"codigo": "X", "hora_dispositivo": AHORA.isoformat()}
     for h in [cabeceras("repartidor", clave=None), cabeceras_lectura(["administrador"], org_tipo="cuenta")]:
         assert api.post(f"{URL}/{hoja_a}/lecturas", json=cuerpo, headers=h).status_code == 403
+
+
+# --- escrituras: ayudas ----------------------------------------------------------------------------------
+
+
+def _clave() -> str:
+    return str(uuid.uuid4())
+
+
+def _eventos_de(s: Session, bulto_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Eventos ASIGNADO / DESASIGNADO del bulto en orden de la derivación."""
+    filas = s.execute(
+        text(
+            "select id, tipo::text as tipo, actor_id, ubicacion_id, payload, hora_servidor from app.eventos"
+            " where bulto_id = :b and tipo in ('ASIGNADO', 'DESASIGNADO') order by hora_servidor, id"
+        ),
+        {"b": bulto_id},
+    ).mappings()
+    return [dict(f) for f in filas]
+
+
+def _bulto(s: Session, bulto_id: uuid.UUID) -> tuple[str, uuid.UUID | None]:
+    fila = s.execute(
+        text("select estado::text, hoja_ruta_id from app.bultos where id = :b"), {"b": bulto_id}
+    ).one()
+    return fila[0], fila[1]
+
+
+def _payload_asignado(s: Session, hoja_id: uuid.UUID) -> dict[str, str]:
+    h = hoja_sin_candado(s, hoja_id)
+    return {
+        "hoja_ruta_id": str(h.id),
+        "vehiculo_id": str(h.vehiculo_id),
+        "repartidor_id": str(h.repartidor_id),
+    }
+
+
+def _codigo_error(exc: pytest.ExceptionInfo[ErrorDominio]) -> tuple[str, int]:
+    return exc.value.codigo, exc.value.status
+
+
+def _en_poder(
+    s: Session, operacion: Actores, actores: ActoresRutas, e: EnvioBultos, hoja_id: uuid.UUID
+) -> None:
+    """El bulto 0 del envío ASIGNADO a la hoja del repartidor A y recibido por él (EN_PODER_REPARTIDOR)."""
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[0], hoja_id)
+    h = hoja_sin_candado(s, hoja_id)
+    payload = {"hoja_ruta_id": str(h.id), "vehiculo_id": str(h.vehiculo_id)}
+    ev = nuevo_evento(
+        T.CUSTODIA_REPARTIDOR,
+        ActorTipo.USUARIO,
+        actor_id=actores.repartidor_a.usuario_id,
+        envio_id=e.envio_id,
+        bulto_id=e.bultos[0],
+        payload=payload,
+    )
+    registrar_evento(s, ev)
+
+
+# --- asignar (D-09, Pitfall 8) ---------------------------------------------------------------------------
+
+
+def test_asignar_registra_asignado_con_hoja_vehiculo_y_repartidor(
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    cuenta_directo: uuid.UUID,
+    bodega: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion, n=2)
+    clave = _clave()
+    r = asignar(s, bodega, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), clave)
+    assert r.resultado == "ASIGNADO"
+    assert r.evento_id == uuid.uuid5(NAMESPACE_RUTAS, f"asignaciones:{clave}:{e.bultos[0]}")
+    assert (r.bulto_id, r.envio_id, r.hoja_ruta_id) == (e.bultos[0], e.envio_id, hoja_a)
+    assert r.estado_bulto is E.ASIGNADO and (r.en_esta_hoja, r.capacidad) == (1, 30)
+    (ev,) = _eventos_de(s, e.bultos[0])
+    assert ev["tipo"] == "ASIGNADO" and ev["id"] == r.evento_id
+    assert ev["actor_id"] == actores.bodega and ev["ubicacion_id"] == UBICACION
+    assert ev["payload"] == _payload_asignado(s, hoja_a)
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_a)
+    assert _bulto(s, e.bultos[1]) == ("DISPONIBLE_ASIGNACION", None)
+    _contexto_coordinador(s)
+    comparar_con_derivacion(s, e.envio_id)
+
+
+def test_asignar_con_hoja_en_curso_recarga(
+    sesion_lucg: Session, operacion: Actores, cuenta_directo: uuid.UUID, coordinador: Principal
+) -> None:
+    s = sesion_lucg
+    hoja = _hoja_de_repartidor(s, estado="EN_CURSO")
+    e = _disponible(s, cuenta_directo, operacion)
+    r = asignar(s, coordinador, hoja, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
+    assert r.resultado == "ASIGNADO" and _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja)
+
+
+def test_asignar_con_hoja_cerrada_409(
+    sesion_lucg: Session, operacion: Actores, cuenta_directo: uuid.UUID, coordinador: Principal
+) -> None:
+    s = sesion_lucg
+    hoja = _hoja_de_repartidor(s, estado="CERRADA")
+    e = _disponible(s, cuenta_directo, operacion)
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(s, coordinador, hoja, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
+    assert _codigo_error(exc) == ("HOJA_CERRADA", 409)
+    assert _eventos_de(s, e.bultos[0]) == []
+
+
+def test_asignar_ya_en_esta_hoja_con_otra_clave_sin_evento(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    datos = AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA)
+    primero = asignar(s, coordinador, hoja_a, datos, _clave())
+    otra = asignar(s, coordinador, hoja_a, datos, _clave())
+    assert primero.resultado == "ASIGNADO"
+    assert otra.resultado == "EN_ESTA_HOJA" and otra.evento_id is None and otra.estado_bulto is E.ASIGNADO
+    assert len(_eventos_de(s, e.bultos[0])) == 1
+
+
+def test_asignar_en_otra_hoja_409_ya_asignado(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    datos = AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA)
+    asignar(s, coordinador, hoja_b, datos, _clave())
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(s, coordinador, hoja_a, datos, _clave())
+    assert _codigo_error(exc) == ("YA_ASIGNADO", 409)
+    assert exc.value.extra == {"hoja_ruta_id": str(hoja_b), "movible": True}
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_b)
+
+
+def test_asignar_bulto_no_asignable_409(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    e = crear_envio_bultos(sesion_lucg, cuenta_directo, n=1, actores=operacion)  # RECIBIDO_BODEGA
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(
+            sesion_lucg,
+            coordinador,
+            hoja_a,
+            AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA),
+            _clave(),
+        )
+    assert _codigo_error(exc) == ("TRANSICION_INVALIDA", 409)
+
+
+def test_asignar_bulto_inexistente_404(
+    sesion_lucg: Session, coordinador: Principal, hoja_a: uuid.UUID
+) -> None:
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(
+            sesion_lucg,
+            coordinador,
+            hoja_a,
+            AsignacionIn(bulto_id=uuid.uuid4(), hora_dispositivo=AHORA),
+            _clave(),
+        )
+    assert _codigo_error(exc) == ("BULTO_NO_ENCONTRADO", 404)
+
+
+def test_asignar_hoja_inexistente_404(
+    sesion_lucg: Session, operacion: Actores, cuenta_directo: uuid.UUID, coordinador: Principal
+) -> None:
+    e = _disponible(sesion_lucg, cuenta_directo, operacion)
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(
+            sesion_lucg,
+            coordinador,
+            uuid.uuid4(),
+            AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA),
+            _clave(),
+        )
+    assert _codigo_error(exc) == ("HOJA_NO_ENCONTRADA", 404)
+
+
+# --- idempotencia (regla 4) ------------------------------------------------------------------------------
+
+
+def test_idempot_asignar_misma_clave_misma_respuesta(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    clave = _clave()
+    primero = asignar(
+        s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), clave
+    )
+    tarde = AHORA + timedelta(minutes=5)  # la hora del dispositivo no entra en la comparación
+    otra = asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=tarde), clave)
+    assert otra == primero
+    assert len(_eventos_de(s, e.bultos[0])) == 1
+
+
+def test_idempot_asignar_misma_clave_otro_cuerpo_422(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion, n=2)
+    clave = _clave()
+    asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), clave)
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[1], hora_dispositivo=AHORA), clave)
+    assert _codigo_error(exc) == ("IDEMPOTENCY_KEY_REUTILIZADA", 422)
+    assert _eventos_de(s, e.bultos[1]) == []
+
+
+# --- desasignar (D-07) -----------------------------------------------------------------------------------
+
+
+def test_desasignar_vuelve_a_disponible_sin_hoja(
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    cuenta_directo: uuid.UUID,
+    bodega: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion, n=2)
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[0], hoja_a)
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[1], hoja_a)
+    clave = _clave()
+    r = desasignar(s, bodega, hoja_a, DesasignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), clave)
+    assert r.evento_id == uuid.uuid5(NAMESPACE_RUTAS, f"desasignaciones:{clave}:{e.bultos[0]}")
+    assert r.estado_bulto is E.DISPONIBLE_ASIGNACION and r.en_esta_hoja == 1
+    assert _bulto(s, e.bultos[0]) == ("DISPONIBLE_ASIGNACION", None)
+    ultimo = _eventos_de(s, e.bultos[0])[-1]
+    assert ultimo["tipo"] == "DESASIGNADO" and ultimo["payload"] == {"hoja_ruta_id": str(hoja_a)}
+    assert ultimo["actor_id"] == actores.bodega and ultimo["ubicacion_id"] == UBICACION
+    _contexto_coordinador(s)
+    comparar_con_derivacion(s, e.envio_id)
+
+
+def test_desasignar_en_poder_del_repartidor_409(
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _en_poder(s, operacion, actores, e, hoja_a)
+    with pytest.raises(ErrorDominio) as exc:
+        desasignar(
+            s, coordinador, hoja_a, DesasignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave()
+        )
+    assert _codigo_error(exc) == ("TRANSICION_INVALIDA", 409)
+    assert _bulto(s, e.bultos[0]) == ("EN_PODER_REPARTIDOR", hoja_a)
+
+
+def test_desasignar_de_otra_hoja_422(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[0], hoja_b)
+    with pytest.raises(ErrorDominio) as exc:
+        desasignar(
+            s, coordinador, hoja_a, DesasignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave()
+        )
+    assert _codigo_error(exc) == ("HOJA_INVALIDA", 422)
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_b)
+
+
+def test_desasignar_envio_sin_zona_422(
+    sesion_lucg: Session, operacion: Actores, coordinador: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio, bultos = envio_dos_bultos(s, crear_cuenta(s))
+    _corregir(s, operacion, envio, E.ASIGNADO)
+    with pytest.raises(ErrorDominio) as exc:
+        desasignar(
+            s, coordinador, hoja_a, DesasignacionIn(bulto_id=bultos[0], hora_dispositivo=AHORA), _clave()
+        )
+    assert _codigo_error(exc) == ("ZONA_REQUERIDA", 422)
+    assert [b["estado"] for b in bultos_detalle(s, envio)] == ["ASIGNADO", "ASIGNADO"]
+
+
+def test_desasignar_bulto_inexistente_404(
+    sesion_lucg: Session, coordinador: Principal, hoja_a: uuid.UUID
+) -> None:
+    with pytest.raises(ErrorDominio) as exc:
+        desasignar(
+            sesion_lucg,
+            coordinador,
+            hoja_a,
+            DesasignacionIn(bulto_id=uuid.uuid4(), hora_dispositivo=AHORA),
+            _clave(),
+        )
+    assert _codigo_error(exc) == ("BULTO_NO_ENCONTRADO", 404)
+
+
+# --- mover entre hojas (D-12) ----------------------------------------------------------------------------
+
+
+def _mover(bulto_id: uuid.UUID) -> MovimientoIn:
+    return MovimientoIn(bulto_id=bulto_id, confirma=True, hora_dispositivo=AHORA)
+
+
+def test_mover_registra_desasignado_y_luego_asignado(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[0], hoja_a)
+    clave = _clave()
+    r = mover(s, coordinador, hoja_b, _mover(e.bultos[0]), clave)
+    base = f"movimientos:{clave}:{e.bultos[0]}"
+    assert r.desasignado_id == uuid.uuid5(NAMESPACE_RUTAS, f"{base}:desasignado")
+    assert r.asignado_id == uuid.uuid5(NAMESPACE_RUTAS, f"{base}:asignado")
+    assert (r.hoja_origen_id, r.hoja_ruta_id, r.en_esta_hoja, r.capacidad) == (hoja_a, hoja_b, 1, 30)
+    _, desasignado, asignado = _eventos_de(s, e.bultos[0])
+    assert (desasignado["id"], asignado["id"]) == (r.desasignado_id, r.asignado_id)
+    assert desasignado["payload"] == {"hoja_ruta_id": str(hoja_a)}
+    assert asignado["payload"] == _payload_asignado(s, hoja_b)
+    assert desasignado["hora_servidor"] < asignado["hora_servidor"]
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_b)
+    _contexto_coordinador(s)
+    comparar_con_derivacion(s, e.envio_id)
+
+
+def test_mover_a_hoja_cerrada_no_deja_el_desasignado(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    cerrada = _hoja_de_repartidor(s, estado="CERRADA")
+    e = _disponible(s, cuenta_directo, operacion)
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[0], hoja_a)
+    with pytest.raises(ErrorDominio) as exc:
+        mover(s, coordinador, cerrada, _mover(e.bultos[0]), _clave())
+    assert _codigo_error(exc) == ("HOJA_CERRADA", 409)
+    assert [ev["tipo"] for ev in _eventos_de(s, e.bultos[0])] == ["ASIGNADO"]
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_a)
+
+
+def test_mover_idempot_reenvio_sin_eventos_nuevos(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[0], hoja_a)
+    clave = _clave()
+    primero = mover(s, coordinador, hoja_b, _mover(e.bultos[0]), clave)
+    assert mover(s, coordinador, hoja_b, _mover(e.bultos[0]), clave) == primero
+    assert len(_eventos_de(s, e.bultos[0])) == 3
+
+
+def test_mover_bulto_ya_en_esta_hoja_422(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[0], hoja_a)
+    with pytest.raises(ErrorDominio) as exc:
+        mover(s, coordinador, hoja_a, _mover(e.bultos[0]), _clave())
+    assert _codigo_error(exc) == ("HOJA_INVALIDA", 422)
+    assert len(_eventos_de(s, e.bultos[0])) == 1
+
+
+def test_mover_bulto_no_asignado_409(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    e = _disponible(sesion_lucg, cuenta_directo, operacion)
+    with pytest.raises(ErrorDominio) as exc:
+        mover(sesion_lucg, coordinador, hoja_a, _mover(e.bultos[0]), _clave())
+    assert _codigo_error(exc) == ("TRANSICION_INVALIDA", 409)
+
+
+# --- permisos y HTTP (D-08, T-3.1-41) --------------------------------------------------------------------
+
+
+def test_permisos_bodega_asigna_desasigna_y_mueve_por_http(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    e = _disponible(sesion_lucg, cuenta_directo, operacion, n=2)
+    hora = AHORA.isoformat()
+    uno, dos = str(e.bultos[0]), str(e.bultos[1])
+    h = cabeceras("bodega")
+    r = api.post(f"{URL}/{hoja_a}/asignaciones", json={"bulto_id": uno, "hora_dispositivo": hora}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["resultado"] == "ASIGNADO"
+    r = api.post(
+        f"{URL}/{hoja_b}/movimientos",
+        json={"bulto_id": uno, "confirma": True, "hora_dispositivo": hora},
+        headers=cabeceras("bodega"),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["hoja_origen_id"] == str(hoja_a)
+    asignado = {"bulto_id": dos, "hora_dispositivo": hora}
+    assert (
+        api.post(f"{URL}/{hoja_a}/asignaciones", json=asignado, headers=cabeceras("bodega")).status_code
+        == 200
+    )
+    r = api.post(f"{URL}/{hoja_a}/desasignaciones", json=asignado, headers=cabeceras("bodega"))
+    assert r.status_code == 200, r.text
+    assert r.json()["estado_bulto"] == "DISPONIBLE_ASIGNACION"
+
+
+def test_permisos_repartidor_y_cuenta_403(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    cabeceras_lectura: Callable[..., dict[str, str]],
+    hoja_a: uuid.UUID,
+) -> None:
+    bulto, hora = str(uuid.uuid4()), AHORA.isoformat()
+    llamadas = [
+        ("asignaciones", {"bulto_id": bulto, "hora_dispositivo": hora}),
+        ("desasignaciones", {"bulto_id": bulto, "hora_dispositivo": hora}),
+        ("movimientos", {"bulto_id": bulto, "confirma": True, "hora_dispositivo": hora}),
+    ]
+    externos = [cabeceras_lectura([rol], org_tipo="cuenta") for rol in ("administrador", "operador")]
+    for ruta, cuerpo in llamadas:
+        for h in [cabeceras("repartidor"), *externos]:
+            h = {**h, "Idempotency-Key": _clave()}
+            assert api.post(f"{URL}/{hoja_a}/{ruta}", json=cuerpo, headers=h).status_code == 403, ruta
+
+
+def test_permisos_escrituras_exigen_clave_y_confirmacion(
+    api: TestClient, cabeceras: Cabeceras, hoja_a: uuid.UUID
+) -> None:
+    cuerpo = {"bulto_id": str(uuid.uuid4()), "hora_dispositivo": AHORA.isoformat()}
+    sin_clave = cabeceras("coordinador", clave=None)
+    assert api.post(f"{URL}/{hoja_a}/asignaciones", json=cuerpo, headers=sin_clave).status_code == 400
+    sin_confirmar = {**cuerpo, "confirma": False}
+    r = api.post(f"{URL}/{hoja_a}/movimientos", json=sin_confirmar, headers=cabeceras("coordinador"))
+    assert r.status_code == 422
+
+
+def test_idempot_http_reenvio_misma_respuesta(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    hoja_a: uuid.UUID,
+) -> None:
+    e = _disponible(sesion_lucg, cuenta_directo, operacion)
+    h = cabeceras("coordinador")
+    cuerpo = {"bulto_id": str(e.bultos[0]), "hora_dispositivo": AHORA.isoformat()}
+    primero = api.post(f"{URL}/{hoja_a}/asignaciones", json=cuerpo, headers=h)
+    segundo = api.post(f"{URL}/{hoja_a}/asignaciones", json=cuerpo, headers=h)
+    assert primero.status_code == segundo.status_code == 200
+    assert primero.json() == segundo.json()
+    r = api.post(f"{URL}/{hoja_a}/desasignaciones", json=cuerpo, headers=h)  # misma clave, otro ámbito
+    assert r.status_code == 200, r.text
