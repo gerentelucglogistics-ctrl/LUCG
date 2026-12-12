@@ -16,6 +16,7 @@ from app.modules.liquidacion import router as liquidacion
 from app.modules.prueba_campo import router as prueba_campo
 from app.modules.recepcion import router as recepcion
 from app.modules.usuarios import router as usuarios
+from app.modules.vehiculos import router as vehiculos
 
 api_v1 = APIRouter(prefix="/api/v1")
 api_v1.include_router(diagnostico.router)
@@ -40,6 +41,7 @@ api_v1.include_router(recepcion.router_capturas)
 api_v1.include_router(etiquetas.router)
 api_v1.include_router(bodega.router)
 api_v1.include_router(inventario.router)
+api_v1.include_router(vehiculos.router)
 # Lista permitida, nunca denegada: un ambiente nuevo o mal escrito (p. ej. "staging") no expone el módulo
 # desechable de la prueba de campo (fase 0.3, T-00.3-15).
 if get_settings().app_env in {"local", "test", "dev"}:
