@@ -106,3 +106,45 @@ describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", ()
     expect(primera?.path).toBe("envios");
   });
 });
+
+describe("rutas de la consola: sección Rutas (fase 3.1, ADR-029)", () => {
+  const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+
+  it.each([
+    ["rutas/hojas", "Hojas de ruta", "hojas_ruta.ver", false],
+    ["rutas/hojas/:id", "Hoja de ruta", "hojas_ruta.ver", true],
+    ["rutas/vehiculos", "Vehículos", "vehiculos.ver", false],
+  ])("%s («%s») pide %s y oculta=%s", (path, texto, permiso, oculta) => {
+    const ruta = porPath(path);
+    expect(ruta).toBeDefined();
+    expect(ruta?.seccion).toBe("Rutas");
+    expect(ruta?.texto).toBe(texto);
+    expect(ruta?.permiso).toBe(permiso);
+    expect(Boolean(ruta?.oculta)).toBe(oculta);
+  });
+
+  it("va inmediatamente después de Bodega, en una sola sección", () => {
+    const posiciones = rutasConsola.flatMap((r, i) => (r.seccion === "Rutas" ? [i] : []));
+    expect(posiciones).toHaveLength(3);
+    expect(posiciones[2] - posiciones[0]).toBe(2);
+    expect(rutasConsola[posiciones[0] - 1]?.seccion).toBe("Bodega");
+    expect(indice("rutas/hojas")).toBeLessThan(indice("rutas/hojas/:id"));
+  });
+
+  it("el menú oculta Rutas sin sus permisos", () => {
+    const visibles = (permisos: string[]) =>
+      rutasConsola
+        .filter((r) => !r.oculta && r.seccion === "Rutas" && (!r.permiso || permisos.includes(r.permiso)))
+        .map((r) => r.path);
+    expect(visibles(["envios.ver", "envios.clasificar"])).toEqual([]);
+    expect(visibles(["hojas_ruta.ver"])).toEqual(["rutas/hojas"]);
+    expect(visibles(["vehiculos.ver"])).toEqual(["rutas/vehiculos"]);
+    expect(visibles(["hojas_ruta.ver", "vehiculos.ver"])).toEqual(["rutas/hojas", "rutas/vehiculos"]);
+  });
+
+  it("la bodega con permisos de 3.1 sigue aterrizando en «Buscar envío» (Pitfall 10)", () => {
+    const bodega = ["envios.ver", "envios.clasificar", "hojas_ruta.ver", "hojas_ruta.asignar", "vehiculos.ver"];
+    const primera = rutasConsola.find((r) => !r.oculta && (!r.permiso || bodega.includes(r.permiso)));
+    expect(primera?.path).toBe("envios");
+  });
+});
