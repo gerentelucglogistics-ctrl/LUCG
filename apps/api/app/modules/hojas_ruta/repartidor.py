@@ -34,17 +34,21 @@ from app.core.auth import Principal
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.modules.bodega.comun import bloquear_envio
+from app.modules.bodega.errores import BultoNoEncontrado
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.resolver import Terminal, identificar_bulto
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.hojas_ruta.comun import NAMESPACE_RUTAS, Hoja, hoja_compartida, hoja_sin_candado
+from app.modules.hojas_ruta.errores import NoTransferible, SinHojaHoy
 from app.modules.hojas_ruta.esquemas import (
     HojaRepartidorOut,
     MiHojaOut,
     RecepcionIn,
     RecepcionOut,
+    TransferenciaIn,
+    TransferenciaOut,
 )
 from app.modules.hojas_ruta.hojas import bultos_de_hoja
 from app.modules.liquidacion.repartidores import hoy_bogota
@@ -66,7 +70,8 @@ _ENVIO_DEL_BULTO = text("select envio_id from app.bultos where id = :b")
 # `de_captura`, como en bodega/clasificacion.py.
 _BULTO = text(
     "select b.envio_id, e.guia_lucg, b.codigo, b.estado::text as estado,"
-    " b.custodia_tipo::text as custodia_tipo, b.custodia_id, b.hoja_ruta_id, m.nombre as municipio,"
+    " b.custodia_tipo::text as custodia_tipo, b.custodia_id as custodio_id, b.hoja_ruta_id,"
+    " m.nombre as municipio,"
     " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
     " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
     "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
@@ -105,7 +110,7 @@ def _leer_bulto(s: Session, bulto_id: uuid.UUID) -> _Bulto:
         envio_id=f["envio_id"],
         estado=f["estado"],
         custodia_tipo=f["custodia_tipo"],
-        custodia_id=f["custodia_id"],
+        custodia_id=f["custodio_id"],
         hoja_ruta_id=f["hoja_ruta_id"],
         custodio_nombre=f["custodio_nombre"],
         vista={
@@ -240,3 +245,61 @@ def _terminal(t: Terminal, conteos: dict[str, int]) -> RecepcionOut:
     (la guía de varios bultos ya es LEER_CODIGO_BULTO); por si acaso, pide lo mismo."""
     resultado = "LEER_CODIGO_BULTO" if t.resultado == "AGOTADO" else t.resultado
     return RecepcionOut(resultado=resultado, **conteos)
+
+
+# --- transferir (D-03) ------------------------------------------------------------------------------------
+
+
+def transferir(s: Session, principal: Principal, datos: TransferenciaIn, clave: str) -> TransferenciaOut:
+    """Quien recibe registra la transferencia de un bulto que tiene otro repartidor (después de una lectura
+    TRANSFERIBLE). Reenviar con la misma clave y bulto devuelve la misma respuesta sin otro evento."""
+    fijar_contexto(s, principal)
+    actor = uuid.UUID(principal.user_id)
+    respuesta = idempotente(
+        s,
+        ambito="hojas_ruta.transferencias",
+        clave=clave,
+        cuerpo={"bulto_id": str(datos.bulto_id)},
+        ejecutar=lambda: _transferir(s, actor, datos, clave).model_dump(mode="json"),
+    )
+    return TransferenciaOut.model_validate(respuesta)
+
+
+def _transferir(s: Session, actor: uuid.UUID, datos: TransferenciaIn, clave: str) -> TransferenciaOut:
+    h = _hoja_de_hoy(s, actor, bloquear=True)
+    if h is None:
+        raise SinHojaHoy()
+    b = _bulto_bloqueado(s, datos.bulto_id)
+    if b is None:
+        raise BultoNoEncontrado()
+    # Solo EN_PODER_REPARTIDOR de otro (Pitfall 5: la matriz también admite TRANSFERENCIA desde GUIA_CREADA,
+    # el viaje troncal, que nunca entra por aquí).
+    if b.estado != _EN_PODER or b.custodia_tipo != _REPARTIDOR or b.custodia_id in (None, actor):
+        raise NoTransferible()
+    evento = registrar_evento(
+        s,
+        EventoNuevo(
+            id=uuid.uuid5(NAMESPACE_RUTAS, f"transferencias:{clave}:{b.id}"),
+            envio_id=b.envio_id,
+            bulto_id=b.id,
+            tipo=TipoEvento.TRANSFERENCIA,
+            actor_tipo=ActorTipo.USUARIO,
+            actor_id=actor,
+            hora_dispositivo=datos.hora_dispositivo,
+            # Sin la clave de custodia (Pitfall 6): la custodia queda con el actor, quien recibe.
+            payload={
+                "hoja_ruta_id": str(h.id),
+                "vehiculo_id": str(h.vehiculo_id),
+                "entrega_repartidor_id": str(b.custodia_id),
+            },
+        ),
+    )
+    despues = _leer_bulto(s, b.id)
+    return TransferenciaOut(
+        evento_id=evento.evento_id,
+        bulto_id=b.id,
+        envio_id=b.envio_id,
+        hoja_ruta_id=h.id,
+        estado_bulto=EstadoOperativo(despues.estado),
+        entrega_repartidor_nombre=b.custodio_nombre,
+    )

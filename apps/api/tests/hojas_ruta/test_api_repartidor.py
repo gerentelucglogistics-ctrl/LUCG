@@ -8,7 +8,6 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -137,12 +136,17 @@ def test_api_transferir_no_transferible_409(
     e = _asignado(sesion_lucg, hoja_a)  # ASIGNADO: aún en bodega, no lo tiene nadie
     cuerpo = {"bulto_id": str(e.bultos[0]), "hora_dispositivo": HORA}
     r = api.post(f"{URL}/transferencias", json=cuerpo, headers=cabeceras("repartidor_b"))
-    assert r.status_code == 409 and r.json()["codigo"] == "NO_TRANSFERIBLE"
+    assert r.status_code == 409 and r.json()["title"] == "NO_TRANSFERIBLE"
 
 
 def test_api_superficie_sin_rechazo() -> None:
     """D-04, PR-11: ninguna ruta de hojas de ruta registra ni consulta un rechazo."""
-    rutas = [r for r in app.routes if isinstance(r, APIRoute) and r.path.startswith("/api/v1/hojas-ruta")]
-    assert {"hojas_mi_hoja", "hojas_recibir", "hojas_transferir"} <= {r.operation_id for r in rutas}
-    for r in rutas:
-        assert "rechaz" not in r.path.lower() and "rechaz" not in (r.operation_id or "").lower()
+    rutas = [
+        (ruta, op.get("operationId", ""))
+        for ruta, metodos in app.openapi()["paths"].items()
+        if ruta.startswith("/api/v1/hojas-ruta")
+        for op in metodos.values()
+    ]
+    assert {"hojas_mi_hoja", "hojas_recibir", "hojas_transferir"} <= {op for _, op in rutas}
+    for ruta, op in rutas:
+        assert "rechaz" not in ruta.lower() and "rechaz" not in op.lower()

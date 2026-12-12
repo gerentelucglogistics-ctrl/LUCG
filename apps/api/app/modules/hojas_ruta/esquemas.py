@@ -308,10 +308,12 @@ class TransferenciaIn(BaseModel):
 
 
 class TransferenciaOut(BaseModel):
-    """Resultado de la transferencia: el bulto queda en poder de quien recibe y en su hoja de hoy."""
+    """Resultado de la transferencia: el bulto queda en poder de quien recibe y en su hoja de hoy;
+    `entrega_repartidor_nombre` es quien lo tenía."""
 
     evento_id: uuid.UUID
     bulto_id: uuid.UUID
     envio_id: uuid.UUID
     hoja_ruta_id: uuid.UUID
     estado_bulto: EstadoOperativo
+    entrega_repartidor_nombre: str | None = None
