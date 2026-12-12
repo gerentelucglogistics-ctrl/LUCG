@@ -5,9 +5,12 @@ import { expect, test } from "./bypass";
 test.describe("PWA sin conexión", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "solo chromium");
 
+  // Sin sesión, la raíz del driver abre el ingreso (fase 3.1, D-01); «Mi hoja» se prueba con sesión en driver-hoja.
+  const ingreso = { name: "Iniciar sesión" };
+
   test("manifest instalable y abre sin red", async ({ page, context }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Mi ruta de hoy" })).toBeVisible();
+    await expect(page.getByRole("heading", ingreso)).toBeVisible();
 
     // El service worker debe estar activo y controlando la página antes de cortar la red.
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -36,8 +39,8 @@ test.describe("PWA sin conexión", () => {
     // Sin red: la app abre desde el precache.
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Mi ruta de hoy" })).toBeVisible();
-    await expect(page.getByTestId("estado-red")).toContainText("Sin red");
+    await expect(page.getByRole("heading", ingreso)).toBeVisible();
+    await expect(page.getByText("Necesitas señal para iniciar sesión.")).toBeVisible();
     await context.setOffline(false);
   });
 });
