@@ -682,7 +682,7 @@ Plans:
 - [x] 03.1-03-PLAN.md — (ola 2) migración 0021: catálogos, vehículos, conductores, hojas, bultos.hoja_ruta_id [BLOCKING schema local]
 - [x] 03.1-04-PLAN.md — (ola 3) envios: hoja vigente en derivación, proyección, comparar y detalle del envío
 - [x] 03.1-05-PLAN.md — (ola 3) aptitud pura, categoría de licencia y municipios, fábricas de rutas
-- [ ] 03.1-06-PLAN.md — (ola 4) payloads con hoja por origen en exhaustivas, cli_custodia sembrar y ayudas de pruebas
+- [x] 03.1-06-PLAN.md — (ola 4) payloads con hoja por origen en exhaustivas, cli_custodia sembrar y ayudas de pruebas
 - [ ] 03.1-07-PLAN.md — (ola 5) _validar_rutas por origen en el servicio de eventos y lista cerrada de expectativas
 - [ ] 03.1-08-PLAN.md — (ola 4) módulo vehiculos: catálogo, conductores y relación XLSX
 - [ ] 03.1-09-PLAN.md — (ola 6) módulo hojas_ruta: crear, cambiar vehículo, salida, listar y detalle
