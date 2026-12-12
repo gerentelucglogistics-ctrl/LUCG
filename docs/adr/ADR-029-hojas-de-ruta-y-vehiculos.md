@@ -133,6 +133,10 @@ inventario); ADR-004 no cambia
 - **P5, municipios del repartidor:** `municipios` entra en la ficha del repartidor; con la lista vacía no hay aviso
   `ZONA_FUERA` (sin comparación).
 - **P6, fechas de hoja:** de hoy a hoy + 7 días en Bogotá, nunca pasadas; fuera de ese rango, 422 `FECHA_INVALIDA`.
+  - *Nota 2026-12-12 (revisión de 3.1, WR-04):* una hoja que quedó ABIERTA o EN_CURSO de un día ya pasado tampoco
+    admite asignaciones, movimientos hacia ella ni la salida: 422 `FECHA_INVALIDA`. El repartidor solo ve y recibe
+    la de hoy (§7), y la aptitud de la salida (§4) se evalúa en la fecha de la hoja, que así nunca es anterior al
+    día de la salida.
 - **P7, quién registra la salida:** permiso propio `hojas_ruta.salida` para superadministrador, coordinador y bodega
   (bodega despacha).
 

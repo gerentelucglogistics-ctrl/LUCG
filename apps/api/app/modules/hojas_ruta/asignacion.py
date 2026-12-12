@@ -49,7 +49,7 @@ from app.modules.hojas_ruta.comun import (
     hoja_compartida,
     hoja_sin_candado,
 )
-from app.modules.hojas_ruta.errores import YaAsignado
+from app.modules.hojas_ruta.errores import FechaInvalida, YaAsignado
 from app.modules.hojas_ruta.esquemas import (
     AsignacionIn,
     AsignacionOut,
@@ -61,6 +61,7 @@ from app.modules.hojas_ruta.esquemas import (
     MovimientoOut,
     OtraHojaOut,
 )
+from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.recepcion.lecturas import bodega_principal
 
 _ASIGNADO = EstadoOperativo.ASIGNADO.value
@@ -254,6 +255,17 @@ def _bulto_bloqueado(s: Session, bulto_id: uuid.UUID) -> _Bulto:
     return _leer_bulto(s, bulto_id)
 
 
+def _hoja_que_admite_bultos(s: Session, hoja_id: uuid.UUID) -> Hoja:
+    """La hoja con candado compartido, si admite bultos: no CERRADA (HOJA_CERRADA) y de hoy o de un día por
+    venir en Bogotá (FECHA_INVALIDA): el repartidor solo ve y recibe la de hoy (WR-04; P6 de ADR-029)."""
+    h = hoja_compartida(s, hoja_id)
+    if h.estado == _CERRADA:
+        raise HojaCerrada()
+    if h.fecha < hoy_bogota():
+        raise FechaInvalida()
+    return h
+
+
 def _en_hoja(s: Session, hoja_id: uuid.UUID) -> int:
     return int(s.execute(_EN_HOJA, {"h": hoja_id}).scalar_one())
 
@@ -341,9 +353,7 @@ def asignar(
 def _asignar(
     s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: AsignacionIn, clave: str
 ) -> AsignacionOut:
-    h = hoja_compartida(s, hoja_id)
-    if h.estado == _CERRADA:
-        raise HojaCerrada()
+    h = _hoja_que_admite_bultos(s, hoja_id)
     b = _bulto_bloqueado(s, datos.bulto_id)
     evento_id: uuid.UUID | None = None
     # Ya en esta hoja (otra consola u otra clave): nada que registrar. Solo si sigue en su trabajo; un
@@ -451,7 +461,7 @@ def mover(
 def _mover(
     s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: MovimientoIn, clave: str
 ) -> MovimientoOut:
-    h = hoja_compartida(s, hoja_id)
+    h = _hoja_que_admite_bultos(s, hoja_id)
     b = _bulto_bloqueado(s, datos.bulto_id)
     if b.hoja_ruta_id == h.id:
         raise HojaInvalida("El bulto ya está en esta hoja de ruta")

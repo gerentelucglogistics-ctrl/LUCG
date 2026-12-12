@@ -33,7 +33,8 @@ class HojaYaExiste(ErrorDominio):
 
 
 class FechaInvalida(ErrorDominio):
-    """La fecha de la hoja es pasada o está más allá de hoy + 7 días en Bogotá (P6 de ADR-029). 422."""
+    """La fecha de la hoja es pasada o está más allá de hoy + 7 días en Bogotá (P6 de ADR-029): al crearla, y
+    al asignarle bultos o registrar su salida si ya pasó su día (WR-04 de la revisión de 3.1). 422."""
 
     def __init__(self) -> None:
         super().__init__(

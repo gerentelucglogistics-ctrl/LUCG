@@ -27,6 +27,7 @@ from app.modules.etiquetas.codigo import codigo_etiqueta
 from app.modules.hojas_ruta.asignacion import asignar, desasignar, leer_para_asignar, mover
 from app.modules.hojas_ruta.comun import NAMESPACE_RUTAS, hoja_sin_candado
 from app.modules.hojas_ruta.esquemas import AsignacionIn, DesasignacionIn, MovimientoIn
+from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.envios.conftest import (
     UBICACION,
     Actores,
@@ -713,6 +714,35 @@ def test_asignar_con_hoja_cerrada_409(
         asignar(s, coordinador, hoja, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
     assert _codigo_error(exc) == ("HOJA_CERRADA", 409)
     assert _eventos_de(s, e.bultos[0]) == []
+
+
+def test_asignar_y_mover_a_hoja_de_un_dia_pasado_422(
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """WR-04 (revisión 3.1; P6 de ADR-029): la hoja de ayer no admite bultos (el repartidor solo ve la de
+    hoy); FECHA_INVALIDA y ningún evento."""
+    s = sesion_lucg
+    ayer = crear_hoja(
+        s,
+        repartidor_id=actores.repartidor_b.repartidor_id,
+        vehiculo_id=actores.vehiculo_b,
+        fecha=hoy_bogota() - timedelta(days=1),
+    )
+    e = _disponible(s, cuenta_directo, operacion, n=2)
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(s, coordinador, ayer, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
+    assert _codigo_error(exc) == ("FECHA_INVALIDA", 422)
+    assert _eventos_de(s, e.bultos[0]) == []
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[1], hoja_a)
+    with pytest.raises(ErrorDominio) as exc:
+        mover(s, coordinador, ayer, _mover(e.bultos[1]), _clave())
+    assert _codigo_error(exc) == ("FECHA_INVALIDA", 422)
+    assert _bulto(s, e.bultos[1]) == ("ASIGNADO", hoja_a)
 
 
 def test_asignar_ya_en_esta_hoja_con_otra_clave_sin_evento(
