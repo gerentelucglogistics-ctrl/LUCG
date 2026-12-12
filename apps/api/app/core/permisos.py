@@ -45,7 +45,8 @@ PERMISOS: dict[str, frozenset[str]] = {
     "envios.clasificar": frozenset({_S, _C, _B}),
     "envios.bloquear": frozenset({_S, _C, _B}),
     "envios.desbloquear": frozenset({_S, _C}),
-    "envios.asignar": frozenset({_S, _C}),
+    # bodega asigna y desasigna por escaneo (fase 3.1, D-08, ADR-029).
+    "envios.asignar": frozenset({_S, _C, _B}),
     "envios.custodia_repartidor": frozenset({_S, _R}),
     "envios.ruta": frozenset({_S, _R}),
     "envios.intentos": frozenset({_S, _R}),
@@ -75,6 +76,16 @@ PERMISOS: dict[str, frozenset[str]] = {
     # la corrección de zona usa `envios.corregir`.
     "inventario.contar": frozenset({_S, _C, _B}),
     "inventario.cerrar": frozenset({_S, _C}),
+    # Fase 3.1, hojas de ruta y vehículos (D-08, D-14, ADR-029). ASIGNADO/DESASIGNADO siguen con
+    # `envios.asignar` y CUSTODIA_REPARTIDOR/TRANSFERENCIA con `envios.custodia_repartidor` (permisos por
+    # evento de 2.2); estos son los de las rutas de la API. Ninguno de rechazo (D-04, PR-11).
+    "vehiculos.ver": frozenset({_S, _C, _B}),
+    "vehiculos.editar": frozenset({_S, _C}),
+    "hojas_ruta.ver": frozenset({_S, _C, _B}),
+    "hojas_ruta.crear": frozenset({_S, _C}),
+    "hojas_ruta.asignar": frozenset({_S, _C, _B}),
+    "hojas_ruta.salida": frozenset({_S, _C, _B}),
+    "hojas_ruta.mia": frozenset({_S, _R}),
 }
 
 
