@@ -24,7 +24,7 @@ from app.modules.hojas_ruta import hojas
 from app.modules.hojas_ruta.esquemas import CambioVehiculoIn, HojaIn, SalidaIn
 from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.envios.conftest import nuevo_evento
-from tests.fabricas import crear_cuenta
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta
 from tests.fabricas_bodega import crear_envio_bultos
 from tests.fabricas_rutas import (
     ActoresRutas,
@@ -90,7 +90,9 @@ def _con_bultos(
     s: Session, a: ActoresRutas, hoja_id: uuid.UUID, *, recibidos: int, asignados: int
 ) -> list[uuid.UUID]:
     """Envío de `recibidos + asignados` bultos asignados a la hoja (del repartidor A); los primeros
-    `recibidos` pasan a EN_PODER_REPARTIDOR con el usuario del repartidor como actor (ADR-029 §3)."""
+    `recibidos` pasan a EN_PODER_REPARTIDOR con el usuario del repartidor como actor (ADR-029 §3). Vuelve al
+    contexto de la fixture (sin usuario): el servicio fijó el del coordinador y cada evento lleva su actor."""
+    s.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
     h = s.execute(
         text("select vehiculo_id, repartidor_id from app.hojas_ruta where id = :h"), {"h": hoja_id}
     ).one()
