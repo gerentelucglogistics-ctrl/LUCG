@@ -229,3 +229,36 @@ class MotivoInvalido(ErrorDominio):
         super().__init__(
             "MOTIVO_INVALIDO", "El motivo debe ser un motivo de bloqueo activo del catálogo", status=422
         )
+
+
+# --- payloads de los eventos de ruta (fase 3.1, ADR-029 §3) -----------------------------------------
+# Mensajes sin valores: ni la hoja, ni el vehículo, ni el repartidor recibidos (T-3.1-25).
+
+
+class HojaInvalida(ErrorDominio):
+    """La hoja de ruta, el vehículo, el repartidor o el custodio anterior del payload no corresponden a la
+    hoja o al bulto; o el origen del bulto no admite hoja (ADR-029 §3, D-17). 422."""
+
+    def __init__(
+        self, detalle: str = "La hoja de ruta del evento no corresponde a la hoja ni al bulto"
+    ) -> None:
+        super().__init__("HOJA_INVALIDA", detalle, status=422)
+
+
+class HojaDeOtroRepartidor(ErrorDominio):
+    """La hoja del evento es de otro repartidor: solo el de la hoja recibe o se transfiere el bulto
+    (ADR-029 §3, Pitfall 12). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "HOJA_DE_OTRO_REPARTIDOR",
+            "La hoja de ruta es de otro repartidor: solo su repartidor puede recibir o transferirse el bulto",
+            status=409,
+        )
+
+
+class HojaCerrada(ErrorDominio):
+    """La hoja de ruta ya está CERRADA: no admite asignaciones ni transferencias (ADR-029 §3, §5). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("HOJA_CERRADA", "La hoja de ruta está cerrada: no admite más bultos", status=409)
