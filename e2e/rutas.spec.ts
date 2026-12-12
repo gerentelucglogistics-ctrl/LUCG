@@ -1,13 +1,13 @@
-import type { Locator, Page } from "@playwright/test";
 import { expect } from "./bypass";
 import { apiConSesion, haySesion, testConSesion as test } from "./consola";
 import {
+  crearVehiculoEnConsola,
   credencialesRepartidor,
+  elegir,
   fechaBogota,
+  leerConLector,
   limpiarRutas,
-  placaSintetica,
   prepararRutas,
-  vehiculoPorPlaca,
   type Rutas,
 } from "./rutas-datos";
 import { ARCHIVO_SESION } from "./sesion";
@@ -31,55 +31,7 @@ test.beforeEach(() => {
   test.skip(!repartidorA, "faltan E2E_USER_REPARTIDOR/E2E_PASS_REPARTIDOR (repartidor A de e2e)");
 });
 
-type Catalogos = { tipos: { codigo: string; nombre: string }[]; categorias: { codigo: string; nombre: string }[] };
 type EnvioBultos = { bultos: { codigo: string; estado: string }[] };
-
-/** Elige una opción de un Selector (Radix) por su etiqueta. */
-async function elegir(page: Page, dentro: Locator, etiqueta: string, opcion: string | RegExp) {
-  await dentro.getByLabel(etiqueta, { exact: true }).click();
-  await page.getByRole("option", { name: opcion, exact: typeof opcion === "string" }).click();
-}
-
-/**
- * Crea un vehículo por la consola (MOTO, licencia A2, conductor A sin «por defecto»). Ante «placa duplicada» prueba
- * otra placa, hasta 3 veces. Devuelve la placa creada.
- */
-async function crearVehiculoEnConsola(page: Page, d: Rutas, soatVence: string): Promise<string> {
-  const catalogos = await apiConSesion<Catalogos>(page, "GET", "/api/v1/vehiculos/catalogos");
-  const tipo = catalogos.tipos.find((t) => t.codigo === "MOTO")!.nombre;
-  const categoria = catalogos.categorias.find((c) => c.codigo === "A2")!.nombre;
-  await page.getByRole("button", { name: "Nuevo vehículo", exact: true }).click();
-  const dialogo = page.getByRole("dialog", { name: "Nuevo vehículo" });
-  await elegir(page, dialogo, "Tipo de vehículo", tipo);
-  await elegir(page, dialogo, "Categoría de licencia requerida", categoria);
-  await dialogo.getByLabel("Capacidad en bultos", { exact: true }).fill("30");
-  await dialogo.getByLabel("Vencimiento del SOAT", { exact: true }).fill(soatVence);
-  await dialogo.getByLabel("Vencimiento de la revisión técnico-mecánica", { exact: true }).fill(fechaBogota(730));
-  await elegir(page, dialogo, "Agregar conductor", d.repartidores[0]!.nombre);
-  await dialogo.getByRole("button", { name: "Agregar", exact: true }).click();
-  for (let intento = 1; ; intento++) {
-    const placa = placaSintetica();
-    await dialogo.getByLabel("Placa", { exact: true }).fill(placa);
-    await dialogo.getByRole("button", { name: "Guardar", exact: true }).click();
-    const creado = page.getByText("Vehículo creado.");
-    const duplicada = dialogo.getByLabel("Placa", { exact: true }).and(page.locator('[aria-invalid="true"]'));
-    await expect(creado.or(duplicada)).toBeVisible();
-    if (await creado.isVisible()) {
-      const id = await vehiculoPorPlaca(page, placa);
-      expect(id, "el vehículo creado aparece en la lista").toBeTruthy();
-      d.c.vehiculos.push(id!);
-      return placa;
-    }
-    if (intento >= 3) throw new Error("placa duplicada tres veces seguidas");
-  }
-}
-
-/** Lector de código de barras en modo teclado: escribe el código y envía Enter en el campo enfocado. */
-async function leerConLector(page: Page, codigo: string) {
-  await page.getByLabel("Código del bulto o guía").focus();
-  await page.keyboard.type(codigo);
-  await page.keyboard.press("Enter");
-}
 
 test.describe.serial("rutas: vehículos, hoja y asignación por escaneo", () => {
   let d: Rutas;
@@ -105,8 +57,9 @@ test.describe.serial("rutas: vehículos, hoja y asignación por escaneo", () => 
 
     await page.getByRole("link", { name: "Vehículos", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Vehículos", exact: true })).toBeVisible();
-    placaApta = await crearVehiculoEnConsola(page, d, fechaBogota(730));
-    placaVencida = await crearVehiculoEnConsola(page, d, fechaBogota(-1));
+    const conductor = d.repartidores[0]!.nombre;
+    placaApta = (await crearVehiculoEnConsola(page, d.c, { conductor, soatVence: fechaBogota(730) })).placa;
+    placaVencida = (await crearVehiculoEnConsola(page, d.c, { conductor, soatVence: fechaBogota(-1) })).placa;
 
     const fila = page.getByRole("table", { name: "Vehículos" }).getByRole("row").filter({ hasText: placaVencida });
     await expect(fila.getByText(/SOAT vencido/)).toBeVisible();

@@ -1,6 +1,6 @@
-import type { Browser, BrowserContext, Page } from "@playwright/test";
-import { request as pwRequest, type APIRequestContext } from "@playwright/test";
-import { cookiesDeBypass, expect, test } from "./bypass";
+import type { BrowserContext, Page } from "@playwright/test";
+import { expect, test } from "./bypass";
+import { contextoConSesion, entrar, escribirCodigo, lista, sesionDe, type DestinoDriver } from "./driver-sesion";
 import {
   asignarPorApi,
   crearHojaPorApi,
@@ -9,10 +9,8 @@ import {
   limpiarRutas,
   prepararRutas,
   sesionAdmin,
-  type Credenciales,
   type Rutas,
 } from "./rutas-datos";
-import { claveSesion, sesionPorApi } from "./sesion";
 
 // «Mi hoja» del repartidor en el driver (R40; D-01..D-03; plan 03.1-17). local-driver y dev-driver. Por API, con la
 // sesión del administrador de e2e: un envío de 2 bultos clasificados, la hoja de HOY de A (obtener-o-crear: la fecha de
@@ -43,63 +41,17 @@ test.beforeEach(({ browserName }) => {
   test.skip(browserName !== "chromium", "solo chromium");
 });
 
-/** Contexto del driver con una sesión de Supabase ya guardada (y la cookie de bypass de Vercel si el proyecto la usa). */
-async function contextoConSesion(browser: Browser, sesion: object): Promise<BrowserContext> {
-  const info = test.info();
-  const baseURL = info.project.use.baseURL!;
-  const nombre = info.project.metadata?.bypassEnv as string | undefined;
-  const secreto = nombre ? process.env[nombre] : undefined;
-  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, locale, timezoneId } = info.project.use;
-  return browser.newContext({
-    viewport,
-    userAgent,
-    deviceScaleFactor,
-    isMobile,
-    hasTouch,
-    locale,
-    timezoneId,
-    baseURL,
-    storageState: {
-      cookies: secreto ? await cookiesDeBypass(baseURL, secreto) : [],
-      origins: [
-        {
-          origin: new URL(baseURL).origin,
-          localStorage: [{ name: claveSesion(process.env.E2E_SUPABASE_URL!), value: JSON.stringify(sesion) }],
-        },
-      ],
-    },
-  });
+/** El driver del proyecto (local-driver o dev-driver): su baseURL, su bypass de Vercel y su perfil de teléfono. */
+function destino(): DestinoDriver {
+  const { use, metadata } = test.info().project;
+  const nombre = metadata?.bypassEnv as string | undefined;
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, locale, timezoneId } = use;
+  return {
+    baseURL: use.baseURL!,
+    bypass: nombre ? process.env[nombre] : undefined,
+    dispositivo: { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, locale, timezoneId },
+  };
 }
-
-/** Sesión de Supabase por API en un contexto de peticiones propio, que se cierra enseguida. */
-async function sesionDe(obtener: (r: APIRequestContext) => Promise<object>): Promise<object> {
-  const r = await pwRequest.newContext();
-  try {
-    return await obtener(r);
-  } finally {
-    await r.dispose();
-  }
-}
-
-/** Página del driver con la sesión del repartidor: entra por /ingreso, que con sesión lleva a «Mi hoja de hoy». */
-async function entrar(browser: Browser, cred: Credenciales): Promise<{ contexto: BrowserContext; page: Page }> {
-  const contexto = await contextoConSesion(browser, await sesionDe((r) => sesionPorApi(r, cred)));
-  const page = await contexto.newPage();
-  await page.goto("/ingreso");
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Mi hoja de hoy" })).toBeVisible({ timeout: 20_000 });
-  return { contexto, page };
-}
-
-/** «Escribir código» → código → «Enviar». */
-async function escribirCodigo(page: Page, codigo: string) {
-  const campo = page.getByLabel("Código de la etiqueta", { exact: true });
-  if (!(await campo.isVisible())) await page.getByRole("button", { name: "Escribir código" }).click();
-  await campo.fill(codigo);
-  await campo.press("Enter");
-}
-
-const lista = (page: Page, titulo: "Por recibir" | "Recibidos") => page.getByRole("region", { name: titulo, exact: true });
 
 test.describe.serial("driver: mi hoja, recepción y transferencia", () => {
   let d: Rutas;
@@ -108,7 +60,7 @@ test.describe.serial("driver: mi hoja, recepción y transferencia", () => {
 
   test.beforeAll(async ({ browser }) => {
     if (faltan) return;
-    admin = await contextoConSesion(browser, await sesionDe(sesionAdmin));
+    admin = await contextoConSesion(browser, await sesionDe(sesionAdmin), destino());
     adminPage = await admin.newPage();
     // Una ruta sin llamadas a la API: solo hace falta el origen para leer la sesión del almacenamiento local.
     await adminPage.goto("/diagnostico");
@@ -130,7 +82,7 @@ test.describe.serial("driver: mi hoja, recepción y transferencia", () => {
     const codigo = d.c.codigos[0];
 
     // A: el bulto está por recibir; al escribirlo queda recibido (D-02).
-    const sesionA = await entrar(browser, repartidorA!);
+    const sesionA = await entrar(browser, repartidorA!, destino());
     await expect(lista(sesionA.page, "Por recibir").getByText(new RegExp(`^${codigo} · `))).toBeVisible();
     await escribirCodigo(sesionA.page, codigo);
     await expect(sesionA.page.getByText(/^Recibido: /)).toBeVisible();
@@ -139,7 +91,7 @@ test.describe.serial("driver: mi hoja, recepción y transferencia", () => {
     await sesionA.contexto.close();
 
     // B: el bulto lo tiene A; B lo recibe por transferencia (D-03).
-    const sesionB = await entrar(browser, repartidorB!);
+    const sesionB = await entrar(browser, repartidorB!, destino());
     await escribirCodigo(sesionB.page, codigo);
     await expect(sesionB.page.getByText(`Lo tiene ${a.nombre}`)).toBeVisible();
     await sesionB.page.getByRole("button", { name: "Recibir", exact: true }).click();

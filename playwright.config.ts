@@ -156,6 +156,18 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
+    // Compuerta de la fase 3.1 (consola, driver y API de dev con dos repartidores del simulacro): se corre a mano con
+    // scripts/compuerta-3-1.sh; NO entra a dev, e2e:dev ni CI. El driver va en su propio contexto (BASE_URL_DRIVER,
+    // VERCEL_BYPASS_DRIVER). Sin capturas, trazas ni video y salida fuera del repo (T-3.1-72).
+    {
+      name: "compuerta-dev-3-1",
+      dependencies: ["setup"],
+      testMatch: /compuerta-3-1\.spec/,
+      timeout: 10 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-1"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
     // Lighthouse de /consola/imile con sesión en dev (D-14): se corre a mano; NO entra a dev, e2e:dev ni CI. El spec lanza
     // su propio Chromium persistente y deja los JSON solo en LIGHTHOUSE_SALIDA_PRIVADA (fuera del repo).
     {
