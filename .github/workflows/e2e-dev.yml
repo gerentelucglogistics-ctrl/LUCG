@@ -56,7 +56,7 @@ jobs:
           path: playwright-report
           if-no-files-found: ignore
           retention-days: 7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Contrato de API (Schemathesis)
         run: |
           uvx schemathesis run "$BASE_URL_API/openapi.json" --checks all --hypothesis-max-examples=30 \
