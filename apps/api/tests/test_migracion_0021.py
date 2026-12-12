@@ -75,8 +75,8 @@ SQL_HOJA = (
     " values (:r, :f, :v, gen_random_uuid()) returning id"
 )
 SQL_SALIDA = (
-    "update app.hojas_ruta set estado = 'EN_CURSO', salida_en = now(), salida_autorizada_por = gen_random_uuid()"
-    " where id = :h"
+    "update app.hojas_ruta set estado = 'EN_CURSO', salida_en = now(),"
+    " salida_autorizada_por = gen_random_uuid() where id = :h"
 )
 
 
@@ -135,7 +135,9 @@ def test_migracion_idempotente(conexion: Connection) -> None:
 
 
 def test_catalogos_con_sus_codigos(conexion: Connection) -> None:
-    tipos = conexion.execute(text("select array_agg(codigo order by codigo) from app.tipos_vehiculo")).scalar_one()
+    tipos = conexion.execute(
+        text("select array_agg(codigo order by codigo) from app.tipos_vehiculo")
+    ).scalar_one()
     categorias = conexion.execute(
         text("select array_agg(codigo order by codigo) from app.categorias_licencia")
     ).scalar_one()
@@ -155,7 +157,10 @@ def test_incluye_jerarquia_de_licencias(conexion: Connection, codigo: str, inclu
 
 
 def test_a1_no_incluye_a2_ni_b1_incluye_a1(conexion: Connection) -> None:
-    filas = dict(conexion.execute(text("select codigo, incluye from app.categorias_licencia")).tuples().all())
+    filas = {
+        codigo: incluye
+        for codigo, incluye in conexion.execute(text("select codigo, incluye from app.categorias_licencia"))
+    }
     assert "A2" not in filas["A1"]
     assert "A1" not in filas["B1"]
     assert "C1" not in filas["B3"]
@@ -221,7 +226,10 @@ def test_un_solo_vehiculo_por_defecto_por_repartidor(conexion: Connection) -> No
     conexion.execute(text(SQL_CONDUCTOR), {"v": _vehiculo(conexion), "r": repartidor, "d": True})
     conexion.execute(text(SQL_CONDUCTOR), {"v": _vehiculo(conexion), "r": repartidor, "d": False})
     _debe_fallar(
-        conexion, SQL_CONDUCTOR, {"v": _vehiculo(conexion), "r": repartidor, "d": True}, "vehiculo_por_defecto"
+        conexion,
+        SQL_CONDUCTOR,
+        {"v": _vehiculo(conexion), "r": repartidor, "d": True},
+        "vehiculo_por_defecto",
     )
 
 
@@ -253,7 +261,10 @@ def test_hoja_nace_abierta(conexion: Connection) -> None:
 def test_en_curso_sin_salida_falla(conexion: Connection) -> None:
     hoja = _hoja(conexion)
     _debe_fallar(
-        conexion, "update app.hojas_ruta set estado = 'EN_CURSO' where id = :h", {"h": hoja}, "hojas_ruta_salida"
+        conexion,
+        "update app.hojas_ruta set estado = 'EN_CURSO' where id = :h",
+        {"h": hoja},
+        "hojas_ruta_salida",
     )
 
 
@@ -290,7 +301,9 @@ def test_abierta_a_cerrada_falla(conexion: Connection) -> None:
 def test_cerrada_no_reabre(conexion: Connection) -> None:
     hoja = _hoja_en_curso(conexion)
     conexion.execute(text("update app.hojas_ruta set estado = 'CERRADA' where id = :h"), {"h": hoja})
-    _debe_fallar(conexion, "update app.hojas_ruta set estado = 'EN_CURSO' where id = :h", {"h": hoja}, TRANSICION)
+    _debe_fallar(
+        conexion, "update app.hojas_ruta set estado = 'EN_CURSO' where id = :h", {"h": hoja}, TRANSICION
+    )
 
 
 def test_vehiculo_cambia_en_abierta(conexion: Connection) -> None:
@@ -324,7 +337,8 @@ def test_vehiculo_no_cambia_en_curso(conexion: Connection) -> None:
 def test_identidad_de_la_hoja_es_inmutable(conexion: Connection, asignacion: str) -> None:
     hoja = _hoja(conexion)
     _repartidor(conexion)  # al menos otro repartidor para el caso repartidor_id
-    _debe_fallar(conexion, f"update app.hojas_ruta set {asignacion} where id = :h", {"h": hoja}, IDENTIDAD)
+    sql = f"update app.hojas_ruta set {asignacion} where id = :h"  # noqa: S608 - lista constante del módulo
+    _debe_fallar(conexion, sql, {"h": hoja}, IDENTIDAD)
 
 
 @pytest.mark.parametrize(
@@ -336,19 +350,18 @@ def test_identidad_de_la_hoja_es_inmutable(conexion: Connection, asignacion: str
 )
 def test_salida_registrada_no_cambia(conexion: Connection, asignacion: str) -> None:
     hoja = _hoja_en_curso(conexion)
-    _debe_fallar(
-        conexion,
-        f"update app.hojas_ruta set {asignacion} where id = :h",
-        {"h": hoja},
-        "la salida ya registrada no se cambia",
-    )
+    sql = f"update app.hojas_ruta set {asignacion} where id = :h"  # noqa: S608 - lista constante del módulo
+    _debe_fallar(conexion, sql, {"h": hoja}, "la salida ya registrada no se cambia")
 
 
 def test_salida_km_se_fija_una_vez(conexion: Connection) -> None:
     hoja = _hoja_en_curso(conexion)
     conexion.execute(text("update app.hojas_ruta set salida_km = 120 where id = :h"), {"h": hoja})
     _debe_fallar(
-        conexion, "update app.hojas_ruta set salida_km = 130 where id = :h", {"h": hoja}, "salida ya registrada"
+        conexion,
+        "update app.hojas_ruta set salida_km = 130 where id = :h",
+        {"h": hoja},
+        "salida ya registrada",
     )
 
 
@@ -374,7 +387,9 @@ def test_lucg_api_no_borra_hojas(conexion: Connection) -> None:
 def test_lucg_api_no_borra_vehiculos(conexion: Connection) -> None:
     vehiculo = _vehiculo(conexion)
     with _como(conexion):
-        _debe_fallar(conexion, "delete from app.vehiculos where id = :v", {"v": vehiculo}, "permission denied")
+        _debe_fallar(
+            conexion, "delete from app.vehiculos where id = :v", {"v": vehiculo}, "permission denied"
+        )
 
 
 def test_lucg_api_reemplaza_conductores(conexion: Connection) -> None:
@@ -416,7 +431,8 @@ def test_una_cuenta_no_lee_vehiculos_ni_hojas(conexion: Connection) -> None:
     )
     with _como(conexion, "cuenta", cuenta):
         conteos = tuple(
-            conexion.execute(text(f"select count(*) from app.{tabla}")).scalar_one() for tabla in TABLAS_INTERNAS
+            conexion.execute(text(f"select count(*) from app.{tabla}")).scalar_one()  # noqa: S608 - constante
+            for tabla in TABLAS_INTERNAS
         )
         tipos = conexion.execute(text("select count(*) from app.tipos_vehiculo")).scalar_one()
         categorias = conexion.execute(text("select count(*) from app.categorias_licencia")).scalar_one()

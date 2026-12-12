@@ -380,7 +380,8 @@ def test_bulto_insert_con_hoja_falla(conexion: Connection, sembrado: Sembrado) -
     cuenta, envio, _ = sembrado
     _debe_fallar(
         conexion,
-        "insert into app.bultos (envio_id, cuenta_id, codigo, hoja_ruta_id) values (:e, :c, 'B-CON-HOJA', :h)",
+        "insert into app.bultos (envio_id, cuenta_id, codigo, hoja_ruta_id)"
+        " values (:e, :c, 'B-CON-HOJA', :h)",
         {"e": envio, "c": cuenta, "h": _hoja(conexion)},
         BULTO_NUEVO,
     )
