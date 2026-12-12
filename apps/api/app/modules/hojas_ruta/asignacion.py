@@ -71,14 +71,18 @@ _CERRADA = "CERRADA"
 # relación (IMILE) la posición es el orden por (codigo, id) dentro del envío; `de_captura`, como en
 # bodega/clasificacion.py. El motivo del retenido es el del último BLOQUEADO del bulto (bodega/retenidos.py).
 # `otra` es la hoja de otro bulto del envío con otro repartidor (OTRA_HOJA); `vigente`, la hoja del bulto.
+# Ocupación, «N de M» y OTRA_HOJA (y `_EN_HOJA`) cuentan solo los bultos de la hoja por recibir (ASIGNADO)
+# o con el repartidor (custodia REPARTIDOR). Los entregados, devueltos a bodega o faltantes conservan la
+# hoja (ADR-029 §2) pero ya no ocupan el vehículo ni están pendientes (WR-02 de la revisión de 3.1).
 _DETALLE = text(
     "select e.municipio_codigo, m.nombre as municipio, c.nombre as cuenta, e.zona_id, e.fecha_limite,"
     " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
     " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
     "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
-    " (select count(*) from app.bultos x where x.envio_id = b.envio_id and x.hoja_ruta_id = :h)"
-    "   as del_envio_en_hoja,"
-    " (select count(*) from app.bultos x where x.hoja_ruta_id = :h) as en_hoja,"
+    " (select count(*) from app.bultos x where x.envio_id = b.envio_id and x.hoja_ruta_id = :h"
+    "   and (x.estado = 'ASIGNADO' or x.custodia_tipo = 'REPARTIDOR')) as del_envio_en_hoja,"
+    " (select count(*) from app.bultos x where x.hoja_ruta_id = :h"
+    "   and (x.estado = 'ASIGNADO' or x.custodia_tipo = 'REPARTIDOR')) as en_hoja,"
     " (select ev.payload->>'motivo' from app.eventos ev where ev.envio_id = b.envio_id"
     "   and ev.tipo = 'BLOQUEADO' and (ev.bulto_id = b.id or ev.bulto_id is null)"
     "   order by ev.hora_servidor desc, ev.id desc limit 1) as motivo_retenido,"
@@ -99,6 +103,7 @@ _DETALLE = text(
     "    join app.hojas_ruta oh on oh.id = x.hoja_ruta_id"
     "    join app.repartidores orp on orp.id = oh.repartidor_id"
     "    where x.envio_id = b.envio_id and x.id <> b.id and oh.repartidor_id <> r.id"
+    "    and (x.estado = 'ASIGNADO' or x.custodia_tipo = 'REPARTIDOR')"
     "    order by oh.fecha desc, oh.numero desc limit 1"
     " ) otra on true"
     " where b.id = :b and r.id = :r"
@@ -218,7 +223,10 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
 
 _ENVIO_DEL_BULTO = text("select envio_id from app.bultos where id = :b")
 _BULTO = text("select envio_id, estado::text as estado, hoja_ruta_id from app.bultos where id = :b")
-_EN_HOJA = text("select count(*) from app.bultos where hoja_ruta_id = :h")
+_EN_HOJA = text(
+    "select count(*) from app.bultos where hoja_ruta_id = :h"
+    " and (estado = 'ASIGNADO' or custodia_tipo = 'REPARTIDOR')"
+)
 
 
 @dataclass(frozen=True)

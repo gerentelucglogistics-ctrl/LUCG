@@ -514,6 +514,44 @@ def test_avisos_otros_bultos_en_la_hoja_de_otro_repartidor(
     assert r.en_esta_hoja == "1 de 2" and r.movible is False
 
 
+def test_avisos_entregados_no_ocupan_la_hoja_ni_dan_otra_hoja(
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    """WR-02 (revisión 3.1): un bulto entregado conserva su hoja (ADR-029 §2) pero ya no ocupa el vehículo ni
+    está pendiente: no cuenta en la ocupación ni en «N de M» del envío y no da OTRA_HOJA. Uno REPROGRAMADO
+    sigue con el repartidor (custodia REPARTIDOR) y sí cuenta."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion, n=2)
+    _en_poder(s, operacion, actores, e, hoja_a)
+    _contexto_coordinador(s)
+    for tipo in (T.RUTA_INICIADA, T.INTENTO_EXITOSO):
+        registrar_evento(s, de_usuario(operacion, tipo, envio_id=e.envio_id, bulto_id=e.bultos[0]))
+    assert _bulto(s, e.bultos[0]) == ("ENTREGADO", hoja_a)
+
+    otro = _disponible(s, cuenta_directo, operacion)
+    r = leer_para_asignar(s, coordinador, hoja_a, codigo=otro.codigos[0])
+    assert r.resultado == "ASIGNABLE" and r.ocupacion == "1 de 30"
+    hermano = leer_para_asignar(s, coordinador, hoja_b, codigo=e.codigos[1])
+    assert "OTRA_HOJA" not in hermano.avisos and hermano.otra_hoja is None
+    assert hermano.en_esta_hoja == "1 de 2" and hermano.ocupacion == "1 de 30"
+    datos = AsignacionIn(bulto_id=otro.bultos[0], hora_dispositivo=AHORA)
+    a = asignar(s, coordinador, hoja_a, datos, _clave())
+    assert a.en_esta_hoja == 1
+
+    _contexto_coordinador(s)
+    reprogramado = _disponible(s, cuenta_directo, operacion, n=2)
+    _reprogramado(s, operacion, actores, reprogramado, hoja_a)
+    r = leer_para_asignar(s, coordinador, hoja_b, codigo=reprogramado.codigos[1])
+    assert "OTRA_HOJA" in r.avisos
+    assert leer_para_asignar(s, coordinador, hoja_a, codigo=reprogramado.codigos[1]).ocupacion == "3 de 30"
+
+
 def test_avisos_varios_a_la_vez_no_bloquean(
     sesion_lucg: Session, operacion: Actores, cuenta_directo: uuid.UUID, coordinador: Principal
 ) -> None:
