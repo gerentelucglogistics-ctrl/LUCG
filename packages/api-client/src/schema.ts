@@ -1941,6 +1941,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehiculos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar
+         * @description Vehículos por placa; `documentos=por_vencer` deja los de SOAT o RTM por vencer, vencido o sin fecha.
+         */
+        get: operations["vehiculos_listar"];
+        put?: never;
+        /**
+         * Crear
+         * @description Alta; reenviar con la misma clave y cuerpo devuelve el mismo vehículo (regla 4, T-3.1-28).
+         */
+        post: operations["vehiculos_crear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehiculos/catalogos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Catalogos
+         * @description Tipos de vehículo y categorías de licencia activos (regla 8).
+         */
+        get: operations["vehiculos_catalogos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehiculos/relacion.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Relacion Xlsx
+         * @description Relación de vehículos (HP-03) con los mismos filtros de la lista.
+         */
+        get: operations["vehiculos_relacion_xlsx"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehiculos/{vehiculo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detalle */
+        get: operations["vehiculos_detalle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Editar
+         * @description Edición parcial o desactivación (`activo = false`); reenviar con la misma clave no repite nada.
+         */
+        patch: operations["vehiculos_editar"];
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -2567,6 +2652,16 @@ export interface components {
             /** Tipos Receptor */
             tipos_receptor: components["schemas"]["ReceptorOut"][];
         };
+        /**
+         * CatalogosVehiculoOut
+         * @description Tipos de vehículo y categorías de licencia activos, para los selectores de la consola.
+         */
+        CatalogosVehiculoOut: {
+            /** Tipos */
+            tipos: components["schemas"]["OpcionCatalogoOut"][];
+            /** Categorias */
+            categorias: components["schemas"]["OpcionCatalogoOut"][];
+        };
         /** CausaOut */
         CausaOut: {
             /** Codigo */
@@ -2686,6 +2781,34 @@ export interface components {
              * Format: date
              */
             firmada_el: string;
+        };
+        /**
+         * ConductorIn
+         * @description Conductor autorizado (id de la ficha en `app.repartidores`, no del usuario: Pitfall 12).
+         */
+        ConductorIn: {
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /**
+             * Por Defecto
+             * @default false
+             */
+            por_defecto: boolean;
+        };
+        /** ConductorOut */
+        ConductorOut: {
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Nombre */
+            nombre: string;
+            /** Por Defecto */
+            por_defecto: boolean;
         };
         /** ConfirmarEquivalenciaIn */
         ConfirmarEquivalenciaIn: {
@@ -4359,6 +4482,13 @@ export interface components {
             /** Motivo */
             motivo: string;
         };
+        /** OpcionCatalogoOut */
+        OpcionCatalogoOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+        };
         /**
          * OpcionesContratoOut
          * @description Todo lo que la consola necesita para armar el formulario sin reglas propias (D-10).
@@ -5583,6 +5713,116 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VehiculoCambiosIn
+         * @description Edición parcial: solo cambia lo enviado. `conductores` reemplaza la lista completa; `activo = false`
+         *     desactiva (no se borra ni se quitan los conductores).
+         */
+        VehiculoCambiosIn: {
+            /** Placa */
+            placa?: string | null;
+            /** Tipo */
+            tipo?: string | null;
+            /** Capacidad */
+            capacidad?: number | null;
+            /** Propietario Tipo */
+            propietario_tipo?: ("LUCG" | "REPARTIDOR" | "PROVEEDOR") | null;
+            /** Propietario Repartidor Id */
+            propietario_repartidor_id?: string | null;
+            /** Propietario Nombre */
+            propietario_nombre?: string | null;
+            /** Categoria Licencia Requerida */
+            categoria_licencia_requerida?: string | null;
+            /** Soat Vence */
+            soat_vence?: string | null;
+            /** Rtm Vence */
+            rtm_vence?: string | null;
+            /** Activo */
+            activo?: boolean | null;
+            /** Conductores */
+            conductores?: components["schemas"]["ConductorIn"][] | null;
+        };
+        /**
+         * VehiculoIn
+         * @description Alta de un vehículo (D-14). Con propietario REPARTIDOR, el repartidor queda también autorizado.
+         */
+        VehiculoIn: {
+            /** Placa */
+            placa: string;
+            /** Tipo */
+            tipo: string;
+            /** Capacidad */
+            capacidad: number;
+            /**
+             * Propietario Tipo
+             * @default LUCG
+             * @enum {string}
+             */
+            propietario_tipo: "LUCG" | "REPARTIDOR" | "PROVEEDOR";
+            /** Propietario Repartidor Id */
+            propietario_repartidor_id?: string | null;
+            /** Propietario Nombre */
+            propietario_nombre?: string | null;
+            /** Categoria Licencia Requerida */
+            categoria_licencia_requerida: string;
+            /** Soat Vence */
+            soat_vence?: string | null;
+            /** Rtm Vence */
+            rtm_vence?: string | null;
+            /**
+             * Activo
+             * @default true
+             */
+            activo: boolean;
+            /** Conductores */
+            conductores?: components["schemas"]["ConductorIn"][];
+        };
+        /**
+         * VehiculoOut
+         * @description Vehículo con el estado de SOAT y RTM calculado con hoy de Bogotá y `documentos_aviso_dias` (D-15).
+         */
+        VehiculoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Placa */
+            placa: string;
+            /** Tipo */
+            tipo: string;
+            /** Capacidad */
+            capacidad: number;
+            /**
+             * Propietario Tipo
+             * @enum {string}
+             */
+            propietario_tipo: "LUCG" | "REPARTIDOR" | "PROVEEDOR";
+            /** Propietario Repartidor Id */
+            propietario_repartidor_id: string | null;
+            /** Propietario Nombre */
+            propietario_nombre: string | null;
+            /** Categoria Licencia Requerida */
+            categoria_licencia_requerida: string;
+            /** Soat Vence */
+            soat_vence: string | null;
+            /**
+             * Soat Estado
+             * @enum {string}
+             */
+            soat_estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
+            /** Rtm Vence */
+            rtm_vence: string | null;
+            /**
+             * Rtm Estado
+             * @enum {string}
+             */
+            rtm_estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
+            /** Activo */
+            activo: boolean;
+            /** Conductores */
+            conductores: components["schemas"]["ConductorOut"][];
         };
         /**
          * VencimientoOut
@@ -9379,6 +9619,212 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UrlPdfConteoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_listar: {
+        parameters: {
+            query?: {
+                estado?: ("activo" | "inactivo") | null;
+                documentos?: "por_vencer" | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiculoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_crear: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehiculoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiculoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_catalogos: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogosVehiculoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_relacion_xlsx: {
+        parameters: {
+            query?: {
+                estado?: ("activo" | "inactivo") | null;
+                documentos?: "por_vencer" | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_detalle: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                vehiculo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiculoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_editar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                vehiculo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehiculoCambiosIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiculoOut"];
                 };
             };
             /** @description Validation Error */
