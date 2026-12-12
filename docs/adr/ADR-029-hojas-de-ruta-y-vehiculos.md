@@ -69,6 +69,12 @@ inventario); ADR-004 no cambia
      rechaza (Pitfall 5: la fila H5 llevaría el bulto al viaje troncal).
    - **Nunca `custodia_id` en la transferencia** (Pitfall 6): la derivación lo leería como el nuevo custodio. Con
      `custodia_id` → `HOJA_INVALIDA`.
+   - *Nota 2026-12-12 (revisión de 3.1, WR-05):* la regla «hoja de hoy (Bogotá) no CERRADA» de §7 la aplica también
+     el servicio, no solo la pantalla del repartidor: CUSTODIA_REPARTIDOR desde ASIGNADO exige que la hoja vigente
+     del bulto sea de hoy y no esté CERRADA, y TRANSFERENCIA desde EN_PODER_REPARTIDOR, que la hoja de quien recibe
+     sea de hoy. Hoja de otro día → `HOJA_INVALIDA`; CERRADA → `HOJA_CERRADA`. No se recibe en la hoja de otro día:
+     un bulto asignado a la hoja de mañana se recibe mañana, y uno que quedó en la de un día pasado se desasigna y
+     se reasigna.
    - Códigos estables: `HOJA_INVALIDA` 422, `HOJA_DE_OTRO_REPARTIDOR` 409, `HOJA_CERRADA` 409.
    - Orden de las comprobaciones: permiso → idempotencia → matriz → bodega → rutas → custodio. Consecuencias del orden
      (rutas antes que custodio): el superadministrador o un usuario sin ficha que intenta recibir un bulto ASIGNADO de
@@ -133,6 +139,10 @@ inventario); ADR-004 no cambia
 - **P5, municipios del repartidor:** `municipios` entra en la ficha del repartidor; con la lista vacía no hay aviso
   `ZONA_FUERA` (sin comparación).
 - **P6, fechas de hoja:** de hoy a hoy + 7 días en Bogotá, nunca pasadas; fuera de ese rango, 422 `FECHA_INVALIDA`.
+  - *Nota 2026-12-12 (revisión de 3.1, WR-04):* una hoja que quedó ABIERTA o EN_CURSO de un día ya pasado tampoco
+    admite asignaciones, movimientos hacia ella ni la salida: 422 `FECHA_INVALIDA`. El repartidor solo ve y recibe
+    la de hoy (§7), y la aptitud de la salida (§4) se evalúa en la fecha de la hoja, que así nunca es anterior al
+    día de la salida.
 - **P7, quién registra la salida:** permiso propio `hojas_ruta.salida` para superadministrador, coordinador y bodega
   (bodega despacha).
 
@@ -145,6 +155,9 @@ inventario); ADR-004 no cambia
 - **A4:** tipos de vehículo iniciales MOTO, CARRO, CAMIONETA, FURGON; se agregan por migración (catálogo).
 - **A5:** en prod no hay bultos ASIGNADO hoy; si los hubiera, quedan con hoja nula, no se ven en ninguna hoja y se
   desasignan y reasignan.
+  - *Nota 2026-12-12 (revisión de 3.1, WR-03):* desde la consola, desasignar uno de esos bultos manda el
+    DESASIGNADO sin `hoja_ruta_id` (§3), y leerlo para asignar lo da ASIGNABLE: asignarlo registra DESASIGNADO sin
+    hoja y ASIGNADO a la hoja en la misma transacción. Mover no aplica (no hay hoja de origen: `HOJA_INVALIDA`).
 - **A6:** el usuario repartidor de las pruebas E2E en dev tiene ficha con `usuario_id`; si no, la compuerta la crea.
 - **A7:** las variables de Vercel del driver y CORS ya cubren el driver en dev (lo usa el prototipo); si no, ajuste de
   infraestructura en dev antes del e2e.

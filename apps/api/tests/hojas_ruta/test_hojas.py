@@ -421,6 +421,21 @@ def test_salida_idempotente_con_la_misma_clave(sesion_lucg: Session, actores: Ac
     assert len(_auditoria(s, hoja.id, "HOJA_SALIDA")) == 1
 
 
+def test_salida_de_hoja_de_un_dia_pasado(sesion_lucg: Session, actores: ActoresRutas) -> None:
+    """WR-04 (revisión 3.1; P6 y §4 de ADR-029): una hoja de un día pasado no sale; si saliera, la aptitud se
+    evaluaría en su fecha y no en la de la salida."""
+    s, a = sesion_lucg, actores
+    ayer = crear_hoja(
+        s,
+        repartidor_id=a.repartidor_a.repartidor_id,
+        vehiculo_id=a.vehiculo_a,
+        fecha=hoy_bogota() - timedelta(days=1),
+    )
+    with pytest.raises(ErrorDominio) as info:
+        hojas.registrar_salida(s, _bodega(a), ayer, SalidaIn(), _clave())
+    _error(info, "FECHA_INVALIDA", 422)
+
+
 def test_salida_reevalua_la_aptitud(sesion_lucg: Session, actores: ActoresRutas) -> None:
     s, a = sesion_lucg, actores
     hoja = _crear(s, a, repartidor_id=a.repartidor_a.repartidor_id)

@@ -14,7 +14,9 @@
 # Al final de `verificar` compara la custodia de la cuenta de la corrida con `just custodia-dev comparar` (solo lectura)
 # y falla si hay distintos.
 #
-# Solo dev: se niega (exit 3) si algún argumento menciona prod (regla 9).
+# Solo dev: se niega (exit 3) si algún argumento menciona prod (regla 9), si el host de una URL de la web, del driver o
+# de la API no es `*-dev.lucglogistics.com` con https, o si E2E_SUPABASE_URL no es `https://<ref>.supabase.co` con el
+# ref del proyecto de dev (variable SUPABASE_PROJECT_REF del entorno dev de GitHub) (WR-06 de la revisión de 3.1).
 # Códigos: 0 ok, 1 fallo, 2 uso, 3 prod, 4 falta una entrada del llavero.
 set -euo pipefail
 
@@ -57,6 +59,31 @@ cuenta_llavero() {
   security find-generic-password -s "$1" 2>/dev/null | sed -n 's/^ *"acct"<blob>="\(.*\)"$/\1/p'
 }
 variable() { gh variable get "$1" 2>/dev/null; }
+variable_dev() { gh variable get "$1" --env dev 2>/dev/null; }
+
+# Host de una URL https (sin esquema, ruta, usuario ni puerto), en minúsculas; vacío si no es https.
+host_https() {
+  local resto
+  case "$1" in https://*) ;; *) return 0 ;; esac
+  resto="${1#https://}"
+  resto="${resto%%[/?#]*}"
+  resto="${resto##*@}"
+  printf '%s' "${resto%%:*}" | tr '[:upper:]' '[:lower:]'
+}
+
+# exit 3 si una URL no es de dev: se mira el host completo, no un «-dev.» en cualquier parte (ruta, consulta).
+solo_dev() {
+  local u host ref
+  for u in "$BASE_URL_WEB" "$BASE_URL_DRIVER" "$BASE_URL_API"; do
+    host="$(host_https "$u")"
+    [[ "$host" =~ ^[a-z0-9-]+-dev\.lucglogistics\.com$ ]] ||
+      { echo "compuerta-3-1: una URL de la web, del driver o de la API no es de dev" >&2; exit 3; }
+  done
+  ref="$(variable_dev SUPABASE_PROJECT_REF | tr '[:upper:]' '[:lower:]')"
+  [[ "$ref" =~ ^[a-z0-9]+$ ]] || { echo "compuerta-3-1: falta SUPABASE_PROJECT_REF del entorno dev" >&2; exit 1; }
+  [ "$(host_https "$E2E_SUPABASE_URL")" = "${ref}.supabase.co" ] ||
+    { echo "compuerta-3-1: E2E_SUPABASE_URL no es el proyecto de Supabase de dev" >&2; exit 3; }
+}
 
 # Usuario y clave de una entrada del llavero en dos variables; sin la entrada, exit 4 con su nombre.
 desde_llavero() {
@@ -87,10 +114,7 @@ entorno() {
   for v in BASE_URL_WEB BASE_URL_DRIVER BASE_URL_API E2E_SUPABASE_URL E2E_SUPABASE_PUBLISHABLE_KEY E2E_USER_ADMIN E2E_PASS_ADMIN; do
     [ -n "${!v}" ] || { echo "compuerta-3-1: falta ${v}" >&2; exit 1; }
   done
-  case "$BASE_URL_WEB $BASE_URL_DRIVER $BASE_URL_API" in
-    *-dev.*\ *-dev.*\ *-dev.*) ;;
-    *) echo "compuerta-3-1: las URL no son de dev" >&2; exit 1 ;;
-  esac
+  solo_dev
   export SIMULACRO_SALIDA BASE_URL_WEB BASE_URL_DRIVER BASE_URL_API E2E_SUPABASE_URL E2E_SUPABASE_PUBLISHABLE_KEY \
     E2E_USER_ADMIN E2E_PASS_ADMIN VERCEL_BYPASS_WEB VERCEL_BYPASS_DRIVER \
     SIMULACRO_USER_A SIMULACRO_PASS_A SIMULACRO_USER_B SIMULACRO_PASS_B

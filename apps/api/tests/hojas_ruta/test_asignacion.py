@@ -27,6 +27,7 @@ from app.modules.etiquetas.codigo import codigo_etiqueta
 from app.modules.hojas_ruta.asignacion import asignar, desasignar, leer_para_asignar, mover
 from app.modules.hojas_ruta.comun import NAMESPACE_RUTAS, hoja_sin_candado
 from app.modules.hojas_ruta.esquemas import AsignacionIn, DesasignacionIn, MovimientoIn
+from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.envios.conftest import (
     UBICACION,
     Actores,
@@ -514,6 +515,44 @@ def test_avisos_otros_bultos_en_la_hoja_de_otro_repartidor(
     assert r.en_esta_hoja == "1 de 2" and r.movible is False
 
 
+def test_avisos_entregados_no_ocupan_la_hoja_ni_dan_otra_hoja(
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    """WR-02 (revisión 3.1): un bulto entregado conserva su hoja (ADR-029 §2) pero ya no ocupa el vehículo ni
+    está pendiente: no cuenta en la ocupación ni en «N de M» del envío y no da OTRA_HOJA. Uno REPROGRAMADO
+    sigue con el repartidor (custodia REPARTIDOR) y sí cuenta."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion, n=2)
+    _en_poder(s, operacion, actores, e, hoja_a)
+    _contexto_coordinador(s)
+    for tipo in (T.RUTA_INICIADA, T.INTENTO_EXITOSO):
+        registrar_evento(s, de_usuario(operacion, tipo, envio_id=e.envio_id, bulto_id=e.bultos[0]))
+    assert _bulto(s, e.bultos[0]) == ("ENTREGADO", hoja_a)
+
+    otro = _disponible(s, cuenta_directo, operacion)
+    r = leer_para_asignar(s, coordinador, hoja_a, codigo=otro.codigos[0])
+    assert r.resultado == "ASIGNABLE" and r.ocupacion == "1 de 30"
+    hermano = leer_para_asignar(s, coordinador, hoja_b, codigo=e.codigos[1])
+    assert "OTRA_HOJA" not in hermano.avisos and hermano.otra_hoja is None
+    assert hermano.en_esta_hoja == "1 de 2" and hermano.ocupacion == "1 de 30"
+    datos = AsignacionIn(bulto_id=otro.bultos[0], hora_dispositivo=AHORA)
+    a = asignar(s, coordinador, hoja_a, datos, _clave())
+    assert a.en_esta_hoja == 1
+
+    _contexto_coordinador(s)
+    reprogramado = _disponible(s, cuenta_directo, operacion, n=2)
+    _reprogramado(s, operacion, actores, reprogramado, hoja_a)
+    r = leer_para_asignar(s, coordinador, hoja_b, codigo=reprogramado.codigos[1])
+    assert "OTRA_HOJA" in r.avisos
+    assert leer_para_asignar(s, coordinador, hoja_a, codigo=reprogramado.codigos[1]).ocupacion == "3 de 30"
+
+
 def test_avisos_varios_a_la_vez_no_bloquean(
     sesion_lucg: Session, operacion: Actores, cuenta_directo: uuid.UUID, coordinador: Principal
 ) -> None:
@@ -614,6 +653,18 @@ def _en_poder(
     registrar_evento(s, ev)
 
 
+def _reprogramado(
+    s: Session, operacion: Actores, actores: ActoresRutas, e: EnvioBultos, hoja_id: uuid.UUID
+) -> None:
+    """El bulto 0 recibido en la hoja por el repartidor A, en ruta, con un intento fallido y REPROGRAMADO: la
+    hoja vigente se conserva (ADR-029 §2) y REPROGRAMADO admite un nuevo ASIGNADO."""
+    _en_poder(s, operacion, actores, e, hoja_id)
+    _contexto_coordinador(s)
+    for tipo in (T.RUTA_INICIADA, T.INTENTO_FALLIDO, T.REPROGRAMADO):
+        registrar_evento(s, de_usuario(operacion, tipo, envio_id=e.envio_id, bulto_id=e.bultos[0]))
+    assert _bulto(s, e.bultos[0]) == ("REPROGRAMADO", hoja_id)
+
+
 # --- asignar (D-09, Pitfall 8) ---------------------------------------------------------------------------
 
 
@@ -665,6 +716,35 @@ def test_asignar_con_hoja_cerrada_409(
     assert _eventos_de(s, e.bultos[0]) == []
 
 
+def test_asignar_y_mover_a_hoja_de_un_dia_pasado_422(
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """WR-04 (revisión 3.1; P6 de ADR-029): la hoja de ayer no admite bultos (el repartidor solo ve la de
+    hoy); FECHA_INVALIDA y ningún evento."""
+    s = sesion_lucg
+    ayer = crear_hoja(
+        s,
+        repartidor_id=actores.repartidor_b.repartidor_id,
+        vehiculo_id=actores.vehiculo_b,
+        fecha=hoy_bogota() - timedelta(days=1),
+    )
+    e = _disponible(s, cuenta_directo, operacion, n=2)
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(s, coordinador, ayer, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
+    assert _codigo_error(exc) == ("FECHA_INVALIDA", 422)
+    assert _eventos_de(s, e.bultos[0]) == []
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[1], hoja_a)
+    with pytest.raises(ErrorDominio) as exc:
+        mover(s, coordinador, ayer, _mover(e.bultos[1]), _clave())
+    assert _codigo_error(exc) == ("FECHA_INVALIDA", 422)
+    assert _bulto(s, e.bultos[1]) == ("ASIGNADO", hoja_a)
+
+
 def test_asignar_ya_en_esta_hoja_con_otra_clave_sin_evento(
     sesion_lucg: Session,
     operacion: Actores,
@@ -680,6 +760,29 @@ def test_asignar_ya_en_esta_hoja_con_otra_clave_sin_evento(
     assert primero.resultado == "ASIGNADO"
     assert otra.resultado == "EN_ESTA_HOJA" and otra.evento_id is None and otra.estado_bulto is E.ASIGNADO
     assert len(_eventos_de(s, e.bultos[0])) == 1
+
+
+def test_asignar_reprogramado_en_la_misma_hoja_registra_asignado(
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """WR-01 (revisión 3.1): un REPROGRAMADO conserva la hoja, pero «ya está en esta hoja» solo vale para un
+    bulto ASIGNADO o con el repartidor; la lectura lo da ASIGNABLE y asignarlo registra ASIGNADO."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _reprogramado(s, operacion, actores, e, hoja_a)
+    lectura = leer_para_asignar(s, coordinador, hoja_a, codigo=e.codigos[0])
+    assert lectura.resultado == "ASIGNABLE" and lectura.estado_bulto is E.REPROGRAMADO
+    r = asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
+    assert r.resultado == "ASIGNADO" and r.evento_id is not None and r.estado_bulto is E.ASIGNADO
+    assert [ev["tipo"] for ev in _eventos_de(s, e.bultos[0])] == ["ASIGNADO", "ASIGNADO"]
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_a)
+    _contexto_coordinador(s)
+    comparar_con_derivacion(s, e.envio_id)
 
 
 def test_asignar_en_otra_hoja_409_ya_asignado(
@@ -979,25 +1082,67 @@ def test_mover_bulto_no_asignado_409(
     assert _codigo_error(exc) == ("TRANSICION_INVALIDA", 409)
 
 
-def test_mover_y_asignar_un_asignado_sin_hoja_vigente(
+def test_mover_un_asignado_sin_hoja_vigente_422(
     sesion_lucg: Session,
     operacion: Actores,
     cuenta_directo: uuid.UUID,
     coordinador: Principal,
     hoja_a: uuid.UUID,
 ) -> None:
-    """Un ASIGNADO alcanzado por CORRECCION no tiene hoja (ADR-029 §2): no se mueve (HOJA_INVALIDA) ni se
-    asigna (YA_ASIGNADO sin hoja, no movible); se desasigna sin hoja por el servicio."""
+    """Un ASIGNADO alcanzado por CORRECCION no tiene hoja (ADR-029 §2): no hay hoja de origen de la que
+    moverlo (HOJA_INVALIDA); se asigna o se desasigna (WR-03)."""
     s = sesion_lucg
     e = _disponible(s, cuenta_directo, operacion)
     _corregir(s, operacion, e.envio_id, E.ASIGNADO)
     with pytest.raises(ErrorDominio) as exc:
         mover(s, coordinador, hoja_a, _mover(e.bultos[0]), _clave())
     assert _codigo_error(exc) == ("HOJA_INVALIDA", 422)
-    with pytest.raises(ErrorDominio) as exc:
-        asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
-    assert _codigo_error(exc) == ("YA_ASIGNADO", 409)
-    assert exc.value.extra == {"hoja_ruta_id": None, "movible": False}
+
+
+def test_asignar_un_asignado_sin_hoja_vigente_lo_libera_y_lo_asigna(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """WR-03 (revisión 3.1; ADR-029 §3 y A5): un ASIGNADO sin hoja no está en ninguna hoja; la lectura lo da
+    ASIGNABLE y asignarlo registra DESASIGNADO sin hoja y ASIGNADO a esta, en el mismo savepoint."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _corregir(s, operacion, e.envio_id, E.ASIGNADO)
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", None)
+    lectura = leer_para_asignar(s, coordinador, hoja_a, codigo=e.codigos[0])
+    assert lectura.resultado == "ASIGNABLE" and lectura.estado_bulto is E.ASIGNADO
+    clave = _clave()
+    r = asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), clave)
+    assert r.resultado == "ASIGNADO" and r.evento_id is not None
+    desasignado, asignado = _eventos_de(s, e.bultos[0])
+    assert desasignado["tipo"] == "DESASIGNADO" and desasignado["payload"] == {}
+    assert desasignado["id"] == uuid.uuid5(NAMESPACE_RUTAS, f"asignaciones:{clave}:{e.bultos[0]}:desasignado")
+    assert asignado["id"] == r.evento_id and asignado["payload"] == _payload_asignado(s, hoja_a)
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_a)
+    _contexto_coordinador(s)
+    comparar_con_derivacion(s, e.envio_id)
+
+
+def test_desasignar_un_asignado_sin_hoja_vigente(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """WR-03 (revisión 3.1; ADR-029 §3): el ASIGNADO sin hoja se libera con DESASIGNADO sin `hoja_ruta_id`."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _corregir(s, operacion, e.envio_id, E.ASIGNADO)
+    datos = DesasignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA)
+    r = desasignar(s, coordinador, hoja_a, datos, _clave())
+    assert r.estado_bulto is E.DISPONIBLE_ASIGNACION
+    (ev,) = _eventos_de(s, e.bultos[0])
+    assert ev["tipo"] == "DESASIGNADO" and ev["payload"] == {}
+    assert _bulto(s, e.bultos[0]) == ("DISPONIBLE_ASIGNACION", None)
 
 
 # --- permisos y HTTP (D-08, T-3.1-41)--------------------------------------------------------------------

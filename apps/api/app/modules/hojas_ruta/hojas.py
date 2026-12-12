@@ -336,6 +336,8 @@ def _salida(s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: SalidaIn) -
     h: Hoja = hoja_para_actualizar(s, hoja_id)
     if h.estado != _ABIERTA:
         raise SalidaYaRegistrada()
+    if h.fecha < hoy_bogota():  # una hoja de un día pasado no sale (WR-04; P6 y §4 de ADR-029)
+        raise FechaInvalida()
     conteos = s.execute(_CONTEOS, {"h": hoja_id, "asignado": _ASIGNADO, "en_poder": _EN_PODER}).one()
     if conteos.en_poder == 0:
         raise SalidaSinBultos()

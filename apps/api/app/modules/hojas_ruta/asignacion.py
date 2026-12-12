@@ -42,13 +42,14 @@ from app.modules.envios.servicio import registrar_evento
 from app.modules.envios.vencimientos import es_vencido, vence_hoy
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.hojas_ruta.comun import (
+    ACTIVOS_EN_HOJA,
     ADMITE_ASIGNAR,
     NAMESPACE_RUTAS,
     Hoja,
     hoja_compartida,
     hoja_sin_candado,
 )
-from app.modules.hojas_ruta.errores import YaAsignado
+from app.modules.hojas_ruta.errores import FechaInvalida, YaAsignado
 from app.modules.hojas_ruta.esquemas import (
     AsignacionIn,
     AsignacionOut,
@@ -60,6 +61,7 @@ from app.modules.hojas_ruta.esquemas import (
     MovimientoOut,
     OtraHojaOut,
 )
+from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.recepcion.lecturas import bodega_principal
 
 _ASIGNADO = EstadoOperativo.ASIGNADO.value
@@ -70,14 +72,18 @@ _CERRADA = "CERRADA"
 # relación (IMILE) la posición es el orden por (codigo, id) dentro del envío; `de_captura`, como en
 # bodega/clasificacion.py. El motivo del retenido es el del último BLOQUEADO del bulto (bodega/retenidos.py).
 # `otra` es la hoja de otro bulto del envío con otro repartidor (OTRA_HOJA); `vigente`, la hoja del bulto.
+# Ocupación, «N de M» y OTRA_HOJA (y `_EN_HOJA`) cuentan solo los bultos de la hoja por recibir (ASIGNADO)
+# o con el repartidor (custodia REPARTIDOR). Los entregados, devueltos a bodega o faltantes conservan la
+# hoja (ADR-029 §2) pero ya no ocupan el vehículo ni están pendientes (WR-02 de la revisión de 3.1).
 _DETALLE = text(
     "select e.municipio_codigo, m.nombre as municipio, c.nombre as cuenta, e.zona_id, e.fecha_limite,"
     " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
     " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
     "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
-    " (select count(*) from app.bultos x where x.envio_id = b.envio_id and x.hoja_ruta_id = :h)"
-    "   as del_envio_en_hoja,"
-    " (select count(*) from app.bultos x where x.hoja_ruta_id = :h) as en_hoja,"
+    " (select count(*) from app.bultos x where x.envio_id = b.envio_id and x.hoja_ruta_id = :h"
+    "   and (x.estado = 'ASIGNADO' or x.custodia_tipo = 'REPARTIDOR')) as del_envio_en_hoja,"
+    " (select count(*) from app.bultos x where x.hoja_ruta_id = :h"
+    "   and (x.estado = 'ASIGNADO' or x.custodia_tipo = 'REPARTIDOR')) as en_hoja,"
     " (select ev.payload->>'motivo' from app.eventos ev where ev.envio_id = b.envio_id"
     "   and ev.tipo = 'BLOQUEADO' and (ev.bulto_id = b.id or ev.bulto_id is null)"
     "   order by ev.hora_servidor desc, ev.id desc limit 1) as motivo_retenido,"
@@ -98,6 +104,7 @@ _DETALLE = text(
     "    join app.hojas_ruta oh on oh.id = x.hoja_ruta_id"
     "    join app.repartidores orp on orp.id = oh.repartidor_id"
     "    where x.envio_id = b.envio_id and x.id <> b.id and oh.repartidor_id <> r.id"
+    "    and (x.estado = 'ASIGNADO' or x.custodia_tipo = 'REPARTIDOR')"
     "    order by oh.fecha desc, oh.numero desc limit 1"
     " ) otra on true"
     " where b.id = :b and r.id = :r"
@@ -188,14 +195,16 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
     }
     del_envio, en_hoja = int(d["del_envio_en_hoja"]), int(d["en_hoja"])
 
-    if d["vigente_id"] == hoja.id:
+    if d["vigente_id"] == hoja.id and b.estado in ACTIVOS_EN_HOJA:
         return LecturaAsignacionOut(
             resultado="EN_ESTA_HOJA",
             en_esta_hoja=f"{del_envio} de {b.total_bultos}",
             ocupacion=f"{en_hoja} de {hoja.capacidad}",
             **comun,
         )
-    if b.estado in ADMITE_ASIGNAR:
+    # Un ASIGNADO sin hoja vigente (CORRECCION o sembrado sin payload) no está en ninguna hoja: se asigna
+    # liberándolo antes sin hoja (WR-03; ADR-029 §3 y A5).
+    if b.estado in ADMITE_ASIGNAR or (b.estado == _ASIGNADO and d["vigente_id"] is None):
         return LecturaAsignacionOut(
             resultado="ASIGNABLE",
             avisos=_avisos(d, hoja, ahora),
@@ -217,7 +226,10 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
 
 _ENVIO_DEL_BULTO = text("select envio_id from app.bultos where id = :b")
 _BULTO = text("select envio_id, estado::text as estado, hoja_ruta_id from app.bultos where id = :b")
-_EN_HOJA = text("select count(*) from app.bultos where hoja_ruta_id = :h")
+_EN_HOJA = text(
+    "select count(*) from app.bultos where hoja_ruta_id = :h"
+    " and (estado = 'ASIGNADO' or custodia_tipo = 'REPARTIDOR')"
+)
 
 
 @dataclass(frozen=True)
@@ -241,6 +253,17 @@ def _bulto_bloqueado(s: Session, bulto_id: uuid.UUID) -> _Bulto:
         raise BultoNoEncontrado()
     bloquear_envio(s, uuid.UUID(str(envio)))
     return _leer_bulto(s, bulto_id)
+
+
+def _hoja_que_admite_bultos(s: Session, hoja_id: uuid.UUID) -> Hoja:
+    """La hoja con candado compartido, si admite bultos: no CERRADA (HOJA_CERRADA) y de hoy o de un día por
+    venir en Bogotá (FECHA_INVALIDA): el repartidor solo ve y recibe la de hoy (WR-04; P6 de ADR-029)."""
+    h = hoja_compartida(s, hoja_id)
+    if h.estado == _CERRADA:
+        raise HojaCerrada()
+    if h.fecha < hoy_bogota():
+        raise FechaInvalida()
+    return h
 
 
 def _en_hoja(s: Session, hoja_id: uuid.UUID) -> int:
@@ -330,14 +353,27 @@ def asignar(
 def _asignar(
     s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: AsignacionIn, clave: str
 ) -> AsignacionOut:
-    h = hoja_compartida(s, hoja_id)
-    if h.estado == _CERRADA:
-        raise HojaCerrada()
+    h = _hoja_que_admite_bultos(s, hoja_id)
     b = _bulto_bloqueado(s, datos.bulto_id)
     evento_id: uuid.UUID | None = None
-    if b.hoja_ruta_id != h.id:  # ya en esta hoja (otra consola o otra clave): nada que registrar
-        if b.estado == _ASIGNADO:  # otra consola lo asignó a otra hoja entre la lectura y aquí
-            raise YaAsignado(b.hoja_ruta_id, movible=b.hoja_ruta_id is not None)
+    # Ya en esta hoja (otra consola u otra clave): nada que registrar. Solo si sigue en su trabajo; un
+    # REPROGRAMADO conserva la hoja y se vuelve a asignar con evento (WR-01).
+    if b.hoja_ruta_id != h.id or b.estado not in ACTIVOS_EN_HOJA:
+        if b.estado == _ASIGNADO and b.hoja_ruta_id is not None:
+            raise YaAsignado(b.hoja_ruta_id, movible=True)  # otra consola lo asignó a otra hoja
+        if b.estado == _ASIGNADO:
+            # Sin hoja vigente (CORRECCION o sembrado sin payload): se libera sin hoja y se asigna, en el
+            # mismo savepoint de `idempotente` (WR-03; ADR-029 §3 y A5).
+            _evento(
+                s,
+                id_=uuid.uuid5(NAMESPACE_RUTAS, f"asignaciones:{clave}:{datos.bulto_id}:desasignado"),
+                tipo=TipoEvento.DESASIGNADO,
+                actor=actor,
+                envio_id=b.envio_id,
+                bulto_id=datos.bulto_id,
+                payload={},
+                hora_dispositivo=datos.hora_dispositivo,
+            )
         evento_id = _evento(
             s,
             id_=uuid.uuid5(NAMESPACE_RUTAS, f"asignaciones:{clave}:{datos.bulto_id}"),
@@ -383,6 +419,8 @@ def _desasignar(
 ) -> DesasignacionOut:
     hoja_compartida(s, hoja_id)
     b = _bulto_bloqueado(s, datos.bulto_id)
+    # Sin hoja vigente (ASIGNADO por CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`
+    # (ADR-029 §3, WR-03); con otra hoja, el servicio responde HOJA_INVALIDA.
     evento_id = _evento(
         s,
         id_=uuid.uuid5(NAMESPACE_RUTAS, f"desasignaciones:{clave}:{datos.bulto_id}"),
@@ -390,7 +428,7 @@ def _desasignar(
         actor=actor,
         envio_id=b.envio_id,
         bulto_id=datos.bulto_id,
-        payload={"hoja_ruta_id": str(hoja_id)},
+        payload={} if b.hoja_ruta_id is None else {"hoja_ruta_id": str(hoja_id)},
         hora_dispositivo=datos.hora_dispositivo,
     )
     return DesasignacionOut(
@@ -423,7 +461,7 @@ def mover(
 def _mover(
     s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: MovimientoIn, clave: str
 ) -> MovimientoOut:
-    h = hoja_compartida(s, hoja_id)
+    h = _hoja_que_admite_bultos(s, hoja_id)
     b = _bulto_bloqueado(s, datos.bulto_id)
     if b.hoja_ruta_id == h.id:
         raise HojaInvalida("El bulto ya está en esta hoja de ruta")

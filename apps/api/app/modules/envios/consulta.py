@@ -64,7 +64,16 @@ _DETALLE = text(
 # Vista para usuarios de cuenta (aliados, clientes): sin identificadores internos de LUCG (quién operó,
 # con qué dispositivo, en qué ubicación, qué repartidor custodia) ni lo que agrega el servidor al payload.
 _EVENTO_INTERNO = ("actor_id", "ubicacion_id", "dispositivo_id")
-_PAYLOAD_INTERNO = (*CLAVES_METADATOS, "custodia_id")
+# ADR-029 §1 y §3: los eventos de ruta llevan ids de la operación de LUCG (hoja, vehículo, ficha y usuario del
+# repartidor); son solo internos, como la hoja del bulto (CR-01 de la revisión de 3.1).
+_PAYLOAD_INTERNO = (
+    *CLAVES_METADATOS,
+    "custodia_id",
+    "hoja_ruta_id",
+    "vehiculo_id",
+    "repartidor_id",
+    "entrega_repartidor_id",
+)
 
 
 def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:

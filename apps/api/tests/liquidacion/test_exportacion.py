@@ -90,6 +90,15 @@ def test_formula_sale_como_texto() -> None:
     assert filas[1][2] == "'=SUM(A1)" and filas[1][6] == "'+57"
 
 
+def test_formula_tras_tab_o_retorno_sale_como_texto() -> None:
+    """IN-02 (revisión 3.1): OWASP también cuenta TAB y CR al inicio como prefijos de fórmula."""
+    datos = exportable_csv([_fila(repartidor="\t=SUM(A1)", municipio="\r+57")])
+    filas = list(csv.reader(io.StringIO(datos.decode("utf-8-sig"), newline="")))
+    assert filas[1][2] == "'\t=SUM(A1)" and filas[1][6] == "'\r+57"
+    hoja = load_workbook(io.BytesIO(_xlsx([_fila(repartidor="\t=SUM(A1)")])))["liquidacion"]
+    assert hoja["C2"].data_type == "s"
+
+
 def test_documento_vacio_no_bloquea() -> None:
     f = _fila(tipo_documento=None, numero_documento=None)
     hoja = load_workbook(io.BytesIO(_xlsx([f])))["liquidacion"]

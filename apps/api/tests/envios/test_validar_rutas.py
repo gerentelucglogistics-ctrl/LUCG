@@ -392,6 +392,45 @@ def test_recibe_un_asignado_sin_hoja_vigente(sesion_lucg: Session, actores: Acto
     assert _codigo(err) == ("HOJA_INVALIDA", 422)
 
 
+def _hoja_en_otro_dia(s: Session, usuario: uuid.UUID, dias: int) -> HojaPrueba:
+    """Hoja ABIERTA del repartidor (por su usuario) `dias` días antes o después de hoy en Bogotá."""
+    ficha = _ficha(s, usuario)
+    hoja = crear_hoja(
+        s,
+        repartidor_id=ficha,
+        vehiculo_id=vehiculo_apto(s, conductores=[ficha]),
+        fecha=hoy_bogota() + timedelta(days=dias),
+    )
+    return HojaPrueba(*s.execute(_HOJA, {"h": hoja}).one())
+
+
+@pytest.mark.parametrize("dias", [-1, 1])
+def test_recibe_en_una_hoja_que_no_es_de_hoy(sesion_lucg: Session, actores: Actores, dias: int) -> None:
+    """WR-05 (revisión 3.1; ADR-029 §3 y §7): la recepción es en la hoja de hoy (Bogotá) también por la ruta
+    genérica de eventos, no solo por la pantalla del repartidor."""
+    s = sesion_lucg
+    a = actores["repartidor"]
+    envio, _ = _disponible(s, actores)
+    hoja = _hoja_en_otro_dia(s, a, dias)
+    _asignar(s, actores, envio, hoja)
+    ev = _evento(T.CUSTODIA_REPARTIDOR, a, envio, payload_rutas(T.CUSTODIA_REPARTIDOR, hoja))
+    err = _rechaza(s, envio, ev, HojaInvalida)
+    assert _codigo(err) == ("HOJA_INVALIDA", 422)
+
+
+def test_recibe_en_una_hoja_cerrada(sesion_lucg: Session, actores: Actores) -> None:
+    """WR-05 (revisión 3.1; ADR-029 §3): una hoja CERRADA (la escribe 3.4) no admite recepciones."""
+    s = sesion_lucg
+    a = actores["repartidor"]
+    envio, _ = _disponible(s, actores)
+    hoja = _hoja_del_usuario(s, a, "EN_CURSO")
+    _asignar(s, actores, envio, hoja)
+    s.execute(text("update app.hojas_ruta set estado = 'CERRADA' where id = :h"), {"h": hoja.id})
+    ev = _evento(T.CUSTODIA_REPARTIDOR, a, envio, payload_rutas(T.CUSTODIA_REPARTIDOR, hoja))
+    err = _rechaza(s, envio, ev, HojaCerrada)
+    assert _codigo(err) == ("HOJA_CERRADA", 409)
+
+
 def _pendiente_recogida(s: Session, actores: Actores) -> uuid.UUID:
     guia = f"GUIA{uuid.uuid4().hex[:10].upper()}"
     r = registrar_evento(
@@ -465,6 +504,19 @@ def test_transferencia_a_hoja_cerrada(sesion_lucg: Session, actores: Actores) ->
     hoja_b = _hoja_del_usuario(s, b, "CERRADA")
     err = _rechaza(s, envio, _transferencia(b, envio, hoja_b, a), HojaCerrada)
     assert _codigo(err) == ("HOJA_CERRADA", 409)
+
+
+@pytest.mark.parametrize("dias", [-1, 1])
+def test_transferencia_a_una_hoja_que_no_es_de_hoy(sesion_lucg: Session, actores: Actores, dias: int) -> None:
+    """WR-05 (revisión 3.1; ADR-029 §7): quien recibe lo hace en su hoja de hoy (Bogotá), también por la ruta
+    genérica de eventos."""
+    s = sesion_lucg
+    a = actores["repartidor"]
+    envio, _ = _en_poder_de(s, actores, a)
+    b = crear_actor(s, "repartidor")
+    hoja_b = _hoja_en_otro_dia(s, b, dias)
+    err = _rechaza(s, envio, _transferencia(b, envio, hoja_b, a), HojaInvalida)
+    assert _codigo(err) == ("HOJA_INVALIDA", 422)
 
 
 @pytest.mark.parametrize(
