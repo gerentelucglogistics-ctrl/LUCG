@@ -661,14 +661,40 @@ Plans:
 ### Phase 3.1: Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
 
 **Hito**: H3 Rutas y app del repartidor
-**Goal**: Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
+**Goal**: Coordinador y bodega arman la hoja de ruta de cada repartidor por fecha con un vehículo legalmente apto (SOAT, RTM, licencia y categoría), asignan por escaneo con avisos que no bloquean, y el repartidor confirma en su teléfono, con red, la recepción bulto por bulto y recibe transferencias de otro repartidor; el historial conserva hoja y vehículo; sin estados ni tipos de evento nuevos (ADR-029)
 **Depends on**: Phase 2.5
-**Requirements**: TBD (hito H3: R34, R40–R45)
+**Requirements**: R34 (todo salvo el regreso del vehículo, que cierra 3.4), R40
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 3.1. Compuerta del hito H3: ruta completa sin señal sincronizada sin pérdidas en Android e iPhone.
+  1. Hay un catálogo de vehículos (placa única, tipo, capacidad, propietario, SOAT, RTM, conductores autorizados y vehículo por defecto) y se descarga la relación de vehículos en XLSX (R34, D-14, D-18).
+  2. Una hoja por repartidor y fecha; la API rechaza crearla o sacarla con un vehículo con SOAT o RTM vencido o sin fecha, conductor no autorizado o licencia ausente, vencida o de categoría insuficiente, con el motivo legal (D-05, D-15, D-16).
+  3. Coordinador y bodega asignan escaneando cada bulto; zona fuera, sin zona, vencido, vence hoy, capacidad y otra hoja son avisos que no bloquean; mover y desasignar dejan eventos; no existe asignación por lista ni rechazo (D-04, D-07..D-13).
+  4. El repartidor ingresa al driver, ve «Mi hoja de hoy», confirma la recepción bulto por bulto y recibe transferencias de otro repartidor, todo con red e idempotente (D-01..D-03, regla 4).
+  5. La hoja vigente se deriva en la proyección y la re-derivación coincide (comparar con 0 distintos en dev); la salida queda registrada con responsable y el vehículo viaja en los eventos (regla 3, D-06, D-17).
+  6. Compuerta 3.1 en dev de punta a punta con dos repartidores (scripts/compuerta-3-1.sh).
 
-**Plans**: TBD
+**Plans**: 19 plans en 13 olas
+
+Plans:
+- [ ] 03.1-01-PLAN.md — (ola 1) ADR-029, notas de dominio y permisos de rutas
+- [ ] 03.1-02-PLAN.md — (ola 1) driver: apagar() de la cámara, useEscaner, sesión del repartidor y NetworkOnly de mi hoja
+- [ ] 03.1-03-PLAN.md — (ola 2) migración 0021: catálogos, vehículos, conductores, hojas, bultos.hoja_ruta_id [BLOCKING schema local]
+- [ ] 03.1-04-PLAN.md — (ola 3) envios: hoja vigente en derivación, proyección, comparar y detalle del envío
+- [ ] 03.1-05-PLAN.md — (ola 3) aptitud pura, categoría de licencia y municipios, fábricas de rutas
+- [ ] 03.1-06-PLAN.md — (ola 4) payloads con hoja en exhaustivas y _validar_rutas en el servicio de eventos
+- [ ] 03.1-07-PLAN.md — (ola 4) módulo vehiculos: catálogo, conductores y relación XLSX
+- [ ] 03.1-08-PLAN.md — (ola 5) módulo hojas_ruta: crear, cambiar vehículo, salida, listar y detalle
+- [ ] 03.1-09-PLAN.md — (ola 6) asignación por escaneo: lectura con avisos, asignar, desasignar, mover, concurrencia
+- [ ] 03.1-10-PLAN.md — (ola 6) API del repartidor: mi hoja, recepción y transferencia
+- [ ] 03.1-11-PLAN.md — (ola 7) superficie de permisos, cliente generado y hooks de la consola
+- [ ] 03.1-12-PLAN.md — (ola 8) consola: vehículos, ficha del repartidor y hoja vigente en el envío
+- [ ] 03.1-13-PLAN.md — (ola 8) consola: hojas de ruta y diálogos
+- [ ] 03.1-14-PLAN.md — (ola 8) driver: «Mi hoja», recepción, transferencia y router único
+- [ ] 03.1-15-PLAN.md — (ola 9) consola: detalle de la hoja con asignación por escaneo y sección Rutas del menú
+- [ ] 03.1-16-PLAN.md — (ola 10) e2e local de consola y driver, segundo repartidor de e2e
+- [ ] 03.1-17-PLAN.md — (ola 11) herramienta de la compuerta 3.1 y runbook de la primera hoja real
+- [ ] 03.1-18-PLAN.md — (ola 12) suite desde cero, ciclo 1 con la 0021 en dev [BLOCKING schema dev] y compuerta
+- [ ] 03.1-19-PLAN.md — (ola 13) trazabilidad, requisitos, ejecutor a sonnet, ciclo 2 y promoción a prod
 
 ### Phase 3.2: PWA base
 
