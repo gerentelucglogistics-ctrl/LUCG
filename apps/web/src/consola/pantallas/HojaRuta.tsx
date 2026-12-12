@@ -474,6 +474,17 @@ function BultosHoja({ hoja, puedeDesasignar }: { hoja: Hoja; puedeDesasignar: bo
   const [hecho, setHecho] = useState<string | null>(null);
   const [pendientes, setPendientes] = useState<Record<string, Pendiente>>({});
 
+  // La clave es de una asignación concreta: si el bulto sale de la hoja (la desasignación pasó aunque se perdiera la
+  // respuesta), se olvida; una desasignación posterior tras reasignarlo es otra intención y lleva otra clave (regla 4).
+  useEffect(() => {
+    const vivos = new Set(hoja.asignados.map((b) => b.bulto_id));
+    setPendientes((t) =>
+      Object.keys(t).every((id) => vivos.has(id))
+        ? t
+        : Object.fromEntries(Object.entries(t).filter(([id]) => vivos.has(id))),
+    );
+  }, [hoja.asignados]);
+
   function pedirConfirmacion(bulto: BultoHoja) {
     const p = pendientes[bulto.bulto_id] ?? { bulto, clave: crypto.randomUUID(), hora: new Date().toISOString() };
     setPendientes((t) => ({ ...t, [bulto.bulto_id]: p }));

@@ -372,6 +372,34 @@ describe("HojaRuta", () => {
     expect(await screen.findByText(/LUCG-b1-1 desasignado/)).toBeInTheDocument();
   });
 
+  it("una desasignación nueva tras reasignar el bulto lleva otra clave aunque la anterior perdiera su respuesta (WR-01)", async () => {
+    responder();
+    let ficha = hoja();
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === "/api/v1/hojas-ruta/{hoja_id}" ? ok(ficha) : base(ruta, ...resto),
+    );
+    postear({
+      [DESASIGNAR]: [new Error("red"), {}],
+      [LEER]: [leida("ASIGNABLE", { bulto_id: "b1" })],
+      [ASIGNAR]: [{ ...ASIGNADO, bulto_id: "b1" }],
+    });
+    abrir();
+    await userEvent.click((await screen.findAllByRole("button", { name: /Desasignar/ }))[0]!);
+    // La API sí desasignó, pero la respuesta se perdió: el refresco ya no trae el bulto.
+    ficha = hoja({ asignados: [] });
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desasignar" }));
+    expect(await screen.findByText("Aún no hay bultos asignados")).toBeInTheDocument();
+    // Se vuelve a asignar por escaneo y se desasigna de nuevo.
+    ficha = hoja();
+    await userEvent.type(screen.getByLabelText("Código del bulto o guía"), "LUCG-b1-1{Enter}");
+    await userEvent.click((await screen.findAllByRole("button", { name: /Desasignar/ }))[0]!);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desasignar" }));
+    await waitFor(() => expect(llamadas(DESASIGNAR)).toHaveLength(2));
+    const [antes, despues] = llamadas(DESASIGNAR).map((c) => c.params.header["Idempotency-Key"]);
+    expect(despues).not.toBe(antes);
+  });
+
   it("traduce TRANSICION_INVALIDA al desasignar", async () => {
     responder();
     postear({ [DESASIGNAR]: [problema(409, "TRANSICION_INVALIDA")] });
