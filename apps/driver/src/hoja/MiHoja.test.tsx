@@ -2,16 +2,21 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reintentarConsulta } from "./consultas";
 import { MiHoja } from "./MiHoja";
 
 const simulado = vi.hoisted(() => ({
   GET: vi.fn(),
   POST: vi.fn(),
+  signOut: vi.fn(),
   alLeer: null as null | ((r: { texto: string; ms: number }) => void),
   activo: false,
 }));
 
-vi.mock("../lib", () => ({ api: { GET: simulado.GET, POST: simulado.POST } }));
+vi.mock("../lib", () => ({
+  api: { GET: simulado.GET, POST: simulado.POST },
+  supabase: { auth: { signOut: simulado.signOut } },
+}));
 
 // La cámara real no existe en jsdom: se captura el callback para simular una lectura.
 vi.mock("../camara/useEscaner", () => ({
@@ -56,8 +61,7 @@ function enRed(valor: boolean) {
   });
 }
 
-function montar() {
-  const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function montar(cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={cliente}>
       <MiHoja />
@@ -85,6 +89,7 @@ beforeEach(() => {
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => `00000000-0000-4000-8000-00000000000${++n}` as `${string}-${string}-${string}-${string}-${string}`);
   Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
   simulado.GET.mockResolvedValue(respuesta(HOJA));
+  simulado.signOut.mockResolvedValue({ error: null });
   simulado.alLeer = null;
   simulado.activo = false;
 });
@@ -309,6 +314,29 @@ describe("Mi hoja", () => {
     );
     expect(screen.getByText("Ya lo tienes")).toBeInTheDocument();
     expect(screen.queryByText("Recibido: LUCG-0009 · bulto 1 de 1")).not.toBeInTheDocument();
+  });
+
+  it("«Salir» cierra la sesión en el teléfono y borra los datos cargados (WR-08)", async () => {
+    const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    montar(cliente);
+    await screen.findByText("Recibidos 1 de 3");
+    const salir = screen.getByRole("button", { name: "Salir" });
+    expect(salir.className).toMatch(/h-tactil-pwa|min-h-tactil-pwa/);
+    await userEvent.setup().click(salir);
+    expect(simulado.signOut).toHaveBeenCalledWith({ scope: "local" });
+    await vi.waitFor(() => expect(cliente.getQueryCache().getAll()).toHaveLength(0));
+  });
+
+  it("un 403 dice que el usuario no tiene acceso, ofrece «Salir» y no reintenta (WR-08)", async () => {
+    simulado.GET.mockResolvedValue({ error: { detail: "Sin permiso" }, response: new Response(null, { status: 403 }) });
+    // Con la política de reintentos de la app (main.tsx): el 4xx se muestra sin esperar reintentos.
+    montar(new QueryClient({ defaultOptions: { queries: { retry: reintentarConsulta } } }));
+    expect(
+      await screen.findByText("Tu usuario no tiene acceso a la app de reparto. Pregunta al coordinador o entra con otro usuario."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Revisa la señal/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Salir" }).length).toBeGreaterThan(0);
+    expect(simulado.GET).toHaveBeenCalledTimes(1);
   });
 
   it("no muestra palabras fuera del glosario del repartidor", async () => {

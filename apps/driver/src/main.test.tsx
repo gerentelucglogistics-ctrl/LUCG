@@ -3,7 +3,8 @@ import { render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useRoutes, type RouteObject } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { crearRutas } from "./main";
+import { reintentarConsulta } from "./hoja/consultas";
+import { crearClienteConsultas, crearRutas } from "./main";
 
 const simulado = vi.hoisted(() => ({ getSession: vi.fn(), GET: vi.fn() }));
 
@@ -83,6 +84,10 @@ describe("enrutador del driver", () => {
     render(<RouterProvider router={router} />);
     expect(await screen.findByText("Algo falló en la app. Toca «Volver a cargar».")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Volver a cargar" })).toBeInTheDocument();
+  });
+
+  it("el cliente de consultas no reintenta los 4xx (WR-08)", () => {
+    expect(crearClienteConsultas().getDefaultOptions().queries?.retry).toBe(reintentarConsulta);
   });
 
   it("/diagnostico sigue disponible", () => {

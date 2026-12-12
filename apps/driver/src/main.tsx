@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Aviso, Boton } from "@lucg/ui";
 import { createBrowserRouter, Navigate, RouterProvider, useRouteError, type RouteObject } from "react-router-dom";
+import { reintentarConsulta } from "./hoja/consultas";
 import { MiHoja } from "./hoja/MiHoja";
 import { Guardia } from "./sesion/Guardia";
 import { Ingreso } from "./sesion/Ingreso";
@@ -97,7 +98,12 @@ export function crearRutas(Prototipo: React.ComponentType | null): RouteObject[]
 // D-04 de 0.3: el prototipo existe solo en dev (lista permitida, nunca "distinto de prod"). Vite resuelve la bandera en
 // el build, así que en prod la rama muere y React.lazy no deja ningún fragmento del prototipo en el paquete.
 const PROTOTIPOS = import.meta.env.DEV || import.meta.env.VITE_APP_ENV === "dev";
-const consultas = new QueryClient();
+/** Cliente de consultas de la app: un 4xx no se reintenta (no mejora y demoraría el aviso varios segundos). */
+export function crearClienteConsultas(): QueryClient {
+  return new QueryClient({ defaultOptions: { queries: { retry: reintentarConsulta } } });
+}
+
+const consultas = crearClienteConsultas();
 const router = createBrowserRouter(crearRutas(PROTOTIPOS ? React.lazy(() => import("./prototipo/Rutas")) : null));
 
 function Raiz() {

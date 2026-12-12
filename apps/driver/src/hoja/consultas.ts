@@ -37,6 +37,16 @@ function datos<T>(r: Respuesta<T>): T {
 const CLAVE_HOJA = ["mi-hoja"] as const;
 const cabecera = (clave: string) => ({ "Idempotency-Key": clave });
 
+/** Un 4xx (sin acceso, sin permiso) no mejora reintentando: se muestra de una vez; la red y los 5xx sí se reintentan. */
+export function reintentarConsulta(intentos: number, e: unknown): boolean {
+  return !(e instanceof FalloApi && e.estado < 500) && intentos < 3;
+}
+
+/** 401/403: el usuario no tiene acceso a la app de reparto; no es un problema de señal. */
+export function esSinAcceso(e: unknown): boolean {
+  return e instanceof FalloApi && (e.estado === 401 || e.estado === 403);
+}
+
 export function useMiHoja() {
   return useQuery({
     queryKey: CLAVE_HOJA,

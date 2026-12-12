@@ -2,11 +2,13 @@
 // API decide si el bulto queda recibido, si ya lo tiene, si es de otro repartidor o si no está en su hoja (regla 5).
 // Sin botón para no llevar un bulto (D-04): lo que no se escanea queda en «Por recibir». 3.2 extiende esta pantalla.
 import { Aviso, AvisoSinConexion, Boton, Campo, Esqueleto, Tarjeta, VisorEscaneo, cn } from "@lucg/ui";
-import { Camera, CircleAlert, CircleCheck, Info, Keyboard, TriangleAlert } from "lucide-react";
+import { Camera, CircleAlert, CircleCheck, Info, Keyboard, LogOut, TriangleAlert } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useEnLinea } from "../cola/contadores";
 import { useEscaner } from "../camara/useEscaner";
-import { useMiHoja, useRecibir, useTransferir, type BultoHoja, type ConClave } from "./consultas";
+import { supabase } from "../lib";
+import { esSinAcceso, useMiHoja, useRecibir, useTransferir, type BultoHoja, type ConClave } from "./consultas";
 import { TEXTOS, textoFallo, textoLoTiene, textoRecibido, textoRecibidos, textoResultado, type TipoResultado } from "./textos";
 
 /** Lo leído con su clave y hora, fijadas al leer: el reintento de la misma lectura las reusa (regla 4). */
@@ -81,6 +83,7 @@ function ListaBultos({ titulo, bultos }: { titulo: string; bultos: BultoHoja[] }
 
 export function MiHoja() {
   const enLinea = useEnLinea();
+  const cliente = useQueryClient();
   const consulta = useMiHoja();
   const recibir = useRecibir();
   const transferir = useTransferir();
@@ -175,6 +178,22 @@ export function MiHoja() {
     setCodigo("");
   }
 
+  /**
+   * Cierra la sesión en este teléfono (un teléfono compartido pasa a otro repartidor). `scope: "local"` la borra aunque
+   * no haya señal; la guardia lleva al ingreso al enterarse del cierre.
+   */
+  async function salir() {
+    await supabase.auth.signOut({ scope: "local" });
+    cliente.clear();
+  }
+
+  const botonSalir = (
+    <Boton variante="fantasma" tamano="pwa" onClick={() => void salir()}>
+      <LogOut className="size-5" aria-hidden="true" />
+      {TEXTOS.salir}
+    </Boton>
+  );
+
   async function recibirTransferencia() {
     const t = tarjeta.current;
     if (!t || !enLinea) return;
@@ -203,6 +222,12 @@ export function MiHoja() {
         <Esqueleto className="h-tactil-pwa w-full" />
         <Esqueleto className="h-24 w-full" />
       </div>
+    );
+  } else if (consulta.isError && esSinAcceso(consulta.error)) {
+    contenido = (
+      <Aviso tipo="error" accion={botonSalir}>
+        {TEXTOS.sinAcceso}
+      </Aviso>
     );
   } else if (consulta.isError) {
     contenido = (
@@ -329,8 +354,11 @@ export function MiHoja() {
 
   return (
     <div className="min-h-dvh bg-white text-ink">
-      <header className={cn("box-content flex h-14 items-center border-b border-line bg-white pt-[env(safe-area-inset-top)]", LADOS)}>
+      <header
+        className={cn("box-content flex h-14 items-center justify-between border-b border-line bg-white pt-[env(safe-area-inset-top)]", LADOS)}
+      >
         <span className="font-display text-2xl font-bold text-navy-900">LUCG</span>
+        {botonSalir}
       </header>
       <main className={cn("flex flex-col gap-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]", LADOS)}>
         <div className="flex flex-col gap-1">

@@ -18,6 +18,8 @@ export const TEXTOS = {
   sinHoja: "No tienes hoja de ruta para hoy. Pregunta al coordinador.",
   sinSenal: "Necesitas señal para recibir bultos",
   falloHoja: "No pudimos cargar tu hoja. Revisa la señal y toca «Reintentar».",
+  sinAcceso: "Tu usuario no tiene acceso a la app de reparto. Pregunta al coordinador o entra con otro usuario.",
+  salir: "Salir",
   falloLectura: "No pudimos enviar la lectura. Revisa la señal y toca «Reintentar».",
   falloRecibir: "No pudimos recibir el bulto. Revisa la señal y toca «Recibir» de nuevo.",
   camaraError: "No pudimos abrir la cámara. Toca «Reintentar» o usa «Escribir código».",
