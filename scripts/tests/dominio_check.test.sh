@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regresión de scripts/tests/dominio_check.py con catálogos de migraciones posteriores a 0005 (fase 2.5, D-10).
+# Regresión de scripts/tests/dominio_check.py con catálogos de migraciones posteriores a 0005 (fases 2.5 y 3.1).
 # Cada caso corre sobre una copia temporal (DOMINIO_RAIZ) de lo que el verificador lee; el repo no se toca.
 set -euo pipefail
 RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -54,7 +54,12 @@ r="$(copia sin_doc)"
 quitar_lineas "${r}/docs/dominio/catalogos.md" "| NO_UBICADO |"
 caso "catalogos.md sin NO_UBICADO" no0 "$r" "motivos_bloqueo"
 
+# 4. catalogos.md sin FURGON pero la 0021 sí (fase 3.1): también se comparan los catálogos de la 0021.
+r="$(copia sin_furgon)"
+quitar_lineas "${r}/docs/dominio/catalogos.md" "| FURGON |"
+caso "catalogos.md sin FURGON" no0 "$r" "tipos_vehiculo"
+
 if [ "$fallos" -ne 0 ]; then
   echo "dominio_check.test: ${fallos} fallos"; exit 1
 fi
-echo "dominio_check.test: OK (3 casos)"
+echo "dominio_check.test: OK (4 casos)"

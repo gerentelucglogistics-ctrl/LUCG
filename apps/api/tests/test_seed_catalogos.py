@@ -21,6 +21,8 @@ TABLAS_CATALOGO = [
     "tipos_receptor",
     "conceptos_cargo",
     "motivos_bloqueo",
+    "tipos_vehiculo",
+    "categorias_licencia",
 ]
 
 _MIGRACIONES_0005 = sorted(
@@ -74,6 +76,8 @@ def conexion() -> Iterator[Connection]:
         ("tipos_receptor", 10),
         ("conceptos_cargo", 7),
         ("motivos_bloqueo", 6),
+        ("tipos_vehiculo", 4),
+        ("categorias_licencia", 8),
     ],
 )
 def test_conteo_catalogo(conexion: Connection, tabla: str, esperado: int) -> None:
