@@ -6,8 +6,8 @@ import { BotonImprimir } from "../lib/componentes";
 import { useCustodia, useEnvio, useResolver, useYo } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { textoEvento, textoControl } from "../lib/etiquetas";
-import { fechaHora } from "../lib/formato";
-import { SIN_CONEXION } from "../lib/textos";
+import { fechaCorta, fechaHora } from "../lib/formato";
+import { ENLACE, SIN_CONEXION } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
@@ -290,7 +290,18 @@ export function DetalleEnvio() {
             ) : (
               <ul data-testid="bultos" className="flex flex-col gap-1 text-base text-ink">
                 {e.bultos.map((b) => (
-                  <li key={b.id}>{b.codigo}</li>
+                  <li key={b.id} className="flex flex-col">
+                    <span>{b.codigo}</span>
+                    {/* La hoja vigente la da la API (R34); sin hoja no se muestra nada de rutas. */}
+                    {b.hoja_ruta ? (
+                      <Link
+                        to={`/consola/rutas/hojas/${b.hoja_ruta.id}`}
+                        className={`${ENLACE} inline-flex min-h-tactil items-center self-start text-sm`}
+                      >
+                        {`Hoja ${b.hoja_ruta.numero} · ${fechaCorta(b.hoja_ruta.fecha)} · ${b.hoja_ruta.repartidor_nombre} · ${b.hoja_ruta.vehiculo_placa}`}
+                      </Link>
+                    ) : null}
+                  </li>
                 ))}
               </ul>
             )}
