@@ -687,7 +687,7 @@ Plans:
 - [x] 03.1-08-PLAN.md — (ola 4) módulo vehiculos: catálogo, conductores y relación XLSX
 - [x] 03.1-09-PLAN.md — (ola 6) módulo hojas_ruta: crear, cambiar vehículo, salida, listar y detalle
 - [x] 03.1-10-PLAN.md — (ola 7) asignación por escaneo: lectura con avisos, asignar, desasignar, mover, concurrencia
-- [ ] 03.1-11-PLAN.md — (ola 7) API del repartidor: mi hoja, recepción y transferencia
+- [x] 03.1-11-PLAN.md — (ola 7) API del repartidor: mi hoja, recepción y transferencia
 - [ ] 03.1-12-PLAN.md — (ola 8) superficie de permisos, cliente generado y hooks de la consola
 - [ ] 03.1-13-PLAN.md — (ola 9) consola: vehículos, ficha del repartidor y hoja vigente en el envío
 - [ ] 03.1-14-PLAN.md — (ola 9) consola: hojas de ruta y diálogos
