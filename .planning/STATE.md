@@ -5,9 +5,9 @@ milestone_name: milestone
 current_phase: 03.1
 current_phase_name: hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
 current_plan: 0
-status: ready_to_discuss
-stopped_at: Phase 2.5 closed; cycle 2 (PR 85) and promotion (PR 86) done; prod run 48879720393 waits for jaras97
-last_updated: "2026-12-11T23:00:00.000Z"
+status: "Phase 02.5 closed (cycle 2 PR 85, promotion PR 86; prod waits for jaras97); next: discuss 03.1"
+stopped_at: Phase 3.1 context gathered
+last_updated: "2026-12-12T01:46:50.645Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 38
@@ -385,9 +385,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-11T23:00:00.000Z
-**Stopped at:** Phase 2.5 closed; prod run 48879720393 waits for jaras97
-**Resume File:** .planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md
+**Last session:** 2026-12-12T01:46:50.639Z
+**Stopped at:** Phase 3.1 context gathered
+**Resume File:** .planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/03.1-CONTEXT.md
 
 ## Performance Metrics
 
