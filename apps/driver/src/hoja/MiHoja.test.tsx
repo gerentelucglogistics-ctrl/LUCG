@@ -157,6 +157,15 @@ describe("Mi hoja", () => {
     expect(screen.queryByRole("button", { name: "Recibir" })).not.toBeInTheDocument();
   });
 
+  it("un resultado que esta versión no conoce muestra un texto neutro en vez de dejar la pantalla en blanco (WR-06)", async () => {
+    simulado.POST.mockResolvedValue(lectura("RESULTADO_NUEVO"));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir("X-1");
+    expect(await screen.findByText("Lectura enviada. Revisa la lista de bultos.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
+  });
+
   it("un fallo de red se reintenta con la misma clave; una lectura nueva usa otra", async () => {
     simulado.POST.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "2 de 3" }));

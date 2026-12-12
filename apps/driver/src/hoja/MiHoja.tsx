@@ -45,7 +45,7 @@ function formatoFecha(fecha: string): string {
 }
 
 function CajaResultado({ tipo, children }: { tipo: TipoResultado; children: ReactNode }) {
-  const { borde, icono, Icono } = ESTILO[tipo];
+  const { borde, icono, Icono } = ESTILO[tipo] ?? ESTILO.info;
   return (
     <div className={cn("flex items-start gap-3 rounded-control border border-l-4 border-line bg-white p-3 text-lg font-medium text-ink", borde)}>
       <Icono className={cn("mt-0.5 size-6 shrink-0", icono)} aria-hidden="true" />

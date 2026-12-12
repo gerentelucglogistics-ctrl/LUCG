@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
-import { MemoryRouter, useRoutes, type RouteObject } from "react-router-dom";
+import { createMemoryRouter, MemoryRouter, RouterProvider, useRoutes, type RouteObject } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { crearRutas } from "./main";
 
@@ -69,6 +69,20 @@ describe("enrutador del driver", () => {
     expect(await screen.findByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
     expect(await screen.findByText("No tienes hoja de ruta para hoy. Pregunta al coordinador.")).toBeInTheDocument();
     expect(simulado.GET).toHaveBeenCalledWith("/api/v1/hojas-ruta/mia");
+  });
+
+  it("un error de pantalla muestra «Volver a cargar» en vez de dejar la app en blanco (WR-06)", async () => {
+    const rutas = crearRutas(null);
+    for (const path of ["/", "/ingreso"]) expect(rutas.find((r) => r.path === path)?.errorElement).toBeTruthy();
+    function Falla(): never {
+      throw new Error("pantalla rota");
+    }
+    const errorElement = rutas.find((r) => r.path === "/")!.errorElement;
+    const router = createMemoryRouter([{ path: "/", element: <Falla />, errorElement }], { initialEntries: ["/"] });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByText("Algo falló en la app. Toca «Volver a cargar».")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver a cargar" })).toBeInTheDocument();
   });
 
   it("/diagnostico sigue disponible", () => {

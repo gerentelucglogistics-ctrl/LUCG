@@ -42,11 +42,14 @@ const POR_RESULTADO: Record<Exclude<ResultadoRepartidor, "RECIBIDO" | "TRANSFERI
   SIN_HOJA: { tipo: "error", texto: TEXTOS.sinHoja },
 };
 
+/** Resultado que esta versión de la app no conoce (una API más nueva que el paquete guardado en el teléfono). */
+const RESULTADO_DESCONOCIDO = { tipo: "info", texto: "Lectura enviada. Revisa la lista de bultos." } as const;
+
 /** Tipo y texto del resultado de una lectura. TRANSFERIBLE se muestra como tarjeta aparte, con «Recibir». */
 export function textoResultado(r: RecepcionOut): { tipo: TipoResultado; texto: string } {
   if (r.resultado === "RECIBIDO") return { tipo: "ok", texto: textoRecibido(r.guia_lucg, r.posicion) };
   if (r.resultado === "TRANSFERIBLE") return { tipo: "info", texto: textoLoTiene(r.entrega_repartidor_nombre) };
-  return POR_RESULTADO[r.resultado];
+  return POR_RESULTADO[r.resultado as keyof typeof POR_RESULTADO] ?? RESULTADO_DESCONOCIDO;
 }
 
 /** El texto de la API para un 4xx (p. ej. «Pide al coordinador que cree tu hoja de ruta de hoy») o `porDefecto`. */
