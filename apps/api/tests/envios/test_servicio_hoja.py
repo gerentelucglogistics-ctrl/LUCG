@@ -25,6 +25,7 @@ from tests.envios.conftest import (
     envio_dos_bultos,
     nuevo_evento,
     payload_bodega,
+    payload_rutas,
     zona_de_catalogo,
 )
 from tests.fabricas import crear_cuenta
@@ -58,7 +59,7 @@ def test_asignado_con_hoja_la_guarda_en_el_bulto(
 ) -> None:
     envio, bultos = _a_disponible(sesion_lucg, actores)
     _registrar(
-        sesion_lucg, actores, _T.ASIGNADO, envio, bulto_id=bultos[0], payload={"hoja_ruta_id": str(hoja.id)}
+        sesion_lucg, actores, _T.ASIGNADO, envio, bulto_id=bultos[0], payload=payload_rutas(_T.ASIGNADO, hoja)
     )
     assert _hojas(sesion_lucg, envio) == [hoja.id, None]
     comparar_con_derivacion(sesion_lucg, envio)
@@ -68,7 +69,7 @@ def test_custodia_del_repartidor_conserva_la_hoja_y_desasignado_la_limpia(
     sesion_lucg: Session, actores: Actores, hoja: HojaPrueba
 ) -> None:
     envio, bultos = _a_disponible(sesion_lucg, actores)
-    _registrar(sesion_lucg, actores, _T.ASIGNADO, envio, payload={"hoja_ruta_id": str(hoja.id)})
+    _registrar(sesion_lucg, actores, _T.ASIGNADO, envio, payload=payload_rutas(_T.ASIGNADO, hoja))
     assert _hojas(sesion_lucg, envio) == [hoja.id, hoja.id]
 
     recibe = nuevo_evento(
@@ -77,7 +78,7 @@ def test_custodia_del_repartidor_conserva_la_hoja_y_desasignado_la_limpia(
         actor_id=actores["repartidor"],
         envio_id=envio,
         bulto_id=bultos[0],
-        payload={"hoja_ruta_id": str(hoja.id)},
+        payload=payload_rutas(_T.CUSTODIA_REPARTIDOR, hoja),
     )
     registrar_evento(sesion_lucg, recibe)
     _registrar(
@@ -86,7 +87,7 @@ def test_custodia_del_repartidor_conserva_la_hoja_y_desasignado_la_limpia(
         _T.DESASIGNADO,
         envio,
         bulto_id=bultos[1],
-        payload={"hoja_ruta_id": str(hoja.id)},
+        payload=payload_rutas(_T.DESASIGNADO, hoja),
     )
     detalle = bultos_detalle(sesion_lucg, envio)
     assert [(b["estado"], b["hoja_ruta_id"]) for b in detalle] == [
@@ -123,7 +124,7 @@ def test_la_hoja_guardada_se_lee_al_bloquear(
     `_bloquear`: si no la leyera, la proyección perdería la hoja al reescribir el bulto."""
     envio, bultos = _a_disponible(sesion_lucg, actores)
     _registrar(
-        sesion_lucg, actores, _T.ASIGNADO, envio, bulto_id=bultos[0], payload={"hoja_ruta_id": str(hoja.id)}
+        sesion_lucg, actores, _T.ASIGNADO, envio, bulto_id=bultos[0], payload=payload_rutas(_T.ASIGNADO, hoja)
     )
     correccion = {"estado_destino": "EN_PODER_REPARTIDOR", "motivo": "prueba de la hoja"}
     _registrar(sesion_lucg, actores, _T.CORRECCION, envio, bulto_id=bultos[0], payload=correccion)

@@ -22,6 +22,7 @@ from tests.envios.conftest import (
     envio_dos_bultos,
     nuevo_evento,
     payload_bodega,
+    payload_rutas,
     zona_de_catalogo,
 )
 from tests.fabricas import crear_cuenta
@@ -46,15 +47,17 @@ def _envio_con_hoja(s: Session, actores: Actores, hoja: HojaPrueba, cuenta: uuid
     registrar_evento(
         s, de_usuario(actores, _T.CLASIFICADO, envio_id=envio, payload=payload_bodega(_T.CLASIFICADO, zona))
     )
-    en_hoja = {"hoja_ruta_id": str(hoja.id)}
-    registrar_evento(s, de_usuario(actores, _T.ASIGNADO, envio_id=envio, bulto_id=bultos[0], payload=en_hoja))
+    asignado = payload_rutas(_T.ASIGNADO, hoja)
+    registrar_evento(
+        s, de_usuario(actores, _T.ASIGNADO, envio_id=envio, bulto_id=bultos[0], payload=asignado)
+    )
     recibe = nuevo_evento(
         _T.CUSTODIA_REPARTIDOR,
         ActorTipo.USUARIO,
         actor_id=actores["repartidor"],
         envio_id=envio,
         bulto_id=bultos[0],
-        payload=en_hoja,
+        payload=payload_rutas(_T.CUSTODIA_REPARTIDOR, hoja),
     )
     registrar_evento(s, recibe)
     return envio

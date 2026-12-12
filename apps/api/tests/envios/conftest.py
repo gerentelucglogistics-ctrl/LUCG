@@ -9,7 +9,9 @@ permiso del tipo (D-06) y `UBICACION` la bodega del catálogo (D-11). `eventos_a
 `cuenta_todo` y `cuenta_dos` son cuentas con las fixtures IMILE importadas una vez por módulo (seguimiento).
 `zona_activa`/`zona_de_catalogo` y `payload_bodega` dan el payload que exige el servicio a CLASIFICADO,
 BLOQUEADO y DESBLOQUEADO (ADR-028); `ZONA_PURA` es la zona fija de las pruebas sin base.
-`crear_hoja_ruta` siembra un vehículo y una hoja real para la hoja vigente del bulto (ADR-029 §2).
+`crear_hoja_ruta` siembra un vehículo y una hoja real para la hoja vigente del bulto (ADR-029 §2); `hoja_de`
+obtiene o crea la hoja de hoy de un repartidor y `payload_rutas` arma los payloads de ADR-029 §3 con ella
+(`llevar_a_ruta` y las pruebas que registran eventos de rutas los usan, Pitfall 3).
 """
 
 import uuid
@@ -34,8 +36,10 @@ from app.modules.envios.estados import (
 )
 from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.servicio import registrar_evento
+from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, importar_todas
 from tests.fabricas import BODEGA_PRINCIPAL, crear_actor, crear_cuenta_imile, sesion_en
+from tests.fabricas_rutas import crear_hoja, vehiculo_apto
 
 #: Bodega de los eventos que dejan custodia BODEGA (D-11): la principal del catálogo (0014).
 UBICACION = BODEGA_PRINCIPAL
@@ -151,28 +155,87 @@ def de_usuario(actores: Actores, tipo: TipoEvento, **kw: Any) -> EventoNuevo:
 def llevar_a_ruta(
     s: Session, actores: Actores, envio_id: uuid.UUID, bulto_id: uuid.UUID | None = None
 ) -> None:
-    """De RECIBIDO_BODEGA a EN_RUTA por la matriz (CLASIFICADO, ASIGNADO, custodia del repartidor, ruta)."""
+    """De RECIBIDO_BODEGA a EN_RUTA por la matriz (CLASIFICADO, ASIGNADO, custodia del repartidor, ruta), con
+    la hoja de hoy del repartidor de `actores` en ASIGNADO y CUSTODIA_REPARTIDOR (ADR-029 §3)."""
     zona = zona_de_catalogo(s)
-    for tipo in (TipoEvento.CLASIFICADO, TipoEvento.ASIGNADO):
-        ev = de_usuario(
-            actores, tipo, envio_id=envio_id, bulto_id=bulto_id, payload=payload_bodega(tipo, zona)
-        )
-        registrar_evento(s, ev)
     repartidor = actores["repartidor"]
+    hoja = hoja_de(s, repartidor)
+    for tipo in (TipoEvento.CLASIFICADO, TipoEvento.ASIGNADO):
+        payload = payload_bodega(tipo, zona) | payload_rutas(tipo, hoja)
+        ev = de_usuario(actores, tipo, envio_id=envio_id, bulto_id=bulto_id, payload=payload)
+        registrar_evento(s, ev)
     for tipo in (TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.RUTA_INICIADA):
-        ev = nuevo_evento(tipo, ActorTipo.USUARIO, actor_id=repartidor, envio_id=envio_id, bulto_id=bulto_id)
+        ev = nuevo_evento(
+            tipo,
+            ActorTipo.USUARIO,
+            actor_id=repartidor,
+            envio_id=envio_id,
+            bulto_id=bulto_id,
+            payload=payload_rutas(tipo, hoja),
+        )
         registrar_evento(s, ev)
 
 
 @dataclass(frozen=True)
 class HojaPrueba:
-    """Hoja de ruta sembrada para las pruebas de la hoja vigente (ADR-029 §2)."""
+    """Hoja de ruta sembrada para las pruebas de la hoja vigente (ADR-029 §2). `repartidor_ficha_id` es
+    `repartidores.id`, no el usuario de la custodia (Pitfall 12)."""
 
     id: uuid.UUID
     numero: int
     fecha: date
     repartidor_nombre: str
     vehiculo_placa: str
+    vehiculo_id: uuid.UUID
+    repartidor_ficha_id: uuid.UUID
+
+
+_HOJA_PRUEBA = text(
+    "select h.id, h.numero, h.fecha, r.nombre, v.placa, h.vehiculo_id, h.repartidor_id"
+    " from app.hojas_ruta h join app.repartidores r on r.id = h.repartidor_id"
+    " join app.vehiculos v on v.id = h.vehiculo_id where h.id = :h"
+)
+
+
+def _hoja_prueba(s: Session, hoja_id: uuid.UUID) -> HojaPrueba:
+    return HojaPrueba(*s.execute(_HOJA_PRUEBA, {"h": hoja_id}).one())
+
+
+def hoja_de(s: Session, usuario_id: uuid.UUID) -> HojaPrueba:
+    """Hoja de hoy (Bogotá) del repartidor con ese usuario: la que ya tenga su ficha o, si no, una ABIERTA
+    con un vehículo apto del que la ficha es conductor autorizado (`tests/fabricas_rutas.py`). La misma en
+    llamadas repetidas de una prueba; también con la ficha inactiva (la ficha la mira el custodio, no la
+    hoja). Escribe con el contexto interno de la sesión (RLS `interno_*` de 0021). No confirma."""
+    ficha = s.execute(
+        text("select id from app.repartidores where usuario_id = :u"), {"u": usuario_id}
+    ).scalar_one()
+    hoja = s.execute(
+        text("select id from app.hojas_ruta where repartidor_id = :r and fecha = :f"),
+        {"r": ficha, "f": hoy_bogota()},
+    ).scalar_one_or_none()
+    if hoja is None:
+        vehiculo = vehiculo_apto(s, conductores=[ficha])
+        hoja = crear_hoja(s, repartidor_id=ficha, vehiculo_id=vehiculo, creada_por=usuario_id)
+    return _hoja_prueba(s, hoja)
+
+
+def payload_rutas(tipo: TipoEvento, hoja: HojaPrueba, *, entrega: uuid.UUID | None = None) -> dict[str, Any]:
+    """Payload de ADR-029 §3 con la hoja: ASIGNADO {hoja, vehículo, ficha}, DESASIGNADO {hoja},
+    CUSTODIA_REPARTIDOR {hoja, vehículo} y TRANSFERENCIA {hoja, vehículo, entrega_repartidor_id}
+    (`entrega`, el `usuarios.id` del custodio anterior, obligatorio); `{}` para los demás tipos. Los
+    orígenes H5 (acta de recogida, troncal) van sin hoja: no lo uses ahí."""
+    en_hoja = {"hoja_ruta_id": str(hoja.id), "vehiculo_id": str(hoja.vehiculo_id)}
+    if tipo is TipoEvento.ASIGNADO:
+        return en_hoja | {"repartidor_id": str(hoja.repartidor_ficha_id)}
+    if tipo is TipoEvento.DESASIGNADO:
+        return {"hoja_ruta_id": str(hoja.id)}
+    if tipo is TipoEvento.CUSTODIA_REPARTIDOR:
+        return en_hoja
+    if tipo is TipoEvento.TRANSFERENCIA:
+        if entrega is None:
+            raise ValueError("la TRANSFERENCIA con hoja exige el custodio anterior (entrega)")
+        return en_hoja | {"entrega_repartidor_id": str(entrega)}
+    return {}
 
 
 def crear_hoja_ruta(s: Session, usuario_repartidor: uuid.UUID, fecha: date | None = None) -> HojaPrueba:
@@ -182,9 +245,9 @@ def crear_hoja_ruta(s: Session, usuario_repartidor: uuid.UUID, fecha: date | Non
     `bultos.hoja_ruta_id`; la validación de los payloads de ruta llega en el plan 07.
     """
     placa = f"ZZZ{uuid.uuid4().hex[:6].upper()}"
-    repartidor, nombre = s.execute(
-        text("select id, nombre from app.repartidores where usuario_id = :u"), {"u": usuario_repartidor}
-    ).one()
+    repartidor = s.execute(
+        text("select id from app.repartidores where usuario_id = :u"), {"u": usuario_repartidor}
+    ).scalar_one()
     vehiculo = s.execute(
         text(
             "insert into app.vehiculos (placa, tipo, capacidad, propietario_tipo,"
@@ -193,15 +256,15 @@ def crear_hoja_ruta(s: Session, usuario_repartidor: uuid.UUID, fecha: date | Non
         ),
         {"pl": placa, "u": usuario_repartidor},
     ).scalar_one()
-    fila = s.execute(
+    hoja = s.execute(
         text(
             "insert into app.hojas_ruta (repartidor_id, fecha, vehiculo_id, creada_por)"
             " values (:r, coalesce(cast(:f as date), (now() at time zone 'America/Bogota')::date), :v, :u)"
-            " returning id, numero, fecha"
+            " returning id"
         ),
         {"r": repartidor, "f": fecha, "v": vehiculo, "u": usuario_repartidor},
-    ).one()
-    return HojaPrueba(fila.id, fila.numero, fila.fecha, nombre, placa)
+    ).scalar_one()
+    return _hoja_prueba(s, hoja)
 
 
 def envio_imile_legado(s: Session, cuenta_id: uuid.UUID, codigos: list[str]) -> uuid.UUID:

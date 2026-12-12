@@ -29,7 +29,7 @@ from app.modules.inventario.esquemas import AbrirConteoIn
 from app.modules.inventario.lecturas import leer_en_conteo
 from app.modules.inventario.reporte import bultos_movidos, calcular_reporte
 from app.modules.recepcion.contenido import huella
-from tests.envios.conftest import UBICACION, Actores, de_usuario, payload_bodega
+from tests.envios.conftest import UBICACION, Actores, de_usuario, hoja_de, payload_bodega, payload_rutas
 from tests.fabricas import CONTEXTO_COORDINADOR
 from tests.fabricas_bodega import (
     EnvioBultos,
@@ -74,9 +74,14 @@ def _grupos(c: ContenidoConteo) -> dict[uuid.UUID, str]:
 
 def _evento(s: Session, actores: Actores, tipo: TipoEvento, e: EnvioBultos, **kw: Any) -> None:
     """Evento del actor real con el permiso del tipo; el contexto vuelve al interno sin usuario (abrir y leer
-    lo dejan con el usuario de bodega)."""
+    lo dejan con el usuario de bodega). Sin payload: el de bodega y, en los eventos de rutas, la hoja de hoy
+    del repartidor de `actores` (ADR-029 §3)."""
     s.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
-    payload = kw.pop("payload", payload_bodega(tipo, zona_de_municipio(s)))
+    if "payload" in kw:
+        payload = kw.pop("payload")
+    else:
+        hoja = hoja_de(s, actores["repartidor"])
+        payload = payload_bodega(tipo, zona_de_municipio(s)) | payload_rutas(tipo, hoja)
     registrar_evento(s, de_usuario(actores, tipo, envio_id=e.envio_id, payload=payload, **kw))
 
 
