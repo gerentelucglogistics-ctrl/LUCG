@@ -673,28 +673,29 @@ Plans:
   5. La hoja vigente se deriva en la proyección y la re-derivación coincide (comparar con 0 distintos en dev); la salida queda registrada con responsable y el vehículo viaja en los eventos (regla 3, D-06, D-17).
   6. Compuerta 3.1 en dev de punta a punta con dos repartidores (scripts/compuerta-3-1.sh).
 
-**Plans**: 19 plans en 13 olas
+**Plans**: 20 plans en 14 olas
 
 Plans:
-- [ ] 03.1-01-PLAN.md — (ola 1) ADR-029, notas de dominio y permisos de rutas
+- [ ] 03.1-01-PLAN.md — (ola 1) ADR-029 (reglas de rutas por origen), notas de dominio y permisos de rutas
 - [ ] 03.1-02-PLAN.md — (ola 1) driver: apagar() de la cámara, useEscaner, sesión del repartidor y NetworkOnly de mi hoja
 - [ ] 03.1-03-PLAN.md — (ola 2) migración 0021: catálogos, vehículos, conductores, hojas, bultos.hoja_ruta_id [BLOCKING schema local]
 - [ ] 03.1-04-PLAN.md — (ola 3) envios: hoja vigente en derivación, proyección, comparar y detalle del envío
 - [ ] 03.1-05-PLAN.md — (ola 3) aptitud pura, categoría de licencia y municipios, fábricas de rutas
-- [ ] 03.1-06-PLAN.md — (ola 4) payloads con hoja en exhaustivas y _validar_rutas en el servicio de eventos
-- [ ] 03.1-07-PLAN.md — (ola 4) módulo vehiculos: catálogo, conductores y relación XLSX
-- [ ] 03.1-08-PLAN.md — (ola 5) módulo hojas_ruta: crear, cambiar vehículo, salida, listar y detalle
-- [ ] 03.1-09-PLAN.md — (ola 6) asignación por escaneo: lectura con avisos, asignar, desasignar, mover, concurrencia
-- [ ] 03.1-10-PLAN.md — (ola 6) API del repartidor: mi hoja, recepción y transferencia
-- [ ] 03.1-11-PLAN.md — (ola 7) superficie de permisos, cliente generado y hooks de la consola
-- [ ] 03.1-12-PLAN.md — (ola 8) consola: vehículos, ficha del repartidor y hoja vigente en el envío
-- [ ] 03.1-13-PLAN.md — (ola 8) consola: hojas de ruta y diálogos
-- [ ] 03.1-14-PLAN.md — (ola 8) driver: «Mi hoja», recepción, transferencia y router único
-- [ ] 03.1-15-PLAN.md — (ola 9) consola: detalle de la hoja con asignación por escaneo y sección Rutas del menú
-- [ ] 03.1-16-PLAN.md — (ola 10) e2e local de consola y driver, segundo repartidor de e2e
-- [ ] 03.1-17-PLAN.md — (ola 11) herramienta de la compuerta 3.1 y runbook de la primera hoja real
-- [ ] 03.1-18-PLAN.md — (ola 12) suite desde cero, ciclo 1 con la 0021 en dev [BLOCKING schema dev] y compuerta
-- [ ] 03.1-19-PLAN.md — (ola 13) trazabilidad, requisitos, ejecutor a sonnet, ciclo 2 y promoción a prod
+- [ ] 03.1-06-PLAN.md — (ola 4) payloads con hoja por origen en exhaustivas, cli_custodia sembrar y ayudas de pruebas
+- [ ] 03.1-07-PLAN.md — (ola 5) _validar_rutas por origen en el servicio de eventos y lista cerrada de expectativas
+- [ ] 03.1-08-PLAN.md — (ola 4) módulo vehiculos: catálogo, conductores y relación XLSX
+- [ ] 03.1-09-PLAN.md — (ola 6) módulo hojas_ruta: crear, cambiar vehículo, salida, listar y detalle
+- [ ] 03.1-10-PLAN.md — (ola 7) asignación por escaneo: lectura con avisos, asignar, desasignar, mover, concurrencia
+- [ ] 03.1-11-PLAN.md — (ola 7) API del repartidor: mi hoja, recepción y transferencia
+- [ ] 03.1-12-PLAN.md — (ola 8) superficie de permisos, cliente generado y hooks de la consola
+- [ ] 03.1-13-PLAN.md — (ola 9) consola: vehículos, ficha del repartidor y hoja vigente en el envío
+- [ ] 03.1-14-PLAN.md — (ola 9) consola: hojas de ruta y diálogos
+- [ ] 03.1-15-PLAN.md — (ola 9) driver: «Mi hoja», recepción, transferencia y router único
+- [ ] 03.1-16-PLAN.md — (ola 10) consola: detalle de la hoja con asignación por escaneo y sección Rutas del menú
+- [ ] 03.1-17-PLAN.md — (ola 11) e2e local de consola y driver, segundo repartidor de e2e sembrado en CI
+- [ ] 03.1-18-PLAN.md — (ola 12) herramienta de la compuerta 3.1, repartidores del simulacro y runbook de la primera hoja real
+- [ ] 03.1-19-PLAN.md — (ola 13) suite desde cero, ciclo 1 con la 0021 en dev [BLOCKING schema dev] y compuerta
+- [ ] 03.1-20-PLAN.md — (ola 14) trazabilidad, requisitos, ejecutor a sonnet, ciclo 2 y promoción a prod
 
 ### Phase 3.2: PWA base
 
