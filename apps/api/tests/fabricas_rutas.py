@@ -32,6 +32,7 @@ __all__ = [
     "crear_hoja",
     "crear_repartidor_con_usuario",
     "crear_vehiculo",
+    "placa_libre",
     "placa_sintetica",
     "vehiculo_apto",
     "vehiculo_rtm_sin_fecha",
@@ -80,6 +81,21 @@ def placa_sintetica() -> str:
     """Placa de prueba con formato AAA000: `Z`, dos letras y tres dígitos al azar."""
     letras = "".join(_AL_AZAR.choices(string.ascii_uppercase, k=2))
     return f"Z{letras}{_AL_AZAR.randrange(1000):03d}"
+
+
+_PLACA_USADA = text("select exists (select 1 from app.vehiculos where placa = :p)")
+
+
+def placa_libre(con: Session) -> str:
+    """`placa_sintetica` que no esté ya en `app.vehiculos`. Las pruebas que confirman (exhaustivas de base,
+    `cli_custodia`, concurrencia) dejan vehículos `Z…` en la base local; con miles de vehículos por corrida,
+    una placa al azar repetida rompía de vez en cuando cualquier prueba con `vehiculos_placa` (la intermitente
+    `test_permiso_por_tipo_y_rol[DESASIGNADO-administrador]` del plan 09)."""
+    for _ in range(50):
+        placa = placa_sintetica()
+        if not con.execute(_PLACA_USADA, {"p": placa}).scalar_one():
+            return placa
+    raise RuntimeError("no se encontró una placa sintética libre")
 
 
 def crear_repartidor_con_usuario(
@@ -145,7 +161,7 @@ def crear_vehiculo(
             " values (:p, :t, :c, 'LUCG', :cat, :s, :r, :a) returning id"
         ),
         {
-            "p": placa or placa_sintetica(),
+            "p": placa or placa_libre(con),
             "t": tipo,
             "c": capacidad,
             "cat": categoria,

@@ -4,8 +4,8 @@ Molde de `tests/envios/test_concurrencia.py`: estas pruebas hacen COMMIT, porque
 compiten por el mismo candado. Los eventos son inmutables y lo sembrado queda en la base local (se limpia con
 `supabase db reset`); para no chocar con otras pruebas, cada ejecución crea su cuenta, su envío y sus
 repartidores, y las fichas de los repartidores quedan **inactivas** (las pruebas de liquidación cuentan los
-repartidores activos; la ficha inactiva no impide asignar a su hoja). Las placas sembradas empiezan por `Y` y
-las de `placa_sintetica`, por `Z`: nunca chocan.
+repartidores activos; la ficha inactiva no impide asignar a su hoja). Las placas las elige `placa_libre`,
+que salta las ya confirmadas.
 
 Orden de candados hoja (share) → envío (update): la segunda asignación espera el `FOR UPDATE` del envío
 (`lock_timeout` la convierte en error observable); tras el commit de la primera, re-lee el bulto y responde
@@ -13,8 +13,6 @@ YA_ASIGNADO. Nunca quedan dos ASIGNADO seguidos del mismo bulto.
 """
 
 import os
-import random
-import string
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -37,7 +35,6 @@ from tests.recepcion.conftest import crear_cuenta_relacion
 
 ESPERA = "300ms"
 AHORA = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
-_AL_AZAR = random.Random()  # noqa: S311 (datos de prueba, no criptografía)
 
 
 @pytest.fixture(scope="module")
@@ -63,15 +60,10 @@ def _actores(s: Session) -> Actores:
     return actores | {"repartidor": crear_actor(s, "repartidor", ficha_activa=False)}
 
 
-def _placa() -> str:
-    letras = "".join(_AL_AZAR.choices(string.ascii_uppercase, k=2))
-    return f"Y{letras}{_AL_AZAR.randrange(1000):03d}"
-
-
 def _hoja(s: Session) -> uuid.UUID:
     """Hoja de hoy de un repartidor nuevo con ficha inactiva (ver el docstring del módulo)."""
     r = crear_repartidor_con_usuario(s)
-    vehiculo = vehiculo_apto(s, placa=_placa(), por_defecto=r.repartidor_id)
+    vehiculo = vehiculo_apto(s, por_defecto=r.repartidor_id)
     hoja = crear_hoja(s, repartidor_id=r.repartidor_id, vehiculo_id=vehiculo)
     s.execute(text("update app.repartidores set activo = false where id = :r"), {"r": r.repartidor_id})
     return hoja
