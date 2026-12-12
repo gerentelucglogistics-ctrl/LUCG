@@ -19,7 +19,7 @@ from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
 from app.modules.bodega.comun import origenes
-from app.modules.envios.estados import TipoEvento
+from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.hojas_ruta.errores import HojaNoEncontrada
 from app.modules.liquidacion.repartidores import aviso_dias
 from app.modules.vehiculos.aptitud import Aptitud, VehiculoDocs, aptitud, licencia_de
@@ -30,6 +30,13 @@ from app.modules.vehiculos.errores import VehiculoNoEncontrado
 NAMESPACE_RUTAS = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/rutas")
 #: Estados desde los que un usuario puede asignar un bulto (DISPONIBLE_ASIGNACION y REPROGRAMADO).
 ADMITE_ASIGNAR: frozenset[str] = origenes(TipoEvento.ASIGNADO)
+#: Estados en los que un bulto con hoja vigente sigue en el trabajo de esa hoja: por recibir (ASIGNADO) o con
+#: el repartidor (EN_PODER_REPARTIDOR, EN_RUTA). La hoja vigente se conserva también en REPROGRAMADO, en los
+#: terminales y en DEVUELTO_BODEGA (ADR-029 §2, para que 3.3 y 3.4 cuenten por hoja): esos no están «ya en
+#: esta hoja» ni ocupan el vehículo (WR-01, WR-02 de la revisión de 3.1).
+ACTIVOS_EN_HOJA: frozenset[str] = frozenset(
+    e.value for e in (EstadoOperativo.ASIGNADO, EstadoOperativo.EN_PODER_REPARTIDOR, EstadoOperativo.EN_RUTA)
+)
 #: Una hoja se crea para hoy o hasta hoy + 7 días en Bogotá (P6 de ADR-029).
 MAX_DIAS_ADELANTE = 7
 

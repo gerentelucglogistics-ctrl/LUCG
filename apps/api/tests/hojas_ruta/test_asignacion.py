@@ -614,6 +614,18 @@ def _en_poder(
     registrar_evento(s, ev)
 
 
+def _reprogramado(
+    s: Session, operacion: Actores, actores: ActoresRutas, e: EnvioBultos, hoja_id: uuid.UUID
+) -> None:
+    """El bulto 0 recibido en la hoja por el repartidor A, en ruta, con un intento fallido y REPROGRAMADO: la
+    hoja vigente se conserva (ADR-029 §2) y REPROGRAMADO admite un nuevo ASIGNADO."""
+    _en_poder(s, operacion, actores, e, hoja_id)
+    _contexto_coordinador(s)
+    for tipo in (T.RUTA_INICIADA, T.INTENTO_FALLIDO, T.REPROGRAMADO):
+        registrar_evento(s, de_usuario(operacion, tipo, envio_id=e.envio_id, bulto_id=e.bultos[0]))
+    assert _bulto(s, e.bultos[0]) == ("REPROGRAMADO", hoja_id)
+
+
 # --- asignar (D-09, Pitfall 8) ---------------------------------------------------------------------------
 
 
@@ -680,6 +692,29 @@ def test_asignar_ya_en_esta_hoja_con_otra_clave_sin_evento(
     assert primero.resultado == "ASIGNADO"
     assert otra.resultado == "EN_ESTA_HOJA" and otra.evento_id is None and otra.estado_bulto is E.ASIGNADO
     assert len(_eventos_de(s, e.bultos[0])) == 1
+
+
+def test_asignar_reprogramado_en_la_misma_hoja_registra_asignado(
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    cuenta_directo: uuid.UUID,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """WR-01 (revisión 3.1): un REPROGRAMADO conserva la hoja, pero «ya está en esta hoja» solo vale para un
+    bulto ASIGNADO o con el repartidor; la lectura lo da ASIGNABLE y asignarlo registra ASIGNADO."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _reprogramado(s, operacion, actores, e, hoja_a)
+    lectura = leer_para_asignar(s, coordinador, hoja_a, codigo=e.codigos[0])
+    assert lectura.resultado == "ASIGNABLE" and lectura.estado_bulto is E.REPROGRAMADO
+    r = asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
+    assert r.resultado == "ASIGNADO" and r.evento_id is not None and r.estado_bulto is E.ASIGNADO
+    assert [ev["tipo"] for ev in _eventos_de(s, e.bultos[0])] == ["ASIGNADO", "ASIGNADO"]
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_a)
+    _contexto_coordinador(s)
+    comparar_con_derivacion(s, e.envio_id)
 
 
 def test_asignar_en_otra_hoja_409_ya_asignado(

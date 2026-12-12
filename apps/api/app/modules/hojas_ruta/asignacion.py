@@ -42,6 +42,7 @@ from app.modules.envios.servicio import registrar_evento
 from app.modules.envios.vencimientos import es_vencido, vence_hoy
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.hojas_ruta.comun import (
+    ACTIVOS_EN_HOJA,
     ADMITE_ASIGNAR,
     NAMESPACE_RUTAS,
     Hoja,
@@ -188,7 +189,7 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
     }
     del_envio, en_hoja = int(d["del_envio_en_hoja"]), int(d["en_hoja"])
 
-    if d["vigente_id"] == hoja.id:
+    if d["vigente_id"] == hoja.id and b.estado in ACTIVOS_EN_HOJA:
         return LecturaAsignacionOut(
             resultado="EN_ESTA_HOJA",
             en_esta_hoja=f"{del_envio} de {b.total_bultos}",
@@ -335,7 +336,9 @@ def _asignar(
         raise HojaCerrada()
     b = _bulto_bloqueado(s, datos.bulto_id)
     evento_id: uuid.UUID | None = None
-    if b.hoja_ruta_id != h.id:  # ya en esta hoja (otra consola o otra clave): nada que registrar
+    # Ya en esta hoja (otra consola u otra clave): nada que registrar. Solo si sigue en su trabajo; un
+    # REPROGRAMADO conserva la hoja y se vuelve a asignar con evento (WR-01).
+    if b.hoja_ruta_id != h.id or b.estado not in ACTIVOS_EN_HOJA:
         if b.estado == _ASIGNADO:  # otra consola lo asignó a otra hoja entre la lectura y aquí
             raise YaAsignado(b.hoja_ruta_id, movible=b.hoja_ruta_id is not None)
         evento_id = _evento(
