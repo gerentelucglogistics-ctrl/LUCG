@@ -110,13 +110,13 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R31 | 2.3, 2.3.1 | Complete (2.3, ver .planning/phases/02.3-relaci-n-de-llegada-recepci-n-por-escaneo-acta-aceptaci-n-t-/verificacion.md: recepción por escaneo, acta con huella y aceptación tácita, compuerta H2 en dev; endurecido en 2.3.1 (ME-01, ME-03, ME-06), ver .planning/phases/02.3.1-identificaci-n-de-bultos-en-la-recepci-n-c-digos-repetidos-p/verificacion.md; preparado en 2.2) |
 | R32 | 2.5 | Complete (fase 2.5, ver verificacion.md de 2.5: .planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md; clasificación por zona con propuesta por municipio, retener y liberar con motivo y zona, conteo por escaneo congelado con huella y PDF, compuerta D-19 en dev) |
 | R33 | 5.4 (D-16 de 2.3: fuera de H2; junto al prorrateo R74 de 6.5) | Pending (viaje troncal: modalidad, quién entrega y quién paga; las filas troncales de la matriz siguen en H5) |
-| R34 | Phase 3.1 (H3) | Pending |
-| R40 | H3 (fase por definir) | Pending |
-| R41 | H3 (fase por definir) | Pending |
-| R42 | H3 (fase por definir) | Pending (preparado en 2.2: estado por bulto y ENTREGADO_PARCIAL agregado) |
-| R43 | H3 (fase por definir) | Pending |
-| R44 | H3 (fase por definir) | Pending (preparado en 2.2: FALTANTE por bulto con responsable y faltante que aparece → DEVUELTO_BODEGA) |
-| R45 | H3 (fase por definir) | Pending |
+| R34 | 3.1 y 3.4 (H3) | Pending (todo cumplido en 3.1 salvo el regreso del vehículo, que cierra 3.4; ver verificacion.md de 3.1: .planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md) |
+| R40 | 3.1 | Complete (fase 3.1, ver verificacion.md de 3.1: .planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md; hojas por repartidor y fecha con vehículo apto, asignación por escaneo con avisos que no bloquean, recepción bulto por bulto y transferencias con red en el driver, compuerta 3.1 en dev) |
+| R41 | 3.2 | Pending |
+| R42 | 3.3 | Pending (preparado en 2.2: estado por bulto y ENTREGADO_PARCIAL agregado) |
+| R43 | 3.2 y 3.5 | Pending |
+| R44 | 3.4 | Pending (preparado en 2.2: FALTANTE por bulto con responsable y faltante que aparece → DEVUELTO_BODEGA) |
+| R45 | 3.3 | Pending |
 | R50 | H4 (fase por definir) | Pending |
 | R51 | H4 (fase por definir) | Pending |
 | R52 | H4 (fase por definir) | Pending |
@@ -152,4 +152,4 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 
 ---
 *Trazabilidad agregada: 2026-11-26, al adoptar GSD.*
-*Actualizada: 2026-12-11, cierre de la fase 2.5 (plan 02.5-17: R32 Complete; R30 sigue Pending por 5.2). Antes: 2026-12-11, cierre de la fase 2.4 (plan 02.4-13: R30 sigue Pending con las partes «por archivo» (2.3) y «captura rápida y etiqueta LUCG» (2.4) cumplidas; falta API y portal en 5.2; R31 sin cambio). Antes: 2026-12-10, cierre de la fase 2.3 (plan 02.3-20: R31 Complete, endurecido en 2.3.1; R30 sigue Pending con la parte «por archivo» cumplida; R33 en 5.4). Antes: 2026-12-09, plan 02.3-03 (D-16: R33 pasa de «H2, fase por definir» a la fase 5.4, junto al prorrateo R74 de 6.5). Antes: 2026-12-09, cierre de la fase 2.2 (R12–R14 endurecidos; R31, R42 y R44 preparados; ninguno de R30–R33 se cierra). Antes: 2026-12-08, cierre de la fase 2.1 (R01–R03 Complete; R30–R32 asignados a 2.3–2.5; R33 sin fase).*
+*Actualizada: 2026-12-12, cierre de la fase 3.1 (plan 03.1-20: R40 Complete; R34 sigue Pending hasta el regreso del vehículo en 3.4; R41 → 3.2, R42 → 3.3, R43 → 3.2 y 3.5, R44 → 3.4, R45 → 3.3). Antes: 2026-12-11, cierre de la fase 2.5 (plan 02.5-17: R32 Complete; R30 sigue Pending por 5.2). Antes: 2026-12-11, cierre de la fase 2.4 (plan 02.4-13: R30 sigue Pending con las partes «por archivo» (2.3) y «captura rápida y etiqueta LUCG» (2.4) cumplidas; falta API y portal en 5.2; R31 sin cambio). Antes: 2026-12-10, cierre de la fase 2.3 (plan 02.3-20: R31 Complete, endurecido en 2.3.1; R30 sigue Pending con la parte «por archivo» cumplida; R33 en 5.4). Antes: 2026-12-09, plan 02.3-03 (D-16: R33 pasa de «H2, fase por definir» a la fase 5.4, junto al prorrateo R74 de 6.5). Antes: 2026-12-09, cierre de la fase 2.2 (R12–R14 endurecidos; R31, R42 y R44 preparados; ninguno de R30–R33 se cierra). Antes: 2026-12-08, cierre de la fase 2.1 (R01–R03 Complete; R30–R32 asignados a 2.3–2.5; R33 sin fase).*
