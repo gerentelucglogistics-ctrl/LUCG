@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 03.1
-current_phase_name: hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
+current_phase: 03.2
+current_phase_name: PWA base
 current_plan: 0
 status: ready_to_discuss
-stopped_at: Phase 2.5 closed in dev (plan 17, Task 1); cycle 2 and promotion pending
-last_updated: "2026-12-11T23:00:00.000Z"
-last_activity: 2026-12-11
+stopped_at: Phase 3.1 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
+last_updated: "2026-12-12T18:00:00.000Z"
+last_activity: 2026-12-12
 progress:
   total_phases: 38
-  completed_phases: 17
-  total_plans: 223
-  completed_plans: 223
+  completed_phases: 18
+  total_plans: 243
+  completed_plans: 243
   percent: 45
 ---
 
@@ -21,8 +21,33 @@ progress:
 
 ## Dónde vamos
 
-**Hito H3 · siguiente fase: 3.1 Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción,
-transferencias**: `/clear` y `/gsd:discuss-phase 3.1` (ejecutor de vuelta en sonnet).
+**Hito H3 · siguiente fase: 3.2 PWA base (instalación, sesión por dispositivo, descarga de ruta, cola local)**:
+`/clear` y `/gsd:discuss-phase 3.2` (ejecutor de vuelta en sonnet).
+Nota para 3.2 (de 3.1, ADR-029 §7): el driver ya tiene sesión real del repartidor, router único en `/` y «Mi hoja»
+(`apps/driver/src/hoja/MiHoja.tsx`) en línea: ver la hoja de hoy, recibir bulto por bulto (CUSTODIA_REPARTIDOR) y
+recibir transferencias (TRANSFERENCIA), con `Idempotency-Key` fija por lectura; la regla «hoja de hoy, no CERRADA» está
+en `registrar_evento` (WR-05), así que `/sync/eventos` de 3.5 la hereda. 3.2 **extiende «Mi hoja»** con descarga de la
+ruta, cola local (Dexie) y sesión por dispositivo, sin rehacerla. Cámara real en Android e iPhone aún pendiente
+(`03.1-HUMAN-UAT.md`, punto 1). R41 → 3.2; R43 → 3.2 y 3.5; R42 y R45 → 3.3; R44 y el regreso del vehículo (R34) → 3.4.
+
+Fase 3.1 (Hojas de ruta, vehículos, asignación por escaneo, recepción y transferencias) cerrada el 2026-12-12: 20/20
+planes en 14 olas (ejecutor en opus durante la fase crítica, de vuelta en sonnet); migración 0021 en dev por el ciclo 1
+(PR #88): vehículos con propietario, SOAT y RTM, conductores autorizados y por defecto; una hoja por repartidor y fecha
+(ABIERTA → EN_CURSO → CERRADA) con aptitud legal (SOAT, RTM, licencia y categoría) al crearla, cambiar el vehículo y
+dar la salida; hoja vigente del bulto en la proyección protegida; asignación por escaneo con avisos que no bloquean,
+desasignar y mover; driver en línea con recepción bulto por bulto y transferencias; relación de vehículos en XLSX; sin
+estados ni tipos de evento nuevos (ADR-029). Revisión: 31 hallazgos (2 críticos, 16 advertencias, 13 informativos);
+críticos y advertencias corregidos antes del ciclo 1. Suite local: API 5083 passed, global 99,10 %; `vehiculos` y
+`hojas_ruta` 99 %; web 591, ui 84, driver 104. Dev: e2e-dev 155 passed / 3 skipped conocidos, `custodia-dev comparar`
+1922/1922 iguales, compuerta 3.1 exit 0 (corrida `E2E-RUT-MXK8C0BF7763`), «Rutas sin hoja (legado)» = 2 bultos (A5).
+gsd-verifier `human_needed`: 6/6 criterios; zona en la tarjeta de escaneo aceptada tal cual; cámara real pendiente
+(manual, no bloquea). R40 Complete; R34 Pending hasta el regreso del vehículo (3.4). Evidencia, ciclo 2 y promoción en
+`.planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md`.
+Pasos humanos de 3.1: jaras97 aprueba prod (la 0021 la aplica deploy-prod); antes de la primera hoja real, runbook
+`docs/runbooks/primera-hoja-ruta.md` (categorías de licencia de los repartidores, municipios, vehículos con SOAT y RTM,
+y CORS del driver en prod); prueba con cámara real en Android e iPhone (`03.1-HUMAN-UAT.md`); jerarquía de licencias B/C
+con el abogado (A1, PR-13).
+
 Nota para 3.1 (de 2.5, ADR-028): se asigna desde DISPONIBLE_ASIGNACION con zona (`envios.zona_id`, protegida en la
 proyección; la cambia solo `registrar_evento`). DISPONIBLE_ASIGNACION sin zona (legado): **0 bultos y 0 envíos en dev**
 (medido en el plan 16 tras la 0020, e2e-dev y la compuerta); si en prod aparece alguno anterior a la 0020, se corrige con
@@ -42,8 +67,9 @@ corregidos antes del ciclo 1 (LO-01..04, LO-06 e IN-01..07 diferidos). Suite loc
 `envios` 99 %, `bodega` 100 %, `inventario` 99 %; web 451, ui 84, driver 64. Dev: e2e-dev 150 passed / 3 skipped
 conocidos, `custodia-dev comparar` 1889/1889 iguales, compuerta D-19 exit 0 (corrida `FG4R950`). gsd-verifier
 `human_needed`: 5/5 criterios, sin brechas; 2 puntos humanos en `02.5-HUMAN-UAT.md`. R32 Complete. Evidencia en
-`.planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md`. Ciclo 2 y promoción: plan
-17, Tarea 2 (números de PR y del run de prod en ese `verificacion.md`).
+`.planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md`. Ciclo 2 (PR #85, `a67946e`;
+e2e-dev 150 passed) y promoción (PR #86, dev → main por `promover-prod.sh`, merge `d7ead97`); el run de prod
+48879720393 espera a jaras97.
 Pasos humanos de 2.5: jaras97 aprueba prod (la 0020 la aplica deploy-prod); compuerta real del hito H2: primera
 recepción real con diferencias en prod seguida de clasificar, retener/liberar y un conteo (runbook
 `docs/runbooks/primera-recepcion.md` §10, sin bloquear la fase, D-19); lectura con lector HID y cámara reales en
@@ -182,6 +208,15 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   `LEER_CODIGO_BULTO` (HI-01) y «Desbloquear» del envío omite los NO_UBICADO (ME-01); **por confirmar por el
   desarrollador**.
 
+- Fase 3.1: ADR-029: vehículos, conductores y hojas sin `cuenta_id` (internos, excepción acotada a la regla 1); hoja
+  vigente del bulto (`bultos.hoja_ruta_id`) derivada y protegida en la proyección; payloads de ruta (hoja, vehículo,
+  repartidor, `entrega_repartidor_id`) validados en `registrar_evento` por origen, con «hoja de hoy, no CERRADA» para
+  recibir y transferir; aptitud pura (SOAT, RTM, conductor, licencia y categoría) en la fecha de la hoja al crear,
+  cambiar el vehículo y dar la salida; una hoja por repartidor y fecha (hoy a hoy + 7), sin cambio de repartidor ni
+  anulación; `envios.asignar` y `hojas_ruta.asignar` con bodega, `hojas_ruta.salida` {S, C, B}; avisos de asignación que
+  no bloquean; driver en línea (recepción en una llamada, transferencia en dos pasos); sin estados ni tipos de evento
+  nuevos. Pendiente para 3.4: decidir si DEVUELTO_BODEGA (RETORNO_BODEGA) limpia la hoja vigente.
+
 - Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
 
 ## Bloqueos y pendientes externos
@@ -204,11 +239,24 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   ME-01; impresión física y lectura con lector HID y cámara); runbook `docs/runbooks/primera-recepcion.md` §9 en la
   primera recepción real; confirmar la regla de HI-01 (lectura de sobrante con envío no anulable).
 
-- Fase 2.5, pasos humanos: jaras97 aprueba el run de prod de la promoción de 2.5 (punta de `main`; aplica la 0020 y
-  las anteriores pendientes) y rechaza los de SHA antiguo (detalle y números en `verificacion.md` de 2.5); compuerta
+- Fase 2.5, pasos humanos: jaras97 rechaza el run de prod 48188188487 (SHA antiguo `3702905`, en `waiting`) y aprueba
+  el 48879720393 de la 2.5 (punta de `main`; aplica 0018, 0019 y 0020; el 48763543710 de la 2.4 ya lo canceló GitHub al
+  encolar este); compuerta
   real del hito H2 (runbook `primera-recepcion.md` §10); `02.5-HUMAN-UAT.md` (lector HID y cámara en «Clasificar» y
   «Conteo»); confirmar HI-01 y ME-01 de `02.5-REVIEW-FIX.md`. Pendiente del agente tras la aprobación: leer el log del
   run aprobado con `gh run view --log` (solo lectura).
+
+- Fase 3.1, pasos humanos: jaras97 aprueba el run de prod de la 3.1 (punta de `main`; aplica las migraciones
+  pendientes hasta la 0021) y rechaza los de SHA antiguo que sigan esperando (detalle y números en «Promoción a prod»
+  del `verificacion.md` de 3.1); antes de la primera hoja real en prod, `docs/runbooks/primera-hoja-ruta.md`
+  (categorías de licencia, municipios, vehículos y CORS del driver en prod); prueba con cámara real en Android e iPhone
+  (`03.1-HUMAN-UAT.md`, manual, no bloquea); jerarquía de licencias B/C con el abogado (A1, PR-13). Pendiente del
+  agente tras la aprobación: leer el log del run aprobado con `gh run view --log` (solo lectura).
+
+- Backlog de 3.1: IN-02 e IN-03 del front (`deferred-items.md`: vehículo por defecto y límite de fecha desde la API);
+  IN-01 (clave de idempotencia por usuario), IN-03..IN-06 de `03.1-REVIEW-api.md` e IN-04 de `03.1-REVIEW-front.md`;
+  «Rutas sin hoja (legado)» = 2 bultos en dev (se desasignan sin hoja desde la consola, WR-03); bitácora de vehículos,
+  varias salidas por día y PESV (PR-15) solo si se piden.
 
 - Backlog de 2.5: LO-01..LO-04, LO-06 e IN-01..IN-07 de `02.5-REVIEW.md` (IN-03 requiere migración; LO-02: la foto del
   bloqueo no se ve en pantalla); subzonas reales (catálogo, LUCG); ubicación física en bodega (fase nueva si se pide);
@@ -356,36 +404,42 @@ Tarea 2 (orquestador); único paso humano de prod: aprobación de jaras97. Sigui
 
 2026-12-11: fase 2.5 cerrada en dev (17 planes, 12 olas): 0020 en dev (PR #84), compuerta D-19 cumplida, ADR-028,
 revisión con HI-01, ME-01..03, LO-05 y LO-07 corregidos antes del ciclo 1, gsd-verifier `human_needed` (5/5), R32
-Complete. Cobertura D-01..D-19 en su `verificacion.md`. Ciclo 2 y `just promover-prod "Fase 2.5: Clasificación,
-inventario y bloqueos"`: plan 17, Tarea 2; único paso humano de prod: aprobación de jaras97. Siguiente: `/clear` y
+Complete. Cobertura D-01..D-19 en su `verificacion.md`. Ciclo 2 (PR #85) y promoción (PR #86, merge `d7ead97`); único
+paso humano de prod: jaras97 aprueba el run 48879720393 (y rechaza el 48188188487). Siguiente: `/clear` y
 `/gsd:discuss-phase 3.1`.
+
+2026-12-12: fase 3.1 cerrada en dev (20 planes, 14 olas): 0021 en dev (PR #88), compuerta 3.1 cumplida, ADR-029,
+revisión con críticos y advertencias corregidos antes del ciclo 1, gsd-verifier `human_needed` (6/6), R40 Complete, R34
+Pending hasta 3.4. Cobertura D-01..D-18 en su `verificacion.md`. Ciclo 2 y `just promover-prod "Fase 3.1: Hojas de
+ruta, vehículos, asignación, recepción y transferencias"` en el plan 20 (números en `verificacion.md`); único paso
+humano de prod: aprobación de jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 3.2`.
 
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.1 — hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
+**Current focus:** Phase 03.2 — PWA base
 
 ## Current Position
 
-Phase: 03.1 (hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias) — READY TO DISCUSS
+Phase: 03.2 (PWA base) — READY TO DISCUSS
 Plan: 0 (sin planear)
-**Current Phase:** 03.1
-**Current Phase Name:** hojas de ruta, vehículos, asignación por escaneo, confirmación de recepción, transferencias
+**Current Phase:** 03.2
+**Current Phase Name:** PWA base
 **Current Plan:** 0
 **Total Plans in Phase:** TBD
-**Status:** Phase 02.5 closed in dev (cycle 2 and promotion in plan 17, Task 2); next: discuss 03.1
-**Last Activity:** 2026-12-11
-**Last Activity Description:** Phase 02.5 plan 17 Task 1: traceability D-01..D-19, requirements, roadmap and state
+**Status:** Phase 03.1 closed in dev (cycle 2 and promotion in plan 20, Task 2); next: discuss 03.2
+**Last Activity:** 2026-12-12
+**Last Activity Description:** Phase 03.1 plan 20: traceability D-01..D-18, requirements, roadmap, state, cycle 2 and promotion
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-11T23:00:00.000Z
-**Stopped at:** Phase 2.5 closed in dev (plan 17, Task 1); cycle 2 and promotion (Task 2)
-**Resume File:** .planning/phases/02.5-clasificaci-n-inventario-f-sico-vs-l-gico-bloqueos/verificacion.md
+**Last session:** 2026-12-12T18:00:00.000Z
+**Stopped at:** Phase 3.1 closed in dev (plan 20); prod waits for jaras97
+**Resume File:** .planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md
 
 ## Performance Metrics
 

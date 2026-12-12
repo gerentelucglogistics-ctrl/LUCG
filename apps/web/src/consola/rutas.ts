@@ -8,11 +8,13 @@ import {
   LayoutDashboard,
   Lock,
   PackagePlus,
+  Route as IconoRuta,
   ScanLine,
   Search,
   Shapes,
   ShieldAlert,
   Stethoscope,
+  Truck,
   Upload,
   UserCog,
   Users,
@@ -35,6 +37,8 @@ import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Liquidacion from "./pantallas/Liquidacion";
 import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
+import { HojaRuta } from "./pantallas/HojaRuta";
+import { HojasRuta } from "./pantallas/HojasRuta";
 import NuevoEnvio from "./pantallas/NuevoEnvio";
 import Recepcion from "./pantallas/Recepcion";
 import Relacion from "./pantallas/Relacion";
@@ -43,6 +47,7 @@ import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
 import Retenidos from "./pantallas/Retenidos";
 import Tablero from "./pantallas/Tablero";
 import Usuarios from "./pantallas/Usuarios";
+import { Vehiculos } from "./pantallas/Vehiculos";
 
 export type RutaConsola = {
   /** Relativo a /consola/. */
@@ -151,6 +156,19 @@ export const rutasConsola: RutaConsola[] = [
     permiso: "inventario.contar",
     oculta: true,
   },
+  // Rutas (fase 3.1, hojas de ruta y vehículos (ADR-029)): después de Bodega, con la que comparte el armado de las hojas;
+  // «Buscar envío» sigue siendo el índice de la bodega (Pitfall 10).
+  { path: "rutas/hojas", texto: "Hojas de ruta", Icono: IconoRuta, seccion: "Rutas", Pantalla: HojasRuta, permiso: "hojas_ruta.ver" },
+  {
+    path: "rutas/hojas/:id",
+    texto: "Hoja de ruta",
+    Icono: IconoRuta,
+    seccion: "Rutas",
+    Pantalla: HojaRuta,
+    permiso: "hojas_ruta.ver",
+    oculta: true,
+  },
+  { path: "rutas/vehiculos", texto: "Vehículos", Icono: Truck, seccion: "Rutas", Pantalla: Vehiculos, permiso: "vehiculos.ver" },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   {
     path: "cuentas/:id",

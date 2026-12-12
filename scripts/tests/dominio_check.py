@@ -8,7 +8,8 @@ Solo biblioteca estándar, Python 3.9+, sin git (CI no trae la historia). Compru
     CORRECCION; hay sección CONECTOR con IMILE_LLEGADA e IMILE_ENTREGA; SINIESTRO sale de cualquier no terminal; cada no
     terminal tiene salida explícita y cada estado tiene entrada; los 32 eventos aparecen en la matriz o en la tabla de eventos;
 (3) los códigos de catalogos.md son los de la migración 0005_catalogos más los que agregan las migraciones posteriores
-    (por ejemplo NO_UBICADO en 0020), con categoría y origen válidos en las causas,
+    (por ejemplo NO_UBICADO en 0020, tipos_vehiculo y categorias_licencia en 0021), con categoría y origen válidos en
+    las causas,
     toda causa de la migración con categoría, y los alias Apagado y de la CRC en la migración y en el documento;
 (4) docs/dominio/ no tiene montos, celulares ni correos, y no hay PDF bajo docs/;
 (5) toda marca «por confirmar» nombra un área válida y riesgos-abiertos.md tiene la cabecera y estados válidos;
@@ -46,7 +47,8 @@ CAB_RIESGOS = ["punto", "valor por defecto", "dónde vive", "a quién", "estado"
 CAB_CAUSAS = ["código", "nombre", "categoría", "origen", "alias"]
 ENTREVISTAS = {"guia.md": None, "gerencia-contrato-imile.md": "G", "bodega.md": "B", "coordinacion-rutas.md": "C",
                "liquidacion.md": "L"}
-CATALOGOS = ["municipios", "zonas", "causas_novedad", "tipos_receptor", "conceptos_cargo", "motivos_bloqueo"]
+CATALOGOS = ["municipios", "zonas", "causas_novedad", "tipos_receptor", "conceptos_cargo", "motivos_bloqueo",
+             "tipos_vehiculo", "categorias_licencia"]
 # Motivos de devolución de la CRC como alias de causas_novedad (docs/legal/impacto-por-fase.md, HP-07)
 ALIAS_CRC = ["Desconocido", "Rehusado", "No reside", "No reclamado", "Dirección errada", "Otros"]
 CLAVES_PQR = ["pqr_plazo_habiles", "pqr_recurso_plazo_habiles"]

@@ -52,9 +52,11 @@ from tests.envios.conftest import (
     de_usuario,
     envio_dos_bultos,
     eventos_aplicables,
+    hoja_de,
     llevar_a_ruta,
     nuevo_evento,
     payload_bodega,
+    payload_rutas,
 )
 from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, poner_estado_cuenta
 
@@ -1123,7 +1125,13 @@ def test_bulto_proyeccion_igual_a_derivacion_tras_cada_evento(
         _de_bodega(actores, TipoEvento.BLOQUEADO, zona_activa, envio_id=envio_id, bulto_id=b2),
         _de_bodega(actores, TipoEvento.CLASIFICADO, zona_activa, envio_id=envio_id),
         _de_bodega(actores, TipoEvento.DESBLOQUEADO, zona_activa, envio_id=envio_id, bulto_id=b2),
-        de_usuario(actores, TipoEvento.ASIGNADO, envio_id=envio_id, bulto_id=b1),
+        de_usuario(
+            actores,
+            TipoEvento.ASIGNADO,
+            envio_id=envio_id,
+            bulto_id=b1,
+            payload=payload_rutas(TipoEvento.ASIGNADO, hoja_de(sesion_lucg, actores["repartidor"])),
+        ),
         nuevo_evento(ENTREGA, CONECTOR, envio_id=envio_id),
     ]
     for ev in pasos:

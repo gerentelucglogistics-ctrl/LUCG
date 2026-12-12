@@ -330,6 +330,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
         {"id": uuid.uuid4(), "e": evento_campo, "c": cuenta_id, "r": f"prueba/{uuid.uuid4()}.jpg"},
     )
     _sembrar_recepcion(s, cuenta_id, usuarios["administrador"], ahora)
+    _sembrar_hoja_ruta(s, repartidor, usuarios["administrador"])
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
@@ -399,6 +400,34 @@ def _sembrar_recepcion(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID, ahora
     )
     s.execute(text("insert into app.notificaciones (cuenta_id, acta_id) values (:c, :a)"), p)
     _sembrar_conteo(s, p)
+
+
+def _sembrar_hoja_ruta(s: Session, repartidor: uuid.UUID, actor: uuid.UUID) -> None:
+    """Vehículo, conductor autorizado por defecto y hoja ABIERTA de hoy en Bogotá (0021, sin `cuenta_id`,
+    ADR-029), como `postgres`. El repartidor es el sintético de cada cuenta: las dos hojas no chocan."""
+    p: dict[str, Any] = {"pl": f"ZZZ{uuid.uuid4().hex[:6].upper()}", "r": repartidor, "u": actor}
+    p["v"] = s.execute(
+        text(
+            "insert into app.vehiculos (placa, tipo, capacidad, propietario_tipo,"
+            " categoria_licencia_requerida, soat_vence, rtm_vence, creado_por)"
+            " values (:pl, 'MOTO', 30, 'LUCG', 'A2', current_date + 365, current_date + 365, :u) returning id"
+        ),
+        p,
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.vehiculo_conductores (vehiculo_id, repartidor_id, por_defecto)"
+            " values (:v, :r, true)"
+        ),
+        p,
+    )
+    s.execute(
+        text(
+            "insert into app.hojas_ruta (repartidor_id, fecha, vehiculo_id, creada_por)"
+            " values (:r, (now() at time zone 'America/Bogota')::date, :v, :u)"
+        ),
+        p,
+    )
 
 
 def _sembrar_conteo(s: Session, p: dict[str, Any]) -> None:

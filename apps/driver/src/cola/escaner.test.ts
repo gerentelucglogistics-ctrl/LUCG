@@ -47,4 +47,54 @@ describe("escáner sin red", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("si otro escaneo ya tomó el video (efecto doble de StrictMode), el que falla no le vacía srcObject", async () => {
+    const { iniciarEscaneo } = await import("./escaner");
+    const pista = { stop: vi.fn() };
+    const stream = { getTracks: () => [pista] };
+    const otro = { getTracks: () => [] };
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => stream) } });
+    const abortado = new DOMException("interrumpido por una carga nueva", "AbortError");
+    const video = {
+      srcObject: null as unknown,
+      play: vi.fn(async () => {
+        video.srcObject = otro; // el segundo escaneo asigna su stream y aborta este play()
+        throw abortado;
+      }),
+    };
+    try {
+      await expect(iniciarEscaneo(video as unknown as HTMLVideoElement, () => {})).rejects.toBe(abortado);
+      expect(pista.stop).toHaveBeenCalledOnce();
+      expect(video.srcObject).toBe(otro);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("dos escaneos seguidos sobre el mismo video: apagar el primero no vacía el del segundo; apagar el segundo sí", async () => {
+    const { iniciarEscaneo } = await import("./escaner");
+    const pistaA = { stop: vi.fn() };
+    const pistaB = { stop: vi.fn() };
+    const streamA = { getTracks: () => [pistaA] };
+    const streamB = { getTracks: () => [pistaB] };
+    const getUserMedia = vi.fn().mockResolvedValueOnce(streamA).mockResolvedValueOnce(streamB);
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+    vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => null }) });
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const video = { srcObject: null as unknown, videoWidth: 0, play: vi.fn(async () => {}) };
+    try {
+      const detenerA = await iniciarEscaneo(video as unknown as HTMLVideoElement, () => {});
+      const detenerB = await iniciarEscaneo(video as unknown as HTMLVideoElement, () => {});
+      expect(video.srcObject).toBe(streamB);
+      detenerA();
+      expect(pistaA.stop).toHaveBeenCalledOnce();
+      expect(video.srcObject).toBe(streamB);
+      detenerB();
+      expect(pistaB.stop).toHaveBeenCalledOnce();
+      expect(video.srcObject).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

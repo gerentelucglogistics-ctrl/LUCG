@@ -74,6 +74,15 @@ export const claves = {
   conteosPagina: (filtros: object) => ["inventario", "conteos", "lista", filtros] as const,
   conteo: (id: string) => ["inventario", "conteos", "ficha", id] as const,
   cuentasFiltro: (pantalla: string) => ["cuentas-filtro", pantalla] as const,
+  // Vehículos y hojas de ruta de 3.1: la ficha y las listas cuelgan de su prefijo.
+  vehiculos: ["vehiculos"] as const,
+  vehiculosLista: (filtros: object) => ["vehiculos", "lista", filtros] as const,
+  vehiculo: (id: string) => ["vehiculos", "ficha", id] as const,
+  catalogosVehiculo: ["catalogos", "vehiculos"] as const,
+  hojas: ["hojas"] as const,
+  hojasListas: ["hojas", "fecha"] as const,
+  hojasFecha: (fecha: string) => ["hojas", "fecha", fecha] as const,
+  hoja: (id: string) => ["hojas", "ficha", id] as const,
 };
 
 /** Filas por página de las tablas del tablero. */
@@ -408,10 +417,25 @@ export function useRepartidores() {
 export type TipoDocumento = NonNullable<Esquemas["RepartidorIn"]["tipo_documento"]>;
 type RepartidorEntrada = Esquemas["RepartidorIn"];
 
+/**
+ * Un repartidor aparece en las hojas (nombre, municipios, licencia por vencer) y en los conductores de los vehículos:
+ * además de la liquidación, se refrescan hojas y vehículos.
+ */
+function useInvalidarRepartidor() {
+  const cliente = useQueryClient();
+  const liquidacion = useInvalidarLiquidacion();
+  return () =>
+    Promise.all([
+      liquidacion(),
+      cliente.invalidateQueries({ queryKey: claves.hojas }),
+      cliente.invalidateQueries({ queryKey: claves.vehiculos }),
+    ]);
+}
+
 export function useCrearRepartidor() {
   return useEscritura(
     (entrada: RepartidorEntrada) => api.POST("/api/v1/repartidores", { body: entrada }),
-    useInvalidarLiquidacion(),
+    useInvalidarRepartidor(),
   );
 }
 
@@ -419,7 +443,7 @@ export function useEditarRepartidor() {
   return useEscritura(
     ({ id, cambios }: { id: string; cambios: Esquemas["RepartidorCambiosIn"] }) =>
       api.PATCH("/api/v1/repartidores/{repartidor_id}", { params: { path: { repartidor_id: id } }, body: cambios }),
-    useInvalidarLiquidacion(),
+    useInvalidarRepartidor(),
   );
 }
 
@@ -1341,4 +1365,208 @@ export function useUrlPdfConteo(id: string) {
     mutationFn: async () =>
       datos(await api.GET("/api/v1/inventario/conteos/{conteo_id}/pdf", { params: { path: { conteo_id: id } } })),
   });
+}
+
+// --- Vehículos y hojas de ruta (3.1): la API decide aptitud, avisos y resultados; la consola solo los muestra ---
+
+export type FiltrosVehiculos = Consulta<"/api/v1/vehiculos">;
+export type Vehiculo = Esquemas["VehiculoOut"];
+export type EstadoHoja = Esquemas["HojaOut"]["estado"];
+export type ResultadoAsignacion = Esquemas["LecturaAsignacionOut"]["resultado"];
+export type AvisoAsignacion = Esquemas["LecturaAsignacionOut"]["avisos"][number];
+export type AvisoHoja = Esquemas["AvisoHojaOut"]["codigo"];
+
+export function useVehiculos(filtros: FiltrosVehiculos = {}) {
+  return useQuery({
+    queryKey: claves.vehiculosLista(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () => datos(await api.GET("/api/v1/vehiculos", { params: { query: filtros } })),
+  });
+}
+
+export function useVehiculo(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.vehiculo(id ?? ""),
+    enabled: id !== undefined,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/vehiculos/{vehiculo_id}", { params: { path: { vehiculo_id: id! } } })),
+  });
+}
+
+/** Tipos de vehículo y categorías de licencia activos (regla 8). */
+export function useCatalogosVehiculo() {
+  return useQuery({
+    queryKey: claves.catalogosVehiculo,
+    queryFn: async () => datos(await api.GET("/api/v1/vehiculos/catalogos")),
+  });
+}
+
+/**
+ * La ficha cuelga de `vehiculos`: invalidar el prefijo refresca la lista y la ficha. Las hojas muestran la placa, la
+ * capacidad y los avisos de SOAT y RTM que la API deriva del vehículo: también se refrescan.
+ */
+function useInvalidarVehiculos() {
+  const cliente = useQueryClient();
+  return () =>
+    Promise.all([
+      cliente.invalidateQueries({ queryKey: claves.vehiculos }),
+      cliente.invalidateQueries({ queryKey: claves.hojas }),
+    ]);
+}
+
+export function useCrearVehiculo() {
+  return useEscritura(
+    ({ clave, ...vehiculo }: Esquemas["VehiculoIn"] & ConClave) =>
+      api.POST("/api/v1/vehiculos", { params: { header: cabecera(clave) }, body: vehiculo }),
+    useInvalidarVehiculos(),
+  );
+}
+
+export function useEditarVehiculo(id: string) {
+  return useEscritura(
+    ({ clave, ...cambios }: Esquemas["VehiculoCambiosIn"] & ConClave) =>
+      api.PATCH("/api/v1/vehiculos/{vehiculo_id}", {
+        params: { path: { vehiculo_id: id }, header: cabecera(clave) },
+        body: cambios,
+      }),
+    useInvalidarVehiculos(),
+  );
+}
+
+/** Relación de vehículos en Excel con los mismos filtros de la lista. */
+export function descargarRelacionVehiculos(filtros: FiltrosVehiculos = {}) {
+  return descargar(
+    api.GET("/api/v1/vehiculos/relacion.xlsx", { params: { query: filtros }, parseAs: "blob" }),
+    "relacion-vehiculos.xlsx",
+  );
+}
+
+/** Hojas de una fecha (AAAA-MM-DD) con cuántos bultos están por recibir y recibidos. */
+export function useHojas(fecha: string) {
+  return useQuery({
+    queryKey: claves.hojasFecha(fecha),
+    placeholderData: keepPreviousData,
+    queryFn: async () => datos(await api.GET("/api/v1/hojas-ruta", { params: { query: { fecha } } })),
+  });
+}
+
+export function useHoja(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.hoja(id ?? ""),
+    enabled: id !== undefined,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/hojas-ruta/{hoja_id}", { params: { path: { hoja_id: id! } } })),
+  });
+}
+
+/**
+ * Escritura de una hoja: invalida su ficha y las listas por fecha; si toca bultos (`envios`), también los envíos y la
+ * búsqueda (la hoja vigente del bulto sale en el detalle del envío). Mover refresca además la hoja de origen.
+ */
+function useEscrituraRutas<V extends ConClave, T extends object>(
+  hojaId: string,
+  pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>,
+  envios: boolean,
+) {
+  const cliente = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (valores: V) => datos(await pedir(valores)),
+    onSettled: (respuesta) => {
+      const origen = (respuesta as { hoja_origen_id?: string } | undefined)?.hoja_origen_id;
+      return Promise.all([
+        cliente.invalidateQueries({ queryKey: claves.hoja(hojaId) }),
+        cliente.invalidateQueries({ queryKey: claves.hojasListas }),
+        origen ? cliente.invalidateQueries({ queryKey: claves.hoja(origen) }) : undefined,
+        envios ? cliente.invalidateQueries({ queryKey: ["envio"] }) : undefined,
+        envios ? cliente.invalidateQueries({ queryKey: ["resolver"] }) : undefined,
+      ]);
+    },
+  });
+}
+
+/** Crea la hoja; la respuesta trae su id para abrirla. Solo refresca las listas por fecha. */
+export function useCrearHoja() {
+  const cliente = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({ clave, ...hoja }: Esquemas["HojaIn"] & ConClave) =>
+      datos(await api.POST("/api/v1/hojas-ruta", { params: { header: cabecera(clave) }, body: hoja })),
+    onSettled: () => cliente.invalidateQueries({ queryKey: claves.hojasListas }),
+  });
+}
+
+export function useCambiarVehiculo(hojaId: string) {
+  return useEscrituraRutas(
+    hojaId,
+    ({ clave, ...cambio }: Esquemas["CambioVehiculoIn"] & ConClave) =>
+      api.PATCH("/api/v1/hojas-ruta/{hoja_id}/vehiculo", {
+        params: { path: { hoja_id: hojaId }, header: cabecera(clave) },
+        body: cambio,
+      }),
+    false,
+  );
+}
+
+export function useRegistrarSalida(hojaId: string) {
+  return useEscrituraRutas(
+    hojaId,
+    ({ clave, ...salida }: Esquemas["SalidaIn"] & ConClave) =>
+      api.POST("/api/v1/hojas-ruta/{hoja_id}/salida", {
+        params: { path: { hoja_id: hojaId }, header: cabecera(clave) },
+        body: salida,
+      }),
+    false,
+  );
+}
+
+/** Leer un código para asignar no registra nada: no lleva clave ni invalida. */
+export function useLeerParaAsignar(hojaId: string) {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (lectura: Esquemas["LecturaBodegaIn"]) =>
+      datos(
+        await api.POST("/api/v1/hojas-ruta/{hoja_id}/lecturas", {
+          params: { path: { hoja_id: hojaId } },
+          body: lectura,
+        }),
+      ),
+  });
+}
+
+export function useAsignar(hojaId: string) {
+  return useEscrituraRutas(
+    hojaId,
+    ({ clave, ...asignacion }: Esquemas["AsignacionIn"] & ConClave) =>
+      api.POST("/api/v1/hojas-ruta/{hoja_id}/asignaciones", {
+        params: { path: { hoja_id: hojaId }, header: cabecera(clave) },
+        body: asignacion,
+      }),
+    true,
+  );
+}
+
+export function useDesasignar(hojaId: string) {
+  return useEscrituraRutas(
+    hojaId,
+    ({ clave, ...desasignacion }: Esquemas["DesasignacionIn"] & ConClave) =>
+      api.POST("/api/v1/hojas-ruta/{hoja_id}/desasignaciones", {
+        params: { path: { hoja_id: hojaId }, header: cabecera(clave) },
+        body: desasignacion,
+      }),
+    true,
+  );
+}
+
+/** Mueve a esta hoja un bulto asignado en otra; la API exige `confirma: true` (D-12). */
+export function useMover(hojaId: string) {
+  return useEscrituraRutas(
+    hojaId,
+    ({ clave, ...movimiento }: Esquemas["MovimientoIn"] & ConClave) =>
+      api.POST("/api/v1/hojas-ruta/{hoja_id}/movimientos", {
+        params: { path: { hoja_id: hojaId }, header: cabecera(clave) },
+        body: movimiento,
+      }),
+    true,
+  );
 }

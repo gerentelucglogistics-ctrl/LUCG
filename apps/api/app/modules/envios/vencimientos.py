@@ -60,6 +60,17 @@ def es_vencido(fecha_limite: datetime | None, ahora: datetime) -> bool:
     return fecha_limite is not None and fecha_limite < ahora
 
 
+def vence_hoy(fecha_limite: datetime | None, ahora: datetime) -> bool:
+    """No vencido todavía y con la fecha límite en el mismo día de Bogotá que `ahora` (D-11 de 3.1)."""
+    _exigir_zona(ahora, "ahora")
+    if fecha_limite is None:
+        return False
+    _exigir_zona(fecha_limite, "la fecha límite")
+    return not es_vencido(fecha_limite, ahora) and (
+        fecha_limite.astimezone(BOGOTA).date() == ahora.astimezone(BOGOTA).date()
+    )
+
+
 def retraso(fecha_limite: datetime, referencia: datetime) -> timedelta:
     """`referencia` es `ahora` para los vencidos y `entregado_en` para los entregados tarde."""
     return referencia - fecha_limite

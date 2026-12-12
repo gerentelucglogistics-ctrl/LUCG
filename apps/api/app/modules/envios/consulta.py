@@ -27,6 +27,9 @@ from app.modules.envios.plazos import BOGOTA
 # como la bodega principal de `app.bodegas` (por `principal`, nunca por id fijo). Solo al leer: la proyección
 # y los eventos guardados no se tocan (regla 2, regla 3).
 # La zona del envío (ADR-028 §1) va con su código y nombre; null si aún no se clasificó.
+# La hoja vigente de cada bulto (R34, ADR-029 §2) va con número, fecha, repartidor y placa; null si no tiene.
+# `hojas_ruta`, `repartidores` y `vehiculos` son solo internas: para un usuario de cuenta el join da null
+# (RLS) y además `_vista_cuenta` la anula (T-3.1-16).
 _DETALLE = text(
     "select e.id, e.guia_lucg, e.cuenta_id, e.estado_operativo, e.custodia_tipo,"
     " case when e.custodia_tipo = 'BODEGA'"
@@ -39,8 +42,14 @@ _DETALLE = text(
     "   'id', b.id, 'codigo', b.codigo, 'estado', b.estado, 'custodia_tipo', b.custodia_tipo,"
     "   'custodia_id', case when b.custodia_tipo = 'BODEGA'"
     "    then coalesce(b.custodia_id, (select p.id from app.bodegas p where p.principal))"
-    "    else b.custodia_id end) order by b.codigo)"
-    "  from app.bultos b where b.envio_id = e.id), '[]'::json) as bultos,"
+    "    else b.custodia_id end,"
+    "   'hoja_ruta', case when h.id is null then null else json_build_object("
+    "    'id', h.id, 'numero', h.numero, 'fecha', h.fecha, 'repartidor_nombre', rp.nombre,"
+    "    'vehiculo_placa', vh.placa) end) order by b.codigo)"
+    "  from app.bultos b left join app.hojas_ruta h on h.id = b.hoja_ruta_id"
+    "  left join app.repartidores rp on rp.id = h.repartidor_id"
+    "  left join app.vehiculos vh on vh.id = h.vehiculo_id"
+    "  where b.envio_id = e.id), '[]'::json) as bultos,"
     " coalesce((select json_agg(json_build_object('tipo', r.tipo, 'valor', r.valor) order by r.tipo, r.valor)"
     "  from app.referencias_externas r where r.envio_id = e.id), '[]'::json) as referencias,"
     " coalesce((select json_agg(json_build_object("
@@ -55,7 +64,16 @@ _DETALLE = text(
 # Vista para usuarios de cuenta (aliados, clientes): sin identificadores internos de LUCG (quién operó,
 # con qué dispositivo, en qué ubicación, qué repartidor custodia) ni lo que agrega el servidor al payload.
 _EVENTO_INTERNO = ("actor_id", "ubicacion_id", "dispositivo_id")
-_PAYLOAD_INTERNO = (*CLAVES_METADATOS, "custodia_id")
+# ADR-029 §1 y §3: los eventos de ruta llevan ids de la operación de LUCG (hoja, vehículo, ficha y usuario del
+# repartidor); son solo internos, como la hoja del bulto (CR-01 de la revisión de 3.1).
+_PAYLOAD_INTERNO = (
+    *CLAVES_METADATOS,
+    "custodia_id",
+    "hoja_ruta_id",
+    "vehiculo_id",
+    "repartidor_id",
+    "entrega_repartidor_id",
+)
 
 
 def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
@@ -63,7 +81,7 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
     return {
         **detalle,
         "custodia_id": None,
-        "bultos": [{**b, "custodia_id": None} for b in detalle["bultos"]],
+        "bultos": [{**b, "custodia_id": None, "hoja_ruta": None} for b in detalle["bultos"]],
         "eventos": [
             {
                 **ev,

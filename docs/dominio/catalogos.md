@@ -156,6 +156,34 @@ Bodegas de LUCG donde un bulto queda en custodia (D-11, migración 0014). El có
 |---|---|---|
 | APARTADO | Bodega principal Apartadó | sí |
 
+### tipos_vehiculo
+
+Tipos de vehículo de la operación de LUCG (D-14, migración 0021, ADR-029; FK desde `app.vehiculos.tipo`). Lista inicial (supuesto A4 de ADR-029): un tipo nuevo es una migración nueva. Los códigos son estables y el nombre editable.
+
+| código | nombre |
+|---|---|
+| MOTO | Motocicleta |
+| CARRO | Automóvil |
+| CAMIONETA | Camioneta |
+| FURGON | Furgón |
+
+### categorias_licencia
+
+Categorías de la licencia de conducción (D-16, migración 0021, ADR-029; FK desde `app.vehiculos.categoria_licencia_requerida`). `incluye` lista las categorías que cada una habilita, incluida ella misma; la API comprueba que la categoría de la licencia del repartidor incluya la requerida por el vehículo en la fecha de la hoja. Es requisito legal (PS-06, PR-13), no sanción por desempeño (PR-11).
+
+Nota: supuesto A1 de ADR-029. A2 incluye A1 (verificado, fuente secundaria); B1 ⊂ B2 ⊂ B3; C1 incluye B1, C2 incluye B2 y C3 incluye B3 (y cada C incluye las C menores). **Validar con abogado (PR-13)** las jerarquías de B y C. La columna `incluye` se corrige por migración.
+
+| código | nombre | incluye |
+|---|---|---|
+| A1 | Motocicletas hasta 125 c.c. | A1 |
+| A2 | Motocicletas de más de 125 c.c. | A2, A1 |
+| B1 | Automóviles y camionetas (particular) | B1 |
+| B2 | Camiones rígidos y busetas (particular) | B2, B1 |
+| B3 | Vehículos articulados (particular) | B3, B2, B1 |
+| C1 | Automóviles y camionetas (servicio público) | C1, B1 |
+| C2 | Camiones rígidos y busetas (servicio público) | C2, C1, B2, B1 |
+| C3 | Vehículos articulados (servicio público) | C3, C2, C1, B3, B2, B1 |
+
 ## Repartidores, equivalencias y tarifas
 
 Sin nombres ni montos (D-22): los nombres reales y las tarifas viven en la carpeta privada de LUCG y se cargan en 1.4 y 1.5 desde la consola.

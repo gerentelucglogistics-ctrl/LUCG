@@ -36,6 +36,10 @@ sembrar-local:
 sembrar-local-repartidor:
 	./scripts/sembrar-usuario-repartidor.sh local
 
+# Crea el segundo repartidor de prueba en la base local (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_2, E2E_PASS_REPARTIDOR_2)
+sembrar-local-repartidor-2:
+	./scripts/sembrar-usuario-repartidor.sh local 2
+
 # Pruebas unitarias e integración (API) y unitarias (apps)
 test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
@@ -46,6 +50,8 @@ test:
 	cd apps/api && uv run coverage report --include="app/modules/etiquetas/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/bodega/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/inventario/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/vehiculos/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/hojas_ruta/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
 	pnpm test
 
@@ -124,6 +130,7 @@ test-scripts:
 	bash scripts/tests/guardia.test.sh
 	bash scripts/tests/compuerta.test.sh
 	node --test scripts/tests/compuerta-csv.test.ts
+	bash scripts/tests/compuerta-3-1.test.sh
 	bash scripts/tests/fusionar-dev.test.sh
 	bash scripts/tests/clasificar-cambios.test.sh
 	bash scripts/tests/registro-cerrado.test.sh

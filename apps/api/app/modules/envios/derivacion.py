@@ -52,6 +52,10 @@ Decisiones registradas:
 - Zona del envío (D-01, D-06, D-17 de 2.5; ADR-028): la fijan CLASIFICADO, DESBLOQUEADO o CORRECCION con
   `zona_id` y admitidos por algún bulto; los demás eventos la conservan. Sin validar catálogo: un CLASIFICADO
   guardado sin zona se deriva igual que antes, con zona None.
+- Hoja vigente del bulto (ADR-029 §2): ASIGNADO o TRANSFERENCIA la fijan con `payload["hoja_ruta_id"]`
+  (ausente o mal formado → None); DESASIGNADO o un estado nuevo en EN_INVENTARIO o POR_RECIBIR la limpian;
+  cualquier otro evento la conserva. La CORRECCION nunca fija hoja. Sin validar: los ASIGNADO y
+  CUSTODIA_REPARTIDOR guardados sin hoja se derivan con hoja None.
 - Ninguna regla depende del nombre de una cuenta; `IMILE_*` son solo valores de TipoEvento.
 """
 
@@ -70,6 +74,7 @@ from app.modules.envios.errores import (
     TransicionInvalida,
 )
 from app.modules.envios.estados import (
+    EN_INVENTARIO,
     EVENTOS_SIN_CAMBIO,
     IGUAL,
     MARCA_CONFLICTO,
@@ -160,13 +165,17 @@ class Correccion:
 
 @dataclass(frozen=True)
 class EstadoBulto:
-    """Estado y custodia de un bulto; `estado` None = el envío todavía no existe."""
+    """Estado, custodia y hoja vigente de un bulto; `estado` None = el envío todavía no existe.
+
+    `hoja_ruta_id`: hoja de ruta en la que está el bulto (ADR-029 §2); solo entra por eventos.
+    """
 
     id: uuid.UUID
     codigo: str
     estado: EstadoOperativo | None
     custodia_tipo: TipoCustodia
     custodia_id: uuid.UUID | None
+    hoja_ruta_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -489,6 +498,27 @@ def _zona_del_evento(e: EventoAplicable) -> uuid.UUID | None:
         return None
 
 
+_FIJAN_HOJA: frozenset[TipoEvento] = frozenset({TipoEvento.ASIGNADO, TipoEvento.TRANSFERENCIA})
+
+
+def _hoja_tras(e: EventoAplicable, previo: EstadoBulto, nuevo: Proyeccion) -> uuid.UUID | None:
+    """Hoja vigente de un bulto que admitió el evento (ADR-029 §2).
+
+    ASIGNADO o TRANSFERENCIA la fijan con `payload["hoja_ruta_id"]`; DESASIGNADO o un estado nuevo en
+    EN_INVENTARIO o POR_RECIBIR la limpian; el resto (CUSTODIA_REPARTIDOR, terminales, CORRECCION a otro
+    estado) la conserva. Tolerante: lo guardado nunca falla por la hoja (WR-02, ADR-029 §2); un valor
+    ausente o mal formado deja la hoja en None. Validar la hoja es del servicio para los eventos nuevos.
+    """
+    if e.tipo in _FIJAN_HOJA:
+        try:
+            return _uuid(e.payload.get("hoja_ruta_id"))
+        except ValueError:
+            return None
+    if e.tipo is TipoEvento.DESASIGNADO or nuevo.estado in EN_INVENTARIO or nuevo.estado in POR_RECIBIR:
+        return None
+    return previo.hoja_ruta_id
+
+
 def aplicar_envio(
     p: ProyeccionEnvio, e: EventoAplicable, *, evento_facturable: str = EVENTO_FACTURABLE_DEFECTO
 ) -> AplicacionEnvio:
@@ -534,6 +564,7 @@ def aplicar_envio(
             estado=admitidos[b.id].proyeccion.estado,
             custodia_tipo=admitidos[b.id].proyeccion.custodia_tipo,
             custodia_id=admitidos[b.id].proyeccion.custodia_id,
+            hoja_ruta_id=_hoja_tras(e, b, admitidos[b.id].proyeccion),
         )
         if b.id in admitidos
         else b

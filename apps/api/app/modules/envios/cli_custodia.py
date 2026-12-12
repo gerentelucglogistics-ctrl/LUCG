@@ -140,12 +140,109 @@ def _bulto_id(s: Session, envio_id: uuid.UUID, codigo: str) -> uuid.UUID:
     return uuid.UUID(str(fila))
 
 
+@dataclass(frozen=True)
+class HojaSembrada:
+    """Hoja de ruta de hoy (Bogotá) del repartidor sembrado: `repartidor_id` es la ficha (Pitfall 12)."""
+
+    hoja_ruta_id: uuid.UUID
+    vehiculo_id: uuid.UUID
+    repartidor_id: uuid.UUID
+
+    def payload(self, tipo: TipoEvento) -> dict[str, str]:
+        """Payload de rutas de ADR-029 §3: ASIGNADO con hoja, vehículo y ficha; CUSTODIA_REPARTIDOR desde
+        ASIGNADO con hoja y vehículo."""
+        payload = {"hoja_ruta_id": str(self.hoja_ruta_id), "vehiculo_id": str(self.vehiculo_id)}
+        if tipo is _T.ASIGNADO:
+            payload["repartidor_id"] = str(self.repartidor_id)
+        return payload
+
+
+_HOJA_DE_HOY = text(
+    "select id, vehiculo_id from app.hojas_ruta where repartidor_id = :r"
+    " and fecha = (now() at time zone 'America/Bogota')::date"
+)
+_VEHICULO_AUTORIZADO = text(
+    "select v.id from app.vehiculos v join app.vehiculo_conductores c on c.vehiculo_id = v.id"
+    " where c.repartidor_id = :r and v.activo order by c.por_defecto desc, v.placa limit 1"
+)
+
+
+def _placa(ficha: uuid.UUID) -> str:
+    """Placa sintética estable por ficha, formato AAA000 (`Z`, dos letras y tres dígitos), nunca una real."""
+    n = uuid.uuid5(NAMESPACE_CUSTODIA_2_2, f"vehiculo/{ficha}").int
+    letras = "".join(chr(ord("A") + (n >> (8 * i)) % 26) for i in range(2))
+    return f"Z{letras}{n % 1000:03d}"
+
+
+def _vehiculo_apto(s: Session, ficha: uuid.UUID, creador: uuid.UUID) -> uuid.UUID:
+    """Un vehículo activo del que la ficha es conductor autorizado; si no hay, uno de LUCG con SOAT y RTM
+    vigentes un año (sin aviso, D-15) y licencia A1, con la ficha como conductor autorizado."""
+    vehiculo = s.execute(_VEHICULO_AUTORIZADO, {"r": ficha}).scalar_one_or_none()
+    if vehiculo is None:
+        placa = _placa(ficha)
+        s.execute(
+            text(
+                "insert into app.vehiculos (placa, tipo, capacidad, propietario_tipo,"
+                " categoria_licencia_requerida, soat_vence, rtm_vence, creado_por)"
+                " values (:p, 'MOTO', 30, 'LUCG', 'A1', current_date + 365, current_date + 365, :u)"
+                " on conflict (placa) do nothing"
+            ),
+            {"p": placa, "u": creador},
+        )
+        vehiculo = s.execute(text("select id from app.vehiculos where placa = :p"), {"p": placa}).scalar_one()
+        s.execute(
+            text(
+                "insert into app.vehiculo_conductores (vehiculo_id, repartidor_id) values (:v, :r)"
+                " on conflict do nothing"
+            ),
+            {"v": vehiculo, "r": ficha},
+        )
+    return uuid.UUID(str(vehiculo))
+
+
+def _hoja_de_hoy(s: Session, repartidor: uuid.UUID, creador: uuid.UUID) -> HojaSembrada:
+    """Obtiene o crea la hoja ABIERTA de hoy (Bogotá) del repartidor (por su usuario) con un vehículo apto
+    (ADR-029 §3). Idempotente: una hoja por (ficha, fecha) y el vehículo por placa. ValueError sin ficha
+    activa."""
+    ficha = s.execute(
+        text("select id from app.repartidores where usuario_id = :u and activo"), {"u": repartidor}
+    ).scalar_one_or_none()
+    if ficha is None:
+        raise ValueError("el repartidor no tiene ficha activa")
+    fila = s.execute(_HOJA_DE_HOY, {"r": ficha}).one_or_none()
+    if fila is None:
+        vehiculo = _vehiculo_apto(s, ficha, creador)
+        s.execute(
+            text(
+                "insert into app.hojas_ruta (repartidor_id, fecha, vehiculo_id, creada_por)"
+                " values (:r, (now() at time zone 'America/Bogota')::date, :v, :u)"
+            ),
+            {"r": ficha, "v": vehiculo, "u": creador},
+        )
+        fila = s.execute(_HOJA_DE_HOY, {"r": ficha}).one()
+    return HojaSembrada(uuid.UUID(str(fila.id)), uuid.UUID(str(fila.vehiculo_id)), uuid.UUID(str(ficha)))
+
+
+def _payload(paso: Paso, zona: uuid.UUID, hoja: HojaSembrada) -> dict[str, Any]:
+    # ADR-028: no reejecutar sembrar en dev; el envío E2E-CUSTODIA-2-2 conserva su CLASIFICADO sin zona
+    # (Pitfall 4). ADR-029 §3: ASIGNADO y CUSTODIA_REPARTIDOR llevan la hoja del repartidor sembrado.
+    if paso.tipo is _T.CLASIFICADO:
+        return {"zona_id": str(zona)}
+    if paso.tipo in (_T.ASIGNADO, _T.CUSTODIA_REPARTIDOR):
+        return hoja.payload(paso.tipo)
+    return {}
+
+
 def sembrar(cuenta: uuid.UUID, interno: uuid.UUID, repartidor: uuid.UUID) -> int:
+    """Registra los PASOS con el servicio. Antes, con el contexto del actor interno, obtiene o crea la hoja
+    ABIERTA de hoy del repartidor y un vehículo apto (ADR-029 §3): en una cuenta nueva de prueba la crea; en
+    dev no se reejecuta (ADR-028: el envío E2E-CUSTODIA-2-2 de dev conserva sus eventos sin hoja)."""
     try:
         principales = {False: _principal(interno), True: _principal(repartidor)}
         with SessionLocal() as s, s.begin():
-            fijar_contexto(s, None)
+            fijar_contexto(s, principales[False])
             bodega, zona = _bodega_principal(s)
+            hoja = _hoja_de_hoy(s, repartidor, interno)
     except ValueError as e:
         _aviso(str(e))
         return 1
@@ -168,9 +265,7 @@ def sembrar(cuenta: uuid.UUID, interno: uuid.UUID, repartidor: uuid.UUID) -> int
                 actor_tipo=ActorTipo.USUARIO,
                 actor_id=uuid.UUID(principal.user_id),
                 ubicacion_id=bodega if paso.tipo is _T.RECEPCION_ESCANEO else None,
-                # ADR-028: no reejecutar sembrar en dev; el envío E2E-CUSTODIA-2-2 conserva su CLASIFICADO
-                # sin zona (Pitfall 4).
-                payload={"zona_id": str(zona)} if paso.tipo is _T.CLASIFICADO else {},
+                payload=_payload(paso, zona, hoja),
             )
             nuevo = None
             if envio_id is None:
@@ -187,15 +282,17 @@ def sembrar(cuenta: uuid.UUID, interno: uuid.UUID, repartidor: uuid.UUID) -> int
 
 # --- comparar --------------------------------------------------------------------------------------
 
-Bulto = tuple[str | None, str, uuid.UUID | None]  # (estado, custodia_tipo, custodia_id)
+EnvioGuardado = tuple[str | None, str, uuid.UUID | None]  # (estado, custodia_tipo, custodia_id)
+# (estado, custodia_tipo, custodia_id, hoja_ruta_id): la hoja vigente es parte de la proyección (ADR-029 §2).
+BultoGuardado = tuple[str | None, str, uuid.UUID | None, uuid.UUID | None]
 
 
 @dataclass(frozen=True)
 class Guardado:
     """Proyección guardada de un envío: la fila de `app.envios` (con su zona) y la de cada bulto por id."""
 
-    envio: Bulto
-    bultos: dict[uuid.UUID, Bulto]
+    envio: EnvioGuardado
+    bultos: dict[uuid.UUID, BultoGuardado]
     zona_id: uuid.UUID | None = None
 
 
@@ -204,11 +301,14 @@ def _valor(e: Any) -> str | None:
 
 
 def difiere(guardado: Guardado, derivada: ProyeccionEnvio) -> bool:
-    """Estado, custodia y zona del envío y estado y custodia de cada bulto, comparación exacta (D-05;
-    la zona es parte de la proyección desde 0020, ADR-028 §1)."""
+    """Estado, custodia y zona del envío y estado, custodia y hoja vigente de cada bulto, comparación exacta
+    (D-05; la zona es parte de la proyección desde 0020, ADR-028 §1; la hoja desde 0021, ADR-029 §2)."""
     p = derivada.como_proyeccion()
-    envio: Bulto = (_valor(p.estado), p.custodia_tipo.value, p.custodia_id)
-    bultos = {b.id: (_valor(b.estado), b.custodia_tipo.value, b.custodia_id) for b in derivada.bultos}
+    envio: EnvioGuardado = (_valor(p.estado), p.custodia_tipo.value, p.custodia_id)
+    bultos: dict[uuid.UUID, BultoGuardado] = {
+        b.id: (_valor(b.estado), b.custodia_tipo.value, b.custodia_id, b.hoja_ruta_id)
+        for b in derivada.bultos
+    }
     return (guardado.envio, guardado.zona_id, guardado.bultos) != (envio, derivada.zona_id, bultos)
 
 
@@ -225,8 +325,8 @@ _ENVIOS = (
     " and (cast(:c as uuid) is null or cuenta_id = cast(:c as uuid)) order by id limit :n"
 )
 _BULTOS = (
-    "select envio_id, id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo, custodia_id"
-    " from app.bultos where envio_id = any(:ids)"
+    "select envio_id, id, codigo, estado::text as estado, custodia_tipo::text as custodia_tipo, custodia_id,"
+    " hoja_ruta_id from app.bultos where envio_id = any(:ids)"
 )
 _EVENTOS = (
     "select envio_id, id, tipo::text as tipo, actor_tipo::text as actor_tipo, hora_servidor, actor_id,"
@@ -254,7 +354,7 @@ def _iguales(cuenta: uuid.UUID | None) -> Iterator[tuple[uuid.UUID, bool]]:
 def _igual(envio: Any, bultos: list[Any], eventos: list[Any]) -> bool:
     guardado = Guardado(
         (envio["estado"], envio["custodia_tipo"], envio["custodia_id"]),
-        {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"]) for b in bultos},
+        {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"], b["hoja_ruta_id"]) for b in bultos},
         envio["zona_id"],
     )
     aplicables = [

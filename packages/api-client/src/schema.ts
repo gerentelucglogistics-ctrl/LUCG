@@ -1941,6 +1941,315 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehiculos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar
+         * @description Vehículos por placa; `documentos=por_vencer` deja los de SOAT o RTM por vencer, vencido o sin fecha.
+         */
+        get: operations["vehiculos_listar"];
+        put?: never;
+        /**
+         * Crear
+         * @description Alta; reenviar con la misma clave y cuerpo devuelve el mismo vehículo (regla 4, T-3.1-28).
+         */
+        post: operations["vehiculos_crear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehiculos/catalogos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Catalogos
+         * @description Tipos de vehículo y categorías de licencia activos (regla 8).
+         */
+        get: operations["vehiculos_catalogos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehiculos/relacion.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Relacion Xlsx
+         * @description Relación de vehículos (HP-03) con los mismos filtros de la lista.
+         */
+        get: operations["vehiculos_relacion_xlsx"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehiculos/{vehiculo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detalle */
+        get: operations["vehiculos_detalle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Editar
+         * @description Edición parcial o desactivación (`activo = false`); reenviar con la misma clave no repite nada.
+         */
+        patch: operations["vehiculos_editar"];
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/mia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mi Hoja
+         * @description Mi hoja de hoy con los bultos por recibir y recibidos, sin datos del destinatario.
+         */
+        get: operations["hojas_mi_hoja"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/mia/recepciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recibir
+         * @description Lee un bulto: si está asignado en mi hoja, queda recibido (EN_PODER_REPARTIDOR) en esta llamada.
+         */
+        post: operations["hojas_recibir"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/mia/transferencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transferir
+         * @description Recibo un bulto que tiene otro repartidor: queda en mi poder y en mi hoja de hoy.
+         */
+        post: operations["hojas_transferir"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar
+         * @description Hojas de la fecha con cuántos bultos están por recibir y recibidos.
+         */
+        get: operations["hojas_listar"];
+        put?: never;
+        /**
+         * Crear
+         * @description Crea la hoja; reenviar con la misma clave y cuerpo devuelve la misma hoja (regla 4, T-3.1-33).
+         */
+        post: operations["hojas_crear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detalle
+         * @description Cabecera, bultos por recibir y recibidos y avisos de la hoja.
+         */
+        get: operations["hojas_detalle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/vehiculo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Cambiar Vehiculo
+         * @description Cambia el vehículo de una hoja ABIERTA por uno apto en su fecha.
+         */
+        patch: operations["hojas_cambiar_vehiculo"];
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/salida": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar Salida
+         * @description Registra la salida: la hoja pasa a EN_CURSO con quién la autorizó; no es evento del envío (D-17).
+         */
+        post: operations["hojas_registrar_salida"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/lecturas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leer Para Asignar
+         * @description Identifica el bulto leído y dice si se puede asignar a esta hoja, con sus avisos. No escribe nada.
+         */
+        post: operations["hojas_leer_para_asignar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/asignaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asignar
+         * @description Asigna el bulto a la hoja (ASIGNADO con la hoja y su vehículo); ya en esta hoja → EN_ESTA_HOJA.
+         */
+        post: operations["hojas_asignar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/desasignaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Desasignar
+         * @description Quita de la hoja un bulto que sigue ASIGNADO (DESASIGNADO → DISPONIBLE_ASIGNACION).
+         */
+        post: operations["hojas_desasignar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/movimientos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mover
+         * @description Mueve a esta hoja un bulto asignado en otra: DESASIGNADO y ASIGNADO en una transacción.
+         */
+        post: operations["hojas_mover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -2235,6 +2544,56 @@ export interface components {
             motivo: string;
         };
         /**
+         * AsignacionIn
+         * @description Asignar un bulto a la hoja (ASIGNADO). La `Idempotency-Key` la genera la consola por lectura. Sin datos
+         *     del destinatario (Ley 1581).
+         */
+        AsignacionIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * AsignacionOut
+         * @description Resultado de asignar: ASIGNADO (con el evento) o EN_ESTA_HOJA (ya estaba, sin evento), con «N de M».
+         */
+        AsignacionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "ASIGNADO" | "EN_ESTA_HOJA";
+            /** Evento Id */
+            evento_id?: string | null;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Hoja Ruta Id
+             * Format: uuid
+             */
+            hoja_ruta_id: string;
+            estado_bulto: components["schemas"]["EstadoOperativo"];
+            /** En Esta Hoja */
+            en_esta_hoja: number;
+            /** Capacidad */
+            capacidad: number;
+        };
+        /**
          * Avance
          * @description Avance de la recepción, calculado en la API (regla 5: el navegador solo lo muestra).
          *
@@ -2266,6 +2625,19 @@ export interface components {
             ultima_entrega_importada: string | null;
             /** Ultima Importacion Entregas */
             ultima_importacion_entregas: string | null;
+        };
+        /**
+         * AvisoHojaOut
+         * @description Un aviso que no bloquea; `cantidad` solo en ASIGNADOS_SIN_RECIBIR.
+         */
+        AvisoHojaOut: {
+            /**
+             * Codigo
+             * @enum {string}
+             */
+            codigo: "SOAT_POR_VENCER" | "RTM_POR_VENCER" | "LICENCIA_POR_VENCER" | "SIN_MUNICIPIOS" | "ASIGNADOS_SIN_RECIBIR";
+            /** Cantidad */
+            cantidad?: number | null;
         };
         /**
          * BodegaOut
@@ -2332,6 +2704,34 @@ export interface components {
             custodia_tipo: components["schemas"]["TipoCustodia"];
             /** Custodia Id */
             custodia_id: string | null;
+            hoja_ruta?: components["schemas"]["HojaVigenteOut"] | null;
+        };
+        /**
+         * BultoHojaOut
+         * @description Un bulto de la hoja, sin datos del destinatario: guía, código mostrado, «n de N», cuenta, municipio.
+         */
+        BultoHojaOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Codigo Mostrado */
+            codigo_mostrado: string;
+            /** Posicion */
+            posicion: string;
+            /** Cuenta */
+            cuenta: string;
+            /** Municipio */
+            municipio: string | null;
+            estado: components["schemas"]["EstadoOperativo"];
         };
         /** BultoOut */
         BultoOut: {
@@ -2364,6 +2764,17 @@ export interface components {
             envio: components["schemas"]["TramoCustodiaOut"][];
             /** Bultos */
             bultos: components["schemas"]["CadenaBultoOut"][];
+        };
+        /**
+         * CambioVehiculoIn
+         * @description Cambiar el vehículo de una hoja ABIERTA (D-06). Sin datos del destinatario (Ley 1581).
+         */
+        CambioVehiculoIn: {
+            /**
+             * Vehiculo Id
+             * Format: uuid
+             */
+            vehiculo_id: string;
         };
         /**
          * CandidatoBultoOut
@@ -2566,6 +2977,16 @@ export interface components {
             /** Tipos Receptor */
             tipos_receptor: components["schemas"]["ReceptorOut"][];
         };
+        /**
+         * CatalogosVehiculoOut
+         * @description Tipos de vehículo y categorías de licencia activos, para los selectores de la consola.
+         */
+        CatalogosVehiculoOut: {
+            /** Tipos */
+            tipos: components["schemas"]["OpcionCatalogoOut"][];
+            /** Categorias */
+            categorias: components["schemas"]["OpcionCatalogoOut"][];
+        };
         /** CausaOut */
         CausaOut: {
             /** Codigo */
@@ -2685,6 +3106,34 @@ export interface components {
              * Format: date
              */
             firmada_el: string;
+        };
+        /**
+         * ConductorIn
+         * @description Conductor autorizado (id de la ficha en `app.repartidores`, no del usuario: Pitfall 12).
+         */
+        ConductorIn: {
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /**
+             * Por Defecto
+             * @default false
+             */
+            por_defecto: boolean;
+        };
+        /** ConductorOut */
+        ConductorOut: {
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Nombre */
+            nombre: string;
+            /** Por Defecto */
+            por_defecto: boolean;
         };
         /** ConfirmarEquivalenciaIn */
         ConfirmarEquivalenciaIn: {
@@ -3151,6 +3600,46 @@ export interface components {
             observacion?: string | null;
         };
         /**
+         * DesasignacionIn
+         * @description Quitar un bulto ASIGNADO de la hoja (DESASIGNADO, D-07). Sin datos del destinatario (Ley 1581).
+         */
+        DesasignacionIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * DesasignacionOut
+         * @description Resultado de desasignar: el bulto vuelve a DISPONIBLE_ASIGNACION sin hoja.
+         */
+        DesasignacionOut: {
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            estado_bulto: components["schemas"]["EstadoOperativo"];
+            /** En Esta Hoja */
+            en_esta_hoja: number;
+        };
+        /**
          * DesbloqueoIn
          * @description Liberar los bultos retenidos del envío, o solo `bulto_id` (D-17). `zona_id` es obligatoria si el envío
          *     aún no tiene zona (ZONA_REQUERIDA).
@@ -3307,6 +3796,8 @@ export interface components {
             numero: string;
             /** Vence */
             vence?: string | null;
+            /** Categoria */
+            categoria?: string | null;
         };
         /** DocumentoRepartidorOut */
         DocumentoRepartidorOut: {
@@ -3319,6 +3810,8 @@ export interface components {
             numero: string;
             /** Vence */
             vence?: string | null;
+            /** Categoria */
+            categoria?: string | null;
             /**
              * Estado
              * @enum {string}
@@ -3779,6 +4272,180 @@ export interface components {
              */
             calculado_en: string;
         };
+        /**
+         * HojaIn
+         * @description Crear la hoja de un repartidor (ficha `repartidores.id`) en una fecha de Bogotá de hoy a hoy + 7 (por
+         *     defecto hoy). Sin `vehiculo_id` toma el vehículo por defecto del repartidor (D-14). Sin datos del
+         *     destinatario (Ley 1581).
+         */
+        HojaIn: {
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Fecha */
+            fecha?: string | null;
+            /** Vehiculo Id */
+            vehiculo_id?: string | null;
+        };
+        /**
+         * HojaOut
+         * @description Detalle de la hoja: bultos por recibir (`asignados`) y recibidos, con la salida y los avisos.
+         */
+        HojaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTA" | "EN_CURSO" | "CERRADA";
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Repartidor Nombre */
+            repartidor_nombre: string;
+            /**
+             * Vehiculo Id
+             * Format: uuid
+             */
+            vehiculo_id: string;
+            /** Vehiculo Placa */
+            vehiculo_placa: string;
+            /** Capacidad */
+            capacidad: number;
+            /** Salida En */
+            salida_en?: string | null;
+            /**
+             * Creado En
+             * Format: date-time
+             */
+            creado_en: string;
+            /** Salida Autorizada Por */
+            salida_autorizada_por?: string | null;
+            /** Salida Hora Dispositivo */
+            salida_hora_dispositivo?: string | null;
+            /** Salida Km */
+            salida_km?: number | null;
+            /** Asignados */
+            asignados: components["schemas"]["BultoHojaOut"][];
+            /** Recibidos */
+            recibidos: components["schemas"]["BultoHojaOut"][];
+            /** Avisos */
+            avisos: components["schemas"]["AvisoHojaOut"][];
+        };
+        /**
+         * HojaRepartidorOut
+         * @description La hoja del repartidor de la sesión con sus bultos por recibir y recibidos.
+         */
+        HojaRepartidorOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTA" | "EN_CURSO" | "CERRADA";
+            /** Vehiculo Placa */
+            vehiculo_placa: string;
+            /** Por Recibir */
+            por_recibir: components["schemas"]["BultoHojaOut"][];
+            /** Recibidos */
+            recibidos: components["schemas"]["BultoHojaOut"][];
+        };
+        /**
+         * HojaResumenOut
+         * @description Una hoja en la lista del día: `asignados` = bultos ASIGNADO (por recibir) y `recibidos` = el resto de
+         *     los bultos con esta hoja vigente.
+         */
+        HojaResumenOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTA" | "EN_CURSO" | "CERRADA";
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Repartidor Nombre */
+            repartidor_nombre: string;
+            /**
+             * Vehiculo Id
+             * Format: uuid
+             */
+            vehiculo_id: string;
+            /** Vehiculo Placa */
+            vehiculo_placa: string;
+            /** Capacidad */
+            capacidad: number;
+            /** Salida En */
+            salida_en?: string | null;
+            /** Asignados */
+            asignados: number;
+            /** Recibidos */
+            recibidos: number;
+        };
+        /**
+         * HojaVigenteOut
+         * @description Hoja de ruta vigente de un bulto (R34, ADR-029 §2): el historial conserva el vehículo de cada etapa.
+         *
+         *     Solo para usuarios internos; para una cuenta siempre es null (T-3.1-16).
+         */
+        HojaVigenteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /** Repartidor Nombre */
+            repartidor_nombre: string;
+            /** Vehiculo Placa */
+            vehiculo_placa: string;
+        };
         /** HuellaReporteImile */
         HuellaReporteImile: {
             /**
@@ -3950,6 +4617,72 @@ export interface components {
         JobOut: {
             /** Job Id */
             job_id: number;
+        };
+        /**
+         * LecturaAsignacionOut
+         * @description Lo leído en la pantalla de asignar, sin escribir nada (dos pasos como clasificar).
+         *
+         *     - ASIGNABLE: se puede asignar a esta hoja, con sus `avisos` (no bloquean, D-10, D-11).
+         *     - EN_ESTA_HOJA: ya está en esta hoja; EN_OTRA_HOJA: asignado en otra (`otra_hoja`, `movible`, D-12).
+         *     - RETENIDO: BLOQUEADO_BODEGA con el motivo vigente; NO_ASIGNABLE: otro estado (`estado_bulto`).
+         *     - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar.
+         *
+         *     `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
+         *     cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
+         *     ASIGNABLE cuenta el que se asignará: son las cifras de CAPACIDAD_SUPERADA).
+         */
+        LecturaAsignacionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "ASIGNABLE" | "EN_ESTA_HOJA" | "EN_OTRA_HOJA" | "RETENIDO" | "NO_ASIGNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "AGOTADO";
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado?: string | null;
+            /** Posicion */
+            posicion?: string | null;
+            /** Cuenta Id */
+            cuenta_id?: string | null;
+            /** Cuenta */
+            cuenta?: string | null;
+            /** Municipio Codigo */
+            municipio_codigo?: string | null;
+            /** Municipio */
+            municipio?: string | null;
+            estado_bulto?: components["schemas"]["EstadoOperativo"] | null;
+            /**
+             * Avisos
+             * @default []
+             */
+            avisos: ("ZONA_FUERA" | "SIN_ZONA" | "VENCIDO" | "VENCE_HOY" | "CAPACIDAD_SUPERADA" | "OTRA_HOJA")[];
+            /** En Esta Hoja */
+            en_esta_hoja?: string | null;
+            /** Ocupacion */
+            ocupacion?: string | null;
+            otra_hoja?: components["schemas"]["OtraHojaOut"] | null;
+            /**
+             * Movible
+             * @default false
+             */
+            movible: boolean;
+            /** Motivo Retenido */
+            motivo_retenido?: string | null;
+            /**
+             * Elegido Por Guia
+             * @default false
+             */
+            elegido_por_guia: boolean;
+            /**
+             * Candidatos
+             * @default []
+             */
+            candidatos: components["schemas"]["CandidatoBultoOut"][];
         };
         /**
          * LecturaBodegaIn
@@ -4217,6 +4950,18 @@ export interface components {
             items: components["schemas"]["ItemOut"][];
         };
         /**
+         * MiHojaOut
+         * @description «Mi hoja» de una fecha (por defecto hoy en Bogotá); `hoja` es null si el repartidor no tiene hoja.
+         */
+        MiHojaOut: {
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            hoja: components["schemas"]["HojaRepartidorOut"] | null;
+        };
+        /**
          * MotivoCuentaIn
          * @description Motivo obligatorio para desactivar o reactivar una cuenta (D-11).
          */
@@ -4243,6 +4988,68 @@ export interface components {
         MotivoUsuarioIn: {
             /** Motivo */
             motivo: string;
+        };
+        /**
+         * MovimientoIn
+         * @description Mover un bulto ASIGNADO de otra hoja a esta (D-12): DESASIGNADO y ASIGNADO en una transacción.
+         *     `confirma` debe ser `true`. Sin datos del destinatario (Ley 1581).
+         */
+        MovimientoIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Confirma
+             * @constant
+             */
+            confirma: true;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * MovimientoOut
+         * @description Resultado de mover: los dos eventos y la hoja de origen.
+         */
+        MovimientoOut: {
+            /**
+             * Desasignado Id
+             * Format: uuid
+             */
+            desasignado_id: string;
+            /**
+             * Asignado Id
+             * Format: uuid
+             */
+            asignado_id: string;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Hoja Origen Id
+             * Format: uuid
+             */
+            hoja_origen_id: string;
+            /**
+             * Hoja Ruta Id
+             * Format: uuid
+             */
+            hoja_ruta_id: string;
+            /** En Esta Hoja */
+            en_esta_hoja: number;
+            /** Capacidad */
+            capacidad: number;
         };
         /** Multa */
         Multa: {
@@ -4330,6 +5137,13 @@ export interface components {
             /** Motivo */
             motivo: string;
         };
+        /** OpcionCatalogoOut */
+        OpcionCatalogoOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+        };
         /**
          * OpcionesContratoOut
          * @description Todo lo que la consola necesita para armar el formulario sin reglas propias (D-10).
@@ -4367,6 +5181,26 @@ export interface components {
             razon_social: string;
             /** Nit */
             nit: string;
+        };
+        /**
+         * OtraHojaOut
+         * @description La hoja en la que ya está el bulto (EN_OTRA_HOJA) o la de otro bulto del mismo envío (OTRA_HOJA).
+         */
+        OtraHojaOut: {
+            /**
+             * Hoja Ruta Id
+             * Format: uuid
+             */
+            hoja_ruta_id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /** Repartidor Nombre */
+            repartidor_nombre: string;
         };
         /**
          * PaginaActasOut
@@ -4609,6 +5443,44 @@ export interface components {
             /** Motivo */
             motivo: string;
         };
+        /**
+         * RecepcionOut
+         * @description Resultado de leer un bulto en el driver (D-02): RECIBIDO registra CUSTODIA_REPARTIDOR en la misma
+         *     llamada; TRANSFERIBLE lleva el nombre de quien lo tiene; lo demás no escribe nada.
+         */
+        RecepcionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "RECIBIDO" | "YA_RECIBIDO" | "TRANSFERIBLE" | "NO_EN_TU_HOJA" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "SIN_HOJA";
+            /** Evento Id */
+            evento_id?: string | null;
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado?: string | null;
+            /** Posicion */
+            posicion?: string | null;
+            /** Municipio */
+            municipio?: string | null;
+            estado_bulto?: components["schemas"]["EstadoOperativo"] | null;
+            /** Entrega Repartidor Nombre */
+            entrega_repartidor_nombre?: string | null;
+            /** Recibidos */
+            recibidos?: number | null;
+            /** Total */
+            total?: number | null;
+            /**
+             * Candidatos
+             * @default []
+             */
+            candidatos: components["schemas"]["CandidatoBultoOut"][];
+        };
         /** ReceptorOpcionOut */
         ReceptorOpcionOut: {
             /** Codigo */
@@ -4844,6 +5716,8 @@ export interface components {
             vinculacion?: string | null;
             /** Documentos */
             documentos?: components["schemas"]["DocumentoRepartidorIn"][] | null;
+            /** Municipios */
+            municipios?: string[] | null;
         };
         /** RepartidorIn */
         RepartidorIn: {
@@ -4862,6 +5736,8 @@ export interface components {
             vinculacion?: string | null;
             /** Documentos */
             documentos?: components["schemas"]["DocumentoRepartidorIn"][] | null;
+            /** Municipios */
+            municipios?: string[];
         };
         /** RepartidorLiquidacionOut */
         RepartidorLiquidacionOut: {
@@ -4915,6 +5791,8 @@ export interface components {
              * @enum {string}
              */
             alerta_documentos: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_DOCUMENTOS";
+            /** Municipios */
+            municipios: string[];
         };
         /**
          * ReporteCierreImileOut
@@ -5226,6 +6104,17 @@ export interface components {
             paradas: components["schemas"]["ParadaOut"][];
             catalogos: components["schemas"]["CatalogosOut"];
         };
+        /**
+         * SalidaIn
+         * @description Registrar la salida de la hoja (D-17): kilometraje opcional y la hora del dispositivo (regla 7). Quién
+         *     autoriza y la hora del servidor los pone la API. Sin datos del destinatario (Ley 1581).
+         */
+        SalidaIn: {
+            /** Km */
+            km?: number | null;
+            /** Hora Dispositivo */
+            hora_dispositivo?: string | null;
+        };
         /** Salud */
         Salud: {
             /** Status */
@@ -5478,6 +6367,50 @@ export interface components {
             readonly custodia_nombre: string;
         };
         /**
+         * TransferenciaIn
+         * @description Recibir un bulto que tiene otro repartidor (D-03), después de una lectura TRANSFERIBLE. Sin datos del
+         *     destinatario (Ley 1581).
+         */
+        TransferenciaIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * TransferenciaOut
+         * @description Resultado de la transferencia: el bulto queda en poder de quien recibe y en su hoja de hoy.
+         */
+        TransferenciaOut: {
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Hoja Ruta Id
+             * Format: uuid
+             */
+            hoja_ruta_id: string;
+            estado_bulto: components["schemas"]["EstadoOperativo"];
+        };
+        /**
          * UrlFotoOut
          * @description URL firmada de solo lectura de una foto de la relación.
          */
@@ -5548,6 +6481,116 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VehiculoCambiosIn
+         * @description Edición parcial: solo cambia lo enviado. `conductores` reemplaza la lista completa; `activo = false`
+         *     desactiva (no se borra ni se quitan los conductores).
+         */
+        VehiculoCambiosIn: {
+            /** Placa */
+            placa?: string | null;
+            /** Tipo */
+            tipo?: string | null;
+            /** Capacidad */
+            capacidad?: number | null;
+            /** Propietario Tipo */
+            propietario_tipo?: ("LUCG" | "REPARTIDOR" | "PROVEEDOR") | null;
+            /** Propietario Repartidor Id */
+            propietario_repartidor_id?: string | null;
+            /** Propietario Nombre */
+            propietario_nombre?: string | null;
+            /** Categoria Licencia Requerida */
+            categoria_licencia_requerida?: string | null;
+            /** Soat Vence */
+            soat_vence?: string | null;
+            /** Rtm Vence */
+            rtm_vence?: string | null;
+            /** Activo */
+            activo?: boolean | null;
+            /** Conductores */
+            conductores?: components["schemas"]["ConductorIn"][] | null;
+        };
+        /**
+         * VehiculoIn
+         * @description Alta de un vehículo (D-14). Con propietario REPARTIDOR, el repartidor queda también autorizado.
+         */
+        VehiculoIn: {
+            /** Placa */
+            placa: string;
+            /** Tipo */
+            tipo: string;
+            /** Capacidad */
+            capacidad: number;
+            /**
+             * Propietario Tipo
+             * @default LUCG
+             * @enum {string}
+             */
+            propietario_tipo: "LUCG" | "REPARTIDOR" | "PROVEEDOR";
+            /** Propietario Repartidor Id */
+            propietario_repartidor_id?: string | null;
+            /** Propietario Nombre */
+            propietario_nombre?: string | null;
+            /** Categoria Licencia Requerida */
+            categoria_licencia_requerida: string;
+            /** Soat Vence */
+            soat_vence?: string | null;
+            /** Rtm Vence */
+            rtm_vence?: string | null;
+            /**
+             * Activo
+             * @default true
+             */
+            activo: boolean;
+            /** Conductores */
+            conductores?: components["schemas"]["ConductorIn"][];
+        };
+        /**
+         * VehiculoOut
+         * @description Vehículo con el estado de SOAT y RTM calculado con hoy de Bogotá y `documentos_aviso_dias` (D-15).
+         */
+        VehiculoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Placa */
+            placa: string;
+            /** Tipo */
+            tipo: string;
+            /** Capacidad */
+            capacidad: number;
+            /**
+             * Propietario Tipo
+             * @enum {string}
+             */
+            propietario_tipo: "LUCG" | "REPARTIDOR" | "PROVEEDOR";
+            /** Propietario Repartidor Id */
+            propietario_repartidor_id: string | null;
+            /** Propietario Nombre */
+            propietario_nombre: string | null;
+            /** Categoria Licencia Requerida */
+            categoria_licencia_requerida: string;
+            /** Soat Vence */
+            soat_vence: string | null;
+            /**
+             * Soat Estado
+             * @enum {string}
+             */
+            soat_estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
+            /** Rtm Vence */
+            rtm_vence: string | null;
+            /**
+             * Rtm Estado
+             * @enum {string}
+             */
+            rtm_estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
+            /** Activo */
+            activo: boolean;
+            /** Conductores */
+            conductores: components["schemas"]["ConductorOut"][];
         };
         /**
          * VencimientoOut
@@ -9344,6 +10387,644 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UrlPdfConteoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_listar: {
+        parameters: {
+            query?: {
+                estado?: ("activo" | "inactivo") | null;
+                documentos?: "por_vencer" | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiculoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_crear: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehiculoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiculoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_catalogos: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogosVehiculoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_relacion_xlsx: {
+        parameters: {
+            query?: {
+                estado?: ("activo" | "inactivo") | null;
+                documentos?: "por_vencer" | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_detalle: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                vehiculo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiculoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vehiculos_editar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                vehiculo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehiculoCambiosIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiculoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_mi_hoja: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MiHojaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_recibir: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LecturaBodegaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecepcionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_transferir: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferenciaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferenciaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_listar: {
+        parameters: {
+            query?: {
+                fecha?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HojaResumenOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_crear: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HojaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HojaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_detalle: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HojaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_cambiar_vehiculo: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CambioVehiculoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HojaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_registrar_salida: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalidaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HojaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_leer_para_asignar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LecturaBodegaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LecturaAsignacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_asignar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AsignacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsignacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_desasignar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DesasignacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesasignacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_mover: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovimientoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovimientoOut"];
                 };
             };
             /** @description Validation Error */

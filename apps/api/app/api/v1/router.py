@@ -10,12 +10,15 @@ from app.modules.cuentas import router as cuentas
 from app.modules.envios import router as envios
 from app.modules.envios import router_seguimiento
 from app.modules.etiquetas import router as etiquetas
+from app.modules.hojas_ruta import router as hojas_ruta
+from app.modules.hojas_ruta import router_repartidor
 from app.modules.inventario import router as inventario
 from app.modules.legal import router as legal
 from app.modules.liquidacion import router as liquidacion
 from app.modules.prueba_campo import router as prueba_campo
 from app.modules.recepcion import router as recepcion
 from app.modules.usuarios import router as usuarios
+from app.modules.vehiculos import router as vehiculos
 
 api_v1 = APIRouter(prefix="/api/v1")
 api_v1.include_router(diagnostico.router)
@@ -40,8 +43,12 @@ api_v1.include_router(recepcion.router_capturas)
 api_v1.include_router(etiquetas.router)
 api_v1.include_router(bodega.router)
 api_v1.include_router(inventario.router)
+api_v1.include_router(vehiculos.router)
+# Las rutas del repartidor (/hojas-ruta/mia...) van antes: que `mia` no se lea como {hoja_id}.
+api_v1.include_router(router_repartidor.router)
+api_v1.include_router(hojas_ruta.router)
 # Lista permitida, nunca denegada: un ambiente nuevo o mal escrito (p. ej. "staging") no expone el módulo
 # desechable de la prueba de campo (fase 0.3, T-00.3-15).
 if get_settings().app_env in {"local", "test", "dev"}:
     api_v1.include_router(prueba_campo.router)
-# Fases siguientes: recepciones, hojas_ruta, sync, evidencias, ...
+# Fases siguientes: recepciones, sync, evidencias, ...

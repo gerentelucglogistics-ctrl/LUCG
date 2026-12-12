@@ -149,14 +149,14 @@ isOneToOne: false
                   ]
                 },"bultos": {
                   Row: {
-                    "codigo": string,"cuenta_id": string,"custodia_id": string | null,"custodia_tipo": Database["app"]['Enums']["tipo_custodia"],"dimensiones": Json | null,"envio_id": string,"estado": Database["app"]['Enums']["estado_operativo"],"id": string,"peso": number | null
+                    "codigo": string,"cuenta_id": string,"custodia_id": string | null,"custodia_tipo": Database["app"]['Enums']["tipo_custodia"],"dimensiones": Json | null,"envio_id": string,"estado": Database["app"]['Enums']["estado_operativo"],"hoja_ruta_id": string | null,"id": string,"peso": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "codigo": string,"cuenta_id": string,"custodia_id"?: string | null,"custodia_tipo"?: Database["app"]['Enums']["tipo_custodia"],"dimensiones"?: Json | null,"envio_id": string,"estado"?: Database["app"]['Enums']["estado_operativo"],"id"?: string,"peso"?: number | null
+                    "codigo": string,"cuenta_id": string,"custodia_id"?: string | null,"custodia_tipo"?: Database["app"]['Enums']["tipo_custodia"],"dimensiones"?: Json | null,"envio_id": string,"estado"?: Database["app"]['Enums']["estado_operativo"],"hoja_ruta_id"?: string | null,"id"?: string,"peso"?: number | null
                   }
                   Update: {
-                    "codigo"?: string,"cuenta_id"?: string,"custodia_id"?: string | null,"custodia_tipo"?: Database["app"]['Enums']["tipo_custodia"],"dimensiones"?: Json | null,"envio_id"?: string,"estado"?: Database["app"]['Enums']["estado_operativo"],"id"?: string,"peso"?: number | null
+                    "codigo"?: string,"cuenta_id"?: string,"custodia_id"?: string | null,"custodia_tipo"?: Database["app"]['Enums']["tipo_custodia"],"dimensiones"?: Json | null,"envio_id"?: string,"estado"?: Database["app"]['Enums']["estado_operativo"],"hoja_ruta_id"?: string | null,"id"?: string,"peso"?: number | null
                   }
                   Relationships: [
                     {
@@ -170,6 +170,12 @@ isOneToOne: false
       columns: ["envio_id"]
 isOneToOne: false
       referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "bultos_hoja_ruta_id_fkey"
+      columns: ["hoja_ruta_id"]
+isOneToOne: false
+      referencedRelation: "hojas_ruta"
       referencedColumns: ["id"]
     }
                   ]
@@ -266,6 +272,20 @@ isOneToOne: false
       referencedRelation: "tarifas_repartidor"
       referencedColumns: ["id"]
     }
+                  ]
+                },"categorias_licencia": {
+                  Row: {
+                    "activo": boolean,"codigo": string,"incluye": (string)[],"nombre": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"codigo": string,"incluye": (string)[],"nombre": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"codigo"?: string,"incluye"?: (string)[],"nombre"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"causas_novedad": {
                   Row: {
@@ -550,6 +570,32 @@ isOneToOne: false
       columns: ["evento_id"]
 isOneToOne: false
       referencedRelation: "eventos"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"hojas_ruta": {
+                  Row: {
+                    "creada_por": string,"creado_en": string,"estado": string,"fecha": string,"id": string,"numero": number,"repartidor_id": string,"salida_autorizada_por": string | null,"salida_en": string | null,"salida_hora_dispositivo": string | null,"salida_km": number | null,"vehiculo_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "creada_por": string,"creado_en"?: string,"estado"?: string,"fecha": string,"id"?: string,"numero"?: never,"repartidor_id": string,"salida_autorizada_por"?: string | null,"salida_en"?: string | null,"salida_hora_dispositivo"?: string | null,"salida_km"?: number | null,"vehiculo_id": string
+                  }
+                  Update: {
+                    "creada_por"?: string,"creado_en"?: string,"estado"?: string,"fecha"?: string,"id"?: string,"numero"?: never,"repartidor_id"?: string,"salida_autorizada_por"?: string | null,"salida_en"?: string | null,"salida_hora_dispositivo"?: string | null,"salida_km"?: number | null,"vehiculo_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "hojas_ruta_repartidor_id_fkey"
+      columns: ["repartidor_id"]
+isOneToOne: false
+      referencedRelation: "repartidores"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "hojas_ruta_vehiculo_id_fkey"
+      columns: ["vehiculo_id"]
+isOneToOne: false
+      referencedRelation: "vehiculos"
       referencedColumns: ["id"]
     }
                   ]
@@ -1073,6 +1119,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"tipos_vehiculo": {
+                  Row: {
+                    "activo": boolean,"codigo": string,"nombre": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"codigo": string,"nombre": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"codigo"?: string,"nombre"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"usuarios": {
                   Row: {
                     "actualizado_en": string,"creado_en": string,"cuenta_id": string | null,"dispositivo_id": string | null,"estado": string,"id": string,"nombre": string,"org_tipo": string,"roles": (string)[]
@@ -1091,6 +1151,64 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "cuentas"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"vehiculo_conductores": {
+                  Row: {
+                    "por_defecto": boolean,"repartidor_id": string,"vehiculo_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "por_defecto"?: boolean,"repartidor_id": string,"vehiculo_id": string
+                  }
+                  Update: {
+                    "por_defecto"?: boolean,"repartidor_id"?: string,"vehiculo_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "vehiculo_conductores_repartidor_id_fkey"
+      columns: ["repartidor_id"]
+isOneToOne: false
+      referencedRelation: "repartidores"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "vehiculo_conductores_vehiculo_id_fkey"
+      columns: ["vehiculo_id"]
+isOneToOne: false
+      referencedRelation: "vehiculos"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"vehiculos": {
+                  Row: {
+                    "activo": boolean,"actualizado_en": string,"capacidad": number,"categoria_licencia_requerida": string,"creado_en": string,"creado_por": string | null,"id": string,"placa": string,"propietario_nombre": string | null,"propietario_repartidor_id": string | null,"propietario_tipo": string,"rtm_vence": string | null,"soat_vence": string | null,"tipo": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"actualizado_en"?: string,"capacidad": number,"categoria_licencia_requerida": string,"creado_en"?: string,"creado_por"?: string | null,"id"?: string,"placa": string,"propietario_nombre"?: string | null,"propietario_repartidor_id"?: string | null,"propietario_tipo": string,"rtm_vence"?: string | null,"soat_vence"?: string | null,"tipo": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"actualizado_en"?: string,"capacidad"?: number,"categoria_licencia_requerida"?: string,"creado_en"?: string,"creado_por"?: string | null,"id"?: string,"placa"?: string,"propietario_nombre"?: string | null,"propietario_repartidor_id"?: string | null,"propietario_tipo"?: string,"rtm_vence"?: string | null,"soat_vence"?: string | null,"tipo"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "vehiculos_categoria_licencia_requerida_fkey"
+      columns: ["categoria_licencia_requerida"]
+isOneToOne: false
+      referencedRelation: "categorias_licencia"
+      referencedColumns: ["codigo"]
+    },{
+      foreignKeyName: "vehiculos_propietario_repartidor_id_fkey"
+      columns: ["propietario_repartidor_id"]
+isOneToOne: false
+      referencedRelation: "repartidores"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "vehiculos_tipo_fkey"
+      columns: ["tipo"]
+isOneToOne: false
+      referencedRelation: "tipos_vehiculo"
+      referencedColumns: ["codigo"]
     }
                   ]
                 },"vinculaciones": {

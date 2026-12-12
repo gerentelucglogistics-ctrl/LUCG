@@ -94,6 +94,12 @@ jobs:
         run: uv run coverage report --include="app/modules/bodega/*" --fail-under=90
       - name: Cobertura de inventario (90 %)
         run: uv run coverage report --include="app/modules/inventario/*" --fail-under=90
+      # fase 3.1 (Pitfall 13): vehículos al 90 %, igual que en el justfile.
+      - name: Cobertura de vehículos (90 %)
+        run: uv run coverage report --include="app/modules/vehiculos/*" --fail-under=90
+      # fase 3.1 (Pitfall 13): hojas de ruta al 90 %, igual que en el justfile.
+      - name: Cobertura de hojas de ruta (90 %)
+        run: uv run coverage report --include="app/modules/hojas_ruta/*" --fail-under=90
       # 2.1: el núcleo de seguridad (autenticación y matriz de permisos) también al 90 %.
       - name: Cobertura del núcleo de seguridad (90 %)
         run: uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
@@ -141,6 +147,7 @@ jobs:
           python3 -I scripts/glosario.py --check
           COMPUERTA_REQUIERE_REAL=1 bash scripts/tests/compuerta.test.sh
           node --test scripts/tests/compuerta-csv.test.ts
+          bash scripts/tests/compuerta-3-1.test.sh
           bash scripts/tests/fusionar-dev.test.sh
           bash scripts/tests/clasificar-cambios.test.sh
           bash scripts/tests/registro-cerrado.test.sh

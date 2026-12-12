@@ -22,8 +22,8 @@ from app.core.permisos import EXTERNOS, INTERNOS, PERMISOS, permisos_de
 from app.modules.envios.errores import (
     CorreccionInvalida,
     CorreccionSinPermiso,
-    CustodioInvalido,
     EventoSinPermiso,
+    HojaDeOtroRepartidor,
     PayloadInvalido,
 )
 from app.modules.envios.esquemas import EventoNuevo
@@ -41,10 +41,13 @@ from tests.envios.conftest import (
     PAYLOAD_SINIESTRO,
     UBICACION,
     Actores,
+    HojaPrueba,
     datos_envio,
     de_usuario,
+    hoja_de,
     nuevo_evento,
     payload_bodega,
+    payload_rutas,
     zona_de_catalogo,
 )
 from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto, poner_estado_cuenta
@@ -133,6 +136,9 @@ _BODEGA = frozenset(
         _T.CLASIFICADO,
         _T.BLOQUEADO,
         _T.RETORNO_BODEGA,
+        # Fase 3.1 (D-08, ADR-029): bodega asigna y desasigna por escaneo con `envios.asignar`.
+        _T.ASIGNADO,
+        _T.DESASIGNADO,
     }
 )
 _REPARTIDOR = frozenset(
@@ -258,18 +264,22 @@ _CAMPOS: dict[TipoEvento, dict[str, Any]] = {
 }
 
 
-def _campos(s: Session, tipo: TipoEvento) -> dict[str, Any]:
-    """`_CAMPOS` del tipo más el payload de bodega (CLASIFICADO, BLOQUEADO, DESBLOQUEADO; ADR-028)."""
-    bodega = payload_bodega(tipo, zona_de_catalogo(s))
-    return _CAMPOS.get(tipo, {}) | ({"payload": bodega} if bodega else {})
+def _campos(s: Session, tipo: TipoEvento, hoja: HojaPrueba, entrega: uuid.UUID) -> dict[str, Any]:
+    """`_CAMPOS` del tipo más el payload de bodega (CLASIFICADO, BLOQUEADO, DESBLOQUEADO; ADR-028) y el de
+    rutas con `hoja` (ASIGNADO, DESASIGNADO, CUSTODIA_REPARTIDOR y TRANSFERENCIA con `entrega`, el custodio
+    anterior; ADR-029 §3)."""
+    payload = payload_bodega(tipo, zona_de_catalogo(s)) | payload_rutas(tipo, hoja, entrega=entrega)
+    return _CAMPOS.get(tipo, {}) | ({"payload": payload} if payload else {})
 
 
 #: (tipo, rol) con el permiso del tipo cuyo resultado no es «registra». D-11: el superadministrador tiene
 #: envios.custodia_repartidor pero no ficha de repartidor; un evento cuya fila deja custodia REPARTIDOR
 #: (el actor) no lo admite. La troncal GUIA_CREADA·TRANSFERENCIA sí (tests/envios/test_custodia.py).
+#: ADR-029 §3: rutas va antes que custodio y la hoja del bulto (o la del payload) no es del
+#: superadministrador → HojaDeOtroRepartidor en lugar de CustodioInvalido.
 EXCEPCIONES: dict[tuple[TipoEvento, str], type[ErrorDominio]] = {
-    (_T.CUSTODIA_REPARTIDOR, "superadministrador"): CustodioInvalido,
-    (_T.TRANSFERENCIA, "superadministrador"): CustodioInvalido,
+    (_T.CUSTODIA_REPARTIDOR, "superadministrador"): HojaDeOtroRepartidor,
+    (_T.TRANSFERENCIA, "superadministrador"): HojaDeOtroRepartidor,
 }
 
 
@@ -304,15 +314,26 @@ def _nuevo(cuenta: uuid.UUID, **kw: Any) -> Any:
     return datos_envio(cuenta, guia, **kw)
 
 
-def _preparar(s: Session, actores: Actores, cuenta: uuid.UUID, camino: tuple[TipoEvento, ...]) -> uuid.UUID:
-    """Envío GUIA_CREADA con recaudo (lo crea el coordinador) llevado por `camino` con actores con permiso."""
+def _preparar(
+    s: Session,
+    actores: Actores,
+    cuenta: uuid.UUID,
+    camino: tuple[TipoEvento, ...],
+    hoja: HojaPrueba | None = None,
+) -> uuid.UUID:
+    """Envío GUIA_CREADA con recaudo (lo crea el coordinador) llevado por `camino` con actores con permiso.
+    Los eventos de rutas van con `hoja` (por defecto la del repartidor de `actores`, el que recibe)."""
     r = registrar_evento(
         s,
         de_usuario(actores, _T.ENVIO_CREADO),
         envio_nuevo=_nuevo(cuenta, monto_recaudo=Decimal("1000")),
     )
+    repartidor = actores["repartidor"]
+    hoja = hoja or hoja_de(s, repartidor)
     for tipo in camino:
-        registrar_evento(s, de_usuario(actores, tipo, envio_id=r.envio_id, **_campos(s, tipo)))
+        registrar_evento(
+            s, de_usuario(actores, tipo, envio_id=r.envio_id, **_campos(s, tipo, hoja, repartidor))
+        )
     return r.envio_id
 
 
@@ -329,9 +350,15 @@ def test_permiso_por_tipo_y_rol(sesion_lucg: Session, actores: Actores, tipo: Ti
     s = sesion_lucg
     cuenta = crear_cuenta(s)
     camino = ORIGEN[tipo]
-    envio_id = None if camino is None else _preparar(s, actores, cuenta, camino)
     actor = crear_actor(s, rol, cuenta_id=cuenta)
-    ev = nuevo_evento(tipo, _U, actor_id=actor, envio_id=envio_id, **_campos(s, tipo))
+    # Hoja del propio repartidor del caso (ADR-029 §3); los demás roles mandan la del de `actores`.
+    hoja = hoja_de(s, actor if rol == "repartidor" else actores["repartidor"])
+    # El ASIGNADO previo va a la hoja de quien recibe: el actor del caso si recibe él (CUSTODIA_REPARTIDOR).
+    previa = hoja if tipo is _T.CUSTODIA_REPARTIDOR else None
+    envio_id = None if camino is None else _preparar(s, actores, cuenta, camino, previa)
+    ev = nuevo_evento(
+        tipo, _U, actor_id=actor, envio_id=envio_id, **_campos(s, tipo, hoja, actores["repartidor"])
+    )
     nuevo = _nuevo(cuenta) if camino is None else None
     antes = _foto(s, cuenta)
     error = _esperado(tipo, rol)
@@ -406,6 +433,35 @@ def test_sesion_con_otro_usuario_no_registra_a_nombre_ajeno(
         assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
     finally:
         fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+
+
+def test_bodega_asigna_y_desasigna(sesion_lucg: Session, actores: Actores) -> None:
+    """Fase 3.1 (D-08, ADR-029, T-3.1-01): el operador de bodega registra ASIGNADO y DESASIGNADO; el
+    repartidor no asigna (D-04)."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio_id = _preparar(s, actores, cuenta, _DISPONIBLE)
+    hoja = hoja_de(s, actores["repartidor"])
+    asignado = payload_rutas(_T.ASIGNADO, hoja)
+    antes = _foto(s, cuenta)
+    with pytest.raises(EventoSinPermiso):
+        registrar_evento(
+            s,
+            nuevo_evento(
+                _T.ASIGNADO, _U, actor_id=actores["repartidor"], envio_id=envio_id, payload=asignado
+            ),
+        )
+    assert _foto(s, cuenta) == antes
+    bodega = actores["bodega"]
+    r = registrar_evento(
+        s, nuevo_evento(_T.ASIGNADO, _U, actor_id=bodega, envio_id=envio_id, payload=asignado)
+    )
+    assert r.estado_operativo is EstadoOperativo.ASIGNADO
+    desasignado = payload_rutas(_T.DESASIGNADO, hoja)
+    r = registrar_evento(
+        s, nuevo_evento(_T.DESASIGNADO, _U, actor_id=bodega, envio_id=envio_id, payload=desasignado)
+    )
+    assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
 
 
 def test_reenvio_a_nombre_de_actor_sin_permiso_es_403(

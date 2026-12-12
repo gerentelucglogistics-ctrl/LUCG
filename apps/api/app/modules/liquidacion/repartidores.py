@@ -35,9 +35,11 @@ from app.modules.liquidacion.cargos_servicio import (
     cargos_activos_del_repartidor_en_todas_las_cuentas,
 )
 from app.modules.liquidacion.errores import (
+    CategoriaInvalida,
     DocumentoRepetido,
     DocumentoTipoNoValido,
     MotivoObligatorio,
+    MunicipioInvalido,
     RepartidorDuplicado,
     RepartidorNoEncontrado,
     TarifaAfectaCargos,
@@ -63,6 +65,7 @@ from app.modules.liquidacion.reversos import revertir_y_regenerar, tarifas_de
 
 OBJETO_REPARTIDOR = "repartidores"
 OBJETO_TARIFA = "tarifas_repartidor"
+TIPO_LICENCIA = "LICENCIA"
 _UNICO_DOCUMENTO = "repartidores_documento_unico"
 _SIN_SOLAPE = "tarifas_sin_solape"
 
@@ -70,7 +73,7 @@ AVISO_DIAS_DEFECTO = 30
 VINCULACION_DEFECTO = "POR_ENTREGA"
 _ORDEN_ALERTA: dict[str, int] = {"VIGENTE": 0, "POR_VENCER": 1, "VENCIDO": 2}
 
-_COL_REP = "id, nombre, tipo_documento, documento, activo, vinculacion, documentos, usuario_id"
+_COL_REP = "id, nombre, tipo_documento, documento, activo, vinculacion, documentos, usuario_id, municipios"
 _REPARTIDORES = text(f"select {_COL_REP} from app.repartidores order by nombre, id")
 _REPARTIDORES_LIBRES = text(
     f"select {_COL_REP} from app.repartidores where usuario_id is null order by nombre, id"
@@ -78,16 +81,19 @@ _REPARTIDORES_LIBRES = text(
 _AVISO_DIAS = text("select valor from app.parametros where clave = 'documentos_aviso_dias'")
 _VINCULACION_ACTIVA = text("select 1 from app.vinculaciones where codigo = :c and activo")
 _TIPOS_DOCUMENTO = text("select codigo, vence from app.tipos_documento_repartidor where activo")
+_CATEGORIA_ACTIVA = text("select 1 from app.categorias_licencia where codigo = :c and activo")
+_MUNICIPIOS_EXISTENTES = text("select count(*) from app.municipios where codigo = any(:c)")
 _REPARTIDOR = text(f"select {_COL_REP} from app.repartidores where id = :id for update")
 _INSERTAR_REPARTIDOR = text(
     "insert into app.repartidores (nombre, nombre_normalizado, tipo_documento, documento, activo,"
-    " vinculacion, documentos)"
-    f" values (:nombre, :nn, :tipo, :doc, :activo, :vinc, cast(:docs as jsonb)) returning {_COL_REP}"
+    " vinculacion, documentos, municipios)"
+    " values (:nombre, :nn, :tipo, :doc, :activo, :vinc, cast(:docs as jsonb), :mun)"
+    f" returning {_COL_REP}"
 )
 _ACTUALIZAR_REPARTIDOR = text(
     "update app.repartidores set nombre = :nombre, nombre_normalizado = :nn, tipo_documento = :tipo,"
-    " documento = :doc, activo = :activo, vinculacion = :vinc, documentos = cast(:docs as jsonb)"
-    f" where id = :id returning {_COL_REP}"
+    " documento = :doc, activo = :activo, vinculacion = :vinc, documentos = cast(:docs as jsonb),"
+    f" municipios = :mun where id = :id returning {_COL_REP}"
 )
 _POR_DOCUMENTO = text(
     "select id from app.repartidores where documento = :doc"
@@ -153,7 +159,9 @@ def hoy_bogota() -> date:
     return datetime.now(UTC).astimezone(BOGOTA).date()
 
 
-def _aviso_dias(s: Session) -> int:
+def aviso_dias(s: Session) -> int:
+    """`documentos_aviso_dias` de app.parametros (2.1); 30 si falta o no es un entero no negativo. Lo usan
+    las fichas y la aptitud del vehículo (ADR-029 §4)."""
     valor = s.execute(_AVISO_DIAS).scalar()
     try:
         dias = int(str(valor))
@@ -163,7 +171,10 @@ def _aviso_dias(s: Session) -> int:
 
 
 def _documentos_json(docs: Sequence[DocumentoRepartidorIn]) -> str:
-    return json.dumps([d.model_dump(mode="json") for d in docs])
+    """Sin la clave `categoria` cuando no hay: los documentos de 2.1 se guardan igual que antes."""
+    return json.dumps(
+        [d.model_dump(mode="json", exclude=None if d.categoria else {"categoria"}) for d in docs]
+    )
 
 
 def _validar_vinculacion(s: Session, codigo: str) -> None:
@@ -172,7 +183,8 @@ def _validar_vinculacion(s: Session, codigo: str) -> None:
 
 
 def _validar_documentos(s: Session, docs: Sequence[DocumentoRepartidorIn]) -> None:
-    """Un documento por tipo, tipo del catálogo activo y vencimiento obligatorio si el tipo vence."""
+    """Un documento por tipo, tipo del catálogo activo y vencimiento obligatorio si el tipo vence. La
+    categoría solo en LICENCIA y del catálogo activo de app.categorias_licencia (PR-13, D-16)."""
     vencen = {r["codigo"]: r["vence"] for r in s.execute(_TIPOS_DOCUMENTO).mappings()}
     vistos: set[str] = set()
     for d in docs:
@@ -183,11 +195,23 @@ def _validar_documentos(s: Session, docs: Sequence[DocumentoRepartidorIn]) -> No
         vistos.add(d.tipo)
         if vencen[d.tipo] and d.vence is None:
             raise VencimientoRequerido()
+        if d.categoria is not None and (
+            d.tipo != TIPO_LICENCIA or s.execute(_CATEGORIA_ACTIVA, {"c": d.categoria}).first() is None
+        ):
+            raise CategoriaInvalida()
 
 
-def _repartidor_out(f: RowMapping, hoy: date, aviso_dias: int) -> RepartidorOut:
+def _municipios(s: Session, codigos: Sequence[str]) -> list[str]:
+    """Sin repetidos (en el orden dado) y todos de app.municipios (D-10)."""
+    unicos = list(dict.fromkeys(codigos))
+    if unicos and s.execute(_MUNICIPIOS_EXISTENTES, {"c": unicos}).scalar_one() != len(unicos):
+        raise MunicipioInvalido()
+    return unicos
+
+
+def _repartidor_out(f: RowMapping, hoy: date, aviso: int) -> RepartidorOut:
     docs = [DocumentoRepartidorIn.model_validate(d) for d in f["documentos"]]
-    estados = [estado_documento(d, hoy, aviso_dias) for d in docs]
+    estados = [estado_documento(d, hoy, aviso) for d in docs]
     return RepartidorOut(
         id=f["id"],
         nombre=f["nombre"],
@@ -201,6 +225,7 @@ def _repartidor_out(f: RowMapping, hoy: date, aviso_dias: int) -> RepartidorOut:
             DocumentoRepartidorOut(**d.model_dump(), estado=e) for d, e in zip(docs, estados, strict=True)
         ],
         alerta_documentos=_alerta(estados),
+        municipios=list(f["municipios"]),
     )
 
 
@@ -224,7 +249,7 @@ def listar_repartidores(
     s: Session, hoy: date | None = None, *, sin_usuario: bool = False
 ) -> list[RepartidorOut]:
     """`sin_usuario` deja solo las fichas libres, las que se pueden invitar como usuario (D-17)."""
-    hoy, aviso = hoy or hoy_bogota(), _aviso_dias(s)
+    hoy, aviso = hoy or hoy_bogota(), aviso_dias(s)
     consulta = _REPARTIDORES_LIBRES if sin_usuario else _REPARTIDORES
     return [_repartidor_out(f, hoy, aviso) for f in s.execute(consulta).mappings()]
 
@@ -249,6 +274,7 @@ def crear_repartidor(
     documentos = datos.documentos or []
     _validar_vinculacion(s, vinculacion)
     _validar_documentos(s, documentos)
+    municipios = _municipios(s, datos.municipios)
     params = {
         "nombre": datos.nombre,
         "nn": normalizar_texto(datos.nombre),
@@ -257,6 +283,7 @@ def crear_repartidor(
         "activo": datos.activo,
         "vinc": vinculacion,
         "docs": _documentos_json(documentos),
+        "mun": municipios,
     }
     with _savepoint(s, _UNICO_DOCUMENTO, RepartidorDuplicado):
         f = s.execute(_INSERTAR_REPARTIDOR, params).mappings().one()
@@ -265,6 +292,8 @@ def crear_repartidor(
         creado["vinculacion_cambiada"] = True
     if documentos:
         creado["documentos_cambiados"] = True
+    if municipios:
+        creado["municipios_cambiados"] = True
     auditar(
         s,
         actor_id=actor_id,
@@ -275,7 +304,7 @@ def crear_repartidor(
         despues=creado,
         motivo=None,
     )
-    return _repartidor_out(f, hoy or hoy_bogota(), _aviso_dias(s))
+    return _repartidor_out(f, hoy or hoy_bogota(), aviso_dias(s))
 
 
 def actualizar_repartidor(
@@ -304,6 +333,8 @@ def actualizar_repartidor(
         cambios.documentos if "documentos" in campos and cambios.documentos is not None else docs_actuales
     )
     _validar_documentos(s, documentos)
+    municipios_actuales = list(actual["municipios"])
+    municipios = _municipios(s, cambios.municipios) if cambios.municipios is not None else municipios_actuales
     params = {
         "id": repartidor_id,
         "nombre": nombre,
@@ -313,6 +344,7 @@ def actualizar_repartidor(
         "activo": activo,
         "vinc": vinculacion,
         "docs": _documentos_json(documentos),
+        "mun": municipios,
     }
     with _savepoint(s, _UNICO_DOCUMENTO, RepartidorDuplicado):
         f = s.execute(_ACTUALIZAR_REPARTIDOR, params).mappings().one()
@@ -327,6 +359,8 @@ def actualizar_repartidor(
         despues["vinculacion_cambiada"] = True
     if documentos != docs_actuales:
         despues["documentos_cambiados"] = True
+    if municipios != municipios_actuales:
+        despues["municipios_cambiados"] = True
     auditar(
         s,
         actor_id=actor_id,
@@ -337,7 +371,7 @@ def actualizar_repartidor(
         despues=despues,
         motivo=None,
     )
-    return _repartidor_out(f, hoy or hoy_bogota(), _aviso_dias(s))
+    return _repartidor_out(f, hoy or hoy_bogota(), aviso_dias(s))
 
 
 # --- tarifas -------------------------------------------------------------------------------------------

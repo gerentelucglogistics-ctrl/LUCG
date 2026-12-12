@@ -39,7 +39,7 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | envios.clasificar | ✓ | ✓ | ✓ |  |  |  |  |
 | envios.bloquear | ✓ | ✓ | ✓ |  |  |  |  |
 | envios.desbloquear | ✓ | ✓ |  |  |  |  |  |
-| envios.asignar | ✓ | ✓ |  |  |  |  |  |
+| envios.asignar | ✓ | ✓ | ✓ |  |  |  |  |
 | envios.custodia_repartidor | ✓ |  |  | ✓ |  |  |  |
 | envios.ruta | ✓ |  |  | ✓ |  |  |  |
 | envios.intentos | ✓ |  |  | ✓ |  |  |  |
@@ -62,6 +62,13 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | etiquetas.imprimir | ✓ | ✓ | ✓ |  |  |  |  |
 | inventario.contar | ✓ | ✓ | ✓ |  |  |  |  |
 | inventario.cerrar | ✓ | ✓ |  |  |  |  |  |
+| vehiculos.ver | ✓ | ✓ | ✓ |  |  |  |  |
+| vehiculos.editar | ✓ | ✓ |  |  |  |  |  |
+| hojas_ruta.ver | ✓ | ✓ | ✓ |  |  |  |  |
+| hojas_ruta.crear | ✓ | ✓ |  |  |  |  |  |
+| hojas_ruta.asignar | ✓ | ✓ | ✓ |  |  |  |  |
+| hojas_ruta.salida | ✓ | ✓ | ✓ |  |  |  |  |
+| hojas_ruta.mia | ✓ |  |  | ✓ |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -99,6 +106,25 @@ el portal (5.2).
 - Clasificar, retener y desbloquear usan los permisos por evento existentes (`envios.clasificar`, `envios.bloquear`,
   `envios.desbloquear`); la corrección de zona usa `envios.corregir`. La tabla evento → permiso no cambia.
 
+## Permisos de hojas de ruta y vehículos (fase 3.1)
+
+D-01..D-04, D-08 y D-14 de la fase 3.1 (ADR-029). Ningún rol externo recibe permisos `vehiculos.*` ni `hojas_ruta.*`:
+vehículos y hojas son de la operación de LUCG.
+
+- `envios.asignar` (existente) suma a bodega: coordinador y bodega asignan y desasignan por escaneo (eventos ASIGNADO
+  y DESASIGNADO).
+- `vehiculos.ver`: ver el catálogo de vehículos y descargar la relación de vehículos (superadministrador, coordinador,
+  bodega).
+- `vehiculos.editar`: crear y editar vehículos, sus conductores autorizados y el vehículo por defecto
+  (superadministrador, coordinador).
+- `hojas_ruta.ver`: ver las hojas de ruta y sus bultos (superadministrador, coordinador, bodega).
+- `hojas_ruta.crear`: crear la hoja y cambiar su vehículo mientras está ABIERTA (superadministrador, coordinador).
+- `hojas_ruta.asignar`: leer, asignar, desasignar y mover bultos en una hoja (superadministrador, coordinador, bodega).
+- `hojas_ruta.salida`: registrar la salida del vehículo (superadministrador, coordinador, bodega).
+- `hojas_ruta.mia`: el repartidor ve solo su hoja y recibe o se transfiere bultos (D-01..D-03); la recepción y la
+  transferencia exigen además `envios.custodia_repartidor` en el evento. El repartidor no arma hojas ni asigna.
+- No hay permiso de rechazo (D-04, PR-11): un bulto que el repartidor no escanea sigue ASIGNADO.
+
 ## Permisos por evento
 
 Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EVENTO`, fase 2.2); la prueba
@@ -109,7 +135,8 @@ Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EV
 - D-07: bodega recibe, clasifica, bloquea y escanea los retornos; coordinador hace lo de bodega y además desbloquea,
   asigna, decide novedades, devuelve, entrega a transportador tercero, declara siniestros, corrige y maneja recaudos;
   repartidor recibe la custodia, inicia ruta, registra intentos, reprograma y cobra recaudos. Desde la fase 2.4
-  (D-02, ADR-027) bodega también crea envíos (`envios.crear`) para el envío de un sobrante.
+  (D-02, ADR-027) bodega también crea envíos (`envios.crear`) para el envío de un sobrante, y desde la fase 3.1
+  (D-08, ADR-029) asigna y desasigna (`envios.asignar`).
 - D-08: los roles externos (administrador, operador) solo crean y anulan guías de su cuenta; consulta no registra
   eventos. Un externo de una cuenta INACTIVA no registra nada, y todo `org_tipo` distinto de `lucg` cuenta como
   externo. Hoy D-08 solo corre con contexto interno: con el contexto de la propia cuenta la RLS no deja escribir

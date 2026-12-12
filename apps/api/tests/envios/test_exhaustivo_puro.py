@@ -28,6 +28,8 @@ from app.modules.envios.derivacion import (
 )
 from app.modules.envios.errores import TransicionInvalida
 from app.modules.envios.estados import (
+    EN_INVENTARIO,
+    POR_RECIBIR,
     ActorTipo,
     EstadoFacturacion,
     EstadoOperativo,
@@ -62,6 +64,13 @@ _RECAUDO_PREVIO = {
 # Zona fija de los payloads de bodega: la derivación no consulta el catálogo (las exhaustivas DB la cambian
 # por una zona activa real con `payload_de`).
 ZONA_PRUEBA = str(uuid.UUID(int=301))
+# Hoja, vehículo, ficha y custodio anterior fijos de los payloads de rutas (ADR-029 §3); `HOJA_PREVIA` es la
+# hoja vigente de partida de los orígenes en hoja, para ver que CUSTODIA_REPARTIDOR la conserva.
+HOJA_PRUEBA = str(uuid.UUID(int=401))
+VEHICULO_PRUEBA = str(uuid.UUID(int=402))
+REPARTIDOR_PRUEBA = str(uuid.UUID(int=403))
+ENTREGA_PRUEBA = str(uuid.UUID(int=404))
+HOJA_PREVIA = uuid.UUID(int=405)
 # Payloads mínimos válidos por tipo (columna «condición»): ENVIO_CREADO cubre sus dos destinos. Los de bodega
 # son los que exige el servicio (ADR-028): CLASIFICADO con zona, BLOQUEADO con motivo (OTRO pide observación)
 # y DESBLOQUEADO con observación (y zona, por si el envío aún no tiene).
@@ -72,7 +81,30 @@ _PAYLOADS: dict[TipoEvento, list[dict[str, Any]]] = {
     T.CLASIFICADO: [{"zona_id": ZONA_PRUEBA}],
     T.BLOQUEADO: [{"motivo": "OTRO", "observacion": "prueba exhaustiva"}],
     T.DESBLOQUEADO: [{"observacion": "prueba exhaustiva", "zona_id": ZONA_PRUEBA}],
+    # Eventos de rutas con hoja (ADR-029 §3): la derivación no consulta hojas (las exhaustivas DB las cambian
+    # por hojas reales con `payloads_db`).
+    T.ASIGNADO: [
+        {"hoja_ruta_id": HOJA_PRUEBA, "vehiculo_id": VEHICULO_PRUEBA, "repartidor_id": REPARTIDOR_PRUEBA}
+    ],
+    T.DESASIGNADO: [{"hoja_ruta_id": HOJA_PRUEBA}],
+    T.CUSTODIA_REPARTIDOR: [{"hoja_ruta_id": HOJA_PRUEBA, "vehiculo_id": VEHICULO_PRUEBA}],
+    T.TRANSFERENCIA: [
+        {"hoja_ruta_id": HOJA_PRUEBA, "vehiculo_id": VEHICULO_PRUEBA, "entrega_repartidor_id": ENTREGA_PRUEBA}
+    ],
 }
+#: Orígenes H5 sin hoja, ADR-029 §3: el acta de recogida y la transferencia troncal no van en una hoja.
+ORIGENES_SIN_HOJA: frozenset[tuple[EstadoOperativo, TipoEvento]] = frozenset(
+    {(E.PENDIENTE_RECOGIDA, T.CUSTODIA_REPARTIDOR), (E.GUIA_CREADA, T.TRANSFERENCIA)}
+)
+#: Orígenes que en la operación ya están en una hoja (ADR-029 §2): sus bultos parten con `HOJA_PREVIA`.
+ORIGENES_EN_HOJA = frozenset({E.ASIGNADO, E.EN_PODER_REPARTIDOR})
+
+
+def payloads_por_origen(origen: EstadoOperativo | None, tipo: TipoEvento) -> list[dict[str, Any]]:
+    """Payloads mínimos del tipo desde el origen: sin hoja en los orígenes H5 (ADR-029 §3)."""
+    if origen is not None and (origen, tipo) in ORIGENES_SIN_HOJA:
+        return [{}]
+    return _PAYLOADS.get(tipo, [{}])
 
 
 # --- Parser (copia de test_estados_vs_doc.py; no se importa) ---------------------------------------------
@@ -199,8 +231,9 @@ def proy(origen: EstadoOperativo | None, tipo: TipoEvento) -> Proyeccion:
 
 def envio(origen: EstadoOperativo | None, tipo: TipoEvento) -> ProyeccionEnvio:
     p = proy(origen, tipo)
+    hoja = HOJA_PREVIA if origen in ORIGENES_EN_HOJA else None
     bultos = tuple(
-        EstadoBulto(uuid.UUID(int=301 + i), f"B-{i + 1}", origen, C.ALIADO, ID_PREVIO) for i in range(2)
+        EstadoBulto(uuid.UUID(int=301 + i), f"B-{i + 1}", origen, C.ALIADO, ID_PREVIO, hoja) for i in range(2)
     )
     return ProyeccionEnvio(bultos, p.estado_recaudo, p.estado_facturacion, p.marcas)
 
@@ -217,7 +250,7 @@ def _verificar_unidad(origen: EstadoOperativo | None, tipo: TipoEvento, actor: A
     caso = f"{_id(origen)} · {tipo.value} · {actor.value}"
     o = esperado(origen, tipo, actor)
     p = proy(origen, tipo)
-    payloads = _PAYLOADS.get(tipo, [{}])
+    payloads = payloads_por_origen(origen, tipo)
     if o.tipo == "INVALIDA":
         for payload in payloads:
             with pytest.raises(TransicionInvalida):
@@ -250,7 +283,7 @@ def _verificar_envio(origen: EstadoOperativo | None, tipo: TipoEvento, actor: Ac
     """A1: un envío de dos bultos en el mismo origen termina como una unidad, bulto a bulto y agregado."""
     caso = f"envío {_id(origen)} · {tipo.value} · {actor.value}"
     p = envio(origen, tipo)
-    for payload in _PAYLOADS.get(tipo, [{}]):
+    for payload in payloads_por_origen(origen, tipo):
         e = ev(tipo, actor, payload)
         try:
             unidad = aplicar(proy(origen, tipo), e)
@@ -267,6 +300,22 @@ def _verificar_envio(origen: EstadoOperativo | None, tipo: TipoEvento, actor: Ac
             )
         assert r.proyeccion.como_proyeccion() == u, caso
         assert (r.conflicto is None) == (unidad.conflicto is None), caso
+        if unidad.conflicto is None:
+            hoja = _hoja_esperada(origen, tipo, payload, u.estado)
+            assert all(b.hoja_ruta_id == hoja for b in r.proyeccion.bultos), f"{caso}: hoja vigente"
+
+
+def _hoja_esperada(
+    origen: EstadoOperativo | None, tipo: TipoEvento, payload: dict[str, Any], hacia: EstadoOperativo | None
+) -> uuid.UUID | None:
+    """Hoja vigente tras el evento (ADR-029 §2): ASIGNADO y TRANSFERENCIA la fijan con la del payload
+    (nula sin hoja, orígenes H5), DESASIGNADO y la llegada a inventario o por recibir la limpian, el resto
+    (también CUSTODIA_REPARTIDOR) la conserva."""
+    if tipo in (T.ASIGNADO, T.TRANSFERENCIA):
+        return uuid.UUID(payload["hoja_ruta_id"]) if "hoja_ruta_id" in payload else None
+    if tipo is T.DESASIGNADO or hacia in EN_INVENTARIO or hacia in POR_RECIBIR:
+        return None
+    return HOJA_PREVIA if origen in ORIGENES_EN_HOJA else None
 
 
 @pytest.mark.parametrize("origen", ORIGENES, ids=_id)
@@ -331,7 +380,7 @@ def test_filas_de_hitos_futuros_activas(fila: list[str]) -> None:
         assert esperado(origen, tipo, act).tipo == "VALIDA"
         alcanzados = {
             aplicar(proy(origen, tipo), ev(tipo, act, pl)).proyeccion.estado
-            for pl in _PAYLOADS.get(tipo, [{}])
+            for pl in payloads_por_origen(origen, tipo)
         }
         assert E(hacia) in alcanzados
 
