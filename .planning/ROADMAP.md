@@ -37,7 +37,7 @@ Compuerta: una recepción real con diferencias documentada en acta. **Cumplida e
 
 ## H3 Rutas y app del repartidor (sem 11–15) — R34, R40–R45
 
-- [ ] 3.1 Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
+- [x] 3.1 Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
 - [ ] 3.2 PWA base: instalación, sesión por dispositivo, descarga de ruta, cola local
 - [ ] 3.3 Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
 - [ ] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
@@ -673,7 +673,7 @@ Plans:
   5. La hoja vigente se deriva en la proyección y la re-derivación coincide (comparar con 0 distintos en dev); la salida queda registrada con responsable y el vehículo viaja en los eventos (regla 3, D-06, D-17).
   6. Compuerta 3.1 en dev de punta a punta con dos repartidores (scripts/compuerta-3-1.sh).
 
-**Plans**: 20 plans en 14 olas
+**Plans**: 20/20 plans complete en 14 olas (cerrada en dev el 2026-12-12; evidencia, cobertura D-01..D-18, revisión y verificación en `.planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md`; ciclo 2 y promoción en el plan 20)
 
 Plans:
 
@@ -696,7 +696,7 @@ Plans:
 - [x] 03.1-17-PLAN.md — (ola 11) e2e local de consola y driver, segundo repartidor de e2e sembrado en CI
 - [x] 03.1-18-PLAN.md — (ola 12) herramienta de la compuerta 3.1, repartidores del simulacro y runbook de la primera hoja real
 - [x] 03.1-19-PLAN.md — (ola 13) suite desde cero, ciclo 1 con la 0021 en dev [BLOCKING schema dev] y compuerta
-- [ ] 03.1-20-PLAN.md — (ola 14) trazabilidad, requisitos, ejecutor a sonnet, ciclo 2 y promoción a prod
+- [x] 03.1-20-PLAN.md — (ola 14) trazabilidad, requisitos, ejecutor a sonnet, ciclo 2 y promoción a prod
 
 ### Phase 3.2: PWA base
 

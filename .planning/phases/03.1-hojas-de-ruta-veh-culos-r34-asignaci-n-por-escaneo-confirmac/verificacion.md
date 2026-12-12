@@ -135,3 +135,92 @@ La corrida no reusó hojas del día (`hoja_reusada` = a:false, b:false), así qu
 Prueba con cámara real en Android e iPhone: verificación manual que no bloquea la fase (VALIDATION §Verificaciones solo
 manuales). Revisión humana sugerida (cubierta por e2e): escaneo rápido de la consola (CR-01) y cola de lectura del driver
 (WR-03/04).
+
+## Revisión de código
+
+`03.1-REVIEW.md` (en dos partes: `03.1-REVIEW-api.md` y `03.1-REVIEW-front.md`): **31 hallazgos** (2 críticos, 16
+advertencias, 13 informativos). Corregidos antes del ciclo 1, cada uno con una prueba que falla sin el arreglo, así que
+la evidencia de dev de arriba ya es del código revisado:
+
+| Parte | Corregidos | Abiertos o diferidos |
+|---|---|---|
+| API, migración, scripts y CI | CR-01 (`e992a17`: ids internos de rutas fuera de la vista de cuenta), WR-01 (`b492950`), WR-02 (`c309461`), WR-03 (`b690fbc`), WR-04 (`2e0e905`), WR-05 (`bb29276`: «hoja de hoy» y hoja no CERRADA en `registrar_evento`), WR-06 (`09723c4`), IN-02 (`377c4b2`) | IN-01 (claves de idempotencia por ámbito, no por usuario), IN-03 (la lectura no mira si la hoja está CERRADA), IN-04 (detalles de la 0021), IN-05 (`cli_custodia sembrar` sin aptitud), IN-06 (robustez de la compuerta y del paso de simulacro de CI): informativos, ninguno bloquea |
+| Consola web, driver y e2e | CR-01 (`e5942e3`: dos escaneos rápidos ya no pierden el primero; también IN-06), WR-01..WR-10, IN-01, IN-05 (con WR-08) e IN-07 | IN-02 (vehículo por defecto deducido en el navegador) e IN-03 (límite de fecha escrito en un texto de la consola): necesitan un campo de la API, en `deferred-items.md`; la API sigue decidiendo ambos (`_POR_DEFECTO`, `FECHA_INVALIDA`), así que no hay regla de negocio en el navegador. IN-04 (el ingreso mira el nombre del rol), informativo |
+
+CR-01, WR-01, WR-03 y WR-04 del front cambian lógica y quedan con «requiere verificación humana» en el informe; los
+cubren `rutas.spec.ts` y `driver-hoja.spec.ts` en dev y la compuerta, y el punto 1 de `03.1-HUMAN-UAT.md` (cámara real).
+
+## Verificación de la fase
+
+`03.1-VERIFICATION.md` (gsd-verifier): **status `human_needed`**, 6/6 criterios de éxito del ROADMAP, sin brechas que
+bloqueen. Puntos humanos en `03.1-HUMAN-UAT.md`:
+
+1. Cámara real en Android e iPhone (consola: detalle de la hoja; driver: «Mi hoja», recibir y transferir): **pendiente**,
+   verificación solo manual que no bloquea la fase.
+2. Zona en la tarjeta de escaneo de la consola (plan 16): **aceptada tal cual** por el usuario el 2026-12-12 (municipio
+   y avisos `ZONA_FUERA` / `SIN_ZONA` calculados por la API; sin campo de zona en `LecturaAsignacionOut`).
+
+## Cobertura de decisiones
+
+Pruebas de API corridas desde `apps/api` sobre la base local; los números entre paréntesis son las pruebas
+seleccionadas en la re-corrida del plan 20 (2026-12-12, todas exit 0; detalle en `03.1-VALIDATION.md`).
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 | 02, 11, 15 | `tests/hojas_ruta/test_repartidor.py` (27: `test_mi_hoja_b_no_ve_la_de_a`, `test_mi_hoja_sin_hoja_hoy_es_nula`); `test_api_repartidor.py` (`test_api_coordinador_bodega_y_cuenta_403`); driver `escaner entorno sesion MiHoja main` (vitest) | e2e-dev `driver-hoja.spec.ts:74` y `driver-offline.spec.ts:11` (dev-driver) passed; el driver de dev inicia sesión y opera contra la API de dev |
+| D-02 | 06, 07, 11, 15, 17 | `test_repartidor.py` (`test_recibir_bulto_asignado_registra_custodia_del_repartidor`, `test_recibir_bulto_de_la_hoja_de_b_no_en_tu_hoja`, `test_recibir_misma_clave_misma_respuesta`); `tests/envios/test_validar_rutas.py` (50: `test_recibe_con_su_hoja`, `test_recibe_en_una_hoja_que_no_es_de_hoy`) | compuerta: 2 CUSTODIA_REPARTIDOR con actor A, hoja N.º 4 y vehículo apto de A en el payload |
+| D-03 | 06, 07, 11, 15, 17 | `test_repartidor.py -k transfer` (11: `test_transfer_registra_transferencia_con_actor_quien_recibe`, `test_transfer_bulto_asignado_409`, `test_transfer_sin_hoja_hoy_409`); `test_validar_rutas.py` (`test_transferencia_con_la_hoja_de_quien_recibe`, `test_transferencia_a_una_hoja_que_no_es_de_hoy`) | compuerta: TRANSFERENCIA con actor B, hoja N.º 5, `entrega_repartidor_id` = A y sin `custodia_id` |
+| D-04 | 01, 11, 12, 15 | `tests/test_permisos_rutas.py` (169); `test_api_repartidor.py::test_api_superficie_sin_rechazo` | no existe ruta ni dato de rechazo; un bulto no escaneado sigue ASIGNADO (compuerta: hoja N.º 4 sale con 1 bulto) |
+| D-05 | 03, 09 | `tests/hojas_ruta/test_hojas.py` (35: `test_crear_dos_veces_con_claves_distintas`, `test_crear_sin_vehiculo_con_hoja_existente_gana_la_unicidad`, `test_crear_con_fecha_fuera_de_rango`); `test_migracion_0021.py::test_una_hoja_por_repartidor_y_fecha` | dev: `hojas_ruta_unica` en `pg_indexes` y `pg_constraint`; compuerta: hojas N.º 4 y 5, una por repartidor y fecha |
+| D-06 | 03, 09, 16 | `test_hojas.py -k salida` + `test_migracion_0021.py` (12: `test_abierta_a_en_curso_con_salida_pasa`, `test_en_curso_sin_salida_falla`, `test_cerrada_no_reabre`, `test_vehiculo_no_cambia_en_curso`) | compuerta: hoja N.º 4 de ABIERTA a EN_CURSO con la salida |
+| D-07 | 07, 10, 16 | `tests/hojas_ruta/test_asignacion.py -k "desasignar or permisos"` (9); `test_validar_rutas.py` (`test_desasignado_con_la_hoja_vigente`, `test_desasignado_de_asignado_sin_hoja_vigente_lo_libera` de WR-03) | e2e-dev `rutas.spec.ts:99` asigna 2 bultos y desasigna uno (passed) |
+| D-08 | 01, 09, 10 | `tests/test_permisos.py` + `test_permisos_rutas.py` + `tests/envios/test_permisos_evento.py` (439); `test_api_hojas.py` (`test_bodega_no_crea_ni_cambia_el_vehiculo`, `test_bodega_registra_la_salida`) | `envios.asignar` y `hojas_ruta.asignar` {S, coordinador, bodega}; `hojas_ruta.salida` {S, C, B}; paridad con `docs/dominio/permisos.md` |
+| D-09 | 10, 16 | `test_asignacion.py -k lectura` (18: `test_lectura_segundo_bulto_cuenta_los_del_envio_en_la_hoja`, `test_lectura_rotulo_repetido_es_ambiguo`, `test_lectura_imile_por_su_guia_es_asignable`, `test_lectura_etiqueta_lucg_da_el_bulto_de_esa_posicion`, `test_lectura_retenido_con_el_motivo`); `HojaRuta.test.tsx` | compuerta: 2 bultos asignados por el lector, «N de M» en la tarjeta |
+| D-10 | 05, 10 | `test_asignacion.py -k avisos` (10: `test_avisos_zona_fuera_de_los_municipios_del_repartidor`, `test_avisos_repartidor_sin_municipios_no_compara`, `test_avisos_envio_sin_zona`); `tests/liquidacion/test_repartidores_rutas.py` (13: `test_municipios_al_crear_y_editar`) | `ZONA_FUERA` solo con lista no vacía (P5); tarjeta con municipio y avisos de zona aceptada tal cual (`03.1-HUMAN-UAT.md`) |
+| D-11 | 04, 10 | `test_asignacion.py -k avisos` (`test_avisos_vencido`, `test_avisos_vence_hoy`, `test_avisos_capacidad_superada_con_las_cifras`, `test_avisos_otros_bultos_en_la_hoja_de_otro_repartidor`, `test_avisos_varios_a_la_vez_no_bloquean`) | compuerta: aviso `CAPACIDAD_SUPERADA` en el bulto 2 y la asignación se completó |
+| D-12 | 10, 14, 16 | `test_asignacion.py -k mover` (7); `test_concurrencia.py` (1: `test_concurrencia_asignar_el_mismo_bulto_a_dos_hojas`) | DESASIGNADO + ASIGNADO en el mismo savepoint, idempotente |
+| D-13 | 10, 12 | `tests/test_permisos_rutas.py` (169: superficie de rutas sin asignación por lista ni masiva); `AsignacionIn`/`MovimientoIn` con un solo `bulto_id` y `extra="forbid"` | gsd-verifier: no hay endpoint de lista (criterio 3) |
+| D-14 | 03, 05, 08, 13 | `tests/vehiculos/test_catalogo.py` (24: `test_placa_se_normaliza_y_es_unica`, `test_crear_con_por_defecto_quita_la_marca_anterior`, `test_carrera_por_defecto_responde_409`, `test_propietario_repartidor_queda_autorizado`); `test_migracion_0021.py` (`test_un_solo_vehiculo_por_defecto_por_repartidor`); `Vehiculos.test.tsx` | e2e-dev `rutas.spec.ts:53` (vehículo apto y con SOAT vencido); compuerta: 3 vehículos creados por la consola |
+| D-15 | 05, 09, 14 | `tests/vehiculos/test_aptitud.py` (36: `test_vencido_el_dia_anterior_bloquea`, `test_sin_fecha_bloquea`, `test_dia_del_vencimiento_todavia_sirve`, `test_por_vencer_avisa_sin_bloquear`); `test_hojas.py` (`test_crear_con_vehiculo_no_apto`, `test_no_apto_se_evalua_en_la_fecha_de_la_hoja`, `test_salida_reevalua_la_aptitud`) | e2e-dev `rutas.spec.ts:68` (rechazo legal); compuerta: `VEHICULO_NO_APTO` con `SOAT_VENCIDO` («Requisito legal») |
+| D-16 | 05, 09, 13 | `test_aptitud.py` (`test_licencia_ausente_bloquea`, `test_licencia_vencida_o_sin_fecha_bloquea`, `test_licencia_de_categoria_que_no_incluye_la_requerida`, `test_categoria_superior_incluye_la_requerida`); `test_repartidores_rutas.py` (`test_licencia_con_categoria_se_guarda_y_se_devuelve`); `test_migracion_0021.py::test_incluye_jerarquia_de_licencias` | dev: 8 categorías de licencia; jerarquía B/C supuesta (A1, PR-13) |
+| D-17 | 04, 06, 07, 09, 14 | `test_hojas.py -k salida` (`test_salida_con_un_recibido_y_dos_asignados`, `test_salida_sin_bultos_recibidos`, `test_salida_idempotente_con_la_misma_clave`); `test_migracion_0021.py::test_salida_registrada_no_cambia`; `tests/envios/test_derivacion.py` + `test_proyeccion_protegida.py` (427); `test_cli_custodia.py` + exhaustivas (145) | compuerta: salida REGISTRADA con responsable y hora del servidor; eventos con `hoja_ruta_id` y `vehiculo_id`; `custodia-dev comparar` 1922/1922 iguales con la hoja; `Envio.tsx` muestra hoja y placa |
+| D-18 | 08, 13 | `tests/vehiculos/test_exportacion.py` (4: `test_cabecera_y_fila_de_generacion`, `test_nombre_con_formula_queda_como_texto`); `test_api_vehiculos.py::test_relacion_xlsx` | e2e-dev `rutas.spec.ts:122` (relación de vehículos, passed) |
+
+**Preguntas abiertas de RESEARCH (las siete resueltas en ADR-029, «Preguntas abiertas resueltas»):**
+1. Desasignar o mover un bulto «sin zona»: se conserva `ZONA_REQUERIDA` de 2.5; bodega se valida antes que rutas y la
+   consola lo traduce a «corrija la zona primero» (P1; planes 07, 10 y 12; `test_desasignado_de_envio_sin_zona_pide_zona_antes_que_hoja`).
+2. Lectura y escritura en el driver: recepción en una llamada y transferencia en dos pasos (lectura `TRANSFERIBLE` y
+   `POST /hojas-ruta/mia/transferencias`) (P2; planes 11 y 15).
+3. Requisitos de la salida: al menos un bulto EN_PODER_REPARTIDOR (`SALIDA_SIN_BULTOS`), aviso `ASIGNADOS_SIN_RECIBIR`
+   y aptitud re-evaluada (P3; planes 09 y 14).
+4. Cambiar el repartidor de una hoja: no se cambia ni se anula; solo se cambia el vehículo en ABIERTA; e2e y compuerta
+   con obtener-o-crear (P4; planes 09, 17 y 18).
+5. Municipios del repartidor: en la ficha; con la lista vacía no hay `ZONA_FUERA` (P5; planes 05, 10 y 13).
+6. Fechas de hoja: de hoy a hoy + 7 en Bogotá, `FECHA_INVALIDA` fuera de ese rango; tras WR-04 tampoco se asigna ni se
+   da salida en una hoja de un día pasado (P6; plan 09 y `2e0e905`).
+7. Quién registra la salida: `hojas_ruta.salida` para superadministrador, coordinador y bodega (P7; planes 01 y 09).
+
+**Supuestos de RESEARCH:**
+- A1 (jerarquía de licencias: A2 incluye A1; B1 ⊂ B2 ⊂ B3; C1/C2/C3 incluyen B1/B2/B3): A1/A2 verificados; **B y C
+  pendientes del abogado (PR-13)**. La columna `incluye` es un catálogo corregible por migración (VALIDATION §Verificaciones
+  solo manuales).
+- A2 (SOAT y RTM sirven todo el día de su vencimiento): adoptado (`test_dia_del_vencimiento_todavia_sirve`).
+- A3 (placa `AAA00A` / `AAA000`): adoptado (`test_placa_de_moto_aaa00a`, `test_placa_con_otra_forma_se_rechaza`).
+- A4 (tipos MOTO, CARRO, CAMIONETA, FURGON): adoptado; dev tiene 4 tipos de vehículo.
+- A5 (no hay bultos ASIGNADO de antes de la 0021): en dev, **«Rutas sin hoja (legado)» = 2 bultos de 1 envío**
+  (ASIGNADO o EN_PODER_REPARTIDOR sin hoja, de 2.2; ver arriba). No se corrigen a mano; tras WR-03 la consola los
+  desasigna sin hoja y se reasignan. Si en prod aparece alguno, el mismo camino.
+- A6 (el usuario `E2E_USER_REPARTIDOR` de dev tiene ficha con `usuario_id`): confirmado en la compuerta; el paso
+  `sembrar-usuario-repartidor.sh dev` (y el `dev 2` del segundo repartidor) de `sembrar-e2e` corrió en success y
+  `driver-hoja.spec.ts` operó con ambos.
+- A7 (variables de Vercel del driver y CORS ya cubren el driver en dev): confirmado; el job `apps` recibió 200 del driver
+  de dev y `driver-hoja.spec.ts` y la compuerta operaron contra la API de dev desde el build desplegado, sin tocar
+  variables. En prod, el CORS del driver es un paso humano (`docs/runbooks/primera-hoja-ruta.md`).
+
+**Diferido:** RETORNO_BODEGA y el regreso del vehículo con responsable y kilometraje (3.4; R34 cierra ahí); en 3.4 hay
+que decidir si DEVUELTO_BODEGA limpia la hoja vigente (hoy la conserva; discrepancia con la frase de ADR-029 §2, ver
+`03.1-04-SUMMARY.md`); bitácora de vehículos independiente de las hojas (solo si aparece la necesidad); varias salidas
+por día con hojas separadas (descartado por ahora); asignación por lista o masiva por zona (descartada, D-13); Plan
+Estratégico de Seguridad Vial (PR-15, cuando gerencia lo decida); cola sin conexión, instalación y sesión por
+dispositivo del driver (3.2, extendiendo «Mi hoja» sin rehacerla); IN-02 e IN-03 del front (`deferred-items.md`, cambian
+la API) e IN-01, IN-03..IN-06 de la API y IN-04 del front (informativos).
