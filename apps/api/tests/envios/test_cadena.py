@@ -403,7 +403,7 @@ def test_evento_legado_con_custodia_de_otro_sigue_derivando(
     ).scalar_one()
     guardado = Guardado(
         ("EN_PODER_REPARTIDOR", "REPARTIDOR", otro),
-        {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"])},
+        {b["id"]: (b["estado"], b["custodia_tipo"], b["custodia_id"], b["hoja_ruta_id"])},
         zona,
     )
     assert not difiere(guardado, derivar_guardado(sesion_lucg, envio))  # lo que mira `comparar`
