@@ -39,6 +39,7 @@ _COLUMNAS_HOJA = (
     " from app.hojas_ruta h join app.repartidores r on r.id = h.repartidor_id"
     " join app.vehiculos v on v.id = h.vehiculo_id where h.id = :h"
 )
+_HOJA = text(_COLUMNAS_HOJA)
 _HOJA_COMPARTIDA = text(f"{_COLUMNAS_HOJA} for share of h")
 _HOJA_PARA_ACTUALIZAR = text(f"{_COLUMNAS_HOJA} for update of h")
 
@@ -71,6 +72,11 @@ def _hoja(s: Session, consulta: TextClause, hoja_id: uuid.UUID) -> Hoja:
     if fila is None:
         raise HojaNoEncontrada()
     return Hoja(**fila)
+
+
+def hoja_sin_candado(s: Session, hoja_id: uuid.UUID) -> Hoja:
+    """La hoja sin candado (lecturas que no escriben, como la lectura para asignar)."""
+    return _hoja(s, _HOJA, hoja_id)
 
 
 def hoja_compartida(s: Session, hoja_id: uuid.UUID) -> Hoja:

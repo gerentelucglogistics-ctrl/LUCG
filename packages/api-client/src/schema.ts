@@ -2110,6 +2110,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hojas-ruta/{hoja_id}/lecturas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leer Para Asignar
+         * @description Identifica el bulto leído y dice si se puede asignar a esta hoja, con sus avisos. No escribe nada.
+         */
+        post: operations["hojas_leer_para_asignar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -4360,6 +4380,72 @@ export interface components {
             job_id: number;
         };
         /**
+         * LecturaAsignacionOut
+         * @description Lo leído en la pantalla de asignar, sin escribir nada (dos pasos como clasificar).
+         *
+         *     - ASIGNABLE: se puede asignar a esta hoja, con sus `avisos` (no bloquean, D-10, D-11).
+         *     - EN_ESTA_HOJA: ya está en esta hoja; EN_OTRA_HOJA: asignado en otra (`otra_hoja`, `movible`, D-12).
+         *     - RETENIDO: BLOQUEADO_BODEGA con el motivo vigente; NO_ASIGNABLE: otro estado (`estado_bulto`).
+         *     - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar.
+         *
+         *     `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
+         *     cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
+         *     ASIGNABLE cuenta el que se asignará: son las cifras de CAPACIDAD_SUPERADA).
+         */
+        LecturaAsignacionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "ASIGNABLE" | "EN_ESTA_HOJA" | "EN_OTRA_HOJA" | "RETENIDO" | "NO_ASIGNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "AGOTADO";
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado?: string | null;
+            /** Posicion */
+            posicion?: string | null;
+            /** Cuenta Id */
+            cuenta_id?: string | null;
+            /** Cuenta */
+            cuenta?: string | null;
+            /** Municipio Codigo */
+            municipio_codigo?: string | null;
+            /** Municipio */
+            municipio?: string | null;
+            estado_bulto?: components["schemas"]["EstadoOperativo"] | null;
+            /**
+             * Avisos
+             * @default []
+             */
+            avisos: ("ZONA_FUERA" | "SIN_ZONA" | "VENCIDO" | "VENCE_HOY" | "CAPACIDAD_SUPERADA" | "OTRA_HOJA")[];
+            /** En Esta Hoja */
+            en_esta_hoja?: string | null;
+            /** Ocupacion */
+            ocupacion?: string | null;
+            otra_hoja?: components["schemas"]["OtraHojaOut"] | null;
+            /**
+             * Movible
+             * @default false
+             */
+            movible: boolean;
+            /** Motivo Retenido */
+            motivo_retenido?: string | null;
+            /**
+             * Elegido Por Guia
+             * @default false
+             */
+            elegido_por_guia: boolean;
+            /**
+             * Candidatos
+             * @default []
+             */
+            candidatos: components["schemas"]["CandidatoBultoOut"][];
+        };
+        /**
          * LecturaBodegaIn
          * @description Una lectura del lector o la cámara en bodega (no escribe nada).
          */
@@ -4782,6 +4868,26 @@ export interface components {
             razon_social: string;
             /** Nit */
             nit: string;
+        };
+        /**
+         * OtraHojaOut
+         * @description La hoja en la que ya está el bulto (EN_OTRA_HOJA) o la de otro bulto del mismo envío (OTRA_HOJA).
+         */
+        OtraHojaOut: {
+            /**
+             * Hoja Ruta Id
+             * Format: uuid
+             */
+            hoja_ruta_id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /** Repartidor Nombre */
+            repartidor_nombre: string;
         };
         /**
          * PaginaActasOut
@@ -10270,6 +10376,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HojaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_leer_para_asignar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LecturaBodegaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LecturaAsignacionOut"];
                 };
             };
             /** @description Validation Error */

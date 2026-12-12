@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import Principal
 from app.modules.bodega.bloqueos import retener
 from app.modules.bodega.esquemas import RetencionIn
-from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_etiqueta
@@ -35,7 +35,7 @@ from tests.envios.conftest import (
     payload_bodega,
     zona_de_catalogo,
 )
-from tests.fabricas import crear_cuenta
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta
 from tests.fabricas_bodega import (
     EnvioBultos,
     crear_conteo,
@@ -90,13 +90,17 @@ def bodega(actores: ActoresRutas) -> Principal:
 @pytest.fixture
 def hoja_a(sesion_lucg: Session, actores: ActoresRutas) -> uuid.UUID:
     """Hoja ABIERTA de hoy del repartidor A (sin municipios) con su vehículo por defecto (capacidad 30)."""
-    return crear_hoja(sesion_lucg, repartidor_id=actores.repartidor_a.repartidor_id, vehiculo_id=actores.vehiculo_a)
+    return crear_hoja(
+        sesion_lucg, repartidor_id=actores.repartidor_a.repartidor_id, vehiculo_id=actores.vehiculo_a
+    )
 
 
 @pytest.fixture
 def hoja_b(sesion_lucg: Session, actores: ActoresRutas) -> uuid.UUID:
     """Hoja ABIERTA de hoy del repartidor B."""
-    return crear_hoja(sesion_lucg, repartidor_id=actores.repartidor_b.repartidor_id, vehiculo_id=actores.vehiculo_b)
+    return crear_hoja(
+        sesion_lucg, repartidor_id=actores.repartidor_b.repartidor_id, vehiculo_id=actores.vehiculo_b
+    )
 
 
 def _hoja_de_repartidor(
@@ -113,21 +117,31 @@ def _disponible(s: Session, cuenta: uuid.UUID, operacion: Actores, *, n: int = 1
 
 
 def _guia(s: Session, envio_id: uuid.UUID) -> str:
-    guia: str = s.execute(text("select guia_lucg from app.envios where id = :e"), {"e": envio_id}).scalar_one()
+    guia: str = s.execute(
+        text("select guia_lucg from app.envios where id = :e"), {"e": envio_id}
+    ).scalar_one()
     return guia
+
+
+def _contexto_coordinador(s: Session) -> None:
+    s.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
 
 
 def _asignar_por_servicio(
     s: Session, operacion: Actores, envio_id: uuid.UUID, bulto_id: uuid.UUID, hoja_id: uuid.UUID
 ) -> None:
-    """ASIGNADO directo por `registrar_evento` (preparación), con el payload de la hoja (ADR-029 §3)."""
+    """ASIGNADO directo por `registrar_evento` (preparación), con el payload de la hoja (ADR-029 §3). Vuelve
+    antes al contexto de coordinador de la sesión (el servicio fija el del principal)."""
+    _contexto_coordinador(s)
     h = hoja_sin_candado(s, hoja_id)
     payload = {
         "hoja_ruta_id": str(h.id),
         "vehiculo_id": str(h.vehiculo_id),
         "repartidor_id": str(h.repartidor_id),
     }
-    registrar_evento(s, de_usuario(operacion, T.ASIGNADO, envio_id=envio_id, bulto_id=bulto_id, payload=payload))
+    registrar_evento(
+        s, de_usuario(operacion, T.ASIGNADO, envio_id=envio_id, bulto_id=bulto_id, payload=payload)
+    )
 
 
 def _corregir(s: Session, operacion: Actores, envio_id: uuid.UUID, estado: E) -> None:
