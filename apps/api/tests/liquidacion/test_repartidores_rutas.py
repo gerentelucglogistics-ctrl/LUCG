@@ -80,9 +80,7 @@ def test_categoria_fuera_del_catalogo_es_422(api_lectura: TestClient, cabeceras_
 
 def test_categoria_demasiado_larga_es_422(api_lectura: TestClient, cabeceras_lectura: Cabeceras) -> None:
     h = cabeceras_lectura()
-    r = api_lectura.post(
-        REP, json={"nombre": f"X {sufijo()}", "documentos": [_licencia("ABCDE")]}, headers=h
-    )
+    r = api_lectura.post(REP, json={"nombre": f"X {sufijo()}", "documentos": [_licencia("ABCDE")]}, headers=h)
     assert r.status_code == 422
 
 
@@ -177,7 +175,9 @@ def test_aviso_dias_es_publico(sesion_lucg: Session) -> None:
     fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
     sesion_lucg.execute(text("update app.parametros set valor = '12' where clave = 'documentos_aviso_dias'"))
     assert aviso_dias(sesion_lucg) == 12
-    sesion_lucg.execute(text("update app.parametros set valor = 'x' where clave = 'documentos_aviso_dias'"))
+    sesion_lucg.execute(
+        text("update app.parametros set valor = :v where clave = 'documentos_aviso_dias'"), {"v": '"x"'}
+    )
     assert aviso_dias(sesion_lucg) == AVISO_DIAS_DEFECTO
 
 

@@ -162,3 +162,17 @@ class VencimientoRequerido(ErrorDominio):
         super().__init__(
             "VENCIMIENTO_REQUERIDO", "Este tipo de documento exige fecha de vencimiento", status=422
         )
+
+
+class CategoriaInvalida(ErrorDominio):
+    """Categoría fuera del catálogo activo, o categoría en un documento que no es LICENCIA. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("CATEGORIA_INVALIDA", "La categoría de la licencia no es válida", status=422)
+
+
+class MunicipioInvalido(ErrorDominio):
+    """Municipio fuera del catálogo app.municipios. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("MUNICIPIO_INVALIDO", "El municipio no es válido", status=422)
