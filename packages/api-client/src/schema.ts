@@ -2026,6 +2026,66 @@ export interface paths {
         patch: operations["vehiculos_editar"];
         trace?: never;
     };
+    "/api/v1/hojas-ruta/mia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mi Hoja
+         * @description Mi hoja de hoy con los bultos por recibir y recibidos, sin datos del destinatario.
+         */
+        get: operations["hojas_mi_hoja"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/mia/recepciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recibir
+         * @description Lee un bulto: si está asignado en mi hoja, queda recibido (EN_PODER_REPARTIDOR) en esta llamada.
+         */
+        post: operations["hojas_recibir"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/mia/transferencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transferir
+         * @description Recibo un bulto que tiene otro repartidor: queda en mi poder y en mi hoja de hoy.
+         */
+        post: operations["hojas_transferir"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hojas-ruta": {
         parameters: {
             query?: never;
@@ -4288,6 +4348,35 @@ export interface components {
             avisos: components["schemas"]["AvisoHojaOut"][];
         };
         /**
+         * HojaRepartidorOut
+         * @description La hoja del repartidor de la sesión con sus bultos por recibir y recibidos.
+         */
+        HojaRepartidorOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTA" | "EN_CURSO" | "CERRADA";
+            /** Vehiculo Placa */
+            vehiculo_placa: string;
+            /** Por Recibir */
+            por_recibir: components["schemas"]["BultoHojaOut"][];
+            /** Recibidos */
+            recibidos: components["schemas"]["BultoHojaOut"][];
+        };
+        /**
          * HojaResumenOut
          * @description Una hoja en la lista del día: `asignados` = bultos ASIGNADO (por recibir) y `recibidos` = el resto de
          *     los bultos con esta hoja vigente.
@@ -4861,6 +4950,18 @@ export interface components {
             items: components["schemas"]["ItemOut"][];
         };
         /**
+         * MiHojaOut
+         * @description «Mi hoja» de una fecha (por defecto hoy en Bogotá); `hoja` es null si el repartidor no tiene hoja.
+         */
+        MiHojaOut: {
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            hoja: components["schemas"]["HojaRepartidorOut"] | null;
+        };
+        /**
          * MotivoCuentaIn
          * @description Motivo obligatorio para desactivar o reactivar una cuenta (D-11).
          */
@@ -5341,6 +5442,44 @@ export interface components {
             repartidor_id: string | null;
             /** Motivo */
             motivo: string;
+        };
+        /**
+         * RecepcionOut
+         * @description Resultado de leer un bulto en el driver (D-02): RECIBIDO registra CUSTODIA_REPARTIDOR en la misma
+         *     llamada; TRANSFERIBLE lleva el nombre de quien lo tiene; lo demás no escribe nada.
+         */
+        RecepcionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "RECIBIDO" | "YA_RECIBIDO" | "TRANSFERIBLE" | "NO_EN_TU_HOJA" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "SIN_HOJA";
+            /** Evento Id */
+            evento_id?: string | null;
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado?: string | null;
+            /** Posicion */
+            posicion?: string | null;
+            /** Municipio */
+            municipio?: string | null;
+            estado_bulto?: components["schemas"]["EstadoOperativo"] | null;
+            /** Entrega Repartidor Nombre */
+            entrega_repartidor_nombre?: string | null;
+            /** Recibidos */
+            recibidos?: number | null;
+            /** Total */
+            total?: number | null;
+            /**
+             * Candidatos
+             * @default []
+             */
+            candidatos: components["schemas"]["CandidatoBultoOut"][];
         };
         /** ReceptorOpcionOut */
         ReceptorOpcionOut: {
@@ -6226,6 +6365,50 @@ export interface components {
             hora_dispositivo: string | null;
             /** Custodia Nombre */
             readonly custodia_nombre: string;
+        };
+        /**
+         * TransferenciaIn
+         * @description Recibir un bulto que tiene otro repartidor (D-03), después de una lectura TRANSFERIBLE. Sin datos del
+         *     destinatario (Ley 1581).
+         */
+        TransferenciaIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * TransferenciaOut
+         * @description Resultado de la transferencia: el bulto queda en poder de quien recibe y en su hoja de hoy.
+         */
+        TransferenciaOut: {
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Hoja Ruta Id
+             * Format: uuid
+             */
+            hoja_ruta_id: string;
+            estado_bulto: components["schemas"]["EstadoOperativo"];
         };
         /**
          * UrlFotoOut
@@ -10410,6 +10593,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VehiculoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_mi_hoja: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MiHojaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_recibir: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LecturaBodegaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecepcionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_transferir: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferenciaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferenciaOut"];
                 };
             };
             /** @description Validation Error */
