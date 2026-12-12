@@ -103,3 +103,35 @@ bulto con la proyección guardada):
 | Comprobación | Resultado |
 |---|---|
 | Sin errores nuevos de rutas, vehículos, envíos ni driver tras el despliegue | release `06b575a` registrado por el job `sentry` (success). Como en 2.2–2.5, la organización de Sentry no es consultable desde la sesión; sustituto: logs de Railway dev (`scripts/railway-dev.sh logs`) tras el despliegue, e2e-dev y la compuerta: `api` 1049 líneas (162 peticiones a `/vehiculos`, `/hojas…` y `/repartidor…`; códigos 200, 201, 202, 401, 403, 404, 409 y 422) y `worker` 143 líneas: **0 trazas, 0 excepciones, 0 respuestas 5xx** |
+
+## Compuerta 3.1
+
+`bash scripts/compuerta-3-1.sh todo <carpeta privada en el scratchpad de la sesión>` contra la consola, el driver y la API de
+dev, el 2026-12-12 (09:45–09:46 UTC), corrida `E2E-RUT-MXK8C0BF7763`, **exit 0** en el primer intento (preparar → hoja →
+asignar → recibir → transferir → verificar, 2 passed por paso: setup y el paso). Repartidores A y B del simulacro creados en
+el ciclo 1 por el paso «Repartidores del simulacro 3.1» de `sembrar-e2e` (camino 1 del plan 18). Nada de la carpeta
+privada se copió al repo; aquí solo hay códigos sintéticos, conteos, números e ids. Los eventos y la hoja se
+re-comprobaron con el MCP de Supabase (solo `select`).
+
+Cuenta del simulacro `fb6086ff-a931-4266-88e7-a071d28d5af5`; envío `bff0d663-b303-4c1a-9250-6966aae2afda`
+(`E2E-RUT-MXK8C0BF7763`, 2 bultos: `…3c92` y `…8124`); coordinador `3a73d973-a42e-415a-93b5-15c7d29af54f`; usuario A
+`1e0fdabe-ca39-4f81-a5c6-2ad827dc7402`; usuario B `bc26bb69-f6d6-4129-9c48-5eb77d279817`.
+
+| Paso | Resultado |
+|---|---|
+| Vehículos de A por la consola | 2: apto `a218954d-0f37-461d-989e-2922b399167c` (capacidad 1) y con SOAT vencido `8dfd63b5-8167-4ee7-90ae-fbc2477fdec4`; B con su vehículo apto `4b84cea0-bcf0-4615-9b26-b43d8e440c61` |
+| Rechazo legal | hoja de A con el vehículo vencido → **VEHICULO_NO_APTO** con motivo **SOAT_VENCIDO** («Requisito legal») |
+| Hoja de A | **N.º 4** (`d974138f-29ed-4d9b-bba9-9f34627150fe`), creada ABIERTA con el apto; `hoja_reusada` = false |
+| Hoja de B | **N.º 5** (`8775bed4-e48e-417b-98bf-af56a37c241c`), ABIERTA; `hoja_reusada` = false |
+| Asignación por escaneo (lector) | 2 bultos a la hoja de A; avisos vistos: bulto 1 ninguno, bulto 2 **CAPACIDAD_SUPERADA** (no bloquea); 2 eventos ASIGNADO con `hoja_ruta_id` y `vehiculo_id` de la hoja de A, actor = coordinador |
+| Recepción por A en el driver (D-02) | 2 recibidos: 2 eventos **CUSTODIA_REPARTIDOR** con actor A, `hoja_ruta_id` = hoja N.º 4 y `vehiculo_id` = apto de A en el payload |
+| Transferencia a B (D-03) | 1: bulto 2, evento **TRANSFERENCIA** con actor B, `hoja_ruta_id` = hoja N.º 5 y `vehiculo_id` de B, `entrega_repartidor_id` = usuario A y **sin `custodia_id`** en el payload |
+| Salida de la hoja de A (D-17) | REGISTRADA: `salida_autorizada_por` = coordinador del simulacro, `salida_en` = 2026-12-12 09:46:29 UTC (hora del servidor); hoja N.º 4 en **EN_CURSO** con 1 bulto; hoja N.º 5 sigue ABIERTA con 1 bulto |
+| Verificar | bulto 1 EN_PODER_REPARTIDOR con custodia REPARTIDOR de A y hoja vigente N.º 4; bulto 2 EN_PODER_REPARTIDOR con B y hoja vigente N.º 5 |
+| `custodia-dev comparar --cuenta fb6086ff-…` | revisados: 1, iguales: 1, **distintos: 0** |
+
+La corrida no reusó hojas del día (`hoja_reusada` = a:false, b:false), así que no aplica la salida «EXISTENTE».
+
+Prueba con cámara real en Android e iPhone: verificación manual que no bloquea la fase (VALIDATION §Verificaciones solo
+manuales). Revisión humana sugerida (cubierta por e2e): escaneo rápido de la consola (CR-01) y cola de lectura del driver
+(WR-03/04).
