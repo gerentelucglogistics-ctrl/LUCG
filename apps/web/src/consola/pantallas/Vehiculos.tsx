@@ -405,7 +405,9 @@ export function Vehiculos() {
     ...(porVencer ? { documentos: POR_VENCER } : {}),
   };
   const consulta = useVehiculos(filtros);
-  const [dialogo, setDialogo] = useState<{ tipo: "editar"; vehiculo: Vehiculo | null } | { tipo: "desactivar"; vehiculo: Vehiculo } | null>(null);
+  const [dialogo, setDialogo] = useState<{ vehiculo: Vehiculo | null } | null>(null);
+  // La desactivación va aparte del diálogo de edición: abrir otro diálogo no la desmonta y su resultado siempre llega.
+  const [desactivando, setDesactivando] = useState<Vehiculo | null>(null);
   const [aviso, setAviso] = useState<AvisoPantalla | null>(null);
   const [descargando, setDescargando] = useState(false);
   const [falloDescarga, setFalloDescarga] = useState<string | null>(null);
@@ -418,6 +420,10 @@ export function Vehiculos() {
   const terminar: AlTerminar = (a) => {
     setAviso(a);
     setDialogo(null);
+  };
+  const terminarDesactivar: AlTerminar = (a) => {
+    if (a) setAviso(a);
+    setDesactivando(null);
   };
 
   async function bajar() {
@@ -451,18 +457,22 @@ export function Vehiculos() {
               <div className="flex flex-wrap gap-2">
                 <Boton
                   variante="secundario"
-                  disabled={!enLinea}
+                  disabled={!enLinea || desactivando?.id === v.id}
                   aria-label={"Editar " + v.placa}
-                  onClick={() => abrir({ tipo: "editar", vehiculo: v })}
+                  onClick={() => abrir({ vehiculo: v })}
                 >
                   Editar
                 </Boton>
                 {v.activo ? (
                   <Boton
                     variante="secundario"
-                    disabled={!enLinea}
+                    disabled={!enLinea || desactivando !== null}
+                    ocupado={desactivando?.id === v.id}
                     aria-label={"Desactivar " + v.placa}
-                    onClick={() => abrir({ tipo: "desactivar", vehiculo: v })}
+                    onClick={() => {
+                      setAviso(null);
+                      setDesactivando(v);
+                    }}
                   >
                     Desactivar
                   </Boton>
@@ -489,7 +499,7 @@ export function Vehiculos() {
             Descargar relación de vehículos
           </Boton>
           {puedeEditar ? (
-            <Boton disabled={!enLinea} onClick={() => abrir({ tipo: "editar", vehiculo: null })}>
+            <Boton disabled={!enLinea} onClick={() => abrir({ vehiculo: null })}>
               Nuevo vehículo
             </Boton>
           ) : null}
@@ -547,14 +557,16 @@ export function Vehiculos() {
           )
         }
       </EstadoConsulta>
-      {dialogo?.tipo === "editar" ? (
+      {dialogo ? (
         <DialogoVehiculo
           vehiculo={dialogo.vehiculo}
           alCerrar={() => setDialogo(null)}
           alGuardado={(texto) => terminar({ tipo: "ok", texto })}
         />
       ) : null}
-      {dialogo?.tipo === "desactivar" ? <DialogoDesactivar vehiculo={dialogo.vehiculo} alTerminar={terminar} /> : null}
+      {desactivando ? (
+        <DialogoDesactivar key={desactivando.id} vehiculo={desactivando} alTerminar={terminarDesactivar} />
+      ) : null}
     </div>
   );
 }

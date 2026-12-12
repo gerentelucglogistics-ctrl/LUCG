@@ -281,6 +281,29 @@ describe("Vehículos", () => {
     expect(await screen.findByText("Vehículo ABC12D desactivado.")).toBeInTheDocument();
   });
 
+  it("abrir otro diálogo mientras se desactiva no pierde el resultado (WR-10)", async () => {
+    permisos = ["vehiculos.editar"];
+    responder();
+    let responderPatch: (v: unknown) => void = () => undefined;
+    PATCH.mockReturnValue(new Promise((r) => (responderPatch = r)));
+    abrir();
+    await userEvent.click((await screen.findAllByRole("button", { name: "Desactivar ABC12D" }))[0]);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desactivar" }));
+    await waitFor(() => expect(PATCH).toHaveBeenCalledOnce());
+    // Mientras la API responde, la fila no deja desactivar de nuevo ni editar ese vehículo.
+    for (const b of screen.getAllByRole("button", { name: "Desactivar ABC12D" })) expect(b).toBeDisabled();
+    for (const b of screen.getAllByRole("button", { name: "Editar ABC12D" })) expect(b).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo vehículo" }));
+    await screen.findByRole("dialog", { name: "Nuevo vehículo" });
+    responderPatch({
+      data: undefined,
+      error: { title: "HOJA_NO_ABIERTA", detail: "x" },
+      response: new Response(null, { status: 409 }),
+    });
+    expect(await screen.findByText("La hoja de ruta ya no está abierta.")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Nuevo vehículo" })).toBeInTheDocument();
+  });
+
   describe("relación de vehículos", () => {
     const clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     beforeEach(() => {
