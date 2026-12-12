@@ -3308,6 +3308,8 @@ export interface components {
             numero: string;
             /** Vence */
             vence?: string | null;
+            /** Categoria */
+            categoria?: string | null;
         };
         /** DocumentoRepartidorOut */
         DocumentoRepartidorOut: {
@@ -3320,6 +3322,8 @@ export interface components {
             numero: string;
             /** Vence */
             vence?: string | null;
+            /** Categoria */
+            categoria?: string | null;
             /**
              * Estado
              * @enum {string}
@@ -4869,6 +4873,8 @@ export interface components {
             vinculacion?: string | null;
             /** Documentos */
             documentos?: components["schemas"]["DocumentoRepartidorIn"][] | null;
+            /** Municipios */
+            municipios?: string[] | null;
         };
         /** RepartidorIn */
         RepartidorIn: {
@@ -4887,6 +4893,8 @@ export interface components {
             vinculacion?: string | null;
             /** Documentos */
             documentos?: components["schemas"]["DocumentoRepartidorIn"][] | null;
+            /** Municipios */
+            municipios?: string[];
         };
         /** RepartidorLiquidacionOut */
         RepartidorLiquidacionOut: {
@@ -4940,6 +4948,8 @@ export interface components {
              * @enum {string}
              */
             alerta_documentos: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_DOCUMENTOS";
+            /** Municipios */
+            municipios: string[];
         };
         /**
          * ReporteCierreImileOut

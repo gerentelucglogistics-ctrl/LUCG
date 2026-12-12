@@ -27,6 +27,13 @@ Monto = Annotated[Decimal, Field(ge=0, decimal_places=2)]
 Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 NumeroDocumento = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 NumeroDocumentoFicha = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+#: Código de app.categorias_licencia (A1..C3); la API lo valida contra el catálogo activo.
+CategoriaLicencia = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=4)
+]
+#: Código de app.municipios (DANE); la API lo valida contra el catálogo.
+CodigoMunicipio = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10)]
+Municipios = Annotated[list[CodigoMunicipio], Field(max_length=50)]
 
 
 class SugerenciaOut(BaseModel):
@@ -86,6 +93,8 @@ class DocumentoRepartidorIn(BaseModel):
     tipo: TipoDocumentoRepartidor
     numero: NumeroDocumentoFicha
     vence: date | None = None
+    #: Solo LICENCIA (PR-13, D-16): opcional al guardar, exigida por la aptitud del vehículo (ADR-029 §4).
+    categoria: CategoriaLicencia | None = None
 
 
 class DocumentoRepartidorOut(DocumentoRepartidorIn):
@@ -99,6 +108,8 @@ class RepartidorIn(BaseModel):
     activo: bool = True
     vinculacion: str | None = None
     documentos: list[DocumentoRepartidorIn] | None = None
+    #: Municipios donde reparte (D-10, aviso de zona de la hoja de ruta).
+    municipios: Municipios = Field(default_factory=list)
 
 
 class RepartidorCambiosIn(BaseModel):
@@ -108,6 +119,8 @@ class RepartidorCambiosIn(BaseModel):
     activo: bool | None = None
     vinculacion: str | None = None
     documentos: list[DocumentoRepartidorIn] | None = None
+    #: Ausente o nulo: no cambian.
+    municipios: Municipios | None = None
 
 
 class RepartidorOut(BaseModel):
@@ -121,6 +134,7 @@ class RepartidorOut(BaseModel):
     usuario_id: uuid.UUID | None
     documentos: list[DocumentoRepartidorOut]
     alerta_documentos: AlertaDocumentos
+    municipios: list[str]
 
 
 class TarifaIn(BaseModel):
