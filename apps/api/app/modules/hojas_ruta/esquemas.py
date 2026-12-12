@@ -149,7 +149,9 @@ class LecturaAsignacionOut(BaseModel):
     - RETENIDO: BLOQUEADO_BODEGA con el motivo vigente; NO_ASIGNABLE: otro estado (`estado_bulto`).
     - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar.
 
-    `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M» con la capacidad del vehículo.
+    `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
+    cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
+    ASIGNABLE cuenta el que se asignará: son las cifras de CAPACIDAD_SUPERADA).
     """
 
     resultado: ResultadoAsignacion
@@ -165,6 +167,7 @@ class LecturaAsignacionOut(BaseModel):
     estado_bulto: EstadoOperativo | None = None
     avisos: list[AvisoAsignacion] = []
     en_esta_hoja: str | None = None
+    ocupacion: str | None = None
     otra_hoja: OtraHojaOut | None = None
     movible: bool = False
     motivo_retenido: str | None = None

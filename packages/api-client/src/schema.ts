@@ -2110,6 +2110,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hojas-ruta/{hoja_id}/lecturas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leer Para Asignar
+         * @description Identifica el bulto leído y dice si se puede asignar a esta hoja, con sus avisos. No escribe nada.
+         */
+        post: operations["hojas_leer_para_asignar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/asignaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asignar
+         * @description Asigna el bulto a la hoja (ASIGNADO con la hoja y su vehículo); ya en esta hoja → EN_ESTA_HOJA.
+         */
+        post: operations["hojas_asignar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/desasignaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Desasignar
+         * @description Quita de la hoja un bulto que sigue ASIGNADO (DESASIGNADO → DISPONIBLE_ASIGNACION).
+         */
+        post: operations["hojas_desasignar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/movimientos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mover
+         * @description Mueve a esta hoja un bulto asignado en otra: DESASIGNADO y ASIGNADO en una transacción.
+         */
+        post: operations["hojas_mover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prueba-campo/ruta": {
         parameters: {
             query?: never;
@@ -2402,6 +2482,56 @@ export interface components {
         AnularConteoIn: {
             /** Motivo */
             motivo: string;
+        };
+        /**
+         * AsignacionIn
+         * @description Asignar un bulto a la hoja (ASIGNADO). La `Idempotency-Key` la genera la consola por lectura. Sin datos
+         *     del destinatario (Ley 1581).
+         */
+        AsignacionIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * AsignacionOut
+         * @description Resultado de asignar: ASIGNADO (con el evento) o EN_ESTA_HOJA (ya estaba, sin evento), con «N de M».
+         */
+        AsignacionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "ASIGNADO" | "EN_ESTA_HOJA";
+            /** Evento Id */
+            evento_id?: string | null;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Hoja Ruta Id
+             * Format: uuid
+             */
+            hoja_ruta_id: string;
+            estado_bulto: components["schemas"]["EstadoOperativo"];
+            /** En Esta Hoja */
+            en_esta_hoja: number;
+            /** Capacidad */
+            capacidad: number;
         };
         /**
          * Avance
@@ -3410,6 +3540,46 @@ export interface components {
             observacion?: string | null;
         };
         /**
+         * DesasignacionIn
+         * @description Quitar un bulto ASIGNADO de la hoja (DESASIGNADO, D-07). Sin datos del destinatario (Ley 1581).
+         */
+        DesasignacionIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * DesasignacionOut
+         * @description Resultado de desasignar: el bulto vuelve a DISPONIBLE_ASIGNACION sin hoja.
+         */
+        DesasignacionOut: {
+            /**
+             * Evento Id
+             * Format: uuid
+             */
+            evento_id: string;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            estado_bulto: components["schemas"]["EstadoOperativo"];
+            /** En Esta Hoja */
+            en_esta_hoja: number;
+        };
+        /**
          * DesbloqueoIn
          * @description Liberar los bultos retenidos del envío, o solo `bulto_id` (D-17). `zona_id` es obligatoria si el envío
          *     aún no tiene zona (ZONA_REQUERIDA).
@@ -4360,6 +4530,72 @@ export interface components {
             job_id: number;
         };
         /**
+         * LecturaAsignacionOut
+         * @description Lo leído en la pantalla de asignar, sin escribir nada (dos pasos como clasificar).
+         *
+         *     - ASIGNABLE: se puede asignar a esta hoja, con sus `avisos` (no bloquean, D-10, D-11).
+         *     - EN_ESTA_HOJA: ya está en esta hoja; EN_OTRA_HOJA: asignado en otra (`otra_hoja`, `movible`, D-12).
+         *     - RETENIDO: BLOQUEADO_BODEGA con el motivo vigente; NO_ASIGNABLE: otro estado (`estado_bulto`).
+         *     - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar.
+         *
+         *     `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
+         *     cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
+         *     ASIGNABLE cuenta el que se asignará: son las cifras de CAPACIDAD_SUPERADA).
+         */
+        LecturaAsignacionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "ASIGNABLE" | "EN_ESTA_HOJA" | "EN_OTRA_HOJA" | "RETENIDO" | "NO_ASIGNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "AGOTADO";
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado?: string | null;
+            /** Posicion */
+            posicion?: string | null;
+            /** Cuenta Id */
+            cuenta_id?: string | null;
+            /** Cuenta */
+            cuenta?: string | null;
+            /** Municipio Codigo */
+            municipio_codigo?: string | null;
+            /** Municipio */
+            municipio?: string | null;
+            estado_bulto?: components["schemas"]["EstadoOperativo"] | null;
+            /**
+             * Avisos
+             * @default []
+             */
+            avisos: ("ZONA_FUERA" | "SIN_ZONA" | "VENCIDO" | "VENCE_HOY" | "CAPACIDAD_SUPERADA" | "OTRA_HOJA")[];
+            /** En Esta Hoja */
+            en_esta_hoja?: string | null;
+            /** Ocupacion */
+            ocupacion?: string | null;
+            otra_hoja?: components["schemas"]["OtraHojaOut"] | null;
+            /**
+             * Movible
+             * @default false
+             */
+            movible: boolean;
+            /** Motivo Retenido */
+            motivo_retenido?: string | null;
+            /**
+             * Elegido Por Guia
+             * @default false
+             */
+            elegido_por_guia: boolean;
+            /**
+             * Candidatos
+             * @default []
+             */
+            candidatos: components["schemas"]["CandidatoBultoOut"][];
+        };
+        /**
          * LecturaBodegaIn
          * @description Una lectura del lector o la cámara en bodega (no escribe nada).
          */
@@ -4652,6 +4888,68 @@ export interface components {
             /** Motivo */
             motivo: string;
         };
+        /**
+         * MovimientoIn
+         * @description Mover un bulto ASIGNADO de otra hoja a esta (D-12): DESASIGNADO y ASIGNADO en una transacción.
+         *     `confirma` debe ser `true`. Sin datos del destinatario (Ley 1581).
+         */
+        MovimientoIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Confirma
+             * @constant
+             */
+            confirma: true;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * MovimientoOut
+         * @description Resultado de mover: los dos eventos y la hoja de origen.
+         */
+        MovimientoOut: {
+            /**
+             * Desasignado Id
+             * Format: uuid
+             */
+            desasignado_id: string;
+            /**
+             * Asignado Id
+             * Format: uuid
+             */
+            asignado_id: string;
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Hoja Origen Id
+             * Format: uuid
+             */
+            hoja_origen_id: string;
+            /**
+             * Hoja Ruta Id
+             * Format: uuid
+             */
+            hoja_ruta_id: string;
+            /** En Esta Hoja */
+            en_esta_hoja: number;
+            /** Capacidad */
+            capacidad: number;
+        };
         /** Multa */
         Multa: {
             /** Tipo */
@@ -4782,6 +5080,26 @@ export interface components {
             razon_social: string;
             /** Nit */
             nit: string;
+        };
+        /**
+         * OtraHojaOut
+         * @description La hoja en la que ya está el bulto (EN_OTRA_HOJA) o la de otro bulto del mismo envío (OTRA_HOJA).
+         */
+        OtraHojaOut: {
+            /**
+             * Hoja Ruta Id
+             * Format: uuid
+             */
+            hoja_ruta_id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /** Repartidor Nombre */
+            repartidor_nombre: string;
         };
         /**
          * PaginaActasOut
@@ -10270,6 +10588,157 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HojaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_leer_para_asignar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LecturaBodegaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LecturaAsignacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_asignar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AsignacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsignacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_desasignar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DesasignacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesasignacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_mover: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovimientoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovimientoOut"];
                 };
             };
             /** @description Validation Error */
