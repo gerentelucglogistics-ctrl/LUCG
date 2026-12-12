@@ -14,3 +14,13 @@
     que la crea (cualquiera que llame `hoja_de` / `vehiculo_apto`) falla por `vehiculos_placa`. Arreglo:
     `crear_vehiculo` toma la placa de `placa_libre(con)`, que salta las placas ya presentes en `app.vehiculos`.
     La corrida completa del plan 10 (5032 pasaron) no la reprodujo; el arreglo elimina la causa.
+
+## Revisión de código del front (03.1-REVIEW-front.md)
+
+- **IN-02: el vehículo por defecto se calcula en el navegador.** `DialogoNuevaHoja` lo deduce de
+  `vehiculos[].conductores[].por_defecto`. Necesita que la API exponga `vehiculo_por_defecto_id` del repartidor (o
+  una vista previa de la hoja) para que la consola solo lo muestre. Cambio de API: queda para el fixer de `apps/api`
+  o para una fase siguiente.
+- **IN-03: el límite de fecha de la hoja está escrito en un texto de la consola.** `FECHA_INVALIDA` dice «entre hoy
+  y los próximos 7 días». Lo limpio es que la API mande el límite en `extra` (o un `detail` operativo) y la consola
+  lo use. Cambio de API.
