@@ -16,12 +16,13 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.core.errors import ErrorDominio
 from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_etiqueta
 from app.modules.hojas_ruta.comun import NAMESPACE_RUTAS, hoja_sin_candado
-from app.modules.hojas_ruta.esquemas import RecepcionIn, RecepcionOut
-from app.modules.hojas_ruta.repartidor import mi_hoja, recibir
+from app.modules.hojas_ruta.esquemas import RecepcionIn, RecepcionOut, TransferenciaIn
+from app.modules.hojas_ruta.repartidor import mi_hoja, recibir, transferir
 from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.envios.conftest import Actores, crear_actores, de_usuario
 from tests.fabricas import CONTEXTO_COORDINADOR
@@ -429,3 +430,207 @@ def test_recibir_con_hoja_en_curso_recarga(
     _asignar(s, operacion, e, hoja)
     r = recibir(s, rep_a, _leer(e.codigos[0]), _clave())
     assert r.resultado == "RECIBIDO" and _bulto(s, e.bultos[0])["hoja_ruta_id"] == hoja
+
+
+# --- transferencia escaneada por quien recibe (D-03, Pitfalls 5 y 6) ------------------------------------
+
+
+def _transfer(bulto_id: uuid.UUID) -> TransferenciaIn:
+    return TransferenciaIn(bulto_id=bulto_id, hora_dispositivo=AHORA)
+
+
+def _en_poder_de_a(
+    s: Session, operacion: Actores, cuenta: uuid.UUID, rep_a: Principal, hoja_a: uuid.UUID
+) -> EnvioBultos:
+    """Envío de un bulto ASIGNADO a la hoja de A y recibido por A (EN_PODER_REPARTIDOR, custodia de A)."""
+    e = _disponible(s, cuenta, operacion)
+    _asignar(s, operacion, e, hoja_a)
+    assert recibir(s, rep_a, _leer(e.codigos[0]), _clave()).resultado == "RECIBIDO"
+    return e
+
+
+def _eventos_de_actor(s: Session, envio_id: uuid.UUID, actor: uuid.UUID) -> int:
+    return int(
+        s.execute(
+            text("select count(*) from app.eventos where envio_id = :e and actor_id = :a"),
+            {"e": envio_id, "a": actor},
+        ).scalar_one()
+    )
+
+
+def _error(exc: pytest.ExceptionInfo[ErrorDominio]) -> tuple[str, int]:
+    return exc.value.codigo, exc.value.status
+
+
+def test_transfer_registra_transferencia_con_actor_quien_recibe(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    actores: ActoresRutas,
+    rep_a: Principal,
+    rep_b: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _en_poder_de_a(s, operacion, cuenta_directo, rep_a, hoja_a)
+    usuario_a, usuario_b = actores.repartidor_a.usuario_id, actores.repartidor_b.usuario_id
+    de_a = _eventos_de_actor(s, e.envio_id, usuario_a)
+    clave = _clave()
+    r = transferir(s, rep_b, _transfer(e.bultos[0]), clave)
+    assert r.evento_id == uuid.uuid5(NAMESPACE_RUTAS, f"transferencias:{clave}:{e.bultos[0]}")
+    assert (r.bulto_id, r.envio_id, r.hoja_ruta_id) == (e.bultos[0], e.envio_id, hoja_b)
+    assert r.estado_bulto is E.EN_PODER_REPARTIDOR
+
+    ev = _ultimo(s, e.bultos[0], "TRANSFERENCIA")
+    h = hoja_sin_candado(s, hoja_b)
+    assert ev["actor_id"] == usuario_b and ev["ubicacion_id"] is None
+    assert ev["payload"] == {
+        "hoja_ruta_id": str(hoja_b),
+        "vehiculo_id": str(h.vehiculo_id),
+        "entrega_repartidor_id": str(usuario_a),  # usuarios.id, nunca repartidores.id (Pitfall 12)
+    }
+    assert "custodia_id" not in ev["payload"]
+    assert _bulto(s, e.bultos[0]) == {
+        "estado": "EN_PODER_REPARTIDOR",
+        "custodia_tipo": "REPARTIDOR",
+        "custodia_id": usuario_b,
+        "hoja_ruta_id": hoja_b,
+    }
+    assert _eventos_de_actor(s, e.envio_id, usuario_a) == de_a  # quien entrega no registra nada
+    hoja_de_b = mi_hoja(s, rep_b).hoja
+    assert hoja_de_b is not None and [x.bulto_id for x in hoja_de_b.recibidos] == [e.bultos[0]]
+    hoja_de_a = mi_hoja(s, rep_a).hoja
+    assert hoja_de_a is not None and hoja_de_a.recibidos == []
+
+
+def test_transfer_misma_clave_misma_respuesta_sin_evento(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    rep_a: Principal,
+    rep_b: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _en_poder_de_a(s, operacion, cuenta_directo, rep_a, hoja_a)
+    clave = _clave()
+    primero = transferir(s, rep_b, _transfer(e.bultos[0]), clave)
+    antes = _eventos(s, e.envio_id)
+    assert transferir(s, rep_b, _transfer(e.bultos[0]), clave) == primero
+    assert _eventos(s, e.envio_id) == antes
+    # Ya es de B: otra clave ya no es transferible (es propio).
+    with pytest.raises(ErrorDominio) as exc:
+        transferir(s, rep_b, _transfer(e.bultos[0]), _clave())
+    assert _error(exc) == ("NO_TRANSFERIBLE", 409)
+
+
+@pytest.mark.parametrize("estado", [E.DISPONIBLE_ASIGNACION, E.GUIA_CREADA])
+def test_transfer_bulto_en_bodega_o_sin_recibir_409(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    rep_b: Principal,
+    hoja_b: uuid.UUID,
+    estado: EstadoOperativo,
+) -> None:
+    s = sesion_lucg
+    _contexto_coordinador(s)
+    e = crear_envio_bultos(s, cuenta_directo, n=1, estado=estado, actores=operacion)
+    antes = _eventos(s, e.envio_id)
+    with pytest.raises(ErrorDominio) as exc:
+        transferir(s, rep_b, _transfer(e.bultos[0]), _clave())
+    assert _error(exc) == ("NO_TRANSFERIBLE", 409)
+    assert _eventos(s, e.envio_id) == antes
+    assert _bulto(s, e.bultos[0])["estado"] == estado.value  # GUIA_CREADA no pasa a EN_TRANSITO_A_LUCG
+
+
+def test_transfer_bulto_asignado_409(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    rep_b: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion)
+    _asignar(s, operacion, e, hoja_a)
+    with pytest.raises(ErrorDominio) as exc:
+        transferir(s, rep_b, _transfer(e.bultos[0]), _clave())
+    assert _error(exc) == ("NO_TRANSFERIBLE", 409)
+    assert _bulto(s, e.bultos[0])["estado"] == "ASIGNADO"
+
+
+def test_transfer_bulto_propio_409(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    rep_a: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    e = _en_poder_de_a(sesion_lucg, operacion, cuenta_directo, rep_a, hoja_a)
+    with pytest.raises(ErrorDominio) as exc:
+        transferir(sesion_lucg, rep_a, _transfer(e.bultos[0]), _clave())
+    assert _error(exc) == ("NO_TRANSFERIBLE", 409)
+
+
+def test_transfer_sin_hoja_hoy_409(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    rep_a: Principal,
+    rep_b: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    e = _en_poder_de_a(s, operacion, cuenta_directo, rep_a, hoja_a)
+    antes = _eventos(s, e.envio_id)
+    with pytest.raises(ErrorDominio) as exc:
+        transferir(s, rep_b, _transfer(e.bultos[0]), _clave())
+    assert _error(exc) == ("SIN_HOJA_HOY", 409)
+    assert _eventos(s, e.envio_id) == antes
+
+
+def test_transfer_con_hoja_cerrada_409(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    actores: ActoresRutas,
+    rep_a: Principal,
+    rep_b: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    crear_hoja(
+        s, repartidor_id=actores.repartidor_b.repartidor_id, vehiculo_id=actores.vehiculo_b, estado="CERRADA"
+    )
+    e = _en_poder_de_a(s, operacion, cuenta_directo, rep_a, hoja_a)
+    with pytest.raises(ErrorDominio) as exc:
+        transferir(s, rep_b, _transfer(e.bultos[0]), _clave())
+    assert _error(exc) == ("SIN_HOJA_HOY", 409)
+
+
+def test_transfer_bulto_inexistente_404(sesion_lucg: Session, rep_b: Principal, hoja_b: uuid.UUID) -> None:
+    with pytest.raises(ErrorDominio) as exc:
+        transferir(sesion_lucg, rep_b, _transfer(uuid.uuid4()), _clave())
+    assert _error(exc) == ("BULTO_NO_ENCONTRADO", 404)
+
+
+def test_transfer_con_hoja_en_curso_de_quien_recibe(
+    sesion_lucg: Session,
+    operacion: Actores,
+    cuenta_directo: uuid.UUID,
+    actores: ActoresRutas,
+    rep_a: Principal,
+    rep_b: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    s = sesion_lucg
+    hoja = crear_hoja(
+        s, repartidor_id=actores.repartidor_b.repartidor_id, vehiculo_id=actores.vehiculo_b, estado="EN_CURSO"
+    )
+    e = _en_poder_de_a(s, operacion, cuenta_directo, rep_a, hoja_a)
+    r = transferir(s, rep_b, _transfer(e.bultos[0]), _clave())
+    assert r.hoja_ruta_id == hoja and _bulto(s, e.bultos[0])["hoja_ruta_id"] == hoja
