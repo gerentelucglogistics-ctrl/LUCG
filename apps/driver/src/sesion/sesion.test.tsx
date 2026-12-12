@@ -33,7 +33,7 @@ function enRed(valor: boolean) {
 
 function montar(ruta: string) {
   return render(
-    <MemoryRouter initialEntries={[ruta]}>
+    <MemoryRouter initialEntries={[ruta]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
         <Route path="/ingreso" element={<Ingreso />} />
         <Route
@@ -112,6 +112,15 @@ describe("Ingreso del repartidor", () => {
     expect(await screen.findByText("Esta app es para repartidores")).toBeInTheDocument();
     expect(simulado.signOut).toHaveBeenCalledOnce();
     expect(screen.queryByText("Mi hoja")).not.toBeInTheDocument();
+  });
+
+  it("si /yo falla tras entrar, cierra la sesión y pide intentar de nuevo", async () => {
+    simulado.signInWithPassword.mockResolvedValue({ data: { session: SESION }, error: null });
+    simulado.GET.mockRejectedValue(new TypeError("Failed to fetch"));
+    montar("/ingreso");
+    await entrar();
+    expect(await screen.findByText("No pudimos iniciar sesión. Intenta de nuevo.")).toBeInTheDocument();
+    expect(simulado.signOut).toHaveBeenCalledOnce();
   });
 
   it("sin red, «Entrar» está deshabilitado y pide señal", async () => {
