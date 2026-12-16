@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useRoutes, type RouteObject } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -97,12 +97,9 @@ describe("enrutador del driver", () => {
     expect(screen.getByRole("heading", { name: "Diagnóstico" })).toBeInTheDocument();
   });
 
-  it("sin la bandera de dev, /lista-guiada y /prototipo/* vuelven a Mi hoja (y sin sesión, al ingreso)", async () => {
-    for (const ruta of ["/lista-guiada", "/prototipo/ruta"]) {
-      montar(ruta);
-      expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
-      expect(screen.queryByText("Lista guiada")).not.toBeInTheDocument();
-      cleanup();
-    }
+  it("sin la bandera de dev, /lista-guiada vuelve a Mi hoja (y sin sesión, al ingreso)", async () => {
+    montar("/lista-guiada");
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(screen.queryByText("Lista guiada")).not.toBeInTheDocument();
   });
 });

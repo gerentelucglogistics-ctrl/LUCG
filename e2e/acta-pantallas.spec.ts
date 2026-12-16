@@ -4,20 +4,18 @@ import type { Page, TestInfo } from "@playwright/test";
 import { RELACION_LLEGADA } from "../apps/web/src/prototipo/datos/recepcion";
 import { expect, test } from "./bypass";
 import { ESTADOS_PANTALLA, NO_APLICA, PANTALLAS_CONSOLA } from "./prototipo-pantallas";
-import { PANTALLAS_PWA } from "./pantallas-pwa";
-import { claveSesion, sesionPorApi } from "./sesion";
 
 // Recortado el 2026-12-07 (D-03 de la fase 1.5): el acta de 0.3 es histórica (su huella está sobre el PDF, no sobre
 // este spec) y las pantallas de tablero, carga, equivalencias, liquidación, cierre y detalle ya son reales; aquí quedan
-// las de la consola que se conservan (ingreso y recepción) y las de la PWA.
-// Capturas del acta de pantallas (D-09): cada pantalla de la consola y de la PWA en sus estados y viewports del
-// contrato. Las celdas «N/A» de las matrices no se capturan: el acta nunca muestra la vista normal bajo la etiqueta
-// de un estado. Las capturas van a ACTA_CAPTURAS, siempre fuera del repo (T-00.3-61). Las credenciales del
-// repartidor salen de variables de entorno y no se imprimen.
+// las de la consola que se conservan (ingreso y recepción).
+// PWA del prototipo retirada en 3.2 (D-21, ADR-030); el acta de 0.3 queda en el historial.
+// Capturas del acta de pantallas (D-09): cada pantalla de la consola en sus estados y viewports del contrato. Las
+// celdas «N/A» de las matrices no se capturan: el acta nunca muestra la vista normal bajo la etiqueta de un estado.
+// Las capturas van a ACTA_CAPTURAS, siempre fuera del repo (T-00.3-61).
 const RAIZ_REPO = fs.realpathSync(path.resolve(__dirname, ".."));
 
 type Entrada = {
-  app: "consola" | "pwa";
+  app: "consola";
   pantalla: string;
   nombre: string;
   estado: string;
@@ -29,7 +27,6 @@ type Entrada = {
 
 const ORDEN: Record<Entrada["app"], string[]> = {
   consola: PANTALLAS_CONSOLA.map((p) => p.id),
-  pwa: PANTALLAS_PWA.map((p) => p.id),
 };
 
 /** Carpeta de capturas: obligatoria, absoluta y fuera del repo. */
@@ -70,7 +67,6 @@ test.beforeEach(async ({ page }) => {
 });
 
 const esConsola = (info: TestInfo) => info.project.name.startsWith("acta-consola");
-const esPwa = (info: TestInfo) => info.project.name.startsWith("acta-pwa");
 
 test.describe("consola", () => {
   test.beforeEach(({}, info) => {
@@ -116,142 +112,5 @@ test.describe("consola", () => {
     await page.getByRole("button", { name: "Confirmar recepción de 3 envíos" }).click();
     await expect(page.getByText("Recepción confirmada: 3 envíos recibidos en bodega.")).toBeVisible();
     await capturar(page, info, { ...reg, estado: "recepcion-confirmada" });
-  });
-});
-
-function credenciales(): { email: string; password: string; supabaseUrl: string } | null {
-  const email = process.env.E2E_USER_REPARTIDOR ?? process.env.E2E_USER_ADMIN;
-  const password = process.env.E2E_PASS_REPARTIDOR ?? process.env.E2E_PASS_ADMIN;
-  const supabaseUrl = process.env.E2E_SUPABASE_URL;
-  return email && password && supabaseUrl && process.env.E2E_SUPABASE_PUBLISHABLE_KEY ? { email, password, supabaseUrl } : null;
-}
-
-/** Sesión por API (la contraseña no pasa por una acción de página), registro del teléfono y ruta descargada. */
-async function entrarYDescargar(page: Page): Promise<void> {
-  const c = credenciales()!;
-  const sesion = await sesionPorApi(page.request, c);
-  await page.goto("/prototipo/ingreso");
-  const listo = () =>
-    page.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise<boolean>((ok) => setTimeout(() => ok(false), 10_000))]));
-  if (!(await listo())) {
-    await page.reload();
-    await listo();
-  }
-  if (!(await page.evaluate(() => navigator.serviceWorker.controller !== null))) await page.reload();
-  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [claveSesion(c.supabaseUrl), JSON.stringify(sesion)]);
-  await page.goto("/prototipo/dispositivo");
-  await page.getByRole("button", { name: "Registrar este teléfono" }).click();
-  await page.getByRole("button", { name: "Ir a mi ruta de hoy" }).click();
-  await expect(page.getByRole("heading", { name: "Mi ruta de hoy" })).toBeVisible();
-  await expect(page.getByText(/\d+ paradas · \d+ bultos/)).toBeVisible({ timeout: 20_000 });
-}
-
-test.describe("PWA", () => {
-  test.beforeEach(({}, info) => {
-    test.skip(!esPwa(info), "solo en los proyectos de la PWA");
-  });
-
-  test("pwa · todas las pantallas y sus estados", async ({ page }, info) => {
-    test.skip(!credenciales(), "faltan las credenciales del repartidor o E2E_SUPABASE_*");
-    test.setTimeout(600_000);
-    const fallas: string[] = [];
-    // Una falla en una captura no frena las demás: se junta y se reporta al final.
-    const paso = async (nombre: string, fn: () => Promise<void>) => {
-      try {
-        await fn();
-      } catch (e) {
-        fallas.push(`${nombre}: ${(e as Error).message.split("\n")[0]}`);
-      }
-    };
-
-    await entrarYDescargar(page);
-    const hrefs = await page.locator('a[href*="/prototipo/parada/"]').evaluateAll((as) => as.map((a) => a.getAttribute("href")!));
-    const id = hrefs[0].split("/").pop()!;
-
-    for (const p of PANTALLAS_PWA) {
-      const reg = { app: "pwa", pantalla: p.id, nombre: p.nombre } as const;
-      await paso(`${p.id} normal`, async () => {
-        await page.goto(p.ruta.replace(":id", id));
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-        await capturar(page, info, { ...reg, estado: "normal" });
-      });
-      for (const estado of ESTADOS_PANTALLA) {
-        const celda = p.estados[estado];
-        if (celda === NO_APLICA) continue;
-        await paso(`${p.id} ${estado}`, async () => {
-          await page.goto(`${p.ruta.replace(":id", id)}?demo=${estado}`);
-          const texto = page.getByText(celda.texto).first();
-          if (estado === "cargando") await expect(texto).toBeAttached();
-          else await expect(texto).toBeVisible();
-          await capturar(page, info, { ...reg, estado });
-        });
-      }
-    }
-
-    // Extras del contrato: entrega con parcial y con recaudo.
-    const entrega = { app: "pwa", pantalla: "entrega", nombre: "Entregar" } as const;
-    let parcial = false;
-    let recaudo = false;
-    for (const href of hrefs) {
-      if (parcial && recaudo) break;
-      await paso(`entrega ${href}`, async () => {
-        await page.goto(`${href}/entrega`);
-        // La parada se lee de IndexedDB: se espera su contenido antes de buscar el recaudo y los bultos.
-        await expect(page.getByRole("heading", { name: "Bultos" })).toBeVisible();
-        if (!recaudo && (await page.getByText(/Valor a cobrar/).count()) > 0) {
-          await capturar(page, info, { ...entrega, estado: "con-recaudo" });
-          recaudo = true;
-        }
-        const casillas = page.getByRole("checkbox");
-        if (!parcial && (await casillas.count()) > 1) {
-          await casillas.first().click();
-          if ((await page.getByText(/Entrega parcial:/).count()) === 0) await casillas.first().click();
-          await expect(page.getByText(/Entrega parcial:/)).toBeVisible();
-          await capturar(page, info, { ...entrega, estado: "parcial" });
-          parcial = true;
-        }
-      });
-    }
-    if (!parcial) fallas.push("entrega parcial: ninguna parada tiene más de un bulto");
-    if (!recaudo) fallas.push("entrega con recaudo: ninguna parada tiene recaudo");
-
-    // Extras: recepción con cada resultado (por «Escribir guía», sin depender de la cámara).
-    const recepcion = { app: "pwa", pantalla: "recepcion", nombre: "Recibir bultos" } as const;
-    await paso("recepcion resultados", async () => {
-      await page.goto("/prototipo/recepcion");
-      const campo = page.getByLabel("Escribir guía");
-      await expect(campo).toBeVisible();
-      // La etiqueta de cada bulto es «<bulto> · pendiente|recibido»: la referencia es lo anterior al separador.
-      const etiqueta = await page.getByRole("checkbox").first().evaluate((el) => (el as HTMLInputElement).labels?.[0]?.textContent ?? "");
-      const bulto = etiqueta.split(" · ")[0].trim();
-      await campo.fill("XX-PRUEBA-0000");
-      await page.getByRole("button", { name: "Agregar guía" }).click();
-      await expect(page.getByText("Este bulto no está en tu ruta")).toBeVisible();
-      await capturar(page, info, { ...recepcion, estado: "fuera-de-ruta" });
-      await campo.fill(bulto);
-      await page.getByRole("button", { name: "Agregar guía" }).click();
-      await expect(page.getByText("Bulto recibido", { exact: true })).toBeVisible();
-      await capturar(page, info, { ...recepcion, estado: "bulto-recibido" });
-      await campo.fill(bulto);
-      await page.getByRole("button", { name: "Agregar guía" }).click();
-      await expect(page.getByText("Ya escaneaste este bulto")).toBeVisible();
-      await capturar(page, info, { ...recepcion, estado: "ya-escaneado" });
-    });
-
-    // Extras: diálogo de cada acción sensible abierto.
-    await paso("dialogo cierre de ruta", async () => {
-      await page.goto("/prototipo/cierre");
-      await page.getByRole("button", { name: "Cerrar ruta", exact: true }).click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await capturar(page, info, { app: "pwa", pantalla: "cierre", nombre: "Cerrar ruta", estado: "dialogo-cierre" });
-    });
-    await paso("dialogo reenviar eventos", async () => {
-      await page.goto("/prototipo/prueba");
-      await page.getByRole("button", { name: "Reenviar los últimos 10 eventos", exact: true }).click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await capturar(page, info, { app: "pwa", pantalla: "prueba", nombre: "Prueba de campo", estado: "dialogo-reenviar" });
-    });
-
-    expect(fallas, "capturas que fallaron").toEqual([]);
   });
 });
