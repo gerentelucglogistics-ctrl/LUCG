@@ -1,4 +1,5 @@
-// Consultas de «Mi hoja» (D-01..D-03), en línea y sin cola local: la cola llega en 3.2 sobre esta misma pantalla.
+// Consultas en línea de «Mi hoja» (D-01..D-03 de 3.1). En 3.2 la pantalla se dibuja desde el teléfono; la API solo se
+// consulta con un código que no está en la ruta guardada (D-16) y para la transferencia. `useMiHoja` se conserva un ciclo.
 // La API decide qué pasa con cada lectura (regla 5); cada escritura lleva su Idempotency-Key (regla 4).
 import type { components } from "@lucg/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -42,9 +43,9 @@ export function reintentarConsulta(intentos: number, e: unknown): boolean {
   return !(e instanceof FalloApi && e.estado < 500) && intentos < 3;
 }
 
-/** 401/403: el usuario no tiene acceso a la app de reparto; no es un problema de señal. */
-export function esSinAcceso(e: unknown): boolean {
-  return e instanceof FalloApi && (e.estado === 401 || e.estado === 403);
+/** El pedido no llegó a la API (sin red, tiempo agotado): no es una respuesta 4xx/5xx. */
+export function esFalloDeRed(e: unknown): boolean {
+  return !(e instanceof FalloApi);
 }
 
 export function useMiHoja() {

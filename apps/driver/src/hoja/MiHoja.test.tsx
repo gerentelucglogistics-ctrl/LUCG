@@ -318,28 +318,183 @@ describe("Mi hoja desde la ruta guardada (D-07, D-08, D-17)", () => {
   });
 });
 
-describe("lecturas en línea de 3.1", () => {
-  it("«Escribir código» llama a la API con su clave", async () => {
+const B2 = `${GUIA}-02`;
+const B3 = `${GUIA}-03`;
+const RECEPCIONES = "/api/v1/hojas-ruta/mia/recepciones";
+const cola = () => db.eventos_pendientes.toArray();
+
+describe("escaneo local primero con la cola (D-12, D-16)", () => {
+  it("sin red, escribir el código de un bulto por recibir lo encola sin llamar a la API", async () => {
     await guardarRuta();
-    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "2 de 3", bulto_id: "b2" }));
+    Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
     montar();
     await screen.findByText("Recibidos 1 de 3");
-    await escribir("LUCG-0001-2");
-    expect(await screen.findByText("Recibido: LUCG-0001 · bulto 2 de 3")).toBeInTheDocument();
-    const [llamada] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
-    expect(cuerpo(llamada).codigo).toBe("LUCG-0001-2");
-    expect(clave(llamada)).toBe("00000000-0000-4000-8000-000000000001");
+    expect(screen.getByRole("button", { name: "Escanear bulto" })).toBeEnabled();
+    await escribir(B2);
+    expect(await screen.findByText(`Recibido (por subir): ${B2} · bulto 2 de 3`)).toBeInTheDocument();
+    const items = await cola();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ tipo: "CUSTODIA_REPARTIDOR", usuario_id: "U1", payload: { bulto_id: "b2", codigo_leido: B2, leido_por: "teclado" } });
+    expect((await db.bultos_ruta.get("b2"))?.estado_local).toBe("recibido_pendiente");
+    expect(simulado.POST).not.toHaveBeenCalled();
+    expect(await screen.findByText("Recibidos 2 de 3")).toBeInTheDocument();
+    expect(await screen.findByText("1 por subir")).toBeInTheDocument();
   });
 
-  it("TRANSFERIBLE muestra «Lo tiene <nombre>» y sin red deshabilita «Recibir»", async () => {
+  it("la cámara lee sin red, encola con «camara» y no repite la misma caja que sigue viendo", async () => {
     await guardarRuta();
-    simulado.POST.mockResolvedValue(lectura("TRANSFERIBLE", { bulto_id: "b9", entrega_repartidor_nombre: "Ana" }));
+    Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
     montar();
     await screen.findByText("Recibidos 1 de 3");
-    await escribir("LUCG-0009-1");
-    await screen.findByText("Lo tiene Ana");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Escanear bulto" }));
+    expect(simulado.activo).toBe(true);
+    await act(async () => simulado.alLeer?.({ texto: B3, ms: 40 }));
+    expect(await screen.findByText(`Recibido (por subir): ${B3} · bulto 3 de 3`)).toBeInTheDocument();
+    await act(async () => simulado.alLeer?.({ texto: B3, ms: 40 }));
+    expect(screen.queryByText("Ya lo tienes")).not.toBeInTheDocument();
+    const items = await cola();
+    expect(items).toHaveLength(1);
+    expect(items[0].payload).toMatchObject({ bulto_id: "b3", leido_por: "camara" });
+  });
+
+  it("leer otra vez el mismo bulto dice «Ya lo tienes» sin otro ítem", async () => {
+    await guardarRuta();
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir(B2);
+    await screen.findByText(`Recibido (por subir): ${B2} · bulto 2 de 3`);
+    await escribir(B2);
+    expect(await screen.findByText("Ya lo tienes")).toBeInTheDocument();
+    expect(await cola()).toHaveLength(1);
+    expect(simulado.POST).not.toHaveBeenCalled();
+  });
+
+  it("un bulto que el servidor ya da por recibido dice «Ya lo tienes»", async () => {
+    await guardarRuta();
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir(`${GUIA}-01`);
+    expect(await screen.findByText("Ya lo tienes")).toBeInTheDocument();
+    expect(await cola()).toHaveLength(0);
+  });
+
+  it("la etiqueta en minúsculas o con «'» del lector se normaliza y encuentra el bulto", async () => {
+    await guardarRuta();
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir(`${GUIA.toLowerCase()}'02`);
+    expect(await screen.findByText(`Recibido (por subir): ${B2} · bulto 2 de 3`)).toBeInTheDocument();
+    expect((await cola())[0].payload).toMatchObject({ bulto_id: "b2", codigo_leido: B2 });
+  });
+
+  it.each([
+    [GUIA, "Lee la etiqueta de la caja"],
+    ["REF-REPETIDA", "Ese código es de varios bultos. Lee la etiqueta de la caja"],
+  ])("%s muestra «%s» sin encolar ni llamar a la API", async (codigo, texto) => {
+    await guardarRuta();
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir(codigo);
+    expect(await screen.findByText(texto)).toBeInTheDocument();
+    expect(await cola()).toHaveLength(0);
+    expect(simulado.POST).not.toHaveBeenCalled();
+  });
+
+  it("sin red, un código que no está en la ruta avisa y no encola", async () => {
+    await guardarRuta();
+    Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    expect(screen.getByText("Sin señal. Lo que recibas queda guardado y se sube cuando vuelva la señal.")).toBeInTheDocument();
+    await escribir("LUCG000000777-01");
+    expect(await screen.findByText("Este bulto no está en tu hoja. Con señal, actualiza la ruta o pregunta a bodega.")).toBeInTheDocument();
+    expect(await cola()).toHaveLength(0);
+    expect(simulado.POST).not.toHaveBeenCalled();
+  });
+
+  it("con red, un código que no está se pregunta a la API; con RECIBIDO se baja la ruta de nuevo", async () => {
+    await guardarRuta();
+    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG000000777", posicion: "1 de 1", bulto_id: "b77" }));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir("LUCG000000777-01");
+    expect(await screen.findByText("Recibido: LUCG000000777 · bulto 1 de 1")).toBeInTheDocument();
+    const [llamada] = llamadas(RECEPCIONES);
+    expect(cuerpo(llamada).codigo).toBe("LUCG000000777-01");
+    expect(clave(llamada)).toBe("00000000-0000-4000-8000-000000000001");
+    expect(simulado.cicloCompleto).toHaveBeenCalledTimes(1);
+    expect(await cola()).toHaveLength(0);
+  });
+
+  it("con red, NO_EN_TU_HOJA de la API muestra el texto de 3.1 y no baja la ruta", async () => {
+    await guardarRuta();
+    simulado.POST.mockResolvedValue(lectura("NO_EN_TU_HOJA"));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir("X-1");
+    expect(await screen.findByText("Este bulto no está en tu hoja; pídelo al coordinador")).toBeInTheDocument();
+    expect(simulado.cicloCompleto).not.toHaveBeenCalled();
+  });
+
+  it("si la pregunta a la API no llega por red, muestra el aviso de código fuera de ruta", async () => {
+    await guardarRuta();
+    simulado.POST.mockRejectedValue(new TypeError("Failed to fetch"));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir("X-1");
+    expect(await screen.findByText("Este bulto no está en tu hoja. Con señal, actualiza la ruta o pregunta a bodega.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Reintentar/ })).not.toBeInTheDocument();
+    expect(await cola()).toHaveLength(0);
+  });
+
+  it("un error 5xx de la API deja «Reintentar», que repite la misma clave (regla 4)", async () => {
+    await guardarRuta();
+    simulado.POST.mockResolvedValueOnce({ error: { detail: "x" }, response: new Response(null, { status: 503 }) });
+    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG000000777", posicion: "1 de 1" }));
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    const usuario = await escribir("X-1");
+    await usuario.click(await screen.findByRole("button", { name: "Reintentar X-1" }));
+    expect(await screen.findByText("Recibido: LUCG000000777 · bulto 1 de 1")).toBeInTheDocument();
+    const [primera, reintento] = llamadas(RECEPCIONES);
+    expect(clave(reintento)).toBe(clave(primera));
+  });
+
+  it("TRANSFERIBLE: «Recibir» transfiere, baja la ruta de nuevo y sin red queda deshabilitado", async () => {
+    await guardarRuta();
+    simulado.POST.mockImplementation(async (ruta: string) =>
+      ruta === RECEPCIONES
+        ? lectura("TRANSFERIBLE", { bulto_id: "b9", guia_lucg: "LUCG000000009", posicion: "1 de 1", entrega_repartidor_nombre: "Ana Pérez" })
+        : respuesta({ evento_id: "ev", bulto_id: "b9", envio_id: "e9", hoja_ruta_id: "h1", estado_bulto: "EN_PODER_REPARTIDOR" }),
+    );
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    const usuario = await escribir("LUCG000000009-01");
+    expect(await screen.findByText("Lo tiene Ana Pérez")).toBeInTheDocument();
     enRed(false);
     expect(screen.getByRole("button", { name: "Recibir" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Escanear bulto" })).toBeEnabled();
+    enRed(true);
+    await usuario.click(screen.getByRole("button", { name: "Recibir" }));
+    expect(await screen.findByText("Recibido: LUCG000000009 · bulto 1 de 1")).toBeInTheDocument();
+    const [transferencia] = llamadas("/api/v1/hojas-ruta/mia/transferencias");
+    expect(cuerpo(transferencia).bulto_id).toBe("b9");
+    expect(clave(transferencia)).not.toBe(clave(llamadas(RECEPCIONES)[0]));
+    expect(simulado.cicloCompleto).toHaveBeenCalledTimes(1);
+  });
+
+  it("con el teléfono desactivado por el coordinador no encola y lo dice", async () => {
+    await guardarRuta();
+    await db.meta.bulkPut([
+      { clave: "telefono", valor: "REVOCADO" },
+      { clave: "motivo_revocacion", valor: "COORDINADOR" },
+    ]);
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await escribir(B2);
+    expect(await screen.findByText("Este teléfono fue desactivado por el coordinador.")).toBeInTheDocument();
+    expect(await cola()).toHaveLength(0);
+    expect((await db.bultos_ruta.get("b2"))?.estado_local).toBe("por_recibir");
   });
 
   it("no muestra palabras fuera del glosario del repartidor", async () => {
@@ -350,6 +505,8 @@ describe("lecturas en línea de 3.1", () => {
     await screen.findByText("Recibidos 1 de 3");
     await userEvent.setup().click(await screen.findByRole("button", { name: /no se pudo subir/ }));
     await screen.findByRole("region", { name: "No se pudo subir" });
+    await escribir(B2);
+    await screen.findByText(`Recibido (por subir): ${B2} · bulto 2 de 3`);
     await escribir("LUCG-0009-1");
     await screen.findByText("Lo tiene Ana");
     // Las palabras se arman por partes para que la revisión con grep del directorio siga limpia.

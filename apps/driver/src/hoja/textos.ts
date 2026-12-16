@@ -15,19 +15,15 @@ export const TEXTOS = {
   enviar: "Enviar",
   recibir: "Recibir",
   reintentar: "Reintentar",
-  porRecibir: "Por recibir",
-  recibidos: "Recibidos",
   sinHoja: "No tienes hoja de ruta para hoy. Pregunta al coordinador.",
-  sinSenal: "Necesitas señal para recibir bultos",
-  falloHoja: "No pudimos cargar tu hoja. Revisa la señal y toca «Reintentar».",
-  sinAcceso: "Tu usuario no tiene acceso a la app de reparto. Pregunta al coordinador o entra con otro usuario.",
-  salir: "Salir",
+  sinSenal: "Sin señal. Lo que recibas queda guardado y se sube cuando vuelva la señal.",
   falloLectura: "No pudimos enviar la lectura. Revisa la señal y toca «Reintentar».",
   falloRecibir: "No pudimos recibir el bulto. Revisa la señal y toca «Recibir» de nuevo.",
   camaraError: "No pudimos abrir la cámara. Toca «Reintentar» o usa «Escribir código».",
   camaraSinPermiso: "Permite el uso de la cámara para escanear, o usa «Escribir código».",
   ayudaCamara: "Apunta la cámara al código de barras de la caja",
-  listaVacia: "Ninguno por ahora",
+  fueraDeRuta: "Este bulto no está en tu hoja. Con señal, actualiza la ruta o pregunta a bodega.",
+  falloGuardar: "No pudimos guardar la lectura en el teléfono. Lee la caja de nuevo.",
   actualizar: "Actualizar",
   cerrar: "Cerrar",
   conectateRuta: "Conéctate para bajar tu ruta",
@@ -51,6 +47,9 @@ export const textoRecibido = (guia: string | null | undefined, posicion: string 
 
 export const textoLoTiene = (nombre: string | null | undefined) => `Lo tiene ${nombre ?? "otro repartidor"}`;
 
+/** Recibido en el teléfono y en la cola: el servidor aún no lo confirma (D-12, T-3.2-69). */
+export const textoRecibidoPorSubir = (codigo: string, posicion: string) => `Recibido (por subir): ${codigo} · bulto ${posicion}`;
+
 const POR_RESULTADO: Record<Exclude<ResultadoRepartidor, "RECIBIDO" | "TRANSFERIBLE">, { tipo: TipoResultado; texto: string }> = {
   YA_RECIBIDO: { tipo: "alerta", texto: "Ya lo tienes" },
   NO_EN_TU_HOJA: { tipo: "error", texto: "Este bulto no está en tu hoja; pídelo al coordinador" },
@@ -69,6 +68,9 @@ export function textoResultado(r: RecepcionOut): { tipo: TipoResultado; texto: s
   if (r.resultado === "TRANSFERIBLE") return { tipo: "info", texto: textoLoTiene(r.entrega_repartidor_nombre) };
   return POR_RESULTADO[r.resultado as keyof typeof POR_RESULTADO] ?? RESULTADO_DESCONOCIDO;
 }
+
+/** Texto de una lectura que la ruta guardada ya resolvió sin preguntar a la API (D-12): los mismos de 3.1. */
+export const textoLectura = (r: "YA_RECIBIDO" | "LEER_CODIGO_BULTO" | "AMBIGUO") => POR_RESULTADO[r];
 
 /**
  * Motivo de rechazo de `/sync/eventos` (ADR-030 §3) en palabras del repartidor (D-14). El código lo decide la API; el

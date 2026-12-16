@@ -1,27 +1,36 @@
 // «Mi hoja» del repartidor (D-01..D-04 de 3.1, extendida en 3.2 sin rehacerla, ADR-029 §7). Se dibuja siempre desde la
 // ruta guardada en el teléfono (D-07): con o sin señal muestra la fecha de la ruta, cuándo se actualizó, lo que falta
-// por subir y las paradas. La API decide qué pasa con cada lectura (regla 5). Sin botón para no llevar un bulto (D-04).
+// por subir y las paradas. Cada lectura se busca primero en la ruta guardada (D-12): un bulto por recibir entra a la
+// cola sin esperar la red; lo que la ruta no conoce se pregunta a la API con señal o se avisa sin encolar (D-16). La
+// app no decide qué se acepta: lo decide el servidor (regla 5). Sin botón para no llevar un bulto (D-04).
 import { Aviso, AvisoSinConexion, Boton, Campo, Esqueleto, Tarjeta, VisorEscaneo, cn } from "@lucg/ui";
 import { Camera, CircleAlert, CircleCheck, CloudCheck, CloudUpload, Info, Keyboard, RefreshCw, TriangleAlert } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useContadoresCola, useEnLinea } from "../cola/contadores";
-import type { CambiosRuta } from "../cola/ruta";
+import { registrarRecepcion, type LeidoPor } from "../cola/eventos";
+import { buscarLectura, normalizarLectura } from "../cola/lecturas";
+import { leerRutaActual, type CambiosRuta } from "../cola/ruta";
 import { cicloCompleto } from "../cola/sync";
+import { leerTelefono } from "../cola/telefono";
 import { useEscaner } from "../camara/useEscaner";
+import type { BultoRuta } from "../db";
+import { textoDesactivado } from "../dispositivo/Revocado";
 import { Salir } from "../sesion/Salir";
-import { useRecibir, useTransferir, type ConClave } from "./consultas";
+import { esFalloDeRed, useRecibir, useTransferir, type ConClave } from "./consultas";
 import { fechaCorta, horaCorta, hoyBogota } from "./formato";
 import { NoSePudoSubir } from "./NoSePudoSubir";
 import { Paradas } from "./Paradas";
 import {
   TEXTOS,
   textoFallo,
+  textoLectura,
   textoLoTiene,
   textoNoSubidos,
   textoNuevos,
   textoPorSubir,
   textoQuitados,
   textoRecibido,
+  textoRecibidoPorSubir,
   textoRecibidos,
   textoResultado,
   textoRuta,
@@ -31,7 +40,7 @@ import {
 import { useRutaLocal } from "./useRutaLocal";
 
 /** Lo leído con su clave y hora, fijadas al leer: el reintento de la misma lectura las reusa (regla 4). */
-type Lectura = { codigo: string } & ConClave;
+type Lectura = { codigo: string; leido_por: LeidoPor } & ConClave;
 /** Lectura que no llegó a la API: queda en pantalla con su «Reintentar» aunque se lean otras cajas. */
 type Fallida = Lectura & { texto: string };
 /** Tarjeta de un bulto que tiene otro repartidor; su clave se fija al mostrarla y se reusa al reintentar «Recibir». */
@@ -46,6 +55,8 @@ type Transferible = {
 type Resultado = { tipo: TipoResultado; texto: string };
 
 const nuevaClave = (): ConClave => ({ clave: crypto.randomUUID(), hora: new Date().toISOString() });
+// Una caja que la cámara sigue viendo no es otra lectura hasta pasado este tiempo.
+const REPETICION_CAMARA_MS = 3000;
 
 // Mapa estático para Tailwind: el color va solo en el ícono y el borde izquierdo (lucg-ui).
 const ESTILO: Record<TipoResultado, { borde: string; icono: string; Icono: typeof Info }> = {
@@ -128,6 +139,7 @@ export function MiHoja() {
   // lectura espera su turno en vez de perderse (con señal lenta pasa a menudo).
   const cola = useRef<Lectura[]>([]);
   const enCurso = useRef<Lectura | null>(null);
+  const ultimaCamara = useRef<{ codigo: string; en: number } | null>(null);
   const [escaneando, setEscaneando] = useState(false);
   const [escribiendo, setEscribiendo] = useState(false);
   const [codigo, setCodigo] = useState("");
@@ -168,7 +180,7 @@ export function MiHoja() {
     for (let l = cola.current.shift(); l; l = cola.current.shift()) {
       enCurso.current = l;
       try {
-        await enviar(l);
+        await atender(l);
       } finally {
         enCurso.current = null;
       }
@@ -182,10 +194,48 @@ export function MiHoja() {
     void procesar();
   }
 
-  async function enviar(l: Lectura) {
+  /** Busca la lectura en la ruta guardada (D-12); lo que la ruta no conoce va a la API o al aviso de D-16. */
+  async function atender(l: Lectura) {
     setResultado(null);
     mostrarTarjeta(null);
     setFalloTransferir(null);
+    let encontrada;
+    try {
+      const fecha = (await leerRutaActual())?.fecha;
+      if (!fecha) return;
+      encontrada = await buscarLectura(fecha, l.codigo);
+    } catch {
+      setResultado({ tipo: "error", texto: TEXTOS.falloGuardar });
+      return;
+    }
+    if (encontrada.resultado === "BULTO") return recibirEnTelefono(l, encontrada.bulto);
+    if (encontrada.resultado !== "NO_ESTA") return setResultado(textoLectura(encontrada.resultado));
+    return preguntarApi(l);
+  }
+
+  /** Bulto de la ruta: si está por recibir entra a la cola sin esperar la red; si no, ya lo tiene. */
+  async function recibirEnTelefono(l: Lectura, bulto: BultoRuta) {
+    if (bulto.estado_local !== "por_recibir") return setResultado(textoLectura("YA_RECIBIDO"));
+    try {
+      await registrarRecepcion({ bulto_id: bulto.bulto_id, codigo_leido: l.codigo, leido_por: l.leido_por });
+      setResultado({ tipo: "ok", texto: textoRecibidoPorSubir(bulto.codigo_mostrado, bulto.posicion) });
+      navigator.vibrate?.(80);
+    } catch (e) {
+      if (e instanceof Error && e.message === "TELEFONO_DESACTIVADO") {
+        const motivo = (await leerTelefono().catch(() => null))?.motivo_revocacion ?? null;
+        setResultado({ tipo: "error", texto: textoDesactivado(motivo) });
+      } else {
+        setResultado({ tipo: "error", texto: TEXTOS.falloGuardar });
+      }
+    }
+  }
+
+  /**
+   * Código que la ruta guardada no conoce (D-16): con señal se pregunta a la API como en 3.1 (asignado después de la
+   * descarga, de otro repartidor o no está en la hoja); sin señal, o si el pedido no llega, se avisa. Nunca se encola.
+   */
+  async function preguntarApi(l: Lectura) {
+    if (!navigator.onLine) return setResultado({ tipo: "alerta", texto: TEXTOS.fueraDeRuta });
     try {
       const r = await recibir.mutateAsync(l);
       if (r.resultado === "TRANSFERIBLE" && r.bulto_id) {
@@ -200,35 +250,48 @@ export function MiHoja() {
       } else {
         setResultado(textoResultado(r));
       }
-      if (r.resultado === "RECIBIDO") navigator.vibrate?.(80);
+      if (r.resultado === "RECIBIDO") {
+        navigator.vibrate?.(80);
+        // La ruta guardada aún no tiene este bulto: se baja de nuevo para que aparezca en las paradas.
+        void cicloCompleto().catch(() => undefined);
+      }
     } catch (e) {
+      if (esFalloDeRed(e)) return setResultado({ tipo: "alerta", texto: TEXTOS.fueraDeRuta });
       const fallida = { ...l, texto: textoFallo(e, TEXTOS.falloLectura) };
       setFallidas((f) => [...f.filter((x) => x.clave !== l.clave), fallida]);
     }
   }
 
-  function leer(texto: string) {
-    const limpio = texto.trim();
-    if (!limpio || !enLinea) return;
+  function leer(texto: string, leido_por: LeidoPor) {
+    const limpio = normalizarLectura(texto);
+    if (!limpio) return;
+    if (leido_por === "camara") {
+      // La cámara ve la misma caja muchas veces seguidas: sin esto, «Ya lo tienes» taparía el «Recibido» de un instante antes.
+      const ahora = performance.now();
+      const previa = ultimaCamara.current;
+      ultimaCamara.current = { codigo: limpio, en: ahora };
+      if (previa?.codigo === limpio && ahora - previa.en < REPETICION_CAMARA_MS) return;
+    }
     // Con la tarjeta de «Recibir» abierta, la cámara sigue viendo la misma caja: esa lectura no la reemplaza.
     if (tarjeta.current?.codigo === limpio) return;
     // Leer de nuevo una caja que había fallado es una lectura nueva: reemplaza el fallo anterior.
     setFallidas((f) => f.filter((x) => x.codigo !== limpio));
-    encolar({ codigo: limpio, ...nuevaClave() });
+    encolar({ codigo: limpio, leido_por, ...nuevaClave() });
   }
 
-  const { camara, reintentar } = useEscaner(video, escaneando && enLinea && hoja !== null, ({ texto }) => leer(texto));
+  // «Escanear bulto» y «Enviar» no exigen red (T-3.2-68): la ruta guardada responde primero.
+  const { camara, reintentar } = useEscaner(video, escaneando && hoja !== null, ({ texto }) => leer(texto, "camara"));
 
   /** «Reintentar» repite la misma lectura con su clave y su hora (regla 4). */
   function reintentarLectura(f: Fallida) {
     setFallidas((t) => t.filter((x) => x.clave !== f.clave));
-    encolar({ codigo: f.codigo, clave: f.clave, hora: f.hora });
+    encolar({ codigo: f.codigo, leido_por: f.leido_por, clave: f.clave, hora: f.hora });
   }
 
   function escribirCodigo(e: FormEvent) {
     e.preventDefault();
-    if (!codigo.trim() || !enLinea) return;
-    leer(codigo);
+    if (!codigo.trim()) return;
+    leer(codigo, "teclado");
     setCodigo("");
   }
 
@@ -238,7 +301,9 @@ export function MiHoja() {
     setFalloTransferir(null);
     try {
       await transferir.mutateAsync(t);
-      // Si otra lectura ya cambió la pantalla, esta respuesta no la pisa (la lista se refresca igual).
+      // La ruta guardada aún no tiene este bulto: se baja de nuevo para que aparezca en las paradas.
+      void cicloCompleto().catch(() => undefined);
+      // Si otra lectura ya cambió la pantalla, esta respuesta no la pisa.
       if (tarjeta.current?.clave !== t.clave) return;
       setResultado({ tipo: "ok", texto: textoRecibido(t.guia, t.posicion) });
       mostrarTarjeta(null);
@@ -326,7 +391,7 @@ export function MiHoja() {
             </Boton>
           </>
         ) : (
-          <Boton tamano="pwa-principal" disabled={!enLinea} onClick={() => setEscaneando(true)}>
+          <Boton tamano="pwa-principal" onClick={() => setEscaneando(true)}>
             <Camera className="size-6" aria-hidden="true" />
             {TEXTOS.escanear}
           </Boton>
@@ -382,7 +447,7 @@ export function MiHoja() {
               autoComplete="off"
               enterKeyHint="send"
             />
-            <Boton type="submit" variante="secundario" tamano="pwa" disabled={!enLinea || !codigo.trim()}>
+            <Boton type="submit" variante="secundario" tamano="pwa" disabled={!codigo.trim()}>
               {TEXTOS.enviar}
             </Boton>
           </form>
