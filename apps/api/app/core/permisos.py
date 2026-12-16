@@ -86,6 +86,12 @@ PERMISOS: dict[str, frozenset[str]] = {
     "hojas_ruta.asignar": frozenset({_S, _C, _B}),
     "hojas_ruta.salida": frozenset({_S, _C, _B}),
     "hojas_ruta.mia": frozenset({_S, _R}),
+    # Fase 3.2, teléfono del repartidor y sincronización (D-01, D-02, D-13, ADR-030). El repartidor registra
+    # su teléfono y sube su cola; el coordinador ve el teléfono activo y lo revoca (no es sanción, PR-11).
+    "dispositivos.registrar": frozenset({_S, _R}),
+    "sync.eventos": frozenset({_S, _R}),
+    "repartidores.telefono_ver": frozenset({_S, _C}),
+    "repartidores.telefono_revocar": frozenset({_S, _C}),
 }
 
 
