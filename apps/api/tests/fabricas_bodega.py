@@ -115,20 +115,22 @@ def crear_envio_bultos(
     municipio: str = APARTADO,
     estado: EstadoOperativo = E.RECIBIDO_BODEGA,
     actores: Actores | None = None,
+    datos: dict[str, Any] | None = None,
 ) -> EnvioBultos:
     """Envío de `n` bultos del municipio, colgado de una relación (`relacion_bultos.codigo_propio`).
 
     `codigo_propio=True`: códigos impresos por la cuenta (`P<ref>-<i>`); `False`: sintéticos de LUCG
     (`<ref>#<i>`). Camino al estado: ENVIO_CREADO (GUIA_CREADA); RECEPCION_ESCANEO en la bodega principal
     (RECIBIDO_BODEGA); CLASIFICADO con la zona del municipio (DISPONIBLE_ASIGNACION) o BLOQUEADO con motivo
-    (BLOQUEADO_BODEGA); cualquier otro, CORRECCION con motivo, custodia BODEGA principal y la zona."""
+    (BLOQUEADO_BODEGA); cualquier otro, CORRECCION con motivo, custodia BODEGA principal y la zona. `datos`
+    agrega campos de `DatosEnvioNuevo` (destinatario, dirección, recaudo, …)."""
     actores = actores or crear_actores(s)
     ref = f"BOD{uuid.uuid4().hex[:10].upper()}"
     codigos = [f"P{ref}-{i}" if codigo_propio else f"{ref}#{i}" for i in range(1, n + 1)]
     creado = registrar_evento(
         s,
         de_usuario(actores, T.ENVIO_CREADO),
-        envio_nuevo=datos_envio(cuenta_id, ref, bultos=codigos, municipio_codigo=municipio),
+        envio_nuevo=datos_envio(cuenta_id, ref, bultos=codigos, municipio_codigo=municipio, **(datos or {})),
     )
     envio_id = creado.envio_id
     bultos = _ids_bultos(s, envio_id)
