@@ -8,12 +8,13 @@ import { reintentarConsulta } from "./hoja/consultas";
 import { MiHoja } from "./hoja/MiHoja";
 import { Guardia } from "./sesion/Guardia";
 import { Ingreso } from "./sesion/Ingreso";
+import { CompuertaInstalacion } from "./instalacion/CompuertaInstalacion";
+import { capturarAvisoInstalacion, registrarPersistencia } from "./instalacion/useInstalacion";
 import "./index.css";
 
 if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({ dsn: import.meta.env.VITE_SENTRY_DSN, environment: import.meta.env.VITE_APP_ENV, release: __APP_VERSION__ });
 }
-navigator.storage?.persist?.();
 // Versiones anteriores guardaban respuestas de la API en la caché «api» del service worker (Pitfall 8): se borra.
 void globalThis.caches?.delete?.("api");
 // Import diferido: obliga a Vite a emitir el chunk del escáner y su wasm, que el service worker precachea. El wasm
@@ -71,13 +72,23 @@ function ErrorPantalla() {
  */
 export function crearRutas(ListaGuiada: React.ComponentType | null): RouteObject[] {
   const rutas: RouteObject[] = [
-    { path: "/ingreso", element: <Ingreso />, errorElement: <ErrorPantalla /> },
+    {
+      path: "/ingreso",
+      element: (
+        <CompuertaInstalacion>
+          <Ingreso />
+        </CompuertaInstalacion>
+      ),
+      errorElement: <ErrorPantalla />,
+    },
     {
       path: "/",
       element: (
-        <Guardia>
-          <MiHoja />
-        </Guardia>
+        <CompuertaInstalacion>
+          <Guardia>
+            <MiHoja />
+          </Guardia>
+        </CompuertaInstalacion>
       ),
       errorElement: <ErrorPantalla />,
     },
@@ -118,4 +129,9 @@ function Raiz() {
 
 // Sin #root (pruebas que importan `crearRutas`) no se monta nada.
 const raiz = document.getElementById("root");
-if (raiz) ReactDOM.createRoot(raiz).render(<React.StrictMode><Raiz /></React.StrictMode>);
+if (raiz) {
+  // Antes de montar React: el aviso de instalación de Android llega una sola vez y muy pronto (D-18).
+  capturarAvisoInstalacion();
+  void registrarPersistencia().catch(() => undefined);
+  ReactDOM.createRoot(raiz).render(<React.StrictMode><Raiz /></React.StrictMode>);
+}
