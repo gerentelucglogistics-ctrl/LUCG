@@ -720,8 +720,8 @@ Plans:
 - [x] 03.2-02-PLAN.md — (ola 1) lista guiada de 3.2 en dev y retiro del prototipo del driver (código, e2e y acta)
 - [x] 03.2-03-PLAN.md — (ola 2) migración 0022 dispositivos_repartidor con RLS y transiciones [BLOCKING schema local]
 - [x] 03.2-04-PLAN.md — (ola 3) anotaciones del servidor en registrar_evento, consultas que excluyen conflictos por su clave, session_id en Principal y casos de lectura compartidos
-- [ ] 03.2-05-PLAN.md — (ola 4) contacto (teléfono, WhatsApp, mapa) e instantánea de la ruta con mapa de lecturas
-- [ ] 03.2-06-PLAN.md — (ola 4) módulo dispositivos: registro, autorización, revocación y dependencias
+- [x] 03.2-05-PLAN.md — (ola 4) contacto (teléfono, WhatsApp, mapa) e instantánea de la ruta con mapa de lecturas
+- [x] 03.2-06-PLAN.md — (ola 4) módulo dispositivos: registro, autorización, revocación y dependencias
 - [ ] 03.2-07-PLAN.md — (ola 5) teléfono activo en /hojas-ruta/mia* y GET /hojas-ruta/mia/descarga
 - [ ] 03.2-08-PLAN.md — (ola 6) POST /sync/eventos: lotes idempotentes, custodia, hora y revocado
 - [ ] 03.2-09-PLAN.md — (ola 7) cliente regenerado y consultas de teléfonos en la consola
