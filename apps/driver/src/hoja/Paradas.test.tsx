@@ -1,0 +1,145 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { BultoRuta, RutaGuardada } from "../db";
+import { Paradas } from "./Paradas";
+
+// textos importa consultas, que crea el cliente de Supabase: aquí no hace falta.
+vi.mock("../lib", () => ({ supabase: {}, api: {} }));
+
+type Parada = RutaGuardada["paradas"][number];
+
+let n = 0;
+function parada(extra: Partial<Parada> = {}): Parada {
+  n += 1;
+  return {
+    envio_id: `env-${n}`,
+    guia_lucg: `LUCG-${n}`,
+    cuenta: "Aliado",
+    destinatario: `Destinatario ${n}`,
+    telefono: null,
+    whatsapp: null,
+    direccion: `Calle ${n}`,
+    municipio: "Apartadó",
+    zona: null,
+    indicaciones: null,
+    recaudo: null,
+    mapa: null,
+    bultos: [{ bulto_id: `b-${n}`, codigo_mostrado: `LUCG-${n}-01`, posicion: "1/1", estado: "ASIGNADO" }],
+    ...extra,
+  };
+}
+
+function ruta(paradas: Parada[]): RutaGuardada {
+  return { fecha: "2026-12-16", version: "sha256:x", generada_en: "2026-12-16T12:00:00Z", descargada_en: "2026-12-16T12:01:00Z", hoja: null, paradas };
+}
+
+function bulto(id: string, estado_local: BultoRuta["estado_local"]): BultoRuta {
+  return { bulto_id: id, fecha: "2026-12-16", envio_id: "e", guia: "G", codigo_mostrado: "C", posicion: "1/1", estado: "ASIGNADO", estado_local };
+}
+
+const MAPA = "https://www.google.com/maps/search/?api=1&query=Calle%201%2C%20APARTAD%C3%93%2C%20Antioquia";
+
+const grupos = () => screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
+
+describe("agrupación de Paradas (D-11)", () => {
+  it("agrupa por municipio y zona en orden alfabético, con «Sin zona» y «Sin municipio» al final", () => {
+    render(
+      <Paradas
+        ruta={ruta([
+          parada({ municipio: null }),
+          parada({ municipio: "Turbo", zona: null }),
+          parada({ municipio: "Apartadó", zona: "Sur" }),
+          parada({ municipio: "Apartadó", zona: null }),
+          parada({ municipio: "Apartadó", zona: "Norte" }),
+        ])}
+        bultos={[]}
+      />,
+    );
+    expect(grupos()).toEqual([
+      "Apartadó",
+      "Apartadó, Norte",
+      "Apartadó, Sur",
+      "Apartadó, Sin zona",
+      "Turbo",
+      "Turbo, Sin zona",
+      "Sin municipio",
+      "Sin municipio, Sin zona",
+    ]);
+  });
+
+  it("no reordena las paradas dentro de una zona (sin optimizar recorrido)", () => {
+    render(<Paradas ruta={ruta([parada({ zona: "Centro", destinatario: "Zeta" }), parada({ zona: "Centro", destinatario: "Alfa" })])} bultos={[]} />);
+    const nombres = screen.getAllByText(/^(Zeta|Alfa)$/).map((e) => e.textContent);
+    expect(nombres).toEqual(["Zeta", "Alfa"]);
+  });
+});
+
+describe("Paradas (R41, D-10)", () => {
+  it("muestra encabezados de municipio y subencabezados de zona en orden", () => {
+    render(
+      <Paradas
+        ruta={ruta([parada({ municipio: "Turbo" }), parada({ municipio: "Apartadó", zona: "Sur" }), parada({ municipio: "Apartadó", zona: "Norte" })])}
+        bultos={[]}
+      />,
+    );
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Apartadó", "Turbo"]);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Norte", "Sur", "Sin zona"]);
+  });
+
+  it("con mapa, teléfono y WhatsApp pone los tres enlaces con los valores de la API", () => {
+    render(<Paradas ruta={ruta([parada({ mapa: MAPA, telefono: "+573001234567", whatsapp: "573001234567" })])} bultos={[]} />);
+    const mapa = screen.getByRole("link", { name: /Cómo llegar/ });
+    expect(mapa).toHaveAttribute("href", MAPA);
+    expect(mapa).toHaveAttribute("target", "_blank");
+    expect(mapa).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByRole("link", { name: /Llamar/ })).toHaveAttribute("href", "tel:+573001234567");
+    const wa = screen.getByRole("link", { name: /WhatsApp/ });
+    expect(wa).toHaveAttribute("href", "https://wa.me/573001234567");
+    expect(wa).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("con teléfono fijo (sin WhatsApp) no muestra «WhatsApp»", () => {
+    render(<Paradas ruta={ruta([parada({ telefono: "+576048281234", whatsapp: null })])} bultos={[]} />);
+    expect(screen.getByRole("link", { name: /Llamar/ })).toHaveAttribute("href", "tel:+576048281234");
+    expect(screen.queryByRole("link", { name: /WhatsApp/ })).toBeNull();
+  });
+
+  it("parada IMILE sin destinatario: guía, municipio y zona, sin ninguna acción", () => {
+    render(
+      <Paradas
+        ruta={ruta([parada({ guia_lucg: "LUCG-IMILE-9", destinatario: null, direccion: null, municipio: "Carepa", zona: "Centro" })])}
+        bultos={[]}
+      />,
+    );
+    expect(screen.getByText("LUCG-IMILE-9")).toBeInTheDocument();
+    expect(screen.getByText("Carepa · Centro")).toBeInTheDocument();
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+  });
+
+  it("con recaudo muestra «Cobrar $85.000»; sin recaudo, nada", () => {
+    render(<Paradas ruta={ruta([parada({ recaudo: "85000.00" }), parada()])} bultos={[]} />);
+    const cobros = screen.getAllByText(/^Cobrar/);
+    expect(cobros).toHaveLength(1);
+    expect(cobros[0].textContent?.replace(/\s/g, " ")).toBe("Cobrar $ 85.000");
+  });
+
+  it("muestra el estado local de cada bulto", () => {
+    const p = parada({
+      bultos: [
+        { bulto_id: "b1", codigo_mostrado: "X-01", posicion: "1/3", estado: "ASIGNADO" },
+        { bulto_id: "b2", codigo_mostrado: "X-02", posicion: "2/3", estado: "ASIGNADO" },
+        { bulto_id: "b3", codigo_mostrado: "X-03", posicion: "3/3", estado: "EN_PODER_REPARTIDOR" },
+      ],
+    });
+    render(<Paradas ruta={ruta([p])} bultos={[bulto("b1", "recibido_pendiente"), bulto("b3", "recibido")]} />);
+    const filas = screen.getAllByRole("listitem").filter((li) => !li.querySelector("li"));
+    expect(within(filas[0]).getByText("Recibido (por subir)")).toBeInTheDocument();
+    expect(within(filas[1]).getByText("Por recibir")).toBeInTheDocument();
+    expect(within(filas[2]).getByText("Recibido")).toBeInTheDocument();
+  });
+
+  it("sin paradas muestra el estado vacío", () => {
+    render(<Paradas ruta={ruta([])} bultos={[]} />);
+    expect(screen.getByText("No hay paradas en tu ruta")).toBeInTheDocument();
+  });
+});
