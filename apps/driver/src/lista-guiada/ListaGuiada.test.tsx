@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -113,9 +113,7 @@ describe("ListaGuiada", () => {
     montar();
     const reintentar = await screen.findByRole("button", { name: "Reintentar" });
     almacenamiento({ persist: async () => false, persisted: async () => false });
-    await act(async () => {
-      await userEvent.click(reintentar);
-    });
+    await userEvent.click(reintentar);
     expect(await screen.findByText("Almacenamiento persistente")).toBeInTheDocument();
     expect(screen.getByText("No")).toBeInTheDocument();
   });
