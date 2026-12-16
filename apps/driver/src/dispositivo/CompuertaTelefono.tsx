@@ -20,7 +20,10 @@ const textoOtraPersona = (n: number) =>
     ? "Hay 1 recepción de otra persona guardada en este teléfono. Queda esperando a que esa persona vuelva a ingresar aquí."
     : `Hay ${n} recepciones de otra persona guardadas en este teléfono. Quedan esperando a que esa persona vuelva a ingresar aquí.`;
 
-const PANTALLA = "flex min-h-dvh flex-col gap-4 bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))] text-ink";
+/** `asegurarUsuario` falló: no se muestra nada del usuario anterior (WR-04). Un uuid de Supabase nunca vale esto. */
+const FALLO = "fallo";
+
+const PANTALLA ="flex min-h-dvh flex-col gap-4 bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))] text-ink";
 
 const cargando = (
   <div role="status" aria-label="Cargando" className="flex flex-col gap-4 p-4">
@@ -36,16 +39,28 @@ export function CompuertaTelefono({ children }: { children: ReactNode }) {
   const { deOtroUsuario } = useContadoresCola();
   const [consulta, setConsulta] = useState<Consulta | null>(null);
   const [intento, setIntento] = useState(0);
+  // Usuario para el que `asegurarUsuario` ya terminó bien, o "fallo" (WR-04).
+  const [fijado, setFijado] = useState<string | null>(null);
 
   const cargandoSesion = sesion.estado === "cargando";
   // En `sin-red` no se conoce el usuario: se conserva el `meta.usuario_id` guardado (no se borra la ruta).
   const usuarioId = sesion.estado === "con-sesion" ? sesion.sesion.user.id : null;
+  // Con otro usuario, nada se muestra ni se sincroniza hasta borrar lo del anterior (su ruta y el estado de su teléfono).
+  const listo = !usuarioId || fijado === usuarioId;
 
   useEffect(() => {
     if (cargandoSesion) return;
     let activo = true;
     (async () => {
-      if (usuarioId) await asegurarUsuario(usuarioId).catch(() => undefined);
+      if (usuarioId) {
+        try {
+          await asegurarUsuario(usuarioId);
+        } catch {
+          if (activo) setFijado(FALLO);
+          return;
+        }
+        if (activo) setFijado(usuarioId);
+      }
       const estado = await consultarTelefono().catch((): EstadoTelefono => "DESCONOCIDO");
       const hayRuta = Boolean(await leerRutaActual().catch(() => undefined));
       if (activo) setConsulta({ estado, hayRuta });
@@ -58,12 +73,21 @@ export function CompuertaTelefono({ children }: { children: ReactNode }) {
   // useTelefono puede llegar un instante después de la consulta: mientras tanto vale lo que devolvió la consulta.
   const estado = telefono.estado !== "DESCONOCIDO" ? telefono.estado : (consulta?.estado ?? "DESCONOCIDO");
   // La cola sube con el teléfono activo o revocado (D-02); los disparadores consultan el teléfono en cada ciclo.
-  const sincroniza = consulta?.estado !== "SIN_ACCESO" && (estado === "ACTIVO" || estado === "REVOCADO");
+  const sincroniza = listo && consulta?.estado !== "SIN_ACCESO" && (estado === "ACTIVO" || estado === "REVOCADO");
 
   useEffect(() => {
     if (!sincroniza) return;
     return iniciarDisparadores();
   }, [sincroniza]);
+
+  if (fijado === FALLO) {
+    return (
+      <Reintentar alReintentar={() => { setFijado(null); setIntento((n) => n + 1); }}>
+        No pudimos preparar el teléfono para tu usuario. Toca «Reintentar».
+      </Reintentar>
+    );
+  }
+  if (!listo) return cargando;
 
   // El 403 de la consulta manda sobre lo guardado: con este usuario no hay app de reparto (3.1, WR-08).
   if (consulta?.estado === "SIN_ACCESO") return <SinAcceso />;
@@ -97,17 +121,21 @@ export function CompuertaTelefono({ children }: { children: ReactNode }) {
   if (estado === "NO_REGISTRADO") return telefono.estado === "NO_REGISTRADO" ? <Registro autorizacion={telefono.autorizacion} /> : cargando;
 
   // Con red pero sin respuesta de la API.
+  return <Reintentar alReintentar={() => setIntento((n) => n + 1)}>No se pudo revisar este teléfono. Toca «Reintentar».</Reintentar>;
+}
+
+function Reintentar({ alReintentar, children }: { alReintentar: () => void; children: ReactNode }) {
   return (
     <main className={PANTALLA}>
       <Aviso
         tipo="error"
         accion={
-          <Boton variante="secundario" tamano="pwa" onClick={() => setIntento((n) => n + 1)}>
+          <Boton variante="secundario" tamano="pwa" onClick={alReintentar}>
             Reintentar
           </Boton>
         }
       >
-        No se pudo revisar este teléfono. Toca «Reintentar».
+        {children}
       </Aviso>
     </main>
   );

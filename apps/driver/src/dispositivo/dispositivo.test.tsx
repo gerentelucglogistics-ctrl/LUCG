@@ -266,6 +266,33 @@ describe("compuerta del teléfono (D-03)", () => {
     await waitFor(() => expect(simulado.iniciarDisparadores).toHaveBeenCalled());
   });
 
+  it("si asegurarUsuario falla (WR-04): no muestra la app ni sincroniza; «Reintentar» vuelve a intentarlo", async () => {
+    await db.meta.put({ clave: "telefono", valor: "ACTIVO" });
+    simulado.asegurarUsuario.mockRejectedValueOnce(new Error("DatabaseClosedError"));
+    mio("ACTIVO");
+    montar();
+    expect(await screen.findByText("No pudimos preparar el teléfono para tu usuario. Toca «Reintentar».")).toBeInTheDocument();
+    expect(screen.queryByText("Mi hoja")).not.toBeInTheDocument();
+    expect(simulado.iniciarDisparadores).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("Mi hoja")).toBeInTheDocument();
+    expect(simulado.asegurarUsuario).toHaveBeenCalledTimes(2);
+  });
+
+  it("mientras asegurarUsuario no termina (WR-04): no muestra la app aunque haya un ACTIVO guardado", async () => {
+    await db.meta.put({ clave: "telefono", valor: "ACTIVO" });
+    let terminar = () => {};
+    simulado.asegurarUsuario.mockImplementationOnce(() => new Promise<void>((r) => (terminar = r)));
+    mio("ACTIVO");
+    montar();
+    expect(await screen.findByRole("status", { name: "Cargando" })).toBeInTheDocument();
+    await waitFor(() => expect(simulado.asegurarUsuario).toHaveBeenCalled());
+    expect(screen.queryByText("Mi hoja")).not.toBeInTheDocument();
+    expect(simulado.iniciarDisparadores).not.toHaveBeenCalled();
+    terminar();
+    expect(await screen.findByText("Mi hoja")).toBeInTheDocument();
+  });
+
   it("sin red con el token vencido (sin-red): no llama asegurarUsuario y sigue con el estado guardado", async () => {
     enRed(false);
     localStorage.setItem("sb-proyecto-auth-token", "{}");

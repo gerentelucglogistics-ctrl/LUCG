@@ -213,6 +213,29 @@ describe("asegurarUsuario", () => {
     expect((await db.eventos_pendientes.get("i1"))?.usuario_id).toBe("U1");
   });
 
+  it("con otro usuario borra el estado del teléfono, la autorización y el aviso de cambios del anterior (WR-04)", async () => {
+    await db.meta.bulkPut([
+      { clave: "usuario_id", valor: "U1" },
+      { clave: "dispositivo_id", valor: "D1" },
+      { clave: "seq", valor: 7 },
+      { clave: "telefono", valor: "ACTIVO" },
+      { clave: "motivo_revocacion", valor: "COORDINADOR" },
+      { clave: "autorizacion", valor: { estado: "ACEPTADA", texto_codigo: "AUTORIZACION_REPARTIDOR", version: "1.0" } },
+      { clave: "cambios_ruta", valor: { usuario_id: "U1", fecha: HOY, quitados: 1, nuevos: 0 } },
+    ]);
+    await asegurarUsuario("U2");
+    expect(Object.fromEntries((await db.meta.toArray()).map((m) => [m.clave, m.valor]))).toEqual({ usuario_id: "U2", dispositivo_id: "D1", seq: 7 });
+  });
+
+  it("con el mismo usuario conserva el estado del teléfono", async () => {
+    await db.meta.bulkPut([
+      { clave: "usuario_id", valor: "U1" },
+      { clave: "telefono", valor: "ACTIVO" },
+    ]);
+    await asegurarUsuario("U1");
+    expect((await db.meta.get("telefono"))?.valor).toBe("ACTIVO");
+  });
+
   it("con el mismo usuario no borra nada", async () => {
     await db.meta.put({ clave: "usuario_id", valor: "U1" });
     GET.mockResolvedValueOnce({ data: respuesta(TRES) });

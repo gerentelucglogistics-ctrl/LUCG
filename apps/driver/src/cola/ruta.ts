@@ -146,15 +146,20 @@ export async function leerRutaActual(): Promise<RutaGuardada | undefined> {
   return conReintento(() => db.rutas.orderBy("fecha").last());
 }
 
+/** `meta` que pertenece al usuario anterior y no se hereda al cambiar de usuario (WR-04). `dispositivo_id` y `seq` se conservan. */
+const META_DEL_USUARIO = ["telefono", "motivo_revocacion", "autorizacion", CLAVE_CAMBIOS];
+
 /**
- * Fija el usuario de la sesión. Si antes había otro (o ninguno), borra rutas, bultos y lecturas: los datos de la ruta
- * de otra persona no se quedan en el teléfono (T-3.2-50). Nunca toca la cola: sus ítems esperan a su dueño.
+ * Fija el usuario de la sesión. Si antes había otro (o ninguno), borra rutas, bultos y lecturas y el estado del
+ * teléfono, la autorización y el aviso de cambios del anterior: nada de otra persona se queda a la vista (T-3.2-50,
+ * WR-04). Nunca toca la cola: sus ítems esperan a su dueño. Si falla lanza el error: quien llama no debe mostrar la
+ * app hasta que esto termine bien.
  */
 export async function asegurarUsuario(usuarioId: string): Promise<void> {
   await conReintento(() =>
     db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.meta], async () => {
       if ((await db.meta.get("usuario_id"))?.valor === usuarioId) return;
-      await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear()]);
+      await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.meta.bulkDelete(META_DEL_USUARIO)]);
       await db.meta.put({ clave: "usuario_id", valor: usuarioId });
     }),
   );
