@@ -43,8 +43,16 @@ describe("cicloCompleto (D-07, D-17)", () => {
 
   it("REVOCADO: sube pero no descarga la ruta", async () => {
     const { orden, d } = deps("REVOCADO");
-    await crearCiclo(d)();
+    expect(await crearCiclo(d)()).toBeNull();
     expect(orden).toEqual(["telefono", "subir"]);
+  });
+
+  it("devuelve los cambios de la descarga (D-08) y null si la descarga falla", async () => {
+    const { d } = deps("ACTIVO");
+    const conCambios = { ...d, descargarRuta: vi.fn(async () => ({ cambios: { quitados: 2, nuevos: 1 } })) };
+    expect(await crearCiclo(conCambios)()).toEqual({ quitados: 2, nuevos: 1 });
+    const fallida = { ...d, descargarRuta: vi.fn(async () => Promise.reject(new Error("RUTA_NO_DESCARGADA"))) };
+    expect(await crearCiclo(fallida)()).toBeNull();
   });
 
   it("dos llamadas simultáneas ejecutan un solo ciclo", async () => {

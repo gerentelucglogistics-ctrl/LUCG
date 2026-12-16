@@ -28,9 +28,23 @@ export const TEXTOS = {
   camaraSinPermiso: "Permite el uso de la cámara para escanear, o usa «Escribir código».",
   ayudaCamara: "Apunta la cámara al código de barras de la caja",
   listaVacia: "Ninguno por ahora",
+  actualizar: "Actualizar",
+  cerrar: "Cerrar",
+  conectateRuta: "Conéctate para bajar tu ruta",
+  rutaSinBajar: "Aún no tienes tu ruta en este teléfono. Toca «Actualizar».",
+  falloRutaLocal: "No pudimos leer la ruta guardada en el teléfono. Toca «Reintentar».",
+  todoSubido: "Todo subido",
+  alertaDosHoras: "Tienes recepciones sin subir desde hace más de 2 horas. Busca señal.",
 } as const;
 
-export const textoRecibidos = (recibidos: number, total: number) => `Recibidos ${recibidos} de ${total}`;
+export const textoRuta = (fecha: string, hora: string) => `Ruta del ${fecha} · actualizada ${hora}`;
+export const textoRutaVieja = (fecha: string) => `Esta ruta es del ${fecha}. Conéctate para bajar la de hoy`;
+export const textoPorSubir = (n: number) => `${n} por subir`;
+export const textoNoSubidos = (n: number) => (n === 1 ? "1 no se pudo subir" : `${n} no se pudieron subir`);
+export const textoQuitados = (n: number) => (n === 1 ? "1 bulto ya no está en tu hoja" : `${n} bultos ya no están en tu hoja`);
+export const textoNuevos = (n: number) => (n === 1 ? "1 bulto nuevo en tu hoja" : `${n} bultos nuevos en tu hoja`);
+
+export const textoRecibidos =(recibidos: number, total: number) => `Recibidos ${recibidos} de ${total}`;
 
 export const textoRecibido = (guia: string | null | undefined, posicion: string | null | undefined) =>
   `Recibido: ${guia ?? ""}${posicion ? ` · bulto ${posicion}` : ""}`;

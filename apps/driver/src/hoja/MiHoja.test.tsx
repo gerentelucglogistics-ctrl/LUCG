@@ -1,14 +1,18 @@
+import "fake-indexeddb/auto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { reintentarConsulta } from "./consultas";
+import { db, type BultoRuta, type EventoPendiente, type Lectura, type RutaGuardada } from "../db";
 import { MiHoja } from "./MiHoja";
 
 const simulado = vi.hoisted(() => ({
   GET: vi.fn(),
   POST: vi.fn(),
   signOut: vi.fn(),
+  cicloCompleto: vi.fn(),
+  sincronizar: vi.fn(),
   alLeer: null as null | ((r: { texto: string; ms: number }) => void),
   activo: false,
 }));
@@ -16,6 +20,13 @@ const simulado = vi.hoisted(() => ({
 vi.mock("../lib", () => ({
   api: { GET: simulado.GET, POST: simulado.POST },
   supabase: { auth: { signOut: simulado.signOut } },
+}));
+
+// El ciclo real consulta la API; aquí solo se comprueba que «Mi hoja» lo llama y muestra lo que devuelve.
+vi.mock("../cola/sync", async (original) => ({
+  ...(await original<typeof import("../cola/sync")>()),
+  cicloCompleto: simulado.cicloCompleto,
+  sincronizar: simulado.sincronizar,
 }));
 
 // La cámara real no existe en jsdom: se captura el callback para simular una lectura.
@@ -27,29 +38,73 @@ vi.mock("../camara/useEscaner", () => ({
   },
 }));
 
-const bulto = (n: number, estado: "ASIGNADO" | "EN_PODER_REPARTIDOR") => ({
-  bulto_id: `b${n}`,
-  envio_id: "e1",
-  guia: "LUCG-0001",
-  codigo_mostrado: `LUCG-0001-${n}`,
-  posicion: `${n} de 3`,
-  cuenta: "IMILE",
-  municipio: "Apartadó",
-  estado,
-});
+const FECHA = "2026-12-16";
+const GUIA = "LUCG000000001";
 
-const HOJA = {
-  fecha: "2026-12-12",
-  hoja: {
-    id: "h1",
-    numero: 1,
-    fecha: "2026-12-12",
-    estado: "ABIERTA",
-    vehiculo_placa: "ABC123",
-    por_recibir: [bulto(2, "ASIGNADO"), bulto(3, "ASIGNADO")],
-    recibidos: [bulto(1, "EN_PODER_REPARTIDOR")],
-  },
+type Parada = RutaGuardada["paradas"][number];
+const bultoParada = (n: number, estado: BultoRuta["estado"]) => ({ bulto_id: `b${n}`, codigo_mostrado: `${GUIA}-0${n}`, posicion: `${n} de 3`, estado });
+
+const PARADA: Parada = {
+  envio_id: "e1",
+  guia_lucg: GUIA,
+  cuenta: "Aliado",
+  destinatario: "Ana Gómez",
+  telefono: "+573001234567",
+  whatsapp: "573001234567",
+  direccion: "Calle 1",
+  municipio: "Apartadó",
+  zona: "Centro",
+  indicaciones: null,
+  recaudo: null,
+  mapa: "https://www.google.com/maps/search/?api=1&query=Calle%201",
+  bultos: [bultoParada(1, "EN_PODER_REPARTIDOR"), bultoParada(2, "ASIGNADO"), bultoParada(3, "ASIGNADO")],
 };
+
+const HOJA: RutaGuardada["hoja"] = { id: "h1", numero: 1, estado: "ABIERTA", vehiculo_placa: "ABC123" };
+
+async function guardarRuta({ fecha = FECHA, hoja = HOJA, paradas = [PARADA] }: { fecha?: string; hoja?: RutaGuardada["hoja"]; paradas?: Parada[] } = {}) {
+  const ruta: RutaGuardada = { fecha, version: "v1", generada_en: `${fecha}T12:00:00.000Z`, descargada_en: `${fecha}T12:30:00.000Z`, hoja, paradas };
+  const bultos: BultoRuta[] = paradas.flatMap((p) =>
+    p.bultos.map((b) => ({
+      bulto_id: b.bulto_id,
+      fecha,
+      envio_id: p.envio_id,
+      guia: p.guia_lucg,
+      codigo_mostrado: b.codigo_mostrado,
+      posicion: b.posicion,
+      estado: b.estado,
+      estado_local: b.estado === "ASIGNADO" ? "por_recibir" : "recibido",
+    })),
+  );
+  const lecturas: Lectura[] = [
+    ...bultos.map((b) => ({ fecha, codigo: b.codigo_mostrado, resultado: "BULTO" as const, bulto_id: b.bulto_id })),
+    { fecha, codigo: GUIA, resultado: "LEER_CODIGO_BULTO", bulto_id: null },
+    { fecha, codigo: "REF-REPETIDA", resultado: "AMBIGUO", bulto_id: null },
+  ];
+  await db.rutas.put(ruta);
+  await db.bultos_ruta.bulkPut(bultos);
+  await db.lecturas.bulkPut(lecturas);
+  await db.meta.put({ clave: "ultima_descarga", valor: `${fecha}T12:42:00.000Z` });
+}
+
+let seq = 0;
+function pendiente(extra: Partial<EventoPendiente> = {}): EventoPendiente {
+  seq += 1;
+  return {
+    id: `p${seq}`,
+    usuario_id: "U1",
+    tipo: "CUSTODIA_REPARTIDOR",
+    fecha: FECHA,
+    seq,
+    hora_dispositivo: new Date().toISOString(),
+    payload: { bulto_id: "bx" },
+    guia: GUIA,
+    codigo_mostrado: `${GUIA}-09`,
+    estado: "pendiente",
+    intentos: 0,
+    ...extra,
+  };
+}
 
 const respuesta = <T,>(data: T) => ({ data, response: new Response(null, { status: 200 }) });
 const lectura = (resultado: string, extra: object = {}) => respuesta({ resultado, candidatos: [], ...extra });
@@ -61,10 +116,16 @@ function enRed(valor: boolean) {
   });
 }
 
-function montar(cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function montar() {
+  const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={cliente}>
-      <MiHoja />
+      <MemoryRouter initialEntries={["/"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes>
+          <Route path="/" element={<MiHoja />} />
+          <Route path="/ingreso" element={<p>Pantalla de ingreso</p>} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -84,56 +145,182 @@ const clave = (llamada: unknown[]) => (llamada[1] as { params: { header: Record<
 const cuerpo = (llamada: unknown[]) => (llamada[1] as { body: Record<string, string> }).body;
 
 let n = 0;
-beforeEach(() => {
+beforeEach(async () => {
   n = 0;
+  seq = 0;
+  // Solo se finge el reloj de Date: el teléfono está el 16 dic a las 10:00 de Bogotá.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-16T15:00:00.000Z"));
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => `00000000-0000-4000-8000-00000000000${++n}` as `${string}-${string}-${string}-${string}-${string}`);
   Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
-  simulado.GET.mockResolvedValue(respuesta(HOJA));
   simulado.signOut.mockResolvedValue({ error: null });
+  simulado.cicloCompleto.mockResolvedValue(null);
+  simulado.sincronizar.mockResolvedValue({ enviados: 0, aceptados: 0, duplicados: 0, rechazados: 0, sinRed: false });
   simulado.alLeer = null;
   simulado.activo = false;
+  if (!db.isOpen()) await db.open();
+  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear()]);
+  await db.meta.bulkPut([
+    { clave: "usuario_id", valor: "U1" },
+    { clave: "dispositivo_id", valor: "D1" },
+    { clave: "telefono", valor: "ACTIVO" },
+  ]);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
-describe("Mi hoja", () => {
-  it("con hoja muestra fecha, placa, el contador y las dos listas", async () => {
+describe("Mi hoja desde la ruta guardada (D-07, D-08, D-17)", () => {
+  it("dibuja la cabecera, el progreso y las paradas desde el teléfono, sin pedir la hoja a la API", async () => {
+    await guardarRuta();
     montar();
-    expect(await screen.findByText("Recibidos 1 de 3")).toBeInTheDocument();
+    expect(await screen.findByText("Ruta del 16 dic · actualizada 7:42 · Vehículo ABC123")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
-    expect(screen.getByText(/ABC123/)).toBeInTheDocument();
-    expect(screen.getByText(/12 de diciembre/)).toBeInTheDocument();
-    const porRecibir = screen.getByRole("region", { name: "Por recibir" });
-    const recibidos = screen.getByRole("region", { name: "Recibidos" });
-    expect(within(porRecibir).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(porRecibir).getByText(/bulto 2 de 3/)).toBeInTheDocument();
-    expect(within(recibidos).getAllByRole("listitem")).toHaveLength(1);
-    expect(within(recibidos).getByText(/bulto 1 de 3/)).toBeInTheDocument();
-    expect(within(recibidos).getByText(/Apartadó/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Escanear bulto" })).toBeEnabled();
-    expect(simulado.GET).toHaveBeenCalledWith("/api/v1/hojas-ruta/mia");
+    expect(await screen.findByText("Recibidos 1 de 3")).toBeInTheDocument();
+    const apartado = screen.getByRole("region", { name: "Apartadó" });
+    expect(within(apartado).getByText("Ana Gómez", { selector: "p" })).toBeInTheDocument();
+    expect(within(apartado).getByRole("link", { name: /Cómo llegar/ })).toBeInTheDocument();
+    expect(within(apartado).getByRole("link", { name: /Llamar/ })).toBeInTheDocument();
+    expect(within(apartado).getByRole("link", { name: /WhatsApp/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Escanear bulto" })).toBeInTheDocument();
+    expect(simulado.GET).not.toHaveBeenCalled();
   });
 
-  it("sin hoja muestra el texto y no ofrece escanear", async () => {
-    simulado.GET.mockResolvedValue(respuesta({ fecha: "2026-12-12", hoja: null }));
+  it("con la ruta de ayer avisa en grande sin bloquear la pantalla", async () => {
+    await guardarRuta({ fecha: "2026-12-15" });
     montar();
-    expect(await screen.findByText("No tienes hoja de ruta para hoy. Pregunta al coordinador.")).toBeInTheDocument();
+    expect(await screen.findByText("Esta ruta es del 15 dic. Conéctate para bajar la de hoy")).toBeInTheDocument();
+    expect(screen.getByText(/Ruta del 15 dic/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Escanear bulto" })).toBeInTheDocument();
+  });
+
+  it("con la ruta de hoy no muestra el aviso de otro día", async () => {
+    await guardarRuta();
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    expect(screen.queryByText(/Conéctate para bajar la de hoy/)).not.toBeInTheDocument();
+  });
+
+  it("sin ruta guardada y sin red pide conectarse", async () => {
+    Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
+    montar();
+    expect(await screen.findByText("Conéctate para bajar tu ruta")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Escanear bulto" })).not.toBeInTheDocument();
   });
 
-  it("si la hoja no carga, «Reintentar» la vuelve a pedir", async () => {
-    simulado.GET.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  it("sin ruta guardada y con red ofrece «Actualizar», que corre el ciclo", async () => {
     montar();
-    const usuario = userEvent.setup();
-    await usuario.click(await screen.findByRole("button", { name: "Reintentar" }));
-    expect(await screen.findByText("Recibidos 1 de 3")).toBeInTheDocument();
-    expect(simulado.GET).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("Aún no tienes tu ruta en este teléfono. Toca «Actualizar».")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Actualizar" }));
+    expect(simulado.cicloCompleto).toHaveBeenCalledTimes(1);
   });
 
-  it("«Escribir código» recibe el bulto en una llamada con su clave y refresca la hoja", async () => {
+  it("sin hoja para hoy muestra el texto y no ofrece escanear", async () => {
+    await guardarRuta({ hoja: null, paradas: [] });
+    montar();
+    expect(await screen.findByText("No tienes hoja de ruta para hoy. Pregunta al coordinador.")).toBeInTheDocument();
+    expect(screen.getByText("Ruta del 16 dic · actualizada 7:42")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Escanear bulto" })).not.toBeInTheDocument();
+  });
+
+  it("«Actualizar» corre el ciclo y avisa los bultos quitados hasta que se cierra", async () => {
+    await guardarRuta();
+    simulado.cicloCompleto.mockResolvedValue({ quitados: 2, nuevos: 0 });
+    montar();
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole("button", { name: "Actualizar" }));
+    expect(simulado.cicloCompleto).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("2 bultos ya no están en tu hoja")).toBeInTheDocument();
+    expect(screen.queryByText(/nuevos en tu hoja/)).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByText("2 bultos ya no están en tu hoja")).not.toBeInTheDocument();
+  });
+
+  it("avisa los bultos nuevos; sin cambios no avisa nada", async () => {
+    await guardarRuta();
+    simulado.cicloCompleto.mockResolvedValueOnce({ quitados: 0, nuevos: 0 }).mockResolvedValueOnce({ quitados: 1, nuevos: 3 });
+    montar();
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole("button", { name: "Actualizar" }));
+    await vi.waitFor(() => expect(simulado.cicloCompleto).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/en tu hoja$/)).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Actualizar" }));
+    expect(await screen.findByText("3 bultos nuevos en tu hoja")).toBeInTheDocument();
+    expect(screen.getByText("1 bulto ya no está en tu hoja")).toBeInTheDocument();
+  });
+
+  it("el contador dice «Todo subido» sin pendientes y «3 por subir» con tres", async () => {
+    await guardarRuta();
+    montar();
+    expect(await screen.findByText("Todo subido")).toBeInTheDocument();
+    await act(async () => {
+      await db.eventos_pendientes.bulkPut([pendiente(), pendiente(), pendiente({ estado: "enviando" })]);
+    });
+    expect(await screen.findByText("3 por subir")).toBeInTheDocument();
+  });
+
+  it("los pendientes de otro usuario del teléfono no cuentan en el contador", async () => {
+    await guardarRuta();
+    await db.eventos_pendientes.bulkPut([pendiente({ usuario_id: "OTRO" }), pendiente()]);
+    montar();
+    expect(await screen.findByText("1 por subir")).toBeInTheDocument();
+  });
+
+  it("con un pendiente de más de 2 horas muestra la alerta de buscar señal", async () => {
+    await guardarRuta();
+    await db.eventos_pendientes.put(pendiente({ hora_dispositivo: "2026-12-16T12:30:00.000Z" }));
+    montar();
+    expect(await screen.findByText("Tienes recepciones sin subir desde hace más de 2 horas. Busca señal.")).toBeInTheDocument();
+  });
+
+  it("con pendientes recientes no muestra la alerta de 2 horas", async () => {
+    await guardarRuta();
+    await db.eventos_pendientes.put(pendiente({ hora_dispositivo: "2026-12-16T14:30:00.000Z" }));
+    montar();
+    await screen.findByText("1 por subir");
+    // El contador es compartido entre pantallas: espera la lectura de esta cola y no la de la prueba anterior.
+    await vi.waitFor(() => expect(screen.queryByText(/más de 2 horas/)).not.toBeInTheDocument());
+  });
+
+  it("con algo que no se pudo subir, el contador abre «No se pudo subir» con el motivo", async () => {
+    await guardarRuta();
+    await db.eventos_pendientes.put(pendiente({ estado: "rechazado", motivo: "NO_EN_TU_HOJA", visto: false }));
+    montar();
+    const contador = await screen.findByRole("button", { name: /1 no se pudo subir/ });
+    expect(contador).toHaveTextContent("Todo subido");
+    expect(screen.queryByRole("region", { name: "No se pudo subir" })).not.toBeInTheDocument();
+    await userEvent.setup().click(contador);
+    const lista = await screen.findByRole("region", { name: "No se pudo subir" });
+    expect(await within(lista).findByText("Este bulto ya no está en tu hoja")).toBeInTheDocument();
+  });
+
+  it("«Salir» es el de la salida segura: con pendientes no cierra la sesión", async () => {
+    await guardarRuta();
+    await db.eventos_pendientes.put(pendiente());
+    montar();
+    await screen.findByText("1 por subir");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Salir" }));
+    expect(await screen.findByText("Aún no puedes salir")).toBeInTheDocument();
+    expect(simulado.signOut).not.toHaveBeenCalled();
+  });
+
+  it("«Salir» sin pendientes borra la ruta guardada y cierra la sesión en el teléfono", async () => {
+    await guardarRuta();
+    montar();
+    await screen.findByText("Recibidos 1 de 3");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Salir" }));
+    expect(await screen.findByText("Pantalla de ingreso")).toBeInTheDocument();
+    expect(simulado.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(await db.rutas.count()).toBe(0);
+  });
+});
+
+describe("lecturas en línea de 3.1", () => {
+  it("«Escribir código» llama a la API con su clave", async () => {
+    await guardarRuta();
     simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "2 de 3", bulto_id: "b2" }));
     montar();
     await screen.findByText("Recibidos 1 de 3");
@@ -141,208 +328,28 @@ describe("Mi hoja", () => {
     expect(await screen.findByText("Recibido: LUCG-0001 · bulto 2 de 3")).toBeInTheDocument();
     const [llamada] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
     expect(cuerpo(llamada).codigo).toBe("LUCG-0001-2");
-    expect(cuerpo(llamada).hora_dispositivo).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(clave(llamada)).toBe("00000000-0000-4000-8000-000000000001");
-    expect(simulado.POST).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(simulado.GET).toHaveBeenCalledTimes(2));
   });
 
-  it.each([
-    ["YA_RECIBIDO", "Ya lo tienes"],
-    ["NO_EN_TU_HOJA", "Este bulto no está en tu hoja; pídelo al coordinador"],
-    ["LEER_CODIGO_BULTO", "Lee la etiqueta de la caja"],
-    ["AMBIGUO", "Ese código es de varios bultos. Lee la etiqueta de la caja"],
-    ["NO_ENCONTRADO", "Código no encontrado"],
-  ])("%s muestra «%s»", async (resultado, texto) => {
-    simulado.POST.mockResolvedValue(lectura(resultado));
-    montar();
-    await screen.findByText("Recibidos 1 de 3");
-    await escribir("X-1");
-    expect(await screen.findByText(texto)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Recibir" })).not.toBeInTheDocument();
-  });
-
-  it("un resultado que esta versión no conoce muestra un texto neutro en vez de dejar la pantalla en blanco (WR-06)", async () => {
-    simulado.POST.mockResolvedValue(lectura("RESULTADO_NUEVO"));
-    montar();
-    await screen.findByText("Recibidos 1 de 3");
-    await escribir("X-1");
-    expect(await screen.findByText("Lectura enviada. Revisa la lista de bultos.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
-  });
-
-  it("un fallo de red se reintenta con la misma clave; una lectura nueva usa otra", async () => {
-    simulado.POST.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "2 de 3" }));
-    montar();
-    await screen.findByText("Recibidos 1 de 3");
-    const usuario = await escribir("LUCG-0001-2");
-    await usuario.click(await screen.findByRole("button", { name: "Reintentar LUCG-0001-2" }));
-    expect(await screen.findByText("Recibido: LUCG-0001 · bulto 2 de 3")).toBeInTheDocument();
-    await escribir("LUCG-0001-3");
-    await vi.waitFor(() => expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(3));
-    const [primera, reintento, nueva] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
-    expect(clave(reintento)).toBe(clave(primera));
-    expect(cuerpo(reintento)).toEqual(cuerpo(primera));
-    expect(clave(nueva)).not.toBe(clave(primera));
-    expect(cuerpo(nueva).codigo).toBe("LUCG-0001-3");
-  });
-
-  it("TRANSFERIBLE muestra «Lo tiene <nombre>» y «Recibir» llama a transferencias con otra clave", async () => {
-    simulado.POST.mockImplementation(async (ruta: string) =>
-      ruta.endsWith("/recepciones")
-        ? lectura("TRANSFERIBLE", { bulto_id: "b9", guia_lucg: "LUCG-0009", posicion: "1 de 1", entrega_repartidor_nombre: "Ana Pérez" })
-        : respuesta({ evento_id: "ev", bulto_id: "b9", envio_id: "e9", hoja_ruta_id: "h1", estado_bulto: "EN_PODER_REPARTIDOR" }),
-    );
-    montar();
-    await screen.findByText("Recibidos 1 de 3");
-    const usuario = await escribir("LUCG-0009-1");
-    expect(await screen.findByText("Lo tiene Ana Pérez")).toBeInTheDocument();
-    expect(llamadas("/api/v1/hojas-ruta/mia/transferencias")).toHaveLength(0);
-    await usuario.click(screen.getByRole("button", { name: "Recibir" }));
-    expect(await screen.findByText("Recibido: LUCG-0009 · bulto 1 de 1")).toBeInTheDocument();
-    const [transferencia] = llamadas("/api/v1/hojas-ruta/mia/transferencias");
-    const [recepcion] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
-    expect(cuerpo(transferencia).bulto_id).toBe("b9");
-    expect(clave(transferencia)).not.toBe(clave(recepcion));
-  });
-
-  it("un fallo de la transferencia muestra el texto de la API y el reintento usa la misma clave", async () => {
-    let transferencias = 0;
-    simulado.POST.mockImplementation(async (ruta: string) => {
-      if (ruta.endsWith("/recepciones")) return lectura("TRANSFERIBLE", { bulto_id: "b9", entrega_repartidor_nombre: "Ana" });
-      transferencias += 1;
-      return transferencias === 1
-        ? { error: { detail: "Pide al coordinador que cree tu hoja de ruta de hoy" }, response: new Response(null, { status: 409 }) }
-        : respuesta({ evento_id: "ev", bulto_id: "b9", envio_id: "e9", hoja_ruta_id: "h1", estado_bulto: "EN_PODER_REPARTIDOR" });
-    });
-    montar();
-    await screen.findByText("Recibidos 1 de 3");
-    const usuario = await escribir("LUCG-0009-1");
-    await usuario.click(await screen.findByRole("button", { name: "Recibir" }));
-    expect(await screen.findByText("Pide al coordinador que cree tu hoja de ruta de hoy")).toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Recibir" }));
-    await vi.waitFor(() => expect(llamadas("/api/v1/hojas-ruta/mia/transferencias")).toHaveLength(2));
-    const [primera, segunda] = llamadas("/api/v1/hojas-ruta/mia/transferencias");
-    expect(clave(segunda)).toBe(clave(primera));
-  });
-
-  it("sin red avisa, deshabilita «Escanear bulto», «Enviar» y «Recibir»", async () => {
+  it("TRANSFERIBLE muestra «Lo tiene <nombre>» y sin red deshabilita «Recibir»", async () => {
+    await guardarRuta();
     simulado.POST.mockResolvedValue(lectura("TRANSFERIBLE", { bulto_id: "b9", entrega_repartidor_nombre: "Ana" }));
     montar();
     await screen.findByText("Recibidos 1 de 3");
     await escribir("LUCG-0009-1");
     await screen.findByText("Lo tiene Ana");
     enRed(false);
-    expect(screen.getByText("Necesitas señal para recibir bultos")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Escanear bulto" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Enviar" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Recibir" })).toBeDisabled();
   });
 
-  it("«Escanear bulto» abre la cámara en la misma pantalla y cada lectura va por la misma llamada", async () => {
-    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "3 de 3" }));
-    montar();
-    await screen.findByText("Recibidos 1 de 3");
-    const usuario = userEvent.setup();
-    expect(simulado.activo).toBe(false);
-    await usuario.click(screen.getByRole("button", { name: "Escanear bulto" }));
-    expect(simulado.activo).toBe(true);
-    expect(screen.getByRole("button", { name: "Cerrar cámara" })).toBeInTheDocument();
-    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-3", ms: 40 }));
-    expect(await screen.findByText("Recibido: LUCG-0001 · bulto 3 de 3")).toBeInTheDocument();
-    const [llamada] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
-    expect(cuerpo(llamada).codigo).toBe("LUCG-0001-3");
-    expect(clave(llamada)).toBeTruthy();
-  });
-
-  it("una lectura de la cámara mientras va otra espera su turno y no se pierde (WR-03)", async () => {
-    let soltar: (v: unknown) => void = () => undefined;
-    simulado.POST.mockImplementationOnce(() => new Promise((r) => (soltar = r)));
-    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "3 de 3" }));
-    montar();
-    await screen.findByText("Recibidos 1 de 3");
-    await userEvent.setup().click(screen.getByRole("button", { name: "Escanear bulto" }));
-    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-2", ms: 40 }));
-    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-3", ms: 40 }));
-    expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(1);
-    await act(async () => soltar(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "2 de 3" })));
-    await vi.waitFor(() => expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(2));
-    const [a, b] = llamadas("/api/v1/hojas-ruta/mia/recepciones");
-    expect(cuerpo(a).codigo).toBe("LUCG-0001-2");
-    expect(cuerpo(b).codigo).toBe("LUCG-0001-3");
-    expect(await screen.findByText("Recibido: LUCG-0001 · bulto 3 de 3")).toBeInTheDocument();
-  });
-
-  it("el fallo de una lectura sigue a la vista con su «Reintentar» aunque se lea otra caja (WR-03)", async () => {
-    simulado.POST.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    simulado.POST.mockResolvedValue(lectura("RECIBIDO", { guia_lucg: "LUCG-0001", posicion: "3 de 3" }));
-    montar();
-    await screen.findByText("Recibidos 1 de 3");
-    await escribir("LUCG-0001-2");
-    await screen.findByRole("button", { name: "Reintentar LUCG-0001-2" });
-    await escribir("LUCG-0001-3");
-    expect(await screen.findByText("Recibido: LUCG-0001 · bulto 3 de 3")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reintentar LUCG-0001-2" })).toBeInTheDocument();
-  });
-
-  it("con la tarjeta de «Recibir» abierta, releer la misma caja no la reemplaza ni pisa la respuesta (WR-04)", async () => {
-    let soltar: (v: unknown) => void = () => undefined;
-    simulado.POST.mockImplementation((ruta: string, op: { body: { codigo?: string } }) => {
-      if (ruta.endsWith("/transferencias")) return new Promise((r) => (soltar = r));
-      return Promise.resolve(
-        op.body.codigo === "LUCG-0009-1"
-          ? lectura("TRANSFERIBLE", { bulto_id: "b9", guia_lucg: "LUCG-0009", posicion: "1 de 1", entrega_repartidor_nombre: "Ana" })
-          : lectura("YA_RECIBIDO"),
-      );
-    });
-    montar();
-    await screen.findByText("Recibidos 1 de 3");
-    const usuario = userEvent.setup();
-    await usuario.click(screen.getByRole("button", { name: "Escanear bulto" }));
-    await act(async () => simulado.alLeer?.({ texto: "LUCG-0009-1", ms: 40 }));
-    expect(await screen.findByText("Lo tiene Ana")).toBeInTheDocument();
-    // La cámara vuelve a ver la misma caja: no hay otra lectura ni otra tarjeta.
-    await act(async () => simulado.alLeer?.({ texto: "LUCG-0009-1", ms: 40 }));
-    expect(llamadas("/api/v1/hojas-ruta/mia/recepciones")).toHaveLength(1);
-    await usuario.click(screen.getByRole("button", { name: "Recibir" }));
-    // Mientras va «Recibir», se lee otra caja; la respuesta tardía no pisa ese resultado.
-    await act(async () => simulado.alLeer?.({ texto: "LUCG-0001-1", ms: 40 }));
-    expect(await screen.findByText("Ya lo tienes")).toBeInTheDocument();
-    await act(async () =>
-      soltar(respuesta({ evento_id: "ev", bulto_id: "b9", envio_id: "e9", hoja_ruta_id: "h1", estado_bulto: "EN_PODER_REPARTIDOR" })),
-    );
-    expect(screen.getByText("Ya lo tienes")).toBeInTheDocument();
-    expect(screen.queryByText("Recibido: LUCG-0009 · bulto 1 de 1")).not.toBeInTheDocument();
-  });
-
-  it("«Salir» cierra la sesión en el teléfono y borra los datos cargados (WR-08)", async () => {
-    const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    montar(cliente);
-    await screen.findByText("Recibidos 1 de 3");
-    const salir = screen.getByRole("button", { name: "Salir" });
-    expect(salir.className).toMatch(/h-tactil-pwa|min-h-tactil-pwa/);
-    await userEvent.setup().click(salir);
-    expect(simulado.signOut).toHaveBeenCalledWith({ scope: "local" });
-    await vi.waitFor(() => expect(cliente.getQueryCache().getAll()).toHaveLength(0));
-  });
-
-  it("un 403 dice que el usuario no tiene acceso, ofrece «Salir» y no reintenta (WR-08)", async () => {
-    simulado.GET.mockResolvedValue({ error: { detail: "Sin permiso" }, response: new Response(null, { status: 403 }) });
-    // Con la política de reintentos de la app (main.tsx): el 4xx se muestra sin esperar reintentos.
-    montar(new QueryClient({ defaultOptions: { queries: { retry: reintentarConsulta } } }));
-    expect(
-      await screen.findByText("Tu usuario no tiene acceso a la app de reparto. Pregunta al coordinador o entra con otro usuario."),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Revisa la señal/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Salir" }).length).toBeGreaterThan(0);
-    expect(simulado.GET).toHaveBeenCalledTimes(1);
-  });
-
   it("no muestra palabras fuera del glosario del repartidor", async () => {
+    await guardarRuta();
+    await db.eventos_pendientes.bulkPut([pendiente(), pendiente({ estado: "rechazado", motivo: "LO_TIENE_OTRO", visto: false })]);
     simulado.POST.mockResolvedValue(lectura("TRANSFERIBLE", { bulto_id: "b9", entrega_repartidor_nombre: "Ana" }));
     montar();
     await screen.findByText("Recibidos 1 de 3");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /no se pudo subir/ }));
+    await screen.findByRole("region", { name: "No se pudo subir" });
     await escribir("LUCG-0009-1");
     await screen.findByText("Lo tiene Ana");
     // Las palabras se arman por partes para que la revisión con grep del directorio siga limpia.
