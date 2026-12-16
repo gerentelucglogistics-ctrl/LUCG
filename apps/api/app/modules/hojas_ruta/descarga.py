@@ -50,7 +50,7 @@ from app.modules.hojas_ruta.esquemas import (
     ResultadoLectura,
     RutaDescargadaOut,
 )
-from app.modules.hojas_ruta.repartidor import _hoja_de_hoy
+from app.modules.hojas_ruta.repartidor import hoja_de_hoy
 from app.modules.liquidacion.repartidores import hoy_bogota
 
 #: Conector cuyas cuentas nunca se leen por etiqueta LUCG (el mismo de `envios/resolver.py`).
@@ -122,7 +122,7 @@ def instantanea(s: Session, principal: Principal) -> RutaDescargadaOut:
     CERRADA), `hoja` null y listas vacías."""
     fijar_contexto(s, principal)
     hoy = hoy_bogota()
-    h = _hoja_de_hoy(s, uuid.UUID(principal.user_id))
+    h = hoja_de_hoy(s, uuid.UUID(principal.user_id))
     hoja: HojaDescargadaOut | None = None
     paradas: list[ParadaRutaOut] = []
     lecturas: list[LecturaRutaOut] = []

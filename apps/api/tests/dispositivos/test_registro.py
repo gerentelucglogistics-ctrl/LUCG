@@ -249,9 +249,13 @@ def test_http_sin_cabecera_de_dispositivo_400(api: TestClient, cabeceras_telefon
 
 
 def test_http_token_sin_session_id_401(
-    api: TestClient, cabeceras: Cabeceras, cabeceras_telefono: Cabeceras
+    api: TestClient, emitir_token: Callable[..., str], actores: Any
 ) -> None:
-    h = cabeceras("repartidor") | {"X-Dispositivo-Id": "tel-1"}
+    h = {
+        "Authorization": f"Bearer {emitir_token(sub=str(actores['repartidor']))}",
+        "Idempotency-Key": str(uuid.uuid4()),
+        "X-Dispositivo-Id": "tel-1",
+    }
     r = api.post(_URL, json=_CUERPO, headers=h)
     assert (r.status_code, r.json()["title"]) == (401, "SESION_SIN_ID")
 
