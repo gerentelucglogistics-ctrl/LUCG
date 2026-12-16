@@ -722,7 +722,7 @@ Plans:
 - [x] 03.2-04-PLAN.md — (ola 3) anotaciones del servidor en registrar_evento, consultas que excluyen conflictos por su clave, session_id en Principal y casos de lectura compartidos
 - [x] 03.2-05-PLAN.md — (ola 4) contacto (teléfono, WhatsApp, mapa) e instantánea de la ruta con mapa de lecturas
 - [x] 03.2-06-PLAN.md — (ola 4) módulo dispositivos: registro, autorización, revocación y dependencias
-- [ ] 03.2-07-PLAN.md — (ola 5) teléfono activo en /hojas-ruta/mia* y GET /hojas-ruta/mia/descarga
+- [x] 03.2-07-PLAN.md — (ola 5) teléfono activo en /hojas-ruta/mia* y GET /hojas-ruta/mia/descarga
 - [ ] 03.2-08-PLAN.md — (ola 6) POST /sync/eventos: lotes idempotentes, custodia, hora y revocado
 - [ ] 03.2-09-PLAN.md — (ola 7) cliente regenerado y consultas de teléfonos en la consola
 - [ ] 03.2-10-PLAN.md — (ola 8) consola: teléfono y revocación en Repartidores; marcas en el historial del envío
