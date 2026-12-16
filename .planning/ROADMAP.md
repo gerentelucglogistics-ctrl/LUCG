@@ -727,7 +727,7 @@ Plans:
 - [x] 03.2-09-PLAN.md — (ola 7) cliente regenerado y consultas de teléfonos en la consola
 - [x] 03.2-10-PLAN.md — (ola 8) consola: teléfono y revocación en Repartidores; marcas en el historial del envío
 - [x] 03.2-11-PLAN.md — (ola 8) driver: Dexie v3, recepción encolada, ruta descargada y lecturas sin red
-- [ ] 03.2-12-PLAN.md — (ola 9) driver: sincronización robusta, estado del teléfono, disparadores y contadores
+- [x] 03.2-12-PLAN.md — (ola 9) driver: sincronización robusta, estado del teléfono, disparadores y contadores
 - [ ] 03.2-13-PLAN.md — (ola 10) driver: instalación guiada, registro del teléfono con autorización y revocado
 - [ ] 03.2-14-PLAN.md — (ola 10) driver: paradas con navegación, llamada y WhatsApp; no subidos; salir seguro
 - [ ] 03.2-15-PLAN.md — (ola 10) retiro del módulo prueba_campo de la API y skill pwa-offline al día
