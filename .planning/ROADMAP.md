@@ -724,7 +724,7 @@ Plans:
 - [x] 03.2-06-PLAN.md — (ola 4) módulo dispositivos: registro, autorización, revocación y dependencias
 - [x] 03.2-07-PLAN.md — (ola 5) teléfono activo en /hojas-ruta/mia* y GET /hojas-ruta/mia/descarga
 - [x] 03.2-08-PLAN.md — (ola 6) POST /sync/eventos: lotes idempotentes, custodia, hora y revocado
-- [ ] 03.2-09-PLAN.md — (ola 7) cliente regenerado y consultas de teléfonos en la consola
+- [x] 03.2-09-PLAN.md — (ola 7) cliente regenerado y consultas de teléfonos en la consola
 - [ ] 03.2-10-PLAN.md — (ola 8) consola: teléfono y revocación en Repartidores; marcas en el historial del envío
 - [ ] 03.2-11-PLAN.md — (ola 8) driver: Dexie v3, recepción encolada, ruta descargada y lecturas sin red
 - [ ] 03.2-12-PLAN.md — (ola 9) driver: sincronización robusta, estado del teléfono, disparadores y contadores
