@@ -6,14 +6,14 @@ current_phase: 03.2
 current_phase_name: pwa-base
 current_plan: 20
 status: executing
-stopped_at: Phase 3.1 closed in dev (plan 20); prod waits for jaras97
-last_updated: "2026-12-16T21:09:19.402Z"
+stopped_at: "Phase 3.2 plan 19: ciclo 1 en dev (PR 93, 1c9c10a); next plan 20 (ciclo 2 y promoción)"
+last_updated: "2026-12-16T22:22:16.145Z"
 last_activity: 2026-12-16
 progress:
   total_phases: 38
   completed_phases: 18
   total_plans: 264
-  completed_plans: 262
+  completed_plans: 263
   percent: 47
 ---
 
