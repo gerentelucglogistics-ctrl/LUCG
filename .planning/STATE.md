@@ -3,18 +3,18 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: 03.2
-current_phase_name: PWA base
-current_plan: 0
-status: ready_to_execute
-stopped_at: Phase 3.2 planned (21 plans, 15 waves; plan-checker passed)
-last_updated: "2026-12-16T23:00:00.000Z"
+current_phase_name: pwa-base
+current_plan: 1
+status: executing
+stopped_at: Phase 3.1 closed in dev (plan 20); prod waits for jaras97
+last_updated: "2026-12-16T17:30:55.963Z"
 last_activity: 2026-12-16
 progress:
   total_phases: 38
   completed_phases: 18
   total_plans: 264
   completed_plans: 243
-  percent: 45
+  percent: 47
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -426,19 +426,19 @@ por `promover-prod.sh`, merge `8229452`); único paso humano de prod: jaras97 ap
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.2 — PWA base
+**Current focus:** Phase 03.2 — pwa-base
 
 ## Current Position
 
-Phase: 03.2 (PWA base) — READY TO DISCUSS
-Plan: 0 (sin planear)
+Phase: 03.2 (pwa-base) — EXECUTING
+Plan: 1 of 21
 **Current Phase:** 03.2
-**Current Phase Name:** PWA base
-**Current Plan:** 0
-**Total Plans in Phase:** TBD
-**Status:** Phase 03.1 closed in dev (cycle 2 and promotion in plan 20, Task 2); next: discuss 03.2
-**Last Activity:** 2026-12-12
-**Last Activity Description:** Phase 03.1 plan 20: traceability D-01..D-18, requirements, roadmap, state, cycle 2 and promotion
+**Current Phase Name:** pwa-base
+**Current Plan:** 1
+**Total Plans in Phase:** 21
+**Status:** Executing Phase 03.2
+**Last Activity:** 2026-12-16
+**Last Activity Description:** Phase 03.2 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
