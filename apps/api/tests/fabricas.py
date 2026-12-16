@@ -331,6 +331,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     )
     _sembrar_recepcion(s, cuenta_id, usuarios["administrador"], ahora)
     _sembrar_hoja_ruta(s, repartidor, usuarios["administrador"])
+    _sembrar_telefono(s)
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
@@ -427,6 +428,18 @@ def _sembrar_hoja_ruta(s: Session, repartidor: uuid.UUID, actor: uuid.UUID) -> N
             " values (:r, (now() at time zone 'America/Bogota')::date, :v, :u)"
         ),
         p,
+    )
+
+
+def _sembrar_telefono(s: Session) -> None:
+    """Un teléfono ACTIVO (0022, sin `cuenta_id`, ADR-030) de un usuario repartidor sintético nuevo, como
+    `postgres`: cada cuenta sembrada trae el suyo y no chocan con `dispositivos_un_activo`."""
+    s.execute(
+        text(
+            "insert into app.dispositivos_repartidor (usuario_id, dispositivo_id, sesion_id)"
+            " values (:u, :d, gen_random_uuid())"
+        ),
+        {"u": crear_usuario(s, ["repartidor"]), "d": f"disp-rls-{uuid.uuid4().hex[:8]}"},
     )
 
 
