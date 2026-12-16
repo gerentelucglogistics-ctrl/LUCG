@@ -14,8 +14,8 @@ export function disparar(): void {
 
 /**
  * Encola CUSTODIA_REPARTIDOR del bulto y lo marca `recibido_pendiente` en una sola transacción con el `seq`: nunca
- * queda el ítem sin el bulto marcado ni al revés. Lanza SIN_USUARIO sin sesión fijada y BULTO_NO_EN_RUTA si el bulto
- * no está en la ruta guardada. Nunca lleva hoja ni vehículo: el servidor los resuelve (D-13).
+ * queda el ítem sin el bulto marcado ni al revés. Lanza SIN_USUARIO sin sesión fijada, TELEFONO_DESACTIVADO si el
+ * teléfono quedó revocado y BULTO_NO_EN_RUTA si el bulto no está en la ruta guardada. Nunca lleva hoja ni vehículo: el servidor los resuelve (D-13).
  */
 export async function registrarRecepcion(d: { bulto_id: string; codigo_leido: string; leido_por: LeidoPor }): Promise<string> {
   const id = crypto.randomUUID();
@@ -23,6 +23,9 @@ export async function registrarRecepcion(d: { bulto_id: string; codigo_leido: st
     db.transaction("rw", db.eventos_pendientes, db.bultos_ruta, db.meta, async () => {
       const usuario = await db.meta.get("usuario_id");
       if (typeof usuario?.valor !== "string") throw new Error("SIN_USUARIO");
+      // D-02: un teléfono desactivado sigue subiendo lo que ya tenía, pero no registra nada nuevo (T-3.2-52).
+      const telefono = (await db.meta.get("telefono"))?.valor;
+      if (telefono === "REVOCADO" || telefono === "SESION_REVOCADA") throw new Error("TELEFONO_DESACTIVADO");
       const bulto = await db.bultos_ruta.get(d.bulto_id);
       if (!bulto) throw new Error("BULTO_NO_EN_RUTA");
       const previo = (await db.meta.get("seq"))?.valor;

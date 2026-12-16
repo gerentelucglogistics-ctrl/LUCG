@@ -77,6 +77,15 @@ describe("registrarRecepcion", () => {
     await expect(registrarRecepcion({ bulto_id: "OTRO", codigo_leido: "x", leido_por: "camara" })).rejects.toThrow("BULTO_NO_EN_RUTA");
     expect(await db.eventos_pendientes.count()).toBe(0);
   });
+
+  it.each(["REVOCADO", "SESION_REVOCADA"])("con meta.telefono %s lanza TELEFONO_DESACTIVADO y no encola (D-02)", async (estado) => {
+    await db.meta.put({ clave: "telefono", valor: estado });
+    await expect(registrarRecepcion({ bulto_id: "B1", codigo_leido: "x", leido_por: "camara" })).rejects.toThrow("TELEFONO_DESACTIVADO");
+    expect(await db.eventos_pendientes.count()).toBe(0);
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("por_recibir");
+    expect(await db.meta.get("seq")).toBeUndefined();
+    expect(sincronizar).not.toHaveBeenCalled();
+  });
 });
 
 const recepcion = { bulto_id: "B1", codigo_leido: "LUCG000000123-01", leido_por: "camara" as const };
