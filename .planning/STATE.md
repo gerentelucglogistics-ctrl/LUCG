@@ -52,8 +52,10 @@ corregidos antes del ciclo 1, WR-06 e IN-01..04 diferidos. Suite local: API 5285
 y `sync` 100 %; web 613, ui 84, driver 243. Dev: e2e-dev 128 passed / 4 skipped conocidos, compuerta sin red en
 Chromium y WebKit, `custodia-dev comparar` 1949/1949 iguales. gsd-verifier `human_needed` (5/5, 21/21 decisiones),
 aprobado por el usuario. R41 Complete; R43 Pending hasta 3.5. Evidencia, ciclo 2 y promoción en
-`.planning/phases/03.2-pwa-base/verificacion.md`.
-Pasos humanos de 3.2: jaras97 aprueba prod (la 0022 la aplica deploy-prod); después de aprobar, el driver en prod pide
+`.planning/phases/03.2-pwa-base/verificacion.md`. Ciclo 2 (PR #94, `5a6073f`) y promoción (PR #95, dev → main por
+`promover-prod.sh`, merge `ebd5ed1`); el run de prod 49933244443 espera a jaras97 (el 48997554803 de la 3.1 lo canceló
+GitHub al encolarlo).
+Pasos humanos de 3.2: jaras97 aprueba prod, run 49933244443 (la 0022 la aplica deploy-prod); después de aprobar, el driver en prod pide
 instalar en iPhone y registrar el teléfono: los repartidores deben actualizar la app y registrar su teléfono una vez;
 las tres verificaciones manuales de `03.2-HUMAN-UAT.md` (Android real sin señal, iPhone real con instalación obligatoria,
 lista guiada en dev; no bloquean, D-19); antes de publicar la autorización y el aviso: validación del abogado
@@ -296,8 +298,9 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   (`03.1-HUMAN-UAT.md`, manual, no bloquea); jerarquía de licencias B/C con el abogado (A1, PR-13). Pendiente del
   agente tras la aprobación: leer el log del run aprobado con `gh run view --log` (solo lectura).
 
-- Fase 3.2, pasos humanos: jaras97 aprueba el run de prod de la promoción de 3.2 (la 0022 la aplica deploy-prod; números
-  del run y de los anteriores sin resolver en `.planning/phases/03.2-pwa-base/verificacion.md` § Promoción a prod);
+- Fase 3.2, pasos humanos: jaras97 rechaza el run de prod 48188188487 (SHA antiguo `3702905`, en `waiting`) y aprueba
+  el 49933244443 de la 3.2 (punta de `main`; aplica las migraciones pendientes hasta la 0022; el 48997554803 de la 3.1
+  ya lo canceló GitHub al encolar este);
   después, los repartidores actualizan la app y registran su teléfono una vez (en iPhone, instalar primero);
   `03.2-HUMAN-UAT.md` (3 pruebas manuales: Android real, iPhone real, lista guiada en dev; no bloquean); validación del
   abogado de la autorización y el aviso antes de publicarlos (casilla única o una por finalidad). Pendiente del agente
@@ -470,9 +473,9 @@ por `promover-prod.sh`, merge `8229452`); único paso humano de prod: jaras97 ap
 
 2026-12-16: fase 3.2 cerrada en dev (21 planes, 15 olas): 0022 en dev (PR #93), compuerta sin red (D-19) en Chromium y
 WebKit en local y dev, ADR-030, revisión con CR-01 y WR-01..05 corregidos antes del ciclo 1, gsd-verifier `human_needed`
-(5/5) aprobado, R41 Complete, R43 Pending hasta 3.5. Cobertura D-01..D-21 en su `verificacion.md`. Ciclo 2 y
-`just promover-prod "Fase 3.2: PWA base (instalación, sesión por dispositivo, ruta descargada y cola local)"`; único
-paso humano de prod: aprobación de jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 3.3`.
+(5/5) aprobado, R41 Complete, R43 Pending hasta 3.5. Cobertura D-01..D-21 en su `verificacion.md`. Ciclo 2 (PR #94,
+`5a6073f`) y promoción (PR #95, dev → main por `promover-prod.sh`, merge `ebd5ed1`); único paso humano de prod: jaras97
+aprueba el run 49933244443 (y rechaza el 48188188487). Siguiente: `/clear` y `/gsd:discuss-phase 3.3`.
 
 ## Project Reference
 
