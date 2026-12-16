@@ -123,11 +123,30 @@ describe("sincronizar", () => {
     const quedan = await db.eventos_pendientes.toArray();
     expect(quedan).toHaveLength(1);
     expect(quedan[0]).toMatchObject({ id: d, estado: "rechazado", motivo: "NO_EN_TU_HOJA", visto: false });
-    expect((await db.bultos_ruta.toArray()).map((b) => [b.bulto_id, b.estado_local])).toEqual([["b1", "recibido"], ["b2", "recibido"], ["b3", "recibido_pendiente"]]);
+    // WR-02: el rechazado vuelve al estado del servidor (ASIGNADO → por recibir): se puede volver a escanear.
+    expect((await db.bultos_ruta.toArray()).map((b) => [b.bulto_id, b.estado_local])).toEqual([["b1", "recibido"], ["b2", "recibido"], ["b3", "por_recibir"]]);
     expect((await db.eventos_enviados.toArray()).map((e) => e.id).sort()).toEqual([a, b]);
     // un rechazado no se vuelve a enviar
     await crear(c).s.sincronizar();
     expect(llamadasEventos(c)).toHaveLength(1);
+  });
+
+  it("rechazo por ítem (WR-02): un bulto que el servidor ya tiene en poder del repartidor queda «recibido»", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    await db.bultos_ruta.add({ ...bultoRuta("b1"), estado: "EN_PODER_REPARTIDOR" });
+    const c = clienteSimulado((cuerpo) => ({ status: 200, items: cuerpo.items.map((i) => ({ id: i.id, resultado: "rechazado", motivo: "HOJA_CERRADA" })) }));
+    await crear(c).s.sincronizar();
+    expect((await db.bultos_ruta.get("b1"))?.estado_local).toBe("recibido");
+  });
+
+  it("rechazo por ítem (WR-02): si otra recepción del mismo bulto sigue por subir, el bulto sigue «recibido (pendiente)»", async () => {
+    // e1 se rechaza; e2 (mismo bulto, de otro lote) sigue pendiente porque el servidor no respondió por él.
+    await db.eventos_pendientes.bulkAdd([evento(1), evento(2, { payload: { bulto_id: "b1" } })]);
+    await db.bultos_ruta.add(bultoRuta("b1"));
+    const c = clienteSimulado(() => ({ status: 200, items: [{ id: evento(1).id, resultado: "rechazado", motivo: "NO_EN_TU_HOJA" }] }));
+    await crear(c).s.sincronizar();
+    expect((await db.eventos_pendientes.get(evento(2).id))?.estado).toBe("pendiente");
+    expect((await db.bultos_ruta.get("b1"))?.estado_local).toBe("recibido_pendiente");
   });
 
   it("error de red: vuelve a pendiente con el mismo lote_id y el siguiente intento reusa lote_id y clave", async () => {
@@ -284,10 +303,13 @@ describe("orden por creación y errores de lote (D-13, Pitfalls 4, 5, 7)", () =>
 
   it("422 de validación del lote: los ítems quedan rechazados, no vistos, con el código como motivo", async () => {
     await db.eventos_pendientes.bulkAdd([evento(1), evento(2)]);
+    await db.bultos_ruta.bulkAdd([bultoRuta("b1"), bultoRuta("b2")]);
     const c = clienteSimulado(() => ({ status: 422, error: { title: "LOTE_INVALIDO", status: 422 } }));
     await crear(c).s.sincronizar();
     const filas = await db.eventos_pendientes.toArray();
     expect(filas.every((f) => f.estado === "rechazado" && f.motivo === "LOTE_INVALIDO" && f.visto === false)).toBe(true);
+    // WR-02: también en el rechazo del lote entero los bultos dejan de contar como recibidos.
+    expect((await db.bultos_ruta.toArray()).map((b) => b.estado_local)).toEqual(["por_recibir", "por_recibir"]);
   });
 
   it("reenviarUltimos solo manda los enviados del usuario de la sesión", async () => {

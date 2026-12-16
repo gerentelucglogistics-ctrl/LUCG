@@ -1,4 +1,4 @@
-import { db, type EventoEnviado, type EventoPendiente } from "../db";
+import { db, estadoLocalDelServidor, type EventoEnviado, type EventoPendiente } from "../db";
 import type { paths } from "@lucg/api-client";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
@@ -76,9 +76,28 @@ async function recortarEnviados(): Promise<void> {
   await db.eventos_enviados.bulkDelete(sobran.map((e) => e.id));
 }
 
-/** Bultos cuya recepción ya confirmó el servidor (aceptado o duplicado). */
-function bultosRecibidos(eventos: EventoEnviado[]): string[] {
+/** Bultos de las recepciones (CUSTODIA_REPARTIDOR) entre estos eventos. */
+function bultosDeCustodia(eventos: EventoEnviable[]): string[] {
   return eventos.flatMap((e) => (e.tipo === "CUSTODIA_REPARTIDOR" && typeof e.payload.bulto_id === "string" ? [e.payload.bulto_id] : []));
+}
+
+/**
+ * WR-02: tras un rechazo, el bulto marcado «recibido (pendiente)» vuelve al estado que dio el servidor: deja de contar
+ * como recibido y se puede volver a escanear. Si otra recepción del mismo bulto sigue por subir, se queda como está.
+ * Debe correr dentro de una transacción sobre `eventos_pendientes` y `bultos_ruta`.
+ */
+async function revertirRecepciones(rechazados: EventoEnviable[]): Promise<void> {
+  const bultos = new Set(bultosDeCustodia(rechazados));
+  if (!bultos.size) return;
+  const ids = new Set(rechazados.map((e) => e.id));
+  const porSubir = await db.eventos_pendientes.where("estado").anyOf("pendiente", "enviando").toArray();
+  for (const b of bultosDeCustodia(porSubir.filter((e) => !ids.has(e.id)))) bultos.delete(b);
+  await db.bultos_ruta
+    .where("bulto_id")
+    .anyOf([...bultos])
+    .modify((b) => {
+      if (b.estado_local === "recibido_pendiente") b.estado_local = estadoLocalDelServidor(b.estado);
+    });
 }
 
 async function usuarioActual(): Promise<string | null> {
@@ -143,7 +162,12 @@ export function crearSincronizador(deps: DepsSync) {
       if (esRechazoPermanente(status)) {
         // Un 4xx de validación del lote no cambia al reintentar: dejarlo pendiente bloquearía la cola para siempre.
         // Queda rechazado y visible en Cola como los rechazos por ítem; la cola sigue con el siguiente lote.
-        await conReintento(() => db.eventos_pendientes.where("id").anyOf(ids).modify((f) => { f.estado = "rechazado"; f.motivo = motivo; f.visto = false; }));
+        await conReintento(() =>
+          db.transaction("rw", db.eventos_pendientes, db.bultos_ruta, async () => {
+            await db.eventos_pendientes.where("id").anyOf(ids).modify((f) => { f.estado = "rechazado"; f.motivo = motivo; f.visto = false; });
+            await revertirRecepciones(chunk);
+          }),
+        );
         res.enviados += ids.length;
         res.rechazados += ids.length;
         return true;
@@ -170,10 +194,12 @@ export function crearSincronizador(deps: DepsSync) {
         enviados.push({ ...e, estado: r.resultado, enviado_en: ahora().toISOString() });
       }
     }
-    const recibidos = bultosRecibidos(enviados);
+    const recibidos = bultosDeCustodia(enviados);
+    const idsRechazados = new Set(rechazados.map((r) => r.key));
     await conReintento(async () => {
       await db.transaction("rw", db.eventos_pendientes, db.eventos_enviados, db.bultos_ruta, async () => {
         await db.eventos_pendientes.bulkUpdate(rechazados);
+        await revertirRecepciones(chunk.filter((e) => idsRechazados.has(e.id)));
         await db.eventos_enviados.bulkPut(enviados);
         await db.eventos_pendientes.bulkDelete(hechos); // única forma de borrar de la cola
         if (recibidos.length) await db.bultos_ruta.where("bulto_id").anyOf(recibidos).modify({ estado_local: "recibido" });

@@ -1,7 +1,16 @@
 // Ruta del día descargada (D-07, D-08, D-09): se guarda en Dexie y se muestra siempre desde Dexie. La API ya resolvió
 // lo que significa cada código (`lecturas`) y el estado de cada bulto; el teléfono solo lo guarda (regla 5).
 import type { paths } from "@lucg/api-client";
-import { db, type BultoRuta, type CambiosPendientes, type EstadoLocal, type EventoPendiente, type Lectura, type RutaGuardada } from "../db";
+import {
+  db,
+  estadoLocalDelServidor,
+  type BultoRuta,
+  type CambiosPendientes,
+  type EstadoLocal,
+  type EventoPendiente,
+  type Lectura,
+  type RutaGuardada,
+} from "../db";
 import { api } from "../lib";
 import { conReintento } from "./almacen";
 
@@ -11,15 +20,12 @@ export interface CambiosRuta {
   nuevos: number;
 }
 
-// Estados del servidor en los que el bulto ya está en poder del repartidor.
-const EN_PODER = new Set<BultoRuta["estado"]>(["EN_PODER_REPARTIDOR", "EN_RUTA"]);
-
 /** Ítem que aún no termina: impide borrar la ruta de su fecha y los datos locales (D-04, D-09). */
 const esBloqueante = (e: EventoPendiente) => e.estado === "pendiente" || e.estado === "enviando" || (e.estado === "rechazado" && !e.visto);
 
 function estadoLocal(estado: BultoRuta["estado"], conPendiente: boolean): EstadoLocal {
   if (conPendiente) return "recibido_pendiente";
-  return EN_PODER.has(estado) ? "recibido" : "por_recibir";
+  return estadoLocalDelServidor(estado);
 }
 
 /** Borra rutas, bultos y lecturas de las fechas dadas. Debe correr dentro de una transacción sobre esas tablas. */

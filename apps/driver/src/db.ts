@@ -51,6 +51,10 @@ export interface BultoRuta {
   estado: Esquemas["EstadoOperativo"]; // el del servidor al descargar
   estado_local: EstadoLocal;
 }
+// Estados del servidor en los que el bulto ya está en poder del repartidor.
+const EN_PODER = new Set<BultoRuta["estado"]>(["EN_PODER_REPARTIDOR", "EN_RUTA"]);
+/** Estado local que da el estado del servidor cuando no hay recepción por subir (la API decidió, regla 5). */
+export const estadoLocalDelServidor = (estado: BultoRuta["estado"]): EstadoLocal => (EN_PODER.has(estado) ? "recibido" : "por_recibir");
 /** Lo que respondería el servidor a un código leído (D-12, D-16). */
 export interface Lectura {
   fecha: string;
