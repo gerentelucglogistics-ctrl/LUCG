@@ -9,7 +9,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useContadoresCola, useEnLinea } from "../cola/contadores";
 import { registrarRecepcion, type LeidoPor } from "../cola/eventos";
 import { buscarLectura, normalizarLectura } from "../cola/lecturas";
-import { leerRutaActual, type CambiosRuta } from "../cola/ruta";
+import { cerrarAvisoCambios, leerRutaActual, type CambiosRuta } from "../cola/ruta";
 import { cicloCompleto } from "../cola/sync";
 import { leerTelefono } from "../cola/telefono";
 import { useEscaner } from "../camara/useEscaner";
@@ -150,19 +150,20 @@ export function MiHoja() {
   const tarjeta = useRef<Transferible | null>(null);
   const [falloTransferir, setFalloTransferir] = useState<string | null>(null);
   const [actualizando, setActualizando] = useState(false);
-  const [cambios, setCambios] = useState<CambiosRuta | null>(null);
   const [verNoSubidos, setVerNoSubidos] = useState(false);
 
   const ruta = local.estado === "con-ruta" ? local.ruta : null;
   const bultos = local.estado === "con-ruta" ? local.bultos : [];
   const hoja = ruta?.hoja ?? null;
 
-  /** «Actualizar»: sube lo pendiente y baja la ruta (D-07); si la ruta cambió, lo avisa hasta que se cierre (D-08). */
+  /**
+   * «Actualizar»: sube lo pendiente y baja la ruta (D-07). Si la ruta cambió, la descarga guarda el aviso (D-08) igual
+   * que en los disparadores automáticos, y la pantalla lo lee de Dexie.
+   */
   async function actualizar() {
     setActualizando(true);
     try {
-      const c = await cicloCompleto();
-      if (c && (c.quitados > 0 || c.nuevos > 0)) setCambios(c);
+      await cicloCompleto();
     } catch {
       // El ciclo no lanza: cada paso se recupera solo. La ruta guardada sigue en pantalla.
     } finally {
@@ -497,7 +498,9 @@ export function MiHoja() {
           </Aviso>
         ) : null}
         {contadores.alertaDosHoras ? <Aviso tipo="alerta">{TEXTOS.alertaDosHoras}</Aviso> : null}
-        {cambios ? <AvisoCambios cambios={cambios} alCerrar={() => setCambios(null)} /> : null}
+        {local.estado === "con-ruta" && local.cambios ? (
+          <AvisoCambios cambios={local.cambios} alCerrar={() => void cerrarAvisoCambios().catch(() => undefined)} />
+        ) : null}
         {contenido}
       </main>
     </div>

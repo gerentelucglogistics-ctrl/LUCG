@@ -4,6 +4,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { descargarRuta, type RutaDescargada } from "../cola/ruta";
 import { db, type BultoRuta, type EventoPendiente, type Lectura, type RutaGuardada } from "../db";
 import { MiHoja } from "./MiHoja";
 
@@ -61,6 +62,19 @@ const PARADA: Parada = {
 };
 
 const HOJA: RutaGuardada["hoja"] = { id: "h1", numero: 1, estado: "ABIERTA", vehiculo_placa: "ABC123" };
+
+/** Respuesta de /hojas-ruta/mia/descarga con una parada y los bultos dados. */
+function descarga(bultos: Parada["bultos"], version: string): { data: RutaDescargada; response: Response } {
+  const data: RutaDescargada = {
+    fecha: FECHA,
+    generada_en: `${FECHA}T14:00:00.000Z`,
+    version,
+    hoja: HOJA,
+    paradas: [{ ...PARADA, bultos }],
+    lecturas: bultos.map((b) => ({ codigo: b.codigo_mostrado, resultado: "BULTO" as const, bulto_id: b.bulto_id })),
+  };
+  return { data, response: new Response(null, { status: 200 }) };
+}
 
 async function guardarRuta({ fecha = FECHA, hoja = HOJA, paradas = [PARADA] }: { fecha?: string; hoja?: RutaGuardada["hoja"]; paradas?: Parada[] } = {}) {
   const ruta: RutaGuardada = { fecha, version: "v1", generada_en: `${fecha}T12:00:00.000Z`, descargada_en: `${fecha}T12:30:00.000Z`, hoja, paradas };
@@ -226,30 +240,56 @@ describe("Mi hoja desde la ruta guardada (D-07, D-08, D-17)", () => {
     expect(screen.queryByRole("button", { name: "Escanear bulto" })).not.toBeInTheDocument();
   });
 
-  it("«Actualizar» corre el ciclo y avisa los bultos quitados hasta que se cierra", async () => {
+  it("una descarga automática con cambios deja el aviso en «Mi hoja» hasta que se cierra (D-08)", async () => {
     await guardarRuta();
-    simulado.cicloCompleto.mockResolvedValue({ quitados: 2, nuevos: 0 });
     montar();
-    const usuario = userEvent.setup();
-    await usuario.click(await screen.findByRole("button", { name: "Actualizar" }));
-    expect(simulado.cicloCompleto).toHaveBeenCalledTimes(1);
+    await screen.findByText("Recibidos 1 de 3");
+    // Lo que hace el disparador al volver la señal: cicloCompleto → descargarRuta.
+    simulado.GET.mockResolvedValue(descarga([bultoParada(1, "EN_PODER_REPARTIDOR")], "v2"));
+    await act(async () => {
+      await descargarRuta();
+    });
     expect(await screen.findByText("2 bultos ya no están en tu hoja")).toBeInTheDocument();
     expect(screen.queryByText(/nuevos en tu hoja/)).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Cerrar" }));
-    expect(screen.queryByText("2 bultos ya no están en tu hoja")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Cerrar" }));
+    await vi.waitFor(() => expect(screen.queryByText("2 bultos ya no están en tu hoja")).not.toBeInTheDocument());
+    expect(await db.meta.get("cambios_ruta")).toBeUndefined();
   });
 
-  it("avisa los bultos nuevos; sin cambios no avisa nada", async () => {
+  it("una descarga sin cambios no muestra aviso", async () => {
     await guardarRuta();
-    simulado.cicloCompleto.mockResolvedValueOnce({ quitados: 0, nuevos: 0 }).mockResolvedValueOnce({ quitados: 1, nuevos: 3 });
     montar();
-    const usuario = userEvent.setup();
-    await usuario.click(await screen.findByRole("button", { name: "Actualizar" }));
-    await vi.waitFor(() => expect(simulado.cicloCompleto).toHaveBeenCalledTimes(1));
+    await screen.findByText("Recibidos 1 de 3");
+    simulado.GET.mockResolvedValue(descarga(PARADA.bultos, "v1"));
+    await act(async () => {
+      await descargarRuta();
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Actualizar" }));
+    expect(simulado.cicloCompleto).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/en tu hoja$/)).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Actualizar" }));
+    expect(await db.meta.get("cambios_ruta")).toBeUndefined();
+  });
+
+  it("el aviso sobrevive a cerrar y volver a abrir la app", async () => {
+    await guardarRuta();
+    const extra = [4, 5, 6].map((n) => bultoParada(n, "ASIGNADO"));
+    simulado.GET.mockResolvedValue(descarga([...PARADA.bultos, ...extra], "v2"));
+    await descargarRuta();
+    const primera = montar();
     expect(await screen.findByText("3 bultos nuevos en tu hoja")).toBeInTheDocument();
-    expect(screen.getByText("1 bulto ya no está en tu hoja")).toBeInTheDocument();
+    primera.unmount();
+    montar();
+    expect(await screen.findByText("3 bultos nuevos en tu hoja")).toBeInTheDocument();
+  });
+
+  it("«Actualizar» muestra el aviso que dejó la descarga del ciclo", async () => {
+    await guardarRuta();
+    simulado.GET.mockResolvedValue(descarga([bultoParada(1, "EN_PODER_REPARTIDOR"), bultoParada(2, "ASIGNADO"), bultoParada(7, "ASIGNADO")], "v2"));
+    simulado.cicloCompleto.mockImplementation(async () => (await descargarRuta()).cambios);
+    montar();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Actualizar" }));
+    expect(await screen.findByText("1 bulto ya no está en tu hoja")).toBeInTheDocument();
+    expect(screen.getByText("1 bulto nuevo en tu hoja")).toBeInTheDocument();
   });
 
   it("el contador dice «Todo subido» sin pendientes y «3 por subir» con tres", async () => {

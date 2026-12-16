@@ -8,7 +8,8 @@ import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
 
 type MiDispositivo = components["schemas"]["MiDispositivoOut"];
-export type EstadoTelefono = MiDispositivo["estado"] | "SESION_REVOCADA" | "DESCONOCIDO";
+/** SIN_ACCESO: la API respondió 403 (el usuario no es repartidor). No se guarda en `meta`: solo vale para esta consulta. */
+export type EstadoTelefono = MiDispositivo["estado"] | "SESION_REVOCADA" | "DESCONOCIDO" | "SIN_ACCESO";
 export type MotivoRevocacion = MiDispositivo["motivo_revocacion"];
 export type Autorizacion = MiDispositivo["autorizacion"];
 export interface InfoTelefono {
@@ -29,7 +30,7 @@ export async function leerTelefono(): Promise<InfoTelefono> {
   return {
     estado: typeof estado?.valor === "string" ? (estado.valor as EstadoTelefono) : "DESCONOCIDO",
     motivo_revocacion: typeof motivo?.valor === "string" ? (motivo.valor as MotivoRevocacion) : null,
-    autorizacion: typeof autorizacion?.valor === "object" ? autorizacion.valor : null,
+    autorizacion: typeof autorizacion?.valor === "object" ? (autorizacion.valor as Autorizacion) : null,
   };
 }
 
@@ -39,12 +40,17 @@ export async function leerTelefono(): Promise<InfoTelefono> {
  */
 export async function consultarTelefono(api?: typeof ApiReal): Promise<EstadoTelefono> {
   let data: MiDispositivo | undefined;
+  let status = 0;
   try {
     const cliente = api ?? (await import("../lib")).api;
-    data = (await cliente.GET("/api/v1/dispositivos/mio")).data;
+    const r = await cliente.GET("/api/v1/dispositivos/mio");
+    data = r.data;
+    status = r.response?.status ?? 0;
   } catch {
     data = undefined;
   }
+  // 403: el usuario de la sesión no tiene acceso a la app de reparto; no es un problema de señal ni del teléfono.
+  if (!data && status === 403) return "SIN_ACCESO";
   if (!data) return (await conReintento(leerTelefono)).estado;
   const { estado, motivo_revocacion, autorizacion } = data;
   await conReintento(() =>
