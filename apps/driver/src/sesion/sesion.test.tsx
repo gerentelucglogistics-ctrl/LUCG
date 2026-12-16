@@ -129,6 +129,17 @@ describe("Sesión sin red (D-03)", () => {
     expect(result.current.estado).toBe("sin-sesion");
   });
 
+  it("un INITIAL_SESSION sin sesión antes de getSession no adelanta el ingreso", async () => {
+    localStorage.setItem(CLAVE_SESION, "{}");
+    let resolver: (v: unknown) => void = () => {};
+    simulado.getSession.mockReturnValue(new Promise((r) => (resolver = r)));
+    const { result } = renderHook(() => useSesion());
+    act(() => oyenteDeSesion()("INITIAL_SESSION", null));
+    expect(result.current.estado).toBe("cargando");
+    await act(async () => resolver({ data: { session: null }, error: sinRed() }));
+    expect(result.current.estado).toBe("sin-red");
+  });
+
   it("en sin-red, un SIGNED_IN con sesión pasa a con-sesion", async () => {
     localStorage.setItem(CLAVE_SESION, "{}");
     simulado.getSession.mockResolvedValue({ data: { session: null }, error: sinRed() });
