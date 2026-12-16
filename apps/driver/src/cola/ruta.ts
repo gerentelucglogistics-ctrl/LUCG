@@ -1,7 +1,7 @@
 // Ruta del día descargada (D-07, D-08, D-09): se guarda en Dexie y se muestra siempre desde Dexie. La API ya resolvió
 // lo que significa cada código (`lecturas`) y el estado de cada bulto; el teléfono solo lo guarda (regla 5).
 import type { paths } from "@lucg/api-client";
-import { db, type BultoRuta, type EstadoLocal, type EventoPendiente, type Lectura, type RutaGuardada } from "../db";
+import { db, type BultoRuta, type CambiosPendientes, type EstadoLocal, type EventoPendiente, type Lectura, type RutaGuardada } from "../db";
 import { api } from "../lib";
 import { conReintento } from "./almacen";
 
@@ -88,15 +88,51 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
       await db.rutas.put(ruta);
       await db.bultos_ruta.bulkPut(bultos);
       await db.lecturas.bulkPut(lecturas);
-      return {
-        ruta,
-        cambios: {
-          quitados: [...previos].filter((id) => !nuevos.has(id)).length,
-          nuevos: [...nuevos].filter((id) => !previos.has(id)).length,
-        },
+      const cambios = {
+        quitados: [...previos].filter((id) => !nuevos.has(id)).length,
+        nuevos: [...nuevos].filter((id) => !previos.has(id)).length,
       };
+      // D-08: el aviso sobrevive a cerrar la app. La primera copia de un día no es un cambio: no se avisa.
+      if (anterior) await acumularCambios(r.fecha, cambios);
+      return { ruta, cambios };
     }),
   );
+}
+
+const CLAVE_CAMBIOS = "cambios_ruta";
+
+/**
+ * Suma los cambios de una descarga a los que el repartidor aún no vio (D-08), para el usuario de la sesión y el día de
+ * la ruta. Con otro usuario u otro día, empieza de cero. Debe correr dentro de una transacción sobre `meta`.
+ */
+async function acumularCambios(fecha: string, c: CambiosRuta): Promise<void> {
+  if (c.quitados === 0 && c.nuevos === 0) return;
+  const usuario = (await db.meta.get("usuario_id"))?.valor;
+  if (typeof usuario !== "string") return;
+  const previo = (await db.meta.get(CLAVE_CAMBIOS))?.valor as CambiosPendientes | undefined;
+  const mismo = previo?.usuario_id === usuario && previo.fecha === fecha;
+  await db.meta.put({
+    clave: CLAVE_CAMBIOS,
+    valor: {
+      usuario_id: usuario,
+      fecha,
+      quitados: (mismo ? previo.quitados : 0) + c.quitados,
+      nuevos: (mismo ? previo.nuevos : 0) + c.nuevos,
+    },
+  });
+}
+
+/** Cambios sin ver del usuario de la sesión para la ruta de `fecha`, o null. */
+export async function leerCambiosPendientes(fecha: string): Promise<CambiosRuta | null> {
+  const [usuario, cambios] = await db.meta.bulkGet(["usuario_id", CLAVE_CAMBIOS]);
+  const c = cambios?.valor as CambiosPendientes | undefined;
+  if (!c || typeof c !== "object" || c.usuario_id !== usuario?.valor || c.fecha !== fecha) return null;
+  return { quitados: c.quitados, nuevos: c.nuevos };
+}
+
+/** El repartidor cerró el aviso de cambios (D-08). */
+export async function cerrarAvisoCambios(): Promise<void> {
+  await conReintento(() => db.meta.delete(CLAVE_CAMBIOS));
 }
 
 /** Ruta guardada de la fecha más reciente, o undefined si nunca se descargó. */

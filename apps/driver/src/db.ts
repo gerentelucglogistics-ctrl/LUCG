@@ -58,10 +58,17 @@ export interface Lectura {
   resultado: Esquemas["LecturaRutaOut"]["resultado"];
   bulto_id?: string | null;
 }
-/** usuario_id, dispositivo_id, seq, ultima_descarga, persistente, telefono, motivo_revocacion, autorizacion. */
+/** Cambios de la ruta de un día que el repartidor aún no ha visto (D-08), acumulados entre descargas. */
+export interface CambiosPendientes {
+  usuario_id: string;
+  fecha: string;
+  quitados: number;
+  nuevos: number;
+}
+/** usuario_id, dispositivo_id, seq, ultima_descarga, persistente, telefono, motivo_revocacion, autorizacion, cambios_ruta. */
 export interface Meta {
   clave: string;
-  valor: string | number | boolean | Esquemas["AutorizacionEstadoOut"];
+  valor: string | number | boolean | Esquemas["AutorizacionEstadoOut"] | CambiosPendientes;
 }
 export interface Borrador { id: string; actualizado_en: string; datos: unknown }
 export interface PasoPrueba { id: string; paso: string; hecho_en: string; datos: unknown }

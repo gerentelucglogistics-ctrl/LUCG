@@ -232,6 +232,23 @@ describe("compuerta del teléfono (D-03)", () => {
     expect(screen.queryByText("Mi hoja")).not.toBeInTheDocument();
   });
 
+  it("403 (usuario sin acceso a reparto): el texto de 3.1 con «Salir», aunque haya un ACTIVO guardado y una ruta (WR-08)", async () => {
+    await db.meta.put({ clave: "telefono", valor: "ACTIVO" });
+    simulado.leerRutaActual.mockResolvedValue({ fecha: "2026-12-16" });
+    simulado.GET.mockResolvedValue(fallo(403, "SIN_PERMISO"));
+    montar();
+    expect(
+      await screen.findByText("Tu usuario no tiene acceso a la app de reparto. Pregunta al coordinador o entra con otro usuario."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Mi hoja")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reintentar/)).not.toBeInTheDocument();
+    expect(simulado.iniciarDisparadores).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Salir" }));
+    expect(simulado.signOut).toHaveBeenCalledWith({ scope: "local" });
+    // El 403 no se guarda: sin red, el teléfono sigue con su estado guardado.
+    expect((await db.meta.get("telefono"))?.valor).toBe("ACTIVO");
+  });
+
   it("sin red, sin estado guardado pero con una ruta guardada: la app sigue", async () => {
     enRed(false);
     simulado.GET.mockRejectedValue(new TypeError("Failed to fetch"));

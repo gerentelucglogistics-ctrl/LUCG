@@ -2,6 +2,7 @@ import { db, type EventoEnviado, type EventoPendiente } from "../db";
 import type { paths } from "@lucg/api-client";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
+import type { CambiosRuta } from "./ruta";
 import { consultarTelefono, guardarEstadoTelefono, type EstadoTelefono } from "./telefono";
 
 // Sincronización de la cola (D-05, D-10, D-13, D-14). Nada se borra hasta aceptado o duplicado (regla 4).
@@ -237,19 +238,22 @@ export const reenviarUltimos = async (n: number) => (await instancia()).reenviar
 export interface DepsCiclo {
   consultarTelefono: () => Promise<EstadoTelefono>;
   sincronizar: () => Promise<ResultadoSync>;
-  descargarRuta: () => Promise<unknown>;
+  descargarRuta: () => Promise<{ cambios: CambiosRuta } | void>;
 }
 
 /**
  * D-07 / D-17: «teléfono → subir → bajar», con single-flight. Un teléfono revocado sigue subiendo (la API acepta lo
  * previo a la revocación, D-02) pero solo uno ACTIVO descarga la ruta (T-3.2-54). Un fallo en un paso no detiene el resto.
+ * Devuelve los cambios de la descarga (aviso de D-08) o null si no se descargó.
  */
-export function crearCiclo(deps: DepsCiclo): () => Promise<void> {
-  let enCurso: Promise<void> | null = null;
-  async function ejecutar(): Promise<void> {
+export function crearCiclo(deps: DepsCiclo): () => Promise<CambiosRuta | null> {
+  let enCurso: Promise<CambiosRuta | null> | null = null;
+  async function ejecutar(): Promise<CambiosRuta | null> {
     const estado = await deps.consultarTelefono().catch((): EstadoTelefono => "DESCONOCIDO");
     await deps.sincronizar().catch(() => undefined);
-    if (estado === "ACTIVO") await deps.descargarRuta().catch(() => undefined);
+    if (estado !== "ACTIVO") return null;
+    const descarga = await deps.descargarRuta().catch(() => undefined);
+    return descarga?.cambios ?? null;
   }
   return () => {
     if (!enCurso) enCurso = ejecutar().finally(() => { enCurso = null; });
@@ -257,8 +261,8 @@ export function crearCiclo(deps: DepsCiclo): () => Promise<void> {
   };
 }
 
-let ciclo: (() => Promise<void>) | null = null;
-export async function cicloCompleto(): Promise<void> {
+let ciclo: (() => Promise<CambiosRuta | null>) | null = null;
+export async function cicloCompleto(): Promise<CambiosRuta | null> {
   // La ruta se importa al usarla: ruta.ts carga lib.ts (Supabase) y este módulo no debe hacerlo al importarse.
   ciclo ??= crearCiclo({
     consultarTelefono: () => consultarTelefono(),
@@ -280,7 +284,7 @@ async function hayPendientes(): Promise<boolean> {
  * Disparadores de la skill pwa-offline (sin Background Sync, que iPhone no tiene): al abrir, con `online`, al volver a
  * primer plano y cada 2 min mientras haya pendientes. Devuelve la función que quita los oyentes.
  */
-export function iniciarDisparadores(ejecutarCiclo: () => Promise<void> = cicloCompleto): () => void {
+export function iniciarDisparadores(ejecutarCiclo: () => Promise<unknown> = cicloCompleto): () => void {
   const intentar = () => {
     marcarIntento();
     void ejecutarCiclo().catch(() => {});

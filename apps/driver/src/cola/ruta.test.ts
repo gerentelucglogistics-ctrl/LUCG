@@ -5,7 +5,15 @@ const GET = vi.fn();
 vi.mock("../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a) } }));
 
 import { db, type EventoPendiente } from "../db";
-import { asegurarUsuario, borrarDatosLocales, descargarRuta, leerRutaActual, type RutaDescargada } from "./ruta";
+import {
+  asegurarUsuario,
+  borrarDatosLocales,
+  cerrarAvisoCambios,
+  descargarRuta,
+  leerCambiosPendientes,
+  leerRutaActual,
+  type RutaDescargada,
+} from "./ruta";
 
 const HOY = "2026-12-16";
 const AYER = "2026-12-15";
@@ -112,6 +120,51 @@ describe("descargarRuta (D-07, D-08)", () => {
     await expect(descargarRuta()).rejects.toThrow("RUTA_NO_DESCARGADA");
     expect((await leerRutaActual())?.version).toBe("v1");
     expect(await db.bultos_ruta.count()).toBe(3);
+  });
+});
+
+describe("aviso de cambios guardado (D-08)", () => {
+  const v2: [string, Estado][][] = [[["B1", "ASIGNADO"], ["B2", "EN_PODER_REPARTIDOR"]], [["B4", "ASIGNADO"]]];
+
+  beforeEach(async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+  });
+
+  it("la primera copia del día no deja aviso; una descarga con cambios sí, para el usuario y el día", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    expect(await leerCambiosPendientes(HOY)).toBeNull();
+    GET.mockResolvedValueOnce({ data: respuesta(v2, "v2") });
+    await descargarRuta();
+    expect(await leerCambiosPendientes(HOY)).toEqual({ quitados: 1, nuevos: 1 });
+    expect(await leerCambiosPendientes(AYER)).toBeNull();
+  });
+
+  it("varias descargas antes de ver el aviso suman; sin cambios no lo tocan; cerrarlo lo borra", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    GET.mockResolvedValueOnce({ data: respuesta(v2, "v2") });
+    await descargarRuta();
+    GET.mockResolvedValueOnce({ data: respuesta([[["B1", "ASIGNADO"]]], "v3") });
+    await descargarRuta();
+    expect(await leerCambiosPendientes(HOY)).toEqual({ quitados: 3, nuevos: 1 });
+    GET.mockResolvedValueOnce({ data: respuesta([[["B1", "ASIGNADO"]]], "v3") });
+    await descargarRuta();
+    expect(await leerCambiosPendientes(HOY)).toEqual({ quitados: 3, nuevos: 1 });
+    await cerrarAvisoCambios();
+    expect(await leerCambiosPendientes(HOY)).toBeNull();
+  });
+
+  it("el aviso de otro usuario no se muestra ni se suma", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    GET.mockResolvedValueOnce({ data: respuesta(v2, "v2") });
+    await descargarRuta();
+    await db.meta.put({ clave: "usuario_id", valor: "U2" });
+    expect(await leerCambiosPendientes(HOY)).toBeNull();
+    GET.mockResolvedValueOnce({ data: respuesta(TRES, "v3") });
+    await descargarRuta();
+    expect(await leerCambiosPendientes(HOY)).toEqual({ quitados: 1, nuevos: 1 });
   });
 });
 

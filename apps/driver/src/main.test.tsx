@@ -75,12 +75,13 @@ describe("enrutador del driver", () => {
     expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
   });
 
-  it("/ con sesión muestra Mi hoja", async () => {
+  it("/ con sesión muestra Mi hoja desde el teléfono (D-07)", async () => {
     simulado.getSession.mockResolvedValue({ data: { session: { access_token: "t", user: { id: "u1" } } } });
     montar("/");
     expect(await screen.findByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
-    expect(await screen.findByText("No tienes hoja de ruta para hoy. Pregunta al coordinador.")).toBeInTheDocument();
-    expect(simulado.GET).toHaveBeenCalledWith("/api/v1/hojas-ruta/mia");
+    // Sin disparadores no se baja la ruta: «Mi hoja» se dibuja de Dexie y nunca pide la hoja en línea.
+    expect(await screen.findByText("Aún no tienes tu ruta en este teléfono. Toca «Actualizar».")).toBeInTheDocument();
+    expect(simulado.GET).not.toHaveBeenCalledWith("/api/v1/hojas-ruta/mia");
   });
 
   it("un error de pantalla muestra «Volver a cargar» en vez de dejar la app en blanco (WR-06)", async () => {

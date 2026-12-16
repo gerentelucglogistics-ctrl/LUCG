@@ -9,7 +9,7 @@ import { iniciarDisparadores } from "../cola/sync";
 import { consultarTelefono, useTelefono, type EstadoTelefono } from "../cola/telefono";
 import { useSesion } from "../sesion/useSesion";
 import { Registro } from "./Registro";
-import { Revocado, SesionRevocada } from "./Revocado";
+import { Revocado, SesionRevocada, SinAcceso } from "./Revocado";
 
 /** Resultado de la primera consulta al montar: el estado que dio (o el guardado) y si hay una ruta en el teléfono. */
 type Consulta = { estado: EstadoTelefono; hayRuta: boolean };
@@ -57,13 +57,15 @@ export function CompuertaTelefono({ children }: { children: ReactNode }) {
   // useTelefono puede llegar un instante después de la consulta: mientras tanto vale lo que devolvió la consulta.
   const estado = telefono.estado !== "DESCONOCIDO" ? telefono.estado : (consulta?.estado ?? "DESCONOCIDO");
   // La cola sube con el teléfono activo o revocado (D-02); los disparadores consultan el teléfono en cada ciclo.
-  const sincroniza = estado === "ACTIVO" || estado === "REVOCADO";
+  const sincroniza = consulta?.estado !== "SIN_ACCESO" && (estado === "ACTIVO" || estado === "REVOCADO");
 
   useEffect(() => {
     if (!sincroniza) return;
     return iniciarDisparadores();
   }, [sincroniza]);
 
+  // El 403 de la consulta manda sobre lo guardado: con este usuario no hay app de reparto (3.1, WR-08).
+  if (consulta?.estado === "SIN_ACCESO") return <SinAcceso />;
   if (estado === "SESION_REVOCADA") return <SesionRevocada />;
   if (estado === "REVOCADO") return <Revocado motivo={telefono.motivo_revocacion} />;
 

@@ -74,6 +74,27 @@ export function Revocado({ motivo }: { motivo: MotivoRevocacion | null }) {
   );
 }
 
+/**
+ * 403 de GET /dispositivos/mio: el usuario no tiene acceso a la app de reparto (texto de 3.1). No es un problema de
+ * señal: se ofrece salir para entrar con otro usuario. La cola no se toca.
+ */
+export function SinAcceso() {
+  return (
+    <Pantalla titulo="Sin acceso">
+      <Aviso
+        tipo="error"
+        accion={
+          <Boton variante="secundario" tamano="pwa" onClick={salir}>
+            Salir
+          </Boton>
+        }
+      >
+        Tu usuario no tiene acceso a la app de reparto. Pregunta al coordinador o entra con otro usuario.
+      </Aviso>
+    </Pantalla>
+  );
+}
+
 /** 409 SESION_REVOCADA: este ingreso ya no sirve; hay que volver a ingresar con la clave. La cola se conserva. */
 export function SesionRevocada() {
   return (
