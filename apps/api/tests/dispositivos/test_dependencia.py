@@ -24,6 +24,7 @@ _MIA = "/api/v1/hojas-ruta/mia"
 #: (método, ruta, cuerpo) de cada ruta del repartidor.
 RUTAS_MIA: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", _MIA, None),
+    ("GET", f"{_MIA}/descarga", None),
     ("POST", f"{_MIA}/recepciones", {"codigo": "X", "hora_dispositivo": HORA}),
     (
         "POST",

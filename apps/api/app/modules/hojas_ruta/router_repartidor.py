@@ -1,6 +1,8 @@
 """API del repartidor sobre su hoja de ruta (fase 3.1, R40, R34; D-01..D-04; ADR-029).
 
 - `GET /hojas-ruta/mia`: la hoja de hoy (Bogotá) del repartidor de la sesión, o `hoja = null`.
+- `GET /hojas-ruta/mia/descarga`: la ruta de hoy para trabajar sin señal (fase 3.2, D-07; ADR-030 §5).
+  `GET /hojas-ruta/mia` se conserva este ciclo (se retira en 3.5).
 - `POST /hojas-ruta/mia/recepciones` (`Idempotency-Key`): lee un bulto y, si está asignado en su hoja, lo
   recibe en la misma llamada (CUSTODIA_REPARTIDOR, D-02).
 - `POST /hojas-ruta/mia/transferencias` (`Idempotency-Key`): quien recibe registra la transferencia de un
@@ -24,11 +26,12 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia
 from app.modules.dispositivos.dependencias import TelefonoActivoDep
-from app.modules.hojas_ruta import repartidor
+from app.modules.hojas_ruta import descarga, repartidor
 from app.modules.hojas_ruta.esquemas import (
     MiHojaOut,
     RecepcionIn,
     RecepcionOut,
+    RutaDescargadaOut,
     TransferenciaIn,
     TransferenciaOut,
 )
@@ -43,6 +46,13 @@ RepartidorDep = Annotated[Principal, Depends(_es_repartidor)]
 def mi_hoja(p: RepartidorDep, _telefono: TelefonoActivoDep, s: SesionDep) -> MiHojaOut:
     """Mi hoja de hoy con los bultos por recibir y recibidos, sin datos del destinatario."""
     return repartidor.mi_hoja(s, p)
+
+
+@router.get("/descarga", response_model=RutaDescargadaOut, operation_id="hojas_mi_ruta_descarga")
+def mi_ruta_descarga(p: RepartidorDep, _telefono: TelefonoActivoDep, s: SesionDep) -> RutaDescargadaOut:
+    """Ruta de hoy para trabajar sin señal: datos mínimos del destinatario, versión y mapa de lecturas (D-06,
+    D-07, D-12, ADR-030 §5). Solo con teléfono activo."""
+    return descarga.instantanea(s, p)
 
 
 @router.post("/recepciones", response_model=RecepcionOut, operation_id="hojas_recibir")
