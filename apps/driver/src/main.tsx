@@ -14,6 +14,8 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({ dsn: import.meta.env.VITE_SENTRY_DSN, environment: import.meta.env.VITE_APP_ENV, release: __APP_VERSION__ });
 }
 navigator.storage?.persist?.();
+// Versiones anteriores guardaban respuestas de la API en la caché «api» del service worker (Pitfall 8): se borra.
+void globalThis.caches?.delete?.("api");
 // Import diferido: obliga a Vite a emitir el chunk del escáner y su wasm, que el service worker precachea. El wasm
 // no se compila aquí (lo calientan las pantallas con cámara); un fallo llega a Sentry como rechazo no atendido.
 void import("./cola/escaner");
