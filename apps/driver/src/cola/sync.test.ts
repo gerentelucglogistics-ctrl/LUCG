@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { db, type EventoPendiente } from "../db";
+import { db, type BultoRuta, type EventoPendiente } from "../db";
 import { crearSincronizador } from "./sync";
 
 type Item = { id: string; hora_dispositivo: string };
@@ -10,6 +10,8 @@ function evento(n: number, extra: Partial<EventoPendiente> = {}): EventoPendient
   const hora = new Date(Date.UTC(2026, 11, 3, 12, 0, n)).toISOString();
   return { id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, usuario_id: "U1", tipo: "CUSTODIA_REPARTIDOR", fecha: "2026-12-03", seq: n, hora_dispositivo: hora, payload: { bulto_id: `b${n}` }, guia: "LUCG000000123", codigo_mostrado: "LUCG000000123-01", estado: "pendiente", intentos: 0, ...extra };
 }
+
+const bultoRuta = (bulto_id: string): BultoRuta => ({ bulto_id, fecha: "2026-12-03", envio_id: "E1", guia: "LUCG000000123", codigo_mostrado: "LUCG000000123-01", posicion: "1 de 1", estado: "ASIGNADO", estado_local: "recibido_pendiente" });
 
 /** Cliente simulado con la forma de openapi-fetch: { data, error, response }. */
 function clienteSimulado(responder?: (cuerpo: { lote_id: string; items: Item[] }) => { status: number; items?: { id: string; resultado: string; motivo?: string }[]; error?: unknown } | Error) {
@@ -38,7 +40,7 @@ beforeEach(async () => {
   const memoria = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => memoria.get(k) ?? null, setItem: (k: string, v: string) => void memoria.set(k, v) });
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear()]);
+  await Promise.all([db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear(), db.bultos_ruta.clear()]);
   await db.meta.put({ clave: "usuario_id", valor: "U1" });
 });
 
@@ -113,13 +115,15 @@ describe("sincronizar", () => {
 
   it("respuesta mixta: aceptado y duplicado se borran y copian a enviados; rechazado queda con su motivo", async () => {
     await db.eventos_pendientes.bulkAdd([evento(1), evento(2), evento(3)]);
+    await db.bultos_ruta.bulkAdd([1, 2, 3].map((n) => bultoRuta(`b${n}`)));
     const [a, b, d] = [evento(1).id, evento(2).id, evento(3).id];
-    const c = clienteSimulado(() => ({ status: 200, items: [{ id: a, resultado: "aceptado" }, { id: b, resultado: "duplicado" }, { id: d, resultado: "rechazado", motivo: "No está en la ruta" }] }));
+    const c = clienteSimulado(() => ({ status: 200, items: [{ id: a, resultado: "aceptado" }, { id: b, resultado: "duplicado" }, { id: d, resultado: "rechazado", motivo: "NO_EN_TU_HOJA" }] }));
     const r = await crear(c).s.sincronizar();
     expect(r).toMatchObject({ aceptados: 1, duplicados: 1, rechazados: 1 });
     const quedan = await db.eventos_pendientes.toArray();
     expect(quedan).toHaveLength(1);
-    expect(quedan[0]).toMatchObject({ id: d, estado: "rechazado", motivo: "No está en la ruta" });
+    expect(quedan[0]).toMatchObject({ id: d, estado: "rechazado", motivo: "NO_EN_TU_HOJA", visto: false });
+    expect((await db.bultos_ruta.toArray()).map((b) => [b.bulto_id, b.estado_local])).toEqual([["b1", "recibido"], ["b2", "recibido"], ["b3", "recibido_pendiente"]]);
     expect((await db.eventos_enviados.toArray()).map((e) => e.id).sort()).toEqual([a, b]);
     // un rechazado no se vuelve a enviar
     await crear(c).s.sincronizar();
@@ -160,7 +164,6 @@ describe("sincronizar", () => {
 
   it.each([
     [422, { title: "LOTE_FUERA_DE_ORDEN", status: 422 }, "LOTE_FUERA_DE_ORDEN"],
-    [422, { title: "IDEMPOTENCY_KEY_REUTILIZADA", status: 422 }, "IDEMPOTENCY_KEY_REUTILIZADA"],
     [422, { detail: [{ msg: "El payload supera 8192 bytes" }] }, "HTTP 422"],
     [403, { detail: "Forbidden" }, "HTTP 403"],
   ])("%i permanente: el lote queda rechazado con el código como motivo y la cola sigue con el siguiente lote", async (status, error, motivo) => {
@@ -221,5 +224,77 @@ describe("reenviarUltimos (D-14)", () => {
     expect(llamada[1].params.header["Idempotency-Key"]).toBe(llamada[1].body.lote_id);
     expect(await db.eventos_enviados.count()).toBe(15);
     expect(await db.eventos_pendientes.count()).toBe(0);
+  });
+});
+
+describe("orden por creación y errores de lote (D-13, Pitfalls 4, 5, 7)", () => {
+  it("arma el lote por seq aunque las horas del dispositivo estén desordenadas", async () => {
+    await db.eventos_pendientes.bulkAdd([
+      evento(3, { hora_dispositivo: "2026-12-03T08:00:00.000Z" }),
+      evento(1, { hora_dispositivo: "2026-12-03T12:00:00.000Z" }),
+      evento(2, { hora_dispositivo: "2026-12-03T06:00:00.000Z" }),
+    ]);
+    const c = clienteSimulado();
+    await crear(c).s.sincronizar();
+    expect(llamadasEventos(c)[0][1].body.items.map((i) => i.id)).toEqual([evento(1).id, evento(2).id, evento(3).id]);
+  });
+
+  it.each([
+    [403, "DISPOSITIVO_REVOCADO", "REVOCADO"],
+    [403, "DISPOSITIVO_NO_REGISTRADO", "NO_REGISTRADO"],
+    [409, "SESION_REVOCADA", "SESION_REVOCADA"],
+  ])("%i %s: la cola vuelve a pendiente intacta y meta.telefono = %s", async (status, title, estado) => {
+    await db.eventos_pendientes.bulkAdd(Array.from({ length: 51 }, (_, i) => evento(i + 1)));
+    const c = clienteSimulado(() => ({ status, error: { title, status } }));
+    const r = await crear(c).s.sincronizar();
+    expect(llamadasEventos(c)).toHaveLength(1);
+    expect(r).toMatchObject({ enviados: 0, rechazados: 0 });
+    const filas = await db.eventos_pendientes.toArray();
+    expect(filas).toHaveLength(51);
+    expect(filas.every((f) => f.estado === "pendiente" && f.motivo === undefined)).toBe(true);
+    expect((await db.meta.get("telefono"))?.valor).toBe(estado);
+  });
+
+  it("422 IDEMPOTENCY_KEY_REUTILIZADA: reintenta una vez con otro lote_id y aplica la respuesta", async () => {
+    await db.eventos_pendientes.bulkAdd([evento(1, { lote_id: "lote-viejo" }), evento(2, { lote_id: "lote-viejo" })]);
+    let primera = true;
+    const c = clienteSimulado(() => {
+      if (!primera) return { status: 200 };
+      primera = false;
+      return { status: 422, error: { title: "IDEMPOTENCY_KEY_REUTILIZADA", status: 422 } };
+    });
+    const r = await crear(c).s.sincronizar();
+    const [l1, l2] = llamadasEventos(c);
+    expect(l1[1].body.lote_id).toBe("lote-viejo");
+    expect(l2[1].body.lote_id).not.toBe("lote-viejo");
+    expect(l2[1].params.header["Idempotency-Key"]).toBe(l2[1].body.lote_id);
+    expect(r).toMatchObject({ aceptados: 2, rechazados: 0 });
+    expect(await db.eventos_pendientes.count()).toBe(0);
+  });
+
+  it("422 IDEMPOTENCY_KEY_REUTILIZADA repetido: reintenta una sola vez y nunca marca rechazado", async () => {
+    await db.eventos_pendientes.bulkAdd([evento(1), evento(2)]);
+    const c = clienteSimulado(() => ({ status: 422, error: { title: "IDEMPOTENCY_KEY_REUTILIZADA", status: 422 } }));
+    const r = await crear(c).s.sincronizar();
+    expect(llamadasEventos(c)).toHaveLength(2);
+    expect(r.rechazados).toBe(0);
+    const filas = await db.eventos_pendientes.toArray();
+    expect(filas.every((f) => f.estado === "pendiente" && f.motivo === undefined)).toBe(true);
+  });
+
+  it("422 de validación del lote: los ítems quedan rechazados, no vistos, con el código como motivo", async () => {
+    await db.eventos_pendientes.bulkAdd([evento(1), evento(2)]);
+    const c = clienteSimulado(() => ({ status: 422, error: { title: "LOTE_INVALIDO", status: 422 } }));
+    await crear(c).s.sincronizar();
+    const filas = await db.eventos_pendientes.toArray();
+    expect(filas.every((f) => f.estado === "rechazado" && f.motivo === "LOTE_INVALIDO" && f.visto === false)).toBe(true);
+  });
+
+  it("reenviarUltimos solo manda los enviados del usuario de la sesión", async () => {
+    await db.eventos_enviados.bulkAdd([1, 2, 3].map((i) => ({ ...evento(i, { usuario_id: i === 2 ? "U2" : "U1" }), estado: "aceptado" as const, enviado_en: "2026-12-03T19:00:00Z" })));
+    await db.meta.put({ clave: "usuario_id", valor: "U2" });
+    const c = clienteSimulado((cuerpo) => ({ status: 200, items: cuerpo.items.map((i) => ({ id: i.id, resultado: "duplicado" })) }));
+    await crear(c).s.reenviarUltimos(10);
+    expect(llamadasEventos(c)[0][1].body.items.map((i) => i.id)).toEqual([evento(2).id]);
   });
 });
