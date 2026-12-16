@@ -1,33 +1,133 @@
-// Ruta del día: se descarga de la API de prueba y se guarda en Dexie; se muestra siempre desde Dexie (D-05, D-11).
+// Ruta del día descargada (D-07, D-08, D-09): se guarda en Dexie y se muestra siempre desde Dexie. La API ya resolvió
+// lo que significa cada código (`lecturas`) y el estado de cada bulto; el teléfono solo lo guarda (regla 5).
 import type { paths } from "@lucg/api-client";
-import { db, type BultoLocal, type RutaLocal } from "../db";
+import { db, type BultoRuta, type EstadoLocal, type EventoPendiente, type Lectura, type RutaGuardada } from "../db";
 import { api } from "../lib";
+import { conReintento } from "./almacen";
 
-export type RutaOut = paths["/api/v1/prueba-campo/ruta"]["get"]["responses"]["200"]["content"]["application/json"];
-export type ParadaOut = RutaOut["paradas"][number];
-
-/** Estado inicial de un bulto en el teléfono; el plan de recepción lo cambia a "recibido". */
-export const ESTADO_LOCAL_INICIAL = "por_recibir";
-
-export async function descargarRuta(): Promise<RutaLocal> {
-  const { data, error } = await api.GET("/api/v1/prueba-campo/ruta");
-  if (error || !data) throw new Error("RUTA_NO_DESCARGADA");
-  const descargada_en = new Date().toISOString();
-  const fila: RutaLocal = { id: data.id, version: data.version, fecha: data.fecha, datos: data, descargada_en };
-  await db.transaction("rw", db.ruta, db.bultos, async () => {
-    const previos = new Map((await db.bultos.toArray()).map((b) => [b.bulto_ref, b.estado_local]));
-    const bultos: BultoLocal[] = data.paradas.flatMap((p) =>
-      p.bultos.map((b) => ({ bulto_ref: b.bulto_ref, envio_ref: p.envio_ref, estado_local: previos.get(b.bulto_ref) ?? ESTADO_LOCAL_INICIAL })),
-    );
-    await db.ruta.clear();
-    await db.ruta.put(fila);
-    await db.bultos.bulkPut(bultos);
-  });
-  return fila;
+export type RutaDescargada = paths["/api/v1/hojas-ruta/mia/descarga"]["get"]["responses"]["200"]["content"]["application/json"];
+export interface CambiosRuta {
+  quitados: number;
+  nuevos: number;
 }
 
-/** Última ruta guardada en el teléfono, o undefined si nunca se descargó. */
-export async function leerRutaLocal(): Promise<RutaLocal | undefined> {
-  const filas = await db.ruta.toArray();
-  return filas.sort((a, b) => (a.descargada_en ?? "").localeCompare(b.descargada_en ?? "")).at(-1);
+// Estados del servidor en los que el bulto ya está en poder del repartidor.
+const EN_PODER = new Set<BultoRuta["estado"]>(["EN_PODER_REPARTIDOR", "EN_RUTA"]);
+
+/** Ítem que aún no termina: impide borrar la ruta de su fecha y los datos locales (D-04, D-09). */
+const esBloqueante = (e: EventoPendiente) => e.estado === "pendiente" || e.estado === "enviando" || (e.estado === "rechazado" && !e.visto);
+
+function estadoLocal(estado: BultoRuta["estado"], conPendiente: boolean): EstadoLocal {
+  if (conPendiente) return "recibido_pendiente";
+  return EN_PODER.has(estado) ? "recibido" : "por_recibir";
+}
+
+/** Borra rutas, bultos y lecturas de las fechas dadas. Debe correr dentro de una transacción sobre esas tablas. */
+async function borrarFechas(fechas: string[]): Promise<void> {
+  if (!fechas.length) return;
+  await db.rutas.bulkDelete(fechas);
+  await db.bultos_ruta.where("fecha").anyOf(fechas).delete();
+  await db.lecturas.where("fecha").anyOf(fechas).delete();
+}
+
+/**
+ * Descarga la ruta de hoy y reemplaza la copia local de esa fecha en una transacción. Devuelve la diferencia de bultos
+ * contra la copia anterior (aviso «2 bultos ya no están en tu hoja»). Con la misma versión no reescribe la ruta.
+ * Sin red o con error HTTP lanza RUTA_NO_DESCARGADA y la copia local no cambia.
+ */
+export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: CambiosRuta }> {
+  let data: RutaDescargada | undefined;
+  try {
+    data = (await api.GET("/api/v1/hojas-ruta/mia/descarga")).data;
+  } catch {
+    data = undefined;
+  }
+  if (!data) throw new Error("RUTA_NO_DESCARGADA");
+  const r = data;
+  const descargada_en = new Date().toISOString();
+
+  return conReintento(() =>
+    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.meta], async () => {
+      const cola = await db.eventos_pendientes.toArray();
+      // D-09: fechas anteriores sin ítems por terminar se borran; con pendientes se conservan.
+      const conPendientes = new Set(cola.filter(esBloqueante).map((e) => e.fecha));
+      const anteriores = new Set([
+        ...(await db.rutas.where("fecha").below(r.fecha).primaryKeys()),
+        ...((await db.bultos_ruta.where("fecha").below(r.fecha).uniqueKeys()) as string[]),
+        ...((await db.lecturas.where("fecha").below(r.fecha).uniqueKeys()) as string[]),
+      ]);
+      await borrarFechas([...anteriores].filter((f) => !conPendientes.has(f)));
+      await db.meta.put({ clave: "ultima_descarga", valor: descargada_en });
+
+      const anterior = await db.rutas.get(r.fecha);
+      if (anterior && anterior.version === r.version) return { ruta: anterior, cambios: { quitados: 0, nuevos: 0 } };
+
+      const previos = new Set((await db.bultos_ruta.where("fecha").equals(r.fecha).primaryKeys()) as string[]);
+      const recibiendo = new Set(
+        cola
+          .filter((e) => e.tipo === "CUSTODIA_REPARTIDOR" && (e.estado === "pendiente" || e.estado === "enviando"))
+          .map((e) => e.payload.bulto_id),
+      );
+      const bultos: BultoRuta[] = r.paradas.flatMap((p) =>
+        p.bultos.map((b) => ({
+          bulto_id: b.bulto_id,
+          fecha: r.fecha,
+          envio_id: p.envio_id,
+          guia: p.guia_lucg,
+          codigo_mostrado: b.codigo_mostrado,
+          posicion: b.posicion,
+          estado: b.estado,
+          estado_local: estadoLocal(b.estado, recibiendo.has(b.bulto_id)),
+        })),
+      );
+      const lecturas: Lectura[] = r.lecturas.map((l) => ({ fecha: r.fecha, codigo: l.codigo, resultado: l.resultado, bulto_id: l.bulto_id ?? null }));
+      const ruta: RutaGuardada = { fecha: r.fecha, version: r.version, generada_en: r.generada_en, descargada_en, hoja: r.hoja, paradas: r.paradas };
+      const nuevos = new Set(bultos.map((b) => b.bulto_id));
+
+      await borrarFechas([r.fecha]);
+      await db.rutas.put(ruta);
+      await db.bultos_ruta.bulkPut(bultos);
+      await db.lecturas.bulkPut(lecturas);
+      return {
+        ruta,
+        cambios: {
+          quitados: [...previos].filter((id) => !nuevos.has(id)).length,
+          nuevos: [...nuevos].filter((id) => !previos.has(id)).length,
+        },
+      };
+    }),
+  );
+}
+
+/** Ruta guardada de la fecha más reciente, o undefined si nunca se descargó. */
+export async function leerRutaActual(): Promise<RutaGuardada | undefined> {
+  return conReintento(() => db.rutas.orderBy("fecha").last());
+}
+
+/**
+ * Fija el usuario de la sesión. Si antes había otro (o ninguno), borra rutas, bultos y lecturas: los datos de la ruta
+ * de otra persona no se quedan en el teléfono (T-3.2-50). Nunca toca la cola: sus ítems esperan a su dueño.
+ */
+export async function asegurarUsuario(usuarioId: string): Promise<void> {
+  await conReintento(() =>
+    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.meta], async () => {
+      if ((await db.meta.get("usuario_id"))?.valor === usuarioId) return;
+      await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear()]);
+      await db.meta.put({ clave: "usuario_id", valor: usuarioId });
+    }),
+  );
+}
+
+/**
+ * Al salir o tras la revocación (D-04, D-09): borra rutas, bultos, lecturas, copias enviadas y meta salvo
+ * `dispositivo_id`. Con ítems por terminar en la cola lanza HAY_PENDIENTES y no borra nada.
+ */
+export async function borrarDatosLocales(): Promise<void> {
+  await conReintento(() =>
+    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.eventos_enviados, db.meta], async () => {
+      if ((await db.eventos_pendientes.toArray()).some(esBloqueante)) throw new Error("HAY_PENDIENTES");
+      await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_enviados.clear()]);
+      await db.meta.where("clave").notEqual("dispositivo_id").delete();
+    }),
+  );
 }
