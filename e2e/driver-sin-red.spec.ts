@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
 import { expect, test } from "./bypass";
-import { escribirCodigo, esperarEstado } from "./driver-sesion";
+import { entrar, escribirCodigo, esperarEstado } from "./driver-sesion";
 import {
   abrirAdmin,
   credencialesDelProyecto,
   custodiasDe,
+  destino,
   dispositivoDePagina,
   entrarConRuta,
   eventosDelEnvio,
@@ -14,6 +15,7 @@ import {
   verEnConsola,
   type RutaSinRed,
 } from "./driver-sin-red-datos";
+import { escribir, hoyBogota } from "./recepcion-datos";
 import { limpiarRutas, type Credenciales } from "./rutas-datos";
 
 // Compuerta H3 de la fase 3.2 (D-19): el flujo sin red del repartidor de punta a punta en Chromium (local-driver,
@@ -177,6 +179,37 @@ test("3. reenviar el lote es idempotente: misma clave → misma respuesta, lote 
   await contexto.close();
 });
 
+test("4. teléfono revocado con un pendiente: sube lo previo a la revocación y ofrece ingresar de nuevo", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const ruta = await preparar(1);
+  const codigo = ruta.asignados[0]!;
+  const { contexto, page } = await entrarConRuta(browser, cred, ruta);
+
+  await contexto.setOffline(true);
+  await escribirCodigo(page, codigo);
+  await esperarEstado(page, codigo, "Recibido (por subir)", 10_000);
+  await expect(contador(page, "1 por subir")).toBeVisible();
+
+  // El coordinador revoca el teléfono mientras el repartidor no tiene señal (D-02); la recepción es anterior.
+  await escribir(admin.page, "POST", `/api/v1/repartidores/${ruta.repartidorId}/telefono/revocar`, {
+    motivo: "Prueba e2e: teléfono revocado con la cola pendiente",
+  });
+
+  await contexto.setOffline(false);
+  await expect(page.getByText("Este teléfono fue desactivado por el coordinador.")).toBeVisible({ timeout: SUBIDA_MS });
+  await expect(page.getByRole("button", { name: "Ingresar de nuevo", exact: true })).toBeVisible({ timeout: SUBIDA_MS });
+
+  // La API aceptó el pendiente y lo anotó: el teléfono ya estaba revocado al subirlo.
+  const custodias = custodiasDe(await eventosDelEnvio(admin.page, ruta.envioId), ruta.bultos[0]);
+  expect(custodias).toHaveLength(1);
+  expect(custodias[0]!.payload._servidor?.dispositivo_revocado).toBe(true);
+  await contexto.close();
+
+  // El usuario queda listo para las siguientes pruebas: ingresar registra de nuevo el teléfono (T-3.2-75).
+  const otra = await entrar(browser, cred, destino());
+  await otra.contexto.close();
+});
+
 test("5. sin red, un código de otro envío que no está en la ruta no se encola", async ({ browser }) => {
   test.setTimeout(240_000);
   const ruta = await preparar(1);
@@ -190,5 +223,49 @@ test("5. sin red, un código de otro envío que no está en la ruta no se encola
   await expect(contador(page, "Todo subido")).toBeVisible();
   await esperarEstado(page, ruta.asignados[0]!, "Por recibir", 5_000);
   await contexto.setOffline(false);
+  await contexto.close();
+});
+
+test("6. en iPhone sin instalar solo se ve «Instala la app para trabajar»", async ({ browser, browserName }) => {
+  test.skip(browserName !== "webkit", "D-18 exige instalar solo en iPhone: este escenario es de WebKit");
+  // Safari sin instalar (sin navigator.standalone) y sin sesión: ni la raíz ni /ingreso muestran el formulario.
+  const { dispositivo, baseURL } = destino();
+  const contexto = await browser.newContext({ ...dispositivo, baseURL });
+  const page = await contexto.newPage();
+  for (const ruta of ["/", "/ingreso"]) {
+    await page.goto(ruta);
+    await expect(page.getByRole("heading", { name: "Instala la app para trabajar", exact: true })).toBeVisible();
+    await expect(page.getByLabel("Correo")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Entrar" })).toHaveCount(0);
+  }
+  await contexto.close();
+});
+
+test("7. sin red y con el token vencido sigue en «Mi hoja» y deja recibir", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const ruta = await preparar(1);
+  const codigo = ruta.asignados[0]!;
+  const { contexto, page } = await entrarConRuta(browser, cred, ruta);
+
+  // El token dura 1 h: el reloj del teléfono salta 2 h (o 65 min si 2 h cruzan la medianoche de Bogotá y la ruta
+  // guardada pasaría a ser de ayer). Sin red la sesión no se puede renovar (D-03): la app no manda al ingreso.
+  const ahora = Date.now();
+  const hoy = hoyBogota();
+  const fechaEn = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date(ms));
+  const salto = fechaEn(ahora + 2 * 3_600_000) === hoy ? 2 * 3_600_000 : 65 * 60_000;
+  test.skip(fechaEn(ahora + salto) !== hoy, "a menos de 65 min de la medianoche de Bogotá la ruta guardada sería de ayer");
+
+  await contexto.setOffline(true);
+  await page.clock.install({ time: ahora });
+  await page.clock.setSystemTime(ahora + salto);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Mi hoja de hoy" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toHaveCount(0);
+  await esperarEstado(page, codigo, "Por recibir", 10_000);
+
+  await escribirCodigo(page, codigo);
+  await esperarEstado(page, codigo, "Recibido (por subir)", 10_000);
+  await expect(contador(page, "1 por subir")).toBeVisible();
+  expect(new URL(page.url()).pathname).not.toBe("/ingreso");
   await contexto.close();
 });
