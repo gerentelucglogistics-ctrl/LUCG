@@ -1,8 +1,9 @@
+import "fake-indexeddb/auto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useRoutes, type RouteObject } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reintentarConsulta } from "./hoja/consultas";
 import { crearClienteConsultas, crearRutas } from "./main";
 
@@ -19,6 +20,8 @@ vi.mock("./lib", () => ({
 }));
 // Sin cámara ni wasm en jsdom.
 vi.mock("./cola/escaner", () => ({ precargarEscaner: async () => {}, iniciarEscaneo: async () => () => {} }));
+// Los disparadores de la cola no corren en estas pruebas de rutas.
+vi.mock("./cola/sync", async (original) => ({ ...(await original<object>()), iniciarDisparadores: () => () => {} }));
 
 function ListaGuiada() {
   return <p>Lista guiada</p>;
@@ -43,7 +46,13 @@ function montar(ruta: string, listaGuiada: ComponentType | null = null) {
 beforeEach(() => {
   Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
   simulado.getSession.mockResolvedValue({ data: { session: null } });
-  simulado.GET.mockResolvedValue({ data: { fecha: "2026-12-12", hoja: null }, response: new Response(null) });
+  simulado.GET.mockImplementation(async (ruta: string) => ({
+    data:
+      ruta === "/api/v1/dispositivos/mio"
+        ? { estado: "ACTIVO", motivo_revocacion: null, autorizacion: { estado: "BORRADOR", texto_codigo: "AUTORIZACION_REPARTIDOR", version: null } }
+        : { fecha: "2026-12-12", hoja: null },
+    response: new Response(null),
+  }));
 });
 
 describe("enrutador del driver", () => {
@@ -101,5 +110,33 @@ describe("enrutador del driver", () => {
     montar("/lista-guiada");
     expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
     expect(screen.queryByText("Lista guiada")).not.toBeInTheDocument();
+  });
+});
+
+describe("instalación en iPhone antes del ingreso (D-18)", () => {
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+  beforeEach(() => {
+    Object.defineProperty(window.navigator, "userAgent", { value: IPHONE, configurable: true });
+  });
+  afterEach(() => {
+    for (const nombre of ["userAgent", "standalone"]) delete (window.navigator as unknown as Record<string, unknown>)[nombre];
+  });
+
+  it.each(["/ingreso", "/"])("%s sin instalar muestra «Instala la app para trabajar» y no el ingreso", async (ruta) => {
+    montar(ruta);
+    expect(await screen.findByRole("heading", { name: "Instala la app para trabajar" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Iniciar sesión" })).not.toBeInTheDocument();
+  });
+
+  it("/diagnostico no se bloquea", () => {
+    montar("/diagnostico");
+    expect(screen.getByRole("heading", { name: "Diagnóstico" })).toBeInTheDocument();
+  });
+
+  it("con la app instalada, /ingreso muestra el ingreso", async () => {
+    Object.defineProperty(window.navigator, "standalone", { value: true, configurable: true });
+    montar("/ingreso");
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
   });
 });

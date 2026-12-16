@@ -1,0 +1,111 @@
+// Compuerta del teléfono (D-01..D-03, ADR-030): después del ingreso decide entre registrar el teléfono, la pantalla de
+// teléfono desactivado o la app. El estado lo da la API (GET /dispositivos/mio) y se guarda en `meta` para trabajar sin
+// red: con un estado ACTIVO guardado, o sin red con una ruta guardada, la app sigue (sin PIN ni ingreso diario).
+import { Aviso, AvisoSinConexion, Boton, Esqueleto } from "@lucg/ui";
+import { useEffect, useState, type ReactNode } from "react";
+import { useContadoresCola, useEnLinea } from "../cola/contadores";
+import { asegurarUsuario, leerRutaActual } from "../cola/ruta";
+import { iniciarDisparadores } from "../cola/sync";
+import { consultarTelefono, useTelefono, type EstadoTelefono } from "../cola/telefono";
+import { useSesion } from "../sesion/useSesion";
+import { Registro } from "./Registro";
+import { Revocado, SesionRevocada } from "./Revocado";
+
+/** Resultado de la primera consulta al montar: el estado que dio (o el guardado) y si hay una ruta en el teléfono. */
+type Consulta = { estado: EstadoTelefono; hayRuta: boolean };
+
+const textoOtraPersona = (n: number) =>
+  n === 1
+    ? "Hay 1 recepción de otra persona guardada en este teléfono. Se subirá cuando esa persona vuelva a ingresar aquí."
+    : `Hay ${n} recepciones de otra persona guardadas en este teléfono. Se subirán cuando esa persona vuelva a ingresar aquí.`;
+
+const PANTALLA = "flex min-h-dvh flex-col gap-4 bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))] text-ink";
+
+const cargando = (
+  <div role="status" aria-label="Cargando" className="flex flex-col gap-4 p-4">
+    <Esqueleto className="h-14 w-full" />
+    <Esqueleto className="h-24 w-full" />
+  </div>
+);
+
+export function CompuertaTelefono({ children }: { children: ReactNode }) {
+  const sesion = useSesion();
+  const telefono = useTelefono();
+  const enLinea = useEnLinea();
+  const { deOtroUsuario } = useContadoresCola();
+  const [consulta, setConsulta] = useState<Consulta | null>(null);
+  const [intento, setIntento] = useState(0);
+
+  const cargandoSesion = sesion.estado === "cargando";
+  // En `sin-red` no se conoce el usuario: se conserva el `meta.usuario_id` guardado (no se borra la ruta).
+  const usuarioId = sesion.estado === "con-sesion" ? sesion.sesion.user.id : null;
+
+  useEffect(() => {
+    if (cargandoSesion) return;
+    let activo = true;
+    (async () => {
+      if (usuarioId) await asegurarUsuario(usuarioId).catch(() => undefined);
+      const estado = await consultarTelefono().catch((): EstadoTelefono => "DESCONOCIDO");
+      const hayRuta = Boolean(await leerRutaActual().catch(() => undefined));
+      if (activo) setConsulta({ estado, hayRuta });
+    })();
+    return () => {
+      activo = false;
+    };
+  }, [cargandoSesion, usuarioId, intento]);
+
+  // useTelefono puede llegar un instante después de la consulta: mientras tanto vale lo que devolvió la consulta.
+  const estado = telefono.estado !== "DESCONOCIDO" ? telefono.estado : (consulta?.estado ?? "DESCONOCIDO");
+  // La cola sube con el teléfono activo o revocado (D-02); los disparadores consultan el teléfono en cada ciclo.
+  const sincroniza = estado === "ACTIVO" || estado === "REVOCADO";
+
+  useEffect(() => {
+    if (!sincroniza) return;
+    return iniciarDisparadores();
+  }, [sincroniza]);
+
+  if (estado === "SESION_REVOCADA") return <SesionRevocada />;
+  if (estado === "REVOCADO") return <Revocado motivo={telefono.motivo_revocacion} />;
+
+  if (estado === "ACTIVO" || (estado === "DESCONOCIDO" && consulta?.hayRuta)) {
+    return (
+      <>
+        {deOtroUsuario > 0 && (
+          <div className="bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))]">
+            <Aviso tipo="info">{textoOtraPersona(deOtroUsuario)}</Aviso>
+          </div>
+        )}
+        {children}
+      </>
+    );
+  }
+
+  if (!consulta) return cargando;
+
+  if (!enLinea) {
+    return (
+      <main className={PANTALLA}>
+        <AvisoSinConexion>Conéctate para registrar este teléfono</AvisoSinConexion>
+      </main>
+    );
+  }
+
+  // La autorización llega de `meta` junto con el estado: hasta leerla no se sabe si la casilla es obligatoria.
+  if (estado === "NO_REGISTRADO") return telefono.estado === "NO_REGISTRADO" ? <Registro autorizacion={telefono.autorizacion} /> : cargando;
+
+  // Con red pero sin respuesta de la API.
+  return (
+    <main className={PANTALLA}>
+      <Aviso
+        tipo="error"
+        accion={
+          <Boton variante="secundario" tamano="pwa" onClick={() => setIntento((n) => n + 1)}>
+            Reintentar
+          </Boton>
+        }
+      >
+        No se pudo revisar este teléfono. Toca «Reintentar».
+      </Aviso>
+    </main>
+  );
+}
