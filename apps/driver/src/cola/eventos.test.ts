@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { db } from "../db";
+import { db, type BultoRuta } from "../db";
 
 const sincronizar = vi.fn(async () => ({}));
 vi.mock("./sync", () => ({ sincronizar: () => sincronizar() }));
@@ -11,9 +11,22 @@ function enLinea(v: boolean) {
   Object.defineProperty(navigator, "onLine", { value: v, configurable: true });
 }
 
+const bulto = (bulto_id: string): BultoRuta => ({
+  bulto_id,
+  fecha: "2026-12-16",
+  envio_id: "E1",
+  guia: "LUCG000000123",
+  codigo_mostrado: `LUCG000000123-0${bulto_id.slice(-1)}`,
+  posicion: "1 de 2",
+  estado: "ASIGNADO",
+  estado_local: "por_recibir",
+});
+
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.eventos_pendientes.clear(), db.bultos.clear()]);
+  await Promise.all([db.eventos_pendientes.clear(), db.bultos_ruta.clear(), db.meta.clear()]);
+  await db.meta.put({ clave: "usuario_id", valor: "U1" });
+  await db.bultos_ruta.bulkPut([bulto("B1"), bulto("B2")]);
   sincronizar.mockClear();
   enLinea(true);
 });
@@ -23,27 +36,50 @@ afterEach(() => {
 });
 
 describe("registrarRecepcion", () => {
-  it("crea RECEPCION con { leido_por, ms } y marca el bulto como recibido", async () => {
-    await db.bultos.put({ bulto_ref: "B1", envio_ref: "LUCG-PRUEBA-01", estado_local: "por_recibir" });
-    const id = await registrarRecepcion({ bulto_ref: "B1", envio_ref: "LUCG-PRUEBA-01", leido_por: "escaner", ms: 120 });
+  it("encola CUSTODIA_REPARTIDOR autocontenido con el usuario y seq, y marca el bulto recibido_pendiente", async () => {
+    const id = await registrarRecepcion({ bulto_id: "B1", codigo_leido: "LUCG000000123-01", leido_por: "camara" });
     const e = await db.eventos_pendientes.get(id);
-    expect(e?.tipo).toBe("RECEPCION");
-    expect(e?.bulto_ref).toBe("B1");
-    expect(e?.payload).toEqual({ leido_por: "escaner", ms: 120 });
-    expect((await db.bultos.get("B1"))?.estado_local).toBe("recibido");
+    expect(e).toMatchObject({
+      usuario_id: "U1",
+      tipo: "CUSTODIA_REPARTIDOR",
+      fecha: "2026-12-16",
+      seq: 1,
+      guia: "LUCG000000123",
+      codigo_mostrado: "LUCG000000123-01",
+      estado: "pendiente",
+      intentos: 0,
+    });
+    expect(e?.payload).toEqual({ bulto_id: "B1", codigo_leido: "LUCG000000123-01", leido_por: "camara" });
+    expect(e?.payload).not.toHaveProperty("hoja_ruta_id");
+    expect(e?.hora_dispositivo).toMatch(/Z$/);
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("recibido_pendiente");
+    const id2 = await registrarRecepcion({ bulto_id: "B2", codigo_leido: "LUCG000000123-02", leido_por: "teclado" });
+    expect((await db.eventos_pendientes.get(id2))?.seq).toBe(2);
   });
 
-  it("evento y estado del bulto se escriben juntos: si falla el bulto, no queda el evento", async () => {
-    await db.bultos.put({ bulto_ref: "B2", envio_ref: "LUCG-PRUEBA-01", estado_local: "por_recibir" });
-    vi.spyOn(db.bultos, "update").mockRejectedValueOnce(new Error("fallo al escribir"));
-    await expect(registrarRecepcion({ bulto_ref: "B2", envio_ref: "LUCG-PRUEBA-01", leido_por: "manual", ms: null })).rejects.toThrow();
+  it("ítem, bulto y seq van juntos: si falla el bulto, no queda el ítem ni avanza el seq", async () => {
+    vi.spyOn(db.bultos_ruta, "update").mockRejectedValueOnce(new Error("fallo al escribir"));
+    await expect(registrarRecepcion({ bulto_id: "B2", codigo_leido: "x", leido_por: "teclado" })).rejects.toThrow();
     expect(await db.eventos_pendientes.count()).toBe(0);
-    expect((await db.bultos.get("B2"))?.estado_local).toBe("por_recibir");
+    expect((await db.bultos_ruta.get("B2"))?.estado_local).toBe("por_recibir");
+    expect(await db.meta.get("seq")).toBeUndefined();
     expect(sincronizar).not.toHaveBeenCalled();
+  });
+
+  it("sin usuario de sesión lanza SIN_USUARIO y no encola", async () => {
+    await db.meta.delete("usuario_id");
+    await expect(registrarRecepcion({ bulto_id: "B1", codigo_leido: "x", leido_por: "camara" })).rejects.toThrow("SIN_USUARIO");
+    expect(await db.eventos_pendientes.count()).toBe(0);
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("por_recibir");
+  });
+
+  it("un bulto que no está en la ruta guardada lanza BULTO_NO_EN_RUTA y no encola", async () => {
+    await expect(registrarRecepcion({ bulto_id: "OTRO", codigo_leido: "x", leido_por: "camara" })).rejects.toThrow("BULTO_NO_EN_RUTA");
+    expect(await db.eventos_pendientes.count()).toBe(0);
   });
 });
 
-const recepcion = { bulto_ref: "B3", envio_ref: "X", leido_por: "escaner" as const, ms: 90 };
+const recepcion = { bulto_id: "B1", codigo_leido: "LUCG000000123-01", leido_por: "camara" as const };
 
 describe("sincronización", () => {
   it("con red llama sincronizar() una vez, con el evento ya guardado", async () => {

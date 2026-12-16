@@ -2,14 +2,13 @@ import { db, type EventoEnviado, type EventoPendiente } from "../db";
 import type { paths } from "@lucg/api-client";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
-import { obtenerDispositivoId } from "./dispositivo";
 
 // Sincronización de la cola (D-05, D-10, D-14). Nada se borra hasta aceptado o duplicado (regla 4).
 const TAMANO_LOTE = 50;
 const MAX_ENVIADOS = 50;
 const TIMEOUT_MS = 15000;
 const INTERVALO_MS = 120000;
-const RUTA_EVENTOS = "/api/v1/prueba-campo/eventos" as const;
+const RUTA_EVENTOS = "/api/v1/sync/eventos" as const;
 const CLAVE_ULTIMO_INTENTO = "lucg.ultimo_intento";
 
 /** Guarda la hora del último intento de sincronización y la devuelve (pantalla Cola). */
@@ -51,7 +50,7 @@ function motivoDeError(error: unknown, status: number): string {
 }
 
 function aItem(e: EventoEnviable): ItemApi {
-  return { id: e.id, tipo: e.tipo as ItemApi["tipo"], envio_ref: e.envio_ref, bulto_ref: e.bulto_ref ?? null, hora_dispositivo: e.hora_dispositivo, payload: e.payload };
+  return { id: e.id, tipo: e.tipo, hora_dispositivo: e.hora_dispositivo, payload: e.payload };
 }
 
 /** Conserva solo los MAX_ENVIADOS más recientes por hora del dispositivo. */
@@ -69,7 +68,8 @@ export function crearSincronizador(deps: DepsSync) {
   async function postLote(lote_id: string, items: EventoEnviable[]) {
     return deps.api.POST(RUTA_EVENTOS, {
       params: { header: { "Idempotency-Key": lote_id } },
-      body: { lote_id, dispositivo_id: obtenerDispositivoId(), items: items.map(aItem) },
+      // El teléfono va en la cabecera X-Dispositivo-Id (lib.ts), no en el cuerpo.
+      body: { lote_id, items: items.map(aItem) },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   }
@@ -146,7 +146,12 @@ export function crearSincronizador(deps: DepsSync) {
 
   async function ejecutar(): Promise<ResultadoSync> {
     const res = vacio();
-    const filas = await conReintento(() => db.eventos_pendientes.where("estado").anyOf("pendiente", "enviando").toArray());
+    // Solo los ítems del usuario de la sesión: los de otro usuario esperan en la cola y nunca se mandan con este token.
+    const usuario = (await conReintento(() => db.meta.get("usuario_id")))?.valor;
+    if (typeof usuario !== "string") return res;
+    const filas = (await conReintento(() => db.eventos_pendientes.where("estado").anyOf("pendiente", "enviando").toArray())).filter(
+      (f) => f.usuario_id === usuario,
+    );
     filas.sort(porHora);
     for (let i = 0; i < filas.length; i += TAMANO_LOTE) {
       if (!(await enviarLote(filas.slice(i, i + TAMANO_LOTE), res))) break; // el orden cronológico no se salta

@@ -8,13 +8,13 @@ type Llamada = [string, { body: { lote_id: string; items: Item[] }; params: { he
 
 function evento(n: number, extra: Partial<EventoPendiente> = {}): EventoPendiente {
   const hora = new Date(Date.UTC(2026, 11, 3, 12, 0, n)).toISOString();
-  return { id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, tipo: "RECEPCION", envio_ref: "LUCG-PRUEBA-01", hora_dispositivo: hora, payload: {}, estado: "pendiente", intentos: 0, ...extra };
+  return { id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, usuario_id: "U1", tipo: "CUSTODIA_REPARTIDOR", fecha: "2026-12-03", seq: n, hora_dispositivo: hora, payload: { bulto_id: `b${n}` }, guia: "LUCG000000123", codigo_mostrado: "LUCG000000123-01", estado: "pendiente", intentos: 0, ...extra };
 }
 
 /** Cliente simulado con la forma de openapi-fetch: { data, error, response }. */
 function clienteSimulado(responder?: (cuerpo: { lote_id: string; items: Item[] }) => { status: number; items?: { id: string; resultado: string; motivo?: string }[]; error?: unknown } | Error) {
   const POST = vi.fn(async (ruta: string, init: Llamada[1]) => {
-    if (ruta !== "/api/v1/prueba-campo/eventos") return { data: { fotos: [] }, response: { status: 200, ok: true } };
+    if (ruta !== "/api/v1/sync/eventos") return { data: { fotos: [] }, response: { status: 200, ok: true } };
     const r = responder ? responder(init.body) : { status: 200 };
     if (r instanceof Error) throw r;
     const items = r.items ?? init.body.items.map((i) => ({ id: i.id, resultado: "aceptado" }));
@@ -31,14 +31,53 @@ function crear(c: ReturnType<typeof clienteSimulado>, refrescarSesion = vi.fn(as
 }
 
 function llamadasEventos(c: ReturnType<typeof clienteSimulado>): Llamada[] {
-  return (c.POST.mock.calls as unknown as Llamada[]).filter((l) => l[0] === "/api/v1/prueba-campo/eventos");
+  return (c.POST.mock.calls as unknown as Llamada[]).filter((l) => l[0] === "/api/v1/sync/eventos");
 }
 
 beforeEach(async () => {
   const memoria = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => memoria.get(k) ?? null, setItem: (k: string, v: string) => void memoria.set(k, v) });
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.eventos_pendientes.clear(), db.eventos_enviados.clear()]);
+  await Promise.all([db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear()]);
+  await db.meta.put({ clave: "usuario_id", valor: "U1" });
+});
+
+describe("contrato /sync/eventos (D-13)", () => {
+  it("cuerpo {lote_id, items: [{id, tipo, hora_dispositivo, payload}]} con Idempotency-Key = lote_id y sin dispositivo ni usuario", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    const c = clienteSimulado();
+    await crear(c).s.sincronizar();
+    const [[ruta, init]] = llamadasEventos(c);
+    expect(ruta).toBe("/api/v1/sync/eventos");
+    expect(Object.keys(init.body).sort()).toEqual(["items", "lote_id"]);
+    expect(init.body.items).toEqual([{ id: evento(1).id, tipo: "CUSTODIA_REPARTIDOR", hora_dispositivo: evento(1).hora_dispositivo, payload: { bulto_id: "b1" } }]);
+    expect(init.params.header["Idempotency-Key"]).toBe(init.body.lote_id);
+  });
+});
+
+describe("cola por usuario (D-02, D-04)", () => {
+  it("solo sube los ítems del usuario de la sesión; los de otro siguen pendientes sin lote_id", async () => {
+    await db.eventos_pendientes.bulkAdd([evento(1), evento(2), evento(3, { usuario_id: "U2" })]);
+    await db.meta.put({ clave: "usuario_id", valor: "U2" });
+    const c = clienteSimulado();
+    const r = await crear(c).s.sincronizar();
+    const llamadas = llamadasEventos(c);
+    expect(llamadas).toHaveLength(1);
+    expect(llamadas[0][1].body.items.map((i) => i.id)).toEqual([evento(3).id]);
+    expect(r.enviados).toBe(1);
+    const quedan = await db.eventos_pendientes.toArray();
+    expect(quedan.map((f) => f.id).sort()).toEqual([evento(1).id, evento(2).id]);
+    expect(quedan.every((f) => f.usuario_id === "U1" && f.estado === "pendiente" && f.lote_id === undefined)).toBe(true);
+  });
+
+  it("sin usuario de sesión guardado no sube nada", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    await db.meta.delete("usuario_id");
+    const c = clienteSimulado();
+    await crear(c).s.sincronizar();
+    expect(llamadasEventos(c)).toHaveLength(0);
+    expect((await db.eventos_pendientes.get(evento(1).id))?.estado).toBe("pendiente");
+  });
 });
 
 describe("sincronizar", () => {
