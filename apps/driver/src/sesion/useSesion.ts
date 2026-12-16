@@ -26,7 +26,11 @@ const seConserva = (previo: EstadoSesion): boolean =>
   previo.estado === "cargando" || (previo.estado === "sin-red" && haySesionGuardada());
 
 export function useSesion(): EstadoSesion {
-  const [actual, setActual] = useState<EstadoSesion>({ estado: "cargando" });
+  // Sin red al abrir y con la sesión guardada se entra de una vez en `sin-red`: con el token vencido, getSession
+  // reintenta el refresco unos 30 s antes de responder y el repartidor vería solo «Cargando». getSession decide después.
+  const [actual, setActual] = useState<EstadoSesion>(() =>
+    !navigator.onLine && haySesionGuardada() ? { estado: "sin-red" } : { estado: "cargando" },
+  );
 
   useEffect(() => {
     let activo = true;

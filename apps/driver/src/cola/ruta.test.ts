@@ -244,6 +244,17 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     expect(await db.meta.toArray()).toEqual([{ clave: "dispositivo_id", valor: "D1" }]);
   });
 
+  it("tras la revocación conserva el estado del teléfono para seguir mostrando «Teléfono desactivado»", async () => {
+    await poblar();
+    await db.meta.bulkPut([
+      { clave: "telefono", valor: "REVOCADO" },
+      { clave: "motivo_revocacion", valor: "COORDINADOR" },
+    ]);
+    await borrarDatosLocales({ conservarTelefono: true });
+    expect(await db.bultos_ruta.count()).toBe(0);
+    expect((await db.meta.toArray()).map((m) => m.clave).sort()).toEqual(["dispositivo_id", "motivo_revocacion", "telefono"]);
+  });
+
   it("con un pendiente (aunque sea de otro usuario) lanza HAY_PENDIENTES y no borra nada", async () => {
     await poblar();
     await db.eventos_pendientes.add(item("i1", { usuario_id: "U9" }));

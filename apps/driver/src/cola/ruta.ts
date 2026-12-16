@@ -156,14 +156,17 @@ export async function asegurarUsuario(usuarioId: string): Promise<void> {
 
 /**
  * Al salir o tras la revocación (D-04, D-09): borra rutas, bultos, lecturas, copias enviadas y meta salvo
- * `dispositivo_id`. Con ítems por terminar en la cola lanza HAY_PENDIENTES y no borra nada.
+ * `dispositivo_id`. Con ítems por terminar en la cola lanza HAY_PENDIENTES y no borra nada. Tras la revocación
+ * (`conservarTelefono`) también quedan `telefono` y `motivo_revocacion`: sin ellos la pantalla «Teléfono desactivado»
+ * desaparecería antes de que el repartidor toque «Ingresar de nuevo» (el estado lo vuelve a dar la API al ingresar).
  */
-export async function borrarDatosLocales(): Promise<void> {
+export async function borrarDatosLocales({ conservarTelefono = false }: { conservarTelefono?: boolean } = {}): Promise<void> {
+  const conservar = conservarTelefono ? ["dispositivo_id", "telefono", "motivo_revocacion"] : ["dispositivo_id"];
   await conReintento(() =>
     db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.eventos_enviados, db.meta], async () => {
       if ((await db.eventos_pendientes.toArray()).some(esBloqueante)) throw new Error("HAY_PENDIENTES");
       await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_enviados.clear()]);
-      await db.meta.where("clave").notEqual("dispositivo_id").delete();
+      await db.meta.where("clave").noneOf(conservar).delete();
     }),
   );
 }

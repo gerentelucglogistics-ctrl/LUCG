@@ -194,7 +194,7 @@ describe("teléfono desactivado (D-02)", () => {
     montar();
     expect(await screen.findByText("Ingresaste en otro teléfono. Este quedó desactivado.")).toBeInTheDocument();
     expect(await screen.findByText("Ya puedes ingresar en otro teléfono")).toBeInTheDocument();
-    expect(simulado.borrarDatosLocales).toHaveBeenCalled();
+    expect(simulado.borrarDatosLocales).toHaveBeenCalledWith({ conservarTelefono: true });
     await userEvent.click(screen.getByRole("button", { name: "Ingresar de nuevo" }));
     expect(simulado.signOut).toHaveBeenCalledWith({ scope: "local" });
   });

@@ -42,7 +42,7 @@ export function Revocado({ motivo }: { motivo: MotivoRevocacion | null }) {
     if (porSincronizar > 0) return;
     let activo = true;
     // borrarDatosLocales no borra nada si queda algo por terminar (HAY_PENDIENTES): se reintenta al cambiar la cola.
-    borrarDatosLocales().then(
+    borrarDatosLocales({ conservarTelefono: true }).then(
       () => activo && setLimpieza("hecha"),
       () => activo && setLimpieza("bloqueada"),
     );
