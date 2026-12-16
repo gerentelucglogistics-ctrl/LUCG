@@ -52,7 +52,7 @@ def _registrar(s: Session, p: Principal, dispositivo: str = "tel-1", clave: str 
     return servicio.registrar(s, p, dispositivo, DATOS, clave or str(uuid.uuid4()))
 
 
-# --- servicio -------------------------------------------------------------------------------------------------
+# --- servicio ----------------------------------------------------------------------------------------------
 
 
 def test_primer_registro_activo_sin_auditoria(sesion_lucg: Session, principal_de: PrincipalDe) -> None:
@@ -95,7 +95,9 @@ def test_misma_clave_con_otro_cuerpo_es_422(sesion_lucg: Session, principal_de: 
     clave = str(uuid.uuid4())
     _registrar(sesion_lucg, principal_de(), clave=clave)
     with pytest.raises(ErrorDominio) as e:
-        servicio.registrar(sesion_lucg, principal_de(), "tel-1", DATOS.model_copy(update={"instalada": False}), clave)
+        servicio.registrar(
+            sesion_lucg, principal_de(), "tel-1", DATOS.model_copy(update={"instalada": False}), clave
+        )
     assert e.value.codigo == "IDEMPOTENCY_KEY_REUTILIZADA"
 
 
@@ -166,7 +168,7 @@ def test_otra_restriccion_se_propaga(sesion_lucg: Session) -> None:
         servicio._insertar(sesion_lucg, uuid.uuid4(), "tel-9", uuid.uuid4(), DATOS)  # usuario inexistente
 
 
-# --- concurrencia (COMMIT) ------------------------------------------------------------------------------------
+# --- concurrencia (COMMIT) ---------------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -185,14 +187,18 @@ def test_concurrencia_dos_registros_dejan_un_activo(engine: Engine) -> None:
 
     def _uno(n: int) -> None:
         p = Principal(
-            user_id=str(usuario), org_tipo="lucg", org_id=None, roles=["repartidor"], sesion_id=str(uuid.uuid4())
+            user_id=str(usuario),
+            org_tipo="lucg",
+            org_id=None,
+            roles=["repartidor"],
+            sesion_id=str(uuid.uuid4()),
         )
         with Session(engine) as s, s.begin():
             s.execute(text("set local lock_timeout = '10s'"))
             barrera.wait()
             try:
                 resultados.append(servicio.registrar(s, p, f"tel-c{n}", DATOS, str(uuid.uuid4())))
-            except Exception as e:  # noqa: BLE001 (la prueba informa cualquier fallo)
+            except Exception as e:  # la prueba informa cualquier fallo
                 resultados.append(e)
 
     hilos = [threading.Thread(target=_uno, args=(n,)) for n in (1, 2)]
@@ -207,7 +213,9 @@ def test_concurrencia_dos_registros_dejan_un_activo(engine: Engine) -> None:
         estados = sorted(
             (r.estado, r.motivo_revocacion)
             for r in s.execute(
-                text("select estado, motivo_revocacion from app.dispositivos_repartidor where usuario_id = :u"),
+                text(
+                    "select estado, motivo_revocacion from app.dispositivos_repartidor where usuario_id = :u"
+                ),
                 {"u": usuario},
             )
         )

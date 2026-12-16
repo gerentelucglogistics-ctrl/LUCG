@@ -1,15 +1,17 @@
 """Fixtures de los teléfonos del repartidor (fase 3.2; D-01, D-02).
 
-Reexporta las de 3.1 (`api`, `cabeceras`, `actores`, `sesion_lucg` sobre `postgres` con SET ROLE `lucg_api`; todo
-se revierte) y agrega:
+Reexporta las de 3.1 (`api`, `cabeceras`, `actores`, `sesion_lucg` sobre `postgres` con SET ROLE `lucg_api`;
+todo se revierte) y agrega:
 
-- `cabeceras_telefono(rol, *, sesion=None, dispositivo=None, clave="")`: token con `session_id` estable por rol y
-  cabecera `X-Dispositivo-Id` (estable por rol). `clave=""` pone una Idempotency-Key nueva; `None` la omite.
+- `cabeceras_telefono(rol, *, sesion=None, dispositivo=None, clave="")`: token con `session_id` estable por
+  rol y cabecera `X-Dispositivo-Id` (estable por rol). `clave=""` pone una Idempotency-Key nueva; `None`
+  la omite.
 - `telefono_registrado(rol)`: hace `POST /api/v1/dispositivos` con esas cabeceras y las devuelve sin
   Idempotency-Key. Para más escrituras con el mismo teléfono, `cabeceras_telefono(rol)` da las mismas sesión y
   cabecera con una clave nueva (planes 07 y 08).
-- `principal_de(rol, sesion=None)`: el `Principal` del usuario de ese rol, para llamar al servicio directamente.
-- `publicar_autorizacion(version)`: publica una versión de AUTORIZACION_REPARTIDOR (como `postgres`; se revierte).
+- `principal_de(rol, sesion=None)`: el `Principal` del usuario de ese rol, para llamar al servicio.
+- `publicar_autorizacion(version)`: publica una versión de AUTORIZACION_REPARTIDOR (como `postgres`; se
+  revierte).
 """
 
 import uuid
@@ -85,7 +87,10 @@ def cabeceras_telefono(
 
 
 @pytest.fixture
-def telefono_registrado(api: TestClient, cabeceras_telefono: Cabeceras) -> Callable[[str], dict[str, str]]:
+def telefono_registrado(
+    api: TestClient,  # noqa: F811 (la fixture importada)
+    cabeceras_telefono: Cabeceras,
+) -> Callable[[str], dict[str, str]]:
     def _registrar(rol: str = "repartidor") -> dict[str, str]:
         r = api.post("/api/v1/dispositivos", json={"instalada": True}, headers=cabeceras_telefono(rol))
         assert r.status_code == 201, r.text
@@ -111,7 +116,7 @@ def principal_de(actores: ActoresRutas, sesiones_por_rol: dict[str, str]) -> Cal
 
 
 @pytest.fixture
-def publicar_autorizacion(sesion_lucg: Session) -> Callable[..., None]:
+def publicar_autorizacion(sesion_lucg: Session) -> Callable[..., None]:  # noqa: F811 (la importada)
     """Publica una versión de AUTORIZACION_REPARTIDOR como `postgres` (lucg_api solo lee el catálogo)."""
 
     def _publicar(version: str = "v1", *, segundos: int = 0) -> None:
