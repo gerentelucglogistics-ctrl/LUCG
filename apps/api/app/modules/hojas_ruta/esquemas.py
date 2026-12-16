@@ -9,6 +9,7 @@ interfaz traduce.
 
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -315,3 +316,69 @@ class TransferenciaOut(BaseModel):
     envio_id: uuid.UUID
     hoja_ruta_id: uuid.UUID
     estado_bulto: EstadoOperativo
+
+
+# --- ruta descargada al teléfono (fase 3.2; D-06, D-07, D-12; ADR-030 §5) ----------------------------------
+#
+# Excepción explícita a T-3.1-47: solo con teléfono activo (ADR-030 §5). La parada lleva los datos mínimos del
+# destinatario para entregar (nombre, teléfono, dirección, indicaciones, recaudo) y nada más del envío.
+
+ResultadoLectura = Literal["BULTO", "LEER_CODIGO_BULTO", "AMBIGUO"]
+
+
+class BultoParadaOut(BaseModel):
+    """Un bulto de la parada: código que ve la operación, «n de N» del envío y estado."""
+
+    bulto_id: uuid.UUID
+    codigo_mostrado: str
+    posicion: str
+    estado: EstadoOperativo
+
+
+class ParadaRutaOut(BaseModel):
+    """Un envío de la hoja con los datos mínimos para entregarlo (D-06). Teléfono, WhatsApp y mapa los calcula
+    la API (D-10, regla 5). Un envío IMILE llega sin destinatario: esos campos van en null."""
+
+    envio_id: uuid.UUID
+    guia_lucg: str
+    cuenta: str
+    destinatario: str | None
+    telefono: str | None
+    whatsapp: str | None
+    direccion: str | None
+    municipio: str | None
+    zona: str | None
+    indicaciones: str | None
+    recaudo: Decimal | None
+    mapa: str | None
+    bultos: list[BultoParadaOut]
+
+
+class LecturaRutaOut(BaseModel):
+    """Lo que respondería el servidor a un código leído (`identificar_bulto(elegir_por_guia=False)`): el bulto
+    de esta hoja, leer la etiqueta del bulto o ambiguo (D-12, D-16). El teléfono solo busca aquí."""
+
+    codigo: str
+    resultado: ResultadoLectura
+    bulto_id: uuid.UUID | None = None
+
+
+class HojaDescargadaOut(BaseModel):
+    """Cabecera de la hoja de hoy en la ruta descargada."""
+
+    id: uuid.UUID
+    numero: int
+    estado: EstadoHoja
+    vehiculo_placa: str
+
+
+class RutaDescargadaOut(BaseModel):
+    """La ruta de hoy para trabajar sin red (D-06, D-07). `version` es la huella del contenido sin
+    `generada_en`: misma ruta ⇒ misma versión. Sin hoja hoy: `hoja` null y listas vacías."""
+
+    fecha: date
+    generada_en: HoraUTC
+    version: str
+    hoja: HojaDescargadaOut | None
+    paradas: list[ParadaRutaOut]
+    lecturas: list[LecturaRutaOut]
