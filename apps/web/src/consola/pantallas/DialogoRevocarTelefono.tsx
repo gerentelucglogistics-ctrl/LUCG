@@ -7,7 +7,7 @@ import { TEXTOS_TELEFONO, textoErrorRutas } from "../lib/textosRutas";
 
 /**
  * Revocar el teléfono activo de un repartidor con motivo obligatorio (3.2, D-02). Es una tarea operativa (cambio o
- * pérdida del equipo), no una sanción (PR-11). La `Idempotency-Key` es fija por apertura: un doble clic no revoca dos veces.
+ * pérdida del equipo), con textos neutros (PR-11). La `Idempotency-Key` es fija por apertura: un doble clic no revoca dos veces.
  */
 export default function DialogoRevocarTelefono({
   repartidor,
