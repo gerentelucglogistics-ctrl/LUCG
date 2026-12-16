@@ -2,13 +2,13 @@ import { db, type EventoEnviado, type EventoPendiente } from "../db";
 import type { paths } from "@lucg/api-client";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
-import { guardarEstadoTelefono, type EstadoTelefono } from "./telefono";
+import { consultarTelefono, guardarEstadoTelefono, type EstadoTelefono } from "./telefono";
 
 // Sincronización de la cola (D-05, D-10, D-13, D-14). Nada se borra hasta aceptado o duplicado (regla 4).
 const TAMANO_LOTE = 50;
 const MAX_ENVIADOS = 50;
 const TIMEOUT_MS = 15000;
-const INTERVALO_MS = 120000;
+const INTERVALO_MS = 120_000;
 const RUTA_EVENTOS = "/api/v1/sync/eventos" as const;
 const CLAVE_ULTIMO_INTENTO = "lucg.ultimo_intento";
 // El servidor ya guardó otra respuesta con esta clave (Pitfall 4): los ítems son idempotentes por su id, así que se
@@ -234,17 +234,59 @@ async function instancia() {
 export const sincronizar = async () => (await instancia()).sincronizar();
 export const reenviarUltimos = async (n: number) => (await instancia()).reenviarUltimos(n);
 
-/** Disparadores de la skill pwa-offline: al cargar, visibilitychange (visible), online y cada 2 min con pendientes. */
-export function iniciarDisparadores(): () => void {
+export interface DepsCiclo {
+  consultarTelefono: () => Promise<EstadoTelefono>;
+  sincronizar: () => Promise<ResultadoSync>;
+  descargarRuta: () => Promise<unknown>;
+}
+
+/**
+ * D-07 / D-17: «teléfono → subir → bajar», con single-flight. Un teléfono revocado sigue subiendo (la API acepta lo
+ * previo a la revocación, D-02) pero solo uno ACTIVO descarga la ruta (T-3.2-54). Un fallo en un paso no detiene el resto.
+ */
+export function crearCiclo(deps: DepsCiclo): () => Promise<void> {
+  let enCurso: Promise<void> | null = null;
+  async function ejecutar(): Promise<void> {
+    const estado = await deps.consultarTelefono().catch((): EstadoTelefono => "DESCONOCIDO");
+    await deps.sincronizar().catch(() => undefined);
+    if (estado === "ACTIVO") await deps.descargarRuta().catch(() => undefined);
+  }
+  return () => {
+    if (!enCurso) enCurso = ejecutar().finally(() => { enCurso = null; });
+    return enCurso;
+  };
+}
+
+let ciclo: (() => Promise<void>) | null = null;
+export async function cicloCompleto(): Promise<void> {
+  // La ruta se importa al usarla: ruta.ts carga lib.ts (Supabase) y este módulo no debe hacerlo al importarse.
+  ciclo ??= crearCiclo({
+    consultarTelefono: () => consultarTelefono(),
+    sincronizar,
+    descargarRuta: async () => (await import("./ruta")).descargarRuta(),
+  });
+  return ciclo();
+}
+
+/** ¿Hay ítems del usuario de la sesión por subir? Los de otro usuario no cuentan: con este token no se suben. */
+async function hayPendientes(): Promise<boolean> {
+  const usuario = await usuarioActual();
+  if (!usuario) return false;
+  const n = await db.eventos_pendientes.where("usuario_id").equals(usuario).filter((f) => f.estado === "pendiente" || f.estado === "enviando").count();
+  return n > 0;
+}
+
+/**
+ * Disparadores de la skill pwa-offline (sin Background Sync, que iPhone no tiene): al abrir, con `online`, al volver a
+ * primer plano y cada 2 min mientras haya pendientes. Devuelve la función que quita los oyentes.
+ */
+export function iniciarDisparadores(ejecutarCiclo: () => Promise<void> = cicloCompleto): () => void {
   const intentar = () => {
     marcarIntento();
-    void sincronizar().catch(() => {}); // single-flight dentro de crearSincronizador
+    void ejecutarCiclo().catch(() => {});
   };
   const alVolver = () => { if (document.visibilityState === "visible") intentar(); };
-  const periodico = async () => {
-    const n = await db.eventos_pendientes.where("estado").anyOf("pendiente", "enviando").count();
-    if (n > 0) intentar();
-  };
+  const periodico = async () => { if (await hayPendientes().catch(() => false)) intentar(); };
   window.addEventListener("online", intentar);
   document.addEventListener("visibilitychange", alVolver);
   const timer = setInterval(() => void periodico(), INTERVALO_MS);

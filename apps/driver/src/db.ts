@@ -58,10 +58,10 @@ export interface Lectura {
   resultado: Esquemas["LecturaRutaOut"]["resultado"];
   bulto_id?: string | null;
 }
-/** usuario_id, dispositivo_id, seq, ultima_descarga, persistente. */
+/** usuario_id, dispositivo_id, seq, ultima_descarga, persistente, telefono, motivo_revocacion, autorizacion. */
 export interface Meta {
   clave: string;
-  valor: string | number | boolean;
+  valor: string | number | boolean | Esquemas["AutorizacionEstadoOut"];
 }
 export interface Borrador { id: string; actualizado_en: string; datos: unknown }
 export interface PasoPrueba { id: string; paso: string; hecho_en: string; datos: unknown }
