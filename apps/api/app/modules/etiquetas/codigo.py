@@ -46,6 +46,17 @@ def leer_etiqueta(valor: str) -> tuple[str, int] | None:
     return m.group(1), posicion
 
 
+def normalizar_lectura(valor: str) -> str:
+    """Lectura limpia antes de buscarla (D-12 de 3.2): la etiqueta LUCG canónica si `leer_etiqueta` la
+    reconoce; si no, `valor.strip()`, la misma limpieza de `resolver.identificar_bulto`.
+
+    Los casos de `packages/domain/src/casos-lectura.json` se comprueban aquí y en la versión TS del teléfono
+    (regla 5: el teléfono no decide, solo normaliza igual que el servidor).
+    """
+    leida = leer_etiqueta(valor)
+    return codigo_etiqueta(*leida) if leida is not None else valor.strip()
+
+
 def es_codigo_reservado(valor: str) -> bool:
     """True si `valor` tiene forma de etiqueta LUCG: ninguna cuenta lo anuncia como referencia o rótulo."""
     return leer_etiqueta(valor) is not None
