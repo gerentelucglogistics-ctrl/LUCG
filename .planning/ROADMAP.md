@@ -38,7 +38,7 @@ Compuerta: una recepción real con diferencias documentada en acta. **Cumplida e
 ## H3 Rutas y app del repartidor (sem 11–15) — R34, R40–R45
 
 - [x] 3.1 Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
-- [ ] 3.2 PWA base: instalación, sesión por dispositivo, descarga de ruta, cola local
+- [x] 3.2 PWA base: instalación, sesión por dispositivo, descarga de ruta, cola local
 - [ ] 3.3 Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
 - [ ] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
 - [ ] 3.5 Sincronización idempotente, conflictos, bandeja del coordinador
@@ -712,7 +712,7 @@ Plans:
   4. La recepción por escaneo funciona sin señal, sube por `POST /sync/eventos` en lotes idempotentes sin duplicados, conserva la hora del teléfono (anotada si es absurda) y muestra al repartidor lo que no se pudo subir (D-12..D-17).
   5. Compuerta sin red en Playwright con Chromium y WebKit en local y en dev; los teléfonos reales son verificación manual que no bloquea (D-19).
 
-**Plans**: 21 plans en 15 olas
+**Plans**: 21/21 plans complete en 15 olas (cerrada en dev el 2026-12-16; evidencia, cobertura D-01..D-21, ciclo 2 y promoción en `.planning/phases/03.2-pwa-base/verificacion.md`)
 
 Plans:
 
@@ -734,8 +734,8 @@ Plans:
 - [x] 03.2-16-PLAN.md — (ola 11) «Mi hoja» local primero con escaneo sin red y avisos
 - [x] 03.2-17-PLAN.md — (ola 12) e2e: repartidores por proyecto, WebKit, sesión con teléfono registrado
 - [x] 03.2-18-PLAN.md — (ola 13) compuerta sin red (driver-sin-red.spec.ts) en Chromium y WebKit
-- [ ] 03.2-19-PLAN.md — (ola 14) suite desde cero, ciclo 1 en dev con la 0022 y compuerta en dev
-- [ ] 03.2-20-PLAN.md — (ola 15) trazabilidad, requisitos, ciclo 2 y promoción a prod
+- [x] 03.2-19-PLAN.md — (ola 14) suite desde cero, ciclo 1 en dev con la 0022 y compuerta en dev
+- [x] 03.2-20-PLAN.md — (ola 15) trazabilidad, requisitos, ciclo 2 y promoción a prod
 - [x] 03.2-21-PLAN.md — (ola 2) driver: sesión sin red, cabecera X-Dispositivo-Id y API fuera de Cache Storage (separado del plan 02)
 
 ### Phase 3.3: Entrega
