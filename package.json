@@ -13,7 +13,7 @@
     "test": "pnpm -r test",
     "e2e": "playwright test --project=local --project=consola-imile",
     "e2e:preview": "playwright test --project=preview",
-    "e2e:dev": "playwright test --project=dev --project=consola-imile --project=dev-driver",
+    "e2e:dev": "playwright test --project=dev --project=consola-imile --project=dev-driver --project=dev-driver-webkit",
     "gen-client": "pnpm --filter @lucg/api-client gen"
   },
   "devDependencies": {
