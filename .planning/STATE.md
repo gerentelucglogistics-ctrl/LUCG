@@ -5,10 +5,10 @@ milestone_name: milestone
 current_phase: 03.2
 current_phase_name: PWA base
 current_plan: 0
-status: ready_to_discuss
-stopped_at: Phase 3.1 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
-last_updated: "2026-12-12T18:00:00.000Z"
-last_activity: 2026-12-12
+status: ready_to_plan
+stopped_at: Phase 3.2 context gathered (.planning/phases/03.2-pwa-base/03.2-CONTEXT.md)
+last_updated: "2026-12-16T16:00:00.000Z"
+last_activity: 2026-12-16
 progress:
   total_phases: 38
   completed_phases: 18
@@ -22,7 +22,8 @@ progress:
 ## Dónde vamos
 
 **Hito H3 · siguiente fase: 3.2 PWA base (instalación, sesión por dispositivo, descarga de ruta, cola local)**:
-`/clear` y `/gsd:discuss-phase 3.2` (ejecutor de vuelta en sonnet).
+contexto listo el 2026-12-16 en `.planning/phases/03.2-pwa-base/03.2-CONTEXT.md` (D-01..D-21, rama
+`fase/03.2-pwa-base`): `/clear` y `/gsd:plan-phase 3.2` (ejecutor en sonnet).
 Nota para 3.2 (de 3.1, ADR-029 §7): el driver ya tiene sesión real del repartidor, router único en `/` y «Mi hoja»
 (`apps/driver/src/hoja/MiHoja.tsx`) en línea: ver la hoja de hoy, recibir bulto por bulto (CUSTODIA_REPARTIDOR) y
 recibir transferencias (TRANSFERENCIA), con `Idempotency-Key` fija por lectura; la regla «hoja de hoy, no CERRADA» está
