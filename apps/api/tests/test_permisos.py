@@ -205,6 +205,30 @@ def test_ningun_externo_ve_rutas_ni_vehiculos() -> None:
     assert "envios.asignar" not in externos
 
 
+NUEVOS_3_2 = {
+    "dispositivos.registrar": {_S, _R},
+    "sync.eventos": {_S, _R},
+    "repartidores.telefono_ver": {_S, _C},
+    "repartidores.telefono_revocar": {_S, _C},
+}
+
+
+def test_permisos_de_telefono_y_sync() -> None:
+    """Fase 3.2 (D-01, D-02, D-13, ADR-030, T-3.2-01): el repartidor registra su teléfono y sincroniza su cola;
+    el coordinador ve el teléfono activo y lo revoca. Bodega no revoca (D-02)."""
+    for permiso, quienes in NUEVOS_3_2.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    assert {"dispositivos.registrar", "sync.eventos"} <= permisos_de([_R])
+    assert permisos_de([_R]).isdisjoint({"repartidores.telefono_ver", "repartidores.telefono_revocar"})
+    assert permisos_de([_B]).isdisjoint(NUEVOS_3_2)
+
+
+def test_ningun_externo_tiene_telefono_ni_sync() -> None:
+    """T-3.2-01: los teléfonos son del personal de LUCG; ningún rol externo registra, sincroniza, ve ni revoca."""
+    assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_3_2)
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p
