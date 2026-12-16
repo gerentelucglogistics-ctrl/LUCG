@@ -27,7 +27,7 @@ function clienteSimulado(responder?: (cuerpo: { lote_id: string; items: Item[] }
 }
 
 function crear(c: ReturnType<typeof clienteSimulado>, refrescarSesion = vi.fn(async () => {})) {
-  return { refrescarSesion, s: crearSincronizador({ api: c.api, subir: vi.fn() as never, refrescarSesion, ahora: () => new Date("2026-12-03T20:00:00Z") }) };
+  return { refrescarSesion, s: crearSincronizador({ api: c.api, refrescarSesion, ahora: () => new Date("2026-12-03T20:00:00Z") }) };
 }
 
 function llamadasEventos(c: ReturnType<typeof clienteSimulado>): Llamada[] {
@@ -38,7 +38,7 @@ beforeEach(async () => {
   const memoria = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => memoria.get(k) ?? null, setItem: (k: string, v: string) => void memoria.set(k, v) });
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.eventos_pendientes.clear(), db.fotos_pendientes.clear(), db.eventos_enviados.clear()]);
+  await Promise.all([db.eventos_pendientes.clear(), db.eventos_enviados.clear()]);
 });
 
 describe("sincronizar", () => {
@@ -105,14 +105,6 @@ describe("sincronizar", () => {
     expect(segunda[1].body.lote_id).toBe(lote);
     expect(segunda[1].params.header["Idempotency-Key"]).toBe(primera[1].params.header["Idempotency-Key"]);
     expect(await db.eventos_pendientes.count()).toBe(0);
-  });
-
-  it("sin red no intenta subir fotos", async () => {
-    await db.eventos_pendientes.add(evento(1));
-    await db.fotos_pendientes.add({ id: "f1", evento_id: "ya-enviado", clase: "foto", datos: new ArrayBuffer(4), tipo: "image/jpeg", bytes: 4, estado: "pendiente" });
-    const c = clienteSimulado(() => new TypeError("Failed to fetch"));
-    expect((await crear(c).s.sincronizar()).sinRed).toBe(true);
-    expect(c.POST.mock.calls.some((l) => l[0] === "/api/v1/prueba-campo/fotos/urls")).toBe(false);
   });
 
   it("401: refresca la sesión una vez, no borra nada y deja el lote pendiente", async () => {

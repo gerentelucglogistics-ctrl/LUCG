@@ -46,7 +46,7 @@ export default defineConfig({
     },
     {
       name: "local-driver",
-      testMatch: [/driver-offline/, /prototipo-pwa/, /driver-hoja/],
+      testMatch: [/driver-offline/, /driver-hoja/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -56,9 +56,10 @@ export default defineConfig({
       },
     },
     {
-      // WebKit con el perfil de iPhone: la prueba real en el teléfono es de campo (fase 0.3).
+      // WebKit con el perfil de iPhone: la prueba real en el teléfono es de campo (3.5). testMatch provisional: el
+      // plan 17 de 3.2 lo cambia a driver-sin-red.
       name: "local-driver-webkit",
-      testMatch: /prototipo-pwa/,
+      testMatch: /driver-offline/,
       use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
     },
     {
@@ -78,7 +79,7 @@ export default defineConfig({
     {
       // chromium: D-13 se prueba en chromium; la prueba real en iPhone es de la fase 0.3.
       name: "dev-driver",
-      testMatch: [/driver-offline/, /prototipo-pwa/, /driver-hoja/],
+      testMatch: [/driver-offline/, /driver-hoja/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -208,18 +209,6 @@ export default defineConfig({
       testMatch: /acta-pantallas/,
       use: { ...devices["Pixel 7"], baseURL: web, geolocation: geolocalizacion },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
-    },
-    {
-      name: "acta-pwa-android",
-      testMatch: /acta-pantallas/,
-      use: { ...devices["Pixel 7"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
-      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
-    },
-    {
-      name: "acta-pwa-iphone",
-      testMatch: /acta-pantallas/,
-      use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
-      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
     },
     {
       // Línea base visual: sitio público en producción (solo lectura, sin secreto).

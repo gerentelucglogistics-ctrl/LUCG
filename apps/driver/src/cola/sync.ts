@@ -3,7 +3,6 @@ import type { paths } from "@lucg/api-client";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
 import { obtenerDispositivoId } from "./dispositivo";
-import { subirFotos } from "./subir-fotos";
 
 // Sincronización de la cola (D-05, D-10, D-14). Nada se borra hasta aceptado o duplicado (regla 4).
 const TAMANO_LOTE = 50;
@@ -30,17 +29,15 @@ export interface ResultadoSync {
   aceptados: number;
   duplicados: number;
   rechazados: number;
-  fotosSubidas: number;
   sinRed: boolean;
 }
 export interface DepsSync {
   api: typeof ApiReal;
-  subir: typeof fetch;
   refrescarSesion: () => Promise<void>;
   ahora?: () => Date;
 }
 
-const vacio = (): ResultadoSync => ({ enviados: 0, aceptados: 0, duplicados: 0, rechazados: 0, fotosSubidas: 0, sinRed: false });
+const vacio = (): ResultadoSync => ({ enviados: 0, aceptados: 0, duplicados: 0, rechazados: 0, sinRed: false });
 const porHora = (a: { hora_dispositivo: string }, b: { hora_dispositivo: string }) => (a.hora_dispositivo < b.hora_dispositivo ? -1 : a.hora_dispositivo > b.hora_dispositivo ? 1 : 0);
 
 // 401 se resuelve refrescando la sesión; 408 y 429 son transitorios. El resto de 4xx es permanente.
@@ -154,10 +151,6 @@ export function crearSincronizador(deps: DepsSync) {
     for (let i = 0; i < filas.length; i += TAMANO_LOTE) {
       if (!(await enviarLote(filas.slice(i, i + TAMANO_LOTE), res))) break; // el orden cronológico no se salta
     }
-    // Las fotos suben después de que su evento salió de la cola; un fallo aquí no afecta a los eventos.
-    // Sin red no se intenta: los eventos ya lo comprobaron.
-    if (res.sinRed) return res;
-    try { res.fotosSubidas = await subirFotos({ api: deps.api, subir: deps.subir }); } catch { /* quedan pendientes */ }
     return res;
   }
 
@@ -187,7 +180,6 @@ async function instancia() {
     const { api, supabase } = await import("../lib");
     ligado = crearSincronizador({
       api,
-      subir: (...a) => fetch(...a),
       refrescarSesion: async () => { await supabase.auth.refreshSession(); },
     });
   }

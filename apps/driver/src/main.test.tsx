@@ -20,8 +20,8 @@ vi.mock("./lib", () => ({
 // Sin cámara ni wasm en jsdom.
 vi.mock("./cola/escaner", () => ({ precargarEscaner: async () => {}, iniciarEscaneo: async () => () => {} }));
 
-function Prototipo() {
-  return <p>Prototipo</p>;
+function ListaGuiada() {
+  return <p>Lista guiada</p>;
 }
 
 // Las mismas rutas con useRoutes: el enrutador de datos de jsdom choca con el AbortSignal de Node al redirigir.
@@ -29,12 +29,12 @@ function Rutas({ rutas }: { rutas: RouteObject[] }) {
   return useRoutes(rutas);
 }
 
-function montar(ruta: string, prototipo: ComponentType | null = null) {
+function montar(ruta: string, listaGuiada: ComponentType | null = null) {
   const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={cliente}>
       <MemoryRouter initialEntries={[ruta]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <Rutas rutas={crearRutas(prototipo)} />
+        <Rutas rutas={crearRutas(listaGuiada)} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -47,16 +47,18 @@ beforeEach(() => {
 });
 
 describe("enrutador del driver", () => {
-  it("sin prototipos tiene ingreso, Mi hoja y diagnóstico, y no /prototipo", () => {
+  it("sin la bandera de dev tiene ingreso, Mi hoja y diagnóstico, y no /lista-guiada", () => {
     const rutas = crearRutas(null).map((r) => r.path);
     expect(rutas).toEqual(expect.arrayContaining(["/ingreso", "/", "/diagnostico"]));
-    expect(rutas).not.toContain("/prototipo/*");
+    expect(rutas).not.toContain("/lista-guiada");
   });
 
-  it("con prototipos agrega /prototipo/*", async () => {
-    expect(crearRutas(Prototipo).map((r) => r.path)).toContain("/prototipo/*");
-    montar("/prototipo/ruta", Prototipo);
-    expect(await screen.findByText("Prototipo")).toBeInTheDocument();
+  it("con la bandera de dev agrega /lista-guiada y ninguna ruta del prototipo", async () => {
+    const rutas = crearRutas(ListaGuiada).map((r) => r.path);
+    expect(rutas).toContain("/lista-guiada");
+    expect(rutas.filter((p) => p?.startsWith("/prototipo"))).toEqual([]);
+    montar("/lista-guiada", ListaGuiada);
+    expect(await screen.findByText("Lista guiada")).toBeInTheDocument();
   });
 
   it("/ sin sesión lleva al ingreso", async () => {
@@ -95,9 +97,9 @@ describe("enrutador del driver", () => {
     expect(screen.getByRole("heading", { name: "Diagnóstico" })).toBeInTheDocument();
   });
 
-  it("sin prototipos, /prototipo/* vuelve a Mi hoja (y sin sesión, al ingreso)", async () => {
-    montar("/prototipo/ruta");
+  it("sin la bandera de dev, /lista-guiada vuelve a Mi hoja (y sin sesión, al ingreso)", async () => {
+    montar("/lista-guiada");
     expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
-    expect(screen.queryByText("Prototipo")).not.toBeInTheDocument();
+    expect(screen.queryByText("Lista guiada")).not.toBeInTheDocument();
   });
 });
