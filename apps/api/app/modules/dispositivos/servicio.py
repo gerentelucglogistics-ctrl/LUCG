@@ -63,7 +63,9 @@ _ACTIVO_DEL_USUARIO = text(
 )
 _REVOCAR = text(
     "update app.dispositivos_repartidor set estado = 'REVOCADO', motivo_revocacion = :m,"
-    " revocado_en = now(), revocado_por = :por where id = :i"
+    # clock_timestamp(), no now(): el corte se compara con `hora_servidor` de los eventos, que también usa el
+    # reloj real (registrar_evento), y no con el inicio de la transacción (WR-01 de la revisión de 3.2).
+    " revocado_en = clock_timestamp(), revocado_por = :por where id = :i"
 )
 _INSERTAR = text(
     "insert into app.dispositivos_repartidor"

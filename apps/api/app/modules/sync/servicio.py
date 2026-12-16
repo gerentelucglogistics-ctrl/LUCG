@@ -11,8 +11,10 @@
   no deshace los aceptados; un error inesperado hace fallar la petición (500) y la app reintenta. El commit
   ocurre antes de responder (`SesionDep` con `scope="function"`).
 - Teléfono revocado (D-02): los ítems con `hora_dispositivo <= revocado_en` se procesan anotados
-  `dispositivo_revocado`; los posteriores → TELEFONO_DESACTIVADO. Al terminar se escribe
-  `ultima_sincronizacion_en` en la fila del teléfono.
+  `dispositivo_revocado`; los posteriores → TELEFONO_DESACTIVADO, salvo que el ítem ya haya dejado su evento
+  (id `evento_id_sync`): un reenvío de lo aceptado antes de revocar sigue siendo `duplicado` (WR-01). Cada
+  manejador agrega su corte por hora del servidor (p. ej. custodia de un bulto asignado después de revocar).
+  Al terminar se escribe `ultima_sincronizacion_en` en la fila del teléfono.
 """
 
 import uuid
@@ -31,11 +33,19 @@ from app.modules.dispositivos.servicio import REVOCADO
 from app.modules.hojas_ruta.repartidor import hoja_de_hoy
 from app.modules.sync.errores import TELEFONO_DESACTIVADO, TIPO_NO_ADMITIDO
 from app.modules.sync.esquemas import ItemSyncIn, ItemSyncOut, LoteSyncIn
-from app.modules.sync.tipos import MANEJADORES, ContextoLote
+from app.modules.sync.tipos import MANEJADORES, ContextoLote, evento_id_sync
 
 _ULTIMA_SINCRONIZACION = text(
     "update app.dispositivos_repartidor set ultima_sincronizacion_en = now() where id = :t"
 )
+_EXISTE_EVENTO = text("select exists (select 1 from app.eventos where id = :id)")
+
+
+def _posterior_a_revocar(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> bool:
+    """El ítem se registró en el teléfono después de revocarlo y no es el reenvío de uno ya registrado."""
+    if ctx.revocado_en is None or item.hora_dispositivo <= ctx.revocado_en:
+        return False
+    return not s.execute(_EXISTE_EVENTO, {"id": evento_id_sync(ctx.actor, item.id)}).scalar_one()
 
 
 def _validar_lote(clave: str, lote: LoteSyncIn) -> None:
@@ -53,7 +63,7 @@ def _procesar(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> ItemSyncOut:
     manejador = MANEJADORES.get(item.tipo)
     if manejador is None:
         return _rechazado(item, TIPO_NO_ADMITIDO)
-    if ctx.revocado_en is not None and item.hora_dispositivo > ctx.revocado_en:
+    if _posterior_a_revocar(s, ctx, item):
         return _rechazado(item, TELEFONO_DESACTIVADO)
     punto = s.begin_nested()
     try:

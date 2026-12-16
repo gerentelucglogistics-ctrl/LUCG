@@ -5,7 +5,7 @@ es el motivo (el servicio del lote lo convierte en `rechazado` dentro del SAVEPO
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.orm import Session
@@ -190,7 +190,22 @@ def test_telefono_revocado_anota_dispositivo_revocado(
 ) -> None:
     s = sesion_lucg
     e = asignados(hoja_a, n=1)
-    ctx = contexto(revocado_en=datetime.now(UTC))
+    # Revocado después del ASIGNADO (con holgura frente al reloj de la base).
+    ctx = contexto(revocado_en=datetime.now(UTC) + timedelta(minutes=1))
     assert custodia_repartidor(s, ctx, item(e.bultos[0])).resultado == "aceptado"
     [ev] = eventos_del_bulto(s, e.bultos[0])
     assert ev["payload"]["_servidor"] == {"dispositivo_revocado": True}
+
+
+def test_telefono_revocado_rechaza_bulto_asignado_despues_de_revocar(
+    sesion_lucg: Session, hoja_a: uuid.UUID, asignados: Asignados, contexto: Contexto
+) -> None:
+    """WR-01: el ASIGNADO (hora del servidor) es posterior a `revocado_en`; la hora del teléfono no
+    importa."""
+    s = sesion_lucg
+    e = asignados(hoja_a, n=1)
+    ctx = contexto(revocado_en=datetime.now(UTC) - timedelta(hours=1))
+    hora = ctx.revocado_en - timedelta(minutes=5)  # type: ignore[operator]
+    assert _codigo(s, ctx, item(e.bultos[0], hora=hora)) == "TELEFONO_DESACTIVADO"
+    assert eventos_del_bulto(s, e.bultos[0]) == []
+    assert estado_bulto(s, e.bultos[0])[0] == "ASIGNADO"

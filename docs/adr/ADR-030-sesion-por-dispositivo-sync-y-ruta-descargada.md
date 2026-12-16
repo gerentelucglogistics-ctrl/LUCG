@@ -93,7 +93,10 @@ ADR-012 (repartidores sin cuenta) y ADR-022 (aceptaciones legales)
      Se reutiliza la recepción de 3.1 (`hojas_ruta/repartidor.py`) en lugar de copiarla.
    - **Teléfono revocado (D-02):** los ítems con `hora_dispositivo <= revocado_en` se procesan y quedan anotados
      (`dispositivo_revocado`); los posteriores → `rechazado` `TELEFONO_DESACTIVADO`. Al terminar el lote se escribe
-     `ultima_sincronizacion_en`.
+     `ultima_sincronizacion_en`. Enmienda (WR-01 de la revisión de 3.2): `revocado_en` se fija con
+     `clock_timestamp()`; un ítem cuyo evento (id uuid5) ya existe es `duplicado` aunque su hora sea posterior; y la
+     custodia de un bulto cuyo último `ASIGNADO.hora_servidor` es posterior a `revocado_en` se rechaza
+     `TELEFONO_DESACTIVADO` sin importar la hora del teléfono (un teléfono revocado no descarga la ruta).
 4. **Anotaciones del servidor en `registrar_evento` (D-15; regla 3).** `registrar_evento(..., anotaciones=)` acepta una
    lista **cerrada** de claves que se mezclan en `payload._servidor` junto a `conflicto` y `responsables`:
    `hora_dispositivo_descartada` (`FUTURA` | `ANTERIOR_A_ASIGNACION`) y `dispositivo_revocado`. Cualquier otra clave →

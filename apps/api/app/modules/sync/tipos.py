@@ -16,6 +16,10 @@ bulto se re-lee con su envío bloqueado (Pitfall 8) y debe estar ASIGNADO en esa
 - Hora absurda (D-15, margen de 10 min): la columna `hora_dispositivo` guarda siempre la del teléfono
   (regla 7; participa en la comparación de duplicados) y la marca va en
   `payload._servidor.hora_dispositivo_descartada`.
+- Teléfono revocado (D-02, WR-01 de la revisión de 3.2): además del corte por `hora_dispositivo` de
+  `servicio._procesar`, se rechaza (TELEFONO_DESACTIVADO) la custodia de un bulto cuyo último ASIGNADO
+  (`hora_servidor`, reloj del servidor) es posterior a `revocado_en`: un teléfono revocado no descarga la
+  ruta, así que nunca pudo conocer ese bulto. Ese corte no depende del reloj del teléfono.
 """
 
 import uuid
@@ -44,6 +48,7 @@ from app.modules.sync.errores import (
     LO_TIENE_OTRO,
     NO_EN_TU_HOJA,
     SIN_HOJA,
+    TELEFONO_DESACTIVADO,
     PayloadInvalidoSync,
     RechazoSync,
 )
@@ -76,13 +81,23 @@ class ContextoLote:
 Manejador = Callable[[Session, ContextoLote, ItemSyncIn], ItemSyncOut]
 
 
+def evento_id_sync(actor: uuid.UUID, item_id: uuid.UUID) -> uuid.UUID:
+    """Id del evento que deja un ítem de la cola: el mismo ítem en cualquier lote da el mismo id."""
+    return uuid.uuid5(NAMESPACE_SYNC, f"{actor}:{item_id}")
+
+
+def _ultimo_asignado(s: Session, bulto_id: uuid.UUID) -> datetime | None:
+    hora: datetime | None = s.execute(_ULTIMO_ASIGNADO, {"b": bulto_id}).scalar_one()
+    return hora
+
+
 def hora_absurda(s: Session, hora: datetime, bulto_id: uuid.UUID, ahora: datetime) -> dict[str, Any]:
     """`{"hora_dispositivo_descartada": ...}` si la hora del teléfono no es creíble (D-15), si no `{}`:
     FUTURA si pasa de `ahora` + margen; ANTERIOR_A_ASIGNACION si es anterior en más del margen a la
     `hora_servidor` del último ASIGNADO del bulto."""
     if hora > ahora + MARGEN_HORA:
         return {"hora_dispositivo_descartada": "FUTURA"}
-    asignado = s.execute(_ULTIMO_ASIGNADO, {"b": bulto_id}).scalar_one()
+    asignado = _ultimo_asignado(s, bulto_id)
     if asignado is not None and hora < asignado - MARGEN_HORA:
         return {"hora_dispositivo_descartada": "ANTERIOR_A_ASIGNACION"}
     return {}
@@ -98,7 +113,7 @@ def custodia_repartidor(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> Item
         datos = PayloadCustodia.model_validate(item.payload)
     except ValidationError:
         raise PayloadInvalidoSync() from None
-    evento_id = uuid.uuid5(NAMESPACE_SYNC, f"{ctx.actor}:{item.id}")
+    evento_id = evento_id_sync(ctx.actor, item.id)
 
     previo = s.execute(_EVENTO, {"id": evento_id}).mappings().one_or_none()
     if previo is not None:  # reenvío del ítem: no importa lo que le pasó al bulto después
@@ -122,6 +137,13 @@ def custodia_repartidor(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> Item
         raise RechazoSync(LO_TIENE_OTRO)  # transferir exige red
     if b.estado != _ASIGNADO or b.hoja_ruta_id != h.id:
         raise RechazoSync(NO_EN_TU_HOJA)
+
+    if ctx.revocado_en is not None:
+        # Asignado después de revocar: el teléfono revocado no pudo descargarlo (WR-01), diga lo que diga
+        # su reloj.
+        asignado = _ultimo_asignado(s, b.id)
+        if asignado is not None and asignado > ctx.revocado_en:
+            raise RechazoSync(TELEFONO_DESACTIVADO)
 
     anotaciones = hora_absurda(s, item.hora_dispositivo, b.id, ctx.ahora)
     if ctx.revocado_en is not None:
