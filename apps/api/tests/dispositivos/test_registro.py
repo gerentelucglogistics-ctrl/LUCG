@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -26,6 +27,7 @@ from app.modules.dispositivos.errores import (
     SesionSinId,
 )
 from app.modules.dispositivos.esquemas import DispositivoIn
+from tests.dispositivos.conftest import Cabeceras
 from tests.fabricas import crear_usuario, fijar_contexto
 
 DATOS = DispositivoIn(modelo="Moto G", sistema="Android 15", navegador="Chrome 140", instalada=True)
@@ -220,3 +222,55 @@ def test_concurrencia_dos_registros_dejan_un_activo(engine: Engine) -> None:
             )
         )
     assert estados == [("ACTIVO", None), ("REVOCADO", "REEMPLAZADO")]
+
+
+# --- HTTP ---------------------------------------------------------------------------------------------------
+
+_URL = "/api/v1/dispositivos"
+_CUERPO = {"modelo": "Moto G", "sistema": "Android 15", "navegador": "Chrome 140", "instalada": True}
+
+
+def test_http_registra_201_y_mio(api: TestClient, cabeceras_telefono: Cabeceras) -> None:
+    mio = api.get(f"{_URL}/mio", headers=cabeceras_telefono(clave=None))
+    assert mio.status_code == 200 and mio.json()["estado"] == "NO_REGISTRADO"
+    assert mio.json()["autorizacion"]["texto_codigo"] == "AUTORIZACION_REPARTIDOR"
+    r = api.post(_URL, json=_CUERPO, headers=cabeceras_telefono())
+    assert r.status_code == 201, r.text
+    assert r.json()["estado"] == "ACTIVO" and set(r.json()) == {"id", "estado", "registrado_en"}
+    mio = api.get(f"{_URL}/mio", headers=cabeceras_telefono(clave=None))
+    assert (mio.json()["estado"], mio.json()["motivo_revocacion"]) == ("ACTIVO", None)
+
+
+def test_http_sin_cabecera_de_dispositivo_400(api: TestClient, cabeceras_telefono: Cabeceras) -> None:
+    h = cabeceras_telefono()
+    del h["X-Dispositivo-Id"]
+    r = api.post(_URL, json=_CUERPO, headers=h)
+    assert (r.status_code, r.json()["title"]) == (400, "DISPOSITIVO_ID_REQUERIDO")
+
+
+def test_http_token_sin_session_id_401(
+    api: TestClient, cabeceras: Cabeceras, cabeceras_telefono: Cabeceras
+) -> None:
+    h = cabeceras("repartidor") | {"X-Dispositivo-Id": "tel-1"}
+    r = api.post(_URL, json=_CUERPO, headers=h)
+    assert (r.status_code, r.json()["title"]) == (401, "SESION_SIN_ID")
+
+
+def test_http_cuerpo_con_campo_extra_422(api: TestClient, cabeceras_telefono: Cabeceras) -> None:
+    r = api.post(_URL, json=_CUERPO | {"imei": "123"}, headers=cabeceras_telefono())
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("rol", ["coordinador", "bodega"])
+def test_http_roles_sin_permiso_403(api: TestClient, cabeceras_telefono: Cabeceras, rol: str) -> None:
+    assert api.post(_URL, json=_CUERPO, headers=cabeceras_telefono(rol)).status_code == 403
+    assert api.get(f"{_URL}/mio", headers=cabeceras_telefono(rol, clave=None)).status_code == 403
+
+
+def test_http_autorizacion_requerida_409(
+    api: TestClient, cabeceras_telefono: Cabeceras, publicar_autorizacion: Callable[..., None]
+) -> None:
+    publicar_autorizacion("v1")
+    r = api.post(_URL, json=_CUERPO, headers=cabeceras_telefono())
+    assert (r.status_code, r.json()["title"]) == (409, "AUTORIZACION_REQUERIDA")
+    assert r.json()["extra"] == {"texto_codigo": "AUTORIZACION_REPARTIDOR", "version": "v1"}
