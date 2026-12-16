@@ -46,7 +46,7 @@ export default defineConfig({
     },
     {
       name: "local-driver",
-      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red/],
+      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -59,7 +59,7 @@ export default defineConfig({
       // WebKit con el perfil de iPhone: compuerta sin red de 3.2 (D-19); la prueba real en el teléfono es de campo (3.5).
       // Los specs fijan navigator.standalone = true (e2e/driver-sesion.ts, Pitfall 3) para pasar la pantalla de instalar.
       name: "local-driver-webkit",
-      testMatch: /driver-sin-red/,
+      testMatch: /driver-sin-red\.spec/,
       use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
     },
     {
@@ -79,7 +79,7 @@ export default defineConfig({
     {
       // chromium: D-13 se prueba en chromium; la prueba real en iPhone es de la fase 0.3.
       name: "dev-driver",
-      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red/],
+      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -92,7 +92,7 @@ export default defineConfig({
     {
       // Compuerta sin red de 3.2 en WebKit (D-19) contra dev, con su propio repartidor (4, Pitfall 11).
       name: "dev-driver-webkit",
-      testMatch: /driver-sin-red/,
+      testMatch: /driver-sin-red\.spec/,
       use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
       metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
     },
