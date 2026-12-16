@@ -715,8 +715,9 @@ Plans:
 **Plans**: 21 plans en 15 olas
 
 Plans:
-- [ ] 03.2-01-PLAN.md — (ola 1) verificación de session_id (A1), ADR-030, glosario, legal y permisos nuevos
-- [ ] 03.2-02-PLAN.md — (ola 1) lista guiada de 3.2 en dev y retiro del prototipo del driver (código, e2e y acta)
+
+- [x] 03.2-01-PLAN.md — (ola 1) verificación de session_id (A1), ADR-030, glosario, legal y permisos nuevos
+- [x] 03.2-02-PLAN.md — (ola 1) lista guiada de 3.2 en dev y retiro del prototipo del driver (código, e2e y acta)
 - [ ] 03.2-03-PLAN.md — (ola 2) migración 0022 dispositivos_repartidor con RLS y transiciones [BLOCKING schema local]
 - [ ] 03.2-04-PLAN.md — (ola 3) anotaciones del servidor en registrar_evento, consultas que excluyen conflictos por su clave, session_id en Principal y casos de lectura compartidos
 - [ ] 03.2-05-PLAN.md — (ola 4) contacto (teléfono, WhatsApp, mapa) e instantánea de la ruta con mapa de lecturas
