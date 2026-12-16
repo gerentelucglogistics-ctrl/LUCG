@@ -214,8 +214,8 @@ NUEVOS_3_2 = {
 
 
 def test_permisos_de_telefono_y_sync() -> None:
-    """Fase 3.2 (D-01, D-02, D-13, ADR-030, T-3.2-01): el repartidor registra su teléfono y sincroniza su cola;
-    el coordinador ve el teléfono activo y lo revoca. Bodega no revoca (D-02)."""
+    """Fase 3.2 (D-01, D-02, D-13, ADR-030, T-3.2-01): el repartidor registra su teléfono y sincroniza su
+    cola; el coordinador ve el teléfono activo y lo revoca. Bodega no revoca (D-02)."""
     for permiso, quienes in NUEVOS_3_2.items():
         assert PERMISOS[permiso] == quienes, permiso
         assert ambito_requerido(permiso) == "lucg", permiso
@@ -225,7 +225,8 @@ def test_permisos_de_telefono_y_sync() -> None:
 
 
 def test_ningun_externo_tiene_telefono_ni_sync() -> None:
-    """T-3.2-01: los teléfonos son del personal de LUCG; ningún rol externo registra, sincroniza, ve ni revoca."""
+    """T-3.2-01: los teléfonos son del personal de LUCG; ningún rol externo registra, sincroniza, ve ni
+    revoca."""
     assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_3_2)
 
 
