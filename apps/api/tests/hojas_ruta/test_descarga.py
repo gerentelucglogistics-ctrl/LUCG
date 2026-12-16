@@ -122,9 +122,9 @@ def test_paradas_con_datos_minimos_e_imile_sin_destinatario(
     assert d.guia_lucg == guia(s, directo.envio_id) and d.cuenta.startswith("Cuenta directo")
     assert d.destinatario == "Destinataria Prueba" and d.indicaciones == "Frente a la tienda azul"
     assert (d.telefono, d.whatsapp) == ("+573001234567", "573001234567")
-    assert d.direccion == "Cra 100 # 20-30" and d.municipio == "Apartadó" and d.zona
+    assert d.direccion == "Cra 100 # 20-30" and d.municipio == "APARTADÓ" and d.zona
     assert d.recaudo == Decimal("85000")
-    assert d.mapa == f"{URL_MAPA}Cra%20100%20%23%2020-30%2C%20Apartad%C3%B3%2C%20Antioquia"
+    assert d.mapa == f"{URL_MAPA}Cra%20100%20%23%2020-30%2C%20APARTAD%C3%93%2C%20Antioquia"
     assert [b.bulto_id for b in d.bultos] == directo.bultos
     assert [b.posicion for b in d.bultos] == ["1 de 2", "2 de 2"]
     assert [b.codigo_mostrado for b in d.bultos] == directo.codigos

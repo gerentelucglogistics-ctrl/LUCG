@@ -101,7 +101,8 @@ Escenario = Callable[[Session, Actores, uuid.UUID, uuid.UUID, uuid.UUID], Espera
 def _imile(s: Session, op: Actores, directo: uuid.UUID, imile: uuid.UUID, hoja: uuid.UUID) -> Esperado:
     """IMILE por su guía (el código del bulto, D-02 de 2.5), de uno y de dos bultos; nunca etiqueta LUCG."""
     uno = f"IMI{uuid.uuid4().hex[:8].upper()}"
-    dos = [f"IMI{uuid.uuid4().hex[:8].upper()}", f"IMI{uuid.uuid4().hex[:8].upper()}-2"]
+    base = f"IMI{uuid.uuid4().hex[:8].upper()}"
+    dos = [base, f"{base}-2"]
     e1 = imile_clasificado(s, imile, op, [uno])
     e2 = imile_clasificado(s, imile, op, dos)
     asignar(s, op, e1, bultos_de(s, e1), hoja)
