@@ -1,4 +1,16 @@
-import { Aviso, AreaTexto, Boton, Campo, Casilla, Dialogo, EstadoLista, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
+import {
+  Aviso,
+  AreaTexto,
+  Boton,
+  Campo,
+  Casilla,
+  Dialogo,
+  Esqueleto,
+  EstadoLista,
+  Selector,
+  Tabla,
+  type ColumnaTabla,
+} from "@lucg/ui";
 import { CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -14,7 +26,10 @@ import {
   useNombreMunicipio,
   useRepartidores,
   useTarifas,
+  useTelefonosRepartidores,
   useVinculaciones,
+  useYo,
+  type TelefonoRepartidor,
   type TipoDocumento,
 } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
@@ -24,9 +39,11 @@ import {
   textoEstadoDocumento,
   textoTipoDocumento,
 } from "../lib/etiquetas";
-import { pesos } from "../lib/formato";
+import { fechaHora, pesos } from "../lib/formato";
 import { ENLACE, SIN_ACCIONES, TODOS, textoFallo } from "../lib/textos";
+import { TEXTOS_TELEFONO } from "../lib/textosRutas";
 import { useEnLinea } from "../lib/useEnLinea";
+import DialogoRevocarTelefono from "./DialogoRevocarTelefono";
 
 const SIN_DOCUMENTO = "sin-documento";
 const TIPOS = Object.keys(TEXTO_TIPO_DOCUMENTO) as TipoDocumento[];
@@ -103,6 +120,37 @@ function InsigniaDocumentos({ repartidor }: { repartidor: Repartidor }) {
   }
   return <span className="text-sm text-ink">{textoEstadoDocumento("SIN_DOCUMENTOS")}</span>;
 }
+/** Día en Bogotá de un instante de la API: `12 dic 2026` (solo presentación). */
+const diaBogota = (iso: string) => fechaCorta(fechaHora(iso).slice(0, 10));
+/** Instante de la API en hora de Bogotá con el formato de la consola: `12 dic 2026, 07:42`. */
+const fechaHoraCorta = (iso: string) => diaBogota(iso) + ", " + fechaHora(iso).slice(11);
+
+/** Teléfono activo del repartidor (D-02): lo decide la API; aquí solo se pinta. Sus estados no rompen la fila. */
+function CeldaTelefono({
+  consulta,
+  repartidorId,
+}: {
+  consulta: ReturnType<typeof useTelefonosRepartidores>;
+  repartidorId: string;
+}) {
+  if (consulta.isPending) return <Esqueleto className="h-5 w-32" />;
+  if (consulta.isError) return <span className="text-sm text-ink">{TEXTOS_TELEFONO.errorCarga}</span>;
+  const telefono: TelefonoRepartidor | undefined = consulta.data.get(repartidorId);
+  if (!telefono) return <span className="text-sm text-ink">{TEXTOS_TELEFONO.sinTelefono}</span>;
+  return (
+    <span className="flex flex-col text-sm text-ink">
+      <span className="font-bold">
+        {telefono.modelo ?? TEXTOS_TELEFONO.telefonoSinModelo}
+        {telefono.instalada ? " · " + TEXTOS_TELEFONO.instalada : ""}
+      </span>
+      <span>{TEXTOS_TELEFONO.desde(diaBogota(telefono.registrado_en))}</span>
+      {telefono.ultima_sincronizacion_en ? (
+        <span>{TEXTOS_TELEFONO.ultimaSincronizacion(fechaHoraCorta(telefono.ultima_sincronizacion_en))}</span>
+      ) : null}
+    </span>
+  );
+}
+
 type Tarifa = NonNullable<ReturnType<typeof useTarifas>["data"]>[number];
 type CambiosRepartidor = Parameters<ReturnType<typeof useEditarRepartidor>["mutate"]>[0]["cambios"];
 
@@ -346,6 +394,13 @@ export function ListaRepartidores() {
   const nombreVinculacion = useNombres(useVinculaciones());
   const [dialogo, setDialogo] = useState<{ repartidor: Repartidor | null } | null>(null);
   const [exito, setExito] = useState<string | null>(null);
+  const [revocar, setRevocar] = useState<Repartidor | null>(null);
+  // Ver y revocar el teléfono según `/yo.permisos`: comodidad, la API vuelve a exigirlos (Pitfall 11).
+  const permisos = useYo().data?.permisos ?? [];
+  const verTelefono = permisos.includes("repartidores.telefono_ver");
+  const puedeRevocar = permisos.includes("repartidores.telefono_revocar");
+  const telefonos = useTelefonosRepartidores(verTelefono);
+  // Cuenta| null>(null);
   // Cuenta lo que dice la API; no compara fechas (regla 5).
   const conAlerta = (consulta.data ?? []).filter(
     (r) => r.alerta_documentos === "VENCIDO" || r.alerta_documentos === "POR_VENCER",
@@ -375,21 +430,45 @@ export function ListaRepartidores() {
     { clave: "vinculacion", titulo: "Vinculación", celda: (r) => (r.vinculacion ? nombreVinculacion(r.vinculacion) : "") },
     { clave: "documentos", titulo: "Documentos", celda: (r) => <InsigniaDocumentos repartidor={r} /> },
     { clave: "acceso", titulo: "Acceso", celda: (r) => (r.usuario_id ? "Con acceso a la app" : "Sin acceso") },
+    ...(verTelefono
+      ? [
+          {
+            clave: "telefono",
+            titulo: TEXTOS_TELEFONO.columna,
+            celda: (r: Repartidor) => <CeldaTelefono consulta={telefonos} repartidorId={r.id} />,
+          },
+        ]
+      : []),
     {
       clave: "acciones",
       titulo: "Acciones",
       celda: (r) => (
-        <Boton
-          variante="secundario"
-          disabled={!enLinea}
-          aria-label={"Editar " + r.nombre}
-          onClick={() => {
-            setExito(null);
-            setDialogo({ repartidor: r });
-          }}
-        >
-          Editar
-        </Boton>
+        <div className="flex flex-wrap gap-2">
+          <Boton
+            variante="secundario"
+            disabled={!enLinea}
+            aria-label={"Editar " + r.nombre}
+            onClick={() => {
+              setExito(null);
+              setDialogo({ repartidor: r });
+            }}
+          >
+            Editar
+          </Boton>
+          {puedeRevocar ? (
+            <Boton
+              variante="secundario"
+              disabled={!enLinea || !telefonos.data?.has(r.id)}
+              aria-label={TEXTOS_TELEFONO.revocar + " de " + r.nombre}
+              onClick={() => {
+                setExito(null);
+                setRevocar(r);
+              }}
+            >
+              {TEXTOS_TELEFONO.revocar}
+            </Boton>
+          ) : null}
+        </div>
       ),
     },
   ];
@@ -439,6 +518,16 @@ export function ListaRepartidores() {
           alGuardado={(t) => {
             setExito(t);
             setDialogo(null);
+          }}
+        />
+      ) : null}
+      {revocar ? (
+        <DialogoRevocarTelefono
+          repartidor={revocar}
+          alCerrar={() => setRevocar(null)}
+          alRevocado={() => {
+            setExito(TEXTOS_TELEFONO.exito);
+            setRevocar(null);
           }}
         />
       ) : null}
