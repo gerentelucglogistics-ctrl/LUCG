@@ -1,6 +1,8 @@
 // Textos de «Mi hoja» en el español del repartidor: «recibir», «Lo tiene <nombre>». Ninguno decide nada: solo dicen lo
 // que respondió la API.
+import type { EstadoLocal } from "../db";
 import { FalloApi, type RecepcionOut, type ResultadoRepartidor } from "./consultas";
+import { pesos } from "./formato";
 
 export type TipoResultado = "ok" | "info" | "alerta" | "error";
 
@@ -53,6 +55,59 @@ export function textoResultado(r: RecepcionOut): { tipo: TipoResultado; texto: s
   if (r.resultado === "TRANSFERIBLE") return { tipo: "info", texto: textoLoTiene(r.entrega_repartidor_nombre) };
   return POR_RESULTADO[r.resultado as keyof typeof POR_RESULTADO] ?? RESULTADO_DESCONOCIDO;
 }
+
+/**
+ * Motivo de rechazo de `/sync/eventos` (ADR-030 §3) en palabras del repartidor (D-14). El código lo decide la API; el
+ * teléfono solo lo traduce.
+ */
+export const MOTIVOS_RECHAZO: Record<string, string> = {
+  TIPO_NO_ADMITIDO: "Esta versión de la app envió algo que el sistema no acepta. Actualiza la app",
+  PAYLOAD_INVALIDO: "La recepción llegó incompleta. Escanea el bulto de nuevo con señal",
+  SIN_HOJA: "No tenías hoja de ruta ese día. Pregunta al coordinador",
+  BULTO_NO_ENCONTRADO: "El sistema no encontró ese bulto. Entrégalo en bodega",
+  NO_EN_TU_HOJA: "Este bulto ya no está en tu hoja",
+  LO_TIENE_OTRO: "Lo tiene otro repartidor",
+  HOJA_INVALIDA: "La hoja de ese día ya no sirve: entrégalo en bodega",
+  HOJA_CERRADA: "Tu hoja ya estaba cerrada. Pregunta al coordinador",
+  HOJA_DE_OTRO_REPARTIDOR: "Ese bulto está en la hoja de otro repartidor",
+  TELEFONO_DESACTIVADO: "Este teléfono fue desactivado antes de subirlo",
+  ITEM_REUTILIZADO: "Esta recepción ya se había usado. Escanea el bulto de nuevo",
+};
+
+/** Motivo que esta versión de la app no conoce (una API más nueva). */
+export const MOTIVO_DESCONOCIDO = "El sistema no lo aceptó. Pregunta al coordinador";
+
+export function textoMotivo(codigo: string | null | undefined): string {
+  return codigo && Object.hasOwn(MOTIVOS_RECHAZO, codigo) ? MOTIVOS_RECHAZO[codigo] : MOTIVO_DESCONOCIDO;
+}
+
+/** Estado local de un bulto de la ruta guardada (D-12). */
+export const ESTADO_LOCAL: Record<EstadoLocal, string> = {
+  por_recibir: "Por recibir",
+  recibido_pendiente: "Recibido (por subir)",
+  recibido: "Recibido",
+};
+
+export const TEXTOS_PARADAS = {
+  comoLlegar: "Cómo llegar",
+  llamar: "Llamar",
+  whatsapp: "WhatsApp",
+  sinZona: "Sin zona",
+  sinMunicipio: "Sin municipio",
+  sinParadas: "No hay paradas en tu ruta",
+  sinParadasAyuda: "Cuando el coordinador te asigne bultos, aparecerán aquí.",
+} as const;
+
+export const textoCobrar = (monto: string) => `Cobrar ${pesos(Number(monto))}`;
+
+export const TEXTOS_NO_SUBIDOS = {
+  titulo: "No se pudo subir",
+  vacio: "No hay nada sin subir",
+  vacioAyuda: "Si el sistema no acepta una recepción, aparecerá aquí con el motivo.",
+  error: "No pudimos leer lo guardado en el teléfono. Toca «Reintentar».",
+  entendido: "Entendido",
+  falloEntendido: "No pudimos guardar. Toca «Entendido» de nuevo.",
+} as const;
 
 /** El texto de la API para un 4xx (p. ej. «Pide al coordinador que cree tu hoja de ruta de hoy») o `porDefecto`. */
 export function textoFallo(e: unknown, porDefecto: string): string {
