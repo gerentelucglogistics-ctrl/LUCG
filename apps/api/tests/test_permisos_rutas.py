@@ -64,10 +64,10 @@ _403_POR_DATOS.update(
 )
 
 # Qué roles pasaban cada ruta antes de 2.1 (requiere_rol: lucg y coordinador o superadministrador, salvo
-# diagnóstico solo superadministrador, prueba de campo repartidor o superadministrador y envíos cualquiera).
+# diagnóstico solo superadministrador y envíos cualquiera). Las rutas de la prueba de campo de 0.3 salieron
+# con su módulo en 3.2 (D-21).
 _COORDINADOR = {"superadministrador", "coordinador"}
 _SOLO_SUPER = {"superadministrador"}
-_REPARTIDOR = {"superadministrador", "repartidor"}
 _TODOS = set(TODOS_LOS_ROLES)
 _LIQ = f"{_PREFIJO}/liquidacion/periodos"
 _RUTAS_ANTES_DE_2_1: list[tuple[str, str, set[str]]] = [
@@ -106,10 +106,6 @@ _RUTAS_ANTES_DE_2_1: list[tuple[str, str, set[str]]] = [
     ("GET", f"{_LIQ}/{{periodo}}/exportable.xlsx", _COORDINADOR),
     ("GET", f"{_LIQ}/{{periodo}}/exportable.csv", _COORDINADOR),
     ("POST", f"{_LIQ}/{{periodo}}/cerrar", _COORDINADOR),
-    ("GET", f"{_PREFIJO}/prueba-campo/ruta", _REPARTIDOR),
-    ("POST", f"{_PREFIJO}/prueba-campo/eventos", _REPARTIDOR),
-    ("POST", f"{_PREFIJO}/prueba-campo/fotos/urls", _REPARTIDOR),
-    ("PATCH", f"{_PREFIJO}/prueba-campo/fotos/{{foto_id}}", _REPARTIDOR),
 ]
 
 
@@ -250,6 +246,14 @@ def test_la_tabla_de_hoy_cubre_las_rutas_existentes_antes_de_2_1() -> None:
     """Toda ruta de la tabla existe en la API (la tabla no se desfasa si se renombra una ruta)."""
     existentes = {(m, p) for m, p, _ in _rutas_de_la_api()}
     assert {(m, p) for m, p, _ in _RUTAS_ANTES_DE_2_1} <= existentes
+
+
+def test_prueba_campo_retirada(client: TestClient) -> None:
+    """D-21 (T-3.2-64): el módulo desechable de 0.3 no se expone en ningún ambiente ni en el OpenAPI."""
+    assert client.get(f"{_PREFIJO}/prueba-campo/ruta").status_code == 404
+    assert client.post(f"{_PREFIJO}/prueba-campo/eventos", json={}).status_code == 404
+    assert "prueba-campo" not in client.get("/openapi.json").text
+    assert not any("prueba-campo" in p for _, p, _ in _rutas_de_la_api())
 
 
 def test_toda_ruta_declara_permiso() -> None:

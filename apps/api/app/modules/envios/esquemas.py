@@ -85,7 +85,7 @@ class EventoNuevo(BaseModel):
     def _payload_valido(cls, v: dict[str, Any]) -> dict[str, Any]:
         if CLAVE_SERVIDOR in v:
             raise ValueError(f"La clave {CLAVE_SERVIDOR} del payload está reservada para el servidor")
-        # Bytes UTF-8 tal como se guarda (ensure_ascii=False), igual que en prueba_campo.
+        # Bytes UTF-8 tal como se guarda (ensure_ascii=False).
         if len(serializar_json(v).encode()) > MAX_PAYLOAD_BYTES:
             raise ValueError(f"El payload supera {MAX_PAYLOAD_BYTES} bytes")
         return v
@@ -260,7 +260,6 @@ class HojaVigenteOut(BaseModel):
 
 
 class BultoEnvioOut(BaseModel):
-    # No «BultoOut»: ese nombre es de prueba_campo y el choque renombraría ambos esquemas en el OpenAPI.
     id: uuid.UUID
     codigo: str
     estado: EstadoOperativo
