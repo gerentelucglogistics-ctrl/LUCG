@@ -10,12 +10,12 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from app.modules.dispositivos.dependencias import telefono_activo, telefono_para_sync
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.modules.dispositivos.dependencias import telefono_activo, telefono_para_sync
 from app.modules.dispositivos.errores import DispositivoNoRegistrado, DispositivoRevocado
 from tests.dispositivos.conftest import Cabeceras
 from tests.fabricas_rutas import ActoresRutas

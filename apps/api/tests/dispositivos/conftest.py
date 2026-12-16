@@ -29,7 +29,10 @@ from tests.vehiculos.conftest import (  # noqa: F401 (fixtures de pytest)
     Cabeceras,
     api,
     cabeceras,
+    dispositivo_de_rol,
+    sesion_de_rol,
     sesion_lucg,
+    sesiones_por_rol,
     vehiculo_a,
     vehiculo_b,
 )
@@ -53,19 +56,10 @@ def actores(sesion_lucg: Session) -> ActoresRutas:  # noqa: F811 (la fixture imp
 
 
 @pytest.fixture
-def sesiones_por_rol() -> dict[str, str]:
-    """`session_id` estable por rol durante la prueba (`repartidor` y `repartidor_a` son el mismo usuario)."""
-    return {}
-
-
-def _sesion_de(sesiones: dict[str, str], rol: str) -> str:
-    clave = "repartidor_a" if rol == "repartidor" else rol
-    return sesiones.setdefault(clave, str(uuid.uuid4()))
-
-
-@pytest.fixture
 def cabeceras_telefono(
-    emitir_token: Callable[..., str], actores: ActoresRutas, sesiones_por_rol: dict[str, str]
+    emitir_token: Callable[..., str],
+    actores: ActoresRutas,
+    sesiones_por_rol: dict[str, str],  # noqa: F811 (la fixture importada)
 ) -> Cabeceras:
     def _cabeceras(
         rol: str = "repartidor",
@@ -74,11 +68,8 @@ def cabeceras_telefono(
         dispositivo: str | None = None,
         clave: str | None = "",
     ) -> dict[str, str]:
-        token = emitir_token(sub=str(actores[rol]), session_id=sesion or _sesion_de(sesiones_por_rol, rol))
-        h = {
-            "Authorization": f"Bearer {token}",
-            "X-Dispositivo-Id": dispositivo or f"tel-{'repartidor_a' if rol == 'repartidor' else rol}",
-        }
+        token = emitir_token(sub=str(actores[rol]), session_id=sesion or sesion_de_rol(sesiones_por_rol, rol))
+        h = {"Authorization": f"Bearer {token}", "X-Dispositivo-Id": dispositivo or dispositivo_de_rol(rol)}
         if clave is not None:
             h["Idempotency-Key"] = clave or str(uuid.uuid4())
         return h
@@ -100,14 +91,17 @@ def telefono_registrado(
 
 
 @pytest.fixture
-def principal_de(actores: ActoresRutas, sesiones_por_rol: dict[str, str]) -> Callable[..., Principal]:
+def principal_de(
+    actores: ActoresRutas,
+    sesiones_por_rol: dict[str, str],  # noqa: F811 (la fixture importada)
+) -> Callable[..., Principal]:
     def _principal(rol: str = "repartidor", sesion: str | None = None, **cambios: Any) -> Principal:
         datos: dict[str, Any] = {
             "user_id": str(actores[rol]),
             "org_tipo": "lucg",
             "org_id": None,
             "roles": ROLES_INTERNOS[rol],
-            "sesion_id": sesion or _sesion_de(sesiones_por_rol, rol),
+            "sesion_id": sesion or sesion_de_rol(sesiones_por_rol, rol),
         }
         datos.update(cambios)
         return Principal(**datos)

@@ -48,6 +48,18 @@ _403_POR_DATOS: dict[tuple[str, str], str] = {
     ("POST", f"{_USUARIOS_CUENTA}/{{usuario_id}}/desactivar"): _ADMIN_EXTERNO,
     ("POST", f"{_USUARIOS_CUENTA}/{{usuario_id}}/reactivar"): _ADMIN_EXTERNO,
 }
+# Fase 3.2 (D-01, D-02; plan 07): las rutas del repartidor exigen además el teléfono activo de la sesión; esta
+# prueba genérica no registra teléfonos, así que quien tiene `hojas_ruta.mia` recibe 403
+# DISPOSITIVO_NO_REGISTRADO. El paso con teléfono se prueba en tests/dispositivos/test_dependencia.py.
+_TELEFONO = "repartidor con permiso: 403 DISPOSITIVO_NO_REGISTRADO sin teléfono activo (D-01)"
+_403_POR_DATOS.update(
+    {
+        ("GET", f"{_PREFIJO}/hojas-ruta/mia"): _TELEFONO,
+        ("GET", f"{_PREFIJO}/hojas-ruta/mia/descarga"): _TELEFONO,
+        ("POST", f"{_PREFIJO}/hojas-ruta/mia/recepciones"): _TELEFONO,
+        ("POST", f"{_PREFIJO}/hojas-ruta/mia/transferencias"): _TELEFONO,
+    }
+)
 
 # Qué roles pasaban cada ruta antes de 2.1 (requiere_rol: lucg y coordinador o superadministrador, salvo
 # diagnóstico solo superadministrador, prueba de campo repartidor o superadministrador y envíos cualquiera).
@@ -121,6 +133,7 @@ RUTAS_FASE_3_1: set[tuple[str, str]] = {
     ("POST", f"{_HOJA}/desasignaciones"),
     ("POST", f"{_HOJA}/movimientos"),
     ("GET", f"{_HOJAS}/mia"),
+    ("GET", f"{_HOJAS}/mia/descarga"),  # fase 3.2 (D-07): ruta descargada al teléfono
     ("POST", f"{_HOJAS}/mia/recepciones"),
     ("POST", f"{_HOJAS}/mia/transferencias"),
 }
