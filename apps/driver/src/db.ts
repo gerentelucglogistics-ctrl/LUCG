@@ -1,17 +1,25 @@
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Table } from "dexie";
+import type { components } from "@lucg/api-client";
+
+type Esquemas = components["schemas"];
 
 // Cola local (skill pwa-offline). Nada se borra hasta que el servidor confirme aceptado o duplicado.
+// Ítem autocontenido (RESEARCH Patrón 7): con guía y código, «No se pudo subir» se muestra aunque la ruta ya no esté.
 export interface EventoPendiente {
   id: string; // uuid generado en el teléfono
+  usuario_id: string; // usuario de la sesión que lo registró: solo se sube con su token (D-02, D-04)
   tipo: string;
-  envio_ref: string;
-  bulto_ref?: string;
+  fecha: string; // fecha de la ruta (D-09)
+  seq: number; // orden de creación en el teléfono
   hora_dispositivo: string;
   payload: Record<string, unknown>;
+  guia: string;
+  codigo_mostrado: string;
   estado: "pendiente" | "enviando" | "aceptado" | "rechazado";
   intentos: number;
   motivo?: string;
   lote_id?: string;
+  visto?: boolean; // rechazado ya visto por el repartidor
 }
 // Las fotos se guardan como ArrayBuffer (no Blob): WebKit pierde Blobs de IndexedDB (D-12).
 export interface FotoPendiente {
@@ -23,21 +31,53 @@ export interface FotoPendiente {
   bytes: number;
   estado: "pendiente" | "subida";
 }
-export interface RutaLocal { id: string; version: number; fecha: string; datos: unknown; descargada_en?: string }
-export interface BultoLocal { bulto_ref: string; envio_ref: string; estado_local: string; [campo: string]: unknown }
+/** Ruta descargada de un día (D-07): se muestra siempre desde aquí. */
+export interface RutaGuardada {
+  fecha: string;
+  version: string;
+  generada_en: string;
+  descargada_en: string;
+  hoja: Esquemas["HojaDescargadaOut"] | null;
+  paradas: Esquemas["ParadaRutaOut"][];
+}
+export type EstadoLocal = "por_recibir" | "recibido_pendiente" | "recibido";
+export interface BultoRuta {
+  bulto_id: string;
+  fecha: string;
+  envio_id: string;
+  guia: string;
+  codigo_mostrado: string;
+  posicion: string;
+  estado: Esquemas["EstadoOperativo"]; // el del servidor al descargar
+  estado_local: EstadoLocal;
+}
+/** Lo que respondería el servidor a un código leído (D-12, D-16). */
+export interface Lectura {
+  fecha: string;
+  codigo: string;
+  resultado: Esquemas["LecturaRutaOut"]["resultado"];
+  bulto_id?: string | null;
+}
+/** usuario_id, dispositivo_id, seq, ultima_descarga, persistente. */
+export interface Meta {
+  clave: string;
+  valor: string | number | boolean;
+}
 export interface Borrador { id: string; actualizado_en: string; datos: unknown }
 export interface PasoPrueba { id: string; paso: string; hecho_en: string; datos: unknown }
 /** Copia de un evento aceptado o duplicado (máx. 50), para el reenvío de la prueba. */
 export type EventoEnviado = Omit<EventoPendiente, "estado"> & { estado: "aceptado" | "duplicado"; enviado_en: string };
 
 export const db = new Dexie("lucg-driver") as Dexie & {
-  ruta: EntityTable<RutaLocal, "id">;
-  bultos: EntityTable<BultoLocal, "bulto_ref">;
+  rutas: EntityTable<RutaGuardada, "fecha">;
+  bultos_ruta: EntityTable<BultoRuta, "bulto_id">;
+  lecturas: Table<Lectura, [string, string]>;
   eventos_pendientes: EntityTable<EventoPendiente, "id">;
   fotos_pendientes: EntityTable<FotoPendiente, "id">;
   borradores: EntityTable<Borrador, "id">;
   pasos_prueba: EntityTable<PasoPrueba, "id">;
   eventos_enviados: EntityTable<EventoEnviado, "id">;
+  meta: EntityTable<Meta, "clave">;
 };
 db.version(1).stores({ ruta: "id, version", eventos_pendientes: "id, estado, hora_dispositivo", fotos_pendientes: "id, evento_id, estado" });
 db.version(2)
@@ -52,4 +92,26 @@ db.version(2)
   })
   .upgrade(() => {
     // v1 no tenía datos reales: sin migración de contenido.
+  });
+// Dexie no admite cambiar la clave primaria: `ruta` y `bultos` se borran (null) y se reemplazan por tablas nuevas.
+db.version(3)
+  .stores({
+    ruta: null,
+    bultos: null,
+    rutas: "fecha",
+    bultos_ruta: "bulto_id, fecha, envio_id, estado_local",
+    lecturas: "[fecha+codigo], fecha",
+    eventos_pendientes: "id, estado, hora_dispositivo, lote_id, seq, fecha, usuario_id",
+    fotos_pendientes: "id, evento_id, estado",
+    eventos_enviados: "id, enviado_en",
+    borradores: "id",
+    pasos_prueba: "id, paso",
+    meta: "clave",
+  })
+  .upgrade(async (tx) => {
+    // Lo único que puede haber en la cola v2 viene del prototipo de 0.3 (D-21): tipos que /sync/eventos rechazaría.
+    // En prod la cola v2 está vacía («Mi hoja» de 3.1 es solo en línea). Borradores y pasos de prueba se conservan.
+    await tx.table("eventos_pendientes").clear();
+    await tx.table("fotos_pendientes").clear();
+    await tx.table("eventos_enviados").clear();
   });

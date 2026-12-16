@@ -24,7 +24,18 @@ function montar() {
   );
 }
 
-const evento = (id: string, tipo: string) => ({ id, tipo, envio_ref: "E1", hora_dispositivo: new Date().toISOString(), payload: {}, intentos: 0 });
+const evento = (id: string, tipo: string) => ({
+  id,
+  usuario_id: "U1",
+  tipo,
+  fecha: "2026-12-16",
+  seq: 1,
+  hora_dispositivo: new Date().toISOString(),
+  payload: {},
+  guia: "LUCG000000123",
+  codigo_mostrado: "LUCG000000123-01",
+  intentos: 0,
+});
 
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();

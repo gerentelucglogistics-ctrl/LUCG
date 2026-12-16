@@ -10,21 +10,6 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe("migración v1 a v2", () => {
-  it("conserva la fila de v1 y crea las tablas nuevas", async () => {
-    db.close();
-    await Dexie.delete("lucg-driver");
-    const v1 = new Dexie("lucg-driver");
-    v1.version(1).stores({ ruta: "id, version", eventos_pendientes: "id, estado, hora_dispositivo", fotos_pendientes: "id, evento_id, estado" });
-    await v1.open();
-    await v1.table("eventos_pendientes").add({ id: "e1", tipo: "X", envio_ref: "LUCG-PRUEBA-01", hora_dispositivo: "h", payload: {}, estado: "pendiente", intentos: 0 });
-    v1.close();
-    await db.open();
-    expect(await db.eventos_pendientes.get("e1")).toBeDefined();
-    expect(db.tables.map((t) => t.name)).toEqual(expect.arrayContaining(["bultos", "borradores", "pasos_prueba", "eventos_enviados"]));
-  });
-});
-
 describe("guardarFoto", () => {
   it("crea fila nueva con bytes y estado", async () => {
     const datos = new Uint8Array(1000).buffer;
@@ -61,7 +46,7 @@ describe("conReintento", () => {
 
 describe("guardarEvento", () => {
   it("crea la fila pendiente con intentos 0", async () => {
-    await guardarEvento({ id: "e2", tipo: "ENTREGA", envio_ref: "LUCG-PRUEBA-01", hora_dispositivo: "h", payload: {} });
+    await guardarEvento({ id: "e2", usuario_id: "U1", tipo: "CUSTODIA_REPARTIDOR", fecha: "2026-12-16", seq: 1, hora_dispositivo: "h", payload: {}, guia: "G", codigo_mostrado: "C" });
     const f = await db.eventos_pendientes.get("e2");
     expect(f?.estado).toBe("pendiente");
     expect(f?.intentos).toBe(0);

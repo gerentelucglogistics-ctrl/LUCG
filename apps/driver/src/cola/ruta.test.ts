@@ -4,75 +4,212 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const GET = vi.fn();
 vi.mock("../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a) } }));
 
-import { db } from "../db";
-import { descargarRuta, leerRutaLocal } from "./ruta";
+import { db, type EventoPendiente } from "../db";
+import { asegurarUsuario, borrarDatosLocales, descargarRuta, leerRutaActual, type RutaDescargada } from "./ruta";
 
-function rutaDe(id: string, bultosPorParada: number[]) {
+const HOY = "2026-12-16";
+const AYER = "2026-12-15";
+
+type Estado = RutaDescargada["paradas"][number]["bultos"][number]["estado"];
+
+/** Respuesta de /hojas-ruta/mia/descarga: cada parada es una lista de [bulto_id, estado]. */
+function respuesta(paradas: [string, Estado][][], version = "v1", fecha = HOY): RutaDescargada {
   return {
-    id,
-    version: 1,
-    fecha: "2026-12-03",
-    catalogos: { causas_novedad: [], tipos_receptor: [] },
-    paradas: bultosPorParada.map((n, i) => ({
-      id: `p${i}`,
-      orden: i + 1,
-      envio_ref: `LUCG-PRUEBA-${i}`,
-      destinatario: "Ana",
-      telefono: "3001234567",
-      direccion: "Calle 1",
-      municipio: "Apartadó",
-      estado_codigo: "ASIGNADO",
-      estado_nombre: "Asignado",
-      grupo: "asignados",
+    fecha,
+    generada_en: `${fecha}T12:00:00Z`,
+    version,
+    hoja: { id: "h1", numero: 7, estado: "ABIERTA", vehiculo_placa: "ABC123" },
+    paradas: paradas.map((bultos, i) => ({
+      envio_id: `E${i}`,
+      guia_lucg: `LUCG00000012${i}`,
+      cuenta: "IMILE",
+      destinatario: null,
+      telefono: null,
+      whatsapp: null,
+      direccion: null,
+      municipio: null,
+      zona: null,
+      indicaciones: null,
       recaudo: null,
-      bultos: Array.from({ length: n }, (_, j) => ({ bulto_ref: `B-${i}-${j}` })),
+      mapa: null,
+      bultos: bultos.map(([bulto_id, estado], j) => ({ bulto_id, codigo_mostrado: `LUCG00000012${i}-0${j + 1}`, posicion: `${j + 1} de ${bultos.length}`, estado })),
     })),
+    lecturas: paradas.flatMap((bultos, i) => bultos.map(([bulto_id], j) => ({ codigo: `LUCG00000012${i}-0${j + 1}`, resultado: "BULTO" as const, bulto_id }))),
   };
 }
 
+function item(id: string, extra: Partial<EventoPendiente> = {}): EventoPendiente {
+  return {
+    id,
+    usuario_id: "U1",
+    tipo: "CUSTODIA_REPARTIDOR",
+    fecha: HOY,
+    seq: 1,
+    hora_dispositivo: `${HOY}T13:00:00Z`,
+    payload: { bulto_id: "B1" },
+    guia: "LUCG000000120",
+    codigo_mostrado: "LUCG000000120-01",
+    estado: "pendiente",
+    intentos: 0,
+    ...extra,
+  };
+}
+
+const TRES: [string, Estado][][] = [[["B1", "ASIGNADO"], ["B2", "EN_PODER_REPARTIDOR"]], [["B3", "ASIGNADO"]]];
+
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.ruta.clear(), db.bultos.clear()]);
+  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear()]);
   GET.mockReset();
 });
 
-describe("descargarRuta", () => {
-  it("guarda 1 ruta y 12 bultos y devuelve la hora de descarga", async () => {
-    GET.mockResolvedValue({ data: rutaDe("r1", [4, 4, 4]) });
-    const fila = await descargarRuta();
-    expect(fila.descargada_en).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    expect(await db.ruta.count()).toBe(1);
-    expect(await db.bultos.count()).toBe(12);
-    expect((await db.bultos.get("B-0-0"))?.estado_local).toBe("por_recibir");
+describe("descargarRuta (D-07, D-08)", () => {
+  it("guarda la ruta, 3 bultos con su estado local y sus lecturas; todos son nuevos", async () => {
+    GET.mockResolvedValue({ data: respuesta(TRES) });
+    const { ruta, cambios } = await descargarRuta();
+    expect(GET).toHaveBeenCalledWith("/api/v1/hojas-ruta/mia/descarga");
+    expect(ruta).toMatchObject({ fecha: HOY, version: "v1", hoja: { numero: 7 } });
+    expect(ruta.descargada_en).toMatch(/Z$/);
+    expect(cambios).toEqual({ quitados: 0, nuevos: 3 });
+    expect(await db.rutas.count()).toBe(1);
+    expect((await db.bultos_ruta.get("B1"))).toMatchObject({ fecha: HOY, envio_id: "E0", guia: "LUCG000000120", estado_local: "por_recibir" });
+    expect((await db.bultos_ruta.get("B2"))?.estado_local).toBe("recibido");
+    expect(await db.lecturas.where("fecha").equals(HOY).count()).toBe(3);
+    expect((await db.meta.get("ultima_descarga"))?.valor).toBe(ruta.descargada_en);
   });
 
-  it("si el GET falla lanza y conserva la ruta guardada antes", async () => {
-    GET.mockResolvedValueOnce({ data: rutaDe("r1", [2]) });
+  it("una versión nueva reemplaza la fecha, cuenta quitados y nuevos y conserva recibido_pendiente con ítem pendiente", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
     await descargarRuta();
-    GET.mockResolvedValueOnce({ error: { detail: "x" } });
-    await expect(descargarRuta()).rejects.toThrow();
-    GET.mockRejectedValueOnce(new Error("red"));
-    await expect(descargarRuta()).rejects.toThrow("red");
-    expect((await leerRutaLocal())?.id).toBe("r1");
-    expect(await db.bultos.count()).toBe(2);
+    await db.eventos_pendientes.add(item("i1"));
+    await db.bultos_ruta.update("B1", { estado_local: "recibido_pendiente" });
+    GET.mockResolvedValueOnce({ data: respuesta([[["B1", "ASIGNADO"], ["B2", "EN_PODER_REPARTIDOR"]], [["B4", "ASIGNADO"]]], "v2") });
+    const { cambios } = await descargarRuta();
+    expect(cambios).toEqual({ quitados: 1, nuevos: 1 });
+    expect(await db.bultos_ruta.get("B3")).toBeUndefined();
+    expect(await db.lecturas.get([HOY, "LUCG000000121-01"])).toMatchObject({ bulto_id: "B4" });
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("recibido_pendiente");
+    expect((await leerRutaActual())?.version).toBe("v2");
   });
 
-  it("al descargar de nuevo conserva el estado local de los bultos ya recibidos", async () => {
-    GET.mockResolvedValue({ data: rutaDe("r1", [2]) });
+  it("con la misma versión no reescribe la ruta y no hay cambios", async () => {
+    GET.mockResolvedValue({ data: respuesta(TRES) });
+    const primera = await descargarRuta();
+    await db.bultos_ruta.update("B1", { estado_local: "recibido_pendiente" });
+    const segunda = await descargarRuta();
+    expect(segunda.cambios).toEqual({ quitados: 0, nuevos: 0 });
+    expect(segunda.ruta.descargada_en).toBe(primera.ruta.descargada_en);
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("recibido_pendiente");
+  });
+
+  it.each([
+    ["error HTTP", () => GET.mockResolvedValueOnce({ error: { title: "SIN_HOJA" }, response: { status: 404 } })],
+    ["sin red", () => GET.mockRejectedValueOnce(new TypeError("Failed to fetch"))],
+  ])("%s: lanza RUTA_NO_DESCARGADA y la copia local no cambia", async (_caso, fallar) => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
     await descargarRuta();
-    await db.bultos.update("B-0-0", { estado_local: "recibido" });
-    await descargarRuta();
-    expect((await db.bultos.get("B-0-0"))?.estado_local).toBe("recibido");
+    fallar();
+    await expect(descargarRuta()).rejects.toThrow("RUTA_NO_DESCARGADA");
+    expect((await leerRutaActual())?.version).toBe("v1");
+    expect(await db.bultos_ruta.count()).toBe(3);
   });
 });
 
-describe("leerRutaLocal", () => {
-  it("devuelve undefined sin ruta y la última guardada después", async () => {
-    expect(await leerRutaLocal()).toBeUndefined();
-    GET.mockResolvedValueOnce({ data: rutaDe("r1", [1]) });
+describe("borrado por día (D-09)", () => {
+  async function guardarAyer() {
+    GET.mockResolvedValueOnce({ data: respuesta([[["A1", "ASIGNADO"]]], "v1", AYER) });
     await descargarRuta();
-    GET.mockResolvedValueOnce({ data: rutaDe("r2", [1]) });
+  }
+
+  it("la ruta de ayer sin pendientes se borra al guardar la de hoy", async () => {
+    await guardarAyer();
+    await db.eventos_pendientes.add(item("visto", { fecha: AYER, estado: "rechazado", visto: true }));
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
     await descargarRuta();
-    expect((await leerRutaLocal())?.id).toBe("r2");
+    expect(await db.rutas.get(AYER)).toBeUndefined();
+    expect(await db.bultos_ruta.where("fecha").equals(AYER).count()).toBe(0);
+    expect(await db.lecturas.where("fecha").equals(AYER).count()).toBe(0);
+    expect((await leerRutaActual())?.fecha).toBe(HOY);
+  });
+
+  it.each([
+    ["pendiente", { estado: "pendiente" as const }],
+    ["rechazado no visto", { estado: "rechazado" as const }],
+  ])("con un ítem %s de ayer la ruta de ayer se conserva", async (_caso, extra) => {
+    await guardarAyer();
+    await db.eventos_pendientes.add(item("i-ayer", { fecha: AYER, ...extra }));
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    expect(await db.rutas.get(AYER)).toBeDefined();
+    expect(await db.bultos_ruta.get("A1")).toBeDefined();
+    expect(await db.lecturas.where("fecha").equals(AYER).count()).toBe(1);
+  });
+});
+
+describe("asegurarUsuario", () => {
+  it("con otro usuario borra rutas, bultos y lecturas, guarda el nuevo y deja la cola del anterior", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    await db.eventos_pendientes.add(item("i1"));
+    await asegurarUsuario("U2");
+    expect(await db.rutas.count()).toBe(0);
+    expect(await db.bultos_ruta.count()).toBe(0);
+    expect(await db.lecturas.count()).toBe(0);
+    expect((await db.meta.get("usuario_id"))?.valor).toBe("U2");
+    expect((await db.eventos_pendientes.get("i1"))?.usuario_id).toBe("U1");
+  });
+
+  it("con el mismo usuario no borra nada", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    await asegurarUsuario("U1");
+    expect(await db.bultos_ruta.count()).toBe(3);
+  });
+});
+
+describe("borrarDatosLocales (D-04, D-09)", () => {
+  async function poblar() {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    await db.meta.bulkPut([
+      { clave: "usuario_id", valor: "U1" },
+      { clave: "dispositivo_id", valor: "D1" },
+      { clave: "seq", valor: 4 },
+    ]);
+    await db.eventos_enviados.add({ ...item("e0"), estado: "aceptado", enviado_en: `${HOY}T14:00:00Z` });
+  }
+
+  it("con la cola vacía borra todo salvo meta.dispositivo_id", async () => {
+    await poblar();
+    await borrarDatosLocales();
+    expect(await db.rutas.count()).toBe(0);
+    expect(await db.bultos_ruta.count()).toBe(0);
+    expect(await db.lecturas.count()).toBe(0);
+    expect(await db.eventos_enviados.count()).toBe(0);
+    expect(await db.meta.toArray()).toEqual([{ clave: "dispositivo_id", valor: "D1" }]);
+  });
+
+  it("con un pendiente (aunque sea de otro usuario) lanza HAY_PENDIENTES y no borra nada", async () => {
+    await poblar();
+    await db.eventos_pendientes.add(item("i1", { usuario_id: "U9" }));
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
+    expect(await db.bultos_ruta.count()).toBe(3);
+    expect(await db.eventos_enviados.count()).toBe(1);
+    expect(await db.meta.count()).toBe(4);
+  });
+});
+
+describe("leerRutaActual", () => {
+  it("devuelve undefined sin ruta y la de fecha más reciente después", async () => {
+    expect(await leerRutaActual()).toBeUndefined();
+    await db.eventos_pendientes.add(item("i-ayer", { fecha: AYER }));
+    GET.mockResolvedValueOnce({ data: respuesta([[["A1", "ASIGNADO"]]], "v1", AYER) });
+    await descargarRuta();
+    GET.mockResolvedValueOnce({ data: respuesta(TRES, "v9", HOY) });
+    await descargarRuta();
+    expect(await db.rutas.count()).toBe(2);
+    expect((await leerRutaActual())?.fecha).toBe(HOY);
   });
 });
