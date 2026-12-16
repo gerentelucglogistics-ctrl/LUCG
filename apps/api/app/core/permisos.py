@@ -26,7 +26,6 @@ PERMISOS: dict[str, frozenset[str]] = {
     "liquidacion.ver": frozenset({_S, _C}),
     "liquidacion.editar": frozenset({_S, _C}),
     "liquidacion.cerrar": frozenset({_S, _C}),
-    "prueba_campo.registrar": frozenset({_S, _R}),
     "cuentas.ver": frozenset({_S, _C}),
     "cuentas.editar": frozenset({_S, _C}),
     "contratos.editar": frozenset({_S, _C}),

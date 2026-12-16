@@ -2371,74 +2371,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/prueba-campo/ruta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Ruta */
-        get: operations["ruta_api_v1_prueba_campo_ruta_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/prueba-campo/eventos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Eventos */
-        post: operations["eventos_api_v1_prueba_campo_eventos_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/prueba-campo/fotos/urls": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Fotos Urls */
-        post: operations["fotos_urls_api_v1_prueba_campo_fotos_urls_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/prueba-campo/fotos/{foto_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Foto Confirmar */
-        patch: operations["foto_confirmar_api_v1_prueba_campo_fotos__foto_id__patch"];
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2869,11 +2801,6 @@ export interface components {
             municipio: string | null;
             estado: components["schemas"]["EstadoOperativo"];
         };
-        /** BultoOut */
-        BultoOut: {
-            /** Bulto Ref */
-            bulto_ref: string;
-        };
         /**
          * BultoParadaOut
          * @description Un bulto de la parada: código que ve la operación, «n de N» del envío y estado.
@@ -3122,13 +3049,6 @@ export interface components {
             /** De Periodo Anterior */
             de_periodo_anterior: boolean;
         };
-        /** CatalogosOut */
-        CatalogosOut: {
-            /** Causas Novedad */
-            causas_novedad: components["schemas"]["CausaOut"][];
-            /** Tipos Receptor */
-            tipos_receptor: components["schemas"]["ReceptorOut"][];
-        };
         /**
          * CatalogosVehiculoOut
          * @description Tipos de vehículo y categorías de licencia activos, para los selectores de la consola.
@@ -3138,15 +3058,6 @@ export interface components {
             tipos: components["schemas"]["OpcionCatalogoOut"][];
             /** Categorias */
             categorias: components["schemas"]["OpcionCatalogoOut"][];
-        };
-        /** CausaOut */
-        CausaOut: {
-            /** Codigo */
-            codigo: string;
-            /** Nombre */
-            nombre: string;
-            /** Categoria */
-            categoria: string;
         };
         /**
          * CierreMesOut
@@ -4353,36 +4264,6 @@ export interface components {
              */
             plantilla: "LUCG_ESTANDAR" | "IMILE_CIERRE";
         };
-        /** FotoConfirmadaOut */
-        FotoConfirmadaOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Estado
-             * @constant
-             */
-            estado: "SUBIDA";
-            /** Bytes */
-            bytes: number;
-        };
-        /** FotoIn */
-        FotoIn: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Evento Id
-             * Format: uuid
-             */
-            evento_id: string;
-            /** Bytes */
-            bytes: number;
-        };
         /**
          * FotoOut
          * @description Foto subida: `foto_id` es el sha256 de los bytes (idempotente por contenido).
@@ -4390,33 +4271,6 @@ export interface components {
         FotoOut: {
             /** Foto Id */
             foto_id: string;
-        };
-        /** FotoUrlOut */
-        FotoUrlOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Estado
-             * @enum {string}
-             */
-            estado: "PENDIENTE" | "SUBIDA" | "rechazada";
-            /** Url */
-            url?: string | null;
-            /** Motivo */
-            motivo?: string | null;
-        };
-        /** FotosIn */
-        FotosIn: {
-            /** Fotos */
-            fotos: components["schemas"]["FotoIn"][];
-        };
-        /** FotosOut */
-        FotosOut: {
-            /** Fotos */
-            fotos: components["schemas"]["FotoUrlOut"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4754,49 +4608,6 @@ export interface components {
             roles: string[];
             /** Repartidor Id */
             repartidor_id?: string | null;
-        };
-        /** ItemIn */
-        ItemIn: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Tipo
-             * @enum {string}
-             */
-            tipo: "RECEPCION" | "ENTREGA" | "ENTREGA_PARCIAL" | "NOVEDAD" | "CIERRE_RUTA" | "PASO_PRUEBA";
-            /** Envio Ref */
-            envio_ref: string;
-            /** Bulto Ref */
-            bulto_ref?: string | null;
-            /**
-             * Hora Dispositivo
-             * Format: date-time
-             */
-            hora_dispositivo: string;
-            /** Payload */
-            payload?: {
-                [key: string]: unknown;
-            };
-        };
-        /** ItemOut */
-        ItemOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Resultado
-             * @enum {string}
-             */
-            resultado: "aceptado" | "duplicado" | "rechazado";
-            /** Motivo */
-            motivo?: string | null;
-            /** Hora Servidor */
-            hora_servidor?: string | null;
         };
         /** ItemSyncIn */
         ItemSyncIn: {
@@ -5187,28 +4998,6 @@ export interface components {
             resultado: "BULTO" | "LEER_CODIGO_BULTO" | "AMBIGUO";
             /** Bulto Id */
             bulto_id?: string | null;
-        };
-        /** LoteIn */
-        LoteIn: {
-            /**
-             * Lote Id
-             * Format: uuid
-             */
-            lote_id: string;
-            /** Dispositivo Id */
-            dispositivo_id: string;
-            /** Items */
-            items: components["schemas"]["ItemIn"][];
-        };
-        /** LoteOut */
-        LoteOut: {
-            /**
-             * Lote Id
-             * Format: uuid
-             */
-            lote_id: string;
-            /** Items */
-            items: components["schemas"]["ItemOut"][];
         };
         /** LoteSyncIn */
         LoteSyncIn: {
@@ -5652,36 +5441,6 @@ export interface components {
             /** Items */
             items: components["schemas"]["VencimientoOut"][];
         };
-        /** ParadaOut */
-        ParadaOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Orden */
-            orden: number;
-            /** Envio Ref */
-            envio_ref: string;
-            /** Destinatario */
-            destinatario: string;
-            /** Telefono */
-            telefono: string;
-            /** Direccion */
-            direccion: string;
-            /** Municipio */
-            municipio: string;
-            /** Estado Codigo */
-            estado_codigo: string;
-            /** Estado Nombre */
-            estado_nombre: string;
-            /** Grupo */
-            grupo: string;
-            /** Bultos */
-            bultos: components["schemas"]["BultoOut"][];
-            /** Recaudo */
-            recaudo: number | null;
-        };
         /**
          * ParadaRutaOut
          * @description Un envío de la hoja con los datos mínimos para entregarlo (D-06). Teléfono, WhatsApp y mapa los calcula
@@ -5817,13 +5576,6 @@ export interface components {
         };
         /** ReceptorOpcionOut */
         ReceptorOpcionOut: {
-            /** Codigo */
-            codigo: string;
-            /** Nombre */
-            nombre: string;
-        };
-        /** ReceptorOut */
-        ReceptorOut: {
             /** Codigo */
             codigo: string;
             /** Nombre */
@@ -6451,24 +6203,6 @@ export interface components {
             paradas: components["schemas"]["ParadaRutaOut"][];
             /** Lecturas */
             lecturas: components["schemas"]["LecturaRutaOut"][];
-        };
-        /** RutaOut */
-        RutaOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Version */
-            version: number;
-            /**
-             * Fecha
-             * Format: date
-             */
-            fecha: string;
-            /** Paradas */
-            paradas: components["schemas"]["ParadaOut"][];
-            catalogos: components["schemas"]["CatalogosOut"];
         };
         /**
          * SalidaIn
@@ -11659,143 +11393,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoteSyncOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ruta_api_v1_prueba_campo_ruta_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RutaOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    eventos_api_v1_prueba_campo_eventos_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "Idempotency-Key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LoteIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LoteOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    fotos_urls_api_v1_prueba_campo_fotos_urls_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "Idempotency-Key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FotosIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FotosOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    foto_confirmar_api_v1_prueba_campo_fotos__foto_id__patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "Idempotency-Key"?: string | null;
-            };
-            path: {
-                foto_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FotoConfirmadaOut"];
                 };
             };
             /** @description Validation Error */

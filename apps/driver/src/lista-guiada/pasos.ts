@@ -1,5 +1,5 @@
 // Pasos de la prueba humana de 3.2 (D-19). Solo dev: cada paso se guarda en el teléfono (`pasos_prueba`) con su hora;
-// no viaja como evento (el módulo prueba_campo de 0.3 se retira, D-21). Nunca se guarda el texto de un código leído.
+// no viaja como evento (la prueba de campo de 0.3 se retiró, D-21). Nunca se guarda el texto de un código leído.
 import { db } from "../db";
 import { conReintento, leerEventosLocales } from "../cola/almacen";
 

@@ -50,6 +50,8 @@ def test_rls_sin_contexto_no_ve_cuentas(conexion: Connection) -> None:
     assert visibles_sin_contexto == 0
 
 
+# El módulo de la prueba de campo se retiró en 3.2 (D-21); sus tablas y su bucket siguen hasta 3.5 (ADR-030)
+# y mientras existan conservan su RLS.
 CONTAR = {
     "app.prueba_campo_eventos": "select count(*) from app.prueba_campo_eventos",
     "app.prueba_campo_fotos": "select count(*) from app.prueba_campo_fotos",

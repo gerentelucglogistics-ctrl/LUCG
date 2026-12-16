@@ -1,7 +1,6 @@
 from fastapi import APIRouter
 
 from app.api.v1 import diagnostico, health, yo
-from app.core.config import get_settings
 from app.modules.bodega import router as bodega
 from app.modules.catalogos import router as catalogos
 from app.modules.conectores.imile import router as importaciones_imile
@@ -16,7 +15,6 @@ from app.modules.hojas_ruta import router_repartidor
 from app.modules.inventario import router as inventario
 from app.modules.legal import router as legal
 from app.modules.liquidacion import router as liquidacion
-from app.modules.prueba_campo import router as prueba_campo
 from app.modules.recepcion import router as recepcion
 from app.modules.sync import router as sync
 from app.modules.usuarios import router as usuarios
@@ -54,8 +52,5 @@ api_v1.include_router(dispositivos.router)
 api_v1.include_router(dispositivos.router_repartidores)
 # Cola del teléfono (fase 3.2, ADR-030 §3): /sync/eventos; 3.3 y 3.4 agregan tipos de ítem, no rutas.
 api_v1.include_router(sync.router)
-# Lista permitida, nunca denegada: un ambiente nuevo o mal escrito (p. ej. "staging") no expone el módulo
-# desechable de la prueba de campo (fase 0.3, T-00.3-15).
-if get_settings().app_env in {"local", "test", "dev"}:
-    api_v1.include_router(prueba_campo.router)
+# El módulo desechable de la prueba de campo de 0.3 se retiró en 3.2 (D-21); sus tablas se borran en 3.5.
 # Fases siguientes: evidencias (fotos y firmas de la entrega), ...

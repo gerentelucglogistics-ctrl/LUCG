@@ -23,7 +23,6 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | liquidacion.ver | ✓ | ✓ |  |  |  |  |  |
 | liquidacion.editar | ✓ | ✓ |  |  |  |  |  |
 | liquidacion.cerrar | ✓ | ✓ |  |  |  |  |  |
-| prueba_campo.registrar | ✓ |  |  | ✓ |  |  |  |
 | cuentas.ver | ✓ | ✓ |  |  |  |  |  |
 | cuentas.editar | ✓ | ✓ |  |  |  |  |  |
 | contratos.editar | ✓ | ✓ |  |  |  |  |  |

@@ -81,8 +81,8 @@ def test_todo_permiso_usa_roles_conocidos() -> None:
 
 def test_union_de_roles() -> None:
     assert permisos_de(["bodega", "repartidor"]) == permisos_de(["bodega"]) | permisos_de(["repartidor"])
-    assert "prueba_campo.registrar" in permisos_de(["bodega", "repartidor"])
-    assert "prueba_campo.registrar" not in permisos_de(["bodega"])
+    assert "hojas_ruta.mia" in permisos_de(["bodega", "repartidor"])
+    assert "hojas_ruta.mia" not in permisos_de(["bodega"])
     assert permisos_de([]) == frozenset()
 
 
