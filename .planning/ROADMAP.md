@@ -728,9 +728,9 @@ Plans:
 - [x] 03.2-10-PLAN.md — (ola 8) consola: teléfono y revocación en Repartidores; marcas en el historial del envío
 - [x] 03.2-11-PLAN.md — (ola 8) driver: Dexie v3, recepción encolada, ruta descargada y lecturas sin red
 - [x] 03.2-12-PLAN.md — (ola 9) driver: sincronización robusta, estado del teléfono, disparadores y contadores
-- [ ] 03.2-13-PLAN.md — (ola 10) driver: instalación guiada, registro del teléfono con autorización y revocado
-- [ ] 03.2-14-PLAN.md — (ola 10) driver: paradas con navegación, llamada y WhatsApp; no subidos; salir seguro
-- [ ] 03.2-15-PLAN.md — (ola 10) retiro del módulo prueba_campo de la API y skill pwa-offline al día
+- [x] 03.2-13-PLAN.md — (ola 10) driver: instalación guiada, registro del teléfono con autorización y revocado
+- [x] 03.2-14-PLAN.md — (ola 10) driver: paradas con navegación, llamada y WhatsApp; no subidos; salir seguro
+- [x] 03.2-15-PLAN.md — (ola 10) retiro del módulo prueba_campo de la API y skill pwa-offline al día
 - [ ] 03.2-16-PLAN.md — (ola 11) «Mi hoja» local primero con escaneo sin red y avisos
 - [ ] 03.2-17-PLAN.md — (ola 12) e2e: repartidores por proyecto, WebKit, sesión con teléfono registrado
 - [ ] 03.2-18-PLAN.md — (ola 13) compuerta sin red (driver-sin-red.spec.ts) en Chromium y WebKit
