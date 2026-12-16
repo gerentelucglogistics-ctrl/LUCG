@@ -8,7 +8,7 @@ revierte) y agrega:
 - `hoja_a` / `hoja_b`: hoja ABIERTA de hoy de A / B; `hoja_ayer_a`: hoja de ayer de A (WR-05).
 - `asignados(hoja, n)`: envío de `n` bultos ASIGNADO en esa hoja (por `registrar_evento`, nunca INSERT).
 - `contexto(rol, ...)`: fija el contexto del repartidor y arma el `ContextoLote` con su hoja de hoy bloqueada.
-- `item(bulto_id, ...)`: un `ItemIn` de CUSTODIA_REPARTIDOR.
+- `item(bulto_id, ...)`: un `ItemSyncIn` de CUSTODIA_REPARTIDOR.
 """
 
 import uuid
@@ -16,7 +16,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -27,7 +29,7 @@ from app.modules.envios.servicio import registrar_evento
 from app.modules.hojas_ruta.comun import Hoja, hoja_sin_candado
 from app.modules.hojas_ruta.repartidor import hoja_de_hoy
 from app.modules.liquidacion.repartidores import hoy_bogota
-from app.modules.sync.esquemas import ItemIn
+from app.modules.sync.esquemas import ItemSyncIn
 from app.modules.sync.tipos import ContextoLote
 from tests.dispositivos.conftest import (  # noqa: F401 (fixtures de pytest)
     actores,
@@ -160,8 +162,8 @@ def item(
     hora: datetime | None = None,
     tipo: str = "CUSTODIA_REPARTIDOR",
     payload: dict[str, Any] | None = None,
-) -> ItemIn:
-    return ItemIn(
+) -> ItemSyncIn:
+    return ItemSyncIn(
         id=id or uuid.uuid4(),
         tipo=tipo,
         hora_dispositivo=hora or datetime.now(UTC),
@@ -179,6 +181,30 @@ def eventos_del_bulto(s: Session, bulto_id: uuid.UUID) -> list[dict[str, Any]]:
         {"b": bulto_id},
     )
     return [dict(f) for f in filas.mappings()]
+
+
+URL = "/api/v1/sync/eventos"
+
+
+def item_json(bulto_id: uuid.UUID | None = None, **kw: Any) -> dict[str, Any]:
+    """`item(...)` como JSON del cuerpo."""
+    return item(bulto_id, **kw).model_dump(mode="json")
+
+
+def lote(items: list[dict[str, Any]], lote_id: str | None = None) -> dict[str, Any]:
+    return {"lote_id": lote_id or str(uuid.uuid4()), "items": items}
+
+
+def enviar(
+    cliente: TestClient, h: dict[str, str], cuerpo: dict[str, Any], clave: str | None = None
+) -> httpx.Response:
+    """POST del lote con `Idempotency-Key` = `lote_id` (o la dada)."""
+    return cliente.post(URL, json=cuerpo, headers={**h, "Idempotency-Key": clave or cuerpo["lote_id"]})
+
+
+def resultados(r: httpx.Response) -> list[tuple[str, str | None]]:
+    assert r.status_code == 200, r.text
+    return [(i["resultado"], i["motivo"]) for i in r.json()["items"]]
 
 
 def estado_bulto(s: Session, bulto_id: uuid.UUID) -> tuple[str, uuid.UUID | None]:

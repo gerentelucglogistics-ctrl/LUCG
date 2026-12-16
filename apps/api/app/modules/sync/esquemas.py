@@ -18,7 +18,7 @@ MAX_PAYLOAD_BYTES = 8192
 MAX_ITEMS = 50
 
 
-class ItemIn(BaseModel):
+class ItemSyncIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: uuid.UUID  # generado en el teléfono
@@ -35,26 +35,26 @@ class ItemIn(BaseModel):
         return v
 
 
-class LoteIn(BaseModel):
+class LoteSyncIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     lote_id: uuid.UUID
-    items: list[ItemIn] = Field(min_length=1, max_length=MAX_ITEMS)
+    items: list[ItemSyncIn] = Field(min_length=1, max_length=MAX_ITEMS)
 
 
 Resultado = Literal["aceptado", "duplicado", "rechazado"]
 
 
-class ItemOut(BaseModel):
+class ItemSyncOut(BaseModel):
     id: uuid.UUID
     resultado: Resultado
     motivo: str | None = None  # código estable; la app lo traduce
     hora_servidor: datetime | None = None
 
 
-class LoteOut(BaseModel):
+class LoteSyncOut(BaseModel):
     lote_id: uuid.UUID
-    items: list[ItemOut]
+    items: list[ItemSyncOut]
 
 
 class PayloadCustodia(BaseModel):

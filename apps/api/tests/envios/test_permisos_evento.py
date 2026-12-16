@@ -640,14 +640,19 @@ def test_no_hay_post_de_eventos() -> None:
         for rc in iter_route_contexts(app.routes)
         if getattr(rc, "endpoint", None) is not None
     ]
+    # Fase 3.2 (ADR-030 §3): la cola del teléfono no recibe eventos crudos sino ítems de tipos con nombre de
+    # negocio (`sync.tipos.MANEJADORES`), cada uno validado por su manejador antes de `registrar_evento`.
+    sync = ("/api/v1/sync/eventos", "app.modules.sync.router")
     sospechosas = [
         path
         for path, metodos, modulo in rutas
         if metodos & escritura
         and ("evento" in path or "custodia" in path)
         and not modulo.startswith("app.modules.prueba_campo")
+        and (path, modulo) != sync
     ]
     assert sospechosas == []
+    assert (sync[0], {"POST"}) in [(p, m) for p, m, _ in rutas]
     assert ("/api/v1/prueba-campo/eventos", {"POST"}) in [(p, m) for p, m, _ in rutas]
     cadena = [m for p, m, _ in rutas if p == "/api/v1/envios/{envio_id}/custodia"]
     assert cadena == [{"GET"}]

@@ -58,6 +58,8 @@ _403_POR_DATOS.update(
         ("GET", f"{_PREFIJO}/hojas-ruta/mia/descarga"): _TELEFONO,
         ("POST", f"{_PREFIJO}/hojas-ruta/mia/recepciones"): _TELEFONO,
         ("POST", f"{_PREFIJO}/hojas-ruta/mia/transferencias"): _TELEFONO,
+        # Plan 08 (D-02, D-13): la cola también exige el teléfono registrado de la sesión (el revocado pasa).
+        ("POST", f"{_PREFIJO}/sync/eventos"): _TELEFONO,
     }
 )
 
@@ -297,6 +299,16 @@ def test_rutas_de_dispositivos_y_su_permiso() -> None:
     assert set(rutas) == set(RUTAS_DISPOSITIVOS)
     for ruta, declarados in rutas.items():
         assert declarados == [frozenset({RUTAS_DISPOSITIVOS[ruta]})], ruta
+
+
+def test_ruta_de_sync_y_su_permiso() -> None:
+    """D-13 (ADR-030 §3): una sola ruta de sincronización, con el permiso `sync.eventos` y solo interno."""
+    rutas = {
+        (m, p): declarados for m, p, declarados in _rutas_de_la_api() if p.startswith(f"{_PREFIJO}/sync")
+    }
+    assert rutas == {("POST", f"{_PREFIJO}/sync/eventos"): [frozenset({"sync.eventos"})]}
+    assert PERMISOS["sync.eventos"] == frozenset({"superadministrador", "repartidor"})
+    assert ambito_requerido("sync.eventos") == "lucg"
 
 
 def test_las_rutas_sin_permiso_existen() -> None:

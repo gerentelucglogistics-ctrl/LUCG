@@ -2,7 +2,7 @@
 
 `MANEJADORES` es el registro tipo → manejador; 3.3 y 3.4 agregan los suyos. Un manejador recibe el
 `ContextoLote` (usuario, hoja de hoy ya bloqueada FOR SHARE, teléfono, hora del servidor) y un ítem, y
-devuelve su `ItemOut` (aceptado o duplicado) o lanza un `ErrorDominio` cuyo `codigo` es el motivo del
+devuelve su `ItemSyncOut` (aceptado o duplicado) o lanza un `ErrorDominio` cuyo `codigo` es el motivo del
 rechazo. Corre dentro del SAVEPOINT del ítem (`servicio.registrar_lote`): un rechazo deshace solo lo suyo.
 
 CUSTODIA_REPARTIDOR (D-12) reutiliza la recepción de 3.1 (`hojas_ruta.repartidor.recibir_bulto`, la única
@@ -47,7 +47,7 @@ from app.modules.sync.errores import (
     PayloadInvalidoSync,
     RechazoSync,
 )
-from app.modules.sync.esquemas import ItemIn, ItemOut, PayloadCustodia
+from app.modules.sync.esquemas import ItemSyncIn, ItemSyncOut, PayloadCustodia
 
 #: Tolerancia del reloj del teléfono (A2, ADR-030 §4).
 MARGEN_HORA = timedelta(minutes=10)
@@ -73,7 +73,7 @@ class ContextoLote:
     ahora: datetime
 
 
-Manejador = Callable[[Session, ContextoLote, ItemIn], ItemOut]
+Manejador = Callable[[Session, ContextoLote, ItemSyncIn], ItemSyncOut]
 
 
 def hora_absurda(s: Session, hora: datetime, bulto_id: uuid.UUID, ahora: datetime) -> dict[str, Any]:
@@ -88,11 +88,11 @@ def hora_absurda(s: Session, hora: datetime, bulto_id: uuid.UUID, ahora: datetim
     return {}
 
 
-def _duplicado(item: ItemIn, hora_servidor: datetime | None = None) -> ItemOut:
-    return ItemOut(id=item.id, resultado="duplicado", hora_servidor=hora_servidor)
+def _duplicado(item: ItemSyncIn, hora_servidor: datetime | None = None) -> ItemSyncOut:
+    return ItemSyncOut(id=item.id, resultado="duplicado", hora_servidor=hora_servidor)
 
 
-def custodia_repartidor(s: Session, ctx: ContextoLote, item: ItemIn) -> ItemOut:
+def custodia_repartidor(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> ItemSyncOut:
     """El repartidor certificó sin red que tiene el bulto (D-12)."""
     try:
         datos = PayloadCustodia.model_validate(item.payload)
@@ -139,7 +139,7 @@ def custodia_repartidor(s: Session, ctx: ContextoLote, item: ItemIn) -> ItemOut:
         )
     except EventoIdReutilizado:
         raise RechazoSync(ITEM_REUTILIZADO) from None
-    return ItemOut(
+    return ItemSyncOut(
         id=item.id, resultado="duplicado" if ev.duplicado else "aceptado", hora_servidor=ev.hora_servidor
     )
 

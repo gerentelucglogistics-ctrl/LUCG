@@ -36,13 +36,6 @@ class RechazoSync(ErrorDominio):
         super().__init__(codigo, _MENSAJES[codigo], status=422)
 
 
-class TipoNoAdmitido(RechazoSync):
-    """El tipo del ítem no está en `MANEJADORES` (app más vieja o más nueva): solo ese ítem se rechaza."""
-
-    def __init__(self) -> None:
-        super().__init__(TIPO_NO_ADMITIDO)
-
-
 class PayloadInvalidoSync(RechazoSync):
     """El payload del ítem no cumple el esquema de su tipo: solo ese ítem se rechaza."""
 
