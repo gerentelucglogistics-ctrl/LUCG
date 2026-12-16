@@ -96,6 +96,33 @@ describe("Sesión sin red (D-03)", () => {
     await waitFor(() => expect(result.current.estado).toBe("sin-red"));
   });
 
+  it("sin red al abrir y con la sesión guardada pasa a sin-red sin esperar los reintentos de Supabase", async () => {
+    // Con el token vencido y sin red, getSession reintenta el refresco ~30 s antes de responder (D-03).
+    enRed(false);
+    localStorage.setItem(CLAVE_SESION, "{}");
+    simulado.getSession.mockReturnValue(new Promise(() => {}));
+    montar("/");
+    expect(await screen.findByText("Mi hoja")).toBeInTheDocument();
+    const { result } = renderHook(() => useSesion());
+    expect(result.current.estado).toBe("sin-red");
+  });
+
+  it("sin red al abrir, si getSession trae la sesión (token vigente) pasa a con-sesion", async () => {
+    enRed(false);
+    localStorage.setItem(CLAVE_SESION, "{}");
+    simulado.getSession.mockResolvedValue({ data: { session: SESION } });
+    const { result } = renderHook(() => useSesion());
+    await waitFor(() => expect(result.current.estado).toBe("con-sesion"));
+  });
+
+  it("sin red al abrir y sin sesión guardada espera a getSession y va al ingreso", async () => {
+    enRed(false);
+    simulado.getSession.mockResolvedValue({ data: { session: null }, error: sinRed() });
+    const { result } = renderHook(() => useSesion());
+    expect(result.current.estado).toBe("cargando");
+    await waitFor(() => expect(result.current.estado).toBe("sin-sesion"));
+  });
+
   it("sin red y sin sesión guardada va al ingreso", async () => {
     simulado.getSession.mockResolvedValue({ data: { session: null }, error: sinRed() });
     const { result } = renderHook(() => useSesion());
