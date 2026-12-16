@@ -138,6 +138,11 @@ jobs:
       E2E_PASS_REPARTIDOR: ${{ secrets.E2E_PASS_REPARTIDOR }}
       E2E_USER_REPARTIDOR_2: ${{ secrets.E2E_USER_REPARTIDOR_2 }}
       E2E_PASS_REPARTIDOR_2: ${{ secrets.E2E_PASS_REPARTIDOR_2 }}
+      # Repartidores de la compuerta 3.2 (Pitfall 11): 3 para dev-driver (Chromium) y 4 para dev-driver-webkit.
+      E2E_USER_REPARTIDOR_3: ${{ secrets.E2E_USER_REPARTIDOR_3 }}
+      E2E_PASS_REPARTIDOR_3: ${{ secrets.E2E_PASS_REPARTIDOR_3 }}
+      E2E_USER_REPARTIDOR_4: ${{ secrets.E2E_USER_REPARTIDOR_4 }}
+      E2E_PASS_REPARTIDOR_4: ${{ secrets.E2E_PASS_REPARTIDOR_4 }}
       E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}
       E2E_PASS_CUENTA_A: ${{ secrets.E2E_PASS_CUENTA_A }}
       E2E_USER_CUENTA_B: ${{ secrets.E2E_USER_CUENTA_B }}
@@ -158,6 +163,19 @@ jobs:
       - name: Segundo repartidor e2e
         if: ${{ env.E2E_USER_REPARTIDOR_2 != '' && env.E2E_PASS_REPARTIDOR_2 != '' }}
         run: ./scripts/sembrar-usuario-repartidor.sh dev 2
+      # Repartidores de la compuerta 3.2 (uno por proyecto de Playwright). Sin sus secretos se saltan con aviso.
+      - name: Aviso sin secretos del repartidor e2e 3
+        if: ${{ env.E2E_USER_REPARTIDOR_3 == '' || env.E2E_PASS_REPARTIDOR_3 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_3 o E2E_PASS_REPARTIDOR_3, se omite la siembra del repartidor 3."
+      - name: Repartidor e2e 3 (Chromium)
+        if: ${{ env.E2E_USER_REPARTIDOR_3 != '' && env.E2E_PASS_REPARTIDOR_3 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 3
+      - name: Aviso sin secretos del repartidor e2e 4
+        if: ${{ env.E2E_USER_REPARTIDOR_4 == '' || env.E2E_PASS_REPARTIDOR_4 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_4 o E2E_PASS_REPARTIDOR_4, se omite la siembra del repartidor 4."
+      - name: Repartidor e2e 4 (WebKit)
+        if: ${{ env.E2E_USER_REPARTIDOR_4 != '' && env.E2E_PASS_REPARTIDOR_4 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 4
       # Repartidores A y B del simulacro de la compuerta 3.1; sin sus secretos se omite (la compuerta lo dirá al correr).
       - name: Repartidores del simulacro 3.1
         if: ${{ env.SIMULACRO_USER_A != '' && env.SIMULACRO_USER_B != '' }}

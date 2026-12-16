@@ -48,12 +48,26 @@ _403_POR_DATOS: dict[tuple[str, str], str] = {
     ("POST", f"{_USUARIOS_CUENTA}/{{usuario_id}}/desactivar"): _ADMIN_EXTERNO,
     ("POST", f"{_USUARIOS_CUENTA}/{{usuario_id}}/reactivar"): _ADMIN_EXTERNO,
 }
+# Fase 3.2 (D-01, D-02; plan 07): las rutas del repartidor exigen además el teléfono activo de la sesión; esta
+# prueba genérica no registra teléfonos, así que quien tiene `hojas_ruta.mia` recibe 403
+# DISPOSITIVO_NO_REGISTRADO. El paso con teléfono se prueba en tests/dispositivos/test_dependencia.py.
+_TELEFONO = "repartidor con permiso: 403 DISPOSITIVO_NO_REGISTRADO sin teléfono activo (D-01)"
+_403_POR_DATOS.update(
+    {
+        ("GET", f"{_PREFIJO}/hojas-ruta/mia"): _TELEFONO,
+        ("GET", f"{_PREFIJO}/hojas-ruta/mia/descarga"): _TELEFONO,
+        ("POST", f"{_PREFIJO}/hojas-ruta/mia/recepciones"): _TELEFONO,
+        ("POST", f"{_PREFIJO}/hojas-ruta/mia/transferencias"): _TELEFONO,
+        # Plan 08 (D-02, D-13): la cola también exige el teléfono registrado de la sesión (el revocado pasa).
+        ("POST", f"{_PREFIJO}/sync/eventos"): _TELEFONO,
+    }
+)
 
 # Qué roles pasaban cada ruta antes de 2.1 (requiere_rol: lucg y coordinador o superadministrador, salvo
-# diagnóstico solo superadministrador, prueba de campo repartidor o superadministrador y envíos cualquiera).
+# diagnóstico solo superadministrador y envíos cualquiera). Las rutas de la prueba de campo de 0.3 salieron
+# con su módulo en 3.2 (D-21).
 _COORDINADOR = {"superadministrador", "coordinador"}
 _SOLO_SUPER = {"superadministrador"}
-_REPARTIDOR = {"superadministrador", "repartidor"}
 _TODOS = set(TODOS_LOS_ROLES)
 _LIQ = f"{_PREFIJO}/liquidacion/periodos"
 _RUTAS_ANTES_DE_2_1: list[tuple[str, str, set[str]]] = [
@@ -92,10 +106,6 @@ _RUTAS_ANTES_DE_2_1: list[tuple[str, str, set[str]]] = [
     ("GET", f"{_LIQ}/{{periodo}}/exportable.xlsx", _COORDINADOR),
     ("GET", f"{_LIQ}/{{periodo}}/exportable.csv", _COORDINADOR),
     ("POST", f"{_LIQ}/{{periodo}}/cerrar", _COORDINADOR),
-    ("GET", f"{_PREFIJO}/prueba-campo/ruta", _REPARTIDOR),
-    ("POST", f"{_PREFIJO}/prueba-campo/eventos", _REPARTIDOR),
-    ("POST", f"{_PREFIJO}/prueba-campo/fotos/urls", _REPARTIDOR),
-    ("PATCH", f"{_PREFIJO}/prueba-campo/fotos/{{foto_id}}", _REPARTIDOR),
 ]
 
 
@@ -121,11 +131,23 @@ RUTAS_FASE_3_1: set[tuple[str, str]] = {
     ("POST", f"{_HOJA}/desasignaciones"),
     ("POST", f"{_HOJA}/movimientos"),
     ("GET", f"{_HOJAS}/mia"),
+    ("GET", f"{_HOJAS}/mia/descarga"),  # fase 3.2 (D-07): ruta descargada al teléfono
     ("POST", f"{_HOJAS}/mia/recepciones"),
     ("POST", f"{_HOJAS}/mia/transferencias"),
 }
 _PREFIJOS_FASE_3_1 = (_VEH, _HOJAS)
 _PROHIBIDO_FASE_3_1 = ("rechaz", "masiv", "lote", "zona")
+
+# Teléfonos del repartidor (fase 3.2, plan 06): ruta → permiso exacto. Ninguna da 403 por datos a un rol con
+# permiso: sin `session_id` en el token, `/dispositivos/mio` responde NO_REGISTRADO (200) y las escrituras sin
+# Idempotency-Key responden 400; la revocación bajo /repartidores no hereda la dependencia de liquidación.
+_DISP = f"{_PREFIJO}/dispositivos"
+RUTAS_DISPOSITIVOS: dict[tuple[str, str], str] = {
+    ("POST", _DISP): "dispositivos.registrar",
+    ("GET", f"{_DISP}/mio"): "dispositivos.registrar",
+    ("GET", f"{_DISP}/telefonos"): "repartidores.telefono_ver",
+    ("POST", f"{_PREFIJO}/repartidores/{{repartidor_id}}/telefono/revocar"): "repartidores.telefono_revocar",
+}
 
 
 def _ruta_concreta(plantilla: str) -> str:
@@ -226,6 +248,14 @@ def test_la_tabla_de_hoy_cubre_las_rutas_existentes_antes_de_2_1() -> None:
     assert {(m, p) for m, p, _ in _RUTAS_ANTES_DE_2_1} <= existentes
 
 
+def test_prueba_campo_retirada(client: TestClient) -> None:
+    """D-21 (T-3.2-64): el módulo desechable de 0.3 no se expone en ningún ambiente ni en el OpenAPI."""
+    assert client.get(f"{_PREFIJO}/prueba-campo/ruta").status_code == 404
+    assert client.post(f"{_PREFIJO}/prueba-campo/eventos", json={}).status_code == 404
+    assert "prueba-campo" not in client.get("/openapi.json").text
+    assert not any("prueba-campo" in p for _, p, _ in _rutas_de_la_api())
+
+
 def test_toda_ruta_declara_permiso() -> None:
     rutas = _rutas_de_la_api()
     assert rutas, "no se encontró ninguna ruta bajo /api/v1"
@@ -261,6 +291,28 @@ def test_sin_rechazo_ni_asignacion_masiva() -> None:
             texto = f"{path} {operacion.get('operationId', '')}".lower()
             assert not any(p in texto for p in _PROHIBIDO_FASE_3_1), texto
     assert revisadas == len(RUTAS_FASE_3_1)
+
+
+def test_rutas_de_dispositivos_y_su_permiso() -> None:
+    """D-01, D-02 (T-3.2-25): superficie exacta de teléfonos; un permiso por ruta, no el de liquidación."""
+    rutas = {
+        (m, p): declarados
+        for m, p, declarados in _rutas_de_la_api()
+        if p.startswith(_DISP) or p.endswith("/telefono/revocar")
+    }
+    assert set(rutas) == set(RUTAS_DISPOSITIVOS)
+    for ruta, declarados in rutas.items():
+        assert declarados == [frozenset({RUTAS_DISPOSITIVOS[ruta]})], ruta
+
+
+def test_ruta_de_sync_y_su_permiso() -> None:
+    """D-13 (ADR-030 §3): una sola ruta de sincronización, con el permiso `sync.eventos` y solo interno."""
+    rutas = {
+        (m, p): declarados for m, p, declarados in _rutas_de_la_api() if p.startswith(f"{_PREFIJO}/sync")
+    }
+    assert rutas == {("POST", f"{_PREFIJO}/sync/eventos"): [frozenset({"sync.eventos"})]}
+    assert PERMISOS["sync.eventos"] == frozenset({"superadministrador", "repartidor"})
+    assert ambito_requerido("sync.eventos") == "lucg"
 
 
 def test_las_rutas_sin_permiso_existen() -> None:

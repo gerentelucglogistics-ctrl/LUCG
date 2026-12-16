@@ -1,0 +1,297 @@
+"""Ruta descargada al teléfono (fase 3.2; D-06, D-07, D-12, D-16; ADR-030 §5; regla 5).
+
+`instantanea` arma la ruta de hoy del repartidor de la sesión para trabajar sin red. La ruta HTTP (solo con
+teléfono activo) la agrega el plan 07.
+
+- **Paradas (D-06):** un envío por parada con los datos mínimos para entregarlo: nombre, teléfono, dirección
+  e indicaciones del destinatario, municipio, zona y recaudo (solo si > 0); teléfono, WhatsApp y mapa los
+  calcula `contacto.py` (D-10). Nada más del envío sale de aquí (T-3.2-18): ni lo que declara la cuenta ni
+  quien envía ni el resto del JSON del destinatario. Un envío IMILE llega sin destinatario: esos campos van
+  en null (no se inventa nada).
+- **Versión (D-07):** `sha256:` + huella del contenido canónico (hoja, paradas y lecturas, sin `generada_en`)
+  con el canon de `core/idempotency._hash`: misma ruta ⇒ misma versión.
+- **Lecturas (D-12, D-16, Pitfall 10):** para cada bulto de la hoja (también los ya recibidos) y cada código
+  con que se puede leer (código del bulto, etiqueta LUCG canónica si la cuenta no tiene conector y el bulto
+  tiene posición en la relación, guía LUCG y referencias externas del envío), lo que respondería
+  `identificar_bulto(s, codigo, admite=_ADMITE, elegir_por_guia=False)`: BULTO (de esta hoja),
+  LEER_CODIGO_BULTO (incluye AGOTADO) o AMBIGUO. Lo que señala un bulto ajeno o nada no entra (T-3.2-20).
+  Se calcula con consultas de conjunto que replican los niveles de `envios/resolver.py` (mismos joins, misma
+  regla de vigentes) bajo el mismo contexto RLS; `test_lecturas_paridad.py` lo comprueba contra el
+  resolvedor.
+
+Todas las consultas son constantes `text(...)`.
+"""
+
+import hashlib
+import json
+import uuid
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.auth import Principal
+from app.core.db import fijar_contexto
+from app.modules.cuentas.servicio import PREDICADO_CONECTOR
+from app.modules.envios.estados import TERMINALES, EstadoOperativo
+from app.modules.envios.resolver import LONGITUD_MAXIMA
+from app.modules.etiquetas.codigo import codigo_etiqueta, codigo_mostrado, leer_etiqueta, normalizar_lectura
+from app.modules.hojas_ruta.contacto import contacto, enlace_mapa
+from app.modules.hojas_ruta.esquemas import (
+    BultoParadaOut,
+    HojaDescargadaOut,
+    LecturaRutaOut,
+    ParadaRutaOut,
+    ResultadoLectura,
+    RutaDescargadaOut,
+)
+from app.modules.hojas_ruta.repartidor import hoja_de_hoy
+from app.modules.liquidacion.repartidores import hoy_bogota
+
+#: Conector cuyas cuentas nunca se leen por etiqueta LUCG (el mismo de `envios/resolver.py`).
+_CONECTOR = "IMILE"
+_TERMINALES = sorted(e.value for e in TERMINALES)
+_VIGENTE = "e.estado_operativo::text <> all(:terminales) as vigente"
+_DESDE_BULTO = (
+    " from app.bultos b join app.envios e on e.id = b.envio_id join app.cuentas c on c.id = e.cuenta_id"
+)
+
+# Los bultos de la hoja con lo que la parada muestra (molde de `repartidor._BULTO`); `posicion_relacion` es la
+# de la etiqueta LUCG (solo de relacion_bultos, como el resolvedor).
+_BULTOS_HOJA = text(
+    f"""
+    select b.id as bulto_id, b.envio_id, b.codigo, b.estado::text as estado, e.guia_lucg, c.nombre as cuenta,
+      e.destinatario->>'nombre' as destinatario, e.destinatario->>'telefono' as telefono,
+      e.destinatario->>'indicaciones' as indicaciones, e.direccion, m.nombre as municipio, z.nombre as zona,
+      e.monto_recaudo,
+      coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,
+      rb.posicion as posicion_relacion,
+      coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id
+        and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,
+      (select count(*) from app.bultos x where x.envio_id = b.envio_id) as total,
+      not ({PREDICADO_CONECTOR}) as admite_etiqueta
+    {_DESDE_BULTO}
+    left join app.municipios m on m.codigo = e.municipio_codigo
+    left join app.zonas z on z.id = e.zona_id
+    left join app.relacion_bultos rb on rb.bulto_id = b.id
+    left join app.relaciones rel on rel.id = rb.relacion_id
+    where b.hoja_ruta_id = :h
+    order by e.guia_lucg, posicion, b.id
+    """  # noqa: S608
+)
+_REFERENCIAS = text("select envio_id, valor from app.referencias_externas where envio_id = any(:envios)")
+
+# Niveles del resolvedor, por conjunto de códigos (mismos joins que `resolver._BULTO` y `_ENVIOS_POR_NIVEL`).
+_POR_ETIQUETA = text(
+    f"""
+    select e.guia_lucg, rb.posicion, b.id as bulto_id {_DESDE_BULTO}
+    join app.relacion_bultos rb on rb.bulto_id = b.id
+    where e.guia_lucg = any(:guias) and not ({PREDICADO_CONECTOR})
+    """
+)
+_POR_CODIGO = text(
+    f"select b.codigo as valor, b.id, {_VIGENTE} {_DESDE_BULTO} where b.codigo = any(:codigos)"
+)
+_POR_GUIA = text(
+    f"select e.guia_lucg as valor, e.id, {_VIGENTE} from app.envios e"  # noqa: S608
+    " where e.guia_lucg = any(:codigos)"
+)
+_POR_REFERENCIA = text(
+    f"select distinct r.valor, e.id, {_VIGENTE} from app.referencias_externas r"  # noqa: S608
+    " join app.envios e on e.id = r.envio_id where r.valor = any(:codigos)"
+)
+_BULTOS_DE_ENVIOS = text(f"select b.envio_id, b.id {_DESDE_BULTO} where b.envio_id = any(:envios)")
+
+
+@dataclass(frozen=True)
+class _Coincidencia:
+    id: uuid.UUID  # bulto (nivel código) o envío (niveles guía y referencia)
+    vigente: bool
+
+
+Lectura = tuple[ResultadoLectura, uuid.UUID | None]
+
+
+def instantanea(s: Session, principal: Principal) -> RutaDescargadaOut:
+    """La ruta de hoy del repartidor de la sesión, con versión y mapa de lecturas; sin hoja hoy (o ya
+    CERRADA), `hoja` null y listas vacías."""
+    fijar_contexto(s, principal)
+    hoy = hoy_bogota()
+    h = hoja_de_hoy(s, uuid.UUID(principal.user_id))
+    hoja: HojaDescargadaOut | None = None
+    paradas: list[ParadaRutaOut] = []
+    lecturas: list[LecturaRutaOut] = []
+    if h is not None:
+        hoja = HojaDescargadaOut(id=h.id, numero=h.numero, estado=h.estado, vehiculo_placa=h.vehiculo_placa)
+        filas = [dict(f) for f in s.execute(_BULTOS_HOJA, {"h": h.id, "conector": _CONECTOR}).mappings()]
+        referencias: dict[uuid.UUID, list[str]] = defaultdict(list)
+        envios = list(dict.fromkeys(f["envio_id"] for f in filas))
+        for r in s.execute(_REFERENCIAS, {"envios": envios}):
+            referencias[r.envio_id].append(r.valor)
+        paradas = _paradas(filas)
+        lecturas = _lecturas(s, filas, referencias)
+    contenido = {
+        "hoja": None if hoja is None else hoja.model_dump(mode="json"),
+        "paradas": [p.model_dump(mode="json") for p in paradas],
+        "lecturas": [x.model_dump(mode="json") for x in lecturas],
+    }
+    return RutaDescargadaOut(
+        fecha=hoy,
+        generada_en=datetime.now(UTC),
+        version=f"sha256:{_huella(contenido)}",
+        hoja=hoja,
+        paradas=paradas,
+        lecturas=lecturas,
+    )
+
+
+def _huella(contenido: Mapping[str, Any]) -> str:
+    """sha256 del JSON canónico (el canon de `core/idempotency._hash`)."""
+    canonico = json.dumps(contenido, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonico.encode()).hexdigest()
+
+
+# --- paradas (D-06) ---------------------------------------------------------------------------------------
+
+
+def _paradas(filas: Sequence[Mapping[str, Any]]) -> list[ParadaRutaOut]:
+    por_envio: dict[uuid.UUID, list[Mapping[str, Any]]] = defaultdict(list)
+    for f in filas:  # ya en orden de guía y posición
+        por_envio[f["envio_id"]].append(f)
+    return [_parada(bultos) for bultos in por_envio.values()]
+
+
+def _parada(bultos: Sequence[Mapping[str, Any]]) -> ParadaRutaOut:
+    e = bultos[0]
+    telefono, whatsapp = contacto(e["telefono"])
+    recaudo: Decimal | None = e["monto_recaudo"]
+    return ParadaRutaOut(
+        envio_id=e["envio_id"],
+        guia_lucg=e["guia_lucg"],
+        cuenta=e["cuenta"],
+        destinatario=_texto(e["destinatario"]),
+        telefono=telefono,
+        whatsapp=whatsapp,
+        direccion=_texto(e["direccion"]),
+        municipio=e["municipio"],
+        zona=e["zona"],
+        indicaciones=_texto(e["indicaciones"]),
+        recaudo=recaudo if recaudo is not None and recaudo > 0 else None,
+        mapa=enlace_mapa(e["direccion"], e["municipio"]),
+        bultos=[
+            BultoParadaOut(
+                bulto_id=b["bulto_id"],
+                codigo_mostrado=codigo_mostrado(
+                    b["codigo"],
+                    de_captura=bool(b["de_captura"]),
+                    guia=b["guia_lucg"],
+                    posicion=int(b["posicion"]),
+                ),
+                posicion=f"{b['posicion']} de {b['total']}",
+                estado=EstadoOperativo(b["estado"]),
+            )
+            for b in bultos
+        ],
+    )
+
+
+def _texto(valor: str | None) -> str | None:
+    limpio = (valor or "").strip()
+    return limpio or None
+
+
+# --- lecturas (D-12, D-16) --------------------------------------------------------------------------------
+
+
+def _lecturas(
+    s: Session, filas: Sequence[Mapping[str, Any]], referencias: Mapping[uuid.UUID, list[str]]
+) -> list[LecturaRutaOut]:
+    """Cada código con que se lee un bulto de la hoja y lo que respondería el resolvedor (ver el módulo)."""
+    codigos = _codigos(filas, referencias)
+    de_la_hoja = {f["bulto_id"] for f in filas}
+    resolver = _Resolvedor(s, codigos)
+    salida: list[LecturaRutaOut] = []
+    for codigo in sorted(codigos):
+        lectura = resolver.lectura(codigo)
+        if lectura is None:
+            continue
+        resultado, bulto = lectura
+        if resultado == "BULTO" and bulto not in de_la_hoja:
+            continue  # señala un bulto de otra hoja (T-3.2-20)
+        salida.append(LecturaRutaOut(codigo=codigo, resultado=resultado, bulto_id=bulto))
+    return salida
+
+
+def _codigos(filas: Sequence[Mapping[str, Any]], referencias: Mapping[uuid.UUID, list[str]]) -> set[str]:
+    codigos: set[str] = set()
+    for f in filas:
+        codigos |= {f["codigo"], f["guia_lucg"], *referencias.get(f["envio_id"], ())}
+        if f["admite_etiqueta"] and f["posicion_relacion"] is not None:
+            codigos.add(codigo_etiqueta(f["guia_lucg"], int(f["posicion_relacion"])))
+    # Solo lo que el teléfono buscaría tal cual: la lectura ya normalizada y dentro del largo admitido.
+    return {c for c in codigos if c and normalizar_lectura(c) == c and len(c) <= LONGITUD_MAXIMA}
+
+
+def _vigentes(coincidencias: list[_Coincidencia]) -> list[_Coincidencia]:
+    """Entre varias coincidencias cuentan solo las vigentes; si ninguna lo es, todas (como
+    `resolver._vigentes`)."""
+    if len(coincidencias) <= 1:
+        return coincidencias
+    return [c for c in coincidencias if c.vigente] or coincidencias
+
+
+def _agrupar(filas: Iterable[Any]) -> dict[str, list[_Coincidencia]]:
+    grupos: dict[str, list[_Coincidencia]] = defaultdict(list)
+    for f in filas:
+        grupos[f.valor].append(_Coincidencia(uuid.UUID(str(f.id)), bool(f.vigente)))
+    return grupos
+
+
+class _Resolvedor:
+    """Los niveles de `identificar_bulto(elegir_por_guia=False)` para un conjunto de códigos, con una consulta
+    por nivel en lugar de una por código."""
+
+    def __init__(self, s: Session, codigos: set[str]) -> None:
+        lista = sorted(codigos)
+        params = {"codigos": lista, "terminales": _TERMINALES}
+        etiquetas = {c: leida for c in lista if (leida := leer_etiqueta(c)) is not None}
+        self._etiquetas: dict[tuple[str, int], uuid.UUID] = {}
+        if etiquetas:
+            guias = sorted({g for g, _ in etiquetas.values()})
+            for f in s.execute(_POR_ETIQUETA, {"guias": guias, "conector": _CONECTOR}):
+                self._etiquetas[(f.guia_lucg, int(f.posicion))] = uuid.UUID(str(f.bulto_id))
+        self._leidas = etiquetas
+        self._por_codigo = _agrupar(s.execute(_POR_CODIGO, params))
+        self._por_guia = _agrupar(s.execute(_POR_GUIA, params))
+        self._por_referencia = _agrupar(s.execute(_POR_REFERENCIA, params))
+        envios = sorted({c.id for g in (*self._por_guia.values(), *self._por_referencia.values()) for c in g})
+        self._bultos: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+        if envios:
+            for f in s.execute(_BULTOS_DE_ENVIOS, {"envios": envios}):
+                self._bultos[uuid.UUID(str(f.envio_id))].append(uuid.UUID(str(f.id)))
+
+    def lectura(self, codigo: str) -> Lectura | None:
+        """BULTO, LEER_CODIGO_BULTO o AMBIGUO; None si el resolvedor diría NO_ENCONTRADO."""
+        leida = self._leidas.get(codigo)
+        if leida is not None and (bulto := self._etiquetas.get(leida)) is not None:
+            return "BULTO", bulto
+        por_codigo = _vigentes(self._por_codigo.get(codigo, []))
+        if len(por_codigo) == 1:
+            return "BULTO", por_codigo[0].id
+        if por_codigo:
+            return "AMBIGUO", None
+        for nivel in (self._por_guia, self._por_referencia):
+            envios = _vigentes(nivel.get(codigo, []))
+            if len(envios) > 1:
+                return "AMBIGUO", None
+            if envios:
+                bultos = self._bultos.get(envios[0].id, [])
+                if not bultos:
+                    return None
+                return ("BULTO", bultos[0]) if len(bultos) == 1 else ("LEER_CODIGO_BULTO", None)
+        return None

@@ -14,6 +14,9 @@
   de custodia (Pitfall 6): la custodia y la hoja vigente pasan a quien recibe; quien entrega no hace nada.
   Solo desde EN_PODER_REPARTIDOR de otro repartidor (Pitfall 5: un bulto en GUIA_CREADA nunca entra al viaje
   troncal por aquí).
+- `recibir_bulto` (fase 3.2, T-3.2-32): la única escritura de CUSTODIA_REPARTIDOR, que usan la lectura en
+  línea y la cola de `/sync/eventos`. Los eventos guardan el `dispositivo_id` del teléfono activo (T-3.2-31).
+  `hoja_de_hoy` es pública: la usan la descarga y la cola.
 
 No hay rechazo ni dato de rechazo (D-04, PR-11). Escrituras con `Idempotency-Key` (regla 4; ámbitos
 `hojas_ruta.recepciones` y `.transferencias`, cuerpo sin la hora del dispositivo) e ids
@@ -24,7 +27,9 @@ y los payloads de ruta (`_verificar_custodios`, `_validar_rutas`). Salidas sin d
 """
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import text
@@ -35,7 +40,7 @@ from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.modules.bodega.comun import bloquear_envio
 from app.modules.bodega.errores import BultoNoEncontrado
-from app.modules.envios.esquemas import EventoNuevo
+from app.modules.envios.esquemas import EventoNuevo, EventoRegistrado
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.resolver import Terminal, identificar_bulto
 from app.modules.envios.servicio import registrar_evento
@@ -138,7 +143,7 @@ def _bulto_bloqueado(s: Session, bulto_id: uuid.UUID) -> _Bulto | None:
     return _leer_bulto(s, bulto_id)
 
 
-def _hoja_de_hoy(s: Session, usuario_id: uuid.UUID, *, bloquear: bool = False) -> Hoja | None:
+def hoja_de_hoy(s: Session, usuario_id: uuid.UUID, *, bloquear: bool = False) -> Hoja | None:
     """La hoja de hoy (Bogotá) no CERRADA del repartidor cuyo usuario es `usuario_id`; con `bloquear`, con
     candado compartido (y vuelta a mirar el estado ya con el candado)."""
     hoja_id = s.execute(_HOJA_DE_HOY, {"u": usuario_id, "f": hoy_bogota()}).scalar_one_or_none()
@@ -157,7 +162,7 @@ def mi_hoja(s: Session, principal: Principal) -> MiHojaOut:
     tiene (o si la de hoy ya se cerró)."""
     fijar_contexto(s, principal)
     hoy = hoy_bogota()
-    h = _hoja_de_hoy(s, uuid.UUID(principal.user_id))
+    h = hoja_de_hoy(s, uuid.UUID(principal.user_id))
     if h is None:
         return MiHojaOut(fecha=hoy, hoja=None)
     bultos = bultos_de_hoja(s, h.id)
@@ -178,7 +183,14 @@ def mi_hoja(s: Session, principal: Principal) -> MiHojaOut:
 # --- recibir (D-02, D-04) ---------------------------------------------------------------------------------
 
 
-def recibir(s: Session, principal: Principal, datos: RecepcionIn, clave: str) -> RecepcionOut:
+def recibir(
+    s: Session,
+    principal: Principal,
+    datos: RecepcionIn,
+    clave: str,
+    *,
+    dispositivo_id: str | None = None,
+) -> RecepcionOut:
     """Lee un bulto y, si está ASIGNADO en la hoja de hoy del repartidor, lo recibe en la misma llamada.
     Reenviar con la misma clave y código devuelve la misma respuesta sin otro evento; con otro código, 422
     IDEMPOTENCY_KEY_REUTILIZADA. La hora del dispositivo no entra en la comparación.
@@ -192,7 +204,7 @@ def recibir(s: Session, principal: Principal, datos: RecepcionIn, clave: str) ->
         ambito="hojas_ruta.recepciones",
         clave=clave,
         cuerpo={"codigo": datos.codigo},
-        ejecutar=lambda: _recibir(s, actor, datos, clave).model_dump(mode="json"),
+        ejecutar=lambda: _recibir(s, actor, datos, clave, dispositivo_id).model_dump(mode="json"),
     )
     salida = RecepcionOut.model_validate(respuesta)
     if salida.resultado == "TRANSFERIBLE":
@@ -206,8 +218,43 @@ def _conteos(s: Session, hoja_id: uuid.UUID) -> dict[str, int]:
     return {"recibidos": int(f.recibidos), "total": int(f.total)}
 
 
-def _recibir(s: Session, actor: uuid.UUID, datos: RecepcionIn, clave: str) -> RecepcionOut:
-    h = _hoja_de_hoy(s, actor, bloquear=True)
+def recibir_bulto(
+    s: Session,
+    actor: uuid.UUID,
+    hoja: Hoja,
+    bulto: _Bulto,
+    *,
+    evento_id: uuid.UUID,
+    hora_dispositivo: datetime | None,
+    dispositivo_id: str | None,
+    anotaciones: Mapping[str, Any] | None = None,
+) -> EventoRegistrado:
+    """La única forma de recibir (T-3.2-32): CUSTODIA_REPARTIDOR del bulto ASIGNADO en `hoja` con el
+    repartidor como actor, `{hoja_ruta_id, vehiculo_id}` (R34) y el teléfono que lo leyó (T-3.2-31). La usan
+    la lectura en línea y la cola de `/sync/eventos`; quien llama ya tiene la hoja (FOR SHARE) y el envío
+    (FOR UPDATE) bloqueados y comprobó que el bulto está ASIGNADO en esa hoja. `anotaciones` son marcas del
+    servidor (D-15) que `registrar_evento` valida."""
+    return registrar_evento(
+        s,
+        EventoNuevo(
+            id=evento_id,
+            envio_id=bulto.envio_id,
+            bulto_id=bulto.id,
+            tipo=TipoEvento.CUSTODIA_REPARTIDOR,
+            actor_tipo=ActorTipo.USUARIO,
+            actor_id=actor,
+            hora_dispositivo=hora_dispositivo,
+            dispositivo_id=dispositivo_id,
+            payload={"hoja_ruta_id": str(hoja.id), "vehiculo_id": str(hoja.vehiculo_id)},
+        ),
+        anotaciones=anotaciones,
+    )
+
+
+def _recibir(
+    s: Session, actor: uuid.UUID, datos: RecepcionIn, clave: str, dispositivo_id: str | None
+) -> RecepcionOut:
+    h = hoja_de_hoy(s, actor, bloquear=True)
     if h is None:
         return RecepcionOut(resultado="SIN_HOJA")
     identificado = identificar_bulto(s, datos.codigo, admite=_ADMITE, elegir_por_guia=False)
@@ -218,18 +265,14 @@ def _recibir(s: Session, actor: uuid.UUID, datos: RecepcionIn, clave: str) -> Re
         return RecepcionOut(resultado="NO_ENCONTRADO", **_conteos(s, h.id))
 
     if b.estado == _ASIGNADO and b.hoja_ruta_id == h.id:
-        evento = registrar_evento(
+        evento = recibir_bulto(
             s,
-            EventoNuevo(
-                id=uuid.uuid5(NAMESPACE_RUTAS, f"recepciones:{clave}:{b.id}"),
-                envio_id=b.envio_id,
-                bulto_id=b.id,
-                tipo=TipoEvento.CUSTODIA_REPARTIDOR,
-                actor_tipo=ActorTipo.USUARIO,
-                actor_id=actor,
-                hora_dispositivo=datos.hora_dispositivo,
-                payload={"hoja_ruta_id": str(h.id), "vehiculo_id": str(h.vehiculo_id)},
-            ),
+            actor,
+            h,
+            b,
+            evento_id=uuid.uuid5(NAMESPACE_RUTAS, f"recepciones:{clave}:{b.id}"),
+            hora_dispositivo=datos.hora_dispositivo,
+            dispositivo_id=dispositivo_id,
         )
         recibido = _leer_bulto(s, b.id)
         return RecepcionOut(
@@ -256,7 +299,14 @@ def _terminal(t: Terminal, conteos: dict[str, int]) -> RecepcionOut:
 # --- transferir (D-03) ------------------------------------------------------------------------------------
 
 
-def transferir(s: Session, principal: Principal, datos: TransferenciaIn, clave: str) -> TransferenciaOut:
+def transferir(
+    s: Session,
+    principal: Principal,
+    datos: TransferenciaIn,
+    clave: str,
+    *,
+    dispositivo_id: str | None = None,
+) -> TransferenciaOut:
     """Quien recibe registra la transferencia de un bulto que tiene otro repartidor (después de una lectura
     TRANSFERIBLE). Reenviar con la misma clave y bulto devuelve la misma respuesta sin otro evento."""
     fijar_contexto(s, principal)
@@ -266,13 +316,15 @@ def transferir(s: Session, principal: Principal, datos: TransferenciaIn, clave: 
         ambito="hojas_ruta.transferencias",
         clave=clave,
         cuerpo={"bulto_id": str(datos.bulto_id)},
-        ejecutar=lambda: _transferir(s, actor, datos, clave).model_dump(mode="json"),
+        ejecutar=lambda: _transferir(s, actor, datos, clave, dispositivo_id).model_dump(mode="json"),
     )
     return TransferenciaOut.model_validate(respuesta)
 
 
-def _transferir(s: Session, actor: uuid.UUID, datos: TransferenciaIn, clave: str) -> TransferenciaOut:
-    h = _hoja_de_hoy(s, actor, bloquear=True)
+def _transferir(
+    s: Session, actor: uuid.UUID, datos: TransferenciaIn, clave: str, dispositivo_id: str | None
+) -> TransferenciaOut:
+    h = hoja_de_hoy(s, actor, bloquear=True)
     if h is None:
         raise SinHojaHoy()
     b = _bulto_bloqueado(s, datos.bulto_id)
@@ -292,6 +344,7 @@ def _transferir(s: Session, actor: uuid.UUID, datos: TransferenciaIn, clave: str
             actor_tipo=ActorTipo.USUARIO,
             actor_id=actor,
             hora_dispositivo=datos.hora_dispositivo,
+            dispositivo_id=dispositivo_id,
             # Sin la clave de custodia (Pitfall 6): la custodia queda con el actor, quien recibe.
             payload={
                 "hoja_ruta_id": str(h.id),

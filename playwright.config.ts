@@ -46,7 +46,7 @@ export default defineConfig({
     },
     {
       name: "local-driver",
-      testMatch: [/driver-offline/, /prototipo-pwa/, /driver-hoja/],
+      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -56,9 +56,10 @@ export default defineConfig({
       },
     },
     {
-      // WebKit con el perfil de iPhone: la prueba real en el teléfono es de campo (fase 0.3).
+      // WebKit con el perfil de iPhone: compuerta sin red de 3.2 (D-19); la prueba real en el teléfono es de campo (3.5).
+      // Los specs fijan navigator.standalone = true (e2e/driver-sesion.ts, Pitfall 3) para pasar la pantalla de instalar.
       name: "local-driver-webkit",
-      testMatch: /prototipo-pwa/,
+      testMatch: /driver-sin-red\.spec/,
       use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
     },
     {
@@ -78,7 +79,7 @@ export default defineConfig({
     {
       // chromium: D-13 se prueba en chromium; la prueba real en iPhone es de la fase 0.3.
       name: "dev-driver",
-      testMatch: [/driver-offline/, /prototipo-pwa/, /driver-hoja/],
+      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -86,6 +87,13 @@ export default defineConfig({
         geolocation: geolocalizacion,
         launchOptions: camaraFalsa,
       },
+      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
+    },
+    {
+      // Compuerta sin red de 3.2 en WebKit (D-19) contra dev, con su propio repartidor (4, Pitfall 11).
+      name: "dev-driver-webkit",
+      testMatch: /driver-sin-red\.spec/,
+      use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
       metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
     },
     // Consola real de IMILE (fase 1.5): recorre repartidores, liquidación y cierre con datos reales de dev, así que no deja
@@ -208,18 +216,6 @@ export default defineConfig({
       testMatch: /acta-pantallas/,
       use: { ...devices["Pixel 7"], baseURL: web, geolocation: geolocalizacion },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
-    },
-    {
-      name: "acta-pwa-android",
-      testMatch: /acta-pantallas/,
-      use: { ...devices["Pixel 7"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
-      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
-    },
-    {
-      name: "acta-pwa-iphone",
-      testMatch: /acta-pantallas/,
-      use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
-      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
     },
     {
       // Línea base visual: sitio público en producción (solo lectura, sin secreto).

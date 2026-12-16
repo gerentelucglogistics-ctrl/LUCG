@@ -1,0 +1,87 @@
+[
+  {
+    "entrada": " lucg000000123-01 ",
+    "salida": "LUCG000000123-01",
+    "nota": "etiqueta LUCG en minúsculas con espacios: canónica"
+  },
+  {
+    "entrada": "LUCG000000123-01",
+    "salida": "LUCG000000123-01",
+    "nota": "etiqueta LUCG canónica: igual"
+  },
+  {
+    "entrada": "LUCG000000123'01",
+    "salida": "LUCG000000123-01",
+    "nota": "lector HID con distribución EE. UU.: «'» en lugar de «-»"
+  },
+  {
+    "entrada": "lucg000000123'07\n",
+    "salida": "LUCG000000123-07",
+    "nota": "apóstrofo, minúsculas y salto de línea del lector"
+  },
+  {
+    "entrada": "LUCG000000123-99",
+    "salida": "LUCG000000123-99",
+    "nota": "posición 99: la mayor reconocida"
+  },
+  {
+    "entrada": "LUCG000000123-00",
+    "salida": "LUCG000000123-00",
+    "nota": "posición 00 no reconocida: solo se recorta"
+  },
+  {
+    "entrada": "lucg000000123-100",
+    "salida": "lucg000000123-100",
+    "nota": "posición de tres dígitos no reconocida: solo se recorta, sin mayúsculas"
+  },
+  {
+    "entrada": " LUCG000000123 ",
+    "salida": "LUCG000000123",
+    "nota": "guía LUCG sola: solo se recorta"
+  },
+  {
+    "entrada": "lucg000000123",
+    "salida": "lucg000000123",
+    "nota": "guía LUCG sola en minúsculas: no se cambia"
+  },
+  {
+    "entrada": "LUCG00000123-01",
+    "salida": "LUCG00000123-01",
+    "nota": "guía de 8 dígitos: no es etiqueta"
+  },
+  {
+    "entrada": "LUCG000000123-01X",
+    "salida": "LUCG000000123-01X",
+    "nota": "sufijo extra: no es etiqueta"
+  },
+  {
+    "entrada": "CAJA-1 ",
+    "salida": "CAJA-1",
+    "nota": "rótulo libre de bulto: solo se recorta"
+  },
+  {
+    "entrada": "6201234567890",
+    "salida": "6201234567890",
+    "nota": "código IMILE: igual (nunca se reetiqueta)"
+  },
+  {
+    "entrada": "\t6201234567890 ",
+    "salida": "6201234567890",
+    "nota": "código IMILE con tabulador y espacio: se recorta"
+  },
+  {
+    "entrada": "",
+    "salida": "",
+    "nota": "vacío"
+  },
+  {
+    "entrada": "   ",
+    "salida": "",
+    "nota": "solo espacios: vacío"
+  },
+  {
+    "entrada": "                                                                                                                                                                                                   lucg000000123-01",
+    "salida": "lucg000000123-01",
+    "nota": "más larga que MAX_LEIDO (200): no se mira como etiqueta, solo se recorta"
+  }
+]

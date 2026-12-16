@@ -1,54 +1,75 @@
-// Contadores de la cola local y estado de red para la cabecera de la PWA. Sin dependencias nuevas:
+// Contadores de la cola local y estado de red para la cabecera de la PWA (D-17). Sin dependencias nuevas:
 // liveQuery de dexie + useSyncExternalStore (el contador se actualiza solo cuando cambia IndexedDB).
 import { liveQuery } from "dexie";
 import { useSyncExternalStore } from "react";
 import { db } from "../db";
 
 export interface ContadoresCola {
+  /** Del usuario de la sesión: pendiente + enviando. */
   porSincronizar: number;
   rechazados: number;
-  fotosPorSubir: number;
+  rechazadosNoVistos: number;
+  /** Por subir o rechazados sin ver de otro usuario en este teléfono: no se suben ni se borran con esta sesión (D-04). */
+  deOtroUsuario: number;
+  /** hora_dispositivo del pendiente más viejo del usuario de la sesión. */
   masAntiguo: string | null;
+  alertaDosHoras: boolean;
 }
 
-const VACIO: ContadoresCola = { porSincronizar: 0, rechazados: 0, fotosPorSubir: 0, masAntiguo: null };
+export const DOS_HORAS_MS = 2 * 60 * 60 * 1000;
+const RELOJ_MS = 60_000;
 
-async function leerContadores(): Promise<ContadoresCola> {
-  const [eventos, fotosPorSubir] = await Promise.all([
+const VACIO: ContadoresCola = { porSincronizar: 0, rechazados: 0, rechazadosNoVistos: 0, deOtroUsuario: 0, masAntiguo: null, alertaDosHoras: false };
+
+const conAlerta = (masAntiguo: string | null, ahora: number) => masAntiguo !== null && ahora - Date.parse(masAntiguo) > DOS_HORAS_MS;
+
+export async function leerContadores(ahora: number = Date.now()): Promise<ContadoresCola> {
+  const [usuario, eventos] = await Promise.all([
+    db.meta.get("usuario_id"),
     db.eventos_pendientes.where("estado").anyOf("pendiente", "enviando", "rechazado").toArray(),
-    db.fotos_pendientes.where("estado").equals("pendiente").count(),
   ]);
-  const porSincronizar = eventos.filter((e) => e.estado !== "rechazado");
-  const rechazados = eventos.length - porSincronizar.length;
-  const horas = porSincronizar.map((e) => e.hora_dispositivo).sort();
-  return { porSincronizar: porSincronizar.length, rechazados, fotosPorSubir, masAntiguo: horas[0] ?? null };
+  const propios = eventos.filter((e) => e.usuario_id === usuario?.valor);
+  const porSubir = propios.filter((e) => e.estado !== "rechazado");
+  const rechazados = propios.filter((e) => e.estado === "rechazado");
+  const masAntiguo = porSubir.map((e) => e.hora_dispositivo).sort()[0] ?? null;
+  return {
+    porSincronizar: porSubir.length,
+    rechazados: rechazados.length,
+    rechazadosNoVistos: rechazados.filter((e) => !e.visto).length,
+    // Por subir o rechazados que su dueño aún no vio (CR-01): esperan a que esa persona ingrese aquí.
+    deOtroUsuario: eventos.filter((e) => e.usuario_id !== usuario?.valor && (e.estado !== "rechazado" || !e.visto)).length,
+    masAntiguo,
+    alertaDosHoras: conAlerta(masAntiguo, ahora),
+  };
 }
 
 let actual: ContadoresCola = VACIO;
 const oyentes = new Set<() => void>();
 let suscripcion: { unsubscribe: () => void } | null = null;
+let reloj: ReturnType<typeof setInterval> | null = null;
 
-function iguales(a: ContadoresCola, b: ContadoresCola): boolean {
-  return a.porSincronizar === b.porSincronizar && a.rechazados === b.rechazados && a.fotosPorSubir === b.fotosPorSubir && a.masAntiguo === b.masAntiguo;
+const iguales = (a: ContadoresCola, b: ContadoresCola) => (Object.keys(a) as (keyof ContadoresCola)[]).every((k) => a[k] === b[k]);
+
+function publicar(nuevo: ContadoresCola): void {
+  if (iguales(actual, nuevo)) return;
+  actual = nuevo;
+  oyentes.forEach((o) => o());
 }
 
 function suscribir(avisar: () => void): () => void {
   oyentes.add(avisar);
   if (!suscripcion) {
-    suscripcion = liveQuery(leerContadores).subscribe({
-      next: (nuevo) => {
-        if (iguales(actual, nuevo)) return;
-        actual = nuevo;
-        oyentes.forEach((o) => o());
-      },
-      error: () => {},
-    });
+    suscripcion = liveQuery(() => leerContadores()).subscribe({ next: publicar, error: () => {} });
+    // La alerta de 2 h cambia con el tiempo aunque IndexedDB no cambie.
+    reloj = setInterval(() => publicar({ ...actual, alertaDosHoras: conAlerta(actual.masAntiguo, Date.now()) }), RELOJ_MS);
   }
   return () => {
     oyentes.delete(avisar);
     if (oyentes.size === 0) {
       suscripcion?.unsubscribe();
       suscripcion = null;
+      if (reloj) clearInterval(reloj);
+      reloj = null;
     }
   };
 }

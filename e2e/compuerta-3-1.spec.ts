@@ -3,7 +3,7 @@ import path from "node:path";
 import { devices, type Page } from "@playwright/test";
 import { expect as expectBase } from "./bypass";
 import { apiConSesion, haySesion as hay, testConSesion as test } from "./consola";
-import { entrar, escribirCodigo, lista, type DestinoDriver } from "./driver-sesion";
+import { entrar, escribirCodigo, esperarEstado, type DestinoDriver } from "./driver-sesion";
 import { fueraDelRepo } from "./fuera-del-repo";
 import { hoyBogota } from "./recepcion-datos";
 import {
@@ -340,12 +340,12 @@ test.describe("recibir: A recibe sus bultos en el driver de dev", () => {
 
     const { contexto, page } = await entrar(browser, repartidorA!, destino());
     try {
+      // Desde 3.2 «Mi hoja» se dibuja de la ruta descargada: cada bulto pasa de «Por recibir» a «Recibido» cuando la
+      // cola sube la recepción.
       for (const codigo of e.codigos) {
-        const fila = new RegExp(`^${codigo} · `);
-        await expect(lista(page, "Por recibir").getByText(fila)).toBeVisible();
+        await esperarEstado(page, codigo, "Por recibir");
         await escribirCodigo(page, codigo);
-        await expect(lista(page, "Recibidos").getByText(fila)).toBeVisible();
-        await expect(lista(page, "Por recibir").getByText(fila)).toHaveCount(0);
+        await esperarEstado(page, codigo, "Recibido");
       }
     } finally {
       await contexto.close();
@@ -371,7 +371,7 @@ test.describe("transferir: B recibe de A el bulto 2 y salida de la hoja de A", (
       await expect(sesionB.page.getByText(`Lo tiene ${e.a.nombre}`)).toBeVisible();
       await sesionB.page.getByRole("button", { name: "Recibir", exact: true }).click();
       await expect(sesionB.page.getByText(/^Recibido: /)).toBeVisible();
-      await expect(lista(sesionB.page, "Recibidos").getByText(new RegExp(`^${codigo} · `))).toBeVisible();
+      await esperarEstado(sesionB.page, codigo, "Recibido");
     } finally {
       await sesionB.contexto.close();
     }

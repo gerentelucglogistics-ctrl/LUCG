@@ -5,41 +5,89 @@ description: Protocolo sin conexión de la app del repartidor: cola local, idemp
 
 # PWA sin conexión
 
+Contrato vigente desde la fase 3.2 (ADR-030). La única escritura de la cola en 3.2 es `CUSTODIA_REPARTIDOR` (recibir
+un bulto de la hoja); entregas, novedades, fotos y firmas llegan en 3.3 y 3.4 como **tipos de ítem nuevos**, no rutas.
+
 ## Qué se permite sin red
-Ver ruta y datos del destinatario; confirmar recepción física por escaneo contra la lista local; registrar entrega
-(receptor, firma, fotos, coordenadas, recaudo); registrar novedad. **No**: transferencias, reasignaciones, recibir
-nuevas asignaciones.
+Ver la ruta descargada del día y los datos del destinatario; confirmar recepción física por escaneo contra la lista
+local (`lecturas`); desde 3.3, registrar entrega (receptor, firma, fotos, coordenadas, recaudo) y novedad. **No**:
+transferencias, reasignaciones, recibir nuevas asignaciones (requieren red).
 
 ## Cola local (Dexie, `apps/driver/src/db.ts`)
-Esquema Dexie v2 (la v1 se conserva). Tablas: `ruta` (instantánea con versión), `bultos`, `eventos_pendientes`
-{id uuid, tipo, envio_ref, bulto_ref, hora_dispositivo, payload, estado: pendiente|enviando|aceptado|rechazado,
-intentos, motivo, lote_id}, `fotos_pendientes` {id, evento_id, clase: foto|firma, datos (ArrayBuffer), tipo, bytes,
-estado}, `borradores`, `pasos_prueba` y `eventos_enviados` (copia de aceptados/duplicados, máx. 50, para el reenvío).
-Nada se borra hasta que el servidor confirme aceptado o duplicado.
-- Las fotos se guardan como **ArrayBuffer**, no Blob (bugs de Blob en IndexedDB de WebKit): se escriben una sola vez con
-  id nuevo (`add`, nunca `put`) y se releen para comprobar `byteLength` (`guardarFoto` lanza `FOTO_NO_GUARDADA`).
-- La firma se guarda como JPEG en `fotos_pendientes` con `clase="firma"`.
+Esquema Dexie **v3** (v1 y v2 se conservan declaradas; v3 borra `ruta` y `bultos` porque Dexie no cambia la clave
+primaria, y vacía la cola v2, que solo podía traer tipos del prototipo de 0.3). Tablas:
+- `rutas` (clave `fecha`): ruta descargada del día {versión, generada_en, descargada_en, hoja, paradas}. La pantalla se
+  dibuja siempre desde aquí (D-07).
+- `bultos_ruta` (clave `bulto_id`; índices `fecha`, `envio_id`, `estado_local`): guía, código mostrado, posición,
+  estado del servidor al descargar y `estado_local` (`por_recibir` | `recibido_pendiente` | `recibido`).
+- `lecturas` (clave `[fecha+codigo]`): lo que respondería el servidor a cada código leído (D-12, D-16). Se resuelve en el
+  teléfono sin red; nunca se guarda el texto leído en eventos.
+- `eventos_pendientes` (índices `estado`, `hora_dispositivo`, `lote_id`, `seq`, `fecha`, `usuario_id`). Ítem
+  **autocontenido**: {id uuid del teléfono, `usuario_id` de la sesión que lo registró, tipo, fecha de la ruta, `seq`,
+  hora_dispositivo, payload, guía, código_mostrado, estado: pendiente | enviando | aceptado | rechazado, intentos,
+  motivo, lote_id, visto}. Con guía y código, «No se pudo subir» se muestra aunque la ruta ya no esté.
+- `seq`: contador monotónico en `meta`; es el **orden de creación** y el único orden de envío (nunca la hora del
+  dispositivo: el reloj puede retroceder).
+- `meta` (clave `clave`): usuario_id, dispositivo_id, seq, ultima_descarga, persistente, telefono, motivo_revocacion,
+  autorizacion.
+- `eventos_enviados`: copia de aceptados y duplicados (máx. 50) para el reenvío de la prueba guiada.
+- `fotos_pendientes`, `borradores`, `pasos_prueba` (lista guiada de 3.2, solo dev).
+
+Borrado (D-09): **nada sale de la cola hasta que el servidor responde aceptado o duplicado** (única ruta de
+`bulkDelete`). Los rechazados quedan con `motivo` hasta que el repartidor los ve. Las rutas y bultos de días
+anteriores se limpian; un ítem pendiente nunca.
 - `conReintento` reabre la base y reintenta una vez ante `DatabaseClosedError` (iOS cierra IndexedDB en segundo plano).
-- Fase 0.3: el contrato se valida contra `/api/v1/prueba-campo/*` (desechable); en 3.5 pasa a `/sync/eventos` y
-  `/evidencias/urls`.
+- Fotos y firma (siguen para **3.3**): se guardan como **ArrayBuffer**, no Blob (WebKit pierde Blobs de IndexedDB),
+  se escriben una sola vez con id nuevo (`add`, nunca `put`) y se releen para comprobar `byteLength`
+  (`FOTO_NO_GUARDADA`). La firma va como JPEG con `clase="firma"`.
 
 ## Sincronización
-- `POST /api/v1/sync/eventos` con lotes de ≤50 en orden cronológico, cabecera `Idempotency-Key` = id del lote.
-- Respuesta por ítem: aceptado | duplicado | rechazado {motivo}. Aceptado y duplicado → borrar de la cola.
-  Rechazado → conservar, mostrar al repartidor, enviar a bandeja del coordinador.
-- Fotos: tras aceptado, pedir URLs firmadas (`POST /evidencias/urls`), subir a Storage, `PATCH` para confirmar.
-- Disparadores: al reconectar (`online`), al abrir la app, al volver a primer plano, cada 2 min si hay pendientes;
-  Background Sync en Android cuando exista.
-- Mostrar siempre el contador de pendientes; alerta a las 2 h.
+`POST /api/v1/sync/eventos` (permiso `sync.eventos`; cliente `@lucg/api-client`, `operation_id` `sync_eventos`).
+- Cuerpo `LoteSyncIn` {`lote_id` uuid, `items` 1..50}; ítem `ItemSyncIn` {id uuid, tipo (texto 1..40), hora_dispositivo
+  con zona, payload ≤ 8 KB}, sin claves extra. Cabecera `Idempotency-Key` **igual a `lote_id`** (si no, 422
+  `IDEMPOTENCY_KEY_DISTINTA_DEL_LOTE`) y `X-Dispositivo-Id` (la pone `lib.ts`).
+- La forma del lote produce 422 del lote; el **tipo se valida por ítem** (`TIPO_NO_ADMITIDO`) y el payload de cada tipo
+  también (`PAYLOAD_INVALIDO`): una app más vieja o más nueva no tumba la cola.
+- Idempotencia con **ámbito por usuario** (`sync.eventos:<usuario>`): reenviar el mismo lote devuelve lo guardado; con
+  otro cuerpo → 422 `IDEMPOTENCY_KEY_REUTILIZADA`. La app reintenta **una vez con un lote nuevo** (los ítems son
+  idempotentes por su id: el mismo ítem en otro lote es `duplicado`; el mismo id con otro contenido es
+  `ITEM_REUTILIZADO`).
+- El servidor procesa en el orden recibido (la app manda por `seq`), cada ítem en su SAVEPOINT. Respuesta
+  `LoteSyncOut` con `ItemSyncOut` {id, resultado: aceptado | duplicado | rechazado, motivo, hora_servidor}.
+  Aceptado y duplicado → borrar de la cola (y `bultos_ruta.estado_local = recibido`). Rechazado → conservar, mostrar
+  (bandeja del repartidor; la del coordinador es de 3.5).
+- Motivos estables (`app/modules/sync/errores.py`, la app los traduce y tiene texto por defecto): `TIPO_NO_ADMITIDO`,
+  `PAYLOAD_INVALIDO`, `SIN_HOJA`, `BULTO_NO_ENCONTRADO`, `NO_EN_TU_HOJA`, `LO_TIENE_OTRO`, `TELEFONO_DESACTIVADO`,
+  `ITEM_REUTILIZADO`, más cualquier `ErrorDominio.codigo` de `registrar_evento` (p. ej. `HOJA_CERRADA`).
+- **Códigos de bloqueo que no tocan la cola**: `DISPOSITIVO_NO_REGISTRADO`, `DISPOSITIVO_REVOCADO`, `SESION_REVOCADA`
+  (403/409 del lote): los ítems vuelven a pendiente, se guarda el estado del teléfono en `meta.telefono` y cambia la
+  pantalla. 401 → refrescar sesión sin tocar la cola. Sin red o timeout (15 s) → pendiente. Cualquier otro error del
+  lote entero (4xx o 5xx) → pendiente con el mismo `lote_id` y la cola espera al siguiente disparo: no es una decisión
+  sobre los ítems. Solo el `rechazado` por ítem marca un ítem rechazado (WR-05 de la revisión de 3.2).
+- Solo se suben los ítems del `usuario_id` de la sesión; los de otro usuario esperan y nunca viajan con este token.
+- Ciclo **«teléfono → subir → bajar»** (single-flight): `GET /dispositivos/mio`, subir la cola, y solo con teléfono
+  ACTIVO descargar la ruta (`/hojas-ruta/mia/descarga`).
+- Disparadores (sin Background Sync, que iPhone no tiene): al abrir, con `online`, al volver a primer plano y cada 2 min
+  mientras haya pendientes del usuario. Mostrar siempre el contador de pendientes y el último intento.
+- `/evidencias/urls` (URLs firmadas, subir a Storage, `PATCH` para confirmar) es de **3.3**.
 
 ## Reglas
-- Toda hora lleva `hora_dispositivo`; el servidor añade `hora_servidor`.
-- Compresión de fotos en canvas a ≤300 KB y 1600 px de lado mayor; marca de agua con guía y hora.
+- Toda hora lleva `hora_dispositivo`; el servidor añade `hora_servidor`. Hora absurda (margen 10 min): se conserva la
+  del teléfono y la marca va en `payload._servidor`.
+- **Sesión por dispositivo** (ADR-030 §1-2): el teléfono genera `dispositivo_id` y lo manda en `X-Dispositivo-Id`; la
+  fila de `app.dispositivos_repartidor` lo liga al `session_id` del JWT (la cabecera sola no autoriza). Registrar un
+  teléfono nuevo revoca el anterior (`REEMPLAZADO`); el coordinador también puede revocar (`COORDINADOR`).
+- Teléfono **revocado**: sube su cola (lo registrado antes de `revocado_en` se acepta; lo posterior →
+  `TELEFONO_DESACTIVADO`), no descarga la ruta y **no encola** escrituras nuevas. `SESION_REVOCADA` cierra la sesión
+  local sin borrar la cola.
+- Compresión de fotos (3.3) en canvas a ≤300 KB y 1600 px de lado mayor; marca de agua con guía y hora.
 - Solicitar `navigator.storage.persist()` al instalar. En iPhone no hay Background Sync: sincronizar al abrir.
-- Sesión ligada al dispositivo (`dispositivo_id` en localStorage + registro en API); si el servidor la revoca, la app
-  bloquea escritura pero conserva la cola.
+- Nunca se reutilizan los endpoints de la prueba de campo de 0.3 (retirados en 3.2, D-21).
 
 ## Pruebas (Playwright)
-- `context.setOffline(true)` → registrar 3 entregas con foto → `setOffline(false)` → verificar en consola 3 eventos,
-  0 duplicados, fotos presentes. Repetir el envío del mismo lote → 3 duplicados, 0 nuevos.
+- `e2e/driver-sin-red.spec.ts` corre en Chromium (Pixel 7) y WebKit (iPhone 15); WebKit se abre en modo `standalone`
+  (instalada). Un repartidor distinto por proyecto para que las colas no se crucen.
+- `context.setOffline(true)` → recibir bultos por escaneo → `setOffline(false)` → verificar eventos en la API, 0
+  duplicados. Reenviar el mismo lote → solo duplicados, 0 nuevos.
 - Rechazo: transferir el bulto desde consola mientras la app está sin red → al sincronizar, ítem rechazado visible.
+- Revocación: revocar el teléfono con cola pendiente → sube lo previo, no descarga, no encola.

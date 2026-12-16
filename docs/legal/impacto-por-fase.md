@@ -33,8 +33,11 @@ Las obligaciones de operador habilitado tienen su campo diseñado desde ya, aunq
 | Licencia y conductor autorizado | 3.1 | Documento `LICENCIA` con `categoria`; licencia ausente, vencida o de categoría que no incluye la requerida por el vehículo bloquea (`LICENCIA_AUSENTE`, `LICENCIA_VENCIDA`, `LICENCIA_CATEGORIA`), igual que un conductor no autorizado; la jerarquía de categorías B y C es un supuesto que valida el abogado (ADR-029, A1) | D-16; PR-13 |
 | Relación de vehículos | 3.1 | Exportable XLSX bajo demanda desde la consola: placa, tipo, propietario, SOAT y RTM con vencimiento, conductores autorizados; sin archivos con datos reales en el repositorio | D-18; HP-03 |
 | Seguridad vial y no subordinación | 3.1 | Sin rechazo registrado ni indicador por repartidor: si no escanea un bulto, sigue asignado y el coordinador lo desasigna; los únicos bloqueos son legales (SOAT, RTM, licencia, conductor autorizado); sin Plan Estratégico de Seguridad Vial hasta que gerencia lo decida (diferido) | D-04; PR-11; PR-15 |
-| Autorización del repartidor en la PWA | 3.2 | Texto de autorización con aceptación registrada en `aceptaciones_legales`; datos sensibles solo si son necesarios | D-12; DP-02; DP-03; DP-04 |
-| GPS solo durante la ruta | 3.2 | La PWA activa la ubicación con la ruta iniciada y la apaga al cerrarla; retención corta | D-12; DP-13 |
+| Autorización del repartidor en la PWA | 3.2 | Pantalla de aceptación al registrar el teléfono, con el aviso de privacidad visible, registrada en `aceptaciones_legales` (ADR-022); mientras el texto siga en borrador no bloquea y muestra el aviso en borrador; al publicarse la versión pasa a obligatoria sin fase nueva (409 `AUTORIZACION_REQUERIDA`); el texto ya menciona el GPS de 3.3; sin cláusulas de subordinación; datos sensibles solo si son necesarios (ADR-030) | D-12; DP-02; DP-03; DP-04; DP-13; PR-11; 3.2 D-05 |
+| Revocación del teléfono del repartidor | 3.2 | El coordinador revoca el teléfono activo con motivo, en `app.auditoria`; es una medida de seguridad (pérdida, robo, cambio de equipo), no una sanción ni un indicador por repartidor (ADR-030) | PR-11; 3.2 D-02 |
+| Ruta descargada con datos del destinatario | 3.2 | Solo los datos mínimos para entregar (nombre, teléfono, dirección, municipio, zona, indicaciones, recaudo), nunca documento, valor declarado ni remitente; solo al teléfono activo; borrado local al cambiar de día o salir sin pendientes; sin datos personales en la caché del service worker (ADR-030) | DP-03; 3.2 D-06; 3.2 D-09 |
+| Envíos del aliado sin destinatario | 3.2 | Si el archivo de llegada del operador aliado del contrato no trae destinatario, teléfono ni dirección, la tarjeta de la parada no ofrece mapa, llamada ni WhatsApp y nunca inventa datos (ver la nota bajo la tabla; ADR-030) | 3.2 D-06; 3.2 D-10 |
+| GPS solo durante la ruta | 3.3 | La PWA activa la ubicación con la ruta iniciada (RUTA_INICIADA, 3.3) y la apaga al cerrarla; retención corta; 3.2 no toma ubicación (ADR-030) | D-12; DP-13; 3.2 D-20 |
 | Prueba de entrega | 3.3 | Payload del evento: `receptor_nombre`, `receptor_documento`, observaciones, fecha y hora (UTC y dispositivo), intentos, `motivo_devolucion`; firma y fotos con URL firmada | D-08; HP-06; HP-07; DP-14 |
 | Intentos de entrega en días hábiles | 3.4 | Al menos 2 intentos con no más de 3 días hábiles entre ellos | HP-08 |
 | PQR y consultas | 4.3 | `pqr` con CUN (solo servicio propio), campos de la CRC, `vence_en` con calendario de festivos y recursos; revisar en 4.3 si la CRC reformó el régimen postal; los plazos son parámetro (D-11) | D-11; HP-10; HP-11 |
@@ -49,6 +52,9 @@ Las obligaciones de operador habilitado tienen su campo diseñado desde ya, aunq
 | Retención y purga por tipo de dato | futura | Catálogo `politicas_retencion(codigo text unique, nombre, descripcion, activo, dias, accion, base_legal)`; conservación de guías y pruebas por 3 años; soportes de pago por 10 años | D-13; HP-12; DP-10; DP-15; PR-12 |
 | Registro Nacional de Bases de Datos | futura | LUCG no está obligada hoy; se revisa si cambian los activos | D-14; DP-11 |
 | Campos de póliza no migrados | futura | `aseguradora`, `numero_poliza`, `tipo`, `tope`, `deducible`, `vigente_desde`, `vigente_hasta`; en el siniestro `poliza_id`, `numero_reclamo`, `valor_reclamado`, `valor_pagado` | D-10; PS-07 |
+
+Nota de 3.2 (ADR-030): envíos IMILE: el archivo de llegada no trae destinatario, teléfono ni dirección; la tarjeta de
+la parada no ofrece mapa, llamada ni WhatsApp y nunca inventa datos (3.2).
 
 ## Lo que 0.4 no construye
 

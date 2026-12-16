@@ -9,8 +9,8 @@ import sys
 indice, commit, firma = sys.argv[1:4]
 entradas = json.load(open(indice, encoding="utf-8"))
 ESTADOS = ["normal", "cargando", "vacio", "error", "sin-conexion"]
-PROYECTOS = ["acta-consola", "acta-consola-movil", "acta-pwa-android", "acta-pwa-iphone"]
-APPS = [("consola", "Consola"), ("pwa", "Aplicación del repartidor")]
+PROYECTOS = ["acta-consola", "acta-consola-movil"]
+APPS = [("consola", "Consola")]
 
 
 def llave(e):
@@ -29,8 +29,7 @@ def por_pantalla(app):
 print("# Acta de pantallas · fase 0.3\n")
 print(f"Versión del repositorio: `{commit}`\n")
 print("Ambiente de las capturas: dev.\n")
-print("- Consola: https://app-dev.lucglogistics.com")
-print("- Aplicación del repartidor: https://repartidor-dev.lucglogistics.com\n")
+print("- Consola: https://app-dev.lucglogistics.com\n")
 print("## Índice\n")
 for app, titulo in APPS:
     pantallas = por_pantalla(app)

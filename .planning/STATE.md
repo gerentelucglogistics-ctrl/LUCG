@@ -3,18 +3,18 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: 03.2
-current_phase_name: PWA base
-current_plan: 0
-status: ready_to_discuss
-stopped_at: Phase 3.1 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
-last_updated: "2026-12-12T18:00:00.000Z"
-last_activity: 2026-12-12
+current_phase_name: pwa-base
+current_plan: 20
+status: executing
+stopped_at: Phase 3.1 closed in dev (plan 20); prod waits for jaras97
+last_updated: "2026-12-16T21:09:19.402Z"
+last_activity: 2026-12-16
 progress:
   total_phases: 38
   completed_phases: 18
-  total_plans: 243
-  completed_plans: 243
-  percent: 45
+  total_plans: 264
+  completed_plans: 262
+  percent: 47
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -22,7 +22,12 @@ progress:
 ## Dónde vamos
 
 **Hito H3 · siguiente fase: 3.2 PWA base (instalación, sesión por dispositivo, descarga de ruta, cola local)**:
-`/clear` y `/gsd:discuss-phase 3.2` (ejecutor de vuelta en sonnet).
+contexto (D-01..D-21), investigación, patrones, validación y **21 planes en 15 olas** listos el 2026-12-16 en
+`.planning/phases/03.2-pwa-base/` (rama `fase/03.2-pwa-base`; plan-checker aprobado en 3 iteraciones; ADR-030 y
+migración 0022 en los planes 01 y 03): `/clear` y `/gsd:execute-phase 3.2` (**ejecutor en opus** durante la fase
+crítica; el plan 20 lo devuelve a sonnet). Resueltas con la recomendación de RESEARCH, a confirmar por el usuario:
+IMILE sin datos del destinatario → tarjeta sin mapa/llamada/WhatsApp; ruta de otro día sin red → aviso sin bloquear;
+lista guiada solo en dev; `GET /hojas-ruta/mia` se conserva un ciclo y se retira en 3.5.
 Nota para 3.2 (de 3.1, ADR-029 §7): el driver ya tiene sesión real del repartidor, router único en `/` y «Mi hoja»
 (`apps/driver/src/hoja/MiHoja.tsx`) en línea: ver la hoja de hoy, recibir bulto por bulto (CUSTODIA_REPARTIDOR) y
 recibir transferencias (TRANSFERENCIA), con `Idempotency-Key` fija por lectura; la regla «hoja de hoy, no CERRADA» está
@@ -421,19 +426,19 @@ por `promover-prod.sh`, merge `8229452`); único paso humano de prod: jaras97 ap
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.2 — PWA base
+**Current focus:** Phase 03.2 — pwa-base
 
 ## Current Position
 
-Phase: 03.2 (PWA base) — READY TO DISCUSS
-Plan: 0 (sin planear)
+Phase: 03.2 (pwa-base) — EXECUTING
+Plan: 20 of 21
 **Current Phase:** 03.2
-**Current Phase Name:** PWA base
-**Current Plan:** 0
-**Total Plans in Phase:** TBD
-**Status:** Phase 03.1 closed in dev (cycle 2 and promotion in plan 20, Task 2); next: discuss 03.2
-**Last Activity:** 2026-12-12
-**Last Activity Description:** Phase 03.1 plan 20: traceability D-01..D-18, requirements, roadmap, state, cycle 2 and promotion
+**Current Phase Name:** pwa-base
+**Current Plan:** 20
+**Total Plans in Phase:** 21
+**Status:** Ready to execute
+**Last Activity:** 2026-12-16
+**Last Activity Description:** Phase 03.2 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 

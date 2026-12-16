@@ -23,7 +23,6 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | liquidacion.ver | ✓ | ✓ |  |  |  |  |  |
 | liquidacion.editar | ✓ | ✓ |  |  |  |  |  |
 | liquidacion.cerrar | ✓ | ✓ |  |  |  |  |  |
-| prueba_campo.registrar | ✓ |  |  | ✓ |  |  |  |
 | cuentas.ver | ✓ | ✓ |  |  |  |  |  |
 | cuentas.editar | ✓ | ✓ |  |  |  |  |  |
 | contratos.editar | ✓ | ✓ |  |  |  |  |  |
@@ -69,6 +68,10 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | hojas_ruta.asignar | ✓ | ✓ | ✓ |  |  |  |  |
 | hojas_ruta.salida | ✓ | ✓ | ✓ |  |  |  |  |
 | hojas_ruta.mia | ✓ |  |  | ✓ |  |  |  |
+| dispositivos.registrar | ✓ |  |  | ✓ |  |  |  |
+| sync.eventos | ✓ |  |  | ✓ |  |  |  |
+| repartidores.telefono_ver | ✓ | ✓ |  |  |  |  |  |
+| repartidores.telefono_revocar | ✓ | ✓ |  |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -124,6 +127,22 @@ vehículos y hojas son de la operación de LUCG.
 - `hojas_ruta.mia`: el repartidor ve solo su hoja y recibe o se transfiere bultos (D-01..D-03); la recepción y la
   transferencia exigen además `envios.custodia_repartidor` en el evento. El repartidor no arma hojas ni asigna.
 - No hay permiso de rechazo (D-04, PR-11): un bulto que el repartidor no escanea sigue ASIGNADO.
+
+## Permisos de teléfono del repartidor y sincronización (fase 3.2)
+
+D-01, D-02 y D-13 de la fase 3.2 (ADR-030). Todos son solo internos (ámbito `lucg`); ningún rol externo los tiene: los
+teléfonos son del personal de LUCG.
+
+- `dispositivos.registrar`: el repartidor registra su teléfono (uno activo; el nuevo reemplaza al anterior) y consulta
+  el suyo (superadministrador, repartidor).
+- `sync.eventos`: el repartidor sube su cola local por `/sync/eventos`; cada ítem exige además el permiso por evento
+  (`envios.custodia_repartidor` para CUSTODIA_REPARTIDOR) (superadministrador, repartidor).
+- `repartidores.telefono_ver`: ver el teléfono activo de cada repartidor en la consola (superadministrador,
+  coordinador).
+- `repartidores.telefono_revocar`: revocar el teléfono activo de un repartidor con motivo, en `app.auditoria`
+  (superadministrador, coordinador). Bodega no revoca (D-02).
+- Revocar no es una sanción ni un indicador por repartidor (PR-11): es una medida de seguridad por pérdida, robo o
+  cambio de equipo, y la cola que el teléfono ya tenía se sube.
 
 ## Permisos por evento
 

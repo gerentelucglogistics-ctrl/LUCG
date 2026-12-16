@@ -68,6 +68,13 @@ Decisiones:
   `EventoIdReutilizado.diferencias` (D-11 de 1.2), solo nombres, nunca valores. Un evento del conector
   guardado sin `ubicacion_id` (antes de 0014) se compara como si fuera la bodega principal (D-15 de 2.2).
 - `EventoRegistrado.envio_creado` (D-06 de 1.2): True solo si este registro creó el envío.
+- Anotaciones del servidor (D-15 de 3.2, ADR-030 §4): `anotaciones` es un kwarg del servidor (nunca del
+  cliente, que no puede mandar `_servidor`) con la lista cerrada `ANOTACIONES_SERVIDOR`; se validan antes del
+  permiso (PayloadInvalido, sin valores en el mensaje) y se mezclan en `_servidor` junto a `conflicto` y
+  `responsables`. La columna `hora_dispositivo` conserva siempre la del teléfono (regla 7): la marca
+  `hora_dispositivo_descartada` va aparte. Como `_servidor` no participa en la idempotencia, un reenvío con
+  otras anotaciones o sin ellas es duplicado y gana la primera versión. La presencia de `_servidor` ya no
+  significa conflicto: las consultas que excluyen conflictos miran la clave `conflicto`.
 """
 
 import json
@@ -76,7 +83,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import RowMapping, text
 from sqlalchemy.exc import IntegrityError
@@ -146,14 +153,40 @@ class _EnvioBloqueado:
     proyeccion: ProyeccionEnvio
 
 
+#: Anotaciones que el servidor deja en `_servidor` (D-15 de 3.2, ADR-030 §4): clave → valores admitidos.
+ANOTACIONES_SERVIDOR: Final[Mapping[str, frozenset[Any]]] = {
+    "hora_dispositivo_descartada": frozenset({"FUTURA", "ANTERIOR_A_ASIGNACION"}),
+    "dispositivo_revocado": frozenset({True}),
+}
+
+
+def _validar_anotaciones(anotaciones: Mapping[str, Any]) -> None:
+    """Lista cerrada de `ANOTACIONES_SERVIDOR`; el mensaje nombra la clave, nunca el valor."""
+    for clave, valor in anotaciones.items():
+        admitidos = ANOTACIONES_SERVIDOR.get(clave)
+        # `type(valor) is bool` evita que 1 pase por True (1 == True y hash(1) == hash(True)).
+        if admitidos is None or not any(valor == a and type(valor) is type(a) for a in admitidos):
+            raise PayloadInvalido(f"Anotación del servidor no admitida: {clave}")
+
+
 def registrar_evento(
-    s: Session, ev: EventoNuevo, *, envio_nuevo: DatosEnvioNuevo | None = None
+    s: Session,
+    ev: EventoNuevo,
+    *,
+    envio_nuevo: DatosEnvioNuevo | None = None,
+    anotaciones: Mapping[str, Any] | None = None,
 ) -> EventoRegistrado:
-    """Registra un evento y actualiza la proyección del envío y sus bultos en la transacción de `s`."""
+    """Registra un evento y actualiza la proyección del envío y sus bultos en la transacción de `s`.
+
+    `anotaciones` (D-15 de 3.2, ADR-030 §4): marcas del servidor de `ANOTACIONES_SERVIDOR` que van en
+    `payload._servidor`; no cambian la idempotencia ni la columna `hora_dispositivo`.
+    """
     if ev.envio_id is None and envio_nuevo is None:
         raise PayloadInvalido("El evento necesita envio_id o los datos del envío nuevo")
     if ev.bulto_id is not None and envio_nuevo is not None:
         raise PayloadInvalido("Un evento por bulto va sobre un envío existente, sin datos de envío nuevo")
+    anotaciones = dict(anotaciones or {})
+    _validar_anotaciones(anotaciones)
     actor = _exigir_permiso(s, ev)
 
     existente = _evento_existente(s, ev.id)
@@ -161,7 +194,7 @@ def registrar_evento(
         return _duplicado(s, existente, ev, envio_nuevo)
 
     try:
-        return _registrar(s, ev, envio_nuevo, actor)
+        return _registrar(s, ev, envio_nuevo, actor, anotaciones)
     except _YaRegistrado:
         pass
     except IntegrityError as e:
@@ -194,7 +227,11 @@ def _restriccion(e: IntegrityError) -> str | None:
 
 
 def _registrar(
-    s: Session, ev: EventoNuevo, envio_nuevo: DatosEnvioNuevo | None, actor: "_Actor | None"
+    s: Session,
+    ev: EventoNuevo,
+    envio_nuevo: DatosEnvioNuevo | None,
+    actor: "_Actor | None",
+    anotaciones: Mapping[str, Any],
 ) -> EventoRegistrado:
     """Paso 3: todo en un SAVEPOINT; cualquier excepción (incluida _YaRegistrado) lo revierte (D-05)."""
     with s.begin_nested():
@@ -242,6 +279,7 @@ def _registrar(
             servidor = {"conflicto": resultado.conflicto, "estado_actual": estado.value}
         if ev.tipo is TipoEvento.FALTANTE:
             servidor["responsables"] = _responsables(resultado)
+        servidor.update(anotaciones)  # D-15 de 3.2: claves ajenas a conflicto y responsables (lista cerrada)
         if servidor:
             payload[CLAVE_SERVIDOR] = servidor
         _insertar_evento(s, ev, envio, hora, payload)

@@ -433,6 +433,32 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"dispositivos_repartidor": {
+                  Row: {
+                    "almacenamiento_persistente": boolean | null,"dispositivo_id": string,"estado": string,"id": string,"instalada": boolean,"modelo": string | null,"motivo_revocacion": string | null,"navegador": string | null,"registrado_en": string,"revocado_en": string | null,"revocado_por": string | null,"sesion_id": string,"sistema": string | null,"ultima_sincronizacion_en": string | null,"usuario_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "almacenamiento_persistente"?: boolean | null,"dispositivo_id": string,"estado"?: string,"id"?: string,"instalada"?: boolean,"modelo"?: string | null,"motivo_revocacion"?: string | null,"navegador"?: string | null,"registrado_en"?: string,"revocado_en"?: string | null,"revocado_por"?: string | null,"sesion_id": string,"sistema"?: string | null,"ultima_sincronizacion_en"?: string | null,"usuario_id": string
+                  }
+                  Update: {
+                    "almacenamiento_persistente"?: boolean | null,"dispositivo_id"?: string,"estado"?: string,"id"?: string,"instalada"?: boolean,"modelo"?: string | null,"motivo_revocacion"?: string | null,"navegador"?: string | null,"registrado_en"?: string,"revocado_en"?: string | null,"revocado_por"?: string | null,"sesion_id"?: string,"sistema"?: string | null,"ultima_sincronizacion_en"?: string | null,"usuario_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "dispositivos_repartidor_revocado_por_fkey"
+      columns: ["revocado_por"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "dispositivos_repartidor_usuario_id_fkey"
+      columns: ["usuario_id"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"envios": {
                   Row: {
                     "actualizado_en": string,"creado_en": string,"cuenta_id": string,"custodia_id": string | null,"custodia_tipo": Database["app"]['Enums']["tipo_custodia"],"datos_incompletos": boolean,"destinatario": NonNullable<Json>,"direccion": string | null,"estado_facturacion": Database["app"]['Enums']["estado_facturacion"],"estado_operativo": Database["app"]['Enums']["estado_operativo"],"estado_recaudo": Database["app"]['Enums']["estado_recaudo"],"fecha_limite": string | null,"guia_lucg": string,"id": string,"marcas": (string)[],"monto_recaudo": number | null,"municipio_codigo": string | null,"remitente": NonNullable<Json>,"servicio": string | null,"valor_declarado": number | null,"zona_id": string | null

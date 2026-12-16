@@ -40,6 +40,14 @@ sembrar-local-repartidor:
 sembrar-local-repartidor-2:
 	./scripts/sembrar-usuario-repartidor.sh local 2
 
+# Repartidor de la compuerta 3.2 en Chromium (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_3, E2E_PASS_REPARTIDOR_3)
+sembrar-local-repartidor-3:
+	./scripts/sembrar-usuario-repartidor.sh local 3
+
+# Repartidor de la compuerta 3.2 en WebKit (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_4, E2E_PASS_REPARTIDOR_4)
+sembrar-local-repartidor-4:
+	./scripts/sembrar-usuario-repartidor.sh local 4
+
 # Pruebas unitarias e integración (API) y unitarias (apps)
 test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
@@ -52,6 +60,8 @@ test:
 	cd apps/api && uv run coverage report --include="app/modules/inventario/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/vehiculos/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/hojas_ruta/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/dispositivos/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/sync/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
 	pnpm test
 

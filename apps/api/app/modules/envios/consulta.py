@@ -109,9 +109,11 @@ def obtener_envio(s: Session, envio_id: uuid.UUID, *, interno: bool = True) -> d
 #
 # Los módulos no comparten tablas: el conector IMILE (controles de calidad, 1.3) pide aquí los datos de
 # envíos y eventos en vez de leerlos con SQL propio. Solo lectura (regla 3: solo `registrar_evento` escribe
-# eventos) y siempre con el contexto RLS de `s`. Se excluyen los eventos con `payload._servidor`
-# (CLAVE_SERVIDOR): son los repetidos con otra hora (conflicto, Pitfall 4 de 1.2) y contarlos duplicaría
-# entregas. Los días son de America/Bogota; los límites se convierten a UTC en Python para usar el índice
+# eventos) y siempre con el contexto RLS de `s`. Se excluyen los eventos con `payload._servidor.conflicto`
+# (CLAVE_SERVIDOR -> 'conflicto'): son los repetidos con otra hora (Pitfall 4 de 1.2) y contarlos duplicaría
+# entregas. ADR-030 §4: _servidor no implica conflicto (también lleva anotaciones del servidor, D-15 de 3.2,
+# y esos eventos sí cuentan); por eso se mira la clave `conflicto` y no la presencia de `_servidor`.
+# Los días son de America/Bogota; los límites se convierten a UTC en Python para usar el índice
 # (cuenta_id, tipo, hora_dispositivo) de 0007.
 
 # `ll`: llegadas sin conflicto del envío de cada entrega. Municipio de la primera (orden de la derivación),
@@ -124,8 +126,9 @@ _ENTREGAS_DEL_DIA = text(
     "  (array_agg(l.payload ->> 'municipio_codigo' order by l.hora_servidor, l.id))[1] as municipio,"
     "  count(*) as n, max(l.hora_servidor) as marca"
     "  from app.eventos l where l.envio_id = v.envio_id and l.tipo = 'IMILE_LLEGADA'"
-    "  and (l.payload -> cast(:clave as text)) is null) ll"
-    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    "  and (l.payload -> cast(:clave as text) -> 'conflicto') is null) ll"
+    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
     " and v.hora_dispositivo >= :inicio and v.hora_dispositivo < :fin"
     " order by v.hora_dispositivo, v.id"
 )
@@ -137,12 +140,12 @@ _MARCAS_POR_DIA = text(
     " max(greatest(v.hora_servidor, ll.marca)) as marca"
     " from unnest(cast(:dias as date[])) as d(dia)"
     " join app.eventos v on v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
-    " and (v.payload -> cast(:clave as text)) is null"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
     " and v.hora_dispositivo >= (d.dia::timestamp at time zone 'America/Bogota')"
     " and v.hora_dispositivo < ((d.dia + 1)::timestamp at time zone 'America/Bogota')"
     " cross join lateral (select count(*) as n, max(l.hora_servidor) as marca"
     "  from app.eventos l where l.envio_id = v.envio_id and l.tipo = 'IMILE_LLEGADA'"
-    "  and (l.payload -> cast(:clave as text)) is null) ll"
+    "  and (l.payload -> cast(:clave as text) -> 'conflicto') is null) ll"
     " group by d.dia"
 )
 
@@ -155,13 +158,15 @@ _DIAS_DESDE = text(
     " on p.cuenta_id = c.id"
     " cross join lateral ("
     " select (v.hora_dispositivo at time zone 'America/Bogota')::date as dia from app.eventos v"
-    " where v.cuenta_id = c.id and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " where v.cuenta_id = c.id and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
     " and v.hora_servidor >= coalesce(p.desde, '-infinity')"
     " union"
     " select (v.hora_dispositivo at time zone 'America/Bogota')::date from app.eventos l"
     " join app.eventos v on v.envio_id = l.envio_id and v.tipo = 'IMILE_ENTREGA'"
-    " and (v.payload -> cast(:clave as text)) is null"
-    " where l.cuenta_id = c.id and l.tipo = 'IMILE_LLEGADA' and (l.payload -> cast(:clave as text)) is null"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
+    " where l.cuenta_id = c.id and l.tipo = 'IMILE_LLEGADA'"
+    " and (l.payload -> cast(:clave as text) -> 'conflicto') is null"
     " and l.hora_servidor >= coalesce(p.desde, '-infinity')"
     ") d order by c.id, d.dia"
 )
@@ -169,12 +174,13 @@ _DIAS_DESDE = text(
 _DIAS_DE_ENTREGA = text(
     "select distinct (v.hora_dispositivo at time zone 'America/Bogota')::date as dia from app.eventos v"
     " where v.envio_id = any(:ids) and v.tipo = 'IMILE_ENTREGA'"
-    " and (v.payload -> cast(:clave as text)) is null order by dia"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null order by dia"
 )
 
 _ENTREGAS_POR_DIA = text(
     "select (v.hora_dispositivo at time zone 'America/Bogota')::date as dia, count(*) as n from app.eventos v"
-    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
     " and (cast(:inicio as timestamptz) is null or v.hora_dispositivo >= :inicio)"
     " and (cast(:fin as timestamptz) is null or v.hora_dispositivo < :fin)"
     " group by dia order by dia"
@@ -194,7 +200,8 @@ _ENTREGAS_PARA_CARGOS = text(
     " e.estado_operativo::text as estado_operativo,"
     " row_number() over (partition by v.envio_id order by v.hora_dispositivo desc, v.id desc) = 1 as ultima"
     " from app.eventos v join app.envios e on e.id = v.envio_id"
-    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
     " and (cast(:desde as timestamptz) is null or v.hora_dispositivo >= :desde)"
     " and (cast(:hasta as timestamptz) is null or v.hora_dispositivo <= :hasta)"
     " and (cast(:ids as uuid[]) is null or v.envio_id in (select w.envio_id from app.eventos w"
@@ -206,7 +213,8 @@ _ENTREGAS_PARA_CARGOS = text(
 
 _ENTREGAS_POR_DA = text(
     "select v.payload ->> 'da_normalizado' as da, count(*) as n from app.eventos v"
-    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
     " and coalesce(v.payload ->> 'da_normalizado', '') <> ''"
     " group by da order by da"
 )
@@ -214,7 +222,8 @@ _ENTREGAS_POR_DA = text(
 # Por cuenta con `exists`: usa el índice (cuenta_id, tipo, ...) en vez de recorrer todos los eventos.
 _CUENTAS_CON_ENTREGAS = text(
     "select c.id from app.cuentas c where exists (select 1 from app.eventos v"
-    " where v.cuenta_id = c.id and v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null)"
+    " where v.cuenta_id = c.id and v.tipo = 'IMILE_ENTREGA'"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null)"
     " order by c.id"
 )
 
@@ -222,7 +231,7 @@ _CUENTAS_CON_ENTREGAS = text(
 _PERIODOS_CON_ENTREGAS = text(
     "select distinct to_char(v.hora_dispositivo at time zone 'America/Bogota', 'YYYY-MM')"
     " from app.eventos v join app.envios e on e.id = v.envio_id"
-    " where v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text)) is null"
+    " where v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
 )
 
 _GUIAS_ALIADO = text(

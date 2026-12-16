@@ -1,9 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { AuthError, AuthRetryableFetchError } from "@supabase/supabase-js";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Guardia } from "./Guardia";
 import { Ingreso } from "./Ingreso";
+import { haySesionGuardada, useSesion } from "./useSesion";
 
 const simulado = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -65,6 +67,114 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+});
+
+const CLAVE_SESION = "sb-proyecto-auth-token";
+const sinRed = () => new AuthRetryableFetchError("Failed to fetch", 0);
+
+/** Devuelve la función que Supabase llamaría en cada cambio de sesión. */
+function oyenteDeSesion(): (evento: string, sesion: unknown) => void {
+  return simulado.onAuthStateChange.mock.calls[0][0];
+}
+
+describe("Sesión sin red (D-03)", () => {
+  it("haySesionGuardada solo reconoce la clave sb-<ref>-auth-token", () => {
+    expect(haySesionGuardada()).toBe(false);
+    localStorage.setItem("lucg.dispositivo_id", "d1");
+    expect(haySesionGuardada()).toBe(false);
+    localStorage.setItem(CLAVE_SESION, "{}");
+    expect(haySesionGuardada()).toBe(true);
+  });
+
+  it("sin red y con la sesión guardada queda en sin-red y la guardia deja pasar", async () => {
+    localStorage.setItem(CLAVE_SESION, "{}");
+    simulado.getSession.mockResolvedValue({ data: { session: null }, error: sinRed() });
+    montar("/");
+    expect(await screen.findByText("Mi hoja")).toBeInTheDocument();
+    const { result } = renderHook(() => useSesion());
+    await waitFor(() => expect(result.current.estado).toBe("sin-red"));
+  });
+
+  it("sin red al abrir y con la sesión guardada pasa a sin-red sin esperar los reintentos de Supabase", async () => {
+    // Con el token vencido y sin red, getSession reintenta el refresco ~30 s antes de responder (D-03).
+    enRed(false);
+    localStorage.setItem(CLAVE_SESION, "{}");
+    simulado.getSession.mockReturnValue(new Promise(() => {}));
+    montar("/");
+    expect(await screen.findByText("Mi hoja")).toBeInTheDocument();
+    const { result } = renderHook(() => useSesion());
+    expect(result.current.estado).toBe("sin-red");
+  });
+
+  it("sin red al abrir, si getSession trae la sesión (token vigente) pasa a con-sesion", async () => {
+    enRed(false);
+    localStorage.setItem(CLAVE_SESION, "{}");
+    simulado.getSession.mockResolvedValue({ data: { session: SESION } });
+    const { result } = renderHook(() => useSesion());
+    await waitFor(() => expect(result.current.estado).toBe("con-sesion"));
+  });
+
+  it("sin red al abrir y sin sesión guardada espera a getSession y va al ingreso", async () => {
+    enRed(false);
+    simulado.getSession.mockResolvedValue({ data: { session: null }, error: sinRed() });
+    const { result } = renderHook(() => useSesion());
+    expect(result.current.estado).toBe("cargando");
+    await waitFor(() => expect(result.current.estado).toBe("sin-sesion"));
+  });
+
+  it("sin red y sin sesión guardada va al ingreso", async () => {
+    simulado.getSession.mockResolvedValue({ data: { session: null }, error: sinRed() });
+    const { result } = renderHook(() => useSesion());
+    await waitFor(() => expect(result.current.estado).toBe("sin-sesion"));
+  });
+
+  it("un error que no es de red va al ingreso aunque haya sesión guardada", async () => {
+    localStorage.setItem(CLAVE_SESION, "{}");
+    simulado.getSession.mockResolvedValue({ data: { session: null }, error: new AuthError("Invalid Refresh Token", 400) });
+    montar("/");
+    expect(await screen.findByRole("button", { name: "Entrar" })).toBeInTheDocument();
+    expect(screen.queryByText("Mi hoja")).not.toBeInTheDocument();
+  });
+
+  it("en sin-red, un SIGNED_OUT con la sesión aún guardada no cambia el estado", async () => {
+    localStorage.setItem(CLAVE_SESION, "{}");
+    simulado.getSession.mockResolvedValue({ data: { session: null }, error: sinRed() });
+    const { result } = renderHook(() => useSesion());
+    await waitFor(() => expect(result.current.estado).toBe("sin-red"));
+    act(() => oyenteDeSesion()("SIGNED_OUT", null));
+    expect(result.current.estado).toBe("sin-red");
+  });
+
+  it("en sin-red, un SIGNED_OUT tras borrar la sesión guardada va a sin-sesion", async () => {
+    localStorage.setItem(CLAVE_SESION, "{}");
+    simulado.getSession.mockResolvedValue({ data: { session: null }, error: sinRed() });
+    const { result } = renderHook(() => useSesion());
+    await waitFor(() => expect(result.current.estado).toBe("sin-red"));
+    localStorage.removeItem(CLAVE_SESION);
+    act(() => oyenteDeSesion()("SIGNED_OUT", null));
+    expect(result.current.estado).toBe("sin-sesion");
+  });
+
+  it("un INITIAL_SESSION sin sesión antes de getSession no adelanta el ingreso", async () => {
+    localStorage.setItem(CLAVE_SESION, "{}");
+    let resolver: (v: unknown) => void = () => {};
+    simulado.getSession.mockReturnValue(new Promise((r) => (resolver = r)));
+    const { result } = renderHook(() => useSesion());
+    act(() => oyenteDeSesion()("INITIAL_SESSION", null));
+    expect(result.current.estado).toBe("cargando");
+    await act(async () => resolver({ data: { session: null }, error: sinRed() }));
+    expect(result.current.estado).toBe("sin-red");
+  });
+
+  it("en sin-red, un SIGNED_IN con sesión pasa a con-sesion", async () => {
+    localStorage.setItem(CLAVE_SESION, "{}");
+    simulado.getSession.mockResolvedValue({ data: { session: null }, error: sinRed() });
+    const { result } = renderHook(() => useSesion());
+    await waitFor(() => expect(result.current.estado).toBe("sin-red"));
+    act(() => oyenteDeSesion()("SIGNED_IN", SESION));
+    expect(result.current).toEqual({ estado: "con-sesion", sesion: SESION });
+  });
 });
 
 describe("Guardia", () => {

@@ -60,6 +60,10 @@ EXCEPCIONES_SIN_CUENTA: dict[str, str] = {
     "vehiculos": "vehículo de la operación de LUCG, una hoja cruza cuentas (ADR-029): solo interno",
     "vehiculo_conductores": "conductores del vehículo de LUCG; la hoja cruza cuentas (ADR-029): solo interno",
     "hojas_ruta": "la hoja de un repartidor lleva bultos de varias cuentas (ADR-029): solo interno",
+    "dispositivos_repartidor": (
+        "teléfonos del personal de LUCG; el repartidor no pertenece a una cuenta (ADR-012, ADR-030):"
+        " solo interno"
+    ),
     "tipos_vehiculo": "catálogo global de códigos estables (regla 8): lectura para todos, escritura interna",
     "categorias_licencia": "catálogo global de códigos estables (regla 8): lectura global, escritura interna",
 }

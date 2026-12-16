@@ -83,6 +83,8 @@ export const claves = {
   hojasListas: ["hojas", "fecha"] as const,
   hojasFecha: (fecha: string) => ["hojas", "fecha", fecha] as const,
   hoja: (id: string) => ["hojas", "ficha", id] as const,
+  // Teléfono activo de cada repartidor (3.2, D-02).
+  telefonos: ["dispositivos", "telefonos"] as const,
 };
 
 /** Filas por página de las tablas del tablero. */
@@ -444,6 +446,41 @@ export function useEditarRepartidor() {
     ({ id, cambios }: { id: string; cambios: Esquemas["RepartidorCambiosIn"] }) =>
       api.PATCH("/api/v1/repartidores/{repartidor_id}", { params: { path: { repartidor_id: id } }, body: cambios }),
     useInvalidarRepartidor(),
+  );
+}
+
+// --- Teléfono del repartidor (3.2, D-02): la API decide cuál es el activo; la consola lo muestra y pide revocarlo ---
+
+export type TelefonoRepartidor = Esquemas["TelefonoRepartidorOut"];
+
+/**
+ * Teléfono activo de cada repartidor, indexado por `repartidor_id`; un repartidor sin teléfono no aparece.
+ * `habilitado` evita la consulta para quien no tiene `repartidores.telefono_ver` (la API respondería 403).
+ */
+export function useTelefonosRepartidores(habilitado = true) {
+  return useQuery({
+    queryKey: claves.telefonos,
+    enabled: habilitado,
+    queryFn: async () => {
+      const telefonos = datos(await api.GET("/api/v1/dispositivos/telefonos"));
+      return new Map(telefonos.map((t) => [t.repartidor_id, t]));
+    },
+  });
+}
+
+/**
+ * Revoca el teléfono activo de un repartidor con motivo. `claveIdempotencia` es fija por diálogo: un doble clic o un
+ * reintento no revoca dos veces. Con éxito o con rechazo se refresca la lista (otro coordinador pudo revocarlo antes).
+ */
+export function useRevocarTelefono(claveIdempotencia: string) {
+  const cliente = useQueryClient();
+  return useEscritura(
+    ({ repartidorId, motivo }: { repartidorId: string; motivo: string }) =>
+      api.POST("/api/v1/repartidores/{repartidor_id}/telefono/revocar", {
+        params: { path: { repartidor_id: repartidorId }, header: { "Idempotency-Key": claveIdempotencia } },
+        body: { motivo },
+      }),
+    () => cliente.invalidateQueries({ queryKey: claves.telefonos }),
   );
 }
 
