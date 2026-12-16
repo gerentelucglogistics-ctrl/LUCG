@@ -733,7 +733,7 @@ Plans:
 - [x] 03.2-15-PLAN.md — (ola 10) retiro del módulo prueba_campo de la API y skill pwa-offline al día
 - [x] 03.2-16-PLAN.md — (ola 11) «Mi hoja» local primero con escaneo sin red y avisos
 - [x] 03.2-17-PLAN.md — (ola 12) e2e: repartidores por proyecto, WebKit, sesión con teléfono registrado
-- [ ] 03.2-18-PLAN.md — (ola 13) compuerta sin red (driver-sin-red.spec.ts) en Chromium y WebKit
+- [x] 03.2-18-PLAN.md — (ola 13) compuerta sin red (driver-sin-red.spec.ts) en Chromium y WebKit
 - [ ] 03.2-19-PLAN.md — (ola 14) suite desde cero, ciclo 1 en dev con la 0022 y compuerta en dev
 - [ ] 03.2-20-PLAN.md — (ola 15) trazabilidad, requisitos, ciclo 2 y promoción a prod
 - [x] 03.2-21-PLAN.md — (ola 2) driver: sesión sin red, cabecera X-Dispositivo-Id y API fuera de Cache Storage (separado del plan 02)
