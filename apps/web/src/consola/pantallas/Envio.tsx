@@ -94,6 +94,39 @@ export function BuscarEnvio() {
   );
 }
 
+/** Marcas que el servidor deja en `payload._servidor` al recibir un evento de la cola del teléfono (D-15, ADR-030 §4). */
+const TEXTO_HORA_DESCARTADA: Record<string, string> = {
+  FUTURA: "Hora del teléfono descartada: el teléfono tenía una hora futura",
+  ANTERIOR_A_ASIGNACION: "Hora del teléfono descartada: anterior a la asignación",
+};
+const SUBIDO_DESDE_REVOCADO = "Subido desde un teléfono desactivado";
+
+/**
+ * Textos de las marcas del servidor de un evento; sin `_servidor` no hay ninguna. Cuando la hora del teléfono se
+ * descartó, la hora que se muestra ya es `hora_servidor` (la consola siempre pinta esa): la marca lo explica.
+ */
+function marcasServidor(payload: Record<string, unknown>): string[] {
+  const servidor = payload._servidor;
+  if (typeof servidor !== "object" || servidor === null) return [];
+  const { hora_dispositivo_descartada: descartada, dispositivo_revocado: revocado } = servidor as {
+    hora_dispositivo_descartada?: unknown;
+    dispositivo_revocado?: unknown;
+  };
+  const marcas: string[] = [];
+  if (typeof descartada === "string") marcas.push(TEXTO_HORA_DESCARTADA[descartada] ?? "Hora del teléfono descartada");
+  if (revocado === true) marcas.push(SUBIDO_DESDE_REVOCADO);
+  return marcas;
+}
+
+/** Línea secundaria del evento: el motivo de una corrección y las marcas del servidor. */
+function detalleEvento(tipo: string, payload: Record<string, unknown>): string | undefined {
+  const partes = [
+    ...(tipo === "CORRECCION" && typeof payload.motivo === "string" ? [payload.motivo] : []),
+    ...marcasServidor(payload),
+  ];
+  return partes.length > 0 ? partes.join(" · ") : undefined;
+}
+
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
   return (
     <div className="flex flex-col">
@@ -320,7 +353,7 @@ export function DetalleEnvio() {
                 nombre: textoEvento(ev.tipo),
                 fecha: fechaHora(ev.hora_servidor),
                 actor: ev.actor_tipo,
-                custodia: ev.tipo === "CORRECCION" && typeof ev.payload.motivo === "string" ? ev.payload.motivo : undefined,
+                custodia: detalleEvento(ev.tipo, ev.payload),
                 codigo: ev.tipo,
               }))}
             />

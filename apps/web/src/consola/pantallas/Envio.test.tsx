@@ -445,3 +445,56 @@ describe("Hoja de ruta vigente de cada bulto (R34)", () => {
     expect(within(lista).queryByText(/Hoja/)).not.toBeInTheDocument();
   });
 });
+
+describe("Marcas del servidor en los eventos (D-15)", () => {
+  function eventoCola(servidor?: Record<string, unknown>) {
+    return {
+      id: "v9",
+      tipo: "CUSTODIA_REPARTIDOR",
+      actor_tipo: "REPARTIDOR",
+      hora_servidor: "2026-12-10T14:00:00Z",
+      hora_dispositivo: "2027-01-01T05:00:00Z",
+      payload: servidor ? { _servidor: servidor } : {},
+    };
+  }
+
+  async function itemDelEvento(servidor?: Record<string, unknown>) {
+    responder(undefined, { data: { ...ENVIO, eventos: [eventoCola(servidor)] } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const codigo = await screen.findByText("CUSTODIA_REPARTIDOR");
+    return codigo.closest("li")!;
+  }
+
+  it("FUTURA: muestra la hora del servidor y la marca de hora futura", async () => {
+    const item = await itemDelEvento({ hora_dispositivo_descartada: "FUTURA" });
+    expect(within(item).getByText("2026-12-10 09:00")).toBeInTheDocument();
+    expect(item).not.toHaveTextContent("2027");
+    expect(item).toHaveTextContent("Hora del teléfono descartada: el teléfono tenía una hora futura");
+  });
+
+  it("ANTERIOR_A_ASIGNACION: la marca dice «anterior a la asignación»", async () => {
+    const item = await itemDelEvento({ hora_dispositivo_descartada: "ANTERIOR_A_ASIGNACION" });
+    expect(within(item).getByText("2026-12-10 09:00")).toBeInTheDocument();
+    expect(item).toHaveTextContent("Hora del teléfono descartada: anterior a la asignación");
+  });
+
+  it("dispositivo_revocado: «Subido desde un teléfono desactivado»", async () => {
+    const item = await itemDelEvento({ dispositivo_revocado: true });
+    expect(item).toHaveTextContent("Subido desde un teléfono desactivado");
+    expect(item).not.toHaveTextContent("Hora del teléfono descartada");
+  });
+
+  it("las dos marcas juntas se muestran separadas", async () => {
+    const item = await itemDelEvento({ hora_dispositivo_descartada: "FUTURA", dispositivo_revocado: true });
+    expect(item).toHaveTextContent(
+      "Hora del teléfono descartada: el teléfono tenía una hora futura · Subido desde un teléfono desactivado",
+    );
+  });
+
+  it("un evento sin _servidor se ve igual que antes", async () => {
+    const item = await itemDelEvento();
+    expect(within(item).getByText("2026-12-10 09:00")).toBeInTheDocument();
+    expect(item).not.toHaveTextContent(/descartada|desactivado/);
+    expect(within(item).getByText("REPARTIDOR")).toBeInTheDocument();
+  });
+});

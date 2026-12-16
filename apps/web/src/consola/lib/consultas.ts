@@ -453,10 +453,14 @@ export function useEditarRepartidor() {
 
 export type TelefonoRepartidor = Esquemas["TelefonoRepartidorOut"];
 
-/** Teléfono activo de cada repartidor, indexado por `repartidor_id`; un repartidor sin teléfono no aparece. */
-export function useTelefonosRepartidores() {
+/**
+ * Teléfono activo de cada repartidor, indexado por `repartidor_id`; un repartidor sin teléfono no aparece.
+ * `habilitado` evita la consulta para quien no tiene `repartidores.telefono_ver` (la API respondería 403).
+ */
+export function useTelefonosRepartidores(habilitado = true) {
   return useQuery({
     queryKey: claves.telefonos,
+    enabled: habilitado,
     queryFn: async () => {
       const telefonos = datos(await api.GET("/api/v1/dispositivos/telefonos"));
       return new Map(telefonos.map((t) => [t.repartidor_id, t]));
