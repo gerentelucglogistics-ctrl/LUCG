@@ -51,10 +51,6 @@ const vacio = (): ResultadoSync => ({ enviados: 0, aceptados: 0, duplicados: 0, 
 // Pitfall 7: el orden es el de creación en el teléfono (seq), nunca la hora del dispositivo (el reloj puede retroceder).
 const porSeq = (a: { seq: number }, b: { seq: number }) => a.seq - b.seq;
 
-// 401 se resuelve refrescando la sesión; 408 y 429 son transitorios. El resto de 4xx es permanente.
-const TRANSITORIOS_4XX = new Set([401, 408, 429]);
-const esRechazoPermanente = (status: number) => status >= 400 && status < 500 && !TRANSITORIOS_4XX.has(status);
-
 /** Código estable del problem+json (`title`, p. ej. DISPOSITIVO_REVOCADO) o, si no lo hay, `HTTP <status>`. */
 function motivoDeError(error: unknown, status: number): string {
   const titulo = (error as { title?: unknown } | undefined)?.title;
@@ -159,19 +155,9 @@ export function crearSincronizador(deps: DepsSync) {
         await volverAPendiente(ids);
         return false;
       }
-      if (esRechazoPermanente(status)) {
-        // Un 4xx de validación del lote no cambia al reintentar: dejarlo pendiente bloquearía la cola para siempre.
-        // Queda rechazado y visible en Cola como los rechazos por ítem; la cola sigue con el siguiente lote.
-        await conReintento(() =>
-          db.transaction("rw", db.eventos_pendientes, db.bultos_ruta, async () => {
-            await db.eventos_pendientes.where("id").anyOf(ids).modify((f) => { f.estado = "rechazado"; f.motivo = motivo; f.visto = false; });
-            await revertirRecepciones(chunk);
-          }),
-        );
-        res.enviados += ids.length;
-        res.rechazados += ids.length;
-        return true;
-      }
+      // WR-05: cualquier otro error del lote entero (403 por un cambio de rol, 409, 413 de un proxy, 422, 5xx) no es una
+      // decisión del servidor sobre los ítems (D-14 es por ítem): vuelven a pendiente y la cola espera al siguiente
+      // disparo. Solo `items[].resultado === "rechazado"` marca un ítem rechazado.
       await volverAPendiente(ids);
       return false;
     }

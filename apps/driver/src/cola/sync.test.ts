@@ -182,33 +182,39 @@ describe("sincronizar", () => {
   });
 
   it.each([
-    [422, { title: "LOTE_FUERA_DE_ORDEN", status: 422 }, "LOTE_FUERA_DE_ORDEN"],
-    [422, { detail: [{ msg: "El payload supera 8192 bytes" }] }, "HTTP 422"],
-    [403, { detail: "Forbidden" }, "HTTP 403"],
-  ])("%i permanente: el lote queda rechazado con el código como motivo y la cola sigue con el siguiente lote", async (status, error, motivo) => {
+    [500, undefined],
+    [503, undefined],
+    [408, undefined],
+    [429, undefined],
+    [422, { title: "LOTE_FUERA_DE_ORDEN", status: 422 }],
+    [422, { detail: [{ msg: "El payload supera 8192 bytes" }] }],
+    [403, { title: "requiere_permiso", status: 403 }],
+    [404, { detail: "Not Found" }],
+    [409, { title: "CONFLICTO", status: 409 }],
+    [413, { detail: "Payload Too Large" }],
+  ])("%i del lote entero (WR-05): nada queda rechazado; el lote vuelve a pendiente con su lote_id y la cola se detiene", async (status, error) => {
     await db.eventos_pendientes.bulkAdd(Array.from({ length: 51 }, (_, i) => evento(i + 1)));
+    await db.bultos_ruta.add(bultoRuta("b1"));
     let primera = true;
     const c = clienteSimulado(() => {
       if (!primera) return { status: 200 };
       primera = false;
       return { status, error };
     });
-    const r = await crear(c).s.sincronizar();
-    expect(llamadasEventos(c)).toHaveLength(2);
-    expect(r).toMatchObject({ enviados: 51, rechazados: 50, aceptados: 1 });
-    const filas = await db.eventos_pendientes.toArray();
-    expect(filas).toHaveLength(50);
-    expect(filas.every((f) => f.estado === "rechazado" && f.motivo === motivo)).toBe(true);
-  });
-
-  it.each([500, 503, 408, 429])("%i transitorio: el lote vuelve a pendiente y la cola se detiene", async (status) => {
-    await db.eventos_pendientes.bulkAdd(Array.from({ length: 51 }, (_, i) => evento(i + 1)));
-    const c = clienteSimulado(() => ({ status }));
-    const r = await crear(c).s.sincronizar();
+    const { s } = crear(c);
+    const r = await s.sincronizar();
     expect(llamadasEventos(c)).toHaveLength(1);
-    expect(r.rechazados).toBe(0);
+    expect(r).toMatchObject({ enviados: 0, rechazados: 0 });
     const filas = await db.eventos_pendientes.toArray();
-    expect(filas.every((f) => f.estado === "pendiente")).toBe(true);
+    expect(filas).toHaveLength(51);
+    expect(filas.every((f) => f.estado === "pendiente" && f.motivo === undefined && f.visto === undefined)).toBe(true);
+    expect((await db.bultos_ruta.get("b1"))?.estado_local).toBe("recibido_pendiente");
+    // El siguiente disparo reintenta con la misma clave y sube todo.
+    const lote = llamadasEventos(c)[0][1].body.lote_id;
+    const r2 = await s.sincronizar();
+    expect(llamadasEventos(c)[1][1].body.lote_id).toBe(lote);
+    expect(r2).toMatchObject({ aceptados: 51, rechazados: 0 });
+    expect(await db.eventos_pendientes.count()).toBe(0);
   });
 
   it("dos llamadas simultáneas producen un solo envío (single-flight)", async () => {
@@ -299,17 +305,6 @@ describe("orden por creación y errores de lote (D-13, Pitfalls 4, 5, 7)", () =>
     expect(r.rechazados).toBe(0);
     const filas = await db.eventos_pendientes.toArray();
     expect(filas.every((f) => f.estado === "pendiente" && f.motivo === undefined)).toBe(true);
-  });
-
-  it("422 de validación del lote: los ítems quedan rechazados, no vistos, con el código como motivo", async () => {
-    await db.eventos_pendientes.bulkAdd([evento(1), evento(2)]);
-    await db.bultos_ruta.bulkAdd([bultoRuta("b1"), bultoRuta("b2")]);
-    const c = clienteSimulado(() => ({ status: 422, error: { title: "LOTE_INVALIDO", status: 422 } }));
-    await crear(c).s.sincronizar();
-    const filas = await db.eventos_pendientes.toArray();
-    expect(filas.every((f) => f.estado === "rechazado" && f.motivo === "LOTE_INVALIDO" && f.visto === false)).toBe(true);
-    // WR-02: también en el rechazo del lote entero los bultos dejan de contar como recibidos.
-    expect((await db.bultos_ruta.toArray()).map((b) => b.estado_local)).toEqual(["por_recibir", "por_recibir"]);
   });
 
   it("reenviarUltimos solo manda los enviados del usuario de la sesión", async () => {

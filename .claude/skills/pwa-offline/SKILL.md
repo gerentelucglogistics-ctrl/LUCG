@@ -61,8 +61,9 @@ anteriores se limpian; un ítem pendiente nunca.
   `ITEM_REUTILIZADO`, más cualquier `ErrorDominio.codigo` de `registrar_evento` (p. ej. `HOJA_CERRADA`).
 - **Códigos de bloqueo que no tocan la cola**: `DISPOSITIVO_NO_REGISTRADO`, `DISPOSITIVO_REVOCADO`, `SESION_REVOCADA`
   (403/409 del lote): los ítems vuelven a pendiente, se guarda el estado del teléfono en `meta.telefono` y cambia la
-  pantalla. 401 → refrescar sesión sin tocar la cola. Sin red o timeout (15 s) → pendiente. Otro 4xx permanente →
-  rechazado visible; la cola sigue.
+  pantalla. 401 → refrescar sesión sin tocar la cola. Sin red o timeout (15 s) → pendiente. Cualquier otro error del
+  lote entero (4xx o 5xx) → pendiente con el mismo `lote_id` y la cola espera al siguiente disparo: no es una decisión
+  sobre los ítems. Solo el `rechazado` por ítem marca un ítem rechazado (WR-05 de la revisión de 3.2).
 - Solo se suben los ítems del `usuario_id` de la sesión; los de otro usuario esperan y nunca viajan con este token.
 - Ciclo **«teléfono → subir → bajar»** (single-flight): `GET /dispositivos/mio`, subir la cola, y solo con teléfono
   ACTIVO descargar la ruta (`/hojas-ruta/mia/descarga`).
