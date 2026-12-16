@@ -127,6 +127,17 @@ RUTAS_FASE_3_1: set[tuple[str, str]] = {
 _PREFIJOS_FASE_3_1 = (_VEH, _HOJAS)
 _PROHIBIDO_FASE_3_1 = ("rechaz", "masiv", "lote", "zona")
 
+# Teléfonos del repartidor (fase 3.2, plan 06): ruta → permiso exacto. Ninguna da 403 por datos a un rol con
+# permiso: sin `session_id` en el token, `/dispositivos/mio` responde NO_REGISTRADO (200) y las escrituras sin
+# Idempotency-Key responden 400; la revocación bajo /repartidores no hereda la dependencia de liquidación.
+_DISP = f"{_PREFIJO}/dispositivos"
+RUTAS_DISPOSITIVOS: dict[tuple[str, str], str] = {
+    ("POST", _DISP): "dispositivos.registrar",
+    ("GET", f"{_DISP}/mio"): "dispositivos.registrar",
+    ("GET", f"{_DISP}/telefonos"): "repartidores.telefono_ver",
+    ("POST", f"{_PREFIJO}/repartidores/{{repartidor_id}}/telefono/revocar"): "repartidores.telefono_revocar",
+}
+
 
 def _ruta_concreta(plantilla: str) -> str:
     """Rellena los parámetros de ruta con valores ficticios válidos."""
@@ -261,6 +272,18 @@ def test_sin_rechazo_ni_asignacion_masiva() -> None:
             texto = f"{path} {operacion.get('operationId', '')}".lower()
             assert not any(p in texto for p in _PROHIBIDO_FASE_3_1), texto
     assert revisadas == len(RUTAS_FASE_3_1)
+
+
+def test_rutas_de_dispositivos_y_su_permiso() -> None:
+    """D-01, D-02 (T-3.2-25): superficie exacta de teléfonos; un permiso por ruta, no el de liquidación."""
+    rutas = {
+        (m, p): declarados
+        for m, p, declarados in _rutas_de_la_api()
+        if p.startswith(_DISP) or p.endswith("/telefono/revocar")
+    }
+    assert set(rutas) == set(RUTAS_DISPOSITIVOS)
+    for ruta, declarados in rutas.items():
+        assert declarados == [frozenset({RUTAS_DISPOSITIVOS[ruta]})], ruta
 
 
 def test_las_rutas_sin_permiso_existen() -> None:
