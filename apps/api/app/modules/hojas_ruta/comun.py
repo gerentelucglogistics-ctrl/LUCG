@@ -28,6 +28,9 @@ from app.modules.vehiculos.errores import VehiculoNoEncontrado
 #: Espacio de nombres de los ids de eventos de rutas: `uuid5(NAMESPACE_RUTAS, "<ámbito>:<clave>:<bulto>")`.
 #: Un reenvío con la misma clave da el mismo id aunque la fila de idempotencia haya expirado.
 NAMESPACE_RUTAS = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/rutas")
+#: Ids de los eventos que llegan por la cola del teléfono: `uuid5(<este>, "<usuario>:<ítem>")` (fase 3.2,
+#: ADR-030 §3). Reenviar el mismo ítem en otro lote da el mismo id → duplicado; fijo en el código.
+NAMESPACE_SYNC = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/sync")
 #: Estados desde los que un usuario puede asignar un bulto (DISPONIBLE_ASIGNACION y REPROGRAMADO).
 ADMITE_ASIGNAR: frozenset[str] = origenes(TipoEvento.ASIGNADO)
 #: Estados en los que un bulto con hoja vigente sigue en el trabajo de esa hoja: por recibir (ASIGNADO) o con

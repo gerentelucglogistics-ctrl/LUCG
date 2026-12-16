@@ -18,6 +18,7 @@ from app.modules.legal import router as legal
 from app.modules.liquidacion import router as liquidacion
 from app.modules.prueba_campo import router as prueba_campo
 from app.modules.recepcion import router as recepcion
+from app.modules.sync import router as sync
 from app.modules.usuarios import router as usuarios
 from app.modules.vehiculos import router as vehiculos
 
@@ -51,8 +52,10 @@ api_v1.include_router(hojas_ruta.router)
 # Teléfonos del repartidor (fase 3.2): /dispositivos y la revocación bajo /repartidores (permiso por ruta).
 api_v1.include_router(dispositivos.router)
 api_v1.include_router(dispositivos.router_repartidores)
+# Cola del teléfono (fase 3.2, ADR-030 §3): /sync/eventos; 3.3 y 3.4 agregan tipos de ítem, no rutas.
+api_v1.include_router(sync.router)
 # Lista permitida, nunca denegada: un ambiente nuevo o mal escrito (p. ej. "staging") no expone el módulo
 # desechable de la prueba de campo (fase 0.3, T-00.3-15).
 if get_settings().app_env in {"local", "test", "dev"}:
     api_v1.include_router(prueba_campo.router)
-# Fases siguientes: recepciones, sync, evidencias, ...
+# Fases siguientes: evidencias (fotos y firmas de la entrega), ...
