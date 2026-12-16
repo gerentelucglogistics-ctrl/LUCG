@@ -2,33 +2,65 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 03.2
-current_phase_name: PWA base
+current_phase: 03.3
+current_phase_name: Entrega
 current_plan: 0
 status: ready_to_discuss
-stopped_at: Phase 3.1 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
-last_updated: "2026-12-12T18:00:00.000Z"
-last_activity: 2026-12-12
+stopped_at: Phase 3.2 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
+last_updated: "2026-12-16T23:30:00.000Z"
+last_activity: 2026-12-16
 progress:
   total_phases: 38
-  completed_phases: 18
-  total_plans: 243
-  completed_plans: 243
-  percent: 45
+  completed_phases: 19
+  total_plans: 264
+  completed_plans: 264
+  percent: 50
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Hito H3 · siguiente fase: 3.2 PWA base (instalación, sesión por dispositivo, descarga de ruta, cola local)**:
-`/clear` y `/gsd:discuss-phase 3.2` (ejecutor de vuelta en sonnet).
-Nota para 3.2 (de 3.1, ADR-029 §7): el driver ya tiene sesión real del repartidor, router único en `/` y «Mi hoja»
-(`apps/driver/src/hoja/MiHoja.tsx`) en línea: ver la hoja de hoy, recibir bulto por bulto (CUSTODIA_REPARTIDOR) y
-recibir transferencias (TRANSFERENCIA), con `Idempotency-Key` fija por lectura; la regla «hoja de hoy, no CERRADA» está
-en `registrar_evento` (WR-05), así que `/sync/eventos` de 3.5 la hereda. 3.2 **extiende «Mi hoja»** con descarga de la
-ruta, cola local (Dexie) y sesión por dispositivo, sin rehacerla. Cámara real en Android e iPhone aún pendiente
-(`03.1-HUMAN-UAT.md`, punto 1). R41 → 3.2; R43 → 3.2 y 3.5; R42 y R45 → 3.3; R44 y el regreso del vehículo (R34) → 3.4.
+**Hito H3 · siguiente fase: 3.3 Entrega (receptor, firma, fotos, coordenadas, recaudo básico, parcial)**:
+`/clear` y `/gsd:discuss-phase 3.3` (ejecutor de vuelta en sonnet; súbelo a opus si 3.3 toca la máquina de estados de
+`envios`, como fase crítica).
+Notas para 3.3 (de 3.2):
+- Recuperar `Entrega.tsx`, `SeccionFotos.tsx` y `Parada.tsx` (y `registrarEntrega`, `registrarNovedad`) del historial:
+  el prototipo se retiró en `9dd2383` (plan 02); el commit anterior con el prototipo completo es `1fa50eb`
+  (`git show 1fa50eb:apps/driver/src/prototipo/Entrega.tsx`).
+- **WR-06 antes de que las entregas pasen por `/sync/eventos`:** `hora_dispositivo_descartada` se guarda en `_servidor`
+  pero ninguna consulta la aplica. Las consultas de entrega, SLA, `fecha_limite` y cierre de mes (`entregado_en`,
+  llegada, entregas por día, corte `v.hora_dispositivo <= :corte`, `ev.hora_dispositivo or hora` de `registrar_evento`)
+  deben usar la hora del servidor cuando la marca exista (p. ej. una función `app.hora_efectiva(ev)`), con un invariante
+  en ADR-030 como el de `conflicto` (`03.2-REVIEW.md`, WR-06).
+- IN-01..IN-04 de `03.2-REVIEW.md` (diferidos): checks de revocación de la 0022 y grant sobrante (migración nueva);
+  reenvío del registro con la misma clave tras publicar una autorización y metadatos del teléfono sin refrescar;
+  rechazados vistos que nunca se borran de la cola; `meta.persistente` borrado al salir.
+- `borrarDatosLocales` reinicia el contador `seq` de la cola aunque su comentario dice que lo conserva: revisarlo antes de
+  los tipos de evento de 3.3 y 3.4 en que el orden importa.
+- `/sync/eventos` es genérico (`sync.tipos.MANEJADORES`): 3.3 y 3.4 agregan sus tipos ahí; GPS solo con la ruta
+  iniciada (DP-13, D-20 de 3.2).
+R42 y R45 → 3.3; R44 y el regreso del vehículo (R34) → 3.4; conflictos y bandeja del coordinador (resto de R43) → 3.5.
+
+Fase 3.2 (PWA base: instalación, sesión por dispositivo, ruta descargada y cola local) cerrada el 2026-12-16: 21/21
+planes en 15 olas (ejecutor en opus durante la fase crítica, de vuelta en sonnet); migración 0022 en dev por el ciclo 1
+(PR #93, `1c9c10a`): un teléfono activo por repartidor ligado al `session_id` (registro con autorización, revocación por
+el coordinador desde la consola), ruta del día descargada con «Cómo llegar», «Llamar» y «WhatsApp», cola Dexie v3 con
+recepción sin red que sube por `POST /sync/eventos` en lotes idempotentes, «No se pudo subir», instalación obligatoria
+en iPhone, prototipo de 0.3 y `prueba_campo` retirados (ADR-030). Revisión: 11 hallazgos; CR-01 y WR-01..05
+corregidos antes del ciclo 1, WR-06 e IN-01..04 diferidos. Suite local: API 5285 passed, global 99,16 %; `dispositivos`
+y `sync` 100 %; web 613, ui 84, driver 243. Dev: e2e-dev 128 passed / 4 skipped conocidos, compuerta sin red en
+Chromium y WebKit, `custodia-dev comparar` 1949/1949 iguales. gsd-verifier `human_needed` (5/5, 21/21 decisiones),
+aprobado por el usuario. R41 Complete; R43 Pending hasta 3.5. Evidencia, ciclo 2 y promoción en
+`.planning/phases/03.2-pwa-base/verificacion.md`.
+Pasos humanos de 3.2: jaras97 aprueba prod (la 0022 la aplica deploy-prod); después de aprobar, el driver en prod pide
+instalar en iPhone y registrar el teléfono: los repartidores deben actualizar la app y registrar su teléfono una vez;
+las tres verificaciones manuales de `03.2-HUMAN-UAT.md` (Android real sin señal, iPhone real con instalación obligatoria,
+lista guiada en dev; no bloquean, D-19); antes de publicar la autorización y el aviso: validación del abogado
+(`docs/legal/impacto-por-fase.md`), incluida **una sola casilla «Autorizo el tratamiento de mis datos» o una por
+finalidad** (`docs/legal` pide casillas separadas; el plan fijó una). Decisiones de la revisión registradas: WR-01 **sin
+tolerancia de 10 min** en el corte de revocación (ampliaría la ventana para forjar horas); WR-05 **reintenta sin límite**
+cualquier error de lote que no sea de teléfono ni de idempotencia (vigilar en Sentry que no haya lotes atascados).
 
 Fase 3.1 (Hojas de ruta, vehículos, asignación por escaneo, recepción y transferencias) cerrada el 2026-12-12: 20/20
 planes en 14 olas (ejecutor en opus durante la fase crítica, de vuelta en sonnet); migración 0021 en dev por el ciclo 1
@@ -42,7 +74,9 @@ críticos y advertencias corregidos antes del ciclo 1. Suite local: API 5083 pas
 1922/1922 iguales, compuerta 3.1 exit 0 (corrida `E2E-RUT-MXK8C0BF7763`), «Rutas sin hoja (legado)» = 2 bultos (A5).
 gsd-verifier `human_needed`: 6/6 criterios; zona en la tarjeta de escaneo aceptada tal cual; cámara real pendiente
 (manual, no bloquea). R40 Complete; R34 Pending hasta el regreso del vehículo (3.4). Evidencia, ciclo 2 y promoción en
-`.planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md`.
+`.planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md`. Ciclo 2 (PR #90,
+`ae6eb40`) y promoción (PR #91, dev → main por `promover-prod.sh`, merge `8229452`); el run de prod 48997554803 espera
+a jaras97 (el 48879720393 de la 2.5 lo canceló GitHub al encolarlo).
 Pasos humanos de 3.1: jaras97 aprueba prod (la 0021 la aplica deploy-prod); antes de la primera hoja real, runbook
 `docs/runbooks/primera-hoja-ruta.md` (categorías de licencia de los repartidores, municipios, vehículos con SOAT y RTM,
 y CORS del driver en prod); prueba con cámara real en Android e iPhone (`03.1-HUMAN-UAT.md`); jerarquía de licencias B/C
@@ -217,6 +251,15 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   no bloquean; driver en línea (recepción en una llamada, transferencia en dos pasos); sin estados ni tipos de evento
   nuevos. Pendiente para 3.4: decidir si DEVUELTO_BODEGA (RETORNO_BODEGA) limpia la hoja vigente.
 
+- Fase 3.2: ADR-030: teléfono registrado ligado al `session_id` del JWT (A1 verificado), uno ACTIVO por repartidor
+  (`app.dispositivos_repartidor`, 0022), el nuevo reemplaza y el coordinador revoca con motivo; `/hojas-ruta/mia*` exige
+  el teléfono activo (`X-Dispositivo-Id`); `POST /sync/eventos` genérico por lotes (≤ 50, `Idempotency-Key` = lote por
+  usuario, id de evento `uuid5`, SAVEPOINT por ítem, aceptado/duplicado/rechazado); hora del teléfono conservada y
+  anotada en `_servidor` (lista cerrada `ANOTACIONES_SERVIDOR`; los filtros de conflicto leen `_servidor -> 'conflicto'`);
+  revocado: se acepta lo anterior a la revocación y se rechaza la custodia de un bulto asignado después (WR-01, sin
+  tolerancia); ruta descargada con datos mínimos solo al teléfono activo; autorización obligatoria al publicarse (409
+  `AUTORIZACION_REQUERIDA`); sin estados ni tipos de evento nuevos.
+
 - Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
 
 ## Bloqueos y pendientes externos
@@ -246,12 +289,23 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   «Conteo»); confirmar HI-01 y ME-01 de `02.5-REVIEW-FIX.md`. Pendiente del agente tras la aprobación: leer el log del
   run aprobado con `gh run view --log` (solo lectura).
 
-- Fase 3.1, pasos humanos: jaras97 aprueba el run de prod de la 3.1 (punta de `main`; aplica las migraciones
-  pendientes hasta la 0021) y rechaza los de SHA antiguo que sigan esperando (detalle y números en «Promoción a prod»
-  del `verificacion.md` de 3.1); antes de la primera hoja real en prod, `docs/runbooks/primera-hoja-ruta.md`
+- Fase 3.1, pasos humanos: jaras97 rechaza el run de prod 48188188487 (SHA antiguo `3702905`, en `waiting`) y aprueba
+  el 48997554803 de la 3.1 (punta de `main`; aplica las migraciones pendientes hasta la 0021; el 48879720393 de la 2.5
+  ya lo canceló GitHub al encolar este); antes de la primera hoja real en prod, `docs/runbooks/primera-hoja-ruta.md`
   (categorías de licencia, municipios, vehículos y CORS del driver en prod); prueba con cámara real en Android e iPhone
   (`03.1-HUMAN-UAT.md`, manual, no bloquea); jerarquía de licencias B/C con el abogado (A1, PR-13). Pendiente del
   agente tras la aprobación: leer el log del run aprobado con `gh run view --log` (solo lectura).
+
+- Fase 3.2, pasos humanos: jaras97 aprueba el run de prod de la promoción de 3.2 (la 0022 la aplica deploy-prod; números
+  del run y de los anteriores sin resolver en `.planning/phases/03.2-pwa-base/verificacion.md` § Promoción a prod);
+  después, los repartidores actualizan la app y registran su teléfono una vez (en iPhone, instalar primero);
+  `03.2-HUMAN-UAT.md` (3 pruebas manuales: Android real, iPhone real, lista guiada en dev; no bloquean); validación del
+  abogado de la autorización y el aviso antes de publicarlos (casilla única o una por finalidad). Pendiente del agente
+  tras la aprobación: leer el log del run aprobado con `gh run view --log` (solo lectura).
+
+- Backlog de 3.2: WR-06 (antes de 3.3), IN-01..IN-04 de `03.2-REVIEW.md`, `seq` reiniciado por `borrarDatosLocales`
+  (antes de 3.3/3.4); en 3.5: retiro de `GET /hojas-ruta/mia`, de las tablas `app.prueba_campo_*`, del bucket y del
+  usuario `e2e-repartidor`; PIN por inactividad solo si se pide.
 
 - Backlog de 3.1: IN-02 e IN-03 del front (`deferred-items.md`: vehículo por defecto y límite de fecha desde la API);
   IN-01 (clave de idempotencia por usuario), IN-03..IN-06 de `03.1-REVIEW-api.md` e IN-04 de `03.1-REVIEW-front.md`;
@@ -410,36 +464,42 @@ paso humano de prod: jaras97 aprueba el run 48879720393 (y rechaza el 4818818848
 
 2026-12-12: fase 3.1 cerrada en dev (20 planes, 14 olas): 0021 en dev (PR #88), compuerta 3.1 cumplida, ADR-029,
 revisión con críticos y advertencias corregidos antes del ciclo 1, gsd-verifier `human_needed` (6/6), R40 Complete, R34
-Pending hasta 3.4. Cobertura D-01..D-18 en su `verificacion.md`. Ciclo 2 y `just promover-prod "Fase 3.1: Hojas de
-ruta, vehículos, asignación, recepción y transferencias"` en el plan 20 (números en `verificacion.md`); único paso
-humano de prod: aprobación de jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 3.2`.
+Pending hasta 3.4. Cobertura D-01..D-18 en su `verificacion.md`. Ciclo 2 (PR #90, `ae6eb40`) y promoción (PR #91, dev → main
+por `promover-prod.sh`, merge `8229452`); único paso humano de prod: jaras97 aprueba el run 48997554803 (y rechaza el
+48188188487). Siguiente: `/clear` y `/gsd:discuss-phase 3.2`.
+
+2026-12-16: fase 3.2 cerrada en dev (21 planes, 15 olas): 0022 en dev (PR #93), compuerta sin red (D-19) en Chromium y
+WebKit en local y dev, ADR-030, revisión con CR-01 y WR-01..05 corregidos antes del ciclo 1, gsd-verifier `human_needed`
+(5/5) aprobado, R41 Complete, R43 Pending hasta 3.5. Cobertura D-01..D-21 en su `verificacion.md`. Ciclo 2 y
+`just promover-prod "Fase 3.2: PWA base (instalación, sesión por dispositivo, ruta descargada y cola local)"`; único
+paso humano de prod: aprobación de jaras97. Siguiente: `/clear` y `/gsd:discuss-phase 3.3`.
 
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.2 — PWA base
+**Current focus:** Phase 03.2 — pwa-base
 
 ## Current Position
 
-Phase: 03.2 (PWA base) — READY TO DISCUSS
-Plan: 0 (sin planear)
-**Current Phase:** 03.2
-**Current Phase Name:** PWA base
+Phase: 03.3 (Entrega) — READY TO DISCUSS
+Plan: 0
+**Current Phase:** 03.3
+**Current Phase Name:** Entrega
 **Current Plan:** 0
-**Total Plans in Phase:** TBD
-**Status:** Phase 03.1 closed in dev (cycle 2 and promotion in plan 20, Task 2); next: discuss 03.2
-**Last Activity:** 2026-12-12
-**Last Activity Description:** Phase 03.1 plan 20: traceability D-01..D-18, requirements, roadmap, state, cycle 2 and promotion
+**Total Plans in Phase:** 0
+**Status:** Ready to discuss
+**Last Activity:** 2026-12-16
+**Last Activity Description:** Phase 03.2 closed in dev (plan 20); prod waits for jaras97
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-12T18:00:00.000Z
-**Stopped at:** Phase 3.1 closed in dev (plan 20); prod waits for jaras97
-**Resume File:** .planning/phases/03.1-hojas-de-ruta-veh-culos-r34-asignaci-n-por-escaneo-confirmac/verificacion.md
+**Last session:** 2026-12-16T23:30:00.000Z
+**Stopped at:** Phase 3.2 closed in dev (plan 20); prod waits for jaras97
+**Resume File:** .planning/phases/03.2-pwa-base/verificacion.md
 
 ## Performance Metrics
 

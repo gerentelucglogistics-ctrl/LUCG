@@ -28,7 +28,13 @@ export type CorridaRutas = Corrida & {
 /** Credenciales de un repartidor de e2e; null si faltan (las pruebas se saltan con un mensaje). */
 export type Credenciales = { email: string; password: string };
 
-export const credencialesRepartidor = (sufijo: "" | "_2"): Credenciales | null => {
+/**
+ * Sufijo de las variables del repartidor de e2e: "" y "_2" son los de 3.1 (driver-hoja, transferencia); "_3" y "_4" los
+ * de la compuerta 3.2, uno por proyecto (Chromium y WebKit) para que no se revoquen el teléfono entre sí (Pitfall 11).
+ */
+export type SufijoRepartidor = "" | "_2" | "_3" | "_4";
+
+export const credencialesRepartidor = (sufijo: SufijoRepartidor): Credenciales | null => {
   const email = process.env[`E2E_USER_REPARTIDOR${sufijo}`];
   const password = process.env[`E2E_PASS_REPARTIDOR${sufijo}`];
   return email && password ? { email, password } : null;

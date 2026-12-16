@@ -24,6 +24,11 @@ jobs:
       # Segundo repartidor (fase 3.1); sin él driver-hoja.spec.ts se salta.
       E2E_USER_REPARTIDOR_2: ${{ secrets.E2E_USER_REPARTIDOR_2 }}
       E2E_PASS_REPARTIDOR_2: ${{ secrets.E2E_PASS_REPARTIDOR_2 }}
+      # Repartidores de la compuerta 3.2: 3 para dev-driver (Chromium) y 4 para dev-driver-webkit (Pitfall 11).
+      E2E_USER_REPARTIDOR_3: ${{ secrets.E2E_USER_REPARTIDOR_3 }}
+      E2E_PASS_REPARTIDOR_3: ${{ secrets.E2E_PASS_REPARTIDOR_3 }}
+      E2E_USER_REPARTIDOR_4: ${{ secrets.E2E_USER_REPARTIDOR_4 }}
+      E2E_PASS_REPARTIDOR_4: ${{ secrets.E2E_PASS_REPARTIDOR_4 }}
       E2E_TOKEN_ADMIN: ${{ secrets.E2E_TOKEN_ADMIN }}
       # Usuarios externos de las cuentas e2e A y B (plan 2.1-17); sin ellos rls-externos.spec.ts se salta.
       E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}
@@ -42,7 +47,8 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      # WebKit para dev-driver-webkit (D-19 de 3.2: compuerta sin red en Chromium y WebKit).
+      - run: pnpm exec playwright install --with-deps chromium webkit
       - name: Playwright (dev)
         run: pnpm e2e:dev
       - name: Compuerta de secretos

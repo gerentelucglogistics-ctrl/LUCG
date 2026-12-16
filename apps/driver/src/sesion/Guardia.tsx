@@ -3,7 +3,10 @@ import type { ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import { useSesion } from "./useSesion";
 
-/** Sin sesión, al ingreso. La API vuelve a exigir el permiso en cada ruta (regla 5). */
+/**
+ * Sin sesión, al ingreso. `sin-red` pasa como `con-sesion` (D-03): sin señal no se expulsa al repartidor. La API vuelve
+ * a exigir el permiso en cada ruta (regla 5).
+ */
 export function Guardia({ children }: { children: ReactNode }) {
   const sesion = useSesion();
   if (sesion.estado === "sin-sesion") return <Navigate to="/ingreso" replace />;

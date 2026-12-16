@@ -9,7 +9,8 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
   (D-01). La única lectura de la hora es la de `servicio.contrato_vigente`, que elige el contrato del día.
 - Pendiente = estado operativo no terminal (D-02), con los estados tomados de `estados.NO_TERMINALES`.
 - La llegada y la entrega son la `hora_dispositivo` del primer `IMILE_LLEGADA` / `IMILE_ENTREGA` sin
-  `payload._servidor`: un evento en conflicto no cambia la hora que aplicó (D-03).
+  `payload._servidor.conflicto`: un evento en conflicto no cambia la hora que aplicó (D-03). ADR-030 §4:
+  _servidor no implica conflicto (un evento con solo anotaciones del servidor sí cuenta).
 - Sin `fecha_limite` el envío es «sin plazo»: no vence, no es tarde y no suma multa (D-04).
 - La decisión (rango, vencido, retraso, multa) es de la capa pura `vencimientos.py`.
 - La multa se estima con el contrato vigente hoy, no con el del día de la entrega (supuesto A3): mientras no
@@ -75,17 +76,17 @@ _HECHOS = text(
     "   where r.envio_id = e.id and r.tipo = 'guia_aliado' order by r.valor limit 1) as guia,"
     " (select min(v.hora_dispositivo) from app.eventos v"
     "   where v.envio_id = e.id and v.tipo = cast(:llegada as app.tipo_evento)"
-    "   and (v.payload -> :clave_servidor) is null) as llegada,"
+    "   and (v.payload -> :clave_servidor -> 'conflicto') is null) as llegada,"
     " (select min(v.hora_dispositivo) from app.eventos v"
     "   where v.envio_id = e.id and v.tipo = cast(:entrega as app.tipo_evento)"
-    "   and (v.payload -> :clave_servidor) is null) as entregado_en"
+    "   and (v.payload -> :clave_servidor -> 'conflicto') is null) as entregado_en"
     " from app.envios e"
     " where e.cuenta_id = :cuenta"
     " and (e.estado_operativo = any(cast(:no_terminales as app.estado_operativo[]))"
     "  or (e.estado_operativo = cast(:entregado as app.estado_operativo) and e.fecha_limite is not null))"
     " and (cast(:entregado_desde as timestamptz) is null or not exists (select 1 from app.eventos v"
     "   where v.envio_id = e.id and v.tipo = cast(:entrega as app.tipo_evento)"
-    "   and (v.payload -> :clave_servidor) is null and v.hora_dispositivo < :entregado_desde))"
+    "   and (v.payload -> :clave_servidor -> 'conflicto') is null and v.hora_dispositivo < :entregado_desde))"
 )
 
 # D-04: sin plazo en cualquier estado.
@@ -98,7 +99,7 @@ _AVISO = text(
     "select"
     " (select max(v.hora_dispositivo) from app.eventos v"
     "   where v.cuenta_id = :cuenta and v.tipo = cast(:entrega as app.tipo_evento)"
-    "   and (v.payload -> :clave_servidor) is null"
+    "   and (v.payload -> :clave_servidor -> 'conflicto') is null"
     "   and (cast(:desde as timestamptz) is null or v.hora_dispositivo >= :desde)"
     "   and (cast(:hasta as timestamptz) is null or v.hora_dispositivo <= :hasta))"
     " as ultima_entrega_importada,"

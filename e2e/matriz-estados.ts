@@ -1,4 +1,4 @@
-// Tipos y marcas comunes de las matrices de estados de pantalla (D-03): pantallas-pwa.ts y prototipo-pantallas.ts.
+// Tipos y marcas comunes de la matriz de estados de pantalla (D-03): prototipo-pantallas.ts.
 export type EstadoPantalla = "cargando" | "vacio" | "error" | "sin-conexion";
 
 export const ESTADOS_PANTALLA: EstadoPantalla[] = ["cargando", "vacio", "error", "sin-conexion"];

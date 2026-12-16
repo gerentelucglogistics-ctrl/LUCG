@@ -1,32 +1,32 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { db } from "../db";
+import { db, type BultoRuta } from "../db";
 
 const sincronizar = vi.fn(async () => ({}));
 vi.mock("./sync", () => ({ sincronizar: () => sincronizar() }));
 
-import { registrarEntrega, registrarLectura, registrarNovedad, registrarRecepcion } from "./eventos";
-
-const buf = (n: number) => new Uint8Array(n).fill(7).buffer;
-const entrega = (entregados: string[]) => ({
-  envio_ref: "LUCG-PRUEBA-01",
-  bultos_entregados: entregados,
-  bultos_total: 2,
-  tipo_receptor: "TITULAR",
-  nombre_receptor: "Ana",
-  firma: buf(500),
-  fotos: [buf(1000), buf(1200)],
-  coordenadas: { lat: 7.88, lon: -76.63, precision: 12 },
-  recaudo: { esperado: 85000, recibido: 85000 },
-});
+import { registrarRecepcion } from "./eventos";
 
 function enLinea(v: boolean) {
   Object.defineProperty(navigator, "onLine", { value: v, configurable: true });
 }
 
+const bulto = (bulto_id: string): BultoRuta => ({
+  bulto_id,
+  fecha: "2026-12-16",
+  envio_id: "E1",
+  guia: "LUCG000000123",
+  codigo_mostrado: `LUCG000000123-0${bulto_id.slice(-1)}`,
+  posicion: "1 de 2",
+  estado: "ASIGNADO",
+  estado_local: "por_recibir",
+});
+
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.eventos_pendientes.clear(), db.fotos_pendientes.clear(), db.bultos.clear(), db.pasos_prueba.clear()]);
+  await Promise.all([db.eventos_pendientes.clear(), db.bultos_ruta.clear(), db.meta.clear()]);
+  await db.meta.put({ clave: "usuario_id", valor: "U1" });
+  await db.bultos_ruta.bulkPut([bulto("B1"), bulto("B2")]);
   sincronizar.mockClear();
   enLinea(true);
 });
@@ -35,63 +35,60 @@ afterEach(() => {
   enLinea(true);
 });
 
-describe("registrarEntrega", () => {
-  it("2 de 2 bultos crea ENTREGA con firma y fotos referenciadas y payload < 8192 bytes", async () => {
-    const id = await registrarEntrega(entrega(["B1", "B2"]));
-    const e = await db.eventos_pendientes.get(id);
-    expect(e?.tipo).toBe("ENTREGA");
-    expect(e?.estado).toBe("pendiente");
-    const fotos = await db.fotos_pendientes.where("evento_id").equals(id).toArray();
-    expect(fotos.filter((f) => f.clase === "firma")).toHaveLength(1);
-    expect(fotos.filter((f) => f.clase === "foto")).toHaveLength(2);
-    const p = e!.payload as { firma_foto_id: string; foto_ids: string[] };
-    expect(fotos.find((f) => f.clase === "firma")!.id).toBe(p.firma_foto_id);
-    expect([...p.foto_ids].sort()).toEqual(fotos.filter((f) => f.clase === "foto").map((f) => f.id).sort());
-    expect(new TextEncoder().encode(JSON.stringify(e!.payload)).length).toBeLessThan(8192);
-    expect(e!.hora_dispositivo).toMatch(/Z$/);
-  });
-
-  it("1 de 2 bultos crea ENTREGA_PARCIAL", async () => {
-    const id = await registrarEntrega(entrega(["B1"]));
-    expect((await db.eventos_pendientes.get(id))?.tipo).toBe("ENTREGA_PARCIAL");
-  });
-
-  it("si el evento no se puede guardar retira las fotos y propaga el error", async () => {
-    vi.spyOn(db.eventos_pendientes, "add").mockRejectedValueOnce(new Error("lleno"));
-    await expect(registrarEntrega(entrega(["B1", "B2"]))).rejects.toThrow("lleno");
-    expect(await db.fotos_pendientes.count()).toBe(0);
-  });
-});
-
 describe("registrarRecepcion", () => {
-  it("crea RECEPCION con { leido_por, ms } y marca el bulto como recibido", async () => {
-    await db.bultos.put({ bulto_ref: "B1", envio_ref: "LUCG-PRUEBA-01", estado_local: "por_recibir" });
-    const id = await registrarRecepcion({ bulto_ref: "B1", envio_ref: "LUCG-PRUEBA-01", leido_por: "escaner", ms: 120 });
+  it("encola CUSTODIA_REPARTIDOR autocontenido con el usuario y seq, y marca el bulto recibido_pendiente", async () => {
+    const id = await registrarRecepcion({ bulto_id: "B1", codigo_leido: "LUCG000000123-01", leido_por: "camara" });
     const e = await db.eventos_pendientes.get(id);
-    expect(e?.tipo).toBe("RECEPCION");
-    expect(e?.bulto_ref).toBe("B1");
-    expect(e?.payload).toEqual({ leido_por: "escaner", ms: 120 });
-    expect((await db.bultos.get("B1"))?.estado_local).toBe("recibido");
+    expect(e).toMatchObject({
+      usuario_id: "U1",
+      tipo: "CUSTODIA_REPARTIDOR",
+      fecha: "2026-12-16",
+      seq: 1,
+      guia: "LUCG000000123",
+      codigo_mostrado: "LUCG000000123-01",
+      estado: "pendiente",
+      intentos: 0,
+    });
+    expect(e?.payload).toEqual({ bulto_id: "B1", codigo_leido: "LUCG000000123-01", leido_por: "camara" });
+    expect(e?.payload).not.toHaveProperty("hoja_ruta_id");
+    expect(e?.hora_dispositivo).toMatch(/Z$/);
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("recibido_pendiente");
+    const id2 = await registrarRecepcion({ bulto_id: "B2", codigo_leido: "LUCG000000123-02", leido_por: "teclado" });
+    expect((await db.eventos_pendientes.get(id2))?.seq).toBe(2);
   });
 
-  it("evento y estado del bulto se escriben juntos: si falla el bulto, no queda el evento", async () => {
-    await db.bultos.put({ bulto_ref: "B2", envio_ref: "LUCG-PRUEBA-01", estado_local: "por_recibir" });
-    vi.spyOn(db.bultos, "update").mockRejectedValueOnce(new Error("fallo al escribir"));
-    await expect(registrarRecepcion({ bulto_ref: "B2", envio_ref: "LUCG-PRUEBA-01", leido_por: "manual", ms: null })).rejects.toThrow();
+  it("ítem, bulto y seq van juntos: si falla el bulto, no queda el ítem ni avanza el seq", async () => {
+    vi.spyOn(db.bultos_ruta, "update").mockRejectedValueOnce(new Error("fallo al escribir"));
+    await expect(registrarRecepcion({ bulto_id: "B2", codigo_leido: "x", leido_por: "teclado" })).rejects.toThrow();
     expect(await db.eventos_pendientes.count()).toBe(0);
-    expect((await db.bultos.get("B2"))?.estado_local).toBe("por_recibir");
+    expect((await db.bultos_ruta.get("B2"))?.estado_local).toBe("por_recibir");
+    expect(await db.meta.get("seq")).toBeUndefined();
+    expect(sincronizar).not.toHaveBeenCalled();
+  });
+
+  it("sin usuario de sesión lanza SIN_USUARIO y no encola", async () => {
+    await db.meta.delete("usuario_id");
+    await expect(registrarRecepcion({ bulto_id: "B1", codigo_leido: "x", leido_por: "camara" })).rejects.toThrow("SIN_USUARIO");
+    expect(await db.eventos_pendientes.count()).toBe(0);
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("por_recibir");
+  });
+
+  it("un bulto que no está en la ruta guardada lanza BULTO_NO_EN_RUTA y no encola", async () => {
+    await expect(registrarRecepcion({ bulto_id: "OTRO", codigo_leido: "x", leido_por: "camara" })).rejects.toThrow("BULTO_NO_EN_RUTA");
+    expect(await db.eventos_pendientes.count()).toBe(0);
+  });
+
+  it.each(["REVOCADO", "SESION_REVOCADA"])("con meta.telefono %s lanza TELEFONO_DESACTIVADO y no encola (D-02)", async (estado) => {
+    await db.meta.put({ clave: "telefono", valor: estado });
+    await expect(registrarRecepcion({ bulto_id: "B1", codigo_leido: "x", leido_por: "camara" })).rejects.toThrow("TELEFONO_DESACTIVADO");
+    expect(await db.eventos_pendientes.count()).toBe(0);
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("por_recibir");
+    expect(await db.meta.get("seq")).toBeUndefined();
     expect(sincronizar).not.toHaveBeenCalled();
   });
 });
 
-describe("registrarNovedad", () => {
-  it("crea NOVEDAD con la causa", async () => {
-    const id = await registrarNovedad({ envio_ref: "LUCG-PRUEBA-01", causa: "AUSENTE", observacion: "", fotos: [] });
-    const e = await db.eventos_pendientes.get(id);
-    expect(e?.tipo).toBe("NOVEDAD");
-    expect((e?.payload as { causa: string }).causa).toBe("AUSENTE");
-  });
-});
+const recepcion = { bulto_id: "B1", codigo_leido: "LUCG000000123-01", leido_por: "camara" as const };
 
 describe("sincronización", () => {
   it("con red llama sincronizar() una vez, con el evento ya guardado", async () => {
@@ -100,24 +97,15 @@ describe("sincronización", () => {
       guardados = await db.eventos_pendientes.count();
       return {};
     });
-    await registrarNovedad({ envio_ref: "X", causa: "AUSENTE", observacion: "", fotos: [] });
+    await registrarRecepcion(recepcion);
     expect(sincronizar).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(guardados).toBe(1));
   });
 
   it("sin red no llama sincronizar() y el evento queda guardado", async () => {
     enLinea(false);
-    await registrarNovedad({ envio_ref: "X", causa: "AUSENTE", observacion: "", fotos: [] });
+    await registrarRecepcion(recepcion);
     expect(sincronizar).not.toHaveBeenCalled();
     expect(await db.eventos_pendientes.count()).toBe(1);
-  });
-});
-
-describe("registrarLectura", () => {
-  it("guarda leyó, ms y enRuta sin ningún texto leído", async () => {
-    await registrarLectura({ leyo: true, ms: 80, enRuta: false });
-    const filas = await db.pasos_prueba.where("paso").equals("lectura").toArray();
-    expect(filas).toHaveLength(1);
-    expect(filas[0].datos).toEqual({ leyo: true, ms: 80, enRuta: false });
   });
 });

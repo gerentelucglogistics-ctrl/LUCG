@@ -121,7 +121,7 @@ def test_roles_varios_dan_la_union_de_permisos(
     assert r.status_code == 200, r.text
     assert r.json()["roles"] == ["bodega", "repartidor"] and r.json()["repartidor_id"] == str(ficha)
     despues = llamar("GET", "", cabeceras=token, base="/api/v1/yo").json()["permisos"]
-    assert "prueba_campo.registrar" in despues and "prueba_campo.registrar" not in antes
+    assert "hojas_ruta.mia" in despues and "hojas_ruta.mia" not in antes
     assert set(antes) <= set(despues)
     auditoria = sesion_lucg.execute(
         text(

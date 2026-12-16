@@ -19,7 +19,9 @@ class Principal:
     org_tipo: str  # 'lucg' | 'cuenta'
     org_id: str | None
     roles: list[str]
+    # ADR-030 §1: el teléfono llega por cabecera y se valida contra app.dispositivos_repartidor, no del JWT.
     dispositivo_id: str | None = None
+    sesion_id: str | None = None  # claim `session_id` firmado del JWT (D-01 de 3.2)
 
 
 @lru_cache
@@ -82,7 +84,7 @@ def principal_actual(
         org_tipo=fila.org_tipo,
         org_id=str(fila.cuenta_id) if fila.cuenta_id else None,
         roles=list(fila.roles),
-        dispositivo_id=claims.get("dispositivo_id"),  # informativo: no autoriza
+        sesion_id=claims.get("session_id"),
     )
 
 

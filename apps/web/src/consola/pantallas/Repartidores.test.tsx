@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -429,5 +429,96 @@ describe("Tarifas de un repartidor", () => {
     expect(await screen.findByText("Las acciones no están disponibles sin conexión.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Nueva tarifa" })).toBeDisabled();
     for (const b of screen.getAllByRole("button", { name: "Corregir tarifa" })) expect(b).toBeDisabled();
+  });
+});
+
+describe("Teléfono del repartidor (D-02)", () => {
+  const COORDINADOR = ["repartidores.telefono_ver", "repartidores.telefono_revocar"];
+  const TELEFONO_ANA = {
+    id: "d1",
+    repartidor_id: "r1",
+    modelo: "Moto G",
+    sistema: "Android 14",
+    navegador: "Chrome",
+    instalada: true,
+    almacenamiento_persistente: true,
+    registrado_en: "2026-12-12T15:00:00Z",
+    ultima_sincronizacion_en: "2026-12-16T12:42:00Z",
+  };
+
+  function preparar(permisos: string[], telefonos: () => Promise<unknown> = async () => ({ data: [TELEFONO_ANA] })) {
+    GET.mockImplementation(async (ruta: string) => {
+      if (ruta === "/api/v1/repartidores") return { data: [ANA, LUIS] };
+      if (ruta === "/api/v1/yo") return { data: { usuario: "coord", permisos } };
+      if (ruta === "/api/v1/dispositivos/telefonos") return telefonos();
+      if (ruta in CATALOGOS) return { data: CATALOGOS[ruta] };
+      return { data: [] };
+    });
+  }
+
+  it("muestra el teléfono activo de cada repartidor en hora de Bogotá o «Sin teléfono»", async () => {
+    preparar(COORDINADOR);
+    renderConConsulta(<ListaRepartidores />);
+    expect((await screen.findAllByText("Moto G · Instalada")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("desde 12 dic 2026").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Última sincronización 16 dic 2026, 07:42").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Sin teléfono").length).toBeGreaterThan(0);
+    for (const b of screen.getAllByRole("button", { name: "Revocar teléfono de Ana Pérez" })) expect(b).toBeEnabled();
+    for (const b of screen.getAllByRole("button", { name: "Revocar teléfono de Luis Gómez" })) expect(b).toBeDisabled();
+  });
+
+  it("sin conexión «Revocar teléfono» queda deshabilitado", async () => {
+    preparar(COORDINADOR);
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Moto G · Instalada");
+    act(() => onlineManager.setOnline(false));
+    await screen.findByText("Las acciones no están disponibles sin conexión.");
+    for (const b of screen.getAllByRole("button", { name: "Revocar teléfono de Ana Pérez" })) expect(b).toBeDisabled();
+  });
+
+  it("bodega no ve la columna ni el botón y no consulta los teléfonos", async () => {
+    preparar(["hojas_ruta.asignar"]);
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Ana Pérez");
+    await waitFor(() => expect(GET.mock.calls.some((c) => c[0] === "/api/v1/yo")).toBe(true));
+    expect(screen.queryByRole("button", { name: /Revocar teléfono/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Sin teléfono")).not.toBeInTheDocument();
+    expect(GET.mock.calls.some((c) => c[0] === "/api/v1/dispositivos/telefonos")).toBe(false);
+  });
+
+  it("solo con permiso de ver: muestra la columna pero no el botón", async () => {
+    preparar(["repartidores.telefono_ver"]);
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Moto G · Instalada");
+    expect(screen.queryByRole("button", { name: /Revocar teléfono/ })).not.toBeInTheDocument();
+  });
+
+  it("mientras carga muestra un esqueleto y si falla lo dice sin romper la lista", async () => {
+    let fallar: (v: unknown) => void = () => {};
+    preparar(COORDINADOR, () => new Promise((resolver) => (fallar = resolver)));
+    const { container } = renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Ana Pérez");
+    await waitFor(() => expect(container.querySelector("[data-esqueleto]")).not.toBeNull());
+    act(() => fallar({ error: { title: "ERROR", detail: "falló" }, response: { status: 500 } }));
+    expect((await screen.findAllByText("No se pudo cargar el teléfono")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Ana Pérez").length).toBeGreaterThan(0);
+  });
+
+  it("revocar con motivo cierra el diálogo y avisa «Teléfono revocado»", async () => {
+    preparar(COORDINADOR);
+    POST.mockResolvedValue({ data: { id: "d1", revocado_en: "2026-12-16T13:00:00Z" } });
+    renderConConsulta(<ListaRepartidores />);
+    await screen.findAllByText("Moto G · Instalada");
+    await userEvent.click(screen.getAllByRole("button", { name: "Revocar teléfono de Ana Pérez" })[0]!);
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "Cambio de equipo");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Revocar" }));
+
+    expect(POST).toHaveBeenCalledWith("/api/v1/repartidores/{repartidor_id}/telefono/revocar", {
+      params: { path: { repartidor_id: "r1" }, header: { "Idempotency-Key": expect.any(String) } },
+      body: { motivo: "Cambio de equipo" },
+    });
+    expect(await screen.findByText("Teléfono revocado")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

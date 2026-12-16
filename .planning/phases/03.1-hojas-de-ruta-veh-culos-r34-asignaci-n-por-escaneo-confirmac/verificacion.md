@@ -224,3 +224,50 @@ por día con hojas separadas (descartado por ahora); asignación por lista o mas
 Estratégico de Seguridad Vial (PR-15, cuando gerencia lo decida); cola sin conexión, instalación y sesión por
 dispositivo del driver (3.2, extendiendo «Mi hoja» sin rehacerla); IN-02 e IN-03 del front (`deferred-items.md`, cambian
 la API) e IN-01, IN-03..IN-06 de la API y IN-04 del front (informativos).
+
+## Ciclo 2 en dev (documentación de cierre)
+
+`just cierre-fase` desde la rama de la fase (exit 0, primer intento) con la documentación de cierre (`d706763`). Solo
+`.planning/`, así que CI y deploy-dev tomaron el camino rápido de ADR-017. Después se recreó la rama
+`fase/03.1-hojas-de-ruta-vehiculos` desde `origin/dev` (`ae6eb40`).
+
+| Evidencia | Valor |
+|---|---|
+| PR del ciclo 2: #90 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/90, fusionado por lucglogisticsbot (`scripts/fusionar-dev.sh`) |
+| SHA de fusión | `ae6eb402e357c9ab573242f61f328001ff9dc77a` |
+| Run de CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48995973080 (success) |
+| Run de deploy-dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48996094715 (`cambios` success; migraciones, apps, desplegar-api, sentry, sembrar-e2e y e2e saltados por ser solo documentación) |
+
+PRs de la rama fusionados a dev: #88 (ciclo 1) y #90 (ciclo 2).
+
+## Promoción a prod
+
+Antes de promover no había PR dev → main abierto (`gh pr list --base main --head dev --state open` vacío). `just
+promover-prod "Fase 3.1: Hojas de ruta, vehículos, asignación, recepción y transferencias"` abrió el PR del bot, esperó
+los checks requeridos (api, web, guardia y visual-sitio en verde; los checks de Netlify del sitio antiguo fallan y no
+son requeridos) y lo fusionó en el primer intento (exit 0).
+
+| Evidencia | Valor |
+|---|---|
+| PR de promoción: #91 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/91 «Fase 3.1: Hojas de ruta, vehículos, asignación, recepción y transferencias», dev → main, abierto y fusionado por `scripts/promover-prod.sh` (lucglogisticsbot) |
+| Merge commit | `8229452a247c41d66e9946adf169145c43e07947` |
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48996165925 (success) |
+| Run de «Despliegue a prod» de ese commit | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48997554803: `pending` (espera la aprobación de jaras97) |
+
+Runs de prod anteriores, leídos en solo lectura (2026-12-12 16:27 UTC):
+
+| Run | SHA | Estado |
+|---|---|---|
+| 48188188487 | `3702905` (antiguo) | `waiting` |
+| 48879720393 | `d7ead97` (2.5) | `completed / cancelled` (GitHub lo canceló al encolar el de la 3.1: un solo pendiente por grupo `deploy-prod`) |
+| 48763543710, 48698481288, 48638473747, 48341083630 | 2.4, 2.3.1, 2.3, 2.2 | `completed / cancelled` |
+
+**Para jaras97:** rechazar el run 48188188487 (SHA antiguo) y aprobar el 48997554803 de la 3.1: despliega la punta de
+`main`, que incluye todo lo anterior (2.1 a 3.1), y aplica todas las migraciones pendientes, hasta la 0021. El agente
+nunca aprueba, cancela ni relanza runs de prod.
+
+Después de aprobar prod: la 0021 la aplica deploy-prod; la verificación de solo lectura del agente es leer el log del
+run aprobado con `gh run view --log`.
+
+Antes de la primera hoja real: `docs/runbooks/primera-hoja-ruta.md` (categorías de licencia, municipios, vehículos y
+CORS del driver).

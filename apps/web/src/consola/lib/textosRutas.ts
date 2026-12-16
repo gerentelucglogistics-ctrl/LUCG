@@ -55,8 +55,32 @@ export const TEXTO_RESULTADO_ASIGNACION: Record<ResultadoAsignacion, string> = {
   AGOTADO: "Todos los bultos de este envío ya están en esta hoja.",
 };
 
+/**
+ * Teléfono del repartidor en la consola (3.2, D-02). Textos neutros (PR-11): revocar un teléfono es una tarea
+ * operativa (cambio o pérdida del equipo), no una sanción.
+ */
+export const TEXTOS_TELEFONO = {
+  columna: "Teléfono",
+  sinTelefono: "Sin teléfono",
+  telefonoSinModelo: "Teléfono",
+  desde: (fecha: string) => `desde ${fecha}`,
+  ultimaSincronizacion: (hora: string) => `Última sincronización ${hora}`,
+  instalada: "Instalada",
+  errorCarga: "No se pudo cargar el teléfono",
+  revocar: "Revocar teléfono",
+  tituloDialogo: "Revocar teléfono",
+  descripcionDialogo: "El teléfono no podrá registrar nada nuevo. Lo que ya tenga sin subir se recibirá.",
+  etiquetaMotivo: "Motivo",
+  ayudaMotivo: "Queda en la auditoría.",
+  confirmar: "Revocar",
+  exito: "Teléfono revocado",
+  falloRevocar: "No se pudo revocar el teléfono. Inténtalo de nuevo.",
+  sinTelefonoActivo: "El repartidor ya no tiene un teléfono activo. Revisa la lista.",
+} as const;
+
 /** Rechazos de la API de vehículos y hojas por su código estable (`title`). */
 const TEXTO_ERROR: Record<string, string> = {
+  SIN_TELEFONO_ACTIVO: TEXTOS_TELEFONO.sinTelefonoActivo,
   HOJA_NO_ENCONTRADA: "No encontramos esa hoja de ruta.",
   HOJA_YA_EXISTE: "El repartidor ya tiene una hoja de ruta para esa fecha.",
   FECHA_INVALIDA: "La fecha de la hoja debe estar entre hoy y los próximos 7 días.",

@@ -8,12 +8,16 @@ import { reintentarConsulta } from "./hoja/consultas";
 import { MiHoja } from "./hoja/MiHoja";
 import { Guardia } from "./sesion/Guardia";
 import { Ingreso } from "./sesion/Ingreso";
+import { CompuertaTelefono } from "./dispositivo/CompuertaTelefono";
+import { CompuertaInstalacion } from "./instalacion/CompuertaInstalacion";
+import { capturarAvisoInstalacion, registrarPersistencia } from "./instalacion/useInstalacion";
 import "./index.css";
 
 if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({ dsn: import.meta.env.VITE_SENTRY_DSN, environment: import.meta.env.VITE_APP_ENV, release: __APP_VERSION__ });
 }
-navigator.storage?.persist?.();
+// Versiones anteriores guardaban respuestas de la API en la caché «api» del service worker (Pitfall 8): se borra.
+void globalThis.caches?.delete?.("api");
 // Import diferido: obliga a Vite a emitir el chunk del escáner y su wasm, que el service worker precachea. El wasm
 // no se compila aquí (lo calientan las pantallas con cámara); un fallo llega a Sentry como rechazo no atendido.
 void import("./cola/escaner");
@@ -64,30 +68,42 @@ function ErrorPantalla() {
 }
 
 /**
- * Rutas del driver en todos los ambientes (D-01): ingreso, «Mi hoja» detrás de la guardia y diagnóstico. El prototipo
- * de 0.3 se agrega solo si se pasa (`PROTOTIPOS`); cualquier otra ruta vuelve a «Mi hoja».
+ * Rutas del driver en todos los ambientes (D-01): ingreso, «Mi hoja» detrás de la guardia y diagnóstico. La lista guiada
+ * de 3.2 se agrega solo si se pasa (`PROTOTIPOS`, D-19); cualquier otra ruta vuelve a «Mi hoja».
  */
-export function crearRutas(Prototipo: React.ComponentType | null): RouteObject[] {
+export function crearRutas(ListaGuiada: React.ComponentType | null): RouteObject[] {
   const rutas: RouteObject[] = [
-    { path: "/ingreso", element: <Ingreso />, errorElement: <ErrorPantalla /> },
+    {
+      path: "/ingreso",
+      element: (
+        <CompuertaInstalacion>
+          <Ingreso />
+        </CompuertaInstalacion>
+      ),
+      errorElement: <ErrorPantalla />,
+    },
     {
       path: "/",
       element: (
-        <Guardia>
-          <MiHoja />
-        </Guardia>
+        <CompuertaInstalacion>
+          <Guardia>
+            <CompuertaTelefono>
+              <MiHoja />
+            </CompuertaTelefono>
+          </Guardia>
+        </CompuertaInstalacion>
       ),
       errorElement: <ErrorPantalla />,
     },
     { path: "/diagnostico", element: <Diagnostico /> },
     { path: "*", element: <Navigate to="/" replace /> },
   ];
-  if (Prototipo) {
+  if (ListaGuiada) {
     rutas.push({
-      path: "/prototipo/*",
+      path: "/lista-guiada",
       element: (
         <React.Suspense fallback={null}>
-          <Prototipo />
+          <ListaGuiada />
         </React.Suspense>
       ),
     });
@@ -95,8 +111,8 @@ export function crearRutas(Prototipo: React.ComponentType | null): RouteObject[]
   return rutas;
 }
 
-// D-04 de 0.3: el prototipo existe solo en dev (lista permitida, nunca "distinto de prod"). Vite resuelve la bandera en
-// el build, así que en prod la rama muere y React.lazy no deja ningún fragmento del prototipo en el paquete.
+// D-04 de 0.3: lo de prueba existe solo en dev (lista permitida, nunca "distinto de prod"). Vite resuelve la bandera en
+// el build, así que en prod la rama muere y React.lazy no deja ningún fragmento de la lista guiada en el paquete.
 const PROTOTIPOS = import.meta.env.DEV || import.meta.env.VITE_APP_ENV === "dev";
 /** Cliente de consultas de la app: un 4xx no se reintenta (no mejora y demoraría el aviso varios segundos). */
 export function crearClienteConsultas(): QueryClient {
@@ -104,7 +120,7 @@ export function crearClienteConsultas(): QueryClient {
 }
 
 const consultas = crearClienteConsultas();
-const router = createBrowserRouter(crearRutas(PROTOTIPOS ? React.lazy(() => import("./prototipo/Rutas")) : null));
+const router = createBrowserRouter(crearRutas(PROTOTIPOS ? React.lazy(() => import("./lista-guiada/ListaGuiada")) : null));
 
 function Raiz() {
   return (
@@ -116,4 +132,9 @@ function Raiz() {
 
 // Sin #root (pruebas que importan `crearRutas`) no se monta nada.
 const raiz = document.getElementById("root");
-if (raiz) ReactDOM.createRoot(raiz).render(<React.StrictMode><Raiz /></React.StrictMode>);
+if (raiz) {
+  // Antes de montar React: el aviso de instalación de Android llega una sola vez y muy pronto (D-18).
+  capturarAvisoInstalacion();
+  void registrarPersistencia().catch(() => undefined);
+  ReactDOM.createRoot(raiz).render(<React.StrictMode><Raiz /></React.StrictMode>);
+}

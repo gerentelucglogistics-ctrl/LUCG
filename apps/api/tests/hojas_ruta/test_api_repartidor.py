@@ -127,6 +127,19 @@ def test_api_recibir_y_transferir_por_http(
     t2 = api.post(f"{URL}/transferencias", json=cuerpo, headers=hb)
     assert t2.status_code == 200 and t2.json() == t1.json()
 
+    # T-3.2-31: cada evento guarda el teléfono que lo originó; los reenvíos no agregaron eventos.
+    eventos = sesion_lucg.execute(
+        text(
+            "select tipo::text, dispositivo_id from app.eventos where bulto_id = :b"
+            " and tipo::text in ('CUSTODIA_REPARTIDOR', 'TRANSFERENCIA') order by tipo::text"
+        ),
+        {"b": e.bultos[0]},
+    ).all()
+    assert [tuple(f) for f in eventos] == [
+        ("CUSTODIA_REPARTIDOR", h["X-Dispositivo-Id"]),
+        ("TRANSFERENCIA", hb["X-Dispositivo-Id"]),
+    ]
+
 
 def test_api_transferir_no_transferible_409(
     api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, actores: ActoresRutas

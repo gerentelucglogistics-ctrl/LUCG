@@ -1,8 +1,9 @@
+import "fake-indexeddb/auto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useRoutes, type RouteObject } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reintentarConsulta } from "./hoja/consultas";
 import { crearClienteConsultas, crearRutas } from "./main";
 
@@ -19,9 +20,11 @@ vi.mock("./lib", () => ({
 }));
 // Sin cámara ni wasm en jsdom.
 vi.mock("./cola/escaner", () => ({ precargarEscaner: async () => {}, iniciarEscaneo: async () => () => {} }));
+// Los disparadores de la cola no corren en estas pruebas de rutas.
+vi.mock("./cola/sync", async (original) => ({ ...(await original<object>()), iniciarDisparadores: () => () => {} }));
 
-function Prototipo() {
-  return <p>Prototipo</p>;
+function ListaGuiada() {
+  return <p>Lista guiada</p>;
 }
 
 // Las mismas rutas con useRoutes: el enrutador de datos de jsdom choca con el AbortSignal de Node al redirigir.
@@ -29,12 +32,12 @@ function Rutas({ rutas }: { rutas: RouteObject[] }) {
   return useRoutes(rutas);
 }
 
-function montar(ruta: string, prototipo: ComponentType | null = null) {
+function montar(ruta: string, listaGuiada: ComponentType | null = null) {
   const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={cliente}>
       <MemoryRouter initialEntries={[ruta]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <Rutas rutas={crearRutas(prototipo)} />
+        <Rutas rutas={crearRutas(listaGuiada)} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -43,20 +46,28 @@ function montar(ruta: string, prototipo: ComponentType | null = null) {
 beforeEach(() => {
   Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
   simulado.getSession.mockResolvedValue({ data: { session: null } });
-  simulado.GET.mockResolvedValue({ data: { fecha: "2026-12-12", hoja: null }, response: new Response(null) });
+  simulado.GET.mockImplementation(async (ruta: string) => ({
+    data:
+      ruta === "/api/v1/dispositivos/mio"
+        ? { estado: "ACTIVO", motivo_revocacion: null, autorizacion: { estado: "BORRADOR", texto_codigo: "AUTORIZACION_REPARTIDOR", version: null } }
+        : { fecha: "2026-12-12", hoja: null },
+    response: new Response(null),
+  }));
 });
 
 describe("enrutador del driver", () => {
-  it("sin prototipos tiene ingreso, Mi hoja y diagnóstico, y no /prototipo", () => {
+  it("sin la bandera de dev tiene ingreso, Mi hoja y diagnóstico, y no /lista-guiada", () => {
     const rutas = crearRutas(null).map((r) => r.path);
     expect(rutas).toEqual(expect.arrayContaining(["/ingreso", "/", "/diagnostico"]));
-    expect(rutas).not.toContain("/prototipo/*");
+    expect(rutas).not.toContain("/lista-guiada");
   });
 
-  it("con prototipos agrega /prototipo/*", async () => {
-    expect(crearRutas(Prototipo).map((r) => r.path)).toContain("/prototipo/*");
-    montar("/prototipo/ruta", Prototipo);
-    expect(await screen.findByText("Prototipo")).toBeInTheDocument();
+  it("con la bandera de dev agrega /lista-guiada y ninguna ruta del prototipo", async () => {
+    const rutas = crearRutas(ListaGuiada).map((r) => r.path);
+    expect(rutas).toContain("/lista-guiada");
+    expect(rutas.filter((p) => p?.startsWith("/prototipo"))).toEqual([]);
+    montar("/lista-guiada", ListaGuiada);
+    expect(await screen.findByText("Lista guiada")).toBeInTheDocument();
   });
 
   it("/ sin sesión lleva al ingreso", async () => {
@@ -64,12 +75,13 @@ describe("enrutador del driver", () => {
     expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
   });
 
-  it("/ con sesión muestra Mi hoja", async () => {
+  it("/ con sesión muestra Mi hoja desde el teléfono (D-07)", async () => {
     simulado.getSession.mockResolvedValue({ data: { session: { access_token: "t", user: { id: "u1" } } } });
     montar("/");
     expect(await screen.findByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
-    expect(await screen.findByText("No tienes hoja de ruta para hoy. Pregunta al coordinador.")).toBeInTheDocument();
-    expect(simulado.GET).toHaveBeenCalledWith("/api/v1/hojas-ruta/mia");
+    // Sin disparadores no se baja la ruta: «Mi hoja» se dibuja de Dexie y nunca pide la hoja en línea.
+    expect(await screen.findByText("Aún no tienes tu ruta en este teléfono. Toca «Actualizar».")).toBeInTheDocument();
+    expect(simulado.GET).not.toHaveBeenCalledWith("/api/v1/hojas-ruta/mia");
   });
 
   it("un error de pantalla muestra «Volver a cargar» en vez de dejar la app en blanco (WR-06)", async () => {
@@ -95,9 +107,37 @@ describe("enrutador del driver", () => {
     expect(screen.getByRole("heading", { name: "Diagnóstico" })).toBeInTheDocument();
   });
 
-  it("sin prototipos, /prototipo/* vuelve a Mi hoja (y sin sesión, al ingreso)", async () => {
-    montar("/prototipo/ruta");
+  it("sin la bandera de dev, /lista-guiada vuelve a Mi hoja (y sin sesión, al ingreso)", async () => {
+    montar("/lista-guiada");
     expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
-    expect(screen.queryByText("Prototipo")).not.toBeInTheDocument();
+    expect(screen.queryByText("Lista guiada")).not.toBeInTheDocument();
+  });
+});
+
+describe("instalación en iPhone antes del ingreso (D-18)", () => {
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+  beforeEach(() => {
+    Object.defineProperty(window.navigator, "userAgent", { value: IPHONE, configurable: true });
+  });
+  afterEach(() => {
+    for (const nombre of ["userAgent", "standalone"]) delete (window.navigator as unknown as Record<string, unknown>)[nombre];
+  });
+
+  it.each(["/ingreso", "/"])("%s sin instalar muestra «Instala la app para trabajar» y no el ingreso", async (ruta) => {
+    montar(ruta);
+    expect(await screen.findByRole("heading", { name: "Instala la app para trabajar" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Iniciar sesión" })).not.toBeInTheDocument();
+  });
+
+  it("/diagnostico no se bloquea", () => {
+    montar("/diagnostico");
+    expect(screen.getByRole("heading", { name: "Diagnóstico" })).toBeInTheDocument();
+  });
+
+  it("con la app instalada, /ingreso muestra el ingreso", async () => {
+    Object.defineProperty(window.navigator, "standalone", { value: true, configurable: true });
+    montar("/ingreso");
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
   });
 });
