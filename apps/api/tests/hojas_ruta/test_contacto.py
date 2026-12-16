@@ -42,7 +42,12 @@ def test_contacto(telefono: str | None, esperado: tuple[str | None, str | None])
         ),
         pytest.param("Calle 1", None, f"{URL_MAPA}Calle%201%2C%20Antioquia", id="sin_municipio"),
         pytest.param("  Calle 1  ", " Turbo ", f"{URL_MAPA}Calle%201%2C%20Turbo%2C%20Antioquia", id="limpia"),
-        pytest.param("Calle 1 & 2/3?x=1", "Necoclí", f"{URL_MAPA}Calle%201%20%26%202%2F3%3Fx%3D1%2C%20Necocl%C3%AD%2C%20Antioquia", id="caracteres_reservados"),
+        pytest.param(
+            "Calle 1 & 2/3?x=1",
+            "Necoclí",
+            f"{URL_MAPA}Calle%201%20%26%202%2F3%3Fx%3D1%2C%20Necocl%C3%AD%2C%20Antioquia",
+            id="caracteres_reservados",
+        ),
         pytest.param(None, "Apartadó", None, id="sin_direccion"),
         pytest.param("", "Turbo", None, id="direccion_vacia"),
         pytest.param("   ", "Turbo", None, id="direccion_en_blanco"),
