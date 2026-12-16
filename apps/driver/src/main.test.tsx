@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
@@ -19,6 +20,8 @@ vi.mock("./lib", () => ({
 }));
 // Sin cámara ni wasm en jsdom.
 vi.mock("./cola/escaner", () => ({ precargarEscaner: async () => {}, iniciarEscaneo: async () => () => {} }));
+// Los disparadores de la cola no corren en estas pruebas de rutas.
+vi.mock("./cola/sync", async (original) => ({ ...(await original<object>()), iniciarDisparadores: () => () => {} }));
 
 function ListaGuiada() {
   return <p>Lista guiada</p>;
@@ -43,7 +46,13 @@ function montar(ruta: string, listaGuiada: ComponentType | null = null) {
 beforeEach(() => {
   Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
   simulado.getSession.mockResolvedValue({ data: { session: null } });
-  simulado.GET.mockResolvedValue({ data: { fecha: "2026-12-12", hoja: null }, response: new Response(null) });
+  simulado.GET.mockImplementation(async (ruta: string) => ({
+    data:
+      ruta === "/api/v1/dispositivos/mio"
+        ? { estado: "ACTIVO", motivo_revocacion: null, autorizacion: { estado: "BORRADOR", texto_codigo: "AUTORIZACION_REPARTIDOR", version: null } }
+        : { fecha: "2026-12-12", hoja: null },
+    response: new Response(null),
+  }));
 });
 
 describe("enrutador del driver", () => {

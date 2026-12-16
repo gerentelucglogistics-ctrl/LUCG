@@ -8,6 +8,7 @@ import { reintentarConsulta } from "./hoja/consultas";
 import { MiHoja } from "./hoja/MiHoja";
 import { Guardia } from "./sesion/Guardia";
 import { Ingreso } from "./sesion/Ingreso";
+import { CompuertaTelefono } from "./dispositivo/CompuertaTelefono";
 import { CompuertaInstalacion } from "./instalacion/CompuertaInstalacion";
 import { capturarAvisoInstalacion, registrarPersistencia } from "./instalacion/useInstalacion";
 import "./index.css";
@@ -86,7 +87,9 @@ export function crearRutas(ListaGuiada: React.ComponentType | null): RouteObject
       element: (
         <CompuertaInstalacion>
           <Guardia>
-            <MiHoja />
+            <CompuertaTelefono>
+              <MiHoja />
+            </CompuertaTelefono>
           </Guardia>
         </CompuertaInstalacion>
       ),
