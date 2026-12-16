@@ -95,11 +95,21 @@ export function SinAcceso() {
   );
 }
 
-/** 409 SESION_REVOCADA: este ingreso ya no sirve; hay que volver a ingresar con la clave. La cola se conserva. */
+const textoSinSubir = (n: number) =>
+  `Tienes ${n} ${n === 1 ? "recepción" : "recepciones"} sin subir. Se suben cuando vuelvas a ingresar con tu usuario en este teléfono.`;
+
+/**
+ * 409 SESION_REVOCADA: este ingreso ya no sirve; hay que volver a ingresar con la clave. La cola se conserva: con esta
+ * sesión ya no sube, así que «Ingresar de nuevo» es la única salida. Si entra otra persona, los ítems siguen en la cola
+ * esperando a su dueño y no le impiden salir (CR-01).
+ */
 export function SesionRevocada() {
+  const { porSincronizar, rechazadosNoVistos } = useContadoresCola();
+  const pendientes = porSincronizar + rechazadosNoVistos;
   return (
     <Pantalla titulo="Vuelve a ingresar">
       <Aviso tipo="alerta">Este ingreso ya no sirve. Vuelve a ingresar con tu clave.</Aviso>
+      {pendientes > 0 ? <p className="text-base">{textoSinSubir(pendientes)}</p> : null}
       {botonIngresar}
     </Pantalla>
   );

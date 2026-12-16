@@ -9,7 +9,7 @@ export interface ContadoresCola {
   porSincronizar: number;
   rechazados: number;
   rechazadosNoVistos: number;
-  /** Pendientes de otro usuario en este teléfono: no se suben ni se borran con esta sesión (D-04). */
+  /** Por subir o rechazados sin ver de otro usuario en este teléfono: no se suben ni se borran con esta sesión (D-04). */
   deOtroUsuario: number;
   /** hora_dispositivo del pendiente más viejo del usuario de la sesión. */
   masAntiguo: string | null;
@@ -36,7 +36,8 @@ export async function leerContadores(ahora: number = Date.now()): Promise<Contad
     porSincronizar: porSubir.length,
     rechazados: rechazados.length,
     rechazadosNoVistos: rechazados.filter((e) => !e.visto).length,
-    deOtroUsuario: eventos.filter((e) => e.usuario_id !== usuario?.valor && e.estado !== "rechazado").length,
+    // Por subir o rechazados que su dueño aún no vio (CR-01): esperan a que esa persona ingrese aquí.
+    deOtroUsuario: eventos.filter((e) => e.usuario_id !== usuario?.valor && (e.estado !== "rechazado" || !e.visto)).length,
     masAntiguo,
     alertaDosHoras: conAlerta(masAntiguo, ahora),
   };

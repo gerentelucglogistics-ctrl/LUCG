@@ -26,8 +26,11 @@ describe("leerContadores (D-17)", () => {
       item(5, { estado: "rechazado", motivo: "NO_EN_TU_HOJA", visto: true }),
       item(6, { usuario_id: "U2" }),
       item(7, { usuario_id: "U2" }),
+      item(8, { usuario_id: "U2", estado: "rechazado", motivo: "TELEFONO_DESACTIVADO", visto: false }),
+      item(9, { usuario_id: "U2", estado: "rechazado", motivo: "TELEFONO_DESACTIVADO", visto: true }),
     ]);
-    expect(await leerContadores(AHORA)).toMatchObject({ porSincronizar: 3, rechazados: 2, rechazadosNoVistos: 1, deOtroUsuario: 2 });
+    // De otro usuario cuentan los por subir y los rechazados sin ver (CR-01), no los ya vistos.
+    expect(await leerContadores(AHORA)).toMatchObject({ porSincronizar: 3, rechazados: 2, rechazadosNoVistos: 1, deOtroUsuario: 3 });
   });
 
   it("masAntiguo es la hora del pendiente más viejo del usuario y la alerta salta pasadas 2 h", async () => {

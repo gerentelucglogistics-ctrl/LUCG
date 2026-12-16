@@ -83,7 +83,7 @@ beforeEach(async () => {
   if (!db.isOpen()) await db.open();
   await db.meta.clear();
   await db.meta.put({ clave: "persistente", valor: true });
-  Object.assign(simulado.contadores, { porSincronizar: 0, deOtroUsuario: 0 });
+  Object.assign(simulado.contadores, { porSincronizar: 0, rechazadosNoVistos: 0, deOtroUsuario: 0 });
   simulado.getSession.mockResolvedValue({ data: { session: SESION } });
   simulado.signOut.mockResolvedValue({ error: null });
   simulado.asegurarUsuario.mockResolvedValue(undefined);
@@ -162,6 +162,18 @@ describe("registro del teléfono (D-01, D-05)", () => {
     expect(simulado.borrarDatosLocales).not.toHaveBeenCalled();
   });
 
+  it("409 SESION_REVOCADA con la cola por subir: dice cuántas quedan y que suben al volver a ingresar (CR-01)", async () => {
+    Object.assign(simulado.contadores, { porSincronizar: 2, rechazadosNoVistos: 1 });
+    mio("NO_REGISTRADO");
+    simulado.POST.mockResolvedValueOnce(fallo(409, "SESION_REVOCADA"));
+    montar();
+    await userEvent.click(await screen.findByRole("button", { name: "Registrar este teléfono" }));
+    expect(
+      await screen.findByText("Tienes 3 recepciones sin subir. Se suben cuando vuelvas a ingresar con tu usuario en este teléfono."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ingresar de nuevo" })).toBeInTheDocument();
+  });
+
   it("ningún texto de la pantalla habla de subordinación, jefe ni horario obligatorio (PR-11)", async () => {
     mio("NO_REGISTRADO");
     montar();
@@ -207,7 +219,7 @@ describe("compuerta del teléfono (D-03)", () => {
     montar();
     expect(await screen.findByText("Mi hoja")).toBeInTheDocument();
     expect(
-      screen.getByText("Hay 2 recepciones de otra persona guardadas en este teléfono. Se subirán cuando esa persona vuelva a ingresar aquí."),
+      screen.getByText("Hay 2 recepciones de otra persona guardadas en este teléfono. Quedan esperando a que esa persona vuelva a ingresar aquí."),
     ).toBeInTheDocument();
     expect(simulado.asegurarUsuario).toHaveBeenCalledWith("u1");
     await waitFor(() => expect(simulado.iniciarDisparadores).toHaveBeenCalled());

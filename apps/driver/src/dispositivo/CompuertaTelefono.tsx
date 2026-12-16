@@ -14,10 +14,11 @@ import { Revocado, SesionRevocada, SinAcceso } from "./Revocado";
 /** Resultado de la primera consulta al montar: el estado que dio (o el guardado) y si hay una ruta en el teléfono. */
 type Consulta = { estado: EstadoTelefono; hayRuta: boolean };
 
+// Cuenta por subir y rechazados sin ver (CR-01): unos se suben y otros los ve su dueño al volver a ingresar.
 const textoOtraPersona = (n: number) =>
   n === 1
-    ? "Hay 1 recepción de otra persona guardada en este teléfono. Se subirá cuando esa persona vuelva a ingresar aquí."
-    : `Hay ${n} recepciones de otra persona guardadas en este teléfono. Se subirán cuando esa persona vuelva a ingresar aquí.`;
+    ? "Hay 1 recepción de otra persona guardada en este teléfono. Queda esperando a que esa persona vuelva a ingresar aquí."
+    : `Hay ${n} recepciones de otra persona guardadas en este teléfono. Quedan esperando a que esa persona vuelva a ingresar aquí.`;
 
 const PANTALLA = "flex min-h-dvh flex-col gap-4 bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))] text-ink";
 

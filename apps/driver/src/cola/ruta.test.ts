@@ -255,13 +255,41 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     expect((await db.meta.toArray()).map((m) => m.clave).sort()).toEqual(["dispositivo_id", "motivo_revocacion", "telefono"]);
   });
 
-  it("con un pendiente (aunque sea de otro usuario) lanza HAY_PENDIENTES y no borra nada", async () => {
+  it("con un pendiente del usuario de la sesión lanza HAY_PENDIENTES y no borra nada", async () => {
     await poblar();
-    await db.eventos_pendientes.add(item("i1", { usuario_id: "U9" }));
+    await db.eventos_pendientes.add(item("i1"));
     await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
     expect(await db.bultos_ruta.count()).toBe(3);
     expect(await db.eventos_enviados.count()).toBe(1);
     expect(await db.meta.count()).toBe(4);
+  });
+
+  it("con un rechazo sin ver del usuario de la sesión lanza HAY_PENDIENTES", async () => {
+    await poblar();
+    await db.eventos_pendientes.add(item("i1", { estado: "rechazado", motivo: "NO_EN_TU_HOJA", visto: false }));
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
+  });
+
+  it("los ítems de otro usuario no bloquean y se quedan en la cola esperando a su dueño (CR-01)", async () => {
+    await poblar();
+    await db.eventos_pendientes.bulkAdd([
+      item("i1", { usuario_id: "U9" }),
+      item("i2", { usuario_id: "U9", estado: "rechazado", motivo: "NO_EN_TU_HOJA", visto: false }),
+    ]);
+    await borrarDatosLocales();
+    expect(await db.bultos_ruta.count()).toBe(0);
+    expect(await db.meta.toArray()).toEqual([{ clave: "dispositivo_id", valor: "D1" }]);
+    expect((await db.eventos_pendientes.toArray()).map((e) => [e.id, e.usuario_id, e.estado])).toEqual([
+      ["i1", "U9", "pendiente"],
+      ["i2", "U9", "rechazado"],
+    ]);
+  });
+
+  it("sin meta.usuario_id cualquier ítem por terminar bloquea", async () => {
+    await poblar();
+    await db.meta.delete("usuario_id");
+    await db.eventos_pendientes.add(item("i1", { usuario_id: "U9" }));
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
   });
 });
 

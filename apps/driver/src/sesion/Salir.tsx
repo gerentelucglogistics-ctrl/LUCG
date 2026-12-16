@@ -1,6 +1,7 @@
-// «Salir» sin perder pendientes (D-04, D-09). Con recepciones por subir (o rechazos sin ver) no se sale: un diálogo
-// pide conectarse y esperar. Sin pendientes se vuelve a contar en Dexie, se borran los datos locales y solo después se
-// cierra la sesión: si el borrado falla (otro ítem llegó a la cola entretanto), la sesión sigue abierta.
+// «Salir» sin perder pendientes (D-04, D-09). Con recepciones por subir (o rechazos sin ver) del usuario de la sesión no
+// se sale: un diálogo pide conectarse y esperar. Sin pendientes se vuelve a contar en Dexie, se borran los datos locales
+// y solo después se cierra la sesión: si el borrado falla (otro ítem llegó a la cola entretanto), la sesión sigue
+// abierta. Los ítems de otro usuario no impiden salir (CR-01): se quedan en la cola hasta que su dueño ingrese aquí.
 import { Aviso, Boton, Dialogo } from "@lucg/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
@@ -14,7 +15,6 @@ const TEXTOS = {
   salir: "Salir",
   titulo: "Aún no puedes salir",
   entendido: "Entendido",
-  deOtro: "En este teléfono hay recepciones de otro usuario sin subir. Esa persona debe entrar y esperar a que suban.",
   fallo: "No pudimos salir. Toca «Salir» de nuevo.",
 } as const;
 
@@ -45,9 +45,10 @@ export function Salir() {
         await borrarDatosLocales();
       } catch (e) {
         if (!(e instanceof Error && e.message === "HAY_PENDIENTES")) throw e;
-        // Carrera: algo entró a la cola entre el conteo y el borrado, o son pendientes de otro usuario.
+        // Carrera: algo del usuario entró a la cola entre el conteo y el borrado. Si ya subió, se vuelve a tocar «Salir».
         const ahora = await contarPendientes();
-        return setAviso(ahora > 0 ? textoSinSubir(ahora) : TEXTOS.deOtro);
+        if (ahora > 0) return setAviso(textoSinSubir(ahora));
+        return setFallo(true);
       }
       // Cierre local: funciona aunque no haya señal.
       await supabase.auth.signOut({ scope: "local" });

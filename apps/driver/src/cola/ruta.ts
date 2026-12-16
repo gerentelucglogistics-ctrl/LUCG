@@ -156,15 +156,20 @@ export async function asegurarUsuario(usuarioId: string): Promise<void> {
 
 /**
  * Al salir o tras la revocación (D-04, D-09): borra rutas, bultos, lecturas, copias enviadas y meta salvo
- * `dispositivo_id`. Con ítems por terminar en la cola lanza HAY_PENDIENTES y no borra nada. Tras la revocación
- * (`conservarTelefono`) también quedan `telefono` y `motivo_revocacion`: sin ellos la pantalla «Teléfono desactivado»
- * desaparecería antes de que el repartidor toque «Ingresar de nuevo» (el estado lo vuelve a dar la API al ingresar).
+ * `dispositivo_id`. Con ítems por terminar **del usuario de la sesión** (`meta.usuario_id`) lanza HAY_PENDIENTES y no
+ * borra nada. Los ítems de otro usuario no bloquean (CR-01): esta función nunca toca `eventos_pendientes`, cada ítem
+ * lleva su guía y su código, y siguen en la cola hasta que su dueño ingrese aquí. Sin `meta.usuario_id` no se sabe de
+ * quién es cada ítem y cualquiera bloquea. Tras la revocación (`conservarTelefono`) también quedan `telefono` y
+ * `motivo_revocacion`: sin ellos la pantalla «Teléfono desactivado» desaparecería antes de que el repartidor toque
+ * «Ingresar de nuevo» (el estado lo vuelve a dar la API al ingresar).
  */
 export async function borrarDatosLocales({ conservarTelefono = false }: { conservarTelefono?: boolean } = {}): Promise<void> {
   const conservar = conservarTelefono ? ["dispositivo_id", "telefono", "motivo_revocacion"] : ["dispositivo_id"];
   await conReintento(() =>
     db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.eventos_enviados, db.meta], async () => {
-      if ((await db.eventos_pendientes.toArray()).some(esBloqueante)) throw new Error("HAY_PENDIENTES");
+      const usuario = (await db.meta.get("usuario_id"))?.valor;
+      const delUsuario = (e: EventoPendiente) => typeof usuario !== "string" || e.usuario_id === usuario;
+      if ((await db.eventos_pendientes.toArray()).some((e) => delUsuario(e) && esBloqueante(e))) throw new Error("HAY_PENDIENTES");
       await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_enviados.clear()]);
       await db.meta.where("clave").noneOf(conservar).delete();
     }),

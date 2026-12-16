@@ -4,6 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { borrarDatosLocales } from "../cola/ruta";
 import { db, type EventoPendiente } from "../db";
 import { Salir } from "./Salir";
 
@@ -106,11 +107,27 @@ describe("Salir (D-04)", () => {
     expect((await db.meta.get("usuario_id"))?.valor).toBe("U1");
   });
 
-  it("con pendientes de otro usuario tampoco sale y lo explica", async () => {
-    await db.eventos_pendientes.add(item(1, { usuario_id: "U2" }));
+  it("con pendientes y rechazos sin ver de otro usuario sí sale y esos ítems se quedan en la cola (CR-01)", async () => {
+    await db.eventos_pendientes.bulkAdd([
+      item(1, { usuario_id: "U2" }),
+      item(2, { usuario_id: "U2", estado: "rechazado", motivo: "TELEFONO_DESACTIVADO", visto: false }),
+    ]);
     montar();
     await userEvent.setup().click(screen.getByRole("button", { name: "Salir" }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent("recepciones de otro usuario sin subir");
+    expect(await screen.findByText("Pantalla de ingreso")).toBeInTheDocument();
+    expect(simulado.llamadas).toEqual(["borrarDatosLocales", "signOut"]);
+    expect((await db.eventos_pendientes.toArray()).map((e) => e.usuario_id)).toEqual(["U2", "U2"]);
+  });
+
+  it("si el borrado lanza HAY_PENDIENTES pero al volver a contar ya no hay nada, muestra el fallo y no sale", async () => {
+    vi.mocked(borrarDatosLocales).mockImplementationOnce(async () => {
+      simulado.llamadas.push("borrarDatosLocales");
+      throw new Error("HAY_PENDIENTES");
+    });
+    montar();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Salir" }));
+    expect(await screen.findByText("No pudimos salir. Toca «Salir» de nuevo.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(simulado.signOut).not.toHaveBeenCalled();
   });
 
