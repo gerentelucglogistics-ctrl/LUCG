@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 03.2
 current_phase_name: PWA base
 current_plan: 0
-status: ready_to_plan
-stopped_at: Phase 3.2 context gathered (.planning/phases/03.2-pwa-base/03.2-CONTEXT.md)
-last_updated: "2026-12-16T16:00:00.000Z"
+status: ready_to_execute
+stopped_at: Phase 3.2 planned (21 plans, 15 waves; plan-checker passed)
+last_updated: "2026-12-16T23:00:00.000Z"
 last_activity: 2026-12-16
 progress:
   total_phases: 38
   completed_phases: 18
-  total_plans: 243
+  total_plans: 264
   completed_plans: 243
   percent: 45
 ---
@@ -22,8 +22,12 @@ progress:
 ## Dónde vamos
 
 **Hito H3 · siguiente fase: 3.2 PWA base (instalación, sesión por dispositivo, descarga de ruta, cola local)**:
-contexto listo el 2026-12-16 en `.planning/phases/03.2-pwa-base/03.2-CONTEXT.md` (D-01..D-21, rama
-`fase/03.2-pwa-base`): `/clear` y `/gsd:plan-phase 3.2` (ejecutor en sonnet).
+contexto (D-01..D-21), investigación, patrones, validación y **21 planes en 15 olas** listos el 2026-12-16 en
+`.planning/phases/03.2-pwa-base/` (rama `fase/03.2-pwa-base`; plan-checker aprobado en 3 iteraciones; ADR-030 y
+migración 0022 en los planes 01 y 03): `/clear` y `/gsd:execute-phase 3.2` (**ejecutor en opus** durante la fase
+crítica; el plan 20 lo devuelve a sonnet). Resueltas con la recomendación de RESEARCH, a confirmar por el usuario:
+IMILE sin datos del destinatario → tarjeta sin mapa/llamada/WhatsApp; ruta de otro día sin red → aviso sin bloquear;
+lista guiada solo en dev; `GET /hojas-ruta/mia` se conserva un ciclo y se retira en 3.5.
 Nota para 3.2 (de 3.1, ADR-029 §7): el driver ya tiene sesión real del repartidor, router único en `/` y «Mi hoja»
 (`apps/driver/src/hoja/MiHoja.tsx`) en línea: ver la hoja de hoy, recibir bulto por bulto (CUSTODIA_REPARTIDOR) y
 recibir transferencias (TRANSFERENCIA), con `Idempotency-Key` fija por lectura; la regla «hoja de hoy, no CERRADA» está

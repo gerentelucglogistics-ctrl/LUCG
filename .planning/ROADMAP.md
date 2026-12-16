@@ -701,14 +701,41 @@ Plans:
 ### Phase 3.2: PWA base
 
 **Hito**: H3 Rutas y app del repartidor
-**Goal**: PWA base: instalación, sesión por dispositivo, descarga de ruta, cola local
+**Goal**: El repartidor instala la app (obligatorio en iPhone), registra un único teléfono activo con su autorización, baja su ruta del día con lo necesario para navegar, llamar y escribir por WhatsApp, y recibe sus bultos por escaneo sin señal en una cola local que sube sola, sin duplicados, en lotes idempotentes; el coordinador ve y revoca el teléfono desde la consola (ADR-030)
 **Depends on**: Phase 3.1
-**Requirements**: TBD (hito H3: R34, R40–R45)
+**Requirements**: R41, R43 (parte del repartidor; conflictos y bandeja del coordinador en 3.5)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 3.2. Compuerta del hito H3: ruta completa sin señal sincronizada sin pérdidas en Android e iPhone.
+  1. Un repartidor tiene a lo sumo un teléfono activo; registrar otro reemplaza el anterior y el coordinador puede revocarlo con motivo; el revocado sube su cola y no encola nada nuevo (D-01, D-02).
+  2. La app se instala en Android (recomendado) e iPhone (obligatorio antes del ingreso) y no pide ingreso diario ni se cae sin red con el token vencido (D-03, D-18).
+  3. La ruta del día se descarga con paradas agrupadas por municipio y zona, «Cómo llegar», «Llamar» y «WhatsApp», se reemplaza con aviso de cambios y se borra al terminar el día sin perder pendientes (D-06..D-11).
+  4. La recepción por escaneo funciona sin señal, sube por `POST /sync/eventos` en lotes idempotentes sin duplicados, conserva la hora del teléfono (anotada si es absurda) y muestra al repartidor lo que no se pudo subir (D-12..D-17).
+  5. Compuerta sin red en Playwright con Chromium y WebKit en local y en dev; los teléfonos reales son verificación manual que no bloquea (D-19).
 
-**Plans**: TBD
+**Plans**: 21 plans en 15 olas
+
+Plans:
+- [ ] 03.2-01-PLAN.md — (ola 1) verificación de session_id (A1), ADR-030, glosario, legal y permisos nuevos
+- [ ] 03.2-02-PLAN.md — (ola 1) lista guiada de 3.2 en dev y retiro del prototipo del driver (código, e2e y acta)
+- [ ] 03.2-03-PLAN.md — (ola 2) migración 0022 dispositivos_repartidor con RLS y transiciones [BLOCKING schema local]
+- [ ] 03.2-04-PLAN.md — (ola 3) anotaciones del servidor en registrar_evento, consultas que excluyen conflictos por su clave, session_id en Principal y casos de lectura compartidos
+- [ ] 03.2-05-PLAN.md — (ola 4) contacto (teléfono, WhatsApp, mapa) e instantánea de la ruta con mapa de lecturas
+- [ ] 03.2-06-PLAN.md — (ola 4) módulo dispositivos: registro, autorización, revocación y dependencias
+- [ ] 03.2-07-PLAN.md — (ola 5) teléfono activo en /hojas-ruta/mia* y GET /hojas-ruta/mia/descarga
+- [ ] 03.2-08-PLAN.md — (ola 6) POST /sync/eventos: lotes idempotentes, custodia, hora y revocado
+- [ ] 03.2-09-PLAN.md — (ola 7) cliente regenerado y consultas de teléfonos en la consola
+- [ ] 03.2-10-PLAN.md — (ola 8) consola: teléfono y revocación en Repartidores; marcas en el historial del envío
+- [ ] 03.2-11-PLAN.md — (ola 8) driver: Dexie v3, recepción encolada, ruta descargada y lecturas sin red
+- [ ] 03.2-12-PLAN.md — (ola 9) driver: sincronización robusta, estado del teléfono, disparadores y contadores
+- [ ] 03.2-13-PLAN.md — (ola 10) driver: instalación guiada, registro del teléfono con autorización y revocado
+- [ ] 03.2-14-PLAN.md — (ola 10) driver: paradas con navegación, llamada y WhatsApp; no subidos; salir seguro
+- [ ] 03.2-15-PLAN.md — (ola 10) retiro del módulo prueba_campo de la API y skill pwa-offline al día
+- [ ] 03.2-16-PLAN.md — (ola 11) «Mi hoja» local primero con escaneo sin red y avisos
+- [ ] 03.2-17-PLAN.md — (ola 12) e2e: repartidores por proyecto, WebKit, sesión con teléfono registrado
+- [ ] 03.2-18-PLAN.md — (ola 13) compuerta sin red (driver-sin-red.spec.ts) en Chromium y WebKit
+- [ ] 03.2-19-PLAN.md — (ola 14) suite desde cero, ciclo 1 en dev con la 0022 y compuerta en dev
+- [ ] 03.2-20-PLAN.md — (ola 15) trazabilidad, requisitos, ciclo 2 y promoción a prod
+- [ ] 03.2-21-PLAN.md — (ola 2) driver: sesión sin red, cabecera X-Dispositivo-Id y API fuera de Cache Storage (separado del plan 02)
 
 ### Phase 3.3: Entrega
 
