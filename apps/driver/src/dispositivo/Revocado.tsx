@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useContadoresCola } from "../cola/contadores";
 import { borrarDatosLocales } from "../cola/ruta";
 import type { MotivoRevocacion } from "../cola/telefono";
+import { NoSePudoSubir } from "../hoja/NoSePudoSubir";
 import { supabase } from "../lib";
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -34,12 +35,17 @@ const botonIngresar = (
 
 type Limpieza = "esperando" | "hecha" | "bloqueada";
 
+/**
+ * Primero sube la cola; después el repartidor ve lo que no se pudo subir (los ítems posteriores a la revocación vuelven
+ * TELEFONO_DESACTIVADO) y lo marca visto con «Entendido» (WR-03): solo entonces `borrarDatosLocales` puede borrar los
+ * datos personales de la ruta (D-09). La limpieza se reintenta cada vez que cambian los contadores.
+ */
 export function Revocado({ motivo }: { motivo: MotivoRevocacion | null }) {
-  const { porSincronizar } = useContadoresCola();
+  const { porSincronizar, rechazadosNoVistos } = useContadoresCola();
   const [limpieza, setLimpieza] = useState<Limpieza>("esperando");
 
   useEffect(() => {
-    if (porSincronizar > 0) return;
+    if (porSincronizar > 0 || rechazadosNoVistos > 0) return;
     let activo = true;
     // borrarDatosLocales no borra nada si queda algo por terminar (HAY_PENDIENTES): se reintenta al cambiar la cola.
     borrarDatosLocales({ conservarTelefono: true }).then(
@@ -49,7 +55,7 @@ export function Revocado({ motivo }: { motivo: MotivoRevocacion | null }) {
     return () => {
       activo = false;
     };
-  }, [porSincronizar]);
+  }, [porSincronizar, rechazadosNoVistos]);
 
   return (
     <Pantalla titulo="Teléfono desactivado">
@@ -58,6 +64,11 @@ export function Revocado({ motivo }: { motivo: MotivoRevocacion | null }) {
         <>
           <p role="status" className="text-lg font-bold">{`Subiendo ${porSincronizar} pendientes…`}</p>
           <p className="text-base">Deja la app abierta y con señal hasta que terminen de subir.</p>
+        </>
+      ) : rechazadosNoVistos > 0 ? (
+        <>
+          <p className="text-base">Revisa lo que no se pudo subir y toca «Entendido» en cada uno. Después se borran los datos de la ruta de este teléfono.</p>
+          <NoSePudoSubir />
         </>
       ) : limpieza === "hecha" ? (
         <>

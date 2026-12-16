@@ -210,6 +210,47 @@ describe("teléfono desactivado (D-02)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Ingresar de nuevo" }));
     expect(simulado.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
+
+  it("con rechazos sin ver (WR-03): muestra «No se pudo subir», no borra hasta «Entendido» y después borra", async () => {
+    await db.eventos_pendientes.clear();
+    await db.meta.put({ clave: "usuario_id", valor: "u1" });
+    await db.eventos_pendientes.add({
+      id: "r1",
+      usuario_id: "u1",
+      tipo: "CUSTODIA_REPARTIDOR",
+      fecha: "2026-12-16",
+      seq: 1,
+      hora_dispositivo: "2026-12-16T15:00:00Z",
+      payload: { bulto_id: "b1" },
+      guia: "LUCG000000120",
+      codigo_mostrado: "LUCG000000120-01",
+      estado: "rechazado",
+      motivo: "TELEFONO_DESACTIVADO",
+      visto: false,
+      intentos: 1,
+    });
+    simulado.contadores.rechazadosNoVistos = 1;
+    mio("REVOCADO", BORRADOR, "COORDINADOR");
+    const vista = montar();
+    expect(await screen.findByRole("heading", { name: "No se pudo subir" })).toBeInTheDocument();
+    expect(await screen.findByText("LUCG000000120")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ingresar de nuevo" })).not.toBeInTheDocument();
+    expect(simulado.borrarDatosLocales).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: /Entendido/ }));
+    await waitFor(async () => expect((await db.eventos_pendientes.get("r1"))?.visto).toBe(true));
+    // El contador real cambia con liveQuery; aquí se simula su nuevo valor.
+    simulado.contadores = { ...simulado.contadores, rechazadosNoVistos: 0 };
+    vista.rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <CompuertaTelefono>
+          <p>Mi hoja</p>
+        </CompuertaTelefono>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Ya puedes ingresar en otro teléfono")).toBeInTheDocument();
+    expect(simulado.borrarDatosLocales).toHaveBeenCalledWith({ conservarTelefono: true });
+  });
 });
 
 describe("compuerta del teléfono (D-03)", () => {
