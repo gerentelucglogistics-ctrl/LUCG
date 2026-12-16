@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { expect, test } from "./bypass";
-import { contextoConSesion, entrar, escribirCodigo, lista, sesionDe, type DestinoDriver } from "./driver-sesion";
+import { contextoConSesion, entrar, escribirCodigo, esperarEstado, sesionDe, type DestinoDriver } from "./driver-sesion";
 import {
   asignarPorApi,
   crearHojaPorApi,
@@ -14,11 +14,12 @@ import {
 
 // «Mi hoja» del repartidor en el driver (R40; D-01..D-03; plan 03.1-17). local-driver y dev-driver. Por API, con la
 // sesión del administrador de e2e: un envío de 2 bultos clasificados, la hoja de HOY de A (obtener-o-crear: la fecha de
-// hoy es de este spec, rutas.spec usa hoy + 7) con el bulto 1 asignado y la hoja de hoy de B. A ingresa, ve el bulto en
-// «Por recibir», lo escribe y lo ve en «Recibidos» (D-02); B escribe el mismo código, ve «Lo tiene <A>», toca «Recibir» y
-// lo ve en sus recibidos (D-03); sin red ve «Necesitas señal para recibir bultos». Ninguna aserción cuenta los totales de
-// la hoja: puede traer bultos de corridas anteriores del mismo día. Las sesiones van por API al almacenamiento local
-// (nunca por el formulario): las claves no pasan por una acción de página. Sin capturas, trazas ni video.
+// hoy es de este spec, rutas.spec usa hoy + 7) con el bulto 1 asignado y la hoja de hoy de B. A ingresa (registra el
+// teléfono si hace falta, 3.2), ve el bulto «Por recibir» en las paradas de su ruta, lo escribe y lo ve «Recibido» (D-02);
+// B escribe el mismo código, ve «Lo tiene <A>», toca «Recibir» y lo ve «Recibido» en su ruta (D-03); sin red ve el aviso
+// de 3.2 (lo recibido queda guardado). Ninguna aserción cuenta los totales de la hoja: puede traer bultos de corridas
+// anteriores del mismo día. Las sesiones van por API al almacenamiento local (nunca por el formulario): las claves no
+// pasan por una acción de página. Sin capturas, trazas ni video.
 
 const repartidorA = credencialesRepartidor("");
 const repartidorB = credencialesRepartidor("_2");
@@ -81,26 +82,26 @@ test.describe.serial("driver: mi hoja, recepción y transferencia", () => {
     await asignarPorApi(adminPage, hojaA, d.bultos[0]);
     const codigo = d.c.codigos[0];
 
-    // A: el bulto está por recibir; al escribirlo queda recibido (D-02).
+    // A: el bulto está por recibir en su ruta; al escribirlo queda recibido (D-02), primero en el teléfono y luego
+    // confirmado cuando la cola lo sube (3.2, D-12).
     const sesionA = await entrar(browser, repartidorA!, destino());
-    await expect(lista(sesionA.page, "Por recibir").getByText(new RegExp(`^${codigo} · `))).toBeVisible();
+    await esperarEstado(sesionA.page, codigo, "Por recibir");
     await escribirCodigo(sesionA.page, codigo);
-    await expect(sesionA.page.getByText(/^Recibido: /)).toBeVisible();
-    await expect(lista(sesionA.page, "Recibidos").getByText(new RegExp(`^${codigo} · `))).toBeVisible();
-    await expect(lista(sesionA.page, "Por recibir").getByText(new RegExp(`^${codigo} · `))).toHaveCount(0);
+    await expect(sesionA.page.getByText(new RegExp(`^Recibido \\(por subir\\): ${codigo} · `))).toBeVisible();
+    await esperarEstado(sesionA.page, codigo, "Recibido");
     await sesionA.contexto.close();
 
-    // B: el bulto lo tiene A; B lo recibe por transferencia (D-03).
+    // B: el bulto no está en su ruta y lo tiene A; con señal B lo recibe por transferencia (D-03) y aparece en su ruta.
     const sesionB = await entrar(browser, repartidorB!, destino());
     await escribirCodigo(sesionB.page, codigo);
     await expect(sesionB.page.getByText(`Lo tiene ${a.nombre}`)).toBeVisible();
     await sesionB.page.getByRole("button", { name: "Recibir", exact: true }).click();
     await expect(sesionB.page.getByText(/^Recibido: /)).toBeVisible();
-    await expect(lista(sesionB.page, "Recibidos").getByText(new RegExp(`^${codigo} · `))).toBeVisible();
+    await esperarEstado(sesionB.page, codigo, "Recibido");
 
-    // Sin red no se recibe nada.
+    // Sin red la app avisa que lo recibido queda guardado (3.2, D-12).
     await sesionB.contexto.setOffline(true);
-    await expect(sesionB.page.getByText("Necesitas señal para recibir bultos")).toBeVisible();
+    await expect(sesionB.page.getByText("Sin señal. Lo que recibas queda guardado y se sube cuando vuelva la señal.")).toBeVisible();
     await sesionB.contexto.setOffline(false);
     await sesionB.contexto.close();
   });
