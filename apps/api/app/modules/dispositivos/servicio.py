@@ -5,6 +5,8 @@
   sesión devuelve su fila; otra sesión revoca el ACTIVO anterior (REEMPLAZADO, auditado) e inserta la nueva.
   Antes exige la autorización publicada (D-05). `app.idempotencia` guarda solo el id (WR-05).
 - `mio`: estado de este teléfono con esta sesión y de la autorización (la PWA decide qué pantalla mostrar).
+- `revocar`: el coordinador revoca el teléfono ACTIVO de un repartidor con motivo (D-02, auditado).
+- `telefonos`: el teléfono ACTIVO de cada repartidor, para la consola.
 
 La auditoría guarda solo `estado` y `motivo_revocacion`: nunca modelo, sistema ni navegador (T-3.2-27).
 """
@@ -19,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.auditoria import auditar
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
-from app.core.idempotency import idempotente_sin_datos
+from app.core.idempotency import ejecutar_idempotente, idempotente_sin_datos
 from app.core.restricciones import restriccion
 from app.modules.dispositivos.errores import (
     MAX_DISPOSITIVO_ID,
@@ -28,13 +30,18 @@ from app.modules.dispositivos.errores import (
     RegistroSimultaneo,
     SesionRevocada,
     SesionSinId,
+    SinTelefonoActivo,
 )
 from app.modules.dispositivos.esquemas import (
     AutorizacionEstadoOut,
     DispositivoIn,
     DispositivoOut,
     MiDispositivoOut,
+    RevocarTelefonoIn,
+    TelefonoRepartidorOut,
+    TelefonoRevocadoOut,
 )
+from app.modules.liquidacion.errores import RepartidorNoEncontrado
 
 ACTIVO = "ACTIVO"
 REVOCADO = "REVOCADO"
@@ -245,3 +252,57 @@ def mio(s: Session, p: Principal, dispositivo_id: str | None) -> MiDispositivoOu
         motivo_revocacion=fila["motivo_revocacion"] if fila["estado"] == REVOCADO else None,
         autorizacion=autorizacion,
     )
+
+
+# --- revocación por el coordinador (D-02) y consola -------------------------------------------------------
+
+_USUARIO_DE_FICHA = text("select usuario_id from app.repartidores where id = :r")
+_REVOCADO = text(
+    "select id, estado, motivo_revocacion, revocado_en from app.dispositivos_repartidor where id = :i"
+)
+_TELEFONOS = text(
+    "select d.id, r.id as repartidor_id, d.modelo, d.sistema, d.navegador, d.instalada,"
+    " d.almacenamiento_persistente, d.registrado_en, d.ultima_sincronizacion_en"
+    " from app.dispositivos_repartidor d join app.repartidores r on r.usuario_id = d.usuario_id"
+    " where d.estado = 'ACTIVO' order by d.registrado_en, d.id"
+)
+
+
+def _revocar_por_coordinador(
+    s: Session, p: Principal, repartidor_id: uuid.UUID, datos: RevocarTelefonoIn
+) -> dict[str, Any]:
+    ficha = s.execute(_USUARIO_DE_FICHA, {"r": repartidor_id}).one_or_none()
+    if ficha is None:
+        raise RepartidorNoEncontrado()
+    if ficha.usuario_id is None:
+        raise SinTelefonoActivo()
+    # Mismo candado que `registrar`: una revocación y un registro del mismo usuario no se cruzan.
+    s.execute(_BLOQUEAR_USUARIO, {"u": ficha.usuario_id})
+    activo = s.execute(_ACTIVO_DEL_USUARIO, {"u": ficha.usuario_id}).scalar_one_or_none()
+    if activo is None:
+        raise SinTelefonoActivo()
+    _revocar(s, activo, COORDINADOR, uuid.UUID(p.user_id), datos.motivo)
+    fila = s.execute(_REVOCADO, {"i": activo}).mappings().one()
+    salida = TelefonoRevocadoOut.model_validate({**fila, "repartidor_id": repartidor_id})
+    return salida.model_dump(mode="json")
+
+
+def revocar(
+    s: Session, p: Principal, repartidor_id: uuid.UUID, datos: RevocarTelefonoIn, clave: str
+) -> TelefonoRevocadoOut:
+    """Revoca el teléfono ACTIVO del repartidor (motivo COORDINADOR, auditado con el motivo del cuerpo)."""
+    fijar_contexto(s, p)
+    respuesta = ejecutar_idempotente(
+        s,
+        ambito=f"dispositivos.revocar:{repartidor_id}",
+        clave=clave,
+        cuerpo=datos.model_dump(mode="json"),
+        ejecutar=lambda: _revocar_por_coordinador(s, p, repartidor_id, datos),
+    )
+    return TelefonoRevocadoOut.model_validate(respuesta)
+
+
+def telefonos(s: Session, p: Principal) -> list[TelefonoRepartidorOut]:
+    """El teléfono ACTIVO de cada repartidor con ficha (los usuarios sin ficha no salen)."""
+    fijar_contexto(s, p)
+    return [TelefonoRepartidorOut.model_validate(dict(f)) for f in s.execute(_TELEFONOS).mappings()]

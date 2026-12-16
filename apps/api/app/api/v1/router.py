@@ -7,6 +7,7 @@ from app.modules.catalogos import router as catalogos
 from app.modules.conectores.imile import router as importaciones_imile
 from app.modules.conectores.imile import router_calidad, router_cierre
 from app.modules.cuentas import router as cuentas
+from app.modules.dispositivos import router as dispositivos
 from app.modules.envios import router as envios
 from app.modules.envios import router_seguimiento
 from app.modules.etiquetas import router as etiquetas
@@ -47,6 +48,9 @@ api_v1.include_router(vehiculos.router)
 # Las rutas del repartidor (/hojas-ruta/mia...) van antes: que `mia` no se lea como {hoja_id}.
 api_v1.include_router(router_repartidor.router)
 api_v1.include_router(hojas_ruta.router)
+# Teléfonos del repartidor (fase 3.2): /dispositivos y la revocación bajo /repartidores (permiso por ruta).
+api_v1.include_router(dispositivos.router)
+api_v1.include_router(dispositivos.router_repartidores)
 # Lista permitida, nunca denegada: un ambiente nuevo o mal escrito (p. ej. "staging") no expone el módulo
 # desechable de la prueba de campo (fase 0.3, T-00.3-15).
 if get_settings().app_env in {"local", "test", "dev"}:
