@@ -2046,6 +2046,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hojas-ruta/mia/descarga": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mi Ruta Descarga
+         * @description Ruta de hoy para trabajar sin señal: datos mínimos del destinatario, versión y mapa de lecturas (D-06,
+         *     D-07, D-12, ADR-030 §5). Solo con teléfono activo.
+         */
+        get: operations["hojas_mi_ruta_descarga"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hojas-ruta/mia/recepciones": {
         parameters: {
             query?: never;
@@ -2244,6 +2265,106 @@ export interface paths {
          * @description Mueve a esta hoja un bulto asignado en otra: DESASIGNADO y ASIGNADO en una transacción.
          */
         post: operations["hojas_mover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dispositivos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar
+         * @description Registra este teléfono para mi sesión; si tenía otro activo, queda revocado (REEMPLAZADO).
+         */
+        post: operations["dispositivos_registrar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dispositivos/mio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mio
+         * @description ¿Este teléfono está activo con mi sesión? Y el estado de mi autorización.
+         */
+        get: operations["dispositivos_mio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dispositivos/telefonos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Telefonos
+         * @description El teléfono activo de cada repartidor.
+         */
+        get: operations["dispositivos_telefonos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repartidores/{repartidor_id}/telefono/revocar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revocar
+         * @description Revoca el teléfono activo del repartidor con un motivo (queda en la auditoría).
+         */
+        post: operations["repartidores_telefono_revocar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/eventos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Eventos
+         * @description Sube un lote de la cola del teléfono; responde por ítem en el orden recibido.
+         */
+        post: operations["sync_eventos"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2594,6 +2715,21 @@ export interface components {
             capacidad: number;
         };
         /**
+         * AutorizacionEstadoOut
+         * @description Estado de la autorización del repartidor (D-05): BORRADOR si aún no hay versión publicada.
+         */
+        AutorizacionEstadoOut: {
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "BORRADOR" | "PENDIENTE" | "ACEPTADA";
+            /** Texto Codigo */
+            texto_codigo: string;
+            /** Version */
+            version: string | null;
+        };
+        /**
          * Avance
          * @description Avance de la recepción, calculado en la API (regla 5: el navegador solo lo muestra).
          *
@@ -2737,6 +2873,22 @@ export interface components {
         BultoOut: {
             /** Bulto Ref */
             bulto_ref: string;
+        };
+        /**
+         * BultoParadaOut
+         * @description Un bulto de la parada: código que ve la operación, «n de N» del envío y estado.
+         */
+        BultoParadaOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Codigo Mostrado */
+            codigo_mostrado: string;
+            /** Posicion */
+            posicion: string;
+            estado: components["schemas"]["EstadoOperativo"];
         };
         /** CadenaBultoOut */
         CadenaBultoOut: {
@@ -3783,6 +3935,43 @@ export interface components {
             siguiente_fila: number | null;
         };
         /**
+         * DispositivoIn
+         * @description Lo que el teléfono informa de sí al registrarse (solo para que la consola lo reconozca).
+         */
+        DispositivoIn: {
+            /** Modelo */
+            modelo?: string | null;
+            /** Sistema */
+            sistema?: string | null;
+            /** Navegador */
+            navegador?: string | null;
+            /** Instalada */
+            instalada: boolean;
+            /** Almacenamiento Persistente */
+            almacenamiento_persistente?: boolean | null;
+        };
+        /**
+         * DispositivoOut
+         * @description El teléfono registrado con la sesión actual.
+         */
+        DispositivoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ACTIVO" | "REVOCADO";
+            /**
+             * Registrado En
+             * Format: date-time
+             */
+            registrado_en: string;
+        };
+        /**
          * DocumentoRepartidorIn
          * @description Documento de la ficha (D-21): uno por tipo; `vence` obligatorio si el tipo vence (catálogo).
          */
@@ -4273,6 +4462,26 @@ export interface components {
             calculado_en: string;
         };
         /**
+         * HojaDescargadaOut
+         * @description Cabecera de la hoja de hoy en la ruta descargada.
+         */
+        HojaDescargadaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTA" | "EN_CURSO" | "CERRADA";
+            /** Vehiculo Placa */
+            vehiculo_placa: string;
+        };
+        /**
          * HojaIn
          * @description Crear la hoja de un repartidor (ficha `repartidores.id`) en una fecha de Bogotá de hoy a hoy + 7 (por
          *     defecto hoy). Sin `vehiculo_id` toma el vehículo por defecto del repartidor (D-14). Sin datos del
@@ -4574,6 +4783,42 @@ export interface components {
         };
         /** ItemOut */
         ItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "aceptado" | "duplicado" | "rechazado";
+            /** Motivo */
+            motivo?: string | null;
+            /** Hora Servidor */
+            hora_servidor?: string | null;
+        };
+        /** ItemSyncIn */
+        ItemSyncIn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Tipo */
+            tipo: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            };
+        };
+        /** ItemSyncOut */
+        ItemSyncOut: {
             /**
              * Id
              * Format: uuid
@@ -4927,6 +5172,22 @@ export interface components {
             /** Hora Dispositivo */
             hora_dispositivo: string | null;
         };
+        /**
+         * LecturaRutaOut
+         * @description Lo que respondería el servidor a un código leído (`identificar_bulto(elegir_por_guia=False)`): el bulto
+         *     de esta hoja, leer la etiqueta del bulto o ambiguo (D-12, D-16). El teléfono solo busca aquí.
+         */
+        LecturaRutaOut: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "BULTO" | "LEER_CODIGO_BULTO" | "AMBIGUO";
+            /** Bulto Id */
+            bulto_id?: string | null;
+        };
         /** LoteIn */
         LoteIn: {
             /**
@@ -4948,6 +5209,43 @@ export interface components {
             lote_id: string;
             /** Items */
             items: components["schemas"]["ItemOut"][];
+        };
+        /** LoteSyncIn */
+        LoteSyncIn: {
+            /**
+             * Lote Id
+             * Format: uuid
+             */
+            lote_id: string;
+            /** Items */
+            items: components["schemas"]["ItemSyncIn"][];
+        };
+        /** LoteSyncOut */
+        LoteSyncOut: {
+            /**
+             * Lote Id
+             * Format: uuid
+             */
+            lote_id: string;
+            /** Items */
+            items: components["schemas"]["ItemSyncOut"][];
+        };
+        /**
+         * MiDispositivoOut
+         * @description Este teléfono con esta sesión: si está registrado, si lo revocaron y por qué, y la autorización.
+         *
+         *     `motivo_revocacion` distingue «ingresaste en otro teléfono» (REEMPLAZADO) de «desactivado por el
+         *     coordinador» (COORDINADOR); es null salvo REVOCADO.
+         */
+        MiDispositivoOut: {
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ACTIVO" | "REVOCADO" | "NO_REGISTRADO";
+            /** Motivo Revocacion */
+            motivo_revocacion: ("REEMPLAZADO" | "COORDINADOR") | null;
+            autorizacion: components["schemas"]["AutorizacionEstadoOut"];
         };
         /**
          * MiHojaOut
@@ -5383,6 +5681,42 @@ export interface components {
             bultos: components["schemas"]["BultoOut"][];
             /** Recaudo */
             recaudo: number | null;
+        };
+        /**
+         * ParadaRutaOut
+         * @description Un envío de la hoja con los datos mínimos para entregarlo (D-06). Teléfono, WhatsApp y mapa los calcula
+         *     la API (D-10, regla 5). Un envío IMILE llega sin destinatario: esos campos van en null.
+         */
+        ParadaRutaOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /** Cuenta */
+            cuenta: string;
+            /** Destinatario */
+            destinatario: string | null;
+            /** Telefono */
+            telefono: string | null;
+            /** Whatsapp */
+            whatsapp: string | null;
+            /** Direccion */
+            direccion: string | null;
+            /** Municipio */
+            municipio: string | null;
+            /** Zona */
+            zona: string | null;
+            /** Indicaciones */
+            indicaciones: string | null;
+            /** Recaudo */
+            recaudo: string | null;
+            /** Mapa */
+            mapa: string | null;
+            /** Bultos */
+            bultos: components["schemas"]["BultoParadaOut"][];
         };
         /** PendienteOut */
         PendienteOut: {
@@ -6077,6 +6411,14 @@ export interface components {
             zona_propuesta: components["schemas"]["ZonaOut"] | null;
         };
         /**
+         * RevocarTelefonoIn
+         * @description Motivo obligatorio de la revocación por el coordinador (D-02); va a `app.auditoria`.
+         */
+        RevocarTelefonoIn: {
+            /** Motivo */
+            motivo: string;
+        };
+        /**
          * RolesUsuarioIn
          * @description Cambio de roles de un usuario interno (D-03); `repartidor_id` si gana el rol repartidor.
          */
@@ -6085,6 +6427,30 @@ export interface components {
             roles: string[];
             /** Repartidor Id */
             repartidor_id?: string | null;
+        };
+        /**
+         * RutaDescargadaOut
+         * @description La ruta de hoy para trabajar sin red (D-06, D-07). `version` es la huella del contenido sin
+         *     `generada_en`: misma ruta ⇒ misma versión. Sin hoja hoy: `hoja` null y listas vacías.
+         */
+        RutaDescargadaOut: {
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /**
+             * Generada En
+             * Format: date-time
+             */
+            generada_en: string;
+            /** Version */
+            version: string;
+            hoja: components["schemas"]["HojaDescargadaOut"] | null;
+            /** Paradas */
+            paradas: components["schemas"]["ParadaRutaOut"][];
+            /** Lecturas */
+            lecturas: components["schemas"]["LecturaRutaOut"][];
         };
         /** RutaOut */
         RutaOut: {
@@ -6287,6 +6653,64 @@ export interface components {
             vigente_hasta: string | null;
             /** Municipio Codigo */
             municipio_codigo: string | null;
+        };
+        /**
+         * TelefonoRepartidorOut
+         * @description Teléfono ACTIVO de un repartidor, para la consola.
+         */
+        TelefonoRepartidorOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Modelo */
+            modelo: string | null;
+            /** Sistema */
+            sistema: string | null;
+            /** Navegador */
+            navegador: string | null;
+            /** Instalada */
+            instalada: boolean;
+            /** Almacenamiento Persistente */
+            almacenamiento_persistente: boolean | null;
+            /**
+             * Registrado En
+             * Format: date-time
+             */
+            registrado_en: string;
+            /** Ultima Sincronizacion En */
+            ultima_sincronizacion_en: string | null;
+        };
+        /**
+         * TelefonoRevocadoOut
+         * @description Resultado de la revocación (se guarda en `app.idempotencia`: sin modelo ni datos personales).
+         */
+        TelefonoRevocadoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ACTIVO" | "REVOCADO";
+            /** Motivo Revocacion */
+            motivo_revocacion: ("REEMPLAZADO" | "COORDINADOR") | null;
+            /** Revocado En */
+            revocado_en: string | null;
         };
         /**
          * TipoArchivo
@@ -10611,6 +11035,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
+                "X-Dispositivo-Id"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -10637,11 +11062,44 @@ export interface operations {
             };
         };
     };
+    hojas_mi_ruta_descarga: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dispositivo-Id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RutaDescargadaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     hojas_recibir: {
         parameters: {
             query?: never;
             header?: {
                 authorization?: string | null;
+                "X-Dispositivo-Id"?: string | null;
                 "Idempotency-Key"?: string | null;
             };
             path?: never;
@@ -10678,6 +11136,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
+                "X-Dispositivo-Id"?: string | null;
                 "Idempotency-Key"?: string | null;
             };
             path?: never;
@@ -11025,6 +11484,181 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MovimientoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dispositivos_registrar: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Dispositivo-Id"?: string | null;
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DispositivoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispositivoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dispositivos_mio: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Dispositivo-Id"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MiDispositivoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dispositivos_telefonos: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelefonoRepartidorOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repartidores_telefono_revocar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                repartidor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevocarTelefonoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelefonoRevocadoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_eventos: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dispositivo-Id"?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoteSyncIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoteSyncOut"];
                 };
             };
             /** @description Validation Error */
