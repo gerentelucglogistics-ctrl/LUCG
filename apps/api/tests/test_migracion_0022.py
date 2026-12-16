@@ -1,8 +1,8 @@
 """Migración 0022 (fase 3.2): teléfonos del repartidor (D-01, D-02, ADR-030).
 
-Se conectan como `postgres` con la fixture `conexion` de conftest (transacción con rollback al final). Cada intento
-que debe fallar va en un SAVEPOINT (`begin_nested`) para que la transacción siga usable; los intentos como
-`lucg_api` van en `_como(...)`.
+Se conectan como `postgres` con la fixture `conexion` de conftest (transacción con rollback al final). Cada
+intento que debe fallar va en un SAVEPOINT (`begin_nested`) para que la transacción siga usable; los intentos
+como `lucg_api` van en `_como(...)`.
 """
 
 import uuid
@@ -234,10 +234,8 @@ def test_ultima_sincronizacion_libre_en_revocado(conexion: Connection) -> None:
         ),
         {"t": telefono},
     )
-    fila = conexion.execute(
-        text("select ultima_sincronizacion_en from app.dispositivos_repartidor where id = :t"), {"t": telefono}
-    )
-    assert fila.scalar_one() is not None
+    sql = "select ultima_sincronizacion_en from app.dispositivos_repartidor where id = :t"
+    assert conexion.execute(text(sql), {"t": telefono}).scalar_one() is not None
 
 
 # Permisos de lucg_api y RLS ------------------------------------------------------
