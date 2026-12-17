@@ -73,7 +73,39 @@ _PAYLOAD_INTERNO = (
     "vehiculo_id",
     "repartidor_id",
     "entrega_repartidor_id",
+    "entrega_id",  # enlace a la prueba de entrega, que la cuenta no ve (WR-06)
 )
+# D-10 (ADR-031 §6, Pitfall 3): el documento del receptor de una entrega se guarda en el payload del
+# INTENTO_EXITOSO pero no sale en NINGUNA vista que muestre eventos (interna, de cuenta, custodia). Solo
+# `/envios/{id}/entregas` lo devuelve, y enmascarado.
+PAYLOAD_SENSIBLE = ("receptor_documento", "receptor_documento_tipo")
+# WR-06 de la revisión de 3.3 (A7, ADR-031 §6 y §8): el resto de la prueba de entrega (quién recibió, notas
+# del repartidor, evidencias, GPS) tampoco sale en `/envios/{id}`, que ven todos los roles con `envios.ver`
+# (bodega, repartidores, usuarios de cuenta). Solo `/envios/{id}/entregas` la muestra, con `entregas.ver`
+# {S, C}. En la vista interna queda `entrega_id` como enlace neutro a esa prueba.
+PAYLOAD_PRUEBA = ("receptor_tipo", "receptor_nombre", "observaciones", "evidencias", "gps", "ubicacion_falta")
+_TIPOS_CON_PRUEBA = frozenset({"INTENTO_EXITOSO"})
+
+
+def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """El payload sin las claves de `PAYLOAD_SENSIBLE` (D-10)."""
+    return {k: v for k, v in payload.items() if k not in PAYLOAD_SENSIBLE}
+
+
+def sin_prueba(tipo: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """El payload sin el documento (D-10) y, en una entrega, sin el resto de la prueba (WR-06)."""
+    limpio = sin_sensibles(payload)
+    if tipo not in _TIPOS_CON_PRUEBA:
+        return limpio
+    return {k: v for k, v in limpio.items() if k not in PAYLOAD_PRUEBA}
+
+
+def _vista_interna(detalle: dict[str, Any]) -> dict[str, Any]:
+    """Todo el detalle salvo la prueba de entrega (D-10, WR-06)."""
+    return {
+        **detalle,
+        "eventos": [{**ev, "payload": sin_prueba(ev["tipo"], ev["payload"])} for ev in detalle["eventos"]],
+    }
 
 
 def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
@@ -86,7 +118,11 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
             {
                 **ev,
                 **dict.fromkeys(_EVENTO_INTERNO),
-                "payload": {k: v for k, v in ev["payload"].items() if k not in _PAYLOAD_INTERNO},
+                "payload": {
+                    k: v
+                    for k, v in sin_prueba(ev["tipo"], ev["payload"]).items()
+                    if k not in _PAYLOAD_INTERNO
+                },
             }
             for ev in detalle["eventos"]
         ],
@@ -96,13 +132,14 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
 def obtener_envio(s: Session, envio_id: uuid.UUID, *, interno: bool = True) -> dict[str, Any]:
     """Envío visible en el contexto de `s`, con bultos, referencias y eventos. Si no, EnvioNoEncontrado.
 
-    `interno=False` (usuario de cuenta) devuelve la vista reducida (`_vista_cuenta`).
+    `interno=False` (usuario de cuenta) devuelve la vista reducida (`_vista_cuenta`). Ninguna de las dos
+    lleva el documento del receptor (D-10) ni el resto de la prueba de entrega (WR-06).
     """
     fila = s.execute(_DETALLE, {"id": envio_id}).mappings().one_or_none()
     if fila is None:
         raise EnvioNoEncontrado(envio_id)
     detalle = dict(fila)
-    return detalle if interno else _vista_cuenta(detalle)
+    return _vista_interna(detalle) if interno else _vista_cuenta(detalle)
 
 
 # --- Lecturas tipadas de entregas IMILE para otros módulos (ADR-006) -------------------------------------
@@ -113,14 +150,17 @@ def obtener_envio(s: Session, envio_id: uuid.UUID, *, interno: bool = True) -> d
 # (CLAVE_SERVIDOR -> 'conflicto'): son los repetidos con otra hora (Pitfall 4 de 1.2) y contarlos duplicaría
 # entregas. ADR-030 §4: _servidor no implica conflicto (también lleva anotaciones del servidor, D-15 de 3.2,
 # y esos eventos sí cuentan); por eso se mira la clave `conflicto` y no la presencia de `_servidor`.
-# Los días son de America/Bogota; los límites se convierten a UTC en Python para usar el índice
-# (cuenta_id, tipo, hora_dispositivo) de 0007.
+# La hora de cada entrega es la hora efectiva `app.hora_efectiva(v)` (D-17 de 3.3, ADR-030 §4): la del
+# teléfono salvo que el servidor la haya descartado; nunca la columna `hora_dispositivo` sola (lo vigila
+# `tests/test_hora_dispositivo_cruda.py`). Los días son de America/Bogota; los límites se convierten a UTC en
+# Python para usar el índice de expresión (cuenta_id, tipo, app.hora_efectiva(eventos)) de 0023
+# (`eventos_cuenta_tipo_hora_efectiva`); el alias de fila `v` es el que lo activa.
 
 # `ll`: llegadas sin conflicto del envío de cada entrega. Municipio de la primera (orden de la derivación),
 # cuántas son y su mayor hora_servidor (marca de agua del recalculo, ADR-015). Un agregado sin group by
 # siempre da una fila. `_MARCAS_POR_DIA` repite el mismo lateral (literal: sin SQL armado).
 _ENTREGAS_DEL_DIA = text(
-    "select v.id as evento_id, v.envio_id, v.hora_dispositivo as hora, v.payload,"
+    "select v.id as evento_id, v.envio_id, app.hora_efectiva(v) as hora, v.payload,"
     " ll.municipio as municipio_llegada, v.hora_servidor, ll.n as llegadas, ll.marca as marca_llegadas"
     " from app.eventos v cross join lateral (select"
     "  (array_agg(l.payload ->> 'municipio_codigo' order by l.hora_servidor, l.id))[1] as municipio,"
@@ -129,20 +169,20 @@ _ENTREGAS_DEL_DIA = text(
     "  and (l.payload -> cast(:clave as text) -> 'conflicto') is null) ll"
     " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
-    " and v.hora_dispositivo >= :inicio and v.hora_dispositivo < :fin"
-    " order by v.hora_dispositivo, v.id"
+    " and app.hora_efectiva(v) >= :inicio and app.hora_efectiva(v) < :fin"
+    " order by app.hora_efectiva(v), v.id"
 )
 
 # Lo mismo que `marca_de(entregas_imile_del_dia(...))`, agregado en SQL por cada día pedido. Los límites
-# del día de Bogotá se calculan por fila: cada día usa el índice (cuenta_id, tipo, hora_dispositivo).
+# del día de Bogotá se calculan por fila: cada día usa el índice de la hora efectiva.
 _MARCAS_POR_DIA = text(
     "select d.dia, count(*) as entregas, coalesce(sum(ll.n), 0) as llegadas,"
     " max(greatest(v.hora_servidor, ll.marca)) as marca"
     " from unnest(cast(:dias as date[])) as d(dia)"
     " join app.eventos v on v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
-    " and v.hora_dispositivo >= (d.dia::timestamp at time zone 'America/Bogota')"
-    " and v.hora_dispositivo < ((d.dia + 1)::timestamp at time zone 'America/Bogota')"
+    " and app.hora_efectiva(v) >= (d.dia::timestamp at time zone 'America/Bogota')"
+    " and app.hora_efectiva(v) < ((d.dia + 1)::timestamp at time zone 'America/Bogota')"
     " cross join lateral (select count(*) as n, max(l.hora_servidor) as marca"
     "  from app.eventos l where l.envio_id = v.envio_id and l.tipo = 'IMILE_LLEGADA'"
     "  and (l.payload -> cast(:clave as text) -> 'conflicto') is null) ll"
@@ -157,12 +197,12 @@ _DIAS_DESDE = text(
     " left join unnest(cast(:ids as uuid[]), cast(:desdes as timestamptz[])) as p(cuenta_id, desde)"
     " on p.cuenta_id = c.id"
     " cross join lateral ("
-    " select (v.hora_dispositivo at time zone 'America/Bogota')::date as dia from app.eventos v"
+    " select (app.hora_efectiva(v) at time zone 'America/Bogota')::date as dia from app.eventos v"
     " where v.cuenta_id = c.id and v.tipo = 'IMILE_ENTREGA'"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
     " and v.hora_servidor >= coalesce(p.desde, '-infinity')"
     " union"
-    " select (v.hora_dispositivo at time zone 'America/Bogota')::date from app.eventos l"
+    " select (app.hora_efectiva(v) at time zone 'America/Bogota')::date from app.eventos l"
     " join app.eventos v on v.envio_id = l.envio_id and v.tipo = 'IMILE_ENTREGA'"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
     " where l.cuenta_id = c.id and l.tipo = 'IMILE_LLEGADA'"
@@ -172,38 +212,39 @@ _DIAS_DESDE = text(
 )
 
 _DIAS_DE_ENTREGA = text(
-    "select distinct (v.hora_dispositivo at time zone 'America/Bogota')::date as dia from app.eventos v"
+    "select distinct (app.hora_efectiva(v) at time zone 'America/Bogota')::date as dia from app.eventos v"
     " where v.envio_id = any(:ids) and v.tipo = 'IMILE_ENTREGA'"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null order by dia"
 )
 
 _ENTREGAS_POR_DIA = text(
-    "select (v.hora_dispositivo at time zone 'America/Bogota')::date as dia, count(*) as n from app.eventos v"
+    "select (app.hora_efectiva(v) at time zone 'America/Bogota')::date as dia, count(*) as n"
+    " from app.eventos v"
     " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
-    " and (cast(:inicio as timestamptz) is null or v.hora_dispositivo >= :inicio)"
-    " and (cast(:fin as timestamptz) is null or v.hora_dispositivo < :fin)"
+    " and (cast(:inicio as timestamptz) is null or app.hora_efectiva(v) >= :inicio)"
+    " and (cast(:fin as timestamptz) is null or app.hora_efectiva(v) < :fin)"
     " group by dia order by dia"
 )
 
 # Liquidación (fase 1.4, ADR-006): la generación de cargos no lee eventos con SQL propio. Entregas IMILE sin
 # conflicto con el DA (para la equivalencia de repartidor), el municipio de la propia entrega, el estado
 # actual del envío (una entrega corregida fuera de ENTREGADO no se cobra) y si es la última entrega sin
-# conflicto de su envío por (hora_dispositivo, id): se paga una vez por envío. `ultima` se calcula sobre
+# conflicto de su envío por (hora efectiva, id): se paga una vez por envío. `ultima` se calcula sobre
 # todas las entregas del envío dentro de la ventana opcional [desde, hasta] (sin ventana, todas), antes de los
 # filtros opcionales por DA o por evento.
 _ENTREGAS_PARA_CARGOS = text(
     "select x.evento_id, x.envio_id, x.cuenta_id, x.hora, x.da_normalizado, x.municipio_codigo,"
     " x.estado_operativo, x.ultima from ("
-    " select v.id as evento_id, v.envio_id, v.cuenta_id, v.hora_dispositivo as hora,"
+    " select v.id as evento_id, v.envio_id, v.cuenta_id, app.hora_efectiva(v) as hora,"
     " v.payload ->> 'da_normalizado' as da_normalizado, v.payload ->> 'municipio_codigo' as municipio_codigo,"
     " e.estado_operativo::text as estado_operativo,"
-    " row_number() over (partition by v.envio_id order by v.hora_dispositivo desc, v.id desc) = 1 as ultima"
+    " row_number() over (partition by v.envio_id order by app.hora_efectiva(v) desc, v.id desc) = 1 as ultima"
     " from app.eventos v join app.envios e on e.id = v.envio_id"
     " where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
-    " and (cast(:desde as timestamptz) is null or v.hora_dispositivo >= :desde)"
-    " and (cast(:hasta as timestamptz) is null or v.hora_dispositivo <= :hasta)"
+    " and (cast(:desde as timestamptz) is null or app.hora_efectiva(v) >= :desde)"
+    " and (cast(:hasta as timestamptz) is null or app.hora_efectiva(v) <= :hasta)"
     " and (cast(:ids as uuid[]) is null or v.envio_id in (select w.envio_id from app.eventos w"
     "  where w.id = any(cast(:ids as uuid[]))))"
     ") x where (cast(:da as text) is null or x.da_normalizado = :da)"
@@ -229,7 +270,7 @@ _CUENTAS_CON_ENTREGAS = text(
 
 # Meses de Bogotá (AAAA-MM) con alguna entrega de `_ENTREGAS_PARA_CARGOS`, en las cuentas visibles.
 _PERIODOS_CON_ENTREGAS = text(
-    "select distinct to_char(v.hora_dispositivo at time zone 'America/Bogota', 'YYYY-MM')"
+    "select distinct to_char(app.hora_efectiva(v) at time zone 'America/Bogota', 'YYYY-MM')"
     " from app.eventos v join app.envios e on e.id = v.envio_id"
     " where v.tipo = 'IMILE_ENTREGA' and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
 )
@@ -242,7 +283,7 @@ _GUIAS_ALIADO = text(
 
 @dataclass(frozen=True)
 class EntregaImile:
-    """Un IMILE_ENTREGA sin conflicto: `hora` = hora_dispositivo (aware) y municipio de su primera llegada.
+    """Un IMILE_ENTREGA sin conflicto: `hora` = hora efectiva (aware) y municipio de su primera llegada.
 
     `hora_servidor`, `llegadas` (llegadas sin conflicto del envío) y `marca_llegadas` (su mayor hora_servidor)
     alimentan la marca de agua del recalculo (`marca_de`).
@@ -283,7 +324,7 @@ def _inicio_utc(dia: date) -> datetime:
 
 
 def entregas_imile_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> list[EntregaImile]:
-    """IMILE_ENTREGA sin conflicto de la cuenta cuya hora_dispositivo cae en `dia` de Bogotá."""
+    """IMILE_ENTREGA sin conflicto de la cuenta cuya hora efectiva cae en `dia` de Bogotá."""
     filas = s.execute(
         _ENTREGAS_DEL_DIA,
         {
@@ -354,7 +395,7 @@ def guias_aliado(s: Session, envio_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, 
 
 @dataclass(frozen=True)
 class EntregaParaCargo:
-    """Un IMILE_ENTREGA sin conflicto para la liquidación: `hora` = hora_dispositivo (aware), DA normalizado y
+    """Un IMILE_ENTREGA sin conflicto para la liquidación: `hora` = hora efectiva (aware), DA normalizado y
     municipio del payload de la entrega (None fuera de cobertura), estado actual del envío y `ultima` (es la
     última entrega sin conflicto de su envío)."""
 

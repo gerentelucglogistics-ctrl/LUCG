@@ -1,0 +1,154 @@
+import "fake-indexeddb/auto";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { db, type BultoRuta, type RutaGuardada } from "../db";
+import Parada from "./Parada";
+
+// La ruta guardada importa consultas, que crea el cliente de Supabase: aquí no hace falta (la pantalla no llama a la API).
+const simulado = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }));
+vi.mock("../lib", () => ({ supabase: {}, api: { GET: simulado.GET, POST: simulado.POST } }));
+
+const FECHA = "2026-12-16";
+type ParadaRuta = RutaGuardada["paradas"][number];
+
+const PARADA: ParadaRuta = {
+  envio_id: "e1",
+  guia_lucg: "LUCG000000001",
+  cuenta: "Aliado",
+  destinatario: "Ana Gómez",
+  telefono: "+573001234567",
+  whatsapp: "573001234567",
+  direccion: "Calle 1",
+  municipio: "Apartadó",
+  zona: "Centro",
+  indicaciones: "Casa azul",
+  recaudo: null,
+  estado_recaudo: "NO_APLICA",
+  reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
+  mapa: "https://www.google.com/maps/search/?api=1&query=Calle%201",
+  bultos: [
+    { bulto_id: "b1", codigo_mostrado: "LUCG000000001-01", posicion: "1 de 2", estado: "EN_PODER_REPARTIDOR" },
+    { bulto_id: "b2", codigo_mostrado: "LUCG000000001-02", posicion: "2 de 2", estado: "EN_PODER_REPARTIDOR" },
+  ],
+};
+
+async function guardar(estados: BultoRuta["estado_local"][], parada: ParadaRuta = PARADA) {
+  await db.rutas.put({
+    fecha: FECHA,
+    version: "v1",
+    generada_en: `${FECHA}T12:00:00.000Z`,
+    descargada_en: `${FECHA}T12:30:00.000Z`,
+    hoja: { id: "h1", numero: 1, estado: "EN_CURSO", vehiculo_placa: "ABC123" },
+    paradas: [parada],
+  });
+  await db.bultos_ruta.bulkPut(
+    parada.bultos.map((b, i) => ({
+      bulto_id: b.bulto_id,
+      fecha: FECHA,
+      envio_id: parada.envio_id,
+      guia: parada.guia_lucg,
+      codigo_mostrado: b.codigo_mostrado,
+      posicion: b.posicion,
+      estado: b.estado,
+      estado_local: estados[i],
+    })),
+  );
+}
+
+function montar(envio = "e1") {
+  return render(
+    <MemoryRouter initialEntries={[`/parada/${envio}`]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <Routes>
+        <Route path="/parada/:envioId" element={<Parada />} />
+        <Route path="/parada/:envioId/entrega" element={<p>Pantalla de entrega</p>} />
+        <Route path="/" element={<p>Pantalla de Mi hoja</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(async () => {
+  if (!db.isOpen()) await db.open();
+  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.meta.clear()]);
+  vi.clearAllMocks();
+});
+
+describe("Parada (D-01, R42)", () => {
+  it("con bultos en ruta muestra guía, destinatario, bultos y «Entregar», que lleva a la entrega", async () => {
+    await guardar(["en_ruta", "en_ruta_pendiente"]);
+    montar();
+    expect(await screen.findByRole("heading", { name: "Ana Gómez" })).toBeInTheDocument();
+    expect(screen.getByText("LUCG000000001")).toBeInTheDocument();
+    expect(screen.getByText("Calle 1")).toBeInTheDocument();
+    expect(screen.getByText("Apartadó · Centro")).toBeInTheDocument();
+    const bultos = screen.getByRole("region", { name: "Bultos" });
+    const filas = within(bultos).getAllByRole("listitem");
+    expect(filas.map((f) => f.lastElementChild?.textContent)).toEqual(["En ruta", "En ruta · por subir"]);
+    expect(screen.getByRole("link", { name: /Llamar/ })).toHaveAttribute("href", "tel:+573001234567");
+    const entregar = screen.getByRole("link", { name: "Entregar" });
+    expect(entregar).toHaveAttribute("href", "/parada/e1/entrega");
+    await userEvent.setup().click(entregar);
+    expect(await screen.findByText("Pantalla de entrega")).toBeInTheDocument();
+    // Lee del teléfono: nunca pide la parada a la API.
+    expect(simulado.GET).not.toHaveBeenCalled();
+  });
+
+  it("con una parte entregada y otra en ruta sigue ofreciendo «Entregar»", async () => {
+    await guardar(["entregado_pendiente", "en_ruta"]);
+    montar();
+    expect(await screen.findByRole("link", { name: "Entregar" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Entregada/)).not.toBeInTheDocument();
+  });
+
+  it("con todos entregados por subir dice «Entregada · por subir» y no ofrece «Entregar»", async () => {
+    await guardar(["entregado_pendiente", "entregado"]);
+    montar();
+    expect(await screen.findByText("Entregada · por subir")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Entregar" })).not.toBeInTheDocument();
+  });
+
+  it("con todos entregados y subidos dice «Entregada»", async () => {
+    await guardar(["entregado", "entregado"]);
+    montar();
+    expect(await screen.findByText("Entregada")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Entregar" })).not.toBeInTheDocument();
+  });
+
+  it("con bultos recibidos y la ruta sin iniciar pide iniciar la ruta", async () => {
+    await guardar(["recibido", "recibido_pendiente"]);
+    montar();
+    expect(await screen.findByText("Inicia la ruta para entregar")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Entregar" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("link", { name: "Ir a «Mi hoja»" }));
+    expect(await screen.findByText("Pantalla de Mi hoja")).toBeInTheDocument();
+  });
+
+  it("parada IMILE sin destinatario muestra la guía y el aviso de que no trae datos", async () => {
+    await guardar(["en_ruta", "en_ruta"], { ...PARADA, destinatario: null, direccion: null, telefono: null, whatsapp: null, mapa: null, indicaciones: null });
+    montar();
+    expect(await screen.findByRole("heading", { name: "LUCG000000001" })).toBeInTheDocument();
+    expect(screen.getByText(/no trae nombre ni dirección del destinatario/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Llamar/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Entregar" })).toBeInTheDocument();
+  });
+
+  it("con recaudo muestra el valor a cobrar", async () => {
+    await guardar(["en_ruta", "en_ruta"], { ...PARADA, recaudo: "85000.00", estado_recaudo: "PENDIENTE" });
+    montar();
+    expect((await screen.findByText(/^Cobrar/)).textContent?.replace(/\s/g, " ")).toBe("Cobrar $ 85.000");
+  });
+
+  it("un envío que no está en la ruta guardada muestra el estado vacío con enlace a «Mi hoja»", async () => {
+    await guardar(["en_ruta", "en_ruta"]);
+    montar("otro");
+    expect(await screen.findByText("Esta parada no está en tu ruta")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a «Mi hoja»" })).toHaveAttribute("href", "/");
+  });
+
+  it("sin ruta guardada también muestra el estado vacío", async () => {
+    montar();
+    expect(await screen.findByText("Esta parada no está en tu ruta")).toBeInTheDocument();
+  });
+});

@@ -8,9 +8,17 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
 - `ahora` siempre llega como parámetro y el SQL nunca lee la hora del servidor para decidir el vencimiento
   (D-01). La única lectura de la hora es la de `servicio.contrato_vigente`, que elige el contrato del día.
 - Pendiente = estado operativo no terminal (D-02), con los estados tomados de `estados.NO_TERMINALES`.
-- La llegada y la entrega son la `hora_dispositivo` del primer `IMILE_LLEGADA` / `IMILE_ENTREGA` sin
-  `payload._servidor.conflicto`: un evento en conflicto no cambia la hora que aplicó (D-03). ADR-030 §4:
-  _servidor no implica conflicto (un evento con solo anotaciones del servidor sí cuenta).
+- Toda hora de un hecho es la hora efectiva (`app.hora_efectiva(v)`, D-17 de 3.3): la del teléfono salvo que
+  el servidor la haya descartado. Solo cuentan los eventos sin `payload._servidor.conflicto`: un evento en
+  conflicto no cambia la hora que aplicó (D-03). ADR-030 §4: _servidor no implica conflicto (un evento con
+  solo anotaciones del servidor sí cuenta).
+- La llegada es la del primer `IMILE_LLEGADA`. La entrega (`entregado_en`) tiene dos fuentes y vale la más
+  temprana (`least`): el primer `IMILE_ENTREGA` y la entrega hecha en la app, que es la hora en que el
+  último bulto tuvo su primer `INTENTO_EXITOSO` (todos los bultos; con uno sin entregar el envío sigue
+  ENTREGADO_PARCIAL y la app no aporta hora, A1/A2). Así un envío de una cuenta DIRECTO entregado en la app
+  no queda pendiente al corte, y uno de IMILE entregado en la app y confirmado después por `IMILE_ENTREGA`
+  (que no marca conflicto, D-21) cuenta una sola vez, con la entrega de la app. El aviso de datos
+  (`ultima_entrega_importada`) sigue solo con `IMILE_ENTREGA`: mide la importación del archivo.
 - Sin `fecha_limite` el envío es «sin plazo»: no vence, no es tarde y no suma multa (D-04).
 - La decisión (rango, vencido, retraso, multa) es de la capa pura `vencimientos.py`.
 - La multa se estima con el contrato vigente hoy, no con el del día de la entrega (supuesto A3): mientras no
@@ -19,8 +27,9 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
   novedad (`INTENTO_FALLIDO` con causa llega en H3): siempre es null y no se lee ninguna clave de payload.
 - Paginación por `posicion`/`limite` en Python, después de filtrar y ordenar; `total` y la multa total son
   del conjunto filtrado completo, no de la página. Los límites (1..500) los valida el router.
-- `al_corte` (fase 1.5, D-08) mide el mes contra el corte de fin de mes con `llegada` y `entregado_en`, nunca
-  con el estado actual (Pitfall 1), y con el contrato vigente en la fecha del corte (Pitfall 2).
+- `al_corte` (fase 1.5, D-08) mide el mes contra el corte de fin de mes con `llegada` y `entregado_en` (con
+  sus dos fuentes, D-21 de 3.3), nunca con el estado actual (Pitfall 1), y con el contrato vigente en la
+  fecha del corte (Pitfall 2).
 """
 
 import uuid
@@ -70,23 +79,35 @@ _NO_TERMINALES = sorted(e.value for e in NO_TERMINALES)
 # Candidatos: los pendientes (no terminales) y los entregados con plazo (posibles «tarde»). Sin filtro de
 # fechas: el filtro por `fecha_limite` se aplica en Python solo a los vencimientos. Con `:entregado_desde`
 # (reporte al corte de 1.5) quedan fuera los entregados antes de esa hora: no son pendientes ni tarde del mes.
+# `f.imile`: primer IMILE_ENTREGA sin conflicto. `f.app`: entrega hecha en la app, la hora en que el último
+# bulto tuvo su primer INTENTO_EXITOSO sin conflicto (uno sin `bulto_id` es del envío y cubre todos, D-03);
+# null si algún bulto no tiene (A1/A2: sigue ENTREGADO_PARCIAL) o el envío no tiene bultos (`bool_and` de
+# cero filas es null). `h.entregado_en` = least(imile, app) se calcula una vez y sirve también al filtro.
 _HECHOS = text(
     "select e.id, e.guia_lucg, e.estado_operativo, e.fecha_limite, e.municipio_codigo, e.marcas,"
     " (select r.valor from app.referencias_externas r"
     "   where r.envio_id = e.id and r.tipo = 'guia_aliado' order by r.valor limit 1) as guia,"
-    " (select min(v.hora_dispositivo) from app.eventos v"
-    "   where v.envio_id = e.id and v.tipo = cast(:llegada as app.tipo_evento)"
-    "   and (v.payload -> :clave_servidor -> 'conflicto') is null) as llegada,"
-    " (select min(v.hora_dispositivo) from app.eventos v"
-    "   where v.envio_id = e.id and v.tipo = cast(:entrega as app.tipo_evento)"
-    "   and (v.payload -> :clave_servidor -> 'conflicto') is null) as entregado_en"
+    " f.llegada, h.entregado_en"
     " from app.envios e"
+    " cross join lateral (select"
+    "  (select min(app.hora_efectiva(v)) from app.eventos v"
+    "    where v.envio_id = e.id and v.tipo = cast(:llegada as app.tipo_evento)"
+    "    and (v.payload -> :clave_servidor -> 'conflicto') is null) as llegada,"
+    "  (select min(app.hora_efectiva(v)) from app.eventos v"
+    "    where v.envio_id = e.id and v.tipo = cast(:entrega as app.tipo_evento)"
+    "    and (v.payload -> :clave_servidor -> 'conflicto') is null) as imile,"
+    "  (select case when bool_and(x.hora is not null) then max(x.hora) end"
+    "    from app.bultos b cross join lateral (select min(app.hora_efectiva(v)) as hora from app.eventos v"
+    "     where v.envio_id = e.id and (v.bulto_id = b.id or v.bulto_id is null)"
+    "     and v.tipo = cast(:exito as app.tipo_evento)"
+    "     and (v.payload -> :clave_servidor -> 'conflicto') is null) x"
+    "    where b.envio_id = e.id) as app) f"
+    " cross join lateral (select least(f.imile, f.app) as entregado_en) h"
     " where e.cuenta_id = :cuenta"
     " and (e.estado_operativo = any(cast(:no_terminales as app.estado_operativo[]))"
     "  or (e.estado_operativo = cast(:entregado as app.estado_operativo) and e.fecha_limite is not null))"
-    " and (cast(:entregado_desde as timestamptz) is null or not exists (select 1 from app.eventos v"
-    "   where v.envio_id = e.id and v.tipo = cast(:entrega as app.tipo_evento)"
-    "   and (v.payload -> :clave_servidor -> 'conflicto') is null and v.hora_dispositivo < :entregado_desde))"
+    " and (cast(:entregado_desde as timestamptz) is null or h.entregado_en is null"
+    "  or h.entregado_en >= :entregado_desde)"
 )
 
 # D-04: sin plazo en cualquier estado.
@@ -97,11 +118,11 @@ _SIN_PLAZO = text("select count(*) from app.envios where cuenta_id = :cuenta and
 # mes siguiente no lo cambia y ambas entran en la huella).
 _AVISO = text(
     "select"
-    " (select max(v.hora_dispositivo) from app.eventos v"
+    " (select max(app.hora_efectiva(v)) from app.eventos v"
     "   where v.cuenta_id = :cuenta and v.tipo = cast(:entrega as app.tipo_evento)"
     "   and (v.payload -> :clave_servidor -> 'conflicto') is null"
-    "   and (cast(:desde as timestamptz) is null or v.hora_dispositivo >= :desde)"
-    "   and (cast(:hasta as timestamptz) is null or v.hora_dispositivo <= :hasta))"
+    "   and (cast(:desde as timestamptz) is null or app.hora_efectiva(v) >= :desde)"
+    "   and (cast(:hasta as timestamptz) is null or app.hora_efectiva(v) <= :hasta))"
     " as ultima_entrega_importada,"
     " (select max(i.terminado_en) from app.importaciones i"
     "   where i.cuenta_id = :cuenta and i.tipo = 'ENTREGAS'"
@@ -152,6 +173,7 @@ def _hechos(s: Session, cuenta_id: uuid.UUID, *, entregado_desde: datetime | Non
             "cuenta": cuenta_id,
             "llegada": TipoEvento.IMILE_LLEGADA.value,
             "entrega": TipoEvento.IMILE_ENTREGA.value,
+            "exito": TipoEvento.INTENTO_EXITOSO.value,
             "clave_servidor": CLAVE_SERVIDOR,
             "no_terminales": _NO_TERMINALES,
             "entregado": EstadoOperativo.ENTREGADO.value,

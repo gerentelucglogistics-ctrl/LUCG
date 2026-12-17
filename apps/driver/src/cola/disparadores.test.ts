@@ -30,21 +30,30 @@ describe("cicloCompleto (D-07, D-17)", () => {
       d: {
         consultarTelefono: vi.fn(async () => { orden.push("telefono"); return estado; }),
         sincronizar: vi.fn(async () => { orden.push("subir"); return vacio; }),
+        subirEvidencias: vi.fn(async () => { orden.push("evidencias"); return { subidas: 0, pendientes: 0, errores: 0 }; }),
         descargarRuta: vi.fn(async () => { orden.push("bajar"); }),
       },
     };
   }
 
-  it("ACTIVO: teléfono → subir → bajar", async () => {
+  it("ACTIVO: teléfono → subir eventos → subir evidencias → bajar (D-20)", async () => {
     const { orden, d } = deps("ACTIVO");
     await crearCiclo(d)();
+    expect(orden).toEqual(["telefono", "subir", "evidencias", "bajar"]);
+  });
+
+  it("un error al subir evidencias no impide descargar la ruta", async () => {
+    const { orden, d } = deps("ACTIVO");
+    d.subirEvidencias.mockRejectedValueOnce(new Error("x"));
+    await crearCiclo(d)();
     expect(orden).toEqual(["telefono", "subir", "bajar"]);
+    expect(d.descargarRuta).toHaveBeenCalledTimes(1);
   });
 
   it("REVOCADO: sube pero no descarga la ruta", async () => {
     const { orden, d } = deps("REVOCADO");
     expect(await crearCiclo(d)()).toBeNull();
-    expect(orden).toEqual(["telefono", "subir"]);
+    expect(orden).toEqual(["telefono", "subir", "evidencias"]);
   });
 
   it("devuelve los cambios de la descarga (D-08) y null si la descarga falla", async () => {
@@ -69,7 +78,7 @@ describe("cicloCompleto (D-07, D-17)", () => {
     const { orden, d } = deps("ACTIVO");
     d.consultarTelefono.mockRejectedValueOnce(new Error("x"));
     await crearCiclo(d)();
-    expect(orden).toEqual(["subir"]);
+    expect(orden).toEqual(["subir", "evidencias"]);
   });
 });
 
@@ -111,5 +120,54 @@ describe("iniciarDisparadores (sin Background Sync)", () => {
     vi.advanceTimersByTime(120_000);
     await new Promise((r) => setTimeout(r, 50));
     expect(ciclo).toHaveBeenCalledTimes(2);
+  });
+
+  it("cada 2 min también si solo quedan fotos o firmas por subir (D-20)", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const ciclo = vi.fn(async () => {});
+    await db.fotos_pendientes.clear();
+    const parar = iniciarDisparadores(ciclo);
+    expect(ciclo).toHaveBeenCalledTimes(1);
+    await db.fotos_pendientes.add({ id: "f1", usuario_id: "U1", entrega_id: "e1", clase: "FOTO", sha256: "0", bytes: 1, datos: new ArrayBuffer(1), tipo: "image/jpeg", estado: "pendiente" });
+    vi.advanceTimersByTime(120_000);
+    await vi.waitFor(() => expect(ciclo).toHaveBeenCalledTimes(2));
+    parar();
+    await db.fotos_pendientes.clear();
+  });
+
+  it("una foto rechazada no dispara el ciclo cada 2 min (WR-04)", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const ciclo = vi.fn(async () => {});
+    await db.fotos_pendientes.clear();
+    await db.fotos_pendientes.add({ id: "f1", usuario_id: "U1", entrega_id: "e1", clase: "FOTO", sha256: "0", bytes: 1, datos: new ArrayBuffer(1), tipo: "image/jpeg", estado: "rechazada", motivo: "EVIDENCIA_DISTINTA" });
+    const parar = iniciarDisparadores(ciclo);
+    vi.advanceTimersByTime(120_000);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ciclo).toHaveBeenCalledTimes(1);
+    parar();
+    await db.fotos_pendientes.clear();
+  });
+
+  it("cada 2 min también si la ruta guardada sigue ABIERTA con bultos recibidos: baja la salida (WR-03)", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const ciclo = vi.fn(async () => {});
+    await Promise.all([db.rutas.clear(), db.bultos_ruta.clear()]);
+    const hoja = { id: "h1", numero: 7, estado: "ABIERTA" as const, vehiculo_placa: "ABC123" };
+    await db.rutas.put({ fecha: "2026-12-16", version: "v1", generada_en: "g", descargada_en: "d", hoja, paradas: [] });
+    const bulto = { bulto_id: "b1", fecha: "2026-12-16", envio_id: "e1", guia: "G", codigo_mostrado: "G-01", posicion: "1 de 1", estado: "ASIGNADO" as const };
+    await db.bultos_ruta.put({ ...bulto, estado_local: "por_recibir" });
+    const parar = iniciarDisparadores(ciclo);
+    vi.advanceTimersByTime(120_000);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ciclo).toHaveBeenCalledTimes(1); // nada recibido: no hay salida que esperar
+    await db.bultos_ruta.put({ ...bulto, estado_local: "recibido" });
+    vi.advanceTimersByTime(120_000);
+    await vi.waitFor(() => expect(ciclo).toHaveBeenCalledTimes(2));
+    await db.rutas.update("2026-12-16", { hoja: { ...hoja, estado: "EN_CURSO" } });
+    vi.advanceTimersByTime(120_000);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ciclo).toHaveBeenCalledTimes(2); // la salida ya llegó
+    parar();
+    await Promise.all([db.rutas.clear(), db.bultos_ruta.clear()]);
   });
 });

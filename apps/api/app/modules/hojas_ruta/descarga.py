@@ -4,10 +4,18 @@
 teléfono activo) la agrega el plan 07.
 
 - **Paradas (D-06):** un envío por parada con los datos mínimos para entregarlo: nombre, teléfono, dirección
-  e indicaciones del destinatario, municipio, zona y recaudo (solo si > 0); teléfono, WhatsApp y mapa los
-  calcula `contacto.py` (D-10). Nada más del envío sale de aquí (T-3.2-18): ni lo que declara la cuenta ni
-  quien envía ni el resto del JSON del destinatario. Un envío IMILE llega sin destinatario: esos campos van
-  en null (no se inventa nada).
+  e indicaciones del destinatario, municipio y zona; teléfono, WhatsApp y mapa los calcula `contacto.py`
+  (D-10 de 3.2). Nada más del envío sale de aquí (T-3.2-18): ni lo que declara la cuenta ni quien envía ni el
+  resto del JSON del destinatario. Un envío IMILE llega sin destinatario: esos campos van en null (no se
+  inventa nada).
+- **Reglas de entrega (fase 3.3; D-09, D-12, D-16):** cada parada lleva las reglas del contrato vigente de su
+  cuenta (`reglas_vigentes`, leídas una vez por cuenta; las claves ausentes valen lo de `ReglasContrato`):
+  evidencias exigidas, receptores (`receptores_permitidos` ∩ catálogo activo, leído una vez; sin
+  `firma_delegada_permitida` solo DESTINATARIO), si se exige firma y si se permite recaudo. `recaudo` solo
+  sale con `recaudo_permitido` y monto > 0; `estado_recaudo` dice si ya se cobró. La app las refleja sin
+  decidir (regla 5); el servidor las revalida al sincronizar.
+- **Receptor (D-10 de 3.3, T-3.3-43):** la ruta nunca lleva datos de un receptor (nombre, documento) de
+  entregas anteriores: no se leen eventos.
 - **Versión (D-07):** `sha256:` + huella del contenido canónico (hoja, paradas y lecturas, sin `generada_en`)
   con el canon de `core/idempotency._hash`: misma ruta ⇒ misma versión.
 - **Lecturas (D-12, D-16, Pitfall 10):** para cada bulto de la hoja (también los ya recibidos) y cada código
@@ -37,9 +45,12 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
+from app.modules.cuentas.esquemas import ReceptorOpcionOut
+from app.modules.cuentas.reglas import ReglasContrato
 from app.modules.cuentas.servicio import PREDICADO_CONECTOR
 from app.modules.envios.estados import TERMINALES, EstadoOperativo
 from app.modules.envios.resolver import LONGITUD_MAXIMA
+from app.modules.envios.servicio import reglas_vigentes
 from app.modules.etiquetas.codigo import codigo_etiqueta, codigo_mostrado, leer_etiqueta, normalizar_lectura
 from app.modules.hojas_ruta.contacto import contacto, enlace_mapa
 from app.modules.hojas_ruta.esquemas import (
@@ -47,6 +58,7 @@ from app.modules.hojas_ruta.esquemas import (
     HojaDescargadaOut,
     LecturaRutaOut,
     ParadaRutaOut,
+    ReglasEntregaOut,
     ResultadoLectura,
     RutaDescargadaOut,
 )
@@ -68,7 +80,7 @@ _BULTOS_HOJA = text(
     select b.id as bulto_id, b.envio_id, b.codigo, b.estado::text as estado, e.guia_lucg, c.nombre as cuenta,
       e.destinatario->>'nombre' as destinatario, e.destinatario->>'telefono' as telefono,
       e.destinatario->>'indicaciones' as indicaciones, e.direccion, m.nombre as municipio, z.nombre as zona,
-      e.monto_recaudo,
+      e.cuenta_id, e.monto_recaudo, e.estado_recaudo::text as estado_recaudo,
       coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,
       rb.posicion as posicion_relacion,
       coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id
@@ -84,6 +96,7 @@ _BULTOS_HOJA = text(
     order by e.guia_lucg, posicion, b.id
     """  # noqa: S608
 )
+_RECEPTORES_ACTIVOS = text("select codigo, nombre from app.tipos_receptor where activo")
 _REFERENCIAS = text("select envio_id, valor from app.referencias_externas where envio_id = any(:envios)")
 
 # Niveles del resolvedor, por conjunto de códigos (mismos joins que `resolver._BULTO` y `_ENVIOS_POR_NIVEL`).
@@ -133,7 +146,7 @@ def instantanea(s: Session, principal: Principal) -> RutaDescargadaOut:
         envios = list(dict.fromkeys(f["envio_id"] for f in filas))
         for r in s.execute(_REFERENCIAS, {"envios": envios}):
             referencias[r.envio_id].append(r.valor)
-        paradas = _paradas(filas)
+        paradas = _paradas(filas, _reglas_por_cuenta(s, {f["cuenta_id"] for f in filas}))
         lecturas = _lecturas(s, filas, referencias)
     contenido = {
         "hoja": None if hoja is None else hoja.model_dump(mode="json"),
@@ -159,17 +172,52 @@ def _huella(contenido: Mapping[str, Any]) -> str:
 # --- paradas (D-06) ---------------------------------------------------------------------------------------
 
 
-def _paradas(filas: Sequence[Mapping[str, Any]]) -> list[ParadaRutaOut]:
+_DEFECTO = ReglasContrato()
+_DESTINATARIO = "DESTINATARIO"
+
+
+def _reglas_por_cuenta(s: Session, cuentas: Iterable[uuid.UUID]) -> dict[uuid.UUID, ReglasEntregaOut]:
+    """Reglas de entrega del contrato vigente de cada cuenta: una lectura por cuenta y una del catálogo."""
+    cuentas = sorted(cuentas)
+    if not cuentas:
+        return {}
+    activos = {f.codigo: f.nombre for f in s.execute(_RECEPTORES_ACTIVOS)}
+    return {c: _reglas_entrega(reglas_vigentes(s, c), activos) for c in cuentas}
+
+
+def _reglas_entrega(reglas: Mapping[str, Any], activos: Mapping[str, str]) -> ReglasEntregaOut:
+    def regla(clave: str) -> Any:
+        return reglas.get(clave, getattr(_DEFECTO, clave))
+
+    delegada = bool(regla("firma_delegada_permitida"))
+    permitidos = dict.fromkeys(str(c) for c in regla("receptores_permitidos"))  # sin repetidos, en orden
+    evidencias = list(regla("evidencias_requeridas"))
+    return ReglasEntregaOut(
+        evidencias_requeridas=evidencias,
+        receptores=[
+            ReceptorOpcionOut(codigo=c, nombre=activos[c])
+            for c in permitidos
+            if c in activos and (delegada or c == _DESTINATARIO)
+        ],
+        firma_requerida="firma" in evidencias,
+        recaudo_permitido=bool(regla("recaudo_permitido")),
+    )
+
+
+def _paradas(
+    filas: Sequence[Mapping[str, Any]], reglas: Mapping[uuid.UUID, ReglasEntregaOut]
+) -> list[ParadaRutaOut]:
     por_envio: dict[uuid.UUID, list[Mapping[str, Any]]] = defaultdict(list)
     for f in filas:  # ya en orden de guía y posición
         por_envio[f["envio_id"]].append(f)
-    return [_parada(bultos) for bultos in por_envio.values()]
+    return [_parada(bultos, reglas[bultos[0]["cuenta_id"]]) for bultos in por_envio.values()]
 
 
-def _parada(bultos: Sequence[Mapping[str, Any]]) -> ParadaRutaOut:
+def _parada(bultos: Sequence[Mapping[str, Any]], reglas: ReglasEntregaOut) -> ParadaRutaOut:
     e = bultos[0]
     telefono, whatsapp = contacto(e["telefono"])
-    recaudo: Decimal | None = e["monto_recaudo"]
+    monto: Decimal | None = e["monto_recaudo"]
+    cobra = reglas.recaudo_permitido and monto is not None and monto > 0
     return ParadaRutaOut(
         envio_id=e["envio_id"],
         guia_lucg=e["guia_lucg"],
@@ -181,7 +229,9 @@ def _parada(bultos: Sequence[Mapping[str, Any]]) -> ParadaRutaOut:
         municipio=e["municipio"],
         zona=e["zona"],
         indicaciones=_texto(e["indicaciones"]),
-        recaudo=recaudo if recaudo is not None and recaudo > 0 else None,
+        recaudo=monto if cobra else None,
+        estado_recaudo=e["estado_recaudo"],
+        reglas_entrega=reglas,
         mapa=enlace_mapa(e["direccion"], e["municipio"]),
         bultos=[
             BultoParadaOut(

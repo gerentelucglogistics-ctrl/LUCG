@@ -98,6 +98,7 @@ entregan en la aplicación de IMILE.
 | Llegada de IMILE sobre un envío que ya tiene llegada (reingreso) | IMILE_LLEGADA | RECIBIDO_BODEGA | no cambia estado; se registra el evento con marca de conflicto para el coordinador | «por confirmar: gerencia» | H1 |
 | Entrega de IMILE sin llegada registrada | IMILE_ENTREGA | (nuevo) | sí crea el envío como ENTREGADO con marca sin_llegada_registrada (ya cubierto arriba) | «por confirmar: gerencia» | H1 |
 | Llegada de IMILE después de su entrega (los archivos se importaron en otro orden) | IMILE_LLEGADA | ENTREGADO (con sin_llegada_registrada) | no cambia estado; fija la fecha límite desde la hora de la llegada y quita sin_llegada_registrada, sin conflicto (D-09 de 1.2) | — | H1 |
+| Entrega de IMILE sobre una entrega hecha en la app de LUCG | IMILE_ENTREGA | ENTREGADO (con entregado_por_lucg) | no cambia estado ni marca conflicto; la entrega cuenta una vez (ADR-032) | — | H3 |
 
 ## Eventos sin cambio de estado
 
@@ -176,8 +177,9 @@ Resultados que conviene confirmar:
 - ENTREGADO + FALTANTE → ENTREGADO_PARCIAL (A2): el faltante no se ve en el estado del envío, sí en el bulto y en la
   cadena de custodia.
 - INTENTO_PARCIAL sin `bulto_id` lleva todos los bultos que lo admiten a ENTREGADO_PARCIAL, que como estado de un bulto
-  no dice qué se entregó. La matriz no cambia en 2.2; si INTENTO_PARCIAL debe exigir `bulto_id` o ceder su lugar a
-  INTENTO_EXITOSO por bulto lo decide 3.3 «por confirmar: coordinación».
+  no dice qué se entregó. Resuelto en 3.3 (D-05, ADR-031): la entrega parcial se registra con un INTENTO_EXITOSO por
+  bulto entregado y el envío llega a ENTREGADO_PARCIAL por A2; un INTENTO_PARCIAL de USUARIO sin `bulto_id` se rechaza
+  (`PAYLOAD_INVALIDO`) y la app no usa INTENTO_PARCIAL. Las filas de la matriz no cambian.
 
 Nota de CORRECCION. Una CORRECCION sin `estado_destino` no cambia estado ni custodia (por ejemplo, el reverso de un
 cargo): queda solo como auditoría. Con `estado_destino` se aplica como la fila `* · CORRECCION`, que no cambia.

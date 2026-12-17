@@ -39,7 +39,7 @@ Compuerta: una recepción real con diferencias documentada en acta. **Cumplida e
 
 - [x] 3.1 Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
 - [x] 3.2 PWA base: instalación, sesión por dispositivo, descarga de ruta, cola local
-- [ ] 3.3 Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
+- [x] 3.3 Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
 - [ ] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
 - [ ] 3.5 Sincronización idempotente, conflictos, bandeja del coordinador
 
@@ -741,14 +741,41 @@ Plans:
 ### Phase 3.3: Entrega
 
 **Hito**: H3 Rutas y app del repartidor
-**Goal**: Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
+**Goal**: El repartidor inicia su ruta después de la salida de bodega y registra sin señal cada entrega completa o parcial con el receptor permitido, documento digitado, fotos con marca de agua, firma cuando el contrato la exige, coordenadas y recaudo en efectivo igual al monto; las evidencias suben a Storage privado después de su evento, sin pérdidas ni duplicados, y la consola muestra la prueba de entrega y el recaudo en poder por hoja (ADR-031, ADR-032)
 **Depends on**: Phase 3.2
-**Requirements**: TBD (hito H3: R34, R40–R45)
+**Requirements**: R42, R45
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 3.3. Compuerta del hito H3: ruta completa sin señal sincronizada sin pérdidas en Android e iPhone.
+  1. «Iniciar ruta» solo funciona con la salida registrada (hoja EN_CURSO) y deja cada bulto en ruta por el repartidor que lo tiene; una recarga agrega solo los nuevos (D-01, D-02, D-22).
+  2. La entrega es atómica por envío, por bultos (parcial → ENTREGADO_PARCIAL → ENTREGADO), con receptor del contrato, documento digitado nunca expuesto fuera de su vista enmascarada, evidencias exigidas, coordenadas que nunca bloquean y recaudo igual al monto (D-03..D-16, D-19, D-23).
+  3. Fotos y firma suben verificadas por sha256 solo después de su evento y el teléfono las borra con la confirmación del servidor (D-08, D-11, D-20, R45).
+  4. Una entrega propia confirmada luego por IMILE cuenta una sola vez y la re-derivación de dev queda igual; los consumidores usan la hora efectiva (D-17, D-21).
+  5. Compuerta de entrega sin red en Playwright con Chromium y WebKit en local y en dev; cámara y GPS en teléfonos reales son verificación manual no bloqueante (compuerta H3 en 3.5).
 
-**Plans**: TBD
+**Plans**: 20/20 plans complete en 14 olas (cerrada en dev el 2026-12-17; evidencia, cobertura D-01..D-25, ciclo 2 y promoción en `.planning/phases/03.3-entrega/verificacion.md`)
+
+Plans:
+
+- [x] 03.3-01-PLAN.md — (ola 1) ADR-031 y ADR-032, transiciones, glosario, skills y permisos entregas.ver y recaudo.ver
+- [x] 03.3-02-PLAN.md — (ola 1) migración 0023 app.hora_efectiva con su par de Python [BLOCKING schema local]
+- [x] 03.3-03-PLAN.md — (ola 1) driver: seq persistente, rechazados vistos y persistente conservado (D-18, IN-03, IN-04)
+- [x] 03.3-04-PLAN.md — (ola 2) consumidores con hora efectiva y guardiana de hora_dispositivo
+- [x] 03.3-05-PLAN.md — (ola 2) marca entregado_por_lucg y entrega confirmada por IMILE en la derivación (D-21)
+- [x] 03.3-06-PLAN.md — (ola 2) migración 0024 evidencias_entrega con RLS y trigger [BLOCKING schema local]
+- [x] 03.3-07-PLAN.md — (ola 3) validaciones en ruta: salida, custodia del actor e INTENTO_PARCIAL sin bulto
+- [x] 03.3-08-PLAN.md — (ola 4) módulo entregas (contratos, errores), sync/comun.py e ítem RUTA_INICIADA
+- [x] 03.3-09-PLAN.md — (ola 5) ítem ENTREGA: receptor, evidencias declaradas, recaudo e integración D-21
+- [x] 03.3-10-PLAN.md — (ola 6) POST /evidencias/{id} y GET /envios/{id}/entregas
+- [x] 03.3-11-PLAN.md — (ola 6) documento fuera de toda salida; reglas de entrega y recaudo en la descarga
+- [x] 03.3-12-PLAN.md — (ola 7) recaudo en poder por hoja
+- [x] 03.3-13-PLAN.md — (ola 8) cliente regenerado; consola: prueba de entrega y recaudo en poder
+- [x] 03.3-14-PLAN.md — (ola 9) driver: Dexie v4, GPS de una lectura, iniciar ruta y entrega en la cola
+- [x] 03.3-15-PLAN.md — (ola 10) driver: subida de evidencias y ciclo de sincronización
+- [x] 03.3-16-PLAN.md — (ola 10) driver: pantalla de entrega con guía de fotos, firma y recaudo
+- [x] 03.3-17-PLAN.md — (ola 11) driver: «Iniciar ruta», parada, estados y motivos de rechazo
+- [x] 03.3-18-PLAN.md — (ola 12) e2e: repartidores 5 y 6 y compuerta de entrega sin red en Chromium y WebKit
+- [x] 03.3-19-PLAN.md — (ola 13) suite desde cero, ciclo 1 en dev con 0023 y 0024 y compuerta en dev
+- [x] 03.3-20-PLAN.md — (ola 14) trazabilidad, requisitos, ciclo 2 y promoción a prod
 
 ### Phase 3.4: Novedades, política de intentos, cierre de ruta, FALTANTE
 

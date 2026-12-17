@@ -218,3 +218,56 @@ del coordinador (3.5, parte restante de R43); borrado de las tablas de la prueba
 (`app.prueba_campo_*`, bucket y usuario `e2e-repartidor`) y retiro de `GET /hojas-ruta/mia` (3.5); PIN por
 inactividad (solo si se pide); prueba con Android e iPhone reales (`03.2-HUMAN-UAT.md`, 3.5); IN-01..IN-04 de la
 revisión.
+
+## Ciclo 2 en dev (documentación de cierre)
+
+`just cierre-fase` desde la rama de la fase (exit 0, primer intento) con la documentación de cierre (`278526e`). Solo
+`.planning/`, así que CI y deploy-dev tomaron el camino rápido de ADR-017. Después se recreó la rama
+`fase/03.2-pwa-base` desde `origin/dev` (`5a6073f`).
+
+| Evidencia | Valor |
+|---|---|
+| PR del ciclo 2: #94 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/94, fusionado por lucglogisticsbot (`scripts/fusionar-dev.sh`) |
+| SHA de fusión | `5a6073f22a43ea3a9ac04c6f4091baa3345f34cb` |
+| Run de CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/49928907700 (success) |
+| Run de deploy-dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/49929163978 (`cambios` success; migraciones, desplegar-api, apps, sembrar-e2e, sentry y e2e saltados por ser solo documentación) |
+
+PRs de la rama fusionados a dev: #93 (ciclo 1) y #94 (ciclo 2).
+
+## Promoción a prod
+
+Antes de promover no había PR dev → main abierto (`gh pr list --base main --head dev --state open` vacío). El primer
+`just promover-prod "Fase 3.2: PWA base (instalación, sesión por dispositivo, ruta descargada y cola local)"` abrió el
+PR #95 y se detuvo sin fusionar (exit 1, «El check web está en fail»): el job `web` del CI del push a dev
+(run 49929163871, mismo SHA `5a6073f`) falló al construir `apps/site` (`next/font/google` no pudo resolver la fuente:
+descarga de Google Fonts en CI), mientras el `web` del CI del PR (49929490991) pasó con el mismo código. Ningún commit
+desde la promoción de 3.1 toca `apps/site` ni `pnpm-lock.yaml`, así que se trató como intermitente: `gh run rerun
+49929163871 --failed` (CI de dev, no de prod) → `web` success. El segundo `just promover-prod` con el mismo título
+reutilizó el PR #95, vio los checks requeridos en verde (api, web, guardia y visual-sitio) y lo fusionó (exit 0).
+
+| Evidencia | Valor |
+|---|---|
+| PR de promoción: #95 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/95 «Fase 3.2: PWA base (instalación, sesión por dispositivo, ruta descargada y cola local)», dev → main, abierto y fusionado por `scripts/promover-prod.sh` (lucglogisticsbot) |
+| Merge commit | `ebd5ed16ca515bdcd5701e39e586a813b62cf0d7` |
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/49929490991 (success) y CI del push a dev https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/49929163871 (success tras volver a correr `web`) |
+| Run de «Despliegue a prod» de ese commit | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/49933244443: `pending` (espera la aprobación de jaras97) |
+
+Runs de prod anteriores, leídos en solo lectura (2026-12-16 23:36 UTC):
+
+| Run | SHA | Estado |
+|---|---|---|
+| 48188188487 | `3702905` (antiguo) | `waiting` |
+| 48997554803 | `8229452` (3.1) | `completed / cancelled` (GitHub lo canceló al encolar el de la 3.2: un solo pendiente por grupo `deploy-prod`; a las 23:15 UTC seguía `pending`) |
+| 48879720393, 48763543710, 48698481288, 48638473747, 48341083630 | 2.5, 2.4, 2.3.1, 2.3, 2.2 | `completed / cancelled` |
+
+**Para jaras97:** rechazar el run 48188188487 (SHA antiguo) y aprobar el 49933244443 de la 3.2:
+https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/49933244443 (Review deployments → prod → Approve and
+deploy). Despliega la punta de `main`, que incluye todo lo anterior (2.1 a 3.2), y aplica todas las migraciones
+pendientes, hasta la 0022. El agente nunca aprueba, cancela ni relanza runs de prod.
+
+Después de aprobar prod: el driver en prod pide instalar en iPhone y registrar el teléfono; los repartidores deben
+actualizar la app y registrar su teléfono una vez. La 0022 la aplica deploy-prod; la verificación de solo lectura del
+agente es leer el log del run aprobado con `gh run view --log`.
+
+Antes de publicar la autorización y el aviso: validación del abogado (`docs/legal/impacto-por-fase.md`), incluida la
+decisión de una sola casilla o una por finalidad.

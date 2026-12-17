@@ -31,9 +31,10 @@ from app.core.idempotency import idempotente
 from app.modules.dispositivos.dependencias import Telefono
 from app.modules.dispositivos.servicio import REVOCADO
 from app.modules.hojas_ruta.repartidor import hoja_de_hoy
+from app.modules.sync.comun import ContextoLote, evento_id_sync
 from app.modules.sync.errores import TELEFONO_DESACTIVADO, TIPO_NO_ADMITIDO
 from app.modules.sync.esquemas import ItemSyncIn, ItemSyncOut, LoteSyncIn
-from app.modules.sync.tipos import MANEJADORES, ContextoLote, evento_id_sync
+from app.modules.sync.tipos import MANEJADORES
 
 _ULTIMA_SINCRONIZACION = text(
     "update app.dispositivos_repartidor set ultima_sincronizacion_en = now() where id = :t"

@@ -45,6 +45,7 @@ from app.modules.envios.estados import (
     EVENTOS_SIN_CAMBIO,
     IGUAL,
     MARCA_CONFLICTO,
+    MARCA_ENTREGA_PROPIA,
     MARCA_FUERA_COBERTURA,
     MARCA_SIN_LLEGADA,
     MATRIZ,
@@ -1343,3 +1344,134 @@ def test_hoja_derivar_toma_la_ultima() -> None:
     ]
     p = derivar_envio([(B1, "B-1")], eventos, monto_recaudo=None)
     assert (p.estado, _hojas(p)) == (E.EN_PODER_REPARTIDOR, [H2])
+
+
+# --- Entrega propia confirmada por IMILE (D-21 de 3.3, ADR-032)
+
+
+def _entregado_por_lucg(**kw: Any) -> Proyeccion:
+    return proy(E.ENTREGADO, C.DESTINATARIO, None, facturacion=F.FACTURABLE, **kw)
+
+
+def test_imile_intento_exitoso_de_usuario_marca_entrega_propia() -> None:
+    r = aplicar(proy(E.EN_RUTA), ev(T.INTENTO_EXITOSO, actor_id=REPARTIDOR_1))
+    assert r.proyeccion.estado is E.ENTREGADO
+    assert r.proyeccion.marcas == frozenset({MARCA_ENTREGA_PROPIA})
+    assert r.conflicto is None
+
+
+def test_imile_marca_entrega_propia_no_sale_del_payload() -> None:
+    """T-3.3-14: la marca la decide `aplicar` por tipo y actor; el payload no la pone ni la quita."""
+    payload = {"entregado_por_lucg": True, "marcas": [MARCA_ENTREGA_PROPIA]}
+    e = ev(T.IMILE_ENTREGA, A.CONECTOR, payload=payload)
+    r = aplicar(proy(E.EN_RUTA), e)
+    assert MARCA_ENTREGA_PROPIA not in r.proyeccion.marcas
+    assert MARCA_ENTREGA_PROPIA not in aplicar(proy(E.EN_RUTA), ev(T.RETORNO_BODEGA)).proyeccion.marcas
+
+
+def test_imile_entrega_sobre_entrega_propia_confirma_sin_conflicto() -> None:
+    p = _entregado_por_lucg(marcas=frozenset({MARCA_ENTREGA_PROPIA}))
+    r = aplicar(p, ev(T.IMILE_ENTREGA, A.CONECTOR, payload={"fuera_cobertura": False}))
+    assert r.proyeccion == p
+    assert r.conflicto is None
+    assert r.completa_llegada is False
+    assert MARCA_CONFLICTO not in r.proyeccion.marcas
+
+
+def test_imile_entrega_confirmada_no_factura_otra_vez() -> None:
+    """`_transita` falso: la confirmación no mueve el estado ni la facturación (ni siquiera NO_FACTURABLE)."""
+    p = proy(E.ENTREGADO, C.DESTINATARIO, None, marcas=frozenset({MARCA_ENTREGA_PROPIA}))
+    r = aplicar_envio(
+        ProyeccionEnvio(
+            (EstadoBulto(B1, "B-1", E.ENTREGADO, C.DESTINATARIO, None),),
+            p.estado_recaudo,
+            p.estado_facturacion,
+            p.marcas,
+        ),
+        ev(T.IMILE_ENTREGA, A.CONECTOR),
+    )
+    assert r.conflicto is None
+    assert r.proyeccion.estado_facturacion is F.NO_FACTURABLE
+    assert r.proyeccion.marcas == frozenset({MARCA_ENTREGA_PROPIA})
+
+
+def test_imile_entrega_sobre_entregado_sin_marca_sigue_en_conflicto() -> None:
+    p = _entregado_por_lucg()
+    r = aplicar(p, ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert r.proyeccion == replace(p, marcas=frozenset({MARCA_CONFLICTO}))
+    assert r.conflicto is not None
+
+
+@pytest.mark.parametrize("actor", [A.USUARIO, A.SISTEMA])
+def test_imile_confirmacion_solo_del_conector(actor: ActorTipo) -> None:
+    with pytest.raises(TransicionInvalida):
+        aplicar(_entregado_por_lucg(marcas=frozenset({MARCA_ENTREGA_PROPIA})), ev(T.IMILE_ENTREGA, actor))
+
+
+def test_imile_llegada_sobre_entrega_propia_sigue_en_conflicto() -> None:
+    p = _entregado_por_lucg(marcas=frozenset({MARCA_ENTREGA_PROPIA}))
+    r = aplicar(p, ev(T.IMILE_LLEGADA, A.CONECTOR))
+    assert r.conflicto is not None
+    assert r.proyeccion.marcas == frozenset({MARCA_ENTREGA_PROPIA, MARCA_CONFLICTO})
+
+
+def test_imile_entrega_desde_en_ruta_no_marca_entrega_propia() -> None:
+    r = aplicar(proy(E.EN_RUTA), ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert r.proyeccion.estado is E.ENTREGADO
+    assert r.proyeccion.marcas == frozenset()
+
+
+def test_imile_confirmacion_no_esta_en_la_matriz() -> None:
+    assert (E.ENTREGADO, T.IMILE_ENTREGA, A.CONECTOR) not in MATRIZ
+
+
+def test_imile_entrega_propia_parcial_y_confirmacion_del_envio() -> None:
+    """Dos bultos: la PWA entrega B-1 (A2, ENTREGADO_PARCIAL con la marca); el archivo entrega el envío."""
+    p = envio(E.EN_RUTA, E.EN_RUTA)
+    uno = aplicar_envio(p, ev(T.INTENTO_EXITOSO, actor_id=REPARTIDOR_1, bulto_id=B1))
+    assert _estados(uno.proyeccion) == [E.ENTREGADO, E.EN_RUTA]
+    assert uno.proyeccion.estado is E.ENTREGADO_PARCIAL
+    assert uno.proyeccion.marcas == frozenset({MARCA_ENTREGA_PROPIA})
+    dos = aplicar_envio(uno.proyeccion, ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert dos.conflicto is None
+    assert _estados(dos.proyeccion) == [E.ENTREGADO, E.ENTREGADO]
+    assert dos.proyeccion.estado_facturacion is F.FACTURABLE
+    assert dos.proyeccion.marcas == frozenset({MARCA_ENTREGA_PROPIA})
+
+
+def test_imile_confirmacion_del_envio_completo_sin_conflicto() -> None:
+    p = envio(E.EN_RUTA, E.EN_RUTA)
+    entregado = aplicar_envio(p, ev(T.INTENTO_EXITOSO, actor_id=REPARTIDOR_1)).proyeccion
+    assert entregado.estado is E.ENTREGADO and entregado.estado_facturacion is F.FACTURABLE
+    r = aplicar_envio(entregado, ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert r.conflicto is None
+    assert r.proyeccion == entregado
+
+
+def _entrega_imile_por_lucg() -> list[EventoAplicable]:
+    return [
+        ev(T.IMILE_LLEGADA, A.CONECTOR, ubicacion_id=UBICACION),
+        ev(T.CLASIFICADO),
+        ev(T.ASIGNADO),
+        ev(T.CUSTODIA_REPARTIDOR, actor_id=REPARTIDOR_1),
+        ev(T.RUTA_INICIADA, actor_id=REPARTIDOR_1),
+        ev(T.INTENTO_EXITOSO, actor_id=REPARTIDOR_1),
+        ev(T.IMILE_ENTREGA, A.CONECTOR),
+    ]
+
+
+def test_imile_rederivar_entrega_propia_confirmada_es_igual_en_vivo() -> None:
+    eventos = _entrega_imile_por_lucg()
+    bultos = [(B1, "B-1"), (B2, "B-2")]
+    en_vivo = inicial_envio(bultos, None)
+    for e in eventos:
+        r = aplicar_envio(en_vivo, e)
+        assert r.conflicto is None
+        en_vivo = r.proyeccion
+    rederivada = derivar_envio(bultos, list(reversed(eventos)), monto_recaudo=None)
+    assert rederivada == en_vivo
+    assert en_vivo.estado is E.ENTREGADO
+    assert en_vivo.marcas == frozenset({MARCA_ENTREGA_PROPIA})
+    assert en_vivo.estado_facturacion is F.FACTURABLE
+    unidad = derivar_estado(eventos, monto_recaudo=None)
+    assert rederivada.como_proyeccion() == replace(unidad, custodia_id=rederivada.custodia_id)

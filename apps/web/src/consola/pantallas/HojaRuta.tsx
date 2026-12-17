@@ -13,7 +13,7 @@ import {
   useYo,
   type EstadoHoja,
 } from "../lib/consultas";
-import { fechaCorta, fechaHora } from "../lib/formato";
+import { fechaCorta, fechaHora, pesos } from "../lib/formato";
 import { senalLectura } from "../lib/senal";
 import { ENLACE } from "../lib/textos";
 import { textoEstadoOperativo } from "../lib/textosBodega";
@@ -113,6 +113,10 @@ function Cabecera({ hoja, permisos }: { hoja: Hoja; permisos: string[] }) {
               : "Sin salida registrada"
           }
         />
+        {/* Efectivo cobrado que el repartidor aún no legaliza (D-16, D-24): lo suma la API; null = sin permiso. */}
+        {hoja.recaudo_en_poder != null ? (
+          <Dato etiqueta="Recaudo en efectivo en poder" valor={pesos(hoja.recaudo_en_poder)} />
+        ) : null}
       </dl>
       <AvisosHoja avisos={hoja.avisos} />
       {puedeVehiculo || puedeSalida ? (

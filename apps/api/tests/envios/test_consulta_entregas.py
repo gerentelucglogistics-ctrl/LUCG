@@ -5,7 +5,7 @@ cada prueba corre en un savepoint que se revierte.
 """
 
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -25,9 +25,11 @@ from app.modules.envios.consulta import (
     marca_de,
     marcas_por_dia,
 )
+from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from tests.conectores.imile.conftest import importar_bytes, importar_fixture, libro_de, valores_fila
-from tests.fabricas import fijar_contexto
+from tests.envios.conftest import EventoSembrado, sembrar_envio
+from tests.fabricas import crear_cuenta, fijar_contexto
 
 DIA = date(2026, 11, 4)
 FORMATO = "%Y-%m-%d %H:%M:%S"
@@ -266,3 +268,38 @@ def test_para_cargos_rls_cuenta_ajena(sesion_lucg: Session, cuenta_todo: uuid.UU
     assert entregas_para_cargos(sesion_lucg, cuenta_todo) == []
     assert entregas_por_da(sesion_lucg, cuenta_todo) == {}
     assert cuenta_todo not in cuentas_con_entregas_imile(sesion_lucg)
+
+
+# --- fase 3.3: hora efectiva (D-17) ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("marca", [True, False])
+def test_hora_efectiva_entregas_del_dia_por_dia_y_cargos(sesion_lucg: Session, marca: bool) -> None:
+    """Con `hora_dispositivo_descartada` la entrega cae en el día de la hora del servidor; sin la marca, en
+    el de la hora del teléfono (resultado de siempre)."""
+    s = sesion_lucg
+    _contexto(s)
+    cuenta = crear_cuenta(s)
+    telefono = datetime(2026, 12, 9, 15, 0, tzinfo=BOGOTA)
+    servidor = datetime(2026, 12, 2, 10, 0, tzinfo=BOGOTA)
+    evento = EventoSembrado(
+        TipoEvento.IMILE_ENTREGA,
+        telefono,
+        servidor={"hora_dispositivo_descartada": "FUTURA"} if marca else None,
+        hora_servidor=servidor,
+    )
+    sembrar_envio(s, cuenta, [evento], estado=EstadoOperativo.ENTREGADO)
+    hora = servidor if marca else telefono
+    dia, otro = hora.date(), (telefono if marca else servidor).date()
+
+    assert [e.hora for e in entregas_imile_del_dia(s, cuenta, dia)] == [hora]
+    assert entregas_imile_del_dia(s, cuenta, otro) == []
+    assert entregas_por_dia(s, cuenta) == {dia: 1}
+    assert set(marcas_por_dia(s, cuenta, [dia, otro])) == {dia}
+    ventana = entregas_para_cargos(
+        s,
+        cuenta,
+        desde=datetime.combine(dia, time(0), BOGOTA),
+        hasta=datetime.combine(dia, time(23, 59), BOGOTA),
+    )
+    assert [(e.hora, e.ultima) for e in ventana] == [(hora, True)]

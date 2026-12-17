@@ -1,7 +1,8 @@
-import { db, estadoLocalDelServidor, type EventoEnviado, type EventoPendiente } from "../db";
+import { bultosDelItem, db, estadoLocalDelServidor, type BultoRuta, type EstadoLocal, type EventoEnviado, type EventoPendiente } from "../db";
 import type { paths } from "@lucg/api-client";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
+import type { ResultadoEvidencias } from "./evidencias";
 import type { CambiosRuta } from "./ruta";
 import { consultarTelefono, guardarEstadoTelefono, type EstadoTelefono } from "./telefono";
 
@@ -72,27 +73,92 @@ async function recortarEnviados(): Promise<void> {
   await db.eventos_enviados.bulkDelete(sobran.map((e) => e.id));
 }
 
-/** Bultos de las recepciones (CUSTODIA_REPARTIDOR) entre estos eventos. */
-function bultosDeCustodia(eventos: EventoEnviable[]): string[] {
-  return eventos.flatMap((e) => (e.tipo === "CUSTODIA_REPARTIDOR" && typeof e.payload.bulto_id === "string" ? [e.payload.bulto_id] : []));
-}
+/** Estado que confirma en sus bultos cada tipo de ítem aceptado o duplicado. */
+const CONFIRMADO_POR_TIPO: Record<string, EstadoLocal> = {
+  CUSTODIA_REPARTIDOR: "recibido",
+  RUTA_INICIADA: "en_ruta",
+  ENTREGA: "entregado",
+};
+/** Avance de cada estado local: un ítem confirmado nunca hace retroceder un bulto que ya va más adelante. */
+const AVANCE: Record<EstadoLocal, number> = {
+  por_recibir: 0,
+  recibido_pendiente: 1,
+  recibido: 1,
+  en_ruta_pendiente: 2,
+  en_ruta: 2,
+  entregado_pendiente: 3,
+  entregado: 3,
+};
+const esPendiente = (e: EstadoLocal) => e.endsWith("_pendiente");
+/**
+ * Estado del servidor que deja en el bulto cada tipo de ítem aceptado o duplicado (WR-07). `estado` guarda el del
+ * servidor al descargar; sin avanzarlo, revertir un rechazo posterior devolvería el bulto al estado de la mañana.
+ */
+const SERVIDOR_POR_TIPO: Record<string, BultoRuta["estado"]> = {
+  CUSTODIA_REPARTIDOR: "EN_PODER_REPARTIDOR",
+  RUTA_INICIADA: "EN_RUTA",
+  ENTREGA: "ENTREGADO",
+};
+
+/** Bultos que nombran los ítems de tipos que mueven el estado local. */
+const bultosDe = (eventos: EventoEnviable[]): string[] => eventos.filter((e) => Object.hasOwn(CONFIRMADO_POR_TIPO, e.tipo)).flatMap(bultosDelItem);
 
 /**
- * WR-02: tras un rechazo, el bulto marcado «recibido (pendiente)» vuelve al estado que dio el servidor: deja de contar
- * como recibido y se puede volver a escanear. Si otra recepción del mismo bulto sigue por subir, se queda como está.
- * Debe correr dentro de una transacción sobre `eventos_pendientes` y `bultos_ruta`.
+ * WR-02 generalizado: tras un rechazo, el bulto que el teléfono marcó «… (pendiente)» vuelve al estado que dio el
+ * servidor (una recepción rechazada se puede volver a escanear; una ENTREGA rechazada deja el bulto en ruta). Si otro
+ * ítem del mismo bulto sigue por subir, se queda como está. Corre dentro de una transacción sobre `eventos_pendientes`
+ * y `bultos_ruta`, después de borrar los aceptados del lote.
  */
-async function revertirRecepciones(rechazados: EventoEnviable[]): Promise<void> {
-  const bultos = new Set(bultosDeCustodia(rechazados));
+async function revertirBultos(rechazados: EventoEnviable[]): Promise<void> {
+  const bultos = new Set(bultosDe(rechazados));
   if (!bultos.size) return;
   const ids = new Set(rechazados.map((e) => e.id));
   const porSubir = await db.eventos_pendientes.where("estado").anyOf("pendiente", "enviando").toArray();
-  for (const b of bultosDeCustodia(porSubir.filter((e) => !ids.has(e.id)))) bultos.delete(b);
+  for (const b of bultosDe(porSubir.filter((e) => !ids.has(e.id)))) bultos.delete(b);
   await db.bultos_ruta
     .where("bulto_id")
     .anyOf([...bultos])
     .modify((b) => {
-      if (b.estado_local === "recibido_pendiente") b.estado_local = estadoLocalDelServidor(b.estado);
+      if (esPendiente(b.estado_local)) b.estado_local = estadoLocalDelServidor(b.estado);
+    });
+}
+
+/**
+ * Lo aceptado o duplicado queda confirmado en sus bultos (recibido, en_ruta, entregado), en orden de creación. Un
+ * bulto que ya va más adelante no retrocede: una recepción aceptada no revierte «en ruta (pendiente)» (D-18). También
+ * avanza `estado` (lo que el servidor ya confirmó, WR-07), para que un rechazo posterior revierta a lo confirmado y
+ * no a la ruta de la mañana.
+ */
+async function confirmarBultos(hechos: EventoEnviable[]): Promise<void> {
+  for (const e of [...hechos].sort(porSeq)) {
+    const destino = Object.hasOwn(CONFIRMADO_POR_TIPO, e.tipo) ? CONFIRMADO_POR_TIPO[e.tipo] : undefined;
+    const bultos = destino ? bultosDelItem(e) : [];
+    if (!destino || !bultos.length) continue;
+    const servidor = SERVIDOR_POR_TIPO[e.tipo];
+    await db.bultos_ruta
+      .where("bulto_id")
+      .anyOf(bultos)
+      .modify((b) => {
+        if (AVANCE[b.estado_local] <= AVANCE[destino]) b.estado_local = destino;
+        if (AVANCE[estadoLocalDelServidor(b.estado)] < AVANCE[destino]) b.estado = servidor;
+      });
+  }
+}
+
+/**
+ * D-15, D-24: una ENTREGA con recaudo aceptada o duplicada deja COBRADO la parada de su envío en las rutas guardadas,
+ * sin esperar la descarga: la pantalla y `registrarEntrega` ya no vuelven a ofrecer ni mandar el cobro (T-3.3-58).
+ * Corre dentro de una transacción sobre `rutas`.
+ */
+async function marcarRecaudoCobrado(hechos: EventoEnviable[]): Promise<void> {
+  const envios = new Set(
+    hechos.flatMap((e) => (e.tipo === "ENTREGA" && e.payload.recaudo != null && typeof e.payload.envio_id === "string" ? [e.payload.envio_id] : [])),
+  );
+  if (!envios.size) return;
+  await db.rutas
+    .filter((r) => r.paradas.some((p) => envios.has(p.envio_id)))
+    .modify((r) => {
+      for (const p of r.paradas) if (envios.has(p.envio_id)) p.estado_recaudo = "COBRADO";
     });
 }
 
@@ -180,15 +246,17 @@ export function crearSincronizador(deps: DepsSync) {
         enviados.push({ ...e, estado: r.resultado, enviado_en: ahora().toISOString() });
       }
     }
-    const recibidos = bultosDeCustodia(enviados);
     const idsRechazados = new Set(rechazados.map((r) => r.key));
     await conReintento(async () => {
-      await db.transaction("rw", db.eventos_pendientes, db.eventos_enviados, db.bultos_ruta, async () => {
+      await db.transaction("rw", [db.eventos_pendientes, db.eventos_enviados, db.bultos_ruta, db.rutas], async () => {
         await db.eventos_pendientes.bulkUpdate(rechazados);
-        await revertirRecepciones(chunk.filter((e) => idsRechazados.has(e.id)));
         await db.eventos_enviados.bulkPut(enviados);
         await db.eventos_pendientes.bulkDelete(hechos); // única forma de borrar de la cola
-        if (recibidos.length) await db.bultos_ruta.where("bulto_id").anyOf(recibidos).modify({ estado_local: "recibido" });
+        // Primero se revierte lo rechazado y luego se confirma lo aceptado del mismo lote (p. ej. RUTA_INICIADA aceptada
+        // y ENTREGA rechazada dejan el bulto en ruta).
+        await revertirBultos(chunk.filter((e) => idsRechazados.has(e.id)));
+        await confirmarBultos(enviados);
+        await marcarRecaudoCobrado(enviados);
       });
     });
     if (sinRespuesta.length) await volverAPendiente(sinRespuesta);
@@ -250,11 +318,13 @@ export const reenviarUltimos = async (n: number) => (await instancia()).reenviar
 export interface DepsCiclo {
   consultarTelefono: () => Promise<EstadoTelefono>;
   sincronizar: () => Promise<ResultadoSync>;
+  subirEvidencias: () => Promise<ResultadoEvidencias>;
   descargarRuta: () => Promise<{ cambios: CambiosRuta } | void>;
 }
 
 /**
- * D-07 / D-17: «teléfono → subir → bajar», con single-flight. Un teléfono revocado sigue subiendo (la API acepta lo
+ * D-07 / D-17 / D-20: «teléfono → subir eventos → subir evidencias → bajar», con single-flight. Las evidencias van
+ * después de los eventos porque solo suben las de una ENTREGA que ya salió de la cola. Un teléfono revocado sigue subiendo (la API acepta lo
  * previo a la revocación, D-02) pero solo uno ACTIVO descarga la ruta (T-3.2-54). Un fallo en un paso no detiene el resto.
  * Devuelve los cambios de la descarga (aviso de D-08) o null si no se descargó.
  */
@@ -263,6 +333,7 @@ export function crearCiclo(deps: DepsCiclo): () => Promise<CambiosRuta | null> {
   async function ejecutar(): Promise<CambiosRuta | null> {
     const estado = await deps.consultarTelefono().catch((): EstadoTelefono => "DESCONOCIDO");
     await deps.sincronizar().catch(() => undefined);
+    await deps.subirEvidencias().catch(() => undefined);
     if (estado !== "ACTIVO") return null;
     const descarga = await deps.descargarRuta().catch(() => undefined);
     return descarga?.cambios ?? null;
@@ -279,22 +350,38 @@ export async function cicloCompleto(): Promise<CambiosRuta | null> {
   ciclo ??= crearCiclo({
     consultarTelefono: () => consultarTelefono(),
     sincronizar,
+    subirEvidencias: async () => (await import("./evidencias")).subirEvidencias(),
     descargarRuta: async () => (await import("./ruta")).descargarRuta(),
   });
   return ciclo();
 }
 
-/** ¿Hay ítems del usuario de la sesión por subir? Los de otro usuario no cuentan: con este token no se suben. */
+/**
+ * ¿Hay ítems o evidencias (fotos y firmas, D-20) del usuario de la sesión por subir? Los de otro usuario no cuentan: con
+ * este token no se suben.
+ */
 async function hayPendientes(): Promise<boolean> {
   const usuario = await usuarioActual();
   if (!usuario) return false;
   const n = await db.eventos_pendientes.where("usuario_id").equals(usuario).filter((f) => f.estado === "pendiente" || f.estado === "enviando").count();
-  return n > 0;
+  if (n > 0) return true;
+  return (await db.fotos_pendientes.where("usuario_id").equals(usuario).filter((f) => f.estado === "pendiente").count()) > 0;
+}
+
+/**
+ * ¿La ruta guardada más reciente espera la salida? Hoja ABIERTA con bultos ya recibidos: bodega suele registrar la
+ * salida justo después de la recepción y, sin otra descarga, el teléfono no se entera (WR-03).
+ */
+async function esperaSalida(): Promise<boolean> {
+  const ruta = await db.rutas.orderBy("fecha").last();
+  if (ruta?.hoja?.estado !== "ABIERTA") return false;
+  return (await db.bultos_ruta.where("fecha").equals(ruta.fecha).filter((b) => b.estado_local !== "por_recibir").count()) > 0;
 }
 
 /**
  * Disparadores de la skill pwa-offline (sin Background Sync, que iPhone no tiene): al abrir, con `online`, al volver a
- * primer plano y cada 2 min mientras haya pendientes. Devuelve la función que quita los oyentes.
+ * primer plano y cada 2 min mientras haya pendientes o la ruta guardada espere la salida de bodega (WR-03). Devuelve
+ * la función que quita los oyentes.
  */
 export function iniciarDisparadores(ejecutarCiclo: () => Promise<unknown> = cicloCompleto): () => void {
   const intentar = () => {
@@ -302,7 +389,9 @@ export function iniciarDisparadores(ejecutarCiclo: () => Promise<unknown> = cicl
     void ejecutarCiclo().catch(() => {});
   };
   const alVolver = () => { if (document.visibilityState === "visible") intentar(); };
-  const periodico = async () => { if (await hayPendientes().catch(() => false)) intentar(); };
+  const periodico = async () => {
+    if ((await hayPendientes().catch(() => false)) || (await esperaSalida().catch(() => false))) intentar();
+  };
   window.addEventListener("online", intentar);
   document.addEventListener("visibilitychange", alVolver);
   const timer = setInterval(() => void periodico(), INTERVALO_MS);

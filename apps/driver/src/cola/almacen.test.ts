@@ -1,8 +1,8 @@
 import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { db } from "../db";
-import { conReintento, guardarEvento, guardarFoto } from "./almacen";
+import { db, type FotoPendiente } from "../db";
+import { conReintento, escribirFoto, guardarEvento } from "./almacen";
 
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
@@ -10,24 +10,32 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe("guardarFoto", () => {
-  it("crea fila nueva con bytes y estado", async () => {
-    const datos = new Uint8Array(1000).buffer;
-    const id = await guardarFoto({ evento_id: "e1", clase: "foto", datos });
-    const fila = await db.fotos_pendientes.get(id);
-    expect(fila?.bytes).toBe(1000);
-    expect(fila?.estado).toBe("pendiente");
+const foto = (id: string, datos: ArrayBuffer): FotoPendiente => ({
+  id,
+  usuario_id: "U1",
+  entrega_id: "E1",
+  clase: "FOTO",
+  sha256: "0".repeat(64),
+  bytes: datos.byteLength,
+  datos,
+  tipo: "image/jpeg",
+  estado: "pendiente",
+});
+
+describe("escribirFoto", () => {
+  it("crea la fila con sus bytes, usuario y entrega", async () => {
+    await escribirFoto(foto("f1", new Uint8Array(1000).buffer));
+    expect(await db.fotos_pendientes.get("f1")).toMatchObject({ bytes: 1000, usuario_id: "U1", entrega_id: "E1", estado: "pendiente" });
+    expect((await db.fotos_pendientes.get("f1"))?.datos.byteLength).toBe(1000);
   });
-  it("dos llamadas con los mismos datos crean dos filas", async () => {
-    const datos = new Uint8Array(10).buffer;
-    const a = await guardarFoto({ evento_id: "e1", clase: "foto", datos });
-    const b = await guardarFoto({ evento_id: "e1", clase: "foto", datos });
-    expect(a).not.toBe(b);
-    expect(await db.fotos_pendientes.count()).toBe(2);
+  it("nunca sobrescribe: el mismo id otra vez falla", async () => {
+    await escribirFoto(foto("f1", new ArrayBuffer(10)));
+    await expect(escribirFoto(foto("f1", new ArrayBuffer(10)))).rejects.toThrow();
+    expect(await db.fotos_pendientes.count()).toBe(1);
   });
   it("lanza FOTO_NO_GUARDADA si la relectura difiere", async () => {
     vi.spyOn(db.fotos_pendientes, "get").mockResolvedValue({ datos: new ArrayBuffer(5) } as never);
-    await expect(guardarFoto({ evento_id: "e1", clase: "foto", datos: new ArrayBuffer(1000) })).rejects.toThrow("FOTO_NO_GUARDADA");
+    await expect(escribirFoto(foto("f2", new ArrayBuffer(1000)))).rejects.toThrow("FOTO_NO_GUARDADA");
   });
 });
 

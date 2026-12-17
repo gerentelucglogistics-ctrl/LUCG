@@ -38,6 +38,7 @@ from tests.envios.conftest import (
     nuevo_evento,
     payload_bodega,
     payload_rutas,
+    registrar_salida_prueba,
     zona_de_catalogo,
 )
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor, crear_cuenta, crear_usuario
@@ -352,6 +353,8 @@ def _dos_en_ruta(s: Session, actores: Actores) -> tuple[uuid.UUID, list[uuid.UUI
             ev = de_usuario(actores, tipo, envio_id=envio_id, bulto_id=bulto, payload=payload)
             registrar_evento(s, ev)
         for tipo in (_T.CUSTODIA_REPARTIDOR, _T.RUTA_INICIADA):
+            if tipo is _T.RUTA_INICIADA:  # D-02 de 3.3: bodega registra la salida antes de la ruta
+                registrar_salida_prueba(s, hoja)
             payload = payload_rutas(tipo, hoja)
             ev = nuevo_evento(
                 tipo, USUARIO, actor_id=repartidor, envio_id=envio_id, bulto_id=bulto, payload=payload

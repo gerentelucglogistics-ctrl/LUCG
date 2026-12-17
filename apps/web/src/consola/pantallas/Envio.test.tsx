@@ -44,6 +44,7 @@ function tramo(t: Record<string, unknown>) {
     actor_tipo: "CONECTOR",
     actor_id: null,
     hora_dispositivo: null,
+    hora_efectiva: null,
     ...t,
   };
 }
@@ -496,5 +497,161 @@ describe("Marcas del servidor en los eventos (D-15)", () => {
     expect(within(item).getByText("2026-12-10 09:00")).toBeInTheDocument();
     expect(item).not.toHaveTextContent(/descartada|desactivado/);
     expect(within(item).getByText("REPARTIDOR")).toBeInTheDocument();
+  });
+});
+
+describe("Prueba de entrega (D-03, D-04, D-10, D-20)", () => {
+  const RUTA = "/api/v1/envios/{envio_id}/entregas";
+  const llamadasEntregas = () => GET.mock.calls.filter(([ruta]) => ruta === RUTA).length;
+
+  function entrega(extra: Record<string, unknown> = {}) {
+    return {
+      entrega_id: "ent1",
+      hora: "2026-12-16T19:30:00Z",
+      hora_dispositivo: "2026-12-16T19:28:00Z",
+      bultos: ["b1", "b2"],
+      receptor_tipo: "DESTINATARIO",
+      receptor_tipo_nombre: "Destinatario",
+      receptor_nombre: "Ana Ruiz",
+      documento: "CC ••••5678",
+      observaciones: "Dejado en portería",
+      mapa: "https://www.google.com/maps/search/?api=1&query=7.88%2C-76.63",
+      precision_m: 12,
+      marca_ubicacion: null,
+      evidencias: [
+        { id: "ev1", clase: "FOTO", subida: true, url: "https://storage/foto-firmada", expira_en_segundos: 300 },
+        { id: "ev2", clase: "FIRMA", subida: false, url: null, expira_en_segundos: null },
+      ],
+      evidencias_pendientes: 1,
+      ...extra,
+    };
+  }
+
+  function abrirConEntregas(entregas: unknown) {
+    permisos = ["entregas.ver"];
+    responder(undefined);
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === RUTA ? (typeof entregas === "function" ? entregas() : entregas) : base(ruta, ...resto),
+    );
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    return screen.findByTestId("prueba-entrega");
+  }
+
+  it("muestra hora, teléfono, bultos, receptor, documento enmascarado, mapa, foto y evidencias pendientes", async () => {
+    const tarjeta = await abrirConEntregas({ data: [entrega()] });
+    const seccion = await within(tarjeta).findByTestId("entrega");
+    expect(within(tarjeta).getByRole("heading", { name: "Prueba de entrega" })).toBeInTheDocument();
+    expect(seccion).toHaveTextContent("Entrega del 2026-12-16 14:30");
+    expect(seccion).toHaveTextContent("2026-12-16 14:28");
+    expect(seccion).toHaveTextContent("2 bultos");
+    expect(seccion).toHaveTextContent("Destinatario · Ana Ruiz");
+    expect(seccion).toHaveTextContent("CC ••••5678");
+    expect(seccion).toHaveTextContent("Dejado en portería");
+    expect(seccion).toHaveTextContent("Falta 1 evidencia por llegar del teléfono");
+    const mapa = within(seccion).getByRole("link", { name: "Ver punto en el mapa" });
+    expect(mapa).toHaveAttribute("href", entrega().mapa);
+    expect(mapa).toHaveAttribute("target", "_blank");
+    expect(mapa).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(seccion).queryByRole("button", { name: /Ver firma/ })).not.toBeInTheDocument();
+    expect(GET).toHaveBeenCalledWith(RUTA, { params: { path: { envio_id: "e1" } } });
+  });
+
+  it("«Ver foto 1» y «Ver firma» abren la URL firmada en una pestaña nueva sin opener", async () => {
+    const abrir = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      const subidas = [
+        { id: "ev1", clase: "FOTO", subida: true, url: "https://storage/foto-firmada", expira_en_segundos: 300 },
+        { id: "ev2", clase: "FIRMA", subida: true, url: "https://storage/firma-firmada", expira_en_segundos: 300 },
+      ];
+      const tarjeta = await abrirConEntregas({ data: [entrega({ evidencias: subidas, evidencias_pendientes: 0 })] });
+      await userEvent.click(await within(tarjeta).findByRole("button", { name: "Ver foto 1" }));
+      expect(abrir).toHaveBeenCalledWith("https://storage/foto-firmada", "_blank", "noopener,noreferrer");
+      await userEvent.click(within(tarjeta).getByRole("button", { name: "Ver firma" }));
+      expect(abrir).toHaveBeenCalledWith("https://storage/firma-firmada", "_blank", "noopener,noreferrer");
+      expect(tarjeta).not.toHaveTextContent(/por llegar del teléfono/);
+    } finally {
+      abrir.mockRestore();
+    }
+  });
+
+  it("SIN_COORDENADAS muestra «Sin coordenadas» y PRECISION_BAJA «Precisión baja (± 150 m)»", async () => {
+    const tarjeta = await abrirConEntregas({
+      data: [
+        entrega({ entrega_id: "a", mapa: null, precision_m: null, marca_ubicacion: "SIN_COORDENADAS", evidencias_pendientes: 2 }),
+        entrega({ entrega_id: "b", precision_m: 150, marca_ubicacion: "PRECISION_BAJA" }),
+      ],
+    });
+    const [sin, baja] = await within(tarjeta).findAllByTestId("entrega");
+    expect(sin).toHaveTextContent("Sin coordenadas");
+    expect(within(sin!).queryByRole("link", { name: "Ver punto en el mapa" })).not.toBeInTheDocument();
+    expect(sin).toHaveTextContent("Faltan 2 evidencias por llegar del teléfono");
+    expect(baja).toHaveTextContent("Precisión baja (± 150 m)");
+    expect(within(baja!).getByRole("link", { name: "Ver punto en el mapa" })).toBeInTheDocument();
+  });
+
+  it("sin entregas muestra el vacío", async () => {
+    const tarjeta = await abrirConEntregas({ data: [] });
+    expect(await within(tarjeta).findByText("Este envío no tiene entregas registradas")).toBeInTheDocument();
+  });
+
+  it("un 500 muestra el error con Reintentar, vuelve a pedir y no tumba el detalle", async () => {
+    let respuesta: unknown = { data: undefined, error: { title: "ERROR" }, response: { status: 500 } };
+    const tarjeta = await abrirConEntregas(() => respuesta);
+    const aviso = await within(tarjeta).findByRole("alert");
+    expect(aviso).toHaveTextContent(/No pudimos cargar la prueba de entrega/);
+    expect(screen.getByRole("heading", { name: "LUCG-0001" })).toBeInTheDocument();
+    expect(screen.getByTestId("cadena-custodia")).toBeInTheDocument();
+    respuesta = { data: [entrega()] };
+    await userEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    expect(await within(tarjeta).findByTestId("entrega")).toBeInTheDocument();
+    expect(llamadasEntregas()).toBe(2);
+  });
+
+  it("sin conexión y sin datos muestra sin conexión dentro de la tarjeta", async () => {
+    const tarjeta = await abrirConEntregas(() => new Promise(() => {}));
+    act(() => onlineManager.setOnline(false));
+    expect(await within(tarjeta).findByText(/Sin conexión/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "LUCG-0001" })).toBeInTheDocument();
+  });
+
+  it("sin el permiso entregas.ver no monta la tarjeta ni hace la petición", async () => {
+    responder(undefined);
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await screen.findByRole("heading", { name: "LUCG-0001" });
+    await waitFor(() => expect(GET.mock.calls.some(([ruta]) => ruta === "/api/v1/yo")).toBe(true));
+    expect(screen.queryByTestId("prueba-entrega")).not.toBeInTheDocument();
+    expect(llamadasEntregas()).toBe(0);
+  });
+
+  // WR-06: el payload del evento ya no trae la prueba; la línea sale de /entregas, unida por entrega_id.
+  const EVENTO_ENTREGA = {
+    id: "v7",
+    tipo: "INTENTO_EXITOSO",
+    actor_tipo: "REPARTIDOR",
+    hora_servidor: "2026-12-16T19:30:00Z",
+    payload: { entrega_id: "ent1", hoja_ruta_id: "h1" },
+  };
+
+  it("con entregas.ver, el INTENTO_EXITOSO dice quién recibió y «Sin coordenadas» desde /entregas, nunca el documento", async () => {
+    permisos = ["entregas.ver"];
+    responder(undefined, { data: { ...ENVIO, eventos: [EVENTO_ENTREGA] } });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === RUTA ? { data: [entrega({ marca_ubicacion: "SIN_COORDENADAS", mapa: null, precision_m: null })] } : base(ruta, ...resto),
+    );
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const item = (await screen.findByText("INTENTO_EXITOSO")).closest("li")!;
+    await waitFor(() => expect(item).toHaveTextContent("Recibió Ana Ruiz · Sin coordenadas"));
+    expect(llamadasEntregas()).toBe(1); // la tarjeta y la línea de tiempo comparten una sola consulta
+  });
+
+  it("sin entregas.ver, el INTENTO_EXITOSO no dice quién recibió ni pide la prueba (WR-06, A7)", async () => {
+    responder(undefined, { data: { ...ENVIO, eventos: [EVENTO_ENTREGA] } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const item = (await screen.findByText("INTENTO_EXITOSO")).closest("li")!;
+    await waitFor(() => expect(GET.mock.calls.some(([ruta]) => ruta === "/api/v1/yo")).toBe(true));
+    expect(item).not.toHaveTextContent("Recibió");
+    expect(llamadasEntregas()).toBe(0);
   });
 });

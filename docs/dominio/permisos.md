@@ -72,6 +72,8 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | sync.eventos | ✓ |  |  | ✓ |  |  |  |
 | repartidores.telefono_ver | ✓ | ✓ |  |  |  |  |  |
 | repartidores.telefono_revocar | ✓ | ✓ |  |  |  |  |  |
+| entregas.ver | ✓ | ✓ |  |  |  |  |  |
+| recaudo.ver | ✓ | ✓ |  |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -143,6 +145,19 @@ teléfonos son del personal de LUCG.
   (superadministrador, coordinador). Bodega no revoca (D-02).
 - Revocar no es una sanción ni un indicador por repartidor (PR-11): es una medida de seguridad por pérdida, robo o
   cambio de equipo, y la cola que el teléfono ya tenía se sube.
+
+## Permisos de prueba de entrega y recaudo en poder (fase 3.3)
+
+D-10, D-16 y D-24 de la fase 3.3 (ADR-031). Los dos son solo internos (ámbito `lucg`); ningún rol externo los tiene.
+
+- `entregas.ver`: ver la prueba de entrega de un envío (`GET /envios/{id}/entregas`): receptor, firma y fotos con URL
+  firmada, punto y marcas de ubicación (superadministrador, coordinador). El documento del receptor se ve solo
+  enmascarado (`CC ••••5678`); nunca sale completo por ninguna ruta.
+- `recaudo.ver`: ver el recaudo en efectivo en poder de cada repartidor en el detalle y la lista de hojas de ruta
+  (superadministrador, coordinador).
+- Bodega y repartidor no ven la prueba ni el dinero (supuesto A7 de la investigación). La subida de evidencias desde el
+  teléfono usa `sync.eventos`, sin permiso nuevo. La publicación de la prueba de entrega a la cuenta está diferida
+  (HP-06).
 
 ## Permisos por evento
 

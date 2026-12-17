@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { db, type EventoPendiente } from "../db";
+import { db, type EventoPendiente, type FotoPendiente } from "../db";
 import { NoSePudoSubir } from "./NoSePudoSubir";
 import { MOTIVO_DESCONOCIDO, textoMotivo } from "./textos";
 
@@ -29,7 +29,7 @@ function item(n: number, extra: Partial<EventoPendiente> = {}): EventoPendiente 
 
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.eventos_pendientes.clear(), db.meta.clear()]);
+  await Promise.all([db.eventos_pendientes.clear(), db.fotos_pendientes.clear(), db.meta.clear()]);
   await db.meta.put({ clave: "usuario_id", valor: "U1" });
 });
 
@@ -78,10 +78,49 @@ describe("NoSePudoSubir (D-14, R43)", () => {
     expect(await screen.findByText("No hay nada sin subir")).toBeInTheDocument();
   });
 
+  it("PAYLOAD_INVALIDO usa el texto del tipo del ítem: entrega o recepción", async () => {
+    await db.eventos_pendientes.bulkAdd([
+      item(1, { tipo: "ENTREGA", motivo: "PAYLOAD_INVALIDO" }),
+      item(2, { tipo: "CUSTODIA_REPARTIDOR", motivo: "PAYLOAD_INVALIDO" }),
+    ]);
+    render(<NoSePudoSubir />);
+    expect(
+      await screen.findByText("Un dato de la entrega quedó mal escrito (nombre, documento u observaciones). Regístrala otra vez"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("La recepción llegó incompleta. Escanea el bulto de nuevo con señal")).toBeInTheDocument();
+  });
+
   it("aparece sola cuando la sincronización rechaza algo (liveQuery)", async () => {
     render(<NoSePudoSubir />);
     expect(await screen.findByText("No hay nada sin subir")).toBeInTheDocument();
     await db.eventos_pendientes.add(item(7, { motivo: "TELEFONO_DESACTIVADO" }));
     expect(await screen.findByText("Este teléfono fue desactivado antes de subirlo")).toBeInTheDocument();
+  });
+
+  it("muestra las fotos y firmas que el servidor no aceptó; «Entendido» borra sus bytes (WR-04)", async () => {
+    const foto = (id: string, extra: Partial<FotoPendiente> = {}): FotoPendiente => ({
+      id,
+      usuario_id: "U1",
+      entrega_id: "ENT1",
+      clase: "FOTO",
+      sha256: "ab",
+      bytes: 1,
+      datos: new ArrayBuffer(1),
+      tipo: "image/jpeg",
+      estado: "rechazada",
+      motivo: "EVIDENCIA_DISTINTA",
+      guia: "LUCG-9",
+      ...extra,
+    });
+    await db.fotos_pendientes.bulkAdd([foto("F1"), foto("F2", { clase: "FIRMA" }), foto("F3", { usuario_id: "U2" }), foto("F4", { estado: "pendiente" })]);
+    render(<NoSePudoSubir />);
+    expect(await screen.findByText("No pudimos subir esta foto de la entrega. Avisa al coordinador")).toBeInTheDocument();
+    expect(screen.getByText("No pudimos subir la firma de esta entrega. Avisa al coordinador")).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+    const primera = screen.getByText("No pudimos subir esta foto de la entrega. Avisa al coordinador").closest("li");
+    await userEvent.setup().click(within(primera as HTMLElement).getByRole("button", { name: /Entendido/ }));
+    await waitFor(() => expect(screen.queryByText("No pudimos subir esta foto de la entrega. Avisa al coordinador")).toBeNull());
+    expect(await db.fotos_pendientes.get("F1")).toBeUndefined();
+    expect((await db.fotos_pendientes.toCollection().primaryKeys()).sort()).toEqual(["F2", "F3", "F4"]);
   });
 });

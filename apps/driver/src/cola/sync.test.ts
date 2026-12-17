@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { db, type BultoRuta, type EventoPendiente } from "../db";
+import { db, type BultoRuta, type EstadoLocal, type EventoPendiente, type RutaGuardada } from "../db";
 import { crearSincronizador } from "./sync";
 
 type Item = { id: string; hora_dispositivo: string };
@@ -40,7 +40,7 @@ beforeEach(async () => {
   const memoria = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => memoria.get(k) ?? null, setItem: (k: string, v: string) => void memoria.set(k, v) });
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear(), db.bultos_ruta.clear()]);
+  await Promise.all([db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear(), db.bultos_ruta.clear(), db.rutas.clear()]);
   await db.meta.put({ clave: "usuario_id", valor: "U1" });
 });
 
@@ -129,6 +129,13 @@ describe("sincronizar", () => {
     // un rechazado no se vuelve a enviar
     await crear(c).s.sincronizar();
     expect(llamadasEventos(c)).toHaveLength(1);
+  });
+
+  it("una recepción aceptada no revierte un bulto que ya está en_ruta_pendiente (D-18)", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    await db.bultos_ruta.add({ ...bultoRuta("b1"), estado_local: "en_ruta_pendiente" });
+    await crear(clienteSimulado()).s.sincronizar();
+    expect((await db.bultos_ruta.get("b1"))?.estado_local).toBe("en_ruta_pendiente");
   });
 
   it("rechazo por ítem (WR-02): un bulto que el servidor ya tiene en poder del repartidor queda «recibido»", async () => {
@@ -313,5 +320,132 @@ describe("orden por creación y errores de lote (D-13, Pitfalls 4, 5, 7)", () =>
     const c = clienteSimulado((cuerpo) => ({ status: 200, items: cuerpo.items.map((i) => ({ id: i.id, resultado: "duplicado" })) }));
     await crear(c).s.reenviarUltimos(10);
     expect(llamadasEventos(c)[0][1].body.items.map((i) => i.id)).toEqual([evento(2).id]);
+  });
+});
+
+/** Responde a cada ítem del lote con el resultado que diga `porId` (aceptado si no lo nombra). */
+const respondiendo = (porId: Record<string, string>) =>
+  clienteSimulado((cuerpo) => ({ status: 200, items: cuerpo.items.map((i) => ({ id: i.id, resultado: porId[i.id] ?? "aceptado", motivo: porId[i.id] === "rechazado" ? "NO_EN_TU_HOJA" : undefined })) }));
+
+const conBulto = (bulto_id: string, estado_local: EstadoLocal, estado: BultoRuta["estado"]): BultoRuta => ({ ...bultoRuta(bulto_id), estado_local, estado });
+const iniciada = (n: number, bulto_id: string) => evento(n, { tipo: "RUTA_INICIADA", payload: { bulto_id } });
+const entrega = (n: number, bultos: string[], extra: Record<string, unknown> = {}) => evento(n, { tipo: "ENTREGA", payload: { envio_id: "E1", bultos, ...extra } });
+const estados = async () => Object.fromEntries((await db.bultos_ruta.toArray()).map((b) => [b.bulto_id, b.estado_local]));
+
+describe("estados locales tras el lote (WR-02 generalizado)", () => {
+  it("RUTA_INICIADA aceptada deja el bulto en_ruta", async () => {
+    await db.eventos_pendientes.add(iniciada(1, "b1"));
+    await db.bultos_ruta.add(conBulto("b1", "en_ruta_pendiente", "EN_PODER_REPARTIDOR"));
+    await crear(clienteSimulado()).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "en_ruta" });
+  });
+
+  it.each(["aceptado", "duplicado"])("ENTREGA %s deja todos sus bultos entregado", async (resultado) => {
+    await db.eventos_pendientes.add(entrega(1, ["b1", "b2"]));
+    await db.bultos_ruta.bulkAdd([conBulto("b1", "entregado_pendiente", "EN_RUTA"), conBulto("b2", "entregado_pendiente", "EN_RUTA")]);
+    await crear(respondiendo({ [evento(1).id]: resultado })).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "entregado", b2: "entregado" });
+  });
+
+  it("RUTA_INICIADA rechazada devuelve el bulto al estado del servidor", async () => {
+    await db.eventos_pendientes.add(iniciada(1, "b1"));
+    await db.bultos_ruta.add(conBulto("b1", "en_ruta_pendiente", "EN_PODER_REPARTIDOR"));
+    await crear(respondiendo({ [evento(1).id]: "rechazado" })).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "recibido" });
+  });
+
+  it("ENTREGA rechazada devuelve sus bultos al estado del servidor", async () => {
+    await db.eventos_pendientes.add(entrega(1, ["b1", "b2"]));
+    await db.bultos_ruta.bulkAdd([conBulto("b1", "entregado_pendiente", "EN_RUTA"), conBulto("b2", "entregado_pendiente", "EN_PODER_REPARTIDOR")]);
+    await crear(respondiendo({ [evento(1).id]: "rechazado" })).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "en_ruta", b2: "recibido" });
+  });
+
+  it("en el mismo lote, RUTA_INICIADA aceptada y ENTREGA rechazada dejan el bulto en_ruta", async () => {
+    await db.eventos_pendientes.bulkAdd([iniciada(1, "b1"), entrega(2, ["b1"])]);
+    await db.bultos_ruta.add(conBulto("b1", "entregado_pendiente", "EN_PODER_REPARTIDOR"));
+    await crear(respondiendo({ [evento(2).id]: "rechazado" })).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "en_ruta" });
+  });
+
+  it("en lotes distintos: recepción e inicio aceptados y después la ENTREGA rechazada dejan el bulto en_ruta, no «por recibir» (WR-07)", async () => {
+    const recepcion = evento(1, { payload: { bulto_id: "b1" } });
+    await db.eventos_pendientes.bulkAdd([recepcion, iniciada(2, "b1"), entrega(3, ["b1"])]);
+    // La ruta de la mañana tenía el bulto ASIGNADO; todo se registró sin red.
+    await db.bultos_ruta.add(conBulto("b1", "entregado_pendiente", "ASIGNADO"));
+    // Primer envío: el servidor responde por la recepción y el inicio; la entrega queda por subir.
+    const primero = clienteSimulado(() => ({ status: 200, items: [{ id: evento(1).id, resultado: "aceptado" }, { id: evento(2).id, resultado: "aceptado" }] }));
+    await crear(primero).s.sincronizar();
+    expect(await db.bultos_ruta.get("b1")).toMatchObject({ estado: "EN_RUTA", estado_local: "entregado_pendiente" });
+    // Segundo envío: la entrega se rechaza.
+    await crear(respondiendo({ [evento(3).id]: "rechazado" })).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "en_ruta" });
+  });
+
+  it("confirmar nunca hace retroceder el estado del servidor guardado (WR-07)", async () => {
+    await db.eventos_pendientes.add(iniciada(1, "b1"));
+    await db.bultos_ruta.add(conBulto("b1", "entregado", "ENTREGADO"));
+    await crear(respondiendo({ [evento(1).id]: "duplicado" })).s.sincronizar();
+    expect(await db.bultos_ruta.get("b1")).toMatchObject({ estado: "ENTREGADO", estado_local: "entregado" });
+  });
+
+  it("una RUTA_INICIADA aceptada no revierte un bulto que ya está entregado_pendiente", async () => {
+    await db.eventos_pendientes.bulkAdd([iniciada(1, "b1"), entrega(2, ["b1"])]);
+    await db.bultos_ruta.add(conBulto("b1", "entregado_pendiente", "EN_PODER_REPARTIDOR"));
+    // El servidor solo respondió por la RUTA_INICIADA: la ENTREGA sigue por subir.
+    await crear(clienteSimulado(() => ({ status: 200, items: [{ id: evento(1).id, resultado: "aceptado" }] }))).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "entregado_pendiente" });
+  });
+});
+
+describe("recaudo cobrado local (D-15, D-24)", () => {
+  type Parada = RutaGuardada["paradas"][number];
+  const parada = (envio_id: string): Parada => ({
+    envio_id,
+    guia_lucg: `G-${envio_id}`,
+    cuenta: "IMILE",
+    destinatario: null,
+    telefono: null,
+    whatsapp: null,
+    direccion: null,
+    municipio: null,
+    zona: null,
+    indicaciones: null,
+    recaudo: "25000.00",
+    estado_recaudo: "PENDIENTE",
+    reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: true },
+    mapa: null,
+    bultos: [],
+  });
+  async function preparar(payloadExtra: Record<string, unknown>) {
+    await db.rutas.put({ fecha: "2026-12-03", version: "v1", generada_en: "g", descargada_en: "d", hoja: null, paradas: [parada("E1"), parada("E2")] });
+    await db.eventos_pendientes.add(entrega(1, ["b1"], payloadExtra));
+  }
+  const recaudos = async () => (await db.rutas.get("2026-12-03"))?.paradas.map((p) => [p.envio_id, p.estado_recaudo]);
+
+  it.each(["aceptado", "duplicado"])("recaudo cobrado local: ENTREGA con recaudo %s deja COBRADO solo la parada de su envío", async (resultado) => {
+    await preparar({ recaudo: "25000.00" });
+    await crear(respondiendo({ [evento(1).id]: resultado })).s.sincronizar();
+    expect(await recaudos()).toEqual([["E1", "COBRADO"], ["E2", "PENDIENTE"]]);
+  });
+
+  it("recaudo cobrado local: ENTREGA con recaudo rechazada deja la parada PENDIENTE", async () => {
+    await preparar({ recaudo: "25000.00" });
+    await crear(respondiendo({ [evento(1).id]: "rechazado" })).s.sincronizar();
+    expect(await recaudos()).toEqual([["E1", "PENDIENTE"], ["E2", "PENDIENTE"]]);
+  });
+
+  it("recaudo cobrado local: ENTREGA sin recaudo aceptada no toca la parada", async () => {
+    await preparar({});
+    await crear(clienteSimulado()).s.sincronizar();
+    expect(await recaudos()).toEqual([["E1", "PENDIENTE"], ["E2", "PENDIENTE"]]);
+  });
+
+  it("recaudo cobrado local: sin ruta guardada que contenga el envío no falla ni cambia nada", async () => {
+    await db.eventos_pendientes.add(entrega(1, ["b1"], { envio_id: "E9", recaudo: "1000.00" }));
+    await db.rutas.put({ fecha: "2026-12-03", version: "v1", generada_en: "g", descargada_en: "d", hoja: null, paradas: [parada("E1")] });
+    const r = await crear(clienteSimulado()).s.sincronizar();
+    expect(r.aceptados).toBe(1);
+    expect(await recaudos()).toEqual([["E1", "PENDIENTE"]]);
   });
 });

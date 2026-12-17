@@ -66,6 +66,19 @@ describe("registrarRecepcion", () => {
     expect(sincronizar).not.toHaveBeenCalled();
   });
 
+  it("sin meta.seq y con ítems viejos en la cola, el seq nuevo es mayor que todos (D-18)", async () => {
+    const viejo = { usuario_id: "U1", tipo: "RUTA_INICIADA", fecha: "2026-12-16", hora_dispositivo: "2026-12-16T12:00:00.000Z" };
+    const resto = { payload: {}, guia: "G", codigo_mostrado: "G-01", estado: "pendiente" as const, intentos: 0 };
+    await db.eventos_pendientes.bulkAdd([
+      { id: "V1", seq: 7, ...viejo, ...resto },
+      { id: "V2", seq: 8, ...viejo, usuario_id: "U2", ...resto },
+    ]);
+    expect(await db.meta.get("seq")).toBeUndefined();
+    const id = await registrarRecepcion(recepcion);
+    expect((await db.eventos_pendientes.get(id))?.seq).toBe(9);
+    expect((await db.meta.get("seq"))?.valor).toBe(9);
+  });
+
   it("sin usuario de sesión lanza SIN_USUARIO y no encola", async () => {
     await db.meta.delete("usuario_id");
     await expect(registrarRecepcion({ bulto_id: "B1", codigo_leido: "x", leido_por: "camara" })).rejects.toThrow("SIN_USUARIO");

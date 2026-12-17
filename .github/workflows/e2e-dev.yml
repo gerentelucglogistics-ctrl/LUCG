@@ -29,6 +29,11 @@ jobs:
       E2E_PASS_REPARTIDOR_3: ${{ secrets.E2E_PASS_REPARTIDOR_3 }}
       E2E_USER_REPARTIDOR_4: ${{ secrets.E2E_USER_REPARTIDOR_4 }}
       E2E_PASS_REPARTIDOR_4: ${{ secrets.E2E_PASS_REPARTIDOR_4 }}
+      # Repartidores de la compuerta de entrega 3.3: 5 para dev-driver (Chromium) y 6 para dev-driver-webkit (Pitfall 11).
+      E2E_USER_REPARTIDOR_5: ${{ secrets.E2E_USER_REPARTIDOR_5 }}
+      E2E_PASS_REPARTIDOR_5: ${{ secrets.E2E_PASS_REPARTIDOR_5 }}
+      E2E_USER_REPARTIDOR_6: ${{ secrets.E2E_USER_REPARTIDOR_6 }}
+      E2E_PASS_REPARTIDOR_6: ${{ secrets.E2E_PASS_REPARTIDOR_6 }}
       E2E_TOKEN_ADMIN: ${{ secrets.E2E_TOKEN_ADMIN }}
       # Usuarios externos de las cuentas e2e A y B (plan 2.1-17); sin ellos rls-externos.spec.ts se salta.
       E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}

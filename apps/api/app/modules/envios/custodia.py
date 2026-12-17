@@ -11,6 +11,9 @@ proyección por construcción. El primer evento que crea el envío abre siempre 
   no abre un tramo nuevo.
 - Vista de cuenta: mismo esquema con `actor_id`, `custodio_id` y el nombre del repartidor en null
   (T-2.2-36); el nombre de la bodega sí se muestra.
+- Cada tramo lleva la hora del teléfono cruda (`hora_dispositivo`, regla 7) y la hora efectiva
+  (`hora_efectiva`, D-17 de 3.3): la que se muestra como hora del hecho; vale `hora_servidor` si el servidor
+  descartó la del teléfono (`payload._servidor.hora_dispositivo_descartada`).
 """
 
 import uuid
@@ -25,9 +28,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
+from app.modules.envios.consulta import sin_sensibles
 from app.modules.envios.derivacion import EventoAplicable, aplicar_envio, inicial_envio
 from app.modules.envios.errores import CadenaNoDerivable, EnvioNoEncontrado
 from app.modules.envios.estados import ActorTipo, TipoCustodia, TipoEvento
+from app.modules.envios.horas import hora_efectiva
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,7 @@ class Tramo:
     actor_tipo: ActorTipo
     actor_id: uuid.UUID | None
     hora_dispositivo: datetime | None
+    hora_efectiva: datetime | None
 
 
 @dataclass(frozen=True)
@@ -102,6 +108,7 @@ def _tramos(
             actor_tipo=e.actor_tipo,
             actor_id=e.actor_id,
             hora_dispositivo=horas_dispositivo.get(e.id),
+            hora_efectiva=hora_efectiva(horas_dispositivo.get(e.id), e.hora_servidor, e.payload),
         )
         for ((tipo, custodio), supuesto, e), hasta in zip(aperturas, hastas, strict=True)
     )
@@ -171,6 +178,8 @@ def _hora(valor: Any) -> datetime | None:
 
 
 def _aplicable(ev: Mapping[str, Any]) -> EventoAplicable:
+    # D-10: el payload entra sin `PAYLOAD_SENSIBLE` (documento del receptor); la derivación no lo usa y así
+    # ningún tramo ni campo futuro puede sacarlo.
     return EventoAplicable(
         id=uuid.UUID(ev["id"]),
         tipo=TipoEvento(ev["tipo"]),
@@ -178,7 +187,7 @@ def _aplicable(ev: Mapping[str, Any]) -> EventoAplicable:
         hora_servidor=datetime.fromisoformat(ev["hora_servidor"]),
         actor_id=_id(ev["actor_id"]),
         ubicacion_id=_id(ev["ubicacion_id"]),
-        payload=ev["payload"],
+        payload=sin_sensibles(ev["payload"]),
         bulto_id=_id(ev["bulto_id"]),
     )
 
@@ -214,6 +223,7 @@ def _salida(t: Tramo, nombres: Mapping[tuple[str, uuid.UUID], str], *, interno: 
         "actor_tipo": t.actor_tipo,
         "actor_id": t.actor_id,
         "hora_dispositivo": t.hora_dispositivo,
+        "hora_efectiva": t.hora_efectiva,
     }
     if interno:
         return tramo

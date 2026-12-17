@@ -18,9 +18,9 @@ las claves del payload de `payloads.py` (la misma que documenta `reglas-imile.md
   marcan las dos; el detalle guarda la menor distancia y el vecino de esa distancia.
 - RECEPTOR_OTROS_SIN_NOMBRE: (`tipo_receptor == "OTRO"` o `normalizar_texto(relacion_firmante) == "otros"`,
   respaldo para eventos anteriores al alias) y firmante vacío.
-- FUERA_HORARIO: hora de Bogotá de `hora_dispositivo`, al segundo, `< desde` o `> hasta` (las 21:00:00
-  justas no se marcan; las 21:00:01 sí).
-- OFFLINE_TARDIO (supuesto A5): `|hora_dispositivo - entrega_sin_conexion| > max_horas`, con datetimes aware
+- FUERA_HORARIO: hora de Bogotá de la hora efectiva (D-17 de 3.3), al segundo, `< desde` o `> hasta`
+  (las 21:00:00 justas no se marcan; las 21:00:01 sí).
+- OFFLINE_TARDIO (supuesto A5): `|hora efectiva - entrega_sin_conexion| > max_horas`, con datetimes aware
   (nunca texto); el detalle conserva el signo. Sin `entrega_sin_conexion` o ilegible, no se evalúa.
 - MUNICIPIO_DISTINTO: `municipio_codigo` de la entrega distinto del de la primera llegada sin conflicto del
   envío; sin llegada o con alguno null, no se evalúa.
@@ -143,7 +143,7 @@ def huella_umbrales(u: UmbralesCalidad) -> str:
 
 @dataclass(frozen=True)
 class EntregaEvaluada:
-    """Un `IMILE_ENTREGA` sin conflicto: `hora` = hora_dispositivo (aware) y municipio de su llegada."""
+    """Un `IMILE_ENTREGA` sin conflicto: `hora` = hora efectiva (aware) y municipio de su llegada."""
 
     evento_id: uuid.UUID
     envio_id: uuid.UUID
