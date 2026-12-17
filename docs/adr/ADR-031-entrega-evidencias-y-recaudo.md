@@ -80,7 +80,10 @@ IMILE)
      `[lat, lng]` del conector IMILE); ningún endpoint expone la columna cruda. En el payload solo van `gps{precision_m,
      hora}` o `ubicacion_falta`.
    - **Nunca bloquea (D-04):** sin permiso → `ubicacion_falta = SIN_PERMISO`; sin posición a tiempo → `SIN_POSICION`;
-     con precisión mala se guarda el punto igual.
+     con precisión mala se guarda el punto igual. Una `ubicacion` inválida (precisión > 100 km de una posición por
+     red, coordenadas fuera de rango, hora ilegible) tampoco rechaza la entrega: si es el único error del payload,
+     el servidor la guarda como `SIN_POSICION` y el teléfono descarta esas lecturas antes de encolar (WR-01 de la
+     revisión de 3.3).
    - Marcas **derivadas en la consulta**, no escritas: `SIN_COORDENADAS` (sin punto, como el hallazgo IMILE) y
      `PRECISION_BAJA` (`precision_m` > **100 m**, constante con nombre).
    - Retención: se **propone** la de COORDENADAS_ENTREGA de `docs/legal/datos-personales.md` (3 años, como la prueba;

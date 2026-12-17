@@ -24,6 +24,21 @@ function horaDePosicion(timestamp: number): string {
   return new Date(Number.isFinite(timestamp) && Math.abs(timestamp - ahora) <= DESFASE_MAX_MS ? timestamp : ahora).toISOString();
 }
 const PERMISO_DENEGADO = 1; // GeolocationPositionError.PERMISSION_DENIED
+/** Precisión máxima que acepta el servidor (`UbicacionIn.precision_m`); más allá la posición no sirve (WR-01). */
+export const PRECISION_MAX_M = 100_000;
+
+/** ¿La lectura es usable? Una posición por red o IP puede dar precisión de cientos de km (WR-01, D-04). */
+function creible(c: Pick<GeolocationCoordinates, "latitude" | "longitude" | "accuracy">): boolean {
+  return (
+    Number.isFinite(c.latitude) &&
+    Math.abs(c.latitude) <= 90 &&
+    Number.isFinite(c.longitude) &&
+    Math.abs(c.longitude) <= 180 &&
+    Number.isFinite(c.accuracy) &&
+    c.accuracy >= 0 &&
+    c.accuracy <= PRECISION_MAX_M
+  );
+}
 
 /** Una lectura de la posición. Nunca lanza: devuelve el punto o `{falta}` (code 1 → SIN_PERMISO; el resto, SIN_POSICION). */
 export function tomarPosicion(): Promise<ResultadoGps> {
@@ -32,7 +47,11 @@ export function tomarPosicion(): Promise<ResultadoGps> {
     try {
       navigator.geolocation.getCurrentPosition(
         (p) =>
-          resolver({ lat: p.coords.latitude, lon: p.coords.longitude, precision_m: p.coords.accuracy, hora: horaDePosicion(p.timestamp) }),
+          resolver(
+            creible(p.coords)
+              ? { lat: p.coords.latitude, lon: p.coords.longitude, precision_m: p.coords.accuracy, hora: horaDePosicion(p.timestamp) }
+              : { falta: "SIN_POSICION" },
+          ),
         (e) => resolver({ falta: e.code === PERMISO_DENEGADO ? "SIN_PERMISO" : "SIN_POSICION" }),
         OPCIONES,
       );

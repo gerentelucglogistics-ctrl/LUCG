@@ -47,6 +47,24 @@ describe("tomarPosicion (D-03, D-04)", () => {
     expect(await tomarPosicion()).toEqual({ falta });
   });
 
+  it.each([
+    ["precisión de una posición por red (> 100 km)", { latitude: 7.88, longitude: -76.63, accuracy: 250_000 }],
+    ["precisión negativa", { latitude: 7.88, longitude: -76.63, accuracy: -1 }],
+    ["precisión no numérica", { latitude: 7.88, longitude: -76.63, accuracy: Number.NaN }],
+    ["latitud fuera de rango", { latitude: 91, longitude: -76.63, accuracy: 12 }],
+    ["longitud no numérica", { latitude: 7.88, longitude: Number.POSITIVE_INFINITY, accuracy: 12 }],
+  ])("con %s descarta el punto: SIN_POSICION (WR-01)", async (_caso, coords) => {
+    conGeolocalizacion({ getCurrentPosition: (ok) => ok({ coords, timestamp: Date.now() } as GeolocationPosition) });
+    expect(await tomarPosicion()).toEqual({ falta: "SIN_POSICION" });
+  });
+
+  it("con precisión de 100 km justos guarda el punto (marca PRECISION_BAJA en la consola)", async () => {
+    conGeolocalizacion({
+      getCurrentPosition: (ok) => ok({ coords: { latitude: 7.88, longitude: -76.63, accuracy: 100_000 }, timestamp: Date.now() } as GeolocationPosition),
+    });
+    expect(await tomarPosicion()).toMatchObject({ precision_m: 100_000 });
+  });
+
   it("sin navigator.geolocation → SIN_POSICION", async () => {
     conGeolocalizacion(undefined);
     expect(await tomarPosicion()).toEqual({ falta: "SIN_POSICION" });

@@ -552,6 +552,45 @@ def test_ubicacion_falta_no_bloquea(
     assert ev["payload"]["ubicacion_falta"] == "SIN_PERMISO" and "gps" not in ev["payload"]
 
 
+@pytest.mark.parametrize(
+    "gps",
+    [
+        {"precision_m": 250_000.0},  # posición por red o IP con GPS apagado (WR-01)
+        {"lat": 91},
+        {"hora": "58931-01-01T00:00:00Z"},
+        {"precision_m": -1},
+    ],
+    ids=["precision-absurda", "lat-fuera-de-rango", "hora-ilegible", "precision-negativa"],
+)
+def test_ubicacion_invalida_no_rechaza_la_entrega(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,  # noqa: F811
+    contexto: Contexto,
+    gps: dict[str, Any],
+) -> None:
+    """D-04 (WR-01): una lectura de GPS inválida no tumba una entrega hecha; queda SIN_POSICION."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1)
+    punto = {"lat": 7.8833, "lon": -76.6333, "precision_m": 12.5, "hora": datetime.now(UTC).isoformat()} | gps
+    out = registrar_entrega(s, contexto(hoja=None), _item(lista, ubicacion=punto))
+    assert out.resultado == "aceptado"
+    [ev] = _eventos(s, lista.envio_id)
+    assert (ev["lat"], ev["lon"]) == (None, None)
+    assert ev["payload"]["ubicacion_falta"] == "SIN_POSICION" and "gps" not in ev["payload"]
+
+
+def test_ubicacion_invalida_con_otro_error_sigue_siendo_payload_invalido(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,  # noqa: F811
+    contexto: Contexto,
+) -> None:
+    lista = entrega_lista(bultos=1)
+    punto = {"lat": 7.8833, "lon": -76.6333, "precision_m": 250_000.0, "hora": datetime.now(UTC).isoformat()}
+    receptor = {"tipo": "DESTINATARIO", "nombre": "A", "documento_tipo": "CC", "documento": DOCUMENTO}
+    i = _item(lista, ubicacion=punto, receptor=receptor)
+    assert _codigo(sesion_lucg, contexto(hoja=None), i) == "PAYLOAD_INVALIDO"
+
+
 # --- reenvío, ítem reutilizado y teléfono revocado (D-19, D-02) --------------------------------------------
 
 

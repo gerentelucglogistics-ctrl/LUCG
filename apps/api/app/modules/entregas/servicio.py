@@ -244,12 +244,27 @@ def _hojas_y_bultos(
     return hojas, filas
 
 
+def _payload_entrega(payload: Mapping[str, Any]) -> PayloadEntrega:
+    """Valida el payload ENTREGA. Una `ubicacion` inválida (precisión absurda de una posición por red, hora en
+    otra escala, coordenadas fuera de rango) nunca rechaza la entrega (D-04, WR-01): si es el único problema,
+    se valida otra vez sin el punto y con `ubicacion_falta = SIN_POSICION`, y la consola la marca
+    SIN_COORDENADAS. Cualquier otro error es PAYLOAD_INVALIDO."""
+    try:
+        return PayloadEntrega.model_validate(payload)
+    except ValidationError as e:
+        solo_ubicacion = payload.get("ubicacion") is not None and "ubicacion_falta" not in payload
+        if not (solo_ubicacion and all(err["loc"][:1] == ("ubicacion",) for err in e.errors())):
+            raise PayloadInvalidoSync() from None
+    sin_punto = {k: v for k, v in payload.items() if k != "ubicacion"} | {"ubicacion_falta": "SIN_POSICION"}
+    try:
+        return PayloadEntrega.model_validate(sin_punto)
+    except ValidationError:  # pragma: no cover (el único error era la ubicación)
+        raise PayloadInvalidoSync() from None
+
+
 def registrar_entrega(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> ItemSyncOut:
     """El repartidor entregó uno o varios bultos de un envío (D-05..D-16)."""
-    try:
-        datos = PayloadEntrega.model_validate(item.payload)
-    except ValidationError:
-        raise PayloadInvalidoSync() from None
+    datos = _payload_entrega(item.payload)
     bultos = sorted(datos.bultos)
     evento_id = evento_id_sync(ctx.actor, item.id)
 
