@@ -5,9 +5,9 @@ milestone_name: milestone
 current_phase: 03.4
 current_phase_name: Novedades, política de intentos, cierre de ruta, FALTANTE
 current_plan: 0
-status: ready_to_discuss
-stopped_at: Phase 3.3 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
-last_updated: "2026-12-17T21:00:00.000Z"
+status: Ready to discuss Phase 03.4
+stopped_at: Phase 3.4 context gathered
+last_updated: "2026-12-17T20:30:43.097Z"
 last_activity: 2026-12-17
 progress:
   total_phases: 38
@@ -28,16 +28,21 @@ Notas para 3.4 (de 3.3):
 
 - **RECAUDO_LEGALIZADO con el cierre de ruta:** 3.3 registra RECAUDO_COBRADO y deriva el recaudo en poder por hoja y
   repartidor (`entregas/recaudo`, permiso `recaudo.ver`, D-16, D-24); la legalización en caja va con el cierre de la hoja.
+
 - **Novedades y entrega a terceros:** la entrega a un tercero sin firma delegada no se registra en 3.3 (D-12); entra como
   novedad en 3.4, junto con la política de intentos (INTENTO_FALLIDO e INTENTO_PARCIAL de USUARIO con bulto) por
   `sync.tipos.MANEJADORES`.
+
 - **GPS se deja de usar al cerrar la ruta:** 3.3 solo toma el punto de cada entrega con la ruta iniciada (D-03, DP-13);
   al cerrar la hoja el teléfono no vuelve a pedir la posición.
+
 - Una hoja CERRADA rechaza las entregas que suban después (D-22, `HOJA_CERRADA`); el caso pasa a conflictos de 3.5.
 - No bloqueantes de `03.3-REVIEW.md` (verifier): **IN-02** `Entrega.tsx` pide la posición al montar aunque la parada no
   tenga bultos en ruta; **IN-04** la tarjeta de la parada sigue mostrando «Cobrar» con el valor después de cobrado.
   IN-01, IN-03, IN-05 e IN-06 quedan informativos (detalle en `03.3-REVIEW.md`).
+
 - Pendiente de 3.1: decidir si DEVUELTO_BODEGA (RETORNO_BODEGA) limpia la hoja vigente.
+
 R44 y el regreso del vehículo (R34) → 3.4; conflictos, bandeja del coordinador (resto de R43) y compuerta H3 con
 teléfonos reales → 3.5.
 
@@ -545,9 +550,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-17T21:00:00.000Z
-**Stopped at:** Phase 3.3 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
-**Resume File:** .planning/phases/03.3-entrega/verificacion.md
+**Last session:** 2026-12-17T20:30:43.092Z
+**Stopped at:** Phase 3.4 context gathered
+**Resume File:** .planning/phases/03.4-novedades-pol-tica-de-intentos-cierre-de-ruta-faltante/03.4-CONTEXT.md
 
 ## Performance Metrics
 
