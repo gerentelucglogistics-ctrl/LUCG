@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const GET = vi.fn();
 vi.mock("../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a) } }));
 
-import { db, type EventoPendiente } from "../db";
+import { db, type EventoPendiente, type FotoPendiente } from "../db";
 import {
   asegurarUsuario,
   borrarDatosLocales,
@@ -66,11 +66,16 @@ function item(id: string, extra: Partial<EventoPendiente> = {}): EventoPendiente
   };
 }
 
+function foto(id: string, entrega_id: string, usuario_id = "U1"): FotoPendiente {
+  return { id, usuario_id, entrega_id, clase: "FOTO", sha256: "ab", bytes: 1, datos: new Uint8Array([1]).buffer, tipo: "image/jpeg", estado: "pendiente" };
+}
+const idsFotos = async () => (await db.fotos_pendientes.toArray()).map((f) => f.id).sort();
+
 const TRES: [string, Estado][][] = [[["B1", "ASIGNADO"], ["B2", "EN_PODER_REPARTIDOR"]], [["B3", "ASIGNADO"]]];
 
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear()]);
+  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.fotos_pendientes.clear(), db.meta.clear()]);
   GET.mockReset();
 });
 
@@ -258,6 +263,39 @@ describe("borrado por día (D-09)", () => {
     expect(await db.rutas.get(AYER)).toBeDefined();
     expect(await db.bultos_ruta.get("A1")).toBeDefined();
     expect(await db.lecturas.where("fecha").equals(AYER).count()).toBe(1);
+  });
+});
+
+describe("fotos de entregas rechazadas (IN-03, Pitfall 8)", () => {
+  const entrega = (id: string, extra: Partial<EventoPendiente> = {}) => item(id, { tipo: "ENTREGA", payload: { envio_id: "E0", bultos: ["B1"] }, ...extra });
+
+  it("al reemplazar un día borra las fotos de la ENTREGA rechazada y vista; deja las de una sin ver y las de una aceptada", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    await db.eventos_pendientes.bulkAdd([entrega("vista", { estado: "rechazado", visto: true }), entrega("sin-ver", { estado: "rechazado", visto: false })]);
+    // "aceptada" ya salió de la cola: sus fotos esperan su subida.
+    await db.fotos_pendientes.bulkAdd([foto("f-vista", "vista"), foto("f-sin-ver", "sin-ver"), foto("f-aceptada", "aceptada")]);
+    GET.mockResolvedValueOnce({ data: respuesta(TRES, "v2") });
+    await descargarRuta();
+    expect(await db.eventos_pendientes.get("vista")).toBeUndefined();
+    expect(await idsFotos()).toEqual(["f-aceptada", "f-sin-ver"]);
+  });
+
+  it("borrarDatosLocales borra las fotos de la ENTREGA rechazada y vista del usuario y deja las de entregas aceptadas", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.eventos_pendientes.add(entrega("vista", { estado: "rechazado", visto: true }));
+    await db.fotos_pendientes.bulkAdd([foto("f-vista", "vista"), foto("f-firma", "vista"), foto("f-aceptada", "aceptada")]);
+    await borrarDatosLocales();
+    expect(await db.eventos_pendientes.count()).toBe(0);
+    expect(await idsFotos()).toEqual(["f-aceptada"]);
+  });
+
+  it("borrarDatosLocales no borra las fotos de la ENTREGA rechazada y vista de otro usuario", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.eventos_pendientes.add(entrega("vista-u9", { usuario_id: "U9", estado: "rechazado", visto: true }));
+    await db.fotos_pendientes.add(foto("f-u9", "vista-u9", "U9"));
+    await borrarDatosLocales();
+    expect(await idsFotos()).toEqual(["f-u9"]);
   });
 });
 

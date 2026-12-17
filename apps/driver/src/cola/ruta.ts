@@ -2,6 +2,7 @@
 // lo que significa cada código (`lecturas`) y el estado de cada bulto; el teléfono solo lo guarda (regla 5).
 import type { paths } from "@lucg/api-client";
 import {
+  bultosDelItem,
   db,
   estadoLocalDelServidor,
   type BultoRuta,
@@ -32,12 +33,7 @@ const PENDIENTE_POR_TIPO: Record<string, EstadoLocal> = {
   ENTREGA: "entregado_pendiente",
 };
 
-/** Bultos que nombra un ítem: `payload.bulto_id` (CUSTODIA_REPARTIDOR, RUTA_INICIADA) o `payload.bultos` (ENTREGA). */
-export function bultosDelItem(e: Pick<EventoPendiente, "payload">): string[] {
-  const { bulto_id, bultos } = e.payload;
-  if (typeof bulto_id === "string") return [bulto_id];
-  return Array.isArray(bultos) ? bultos.filter((b): b is string => typeof b === "string") : [];
-}
+export { bultosDelItem };
 
 /**
  * `bulto_id → estado local pendiente` de los ítems que siguen por subir (pendiente o enviando). La descarga no revierte
@@ -51,15 +47,28 @@ function pendientesPorBulto(cola: EventoPendiente[]): Map<string, EstadoLocal> {
 }
 
 /**
- * Borra rutas, bultos y lecturas de las fechas dadas y los rechazados ya vistos de esas fechas (IN-03). Nunca borra
- * pendientes, enviando ni rechazados sin ver. Debe correr dentro de una transacción sobre esas tablas y `eventos_pendientes`.
+ * Borra rechazados ya vistos y las fotos y firma de los que son ENTREGA (IN-03, Pitfall 8): esas evidencias nunca se
+ * subirán. Las fotos de una ENTREGA aceptada (que ya salió de la cola) no se tocan. Corre dentro de una transacción
+ * sobre `eventos_pendientes` y `fotos_pendientes`.
+ */
+async function borrarRechazosVistos(vistos: EventoPendiente[]): Promise<void> {
+  if (!vistos.length) return;
+  await db.eventos_pendientes.bulkDelete(vistos.map((e) => e.id));
+  const entregas = vistos.filter((e) => e.tipo === "ENTREGA").map((e) => e.id);
+  if (entregas.length) await db.fotos_pendientes.where("entrega_id").anyOf(entregas).delete();
+}
+
+/**
+ * Borra rutas, bultos y lecturas de las fechas dadas y los rechazados ya vistos de esas fechas con sus fotos (IN-03).
+ * Nunca borra pendientes, enviando ni rechazados sin ver. Debe correr dentro de una transacción sobre esas tablas,
+ * `eventos_pendientes` y `fotos_pendientes`.
  */
 async function borrarFechas(fechas: string[]): Promise<void> {
   if (!fechas.length) return;
   await db.rutas.bulkDelete(fechas);
   await db.bultos_ruta.where("fecha").anyOf(fechas).delete();
   await db.lecturas.where("fecha").anyOf(fechas).delete();
-  await db.eventos_pendientes.where("fecha").anyOf(fechas).filter(esRechazoVisto).delete();
+  await borrarRechazosVistos(await db.eventos_pendientes.where("fecha").anyOf(fechas).filter(esRechazoVisto).toArray());
 }
 
 /**
@@ -79,7 +88,7 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
   const descargada_en = new Date().toISOString();
 
   return conReintento(() =>
-    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.meta], async () => {
+    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.fotos_pendientes, db.meta], async () => {
       const cola = await db.eventos_pendientes.toArray();
       // D-09: fechas anteriores sin ítems por terminar se borran; con pendientes se conservan.
       const conPendientes = new Set(cola.filter(esBloqueante).map((e) => e.fecha));
@@ -192,7 +201,7 @@ export async function asegurarUsuario(usuarioId: string): Promise<void> {
 
 /**
  * Al salir o tras la revocación (D-04, D-09): borra rutas, bultos, lecturas, copias enviadas, los rechazados ya vistos
- * del usuario de la sesión (IN-03) y meta salvo `dispositivo_id`, `seq` y `persistente` (sin `seq` un ítem nuevo podría
+ * del usuario de la sesión con sus fotos (IN-03) y meta salvo `dispositivo_id`, `seq` y `persistente` (sin `seq` un ítem nuevo podría
  * quedar antes que los que siguen en la cola, D-18). Con ítems por terminar **del usuario de la sesión**
  * (`meta.usuario_id`) lanza HAY_PENDIENTES y no borra nada. Los ítems de otro usuario no bloquean ni se borran (CR-01):
  * cada uno lleva su guía y su código, y siguen en la cola hasta que su dueño ingrese aquí. Sin `meta.usuario_id` no se
@@ -203,13 +212,13 @@ export async function asegurarUsuario(usuarioId: string): Promise<void> {
 export async function borrarDatosLocales({ conservarTelefono = false }: { conservarTelefono?: boolean } = {}): Promise<void> {
   const conservar = ["dispositivo_id", "seq", "persistente", ...(conservarTelefono ? ["telefono", "motivo_revocacion"] : [])];
   await conReintento(() =>
-    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.eventos_enviados, db.meta], async () => {
+    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.eventos_enviados, db.fotos_pendientes, db.meta], async () => {
       const usuario = (await db.meta.get("usuario_id"))?.valor;
       const delUsuario = (e: EventoPendiente) => typeof usuario !== "string" || e.usuario_id === usuario;
       const propios = (await db.eventos_pendientes.toArray()).filter(delUsuario);
       if (propios.some(esBloqueante)) throw new Error("HAY_PENDIENTES");
       await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_enviados.clear()]);
-      await db.eventos_pendientes.bulkDelete(propios.filter(esRechazoVisto).map((e) => e.id));
+      await borrarRechazosVistos(propios.filter(esRechazoVisto));
       await db.meta.where("clave").noneOf(conservar).delete();
     }),
   );

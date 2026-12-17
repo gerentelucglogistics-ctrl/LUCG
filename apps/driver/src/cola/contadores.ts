@@ -14,19 +14,22 @@ export interface ContadoresCola {
   /** hora_dispositivo del pendiente más viejo del usuario de la sesión. */
   masAntiguo: string | null;
   alertaDosHoras: boolean;
+  /** Fotos y firmas del usuario de la sesión que siguen en el teléfono: «N fotos por subir» (Pitfall 8). */
+  fotos: number;
 }
 
 export const DOS_HORAS_MS = 2 * 60 * 60 * 1000;
 const RELOJ_MS = 60_000;
 
-const VACIO: ContadoresCola = { porSincronizar: 0, rechazados: 0, rechazadosNoVistos: 0, deOtroUsuario: 0, masAntiguo: null, alertaDosHoras: false };
+const VACIO: ContadoresCola = { porSincronizar: 0, rechazados: 0, rechazadosNoVistos: 0, deOtroUsuario: 0, masAntiguo: null, alertaDosHoras: false, fotos: 0 };
 
 const conAlerta = (masAntiguo: string | null, ahora: number) => masAntiguo !== null && ahora - Date.parse(masAntiguo) > DOS_HORAS_MS;
 
 export async function leerContadores(ahora: number = Date.now()): Promise<ContadoresCola> {
-  const [usuario, eventos] = await Promise.all([
-    db.meta.get("usuario_id"),
+  const usuario = await db.meta.get("usuario_id");
+  const [eventos, fotos] = await Promise.all([
     db.eventos_pendientes.where("estado").anyOf("pendiente", "enviando", "rechazado").toArray(),
+    typeof usuario?.valor === "string" ? db.fotos_pendientes.where("usuario_id").equals(usuario.valor).filter((f) => f.estado === "pendiente").count() : 0,
   ]);
   const propios = eventos.filter((e) => e.usuario_id === usuario?.valor);
   const porSubir = propios.filter((e) => e.estado !== "rechazado");
@@ -40,6 +43,7 @@ export async function leerContadores(ahora: number = Date.now()): Promise<Contad
     deOtroUsuario: eventos.filter((e) => e.usuario_id !== usuario?.valor && (e.estado !== "rechazado" || !e.visto)).length,
     masAntiguo,
     alertaDosHoras: conAlerta(masAntiguo, ahora),
+    fotos,
   };
 }
 

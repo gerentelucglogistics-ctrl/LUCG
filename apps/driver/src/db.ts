@@ -69,6 +69,15 @@ const DEL_SERVIDOR: Partial<Record<BultoRuta["estado"], EstadoLocal>> = {
 };
 /** Estado local que da el estado del servidor cuando no hay nada del bulto por subir (la API decidió, regla 5). */
 export const estadoLocalDelServidor = (estado: BultoRuta["estado"]): EstadoLocal => DEL_SERVIDOR[estado] ?? "por_recibir";
+/**
+ * Bultos que nombra un ítem: `payload.bulto_id` (CUSTODIA_REPARTIDOR, RUTA_INICIADA) o `payload.bultos` (ENTREGA).
+ * Vive aquí y no en cola/ruta.ts para que cola/sync.ts lo use sin cargar lib.ts (Supabase) al importarse.
+ */
+export function bultosDelItem(e: Pick<EventoPendiente, "payload">): string[] {
+  const { bulto_id, bultos } = e.payload;
+  if (typeof bulto_id === "string") return [bulto_id];
+  return Array.isArray(bultos) ? bultos.filter((b): b is string => typeof b === "string") : [];
+}
 /** Lo que respondería el servidor a un código leído (D-12, D-16). */
 export interface Lectura {
   fecha: string;

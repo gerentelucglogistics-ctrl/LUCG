@@ -30,21 +30,30 @@ describe("cicloCompleto (D-07, D-17)", () => {
       d: {
         consultarTelefono: vi.fn(async () => { orden.push("telefono"); return estado; }),
         sincronizar: vi.fn(async () => { orden.push("subir"); return vacio; }),
+        subirEvidencias: vi.fn(async () => { orden.push("evidencias"); return { subidas: 0, pendientes: 0, errores: 0 }; }),
         descargarRuta: vi.fn(async () => { orden.push("bajar"); }),
       },
     };
   }
 
-  it("ACTIVO: teléfono → subir → bajar", async () => {
+  it("ACTIVO: teléfono → subir eventos → subir evidencias → bajar (D-20)", async () => {
     const { orden, d } = deps("ACTIVO");
     await crearCiclo(d)();
+    expect(orden).toEqual(["telefono", "subir", "evidencias", "bajar"]);
+  });
+
+  it("un error al subir evidencias no impide descargar la ruta", async () => {
+    const { orden, d } = deps("ACTIVO");
+    d.subirEvidencias.mockRejectedValueOnce(new Error("x"));
+    await crearCiclo(d)();
     expect(orden).toEqual(["telefono", "subir", "bajar"]);
+    expect(d.descargarRuta).toHaveBeenCalledTimes(1);
   });
 
   it("REVOCADO: sube pero no descarga la ruta", async () => {
     const { orden, d } = deps("REVOCADO");
     expect(await crearCiclo(d)()).toBeNull();
-    expect(orden).toEqual(["telefono", "subir"]);
+    expect(orden).toEqual(["telefono", "subir", "evidencias"]);
   });
 
   it("devuelve los cambios de la descarga (D-08) y null si la descarga falla", async () => {
@@ -69,7 +78,7 @@ describe("cicloCompleto (D-07, D-17)", () => {
     const { orden, d } = deps("ACTIVO");
     d.consultarTelefono.mockRejectedValueOnce(new Error("x"));
     await crearCiclo(d)();
-    expect(orden).toEqual(["subir"]);
+    expect(orden).toEqual(["subir", "evidencias"]);
   });
 });
 
