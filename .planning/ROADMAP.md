@@ -768,7 +768,7 @@ Plans:
 - [x] 03.3-10-PLAN.md — (ola 6) POST /evidencias/{id} y GET /envios/{id}/entregas
 - [x] 03.3-11-PLAN.md — (ola 6) documento fuera de toda salida; reglas de entrega y recaudo en la descarga
 - [x] 03.3-12-PLAN.md — (ola 7) recaudo en poder por hoja
-- [ ] 03.3-13-PLAN.md — (ola 8) cliente regenerado; consola: prueba de entrega y recaudo en poder
+- [x] 03.3-13-PLAN.md — (ola 8) cliente regenerado; consola: prueba de entrega y recaudo en poder
 - [ ] 03.3-14-PLAN.md — (ola 9) driver: Dexie v4, GPS de una lectura, iniciar ruta y entrega en la cola
 - [ ] 03.3-15-PLAN.md — (ola 10) driver: subida de evidencias y ciclo de sincronización
 - [ ] 03.3-16-PLAN.md — (ola 10) driver: pantalla de entrega con guía de fotos, firma y recaudo
