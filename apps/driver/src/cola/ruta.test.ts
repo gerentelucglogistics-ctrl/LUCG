@@ -75,7 +75,7 @@ const TRES: [string, Estado][][] = [[["B1", "ASIGNADO"], ["B2", "EN_PODER_REPART
 
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.fotos_pendientes.clear(), db.meta.clear()]);
+  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.fotos_pendientes.clear(), db.borradores.clear(), db.meta.clear()]);
   GET.mockReset();
 });
 
@@ -296,6 +296,42 @@ describe("fotos de entregas rechazadas (IN-03, Pitfall 8)", () => {
     await db.fotos_pendientes.add(foto("f-u9", "vista-u9", "U9"));
     await borrarDatosLocales();
     expect(await idsFotos()).toEqual(["f-u9"]);
+  });
+});
+
+describe("borradores con el documento del receptor (CR-01)", () => {
+  const ahora = () => new Date().toISOString();
+  const borrador = (id: string, usuario_id = "U1") => ({ id, usuario_id, actualizado_en: ahora(), datos: { documento: "12345678" } });
+
+  it("asegurarUsuario con otro usuario borra los borradores y las copias enviadas del anterior", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.borradores.put(borrador(`entrega:${HOY}:E1`));
+    await db.eventos_enviados.add({ ...item("e0"), estado: "aceptado", enviado_en: `${HOY}T14:00:00Z` });
+    await asegurarUsuario("U2");
+    expect(await db.borradores.count()).toBe(0);
+    expect(await db.eventos_enviados.count()).toBe(0);
+  });
+
+  it("asegurarUsuario con el mismo usuario conserva su borrador (vuelta de la cámara)", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.borradores.put(borrador(`entrega:${HOY}:E1`));
+    await asegurarUsuario("U1");
+    expect(await db.borradores.count()).toBe(1);
+  });
+
+  it("borrarDatosLocales (salir o revocación) borra los borradores", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.borradores.put(borrador(`entrega:${HOY}:E1`));
+    await borrarDatosLocales({ conservarTelefono: true });
+    expect(await db.borradores.count()).toBe(0);
+  });
+
+  it("descargarRuta borra los borradores de entrega de días anteriores y deja el de hoy", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.borradores.bulkPut([borrador(`entrega:${AYER}:E1`), borrador(`entrega:${HOY}:E2`)]);
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    expect(await db.borradores.toCollection().primaryKeys()).toEqual([`entrega:${HOY}:E2`]);
   });
 });
 

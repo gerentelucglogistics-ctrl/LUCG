@@ -130,6 +130,7 @@ beforeEach(async () => {
   globalThis.URL.revokeObjectURL = vi.fn();
   if (!db.isOpen()) await db.open();
   await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.eventos_pendientes.clear(), db.borradores.clear(), db.meta.clear()]);
+  await db.meta.put({ clave: "usuario_id", valor: "U1" });
 });
 
 afterEach(() => {
@@ -353,12 +354,25 @@ describe("Entrega (R42)", () => {
     await llenar({ documento: "98765" });
     await userEvent.click(screen.getByRole("button", { name: "Tomar foto" }));
     await userEvent.click(screen.getByRole("button", { name: "Entendido, tomar foto" }));
-    await waitFor(async () => expect((await db.borradores.get("entrega:e1"))?.datos).toMatchObject({ documento: "98765", receptor: "DESTINATARIO" }));
+    await waitFor(async () =>
+      expect(await db.borradores.get(`entrega:${FECHA}:e1`)).toMatchObject({ usuario_id: "U1", datos: { documento: "98765", receptor: "DESTINATARIO" } }),
+    );
     unmount();
     montar();
     await waitFor(() => expect(screen.getByLabelText("Número de documento")).toHaveValue("98765"));
     expect(screen.getByLabelText("Nombre de quien recibe")).toHaveValue("Ana Gómez");
     expect(screen.getByRole("radio", { name: "Destinatario" })).toBeChecked();
+  });
+
+  it("CR-01: el borrador de otro usuario no se restaura y se borra", async () => {
+    await guardarRuta(parada());
+    const datosAjenos = { desmarcados: [], receptor: "DESTINATARIO", nombre: "Otra", documento_tipo: "CC", documento: "55555", observaciones: "", fotos: [], firma: [], recibido: false };
+    await db.borradores.put({ id: `entrega:${FECHA}:e1`, usuario_id: "U2", actualizado_en: new Date().toISOString(), datos: datosAjenos });
+    montar();
+    await screen.findByRole("radio", { name: "Destinatario" });
+    await waitFor(async () => expect(await db.borradores.get(`entrega:${FECHA}:e1`)).toBeUndefined());
+    expect(screen.getByLabelText("Número de documento")).toHaveValue("");
+    expect(screen.getByLabelText("Nombre de quien recibe")).toHaveValue("");
   });
 
   it("si guardar falla avisa con «Reintentar» y no marca la entrega", async () => {

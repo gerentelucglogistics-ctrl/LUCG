@@ -159,7 +159,7 @@ describe("registrarEntrega (D-08, D-20)", () => {
 
   it("encola una ENTREGA después de sus RUTA_INICIADA, con fotos y firma verificables y sin bytes en el payload", async () => {
     await iniciarRuta(HOY);
-    await db.borradores.put({ id: claveBorradorEntrega("E1"), actualizado_en: "h", datos: { documento: "12345678" } });
+    await db.borradores.put({ id: claveBorradorEntrega(HOY, "E1"), actualizado_en: "h", datos: { documento: "12345678" } });
     const d = datos({ observaciones: "  portería  " });
     const id = await registrarEntrega(d);
     const items = await cola();
@@ -185,7 +185,7 @@ describe("registrarEntrega (D-08, D-20)", () => {
     expect(JSON.stringify(p)).not.toContain("datos");
 
     expect(await estados()).toMatchObject({ B1: "entregado_pendiente", B2: "entregado_pendiente" });
-    expect(await db.borradores.get(claveBorradorEntrega("E1"))).toBeUndefined();
+    expect(await db.borradores.get(claveBorradorEntrega(HOY, "E1"))).toBeUndefined();
     expect(sincronizar).toHaveBeenCalled();
     // Con señal, las fotos y la firma suben enseguida tras la entrega (D-20), sin esperar otro disparador del ciclo.
     await vi.waitFor(() => expect(subirEvidencias).toHaveBeenCalledTimes(1));

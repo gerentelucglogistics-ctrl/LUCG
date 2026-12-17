@@ -14,6 +14,7 @@ import {
 } from "../db";
 import { api } from "../lib";
 import { conReintento } from "./almacen";
+import { purgarBorradores } from "./borrador";
 
 export type RutaDescargada = paths["/api/v1/hojas-ruta/mia/descarga"]["get"]["responses"]["200"]["content"]["application/json"];
 export interface CambiosRuta {
@@ -88,7 +89,9 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
   const descargada_en = new Date().toISOString();
 
   return conReintento(() =>
-    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.fotos_pendientes, db.meta], async () => {
+    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.fotos_pendientes, db.borradores, db.meta], async () => {
+      // CR-01: borradores de entrega de días anteriores, vencidos o de otro usuario no se conservan.
+      await purgarBorradores(r.fecha);
       const cola = await db.eventos_pendientes.toArray();
       // D-09: fechas anteriores sin ítems por terminar se borran; con pendientes se conservan.
       const conPendientes = new Set(cola.filter(esBloqueante).map((e) => e.fecha));
@@ -184,23 +187,31 @@ export async function leerRutaActual(): Promise<RutaGuardada | undefined> {
 const META_DEL_USUARIO = ["telefono", "motivo_revocacion", "autorizacion", CLAVE_CAMBIOS];
 
 /**
- * Fija el usuario de la sesión. Si antes había otro (o ninguno), borra rutas, bultos y lecturas y el estado del
- * teléfono, la autorización y el aviso de cambios del anterior: nada de otra persona se queda a la vista (T-3.2-50,
- * WR-04). Nunca toca la cola: sus ítems esperan a su dueño. Si falla lanza el error: quien llama no debe mostrar la
- * app hasta que esto termine bien.
+ * Fija el usuario de la sesión. Si antes había otro (o ninguno), borra rutas, bultos y lecturas, los borradores de
+ * pantalla y las copias enviadas (llevan el documento del receptor, CR-01) y el estado del teléfono, la autorización y
+ * el aviso de cambios del anterior: nada de otra persona se queda a la vista (T-3.2-50, WR-04). Nunca toca la cola:
+ * sus ítems esperan a su dueño. Si falla lanza el error: quien llama no debe mostrar la app hasta que esto termine bien.
  */
 export async function asegurarUsuario(usuarioId: string): Promise<void> {
   await conReintento(() =>
-    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.meta], async () => {
+    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.borradores, db.eventos_enviados, db.meta], async () => {
       if ((await db.meta.get("usuario_id"))?.valor === usuarioId) return;
-      await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.meta.bulkDelete(META_DEL_USUARIO)]);
+      await Promise.all([
+        db.rutas.clear(),
+        db.bultos_ruta.clear(),
+        db.lecturas.clear(),
+        db.borradores.clear(),
+        db.eventos_enviados.clear(),
+        db.meta.bulkDelete(META_DEL_USUARIO),
+      ]);
       await db.meta.put({ clave: "usuario_id", valor: usuarioId });
     }),
   );
 }
 
 /**
- * Al salir o tras la revocación (D-04, D-09): borra rutas, bultos, lecturas, copias enviadas, los rechazados ya vistos
+ * Al salir o tras la revocación (D-04, D-09): borra rutas, bultos, lecturas, copias enviadas, borradores de pantalla
+ * (con el documento del receptor, CR-01), los rechazados ya vistos
  * del usuario de la sesión con sus fotos (IN-03) y meta salvo `dispositivo_id`, `seq` y `persistente` (sin `seq` un ítem nuevo podría
  * quedar antes que los que siguen en la cola, D-18). Con ítems por terminar **del usuario de la sesión**
  * (`meta.usuario_id`) lanza HAY_PENDIENTES y no borra nada. Los ítems de otro usuario no bloquean ni se borran (CR-01):
@@ -212,12 +223,12 @@ export async function asegurarUsuario(usuarioId: string): Promise<void> {
 export async function borrarDatosLocales({ conservarTelefono = false }: { conservarTelefono?: boolean } = {}): Promise<void> {
   const conservar = ["dispositivo_id", "seq", "persistente", ...(conservarTelefono ? ["telefono", "motivo_revocacion"] : [])];
   await conReintento(() =>
-    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.eventos_enviados, db.fotos_pendientes, db.meta], async () => {
+    db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.eventos_enviados, db.fotos_pendientes, db.borradores, db.meta], async () => {
       const usuario = (await db.meta.get("usuario_id"))?.valor;
       const delUsuario = (e: EventoPendiente) => typeof usuario !== "string" || e.usuario_id === usuario;
       const propios = (await db.eventos_pendientes.toArray()).filter(delUsuario);
       if (propios.some(esBloqueante)) throw new Error("HAY_PENDIENTES");
-      await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_enviados.clear()]);
+      await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_enviados.clear(), db.borradores.clear()]);
       await borrarRechazosVistos(propios.filter(esRechazoVisto));
       await db.meta.where("clave").noneOf(conservar).delete();
     }),

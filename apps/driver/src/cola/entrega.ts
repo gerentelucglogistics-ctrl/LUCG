@@ -3,6 +3,7 @@
 // se guarda nada. La API sigue decidiendo (regla 5): el teléfono solo evita mandar lo que el servidor rechazaría.
 import { db, type BultoRuta, type EventoPendiente, type FotoPendiente } from "../db";
 import { conReintento, escribirFoto } from "./almacen";
+import { claveBorradorEntrega } from "./borrador";
 import { disparar } from "./eventos";
 import type { ResultadoGps } from "./gps";
 import { siguienteSeq } from "./seq";
@@ -21,8 +22,8 @@ export interface DatosEntrega {
   recaudo: boolean; // el repartidor marcó «Recibí $X en efectivo» (D-14): el valor lo pone la ruta, nunca la pantalla
 }
 
-/** Clave del borrador de la pantalla de entrega de un envío (lleva el documento: se borra al guardar, T-3.3-51). */
-export const claveBorradorEntrega = (envio_id: string) => `entrega:${envio_id}`;
+/** Clave del borrador de la entrega (lleva el documento: se borra al guardar, T-3.3-51; dueño y vigencia, CR-01). */
+export { claveBorradorEntrega };
 
 const ACTIVO_EN_COLA = (e: EventoPendiente) => e.estado === "pendiente" || e.estado === "enviando";
 
@@ -165,7 +166,7 @@ export async function registrarEntrega(d: DatosEntrega): Promise<string> {
         await escribirFoto(fila);
       }
       await db.bultos_ruta.bulkUpdate(ids.map((key) => ({ key, changes: { estado_local: "entregado_pendiente" as const } })));
-      await db.borradores.delete(claveBorradorEntrega(d.envio_id));
+      await db.borradores.delete(claveBorradorEntrega(enRuta[0].fecha, d.envio_id));
     }),
   );
   subirConEvidencias();

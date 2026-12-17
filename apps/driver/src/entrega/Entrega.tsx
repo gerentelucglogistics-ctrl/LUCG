@@ -29,7 +29,10 @@ const ALTO_FIRMA = 200;
 const LADOS = "pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]";
 
 type PuntosFirma = ReturnType<SignaturePad["toData"]>;
-/** Lo que se guarda antes de abrir la cámara (Pitfall 6). Lleva el documento: registrarEntrega lo borra al guardar. */
+/**
+ * Lo que se guarda antes de abrir la cámara (Pitfall 6). Lleva el documento: registrarEntrega lo borra al guardar, y si
+ * la entrega se abandona solo lo recupera el mismo usuario, en la misma ruta y dentro de la vigencia (CR-01).
+ */
 interface BorradorEntrega {
   desmarcados: string[];
   receptor: string;
@@ -129,7 +132,8 @@ export default function Entrega() {
   const lienzo = useRef<HTMLCanvasElement>(null);
   const pad = useRef<SignaturePad | null>(null);
   const firmaRestaurada = useRef<PuntosFirma>([]);
-  const clave = claveBorradorEntrega(envio);
+  // El borrador es de esta ruta (fecha) y del usuario de la sesión, y vence (CR-01).
+  const clave = claveBorradorEntrega(local.estado === "con-ruta" ? local.ruta.fecha : "", envio);
   const marcados = bultos.map((b) => b.bulto_id).filter((id) => !desmarcados.includes(id));
   const listo = Boolean(parada && reglas);
   const estadosEnvio = local.estado === "con-ruta" ? local.bultos.filter((b) => b.envio_id === envio).map((b) => b.estado_local).join() : "";

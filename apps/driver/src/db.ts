@@ -97,7 +97,8 @@ export interface Meta {
   clave: string;
   valor: string | number | boolean | Esquemas["AutorizacionEstadoOut"] | CambiosPendientes;
 }
-export interface Borrador { id: string; actualizado_en: string; datos: unknown }
+/** Borrador de pantalla con dueño (CR-01): solo lo lee `usuario_id` y vence (cola/borrador.ts). Filas viejas sin dueño no se leen. */
+export interface Borrador { id: string; usuario_id?: string; actualizado_en: string; datos: unknown }
 export interface PasoPrueba { id: string; paso: string; hecho_en: string; datos: unknown }
 /** Copia de un evento aceptado o duplicado (máx. 50), para el reenvío de la prueba. */
 export type EventoEnviado = Omit<EventoPendiente, "estado"> & { estado: "aceptado" | "duplicado"; enviado_en: string };
