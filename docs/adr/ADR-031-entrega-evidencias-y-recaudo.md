@@ -23,7 +23,10 @@ IMILE)
    toma `hoja_ruta_id` y `vehiculo_id` de la **hoja vigente del bulto**, nunca del cliente. Id del evento
    `uuid5(NAMESPACE_SYNC, "<actor>:<ítem>")`, buscado **antes** de validar nada (reenvío → `duplicado`; otro contenido →
    `ITEM_REUTILIZADO`). Rechazos estables:
-   - `HOJA_SIN_SALIDA` (409): la hoja no está EN_CURSO; bodega no registró la salida (D-02).
+   - `HOJA_SIN_SALIDA` (409): la hoja no está EN_CURSO; bodega no registró la salida (D-02). El teléfono no bloquea
+     con su copia ABIERTA (puede ser de antes de la salida y el repartidor ya salió sin señal): avisa, encola y el
+     servidor decide; mientras la copia siga ABIERTA con bultos recibidos, el disparador de 2 min vuelve a bajar la
+     ruta (WR-03 de la revisión de 3.3).
    - `NO_LO_TIENES` (409): el bulto no está bajo custodia REPARTIDOR del actor.
    - `LO_TIENE_OTRO`: custodia REPARTIDOR de otro repartidor.
    - `NO_EN_TU_HOJA`: sin hoja vigente o la hoja es de otro repartidor.

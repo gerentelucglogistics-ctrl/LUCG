@@ -84,12 +84,19 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("iniciarRuta (D-01, D-02, D-18)", () => {
-  it("con la hoja ABIERTA lanza HOJA_SIN_SALIDA y no encola", async () => {
+  it("con la hoja guardada ABIERTA encola igual: el servidor decide (WR-03, D-02)", async () => {
     await guardarRuta("ABIERTA");
     await db.bultos_ruta.bulkPut([bulto("B1", "recibido")]);
-    await expect(iniciarRuta(HOY)).rejects.toThrow("HOJA_SIN_SALIDA");
+    expect(await iniciarRuta(HOY)).toBe(1);
+    expect((await cola()).map((e) => [e.tipo, e.payload.bulto_id])).toEqual([["RUTA_INICIADA", "B1"]]);
+    expect((await estados()).B1).toBe("en_ruta_pendiente");
+  });
+
+  it("con la hoja CERRADA lanza HOJA_CERRADA y no encola", async () => {
+    await db.rutas.put({ fecha: HOY, version: "v1", generada_en: "g", descargada_en: "d", hoja: { id: "h1", numero: 7, estado: "CERRADA", vehiculo_placa: "ABC123" }, paradas: [] });
+    await db.bultos_ruta.bulkPut([bulto("B1", "recibido")]);
+    await expect(iniciarRuta(HOY)).rejects.toThrow("HOJA_CERRADA");
     expect(await db.eventos_pendientes.count()).toBe(0);
-    expect((await estados()).B1).toBe("recibido");
   });
 
   it("sin ruta guardada lanza HOJA_SIN_SALIDA", async () => {

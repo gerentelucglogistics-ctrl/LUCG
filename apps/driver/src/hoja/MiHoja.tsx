@@ -137,9 +137,10 @@ const POR_INICIAR = new Set<BultoRuta["estado_local"]>(["recibido", "recibido_pe
 const YA_INICIADO = new Set<BultoRuta["estado_local"]>(["en_ruta", "en_ruta_pendiente", "entregado", "entregado_pendiente"]);
 
 /**
- * «Iniciar ruta» (D-01, D-02). Solo refleja la hoja guardada: con la hoja ABIERTA el botón queda deshabilitado y dice
- * «Falta que bodega registre la salida»; quien decide es el servidor (HOJA_SIN_SALIDA). Con bultos recibidos después de iniciar,
- * vuelve a ofrecerse para esos bultos nuevos (recarga).
+ * «Iniciar ruta» (D-01, D-02). Con la hoja guardada ABIERTA el botón sigue disponible y avisa que la salida no ha llegado
+ * al teléfono (WR-03): la copia puede ser vieja y el repartidor ya salió sin señal. Quien decide es el servidor
+ * (HOJA_SIN_SALIDA → «No se pudo subir»). Con bultos recibidos después de iniciar, vuelve a ofrecerse para esos bultos
+ * nuevos (recarga).
  */
 function IniciarRuta({
   hoja,
@@ -165,22 +166,23 @@ function IniciarRuta({
     );
   }
   const sinSalida = hoja.estado !== "EN_CURSO";
-  const deshabilitado = sinSalida || porIniciar === 0;
+  const deshabilitado = porIniciar === 0;
+  const texto = deshabilitado ? TEXTOS.recibeParaIniciar : sinSalida ? TEXTOS.salidaSinConfirmar : null;
   return (
     <div className="flex flex-col gap-2">
       <Boton
         tamano="pwa-principal"
         disabled={deshabilitado || ocupado}
         ocupado={ocupado}
-        aria-describedby={deshabilitado ? ayuda : undefined}
+        aria-describedby={texto ? ayuda : undefined}
         onClick={alIniciar}
       >
         <Truck className="size-6" aria-hidden="true" />
         {iniciada ? textoIniciarNuevos(porIniciar) : TEXTOS.iniciarRuta}
       </Boton>
-      {deshabilitado ? (
+      {texto ? (
         <p id={ayuda} className="text-base text-ink">
-          {sinSalida ? TEXTOS.faltaSalida : TEXTOS.recibeParaIniciar}
+          {texto}
         </p>
       ) : null}
     </div>

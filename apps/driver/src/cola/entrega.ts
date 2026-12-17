@@ -45,15 +45,18 @@ function nuevoItem(base: Pick<EventoPendiente, "id" | "usuario_id" | "tipo" | "f
  * sola transacción, y los marca `en_ruta_pendiente`. Incluye los `recibido_pendiente`: su RUTA_INICIADA lleva un `seq`
  * mayor que su CUSTODIA_REPARTIDOR y la cola sube por `seq` (D-18); si la recepción se rechaza, el servidor rechaza
  * también este ítem (NO_LO_TIENES) y aparece en «No se pudo subir». Un nuevo toque solo inicia los bultos nuevos
- * (recarga). Lanza HOJA_SIN_SALIDA si la hoja guardada no está EN_CURSO (bodega no registró la salida, D-02).
- * Devuelve cuántos ítems encoló.
+ * (recarga). Con la hoja guardada ABIERTA también encola (WR-03): la copia puede ser de antes de que bodega registrara
+ * la salida y el repartidor ya salió sin señal; el servidor decide (D-02, regla 5) y, si de verdad falta la salida,
+ * rechaza HOJA_SIN_SALIDA y el ítem aparece en «No se pudo subir». Lanza HOJA_SIN_SALIDA sin hoja guardada y
+ * HOJA_CERRADA con la hoja cerrada. Devuelve cuántos ítems encoló.
  */
 export async function iniciarRuta(fecha: string): Promise<number> {
   const n = await conReintento(() =>
     db.transaction("rw", [db.eventos_pendientes, db.bultos_ruta, db.meta, db.rutas], async () => {
       const usuario = await usuarioQueRegistra();
-      const ruta = await db.rutas.get(fecha);
-      if (ruta?.hoja?.estado !== "EN_CURSO") throw new Error("HOJA_SIN_SALIDA");
+      const hoja = (await db.rutas.get(fecha))?.hoja;
+      if (!hoja) throw new Error("HOJA_SIN_SALIDA");
+      if (hoja.estado === "CERRADA") throw new Error("HOJA_CERRADA");
       const porIniciar = (await db.bultos_ruta.where("fecha").equals(fecha).toArray())
         .filter((b) => b.estado_local === "recibido" || b.estado_local === "recibido_pendiente")
         .sort((a, b) => a.codigo_mostrado.localeCompare(b.codigo_mostrado));

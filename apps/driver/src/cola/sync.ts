@@ -356,8 +356,19 @@ async function hayPendientes(): Promise<boolean> {
 }
 
 /**
+ * ¿La ruta guardada más reciente espera la salida? Hoja ABIERTA con bultos ya recibidos: bodega suele registrar la
+ * salida justo después de la recepción y, sin otra descarga, el teléfono no se entera (WR-03).
+ */
+async function esperaSalida(): Promise<boolean> {
+  const ruta = await db.rutas.orderBy("fecha").last();
+  if (ruta?.hoja?.estado !== "ABIERTA") return false;
+  return (await db.bultos_ruta.where("fecha").equals(ruta.fecha).filter((b) => b.estado_local !== "por_recibir").count()) > 0;
+}
+
+/**
  * Disparadores de la skill pwa-offline (sin Background Sync, que iPhone no tiene): al abrir, con `online`, al volver a
- * primer plano y cada 2 min mientras haya pendientes. Devuelve la función que quita los oyentes.
+ * primer plano y cada 2 min mientras haya pendientes o la ruta guardada espere la salida de bodega (WR-03). Devuelve
+ * la función que quita los oyentes.
  */
 export function iniciarDisparadores(ejecutarCiclo: () => Promise<unknown> = cicloCompleto): () => void {
   const intentar = () => {
@@ -365,7 +376,9 @@ export function iniciarDisparadores(ejecutarCiclo: () => Promise<unknown> = cicl
     void ejecutarCiclo().catch(() => {});
   };
   const alVolver = () => { if (document.visibilityState === "visible") intentar(); };
-  const periodico = async () => { if (await hayPendientes().catch(() => false)) intentar(); };
+  const periodico = async () => {
+    if ((await hayPendientes().catch(() => false)) || (await esperaSalida().catch(() => false))) intentar();
+  };
   window.addEventListener("online", intentar);
   document.addEventListener("visibilitychange", alVolver);
   const timer = setInterval(() => void periodico(), INTERVALO_MS);

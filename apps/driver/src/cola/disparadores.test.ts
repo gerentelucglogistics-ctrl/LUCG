@@ -134,4 +134,27 @@ describe("iniciarDisparadores (sin Background Sync)", () => {
     parar();
     await db.fotos_pendientes.clear();
   });
+
+  it("cada 2 min también si la ruta guardada sigue ABIERTA con bultos recibidos: baja la salida (WR-03)", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const ciclo = vi.fn(async () => {});
+    await Promise.all([db.rutas.clear(), db.bultos_ruta.clear()]);
+    const hoja = { id: "h1", numero: 7, estado: "ABIERTA" as const, vehiculo_placa: "ABC123" };
+    await db.rutas.put({ fecha: "2026-12-16", version: "v1", generada_en: "g", descargada_en: "d", hoja, paradas: [] });
+    const bulto = { bulto_id: "b1", fecha: "2026-12-16", envio_id: "e1", guia: "G", codigo_mostrado: "G-01", posicion: "1 de 1", estado: "ASIGNADO" as const };
+    await db.bultos_ruta.put({ ...bulto, estado_local: "por_recibir" });
+    const parar = iniciarDisparadores(ciclo);
+    vi.advanceTimersByTime(120_000);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ciclo).toHaveBeenCalledTimes(1); // nada recibido: no hay salida que esperar
+    await db.bultos_ruta.put({ ...bulto, estado_local: "recibido" });
+    vi.advanceTimersByTime(120_000);
+    await vi.waitFor(() => expect(ciclo).toHaveBeenCalledTimes(2));
+    await db.rutas.update("2026-12-16", { hoja: { ...hoja, estado: "EN_CURSO" } });
+    vi.advanceTimersByTime(120_000);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ciclo).toHaveBeenCalledTimes(2); // la salida ya llegó
+    parar();
+    await Promise.all([db.rutas.clear(), db.bultos_ruta.clear()]);
+  });
 });

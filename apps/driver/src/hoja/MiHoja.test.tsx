@@ -581,12 +581,17 @@ describe("«Iniciar ruta» (D-01, D-02)", () => {
     delete (window.navigator as unknown as Record<string, unknown>).geolocation;
   });
 
-  it("con la hoja ABIERTA el botón está deshabilitado y explica que falta la salida", async () => {
+  it("con la hoja guardada ABIERTA avisa que la salida no ha llegado y deja iniciar igual (WR-03)", async () => {
+    conGps();
     await guardarRuta({ paradas: [CON_DOS_RECIBIDOS] });
     montar();
     const boton = await screen.findByRole("button", { name: "Iniciar ruta" });
-    expect(boton).toBeDisabled();
-    expect(boton).toHaveAccessibleDescription("Falta que bodega registre la salida");
+    expect(boton).toBeEnabled();
+    expect(boton).toHaveAccessibleDescription(
+      "Tu teléfono aún no tiene la salida de bodega. Si ya saliste, inicia igual: se confirma al tener señal.",
+    );
+    await userEvent.setup().click(boton);
+    await vi.waitFor(async () => expect((await cola()).map((e) => e.tipo)).toEqual(["RUTA_INICIADA", "RUTA_INICIADA"]));
   });
 
   it("con la hoja EN_CURSO encola el inicio de los recibidos, pide la ubicación una vez y dice «Ruta iniciada»", async () => {

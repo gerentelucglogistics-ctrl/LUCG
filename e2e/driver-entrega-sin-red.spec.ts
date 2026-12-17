@@ -92,7 +92,7 @@ async function completarEntrega(page: Page, nombre: string) {
 
 const deTipo = (eventos: { tipo: string; bulto_id: string | null }[], tipo: string) => eventos.filter((e) => e.tipo === tipo);
 
-test("1. con la hoja ABIERTA, «Iniciar ruta» explica que falta la salida de bodega", async ({ browser }) => {
+test("1. con la hoja ABIERTA, «Iniciar ruta» avisa que la salida no ha llegado y no bloquea (WR-03)", async ({ browser }) => {
   test.setTimeout(240_000);
   ruta = await prepararEntregaSinRed(admin.page, cred);
   telefono = await entrarConRuta(browser, cred, ruta);
@@ -109,8 +109,11 @@ test("1. con la hoja ABIERTA, «Iniciar ruta» explica que falta la salida de bo
   test.info().annotations.push({ type: "hoja", description: abierta ? "ABIERTA real" : "ABIERTA simulada (salida ya registrada hoy)" });
   if (!abierta) await simularHojaAbierta(contexto, page);
 
-  await expect(botonIniciar(page)).toBeDisabled({ timeout: 20_000 });
-  await expect(page.getByText("Falta que bodega registre la salida", { exact: true })).toBeVisible();
+  // WR-03: la copia del teléfono puede ser vieja; el botón avisa y el servidor decide (HOJA_SIN_SALIDA).
+  await expect(botonIniciar(page)).toBeEnabled({ timeout: 20_000 });
+  await expect(
+    page.getByText("Tu teléfono aún no tiene la salida de bodega. Si ya saliste, inicia igual: se confirma al tener señal.", { exact: true }),
+  ).toBeVisible();
   await contexto.setOffline(false);
 });
 
