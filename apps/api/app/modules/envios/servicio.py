@@ -117,7 +117,9 @@ from app.modules.envios.errores import (
     HojaCerrada,
     HojaDeOtroRepartidor,
     HojaInvalida,
+    HojaSinSalida,
     MotivoInvalido,
+    NoLoTienes,
     PayloadInvalido,
     ReglasContratoInvalidas,
     ZonaDistinta,
@@ -187,6 +189,12 @@ def registrar_evento(
         raise PayloadInvalido("El evento necesita envio_id o los datos del envío nuevo")
     if ev.bulto_id is not None and envio_nuevo is not None:
         raise PayloadInvalido("Un evento por bulto va sobre un envío existente, sin datos de envío nuevo")
+    if ev.tipo is TipoEvento.INTENTO_PARCIAL and ev.actor_tipo is ActorTipo.USUARIO and ev.bulto_id is None:
+        # D-05 de 3.3: la entrega parcial es INTENTO_EXITOSO por bulto (A2). Del servicio, no de la matriz ni
+        # de la derivación: re-derivar lo guardado no cambia (WR-02).
+        raise PayloadInvalido(
+            "INTENTO_PARCIAL exige bulto_id; la entrega parcial se registra con INTENTO_EXITOSO por bulto"
+        )
     anotaciones = dict(anotaciones or {})
     _validar_anotaciones(anotaciones)
     actor = _exigir_permiso(s, ev)
@@ -460,6 +468,7 @@ class _Hoja:
     cerrada: bool
     usuario_id: uuid.UUID | None  # usuarios.id del repartidor: el de la custodia (Pitfall 12)
     de_hoy: bool  # su fecha es hoy en Bogotá (recepción y transferencia, ADR-029 §3 y §7)
+    en_curso: bool  # bodega registró la salida y no se ha cerrado (ruta y entrega, D-02 de 3.3)
 
 
 def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultado: AplicacionEnvio) -> None:
@@ -477,6 +486,11 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
       hoja de hoy (Bogotá; WR-05) del actor no CERRADA y `entrega_repartidor_id` = `custodia_id` previo del
       bulto (`usuarios.id`, Pitfall 12); nunca `custodia_id` (Pitfall 6).
     - Recogida desde PENDIENTE_RECOGIDA y troncal desde GUIA_CREADA (H5): sin hoja (Pitfall 5).
+    - RUTA_INICIADA e INTENTO_EXITOSO (D-02, D-22 de 3.3, ADR-031): `{hoja_ruta_id, vehiculo_id}` de la hoja
+      vigente del bulto (si no, HojaInvalida), del actor (HojaDeOtroRepartidor 409), no CERRADA (HojaCerrada),
+      EN_CURSO (HojaSinSalida 409: falta la salida de bodega) y el bulto bajo custodia REPARTIDOR del actor
+      (NoLoTienes 409). Sin exigir la hoja de hoy: una hoja EN_CURSO de ayer sigue valiendo (D-22).
+    - INTENTO_PARCIAL de USUARIO sin `bulto_id` se rechaza antes, en `registrar_evento` (D-05 de 3.3).
     Mensajes sin el uuid recibido (T-3.1-25): HojaInvalida 422, HojaCerrada 409.
     """
     payload = ev.payload
@@ -500,6 +514,8 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
         elif previo.estado in _ORIGENES_SIN_HOJA:
             if payload.get("hoja_ruta_id") is not None:
                 raise HojaInvalida("La recogida y el viaje troncal no llevan hoja de ruta")
+        elif ev.tipo in _EN_RUTA:
+            _validar_en_ruta(s, ev, previo)
         elif ev.tipo is TipoEvento.CUSTODIA_REPARTIDOR:  # desde ASIGNADO
             _validar_recepcion(s, ev, previo.hoja_ruta_id)
         else:  # TRANSFERENCIA desde EN_PODER_REPARTIDOR
@@ -507,8 +523,10 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
 
 
 #: Eventos de ruta que se validan bulto por bulto según el origen (ASIGNADO no depende del origen).
-_RUTAS_POR_BULTO = frozenset(
-    {TipoEvento.DESASIGNADO, TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.TRANSFERENCIA}
+#: Iniciar ruta y entregar: hoja vigente EN_CURSO del actor y bulto en su poder (D-02, D-22 de 3.3).
+_EN_RUTA = frozenset({TipoEvento.RUTA_INICIADA, TipoEvento.INTENTO_EXITOSO})
+_RUTAS_POR_BULTO = (
+    frozenset({TipoEvento.DESASIGNADO, TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.TRANSFERENCIA}) | _EN_RUTA
 )
 #: Orígenes H5 sin hoja: acta de recogida (CUSTODIA_REPARTIDOR) y viaje troncal (TRANSFERENCIA).
 _ORIGENES_SIN_HOJA = frozenset({EstadoOperativo.PENDIENTE_RECOGIDA, EstadoOperativo.GUIA_CREADA})
@@ -539,6 +557,27 @@ def _validar_recepcion(s: Session, ev: EventoNuevo, vigente: uuid.UUID | None) -
         or _uuid_del_payload(ev.payload, "vehiculo_id") != hoja.vehiculo_id
     ):
         raise HojaInvalida("La hoja de ruta y el vehículo deben ser los de la hoja en la que está el bulto")
+
+
+def _validar_en_ruta(s: Session, ev: EventoNuevo, previo: EstadoBulto) -> None:
+    """RUTA_INICIADA e INTENTO_EXITOSO: la hoja vigente del bulto, del actor, no CERRADA, EN_CURSO, con su
+    vehículo, y el bulto bajo custodia del actor. Sin `de_hoy` (D-22)."""
+    if previo.hoja_ruta_id is None:
+        raise HojaInvalida("El bulto no está en una hoja de ruta")
+    hoja = _hoja(s, previo.hoja_ruta_id)
+    if hoja.usuario_id != ev.actor_id:
+        raise HojaDeOtroRepartidor()
+    if hoja.cerrada:
+        raise HojaCerrada()
+    if not hoja.en_curso:
+        raise HojaSinSalida()
+    if (
+        _uuid_del_payload(ev.payload, "hoja_ruta_id") != previo.hoja_ruta_id
+        or _uuid_del_payload(ev.payload, "vehiculo_id") != hoja.vehiculo_id
+    ):
+        raise HojaInvalida("La hoja de ruta y el vehículo deben ser los de la hoja en la que está el bulto")
+    if previo.custodia_tipo is not TipoCustodia.REPARTIDOR or previo.custodia_id != ev.actor_id:
+        raise NoLoTienes()
 
 
 def _validar_transferencia(s: Session, ev: EventoNuevo, custodio_anterior: uuid.UUID | None) -> None:
@@ -585,6 +624,7 @@ def _hoja(s: Session, hoja_id: uuid.UUID) -> _Hoja:
         fila.estado == "CERRADA",
         fila.usuario_id,
         fila.fecha == hoy,
+        fila.estado == "EN_CURSO",
     )
 
 
