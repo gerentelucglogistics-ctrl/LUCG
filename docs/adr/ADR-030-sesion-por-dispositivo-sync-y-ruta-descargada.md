@@ -111,6 +111,15 @@ ADR-012 (repartidores sin cuenta) y ADR-022 (aceptaciones legales)
    - **Invariante:** la presencia de `_servidor` ya **no implica conflicto**. Toda consulta que excluye conflictos
      prueba `payload -> '_servidor' -> 'conflicto'`, nunca solo `payload ? '_servidor'` (`_servidor` no implica
      conflicto: las consultas que excluyen conflictos prueban `_servidor -> conflicto`).
+   - **Enmienda (fase 3.3, D-17, WR-06): invariante de hora efectiva.** Toda consulta o cálculo que usa la hora del
+     dispositivo como hora del hecho usa `app.hora_efectiva(v)` en SQL o `envios.horas.hora_efectiva` en Python, nunca
+     la columna sola: la hora efectiva es `hora_servidor` cuando `payload._servidor` trae `hora_dispositivo_descartada`
+     y `hora_dispositivo` en otro caso (sin `coalesce`: neutra para los eventos actuales). La columna
+     `hora_dispositivo` se lee cruda solo para la idempotencia y para mostrarla junto a la marca. La función SQL es
+     inmutable y lleva un índice de expresión `(cuenta_id, tipo, app.hora_efectiva(eventos))` para que las consultas por
+     día no recorran toda la tabla. Prueba guardiana: `tests/test_hora_dispositivo_cruda.py` recorre las constantes
+     `text(...)` de `app/modules` y falla si `hora_dispositivo` aparece en una comparación, `order by`, `min/max` o
+     `at time zone` fuera de una lista explícita de excepciones justificadas.
 5. **Ruta descargada (D-06, D-07, D-08, D-10, D-11, D-12, D-16; regla 5).** `GET /api/v1/hojas-ruta/mia/descarga`
    (teléfono activo) devuelve una instantánea `{fecha, generada_en, version, hoja, paradas, lecturas}` de la hoja de hoy
    en Bogotá; sin hoja: `hoja: null` y listas vacías.

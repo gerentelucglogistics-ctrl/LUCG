@@ -37,9 +37,11 @@ Borrado (D-09): **nada sale de la cola hasta que el servidor responde aceptado o
 `bulkDelete`). Los rechazados quedan con `motivo` hasta que el repartidor los ve. Las rutas y bultos de días
 anteriores se limpian; un ítem pendiente nunca.
 - `conReintento` reabre la base y reintenta una vez ante `DatabaseClosedError` (iOS cierra IndexedDB en segundo plano).
-- Fotos y firma (siguen para **3.3**): se guardan como **ArrayBuffer**, no Blob (WebKit pierde Blobs de IndexedDB),
-  se escriben una sola vez con id nuevo (`add`, nunca `put`) y se releen para comprobar `byteLength`
-  (`FOTO_NO_GUARDADA`). La firma va como JPEG con `clase="firma"`.
+- Fotos y firma (**3.3**, Dexie **v4**): `fotos_pendientes` {id, usuario_id, entrega_id, clase, sha256, bytes, datos,
+  estado} con índices `usuario_id`, `entrega_id` y `estado`; se escriben en la misma transacción que el ítem ENTREGA.
+  Se guardan como **ArrayBuffer**, no Blob (WebKit pierde Blobs de IndexedDB), una sola vez con id nuevo (`add`, nunca
+  `put`) y se releen para comprobar `byteLength` (`FOTO_NO_GUARDADA`). Máximo 3 fotos por entrega; la firma va como
+  JPEG sobre fondo blanco con `clase="FIRMA"`.
 
 ## Sincronización
 `POST /api/v1/sync/eventos` (permiso `sync.eventos`; cliente `@lucg/api-client`, `operation_id` `sync_eventos`).
@@ -69,7 +71,10 @@ anteriores se limpian; un ítem pendiente nunca.
   ACTIVO descargar la ruta (`/hojas-ruta/mia/descarga`).
 - Disparadores (sin Background Sync, que iPhone no tiene): al abrir, con `online`, al volver a primer plano y cada 2 min
   mientras haya pendientes del usuario. Mostrar siempre el contador de pendientes y el último intento.
-- `/evidencias/urls` (URLs firmadas, subir a Storage, `PATCH` para confirmar) es de **3.3**.
+- Evidencias (3.3, ADR-031 §8): el ítem ENTREGA declara sus fotos y firma (`id`, `clase`, `sha256`, `bytes`) y sube
+  primero; solo con el ítem aceptado o duplicado el teléfono hace `POST /evidencias/{id}` (`/api/v1/evidencias/{id}`,
+  multipart `archivo`, `Idempotency-Key` = id de la evidencia). La API comprueba JPEG ≤ 512 KB y sha256 y la guarda en
+  Storage privado; con 200 se borran los bytes locales. 404 `EVIDENCIA_NO_DECLARADA` → reintentar después, nunca borrar.
 
 ## Reglas
 - Toda hora lleva `hora_dispositivo`; el servidor añade `hora_servidor`. Hora absurda (margen 10 min): se conserva la
@@ -80,7 +85,9 @@ anteriores se limpian; un ítem pendiente nunca.
 - Teléfono **revocado**: sube su cola (lo registrado antes de `revocado_en` se acepta; lo posterior →
   `TELEFONO_DESACTIVADO`), no descarga la ruta y **no encola** escrituras nuevas. `SESION_REVOCADA` cierra la sesión
   local sin borrar la cola.
-- Compresión de fotos (3.3) en canvas a ≤300 KB y 1600 px de lado mayor; marca de agua con guía y hora.
+- Compresión de fotos (3.3) en canvas a ≤300 KB y 1600 px de lado mayor; marca de agua con guía y hora grabada en el
+  teléfono sin red; de 1 a 3 fotos, solo de cámara, con la guía previa «el bulto y la puerta, sin rostros ni
+  documentos»; nunca foto del documento del receptor (se digita).
 - Solicitar `navigator.storage.persist()` al instalar. En iPhone no hay Background Sync: sincronizar al abrir.
 - Nunca se reutilizan los endpoints de la prueba de campo de 0.3 (retirados en 3.2, D-21).
 
