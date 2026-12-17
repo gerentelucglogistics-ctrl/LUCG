@@ -399,3 +399,75 @@ def test_recepcion_de_2_3() -> None:
     assert esperado(E.GUIA_CREADA, T.IMILE_LLEGADA, A.CONECTOR).tipo == "CONFLICTO"
     r = aplicar(proy(E.GUIA_CREADA, T.IMILE_LLEGADA), ev(T.IMILE_LLEGADA, A.CONECTOR, {}))
     assert r.proyeccion.estado is E.GUIA_CREADA and r.conflicto is not None
+
+
+# --- Entrega propia confirmada por IMILE (D-21 de 3.3, ADR-032) ------------------------------------------
+# Literal a propósito (no la constante de `estados.py`): el oráculo no se construye con el código probado.
+_PROPIA = "entregado_por_lucg"
+_UNIVERSO_MARCAS: tuple[frozenset[str], ...] = (
+    frozenset(),
+    frozenset({"sin_llegada_registrada"}),
+    frozenset({"CONFLICTO_CONECTOR"}),
+    frozenset({"fuera_cobertura"}),
+)
+
+
+def _resultado(p: Proyeccion, e: EventoAplicable) -> Any:
+    try:
+        return aplicar(p, e)
+    except TransicionInvalida:
+        return TransicionInvalida
+
+
+def _confirma(origen: EstadoOperativo | None, tipo: TipoEvento, actor: ActorTipo) -> bool:
+    return origen is E.ENTREGADO and tipo is T.IMILE_ENTREGA and actor is A.CONECTOR
+
+
+@pytest.mark.parametrize("origen", ORIGENES, ids=_id)
+def test_imile_entrega_propia_solo_cambia_el_caso_de_borde(origen: EstadoOperativo | None) -> None:
+    """Para todo estado, evento, actor y marca del universo, la marca `entregado_por_lucg` solo cambia el
+    resultado en ENTREGADO · IMILE_ENTREGA · CONECTOR: allí confirma sin conflicto ni cambio."""
+    activados = 0
+    for tipo, actor, otras in itertools.product(TIPOS, A, _UNIVERSO_MARCAS):
+        caso = f"{_id(origen)} · {tipo.value} · {actor.value} · {sorted(otras)}"
+        for payload in payloads_por_origen(origen, tipo):
+            sin = replace(proy(origen, tipo), marcas=otras)
+            con = replace(sin, marcas=otras | {_PROPIA})
+            e = ev(tipo, actor, payload)
+            r_sin, r_con = _resultado(sin, e), _resultado(con, e)
+            if _confirma(origen, tipo, actor):
+                activados += 1
+                assert r_con.conflicto is None and r_con.proyeccion == con, caso
+                assert r_con.completa_llegada is False, caso
+                continue
+            if r_sin is TransicionInvalida:
+                assert r_con is TransicionInvalida, caso
+                continue
+            assert r_con.conflicto == r_sin.conflicto, caso
+            assert r_con.completa_llegada == r_sin.completa_llegada, caso
+            esperada = replace(r_sin.proyeccion, marcas=r_sin.proyeccion.marcas | {_PROPIA})
+            assert r_con.proyeccion == esperada, caso
+    assert activados == (len(_UNIVERSO_MARCAS) if origen is E.ENTREGADO else 0)
+
+
+@pytest.mark.parametrize("origen", ORIGENES, ids=_id)
+def test_imile_marca_propia_solo_por_intento_exitoso_de_usuario(origen: EstadoOperativo | None) -> None:
+    """La marca solo la agrega un INTENTO_EXITOSO de USUARIO admitido (por la matriz), con cualquier payload."""
+    for tipo, actor in itertools.product(TIPOS, A):
+        caso = f"{_id(origen)} · {tipo.value} · {actor.value}"
+        for payload in payloads_por_origen(origen, tipo):
+            r = _resultado(proy(origen, tipo), ev(tipo, actor, {**payload, _PROPIA: True}))
+            if r is TransicionInvalida:
+                continue
+            marca = _PROPIA in r.proyeccion.marcas
+            assert marca == (tipo is T.INTENTO_EXITOSO and actor is A.USUARIO and r.conflicto is None), caso
+            if marca:
+                assert esperado(origen, tipo, actor).tipo == "VALIDA", caso
+
+
+def test_imile_envio_con_entrega_propia_confirma_bulto_a_bulto() -> None:
+    """A1: dos bultos ENTREGADO con la marca; la IMILE_ENTREGA del envío no los cambia ni marca conflicto."""
+    p = replace(envio(E.ENTREGADO, T.IMILE_ENTREGA), marcas=frozenset({_PROPIA}))
+    r = aplicar_envio(p, ev(T.IMILE_ENTREGA, A.CONECTOR, {}))
+    assert r.conflicto is None
+    assert r.proyeccion == p
