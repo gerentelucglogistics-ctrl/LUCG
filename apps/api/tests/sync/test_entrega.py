@@ -17,12 +17,18 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
+from app.modules.conectores.imile import cierre_mes
 from app.modules.entregas import evidencias
 from app.modules.entregas import servicio as entregas
 from app.modules.entregas.esquemas import EvidenciaDeclarada
 from app.modules.entregas.servicio import iniciar_ruta, registrar_entrega
 from app.modules.envios import servicio as envios
+from app.modules.envios.consulta import entregas_para_cargos
 from app.modules.envios.errores import EventoIdReutilizado
+from app.modules.envios.esquemas import EventoRegistrado
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.servicio import registrar_evento
 from app.modules.hojas_ruta.comun import NAMESPACE_SYNC
 from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.sync.comun import ContextoLote
@@ -38,7 +44,9 @@ from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
     entrega_lista,
     registrar_salida,
 )
-from tests.envios.conftest import Actores
+from tests.envios.conftest import Actores, nuevo_evento
+from tests.fabricas import crear_cuenta_imile
+from tests.fabricas_bodega import APARTADO, crear_envio_bultos
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
 from tests.sync.conftest import (
     DISPOSITIVO,
@@ -793,3 +801,100 @@ def test_documento_no_sale_en_la_respuesta_ni_en_la_guardada(
     assert all(set(x) == {"id", "resultado", "motivo", "hora_servidor"} for x in guardada["items"])
     out = registrar_entrega(s, ContextoLote(lista.actor, None, DISPOSITIVO, None, datetime.now(UTC)), i)
     assert DOCUMENTO not in out.model_dump_json()
+
+
+# --- entrega propia confirmada por IMILE (D-21, ADR-032) ---------------------------------------------------
+
+
+def _imile_en_ruta(
+    s: Session,
+    operacion: Actores,
+    hoja: uuid.UUID,
+    en_poder: EnPoder,  # noqa: F811
+    registrar_salida: Salida,  # noqa: F811
+    contexto: Contexto,
+) -> EntregaLista:
+    """Envío de un bulto de una cuenta IMILE (aliado con conector) EN_RUTA del repartidor A en `hoja`."""
+    contexto_coordinador(s)
+    cuenta = crear_cuenta_imile(s)
+    e = crear_envio_bultos(s, cuenta, n=1, estado=EstadoOperativo.DISPONIBLE_ASIGNACION, actores=operacion)
+    asignar(s, operacion, hoja, e.envio_id, e.bultos)
+    en_poder(hoja, e.bultos)
+    registrar_salida(hoja)
+    ctx = contexto(hoja=None)
+    assert iniciar_ruta(
+        s, ctx, item(tipo="RUTA_INICIADA", payload={"bulto_id": str(e.bultos[0])})
+    ).resultado == ("aceptado")
+    return EntregaLista(cuenta, e.envio_id, list(e.bultos), hoja, ctx.actor)
+
+
+def _imile_entrega(s: Session, envio_id: uuid.UUID, hora: datetime) -> EventoRegistrado:
+    """IMILE_ENTREGA del archivo de entregas, como la registra el conector (actor CONECTOR)."""
+    contexto_coordinador(s)
+    ev = nuevo_evento(
+        TipoEvento.IMILE_ENTREGA,
+        ActorTipo.CONECTOR,
+        envio_id=envio_id,
+        hora_dispositivo=hora,
+        payload={"da_normalizado": "DA PRUEBA", "municipio_codigo": APARTADO},
+    )
+    return registrar_evento(s, ev)
+
+
+def _facturacion(s: Session, envio_id: uuid.UUID) -> str:
+    consulta = text("select estado_facturacion::text from app.envios where id = :e")
+    estado: str = s.execute(consulta, {"e": envio_id}).scalar_one()
+    return estado
+
+
+def test_imile_confirma_la_entrega_propia_y_cuenta_una_vez(
+    sesion_lucg: Session,
+    operacion: Actores,
+    hoja_a: uuid.UUID,
+    en_poder: EnPoder,  # noqa: F811
+    registrar_salida: Salida,  # noqa: F811
+    contexto: Contexto,
+) -> None:
+    """D-21: la IMILE_ENTREGA posterior a una ENTREGA de la app no marca conflicto ni cambia nada; cargos y
+    cierre de mes la cuentan una sola vez."""
+    s = sesion_lucg
+    lista = _imile_en_ruta(s, operacion, hoja_a, en_poder, registrar_salida, contexto)
+    assert registrar_entrega(s, contexto(hoja=None), _item(lista)).resultado == "aceptado"
+    assert _envio(s, lista.envio_id)[0] == "ENTREGADO"
+    marcas = s.execute(
+        text("select marcas from app.envios where id = :e"), {"e": lista.envio_id}
+    ).scalar_one()
+    assert "entregado_por_lucg" in marcas
+    facturacion = _facturacion(s, lista.envio_id)
+
+    hora = datetime.now(UTC) - timedelta(minutes=5)
+    r = _imile_entrega(s, lista.envio_id, hora)
+    assert r.conflicto is None and not r.duplicado
+    [ev] = _eventos(s, lista.envio_id, "IMILE_ENTREGA")
+    assert "_servidor" not in ev["payload"]
+    assert _envio(s, lista.envio_id)[0] == "ENTREGADO"
+    assert _facturacion(s, lista.envio_id) == facturacion
+
+    cargos = [c for c in entregas_para_cargos(s, lista.cuenta_id) if c.envio_id == lista.envio_id]
+    assert [(c.evento_id, c.ultima) for c in cargos] == [(r.evento_id, True)]
+    periodo = hora.astimezone(BOGOTA).strftime("%Y-%m")
+    assert cierre_mes._entregas_del_mes(s, lista.cuenta_id, periodo).total == 1
+    assert lista.cuenta_id in cierre_mes._cuentas_del_cierre(s, cierre_mes.corte_del_periodo(periodo))
+
+
+def test_imile_entrega_primero_y_la_app_despues_ya_entregado(
+    sesion_lucg: Session,
+    operacion: Actores,
+    hoja_a: uuid.UUID,
+    en_poder: EnPoder,  # noqa: F811
+    registrar_salida: Salida,  # noqa: F811
+    contexto: Contexto,
+) -> None:
+    """Orden inverso (ADR-032): el archivo de IMILE ya entregó el envío; la ENTREGA de la app se rechaza."""
+    s = sesion_lucg
+    lista = _imile_en_ruta(s, operacion, hoja_a, en_poder, registrar_salida, contexto)
+    assert _imile_entrega(s, lista.envio_id, datetime.now(UTC) - timedelta(minutes=5)).conflicto is None
+    assert estado_bulto(s, lista.bultos[0])[0] == "ENTREGADO"
+    out = _procesar(s, contexto(hoja=None), _item(lista))
+    assert (out.resultado, out.motivo) == ("rechazado", "YA_ENTREGADO")
+    assert _eventos(s, lista.envio_id) == [] and _filas_evidencia(s, lista.envio_id) == []
