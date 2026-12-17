@@ -18,13 +18,12 @@ from app.modules.envios.errores import (
     EnvioNoEncontrado,
     EventoIdReutilizado,
 )
-from app.modules.envios.estados import EstadoOperativo, TipoEvento
-from app.modules.envios.servicio import registrar_evento
+from app.modules.envios.estados import EstadoOperativo
 from tests.envios.conftest import (
     Actores,
     bultos_detalle,
     comparar_con_derivacion,
-    de_usuario,
+    entregar_bulto,
     envio_dos_bultos,
     llevar_a_ruta,
     proyeccion_guardada,
@@ -164,9 +163,7 @@ def test_reverso_cargo_no_aplana_bultos_de_entrega_parcial(
     """D-04, Pitfall 3: el reverso sobre un envío ENTREGADO_PARCIAL de dos bultos conserva cada bulto."""
     envio_id, (b1, _) = envio_dos_bultos(sesion_lucg, crear_cuenta(sesion_lucg))
     llevar_a_ruta(sesion_lucg, actores, envio_id)
-    entrega = registrar_evento(
-        sesion_lucg, de_usuario(actores, TipoEvento.INTENTO_EXITOSO, envio_id=envio_id, bulto_id=b1)
-    )
+    entrega = entregar_bulto(sesion_lucg, actores, envio_id, b1)
     assert entrega.estado_operativo is EstadoOperativo.ENTREGADO_PARCIAL
     cargo_id, payload = uuid.uuid4(), _payload(entrega.evento_id)
     registrar_cargo_generado(sesion_lucg, cargo_id=cargo_id, envio_id=envio_id, payload=payload)

@@ -38,13 +38,17 @@ from app.modules.envios.errores import (
     BultoNoEncontrado,
     CustodioInvalido,
     EventoSinPermiso,
+    HojaCerrada,
     HojaDeOtroRepartidor,
     HojaInvalida,
+    HojaSinSalida,
+    NoLoTienes,
     TransicionInvalida,
 )
 from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, TipoCustodia, TipoEvento
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
+from app.modules.hojas_ruta.errores import SalidaSinBultos
 from tests.envios.conftest import (
     PAYLOAD_SINIESTRO,
     UBICACION,
@@ -60,6 +64,7 @@ from tests.envios.conftest import (
     payload_bodega,
     payload_rutas,
     proyeccion_guardada,
+    registrar_salida_prueba,
     zona_de_catalogo,
 )
 from tests.fabricas import crear_contrato, crear_cuenta
@@ -120,14 +125,32 @@ def _custodia(custodia: dict[str, Any], actores: Actores) -> dict[str, Any]:
     return custodia if custodio is None else {**custodia, "id": str(custodio)}
 
 
+#: Tipos cuyo payload lleva la hoja de hoy del repartidor de `actores`.
+_CON_HOJA = frozenset({T.ASIGNADO, T.CUSTODIA_REPARTIDOR, T.RUTA_INICIADA, T.INTENTO_EXITOSO})
+#: Rechazos de rutas (ADR-029 §3, D-02 de 3.3): las secuencias al azar llegan a orígenes de ruta por
+#: CORRECCION (sin hoja vigente), con el bulto en otras manos o antes de la salida.
+_RECHAZOS_RUTA = (HojaInvalida, HojaDeOtroRepartidor, HojaCerrada, HojaSinSalida, NoLoTienes)
+
+
+def _salida_si_cabe(s: Session, actores: Actores, tipo: TipoEvento) -> None:
+    """Antes de RUTA_INICIADA, bodega registra la salida de la hoja de hoy del repartidor si tiene algún bulto
+    en su poder (D-02 de 3.3); si no, la hoja sigue ABIERTA y el evento da HojaSinSalida."""
+    if tipo is T.RUTA_INICIADA:
+        try:
+            registrar_salida_prueba(s, hoja_de(s, actores["repartidor"]))
+        except SalidaSinBultos:
+            pass
+
+
 def _payload(
     tipo: TipoEvento, payload: dict[str, Any] | None, actores: Actores, zona: uuid.UUID, s: Session
 ) -> dict[str, Any]:
     """Payload válido para el servicio: SINIESTRO (D-09), bodega (ADR-028) y CORRECCION con custodio real y
     `zona_id` (una corrección a DISPONIBLE_ASIGNACION deja zona; siempre la misma). CLASIFICADO confirma la
-    diferencia de recepción (D-05): las secuencias pasan por CON_DIFERENCIA_RECEPCION. ASIGNADO y
-    CUSTODIA_REPARTIDOR llevan la hoja de hoy del repartidor de `actores` (ADR-029 §3)."""
-    if tipo in (T.ASIGNADO, T.CUSTODIA_REPARTIDOR):
+    diferencia de recepción (D-05): las secuencias pasan por CON_DIFERENCIA_RECEPCION. ASIGNADO,
+    CUSTODIA_REPARTIDOR, RUTA_INICIADA e INTENTO_EXITOSO llevan la hoja de hoy del repartidor de `actores`
+    (ADR-029 §3, D-02 de 3.3)."""
+    if tipo in _CON_HOJA:
         return payload_rutas(tipo, hoja_de(s, actores["repartidor"]))
     if tipo is T.SINIESTRO:
         return dict(PAYLOAD_SINIESTRO)
@@ -151,9 +174,10 @@ def _registrar_secuencia(s: Session, envio_id: uuid.UUID, pasos: Sequence[Paso],
             ubicacion_id=UBICACION,
             payload=_payload(tipo, payload, actores, zona, s),
         )
+        _salida_si_cabe(s, actores, tipo)
         try:
             registrar_evento(s, ev)
-        except (TransicionInvalida, HojaInvalida):
+        except (TransicionInvalida, *_RECHAZOS_RUTA):
             # D-05: el rechazo no inserta nada; la secuencia sigue. ADR-029 §3: las secuencias al azar llegan
             # a ASIGNADO por CORRECCION (sin hoja vigente) y ahí la ruta pide hoja (HojaInvalida).
             pass
@@ -253,14 +277,7 @@ SECUENCIAS_BULTOS = st.lists(
 _DEL_ENVIO = frozenset({T.RECAUDO_COBRADO, T.RECAUDO_LEGALIZADO, T.RECAUDO_GIRADO, T.CARGO_GENERADO})
 #: Rechazos de la conducta (D-05): no insertan nada y la secuencia sigue.
 #: ADR-029 §3: rutas antes que custodio (HojaInvalida sin hoja vigente, HojaDeOtroRepartidor).
-_RECHAZOS = (
-    TransicionInvalida,
-    EventoSinPermiso,
-    CustodioInvalido,
-    BultoNoEncontrado,
-    HojaInvalida,
-    HojaDeOtroRepartidor,
-)
+_RECHAZOS = (TransicionInvalida, EventoSinPermiso, CustodioInvalido, BultoNoEncontrado, *_RECHAZOS_RUTA)
 
 
 def _verificar_bultos(s: Session, envio_id: uuid.UUID, monto: Decimal | None) -> None:
@@ -305,6 +322,7 @@ def _caso_bultos(
             ubicacion_id=UBICACION,
             payload=_payload(tipo, payload, actores, zona, s),
         )
+        _salida_si_cabe(s, actores, tipo)
         antes = bultos_detalle(s, r.envio_id), proyeccion_guardada(s, r.envio_id)
         try:
             registrar_evento(s, ev)

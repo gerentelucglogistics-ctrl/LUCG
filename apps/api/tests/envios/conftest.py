@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.permisos import PERMISOS
 from app.modules.envios.derivacion import EventoAplicable, Proyeccion, ProyeccionEnvio, derivar_envio
-from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo
+from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo, EventoRegistrado
 from app.modules.envios.estados import (
     ActorTipo,
     EstadoFacturacion,
@@ -171,7 +171,7 @@ def llevar_a_ruta(
         ev = de_usuario(actores, tipo, envio_id=envio_id, bulto_id=bulto_id, payload=payload)
         registrar_evento(s, ev)
     for tipo in (TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.RUTA_INICIADA):
-        if tipo is TipoEvento.RUTA_INICIADA and _estado_hoja(s, hoja.id) == "ABIERTA":
+        if tipo is TipoEvento.RUTA_INICIADA:
             registrar_salida_prueba(s, hoja)
         ev = nuevo_evento(
             tipo,
@@ -186,7 +186,7 @@ def llevar_a_ruta(
 
 def entregar_bulto(
     s: Session, actores: Actores, envio_id: uuid.UUID, bulto_id: uuid.UUID | None = None
-) -> None:
+) -> EventoRegistrado:
     """INTENTO_EXITOSO del repartidor de `actores` sobre un bulto EN_RUTA (o todo el envío, sin `bulto_id`)
     con su hoja de hoy (D-05 de 3.3: entrega por bulto)."""
     repartidor = actores["repartidor"]
@@ -199,14 +199,7 @@ def entregar_bulto(
         bulto_id=bulto_id,
         payload=payload,
     )
-    registrar_evento(s, ev)
-
-
-def _estado_hoja(s: Session, hoja_id: uuid.UUID) -> str:
-    estado: str = s.execute(
-        text("select estado::text from app.hojas_ruta where id = :h"), {"h": hoja_id}
-    ).scalar_one()
-    return estado
+    return registrar_evento(s, ev)
 
 
 _SIN_LICENCIA = text(
@@ -215,12 +208,19 @@ _SIN_LICENCIA = text(
 )
 
 
-def registrar_salida_prueba(s: Session, hoja: "HojaPrueba") -> None:
+def registrar_salida_prueba(s: Session, hoja: "HojaPrueba | uuid.UUID") -> None:
     """Registra la salida de la hoja ABIERTA por el módulo `hojas_ruta` (la hoja pasa a EN_CURSO; nunca un
-    UPDATE de la prueba). Exige al menos un bulto EN_PODER_REPARTIDOR en la hoja y un vehículo apto (los de
-    `hoja_de`). La ficha de `crear_actor` nace sin documentos: si no tiene licencia, se le da una A2 vigente
-    (como `crear_repartidor_con_usuario`). Corre con el contexto de la sesión; no confirma."""
-    ficha = hoja.repartidor_ficha_id
+    UPDATE de la prueba); con la hoja ya EN_CURSO o CERRADA no hace nada (una sola salida por hoja). Exige
+    al menos un bulto EN_PODER_REPARTIDOR en la hoja y un vehículo apto (los de `hoja_de`). La ficha de
+    `crear_actor` nace sin documentos: si no tiene licencia, se le da una A2 vigente (como
+    `crear_repartidor_con_usuario`). Acepta la `HojaPrueba` o el id de la hoja. Corre con el contexto de la
+    sesión; no confirma."""
+    hoja_id = hoja if isinstance(hoja, uuid.UUID) else hoja.id
+    estado, ficha = s.execute(
+        text("select estado::text, repartidor_id from app.hojas_ruta where id = :h"), {"h": hoja_id}
+    ).one()
+    if estado != "ABIERTA":
+        return
     if s.execute(_SIN_LICENCIA, {"r": ficha}).scalar_one():
         licencia = {
             "tipo": "LICENCIA",
@@ -238,7 +238,7 @@ def registrar_salida_prueba(s: Session, hoja: "HojaPrueba") -> None:
     usuario = s.execute(
         text("select usuario_id from app.repartidores where id = :r"), {"r": ficha}
     ).scalar_one()
-    hojas._salida(s, uuid.UUID(str(usuario)), hoja.id, SalidaIn())
+    hojas._salida(s, uuid.UUID(str(usuario)), hoja_id, SalidaIn())
 
 
 @dataclass(frozen=True)

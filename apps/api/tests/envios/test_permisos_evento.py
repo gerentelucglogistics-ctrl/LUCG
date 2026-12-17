@@ -42,12 +42,14 @@ from tests.envios.conftest import (
     UBICACION,
     Actores,
     HojaPrueba,
+    bultos_detalle,
     datos_envio,
     de_usuario,
     hoja_de,
     nuevo_evento,
     payload_bodega,
     payload_rutas,
+    registrar_salida_prueba,
     zona_de_catalogo,
 )
 from tests.fabricas import crear_actor, crear_cuenta, fijar_contexto, poner_estado_cuenta
@@ -277,10 +279,17 @@ def _campos(s: Session, tipo: TipoEvento, hoja: HojaPrueba, entrega: uuid.UUID) 
 #: (el actor) no lo admite. La troncal GUIA_CREADA·TRANSFERENCIA sí (tests/envios/test_custodia.py).
 #: ADR-029 §3: rutas va antes que custodio y la hoja del bulto (o la del payload) no es del
 #: superadministrador → HojaDeOtroRepartidor en lugar de CustodioInvalido.
+#: D-02 de 3.3: RUTA_INICIADA e INTENTO_EXITOSO exigen que la hoja vigente del bulto sea del actor; la del
+#: superadministrador no lo es → HojaDeOtroRepartidor.
 EXCEPCIONES: dict[tuple[TipoEvento, str], type[ErrorDominio]] = {
     (_T.CUSTODIA_REPARTIDOR, "superadministrador"): HojaDeOtroRepartidor,
     (_T.TRANSFERENCIA, "superadministrador"): HojaDeOtroRepartidor,
+    (_T.RUTA_INICIADA, "superadministrador"): HojaDeOtroRepartidor,
+    (_T.INTENTO_EXITOSO, "superadministrador"): HojaDeOtroRepartidor,
 }
+#: Tipos que el repartidor del caso registra sobre un bulto que él tiene en su hoja (D-02 de 3.3): la
+#: preparación se hace con su hoja y él recibe y sale a ruta.
+_DEL_REPARTIDOR = frozenset({_T.CUSTODIA_REPARTIDOR, _T.RUTA_INICIADA, _T.INTENTO_EXITOSO})
 
 
 def test_origen_cubre_todo_tipo_de_usuario() -> None:
@@ -320,9 +329,12 @@ def _preparar(
     cuenta: uuid.UUID,
     camino: tuple[TipoEvento, ...],
     hoja: HojaPrueba | None = None,
+    receptor: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Envío GUIA_CREADA con recaudo (lo crea el coordinador) llevado por `camino` con actores con permiso.
-    Los eventos de rutas van con `hoja` (por defecto la del repartidor de `actores`, el que recibe)."""
+    Los eventos de rutas van con `hoja` (por defecto la del repartidor de `actores`); CUSTODIA_REPARTIDOR y
+    RUTA_INICIADA los registra `receptor` (por defecto ese repartidor), el dueño de la hoja. Antes de
+    RUTA_INICIADA se registra la salida de la hoja (D-02 de 3.3)."""
     r = registrar_evento(
         s,
         de_usuario(actores, _T.ENVIO_CREADO),
@@ -331,9 +343,14 @@ def _preparar(
     repartidor = actores["repartidor"]
     hoja = hoja or hoja_de(s, repartidor)
     for tipo in camino:
-        registrar_evento(
-            s, de_usuario(actores, tipo, envio_id=r.envio_id, **_campos(s, tipo, hoja, repartidor))
-        )
+        campos = _campos(s, tipo, hoja, repartidor)
+        if tipo is _T.RUTA_INICIADA:
+            registrar_salida_prueba(s, hoja)
+        if tipo in (_T.CUSTODIA_REPARTIDOR, _T.RUTA_INICIADA):
+            ev = nuevo_evento(tipo, _U, actor_id=receptor or repartidor, envio_id=r.envio_id, **campos)
+        else:
+            ev = de_usuario(actores, tipo, envio_id=r.envio_id, **campos)
+        registrar_evento(s, ev)
     return r.envio_id
 
 
@@ -353,11 +370,22 @@ def test_permiso_por_tipo_y_rol(sesion_lucg: Session, actores: Actores, tipo: Ti
     actor = crear_actor(s, rol, cuenta_id=cuenta)
     # Hoja del propio repartidor del caso (ADR-029 §3); los demás roles mandan la del de `actores`.
     hoja = hoja_de(s, actor if rol == "repartidor" else actores["repartidor"])
-    # El ASIGNADO previo va a la hoja de quien recibe: el actor del caso si recibe él (CUSTODIA_REPARTIDOR).
-    previa = hoja if tipo is _T.CUSTODIA_REPARTIDOR else None
-    envio_id = None if camino is None else _preparar(s, actores, cuenta, camino, previa)
+    # El ASIGNADO previo va a la hoja de quien recibe: el repartidor del caso si el evento es suyo sobre un
+    # bulto que él tiene (recibir, salir a ruta, entregar; D-02 de 3.3).
+    suyo = rol == "repartidor" and tipo in _DEL_REPARTIDOR
+    previa, receptor = (hoja, actor) if suyo or tipo is _T.CUSTODIA_REPARTIDOR else (None, None)
+    envio_id = None if camino is None else _preparar(s, actores, cuenta, camino, previa, receptor)
+    if tipo is _T.RUTA_INICIADA:  # D-02 de 3.3: bodega registra la salida de la hoja del bulto
+        registrar_salida_prueba(s, previa or hoja_de(s, actores["repartidor"]))
+    # D-05 de 3.3: INTENTO_PARCIAL de usuario va por bulto (sin bulto_id es PAYLOAD_INVALIDO).
+    bulto = bultos_detalle(s, envio_id)[0]["id"] if tipo is _T.INTENTO_PARCIAL and envio_id else None
     ev = nuevo_evento(
-        tipo, _U, actor_id=actor, envio_id=envio_id, **_campos(s, tipo, hoja, actores["repartidor"])
+        tipo,
+        _U,
+        actor_id=actor,
+        envio_id=envio_id,
+        bulto_id=bulto,
+        **_campos(s, tipo, hoja, actores["repartidor"]),
     )
     nuevo = _nuevo(cuenta) if camino is None else None
     antes = _foto(s, cuenta)
