@@ -11,11 +11,16 @@ Reexporta las de `/sync/eventos` (`tests/sync/conftest.py`: `actores` con repart
 - `entrega_lista(bultos=2, reglas=..., monto_recaudo=...)`: envío de una cuenta con contrato configurable y
   `bultos` bultos EN_RUTA en la hoja EN_CURSO de hoy del repartidor A (ASIGNADO → CUSTODIA_REPARTIDOR →
   salida → RUTA_INICIADA, todo por `registrar_evento`, nunca INSERT).
+- `jpeg()` y `entregar(s, ctx, lista, ...)`: el ítem ENTREGA aceptado con evidencias declaradas cuyos bytes
+  JPEG se devuelven para subirlos después (planes 10 y siguientes).
 """
 
+import hashlib
+import secrets
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -23,11 +28,13 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.modules.entregas.servicio import registrar_entrega
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from app.modules.hojas_ruta.comun import hoja_sin_candado
 from app.modules.sync.comun import ContextoLote
+from app.modules.sync.esquemas import ItemSyncIn
 from app.modules.sync.tipos import custodia_repartidor
 from tests.dispositivos.conftest import (  # noqa: F401 (fixtures de pytest)
     actores,
@@ -178,3 +185,64 @@ def entrega_lista(
         return EntregaLista(cuenta, e.envio_id, list(e.bultos), hoja_a, ctx.actor)
 
     return _entrega_lista
+
+
+def jpeg(tamano: int = 2048) -> bytes:
+    """Bytes que empiezan con la firma JPEG (`ff d8 ff`), distintos en cada llamada."""
+    return b"\xff\xd8\xff\xe0" + secrets.token_bytes(tamano - 4)
+
+
+@dataclass(frozen=True)
+class Entregada:
+    """Ítem ENTREGA aceptado: su id (`entrega_id`) y los bytes de cada evidencia declarada, por id."""
+
+    entrega_id: uuid.UUID
+    archivos: dict[uuid.UUID, tuple[str, bytes]]  # id → (clase, bytes)
+
+    def de_clase(self, clase: str) -> list[uuid.UUID]:
+        return [i for i, (c, _) in self.archivos.items() if c == clase]
+
+
+def entregar(
+    s: Session,
+    ctx: ContextoLote,
+    lista: EntregaLista,
+    *,
+    bultos: list[uuid.UUID] | None = None,
+    clases: tuple[str, ...] = ("FOTO",),
+    hora: datetime | None = None,
+    documento: str = "12345678",
+    **payload: Any,
+) -> Entregada:
+    """Entrega al destinatario con evidencias de `clases`; `payload` reemplaza claves (None las quita)."""
+    archivos = {uuid.uuid4(): (c, jpeg()) for c in clases}
+    p: dict[str, Any] = {
+        "envio_id": str(lista.envio_id),
+        "bultos": [str(b) for b in (lista.bultos if bultos is None else bultos)],
+        "receptor": {
+            "tipo": "DESTINATARIO",
+            "nombre": "Ana Pérez",
+            "documento_tipo": "CC",
+            "documento": documento,
+        },
+        "evidencias": [
+            {"id": str(i), "clase": c, "sha256": hashlib.sha256(d).hexdigest(), "bytes": len(d)}
+            for i, (c, d) in archivos.items()
+        ],
+        "ubicacion": {
+            "lat": 7.8839,
+            "lon": -76.6273,
+            "precision_m": 12,
+            "hora": datetime.now(UTC).isoformat(),
+        },
+    }
+    p.update(payload)
+    item = ItemSyncIn(
+        id=uuid.uuid4(),
+        tipo="ENTREGA",
+        hora_dispositivo=hora or datetime.now(UTC),
+        payload={k: v for k, v in p.items() if v is not None},
+    )
+    out = registrar_entrega(s, ctx, item)
+    assert out.resultado == "aceptado", out
+    return Entregada(item.id, archivos)

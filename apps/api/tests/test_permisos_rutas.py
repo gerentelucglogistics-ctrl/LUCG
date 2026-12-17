@@ -60,6 +60,8 @@ _403_POR_DATOS.update(
         ("POST", f"{_PREFIJO}/hojas-ruta/mia/transferencias"): _TELEFONO,
         # Plan 08 (D-02, D-13): la cola también exige el teléfono registrado de la sesión (el revocado pasa).
         ("POST", f"{_PREFIJO}/sync/eventos"): _TELEFONO,
+        # Fase 3.3 (D-20): la subida de evidencias, como la cola, exige el teléfono registrado de la sesión.
+        ("POST", f"{_PREFIJO}/evidencias/{{evidencia_id}}"): _TELEFONO,
     }
 )
 
