@@ -10,7 +10,9 @@
 - `registrar_salida` (D-17): hoja ABIERTA, al menos un bulto EN_PODER_REPARTIDOR y aptitud re-evaluada;
   guarda quién autoriza (el usuario de la sesión), la hora del servidor, la del dispositivo y el kilometraje,
   y pasa la hoja a EN_CURSO. **No** es evento del envío: este módulo no escribe en `app.eventos`.
-- `listar_hojas` y `detalle_hoja`: lecturas sin datos del destinatario (T-3.1-35).
+- `listar_hojas` y `detalle_hoja`: lecturas sin datos del destinatario (T-3.1-35). Llevan el recaudo en
+  efectivo en poder del repartidor (D-16, D-24; `entregas.recaudo`) solo con el permiso `recaudo.ver`; sin
+  él, null (T-3.3-45). La lista hace una sola consulta de recaudo para todas las hojas de la fecha.
 
 Las escrituras son idempotentes (regla 4) y guardan solo el id de la hoja en `app.idempotencia` (WR-05: sin
 nombres); un reenvío relee el detalle. Toda escritura queda en `app.auditoria` (objeto `hojas_ruta`) con ids y
@@ -29,7 +31,9 @@ from app.core.auditoria import auditar
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente_sin_datos
+from app.core.permisos import permisos_de
 from app.core.restricciones import savepoint
+from app.modules.entregas.recaudo import recaudo_en_poder_por_hoja
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.hojas_ruta.comun import (
@@ -128,16 +132,28 @@ _BULTOS = text(
 # --- lecturas --------------------------------------------------------------------------------------------
 
 
+def _ve_recaudo(principal: Principal) -> bool:
+    """D-24: solo `recaudo.ver` ve el dinero; bodega ve la hoja con `recaudo_en_poder` null (T-3.3-45)."""
+    return "recaudo.ver" in permisos_de(principal.roles)
+
+
 def listar_hojas(s: Session, principal: Principal, fecha: date | None) -> list[HojaResumenOut]:
-    """Hojas de la fecha (por defecto hoy en Bogotá) con cuántos bultos están por recibir y recibidos."""
+    """Hojas de la fecha (por defecto hoy en Bogotá) con cuántos bultos están por recibir y recibidos y, con
+    `recaudo.ver`, el recaudo en poder (una consulta para todas las hojas)."""
     fijar_contexto(s, principal)
-    filas = s.execute(_LISTA, {"f": fecha or hoy_bogota(), "asignado": _ASIGNADO}).mappings()
-    return [HojaResumenOut.model_validate(dict(f)) for f in filas]
+    filas = [
+        dict(f) for f in s.execute(_LISTA, {"f": fecha or hoy_bogota(), "asignado": _ASIGNADO}).mappings()
+    ]
+    if _ve_recaudo(principal):
+        en_poder = recaudo_en_poder_por_hoja(s, [f["id"] for f in filas])
+        for f in filas:
+            f["recaudo_en_poder"] = en_poder[f["id"]]
+    return [HojaResumenOut.model_validate(f) for f in filas]
 
 
 def detalle_hoja(s: Session, principal: Principal, hoja_id: uuid.UUID) -> HojaOut:
     fijar_contexto(s, principal)
-    return _detalle(s, hoja_id)
+    return _detalle(s, hoja_id, ver_recaudo=_ve_recaudo(principal))
 
 
 def _bulto(f: Any) -> BultoHojaOut:
@@ -161,9 +177,10 @@ def bultos_de_hoja(s: Session, hoja_id: uuid.UUID) -> list[BultoHojaOut]:
     return [_bulto(f) for f in s.execute(_BULTOS, {"h": hoja_id}).mappings()]
 
 
-def _detalle(s: Session, hoja_id: uuid.UUID) -> HojaOut:
+def _detalle(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> HojaOut:
     """Cabecera, bultos por recibir y recibidos y avisos: los de aptitud en la fecha de la hoja (D-16), el
-    repartidor sin municipios (P5) y, ya con la salida, los asignados que no recibió (P3)."""
+    repartidor sin municipios (P5) y, ya con la salida, los asignados que no recibió (P3). Con `ver_recaudo`,
+    el recaudo en poder (D-24 de 3.3)."""
     h = s.execute(_DETALLE, {"h": hoja_id}).mappings().one_or_none()
     if h is None:
         raise HojaNoEncontrada()
@@ -183,6 +200,8 @@ def _detalle(s: Session, hoja_id: uuid.UUID) -> HojaOut:
         avisos.append(AvisoHojaOut(codigo="ASIGNADOS_SIN_RECIBIR", cantidad=len(asignados)))
 
     cabecera = {k: v for k, v in h.items() if k != "sin_municipios"}
+    if ver_recaudo:
+        cabecera["recaudo_en_poder"] = recaudo_en_poder_por_hoja(s, [hoja_id])[hoja_id]
     return HojaOut(**cabecera, asignados=asignados, recibidos=recibidos, avisos=avisos)
 
 
@@ -196,18 +215,20 @@ def _escribir(
     ambito: str,
     clave: str,
     cuerpo: dict[str, Any],
-    ejecutar: Callable[[uuid.UUID], HojaOut],
+    ejecutar: Callable[[uuid.UUID, bool], HojaOut],
 ) -> HojaOut:
-    """Envoltorio común: contexto, idempotencia con solo el id guardado y relectura del detalle."""
+    """Envoltorio común: contexto, idempotencia con solo el id guardado y relectura del detalle (con el
+    recaudo en poder solo si el principal tiene `recaudo.ver`)."""
     fijar_contexto(s, principal)
     actor = uuid.UUID(principal.user_id)
+    ver_recaudo = _ve_recaudo(principal)
     hoja, _ = idempotente_sin_datos(
         s,
         ambito=ambito,
         clave=clave,
         cuerpo=cuerpo,
-        ejecutar=lambda: ejecutar(actor),
-        releer=lambda i: _detalle(s, i),
+        ejecutar=lambda: ejecutar(actor, ver_recaudo),
+        releer=lambda i: _detalle(s, i, ver_recaudo=ver_recaudo),
     )
     return hoja
 
@@ -237,11 +258,11 @@ def crear_hoja(s: Session, principal: Principal, datos: HojaIn, clave: str) -> H
         ambito="hojas_ruta.crear",
         clave=clave,
         cuerpo=datos.model_dump(mode="json"),
-        ejecutar=lambda actor: _crear(s, actor, datos),
+        ejecutar=lambda actor, ver: _crear(s, actor, datos, ver),
     )
 
 
-def _crear(s: Session, actor: uuid.UUID, datos: HojaIn) -> HojaOut:
+def _crear(s: Session, actor: uuid.UUID, datos: HojaIn, ver_recaudo: bool) -> HojaOut:
     hoy = hoy_bogota()
     fecha = datos.fecha or hoy
     if not hoy <= fecha <= hoy + timedelta(days=MAX_DIAS_ADELANTE):
@@ -280,7 +301,7 @@ def _crear(s: Session, actor: uuid.UUID, datos: HojaIn) -> HojaOut:
         despues={"repartidor_id": str(repartidor), "fecha": fecha.isoformat(), "vehiculo_id": str(vehiculo)},
         motivo=None,
     )
-    return _detalle(s, hoja_id)
+    return _detalle(s, hoja_id, ver_recaudo=ver_recaudo)
 
 
 def cambiar_vehiculo(
@@ -293,11 +314,13 @@ def cambiar_vehiculo(
         ambito="hojas_ruta.vehiculo",
         clave=clave,
         cuerpo={"hoja_ruta_id": str(hoja_id), **datos.model_dump(mode="json")},
-        ejecutar=lambda actor: _cambiar_vehiculo(s, actor, hoja_id, datos.vehiculo_id),
+        ejecutar=lambda actor, ver: _cambiar_vehiculo(s, actor, hoja_id, datos.vehiculo_id, ver),
     )
 
 
-def _cambiar_vehiculo(s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, vehiculo: uuid.UUID) -> HojaOut:
+def _cambiar_vehiculo(
+    s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, vehiculo: uuid.UUID, ver_recaudo: bool
+) -> HojaOut:
     h = hoja_para_actualizar(s, hoja_id)
     if h.estado != _ABIERTA:
         raise HojaNoAbierta()
@@ -314,7 +337,7 @@ def _cambiar_vehiculo(s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, vehiculo
             despues={"vehiculo_id": str(vehiculo)},
             motivo=None,
         )
-    return _detalle(s, hoja_id)
+    return _detalle(s, hoja_id, ver_recaudo=ver_recaudo)
 
 
 def registrar_salida(
@@ -328,11 +351,13 @@ def registrar_salida(
         ambito="hojas_ruta.salida",
         clave=clave,
         cuerpo={"hoja_ruta_id": str(hoja_id), "km": datos.km},
-        ejecutar=lambda actor: _salida(s, actor, hoja_id, datos),
+        ejecutar=lambda actor, ver: _salida(s, actor, hoja_id, datos, ver),
     )
 
 
-def _salida(s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: SalidaIn) -> HojaOut:
+def _salida(
+    s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: SalidaIn, ver_recaudo: bool = False
+) -> HojaOut:
     h: Hoja = hoja_para_actualizar(s, hoja_id)
     if h.estado != _ABIERTA:
         raise SalidaYaRegistrada()
@@ -358,4 +383,4 @@ def _salida(s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: SalidaIn) -
         },
         motivo=None,
     )
-    return _detalle(s, hoja_id)
+    return _detalle(s, hoja_id, ver_recaudo=ver_recaudo)
