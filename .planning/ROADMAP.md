@@ -774,7 +774,7 @@ Plans:
 - [x] 03.3-16-PLAN.md — (ola 10) driver: pantalla de entrega con guía de fotos, firma y recaudo
 - [x] 03.3-17-PLAN.md — (ola 11) driver: «Iniciar ruta», parada, estados y motivos de rechazo
 - [x] 03.3-18-PLAN.md — (ola 12) e2e: repartidores 5 y 6 y compuerta de entrega sin red en Chromium y WebKit
-- [ ] 03.3-19-PLAN.md — (ola 13) suite desde cero, ciclo 1 en dev con 0023 y 0024 y compuerta en dev
+- [x] 03.3-19-PLAN.md — (ola 13) suite desde cero, ciclo 1 en dev con 0023 y 0024 y compuerta en dev
 - [ ] 03.3-20-PLAN.md — (ola 14) trazabilidad, requisitos, ciclo 2 y promoción a prod
 
 ### Phase 3.4: Novedades, política de intentos, cierre de ruta, FALTANTE
