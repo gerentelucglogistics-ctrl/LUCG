@@ -147,3 +147,30 @@ describe("HojasRuta", () => {
     expect(await screen.findByText(/Sin conexión/)).toBeInTheDocument();
   });
 });
+
+describe("Recaudo en poder por hoja (D-16, D-24)", () => {
+  it("muestra la columna numérica en pesos, también con $ 0", async () => {
+    responder(() => ({
+      data: [hoja({ recaudo_en_poder: "70000.00" }), hoja({ id: "h2", numero: 13, recaudo_en_poder: "0" })],
+    }));
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Hojas de ruta" });
+    expect(within(tabla).getByRole("columnheader", { name: "Recaudo en poder" })).toBeInTheDocument();
+    expect(within(tabla).getByText("$ 70.000")).toBeInTheDocument();
+    expect(within(tabla).getByText("$ 0")).toBeInTheDocument();
+  });
+
+  it("si todas las hojas vienen en null no muestra la columna", async () => {
+    responder(() => ({ data: [hoja({ recaudo_en_poder: null }), hoja({ id: "h2", numero: 13, recaudo_en_poder: null })] }));
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Hojas de ruta" });
+    expect(within(tabla).queryByRole("columnheader", { name: "Recaudo en poder" })).not.toBeInTheDocument();
+  });
+
+  it("sin el campo (respuesta sin permiso) tampoco la muestra", async () => {
+    responder();
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Hojas de ruta" });
+    expect(within(tabla).queryByRole("columnheader", { name: "Recaudo en poder" })).not.toBeInTheDocument();
+  });
+});

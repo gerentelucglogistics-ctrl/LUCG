@@ -494,3 +494,27 @@ describe("HojaRuta", () => {
     expect(fuente).not.toMatch(/fecha_limite|municipios\.includes|capacidad *[<>]/);
   });
 });
+
+describe("Recaudo en efectivo en poder (D-16, D-24)", () => {
+  it("con recaudo_en_poder muestra el dato en pesos", async () => {
+    responder({ ficha: hoja({ recaudo_en_poder: "70000.00" }) });
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    const termino = screen.getByText("Recaudo en efectivo en poder");
+    expect(termino.nextElementSibling).toHaveTextContent("$ 70.000");
+  });
+
+  it("con 0 muestra «$ 0»", async () => {
+    responder({ ficha: hoja({ recaudo_en_poder: "0.00" }) });
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    expect(screen.getByText("Recaudo en efectivo en poder").nextElementSibling).toHaveTextContent("$ 0");
+  });
+
+  it("con null (sin permiso) no muestra el dato", async () => {
+    responder({ ficha: hoja({ recaudo_en_poder: null }) });
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    expect(screen.queryByText("Recaudo en efectivo en poder")).not.toBeInTheDocument();
+  });
+});
