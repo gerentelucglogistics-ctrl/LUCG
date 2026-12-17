@@ -1,4 +1,4 @@
-// «Salir» sin perder pendientes (D-04, D-09). Con recepciones por subir (o rechazos sin ver) del usuario de la sesión no
+// «Salir» sin perder pendientes (D-04, D-09). Con recepciones o fotos por subir (o rechazos sin ver) del usuario de la sesión no
 // se sale: un diálogo pide conectarse y esperar. Sin pendientes se vuelve a contar en Dexie, se borran los datos locales
 // y solo después se cierra la sesión: si el borrado falla (otro ítem llegó a la cola entretanto), la sesión sigue
 // abierta. Los ítems de otro usuario no impiden salir (CR-01): se quedan en la cola hasta que su dueño ingrese aquí.
@@ -18,13 +18,28 @@ const TEXTOS = {
   fallo: "No pudimos salir. Toca «Salir» de nuevo.",
 } as const;
 
-const textoSinSubir = (n: number) =>
-  `Tienes ${n} ${n === 1 ? "recepción" : "recepciones"} sin subir. Conéctate y espera a que suban antes de salir.`;
+interface Pendientes {
+  items: number;
+  fotos: number;
+}
 
-/** Pendientes del usuario de la sesión que impiden salir: por subir más rechazados no vistos. */
-async function contarPendientes(): Promise<number> {
+const textoItems = (n: number) => `${n} ${n === 1 ? "recepción" : "recepciones"}`;
+const textoFotos = (n: number) => `${n} ${n === 1 ? "foto" : "fotos"}`;
+
+/** «Tienes 2 recepciones y 3 fotos sin subir…» con lo que haya de cada uno (WR-05). */
+function textoSinSubir({ items, fotos }: Pendientes): string {
+  const partes = [items > 0 ? textoItems(items) : null, fotos > 0 ? textoFotos(fotos) : null].filter(Boolean).join(" y ");
+  return `Tienes ${partes} sin subir. Conéctate y espera a que suban antes de salir.`;
+}
+
+/**
+ * Pendientes del usuario de la sesión que impiden salir: por subir más rechazados no vistos, y las fotos y firmas de sus
+ * entregas por subir o rechazadas sin ver (WR-05: con otro usuario nunca subirían). Null si no hay nada.
+ */
+async function contarPendientes(): Promise<Pendientes | null> {
   const c = await leerContadores();
-  return c.porSincronizar + c.rechazadosNoVistos;
+  const p = { items: c.porSincronizar + c.rechazadosNoVistos, fotos: c.fotos + c.fotosRechazadas };
+  return p.items + p.fotos > 0 ? p : null;
 }
 
 export function Salir() {
@@ -40,14 +55,14 @@ export function Salir() {
     try {
       // Se cuenta en Dexie al tocar (el contador de la cabecera puede ir atrasado) con los mismos criterios de la cabecera.
       const n = await contarPendientes();
-      if (n > 0) return setAviso(textoSinSubir(n));
+      if (n) return setAviso(textoSinSubir(n));
       try {
         await borrarDatosLocales();
       } catch (e) {
         if (!(e instanceof Error && e.message === "HAY_PENDIENTES")) throw e;
         // Carrera: algo del usuario entró a la cola entre el conteo y el borrado. Si ya subió, se vuelve a tocar «Salir».
         const ahora = await contarPendientes();
-        if (ahora > 0) return setAviso(textoSinSubir(ahora));
+        if (ahora) return setAviso(textoSinSubir(ahora));
         return setFallo(true);
       }
       // Cierre local: funciona aunque no haya señal.

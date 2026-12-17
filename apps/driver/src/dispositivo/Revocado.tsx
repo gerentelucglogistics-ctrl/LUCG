@@ -41,7 +41,10 @@ type Limpieza = "esperando" | "hecha" | "bloqueada";
  * datos personales de la ruta (D-09). La limpieza se reintenta cada vez que cambian los contadores.
  */
 export function Revocado({ motivo }: { motivo: MotivoRevocacion | null }) {
-  const { porSincronizar, rechazadosNoVistos } = useContadoresCola();
+  const c = useContadoresCola();
+  // WR-05: las fotos y firmas por subir esperan como los ítems; las rechazadas se ven en «No se pudo subir».
+  const porSincronizar = c.porSincronizar + c.fotos;
+  const rechazadosNoVistos = c.rechazadosNoVistos + c.fotosRechazadas;
   const [limpieza, setLimpieza] = useState<Limpieza>("esperando");
 
   useEffect(() => {

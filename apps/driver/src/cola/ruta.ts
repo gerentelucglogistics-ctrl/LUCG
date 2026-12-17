@@ -214,7 +214,8 @@ export async function asegurarUsuario(usuarioId: string): Promise<void> {
  * (con el documento del receptor, CR-01), los rechazados ya vistos
  * del usuario de la sesión con sus fotos (IN-03) y meta salvo `dispositivo_id`, `seq` y `persistente` (sin `seq` un ítem nuevo podría
  * quedar antes que los que siguen en la cola, D-18). Con ítems por terminar **del usuario de la sesión**
- * (`meta.usuario_id`) lanza HAY_PENDIENTES y no borra nada. Los ítems de otro usuario no bloquean ni se borran (CR-01):
+ * (`meta.usuario_id`), o con fotos y firmas suyas por subir o rechazadas sin ver (WR-05), lanza HAY_PENDIENTES y no
+ * borra nada. Los ítems de otro usuario no bloquean ni se borran (CR-01):
  * cada uno lleva su guía y su código, y siguen en la cola hasta que su dueño ingrese aquí. Sin `meta.usuario_id` no se
  * sabe de quién es cada ítem y cualquiera bloquea. Tras la revocación (`conservarTelefono`) también quedan `telefono` y
  * `motivo_revocacion`: sin ellos la pantalla «Teléfono desactivado» desaparecería antes de que el repartidor toque
@@ -228,6 +229,19 @@ export async function borrarDatosLocales({ conservarTelefono = false }: { conser
       const delUsuario = (e: EventoPendiente) => typeof usuario !== "string" || e.usuario_id === usuario;
       const propios = (await db.eventos_pendientes.toArray()).filter(delUsuario);
       if (propios.some(esBloqueante)) throw new Error("HAY_PENDIENTES");
+      // WR-05: fotos y firmas por subir (o rechazadas sin ver) también bloquean. La ENTREGA ya salió de la cola, pero
+      // mientras su evidencia no esté en el servidor la entrega no queda completa (D-20); con otro usuario nunca subiría.
+      // Las de una ENTREGA rechazada y vista no cuentan: nunca subirán y se borran aquí abajo (IN-03).
+      const deRechazosVistos = new Set(propios.filter(esRechazoVisto).map((e) => e.id));
+      const fotoBloqueante = await db.fotos_pendientes
+        .filter(
+          (f) =>
+            (typeof usuario !== "string" || f.usuario_id === usuario) &&
+            (f.estado === "pendiente" || f.estado === "rechazada") &&
+            !deRechazosVistos.has(f.entrega_id),
+        )
+        .count();
+      if (fotoBloqueante > 0) throw new Error("HAY_PENDIENTES");
       await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_enviados.clear(), db.borradores.clear()]);
       await borrarRechazosVistos(propios.filter(esRechazoVisto));
       await db.meta.where("clave").noneOf(conservar).delete();

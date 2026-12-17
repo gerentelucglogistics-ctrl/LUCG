@@ -20,6 +20,12 @@ const textoOtraPersona = (n: number) =>
     ? "Hay 1 recepción de otra persona guardada en este teléfono. Queda esperando a que esa persona vuelva a ingresar aquí."
     : `Hay ${n} recepciones de otra persona guardadas en este teléfono. Quedan esperando a que esa persona vuelva a ingresar aquí.`;
 
+// WR-05: fotos y firmas de entregas de otra persona que aún no suben.
+const textoFotosOtraPersona = (n: number) =>
+  n === 1
+    ? "Hay 1 foto de una entrega de otra persona sin subir. Sube cuando esa persona vuelva a ingresar aquí."
+    : `Hay ${n} fotos de entregas de otra persona sin subir. Suben cuando esa persona vuelva a ingresar aquí.`;
+
 /** `asegurarUsuario` falló: no se muestra nada del usuario anterior (WR-04). Un uuid de Supabase nunca vale esto. */
 const FALLO = "fallo";
 
@@ -36,7 +42,7 @@ export function CompuertaTelefono({ children }: { children: ReactNode }) {
   const sesion = useSesion();
   const telefono = useTelefono();
   const enLinea = useEnLinea();
-  const { deOtroUsuario } = useContadoresCola();
+  const { deOtroUsuario, fotosDeOtroUsuario } = useContadoresCola();
   const [consulta, setConsulta] = useState<Consulta | null>(null);
   const [intento, setIntento] = useState(0);
   // Usuario para el que `asegurarUsuario` ya terminó bien, o "fallo" (WR-04).
@@ -97,11 +103,12 @@ export function CompuertaTelefono({ children }: { children: ReactNode }) {
   if (estado === "ACTIVO" || (estado === "DESCONOCIDO" && consulta?.hayRuta)) {
     return (
       <>
-        {deOtroUsuario > 0 && (
-          <div className="bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))]">
-            <Aviso tipo="info">{textoOtraPersona(deOtroUsuario)}</Aviso>
+        {deOtroUsuario > 0 || fotosDeOtroUsuario > 0 ? (
+          <div className="flex flex-col gap-2 bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))]">
+            {deOtroUsuario > 0 ? <Aviso tipo="info">{textoOtraPersona(deOtroUsuario)}</Aviso> : null}
+            {fotosDeOtroUsuario > 0 ? <Aviso tipo="info">{textoFotosOtraPersona(fotosDeOtroUsuario)}</Aviso> : null}
           </div>
-        )}
+        ) : null}
         {children}
       </>
     );

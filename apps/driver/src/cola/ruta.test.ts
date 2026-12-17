@@ -281,13 +281,22 @@ describe("fotos de entregas rechazadas (IN-03, Pitfall 8)", () => {
     expect(await idsFotos()).toEqual(["f-aceptada", "f-sin-ver"]);
   });
 
-  it("borrarDatosLocales borra las fotos de la ENTREGA rechazada y vista del usuario y deja las de entregas aceptadas", async () => {
+  it("borrarDatosLocales borra las fotos de la ENTREGA rechazada y vista del usuario (no bloquean)", async () => {
     await db.meta.put({ clave: "usuario_id", valor: "U1" });
     await db.eventos_pendientes.add(entrega("vista", { estado: "rechazado", visto: true }));
-    await db.fotos_pendientes.bulkAdd([foto("f-vista", "vista"), foto("f-firma", "vista"), foto("f-aceptada", "aceptada")]);
+    await db.fotos_pendientes.bulkAdd([foto("f-vista", "vista"), foto("f-firma", "vista")]);
     await borrarDatosLocales();
     expect(await db.eventos_pendientes.count()).toBe(0);
-    expect(await idsFotos()).toEqual(["f-aceptada"]);
+    expect(await idsFotos()).toEqual([]);
+  });
+
+  it("borrarDatosLocales no sale con fotos de una entrega aceptada por subir y no borra nada (WR-05)", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.eventos_pendientes.add(entrega("vista", { estado: "rechazado", visto: true }));
+    await db.fotos_pendientes.bulkAdd([foto("f-vista", "vista"), foto("f-aceptada", "aceptada")]);
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
+    expect(await db.eventos_pendientes.count()).toBe(1);
+    expect(await idsFotos()).toEqual(["f-aceptada", "f-vista"]);
   });
 
   it("borrarDatosLocales no borra las fotos de la ENTREGA rechazada y vista de otro usuario", async () => {
@@ -472,6 +481,26 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     await asegurarUsuario("U9");
     const seq = await db.transaction("rw", db.eventos_pendientes, db.meta, siguienteSeq);
     expect(seq).toBe(10);
+  });
+
+  it("con fotos o firmas del usuario por subir lanza HAY_PENDIENTES y no borra nada (WR-05)", async () => {
+    await poblar();
+    await db.fotos_pendientes.add(foto("F1", "ENT-ACEPTADA"));
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
+    await expect(borrarDatosLocales({ conservarTelefono: true })).rejects.toThrow("HAY_PENDIENTES");
+    expect(await db.bultos_ruta.count()).toBe(3);
+    expect(await idsFotos()).toEqual(["F1"]);
+  });
+
+  it("con una foto del usuario rechazada sin ver lanza HAY_PENDIENTES; sin fotos suyas sale (WR-05)", async () => {
+    await poblar();
+    await db.fotos_pendientes.add({ ...foto("F1", "ENT-ACEPTADA"), estado: "rechazada", motivo: "EVIDENCIA_DISTINTA" });
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
+    await db.fotos_pendientes.delete("F1"); // «Entendido»
+    await db.fotos_pendientes.add(foto("F2", "ENT-OTRO", "U2"));
+    await borrarDatosLocales();
+    expect(await db.bultos_ruta.count()).toBe(0);
+    expect(await idsFotos()).toEqual(["F2"]); // las de otro usuario esperan a su dueño
   });
 
   it("tras la revocación también conserva seq y persistente", async () => {
