@@ -74,6 +74,23 @@ _PAYLOAD_INTERNO = (
     "repartidor_id",
     "entrega_repartidor_id",
 )
+# D-10 (ADR-031 §6, Pitfall 3): el documento del receptor de una entrega se guarda en el payload del
+# INTENTO_EXITOSO pero no sale en NINGUNA vista que muestre eventos (interna, de cuenta, custodia). Solo
+# `/envios/{id}/entregas` lo devuelve, y enmascarado.
+PAYLOAD_SENSIBLE = ("receptor_documento", "receptor_documento_tipo")
+
+
+def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """El payload sin las claves de `PAYLOAD_SENSIBLE` (D-10)."""
+    return {k: v for k, v in payload.items() if k not in PAYLOAD_SENSIBLE}
+
+
+def _vista_interna(detalle: dict[str, Any]) -> dict[str, Any]:
+    """Todo el detalle salvo el documento del receptor (D-10)."""
+    return {
+        **detalle,
+        "eventos": [{**ev, "payload": sin_sensibles(ev["payload"])} for ev in detalle["eventos"]],
+    }
 
 
 def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
@@ -86,7 +103,9 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
             {
                 **ev,
                 **dict.fromkeys(_EVENTO_INTERNO),
-                "payload": {k: v for k, v in ev["payload"].items() if k not in _PAYLOAD_INTERNO},
+                "payload": {
+                    k: v for k, v in sin_sensibles(ev["payload"]).items() if k not in _PAYLOAD_INTERNO
+                },
             }
             for ev in detalle["eventos"]
         ],
@@ -96,13 +115,14 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
 def obtener_envio(s: Session, envio_id: uuid.UUID, *, interno: bool = True) -> dict[str, Any]:
     """Envío visible en el contexto de `s`, con bultos, referencias y eventos. Si no, EnvioNoEncontrado.
 
-    `interno=False` (usuario de cuenta) devuelve la vista reducida (`_vista_cuenta`).
+    `interno=False` (usuario de cuenta) devuelve la vista reducida (`_vista_cuenta`). Ninguna de las dos
+    lleva el documento del receptor (D-10).
     """
     fila = s.execute(_DETALLE, {"id": envio_id}).mappings().one_or_none()
     if fila is None:
         raise EnvioNoEncontrado(envio_id)
     detalle = dict(fila)
-    return detalle if interno else _vista_cuenta(detalle)
+    return _vista_interna(detalle) if interno else _vista_cuenta(detalle)
 
 
 # --- Lecturas tipadas de entregas IMILE para otros módulos (ADR-006) -------------------------------------

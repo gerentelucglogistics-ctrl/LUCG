@@ -28,6 +28,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
+from app.modules.envios.consulta import sin_sensibles
 from app.modules.envios.derivacion import EventoAplicable, aplicar_envio, inicial_envio
 from app.modules.envios.errores import CadenaNoDerivable, EnvioNoEncontrado
 from app.modules.envios.estados import ActorTipo, TipoCustodia, TipoEvento
@@ -177,6 +178,8 @@ def _hora(valor: Any) -> datetime | None:
 
 
 def _aplicable(ev: Mapping[str, Any]) -> EventoAplicable:
+    # D-10: el payload entra sin `PAYLOAD_SENSIBLE` (documento del receptor); la derivación no lo usa y así
+    # ningún tramo ni campo futuro puede sacarlo.
     return EventoAplicable(
         id=uuid.UUID(ev["id"]),
         tipo=TipoEvento(ev["tipo"]),
@@ -184,7 +187,7 @@ def _aplicable(ev: Mapping[str, Any]) -> EventoAplicable:
         hora_servidor=datetime.fromisoformat(ev["hora_servidor"]),
         actor_id=_id(ev["actor_id"]),
         ubicacion_id=_id(ev["ubicacion_id"]),
-        payload=ev["payload"],
+        payload=sin_sensibles(ev["payload"]),
         bulto_id=_id(ev["bulto_id"]),
     )
 
