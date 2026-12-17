@@ -12,6 +12,17 @@ export type FaltaUbicacion = "SIN_PERMISO" | "SIN_POSICION";
 export type ResultadoGps = Ubicacion | { falta: FaltaUbicacion };
 
 const OPCIONES: PositionOptions = { enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 };
+// Con maximumAge de 1 min, una posición a más de un día del reloj del teléfono no es una hora creíble.
+const DESFASE_MAX_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Hora de la posición en ISO. WebKit puede dar `timestamp` en otra escala (año 58931 en la compuerta e2e de 3.3) y el
+ * servidor rechazaría la entrega entera: si no es creíble, vale la hora del teléfono (regla 7: se conserva la del dispositivo).
+ */
+function horaDePosicion(timestamp: number): string {
+  const ahora = Date.now();
+  return new Date(Number.isFinite(timestamp) && Math.abs(timestamp - ahora) <= DESFASE_MAX_MS ? timestamp : ahora).toISOString();
+}
 const PERMISO_DENEGADO = 1; // GeolocationPositionError.PERMISSION_DENIED
 
 /** Una lectura de la posición. Nunca lanza: devuelve el punto o `{falta}` (code 1 → SIN_PERMISO; el resto, SIN_POSICION). */
@@ -21,7 +32,7 @@ export function tomarPosicion(): Promise<ResultadoGps> {
     try {
       navigator.geolocation.getCurrentPosition(
         (p) =>
-          resolver({ lat: p.coords.latitude, lon: p.coords.longitude, precision_m: p.coords.accuracy, hora: new Date(p.timestamp).toISOString() }),
+          resolver({ lat: p.coords.latitude, lon: p.coords.longitude, precision_m: p.coords.accuracy, hora: horaDePosicion(p.timestamp) }),
         (e) => resolver({ falta: e.code === PERMISO_DENEGADO ? "SIN_PERMISO" : "SIN_POSICION" }),
         OPCIONES,
       );
