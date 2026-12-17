@@ -230,6 +230,28 @@ def test_ningun_externo_tiene_telefono_ni_sync() -> None:
     assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_3_2)
 
 
+NUEVOS_3_3 = {
+    "entregas.ver": {_S, _C},
+    "recaudo.ver": {_S, _C},
+}
+
+
+def test_permisos_de_entrega_y_recaudo() -> None:
+    """Fase 3.3 (D-10, D-16, D-24, ADR-031, A7, T-3.3-02): la prueba de entrega (documento enmascarado) y el
+    recaudo en poder los ven superadministrador y coordinador; bodega y repartidor no."""
+    for permiso, quienes in NUEVOS_3_3.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    assert permisos_de([_B]).isdisjoint(NUEVOS_3_3)
+    assert permisos_de([_R]).isdisjoint(NUEVOS_3_3)
+
+
+def test_ningun_externo_ve_entregas_ni_recaudo() -> None:
+    """T-3.3-01, T-3.3-02: la publicación de la prueba a la cuenta está diferida (HP-06); ningún rol externo la
+    ve ni ve el dinero en poder del repartidor."""
+    assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_3_3)
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p
