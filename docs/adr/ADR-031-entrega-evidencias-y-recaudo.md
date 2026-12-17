@@ -99,9 +99,9 @@ IMILE)
      revisión de 3.3).
    - Marcas **derivadas en la consulta**, no escritas: `SIN_COORDENADAS` (sin punto, como el hallazgo IMILE) y
      `PRECISION_BAJA` (`precision_m` > **100 m**, constante con nombre).
-   - Retención: se **propone** la de COORDENADAS_ENTREGA de `docs/legal/datos-personales.md` (3 años, como la prueba;
-     purga en una fase futura, DP-10) porque es el punto de la prueba de entrega, no rastreo. Es una interpretación de
-     D-03 que queda en «Pendiente de confirmación».
+   - Retención: la de COORDENADAS_ENTREGA de `docs/legal/datos-personales.md` (3 años, como la prueba; purga en una
+     fase futura, DP-10) porque es el punto de la prueba de entrega, no rastreo. Confirmada por el desarrollador el
+     2026-12-17 (ver «Retención de la ubicación de la entrega»).
 8. **Evidencias: el evento primero, la subida por la API después (D-11, D-20; regla 6, R45, DP-14).**
    - Tabla `app.evidencias_entrega` (`id` del teléfono, `cuenta_id`, `envio_id`, `entrega_id`, `evento_id` del primer
      INTENTO_EXITOSO, `clase`, `sha256`, `bytes`, `declarada_por`, `declarada_en`, `subida_en`, `subida_por`): el ítem
@@ -138,18 +138,18 @@ IMILE)
 - **D-24, dónde se ve el recaudo en poder:** detalle y lista de hojas de ruta (§9).
 - **D-25, cargos por entregas propias:** fuera de 3.3 (§10).
 
-## Pendiente de confirmación
-**Interpretación pendiente de confirmación** (del planner, sin aprobar): la retención de la ubicación de la entrega.
+## Retención de la ubicación de la entrega
+**Confirmada por el desarrollador el 2026-12-17** (por LUCG): 3 años, como COORDENADAS_ENTREGA. Era una interpretación
+del planner sobre D-03; el razonamiento que la sostiene:
 - D-03 dice «retención corta según DP-13». DP-13 (6 meses) gobierna el **GPS del repartidor como rastreo durante la
   ruta**, que 3.3 no captura: no hay recorrido ni posición periódica.
 - El punto de la entrega es parte de la **prueba de entrega**, y la fila COORDENADAS_ENTREGA de
   `docs/legal/datos-personales.md` le fija 3 años, igual que la prueba (Ley 1369 art. 35), con reducción de precisión a
   nivel municipio al vencer.
-- Por eso este ADR propone COORDENADAS_ENTREGA (3 años) para el punto de la entrega, no los 6 meses de DP-13. El
-  punto de la entrega no es el GPS de DP-13.
-- **Reversible sin costo:** 3.3 no construye ninguna purga (DP-10, fase futura) ni guarda recorrido, así que nada se
-  borra ni se conserva de forma irreversible antes de que el desarrollador la confirme o la cambie a 6 meses. El
-  SUMMARY del plan 01 lo lista en «Pendiente del usuario».
+- Por eso el punto de la entrega se conserva como COORDENADAS_ENTREGA (3 años), no con los 6 meses de DP-13. El punto
+  de la entrega no es el GPS de DP-13.
+- **Reversible sin costo:** 3.3 no construye ninguna purga (DP-10, fase futura) ni guarda recorrido; si más adelante se
+  cambia el plazo, basta con ajustar la política de retención de la fase que construya la purga.
 
 ## Supuestos
 - **A1:** umbral de «precisión baja»: 100 m; se guarda el punto y se marca.
