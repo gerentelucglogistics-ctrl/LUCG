@@ -3,6 +3,7 @@
 // dice que el teléfono ya lo leyó; el estado real lo deriva el servidor.
 import { db, type EventoPendiente } from "../db";
 import { conReintento } from "./almacen";
+import { siguienteSeq } from "./seq";
 import { sincronizar } from "./sync";
 
 export type LeidoPor = "camara" | "teclado";
@@ -28,8 +29,7 @@ export async function registrarRecepcion(d: { bulto_id: string; codigo_leido: st
       if (telefono === "REVOCADO" || telefono === "SESION_REVOCADA") throw new Error("TELEFONO_DESACTIVADO");
       const bulto = await db.bultos_ruta.get(d.bulto_id);
       if (!bulto) throw new Error("BULTO_NO_EN_RUTA");
-      const previo = (await db.meta.get("seq"))?.valor;
-      const seq = (typeof previo === "number" ? previo : 0) + 1;
+      const seq = await siguienteSeq();
       const item: EventoPendiente = {
         id,
         usuario_id: usuario.valor,
@@ -43,7 +43,6 @@ export async function registrarRecepcion(d: { bulto_id: string; codigo_leido: st
         estado: "pendiente",
         intentos: 0,
       };
-      await db.meta.put({ clave: "seq", valor: seq });
       await db.eventos_pendientes.add(item);
       await db.bultos_ruta.update(d.bulto_id, { estado_local: "recibido_pendiente" });
     }),

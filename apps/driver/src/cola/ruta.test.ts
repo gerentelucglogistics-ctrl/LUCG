@@ -14,6 +14,7 @@ import {
   leerRutaActual,
   type RutaDescargada,
 } from "./ruta";
+import { siguienteSeq } from "./seq";
 
 const HOY = "2026-12-16";
 const AYER = "2026-12-15";
@@ -183,6 +184,22 @@ describe("borrado por día (D-09)", () => {
     expect(await db.bultos_ruta.where("fecha").equals(AYER).count()).toBe(0);
     expect(await db.lecturas.where("fecha").equals(AYER).count()).toBe(0);
     expect((await leerRutaActual())?.fecha).toBe(HOY);
+    expect(await db.eventos_pendientes.get("visto")).toBeUndefined();
+  });
+
+  it("al reemplazar un día borra sus rechazados vistos y deja pendientes, enviando y rechazados sin ver (IN-03)", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    await db.eventos_pendientes.bulkAdd([
+      item("p", { estado: "pendiente" }),
+      item("e", { estado: "enviando" }),
+      item("r", { estado: "rechazado", visto: false }),
+      item("v", { estado: "rechazado", visto: true }),
+      item("v-ayer", { fecha: AYER, estado: "rechazado", visto: true }),
+    ]);
+    GET.mockResolvedValueOnce({ data: respuesta(TRES, "v2") });
+    await descargarRuta();
+    expect((await db.eventos_pendientes.toArray()).map((e) => e.id).sort()).toEqual(["e", "p", "r", "v-ayer"]);
   });
 
   it.each([
@@ -253,18 +270,22 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
       { clave: "usuario_id", valor: "U1" },
       { clave: "dispositivo_id", valor: "D1" },
       { clave: "seq", valor: 4 },
+      { clave: "persistente", valor: true },
     ]);
     await db.eventos_enviados.add({ ...item("e0"), estado: "aceptado", enviado_en: `${HOY}T14:00:00Z` });
   }
 
-  it("con la cola vacía borra todo salvo meta.dispositivo_id", async () => {
+  const metaDe = async () => Object.fromEntries((await db.meta.toArray()).map((m) => [m.clave, m.valor]));
+  const CONSERVADA = { dispositivo_id: "D1", seq: 4, persistente: true };
+
+  it("con la cola vacía borra todo salvo dispositivo_id, seq y persistente (D-18, IN-04)", async () => {
     await poblar();
     await borrarDatosLocales();
     expect(await db.rutas.count()).toBe(0);
     expect(await db.bultos_ruta.count()).toBe(0);
     expect(await db.lecturas.count()).toBe(0);
     expect(await db.eventos_enviados.count()).toBe(0);
-    expect(await db.meta.toArray()).toEqual([{ clave: "dispositivo_id", valor: "D1" }]);
+    expect(await metaDe()).toEqual(CONSERVADA);
   });
 
   it("tras la revocación conserva el estado del teléfono para seguir mostrando «Teléfono desactivado»", async () => {
@@ -275,7 +296,7 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     ]);
     await borrarDatosLocales({ conservarTelefono: true });
     expect(await db.bultos_ruta.count()).toBe(0);
-    expect((await db.meta.toArray()).map((m) => m.clave).sort()).toEqual(["dispositivo_id", "motivo_revocacion", "telefono"]);
+    expect(await metaDe()).toEqual({ ...CONSERVADA, telefono: "REVOCADO", motivo_revocacion: "COORDINADOR" });
   });
 
   it("con un pendiente del usuario de la sesión lanza HAY_PENDIENTES y no borra nada", async () => {
@@ -284,7 +305,7 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
     expect(await db.bultos_ruta.count()).toBe(3);
     expect(await db.eventos_enviados.count()).toBe(1);
-    expect(await db.meta.count()).toBe(4);
+    expect(await db.meta.count()).toBe(5);
   });
 
   it("con un rechazo sin ver del usuario de la sesión lanza HAY_PENDIENTES", async () => {
@@ -301,11 +322,44 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     ]);
     await borrarDatosLocales();
     expect(await db.bultos_ruta.count()).toBe(0);
-    expect(await db.meta.toArray()).toEqual([{ clave: "dispositivo_id", valor: "D1" }]);
+    expect(await metaDe()).toEqual(CONSERVADA);
     expect((await db.eventos_pendientes.toArray()).map((e) => [e.id, e.usuario_id, e.estado])).toEqual([
       ["i1", "U9", "pendiente"],
       ["i2", "U9", "rechazado"],
     ]);
+  });
+
+  it("borra los rechazados vistos del usuario que sale y nunca los ítems de otro (IN-03, CR-01)", async () => {
+    await poblar();
+    await db.eventos_pendientes.bulkAdd([
+      item("v1", { estado: "rechazado", visto: true }),
+      item("v1-ayer", { fecha: AYER, estado: "rechazado", visto: true }),
+      item("p9", { usuario_id: "U9" }),
+      item("e9", { usuario_id: "U9", estado: "enviando" }),
+      item("r9", { usuario_id: "U9", estado: "rechazado", visto: false }),
+      item("v9", { usuario_id: "U9", estado: "rechazado", visto: true }),
+    ]);
+    await borrarDatosLocales();
+    expect((await db.eventos_pendientes.toArray()).map((e) => e.id).sort()).toEqual(["e9", "p9", "r9", "v9"]);
+  });
+
+  it("salir, ingresar con otro usuario y volver: el ítem nuevo va después de los pendientes viejos (D-18)", async () => {
+    await poblar();
+    await db.meta.put({ clave: "seq", valor: 9 });
+    await db.eventos_pendientes.add(item("viejo", { usuario_id: "U9", seq: 5 }));
+    await borrarDatosLocales();
+    await asegurarUsuario("U2");
+    await borrarDatosLocales();
+    await asegurarUsuario("U9");
+    const seq = await db.transaction("rw", db.eventos_pendientes, db.meta, siguienteSeq);
+    expect(seq).toBe(10);
+  });
+
+  it("tras la revocación también conserva seq y persistente", async () => {
+    await poblar();
+    await db.meta.put({ clave: "telefono", valor: "REVOCADO" });
+    await borrarDatosLocales({ conservarTelefono: true });
+    expect(await metaDe()).toMatchObject(CONSERVADA);
   });
 
   it("sin meta.usuario_id cualquier ítem por terminar bloquea", async () => {
