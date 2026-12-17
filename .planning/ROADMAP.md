@@ -763,7 +763,7 @@ Plans:
 - [x] 03.3-05-PLAN.md — (ola 2) marca entregado_por_lucg y entrega confirmada por IMILE en la derivación (D-21)
 - [x] 03.3-06-PLAN.md — (ola 2) migración 0024 evidencias_entrega con RLS y trigger [BLOCKING schema local]
 - [x] 03.3-07-PLAN.md — (ola 3) validaciones en ruta: salida, custodia del actor e INTENTO_PARCIAL sin bulto
-- [ ] 03.3-08-PLAN.md — (ola 4) módulo entregas (contratos, errores), sync/comun.py e ítem RUTA_INICIADA
+- [x] 03.3-08-PLAN.md — (ola 4) módulo entregas (contratos, errores), sync/comun.py e ítem RUTA_INICIADA
 - [ ] 03.3-09-PLAN.md — (ola 5) ítem ENTREGA: receptor, evidencias declaradas, recaudo e integración D-21
 - [ ] 03.3-10-PLAN.md — (ola 6) POST /evidencias/{id} y GET /envios/{id}/entregas
 - [ ] 03.3-11-PLAN.md — (ola 6) documento fuera de toda salida; reglas de entrega y recaudo en la descarga
