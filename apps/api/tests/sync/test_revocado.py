@@ -138,7 +138,7 @@ def test_revocado_escribe_ultima_sincronizacion(
 ) -> None:
     revocar()
     assert _fila(sesion_lucg, actores, telefono_a)["ultima_sincronizacion_en"] is None
-    resultados(enviar(api, telefono_a, lote([item_json(uuid.uuid4(), tipo="ENTREGA")])))
+    resultados(enviar(api, telefono_a, lote([item_json(uuid.uuid4(), tipo="NOVEDAD")])))
     fila = _fila(sesion_lucg, actores, telefono_a)
     assert isinstance(fila["ultima_sincronizacion_en"], datetime)
     assert fila["estado"] == "REVOCADO"
