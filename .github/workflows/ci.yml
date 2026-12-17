@@ -106,6 +106,9 @@ jobs:
       # fase 3.2 (Pitfall 13): la cola del teléfono (/sync/eventos) al 90 %, igual que en el justfile.
       - name: Cobertura de sincronización (90 %)
         run: uv run coverage report --include="app/modules/sync/*" --fail-under=90
+      # fase 3.3 (Pitfall 13): la entrega (ruta, prueba de entrega, evidencias, recaudo) al 90 %, igual que en el justfile.
+      - name: Cobertura de entregas (90 %)
+        run: uv run coverage report --include="app/modules/entregas/*" --fail-under=90
       # 2.1: el núcleo de seguridad (autenticación y matriz de permisos) también al 90 %.
       - name: Cobertura del núcleo de seguridad (90 %)
         run: uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
