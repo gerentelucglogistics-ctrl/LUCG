@@ -137,8 +137,8 @@ const POR_INICIAR = new Set<BultoRuta["estado_local"]>(["recibido", "recibido_pe
 const YA_INICIADO = new Set<BultoRuta["estado_local"]>(["en_ruta", "en_ruta_pendiente", "entregado", "entregado_pendiente"]);
 
 /**
- * «Iniciar ruta» (D-01, D-02). Solo refleja la hoja guardada: con la hoja ABIERTA bodega aún no registró la salida y el
- * botón queda deshabilitado; quien decide es el servidor (HOJA_SIN_SALIDA). Con bultos recibidos después de iniciar,
+ * «Iniciar ruta» (D-01, D-02). Solo refleja la hoja guardada: con la hoja ABIERTA el botón queda deshabilitado y dice
+ * «Falta que bodega registre la salida»; quien decide es el servidor (HOJA_SIN_SALIDA). Con bultos recibidos después de iniciar,
  * vuelve a ofrecerse para esos bultos nuevos (recarga).
  */
 function IniciarRuta({
