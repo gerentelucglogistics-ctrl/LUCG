@@ -32,7 +32,14 @@ export interface FotoPendiente {
   bytes: number;
   datos: ArrayBuffer;
   tipo: "image/jpeg";
-  estado: "pendiente" | "subida";
+  /**
+   * `rechazada`: el servidor no la acepta por su contenido o su dueño (403, 413, 422) y reintentar no lo arregla
+   * (WR-04). No se vuelve a subir ni cuenta como «por subir»; se muestra en «No se pudo subir» y se borra cuando el
+   * repartidor toca «Entendido».
+   */
+  estado: "pendiente" | "subida" | "rechazada";
+  motivo?: string; // código del rechazo (p. ej. EVIDENCIA_DISTINTA) o `HTTP <status>`
+  guia?: string; // guía de la entrega, para mostrarla en «No se pudo subir»
 }
 /** Ruta descargada de un día (D-07): se muestra siempre desde aquí. */
 export interface RutaGuardada {

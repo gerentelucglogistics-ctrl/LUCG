@@ -4,7 +4,8 @@
 // sha256 y la guarda en Storage privado (se lee solo con URL firmada). Sin URL firmada de subida (ADR-031, alternativas
 // descartadas): serían tres peticiones por foto y la API no vería los bytes para validarlos. El teléfono solo borra la
 // foto con el 200 del servidor: 404 (evidencia aún no declarada), 5xx, 401 o sin red → se reintenta en el siguiente
-// ciclo; 403, 413 o 422 → se queda y se cuenta como error visible. Nunca se pierde una evidencia sin confirmación.
+// ciclo; 403, 413 o 422 → queda `rechazada` con su motivo (WR-04): no se vuelve a subir, no cuenta como «por subir» y
+// aparece en «No se pudo subir» hasta que el repartidor la ve. Nunca se pierde una evidencia sin que él lo sepa.
 import { db } from "../db";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
@@ -18,7 +19,7 @@ export interface ResultadoEvidencias {
   subidas: number;
   /** Fotos y firmas del usuario de la sesión que siguen en el teléfono tras el intento. */
   pendientes: number;
-  /** De las pendientes, las que el servidor rechazó (403, 413, 422). */
+  /** Las que el servidor rechazó en este intento (403, 413, 422): quedan `rechazada` y dejan de estar pendientes. */
   errores: number;
 }
 export interface DepsEvidencias {
@@ -26,6 +27,12 @@ export interface DepsEvidencias {
 }
 
 const vacio = (): ResultadoEvidencias => ({ subidas: 0, pendientes: 0, errores: 0 });
+
+/** Código estable del problem+json (`title`, p. ej. EVIDENCIA_DISTINTA) o `HTTP <status>`. */
+function codigoDeError(error: unknown, status: number): string {
+  const titulo = (error as { title?: unknown } | undefined)?.title;
+  return typeof titulo === "string" && titulo ? titulo : `HTTP ${status}`;
+}
 
 export function crearSubidorEvidencias(deps: DepsEvidencias) {
   let enCurso: Promise<ResultadoEvidencias> | null = null;
@@ -76,7 +83,10 @@ export function crearSubidorEvidencias(deps: DepsEvidencias) {
         res.subidas += 1;
         res.pendientes -= 1;
       } else if (ESTADOS_ERROR.has(respuesta.response.status)) {
+        const motivo = codigoDeError(respuesta.error, respuesta.response.status);
+        await conReintento(() => db.fotos_pendientes.update(f.id, { estado: "rechazada", motivo }));
         res.errores += 1;
+        res.pendientes -= 1;
       }
     }
     return res;

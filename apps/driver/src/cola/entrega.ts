@@ -165,7 +165,7 @@ export async function registrarEntrega(d: DatosEntrega): Promise<string> {
         }),
       );
       for (const e of evidencias) {
-        const fila: FotoPendiente = { ...e, usuario_id: usuario, entrega_id: id, tipo: "image/jpeg", estado: "pendiente" };
+        const fila: FotoPendiente = { ...e, usuario_id: usuario, entrega_id: id, tipo: "image/jpeg", estado: "pendiente", guia: enRuta[0].guia };
         await escribirFoto(fila);
       }
       await db.bultos_ruta.bulkUpdate(ids.map((key) => ({ key, changes: { estado_local: "entregado_pendiente" as const } })));

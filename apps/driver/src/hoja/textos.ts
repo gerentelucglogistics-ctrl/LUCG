@@ -162,6 +162,9 @@ export const TEXTOS_NO_SUBIDOS = {
   error: "No pudimos leer lo guardado en el teléfono. Toca «Reintentar».",
   entendido: "Entendido",
   falloEntendido: "No pudimos guardar. Toca «Entendido» de nuevo.",
+  // WR-04: el servidor no aceptó la foto o la firma de una entrega ya registrada; reintentar no lo arregla.
+  fotoRechazada: "No pudimos subir esta foto de la entrega. Avisa al coordinador",
+  firmaRechazada: "No pudimos subir la firma de esta entrega. Avisa al coordinador",
 } as const;
 
 /** El texto de la API para un 4xx (p. ej. «Pide al coordinador que cree tu hoja de ruta de hoy») o `porDefecto`. */

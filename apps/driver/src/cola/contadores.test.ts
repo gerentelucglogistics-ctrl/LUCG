@@ -58,6 +58,12 @@ describe("fotos por subir (Pitfall 8)", () => {
     expect((await leerContadores(AHORA)).fotos).toBe(2);
   });
 
+  it("las rechazadas no son «por subir»: van en fotosRechazadas, solo las del usuario (WR-04)", async () => {
+    const rechazada = (id: string, usuario_id = "U1"): FotoPendiente => ({ ...foto(id, usuario_id), estado: "rechazada", motivo: "EVIDENCIA_DISTINTA" });
+    await db.fotos_pendientes.bulkAdd([foto("f1"), rechazada("f2"), rechazada("f3"), rechazada("f4", "U2")]);
+    expect(await leerContadores(AHORA)).toMatchObject({ fotos: 1, fotosRechazadas: 2 });
+  });
+
   it("sin fotos o sin usuario de sesión es 0", async () => {
     expect((await leerContadores(AHORA)).fotos).toBe(0);
     await db.fotos_pendientes.add(foto("f1"));

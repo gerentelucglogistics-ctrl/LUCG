@@ -87,12 +87,18 @@ describe("subirEvidencias (D-20)", () => {
     ["422 EVIDENCIA_DISTINTA", { status: 422, title: "EVIDENCIA_DISTINTA" }],
     ["403 EVIDENCIA_DE_OTRO", { status: 403, title: "EVIDENCIA_DE_OTRO" }],
     ["413", { status: 413 }],
-  ])("%s: la foto se queda y se cuenta como error visible; las demás siguen subiendo", async (_caso, r) => {
+  ])("%s: la foto queda rechazada con su motivo y no se vuelve a subir; las demás siguen (WR-04)", async (_caso, r) => {
     await db.fotos_pendientes.bulkAdd([foto("F1"), foto("F2")]);
     const c = cliente((id) => (id === "F1" ? r : { status: 200 }));
-    expect(await c.s.subirEvidencias()).toEqual({ subidas: 1, pendientes: 1, errores: 1 });
-    expect(await db.fotos_pendientes.get("F1")).toBeDefined();
+    expect(await c.s.subirEvidencias()).toEqual({ subidas: 1, pendientes: 0, errores: 1 });
+    const f1 = await db.fotos_pendientes.get("F1");
+    expect(f1).toMatchObject({ estado: "rechazada", motivo: "title" in r && r.title ? r.title : `HTTP ${r.status}` });
+    expect(f1?.datos.byteLength).toBe(4); // los bytes se quedan hasta que el repartidor lo vea
     expect(await db.fotos_pendientes.get("F2")).toBeUndefined();
+    // El siguiente ciclo no la vuelve a mandar.
+    c.POST.mockClear();
+    expect(await c.s.subirEvidencias()).toEqual({ subidas: 0, pendientes: 0, errores: 0 });
+    expect(c.POST).not.toHaveBeenCalled();
   });
 
   it("las fotos de otro usuario no se suben ni se cuentan", async () => {

@@ -135,6 +135,19 @@ describe("iniciarDisparadores (sin Background Sync)", () => {
     await db.fotos_pendientes.clear();
   });
 
+  it("una foto rechazada no dispara el ciclo cada 2 min (WR-04)", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const ciclo = vi.fn(async () => {});
+    await db.fotos_pendientes.clear();
+    await db.fotos_pendientes.add({ id: "f1", usuario_id: "U1", entrega_id: "e1", clase: "FOTO", sha256: "0", bytes: 1, datos: new ArrayBuffer(1), tipo: "image/jpeg", estado: "rechazada", motivo: "EVIDENCIA_DISTINTA" });
+    const parar = iniciarDisparadores(ciclo);
+    vi.advanceTimersByTime(120_000);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ciclo).toHaveBeenCalledTimes(1);
+    parar();
+    await db.fotos_pendientes.clear();
+  });
+
   it("cada 2 min también si la ruta guardada sigue ABIERTA con bultos recibidos: baja la salida (WR-03)", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const ciclo = vi.fn(async () => {});

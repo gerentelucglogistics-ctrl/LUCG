@@ -558,7 +558,7 @@ export function MiHoja() {
 
   // Ruta de otro día (pregunta abierta 2): se avisa sin bloquear; aceptar o no lo que se encole lo decide el servidor.
   const rutaVieja = ruta !== null && ruta.fecha < hoyBogota();
-  const noSubidos = contadores.rechazadosNoVistos;
+  const noSubidos = contadores.rechazadosNoVistos + contadores.fotosRechazadas;
 
   return (
     <div className="min-h-dvh bg-white text-ink">

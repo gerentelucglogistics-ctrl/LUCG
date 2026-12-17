@@ -16,20 +16,35 @@ export interface ContadoresCola {
   alertaDosHoras: boolean;
   /** Fotos y firmas del usuario de la sesión que siguen en el teléfono: «N fotos por subir» (Pitfall 8). */
   fotos: number;
+  /** Fotos y firmas del usuario de la sesión que el servidor no aceptó y él aún no vio (WR-04): van en «No se pudo subir». */
+  fotosRechazadas: number;
 }
 
 export const DOS_HORAS_MS = 2 * 60 * 60 * 1000;
 const RELOJ_MS = 60_000;
 
-const VACIO: ContadoresCola = { porSincronizar: 0, rechazados: 0, rechazadosNoVistos: 0, deOtroUsuario: 0, masAntiguo: null, alertaDosHoras: false, fotos: 0 };
+const VACIO: ContadoresCola = {
+  porSincronizar: 0,
+  rechazados: 0,
+  rechazadosNoVistos: 0,
+  deOtroUsuario: 0,
+  masAntiguo: null,
+  alertaDosHoras: false,
+  fotos: 0,
+  fotosRechazadas: 0,
+};
 
 const conAlerta = (masAntiguo: string | null, ahora: number) => masAntiguo !== null && ahora - Date.parse(masAntiguo) > DOS_HORAS_MS;
 
 export async function leerContadores(ahora: number = Date.now()): Promise<ContadoresCola> {
   const usuario = await db.meta.get("usuario_id");
-  const [eventos, fotos] = await Promise.all([
+  // Se cuentan con cursor (sin juntar los bytes de todas las fotos en memoria).
+  const fotosEn = (estado: "pendiente" | "rechazada") =>
+    typeof usuario?.valor === "string" ? db.fotos_pendientes.where("estado").equals(estado).filter((f) => f.usuario_id === usuario.valor).count() : 0;
+  const [eventos, fotos, fotosRechazadas] = await Promise.all([
     db.eventos_pendientes.where("estado").anyOf("pendiente", "enviando", "rechazado").toArray(),
-    typeof usuario?.valor === "string" ? db.fotos_pendientes.where("usuario_id").equals(usuario.valor).filter((f) => f.estado === "pendiente").count() : 0,
+    fotosEn("pendiente"),
+    fotosEn("rechazada"),
   ]);
   const propios = eventos.filter((e) => e.usuario_id === usuario?.valor);
   const porSubir = propios.filter((e) => e.estado !== "rechazado");
@@ -44,6 +59,7 @@ export async function leerContadores(ahora: number = Date.now()): Promise<Contad
     masAntiguo,
     alertaDosHoras: conAlerta(masAntiguo, ahora),
     fotos,
+    fotosRechazadas,
   };
 }
 
