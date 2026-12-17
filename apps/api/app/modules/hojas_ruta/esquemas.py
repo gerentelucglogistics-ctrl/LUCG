@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.bodega.esquemas import CandidatoBultoOut, LecturaBodegaIn
+from app.modules.cuentas.esquemas import ReceptorOpcionOut
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
 
@@ -335,9 +336,28 @@ class BultoParadaOut(BaseModel):
     estado: EstadoOperativo
 
 
+class ReglasEntregaOut(BaseModel):
+    """Reglas del contrato vigente de la cuenta para entregar sin red (fase 3.3; D-09, D-12; regla 5).
+
+    `receptores` = `receptores_permitidos` ∩ catálogo activo, ya filtrado por `firma_delegada_permitida` (sin
+    ella, solo DESTINATARIO). El servidor las revalida al sincronizar la ENTREGA (T-3.3-44). Cada receptor es
+    el `ReceptorOpcionOut` de `cuentas.esquemas` (código y nombre): un solo esquema en el OpenAPI."""
+
+    evidencias_requeridas: list[Literal["foto", "firma"]]
+    receptores: list[ReceptorOpcionOut]
+    firma_requerida: bool
+    recaudo_permitido: bool
+
+
+EstadoRecaudo = Literal["NO_APLICA", "PENDIENTE", "COBRADO", "LEGALIZADO", "GIRADO"]
+
+
 class ParadaRutaOut(BaseModel):
     """Un envío de la hoja con los datos mínimos para entregarlo (D-06). Teléfono, WhatsApp y mapa los calcula
-    la API (D-10, regla 5). Un envío IMILE llega sin destinatario: esos campos van en null."""
+    la API (D-10, regla 5). Un envío IMILE llega sin destinatario: esos campos van en null.
+
+    `reglas_entrega` son las del contrato de la cuenta (D-09); `recaudo` solo con `recaudo_permitido` y monto
+    > 0, y `estado_recaudo` dice si ya se cobró (D-16). Nunca lleva datos de un receptor (D-10)."""
 
     envio_id: uuid.UUID
     guia_lucg: str
@@ -350,6 +370,8 @@ class ParadaRutaOut(BaseModel):
     zona: str | None
     indicaciones: str | None
     recaudo: Decimal | None
+    estado_recaudo: EstadoRecaudo
+    reglas_entrega: ReglasEntregaOut
     mapa: str | None
     bultos: list[BultoParadaOut]
 

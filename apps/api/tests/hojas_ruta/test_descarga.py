@@ -1,4 +1,5 @@
-"""Ruta descargada al teléfono (fase 3.2, plan 05; D-06, D-07, D-12, D-16; ADR-030 §5).
+"""Ruta descargada al teléfono (fase 3.2, plan 05; D-06, D-07, D-12, D-16; ADR-030 §5; fase 3.3: D-09,
+D-12, D-16 reglas de entrega y estado del recaudo por parada).
 
 Servicio directo `instantanea` con el repartidor A real: datos mínimos del destinatario (nunca valor
 declarado, remitente ni documento; T-3.2-18), un envío IMILE sin destinatario con esos campos en null, versión
@@ -9,22 +10,29 @@ paridad completa con `identificar_bulto` está en `test_lecturas_paridad.py`.
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.modules.envios.estados import TipoEvento
+from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_etiqueta, normalizar_lectura
+from app.modules.hojas_ruta import descarga
 from app.modules.hojas_ruta.contacto import URL_MAPA
 from app.modules.hojas_ruta.descarga import instantanea
 from app.modules.hojas_ruta.esquemas import RecepcionIn
 from app.modules.hojas_ruta.repartidor import recibir
 from app.modules.liquidacion.repartidores import hoy_bogota
-from tests.envios.conftest import Actores, crear_actores
+from tests.envios.conftest import Actores, crear_actores, de_usuario, registrar_salida_prueba
+from tests.fabricas import crear_contrato, crear_cuenta
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
 from tests.hojas_ruta.ayudas_ruta import (
     asignar,
     bultos_de,
+    contexto_coordinador,
     desasignar,
     disponible,
     guia,
@@ -212,3 +220,165 @@ def test_lecturas_solo_de_esta_hoja_y_normalizadas(
     assert lecturas[g].resultado == "LEER_CODIGO_BULTO" and lecturas[g].bulto_id is None
     assert not set(ajeno.codigos) & set(lecturas) and guia(s, ajeno.envio_id) not in lecturas
     assert {lec.bulto_id for lec in r.lecturas if lec.bulto_id} <= set(mio.bultos)
+
+
+# --- reglas de entrega y estado del recaudo (fase 3.3; D-09, D-12, D-16; T-3.3-43, T-3.3-44) ---------------
+
+
+def _cuenta(s: Session, **reglas: Any) -> uuid.UUID:
+    """Cuenta DIRECTO con contrato vigente de esas reglas (las demás, por defecto)."""
+    contexto_coordinador(s)
+    cuenta = crear_cuenta(s, f"Cuenta reglas {uuid.uuid4().hex[:8]}", tipo="DIRECTO")
+    crear_contrato(s, cuenta, reglas)
+    return cuenta
+
+
+def _parada_de(
+    s: Session, cuenta: uuid.UUID, operacion: Actores, rep: Principal, hoja: uuid.UUID, **datos: Any
+) -> Any:
+    e = disponible(s, cuenta, operacion, datos=datos or None)
+    asignar(s, operacion, e.envio_id, e.bultos, hoja)
+    return next(p for p in instantanea(s, rep).paradas if p.envio_id == e.envio_id)
+
+
+def test_reglas_receptores_con_firma_delegada(
+    sesion_lucg: Session, operacion: Actores, rep_a: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    permitidos = ["DESTINATARIO", "FAMILIAR", "PORTERIA"]
+    cuenta = _cuenta(s, receptores_permitidos=permitidos, firma_delegada_permitida=True)
+    reglas = _parada_de(s, cuenta, operacion, rep_a, hoja_a).reglas_entrega
+    assert [(r.codigo, r.nombre) for r in reglas.receptores] == [
+        ("DESTINATARIO", "Destinatario"),
+        ("FAMILIAR", "Familiar"),
+        ("PORTERIA", "Portería"),
+    ]
+
+
+def test_reglas_receptores_sin_firma_delegada_solo_destinatario(
+    sesion_lucg: Session, operacion: Actores, rep_a: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    cuenta = _cuenta(s, receptores_permitidos=["DESTINATARIO", "FAMILIAR", "PORTERIA"])
+    reglas = _parada_de(s, cuenta, operacion, rep_a, hoja_a).reglas_entrega
+    assert [r.codigo for r in reglas.receptores] == ["DESTINATARIO"]
+
+
+def test_reglas_receptor_inactivo_en_el_catalogo_no_aparece(
+    sesion_lucg: Session, operacion: Actores, rep_a: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    codigo = f"XI{uuid.uuid4().hex[:6].upper()}"
+    cuenta = _cuenta(s, receptores_permitidos=["DESTINATARIO", codigo], firma_delegada_permitida=True)
+    s.execute(
+        text("insert into app.tipos_receptor (codigo, nombre, activo) values (:c, 'Inactivo', false)"),
+        {"c": codigo},
+    )
+    reglas = _parada_de(s, cuenta, operacion, rep_a, hoja_a).reglas_entrega
+    assert [r.codigo for r in reglas.receptores] == ["DESTINATARIO"]
+
+
+@pytest.mark.parametrize(("evidencias", "firma"), [(["foto"], False), (["foto", "firma"], True), ([], False)])
+def test_reglas_evidencias_y_firma_requerida(
+    sesion_lucg: Session,
+    operacion: Actores,
+    rep_a: Principal,
+    hoja_a: uuid.UUID,
+    evidencias: list[str],
+    firma: bool,
+) -> None:
+    s = sesion_lucg
+    cuenta = _cuenta(s, evidencias_requeridas=evidencias)
+    reglas = _parada_de(s, cuenta, operacion, rep_a, hoja_a).reglas_entrega
+    assert (reglas.evidencias_requeridas, reglas.firma_requerida) == (evidencias, firma)
+
+
+def test_reglas_por_defecto_sin_claves_en_el_contrato(
+    sesion_lucg: Session, operacion: Actores, rep_a: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    reglas = _parada_de(s, _cuenta(s), operacion, rep_a, hoja_a).reglas_entrega
+    assert reglas.model_dump() == {
+        "evidencias_requeridas": ["foto"],
+        "receptores": [{"codigo": "DESTINATARIO", "nombre": "Destinatario"}],
+        "firma_requerida": False,
+        "recaudo_permitido": False,
+    }
+
+
+def test_recaudo_permitido_pendiente_y_luego_cobrado(
+    sesion_lucg: Session, operacion: Actores, rep_a: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    cuenta = _cuenta(s, recaudo_permitido=True)
+    parada = _parada_de(s, cuenta, operacion, rep_a, hoja_a, monto_recaudo=Decimal("30000"))
+    assert (parada.recaudo, parada.estado_recaudo) == (Decimal("30000"), "PENDIENTE")
+    assert parada.reglas_entrega.recaudo_permitido is True
+
+    contexto_coordinador(s)
+    cobro = {"monto": "30000"}
+    registrar_evento(
+        s, de_usuario(operacion, TipoEvento.RECAUDO_COBRADO, envio_id=parada.envio_id, payload=cobro)
+    )
+    (despues,) = [p for p in instantanea(s, rep_a).paradas if p.envio_id == parada.envio_id]
+    assert (despues.recaudo, despues.estado_recaudo) == (Decimal("30000"), "COBRADO")
+
+
+def test_recaudo_no_permitido_es_null(
+    sesion_lucg: Session, operacion: Actores, rep_a: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    cuenta = _cuenta(s, recaudo_permitido=False)
+    parada = _parada_de(s, cuenta, operacion, rep_a, hoja_a, monto_recaudo=Decimal("30000"))
+    assert parada.recaudo is None and parada.estado_recaudo == "PENDIENTE"
+    assert parada.reglas_entrega.recaudo_permitido is False
+
+
+def test_recaudo_sin_monto_no_aplica(
+    sesion_lucg: Session, operacion: Actores, rep_a: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    parada = _parada_de(s, _cuenta(s, recaudo_permitido=True), operacion, rep_a, hoja_a)
+    assert parada.recaudo is None and parada.estado_recaudo == "NO_APLICA"
+
+
+def test_reglas_vigentes_una_vez_por_cuenta(
+    sesion_lucg: Session,
+    operacion: Actores,
+    rep_a: Principal,
+    hoja_a: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = sesion_lucg
+    cuenta, otra = _cuenta(s), _cuenta(s, recaudo_permitido=True)
+    for c in (cuenta, cuenta, otra):
+        e = disponible(s, c, operacion, n=2)
+        asignar(s, operacion, e.envio_id, e.bultos, hoja_a)
+    leidas: list[uuid.UUID] = []
+    original = descarga.reglas_vigentes
+
+    def _contar(s: Session, cuenta_id: uuid.UUID, **kw: Any) -> Any:
+        leidas.append(cuenta_id)
+        return original(s, cuenta_id, **kw)
+
+    monkeypatch.setattr(descarga, "reglas_vigentes", _contar)
+    r = instantanea(s, rep_a)
+    assert len(r.paradas) == 3
+    assert sorted(leidas) == sorted([cuenta, otra])
+    por_envio = {p.envio_id: p.reglas_entrega.recaudo_permitido for p in r.paradas}
+    assert sorted(por_envio.values()) == [False, False, True]
+
+
+def test_ruta_en_curso_sin_claves_de_receptor(
+    sesion_lucg: Session, operacion: Actores, rep_a: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    cuenta = _cuenta(s, receptores_permitidos=["DESTINATARIO", "FAMILIAR"], firma_delegada_permitida=True)
+    e = disponible(s, cuenta, operacion, n=1)
+    asignar(s, operacion, e.envio_id, e.bultos, hoja_a)
+    recibir(s, rep_a, RecepcionIn(codigo=e.codigos[0], hora_dispositivo=AHORA), str(uuid.uuid4()))
+    contexto_coordinador(s)
+    registrar_salida_prueba(s, hoja_a)
+    r = instantanea(s, rep_a)
+    assert r.hoja is not None and r.hoja.estado == "EN_CURSO"
+    assert '"receptor_' not in r.model_dump_json()
