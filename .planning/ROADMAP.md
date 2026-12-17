@@ -39,7 +39,7 @@ Compuerta: una recepción real con diferencias documentada en acta. **Cumplida e
 
 - [x] 3.1 Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
 - [x] 3.2 PWA base: instalación, sesión por dispositivo, descarga de ruta, cola local
-- [ ] 3.3 Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
+- [x] 3.3 Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
 - [ ] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
 - [ ] 3.5 Sincronización idempotente, conflictos, bandeja del coordinador
 
@@ -752,7 +752,7 @@ Plans:
   4. Una entrega propia confirmada luego por IMILE cuenta una sola vez y la re-derivación de dev queda igual; los consumidores usan la hora efectiva (D-17, D-21).
   5. Compuerta de entrega sin red en Playwright con Chromium y WebKit en local y en dev; cámara y GPS en teléfonos reales son verificación manual no bloqueante (compuerta H3 en 3.5).
 
-**Plans**: 20 plans en 14 olas
+**Plans**: 20/20 plans complete en 14 olas (cerrada en dev el 2026-12-17; evidencia, cobertura D-01..D-25, ciclo 2 y promoción en `.planning/phases/03.3-entrega/verificacion.md`)
 
 Plans:
 
@@ -775,7 +775,7 @@ Plans:
 - [x] 03.3-17-PLAN.md — (ola 11) driver: «Iniciar ruta», parada, estados y motivos de rechazo
 - [x] 03.3-18-PLAN.md — (ola 12) e2e: repartidores 5 y 6 y compuerta de entrega sin red en Chromium y WebKit
 - [x] 03.3-19-PLAN.md — (ola 13) suite desde cero, ciclo 1 en dev con 0023 y 0024 y compuerta en dev
-- [ ] 03.3-20-PLAN.md — (ola 14) trazabilidad, requisitos, ciclo 2 y promoción a prod
+- [x] 03.3-20-PLAN.md — (ola 14) trazabilidad, requisitos, ciclo 2 y promoción a prod
 
 ### Phase 3.4: Novedades, política de intentos, cierre de ruta, FALTANTE
 

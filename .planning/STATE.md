@@ -2,50 +2,62 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 03.3
-current_phase_name: Entrega
-current_plan: 1
-status: executing
-stopped_at: Phase 3.3 context gathered
-last_updated: "2026-12-17T13:36:01.697Z"
+current_phase: 03.4
+current_phase_name: Novedades, política de intentos, cierre de ruta, FALTANTE
+current_plan: 0
+status: ready_to_discuss
+stopped_at: Phase 3.3 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
+last_updated: "2026-12-17T21:00:00.000Z"
 last_activity: 2026-12-17
 progress:
   total_phases: 38
-  completed_phases: 19
+  completed_phases: 20
   total_plans: 284
-  completed_plans: 264
-  percent: 50
+  completed_plans: 284
+  percent: 53
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Hito H3 · siguiente fase: 3.3 Entrega (receptor, firma, fotos, coordenadas, recaudo básico, parcial)**:
-`/clear` y `/gsd:discuss-phase 3.3` (ejecutor de vuelta en sonnet; súbelo a opus si 3.3 toca la máquina de estados de
+**Hito H3 · siguiente fase: 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE**:
+`/clear` y `/gsd:discuss-phase 3.4` (ejecutor de vuelta en sonnet; súbelo a opus si 3.4 toca la máquina de estados de
 `envios`, como fase crítica).
-Notas para 3.3 (de 3.2):
+Notas para 3.4 (de 3.3):
 
-- Recuperar `Entrega.tsx`, `SeccionFotos.tsx` y `Parada.tsx` (y `registrarEntrega`, `registrarNovedad`) del historial:
-  el prototipo se retiró en `9dd2383` (plan 02); el commit anterior con el prototipo completo es `1fa50eb`
-  (`git show 1fa50eb:apps/driver/src/prototipo/Entrega.tsx`).
+- **RECAUDO_LEGALIZADO con el cierre de ruta:** 3.3 registra RECAUDO_COBRADO y deriva el recaudo en poder por hoja y
+  repartidor (`entregas/recaudo`, permiso `recaudo.ver`, D-16, D-24); la legalización en caja va con el cierre de la hoja.
+- **Novedades y entrega a terceros:** la entrega a un tercero sin firma delegada no se registra en 3.3 (D-12); entra como
+  novedad en 3.4, junto con la política de intentos (INTENTO_FALLIDO e INTENTO_PARCIAL de USUARIO con bulto) por
+  `sync.tipos.MANEJADORES`.
+- **GPS se deja de usar al cerrar la ruta:** 3.3 solo toma el punto de cada entrega con la ruta iniciada (D-03, DP-13);
+  al cerrar la hoja el teléfono no vuelve a pedir la posición.
+- Una hoja CERRADA rechaza las entregas que suban después (D-22, `HOJA_CERRADA`); el caso pasa a conflictos de 3.5.
+- No bloqueantes de `03.3-REVIEW.md` (verifier): **IN-02** `Entrega.tsx` pide la posición al montar aunque la parada no
+  tenga bultos en ruta; **IN-04** la tarjeta de la parada sigue mostrando «Cobrar» con el valor después de cobrado.
+  IN-01, IN-03, IN-05 e IN-06 quedan informativos (detalle en `03.3-REVIEW.md`).
+- Pendiente de 3.1: decidir si DEVUELTO_BODEGA (RETORNO_BODEGA) limpia la hoja vigente.
+R44 y el regreso del vehículo (R34) → 3.4; conflictos, bandeja del coordinador (resto de R43) y compuerta H3 con
+teléfonos reales → 3.5.
 
-- **WR-06 antes de que las entregas pasen por `/sync/eventos`:** `hora_dispositivo_descartada` se guarda en `_servidor`
-  pero ninguna consulta la aplica. Las consultas de entrega, SLA, `fecha_limite` y cierre de mes (`entregado_en`,
-  llegada, entregas por día, corte `v.hora_dispositivo <= :corte`, `ev.hora_dispositivo or hora` de `registrar_evento`)
-  deben usar la hora del servidor cuando la marca exista (p. ej. una función `app.hora_efectiva(ev)`), con un invariante
-  en ADR-030 como el de `conflicto` (`03.2-REVIEW.md`, WR-06).
-
-- IN-01..IN-04 de `03.2-REVIEW.md` (diferidos): checks de revocación de la 0022 y grant sobrante (migración nueva);
-  reenvío del registro con la misma clave tras publicar una autorización y metadatos del teléfono sin refrescar;
-  rechazados vistos que nunca se borran de la cola; `meta.persistente` borrado al salir.
-
-- `borrarDatosLocales` reinicia el contador `seq` de la cola aunque su comentario dice que lo conserva: revisarlo antes de
-  los tipos de evento de 3.3 y 3.4 en que el orden importa.
-
-- `/sync/eventos` es genérico (`sync.tipos.MANEJADORES`): 3.3 y 3.4 agregan sus tipos ahí; GPS solo con la ruta
-  iniciada (DP-13, D-20 de 3.2).
-R42 y R45 → 3.3; R44 y el regreso del vehículo (R34) → 3.4; conflictos y bandeja del coordinador (resto de R43) → 3.5.
+Fase 3.3 (Entrega: receptor, firma, fotos, coordenadas, recaudo básico y parcial) cerrada el 2026-12-17: 20/20 planes en
+14 olas (ejecutor en opus durante la fase crítica, de vuelta en sonnet); migraciones 0023 (`app.hora_efectiva`) y 0024
+(`app.evidencias_entrega` con RLS y trigger) en dev por el ciclo 1 (PR #101, `e79970e`): «Iniciar ruta» con la salida
+registrada, entrega atómica por envío y por bulto (ENTREGADO_PARCIAL → ENTREGADO) con receptor del contrato, documento
+digitado enmascarado, 1–3 fotos con marca de agua, firma, coordenadas que nunca bloquean y recaudo en efectivo igual al
+monto; evidencias sin red que suben a Storage privado verificadas por sha256 después de su evento; recaudo en poder por
+hoja en la consola; IMILE confirma la entrega propia sin conflicto (ADR-031, ADR-032). Revisión: 1 crítico, 7
+advertencias y 6 informativos; CR-01 y WR-01..07 corregidos antes del ciclo 1. Suite local: API 5619 passed, global
+99 %; `entregas` y `sync` 100 %, `envios` 99 %; web 628, ui 84, driver 437. Dev: e2e-dev 134 passed / 4 skipped
+conocidos, compuerta `driver-entrega-sin-red` 3/3 en Chromium y WebKit, `custodia-dev comparar` 1978/1978 iguales.
+gsd-verifier `human_needed` (5/5, 25/25 decisiones). R42 y R45 Complete. Evidencia en
+`.planning/phases/03.3-entrega/verificacion.md` (ciclo 2 y promoción los anota el plan 20, tarea 2).
+Pasos humanos de 3.3: jaras97 aprueba prod (el run de deploy-prod de la promoción aplica la 0023 y la 0024); después de
+aprobar, los repartidores actualizan la app (Dexie v4) y la primera entrega pide el permiso de ubicación; cámara sin
+galería, GPS real en zona rural y firma con el dedo en teléfonos reales (puntos 1–4 de `03.3-HUMAN-UAT.md`) en la
+compuerta H3 de 3.5 (no bloquean). Confirmados por el desarrollador el 2026-12-17 (ADR-031): retención de las
+coordenadas de entrega de 3 años (COORDENADAS_ENTREGA), WR-03, WR-02 y WR-06.
 
 Fase 3.2 (PWA base: instalación, sesión por dispositivo, ruta descargada y cola local) cerrada el 2026-12-16: 21/21
 planes en 15 olas (ejecutor en opus durante la fase crítica, de vuelta en sonnet); migración 0022 en dev por el ciclo 1
@@ -267,6 +279,24 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   tolerancia); ruta descargada con datos mínimos solo al teléfono activo; autorización obligatoria al publicarse (409
   `AUTORIZACION_REQUERIDA`); sin estados ni tipos de evento nuevos.
 
+- Fase 3.3: ADR-031: «Iniciar ruta» registra RUTA_INICIADA por bulto solo con la hoja EN_CURSO; entrega atómica por envío
+  con INTENTO_EXITOSO por bulto (A2 deriva ENTREGADO_PARCIAL / ENTREGADO; INTENTO_PARCIAL de USUARIO sin bulto se
+  rechaza); se valida contra la hoja vigente del bulto, no «la de hoy» (D-22); receptor del contrato, documento digitado
+  solo en el payload y enmascarado en `GET /envios/{id}/entregas` (`entregas.ver` {S, C}), sin TI; 1–3 fotos y firma
+  como `app.evidencias_entrega` (0024) que suben a Storage privado verificadas por sha256 después de su evento;
+  coordenadas solo en el punto de la entrega, nunca bloquean (`SIN_COORDENADAS`, `PRECISION_BAJA` > 100 m), con
+  retención de 3 años como COORDENADAS_ENTREGA (confirmada por el desarrollador el 2026-12-17); recaudo solo en
+  efectivo e igual al monto, todo en la primera entrega parcial, en poder derivado por hoja (`recaudo.ver` {S, C});
+  consumidores con `app.hora_efectiva` (0023, WR-06 de 3.2); sin cargos por entregas propias (D-25).
+  Correcciones de la revisión confirmadas por el desarrollador (2026-12-17): **WR-03** aceptado (D-02: con la copia
+  ABIERTA el botón avisa y no bloquea; el servidor exige la salida con `HOJA_SIN_SALIDA`); **WR-02** el contrato que
+  juzga la entrega es el de su fecha (Bogotá, hora del teléfono si es creíble); **WR-06** la prueba de entrega solo sale
+  por `/entregas`.
+
+- Fase 3.3: ADR-032: un IMILE_ENTREGA sobre un bulto ya entregado por un INTENTO_EXITOSO de USUARIO confirma sin conflicto
+  (marca `entregado_por_lucg`); cargos y cierre de mes la cuentan una vez; 0 INTENTO_EXITOSO en dev antes del ciclo 1 y
+  `custodia-dev comparar` 1978/1978 iguales.
+
 - Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
 
 ## Bloqueos y pendientes externos
@@ -311,9 +341,18 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   abogado de la autorización y el aviso antes de publicarlos (casilla única o una por finalidad). Pendiente del agente
   tras la aprobación: leer el log del run aprobado con `gh run view --log` (solo lectura).
 
-- Backlog de 3.2: WR-06 (antes de 3.3), IN-01..IN-04 de `03.2-REVIEW.md`, `seq` reiniciado por `borrarDatosLocales`
-  (antes de 3.3/3.4); en 3.5: retiro de `GET /hojas-ruta/mia`, de las tablas `app.prueba_campo_*`, del bucket y del
-  usuario `e2e-repartidor`; PIN por inactividad solo si se pide.
+- Fase 3.3, pasos humanos: jaras97 aprueba prod (el run de deploy-prod del merge commit de la promoción de 3.3 aplica la
+  0023 y la 0024; el número del run y la recomendación sobre runs anteriores los anota el plan 20, tarea 2, en
+  `.planning/phases/03.3-entrega/verificacion.md`); después, los repartidores actualizan la app (Dexie v4) y la primera
+  entrega pide el permiso de ubicación al iniciar la ruta; prueba de cámara sin galería, GPS real en zona rural y firma
+  con el dedo en teléfonos reales (`03.3-HUMAN-UAT.md`, puntos 1–4) en la compuerta H3 de 3.5 (no bloquean). Pendiente
+  del agente tras la aprobación: leer el log del run aprobado con `gh run view --log` (solo lectura).
+
+- Backlog de 3.2: WR-06, IN-03, IN-04 y el `seq` de `borrarDatosLocales` resueltos en 3.3 (D-17, D-18); siguen IN-01 e
+  IN-02 de `03.2-REVIEW.md`; en 3.5: retiro de `GET /hojas-ruta/mia`, de las tablas `app.prueba_campo_*`, del bucket y
+  del usuario `e2e-repartidor`; PIN por inactividad solo si se pide.
+
+- Backlog de 3.3: IN-01..IN-06 de `03.3-REVIEW.md` (informativos; IN-02 e IN-04 anotados para 3.4).
 
 - Backlog de 3.1: IN-02 e IN-03 del front (`deferred-items.md`: vehículo por defecto y límite de fecha desde la API);
   IN-01 (clave de idempotencia por usuario), IN-03..IN-06 de `03.1-REVIEW-api.md` e IN-04 de `03.1-REVIEW-front.md`;
@@ -491,23 +530,23 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 03.3 (Entrega) — EXECUTING
-Plan: 1 of 20
-**Current Phase:** 03.3
-**Current Phase Name:** Entrega
-**Current Plan:** 1
-**Total Plans in Phase:** 20
-**Status:** Executing Phase 03.3
+Phase: 03.4 (Novedades, política de intentos, cierre de ruta, FALTANTE) — READY TO DISCUSS
+Plan: 0 (sin planes; fase 3.3 cerrada en dev con 20/20 planes)
+**Current Phase:** 03.4
+**Current Phase Name:** Novedades, política de intentos, cierre de ruta, FALTANTE
+**Current Plan:** 0
+**Total Plans in Phase:** TBD
+**Status:** Ready to discuss Phase 03.4
 **Last Activity:** 2026-12-17
-**Last Activity Description:** Phase 03.3 execution started
+**Last Activity Description:** Phase 03.3 closed in dev (plan 20, task 1); cycle 2 and promotion to prod pending (task 2)
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-16T23:57:15.528Z
-**Stopped at:** Phase 3.3 context gathered
-**Resume File:** .planning/phases/03.3-entrega/03.3-CONTEXT.md
+**Last session:** 2026-12-17T21:00:00.000Z
+**Stopped at:** Phase 3.3 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
+**Resume File:** .planning/phases/03.3-entrega/verificacion.md
 
 ## Performance Metrics
 
