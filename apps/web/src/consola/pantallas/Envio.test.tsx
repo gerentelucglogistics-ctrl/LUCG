@@ -624,18 +624,34 @@ describe("Prueba de entrega (D-03, D-04, D-10, D-20)", () => {
     expect(llamadasEntregas()).toBe(0);
   });
 
-  it("el INTENTO_EXITOSO de la línea de tiempo dice quién recibió y «Sin coordenadas», nunca el documento", async () => {
-    const evento = {
-      id: "v7",
-      tipo: "INTENTO_EXITOSO",
-      actor_tipo: "REPARTIDOR",
-      hora_servidor: "2026-12-16T19:30:00Z",
-      payload: { receptor_nombre: "Ana Ruiz", receptor_documento: "1234565678", ubicacion_falta: "SIN_PERMISO" },
-    };
-    responder(undefined, { data: { ...ENVIO, eventos: [evento] } });
+  // WR-06: el payload del evento ya no trae la prueba; la línea sale de /entregas, unida por entrega_id.
+  const EVENTO_ENTREGA = {
+    id: "v7",
+    tipo: "INTENTO_EXITOSO",
+    actor_tipo: "REPARTIDOR",
+    hora_servidor: "2026-12-16T19:30:00Z",
+    payload: { entrega_id: "ent1", hoja_ruta_id: "h1" },
+  };
+
+  it("con entregas.ver, el INTENTO_EXITOSO dice quién recibió y «Sin coordenadas» desde /entregas, nunca el documento", async () => {
+    permisos = ["entregas.ver"];
+    responder(undefined, { data: { ...ENVIO, eventos: [EVENTO_ENTREGA] } });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === RUTA ? { data: [entrega({ marca_ubicacion: "SIN_COORDENADAS", mapa: null, precision_m: null })] } : base(ruta, ...resto),
+    );
     renderConConsulta(ui, { ruta: "/consola/envios/e1" });
     const item = (await screen.findByText("INTENTO_EXITOSO")).closest("li")!;
-    expect(item).toHaveTextContent("Recibió Ana Ruiz · Sin coordenadas");
-    expect(document.body).not.toHaveTextContent("1234565678");
+    await waitFor(() => expect(item).toHaveTextContent("Recibió Ana Ruiz · Sin coordenadas"));
+    expect(llamadasEntregas()).toBe(1); // la tarjeta y la línea de tiempo comparten una sola consulta
+  });
+
+  it("sin entregas.ver, el INTENTO_EXITOSO no dice quién recibió ni pide la prueba (WR-06, A7)", async () => {
+    responder(undefined, { data: { ...ENVIO, eventos: [EVENTO_ENTREGA] } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const item = (await screen.findByText("INTENTO_EXITOSO")).closest("li")!;
+    await waitFor(() => expect(GET.mock.calls.some(([ruta]) => ruta === "/api/v1/yo")).toBe(true));
+    expect(item).not.toHaveTextContent("Recibió");
+    expect(llamadasEntregas()).toBe(0);
   });
 });

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.envios.consulta import PAYLOAD_SENSIBLE, sin_sensibles
+from app.modules.envios.consulta import PAYLOAD_PRUEBA, PAYLOAD_SENSIBLE, sin_prueba, sin_sensibles
 from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
     EnPoder,
     EntregaLista,
@@ -31,6 +31,7 @@ from tests.sync.conftest import contexto_coordinador, enviar, item, lote, result
 
 DOCUMENTO = "98765432"
 SENSIBLES = ("receptor_documento", "receptor_documento_tipo")
+PRUEBA = ("receptor_tipo", "receptor_nombre", "observaciones", "evidencias", "gps", "ubicacion_falta")
 
 
 @pytest.fixture
@@ -53,6 +54,7 @@ def entregado(
             "documento_tipo": "CC",
             "documento": DOCUMENTO,
         },
+        "observaciones": "Portón azul",
         "evidencias": [{"id": str(uuid.uuid4()), "clase": "FOTO", "sha256": "a" * 64, "bytes": 2048}],
         "ubicacion": {"lat": 7.88, "lon": -76.63, "precision_m": 10, "hora": datetime.now(UTC).isoformat()},
     }
@@ -77,20 +79,26 @@ def _intento(cuerpo: dict[str, Any]) -> dict[str, Any]:
     return ev
 
 
-def test_detalle_interno_sin_documento(
+@pytest.mark.parametrize("rol", ["coordinador", "bodega", "repartidor"])
+def test_detalle_interno_sin_prueba_de_entrega(
     api: TestClient,
     cabeceras_lectura: Callable[..., dict[str, str]],
     entregado: tuple[EntregaLista, dict[str, str]],
+    rol: str,
 ) -> None:
+    """WR-06 (A7, ADR-031 §6): ningún rol con `envios.ver` ve en `/envios/{id}` quién recibió, las notas, las
+    evidencias ni el GPS; solo `entrega_id` como enlace a `/entregas` ({S, C})."""
     lista, _ = entregado
-    r = api.get(f"/api/v1/envios/{lista.envio_id}", headers=cabeceras_lectura(["coordinador"]))
+    r = api.get(f"/api/v1/envios/{lista.envio_id}", headers=cabeceras_lectura([rol]))
     assert r.status_code == 200, r.text
     _sin_documento(r.text)
+    assert "Ana Pérez" not in r.text and "Portón azul" not in r.text
     payload = _intento(r.json())["payload"]
-    assert (payload["receptor_tipo"], payload["receptor_nombre"]) == ("DESTINATARIO", "Ana Pérez")
+    assert not set(PRUEBA) & set(payload)
+    assert set(payload) >= {"entrega_id", "hoja_ruta_id"}
 
 
-def test_detalle_de_cuenta_sin_documento(
+def test_detalle_de_cuenta_sin_prueba_de_entrega(
     api: TestClient,
     cabeceras_lectura: Callable[..., dict[str, str]],
     entregado: tuple[EntregaLista, dict[str, str]],
@@ -100,7 +108,19 @@ def test_detalle_de_cuenta_sin_documento(
     r = api.get(f"/api/v1/envios/{lista.envio_id}", headers=h)
     assert r.status_code == 200, r.text
     _sin_documento(r.text)
-    assert _intento(r.json())["payload"]["receptor_tipo"] == "DESTINATARIO"
+    assert "Ana Pérez" not in r.text and "Portón azul" not in r.text
+    payload = _intento(r.json())["payload"]
+    assert not (set(PRUEBA) | {"entrega_id"}) & set(payload)
+
+
+def test_sin_prueba_solo_en_la_entrega() -> None:
+    """Las claves de la prueba solo se quitan del INTENTO_EXITOSO: las observaciones de otro evento siguen."""
+    assert set(PAYLOAD_PRUEBA) == set(PRUEBA)
+    payload = {**dict.fromkeys(PRUEBA, "x"), **dict.fromkeys(SENSIBLES, "x"), "entrega_id": "e", "n": 1}
+    assert sin_prueba("INTENTO_EXITOSO", payload) == {"entrega_id": "e", "n": 1}
+    assert sin_prueba("DESBLOQUEADO", {"observaciones": "ok", "receptor_documento": "x"}) == {
+        "observaciones": "ok"
+    }
 
 
 @pytest.mark.parametrize("org_tipo", ["lucg", "cuenta"])

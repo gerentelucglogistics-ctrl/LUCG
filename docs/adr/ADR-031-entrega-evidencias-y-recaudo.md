@@ -81,6 +81,11 @@ IMILE)
    (`receptor_documento_tipo`, `receptor_documento`); se quita de toda salida (`/envios/{id}`, `/custodia`,
    seguimiento, ruta descargada) y solo sale **enmascarado** (`CC ••••5678`) en `GET /api/v1/envios/{id}/entregas`,
    con el permiso `entregas.ver` {S, C}. Nunca viaja en la ruta descargada (D-10).
+   - **El resto de la prueba tampoco sale fuera de `/entregas` (WR-06 de la revisión de 3.3, A7):** en `GET
+     /envios/{id}`, que ven todos los roles con `envios.ver` (bodega, repartidores y usuarios de cuenta), el
+     INTENTO_EXITOSO va sin `receptor_tipo`, `receptor_nombre`, `observaciones`, `evidencias`, `gps` ni
+     `ubicacion_falta`, para todos los roles. La vista interna conserva `entrega_id` como enlace neutro; la de cuenta
+     tampoco lo lleva. La línea «Recibió …» de la consola sale de `/entregas` y solo con `entregas.ver`.
 7. **GPS: solo el punto de la entrega (D-03, D-04; DP-13, PR-11).** `getCurrentPosition` una vez al abrir la pantalla de
    entrega, y solo con la ruta iniciada; «Iniciar ruta» lo llama una vez para pedir el permiso dentro del gesto y
    descarta el resultado. Sin `watchPosition`, sin recorrido ni rastreo del repartidor (D-03).

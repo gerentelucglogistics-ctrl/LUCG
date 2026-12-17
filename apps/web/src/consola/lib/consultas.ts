@@ -154,9 +154,10 @@ export function useCustodia(id: string) {
  * Prueba de cada entrega del envío (D-03, D-04, D-10, D-20): documento enmascarado, mapa, marcas y URL firmadas de 300 s
  * los arma la API. `staleTime: 0` y sin persistir: las URL vencen pronto y no se guardan (T-3.3-47).
  */
-export function useEntregas(id: string) {
+export function useEntregas(id: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: claves.entregas(id),
+    enabled,
     staleTime: 0,
     queryFn: async () =>
       datos(await api.GET("/api/v1/envios/{envio_id}/entregas", { params: { path: { envio_id: id } } })),

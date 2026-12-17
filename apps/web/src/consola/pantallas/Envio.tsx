@@ -121,15 +121,16 @@ function marcasServidor(payload: Record<string, unknown>): string[] {
 }
 
 /**
- * Línea secundaria del evento: el motivo de una corrección, quién recibió una entrega (nunca su documento, D-10), la
- * marca «Sin coordenadas» (D-04) y las marcas del servidor.
+ * Línea secundaria del evento: el motivo de una corrección, quién recibió una entrega y la marca «Sin coordenadas»
+ * (D-04), y las marcas del servidor. La prueba de una entrega ya no viene en el payload del evento (WR-06): sale de
+ * GET /envios/{id}/entregas (`entregas.ver`), unida por `entrega_id`; sin ese permiso no se muestra.
  */
-function detalleEvento(tipo: string, payload: Record<string, unknown>): string | undefined {
-  const entrega = tipo === "INTENTO_EXITOSO";
+function detalleEvento(tipo: string, payload: Record<string, unknown>, prueba?: PruebaEntregaOut): string | undefined {
+  const entrega = tipo === "INTENTO_EXITOSO" ? prueba : undefined;
   const partes = [
     ...(tipo === "CORRECCION" && typeof payload.motivo === "string" ? [payload.motivo] : []),
-    ...(entrega && typeof payload.receptor_nombre === "string" ? [`Recibió ${payload.receptor_nombre}`] : []),
-    ...(entrega && typeof payload.ubicacion_falta === "string" ? [SIN_COORDENADAS] : []),
+    ...(entrega ? [`Recibió ${entrega.receptor_nombre}`] : []),
+    ...(entrega?.marca_ubicacion === "SIN_COORDENADAS" ? [SIN_COORDENADAS] : []),
     ...marcasServidor(payload),
   ];
   return partes.length > 0 ? partes.join(" · ") : undefined;
@@ -272,9 +273,8 @@ function SeccionEntrega({ entrega: p }: { entrega: PruebaEntregaOut }) {
  * Prueba de entrega (D-03, D-04, D-10, D-20): una sección por entrega, en el orden de GET /envios/{id}/entregas. Su
  * error no tumba el resto del detalle.
  */
-function PruebaEntrega({ envioId }: { envioId: string }) {
+function PruebaEntrega({ entregas }: { entregas: ReturnType<typeof useEntregas> }) {
   const enLinea = useEnLinea();
-  const entregas = useEntregas(envioId);
   const lista = entregas.data;
 
   function contenido() {
@@ -324,6 +324,10 @@ export function DetalleEnvio() {
   const enLinea = useEnLinea();
   const envio = useEnvio(id);
   const permisos = useYo().data?.permisos ?? [];
+  // Una sola consulta de la prueba para la tarjeta y la línea de tiempo, solo con `entregas.ver` (WR-06).
+  const verPrueba = permisos.includes("entregas.ver");
+  const entregas = useEntregas(id, { enabled: verPrueba });
+  const pruebaPorEntrega = new Map((verPrueba ? (entregas.data ?? []) : []).map((p) => [p.entrega_id, p]));
   const [dialogo, setDialogo] = useState<"retener" | "desbloquear" | "zona" | null>(null);
   const cerrarDialogo = () => setDialogo(null);
   const e = envio.data;
@@ -453,7 +457,7 @@ export function DetalleEnvio() {
             )}
           </Tarjeta>
           <CadenaCustodia envioId={e.id} />
-          {permisos.includes("entregas.ver") ? <PruebaEntrega envioId={e.id} /> : null}
+          {verPrueba ? <PruebaEntrega entregas={entregas} /> : null}
         </div>
         <Tarjeta className="flex flex-col gap-4">
           <h2 className="text-xl font-bold text-navy-900">Eventos</h2>
@@ -466,7 +470,11 @@ export function DetalleEnvio() {
                 nombre: textoEvento(ev.tipo),
                 fecha: fechaHora(ev.hora_servidor),
                 actor: ev.actor_tipo,
-                custodia: detalleEvento(ev.tipo, ev.payload),
+                custodia: detalleEvento(
+                  ev.tipo,
+                  ev.payload,
+                  typeof ev.payload.entrega_id === "string" ? pruebaPorEntrega.get(ev.payload.entrega_id) : undefined,
+                ),
                 codigo: ev.tipo,
               }))}
             />

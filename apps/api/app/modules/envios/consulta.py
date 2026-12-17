@@ -73,11 +73,18 @@ _PAYLOAD_INTERNO = (
     "vehiculo_id",
     "repartidor_id",
     "entrega_repartidor_id",
+    "entrega_id",  # enlace a la prueba de entrega, que la cuenta no ve (WR-06)
 )
 # D-10 (ADR-031 §6, Pitfall 3): el documento del receptor de una entrega se guarda en el payload del
 # INTENTO_EXITOSO pero no sale en NINGUNA vista que muestre eventos (interna, de cuenta, custodia). Solo
 # `/envios/{id}/entregas` lo devuelve, y enmascarado.
 PAYLOAD_SENSIBLE = ("receptor_documento", "receptor_documento_tipo")
+# WR-06 de la revisión de 3.3 (A7, ADR-031 §6 y §8): el resto de la prueba de entrega (quién recibió, notas
+# del repartidor, evidencias, GPS) tampoco sale en `/envios/{id}`, que ven todos los roles con `envios.ver`
+# (bodega, repartidores, usuarios de cuenta). Solo `/envios/{id}/entregas` la muestra, con `entregas.ver`
+# {S, C}. En la vista interna queda `entrega_id` como enlace neutro a esa prueba.
+PAYLOAD_PRUEBA = ("receptor_tipo", "receptor_nombre", "observaciones", "evidencias", "gps", "ubicacion_falta")
+_TIPOS_CON_PRUEBA = frozenset({"INTENTO_EXITOSO"})
 
 
 def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -85,11 +92,19 @@ def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in payload.items() if k not in PAYLOAD_SENSIBLE}
 
 
+def sin_prueba(tipo: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """El payload sin el documento (D-10) y, en una entrega, sin el resto de la prueba (WR-06)."""
+    limpio = sin_sensibles(payload)
+    if tipo not in _TIPOS_CON_PRUEBA:
+        return limpio
+    return {k: v for k, v in limpio.items() if k not in PAYLOAD_PRUEBA}
+
+
 def _vista_interna(detalle: dict[str, Any]) -> dict[str, Any]:
-    """Todo el detalle salvo el documento del receptor (D-10)."""
+    """Todo el detalle salvo la prueba de entrega (D-10, WR-06)."""
     return {
         **detalle,
-        "eventos": [{**ev, "payload": sin_sensibles(ev["payload"])} for ev in detalle["eventos"]],
+        "eventos": [{**ev, "payload": sin_prueba(ev["tipo"], ev["payload"])} for ev in detalle["eventos"]],
     }
 
 
@@ -104,7 +119,9 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
                 **ev,
                 **dict.fromkeys(_EVENTO_INTERNO),
                 "payload": {
-                    k: v for k, v in sin_sensibles(ev["payload"]).items() if k not in _PAYLOAD_INTERNO
+                    k: v
+                    for k, v in sin_prueba(ev["tipo"], ev["payload"]).items()
+                    if k not in _PAYLOAD_INTERNO
                 },
             }
             for ev in detalle["eventos"]
@@ -116,7 +133,7 @@ def obtener_envio(s: Session, envio_id: uuid.UUID, *, interno: bool = True) -> d
     """Envío visible en el contexto de `s`, con bultos, referencias y eventos. Si no, EnvioNoEncontrado.
 
     `interno=False` (usuario de cuenta) devuelve la vista reducida (`_vista_cuenta`). Ninguna de las dos
-    lleva el documento del receptor (D-10).
+    lleva el documento del receptor (D-10) ni el resto de la prueba de entrega (WR-06).
     """
     fila = s.execute(_DETALLE, {"id": envio_id}).mappings().one_or_none()
     if fila is None:
