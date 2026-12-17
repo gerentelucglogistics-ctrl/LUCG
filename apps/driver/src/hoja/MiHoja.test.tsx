@@ -57,6 +57,8 @@ const PARADA: Parada = {
   zona: "Centro",
   indicaciones: null,
   recaudo: null,
+  estado_recaudo: "NO_APLICA",
+  reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
   mapa: "https://www.google.com/maps/search/?api=1&query=Calle%201",
   bultos: [bultoParada(1, "EN_PODER_REPARTIDOR"), bultoParada(2, "ASIGNADO"), bultoParada(3, "ASIGNADO")],
 };

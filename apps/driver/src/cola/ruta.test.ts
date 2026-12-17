@@ -40,6 +40,8 @@ function respuesta(paradas: [string, Estado][][], version = "v1", fecha = HOY): 
       zona: null,
       indicaciones: null,
       recaudo: null,
+      estado_recaudo: "NO_APLICA",
+      reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
       mapa: null,
       bultos: bultos.map(([bulto_id, estado], j) => ({ bulto_id, codigo_mostrado: `LUCG00000012${i}-0${j + 1}`, posicion: `${j + 1} de ${bultos.length}`, estado })),
     })),

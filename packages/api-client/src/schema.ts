@@ -2371,6 +2371,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evidencias/{evidencia_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subir Evidencia
+         * @description Sube el JPEG (≤ 512 KB) de una evidencia declarada; reenviarlo devuelve la misma `subida_en`.
+         */
+        post: operations["entregas_subir_evidencia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/envios/{envio_id}/entregas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Entregas De Envio
+         * @description Pruebas de entrega del envío por hora efectiva; 404 si el envío no existe o no es visible.
+         */
+        get: operations["entregas_de_envio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2726,6 +2766,11 @@ export interface components {
         };
         /** Body_bodega_subir_foto */
         Body_bodega_subir_foto: {
+            /** Archivo */
+            archivo: string;
+        };
+        /** Body_entregas_subir_evidencia */
+        Body_entregas_subir_evidencia: {
             /** Archivo */
             archivo: string;
         };
@@ -4179,6 +4224,44 @@ export interface components {
             corrige_evento_id: string | null;
         };
         /**
+         * EvidenciaEntregaOut
+         * @description Una evidencia de la entrega; `url` firmada (300 s) solo si ya subió.
+         */
+        EvidenciaEntregaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Clase
+             * @enum {string}
+             */
+            clase: "FOTO" | "FIRMA";
+            /** Subida */
+            subida: boolean;
+            /** Url */
+            url?: string | null;
+            /** Expira En Segundos */
+            expira_en_segundos?: number | null;
+        };
+        /**
+         * EvidenciaSubidaOut
+         * @description Respuesta de la subida de una evidencia declarada (idempotente por `evidencia_id`).
+         */
+        EvidenciaSubidaOut: {
+            /**
+             * Evidencia Id
+             * Format: uuid
+             */
+            evidencia_id: string;
+            /**
+             * Subida En
+             * Format: date-time
+             */
+            subida_en: string;
+        };
+        /**
          * FilaCorteImile
          * @description Un vencido al corte (retraso hasta el corte) o un entregado tarde del mes (hasta la entrega).
          */
@@ -4392,6 +4475,8 @@ export interface components {
             capacidad: number;
             /** Salida En */
             salida_en?: string | null;
+            /** Recaudo En Poder */
+            recaudo_en_poder?: string | null;
             /**
              * Creado En
              * Format: date-time
@@ -4480,6 +4565,8 @@ export interface components {
             capacidad: number;
             /** Salida En */
             salida_en?: string | null;
+            /** Recaudo En Poder */
+            recaudo_en_poder?: string | null;
             /** Asignados */
             asignados: number;
             /** Recibidos */
@@ -5445,6 +5532,9 @@ export interface components {
          * ParadaRutaOut
          * @description Un envío de la hoja con los datos mínimos para entregarlo (D-06). Teléfono, WhatsApp y mapa los calcula
          *     la API (D-10, regla 5). Un envío IMILE llega sin destinatario: esos campos van en null.
+         *
+         *     `reglas_entrega` son las del contrato de la cuenta (D-09); `recaudo` solo con `recaudo_permitido` y monto
+         *     > 0, y `estado_recaudo` dice si ya se cobró (D-16). Nunca lleva datos de un receptor (D-10).
          */
         ParadaRutaOut: {
             /**
@@ -5472,6 +5562,12 @@ export interface components {
             indicaciones: string | null;
             /** Recaudo */
             recaudo: string | null;
+            /**
+             * Estado Recaudo
+             * @enum {string}
+             */
+            estado_recaudo: "NO_APLICA" | "PENDIENTE" | "COBRADO" | "LEGALIZADO" | "GIRADO";
+            reglas_entrega: components["schemas"]["ReglasEntregaOut"];
             /** Mapa */
             mapa: string | null;
             /** Bultos */
@@ -5528,6 +5624,46 @@ export interface components {
             cerrado_por: string | null;
             /** Huella */
             huella: string | null;
+        };
+        /**
+         * PruebaEntregaOut
+         * @description Prueba de entrega (HP-06) con el documento enmascarado (D-10) y las marcas derivadas del GPS.
+         */
+        PruebaEntregaOut: {
+            /**
+             * Entrega Id
+             * Format: uuid
+             */
+            entrega_id: string;
+            /**
+             * Hora
+             * Format: date-time
+             */
+            hora: string;
+            /** Hora Dispositivo */
+            hora_dispositivo?: string | null;
+            /** Bultos */
+            bultos: string[];
+            /** Receptor Tipo */
+            receptor_tipo: string;
+            /** Receptor Tipo Nombre */
+            receptor_tipo_nombre?: string | null;
+            /** Receptor Nombre */
+            receptor_nombre: string;
+            /** Documento */
+            documento: string;
+            /** Observaciones */
+            observaciones?: string | null;
+            /** Mapa */
+            mapa?: string | null;
+            /** Precision M */
+            precision_m?: number | null;
+            /** Marca Ubicacion */
+            marca_ubicacion?: ("SIN_COORDENADAS" | "PRECISION_BAJA") | null;
+            /** Evidencias */
+            evidencias: components["schemas"]["EvidenciaEntregaOut"][];
+            /** Evidencias Pendientes */
+            evidencias_pendientes: number;
         };
         /** ReasignarEquivalenciaIn */
         ReasignarEquivalenciaIn: {
@@ -5690,6 +5826,24 @@ export interface components {
             controles_calidad?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * ReglasEntregaOut
+         * @description Reglas del contrato vigente de la cuenta para entregar sin red (fase 3.3; D-09, D-12; regla 5).
+         *
+         *     `receptores` = `receptores_permitidos` ∩ catálogo activo, ya filtrado por `firma_delegada_permitida` (sin
+         *     ella, solo DESTINATARIO). El servidor las revalida al sincronizar la ENTREGA (T-3.3-44). Cada receptor es
+         *     el `ReceptorOpcionOut` de `cuentas.esquemas` (código y nombre): un solo esquema en el OpenAPI.
+         */
+        ReglasEntregaOut: {
+            /** Evidencias Requeridas */
+            evidencias_requeridas: ("foto" | "firma")[];
+            /** Receptores */
+            receptores: components["schemas"]["ReceptorOpcionOut"][];
+            /** Firma Requerida */
+            firma_requerida: boolean;
+            /** Recaudo Permitido */
+            recaudo_permitido: boolean;
         };
         /**
          * RelacionOut
@@ -11395,6 +11549,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoteSyncOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    entregas_subir_evidencia: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Dispositivo-Id"?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                evidencia_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_entregas_subir_evidencia"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenciaSubidaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    entregas_de_envio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                envio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PruebaEntregaOut"][];
                 };
             };
             /** @description Validation Error */
