@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Aviso, Boton } from "@lucg/ui";
 import { createBrowserRouter, Navigate, RouterProvider, useRouteError, type RouteObject } from "react-router-dom";
 import { reintentarConsulta } from "./hoja/consultas";
+import Entrega from "./entrega/Entrega";
+import Parada from "./entrega/Parada";
 import { MiHoja } from "./hoja/MiHoja";
 import { Guardia } from "./sesion/Guardia";
 import { Ingreso } from "./sesion/Ingreso";
@@ -67,9 +69,21 @@ function ErrorPantalla() {
   );
 }
 
+/** Pantalla del repartidor: instalación, sesión y teléfono habilitado, en ese orden (T-3.3-62). */
+function conCompuertas(pantalla: React.ReactNode) {
+  return (
+    <CompuertaInstalacion>
+      <Guardia>
+        <CompuertaTelefono>{pantalla}</CompuertaTelefono>
+      </Guardia>
+    </CompuertaInstalacion>
+  );
+}
+
 /**
- * Rutas del driver en todos los ambientes (D-01): ingreso, «Mi hoja» detrás de la guardia y diagnóstico. La lista guiada
- * de 3.2 se agrega solo si se pasa (`PROTOTIPOS`, D-19); cualquier otra ruta vuelve a «Mi hoja».
+ * Rutas del driver en todos los ambientes (D-01): ingreso, «Mi hoja», la parada y su entrega detrás de las mismas
+ * compuertas, y diagnóstico. La lista guiada de 3.2 se agrega solo si se pasa (`PROTOTIPOS`, D-19); cualquier otra ruta
+ * vuelve a «Mi hoja».
  */
 export function crearRutas(ListaGuiada: React.ComponentType | null): RouteObject[] {
   const rutas: RouteObject[] = [
@@ -82,19 +96,9 @@ export function crearRutas(ListaGuiada: React.ComponentType | null): RouteObject
       ),
       errorElement: <ErrorPantalla />,
     },
-    {
-      path: "/",
-      element: (
-        <CompuertaInstalacion>
-          <Guardia>
-            <CompuertaTelefono>
-              <MiHoja />
-            </CompuertaTelefono>
-          </Guardia>
-        </CompuertaInstalacion>
-      ),
-      errorElement: <ErrorPantalla />,
-    },
+    { path: "/", element: conCompuertas(<MiHoja />), errorElement: <ErrorPantalla /> },
+    { path: "/parada/:envioId", element: conCompuertas(<Parada />), errorElement: <ErrorPantalla /> },
+    { path: "/parada/:envioId/entrega", element: conCompuertas(<Entrega />), errorElement: <ErrorPantalla /> },
     { path: "/diagnostico", element: <Diagnostico /> },
     { path: "*", element: <Navigate to="/" replace /> },
   ];

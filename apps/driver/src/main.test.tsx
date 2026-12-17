@@ -84,9 +84,39 @@ describe("enrutador del driver", () => {
     expect(simulado.GET).not.toHaveBeenCalledWith("/api/v1/hojas-ruta/mia");
   });
 
+  it("registra la parada y su entrega envueltas como «Mi hoja» (T-3.3-62)", () => {
+    const rutas = crearRutas(null);
+    const envoltorio = (path: string) => {
+      const el = rutas.find((r) => r.path === path)?.element as { type: unknown; props: { children: { type: unknown; props: { children: { type: unknown } } } } };
+      return [el.type, el.props.children.type, el.props.children.props.children.type];
+    };
+    expect(rutas.map((r) => r.path)).toEqual(expect.arrayContaining(["/parada/:envioId", "/parada/:envioId/entrega"]));
+    for (const path of ["/parada/:envioId", "/parada/:envioId/entrega"]) expect(envoltorio(path)).toEqual(envoltorio("/"));
+  });
+
+  it.each(["/parada/e1", "/parada/e1/entrega"])("%s sin sesión lleva al ingreso", async (ruta) => {
+    montar(ruta);
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(screen.queryByText("Esta parada no está en tu ruta")).not.toBeInTheDocument();
+  });
+
+  it("/parada/:envioId con sesión muestra la parada desde el teléfono", async () => {
+    simulado.getSession.mockResolvedValue({ data: { session: { access_token: "t", user: { id: "u1" } } } });
+    montar("/parada/e1");
+    expect(await screen.findByRole("heading", { name: "Parada" })).toBeInTheDocument();
+    expect(await screen.findByText("Esta parada no está en tu ruta")).toBeInTheDocument();
+  });
+
+  it("/parada/:envioId/entrega con sesión muestra la entrega", async () => {
+    simulado.getSession.mockResolvedValue({ data: { session: { access_token: "t", user: { id: "u1" } } } });
+    montar("/parada/e1/entrega");
+    expect(await screen.findByRole("heading", { name: "Entregar" })).toBeInTheDocument();
+    expect(await screen.findByText("Esta parada no está en tu ruta")).toBeInTheDocument();
+  });
+
   it("un error de pantalla muestra «Volver a cargar» en vez de dejar la app en blanco (WR-06)", async () => {
     const rutas = crearRutas(null);
-    for (const path of ["/", "/ingreso"]) expect(rutas.find((r) => r.path === path)?.errorElement).toBeTruthy();
+    for (const path of ["/", "/ingreso", "/parada/:envioId", "/parada/:envioId/entrega"]) expect(rutas.find((r) => r.path === path)?.errorElement).toBeTruthy();
     function Falla(): never {
       throw new Error("pantalla rota");
     }
@@ -124,7 +154,7 @@ describe("instalación en iPhone antes del ingreso (D-18)", () => {
     for (const nombre of ["userAgent", "standalone"]) delete (window.navigator as unknown as Record<string, unknown>)[nombre];
   });
 
-  it.each(["/ingreso", "/"])("%s sin instalar muestra «Instala la app para trabajar» y no el ingreso", async (ruta) => {
+  it.each(["/ingreso", "/", "/parada/e1", "/parada/e1/entrega"])("%s sin instalar muestra «Instala la app para trabajar» y no el ingreso", async (ruta) => {
     montar(ruta);
     expect(await screen.findByRole("heading", { name: "Instala la app para trabajar" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Iniciar sesión" })).not.toBeInTheDocument();

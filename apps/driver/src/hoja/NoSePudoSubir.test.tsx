@@ -78,6 +78,18 @@ describe("NoSePudoSubir (D-14, R43)", () => {
     expect(await screen.findByText("No hay nada sin subir")).toBeInTheDocument();
   });
 
+  it("PAYLOAD_INVALIDO usa el texto del tipo del ítem: entrega o recepción", async () => {
+    await db.eventos_pendientes.bulkAdd([
+      item(1, { tipo: "ENTREGA", motivo: "PAYLOAD_INVALIDO" }),
+      item(2, { tipo: "CUSTODIA_REPARTIDOR", motivo: "PAYLOAD_INVALIDO" }),
+    ]);
+    render(<NoSePudoSubir />);
+    expect(
+      await screen.findByText("Un dato de la entrega quedó mal escrito (nombre, documento u observaciones). Regístrala otra vez"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("La recepción llegó incompleta. Escanea el bulto de nuevo con señal")).toBeInTheDocument();
+  });
+
   it("aparece sola cuando la sincronización rechaza algo (liveQuery)", async () => {
     render(<NoSePudoSubir />);
     expect(await screen.findByText("No hay nada sin subir")).toBeInTheDocument();

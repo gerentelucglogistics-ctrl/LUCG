@@ -75,7 +75,7 @@ export function NoSePudoSubir() {
             >
               <p className="font-bold">{e.guia}</p>
               <p>{e.codigo_mostrado}</p>
-              <p>{textoMotivo(e.motivo)}</p>
+              <p>{textoMotivo(e.motivo, e.tipo)}</p>
             </Aviso>
             {falloMarcar === e.id ? <Aviso tipo="alerta">{TEXTOS_NO_SUBIDOS.falloEntendido}</Aviso> : null}
           </li>

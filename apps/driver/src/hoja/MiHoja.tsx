@@ -2,18 +2,21 @@
 // ruta guardada en el teléfono (D-07): con o sin señal muestra la fecha de la ruta, cuándo se actualizó, lo que falta
 // por subir y las paradas. Cada lectura se busca primero en la ruta guardada (D-12): un bulto por recibir entra a la
 // cola sin esperar la red; lo que la ruta no conoce se pregunta a la API con señal o se avisa sin encolar (D-16). La
-// app no decide qué se acepta: lo decide el servidor (regla 5). Sin botón para no llevar un bulto (D-04).
+// app no decide qué se acepta: lo decide el servidor (regla 5). Sin botón para no llevar un bulto (D-04). En 3.3 suma
+// «Iniciar ruta» (D-01, D-02) y el contador de fotos por subir; cada parada abre su pantalla con «Entregar».
 import { Aviso, AvisoSinConexion, Boton, Campo, Esqueleto, Tarjeta, VisorEscaneo, cn } from "@lucg/ui";
-import { Camera, CircleAlert, CircleCheck, CloudCheck, CloudUpload, Info, Keyboard, RefreshCw, TriangleAlert } from "lucide-react";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Camera, CircleAlert, CircleCheck, CloudCheck, CloudUpload, Info, Keyboard, RefreshCw, TriangleAlert, Truck } from "lucide-react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useContadoresCola, useEnLinea } from "../cola/contadores";
+import { iniciarRuta } from "../cola/entrega";
 import { registrarRecepcion, type LeidoPor } from "../cola/eventos";
 import { buscarLectura, normalizarLectura } from "../cola/lecturas";
 import { cerrarAvisoCambios, leerRutaActual, type CambiosRuta } from "../cola/ruta";
 import { cicloCompleto } from "../cola/sync";
+import { tomarPosicion } from "../cola/gps";
 import { leerTelefono } from "../cola/telefono";
 import { useEscaner } from "../camara/useEscaner";
-import type { BultoRuta } from "../db";
+import type { BultoRuta, RutaGuardada } from "../db";
 import { textoDesactivado } from "../dispositivo/Revocado";
 import { Salir } from "../sesion/Salir";
 import { esFalloDeRed, useRecibir, useTransferir, type ConClave } from "./consultas";
@@ -23,6 +26,8 @@ import { Paradas } from "./Paradas";
 import {
   TEXTOS,
   textoFallo,
+  textoFotosPorSubir,
+  textoIniciarNuevos,
   textoLectura,
   textoLoTiene,
   textoNoSubidos,
@@ -82,12 +87,13 @@ function CajaResultado({ tipo, children }: { tipo: TipoResultado; children: Reac
  * Contador siempre visible (D-17): lo que falta por subir del usuario de la sesión. Con algo que el sistema no aceptó y
  * el repartidor no ha visto, es un botón que abre «No se pudo subir» (D-14).
  */
-function Contador({ porSubir, noSubidos, alAbrir }: { porSubir: number; noSubidos: number; alAbrir: () => void }) {
-  const Icono = porSubir === 0 && noSubidos === 0 ? CloudCheck : CloudUpload;
+function Contador({ porSubir, fotos, noSubidos, alAbrir }: { porSubir: number; fotos: number; noSubidos: number; alAbrir: () => void }) {
+  const pendientes = [porSubir > 0 ? textoPorSubir(porSubir) : null, fotos > 0 ? textoFotosPorSubir(fotos) : null].filter(Boolean);
+  const Icono = pendientes.length === 0 && noSubidos === 0 ? CloudCheck : CloudUpload;
   const texto = (
     <>
       <Icono className="size-5 shrink-0" aria-hidden="true" />
-      <span>{porSubir === 0 ? TEXTOS.todoSubido : textoPorSubir(porSubir)}</span>
+      <span>{pendientes.length === 0 ? TEXTOS.todoSubido : pendientes.join(" · ")}</span>
       {noSubidos > 0 ? (
         <span className="inline-flex items-center gap-1">
           <span aria-hidden="true">·</span>
@@ -127,6 +133,60 @@ function AvisoCambios({ cambios, alCerrar }: { cambios: CambiosRuta; alCerrar: (
   );
 }
 
+const POR_INICIAR = new Set<BultoRuta["estado_local"]>(["recibido", "recibido_pendiente"]);
+const YA_INICIADO = new Set<BultoRuta["estado_local"]>(["en_ruta", "en_ruta_pendiente", "entregado", "entregado_pendiente"]);
+
+/**
+ * «Iniciar ruta» (D-01, D-02). Solo refleja la hoja guardada: con la hoja ABIERTA el botón queda deshabilitado y dice
+ * «Falta que bodega registre la salida»; quien decide es el servidor (HOJA_SIN_SALIDA). Con bultos recibidos después de iniciar,
+ * vuelve a ofrecerse para esos bultos nuevos (recarga).
+ */
+function IniciarRuta({
+  hoja,
+  bultos,
+  ocupado,
+  alIniciar,
+}: {
+  hoja: NonNullable<RutaGuardada["hoja"]>;
+  bultos: BultoRuta[];
+  ocupado: boolean;
+  alIniciar: () => void;
+}) {
+  const ayuda = useId();
+  if (hoja.estado === "CERRADA") return null;
+  const porIniciar = bultos.filter((b) => POR_INICIAR.has(b.estado_local)).length;
+  const iniciada = bultos.some((b) => YA_INICIADO.has(b.estado_local));
+  if (hoja.estado === "EN_CURSO" && porIniciar === 0 && iniciada) {
+    return (
+      <p role="status" className="inline-flex min-h-tactil-pwa items-center gap-2 text-lg font-bold text-ink">
+        <CircleCheck className="size-6 shrink-0 text-estado-ok" aria-hidden="true" />
+        {TEXTOS.rutaIniciada}
+      </p>
+    );
+  }
+  const sinSalida = hoja.estado !== "EN_CURSO";
+  const deshabilitado = sinSalida || porIniciar === 0;
+  return (
+    <div className="flex flex-col gap-2">
+      <Boton
+        tamano="pwa-principal"
+        disabled={deshabilitado || ocupado}
+        ocupado={ocupado}
+        aria-describedby={deshabilitado ? ayuda : undefined}
+        onClick={alIniciar}
+      >
+        <Truck className="size-6" aria-hidden="true" />
+        {iniciada ? textoIniciarNuevos(porIniciar) : TEXTOS.iniciarRuta}
+      </Boton>
+      {deshabilitado ? (
+        <p id={ayuda} className="text-base text-ink">
+          {sinSalida ? TEXTOS.faltaSalida : TEXTOS.recibeParaIniciar}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function MiHoja() {
   const enLinea = useEnLinea();
   const [intentoRuta, setIntentoRuta] = useState(0);
@@ -151,6 +211,8 @@ export function MiHoja() {
   const [falloTransferir, setFalloTransferir] = useState<string | null>(null);
   const [actualizando, setActualizando] = useState(false);
   const [verNoSubidos, setVerNoSubidos] = useState(false);
+  const [iniciando, setIniciando] = useState(false);
+  const [falloIniciar, setFalloIniciar] = useState<string | null>(null);
 
   const ruta = local.estado === "con-ruta" ? local.ruta : null;
   const bultos = local.estado === "con-ruta" ? local.bultos : [];
@@ -314,6 +376,31 @@ export function MiHoja() {
     }
   }
 
+  /**
+   * Encola el inicio de ruta de los bultos recibidos (sin red). La posición se pide aquí solo para que el permiso salga
+   * dentro del toque (DP-13): se descarta; cada entrega toma su propio punto.
+   */
+  async function iniciar() {
+    if (!ruta) return;
+    setFalloIniciar(null);
+    void tomarPosicion();
+    setIniciando(true);
+    try {
+      if (await iniciarRuta(ruta.fecha)) navigator.vibrate?.(80);
+    } catch (e) {
+      const motivo = e instanceof Error ? e.message : "";
+      if (motivo === "HOJA_SIN_SALIDA") {
+        setFalloIniciar(TEXTOS.faltaSalida);
+      } else if (motivo === "TELEFONO_DESACTIVADO") {
+        setFalloIniciar(textoDesactivado((await leerTelefono().catch(() => null))?.motivo_revocacion ?? null));
+      } else {
+        setFalloIniciar(TEXTOS.falloIniciar);
+      }
+    } finally {
+      setIniciando(false);
+    }
+  }
+
   const todos = bultos.length;
   const recibidos = bultos.filter((b) => b.estado_local !== "por_recibir").length;
 
@@ -459,6 +546,9 @@ export function MiHoja() {
           </Boton>
         )}
 
+        <IniciarRuta hoja={hoja} bultos={bultos} ocupado={iniciando} alIniciar={() => void iniciar()} />
+        {falloIniciar ? <Aviso tipo="error">{falloIniciar}</Aviso> : null}
+
         <Paradas ruta={ruta} bultos={bultos} />
       </>
     );
@@ -487,7 +577,7 @@ export function MiHoja() {
           ) : null}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Contador porSubir={contadores.porSincronizar} noSubidos={noSubidos} alAbrir={() => setVerNoSubidos((v) => !v)} />
+          <Contador porSubir={contadores.porSincronizar} fotos={contadores.fotos} noSubidos={noSubidos} alAbrir={() => setVerNoSubidos((v) => !v)} />
           {local.estado === "con-ruta" ? botonActualizar : null}
         </div>
         {verNoSubidos && noSubidos > 0 ? <NoSePudoSubir /> : null}
