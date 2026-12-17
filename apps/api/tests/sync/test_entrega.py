@@ -31,10 +31,12 @@ from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
 from app.modules.hojas_ruta.comun import NAMESPACE_SYNC
 from app.modules.liquidacion.repartidores import hoy_bogota
+from app.modules.sync import comun
 from app.modules.sync.comun import ContextoLote
 from app.modules.sync.esquemas import ItemSyncIn
 from app.modules.sync.servicio import _procesar
 from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
+    REGLAS_ENTREGA,
     EnPoder,
     EntregaLista,
     FabricaEntrega,
@@ -45,7 +47,7 @@ from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
     registrar_salida,
 )
 from tests.envios.conftest import Actores, nuevo_evento
-from tests.fabricas import crear_cuenta_imile
+from tests.fabricas import crear_contrato, crear_cuenta_imile
 from tests.fabricas_bodega import APARTADO, crear_envio_bultos
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
 from tests.sync.conftest import (
@@ -811,6 +813,65 @@ def test_hoja_en_curso_de_ayer_se_acepta(
     assert registrar_entrega(s, ctx, _item(lista)).resultado == "aceptado"
     [ev] = _eventos(s, e.envio_id)
     assert ev["payload"]["hoja_ruta_id"] == str(hoja)
+
+
+def _contrato_nuevo_desde_hoy(s: Session, cuenta_id: uuid.UUID) -> None:
+    """El contrato que regía hasta ayer exige solo foto; uno nuevo desde hoy exige además firma (WR-02)."""
+    contexto_coordinador(s)
+    hoy = hoy_bogota()
+    s.execute(
+        text("update app.contratos set vigente_hasta = :h where cuenta_id = :c and vigente_hasta is null"),
+        {"h": hoy - timedelta(days=1), "c": cuenta_id},
+    )
+    crear_contrato(
+        s, cuenta_id, {**REGLAS_ENTREGA, "evidencias_requeridas": ["foto", "firma"]}, vigente_desde=hoy
+    )
+
+
+def test_contrato_de_la_fecha_de_la_entrega_no_del_dia_en_que_sube(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,  # noqa: F811
+    contexto: Contexto,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WR-02 (D-22): una entrega hecha ayer sin señal que sube hoy se juzga con el contrato de ayer (solo
+    foto), no con el que empezó hoy (foto y firma)."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1)
+    _contrato_nuevo_desde_hoy(s, lista.cuenta_id)
+    # El bulto se asignó antes de ayer: la hora de ayer del teléfono es creíble (la `hora_servidor` del
+    # ASIGNADO la pone el reloj de la base y no se puede llevar al pasado en la prueba).
+    monkeypatch.setattr(comun, "ultimo_asignado", lambda _s, _b: datetime.now(UTC) - timedelta(days=2))
+    ayer = datetime.now(UTC) - timedelta(days=1)
+    assert registrar_entrega(s, contexto(hoja=None), _item(lista, hora=ayer)).resultado == "aceptado"
+
+
+def test_contrato_de_hoy_si_la_hora_del_telefono_se_descarta(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,  # noqa: F811
+    contexto: Contexto,
+) -> None:
+    """WR-02: una hora del teléfono anterior a la asignación no elige un contrato más viejo: vale la del
+    servidor (hoy: foto y firma)."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1)
+    _contrato_nuevo_desde_hoy(s, lista.cuenta_id)
+    ayer = datetime.now(UTC) - timedelta(days=1)
+    assert _codigo(s, contexto(hoja=None), _item(lista, hora=ayer)) == "EVIDENCIA_REQUERIDA"
+
+
+def test_contrato_de_hoy_para_una_entrega_de_hoy(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,  # noqa: F811
+    contexto: Contexto,
+) -> None:
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1)
+    _contrato_nuevo_desde_hoy(s, lista.cuenta_id)
+    assert _codigo(s, contexto(hoja=None), _item(lista)) == "EVIDENCIA_REQUERIDA"
+    assert registrar_entrega(
+        s, contexto(hoja=None), _item(lista, evidencias=[_evidencia(), _evidencia("FIRMA")])
+    )
 
 
 # --- documento del receptor (D-10, D-23; T-3.3-33) ---------------------------------------------------------

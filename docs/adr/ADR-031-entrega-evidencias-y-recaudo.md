@@ -68,6 +68,11 @@ IMILE)
    `app.tipos_receptor`. La app solo ofrece esos receptores y no deja guardar sin las evidencias exigidas; el servidor
    valida igual con `reglas_vigentes`. Sin firma delegada, solo firma el DESTINATARIO (D-12); la entrega a un tercero no
    se registra (en 3.4 será una novedad).
+   - **Fecha del contrato (WR-02 de la revisión de 3.3, D-22):** se juzga con el contrato vigente en la fecha de Bogotá
+     de la **entrega**, no la del día en que sube: la hora del teléfono si es creíble; si el servidor la descarta
+     (futura o anterior a la asignación del bulto), la del servidor. Sin contrato en esa fecha, el de hoy
+     (`o_hoy`). Un cambio de contrato aplica a las entregas hechas desde su inicio, no a las capturadas antes sin
+     señal; la hora del teléfono no puede elegir un contrato anterior a la asignación del bulto.
 6. **Documento del receptor (D-10, D-23; R45).** Número **digitado**, obligatorio, con los tipos `CC, CE, PPT, PEP, PA,
    NIT` del catálogo existente (sin TI, D-23). **Nunca** una foto del documento. Vive solo en el payload del evento
    (`receptor_documento_tipo`, `receptor_documento`); se quita de toda salida (`/envios/{id}`, `/custodia`,

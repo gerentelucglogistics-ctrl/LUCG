@@ -25,7 +25,8 @@ la cola (`MANEJADORES`, que lo importa a él): lo común del lote viene de `sync
    después el envío (Pitfall 8). Bulto ENTREGADO → YA_ENTREGADO (también por una IMILE_ENTREGA, ADR-032);
    custodia de otro → LO_TIENE_OTRO; sin hoja o de otro → NO_EN_TU_HOJA. Lo demás (salida, custodia,
    matriz) lo valida `registrar_evento` en toda puerta.
-3. Reglas del contrato vigente revalidadas (regla 5): receptor permitido y activo en `app.tipos_receptor`,
+3. Reglas del contrato vigente **en la fecha de la entrega** (WR-02, D-22: hora del teléfono si es creíble,
+   si no la del servidor) revalidadas (regla 5): receptor permitido y activo en `app.tipos_receptor`,
    firma delegada, evidencias exigidas (`foto`/`firma` del contrato → FOTO/FIRMA del payload) y recaudo
    (efectivo y por el valor completo, una sola vez: D-13..D-16).
 4. Teléfono revocado: un bulto asignado después de `revocado_en` → TELEFONO_DESACTIVADO (WR-01).
@@ -36,6 +37,7 @@ la cola (`MANEJADORES`, que lo importa a él): lo común del lote viene de `sync
 
 import uuid
 from collections.abc import Mapping
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -61,6 +63,7 @@ from app.modules.entregas.esquemas import PayloadEntrega, PayloadRutaIniciada
 from app.modules.envios.errores import EventoIdReutilizado, HojaSinSalida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, EstadoRecaudo, TipoEvento
+from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento, reglas_vigentes
 from app.modules.hojas_ruta.comun import NAMESPACE_SYNC, Hoja, hoja_compartida
 from app.modules.hojas_ruta.repartidor import _REPARTIDOR, _Bulto, _bulto_bloqueado
@@ -244,6 +247,15 @@ def _hojas_y_bultos(
     return hojas, filas
 
 
+def _fecha_del_hecho(s: Session, item: ItemSyncIn, bultos: list[uuid.UUID], ctx: ContextoLote) -> date:
+    """Fecha de Bogotá de la entrega para juzgar el contrato (WR-02, D-22): la del teléfono si es creíble;
+    si el servidor la descarta para algún bulto (futura o anterior a su asignación), la del servidor. Así una
+    entrega hecha sin señal que sube al otro día se juzga con las reglas que regían al entregar (las que el
+    teléfono descargó), y la hora del teléfono no puede ir más atrás que la asignación del bulto."""
+    descartada = any(hora_absurda(s, item.hora_dispositivo, b, ctx.ahora) for b in bultos)
+    return (ctx.ahora if descartada else item.hora_dispositivo).astimezone(BOGOTA).date()
+
+
 def _payload_entrega(payload: Mapping[str, Any]) -> PayloadEntrega:
     """Valida el payload ENTREGA. Una `ubicacion` inválida (precisión absurda de una posición por red, hora en
     otra escala, coordenadas fuera de rango) nunca rechaza la entrega (D-04, WR-01): si es el único problema,
@@ -290,7 +302,7 @@ def registrar_entrega(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> ItemSy
             raise RechazoSync(NO_EN_TU_HOJA)
 
     envio = s.execute(_ENVIO, {"e": datos.envio_id}).mappings().one()
-    reglas = reglas_vigentes(s, envio["cuenta_id"])
+    reglas = reglas_vigentes(s, envio["cuenta_id"], en=_fecha_del_hecho(s, item, bultos, ctx), o_hoy=True)
     _validar_contrato(s, datos, reglas)
     cobro = _cobro(datos, envio, reglas)
 
