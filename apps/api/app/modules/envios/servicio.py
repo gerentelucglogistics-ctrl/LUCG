@@ -51,7 +51,8 @@ Decisiones:
 - Contrato vigente: el de la fecha de Bogotá del registro para `evento_facturable`; para `fecha_limite`, el
   vigente el día de llegada en Bogotá (D-09 de 2.1, Pitfall 4): para RECEPCION_ESCANEO la `hora_servidor`
   (`LLEGADA_CON_HORA_DEL_SERVIDOR`, D-06 de 2.3.1); para IMILE_LLEGADA el Scan Time (`hora_dispositivo`) o,
-  si falta, la `hora_servidor`. El evento guarda las dos horas (regla 7). Sin contrato ese día, el vigente
+  si falta o el servidor la descartó (hora efectiva, D-17 de 3.3), la `hora_servidor`. El evento guarda las
+  dos horas (regla 7). Sin contrato ese día, el vigente
   hoy (pregunta 7 de RESEARCH, ADR-021). Un contrato nuevo o cerrado después nunca mueve una `fecha_limite`
   ya fijada: no se recalcula. Reglas mal tipadas (las rechaza `calcular_fecha_limite` o `evento_facturable`
   fuera del catálogo) → ReglasContratoInvalidas (409): la solicitud es válida y lo que falla es la
@@ -142,6 +143,7 @@ from app.modules.envios.estados import (
     TipoCustodia,
     TipoEvento,
 )
+from app.modules.envios.horas import hora_efectiva
 from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 
@@ -265,9 +267,12 @@ def _registrar(
         # con las reglas del contrato vigente el día de llegada en Bogotá (D-09 de 2.1, Pitfall 4).
         # La recepción por escaneo llega a la hora del servidor (D-06 de 2.3.1): el reloj de bodega no
         # mueve el plazo ni elige contrato; IMILE_LLEGADA conserva su Scan Time.
+        # D-17 (ADR-030 §4): si el servidor descartó la hora del teléfono (`hora_dispositivo_descartada` en
+        # `anotaciones`), la llegada es la hora efectiva, es decir la del servidor.
         fecha_limite = None
         if resultado.completa_llegada:
-            llegada = hora if ev.tipo in LLEGADA_CON_HORA_DEL_SERVIDOR else (ev.hora_dispositivo or hora)
+            efectiva = hora_efectiva(ev.hora_dispositivo, hora, {CLAVE_SERVIDOR: anotaciones})
+            llegada = hora if ev.tipo in LLEGADA_CON_HORA_DEL_SERVIDOR else (efectiva or hora)
             fecha_llegada = llegada.astimezone(BOGOTA).date()
             reglas_llegada = reglas_vigentes(s, envio.cuenta_id, en=fecha_llegada, o_hoy=True)
             fecha_limite = _fecha_limite(llegada, reglas_llegada)

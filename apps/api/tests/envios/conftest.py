@@ -14,6 +14,7 @@ obtiene o crea la hoja de hoy de un repartidor y `payload_rutas` arma los payloa
 (`llevar_a_ruta` y las pruebas que registran eventos de rutas los usan, Pitfall 3).
 """
 
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -312,6 +313,99 @@ def envio_imile_legado(s: Session, cuenta_id: uuid.UUID, codigos: list[str]) -> 
     finally:
         s.execute(text("set local role lucg_api"))
     return uuid.UUID(str(envio))
+
+
+@dataclass(frozen=True)
+class EventoSembrado:
+    """Un evento de `sembrar_envio`: `bulto` es el índice del bulto (None = del envío); `servidor` va en
+    `payload._servidor` (marca de hora descartada, conflicto); `hora_servidor` por defecto = `hora`."""
+
+    tipo: TipoEvento
+    hora: datetime
+    bulto: int | None = None
+    servidor: dict[str, Any] | None = None
+    hora_servidor: datetime | None = None
+
+
+def sembrar_envio(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    eventos: list[EventoSembrado],
+    *,
+    estado: EstadoOperativo,
+    fecha_limite: datetime | None = None,
+    bultos: int = 1,
+) -> uuid.UUID:
+    """Envío con eventos insertados tal cual (sin `registrar_evento`) para las lecturas de seguimiento y
+    entregas: horas del pasado o del futuro, marcas del servidor y estados sin recorrer la matriz.
+
+    Corre como `lucg_api` en el contexto interno de la sesión: el ENVIO_CREADO ancla (clock_timestamp(),
+    ADR-011) anuncia la proyección (`estado`, `fecha_limite`) y después se insertan los eventos pedidos."""
+    envio = uuid.UUID(
+        str(
+            s.execute(
+                text("insert into app.envios (cuenta_id) values (:c) returning id"), {"c": cuenta_id}
+            ).scalar_one()
+        )
+    )
+    ids = [
+        uuid.UUID(
+            str(
+                s.execute(
+                    text(
+                        "insert into app.bultos (envio_id, cuenta_id, codigo) values (:e, :c, :k)"
+                        " returning id"
+                    ),
+                    {"e": envio, "c": cuenta_id, "k": f"B{i}-{uuid.uuid4().hex[:8]}"},
+                ).scalar_one()
+            )
+        )
+        for i in range(bultos)
+    ]
+    insertar = text(
+        "insert into app.eventos (id, envio_id, cuenta_id, bulto_id, tipo, hora_servidor, hora_dispositivo,"
+        " actor_tipo, payload) values (:id, :e, :c, :b, cast(:t as app.tipo_evento),"
+        " coalesce(:hs, clock_timestamp()), :hd, 'CONECTOR', cast(:p as jsonb))"
+    )
+    ancla = uuid.uuid4()
+    s.execute(
+        insertar,
+        {
+            "id": ancla,
+            "e": envio,
+            "c": cuenta_id,
+            "b": None,
+            "t": "ENVIO_CREADO",
+            "hs": None,
+            "hd": None,
+            "p": "{}",
+        },
+    )
+    s.execute(text("select set_config('app.evento_en_curso', :id, true)"), {"id": str(ancla)})
+    s.execute(
+        text(
+            "update app.envios set estado_operativo = cast(:s as app.estado_operativo), fecha_limite = :f"
+            " where id = :e"
+        ),
+        {"s": estado.value, "f": fecha_limite, "e": envio},
+    )
+    s.execute(text("select set_config('app.evento_en_curso', '', true)"))
+    for ev in eventos:
+        payload = {} if ev.servidor is None else {"_servidor": ev.servidor}
+        s.execute(
+            insertar,
+            {
+                "id": uuid.uuid4(),
+                "e": envio,
+                "c": cuenta_id,
+                "b": None if ev.bulto is None else ids[ev.bulto],
+                "t": ev.tipo.value,
+                "hs": ev.hora_servidor or ev.hora,
+                "hd": ev.hora,
+                "p": json.dumps(payload),
+            },
+        )
+    return envio
 
 
 # --- lectura de lo guardado ------------------------------------------------------------------------

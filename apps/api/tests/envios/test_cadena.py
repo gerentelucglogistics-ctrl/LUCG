@@ -158,6 +158,32 @@ def test_eventos_sin_cambio_no_abren_tramo_y_transferencia_si() -> None:
     assert not tipos & {_T.CLASIFICADO, _T.ASIGNADO, _T.RECAUDO_COBRADO}
 
 
+def test_tramo_hora_efectiva_con_hora_descartada_es_la_del_servidor() -> None:
+    """D-17: el tramo muestra la hora efectiva y conserva aparte la hora cruda del teléfono."""
+    ev = _Reloj()
+    adelantada = datetime(2030, 1, 1, tzinfo=UTC)
+    eventos = [
+        *_recibidos(ev),
+        ev(_T.CLASIFICADO, payload=_CLASIFICADO),
+        ev(_T.ASIGNADO),
+    ]
+    descartada = ev(_T.CUSTODIA_REPARTIDOR, payload={"_servidor": {"hora_dispositivo_descartada": "FUTURA"}})
+    eventos.append(descartada)
+    transferencia = ev(_T.TRANSFERENCIA, actor_id=OTRO_REPARTIDOR)
+    eventos.append(transferencia)
+    hora = datetime(2026, 12, 1, 7, tzinfo=UTC)
+    c = cadena_custodia(
+        BULTOS,
+        eventos,
+        bodega_principal=UBICACION,
+        horas_dispositivo={descartada.id: adelantada, transferencia.id: hora},
+    )
+    repartidor, otro = c.envio[-2], c.envio[-1]
+    assert (repartidor.hora_dispositivo, repartidor.hora_efectiva) == (adelantada, descartada.hora_servidor)
+    assert (otro.hora_dispositivo, otro.hora_efectiva) == (hora, hora)  # sin marca: la del teléfono
+    assert c.envio[0].hora_efectiva is None
+
+
 def test_llegada_sin_bodega_es_la_principal_supuesta() -> None:
     """D-15: IMILE_LLEGADA anterior a 0014 (ubicacion_id nulo) → la principal, supuesto = True."""
     ev = _Reloj()
@@ -273,6 +299,7 @@ def test_api_interna_coincide_con_la_proyeccion(
     assert repartidor["custodio_nombre"] == "Repartidor de prueba"
     assert repartidor["evento_tipo"] == "CUSTODIA_REPARTIDOR"
     assert repartidor["hora_dispositivo"] is not None
+    assert repartidor["hora_efectiva"] == repartidor["hora_dispositivo"]  # sin marca (D-17)
 
 
 def test_api_un_bulto(
@@ -303,7 +330,14 @@ def test_api_vista_de_cuenta(
         assert (t["custodio_id"], t["actor_id"]) == (None, None)
         esperado = None if t["custodia_tipo"] == "REPARTIDOR" else NOMBRE_PRINCIPAL
         assert t["custodio_nombre"] == esperado
-        assert {"evento_id", "evento_tipo", "actor_tipo", "hora_dispositivo", "custodia_nombre"} <= set(t)
+        assert {
+            "evento_id",
+            "evento_tipo",
+            "actor_tipo",
+            "hora_dispositivo",
+            "hora_efectiva",
+            "custodia_nombre",
+        } <= set(t)
 
 
 def test_api_404_uniforme(

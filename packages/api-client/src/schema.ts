@@ -6521,6 +6521,8 @@ export interface components {
             actor_id: string | null;
             /** Hora Dispositivo */
             hora_dispositivo: string | null;
+            /** Hora Efectiva */
+            hora_efectiva: string | null;
             /** Custodia Nombre */
             readonly custodia_nombre: string;
         };

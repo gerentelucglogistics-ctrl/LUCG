@@ -44,6 +44,7 @@ function tramo(t: Record<string, unknown>) {
     actor_tipo: "CONECTOR",
     actor_id: null,
     hora_dispositivo: null,
+    hora_efectiva: null,
     ...t,
   };
 }

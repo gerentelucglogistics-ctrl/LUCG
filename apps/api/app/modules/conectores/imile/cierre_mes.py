@@ -73,11 +73,12 @@ from app.modules.liquidacion.cargos_servicio import repartidor_de
 from app.modules.liquidacion.errores import PeriodoAnteriorAbierto, PeriodoNoTerminado
 from app.modules.liquidacion.esquemas import PeriodoOut
 
-# ADR-030 §4: _servidor no implica conflicto; se excluyen solo los eventos con `_servidor.conflicto`.
+# ADR-030 §4: _servidor no implica conflicto; se excluyen solo los eventos con `_servidor.conflicto`. El corte
+# se mide con la hora efectiva (D-17 de 3.3), no con la columna `hora_dispositivo` sola.
 CUENTAS_DEL_CIERRE = text(
     "select c.id from app.cuentas c where exists (select 1 from app.eventos v"
     " where v.cuenta_id = c.id and v.tipo = any(cast(:tipos as app.tipo_evento[]))"
-    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null and v.hora_dispositivo <= :corte)"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null and app.hora_efectiva(v) <= :corte)"
     " order by c.id"
 )
 EQUIVALENCIAS = text(

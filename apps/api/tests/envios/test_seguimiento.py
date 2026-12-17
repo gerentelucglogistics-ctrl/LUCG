@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.modules.envios import seguimiento
 from app.modules.envios.errores import ReglasContratoInvalidas
 from app.modules.envios.esquemas_seguimiento import ResumenOut
-from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo
+from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from tests.conectores.imile.conftest import (
     FIXTURES,
@@ -28,12 +28,14 @@ from tests.conectores.imile.conftest import (
     importar_fixture,
     importar_todas,
 )
+from tests.envios.conftest import EventoSembrado, sembrar_envio
 from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, versionar_reglas
 
 AHORA = datetime(2026, 11, 5, 12, 0, tzinfo=BOGOTA)
 LIMITE = datetime(2026, 11, 3, 23, 59, tzinfo=BOGOTA)
 ARCHIVOS = ("llegada.xlsx", "entregas_dia.xlsx", "entregas_mes.xlsx")
 RANGOS_VACIOS = {"0": 0, "1": 0, "2": 0, "3-5": 0, "6+": 0}
+_T = TipoEvento
 
 
 @pytest.fixture
@@ -430,3 +432,64 @@ def test_al_corte_fixtures_vencidos_y_tarde_del_mes(sesion_lucg: Session, cuenta
     assert all(f.entregado_en is None and f.fecha_limite == LIMITE for f in c.vencidos)
     assert all(f.entregado_en is not None and f.retraso_dias == 1 for f in c.tarde)
     assert [f.fecha_limite for f in c.vencidos] == sorted(f.fecha_limite for f in c.vencidos)
+
+
+# --- fase 3.3: hora efectiva (D-17) ------------------------------------------------------------------------
+
+DESCARTADA = {"hora_dispositivo_descartada": "FUTURA"}
+ADELANTADA = datetime(2030, 1, 1, 12, 0, tzinfo=BOGOTA)  # reloj del teléfono absurdo
+LLEGO = datetime(2026, 11, 20, 9, 0, tzinfo=BOGOTA)
+VENCE = datetime(2026, 11, 29, 23, 59, tzinfo=BOGOTA)
+
+
+def _hecho(s: Session, cuenta: uuid.UUID, envio: uuid.UUID, **kw: datetime) -> seguimiento._Hechos | None:
+    return next((h for h in seguimiento._hechos(s, cuenta, **kw) if h.envio_id == envio), None)
+
+
+def test_hora_efectiva_entregado_en_y_llegada_con_marca_usan_hora_servidor(sesion_lucg: Session) -> None:
+    s, servidor = sesion_lucg, datetime(2026, 11, 30, 10, 0, tzinfo=BOGOTA)
+    cuenta = crear_cuenta(s)
+    envio = sembrar_envio(
+        s,
+        cuenta,
+        [
+            EventoSembrado(_T.IMILE_LLEGADA, ADELANTADA, servidor=DESCARTADA, hora_servidor=LLEGO),
+            EventoSembrado(_T.IMILE_ENTREGA, ADELANTADA, servidor=DESCARTADA, hora_servidor=servidor),
+        ],
+        estado=EstadoOperativo.ENTREGADO,
+        fecha_limite=VENCE,
+    )
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and (h.llegada, h.entregado_en) == (LLEGO, servidor)
+    c = seguimiento.al_corte(s, cuenta, corte=CORTE_NOV, periodo_desde=DESDE_NOV)
+    assert [f.entregado_en for f in c.tarde] == [servidor]  # con la hora del teléfono saldría de noviembre
+
+
+def test_hora_efectiva_sin_marca_usa_hora_dispositivo(sesion_lucg: Session) -> None:
+    s, entrega = sesion_lucg, datetime(2026, 11, 30, 10, 0, tzinfo=BOGOTA)
+    cuenta = crear_cuenta(s)
+    envio = sembrar_envio(
+        s,
+        cuenta,
+        [
+            EventoSembrado(_T.IMILE_LLEGADA, LLEGO, hora_servidor=LLEGO + timedelta(days=1)),
+            EventoSembrado(_T.IMILE_ENTREGA, entrega, hora_servidor=entrega + timedelta(days=3)),
+        ],
+        estado=EstadoOperativo.ENTREGADO,
+        fecha_limite=VENCE,
+    )
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and (h.llegada, h.entregado_en) == (LLEGO, entrega)
+
+
+def test_hora_efectiva_aviso_ultima_entrega(sesion_lucg: Session) -> None:
+    s, servidor = sesion_lucg, datetime(2026, 11, 30, 10, 0, tzinfo=BOGOTA)
+    cuenta = crear_cuenta(s)
+    sembrar_envio(
+        s,
+        cuenta,
+        [EventoSembrado(_T.IMILE_ENTREGA, ADELANTADA, servidor=DESCARTADA, hora_servidor=servidor)],
+        estado=EstadoOperativo.ENTREGADO,
+    )
+    aviso = seguimiento.aviso_datos(s, cuenta, ahora=AHORA, desde=DESDE_NOV, hasta=CORTE_NOV)
+    assert aviso.ultima_entrega_importada == servidor
