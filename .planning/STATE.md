@@ -52,7 +52,8 @@ advertencias y 6 informativos; CR-01 y WR-01..07 corregidos antes del ciclo 1. S
 99 %; `entregas` y `sync` 100 %, `envios` 99 %; web 628, ui 84, driver 437. Dev: e2e-dev 134 passed / 4 skipped
 conocidos, compuerta `driver-entrega-sin-red` 3/3 en Chromium y WebKit, `custodia-dev comparar` 1978/1978 iguales.
 gsd-verifier `human_needed` (5/5, 25/25 decisiones). R42 y R45 Complete. Evidencia en
-`.planning/phases/03.3-entrega/verificacion.md` (ciclo 2 y promoción los anota el plan 20, tarea 2).
+`.planning/phases/03.3-entrega/verificacion.md`. Ciclo 2 (PR #102, `b5fa38c`) y promoción (PR #103, dev → main por
+`promover-prod.sh`, `ccb514d`); run de prod 50145219700 esperando a jaras97.
 Pasos humanos de 3.3: jaras97 aprueba prod (el run de deploy-prod de la promoción aplica la 0023 y la 0024); después de
 aprobar, los repartidores actualizan la app (Dexie v4) y la primera entrega pide el permiso de ubicación; cámara sin
 galería, GPS real en zona rural y firma con el dedo en teléfonos reales (puntos 1–4 de `03.3-HUMAN-UAT.md`) en la
