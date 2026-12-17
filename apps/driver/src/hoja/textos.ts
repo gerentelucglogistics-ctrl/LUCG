@@ -31,11 +31,19 @@ export const TEXTOS = {
   falloRutaLocal: "No pudimos leer la ruta guardada en el teléfono. Toca «Reintentar».",
   todoSubido: "Todo subido",
   alertaDosHoras: "Tienes recepciones sin subir desde hace más de 2 horas. Busca señal.",
+  iniciarRuta: "Iniciar ruta",
+  rutaIniciada: "Ruta iniciada",
+  faltaSalida: "Falta que bodega registre la salida",
+  recibeParaIniciar: "Recibe tus bultos para iniciar la ruta",
+  falloIniciar: "No pudimos iniciar la ruta en el teléfono. Toca «Iniciar ruta» de nuevo.",
 } as const;
 
 export const textoRuta = (fecha: string, hora: string) => `Ruta del ${fecha} · actualizada ${hora}`;
 export const textoRutaVieja = (fecha: string) => `Esta ruta es del ${fecha}. Conéctate para bajar la de hoy`;
 export const textoPorSubir = (n: number) => `${n} por subir`;
+export const textoFotosPorSubir = (n: number) => (n === 1 ? "1 foto por subir" : `${n} fotos por subir`);
+/** «Iniciar ruta (2 nuevos)»: bultos recibidos después de haber iniciado la ruta (recarga, D-01). */
+export const textoIniciarNuevos = (n: number) => `Iniciar ruta (${n} ${n === 1 ? "nuevo" : "nuevos"})`;
 export const textoNoSubidos = (n: number) => (n === 1 ? "1 no se pudo subir" : `${n} no se pudieron subir`);
 export const textoQuitados = (n: number) => (n === 1 ? "1 bulto ya no está en tu hoja" : `${n} bultos ya no están en tu hoja`);
 export const textoNuevos = (n: number) => (n === 1 ? "1 bulto nuevo en tu hoja" : `${n} bultos nuevos en tu hoja`);
@@ -88,13 +96,39 @@ export const MOTIVOS_RECHAZO: Record<string, string> = {
   HOJA_DE_OTRO_REPARTIDOR: "Ese bulto está en la hoja de otro repartidor",
   TELEFONO_DESACTIVADO: "Este teléfono fue desactivado antes de subirlo",
   ITEM_REUTILIZADO: "Esta recepción ya se había usado. Escanea el bulto de nuevo",
+  // Iniciar ruta y entrega (3.3, ADR-031).
+  HOJA_SIN_SALIDA: "Bodega aún no había registrado la salida de tu hoja. Pregunta al coordinador",
+  NO_LO_TIENES: "Ese bulto no estaba recibido por ti. Pregunta en bodega",
+  TRANSICION_INVALIDA: "Este bulto no estaba en ruta",
+  RECEPTOR_NO_PERMITIDO: "Quien recibió no puede recibir este envío. Pregunta al coordinador",
+  FIRMA_DELEGADA_NO_PERMITIDA: "Este envío no permite que firme otra persona. Pregunta al coordinador",
+  EVIDENCIA_REQUERIDA: "Faltó la foto o la firma de la entrega. Regístrala otra vez",
+  RECAUDO_REQUERIDO: "Faltó marcar el dinero recibido. Regístrala otra vez",
+  RECAUDO_DISTINTO: "El valor cobrado no es el de la ruta. Pregunta al coordinador",
+  RECAUDO_YA_COBRADO: "Este envío ya estaba cobrado. Pregunta al coordinador",
+  RECAUDO_NO_PERMITIDO: "Este envío no lleva cobro. Pregunta al coordinador",
+  YA_ENTREGADO: "Este bulto ya estaba entregado",
+};
+
+/**
+ * Motivos cuyo texto depende del tipo del ítem: PAYLOAD_INVALIDO de una entrega no es una recepción incompleta (el
+ * servidor revisa nombre, documento y observaciones aunque la pantalla ya los limite).
+ */
+export const MOTIVOS_POR_TIPO: Record<string, Record<string, string>> = {
+  ENTREGA: {
+    PAYLOAD_INVALIDO: "Un dato de la entrega quedó mal escrito (nombre, documento u observaciones). Regístrala otra vez",
+  },
 };
 
 /** Motivo que esta versión de la app no conoce (una API más nueva). */
 export const MOTIVO_DESCONOCIDO = "El sistema no lo aceptó. Pregunta al coordinador";
 
-export function textoMotivo(codigo: string | null | undefined): string {
-  return codigo && Object.hasOwn(MOTIVOS_RECHAZO, codigo) ? MOTIVOS_RECHAZO[codigo] : MOTIVO_DESCONOCIDO;
+/** Texto del motivo: primero el propio del tipo del ítem, luego el general y, si no, el de un motivo desconocido. */
+export function textoMotivo(codigo: string | null | undefined, tipo?: string | null): string {
+  if (!codigo) return MOTIVO_DESCONOCIDO;
+  const porTipo = tipo && Object.hasOwn(MOTIVOS_POR_TIPO, tipo) ? MOTIVOS_POR_TIPO[tipo] : undefined;
+  if (porTipo && Object.hasOwn(porTipo, codigo)) return porTipo[codigo];
+  return Object.hasOwn(MOTIVOS_RECHAZO, codigo) ? MOTIVOS_RECHAZO[codigo] : MOTIVO_DESCONOCIDO;
 }
 
 /** Estado local de un bulto de la ruta guardada (D-12). */
@@ -102,9 +136,9 @@ export const ESTADO_LOCAL: Record<EstadoLocal, string> = {
   por_recibir: "Por recibir",
   recibido_pendiente: "Recibido (por subir)",
   recibido: "Recibido",
-  en_ruta_pendiente: "En ruta (por subir)",
+  en_ruta_pendiente: "En ruta · por subir",
   en_ruta: "En ruta",
-  entregado_pendiente: "Entregado (por subir)",
+  entregado_pendiente: "Entregado · por subir",
   entregado: "Entregado",
 };
 
