@@ -83,6 +83,10 @@ class _CabeceraHoja(BaseModel):
     vehiculo_placa: str
     capacidad: int
     salida_en: HoraUTC | None = None
+    #: D-16, D-24: efectivo de recaudo cobrado y aún no legalizado en poder del repartidor de la hoja,
+    #: derivado de los RECAUDO_COBRADO. Con `recaudo.ver` el valor (0 sin cobros); sin él, null (bodega ve
+    #: la hoja pero no el dinero).
+    recaudo_en_poder: Decimal | None = None
 
 
 class HojaResumenOut(_CabeceraHoja):
