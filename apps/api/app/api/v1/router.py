@@ -7,6 +7,7 @@ from app.modules.conectores.imile import router as importaciones_imile
 from app.modules.conectores.imile import router_calidad, router_cierre
 from app.modules.cuentas import router as cuentas
 from app.modules.dispositivos import router as dispositivos
+from app.modules.entregas import router as entregas
 from app.modules.envios import router as envios
 from app.modules.envios import router_seguimiento
 from app.modules.etiquetas import router as etiquetas
@@ -52,5 +53,6 @@ api_v1.include_router(dispositivos.router)
 api_v1.include_router(dispositivos.router_repartidores)
 # Cola del teléfono (fase 3.2, ADR-030 §3): /sync/eventos; 3.3 y 3.4 agregan tipos de ítem, no rutas.
 api_v1.include_router(sync.router)
+# Fase 3.3 (ADR-031): evidencias y prueba de entrega (/evidencias/{id}, /envios/{id}/entregas).
+api_v1.include_router(entregas.router)
 # El módulo desechable de la prueba de campo de 0.3 se retiró en 3.2 (D-21); sus tablas se borran en 3.5.
-# Fases siguientes: evidencias (fotos y firmas de la entrega), ...
