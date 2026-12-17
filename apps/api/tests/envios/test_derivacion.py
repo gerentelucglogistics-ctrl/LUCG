@@ -1362,7 +1362,8 @@ def test_imile_intento_exitoso_de_usuario_marca_entrega_propia() -> None:
 
 def test_imile_marca_entrega_propia_no_sale_del_payload() -> None:
     """T-3.3-14: la marca la decide `aplicar` por tipo y actor; el payload no la pone ni la quita."""
-    e = ev(T.IMILE_ENTREGA, A.CONECTOR, payload={"entregado_por_lucg": True, "marcas": [MARCA_ENTREGA_PROPIA]})
+    payload = {"entregado_por_lucg": True, "marcas": [MARCA_ENTREGA_PROPIA]}
+    e = ev(T.IMILE_ENTREGA, A.CONECTOR, payload=payload)
     r = aplicar(proy(E.EN_RUTA), e)
     assert MARCA_ENTREGA_PROPIA not in r.proyeccion.marcas
     assert MARCA_ENTREGA_PROPIA not in aplicar(proy(E.EN_RUTA), ev(T.RETORNO_BODEGA)).proyeccion.marcas

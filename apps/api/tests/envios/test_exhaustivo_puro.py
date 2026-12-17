@@ -452,7 +452,7 @@ def test_imile_entrega_propia_solo_cambia_el_caso_de_borde(origen: EstadoOperati
 
 @pytest.mark.parametrize("origen", ORIGENES, ids=_id)
 def test_imile_marca_propia_solo_por_intento_exitoso_de_usuario(origen: EstadoOperativo | None) -> None:
-    """La marca solo la agrega un INTENTO_EXITOSO de USUARIO admitido (por la matriz), con cualquier payload."""
+    """La marca solo la agrega un INTENTO_EXITOSO de USUARIO admitido por la matriz, con cualquier payload."""
     for tipo, actor in itertools.product(TIPOS, A):
         caso = f"{_id(origen)} · {tipo.value} · {actor.value}"
         for payload in payloads_por_origen(origen, tipo):
