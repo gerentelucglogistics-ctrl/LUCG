@@ -770,8 +770,8 @@ Plans:
 - [x] 03.3-12-PLAN.md — (ola 7) recaudo en poder por hoja
 - [x] 03.3-13-PLAN.md — (ola 8) cliente regenerado; consola: prueba de entrega y recaudo en poder
 - [x] 03.3-14-PLAN.md — (ola 9) driver: Dexie v4, GPS de una lectura, iniciar ruta y entrega en la cola
-- [ ] 03.3-15-PLAN.md — (ola 10) driver: subida de evidencias y ciclo de sincronización
-- [ ] 03.3-16-PLAN.md — (ola 10) driver: pantalla de entrega con guía de fotos, firma y recaudo
+- [x] 03.3-15-PLAN.md — (ola 10) driver: subida de evidencias y ciclo de sincronización
+- [x] 03.3-16-PLAN.md — (ola 10) driver: pantalla de entrega con guía de fotos, firma y recaudo
 - [ ] 03.3-17-PLAN.md — (ola 11) driver: «Iniciar ruta», parada, estados y motivos de rechazo
 - [ ] 03.3-18-PLAN.md — (ola 12) e2e: repartidores 5 y 6 y compuerta de entrega sin red en Chromium y WebKit
 - [ ] 03.3-19-PLAN.md — (ola 13) suite desde cero, ciclo 1 en dev con 0023 y 0024 y compuerta en dev
