@@ -25,9 +25,29 @@ const esBloqueante = (e: EventoPendiente) => e.estado === "pendiente" || e.estad
 /** Rechazo que el repartidor ya vio: ya no se muestra y se borra con los datos de su día o al salir (IN-03). */
 const esRechazoVisto = (e: EventoPendiente) => e.estado === "rechazado" && e.visto === true;
 
-function estadoLocal(estado: BultoRuta["estado"], conPendiente: boolean): EstadoLocal {
-  if (conPendiente) return "recibido_pendiente";
-  return estadoLocalDelServidor(estado);
+/** Estado local que deja en el bulto cada tipo de ítem mientras sigue por subir (Pitfall 9). */
+const PENDIENTE_POR_TIPO: Record<string, EstadoLocal> = {
+  CUSTODIA_REPARTIDOR: "recibido_pendiente",
+  RUTA_INICIADA: "en_ruta_pendiente",
+  ENTREGA: "entregado_pendiente",
+};
+
+/** Bultos que nombra un ítem: `payload.bulto_id` (CUSTODIA_REPARTIDOR, RUTA_INICIADA) o `payload.bultos` (ENTREGA). */
+export function bultosDelItem(e: Pick<EventoPendiente, "payload">): string[] {
+  const { bulto_id, bultos } = e.payload;
+  if (typeof bulto_id === "string") return [bulto_id];
+  return Array.isArray(bultos) ? bultos.filter((b): b is string => typeof b === "string") : [];
+}
+
+/**
+ * `bulto_id → estado local pendiente` de los ítems que siguen por subir (pendiente o enviando). La descarga no revierte
+ * lo que el teléfono ya registró: el ítem de `seq` mayor de cada bulto es el que manda (D-18).
+ */
+function pendientesPorBulto(cola: EventoPendiente[]): Map<string, EstadoLocal> {
+  const mapa = new Map<string, EstadoLocal>();
+  const porSubir = cola.filter((e) => (e.estado === "pendiente" || e.estado === "enviando") && Object.hasOwn(PENDIENTE_POR_TIPO, e.tipo));
+  for (const e of porSubir.sort((a, b) => a.seq - b.seq)) for (const b of bultosDelItem(e)) mapa.set(b, PENDIENTE_POR_TIPO[e.tipo]);
+  return mapa;
 }
 
 /**
@@ -75,11 +95,7 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
       if (anterior && anterior.version === r.version) return { ruta: anterior, cambios: { quitados: 0, nuevos: 0 } };
 
       const previos = new Set((await db.bultos_ruta.where("fecha").equals(r.fecha).primaryKeys()) as string[]);
-      const recibiendo = new Set(
-        cola
-          .filter((e) => e.tipo === "CUSTODIA_REPARTIDOR" && (e.estado === "pendiente" || e.estado === "enviando"))
-          .map((e) => e.payload.bulto_id),
-      );
+      const pendientes = pendientesPorBulto(cola);
       const bultos: BultoRuta[] = r.paradas.flatMap((p) =>
         p.bultos.map((b) => ({
           bulto_id: b.bulto_id,
@@ -89,7 +105,7 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
           codigo_mostrado: b.codigo_mostrado,
           posicion: b.posicion,
           estado: b.estado,
-          estado_local: estadoLocal(b.estado, recibiendo.has(b.bulto_id)),
+          estado_local: pendientes.get(b.bulto_id) ?? estadoLocalDelServidor(b.estado),
         })),
       );
       const lecturas: Lectura[] = r.lecturas.map((l) => ({ fecha: r.fecha, codigo: l.codigo, resultado: l.resultado, bulto_id: l.bulto_id ?? null }));

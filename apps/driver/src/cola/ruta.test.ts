@@ -126,6 +126,49 @@ describe("descargarRuta (D-07, D-08)", () => {
   });
 });
 
+describe("descarga que respeta lo pendiente (Pitfall 9)", () => {
+  async function conCola(paradas: [string, Estado][][], ...cola: EventoPendiente[]) {
+    GET.mockResolvedValueOnce({ data: respuesta([[["B1", "ASIGNADO"]]], "v0") });
+    await descargarRuta();
+    await db.eventos_pendientes.bulkAdd(cola);
+    GET.mockResolvedValueOnce({ data: respuesta(paradas, "v1") });
+    await descargarRuta();
+  }
+
+  it("una RUTA_INICIADA pendiente deja en_ruta_pendiente aunque el servidor diga EN_PODER_REPARTIDOR", async () => {
+    await conCola([[["B1", "EN_PODER_REPARTIDOR"]]], item("r1", { tipo: "RUTA_INICIADA", payload: { bulto_id: "B1" } }));
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("en_ruta_pendiente");
+  });
+
+  it("una ENTREGA enviando deja entregado_pendiente en todos sus bultos aunque el servidor diga EN_RUTA", async () => {
+    await conCola(
+      [[["B1", "EN_RUTA"], ["B2", "EN_RUTA"]]],
+      item("x1", { tipo: "ENTREGA", estado: "enviando", payload: { envio_id: "E0", bultos: ["B1", "B2"] } }),
+    );
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("entregado_pendiente");
+    expect((await db.bultos_ruta.get("B2"))?.estado_local).toBe("entregado_pendiente");
+  });
+
+  it("con recepción y RUTA_INICIADA en cola manda el ítem de seq mayor", async () => {
+    await conCola(
+      [[["B1", "ASIGNADO"]]],
+      item("r1", { tipo: "RUTA_INICIADA", seq: 2, payload: { bulto_id: "B1" } }),
+      item("c1", { tipo: "CUSTODIA_REPARTIDOR", seq: 1, payload: { bulto_id: "B1" } }),
+    );
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("en_ruta_pendiente");
+  });
+
+  it("sin pendientes usa el estado del servidor; un rechazado no protege", async () => {
+    await conCola(
+      [[["B1", "EN_RUTA"], ["B2", "ENTREGADO"], ["B3", "EN_PODER_REPARTIDOR"]]],
+      item("x1", { tipo: "ENTREGA", estado: "rechazado", payload: { envio_id: "E0", bultos: ["B3"] } }),
+    );
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("en_ruta");
+    expect((await db.bultos_ruta.get("B2"))?.estado_local).toBe("entregado");
+    expect((await db.bultos_ruta.get("B3"))?.estado_local).toBe("recibido");
+  });
+});
+
 describe("aviso de cambios guardado (D-08)", () => {
   const v2: [string, Estado][][] = [[["B1", "ASIGNADO"], ["B2", "EN_PODER_REPARTIDOR"]], [["B4", "ASIGNADO"]]];
 
