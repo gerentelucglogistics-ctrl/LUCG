@@ -343,12 +343,16 @@ export async function cicloCompleto(): Promise<CambiosRuta | null> {
   return ciclo();
 }
 
-/** ¿Hay ítems del usuario de la sesión por subir? Los de otro usuario no cuentan: con este token no se suben. */
+/**
+ * ¿Hay ítems o evidencias (fotos y firmas, D-20) del usuario de la sesión por subir? Los de otro usuario no cuentan: con
+ * este token no se suben.
+ */
 async function hayPendientes(): Promise<boolean> {
   const usuario = await usuarioActual();
   if (!usuario) return false;
   const n = await db.eventos_pendientes.where("usuario_id").equals(usuario).filter((f) => f.estado === "pendiente" || f.estado === "enviando").count();
-  return n > 0;
+  if (n > 0) return true;
+  return (await db.fotos_pendientes.where("usuario_id").equals(usuario).filter((f) => f.estado === "pendiente").count()) > 0;
 }
 
 /**

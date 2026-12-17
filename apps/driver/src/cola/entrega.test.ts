@@ -5,6 +5,8 @@ import { db, type BultoRuta, type EstadoLocal, type EventoPendiente, type RutaGu
 
 const sincronizar = vi.fn(async () => ({}));
 vi.mock("./sync", () => ({ sincronizar: () => sincronizar() }));
+const subirEvidencias = vi.fn(async () => ({ subidas: 0, pendientes: 0, errores: 0 }));
+vi.mock("./evidencias", () => ({ subirEvidencias: () => subirEvidencias() }));
 
 import { claveBorradorEntrega, cobraRecaudo, iniciarRuta, registrarEntrega, type DatosEntrega } from "./entrega";
 import { registrarRecepcion } from "./eventos";
@@ -76,6 +78,7 @@ beforeEach(async () => {
   await Promise.all([db.eventos_pendientes.clear(), db.fotos_pendientes.clear(), db.bultos_ruta.clear(), db.rutas.clear(), db.borradores.clear(), db.meta.clear()]);
   await db.meta.put({ clave: "usuario_id", valor: "U1" });
   sincronizar.mockClear();
+  subirEvidencias.mockClear();
   enLinea(true);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -184,6 +187,9 @@ describe("registrarEntrega (D-08, D-20)", () => {
     expect(await estados()).toMatchObject({ B1: "entregado_pendiente", B2: "entregado_pendiente" });
     expect(await db.borradores.get(claveBorradorEntrega("E1"))).toBeUndefined();
     expect(sincronizar).toHaveBeenCalled();
+    // Con señal, las fotos y la firma suben enseguida tras la entrega (D-20), sin esperar otro disparador del ciclo.
+    await vi.waitFor(() => expect(subirEvidencias).toHaveBeenCalledTimes(1));
+    expect(sincronizar.mock.invocationCallOrder.at(-1)!).toBeLessThan(subirEvidencias.mock.invocationCallOrder[0]!);
   });
 
   it("sin posición declara ubicacion_falta y sin firma solo guarda las fotos", async () => {

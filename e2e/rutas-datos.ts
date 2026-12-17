@@ -30,9 +30,10 @@ export type Credenciales = { email: string; password: string };
 
 /**
  * Sufijo de las variables del repartidor de e2e: "" y "_2" son los de 3.1 (driver-hoja, transferencia); "_3" y "_4" los
- * de la compuerta 3.2, uno por proyecto (Chromium y WebKit) para que no se revoquen el teléfono entre sí (Pitfall 11).
+ * de la compuerta 3.2 y "_5" y "_6" los de la compuerta de entrega 3.3, uno por proyecto (Chromium y WebKit) para que no
+ * se revoquen el teléfono entre sí (Pitfall 11).
  */
-export type SufijoRepartidor = "" | "_2" | "_3" | "_4";
+export type SufijoRepartidor = "" | "_2" | "_3" | "_4" | "_5" | "_6";
 
 export const credencialesRepartidor = (sufijo: SufijoRepartidor): Credenciales | null => {
   const email = process.env[`E2E_USER_REPARTIDOR${sufijo}`];
@@ -109,9 +110,12 @@ async function subirRelacion(page: Page, c: CorridaRutas, cuentaId: string): Pro
 
 type EnvioBultos = { bultos: { id: string; codigo: string; estado: string; hoja_ruta: { id: string } | null }[] };
 
+/** Crea la cuenta DIRECTO de la corrida y devuelve su id (por defecto, `crearCuenta` de recepcion-datos). */
+export type CreadorCuenta = (page: Page, c: CorridaRutas) => Promise<string>;
+
 /** Cuenta, relación, recepción y clasificación (zona propuesta) del envío de 2 bultos. Devuelve el envío y sus bultos. */
-async function prepararEnvio(page: Page, c: CorridaRutas) {
-  const cuentaId = await crearCuenta(page, c);
+async function prepararEnvio(page: Page, c: CorridaRutas, crear: CreadorCuenta) {
+  const cuentaId = await crear(page, c);
   const relacionId = await subirRelacion(page, c, cuentaId);
   // El worker procesa la relación y la deja ABIERTA con su envío.
   await expect
@@ -212,14 +216,16 @@ export async function crearVehiculo(page: Page, c: CorridaRutas, d: DatosVehicul
  * Prepara por API la corrida: cuenta y envío de 2 bultos clasificados, la ficha de cada repartidor dado (en orden: A, B)
  * y un vehículo apto por repartidor. `nombres` son los de las fichas nuevas (la compuerta usa los suyos para no chocar
  * con los repartidores de e2e en los selectores de la consola). La página ya debe tener la sesión de administrador.
+ * `opciones` deja usar otra corrida y otra forma de crear la cuenta (la compuerta de entrega 3.3 fija sus reglas).
  */
 export async function prepararRutas(
   page: Page,
   creds: Credenciales[],
   nombres: readonly string[] = ["E2E Repartidor A", "E2E Repartidor B"],
+  opciones: { corrida?: CorridaRutas; crearCuenta?: CreadorCuenta } = {},
 ): Promise<Rutas> {
-  const c = nuevaCorridaRutas();
-  const { cuentaId, envioId, bultos } = await prepararEnvio(page, c);
+  const c = opciones.corrida ?? nuevaCorridaRutas();
+  const { cuentaId, envioId, bultos } = await prepararEnvio(page, c, opciones.crearCuenta ?? crearCuenta);
   const repartidores: Repartidor[] = [];
   for (const [i, cred] of creds.entries()) {
     const ficha = await asegurarFicha(page, cred, nombres[i]!);

@@ -109,8 +109,15 @@ export async function escribirCodigo(page: Page, codigo: string) {
   await campo.press("Enter");
 }
 
-/** Estado local de un bulto en las paradas de «Mi hoja» (3.2, D-12): por recibir, en la cola o confirmado. */
-export type EstadoBulto = "Por recibir" | "Recibido (por subir)" | "Recibido";
+/** Estado local de un bulto en las paradas de «Mi hoja» (3.2, D-12; en ruta y entregado desde 3.3): en la cola o confirmado. */
+export type EstadoBulto =
+  | "Por recibir"
+  | "Recibido (por subir)"
+  | "Recibido"
+  | "En ruta · por subir"
+  | "En ruta"
+  | "Entregado · por subir"
+  | "Entregado";
 
 /**
  * Fila del bulto en las paradas de «Mi hoja» (la ruta descargada al teléfono): «<código> · bulto N de M» y su estado.

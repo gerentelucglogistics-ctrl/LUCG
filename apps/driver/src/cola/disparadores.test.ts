@@ -121,4 +121,17 @@ describe("iniciarDisparadores (sin Background Sync)", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(ciclo).toHaveBeenCalledTimes(2);
   });
+
+  it("cada 2 min también si solo quedan fotos o firmas por subir (D-20)", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const ciclo = vi.fn(async () => {});
+    await db.fotos_pendientes.clear();
+    const parar = iniciarDisparadores(ciclo);
+    expect(ciclo).toHaveBeenCalledTimes(1);
+    await db.fotos_pendientes.add({ id: "f1", usuario_id: "U1", entrega_id: "e1", clase: "FOTO", sha256: "0", bytes: 1, datos: new ArrayBuffer(1), tipo: "image/jpeg", estado: "pendiente" });
+    vi.advanceTimersByTime(120_000);
+    await vi.waitFor(() => expect(ciclo).toHaveBeenCalledTimes(2));
+    parar();
+    await db.fotos_pendientes.clear();
+  });
 });

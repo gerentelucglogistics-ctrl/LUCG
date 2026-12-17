@@ -48,6 +48,14 @@ sembrar-local-repartidor-3:
 sembrar-local-repartidor-4:
 	./scripts/sembrar-usuario-repartidor.sh local 4
 
+# Repartidor de la compuerta de entrega 3.3 en Chromium (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_5, E2E_PASS_REPARTIDOR_5)
+sembrar-local-repartidor-5:
+	./scripts/sembrar-usuario-repartidor.sh local 5
+
+# Repartidor de la compuerta de entrega 3.3 en WebKit (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_6, E2E_PASS_REPARTIDOR_6)
+sembrar-local-repartidor-6:
+	./scripts/sembrar-usuario-repartidor.sh local 6
+
 # Pruebas unitarias e integración (API) y unitarias (apps)
 test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
