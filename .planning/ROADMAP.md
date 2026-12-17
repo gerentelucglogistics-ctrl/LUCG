@@ -759,9 +759,9 @@ Plans:
 - [x] 03.3-01-PLAN.md — (ola 1) ADR-031 y ADR-032, transiciones, glosario, skills y permisos entregas.ver y recaudo.ver
 - [x] 03.3-02-PLAN.md — (ola 1) migración 0023 app.hora_efectiva con su par de Python [BLOCKING schema local]
 - [x] 03.3-03-PLAN.md — (ola 1) driver: seq persistente, rechazados vistos y persistente conservado (D-18, IN-03, IN-04)
-- [ ] 03.3-04-PLAN.md — (ola 2) consumidores con hora efectiva y guardiana de hora_dispositivo
-- [ ] 03.3-05-PLAN.md — (ola 2) marca entregado_por_lucg y entrega confirmada por IMILE en la derivación (D-21)
-- [ ] 03.3-06-PLAN.md — (ola 2) migración 0024 evidencias_entrega con RLS y trigger [BLOCKING schema local]
+- [x] 03.3-04-PLAN.md — (ola 2) consumidores con hora efectiva y guardiana de hora_dispositivo
+- [x] 03.3-05-PLAN.md — (ola 2) marca entregado_por_lucg y entrega confirmada por IMILE en la derivación (D-21)
+- [x] 03.3-06-PLAN.md — (ola 2) migración 0024 evidencias_entrega con RLS y trigger [BLOCKING schema local]
 - [ ] 03.3-07-PLAN.md — (ola 3) validaciones en ruta: salida, custodia del actor e INTENTO_PARCIAL sin bulto
 - [ ] 03.3-08-PLAN.md — (ola 4) módulo entregas (contratos, errores), sync/comun.py e ítem RUTA_INICIADA
 - [ ] 03.3-09-PLAN.md — (ola 5) ítem ENTREGA: receptor, evidencias declaradas, recaudo e integración D-21
