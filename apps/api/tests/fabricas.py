@@ -332,6 +332,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     _sembrar_recepcion(s, cuenta_id, usuarios["administrador"], ahora)
     _sembrar_hoja_ruta(s, repartidor, usuarios["administrador"])
     _sembrar_telefono(s)
+    _sembrar_evidencia(s, cuenta_id, usuarios["administrador"])
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
@@ -440,6 +441,20 @@ def _sembrar_telefono(s: Session) -> None:
             " values (:u, :d, gen_random_uuid())"
         ),
         {"u": crear_usuario(s, ["repartidor"]), "d": f"disp-rls-{uuid.uuid4().hex[:8]}"},
+    )
+
+
+def _sembrar_evidencia(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> None:
+    """Una evidencia declarada y pendiente de subir (0024) sobre un evento ya importado de la cuenta, como
+    `postgres` (solo interna: la cuenta no la ve)."""
+    s.execute(
+        text(
+            "insert into app.evidencias_entrega (id, cuenta_id, envio_id, entrega_id, evento_id, clase,"
+            " sha256, bytes, declarada_por) select gen_random_uuid(), cuenta_id, envio_id,"
+            " gen_random_uuid(), id, 'FOTO', repeat('0', 64), 1024, :u from app.eventos"
+            " where cuenta_id = :c order by id limit 1"
+        ),
+        {"c": cuenta_id, "u": actor},
     )
 
 

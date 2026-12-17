@@ -525,9 +525,9 @@ isOneToOne: false
                   ]
                 },"eventos": {
                   Row: {
-                    "actor_id": string | null,"actor_tipo": Database["app"]['Enums']["actor_tipo"],"bulto_id": string | null,"coordenadas": unknown,"corrige_evento_id": string | null,"cuenta_id": string,"dispositivo_id": string | null,"envio_id": string,"evidencia_pendiente": boolean,"hora_dispositivo": string | null,"hora_servidor": string,"id": string,"payload": NonNullable<Json>,"tipo": Database["app"]['Enums']["tipo_evento"],"ubicacion_id": string | null
+                    "actor_id": string | null,"actor_tipo": Database["app"]['Enums']["actor_tipo"],"bulto_id": string | null,"coordenadas": unknown,"corrige_evento_id": string | null,"cuenta_id": string,"dispositivo_id": string | null,"envio_id": string,"evidencia_pendiente": boolean,"hora_dispositivo": string | null,"hora_servidor": string,"id": string,"payload": NonNullable<Json>,"tipo": Database["app"]['Enums']["tipo_evento"],"ubicacion_id": string | null,"hora_efectiva": string | null
                   }
-                  ComputedFields: never
+                  ComputedFields: "hora_efectiva"
                   Insert: {
                     "actor_id"?: string | null,"actor_tipo": Database["app"]['Enums']["actor_tipo"],"bulto_id"?: string | null,"coordenadas"?: unknown,"corrige_evento_id"?: string | null,"cuenta_id": string,"dispositivo_id"?: string | null,"envio_id": string,"evidencia_pendiente"?: boolean,"hora_dispositivo"?: string | null,"hora_servidor"?: string,"id": string,"payload"?: NonNullable<Json>,"tipo": Database["app"]['Enums']["tipo_evento"],"ubicacion_id"?: string | null
                   }
@@ -558,6 +558,50 @@ isOneToOne: false
       columns: ["envio_id"]
 isOneToOne: false
       referencedRelation: "envios"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"evidencias_entrega": {
+                  Row: {
+                    "bytes": number,"clase": string,"cuenta_id": string,"declarada_en": string,"declarada_por": string,"entrega_id": string,"envio_id": string,"evento_id": string,"id": string,"sha256": string,"subida_en": string | null,"subida_por": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bytes": number,"clase": string,"cuenta_id": string,"declarada_en"?: string,"declarada_por": string,"entrega_id": string,"envio_id": string,"evento_id": string,"id": string,"sha256": string,"subida_en"?: string | null,"subida_por"?: string | null
+                  }
+                  Update: {
+                    "bytes"?: number,"clase"?: string,"cuenta_id"?: string,"declarada_en"?: string,"declarada_por"?: string,"entrega_id"?: string,"envio_id"?: string,"evento_id"?: string,"id"?: string,"sha256"?: string,"subida_en"?: string | null,"subida_por"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "evidencias_entrega_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidencias_entrega_declarada_por_fkey"
+      columns: ["declarada_por"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidencias_entrega_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidencias_entrega_evento_id_fkey"
+      columns: ["evento_id"]
+isOneToOne: false
+      referencedRelation: "eventos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidencias_entrega_subida_por_fkey"
+      columns: ["subida_por"]
+isOneToOne: false
+      referencedRelation: "usuarios"
       referencedColumns: ["id"]
     }
                   ]
@@ -1285,6 +1329,9 @@ isOneToOne: false
                            },
 "evento_en_curso_es_ultimo":
 { Args: { "p_envio": string }; Returns: boolean
+                           },
+"hora_efectiva":
+{ Args: { "ev": Omit<Database["app"]['Tables']["eventos"]['Row'], Database["app"]['Tables']["eventos"]['ComputedFields']> }; Returns: string
                            },
 "id_auth_por_correo":
 { Args: { "p_correo": string }; Returns: string
