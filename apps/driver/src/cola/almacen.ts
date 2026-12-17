@@ -27,14 +27,15 @@ export async function guardarEvento(e: EventoNuevo): Promise<void> {
   await conReintento(() => db.eventos_pendientes.add(filaPendiente(e)));
 }
 
-/** Escribe la foto una sola vez con id nuevo y la relee para comprobar el tamaño (Pitfall 3). */
-export async function guardarFoto(f: { evento_id: string; clase: "foto" | "firma"; datos: ArrayBuffer }): Promise<string> {
-  const id = crypto.randomUUID();
-  const fila: FotoPendiente = { id, evento_id: f.evento_id, clase: f.clase, datos: f.datos, tipo: "image/jpeg", bytes: f.datos.byteLength, estado: "pendiente" };
-  await conReintento(() => db.fotos_pendientes.add(fila));
-  const leida = await conReintento(() => db.fotos_pendientes.get(id));
+/**
+ * Escribe la foto o firma una sola vez (`add`, nunca `put`) y la relee para comprobar el tamaño (Pitfall 7: WebKit
+ * puede perder lo escrito). Corre dentro de la transacción de su ítem ENTREGA: si la relectura falla, lanza
+ * FOTO_NO_GUARDADA y la transacción completa se revierte.
+ */
+export async function escribirFoto(fila: FotoPendiente): Promise<void> {
+  await db.fotos_pendientes.add(fila);
+  const leida = await db.fotos_pendientes.get(fila.id);
   if (!leida || leida.datos.byteLength !== fila.bytes) throw new Error("FOTO_NO_GUARDADA");
-  return id;
 }
 
 /** Eventos registrados en este teléfono: los de la cola más las copias de los ya enviados. */

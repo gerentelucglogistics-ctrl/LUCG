@@ -188,7 +188,14 @@ export function crearSincronizador(deps: DepsSync) {
         await revertirRecepciones(chunk.filter((e) => idsRechazados.has(e.id)));
         await db.eventos_enviados.bulkPut(enviados);
         await db.eventos_pendientes.bulkDelete(hechos); // única forma de borrar de la cola
-        if (recibidos.length) await db.bultos_ruta.where("bulto_id").anyOf(recibidos).modify({ estado_local: "recibido" });
+        // Solo sube «recibido (pendiente)»: si ya se inició la ruta (en_ruta_pendiente), la recepción aceptada no la revierte.
+        if (recibidos.length)
+          await db.bultos_ruta
+            .where("bulto_id")
+            .anyOf(recibidos)
+            .modify((b) => {
+              if (b.estado_local === "recibido_pendiente") b.estado_local = "recibido";
+            });
       });
     });
     if (sinRespuesta.length) await volverAPendiente(sinRespuesta);

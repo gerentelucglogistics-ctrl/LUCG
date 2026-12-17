@@ -102,6 +102,10 @@ export const ESTADO_LOCAL: Record<EstadoLocal, string> = {
   por_recibir: "Por recibir",
   recibido_pendiente: "Recibido (por subir)",
   recibido: "Recibido",
+  en_ruta_pendiente: "En ruta (por subir)",
+  en_ruta: "En ruta",
+  entregado_pendiente: "Entregado (por subir)",
+  entregado: "Entregado",
 };
 
 export const TEXTOS_PARADAS = {

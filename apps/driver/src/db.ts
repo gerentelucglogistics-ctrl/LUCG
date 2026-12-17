@@ -22,13 +22,16 @@ export interface EventoPendiente {
   visto?: boolean; // rechazado ya visto por el repartidor
 }
 // Las fotos se guardan como ArrayBuffer (no Blob): WebKit pierde Blobs de IndexedDB (D-12).
+// Se escriben en la misma transacción que su ítem ENTREGA (D-08, D-20) y suben solo cuando el ítem fue aceptado.
 export interface FotoPendiente {
-  id: string;
-  evento_id: string;
-  clase: "foto" | "firma";
+  id: string; // uuid del teléfono: es el `id` de la evidencia declarada en el ítem ENTREGA (ADR-031 §8)
+  usuario_id: string; // solo se sube con el token de quien la registró
+  entrega_id: string; // id del ítem ENTREGA de la cola
+  clase: "FOTO" | "FIRMA";
+  sha256: string; // hex, el mismo que declara el ítem
+  bytes: number;
   datos: ArrayBuffer;
   tipo: "image/jpeg";
-  bytes: number;
   estado: "pendiente" | "subida";
 }
 /** Ruta descargada de un día (D-07): se muestra siempre desde aquí. */
@@ -40,7 +43,15 @@ export interface RutaGuardada {
   hoja: Esquemas["HojaDescargadaOut"] | null;
   paradas: Esquemas["ParadaRutaOut"][];
 }
-export type EstadoLocal = "por_recibir" | "recibido_pendiente" | "recibido";
+/** Estado del bulto en el teléfono; `*_pendiente` = registrado aquí y aún sin confirmar por el servidor (regla 5). */
+export type EstadoLocal =
+  | "por_recibir"
+  | "recibido_pendiente"
+  | "recibido"
+  | "en_ruta_pendiente"
+  | "en_ruta"
+  | "entregado_pendiente"
+  | "entregado";
 export interface BultoRuta {
   bulto_id: string;
   fecha: string;
@@ -51,10 +62,13 @@ export interface BultoRuta {
   estado: Esquemas["EstadoOperativo"]; // el del servidor al descargar
   estado_local: EstadoLocal;
 }
-// Estados del servidor en los que el bulto ya está en poder del repartidor.
-const EN_PODER = new Set<BultoRuta["estado"]>(["EN_PODER_REPARTIDOR", "EN_RUTA"]);
-/** Estado local que da el estado del servidor cuando no hay recepción por subir (la API decidió, regla 5). */
-export const estadoLocalDelServidor = (estado: BultoRuta["estado"]): EstadoLocal => (EN_PODER.has(estado) ? "recibido" : "por_recibir");
+const DEL_SERVIDOR: Partial<Record<BultoRuta["estado"], EstadoLocal>> = {
+  EN_PODER_REPARTIDOR: "recibido",
+  EN_RUTA: "en_ruta",
+  ENTREGADO: "entregado",
+};
+/** Estado local que da el estado del servidor cuando no hay nada del bulto por subir (la API decidió, regla 5). */
+export const estadoLocalDelServidor = (estado: BultoRuta["estado"]): EstadoLocal => DEL_SERVIDOR[estado] ?? "por_recibir";
 /** Lo que respondería el servidor a un código leído (D-12, D-16). */
 export interface Lectura {
   fecha: string;
@@ -125,4 +139,11 @@ db.version(3)
     await tx.table("eventos_pendientes").clear();
     await tx.table("fotos_pendientes").clear();
     await tx.table("eventos_enviados").clear();
+  });
+// Fotos verificables (ADR-031 §8): índices por usuario y por entrega para subirlas tras su ítem. Dexie hereda las
+// tablas que no se nombran: la cola, borradores, rutas y meta pasan intactos.
+db.version(4)
+  .stores({ fotos_pendientes: "id, usuario_id, entrega_id, estado" })
+  .upgrade(() => {
+    // v3 vació fotos_pendientes; no hay contenido que migrar.
   });
