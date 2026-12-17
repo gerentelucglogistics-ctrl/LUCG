@@ -1,6 +1,7 @@
 """Tipos de ítem de `/sync/eventos` y su manejador (D-12, D-13, D-15; ADR-030 §3, §4).
 
-`MANEJADORES` es el registro tipo → manejador; 3.3 y 3.4 agregan los suyos. Un manejador recibe el
+`MANEJADORES` es el registro tipo → manejador; 3.3 y 3.4 agregan los suyos (RUTA_INICIADA vive en
+`entregas.servicio`). Un manejador recibe el
 `ContextoLote` (usuario, hoja de hoy ya bloqueada FOR SHARE, teléfono, hora del servidor) y un ítem, y
 devuelve su `ItemSyncOut` (aceptado o duplicado) o lanza un `ErrorDominio` cuyo `codigo` es el motivo del
 rechazo. Corre dentro del SAVEPOINT del ítem (`servicio.registrar_lote`): un rechazo deshace solo lo suyo.
@@ -27,6 +28,7 @@ bulto se re-lee con su envío bloqueado (Pitfall 8) y debe estar ASIGNADO en esa
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.modules.entregas.servicio import iniciar_ruta
 from app.modules.envios.errores import EventoIdReutilizado
 from app.modules.envios.estados import TipoEvento
 from app.modules.hojas_ruta.repartidor import (
@@ -131,4 +133,7 @@ def custodia_repartidor(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> Item
     )
 
 
-MANEJADORES: dict[str, Manejador] = {_CUSTODIA: custodia_repartidor}
+MANEJADORES: dict[str, Manejador] = {
+    _CUSTODIA: custodia_repartidor,
+    "RUTA_INICIADA": iniciar_ruta,  # fase 3.3 (D-01, ADR-031 §1)
+}
