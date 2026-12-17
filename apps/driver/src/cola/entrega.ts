@@ -6,6 +6,7 @@ import { conReintento, escribirFoto } from "./almacen";
 import { disparar } from "./eventos";
 import type { ResultadoGps } from "./gps";
 import { siguienteSeq } from "./seq";
+import { sincronizar } from "./sync";
 
 type Receptor = { tipo: string; nombre: string; documento_tipo: string; documento: string };
 
@@ -167,6 +168,17 @@ export async function registrarEntrega(d: DatosEntrega): Promise<string> {
       await db.borradores.delete(claveBorradorEntrega(d.envio_id));
     }),
   );
-  disparar();
+  subirConEvidencias();
   return id;
+}
+
+/**
+ * Con señal, sube la entrega y enseguida sus fotos y firma (D-20): sin esto esperarían al siguiente disparador del ciclo
+ * (volver a la app, `online` o «Actualizar»), porque `disparar()` solo sube eventos. Un fallo no toca lo guardado.
+ */
+function subirConEvidencias(): void {
+  if (typeof navigator === "undefined" || !navigator.onLine) return;
+  void sincronizar()
+    .then(async () => (await import("./evidencias")).subirEvidencias())
+    .catch(() => {});
 }
