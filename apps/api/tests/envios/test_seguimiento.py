@@ -493,3 +493,112 @@ def test_hora_efectiva_aviso_ultima_entrega(sesion_lucg: Session) -> None:
     )
     aviso = seguimiento.aviso_datos(s, cuenta, ahora=AHORA, desde=DESDE_NOV, hasta=CORTE_NOV)
     assert aviso.ultima_entrega_importada == servidor
+
+
+# --- fase 3.3: entrega hecha en la app (INTENTO_EXITOSO) y confirmación de IMILE (D-17, D-21) ---------------
+
+NOV_29 = datetime(2026, 11, 29, 16, 0, tzinfo=BOGOTA)
+NOV_30 = datetime(2026, 11, 30, 10, 0, tzinfo=BOGOTA)
+DIC_2 = datetime(2026, 12, 2, 11, 0, tzinfo=BOGOTA)
+
+
+def _envio_app(
+    s: Session,
+    *eventos: EventoSembrado,
+    estado: EstadoOperativo = EstadoOperativo.ENTREGADO,
+    bultos: int = 1,
+    tipo_cuenta: str = "ALIADO",
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """Cuenta nueva con un envío que llegó el 20/11 (vence el 29/11) y los eventos pedidos."""
+    cuenta = crear_cuenta(s, tipo=tipo_cuenta)
+    llegada = EventoSembrado(_T.IMILE_LLEGADA, LLEGO)
+    envio = sembrar_envio(s, cuenta, [llegada, *eventos], estado=estado, fecha_limite=VENCE, bultos=bultos)
+    return cuenta, envio
+
+
+def _exito(
+    hora: datetime,
+    bulto: int | None = 0,
+    *,
+    servidor: dict[str, str] | None = None,
+    hora_servidor: datetime | None = None,
+) -> EventoSembrado:
+    """INTENTO_EXITOSO hecho en la app (`bulto` None = del envío)."""
+    return EventoSembrado(_T.INTENTO_EXITOSO, hora, bulto, dict(servidor or {}) or None, hora_servidor)
+
+
+def test_entrega_app_directo_no_es_pendiente_al_corte_y_sale_tarde(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _exito(NOV_30), tipo_cuenta="DIRECTO")
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en == NOV_30
+    c = seguimiento.al_corte(s, cuenta, corte=CORTE_NOV, periodo_desde=DESDE_NOV)
+    assert (c.pendientes, c.vencidos) == (0, [])
+    assert [(f.envio_id, f.entregado_en) for f in c.tarde] == [(envio, NOV_30)]
+
+
+def test_entrega_app_dos_bultos_entregado_en_es_el_ultimo_bulto(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _exito(NOV_29, 0), _exito(DIC_2, 1), bultos=2)
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en == DIC_2
+    c = seguimiento.al_corte(s, cuenta, corte=CORTE_NOV, periodo_desde=DESDE_NOV)
+    assert (c.pendientes, [f.envio_id for f in c.vencidos], c.tarde) == (1, [envio], [])
+
+
+def test_entrega_app_parcial_no_tiene_entregado_en(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _exito(NOV_29, 0), estado=EstadoOperativo.ENTREGADO_PARCIAL, bultos=2)
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en is None and h.pendiente
+    assert seguimiento.al_corte(s, cuenta, corte=CORTE_NOV, periodo_desde=DESDE_NOV).pendientes == 1
+
+
+def test_entrega_app_evento_del_envio_cubre_todos_los_bultos(sesion_lucg: Session) -> None:
+    """Un INTENTO_EXITOSO sin bulto_id es del envío (D-03): entrega todos sus bultos."""
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _exito(NOV_30, None), bultos=2)
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en == NOV_30
+
+
+def test_entrega_app_con_conflicto_no_cuenta(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _exito(NOV_30, servidor={"conflicto": "TRANSICION_INVALIDA"}))
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en is None
+
+
+def test_entrega_app_con_hora_descartada_usa_hora_servidor(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _exito(ADELANTADA, servidor=DESCARTADA, hora_servidor=NOV_30))
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en == NOV_30
+
+
+def test_d21_entrega_app_y_confirmacion_imile_posterior_cuentan_una_vez(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _exito(NOV_30), EventoSembrado(_T.IMILE_ENTREGA, DIC_2))
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en == NOV_30  # la más temprana de las dos fuentes
+    c = seguimiento.al_corte(s, cuenta, corte=CORTE_NOV, periodo_desde=DESDE_NOV)
+    assert (c.pendientes, c.vencidos) == (0, [])
+    assert [(f.envio_id, f.entregado_en) for f in c.tarde] == [(envio, NOV_30)]
+
+
+def test_d21_imile_antes_que_la_app_toma_la_hora_de_imile(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, EventoSembrado(_T.IMILE_ENTREGA, NOV_29), _exito(NOV_30))
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en == NOV_29
+
+
+def test_entrega_app_antes_del_periodo_queda_fuera_del_corte(sesion_lucg: Session) -> None:
+    """EF-4: lo entregado en la app antes de `periodo_desde` no es pendiente ni tarde del mes."""
+    s = sesion_lucg
+    octubre = datetime(2026, 10, 30, 10, 0, tzinfo=BOGOTA)
+    cuenta, envio = _envio_app(s, _exito(octubre))
+    assert _hecho(s, cuenta, envio) is not None
+    assert _hecho(s, cuenta, envio, entregado_desde=DESDE_NOV) is None
+    cuenta_imile, envio_imile = _envio_app(s, EventoSembrado(_T.IMILE_ENTREGA, octubre))
+    assert _hecho(s, cuenta_imile, envio_imile, entregado_desde=DESDE_NOV) is None
