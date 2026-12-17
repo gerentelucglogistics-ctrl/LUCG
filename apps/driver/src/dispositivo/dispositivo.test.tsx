@@ -18,7 +18,7 @@ const simulado = vi.hoisted(() => ({
   leerRutaActual: vi.fn(),
   iniciarDisparadores: vi.fn(),
   parar: vi.fn(),
-  contadores: { porSincronizar: 0, rechazados: 0, rechazadosNoVistos: 0, deOtroUsuario: 0, masAntiguo: null, alertaDosHoras: false },
+  contadores: { porSincronizar: 0, rechazados: 0, rechazadosNoVistos: 0, deOtroUsuario: 0, fotosDeOtroUsuario: 0, masAntiguo: null, alertaDosHoras: false, fotos: 0, fotosRechazadas: 0 },
 }));
 
 vi.mock("../lib", () => ({
@@ -83,7 +83,7 @@ beforeEach(async () => {
   if (!db.isOpen()) await db.open();
   await db.meta.clear();
   await db.meta.put({ clave: "persistente", valor: true });
-  Object.assign(simulado.contadores, { porSincronizar: 0, rechazadosNoVistos: 0, deOtroUsuario: 0 });
+  Object.assign(simulado.contadores, { porSincronizar: 0, rechazadosNoVistos: 0, deOtroUsuario: 0, fotosDeOtroUsuario: 0, fotos: 0, fotosRechazadas: 0 });
   simulado.getSession.mockResolvedValue({ data: { session: SESION } });
   simulado.signOut.mockResolvedValue({ error: null });
   simulado.asegurarUsuario.mockResolvedValue(undefined);
@@ -201,6 +201,14 @@ describe("teléfono desactivado (D-02)", () => {
     await waitFor(() => expect(simulado.iniciarDisparadores).toHaveBeenCalled());
   });
 
+  it("con fotos de entregas por subir: espera a que suban y nada se borra (WR-05)", async () => {
+    simulado.contadores.fotos = 3;
+    mio("REVOCADO", BORRADOR, "COORDINADOR");
+    montar();
+    expect(await screen.findByText("Subiendo 3 pendientes…")).toBeInTheDocument();
+    expect(simulado.borrarDatosLocales).not.toHaveBeenCalled();
+  });
+
   it("con la cola vacía: borra los datos locales y ofrece «Ingresar de nuevo»", async () => {
     mio("REVOCADO", BORRADOR, "REEMPLAZADO");
     montar();
@@ -264,6 +272,16 @@ describe("compuerta del teléfono (D-03)", () => {
     ).toBeInTheDocument();
     expect(simulado.asegurarUsuario).toHaveBeenCalledWith("u1");
     await waitFor(() => expect(simulado.iniciarDisparadores).toHaveBeenCalled());
+  });
+
+  it("ACTIVO: avisa las fotos de entregas de otra persona que esperan a su dueño (WR-05)", async () => {
+    simulado.contadores.fotosDeOtroUsuario = 2;
+    mio("ACTIVO");
+    montar();
+    expect(await screen.findByText("Mi hoja")).toBeInTheDocument();
+    expect(
+      screen.getByText("Hay 2 fotos de entregas de otra persona sin subir. Suben cuando esa persona vuelva a ingresar aquí."),
+    ).toBeInTheDocument();
   });
 
   it("si asegurarUsuario falla (WR-04): no muestra la app ni sincroniza; «Reintentar» vuelve a intentarlo", async () => {

@@ -22,14 +22,24 @@ export interface EventoPendiente {
   visto?: boolean; // rechazado ya visto por el repartidor
 }
 // Las fotos se guardan como ArrayBuffer (no Blob): WebKit pierde Blobs de IndexedDB (D-12).
+// Se escriben en la misma transacción que su ítem ENTREGA (D-08, D-20) y suben solo cuando el ítem fue aceptado.
 export interface FotoPendiente {
-  id: string;
-  evento_id: string;
-  clase: "foto" | "firma";
+  id: string; // uuid del teléfono: es el `id` de la evidencia declarada en el ítem ENTREGA (ADR-031 §8)
+  usuario_id: string; // solo se sube con el token de quien la registró
+  entrega_id: string; // id del ítem ENTREGA de la cola
+  clase: "FOTO" | "FIRMA";
+  sha256: string; // hex, el mismo que declara el ítem
+  bytes: number;
   datos: ArrayBuffer;
   tipo: "image/jpeg";
-  bytes: number;
-  estado: "pendiente" | "subida";
+  /**
+   * `rechazada`: el servidor no la acepta por su contenido o su dueño (403, 413, 422) y reintentar no lo arregla
+   * (WR-04). No se vuelve a subir ni cuenta como «por subir»; se muestra en «No se pudo subir» y se borra cuando el
+   * repartidor toca «Entendido».
+   */
+  estado: "pendiente" | "subida" | "rechazada";
+  motivo?: string; // código del rechazo (p. ej. EVIDENCIA_DISTINTA) o `HTTP <status>`
+  guia?: string; // guía de la entrega, para mostrarla en «No se pudo subir»
 }
 /** Ruta descargada de un día (D-07): se muestra siempre desde aquí. */
 export interface RutaGuardada {
@@ -40,7 +50,15 @@ export interface RutaGuardada {
   hoja: Esquemas["HojaDescargadaOut"] | null;
   paradas: Esquemas["ParadaRutaOut"][];
 }
-export type EstadoLocal = "por_recibir" | "recibido_pendiente" | "recibido";
+/** Estado del bulto en el teléfono; `*_pendiente` = registrado aquí y aún sin confirmar por el servidor (regla 5). */
+export type EstadoLocal =
+  | "por_recibir"
+  | "recibido_pendiente"
+  | "recibido"
+  | "en_ruta_pendiente"
+  | "en_ruta"
+  | "entregado_pendiente"
+  | "entregado";
 export interface BultoRuta {
   bulto_id: string;
   fecha: string;
@@ -51,10 +69,22 @@ export interface BultoRuta {
   estado: Esquemas["EstadoOperativo"]; // el del servidor al descargar
   estado_local: EstadoLocal;
 }
-// Estados del servidor en los que el bulto ya está en poder del repartidor.
-const EN_PODER = new Set<BultoRuta["estado"]>(["EN_PODER_REPARTIDOR", "EN_RUTA"]);
-/** Estado local que da el estado del servidor cuando no hay recepción por subir (la API decidió, regla 5). */
-export const estadoLocalDelServidor = (estado: BultoRuta["estado"]): EstadoLocal => (EN_PODER.has(estado) ? "recibido" : "por_recibir");
+const DEL_SERVIDOR: Partial<Record<BultoRuta["estado"], EstadoLocal>> = {
+  EN_PODER_REPARTIDOR: "recibido",
+  EN_RUTA: "en_ruta",
+  ENTREGADO: "entregado",
+};
+/** Estado local que da el estado del servidor cuando no hay nada del bulto por subir (la API decidió, regla 5). */
+export const estadoLocalDelServidor = (estado: BultoRuta["estado"]): EstadoLocal => DEL_SERVIDOR[estado] ?? "por_recibir";
+/**
+ * Bultos que nombra un ítem: `payload.bulto_id` (CUSTODIA_REPARTIDOR, RUTA_INICIADA) o `payload.bultos` (ENTREGA).
+ * Vive aquí y no en cola/ruta.ts para que cola/sync.ts lo use sin cargar lib.ts (Supabase) al importarse.
+ */
+export function bultosDelItem(e: Pick<EventoPendiente, "payload">): string[] {
+  const { bulto_id, bultos } = e.payload;
+  if (typeof bulto_id === "string") return [bulto_id];
+  return Array.isArray(bultos) ? bultos.filter((b): b is string => typeof b === "string") : [];
+}
 /** Lo que respondería el servidor a un código leído (D-12, D-16). */
 export interface Lectura {
   fecha: string;
@@ -74,7 +104,8 @@ export interface Meta {
   clave: string;
   valor: string | number | boolean | Esquemas["AutorizacionEstadoOut"] | CambiosPendientes;
 }
-export interface Borrador { id: string; actualizado_en: string; datos: unknown }
+/** Borrador de pantalla con dueño (CR-01): solo lo lee `usuario_id` y vence (cola/borrador.ts). Filas viejas sin dueño no se leen. */
+export interface Borrador { id: string; usuario_id?: string; actualizado_en: string; datos: unknown }
 export interface PasoPrueba { id: string; paso: string; hecho_en: string; datos: unknown }
 /** Copia de un evento aceptado o duplicado (máx. 50), para el reenvío de la prueba. */
 export type EventoEnviado = Omit<EventoPendiente, "estado"> & { estado: "aceptado" | "duplicado"; enviado_en: string };
@@ -125,4 +156,11 @@ db.version(3)
     await tx.table("eventos_pendientes").clear();
     await tx.table("fotos_pendientes").clear();
     await tx.table("eventos_enviados").clear();
+  });
+// Fotos verificables (ADR-031 §8): índices por usuario y por entrega para subirlas tras su ítem. Dexie hereda las
+// tablas que no se nombran: la cola, borradores, rutas y meta pasan intactos.
+db.version(4)
+  .stores({ fotos_pendientes: "id, usuario_id, entrega_id, estado" })
+  .upgrade(() => {
+    // v3 vació fotos_pendientes; no hay contenido que migrar.
   });

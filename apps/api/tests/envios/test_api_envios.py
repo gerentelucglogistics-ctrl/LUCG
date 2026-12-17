@@ -260,6 +260,7 @@ def test_solo_lectura_en_openapi(client: TestClient) -> None:
         "/api/v1/envios/resolver",
         "/api/v1/envios/{envio_id}",
         "/api/v1/envios/{envio_id}/custodia",
+        "/api/v1/envios/{envio_id}/entregas",  # prueba de entrega (fase 3.3, módulo `entregas`)
     }
     assert all(set(metodos) == {"get"} for metodos in rutas.values())
 

@@ -107,6 +107,9 @@ SOLO_INTERNAS: dict[str, str] = {
     "hallazgos_calidad": "controles de calidad de IMILE: reporte interno (fase 1.3); el portal no lo expone",
     "calculos_calidad": "huellas del recálculo de calidad (fase 1.3): solo interno",
     "conteo_lecturas": "inventario de bodega: interno hasta el portal de 5.2 (ADR-028)",
+    "evidencias_entrega": (
+        "prueba de entrega con datos del receptor; publicación a la cuenta diferida (HP-06, ADR-031)"
+    ),
 }
 
 #: Vistas y vistas materializadas permitidas en `app` (ninguna: una vista saltaría la RLS de sus tablas).

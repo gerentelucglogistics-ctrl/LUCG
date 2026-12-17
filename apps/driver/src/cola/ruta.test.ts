@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const GET = vi.fn();
 vi.mock("../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a) } }));
 
-import { db, type EventoPendiente } from "../db";
+import { db, type EventoPendiente, type FotoPendiente } from "../db";
 import {
   asegurarUsuario,
   borrarDatosLocales,
@@ -14,6 +14,7 @@ import {
   leerRutaActual,
   type RutaDescargada,
 } from "./ruta";
+import { siguienteSeq } from "./seq";
 
 const HOY = "2026-12-16";
 const AYER = "2026-12-15";
@@ -39,6 +40,8 @@ function respuesta(paradas: [string, Estado][][], version = "v1", fecha = HOY): 
       zona: null,
       indicaciones: null,
       recaudo: null,
+      estado_recaudo: "NO_APLICA",
+      reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
       mapa: null,
       bultos: bultos.map(([bulto_id, estado], j) => ({ bulto_id, codigo_mostrado: `LUCG00000012${i}-0${j + 1}`, posicion: `${j + 1} de ${bultos.length}`, estado })),
     })),
@@ -63,11 +66,16 @@ function item(id: string, extra: Partial<EventoPendiente> = {}): EventoPendiente
   };
 }
 
+function foto(id: string, entrega_id: string, usuario_id = "U1"): FotoPendiente {
+  return { id, usuario_id, entrega_id, clase: "FOTO", sha256: "ab", bytes: 1, datos: new Uint8Array([1]).buffer, tipo: "image/jpeg", estado: "pendiente" };
+}
+const idsFotos = async () => (await db.fotos_pendientes.toArray()).map((f) => f.id).sort();
+
 const TRES: [string, Estado][][] = [[["B1", "ASIGNADO"], ["B2", "EN_PODER_REPARTIDOR"]], [["B3", "ASIGNADO"]]];
 
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear()]);
+  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.fotos_pendientes.clear(), db.borradores.clear(), db.meta.clear()]);
   GET.mockReset();
 });
 
@@ -120,6 +128,49 @@ describe("descargarRuta (D-07, D-08)", () => {
     await expect(descargarRuta()).rejects.toThrow("RUTA_NO_DESCARGADA");
     expect((await leerRutaActual())?.version).toBe("v1");
     expect(await db.bultos_ruta.count()).toBe(3);
+  });
+});
+
+describe("descarga que respeta lo pendiente (Pitfall 9)", () => {
+  async function conCola(paradas: [string, Estado][][], ...cola: EventoPendiente[]) {
+    GET.mockResolvedValueOnce({ data: respuesta([[["B1", "ASIGNADO"]]], "v0") });
+    await descargarRuta();
+    await db.eventos_pendientes.bulkAdd(cola);
+    GET.mockResolvedValueOnce({ data: respuesta(paradas, "v1") });
+    await descargarRuta();
+  }
+
+  it("una RUTA_INICIADA pendiente deja en_ruta_pendiente aunque el servidor diga EN_PODER_REPARTIDOR", async () => {
+    await conCola([[["B1", "EN_PODER_REPARTIDOR"]]], item("r1", { tipo: "RUTA_INICIADA", payload: { bulto_id: "B1" } }));
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("en_ruta_pendiente");
+  });
+
+  it("una ENTREGA enviando deja entregado_pendiente en todos sus bultos aunque el servidor diga EN_RUTA", async () => {
+    await conCola(
+      [[["B1", "EN_RUTA"], ["B2", "EN_RUTA"]]],
+      item("x1", { tipo: "ENTREGA", estado: "enviando", payload: { envio_id: "E0", bultos: ["B1", "B2"] } }),
+    );
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("entregado_pendiente");
+    expect((await db.bultos_ruta.get("B2"))?.estado_local).toBe("entregado_pendiente");
+  });
+
+  it("con recepción y RUTA_INICIADA en cola manda el ítem de seq mayor", async () => {
+    await conCola(
+      [[["B1", "ASIGNADO"]]],
+      item("r1", { tipo: "RUTA_INICIADA", seq: 2, payload: { bulto_id: "B1" } }),
+      item("c1", { tipo: "CUSTODIA_REPARTIDOR", seq: 1, payload: { bulto_id: "B1" } }),
+    );
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("en_ruta_pendiente");
+  });
+
+  it("sin pendientes usa el estado del servidor; un rechazado no protege", async () => {
+    await conCola(
+      [[["B1", "EN_RUTA"], ["B2", "ENTREGADO"], ["B3", "EN_PODER_REPARTIDOR"]]],
+      item("x1", { tipo: "ENTREGA", estado: "rechazado", payload: { envio_id: "E0", bultos: ["B3"] } }),
+    );
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("en_ruta");
+    expect((await db.bultos_ruta.get("B2"))?.estado_local).toBe("entregado");
+    expect((await db.bultos_ruta.get("B3"))?.estado_local).toBe("recibido");
   });
 });
 
@@ -183,6 +234,22 @@ describe("borrado por día (D-09)", () => {
     expect(await db.bultos_ruta.where("fecha").equals(AYER).count()).toBe(0);
     expect(await db.lecturas.where("fecha").equals(AYER).count()).toBe(0);
     expect((await leerRutaActual())?.fecha).toBe(HOY);
+    expect(await db.eventos_pendientes.get("visto")).toBeUndefined();
+  });
+
+  it("al reemplazar un día borra sus rechazados vistos y deja pendientes, enviando y rechazados sin ver (IN-03)", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    await db.eventos_pendientes.bulkAdd([
+      item("p", { estado: "pendiente" }),
+      item("e", { estado: "enviando" }),
+      item("r", { estado: "rechazado", visto: false }),
+      item("v", { estado: "rechazado", visto: true }),
+      item("v-ayer", { fecha: AYER, estado: "rechazado", visto: true }),
+    ]);
+    GET.mockResolvedValueOnce({ data: respuesta(TRES, "v2") });
+    await descargarRuta();
+    expect((await db.eventos_pendientes.toArray()).map((e) => e.id).sort()).toEqual(["e", "p", "r", "v-ayer"]);
   });
 
   it.each([
@@ -196,6 +263,84 @@ describe("borrado por día (D-09)", () => {
     expect(await db.rutas.get(AYER)).toBeDefined();
     expect(await db.bultos_ruta.get("A1")).toBeDefined();
     expect(await db.lecturas.where("fecha").equals(AYER).count()).toBe(1);
+  });
+});
+
+describe("fotos de entregas rechazadas (IN-03, Pitfall 8)", () => {
+  const entrega = (id: string, extra: Partial<EventoPendiente> = {}) => item(id, { tipo: "ENTREGA", payload: { envio_id: "E0", bultos: ["B1"] }, ...extra });
+
+  it("al reemplazar un día borra las fotos de la ENTREGA rechazada y vista; deja las de una sin ver y las de una aceptada", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    await db.eventos_pendientes.bulkAdd([entrega("vista", { estado: "rechazado", visto: true }), entrega("sin-ver", { estado: "rechazado", visto: false })]);
+    // "aceptada" ya salió de la cola: sus fotos esperan su subida.
+    await db.fotos_pendientes.bulkAdd([foto("f-vista", "vista"), foto("f-sin-ver", "sin-ver"), foto("f-aceptada", "aceptada")]);
+    GET.mockResolvedValueOnce({ data: respuesta(TRES, "v2") });
+    await descargarRuta();
+    expect(await db.eventos_pendientes.get("vista")).toBeUndefined();
+    expect(await idsFotos()).toEqual(["f-aceptada", "f-sin-ver"]);
+  });
+
+  it("borrarDatosLocales borra las fotos de la ENTREGA rechazada y vista del usuario (no bloquean)", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.eventos_pendientes.add(entrega("vista", { estado: "rechazado", visto: true }));
+    await db.fotos_pendientes.bulkAdd([foto("f-vista", "vista"), foto("f-firma", "vista")]);
+    await borrarDatosLocales();
+    expect(await db.eventos_pendientes.count()).toBe(0);
+    expect(await idsFotos()).toEqual([]);
+  });
+
+  it("borrarDatosLocales no sale con fotos de una entrega aceptada por subir y no borra nada (WR-05)", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.eventos_pendientes.add(entrega("vista", { estado: "rechazado", visto: true }));
+    await db.fotos_pendientes.bulkAdd([foto("f-vista", "vista"), foto("f-aceptada", "aceptada")]);
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
+    expect(await db.eventos_pendientes.count()).toBe(1);
+    expect(await idsFotos()).toEqual(["f-aceptada", "f-vista"]);
+  });
+
+  it("borrarDatosLocales no borra las fotos de la ENTREGA rechazada y vista de otro usuario", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.eventos_pendientes.add(entrega("vista-u9", { usuario_id: "U9", estado: "rechazado", visto: true }));
+    await db.fotos_pendientes.add(foto("f-u9", "vista-u9", "U9"));
+    await borrarDatosLocales();
+    expect(await idsFotos()).toEqual(["f-u9"]);
+  });
+});
+
+describe("borradores con el documento del receptor (CR-01)", () => {
+  const ahora = () => new Date().toISOString();
+  const borrador = (id: string, usuario_id = "U1") => ({ id, usuario_id, actualizado_en: ahora(), datos: { documento: "12345678" } });
+
+  it("asegurarUsuario con otro usuario borra los borradores y las copias enviadas del anterior", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.borradores.put(borrador(`entrega:${HOY}:E1`));
+    await db.eventos_enviados.add({ ...item("e0"), estado: "aceptado", enviado_en: `${HOY}T14:00:00Z` });
+    await asegurarUsuario("U2");
+    expect(await db.borradores.count()).toBe(0);
+    expect(await db.eventos_enviados.count()).toBe(0);
+  });
+
+  it("asegurarUsuario con el mismo usuario conserva su borrador (vuelta de la cámara)", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.borradores.put(borrador(`entrega:${HOY}:E1`));
+    await asegurarUsuario("U1");
+    expect(await db.borradores.count()).toBe(1);
+  });
+
+  it("borrarDatosLocales (salir o revocación) borra los borradores", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.borradores.put(borrador(`entrega:${HOY}:E1`));
+    await borrarDatosLocales({ conservarTelefono: true });
+    expect(await db.borradores.count()).toBe(0);
+  });
+
+  it("descargarRuta borra los borradores de entrega de días anteriores y deja el de hoy", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.borradores.bulkPut([borrador(`entrega:${AYER}:E1`), borrador(`entrega:${HOY}:E2`)]);
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    expect(await db.borradores.toCollection().primaryKeys()).toEqual([`entrega:${HOY}:E2`]);
   });
 });
 
@@ -253,18 +398,22 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
       { clave: "usuario_id", valor: "U1" },
       { clave: "dispositivo_id", valor: "D1" },
       { clave: "seq", valor: 4 },
+      { clave: "persistente", valor: true },
     ]);
     await db.eventos_enviados.add({ ...item("e0"), estado: "aceptado", enviado_en: `${HOY}T14:00:00Z` });
   }
 
-  it("con la cola vacía borra todo salvo meta.dispositivo_id", async () => {
+  const metaDe = async () => Object.fromEntries((await db.meta.toArray()).map((m) => [m.clave, m.valor]));
+  const CONSERVADA = { dispositivo_id: "D1", seq: 4, persistente: true };
+
+  it("con la cola vacía borra todo salvo dispositivo_id, seq y persistente (D-18, IN-04)", async () => {
     await poblar();
     await borrarDatosLocales();
     expect(await db.rutas.count()).toBe(0);
     expect(await db.bultos_ruta.count()).toBe(0);
     expect(await db.lecturas.count()).toBe(0);
     expect(await db.eventos_enviados.count()).toBe(0);
-    expect(await db.meta.toArray()).toEqual([{ clave: "dispositivo_id", valor: "D1" }]);
+    expect(await metaDe()).toEqual(CONSERVADA);
   });
 
   it("tras la revocación conserva el estado del teléfono para seguir mostrando «Teléfono desactivado»", async () => {
@@ -275,7 +424,7 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     ]);
     await borrarDatosLocales({ conservarTelefono: true });
     expect(await db.bultos_ruta.count()).toBe(0);
-    expect((await db.meta.toArray()).map((m) => m.clave).sort()).toEqual(["dispositivo_id", "motivo_revocacion", "telefono"]);
+    expect(await metaDe()).toEqual({ ...CONSERVADA, telefono: "REVOCADO", motivo_revocacion: "COORDINADOR" });
   });
 
   it("con un pendiente del usuario de la sesión lanza HAY_PENDIENTES y no borra nada", async () => {
@@ -284,7 +433,7 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
     expect(await db.bultos_ruta.count()).toBe(3);
     expect(await db.eventos_enviados.count()).toBe(1);
-    expect(await db.meta.count()).toBe(4);
+    expect(await db.meta.count()).toBe(5);
   });
 
   it("con un rechazo sin ver del usuario de la sesión lanza HAY_PENDIENTES", async () => {
@@ -301,11 +450,64 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     ]);
     await borrarDatosLocales();
     expect(await db.bultos_ruta.count()).toBe(0);
-    expect(await db.meta.toArray()).toEqual([{ clave: "dispositivo_id", valor: "D1" }]);
+    expect(await metaDe()).toEqual(CONSERVADA);
     expect((await db.eventos_pendientes.toArray()).map((e) => [e.id, e.usuario_id, e.estado])).toEqual([
       ["i1", "U9", "pendiente"],
       ["i2", "U9", "rechazado"],
     ]);
+  });
+
+  it("borra los rechazados vistos del usuario que sale y nunca los ítems de otro (IN-03, CR-01)", async () => {
+    await poblar();
+    await db.eventos_pendientes.bulkAdd([
+      item("v1", { estado: "rechazado", visto: true }),
+      item("v1-ayer", { fecha: AYER, estado: "rechazado", visto: true }),
+      item("p9", { usuario_id: "U9" }),
+      item("e9", { usuario_id: "U9", estado: "enviando" }),
+      item("r9", { usuario_id: "U9", estado: "rechazado", visto: false }),
+      item("v9", { usuario_id: "U9", estado: "rechazado", visto: true }),
+    ]);
+    await borrarDatosLocales();
+    expect((await db.eventos_pendientes.toArray()).map((e) => e.id).sort()).toEqual(["e9", "p9", "r9", "v9"]);
+  });
+
+  it("salir, ingresar con otro usuario y volver: el ítem nuevo va después de los pendientes viejos (D-18)", async () => {
+    await poblar();
+    await db.meta.put({ clave: "seq", valor: 9 });
+    await db.eventos_pendientes.add(item("viejo", { usuario_id: "U9", seq: 5 }));
+    await borrarDatosLocales();
+    await asegurarUsuario("U2");
+    await borrarDatosLocales();
+    await asegurarUsuario("U9");
+    const seq = await db.transaction("rw", db.eventos_pendientes, db.meta, siguienteSeq);
+    expect(seq).toBe(10);
+  });
+
+  it("con fotos o firmas del usuario por subir lanza HAY_PENDIENTES y no borra nada (WR-05)", async () => {
+    await poblar();
+    await db.fotos_pendientes.add(foto("F1", "ENT-ACEPTADA"));
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
+    await expect(borrarDatosLocales({ conservarTelefono: true })).rejects.toThrow("HAY_PENDIENTES");
+    expect(await db.bultos_ruta.count()).toBe(3);
+    expect(await idsFotos()).toEqual(["F1"]);
+  });
+
+  it("con una foto del usuario rechazada sin ver lanza HAY_PENDIENTES; sin fotos suyas sale (WR-05)", async () => {
+    await poblar();
+    await db.fotos_pendientes.add({ ...foto("F1", "ENT-ACEPTADA"), estado: "rechazada", motivo: "EVIDENCIA_DISTINTA" });
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
+    await db.fotos_pendientes.delete("F1"); // «Entendido»
+    await db.fotos_pendientes.add(foto("F2", "ENT-OTRO", "U2"));
+    await borrarDatosLocales();
+    expect(await db.bultos_ruta.count()).toBe(0);
+    expect(await idsFotos()).toEqual(["F2"]); // las de otro usuario esperan a su dueño
+  });
+
+  it("tras la revocación también conserva seq y persistente", async () => {
+    await poblar();
+    await db.meta.put({ clave: "telefono", valor: "REVOCADO" });
+    await borrarDatosLocales({ conservarTelefono: true });
+    expect(await metaDe()).toMatchObject(CONSERVADA);
   });
 
   it("sin meta.usuario_id cualquier ítem por terminar bloquea", async () => {

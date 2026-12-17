@@ -39,6 +39,7 @@ from tests.envios.conftest import (
     envio_imile_legado,
     nuevo_evento,
     payload_bodega,
+    registrar_salida_prueba,
     zona_de_catalogo,
 )
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta
@@ -532,7 +533,7 @@ def test_avisos_entregados_no_ocupan_la_hoja_ni_dan_otra_hoja(
     _en_poder(s, operacion, actores, e, hoja_a)
     _contexto_coordinador(s)
     for tipo in (T.RUTA_INICIADA, T.INTENTO_EXITOSO):
-        registrar_evento(s, de_usuario(operacion, tipo, envio_id=e.envio_id, bulto_id=e.bultos[0]))
+        _del_repartidor_a(s, actores, e, hoja_a, tipo)
     assert _bulto(s, e.bultos[0]) == ("ENTREGADO", hoja_a)
 
     otro = _disponible(s, cuenta_directo, operacion)
@@ -660,9 +661,29 @@ def _reprogramado(
     hoja vigente se conserva (ADR-029 §2) y REPROGRAMADO admite un nuevo ASIGNADO."""
     _en_poder(s, operacion, actores, e, hoja_id)
     _contexto_coordinador(s)
-    for tipo in (T.RUTA_INICIADA, T.INTENTO_FALLIDO, T.REPROGRAMADO):
+    _del_repartidor_a(s, actores, e, hoja_id, T.RUTA_INICIADA)
+    for tipo in (T.INTENTO_FALLIDO, T.REPROGRAMADO):
         registrar_evento(s, de_usuario(operacion, tipo, envio_id=e.envio_id, bulto_id=e.bultos[0]))
     assert _bulto(s, e.bultos[0]) == ("REPROGRAMADO", hoja_id)
+
+
+def _del_repartidor_a(
+    s: Session, actores: ActoresRutas, e: EnvioBultos, hoja_id: uuid.UUID, tipo: TipoEvento
+) -> None:
+    """RUTA_INICIADA o INTENTO_EXITOSO del bulto 0 por el repartidor A, que lo tiene, con la hoja y su
+    vehículo (D-02 de 3.3); antes de iniciar la ruta, bodega registra la salida de la hoja."""
+    if tipo is T.RUTA_INICIADA:
+        registrar_salida_prueba(s, hoja_id)
+    h = hoja_sin_candado(s, hoja_id)
+    ev = nuevo_evento(
+        tipo,
+        ActorTipo.USUARIO,
+        actor_id=actores.repartidor_a.usuario_id,
+        envio_id=e.envio_id,
+        bulto_id=e.bultos[0],
+        payload={"hoja_ruta_id": str(h.id), "vehiculo_id": str(h.vehiculo_id)},
+    )
+    registrar_evento(s, ev)
 
 
 # --- asignar (D-09, Pitfall 8) ---------------------------------------------------------------------------

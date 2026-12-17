@@ -57,6 +57,8 @@ const PARADA: Parada = {
   zona: "Centro",
   indicaciones: null,
   recaudo: null,
+  estado_recaudo: "NO_APLICA",
+  reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
   mapa: "https://www.google.com/maps/search/?api=1&query=Calle%201",
   bultos: [bultoParada(1, "EN_PODER_REPARTIDOR"), bultoParada(2, "ASIGNADO"), bultoParada(3, "ASIGNADO")],
 };
@@ -173,7 +175,15 @@ beforeEach(async () => {
   simulado.alLeer = null;
   simulado.activo = false;
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_pendientes.clear(), db.eventos_enviados.clear(), db.meta.clear()]);
+  await Promise.all([
+    db.rutas.clear(),
+    db.bultos_ruta.clear(),
+    db.lecturas.clear(),
+    db.eventos_pendientes.clear(),
+    db.eventos_enviados.clear(),
+    db.fotos_pendientes.clear(),
+    db.meta.clear(),
+  ]);
   await db.meta.bulkPut([
     { clave: "usuario_id", valor: "U1" },
     { clave: "dispositivo_id", valor: "D1" },
@@ -195,7 +205,7 @@ describe("Mi hoja desde la ruta guardada (D-07, D-08, D-17)", () => {
     expect(screen.getByRole("heading", { name: "Mi hoja de hoy" })).toBeInTheDocument();
     expect(await screen.findByText("Recibidos 1 de 3")).toBeInTheDocument();
     const apartado = screen.getByRole("region", { name: "Apartadó" });
-    expect(within(apartado).getByText("Ana Gómez", { selector: "p" })).toBeInTheDocument();
+    expect(within(apartado).getByRole("link", { name: "Ana Gómez" })).toHaveAttribute("href", "/parada/e1");
     expect(within(apartado).getByRole("link", { name: /Cómo llegar/ })).toBeInTheDocument();
     expect(within(apartado).getByRole("link", { name: /Llamar/ })).toBeInTheDocument();
     expect(within(apartado).getByRole("link", { name: /WhatsApp/ })).toBeInTheDocument();
@@ -553,5 +563,135 @@ describe("escaneo local primero con la cola (D-12, D-16)", () => {
     const prohibidas = [["rech", "az"], ["cust", "odia"], ["sincron", "iz"], ["paq", "uete"], ["idempo", "tente"]].map((p) => p.join(""));
     const texto = document.body.textContent?.toLowerCase() ?? "";
     for (const palabra of prohibidas) expect(texto).not.toContain(palabra);
+  });
+});
+
+const EN_CURSO: RutaGuardada["hoja"] = { ...HOJA!, estado: "EN_CURSO" };
+/** Parada con b1 y b2 recibidos y b3 por recibir. */
+const CON_DOS_RECIBIDOS: Parada = { ...PARADA, bultos: [bultoParada(1, "EN_PODER_REPARTIDOR"), bultoParada(2, "EN_PODER_REPARTIDOR"), bultoParada(3, "ASIGNADO")] };
+
+function conGps() {
+  const getCurrentPosition = vi.fn();
+  Object.defineProperty(window.navigator, "geolocation", { value: { getCurrentPosition }, configurable: true });
+  return getCurrentPosition;
+}
+
+describe("«Iniciar ruta» (D-01, D-02)", () => {
+  afterEach(() => {
+    delete (window.navigator as unknown as Record<string, unknown>).geolocation;
+  });
+
+  it("con la hoja guardada ABIERTA avisa que la salida no ha llegado y deja iniciar igual (WR-03)", async () => {
+    conGps();
+    await guardarRuta({ paradas: [CON_DOS_RECIBIDOS] });
+    montar();
+    const boton = await screen.findByRole("button", { name: "Iniciar ruta" });
+    expect(boton).toBeEnabled();
+    expect(boton).toHaveAccessibleDescription(
+      "Tu teléfono aún no tiene la salida de bodega. Si ya saliste, inicia igual: se confirma al tener señal.",
+    );
+    await userEvent.setup().click(boton);
+    await vi.waitFor(async () => expect((await cola()).map((e) => e.tipo)).toEqual(["RUTA_INICIADA", "RUTA_INICIADA"]));
+  });
+
+  it("con la hoja EN_CURSO encola el inicio de los recibidos, pide la ubicación una vez y dice «Ruta iniciada»", async () => {
+    const gps = conGps();
+    await guardarRuta({ hoja: EN_CURSO, paradas: [CON_DOS_RECIBIDOS] });
+    montar();
+    const boton = await screen.findByRole("button", { name: "Iniciar ruta" });
+    expect(boton).toBeEnabled();
+    await userEvent.setup().click(boton);
+    expect(await screen.findByText("Ruta iniciada")).toBeInTheDocument();
+    expect(gps).toHaveBeenCalledTimes(1);
+    const items = await cola();
+    expect(items.map((e) => [e.tipo, e.payload.bulto_id])).toEqual([
+      ["RUTA_INICIADA", "b1"],
+      ["RUTA_INICIADA", "b2"],
+    ]);
+    expect((await db.bultos_ruta.get("b1"))?.estado_local).toBe("en_ruta_pendiente");
+    expect(screen.queryByRole("button", { name: /Iniciar ruta/ })).not.toBeInTheDocument();
+  });
+
+  it("un bulto recibido después de iniciar vuelve a ofrecer «Iniciar ruta (1 nuevo)»", async () => {
+    conGps();
+    await guardarRuta({ hoja: EN_CURSO, paradas: [CON_DOS_RECIBIDOS] });
+    montar();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Iniciar ruta" }));
+    await screen.findByText("Ruta iniciada");
+    await escribir(B3);
+    const nuevo = await screen.findByRole("button", { name: "Iniciar ruta (1 nuevo)" });
+    await userEvent.setup().click(nuevo);
+    expect(await screen.findByText("Ruta iniciada")).toBeInTheDocument();
+    expect((await cola()).filter((e) => e.tipo === "RUTA_INICIADA").map((e) => e.payload.bulto_id)).toEqual(["b1", "b2", "b3"]);
+  });
+
+  it("sin bultos recibidos el botón espera a que se reciban", async () => {
+    await guardarRuta({ hoja: EN_CURSO });
+    await db.bultos_ruta.update("b1", { estado_local: "por_recibir" });
+    montar();
+    const boton = await screen.findByRole("button", { name: "Iniciar ruta" });
+    await vi.waitFor(() => expect(boton).toBeDisabled());
+    expect(boton).toHaveAccessibleDescription("Recibe tus bultos para iniciar la ruta");
+  });
+
+  it("con el teléfono desactivado no encola y lo dice", async () => {
+    conGps();
+    await guardarRuta({ hoja: EN_CURSO, paradas: [CON_DOS_RECIBIDOS] });
+    await db.meta.bulkPut([
+      { clave: "telefono", valor: "REVOCADO" },
+      { clave: "motivo_revocacion", valor: "COORDINADOR" },
+    ]);
+    montar();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Iniciar ruta" }));
+    expect(await screen.findByText("Este teléfono fue desactivado por el coordinador.")).toBeInTheDocument();
+    expect(await cola()).toHaveLength(0);
+    expect((await db.bultos_ruta.get("b1"))?.estado_local).toBe("recibido");
+  });
+
+  it("si bodega cerró la hoja no ofrece iniciar", async () => {
+    await guardarRuta({ hoja: { ...HOJA!, estado: "CERRADA" }, paradas: [CON_DOS_RECIBIDOS] });
+    montar();
+    await screen.findByText("Recibidos 2 de 3");
+    expect(screen.queryByRole("button", { name: /Iniciar ruta/ })).not.toBeInTheDocument();
+  });
+
+  it("las paradas muestran los estados de entrega y abren su pantalla", async () => {
+    await guardarRuta({ hoja: EN_CURSO, paradas: [CON_DOS_RECIBIDOS] });
+    await db.bultos_ruta.update("b1", { estado_local: "entregado_pendiente" });
+    await db.bultos_ruta.update("b2", { estado_local: "en_ruta" });
+    montar();
+    expect(await screen.findByText("Entregado · por subir")).toBeInTheDocument();
+    expect(screen.getByText("En ruta")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ana Gómez" })).toHaveAttribute("href", "/parada/e1");
+  });
+});
+
+describe("contador de fotos (Pitfall 8)", () => {
+  const foto = (id: string, usuario_id = "U1") => ({
+    id,
+    usuario_id,
+    entrega_id: "en1",
+    clase: "FOTO" as const,
+    sha256: "x",
+    bytes: 1,
+    datos: new ArrayBuffer(1),
+    tipo: "image/jpeg" as const,
+    estado: "pendiente" as const,
+  });
+
+  it("con 2 fotos pendientes muestra «2 fotos por subir» junto a los pendientes", async () => {
+    await guardarRuta();
+    await db.eventos_pendientes.put(pendiente());
+    await db.fotos_pendientes.bulkPut([foto("f1"), foto("f2"), foto("f3", "OTRO")]);
+    montar();
+    expect(await screen.findByText("1 por subir · 2 fotos por subir")).toBeInTheDocument();
+  });
+
+  it("solo con fotos no dice «Todo subido»", async () => {
+    await guardarRuta();
+    await db.fotos_pendientes.put(foto("f1"));
+    montar();
+    expect(await screen.findByText("1 foto por subir")).toBeInTheDocument();
+    expect(screen.queryByText("Todo subido")).not.toBeInTheDocument();
   });
 });

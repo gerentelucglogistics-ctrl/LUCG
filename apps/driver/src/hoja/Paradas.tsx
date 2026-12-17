@@ -2,11 +2,12 @@
 // de recorrido ni optimizarlo (PR-11): el repartidor conoce su territorio. Teléfono, WhatsApp y mapa llegan calculados
 // por la API (regla 5); aquí solo se ponen como enlaces y se oculta el que no tiene dato.
 import { Boton, Tarjeta, cn } from "@lucg/ui";
-import { Circle, CircleCheck, Clock, MessageCircle, Navigation, Phone } from "lucide-react";
+import { ChevronRight, Circle, CircleCheck, Clock, MessageCircle, Navigation, PackageCheck, Phone, Truck } from "lucide-react";
+import { Link } from "react-router-dom";
 import type { BultoRuta, EstadoLocal, RutaGuardada } from "../db";
 import { ESTADO_LOCAL, TEXTOS_PARADAS, textoCobrar } from "./textos";
 
-type Parada = RutaGuardada["paradas"][number];
+export type Parada = RutaGuardada["paradas"][number];
 
 interface GrupoZona {
   zona: string;
@@ -44,6 +45,10 @@ const ICONO_ESTADO: Record<EstadoLocal, { Icono: typeof Circle; clase: string }>
   por_recibir: { Icono: Circle, clase: "text-muted" },
   recibido_pendiente: { Icono: Clock, clase: "text-estado-alerta" },
   recibido: { Icono: CircleCheck, clase: "text-estado-ok" },
+  en_ruta_pendiente: { Icono: Clock, clase: "text-estado-alerta" },
+  en_ruta: { Icono: Truck, clase: "text-estado-ok" },
+  entregado_pendiente: { Icono: Clock, clase: "text-estado-alerta" },
+  entregado: { Icono: PackageCheck, clase: "text-estado-ok" },
 };
 
 function Enlace({ href, externo, Icono, texto, de }: { href: string; externo?: boolean; Icono: typeof Phone; texto: string; de: string }) {
@@ -58,47 +63,61 @@ function Enlace({ href, externo, Icono, texto, de }: { href: string; externo?: b
   );
 }
 
+/** Teléfono, WhatsApp y mapa de la parada; se oculta el que no tiene dato. También en la pantalla de la parada. */
+export function AccionesParada({ parada, de }: { parada: Parada; de: string }) {
+  if (!parada.mapa && !parada.telefono && !parada.whatsapp) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {parada.mapa ? <Enlace href={parada.mapa} externo Icono={Navigation} texto={TEXTOS_PARADAS.comoLlegar} de={de} /> : null}
+      {parada.telefono ? <Enlace href={`tel:${parada.telefono}`} Icono={Phone} texto={TEXTOS_PARADAS.llamar} de={de} /> : null}
+      {parada.whatsapp ? <Enlace href={`https://wa.me/${parada.whatsapp}`} externo Icono={MessageCircle} texto={TEXTOS_PARADAS.whatsapp} de={de} /> : null}
+    </div>
+  );
+}
+
+/** Fila de un bulto con el ícono y el texto de su estado local (el color va solo en el ícono). */
+export function FilaBulto({ codigo, posicion, estado }: { codigo: string; posicion: string; estado: EstadoLocal }) {
+  const { Icono, clase } = ICONO_ESTADO[estado];
+  return (
+    <li className="flex min-h-tactil-pwa items-center gap-3 px-3 py-2">
+      <Icono className={cn("size-5 shrink-0", clase)} aria-hidden="true" />
+      <span className="flex-1 text-base text-ink">
+        {codigo} · bulto {posicion}
+      </span>
+      <span className="text-base text-ink">{ESTADO_LOCAL[estado]}</span>
+    </li>
+  );
+}
+
 function TarjetaParada({ parada, estados }: { parada: Parada; estados: Map<string, EstadoLocal> }) {
   const nombre = parada.destinatario ?? parada.guia_lucg;
   const lugar = [parada.municipio, parada.zona].filter(Boolean).join(" · ");
-  const hayAcciones = parada.mapa || parada.telefono || parada.whatsapp;
   return (
     <Tarjeta className="flex flex-col gap-2 !p-4">
-      <p className="text-lg font-bold text-ink">{nombre}</p>
+      {/* El nombre abre la parada, donde está «Entregar» (D-01). */}
+      <Link
+        to={`/parada/${parada.envio_id}`}
+        className="-m-1 flex min-h-tactil-pwa items-center gap-2 rounded-control p-1 text-lg font-bold text-ink underline-offset-4 hover:underline"
+      >
+        <span className="flex-1">{nombre}</span>
+        <ChevronRight className="size-6 shrink-0 text-muted" aria-hidden="true" />
+      </Link>
       {parada.destinatario ? <p className="text-base text-ink">{parada.guia_lucg}</p> : null}
       {parada.direccion ? <p className="text-base text-ink">{parada.direccion}</p> : null}
       {lugar ? <p className="text-base text-muted">{lugar}</p> : null}
       {parada.indicaciones ? <p className="text-base text-ink">{parada.indicaciones}</p> : null}
       {parada.recaudo ? <p className="text-xl font-bold text-ink">{textoCobrar(parada.recaudo)}</p> : null}
       <ul className="flex flex-col divide-y divide-line rounded-control border border-line">
-        {parada.bultos.map((b) => {
-          const estado = estados.get(b.bulto_id) ?? "por_recibir";
-          const { Icono, clase } = ICONO_ESTADO[estado];
-          return (
-            <li key={b.bulto_id} className="flex min-h-tactil-pwa items-center gap-3 px-3 py-2">
-              <Icono className={cn("size-5 shrink-0", clase)} aria-hidden="true" />
-              <span className="flex-1 text-base text-ink">
-                {b.codigo_mostrado} · bulto {b.posicion}
-              </span>
-              <span className="text-base text-ink">{ESTADO_LOCAL[estado]}</span>
-            </li>
-          );
-        })}
+        {parada.bultos.map((b) => (
+          <FilaBulto key={b.bulto_id} codigo={b.codigo_mostrado} posicion={b.posicion} estado={estados.get(b.bulto_id) ?? "por_recibir"} />
+        ))}
       </ul>
-      {hayAcciones ? (
-        <div className="flex flex-wrap gap-2">
-          {parada.mapa ? <Enlace href={parada.mapa} externo Icono={Navigation} texto={TEXTOS_PARADAS.comoLlegar} de={nombre} /> : null}
-          {parada.telefono ? <Enlace href={`tel:${parada.telefono}`} Icono={Phone} texto={TEXTOS_PARADAS.llamar} de={nombre} /> : null}
-          {parada.whatsapp ? (
-            <Enlace href={`https://wa.me/${parada.whatsapp}`} externo Icono={MessageCircle} texto={TEXTOS_PARADAS.whatsapp} de={nombre} />
-          ) : null}
-        </div>
-      ) : null}
+      <AccionesParada parada={parada} de={nombre} />
     </Tarjeta>
   );
 }
 
-/** Paradas de la ruta guardada con el estado local de cada bulto. «Mi hoja» la integra (plan 16). */
+/** Paradas de la ruta guardada con el estado local de cada bulto; cada tarjeta abre su parada. */
 export function Paradas({ ruta, bultos }: { ruta: RutaGuardada; bultos: BultoRuta[] }) {
   if (ruta.paradas.length === 0) {
     return (

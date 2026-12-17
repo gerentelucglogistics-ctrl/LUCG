@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { EstadoConsulta } from "../lib/componentes";
 import { useHojas, useYo, type EstadoHoja } from "../lib/consultas";
-import { fechaCorta, fechaHora } from "../lib/formato";
+import { fechaCorta, fechaHora, pesos } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { DialogoNuevaHoja } from "./DialogosRutas";
@@ -63,7 +63,17 @@ export function HojasRuta() {
     { clave: "asignados", titulo: "Asignados", numerica: true, celda: (h) => String(h.asignados) },
     { clave: "recibidos", titulo: "Recibidos por el repartidor", numerica: true, celda: (h) => String(h.recibidos) },
     { clave: "salida", titulo: "Salida", celda: (h) => (h.salida_en ? fechaHoraCorta(h.salida_en) : "—") },
+    // Efectivo en poder del repartidor por hoja (D-16, D-24): lo suma la API; null = sin permiso.
+    {
+      clave: "recaudo",
+      titulo: "Recaudo en poder",
+      numerica: true,
+      celda: (h) => (h.recaudo_en_poder != null ? pesos(h.recaudo_en_poder) : "—"),
+    },
   ];
+  // Sin ningún valor (la API no lo da sin permiso) la columna no se muestra.
+  const columnasDe = (hojas: Hoja[]) =>
+    hojas.some((h) => h.recaudo_en_poder != null) ? columnas : columnas.filter((c) => c.clave !== "recaudo");
 
   return (
     <div className="flex flex-col gap-4">
@@ -93,7 +103,7 @@ export function HojasRuta() {
               }
             />
           ) : (
-            <Tabla etiqueta="Hojas de ruta" columnas={columnas} filas={hojas} claveFila={(h) => h.id} />
+            <Tabla etiqueta="Hojas de ruta" columnas={columnasDe(hojas)} filas={hojas} claveFila={(h) => h.id} />
           )
         }
       </EstadoConsulta>

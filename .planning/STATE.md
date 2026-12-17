@@ -4,15 +4,15 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 03.3
 current_phase_name: Entrega
-current_plan: 0
-status: ready_to_discuss
-stopped_at: Phase 3.2 closed in dev (plan 20); cycle 2 and promotion to prod (jaras97 approves)
-last_updated: "2026-12-16T23:30:00.000Z"
-last_activity: 2026-12-16
+current_plan: 1
+status: executing
+stopped_at: Phase 3.3 context gathered
+last_updated: "2026-12-17T13:36:01.697Z"
+last_activity: 2026-12-17
 progress:
   total_phases: 38
   completed_phases: 19
-  total_plans: 264
+  total_plans: 284
   completed_plans: 264
   percent: 50
 ---
@@ -25,19 +25,24 @@ progress:
 `/clear` y `/gsd:discuss-phase 3.3` (ejecutor de vuelta en sonnet; súbelo a opus si 3.3 toca la máquina de estados de
 `envios`, como fase crítica).
 Notas para 3.3 (de 3.2):
+
 - Recuperar `Entrega.tsx`, `SeccionFotos.tsx` y `Parada.tsx` (y `registrarEntrega`, `registrarNovedad`) del historial:
   el prototipo se retiró en `9dd2383` (plan 02); el commit anterior con el prototipo completo es `1fa50eb`
   (`git show 1fa50eb:apps/driver/src/prototipo/Entrega.tsx`).
+
 - **WR-06 antes de que las entregas pasen por `/sync/eventos`:** `hora_dispositivo_descartada` se guarda en `_servidor`
   pero ninguna consulta la aplica. Las consultas de entrega, SLA, `fecha_limite` y cierre de mes (`entregado_en`,
   llegada, entregas por día, corte `v.hora_dispositivo <= :corte`, `ev.hora_dispositivo or hora` de `registrar_evento`)
   deben usar la hora del servidor cuando la marca exista (p. ej. una función `app.hora_efectiva(ev)`), con un invariante
   en ADR-030 como el de `conflicto` (`03.2-REVIEW.md`, WR-06).
+
 - IN-01..IN-04 de `03.2-REVIEW.md` (diferidos): checks de revocación de la 0022 y grant sobrante (migración nueva);
   reenvío del registro con la misma clave tras publicar una autorización y metadatos del teléfono sin refrescar;
   rechazados vistos que nunca se borran de la cola; `meta.persistente` borrado al salir.
+
 - `borrarDatosLocales` reinicia el contador `seq` de la cola aunque su comentario dice que lo conserva: revisarlo antes de
   los tipos de evento de 3.3 y 3.4 en que el orden importa.
+
 - `/sync/eventos` es genérico (`sync.tipos.MANEJADORES`): 3.3 y 3.4 agregan sus tipos ahí; GPS solo con la ruta
   iniciada (DP-13, D-20 de 3.2).
 R42 y R45 → 3.3; R44 y el regreso del vehículo (R34) → 3.4; conflictos y bandeja del coordinador (resto de R43) → 3.5.
@@ -482,27 +487,27 @@ aprueba el run 49933244443 (y rechaza el 48188188487). Siguiente: `/clear` y `/g
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.2 — pwa-base
+**Current focus:** Phase 03.3 — Entrega
 
 ## Current Position
 
-Phase: 03.3 (Entrega) — READY TO DISCUSS
-Plan: 0
+Phase: 03.3 (Entrega) — EXECUTING
+Plan: 1 of 20
 **Current Phase:** 03.3
 **Current Phase Name:** Entrega
-**Current Plan:** 0
-**Total Plans in Phase:** 0
-**Status:** Ready to discuss
-**Last Activity:** 2026-12-16
-**Last Activity Description:** Phase 03.2 closed in dev (plan 20); prod waits for jaras97
+**Current Plan:** 1
+**Total Plans in Phase:** 20
+**Status:** Executing Phase 03.3
+**Last Activity:** 2026-12-17
+**Last Activity Description:** Phase 03.3 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-16T23:30:00.000Z
-**Stopped at:** Phase 3.2 closed in dev (plan 20); prod waits for jaras97
-**Resume File:** .planning/phases/03.2-pwa-base/verificacion.md
+**Last session:** 2026-12-16T23:57:15.528Z
+**Stopped at:** Phase 3.3 context gathered
+**Resume File:** .planning/phases/03.3-entrega/03.3-CONTEXT.md
 
 ## Performance Metrics
 

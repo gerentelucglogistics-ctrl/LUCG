@@ -11,12 +11,15 @@ permiso del tipo (D-06) y `UBICACION` la bodega del catálogo (D-11). `eventos_a
 BLOQUEADO y DESBLOQUEADO (ADR-028); `ZONA_PURA` es la zona fija de las pruebas sin base.
 `crear_hoja_ruta` siembra un vehículo y una hoja real para la hoja vigente del bulto (ADR-029 §2); `hoja_de`
 obtiene o crea la hoja de hoy de un repartidor y `payload_rutas` arma los payloads de ADR-029 §3 con ella
-(`llevar_a_ruta` y las pruebas que registran eventos de rutas los usan, Pitfall 3).
+(`llevar_a_ruta` y las pruebas que registran eventos de rutas los usan, Pitfall 3). `registrar_salida_prueba`
+pasa la hoja a EN_CURSO por el módulo `hojas_ruta` (D-02 de 3.3: sin salida no hay ruta ni entrega) y
+`entregar_bulto` registra el INTENTO_EXITOSO de un bulto EN_RUTA con la hoja vigente.
 """
 
+import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -25,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.permisos import PERMISOS
 from app.modules.envios.derivacion import EventoAplicable, Proyeccion, ProyeccionEnvio, derivar_envio
-from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo
+from app.modules.envios.esquemas import DatosEnvioNuevo, EventoNuevo, EventoRegistrado
 from app.modules.envios.estados import (
     ActorTipo,
     EstadoFacturacion,
@@ -36,6 +39,8 @@ from app.modules.envios.estados import (
 )
 from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.servicio import registrar_evento
+from app.modules.hojas_ruta import hojas
+from app.modules.hojas_ruta.esquemas import SalidaIn
 from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.conectores.imile.conftest import ARCHIVOS_FIXTURES, importar_todas
 from tests.fabricas import BODEGA_PRINCIPAL, crear_actor, crear_cuenta_imile, sesion_en
@@ -156,7 +161,8 @@ def llevar_a_ruta(
     s: Session, actores: Actores, envio_id: uuid.UUID, bulto_id: uuid.UUID | None = None
 ) -> None:
     """De RECIBIDO_BODEGA a EN_RUTA por la matriz (CLASIFICADO, ASIGNADO, custodia del repartidor, ruta), con
-    la hoja de hoy del repartidor de `actores` en ASIGNADO y CUSTODIA_REPARTIDOR (ADR-029 §3)."""
+    la hoja de hoy del repartidor de `actores` (ADR-029 §3). La salida de la hoja se registra una sola vez,
+    después de la primera custodia y antes de RUTA_INICIADA (D-02 de 3.3)."""
     zona = zona_de_catalogo(s)
     repartidor = actores["repartidor"]
     hoja = hoja_de(s, repartidor)
@@ -165,6 +171,8 @@ def llevar_a_ruta(
         ev = de_usuario(actores, tipo, envio_id=envio_id, bulto_id=bulto_id, payload=payload)
         registrar_evento(s, ev)
     for tipo in (TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.RUTA_INICIADA):
+        if tipo is TipoEvento.RUTA_INICIADA:
+            registrar_salida_prueba(s, hoja)
         ev = nuevo_evento(
             tipo,
             ActorTipo.USUARIO,
@@ -174,6 +182,63 @@ def llevar_a_ruta(
             payload=payload_rutas(tipo, hoja),
         )
         registrar_evento(s, ev)
+
+
+def entregar_bulto(
+    s: Session, actores: Actores, envio_id: uuid.UUID, bulto_id: uuid.UUID | None = None
+) -> EventoRegistrado:
+    """INTENTO_EXITOSO del repartidor de `actores` sobre un bulto EN_RUTA (o todo el envío, sin `bulto_id`)
+    con su hoja de hoy (D-05 de 3.3: entrega por bulto)."""
+    repartidor = actores["repartidor"]
+    payload = payload_rutas(TipoEvento.INTENTO_EXITOSO, hoja_de(s, repartidor))
+    ev = nuevo_evento(
+        TipoEvento.INTENTO_EXITOSO,
+        ActorTipo.USUARIO,
+        actor_id=repartidor,
+        envio_id=envio_id,
+        bulto_id=bulto_id,
+        payload=payload,
+    )
+    return registrar_evento(s, ev)
+
+
+_SIN_LICENCIA = text(
+    "select not exists (select 1 from jsonb_array_elements(coalesce(documentos, '[]'::jsonb)) d"
+    " where d->>'tipo' = 'LICENCIA') from app.repartidores where id = :r"
+)
+
+
+def registrar_salida_prueba(s: Session, hoja: "HojaPrueba | uuid.UUID") -> None:
+    """Registra la salida de la hoja ABIERTA por el módulo `hojas_ruta` (la hoja pasa a EN_CURSO; nunca un
+    UPDATE de la prueba); con la hoja ya EN_CURSO o CERRADA no hace nada (una sola salida por hoja). Exige
+    al menos un bulto EN_PODER_REPARTIDOR en la hoja y un vehículo apto (los de `hoja_de`). La ficha de
+    `crear_actor` nace sin documentos: si no tiene licencia, se le da una A2 vigente (como
+    `crear_repartidor_con_usuario`). Acepta la `HojaPrueba` o el id de la hoja. Corre con el contexto de la
+    sesión; no confirma."""
+    hoja_id = hoja if isinstance(hoja, uuid.UUID) else hoja.id
+    estado, ficha = s.execute(
+        text("select estado::text, repartidor_id from app.hojas_ruta where id = :h"), {"h": hoja_id}
+    ).one()
+    if estado != "ABIERTA":
+        return
+    if s.execute(_SIN_LICENCIA, {"r": ficha}).scalar_one():
+        licencia = {
+            "tipo": "LICENCIA",
+            "numero": f"LIC-PRUEBA-{uuid.uuid4().hex[:8].upper()}",
+            "categoria": "A2",
+            "vence": (hoy_bogota() + timedelta(days=365)).isoformat(),
+        }
+        s.execute(
+            text(
+                "update app.repartidores set documentos = coalesce(documentos, '[]'::jsonb)"
+                " || jsonb_build_array(cast(:d as jsonb)) where id = :r"
+            ),
+            {"d": json.dumps(licencia), "r": ficha},
+        )
+    usuario = s.execute(
+        text("select usuario_id from app.repartidores where id = :r"), {"r": ficha}
+    ).scalar_one()
+    hojas._salida(s, uuid.UUID(str(usuario)), hoja_id, SalidaIn())
 
 
 @dataclass(frozen=True)
@@ -221,15 +286,16 @@ def hoja_de(s: Session, usuario_id: uuid.UUID) -> HojaPrueba:
 
 def payload_rutas(tipo: TipoEvento, hoja: HojaPrueba, *, entrega: uuid.UUID | None = None) -> dict[str, Any]:
     """Payload de ADR-029 §3 con la hoja: ASIGNADO {hoja, vehículo, ficha}, DESASIGNADO {hoja},
-    CUSTODIA_REPARTIDOR {hoja, vehículo} y TRANSFERENCIA {hoja, vehículo, entrega_repartidor_id}
-    (`entrega`, el `usuarios.id` del custodio anterior, obligatorio); `{}` para los demás tipos. Los
+    CUSTODIA_REPARTIDOR, RUTA_INICIADA e INTENTO_EXITOSO {hoja, vehículo} (D-02 de 3.3) y TRANSFERENCIA
+    {hoja, vehículo, entrega_repartidor_id} (`entrega`, el `usuarios.id` del custodio anterior,
+    obligatorio); `{}` para los demás tipos. Los
     orígenes H5 (acta de recogida, troncal) van sin hoja: no lo uses ahí."""
     en_hoja = {"hoja_ruta_id": str(hoja.id), "vehiculo_id": str(hoja.vehiculo_id)}
     if tipo is TipoEvento.ASIGNADO:
         return en_hoja | {"repartidor_id": str(hoja.repartidor_ficha_id)}
     if tipo is TipoEvento.DESASIGNADO:
         return {"hoja_ruta_id": str(hoja.id)}
-    if tipo is TipoEvento.CUSTODIA_REPARTIDOR:
+    if tipo in (TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.RUTA_INICIADA, TipoEvento.INTENTO_EXITOSO):
         return en_hoja
     if tipo is TipoEvento.TRANSFERENCIA:
         if entrega is None:
@@ -312,6 +378,99 @@ def envio_imile_legado(s: Session, cuenta_id: uuid.UUID, codigos: list[str]) -> 
     finally:
         s.execute(text("set local role lucg_api"))
     return uuid.UUID(str(envio))
+
+
+@dataclass(frozen=True)
+class EventoSembrado:
+    """Un evento de `sembrar_envio`: `bulto` es el índice del bulto (None = del envío); `servidor` va en
+    `payload._servidor` (marca de hora descartada, conflicto); `hora_servidor` por defecto = `hora`."""
+
+    tipo: TipoEvento
+    hora: datetime
+    bulto: int | None = None
+    servidor: dict[str, Any] | None = None
+    hora_servidor: datetime | None = None
+
+
+def sembrar_envio(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    eventos: list[EventoSembrado],
+    *,
+    estado: EstadoOperativo,
+    fecha_limite: datetime | None = None,
+    bultos: int = 1,
+) -> uuid.UUID:
+    """Envío con eventos insertados tal cual (sin `registrar_evento`) para las lecturas de seguimiento y
+    entregas: horas del pasado o del futuro, marcas del servidor y estados sin recorrer la matriz.
+
+    Corre como `lucg_api` en el contexto interno de la sesión: el ENVIO_CREADO ancla (clock_timestamp(),
+    ADR-011) anuncia la proyección (`estado`, `fecha_limite`) y después se insertan los eventos pedidos."""
+    envio = uuid.UUID(
+        str(
+            s.execute(
+                text("insert into app.envios (cuenta_id) values (:c) returning id"), {"c": cuenta_id}
+            ).scalar_one()
+        )
+    )
+    ids = [
+        uuid.UUID(
+            str(
+                s.execute(
+                    text(
+                        "insert into app.bultos (envio_id, cuenta_id, codigo) values (:e, :c, :k)"
+                        " returning id"
+                    ),
+                    {"e": envio, "c": cuenta_id, "k": f"B{i}-{uuid.uuid4().hex[:8]}"},
+                ).scalar_one()
+            )
+        )
+        for i in range(bultos)
+    ]
+    insertar = text(
+        "insert into app.eventos (id, envio_id, cuenta_id, bulto_id, tipo, hora_servidor, hora_dispositivo,"
+        " actor_tipo, payload) values (:id, :e, :c, :b, cast(:t as app.tipo_evento),"
+        " coalesce(:hs, clock_timestamp()), :hd, 'CONECTOR', cast(:p as jsonb))"
+    )
+    ancla = uuid.uuid4()
+    s.execute(
+        insertar,
+        {
+            "id": ancla,
+            "e": envio,
+            "c": cuenta_id,
+            "b": None,
+            "t": "ENVIO_CREADO",
+            "hs": None,
+            "hd": None,
+            "p": "{}",
+        },
+    )
+    s.execute(text("select set_config('app.evento_en_curso', :id, true)"), {"id": str(ancla)})
+    s.execute(
+        text(
+            "update app.envios set estado_operativo = cast(:s as app.estado_operativo), fecha_limite = :f"
+            " where id = :e"
+        ),
+        {"s": estado.value, "f": fecha_limite, "e": envio},
+    )
+    s.execute(text("select set_config('app.evento_en_curso', '', true)"))
+    for ev in eventos:
+        payload = {} if ev.servidor is None else {"_servidor": ev.servidor}
+        s.execute(
+            insertar,
+            {
+                "id": uuid.uuid4(),
+                "e": envio,
+                "c": cuenta_id,
+                "b": None if ev.bulto is None else ids[ev.bulto],
+                "t": ev.tipo.value,
+                "hs": ev.hora_servidor or ev.hora,
+                "hd": ev.hora,
+                "p": json.dumps(payload),
+            },
+        )
+    return envio
 
 
 # --- lectura de lo guardado ------------------------------------------------------------------------

@@ -36,7 +36,7 @@ beforeEach(async () => {
     return { error: null };
   });
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.eventos_pendientes.clear(), db.meta.clear(), db.rutas.clear()]);
+  await Promise.all([db.eventos_pendientes.clear(), db.fotos_pendientes.clear(), db.meta.clear(), db.rutas.clear()]);
   await db.meta.bulkPut([
     { clave: "usuario_id", valor: "U1" },
     { clave: "dispositivo_id", valor: "D1" },
@@ -105,6 +105,30 @@ describe("Salir (D-04)", () => {
     expect(simulado.signOut).not.toHaveBeenCalled();
     expect(screen.queryByText("Pantalla de ingreso")).toBeNull();
     expect((await db.meta.get("usuario_id"))?.valor).toBe("U1");
+  });
+
+  it("con fotos de una entrega ya subida por subir no sale y lo dice (WR-05)", async () => {
+    const foto = (id: string, estado: "pendiente" | "rechazada" = "pendiente", usuario_id = "U1") => ({
+      id,
+      usuario_id,
+      entrega_id: "ENT1",
+      clase: "FOTO" as const,
+      sha256: "ab",
+      bytes: 1,
+      datos: new ArrayBuffer(1),
+      tipo: "image/jpeg" as const,
+      estado,
+    });
+    await db.eventos_pendientes.add(item(1));
+    await db.fotos_pendientes.bulkAdd([foto("F1"), foto("F2", "rechazada"), foto("F3", "pendiente", "U2")]);
+    montar();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Salir" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Tienes 1 recepción y 2 fotos sin subir. Conéctate y espera a que suban antes de salir.",
+    );
+    expect(simulado.llamadas).toEqual([]);
+    expect(simulado.signOut).not.toHaveBeenCalled();
+    expect(await db.fotos_pendientes.count()).toBe(3);
   });
 
   it("con pendientes y rechazos sin ver de otro usuario sí sale y esos ítems se quedan en la cola (CR-01)", async () => {

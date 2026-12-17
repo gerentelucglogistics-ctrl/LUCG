@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { db, type EventoPendiente } from "../db";
+import { db, type EventoPendiente, type FotoPendiente } from "../db";
 import { DOS_HORAS_MS, leerContadores } from "./contadores";
 
 const AHORA = Date.parse("2026-12-16T15:00:00.000Z");
@@ -12,7 +12,7 @@ function item(n: number, extra: Partial<EventoPendiente> = {}): EventoPendiente 
 
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
-  await Promise.all([db.eventos_pendientes.clear(), db.meta.clear()]);
+  await Promise.all([db.eventos_pendientes.clear(), db.fotos_pendientes.clear(), db.meta.clear()]);
   await db.meta.put({ clave: "usuario_id", valor: "U1" });
 });
 
@@ -47,5 +47,32 @@ describe("leerContadores (D-17)", () => {
   it("los rechazados no cuentan para la alerta ni para masAntiguo", async () => {
     await db.eventos_pendientes.add(item(1, { estado: "rechazado", hora_dispositivo: hace(3 * DOS_HORAS_MS) }));
     expect(await leerContadores(AHORA)).toMatchObject({ porSincronizar: 0, masAntiguo: null, alertaDosHoras: false });
+  });
+});
+
+describe("fotos por subir (Pitfall 8)", () => {
+  const foto = (id: string, usuario_id = "U1"): FotoPendiente => ({ id, usuario_id, entrega_id: "x", clase: "FOTO", sha256: "ab", bytes: 1, datos: new Uint8Array([1]).buffer, tipo: "image/jpeg", estado: "pendiente" });
+
+  it("cuenta las fotos y firmas pendientes del usuario de la sesión, no las de otro", async () => {
+    await db.fotos_pendientes.bulkAdd([foto("f1"), foto("f2"), foto("f3", "U2")]);
+    expect((await leerContadores(AHORA)).fotos).toBe(2);
+  });
+
+  it("las rechazadas no son «por subir»: van en fotosRechazadas, solo las del usuario (WR-04)", async () => {
+    const rechazada = (id: string, usuario_id = "U1"): FotoPendiente => ({ ...foto(id, usuario_id), estado: "rechazada", motivo: "EVIDENCIA_DISTINTA" });
+    await db.fotos_pendientes.bulkAdd([foto("f1"), rechazada("f2"), rechazada("f3"), rechazada("f4", "U2")]);
+    expect(await leerContadores(AHORA)).toMatchObject({ fotos: 1, fotosRechazadas: 2 });
+  });
+
+  it("fotosDeOtroUsuario cuenta las por subir y rechazadas de otro usuario (WR-05)", async () => {
+    await db.fotos_pendientes.bulkAdd([foto("f1"), foto("f2", "U2"), { ...foto("f3", "U2"), estado: "rechazada" }, { ...foto("f4", "U2"), estado: "subida" }]);
+    expect(await leerContadores(AHORA)).toMatchObject({ fotos: 1, fotosDeOtroUsuario: 2 });
+  });
+
+  it("sin fotos o sin usuario de sesión es 0", async () => {
+    expect((await leerContadores(AHORA)).fotos).toBe(0);
+    await db.fotos_pendientes.add(foto("f1"));
+    await db.meta.clear();
+    expect((await leerContadores(AHORA)).fotos).toBe(0);
   });
 });

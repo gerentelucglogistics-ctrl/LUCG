@@ -131,7 +131,7 @@ def test_rechazo_por_item_no_deshace_los_aceptados(
     ajeno = asignados(hoja_b, n=1)
     items = [
         item_json(e.bultos[0]),
-        item_json(e.bultos[1], tipo="ENTREGA"),
+        item_json(e.bultos[1], tipo="NOVEDAD"),
         item_json(payload={"bulto_id": str(e.bultos[1]), "leido_por": "nfc"}),
         item_json(ajeno.bultos[0]),
         item_json(e.bultos[2]),
@@ -208,7 +208,7 @@ def test_ultima_sincronizacion_se_escribe(
     consulta = text("select ultima_sincronizacion_en from app.dispositivos_repartidor where usuario_id = :u")
     usuario = actores.repartidor_a.usuario_id
     assert sesion_lucg.execute(consulta, {"u": usuario}).scalar_one() is None
-    resultados(enviar(api, tel_a, lote([item_json(uuid.uuid4(), tipo="ENTREGA")])))
+    resultados(enviar(api, tel_a, lote([item_json(uuid.uuid4(), tipo="NOVEDAD")])))
     assert isinstance(sesion_lucg.execute(consulta, {"u": usuario}).scalar_one(), datetime)
 
 
@@ -282,9 +282,9 @@ def test_commit_fallido_no_responde(
     def _falla(self: SessionTransaction) -> None:
         raise RuntimeError("commit fallido")
 
-    cuerpo = lote([item_json(uuid.uuid4(), tipo="ENTREGA")])
+    cuerpo = lote([item_json(uuid.uuid4(), tipo="NOVEDAD")])
     with TestClient(app, raise_server_exceptions=False) as c:
-        ok = enviar(c, telefono_confirmado, lote([item_json(uuid.uuid4(), tipo="ENTREGA")]))
+        ok = enviar(c, telefono_confirmado, lote([item_json(uuid.uuid4(), tipo="NOVEDAD")]))
         assert resultados(ok) == [("rechazado", "TIPO_NO_ADMITIDO")]  # la app real responde
         with monkeypatch.context() as m:
             m.setattr(SessionTransaction, "commit", _falla)
