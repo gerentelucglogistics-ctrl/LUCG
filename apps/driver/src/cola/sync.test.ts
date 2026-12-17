@@ -368,6 +368,27 @@ describe("estados locales tras el lote (WR-02 generalizado)", () => {
     expect(await estados()).toEqual({ b1: "en_ruta" });
   });
 
+  it("en lotes distintos: recepción e inicio aceptados y después la ENTREGA rechazada dejan el bulto en_ruta, no «por recibir» (WR-07)", async () => {
+    const recepcion = evento(1, { payload: { bulto_id: "b1" } });
+    await db.eventos_pendientes.bulkAdd([recepcion, iniciada(2, "b1"), entrega(3, ["b1"])]);
+    // La ruta de la mañana tenía el bulto ASIGNADO; todo se registró sin red.
+    await db.bultos_ruta.add(conBulto("b1", "entregado_pendiente", "ASIGNADO"));
+    // Primer envío: el servidor responde por la recepción y el inicio; la entrega queda por subir.
+    const primero = clienteSimulado(() => ({ status: 200, items: [{ id: evento(1).id, resultado: "aceptado" }, { id: evento(2).id, resultado: "aceptado" }] }));
+    await crear(primero).s.sincronizar();
+    expect(await db.bultos_ruta.get("b1")).toMatchObject({ estado: "EN_RUTA", estado_local: "entregado_pendiente" });
+    // Segundo envío: la entrega se rechaza.
+    await crear(respondiendo({ [evento(3).id]: "rechazado" })).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "en_ruta" });
+  });
+
+  it("confirmar nunca hace retroceder el estado del servidor guardado (WR-07)", async () => {
+    await db.eventos_pendientes.add(iniciada(1, "b1"));
+    await db.bultos_ruta.add(conBulto("b1", "entregado", "ENTREGADO"));
+    await crear(respondiendo({ [evento(1).id]: "duplicado" })).s.sincronizar();
+    expect(await db.bultos_ruta.get("b1")).toMatchObject({ estado: "ENTREGADO", estado_local: "entregado" });
+  });
+
   it("una RUTA_INICIADA aceptada no revierte un bulto que ya está entregado_pendiente", async () => {
     await db.eventos_pendientes.bulkAdd([iniciada(1, "b1"), entrega(2, ["b1"])]);
     await db.bultos_ruta.add(conBulto("b1", "entregado_pendiente", "EN_PODER_REPARTIDOR"));

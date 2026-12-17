@@ -1,4 +1,4 @@
-import { bultosDelItem, db, estadoLocalDelServidor, type EstadoLocal, type EventoEnviado, type EventoPendiente } from "../db";
+import { bultosDelItem, db, estadoLocalDelServidor, type BultoRuta, type EstadoLocal, type EventoEnviado, type EventoPendiente } from "../db";
 import type { paths } from "@lucg/api-client";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
@@ -90,6 +90,15 @@ const AVANCE: Record<EstadoLocal, number> = {
   entregado: 3,
 };
 const esPendiente = (e: EstadoLocal) => e.endsWith("_pendiente");
+/**
+ * Estado del servidor que deja en el bulto cada tipo de ítem aceptado o duplicado (WR-07). `estado` guarda el del
+ * servidor al descargar; sin avanzarlo, revertir un rechazo posterior devolvería el bulto al estado de la mañana.
+ */
+const SERVIDOR_POR_TIPO: Record<string, BultoRuta["estado"]> = {
+  CUSTODIA_REPARTIDOR: "EN_PODER_REPARTIDOR",
+  RUTA_INICIADA: "EN_RUTA",
+  ENTREGA: "ENTREGADO",
+};
 
 /** Bultos que nombran los ítems de tipos que mueven el estado local. */
 const bultosDe = (eventos: EventoEnviable[]): string[] => eventos.filter((e) => Object.hasOwn(CONFIRMADO_POR_TIPO, e.tipo)).flatMap(bultosDelItem);
@@ -116,18 +125,22 @@ async function revertirBultos(rechazados: EventoEnviable[]): Promise<void> {
 
 /**
  * Lo aceptado o duplicado queda confirmado en sus bultos (recibido, en_ruta, entregado), en orden de creación. Un
- * bulto que ya va más adelante no retrocede: una recepción aceptada no revierte «en ruta (pendiente)» (D-18).
+ * bulto que ya va más adelante no retrocede: una recepción aceptada no revierte «en ruta (pendiente)» (D-18). También
+ * avanza `estado` (lo que el servidor ya confirmó, WR-07), para que un rechazo posterior revierta a lo confirmado y
+ * no a la ruta de la mañana.
  */
 async function confirmarBultos(hechos: EventoEnviable[]): Promise<void> {
   for (const e of [...hechos].sort(porSeq)) {
     const destino = Object.hasOwn(CONFIRMADO_POR_TIPO, e.tipo) ? CONFIRMADO_POR_TIPO[e.tipo] : undefined;
     const bultos = destino ? bultosDelItem(e) : [];
     if (!destino || !bultos.length) continue;
+    const servidor = SERVIDOR_POR_TIPO[e.tipo];
     await db.bultos_ruta
       .where("bulto_id")
       .anyOf(bultos)
       .modify((b) => {
         if (AVANCE[b.estado_local] <= AVANCE[destino]) b.estado_local = destino;
+        if (AVANCE[estadoLocalDelServidor(b.estado)] < AVANCE[destino]) b.estado = servidor;
       });
   }
 }
