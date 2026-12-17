@@ -22,18 +22,24 @@ export interface CambiosRuta {
 
 /** Ítem que aún no termina: impide borrar la ruta de su fecha y los datos locales (D-04, D-09). */
 const esBloqueante = (e: EventoPendiente) => e.estado === "pendiente" || e.estado === "enviando" || (e.estado === "rechazado" && !e.visto);
+/** Rechazo que el repartidor ya vio: ya no se muestra y se borra con los datos de su día o al salir (IN-03). */
+const esRechazoVisto = (e: EventoPendiente) => e.estado === "rechazado" && e.visto === true;
 
 function estadoLocal(estado: BultoRuta["estado"], conPendiente: boolean): EstadoLocal {
   if (conPendiente) return "recibido_pendiente";
   return estadoLocalDelServidor(estado);
 }
 
-/** Borra rutas, bultos y lecturas de las fechas dadas. Debe correr dentro de una transacción sobre esas tablas. */
+/**
+ * Borra rutas, bultos y lecturas de las fechas dadas y los rechazados ya vistos de esas fechas (IN-03). Nunca borra
+ * pendientes, enviando ni rechazados sin ver. Debe correr dentro de una transacción sobre esas tablas y `eventos_pendientes`.
+ */
 async function borrarFechas(fechas: string[]): Promise<void> {
   if (!fechas.length) return;
   await db.rutas.bulkDelete(fechas);
   await db.bultos_ruta.where("fecha").anyOf(fechas).delete();
   await db.lecturas.where("fecha").anyOf(fechas).delete();
+  await db.eventos_pendientes.where("fecha").anyOf(fechas).filter(esRechazoVisto).delete();
 }
 
 /**
@@ -146,7 +152,10 @@ export async function leerRutaActual(): Promise<RutaGuardada | undefined> {
   return conReintento(() => db.rutas.orderBy("fecha").last());
 }
 
-/** `meta` que pertenece al usuario anterior y no se hereda al cambiar de usuario (WR-04). `dispositivo_id` y `seq` se conservan. */
+/**
+ * `meta` que pertenece al usuario anterior y no se hereda al cambiar de usuario (WR-04). `dispositivo_id`, `seq` y
+ * `persistente` son del teléfono y se conservan siempre, también en `borrarDatosLocales` (D-18, IN-04).
+ */
 const META_DEL_USUARIO = ["telefono", "motivo_revocacion", "autorizacion", CLAVE_CAMBIOS];
 
 /**
@@ -166,22 +175,25 @@ export async function asegurarUsuario(usuarioId: string): Promise<void> {
 }
 
 /**
- * Al salir o tras la revocación (D-04, D-09): borra rutas, bultos, lecturas, copias enviadas y meta salvo
- * `dispositivo_id`. Con ítems por terminar **del usuario de la sesión** (`meta.usuario_id`) lanza HAY_PENDIENTES y no
- * borra nada. Los ítems de otro usuario no bloquean (CR-01): esta función nunca toca `eventos_pendientes`, cada ítem
- * lleva su guía y su código, y siguen en la cola hasta que su dueño ingrese aquí. Sin `meta.usuario_id` no se sabe de
- * quién es cada ítem y cualquiera bloquea. Tras la revocación (`conservarTelefono`) también quedan `telefono` y
+ * Al salir o tras la revocación (D-04, D-09): borra rutas, bultos, lecturas, copias enviadas, los rechazados ya vistos
+ * del usuario de la sesión (IN-03) y meta salvo `dispositivo_id`, `seq` y `persistente` (sin `seq` un ítem nuevo podría
+ * quedar antes que los que siguen en la cola, D-18). Con ítems por terminar **del usuario de la sesión**
+ * (`meta.usuario_id`) lanza HAY_PENDIENTES y no borra nada. Los ítems de otro usuario no bloquean ni se borran (CR-01):
+ * cada uno lleva su guía y su código, y siguen en la cola hasta que su dueño ingrese aquí. Sin `meta.usuario_id` no se
+ * sabe de quién es cada ítem y cualquiera bloquea. Tras la revocación (`conservarTelefono`) también quedan `telefono` y
  * `motivo_revocacion`: sin ellos la pantalla «Teléfono desactivado» desaparecería antes de que el repartidor toque
  * «Ingresar de nuevo» (el estado lo vuelve a dar la API al ingresar).
  */
 export async function borrarDatosLocales({ conservarTelefono = false }: { conservarTelefono?: boolean } = {}): Promise<void> {
-  const conservar = conservarTelefono ? ["dispositivo_id", "telefono", "motivo_revocacion"] : ["dispositivo_id"];
+  const conservar = ["dispositivo_id", "seq", "persistente", ...(conservarTelefono ? ["telefono", "motivo_revocacion"] : [])];
   await conReintento(() =>
     db.transaction("rw", [db.rutas, db.bultos_ruta, db.lecturas, db.eventos_pendientes, db.eventos_enviados, db.meta], async () => {
       const usuario = (await db.meta.get("usuario_id"))?.valor;
       const delUsuario = (e: EventoPendiente) => typeof usuario !== "string" || e.usuario_id === usuario;
-      if ((await db.eventos_pendientes.toArray()).some((e) => delUsuario(e) && esBloqueante(e))) throw new Error("HAY_PENDIENTES");
+      const propios = (await db.eventos_pendientes.toArray()).filter(delUsuario);
+      if (propios.some(esBloqueante)) throw new Error("HAY_PENDIENTES");
       await Promise.all([db.rutas.clear(), db.bultos_ruta.clear(), db.lecturas.clear(), db.eventos_enviados.clear()]);
+      await db.eventos_pendientes.bulkDelete(propios.filter(esRechazoVisto).map((e) => e.id));
       await db.meta.where("clave").noneOf(conservar).delete();
     }),
   );
