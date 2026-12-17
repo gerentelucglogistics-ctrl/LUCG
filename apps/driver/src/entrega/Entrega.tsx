@@ -99,7 +99,7 @@ function IrAMiHoja() {
 }
 
 export default function Entrega() {
-  const { envio = "" } = useParams();
+  const { envioId: envio = "" } = useParams();
   const [intento, setIntento] = useState(0);
   const local = useRutaLocal(intento);
   const parada = local.estado === "con-ruta" ? local.ruta.paradas.find((p) => p.envio_id === envio) : undefined;

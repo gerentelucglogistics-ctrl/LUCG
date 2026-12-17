@@ -87,7 +87,7 @@ function montar() {
   return render(
     <MemoryRouter initialEntries={["/parada/e1/entrega"]}>
       <Routes>
-        <Route path="/parada/:envio/entrega" element={<Entrega />} />
+        <Route path="/parada/:envioId/entrega" element={<Entrega />} />
         <Route path="/" element={<p>Mi hoja de prueba</p>} />
       </Routes>
     </MemoryRouter>,
