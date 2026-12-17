@@ -262,3 +262,18 @@ class HojaCerrada(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("HOJA_CERRADA", "La hoja de ruta está cerrada: no admite más bultos", status=409)
+
+
+class HojaSinSalida(ErrorDominio):
+    """La hoja vigente del bulto sigue ABIERTA: sin la salida que registra bodega (aptitud del vehículo y del
+    conductor, ADR-029 §3) no se inicia ruta ni se entrega (D-02 de 3.3). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("HOJA_SIN_SALIDA", "Falta que bodega registre la salida", status=409)
+
+
+class NoLoTienes(ErrorDominio):
+    """El bulto no está bajo la custodia del repartidor que registra el evento (D-02 de 3.3, ADR-031). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("NO_LO_TIENES", "El bulto no está en tu poder", status=409)

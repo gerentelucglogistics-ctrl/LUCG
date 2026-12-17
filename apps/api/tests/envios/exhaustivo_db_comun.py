@@ -43,6 +43,7 @@ from app.modules.envios.errores import (
     CustodioInvalido,
     EventoSinPermiso,
     HojaDeOtroRepartidor,
+    HojaInvalida,
     PayloadInvalido,
     TransicionInvalida,
     ZonaRequerida,
@@ -317,10 +318,17 @@ def payload_correccion(origen: EstadoOperativo | None) -> dict[str, Any]:
 _CON_HOJA_DEL_ACTOR = frozenset(
     {(E.ASIGNADO, T.CUSTODIA_REPARTIDOR), (E.EN_PODER_REPARTIDOR, T.TRANSFERENCIA)}
 )
+#: Iniciar ruta y entregar: hoja vigente EN_CURSO del actor y bulto en su poder (D-02 de 3.3).
+_EN_RUTA = frozenset({T.RUTA_INICIADA, T.INTENTO_EXITOSO})
 
 
 def resultado_esperado(
-    origen: EstadoOperativo | None, tipo: TipoEvento, actor: ActorTipo, rol: str | None
+    origen: EstadoOperativo | None,
+    tipo: TipoEvento,
+    actor: ActorTipo,
+    rol: str | None,
+    *,
+    por_bulto: bool = False,
 ) -> Resultado:
     """Resultado único del caso, en el orden de revisión de `registrar_evento` (plan 08).
 
@@ -344,10 +352,18 @@ def resultado_esperado(
        TRANSFERENCIA desde EN_PODER_REPARTIDOR con un rol distinto de `repartidor` → HojaDeOtroRepartidor.
        Desde PENDIENTE_RECOGIDA y GUIA_CREADA (H5, sin hoja) no hay etapa de rutas, ni en el CONFLICTO del
        conector (no aplica a ningún bulto; `_validar_rutas` mira los bultos afectados).
+    2d. Ruta y entrega (D-02 de 3.3, `_validar_en_ruta`): RUTA_INICIADA e INTENTO_EXITOSO exigen la hoja
+       vigente del bulto, del actor. EN_PODER_REPARTIDOR llega en la hoja del segundo repartidor →
+       HojaDeOtroRepartidor para todo rol; los demás orígenes (EN_RUTA, ENTREGADO_PARCIAL, CON_NOVEDAD,
+       REPROGRAMADO) se preparan por CORRECCION, sin hoja vigente → HojaInvalida. El camino válido con hoja
+       EN_CURSO y custodia del actor lo cubren `test_rutas_entrega.py` y `test_permisos_evento.py`.
     3. D-11: si el evento deja custodia REPARTIDOR (fila con custodia REPARTIDOR o TRANSFERENCIA entre
        repartidores), el custodio es el actor (D-12) y debe tener ficha activa: solo el repartidor de la
        fixture → si no, CustodioInvalido. BODEGA pasa siempre (el evento lleva `ubicacion_id = UBICACION`).
     """
+    # 0. D-05 de 3.3: INTENTO_PARCIAL de USUARIO sin bulto_id, antes del permiso y de la matriz.
+    if actor is A.USUARIO and tipo is T.INTENTO_PARCIAL and not por_bulto:
+        return Resultado(PayloadInvalido)
     if actor is A.USUARIO:
         assert rol is not None
         permiso = PERMISO_EVENTO.get(tipo)
@@ -367,6 +383,8 @@ def resultado_esperado(
     # ADR-029 §3: rutas antes que custodio (2c); un CONFLICTO del conector no aplica a ningún bulto.
     if (origen, tipo) in _CON_HOJA_DEL_ACTOR and o.tipo != "CONFLICTO" and rol != "repartidor":
         return Resultado(HojaDeOtroRepartidor)
+    if tipo in _EN_RUTA and o.tipo != "CONFLICTO":  # 2d
+        return Resultado(HojaDeOtroRepartidor if origen in _ORIGENES_EN_HOJA else HojaInvalida)
     deja_repartidor = (o.tipo == "VALIDA" and any(c == "REPARTIDOR" for _, c in o.destinos)) or (
         o.tipo == "SIN_CAMBIO" and o.mueve_custodia
     )
@@ -377,7 +395,7 @@ def resultado_esperado(
 
 def resultado_dirigido(origen: EstadoOperativo, tipo: TipoEvento, rol: str) -> Resultado:
     """El mismo evento con `bulto_id`: tras el permiso, un tipo del envío con bulto es PayloadInvalido."""
-    r = resultado_esperado(origen, tipo, A.USUARIO, rol)
+    r = resultado_esperado(origen, tipo, A.USUARIO, rol, por_bulto=True)
     if r.error in (EventoSinPermiso, CorreccionSinPermiso):
         return r
     if tipo in TIPOS_DE_ENVIO:

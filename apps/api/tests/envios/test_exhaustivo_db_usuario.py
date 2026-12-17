@@ -20,6 +20,7 @@ from app.modules.envios.errores import (
     CustodioInvalido,
     EventoSinPermiso,
     HojaDeOtroRepartidor,
+    HojaInvalida,
     PayloadInvalido,
     TransicionInvalida,
 )
@@ -116,7 +117,30 @@ def test_reglas_por_rol() -> None:
         assert resultado_esperado(E.GUIA_CREADA, T.RECEPCION_ESCANEO, U, rol).error is EventoSinPermiso
     for origen, tipo in itertools.product(ORIGENES, TIPOS_USUARIO):
         esperado = CorreccionSinPermiso if tipo is T.CORRECCION else EventoSinPermiso
+        if tipo is T.INTENTO_PARCIAL:  # D-05 de 3.3: sin bulto_id se rechaza antes del permiso
+            esperado = PayloadInvalido
         assert resultado_esperado(origen, tipo, U, "consulta").error is esperado
+
+
+def test_intento_parcial_sin_bulto_es_payload_invalido() -> None:
+    """D-05 de 3.3: sin bulto_id, PayloadInvalido para todo rol y origen; con bulto_id decide la matriz."""
+    for origen, rol in itertools.product(ORIGENES, ROLES):
+        assert resultado_esperado(origen, T.INTENTO_PARCIAL, U, rol).error is PayloadInvalido
+    assert resultado_dirigido(E.EN_RUTA, T.INTENTO_PARCIAL, "consulta").error is EventoSinPermiso
+    dirigido = resultado_dirigido(E.EN_RUTA, T.INTENTO_PARCIAL, "repartidor")
+    assert dirigido.error is None and dirigido.oraculo is not None
+
+
+def test_ruta_y_entrega_exigen_la_hoja_del_actor() -> None:
+    """D-02 de 3.3: EN_PODER_REPARTIDOR está en la hoja del segundo repartidor; los orígenes preparados por
+    CORRECCION no tienen hoja vigente."""
+    for rol in ("repartidor", "superadministrador"):
+        en_poder = resultado_esperado(E.EN_PODER_REPARTIDOR, T.RUTA_INICIADA, U, rol)
+        assert en_poder.error is HojaDeOtroRepartidor
+        for origen in (E.EN_RUTA, E.ENTREGADO_PARCIAL, E.CON_NOVEDAD):
+            assert resultado_esperado(origen, T.INTENTO_EXITOSO, U, rol).error is HojaInvalida
+        assert resultado_esperado(E.REPROGRAMADO, T.RUTA_INICIADA, U, rol).error is HojaInvalida
+    assert resultado_esperado(E.EN_RUTA, T.INTENTO_EXITOSO, U, "bodega").error is EventoSinPermiso
 
 
 def test_correccion_por_rol() -> None:
