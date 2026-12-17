@@ -1,7 +1,7 @@
 """Migración 0023 (fase 3.3): hora efectiva de los eventos (D-17, WR-06, ADR-030 §4).
 
-Se conectan como `postgres` con la fixture `conexion` de conftest (transacción con rollback al final). La ejecución
-como `lucg_api` va en `_como(...)` (SAVEPOINT que se deshace al salir).
+Se conectan como `postgres` con la fixture `conexion` de conftest (transacción con rollback al final). La
+ejecución como `lucg_api` va en `_como_api(...)` (SAVEPOINT que se deshace al salir).
 """
 
 import uuid
@@ -20,9 +20,11 @@ MIGRACION = (
 INDICE = "eventos_cuenta_tipo_hora_efectiva"
 HORA_DISPOSITIVO = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
 HORA_SERVIDOR = datetime(2026, 12, 1, 16, 30, tzinfo=UTC)
+FUTURA = '{"_servidor": {"hora_dispositivo_descartada": "FUTURA"}}'
 
 SQL_EVENTO = (
-    "insert into app.eventos (id, envio_id, cuenta_id, tipo, actor_tipo, hora_servidor, hora_dispositivo, payload)"
+    "insert into app.eventos (id, envio_id, cuenta_id, tipo, actor_tipo, hora_servidor,"
+    " hora_dispositivo, payload)"
     " values (:id, :e, :c, 'IMILE_ENTREGA', 'CONECTOR', :hs, :hd, cast(:p as jsonb)) returning id"
 )
 
@@ -61,7 +63,8 @@ def _evento(con: Connection, cuenta: uuid.UUID, payload: str, hora_dispositivo: 
 
 
 def _efectiva(con: Connection, evento: uuid.UUID) -> datetime | None:
-    fila = con.execute(text("select app.hora_efectiva(e) from app.eventos e where e.id = :id"), {"id": evento})
+    sql = "select app.hora_efectiva(e) from app.eventos e where e.id = :id"
+    fila = con.execute(text(sql), {"id": evento})
     hora: datetime | None = fila.scalar_one()
     return hora
 
@@ -88,9 +91,13 @@ def test_funcion_inmutable_y_paralela(conexion: Connection) -> None:
 
 
 def test_indice_de_0007_se_conserva(conexion: Connection) -> None:
-    indices = conexion.execute(
-        text("select indexdef from pg_indexes where schemaname = 'app' and tablename = 'eventos'")
-    ).scalars().all()
+    indices = (
+        conexion.execute(
+            text("select indexdef from pg_indexes where schemaname = 'app' and tablename = 'eventos'")
+        )
+        .scalars()
+        .all()
+    )
     assert any(INDICE in d for d in indices)
     assert any("(cuenta_id, tipo, hora_dispositivo)" in d for d in indices)
 
@@ -100,7 +107,7 @@ def test_indice_de_0007_se_conserva(conexion: Connection) -> None:
 
 def test_marca_de_hora_descartada_usa_hora_servidor(conexion: Connection) -> None:
     cuenta = _cuenta(conexion)
-    evento = _evento(conexion, cuenta, '{"_servidor": {"hora_dispositivo_descartada": "FUTURA"}}', HORA_DISPOSITIVO)
+    evento = _evento(conexion, cuenta, FUTURA, HORA_DISPOSITIVO)
     assert _efectiva(conexion, evento) == HORA_SERVIDOR
 
 
@@ -116,22 +123,26 @@ def test_sin_marca_usa_hora_dispositivo(conexion: Connection) -> None:
 
 def test_lucg_api_ejecuta_la_funcion(conexion: Connection) -> None:
     cuenta = _cuenta(conexion)
-    evento = _evento(conexion, cuenta, '{"_servidor": {"hora_dispositivo_descartada": "FUTURA"}}', HORA_DISPOSITIVO)
+    evento = _evento(conexion, cuenta, FUTURA, HORA_DISPOSITIVO)
     with _como_api(conexion):
         assert conexion.execute(text("select current_user")).scalar_one() == "lucg_api"
         assert _efectiva(conexion, evento) == HORA_SERVIDOR
 
 
 def test_explain_usa_el_indice_de_expresion(conexion: Connection) -> None:
-    """Pitfall 11: el filtro por cuenta, tipo y rango de la hora efectiva usa el índice (la función se aplana)."""
+    """Pitfall 11: filtrar por cuenta, tipo y rango de hora efectiva usa el índice (la función se aplana)."""
     cuenta = _cuenta(conexion)
     _evento(conexion, cuenta, "{}", HORA_DISPOSITIVO)
     conexion.execute(text("set local enable_seqscan = off"))
-    plan = conexion.execute(
-        text(
-            "explain select v.id from app.eventos v where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
-            " and app.hora_efectiva(v) >= :d"
-        ),
-        {"c": cuenta, "d": HORA_DISPOSITIVO},
-    ).scalars().all()
+    plan = (
+        conexion.execute(
+            text(
+                "explain select v.id from app.eventos v where v.cuenta_id = :c and v.tipo = 'IMILE_ENTREGA'"
+                " and app.hora_efectiva(v) >= :d"
+            ),
+            {"c": cuenta, "d": HORA_DISPOSITIVO},
+        )
+        .scalars()
+        .all()
+    )
     assert any(INDICE in linea for linea in plan), "\n".join(plan)
