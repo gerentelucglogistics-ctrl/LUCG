@@ -285,6 +285,33 @@ def test_fecha_limite_sin_hora_dispositivo_usa_hora_servidor(sesion_lucg: Sessio
     assert (envio["fecha_limite"] - r.hora_servidor).total_seconds() == 24 * 3600
 
 
+@pytest.mark.parametrize("marca", ["FUTURA", "ANTERIOR_A_ASIGNACION"])
+def test_fecha_limite_hora_efectiva_con_hora_descartada_usa_hora_servidor(
+    sesion_lucg: Session, marca: str
+) -> None:
+    """D-17: con `hora_dispositivo_descartada` la llegada es la hora del servidor, no la del teléfono."""
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 1, "plazo_corte": "horas"})
+    adelantada = datetime.now(UTC) + timedelta(days=400)
+    ev = nuevo_evento(LLEGADA, CONECTOR, ubicacion_id=UBICACION, hora_dispositivo=adelantada)
+    r = registrar_evento(
+        sesion_lucg,
+        ev,
+        envio_nuevo=datos_envio(cuenta, _guia()),
+        anotaciones={"hora_dispositivo_descartada": marca},
+    )
+    assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == r.hora_servidor + timedelta(days=1)
+    assert _evento_guardado(sesion_lucg, ev.id)["hora_dispositivo"] == adelantada  # la columna no cambia
+
+
+def test_fecha_limite_hora_efectiva_sin_marca_usa_hora_dispositivo(sesion_lucg: Session) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, {"plazo_dias": 1, "plazo_corte": "horas"})
+    hora = datetime.now(UTC) - timedelta(hours=5)
+    _, r = _llegada(sesion_lucg, cuenta, _guia(), hora_dispositivo=hora)
+    assert _envio(sesion_lucg, r.envio_id)["fecha_limite"] == hora + timedelta(days=1)
+
+
 def test_facturable_por_contrato_en_llegada(sesion_lucg: Session) -> None:
     cuenta = crear_cuenta(sesion_lucg)
     crear_contrato(sesion_lucg, cuenta, {"evento_facturable": "RECIBIDO_BODEGA"})

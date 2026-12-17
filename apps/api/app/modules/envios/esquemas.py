@@ -350,6 +350,9 @@ class TramoCustodiaOut(BaseModel):
     actor_tipo: ActorTipo
     actor_id: uuid.UUID | None
     hora_dispositivo: HoraUTC | None
+    #: Hora del hecho (D-17 de 3.3): `hora_dispositivo` salvo que el servidor la haya descartado; entonces
+    #: la del servidor. `hora_dispositivo` se conserva cruda para mostrarla junto a la marca (regla 7).
+    hora_efectiva: HoraUTC | None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
