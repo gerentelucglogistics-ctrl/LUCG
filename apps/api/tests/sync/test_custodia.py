@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
-from app.modules.entregas.servicio import iniciar_ruta
+from app.modules.entregas.servicio import iniciar_ruta, registrar_entrega
 from app.modules.envios.errores import EventoIdReutilizado
 from app.modules.hojas_ruta.comun import NAMESPACE_SYNC, hoja_sin_candado
 from app.modules.sync import tipos
@@ -27,9 +27,10 @@ def _codigo(s: Session, ctx: ContextoLote, i: object) -> str:
 
 
 def test_registro_de_tipos() -> None:
-    assert set(MANEJADORES) == {"CUSTODIA_REPARTIDOR", "RUTA_INICIADA"}
+    assert set(MANEJADORES) == {"CUSTODIA_REPARTIDOR", "RUTA_INICIADA", "ENTREGA"}
     assert MANEJADORES["CUSTODIA_REPARTIDOR"] is custodia_repartidor
     assert MANEJADORES["RUTA_INICIADA"] is iniciar_ruta
+    assert MANEJADORES["ENTREGA"] is registrar_entrega
 
 
 def test_aceptado_registra_custodia_del_repartidor(
