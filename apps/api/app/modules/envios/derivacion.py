@@ -41,6 +41,11 @@ Decisiones registradas:
   (los archivos se importaron en otro orden) no cambia el estado ni marca conflicto: quita la marca y
   `completa_llegada` le dice a `registrar_evento` que fije la fecha límite. Va antes de la matriz y no es una
   fila de ella (ningún terminal sale por la matriz). Sin la marca, la regla genérica de conflicto.
+- Entrega propia confirmada por IMILE (D-21 de 3.3, ADR-032): un INTENTO_EXITOSO de USUARIO admitido por la
+  matriz agrega `MARCA_ENTREGA_PROPIA`. Una IMILE_ENTREGA del CONECTOR sobre un ENTREGADO con esa marca no
+  cambia estado, custodia, recaudo, facturación ni marcas, no marca conflicto y no transita (no factura otra
+  vez): es la confirmación del aliado. Va antes de la matriz, como la llegada tardía. Sin la marca, la regla
+  genérica de conflicto. La marca sale del tipo y el actor, nunca del payload: re-derivar da lo mismo.
 - IMILE_LLEGADA sobre GUIA_CREADA (D-10 de 1.2, D-03 de 2.3): sin cambio y en conflicto, como defensa; no
   ocurre porque la importación de relaciones rechaza cuentas con conector IMILE.
 - Primera recepción (D-14 de 2.3): una RECEPCION_ESCANEO admitida cuando ningún bulto había salido de por
@@ -78,6 +83,7 @@ from app.modules.envios.estados import (
     EVENTOS_SIN_CAMBIO,
     IGUAL,
     MARCA_CONFLICTO,
+    MARCA_ENTREGA_PROPIA,
     MARCA_FUERA_COBERTURA,
     MARCA_SIN_LLEGADA,
     MATRIZ,
@@ -377,6 +383,16 @@ def _llegada_tardia(p: Proyeccion, e: EventoAplicable) -> bool:
     )
 
 
+def _entrega_confirmada(p: Proyeccion, e: EventoAplicable) -> bool:
+    """D-21 de 3.3 (ADR-032): la entrega del archivo IMILE sobre una entrega hecha en la app de LUCG."""
+    return (
+        e.tipo is TipoEvento.IMILE_ENTREGA
+        and e.actor_tipo is ActorTipo.CONECTOR
+        and p.estado is EstadoOperativo.ENTREGADO
+        and MARCA_ENTREGA_PROPIA in p.marcas
+    )
+
+
 def _sin_cambio_permitido(p: Proyeccion, e: EventoAplicable) -> bool:
     permitidos = EVENTOS_SIN_CAMBIO.get((e.tipo, e.actor_tipo))
     return permitidos is not None and p.estado in permitidos
@@ -389,7 +405,7 @@ def _transita(p: Proyeccion, e: EventoAplicable) -> bool:
     """
     if e.tipo is TipoEvento.CORRECCION:
         return e.payload.get("estado_destino") is not None
-    return not _sin_cambio_permitido(p, e) and not _llegada_tardia(p, e)
+    return not (_sin_cambio_permitido(p, e) or _llegada_tardia(p, e) or _entrega_confirmada(p, e))
 
 
 def _con_cobertura(nueva: Proyeccion, e: EventoAplicable) -> Proyeccion:
@@ -417,6 +433,9 @@ def aplicar(
         sin_marca = replace(p, marcas=p.marcas - {MARCA_SIN_LLEGADA})
         return Aplicacion(_con_cobertura(sin_marca, e), None, completa_llegada=True)
 
+    if _entrega_confirmada(p, e):
+        return Aplicacion(p, None)
+
     destinos = MATRIZ.get((p.estado, e.tipo, e.actor_tipo))
     if destinos is None:
         # Sin envío no hay proyección que marcar: el conflicto del conector solo aplica a envíos existentes.
@@ -432,6 +451,8 @@ def aplicar(
         nueva = replace(p, estado=d.hacia, custodia_tipo=d.custodia, custodia_id=_custodia_id(d.custodia, e))
     if p.estado is None and e.tipo is TipoEvento.IMILE_ENTREGA:
         nueva = replace(nueva, marcas=nueva.marcas | {MARCA_SIN_LLEGADA})
+    if e.tipo is TipoEvento.INTENTO_EXITOSO and e.actor_tipo is ActorTipo.USUARIO:
+        nueva = replace(nueva, marcas=nueva.marcas | {MARCA_ENTREGA_PROPIA})
     crea_por_llegada = p.estado is None and e.tipo is TipoEvento.IMILE_LLEGADA
     return Aplicacion(
         _facturar(_con_cobertura(nueva, e), evento_facturable), None, completa_llegada=crea_por_llegada

@@ -11,6 +11,8 @@ Los casos de borde del conector no están en la matriz a propósito; los resuelv
 - IMILE_LLEGADA sobre ENTREGADO con `MARCA_SIN_LLEGADA` (llegada tardía, D-09 de 1.2): no cambia el estado,
   quita la marca y fija el plazo, sin conflicto. Sin la marca sigue siendo conflicto.
 - IMILE_LLEGADA sobre GUIA_CREADA (D-10 de 1.2): conflicto hasta la fase 2.3.
+- IMILE_ENTREGA sobre ENTREGADO con `MARCA_ENTREGA_PROPIA` (D-21 de 3.3, ADR-032): confirma la entrega hecha
+  en la app de LUCG sin cambio ni conflicto. Sin la marca sigue siendo conflicto.
 Ninguna regla depende del nombre de una cuenta (D-07 de 0.4); `IMILE_*` son solo valores del enum.
 """
 
@@ -305,6 +307,10 @@ MARCA_CONFLICTO = "CONFLICTO_CONECTOR"
 MARCA_SIN_LLEGADA = "sin_llegada_registrada"
 # D-08 de 1.2: derivada del indicador `fuera_cobertura` que trae el payload de un evento del conector.
 MARCA_FUERA_COBERTURA = "fuera_cobertura"
+# D-21 de 3.3 (ADR-032): la agrega la derivación cuando un INTENTO_EXITOSO de USUARIO entra por la matriz;
+# con ella, la IMILE_ENTREGA del conector sobre ENTREGADO confirma la entrega sin conflicto.
+# Nunca sale del payload.
+MARCA_ENTREGA_PROPIA = "entregado_por_lucg"
 
 # Literales del documento.
 NUEVO = "(nuevo)"
