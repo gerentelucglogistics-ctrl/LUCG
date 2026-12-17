@@ -131,6 +131,13 @@ describe("sincronizar", () => {
     expect(llamadasEventos(c)).toHaveLength(1);
   });
 
+  it("una recepción aceptada no revierte un bulto que ya está en_ruta_pendiente (D-18)", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    await db.bultos_ruta.add({ ...bultoRuta("b1"), estado_local: "en_ruta_pendiente" });
+    await crear(clienteSimulado()).s.sincronizar();
+    expect((await db.bultos_ruta.get("b1"))?.estado_local).toBe("en_ruta_pendiente");
+  });
+
   it("rechazo por ítem (WR-02): un bulto que el servidor ya tiene en poder del repartidor queda «recibido»", async () => {
     await db.eventos_pendientes.add(evento(1));
     await db.bultos_ruta.add({ ...bultoRuta("b1"), estado: "EN_PODER_REPARTIDOR" });
