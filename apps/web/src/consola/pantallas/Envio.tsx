@@ -1,9 +1,10 @@
-import { Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, LineaEventos, Tarjeta } from "@lucg/ui";
+import type { components } from "@lucg/api-client";
+import { Aviso, Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, LineaEventos, Tarjeta } from "@lucg/ui";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BotonImprimir } from "../lib/componentes";
-import { useCustodia, useEnvio, useResolver, useYo } from "../lib/consultas";
+import { useCustodia, useEntregas, useEnvio, useResolver, useYo } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { textoEvento, textoControl } from "../lib/etiquetas";
 import { fechaCorta, fechaHora } from "../lib/formato";
@@ -100,6 +101,7 @@ const TEXTO_HORA_DESCARTADA: Record<string, string> = {
   ANTERIOR_A_ASIGNACION: "Hora del teléfono descartada: anterior a la asignación",
 };
 const SUBIDO_DESDE_REVOCADO = "Subido desde un teléfono desactivado";
+const SIN_COORDENADAS = "Sin coordenadas";
 
 /**
  * Textos de las marcas del servidor de un evento; sin `_servidor` no hay ninguna. Cuando la hora del teléfono se
@@ -118,10 +120,16 @@ function marcasServidor(payload: Record<string, unknown>): string[] {
   return marcas;
 }
 
-/** Línea secundaria del evento: el motivo de una corrección y las marcas del servidor. */
+/**
+ * Línea secundaria del evento: el motivo de una corrección, quién recibió una entrega (nunca su documento, D-10), la
+ * marca «Sin coordenadas» (D-04) y las marcas del servidor.
+ */
 function detalleEvento(tipo: string, payload: Record<string, unknown>): string | undefined {
+  const entrega = tipo === "INTENTO_EXITOSO";
   const partes = [
     ...(tipo === "CORRECCION" && typeof payload.motivo === "string" ? [payload.motivo] : []),
+    ...(entrega && typeof payload.receptor_nombre === "string" ? [`Recibió ${payload.receptor_nombre}`] : []),
+    ...(entrega && typeof payload.ubicacion_falta === "string" ? [SIN_COORDENADAS] : []),
     ...marcasServidor(payload),
   ];
   return partes.length > 0 ? partes.join(" · ") : undefined;
@@ -199,6 +207,110 @@ function CadenaCustodia({ envioId }: { envioId: string }) {
     <div data-testid="cadena-custodia">
       <Tarjeta className="flex flex-col gap-4">
         <h2 className="text-xl font-bold text-navy-900">Cadena de custodia</h2>
+        {contenido()}
+      </Tarjeta>
+    </div>
+  );
+}
+
+type PruebaEntregaOut = components["schemas"]["PruebaEntregaOut"];
+
+const ENLACE_EXTERNO = `${ENLACE} inline-flex min-h-tactil items-center self-start text-base`;
+
+/** Abre una URL firmada en una pestaña nueva sin darle acceso a la consola; no se guarda (T-3.3-47). */
+function abrir(url: string) {
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function textoPendientes(n: number): string {
+  return n === 1 ? "Falta 1 evidencia por llegar del teléfono" : `Faltan ${n} evidencias por llegar del teléfono`;
+}
+
+/** Una entrega tal como la da la API: el documento ya viene enmascarado y la marca de ubicación ya calculada (regla 5). */
+function SeccionEntrega({ entrega: p }: { entrega: PruebaEntregaOut }) {
+  const subidas = p.evidencias.filter((ev) => ev.subida && ev.url);
+  const fotos = subidas.filter((ev) => ev.clase === "FOTO");
+  const firmas = subidas.filter((ev) => ev.clase === "FIRMA");
+  const botones = [
+    ...fotos.map((ev, i) => ({ ev, texto: `Ver foto ${i + 1}` })),
+    ...firmas.map((ev, i) => ({ ev, texto: firmas.length === 1 ? "Ver firma" : `Ver firma ${i + 1}` })),
+  ];
+  return (
+    <section data-testid="entrega" className="flex flex-col gap-3 border-l-4 border-line pl-3">
+      <h3 className="text-base font-bold text-navy-900">Entrega del {fechaHora(p.hora)}</h3>
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Dato etiqueta="Hora del teléfono" valor={p.hora_dispositivo ? fechaHora(p.hora_dispositivo) : "Sin hora del teléfono"} />
+        <Dato etiqueta="Bultos" valor={p.bultos.length === 1 ? "1 bulto" : `${p.bultos.length} bultos`} />
+        <Dato etiqueta="Recibió" valor={`${p.receptor_tipo_nombre ?? p.receptor_tipo} · ${p.receptor_nombre}`} />
+        <Dato etiqueta="Documento" valor={p.documento} />
+        {p.observaciones ? <Dato etiqueta="Observaciones" valor={p.observaciones} /> : null}
+      </dl>
+      {p.mapa ? (
+        <a href={p.mapa} target="_blank" rel="noopener noreferrer" className={ENLACE_EXTERNO}>
+          Ver punto en el mapa
+        </a>
+      ) : null}
+      {p.marca_ubicacion === "SIN_COORDENADAS" ? <Aviso tipo="alerta">{SIN_COORDENADAS}</Aviso> : null}
+      {p.marca_ubicacion === "PRECISION_BAJA" ? (
+        <Aviso tipo="alerta">{p.precision_m != null ? `Precisión baja (± ${p.precision_m} m)` : "Precisión baja"}</Aviso>
+      ) : null}
+      {botones.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {botones.map(({ ev, texto }) => (
+            <Boton key={ev.id} variante="secundario" onClick={() => abrir(ev.url!)}>
+              {texto}
+            </Boton>
+          ))}
+        </div>
+      ) : null}
+      {p.evidencias_pendientes > 0 ? <Aviso tipo="info">{textoPendientes(p.evidencias_pendientes)}</Aviso> : null}
+    </section>
+  );
+}
+
+/**
+ * Prueba de entrega (D-03, D-04, D-10, D-20): una sección por entrega, en el orden de GET /envios/{id}/entregas. Su
+ * error no tumba el resto del detalle.
+ */
+function PruebaEntrega({ envioId }: { envioId: string }) {
+  const enLinea = useEnLinea();
+  const entregas = useEntregas(envioId);
+  const lista = entregas.data;
+
+  function contenido() {
+    if (!enLinea && !lista) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
+    if (entregas.isError) {
+      return (
+        <EstadoLista
+          estado="error"
+          mensaje="No pudimos cargar la prueba de entrega. Revisa la conexión y toca «Reintentar»."
+          alReintentar={() => void entregas.refetch()}
+        />
+      );
+    }
+    if (!lista) return <EstadoLista estado="cargando" />;
+    if (lista.length === 0) {
+      return (
+        <EstadoLista
+          estado="vacio"
+          titulo="Este envío no tiene entregas registradas"
+          instruccion="La prueba aparece cuando el repartidor confirma la entrega desde el teléfono."
+        />
+      );
+    }
+    return (
+      <div className="flex flex-col gap-4">
+        {lista.map((p) => (
+          <SeccionEntrega key={p.entrega_id} entrega={p} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="prueba-entrega">
+      <Tarjeta className="flex flex-col gap-4">
+        <h2 className="text-xl font-bold text-navy-900">Prueba de entrega</h2>
         {contenido()}
       </Tarjeta>
     </div>
@@ -341,6 +453,7 @@ export function DetalleEnvio() {
             )}
           </Tarjeta>
           <CadenaCustodia envioId={e.id} />
+          {permisos.includes("entregas.ver") ? <PruebaEntrega envioId={e.id} /> : null}
         </div>
         <Tarjeta className="flex flex-col gap-4">
           <h2 className="text-xl font-bold text-navy-900">Eventos</h2>

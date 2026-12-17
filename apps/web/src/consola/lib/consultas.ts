@@ -19,6 +19,7 @@ export const claves = {
   envio: (id: string) => ["envio", id] as const,
   // Cuelga del prefijo del envío: invalidar el envío refresca también su cadena de custodia.
   custodia: (id: string) => ["envio", id, "custodia"] as const,
+  entregas: (id: string) => ["envio", id, "entregas"] as const,
   pendientes: (cuenta: string, filtros: object) => ["pendientes", cuenta, filtros] as const,
   vencimientos: (cuenta: string, tipo: string, posicion: number) => ["vencimientos", cuenta, tipo, posicion] as const,
   municipios: ["municipios"] as const,
@@ -146,6 +147,19 @@ export function useCustodia(id: string) {
     queryKey: claves.custodia(id),
     queryFn: async () =>
       datos(await api.GET("/api/v1/envios/{envio_id}/custodia", { params: { path: { envio_id: id } } })),
+  });
+}
+
+/**
+ * Prueba de cada entrega del envío (D-03, D-04, D-10, D-20): documento enmascarado, mapa, marcas y URL firmadas de 300 s
+ * los arma la API. `staleTime: 0` y sin persistir: las URL vencen pronto y no se guardan (T-3.3-47).
+ */
+export function useEntregas(id: string) {
+  return useQuery({
+    queryKey: claves.entregas(id),
+    staleTime: 0,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/envios/{envio_id}/entregas", { params: { path: { envio_id: id } } })),
   });
 }
 
