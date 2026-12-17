@@ -151,6 +151,15 @@ del planner sobre D-03; el razonamiento que la sostiene:
 - **Reversible sin costo:** 3.3 no construye ninguna purga (DP-10, fase futura) ni guarda recorrido; si más adelante se
   cambia el plazo, basta con ajustar la política de retención de la fase que construya la purga.
 
+## Correcciones de la revisión confirmadas
+El desarrollador confirmó el 2026-12-17 las decisiones que tomaron las correcciones de la revisión de 3.3
+(`03.3-REVIEW-FIX.md`, `03.3-VERIFICATION.md`):
+- **WR-03 frente a D-02 (§1):** «Iniciar ruta» avisa y no bloquea cuando el teléfono aún ve la hoja ABIERTA; el servidor
+  sigue exigiendo la salida y, si de verdad falta, las entregas se rechazan al subir y aparecen en «No se pudo subir».
+- **WR-02 (§5):** las reglas se juzgan con el contrato vigente en la fecha de la entrega.
+- **WR-06 (§6):** la prueba de entrega solo sale por `/entregas` con `entregas.ver`; `/envios/{id}` no la expone a ningún
+  rol.
+
 ## Supuestos
 - **A1:** umbral de «precisión baja»: 100 m; se guarda el punto y se marca.
 - **A2:** `ubicacion_falta` = `SIN_PERMISO` | `SIN_POSICION`; marcas de consola `SIN_COORDENADAS` y `PRECISION_BAJA`.
