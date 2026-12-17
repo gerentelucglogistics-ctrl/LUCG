@@ -247,8 +247,8 @@ def test_permisos_de_entrega_y_recaudo() -> None:
 
 
 def test_ningun_externo_ve_entregas_ni_recaudo() -> None:
-    """T-3.3-01, T-3.3-02: la publicación de la prueba a la cuenta está diferida (HP-06); ningún rol externo la
-    ve ni ve el dinero en poder del repartidor."""
+    """T-3.3-01, T-3.3-02: la publicación de la prueba a la cuenta está diferida (HP-06); ningún rol externo
+    la ve ni ve el dinero en poder del repartidor."""
     assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_3_3)
 
 

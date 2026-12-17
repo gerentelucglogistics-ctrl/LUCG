@@ -91,6 +91,10 @@ PERMISOS: dict[str, frozenset[str]] = {
     "sync.eventos": frozenset({_S, _R}),
     "repartidores.telefono_ver": frozenset({_S, _C}),
     "repartidores.telefono_revocar": frozenset({_S, _C}),
+    # Fase 3.3, prueba de entrega y recaudo en poder (D-10, D-16, D-24, ADR-031). La subida de evidencias
+    # usa `sync.eventos`; bodega no ve la prueba ni el dinero (A7).
+    "entregas.ver": frozenset({_S, _C}),
+    "recaudo.ver": frozenset({_S, _C}),
 }
 
 
