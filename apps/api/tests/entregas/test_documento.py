@@ -32,6 +32,8 @@ from tests.sync.conftest import contexto_coordinador, enviar, item, lote, result
 DOCUMENTO = "98765432"
 SENSIBLES = ("receptor_documento", "receptor_documento_tipo")
 PRUEBA = ("receptor_tipo", "receptor_nombre", "observaciones", "evidencias", "gps", "ubicacion_falta")
+#: La nota de la novedad (fase 3.4, Hallazgo 5) también es parte de la prueba.
+NOTA = ("nota",)
 
 
 @pytest.fixture
@@ -114,10 +116,13 @@ def test_detalle_de_cuenta_sin_prueba_de_entrega(
 
 
 def test_sin_prueba_solo_en_la_entrega() -> None:
-    """Las claves de la prueba solo se quitan del INTENTO_EXITOSO: las observaciones de otro evento siguen."""
-    assert set(PAYLOAD_PRUEBA) == set(PRUEBA)
+    """Las claves de la prueba solo se quitan del INTENTO_EXITOSO y del INTENTO_FALLIDO (Hallazgo 5): las
+    observaciones de otro evento siguen."""
+    assert set(PAYLOAD_PRUEBA) == set(PRUEBA) | set(NOTA)
     payload = {**dict.fromkeys(PRUEBA, "x"), **dict.fromkeys(SENSIBLES, "x"), "entrega_id": "e", "n": 1}
     assert sin_prueba("INTENTO_EXITOSO", payload) == {"entrega_id": "e", "n": 1}
+    fallido = {"causa": "AUSENTE", "nota": "x", "evidencias": [], "gps": {}, "novedad_id": "n"}
+    assert sin_prueba("INTENTO_FALLIDO", fallido) == {"causa": "AUSENTE", "novedad_id": "n"}
     assert sin_prueba("DESBLOQUEADO", {"observaciones": "ok", "receptor_documento": "x"}) == {
         "observaciones": "ok"
     }
