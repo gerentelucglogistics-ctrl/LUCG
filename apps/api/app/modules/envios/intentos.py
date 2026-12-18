@@ -23,6 +23,7 @@ actor USUARIO. Una decisión del coordinador sobre varios bultos deja un evento 
 del hecho: cuenta como un solo intento extra.
 """
 
+import re
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -34,11 +35,32 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.modules.cuentas.reglas import ReglasContrato
+from app.modules.envios.errores import FechaAcordadaInvalida
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.plazos import BOGOTA
 
 _REGLAS_DEFECTO = ReglasContrato()
 INTENTO_EXTRA = "INTENTO_EXTRA"
+#: A6: la fecha acordada va del día del hecho (Bogotá) a 7 días después. Igual a
+#: `hojas_ruta.comun.MAX_DIAS_ADELANTE` (no se importa: `hojas_ruta` importa `envios`; una prueba los
+#: compara).
+HORIZONTE_FECHA_ACORDADA_DIAS = 7
+_FECHA_ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def validar_fecha_acordada(valor: object, *, dia_del_hecho: date) -> date:
+    """La fecha acordada de REPROGRAMADO o de NOVEDAD_DECISION (D-08, A6): texto `YYYY-MM-DD` entre
+    `dia_del_hecho` y `dia_del_hecho + HORIZONTE_FECHA_ACORDADA_DIAS`, ambos inclusive. Pura; si no,
+    FechaAcordadaInvalida (sin el valor en el mensaje)."""
+    if not isinstance(valor, str) or not _FECHA_ISO.fullmatch(valor):
+        raise FechaAcordadaInvalida()
+    try:
+        fecha = date.fromisoformat(valor)
+    except ValueError:
+        raise FechaAcordadaInvalida() from None
+    if not dia_del_hecho <= fecha <= dia_del_hecho + timedelta(days=HORIZONTE_FECHA_ACORDADA_DIAS):
+        raise FechaAcordadaInvalida()
+    return fecha
 
 
 @dataclass(frozen=True)

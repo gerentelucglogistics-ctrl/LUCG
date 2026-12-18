@@ -658,12 +658,12 @@ def _reprogramado(
     s: Session, operacion: Actores, actores: ActoresRutas, e: EnvioBultos, hoja_id: uuid.UUID
 ) -> None:
     """El bulto 0 recibido en la hoja por el repartidor A, en ruta, con un intento fallido y REPROGRAMADO: la
-    hoja vigente se conserva (ADR-029 §2) y REPROGRAMADO admite un nuevo ASIGNADO."""
+    hoja vigente se conserva (ADR-029 §2) y REPROGRAMADO admite un nuevo ASIGNADO. La novedad y la
+    reprogramación las registra A con la hoja y su custodia (D-01, D-08 de 3.4), como la ruta."""
     _en_poder(s, operacion, actores, e, hoja_id)
     _contexto_coordinador(s)
-    _del_repartidor_a(s, actores, e, hoja_id, T.RUTA_INICIADA)
-    for tipo in (T.INTENTO_FALLIDO, T.REPROGRAMADO):
-        registrar_evento(s, de_usuario(operacion, tipo, envio_id=e.envio_id, bulto_id=e.bultos[0]))
+    for tipo in (T.RUTA_INICIADA, T.INTENTO_FALLIDO, T.REPROGRAMADO):
+        _del_repartidor_a(s, actores, e, hoja_id, tipo)
     assert _bulto(s, e.bultos[0]) == ("REPROGRAMADO", hoja_id)
 
 
