@@ -42,6 +42,7 @@ from typing import Literal, Protocol
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.envios.consulta import ES_ENTREGA_DE_CONFLICTO_SQL
 from app.modules.envios.errores import ExportacionDemasiadoGrande, ReglasContratoInvalidas
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.esquemas_seguimiento import (
@@ -80,11 +81,13 @@ _NO_TERMINALES = sorted(e.value for e in NO_TERMINALES)
 # fechas: el filtro por `fecha_limite` se aplica en Python solo a los vencimientos. Con `:entregado_desde`
 # (reporte al corte de 1.5) quedan fuera los entregados antes de esa hora: no son pendientes ni tarde del mes.
 # `f.imile`: primer IMILE_ENTREGA sin conflicto. `f.app`: entrega hecha en la app, la hora en que el último
-# bulto tuvo su primer INTENTO_EXITOSO sin conflicto (uno sin `bulto_id` es del envío y cubre todos, D-03);
-# null si algún bulto no tiene (A1/A2: sigue ENTREGADO_PARCIAL) o el envío no tiene bultos (`bool_and` de
-# cero filas es null). `h.entregado_en` = least(imile, app) se calcula una vez y sirve también al filtro.
+# bulto tuvo su primer INTENTO_EXITOSO sin conflicto o CORRECCION de conflicto (la entrega aplicada desde la
+# bandeja, con la hora del teléfono del ítem; ADR-034 §8); uno sin `bulto_id` es del envío y cubre todos
+# (D-03); null si algún bulto no tiene (A1/A2: sigue ENTREGADO_PARCIAL) o el envío no tiene bultos
+# (`bool_and` de cero filas es null). `h.entregado_en` = least(imile, app) se calcula una vez y sirve también
+# al filtro.
 _HECHOS = text(
-    "select e.id, e.guia_lucg, e.estado_operativo, e.fecha_limite, e.municipio_codigo, e.marcas,"
+    "select e.id, e.guia_lucg, e.estado_operativo, e.fecha_limite, e.municipio_codigo, e.marcas,"  # noqa: S608
     " (select r.valor from app.referencias_externas r"
     "   where r.envio_id = e.id and r.tipo = 'guia_aliado' order by r.valor limit 1) as guia,"
     " f.llegada, h.entregado_en"
@@ -99,7 +102,7 @@ _HECHOS = text(
     "  (select case when bool_and(x.hora is not null) then max(x.hora) end"
     "    from app.bultos b cross join lateral (select min(app.hora_efectiva(v)) as hora from app.eventos v"
     "     where v.envio_id = e.id and (v.bulto_id = b.id or v.bulto_id is null)"
-    "     and v.tipo = cast(:exito as app.tipo_evento)"
+    f"     and (v.tipo = cast(:exito as app.tipo_evento) or {ES_ENTREGA_DE_CONFLICTO_SQL})"
     "     and (v.payload -> :clave_servidor -> 'conflicto') is null) x"
     "    where b.envio_id = e.id) as app) f"
     " cross join lateral (select least(f.imile, f.app) as entregado_en) h"

@@ -602,3 +602,50 @@ def test_entrega_app_antes_del_periodo_queda_fuera_del_corte(sesion_lucg: Sessio
     assert _hecho(s, cuenta, envio, entregado_desde=DESDE_NOV) is None
     cuenta_imile, envio_imile = _envio_app(s, EventoSembrado(_T.IMILE_ENTREGA, octubre))
     assert _hecho(s, cuenta_imile, envio_imile, entregado_desde=DESDE_NOV) is None
+
+
+# --- fase 3.5: entrega aplicada desde la bandeja (CORRECCION de conflicto; D-06, ADR-034 §8) ---------------
+
+APLICADA = {"estado_destino": "ENTREGADO", "motivo": "Aplicada", "conflicto_id": str(uuid.UUID(int=35))}
+
+
+def _aplicada(
+    hora: datetime, bulto: int | None = 0, *, hora_servidor: datetime | None = None, **payload: object
+) -> EventoSembrado:
+    """CORRECCION de conflicto con la hora del teléfono del ítem (`hora`) y la del servidor (al aplicar)."""
+    return EventoSembrado(
+        _T.CORRECCION, hora, bulto, hora_servidor=hora_servidor, payload={**APLICADA, **payload}
+    )
+
+
+def test_conflicto_correccion_completa_la_entrega_del_ultimo_bulto(sesion_lucg: Session) -> None:
+    """Primer bulto por la app, segundo aplicado desde la bandeja días después con la hora del teléfono."""
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _exito(NOV_29, 0), _aplicada(NOV_30, 1, hora_servidor=DIC_2), bultos=2)
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en == NOV_30  # la hora efectiva (teléfono), no la de aplicar
+
+
+def test_conflicto_correccion_sola_entrega_el_envio(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _aplicada(NOV_30, None))
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en == NOV_30
+
+
+def test_conflicto_solo_un_bulto_sin_entregado_en(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta, envio = _envio_app(s, _exito(NOV_29, 0), estado=EstadoOperativo.ENTREGADO_PARCIAL, bultos=2)
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en is None
+
+
+def test_conflicto_correccion_sin_conflicto_id_o_a_otro_estado_no_cuenta(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    sin_id = EventoSembrado(_T.CORRECCION, NOV_30, 0, payload={"estado_destino": "ENTREGADO", "motivo": "x"})
+    cuenta, envio = _envio_app(s, sin_id)
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en is None
+    cuenta, envio = _envio_app(s, _aplicada(NOV_30, estado_destino="DEVUELTO_BODEGA"))
+    h = _hecho(s, cuenta, envio)
+    assert h is not None and h.entregado_en is None
