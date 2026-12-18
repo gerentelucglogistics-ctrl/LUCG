@@ -21,6 +21,9 @@ vi.mock("../lib/escaner", () => ({
   iniciarEscaneo: vi.fn(async () => () => undefined),
 }));
 
+const senal = vi.fn();
+vi.mock("../lib/senal", () => ({ senalLectura: (...a: unknown[]) => senal(...a) }));
+
 const ok = (data: unknown) => ({ data, response: new Response() });
 const problema = (status: number, title: string, extra?: object) => ({
   error: { title, extra },
@@ -200,12 +203,15 @@ describe("CierreRuta: retorno por escaneo (D-09)", () => {
       soltar = r;
     });
     postear({ [RETORNOS]: [tardia, retorno("YA_RETORNADO")] });
+    senal.mockClear();
     abrir();
     await leer("PRIMERO");
     await leer("SEGUNDO");
     expect(await screen.findByText("Ya retornado: el bulto ya volvió a bodega en esta hoja.")).toBeInTheDocument();
+    expect(senal.mock.calls).toEqual([[false]]); // la segunda lectura, que está en pantalla
     await act(async () => soltar(ok(retorno("RETORNADO", { decision_automatica: true }))));
     expect(screen.queryByText("Retornado · disponible para la próxima hoja")).not.toBeInTheDocument();
+    expect(senal.mock.calls).toEqual([[false]]); // IN-07: la respuesta tardía no suena ni vibra
     expect(screen.getByText("Ya retornado: el bulto ya volvió a bodega en esta hoja.")).toBeInTheDocument();
     const [a, b] = llamadas(RETORNOS);
     expect(a.params.header["Idempotency-Key"]).not.toBe(b.params.header["Idempotency-Key"]);
