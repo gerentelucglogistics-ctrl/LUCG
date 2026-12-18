@@ -851,7 +851,7 @@ Plans:
 - [x] 03.5-14-PLAN.md — (ola 7) driver: «El coordinador lo revisa», fecha acordada y lista guiada 3.5
 - [x] 03.5-15-PLAN.md — (ola 8) e2e: repartidores 12..17 y conflicto sin red en Chromium y WebKit
 - [x] 03.5-16-PLAN.md — (ola 9) compuerta H3: script, pasos y lista guiada del humano
-- [ ] 03.5-17-PLAN.md — (ola 10) suite desde cero y ciclo 1 en dev con la 0028
+- [x] 03.5-17-PLAN.md — (ola 10) suite desde cero y ciclo 1 en dev con la 0028
 - [ ] 03.5-18-PLAN.md — (ola 11, humano) compuerta H3: siembra, tramo A y salida
 - [ ] 03.5-19-PLAN.md — (ola 12, humano) compuerta H3: ruta sin señal, cierre y reconexión
 - [ ] 03.5-20-PLAN.md — (ola 13) compuerta H3: verificación, aplicar desde la bandeja e informe
@@ -874,7 +874,7 @@ opción 1.
   3. La API de seguimiento IMILE (tablero, resumen, vencimientos) rechaza una `cuenta_id` que no usa el conector (mismo predicado `usa_conector` que etiquetas y recepción), aunque se escriba a mano en `?cuenta=`.
   4. `?cuenta=` se conserva al navegar y la cuenta por defecto sigue siendo la primera con contrato vigente; e2e en dev con una cuenta IMILE y una cuenta aliada sin conector.
 
-**Plans:** 0 plans
+**Plans:** 17/21 plans executed
 
 Plans:
 

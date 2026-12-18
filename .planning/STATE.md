@@ -4,17 +4,17 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5
 current_phase_name: sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-current_plan: 17
+current_plan: 18
 status: executing
 stopped_at: Phase 3.5 context gathered
-last_updated: "2026-12-18T18:45:31.326Z"
+last_updated: "2026-12-18T20:22:26.990Z"
 last_activity: 2026-12-18
 progress:
-  total_phases: 38
+  total_phases: 39
   completed_phases: 21
   total_plans: 325
-  completed_plans: 320
-  percent: 55
+  completed_plans: 321
+  percent: 54
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -582,10 +582,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 03.5 (sincronizacion-idempotente-conflictos-bandeja-del-coordinador) — EXECUTING
-Plan: 17 of 21
+Plan: 18 of 21
 **Current Phase:** 03.5
 **Current Phase Name:** sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-**Current Plan:** 17
+**Current Plan:** 18
 **Total Plans in Phase:** 21
 **Status:** Ready to execute
 **Last Activity:** 2026-12-18
@@ -645,3 +645,8 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 03.5]: 03.5-14: el repartidor ve «El coordinador lo revisa» en un rechazo con conflicto; «Entendido» solo marca visto; la fecha acordada usa reprogramar_hasta y sin ella se guarda reprogramar: true sin fecha
 - [Phase 03.5]: 03.5-15: e2e del conflicto sin red en Chromium y WebKit; grupo de conflicto _12/_13/_14 (orden inverso en WebKit), cierre de ruta amplía a _15/_16/_17; secretos E2E 12-17 solo en el entorno dev de GitHub
 - [Phase 03.5]: 03.5-16: compuerta-3-5.sh (preparar|salida|cerrar|verificar|aplicar) solo contra dev; la hora GPS y la de subida se leen de dev en solo lectura por railway-dev.sh porque la API oculta la prueba de entrega en /envios
+- [Phase 03.5]: 03.5-17: fase en dev (PR #109) con la 0028; e2e-dev 151 passed con driver-conflicto-sin-red 3/3; comparar 2048/0 distintos; el paso schemathesis de e2e-dev.yml está roto desde antes de la fase (pendiente aparte)
+
+### Blockers
+
+- WR-05 (03.5-REVIEW): conflictos y fotos de repartidores sin relación con el envío o con teléfono revocado; requiere decisión del desarrollador
