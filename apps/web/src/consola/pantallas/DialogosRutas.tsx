@@ -1,9 +1,11 @@
-import { Aviso, Boton, Campo, Dialogo, DialogoConfirmacion, Selector } from "@lucg/ui";
+import { AreaTexto, Aviso, Boton, Campo, Dialogo, DialogoConfirmacion, Selector } from "@lucg/ui";
 import { useRef, useState } from "react";
 import {
   useCambiarVehiculo,
+  useConfirmarFaltante,
   useCrearHoja,
   useMover,
+  useRegistrarRegreso,
   useRegistrarSalida,
   useRepartidores,
   useVehiculos,
@@ -12,7 +14,7 @@ import {
 import { useIntencion } from "../lib/clave";
 import { ErrorApi } from "../lib/errores";
 import { fechaCorta } from "../lib/formato";
-import { TEXTO_MOTIVO_APTITUD, textoErrorRutas, textoRuta } from "../lib/textosRutas";
+import { TEXTO_MOTIVO_APTITUD, TEXTOS_CIERRE, textoErrorRutas, textoRuta } from "../lib/textosRutas";
 import { useEnLinea } from "../lib/useEnLinea";
 
 // Diálogos de la hoja de ruta (D-05, D-06, D-12, D-14..D-17). Solo recogen datos y muestran lo que responde la API:
@@ -453,6 +455,211 @@ function ContenidoSalida({ hoja, alCerrar }: PropsDialogoSalida) {
         alConfirmar={() => void guardar()}
       />
     </>
+  );
+}
+
+// --- faltante (3.4, D-11) ---
+
+const MAX_OBSERVACION = 500;
+const SIN_OBSERVACION = "Escribe la observación: qué se buscó y con quién se habló. Es obligatoria.";
+
+export type PropsDialogoFaltante = {
+  hojaId: string;
+  /** El bulto sin resolver tal como lo lista el cierre. */
+  bulto: { bulto_id: string; guia: string; codigo_mostrado: string };
+  abierto: boolean;
+  alCerrar: () => void;
+};
+
+export function DialogoFaltante(props: PropsDialogoFaltante) {
+  return props.abierto ? <ContenidoFaltante {...props} /> : null;
+}
+
+/**
+ * El coordinador confirma el FALTANTE con observación obligatoria (T-3.4-57). Nada pasa a FALTANTE solo: la API exige
+ * que el bulto siga en esta hoja y guarda al responsable (último custodio).
+ */
+function ContenidoFaltante({ hojaId, bulto, alCerrar }: PropsDialogoFaltante) {
+  const intencion = useIntencion();
+  const faltante = useConfirmarFaltante(hojaId);
+  const [observacion, setObservacion] = useState("");
+  const [sinObservacion, setSinObservacion] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const [hecho, setHecho] = useState(false);
+
+  async function guardar() {
+    const texto = observacion.trim();
+    if (texto === "") {
+      setSinObservacion(true);
+      return;
+    }
+    setOcupado(true);
+    setFallo(null);
+    try {
+      const cuerpo = { bulto_id: bulto.bulto_id, observacion: texto };
+      await faltante.mutateAsync({ ...cuerpo, clave: intencion(cuerpo).clave });
+      setHecho(true);
+    } catch (e) {
+      setFallo(e);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  if (hecho) {
+    return (
+      <Dialogo
+        abierto
+        alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+        titulo="Faltante confirmado"
+        pie={<Boton onClick={alCerrar}>Listo</Boton>}
+      >
+        <Aviso tipo="ok">{`El bulto ${bulto.codigo_mostrado} quedó como faltante.`}</Aviso>
+      </Dialogo>
+    );
+  }
+
+  const errorObservacion = sinObservacion
+    ? SIN_OBSERVACION
+    : fallo instanceof ErrorApi
+      ? fallo.campos.observacion
+      : undefined;
+  const errorGeneral =
+    fallo !== null && !errorObservacion
+      ? textoErrorRutas(fallo, "No pudimos confirmar el faltante. Revisa la conexión e inténtalo de nuevo.")
+      : null;
+
+  return (
+    <Dialogo
+      abierto
+      alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+      titulo="Marcar faltante"
+      descripcion={`Bulto ${bulto.codigo_mostrado} de la guía ${bulto.guia}. El responsable es quien lo tuvo por última vez.`}
+      pie={
+        <PieAccion
+          texto="Confirmar faltante"
+          listo
+          ocupado={ocupado}
+          alCancelar={alCerrar}
+          alAceptar={() => void guardar()}
+        />
+      }
+    >
+      <AreaTexto
+        etiqueta="Observación"
+        ayuda="Obligatoria: qué se buscó y con quién se habló."
+        value={observacion}
+        maxLength={MAX_OBSERVACION}
+        error={errorObservacion}
+        onChange={(e) => {
+          setObservacion(e.target.value);
+          setSinObservacion(false);
+        }}
+      />
+      <SinRed />
+      {errorGeneral ? <Aviso tipo="error">{errorGeneral}</Aviso> : null}
+    </Dialogo>
+  );
+}
+
+// --- regreso del vehículo (3.4, D-12, R34) ---
+
+export type PropsDialogoRegreso = {
+  hoja: Pick<HojaDetalle, "id" | "numero" | "vehiculo_placa">;
+  /** Bultos asignados que el repartidor nunca recogió: la API los desasigna al registrar el regreso. */
+  sinRecoger: number;
+  abierto: boolean;
+  alCerrar: () => void;
+};
+
+export function DialogoRegreso(props: PropsDialogoRegreso) {
+  return props.abierto ? <ContenidoRegreso {...props} /> : null;
+}
+
+/** Espejo de la salida: kilometraje opcional; la API exige la hoja EN_CURSO, nada sin resolver y km ≥ el de la salida. */
+function ContenidoRegreso({ hoja, sinRecoger, alCerrar }: PropsDialogoRegreso) {
+  const intencion = useIntencion();
+  const regreso = useRegistrarRegreso(hoja.id);
+  const [km, setKm] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const [hecha, setHecha] = useState<HojaDetalle | null>(null);
+  const kmLeido = leerKm(km);
+
+  async function guardar() {
+    setOcupado(true);
+    setFallo(null);
+    try {
+      const cuerpo = kmLeido === null ? {} : { km: kmLeido };
+      const { clave, hora } = intencion(cuerpo);
+      setHecha(await regreso.mutateAsync({ ...cuerpo, hora_dispositivo: hora, clave }));
+    } catch (e) {
+      setFallo(e);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  if (hecha) {
+    return (
+      <Dialogo
+        abierto
+        alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+        titulo="Regreso registrado"
+        pie={<Boton onClick={alCerrar}>Listo</Boton>}
+      >
+        <Aviso tipo="ok">{TEXTOS_CIERRE.regresoRegistrado}</Aviso>
+      </Dialogo>
+    );
+  }
+
+  const errorKm =
+    kmLeido === undefined
+      ? "Escribe el kilometraje en números enteros, sin puntos."
+      : codigo(fallo) === "KM_REGRESO_INVALIDO"
+        ? textoErrorRutas(fallo, "")
+        : fallo instanceof ErrorApi
+          ? fallo.campos.km
+          : undefined;
+  const errorGeneral =
+    fallo !== null && !errorKm
+      ? textoErrorRutas(fallo, "No pudimos registrar el regreso. Revisa la conexión e inténtalo de nuevo.")
+      : null;
+
+  return (
+    <Dialogo
+      abierto
+      alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+      titulo="Registrar regreso"
+      descripcion={`Hoja ${hoja.numero} · vehículo ${hoja.vehiculo_placa}. La hoja pasa a «Cerrada».`}
+      pie={
+        <PieAccion
+          texto="Registrar regreso"
+          listo={kmLeido !== undefined}
+          ocupado={ocupado}
+          alCancelar={alCerrar}
+          alAceptar={() => void guardar()}
+        />
+      }
+    >
+      <Campo
+        etiqueta="Kilometraje (opcional)"
+        inputMode="numeric"
+        value={km}
+        error={errorKm}
+        onChange={(e) => setKm(e.target.value)}
+      />
+      {sinRecoger > 0 ? (
+        <Aviso tipo="info">
+          {sinRecoger === 1
+            ? "1 bulto asignado sin recoger se desasigna y queda disponible en bodega."
+            : `${sinRecoger} bultos asignados sin recoger se desasignan y quedan disponibles en bodega.`}
+        </Aviso>
+      ) : null}
+      <SinRed />
+      {errorGeneral ? <Aviso tipo="error">{errorGeneral}</Aviso> : null}
+    </Dialogo>
   );
 }
 
