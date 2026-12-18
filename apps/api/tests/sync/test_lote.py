@@ -204,6 +204,49 @@ def test_respuesta_guardada_sin_datos(
     )
 
 
+def test_respuesta_guardada_con_conflicto_sin_datos_personales(
+    api: TestClient,
+    tel_a: dict[str, str],
+    sesion_lucg: Session,
+    actores: ActoresRutas,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+    asignados: Asignados,
+) -> None:
+    """T-3.5-23 (WR-05 ampliado): con un conflicto, lo guardado sigue siendo ids, resultados, códigos, horas y
+    el booleano `conflicto`; el payload del ítem (y lo que traiga) queda solo en `app.conflictos_sync`."""
+    s = sesion_lucg
+    ajeno = asignados(hoja_b, n=1)
+    leido = "CODIGO-LEIDO-SECRETO"
+    payload = {"bulto_id": str(ajeno.bultos[0]), "leido_por": "teclado", "codigo_leido": leido}
+    cuerpo = lote([item_json(payload=payload)])
+    r = enviar(api, tel_a, cuerpo)
+    assert [(i["resultado"], i["motivo"], i["conflicto"]) for i in r.json()["items"]] == [
+        ("rechazado", "NO_EN_TU_HOJA", True)
+    ]
+    clave = f"sync.eventos:{actores.repartidor_a.usuario_id}:{cuerpo['lote_id']}"
+    guardada = s.execute(
+        text("select respuesta from app.idempotencia where clave = :c"), {"c": clave}
+    ).scalar_one()
+    nombre = s.execute(
+        text("select nombre from app.repartidores where id = :r"), {"r": actores.repartidor_a.repartidor_id}
+    ).scalar_one()
+    texto = str(guardada)
+    assert leido not in texto and nombre not in texto and str(ajeno.bultos[0]) not in texto
+    for prohibida in ("receptor", "documento", "nombre", "payload"):
+        assert prohibida not in texto
+    [i] = guardada["items"]
+    assert set(i) == {"id", "resultado", "motivo", "hora_servidor", "conflicto"} and i["conflicto"] is True
+
+
+def test_conflicto_es_opcional_en_el_contrato(api: TestClient) -> None:
+    """ADR-030 §3: el campo es aditivo; un cliente de 3.4 que no lo conoce sigue validando la respuesta."""
+    esquema = api.get("/openapi.json").json()["components"]["schemas"]["ItemSyncOut"]
+    assert esquema["properties"]["conflicto"]["default"] is False
+    assert "conflicto" not in esquema.get("required", [])
+    assert set(esquema["required"]) == {"id", "resultado"}
+
+
 def test_ultima_sincronizacion_se_escribe(
     api: TestClient, tel_a: dict[str, str], sesion_lucg: Session, actores: ActoresRutas
 ) -> None:
