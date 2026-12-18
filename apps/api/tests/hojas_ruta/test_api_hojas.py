@@ -210,6 +210,51 @@ def test_lista_por_fecha(
     assert str(hoja) not in [x["id"] for x in hoy]
 
 
+def test_lista_sin_cerrar(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, actores: ActoresRutas
+) -> None:
+    """Pitfall 5: `sin_cerrar=true` lista las EN_CURSO de días anteriores; sin él, las de hoy."""
+    ayer = hoy_bogota() - timedelta(days=1)
+    ra, rb = actores.repartidor_a.repartidor_id, actores.repartidor_b.repartidor_id
+    pendiente = crear_hoja(
+        sesion_lucg, repartidor_id=ra, vehiculo_id=actores.vehiculo_a, fecha=ayer, estado="EN_CURSO"
+    )
+    de_hoy = crear_hoja(sesion_lucg, repartidor_id=ra, vehiculo_id=actores.vehiculo_a, estado="EN_CURSO")
+    abierta_ayer = crear_hoja(sesion_lucg, repartidor_id=rb, vehiculo_id=actores.vehiculo_b, fecha=ayer)
+    h = cabeceras("coordinador", clave=None)
+    r = api.get(URL, params={"sin_cerrar": "true"}, headers=h)
+    assert r.status_code == 200, r.text
+    ids = [x["id"] for x in r.json()]
+    assert str(pendiente) in ids
+    assert str(de_hoy) not in ids and str(abierta_ayer) not in ids
+    hoy = [x["id"] for x in api.get(URL, headers=h).json()]
+    assert str(de_hoy) in hoy and str(pendiente) not in hoy
+
+
+def test_lista_sin_cerrar_con_fecha_422(api: TestClient, cabeceras: Cabeceras) -> None:
+    params = {"sin_cerrar": "true", "fecha": hoy_bogota().isoformat()}
+    r = api.get(URL, params=params, headers=cabeceras("coordinador", clave=None))
+    _problema(r, 422, "FECHA_Y_SIN_CERRAR")
+
+
+def test_lista_sin_cerrar_false_con_fecha(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, actores: ActoresRutas
+) -> None:
+    ayer = hoy_bogota() - timedelta(days=1)
+    hoja = crear_hoja(
+        sesion_lucg,
+        repartidor_id=actores.repartidor_a.repartidor_id,
+        vehiculo_id=actores.vehiculo_a,
+        fecha=ayer,
+        estado="EN_CURSO",
+    )
+    r = api.get(
+        URL, params={"sin_cerrar": "false", "fecha": ayer.isoformat()}, headers=cabeceras("bodega", clave=None)
+    )
+    assert r.status_code == 200, r.text
+    assert str(hoja) in [x["id"] for x in r.json()]
+
+
 def test_detalle_inexistente(api: TestClient, cabeceras: Cabeceras) -> None:
     r = api.get(f"{URL}/{uuid.uuid4()}", headers=cabeceras("coordinador", clave=None))
     _problema(r, 404, "HOJA_NO_ENCONTRADA")
