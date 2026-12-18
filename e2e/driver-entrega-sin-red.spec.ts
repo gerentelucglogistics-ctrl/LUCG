@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
-import type { BrowserContext, Locator, Page, Request } from "@playwright/test";
+import type { BrowserContext, Page, Request } from "@playwright/test";
 import { expect, test } from "./bypass";
 import {
   credencialesEntrega,
   entregasDelEnvio,
   estadoDelEnvio,
+  firmar,
   fotoSintetica,
   hojaPorApi,
   limpiarEntrega,
   prepararEntregaSinRed,
   registrarSalida,
   simularHojaAbierta,
+  tintaDelLienzo,
 } from "./driver-entrega-datos";
 import { escribirCodigo, esperarEstado, tocar } from "./driver-sesion";
 import { abrirAdmin, entrarConRuta, eventosDelEnvio, type RutaSinRed } from "./driver-sin-red-datos";
@@ -57,53 +59,6 @@ async function abrirEntrega(page: Page, envioId: string) {
   await tocar(page, page.getByRole("link", { name: "Entregar", exact: true }));
   await expect(page.getByRole("heading", { name: "Entregar", exact: true })).toBeVisible();
 }
-
-/** Puntos del trazo de firma, en coordenadas de la ventana, dentro de la `caja` del lienzo. */
-function trazo(caja: { x: number; y: number; height: number }) {
-  const y = caja.y + caja.height / 2;
-  const puntos = [{ x: caja.x + 20, y }];
-  for (const dx of [60, 100, 140, 180, 220]) {
-    const previo = puntos[puntos.length - 1]!;
-    const destino = { x: caja.x + dx, y: y + (dx % 80) - 20 };
-    for (let i = 1; i <= 4; i++) puntos.push({ x: previo.x + ((destino.x - previo.x) * i) / 4, y: previo.y + ((destino.y - previo.y) * i) / 4 });
-  }
-  return puntos;
-}
-
-/**
- * Firma con un trazo. En Chromium, con el ratón. En WebKit, con el dedo: eventos de puntero `touch` sobre el lienzo,
- * como los entrega Safari en el iPhone. `page.mouse` de WebKit en macOS no es confiable: según la pantalla del equipo
- * entrega coordenadas fuera de la página (clientX negativo) y el trazo no toca el lienzo.
- */
-async function firmar(page: Page, lienzo: Locator) {
-  await lienzo.scrollIntoViewIfNeeded();
-  const puntos = trazo((await lienzo.boundingBox())!);
-  const primero = puntos[0]!;
-  const ultimo = puntos[puntos.length - 1]!;
-  if (page.context().browser()?.browserType().name() !== "webkit") {
-    await page.mouse.move(primero.x, primero.y);
-    await page.mouse.down();
-    for (const p of puntos.slice(1)) await page.mouse.move(p.x, p.y);
-    await page.mouse.up();
-    return;
-  }
-  const dedo = { pointerId: 1, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true };
-  await lienzo.dispatchEvent("pointerdown", { ...dedo, button: 0, buttons: 1, clientX: primero.x, clientY: primero.y });
-  for (const p of puntos.slice(1)) {
-    await page.waitForTimeout(20); // SignaturePad agrupa los movimientos cada 16 ms
-    await lienzo.dispatchEvent("pointermove", { ...dedo, button: -1, buttons: 1, clientX: p.x, clientY: p.y });
-  }
-  await lienzo.dispatchEvent("pointerup", { ...dedo, button: 0, buttons: 0, clientX: ultimo.x, clientY: ultimo.y });
-}
-
-/** Píxeles con tinta en el lienzo de firma. */
-const tintaDelLienzo = (lienzo: Locator) =>
-  lienzo.evaluate((c: HTMLCanvasElement) => {
-    const datos = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
-    let n = 0;
-    for (let i = 3; i < datos.length; i += 4) if (datos[i]) n++;
-    return n;
-  });
 
 /** Receptor, documento, una foto tras la guía, firma y guardar. La ubicación la da `context.setGeolocation`. */
 async function completarEntrega(page: Page, nombre: string) {
