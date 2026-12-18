@@ -1,5 +1,12 @@
 import type { components, paths } from "@lucg/api-client";
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  type QueryKey,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api } from "../../lib";
 import { claveImportacion } from "./clave";
@@ -84,6 +91,14 @@ export const claves = {
   hojasListas: ["hojas", "fecha"] as const,
   hojasFecha: (fecha: string) => ["hojas", "fecha", fecha] as const,
   hoja: (id: string) => ["hojas", "ficha", id] as const,
+  // Cierre de ruta de 3.4: el resumen cuelga de la ficha y las sin cerrar de las listas, así toda escritura de la hoja
+  // los refresca. `claves.cierre` es el del cierre de mes (2.x).
+  cierreRuta: (id: string) => ["hojas", "ficha", id, "cierre"] as const,
+  hojasSinCerrar: ["hojas", "fecha", "sin-cerrar"] as const,
+  // Novedades de 3.4: la prueba de la novedad cuelga del envío, como la de la entrega.
+  novedades: ["novedades"] as const,
+  novedadesLista: (filtros: object) => ["novedades", "lista", filtros] as const,
+  pruebaNovedad: (id: string) => ["envio", id, "novedades"] as const,
   // Teléfono activo de cada repartidor (3.2, D-02).
   telefonos: ["dispositivos", "telefonos"] as const,
 };
@@ -1519,6 +1534,7 @@ function useEscrituraRutas<V extends ConClave, T extends object>(
   hojaId: string,
   pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>,
   envios: boolean,
+  ademas: readonly QueryKey[] = [],
 ) {
   const cliente = useQueryClient();
   return useMutation({
@@ -1532,6 +1548,7 @@ function useEscrituraRutas<V extends ConClave, T extends object>(
         origen ? cliente.invalidateQueries({ queryKey: claves.hoja(origen) }) : undefined,
         envios ? cliente.invalidateQueries({ queryKey: ["envio"] }) : undefined,
         envios ? cliente.invalidateQueries({ queryKey: ["resolver"] }) : undefined,
+        ...ademas.map((queryKey) => cliente.invalidateQueries({ queryKey })),
       ]);
     },
   });
@@ -1621,4 +1638,118 @@ export function useMover(hojaId: string) {
       }),
     true,
   );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Cierre de ruta y novedades (3.4). Los hooks no deciden nada (regla 5): la API cuenta, valida y responde.
+
+/** Resumen del cierre de la hoja (entregados, sin resolver, retornados, faltantes, recaudo). No escribe nada. */
+export function useCierre(hojaId: string | undefined) {
+  return useQuery({
+    queryKey: claves.cierreRuta(hojaId ?? ""),
+    enabled: hojaId !== undefined,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/hojas-ruta/{hoja_id}/cierre", { params: { path: { hoja_id: hojaId! } } })),
+  });
+}
+
+/** Hojas EN_CURSO de días anteriores: la API decide cuáles siguen sin cerrar. */
+export function useHojasSinCerrar() {
+  return useQuery({
+    queryKey: claves.hojasSinCerrar,
+    queryFn: async () => datos(await api.GET("/api/v1/hojas-ruta", { params: { query: { sin_cerrar: true } } })),
+  });
+}
+
+/** Bodega escanea un bulto que vuelve; si el envío agotó sus intentos pasa a la lista de novedades. */
+export function useRetornar(hojaId: string) {
+  return useEscrituraRutas(
+    hojaId,
+    ({ clave, ...retorno }: Esquemas["RetornoIn"] & ConClave) =>
+      api.POST("/api/v1/hojas-ruta/{hoja_id}/retornos", {
+        params: { path: { hoja_id: hojaId }, header: cabecera(clave) },
+        body: retorno,
+      }),
+    true,
+    [claves.novedades],
+  );
+}
+
+export function useConfirmarFaltante(hojaId: string) {
+  return useEscrituraRutas(
+    hojaId,
+    ({ clave, ...faltante }: Esquemas["FaltanteIn"] & ConClave) =>
+      api.POST("/api/v1/hojas-ruta/{hoja_id}/faltantes", {
+        params: { path: { hoja_id: hojaId }, header: cabecera(clave) },
+        body: faltante,
+      }),
+    true,
+    [claves.novedades],
+  );
+}
+
+export function useLegalizar(hojaId: string) {
+  return useEscrituraRutas(
+    hojaId,
+    ({ clave, ...legalizacion }: Esquemas["LegalizacionIn"] & ConClave) =>
+      api.POST("/api/v1/hojas-ruta/{hoja_id}/legalizaciones", {
+        params: { path: { hoja_id: hojaId }, header: cabecera(clave) },
+        body: legalizacion,
+      }),
+    true,
+  );
+}
+
+/** Regreso del vehículo: la hoja pasa a CERRADA y lo asignado sin recoger se desasigna, por eso refresca los envíos. */
+export function useRegistrarRegreso(hojaId: string) {
+  return useEscrituraRutas(
+    hojaId,
+    ({ clave, ...regreso }: Esquemas["RegresoIn"] & ConClave) =>
+      api.POST("/api/v1/hojas-ruta/{hoja_id}/regreso", {
+        params: { path: { hoja_id: hojaId }, header: cabecera(clave) },
+        body: regreso,
+      }),
+    true,
+  );
+}
+
+export type FiltrosNovedades = Consulta<"/api/v1/novedades">;
+export type DecisionNovedad = Esquemas["DecisionNovedadIn"]["decision"];
+
+/** Envíos con novedad; `agotados` y `estado` viajan como query: el filtro lo aplica la API. */
+export function useNovedades(filtros: FiltrosNovedades = {}) {
+  return useQuery({
+    queryKey: claves.novedadesLista(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () => datos(await api.GET("/api/v1/novedades", { params: { query: filtros } })),
+  });
+}
+
+/** Reintentar, intento extra con motivo o reprogramar; la API valida la decisión y registra el evento. */
+export function useDecidirNovedad() {
+  const cliente = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({ clave, ...decision }: Esquemas["DecisionNovedadIn"] & ConClave) =>
+      datos(await api.POST("/api/v1/novedades/decisiones", { params: { header: cabecera(clave) }, body: decision })),
+    onSettled: () =>
+      Promise.all([
+        cliente.invalidateQueries({ queryKey: claves.novedades }),
+        cliente.invalidateQueries({ queryKey: ["envio"] }),
+      ]),
+  });
+}
+
+/**
+ * Prueba de cada novedad del envío (nota, fotos, GPS): solo para quien ve entregas. `staleTime: 0`: las URL firmadas
+ * vencen pronto y no se guardan (T-3.3-47).
+ */
+export function usePruebaNovedad(envioId: string, habilitado: boolean) {
+  return useQuery({
+    queryKey: claves.pruebaNovedad(envioId),
+    enabled: habilitado,
+    staleTime: 0,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/envios/{envio_id}/novedades", { params: { path: { envio_id: envioId } } })),
+  });
 }
