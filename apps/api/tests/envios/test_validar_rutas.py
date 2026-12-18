@@ -425,7 +425,9 @@ def test_recibe_en_una_hoja_cerrada(sesion_lucg: Session, actores: Actores) -> N
     envio, _ = _disponible(s, actores)
     hoja = _hoja_del_usuario(s, a, "EN_CURSO")
     _asignar(s, actores, envio, hoja)
-    s.execute(text("update app.hojas_ruta set estado = 'CERRADA' where id = :h"), {"h": hoja.id})
+    s.execute(
+        text("update app.hojas_ruta set estado = 'CERRADA', regreso_en = now() where id = :h"), {"h": hoja.id}
+    )
     ev = _evento(T.CUSTODIA_REPARTIDOR, a, envio, payload_rutas(T.CUSTODIA_REPARTIDOR, hoja))
     err = _rechaza(s, envio, ev, HojaCerrada)
     assert _codigo(err) == ("HOJA_CERRADA", 409)

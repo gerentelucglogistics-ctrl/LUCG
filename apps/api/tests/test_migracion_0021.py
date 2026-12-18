@@ -274,7 +274,9 @@ def test_abierta_a_en_curso_con_salida_pasa(conexion: Connection) -> None:
 
 def test_en_curso_a_cerrada_pasa(conexion: Connection) -> None:
     hoja = _hoja_en_curso(conexion)
-    conexion.execute(text("update app.hojas_ruta set estado = 'CERRADA' where id = :h"), {"h": hoja})
+    conexion.execute(
+        text("update app.hojas_ruta set estado = 'CERRADA', regreso_en = now() where id = :h"), {"h": hoja}
+    )
     assert _estado(conexion, hoja) == "CERRADA"
 
 
@@ -300,7 +302,9 @@ def test_abierta_a_cerrada_falla(conexion: Connection) -> None:
 
 def test_cerrada_no_reabre(conexion: Connection) -> None:
     hoja = _hoja_en_curso(conexion)
-    conexion.execute(text("update app.hojas_ruta set estado = 'CERRADA' where id = :h"), {"h": hoja})
+    conexion.execute(
+        text("update app.hojas_ruta set estado = 'CERRADA', regreso_en = now() where id = :h"), {"h": hoja}
+    )
     _debe_fallar(
         conexion, "update app.hojas_ruta set estado = 'EN_CURSO' where id = :h", {"h": hoja}, TRANSICION
     )
