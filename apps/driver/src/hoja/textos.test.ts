@@ -3,6 +3,8 @@ import {
   ESTADO_LOCAL,
   MOTIVO_DESCONOCIDO,
   MOTIVOS_RECHAZO,
+  TEXTOS_NO_SUBIDOS,
+  TEXTOS_NOVEDAD,
   textoFechaFuera,
   textoFotosPorSubir,
   textoIniciarNuevos,
@@ -102,5 +104,16 @@ describe("novedad, reprogramación e intentos (3.4)", () => {
     expect(textoIntento(1, 3)).toBe("Intento 1 de 3");
     expect(textoPendienteReintento("2026-12-20")).toBe("Pendiente de reintento · 20 dic 2026");
     expect(textoFechaFuera("2026-12-25")).toBe("Elige una fecha entre hoy y el 25 dic.");
+  });
+});
+
+describe("conflictos y fecha acordada (3.5, D-10, D-15)", () => {
+  it("el rechazo que fue a la bandeja dice que el coordinador lo revisa, sin códigos", () => {
+    expect(TEXTOS_NO_SUBIDOS.loRevisaElCoordinador).toBe("El coordinador lo revisa. No tienes que hacer nada más.");
+    expect(TEXTOS_NO_SUBIDOS.loRevisaElCoordinador).not.toMatch(/[A-Z]{2,}_[A-Z]/);
+  });
+
+  it("sin fecha máxima, la fecha la decide el coordinador", () => {
+    expect(TEXTOS_NOVEDAD.fechaLaDecideElCoordinador).toBe("La nueva fecha la decide el coordinador.");
   });
 });

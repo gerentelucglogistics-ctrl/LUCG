@@ -9,7 +9,7 @@ import { borrarBorrador, guardarBorrador, leerBorrador } from "../cola/borrador"
 import { tomarPosicion, type ResultadoGps } from "../cola/gps";
 import { registrarNovedad } from "../cola/novedad";
 import type { EstadoLocal } from "../db";
-import { hoyBogota, sumarDias } from "../hoja/formato";
+import { hoyBogota } from "../hoja/formato";
 import { TEXTOS_NOVEDAD, textoFechaFuera } from "../hoja/textos";
 import { useRutaLocal } from "../hoja/useRutaLocal";
 import { TEXTO_GUIA_DANO, TEXTO_GUIA_NOVEDAD } from "./GuiaFotos";
@@ -17,8 +17,6 @@ import { SeccionFotos } from "./SeccionFotos";
 import { MAX_FOTOS, OBSERVACIONES_MAX } from "./validacion";
 
 const LADOS = "pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]";
-/** Días hacia adelante que admite la fecha acordada (ADR-033 §4); la API revalida (`FECHA_ACORDADA_INVALIDA`). */
-export const DIAS_FECHA_ACORDADA = 7;
 /** Tiempo que se ve «Novedad guardada.» antes de volver a la parada. */
 const VOLVER_MS = 2500;
 
@@ -98,7 +96,9 @@ export default function Novedad() {
   const pedirUbicacion = listo && bultos.length > 0 && !cerrada && !guardada;
   const clave = `novedad:${ruta?.fecha ?? ""}:${envio}`;
   const hoy = hoyBogota();
-  const hasta = sumarDias(hoy, DIAS_FECHA_ACORDADA);
+  // D-15 (ADR-034 §10-§11): la fecha máxima la da la API por parada. Sin ella (ventana vencida o ruta de antes de 3.5)
+  // no se ofrece fecha: queda REPROGRAMADO sin fecha y la decide el coordinador. La API revalida (regla 5).
+  const hasta = parada?.reprogramar_hasta ?? null;
 
   useEffect(() => {
     if (!pedirUbicacion) return;
@@ -152,7 +152,7 @@ export default function Novedad() {
     if (!elegida) e.causa = TEXTOS_NOVEDAD.eligeCausa;
     if (exigeFoto && fotos.length === 0) e.fotos = TEXTOS_NOVEDAD.faltaFoto;
     if (exigeNota && !nota.trim()) e.nota = TEXTOS_NOVEDAD.faltaNota;
-    if (acordo && fecha && (fecha < hoy || fecha > hasta)) e.fecha = textoFechaFuera(hasta);
+    if (acordo && hasta && fecha && (fecha < hoy || fecha > hasta)) e.fecha = textoFechaFuera(hasta);
     setErrores(e);
     const primero = ORDEN.find((k) => e[k]);
     if (primero || !elegida) {
@@ -169,7 +169,7 @@ export default function Novedad() {
         nota: nota.trim() || null,
         fotos: exigeFoto ? fotos.slice(0, MAX_FOTOS) : [],
         ubicacion: posicion ?? { falta: "SIN_POSICION" },
-        ...(acordo ? (fecha ? { fecha_acordada: fecha } : { reprogramar: true }) : {}),
+        ...(acordo ? (hasta && fecha ? { fecha_acordada: fecha } : { reprogramar: true }) : {}),
       });
       await borrarBorrador(clave).catch(() => {});
       setGuardada(true);
@@ -337,7 +337,8 @@ export default function Novedad() {
             limpiar("fecha");
           }}
         />
-        {acordo ? (
+        {acordo && !hasta ? <p className="text-base text-ink">{TEXTOS_NOVEDAD.fechaLaDecideElCoordinador}</p> : null}
+        {acordo && hasta ? (
           <Campo
             tamano="pwa"
             type="date"

@@ -1,6 +1,9 @@
 // «No se pudo subir» (D-14, R43): los rechazados no vistos del usuario de la sesión, con el motivo en palabras simples.
 // No se reintentan: el servidor ya decidió. «Entendido» solo los marca vistos; se borran después con los datos de su
 // día (D-09). También las fotos y firmas que el servidor no aceptó (WR-04): «Entendido» borra sus bytes del teléfono.
+// Rechazo con conflicto (3.5, D-10): el servidor lo guardó en la bandeja del coordinador (`conflicto`, lo decide el
+// servidor). Se muestra como alerta «El coordinador lo revisa» y «Entendido» también solo lo marca visto: sus fotos
+// siguen en `fotos_pendientes` y suben solas (Pitfall 12); esta pantalla nunca las toca.
 // Se lee de Dexie con liveQuery: la lista cambia sola cuando la sincronización rechaza algo.
 import { Aviso, Boton, EstadoLista } from "@lucg/ui";
 import { liveQuery } from "dexie";
@@ -93,7 +96,7 @@ export function NoSePudoSubir() {
         {lista.items.map((e) => (
           <li key={e.id} className="flex flex-col gap-2">
             <Aviso
-              tipo="error"
+              tipo={e.conflicto ? "alerta" : "error"}
               accion={
                 <Boton variante="secundario" tamano="pwa" onClick={() => void entendido(e.id)}>
                   {TEXTOS_NO_SUBIDOS.entendido}
@@ -104,6 +107,7 @@ export function NoSePudoSubir() {
               <p className="font-bold">{e.guia}</p>
               <p>{e.codigo_mostrado}</p>
               <p>{textoMotivo(e.motivo, e.tipo)}</p>
+              {e.conflicto ? <p className="font-bold">{TEXTOS_NO_SUBIDOS.loRevisaElCoordinador}</p> : null}
             </Aviso>
             {falloMarcar === e.id ? <Aviso tipo="alerta">{TEXTOS_NO_SUBIDOS.falloEntendido}</Aviso> : null}
           </li>

@@ -3,11 +3,12 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { guardarBorrador } from "../cola/borrador";
 import type { ResultadoGps } from "../cola/gps";
 import type { DatosNovedad } from "../cola/novedad";
 import { db, type BultoRuta, type RutaGuardada } from "../db";
 import { hoyBogota, sumarDias } from "../hoja/formato";
-import Novedad, { DIAS_FECHA_ACORDADA } from "./Novedad";
+import Novedad from "./Novedad";
 
 const simulado = vi.hoisted(() => ({ registrarNovedad: vi.fn(), tomarPosicion: vi.fn() }));
 
@@ -75,8 +76,9 @@ async function guardarRuta({
   bultos = [bulto("b1", "en_ruta"), bulto("b2", "con_novedad"), bulto("b3", "entregado")],
   hoja = EN_CURSO,
   causas = CAUSAS,
-}: { bultos?: BultoRuta[]; hoja?: Hoja; causas?: Causa[] | null } = {}) {
-  await db.rutas.put({ fecha: FECHA, version: "v1", generada_en: `${FECHA}T12:00:00Z`, descargada_en: `${FECHA}T12:01:00Z`, hoja, paradas: [PARADA], causas: causas ?? undefined });
+  parada = PARADA,
+}: { bultos?: BultoRuta[]; hoja?: Hoja; causas?: Causa[] | null; parada?: Parada } = {}) {
+  await db.rutas.put({ fecha: FECHA, version: "v1", generada_en: `${FECHA}T12:00:00Z`, descargada_en: `${FECHA}T12:01:00Z`, hoja, paradas: [parada], causas: causas ?? undefined });
   await db.bultos_ruta.bulkPut(bultos);
 }
 
@@ -233,27 +235,29 @@ describe("Novedad (R44, D-01, D-02, D-08)", () => {
     expect(simulado.tomarPosicion).not.toHaveBeenCalled();
   });
 
-  it("«Acordé otra fecha» con fecha manda fecha_acordada; sin fecha, reprogramar (D-08)", async () => {
-    await guardarRuta();
+  it("«Acordé otra fecha» con fecha manda fecha_acordada; sin fecha, reprogramar (D-08); max = reprogramar_hasta (D-15)", async () => {
+    const hoy = hoyBogota();
+    const hasta = sumarDias(hoy, 3);
+    await guardarRuta({ parada: { ...PARADA, reprogramar_hasta: hasta } });
     montar();
     await elegir("El destinatario pidió otra fecha");
     await userEvent.click(screen.getByRole("checkbox", { name: "Acordé otra fecha" }));
     const campo = screen.getByLabelText("Fecha acordada");
-    const hoy = hoyBogota();
     expect(campo).toHaveAttribute("min", hoy);
-    expect(campo).toHaveAttribute("max", sumarDias(hoy, DIAS_FECHA_ACORDADA));
+    expect(campo).toHaveAttribute("max", hasta);
+    expect(screen.queryByText("La nueva fecha la decide el coordinador.")).toBeNull();
     await userEvent.click(await guardarBoton());
     expect(enviado()).toMatchObject({ reprogramar: true });
     expect(enviado().fecha_acordada).toBeUndefined();
   });
 
-  it("una fecha acordada dentro del rango viaja; una fuera del rango avisa y no encola", async () => {
-    await guardarRuta();
+  it("una fecha acordada dentro de reprogramar_hasta viaja; una posterior avisa y no encola (D-15)", async () => {
+    const hoy = hoyBogota();
+    await guardarRuta({ parada: { ...PARADA, reprogramar_hasta: sumarDias(hoy, 3) } });
     montar();
     await elegir("El destinatario pidió otra fecha");
     await userEvent.click(screen.getByRole("checkbox", { name: "Acordé otra fecha" }));
-    const hoy = hoyBogota();
-    fireEvent.change(screen.getByLabelText("Fecha acordada"), { target: { value: sumarDias(hoy, 8) } });
+    fireEvent.change(screen.getByLabelText("Fecha acordada"), { target: { value: sumarDias(hoy, 4) } });
     await userEvent.click(await guardarBoton());
     expect(await screen.findByText(/Elige una fecha entre hoy y el/)).toBeInTheDocument();
     expect(simulado.registrarNovedad).not.toHaveBeenCalled();
@@ -284,5 +288,43 @@ describe("Novedad (R44, D-01, D-02, D-08)", () => {
   it("sumarDias cruza meses y años sin depender de la zona", () => {
     expect(sumarDias("2026-12-28", 7)).toBe("2027-01-04");
     expect(sumarDias("2026-02-27", 2)).toBe("2026-03-01");
+  });
+
+  describe("fecha acordada sin reprogramar_hasta: la decide el coordinador (3.5, D-15)", () => {
+    it("reprogramar_hasta null: la casilla sigue, no hay selector de fecha y guarda reprogramar sin fecha_acordada", async () => {
+      await guardarRuta({ parada: { ...PARADA, reprogramar_hasta: null } });
+      montar();
+      await elegir("El destinatario pidió otra fecha");
+      expect(screen.queryByText("La nueva fecha la decide el coordinador.")).toBeNull();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Acordé otra fecha" }));
+      expect(screen.queryByLabelText("Fecha acordada")).toBeNull();
+      expect(screen.getByText("La nueva fecha la decide el coordinador.")).toBeInTheDocument();
+      await userEvent.click(await guardarBoton());
+      expect(simulado.registrarNovedad).toHaveBeenCalledTimes(1);
+      expect(enviado()).toMatchObject({ reprogramar: true });
+      expect(enviado().fecha_acordada).toBeUndefined();
+    });
+
+    it("ruta descargada antes de 3.5 (sin el campo): igual que null, reprogramar sin fecha", async () => {
+      await guardarRuta();
+      montar();
+      await elegir("El destinatario pidió otra fecha");
+      await userEvent.click(screen.getByRole("checkbox", { name: "Acordé otra fecha" }));
+      expect(screen.queryByLabelText("Fecha acordada")).toBeNull();
+      expect(screen.getByText("La nueva fecha la decide el coordinador.")).toBeInTheDocument();
+      await userEvent.click(await guardarBoton());
+      expect(enviado()).toMatchObject({ reprogramar: true });
+      expect(enviado().fecha_acordada).toBeUndefined();
+    });
+
+    it("un borrador con fecha y una ruta sin reprogramar_hasta no manda la fecha: reprogramar", async () => {
+      await guardarRuta({ parada: { ...PARADA, reprogramar_hasta: null } });
+      await guardarBorrador(`novedad:${FECHA}:e1`, { causa: "REPROGRAMADO_DESTINATARIO", nota: "", fotos: [], acordo: true, fecha: sumarDias(hoyBogota(), 2) });
+      montar();
+      expect(await screen.findByText("La nueva fecha la decide el coordinador.")).toBeInTheDocument();
+      await userEvent.click(await guardarBoton());
+      expect(enviado()).toMatchObject({ reprogramar: true });
+      expect(enviado().fecha_acordada).toBeUndefined();
+    });
   });
 });

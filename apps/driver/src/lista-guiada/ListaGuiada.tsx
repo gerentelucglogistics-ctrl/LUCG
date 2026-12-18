@@ -1,13 +1,24 @@
-// Lista guiada de la prueba humana de 3.2 (D-19, pregunta abierta 3): solo existe en dev (`PROTOTIPOS` en main.tsx) y
-// lleva `data-prototipo` para que el build de prod demuestre que no está. Adaptada de la lista de 0.3 (D-21).
+// Lista guiada de las pruebas humanas: la de 3.2 (D-19, pregunta abierta 3) y la compuerta H3 de 3.5 (D-13, D-14). Solo
+// existe en dev (`PROTOTIPOS` en main.tsx) y lleva `data-prototipo` para que el build de prod demuestre que no está.
+// Adaptada de la lista de 0.3 (D-21). Nunca guarda códigos leídos ni datos del destinatario.
 import { Aviso, Boton, Campo, Casilla, Esqueleto, Tarjeta } from "@lucg/ui";
 import { liveQuery } from "dexie";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { datosDispositivo, obtenerDispositivoId } from "../cola/dispositivo";
 import { reenviarUltimos } from "../cola/sync";
+import { TEXTO_GUIA_FOTOS, TEXTO_GUIA_NOVEDAD } from "../entrega/GuiaFotos";
 import { horaBogota } from "../hoja/formato";
-import { PASOS_3_2, contarRecepciones, marcarPaso, pasosHechos, type Paso, type PasoHecho } from "./pasos";
+import {
+  PASOS_3_2,
+  PASOS_3_5,
+  contarRecepciones,
+  marcarPaso,
+  pasosHechos,
+  type Paso3_2 as Paso,
+  type Paso3_5,
+  type PasoHecho,
+} from "./pasos";
 
 const MAX_MODELO = 60;
 const CLAVE_MODELO = "lucg.modelo_escrito";
@@ -27,6 +38,52 @@ const ETIQUETAS: Record<Paso, { etiqueta: string; ayuda?: string }> = {
   todo_subido: { etiqueta: "Ver «Todo subido»", ayuda: "Espera a que el contador de la cabecera diga «Todo subido»." },
   reenvio: { etiqueta: "Reenviar lo último", ayuda: "Toca «Reenviar lo último»: todo debe volver como duplicado." },
   persist: { etiqueta: "Anotar si el almacenamiento es persistente" },
+};
+
+/** Compuerta H3 (3.5): qué hacer y qué debe verse, en palabras simples. */
+const ETIQUETAS_3_5: Record<Paso3_5, { etiqueta: string; ayuda: string }> = {
+  iphone_sin_instalar_bloquea: {
+    etiqueta: "iPhone sin instalar: solo pide instalar",
+    ayuda: "En Safari, sin instalar la app, solo se ve «Instala la app para trabajar». Márcalo ya con la app instalada. En Android no aplica.",
+  },
+  recepcion_sin_senal_cierre_forzado: {
+    etiqueta: "Recibir sin señal, cerrar a la fuerza y volver a abrir",
+    ayuda: "Con modo avión, escanea los bultos en «Mi hoja», cierra la app desde las recientes y ábrela de nuevo: no se pierde nada. Sigue la prueba 3.2 de arriba.",
+  },
+  lista_3_2_completa: {
+    etiqueta: "Prueba 3.2 completa",
+    ayuda: "Los 8 pasos de arriba deben estar hechos. Al marcarlo se guarda si el almacenamiento es persistente.",
+  },
+  como_llegar_llamar_whatsapp: {
+    etiqueta: "«Cómo llegar», «Llamar» y «WhatsApp»",
+    ayuda: "En una parada, cada botón abre Maps, el marcador del teléfono y WhatsApp con el número del destinatario.",
+  },
+  iniciar_ruta: { etiqueta: "Iniciar la ruta", ayuda: "Toca «Iniciar ruta» en «Mi hoja». Los bultos quedan «En ruta»." },
+  entrega_con_firma: { etiqueta: "Entrega completa con firma", ayuda: "Entrega todos los bultos de una parada con foto y la firma del receptor." },
+  entrega_parcial: { etiqueta: "Entrega parcial", ayuda: "Desmarca un bulto: la app avisa que la entrega es parcial y solo entrega los marcados." },
+  novedad_con_foto: { etiqueta: "Novedad con foto", ayuda: "Reporta «Destinatario ausente» con la foto de la fachada." },
+  reprogramacion_fecha_maxima: {
+    etiqueta: "Reprogramar con la fecha máxima",
+    ayuda: "Marca «Acordé otra fecha»: el calendario no deja pasar de la fecha máxima. Si no hay fecha, dice que la decide el coordinador.",
+  },
+  segunda_visita: { etiqueta: "Segunda visita", ayuda: "Vuelve a la parada reprogramada y entrégala: se ve el segundo intento." },
+  entrega_con_recaudo: { etiqueta: "Entrega con recaudo", ayuda: "En una parada con cobro, marca que recibiste el efectivo y entrega." },
+  todo_subido: { etiqueta: "Ver «Todo subido»", ayuda: "Con señal, espera a que la cabecera diga «Todo subido» y no queden fotos por subir." },
+  conflicto_lo_revisa: {
+    etiqueta: "Rechazo que revisa el coordinador",
+    ayuda: "Sin señal, registra algo que la consola ya cambió (por ejemplo, la hoja cerrada). Al subir, «No se pudo subir» dice «El coordinador lo revisa».",
+  },
+  camara_sin_galeria: { etiqueta: "La cámara no abre la galería", ayuda: "Al tomar una foto se abre la cámara, nunca la galería de fotos." },
+  guia_antes_de_la_camara: {
+    etiqueta: "Guía antes de la cámara",
+    ayuda: `Antes de abrir la cámara se ve la guía. En la entrega: «${TEXTO_GUIA_FOTOS}» En la novedad: «${TEXTO_GUIA_NOVEDAD}»`,
+  },
+  marca_de_agua_guia_hora: {
+    etiqueta: "Marca de agua con guía y hora",
+    ayuda: "La miniatura de la foto tomada muestra la franja con la guía y la hora. Toma una captura de pantalla de la miniatura.",
+  },
+  gps_rural_sin_bloqueo: { etiqueta: "Ubicación en zona rural", ayuda: "Sin GPS o con señal débil, la entrega y la novedad se guardan igual." },
+  firma_con_el_dedo: { etiqueta: "Firma con el dedo", ayuda: "El receptor firma con el dedo; la firma se ve completa y se puede borrar y repetir." },
 };
 
 interface DatosTelefono {
@@ -64,6 +121,7 @@ export default function ListaGuiada() {
   const [fallo, setFallo] = useState(false);
   const [modelo, setModelo] = useState(() => localStorage.getItem(CLAVE_MODELO) ?? "");
   const [hechos, setHechos] = useState<Partial<Record<Paso, PasoHecho>>>({});
+  const [hechos35, setHechos35] = useState<Partial<Record<Paso3_5, PasoHecho>>>({});
   const [recepciones, setRecepciones] = useState(0);
   const [reenviando, setReenviando] = useState(false);
   const [reenvio, setReenvio] = useState<string | null>(() => localStorage.getItem(CLAVE_REENVIO));
@@ -88,10 +146,11 @@ export default function ListaGuiada() {
   }, [cargar]);
 
   useEffect(() => {
-    const sub = liveQuery(() => Promise.all([pasosHechos(), contarRecepciones()])).subscribe({
-      next: ([h, n]) => {
+    const sub = liveQuery(() => Promise.all([pasosHechos("3.2"), contarRecepciones(), pasosHechos("3.5")])).subscribe({
+      next: ([h, n, h35]) => {
         setHechos(h);
         setRecepciones(n);
+        setHechos35(h35);
       },
       error: () => setFallo(true),
     });
@@ -105,6 +164,21 @@ export default function ListaGuiada() {
     const extra = paso === "persist" ? { persistente: datos?.persistente ?? false } : paso === "reenvio" ? { resultado: reenvio } : {};
     try {
       await marcarPaso(paso, extra);
+    } catch {
+      setFalloAccion("No pudimos guardar el paso en el teléfono. Intenta de nuevo.");
+    }
+  }
+
+  /** D-13: el primer paso de 3.5 que se marca en el teléfono guarda su userAgent; `lista_3_2_completa`, persist(). */
+  async function marcar35(paso: Paso3_5) {
+    setFalloAccion(null);
+    try {
+      const extra: Record<string, unknown> = Object.keys(hechos35).length === 0 ? { user_agent: navigator.userAgent } : {};
+      if (paso === "lista_3_2_completa") {
+        extra.persistente = (await navigator.storage?.persisted?.().catch(() => false)) ?? false;
+        extra.pasos_3_2_hechos = PASOS_3_2.filter((p) => hechos[p]).length;
+      }
+      await marcarPaso(paso, extra, "3.5");
     } catch {
       setFalloAccion("No pudimos guardar el paso en el teléfono. Intenta de nuevo.");
     }
@@ -126,7 +200,7 @@ export default function ListaGuiada() {
 
   return (
     <div data-prototipo="lucg" className="min-h-dvh bg-white text-ink">
-      <div className="flex h-8 items-center bg-estado-info-fondo px-4 text-sm font-bold text-ink">Solo en dev · prueba de la fase 3.2</div>
+      <div className="flex h-8 items-center bg-estado-info-fondo px-4 text-sm font-bold text-ink">Solo en dev · pruebas de las fases 3.2 y 3.5</div>
       <main className={`flex flex-col gap-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8 ${LADOS}`}>
         <div className="flex items-center justify-between gap-2">
           <h1 className="font-display text-2xl font-bold text-navy-900">Prueba guiada</h1>
@@ -191,6 +265,7 @@ export default function ListaGuiada() {
 
         {falloAccion ? <Aviso tipo="error">{falloAccion}</Aviso> : null}
 
+        <h2 className="font-display text-xl font-bold text-navy-900">Prueba 3.2</h2>
         <ol aria-label="Pasos de la prueba" className="flex flex-col gap-3">
           {PASOS_3_2.map((p) => {
             const hecho = hechos[p];
@@ -225,6 +300,41 @@ export default function ListaGuiada() {
             Reenviar lo último
           </Boton>
           {reenvio ? <p className="text-base text-ink">Resultado: {reenvio}</p> : null}
+        </section>
+
+        <section className="flex flex-col gap-3" aria-labelledby="compuerta-3-5">
+          <h2 id="compuerta-3-5" className="font-display text-xl font-bold text-navy-900">
+            Compuerta 3.5
+          </h2>
+          <p className="text-base text-ink">Sigue los pasos en orden en cada teléfono. Marca cada uno cuando lo veas.</p>
+          <ol aria-label="Pasos de la compuerta 3.5" className="flex flex-col gap-3">
+            {PASOS_3_5.map((p) => {
+              const hecho = hechos35[p];
+              const { etiqueta, ayuda } = ETIQUETAS_3_5[p];
+              return (
+                <li key={p} className="flex flex-col gap-1">
+                  <Casilla
+                    tamano="pwa"
+                    disabled
+                    marcada={Boolean(hecho)}
+                    alCambiar={() => {}}
+                    etiqueta={hecho ? `${etiqueta} · ${horaBogota(hecho.hecho_en)}` : etiqueta}
+                  />
+                  {hecho ? null : (
+                    <>
+                      <p className="pl-9 text-base text-ink">{ayuda}</p>
+                      <div className="pl-9">
+                        <Boton variante="secundario" tamano="pwa" onClick={() => void marcar35(p)}>
+                          Marcar como hecho<span className="sr-only"> {etiqueta}</span>
+                        </Boton>
+                      </div>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {PASOS_3_5.every((p) => hechos35[p]) ? <Aviso tipo="ok">Completaste los {PASOS_3_5.length} pasos de la compuerta.</Aviso> : null}
         </section>
       </main>
     </div>

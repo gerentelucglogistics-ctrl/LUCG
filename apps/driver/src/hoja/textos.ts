@@ -205,6 +205,8 @@ export const TEXTOS_NO_SUBIDOS = {
   // WR-04: el servidor no aceptó la foto o la firma de una entrega ya registrada; reintentar no lo arregla.
   fotoRechazada: "No pudimos subir esta foto de la entrega. Avisa al coordinador",
   firmaRechazada: "No pudimos subir la firma de esta entrega. Avisa al coordinador",
+  // D-10 (3.5): el servidor guardó el rechazo en la bandeja de conflictos del coordinador.
+  loRevisaElCoordinador: "El coordinador lo revisa. No tienes que hacer nada más.",
 } as const;
 
 /** El texto de la API para un 4xx (p. ej. «Pide al coordinador que cree tu hoja de ruta de hoy») o `porDefecto`. */
@@ -222,6 +224,8 @@ export const TEXTOS_NOVEDAD = {
   acordeFecha: "Acordé otra fecha",
   fechaAcordada: "Fecha acordada",
   fechaAyuda: "Déjala vacía si no acordaron el día: queda «Reprogramado».",
+  // D-15 (3.5): la ruta no trae fecha máxima (ventana vencida o ruta de antes de 3.5); queda «Reprogramado» sin fecha.
+  fechaLaDecideElCoordinador: "La nueva fecha la decide el coordinador.",
   guardar: "Guardar novedad",
   guardada: "Novedad guardada.",
   guardadaAyuda: "Quedó guardada en el teléfono. Se sube sola cuando haya señal.",
