@@ -1,0 +1,226 @@
+"""Bandeja de conflictos: lista, resumen y detalle (fase 3.5, plan 08; D-02, D-04, D-06, D-07, D-09;
+Pitfalls 6 y 10).
+
+Servicio directo (`consulta`) sobre conflictos creados con `registrar`. La base local es compartida: cada
+prueba mira solo los conflictos que crea (por envío) o compara contra lo que había antes.
+"""
+
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.core.auth import Principal
+from app.modules.conflictos import consulta
+from app.modules.conflictos.consulta import EstadoBulto, avisos_y_acciones
+from app.modules.conflictos.errores import ConflictoNoEncontrado
+from app.modules.conflictos.esquemas import ConflictoOut
+from tests.conflictos.ayudas_consola import (
+    Registrado,
+    conflicto_entrega,
+    conflicto_novedad,
+    descartar,
+    envio_en_bodega,
+)
+from tests.conflictos.conftest import DOCUMENTO, RECAUDO, EntregaLista
+from tests.conftest import StorageFalso
+from tests.entregas.conftest import FabricaEntrega
+from tests.envios.conftest import Actores
+from tests.fabricas_bodega import EnvioBultos
+from tests.sync.conftest import Contexto
+
+
+@dataclass(frozen=True)
+class Bandeja:
+    """Dos abiertos (ENTREGA en la hoja de A, NOVEDAD sin hoja) y un DESCARTADO; el coordinador."""
+
+    entrega: Registrado
+    lista: EntregaLista
+    novedad: Registrado
+    en_bodega: EnvioBultos
+    descartado: Registrado
+    coordinador: Principal
+    abiertos_antes: int
+
+
+@pytest.fixture
+def bandeja(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    contexto: Contexto,
+    operacion: Actores,
+    principal_de: Callable[..., Principal],
+) -> Bandeja:
+    s = sesion_lucg
+    coordinador = principal_de("coordinador")
+    antes = consulta.resumen(s, coordinador).abiertos
+    lista = entrega_lista(bultos=2, reglas={"recaudo_permitido": True}, monto_recaudo=RECAUDO)
+    otra = entrega_lista(bultos=1)
+    en_bodega = envio_en_bodega(s, operacion)
+    ctx = contexto("repartidor_a", hoja=None)
+    entrega = conflicto_entrega(s, ctx, lista)
+    novedad = conflicto_novedad(s, ctx, en_bodega)
+    descartado = conflicto_entrega(s, ctx, otra, motivo="YA_ENTREGADO", fotos=0)
+    descartar(s, coordinador, descartado.id)
+    return Bandeja(entrega, lista, novedad, en_bodega, descartado, coordinador, antes)
+
+
+def _ids(conflictos: list[ConflictoOut]) -> list[uuid.UUID]:
+    return [c.id for c in conflictos]
+
+
+def test_listar_abiertos_por_hora_servidor(sesion_lucg: Session, bandeja: Bandeja) -> None:
+    b = bandeja
+    propios = {b.entrega.id, b.novedad.id, b.descartado.id}
+    abiertos = [c for c in consulta.listar(sesion_lucg, b.coordinador) if c.id in propios]
+    # Mismo instante de transacción (now()): a igual hora_servidor desempata el id.
+    esperado = sorted([b.entrega.id, b.novedad.id])
+    assert _ids(abiertos) == esperado
+    todos = consulta.listar(sesion_lucg, b.coordinador)
+    assert [c.hora_servidor for c in todos] == sorted((c.hora_servidor for c in todos), reverse=True)
+    descartados = consulta.listar(sesion_lucg, b.coordinador, estado="DESCARTADO")
+    assert b.descartado.id in _ids(descartados)
+    assert not {b.entrega.id, b.novedad.id} & set(_ids(descartados))
+
+
+def test_listar_filtra_por_hoja_y_envio(sesion_lucg: Session, bandeja: Bandeja) -> None:
+    b = bandeja
+    por_hoja = consulta.listar(sesion_lucg, b.coordinador, hoja_ruta_id=b.lista.hoja_id)
+    assert b.entrega.id in _ids(por_hoja) and b.novedad.id not in _ids(por_hoja)
+    por_envio = consulta.listar(sesion_lucg, b.coordinador, envio_id=b.en_bodega.envio_id)
+    assert _ids(por_envio) == [b.novedad.id]
+
+
+def test_fila_de_la_entrega(sesion_lucg: Session, bandeja: Bandeja) -> None:
+    b = bandeja
+    [c] = consulta.listar(sesion_lucg, b.coordinador, envio_id=b.lista.envio_id)
+    assert (c.tipo, c.motivo, c.estado, c.veces) == ("ENTREGA", "HOJA_CERRADA", "ABIERTO", 1)
+    assert c.hoja_ruta_id == b.lista.hoja_id and c.repartidor_nombre
+    assert [x.bulto_id for x in c.bultos] == b.lista.bultos
+    assert all(x.codigo_mostrado and x.estado == "EN_RUTA" for x in c.bultos)
+    assert c.hora_dispositivo == b.entrega.item.hora_dispositivo and c.resuelto_en is None
+    assert c.acciones_permitidas == ["APLICAR", "DESCARTAR"]
+
+
+def test_acciones_de_la_novedad_y_del_resuelto(sesion_lucg: Session, bandeja: Bandeja) -> None:
+    b = bandeja
+    [n] = consulta.listar(sesion_lucg, b.coordinador, envio_id=b.en_bodega.envio_id)
+    assert (n.tipo, n.hoja_ruta_id, n.acciones_permitidas) == ("NOVEDAD", None, ["DESCARTAR"])
+    d = consulta.detalle(sesion_lucg, b.coordinador, b.descartado.id)
+    assert (d.estado, d.acciones_permitidas, d.avisos) == ("DESCARTADO", [], [])
+    assert d.resuelto_en is not None and d.resuelto_por_nombre and d.motivo_resolucion == "Duplicado"
+    assert d.documento is None  # D-07: se borró al resolver
+
+
+def test_resumen_cuenta_abiertos(sesion_lucg: Session, bandeja: Bandeja) -> None:
+    b = bandeja
+    assert consulta.resumen(sesion_lucg, b.coordinador).abiertos == b.abiertos_antes + 2
+    assert consulta.resumen(sesion_lucg, b.coordinador, hoja_ruta_id=b.lista.hoja_id).abiertos >= 1
+    assert consulta.resumen(sesion_lucg, b.coordinador, envio_id=b.lista.envio_id).abiertos == 1
+    assert consulta.resumen(sesion_lucg, b.coordinador, envio_id=uuid.uuid4()).abiertos == 0
+
+
+def test_resumen_por_hoja_solo_la_hoja(sesion_lucg: Session, bandeja: Bandeja) -> None:
+    """El NOVEDAD sin hoja no cuenta en la hoja de la ENTREGA; el DESCARTADO tampoco (no está abierto)."""
+    b = bandeja
+    antes = consulta.resumen(sesion_lucg, b.coordinador, hoja_ruta_id=b.lista.hoja_id).abiertos
+    descartar(sesion_lucg, b.coordinador, b.entrega.id)
+    despues = consulta.resumen(sesion_lucg, b.coordinador, hoja_ruta_id=b.lista.hoja_id).abiertos
+    assert antes - despues == 1
+
+
+def test_detalle_de_la_entrega(
+    api: TestClient,
+    sesion_lucg: Session,
+    bandeja: Bandeja,
+    telefono_registrado: Callable[[str], dict[str, str]],
+    storage_falso: StorageFalso,
+) -> None:
+    b = bandeja
+    tel = telefono_registrado("repartidor_a")
+    foto, datos = next(iter(b.entrega.archivos.items()))
+    r = api.post(
+        f"/api/v1/evidencias/{foto}",
+        files={"archivo": ("foto.jpg", datos, "image/jpeg")},
+        headers={**tel, "Idempotency-Key": str(foto)},
+    )
+    assert r.status_code == 200, r.text
+    d = consulta.detalle(sesion_lucg, b.coordinador, b.entrega.id)
+    assert d.documento == f"CC ••••{DOCUMENTO[-4:]}"
+    assert DOCUMENTO not in d.model_dump_json()
+    assert (d.receptor_tipo, d.receptor_nombre) == ("DESTINATARIO", "Ana Pérez")
+    assert d.recaudo == Decimal(RECAUDO) and d.dispositivo_id
+    assert d.mapa and d.marca_ubicacion is None and d.precision_m == 12
+    por_id = {e.id: e for e in d.evidencias}
+    assert set(por_id) == set(b.entrega.archivos)
+    assert por_id[foto].subida and por_id[foto].url and por_id[foto].expira_en_segundos
+    assert all(e.url is None for i, e in por_id.items() if i != foto)
+    assert d.evidencias_pendientes == len(b.entrega.archivos) - 1
+    assert d.avisos == [] and d.acciones_permitidas == ["APLICAR", "DESCARTAR"]
+
+
+def test_detalle_de_la_novedad_avisa_en_bodega(sesion_lucg: Session, bandeja: Bandeja) -> None:
+    b = bandeja
+    d = consulta.detalle(sesion_lucg, b.coordinador, b.novedad.id)
+    assert (d.causa, d.nota, d.documento, d.evidencias, d.evidencias_pendientes) == (
+        "AUSENTE",
+        "No abrió nadie",
+        None,
+        [],
+        0,
+    )
+    assert d.causa_nombre
+    assert [(a.bulto_id, a.codigo, a.estado) for a in d.avisos] == [
+        (b.en_bodega.bultos[0], "EN_BODEGA", "DISPONIBLE_ASIGNACION")
+    ]
+
+
+def test_detalle_inexistente(sesion_lucg: Session, principal_de: Callable[..., Principal]) -> None:
+    with pytest.raises(ConflictoNoEncontrado):
+        consulta.detalle(sesion_lucg, principal_de("coordinador"), uuid.uuid4())
+
+
+_HOJA, _OTRA = uuid.uuid4(), uuid.uuid4()
+
+
+def _b(estado: str, hoja: uuid.UUID | None = _HOJA) -> EstadoBulto:
+    return EstadoBulto(uuid.uuid4(), estado, hoja)
+
+
+@pytest.mark.parametrize(
+    ("estado", "hoja", "codigo"),
+    [
+        ("ENTREGADO", _HOJA, "YA_ENTREGADO"),
+        ("ANULADO", None, "TERMINAL"),
+        ("SINIESTRADO", None, "TERMINAL"),
+        ("DEVUELTO_REMITENTE", None, "TERMINAL"),
+        ("ENTREGADO_TRANSPORTADOR_TERCERO", None, "TERMINAL"),
+        ("DEVUELTO_BODEGA", None, "EN_BODEGA"),
+        ("DISPONIBLE_ASIGNACION", None, "EN_BODEGA"),
+        ("ASIGNADO", _OTRA, "OTRA_HOJA"),
+        ("EN_RUTA", _OTRA, "OTRA_HOJA"),
+        ("ASIGNADO", _HOJA, None),
+        ("EN_RUTA", _HOJA, None),
+        ("FALTANTE", _HOJA, None),
+    ],
+)
+def test_avisos_por_estado(estado: str, hoja: uuid.UUID | None, codigo: str | None) -> None:
+    bulto = _b(estado, hoja)
+    avisos, _ = avisos_y_acciones("ENTREGA", "ABIERTO", [bulto], hoja_ruta_id=_HOJA)
+    assert [(a.bulto_id, a.codigo) for a in avisos] == ([(bulto.bulto_id, codigo)] if codigo else [])
+
+
+def test_acciones_permitidas() -> None:
+    def acciones(tipo: str, estado: str, *estados: str) -> list[str]:
+        return list(avisos_y_acciones(tipo, estado, [_b(e) for e in estados], hoja_ruta_id=_HOJA)[1])
+
+    assert acciones("ENTREGA", "ABIERTO", "FALTANTE", "ENTREGADO") == ["APLICAR", "DESCARTAR"]
+    assert acciones("ENTREGA", "ABIERTO", "ENTREGADO", "ENTREGADO") == ["DESCARTAR"]
+    assert acciones("NOVEDAD", "ABIERTO", "FALTANTE") == ["DESCARTAR"]
+    assert acciones("REPROGRAMADO", "ABIERTO", "EN_RUTA") == ["DESCARTAR"]
+    assert acciones("ENTREGA", "APLICADO", "ENTREGADO") == []
+    assert acciones("ENTREGA", "DESCARTADO", "FALTANTE") == []
