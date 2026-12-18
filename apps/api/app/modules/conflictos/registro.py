@@ -11,7 +11,8 @@ en un SAVEPOINT propio, solo con códigos de negocio (`clasificacion.es_de_negoc
   del primero si es del repartidor que reportó (CR-01: si el bulto ya está en la hoja de otro, null; así el
   recaudo nunca queda en la custodia de otro repartidor y la bandeja avisa OTRA_HOJA). Sin envío resoluble
   no escribe nada y devuelve False. El documento del receptor va a sus columnas y nunca al jsonb (D-07).
-  Upsert por id: dos lotes concurrentes dejan una sola fila con `veces = 2`.
+  Upsert por id: dos lotes concurrentes dejan una sola fila con `veces = 2`; si el segundo trae otro
+  contenido (otra huella), RechazoSync(ITEM_REUTILIZADO) como en `previo` (WR-06).
   La primera vez declara las evidencias del payload contra el conflicto (D-09) en su propio SAVEPOINT: una
   lista que no valida o un id de evidencia ya usado por otro ítem dejan el conflicto sin evidencias, nunca
   sin conflicto. En ese caso devuelve False (WR-02): el ítem responde `conflicto = false` para que el
@@ -73,6 +74,7 @@ _UPSERT = text(
     " values (:id, :item, :cuenta, :envio, :bultos, :hoja, :tipo, :motivo, :actor, :dispositivo, :lote,"
     " :hora, :huella, cast(:payload as jsonb), :documento_tipo, :documento)"
     " on conflict (id) do update set veces = app.conflictos_sync.veces + 1, ultimo_en = now()"
+    " where app.conflictos_sync.huella = excluded.huella"  # WR-06: otro contenido no se suma
     " returning (xmax = 0) as nuevo"
 )
 
@@ -202,7 +204,9 @@ def registrar(s: Session, ctx: ContextoLote, item: ItemSyncIn, motivo: str) -> b
             "documento_tipo": documento_tipo,
             "documento": documento,
         },
-    ).scalar_one()
+    ).scalar_one_or_none()
+    if nuevo is None:  # el mismo id con otra huella (carrera de dos lotes, WR-06)
+        raise RechazoSync(ITEM_REUTILIZADO)
     if nuevo:
         return _declarar(s, ctx, item, conflicto_id=conflicto_id, envio_id=envio_id, cuenta_id=cuenta_id)
     return True

@@ -44,7 +44,7 @@ from app.modules.dispositivos.dependencias import Telefono
 from app.modules.dispositivos.servicio import REVOCADO
 from app.modules.hojas_ruta.repartidor import hoja_de_hoy
 from app.modules.sync.comun import ContextoLote, evento_id_sync
-from app.modules.sync.errores import TELEFONO_DESACTIVADO, TIPO_NO_ADMITIDO
+from app.modules.sync.errores import TELEFONO_DESACTIVADO, TIPO_NO_ADMITIDO, RechazoSync
 from app.modules.sync.esquemas import ItemSyncIn, ItemSyncOut, LoteSyncIn
 from app.modules.sync.tipos import MANEJADORES
 
@@ -115,6 +115,9 @@ def _rechazo(s: Session, ctx: ContextoLote, item: ItemSyncIn, motivo: str) -> It
     punto = s.begin_nested()
     try:
         registrado = registro.registrar(s, ctx, item, motivo)
+    except RechazoSync as e:  # el mismo ítem con otro contenido (carrera de dos lotes, WR-06)
+        punto.rollback()
+        return _tecnico(item, e.codigo)
     except Exception as e:
         punto.rollback()
         sentry_sdk.capture_message(

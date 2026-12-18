@@ -77,7 +77,9 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
      conflicto invertiría el orden (deadlock). Un reenvío que llega mientras se resuelve no suma `veces`.
    - Así un conflicto APLICADO no se rechaza después con otro motivo (`YA_ENTREGADO`), y uno ABIERTO cuya causa
      desapareció no entra como INTENTO_EXITOSO dejando un conflicto huérfano (o una doble entrega al aplicarlo).
-   - El `insert … on conflict (id) do update` queda como red de seguridad para dos lotes concurrentes.
+   - El `insert … on conflict (id) do update` queda como red de seguridad para dos lotes concurrentes; solo suma
+     con la misma huella (`where huella = excluded.huella`): con otra, el segundo es `ITEM_REUTILIZADO` técnico,
+     igual que por `previo` (WR-06 de la revisión).
 4. **Contrato del lote (ADR-030 §3, D-03).** Campo **aditivo** `conflicto: bool = False` en `ItemSyncOut`: lo decide el
    servidor (regla 5), no rompe a un cliente viejo y no es un dato personal (la respuesta guardada sigue con solo ids,
    resultados, códigos y horas). `LoteSyncIn` no cambia.

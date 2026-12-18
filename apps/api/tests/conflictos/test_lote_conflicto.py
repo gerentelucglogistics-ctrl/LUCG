@@ -323,3 +323,23 @@ def test_evidencias_sin_declarar_no_se_promete_el_conflicto(
     assert _contar(s, _CONFLICTOS_DEL_ITEM, i=uuid.UUID(otro["id"])) == 1
     assert any("evidencias sin declarar" in m and otro["id"] in m for m in sentry)
     assert all(c.item.payload["receptor"]["documento"] not in m for m in sentry)
+
+
+def test_carrera_mismo_item_otro_contenido_es_item_reutilizado(
+    api: TestClient,
+    tel_a: dict[str, str],
+    sesion_lucg: Session,
+    item_entrega_cerrada: EntregaCerrada,
+    sentry: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WR-06: dos lotes concurrentes con el mismo ítem y otro contenido (el segundo no ve el conflicto en
+    `previo`): el segundo responde ITEM_REUTILIZADO técnico, sin `conflicto`, como en el camino secuencial."""
+    s, c = sesion_lucg, item_entrega_cerrada
+    assert _items(enviar(api, tel_a, lote([_guia(c)]))) == [("rechazado", "HOJA_CERRADA", True)]
+    monkeypatch.setattr(registro, "previo", lambda *_a: None)  # el otro lote aún no lo veía
+    otro = _guia(c)
+    otro["payload"] = {**otro["payload"], "observaciones": "otro contenido"}
+    assert _items(enviar(api, tel_a, lote([otro]))) == [("rechazado", "ITEM_REUTILIZADO", False)]
+    assert tuple(_conflicto(s, c)) == ("HOJA_CERRADA", 1, "ABIERTO")
+    assert any("ITEM_REUTILIZADO" in m for m in sentry)
