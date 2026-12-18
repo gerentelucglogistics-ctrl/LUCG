@@ -22,6 +22,7 @@ function novedad(extra: Record<string, unknown> = {}) {
     intentos_usados: 1,
     intentos_maximo: 3,
     ventana_vence: "2026-12-19",
+    reprogramar_hasta: "2026-12-21",
     agotado: false,
     fecha_acordada: null,
     repartidor_nombre: "Ana Ruiz",
@@ -249,7 +250,7 @@ describe("Novedades (D-15)", () => {
     ).toBeInTheDocument();
   });
 
-  it("FECHA_FUERA_DE_VENTANA: dice hasta qué día y limita el selector con el `ventana_vence` que dio la API (WR-03)", async () => {
+  it("FECHA_FUERA_DE_VENTANA: el selector llega hasta reprogramar_hasta de la fila y el rechazo dice hasta qué día (D-15)", async () => {
     permisos = ["novedades.ver", "novedades.decidir"];
     responder(() => ({ data: [DEVUELTA] }));
     POST.mockResolvedValue({
@@ -262,15 +263,15 @@ describe("Novedades (D-15)", () => {
     await userEvent.click(await within(tabla).findByRole("button", { name: "Reprogramar LUCG-0004" }));
     const dialogo = screen.getByRole("dialog");
     const campo = within(dialogo).getByLabelText("Fecha acordada");
-    expect(campo).not.toHaveAttribute("max"); // sin rechazo, la consola no deduce el límite
-    await userEvent.type(campo, "2026-12-22");
+    // El tope lo da la API en la fila (ADR-034 §11), no el `ventana_vence` que solo se muestra.
+    expect(campo).toHaveAttribute("max", "2026-12-21");
+    await userEvent.type(campo, "2026-12-21");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Reprogramar" }));
     expect(
       await within(dialogo).findByText(
         "La fecha acordada queda fuera de la ventana de intentos, que vence el 19 dic 2026. Elige una fecha hasta ese día.",
       ),
     ).toBeInTheDocument();
-    expect(within(dialogo).getByLabelText("Fecha acordada")).toHaveAttribute("max", "2026-12-19");
   });
 
   it("sin novedades muestra el vacío con instrucción", async () => {
