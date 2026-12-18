@@ -92,9 +92,14 @@ export function FilaBulto({ codigo, posicion, estado }: { codigo: string; posici
   );
 }
 
+const ENTREGADO = new Set<EstadoLocal>(["entregado", "entregado_pendiente"]);
+
 function TarjetaParada({ parada, estados }: { parada: Parada; estados: Map<string, EstadoLocal> }) {
   const nombre = parada.destinatario ?? parada.guia_lucg;
   const lugar = [parada.municipio, parada.zona].filter(Boolean).join(" · ");
+  // IN-04: «Cobrar» solo con el recaudo pendiente y ningún bulto entregado (el cobro va con la primera entrega).
+  const entregado = parada.bultos.some((b) => ENTREGADO.has(estados.get(b.bulto_id) ?? "por_recibir"));
+  const cobrar = parada.recaudo && parada.estado_recaudo === "PENDIENTE" && !entregado ? parada.recaudo : null;
   return (
     <Tarjeta className="flex flex-col gap-2 !p-4">
       {/* El nombre abre la parada, donde está «Entregar» (D-01). */}
@@ -109,7 +114,7 @@ function TarjetaParada({ parada, estados }: { parada: Parada; estados: Map<strin
       {parada.direccion ? <p className="text-base text-ink">{parada.direccion}</p> : null}
       {lugar ? <p className="text-base text-muted">{lugar}</p> : null}
       {parada.indicaciones ? <p className="text-base text-ink">{parada.indicaciones}</p> : null}
-      {parada.recaudo ? <p className="text-xl font-bold text-ink">{textoCobrar(parada.recaudo)}</p> : null}
+      {cobrar ? <p className="text-xl font-bold text-ink">{textoCobrar(cobrar)}</p> : null}
       <ul className="flex flex-col divide-y divide-line rounded-control border border-line">
         {parada.bultos.map((b) => (
           <FilaBulto key={b.bulto_id} codigo={b.codigo_mostrado} posicion={b.posicion} estado={estados.get(b.bulto_id) ?? "por_recibir"} />

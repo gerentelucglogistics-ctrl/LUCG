@@ -82,8 +82,8 @@ const bulto = (id: string, estado_local: BultoRuta["estado_local"] = "en_ruta"):
   estado_local,
 });
 
-async function guardarRuta(p: Parada, bultos: BultoRuta[] = [bulto("b1")]) {
-  await db.rutas.put({ fecha: FECHA, version: "v1", generada_en: `${FECHA}T12:00:00Z`, descargada_en: `${FECHA}T12:01:00Z`, hoja: null, paradas: [p] });
+async function guardarRuta(p: Parada, bultos: BultoRuta[] = [bulto("b1")], hoja: RutaGuardada["hoja"] = null) {
+  await db.rutas.put({ fecha: FECHA, version: "v1", generada_en: `${FECHA}T12:00:00Z`, descargada_en: `${FECHA}T12:01:00Z`, hoja, paradas: [p] });
   await db.bultos_ruta.bulkPut(bultos);
 }
 
@@ -395,5 +395,34 @@ describe("Entrega (R42)", () => {
     montar();
     expect(await screen.findByText("Esta parada no está en tu ruta")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Mi hoja/ })).toHaveAttribute("href", "/");
+  });
+
+  describe("IN-02, D-03 y D-12 (3.4)", () => {
+    it("sin bultos en ruta no pide la ubicación", async () => {
+      await guardarRuta(parada(), [bulto("b1", "recibido")]);
+      montar();
+      expect(await screen.findByText("No hay bultos en ruta para entregar")).toBeInTheDocument();
+      expect(simulado.tomarPosicion).not.toHaveBeenCalled();
+    });
+
+    it("con la hoja CERRADA no ofrece entregar ni pide la ubicación", async () => {
+      await guardarRuta(parada(), [bulto("b1")], { id: "h1", numero: 1, estado: "CERRADA", vehiculo_placa: "ABC123" });
+      montar();
+      expect(await screen.findByText(/Tu hoja ya está cerrada/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Guardar entrega" })).not.toBeInTheDocument();
+      expect(simulado.tomarPosicion).not.toHaveBeenCalled();
+    });
+
+    it("después de una novedad sigue entregando el bulto que tiene el repartidor (reintento del mismo día)", async () => {
+      await guardarRuta(parada(), [bulto("b1", "con_novedad"), bulto("b2", "novedad_pendiente")], { id: "h1", numero: 1, estado: "EN_CURSO", vehiculo_placa: "ABC123" });
+      montar();
+      await guardarBoton();
+      expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+      expect(simulado.tomarPosicion).toHaveBeenCalledTimes(1);
+      await llenar();
+      await tomarFoto();
+      await guardar();
+      expect(enviado().bultos).toEqual(["b1", "b2"]);
+    });
   });
 });

@@ -129,10 +129,33 @@ describe("Paradas (R41, D-10)", () => {
   });
 
   it("con recaudo muestra «Cobrar $85.000»; sin recaudo, nada", () => {
-    pintar(<Paradas ruta={ruta([parada({ recaudo: "85000.00" }), parada()])} bultos={[]} />);
+    pintar(<Paradas ruta={ruta([parada({ recaudo: "85000.00", estado_recaudo: "PENDIENTE" }), parada()])} bultos={[]} />);
     const cobros = screen.getAllByText(/^Cobrar/);
     expect(cobros).toHaveLength(1);
     expect(cobros[0].textContent?.replace(/\s/g, " ")).toBe("Cobrar $ 85.000");
+  });
+
+  it("IN-04: con el recaudo COBRADO o un bulto entregado ya no dice «Cobrar»", () => {
+    const cobrado = parada({ recaudo: "85000.00", estado_recaudo: "COBRADO" });
+    const conEntrega = parada({
+      recaudo: "50000.00",
+      estado_recaudo: "PENDIENTE",
+      bultos: [
+        { bulto_id: "p1", codigo_mostrado: "Y-01", posicion: "1/2", estado: "EN_RUTA" },
+        { bulto_id: "p2", codigo_mostrado: "Y-02", posicion: "2/2", estado: "EN_RUTA" },
+      ],
+    });
+    pintar(<Paradas ruta={ruta([cobrado, conEntrega])} bultos={[bulto("p1", "entregado_pendiente"), bulto("p2", "en_ruta")]} />);
+    expect(screen.queryByText(/^Cobrar/)).not.toBeInTheDocument();
+  });
+
+  it("muestra la novedad, el reprogramado y la novedad por subir con su texto", () => {
+    const p = parada({
+      bultos: ["b1", "b2", "b3"].map((id, i) => ({ bulto_id: id, codigo_mostrado: `Z-0${i + 1}`, posicion: `${i + 1}/3`, estado: "EN_RUTA" as const })),
+    });
+    pintar(<Paradas ruta={ruta([p])} bultos={[bulto("b1", "novedad_pendiente"), bulto("b2", "con_novedad"), bulto("b3", "reprogramado")]} />);
+    const filas = screen.getAllByRole("listitem").filter((li) => !li.querySelector("li"));
+    expect(filas.map((f) => f.lastElementChild?.textContent)).toEqual(["Novedad · por subir", "Con novedad", "Reprogramado"]);
   });
 
   it("muestra el estado local de cada bulto", () => {
