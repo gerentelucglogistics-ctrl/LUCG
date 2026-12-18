@@ -11,9 +11,13 @@
 - `POST /hojas-ruta/{hoja_id}/asignaciones`, `/desasignaciones` y `/movimientos` (`hojas_ruta.asignar`,
   `Idempotency-Key`): ASIGNADO, DESASIGNADO y el movimiento entre hojas (D-07, D-09, D-12). Solo por escaneo:
   ninguna ruta asigna por lista ni por zona (D-13).
+- `GET /hojas-ruta/{hoja_id}/cierre` (`hojas_ruta.cierre`): resumen del cierre de ruta (fase 3.4, D-11).
+- `POST /hojas-ruta/{hoja_id}/retornos` (`hojas_ruta.cierre`, `Idempotency-Key`): escaneo de retorno de bodega
+  con el reintentar automático (D-09, D-10, D-16).
 
 `hojas_ruta.ver`, `hojas_ruta.asignar` y `hojas_ruta.salida` = superadministrador, coordinador y bodega;
-`hojas_ruta.crear` = superadministrador y coordinador (T-3.1-32). Sin permiso de router: cada ruta declara el
+`hojas_ruta.crear` = superadministrador y coordinador (T-3.1-32); `hojas_ruta.cierre` = superadministrador,
+coordinador y bodega. Sin permiso de router: cada ruta declara el
 suyo (`test_toda_ruta_declara_permiso`). Las rutas del repartidor (`/hojas-ruta/mia...`) van en un router
 aparte que se incluye **antes** que este, para que `mia` no se lea como `{hoja_id}`.
 """
@@ -28,7 +32,7 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia
 from app.modules.bodega.esquemas import LecturaBodegaIn
-from app.modules.hojas_ruta import asignacion, hojas
+from app.modules.hojas_ruta import asignacion, cierre, hojas
 from app.modules.hojas_ruta.errores import FechaYSinCerrar
 from app.modules.hojas_ruta.esquemas import (
     AsignacionIn,
@@ -44,6 +48,7 @@ from app.modules.hojas_ruta.esquemas import (
     MovimientoOut,
     SalidaIn,
 )
+from app.modules.hojas_ruta.esquemas_cierre import CierreOut, RetornoIn, RetornoOut
 
 router = APIRouter(prefix="/hojas-ruta", tags=["hojas_ruta"])
 
@@ -52,11 +57,13 @@ _puede_ver = requiere_permiso("hojas_ruta.ver")
 _puede_crear = requiere_permiso("hojas_ruta.crear")
 _puede_despachar = requiere_permiso("hojas_ruta.salida")
 _puede_asignar = requiere_permiso("hojas_ruta.asignar")
+_puede_cerrar = requiere_permiso("hojas_ruta.cierre")
 
 LectorDep = Annotated[Principal, Depends(_puede_ver)]
 CreadorDep = Annotated[Principal, Depends(_puede_crear)]
 DespachadorDep = Annotated[Principal, Depends(_puede_despachar)]
 AsignadorDep = Annotated[Principal, Depends(_puede_asignar)]
+CierreDep = Annotated[Principal, Depends(_puede_cerrar)]
 
 
 @router.get("", response_model=list[HojaResumenOut], operation_id="hojas_listar")
@@ -130,3 +137,18 @@ def mover(
 ) -> MovimientoOut:
     """Mueve a esta hoja un bulto asignado en otra: DESASIGNADO y ASIGNADO en una transacción."""
     return asignacion.mover(s, p, hoja_id, datos, clave)
+
+
+@router.get("/{hoja_id}/cierre", response_model=CierreOut, operation_id="hojas_cierre")
+def resumen_cierre(hoja_id: uuid.UUID, p: CierreDep, s: SesionDep) -> CierreOut:
+    """Resumen del cierre: entregados, sin resolver, retornados, faltantes, asignados sin recoger y el
+    teléfono del repartidor. No escribe nada."""
+    return cierre.resumen_cierre(s, p, hoja_id)
+
+
+@router.post("/{hoja_id}/retornos", response_model=RetornoOut, operation_id="hojas_retornar")
+def retornar(
+    hoja_id: uuid.UUID, datos: RetornoIn, p: CierreDep, s: SesionDep, clave: ClaveIdempotencia
+) -> RetornoOut:
+    """Bodega escanea un bulto que vuelve: RETORNO_BODEGA y, si quedan intentos, disponible para otra hoja."""
+    return cierre.retornar(s, p, hoja_id, datos, clave)
