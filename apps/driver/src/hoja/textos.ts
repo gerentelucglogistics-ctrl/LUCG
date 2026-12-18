@@ -2,7 +2,7 @@
 // que respondió la API.
 import type { EstadoLocal } from "../db";
 import { FalloApi, type RecepcionOut, type ResultadoRepartidor } from "./consultas";
-import { pesos } from "./formato";
+import { fechaCorta, pesos } from "./formato";
 
 export type TipoResultado = "ok" | "info" | "alerta" | "error";
 
@@ -174,3 +174,37 @@ export const TEXTOS_NO_SUBIDOS = {
 export function textoFallo(e: unknown, porDefecto: string): string {
   return e instanceof FalloApi && e.estado < 500 && e.detalle ? e.detalle : porDefecto;
 }
+
+/** Pantalla «Reportar novedad» (R44; UI-SPEC 0.3: «¿Por qué no se entregó?», «Guardar novedad», «Novedad guardada.»). */
+export const TEXTOS_NOVEDAD = {
+  titulo: "Reportar novedad",
+  volver: "Volver a la parada",
+  causa: "¿Por qué no se entregó?",
+  observacion: "Observación",
+  observacionOpcional: "Observación (opcional)",
+  acordeFecha: "Acordé otra fecha",
+  fechaAcordada: "Fecha acordada",
+  fechaAyuda: "Déjala vacía si no acordaron el día: queda «Reprogramado».",
+  guardar: "Guardar novedad",
+  guardada: "Novedad guardada.",
+  guardadaAyuda: "Quedó guardada en el teléfono. Se sube sola cuando haya señal.",
+  sinSenal: "Funciona sin señal: la novedad se guarda en el teléfono y se sube sola.",
+  eligeCausa: "Elige una causa.",
+  faltaFoto: "Toma al menos una foto.",
+  faltaNota: "Escribe la observación.",
+  falloGuardar: "No pudimos guardar la novedad en el teléfono. Toca «Reintentar».",
+  falloRuta: "No pudimos leer la ruta guardada. Toca «Reintentar».",
+  reintentar: "Reintentar",
+  sinBultos: "No hay bultos para reportar",
+  sinBultosAyuda: "Inicia la ruta en «Mi hoja» o revisa si ya los entregaste.",
+  hojaCerrada: "Tu hoja ya está cerrada. Si falta algo, avisa al coordinador.",
+  noEsta: "Esta parada no está en tu ruta",
+  noEstaAyuda: "Actualiza la ruta en «Mi hoja».",
+  sinCausas: "Descarga la ruta otra vez para reportar la novedad. Toca «Actualizar» en «Mi hoja».",
+  irAMiHoja: "Ir a «Mi hoja»",
+  buscandoUbicacion: "Buscando ubicación…",
+  sinUbicacion: "Sin ubicación: la novedad se guarda igual.",
+} as const;
+
+/** La fecha acordada va de hoy a `hasta` (ADR-033 §4); la API la revalida (`FECHA_ACORDADA_INVALIDA`). */
+export const textoFechaFuera = (hasta: string) => `Elige una fecha entre hoy y el ${fechaCorta(hasta)}.`;

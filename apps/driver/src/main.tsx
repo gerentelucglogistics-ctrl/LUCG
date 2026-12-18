@@ -6,6 +6,7 @@ import { Aviso, Boton } from "@lucg/ui";
 import { createBrowserRouter, Navigate, RouterProvider, useRouteError, type RouteObject } from "react-router-dom";
 import { reintentarConsulta } from "./hoja/consultas";
 import Entrega from "./entrega/Entrega";
+import Novedad from "./entrega/Novedad";
 import Parada from "./entrega/Parada";
 import { MiHoja } from "./hoja/MiHoja";
 import { Guardia } from "./sesion/Guardia";
@@ -81,7 +82,7 @@ function conCompuertas(pantalla: React.ReactNode) {
 }
 
 /**
- * Rutas del driver en todos los ambientes (D-01): ingreso, «Mi hoja», la parada y su entrega detrás de las mismas
+ * Rutas del driver en todos los ambientes (D-01): ingreso, «Mi hoja», la parada, su entrega y su novedad detrás de las mismas
  * compuertas, y diagnóstico. La lista guiada de 3.2 se agrega solo si se pasa (`PROTOTIPOS`, D-19); cualquier otra ruta
  * vuelve a «Mi hoja».
  */
@@ -99,6 +100,7 @@ export function crearRutas(ListaGuiada: React.ComponentType | null): RouteObject
     { path: "/", element: conCompuertas(<MiHoja />), errorElement: <ErrorPantalla /> },
     { path: "/parada/:envioId", element: conCompuertas(<Parada />), errorElement: <ErrorPantalla /> },
     { path: "/parada/:envioId/entrega", element: conCompuertas(<Entrega />), errorElement: <ErrorPantalla /> },
+    { path: "/parada/:envioId/novedad", element: conCompuertas(<Novedad />), errorElement: <ErrorPantalla /> },
     { path: "/diagnostico", element: <Diagnostico /> },
     { path: "*", element: <Navigate to="/" replace /> },
   ];

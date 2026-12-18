@@ -109,7 +109,8 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
       await db.meta.put({ clave: "ultima_descarga", valor: descargada_en });
 
       const anterior = await db.rutas.get(r.fecha);
-      if (anterior && anterior.version === r.version) return { ruta: anterior, cambios: { quitados: 0, nuevos: 0 } };
+      // Una copia guardada por la app de 3.3 no trae las causas: se reescribe aunque la versión sea la misma.
+      if (anterior && anterior.version === r.version && anterior.causas) return { ruta: anterior, cambios: { quitados: 0, nuevos: 0 } };
 
       const previos = new Set((await db.bultos_ruta.where("fecha").equals(r.fecha).primaryKeys()) as string[]);
       const pendientes = pendientesPorBulto(cola);
@@ -126,7 +127,7 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
         })),
       );
       const lecturas: Lectura[] = r.lecturas.map((l) => ({ fecha: r.fecha, codigo: l.codigo, resultado: l.resultado, bulto_id: l.bulto_id ?? null }));
-      const ruta: RutaGuardada = { fecha: r.fecha, version: r.version, generada_en: r.generada_en, descargada_en, hoja: r.hoja, paradas: r.paradas };
+      const ruta: RutaGuardada = { fecha: r.fecha, version: r.version, generada_en: r.generada_en, descargada_en, hoja: r.hoja, paradas: r.paradas, causas: r.causas };
       const nuevos = new Set(bultos.map((b) => b.bulto_id));
 
       await borrarFechas([r.fecha]);

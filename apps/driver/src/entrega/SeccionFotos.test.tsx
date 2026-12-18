@@ -56,6 +56,13 @@ describe("SeccionFotos (D-11, R45)", () => {
     expect(clic).toHaveBeenCalledTimes(2);
   });
 
+  it("muestra el texto de guía que le pasa la pantalla (novedad, 3.4 D-02)", async () => {
+    render(<SeccionFotos guia="LUCG-1" fotos={[]} onCambio={vi.fn()} guardarBorrador={vi.fn()} textoGuia="Toma la fachada o la puerta, sin rostros ni documentos." />);
+    await userEvent.click(screen.getByRole("button", { name: "Tomar foto" }));
+    expect(screen.getByText("Toma la fachada o la puerta, sin rostros ni documentos.")).toBeInTheDocument();
+    expect(screen.queryByText(/Fotografía el bulto y la puerta/)).not.toBeInTheDocument();
+  });
+
   it("el input solo abre la cámara trasera", () => {
     render(<Envoltorio guardar={vi.fn().mockResolvedValue(undefined)} />);
     expect(entrada()).toHaveAttribute("accept", "image/*");

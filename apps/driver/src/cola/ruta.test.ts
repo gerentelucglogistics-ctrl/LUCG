@@ -123,6 +123,16 @@ describe("descargarRuta (D-07, D-08)", () => {
     expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("recibido_pendiente");
   });
 
+  it("guarda las causas de la ruta y reescribe una copia de la misma versión que no las traía (3.4, D-02)", async () => {
+    const causas = [{ codigo: "AUSENTE", nombre: "Destinatario ausente", categoria: "Destinatario", exige_foto: true, exige_nota: false }];
+    GET.mockResolvedValue({ data: { ...respuesta(TRES), causas } });
+    await descargarRuta();
+    expect((await leerRutaActual())?.causas).toEqual(causas);
+    await db.rutas.update(HOY, { causas: undefined });
+    await descargarRuta();
+    expect((await leerRutaActual())?.causas).toEqual(causas);
+  });
+
   it.each([
     ["error HTTP", () => GET.mockResolvedValueOnce({ error: { title: "SIN_HOJA" }, response: { status: 404 } })],
     ["sin red", () => GET.mockRejectedValueOnce(new TypeError("Failed to fetch"))],
