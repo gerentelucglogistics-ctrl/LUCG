@@ -6,6 +6,9 @@
 // foto con el 200 del servidor: 404 (evidencia aún no declarada), 5xx, 401 o sin red → se reintenta en el siguiente
 // ciclo; 403, 413 o 422 → queda `rechazada` con su motivo (WR-04): no se vuelve a subir, no cuenta como «por subir» y
 // aparece en «No se pudo subir» hasta que el repartidor la ve. Nunca se pierde una evidencia sin que él lo sepa.
+// 3.5 (D-09, ADR-034 §5): un ítem rechazado con `conflicto` quedó en la bandeja del coordinador con sus evidencias
+// declaradas contra el conflicto, así que sus fotos suben aunque el ítem siga en la cola; las de un rechazo técnico (sin
+// `conflicto`) se retienen como en 3.3. Borrar el ítem de la cola no borra sus fotos (Pitfall 12): siguen hasta el 200.
 import { db } from "../db";
 import type { api as ApiReal } from "../lib";
 import { conReintento } from "./almacen";
@@ -67,8 +70,11 @@ export function crearSubidorEvidencias(deps: DepsEvidencias) {
     });
     res.pendientes = fotos.length;
     if (!fotos.length) return res;
-    // Una ENTREGA pendiente, enviando o rechazada sigue en la cola y retiene sus fotos (T-3.3-55).
-    const enCola = new Set(await conReintento(() => db.eventos_pendientes.toCollection().primaryKeys()));
+    // Una ENTREGA o NOVEDAD pendiente, enviando o rechazada sin conflicto sigue en la cola y retiene sus fotos
+    // (T-3.3-55); la rechazada con conflicto ya las tiene declaradas en el servidor y las libera (D-09).
+    const enCola = new Set(
+      await conReintento(() => db.eventos_pendientes.filter((e) => !(e.estado === "rechazado" && e.conflicto === true)).primaryKeys()),
+    );
     for (const f of fotos.filter((x) => !enCola.has(x.entrega_id))) {
       const fila = await conReintento(() => db.fotos_pendientes.get(f.id));
       if (!fila) { res.pendientes -= 1; continue; }

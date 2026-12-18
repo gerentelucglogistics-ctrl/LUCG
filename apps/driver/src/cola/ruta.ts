@@ -26,6 +26,11 @@ export interface CambiosRuta {
 const esBloqueante = (e: EventoPendiente) => e.estado === "pendiente" || e.estado === "enviando" || (e.estado === "rechazado" && !e.visto);
 /** Rechazo que el repartidor ya vio: ya no se muestra y se borra con los datos de su día o al salir (IN-03). */
 const esRechazoVisto = (e: EventoPendiente) => e.estado === "rechazado" && e.visto === true;
+/**
+ * Rechazo visto cuyas fotos nunca subirán: el técnico. Las de uno con `conflicto` están declaradas en el servidor y
+ * suben aunque el ítem ya no esté (D-09, Pitfall 12): no se borran y, mientras sigan por subir, impiden salir.
+ */
+const esRechazoVistoSinFotosPorSubir = (e: EventoPendiente) => esRechazoVisto(e) && e.conflicto !== true;
 
 /** Estado local que deja en el bulto cada tipo de ítem mientras sigue por subir (Pitfall 9). */
 const PENDIENTE_POR_TIPO: Record<string, EstadoLocal> = {
@@ -53,14 +58,14 @@ function pendientesPorBulto(cola: EventoPendiente[]): Map<string, EstadoLocal> {
 const CON_FOTOS = new Set(["ENTREGA", "NOVEDAD"]);
 
 /**
- * Borra rechazados ya vistos y las fotos y firma de los que son ENTREGA o NOVEDAD (IN-03, Pitfall 8): esas evidencias
- * nunca se subirán. Las fotos de un ítem aceptado (que ya salió de la cola) no se tocan. Corre dentro de una
- * transacción sobre `eventos_pendientes` y `fotos_pendientes`.
+ * Borra rechazados ya vistos y las fotos y firma de los que son ENTREGA o NOVEDAD sin `conflicto` (IN-03, Pitfall 8):
+ * esas evidencias nunca se subirán. Las de un rechazado con conflicto (D-09, Pitfall 12) y las de un ítem aceptado (que
+ * ya salió de la cola) no se tocan. Corre dentro de una transacción sobre `eventos_pendientes` y `fotos_pendientes`.
  */
 async function borrarRechazosVistos(vistos: EventoPendiente[]): Promise<void> {
   if (!vistos.length) return;
   await db.eventos_pendientes.bulkDelete(vistos.map((e) => e.id));
-  const conFotos = vistos.filter((e) => CON_FOTOS.has(e.tipo)).map((e) => e.id);
+  const conFotos = vistos.filter((e) => CON_FOTOS.has(e.tipo) && esRechazoVistoSinFotosPorSubir(e)).map((e) => e.id);
   if (conFotos.length) await db.fotos_pendientes.where("entrega_id").anyOf(conFotos).delete();
 }
 
@@ -237,8 +242,9 @@ export async function borrarDatosLocales({ conservarTelefono = false }: { conser
       if (propios.some(esBloqueante)) throw new Error("HAY_PENDIENTES");
       // WR-05: fotos y firmas por subir (o rechazadas sin ver) también bloquean. La ENTREGA ya salió de la cola, pero
       // mientras su evidencia no esté en el servidor la entrega no queda completa (D-20); con otro usuario nunca subiría.
-      // Las de una ENTREGA rechazada y vista no cuentan: nunca subirán y se borran aquí abajo (IN-03).
-      const deRechazosVistos = new Set(propios.filter(esRechazoVisto).map((e) => e.id));
+      // Las de una ENTREGA rechazada y vista no cuentan: nunca subirán y se borran aquí abajo (IN-03). Las de un
+      // rechazado con conflicto sí cuentan: suben (D-09).
+      const deRechazosVistos = new Set(propios.filter(esRechazoVistoSinFotosPorSubir).map((e) => e.id));
       const fotoBloqueante = await db.fotos_pendientes
         .filter(
           (f) =>

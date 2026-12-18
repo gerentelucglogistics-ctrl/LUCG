@@ -14,7 +14,7 @@ function evento(n: number, extra: Partial<EventoPendiente> = {}): EventoPendient
 const bultoRuta = (bulto_id: string): BultoRuta => ({ bulto_id, fecha: "2026-12-03", envio_id: "E1", guia: "LUCG000000123", codigo_mostrado: "LUCG000000123-01", posicion: "1 de 1", estado: "ASIGNADO", estado_local: "recibido_pendiente" });
 
 /** Cliente simulado con la forma de openapi-fetch: { data, error, response }. */
-function clienteSimulado(responder?: (cuerpo: { lote_id: string; items: Item[] }) => { status: number; items?: { id: string; resultado: string; motivo?: string }[]; error?: unknown } | Error) {
+function clienteSimulado(responder?: (cuerpo: { lote_id: string; items: Item[] }) => { status: number; items?: { id: string; resultado: string; motivo?: string; conflicto?: boolean }[]; error?: unknown } | Error) {
   const POST = vi.fn(async (ruta: string, init: Llamada[1]) => {
     if (ruta !== "/api/v1/sync/eventos") return { data: { fotos: [] }, response: { status: 200, ok: true } };
     const r = responder ? responder(init.body) : { status: 200 };
@@ -533,5 +533,44 @@ describe("X-Cola-Restante (D-11)", () => {
     const c = clienteSimulado();
     await crear(c).s.sincronizar();
     expect(restantes(c)).toEqual(["0"]);
+  });
+});
+
+describe("rechazo que fue a la bandeja del coordinador (3.5, D-10)", () => {
+  it("conflicto: un rechazado con conflicto = true queda marcado y sin ver", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    const c = clienteSimulado(() => ({ status: 200, items: [{ id: evento(1).id, resultado: "rechazado", motivo: "HOJA_CERRADA", conflicto: true }] }));
+    await crear(c).s.sincronizar();
+    expect(await db.eventos_pendientes.get(evento(1).id)).toMatchObject({ estado: "rechazado", motivo: "HOJA_CERRADA", conflicto: true, visto: false });
+  });
+
+  it("conflicto: una respuesta sin el campo (guardada antes de 3.5) se trata como conflicto = false", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    const c = clienteSimulado(() => ({ status: 200, items: [{ id: evento(1).id, resultado: "rechazado", motivo: "NO_EN_TU_HOJA" }] }));
+    await crear(c).s.sincronizar();
+    expect(await db.eventos_pendientes.get(evento(1).id)).toMatchObject({ estado: "rechazado", conflicto: false, visto: false });
+  });
+
+  it("conflicto: un rechazado con conflicto tampoco se vuelve a enviar", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    const c = clienteSimulado(() => ({ status: 200, items: [{ id: evento(1).id, resultado: "rechazado", motivo: "HOJA_CERRADA", conflicto: true }] }));
+    await crear(c).s.sincronizar();
+    await crear(c).s.sincronizar();
+    expect(llamadasEventos(c)).toHaveLength(1);
+  });
+
+  it("IN-05: bulto REPROGRAMADO con [RUTA_INICIADA aceptada, NOVEDAD rechazada] queda en_ruta y el servidor EN_RUTA", async () => {
+    const novedad = evento(2, { tipo: "NOVEDAD", payload: { envio_id: "E1", bultos: ["b1"], causa: "AUSENTE", evidencias: [] } });
+    await db.eventos_pendientes.bulkAdd([iniciada(1, "b1"), novedad]);
+    await db.bultos_ruta.add(conBulto("b1", "novedad_pendiente", "REPROGRAMADO"));
+    await crear(respondiendo({ [novedad.id]: "rechazado" })).s.sincronizar();
+    expect(await db.bultos_ruta.get("b1")).toMatchObject({ estado_local: "en_ruta", estado: "EN_RUTA" });
+  });
+
+  it("IN-05: el retorno REPROGRAMADO → EN_RUTA no abre otros retrocesos (un duplicado tardío no devuelve un ENTREGADO)", async () => {
+    await db.eventos_pendientes.add(iniciada(1, "b1"));
+    await db.bultos_ruta.add(conBulto("b1", "entregado", "ENTREGADO"));
+    await crear(respondiendo({ [evento(1).id]: "duplicado" })).s.sincronizar();
+    expect(await db.bultos_ruta.get("b1")).toMatchObject({ estado_local: "entregado", estado: "ENTREGADO" });
   });
 });
