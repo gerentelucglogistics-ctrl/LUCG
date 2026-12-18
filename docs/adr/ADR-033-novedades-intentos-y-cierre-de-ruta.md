@@ -241,6 +241,12 @@ eventos ni filas nuevas en la matriz.
   NOVEDAD_DECISION si la política la bloquearía ese día (`momento_del_dia(fecha, hora del hecho)`): fuera de la
   ventana o sin intentos, salvo un intento extra sin usar. Rige igual para la decisión de la consola, el REPROGRAMADO
   del coordinador y el ítem REPROGRAMADO de la cola (que se rechaza entero). Reprogramar sin fecha sigue valiendo.
+- **WR-04, la consola no inventa la hora del dispositivo (regla 7, §7).** Las decisiones de `POST
+  /novedades/decisiones` (NOVEDAD_DECISION y el REPROGRAMADO del coordinador) se guardan con `hora_dispositivo` nula,
+  como el FALTANTE del cierre, en vez de copiar el reloj de la API. Su hora del hecho es la del servidor: la política
+  lee esos eventos con `coalesce(app.hora_efectiva(v), v.hora_servidor)`. Un INTENTO_FALLIDO sin hora efectiva sigue
+  sin contar. `app.hora_efectiva` no cambia. El retorno y el regreso siguen pidiendo la hora del dispositivo de la
+  consola, porque son escaneos.
 
 ## Consecuencias
 + La novedad funciona sin red, entra completa o nada y reenviar nunca duplica; la política de intentos se aplica en toda

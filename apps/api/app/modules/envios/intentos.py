@@ -125,13 +125,15 @@ def politica(
 # --- lectores ---------------------------------------------------------------------------------------------
 
 # Hechos de la política por envío, con la hora efectiva (D-17 de 3.3) y sin conflictos (ADR-030 §4).
+# WR-04 de la revisión de 3.4 (regla 7): las decisiones y el REPROGRAMADO de la consola se guardan sin hora
+# del dispositivo; su hora del hecho es la del servidor. Un INTENTO_FALLIDO sin hora efectiva no cuenta.
 _HECHOS = text(
-    "select v.envio_id, v.tipo::text as tipo, app.hora_efectiva(v) as hora,"
+    "select v.envio_id, v.tipo::text as tipo, coalesce(app.hora_efectiva(v), v.hora_servidor) as hora,"
     " v.payload ->> 'decision' as decision, v.payload ->> 'fecha_acordada' as fecha_acordada"
     " from app.eventos v"
     " where v.envio_id = any(:envios) and v.actor_tipo = 'USUARIO'"
     " and v.tipo in ('INTENTO_FALLIDO', 'NOVEDAD_DECISION', 'REPROGRAMADO')"
-    " and app.hora_efectiva(v) is not null"
+    " and (v.tipo <> 'INTENTO_FALLIDO' or app.hora_efectiva(v) is not null)"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
 )
 _ENVIOS = text(

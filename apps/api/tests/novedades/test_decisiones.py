@@ -237,6 +237,29 @@ def test_reprogramar_con_novedad_registra_reprogramado_del_coordinador(
     assert eventos(s, e.envio_id, "NOVEDAD_DECISION") == []
 
 
+def test_la_consola_no_inventa_la_hora_del_dispositivo(
+    sesion_lucg: Session, operacion: Operacion, decidir: Decidir
+) -> None:
+    """WR-04 (revisión de 3.4, regla 7): la decisión y el REPROGRAMADO de la consola se guardan sin
+    `hora_dispositivo`; la política los toma con la hora del servidor (la fecha acordada sigue vigente)."""
+    s = sesion_lucg
+    reprogramado = con_novedad(s, operacion, cuenta(s))
+    assert decidir(reprogramado, "REPROGRAMAR", fecha_acordada=_fecha(1)).status_code == 200
+    extra = devuelto(s, operacion, cuenta(s, intentos_max=1))
+    assert decidir(extra, "INTENTO_EXTRA", motivo=MOTIVO).status_code == 200
+    filas = [
+        *eventos(s, reprogramado.envio_id, "REPROGRAMADO"),
+        *eventos(s, extra.envio_id, "NOVEDAD_DECISION"),
+    ]
+    assert len(filas) == 2
+    for ev in filas:
+        hora = s.execute(text("select hora_dispositivo from app.eventos where id = :i"), {"i": ev["id"]})
+        assert hora.scalar_one() is None
+    p = politica_del_envio(s, reprogramado.envio_id, datetime.now(UTC))
+    assert p.fecha_acordada == date.fromisoformat(_fecha(1))
+    assert not _politica_agotada(s, extra)
+
+
 def test_reprogramar_devuelto_no_agotado_queda_disponible_con_fecha(
     sesion_lucg: Session, operacion: Operacion, actores: ActoresRutas, decidir: Decidir
 ) -> None:

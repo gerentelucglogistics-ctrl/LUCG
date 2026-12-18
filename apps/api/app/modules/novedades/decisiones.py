@@ -22,8 +22,10 @@ Antes de escribir: un envío sin INTENTO_FALLIDO o sin bultos que admitan la dec
 NO_REINTENTABLE si los suyos siguen en la calle); con los intentos agotados (`politica_del_envio`), REINTENTAR
 y REPROGRAMAR → INTENTOS_AGOTADOS sin eventos (D-06, D-16, T-3.4-43b): primero el intento extra con motivo.
 
-La consola no manda la hora del dispositivo: el hecho es la hora del servidor al decidir, la misma para
-todos los eventos de la decisión. Ids `uuid5(NAMESPACE_NOVEDADES, "decisiones:<clave>:<bulto>")`.
+La consola no manda la hora del dispositivo y la API no la inventa (regla 7, WR-04 de la revisión de 3.4): los
+eventos se guardan sin `hora_dispositivo` y su hora del hecho es la del servidor (la política la toma con
+`coalesce(app.hora_efectiva(v), v.hora_servidor)`, como el FALTANTE del cierre). Ids
+`uuid5(NAMESPACE_NOVEDADES, "decisiones:<clave>:<bulto>")`.
 """
 
 import uuid
@@ -86,8 +88,7 @@ def _decidir(s: Session, actor: uuid.UUID, datos: DecisionNovedadIn, clave: str)
     bultos = s.execute(_BULTOS, {"e": datos.envio_id}).all()  # releídos con el envío bloqueado
     if not bultos:
         raise EnvioNoEncontrado(datos.envio_id)
-    ahora = datetime.now(UTC)
-    politica = politica_del_envio(s, datos.envio_id, ahora)
+    politica = politica_del_envio(s, datos.envio_id, datetime.now(UTC))
     elegidos = [b for b in bultos if b.estado in _ADMITE[datos.decision]]
     if politica.usados == 0 or not elegidos:
         en_la_calle = any(b.estado in _EN_LA_CALLE for b in bultos)
@@ -122,7 +123,7 @@ def _decidir(s: Session, actor: uuid.UUID, datos: DecisionNovedadIn, clave: str)
                 tipo=tipo,
                 actor_tipo=ActorTipo.USUARIO,
                 actor_id=actor,
-                hora_dispositivo=ahora,
+                hora_dispositivo=None,  # WR-04, regla 7: la consola no la manda; no se inventa con el reloj
                 payload=payload,
             ),
         )
