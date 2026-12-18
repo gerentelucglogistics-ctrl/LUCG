@@ -7,6 +7,7 @@ motivo); la atomicidad (D-08) se prueba por `sync.servicio._procesar`, que abre 
 
 import secrets
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import Decimal
 from typing import Any
@@ -50,6 +51,7 @@ from tests.envios.conftest import Actores, nuevo_evento
 from tests.fabricas import crear_contrato, crear_cuenta_imile
 from tests.fabricas_bodega import APARTADO, crear_envio_bultos
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
+from tests.novedades.conftest import novedad
 from tests.sync.conftest import (
     DISPOSITIVO,
     Asignados,
@@ -998,3 +1000,29 @@ def test_imile_entrega_primero_y_la_app_despues_ya_entregado(
     out = _procesar(s, contexto(hoja=None), _item(lista))
     assert (out.resultado, out.motivo) == ("rechazado", "YA_ENTREGADO")
     assert _eventos(s, lista.envio_id) == [] and _filas_evidencia(s, lista.envio_id) == []
+
+
+# --- reintento del mismo día (D-03 de 3.4) -----------------------------------------------------------------
+
+
+def test_reintento_mismo_dia_tras_la_novedad_entrega(
+    api: TestClient,
+    cabeceras_lectura: Callable[..., dict[str, str]],
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,  # noqa: F811
+    contexto: Contexto,
+) -> None:
+    """D-03: con la hoja EN_CURSO, la ENTREGA del mismo envío después de una novedad lleva CON_NOVEDAD →
+    ENTREGADO, y el INTENTO_FALLIDO queda en el historial de `/envios/{id}`."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=2)
+    ctx = contexto(hoja=None)
+    novedad(s, ctx, lista)
+    assert {estado_bulto(s, b)[0] for b in lista.bultos} == {"CON_NOVEDAD"}
+    assert registrar_entrega(s, ctx, _item(lista)).resultado == "aceptado"
+    assert {estado_bulto(s, b)[0] for b in lista.bultos} == {"ENTREGADO"}
+    assert _envio(s, lista.envio_id)[0] == "ENTREGADO"
+    r = api.get(f"/api/v1/envios/{lista.envio_id}", headers=cabeceras_lectura(["coordinador"]))
+    assert r.status_code == 200, r.text
+    tipos = [ev["tipo"] for ev in r.json()["eventos"]]
+    assert tipos.count("INTENTO_FALLIDO") == 2 and tipos.count("INTENTO_EXITOSO") == 2

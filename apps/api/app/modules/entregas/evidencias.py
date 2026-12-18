@@ -1,11 +1,14 @@
-"""Evidencias declaradas por el ítem ENTREGA (fase 3.3; D-08, D-20; ADR-031 §8; regla 6).
+"""Evidencias declaradas por los ítems ENTREGA y NOVEDAD (fases 3.3 y 3.4; D-08, D-20; ADR-031 §8; ADR-033 §3;
+regla 6).
 
-`declarar` corre dentro del SAVEPOINT del ítem (`sync.servicio._procesar`), después de los INTENTO_EXITOSO: la
-entrega y sus evidencias declaradas entran juntas o no entra ninguna (D-08). Cada fila nace con `subida_en`
+`declarar` corre dentro del SAVEPOINT del ítem (`sync.servicio._procesar`), después de los INTENTO_EXITOSO (o
+de los INTENTO_FALLIDO de la novedad, cuyo id hace de `entrega_id`): el ítem y sus evidencias declaradas
+entran juntos o no entra ninguno (D-08). Cada fila nace con `subida_en`
 nulo; el archivo llega después por la API (bucket privado `evidencias`, URLs firmadas; regla 6) y «faltan N
 evidencias» se deriva de las filas pendientes, nunca se escribe en el evento (regla 2).
 
-- `cuenta_id`, `envio_id` y `evento_id` (el primer INTENTO_EXITOSO) los pone el servidor, nunca el teléfono.
+- `cuenta_id`, `envio_id` y `evento_id` (el primer INTENTO_EXITOSO o INTENTO_FALLIDO) los pone el servidor,
+  nunca el teléfono.
 - Insert con `on conflict (id) do nothing`: el `id` lo genera el teléfono. Si ya existía, debe ser la misma
   evidencia de esta entrega (misma clase, sha256 y tamaño); si es de otra entrega o con otro contenido, el
   ítem se rechaza con ITEM_REUTILIZADO y el SAVEPOINT deshace todo lo del ítem.
@@ -61,7 +64,7 @@ def declarar(
     declaradas: Sequence[EvidenciaDeclarada],
     usuario: uuid.UUID,
 ) -> None:
-    """Inserta las evidencias declaradas por la entrega `entrega_id` (pendientes de subir)."""
+    """Inserta las evidencias declaradas por el ítem `entrega_id` (entrega o novedad; pendientes de subir)."""
     for e in declaradas:
         nueva = s.execute(
             _INSERTAR,
