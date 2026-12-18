@@ -11529,6 +11529,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-Cola-Restante"?: number | null;
                 authorization?: string | null;
                 "X-Dispositivo-Id"?: string | null;
                 "Idempotency-Key"?: string | null;
