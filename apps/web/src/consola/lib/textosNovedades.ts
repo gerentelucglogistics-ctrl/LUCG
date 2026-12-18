@@ -94,22 +94,9 @@ export function textoFotosPendientes(n: number): string {
 }
 
 /**
- * Nombre de respaldo de las causas del catálogo (`app.causas_novedad`, 0005) para quien no ve la prueba: el evento solo
- * trae el código y la consola no tiene ruta del catálogo. Cuando la API da `causa_nombre`, ese gana (regla 8).
+ * Nombre de la causa: el que da la API (catálogo vigente, regla 8); si no lo dio, el código tal cual. La consola no
+ * guarda copia del catálogo (regla 5, WR-06 de la revisión de 3.4).
  */
-const CAUSA_RESPALDO: Record<string, string> = {
-  AUSENTE: "Destinatario ausente",
-  NO_CONTACTABLE: "No contactable",
-  RECHAZADO: "Rechazado",
-  DIRECCION_INCORRECTA: "Dirección incorrecta",
-  ZONA_RIESGO: "Zona peligrosa",
-  CLIMA: "Condiciones naturales",
-  DANO: "Bulto dañado",
-  REPROGRAMADO_DESTINATARIO: "Reprogramado por el destinatario",
-  OTRO: "Otras novedades",
-};
-
-/** Nombre de la causa: el de la API si lo dio, si no el de respaldo, si no el código tal cual. */
 export function textoCausa(codigo: string, nombre?: string | null): string {
-  return nombre ?? CAUSA_RESPALDO[codigo] ?? codigo;
+  return nombre ?? codigo;
 }

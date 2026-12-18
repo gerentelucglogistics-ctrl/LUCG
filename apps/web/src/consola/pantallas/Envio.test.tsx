@@ -749,9 +749,31 @@ describe("Prueba de la novedad (D-02, Hallazgo 5)", () => {
     abrirConNovedades({ data: [novedad()] }, false);
     const item = (await screen.findByText("INTENTO_FALLIDO")).closest("li")!;
     await waitFor(() => expect(GET.mock.calls.some(([ruta]) => ruta === "/api/v1/yo")).toBe(true));
-    expect(item).toHaveTextContent("Causa: Destinatario ausente");
+    expect(item).toHaveTextContent("Causa: AUSENTE"); // sin nombre de la API, el código tal cual (WR-06)
     expect(screen.queryByTestId("prueba-novedad")).not.toBeInTheDocument();
     expect(llamadasNovedades()).toBe(0);
+  });
+
+  it("sin entregas.ver, el nombre de la causa sale del evento (`causa_nombre` de la API), también las causas de 3.4 (WR-06)", async () => {
+    const evento = {
+      ...EVENTO_FALLIDO,
+      payload: { ...EVENTO_FALLIDO.payload, causa: "RECEPTOR_NO_AUTORIZADO" },
+      causa_nombre: "Solo estaba un tercero sin autorización",
+    };
+    responder(undefined, { data: { ...ENVIO, eventos: [evento] } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const item = (await screen.findByText("INTENTO_FALLIDO")).closest("li")!;
+    expect(item).toHaveTextContent("Causa: Solo estaba un tercero sin autorización");
+    expect(item).not.toHaveTextContent("RECEPTOR_NO_AUTORIZADO");
+    expect(llamadasNovedades()).toBe(0);
+  });
+
+  it("el nombre del catálogo editado que trae el evento gana sobre el texto sembrado (regla 8, WR-06)", async () => {
+    responder(undefined, { data: { ...ENVIO, eventos: [{ ...EVENTO_FALLIDO, causa_nombre: "Nadie en casa" }] } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const item = (await screen.findByText("INTENTO_FALLIDO")).closest("li")!;
+    expect(item).toHaveTextContent("Causa: Nadie en casa");
+    expect(item).not.toHaveTextContent("Destinatario ausente");
   });
 
   it("un 500 muestra el error con «Reintentar», vuelve a pedir y no tumba el detalle", async () => {
