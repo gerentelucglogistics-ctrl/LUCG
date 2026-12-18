@@ -45,7 +45,7 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | envios.reprogramar | ✓ | ✓ |  | ✓ |  |  |  |
 | envios.retornar | ✓ | ✓ | ✓ |  |  |  |  |
 | envios.faltante | ✓ | ✓ |  |  |  |  |  |
-| envios.decidir_novedad | ✓ | ✓ |  |  |  |  |  |
+| envios.decidir_novedad | ✓ | ✓ | ✓ |  |  |  |  |
 | envios.devolver | ✓ | ✓ |  |  |  |  |  |
 | envios.transportador_tercero | ✓ | ✓ |  |  |  |  |  |
 | envios.siniestro | ✓ | ✓ |  |  |  |  |  |
@@ -74,6 +74,11 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | repartidores.telefono_revocar | ✓ | ✓ |  |  |  |  |  |
 | entregas.ver | ✓ | ✓ |  |  |  |  |  |
 | recaudo.ver | ✓ | ✓ |  |  |  |  |  |
+| hojas_ruta.cierre | ✓ | ✓ | ✓ |  |  |  |  |
+| hojas_ruta.faltante | ✓ | ✓ |  |  |  |  |  |
+| hojas_ruta.legalizar | ✓ | ✓ |  |  |  |  |  |
+| novedades.ver | ✓ | ✓ | ✓ |  |  |  |  |
+| novedades.decidir | ✓ | ✓ |  |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -159,6 +164,26 @@ D-10, D-16 y D-24 de la fase 3.3 (ADR-031). Los dos son solo internos (ámbito `
   teléfono usa `sync.eventos`, sin permiso nuevo. La publicación de la prueba de entrega a la cuenta está diferida
   (HP-06).
 
+## Permisos de cierre de ruta y novedades (fase 3.4)
+
+D-09..D-16 de la fase 3.4 (ADR-033 §9). Todos son solo internos (ámbito `lucg`); ningún rol externo los tiene.
+
+- `envios.decidir_novedad` (por evento, existente) suma a bodega: el escaneo de retorno registra la decisión
+  automática de reintentar (NOVEDAD_DECISION) con el operador de bodega como actor (D-16). Bodega decide solo por
+  esa puerta: las decisiones de la consola exigen además `novedades.decidir`.
+- `hojas_ruta.cierre`: ver el resumen del cierre de una hoja, escanear el retorno y registrar el regreso del
+  vehículo (superadministrador, coordinador, bodega). El retorno exige además `envios.retornar` en el evento.
+- `hojas_ruta.faltante`: confirmar el FALTANTE de un bulto con observación (superadministrador, coordinador); exige
+  además `envios.faltante` en el evento (D-11).
+- `hojas_ruta.legalizar`: legalizar el recaudo de los envíos de la hoja (superadministrador, coordinador); exige
+  además `recaudo.legalizar` en el evento (D-13).
+- `novedades.ver`: ver la lista «Novedades» con causa, intentos, ventana y fecha acordada (superadministrador,
+  coordinador, bodega).
+- `novedades.decidir`: reintentar, reprogramar y autorizar un intento extra con motivo desde la consola
+  (superadministrador, coordinador).
+- Bodega no ve la prueba de la novedad (nota, fotos, punto) ni el dinero (A7 de 3.3): la prueba sale solo con
+  `entregas.ver`. Confirmar el FALTANTE y autorizar un intento extra son del coordinador.
+
 ## Permisos por evento
 
 Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EVENTO`, fase 2.2); la prueba
@@ -170,7 +195,8 @@ Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EV
   asigna, decide novedades, devuelve, entrega a transportador tercero, declara siniestros, corrige y maneja recaudos;
   repartidor recibe la custodia, inicia ruta, registra intentos, reprograma y cobra recaudos. Desde la fase 2.4
   (D-02, ADR-027) bodega también crea envíos (`envios.crear`) para el envío de un sobrante, y desde la fase 3.1
-  (D-08, ADR-029) asigna y desasigna (`envios.asignar`).
+  (D-08, ADR-029) asigna y desasigna (`envios.asignar`). Desde la fase 3.4 (D-16, ADR-033) bodega registra la
+  decisión automática de reintentar al escanear el retorno (`envios.decidir_novedad`).
 - D-08: los roles externos (administrador, operador) solo crean y anulan guías de su cuenta; consulta no registra
   eventos. Un externo de una cuenta INACTIVA no registra nada, y todo `org_tipo` distinto de `lucg` cuenta como
   externo. Hoy D-08 solo corre con contexto interno: con el contexto de la propia cuenta la RLS no deja escribir

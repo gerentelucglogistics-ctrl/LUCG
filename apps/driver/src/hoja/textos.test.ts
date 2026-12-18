@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { ESTADO_LOCAL, MOTIVO_DESCONOCIDO, MOTIVOS_RECHAZO, textoFotosPorSubir, textoIniciarNuevos, textoMotivo } from "./textos";
+import {
+  ESTADO_LOCAL,
+  MOTIVO_DESCONOCIDO,
+  MOTIVOS_RECHAZO,
+  textoFechaFuera,
+  textoFotosPorSubir,
+  textoIniciarNuevos,
+  textoIntento,
+  textoMotivo,
+  textoPendienteReintento,
+} from "./textos";
 
 // textos importa consultas, que crea el cliente de Supabase: aquí no hace falta.
 vi.mock("../lib", () => ({ supabase: {}, api: {} }));
@@ -63,5 +73,34 @@ describe("estados locales y contadores", () => {
     expect(textoFotosPorSubir(2)).toBe("2 fotos por subir");
     expect(textoIniciarNuevos(1)).toBe("Iniciar ruta (1 nuevo)");
     expect(textoIniciarNuevos(3)).toBe("Iniciar ruta (3 nuevos)");
+  });
+});
+
+describe("novedad, reprogramación e intentos (3.4)", () => {
+  it.each(["YA_EN_BODEGA", "CAUSA_INVALIDA", "NOTA_REQUERIDA", "FECHA_ACORDADA_INVALIDA", "FECHA_FUERA_DE_VENTANA", "INTENTOS_AGOTADOS", "HOJA_CERRADA"])(
+    "%s tiene un texto simple, sin el código",
+    (codigo) => {
+      const texto = textoMotivo(codigo, "NOVEDAD");
+      expect(texto).not.toBe(MOTIVO_DESCONOCIDO);
+      expect(texto).not.toMatch(/[A-Z]{2,}_[A-Z]/);
+    },
+  );
+
+  it("EVIDENCIA_REQUERIDA y PAYLOAD_INVALIDO de una NOVEDAD hablan de la novedad, no de la entrega", () => {
+    expect(textoMotivo("EVIDENCIA_REQUERIDA", "NOVEDAD")).toBe("Esa causa pide una foto. Regístrala otra vez");
+    expect(textoMotivo("PAYLOAD_INVALIDO", "NOVEDAD")).toMatch(/novedad/);
+    expect(textoMotivo("EVIDENCIA_REQUERIDA", "ENTREGA")).toBe(MOTIVOS_RECHAZO.EVIDENCIA_REQUERIDA);
+  });
+
+  it("los estados de la novedad se leen sin códigos", () => {
+    expect(ESTADO_LOCAL.novedad_pendiente).toBe("Novedad · por subir");
+    expect(ESTADO_LOCAL.con_novedad).toBe("Con novedad");
+    expect(ESTADO_LOCAL.reprogramado).toBe("Reprogramado");
+  });
+
+  it("intento, fecha acordada y fecha fuera de rango", () => {
+    expect(textoIntento(1, 3)).toBe("Intento 1 de 3");
+    expect(textoPendienteReintento("2026-12-20")).toBe("Pendiente de reintento · 20 dic 2026");
+    expect(textoFechaFuera("2026-12-25")).toBe("Elige una fecha entre hoy y el 25 dic.");
   });
 });

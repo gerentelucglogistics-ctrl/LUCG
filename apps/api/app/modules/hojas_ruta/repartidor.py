@@ -65,10 +65,12 @@ _REPARTIDOR = "REPARTIDOR"
 #: Lo que el repartidor puede leer con sentido; solo cuenta para elegir por guía, que aquí no se usa.
 _ADMITE = frozenset({_ASIGNADO, _EN_PODER})
 
-_HOJA_DE_HOY = text(
+_HOJA_DE_HOY_TODAS = (
     "select h.id from app.hojas_ruta h join app.repartidores r on r.id = h.repartidor_id"
-    " where r.usuario_id = :u and h.fecha = :f and h.estado <> 'CERRADA'"
+    " where r.usuario_id = :u and h.fecha = :f"
 )
+_HOJA_DE_HOY = text(f"{_HOJA_DE_HOY_TODAS} and h.estado <> 'CERRADA'")
+_HOJA_DE_HOY_CON_CERRADA = text(_HOJA_DE_HOY_TODAS)
 _ENVIO_DEL_BULTO = text("select envio_id from app.bultos where id = :b")
 # El bulto tal como está ahora, con lo que muestra la pantalla (sin datos del destinatario). Sin relación
 # (IMILE) la posición es el orden por (codigo, id) dentro del envío;
@@ -143,15 +145,19 @@ def _bulto_bloqueado(s: Session, bulto_id: uuid.UUID) -> _Bulto | None:
     return _leer_bulto(s, bulto_id)
 
 
-def hoja_de_hoy(s: Session, usuario_id: uuid.UUID, *, bloquear: bool = False) -> Hoja | None:
+def hoja_de_hoy(
+    s: Session, usuario_id: uuid.UUID, *, bloquear: bool = False, con_cerrada: bool = False
+) -> Hoja | None:
     """La hoja de hoy (Bogotá) no CERRADA del repartidor cuyo usuario es `usuario_id`; con `bloquear`, con
-    candado compartido (y vuelta a mirar el estado ya con el candado)."""
-    hoja_id = s.execute(_HOJA_DE_HOY, {"u": usuario_id, "f": hoy_bogota()}).scalar_one_or_none()
+    candado compartido (y vuelta a mirar el estado ya con el candado). Con `con_cerrada` (solo lectura: la
+    ruta descargada, D-12 de 3.4) también la CERRADA, para que el teléfono vea que se cerró."""
+    consulta = _HOJA_DE_HOY_CON_CERRADA if con_cerrada else _HOJA_DE_HOY
+    hoja_id = s.execute(consulta, {"u": usuario_id, "f": hoy_bogota()}).scalar_one_or_none()
     if hoja_id is None:
         return None
     hoja_id = uuid.UUID(str(hoja_id))
     h = hoja_compartida(s, hoja_id) if bloquear else hoja_sin_candado(s, hoja_id)
-    return None if h.estado == _CERRADA else h
+    return None if h.estado == _CERRADA and not con_cerrada else h
 
 
 # --- mi hoja (D-01) ---------------------------------------------------------------------------------------

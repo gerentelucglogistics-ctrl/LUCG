@@ -199,3 +199,17 @@ transferencia, recaudo con un valor distinto del esperado, legalización del rec
 cierre de ruta, recorrido GPS periódico (descartado, DP-13), entrega a un tercero sin firma delegada como novedad en
 3.4 y publicación de la prueba de entrega a la cuenta (HP-06, por definir en H4/H5); cámara, GPS y firma en teléfonos
 reales (compuerta H3 en 3.5).
+
+## Ciclo 2 y promoción
+
+| Comprobación | Resultado |
+|---|---|
+| PR del ciclo 2: #102 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/102 — fusionado por lucglogisticsbot (`just cierre-fase`), merge `b5fa38c`; deploy-dev https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/50141516710 (cambios success; el resto saltado: solo documentación desde el ciclo 1, ADR-017) |
+| PR de promoción: #103 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/103 — «Fase 3.3: Entrega (receptor, firma, fotos, coordenadas, recaudo básico y parcial)», dev → main, abierto y fusionado por `scripts/promover-prod.sh` con los checks requeridos en verde; merge `ccb514d` |
+| Run de «Despliegue a prod» del merge | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/50145219700 — **pending**, esperando la aprobación de jaras97 en el entorno `prod` |
+| Runs de prod anteriores sin resolver | ninguno: los runs anteriores de «Despliegue a prod» están todos en `completed` |
+
+**Para jaras97:** aprobar el run 50145219700 (Review deployments → prod → Approve and deploy). Aplica las migraciones
+0023 (`hora_efectiva`) y 0024 (`evidencias_entrega`) en prod. El agente nunca aprueba, cancela ni relanza runs de prod.
+Después de aprobar prod: los repartidores actualizan la app (Dexie v4) y la primera entrega pide el permiso de ubicación
+al iniciar la ruta.

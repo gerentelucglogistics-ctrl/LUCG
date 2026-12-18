@@ -118,3 +118,49 @@ class SinHojaHoy(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("SIN_HOJA_HOY", "Pide al coordinador que cree tu hoja de ruta de hoy")
+
+
+class FechaYSinCerrar(ErrorDominio):
+    """`GET /hojas-ruta` con `fecha` y `sin_cerrar=true`: son excluyentes (fase 3.4, Pitfall 5). 422."""
+
+    def __init__(self) -> None:
+        super().__init__("FECHA_Y_SIN_CERRAR", "Use fecha o sin_cerrar, no ambos", status=422)
+
+
+class NoEsDeEstaHoja(ErrorDominio):
+    """El bulto no tiene esta hoja vigente (de otra hoja, ya retornado o nunca asignado): no se confirma su
+    FALTANTE en esta hoja (fase 3.4, D-11, T-3.4-31). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("NO_ES_DE_ESTA_HOJA", "El bulto no está en esta hoja de ruta")
+
+
+class HojaNoEnCurso(ErrorDominio):
+    """La operación del cierre exige la hoja EN_CURSO (el regreso) o con la salida registrada (la
+    legalización, D-14: EN_CURSO o CERRADA). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("HOJA_NO_EN_CURSO", "La hoja de ruta no está en curso")
+
+
+class CierreConPendientes(ErrorDominio):
+    """El regreso exige ningún bulto sin resolver en la hoja (con el repartidor o en la calle; D-12,
+    T-3.4-35). `extra.pendientes` lleva la cantidad. 409."""
+
+    def __init__(self, pendientes: int) -> None:
+        super().__init__(
+            "CIERRE_CON_PENDIENTES",
+            "La hoja tiene bultos sin resolver: retórnelos o confirme el faltante",
+            extra={"pendientes": pendientes},
+        )
+
+
+class KmRegresoInvalido(ErrorDominio):
+    """El kilometraje del regreso es menor que el de la salida (D-12). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "KM_REGRESO_INVALIDO",
+            "El kilometraje del regreso no puede ser menor que el de la salida",
+            status=422,
+        )

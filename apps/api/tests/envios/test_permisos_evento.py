@@ -141,6 +141,9 @@ _BODEGA = frozenset(
         # Fase 3.1 (D-08, ADR-029): bodega asigna y desasigna por escaneo con `envios.asignar`.
         _T.ASIGNADO,
         _T.DESASIGNADO,
+        # Fase 3.4 (D-16, ADR-033 §9): bodega registra la decisión automática del retorno; las decisiones de
+        # la consola exigen además el permiso de ruta `novedades.decidir` {S, C}.
+        _T.NOVEDAD_DECISION,
     }
 )
 _REPARTIDOR = frozenset(
@@ -263,6 +266,9 @@ _CAMPOS: dict[TipoEvento, dict[str, Any]] = {
     _T.RETORNO_BODEGA: {"ubicacion_id": UBICACION},
     _T.SINIESTRO: {"payload": PAYLOAD_SINIESTRO},
     _T.CORRECCION: {"payload": {"motivo": MOTIVO}},
+    # Fase 3.4: observación del faltante (D-11) y una decisión del catálogo (D-15).
+    _T.FALTANTE: {"payload": {"observacion": MOTIVO}},
+    _T.NOVEDAD_DECISION: {"payload": {"decision": "REINTENTAR"}},
 }
 
 
@@ -280,16 +286,22 @@ def _campos(s: Session, tipo: TipoEvento, hoja: HojaPrueba, entrega: uuid.UUID) 
 #: ADR-029 §3: rutas va antes que custodio y la hoja del bulto (o la del payload) no es del
 #: superadministrador → HojaDeOtroRepartidor en lugar de CustodioInvalido.
 #: D-02 de 3.3: RUTA_INICIADA e INTENTO_EXITOSO exigen que la hoja vigente del bulto sea del actor; la del
-#: superadministrador no lo es → HojaDeOtroRepartidor.
+#: superadministrador no lo es → HojaDeOtroRepartidor. D-01 de 3.4: lo mismo con INTENTO_FALLIDO. El
+#: REPROGRAMADO del superadministrador sí registra: reprograma sin custodia, como el coordinador (D-08).
 EXCEPCIONES: dict[tuple[TipoEvento, str], type[ErrorDominio]] = {
     (_T.CUSTODIA_REPARTIDOR, "superadministrador"): HojaDeOtroRepartidor,
     (_T.TRANSFERENCIA, "superadministrador"): HojaDeOtroRepartidor,
     (_T.RUTA_INICIADA, "superadministrador"): HojaDeOtroRepartidor,
     (_T.INTENTO_EXITOSO, "superadministrador"): HojaDeOtroRepartidor,
+    (_T.INTENTO_FALLIDO, "superadministrador"): HojaDeOtroRepartidor,
 }
-#: Tipos que el repartidor del caso registra sobre un bulto que él tiene en su hoja (D-02 de 3.3): la
-#: preparación se hace con su hoja y él recibe y sale a ruta.
-_DEL_REPARTIDOR = frozenset({_T.CUSTODIA_REPARTIDOR, _T.RUTA_INICIADA, _T.INTENTO_EXITOSO})
+#: Tipos que el repartidor del caso registra sobre un bulto que él tiene en su hoja (D-02 de 3.3, D-01 y
+#: D-08 de 3.4): la preparación se hace con su hoja y él recibe, sale a ruta y marca la novedad.
+_DEL_REPARTIDOR = frozenset(
+    {_T.CUSTODIA_REPARTIDOR, _T.RUTA_INICIADA, _T.INTENTO_EXITOSO, _T.INTENTO_FALLIDO, _T.REPROGRAMADO}
+)
+#: Eventos de la preparación que registra el dueño de la hoja (`receptor`), no el actor de `actor_para`.
+_DEL_RECEPTOR = (_T.CUSTODIA_REPARTIDOR, _T.RUTA_INICIADA, _T.INTENTO_FALLIDO)
 
 
 def test_origen_cubre_todo_tipo_de_usuario() -> None:
@@ -332,9 +344,9 @@ def _preparar(
     receptor: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Envío GUIA_CREADA con recaudo (lo crea el coordinador) llevado por `camino` con actores con permiso.
-    Los eventos de rutas van con `hoja` (por defecto la del repartidor de `actores`); CUSTODIA_REPARTIDOR y
-    RUTA_INICIADA los registra `receptor` (por defecto ese repartidor), el dueño de la hoja. Antes de
-    RUTA_INICIADA se registra la salida de la hoja (D-02 de 3.3)."""
+    Los eventos de rutas van con `hoja` (por defecto la del repartidor de `actores`); CUSTODIA_REPARTIDOR,
+    RUTA_INICIADA e INTENTO_FALLIDO los registra `receptor` (por defecto ese repartidor), el dueño de la
+    hoja. Antes de RUTA_INICIADA se registra la salida de la hoja (D-02 de 3.3)."""
     r = registrar_evento(
         s,
         de_usuario(actores, _T.ENVIO_CREADO),
@@ -346,7 +358,7 @@ def _preparar(
         campos = _campos(s, tipo, hoja, repartidor)
         if tipo is _T.RUTA_INICIADA:
             registrar_salida_prueba(s, hoja)
-        if tipo in (_T.CUSTODIA_REPARTIDOR, _T.RUTA_INICIADA):
+        if tipo in _DEL_RECEPTOR:
             ev = nuevo_evento(tipo, _U, actor_id=receptor or repartidor, envio_id=r.envio_id, **campos)
         else:
             ev = de_usuario(actores, tipo, envio_id=r.envio_id, **campos)
@@ -488,6 +500,33 @@ def test_bodega_asigna_y_desasigna(sesion_lucg: Session, actores: Actores) -> No
     desasignado = payload_rutas(_T.DESASIGNADO, hoja)
     r = registrar_evento(
         s, nuevo_evento(_T.DESASIGNADO, _U, actor_id=bodega, envio_id=envio_id, payload=desasignado)
+    )
+    assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
+
+
+def test_bodega_decide_novedad_y_repartidor_no(sesion_lucg: Session, actores: Actores) -> None:
+    """Fase 3.4 (D-16, ADR-033 §9, T-3.4-01): el operador de bodega registra NOVEDAD_DECISION (reintentar
+    automático al escanear el retorno) sobre un bulto DEVUELTO_BODEGA; el repartidor no decide novedades
+    (EVENTO_SIN_PERMISO) y el rechazo no deja rastro."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio_id = _preparar(s, actores, cuenta, (*_EN_RUTA, _T.RETORNO_BODEGA))
+    decision = {"decision": "REINTENTAR", "automatica": True}
+    antes = _foto(s, cuenta)
+    with pytest.raises(EventoSinPermiso) as exc:
+        registrar_evento(
+            s,
+            nuevo_evento(
+                _T.NOVEDAD_DECISION, _U, actor_id=actores["repartidor"], envio_id=envio_id, payload=decision
+            ),
+        )
+    assert exc.value.codigo == "EVENTO_SIN_PERMISO"
+    assert _foto(s, cuenta) == antes
+    r = registrar_evento(
+        s,
+        nuevo_evento(
+            _T.NOVEDAD_DECISION, _U, actor_id=actores["bodega"], envio_id=envio_id, payload=decision
+        ),
     )
     assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
 

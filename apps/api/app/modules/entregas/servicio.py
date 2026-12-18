@@ -22,9 +22,11 @@ la cola (`MANEJADORES`, que lo importa a él): lo común del lote viene de `sync
 1. Evento previo con el id base **antes** de rearmar nada (tipo INTENTO_EXITOSO, primer bulto ordenado,
    hora del teléfono) → `duplicado` o ITEM_REUTILIZADO, aunque la hoja cambió o el bulto ya está ENTREGADO.
 2. Bultos del envío del payload (si no, BULTO_NO_ENCONTRADO); hojas vigentes FOR SHARE en orden de id y
-   después el envío (Pitfall 8). Bulto ENTREGADO → YA_ENTREGADO (también por una IMILE_ENTREGA, ADR-032);
-   custodia de otro → LO_TIENE_OTRO; sin hoja o de otro → NO_EN_TU_HOJA. Lo demás (salida, custodia,
-   matriz) lo valida `registrar_evento` en toda puerta.
+   después el envío (Pitfall 8; `hojas_y_bultos`, que también usa `novedades`). Bulto ENTREGADO →
+   YA_ENTREGADO (también por una IMILE_ENTREGA, ADR-032); hoja vigente CERRADA → HOJA_CERRADA (D-12 de 3.4:
+   un bulto FALTANTE de una hoja cerrada; la matriz respondería TRANSICION_INVALIDA); custodia de otro →
+   LO_TIENE_OTRO; sin hoja o de otro → NO_EN_TU_HOJA. Lo demás (salida, custodia, matriz) lo valida
+   `registrar_evento` en toda puerta.
 3. Reglas del contrato vigente **en la fecha de la entrega** (WR-02, D-22: hora del teléfono si es creíble,
    si no la del servidor) revalidadas (regla 5): receptor permitido y activo en `app.tipos_receptor`,
    firma delegada, evidencias exigidas (`foto`/`firma` del contrato → FOTO/FIRMA del payload) y recaudo
@@ -41,7 +43,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
@@ -60,7 +62,7 @@ from app.modules.entregas.errores import (
     RechazoEntrega,
 )
 from app.modules.entregas.esquemas import PayloadEntrega, PayloadRutaIniciada
-from app.modules.envios.errores import EventoIdReutilizado, HojaSinSalida
+from app.modules.envios.errores import EventoIdReutilizado, HojaCerrada, HojaSinSalida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, EstadoRecaudo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
@@ -89,6 +91,8 @@ from app.modules.sync.esquemas import ItemSyncIn, ItemSyncOut
 _RUTA = TipoEvento.RUTA_INICIADA.value
 _EN_RUTA = EstadoOperativo.EN_RUTA.value
 _ABIERTA = "ABIERTA"
+#: Estado de la hoja tras el regreso del vehículo (D-12 de 3.4): no admite más ítems de la cola.
+CERRADA = "CERRADA"
 
 _HOJA_DEL_BULTO = text("select hoja_ruta_id from app.bultos where id = :b")
 
@@ -225,7 +229,7 @@ def _cobro(datos: PayloadEntrega, envio: RowMapping, reglas: Mapping[str, Any]) 
     return monto
 
 
-def _hojas_y_bultos(
+def hojas_y_bultos(
     s: Session, envio_id: uuid.UUID, bultos: list[uuid.UUID]
 ) -> tuple[dict[uuid.UUID, Hoja], dict[uuid.UUID, RowMapping]]:
     """Hojas vigentes de los bultos FOR SHARE (orden de id) y después el envío FOR UPDATE (Pitfall 8); los
@@ -256,27 +260,28 @@ def _fecha_del_hecho(s: Session, item: ItemSyncIn, bultos: list[uuid.UUID], ctx:
     return (ctx.ahora if descartada else item.hora_dispositivo).astimezone(BOGOTA).date()
 
 
-def _payload_entrega(payload: Mapping[str, Any]) -> PayloadEntrega:
-    """Valida el payload ENTREGA. Una `ubicacion` inválida (precisión absurda de una posición por red, hora en
-    otra escala, coordenadas fuera de rango) nunca rechaza la entrega (D-04, WR-01): si es el único problema,
-    se valida otra vez sin el punto y con `ubicacion_falta = SIN_POSICION`, y la consola la marca
-    SIN_COORDENADAS. Cualquier otro error es PAYLOAD_INVALIDO."""
+def payload_tolerante[M: BaseModel](modelo: type[M], payload: Mapping[str, Any]) -> M:
+    """Valida el payload de un ítem con `modelo` (ENTREGA, NOVEDAD). Una `ubicacion` inválida (precisión
+    absurda de una posición por red, hora en otra escala, coordenadas fuera de rango) nunca rechaza el ítem
+    (D-04 de 3.3, WR-01; D-02 de 3.4): si es el único problema, se valida otra vez sin el punto y con
+    `ubicacion_falta = SIN_POSICION`, y la consola la marca SIN_COORDENADAS. Cualquier otro error es
+    PAYLOAD_INVALIDO."""
     try:
-        return PayloadEntrega.model_validate(payload)
+        return modelo.model_validate(payload)
     except ValidationError as e:
         solo_ubicacion = payload.get("ubicacion") is not None and "ubicacion_falta" not in payload
         if not (solo_ubicacion and all(err["loc"][:1] == ("ubicacion",) for err in e.errors())):
             raise PayloadInvalidoSync() from None
     sin_punto = {k: v for k, v in payload.items() if k != "ubicacion"} | {"ubicacion_falta": "SIN_POSICION"}
     try:
-        return PayloadEntrega.model_validate(sin_punto)
+        return modelo.model_validate(sin_punto)
     except ValidationError:  # pragma: no cover (el único error era la ubicación)
         raise PayloadInvalidoSync() from None
 
 
 def registrar_entrega(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> ItemSyncOut:
     """El repartidor entregó uno o varios bultos de un envío (D-05..D-16)."""
-    datos = _payload_entrega(item.payload)
+    datos = payload_tolerante(PayloadEntrega, item.payload)
     bultos = sorted(datos.bultos)
     evento_id = evento_id_sync(ctx.actor, item.id)
 
@@ -290,14 +295,18 @@ def registrar_entrega(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> ItemSy
             raise RechazoSync(ITEM_REUTILIZADO)
         return item_duplicado(item, previo["hora_servidor"])
 
-    hojas, filas = _hojas_y_bultos(s, datos.envio_id, bultos)
+    hojas, filas = hojas_y_bultos(s, datos.envio_id, bultos)
     for b in bultos:
         f = filas[b]
         if f["estado"] == _ENTREGADO:
             raise RechazoEntrega(YA_ENTREGADO)
+        h = hojas.get(f["hoja_ruta_id"])
+        if h is not None and h.estado == CERRADA:
+            # D-12 de 3.4: lo que sube después del regreso. Sin esto, un bulto FALTANTE de la hoja cerrada
+            # daría TRANSICION_INVALIDA (la matriz corre antes que `_validar_rutas`).
+            raise HojaCerrada()
         if f["custodia_tipo"] == _REPARTIDOR and f["custodia_id"] != ctx.actor:
             raise RechazoSync(LO_TIENE_OTRO)
-        h = hojas.get(f["hoja_ruta_id"])
         if h is None or h.repartidor_usuario_id != ctx.actor:
             raise RechazoSync(NO_EN_TU_HOJA)
 

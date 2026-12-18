@@ -40,13 +40,13 @@ export default defineConfig({
     {
       name: "local",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/, /cierre-ruta\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { driver },
     },
     {
       name: "local-driver",
-      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/],
+      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -56,10 +56,10 @@ export default defineConfig({
       },
     },
     {
-      // WebKit con el perfil de iPhone: compuertas sin red de 3.2 y de entrega 3.3 (D-19); la prueba real en el teléfono es de campo (3.5).
+      // WebKit con el perfil de iPhone: compuertas sin red de 3.2, de entrega 3.3 y de novedad 3.4 (D-19); la prueba real en el teléfono es de campo (3.5).
       // Los specs fijan navigator.standalone = true (e2e/driver-sesion.ts, Pitfall 3) para pasar la pantalla de instalar.
       name: "local-driver-webkit",
-      testMatch: [/driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/],
+      testMatch: [/driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/],
       use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
     },
     {
@@ -72,14 +72,14 @@ export default defineConfig({
     {
       name: "dev",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/, /cierre-ruta\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
     {
       // chromium: D-13 se prueba en chromium; la prueba real en iPhone es de la fase 0.3.
       name: "dev-driver",
-      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/],
+      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -92,7 +92,7 @@ export default defineConfig({
     {
       // Compuerta sin red de 3.2 en WebKit (D-19) contra dev, con su propio repartidor (4, Pitfall 11).
       name: "dev-driver-webkit",
-      testMatch: [/driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/],
+      testMatch: [/driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/],
       use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
       metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
     },

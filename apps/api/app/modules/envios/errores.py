@@ -4,6 +4,7 @@ Son subclases de `ErrorDominio`; el manejador de `app.core.errors` ya las convie
 """
 
 import uuid
+from datetime import date
 
 from app.core.errors import ErrorDominio
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
@@ -277,3 +278,59 @@ class NoLoTienes(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("NO_LO_TIENES", "El bulto no está en tu poder", status=409)
+
+
+# --- novedades y política de intentos (fase 3.4, ADR-033) -------------------------------------------
+# Mensajes sin valores: ni la fecha ni el envío recibidos (T-3.1-25, T-3.4-18).
+
+
+class IntentosAgotados(ErrorDominio):
+    """El envío ya usó los intentos del contrato o su ventana pasó: no se asigna a una hoja hasta que el
+    coordinador autorice un intento extra (D-06, ADR-033 §6). En toda puerta (asignar y mover). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "INTENTOS_AGOTADOS",
+            "El envío agotó sus intentos de entrega; el coordinador debe decidir",
+            status=409,
+        )
+
+
+class EnPoderRepartidor(ErrorDominio):
+    """El bulto sigue bajo custodia de un repartidor (p. ej. REPROGRAMADO con él): no se asigna a otra hoja
+    sin antes escanear su retorno a bodega (RETORNO_BODEGA en el cierre de ruta). Ningún bulto pasa de una
+    hoja a otra sin volver (D-10, D-11; CR-02 de la revisión de 3.4, enmienda de ADR-033). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "EN_PODER_REPARTIDOR",
+            "El bulto sigue en poder del repartidor: primero escanee su retorno a bodega",
+            status=409,
+        )
+
+
+class FechaAcordadaInvalida(ErrorDominio):
+    """La fecha acordada no es una fecha YYYY-MM-DD entre el día del hecho (Bogotá) y los 7 días siguientes
+    (D-08, A6). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "FECHA_ACORDADA_INVALIDA",
+            "La fecha acordada debe estar entre hoy y los próximos 7 días",
+            status=422,
+        )
+
+
+class FechaFueraDeVentana(ErrorDominio):
+    """La fecha acordada cae en un día en que el envío tendría los intentos agotados (fuera de la ventana del
+    contrato o sin intentos disponibles, sin un intento extra sin usar): asignarlo ese día lo rechazaría
+    (WR-03 de la revisión de 3.4; D-07, ADR-033 §4). `extra.ventana_vence` lleva el último día de la ventana
+    (o null). 422."""
+
+    def __init__(self, ventana_vence: date | None) -> None:
+        super().__init__(
+            "FECHA_FUERA_DE_VENTANA",
+            "La fecha acordada queda fuera de la ventana de intentos del contrato",
+            status=422,
+            extra={"ventana_vence": None if ventana_vence is None else ventana_vence.isoformat()},
+        )

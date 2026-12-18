@@ -2116,7 +2116,8 @@ export interface paths {
         };
         /**
          * Listar
-         * @description Hojas de la fecha con cuántos bultos están por recibir y recibidos.
+         * @description Hojas de la fecha (o, con `sin_cerrar`, las EN_CURSO de días anteriores) con cuántos bultos están por
+         *     recibir y recibidos.
          */
         get: operations["hojas_listar"];
         put?: never;
@@ -2271,6 +2272,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hojas-ruta/{hoja_id}/cierre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resumen Cierre
+         * @description Resumen del cierre: entregados, sin resolver, retornados, faltantes, asignados sin recoger y el
+         *     teléfono del repartidor. No escribe nada.
+         */
+        get: operations["hojas_cierre"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/retornos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retornar
+         * @description Bodega escanea un bulto que vuelve: RETORNO_BODEGA y, si quedan intentos, disponible para otra hoja.
+         */
+        post: operations["hojas_retornar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/faltantes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmar Faltante
+         * @description El coordinador confirma el FALTANTE de un bulto de la hoja con observación; responsable = último
+         *     custodio.
+         */
+        post: operations["hojas_confirmar_faltante"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/legalizaciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Legalizar
+         * @description Quien recibe el efectivo confirma, por envío, el recaudo cobrado en la hoja (RECAUDO_LEGALIZADO); lo no
+         *     confirmado sigue en poder del repartidor.
+         */
+        post: operations["hojas_legalizar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hojas-ruta/{hoja_id}/regreso": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar Regreso
+         * @description Registra el regreso del vehículo: la hoja pasa a CERRADA con quién la recibió y lo asignado sin recoger
+         *     se desasigna; no es evento del envío (D-12, R34).
+         */
+        post: operations["hojas_registrar_regreso"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dispositivos": {
         parameters: {
             query?: never;
@@ -2405,6 +2510,66 @@ export interface paths {
         get: operations["entregas_de_envio"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/envios/{envio_id}/novedades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Novedades De Envio
+         * @description Pruebas de las novedades del envío por hora efectiva; 404 si el envío no existe o no es visible.
+         */
+        get: operations["entregas_novedades_de_envio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/novedades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar
+         * @description Envíos con novedad (por bultos); `agotados` y `estado` filtran.
+         */
+        get: operations["novedades_listar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/novedades/decisiones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decidir
+         * @description Reintentar, intento extra o reprogramar; reenviar con la misma clave y cuerpo no duplica (regla 4).
+         */
+        post: operations["novedades_decidir"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2804,6 +2969,40 @@ export interface components {
              */
             fecha_anunciada: string;
         };
+        /**
+         * BultoCierreOut
+         * @description Un bulto del cierre, sin datos del destinatario; `causa` es la de la última novedad del envío.
+         */
+        BultoCierreOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Codigo Mostrado */
+            codigo_mostrado: string;
+            /** Posicion */
+            posicion: string;
+            estado: components["schemas"]["EstadoOperativo"];
+            /** Causa */
+            causa?: string | null;
+        };
+        /** BultoDecididoOut */
+        BultoDecididoOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            estado: components["schemas"]["EstadoOperativo"];
+        };
         /** BultoEnvioOut */
         BultoEnvioOut: {
             /**
@@ -2844,6 +3043,22 @@ export interface components {
             cuenta: string;
             /** Municipio */
             municipio: string | null;
+            estado: components["schemas"]["EstadoOperativo"];
+        };
+        /**
+         * BultoNovedadOut
+         * @description Un bulto del envío con novedad: código mostrado (etiqueta LUCG si es de captura), «n de N» y estado.
+         */
+        BultoNovedadOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Codigo Mostrado */
+            codigo_mostrado: string;
+            /** Posicion */
+            posicion: string;
             estado: components["schemas"]["EstadoOperativo"];
         };
         /**
@@ -3105,6 +3320,23 @@ export interface components {
             categorias: components["schemas"]["OpcionCatalogoOut"][];
         };
         /**
+         * CausaRutaOut
+         * @description Causa activa del catálogo `app.causas_novedad` con la evidencia que exige (fase 3.4, D-02, D-04). La
+         *     app la muestra sin red y pide la foto o la nota; la API lo revalida al sincronizar (regla 5).
+         */
+        CausaRutaOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Categoria */
+            categoria: string;
+            /** Exige Foto */
+            exige_foto: boolean;
+            /** Exige Nota */
+            exige_nota: boolean;
+        };
+        /**
          * CierreMesOut
          * @description El periodo de liquidación cerrado y la huella del reporte IMILE de cada cuenta del cierre.
          */
@@ -3124,6 +3356,33 @@ export interface components {
             huella: string | null;
             /** Reportes */
             reportes: components["schemas"]["HuellaReporteImile"][];
+        };
+        /**
+         * CierreOut
+         * @description Resumen del cierre (D-11): entregados, sin resolver (con el repartidor o en la calle), retornados
+         *     (contados por los RETORNO_BODEGA de esta hoja, no por la hoja vigente), faltantes y asignados que nunca se
+         *     recogieron. `recaudo` (los envíos COBRADO de la hoja por legalizar) y `recaudo_total` solo con
+         *     `recaudo.ver` (null sin él). `puede_cerrar`: EN_CURSO sin bultos sin resolver.
+         */
+        CierreOut: {
+            hoja: components["schemas"]["HojaCierreOut"];
+            /** Entregados */
+            entregados: components["schemas"]["BultoCierreOut"][];
+            /** Sin Resolver */
+            sin_resolver: components["schemas"]["BultoCierreOut"][];
+            /** Retornados */
+            retornados: components["schemas"]["BultoCierreOut"][];
+            /** Faltantes */
+            faltantes: components["schemas"]["BultoCierreOut"][];
+            /** Asignados Sin Recoger */
+            asignados_sin_recoger: components["schemas"]["BultoCierreOut"][];
+            /** Recaudo */
+            recaudo?: components["schemas"]["RecaudoCierreOut"][] | null;
+            /** Recaudo Total */
+            recaudo_total?: string | null;
+            telefono?: components["schemas"]["TelefonoCierreOut"] | null;
+            /** Puede Cerrar */
+            puede_cerrar: boolean;
         };
         /**
          * CierreRelacionIn
@@ -3708,6 +3967,44 @@ export interface components {
             observacion?: string | null;
         };
         /**
+         * DecisionNovedadIn
+         * @description Decisión del coordinador sobre los bultos de un envío con novedad (D-15).
+         */
+        DecisionNovedadIn: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "REINTENTAR" | "INTENTO_EXTRA" | "REPROGRAMAR";
+            /** Motivo */
+            motivo?: string | null;
+            /** Fecha Acordada */
+            fecha_acordada?: string | null;
+        };
+        /**
+         * DecisionNovedadOut
+         * @description Lo decidido: el envío, la decisión y el estado de cada bulto sobre el que se registró un evento.
+         */
+        DecisionNovedadOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "REINTENTAR" | "INTENTO_EXTRA" | "REPROGRAMAR";
+            /** Bultos */
+            bultos: components["schemas"]["BultoDecididoOut"][];
+        };
+        /**
          * DesasignacionIn
          * @description Quitar un bulto ASIGNADO de la hoja (DESASIGNADO, D-07). Sin datos del destinatario (Ley 1581).
          */
@@ -4222,6 +4519,8 @@ export interface components {
             };
             /** Corrige Evento Id */
             corrige_evento_id: string | null;
+            /** Causa Nombre */
+            causa_nombre?: string | null;
         };
         /**
          * EvidenciaEntregaOut
@@ -4260,6 +4559,33 @@ export interface components {
              * Format: date-time
              */
             subida_en: string;
+        };
+        /**
+         * FaltanteIn
+         * @description El coordinador confirma el FALTANTE de un bulto de la hoja con una observación (D-11).
+         */
+        FaltanteIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Observacion */
+            observacion: string;
+        };
+        /**
+         * FaltanteOut
+         * @description El bulto quedó FALTANTE; `responsable_id` es el último custodio que guarda el evento (D-13 de 2.2).
+         */
+        FaltanteOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            estado_bulto: components["schemas"]["EstadoOperativo"];
+            /** Responsable Id */
+            responsable_id: string | null;
         };
         /**
          * FilaCorteImile
@@ -4399,6 +4725,43 @@ export interface components {
             calculado_en: string;
         };
         /**
+         * HojaCierreOut
+         * @description Cabecera de la hoja en el cierre.
+         */
+        HojaCierreOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTA" | "EN_CURSO" | "CERRADA";
+            /**
+             * Repartidor Id
+             * Format: uuid
+             */
+            repartidor_id: string;
+            /** Repartidor Nombre */
+            repartidor_nombre: string;
+            /**
+             * Vehiculo Id
+             * Format: uuid
+             */
+            vehiculo_id: string;
+            /** Vehiculo Placa */
+            vehiculo_placa: string;
+        };
+        /**
          * HojaDescargadaOut
          * @description Cabecera de la hoja de hoy en la ruta descargada.
          */
@@ -4437,7 +4800,8 @@ export interface components {
         };
         /**
          * HojaOut
-         * @description Detalle de la hoja: bultos por recibir (`asignados`) y recibidos, con la salida y los avisos.
+         * @description Detalle de la hoja: bultos por recibir (`asignados`) y recibidos, con la salida, el regreso (R34, fase
+         *     3.4: quién recibió el vehículo, hora del servidor y del dispositivo y kilometraje) y los avisos.
          */
         HojaOut: {
             /**
@@ -4488,6 +4852,18 @@ export interface components {
             salida_hora_dispositivo?: string | null;
             /** Salida Km */
             salida_km?: number | null;
+            /** Regreso Recibido Por */
+            regreso_recibido_por?: string | null;
+            /** Regreso Recibido Por Nombre */
+            regreso_recibido_por_nombre?: string | null;
+            /** Regreso En */
+            regreso_en?: string | null;
+            /** Regreso Hora Dispositivo */
+            regreso_hora_dispositivo?: string | null;
+            /** Regreso Km */
+            regreso_km?: number | null;
+            /** Recaudo En Poder Repartidor */
+            recaudo_en_poder_repartidor?: string | null;
             /** Asignados */
             asignados: components["schemas"]["BultoHojaOut"][];
             /** Recibidos */
@@ -4768,7 +5144,17 @@ export interface components {
          *     - ASIGNABLE: se puede asignar a esta hoja, con sus `avisos` (no bloquean, D-10, D-11).
          *     - EN_ESTA_HOJA: ya está en esta hoja; EN_OTRA_HOJA: asignado en otra (`otra_hoja`, `movible`, D-12).
          *     - RETENIDO: BLOQUEADO_BODEGA con el motivo vigente; NO_ASIGNABLE: otro estado (`estado_bulto`).
-         *     - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar.
+         *     - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar. AGOTADO (3.1) es
+         *       «todos los bultos de la guía ya están en esta hoja»; no tiene que ver con los intentos.
+         *     - INTENTOS_AGOTADOS (fase 3.4, D-06, D-07): el envío agotó los intentos del contrato (`intentos_usados`
+         *       de `intentos_maximo`, o la ventana venció el `ventana_vence`); no se asigna hasta que el coordinador
+         *       decida (intento extra). Es la excepción a «los avisos no bloquean»: la API lo rechaza también al
+         *       escribir (409 INTENTOS_AGOTADOS); la lectura solo informa.
+         *     - EN_PODER_REPARTIDOR (CR-02 de la revisión de 3.4): el bulto (REPROGRAMADO) sigue con el repartidor de
+         *       `otra_hoja`; vuelve primero a bodega con el retorno del cierre de esa hoja. La API rechaza el ASIGNADO
+         *       (409 EN_PODER_REPARTIDOR).
+         *     - `fecha_acordada` (D-08, D-10): en ASIGNABLE y EN_PODER_REPARTIDOR, la fecha acordada vigente con el
+         *       destinatario; solo de referencia, no bloquea ni crea la hoja de ese día.
          *
          *     `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
          *     cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
@@ -4779,7 +5165,7 @@ export interface components {
              * Resultado
              * @enum {string}
              */
-            resultado: "ASIGNABLE" | "EN_ESTA_HOJA" | "EN_OTRA_HOJA" | "RETENIDO" | "NO_ASIGNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "AGOTADO";
+            resultado: "ASIGNABLE" | "EN_ESTA_HOJA" | "EN_OTRA_HOJA" | "RETENIDO" | "NO_ASIGNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "AGOTADO" | "INTENTOS_AGOTADOS" | "EN_PODER_REPARTIDOR";
             /** Bulto Id */
             bulto_id?: string | null;
             /** Envio Id */
@@ -4826,6 +5212,14 @@ export interface components {
              * @default []
              */
             candidatos: components["schemas"]["CandidatoBultoOut"][];
+            /** Intentos Usados */
+            intentos_usados?: number | null;
+            /** Intentos Maximo */
+            intentos_maximo?: number | null;
+            /** Ventana Vence */
+            ventana_vence?: string | null;
+            /** Fecha Acordada */
+            fecha_acordada?: string | null;
         };
         /**
          * LecturaBodegaIn
@@ -5086,6 +5480,27 @@ export interface components {
             /** Bulto Id */
             bulto_id?: string | null;
         };
+        /**
+         * LegalizacionIn
+         * @description Los envíos cuyo efectivo recibe en caja quien legaliza (D-13): de 1 a 200, sin repetidos.
+         */
+        LegalizacionIn: {
+            /** Envios */
+            envios: string[];
+        };
+        /**
+         * LegalizacionOut
+         * @description Resultado por envío, en el orden pedido; `total_legalizado` es lo que se recibió con esta petición y
+         *     `en_poder_restante` lo que de esta hoja sigue en poder del repartidor.
+         */
+        LegalizacionOut: {
+            /** Resultados */
+            resultados: components["schemas"]["ResultadoLegalizacionOut"][];
+            /** Total Legalizado */
+            total_legalizado: string;
+            /** En Poder Restante */
+            en_poder_restante: string;
+        };
         /** LoteSyncIn */
         LoteSyncIn: {
             /**
@@ -5297,6 +5712,48 @@ export interface components {
             enviada_en: string | null;
             /** Codigo Error */
             codigo_error?: string | null;
+        };
+        /**
+         * NovedadOut
+         * @description Una fila de la lista «Novedades» (D-15): el envío, sus bultos, la causa del último INTENTO_FALLIDO,
+         *     los intentos (usados / máximo, vencimiento de la ventana, agotado), la fecha acordada vigente y el
+         *     repartidor y la hoja del último intento (los del payload del intento, no la hoja vigente del bulto).
+         */
+        NovedadOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Cuenta Nombre */
+            cuenta_nombre: string;
+            estado_envio: components["schemas"]["EstadoOperativo"];
+            /** Bultos */
+            bultos: components["schemas"]["BultoNovedadOut"][];
+            /** Causa */
+            causa: string | null;
+            /** Causa Nombre */
+            causa_nombre: string | null;
+            /** Intentos Usados */
+            intentos_usados: number;
+            /** Intentos Maximo */
+            intentos_maximo: number;
+            /** Ventana Vence */
+            ventana_vence: string | null;
+            /** Agotado */
+            agotado: boolean;
+            /** Fecha Acordada */
+            fecha_acordada: string | null;
+            /** Repartidor Nombre */
+            repartidor_nombre: string | null;
+            /** Hoja Ruta Id */
+            hoja_ruta_id: string | null;
+            /** Ultimo Intento En */
+            ultimo_intento_en: string | null;
+            /** Decisiones Permitidas */
+            decisiones_permitidas: ("REINTENTAR" | "INTENTO_EXTRA" | "REPROGRAMAR")[];
         };
         /**
          * ObjecionIn
@@ -5535,6 +5992,10 @@ export interface components {
          *
          *     `reglas_entrega` son las del contrato de la cuenta (D-09); `recaudo` solo con `recaudo_permitido` y monto
          *     > 0, y `estado_recaudo` dice si ya se cobró (D-16). Nunca lleva datos de un receptor (D-10).
+         *
+         *     Fase 3.4 (D-05..D-08): `intentos_usados` / `intentos_maximo` / `intentos_agotados` y `fecha_acordada` los
+         *     calcula `envios.intentos.politicas_de` a la hora de la descarga. Solo para mostrar: la app no decide con
+         *     ellos; la API aplica la política al registrar (regla 5).
          */
         ParadaRutaOut: {
             /**
@@ -5572,6 +6033,14 @@ export interface components {
             mapa: string | null;
             /** Bultos */
             bultos: components["schemas"]["BultoParadaOut"][];
+            /** Intentos Usados */
+            intentos_usados: number;
+            /** Intentos Maximo */
+            intentos_maximo: number;
+            /** Intentos Agotados */
+            intentos_agotados: boolean;
+            /** Fecha Acordada */
+            fecha_acordada: string | null;
         };
         /** PendienteOut */
         PendienteOut: {
@@ -5665,12 +6134,68 @@ export interface components {
             /** Evidencias Pendientes */
             evidencias_pendientes: number;
         };
+        /**
+         * PruebaNovedadOut
+         * @description Prueba de una novedad (D-02, Hallazgo 5; ADR-033 §9): causa, nota, repartidor, ubicación y fotos.
+         *
+         *     Misma forma que `PruebaEntregaOut` en hora, ubicación y evidencias (la consola reutiliza sus piezas):
+         *     `hora` es la efectiva (D-17 de 3.3) y `hora_dispositivo` la del teléfono (regla 7).
+         */
+        PruebaNovedadOut: {
+            /**
+             * Novedad Id
+             * Format: uuid
+             */
+            novedad_id: string;
+            /**
+             * Hora
+             * Format: date-time
+             */
+            hora: string;
+            /** Hora Dispositivo */
+            hora_dispositivo?: string | null;
+            /** Bultos */
+            bultos: string[];
+            /** Causa */
+            causa: string;
+            /** Causa Nombre */
+            causa_nombre?: string | null;
+            /** Nota */
+            nota?: string | null;
+            /** Repartidor Nombre */
+            repartidor_nombre?: string | null;
+            /** Mapa */
+            mapa?: string | null;
+            /** Precision M */
+            precision_m?: number | null;
+            /** Marca Ubicacion */
+            marca_ubicacion?: ("SIN_COORDENADAS" | "PRECISION_BAJA") | null;
+            /** Evidencias */
+            evidencias: components["schemas"]["EvidenciaEntregaOut"][];
+            /** Evidencias Pendientes */
+            evidencias_pendientes: number;
+        };
         /** ReasignarEquivalenciaIn */
         ReasignarEquivalenciaIn: {
             /** Repartidor Id */
             repartidor_id: string | null;
             /** Motivo */
             motivo: string;
+        };
+        /**
+         * RecaudoCierreOut
+         * @description Un envío con recaudo cobrado en la hoja y aún en poder del repartidor, por legalizar (D-13).
+         */
+        RecaudoCierreOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Valor */
+            valor: string;
         };
         /**
          * RecepcionOut
@@ -5844,6 +6369,20 @@ export interface components {
             firma_requerida: boolean;
             /** Recaudo Permitido */
             recaudo_permitido: boolean;
+        };
+        /**
+         * RegresoIn
+         * @description Registrar el regreso del vehículo (D-12): kilometraje opcional y la hora del dispositivo (regla 7).
+         *     Quién recibe y la hora del servidor los pone la API.
+         */
+        RegresoIn: {
+            /** Km */
+            km?: number | null;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
         };
         /**
          * RelacionOut
@@ -6168,6 +6707,19 @@ export interface components {
              */
             truncado: boolean;
         };
+        /** ResultadoLegalizacionOut */
+        ResultadoLegalizacionOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "LEGALIZADO" | "YA_LEGALIZADO" | "NO_ES_DE_ESTA_HOJA";
+        };
         /** ResumenLiquidacionOut */
         ResumenLiquidacionOut: {
             /** Periodo */
@@ -6317,6 +6869,45 @@ export interface components {
             zona_propuesta: components["schemas"]["ZonaOut"] | null;
         };
         /**
+         * RetornoIn
+         * @description Lo leído por bodega al recibir un bulto que vuelve (D-09) y la hora del dispositivo (regla 7).
+         */
+        RetornoIn: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
+         * RetornoOut
+         * @description Resultado del escaneo de retorno. Con RETORNADO, `decision_automatica` dice si el envío quedó
+         *     disponible para otra hoja (NOVEDAD_DECISION REINTENTAR, D-16) y, si no, `motivo_sin_decision`.
+         */
+        RetornoOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "RETORNADO" | "YA_RETORNADO" | "DE_OTRA_HOJA" | "ENTREGADO" | "NO_RETORNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO";
+            /** Bulto Id */
+            bulto_id?: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado?: string | null;
+            estado_bulto?: components["schemas"]["EstadoOperativo"] | null;
+            /**
+             * Decision Automatica
+             * @default false
+             */
+            decision_automatica: boolean;
+            /** Motivo Sin Decision */
+            motivo_sin_decision?: ("AGOTADO" | "DANO" | "SIN_ZONA") | null;
+            /** Aviso Telefono */
+            aviso_telefono?: "ITEMS_SIN_SUBIR" | null;
+        };
+        /**
          * RevocarTelefonoIn
          * @description Motivo obligatorio de la revocación por el coordinador (D-02); va a `app.auditoria`.
          */
@@ -6337,7 +6928,9 @@ export interface components {
         /**
          * RutaDescargadaOut
          * @description La ruta de hoy para trabajar sin red (D-06, D-07). `version` es la huella del contenido sin
-         *     `generada_en`: misma ruta ⇒ misma versión. Sin hoja hoy: `hoja` null y listas vacías.
+         *     `generada_en`: misma ruta ⇒ misma versión. Sin hoja hoy: `hoja` null y listas vacías. `causas` (fase 3.4,
+         *     D-02) son las activas del catálogo ordenadas por código, una vez por ruta, también sin hoja; entran en la
+         *     huella (cambiar el catálogo cambia `version`).
          */
         RutaDescargadaOut: {
             /**
@@ -6357,6 +6950,8 @@ export interface components {
             paradas: components["schemas"]["ParadaRutaOut"][];
             /** Lecturas */
             lecturas: components["schemas"]["LecturaRutaOut"][];
+            /** Causas */
+            causas: components["schemas"]["CausaRutaOut"][];
         };
         /**
          * SalidaIn
@@ -6541,6 +7136,18 @@ export interface components {
             vigente_hasta: string | null;
             /** Municipio Codigo */
             municipio_codigo: string | null;
+        };
+        /**
+         * TelefonoCierreOut
+         * @description Teléfono activo del repartidor de la hoja: última sincronización y lo que reportó sin subir.
+         */
+        TelefonoCierreOut: {
+            /** Ultima Sincronizacion En */
+            ultima_sincronizacion_en: string | null;
+            /** Pendientes Reportados */
+            pendientes_reportados: number | null;
+            /** Aviso */
+            aviso?: "ITEMS_SIN_SUBIR" | null;
         };
         /**
          * TelefonoRepartidorOut
@@ -11062,6 +11669,7 @@ export interface operations {
         parameters: {
             query?: {
                 fecha?: string | null;
+                sin_cerrar?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -11387,6 +11995,191 @@ export interface operations {
             };
         };
     };
+    hojas_cierre: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CierreOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_retornar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetornoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetornoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_confirmar_faltante: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FaltanteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FaltanteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_legalizar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalizacionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalizacionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hojas_registrar_regreso: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                hoja_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegresoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HojaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     dispositivos_registrar: {
         parameters: {
             query?: never;
@@ -11529,6 +12322,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-Cola-Restante"?: number | null;
                 authorization?: string | null;
                 "X-Dispositivo-Id"?: string | null;
                 "Idempotency-Key"?: string | null;
@@ -11621,6 +12415,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PruebaEntregaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    entregas_novedades_de_envio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                envio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PruebaNovedadOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    novedades_listar: {
+        parameters: {
+            query?: {
+                agotados?: boolean | null;
+                estado?: ("CON_NOVEDAD" | "REPROGRAMADO" | "DEVUELTO_BODEGA") | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NovedadOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    novedades_decidir: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionNovedadIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionNovedadOut"];
                 };
             };
             /** @description Validation Error */

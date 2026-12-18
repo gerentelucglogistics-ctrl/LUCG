@@ -13,6 +13,11 @@
 - `listar_hojas` y `detalle_hoja`: lecturas sin datos del destinatario (T-3.1-35). Llevan el recaudo en
   efectivo en poder del repartidor (D-16, D-24; `entregas.recaudo`) solo con el permiso `recaudo.ver`; sin
   él, null (T-3.3-45). La lista hace una sola consulta de recaudo para todas las hojas de la fecha.
+  Con `sin_cerrar` (fase 3.4, Pitfall 5) lista en cambio las hojas EN_CURSO de días anteriores: la que
+  espera un FALTANTE queda abierta al día siguiente y no debe perderse de vista.
+- `escribir_hoja`: envoltorio común de las escrituras (contexto, idempotencia y relectura del detalle); lo
+  reutiliza el cierre de la hoja (fase 3.4), igual que `detalle_interno`. El detalle trae también el regreso
+  (R34) y, con `recaudo.ver`, el recaudo en poder del repartidor en todas sus hojas (D-13, D-14).
 
 Las escrituras son idempotentes (regla 4) y guardan solo el id de la hoja en `app.idempotencia` (WR-05: sin
 nombres); un reenvío relee el detalle. Toda escritura queda en `app.auditoria` (objeto `hojas_ruta`) con ids y
@@ -33,7 +38,7 @@ from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente_sin_datos
 from app.core.permisos import permisos_de
 from app.core.restricciones import savepoint
-from app.modules.entregas.recaudo import recaudo_en_poder_por_hoja
+from app.modules.entregas.recaudo import recaudo_en_poder_por_hoja, recaudo_en_poder_por_repartidor
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.hojas_ruta.comun import (
@@ -101,16 +106,25 @@ _DESDE = (
     " from app.hojas_ruta h join app.repartidores r on r.id = h.repartidor_id"
     " join app.vehiculos v on v.id = h.vehiculo_id"
 )
-_LISTA = text(
+_PROYECCION_LISTA = (
     f"{_CABECERA},"
     " count(b.id) filter (where b.estado::text = :asignado) as asignados,"
     " count(b.id) filter (where b.estado::text <> :asignado) as recibidos"
     f"{_DESDE} left join app.bultos b on b.hoja_ruta_id = h.id"
-    " where h.fecha = :f group by h.id, r.nombre, v.placa, v.capacidad order by r.nombre, h.numero"
+)
+_AGRUPAR_LISTA = " group by h.id, r.nombre, v.placa, v.capacidad"
+_LISTA = text(f"{_PROYECCION_LISTA} where h.fecha = :f{_AGRUPAR_LISTA} order by r.nombre, h.numero")
+# Pitfall 5: EN_CURSO de días anteriores (esperan el cierre), las más viejas primero.
+_SIN_CERRAR = text(
+    f"{_PROYECCION_LISTA} where h.estado = 'EN_CURSO' and h.fecha < :hoy{_AGRUPAR_LISTA}"
+    " order by h.fecha, r.nombre, h.numero"
 )
 _DETALLE = text(
     f"{_CABECERA}, h.creado_en, h.salida_autorizada_por, h.salida_hora_dispositivo, h.salida_km,"
-    f" cardinality(r.municipios) = 0 as sin_municipios{_DESDE} where h.id = :h"
+    " h.regreso_recibido_por, u.nombre as regreso_recibido_por_nombre, h.regreso_en,"
+    " h.regreso_hora_dispositivo, h.regreso_km,"
+    f" cardinality(r.municipios) = 0 as sin_municipios{_DESDE}"
+    " left join app.usuarios u on u.id = h.regreso_recibido_por where h.id = :h"
 )
 # Bultos con esta hoja vigente, sin datos del destinatario (T-3.1-35). Sin relación (IMILE) la posición es el
 # orden por (codigo, id) dentro del envío; `de_captura`, como en bodega/clasificacion.py.
@@ -137,13 +151,18 @@ def _ve_recaudo(principal: Principal) -> bool:
     return "recaudo.ver" in permisos_de(principal.roles)
 
 
-def listar_hojas(s: Session, principal: Principal, fecha: date | None) -> list[HojaResumenOut]:
-    """Hojas de la fecha (por defecto hoy en Bogotá) con cuántos bultos están por recibir y recibidos y, con
-    `recaudo.ver`, el recaudo en poder (una consulta para todas las hojas)."""
+def listar_hojas(
+    s: Session, principal: Principal, fecha: date | None, *, sin_cerrar: bool = False
+) -> list[HojaResumenOut]:
+    """Hojas de la fecha (por defecto hoy en Bogotá) o, con `sin_cerrar`, las EN_CURSO de días anteriores,
+    con cuántos bultos están por recibir y recibidos y, con `recaudo.ver`, el recaudo en poder (una consulta
+    para todas las hojas)."""
     fijar_contexto(s, principal)
-    filas = [
-        dict(f) for f in s.execute(_LISTA, {"f": fecha or hoy_bogota(), "asignado": _ASIGNADO}).mappings()
-    ]
+    if sin_cerrar:
+        consulta, params = _SIN_CERRAR, {"hoy": hoy_bogota()}
+    else:
+        consulta, params = _LISTA, {"f": fecha or hoy_bogota()}
+    filas = [dict(f) for f in s.execute(consulta, {**params, "asignado": _ASIGNADO}).mappings()]
     if _ve_recaudo(principal):
         en_poder = recaudo_en_poder_por_hoja(s, [f["id"] for f in filas])
         for f in filas:
@@ -153,7 +172,7 @@ def listar_hojas(s: Session, principal: Principal, fecha: date | None) -> list[H
 
 def detalle_hoja(s: Session, principal: Principal, hoja_id: uuid.UUID) -> HojaOut:
     fijar_contexto(s, principal)
-    return _detalle(s, hoja_id, ver_recaudo=_ve_recaudo(principal))
+    return detalle_interno(s, hoja_id, ver_recaudo=_ve_recaudo(principal))
 
 
 def _bulto(f: Any) -> BultoHojaOut:
@@ -177,10 +196,11 @@ def bultos_de_hoja(s: Session, hoja_id: uuid.UUID) -> list[BultoHojaOut]:
     return [_bulto(f) for f in s.execute(_BULTOS, {"h": hoja_id}).mappings()]
 
 
-def _detalle(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> HojaOut:
+def detalle_interno(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> HojaOut:
     """Cabecera, bultos por recibir y recibidos y avisos: los de aptitud en la fecha de la hoja (D-16), el
     repartidor sin municipios (P5) y, ya con la salida, los asignados que no recibió (P3). Con `ver_recaudo`,
-    el recaudo en poder (D-24 de 3.3)."""
+    el recaudo en poder de la hoja (D-24 de 3.3) y el del repartidor en todas sus hojas (D-13 de 3.4).
+    Público para el cierre de la hoja (fase 3.4), que relee el detalle tras el regreso."""
     h = s.execute(_DETALLE, {"h": hoja_id}).mappings().one_or_none()
     if h is None:
         raise HojaNoEncontrada()
@@ -202,13 +222,15 @@ def _detalle(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> HojaOut:
     cabecera = {k: v for k, v in h.items() if k != "sin_municipios"}
     if ver_recaudo:
         cabecera["recaudo_en_poder"] = recaudo_en_poder_por_hoja(s, [hoja_id])[hoja_id]
+        repartidor = h["repartidor_id"]
+        cabecera["recaudo_en_poder_repartidor"] = recaudo_en_poder_por_repartidor(s, [repartidor])[repartidor]
     return HojaOut(**cabecera, asignados=asignados, recibidos=recibidos, avisos=avisos)
 
 
 # --- escrituras ------------------------------------------------------------------------------------------
 
 
-def _escribir(
+def escribir_hoja(
     s: Session,
     principal: Principal,
     *,
@@ -217,8 +239,9 @@ def _escribir(
     cuerpo: dict[str, Any],
     ejecutar: Callable[[uuid.UUID, bool], HojaOut],
 ) -> HojaOut:
-    """Envoltorio común: contexto, idempotencia con solo el id guardado y relectura del detalle (con el
-    recaudo en poder solo si el principal tiene `recaudo.ver`)."""
+    """Envoltorio común de las escrituras de la hoja: contexto, idempotencia con solo el id guardado y
+    relectura del detalle (con el recaudo en poder solo si el principal tiene `recaudo.ver`). Público: el
+    cierre de la hoja (fase 3.4) lo reutiliza en vez de copiarlo."""
     fijar_contexto(s, principal)
     actor = uuid.UUID(principal.user_id)
     ver_recaudo = _ve_recaudo(principal)
@@ -228,7 +251,7 @@ def _escribir(
         clave=clave,
         cuerpo=cuerpo,
         ejecutar=lambda: ejecutar(actor, ver_recaudo),
-        releer=lambda i: _detalle(s, i, ver_recaudo=ver_recaudo),
+        releer=lambda i: detalle_interno(s, i, ver_recaudo=ver_recaudo),
     )
     return hoja
 
@@ -252,7 +275,7 @@ def _sin_hoja_del_dia(s: Session, repartidor_id: uuid.UUID, fecha: date) -> None
 
 def crear_hoja(s: Session, principal: Principal, datos: HojaIn, clave: str) -> HojaOut:
     """Crea la hoja ABIERTA; reenviar con la misma clave y cuerpo devuelve la misma hoja."""
-    return _escribir(
+    return escribir_hoja(
         s,
         principal,
         ambito="hojas_ruta.crear",
@@ -301,14 +324,14 @@ def _crear(s: Session, actor: uuid.UUID, datos: HojaIn, ver_recaudo: bool) -> Ho
         despues={"repartidor_id": str(repartidor), "fecha": fecha.isoformat(), "vehiculo_id": str(vehiculo)},
         motivo=None,
     )
-    return _detalle(s, hoja_id, ver_recaudo=ver_recaudo)
+    return detalle_interno(s, hoja_id, ver_recaudo=ver_recaudo)
 
 
 def cambiar_vehiculo(
     s: Session, principal: Principal, hoja_id: uuid.UUID, datos: CambioVehiculoIn, clave: str
 ) -> HojaOut:
     """Cambia el vehículo de una hoja ABIERTA por uno apto en su fecha (D-06, D-15)."""
-    return _escribir(
+    return escribir_hoja(
         s,
         principal,
         ambito="hojas_ruta.vehiculo",
@@ -337,7 +360,7 @@ def _cambiar_vehiculo(
             despues={"vehiculo_id": str(vehiculo)},
             motivo=None,
         )
-    return _detalle(s, hoja_id, ver_recaudo=ver_recaudo)
+    return detalle_interno(s, hoja_id, ver_recaudo=ver_recaudo)
 
 
 def registrar_salida(
@@ -345,7 +368,7 @@ def registrar_salida(
 ) -> HojaOut:
     """Registra la salida (D-17): la hoja pasa a EN_CURSO; sin evento del envío. El cuerpo canónico no lleva
     la hora del dispositivo (vale la de la primera vez)."""
-    return _escribir(
+    return escribir_hoja(
         s,
         principal,
         ambito="hojas_ruta.salida",
@@ -383,4 +406,4 @@ def _salida(
         },
         motivo=None,
     )
-    return _detalle(s, hoja_id, ver_recaudo=ver_recaudo)
+    return detalle_interno(s, hoja_id, ver_recaudo=ver_recaudo)

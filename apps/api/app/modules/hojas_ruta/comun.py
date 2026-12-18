@@ -34,9 +34,10 @@ NAMESPACE_SYNC = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/sync")
 #: Estados desde los que un usuario puede asignar un bulto (DISPONIBLE_ASIGNACION y REPROGRAMADO).
 ADMITE_ASIGNAR: frozenset[str] = origenes(TipoEvento.ASIGNADO)
 #: Estados en los que un bulto con hoja vigente sigue en el trabajo de esa hoja: por recibir (ASIGNADO) o con
-#: el repartidor (EN_PODER_REPARTIDOR, EN_RUTA). La hoja vigente se conserva también en REPROGRAMADO, en los
-#: terminales y en DEVUELTO_BODEGA (ADR-029 §2, para que 3.3 y 3.4 cuenten por hoja): esos no están «ya en
-#: esta hoja» ni ocupan el vehículo (WR-01, WR-02 de la revisión de 3.1).
+#: el repartidor (EN_PODER_REPARTIDOR, EN_RUTA). La hoja vigente se conserva también en CON_NOVEDAD,
+#: REPROGRAMADO, FALTANTE y en los terminales: esos no están «ya en esta hoja» ni ocupan el vehículo (WR-01,
+#: WR-02 de la revisión de 3.1). DEVUELTO_BODEGA ya no la conserva: RETORNO_BODEGA la limpia y el cierre
+#: cuenta los retornados de la hoja por el payload del evento (D-10 de 3.4, ADR-033 §2).
 ACTIVOS_EN_HOJA: frozenset[str] = frozenset(
     e.value for e in (EstadoOperativo.ASIGNADO, EstadoOperativo.EN_PODER_REPARTIDOR, EstadoOperativo.EN_RUTA)
 )

@@ -124,6 +124,25 @@ def test_eventos_sin_cambio_origenes_iguales_al_documento() -> None:
         assert EVENTOS_SIN_CAMBIO[clave] == (nombrados or set(EstadoOperativo)), evento
 
 
+def test_filas_de_cierre_y_segunda_visita_de_3_4() -> None:
+    """D-11, D-05, D-06 (ADR-033 §1): FALTANTE desde todo estado de calle, otra visita el mismo día y
+    NOVEDAD_DECISION sin cambio sobre DISPONIBLE_ASIGNACION."""
+    u, e = ActorTipo.USUARIO, EstadoOperativo
+    for desde in (e.EN_RUTA, e.EN_PODER_REPARTIDOR, e.CON_NOVEDAD, e.REPROGRAMADO, e.ENTREGADO_PARCIAL):
+        (d,) = MATRIZ[(desde, TipoEvento.FALTANTE, u)]
+        assert (d.hacia, d.custodia.value) == (e.FALTANTE, "NINGUNA"), desde
+    (d,) = MATRIZ[(e.CON_NOVEDAD, TipoEvento.INTENTO_FALLIDO, u)]
+    assert (d.hacia, d.custodia) == (e.CON_NOVEDAD, IGUAL)
+    assert EVENTOS_SIN_CAMBIO[(TipoEvento.NOVEDAD_DECISION, u)] == {e.DISPONIBLE_ASIGNACION}
+    assert (e.DISPONIBLE_ASIGNACION, TipoEvento.NOVEDAD_DECISION, u) not in MATRIZ
+    for desde, ev in (
+        (e.CON_NOVEDAD, TipoEvento.INTENTO_EXITOSO),
+        (e.FALTANTE, TipoEvento.RETORNO_BODEGA),
+    ):
+        (d,) = MATRIZ[(desde, ev, u)]
+        assert "por confirmar" not in d.condicion, (desde, ev)
+
+
 def test_casos_de_borde_del_conector_no_estan_en_la_matriz() -> None:
     """D-12: la derivación los trata como conflicto."""
     c = ActorTipo.CONECTOR

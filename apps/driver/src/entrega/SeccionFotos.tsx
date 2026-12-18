@@ -1,11 +1,11 @@
-// Fotos de la entrega (D-11, D-12, R45): solo con la cámara, tras la guía, comprimidas en el teléfono con marca de agua
+// Fotos de la entrega y de la novedad (D-11, D-12, R45; 3.4 D-02): solo con la cámara, tras la guía, comprimidas en el teléfono con marca de agua
 // (guía + hora del dispositivo) y máximo 3. La frescura por `lastModified` es un control de mejor esfuerzo contra fotos
 // viejas de la galería (T-3.3-59); la prueba con teléfonos reales queda para 3.5.
 import { Aviso, Boton } from "@lucg/ui";
 import { Camera, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { comprimir, textoMarca } from "../cola/fotos";
-import { GuiaFotos } from "./GuiaFotos";
+import { GuiaFotos, TEXTO_GUIA_FOTOS } from "./GuiaFotos";
 import { MAX_FOTOS } from "./validacion";
 
 /** Un archivo modificado más de 2 minutos antes del toque no salió de la cámara en ese momento (supuesto A4). */
@@ -44,11 +44,13 @@ interface Props {
   /** Se llama antes de abrir la cámara: Android puede recargar la página al volver (Pitfall 6). */
   guardarBorrador: () => Promise<void>;
   error?: string;
+  /** Texto de la guía previa; por defecto el de la entrega. */
+  textoGuia?: string;
 }
 
 type Fallo = "procesar" | "vieja" | null;
 
-export function SeccionFotos({ guia, fotos, onCambio, guardarBorrador, error }: Props) {
+export function SeccionFotos({ guia, fotos, onCambio, guardarBorrador, error, textoGuia = TEXTO_GUIA_FOTOS }: Props) {
   const entrada = useRef<HTMLInputElement>(null);
   const toque = useRef<Date>(new Date());
   // La foto llega después de una espera: se agrega sobre la lista más reciente, no sobre la del render del toque.
@@ -134,7 +136,7 @@ export function SeccionFotos({ guia, fotos, onCambio, guardarBorrador, error }: 
         onChange={(e) => void alElegir(e.target.files?.[0])}
       />
       {mostrarGuia && !lleno ? (
-        <GuiaFotos alConfirmar={abrirCamara} />
+        <GuiaFotos alConfirmar={abrirCamara} texto={textoGuia} />
       ) : (
         <Boton type="button" variante="secundario" tamano="pwa" onClick={alTocar} disabled={procesando || lleno}>
           <Camera className="size-5" aria-hidden="true" />

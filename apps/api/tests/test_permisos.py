@@ -252,6 +252,36 @@ def test_ningun_externo_ve_entregas_ni_recaudo() -> None:
     assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_3_3)
 
 
+NUEVOS_3_4 = {
+    "hojas_ruta.cierre": {_S, _C, _B},
+    "hojas_ruta.faltante": {_S, _C},
+    "hojas_ruta.legalizar": {_S, _C},
+    "novedades.ver": {_S, _C, _B},
+    "novedades.decidir": {_S, _C},
+}
+
+
+def test_permisos_de_cierre_y_novedades() -> None:
+    """Fase 3.4 (D-09..D-16, ADR-033 §9, T-3.4-01): bodega escanea el retorno y registra la decisión
+    automática (`envios.decidir_novedad` por evento) pero no confirma FALTANTE, no legaliza ni decide desde la
+    consola; el repartidor no cierra ni decide."""
+    assert PERMISOS["envios.decidir_novedad"] == {_S, _C, _B}
+    for permiso, quienes in NUEVOS_3_4.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    assert permisos_de([_B]).isdisjoint({"hojas_ruta.faltante", "hojas_ruta.legalizar", "novedades.decidir"})
+    assert permisos_de([_R]).isdisjoint(NUEVOS_3_4)
+    assert "envios.decidir_novedad" not in permisos_de([_R])
+
+
+def test_ningun_externo_cierra_ni_decide() -> None:
+    """T-3.4-01, T-3.4-02: el cierre de ruta, el FALTANTE, la legalización y las novedades son de la operación
+    de LUCG; ningún rol externo los tiene ni decide novedades por evento."""
+    externos = permisos_de(EXTERNOS)
+    assert externos.isdisjoint(NUEVOS_3_4)
+    assert "envios.decidir_novedad" not in externos
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p

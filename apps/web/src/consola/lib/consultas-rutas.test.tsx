@@ -334,4 +334,10 @@ describe("textos de rutas y vehículos", () => {
     expect(texto).toContain("La categoría de la licencia no corresponde al vehículo");
     expect(textoErrorRutas(new Error("red"), "No se pudo guardar")).toBeTruthy();
   });
+
+  it("EN_PODER_REPARTIDOR (409 al asignar o mover, CR-02) pide el retorno, no el `detail` de la API", () => {
+    expect(textoErrorRutas(new ErrorApi(409, "EN_PODER_REPARTIDOR", "detail en inglés"), "x")).toBe(
+      "El bulto sigue en poder del repartidor: primero escanea su retorno a bodega.",
+    );
+  });
 });

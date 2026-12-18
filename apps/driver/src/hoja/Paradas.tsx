@@ -2,7 +2,7 @@
 // de recorrido ni optimizarlo (PR-11): el repartidor conoce su territorio. Teléfono, WhatsApp y mapa llegan calculados
 // por la API (regla 5); aquí solo se ponen como enlaces y se oculta el que no tiene dato.
 import { Boton, Tarjeta, cn } from "@lucg/ui";
-import { ChevronRight, Circle, CircleCheck, Clock, MessageCircle, Navigation, PackageCheck, Phone, Truck } from "lucide-react";
+import { CalendarClock, ChevronRight, Circle, CircleAlert, CircleCheck, Clock, MessageCircle, Navigation, PackageCheck, Phone, Truck } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { BultoRuta, EstadoLocal, RutaGuardada } from "../db";
 import { ESTADO_LOCAL, TEXTOS_PARADAS, textoCobrar } from "./textos";
@@ -47,6 +47,9 @@ const ICONO_ESTADO: Record<EstadoLocal, { Icono: typeof Circle; clase: string }>
   recibido: { Icono: CircleCheck, clase: "text-estado-ok" },
   en_ruta_pendiente: { Icono: Clock, clase: "text-estado-alerta" },
   en_ruta: { Icono: Truck, clase: "text-estado-ok" },
+  novedad_pendiente: { Icono: Clock, clase: "text-estado-alerta" },
+  con_novedad: { Icono: CircleAlert, clase: "text-estado-alerta" },
+  reprogramado: { Icono: CalendarClock, clase: "text-estado-alerta" },
   entregado_pendiente: { Icono: Clock, clase: "text-estado-alerta" },
   entregado: { Icono: PackageCheck, clase: "text-estado-ok" },
 };
@@ -89,9 +92,14 @@ export function FilaBulto({ codigo, posicion, estado }: { codigo: string; posici
   );
 }
 
+const ENTREGADO = new Set<EstadoLocal>(["entregado", "entregado_pendiente"]);
+
 function TarjetaParada({ parada, estados }: { parada: Parada; estados: Map<string, EstadoLocal> }) {
   const nombre = parada.destinatario ?? parada.guia_lucg;
   const lugar = [parada.municipio, parada.zona].filter(Boolean).join(" · ");
+  // IN-04: «Cobrar» solo con el recaudo pendiente y ningún bulto entregado (el cobro va con la primera entrega).
+  const entregado = parada.bultos.some((b) => ENTREGADO.has(estados.get(b.bulto_id) ?? "por_recibir"));
+  const cobrar = parada.recaudo && parada.estado_recaudo === "PENDIENTE" && !entregado ? parada.recaudo : null;
   return (
     <Tarjeta className="flex flex-col gap-2 !p-4">
       {/* El nombre abre la parada, donde está «Entregar» (D-01). */}
@@ -106,7 +114,7 @@ function TarjetaParada({ parada, estados }: { parada: Parada; estados: Map<strin
       {parada.direccion ? <p className="text-base text-ink">{parada.direccion}</p> : null}
       {lugar ? <p className="text-base text-muted">{lugar}</p> : null}
       {parada.indicaciones ? <p className="text-base text-ink">{parada.indicaciones}</p> : null}
-      {parada.recaudo ? <p className="text-xl font-bold text-ink">{textoCobrar(parada.recaudo)}</p> : null}
+      {cobrar ? <p className="text-xl font-bold text-ink">{textoCobrar(cobrar)}</p> : null}
       <ul className="flex flex-col divide-y divide-line rounded-control border border-line">
         {parada.bultos.map((b) => (
           <FilaBulto key={b.bulto_id} codigo={b.codigo_mostrado} posicion={b.posicion} estado={estados.get(b.bulto_id) ?? "por_recibir"} />

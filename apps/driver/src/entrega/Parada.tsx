@@ -1,37 +1,25 @@
-// Pantalla de la parada (D-01, R42), recuperada del prototipo de 0.3 sin «Reportar novedad» (3.4) ni GPS caliente: la
-// posición se toma una sola vez al entregar (DP-13). Lee la ruta guardada en Dexie, nunca la API, así que funciona sin
-// señal. «Entregar» se ofrece solo con bultos en ruta; el servidor sigue decidiendo (regla 5).
+// Pantalla de la parada (D-01, R42; 3.4 D-03), recuperada del prototipo de 0.3, sin GPS caliente: la posición se toma
+// una sola vez al entregar o al reportar la novedad (DP-13). Lee la ruta guardada en Dexie, nunca la API, así que
+// funciona sin señal. «Entregar» y «Reportar novedad» se ofrecen mientras el repartidor tenga bultos en ruta o con
+// novedad y la hoja no esté CERRADA; intentos y fecha acordada llegan de la API (regla 5), que sigue decidiendo.
 import { Aviso, BarraAccion, Boton, Esqueleto, Tarjeta, cn } from "@lucg/ui";
-import { ChevronLeft, CircleCheck, Info } from "lucide-react";
+import { CalendarClock, ChevronLeft, CircleAlert, CircleCheck, Info } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { BultoRuta } from "../db";
-import { AccionesParada, FilaBulto } from "../hoja/Paradas";
-import { textoCobrar } from "../hoja/textos";
+import { AccionesParada, FilaBulto, type Parada as ParadaRuta } from "../hoja/Paradas";
+import { TEXTOS_PARADA, textoCobrar, textoIntento, textoPendienteReintento } from "../hoja/textos";
 import { useRutaLocal } from "../hoja/useRutaLocal";
 
 const LADOS = "pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]";
 
 const EN_RUTA = new Set<BultoRuta["estado_local"]>(["en_ruta", "en_ruta_pendiente"]);
 const ENTREGADO = new Set<BultoRuta["estado_local"]>(["entregado", "entregado_pendiente"]);
+/** Con una novedad registrada el bulto sigue con el repartidor: puede entregarlo o reportar otra (D-03). */
+const CON_NOVEDAD = new Set<BultoRuta["estado_local"]>(["con_novedad", "novedad_pendiente", "reprogramado"]);
 
-const TEXTOS_PARADA = {
-  titulo: "Parada",
-  volver: "Volver a «Mi hoja»",
-  entregar: "Entregar",
-  entregada: "Entregada",
-  entregadaPorSubir: "Entregada · por subir",
-  iniciaRuta: "Inicia la ruta para entregar",
-  iniciaRutaAyuda: "Toca «Iniciar ruta» en «Mi hoja» cuando bodega registre la salida.",
-  sinDatos: "Esta guía no trae nombre ni dirección del destinatario. Entrega con la guía y el municipio.",
-  noEsta: "Esta parada no está en tu ruta",
-  noEstaAyuda: "Actualiza la ruta en «Mi hoja».",
-  irAMiHoja: "Ir a «Mi hoja»",
-  falloRuta: "No pudimos leer la ruta guardada en el teléfono. Toca «Reintentar».",
-  reintentar: "Reintentar",
-} as const;
 
-function Pantalla({ children, accion }: { children: ReactNode; accion?: ReactNode }) {
+function Pantalla({ children, accion, secundaria }: { children: ReactNode; accion?: ReactNode; secundaria?: ReactNode }) {
   return (
     <div className="min-h-dvh bg-white text-ink">
       <header
@@ -48,7 +36,7 @@ function Pantalla({ children, accion }: { children: ReactNode; accion?: ReactNod
       <main className={cn("flex flex-col gap-4 pt-4", accion ? "pb-40" : "pb-[max(2rem,env(safe-area-inset-bottom))]", LADOS)}>
         {children}
       </main>
-      {accion ? <BarraAccion>{accion}</BarraAccion> : null}
+      {accion ? <BarraAccion secundaria={secundaria}>{accion}</BarraAccion> : null}
     </div>
   );
 }
@@ -58,6 +46,29 @@ function IrAMiHoja() {
     <Boton asChild variante="secundario" tamano="pwa">
       <Link to="/">{TEXTOS_PARADA.irAMiHoja}</Link>
     </Boton>
+  );
+}
+
+/** Intentos usados, intentos agotados y fecha acordada, tal como los calculó la API (regla 5; D-05..D-08). */
+function Intentos({ parada }: { parada: ParadaRuta }) {
+  if (!parada.intentos_agotados && parada.intentos_usados < 1 && !parada.fecha_acordada) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      {parada.intentos_agotados ? (
+        <p className="flex items-center gap-2 text-base font-bold text-ink">
+          <CircleAlert className="size-5 shrink-0 text-estado-error" aria-hidden="true" />
+          {TEXTOS_PARADA.intentosAgotados}
+        </p>
+      ) : parada.intentos_usados > 0 ? (
+        <p className="text-base text-ink">{textoIntento(parada.intentos_usados, parada.intentos_maximo)}</p>
+      ) : null}
+      {parada.fecha_acordada ? (
+        <p className="flex items-center gap-2 text-base text-ink">
+          <CalendarClock className="size-5 shrink-0 text-estado-alerta" aria-hidden="true" />
+          {textoPendienteReintento(parada.fecha_acordada)}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -114,8 +125,14 @@ export default function Parada() {
   const estadoDe = (bulto_id: string) => estados.get(bulto_id) ?? "por_recibir";
   const deLaParada = parada.bultos.map((b) => estadoDe(b.bulto_id));
   const hayEnRuta = deLaParada.some((e) => EN_RUTA.has(e));
+  const hayConNovedad = deLaParada.some((e) => CON_NOVEDAD.has(e));
   const todosEntregados = deLaParada.length > 0 && deLaParada.every((e) => ENTREGADO.has(e));
   const porSubir = deLaParada.some((e) => e === "entregado_pendiente");
+  const cerrada = local.estado === "con-ruta" && local.ruta.hoja?.estado === "CERRADA";
+  // D-03, D-12: se atiende mientras haya bultos en ruta o con novedad y la hoja no esté cerrada.
+  const atender = (hayEnRuta || hayConNovedad) && !cerrada;
+  // IN-04: «Cobrar» solo con el recaudo pendiente y nada entregado (el cobro va con la primera entrega, D-15 de 3.3).
+  const cobrar = parada.recaudo && parada.estado_recaudo === "PENDIENTE" && !deLaParada.some((e) => ENTREGADO.has(e)) ? parada.recaudo : null;
 
   const nombre = parada.destinatario ?? parada.guia_lucg;
   const lugar = [parada.municipio, parada.zona].filter(Boolean).join(" · ");
@@ -128,7 +145,13 @@ export default function Parada() {
         {porSubir ? TEXTOS_PARADA.entregadaPorSubir : TEXTOS_PARADA.entregada}
       </p>
     );
-  } else if (!hayEnRuta) {
+  } else if (cerrada) {
+    pie = (
+      <Aviso tipo="info" accion={<IrAMiHoja />}>
+        {TEXTOS_PARADA.hojaCerrada}
+      </Aviso>
+    );
+  } else if (!atender) {
     pie = (
       <Aviso tipo="info" accion={<IrAMiHoja />}>
         <p className="font-bold">{TEXTOS_PARADA.iniciaRuta}</p>
@@ -140,9 +163,16 @@ export default function Parada() {
   return (
     <Pantalla
       accion={
-        hayEnRuta ? (
+        atender ? (
           <Boton asChild tamano="pwa-principal">
             <Link to={`/parada/${parada.envio_id}/entrega`}>{TEXTOS_PARADA.entregar}</Link>
+          </Boton>
+        ) : undefined
+      }
+      secundaria={
+        atender ? (
+          <Boton asChild variante="secundario" tamano="pwa">
+            <Link to={`/parada/${parada.envio_id}/novedad`}>{TEXTOS_PARADA.reportarNovedad}</Link>
           </Boton>
         ) : undefined
       }
@@ -153,7 +183,7 @@ export default function Parada() {
         {parada.direccion ? <p className="text-base text-ink">{parada.direccion}</p> : null}
         {lugar ? <p className="text-base text-muted">{lugar}</p> : null}
         {parada.indicaciones ? <p className="text-base text-ink">{parada.indicaciones}</p> : null}
-        {parada.recaudo ? <p className="text-xl font-bold text-ink">{textoCobrar(parada.recaudo)}</p> : null}
+        {cobrar ? <p className="text-xl font-bold text-ink">{textoCobrar(cobrar)}</p> : null}
         {!parada.destinatario ? (
           <div className="flex items-start gap-2 text-base text-ink">
             <Info className="mt-0.5 size-5 shrink-0 text-estado-info" aria-hidden="true" />
@@ -171,6 +201,7 @@ export default function Parada() {
         </ul>
       </section>
 
+      <Intentos parada={parada} />
       <AccionesParada parada={parada} de={nombre} />
       {pie}
     </Pantalla>

@@ -145,7 +145,13 @@ def test_repartidor_y_ninguna_tal_como_estan(
     assert (e["custodia_tipo"], e["custodia_id"]) == ("REPARTIDOR", str(actores["repartidor"]))
     assert {b["custodia_tipo"] for b in e["bultos"]} == {"REPARTIDOR"}
 
-    faltante = de_usuario(actores, TipoEvento.FALTANTE, envio_id=envio, bulto_id=bultos[1])
+    faltante = de_usuario(
+        actores,
+        TipoEvento.FALTANTE,
+        envio_id=envio,
+        bulto_id=bultos[1],
+        payload={"observacion": "No volvió al cerrar la ruta"},  # D-11 de 3.4
+    )
     registrar_evento(sesion_lucg, faltante)
     e = api.get(f"/api/v1/envios/{envio}", headers=interno).json()
     ninguna = [b for b in e["bultos"] if b["custodia_tipo"] == "NINGUNA"]

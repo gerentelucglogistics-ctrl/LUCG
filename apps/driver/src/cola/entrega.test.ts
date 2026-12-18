@@ -30,6 +30,10 @@ function parada(envio_id: string, extra: Partial<Parada> = {}): Parada {
     estado_recaudo: "NO_APLICA",
     reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
     mapa: null,
+    intentos_usados: 0,
+    intentos_maximo: 3,
+    intentos_agotados: false,
+    fecha_acordada: null,
     bultos: [],
     ...extra,
   };
@@ -242,6 +246,55 @@ describe("registrarEntrega (D-08, D-20)", () => {
     await db.meta.put({ clave: "telefono", valor: "REVOCADO" });
     await expect(registrarEntrega(datos())).rejects.toThrow("TELEFONO_DESACTIVADO");
     expect(await db.fotos_pendientes.count()).toBe(0);
+  });
+});
+
+describe("entrega en la segunda visita (D-03)", () => {
+  beforeEach(async () => {
+    await guardarRuta("EN_CURSO");
+  });
+
+  it.each(["con_novedad", "novedad_pendiente"] as const)("un bulto %s se puede entregar sin RUTA_INICIADA previa", async (estado) => {
+    await db.bultos_ruta.bulkPut([bulto("B1", estado), bulto("B2", "en_ruta")]);
+    const id = await registrarEntrega(datos());
+    expect((await cola()).map((e) => [e.id === id, e.tipo])).toEqual([[true, "ENTREGA"]]);
+    expect(await estados()).toMatchObject({ B1: "entregado_pendiente", B2: "entregado_pendiente" });
+  });
+
+  it("un bulto reprogramado recibe antes su RUTA_INICIADA con seq menor que la ENTREGA", async () => {
+    await db.bultos_ruta.bulkPut([bulto("B1", "reprogramado"), bulto("B2", "con_novedad")]);
+    const id = await registrarEntrega(datos());
+    const items = await cola();
+    expect(items.map((e) => [e.tipo, e.payload.bulto_id ?? null])).toEqual([["RUTA_INICIADA", "B1"], ["ENTREGA", null]]);
+    expect(items[1].id).toBe(id);
+    expect(items[0].seq).toBeLessThan(items[1].seq);
+  });
+
+  it("con un REPROGRAMADO del bulto aún en la cola también encola RUTA_INICIADA antes de la ENTREGA", async () => {
+    await db.bultos_ruta.bulkPut([bulto("B1", "novedad_pendiente"), bulto("B2", "novedad_pendiente")]);
+    await db.eventos_pendientes.add({
+      id: "R0",
+      usuario_id: "U1",
+      tipo: "REPROGRAMADO",
+      fecha: HOY,
+      seq: 1,
+      hora_dispositivo: `${HOY}T14:00:00.000Z`,
+      payload: { envio_id: "E1", bultos: ["B1"], novedad_id: "N0" },
+      guia: "G-E1",
+      codigo_mostrado: "G-E1-B1",
+      estado: "pendiente",
+      intentos: 0,
+    });
+    await registrarEntrega(datos());
+    expect((await cola()).map((e) => [e.tipo, e.payload.bulto_id ?? null])).toEqual([["REPROGRAMADO", null], ["RUTA_INICIADA", "B1"], ["ENTREGA", null]]);
+  });
+
+  it("un bulto reprogramado de la entrega que falla al guardar la foto no deja su RUTA_INICIADA", async () => {
+    await db.bultos_ruta.bulkPut([bulto("B1", "reprogramado"), bulto("B2", "en_ruta")]);
+    vi.spyOn(db.fotos_pendientes, "get").mockResolvedValueOnce(undefined);
+    await expect(registrarEntrega(datos())).rejects.toThrow("FOTO_NO_GUARDADA");
+    expect(await db.eventos_pendientes.count()).toBe(0);
+    expect((await estados()).B1).toBe("reprogramado");
   });
 });
 
