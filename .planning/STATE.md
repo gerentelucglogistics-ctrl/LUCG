@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5
 current_phase_name: sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-current_plan: 10
+current_plan: 11
 status: executing
 stopped_at: Phase 3.5 context gathered
-last_updated: "2026-12-18T18:04:17.745Z"
+last_updated: "2026-12-18T18:09:30.556Z"
 last_activity: 2026-12-18
 progress:
   total_phases: 38
   completed_phases: 21
   total_plans: 325
-  completed_plans: 313
+  completed_plans: 314
   percent: 55
 ---
 
@@ -582,10 +582,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 03.5 (sincronizacion-idempotente-conflictos-bandeja-del-coordinador) — EXECUTING
-Plan: 10 of 21
+Plan: 11 of 21
 **Current Phase:** 03.5
 **Current Phase Name:** sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-**Current Plan:** 10
+**Current Plan:** 11
 **Total Plans in Phase:** 21
 **Status:** Ready to execute
 **Last Activity:** 2026-12-18
@@ -638,3 +638,4 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 03.5]: 03.5-07: la búsqueda del conflicto previo va antes de cualquier otra validación; un fallo al registrar el conflicto deshace solo su savepoint, avisa a Sentry y responde conflicto=false
 - [Phase 03.5]: 03.5-08: OTRA_HOJA cubre ASIGNADO, EN_PODER_REPARTIDOR y EN_RUTA en otra hoja; lista de conflictos tope 500; el detalle solo muestra el documento enmascarado
 - [Phase 03.5]: 03.5-09: Aplicar = una CORRECCION por bulto vía registrar_evento (+RECAUDO_COBRADO si sigue PENDIENTE, sin reabrir la hoja); Descartar no escribe eventos; payload inválido → 409 NO_APLICABLE; esquemas ResolucionConflictoIn/Out
+- [Phase 03.5]: 03.5-10: hooks de la bandeja en la consola (useConflictos, useConflicto, useResumenConflictos, useResolverConflicto); los botones salen solo de acciones_permitidas de la API
