@@ -174,9 +174,48 @@ def test_detalle_de_la_novedad_avisa_en_bodega(sesion_lucg: Session, bandeja: Ba
         0,
     )
     assert d.causa_nombre
+    # WR-05: el bulto nunca se asignó al repartidor A (sigue en bodega): aviso informativo SIN_RELACION.
     assert [(a.bulto_id, a.codigo, a.estado) for a in d.avisos] == [
-        (b.en_bodega.bultos[0], "EN_BODEGA", "DISPONIBLE_ASIGNACION")
+        (b.en_bodega.bultos[0], "EN_BODEGA", "DISPONIBLE_ASIGNACION"),
+        (b.en_bodega.bultos[0], "SIN_RELACION", "DISPONIBLE_ASIGNACION"),
     ]
+    assert d.acciones_permitidas == ["DESCARTAR"]
+
+
+def test_detalle_avisa_sin_relacion_si_el_bulto_nunca_fue_del_repartidor(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    contexto: Contexto,
+    principal_de: Callable[..., Principal],
+) -> None:
+    """WR-05 (opción 1): B reporta la entrega de bultos asignados a A. El aviso es informativo: Aplicar sigue
+    permitido (la decisión es del coordinador)."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=2)
+    c = conflicto_entrega(s, contexto("repartidor_b", hoja=None), lista, motivo="LO_TIENE_OTRO", fotos=0)
+    d = consulta.detalle(s, principal_de("coordinador"), c.id)
+    sin_relacion = [a.bulto_id for a in d.avisos if a.codigo == "SIN_RELACION"]
+    assert sin_relacion == lista.bultos
+    assert d.acciones_permitidas == ["APLICAR", "DESCARTAR"]
+    propio = conflicto_entrega(s, contexto("repartidor_a", hoja=None), lista, fotos=0)
+    assert consulta.detalle(s, principal_de("coordinador"), propio.id).avisos == []
+
+
+def test_detalle_avisa_telefono_revocado(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    contexto: Contexto,
+    principal_de: Callable[..., Principal],
+) -> None:
+    """WR-05 (opción 1): el motivo TELEFONO_DESACTIVADO lleva el aviso TELEFONO_REVOCADO una sola vez."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=2)
+    c = conflicto_entrega(
+        s, contexto("repartidor_a", hoja=None), lista, motivo="TELEFONO_DESACTIVADO", fotos=0
+    )
+    d = consulta.detalle(s, principal_de("coordinador"), c.id)
+    assert [(a.bulto_id, a.codigo) for a in d.avisos] == [(lista.bultos[0], "TELEFONO_REVOCADO")]
+    assert d.acciones_permitidas == ["APLICAR", "DESCARTAR"]
 
 
 def test_detalle_inexistente(sesion_lucg: Session, principal_de: Callable[..., Principal]) -> None:
@@ -187,8 +226,8 @@ def test_detalle_inexistente(sesion_lucg: Session, principal_de: Callable[..., P
 _HOJA, _OTRA = uuid.uuid4(), uuid.uuid4()
 
 
-def _b(estado: str, hoja: uuid.UUID | None = _HOJA) -> EstadoBulto:
-    return EstadoBulto(uuid.uuid4(), estado, hoja)
+def _b(estado: str, hoja: uuid.UUID | None = _HOJA, *, sin_relacion: bool = False) -> EstadoBulto:
+    return EstadoBulto(uuid.uuid4(), estado, hoja, sin_relacion=sin_relacion)
 
 
 @pytest.mark.parametrize(
@@ -210,13 +249,14 @@ def _b(estado: str, hoja: uuid.UUID | None = _HOJA) -> EstadoBulto:
 )
 def test_avisos_por_estado(estado: str, hoja: uuid.UUID | None, codigo: str | None) -> None:
     bulto = _b(estado, hoja)
-    avisos, _ = avisos_y_acciones("ENTREGA", "ABIERTO", [bulto], hoja_ruta_id=_HOJA)
+    avisos, _ = avisos_y_acciones("ENTREGA", "ABIERTO", [bulto], hoja_ruta_id=_HOJA, motivo="HOJA_CERRADA")
     assert [(a.bulto_id, a.codigo) for a in avisos] == ([(bulto.bulto_id, codigo)] if codigo else [])
 
 
 def test_acciones_permitidas() -> None:
     def acciones(tipo: str, estado: str, *estados: str) -> list[str]:
-        return list(avisos_y_acciones(tipo, estado, [_b(e) for e in estados], hoja_ruta_id=_HOJA)[1])
+        bultos = [_b(e) for e in estados]
+        return list(avisos_y_acciones(tipo, estado, bultos, hoja_ruta_id=_HOJA, motivo="HOJA_CERRADA")[1])
 
     assert acciones("ENTREGA", "ABIERTO", "FALTANTE", "ENTREGADO") == ["APLICAR", "DESCARTAR"]
     assert acciones("ENTREGA", "ABIERTO", "ENTREGADO", "ENTREGADO") == ["DESCARTAR"]
@@ -224,6 +264,30 @@ def test_acciones_permitidas() -> None:
     assert acciones("REPROGRAMADO", "ABIERTO", "EN_RUTA") == ["DESCARTAR"]
     assert acciones("ENTREGA", "APLICADO", "ENTREGADO") == []
     assert acciones("ENTREGA", "DESCARTADO", "FALTANTE") == []
+
+
+def test_avisos_sin_relacion_y_telefono_revocado() -> None:
+    """WR-05 (opción 1): SIN_RELACION por bulto y TELEFONO_REVOCADO una vez (en el primer bulto); son
+    informativos: no cambian las acciones. Resuelto, ninguno."""
+    primero, otro = _b("EN_RUTA", sin_relacion=True), _b("ENTREGADO", sin_relacion=True)
+    avisos, acciones = avisos_y_acciones(
+        "ENTREGA", "ABIERTO", [primero, otro], hoja_ruta_id=_HOJA, motivo="TELEFONO_DESACTIVADO"
+    )
+    assert [(a.bulto_id, a.codigo) for a in avisos] == [
+        (primero.bulto_id, "TELEFONO_REVOCADO"),
+        (primero.bulto_id, "SIN_RELACION"),
+        (otro.bulto_id, "YA_ENTREGADO"),
+        (otro.bulto_id, "SIN_RELACION"),
+    ]
+    assert acciones == ["APLICAR", "DESCARTAR"]
+    assert avisos_y_acciones("ENTREGA", "ABIERTO", [], hoja_ruta_id=_HOJA, motivo="TELEFONO_DESACTIVADO") == (
+        [],
+        ["DESCARTAR"],
+    )
+    resuelto = avisos_y_acciones(
+        "ENTREGA", "APLICADO", [primero], hoja_ruta_id=_HOJA, motivo="TELEFONO_DESACTIVADO"
+    )
+    assert resuelto == ([], [])
 
 
 def test_reportado_tolera_valores_que_no_validan() -> None:

@@ -39,7 +39,7 @@ from app.core.auth import Principal
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.modules.bodega.comun import bloquear_envio
-from app.modules.conflictos.consulta import EstadoBulto, avisos_y_acciones
+from app.modules.conflictos.consulta import SIN_RELACION, EstadoBulto, avisos_y_acciones
 from app.modules.conflictos.errores import (
     CONFLICTO_RESUELTO,
     NADA_QUE_APLICAR,
@@ -63,13 +63,14 @@ _E = EstadoOperativo
 _EFECTIVO = "EFECTIVO"
 
 _CONFLICTO = text(
-    "select id, item_id, envio_id, bultos, hoja_ruta_id, tipo, estado, repartidor_usuario_id, dispositivo_id,"
-    " hora_dispositivo, hora_servidor, payload, receptor_documento_tipo, receptor_documento"
+    "select id, item_id, envio_id, bultos, hoja_ruta_id, tipo, motivo, estado, repartidor_usuario_id,"
+    " dispositivo_id, hora_dispositivo, hora_servidor, payload, receptor_documento_tipo, receptor_documento"
     " from app.conflictos_sync where id = :id for update"
 )
 # Los bultos del conflicto en su orden, con su estado y hoja de hoy (releídos con el envío bloqueado).
 _BULTOS = text(
-    "select b.id, b.estado::text as estado, b.hoja_ruta_id"
+    "select b.id, b.estado::text as estado, b.hoja_ruta_id,"  # noqa: S608 (constante del módulo)
+    f" {SIN_RELACION.format(u='cast(:u as uuid)')} as sin_relacion"
     " from unnest(cast(:b as uuid[])) with ordinality as p(id, n)"
     " join app.bultos b on b.id = p.id order by p.n"
 )
@@ -120,14 +121,17 @@ def _resolver(
         if c["tipo"] != "ENTREGA":
             raise ConflictoResolucion(NO_APLICABLE)
         bloquear_envio(s, c["envio_id"])
-    bultos = [EstadoBulto(f.id, f.estado, f.hoja_ruta_id) for f in s.execute(_BULTOS, {"b": c["bultos"]})]
-    avisos, _ = avisos_y_acciones(c["tipo"], c["estado"], bultos, hoja_ruta_id=c["hoja_ruta_id"])
+    filas = s.execute(_BULTOS, {"b": c["bultos"], "u": c["repartidor_usuario_id"]})
+    bultos = [EstadoBulto(f.id, f.estado, f.hoja_ruta_id, f.sin_relacion) for f in filas]
+    avisos, _ = avisos_y_acciones(
+        c["tipo"], c["estado"], bultos, hoja_ruta_id=c["hoja_ruta_id"], motivo=c["motivo"]
+    )
     if datos.accion == "APLICAR":
         recaudo_cobrado, aviso_recaudo = _aplicar(s, actor, c, bultos, datos.motivo)
 
     estado = "APLICADO" if datos.accion == "APLICAR" else "DESCARTADO"
     s.execute(_RESOLVER, {"estado": estado, "u": actor, "m": datos.motivo, "id": conflicto_id})
-    releidos = s.execute(_BULTOS, {"b": c["bultos"]}).all()
+    releidos = s.execute(_BULTOS, {"b": c["bultos"], "u": c["repartidor_usuario_id"]}).all()
     return ResolucionConflictoOut(
         conflicto_id=conflicto_id,
         estado=estado,

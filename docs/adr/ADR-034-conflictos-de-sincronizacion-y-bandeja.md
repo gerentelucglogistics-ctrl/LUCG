@@ -44,6 +44,14 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
      tenga códigos que ya no existen.
    - En ejecución, un código desconocido se trata como NEGOCIO y además se reporta a Sentry: es más seguro perder ruido
      que perder un hecho.
+   - *Enmienda 2026-12-18 (WR-05 de la revisión de 3.5; decide el desarrollador principal en nombre de LUCG,
+     opciones 1 + 2):* `TELEFONO_DESACTIVADO`, `SIN_HOJA` y `NO_EN_TU_HOJA` siguen siendo NEGOCIO y crean conflicto
+     aunque no haya relación verificada entre el repartidor y el envío: exigirla perdería entregas tardías legítimas
+     (hoja cambiada, teléfono revocado por error). La bandeja lo hace visible con dos avisos informativos que calcula
+     la API (`CodigoAviso`, cambio aditivo): **`SIN_RELACION`** por cada bulto que nunca fue del repartidor del
+     conflicto (ningún ASIGNADO a su ficha, ni CUSTODIA_REPARTIDOR ni TRANSFERENCIA con él como actor) y
+     **`TELEFONO_REVOCADO`** una vez por conflicto (en su primer bulto) cuando el motivo es `TELEFONO_DESACTIVADO`.
+     Solo con el conflicto ABIERTO; no bloquean Aplicar ni Descartar y no cambian `acciones_permitidas`.
 2. **Tabla `app.conflictos_sync` (D-02, D-07).** Migración 0028. Columnas: `id` (uuid PK, sin default), `item_id`,
    `cuenta_id` (la del **envío real**, nunca del cliente; regla 1), `envio_id`, `bultos uuid[]`, `hoja_ruta_id` (hoja
    vigente del primer bulto al rechazar **si es del repartidor que reportó**; null si no tiene o si es de otro
@@ -95,6 +103,12 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
    - Si las evidencias no se pueden declarar (lista inválida, id ya usado por otro ítem), el conflicto queda sin
      ellas y el ítem responde `conflicto = false` (WR-02 de la revisión): el teléfono las retiene como en un
      rechazo técnico en vez de subirlas para siempre con 404; el caso va a Sentry sin payload.
+   - *Enmienda 2026-12-18 (WR-05, opción 2):* el conflicto de un ítem rechazado con `TELEFONO_DESACTIVADO` **no
+     declara evidencias** (excepción a este punto para ese motivo): queda solo con el payload y, si el ítem traía
+     fotos, responde `conflicto = false` por la ruta de WR-02, con aviso a Sentry la primera vez. Así un teléfono
+     revocado no sube archivos a Storage sobre envíos ajenos. `POST /evidencias/{id}` no cambia (no se agrega un
+     rechazo por teléfono revocado): sin declaración, la subida ya responde 404 `EVIDENCIA_NO_DECLARADA`. Los demás
+     motivos declaran sus evidencias como antes.
    - Al aplicar no se copia nada: la prueba de entrega se une por `entrega_id` (= id del ítem). Al descartar las
      evidencias se conservan con el conflicto. El coordinador las ve con URL firmada (regla 6).
 6. **Bandeja del coordinador (D-04, D-05).** Rutas, todas con `responses=` declarados (schemathesis en e2e-dev):
@@ -205,6 +219,10 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
   con los flujos de recaudo existentes.
 - El teléfono no recibe la decisión del coordinador (diferido, D-10). Los conflictos abiertos no vencen solos ni
   notifican (fuera de la fase).
+- Cualquier repartidor con teléfono, o uno revocado, puede seguir sembrando conflictos sobre envíos ajenos (WR-05). Se
+  acepta: no escriben eventos ni (el revocado) evidencias, la bandeja los marca `SIN_RELACION` / `TELEFONO_REVOCADO` y
+  el coordinador decide. No hay tope de conflictos ABIERTO por repartidor (opción 3 de WR-05): se vigila por Sentry
+  (los avisos «evidencias sin declarar TELEFONO_DESACTIVADO») y se agrega solo si se ve abuso, con su propia decisión.
 
 ## Alternativas descartadas
 - **El conflicto como evento:** rompería la regla 2 (habría que «cerrarlo» con UPDATE o con eventos que no son del

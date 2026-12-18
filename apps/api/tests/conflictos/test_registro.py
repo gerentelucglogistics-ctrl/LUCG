@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+import sentry_sdk
 from fastapi.testclient import TestClient
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
@@ -170,6 +171,31 @@ def test_registrar_evidencia_ya_usada_por_otro_item(
     assert _conflicto(sesion_lucg, evento_id_sync(c.ctx.actor, otro.id))["estado"] == "ABIERTO"
     assert sesion_lucg.execute(_EVIDENCIAS, {"e": otro.id}).all() == []
     assert len(sesion_lucg.execute(_EVIDENCIAS, {"e": c.item.id}).all()) == 2
+
+
+def test_registrar_telefono_desactivado_sin_declarar_evidencias(
+    sesion_lucg: Session, item_entrega_cerrada: EntregaCerrada, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WR-05 (opción 2): el conflicto de un teléfono revocado se registra (hecho de la calle, ADR-034 §1) pero
+    sin declarar sus evidencias; con WR-02 el ítem responde `conflicto = false` y el teléfono trata sus fotos
+    como las de un rechazo técnico. La carrera de dos lotes tampoco lo promete; solo el primero va a
+    Sentry."""
+    mensajes: list[str] = []
+    monkeypatch.setattr(sentry_sdk, "capture_message", lambda m, *_a, **_k: mensajes.append(m))
+    c = item_entrega_cerrada
+    s = sesion_lucg
+    assert registrar(s, c.ctx, c.item, "TELEFONO_DESACTIVADO") is False
+    f = _conflicto(s, _id(c))
+    assert (f["motivo"], f["estado"], f["veces"]) == ("TELEFONO_DESACTIVADO", "ABIERTO", 1)
+    assert f["payload"]["evidencias"] == c.item.payload["evidencias"]  # el payload queda completo
+    assert s.execute(_EVIDENCIAS, {"e": c.item.id}).all() == []
+    assert registrar(s, c.ctx, c.item, "TELEFONO_DESACTIVADO") is False
+    assert _conflicto(s, _id(c))["veces"] == 2
+    assert len(mensajes) == 1 and "TELEFONO_DESACTIVADO" in mensajes[0] and str(c.item.id) in mensajes[0]
+    sin_fotos = c.item.model_copy(
+        update={"id": uuid.uuid4(), "payload": {**c.item.payload, "evidencias": []}}
+    )
+    assert registrar(s, c.ctx, sin_fotos, "TELEFONO_DESACTIVADO") is True  # nada que retener
 
 
 def test_previo_sin_conflicto(sesion_lucg: Session, item_entrega_cerrada: EntregaCerrada) -> None:

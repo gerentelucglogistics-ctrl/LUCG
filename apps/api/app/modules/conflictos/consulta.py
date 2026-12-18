@@ -5,7 +5,9 @@
 - `resumen`: cuántos abiertos (contador del menú y «N conflictos» de la hoja y del envío).
 - `detalle`: lo anterior más lo que reportó el teléfono, el documento **solo enmascarado** (D-07), las fotos
   declaradas contra el conflicto con URL firmada solo para las subidas (D-09, regla 6) y los avisos por bulto.
-- `avisos_y_acciones`: función pura (regla 5, Pitfall 6) que también usa la resolución (plan 09).
+- `avisos_y_acciones`: función pura (regla 5, Pitfall 6) que también usa la resolución (plan 09). WR-05
+  (opción 1): avisos informativos SIN_RELACION (`SIN_RELACION`, por bulto) y TELEFONO_REVOCADO (motivo
+  TELEFONO_DESACTIVADO); no bloquean Aplicar ni Descartar.
 
 `fijar_contexto` primero: la RLS interna de `app.conflictos_sync` decide qué se ve (D-04). Sentencias `text()`
 constantes; los filtros van como parámetros.
@@ -37,6 +39,7 @@ from app.modules.conflictos.esquemas import (
 from app.modules.entregas.consulta import _evidencias, _ubicacion, enmascarar_documento
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.etiquetas.codigo import codigo_mostrado
+from app.modules.sync.errores import TELEFONO_DESACTIVADO
 
 _E = EstadoOperativo
 #: Pitfall 6 (ADR-034 §7): aviso por estado actual del bulto.
@@ -51,6 +54,16 @@ _AVISO_POR_ESTADO: dict[str, CodigoAviso] = {
 }
 #: Estados en que el bulto está en una hoja: si es otra que la del conflicto, aviso OTRA_HOJA.
 _EN_HOJA = frozenset({_E.ASIGNADO.value, _E.EN_PODER_REPARTIDOR.value, _E.EN_RUTA.value})
+#: WR-05: el bulto nunca fue del repartidor del conflicto: ningún ASIGNADO a su ficha, ni recibido
+#: (CUSTODIA_REPARTIDOR) ni transferido a él (TRANSFERENCIA, el actor es quien recibe; ADR-029 §3). `{u}` es
+#: una expresión constante (columna o parámetro) con el `usuarios.id` del repartidor; `b` es el bulto.
+SIN_RELACION = (
+    "not exists (select 1 from app.eventos ev"
+    " left join app.repartidores ra on ra.id::text = ev.payload ->> 'repartidor_id'"
+    " where ev.envio_id = b.envio_id and ev.bulto_id = b.id"
+    " and ((ev.tipo = 'ASIGNADO' and ra.usuario_id = {u})"
+    " or (ev.tipo in ('CUSTODIA_REPARTIDOR', 'TRANSFERENCIA') and ev.actor_id = {u})))"
+)
 #: Tope de filas de la lista: los resueltos se acumulan; la consola filtra por hoja o envío.
 LIMITE = 500
 
@@ -77,7 +90,8 @@ def _consulta(where: str, columnas: str, joins: str) -> TextClause:
         " b.id as bulto_id, b.codigo, b.estado::text as bulto_estado, b.hoja_ruta_id as bulto_hoja,"
         " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
         " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
-        "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion"
+        "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
+        f" {SIN_RELACION.format(u='k.repartidor_usuario_id')} as sin_relacion"
         f" {columnas}"
         " from k join app.envios e on e.id = k.envio_id"
         " left join app.repartidores r on r.usuario_id = k.repartidor_usuario_id"
@@ -111,31 +125,43 @@ _RESUMEN = text(
 
 @dataclass(frozen=True)
 class EstadoBulto:
-    """Estado de hoy de un bulto del conflicto y su hoja vigente."""
+    """Estado de hoy de un bulto del conflicto, su hoja vigente y si nunca fue del repartidor (WR-05)."""
 
     bulto_id: uuid.UUID
     estado: str
     hoja_ruta_id: uuid.UUID | None
+    sin_relacion: bool = False
+
+
+def _aviso(b: EstadoBulto, codigo: CodigoAviso) -> AvisoBultoOut:
+    return AvisoBultoOut(bulto_id=b.bulto_id, codigo=codigo, estado=_E(b.estado))
 
 
 def avisos_y_acciones(
-    tipo: str, estado: str, bultos: Iterable[EstadoBulto], *, hoja_ruta_id: uuid.UUID | None
+    tipo: str, estado: str, bultos: Iterable[EstadoBulto], *, hoja_ruta_id: uuid.UUID | None, motivo: str
 ) -> tuple[list[AvisoBultoOut], list[Accion]]:
-    """Avisos por bulto (Pitfall 6) y acciones que acepta la resolución hoy (D-06).
+    """Avisos por bulto (Pitfall 6, WR-05) y acciones que acepta la resolución hoy (D-06).
 
     Resuelto → sin avisos ni acciones. Abierto: APLICAR solo para una ENTREGA con algún bulto sin entregar;
-    DESCARTAR siempre. `hoja_ruta_id` es la del conflicto (OTRA_HOJA si el bulto está en otra).
+    DESCARTAR siempre. `hoja_ruta_id` es la del conflicto (OTRA_HOJA si el bulto está en otra). WR-05,
+    informativos: TELEFONO_REVOCADO una vez, en el primer bulto, si `motivo` es TELEFONO_DESACTIVADO, y
+    SIN_RELACION por cada bulto que nunca fue del repartidor; ninguno cambia las acciones.
     """
     if estado != "ABIERTO":
         return [], []
+    lista = list(bultos)
     avisos: list[AvisoBultoOut] = []
+    if motivo == TELEFONO_DESACTIVADO and lista:
+        avisos.append(_aviso(lista[0], "TELEFONO_REVOCADO"))
     pendiente = False
-    for b in bultos:
+    for b in lista:
         codigo = _AVISO_POR_ESTADO.get(b.estado)
         if codigo is None and b.estado in _EN_HOJA and b.hoja_ruta_id != hoja_ruta_id:
             codigo = "OTRA_HOJA"
         if codigo is not None:
-            avisos.append(AvisoBultoOut(bulto_id=b.bulto_id, codigo=codigo, estado=_E(b.estado)))
+            avisos.append(_aviso(b, codigo))
+        if b.sin_relacion:
+            avisos.append(_aviso(b, "SIN_RELACION"))
         pendiente = pendiente or b.estado != _E.ENTREGADO.value
     acciones: list[Accion] = ["APLICAR", "DESCARTAR"] if tipo == "ENTREGA" and pendiente else ["DESCARTAR"]
     return avisos, acciones
@@ -165,8 +191,12 @@ def _fila(filas: Sequence[RowMapping]) -> tuple[dict[str, Any], list[AvisoBultoO
     avisos, acciones = avisos_y_acciones(
         f["tipo"],
         f["estado"],
-        (EstadoBulto(x["bulto_id"], x["bulto_estado"], x["bulto_hoja"]) for x in filas),
+        (
+            EstadoBulto(x["bulto_id"], x["bulto_estado"], x["bulto_hoja"], bool(x["sin_relacion"]))
+            for x in filas
+        ),
         hoja_ruta_id=f["hoja_ruta_id"],
+        motivo=f["motivo"],
     )
     campos = {
         "id": f["id"],
