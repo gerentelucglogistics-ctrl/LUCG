@@ -5107,6 +5107,11 @@ export interface components {
             motivo?: string | null;
             /** Hora Servidor */
             hora_servidor?: string | null;
+            /**
+             * Conflicto
+             * @default false
+             */
+            conflicto: boolean;
         };
         /**
          * ItemVerificacionOut
@@ -5746,6 +5751,11 @@ export interface components {
             agotado: boolean;
             /** Fecha Acordada */
             fecha_acordada: string | null;
+            /**
+             * Reprogramar Hasta
+             * @description Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).
+             */
+            reprogramar_hasta: string | null;
             /** Repartidor Nombre */
             repartidor_nombre: string | null;
             /** Hoja Ruta Id */
@@ -5996,6 +6006,10 @@ export interface components {
          *     Fase 3.4 (D-05..D-08): `intentos_usados` / `intentos_maximo` / `intentos_agotados` y `fecha_acordada` los
          *     calcula `envios.intentos.politicas_de` a la hora de la descarga. Solo para mostrar: la app no decide con
          *     ellos; la API aplica la política al registrar (regla 5).
+         *
+         *     Fase 3.5 (D-15, ADR-034 §11): `ventana_vence` (último día de la ventana, solo para mostrarlo) y
+         *     `reprogramar_hasta` (`envios.intentos.reprogramar_hasta_de` simulando el INTENTO_FALLIDO de hoy: la fecha
+         *     acordada más lejana que la API aceptaría; null = ninguna, decide el coordinador).
          */
         ParadaRutaOut: {
             /**
@@ -6041,6 +6055,16 @@ export interface components {
             intentos_agotados: boolean;
             /** Fecha Acordada */
             fecha_acordada: string | null;
+            /**
+             * Ventana Vence
+             * @description Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).
+             */
+            ventana_vence?: string | null;
+            /**
+             * Reprogramar Hasta
+             * @description Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).
+             */
+            reprogramar_hasta?: string | null;
         };
         /** PendienteOut */
         PendienteOut: {
