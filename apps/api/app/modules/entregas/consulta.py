@@ -1,7 +1,8 @@
 """Prueba de entrega y de la novedad de un envío para la consola (fase 3.3; D-03, D-04, D-10, D-20; ADR-031
 §7, §8; HP-06. Fase 3.4: D-02, Hallazgo 5, ADR-033 §9).
 
-Una `PruebaEntregaOut` por entrega (`payload.entrega_id` de los INTENTO_EXITOSO del envío, uno por bulto).
+Una `PruebaEntregaOut` por entrega (`payload.entrega_id` de los INTENTO_EXITOSO del envío, uno por bulto, y
+de las CORRECCION de conflicto con que el coordinador aplica una entrega desde la bandeja; 3.5, ADR-034 §8).
 Regla 5: la máscara del documento, el enlace del mapa y las marcas de ubicación las calcula la API; la consola
 solo muestra lo que llega.
 
@@ -33,18 +34,20 @@ from app.modules.entregas.esquemas import (
     PruebaEntregaOut,
     PruebaNovedadOut,
 )
+from app.modules.envios.consulta import ES_ENTREGA_DE_CONFLICTO_SQL
 from app.modules.envios.errores import EnvioNoEncontrado
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.hojas_ruta.contacto import URL_MAPA
 
 
-def _consulta_pruebas(tipo: str, clave_id: str, columnas: str, joins: str) -> TextClause:
-    """Una fila por prueba (`p`): los eventos `tipo` del envío agrupados por `payload.<clave_id>`.
+def _consulta_pruebas(tipos: str, clave_id: str, columnas: str, joins: str) -> TextClause:
+    """Una fila por prueba (`p`): los eventos del envío que cumplen `tipos` (predicado SQL sobre el alias `v`)
+    agrupados por `payload.<clave_id>`.
 
     Los eventos de una misma prueba (uno por bulto) comparten payload, hora del teléfono y coordenadas: se
     toma el del primer evento (orden de la derivación). La hora del teléfono se lee cruda solo para mostrarla
     (ADR-030 §4). El envío va en el FROM para distinguir «no existe o la RLS lo oculta» (cero filas) de «sin
-    pruebas» (una fila con `prueba_id` nulo). `tipo`, `clave_id`, `columnas` y `joins` son constantes del
+    pruebas» (una fila con `prueba_id` nulo). `tipos`, `clave_id`, `columnas` y `joins` son constantes del
     módulo, nunca datos de la petición.
     """
     return text(
@@ -57,7 +60,7 @@ def _consulta_pruebas(tipo: str, clave_id: str, columnas: str, joins: str) -> Te
         "  (array_agg(v.coordenadas[1] order by v.hora_servidor, v.id))[1] as lon,"
         "  array_agg(v.bulto_id order by v.bulto_id) as bultos"
         " from app.eventos v"
-        f" where v.envio_id = :e and v.tipo = '{tipo}' and v.payload ->> '{clave_id}' is not null"
+        f" where v.envio_id = :e and {tipos} and v.payload ->> '{clave_id}' is not null"
         "  and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
         f" group by v.payload ->> '{clave_id}')"
         " select x.cuenta_id, p.prueba_id, p.hora, p.hora_dispositivo, p.payload, p.lat, p.lon, p.bultos,"
@@ -75,9 +78,10 @@ def _consulta_pruebas(tipo: str, clave_id: str, columnas: str, joins: str) -> Te
     )
 
 
-# Entregas: una por `payload.entrega_id` de los INTENTO_EXITOSO, con el nombre del tipo de receptor.
+# Entregas: una por `payload.entrega_id` de los INTENTO_EXITOSO y de las CORRECCION de conflicto (la entrega
+# aplicada desde la bandeja trae la misma prueba, ADR-034 §7-§8), con el nombre del tipo de receptor.
 _PRUEBAS = _consulta_pruebas(
-    "INTENTO_EXITOSO",
+    f"(v.tipo = 'INTENTO_EXITOSO' or {ES_ENTREGA_DE_CONFLICTO_SQL})",
     "entrega_id",
     "t.nombre as receptor_tipo_nombre",
     "left join app.tipos_receptor t on t.codigo = p.payload ->> 'receptor_tipo'",
@@ -85,7 +89,7 @@ _PRUEBAS = _consulta_pruebas(
 # Novedades: una por `payload.novedad_id` de los INTENTO_FALLIDO (sus fotos se declaran con `entrega_id` = id
 # del ítem NOVEDAD, plan 08), con el nombre de la causa y el repartidor de la hoja del payload.
 _PRUEBAS_NOVEDAD = _consulta_pruebas(
-    "INTENTO_FALLIDO",
+    "v.tipo = 'INTENTO_FALLIDO'",
     "novedad_id",
     "c.nombre as causa_nombre, r.nombre as repartidor_nombre",
     "left join app.causas_novedad c on c.codigo = p.payload ->> 'causa'"
