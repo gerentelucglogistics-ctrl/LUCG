@@ -800,10 +800,10 @@ Plans:
 - [x] 03.4-03-PLAN.md — (ola 1) migraciones 0025 (evidencia por causa), 0026 (regreso y CERRADA) y 0027 (pendientes del teléfono) [BLOCKING schema local]
 - [x] 03.4-04-PLAN.md — (ola 1, tdd) política de intentos pura y sus lectores
 - [x] 03.4-05-PLAN.md — (ola 2) validaciones en ruta: novedad, reprogramado, asignar agotado, FALTANTE y decisiones
-- [ ] 03.4-06-PLAN.md — (ola 3) causas e intentos en la ruta descargada; lectura de asignación INTENTOS_AGOTADOS
+- [x] 03.4-06-PLAN.md — (ola 3) causas e intentos en la ruta descargada; lectura de asignación INTENTOS_AGOTADOS
 - [x] 03.4-07-PLAN.md — (ola 2) cabecera X-Cola-Restante y hojas sin cerrar
-- [ ] 03.4-08-PLAN.md — (ola 3) módulo novedades: ítems NOVEDAD y REPROGRAMADO en /sync/eventos; HOJA_CERRADA por bulto también en la ENTREGA
-- [ ] 03.4-09-PLAN.md — (ola 3) resumen del cierre, retorno por escaneo con reintentar automático y FALTANTE
+- [x] 03.4-08-PLAN.md — (ola 3) módulo novedades: ítems NOVEDAD y REPROGRAMADO en /sync/eventos; HOJA_CERRADA por bulto también en la ENTREGA
+- [x] 03.4-09-PLAN.md — (ola 3) resumen del cierre, retorno por escaneo con reintentar automático y FALTANTE
 - [ ] 03.4-10-PLAN.md — (ola 4) legalización del recaudo y regreso del vehículo (CERRADA)
 - [ ] 03.4-11-PLAN.md — (ola 4) API de la lista de novedades y decisiones del coordinador; umbral de cobertura de novedades
 - [ ] 03.4-12-PLAN.md — (ola 4) prueba de la novedad solo con entregas.ver
