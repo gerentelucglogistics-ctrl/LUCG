@@ -135,6 +135,28 @@ class PruebaEntregaOut(BaseModel):
     evidencias_pendientes: int
 
 
+class PruebaNovedadOut(BaseModel):
+    """Prueba de una novedad (D-02, Hallazgo 5; ADR-033 §9): causa, nota, repartidor, ubicación y fotos.
+
+    Misma forma que `PruebaEntregaOut` en hora, ubicación y evidencias (la consola reutiliza sus piezas):
+    `hora` es la efectiva (D-17 de 3.3) y `hora_dispositivo` la del teléfono (regla 7).
+    """
+
+    novedad_id: uuid.UUID
+    hora: datetime
+    hora_dispositivo: datetime | None = None
+    bultos: list[uuid.UUID]
+    causa: str
+    causa_nombre: str | None = None
+    nota: str | None = None
+    repartidor_nombre: str | None = None
+    mapa: str | None = None
+    precision_m: float | None = None
+    marca_ubicacion: MarcaUbicacion | None = None
+    evidencias: list[EvidenciaEntregaOut]
+    evidencias_pendientes: int
+
+
 class EvidenciaSubidaOut(BaseModel):
     """Respuesta de la subida de una evidencia declarada (idempotente por `evidencia_id`)."""
 

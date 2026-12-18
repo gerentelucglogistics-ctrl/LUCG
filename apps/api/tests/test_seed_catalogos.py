@@ -72,7 +72,7 @@ def conexion() -> Iterator[Connection]:
     [
         ("municipios", 9),
         ("zonas", 9),
-        ("causas_novedad", 9),
+        ("causas_novedad", 11),
         ("tipos_receptor", 10),
         ("conceptos_cargo", 7),
         ("motivos_bloqueo", 6),

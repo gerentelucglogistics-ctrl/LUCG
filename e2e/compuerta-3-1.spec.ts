@@ -108,8 +108,9 @@ type Estado = {
   cuenta_id: string;
   envio_id: string;
   prefijo: string;
-  codigos: [string, string];
-  bultos: [string, string];
+  // El envío de la corrida trae 2 bultos (CorridaRutas admite 1 desde la compuerta de novedad 3.4).
+  codigos: [string, ...string[]];
+  bultos: [string, ...string[]];
   coordinador_id: string;
   a: RepartidorSim;
   b: RepartidorSim;

@@ -17,6 +17,8 @@ Módulo auxiliar (no `test_*`): lo importan `test_exhaustivo_db_usuario.py` y `t
   DISPONIBLE_ASIGNACION y ASIGNADO real a `hoja`; EN_PODER_REPARTIDOR, con ASIGNADO real a `hoja_segundo` y
   CUSTODIA_REPARTIDOR real del segundo repartidor. Los demás orígenes, solo CORRECCION (hoja nula).
 - `payloads_db`: los payloads de la exhaustiva pura con la zona y la hoja reales; sin hoja en los orígenes H5.
+  Los eventos de 3.4 llevan el payload válido que exige el servicio (Pitfall 6): `observacion` en FALTANTE,
+  `decision: REINTENTAR` en NOVEDAD_DECISION y la hoja de la fixture en INTENTO_FALLIDO y REPROGRAMADO.
 - `resultado_esperado`: el resultado único de un caso, en el orden del servicio (permiso → CORRECCION con su
   regla propia → oráculo de transiciones.md del plan 04 → bodega, ADR-028 §3 → custodio D-11).
 - `registrar_y_comprobar`: corre el caso en un SAVEPOINT revertido y comprueba «no inserta nada» o
@@ -25,7 +27,7 @@ Módulo auxiliar (no `test_*`): lo importan `test_exhaustivo_db_usuario.py` y `t
 
 import itertools
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cache
@@ -41,6 +43,7 @@ from app.core.permisos import EXTERNOS, INTERNOS, permisos_de
 from app.modules.envios.errores import (
     CorreccionSinPermiso,
     CustodioInvalido,
+    EnPoderRepartidor,
     EventoSinPermiso,
     HojaDeOtroRepartidor,
     HojaInvalida,
@@ -318,8 +321,9 @@ def payload_correccion(origen: EstadoOperativo | None) -> dict[str, Any]:
 _CON_HOJA_DEL_ACTOR = frozenset(
     {(E.ASIGNADO, T.CUSTODIA_REPARTIDOR), (E.EN_PODER_REPARTIDOR, T.TRANSFERENCIA)}
 )
-#: Iniciar ruta y entregar: hoja vigente EN_CURSO del actor y bulto en su poder (D-02 de 3.3).
-_EN_RUTA = frozenset({T.RUTA_INICIADA, T.INTENTO_EXITOSO})
+#: Iniciar ruta, entregar y registrar la novedad: hoja vigente EN_CURSO del actor y bulto en su poder (D-02
+#: de 3.3; D-01 de 3.4).
+_EN_RUTA = frozenset({T.RUTA_INICIADA, T.INTENTO_EXITOSO, T.INTENTO_FALLIDO})
 
 
 def resultado_esperado(
@@ -352,11 +356,17 @@ def resultado_esperado(
        TRANSFERENCIA desde EN_PODER_REPARTIDOR con un rol distinto de `repartidor` → HojaDeOtroRepartidor.
        Desde PENDIENTE_RECOGIDA y GUIA_CREADA (H5, sin hoja) no hay etapa de rutas, ni en el CONFLICTO del
        conector (no aplica a ningún bulto; `_validar_rutas` mira los bultos afectados).
-    2d. Ruta y entrega (D-02 de 3.3, `_validar_en_ruta`): RUTA_INICIADA e INTENTO_EXITOSO exigen la hoja
-       vigente del bulto, del actor. EN_PODER_REPARTIDOR llega en la hoja del segundo repartidor →
-       HojaDeOtroRepartidor para todo rol; los demás orígenes (EN_RUTA, ENTREGADO_PARCIAL, CON_NOVEDAD,
-       REPROGRAMADO) se preparan por CORRECCION, sin hoja vigente → HojaInvalida. El camino válido con hoja
-       EN_CURSO y custodia del actor lo cubren `test_rutas_entrega.py` y `test_permisos_evento.py`.
+    2d. Ruta, entrega y novedad (D-02 de 3.3, D-01 de 3.4, `_validar_en_ruta`): RUTA_INICIADA,
+       INTENTO_EXITOSO e INTENTO_FALLIDO exigen la hoja vigente del bulto, del actor. EN_PODER_REPARTIDOR
+       llega en la hoja del segundo repartidor → HojaDeOtroRepartidor para todo rol; los demás orígenes
+       (EN_RUTA, ENTREGADO_PARCIAL, CON_NOVEDAD, REPROGRAMADO) se preparan por CORRECCION, sin hoja vigente →
+       HojaInvalida. El camino válido con hoja EN_CURSO y custodia del actor lo cubren
+       `test_rutas_entrega.py`, `test_rutas_novedad.py` y `test_permisos_evento.py`.
+    2e. REPROGRAMADO (D-08 de 3.4, `_validar_reprogramado`): su único origen, CON_NOVEDAD, se prepara por
+       CORRECCION sin hoja vigente → HojaInvalida para todo rol con permiso (lo válido, en
+       `test_rutas_novedad.py`).
+    2f. ASIGNADO desde un origen preparado con custodia REPARTIDOR (REPROGRAMADO, custodia típica de
+       estados.md) → EnPoderRepartidor (CR-02 de la revisión de 3.4): vuelve primero a bodega.
     3. D-11: si el evento deja custodia REPARTIDOR (fila con custodia REPARTIDOR o TRANSFERENCIA entre
        repartidores), el custodio es el actor (D-12) y debe tener ficha activa: solo el repartidor de la
        fixture → si no, CustodioInvalido. BODEGA pasa siempre (el evento lleva `ubicacion_id = UBICACION`).
@@ -385,6 +395,12 @@ def resultado_esperado(
         return Resultado(HojaDeOtroRepartidor)
     if tipo in _EN_RUTA and o.tipo != "CONFLICTO":  # 2d
         return Resultado(HojaDeOtroRepartidor if origen in _ORIGENES_EN_HOJA else HojaInvalida)
+    if tipo is T.REPROGRAMADO and o.tipo == "VALIDA":  # 2e
+        return Resultado(HojaInvalida)
+    # 2f (CR-02 de la revisión de 3.4): nunca se asigna desde la custodia de un repartidor.
+    if tipo is T.ASIGNADO and o.tipo == "VALIDA" and origen is not None:
+        if custodia_tipica()[origen] is TipoCustodia.REPARTIDOR:
+            return Resultado(EnPoderRepartidor)
     deja_repartidor = (o.tipo == "VALIDA" and any(c == "REPARTIDOR" for _, c in o.destinos)) or (
         o.tipo == "SIN_CAMBIO" and o.mueve_custodia
     )
@@ -439,7 +455,8 @@ def payloads_db(
     Todo rol manda la hoja del repartidor de la fixture (`esc.hoja`, la vigente de los envíos ASIGNADO) y la
     TRANSFERENCIA lleva `entrega_repartidor_id` = segundo repartidor (custodio de EN_PODER_REPARTIDOR, su
     `usuarios.id`); `rol` no cambia el payload:
-    así la regla de rutas rechaza por actor, no por payload.
+    así la regla de rutas rechaza por actor, no por payload. Los eventos de 3.4 llevan su payload válido
+    (`_PAYLOADS_3_4`, Pitfall 6): el rechazo lo decide la matriz, la hoja o el actor, nunca la forma.
     """
     del rol  # mismo payload para todo rol (ver docstring)
     if tipo is T.CORRECCION:
@@ -448,6 +465,8 @@ def payloads_db(
         return [payload_de(tipo, esc.zona)]
     if origen is not None and (origen, tipo) in ORIGENES_SIN_HOJA:
         return [{}]
+    if tipo in _PAYLOADS_3_4:
+        return [_PAYLOADS_3_4[tipo](esc.hoja)]
     reales = {
         HOJA_PRUEBA: str(esc.hoja.hoja_id),
         VEHICULO_PRUEBA: str(esc.hoja.vehiculo_id),
@@ -458,6 +477,20 @@ def payloads_db(
         {k: reales.get(v, v) if isinstance(v, str) else v for k, v in base.items()}
         for base in _PAYLOADS.get(tipo, [{}])
     ]
+
+
+def _payload_novedad(h: HojaEscenario) -> dict[str, Any]:
+    return {"hoja_ruta_id": str(h.hoja_id), "vehiculo_id": str(h.vehiculo_id), "causa": "AUSENTE"}
+
+
+#: Payloads válidos de los eventos de 3.4 (D-01, D-08, D-11, D-15): la observación del faltante, una
+#: decisión del catálogo, la hoja de la fixture (con vehículo y causa) en la novedad y en la reprogramación.
+_PAYLOADS_3_4: dict[TipoEvento, Callable[[HojaEscenario], dict[str, Any]]] = {
+    T.FALTANTE: lambda _h: {"observacion": "prueba exhaustiva"},
+    T.NOVEDAD_DECISION: lambda _h: {"decision": "REINTENTAR"},
+    T.INTENTO_FALLIDO: _payload_novedad,
+    T.REPROGRAMADO: lambda h: {"hoja_ruta_id": str(h.hoja_id)},
+}
 
 
 def registrar_y_comprobar(

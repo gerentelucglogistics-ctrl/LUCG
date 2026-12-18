@@ -60,6 +60,10 @@ const PARADA: Parada = {
   estado_recaudo: "NO_APLICA",
   reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
   mapa: "https://www.google.com/maps/search/?api=1&query=Calle%201",
+  intentos_usados: 0,
+  intentos_maximo: 3,
+  intentos_agotados: false,
+  fecha_acordada: null,
   bultos: [bultoParada(1, "EN_PODER_REPARTIDOR"), bultoParada(2, "ASIGNADO"), bultoParada(3, "ASIGNADO")],
 };
 
@@ -73,6 +77,7 @@ function descarga(bultos: Parada["bultos"], version: string): { data: RutaDescar
     version,
     hoja: HOJA,
     paradas: [{ ...PARADA, bultos }],
+    causas: [],
     lecturas: bultos.map((b) => ({ codigo: b.codigo_mostrado, resultado: "BULTO" as const, bulto_id: b.bulto_id })),
   };
   return { data, response: new Response(null, { status: 200 }) };

@@ -1,14 +1,15 @@
 import type { components } from "@lucg/api-client";
 import { Aviso, Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, LineaEventos, Tarjeta } from "@lucg/ui";
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BotonImprimir } from "../lib/componentes";
-import { useCustodia, useEntregas, useEnvio, useResolver, useYo } from "../lib/consultas";
+import { useCustodia, useEntregas, useEnvio, usePruebaNovedad, useResolver, useYo } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { textoEvento, textoControl } from "../lib/etiquetas";
 import { fechaCorta, fechaHora } from "../lib/formato";
 import { ENLACE, SIN_CONEXION } from "../lib/textos";
+import { textoCausa, textoFotosPendientes } from "../lib/textosNovedades";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
@@ -122,15 +123,25 @@ function marcasServidor(payload: Record<string, unknown>): string[] {
 
 /**
  * Línea secundaria del evento: el motivo de una corrección, quién recibió una entrega y la marca «Sin coordenadas»
- * (D-04), y las marcas del servidor. La prueba de una entrega ya no viene en el payload del evento (WR-06): sale de
- * GET /envios/{id}/entregas (`entregas.ver`), unida por `entrega_id`; sin ese permiso no se muestra.
+ * (D-04), la causa de un intento fallido y las marcas del servidor. La prueba de una entrega ya no viene en el payload
+ * del evento (WR-06): sale de GET /envios/{id}/entregas (`entregas.ver`), unida por `entrega_id`; sin ese permiso no se
+ * muestra. La causa de la novedad sí viene en el payload (Hallazgo 5): todos la ven; su nombre lo da la API en el
+ * evento (`causa_nombre`, WR-06) o en la prueba de la novedad con `entregas.ver` (unida por `novedad_id`).
  */
-function detalleEvento(tipo: string, payload: Record<string, unknown>, prueba?: PruebaEntregaOut): string | undefined {
+function detalleEvento(
+  tipo: string,
+  payload: Record<string, unknown>,
+  causaNombre: string | null | undefined,
+  prueba?: PruebaEntregaOut,
+  novedad?: PruebaNovedadOut,
+): string | undefined {
   const entrega = tipo === "INTENTO_EXITOSO" ? prueba : undefined;
+  const causa = tipo === "INTENTO_FALLIDO" && typeof payload.causa === "string" ? payload.causa : undefined;
   const partes = [
     ...(tipo === "CORRECCION" && typeof payload.motivo === "string" ? [payload.motivo] : []),
     ...(entrega ? [`Recibió ${entrega.receptor_nombre}`] : []),
     ...(entrega?.marca_ubicacion === "SIN_COORDENADAS" ? [SIN_COORDENADAS] : []),
+    ...(causa ? [`Causa: ${textoCausa(causa, causaNombre ?? novedad?.causa_nombre)}`] : []),
     ...marcasServidor(payload),
   ];
   return partes.length > 0 ? partes.join(" · ") : undefined;
@@ -215,6 +226,9 @@ function CadenaCustodia({ envioId }: { envioId: string }) {
 }
 
 type PruebaEntregaOut = components["schemas"]["PruebaEntregaOut"];
+type PruebaNovedadOut = components["schemas"]["PruebaNovedadOut"];
+/** Lo que comparten la prueba de entrega y la de la novedad (mismos nombres de campo en la API). */
+type UbicacionYEvidencias = Pick<PruebaEntregaOut, "mapa" | "precision_m" | "marca_ubicacion" | "evidencias" | "evidencias_pendientes">;
 
 const ENLACE_EXTERNO = `${ENLACE} inline-flex min-h-tactil items-center self-start text-base`;
 
@@ -227,8 +241,11 @@ function textoPendientes(n: number): string {
   return n === 1 ? "Falta 1 evidencia por llegar del teléfono" : `Faltan ${n} evidencias por llegar del teléfono`;
 }
 
-/** Una entrega tal como la da la API: el documento ya viene enmascarado y la marca de ubicación ya calculada (regla 5). */
-function SeccionEntrega({ entrega: p }: { entrega: PruebaEntregaOut }) {
+/**
+ * Punto en el mapa, marcas de ubicación, evidencias con URL firmada y las que faltan por subir: tal como las da la API,
+ * con la marca ya calculada (regla 5). Molde común de la entrega y de la novedad.
+ */
+function UbicacionEvidencias({ prueba: p, pendientes }: { prueba: UbicacionYEvidencias; pendientes: (n: number) => string }) {
   const subidas = p.evidencias.filter((ev) => ev.subida && ev.url);
   const fotos = subidas.filter((ev) => ev.clase === "FOTO");
   const firmas = subidas.filter((ev) => ev.clase === "FIRMA");
@@ -237,15 +254,7 @@ function SeccionEntrega({ entrega: p }: { entrega: PruebaEntregaOut }) {
     ...firmas.map((ev, i) => ({ ev, texto: firmas.length === 1 ? "Ver firma" : `Ver firma ${i + 1}` })),
   ];
   return (
-    <section data-testid="entrega" className="flex flex-col gap-3 border-l-4 border-line pl-3">
-      <h3 className="text-base font-bold text-navy-900">Entrega del {fechaHora(p.hora)}</h3>
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Dato etiqueta="Hora del teléfono" valor={p.hora_dispositivo ? fechaHora(p.hora_dispositivo) : "Sin hora del teléfono"} />
-        <Dato etiqueta="Bultos" valor={p.bultos.length === 1 ? "1 bulto" : `${p.bultos.length} bultos`} />
-        <Dato etiqueta="Recibió" valor={`${p.receptor_tipo_nombre ?? p.receptor_tipo} · ${p.receptor_nombre}`} />
-        <Dato etiqueta="Documento" valor={p.documento} />
-        {p.observaciones ? <Dato etiqueta="Observaciones" valor={p.observaciones} /> : null}
-      </dl>
+    <>
       {p.mapa ? (
         <a href={p.mapa} target="_blank" rel="noopener noreferrer" className={ENLACE_EXTERNO}>
           Ver punto en el mapa
@@ -264,56 +273,133 @@ function SeccionEntrega({ entrega: p }: { entrega: PruebaEntregaOut }) {
           ))}
         </div>
       ) : null}
-      {p.evidencias_pendientes > 0 ? <Aviso tipo="info">{textoPendientes(p.evidencias_pendientes)}</Aviso> : null}
+      {p.evidencias_pendientes > 0 ? <Aviso tipo="info">{pendientes(p.evidencias_pendientes)}</Aviso> : null}
+    </>
+  );
+}
+
+function textoBultos(n: number): string {
+  return n === 1 ? "1 bulto" : `${n} bultos`;
+}
+
+function horaTelefono(hora: string | null | undefined): string {
+  return hora ? fechaHora(hora) : "Sin hora del teléfono";
+}
+
+/** Una entrega tal como la da la API: el documento ya viene enmascarado y la marca de ubicación ya calculada (regla 5). */
+function SeccionEntrega({ entrega: p }: { entrega: PruebaEntregaOut }) {
+  return (
+    <section data-testid="entrega" className="flex flex-col gap-3 border-l-4 border-line pl-3">
+      <h3 className="text-base font-bold text-navy-900">Entrega del {fechaHora(p.hora)}</h3>
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Dato etiqueta="Hora del teléfono" valor={horaTelefono(p.hora_dispositivo)} />
+        <Dato etiqueta="Bultos" valor={textoBultos(p.bultos.length)} />
+        <Dato etiqueta="Recibió" valor={`${p.receptor_tipo_nombre ?? p.receptor_tipo} · ${p.receptor_nombre}`} />
+        <Dato etiqueta="Documento" valor={p.documento} />
+        {p.observaciones ? <Dato etiqueta="Observaciones" valor={p.observaciones} /> : null}
+      </dl>
+      <UbicacionEvidencias prueba={p} pendientes={textoPendientes} />
     </section>
   );
 }
 
-/**
- * Prueba de entrega (D-03, D-04, D-10, D-20): una sección por entrega, en el orden de GET /envios/{id}/entregas. Su
- * error no tumba el resto del detalle.
- */
-function PruebaEntrega({ entregas }: { entregas: ReturnType<typeof useEntregas> }) {
+/** Un intento fallido (D-02): causa, nota, repartidor, fotos de la fachada y ubicación, solo con `entregas.ver`. */
+function SeccionNovedad({ novedad: p }: { novedad: PruebaNovedadOut }) {
+  return (
+    <section data-testid="novedad" className="flex flex-col gap-3 border-l-4 border-line pl-3">
+      <h3 className="text-base font-bold text-navy-900">Novedad del {fechaHora(p.hora)}</h3>
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Dato etiqueta="Hora del teléfono" valor={horaTelefono(p.hora_dispositivo)} />
+        <Dato etiqueta="Bultos" valor={textoBultos(p.bultos.length)} />
+        <Dato etiqueta="Causa" valor={textoCausa(p.causa, p.causa_nombre)} />
+        <Dato etiqueta="Repartidor" valor={p.repartidor_nombre ?? "—"} />
+        {p.nota ? <Dato etiqueta="Nota" valor={p.nota} /> : null}
+      </dl>
+      <UbicacionEvidencias prueba={p} pendientes={textoFotosPendientes} />
+    </section>
+  );
+}
+
+type ConsultaPrueba<T> = { data?: T[]; isError: boolean; refetch: () => unknown };
+
+/** Tarjeta de una prueba (entrega o novedad) con sus estados; su error no tumba el resto del detalle. */
+function TarjetaPrueba<T>({
+  testId,
+  titulo,
+  consulta,
+  queCargar,
+  vacio,
+  children,
+}: {
+  testId: string;
+  titulo: string;
+  consulta: ConsultaPrueba<T>;
+  queCargar: string;
+  vacio: { titulo: string; instruccion: string };
+  children: (item: T) => ReactNode;
+}) {
   const enLinea = useEnLinea();
-  const lista = entregas.data;
+  const lista = consulta.data;
 
   function contenido() {
     if (!enLinea && !lista) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-    if (entregas.isError) {
+    if (consulta.isError) {
       return (
         <EstadoLista
           estado="error"
-          mensaje="No pudimos cargar la prueba de entrega. Revisa la conexión y toca «Reintentar»."
-          alReintentar={() => void entregas.refetch()}
+          mensaje={`No pudimos cargar ${queCargar}. Revisa la conexión y toca «Reintentar».`}
+          alReintentar={() => void consulta.refetch()}
         />
       );
     }
     if (!lista) return <EstadoLista estado="cargando" />;
-    if (lista.length === 0) {
-      return (
-        <EstadoLista
-          estado="vacio"
-          titulo="Este envío no tiene entregas registradas"
-          instruccion="La prueba aparece cuando el repartidor confirma la entrega desde el teléfono."
-        />
-      );
-    }
-    return (
-      <div className="flex flex-col gap-4">
-        {lista.map((p) => (
-          <SeccionEntrega key={p.entrega_id} entrega={p} />
-        ))}
-      </div>
-    );
+    if (lista.length === 0) return <EstadoLista estado="vacio" titulo={vacio.titulo} instruccion={vacio.instruccion} />;
+    return <div className="flex flex-col gap-4">{lista.map(children)}</div>;
   }
 
   return (
-    <div data-testid="prueba-entrega">
+    <div data-testid={testId}>
       <Tarjeta className="flex flex-col gap-4">
-        <h2 className="text-xl font-bold text-navy-900">Prueba de entrega</h2>
+        <h2 className="text-xl font-bold text-navy-900">{titulo}</h2>
         {contenido()}
       </Tarjeta>
     </div>
+  );
+}
+
+/** Prueba de entrega (D-03, D-04, D-10, D-20): una sección por entrega, en el orden de GET /envios/{id}/entregas. */
+function PruebaEntrega({ entregas }: { entregas: ConsultaPrueba<PruebaEntregaOut> }) {
+  return (
+    <TarjetaPrueba
+      testId="prueba-entrega"
+      titulo="Prueba de entrega"
+      consulta={entregas}
+      queCargar="la prueba de entrega"
+      vacio={{
+        titulo: "Este envío no tiene entregas registradas",
+        instruccion: "La prueba aparece cuando el repartidor confirma la entrega desde el teléfono.",
+      }}
+    >
+      {(p) => <SeccionEntrega key={p.entrega_id} entrega={p} />}
+    </TarjetaPrueba>
+  );
+}
+
+/** Prueba de cada novedad (D-02, Hallazgo 5): una sección por intento fallido, en el orden de GET /envios/{id}/novedades. */
+function PruebaNovedad({ novedades }: { novedades: ConsultaPrueba<PruebaNovedadOut> }) {
+  return (
+    <TarjetaPrueba
+      testId="prueba-novedad"
+      titulo="Novedades"
+      consulta={novedades}
+      queCargar="las novedades"
+      vacio={{
+        titulo: "Este envío no tiene novedades registradas",
+        instruccion: "La prueba aparece cuando el repartidor reporta una novedad desde el teléfono.",
+      }}
+    >
+      {(p) => <SeccionNovedad key={p.novedad_id} novedad={p} />}
+    </TarjetaPrueba>
   );
 }
 
@@ -328,6 +414,9 @@ export function DetalleEnvio() {
   const verPrueba = permisos.includes("entregas.ver");
   const entregas = useEntregas(id, { enabled: verPrueba });
   const pruebaPorEntrega = new Map((verPrueba ? (entregas.data ?? []) : []).map((p) => [p.entrega_id, p]));
+  // La prueba de la novedad, con el mismo permiso: la tarjeta y el nombre de la causa en la línea de tiempo (Hallazgo 5).
+  const novedades = usePruebaNovedad(id, verPrueba);
+  const pruebaPorNovedad = new Map((verPrueba ? (novedades.data ?? []) : []).map((p) => [p.novedad_id, p]));
   const [dialogo, setDialogo] = useState<"retener" | "desbloquear" | "zona" | null>(null);
   const cerrarDialogo = () => setDialogo(null);
   const e = envio.data;
@@ -458,6 +547,7 @@ export function DetalleEnvio() {
           </Tarjeta>
           <CadenaCustodia envioId={e.id} />
           {verPrueba ? <PruebaEntrega entregas={entregas} /> : null}
+          {verPrueba ? <PruebaNovedad novedades={novedades} /> : null}
         </div>
         <Tarjeta className="flex flex-col gap-4">
           <h2 className="text-xl font-bold text-navy-900">Eventos</h2>
@@ -473,7 +563,9 @@ export function DetalleEnvio() {
                 custodia: detalleEvento(
                   ev.tipo,
                   ev.payload,
+                  ev.causa_nombre,
                   typeof ev.payload.entrega_id === "string" ? pruebaPorEntrega.get(ev.payload.entrega_id) : undefined,
+                  typeof ev.payload.novedad_id === "string" ? pruebaPorNovedad.get(ev.payload.novedad_id) : undefined,
                 ),
                 codigo: ev.tipo,
               }))}

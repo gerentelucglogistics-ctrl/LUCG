@@ -1,5 +1,6 @@
 import {
   Building2,
+  CircleAlert,
   ClipboardCheck,
   ClipboardList,
   FileCheck,
@@ -39,6 +40,7 @@ import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
 import { HojaRuta } from "./pantallas/HojaRuta";
 import { HojasRuta } from "./pantallas/HojasRuta";
+import Novedades from "./pantallas/Novedades";
 import NuevoEnvio from "./pantallas/NuevoEnvio";
 import Recepcion from "./pantallas/Recepcion";
 import Relacion from "./pantallas/Relacion";
@@ -168,6 +170,8 @@ export const rutasConsola: RutaConsola[] = [
     permiso: "hojas_ruta.ver",
     oculta: true,
   },
+  // Novedades (fase 3.4, D-15): envíos con novedad y decisiones del coordinador; no es la bandeja de conflictos de 3.5.
+  { path: "rutas/novedades", texto: "Novedades", Icono: CircleAlert, seccion: "Rutas", Pantalla: Novedades, permiso: "novedades.ver" },
   { path: "rutas/vehiculos", texto: "Vehículos", Icono: Truck, seccion: "Rutas", Pantalla: Vehiculos, permiso: "vehiculos.ver" },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   {

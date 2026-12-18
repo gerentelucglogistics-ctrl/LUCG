@@ -97,6 +97,14 @@ ADR-012 (repartidores sin cuenta) y ADR-022 (aceptaciones legales)
      `clock_timestamp()`; un ítem cuyo evento (id uuid5) ya existe es `duplicado` aunque su hora sea posterior; y la
      custodia de un bulto cuyo último `ASIGNADO.hora_servidor` es posterior a `revocado_en` se rechaza
      `TELEFONO_DESACTIVADO` sin importar la hora del teléfono (un teléfono revocado no descarga la ruta).
+   - **Enmienda (fase 3.4, D-11, D-17, ADR-033 §3, §4 y §10):** el contrato admite cinco tipos de ítem:
+     `CUSTODIA_REPARTIDOR` (3.2), `RUTA_INICIADA` y `ENTREGA` (3.3, ADR-031), y `NOVEDAD` y `REPROGRAMADO` (3.4). Los
+     tipos nuevos siguen las mismas reglas (id uuid5 por ítem y por bulto, previo antes de validar, SAVEPOINT por ítem)
+     y sus motivos de rechazo propios (`CAUSA_INVALIDA`, `EVIDENCIA_REQUERIDA`, `NOTA_REQUERIDA`, `YA_EN_BODEGA`,
+     `FECHA_ACORDADA_INVALIDA`, `HOJA_CERRADA`). Se agrega la cabecera **opcional** `X-Cola-Restante: <n>` (ítems del
+     usuario que quedan en la cola además de este lote); el servidor la guarda en
+     `dispositivos_repartidor.pendientes_reportados` junto a `ultima_sincronizacion_en` para el aviso del cierre de
+     ruta. `LoteSyncIn` no cambia; una app que no la manda sigue funcionando.
 4. **Anotaciones del servidor en `registrar_evento` (D-15; regla 3).** `registrar_evento(..., anotaciones=)` acepta una
    lista **cerrada** de claves que se mezclan en `payload._servidor` junto a `conflicto` y `responsables`:
    `hora_dispositivo_descartada` (`FUTURA` | `ANTERIOR_A_ASIGNACION`) y `dispositivo_revocado`. Cualquier otra clave →

@@ -96,8 +96,19 @@ _PAYLOADS: dict[TipoEvento, list[dict[str, Any]]] = {
 ORIGENES_SIN_HOJA: frozenset[tuple[EstadoOperativo, TipoEvento]] = frozenset(
     {(E.PENDIENTE_RECOGIDA, T.CUSTODIA_REPARTIDOR), (E.GUIA_CREADA, T.TRANSFERENCIA)}
 )
-#: Orígenes que en la operación ya están en una hoja (ADR-029 §2): sus bultos parten con `HOJA_PREVIA`.
-ORIGENES_EN_HOJA = frozenset({E.ASIGNADO, E.EN_PODER_REPARTIDOR})
+#: Orígenes que en la operación ya están en una hoja (ADR-029 §2): sus bultos parten con `HOJA_PREVIA`. Los
+#: de calle (3.3, 3.4) también, para ver qué eventos la conservan y cuáles la limpian (D-10 de 3.4).
+ORIGENES_EN_HOJA = frozenset(
+    {
+        E.ASIGNADO,
+        E.EN_PODER_REPARTIDOR,
+        E.EN_RUTA,
+        E.CON_NOVEDAD,
+        E.REPROGRAMADO,
+        E.ENTREGADO_PARCIAL,
+        E.FALTANTE,
+    }
+)
 
 
 def payloads_por_origen(origen: EstadoOperativo | None, tipo: TipoEvento) -> list[dict[str, Any]]:
@@ -309,11 +320,11 @@ def _hoja_esperada(
     origen: EstadoOperativo | None, tipo: TipoEvento, payload: dict[str, Any], hacia: EstadoOperativo | None
 ) -> uuid.UUID | None:
     """Hoja vigente tras el evento (ADR-029 §2): ASIGNADO y TRANSFERENCIA la fijan con la del payload
-    (nula sin hoja, orígenes H5), DESASIGNADO y la llegada a inventario o por recibir la limpian, el resto
-    (también CUSTODIA_REPARTIDOR) la conserva."""
+    (nula sin hoja, orígenes H5), DESASIGNADO, RETORNO_BODEGA (D-10 de 3.4) y la llegada a inventario o por
+    recibir la limpian, el resto (también CUSTODIA_REPARTIDOR y FALTANTE) la conserva."""
     if tipo in (T.ASIGNADO, T.TRANSFERENCIA):
         return uuid.UUID(payload["hoja_ruta_id"]) if "hoja_ruta_id" in payload else None
-    if tipo is T.DESASIGNADO or hacia in EN_INVENTARIO or hacia in POR_RECIBIR:
+    if tipo in (T.DESASIGNADO, T.RETORNO_BODEGA) or hacia in EN_INVENTARIO or hacia in POR_RECIBIR:
         return None
     return HOJA_PREVIA if origen in ORIGENES_EN_HOJA else None
 

@@ -2,6 +2,7 @@
 reales (`registrar_evento`, nunca INSERT de eventos) y el principal del repartidor."""
 
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import text
@@ -11,9 +12,20 @@ from app.core.auth import Principal
 from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from app.modules.hojas_ruta.comun import hoja_sin_candado
-from tests.envios.conftest import Actores, de_usuario, payload_bodega, zona_de_catalogo
-from tests.fabricas import CONTEXTO_COORDINADOR
+from tests.envios.conftest import (
+    Actores,
+    de_usuario,
+    entregar_bulto,
+    hoja_de,
+    llevar_a_novedad,
+    llevar_a_ruta,
+    payload_bodega,
+    zona_de_catalogo,
+)
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_contrato, crear_cuenta
 from tests.fabricas_bodega import EnvioBultos, crear_envio_bultos, envio_imile_legado
+from tests.fabricas_rutas import ActoresRutas
+from tests.recepcion.conftest import REGLAS_RELACION, crear_cuenta_relacion
 
 E = EstadoOperativo
 T = TipoEvento
@@ -81,3 +93,57 @@ def guia(s: Session, envio_id: uuid.UUID) -> str:
         text("select guia_lucg from app.envios where id = :e"), {"e": envio_id}
     ).scalar_one()
     return valor
+
+
+def operacion_de(actores: ActoresRutas) -> Actores:
+    """Los actores de los envíos (`tests/envios`) con el repartidor A de `actores` como repartidor: así la
+    hoja de hoy de `hoja_de` es la de A."""
+    return {
+        "bodega": actores.bodega,
+        "repartidor": actores.repartidor_a.usuario_id,
+        "coordinador": actores.coordinador,
+        "superadministrador": actores.superadministrador,
+    }
+
+
+@dataclass(frozen=True)
+class HojaParaCierre:
+    """Hoja EN_CURSO de hoy del repartidor A con un envío de un bulto por caso (fase 3.4, plan 09):
+    `entregado` (A), `novedad` (B, CON_NOVEDAD por AUSENTE), `en_ruta` (C), `danado` (D, CON_NOVEDAD por
+    DANO), `agotado` (E, cuenta con `intentos_max = 1` y un INTENTO_FALLIDO hoy) y `sin_recoger` (F,
+    ASIGNADO)."""
+
+    hoja_id: uuid.UUID
+    operacion: Actores
+    entregado: EnvioBultos
+    novedad: EnvioBultos
+    en_ruta: EnvioBultos
+    danado: EnvioBultos
+    agotado: EnvioBultos
+    sin_recoger: EnvioBultos
+
+
+def hoja_para_cierre(s: Session, actores: ActoresRutas) -> HojaParaCierre:
+    """Escenario del cierre con eventos reales (`registrar_evento`); la salida la registra el módulo."""
+    operacion = operacion_de(actores)
+    cuenta = crear_cuenta_relacion(s, "DIRECTO")
+    # Un solo intento: con la novedad de hoy el envío queda agotado, sin depender de horas pasadas.
+    cuenta_un_intento = crear_cuenta(s, f"Cuenta un intento {uuid.uuid4().hex[:8]}", tipo="DIRECTO")
+    crear_contrato(s, cuenta_un_intento, {**REGLAS_RELACION, "intentos_max": 1})
+
+    def uno(c: uuid.UUID) -> EnvioBultos:
+        contexto_coordinador(s)
+        return crear_envio_bultos(s, c, n=1, actores=operacion)
+
+    a, b, c, d, e = uno(cuenta), uno(cuenta), uno(cuenta), uno(cuenta), uno(cuenta_un_intento)
+    llevar_a_ruta(s, operacion, a.envio_id)
+    entregar_bulto(s, operacion, a.envio_id)
+    llevar_a_novedad(s, operacion, b.envio_id)
+    llevar_a_ruta(s, operacion, c.envio_id)
+    llevar_a_novedad(s, operacion, d.envio_id, causa="DANO")
+    llevar_a_novedad(s, operacion, e.envio_id)
+    hoja = hoja_de(s, operacion["repartidor"]).id
+    f = disponible(s, cuenta, operacion)
+    asignar(s, operacion, f.envio_id, f.bultos, hoja)
+    contexto_coordinador(s)
+    return HojaParaCierre(hoja, operacion, a, b, c, d, e, f)

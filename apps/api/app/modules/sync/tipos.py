@@ -1,12 +1,12 @@
 """Tipos de ítem de `/sync/eventos` y su manejador (D-12, D-13, D-15; ADR-030 §3, §4).
 
 `MANEJADORES` es el registro tipo → manejador; 3.3 y 3.4 agregan los suyos (RUTA_INICIADA y ENTREGA viven
-en `entregas.servicio`). Un manejador recibe el
-`ContextoLote` (usuario, hoja de hoy ya bloqueada FOR SHARE, teléfono, hora del servidor) y un ítem, y
+en `entregas.servicio`; NOVEDAD y REPROGRAMADO, en `novedades.servicio`, ADR-033 §3-§4). Un manejador recibe
+el `ContextoLote` (usuario, hoja de hoy ya bloqueada FOR SHARE, teléfono, hora del servidor) y un ítem, y
 devuelve su `ItemSyncOut` (aceptado o duplicado) o lanza un `ErrorDominio` cuyo `codigo` es el motivo del
 rechazo. Corre dentro del SAVEPOINT del ítem (`servicio.registrar_lote`): un rechazo deshace solo lo suyo.
-`ContextoLote` y las utilidades compartidas viven en `sync.comun` (sin ciclo con `entregas`); aquí se
-reexportan.
+`ContextoLote` y las utilidades compartidas viven en `sync.comun` (sin ciclo con `entregas` ni
+`novedades`); aquí se reexportan.
 
 CUSTODIA_REPARTIDOR (D-12) reutiliza la recepción de 3.1 (`hojas_ruta.repartidor.recibir_bulto`, la única
 escritura de esa custodia) y no confía en el cliente: la hoja es la de hoy del usuario de la sesión y el
@@ -38,6 +38,7 @@ from app.modules.hojas_ruta.repartidor import (
     _bulto_bloqueado,
     recibir_bulto,
 )
+from app.modules.novedades.servicio import registrar_novedad, reprogramar
 from app.modules.sync.comun import (
     MARGEN_HORA,
     ContextoLote,
@@ -137,4 +138,6 @@ MANEJADORES: dict[str, Manejador] = {
     _CUSTODIA: custodia_repartidor,
     "RUTA_INICIADA": iniciar_ruta,  # fase 3.3 (D-01, ADR-031 §1)
     "ENTREGA": registrar_entrega,  # fase 3.3 (D-05..D-16, ADR-031 §2)
+    "NOVEDAD": registrar_novedad,  # fase 3.4 (D-01, D-02, ADR-033)
+    "REPROGRAMADO": reprogramar,  # fase 3.4 (D-08)
 }

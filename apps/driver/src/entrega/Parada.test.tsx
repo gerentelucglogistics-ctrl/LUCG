@@ -28,19 +28,25 @@ const PARADA: ParadaRuta = {
   estado_recaudo: "NO_APLICA",
   reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
   mapa: "https://www.google.com/maps/search/?api=1&query=Calle%201",
+  intentos_usados: 0,
+  intentos_maximo: 3,
+  intentos_agotados: false,
+  fecha_acordada: null,
   bultos: [
     { bulto_id: "b1", codigo_mostrado: "LUCG000000001-01", posicion: "1 de 2", estado: "EN_PODER_REPARTIDOR" },
     { bulto_id: "b2", codigo_mostrado: "LUCG000000001-02", posicion: "2 de 2", estado: "EN_PODER_REPARTIDOR" },
   ],
 };
 
-async function guardar(estados: BultoRuta["estado_local"][], parada: ParadaRuta = PARADA) {
+type EstadoHoja = NonNullable<RutaGuardada["hoja"]>["estado"];
+
+async function guardar(estados: BultoRuta["estado_local"][], parada: ParadaRuta = PARADA, hoja: EstadoHoja = "EN_CURSO") {
   await db.rutas.put({
     fecha: FECHA,
     version: "v1",
     generada_en: `${FECHA}T12:00:00.000Z`,
     descargada_en: `${FECHA}T12:30:00.000Z`,
-    hoja: { id: "h1", numero: 1, estado: "EN_CURSO", vehiculo_placa: "ABC123" },
+    hoja: { id: "h1", numero: 1, estado: hoja, vehiculo_placa: "ABC123" },
     paradas: [parada],
   });
   await db.bultos_ruta.bulkPut(
@@ -63,6 +69,7 @@ function montar(envio = "e1") {
       <Routes>
         <Route path="/parada/:envioId" element={<Parada />} />
         <Route path="/parada/:envioId/entrega" element={<p>Pantalla de entrega</p>} />
+        <Route path="/parada/:envioId/novedad" element={<p>Pantalla de novedad</p>} />
         <Route path="/" element={<p>Pantalla de Mi hoja</p>} />
       </Routes>
     </MemoryRouter>,
@@ -150,5 +157,78 @@ describe("Parada (D-01, R42)", () => {
   it("sin ruta guardada también muestra el estado vacío", async () => {
     montar();
     expect(await screen.findByText("Esta parada no está en tu ruta")).toBeInTheDocument();
+  });
+
+  describe("novedad, reintento e intentos (3.4)", () => {
+    it("con bultos en ruta ofrece «Reportar novedad» (secundario) encima de «Entregar»", async () => {
+      await guardar(["en_ruta", "en_ruta"]);
+      montar();
+      const novedad = await screen.findByRole("link", { name: "Reportar novedad" });
+      const entregar = screen.getByRole("link", { name: "Entregar" });
+      expect(novedad).toHaveAttribute("href", "/parada/e1/novedad");
+      expect(novedad.compareDocumentPosition(entregar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await userEvent.setup().click(novedad);
+      expect(await screen.findByText("Pantalla de novedad")).toBeInTheDocument();
+    });
+
+    it.each([
+      [["con_novedad", "con_novedad"]],
+      [["novedad_pendiente", "entregado_pendiente"]],
+      [["reprogramado", "reprogramado"]],
+    ] as BultoRuta["estado_local"][][][])("con bultos %j y la hoja EN_CURSO sigue ofreciendo «Entregar» y «Reportar novedad» (D-03)", async (estados) => {
+      await guardar(estados);
+      montar();
+      expect(await screen.findByRole("link", { name: "Entregar" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Reportar novedad" })).toBeInTheDocument();
+    });
+
+    it("con todos entregados no ofrece ninguna de las dos acciones", async () => {
+      await guardar(["entregado", "entregado_pendiente"]);
+      montar();
+      expect(await screen.findByText("Entregada · por subir")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Reportar novedad" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Entregar" })).not.toBeInTheDocument();
+    });
+
+    it("con la hoja CERRADA no ofrece «Entregar» ni «Reportar novedad» (D-12)", async () => {
+      await guardar(["con_novedad", "en_ruta"], PARADA, "CERRADA");
+      montar();
+      expect(await screen.findByText(/Tu hoja ya está cerrada/)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Entregar" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Reportar novedad" })).not.toBeInTheDocument();
+    });
+
+    it("muestra «Intento 1 de 3» y la fecha acordada en Bogotá", async () => {
+      await guardar(["con_novedad", "con_novedad"], { ...PARADA, intentos_usados: 1, fecha_acordada: "2026-12-20" });
+      montar();
+      expect(await screen.findByText("Intento 1 de 3")).toBeInTheDocument();
+      expect(screen.getByText("Pendiente de reintento · 20 dic 2026")).toBeInTheDocument();
+    });
+
+    it("sin intentos usados no muestra la línea de intentos; agotados dice «Intentos agotados»", async () => {
+      await guardar(["en_ruta", "en_ruta"]);
+      const { unmount } = montar();
+      await screen.findByRole("link", { name: "Entregar" });
+      expect(screen.queryByText(/^Intento/)).not.toBeInTheDocument();
+      unmount();
+      await guardar(["con_novedad", "con_novedad"], { ...PARADA, intentos_usados: 3, intentos_agotados: true });
+      montar();
+      expect(await screen.findByText("Intentos agotados")).toBeInTheDocument();
+      expect(screen.queryByText(/^Intento \d/)).not.toBeInTheDocument();
+    });
+
+    it("IN-04: con el recaudo COBRADO no dice «Cobrar»", async () => {
+      await guardar(["en_ruta", "en_ruta"], { ...PARADA, recaudo: "85000.00", estado_recaudo: "COBRADO" });
+      montar();
+      await screen.findByRole("link", { name: "Entregar" });
+      expect(screen.queryByText(/^Cobrar/)).not.toBeInTheDocument();
+    });
+
+    it("IN-04: con un bulto entregado no vuelve a decir «Cobrar» aunque el recaudo siga PENDIENTE", async () => {
+      await guardar(["entregado_pendiente", "en_ruta"], { ...PARADA, recaudo: "85000.00", estado_recaudo: "PENDIENTE" });
+      montar();
+      await screen.findByRole("link", { name: "Entregar" });
+      expect(screen.queryByText(/^Cobrar/)).not.toBeInTheDocument();
+    });
   });
 });

@@ -1346,6 +1346,72 @@ def test_hoja_derivar_toma_la_ultima() -> None:
     assert (p.estado, _hojas(p)) == (E.EN_PODER_REPARTIDOR, [H2])
 
 
+# --- Hoja vigente al retornar a bodega (D-10 de 3.4, ADR-033 §2, enmienda de ADR-029 §2)
+
+
+@pytest.mark.parametrize(
+    "origen",
+    [E.EN_RUTA, E.EN_PODER_REPARTIDOR, E.CON_NOVEDAD, E.REPROGRAMADO, E.ENTREGADO_PARCIAL, E.FALTANTE],
+)
+def test_hoja_retorno_bodega_la_limpia(origen: EstadoOperativo) -> None:
+    p = _con_hoja(envio(origen, custodia=C.REPARTIDOR, custodia_id=REPARTIDOR_1), H1)
+    r = aplicar_envio(p, ev(T.RETORNO_BODEGA, ubicacion_id=UBICACION, payload=_en_hoja(H1)))
+    (b,) = r.proyeccion.bultos
+    assert (b.estado, b.custodia_tipo, b.custodia_id, b.hoja_ruta_id) == (
+        E.DEVUELTO_BODEGA,
+        C.BODEGA,
+        UBICACION,
+        None,
+    )
+
+
+def test_hoja_retorno_bodega_sin_hoja_en_el_payload_la_limpia() -> None:
+    """Un RETORNO_BODEGA sembrado en 2.2 (sin `hoja_ruta_id`) se deriva igual: sin validar payload (WR-02)."""
+    p = _con_hoja(envio(E.EN_RUTA), H1)
+    r = aplicar_envio(p, ev(T.RETORNO_BODEGA, ubicacion_id=UBICACION))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.DEVUELTO_BODEGA], [None])
+
+
+def test_hoja_faltante_la_conserva() -> None:
+    r = aplicar_envio(_con_hoja(envio(E.EN_RUTA), H1), ev(T.FALTANTE))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.FALTANTE], [H1])
+
+
+def test_hoja_novedad_y_reprogramado_la_conservan() -> None:
+    r = aplicar_envio(_con_hoja(envio(E.EN_RUTA), H1), ev(T.INTENTO_FALLIDO, actor_id=REPARTIDOR_1))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.CON_NOVEDAD], [H1])
+    r = aplicar_envio(r.proyeccion, ev(T.REPROGRAMADO, actor_id=REPARTIDOR_1))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.REPROGRAMADO], [H1])
+
+
+def test_hoja_decision_tras_retorno_queda_none() -> None:
+    p = envio(E.DEVUELTO_BODEGA)
+    r = aplicar_envio(p, ev(T.NOVEDAD_DECISION, payload={"decision": "REINTENTAR"}))
+    assert (_estados(r.proyeccion), _hojas(r.proyeccion)) == ([E.DISPONIBLE_ASIGNACION], [None])
+
+
+def _salida_con_retorno() -> list[EventoAplicable]:
+    return [
+        ev(T.ENVIO_CREADO),
+        ev(T.RECEPCION_ESCANEO, ubicacion_id=UBICACION),
+        ev(T.CLASIFICADO),
+        ev(T.ASIGNADO, payload=_en_hoja(H1)),
+        ev(T.CUSTODIA_REPARTIDOR, actor_id=REPARTIDOR_1, payload=_en_hoja(H1)),
+        ev(T.RUTA_INICIADA, actor_id=REPARTIDOR_1),
+        ev(T.INTENTO_FALLIDO, actor_id=REPARTIDOR_1),
+        ev(T.RETORNO_BODEGA, ubicacion_id=UBICACION, payload=_en_hoja(H1)),
+    ]
+
+
+def test_hoja_rederivar_retorno_es_determinista() -> None:
+    """T-3.4-06: re-derivar los mismos eventos (en cualquier orden de entrada) da la misma proyección."""
+    eventos = _salida_con_retorno()
+    p = derivar_envio([(B1, "B-1")], eventos, monto_recaudo=None)
+    assert (p.estado, p.custodia_tipo, _hojas(p)) == (E.DEVUELTO_BODEGA, C.BODEGA, [None])
+    assert derivar_envio([(B1, "B-1")], list(reversed(eventos)), monto_recaudo=None) == p
+    assert derivar_envio([(B1, "B-1")], eventos, monto_recaudo=None) == p
+
+
 # --- Entrega propia confirmada por IMILE (D-21 de 3.3, ADR-032)
 
 

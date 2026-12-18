@@ -41,7 +41,8 @@ inventario); ADR-004 no cambia
    - ASIGNADO y TRANSFERENCIA la **fijan** con `payload.hoja_ruta_id` (ausente o mal formado → nula).
    - DESASIGNADO la **limpia**.
    - Todo evento admitido que deja el bulto en un estado de `EN_INVENTARIO` o de `POR_RECIBIR` la **limpia** (cubre
-     RETORNO_BODEGA y NOVEDAD_DECISION → DISPONIBLE de 3.4 sin volver a tocar la derivación).
+     NOVEDAD_DECISION → DISPONIBLE de 3.4). *Corregido en 3.4:* esto **no** cubría RETORNO_BODEGA, porque
+     DEVUELTO_BODEGA es del grupo «devueltos-bodega», no de `EN_INVENTARIO`; ver la enmienda al final de esta sección.
    - Cualquier otro la **conserva** (CUSTODIA_REPARTIDOR, los eventos de ruta de 3.3/3.4 y los terminales: 3.3 y 3.4
      cuentan entregados por hoja).
    - Re-derivar lo guardado nunca falla por la hoja: los ASIGNADO y CUSTODIA_REPARTIDOR sembrados en 2.2 sin payload
@@ -49,6 +50,12 @@ inventario); ADR-004 no cambia
    - **Identificadores (Pitfall 12):** `hojas_ruta.repartidor_id` apunta a la ficha (`repartidores.id`), mientras que la
      custodia REPARTIDOR guarda `usuarios.id` (el actor que recibe). Para decidir «¿es mío?» se compara la custodia con
      `repartidores.usuario_id`, nunca con `repartidores.id`.
+   - **Enmienda (fase 3.4, D-10, ADR-033 §2):** RETORNO_BODEGA **limpia** la hoja vigente:
+     `derivacion._LIMPIAN_HOJA = {DESASIGNADO, RETORNO_BODEGA}`. La afirmación anterior de que la regla de
+     `EN_INVENTARIO` ya lo cubría era incorrecta: hasta 3.4 el retorno conservaba la hoja. Los retornados de una hoja
+     se cuentan por el payload `hoja_ruta_id` del evento RETORNO_BODEGA, nunca por `bultos.hoja_ruta_id`. FALTANTE
+     conserva la hoja; `FALTANTE → RETORNO_BODEGA` la limpia. Re-derivación de dev igual (`custodia-dev comparar` con 0
+     distintos; antes del ciclo 1 se comprueba que no hay bultos DEVUELTO_BODEGA con hoja, A9 de ADR-033).
 3. **Payloads de los eventos de ruta (D-17), validados en `registrar_evento`.** Los valida `_validar_rutas` en el
    servicio, después de `_validar_bodega` y antes del custodio, dentro del mismo SAVEPOINT; así cualquier puerta futura
    (`/sync/eventos` de 3.5) hereda las reglas. **Nunca** la derivación (WR-02). Las reglas se aplican según el origen del
@@ -99,11 +106,18 @@ inventario); ADR-004 no cambia
 5. **Estados de la hoja y unicidad (D-05, D-06, D-17).** ABIERTA → EN_CURSO → CERRADA, **guardado** en
    `hojas_ruta.estado` y protegido por un trigger de transiciones (como `app.conteo_congelado` de 0020): solo
    ABIERTA → EN_CURSO (con salida) y EN_CURSO → CERRADA; `repartidor_id`, `fecha`, `creada_por` y `numero` inmutables;
-   `vehiculo_id` cambiable solo en ABIERTA. CERRADA queda prevista y la escribe 3.4. Una hoja por (repartidor, fecha de
+   `vehiculo_id` cambiable solo en ABIERTA. CERRADA queda prevista y la escribe 3.4 con el regreso (ver la enmienda de abajo). Una hoja por (repartidor, fecha de
    Bogotá), con unicidad en la base; la recarga se asigna en la misma hoja, también EN_CURSO. La **salida** es una marca
    de la hoja, sin evento del envío: `salida_autorizada_por`, `salida_en` (servidor, UTC), `salida_hora_dispositivo` y
    `salida_km` opcional, y pasa la hoja a EN_CURSO; queda en `app.auditoria`. El historial del envío conserva el
    vehículo de cada etapa por `vehiculo_id` en el payload de ASIGNADO, CUSTODIA_REPARTIDOR y TRANSFERENCIA.
+   - **Enmienda (fase 3.4, D-12, ADR-033 §8): el regreso y CERRADA.** El **regreso** es la marca espejo de la salida,
+     sin evento del envío: `regreso_recibido_por`, `regreso_en` (servidor, UTC), `regreso_hora_dispositivo` y
+     `regreso_km` opcional (≥ 0 y ≥ `salida_km` si los dos existen), escritos una sola vez por el trigger de
+     transiciones, con el check `(estado = 'CERRADA') = (regreso_en is not null)`. Registrarlo pasa la hoja de EN_CURSO
+     a CERRADA; exige cero bultos sin resolver (`CIERRE_CON_PENDIENTES`) y desasigna en la misma transacción los
+     ASIGNADO sin recoger. Queda en `app.auditoria` (`HOJA_REGRESO`). Con la hoja CERRADA la API rechaza lo que suba
+     después (`HOJA_CERRADA`) y el retorno solo admite bultos FALTANTE de esa hoja.
 6. **Permisos (D-08).** `envios.asignar` se amplía a bodega: {superadministrador, coordinador, bodega}; ASIGNADO y
    DESASIGNADO siguen con `envios.asignar` y CUSTODIA_REPARTIDOR y TRANSFERENCIA con `envios.custodia_repartidor`
    (permisos por evento de 2.2). Permisos nuevos de las rutas de la API, todos solo internos (ámbito `lucg`):
@@ -184,4 +198,4 @@ inventario); ADR-004 no cambia
 − Prod necesita categorías de licencia, municipios del repartidor y vehículos cargados antes de la primera hoja real
   (runbook del plan 18).
 − Cuarta excepción acotada a la regla 1 (vehículos, conductores autorizados y hojas, solo internas).
-+ 3.2 extiende la pantalla del driver (cola, descarga de la ruta) sin rehacerla; 3.4 escribe CERRADA y el regreso.
++ 3.2 extiende la pantalla del driver (cola, descarga de la ruta) sin rehacerla; 3.4 escribe CERRADA y el regreso (ADR-033).

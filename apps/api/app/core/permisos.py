@@ -52,7 +52,9 @@ PERMISOS: dict[str, frozenset[str]] = {
     "envios.reprogramar": frozenset({_S, _C, _R}),
     "envios.retornar": frozenset({_S, _C, _B}),
     "envios.faltante": frozenset({_S, _C}),
-    "envios.decidir_novedad": frozenset({_S, _C}),
+    # bodega decide solo por la puerta del retorno (D-16, ADR-033 §9); las decisiones de la consola exigen
+    # `novedades.decidir`.
+    "envios.decidir_novedad": frozenset({_S, _C, _B}),
     "envios.devolver": frozenset({_S, _C}),
     "envios.transportador_tercero": frozenset({_S, _C}),
     "envios.siniestro": frozenset({_S, _C}),
@@ -95,6 +97,15 @@ PERMISOS: dict[str, frozenset[str]] = {
     # usa `sync.eventos`; bodega no ve la prueba ni el dinero (A7).
     "entregas.ver": frozenset({_S, _C}),
     "recaudo.ver": frozenset({_S, _C}),
+    # Fase 3.4, cierre de ruta y novedades (D-09..D-16, ADR-033). Retorno, FALTANTE, legalización y
+    # decisiones usan además los permisos por evento (`envios.retornar`, `envios.faltante`,
+    # `recaudo.legalizar`, `envios.decidir_novedad`). Confirmar el FALTANTE, legalizar y autorizar un
+    # intento extra son del coordinador.
+    "hojas_ruta.cierre": frozenset({_S, _C, _B}),
+    "hojas_ruta.faltante": frozenset({_S, _C}),
+    "hojas_ruta.legalizar": frozenset({_S, _C}),
+    "novedades.ver": frozenset({_S, _C, _B}),
+    "novedades.decidir": frozenset({_S, _C}),
 }
 
 

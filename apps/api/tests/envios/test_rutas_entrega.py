@@ -167,7 +167,9 @@ def test_ruta_iniciada_con_la_hoja_cerrada(sesion_lucg: Session, actores: Actore
     s = sesion_lucg
     a = actores["repartidor"]
     envio, _, hoja = _con_salida(s, actores)
-    s.execute(text("update app.hojas_ruta set estado = 'CERRADA' where id = :h"), {"h": hoja.id})
+    s.execute(
+        text("update app.hojas_ruta set estado = 'CERRADA', regreso_en = now() where id = :h"), {"h": hoja.id}
+    )
     ev = _evento(T.RUTA_INICIADA, a, envio, payload_rutas(T.RUTA_INICIADA, hoja))
     assert _rechaza(s, envio, ev, HojaCerrada) == ("HOJA_CERRADA", 409)
 
@@ -316,7 +318,9 @@ def test_intento_exitoso_con_la_hoja_cerrada(sesion_lucg: Session, actores: Acto
     s = sesion_lucg
     a = actores["repartidor"]
     envio, _, hoja = _en_ruta(s, actores)
-    s.execute(text("update app.hojas_ruta set estado = 'CERRADA' where id = :h"), {"h": hoja.id})
+    s.execute(
+        text("update app.hojas_ruta set estado = 'CERRADA', regreso_en = now() where id = :h"), {"h": hoja.id}
+    )
     assert _rechaza(s, envio, _entrega(a, envio, hoja), HojaCerrada) == ("HOJA_CERRADA", 409)
 
 

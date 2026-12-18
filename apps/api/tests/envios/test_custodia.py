@@ -247,15 +247,16 @@ def test_custodia_con_payload_igual_al_actor(sesion_lucg: Session, actores: Acto
     assert (b["custodia_tipo"], b["custodia_id"]) == ("REPARTIDOR", repartidor)
 
 
-def _reprogramado_asignado(s: Session, actores: Actores) -> uuid.UUID:
-    """ASIGNADO otra vez tras una novedad: el bulto sigue en poder del mismo repartidor («(igual)»)."""
-    envio_id = _recibido(s, actores)
-    llevar_a_ruta(s, actores, envio_id)
-    hoja = hoja_de(s, actores["repartidor"])
-    for tipo in (_T.INTENTO_FALLIDO, _T.REPROGRAMADO, _T.ASIGNADO):
-        registrar_evento(s, de_usuario(actores, tipo, envio_id=envio_id, payload=payload_rutas(tipo, hoja)))
+def _asignado_con_su_custodia(s: Session, actores: Actores) -> uuid.UUID:
+    """ASIGNADO en la hoja del repartidor y ya bajo su custodia («(igual)»). Antes de la revisión de 3.4 se
+    llegaba por REPROGRAMADO · ASIGNADO; desde CR-02 ese ASIGNADO se rechaza (EN_PODER_REPARTIDOR), así que
+    la custodia la pone una CORRECCION del coordinador (la hoja vigente se conserva)."""
+    envio_id = _asignado(s, actores)
+    repartidor = actores["repartidor"]
+    payload = {"motivo": "Custodia mal registrada", "custodia": {"tipo": "REPARTIDOR", "id": str(repartidor)}}
+    registrar_evento(s, de_usuario(actores, _T.CORRECCION, envio_id=envio_id, payload=payload))
     [b] = bultos_detalle(s, envio_id)
-    assert (b["estado"], b["custodia_id"]) == ("ASIGNADO", actores["repartidor"])
+    assert (b["estado"], b["custodia_id"]) == ("ASIGNADO", repartidor)
     return envio_id
 
 
@@ -263,7 +264,7 @@ def _reprogramado_asignado(s: Session, actores: Actores) -> uuid.UUID:
 def test_custodio_sin_cambio_se_verifica(sesion_lucg: Session, actores: Actores, ficha_activa: bool) -> None:
     """La fila ASIGNADO·CUSTODIA_REPARTIDOR fija la custodia: se verifica aunque el custodio sea el mismo."""
     s = sesion_lucg
-    envio_id = _reprogramado_asignado(s, actores)
+    envio_id = _asignado_con_su_custodia(s, actores)
     repartidor = actores["repartidor"]
     _ficha(s, repartidor, activo=ficha_activa)
     ev = _recibe(s, repartidor, envio_id)
@@ -340,6 +341,9 @@ def test_correccion_con_custodia(sesion_lucg: Session, actores: Actores) -> None
 
 # --- FALTANTE: responsable (D-13) -------------------------------------------------------------------
 
+#: D-11 de 3.4: el FALTANTE de usuario exige una observación.
+_FALTANTE = {"observacion": "No volvió al cerrar la ruta"}
+
 
 def _dos_en_ruta(s: Session, actores: Actores) -> tuple[uuid.UUID, list[uuid.UUID], list[uuid.UUID]]:
     """Envío de dos bultos EN_RUTA, cada uno con un repartidor distinto: (envío, bultos, repartidores)."""
@@ -366,7 +370,7 @@ def _dos_en_ruta(s: Session, actores: Actores) -> tuple[uuid.UUID, list[uuid.UUI
 def test_faltante_guarda_responsable_por_bulto(sesion_lucg: Session, actores: Actores) -> None:
     s = sesion_lucg
     envio_id, bultos, repartidores = _dos_en_ruta(s, actores)
-    ev = de_usuario(actores, _T.FALTANTE, envio_id=envio_id)
+    ev = de_usuario(actores, _T.FALTANTE, envio_id=envio_id, payload=_FALTANTE)
     assert registrar_evento(s, ev).estado_operativo is EstadoOperativo.FALTANTE
     payload = s.execute(text("select payload from app.eventos where id = :i"), {"i": ev.id}).scalar_one()
     assert payload["_servidor"]["responsables"] == [
@@ -386,7 +390,7 @@ def test_faltante_y_retorno_a_bodega(sesion_lucg: Session, actores: Actores) -> 
     """D-17 en el servicio: un faltante que aparece vuelve a bodega como DEVUELTO_BODEGA."""
     envio_id = _recibido(sesion_lucg, actores)
     llevar_a_ruta(sesion_lucg, actores, envio_id)
-    registrar_evento(sesion_lucg, de_usuario(actores, _T.FALTANTE, envio_id=envio_id))
+    registrar_evento(sesion_lucg, de_usuario(actores, _T.FALTANTE, envio_id=envio_id, payload=_FALTANTE))
     ev = de_usuario(actores, _T.RETORNO_BODEGA, envio_id=envio_id, ubicacion_id=UBICACION)
     assert registrar_evento(sesion_lucg, ev).estado_operativo is EstadoOperativo.DEVUELTO_BODEGA
     [b] = bultos_detalle(sesion_lucg, envio_id)

@@ -21,14 +21,28 @@ from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import importar_bytes, libro_de, valores_fila
-from tests.envios.conftest import UBICACION, Actores, actor_para, datos_envio, nuevo_evento
+from tests.envios.conftest import (
+    UBICACION,
+    Actores,
+    actor_para,
+    datos_envio,
+    de_usuario,
+    entregar_bulto,
+    envio_dos_bultos,
+    hoja_de,
+    llevar_a_novedad,
+    llevar_a_ruta,
+    nuevo_evento,
+    payload_rutas,
+    retornar_bulto,
+)
 from tests.envios.test_resolver import (
     envio_con_etiquetas,
     guia_etiqueta,
     sembrar_envio,
     sembrar_relacion_bultos,
 )
-from tests.fabricas import BODEGA_PRINCIPAL, crear_cuenta, crear_cuenta_imile, fijar_contexto
+from tests.fabricas import BODEGA_PRINCIPAL, crear_contrato, crear_cuenta, crear_cuenta_imile, fijar_contexto
 
 LLEGADA, ENTREGA = TipoEvento.IMILE_LLEGADA, TipoEvento.IMILE_ENTREGA
 CONECTOR, USUARIO = ActorTipo.CONECTOR, ActorTipo.USUARIO
@@ -261,6 +275,7 @@ def test_solo_lectura_en_openapi(client: TestClient) -> None:
         "/api/v1/envios/{envio_id}",
         "/api/v1/envios/{envio_id}/custodia",
         "/api/v1/envios/{envio_id}/entregas",  # prueba de entrega (fase 3.3, módulo `entregas`)
+        "/api/v1/envios/{envio_id}/novedades",  # prueba de la novedad (fase 3.4, módulo `entregas`)
     }
     assert all(set(metodos) == {"get"} for metodos in rutas.values())
 
@@ -455,3 +470,171 @@ def test_detalle_zona_con_id_codigo_y_nombre(
     e = api.get(f"/api/v1/envios/{envio}", headers=interno).json()
     assert e["zona"] == {"id": str(zona_activa), "codigo": codigo, "nombre": nombre}
     assert e["estado_operativo"] == "DISPONIBLE_ASIGNACION"
+
+
+# --- prueba de la novedad fuera de /envios/{id} (fase 3.4; Hallazgo 5, Pitfall 9, ADR-033 §9) ---------------
+
+NOTA_NOVEDAD = "Perro bravo en la entrada"
+PRUEBA_NOVEDAD = ("nota", "evidencias", "gps", "ubicacion_falta")
+
+
+def _envio_con_novedad(s: Session, actores: Actores, cuenta: uuid.UUID) -> uuid.UUID:
+    """Envío con un INTENTO_FALLIDO como lo deja el ítem NOVEDAD (plan 08): causa, nota, fotos y GPS."""
+    envio, _ = envio_dos_bultos(s, cuenta)
+    llevar_a_ruta(s, actores, envio)
+    repartidor = actores["repartidor"]
+    payload = payload_rutas(TipoEvento.INTENTO_FALLIDO, hoja_de(s, repartidor)) | {
+        "novedad_id": str(uuid.uuid4()),
+        "causa": "AUSENTE",
+        "nota": NOTA_NOVEDAD,
+        "evidencias": [{"id": str(uuid.uuid4()), "clase": "FOTO", "sha256": "b" * 64}],
+        "gps": {"precision_m": 12, "hora": "2026-12-18T15:00:00+00:00"},
+    }
+    ev = nuevo_evento(
+        TipoEvento.INTENTO_FALLIDO,
+        USUARIO,
+        actor_id=repartidor,
+        envio_id=envio,
+        payload=payload,
+        coordenadas=(7.8839, -76.6273),
+    )
+    registrar_evento(s, ev)
+    return envio
+
+
+def _fallidos(cuerpo: dict[str, Any]) -> list[dict[str, Any]]:
+    fallidos = [ev["payload"] for ev in cuerpo["eventos"] if ev["tipo"] == "INTENTO_FALLIDO"]
+    assert fallidos
+    return fallidos
+
+
+@pytest.mark.parametrize("rol", ["bodega", "coordinador"])
+def test_novedad_detalle_interno_solo_la_causa(
+    api: TestClient,
+    sesion_lucg: Session,
+    cabeceras_lectura: Callable[..., dict[str, str]],
+    actores: Actores,
+    rol: str,
+) -> None:
+    """Ningún rol con `envios.ver` ve en `/envios/{id}` la nota, las fotos ni el GPS de la novedad; la causa
+    sí, y `novedad_id` queda como enlace neutro a `/envios/{id}/novedades` ({S, C})."""
+    envio = _envio_con_novedad(sesion_lucg, actores, crear_cuenta(sesion_lucg))
+    r = api.get(f"/api/v1/envios/{envio}", headers=cabeceras_lectura([rol]))
+    assert r.status_code == 200, r.text
+    assert NOTA_NOVEDAD not in r.text and "b" * 64 not in r.text
+    for p in _fallidos(r.json()):
+        assert p["causa"] == "AUSENTE"
+        assert not set(PRUEBA_NOVEDAD) & set(p)
+
+
+def test_novedad_detalle_de_cuenta_solo_la_causa(
+    api: TestClient,
+    sesion_lucg: Session,
+    de_cuenta: Callable[[uuid.UUID], dict[str, str]],
+    actores: Actores,
+) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    envio = _envio_con_novedad(sesion_lucg, actores, cuenta)
+    r = api.get(f"/api/v1/envios/{envio}", headers=de_cuenta(cuenta))
+    assert r.status_code == 200, r.text
+    assert NOTA_NOVEDAD not in r.text
+    for p in _fallidos(r.json()):
+        assert p["causa"] == "AUSENTE"
+        assert not (set(PRUEBA_NOVEDAD) | {"novedad_id", "hoja_ruta_id"}) & set(p)
+
+
+@pytest.mark.parametrize("rol", ["bodega", "repartidor", "coordinador", "cuenta"])
+def test_novedad_detalle_trae_el_nombre_vigente_de_la_causa(
+    api: TestClient,
+    sesion_lucg: Session,
+    cabeceras_lectura: Callable[..., dict[str, str]],
+    de_cuenta: Callable[[uuid.UUID], dict[str, str]],
+    actores: Actores,
+    rol: str,
+) -> None:
+    """WR-06 (revisión de 3.4, reglas 5 y 8): todo rol que ve el evento recibe `causa_nombre` del catálogo en
+    cada INTENTO_FALLIDO, también sin `entregas.ver`; editar la descripción cambia lo que se lee. Los demás
+    eventos lo traen en null. Nunca la nota ni las fotos."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio = _envio_con_novedad(s, actores, cuenta)
+    editado = "No había nadie (editado)"
+    s.execute(text("update app.causas_novedad set nombre = :n where codigo = 'AUSENTE'"), {"n": editado})
+    cabeceras = de_cuenta(cuenta) if rol == "cuenta" else cabeceras_lectura([rol])
+    r = api.get(f"/api/v1/envios/{envio}", headers=cabeceras)
+    assert r.status_code == 200, r.text
+    assert NOTA_NOVEDAD not in r.text
+    eventos = r.json()["eventos"]
+    fallidos = [ev for ev in eventos if ev["tipo"] == "INTENTO_FALLIDO"]
+    assert fallidos and {ev["causa_nombre"] for ev in fallidos} == {editado}
+    assert {ev["causa_nombre"] for ev in eventos if ev["tipo"] != "INTENTO_FALLIDO"} == {None}
+
+
+OBSERVACION_FALTANTE = "No volvió con Pedro al cerrar la ruta"
+MOTIVO_EXTRA = "Gerencia autoriza por queja del cliente"
+
+
+def test_textos_internos_de_la_novedad_no_van_a_la_cuenta(
+    api: TestClient,
+    sesion_lucg: Session,
+    interno: dict[str, str],
+    de_cuenta: Callable[[uuid.UUID], dict[str, str]],
+    actores: Actores,
+) -> None:
+    """IN-02 (revisión de 3.4): la observación del FALTANTE y el motivo del intento extra son texto libre
+    interno. LUCG los ve; la cuenta ve los eventos (y la decisión) sin esos textos."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    crear_contrato(s, cuenta, {"intentos_max": 1})
+    faltante, _ = envio_dos_bultos(s, cuenta)
+    llevar_a_ruta(s, actores, faltante)
+    payload_faltante = {"observacion": OBSERVACION_FALTANTE}
+    registrar_evento(s, de_usuario(actores, TipoEvento.FALTANTE, envio_id=faltante, payload=payload_faltante))
+    extra, _ = envio_dos_bultos(s, cuenta)
+    llevar_a_novedad(s, actores, extra)
+    retornar_bulto(s, actores, extra, None, hoja_de(s, actores["repartidor"]))
+    decision = {"decision": "INTENTO_EXTRA", "motivo": MOTIVO_EXTRA}
+    registrar_evento(s, de_usuario(actores, TipoEvento.NOVEDAD_DECISION, envio_id=extra, payload=decision))
+
+    for envio, tipo, clave, texto in (
+        (faltante, "FALTANTE", "observacion", OBSERVACION_FALTANTE),
+        (extra, "NOVEDAD_DECISION", "motivo", MOTIVO_EXTRA),
+    ):
+        de_lucg = api.get(f"/api/v1/envios/{envio}", headers=interno)
+        assert next(ev["payload"][clave] for ev in de_lucg.json()["eventos"] if ev["tipo"] == tipo) == texto
+        r = api.get(f"/api/v1/envios/{envio}", headers=de_cuenta(cuenta))
+        assert r.status_code == 200, r.text
+        assert texto not in r.text
+        payloads = [ev["payload"] for ev in r.json()["eventos"] if ev["tipo"] == tipo]
+        assert payloads and all(clave not in p for p in payloads)
+    assert "INTENTO_EXTRA" in r.text  # la decisión sí la ve
+
+
+@pytest.mark.parametrize("cuenta_externa", [False, True])
+def test_novedad_custodia_sin_la_prueba(
+    api: TestClient,
+    sesion_lucg: Session,
+    interno: dict[str, str],
+    de_cuenta: Callable[[uuid.UUID], dict[str, str]],
+    actores: Actores,
+    cuenta_externa: bool,
+) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    envio = _envio_con_novedad(sesion_lucg, actores, cuenta)
+    r = api.get(f"/api/v1/envios/{envio}/custodia", headers=de_cuenta(cuenta) if cuenta_externa else interno)
+    assert r.status_code == 200, r.text
+    assert NOTA_NOVEDAD not in r.text and "b" * 64 not in r.text and "7.8839" not in r.text
+
+
+def test_novedad_y_luego_entrega_conserva_el_intento_fallido(
+    api: TestClient, sesion_lucg: Session, interno: dict[str, str], actores: Actores
+) -> None:
+    """D-03: el historial de un envío entregado después de una novedad conserva el INTENTO_FALLIDO con su
+    causa, antes del INTENTO_EXITOSO."""
+    envio = _envio_con_novedad(sesion_lucg, actores, crear_cuenta(sesion_lucg))
+    entregar_bulto(sesion_lucg, actores, envio)
+    e = api.get(f"/api/v1/envios/{envio}", headers=interno).json()
+    assert e["estado_operativo"] == "ENTREGADO"
+    tipos = [ev["tipo"] for ev in e["eventos"]]
+    assert tipos.index("INTENTO_FALLIDO") < tipos.index("INTENTO_EXITOSO")
+    assert all(p["causa"] == "AUSENTE" for p in _fallidos(e))

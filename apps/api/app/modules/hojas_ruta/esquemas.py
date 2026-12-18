@@ -111,12 +111,21 @@ class BultoHojaOut(BaseModel):
 
 
 class HojaOut(_CabeceraHoja):
-    """Detalle de la hoja: bultos por recibir (`asignados`) y recibidos, con la salida y los avisos."""
+    """Detalle de la hoja: bultos por recibir (`asignados`) y recibidos, con la salida, el regreso (R34, fase
+    3.4: quién recibió el vehículo, hora del servidor y del dispositivo y kilometraje) y los avisos."""
 
     creado_en: HoraUTC
     salida_autorizada_por: uuid.UUID | None = None
     salida_hora_dispositivo: HoraUTC | None = None
     salida_km: int | None = None
+    regreso_recibido_por: uuid.UUID | None = None
+    regreso_recibido_por_nombre: str | None = None
+    regreso_en: HoraUTC | None = None
+    regreso_hora_dispositivo: HoraUTC | None = None
+    regreso_km: int | None = None
+    #: D-13, D-14: lo COBRADO sin legalizar de todas las hojas del repartidor (también de días anteriores).
+    #: Con `recaudo.ver` el valor (0 sin cobros); sin él, null.
+    recaudo_en_poder_repartidor: Decimal | None = None
     asignados: list[BultoHojaOut]
     recibidos: list[BultoHojaOut]
     avisos: list[AvisoHojaOut]
@@ -134,6 +143,8 @@ ResultadoAsignacion = Literal[
     "LEER_CODIGO_BULTO",
     "NO_ENCONTRADO",
     "AGOTADO",
+    "INTENTOS_AGOTADOS",
+    "EN_PODER_REPARTIDOR",
 ]
 AvisoAsignacion = Literal["ZONA_FUERA", "SIN_ZONA", "VENCIDO", "VENCE_HOY", "CAPACIDAD_SUPERADA", "OTRA_HOJA"]
 
@@ -153,7 +164,17 @@ class LecturaAsignacionOut(BaseModel):
     - ASIGNABLE: se puede asignar a esta hoja, con sus `avisos` (no bloquean, D-10, D-11).
     - EN_ESTA_HOJA: ya está en esta hoja; EN_OTRA_HOJA: asignado en otra (`otra_hoja`, `movible`, D-12).
     - RETENIDO: BLOQUEADO_BODEGA con el motivo vigente; NO_ASIGNABLE: otro estado (`estado_bulto`).
-    - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar.
+    - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar. AGOTADO (3.1) es
+      «todos los bultos de la guía ya están en esta hoja»; no tiene que ver con los intentos.
+    - INTENTOS_AGOTADOS (fase 3.4, D-06, D-07): el envío agotó los intentos del contrato (`intentos_usados`
+      de `intentos_maximo`, o la ventana venció el `ventana_vence`); no se asigna hasta que el coordinador
+      decida (intento extra). Es la excepción a «los avisos no bloquean»: la API lo rechaza también al
+      escribir (409 INTENTOS_AGOTADOS); la lectura solo informa.
+    - EN_PODER_REPARTIDOR (CR-02 de la revisión de 3.4): el bulto (REPROGRAMADO) sigue con el repartidor de
+      `otra_hoja`; vuelve primero a bodega con el retorno del cierre de esa hoja. La API rechaza el ASIGNADO
+      (409 EN_PODER_REPARTIDOR).
+    - `fecha_acordada` (D-08, D-10): en ASIGNABLE y EN_PODER_REPARTIDOR, la fecha acordada vigente con el
+      destinatario; solo de referencia, no bloquea ni crea la hoja de ese día.
 
     `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
     cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
@@ -179,6 +200,10 @@ class LecturaAsignacionOut(BaseModel):
     motivo_retenido: str | None = None
     elegido_por_guia: bool = False
     candidatos: list[CandidatoBultoOut] = []
+    intentos_usados: int | None = None
+    intentos_maximo: int | None = None
+    ventana_vence: date | None = None
+    fecha_acordada: date | None = None
 
 
 class AsignacionIn(BaseModel):
@@ -361,7 +386,11 @@ class ParadaRutaOut(BaseModel):
     la API (D-10, regla 5). Un envío IMILE llega sin destinatario: esos campos van en null.
 
     `reglas_entrega` son las del contrato de la cuenta (D-09); `recaudo` solo con `recaudo_permitido` y monto
-    > 0, y `estado_recaudo` dice si ya se cobró (D-16). Nunca lleva datos de un receptor (D-10)."""
+    > 0, y `estado_recaudo` dice si ya se cobró (D-16). Nunca lleva datos de un receptor (D-10).
+
+    Fase 3.4 (D-05..D-08): `intentos_usados` / `intentos_maximo` / `intentos_agotados` y `fecha_acordada` los
+    calcula `envios.intentos.politicas_de` a la hora de la descarga. Solo para mostrar: la app no decide con
+    ellos; la API aplica la política al registrar (regla 5)."""
 
     envio_id: uuid.UUID
     guia_lucg: str
@@ -378,6 +407,10 @@ class ParadaRutaOut(BaseModel):
     reglas_entrega: ReglasEntregaOut
     mapa: str | None
     bultos: list[BultoParadaOut]
+    intentos_usados: int
+    intentos_maximo: int
+    intentos_agotados: bool
+    fecha_acordada: date | None
 
 
 class LecturaRutaOut(BaseModel):
@@ -387,6 +420,17 @@ class LecturaRutaOut(BaseModel):
     codigo: str
     resultado: ResultadoLectura
     bulto_id: uuid.UUID | None = None
+
+
+class CausaRutaOut(BaseModel):
+    """Causa activa del catálogo `app.causas_novedad` con la evidencia que exige (fase 3.4, D-02, D-04). La
+    app la muestra sin red y pide la foto o la nota; la API lo revalida al sincronizar (regla 5)."""
+
+    codigo: str
+    nombre: str
+    categoria: str
+    exige_foto: bool
+    exige_nota: bool
 
 
 class HojaDescargadaOut(BaseModel):
@@ -400,7 +444,9 @@ class HojaDescargadaOut(BaseModel):
 
 class RutaDescargadaOut(BaseModel):
     """La ruta de hoy para trabajar sin red (D-06, D-07). `version` es la huella del contenido sin
-    `generada_en`: misma ruta ⇒ misma versión. Sin hoja hoy: `hoja` null y listas vacías."""
+    `generada_en`: misma ruta ⇒ misma versión. Sin hoja hoy: `hoja` null y listas vacías. `causas` (fase 3.4,
+    D-02) son las activas del catálogo ordenadas por código, una vez por ruta, también sin hoja; entran en la
+    huella (cambiar el catálogo cambia `version`)."""
 
     fecha: date
     generada_en: HoraUTC
@@ -408,3 +454,4 @@ class RutaDescargadaOut(BaseModel):
     hoja: HojaDescargadaOut | None
     paradas: list[ParadaRutaOut]
     lecturas: list[LecturaRutaOut]
+    causas: list[CausaRutaOut]

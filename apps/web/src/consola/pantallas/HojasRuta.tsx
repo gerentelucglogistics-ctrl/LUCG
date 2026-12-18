@@ -1,9 +1,9 @@
-import { Boton, Campo, EstadoLista, Tabla, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, Boton, Campo, EstadoLista, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { EstadoConsulta } from "../lib/componentes";
-import { useHojas, useYo, type EstadoHoja } from "../lib/consultas";
+import { useHojas, useHojasSinCerrar, useYo, type EstadoHoja } from "../lib/consultas";
 import { fechaCorta, fechaHora, pesos } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import { useParamsUrl } from "../lib/useParamsUrl";
@@ -89,6 +89,7 @@ export function HojasRuta() {
           </Boton>
         ) : null}
       </div>
+      <HojasSinCerrar enlace={detalle} />
       <div className="md:w-60">
         <Campo etiqueta="Fecha" type="date" value={fecha} onChange={(e) => poner({ fecha: e.target.value })} />
       </div>
@@ -117,5 +118,28 @@ export function HojasRuta() {
         }}
       />
     </div>
+  );
+}
+
+/**
+ * Pitfall 5: hojas EN_CURSO de días anteriores que nadie cerró. Cuáles son lo decide la API (`sin_cerrar`); si la
+ * consulta falla no se muestra nada: la lista del día sigue siendo la pantalla principal.
+ */
+function HojasSinCerrar({ enlace }: { enlace: (id: string) => string }) {
+  const hojas = useHojasSinCerrar().data ?? [];
+  if (hojas.length === 0) return null;
+  return (
+    <Aviso tipo="alerta">
+      <p className="font-bold">Hojas sin cerrar de días anteriores</p>
+      <ul className="mt-1 flex flex-col gap-1">
+        {hojas.map((h) => (
+          <li key={h.id}>
+            <Link to={enlace(h.id)} className={ENLACE}>
+              {`Hoja ${h.numero} · ${h.repartidor_nombre} · ${fechaCorta(h.fecha)}`}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Aviso>
   );
 }

@@ -148,6 +148,17 @@ jobs:
       E2E_PASS_REPARTIDOR_5: ${{ secrets.E2E_PASS_REPARTIDOR_5 }}
       E2E_USER_REPARTIDOR_6: ${{ secrets.E2E_USER_REPARTIDOR_6 }}
       E2E_PASS_REPARTIDOR_6: ${{ secrets.E2E_PASS_REPARTIDOR_6 }}
+      # Repartidores de 3.4 (Pitfall 8): 7 dev-driver y 8 dev-driver-webkit (novedad); 9, 10 y 11 grupo del cierre de ruta.
+      E2E_USER_REPARTIDOR_7: ${{ secrets.E2E_USER_REPARTIDOR_7 }}
+      E2E_PASS_REPARTIDOR_7: ${{ secrets.E2E_PASS_REPARTIDOR_7 }}
+      E2E_USER_REPARTIDOR_8: ${{ secrets.E2E_USER_REPARTIDOR_8 }}
+      E2E_PASS_REPARTIDOR_8: ${{ secrets.E2E_PASS_REPARTIDOR_8 }}
+      E2E_USER_REPARTIDOR_9: ${{ secrets.E2E_USER_REPARTIDOR_9 }}
+      E2E_PASS_REPARTIDOR_9: ${{ secrets.E2E_PASS_REPARTIDOR_9 }}
+      E2E_USER_REPARTIDOR_10: ${{ secrets.E2E_USER_REPARTIDOR_10 }}
+      E2E_PASS_REPARTIDOR_10: ${{ secrets.E2E_PASS_REPARTIDOR_10 }}
+      E2E_USER_REPARTIDOR_11: ${{ secrets.E2E_USER_REPARTIDOR_11 }}
+      E2E_PASS_REPARTIDOR_11: ${{ secrets.E2E_PASS_REPARTIDOR_11 }}
       E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}
       E2E_PASS_CUENTA_A: ${{ secrets.E2E_PASS_CUENTA_A }}
       E2E_USER_CUENTA_B: ${{ secrets.E2E_USER_CUENTA_B }}
@@ -194,6 +205,37 @@ jobs:
       - name: Repartidor e2e 6 (WebKit)
         if: ${{ env.E2E_USER_REPARTIDOR_6 != '' && env.E2E_PASS_REPARTIDOR_6 != '' }}
         run: ./scripts/sembrar-usuario-repartidor.sh dev 6
+      # Repartidores de 3.4 (novedad y cierre de ruta). Sin sus secretos se saltan con aviso.
+      - name: Aviso sin secretos del repartidor e2e 7
+        if: ${{ env.E2E_USER_REPARTIDOR_7 == '' || env.E2E_PASS_REPARTIDOR_7 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_7 o E2E_PASS_REPARTIDOR_7, se omite la siembra del repartidor 7."
+      - name: Repartidor e2e 7 (novedad, Chromium)
+        if: ${{ env.E2E_USER_REPARTIDOR_7 != '' && env.E2E_PASS_REPARTIDOR_7 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 7
+      - name: Aviso sin secretos del repartidor e2e 8
+        if: ${{ env.E2E_USER_REPARTIDOR_8 == '' || env.E2E_PASS_REPARTIDOR_8 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_8 o E2E_PASS_REPARTIDOR_8, se omite la siembra del repartidor 8."
+      - name: Repartidor e2e 8 (novedad, WebKit)
+        if: ${{ env.E2E_USER_REPARTIDOR_8 != '' && env.E2E_PASS_REPARTIDOR_8 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 8
+      - name: Aviso sin secretos del repartidor e2e 9
+        if: ${{ env.E2E_USER_REPARTIDOR_9 == '' || env.E2E_PASS_REPARTIDOR_9 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_9 o E2E_PASS_REPARTIDOR_9, se omite la siembra del repartidor 9."
+      - name: Repartidor e2e 9 (cierre de ruta)
+        if: ${{ env.E2E_USER_REPARTIDOR_9 != '' && env.E2E_PASS_REPARTIDOR_9 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 9
+      - name: Aviso sin secretos del repartidor e2e 10
+        if: ${{ env.E2E_USER_REPARTIDOR_10 == '' || env.E2E_PASS_REPARTIDOR_10 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_10 o E2E_PASS_REPARTIDOR_10, se omite la siembra del repartidor 10."
+      - name: Repartidor e2e 10 (cierre de ruta)
+        if: ${{ env.E2E_USER_REPARTIDOR_10 != '' && env.E2E_PASS_REPARTIDOR_10 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 10
+      - name: Aviso sin secretos del repartidor e2e 11
+        if: ${{ env.E2E_USER_REPARTIDOR_11 == '' || env.E2E_PASS_REPARTIDOR_11 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_11 o E2E_PASS_REPARTIDOR_11, se omite la siembra del repartidor 11."
+      - name: Repartidor e2e 11 (cierre de ruta)
+        if: ${{ env.E2E_USER_REPARTIDOR_11 != '' && env.E2E_PASS_REPARTIDOR_11 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 11
       # Repartidores A y B del simulacro de la compuerta 3.1; sin sus secretos se omite (la compuerta lo dirá al correr).
       - name: Repartidores del simulacro 3.1
         if: ${{ env.SIMULACRO_USER_A != '' && env.SIMULACRO_USER_B != '' }}

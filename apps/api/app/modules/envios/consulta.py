@@ -28,6 +28,9 @@ from app.modules.envios.plazos import BOGOTA
 # y los eventos guardados no se tocan (regla 2, regla 3).
 # La zona del envío (ADR-028 §1) va con su código y nombre; null si aún no se clasificó.
 # La hoja vigente de cada bulto (R34, ADR-029 §2) va con número, fecha, repartidor y placa; null si no tiene.
+# WR-06 de la revisión de 3.4 (reglas 5 y 8): cada INTENTO_FALLIDO lleva `causa_nombre`, la descripción
+# vigente de su causa en `app.causas_novedad` (catálogo legible por LUCG y por las cuentas), para todo rol que
+# ve el evento: la causa ya es visible (ADR-033 §9); la nota, las fotos y el GPS no.
 # `hojas_ruta`, `repartidores` y `vehiculos` son solo internas: para un usuario de cuenta el join da null
 # (RLS) y además `_vista_cuenta` la anula (T-3.1-16).
 _DETALLE = text(
@@ -56,7 +59,10 @@ _DETALLE = text(
     "   'id', v.id, 'tipo', v.tipo, 'actor_tipo', v.actor_tipo, 'actor_id', v.actor_id,"
     "   'bulto_id', v.bulto_id, 'hora_servidor', v.hora_servidor, 'hora_dispositivo', v.hora_dispositivo,"
     "   'ubicacion_id', v.ubicacion_id, 'dispositivo_id', v.dispositivo_id, 'payload', v.payload,"
-    "   'corrige_evento_id', v.corrige_evento_id) order by v.hora_servidor, v.id)"
+    "   'corrige_evento_id', v.corrige_evento_id,"
+    "   'causa_nombre', case when v.tipo = 'INTENTO_FALLIDO' then (select cn.nombre"
+    "    from app.causas_novedad cn where cn.codigo = v.payload ->> 'causa') end)"
+    "  order by v.hora_servidor, v.id)"
     "  from app.eventos v where v.envio_id = e.id), '[]'::json) as eventos"
     " from app.envios e left join app.zonas z on z.id = e.zona_id where e.id = :id"
 )
@@ -74,7 +80,16 @@ _PAYLOAD_INTERNO = (
     "repartidor_id",
     "entrega_repartidor_id",
     "entrega_id",  # enlace a la prueba de entrega, que la cuenta no ve (WR-06)
+    "novedad_id",  # enlace a la prueba de la novedad, que la cuenta tampoco ve (Hallazgo 5, ADR-033 §9)
 )
+# IN-02 de la revisión de 3.4: los textos libres internos de la fase 3.4 (la observación del FALTANTE que
+# confirma la bodega y el motivo del intento extra del coordinador) pueden nombrar al repartidor o razones
+# internas; la cuenta ve el evento pero no ese texto. Por tipo: el motivo y la observación de BLOQUEADO y
+# DESBLOQUEADO (cuarentena, D-08 de 2.2) siguen como estaban.
+_PAYLOAD_INTERNO_POR_TIPO: dict[str, tuple[str, ...]] = {
+    "FALTANTE": ("observacion",),
+    "NOVEDAD_DECISION": ("motivo",),
+}
 # D-10 (ADR-031 §6, Pitfall 3): el documento del receptor de una entrega se guarda en el payload del
 # INTENTO_EXITOSO pero no sale en NINGUNA vista que muestre eventos (interna, de cuenta, custodia). Solo
 # `/envios/{id}/entregas` lo devuelve, y enmascarado.
@@ -83,8 +98,18 @@ PAYLOAD_SENSIBLE = ("receptor_documento", "receptor_documento_tipo")
 # del repartidor, evidencias, GPS) tampoco sale en `/envios/{id}`, que ven todos los roles con `envios.ver`
 # (bodega, repartidores, usuarios de cuenta). Solo `/envios/{id}/entregas` la muestra, con `entregas.ver`
 # {S, C}. En la vista interna queda `entrega_id` como enlace neutro a esa prueba.
-PAYLOAD_PRUEBA = ("receptor_tipo", "receptor_nombre", "observaciones", "evidencias", "gps", "ubicacion_falta")
-_TIPOS_CON_PRUEBA = frozenset({"INTENTO_EXITOSO"})
+# Hallazgo 5 de 3.4 (Pitfall 9, ADR-033 §9): lo mismo con la prueba de la novedad (INTENTO_FALLIDO): la nota,
+# las fotos de la fachada y el GPS solo salen en `/envios/{id}/novedades` ({S, C}); la causa sí se ve.
+PAYLOAD_PRUEBA = (
+    "receptor_tipo",
+    "receptor_nombre",
+    "observaciones",
+    "nota",
+    "evidencias",
+    "gps",
+    "ubicacion_falta",
+)
+_TIPOS_CON_PRUEBA = frozenset({"INTENTO_EXITOSO", "INTENTO_FALLIDO"})
 
 
 def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -93,7 +118,8 @@ def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def sin_prueba(tipo: str, payload: Mapping[str, Any]) -> dict[str, Any]:
-    """El payload sin el documento (D-10) y, en una entrega, sin el resto de la prueba (WR-06)."""
+    """El payload sin el documento (D-10) y, en una entrega o una novedad, sin el resto de la prueba (WR-06,
+    Hallazgo 5)."""
     limpio = sin_sensibles(payload)
     if tipo not in _TIPOS_CON_PRUEBA:
         return limpio
@@ -101,7 +127,7 @@ def sin_prueba(tipo: str, payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _vista_interna(detalle: dict[str, Any]) -> dict[str, Any]:
-    """Todo el detalle salvo la prueba de entrega (D-10, WR-06)."""
+    """Todo el detalle salvo la prueba de entrega y la de la novedad (D-10, WR-06, Hallazgo 5)."""
     return {
         **detalle,
         "eventos": [{**ev, "payload": sin_prueba(ev["tipo"], ev["payload"])} for ev in detalle["eventos"]],
@@ -121,7 +147,7 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
                 "payload": {
                     k: v
                     for k, v in sin_prueba(ev["tipo"], ev["payload"]).items()
-                    if k not in _PAYLOAD_INTERNO
+                    if k not in _PAYLOAD_INTERNO and k not in _PAYLOAD_INTERNO_POR_TIPO.get(ev["tipo"], ())
                 },
             }
             for ev in detalle["eventos"]

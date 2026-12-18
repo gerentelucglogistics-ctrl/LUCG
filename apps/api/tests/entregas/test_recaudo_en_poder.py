@@ -15,7 +15,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.entregas.recaudo import recaudo_en_poder_por_hoja
+from app.modules.entregas.recaudo import (
+    cobrados_de_hoja,
+    recaudo_en_poder_por_hoja,
+    recaudo_en_poder_por_repartidor,
+)
 from app.modules.envios.estados import TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
@@ -27,6 +31,7 @@ from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
     registrar_salida,
 )
 from tests.envios.conftest import Actores, de_usuario
+from tests.fabricas_rutas import ActoresRutas
 from tests.sync.conftest import Cabeceras, Contexto, contexto_coordinador
 
 URL = "/api/v1/hojas-ruta"
@@ -119,6 +124,32 @@ def test_legalizado_sale_de_la_suma(
     contexto_coordinador(s)
     registrar_evento(s, de_usuario(operacion, TipoEvento.RECAUDO_LEGALIZADO, envio_id=legalizada.envio_id))
     assert _en_poder(s, legalizada.hoja_id) == Decimal("20000")
+
+
+def test_en_poder_por_repartidor_suma_sus_hojas_de_distintos_dias(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,  # noqa: F811
+    contexto: Contexto,
+    operacion: Actores,
+    actores: ActoresRutas,
+    hoja_ayer_a: uuid.UUID,
+) -> None:
+    """D-13, D-14: lo COBRADO de la hoja de hoy (50 000) y de la de ayer (20 000) del repartidor A; lo
+    legalizado sale; el repartidor B no tiene nada."""
+    s = sesion_lucg
+    hoy = _cobrada(entrega_lista, s, contexto, "50000")
+    legalizada = _cobrada(entrega_lista, s, contexto, "5000")
+    de_ayer = entrega_lista(bultos=1, reglas=_CON_RECAUDO, monto_recaudo=Decimal("20000"))
+    contexto_coordinador(s)
+    payload = {"hoja_ruta_id": str(hoja_ayer_a), "entrega_id": str(uuid.uuid4()), "valor": "20000"}
+    registrar_evento(
+        s, de_usuario(operacion, TipoEvento.RECAUDO_COBRADO, envio_id=de_ayer.envio_id, payload=payload)
+    )
+    registrar_evento(s, de_usuario(operacion, TipoEvento.RECAUDO_LEGALIZADO, envio_id=legalizada.envio_id))
+    a, b = actores.repartidor_a.repartidor_id, actores.repartidor_b.repartidor_id
+    assert recaudo_en_poder_por_repartidor(s, [a, b]) == {a: Decimal("70000"), b: Decimal(0)}
+    assert recaudo_en_poder_por_repartidor(s, []) == {}
+    assert [c.envio_id for c in cobrados_de_hoja(s, hoy.hoja_id)] == [hoy.envio_id]
 
 
 # --- HTTP por rol (D-24, T-3.3-45) ------------------------------------------------------------------------

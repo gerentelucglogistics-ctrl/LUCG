@@ -6,6 +6,8 @@
 - `GET /envios/{envio_id}/entregas` (`entregas.ver`: superadministrador y coordinador): la prueba de cada
   entrega del envío con el documento enmascarado, el enlace del mapa y las evidencias firmadas (D-03, D-04,
   D-10). Bodega, repartidor y cuentas externas reciben 403 (T-3.3-38).
+- `GET /envios/{envio_id}/novedades` (`entregas.ver`, fase 3.4; D-02, Hallazgo 5): la prueba de cada novedad
+  (causa, nota, repartidor, ubicación y fotos firmadas). `/envios/{id}` solo muestra la causa (T-3.4-44).
 
 Sin permiso de router: cada ruta declara el suyo (`test_toda_ruta_declara_permiso`), antes del teléfono para
 que el 403 por permiso llegue primero.
@@ -23,7 +25,12 @@ from app.core.idempotency import ClaveIdempotencia
 from app.modules.conectores.imile.router import RutaConTope
 from app.modules.dispositivos.dependencias import TelefonoParaSyncDep
 from app.modules.entregas import consulta, evidencias
-from app.modules.entregas.esquemas import MAX_BYTES_EVIDENCIA, EvidenciaSubidaOut, PruebaEntregaOut
+from app.modules.entregas.esquemas import (
+    MAX_BYTES_EVIDENCIA,
+    EvidenciaSubidaOut,
+    PruebaEntregaOut,
+    PruebaNovedadOut,
+)
 
 # `RutaConTope`: rechaza con 413 un POST demasiado grande antes de leer el multipart de la evidencia.
 router = APIRouter(tags=["entregas"], route_class=RutaConTope)
@@ -70,3 +77,14 @@ def entregas_de_envio(envio_id: uuid.UUID, p: VerEntregasDep, s: SesionDep) -> l
     """Pruebas de entrega del envío por hora efectiva; 404 si el envío no existe o no es visible."""
     fijar_contexto(s, p)
     return consulta.prueba_de_entrega(s, envio_id)
+
+
+@router.get(
+    "/envios/{envio_id}/novedades",
+    response_model=list[PruebaNovedadOut],
+    operation_id="entregas_novedades_de_envio",
+)
+def novedades_de_envio(envio_id: uuid.UUID, p: VerEntregasDep, s: SesionDep) -> list[PruebaNovedadOut]:
+    """Pruebas de las novedades del envío por hora efectiva; 404 si el envío no existe o no es visible."""
+    fijar_contexto(s, p)
+    return consulta.prueba_de_novedad(s, envio_id)

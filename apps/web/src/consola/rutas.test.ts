@@ -125,9 +125,10 @@ describe("rutas de la consola: sección Rutas (fase 3.1, ADR-029)", () => {
 
   it("va inmediatamente después de Bodega, en una sola sección", () => {
     const posiciones = rutasConsola.flatMap((r, i) => (r.seccion === "Rutas" ? [i] : []));
-    expect(posiciones).toHaveLength(3);
-    expect(posiciones[2] - posiciones[0]).toBe(2);
-    expect(rutasConsola[posiciones[0] - 1]?.seccion).toBe("Bodega");
+    // Contiguas: la última menos la primera es el número de entradas menos uno (crece con cada fase).
+    expect(posiciones.length).toBeGreaterThanOrEqual(3);
+    expect(posiciones.at(-1)! - posiciones[0]!).toBe(posiciones.length - 1);
+    expect(rutasConsola[posiciones[0]! - 1]?.seccion).toBe("Bodega");
     expect(indice("rutas/hojas")).toBeLessThan(indice("rutas/hojas/:id"));
   });
 
@@ -146,5 +147,15 @@ describe("rutas de la consola: sección Rutas (fase 3.1, ADR-029)", () => {
     const bodega = ["envios.ver", "envios.clasificar", "hojas_ruta.ver", "hojas_ruta.asignar", "vehiculos.ver"];
     const primera = rutasConsola.find((r) => !r.oculta && (!r.permiso || bodega.includes(r.permiso)));
     expect(primera?.path).toBe("envios");
+  });
+});
+
+describe("rutas de la consola: «Novedades» (fase 3.4, D-15)", () => {
+  it("pide novedades.ver, va en Rutas y se ve en el menú", () => {
+    const ruta = porPath("rutas/novedades");
+    expect(ruta?.seccion).toBe("Rutas");
+    expect(ruta?.permiso).toBe("novedades.ver");
+    expect(ruta?.texto).toBe("Novedades");
+    expect(Boolean(ruta?.oculta)).toBe(false);
   });
 });

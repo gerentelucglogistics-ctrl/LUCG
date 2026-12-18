@@ -34,6 +34,17 @@ jobs:
       E2E_PASS_REPARTIDOR_5: ${{ secrets.E2E_PASS_REPARTIDOR_5 }}
       E2E_USER_REPARTIDOR_6: ${{ secrets.E2E_USER_REPARTIDOR_6 }}
       E2E_PASS_REPARTIDOR_6: ${{ secrets.E2E_PASS_REPARTIDOR_6 }}
+      # Repartidores de 3.4 (Pitfall 8): 7 dev-driver y 8 dev-driver-webkit (novedad); 9, 10 y 11 grupo del cierre de ruta.
+      E2E_USER_REPARTIDOR_7: ${{ secrets.E2E_USER_REPARTIDOR_7 }}
+      E2E_PASS_REPARTIDOR_7: ${{ secrets.E2E_PASS_REPARTIDOR_7 }}
+      E2E_USER_REPARTIDOR_8: ${{ secrets.E2E_USER_REPARTIDOR_8 }}
+      E2E_PASS_REPARTIDOR_8: ${{ secrets.E2E_PASS_REPARTIDOR_8 }}
+      E2E_USER_REPARTIDOR_9: ${{ secrets.E2E_USER_REPARTIDOR_9 }}
+      E2E_PASS_REPARTIDOR_9: ${{ secrets.E2E_PASS_REPARTIDOR_9 }}
+      E2E_USER_REPARTIDOR_10: ${{ secrets.E2E_USER_REPARTIDOR_10 }}
+      E2E_PASS_REPARTIDOR_10: ${{ secrets.E2E_PASS_REPARTIDOR_10 }}
+      E2E_USER_REPARTIDOR_11: ${{ secrets.E2E_USER_REPARTIDOR_11 }}
+      E2E_PASS_REPARTIDOR_11: ${{ secrets.E2E_PASS_REPARTIDOR_11 }}
       E2E_TOKEN_ADMIN: ${{ secrets.E2E_TOKEN_ADMIN }}
       # Usuarios externos de las cuentas e2e A y B (plan 2.1-17); sin ellos rls-externos.spec.ts se salta.
       E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}

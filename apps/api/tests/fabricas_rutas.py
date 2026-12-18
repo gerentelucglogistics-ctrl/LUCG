@@ -211,15 +211,18 @@ def crear_hoja(
     estado: str = "ABIERTA",
     creada_por: uuid.UUID | None = None,
 ) -> uuid.UUID:
-    """Hoja de ruta (por defecto de hoy en Bogotá). EN_CURSO y CERRADA nacen con la salida registrada (la
-    restricción `hojas_ruta_salida` la exige); el trigger de transiciones solo vigila los UPDATE."""
+    """Hoja de ruta (por defecto de hoy en Bogotá). EN_CURSO y CERRADA nacen con la salida registrada y
+    CERRADA también con el regreso (las restricciones `hojas_ruta_salida` y `hojas_ruta_regreso` lo exigen);
+    el trigger de transiciones solo vigila los UPDATE."""
     creador = creada_por or uuid.uuid4()
     con_salida = estado != "ABIERTA"
+    con_regreso = estado == "CERRADA"
+    ahora = datetime.now(UTC)
     hoja = con.execute(
         text(
             "insert into app.hojas_ruta (repartidor_id, fecha, vehiculo_id, estado, creada_por,"
-            " salida_autorizada_por, salida_en)"
-            " values (:r, :f, :v, :e, :c, :sa, :se) returning id"
+            " salida_autorizada_por, salida_en, regreso_recibido_por, regreso_en)"
+            " values (:r, :f, :v, :e, :c, :sa, :se, :rr, :re) returning id"
         ),
         {
             "r": repartidor_id,
@@ -228,7 +231,9 @@ def crear_hoja(
             "e": estado,
             "c": creador,
             "sa": creador if con_salida else None,
-            "se": datetime.now(UTC) if con_salida else None,
+            "se": ahora if con_salida else None,
+            "rr": creador if con_regreso else None,
+            "re": ahora if con_regreso else None,
         },
     ).scalar_one()
     return uuid.UUID(str(hoja))

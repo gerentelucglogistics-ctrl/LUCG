@@ -322,7 +322,7 @@ def test_desbloqueado_con_zona_no_activa_es_zona_invalida(
     ("origen", "tipo", "payload"),
     [
         (E.ASIGNADO, T.DESASIGNADO, {}),
-        (E.DEVUELTO_BODEGA, T.NOVEDAD_DECISION, {"decision": "reasignar"}),
+        (E.DEVUELTO_BODEGA, T.NOVEDAD_DECISION, {"decision": "REINTENTAR"}),  # D-15 de 3.4
     ],
 )
 def test_otro_evento_a_disponible_sin_zona_es_zona_requerida(

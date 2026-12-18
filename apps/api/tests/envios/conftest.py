@@ -13,7 +13,9 @@ BLOQUEADO y DESBLOQUEADO (ADR-028); `ZONA_PURA` es la zona fija de las pruebas s
 obtiene o crea la hoja de hoy de un repartidor y `payload_rutas` arma los payloads de ADR-029 §3 con ella
 (`llevar_a_ruta` y las pruebas que registran eventos de rutas los usan, Pitfall 3). `registrar_salida_prueba`
 pasa la hoja a EN_CURSO por el módulo `hojas_ruta` (D-02 de 3.3: sin salida no hay ruta ni entrega) y
-`entregar_bulto` registra el INTENTO_EXITOSO de un bulto EN_RUTA con la hoja vigente.
+`entregar_bulto` registra el INTENTO_EXITOSO de un bulto EN_RUTA con la hoja vigente. `llevar_a_novedad`
+lleva a CON_NOVEDAD con el INTENTO_FALLIDO de la hoja vigente (D-01 de 3.4) y `retornar_bulto` registra el
+RETORNO_BODEGA a la bodega principal.
 """
 
 import json
@@ -184,6 +186,67 @@ def llevar_a_ruta(
         registrar_evento(s, ev)
 
 
+def registrar_novedad(
+    s: Session,
+    actores: Actores,
+    envio_id: uuid.UUID,
+    bulto_id: uuid.UUID | None = None,
+    *,
+    causa: str = "AUSENTE",
+    hora: datetime | None = None,
+) -> EventoRegistrado:
+    """INTENTO_FALLIDO del repartidor de `actores` sobre un bulto EN_RUTA o CON_NOVEDAD (o todo el envío) con
+    su hoja de hoy y la `causa`; `hora` es la del dispositivo (ahora por defecto)."""
+    repartidor = actores["repartidor"]
+    payload = payload_rutas(TipoEvento.INTENTO_FALLIDO, hoja_de(s, repartidor)) | {"causa": causa}
+    ev = nuevo_evento(
+        TipoEvento.INTENTO_FALLIDO,
+        ActorTipo.USUARIO,
+        actor_id=repartidor,
+        envio_id=envio_id,
+        bulto_id=bulto_id,
+        payload=payload,
+        hora_dispositivo=hora or datetime.now(UTC),
+    )
+    return registrar_evento(s, ev)
+
+
+def llevar_a_novedad(
+    s: Session,
+    actores: Actores,
+    envio_id: uuid.UUID,
+    bulto_id: uuid.UUID | None = None,
+    *,
+    causa: str = "AUSENTE",
+    hora: datetime | None = None,
+) -> EventoRegistrado:
+    """De RECIBIDO_BODEGA a CON_NOVEDAD: `llevar_a_ruta` y el INTENTO_FALLIDO del repartidor de `actores`
+    con la hoja vigente EN_CURSO y la custodia (D-01 de 3.4)."""
+    llevar_a_ruta(s, actores, envio_id, bulto_id)
+    return registrar_novedad(s, actores, envio_id, bulto_id, causa=causa, hora=hora)
+
+
+def retornar_bulto(
+    s: Session,
+    actores: Actores,
+    envio_id: uuid.UUID,
+    bulto_id: uuid.UUID | None,
+    hoja: "HojaPrueba | None" = None,
+) -> EventoRegistrado:
+    """RETORNO_BODEGA a la bodega principal (`ubicacion_id`, D-11 de 2.2) por el actor con
+    `envios.retornar`; con `hoja`, su `hoja_ruta_id` en el payload. Deja la hoja vigente en None (D-10)."""
+    payload = {} if hoja is None else {"hoja_ruta_id": str(hoja.id)}
+    ev = de_usuario(
+        actores,
+        TipoEvento.RETORNO_BODEGA,
+        envio_id=envio_id,
+        bulto_id=bulto_id,
+        ubicacion_id=UBICACION,
+        payload=payload,
+    )
+    return registrar_evento(s, ev)
+
+
 def entregar_bulto(
     s: Session, actores: Actores, envio_id: uuid.UUID, bulto_id: uuid.UUID | None = None
 ) -> EventoRegistrado:
@@ -285,17 +348,23 @@ def hoja_de(s: Session, usuario_id: uuid.UUID) -> HojaPrueba:
 
 
 def payload_rutas(tipo: TipoEvento, hoja: HojaPrueba, *, entrega: uuid.UUID | None = None) -> dict[str, Any]:
-    """Payload de ADR-029 §3 con la hoja: ASIGNADO {hoja, vehículo, ficha}, DESASIGNADO {hoja},
-    CUSTODIA_REPARTIDOR, RUTA_INICIADA e INTENTO_EXITOSO {hoja, vehículo} (D-02 de 3.3) y TRANSFERENCIA
+    """Payload de ADR-029 §3 con la hoja: ASIGNADO {hoja, vehículo, ficha}, DESASIGNADO y REPROGRAMADO
+    {hoja} (D-08 de 3.4), CUSTODIA_REPARTIDOR, RUTA_INICIADA, INTENTO_EXITOSO e INTENTO_FALLIDO {hoja,
+    vehículo} (D-02 de 3.3, D-01 de 3.4) y TRANSFERENCIA
     {hoja, vehículo, entrega_repartidor_id} (`entrega`, el `usuarios.id` del custodio anterior,
     obligatorio); `{}` para los demás tipos. Los
     orígenes H5 (acta de recogida, troncal) van sin hoja: no lo uses ahí."""
     en_hoja = {"hoja_ruta_id": str(hoja.id), "vehiculo_id": str(hoja.vehiculo_id)}
     if tipo is TipoEvento.ASIGNADO:
         return en_hoja | {"repartidor_id": str(hoja.repartidor_ficha_id)}
-    if tipo is TipoEvento.DESASIGNADO:
+    if tipo in (TipoEvento.DESASIGNADO, TipoEvento.REPROGRAMADO):
         return {"hoja_ruta_id": str(hoja.id)}
-    if tipo in (TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.RUTA_INICIADA, TipoEvento.INTENTO_EXITOSO):
+    if tipo in (
+        TipoEvento.CUSTODIA_REPARTIDOR,
+        TipoEvento.RUTA_INICIADA,
+        TipoEvento.INTENTO_EXITOSO,
+        TipoEvento.INTENTO_FALLIDO,
+    ):
         return en_hoja
     if tipo is TipoEvento.TRANSFERENCIA:
         if entrega is None:

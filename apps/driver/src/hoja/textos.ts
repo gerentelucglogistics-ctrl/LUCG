@@ -2,7 +2,7 @@
 // que respondió la API.
 import type { EstadoLocal } from "../db";
 import { FalloApi, type RecepcionOut, type ResultadoRepartidor } from "./consultas";
-import { pesos } from "./formato";
+import { fechaCorta, pesos } from "./formato";
 
 export type TipoResultado = "ok" | "info" | "alerta" | "error";
 
@@ -109,6 +109,14 @@ export const MOTIVOS_RECHAZO: Record<string, string> = {
   RECAUDO_YA_COBRADO: "Este envío ya estaba cobrado. Pregunta al coordinador",
   RECAUDO_NO_PERMITIDO: "Este envío no lleva cobro. Pregunta al coordinador",
   YA_ENTREGADO: "Este bulto ya estaba entregado",
+  // Novedad y reprogramación (3.4, ADR-033).
+  YA_EN_BODEGA: "Este bulto ya había vuelto a bodega antes de subir la novedad",
+  CAUSA_INVALIDA: "Esa causa ya no está en la lista. Actualiza la ruta y regístrala otra vez",
+  NOTA_REQUERIDA: "Esa causa pide una observación. Regístrala otra vez",
+  FECHA_ACORDADA_INVALIDA: "La fecha acordada debe ser entre hoy y dentro de 7 días. Pregunta al coordinador",
+  INTENTOS_AGOTADOS: "Este envío ya usó todos sus intentos. Pregunta al coordinador",
+  // WR-03 de la revisión de 3.4: la API rechaza el REPROGRAMADO con una fecha que la ventana de intentos no alcanza.
+  FECHA_FUERA_DE_VENTANA: "La fecha acordada pasa del plazo de intentos del envío. Pregunta al coordinador",
 };
 
 /**
@@ -118,6 +126,10 @@ export const MOTIVOS_RECHAZO: Record<string, string> = {
 export const MOTIVOS_POR_TIPO: Record<string, Record<string, string>> = {
   ENTREGA: {
     PAYLOAD_INVALIDO: "Un dato de la entrega quedó mal escrito (nombre, documento u observaciones). Regístrala otra vez",
+  },
+  NOVEDAD: {
+    PAYLOAD_INVALIDO: "Un dato de la novedad quedó mal escrito. Regístrala otra vez",
+    EVIDENCIA_REQUERIDA: "Esa causa pide una foto. Regístrala otra vez",
   },
 };
 
@@ -139,6 +151,9 @@ export const ESTADO_LOCAL: Record<EstadoLocal, string> = {
   recibido: "Recibido",
   en_ruta_pendiente: "En ruta · por subir",
   en_ruta: "En ruta",
+  novedad_pendiente: "Novedad · por subir",
+  con_novedad: "Con novedad",
+  reprogramado: "Reprogramado",
   entregado_pendiente: "Entregado · por subir",
   entregado: "Entregado",
 };
@@ -154,6 +169,31 @@ export const TEXTOS_PARADAS = {
 } as const;
 
 export const textoCobrar = (monto: string) => `Cobrar ${pesos(Number(monto))}`;
+
+/** Pantalla de la parada (D-01; 3.4 D-03). */
+export const TEXTOS_PARADA = {
+  titulo: "Parada",
+  volver: "Volver a «Mi hoja»",
+  entregar: "Entregar",
+  reportarNovedad: "Reportar novedad",
+  entregada: "Entregada",
+  entregadaPorSubir: "Entregada · por subir",
+  iniciaRuta: "Inicia la ruta para entregar",
+  iniciaRutaAyuda: "Toca «Iniciar ruta» en «Mi hoja» cuando bodega registre la salida.",
+  hojaCerrada: "Tu hoja ya está cerrada. Lo que no entregaste se devuelve en bodega.",
+  intentosAgotados: "Intentos agotados",
+  sinDatos: "Esta guía no trae nombre ni dirección del destinatario. Entrega con la guía y el municipio.",
+  noEsta: "Esta parada no está en tu ruta",
+  noEstaAyuda: "Actualiza la ruta en «Mi hoja».",
+  irAMiHoja: "Ir a «Mi hoja»",
+  falloRuta: "No pudimos leer la ruta guardada en el teléfono. Toca «Reintentar».",
+  reintentar: "Reintentar",
+} as const;
+
+/** «Intento 1 de 3»: los cuenta la API (un intento por día de Bogotá, D-05). */
+export const textoIntento = (usados: number, maximo: number) => `Intento ${usados} de ${maximo}`;
+/** Fecha acordada AAAA-MM-DD (día de Bogotá) como «Pendiente de reintento · 20 dic 2026» (D-08). */
+export const textoPendienteReintento = (fecha: string) => `Pendiente de reintento · ${fechaCorta(fecha)} ${fecha.slice(0, 4)}`;
 
 export const TEXTOS_NO_SUBIDOS = {
   titulo: "No se pudo subir",
@@ -171,3 +211,37 @@ export const TEXTOS_NO_SUBIDOS = {
 export function textoFallo(e: unknown, porDefecto: string): string {
   return e instanceof FalloApi && e.estado < 500 && e.detalle ? e.detalle : porDefecto;
 }
+
+/** Pantalla «Reportar novedad» (R44; UI-SPEC 0.3: «¿Por qué no se entregó?», «Guardar novedad», «Novedad guardada.»). */
+export const TEXTOS_NOVEDAD = {
+  titulo: "Reportar novedad",
+  volver: "Volver a la parada",
+  causa: "¿Por qué no se entregó?",
+  observacion: "Observación",
+  observacionOpcional: "Observación (opcional)",
+  acordeFecha: "Acordé otra fecha",
+  fechaAcordada: "Fecha acordada",
+  fechaAyuda: "Déjala vacía si no acordaron el día: queda «Reprogramado».",
+  guardar: "Guardar novedad",
+  guardada: "Novedad guardada.",
+  guardadaAyuda: "Quedó guardada en el teléfono. Se sube sola cuando haya señal.",
+  sinSenal: "Funciona sin señal: la novedad se guarda en el teléfono y se sube sola.",
+  eligeCausa: "Elige una causa.",
+  faltaFoto: "Toma al menos una foto.",
+  faltaNota: "Escribe la observación.",
+  falloGuardar: "No pudimos guardar la novedad en el teléfono. Toca «Reintentar».",
+  falloRuta: "No pudimos leer la ruta guardada. Toca «Reintentar».",
+  reintentar: "Reintentar",
+  sinBultos: "No hay bultos para reportar",
+  sinBultosAyuda: "Inicia la ruta en «Mi hoja» o revisa si ya los entregaste.",
+  hojaCerrada: "Tu hoja ya está cerrada. Si falta algo, avisa al coordinador.",
+  noEsta: "Esta parada no está en tu ruta",
+  noEstaAyuda: "Actualiza la ruta en «Mi hoja».",
+  sinCausas: "Descarga la ruta otra vez para reportar la novedad. Toca «Actualizar» en «Mi hoja».",
+  irAMiHoja: "Ir a «Mi hoja»",
+  buscandoUbicacion: "Buscando ubicación…",
+  sinUbicacion: "Sin ubicación: la novedad se guarda igual.",
+} as const;
+
+/** La fecha acordada va de hoy a `hasta` (ADR-033 §4); la API la revalida (`FECHA_ACORDADA_INVALIDA`). */
+export const textoFechaFuera = (hasta: string) => `Elige una fecha entre hoy y el ${fechaCorta(hasta)}.`;

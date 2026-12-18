@@ -19,8 +19,8 @@ const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const INTENTOS_PLACA = 3;
 
 export type CorridaRutas = Corrida & {
-  /** Los 2 bultos del envío de la corrida. */
-  codigos: [string, string];
+  /** Los bultos del envío de la corrida: 2 por defecto; la compuerta de novedad 3.4 usa 1. */
+  codigos: [string, ...string[]];
   /** Vehículos creados en la corrida (por API o por la consola): se desactivan al limpiar. */
   vehiculos: string[];
 };
@@ -31,9 +31,10 @@ export type Credenciales = { email: string; password: string };
 /**
  * Sufijo de las variables del repartidor de e2e: "" y "_2" son los de 3.1 (driver-hoja, transferencia); "_3" y "_4" los
  * de la compuerta 3.2 y "_5" y "_6" los de la compuerta de entrega 3.3, uno por proyecto (Chromium y WebKit) para que no
- * se revoquen el teléfono entre sí (Pitfall 11).
+ * se revoquen el teléfono entre sí (Pitfall 11). En 3.4 (Pitfall 8): "_7" y "_8" la compuerta de novedad y "_9", "_10" y
+ * "_11" el grupo del cierre de ruta.
  */
-export type SufijoRepartidor = "" | "_2" | "_3" | "_4" | "_5" | "_6";
+export type SufijoRepartidor = "" | "_2" | "_3" | "_4" | "_5" | "_6" | "_7" | "_8" | "_9" | "_10" | "_11";
 
 export const credencialesRepartidor = (sufijo: SufijoRepartidor): Credenciales | null => {
   const email = process.env[`E2E_USER_REPARTIDOR${sufijo}`];
@@ -48,7 +49,7 @@ export type Rutas = {
   cuentaId: string;
   envioId: string;
   /** Ids de los bultos en el orden de `c.codigos`. */
-  bultos: [string, string];
+  bultos: [string, ...string[]];
   repartidores: Repartidor[];
 };
 
@@ -78,11 +79,11 @@ export function placaSintetica(): string {
   return `Z${letra()}${letra()}${randomInt(10)}${randomInt(10)}${letra()}`;
 }
 
-/** Relación .csv como la guarda Excel es-CO (BOM, `;`): un envío de 2 bultos con código propio en Apartadó. */
+/** Relación .csv como la guarda Excel es-CO (BOM, `;`): un envío con un bulto por código de la corrida, en Apartadó. */
 function csvRelacion(c: CorridaRutas): Buffer {
   const filas = [
     "referencia;bultos;codigos_bulto;destinatario;telefono;direccion;municipio;valor_declarado;recaudo;observaciones",
-    `${c.prefijo}-E;2;"${c.codigos.join(";")}";Destinatario Rutas;3000000021;Calle 21 # 21-21;Apartadó;30000;0;`,
+    `${c.prefijo}-E;${c.codigos.length};"${c.codigos.join(";")}";Destinatario Rutas;3000000021;Calle 21 # 21-21;Apartadó;30000;0;`,
   ];
   return Buffer.from(`﻿${filas.join("\r\n")}\r\n`, "utf8");
 }
@@ -93,13 +94,14 @@ async function fallo(metodo: string, ruta: string, r: { status(): number; json()
   return new Error(`${metodo} ${ruta.replace(/[0-9a-f-]{36}/g, ":id")}: HTTP ${r.status()} ${cuerpo.title ?? ""}`.trim());
 }
 
-async function subirRelacion(page: Page, c: CorridaRutas, cuentaId: string): Promise<string> {
+/** Sube la relación .csv de la corrida (por defecto, la de un envío con los códigos de la corrida) y devuelve su id. */
+export async function subirRelacion(page: Page, c: CorridaRutas, cuentaId: string, csv: Buffer = csvRelacion(c)): Promise<string> {
   const ruta = "/api/v1/relaciones";
   const r = await page.request.fetch(`${process.env.BASE_URL_API ?? ""}${ruta}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${await tokenDePagina(page)}`, "Idempotency-Key": randomUUID() },
     multipart: {
-      archivo: { name: `${c.prefijo}.csv`, mimeType: "text/csv", buffer: csvRelacion(c) },
+      archivo: { name: `${c.prefijo}.csv`, mimeType: "text/csv", buffer: csv },
       cuenta_id: cuentaId,
       fecha_anunciada: hoyBogota(),
     },
@@ -144,7 +146,7 @@ async function prepararEnvio(page: Page, c: CorridaRutas, crear: CreadorCuenta) 
   const zona = await apiConSesion<{ zona_propuesta: { id: string } | null }>(page, "GET", `/api/v1/bodega/envios/${envioId}/zona`);
   expect(zona.zona_propuesta, "el municipio de prueba debe tener una sola zona activa").not.toBeNull();
   const envio = await apiConSesion<EnvioBultos>(page, "GET", `/api/v1/envios/${envioId}`);
-  const bultos = c.codigos.map((codigo) => envio.bultos.find((b) => b.codigo === codigo)!.id) as [string, string];
+  const bultos = c.codigos.map((codigo) => envio.bultos.find((b) => b.codigo === codigo)!.id) as Rutas["bultos"];
   for (const bulto_id of bultos) {
     await escribir(page, "POST", "/api/v1/bodega/clasificaciones", {
       bulto_id,
@@ -163,7 +165,7 @@ type Ficha = { id: string; nombre: string };
  * la crea y la liga si el usuario no tiene ficha, o la actualiza si ya la tiene. El id del usuario sale de su propia
  * sesión por API (nunca se imprime); el usuario lo crea `sembrar-usuario-repartidor.sh`.
  */
-async function asegurarFicha(page: Page, cred: Credenciales, nombre: string): Promise<Omit<Repartidor, "vehiculoId">> {
+export async function asegurarFicha(page: Page, cred: Credenciales, nombre: string): Promise<Omit<Repartidor, "vehiculoId">> {
   const sesion = (await sesionPorApi(page.request, cred)) as { user?: { id?: string } };
   const usuarioId = sesion.user?.id;
   if (!usuarioId) throw new Error("la sesión del repartidor de e2e no trae el id del usuario");

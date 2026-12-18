@@ -14,9 +14,15 @@ teléfono activo) la agrega el plan 07.
   `firma_delegada_permitida` solo DESTINATARIO), si se exige firma y si se permite recaudo. `recaudo` solo
   sale con `recaudo_permitido` y monto > 0; `estado_recaudo` dice si ya se cobró. La app las refleja sin
   decidir (regla 5); el servidor las revalida al sincronizar.
+- **Causas e intentos (fase 3.4; D-02, D-05..D-08):** la ruta lleva una vez las causas activas de
+  `app.causas_novedad` ordenadas por código, con la evidencia que exige cada una (`exige_foto`, `exige_nota`),
+  y cada parada los intentos usados / máximo, si están agotados y la fecha acordada vigente, de
+  la política de `envios.intentos` (una lectura para todas las paradas, a la hora de la descarga). Solo para
+  mostrar: la API revalida la causa y la evidencia al sincronizar y aplica la política al asignar (regla 5).
 - **Receptor (D-10 de 3.3, T-3.3-43):** la ruta nunca lleva datos de un receptor (nombre, documento) de
   entregas anteriores: no se leen eventos.
-- **Versión (D-07):** `sha256:` + huella del contenido canónico (hoja, paradas y lecturas, sin `generada_en`)
+- **Versión (D-07):** `sha256:` + huella del contenido canónico (hoja, paradas, lecturas y causas, sin
+  `generada_en`)
   con el canon de `core/idempotency._hash`: misma ruta ⇒ misma versión.
 - **Lecturas (D-12, D-16, Pitfall 10):** para cada bulto de la hoja (también los ya recibidos) y cada código
   con que se puede leer (código del bulto, etiqueta LUCG canónica si la cuenta no tiene conector y el bulto
@@ -48,6 +54,7 @@ from app.core.db import fijar_contexto
 from app.modules.cuentas.esquemas import ReceptorOpcionOut
 from app.modules.cuentas.reglas import ReglasContrato
 from app.modules.cuentas.servicio import PREDICADO_CONECTOR
+from app.modules.envios import intentos
 from app.modules.envios.estados import TERMINALES, EstadoOperativo
 from app.modules.envios.resolver import LONGITUD_MAXIMA
 from app.modules.envios.servicio import reglas_vigentes
@@ -55,6 +62,7 @@ from app.modules.etiquetas.codigo import codigo_etiqueta, codigo_mostrado, leer_
 from app.modules.hojas_ruta.contacto import contacto, enlace_mapa
 from app.modules.hojas_ruta.esquemas import (
     BultoParadaOut,
+    CausaRutaOut,
     HojaDescargadaOut,
     LecturaRutaOut,
     ParadaRutaOut,
@@ -97,6 +105,10 @@ _BULTOS_HOJA = text(
     """  # noqa: S608
 )
 _RECEPTORES_ACTIVOS = text("select codigo, nombre from app.tipos_receptor where activo")
+_CAUSAS_ACTIVAS = text(
+    "select codigo, nombre, categoria, exige_foto, exige_nota from app.causas_novedad where activo"
+    " order by codigo"
+)
 _REFERENCIAS = text("select envio_id, valor from app.referencias_externas where envio_id = any(:envios)")
 
 # Niveles del resolvedor, por conjunto de códigos (mismos joins que `resolver._BULTO` y `_ENVIOS_POR_NIVEL`).
@@ -131,11 +143,14 @@ Lectura = tuple[ResultadoLectura, uuid.UUID | None]
 
 
 def instantanea(s: Session, principal: Principal) -> RutaDescargadaOut:
-    """La ruta de hoy del repartidor de la sesión, con versión y mapa de lecturas; sin hoja hoy (o ya
-    CERRADA), `hoja` null y listas vacías."""
+    """La ruta de hoy del repartidor de la sesión, con versión y mapa de lecturas; sin hoja hoy, `hoja` null
+    y listas vacías. La hoja CERRADA baja con su estado (D-12 de 3.4)."""
     fijar_contexto(s, principal)
+    ahora = datetime.now(UTC)
     hoy = hoy_bogota()
-    h = hoja_de_hoy(s, uuid.UUID(principal.user_id))
+    # D-12 de 3.4: la hoja de hoy CERRADA también baja, con su estado: el teléfono deja de pedir la ubicación
+    # y de ofrecer entregar o reportar novedad (lo que suba después, la API lo rechaza HOJA_CERRADA).
+    h = hoja_de_hoy(s, uuid.UUID(principal.user_id), con_cerrada=True)
     hoja: HojaDescargadaOut | None = None
     paradas: list[ParadaRutaOut] = []
     lecturas: list[LecturaRutaOut] = []
@@ -146,20 +161,24 @@ def instantanea(s: Session, principal: Principal) -> RutaDescargadaOut:
         envios = list(dict.fromkeys(f["envio_id"] for f in filas))
         for r in s.execute(_REFERENCIAS, {"envios": envios}):
             referencias[r.envio_id].append(r.valor)
-        paradas = _paradas(filas, _reglas_por_cuenta(s, {f["cuenta_id"] for f in filas}))
+        reglas = _reglas_por_cuenta(s, {f["cuenta_id"] for f in filas})
+        paradas = _paradas(filas, reglas, intentos.politicas_de(s, envios, ahora))
         lecturas = _lecturas(s, filas, referencias)
+    causas = [CausaRutaOut.model_validate(dict(f)) for f in s.execute(_CAUSAS_ACTIVAS).mappings()]
     contenido = {
         "hoja": None if hoja is None else hoja.model_dump(mode="json"),
         "paradas": [p.model_dump(mode="json") for p in paradas],
         "lecturas": [x.model_dump(mode="json") for x in lecturas],
+        "causas": [c.model_dump(mode="json") for c in causas],
     }
     return RutaDescargadaOut(
         fecha=hoy,
-        generada_en=datetime.now(UTC),
+        generada_en=ahora,
         version=f"sha256:{_huella(contenido)}",
         hoja=hoja,
         paradas=paradas,
         lecturas=lecturas,
+        causas=causas,
     )
 
 
@@ -205,15 +224,22 @@ def _reglas_entrega(reglas: Mapping[str, Any], activos: Mapping[str, str]) -> Re
 
 
 def _paradas(
-    filas: Sequence[Mapping[str, Any]], reglas: Mapping[uuid.UUID, ReglasEntregaOut]
+    filas: Sequence[Mapping[str, Any]],
+    reglas: Mapping[uuid.UUID, ReglasEntregaOut],
+    politicas: Mapping[uuid.UUID, intentos.PoliticaIntentos],
 ) -> list[ParadaRutaOut]:
     por_envio: dict[uuid.UUID, list[Mapping[str, Any]]] = defaultdict(list)
     for f in filas:  # ya en orden de guía y posición
         por_envio[f["envio_id"]].append(f)
-    return [_parada(bultos, reglas[bultos[0]["cuenta_id"]]) for bultos in por_envio.values()]
+    return [
+        _parada(bultos, reglas[bultos[0]["cuenta_id"]], politicas[envio])
+        for envio, bultos in por_envio.items()
+    ]
 
 
-def _parada(bultos: Sequence[Mapping[str, Any]], reglas: ReglasEntregaOut) -> ParadaRutaOut:
+def _parada(
+    bultos: Sequence[Mapping[str, Any]], reglas: ReglasEntregaOut, politica: intentos.PoliticaIntentos
+) -> ParadaRutaOut:
     e = bultos[0]
     telefono, whatsapp = contacto(e["telefono"])
     monto: Decimal | None = e["monto_recaudo"]
@@ -233,6 +259,10 @@ def _parada(bultos: Sequence[Mapping[str, Any]], reglas: ReglasEntregaOut) -> Pa
         estado_recaudo=e["estado_recaudo"],
         reglas_entrega=reglas,
         mapa=enlace_mapa(e["direccion"], e["municipio"]),
+        intentos_usados=politica.usados,
+        intentos_maximo=politica.maximo,
+        intentos_agotados=politica.agotado,
+        fecha_acordada=politica.fecha_acordada,
         bultos=[
             BultoParadaOut(
                 bulto_id=b["bulto_id"],
