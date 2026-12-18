@@ -1485,3 +1485,34 @@ def test_ventana_que_vence_hoy_no_entra_en_la_hoja_de_manana(
     _contexto_coordinador(s)
     assert _contar(s, envio)[0] == antes
     assert _bulto(s, bultos[0]["id"]) == ("DISPONIBLE_ASIGNACION", None)
+
+
+def test_lectura_asignado_en_otra_hoja_agotado_no_es_movible(
+    sesion_lucg: Session,
+    operacion: Actores,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    """WR-01 (revisión de 3.4): el bulto 2 quedó ASIGNADO en la hoja A antes de que el bulto 1 agotara el
+    envío. Leído desde la hoja B ya no es EN_OTRA_HOJA «movible» (mover daría 409): es INTENTOS_AGOTADOS con
+    las cifras y la hoja A en `otra_hoja` (ADR-033 §6: toda puerta, también mover)."""
+    s = sesion_lucg
+    _contexto_coordinador(s)
+    cuenta = crear_cuenta(s)
+    crear_contrato(s, cuenta, {"intentos_max": 1})
+    envio, (uno, dos) = envio_dos_bultos(s, cuenta)
+    clasificado = payload_bodega(T.CLASIFICADO, zona_de_catalogo(s))
+    registrar_evento(
+        s, de_usuario(operacion, T.CLASIFICADO, envio_id=envio, bulto_id=dos, payload=clasificado)
+    )
+    _asignar_por_servicio(s, operacion, envio, dos, hoja_a)
+    codigo = next(b["codigo"] for b in bultos_detalle(s, envio) if b["id"] == dos)
+    antes = leer_para_asignar(s, coordinador, hoja_b, codigo=codigo)
+    assert (antes.resultado, antes.movible) == ("EN_OTRA_HOJA", True)
+    _contexto_coordinador(s)
+    llevar_a_novedad(s, operacion, envio, uno)
+    r = leer_para_asignar(s, coordinador, hoja_b, codigo=codigo)
+    assert (r.resultado, r.movible) == ("INTENTOS_AGOTADOS", False)
+    assert (r.intentos_usados, r.intentos_maximo) == (1, 1)
+    assert r.otra_hoja is not None and r.otra_hoja.hoja_ruta_id == hoja_a
