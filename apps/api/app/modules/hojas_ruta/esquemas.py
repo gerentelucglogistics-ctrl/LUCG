@@ -111,12 +111,21 @@ class BultoHojaOut(BaseModel):
 
 
 class HojaOut(_CabeceraHoja):
-    """Detalle de la hoja: bultos por recibir (`asignados`) y recibidos, con la salida y los avisos."""
+    """Detalle de la hoja: bultos por recibir (`asignados`) y recibidos, con la salida, el regreso (R34, fase
+    3.4: quién recibió el vehículo, hora del servidor y del dispositivo y kilometraje) y los avisos."""
 
     creado_en: HoraUTC
     salida_autorizada_por: uuid.UUID | None = None
     salida_hora_dispositivo: HoraUTC | None = None
     salida_km: int | None = None
+    regreso_recibido_por: uuid.UUID | None = None
+    regreso_recibido_por_nombre: str | None = None
+    regreso_en: HoraUTC | None = None
+    regreso_hora_dispositivo: HoraUTC | None = None
+    regreso_km: int | None = None
+    #: D-13, D-14: lo COBRADO sin legalizar de todas las hojas del repartidor (también de días anteriores).
+    #: Con `recaudo.ver` el valor (0 sin cobros); sin él, null.
+    recaudo_en_poder_repartidor: Decimal | None = None
     asignados: list[BultoHojaOut]
     recibidos: list[BultoHojaOut]
     avisos: list[AvisoHojaOut]

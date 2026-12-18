@@ -19,6 +19,11 @@
   sesión como actor. Acepta la hoja EN_CURSO o CERRADA (el efectivo entregado después del regreso también se
   legaliza). Lo que ya no está en poder es YA_LEGALIZADO y lo que no se cobró en esta hoja,
   NO_ES_DE_ESTA_HOJA; lo no confirmado sigue en poder.
+- `registrar_regreso` (D-12, R34): espejo de la salida. Hoja FOR UPDATE (espera a todo lote de sync o escaneo
+  que la tenga FOR SHARE y los bloquea mientras tanto: Pitfall 3), EN_CURSO, ningún bulto sin resolver
+  (`CIERRE_CON_PENDIENTES`) y km >= el de la salida; DESASIGNADO de lo ASIGNADO que nunca se recogió (Q4) y
+  la hoja CERRADA con quién recibió, la hora del servidor y la del dispositivo. No es evento del envío; queda
+  en la auditoría (HOJA_REGRESO). La legalización pendiente no lo impide (D-14).
 
 Todo evento pasa por `registrar_evento` (regla 3): este módulo no escribe estados. Escrituras idempotentes
 (regla 4) con ids `uuid5(NAMESPACE_RUTAS, "<ámbito>:<clave>:<bulto>[:<paso>]")`. Candados hoja (FOR SHARE) →
@@ -34,6 +39,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.auditoria import auditar
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
@@ -41,15 +47,27 @@ from app.core.permisos import permisos_de
 from app.modules.bodega.comun import bloquear_envio, origenes
 from app.modules.bodega.errores import BultoNoEncontrado
 from app.modules.entregas.recaudo import Cobro, cobrados_de_hoja, cobros_de_hoja
-from app.modules.envios.errores import ZonaRequerida
+from app.modules.envios.errores import HojaCerrada, ZonaRequerida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.intentos import politica_del_envio
 from app.modules.envios.resolver import Terminal, identificar_bulto
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_mostrado
-from app.modules.hojas_ruta.comun import NAMESPACE_RUTAS, Hoja, hoja_compartida, hoja_sin_candado
-from app.modules.hojas_ruta.errores import HojaNoEnCurso, NoEsDeEstaHoja
+from app.modules.hojas_ruta.comun import (
+    NAMESPACE_RUTAS,
+    Hoja,
+    hoja_compartida,
+    hoja_para_actualizar,
+    hoja_sin_candado,
+)
+from app.modules.hojas_ruta.errores import (
+    CierreConPendientes,
+    HojaNoEnCurso,
+    KmRegresoInvalido,
+    NoEsDeEstaHoja,
+)
+from app.modules.hojas_ruta.esquemas import HojaOut
 from app.modules.hojas_ruta.esquemas_cierre import (
     AvisoTelefono,
     BultoCierreOut,
@@ -61,6 +79,7 @@ from app.modules.hojas_ruta.esquemas_cierre import (
     LegalizacionOut,
     MotivoSinDecision,
     RecaudoCierreOut,
+    RegresoIn,
     ResultadoLegalizacion,
     ResultadoLegalizacionOut,
     ResultadoRetorno,
@@ -68,6 +87,7 @@ from app.modules.hojas_ruta.esquemas_cierre import (
     RetornoOut,
     TelefonoCierreOut,
 )
+from app.modules.hojas_ruta.hojas import OBJETO, detalle_interno, escribir_hoja
 from app.modules.recepcion.lecturas import bodega_principal
 
 E = EstadoOperativo
@@ -125,6 +145,14 @@ _RESPONSABLE = text(
     "select r ->> 'custodia_id' from app.eventos ev,"
     " jsonb_array_elements(ev.payload -> '_servidor' -> 'responsables') r"
     " where ev.id = :id and r ->> 'bulto_id' = :b"
+)
+_SIN_RESOLVER = text(
+    "select count(*) from app.bultos where hoja_ruta_id = :h and estado::text = any(:estados)"
+)
+_SALIDA_KM = text("select salida_km from app.hojas_ruta where id = :h")
+_REGRESO = text(
+    "update app.hojas_ruta set estado = 'CERRADA', regreso_recibido_por = :a, regreso_en = now(),"
+    " regreso_hora_dispositivo = :hd, regreso_km = :km where id = :h"
 )
 _TELEFONO = text(
     "select ultima_sincronizacion_en, pendientes_reportados from app.dispositivos_repartidor"
@@ -482,3 +510,66 @@ def _legalizar(
         resultados.append(ResultadoLegalizacionOut(envio_id=envio, resultado=resultado))
     restante = sum((c.valor for c in cobrados_de_hoja(s, hoja_id)), Decimal(0))
     return LegalizacionOut(resultados=resultados, total_legalizado=total, en_poder_restante=restante)
+
+
+# --- regreso del vehículo (D-12, R34) ---------------------------------------------------------------------
+
+
+def registrar_regreso(
+    s: Session, principal: Principal, hoja_id: uuid.UUID, datos: RegresoIn, clave: str
+) -> HojaOut:
+    """Registra el regreso (D-12): la hoja pasa a CERRADA. El cuerpo canónico no lleva la hora del dispositivo
+    (vale la de la primera vez); reenviar con la misma clave relee la hoja sin otro cambio."""
+    return escribir_hoja(
+        s,
+        principal,
+        ambito="hojas_ruta.regreso",
+        clave=clave,
+        cuerpo={"hoja_ruta_id": str(hoja_id), "km": datos.km},
+        ejecutar=lambda actor, ver: _regreso(s, actor, hoja_id, datos, clave, ver),
+    )
+
+
+def _regreso(
+    s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: RegresoIn, clave: str, ver_recaudo: bool
+) -> HojaOut:
+    h = hoja_para_actualizar(s, hoja_id)
+    if h.estado == _CERRADA:
+        raise HojaCerrada()
+    if h.estado != _EN_CURSO:
+        raise HojaNoEnCurso()
+    pendientes = int(s.execute(_SIN_RESOLVER, {"h": hoja_id, "estados": list(SIN_RESOLVER)}).scalar_one())
+    if pendientes:
+        raise CierreConPendientes(pendientes)
+    salida_km = s.execute(_SALIDA_KM, {"h": hoja_id}).scalar_one()
+    if datos.km is not None and salida_km is not None and datos.km < salida_km:
+        raise KmRegresoInvalido()
+
+    # Q4: lo asignado que el repartidor nunca recogió sigue en bodega; vuelve a quedar disponible. Con la hoja
+    # FOR UPDATE ningún lote ni asignación lo cambia; el envío se bloquea igual (orden hoja → envío).
+    sin_recoger = sorted(_lista(s, hoja_id, E.ASIGNADO.value), key=lambda b: (b.envio_id, b.bulto_id))
+    for b in sin_recoger:
+        bloqueado = _bulto_bloqueado(s, b.bulto_id)
+        _evento(
+            s,
+            id_=uuid.uuid5(NAMESPACE_RUTAS, f"regreso:{clave}:{b.bulto_id}"),
+            tipo=TipoEvento.DESASIGNADO,
+            actor=actor,
+            bulto=bloqueado,
+            payload={"hoja_ruta_id": str(h.id)},
+            hora_dispositivo=datos.hora_dispositivo,
+            ubicacion_id=None,
+        )
+
+    s.execute(_REGRESO, {"a": actor, "hd": datos.hora_dispositivo, "km": datos.km, "h": hoja_id})
+    auditar(
+        s,
+        actor_id=actor,
+        accion="HOJA_REGRESO",
+        objeto=OBJETO,
+        objeto_id=hoja_id,
+        antes={"estado": _EN_CURSO},
+        despues={"estado": _CERRADA, "km": datos.km, "desasignados": len(sin_recoger)},
+        motivo=None,
+    )
+    return detalle_interno(s, hoja_id, ver_recaudo=ver_recaudo)

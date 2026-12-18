@@ -16,6 +16,8 @@
   con el reintentar automático (D-09, D-10, D-16).
 - `POST /hojas-ruta/{hoja_id}/faltantes` (`hojas_ruta.faltante`, `Idempotency-Key`): el coordinador confirma
   el FALTANTE de un bulto de la hoja con observación (D-11).
+- `POST /hojas-ruta/{hoja_id}/regreso` (`hojas_ruta.cierre`, `Idempotency-Key`): regreso del vehículo; la hoja
+  pasa a CERRADA si no quedan bultos sin resolver (D-12, R34).
 - `POST /hojas-ruta/{hoja_id}/legalizaciones` (`hojas_ruta.legalizar`, `Idempotency-Key`): quien recibe el
   efectivo legaliza el recaudo cobrado en la hoja, por envío (D-13, D-14).
 
@@ -60,6 +62,7 @@ from app.modules.hojas_ruta.esquemas_cierre import (
     FaltanteOut,
     LegalizacionIn,
     LegalizacionOut,
+    RegresoIn,
     RetornoIn,
     RetornoOut,
 )
@@ -188,3 +191,12 @@ def legalizar(
     """Quien recibe el efectivo confirma, por envío, el recaudo cobrado en la hoja (RECAUDO_LEGALIZADO); lo no
     confirmado sigue en poder del repartidor."""
     return cierre.legalizar(s, p, hoja_id, datos, clave)
+
+
+@router.post("/{hoja_id}/regreso", response_model=HojaOut, operation_id="hojas_registrar_regreso")
+def registrar_regreso(
+    hoja_id: uuid.UUID, datos: RegresoIn, p: CierreDep, s: SesionDep, clave: ClaveIdempotencia
+) -> HojaOut:
+    """Registra el regreso del vehículo: la hoja pasa a CERRADA con quién la recibió y lo asignado sin recoger
+    se desasigna; no es evento del envío (D-12, R34)."""
+    return cierre.registrar_regreso(s, p, hoja_id, datos, clave)

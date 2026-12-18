@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
-from app.modules.hojas_ruta.esquemas import EstadoHoja
+from app.modules.hojas_ruta.esquemas import EstadoHoja, Kilometraje
 
 #: Qué pasó con lo leído en el escaneo de retorno (D-09, D-10). AMBIGUO, LEER_CODIGO_BULTO y NO_ENCONTRADO
 #: vienen del resolvedor: no se escribe nada.
@@ -169,3 +169,16 @@ class LegalizacionOut(BaseModel):
     resultados: list[ResultadoLegalizacionOut]
     total_legalizado: Decimal
     en_poder_restante: Decimal
+
+
+# --- regreso del vehículo (D-12, R34) ---------------------------------------------------------------------
+
+
+class RegresoIn(BaseModel):
+    """Registrar el regreso del vehículo (D-12): kilometraje opcional y la hora del dispositivo (regla 7).
+    Quién recibe y la hora del servidor los pone la API."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    km: Kilometraje | None = None
+    hora_dispositivo: HoraUTC

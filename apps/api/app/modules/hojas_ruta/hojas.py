@@ -16,7 +16,8 @@
   Con `sin_cerrar` (fase 3.4, Pitfall 5) lista en cambio las hojas EN_CURSO de días anteriores: la que
   espera un FALTANTE queda abierta al día siguiente y no debe perderse de vista.
 - `escribir_hoja`: envoltorio común de las escrituras (contexto, idempotencia y relectura del detalle); lo
-  reutiliza el cierre de la hoja (fase 3.4).
+  reutiliza el cierre de la hoja (fase 3.4), igual que `detalle_interno`. El detalle trae también el regreso
+  (R34) y, con `recaudo.ver`, el recaudo en poder del repartidor en todas sus hojas (D-13, D-14).
 
 Las escrituras son idempotentes (regla 4) y guardan solo el id de la hoja en `app.idempotencia` (WR-05: sin
 nombres); un reenvío relee el detalle. Toda escritura queda en `app.auditoria` (objeto `hojas_ruta`) con ids y
@@ -37,7 +38,7 @@ from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente_sin_datos
 from app.core.permisos import permisos_de
 from app.core.restricciones import savepoint
-from app.modules.entregas.recaudo import recaudo_en_poder_por_hoja
+from app.modules.entregas.recaudo import recaudo_en_poder_por_hoja, recaudo_en_poder_por_repartidor
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.hojas_ruta.comun import (
@@ -120,7 +121,10 @@ _SIN_CERRAR = text(
 )
 _DETALLE = text(
     f"{_CABECERA}, h.creado_en, h.salida_autorizada_por, h.salida_hora_dispositivo, h.salida_km,"
-    f" cardinality(r.municipios) = 0 as sin_municipios{_DESDE} where h.id = :h"
+    " h.regreso_recibido_por, u.nombre as regreso_recibido_por_nombre, h.regreso_en,"
+    " h.regreso_hora_dispositivo, h.regreso_km,"
+    f" cardinality(r.municipios) = 0 as sin_municipios{_DESDE}"
+    " left join app.usuarios u on u.id = h.regreso_recibido_por where h.id = :h"
 )
 # Bultos con esta hoja vigente, sin datos del destinatario (T-3.1-35). Sin relación (IMILE) la posición es el
 # orden por (codigo, id) dentro del envío; `de_captura`, como en bodega/clasificacion.py.
@@ -168,7 +172,7 @@ def listar_hojas(
 
 def detalle_hoja(s: Session, principal: Principal, hoja_id: uuid.UUID) -> HojaOut:
     fijar_contexto(s, principal)
-    return _detalle(s, hoja_id, ver_recaudo=_ve_recaudo(principal))
+    return detalle_interno(s, hoja_id, ver_recaudo=_ve_recaudo(principal))
 
 
 def _bulto(f: Any) -> BultoHojaOut:
@@ -192,10 +196,11 @@ def bultos_de_hoja(s: Session, hoja_id: uuid.UUID) -> list[BultoHojaOut]:
     return [_bulto(f) for f in s.execute(_BULTOS, {"h": hoja_id}).mappings()]
 
 
-def _detalle(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> HojaOut:
+def detalle_interno(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> HojaOut:
     """Cabecera, bultos por recibir y recibidos y avisos: los de aptitud en la fecha de la hoja (D-16), el
     repartidor sin municipios (P5) y, ya con la salida, los asignados que no recibió (P3). Con `ver_recaudo`,
-    el recaudo en poder (D-24 de 3.3)."""
+    el recaudo en poder de la hoja (D-24 de 3.3) y el del repartidor en todas sus hojas (D-13 de 3.4).
+    Público para el cierre de la hoja (fase 3.4), que relee el detalle tras el regreso."""
     h = s.execute(_DETALLE, {"h": hoja_id}).mappings().one_or_none()
     if h is None:
         raise HojaNoEncontrada()
@@ -217,6 +222,8 @@ def _detalle(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> HojaOut:
     cabecera = {k: v for k, v in h.items() if k != "sin_municipios"}
     if ver_recaudo:
         cabecera["recaudo_en_poder"] = recaudo_en_poder_por_hoja(s, [hoja_id])[hoja_id]
+        repartidor = h["repartidor_id"]
+        cabecera["recaudo_en_poder_repartidor"] = recaudo_en_poder_por_repartidor(s, [repartidor])[repartidor]
     return HojaOut(**cabecera, asignados=asignados, recibidos=recibidos, avisos=avisos)
 
 
@@ -244,7 +251,7 @@ def escribir_hoja(
         clave=clave,
         cuerpo=cuerpo,
         ejecutar=lambda: ejecutar(actor, ver_recaudo),
-        releer=lambda i: _detalle(s, i, ver_recaudo=ver_recaudo),
+        releer=lambda i: detalle_interno(s, i, ver_recaudo=ver_recaudo),
     )
     return hoja
 
@@ -317,7 +324,7 @@ def _crear(s: Session, actor: uuid.UUID, datos: HojaIn, ver_recaudo: bool) -> Ho
         despues={"repartidor_id": str(repartidor), "fecha": fecha.isoformat(), "vehiculo_id": str(vehiculo)},
         motivo=None,
     )
-    return _detalle(s, hoja_id, ver_recaudo=ver_recaudo)
+    return detalle_interno(s, hoja_id, ver_recaudo=ver_recaudo)
 
 
 def cambiar_vehiculo(
@@ -353,7 +360,7 @@ def _cambiar_vehiculo(
             despues={"vehiculo_id": str(vehiculo)},
             motivo=None,
         )
-    return _detalle(s, hoja_id, ver_recaudo=ver_recaudo)
+    return detalle_interno(s, hoja_id, ver_recaudo=ver_recaudo)
 
 
 def registrar_salida(
@@ -399,4 +406,4 @@ def _salida(
         },
         motivo=None,
     )
-    return _detalle(s, hoja_id, ver_recaudo=ver_recaudo)
+    return detalle_interno(s, hoja_id, ver_recaudo=ver_recaudo)

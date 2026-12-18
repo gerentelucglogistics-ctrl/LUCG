@@ -160,10 +160,10 @@ def test_regreso_cierra_la_hoja_y_desasigna_lo_no_recogido(
     # La auditoría registra quién y el antes y después, sin nombres.
     auditoria = s.execute(
         text(
-            "select actor_id, antes, despues from app.auditoria where objeto = 'hojas_ruta'"
-            " and objeto_id = :h and accion = 'HOJA_REGRESO'"
+            "select actor_id, valor_anterior as antes, valor_nuevo as despues from app.auditoria"
+            " where objeto = 'hojas_ruta' and objeto_id = :h and accion = 'HOJA_REGRESO'"
         ),
-        {"h": str(hoja)},
+        {"h": hoja},
     ).one()
     assert auditoria.actor_id == actores.bodega
     assert auditoria.antes == {"estado": "EN_CURSO"}
@@ -267,7 +267,7 @@ def test_regreso_dos_veces(
     assert _regreso(s, coordinador, faltante.hoja_id, km=10, clave=clave) == primera
     cuantas = s.execute(
         text("select count(*) from app.auditoria where objeto_id = :h and accion = 'HOJA_REGRESO'"),
-        {"h": str(faltante.hoja_id)},
+        {"h": faltante.hoja_id},
     ).scalar_one()
     assert cuantas == 1
 
