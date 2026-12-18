@@ -19,8 +19,8 @@ const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const INTENTOS_PLACA = 3;
 
 export type CorridaRutas = Corrida & {
-  /** Los 2 bultos del envío de la corrida. */
-  codigos: [string, string];
+  /** Los bultos del envío de la corrida: 2 por defecto; la compuerta de novedad 3.4 usa 1. */
+  codigos: [string, ...string[]];
   /** Vehículos creados en la corrida (por API o por la consola): se desactivan al limpiar. */
   vehiculos: string[];
 };
@@ -49,7 +49,7 @@ export type Rutas = {
   cuentaId: string;
   envioId: string;
   /** Ids de los bultos en el orden de `c.codigos`. */
-  bultos: [string, string];
+  bultos: [string, ...string[]];
   repartidores: Repartidor[];
 };
 
@@ -79,11 +79,11 @@ export function placaSintetica(): string {
   return `Z${letra()}${letra()}${randomInt(10)}${randomInt(10)}${letra()}`;
 }
 
-/** Relación .csv como la guarda Excel es-CO (BOM, `;`): un envío de 2 bultos con código propio en Apartadó. */
+/** Relación .csv como la guarda Excel es-CO (BOM, `;`): un envío con un bulto por código de la corrida, en Apartadó. */
 function csvRelacion(c: CorridaRutas): Buffer {
   const filas = [
     "referencia;bultos;codigos_bulto;destinatario;telefono;direccion;municipio;valor_declarado;recaudo;observaciones",
-    `${c.prefijo}-E;2;"${c.codigos.join(";")}";Destinatario Rutas;3000000021;Calle 21 # 21-21;Apartadó;30000;0;`,
+    `${c.prefijo}-E;${c.codigos.length};"${c.codigos.join(";")}";Destinatario Rutas;3000000021;Calle 21 # 21-21;Apartadó;30000;0;`,
   ];
   return Buffer.from(`﻿${filas.join("\r\n")}\r\n`, "utf8");
 }
@@ -145,7 +145,7 @@ async function prepararEnvio(page: Page, c: CorridaRutas, crear: CreadorCuenta) 
   const zona = await apiConSesion<{ zona_propuesta: { id: string } | null }>(page, "GET", `/api/v1/bodega/envios/${envioId}/zona`);
   expect(zona.zona_propuesta, "el municipio de prueba debe tener una sola zona activa").not.toBeNull();
   const envio = await apiConSesion<EnvioBultos>(page, "GET", `/api/v1/envios/${envioId}`);
-  const bultos = c.codigos.map((codigo) => envio.bultos.find((b) => b.codigo === codigo)!.id) as [string, string];
+  const bultos = c.codigos.map((codigo) => envio.bultos.find((b) => b.codigo === codigo)!.id) as Rutas["bultos"];
   for (const bulto_id of bultos) {
     await escribir(page, "POST", "/api/v1/bodega/clasificaciones", {
       bulto_id,
