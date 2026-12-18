@@ -59,6 +59,7 @@ export const TEXTO_RESULTADO_ASIGNACION: Record<ResultadoAsignacion, string> = {
   NO_ENCONTRADO: "No encontramos ningún bulto con ese código.",
   AGOTADO: "Todos los bultos de este envío ya están en esta hoja.",
   INTENTOS_AGOTADOS: "Intentos agotados: el coordinador debe decidir en «Novedades» antes de asignarlo.",
+  EN_PODER_REPARTIDOR: "El bulto sigue en poder del repartidor: primero escanea su retorno a bodega.",
 };
 
 /** INTENTOS_AGOTADOS con las cifras de la API (D-06): bloquea la asignación, distinto de AGOTADO de 3.1. */
