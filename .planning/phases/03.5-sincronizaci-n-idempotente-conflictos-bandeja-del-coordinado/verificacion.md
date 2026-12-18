@@ -94,3 +94,17 @@ Sentry no es consultable desde la sesión; sustituto: logs de Railway dev tras e
 
 `just custodia-dev comparar` (solo lectura): **revisados 2048, iguales 2048, distintos 0**. La marca de entrega propia de
 la CORRECCION de conflicto no cambia la re-derivación de lo existente.
+
+## Compuerta H3
+
+### Preparación (2026-12-18)
+
+`bash scripts/compuerta-3-5.sh preparar "$HOME/lucg-compuerta-3-5"` → exit 0 (Playwright `compuerta-dev-3-5`: setup y
+`preparar` pasados; los pasos siguientes se saltan hasta su turno). Salida fuera del repo con permisos 700: `corrida.json`
+y `codigos.html`.
+
+| Dato | Valor |
+|---|---|
+| Cuenta de simulacro (sin conector) | `30cdfd85-9537-4a6f-bb2f-5d732234f82a`, prefijo `SIM-H3-MXTHMKPT7861` |
+| Teléfono A (Android) | hoja 32 `f0574b90-d079-4319-8153-2c8b1b728d82`: 4 envíos (E1..E4), 5 bultos; recaudo en E3 y E4 |
+| Teléfono B (iPhone) | hoja 33 `60c529b9-269b-4523-a824-2d071a7a6517`: 4 envíos (E1..E4), 5 bultos; recaudo en E3 y E4 |
