@@ -26,6 +26,7 @@ from app.modules.envios.derivacion import (
     aplicar_envio,
     derivar_envio,
     derivar_estado,
+    es_entrega_de_conflicto,
     inicial,
     inicial_envio,
     leer_correccion,
@@ -1541,3 +1542,90 @@ def test_imile_rederivar_entrega_propia_confirmada_es_igual_en_vivo() -> None:
     assert en_vivo.estado_facturacion is F.FACTURABLE
     unidad = derivar_estado(eventos, monto_recaudo=None)
     assert rederivada.como_proyeccion() == replace(unidad, custodia_id=rederivada.custodia_id)
+
+
+# --- Entrega aplicada desde la bandeja (ADR-034 §8, enmienda de ADR-032)
+
+CONFLICTO = "6f1d3c1e-0000-4000-8000-000000000001"
+
+
+def _aplicada(**extra: Any) -> EventoAplicable:
+    """CORRECCION del coordinador que aplica la entrega de un conflicto (a ENTREGADO, al destinatario)."""
+    payload = {
+        "estado_destino": E.ENTREGADO.value,
+        "motivo": "Entrega aplicada desde la bandeja",
+        "custodia": {"tipo": C.DESTINATARIO.value},
+        "conflicto_id": CONFLICTO,
+        **extra,
+    }
+    return ev(T.CORRECCION, payload=payload)
+
+
+def test_conflicto_correccion_aplicada_marca_entrega_propia() -> None:
+    r = aplicar(proy(E.FALTANTE, C.REPARTIDOR, REPARTIDOR_1), _aplicada())
+    assert (r.proyeccion.estado, r.proyeccion.custodia_tipo) == (E.ENTREGADO, C.DESTINATARIO)
+    assert r.proyeccion.marcas == frozenset({MARCA_ENTREGA_PROPIA})
+    assert r.conflicto is None
+
+
+def test_conflicto_correccion_aplicada_luego_imile_confirma() -> None:
+    aplicada = aplicar(proy(E.FALTANTE, C.REPARTIDOR, REPARTIDOR_1), _aplicada()).proyeccion
+    r = aplicar(aplicada, ev(T.IMILE_ENTREGA, A.CONECTOR))
+    assert r.proyeccion == aplicada
+    assert r.conflicto is None
+    assert MARCA_CONFLICTO not in r.proyeccion.marcas
+
+
+def test_conflicto_correccion_a_entregado_sin_conflicto_id_no_marca() -> None:
+    r = aplicar(proy(E.FALTANTE), corr(E.ENTREGADO.value))
+    assert r.proyeccion.estado is E.ENTREGADO
+    assert MARCA_ENTREGA_PROPIA not in r.proyeccion.marcas
+    sin_valor = aplicar(proy(E.FALTANTE), corr(E.ENTREGADO.value, conflicto_id=None))
+    assert MARCA_ENTREGA_PROPIA not in sin_valor.proyeccion.marcas
+
+
+def test_conflicto_correccion_a_otro_estado_no_marca() -> None:
+    r = aplicar(proy(E.FALTANTE), _aplicada(estado_destino=E.DEVUELTO_BODEGA.value))
+    assert r.proyeccion.estado is E.DEVUELTO_BODEGA
+    assert MARCA_ENTREGA_PROPIA not in r.proyeccion.marcas
+    sin_destino = aplicar(proy(E.FALTANTE), _aplicada(estado_destino=None))
+    assert MARCA_ENTREGA_PROPIA not in sin_destino.proyeccion.marcas
+
+
+def test_conflicto_correccion_aplicada_solo_de_usuario() -> None:
+    """La CORRECCION es solo de USUARIO: de otro actor se rechaza antes de mirar la marca."""
+    e = replace(_aplicada(), actor_tipo=A.SISTEMA)
+    with pytest.raises(TransicionInvalida):
+        aplicar(proy(E.FALTANTE), e)
+
+
+def test_conflicto_es_entrega_de_conflicto() -> None:
+    destino = {"estado_destino": E.ENTREGADO.value, "conflicto_id": CONFLICTO}
+    assert es_entrega_de_conflicto(T.CORRECCION, destino)
+    assert not es_entrega_de_conflicto(T.INTENTO_EXITOSO, destino)
+    assert not es_entrega_de_conflicto(T.CORRECCION, {"estado_destino": E.ENTREGADO.value})
+    assert not es_entrega_de_conflicto(T.CORRECCION, {**destino, "estado_destino": E.FALTANTE.value})
+
+
+def test_conflicto_por_bulto_y_rederivar_es_determinista() -> None:
+    """Dos bultos: la PWA entrega B-1, la bandeja aplica B-2; IMILE confirma el envío sin conflicto."""
+    b2 = uuid.UUID(int=302)
+    bultos = [(uuid.UUID(int=301), "B-1"), (b2, "B-2")]
+    eventos = [
+        ev(T.ENVIO_CREADO),
+        ev(T.RECEPCION_ESCANEO, ubicacion_id=UBICACION),
+        ev(T.CLASIFICADO),
+        ev(T.ASIGNADO),
+        ev(T.CUSTODIA_REPARTIDOR, actor_id=REPARTIDOR_1),
+        ev(T.RUTA_INICIADA, actor_id=REPARTIDOR_1),
+        ev(T.INTENTO_EXITOSO, actor_id=REPARTIDOR_1, bulto_id=uuid.UUID(int=301)),
+        ev(T.FALTANTE, bulto_id=b2),
+        replace(_aplicada(), bulto_id=b2, hora_servidor=BASE + timedelta(days=1)),
+    ]
+    p = derivar_envio(bultos, eventos, monto_recaudo=None)
+    assert [b.estado for b in p.bultos] == [E.ENTREGADO, E.ENTREGADO]
+    assert MARCA_ENTREGA_PROPIA in p.marcas
+    assert derivar_envio(bultos, list(reversed(eventos)), monto_recaudo=None) == p
+    confirmada = aplicar_envio(p, ev(T.IMILE_ENTREGA, A.CONECTOR, hora=BASE + timedelta(days=2)))
+    assert confirmada.conflicto is None
+    assert MARCA_CONFLICTO not in confirmada.proyeccion.marcas
