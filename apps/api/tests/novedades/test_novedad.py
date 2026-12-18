@@ -69,10 +69,11 @@ def _eventos(s: Session, envio_id: uuid.UUID, tipo: str = "INTENTO_FALLIDO") -> 
 
 
 def _evidencias(s: Session, envio_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Evidencias de novedades; las de un rechazo quedan en su conflicto (3.5, D-09) y no se cuentan."""
     filas = s.execute(
         text(
             "select id, entrega_id, evento_id, clase, declarada_por, subida_en from app.evidencias_entrega"
-            " where envio_id = :e order by id"
+            " where envio_id = :e and conflicto_id is null order by id"
         ),
         {"e": envio_id},
     )

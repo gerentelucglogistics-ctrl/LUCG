@@ -118,10 +118,12 @@ def _eventos(s: Session, envio_id: uuid.UUID, tipo: str = "INTENTO_EXITOSO") -> 
 
 
 def _filas_evidencia(s: Session, envio_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Evidencias de entregas; las de un rechazo quedan en su conflicto (3.5, D-09) y no se cuentan."""
     filas = s.execute(
         text(
             "select id, cuenta_id, envio_id, entrega_id, evento_id, clase, sha256, bytes, declarada_por,"
-            " subida_en from app.evidencias_entrega where envio_id = :e order by clase, id"
+            " subida_en from app.evidencias_entrega where envio_id = :e and conflicto_id is null"
+            " order by clase, id"
         ),
         {"e": envio_id},
     )
@@ -900,7 +902,9 @@ def test_documento_no_sale_en_la_respuesta_ni_en_la_guardada(
         text("select respuesta from app.idempotencia where clave = :c"), {"c": clave}
     ).scalar_one()
     assert DOCUMENTO not in str(guardada)
-    assert all(set(x) == {"id", "resultado", "motivo", "hora_servidor"} for x in guardada["items"])
+    assert all(
+        set(x) == {"id", "resultado", "motivo", "hora_servidor", "conflicto"} for x in guardada["items"]
+    )
     ctx = ContextoLote(lista.actor, None, DISPOSITIVO, None, datetime.now(UTC), uuid.uuid4())
     out = registrar_entrega(s, ctx, i)
     assert DOCUMENTO not in out.model_dump_json()

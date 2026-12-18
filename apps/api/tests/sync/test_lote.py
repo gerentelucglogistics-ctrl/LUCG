@@ -199,7 +199,9 @@ def test_respuesta_guardada_sin_datos(
     ).scalar_one()
     assert leido not in str(guardada) and nombre not in str(guardada)
     assert set(guardada) == {"lote_id", "items"}
-    assert all(set(i) == {"id", "resultado", "motivo", "hora_servidor"} for i in guardada["items"])
+    assert all(
+        set(i) == {"id", "resultado", "motivo", "hora_servidor", "conflicto"} for i in guardada["items"]
+    )
 
 
 def test_ultima_sincronizacion_se_escribe(
