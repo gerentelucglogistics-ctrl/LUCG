@@ -540,6 +540,33 @@ def test_novedad_detalle_de_cuenta_solo_la_causa(
         assert not (set(PRUEBA_NOVEDAD) | {"novedad_id", "hoja_ruta_id"}) & set(p)
 
 
+@pytest.mark.parametrize("rol", ["bodega", "repartidor", "coordinador", "cuenta"])
+def test_novedad_detalle_trae_el_nombre_vigente_de_la_causa(
+    api: TestClient,
+    sesion_lucg: Session,
+    cabeceras_lectura: Callable[..., dict[str, str]],
+    de_cuenta: Callable[[uuid.UUID], dict[str, str]],
+    actores: Actores,
+    rol: str,
+) -> None:
+    """WR-06 (revisión de 3.4, reglas 5 y 8): todo rol que ve el evento recibe `causa_nombre` del catálogo en
+    cada INTENTO_FALLIDO, también sin `entregas.ver`; editar la descripción cambia lo que se lee. Los demás
+    eventos lo traen en null. Nunca la nota ni las fotos."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio = _envio_con_novedad(s, actores, cuenta)
+    editado = "No había nadie (editado)"
+    s.execute(text("update app.causas_novedad set nombre = :n where codigo = 'AUSENTE'"), {"n": editado})
+    cabeceras = de_cuenta(cuenta) if rol == "cuenta" else cabeceras_lectura([rol])
+    r = api.get(f"/api/v1/envios/{envio}", headers=cabeceras)
+    assert r.status_code == 200, r.text
+    assert NOTA_NOVEDAD not in r.text
+    eventos = r.json()["eventos"]
+    fallidos = [ev for ev in eventos if ev["tipo"] == "INTENTO_FALLIDO"]
+    assert fallidos and {ev["causa_nombre"] for ev in fallidos} == {editado}
+    assert {ev["causa_nombre"] for ev in eventos if ev["tipo"] != "INTENTO_FALLIDO"} == {None}
+
+
 @pytest.mark.parametrize("cuenta_externa", [False, True])
 def test_novedad_custodia_sin_la_prueba(
     api: TestClient,

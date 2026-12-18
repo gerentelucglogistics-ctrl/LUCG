@@ -28,6 +28,9 @@ from app.modules.envios.plazos import BOGOTA
 # y los eventos guardados no se tocan (regla 2, regla 3).
 # La zona del envío (ADR-028 §1) va con su código y nombre; null si aún no se clasificó.
 # La hoja vigente de cada bulto (R34, ADR-029 §2) va con número, fecha, repartidor y placa; null si no tiene.
+# WR-06 de la revisión de 3.4 (reglas 5 y 8): cada INTENTO_FALLIDO lleva `causa_nombre`, la descripción
+# vigente de su causa en `app.causas_novedad` (catálogo legible por LUCG y por las cuentas), para todo rol que
+# ve el evento: la causa ya es visible (ADR-033 §9); la nota, las fotos y el GPS no.
 # `hojas_ruta`, `repartidores` y `vehiculos` son solo internas: para un usuario de cuenta el join da null
 # (RLS) y además `_vista_cuenta` la anula (T-3.1-16).
 _DETALLE = text(
@@ -56,7 +59,10 @@ _DETALLE = text(
     "   'id', v.id, 'tipo', v.tipo, 'actor_tipo', v.actor_tipo, 'actor_id', v.actor_id,"
     "   'bulto_id', v.bulto_id, 'hora_servidor', v.hora_servidor, 'hora_dispositivo', v.hora_dispositivo,"
     "   'ubicacion_id', v.ubicacion_id, 'dispositivo_id', v.dispositivo_id, 'payload', v.payload,"
-    "   'corrige_evento_id', v.corrige_evento_id) order by v.hora_servidor, v.id)"
+    "   'corrige_evento_id', v.corrige_evento_id,"
+    "   'causa_nombre', case when v.tipo = 'INTENTO_FALLIDO' then (select cn.nombre"
+    "    from app.causas_novedad cn where cn.codigo = v.payload ->> 'causa') end)"
+    "  order by v.hora_servidor, v.id)"
     "  from app.eventos v where v.envio_id = e.id), '[]'::json) as eventos"
     " from app.envios e left join app.zonas z on z.id = e.zona_id where e.id = :id"
 )
