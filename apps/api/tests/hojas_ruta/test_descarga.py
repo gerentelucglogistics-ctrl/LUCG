@@ -8,7 +8,7 @@ paridad completa con `identificar_bulto` está en `test_lecturas_paridad.py`.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -17,7 +17,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
-from app.modules.envios.estados import TipoEvento
+from app.modules.envios import intentos
+from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_etiqueta, normalizar_lectura
 from app.modules.hojas_ruta import descarga
@@ -26,7 +27,18 @@ from app.modules.hojas_ruta.descarga import instantanea
 from app.modules.hojas_ruta.esquemas import RecepcionIn
 from app.modules.hojas_ruta.repartidor import recibir
 from app.modules.liquidacion.repartidores import hoy_bogota
-from tests.envios.conftest import Actores, crear_actores, de_usuario, registrar_salida_prueba
+from tests.envios.conftest import (
+    Actores,
+    crear_actores,
+    de_usuario,
+    envio_dos_bultos,
+    hoja_de,
+    llevar_a_ruta,
+    nuevo_evento,
+    payload_rutas,
+    registrar_novedad,
+    registrar_salida_prueba,
+)
 from tests.fabricas import crear_contrato, crear_cuenta
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
 from tests.hojas_ruta.ayudas_ruta import (
@@ -144,7 +156,8 @@ def test_paradas_con_datos_minimos_e_imile_sin_destinatario(
         None,
     ) * 7
 
-    salida = r.model_dump_json()
+    # Las causas son el catálogo, no datos del envío: su categoría «Debido al remitente» no es un dato de más.
+    salida = r.model_dump_json(exclude={"causas"})
     assert not any(p in salida for p in _PROHIBIDOS)
 
 
@@ -382,3 +395,110 @@ def test_ruta_en_curso_sin_claves_de_receptor(
     r = instantanea(s, rep_a)
     assert r.hoja is not None and r.hoja.estado == "EN_CURSO"
     assert '"receptor_' not in r.model_dump_json()
+
+
+# --- causas e intentos (fase 3.4; D-02, D-05..D-08; regla 5) ---------------------------------------------
+
+_CAUSAS_DB = text(
+    "select codigo, nombre, categoria, exige_foto, exige_nota from app.causas_novedad where activo"
+    " order by codigo"
+)
+
+
+def test_causas_activas_con_su_evidencia_ordenadas(sesion_lucg: Session, rep_a: Principal) -> None:
+    """D-02, D-04: las causas activas del catálogo con la evidencia que exige cada una (0025)."""
+    s = sesion_lucg
+    r = instantanea(s, rep_a)
+    assert [c.model_dump() for c in r.causas] == [dict(f) for f in s.execute(_CAUSAS_DB).mappings()]
+    por_codigo = {c.codigo: c for c in r.causas}
+    assert len(por_codigo) >= 11
+    assert [c.codigo for c in r.causas] == sorted(por_codigo)
+    assert (por_codigo["AUSENTE"].exige_foto, por_codigo["AUSENTE"].exige_nota) == (True, False)
+    assert (por_codigo["OTRO"].exige_foto, por_codigo["OTRO"].exige_nota) == (False, True)
+    assert (por_codigo["DANO"].exige_foto, por_codigo["DANO"].exige_nota) == (True, True)
+    assert por_codigo["RECEPTOR_NO_AUTORIZADO"].exige_foto is True
+    recaudo = por_codigo["RECAUDO_INCOMPLETO"]
+    assert (recaudo.exige_foto, recaudo.exige_nota) == (False, False)
+
+
+def test_causas_desactivar_una_la_quita_y_cambia_la_version(
+    sesion_lucg: Session, operacion: Actores, cuenta_directo: uuid.UUID, rep_a: Principal, hoja_a: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    e = disponible(s, cuenta_directo, operacion)
+    asignar(s, operacion, e.envio_id, e.bultos, hoja_a)
+    antes = instantanea(s, rep_a)
+    s.execute(text("update app.causas_novedad set activo = false where codigo = 'CLIMA'"))
+    despues = instantanea(s, rep_a)
+    assert "CLIMA" in {c.codigo for c in antes.causas}
+    assert "CLIMA" not in {c.codigo for c in despues.causas}
+    assert len(despues.causas) == len(antes.causas) - 1
+    assert despues.version != antes.version
+
+
+def _envio_de_ruta(s: Session, operacion: Actores) -> uuid.UUID:
+    """Envío de dos bultos de una cuenta con el contrato por defecto (3 intentos en 3 días), EN_RUTA con el
+    repartidor de `operacion` en su hoja de hoy."""
+    contexto_coordinador(s)
+    cuenta = crear_cuenta(s)
+    crear_contrato(s, cuenta)
+    envio, _ = envio_dos_bultos(s, cuenta)
+    llevar_a_ruta(s, operacion, envio)
+    return envio
+
+
+def _parada_del_repartidor(s: Session, operacion: Actores, envio: uuid.UUID) -> Any:
+    return next(p for p in instantanea(s, repartidor(operacion["repartidor"])).paradas if p.envio_id == envio)
+
+
+def test_intentos_parada_sin_intentos(sesion_lucg: Session, operacion: Actores) -> None:
+    s = sesion_lucg
+    parada = _parada_del_repartidor(s, operacion, _envio_de_ruta(s, operacion))
+    assert (parada.intentos_usados, parada.intentos_maximo) == (0, 3)
+    assert parada.intentos_agotados is False and parada.fecha_acordada is None
+
+
+def test_intentos_parada_con_un_fallido_y_luego_reprogramado(
+    sesion_lucg: Session, operacion: Actores
+) -> None:
+    """D-05: un INTENTO_FALLIDO hoy cuenta 1 de 3; D-08: el REPROGRAMADO con fecha la lleva a la parada."""
+    s = sesion_lucg
+    envio = _envio_de_ruta(s, operacion)
+    registrar_novedad(s, operacion, envio)
+    parada = _parada_del_repartidor(s, operacion, envio)
+    assert (parada.intentos_usados, parada.intentos_maximo, parada.intentos_agotados) == (1, 3, False)
+    assert parada.fecha_acordada is None
+
+    fecha = hoy_bogota() + timedelta(days=2)
+    hoja = hoja_de(s, operacion["repartidor"])
+    payload = payload_rutas(TipoEvento.REPROGRAMADO, hoja) | {"fecha_acordada": fecha.isoformat()}
+    ev = nuevo_evento(
+        TipoEvento.REPROGRAMADO,
+        ActorTipo.USUARIO,
+        actor_id=operacion["repartidor"],
+        envio_id=envio,
+        payload=payload,
+    )
+    registrar_evento(s, ev)
+    parada = _parada_del_repartidor(s, operacion, envio)
+    assert parada.fecha_acordada == fecha
+    assert (parada.intentos_usados, parada.intentos_maximo, parada.intentos_agotados) == (1, 3, False)
+
+
+def test_intentos_una_sola_consulta_por_ruta(
+    sesion_lucg: Session, operacion: Actores, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sin N+1: la política de todas las paradas sale de una llamada a `politicas_de`."""
+    s = sesion_lucg
+    envios = {_envio_de_ruta(s, operacion) for _ in range(3)}
+    llamadas: list[list[uuid.UUID]] = []
+    original = intentos.politicas_de
+
+    def _contar(s: Session, envio_ids: Any, ahora: datetime) -> Any:
+        llamadas.append(list(envio_ids))
+        return original(s, envio_ids, ahora)
+
+    monkeypatch.setattr(intentos, "politicas_de", _contar)
+    r = instantanea(s, repartidor(operacion["repartidor"]))
+    assert envios <= {p.envio_id for p in r.paradas}
+    assert len(llamadas) == 1 and envios <= set(llamadas[0])

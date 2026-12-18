@@ -6,6 +6,7 @@ con el código de la dependencia; sin `hojas_ruta.mia` → 403 por permiso. El c
 `test_descarga.py` (servicio directo).
 """
 
+import json
 import uuid
 from collections.abc import Callable
 from decimal import Decimal
@@ -23,7 +24,7 @@ from tests.hojas_ruta.conftest import Cabeceras
 from tests.recepcion.conftest import crear_cuenta_relacion
 
 URL = "/api/v1/hojas-ruta/mia/descarga"
-_CLAVES = {"fecha", "generada_en", "version", "hoja", "paradas", "lecturas"}
+_CLAVES = {"fecha", "generada_en", "version", "hoja", "paradas", "lecturas", "causas"}
 _DATOS = {
     "destinatario": {"nombre": "Destinataria Prueba", "telefono": "3001234567"},
     "direccion": "Cra 100 # 20-30",
@@ -63,9 +64,26 @@ def test_ruta_de_hoy_sin_datos_de_mas(
     assert cuerpo["hoja"]["id"] == str(hoja_a)
     assert [p["envio_id"] for p in cuerpo["paradas"]] == [str(e.envio_id)]
     assert cuerpo["lecturas"]
-    # D-06, T-3.2-18: ni la clave ni el valor aparecen en el JSON crudo.
+    (parada,) = cuerpo["paradas"]
+    # Fase 3.4 (D-05..D-08): los intentos de la parada, solo para mostrar.
+    assert (parada["intentos_usados"], parada["intentos_maximo"]) == (0, 3)
+    assert parada["intentos_agotados"] is False and parada["fecha_acordada"] is None
+    # D-06, T-3.2-18: ni la clave ni el valor aparecen en el JSON crudo (sin el catálogo de causas, cuya
+    # categoría «Debido al remitente» no es un dato del envío).
+    crudo = json.dumps({k: v for k, v in cuerpo.items() if k != "causas"})
     for prohibido in ("valor_declarado", "remitente", "500000", "Remitente Prueba"):
-        assert prohibido not in r.text, prohibido
+        assert prohibido not in crudo, prohibido
+
+
+def test_causas_con_la_evidencia_exigida(api: TestClient, cabeceras: Cabeceras) -> None:
+    """Fase 3.4 (D-02): el catálogo activo viaja con la ruta, también sin hoja, con `exige_foto` y
+    `exige_nota` por causa."""
+    r = api.get(URL, headers=cabeceras("repartidor_a", clave=None))
+    assert r.status_code == 200, r.text
+    causas = {c["codigo"]: c for c in r.json()["causas"]}
+    assert set(causas["AUSENTE"]) == {"codigo", "nombre", "categoria", "exige_foto", "exige_nota"}
+    assert (causas["AUSENTE"]["exige_foto"], causas["OTRO"]["exige_nota"]) == (True, True)
+    assert list(causas) == sorted(causas)
 
 
 def test_otro_repartidor_no_ve_la_hoja(api: TestClient, cabeceras: Cabeceras, hoja_a: uuid.UUID) -> None:
