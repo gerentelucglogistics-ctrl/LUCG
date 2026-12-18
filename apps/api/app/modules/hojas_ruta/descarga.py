@@ -143,12 +143,14 @@ Lectura = tuple[ResultadoLectura, uuid.UUID | None]
 
 
 def instantanea(s: Session, principal: Principal) -> RutaDescargadaOut:
-    """La ruta de hoy del repartidor de la sesión, con versión y mapa de lecturas; sin hoja hoy (o ya
-    CERRADA), `hoja` null y listas vacías."""
+    """La ruta de hoy del repartidor de la sesión, con versión y mapa de lecturas; sin hoja hoy, `hoja` null
+    y listas vacías. La hoja CERRADA baja con su estado (D-12 de 3.4)."""
     fijar_contexto(s, principal)
     ahora = datetime.now(UTC)
     hoy = hoy_bogota()
-    h = hoja_de_hoy(s, uuid.UUID(principal.user_id))
+    # D-12 de 3.4: la hoja de hoy CERRADA también baja, con su estado: el teléfono deja de pedir la ubicación
+    # y de ofrecer entregar o reportar novedad (lo que suba después, la API lo rechaza HOJA_CERRADA).
+    h = hoja_de_hoy(s, uuid.UUID(principal.user_id), con_cerrada=True)
     hoja: HojaDescargadaOut | None = None
     paradas: list[ParadaRutaOut] = []
     lecturas: list[LecturaRutaOut] = []

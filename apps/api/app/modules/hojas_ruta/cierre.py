@@ -14,6 +14,16 @@
 - `confirmar_faltante`: el coordinador confirma el FALTANTE de un bulto con esta hoja vigente, con observación
   (D-11); nada pasa a FALTANTE solo. `registrar_evento` guarda el responsable (último custodio) en
   `_servidor.responsables` y exige también la observación.
+- `legalizar` (D-13, D-14): quien recibe el efectivo en caja confirma, por envío, lo que el repartidor cobró
+  en esta hoja: RECAUDO_LEGALIZADO del envío (sin bulto) con `{hoja_ruta_id, valor, medio: EFECTIVO}` y la
+  sesión como actor. Acepta la hoja EN_CURSO o CERRADA (el efectivo entregado después del regreso también se
+  legaliza). Lo que ya no está en poder es YA_LEGALIZADO y lo que no se cobró en esta hoja,
+  NO_ES_DE_ESTA_HOJA; lo no confirmado sigue en poder.
+- `registrar_regreso` (D-12, R34): espejo de la salida. Hoja FOR UPDATE (espera a todo lote de sync o escaneo
+  que la tenga FOR SHARE y los bloquea mientras tanto: Pitfall 3), EN_CURSO, ningún bulto sin resolver
+  (`CIERRE_CON_PENDIENTES`) y km >= el de la salida; DESASIGNADO de lo ASIGNADO que nunca se recogió (Q4) y
+  la hoja CERRADA con quién recibió, la hora del servidor y la del dispositivo. No es evento del envío; queda
+  en la auditoría (HOJA_REGRESO). La legalización pendiente no lo impide (D-14).
 
 Todo evento pasa por `registrar_evento` (regla 3): este módulo no escribe estados. Escrituras idempotentes
 (regla 4) con ids `uuid5(NAMESPACE_RUTAS, "<ámbito>:<clave>:<bulto>[:<paso>]")`. Candados hoja (FOR SHARE) →
@@ -23,26 +33,41 @@ envío (FOR UPDATE), y el bulto se relee con el envío bloqueado (Pitfall 8 de 3
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.auditoria import auditar
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.core.permisos import permisos_de
 from app.modules.bodega.comun import bloquear_envio, origenes
 from app.modules.bodega.errores import BultoNoEncontrado
-from app.modules.envios.errores import ZonaRequerida
+from app.modules.entregas.recaudo import Cobro, cobrados_de_hoja, cobros_de_hoja
+from app.modules.envios.errores import HojaCerrada, ZonaRequerida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.intentos import politica_del_envio
 from app.modules.envios.resolver import Terminal, identificar_bulto
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_mostrado
-from app.modules.hojas_ruta.comun import NAMESPACE_RUTAS, Hoja, hoja_compartida, hoja_sin_candado
-from app.modules.hojas_ruta.errores import NoEsDeEstaHoja
+from app.modules.hojas_ruta.comun import (
+    NAMESPACE_RUTAS,
+    Hoja,
+    hoja_compartida,
+    hoja_para_actualizar,
+    hoja_sin_candado,
+)
+from app.modules.hojas_ruta.errores import (
+    CierreConPendientes,
+    HojaNoEnCurso,
+    KmRegresoInvalido,
+    NoEsDeEstaHoja,
+)
+from app.modules.hojas_ruta.esquemas import HojaOut
 from app.modules.hojas_ruta.esquemas_cierre import (
     AvisoTelefono,
     BultoCierreOut,
@@ -50,13 +75,19 @@ from app.modules.hojas_ruta.esquemas_cierre import (
     FaltanteIn,
     FaltanteOut,
     HojaCierreOut,
+    LegalizacionIn,
+    LegalizacionOut,
     MotivoSinDecision,
     RecaudoCierreOut,
+    RegresoIn,
+    ResultadoLegalizacion,
+    ResultadoLegalizacionOut,
     ResultadoRetorno,
     RetornoIn,
     RetornoOut,
     TelefonoCierreOut,
 )
+from app.modules.hojas_ruta.hojas import OBJETO, detalle_interno, escribir_hoja
 from app.modules.recepcion.lecturas import bodega_principal
 
 E = EstadoOperativo
@@ -67,7 +98,9 @@ SIN_RESOLVER: tuple[str, ...] = tuple(
     e.value for e in (E.EN_PODER_REPARTIDOR, E.EN_RUTA, E.CON_NOVEDAD, E.REPROGRAMADO, E.ENTREGADO_PARCIAL)
 )
 _CERRADA = "CERRADA"
+_EN_CURSO = "EN_CURSO"
 _DANO = "DANO"
+_EFECTIVO = "EFECTIVO"
 
 # Lo que el cierre muestra de un bulto, sin datos del destinatario. Posición y código mostrado como en
 # `hojas._BULTOS`; `causa`, la del último INTENTO_FALLIDO del envío por hora efectiva (D-01: la novedad es del
@@ -112,6 +145,14 @@ _RESPONSABLE = text(
     "select r ->> 'custodia_id' from app.eventos ev,"
     " jsonb_array_elements(ev.payload -> '_servidor' -> 'responsables') r"
     " where ev.id = :id and r ->> 'bulto_id' = :b"
+)
+_SIN_RESOLVER = text(
+    "select count(*) from app.bultos where hoja_ruta_id = :h and estado::text = any(:estados)"
+)
+_SALIDA_KM = text("select salida_km from app.hojas_ruta where id = :h")
+_REGRESO = text(
+    "update app.hojas_ruta set estado = 'CERRADA', regreso_recibido_por = :a, regreso_en = now(),"
+    " regreso_hora_dispositivo = :hd, regreso_km = :km where id = :h"
 )
 _TELEFONO = text(
     "select ultima_sincronizacion_en, pendientes_reportados from app.dispositivos_repartidor"
@@ -199,8 +240,13 @@ def resumen_cierre(s: Session, principal: Principal, hoja_id: uuid.UUID) -> Cier
     h = hoja_sin_candado(s, hoja_id)
     sin_resolver = _lista(s, hoja_id, *SIN_RESOLVER)
     retornados = [_bulto_cierre(f) for f in s.execute(_RETORNADOS, {"hs": str(hoja_id)}).mappings()]
-    # El recaudo de la hoja por legalizar lo llena el plan 03.4-10; sin `recaudo.ver`, null (T-3.4-33).
-    recaudo: list[RecaudoCierreOut] | None = [] if "recaudo.ver" in permisos_de(principal.roles) else None
+    # Lo COBRADO de la hoja por legalizar (D-13); sin `recaudo.ver`, null (T-3.4-33).
+    recaudo: list[RecaudoCierreOut] | None = None
+    if "recaudo.ver" in permisos_de(principal.roles):
+        recaudo = [
+            RecaudoCierreOut(envio_id=c.envio_id, guia=c.guia, valor=c.valor)
+            for c in cobrados_de_hoja(s, hoja_id)
+        ]
     return CierreOut(
         hoja=HojaCierreOut(
             id=h.id,
@@ -218,8 +264,9 @@ def resumen_cierre(s: Session, principal: Principal, hoja_id: uuid.UUID) -> Cier
         faltantes=_lista(s, hoja_id, E.FALTANTE.value),
         asignados_sin_recoger=_lista(s, hoja_id, E.ASIGNADO.value),
         recaudo=recaudo,
+        recaudo_total=None if recaudo is None else sum((r.valor for r in recaudo), Decimal(0)),
         telefono=_telefono(s, h),
-        puede_cerrar=h.estado == "EN_CURSO" and not sin_resolver,
+        puede_cerrar=h.estado == _EN_CURSO and not sin_resolver,
     )
 
 
@@ -403,3 +450,126 @@ def _confirmar_faltante(
         estado_bulto=E(_leer_bulto(s, b.id).estado),
         responsable_id=None if responsable is None else uuid.UUID(responsable),
     )
+
+
+# --- legalización del recaudo (D-13, D-14) ----------------------------------------------------------------
+
+
+def legalizar(
+    s: Session, principal: Principal, hoja_id: uuid.UUID, datos: LegalizacionIn, clave: str
+) -> LegalizacionOut:
+    """RECAUDO_LEGALIZADO de cada envío pedido cuyo cobro de esta hoja sigue en poder. Reenviar con la misma
+    clave y los mismos envíos (en cualquier orden) devuelve la misma respuesta sin eventos nuevos."""
+    fijar_contexto(s, principal)
+    actor = uuid.UUID(principal.user_id)
+    respuesta = idempotente(
+        s,
+        ambito="hojas_ruta.legalizacion",
+        clave=clave,
+        cuerpo={"hoja_ruta_id": str(hoja_id), "envios": sorted(str(e) for e in datos.envios)},
+        ejecutar=lambda: _legalizar(s, actor, hoja_id, datos, clave).model_dump(mode="json"),
+    )
+    return LegalizacionOut.model_validate(respuesta)
+
+
+def _legalizar(
+    s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: LegalizacionIn, clave: str
+) -> LegalizacionOut:
+    h = hoja_compartida(s, hoja_id)
+    if h.estado not in (_EN_CURSO, _CERRADA):
+        raise HojaNoEnCurso()
+    pedidos = set(datos.envios)
+    # Candados hoja → envío, solo de los envíos cobrados en esta hoja (en orden), y relectura ya bloqueados.
+    for envio in sorted(c.envio_id for c in cobros_de_hoja(s, hoja_id) if c.envio_id in pedidos):
+        bloquear_envio(s, envio)
+    cobros: dict[uuid.UUID, Cobro] = {c.envio_id: c for c in cobros_de_hoja(s, hoja_id)}
+
+    total = Decimal(0)
+    resultados: list[ResultadoLegalizacionOut] = []
+    for envio in datos.envios:
+        cobro = cobros.get(envio)
+        resultado: ResultadoLegalizacion
+        if cobro is None:
+            resultado = "NO_ES_DE_ESTA_HOJA"
+        elif not cobro.en_poder:
+            resultado = "YA_LEGALIZADO"
+        else:
+            registrar_evento(
+                s,
+                EventoNuevo(
+                    id=uuid.uuid5(NAMESPACE_RUTAS, f"legalizaciones:{clave}:{envio}"),
+                    envio_id=envio,
+                    tipo=TipoEvento.RECAUDO_LEGALIZADO,
+                    actor_tipo=ActorTipo.USUARIO,
+                    actor_id=actor,
+                    payload={"hoja_ruta_id": str(hoja_id), "valor": str(cobro.valor), "medio": _EFECTIVO},
+                ),
+            )
+            total += cobro.valor
+            resultado = "LEGALIZADO"
+        resultados.append(ResultadoLegalizacionOut(envio_id=envio, resultado=resultado))
+    restante = sum((c.valor for c in cobrados_de_hoja(s, hoja_id)), Decimal(0))
+    return LegalizacionOut(resultados=resultados, total_legalizado=total, en_poder_restante=restante)
+
+
+# --- regreso del vehículo (D-12, R34) ---------------------------------------------------------------------
+
+
+def registrar_regreso(
+    s: Session, principal: Principal, hoja_id: uuid.UUID, datos: RegresoIn, clave: str
+) -> HojaOut:
+    """Registra el regreso (D-12): la hoja pasa a CERRADA. El cuerpo canónico no lleva la hora del dispositivo
+    (vale la de la primera vez); reenviar con la misma clave relee la hoja sin otro cambio."""
+    return escribir_hoja(
+        s,
+        principal,
+        ambito="hojas_ruta.regreso",
+        clave=clave,
+        cuerpo={"hoja_ruta_id": str(hoja_id), "km": datos.km},
+        ejecutar=lambda actor, ver: _regreso(s, actor, hoja_id, datos, clave, ver),
+    )
+
+
+def _regreso(
+    s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: RegresoIn, clave: str, ver_recaudo: bool
+) -> HojaOut:
+    h = hoja_para_actualizar(s, hoja_id)
+    if h.estado == _CERRADA:
+        raise HojaCerrada()
+    if h.estado != _EN_CURSO:
+        raise HojaNoEnCurso()
+    pendientes = int(s.execute(_SIN_RESOLVER, {"h": hoja_id, "estados": list(SIN_RESOLVER)}).scalar_one())
+    if pendientes:
+        raise CierreConPendientes(pendientes)
+    salida_km = s.execute(_SALIDA_KM, {"h": hoja_id}).scalar_one()
+    if datos.km is not None and salida_km is not None and datos.km < salida_km:
+        raise KmRegresoInvalido()
+
+    # Q4: lo asignado que el repartidor nunca recogió sigue en bodega; vuelve a quedar disponible. Con la hoja
+    # FOR UPDATE ningún lote ni asignación lo cambia; el envío se bloquea igual (orden hoja → envío).
+    sin_recoger = sorted(_lista(s, hoja_id, E.ASIGNADO.value), key=lambda b: (b.envio_id, b.bulto_id))
+    for b in sin_recoger:
+        bloqueado = _bulto_bloqueado(s, b.bulto_id)
+        _evento(
+            s,
+            id_=uuid.uuid5(NAMESPACE_RUTAS, f"regreso:{clave}:{b.bulto_id}"),
+            tipo=TipoEvento.DESASIGNADO,
+            actor=actor,
+            bulto=bloqueado,
+            payload={"hoja_ruta_id": str(h.id)},
+            hora_dispositivo=datos.hora_dispositivo,
+            ubicacion_id=None,
+        )
+
+    s.execute(_REGRESO, {"a": actor, "hd": datos.hora_dispositivo, "km": datos.km, "h": hoja_id})
+    auditar(
+        s,
+        actor_id=actor,
+        accion="HOJA_REGRESO",
+        objeto=OBJETO,
+        objeto_id=hoja_id,
+        antes={"estado": _EN_CURSO},
+        despues={"estado": _CERRADA, "km": datos.km, "desasignados": len(sin_recoger)},
+        motivo=None,
+    )
+    return detalle_interno(s, hoja_id, ver_recaudo=ver_recaudo)

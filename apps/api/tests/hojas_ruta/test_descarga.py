@@ -107,15 +107,20 @@ def test_sin_hoja_hoy_ruta_vacia(sesion_lucg: Session, rep_a: Principal) -> None
     assert r.version.startswith("sha256:") and len(r.version) == len("sha256:") + 64
 
 
-def test_hoja_cerrada_no_se_descarga(sesion_lucg: Session, actores: ActoresRutas, rep_a: Principal) -> None:
-    crear_hoja(
+def test_hoja_cerrada_se_descarga_con_su_estado(
+    sesion_lucg: Session, actores: ActoresRutas, rep_a: Principal
+) -> None:
+    """D-12 de 3.4: con la hoja de hoy CERRADA la ruta la trae con su estado (la app deja de pedir la
+    ubicación y de ofrecer entregar o reportar novedad)."""
+    hoja = crear_hoja(
         sesion_lucg,
         repartidor_id=actores.repartidor_a.repartidor_id,
         vehiculo_id=actores.vehiculo_a,
         estado="CERRADA",
     )
     r = instantanea(sesion_lucg, rep_a)
-    assert r.hoja is None and r.paradas == []
+    assert r.hoja is not None and (r.hoja.id, r.hoja.estado) == (hoja, "CERRADA")
+    assert r.paradas == []
 
 
 def test_paradas_con_datos_minimos_e_imile_sin_destinatario(

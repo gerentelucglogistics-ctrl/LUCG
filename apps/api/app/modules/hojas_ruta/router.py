@@ -16,10 +16,15 @@
   con el reintentar automático (D-09, D-10, D-16).
 - `POST /hojas-ruta/{hoja_id}/faltantes` (`hojas_ruta.faltante`, `Idempotency-Key`): el coordinador confirma
   el FALTANTE de un bulto de la hoja con observación (D-11).
+- `POST /hojas-ruta/{hoja_id}/regreso` (`hojas_ruta.cierre`, `Idempotency-Key`): regreso del vehículo; la hoja
+  pasa a CERRADA si no quedan bultos sin resolver (D-12, R34).
+- `POST /hojas-ruta/{hoja_id}/legalizaciones` (`hojas_ruta.legalizar`, `Idempotency-Key`): quien recibe el
+  efectivo legaliza el recaudo cobrado en la hoja, por envío (D-13, D-14).
 
 `hojas_ruta.ver`, `hojas_ruta.asignar` y `hojas_ruta.salida` = superadministrador, coordinador y bodega;
 `hojas_ruta.crear` = superadministrador y coordinador (T-3.1-32); `hojas_ruta.cierre` = superadministrador,
-coordinador y bodega; `hojas_ruta.faltante` = superadministrador y coordinador (T-3.4-30). Sin permiso de
+coordinador y bodega; `hojas_ruta.faltante` y `hojas_ruta.legalizar` = superadministrador y coordinador
+(T-3.4-30, T-3.4-37). Sin permiso de
 router: cada ruta declara el suyo (`test_toda_ruta_declara_permiso`). Las rutas del repartidor
 (`/hojas-ruta/mia...`) van en un router aparte que se incluye **antes** que este, para que `mia` no se lea
 como `{hoja_id}`.
@@ -55,6 +60,9 @@ from app.modules.hojas_ruta.esquemas_cierre import (
     CierreOut,
     FaltanteIn,
     FaltanteOut,
+    LegalizacionIn,
+    LegalizacionOut,
+    RegresoIn,
     RetornoIn,
     RetornoOut,
 )
@@ -68,6 +76,7 @@ _puede_despachar = requiere_permiso("hojas_ruta.salida")
 _puede_asignar = requiere_permiso("hojas_ruta.asignar")
 _puede_cerrar = requiere_permiso("hojas_ruta.cierre")
 _puede_confirmar_faltante = requiere_permiso("hojas_ruta.faltante")
+_puede_legalizar = requiere_permiso("hojas_ruta.legalizar")
 
 LectorDep = Annotated[Principal, Depends(_puede_ver)]
 CreadorDep = Annotated[Principal, Depends(_puede_crear)]
@@ -75,6 +84,7 @@ DespachadorDep = Annotated[Principal, Depends(_puede_despachar)]
 AsignadorDep = Annotated[Principal, Depends(_puede_asignar)]
 CierreDep = Annotated[Principal, Depends(_puede_cerrar)]
 FaltanteDep = Annotated[Principal, Depends(_puede_confirmar_faltante)]
+LegalizadorDep = Annotated[Principal, Depends(_puede_legalizar)]
 
 
 @router.get("", response_model=list[HojaResumenOut], operation_id="hojas_listar")
@@ -172,3 +182,21 @@ def confirmar_faltante(
     """El coordinador confirma el FALTANTE de un bulto de la hoja con observación; responsable = último
     custodio."""
     return cierre.confirmar_faltante(s, p, hoja_id, datos, clave)
+
+
+@router.post("/{hoja_id}/legalizaciones", response_model=LegalizacionOut, operation_id="hojas_legalizar")
+def legalizar(
+    hoja_id: uuid.UUID, datos: LegalizacionIn, p: LegalizadorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> LegalizacionOut:
+    """Quien recibe el efectivo confirma, por envío, el recaudo cobrado en la hoja (RECAUDO_LEGALIZADO); lo no
+    confirmado sigue en poder del repartidor."""
+    return cierre.legalizar(s, p, hoja_id, datos, clave)
+
+
+@router.post("/{hoja_id}/regreso", response_model=HojaOut, operation_id="hojas_registrar_regreso")
+def registrar_regreso(
+    hoja_id: uuid.UUID, datos: RegresoIn, p: CierreDep, s: SesionDep, clave: ClaveIdempotencia
+) -> HojaOut:
+    """Registra el regreso del vehículo: la hoja pasa a CERRADA con quién la recibió y lo asignado sin recoger
+    se desasigna; no es evento del envío (D-12, R34)."""
+    return cierre.registrar_regreso(s, p, hoja_id, datos, clave)
