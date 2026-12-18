@@ -42,6 +42,7 @@ Compuerta: una recepción real con diferencias documentada en acta. **Cumplida e
 - [x] 3.3 Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
 - [x] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
 - [ ] 3.5 Sincronización idempotente, conflictos, bandeja del coordinador
+- [ ] 3.5.1 Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector (INSERTADA; opción 1 del 2026-12-18)
 
 Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPhone.
 
@@ -855,6 +856,29 @@ Plans:
 - [ ] 03.5-19-PLAN.md — (ola 12, humano) compuerta H3: ruta sin señal, cierre y reconexión
 - [ ] 03.5-20-PLAN.md — (ola 13) compuerta H3: verificación, aplicar desde la bandeja e informe
 - [ ] 03.5-21-PLAN.md — (ola 14) trazabilidad, ciclo 2 y promover-prod
+
+### Phase 03.5.1: Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta elegida usa el conector (INSERTED)
+
+**Hito**: H3 (insertada; antes de que una cuenta aliada sin conector opere en prod)
+**Goal:** El selector de cuenta del encabezado de la consola lista cualquier cuenta aliada activa (no solo las que usan el
+conector IMILE), y la sección IMILE del menú (tablero, carga, importaciones, hallazgos, equivalencias, cierre) solo aparece
+y solo responde cuando la cuenta elegida usa ese conector. Origen: reporte del desarrollador del 2026-12-18 (una cuenta
+aliada nueva con contrato vigente y guías no aparecía en el encabezado y «Tablero IMILE» se mostraba igual); decisión:
+opción 1.
+**Requirements**: TBD (consola; D-01 de 1.5 se enmienda)
+**Depends on:** Phase 3.5
+**Success Criteria** (what must be TRUE):
+
+  1. El encabezado lista las cuentas aliadas activas del ámbito del usuario, con contrato vigente primero; una cuenta aliada recién creada con contrato vigente aparece sin recargar a mano.
+  2. Con una cuenta que no usa el conector IMILE, la sección IMILE no aparece en el menú y sus rutas muestran un estado claro en vez de datos.
+  3. La API de seguimiento IMILE (tablero, resumen, vencimientos) rechaza una `cuenta_id` que no usa el conector (mismo predicado `usa_conector` que etiquetas y recepción), aunque se escriba a mano en `?cuenta=`.
+  4. `?cuenta=` se conserva al navegar y la cuenta por defecto sigue siendo la primera con contrato vigente; e2e en dev con una cuenta IMILE y una cuenta aliada sin conector.
+
+**Plans:** 0 plans
+
+Plans:
+
+- [ ] TBD (run /gsd:plan-phase 03.5.1 to break down)
 
 ### Phase 4.1: Devoluciones a aliado y a IMILE con acta
 
