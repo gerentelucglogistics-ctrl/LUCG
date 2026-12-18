@@ -780,14 +780,41 @@ Plans:
 ### Phase 3.4: Novedades, política de intentos, cierre de ruta, FALTANTE
 
 **Hito**: H3 Rutas y app del repartidor
-**Goal**: Novedades, política de intentos, cierre de ruta, FALTANTE
+**Goal**: El repartidor registra sin señal por qué no entregó (causa del catálogo, fotos y nota según la causa, ubicación que nunca bloquea, fecha acordada opcional); la API aplica la política de intentos del contrato (máximo y ventana en días Bogotá, intento extra con motivo); bodega y coordinador cierran la hoja desde la consola con retorno por escaneo, FALTANTE confirmado, legalización del recaudo y regreso del vehículo que la deja CERRADA (ADR-033)
 **Depends on**: Phase 3.3
-**Requirements**: TBD (hito H3: R34, R40–R45)
+**Requirements**: R34, R43 (parcial: tipos NOVEDAD y REPROGRAMADO en la cola; la compuerta con teléfonos sigue en 3.5), R44
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 3.4. Compuerta del hito H3: ruta completa sin señal sincronizada sin pérdidas en Android e iPhone.
+  1. La novedad sin red registra un INTENTO_FALLIDO por bulto con la causa, la evidencia que exige la causa y la ubicación que nunca bloquea; sube una vez y el repartidor puede entregar en una segunda visita (D-01..D-03, D-17).
+  2. La política de intentos del contrato cuenta días Bogotá y la ventana; un envío agotado no se asigna (INTENTOS_AGOTADOS) hasta que el coordinador autoriza un intento extra con motivo; la fecha acordada lo reprograma (D-04..D-08).
+  3. El cierre en la consola retorna por escaneo con decisión automática, confirma FALTANTE con observación, legaliza el recaudo por envío y registra el regreso del vehículo con responsable y km; la hoja queda CERRADA y nada sube después sin rechazo (D-09..D-14, D-16, R34).
+  4. El coordinador ve la lista de novedades con intentos, ventana, fecha acordada y la evidencia en el envío; la cuenta y bodega solo ven la causa (D-15, Hallazgo 5).
+  5. Compuertas en Playwright: novedad sin red en Chromium y WebKit y cierre de ruta en la consola, en local y en dev; re-derivación de dev igual; cámara y GPS en teléfonos reales son verificación manual no bloqueante (compuerta H3 en 3.5).
 
-**Plans**: TBD
+**Plans**: 20 plans en 10 olas
+
+Plans:
+
+- [ ] 03.4-01-PLAN.md — (ola 1) ADR-033, enmiendas de ADR-029 §2 y ADR-030 §3, glosario, skills y permisos del cierre y de novedades
+- [ ] 03.4-02-PLAN.md — (ola 1) matriz: filas de FALTANTE, autobucle de CON_NOVEDAD, NOVEDAD_DECISION sin cambio y RETORNO_BODEGA limpia la hoja
+- [ ] 03.4-03-PLAN.md — (ola 1) migraciones 0025 (evidencia por causa), 0026 (regreso y CERRADA) y 0027 (pendientes del teléfono) [BLOCKING schema local]
+- [ ] 03.4-04-PLAN.md — (ola 1, tdd) política de intentos pura y sus lectores
+- [ ] 03.4-05-PLAN.md — (ola 2) validaciones en ruta: novedad, reprogramado, asignar agotado, FALTANTE y decisiones
+- [ ] 03.4-06-PLAN.md — (ola 3) causas e intentos en la ruta descargada; lectura de asignación INTENTOS_AGOTADOS
+- [ ] 03.4-07-PLAN.md — (ola 2) cabecera X-Cola-Restante y hojas sin cerrar
+- [ ] 03.4-08-PLAN.md — (ola 3) módulo novedades: ítems NOVEDAD y REPROGRAMADO en /sync/eventos; HOJA_CERRADA por bulto también en la ENTREGA
+- [ ] 03.4-09-PLAN.md — (ola 3) resumen del cierre, retorno por escaneo con reintentar automático y FALTANTE
+- [ ] 03.4-10-PLAN.md — (ola 4) legalización del recaudo y regreso del vehículo (CERRADA)
+- [ ] 03.4-11-PLAN.md — (ola 4) API de la lista de novedades y decisiones del coordinador; umbral de cobertura de novedades
+- [ ] 03.4-12-PLAN.md — (ola 4) prueba de la novedad solo con entregas.ver
+- [ ] 03.4-13-PLAN.md — (ola 5) cliente regenerado y consultas de la consola
+- [ ] 03.4-14-PLAN.md — (ola 6) driver: estados de novedad, X-Cola-Restante y novedad en la cola
+- [ ] 03.4-15-PLAN.md — (ola 7) driver: pantalla de novedad, parada con reintento e intentos; IN-02 e IN-04
+- [ ] 03.4-16-PLAN.md — (ola 6) consola: cierre de ruta, INTENTOS_AGOTADOS y hojas sin cerrar
+- [ ] 03.4-17-PLAN.md — (ola 6) consola: lista de novedades con decisiones y prueba de la novedad
+- [ ] 03.4-18-PLAN.md — (ola 8) e2e: repartidores 7..11 y compuerta de novedad sin red en Chromium y WebKit
+- [ ] 03.4-19-PLAN.md — (ola 9) e2e: compuerta del cierre de ruta en la consola
+- [ ] 03.4-20-PLAN.md — (ola 10) suite desde cero, ciclo 1 en dev con 0025..0027, compuertas en dev, trazabilidad, ciclo 2 y promover-prod
 
 ### Phase 3.5: Sincronización idempotente, conflictos, bandeja del coordinador
 
