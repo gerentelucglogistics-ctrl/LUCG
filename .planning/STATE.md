@@ -2,49 +2,61 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 03.4
-current_phase_name: Novedades, política de intentos, cierre de ruta, FALTANTE
-current_plan: 1
-status: executing
-stopped_at: Phase 3.4 context gathered
-last_updated: "2026-12-18T04:24:55.598Z"
+current_phase: 03.5
+current_phase_name: Sincronización idempotente, conflictos, bandeja del coordinador
+current_plan: 0
+status: ready_to_discuss
+stopped_at: Phase 3.4 complete (plan 03.4-20)
+last_updated: "2026-12-18T12:00:00.000Z"
 last_activity: 2026-12-18
 progress:
   total_phases: 38
-  completed_phases: 20
+  completed_phases: 21
   total_plans: 304
-  completed_plans: 284
-  percent: 53
+  completed_plans: 285
+  percent: 55
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Hito H3 · siguiente fase: 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE**:
-`/clear` y `/gsd:discuss-phase 3.4` (ejecutor de vuelta en sonnet; súbelo a opus si 3.4 toca la máquina de estados de
-`envios`, como fase crítica).
-Notas para 3.4 (de 3.3):
+**Hito H3 · siguiente fase: 3.5 Sincronización idempotente, conflictos, bandeja del coordinador**:
+`/clear` y `/gsd:discuss-phase 3.5` (ejecutor de vuelta en sonnet; súbelo a opus si 3.5 toca la máquina de estados de
+`envios`, como fase crítica). 3.5 cierra R43 (conflictos y bandeja del coordinador) y la compuerta H3 con teléfonos
+reales (Android e iPhone).
+Notas para 3.5 (de 3.4):
 
-- **RECAUDO_LEGALIZADO con el cierre de ruta:** 3.3 registra RECAUDO_COBRADO y deriva el recaudo en poder por hoja y
-  repartidor (`entregas/recaudo`, permiso `recaudo.ver`, D-16, D-24); la legalización en caja va con el cierre de la hoja.
+- **Conflictos que 3.4 deja como rechazo:** lo que sube contra una hoja CERRADA (`HOJA_CERRADA`) o un bulto ya
+  retornado (`YA_EN_BODEGA`, Pitfall 1: el intento hecho sin señal que sube después del retorno no cuenta para la
+  política) va a la bandeja del coordinador.
+- **IN-05 de `03.4-REVIEW.md`:** RUTA_INICIADA aceptada y la NOVEDAD siguiente rechazada; se corrige sola con la
+  siguiente descarga, el revisor lo deja para 3.5. IN-01, IN-04, IN-06 e IN-08 quedan informativos.
+- **e2e-dev del cierre:** los repartidores 9, 10 y 11 cierran una hoja por día de Bogotá cada uno; desde el cuarto
+  despliegue del día a dev la compuerta del cierre queda en rojo con su motivo (WR-09). Si 3.5 despliega más veces al
+  día, ampliar el grupo.
+- **Inestable conocido de 3.2:** `driver-sin-red.spec.ts` prueba 2 en `local-driver` con 6 workers
+  (`deferred-items.md` de 3.4); en el plan 03.4-20 pasó.
+- **Compuerta H3 con teléfonos reales:** cámara y GPS de la novedad y de la entrega, firma con el dedo y ruta completa
+  sin señal (puntos 1–4 de `03.3-HUMAN-UAT.md` y «Verificaciones solo manuales» de 3.4).
 
-- **Novedades y entrega a terceros:** la entrega a un tercero sin firma delegada no se registra en 3.3 (D-12); entra como
-  novedad en 3.4, junto con la política de intentos (INTENTO_FALLIDO e INTENTO_PARCIAL de USUARIO con bulto) por
-  `sync.tipos.MANEJADORES`.
-
-- **GPS se deja de usar al cerrar la ruta:** 3.3 solo toma el punto de cada entrega con la ruta iniciada (D-03, DP-13);
-  al cerrar la hoja el teléfono no vuelve a pedir la posición.
-
-- Una hoja CERRADA rechaza las entregas que suban después (D-22, `HOJA_CERRADA`); el caso pasa a conflictos de 3.5.
-- No bloqueantes de `03.3-REVIEW.md` (verifier): **IN-02** `Entrega.tsx` pide la posición al montar aunque la parada no
-  tenga bultos en ruta; **IN-04** la tarjeta de la parada sigue mostrando «Cobrar» con el valor después de cobrado.
-  IN-01, IN-03, IN-05 e IN-06 quedan informativos (detalle en `03.3-REVIEW.md`).
-
-- Pendiente de 3.1: decidir si DEVUELTO_BODEGA (RETORNO_BODEGA) limpia la hoja vigente.
-
-R44 y el regreso del vehículo (R34) → 3.4; conflictos, bandeja del coordinador (resto de R43) y compuerta H3 con
-teléfonos reales → 3.5.
+Fase 3.4 (Novedades, política de intentos, cierre de ruta, FALTANTE) cerrada el 2026-12-18: 20/20 planes en 10 olas
+(ejecutor en opus durante la fase crítica, de vuelta en sonnet); migraciones 0025 (`exige_foto` / `exige_nota` y las
+causas RECEPTOR_NO_AUTORIZADO y RECAUDO_INCOMPLETO), 0026 (regreso del vehículo, CERRADA si y solo si hay regreso) y
+0027 (`pendientes_reportados` del teléfono) llevadas a dev por el ciclo 1: novedad sin red del envío entero con causa,
+evidencia según la causa y GPS que nunca bloquea; reintento el mismo día; política de intentos derivada (un intento por
+día de Bogotá, ventana desde el primero, intento extra con motivo; INTENTOS_AGOTADOS bloquea asignar); cierre de ruta en
+la consola (retorno por escaneo con reintentar automático, FALTANTE confirmado, legalización del recaudo y regreso con km
+→ CERRADA); lista «Novedades» con las decisiones que da la API (ADR-033). Revisión: 2 críticos, 9 advertencias y 8
+informativos; CR-01, CR-02 y WR-01..09 corregidos antes del ciclo 1. Suite local: API 6026 passed, global 99 %;
+`novedades`, `entregas` y `sync` 100 %, `envios` y `hojas_ruta` 99 %; web 721, driver 523, ui 84; `custodia-dev
+comparar` 1978/1978 iguales con el código de la fase. R34 y R44 Complete; R43 Pending (NOVEDAD y REPROGRAMADO en la
+cola; resto en 3.5). Evidencia, ciclo 1, ciclo 2 y promoción en
+`.planning/phases/03.4-novedades-pol-tica-de-intentos-cierre-de-ruta-faltante/verificacion.md`.
+Pasos humanos de 3.4: jaras97 aprueba prod (el run de deploy-prod de la promoción aplica 0025, 0026 y 0027; antes decide
+si confirma que prod no tiene hojas CERRADA sin `regreso_en`, porque la 0026 deja el check NOT VALID con un WARNING si
+las hay); después de aprobar, los repartidores actualizan la app (cola con NOVEDAD y REPROGRAMADO) y el cierre de ruta
+queda en la consola.
 
 Fase 3.3 (Entrega: receptor, firma, fotos, coordenadas, recaudo básico y parcial) cerrada el 2026-12-17: 20/20 planes en
 14 olas (ejecutor en opus durante la fase crítica, de vuelta en sonnet); migraciones 0023 (`app.hora_efectiva`) y 0024
@@ -303,6 +315,19 @@ Historial: Hito: H1 · Fase 1.4 Equivalencias, cargos y liquidación por paquete
   (marca `entregado_por_lucg`); cargos y cierre de mes la cuentan una vez; 0 INTENTO_EXITOSO en dev antes del ciclo 1 y
   `custodia-dev comparar` 1978/1978 iguales.
 
+- Fase 3.4: ADR-033: novedad del envío entero (un INTENTO_FALLIDO por bulto, atómica) con evidencia según la causa
+  (`exige_foto`, `exige_nota` en `app.causas_novedad`, 0025) y GPS que nunca bloquea; reintento el mismo día; política
+  de intentos derivada en lectura (un intento por día de Bogotá con la hora efectiva, ventana inclusiva desde el primer
+  intento, contrato del día del primer intento, intento extra con motivo); INTENTOS_AGOTADOS bloquea el ASIGNADO;
+  RETORNO_BODEGA limpia la hoja vigente (`_LIMPIAN_HOJA`) con reintentar automático si quedan intentos (salvo DANO);
+  FALTANTE confirmado por el coordinador con observación; legalización por envío (`recaudo.legalizar`) que no bloquea
+  el cierre; regreso del vehículo que deja la hoja CERRADA (0026) y desasigna lo no recogido; `X-Cola-Restante` (0027);
+  la prueba de la novedad solo con `entregas.ver`. Enmiendas de ADR-029 §2 (RETORNO_BODEGA limpia la hoja vigente; el
+  regreso, marca espejo de la salida, escribe CERRADA) y ADR-030 §3 (ítems NOVEDAD y REPROGRAMADO). Enmienda de la revisión (2026-12-18): un bulto en poder del repartidor no se reasigna hasta
+  su retorno (409 `EN_PODER_REPARTIDOR`, CR-02); la política se evalúa en el día de la hoja destino (CR-01); la
+  `fecha_acordada` cabe en la ventana (422 `FECHA_FUERA_DE_VENTANA`, WR-03); el intento extra solo sobre un agotado
+  (`NO_AGOTADO`, WR-02); las decisiones de la consola se fechan con el reloj del servidor (WR-04).
+
 - Fase 01.4.1: ADR-017: CI por clasificación de cambios. Lista blanca (`.planning/**`, `docs/**` salvo `docs/dominio/**`, `*.md` de la raíz); solo PR hacia `dev` clasifica, con el clasificador de la base; compuertas explícitas `!cancelled() && needs.<padre>.result == 'success'` (actions/runner#491); el despliegue a dev clasifica desde el último run iniciado y despliega todo si no terminó en éxito.
 
 ## Bloqueos y pendientes externos
@@ -527,32 +552,38 @@ WebKit en local y dev, ADR-030, revisión con CR-01 y WR-01..05 corregidos antes
 `5a6073f`) y promoción (PR #95, dev → main por `promover-prod.sh`, merge `ebd5ed1`); único paso humano de prod: jaras97
 aprueba el run 49933244443 (y rechaza el 48188188487). Siguiente: `/clear` y `/gsd:discuss-phase 3.3`.
 
+2026-12-18: fase 3.4 cerrada en dev (20 planes, 10 olas): 0025, 0026 y 0027 en dev por el ciclo 1, compuertas de
+novedad sin red (Chromium y WebKit) y de cierre de ruta, ADR-033, revisión con CR-01, CR-02 y WR-01..09 corregidos
+antes del ciclo 1, R34 y R44 Complete, R43 Pending hasta 3.5. Cobertura D-01..D-20, ciclo 2 y promoción en su
+`verificacion.md`; único paso humano de prod: jaras97 aprueba el run de deploy-prod de la promoción. Siguiente:
+`/clear` y `/gsd:discuss-phase 3.5`.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.4 — Novedades, política de intentos, cierre de ruta, FALTANTE
+**Current focus:** Phase 03.5 — Sincronización idempotente, conflictos, bandeja del coordinador
 
 ## Current Position
 
-Phase: 03.4 (Novedades, política de intentos, cierre de ruta, FALTANTE) — EXECUTING
-Plan: 1 of 20
-**Current Phase:** 03.4
-**Current Phase Name:** Novedades, política de intentos, cierre de ruta, FALTANTE
-**Current Plan:** 1
-**Total Plans in Phase:** 20
-**Status:** Executing Phase 03.4
+Phase: 03.5 (Sincronización idempotente, conflictos, bandeja del coordinador) — READY TO DISCUSS
+Plan: 0 (sin planear)
+**Current Phase:** 03.5
+**Current Phase Name:** Sincronización idempotente, conflictos, bandeja del coordinador
+**Current Plan:** 0
+**Total Plans in Phase:** 0
+**Status:** Phase 03.4 complete; ready to discuss 03.5
 **Last Activity:** 2026-12-18
-**Last Activity Description:** Phase 03.4 execution started
+**Last Activity Description:** Phase 03.4 closed (plan 03.4-20: suite local, ciclo 1, trazabilidad, ciclo 2 y promoción)
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-17T20:30:43.092Z
-**Stopped at:** Phase 3.4 context gathered
-**Resume File:** .planning/phases/03.4-novedades-pol-tica-de-intentos-cierre-de-ruta-faltante/03.4-CONTEXT.md
+**Last session:** 2026-12-18T12:00:00.000Z
+**Stopped at:** Completed 03.4-20-PLAN.md
+**Resume File:** None
 
 ## Performance Metrics
 

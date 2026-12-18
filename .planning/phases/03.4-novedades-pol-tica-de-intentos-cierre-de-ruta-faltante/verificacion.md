@@ -50,7 +50,7 @@ scratchpad que no lee ningún `.env`; detenida al terminar.
 
 | Comando | Resultado |
 |---|---|
-| `playwright test e2e/bodega.spec.ts e2e/rutas.spec.ts e2e/cierre-ruta.spec.ts --project=local` | **17 passed** (cierre-ruta: retorno, faltante, legalización, regreso con km → CERRADA, cola tardía HOJA_CERRADA, intento extra en «Novedades») |
+| `playwright test e2e/bodega.spec.ts e2e/rutas.spec.ts e2e/cierre-ruta.spec.ts --project=local` | **17 passed** (cierre-ruta 8/8: retorno, faltante, legalización, regreso con km → CERRADA, cola tardía HOJA_CERRADA, intento extra en «Novedades») |
 | `playwright test --project=local-driver` | **14 passed, 1 skipped** (escenario 6 de driver-sin-red, solo WebKit, por diseño); `driver-novedad-sin-red` 3/3, `driver-entrega-sin-red` 3/3, `driver-offline`, `driver-hoja`, `driver-sin-red` |
 | `playwright test --project=local-driver-webkit` | **13 passed** (incluye `driver-novedad-sin-red` 3/3) |
 | `playwright test --project=local-driver --project=local-driver-webkit` (los dos a la vez, 6 workers) | **27 passed, 1 skipped**: el inestable conocido de 3.2 (`driver-sin-red.spec.ts` prueba 2 en `local-driver`, `deferred-items.md`) pasó esta vez; sigue anotado para 3.5 |

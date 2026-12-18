@@ -40,7 +40,7 @@ Compuerta: una recepción real con diferencias documentada en acta. **Cumplida e
 - [x] 3.1 Hojas de ruta, vehículos (R34), asignación por escaneo, confirmación de recepción, transferencias
 - [x] 3.2 PWA base: instalación, sesión por dispositivo, descarga de ruta, cola local
 - [x] 3.3 Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
-- [ ] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
+- [x] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
 - [ ] 3.5 Sincronización idempotente, conflictos, bandeja del coordinador
 
 Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPhone.
@@ -791,7 +791,7 @@ Plans:
   4. El coordinador ve la lista de novedades con intentos, ventana, fecha acordada y la evidencia en el envío; la cuenta y bodega solo ven la causa (D-15, Hallazgo 5).
   5. Compuertas en Playwright: novedad sin red en Chromium y WebKit y cierre de ruta en la consola, en local y en dev; re-derivación de dev igual; cámara y GPS en teléfonos reales son verificación manual no bloqueante (compuerta H3 en 3.5).
 
-**Plans**: 20 plans en 10 olas
+**Plans**: 20/20 plans complete en 10 olas (cerrada en dev el 2026-12-18; evidencia, cobertura D-01..D-20, ciclo 2 y promoción en `.planning/phases/03.4-novedades-pol-tica-de-intentos-cierre-de-ruta-faltante/verificacion.md`)
 
 Plans:
 
@@ -814,7 +814,7 @@ Plans:
 - [x] 03.4-17-PLAN.md — (ola 6) consola: lista de novedades con decisiones y prueba de la novedad
 - [x] 03.4-18-PLAN.md — (ola 8) e2e: repartidores 7..11 y compuerta de novedad sin red en Chromium y WebKit
 - [x] 03.4-19-PLAN.md — (ola 9) e2e: compuerta del cierre de ruta en la consola
-- [ ] 03.4-20-PLAN.md — (ola 10) suite desde cero, ciclo 1 en dev con 0025..0027, compuertas en dev, trazabilidad, ciclo 2 y promover-prod
+- [x] 03.4-20-PLAN.md — (ola 10) suite desde cero, ciclo 1 en dev con 0025..0027, compuertas en dev, trazabilidad, ciclo 2 y promover-prod
 
 ### Phase 3.5: Sincronización idempotente, conflictos, bandeja del coordinador
 
