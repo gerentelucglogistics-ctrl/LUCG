@@ -150,6 +150,7 @@ def contexto(sesion_lucg: Session, principal_de: Callable[..., Principal]) -> Co
             dispositivo_id=DISPOSITIVO,
             revocado_en=revocado_en,
             ahora=ahora or datetime.now(UTC),
+            lote_id=uuid.uuid4(),
         )
 
     return _contexto

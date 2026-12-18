@@ -901,7 +901,8 @@ def test_documento_no_sale_en_la_respuesta_ni_en_la_guardada(
     ).scalar_one()
     assert DOCUMENTO not in str(guardada)
     assert all(set(x) == {"id", "resultado", "motivo", "hora_servidor"} for x in guardada["items"])
-    out = registrar_entrega(s, ContextoLote(lista.actor, None, DISPOSITIVO, None, datetime.now(UTC)), i)
+    ctx = ContextoLote(lista.actor, None, DISPOSITIVO, None, datetime.now(UTC), uuid.uuid4())
+    out = registrar_entrega(s, ctx, i)
     assert DOCUMENTO not in out.model_dump_json()
 
 
