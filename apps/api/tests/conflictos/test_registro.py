@@ -150,7 +150,8 @@ def test_registrar_evidencias_invalidas_deja_el_conflicto_sin_ellas(
 ) -> None:
     c = item_entrega_cerrada
     invalidas = c.item.model_copy(update={"payload": {**c.item.payload, "evidencias": [{"id": "x"}]}})
-    assert registrar(sesion_lucg, c.ctx, invalidas, "HOJA_CERRADA") is True
+    assert registrar(sesion_lucg, c.ctx, invalidas, "HOJA_CERRADA") is False  # WR-02: no se promete
+    assert _conflicto(sesion_lucg, _id(c))["estado"] == "ABIERTO"
     assert sesion_lucg.execute(_EVIDENCIAS, {"e": c.item.id}).all() == []
     vacias = c.item.model_copy(update={"id": uuid.uuid4(), "payload": {**c.item.payload, "evidencias": []}})
     assert registrar(sesion_lucg, c.ctx, vacias, "HOJA_CERRADA") is True
@@ -164,7 +165,7 @@ def test_registrar_evidencia_ya_usada_por_otro_item(
     c = item_entrega_cerrada
     registrar(sesion_lucg, c.ctx, c.item, "HOJA_CERRADA")
     otro = c.item.model_copy(update={"id": uuid.uuid4()})
-    assert registrar(sesion_lucg, c.ctx, otro, "HOJA_CERRADA") is True
+    assert registrar(sesion_lucg, c.ctx, otro, "HOJA_CERRADA") is False  # WR-02: no se promete
     assert _conflicto(sesion_lucg, evento_id_sync(c.ctx.actor, otro.id))["estado"] == "ABIERTO"
     assert sesion_lucg.execute(_EVIDENCIAS, {"e": otro.id}).all() == []
     assert len(sesion_lucg.execute(_EVIDENCIAS, {"e": c.item.id}).all()) == 2

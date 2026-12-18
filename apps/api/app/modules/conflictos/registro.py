@@ -14,7 +14,8 @@ en un SAVEPOINT propio, solo con códigos de negocio (`clasificacion.es_de_negoc
   Upsert por id: dos lotes concurrentes dejan una sola fila con `veces = 2`.
   La primera vez declara las evidencias del payload contra el conflicto (D-09) en su propio SAVEPOINT: una
   lista que no valida o un id de evidencia ya usado por otro ítem dejan el conflicto sin evidencias, nunca
-  sin conflicto.
+  sin conflicto. En ese caso devuelve False (WR-02): el ítem responde `conflicto = false` para que el
+  teléfono no suba fotos que el servidor no declaró (404 para siempre) y el caso va a Sentry sin payload.
 - `previo`: el reenvío de un ítem que ya tiene conflicto no se reprocesa (D-03, RESEARCH Patrón 2). Con la
   misma huella cuenta el reenvío (`veces`, `ultimo_en`) y devuelve el motivo original; con otra,
   ITEM_REUTILIZADO sin tocar el conflicto.
@@ -32,6 +33,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+import sentry_sdk
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -121,15 +123,16 @@ def _declarar(
     conflicto_id: uuid.UUID,
     envio_id: uuid.UUID,
     cuenta_id: uuid.UUID,
-) -> None:
-    """Evidencias del payload contra el conflicto (D-09); si no validan o chocan, quedan sin declarar."""
+) -> bool:
+    """Evidencias del payload contra el conflicto (D-09); False si no validan o chocan y quedan sin declarar
+    (WR-02: a Sentry solo el código, el tipo y el id del ítem)."""
     crudas = item.payload.get("evidencias")
     if not isinstance(crudas, list) or not crudas:
-        return
+        return True
     try:
         declaradas = _EVIDENCIAS.validate_python(crudas)
     except ValidationError:
-        return
+        return _sin_declarar(item, "PAYLOAD_INVALIDO")
     punto = s.begin_nested()
     try:
         evidencias.declarar(
@@ -142,14 +145,24 @@ def _declarar(
             usuario=ctx.actor,
             conflicto_id=conflicto_id,
         )
-    except RechazoSync:
+    except RechazoSync as e:
         punto.rollback()
-        return
+        return _sin_declarar(item, e.codigo)
     punto.commit()
+    return True
+
+
+def _sin_declarar(item: ItemSyncIn, codigo: str) -> bool:
+    sentry_sdk.capture_message(
+        f"conflictos: evidencias sin declarar {codigo} ({item.tipo}, {item.id})", level="warning"
+    )
+    return False
 
 
 def registrar(s: Session, ctx: ContextoLote, item: ItemSyncIn, motivo: str) -> bool:
-    """Guarda el conflicto del ítem rechazado con `motivo`; False (sin escribir) si no hay envío resoluble."""
+    """Guarda el conflicto del ítem rechazado con `motivo`. True si el teléfono puede contar con él
+    (registrado con sus evidencias declaradas); False sin escribir si no hay envío resoluble, o con el
+    conflicto escrito pero sus evidencias sin declarar (WR-02)."""
     bultos = _bultos(item.payload)
     envio_id = _uuid(item.payload.get("envio_id"))
     if envio_id is None and bultos:
@@ -184,7 +197,7 @@ def registrar(s: Session, ctx: ContextoLote, item: ItemSyncIn, motivo: str) -> b
         },
     ).scalar_one()
     if nuevo:
-        _declarar(s, ctx, item, conflicto_id=conflicto_id, envio_id=envio_id, cuenta_id=cuenta_id)
+        return _declarar(s, ctx, item, conflicto_id=conflicto_id, envio_id=envio_id, cuenta_id=cuenta_id)
     return True
 
 

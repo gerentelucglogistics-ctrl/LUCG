@@ -12,8 +12,9 @@
   ocurre antes de responder (`SesionDep` con `scope="function"`).
 - Conflictos (fase 3.5; D-01..D-03, ADR-034): después del rollback del ítem, un rechazo de negocio
   (`conflictos.clasificacion.es_de_negocio`) se guarda como conflicto en un SAVEPOINT propio (Pitfall 1) y
-  el ítem responde `conflicto = true`; si el registro falla o no hay envío resoluble, sigue rechazado con
-  `conflicto = false`. Un rechazo técnico va a Sentry solo con el código, el tipo y el id del ítem. El reenvío
+  el ítem responde `conflicto = true`; si el registro falla, no hay envío resoluble o sus evidencias no se
+  pudieron declarar contra el conflicto (WR-02), sigue rechazado con `conflicto = false`. Un rechazo
+  técnico va a Sentry solo con el código, el tipo y el id del ítem. El reenvío
   de un ítem que ya tiene conflicto no se reprocesa (`conflictos.registro.previo`, antes de todo): misma
   huella → el motivo original con `conflicto = true`; otro contenido → ITEM_REUTILIZADO.
 - Teléfono revocado (D-02): los ítems con `hora_dispositivo <= revocado_en` se procesan anotados

@@ -303,3 +303,23 @@ def test_registro_sin_envio_resoluble_responde_sin_conflicto(
     monkeypatch.setattr(registro, "registrar", lambda *_a: False)
     assert _items(enviar(api, tel_a, lote([_guia(c)]))) == [("rechazado", "HOJA_CERRADA", False)]
     assert _contar(sesion_lucg, _CONFLICTOS_DEL_ITEM, i=c.item.id) == 0
+
+
+def test_evidencias_sin_declarar_no_se_promete_el_conflicto(
+    api: TestClient,
+    tel_a: dict[str, str],
+    sesion_lucg: Session,
+    item_entrega_cerrada: EntregaCerrada,
+    sentry: list[str],
+) -> None:
+    """WR-02: si las fotos del ítem no se pudieron declarar contra el conflicto (aquí, sus ids ya son de otro
+    ítem), el ítem responde `conflicto = false`: el teléfono las retiene y las borra como en un rechazo
+    técnico en vez de subirlas para siempre con 404 EVIDENCIA_NO_DECLARADA. El conflicto queda en la
+    bandeja y el caso va a Sentry (sin payload)."""
+    s, c = sesion_lucg, item_entrega_cerrada
+    assert _items(enviar(api, tel_a, lote([_guia(c)]))) == [("rechazado", "HOJA_CERRADA", True)]
+    otro = {**_guia(c), "id": str(uuid.uuid4())}  # mismas evidencias, otro ítem
+    assert _items(enviar(api, tel_a, lote([otro]))) == [("rechazado", "HOJA_CERRADA", False)]
+    assert _contar(s, _CONFLICTOS_DEL_ITEM, i=uuid.UUID(otro["id"])) == 1
+    assert any("evidencias sin declarar" in m and otro["id"] in m for m in sentry)
+    assert all(c.item.payload["receptor"]["documento"] not in m for m in sentry)

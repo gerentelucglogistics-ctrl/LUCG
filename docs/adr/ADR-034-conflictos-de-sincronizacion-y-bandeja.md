@@ -87,6 +87,9 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
    - `conflictos.registrar` declara las evidencias del ítem contra el conflicto (`evento_id` nulo). Misma ruta de
      Storage (`entregas/{cuenta_id}/{envio_id}/{sha256}.jpg`), mismo `POST /evidencias/{id}` verificado por sha256, sin
      endpoint nuevo.
+   - Si las evidencias no se pueden declarar (lista inválida, id ya usado por otro ítem), el conflicto queda sin
+     ellas y el ítem responde `conflicto = false` (WR-02 de la revisión): el teléfono las retiene como en un
+     rechazo técnico en vez de subirlas para siempre con 404; el caso va a Sentry sin payload.
    - Al aplicar no se copia nada: la prueba de entrega se une por `entrega_id` (= id del ítem). Al descartar las
      evidencias se conservan con el conflicto. El coordinador las ve con URL firmada (regla 6).
 6. **Bandeja del coordinador (D-04, D-05).** Rutas, todas con `responses=` declarados (schemathesis en e2e-dev):
