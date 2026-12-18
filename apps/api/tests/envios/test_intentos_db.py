@@ -75,7 +75,7 @@ def _fallido(
     hora: datetime,
     anotaciones: dict[str, Any] | None = None,
 ) -> None:
-    """INTENTO_FALLIDO del repartidor que tiene el bulto, con la hoja vigente EN_CURSO (contrato del plan 05)."""
+    """INTENTO_FALLIDO del repartidor que tiene el bulto, con su hoja vigente EN_CURSO (plan 05)."""
     hoja = _hoja(s, actores)
     payload = {"hoja_ruta_id": str(hoja.id), "vehiculo_id": str(hoja.vehiculo_id), "causa": "AUSENTE"}
     ev = nuevo_evento(
