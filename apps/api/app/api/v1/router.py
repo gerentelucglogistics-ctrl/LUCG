@@ -16,6 +16,7 @@ from app.modules.hojas_ruta import router_repartidor
 from app.modules.inventario import router as inventario
 from app.modules.legal import router as legal
 from app.modules.liquidacion import router as liquidacion
+from app.modules.novedades import router as novedades
 from app.modules.recepcion import router as recepcion
 from app.modules.sync import router as sync
 from app.modules.usuarios import router as usuarios
@@ -55,4 +56,6 @@ api_v1.include_router(dispositivos.router_repartidores)
 api_v1.include_router(sync.router)
 # Fase 3.3 (ADR-031): evidencias y prueba de entrega (/evidencias/{id}, /envios/{id}/entregas).
 api_v1.include_router(entregas.router)
+# Fase 3.4 (ADR-033 §7): lista «Novedades» y decisiones del coordinador (/novedades).
+api_v1.include_router(novedades.router)
 # El módulo desechable de la prueba de campo de 0.3 se retiró en 3.2 (D-21); sus tablas se borran en 3.5.
