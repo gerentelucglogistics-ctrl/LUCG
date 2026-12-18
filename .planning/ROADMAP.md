@@ -43,6 +43,7 @@ Compuerta: una recepción real con diferencias documentada en acta. **Cumplida e
 - [x] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
 - [ ] 3.5 Sincronización idempotente, conflictos, bandeja del coordinador
 - [ ] 3.5.1 Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector (INSERTADA; opción 1 del 2026-12-18)
+- [ ] 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx (INSERTADA; hallazgo del ciclo 1 de 3.5)
 
 Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPhone.
 
@@ -881,16 +882,25 @@ Plans:
 
 - [ ] TBD (run /gsd:plan-phase 03.5.1 to break down)
 
-### Phase 03.5.1.1: Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx (INSERTED)
+### Phase 03.5.2: Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx (INSERTED)
 
-**Goal:** [Urgent work - to be planned]
-**Requirements**: TBD
-**Depends on:** Phase 3.5.1
+**Hito**: H3 (insertada; hallazgo del ciclo 1 de 3.5, 2026-12-18)
+**Goal:** El paso «Contrato de API (Schemathesis)» de `e2e-dev.yml` vuelve a dar evidencia: hoy `uvx schemathesis` sin
+versión fijada instala la 4.x, que rechaza `--hypothesis-max-examples`; el paso termina en `|| true` y `E2E_TOKEN_ADMIN`
+llega vacío, así que no prueba nada y nunca falla.
+**Requirements**: TBD (calidad del pipeline de dev)
+**Depends on:** Phase 3.5
+**Success Criteria** (what must be TRUE):
+
+  1. schemathesis con versión fijada y opciones válidas para esa versión; el paso falla el job ante cualquier respuesta 5xx (sin `|| true`).
+  2. Corre autenticado como el administrador e2e de dev (token obtenido en el job, nunca impreso ni guardado en artefactos), sobre todas las operaciones o con exclusiones justificadas.
+  3. El resultado (operaciones, casos y fallos) queda en el resumen del run de e2e-dev y en `verificacion.md`.
+
 **Plans:** 0 plans
 
 Plans:
 
-- [ ] TBD (run /gsd:plan-phase 03.5.1.1 to break down)
+- [ ] TBD (run /gsd:plan-phase 03.5.2 to break down)
 
 ### Phase 4.1: Devoluciones a aliado y a IMILE con acta
 
