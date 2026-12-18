@@ -75,6 +75,22 @@ def test_ruta_de_hoy_sin_datos_de_mas(
         assert prohibido not in crudo, prohibido
 
 
+def test_hoja_cerrada_con_su_estado(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, actores: ActoresRutas
+) -> None:
+    """D-12 de 3.4: tras el regreso la descarga trae la hoja con estado CERRADA (la app deja de pedir la
+    ubicación); el regreso real y lo que sube después se prueban en `test_regreso.py`."""
+    hoja = crear_hoja(
+        sesion_lucg,
+        repartidor_id=actores.repartidor_a.repartidor_id,
+        vehiculo_id=actores.vehiculo_a,
+        estado="CERRADA",
+    )
+    r = api.get(URL, headers=cabeceras("repartidor_a", clave=None))
+    assert r.status_code == 200, r.text
+    assert (r.json()["hoja"]["id"], r.json()["hoja"]["estado"]) == (str(hoja), "CERRADA")
+
+
 def test_causas_con_la_evidencia_exigida(api: TestClient, cabeceras: Cabeceras) -> None:
     """Fase 3.4 (D-02): el catálogo activo viaja con la ruta, también sin hoja, con `exige_foto` y
     `exige_nota` por causa."""
