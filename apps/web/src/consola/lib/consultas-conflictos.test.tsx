@@ -124,6 +124,18 @@ describe("textos de la bandeja", () => {
     expect(textoMotivoConflicto("CODIGO_NUEVO")).toBe(TEXTOS_CONFLICTOS.motivoDesconocido);
   });
 
+  it("cada código NEGOCIO de ADR-034 §1 tiene su texto propio", () => {
+    const negocio = [
+      "SIN_HOJA", "NO_EN_TU_HOJA", "LO_TIENE_OTRO", "TELEFONO_DESACTIVADO", "HOJA_INVALIDA",
+      "HOJA_DE_OTRO_REPARTIDOR", "HOJA_CERRADA", "HOJA_SIN_SALIDA", "NO_LO_TIENES", "CUSTODIO_INVALIDO",
+      "TRANSICION_INVALIDA", "YA_ENTREGADO", "YA_EN_BODEGA", "RECEPTOR_NO_PERMITIDO", "FIRMA_DELEGADA_NO_PERMITIDA",
+      "EVIDENCIA_REQUERIDA", "RECAUDO_REQUERIDO", "RECAUDO_DISTINTO", "RECAUDO_YA_COBRADO", "RECAUDO_NO_PERMITIDO",
+      "CAUSA_INVALIDA", "NOTA_REQUERIDA", "FECHA_ACORDADA_INVALIDA", "FECHA_FUERA_DE_VENTANA",
+      "REGLAS_CONTRATO_INVALIDAS",
+    ];
+    for (const codigo of negocio) expect(textoMotivoConflicto(codigo)).not.toBe(TEXTOS_CONFLICTOS.motivoDesconocido);
+  });
+
   it("tipo conocido y desconocido", () => {
     expect(textoTipoConflicto("ENTREGA")).toBe("Entrega");
     expect(textoTipoConflicto("OTRO")).toBe("OTRO");
