@@ -314,10 +314,32 @@ describe("Conflictos: detalle (D-06, D-07, D-09)", () => {
   it("muestra los avisos por bulto con el código del bulto y el estado de hoy de cada bulto", async () => {
     responder();
     abrir("/consola/rutas/conflictos/k1");
-    const avisos = await screen.findByRole("group", { name: "Cambios desde el rechazo" });
+    const avisos = await screen.findByRole("group", { name: "Para tener en cuenta" });
     expect(within(avisos).getByText("El bulto LUCG-0001-1 ya volvió a bodega.")).toBeInTheDocument();
     expect(screen.getByText("LUCG-0001-1")).toBeInTheDocument();
     expect(screen.getByText(/Devuelto a bodega/)).toBeInTheDocument();
+  });
+
+  it("los avisos SIN_RELACION y TELEFONO_REVOCADO se muestran sin quitar Aplicar ni Descartar", async () => {
+    permisos = ["conflictos.ver", "conflictos.resolver"];
+    responder({
+      ficha: () => ({
+        data: detalle({
+          motivo: "TELEFONO_DESACTIVADO",
+          acciones_permitidas: ["APLICAR", "DESCARTAR"],
+          avisos: [
+            { bulto_id: "b1", codigo: "TELEFONO_REVOCADO", estado: "EN_RUTA" },
+            { bulto_id: "b1", codigo: "SIN_RELACION", estado: "EN_RUTA" },
+          ],
+        }),
+      }),
+    });
+    abrir("/consola/rutas/conflictos/k1");
+    const avisos = await screen.findByRole("group", { name: "Para tener en cuenta" });
+    expect(within(avisos).getByText("El teléfono estaba desactivado cuando se reportó.")).toBeInTheDocument();
+    expect(within(avisos).getByText("Este repartidor no tenía el bulto LUCG-0001-1 asignado.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Aplicar LUCG-0001" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Descartar LUCG-0001" })).toBeEnabled();
   });
 
   it("los botones del detalle salen de acciones_permitidas y solo con conflictos.resolver", async () => {
