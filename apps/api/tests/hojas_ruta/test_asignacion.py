@@ -1430,7 +1430,7 @@ def test_lectura_fecha_acordada_se_conserva_al_volver_a_disponible(
     """D-10: retornado y reintentado (DISPONIBLE_ASIGNACION), la fecha acordada sigue de referencia."""
     s = sesion_lucg
     envio, bultos = _con_novedad(s, operacion)
-    fecha = _hoy() + timedelta(days=3)
+    fecha = _hoy() + timedelta(days=2)  # el último día de la ventana por defecto (WR-03)
     _reprogramar(s, operacion, envio, operacion["repartidor"], fecha_acordada=fecha.isoformat())
     _retornado(s, operacion, envio)
     _decidir(s, operacion, envio, {"decision": "REINTENTAR"})

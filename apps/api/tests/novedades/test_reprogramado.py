@@ -146,6 +146,25 @@ def test_fecha_acordada_fuera_de_rango(
     assert {estado_bulto(s, b)[0] for b in lista.bultos} == {"CON_NOVEDAD"}
 
 
+def test_fecha_acordada_fuera_de_la_ventana_del_contrato(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,  # noqa: F811
+    contexto: Contexto,
+) -> None:
+    """WR-03 (revisión de 3.4): con la ventana de 3 días que empieza hoy, una fecha a 5 días está en el
+    horizonte (A6) pero fuera de la ventana: el ítem se rechaza entero; a 2 días se acepta."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=2)
+    ctx = contexto(hoja=None)
+    con_novedad(s, ctx, lista)
+    out = _procesar(s, ctx, _item(lista, fecha=hoy_bogota() + timedelta(days=5)))
+    assert (out.resultado, out.motivo) == ("rechazado", "FECHA_FUERA_DE_VENTANA")
+    assert _reprogramados(s, lista.envio_id) == []
+    assert {estado_bulto(s, b)[0] for b in lista.bultos} == {"CON_NOVEDAD"}
+    aceptado = _procesar(s, ctx, _item(lista, fecha=hoy_bogota() + timedelta(days=2)))
+    assert aceptado.resultado == "aceptado"
+
+
 def test_bulto_en_ruta_sin_novedad_transicion_invalida(
     sesion_lucg: Session,
     entrega_lista: FabricaEntrega,  # noqa: F811

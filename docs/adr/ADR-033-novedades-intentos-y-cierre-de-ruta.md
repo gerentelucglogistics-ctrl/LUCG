@@ -236,6 +236,11 @@ eventos ni filas nuevas en la matriz.
   una autorización por tramo entre fallidos (cuántos INTENTO_FALLIDO la preceden), no por evento ni por hora: los
   eventos de una decisión sobre varios bultos, o dos decisiones antes del siguiente fallido, suben el máximo en uno.
   La decisión bloquea el envío antes de leer la política, así que dos pulsaciones seguidas se serializan.
+- **WR-03, la fecha acordada cabe en la ventana (§4, §7, A6).** Además del horizonte de A6, `registrar_evento` rechaza
+  con 422 `FECHA_FUERA_DE_VENTANA` (`extra.ventana_vence`) la fecha acordada de un REPROGRAMADO o una
+  NOVEDAD_DECISION si la política la bloquearía ese día (`momento_del_dia(fecha, hora del hecho)`): fuera de la
+  ventana o sin intentos, salvo un intento extra sin usar. Rige igual para la decisión de la consola, el REPROGRAMADO
+  del coordinador y el ítem REPROGRAMADO de la cola (que se rechaza entero). Reprogramar sin fecha sigue valiendo.
 
 ## Consecuencias
 + La novedad funciona sin red, entra completa o nada y reenviar nunca duplica; la política de intentos se aplica en toda

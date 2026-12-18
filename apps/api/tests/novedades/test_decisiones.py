@@ -262,6 +262,25 @@ def test_reprogramar_fecha_fuera_de_rango_422(
     assert eventos(s, e.envio_id, "REPROGRAMADO") == [] and estado(s, e.bultos[0]) == "CON_NOVEDAD"
 
 
+def test_reprogramar_fecha_fuera_de_la_ventana_422(
+    sesion_lucg: Session, operacion: Operacion, decidir: Decidir
+) -> None:
+    """WR-03 (revisión de 3.4): con 3 días de ventana y el primer intento hoy, la ventana vence en 2 días. Una
+    fecha a 3 días está en el horizonte (A6) pero la asignación de ese día la rechazaría: 422 con la ventana,
+    sin eventos, igual sobre CON_NOVEDAD (REPROGRAMADO) y DEVUELTO_BODEGA (NOVEDAD_DECISION)."""
+    s = sesion_lucg
+    for e, tipo in (
+        (con_novedad(s, operacion, cuenta(s)), "REPROGRAMADO"),
+        (devuelto(s, operacion, cuenta(s)), "NOVEDAD_DECISION"),
+    ):
+        antes = len(eventos(s, e.envio_id, tipo))
+        r = decidir(e, "REPROGRAMAR", fecha_acordada=_fecha(3))
+        assert r.status_code == 422 and _titulo(r) == "FECHA_FUERA_DE_VENTANA", r.text
+        assert r.json()["extra"] == {"ventana_vence": _fecha(2)}
+        assert len(eventos(s, e.envio_id, tipo)) == antes
+        assert decidir(e, "REPROGRAMAR", fecha_acordada=_fecha(2)).status_code == 200
+
+
 def test_reprogramar_exige_fecha_y_solo_el_la_lleva(
     sesion_lucg: Session, operacion: Operacion, decidir: Decidir
 ) -> None:

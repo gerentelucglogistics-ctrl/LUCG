@@ -4,6 +4,7 @@ Son subclases de `ErrorDominio`; el manejador de `app.core.errors` ya las convie
 """
 
 import uuid
+from datetime import date
 
 from app.core.errors import ErrorDominio
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
@@ -317,4 +318,19 @@ class FechaAcordadaInvalida(ErrorDominio):
             "FECHA_ACORDADA_INVALIDA",
             "La fecha acordada debe estar entre hoy y los próximos 7 días",
             status=422,
+        )
+
+
+class FechaFueraDeVentana(ErrorDominio):
+    """La fecha acordada cae en un día en que el envío tendría los intentos agotados (fuera de la ventana del
+    contrato o sin intentos disponibles, sin un intento extra sin usar): asignarlo ese día lo rechazaría
+    (WR-03 de la revisión de 3.4; D-07, ADR-033 §4). `extra.ventana_vence` lleva el último día de la ventana
+    (o null). 422."""
+
+    def __init__(self, ventana_vence: date | None) -> None:
+        super().__init__(
+            "FECHA_FUERA_DE_VENTANA",
+            "La fecha acordada queda fuera de la ventana de intentos del contrato",
+            status=422,
+            extra={"ventana_vence": None if ventana_vence is None else ventana_vence.isoformat()},
         )

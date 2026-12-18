@@ -15,7 +15,8 @@
   bultos CON_NOVEDAD, con `hoja_ruta_id` = la hoja vigente del bulto releído bajo el candado del envío
   (contrato de `_validar_reprogramado`, plan 05); NOVEDAD_DECISION `{decision, fecha_acordada}` sobre los
   DEVUELTO_BODEGA (→ DISPONIBLE_ASIGNACION) y DISPONIBLE_ASIGNACION (sin cambio). El rango de la fecha lo
-  valida `registrar_evento` (FECHA_ACORDADA_INVALIDA, A6).
+  valida `registrar_evento` (FECHA_ACORDADA_INVALIDA, A6), y también que la política no la bloquee ese día
+  (FECHA_FUERA_DE_VENTANA, WR-03 de la revisión de 3.4).
 
 Antes de escribir: un envío sin INTENTO_FALLIDO o sin bultos que admitan la decisión → SIN_NOVEDAD (o
 NO_REINTENTABLE si los suyos siguen en la calle); con los intentos agotados (`politica_del_envio`), REINTENTAR

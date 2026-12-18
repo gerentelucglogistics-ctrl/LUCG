@@ -116,6 +116,7 @@ from app.modules.envios.errores import (
     EventoIdReutilizado,
     EventoSinPermiso,
     FechaAcordadaInvalida,
+    FechaFueraDeVentana,
     HojaCerrada,
     HojaDeOtroRepartidor,
     HojaInvalida,
@@ -282,8 +283,10 @@ def _registrar(
         _validar_bodega(s, ev, envio, resultado)  # después de la matriz y antes del custodio (ADR-028 §3)
         # Después de bodega y antes del custodio (ADR-029 §3).
         _validar_rutas(s, ev, envio, resultado, _Contexto(actor, hora, dia_del_hecho))
-        if ev.tipo is TipoEvento.NOVEDAD_DECISION and "fecha_acordada" in ev.payload:
-            validar_fecha_acordada(ev.payload["fecha_acordada"], dia_del_hecho=dia_del_hecho)
+        if ev.tipo in _CON_FECHA_ACORDADA and "fecha_acordada" in ev.payload:
+            # A6 (el rango) y WR-03 de la revisión de 3.4: la política no la bloquearía ese día.
+            fecha = validar_fecha_acordada(ev.payload["fecha_acordada"], dia_del_hecho=dia_del_hecho)
+            _exigir_fecha_en_ventana(s, envio.id, fecha, hecho)
         nueva = resultado.proyeccion
         estado = nueva.estado
         assert estado is not None  # aplicar_envio siempre deja un estado o lanza
@@ -441,6 +444,20 @@ def _validar_payload_novedad(ev: EventoNuevo) -> None:
         raise PayloadInvalido("El intento extra exige un motivo de hasta 500 caracteres")
     if decision == "REPROGRAMAR" and payload.get("fecha_acordada") is None:
         raise FechaAcordadaInvalida()
+
+
+#: Eventos que pueden traer la fecha acordada con el destinatario (D-08, ADR-033 §4 y §7).
+_CON_FECHA_ACORDADA = frozenset({TipoEvento.REPROGRAMADO, TipoEvento.NOVEDAD_DECISION})
+
+
+def _exigir_fecha_en_ventana(s: Session, envio_id: uuid.UUID, fecha: date, hecho: datetime) -> None:
+    """WR-03 de la revisión de 3.4: una fecha acordada que la política de intentos bloquearía (fuera de la
+    ventana o sin intentos, salvo un intento extra sin usar) se rechaza al registrarla, en toda puerta
+    (decisión de la consola, REPROGRAMADO de la cola o del coordinador), no después en la asignación. La
+    política se evalúa como la evaluará la asignación de una hoja de ese día (`momento_del_dia`, CR-01)."""
+    p = politica_del_envio(s, envio_id, momento_del_dia(fecha, hecho))
+    if p.agotado:
+        raise FechaFueraDeVentana(p.ventana_vence)
 
 
 # --- payloads de bodega e invariante de zona (fase 2.5, ADR-028 §1, §3) ---------------------------
