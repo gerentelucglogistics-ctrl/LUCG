@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5
 current_phase_name: sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-current_plan: 7
+current_plan: 9
 status: executing
 stopped_at: Phase 3.5 context gathered
-last_updated: "2026-12-18T17:32:20.609Z"
+last_updated: "2026-12-18T17:42:00.907Z"
 last_activity: 2026-12-18
 progress:
   total_phases: 38
   completed_phases: 21
   total_plans: 325
-  completed_plans: 310
+  completed_plans: 312
   percent: 55
 ---
 
@@ -582,10 +582,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 03.5 (sincronizacion-idempotente-conflictos-bandeja-del-coordinador) — EXECUTING
-Plan: 7 of 21
+Plan: 9 of 21
 **Current Phase:** 03.5
 **Current Phase Name:** sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-**Current Plan:** 7
+**Current Plan:** 9
 **Total Plans in Phase:** 21
 **Status:** Ready to execute
 **Last Activity:** 2026-12-18
@@ -635,3 +635,5 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 03.5]: 03.5-04: reprogramar_hasta lo calcula la API con la misma regla que valida el REPROGRAMADO (D-15); null = decide el coordinador
 - [Phase 03.5]: 03.5-05: entrega aplicada desde la bandeja = CORRECCION con conflicto_id no nulo y estado_destino ENTREGADO (Python y SQL); conflicto_id es clave interna
 - [Phase 03.5]: 03.5-06: el conflicto solo guarda bultos del envío resuelto; las evidencias se declaran en su propio savepoint
+- [Phase 03.5]: 03.5-07: la búsqueda del conflicto previo va antes de cualquier otra validación; un fallo al registrar el conflicto deshace solo su savepoint, avisa a Sentry y responde conflicto=false
+- [Phase 03.5]: 03.5-08: OTRA_HOJA cubre ASIGNADO, EN_PODER_REPARTIDOR y EN_RUTA en otra hoja; lista de conflictos tope 500; el detalle solo muestra el documento enmascarado

@@ -840,8 +840,8 @@ Plans:
 - [x] 03.5-04-PLAN.md — (ola 2, tras la 0028) reprogramar_hasta en la API: ruta descargada y Novedades (D-15)
 - [x] 03.5-05-PLAN.md — (ola 2, tras la 0028) lectores de entrega y marca de entrega propia para la CORRECCION de conflicto
 - [x] 03.5-06-PLAN.md — (ola 2) registro idempotente del conflicto y evidencias declaradas contra él
-- [ ] 03.5-07-PLAN.md — (ola 3) gancho en /sync/eventos, campo aditivo conflicto y Sentry para técnicos
-- [ ] 03.5-08-PLAN.md — (ola 3) lectura de la bandeja: lista, contador y detalle sin documento
+- [x] 03.5-07-PLAN.md — (ola 3) gancho en /sync/eventos, campo aditivo conflicto y Sentry para técnicos
+- [x] 03.5-08-PLAN.md — (ola 3) lectura de la bandeja: lista, contador y detalle sin documento
 - [ ] 03.5-09-PLAN.md — (ola 4) aplicar y descartar; caso guía de punta a punta; umbral de cobertura
 - [ ] 03.5-10-PLAN.md — (ola 5) cliente regenerado y consultas de la consola
 - [ ] 03.5-11-PLAN.md — (ola 6) consola: menú con contador, bandeja, detalle y diálogos
