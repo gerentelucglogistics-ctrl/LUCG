@@ -40,8 +40,8 @@ SQL_APLICAR = (
 )
 SQL_EVIDENCIA = (
     "insert into app.evidencias_entrega (id, cuenta_id, envio_id, entrega_id, evento_id, conflicto_id, clase,"
-    " sha256, bytes, declarada_por) values (gen_random_uuid(), :c, :e, :item, :ev, :cf, 'FOTO', repeat('a', 64),"
-    " 1024, :u) returning id"
+    " sha256, bytes, declarada_por) values (gen_random_uuid(), :c, :e, :item, :ev, :cf, 'FOTO',"
+    " repeat('a', 64), 1024, :u) returning id"
 )
 
 
@@ -81,8 +81,8 @@ def _usuario(con: Connection) -> uuid.UUID:
 
 
 def _params(con: Connection) -> dict[str, Any]:
-    """Cuenta, envío y bulto propios de la prueba (como `postgres`, revertidos por la fixture) y los parámetros
-    de un conflicto ABIERTO sobre ellos."""
+    """Cuenta, envío y bulto propios de la prueba (como `postgres`, revertidos por la fixture) y los
+    parámetros de un conflicto ABIERTO sobre ellos."""
     cuenta = _id(
         con,
         "insert into app.cuentas (tipo, nombre) values ('ALIADO', 'Cuenta migración 0028') returning id",
@@ -311,7 +311,10 @@ def test_lucg_api_no_borra_conflictos(conexion: Connection) -> None:
     params = _conflicto(conexion)
     with _como(conexion):
         _debe_fallar(
-            conexion, "delete from app.conflictos_sync where id = :id", {"id": params["id"]}, "permission denied"
+            conexion,
+            "delete from app.conflictos_sync where id = :id",
+            {"id": params["id"]},
+            "permission denied",
         )
 
 
