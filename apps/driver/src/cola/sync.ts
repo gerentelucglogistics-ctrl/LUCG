@@ -180,8 +180,14 @@ async function usuarioActual(): Promise<string | null> {
 }
 
 /**
- * D-11 (ADR-033 §10): ítems del usuario de la sesión que siguen en la cola fuera del lote (pendientes, enviando o
- * rechazados sin ver). Los de otro usuario no cuentan: no viajan con este token.
+ * D-11 (ADR-033 §10): ítems del usuario de la sesión que siguen en la cola fuera del lote y aún pueden subir
+ * (pendientes o enviando). Los de otro usuario no cuentan: no viajan con este token.
+ *
+ * WR-07 de la revisión de 3.4: un rechazado (visto o no) no cuenta, porque nunca sube y «abra la app con señal» no lo
+ * vacía. Así el último lote de un vaciado siempre reporta 0: todo ítem contado sale de la cola por otro POST, que
+ * vuelve a reportar. Las fotos y firmas por subir tampoco cuentan: §10 habla de ítems de la cola (lo que mueve el
+ * estado de un bulto y decide el FALTANTE); una foto no cambia ese estado, sube después de los eventos y ningún POST
+ * de `/sync/eventos` la seguiría para bajar el contador a 0.
  */
 async function colaRestante(enLote: string[]): Promise<number> {
   const usuario = await usuarioActual();
@@ -191,7 +197,7 @@ async function colaRestante(enLote: string[]): Promise<number> {
     db.eventos_pendientes
       .where("usuario_id")
       .equals(usuario)
-      .filter((e) => !ids.has(e.id) && (e.estado === "pendiente" || e.estado === "enviando" || (e.estado === "rechazado" && !e.visto)))
+      .filter((e) => !ids.has(e.id) && (e.estado === "pendiente" || e.estado === "enviando"))
       .count(),
   );
 }

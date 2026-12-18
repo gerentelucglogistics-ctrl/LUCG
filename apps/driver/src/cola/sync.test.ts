@@ -505,7 +505,7 @@ describe("novedad y reprogramación en la cola (3.4, D-03, D-08)", () => {
 describe("X-Cola-Restante (D-11)", () => {
   const restantes = (c: ReturnType<typeof clienteSimulado>) => llamadasEventos(c).map((l) => String(l[1].params.header["X-Cola-Restante"]));
 
-  it("cuenta los ítems propios fuera del lote: pendientes y rechazados sin ver; no los vistos ni los de otro usuario", async () => {
+  it("cuenta solo los ítems propios que aún pueden subir: ni rechazados (vistos o no) ni los de otro usuario (WR-07)", async () => {
     await db.eventos_pendientes.bulkAdd([
       ...Array.from({ length: 52 }, (_, i) => evento(i + 1)),
       evento(60, { estado: "rechazado", motivo: "NO_EN_TU_HOJA", visto: false }),
@@ -514,8 +514,18 @@ describe("X-Cola-Restante (D-11)", () => {
     ]);
     const c = clienteSimulado();
     await crear(c).s.sincronizar();
-    // Primer lote (50): quedan 2 pendientes y 1 rechazado sin ver. Segundo lote (2): queda el rechazado sin ver.
-    expect(restantes(c)).toEqual(["3", "1"]);
+    // Primer lote (50): quedan 2 pendientes. Segundo lote (2): no queda nada que pueda subir.
+    expect(restantes(c)).toEqual(["2", "0"]);
+  });
+
+  it("un rechazo sin ver no deja el aviso del cierre pegado: el lote siguiente reporta 0 (WR-07)", async () => {
+    await db.eventos_pendientes.add(evento(1, { tipo: "NOVEDAD", payload: { envio_id: "E1", bultos: ["b1"], causa: "X", evidencias: [] } }));
+    await crear(respondiendo({ [evento(1).id]: "rechazado" })).s.sincronizar();
+    expect(await db.eventos_pendientes.get(evento(1).id)).toMatchObject({ estado: "rechazado", visto: false });
+    await db.eventos_pendientes.add(evento(2));
+    const c = clienteSimulado();
+    await crear(c).s.sincronizar();
+    expect(restantes(c)).toEqual(["0"]);
   });
 
   it("un lote que vacía la cola manda 0", async () => {
