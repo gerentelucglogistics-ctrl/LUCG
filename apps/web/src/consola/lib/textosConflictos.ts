@@ -145,6 +145,18 @@ export function textoAvisoBulto(codigo: string, bulto: string): string {
   return AVISOS[codigo as CodigoAviso]?.(bulto) ?? `El bulto ${bulto} cambió de estado.`;
 }
 
+/**
+ * Avisos por bulto (del detalle o de la respuesta de la resolución) con el código mostrado de cada bulto, si el conflicto
+ * lo trae; si no, el identificador.
+ */
+export function textosAvisosBultos(
+  avisos: readonly { bulto_id: string; codigo: string }[],
+  bultos: readonly { bulto_id: string; codigo_mostrado: string }[] = [],
+): string[] {
+  const codigo = new Map(bultos.map((b) => [b.bulto_id, b.codigo_mostrado]));
+  return avisos.map((a) => textoAvisoBulto(a.codigo, codigo.get(a.bulto_id) ?? a.bulto_id));
+}
+
 /** Rechazos de `POST /conflictos/{id}/resolucion` y del detalle por su código estable (`title`). */
 const TEXTO_ERROR: Record<string, string> = {
   CONFLICTO_RESUELTO: "Este conflicto ya fue resuelto. Revisa la bandeja.",

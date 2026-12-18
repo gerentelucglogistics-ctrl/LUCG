@@ -207,6 +207,27 @@ describe("Conflictos: bandeja (D-04, D-06)", () => {
     expect(within(tabla).queryByRole("button", { name: "Aplicar LUCG-0001" })).not.toBeInTheDocument();
   });
 
+  it("descartar desde la lista pide el motivo y muestra el éxito sobre la tabla", async () => {
+    permisos = ["conflictos.ver", "conflictos.resolver"];
+    responder();
+    POST.mockResolvedValue({
+      data: { conflicto_id: "k2", estado: "DESCARTADO", accion: "DESCARTAR", bultos: [], avisos: [], recaudo_cobrado: false },
+      response: new Response(),
+    });
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Conflictos" });
+    await userEvent.click(await within(tabla).findByRole("button", { name: "Descartar LUCG-0002" }));
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "La hoja se cerró a tiempo");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Descartar" }));
+    expect(await screen.findByText("Se descartó el conflicto del envío LUCG-0002.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const [ruta, opciones] = POST.mock.calls[0]!;
+    expect(ruta).toBe("/api/v1/conflictos/{conflicto_id}/resolucion");
+    expect(opciones.params.path).toEqual({ conflicto_id: "k2" });
+    expect(opciones.body).toEqual({ accion: "DESCARTAR", motivo: "La hoja se cerró a tiempo" });
+  });
+
   it("sin conflictos.resolver no hay columna de acciones ni botones", async () => {
     responder();
     abrir();
@@ -325,6 +346,31 @@ describe("Conflictos: detalle (D-06, D-07, D-09)", () => {
     expect(screen.getByText("El paquete ya se entregó por otra ruta")).toBeInTheDocument();
     expect(screen.getByText("Descartado")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /LUCG-0001/ })).not.toBeInTheDocument();
+  });
+
+  it("aplicar desde el detalle cierra el diálogo y muestra el éxito con el aviso de recaudo", async () => {
+    permisos = ["conflictos.ver", "conflictos.resolver"];
+    responder();
+    POST.mockResolvedValue({
+      data: {
+        conflicto_id: "k1",
+        estado: "APLICADO",
+        accion: "APLICAR",
+        bultos: [],
+        avisos: [],
+        recaudo_cobrado: true,
+        aviso_recaudo: "Se registró el cobro de $ 45.000.",
+      },
+      response: new Response(),
+    });
+    abrir("/consola/rutas/conflictos/k1");
+    await userEvent.click(await screen.findByRole("button", { name: "Aplicar LUCG-0001" }));
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "Confirmado con el cliente");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Aplicar" }));
+    expect(await screen.findByText("Se aplicó la entrega del envío LUCG-0001.")).toBeInTheDocument();
+    expect(screen.getByText("Se registró el cobro de $ 45.000.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("un error del detalle muestra «Reintentar»", async () => {

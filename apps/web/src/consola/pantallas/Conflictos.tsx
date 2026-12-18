@@ -1,7 +1,7 @@
 import type { components } from "@lucg/api-client";
 import { Aviso, Boton, EstadoLista, Selector, Tabla, Tarjeta, type ColumnaTabla } from "@lucg/ui";
 import { ArrowLeft } from "lucide-react";
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { Link, useParams } from "react-router-dom";
 import { EstadoConsulta } from "../lib/componentes";
 import {
@@ -17,13 +17,14 @@ import { ENLACE } from "../lib/textos";
 import { textoEstadoOperativo } from "../lib/textosBodega";
 import {
   TEXTOS_CONFLICTOS as T,
-  textoAvisoBulto,
   textoMotivoConflicto,
+  textosAvisosBultos,
   textoTipoConflicto,
 } from "../lib/textosConflictos";
 import { textoCausa } from "../lib/textosNovedades";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
+import { DialogoAplicar, DialogoDescartar, type PropsDialogoConflicto } from "./DialogosConflictos";
 
 // Bandeja de conflictos de la sección Rutas (3.5, D-04, D-06, D-07, D-09): solo presentación. Qué acciones proceden
 // (`acciones_permitidas`), los avisos por bulto y el documento enmascarado los da la API (regla 5, T-3.5-40); los botones
@@ -67,22 +68,37 @@ function BotonesAcciones({ conflicto, alAbrir }: { conflicto: Conflicto | Detall
   );
 }
 
-/** Estado de la lista abierta y del éxito: compartido por la bandeja y el detalle. */
+const DIALOGOS: Record<AccionConflicto, ComponentType<PropsDialogoConflicto>> = {
+  APLICAR: DialogoAplicar,
+  DESCARTAR: DialogoDescartar,
+};
+
+/**
+ * Acción abierta y éxito, compartidos por la bandeja y el detalle: `abrir` para los botones y `dialogo` para pintar el
+ * diálogo de la acción abierta.
+ */
 function useAccion() {
   const [accion, setAccion] = useState<Accion | null>(null);
   const [exito, setExito] = useState<string[] | null>(null);
+  const Dialogo = accion ? DIALOGOS[accion.accion] : null;
   return {
-    accion,
     exito,
     abrir: (a: Accion) => {
       setExito(null);
       setAccion(a);
     },
-    cerrar: () => setAccion(null),
-    resuelto: (mensajes: string[]) => {
-      setAccion(null);
-      setExito(mensajes);
-    },
+    dialogo:
+      accion && Dialogo ? (
+        <Dialogo
+          conflicto={accion.conflicto}
+          abierto
+          alCerrar={() => setAccion(null)}
+          alResolver={(mensajes) => {
+            setAccion(null);
+            setExito(mensajes);
+          }}
+        />
+      ) : null,
   };
 }
 
@@ -112,7 +128,7 @@ export function Conflictos() {
     ...(envio ? { envio_id: envio } : {}),
   };
   const consulta = useConflictos(filtros);
-  const { exito, abrir } = useAccion();
+  const { exito, abrir, dialogo } = useAccion();
   const hayFiltros = (estado !== undefined && estado !== POR_DEFECTO) || hoja !== "" || envio !== "";
 
   const columnas: ColumnaTabla<Conflicto>[] = [
@@ -181,6 +197,7 @@ export function Conflictos() {
           )
         }
       </EstadoConsulta>
+      {dialogo}
     </div>
   );
 }
@@ -250,15 +267,9 @@ function UbicacionEvidencias({ d }: { d: Detalle }) {
   );
 }
 
-/** Avisos por bulto que calculó la API (Pitfall 6): el código mostrado del bulto, si viene en el conflicto. */
-function textosAvisos(d: Pick<Detalle, "avisos" | "bultos">): string[] {
-  const codigo = new Map(d.bultos.map((b) => [b.bulto_id, b.codigo_mostrado]));
-  return d.avisos.map((a) => textoAvisoBulto(a.codigo, codigo.get(a.bulto_id) ?? a.bulto_id));
-}
-
 function FichaConflicto({ d, puedeResolver, alAbrir }: { d: Detalle; puedeResolver: boolean; alAbrir: (a: Accion) => void }) {
   const { conCuenta } = useParamsUrl();
-  const avisos = textosAvisos(d);
+  const avisos = textosAvisosBultos(d.avisos, d.bultos);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -323,7 +334,7 @@ export function DetalleConflicto() {
   const { conCuenta } = useParamsUrl();
   const consulta = useConflicto(id);
   const puedeResolver = usePuedeResolver();
-  const { exito, abrir } = useAccion();
+  const { exito, abrir, dialogo } = useAccion();
   return (
     <div className="flex flex-col gap-4">
       <Link to={`/consola/rutas/conflictos${conCuenta}`} className={ENLACE_VOLVER}>
@@ -334,6 +345,7 @@ export function DetalleConflicto() {
       <EstadoConsulta consulta={consulta} queCargar={T.detalle.queCargar} forma="tarjetas">
         {(d) => <FichaConflicto d={d} puedeResolver={puedeResolver} alAbrir={abrir} />}
       </EstadoConsulta>
+      {dialogo}
     </div>
   );
 }
