@@ -223,9 +223,11 @@ def _cobrar(
 ) -> tuple[bool, str | None]:
     """RECAUDO_COBRADO del valor reportado si el envío lo tiene PENDIENTE y hay hoja del repartidor que
     reportó (D-08, Pitfall 7, CR-01)."""
-    if valor is None:
-        return False, None
     envio = s.execute(_RECAUDO, {"e": c["envio_id"]}).mappings().one()
+    if valor is None:  # WR-01: sin cobro reportado, el recaudo PENDIENTE no puede pasar en silencio
+        if envio["estado_recaudo"] == EstadoRecaudo.PENDIENTE.value:
+            return False, "No se cobró el recaudo: el teléfono no lo reportó y el del envío está PENDIENTE"
+        return False, None
     if envio["estado_recaudo"] != EstadoRecaudo.PENDIENTE.value:
         return False, f"No se cobró el recaudo: el del envío está {envio['estado_recaudo']}"
     if hoja is None:

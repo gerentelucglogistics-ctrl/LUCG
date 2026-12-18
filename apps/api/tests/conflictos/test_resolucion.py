@@ -496,3 +496,26 @@ def test_recaudo_conflicto_con_hoja_de_otro_repartidor_no_se_cobra(
     assert r.status_code == 200, r.text
     assert r.json()["recaudo_cobrado"] is False and "otro repartidor" in r.json()["aviso_recaudo"]
     assert _cobros(s, lista.envio_id) == []
+
+
+def test_aplicar_sin_recaudo_reportado_con_recaudo_pendiente_avisa(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    hoja_cerrada: CerrarHoja,
+    contexto: Contexto,
+) -> None:
+    """WR-01: el teléfono no reportó el cobro (RECAUDO_REQUERIDO) y el envío lo tiene PENDIENTE: aplicar no
+    cobra y la respuesta lo avisa (nadie se enteraría de que falta cobrar)."""
+    lista = entrega_lista(bultos=1, reglas=_CON_RECAUDO, monto_recaudo=RECAUDO)
+    hoja_cerrada(lista, lista.bultos)
+    c = conflicto_entrega(
+        sesion_lucg, contexto("repartidor_a", hoja=None), lista, recaudo=None, motivo="RECAUDO_REQUERIDO"
+    )
+    r = _resolver(api, cabeceras, c.id)
+    assert r.status_code == 200, r.text
+    assert r.json()["recaudo_cobrado"] is False
+    assert "no lo reportó" in r.json()["aviso_recaudo"] and "PENDIENTE" in r.json()["aviso_recaudo"]
+    assert _cobros(sesion_lucg, lista.envio_id) == []
+    assert _uno(sesion_lucg, _ENVIO, e=lista.envio_id)["recaudo"] == "PENDIENTE"
