@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5
 current_phase_name: sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-current_plan: 15
+current_plan: 16
 status: executing
 stopped_at: Phase 3.5 context gathered
-last_updated: "2026-12-18T18:20:10.055Z"
+last_updated: "2026-12-18T18:32:32.941Z"
 last_activity: 2026-12-18
 progress:
   total_phases: 38
   completed_phases: 21
   total_plans: 325
-  completed_plans: 318
+  completed_plans: 319
   percent: 55
 ---
 
@@ -582,10 +582,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 03.5 (sincronizacion-idempotente-conflictos-bandeja-del-coordinador) — EXECUTING
-Plan: 15 of 21
+Plan: 16 of 21
 **Current Phase:** 03.5
 **Current Phase Name:** sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-**Current Plan:** 15
+**Current Plan:** 16
 **Total Plans in Phase:** 21
 **Status:** Ready to execute
 **Last Activity:** 2026-12-18
@@ -643,3 +643,4 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 03.5]: 03.5-12: «N conflictos» en hoja y envío enlaza a rutas/conflictos?hoja|envio (conserva ?cuenta=); Reprogramar usa reprogramar_hasta y sin fecha posible deshabilita
 - [Phase 03.5]: 03.5-13: las fotos de un rechazo con conflicto suben y nunca se borran localmente (bloquean el cierre de sesión); IN-05 corregido: solo REPROGRAMADO→EN_RUTA retrocede
 - [Phase 03.5]: 03.5-14: el repartidor ve «El coordinador lo revisa» en un rechazo con conflicto; «Entendido» solo marca visto; la fecha acordada usa reprogramar_hasta y sin ella se guarda reprogramar: true sin fecha
+- [Phase 03.5]: 03.5-15: e2e del conflicto sin red en Chromium y WebKit; grupo de conflicto _12/_13/_14 (orden inverso en WebKit), cierre de ruta amplía a _15/_16/_17; secretos E2E 12-17 solo en el entorno dev de GitHub
