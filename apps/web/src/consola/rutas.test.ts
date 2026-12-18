@@ -159,3 +159,31 @@ describe("rutas de la consola: «Novedades» (fase 3.4, D-15)", () => {
     expect(Boolean(ruta?.oculta)).toBe(false);
   });
 });
+
+describe("rutas de la consola: «Conflictos» (fase 3.5, D-04)", () => {
+  const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+
+  it.each([
+    ["rutas/conflictos", "Conflictos", false],
+    ["rutas/conflictos/:id", "Detalle del conflicto", true],
+  ])("%s («%s») pide conflictos.ver, va en Rutas y oculta=%s", (path, texto, oculta) => {
+    const ruta = porPath(path);
+    expect(ruta?.seccion).toBe("Rutas");
+    expect(ruta?.texto).toBe(texto);
+    expect(ruta?.permiso).toBe("conflictos.ver");
+    expect(Boolean(ruta?.oculta)).toBe(oculta);
+  });
+
+  it("va justo después de «Novedades», como entrada propia, y solo ella lleva el contador", () => {
+    expect(indice("rutas/conflictos")).toBe(indice("rutas/novedades") + 1);
+    expect(rutasConsola.filter((r) => r.contador === "conflictos").map((r) => r.path)).toEqual(["rutas/conflictos"]);
+    expect(porPath("rutas/novedades")?.contador).toBeUndefined();
+  });
+
+  it("bodega (sin conflictos.ver) no ve la entrada y sigue aterrizando en «Buscar envío»", () => {
+    const bodega = ["envios.ver", "envios.clasificar", "hojas_ruta.ver", "novedades.ver"];
+    const visibles = rutasConsola.filter((r) => !r.oculta && (!r.permiso || bodega.includes(r.permiso))).map((r) => r.path);
+    expect(visibles).not.toContain("rutas/conflictos");
+    expect(visibles[0]).toBe("envios");
+  });
+});

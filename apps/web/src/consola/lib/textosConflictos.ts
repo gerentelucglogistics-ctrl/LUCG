@@ -56,6 +56,33 @@ export const TEXTOS_CONFLICTOS = {
   conflictosAbiertos: (n: number) => (n === 1 ? "1 conflicto" : `${n} conflictos`),
   /** Fotos que el teléfono aún no sube (detalle, plan 11). */
   fotosFaltantes: (n: number) => (n === 1 ? "Falta 1 foto por subir" : `Faltan ${n} fotos por subir`),
+  /** Detalle de un conflicto (plan 11): lo que reportó el teléfono, tal como lo da la API. */
+  detalle: {
+    titulo: (guia: string) => `Conflicto del envío ${guia}`,
+    volver: "Volver a conflictos",
+    verDetalle: "Ver detalle",
+    queCargar: "el conflicto",
+    reportado: "Lo que reportó el teléfono",
+    bultos: "Bultos",
+    avisos: "Cambios desde el rechazo",
+    resolucion: "Resolución",
+    receptor: "Recibió",
+    documento: "Documento",
+    causa: "Causa",
+    nota: "Nota",
+    fechaAcordada: "Fecha acordada",
+    recaudo: "Cobro reportado",
+    observaciones: "Observaciones",
+    dispositivo: "Teléfono",
+    resueltoPor: "Resolvió",
+    resueltoEn: "Resuelto",
+    motivoResolucion: "Motivo",
+    verMapa: "Ver punto en el mapa",
+    sinCoordenadas: "Sin coordenadas",
+    precisionBaja: (m: number | null | undefined) => (m != null ? `Precisión baja (± ${m} m)` : "Precisión baja"),
+    verFoto: (n: number) => `Ver foto ${n}`,
+    verFirma: (n: number, total: number) => (total === 1 ? "Ver firma" : `Ver firma ${n}`),
+  },
   sinRed: "Resolver conflictos necesita conexión.",
   falloGenerico: "No pudimos registrar la decisión. Revisa la conexión e inténtalo de nuevo.",
 } as const;
@@ -116,6 +143,18 @@ const AVISOS: Record<CodigoAviso, (bulto: string) => string> = {
 
 export function textoAvisoBulto(codigo: string, bulto: string): string {
   return AVISOS[codigo as CodigoAviso]?.(bulto) ?? `El bulto ${bulto} cambió de estado.`;
+}
+
+/**
+ * Avisos por bulto (del detalle o de la respuesta de la resolución) con el código mostrado de cada bulto, si el conflicto
+ * lo trae; si no, el identificador.
+ */
+export function textosAvisosBultos(
+  avisos: readonly { bulto_id: string; codigo: string }[],
+  bultos: readonly { bulto_id: string; codigo_mostrado: string }[] = [],
+): string[] {
+  const codigo = new Map(bultos.map((b) => [b.bulto_id, b.codigo_mostrado]));
+  return avisos.map((a) => textoAvisoBulto(a.codigo, codigo.get(a.bulto_id) ?? a.bulto_id));
 }
 
 /** Rechazos de `POST /conflictos/{id}/resolucion` y del detalle por su código estable (`title`). */
