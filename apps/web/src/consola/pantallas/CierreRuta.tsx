@@ -64,8 +64,12 @@ export function CierreRuta({ hoja, permisos }: { hoja: Hoja; permisos: string[] 
 
 function ContenidoCierre({ hoja, cierre, permisos }: { hoja: Hoja; cierre: Cierre; permisos: string[] }) {
   const enCurso = hoja.estado === "EN_CURSO";
+  const cerrada = hoja.estado === "CERRADA";
+  // Con la hoja CERRADA se leyó un retorno: el lector sigue montado para mostrar su resultado aunque ya no queden
+  // faltantes (al volver el último, la API deja de listarlo).
+  const [leidoCerrada, setLeidoCerrada] = useState(false);
   // Con la hoja CERRADA solo vuelve a bodega lo que quedó FALTANTE (la API lo vuelve a comprobar).
-  const conLector = enCurso || (hoja.estado === "CERRADA" && cierre.faltantes.length > 0);
+  const conLector = enCurso || (cerrada && (cierre.faltantes.length > 0 || leidoCerrada));
 
   return (
     <div className="flex flex-col gap-4">
@@ -76,7 +80,7 @@ function ContenidoCierre({ hoja, cierre, permisos }: { hoja: Hoja; cierre: Cierr
         <Dato etiqueta="Faltantes" valor={String(cierre.faltantes.length)} />
       </dl>
       {enCurso ? <AvisoTelefono telefono={cierre.telefono} sinResolver={cierre.sin_resolver.length} /> : null}
-      {conLector ? <EscanearRetorno hojaId={hoja.id} /> : null}
+      {conLector ? <EscanearRetorno hojaId={hoja.id} alLeer={() => setLeidoCerrada(cerrada)} /> : null}
       <SinResolver
         hojaId={hoja.id}
         bultos={cierre.sin_resolver}
@@ -93,7 +97,8 @@ function ContenidoCierre({ hoja, cierre, permisos }: { hoja: Hoja; cierre: Cierr
         />
       ) : null}
       {/* D-13, D-14: el recaudo pendiente se legaliza también con la hoja CERRADA; sin `recaudo.ver` la API no lo manda. */}
-      {conLegalizacion(permisos) && cierre.recaudo && cierre.recaudo.length > 0 ? (
+      {/* Montada aunque la lista quede vacía: tras legalizar todo, la API ya no manda recaudo y la confirmación debe seguir. */}
+      {conLegalizacion(permisos) && cierre.recaudo ? (
         <RecaudoALegalizar hojaId={hoja.id} recaudo={cierre.recaudo} total={cierre.recaudo_total ?? null} />
       ) : null}
       <Regreso hoja={hoja} cierre={cierre} />
@@ -139,7 +144,7 @@ function AvisoTelefono({ telefono, sinResolver }: { telefono: Cierre["telefono"]
 
 // --- escaneo del retorno ---
 
-function EscanearRetorno({ hojaId }: { hojaId: string }) {
+function EscanearRetorno({ hojaId, alLeer }: { hojaId: string; alLeer: () => void }) {
   const enLinea = useEnLinea();
   const retornar = useRetornar(hojaId);
   const campo = useRef<HTMLInputElement>(null);
@@ -154,6 +159,7 @@ function EscanearRetorno({ hojaId }: { hojaId: string }) {
   const enfocar = () => setTimeout(() => campo.current?.focus(), 0);
 
   async function enviar(l: Lectura) {
+    alLeer();
     actual.current = l.clave;
     setLectura(l);
     setRespuesta(null);
@@ -397,25 +403,33 @@ function RecaudoALegalizar({ hojaId, recaudo, total }: { hojaId: string; recaudo
     { clave: "valor", titulo: "Valor cobrado", numerica: true, celda: (f) => pesos(f.valor) },
   ];
 
+  // Nada por legalizar: la sección solo aparece para confirmar lo que se acaba de legalizar.
+  if (recaudo.length === 0 && !hecho) return null;
+  const pendiente = recaudo.length > 0;
+
   return (
     <div className="flex flex-col gap-3">
       <h3 className="font-display text-base font-bold text-navy-900">Recaudo a legalizar</h3>
-      <Tabla etiqueta="Recaudo a legalizar" columnas={columnas} filas={recaudo} claveFila={(f) => f.envio_id} />
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {total != null ? <Dato etiqueta="Total cobrado en la hoja" valor={pesos(total)} /> : null}
-        <Dato etiqueta="Total a legalizar" valor={pesos(aLegalizar)} />
-        {queda > 0 ? <Dato etiqueta="Queda en poder del repartidor" valor={pesos(queda)} /> : null}
-      </dl>
-      <div>
-        <Boton
-          ocupado={ocupado}
-          disabled={!enLinea || ocupado || marcados.length === 0}
-          onClick={() => void guardar()}
-        >
-          Legalizar
-        </Boton>
-      </div>
-      <LineaSinConexion />
+      {pendiente ? (
+        <>
+          <Tabla etiqueta="Recaudo a legalizar" columnas={columnas} filas={recaudo} claveFila={(f) => f.envio_id} />
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {total != null ? <Dato etiqueta="Total cobrado en la hoja" valor={pesos(total)} /> : null}
+            <Dato etiqueta="Total a legalizar" valor={pesos(aLegalizar)} />
+            {queda > 0 ? <Dato etiqueta="Queda en poder del repartidor" valor={pesos(queda)} /> : null}
+          </dl>
+          <div>
+            <Boton
+              ocupado={ocupado}
+              disabled={!enLinea || ocupado || marcados.length === 0}
+              onClick={() => void guardar()}
+            >
+              Legalizar
+            </Boton>
+          </div>
+          <LineaSinConexion />
+        </>
+      ) : null}
       <div aria-live="polite" className="flex flex-col gap-2">
         {hecho ? (
           <Aviso tipo="ok">
@@ -445,31 +459,25 @@ function Regreso({ hoja, cierre }: { hoja: Hoja; cierre: Cierre }) {
   const enLinea = useEnLinea();
   const [abierto, setAbierto] = useState(false);
 
-  if (hoja.estado === "CERRADA") {
-    const detalle = [
-      hoja.regreso_recibido_por_nombre ? `Recibió ${hoja.regreso_recibido_por_nombre}` : null,
-      hoja.regreso_en ? fechaHora(hoja.regreso_en) : null,
-      hoja.regreso_km != null ? `${hoja.regreso_km} km` : null,
-    ].filter(Boolean);
-    return (
-      <Aviso tipo="info">
-        <p className="font-bold">Hoja cerrada</p>
-        {detalle.length > 0 ? <p>{detalle.join(" · ")}</p> : null}
-      </Aviso>
-    );
-  }
-
   const pendientes = cierre.sin_resolver.length;
+  // El diálogo queda fuera de las dos ramas: al registrar el regreso la hoja pasa a CERRADA y el diálogo debe seguir
+  // montado para mostrar la confirmación.
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="font-display text-base font-bold text-navy-900">Regreso del vehículo</h3>
-      {pendientes > 0 ? <p className="text-base text-ink">{TEXTOS_CIERRE.faltanPorResolver(pendientes)}</p> : null}
-      <div>
-        {/* La API dice si la hoja se puede cerrar (regla 5) y lo vuelve a exigir al registrar. */}
-        <Boton disabled={!cierre.puede_cerrar || !enLinea} onClick={() => setAbierto(true)}>
-          Registrar regreso
-        </Boton>
-      </div>
+      {hoja.estado === "CERRADA" ? (
+        <HojaCerrada hoja={hoja} />
+      ) : (
+        <>
+          <h3 className="font-display text-base font-bold text-navy-900">Regreso del vehículo</h3>
+          {pendientes > 0 ? <p className="text-base text-ink">{TEXTOS_CIERRE.faltanPorResolver(pendientes)}</p> : null}
+          <div>
+            {/* La API dice si la hoja se puede cerrar (regla 5) y lo vuelve a exigir al registrar. */}
+            <Boton disabled={!cierre.puede_cerrar || !enLinea} onClick={() => setAbierto(true)}>
+              Registrar regreso
+            </Boton>
+          </div>
+        </>
+      )}
       <DialogoRegreso
         hoja={hoja}
         sinRecoger={cierre.asignados_sin_recoger.length}
@@ -477,5 +485,19 @@ function Regreso({ hoja, cierre }: { hoja: Hoja; cierre: Cierre }) {
         alCerrar={() => setAbierto(false)}
       />
     </div>
+  );
+}
+
+function HojaCerrada({ hoja }: { hoja: Hoja }) {
+  const detalle = [
+    hoja.regreso_recibido_por_nombre ? `Recibió ${hoja.regreso_recibido_por_nombre}` : null,
+    hoja.regreso_en ? fechaHora(hoja.regreso_en) : null,
+    hoja.regreso_km != null ? `${hoja.regreso_km} km` : null,
+  ].filter(Boolean);
+  return (
+    <Aviso tipo="info">
+      <p className="font-bold">Hoja cerrada</p>
+      {detalle.length > 0 ? <p>{detalle.join(" · ")}</p> : null}
+    </Aviso>
   );
 }
