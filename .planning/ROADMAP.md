@@ -804,9 +804,9 @@ Plans:
 - [x] 03.4-07-PLAN.md — (ola 2) cabecera X-Cola-Restante y hojas sin cerrar
 - [x] 03.4-08-PLAN.md — (ola 3) módulo novedades: ítems NOVEDAD y REPROGRAMADO en /sync/eventos; HOJA_CERRADA por bulto también en la ENTREGA
 - [x] 03.4-09-PLAN.md — (ola 3) resumen del cierre, retorno por escaneo con reintentar automático y FALTANTE
-- [ ] 03.4-10-PLAN.md — (ola 4) legalización del recaudo y regreso del vehículo (CERRADA)
-- [ ] 03.4-11-PLAN.md — (ola 4) API de la lista de novedades y decisiones del coordinador; umbral de cobertura de novedades
-- [ ] 03.4-12-PLAN.md — (ola 4) prueba de la novedad solo con entregas.ver
+- [x] 03.4-10-PLAN.md — (ola 4) legalización del recaudo y regreso del vehículo (CERRADA)
+- [x] 03.4-11-PLAN.md — (ola 4) API de la lista de novedades y decisiones del coordinador; umbral de cobertura de novedades
+- [x] 03.4-12-PLAN.md — (ola 4) prueba de la novedad solo con entregas.ver
 - [ ] 03.4-13-PLAN.md — (ola 5) cliente regenerado y consultas de la consola
 - [ ] 03.4-14-PLAN.md — (ola 6) driver: estados de novedad, X-Cola-Restante y novedad en la cola
 - [ ] 03.4-15-PLAN.md — (ola 7) driver: pantalla de novedad, parada con reintento e intentos; IN-02 e IN-04
