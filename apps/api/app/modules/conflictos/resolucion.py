@@ -48,7 +48,7 @@ from app.modules.conflictos.errores import (
     ConflictoNoEncontrado,
     ConflictoResolucion,
 )
-from app.modules.conflictos.esquemas import BultoResueltoOut, ResolucionIn, ResolucionOut
+from app.modules.conflictos.esquemas import BultoResueltoOut, ResolucionConflictoIn, ResolucionConflictoOut
 from app.modules.entregas.esquemas import PayloadEntrega
 from app.modules.entregas.servicio import payload_tolerante
 from app.modules.envios.esquemas import EventoNuevo
@@ -85,8 +85,8 @@ _RESOLVER = text(
 
 
 def resolver(
-    s: Session, principal: Principal, conflicto_id: uuid.UUID, datos: ResolucionIn, clave: str
-) -> ResolucionOut:
+    s: Session, principal: Principal, conflicto_id: uuid.UUID, datos: ResolucionConflictoIn, clave: str
+) -> ResolucionConflictoOut:
     """Aplica o descarta el conflicto; reenviar con la misma clave y cuerpo devuelve la misma respuesta sin
     escribir; con otro cuerpo, 422 IDEMPOTENCY_KEY_REUTILIZADA."""
     fijar_contexto(s, principal)
@@ -98,10 +98,12 @@ def resolver(
         cuerpo={"conflicto_id": str(conflicto_id), **datos.model_dump(mode="json")},
         ejecutar=lambda: _resolver(s, actor, conflicto_id, datos).model_dump(mode="json"),
     )
-    return ResolucionOut.model_validate(respuesta)
+    return ResolucionConflictoOut.model_validate(respuesta)
 
 
-def _resolver(s: Session, actor: uuid.UUID, conflicto_id: uuid.UUID, datos: ResolucionIn) -> ResolucionOut:
+def _resolver(
+    s: Session, actor: uuid.UUID, conflicto_id: uuid.UUID, datos: ResolucionConflictoIn
+) -> ResolucionConflictoOut:
     c = s.execute(_CONFLICTO, {"id": conflicto_id}).mappings().one_or_none()
     if c is None:
         raise ConflictoNoEncontrado()
@@ -121,7 +123,7 @@ def _resolver(s: Session, actor: uuid.UUID, conflicto_id: uuid.UUID, datos: Reso
     estado = "APLICADO" if datos.accion == "APLICAR" else "DESCARTADO"
     s.execute(_RESOLVER, {"estado": estado, "u": actor, "m": datos.motivo, "id": conflicto_id})
     releidos = s.execute(_BULTOS, {"b": c["bultos"]}).all()
-    return ResolucionOut(
+    return ResolucionConflictoOut(
         conflicto_id=conflicto_id,
         estado=estado,
         accion=datos.accion,

@@ -91,7 +91,7 @@ class ResumenConflictosOut(BaseModel):
     abiertos: int
 
 
-class ResolucionIn(BaseModel):
+class ResolucionConflictoIn(BaseModel):
     """Aplicar o descartar un conflicto, siempre con motivo (D-05)."""
 
     model_config = ConfigDict(extra="forbid")
@@ -112,7 +112,7 @@ class BultoResueltoOut(BaseModel):
     estado: EstadoOperativo
 
 
-class ResolucionOut(BaseModel):
+class ResolucionConflictoOut(BaseModel):
     """Lo resuelto: el conflicto, la acción, el estado releído de cada bulto, los avisos y el recaudo
     (D-08)."""
 

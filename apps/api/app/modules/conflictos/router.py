@@ -28,8 +28,8 @@ from app.modules.conflictos.esquemas import (
     ConflictoDetalleOut,
     ConflictoOut,
     EstadoConflicto,
-    ResolucionIn,
-    ResolucionOut,
+    ResolucionConflictoIn,
+    ResolucionConflictoOut,
     ResumenConflictosOut,
 )
 
@@ -83,12 +83,16 @@ def detalle(conflicto_id: uuid.UUID, p: LectorDep, s: SesionDep) -> ConflictoDet
 
 @router.post(
     "/{conflicto_id}/resolucion",
-    response_model=ResolucionOut,
+    response_model=ResolucionConflictoOut,
     operation_id="conflictos_resolver",
     responses=_RESOLUCION,
 )
 def resolver(
-    conflicto_id: uuid.UUID, datos: ResolucionIn, p: ResolutorDep, s: SesionDep, clave: ClaveIdempotencia
-) -> ResolucionOut:
+    conflicto_id: uuid.UUID,
+    datos: ResolucionConflictoIn,
+    p: ResolutorDep,
+    s: SesionDep,
+    clave: ClaveIdempotencia,
+) -> ResolucionConflictoOut:
     """Aplica o descarta el conflicto con motivo; reenviar con la misma clave y cuerpo no duplica."""
     return resolucion.resolver(s, p, conflicto_id, datos, clave)

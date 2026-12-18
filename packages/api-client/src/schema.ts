@@ -6965,6 +6965,80 @@ export interface components {
             /** Siguiente Fila */
             siguiente_fila: number | null;
         };
+        /**
+         * ResolucionConflictoIn
+         * @description Aplicar o descartar un conflicto, siempre con motivo (D-05).
+         */
+        ResolucionConflictoIn: {
+            /**
+             * Accion
+             * @enum {string}
+             */
+            accion: "APLICAR" | "DESCARTAR";
+            /** Motivo */
+            motivo: string;
+        };
+        /**
+         * ResolucionConflictoOut
+         * @description Lo resuelto: el conflicto, la acción, el estado releído de cada bulto, los avisos y el recaudo
+         *     (D-08).
+         */
+        ResolucionConflictoOut: {
+            /**
+             * Conflicto Id
+             * Format: uuid
+             */
+            conflicto_id: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "APLICADO" | "DESCARTADO";
+            /**
+             * Accion
+             * @enum {string}
+             */
+            accion: "APLICAR" | "DESCARTAR";
+            /** Bultos */
+            bultos: components["schemas"]["BultoResueltoOut"][];
+            /** Avisos */
+            avisos: components["schemas"]["AvisoBultoOut"][];
+            /** Recaudo Cobrado */
+            recaudo_cobrado: boolean;
+            /** Aviso Recaudo */
+            aviso_recaudo?: string | null;
+        };
+        /**
+         * ResolucionIn
+         * @description Resolución de una objeción (D-12).
+         */
+        ResolucionIn: {
+            /** Resolucion */
+            resolucion: string;
+        };
+        /**
+         * ResolucionOut
+         * @description Resultado del resolvedor por HTTP. NO_ENCONTRADO no llega aquí: es un 404 problem+json.
+         */
+        ResolucionOut: {
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "ENCONTRADO" | "AMBIGUO";
+            /**
+             * Nivel
+             * @enum {string}
+             */
+            nivel: "etiqueta" | "guia_lucg" | "bulto" | "referencia";
+            /** Candidatos */
+            candidatos: components["schemas"]["CandidatoOut"][];
+            /**
+             * Truncado
+             * @default false
+             */
+            truncado: boolean;
+        };
         /** ResultadoLegalizacionOut */
         ResultadoLegalizacionOut: {
             /**
@@ -7929,80 +8003,6 @@ export interface components {
             /** Nombre */
             nombre: string;
         };
-        /**
-         * ResolucionIn
-         * @description Aplicar o descartar un conflicto, siempre con motivo (D-05).
-         */
-        app__modules__conflictos__esquemas__ResolucionIn: {
-            /**
-             * Accion
-             * @enum {string}
-             */
-            accion: "APLICAR" | "DESCARTAR";
-            /** Motivo */
-            motivo: string;
-        };
-        /**
-         * ResolucionOut
-         * @description Lo resuelto: el conflicto, la acción, el estado releído de cada bulto, los avisos y el recaudo
-         *     (D-08).
-         */
-        app__modules__conflictos__esquemas__ResolucionOut: {
-            /**
-             * Conflicto Id
-             * Format: uuid
-             */
-            conflicto_id: string;
-            /**
-             * Estado
-             * @enum {string}
-             */
-            estado: "ABIERTO" | "APLICADO" | "DESCARTADO";
-            /**
-             * Accion
-             * @enum {string}
-             */
-            accion: "APLICAR" | "DESCARTAR";
-            /** Bultos */
-            bultos: components["schemas"]["BultoResueltoOut"][];
-            /** Avisos */
-            avisos: components["schemas"]["AvisoBultoOut"][];
-            /** Recaudo Cobrado */
-            recaudo_cobrado: boolean;
-            /** Aviso Recaudo */
-            aviso_recaudo?: string | null;
-        };
-        /**
-         * ResolucionOut
-         * @description Resultado del resolvedor por HTTP. NO_ENCONTRADO no llega aquí: es un 404 problem+json.
-         */
-        app__modules__envios__esquemas__ResolucionOut: {
-            /**
-             * Resultado
-             * @enum {string}
-             */
-            resultado: "ENCONTRADO" | "AMBIGUO";
-            /**
-             * Nivel
-             * @enum {string}
-             */
-            nivel: "etiqueta" | "guia_lucg" | "bulto" | "referencia";
-            /** Candidatos */
-            candidatos: components["schemas"]["CandidatoOut"][];
-            /**
-             * Truncado
-             * @default false
-             */
-            truncado: boolean;
-        };
-        /**
-         * ResolucionIn
-         * @description Resolución de una objeción (D-12).
-         */
-        app__modules__recepcion__esquemas__ResolucionIn: {
-            /** Resolucion */
-            resolucion: string;
-        };
     };
     responses: never;
     parameters: never;
@@ -8187,7 +8187,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__modules__envios__esquemas__ResolucionOut"];
+                    "application/json": components["schemas"]["ResolucionOut"];
                 };
             };
             /** @description Validation Error */
@@ -10810,7 +10810,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["app__modules__recepcion__esquemas__ResolucionIn"];
+                "application/json": components["schemas"]["ResolucionIn"];
             };
         };
         responses: {
@@ -12994,7 +12994,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["app__modules__conflictos__esquemas__ResolucionIn"];
+                "application/json": components["schemas"]["ResolucionConflictoIn"];
             };
         };
         responses: {
@@ -13004,7 +13004,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__modules__conflictos__esquemas__ResolucionOut"];
+                    "application/json": components["schemas"]["ResolucionConflictoOut"];
                 };
             };
             /** @description CONFLICTO_NO_ENCONTRADO */

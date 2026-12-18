@@ -224,3 +224,13 @@ def test_acciones_permitidas() -> None:
     assert acciones("REPROGRAMADO", "ABIERTO", "EN_RUTA") == ["DESCARTAR"]
     assert acciones("ENTREGA", "APLICADO", "ENTREGADO") == []
     assert acciones("ENTREGA", "DESCARTADO", "FALTANTE") == []
+
+
+def test_reportado_tolera_valores_que_no_validan() -> None:
+    """El payload de un ítem rechazado puede no validar: fecha y recaudo ilegibles salen null, nunca 500; sin
+    punto pero con `ubicacion_falta`, la marca SIN_COORDENADAS (plan 09: cobertura del módulo al 100 %)."""
+    campos = consulta._reportado(
+        {"fecha_acordada": "2026-13-40", "recaudo": "no-es-numero", "ubicacion_falta": "SIN_PERMISO"}
+    )
+    assert (campos["fecha_acordada"], campos["recaudo"]) == (None, None)
+    assert campos["marca_ubicacion"] == "SIN_COORDENADAS" and "mapa" not in campos
