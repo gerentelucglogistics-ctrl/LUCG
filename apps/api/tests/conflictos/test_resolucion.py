@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.conflictos import registro
 from app.modules.conflictos.resolucion import NAMESPACE_CONFLICTOS
 from app.modules.envios.estados import TipoEvento
 from app.modules.envios.servicio import registrar_evento
@@ -46,6 +47,7 @@ _CONFLICTO = text(
     " receptor_documento_tipo, payload from app.conflictos_sync where id = :id"
 )
 _EVIDENCIAS = text("select count(*) from app.evidencias_entrega where conflicto_id = :c")
+_HOJA_DEL_CONFLICTO = text("select hoja_ruta_id from app.conflictos_sync where id = :id")
 _AUDITORIA = text(
     "select count(*) from app.auditoria where accion = 'CORRECCION' and objeto = 'envios' and objeto_id = :e"
 )
@@ -442,3 +444,55 @@ def test_sin_idempotency_key_400(
     _, c = cerrada
     r = _resolver(api, cabeceras, c.id, clave=None)
     assert (r.status_code, r.json()["title"]) == (400, "IDEMPOTENCY_KEY_REQUERIDA")
+
+
+def test_recaudo_de_bulto_en_hoja_ajena_no_se_cobra_y_avisa_otra_hoja(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    contexto: Contexto,
+) -> None:
+    """CR-01: B reporta la entrega de un bulto que ya está en la hoja de A (LO_TIENE_OTRO). Aplicar no cobra
+    en la hoja de A (el dinero lo tiene B), la CORRECCION no queda atribuida a la hoja de A y la bandeja
+    avisa OTRA_HOJA antes de aplicar."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1, reglas=_CON_RECAUDO, monto_recaudo=RECAUDO)
+    c = conflicto_entrega(s, contexto("repartidor_b", hoja=None), lista, motivo="LO_TIENE_OTRO")
+    detalle = api.get(f"{URL}/{c.id}", headers=cabeceras("coordinador"))
+    assert detalle.status_code == 200, detalle.text
+    assert [a["codigo"] for a in detalle.json()["avisos"]] == ["OTRA_HOJA"]
+    r = _resolver(api, cabeceras, c.id)
+    assert r.status_code == 200, r.text
+    assert r.json()["recaudo_cobrado"] is False and "hoja" in r.json()["aviso_recaudo"]
+    assert _cobros(s, lista.envio_id) == []
+    assert _correcciones(s, lista.envio_id)[0]["payload"]["hoja_ruta_id"] is None
+
+
+_HOJA_VIGENTE_ANTERIOR = text(
+    "select b.id, b.hoja_ruta_id from unnest(cast(:b as uuid[])) with ordinality as p(id, n)"
+    " join app.bultos b on b.id = p.id where b.envio_id = :e order by p.n"
+)
+
+
+def test_recaudo_conflicto_con_hoja_de_otro_repartidor_no_se_cobra(
+    monkeypatch: pytest.MonkeyPatch,
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    contexto: Contexto,
+) -> None:
+    """CR-01 (defensa para conflictos registrados antes de la corrección): si la hoja guardada no es del
+    repartidor que reportó, aplicar no cobra en ella y avisa."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1, reglas=_CON_RECAUDO, monto_recaudo=RECAUDO)
+    # Como lo dejaba el registro anterior: la hoja vigente del bulto (la de A), sin mirar de quién es.
+    with monkeypatch.context() as m:
+        m.setattr(registro, "_HOJA_VIGENTE", _HOJA_VIGENTE_ANTERIOR)
+        c = conflicto_entrega(s, contexto("repartidor_b", hoja=None), lista, motivo="LO_TIENE_OTRO")
+    assert _uno(s, _HOJA_DEL_CONFLICTO, id=c.id)["hoja_ruta_id"] == lista.hoja_id
+    r = _resolver(api, cabeceras, c.id)
+    assert r.status_code == 200, r.text
+    assert r.json()["recaudo_cobrado"] is False and "otro repartidor" in r.json()["aviso_recaudo"]
+    assert _cobros(s, lista.envio_id) == []

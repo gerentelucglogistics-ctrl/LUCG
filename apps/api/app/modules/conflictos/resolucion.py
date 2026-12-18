@@ -17,10 +17,10 @@ CONFLICTO_RESUELTO.
   todos los bultos ENTREGADO → 409 NADA_QUE_APLICAR. El evento de entrega del teléfono no se registra:
   sobre la hoja CERRADA `registrar_evento` lo rechaza; la CORRECCION parte de `*`.
 - Recaudo (D-08, ADR-034 §9, Pitfall 7): si el ítem traía `recaudo`, el recaudo del envío está PENDIENTE
-  y el conflicto tiene hoja, RECAUDO_COBRADO con el valor reportado (el dinero real), medio EFECTIVO y la
-  hoja del conflicto: queda en poder del repartidor de esa hoja aunque esté CERRADA (no se reabre) y se
-  legaliza por `POST /hojas-ruta/{id}/legalizaciones`. Si difiere del monto, o si no se cobra,
-  `aviso_recaudo` lo dice.
+  y el conflicto tiene hoja del repartidor que reportó (CR-01), RECAUDO_COBRADO con el valor reportado (el
+  dinero real), medio EFECTIVO y la hoja del conflicto: queda en poder del repartidor de esa hoja aunque
+  esté CERRADA (no se reabre) y se legaliza por `POST /hojas-ruta/{id}/legalizaciones`. Si difiere del
+  monto, o si no se cobra, `aviso_recaudo` lo dice.
 - El conflicto queda APLICADO y el documento pasa a null en la misma sentencia: ya va en el payload de la
   CORRECCION (D-07), que solo `/envios/{id}/entregas` muestra, enmascarado.
 
@@ -64,8 +64,9 @@ _E = EstadoOperativo
 _EFECTIVO = "EFECTIVO"
 
 _CONFLICTO = text(
-    "select id, item_id, envio_id, bultos, hoja_ruta_id, tipo, estado, dispositivo_id, hora_dispositivo,"
-    " payload, receptor_documento_tipo, receptor_documento from app.conflictos_sync where id = :id for update"
+    "select id, item_id, envio_id, bultos, hoja_ruta_id, tipo, estado, repartidor_usuario_id, dispositivo_id,"
+    " hora_dispositivo, payload, receptor_documento_tipo, receptor_documento"
+    " from app.conflictos_sync where id = :id for update"
 )
 # Los bultos del conflicto en su orden, con su estado y hoja de hoy (releídos con el envío bloqueado).
 _BULTOS = text(
@@ -78,6 +79,11 @@ _FALTANTE = text(
     " order by hora_servidor desc, id desc limit 1"
 )
 _RECAUDO = text("select monto_recaudo, estado_recaudo::text as estado_recaudo from app.envios where id = :e")
+# La hoja del conflicto es del repartidor que reportó (CR-01; defensa para los registrados antes).
+_HOJA_DEL_REPARTIDOR = text(
+    "select exists (select 1 from app.hojas_ruta h join app.repartidores r on r.id = h.repartidor_id"
+    " where h.id = :h and r.usuario_id = :u)"
+)
 _RESOLVER = text(
     "update app.conflictos_sync set estado = :estado, resuelto_por = :u, resuelto_en = now(),"
     " motivo_resolucion = :m, receptor_documento = null, receptor_documento_tipo = null where id = :id"
@@ -215,7 +221,8 @@ def _aplicar(
 def _cobrar(
     s: Session, actor: uuid.UUID, c: RowMapping, valor: Decimal | None, hoja: str | None, ahora: datetime
 ) -> tuple[bool, str | None]:
-    """RECAUDO_COBRADO del valor reportado si el envío lo tiene PENDIENTE y hay hoja (D-08, Pitfall 7)."""
+    """RECAUDO_COBRADO del valor reportado si el envío lo tiene PENDIENTE y hay hoja del repartidor que
+    reportó (D-08, Pitfall 7, CR-01)."""
     if valor is None:
         return False, None
     envio = s.execute(_RECAUDO, {"e": c["envio_id"]}).mappings().one()
@@ -223,6 +230,8 @@ def _cobrar(
         return False, f"No se cobró el recaudo: el del envío está {envio['estado_recaudo']}"
     if hoja is None:
         return False, "No se cobró el recaudo: el conflicto no tiene hoja de ruta"
+    if not s.execute(_HOJA_DEL_REPARTIDOR, {"h": hoja, "u": c["repartidor_usuario_id"]}).scalar_one():
+        return False, "No se cobró el recaudo: la hoja del conflicto es de otro repartidor"
     registrar_evento(
         s,
         EventoNuevo(

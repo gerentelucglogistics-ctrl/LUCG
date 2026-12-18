@@ -46,7 +46,8 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
      que perder un hecho.
 2. **Tabla `app.conflictos_sync` (D-02, D-07).** Migración 0028. Columnas: `id` (uuid PK, sin default), `item_id`,
    `cuenta_id` (la del **envío real**, nunca del cliente; regla 1), `envio_id`, `bultos uuid[]`, `hoja_ruta_id` (hoja
-   vigente del primer bulto al rechazar; null si no tiene), `tipo`, `motivo`, `repartidor_usuario_id`,
+   vigente del primer bulto al rechazar **si es del repartidor que reportó**; null si no tiene o si es de otro
+   repartidor, CR-01 de la revisión de 3.5), `tipo`, `motivo`, `repartidor_usuario_id`,
    `dispositivo_id`, `lote_id` (primer lote en que llegó), `hora_dispositivo`, `hora_servidor` (default `now()`),
    `ultimo_en`, `veces`, `huella`, `payload` jsonb (completo **sin** el documento), `receptor_documento_tipo` y
    `receptor_documento` (columnas aparte, D-07), `estado` (`ABIERTO` | `APLICADO` | `DESCARTADO`, default `ABIERTO`),
@@ -138,7 +139,8 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
      dinero real), `medio EFECTIVO`, `entrega_id`, `conflicto_id` y `hoja_ruta_id` del conflicto. Queda en poder del
      repartidor de esa hoja aunque esté CERRADA; la legalización por envío de 3.4 ya admite CERRADA. La respuesta
      avisa si el valor difiere del monto (`RECAUDO_DISTINTO` como aviso, no como bloqueo).
-   - Si el recaudo ya no está PENDIENTE, o el conflicto no tiene hoja: no se cobra y la respuesta lo avisa.
+   - Si el recaudo ya no está PENDIENTE, o el conflicto no tiene hoja, o su hoja no es del repartidor que reportó
+     (CR-01: el efectivo nunca queda en poder de otro repartidor): no se cobra y la respuesta lo avisa.
    - La hoja **no se reabre**.
 10. **Teléfono ante el rechazo (D-10, D-09).** En «No se pudo subir», un rechazo con `conflicto = true` dice «El
     coordinador lo revisa» y que no hay nada más que hacer. «Entendido» borra el ítem de la cola; sus fotos **no** se
@@ -188,7 +190,7 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
 ## Límites conocidos
 - Los teléfonos con la app de 3.4 retienen las fotos de los ítems rechazados hasta que se actualicen; mientras tanto el
   coordinador ve «faltan N evidencias» en el conflicto.
-- Un conflicto sin hoja (`SIN_HOJA`, bulto sin hoja vigente) no cobra el recaudo al aplicar; el coordinador lo resuelve
+- Un conflicto sin hoja (`SIN_HOJA`, bulto sin hoja vigente, o bulto ya en la hoja de otro repartidor) no cobra el recaudo al aplicar; el coordinador lo resuelve
   con los flujos de recaudo existentes.
 - El teléfono no recibe la decisión del coordinador (diferido, D-10). Los conflictos abiertos no vencen solos ni
   notifican (fuera de la fase).

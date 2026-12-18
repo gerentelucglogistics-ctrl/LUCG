@@ -243,3 +243,16 @@ def test_sube_la_foto_declarada_contra_el_conflicto(
         headers={**tel, "Idempotency-Key": str(otra)},
     )
     assert (r.status_code, r.json()["title"]) == (422, "EVIDENCIA_DISTINTA")
+
+
+def test_registrar_hoja_de_otro_repartidor_queda_sin_hoja(
+    sesion_lucg: Session, entrega_lista: FabricaEntrega, contexto: Contexto
+) -> None:
+    """CR-01: la hoja del conflicto es la del repartidor que reportó; si el bulto ya está en la hoja de otro
+    (LO_TIENE_OTRO, NO_EN_TU_HOJA...), el conflicto queda sin hoja: el recaudo no va a la custodia ajena."""
+    lista = entrega_lista(bultos=1)  # en la hoja del repartidor A
+    ctx_b = contexto("repartidor_b", hoja=None)
+    con = item_entrega(lista)
+    assert registrar(sesion_lucg, ctx_b, con.item, "LO_TIENE_OTRO") is True
+    f = _conflicto(sesion_lucg, evento_id_sync(ctx_b.actor, con.item.id))
+    assert (f["repartidor_usuario_id"], f["hoja_ruta_id"]) == (ctx_b.actor, None)

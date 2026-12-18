@@ -8,8 +8,10 @@ en un SAVEPOINT propio, solo con códigos de negocio (`clasificacion.es_de_negoc
 - `registrar`: guarda el ítem completo en `app.conflictos_sync` con id = `evento_id_sync(actor, ítem)`. El
   envío y la cuenta salen del envío real (payload `envio_id` o el envío del `bulto_id`), nunca de lo que diga
   el teléfono (T-3.5-15); solo se guardan los bultos del payload que son de ese envío, y la hoja es la vigente
-  del primero. Sin envío resoluble no escribe nada y devuelve False. El documento del receptor va a sus
-  columnas y nunca al jsonb (D-07). Upsert por id: dos lotes concurrentes dejan una sola fila con `veces = 2`.
+  del primero si es del repartidor que reportó (CR-01: si el bulto ya está en la hoja de otro, null; así el
+  recaudo nunca queda en la custodia de otro repartidor y la bandeja avisa OTRA_HOJA). Sin envío resoluble
+  no escribe nada y devuelve False. El documento del receptor va a sus columnas y nunca al jsonb (D-07).
+  Upsert por id: dos lotes concurrentes dejan una sola fila con `veces = 2`.
   La primera vez declara las evidencias del payload contra el conflicto (D-09) en su propio SAVEPOINT: una
   lista que no valida o un id de evidencia ya usado por otro ítem dejan el conflicto sin evidencias, nunca
   sin conflicto.
@@ -45,10 +47,15 @@ _PREVIO = text("select huella, motivo from app.conflictos_sync where id = :id fo
 _SUMAR = text("update app.conflictos_sync set veces = veces + 1, ultimo_en = now() where id = :id")
 _ENVIO = text("select cuenta_id from app.envios where id = :e")
 _ENVIO_DE_BULTO = text("select envio_id from app.bultos where id = :b")
-# Los bultos del payload que son del envío, en el orden del payload; el primero da la hoja vigente.
+# Los bultos del payload que son del envío, en el orden del payload; el primero da la hoja vigente, solo si
+# es del repartidor que reportó (CR-01): la de otro repartidor no es la suya (LO_TIENE_OTRO, NO_EN_TU_HOJA…).
 _HOJA_VIGENTE = text(
-    "select b.id, b.hoja_ruta_id from unnest(cast(:b as uuid[])) with ordinality as p(id, n)"
-    " join app.bultos b on b.id = p.id where b.envio_id = :e order by p.n"
+    "select b.id, case when r.usuario_id = :u then b.hoja_ruta_id end as hoja_ruta_id"
+    " from unnest(cast(:b as uuid[])) with ordinality as p(id, n)"
+    " join app.bultos b on b.id = p.id"
+    " left join app.hojas_ruta h on h.id = b.hoja_ruta_id"
+    " left join app.repartidores r on r.id = h.repartidor_id"
+    " where b.envio_id = :e order by p.n"
 )
 _UPSERT = text(
     "insert into app.conflictos_sync (id, item_id, cuenta_id, envio_id, bultos, hoja_ruta_id, tipo, motivo,"
@@ -150,7 +157,7 @@ def registrar(s: Session, ctx: ContextoLote, item: ItemSyncIn, motivo: str) -> b
     if envio_id is None:
         return False
     cuenta_id = s.execute(_ENVIO, {"e": envio_id}).scalar_one_or_none()
-    propios = s.execute(_HOJA_VIGENTE, {"b": bultos, "e": envio_id}).all()
+    propios = s.execute(_HOJA_VIGENTE, {"b": bultos, "e": envio_id, "u": ctx.actor}).all()
     if cuenta_id is None or not propios:
         return False
     payload, documento_tipo, documento = _sin_documento(item.payload)
