@@ -856,6 +856,7 @@ Plans:
 - [ ] 03.5-19-PLAN.md — (ola 12, humano) compuerta H3: ruta sin señal, cierre y reconexión
 - [ ] 03.5-20-PLAN.md — (ola 13) compuerta H3: verificación, aplicar desde la bandeja e informe
 - [ ] 03.5-21-PLAN.md — (ola 14) trazabilidad, ciclo 2 y promover-prod
+- [ ] 03.5-22-PLAN.md — (ola 11, cierre de brecha) WR-05 de la revisión: avisos SIN_RELACION y TELEFONO_REVOCADO, sin evidencias de teléfono revocado (decisión del 2026-12-18; llega a dev en el ciclo 2)
 
 ### Phase 03.5.1: Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta elegida usa el conector (INSERTED)
 
@@ -879,6 +880,17 @@ opción 1.
 Plans:
 
 - [ ] TBD (run /gsd:plan-phase 03.5.1 to break down)
+
+### Phase 03.5.1.1: Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx (INSERTED)
+
+**Goal:** [Urgent work - to be planned]
+**Requirements**: TBD
+**Depends on:** Phase 3.5.1
+**Plans:** 0 plans
+
+Plans:
+
+- [ ] TBD (run /gsd:plan-phase 03.5.1.1 to break down)
 
 ### Phase 4.1: Devoluciones a aliado y a IMILE con acta
 
