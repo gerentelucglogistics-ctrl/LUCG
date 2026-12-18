@@ -37,6 +37,10 @@ Notas para 3.5 (de 3.4):
   día, ampliar el grupo.
 - **Inestable conocido de 3.2:** `driver-sin-red.spec.ts` prueba 2 en `local-driver` con 6 workers
   (`deferred-items.md` de 3.4); en el plan 03.4-20 pasó.
+- **`ventana_vence` en la ruta descargada (decidido por el desarrollador el 2026-12-18, `03.4-HUMAN-UAT.md` punto 1):**
+  el teléfono deja reprogramar hasta hoy + 7 sin conocer la ventana; fuera de ella la API rechaza el REPROGRAMADO con
+  `FECHA_FUERA_DE_VENTANA` (la novedad sí queda). 3.5 lleva `ventana_vence` (o la fecha máxima permitida) a la ruta
+  descargada y a la lista «Novedades» y limita los selectores de fecha.
 - **Compuerta H3 con teléfonos reales:** cámara y GPS de la novedad y de la entrega, firma con el dedo y ruta completa
   sin señal (puntos 1–4 de `03.3-HUMAN-UAT.md` y «Verificaciones solo manuales» de 3.4).
 
