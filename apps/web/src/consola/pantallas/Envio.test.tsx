@@ -81,6 +81,7 @@ function responder(resolver: unknown, detalle: unknown = { data: ENVIO }, custod
     if (ruta === "/api/v1/envios/{envio_id}") return detalle;
     if (ruta === "/api/v1/envios/{envio_id}/custodia") return typeof custodia === "function" ? custodia() : custodia;
     if (ruta === "/api/v1/bodega/zonas" || ruta === "/api/v1/bodega/motivos-bloqueo") return { data: [] };
+    if (ruta === "/api/v1/envios/{envio_id}/entregas" || ruta === "/api/v1/envios/{envio_id}/novedades") return { data: [] };
     return { data: {} };
   });
 }
@@ -653,5 +654,122 @@ describe("Prueba de entrega (D-03, D-04, D-10, D-20)", () => {
     await waitFor(() => expect(GET.mock.calls.some(([ruta]) => ruta === "/api/v1/yo")).toBe(true));
     expect(item).not.toHaveTextContent("Recibió");
     expect(llamadasEntregas()).toBe(0);
+  });
+});
+
+describe("Prueba de la novedad (D-02, Hallazgo 5)", () => {
+  const RUTA = "/api/v1/envios/{envio_id}/novedades";
+  const llamadasNovedades = () => GET.mock.calls.filter(([ruta]) => ruta === RUTA).length;
+
+  function novedad(extra: Record<string, unknown> = {}) {
+    return {
+      novedad_id: "n1",
+      hora: "2026-12-16T19:30:00Z",
+      hora_dispositivo: "2026-12-16T19:28:00Z",
+      bultos: ["b1"],
+      causa: "AUSENTE",
+      causa_nombre: "Destinatario ausente",
+      nota: "Nadie abre, vecina dice que vuelven el lunes",
+      repartidor_nombre: "Pedro Gómez",
+      mapa: "https://www.google.com/maps/search/?api=1&query=7.88%2C-76.63",
+      precision_m: 150,
+      marca_ubicacion: "PRECISION_BAJA",
+      evidencias: [
+        { id: "f1", clase: "FOTO", subida: true, url: "https://storage/fachada-firmada", expira_en_segundos: 300 },
+        { id: "f2", clase: "FOTO", subida: false, url: null, expira_en_segundos: null },
+      ],
+      evidencias_pendientes: 1,
+      ...extra,
+    };
+  }
+
+  // El evento trae la causa y el enlace neutro a la prueba; nota, fotos y GPS no (los quita la API).
+  const EVENTO_FALLIDO = {
+    id: "v8",
+    tipo: "INTENTO_FALLIDO",
+    actor_tipo: "USUARIO",
+    hora_servidor: "2026-12-16T19:30:00Z",
+    payload: { causa: "AUSENTE", novedad_id: "n1", hoja_ruta_id: "h1" },
+  };
+
+  function abrirConNovedades(novedades: unknown, conPermiso = true) {
+    if (conPermiso) permisos = ["entregas.ver"];
+    responder(undefined, { data: { ...ENVIO, eventos: [EVENTO_FALLIDO] } });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === RUTA ? (typeof novedades === "function" ? novedades() : novedades) : base(ruta, ...resto),
+    );
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+  }
+
+  it("con entregas.ver muestra causa, nota, repartidor, horas, «Precisión baja», foto firmada y la foto por subir", async () => {
+    const ventana = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      abrirConNovedades({ data: [novedad()] });
+      const tarjeta = await screen.findByTestId("prueba-novedad");
+      const seccion = await within(tarjeta).findByTestId("novedad");
+      expect(within(tarjeta).getByRole("heading", { name: "Novedades" })).toBeInTheDocument();
+      expect(seccion).toHaveTextContent("Novedad del 2026-12-16 14:30");
+      expect(seccion).toHaveTextContent("2026-12-16 14:28");
+      expect(seccion).toHaveTextContent("Destinatario ausente");
+      expect(seccion).toHaveTextContent("Nadie abre, vecina dice que vuelven el lunes");
+      expect(seccion).toHaveTextContent("Pedro Gómez");
+      expect(seccion).toHaveTextContent("Precisión baja (± 150 m)");
+      expect(seccion).toHaveTextContent("Falta 1 foto por subir");
+      expect(within(seccion).getByRole("link", { name: "Ver punto en el mapa" })).toHaveAttribute("rel", "noopener noreferrer");
+      await userEvent.click(within(seccion).getByRole("button", { name: "Ver foto 1" }));
+      expect(ventana).toHaveBeenCalledWith("https://storage/fachada-firmada", "_blank", "noopener,noreferrer");
+      expect(within(seccion).queryByRole("button", { name: "Ver foto 2" })).not.toBeInTheDocument();
+      expect(GET).toHaveBeenCalledWith(RUTA, { params: { path: { envio_id: "e1" } } });
+    } finally {
+      ventana.mockRestore();
+    }
+  });
+
+  it("varias fotos sin subir y sin coordenadas: «Faltan 2 fotos por subir» y «Sin coordenadas»", async () => {
+    abrirConNovedades({
+      data: [novedad({ mapa: null, precision_m: null, marca_ubicacion: "SIN_COORDENADAS", nota: null, evidencias_pendientes: 2 })],
+    });
+    const seccion = await within(await screen.findByTestId("prueba-novedad")).findByTestId("novedad");
+    expect(seccion).toHaveTextContent("Sin coordenadas");
+    expect(seccion).toHaveTextContent("Faltan 2 fotos por subir");
+    expect(seccion).not.toHaveTextContent("Nota");
+    expect(within(seccion).queryByRole("link", { name: "Ver punto en el mapa" })).not.toBeInTheDocument();
+  });
+
+  it("con entregas.ver, el INTENTO_FALLIDO de la línea de tiempo dice la causa por su nombre, sin la nota", async () => {
+    abrirConNovedades({ data: [novedad({ causa_nombre: "Destinatario no estaba" })] });
+    const item = (await screen.findByText("INTENTO_FALLIDO")).closest("li")!;
+    await waitFor(() => expect(item).toHaveTextContent("Causa: Destinatario no estaba"));
+    expect(item).not.toHaveTextContent("Nadie abre");
+    expect(llamadasNovedades()).toBe(1); // la tarjeta y la línea de tiempo comparten una sola consulta
+  });
+
+  it("sin entregas.ver (bodega o cuenta) no monta la sección ni pide /novedades, pero la causa se ve", async () => {
+    abrirConNovedades({ data: [novedad()] }, false);
+    const item = (await screen.findByText("INTENTO_FALLIDO")).closest("li")!;
+    await waitFor(() => expect(GET.mock.calls.some(([ruta]) => ruta === "/api/v1/yo")).toBe(true));
+    expect(item).toHaveTextContent("Causa: Destinatario ausente");
+    expect(screen.queryByTestId("prueba-novedad")).not.toBeInTheDocument();
+    expect(llamadasNovedades()).toBe(0);
+  });
+
+  it("un 500 muestra el error con «Reintentar», vuelve a pedir y no tumba el detalle", async () => {
+    let respuesta: unknown = { data: undefined, error: { title: "ERROR" }, response: { status: 500 } };
+    abrirConNovedades(() => respuesta);
+    const tarjeta = await screen.findByTestId("prueba-novedad");
+    const aviso = await within(tarjeta).findByRole("alert");
+    expect(aviso).toHaveTextContent(/No pudimos cargar las novedades/);
+    expect(screen.getByRole("heading", { name: "LUCG-0001" })).toBeInTheDocument();
+    respuesta = { data: [novedad()] };
+    await userEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    expect(await within(tarjeta).findByTestId("novedad")).toBeInTheDocument();
+    expect(llamadasNovedades()).toBe(2);
+  });
+
+  it("sin novedades muestra el vacío con instrucción", async () => {
+    abrirConNovedades({ data: [] });
+    const tarjeta = await screen.findByTestId("prueba-novedad");
+    expect(await within(tarjeta).findByText("Este envío no tiene novedades registradas")).toBeInTheDocument();
   });
 });
