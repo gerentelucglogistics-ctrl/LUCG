@@ -114,10 +114,12 @@ from app.modules.envios.errores import (
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoSinPermiso,
+    FechaAcordadaInvalida,
     HojaCerrada,
     HojaDeOtroRepartidor,
     HojaInvalida,
     HojaSinSalida,
+    IntentosAgotados,
     MotivoInvalido,
     NoLoTienes,
     PayloadInvalido,
@@ -146,6 +148,7 @@ from app.modules.envios.estados import (
     TipoEvento,
 )
 from app.modules.envios.horas import hora_efectiva
+from app.modules.envios.intentos import INTENTO_EXTRA, politica_del_envio, validar_fecha_acordada
 from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 
@@ -195,6 +198,8 @@ def registrar_evento(
         raise PayloadInvalido(
             "INTENTO_PARCIAL exige bulto_id; la entrega parcial se registra con INTENTO_EXITOSO por bulto"
         )
+    if ev.actor_tipo is ActorTipo.USUARIO:
+        _validar_payload_novedad(ev)  # D-11, D-15, D-16: forma del payload; la fecha, en _registrar
     anotaciones = dict(anotaciones or {})
     _validar_anotaciones(anotaciones)
     actor = _exigir_permiso(s, ev)
@@ -261,12 +266,18 @@ def _registrar(
 
         reglas = reglas_vigentes(s, envio.cuenta_id)
         hora = _hora_servidor(s, envio.id)
+        # Día de Bogotá del hecho (hora efectiva, D-17 de 3.3): el de la fecha acordada (D-08, A6).
+        hecho = hora_efectiva(ev.hora_dispositivo, hora, {CLAVE_SERVIDOR: anotaciones}) or hora
+        dia_del_hecho = hecho.astimezone(BOGOTA).date()
         motivo = _validar_correccion(s, ev, envio.id)
         resultado = aplicar_envio(
             envio.proyeccion, _aplicable(ev, hora), evento_facturable=_facturable(reglas)
         )
         _validar_bodega(s, ev, envio, resultado)  # después de la matriz y antes del custodio (ADR-028 §3)
-        _validar_rutas(s, ev, envio, resultado)  # después de bodega y antes del custodio (ADR-029 §3)
+        # Después de bodega y antes del custodio (ADR-029 §3).
+        _validar_rutas(s, ev, envio, resultado, _Contexto(actor, hora, dia_del_hecho))
+        if ev.tipo is TipoEvento.NOVEDAD_DECISION and "fecha_acordada" in ev.payload:
+            validar_fecha_acordada(ev.payload["fecha_acordada"], dia_del_hecho=dia_del_hecho)
         nueva = resultado.proyeccion
         estado = nueva.estado
         assert estado is not None  # aplicar_envio siempre deja un estado o lanza
@@ -321,6 +332,7 @@ class _Actor:
 
     org_tipo: str
     cuenta_id: uuid.UUID | None
+    roles: frozenset[str] = frozenset()
 
 
 def _ajena(actor: _Actor | None, cuenta_id: uuid.UUID) -> bool:
@@ -368,7 +380,9 @@ def _exigir_permiso(s: Session, ev: EventoNuevo) -> _Actor | None:
     if ev.tipo is TipoEvento.SINIESTRO:
         _validar_siniestro(ev.payload)
     cuenta = fila["cuenta_id"]
-    return _Actor(fila["org_tipo"], None if cuenta is None else uuid.UUID(str(cuenta)))
+    return _Actor(
+        fila["org_tipo"], None if cuenta is None else uuid.UUID(str(cuenta)), frozenset(fila["roles"] or ())
+    )
 
 
 def _validar_siniestro(payload: Mapping[str, Any]) -> None:
@@ -386,6 +400,41 @@ def _validar_siniestro(payload: Mapping[str, Any]) -> None:
     soporte = payload.get("soporte")
     if not isinstance(soporte, str) or not soporte.strip():
         raise PayloadInvalido("El siniestro exige soporte (texto no vacío)")
+
+
+# --- payloads de faltante y decisión (fase 3.4, ADR-033 §7-8) ----------------------------------------
+
+#: Largo máximo de la observación del FALTANTE y del motivo del intento extra (D-11, D-16).
+MAX_TEXTO_NOVEDAD: Final = 500
+#: Decisiones del coordinador o de bodega sobre una novedad (D-15, D-16, ADR-033 §7).
+DECISIONES_NOVEDAD: Final = frozenset({"REINTENTAR", INTENTO_EXTRA, "REPROGRAMAR"})
+
+
+def _texto_corto(valor: Any) -> bool:
+    return _con_texto(valor) and len(valor) <= MAX_TEXTO_NOVEDAD
+
+
+def _validar_payload_novedad(ev: EventoNuevo) -> None:
+    """Forma del payload de FALTANTE y NOVEDAD_DECISION de USUARIO (antes de la matriz, como INTENTO_PARCIAL).
+    Del servicio, no de la derivación: re-derivar lo guardado no lo exige (WR-02). Mensajes sin valores.
+
+    - FALTANTE (D-11): `observacion` no vacía (≤ 500); los responsables siguen en `_servidor` (2.2).
+    - NOVEDAD_DECISION (D-15, D-16): `decision` ∈ DECISIONES_NOVEDAD; INTENTO_EXTRA exige `motivo` (≤ 500);
+      REPROGRAMAR exige `fecha_acordada` (FechaAcordadaInvalida). El rango de la fecha se valida en
+      `_registrar`, con el día del hecho.
+    """
+    payload = ev.payload
+    if ev.tipo is TipoEvento.FALTANTE and not _texto_corto(payload.get("observacion")):
+        raise PayloadInvalido("El faltante exige una observación de hasta 500 caracteres")
+    if ev.tipo is not TipoEvento.NOVEDAD_DECISION:
+        return
+    decision = payload.get("decision")
+    if decision not in DECISIONES_NOVEDAD:
+        raise PayloadInvalido("La decisión debe ser REINTENTAR, INTENTO_EXTRA o REPROGRAMAR")
+    if decision == INTENTO_EXTRA and not _texto_corto(payload.get("motivo")):
+        raise PayloadInvalido("El intento extra exige un motivo de hasta 500 caracteres")
+    if decision == "REPROGRAMAR" and payload.get("fecha_acordada") is None:
+        raise FechaAcordadaInvalida()
 
 
 # --- payloads de bodega e invariante de zona (fase 2.5, ADR-028 §1, §3) ---------------------------
@@ -471,12 +520,26 @@ class _Hoja:
     en_curso: bool  # bodega registró la salida y no se ha cerrado (ruta y entrega, D-02 de 3.3)
 
 
-def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultado: AplicacionEnvio) -> None:
+@dataclass(frozen=True)
+class _Contexto:
+    """Lo que `_validar_rutas` necesita del registro: el actor (sus roles), la hora del servidor de la
+    transacción (la política de intentos, D-06) y el día de Bogotá del hecho (la fecha acordada, D-08)."""
+
+    actor: _Actor | None
+    hora: datetime
+    dia_del_hecho: date
+
+
+def _validar_rutas(
+    s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultado: AplicacionEnvio, ctx: _Contexto
+) -> None:
     """Payloads de los eventos de ruta (ADR-029 §3, D-17). Del servicio y no de la derivación: re-derivar lo
     guardado no los exige (WR-02). Va después de `_validar_bodega` (un envío sin zona es ZONA_REQUERIDA) y
     antes del custodio, dentro del SAVEPOINT; aplica a toda puerta y a todo actor.
 
-    - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA.
+    - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA, y el envío
+      sin intentos agotados a la hora del servidor (`envios.intentos.politica_del_envio`; si no,
+      IntentosAgotados 409; D-06). Un intento extra posterior al último fallido lo deja asignar (A5).
     - DESASIGNADO: `hoja_ruta_id` = la hoja vigente de cada bulto; sin hoja vigente (ASIGNADO por
       CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`.
     - CUSTODIA_REPARTIDOR desde ASIGNADO: `{hoja_ruta_id, vehiculo_id}` de la hoja vigente del bulto (sin
@@ -486,10 +549,17 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
       hoja de hoy (Bogotá; WR-05) del actor no CERRADA y `entrega_repartidor_id` = `custodia_id` previo del
       bulto (`usuarios.id`, Pitfall 12); nunca `custodia_id` (Pitfall 6).
     - Recogida desde PENDIENTE_RECOGIDA y troncal desde GUIA_CREADA (H5): sin hoja (Pitfall 5).
-    - RUTA_INICIADA e INTENTO_EXITOSO (D-02, D-22 de 3.3, ADR-031): `{hoja_ruta_id, vehiculo_id}` de la hoja
-      vigente del bulto (si no, HojaInvalida), del actor (HojaDeOtroRepartidor 409), no CERRADA (HojaCerrada),
-      EN_CURSO (HojaSinSalida 409: falta la salida de bodega) y el bulto bajo custodia REPARTIDOR del actor
-      (NoLoTienes 409). Sin exigir la hoja de hoy: una hoja EN_CURSO de ayer sigue valiendo (D-22).
+    - RUTA_INICIADA, INTENTO_EXITOSO e INTENTO_FALLIDO (D-02, D-22 de 3.3, ADR-031; D-01, D-17 de 3.4):
+      `{hoja_ruta_id, vehiculo_id}` de la hoja vigente del bulto (si no, HojaInvalida), del actor
+      (HojaDeOtroRepartidor 409), no CERRADA (HojaCerrada), EN_CURSO (HojaSinSalida 409: falta la salida de
+      bodega) y el bulto bajo custodia REPARTIDOR del actor (NoLoTienes 409). Sin exigir la hoja de hoy: una
+      hoja EN_CURSO de ayer sigue valiendo (D-22).
+    - REPROGRAMADO (D-08 de 3.4): `hoja_ruta_id` = la hoja vigente del bulto para todo actor (si falta o
+      difiere, HojaInvalida; `vehiculo_id` no se exige), no CERRADA; el repartidor de la hoja necesita la
+      custodia (NoLoTienes), otro repartidor no reprograma (HojaDeOtroRepartidor) y el coordinador o el
+      superadministrador reprograma sin custodia. `fecha_acordada`, si viene: YYYY-MM-DD entre el día de
+      Bogotá del hecho y 7 días después (FechaAcordadaInvalida 422, A6).
+    - FALTANTE y NOVEDAD_DECISION de USUARIO: forma del payload en `_validar_payload_novedad` (D-11, D-15).
     - INTENTO_PARCIAL de USUARIO sin `bulto_id` se rechaza antes, en `registrar_evento` (D-05 de 3.3).
     Mensajes sin el uuid recibido (T-3.1-25): HojaInvalida 422, HojaCerrada 409.
     """
@@ -503,6 +573,8 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
             raise HojaInvalida("El vehículo y el repartidor deben ser los de la hoja de ruta")
         if hoja.cerrada:
             raise HojaCerrada()
+        if politica_del_envio(s, envio.id, ctx.hora).agotado:  # D-06, T-3.4-16: toda puerta
+            raise IntentosAgotados()
         return
     if ev.tipo not in _RUTAS_POR_BULTO:
         return
@@ -516,6 +588,8 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
                 raise HojaInvalida("La recogida y el viaje troncal no llevan hoja de ruta")
         elif ev.tipo in _EN_RUTA:
             _validar_en_ruta(s, ev, previo)
+        elif ev.tipo is TipoEvento.REPROGRAMADO:
+            _validar_reprogramado(s, ev, previo, ctx)
         elif ev.tipo is TipoEvento.CUSTODIA_REPARTIDOR:  # desde ASIGNADO
             _validar_recepcion(s, ev, previo.hoja_ruta_id)
         else:  # TRANSFERENCIA desde EN_PODER_REPARTIDOR
@@ -523,11 +597,22 @@ def _validar_rutas(s: Session, ev: EventoNuevo, envio: _EnvioBloqueado, resultad
 
 
 #: Eventos de ruta que se validan bulto por bulto según el origen (ASIGNADO no depende del origen).
-#: Iniciar ruta y entregar: hoja vigente EN_CURSO del actor y bulto en su poder (D-02, D-22 de 3.3).
-_EN_RUTA = frozenset({TipoEvento.RUTA_INICIADA, TipoEvento.INTENTO_EXITOSO})
+#: Iniciar ruta, entregar y registrar la novedad: hoja vigente EN_CURSO del actor y bulto en su poder (D-02,
+#: D-22 de 3.3; D-01, D-17 de 3.4).
+_EN_RUTA = frozenset({TipoEvento.RUTA_INICIADA, TipoEvento.INTENTO_EXITOSO, TipoEvento.INTENTO_FALLIDO})
 _RUTAS_POR_BULTO = (
-    frozenset({TipoEvento.DESASIGNADO, TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.TRANSFERENCIA}) | _EN_RUTA
+    frozenset(
+        {
+            TipoEvento.DESASIGNADO,
+            TipoEvento.CUSTODIA_REPARTIDOR,
+            TipoEvento.TRANSFERENCIA,
+            TipoEvento.REPROGRAMADO,
+        }
+    )
+    | _EN_RUTA
 )
+#: Roles que reprograman sin la custodia del bulto (D-08 de 3.4: la decisión del coordinador).
+_REPROGRAMAN_SIN_CUSTODIA = frozenset({"coordinador", "superadministrador"})
 #: Orígenes H5 sin hoja: acta de recogida (CUSTODIA_REPARTIDOR) y viaje troncal (TRANSFERENCIA).
 _ORIGENES_SIN_HOJA = frozenset({EstadoOperativo.PENDIENTE_RECOGIDA, EstadoOperativo.GUIA_CREADA})
 
@@ -560,8 +645,8 @@ def _validar_recepcion(s: Session, ev: EventoNuevo, vigente: uuid.UUID | None) -
 
 
 def _validar_en_ruta(s: Session, ev: EventoNuevo, previo: EstadoBulto) -> None:
-    """RUTA_INICIADA e INTENTO_EXITOSO: la hoja vigente del bulto, del actor, no CERRADA, EN_CURSO, con su
-    vehículo, y el bulto bajo custodia del actor. Sin `de_hoy` (D-22)."""
+    """RUTA_INICIADA, INTENTO_EXITOSO e INTENTO_FALLIDO: la hoja vigente del bulto, del actor, no CERRADA,
+    EN_CURSO, con su vehículo, y el bulto bajo custodia del actor. Sin `de_hoy` (D-22)."""
     if previo.hoja_ruta_id is None:
         raise HojaInvalida("El bulto no está en una hoja de ruta")
     hoja = _hoja(s, previo.hoja_ruta_id)
@@ -578,6 +663,25 @@ def _validar_en_ruta(s: Session, ev: EventoNuevo, previo: EstadoBulto) -> None:
         raise HojaInvalida("La hoja de ruta y el vehículo deben ser los de la hoja en la que está el bulto")
     if previo.custodia_tipo is not TipoCustodia.REPARTIDOR or previo.custodia_id != ev.actor_id:
         raise NoLoTienes()
+
+
+def _validar_reprogramado(s: Session, ev: EventoNuevo, previo: EstadoBulto, ctx: _Contexto) -> None:
+    """REPROGRAMADO (D-08 de 3.4): la hoja vigente del bulto en el payload, no CERRADA; su repartidor con la
+    custodia o un coordinador; la fecha acordada en el horizonte si viene."""
+    if previo.hoja_ruta_id is None:
+        raise HojaInvalida("El bulto no está en una hoja de ruta")
+    if _uuid_del_payload(ev.payload, "hoja_ruta_id") != previo.hoja_ruta_id:
+        raise HojaInvalida("La hoja de ruta debe ser la hoja en la que está el bulto")
+    hoja = _hoja(s, previo.hoja_ruta_id)
+    if hoja.cerrada:
+        raise HojaCerrada()
+    if hoja.usuario_id == ev.actor_id:
+        if previo.custodia_tipo is not TipoCustodia.REPARTIDOR or previo.custodia_id != ev.actor_id:
+            raise NoLoTienes()
+    elif ctx.actor is None or not ctx.actor.roles & _REPROGRAMAN_SIN_CUSTODIA:
+        raise HojaDeOtroRepartidor()
+    if "fecha_acordada" in ev.payload:
+        validar_fecha_acordada(ev.payload["fecha_acordada"], dia_del_hecho=ctx.dia_del_hecho)
 
 
 def _validar_transferencia(s: Session, ev: EventoNuevo, custodio_anterior: uuid.UUID | None) -> None:

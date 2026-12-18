@@ -277,3 +277,31 @@ class NoLoTienes(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("NO_LO_TIENES", "El bulto no está en tu poder", status=409)
+
+
+# --- novedades y política de intentos (fase 3.4, ADR-033) -------------------------------------------
+# Mensajes sin valores: ni la fecha ni el envío recibidos (T-3.1-25, T-3.4-18).
+
+
+class IntentosAgotados(ErrorDominio):
+    """El envío ya usó los intentos del contrato o su ventana pasó: no se asigna a una hoja hasta que el
+    coordinador autorice un intento extra (D-06, ADR-033 §6). En toda puerta (asignar y mover). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "INTENTOS_AGOTADOS",
+            "El envío agotó sus intentos de entrega; el coordinador debe decidir",
+            status=409,
+        )
+
+
+class FechaAcordadaInvalida(ErrorDominio):
+    """La fecha acordada no es una fecha YYYY-MM-DD entre el día del hecho (Bogotá) y los 7 días siguientes
+    (D-08, A6). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "FECHA_ACORDADA_INVALIDA",
+            "La fecha acordada debe estar entre hoy y los próximos 7 días",
+            status=422,
+        )
