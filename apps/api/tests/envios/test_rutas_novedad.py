@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import ErrorDominio
 from app.modules.envios.errores import (
     FechaAcordadaInvalida,
+    FechaFueraDeVentana,
     HojaCerrada,
     HojaDeOtroRepartidor,
     HojaInvalida,
@@ -50,7 +51,7 @@ from tests.envios.conftest import (
     retornar_bulto,
     zona_de_catalogo,
 )
-from tests.fabricas import crear_actor, crear_cuenta
+from tests.fabricas import crear_actor, crear_contrato, crear_cuenta
 
 E = EstadoOperativo
 T = TipoEvento
@@ -96,8 +97,11 @@ def _en_ruta(s: Session, actores: Actores) -> tuple[uuid.UUID, HojaPrueba]:
     return envio, hoja_de(s, actores["repartidor"])
 
 
-def _con_novedad(s: Session, actores: Actores) -> tuple[uuid.UUID, HojaPrueba]:
-    envio, _ = envio_dos_bultos(s, crear_cuenta(s))
+def _con_novedad(s: Session, actores: Actores, **reglas: Any) -> tuple[uuid.UUID, HojaPrueba]:
+    cuenta = crear_cuenta(s)
+    if reglas:
+        crear_contrato(s, cuenta, reglas)
+    envio, _ = envio_dos_bultos(s, cuenta)
     llevar_a_novedad(s, actores, envio)
     return envio, hoja_de(s, actores["repartidor"])
 
@@ -261,13 +265,24 @@ def test_intento_fallido_sin_la_hoja_vigente(sesion_lucg: Session, actores: Acto
 
 @pytest.mark.parametrize("dias", [None, 0, 2, 7])
 def test_reprogramado_del_repartidor(sesion_lucg: Session, actores: Actores, dias: int | None) -> None:
+    """A6: del día del hecho a 7 días después; con una ventana de 10 días (WR-03: la fecha debe caber en la
+    ventana del contrato, ver `test_reprogramado_fuera_de_la_ventana`)."""
     s = sesion_lucg
-    envio, hoja = _con_novedad(s, actores)
+    envio, hoja = _con_novedad(s, actores, intentos_ventana_dias=10)
     extra = {} if dias is None else {"fecha_acordada": (_hoy() + timedelta(days=dias)).isoformat()}
     r = registrar_evento(s, _reprogramado(actores["repartidor"], envio, hoja, **extra))
     assert r.estado_operativo is E.REPROGRAMADO
     assert _estados(s, envio) == ["REPROGRAMADO"] * 2
     comparar_con_derivacion(s, envio)
+
+
+def test_reprogramado_fuera_de_la_ventana(sesion_lucg: Session, actores: Actores) -> None:
+    """WR-03 (revisión de 3.4): con la ventana por defecto (3 días desde hoy), el día 3 ya no cabe."""
+    s = sesion_lucg
+    envio, hoja = _con_novedad(s, actores)
+    fecha = (_hoy() + timedelta(days=3)).isoformat()
+    ev = _reprogramado(actores["repartidor"], envio, hoja, fecha_acordada=fecha)
+    assert _rechaza(s, envio, ev, FechaFueraDeVentana) == ("FECHA_FUERA_DE_VENTANA", 422)
 
 
 @pytest.mark.parametrize("fecha", ["ayer", "mas_ocho", "no-fecha", "2026/12/20"])
@@ -415,8 +430,8 @@ def test_decision_sobre_devuelto_bodega(
 ) -> None:
     s = sesion_lucg
     envio = _devuelto(s, actores)
-    if payload.get("fecha_acordada") == "hoy":
-        payload = payload | {"fecha_acordada": (_hoy() + timedelta(days=3)).isoformat()}
+    if payload.get("fecha_acordada") == "hoy":  # el último día de la ventana por defecto (WR-03)
+        payload = payload | {"fecha_acordada": (_hoy() + timedelta(days=2)).isoformat()}
     r = registrar_evento(s, de_usuario(actores, T.NOVEDAD_DECISION, envio_id=envio, payload=payload))
     assert r.estado_operativo is E.DISPONIBLE_ASIGNACION
     comparar_con_derivacion(s, envio)

@@ -4,7 +4,12 @@
 -- (1) Columnas regreso_* de app.hojas_ruta: el regreso se registra como la salida (quién recibe, hora del
 --     servidor en UTC, hora del dispositivo y kilometraje).
 -- (2) Check hojas_ruta_regreso: la hoja está CERRADA si y solo si tiene regreso_en. Hasta 3.4 ninguna puerta
---     escribía CERRADA (el plan 20 lo confirma en dev antes del ciclo 1).
+--     escribía CERRADA (el plan 20 lo confirma en dev antes del ciclo 1), pero el trigger de 0021 lo permitía
+--     a mano: se agrega NOT VALID y se valida solo si no hay una CERRADA sin regreso_en; si la hay, queda NOT
+--     VALID con un WARNING (rige para filas nuevas y cambios) en vez de abortar la migración, y no se inventa
+--     un regreso (IN-03 de la revisión de 3.4). Check hojas_ruta_regreso_datos: los demás datos del regreso
+--     (quién recibe, hora del dispositivo, km) solo con la hoja CERRADA; mismo trato. Ambos checks se
+--     agregaron en la revisión de 3.4, antes de que 0026 llegara a dev.
 -- (3) app.hoja_ruta_transiciones(): todo el cuerpo de 0021 más «el regreso pasa de null a valor una sola vez».
 -- Idempotente: se puede reejecutar sin duplicar ni fallar.
 -- Este archivo no se edita una vez aplicado; los cambios van en una migración nueva.
@@ -20,9 +25,28 @@ comment on column app.hojas_ruta.regreso_en is 'Hora del servidor (UTC, regla 7)
 comment on column app.hojas_ruta.regreso_hora_dispositivo is 'Hora del dispositivo al registrar el regreso (regla 7).';
 comment on column app.hojas_ruta.regreso_km is 'Kilometraje del vehículo al regreso (opcional, >= 0).';
 
--- (2) CERRADA si y solo si hay regreso (R34) --------------------------------------
+-- (2) CERRADA si y solo si hay regreso (R34); el regreso, solo en la CERRADA (IN-03) -----
 alter table app.hojas_ruta drop constraint if exists hojas_ruta_regreso;
-alter table app.hojas_ruta add constraint hojas_ruta_regreso check ((estado = 'CERRADA') = (regreso_en is not null));
+alter table app.hojas_ruta add constraint hojas_ruta_regreso
+  check ((estado = 'CERRADA') = (regreso_en is not null)) not valid;
+alter table app.hojas_ruta drop constraint if exists hojas_ruta_regreso_datos;
+alter table app.hojas_ruta add constraint hojas_ruta_regreso_datos
+  check (estado = 'CERRADA'
+         or (regreso_recibido_por is null and regreso_hora_dispositivo is null and regreso_km is null)) not valid;
+do $$
+begin
+  if exists (select 1 from app.hojas_ruta where (estado = 'CERRADA') <> (regreso_en is not null)) then
+    raise warning '0026: hay hojas de ruta CERRADA sin regreso_en; hojas_ruta_regreso queda NOT VALID';
+  else
+    alter table app.hojas_ruta validate constraint hojas_ruta_regreso;
+  end if;
+  if exists (select 1 from app.hojas_ruta where estado <> 'CERRADA' and (regreso_recibido_por is not null
+             or regreso_hora_dispositivo is not null or regreso_km is not null)) then
+    raise warning '0026: hay hojas de ruta abiertas con datos de regreso; hojas_ruta_regreso_datos queda NOT VALID';
+  else
+    alter table app.hojas_ruta validate constraint hojas_ruta_regreso_datos;
+  end if;
+end $$;
 
 -- (3) Transiciones de la hoja (ADR-029 §5, ADR-033 §8) -----------------------------
 create or replace function app.hoja_ruta_transiciones() returns trigger language plpgsql set search_path = '' as $$

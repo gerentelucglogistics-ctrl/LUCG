@@ -105,6 +105,9 @@ class NovedadOut(BaseModel):
     repartidor_nombre: str | None
     hoja_ruta_id: uuid.UUID | None
     ultimo_intento_en: datetime | None
+    #: Las decisiones que `POST /novedades/decisiones` acepta hoy para este envío, calculadas con la misma
+    #: validación (`decisiones.validar_decision`). La consola ofrece exactamente estas (WR-08, regla 5).
+    decisiones_permitidas: list[Decision]
 
 
 class DecisionNovedadIn(BaseModel):

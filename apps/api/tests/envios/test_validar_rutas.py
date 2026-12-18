@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import ErrorDominio
 from app.modules.envios.derivacion import derivar_envio
 from app.modules.envios.errores import (
+    EnPoderRepartidor,
     HojaCerrada,
     HojaDeOtroRepartidor,
     HojaInvalida,
@@ -258,14 +259,40 @@ def _decidir(s: Session, actores: Actores, envio_id: uuid.UUID, payload: dict[st
     registrar_evento(s, de_usuario(actores, T.NOVEDAD_DECISION, envio_id=envio_id, payload=payload))
 
 
-def test_asignado_con_intentos_agotados_se_rechaza(sesion_lucg: Session, actores: Actores) -> None:
-    """D-06, T-3.4-16: fila REPROGRAMADO · ASIGNADO, pero el envío agotó sus intentos (toda puerta)."""
+def test_asignado_reprogramado_con_el_repartidor_409(sesion_lucg: Session, actores: Actores) -> None:
+    """CR-02 (revisión de 3.4): el REPROGRAMADO sigue con el repartidor (custodia REPARTIDOR); asignarlo a
+    otra hoja sin RETORNO_BODEGA dejaría la hoja de origen cerrando sin resolverlo. 409 EN_PODER_REPARTIDOR,
+    antes que la política (aunque esté agotado), y la proyección no cambia."""
     s = sesion_lucg
-    envio, _ = _agotado_reprogramado(s, actores)
+    envio, hoja = _agotado_reprogramado(s, actores)
     otra = _hoja_nueva(s, "EN_CURSO")
-    ev = de_usuario(actores, T.ASIGNADO, envio_id=envio, payload=payload_rutas(T.ASIGNADO, otra))
-    assert _codigo(_rechaza(s, envio, ev, IntentosAgotados)) == ("INTENTOS_AGOTADOS", 409)
-    assert IntentosAgotados().detalle == "El envío agotó sus intentos de entrega; el coordinador debe decidir"
+    for destino in (otra, hoja):  # ni a otra hoja ni de vuelta a la misma
+        ev = de_usuario(actores, T.ASIGNADO, envio_id=envio, payload=payload_rutas(T.ASIGNADO, destino))
+        assert _codigo(_rechaza(s, envio, ev, EnPoderRepartidor)) == ("EN_PODER_REPARTIDOR", 409)
+    assert _hojas(s, envio) == [("REPROGRAMADO", hoja.id)] * 2
+
+
+def test_asignado_reprogramado_no_agotado_tambien_409(sesion_lucg: Session, actores: Actores) -> None:
+    """CR-02: no depende de la política; con intentos disponibles también vuelve primero a bodega."""
+    s = sesion_lucg
+    envio, _ = envio_dos_bultos(s, crear_cuenta(s))
+    llevar_a_novedad(s, actores, envio)
+    hoja = hoja_de(s, actores["repartidor"])
+    reprogramado = nuevo_evento(
+        T.REPROGRAMADO,
+        ActorTipo.USUARIO,
+        actor_id=actores["repartidor"],
+        envio_id=envio,
+        payload=payload_rutas(T.REPROGRAMADO, hoja),
+    )
+    registrar_evento(s, reprogramado)
+    ev = de_usuario(actores, T.ASIGNADO, envio_id=envio, payload=payload_rutas(T.ASIGNADO, _hoja_nueva(s)))
+    _rechaza(s, envio, ev, EnPoderRepartidor)
+    retornar_bulto(s, actores, envio, None, hoja)
+    _decidir(s, actores, envio, {"decision": "REINTENTAR"})
+    otra = _hoja_nueva(s)
+    _asignar(s, actores, envio, otra)  # retornado y reintentado, sí
+    assert _hojas(s, envio) == [("ASIGNADO", otra.id)] * 2
 
 
 def test_asignado_agotado_tras_reintentar_sigue_rechazado(sesion_lucg: Session, actores: Actores) -> None:
@@ -276,6 +303,7 @@ def test_asignado_agotado_tras_reintentar_sigue_rechazado(sesion_lucg: Session, 
     _decidir(s, actores, envio, {"decision": "REINTENTAR"})
     ev = de_usuario(actores, T.ASIGNADO, envio_id=envio, payload=payload_rutas(T.ASIGNADO, _hoja_nueva(s)))
     assert _codigo(_rechaza(s, envio, ev, IntentosAgotados)) == ("INTENTOS_AGOTADOS", 409)
+    assert IntentosAgotados().detalle == "El envío agotó sus intentos de entrega; el coordinador debe decidir"
 
 
 def test_asignado_agotado_con_intento_extra_se_asigna(sesion_lucg: Session, actores: Actores) -> None:

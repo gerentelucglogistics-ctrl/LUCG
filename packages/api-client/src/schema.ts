@@ -4519,6 +4519,8 @@ export interface components {
             };
             /** Corrige Evento Id */
             corrige_evento_id: string | null;
+            /** Causa Nombre */
+            causa_nombre?: string | null;
         };
         /**
          * EvidenciaEntregaOut
@@ -5148,8 +5150,11 @@ export interface components {
          *       de `intentos_maximo`, o la ventana venció el `ventana_vence`); no se asigna hasta que el coordinador
          *       decida (intento extra). Es la excepción a «los avisos no bloquean»: la API lo rechaza también al
          *       escribir (409 INTENTOS_AGOTADOS); la lectura solo informa.
-         *     - `fecha_acordada` (D-08, D-10): en ASIGNABLE, la fecha acordada vigente con el destinatario; solo de
-         *       referencia, no bloquea ni crea la hoja de ese día.
+         *     - EN_PODER_REPARTIDOR (CR-02 de la revisión de 3.4): el bulto (REPROGRAMADO) sigue con el repartidor de
+         *       `otra_hoja`; vuelve primero a bodega con el retorno del cierre de esa hoja. La API rechaza el ASIGNADO
+         *       (409 EN_PODER_REPARTIDOR).
+         *     - `fecha_acordada` (D-08, D-10): en ASIGNABLE y EN_PODER_REPARTIDOR, la fecha acordada vigente con el
+         *       destinatario; solo de referencia, no bloquea ni crea la hoja de ese día.
          *
          *     `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
          *     cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
@@ -5160,7 +5165,7 @@ export interface components {
              * Resultado
              * @enum {string}
              */
-            resultado: "ASIGNABLE" | "EN_ESTA_HOJA" | "EN_OTRA_HOJA" | "RETENIDO" | "NO_ASIGNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "AGOTADO" | "INTENTOS_AGOTADOS";
+            resultado: "ASIGNABLE" | "EN_ESTA_HOJA" | "EN_OTRA_HOJA" | "RETENIDO" | "NO_ASIGNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "AGOTADO" | "INTENTOS_AGOTADOS" | "EN_PODER_REPARTIDOR";
             /** Bulto Id */
             bulto_id?: string | null;
             /** Envio Id */
@@ -5747,6 +5752,8 @@ export interface components {
             hoja_ruta_id: string | null;
             /** Ultimo Intento En */
             ultimo_intento_en: string | null;
+            /** Decisiones Permitidas */
+            decisiones_permitidas: ("REINTENTAR" | "INTENTO_EXTRA" | "REPROGRAMAR")[];
         };
         /**
          * ObjecionIn

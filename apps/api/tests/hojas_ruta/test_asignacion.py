@@ -787,7 +787,7 @@ def test_asignar_ya_en_esta_hoja_con_otra_clave_sin_evento(
     assert len(_eventos_de(s, e.bultos[0])) == 1
 
 
-def test_asignar_reprogramado_en_la_misma_hoja_registra_asignado(
+def test_asignar_reprogramado_en_la_misma_hoja_409_en_poder_del_repartidor(
     sesion_lucg: Session,
     operacion: Actores,
     actores: ActoresRutas,
@@ -795,19 +795,20 @@ def test_asignar_reprogramado_en_la_misma_hoja_registra_asignado(
     coordinador: Principal,
     hoja_a: uuid.UUID,
 ) -> None:
-    """WR-01 (revisión 3.1): un REPROGRAMADO conserva la hoja, pero «ya está en esta hoja» solo vale para un
-    bulto ASIGNADO o con el repartidor; la lectura lo da ASIGNABLE y asignarlo registra ASIGNADO."""
+    """CR-02 (revisión de 3.4; antes WR-01 de 3.1 lo dejaba reasignar): el REPROGRAMADO conserva la hoja y
+    sigue con el repartidor. La lectura lo da EN_PODER_REPARTIDOR con su hoja y asignarlo es 409 sin evento:
+    vuelve primero a bodega por el retorno del cierre."""
     s = sesion_lucg
     e = _disponible(s, cuenta_directo, operacion)
     _reprogramado(s, operacion, actores, e, hoja_a)
     lectura = leer_para_asignar(s, coordinador, hoja_a, codigo=e.codigos[0])
-    assert lectura.resultado == "ASIGNABLE" and lectura.estado_bulto is E.REPROGRAMADO
-    r = asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
-    assert r.resultado == "ASIGNADO" and r.evento_id is not None and r.estado_bulto is E.ASIGNADO
-    assert [ev["tipo"] for ev in _eventos_de(s, e.bultos[0])] == ["ASIGNADO", "ASIGNADO"]
-    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_a)
-    _contexto_coordinador(s)
-    comparar_con_derivacion(s, e.envio_id)
+    assert (lectura.resultado, lectura.estado_bulto) == ("EN_PODER_REPARTIDOR", E.REPROGRAMADO)
+    assert lectura.otra_hoja is not None and lectura.otra_hoja.hoja_ruta_id == hoja_a
+    with pytest.raises(ErrorDominio) as exc:
+        asignar(s, coordinador, hoja_a, AsignacionIn(bulto_id=e.bultos[0], hora_dispositivo=AHORA), _clave())
+    assert _codigo_error(exc) == ("EN_PODER_REPARTIDOR", 409)
+    assert [ev["tipo"] for ev in _eventos_de(s, e.bultos[0])] == ["ASIGNADO"]
+    assert _bulto(s, e.bultos[0]) == ("REPROGRAMADO", hoja_a)
 
 
 def test_asignar_en_otra_hoja_409_ya_asignado(
@@ -1349,7 +1350,7 @@ def test_lectura_agotado_por_ventana_vencida(
     assert (r.intentos_usados, r.intentos_maximo, r.ventana_vence) == (1, 3, _hoy())
 
 
-def test_asignar_reprogramado_agotado_409_por_http(
+def test_asignar_reprogramado_a_otra_hoja_409_por_http(
     api: TestClient,
     cabeceras: Cabeceras,
     sesion_lucg: Session,
@@ -1357,23 +1358,27 @@ def test_asignar_reprogramado_agotado_409_por_http(
     coordinador: Principal,
     hoja_a: uuid.UUID,
 ) -> None:
-    """D-06, T-3.4-24: REPROGRAMADO · ASIGNADO está en la matriz, pero el envío agotado se rechaza al
-    escribir; la lectura ya lo mostraba."""
+    """CR-02 (revisión de 3.4): el repartidor reprogramó en su hoja (H1) y bodega lo escanea directo en otra
+    hoja (H2) sin el retorno. La lectura dice EN_PODER_REPARTIDOR (antes que INTENTOS_AGOTADOS, aunque lo
+    esté) y el ASIGNADO es 409 sin eventos: la custodia y la hoja de origen no cambian."""
     s = sesion_lucg
     envio, bultos = _con_novedad(s, operacion, intentos_max=1)
     _reprogramar(s, operacion, envio, operacion["coordinador"])
     bulto = bultos[0]["id"]
-    assert leer_para_asignar(s, coordinador, hoja_a, codigo=bultos[0]["codigo"]).resultado == (
-        "INTENTOS_AGOTADOS"
-    )
+    origen = hoja_de(s, operacion["repartidor"]).id
+    lectura = leer_para_asignar(s, coordinador, hoja_a, codigo=bultos[0]["codigo"])
+    assert lectura.resultado == "EN_PODER_REPARTIDOR"
+    assert lectura.otra_hoja is not None and lectura.otra_hoja.hoja_ruta_id == origen
     _contexto_coordinador(s)
     antes = _contar(s, envio)[0]
     cuerpo = {"bulto_id": str(bulto), "hora_dispositivo": AHORA.isoformat()}
     r = api.post(f"{URL}/{hoja_a}/asignaciones", json=cuerpo, headers=cabeceras("bodega"))
-    assert (r.status_code, r.json()["title"]) == (409, "INTENTOS_AGOTADOS"), r.text
+    assert (r.status_code, r.json()["title"]) == (409, "EN_PODER_REPARTIDOR"), r.text
     _contexto_coordinador(s)
     assert _contar(s, envio)[0] == antes
-    assert _bulto(s, bulto)[0] == "REPROGRAMADO"
+    assert _bulto(s, bulto) == ("REPROGRAMADO", origen)
+    custodia = s.execute(text("select custodia_tipo::text from app.bultos where id = :b"), {"b": bulto})
+    assert custodia.scalar_one() == "REPARTIDOR"
 
 
 def test_mover_agotado_409_por_http_sin_desasignar(
@@ -1406,16 +1411,17 @@ def test_mover_agotado_409_por_http_sin_desasignar(
     assert _bulto(s, dos) == ("ASIGNADO", hoja_a)
 
 
-def test_lectura_reprogramado_asignable_con_fecha_acordada(
+def test_lectura_reprogramado_en_poder_con_fecha_acordada(
     sesion_lucg: Session, operacion: Actores, coordinador: Principal, hoja_a: uuid.UUID
 ) -> None:
-    """D-08, D-10: el REPROGRAMADO con fecha acordada se lee ASIGNABLE con esa fecha (no bloquea)."""
+    """D-08, D-10, CR-02: el REPROGRAMADO con fecha acordada se lee EN_PODER_REPARTIDOR con esa fecha de
+    referencia (vuelve primero a bodega)."""
     s = sesion_lucg
     envio, bultos = _con_novedad(s, operacion)
     fecha = _hoy() + timedelta(days=2)
     _reprogramar(s, operacion, envio, operacion["repartidor"], fecha_acordada=fecha.isoformat())
     r = leer_para_asignar(s, coordinador, hoja_a, codigo=bultos[0]["codigo"])
-    assert (r.resultado, r.estado_bulto, r.fecha_acordada) == ("ASIGNABLE", E.REPROGRAMADO, fecha)
+    assert (r.resultado, r.estado_bulto, r.fecha_acordada) == ("EN_PODER_REPARTIDOR", E.REPROGRAMADO, fecha)
 
 
 def test_lectura_fecha_acordada_se_conserva_al_volver_a_disponible(
@@ -1424,7 +1430,7 @@ def test_lectura_fecha_acordada_se_conserva_al_volver_a_disponible(
     """D-10: retornado y reintentado (DISPONIBLE_ASIGNACION), la fecha acordada sigue de referencia."""
     s = sesion_lucg
     envio, bultos = _con_novedad(s, operacion)
-    fecha = _hoy() + timedelta(days=3)
+    fecha = _hoy() + timedelta(days=2)  # el último día de la ventana por defecto (WR-03)
     _reprogramar(s, operacion, envio, operacion["repartidor"], fecha_acordada=fecha.isoformat())
     _retornado(s, operacion, envio)
     _decidir(s, operacion, envio, {"decision": "REINTENTAR"})
@@ -1443,3 +1449,70 @@ def test_lectura_sin_novedad_asignable_sin_fecha_acordada(
     e = _disponible(s, cuenta_directo, operacion)
     r = leer_para_asignar(s, coordinador, hoja_a, codigo=_guia(s, e.envio_id))
     assert r.resultado == "ASIGNABLE" and r.fecha_acordada is None
+
+
+def test_ventana_que_vence_hoy_no_entra_en_la_hoja_de_manana(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """CR-01 (revisión de 3.4): con `intentos_ventana_dias = 1` el fallido de hoy deja la ventana hasta hoy.
+    Reintentado, el envío se lee ASIGNABLE para la hoja de hoy, pero la hoja de mañana (que se llena la
+    noche anterior) lo lee INTENTOS_AGOTADOS y el ASIGNADO a ella es 409 sin eventos (D-07)."""
+    s = sesion_lucg
+    envio, bultos = _con_novedad(s, operacion, intentos_ventana_dias=1)
+    _retornado(s, operacion, envio)
+    _decidir(s, operacion, envio, {"decision": "REINTENTAR"})
+    manana = crear_hoja(
+        s,
+        repartidor_id=actores.repartidor_a.repartidor_id,
+        vehiculo_id=actores.vehiculo_a,
+        fecha=hoy_bogota() + timedelta(days=1),
+    )
+    codigo = bultos[0]["codigo"]
+    assert leer_para_asignar(s, coordinador, hoja_a, codigo=codigo).resultado == "ASIGNABLE"
+    r = leer_para_asignar(s, coordinador, manana, codigo=codigo)
+    assert (r.resultado, r.intentos_usados, r.ventana_vence) == ("INTENTOS_AGOTADOS", 1, _hoy())
+    _contexto_coordinador(s)
+    antes = _contar(s, envio)[0]
+    cuerpo = {"bulto_id": str(bultos[0]["id"]), "hora_dispositivo": AHORA.isoformat()}
+    respuesta = api.post(f"{URL}/{manana}/asignaciones", json=cuerpo, headers=cabeceras("bodega"))
+    assert (respuesta.status_code, respuesta.json()["title"]) == (409, "INTENTOS_AGOTADOS"), respuesta.text
+    _contexto_coordinador(s)
+    assert _contar(s, envio)[0] == antes
+    assert _bulto(s, bultos[0]["id"]) == ("DISPONIBLE_ASIGNACION", None)
+
+
+def test_lectura_asignado_en_otra_hoja_agotado_no_es_movible(
+    sesion_lucg: Session,
+    operacion: Actores,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    """WR-01 (revisión de 3.4): el bulto 2 quedó ASIGNADO en la hoja A antes de que el bulto 1 agotara el
+    envío. Leído desde la hoja B ya no es EN_OTRA_HOJA «movible» (mover daría 409): es INTENTOS_AGOTADOS con
+    las cifras y la hoja A en `otra_hoja` (ADR-033 §6: toda puerta, también mover)."""
+    s = sesion_lucg
+    _contexto_coordinador(s)
+    cuenta = crear_cuenta(s)
+    crear_contrato(s, cuenta, {"intentos_max": 1})
+    envio, (uno, dos) = envio_dos_bultos(s, cuenta)
+    clasificado = payload_bodega(T.CLASIFICADO, zona_de_catalogo(s))
+    registrar_evento(
+        s, de_usuario(operacion, T.CLASIFICADO, envio_id=envio, bulto_id=dos, payload=clasificado)
+    )
+    _asignar_por_servicio(s, operacion, envio, dos, hoja_a)
+    codigo = next(b["codigo"] for b in bultos_detalle(s, envio) if b["id"] == dos)
+    antes = leer_para_asignar(s, coordinador, hoja_b, codigo=codigo)
+    assert (antes.resultado, antes.movible) == ("EN_OTRA_HOJA", True)
+    _contexto_coordinador(s)
+    llevar_a_novedad(s, operacion, envio, uno)
+    r = leer_para_asignar(s, coordinador, hoja_b, codigo=codigo)
+    assert (r.resultado, r.movible) == ("INTENTOS_AGOTADOS", False)
+    assert (r.intentos_usados, r.intentos_maximo) == (1, 1)
+    assert r.otra_hoja is not None and r.otra_hoja.hoja_ruta_id == hoja_a

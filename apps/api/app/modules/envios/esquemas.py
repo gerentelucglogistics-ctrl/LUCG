@@ -287,6 +287,10 @@ class EventoOut(BaseModel):
     dispositivo_id: str | None
     payload: dict[str, Any]
     corrige_evento_id: uuid.UUID | None
+    #: Solo en INTENTO_FALLIDO: nombre vigente de la causa del catálogo (`app.causas_novedad`), para que la
+    #: consola no guarde una copia (WR-06 de la revisión de 3.4, reglas 5 y 8). Null en los demás eventos o
+    #: si la causa no está en el catálogo.
+    causa_nombre: str | None = None
 
 
 class ZonaRef(BaseModel):

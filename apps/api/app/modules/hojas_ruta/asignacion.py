@@ -13,10 +13,14 @@
   `registrar_evento` (regla 3).
 
 Intentos agotados (fase 3.4, D-06, D-07): un bulto que sería ASIGNABLE, o que está DEVUELTO_BODEGA esperando
-al coordinador (D-16), cuyo envío agotó sus intentos (`envios.intentos.politica_del_envio` con `ahora`) se
-lee como INTENTOS_AGOTADOS con los intentos usados / máximo y el vencimiento de la ventana; el ASIGNADO lo
-rechaza `registrar_evento` con 409 INTENTOS_AGOTADOS en toda puerta (asignar y mover). En ASIGNABLE va la
-fecha acordada vigente, de referencia (D-08, D-10).
+al coordinador (D-16), cuyo envío agotó sus intentos en el día de la hoja (`politica_del_envio` con
+`momento_del_dia(hoja.fecha, ahora)`, CR-01 de la revisión de 3.4) se lee como INTENTOS_AGOTADOS con los
+intentos usados / máximo y el vencimiento de la ventana; el ASIGNADO lo rechaza `registrar_evento` con 409
+INTENTOS_AGOTADOS en toda puerta (asignar y mover). En ASIGNABLE va la fecha acordada vigente, de referencia
+(D-08, D-10). Un ASIGNADO en otra hoja con el envío agotado se lee INTENTOS_AGOTADOS (con esa hoja en
+`otra_hoja`), no EN_OTRA_HOJA movible: el movimiento lo rechazaría (WR-01). Un bulto que se asignaría pero
+sigue bajo custodia de un repartidor (el REPROGRAMADO) se lee EN_PODER_REPARTIDOR con su hoja vigente: vuelve
+primero a bodega (CR-02 de la revisión de 3.4).
 
 Los avisos no bloquean (D-10, D-11): ZONA_FUERA (municipio del envío fuera de los del repartidor, solo si su
 lista no está vacía, P5), SIN_ZONA, VENCIDO / VENCE_HOY (fecha límite contra `ahora` del servidor, en Bogotá),
@@ -43,7 +47,7 @@ from app.modules.bodega.esquemas import CandidatoBultoOut
 from app.modules.envios.errores import HojaCerrada, HojaInvalida, TransicionInvalida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
-from app.modules.envios.intentos import politica_del_envio
+from app.modules.envios.intentos import momento_del_dia, politica_del_envio
 from app.modules.envios.resolver import BultoIdentificado, Terminal, identificar_bulto
 from app.modules.envios.servicio import registrar_evento
 from app.modules.envios.vencimientos import es_vencido, vence_hoy
@@ -74,6 +78,7 @@ from app.modules.recepcion.lecturas import bodega_principal
 _ASIGNADO = EstadoOperativo.ASIGNADO.value
 _RETENIDO = EstadoOperativo.BLOQUEADO_BODEGA.value
 _DEVUELTO = EstadoOperativo.DEVUELTO_BODEGA.value
+_REPARTIDOR = "REPARTIDOR"
 _CERRADA = "CERRADA"
 
 # Lo que la pantalla muestra del bulto y lo que deciden el resultado y los avisos, en una sola consulta. Sin
@@ -214,14 +219,27 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
     # Un ASIGNADO sin hoja vigente (CORRECCION o sembrado sin payload) no está en ninguna hoja: se asigna
     # liberándolo antes sin hoja (WR-03; ADR-029 §3 y A5).
     asignable = b.estado in ADMITE_ASIGNAR or (b.estado == _ASIGNADO and d["vigente_id"] is None)
-    if asignable or b.estado == _DEVUELTO:
-        politica = politica_del_envio(s, b.envio_id, ahora)
+    if asignable and b.custodia_tipo == _REPARTIDOR:
+        # CR-02: el REPROGRAMADO sigue con el repartidor; vuelve primero a bodega (retorno en el cierre de la
+        # hoja `otra_hoja`). El ASIGNADO lo rechaza `registrar_evento` con 409 EN_PODER_REPARTIDOR.
+        return LecturaAsignacionOut(
+            resultado="EN_PODER_REPARTIDOR",
+            otra_hoja=_otra_hoja(d, "vigente"),
+            fecha_acordada=politica_del_envio(s, b.envio_id, ahora).fecha_acordada,
+            **comun,
+        )
+    en_otra = b.estado == _ASIGNADO and d["vigente_id"] is not None
+    if asignable or en_otra or b.estado == _DEVUELTO:
+        # CR-01: la política en el día de la hoja (la de mañana se llena hoy), como el ASIGNADO. WR-01:
+        # también antes de EN_OTRA_HOJA, porque mover registra un ASIGNADO que la política rechazaría.
+        politica = politica_del_envio(s, b.envio_id, momento_del_dia(hoja.fecha, ahora))
         if politica.agotado:  # D-06, D-07: el devuelto agotado espera al coordinador (D-16)
             return LecturaAsignacionOut(
                 resultado="INTENTOS_AGOTADOS",
                 intentos_usados=politica.usados,
                 intentos_maximo=politica.maximo,
                 ventana_vence=politica.ventana_vence,
+                otra_hoja=_otra_hoja(d, "vigente") if en_otra else None,
                 **comun,
             )
         if asignable:
@@ -234,7 +252,7 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
                 fecha_acordada=politica.fecha_acordada,
                 **comun,
             )
-    if b.estado == _ASIGNADO and d["vigente_id"] is not None:
+    if en_otra:
         return LecturaAsignacionOut(
             resultado="EN_OTRA_HOJA", otra_hoja=_otra_hoja(d, "vigente"), movible=True, **comun
         )

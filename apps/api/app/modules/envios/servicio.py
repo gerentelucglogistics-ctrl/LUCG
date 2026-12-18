@@ -111,10 +111,12 @@ from app.modules.envios.errores import (
     CuentaInactiva,
     CustodioInvalido,
     DiferenciaSinConfirmar,
+    EnPoderRepartidor,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoSinPermiso,
     FechaAcordadaInvalida,
+    FechaFueraDeVentana,
     HojaCerrada,
     HojaDeOtroRepartidor,
     HojaInvalida,
@@ -148,7 +150,12 @@ from app.modules.envios.estados import (
     TipoEvento,
 )
 from app.modules.envios.horas import hora_efectiva
-from app.modules.envios.intentos import INTENTO_EXTRA, politica_del_envio, validar_fecha_acordada
+from app.modules.envios.intentos import (
+    INTENTO_EXTRA,
+    momento_del_dia,
+    politica_del_envio,
+    validar_fecha_acordada,
+)
 from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 
@@ -276,8 +283,10 @@ def _registrar(
         _validar_bodega(s, ev, envio, resultado)  # después de la matriz y antes del custodio (ADR-028 §3)
         # Después de bodega y antes del custodio (ADR-029 §3).
         _validar_rutas(s, ev, envio, resultado, _Contexto(actor, hora, dia_del_hecho))
-        if ev.tipo is TipoEvento.NOVEDAD_DECISION and "fecha_acordada" in ev.payload:
-            validar_fecha_acordada(ev.payload["fecha_acordada"], dia_del_hecho=dia_del_hecho)
+        if ev.tipo in _CON_FECHA_ACORDADA and "fecha_acordada" in ev.payload:
+            # A6 (el rango) y WR-03 de la revisión de 3.4: la política no la bloquearía ese día.
+            fecha = validar_fecha_acordada(ev.payload["fecha_acordada"], dia_del_hecho=dia_del_hecho)
+            _exigir_fecha_en_ventana(s, envio.id, fecha, hecho)
         nueva = resultado.proyeccion
         estado = nueva.estado
         assert estado is not None  # aplicar_envio siempre deja un estado o lanza
@@ -437,6 +446,20 @@ def _validar_payload_novedad(ev: EventoNuevo) -> None:
         raise FechaAcordadaInvalida()
 
 
+#: Eventos que pueden traer la fecha acordada con el destinatario (D-08, ADR-033 §4 y §7).
+_CON_FECHA_ACORDADA = frozenset({TipoEvento.REPROGRAMADO, TipoEvento.NOVEDAD_DECISION})
+
+
+def _exigir_fecha_en_ventana(s: Session, envio_id: uuid.UUID, fecha: date, hecho: datetime) -> None:
+    """WR-03 de la revisión de 3.4: una fecha acordada que la política de intentos bloquearía (fuera de la
+    ventana o sin intentos, salvo un intento extra sin usar) se rechaza al registrarla, en toda puerta
+    (decisión de la consola, REPROGRAMADO de la cola o del coordinador), no después en la asignación. La
+    política se evalúa como la evaluará la asignación de una hoja de ese día (`momento_del_dia`, CR-01)."""
+    p = politica_del_envio(s, envio_id, momento_del_dia(fecha, hecho))
+    if p.agotado:
+        raise FechaFueraDeVentana(p.ventana_vence)
+
+
 # --- payloads de bodega e invariante de zona (fase 2.5, ADR-028 §1, §3) ---------------------------
 
 _ZONA_ACTIVA = text("select exists (select 1 from app.zonas where id = :z and activo)")
@@ -518,6 +541,7 @@ class _Hoja:
     usuario_id: uuid.UUID | None  # usuarios.id del repartidor: el de la custodia (Pitfall 12)
     de_hoy: bool  # su fecha es hoy en Bogotá (recepción y transferencia, ADR-029 §3 y §7)
     en_curso: bool  # bodega registró la salida y no se ha cerrado (ruta y entrega, D-02 de 3.3)
+    fecha: date  # día de Bogotá de la hoja: la política de intentos del ASIGNADO se evalúa en él (CR-01)
 
 
 @dataclass(frozen=True)
@@ -537,9 +561,11 @@ def _validar_rutas(
     guardado no los exige (WR-02). Va después de `_validar_bodega` (un envío sin zona es ZONA_REQUERIDA) y
     antes del custodio, dentro del SAVEPOINT; aplica a toda puerta y a todo actor.
 
-    - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA, y el envío
-      sin intentos agotados a la hora del servidor (`envios.intentos.politica_del_envio`; si no,
-      IntentosAgotados 409; D-06). Un intento extra posterior al último fallido lo deja asignar (A5).
+    - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA,
+      ningún bulto afectado bajo custodia de un repartidor (EnPoderRepartidor 409, CR-02: un REPROGRAMADO
+      vuelve primero a bodega) y el envío sin intentos agotados en el día de la hoja
+      (`envios.intentos.politica_del_envio` con `momento_del_dia(hoja.fecha, hora del servidor)`, CR-01; si
+      no, IntentosAgotados 409; D-06). Un intento extra posterior al último fallido lo deja asignar (A5).
     - DESASIGNADO: `hoja_ruta_id` = la hoja vigente de cada bulto; sin hoja vigente (ASIGNADO por
       CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`.
     - CUSTODIA_REPARTIDOR desde ASIGNADO: `{hoja_ruta_id, vehiculo_id}` de la hoja vigente del bulto (sin
@@ -573,7 +599,12 @@ def _validar_rutas(
             raise HojaInvalida("El vehículo y el repartidor deben ser los de la hoja de ruta")
         if hoja.cerrada:
             raise HojaCerrada()
-        if politica_del_envio(s, envio.id, ctx.hora).agotado:  # D-06, T-3.4-16: toda puerta
+        # CR-02: nunca desde la custodia de un repartidor (el REPROGRAMADO que sigue con él vuelve primero a
+        # bodega por RETORNO_BODEGA; si no, la hoja de origen cerraría sin resolverlo).
+        if any(resultado.previos[i].custodia_tipo is TipoCustodia.REPARTIDOR for i in resultado.afectados):
+            raise EnPoderRepartidor()
+        # D-06, T-3.4-16: toda puerta; CR-01: en el día de la hoja, no «ahora» (la de mañana se llena hoy).
+        if politica_del_envio(s, envio.id, momento_del_dia(hoja.fecha, ctx.hora)).agotado:
             raise IntentosAgotados()
         return
     if ev.tipo not in _RUTAS_POR_BULTO:
@@ -729,6 +760,7 @@ def _hoja(s: Session, hoja_id: uuid.UUID) -> _Hoja:
         fila.usuario_id,
         fila.fecha == hoy,
         fila.estado == "EN_CURSO",
+        fila.fecha,
     )
 
 

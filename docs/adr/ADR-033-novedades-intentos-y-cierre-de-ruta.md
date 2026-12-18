@@ -217,6 +217,52 @@ bulto), ADR-028 (retenido) y ADR-032 (marca derivada)
   actor.
 - **Exigir desasignar los ASIGNADO sin recoger antes del regreso:** un paso más sin valor; el regreso los desasigna.
 
+## Enmienda (2026-12-18, revisión de código de 3.4)
+La revisión de la fase (`03.4-REVIEW.md`) encontró reglas de §6-§8 que no se cumplían en toda puerta. Sin estados,
+eventos ni filas nuevas en la matriz.
+- **CR-01, política en el día de la hoja (§6).** El ASIGNADO y la lectura de asignación evalúan la política en el día
+  de Bogotá de la hoja destino, no «ahora» (`intentos.momento_del_dia`: «ahora» si la hoja es de hoy o pasada; el
+  mediodía de su fecha si es futura). Una hoja de mañana, que se llena la noche anterior, ya no recibe un envío cuya
+  ventana vence hoy (D-07).
+- **CR-02, nunca se asigna desde la custodia de un repartidor (§8, D-10, D-11).** Un bulto REPROGRAMADO sigue con el
+  repartidor (`CON_NOVEDAD · REPROGRAMADO`, custodia `(igual)`). Asignarlo a otra hoja (o a la misma) sin el retorno
+  dejaba la hoja de origen cerrando sin resolverlo y la custodia mal. El ASIGNADO con algún bulto bajo custodia
+  REPARTIDOR responde 409 `EN_PODER_REPARTIDOR`, en toda puerta y antes que la política. La lectura de asignación da
+  el resultado `EN_PODER_REPARTIDOR` con la hoja vigente y la fecha acordada. Primero RETORNO_BODEGA en el cierre
+  (D-16 o la decisión del coordinador), después la asignación. La fila `REPROGRAMADO · ASIGNADO` se conserva solo con
+  custodia BODEGA (un REPROGRAMADO llevado a bodega por una CORRECCION); su condición en `transiciones.md` lo dice.
+- **WR-02, el intento extra solo sobre un envío agotado (§7, A5).** `INTENTO_EXTRA` sobre un envío no agotado
+  responde 409 `NO_AGOTADO`: es la salida del bloqueo (D-06), no un aumento general del máximo. La política cuenta
+  una autorización por tramo entre fallidos (cuántos INTENTO_FALLIDO la preceden), no por evento ni por hora: los
+  eventos de una decisión sobre varios bultos, o dos decisiones antes del siguiente fallido, suben el máximo en uno.
+  La decisión bloquea el envío antes de leer la política, así que dos pulsaciones seguidas se serializan.
+- **WR-03, la fecha acordada cabe en la ventana (§4, §7, A6).** Además del horizonte de A6, `registrar_evento` rechaza
+  con 422 `FECHA_FUERA_DE_VENTANA` (`extra.ventana_vence`) la fecha acordada de un REPROGRAMADO o una
+  NOVEDAD_DECISION si la política la bloquearía ese día (`momento_del_dia(fecha, hora del hecho)`): fuera de la
+  ventana o sin intentos, salvo un intento extra sin usar. Rige igual para la decisión de la consola, el REPROGRAMADO
+  del coordinador y el ítem REPROGRAMADO de la cola (que se rechaza entero). Reprogramar sin fecha sigue valiendo.
+- **WR-04, la consola no inventa la hora del dispositivo (regla 7, §7).** Las decisiones de `POST
+  /novedades/decisiones` (NOVEDAD_DECISION y el REPROGRAMADO del coordinador) se guardan con `hora_dispositivo` nula,
+  como el FALTANTE del cierre, en vez de copiar el reloj de la API. Su hora del hecho es la del servidor: la política
+  lee esos eventos con `coalesce(app.hora_efectiva(v), v.hora_servidor)`. Un INTENTO_FALLIDO sin hora efectiva sigue
+  sin contar. `app.hora_efectiva` no cambia. El retorno y el regreso siguen pidiendo la hora del dispositivo de la
+  consola, porque son escaneos.
+- **WR-08, la lista dice qué decisiones aplican (§7, regla 5).** Cada fila de `GET /novedades` trae
+  `decisiones_permitidas`, calculada con la misma validación pura del POST (`novedades.decisiones.validar_decision`:
+  estados de los bultos y política). La consola muestra solo esas y ya no deduce las reglas. Además, si lo que
+  queda del envío sigue con el repartidor (CON_NOVEDAD o REPROGRAMADO sin bultos elegibles), toda decisión
+  responde NO_REINTENTABLE, también REPROGRAMAR sobre lo ya reprogramado; antes daba un SIN_NOVEDAD falso.
+- **IN-02, los textos internos no van a la cuenta (§9).** La vista de cuenta de `GET /envios/{id}` quita la
+  `observacion` del FALTANTE y el `motivo` de la NOVEDAD_DECISION, porque son texto libre de LUCG que puede
+  nombrar al repartidor. La cuenta sigue viendo los eventos y la decisión. El motivo y la observación de
+  BLOQUEADO y DESBLOQUEADO no cambian.
+- **IN-03, el regreso solo en la hoja cerrada (§8).** 0026, editada antes de llegar a dev, agrega
+  `hojas_ruta_regreso_datos`: quién recibe, la hora del dispositivo y el km del regreso solo pueden tener valor
+  con la hoja CERRADA. Así el trigger ya no congela datos escritos sobre una hoja abierta. Los dos checks del
+  regreso se agregan NOT VALID y se validan solo si no hay filas viejas que los violen. Si las hay (una CERRADA
+  hecha a mano con el trigger de 0021), quedan NOT VALID con un WARNING en vez de abortar la migración, y no se
+  inventa el regreso. Antes de promover a prod hay que confirmar que prod no tiene hojas CERRADA sin `regreso_en`.
+
 ## Consecuencias
 + La novedad funciona sin red, entra completa o nada y reenviar nunca duplica; la política de intentos se aplica en toda
   puerta de asignación sin escribir nada a mano.

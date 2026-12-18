@@ -9,8 +9,9 @@ contrato y la llaman (molde de `hojas_ruta/comun.evaluar_aptitud`).
   (`app.hora_efectiva`, D-17 de 3.3): dos INTENTO_FALLIDO del mismo día (de uno o de varios bultos) cuentan
   uno; el de las 23:50 que sube a las 00:10 cuenta en el día de las 23:50.
 - D-06: agotado = no entregado y `usados >= maximo`, con `maximo = intentos_max + intentos extra`
-  (NOVEDAD_DECISION `INTENTO_EXTRA`). A5: un intento extra posterior al último INTENTO_FALLIDO es una
-  autorización sin usar: no está agotado hasta el siguiente fallido, aunque la ventana haya vencido.
+  (NOVEDAD_DECISION `INTENTO_EXTRA`, una por tramo entre fallidos: WR-02 de la revisión de 3.4). A5: un
+  intento extra posterior al último INTENTO_FALLIDO es una autorización sin usar: no está agotado hasta el
+  siguiente fallido, aunque la ventana haya vencido.
 - D-07 (A3): la ventana corre desde el primer INTENTO_FALLIDO en días calendario de Bogotá, inclusiva:
   `ventana_vence = primer_intento + ventana_dias - 1`; hoy > ventana_vence sin entrega → agotado.
 - A4: el contrato es el vigente el día de Bogotá del primer intento (`reglas_vigentes(..., o_hoy=True)`); un
@@ -19,16 +20,17 @@ contrato y la llaman (molde de `hojas_ruta/comun.evaluar_aptitud`).
   último INTENTO_FALLIDO (None si no hay o si el último no trae fecha, «Reprogramado» de D-08 de 0.2).
 
 Los lectores excluyen los eventos en conflicto (`payload._servidor.conflicto`, ADR-030 §4) y solo miran los de
-actor USUARIO. Una decisión del coordinador sobre varios bultos deja un evento por bulto con la misma hora
-del hecho: cuenta como un solo intento extra.
+actor USUARIO. Una decisión del coordinador sobre varios bultos deja un evento por bulto: cuenta como un solo
+intento extra porque los extras se cuentan por tramo entre fallidos, no por evento ni por hora.
 """
 
 import re
 import uuid
+from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import RowMapping, text
@@ -79,6 +81,16 @@ def _dia(hora: datetime, nombre: str) -> date:
     return hora.astimezone(BOGOTA).date()
 
 
+def momento_del_dia(dia: date, ahora: datetime) -> datetime:
+    """Instante con el que se evalúa la política para un hecho del día `dia` de Bogotá (CR-01 de la revisión
+    de 3.4): `ahora` si `dia` es hoy o ya pasó; si es un día por venir (la hoja de mañana se llena la noche
+    anterior), el mediodía de ese día. Así una hoja de fecha futura no recibe un envío cuya ventana vence
+    antes (D-07)."""
+    if dia <= _dia(ahora, "ahora"):
+        return ahora
+    return datetime.combine(dia, time(12), tzinfo=BOGOTA)
+
+
 def politica(
     fallidos: Sequence[datetime],
     extras: Sequence[datetime],
@@ -93,7 +105,10 @@ def politica(
     reprogramaciones `(hora, fecha_acordada)`. Pura: el orden de las entradas no importa."""
     hoy = _dia(ahora, "ahora")
     dias = sorted({_dia(h, "la hora del intento") for h in fallidos})
-    maximo = intentos_max + len(extras)
+    # A5, WR-02: una autorización por tramo entre fallidos (cuántos fallidos la preceden). Los eventos de
+    # una decisión sobre varios bultos o dos decisiones antes del siguiente fallido suben el máximo en uno.
+    ordenados = sorted(fallidos)
+    maximo = intentos_max + len({bisect_left(ordenados, e) for e in extras})
     ultimo = max(fallidos, default=None)
     posteriores = [r for r in reprogramaciones if ultimo is None or r[0] > ultimo]
     fecha_acordada = max(posteriores, key=lambda r: r[0])[1] if posteriores else None
@@ -110,13 +125,15 @@ def politica(
 # --- lectores ---------------------------------------------------------------------------------------------
 
 # Hechos de la política por envío, con la hora efectiva (D-17 de 3.3) y sin conflictos (ADR-030 §4).
+# WR-04 de la revisión de 3.4 (regla 7): las decisiones y el REPROGRAMADO de la consola se guardan sin hora
+# del dispositivo; su hora del hecho es la del servidor. Un INTENTO_FALLIDO sin hora efectiva no cuenta.
 _HECHOS = text(
-    "select v.envio_id, v.tipo::text as tipo, app.hora_efectiva(v) as hora,"
+    "select v.envio_id, v.tipo::text as tipo, coalesce(app.hora_efectiva(v), v.hora_servidor) as hora,"
     " v.payload ->> 'decision' as decision, v.payload ->> 'fecha_acordada' as fecha_acordada"
     " from app.eventos v"
     " where v.envio_id = any(:envios) and v.actor_tipo = 'USUARIO'"
     " and v.tipo in ('INTENTO_FALLIDO', 'NOVEDAD_DECISION', 'REPROGRAMADO')"
-    " and app.hora_efectiva(v) is not null"
+    " and (v.tipo <> 'INTENTO_FALLIDO' or app.hora_efectiva(v) is not null)"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
 )
 _ENVIOS = text(
@@ -128,19 +145,19 @@ _ENVIOS = text(
 @dataclass
 class _Hechos:
     fallidos: list[datetime]
-    extras: set[datetime]
+    extras: list[datetime]
     reprogramaciones: list[tuple[datetime, date | None]]
 
 
 def _hechos(filas: Iterable[RowMapping]) -> dict[uuid.UUID, _Hechos]:
-    por_envio: dict[uuid.UUID, _Hechos] = defaultdict(lambda: _Hechos([], set(), []))
+    por_envio: dict[uuid.UUID, _Hechos] = defaultdict(lambda: _Hechos([], [], []))
     for f in filas:
         h = por_envio[f["envio_id"]]
         fecha = f["fecha_acordada"]
         if f["tipo"] == "INTENTO_FALLIDO":
             h.fallidos.append(f["hora"])
         elif f["tipo"] == "NOVEDAD_DECISION" and f["decision"] == INTENTO_EXTRA:
-            h.extras.add(f["hora"])  # un evento por bulto, la misma hora: una sola decisión
+            h.extras.append(f["hora"])  # un evento por bulto: `politica` los cuenta por tramo
         if f["tipo"] == "REPROGRAMADO" or fecha is not None:
             h.reprogramaciones.append((f["hora"], None if fecha is None else date.fromisoformat(fecha)))
     return por_envio
@@ -164,7 +181,7 @@ def politicas_de(
     contratos: dict[tuple[uuid.UUID, date | None], Mapping[str, Any]] = {}
     salida: dict[uuid.UUID, PoliticaIntentos] = {}
     for envio in s.execute(_ENVIOS, {"envios": ids}).mappings():
-        h = hechos.get(envio["id"], _Hechos([], set(), []))
+        h = hechos.get(envio["id"], _Hechos([], [], []))
         primer = min(h.fallidos, default=None)
         # A4: el contrato del día del primer intento, leído una vez por cuenta y día.
         clave = (envio["cuenta_id"], None if primer is None else _dia(primer, "la hora del intento"))
@@ -173,7 +190,7 @@ def politicas_de(
         reglas = contratos[clave]
         salida[envio["id"]] = politica(
             h.fallidos,
-            sorted(h.extras),
+            h.extras,
             intentos_max=_regla(reglas, "intentos_max"),
             ventana_dias=_regla(reglas, "intentos_ventana_dias"),
             entregado=envio["entregado"],

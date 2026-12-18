@@ -14,9 +14,11 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.envios.errores import FechaFueraDeVentana
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.intentos import politica_del_envio, politicas_de
 from app.modules.envios.plazos import BOGOTA
@@ -151,8 +153,8 @@ def test_ventana_vencida_agota_aunque_queden_intentos(sesion_lucg: Session, acto
 
 def test_intento_extra_reabre_y_cuenta_una_vez_por_decision(sesion_lucg: Session, actores: Actores) -> None:
     """D-06 (A5): agotado por máximo; la decisión INTENTO_EXTRA sobre dos bultos (un evento por bulto con la
-    misma hora del hecho) sube el máximo en uno y lo saca del bloqueo; la reprogramación posterior da la
-    fecha acordada vigente."""
+    misma hora del hecho) sube el máximo en uno y lo saca del bloqueo; agotado otra vez, la reprogramación
+    posterior no admite fecha acordada (WR-03)."""
     s = sesion_lucg
     cuenta = crear_cuenta(s)
     crear_contrato(s, cuenta, {"intentos_max": 2})
@@ -167,18 +169,19 @@ def test_intento_extra_reabre_y_cuenta_una_vez_por_decision(sesion_lucg: Session
     acordada = _hoy() + timedelta(days=2)
     # El tercer bulto sigue EN_RUTA: su fallido de hoy (tercer día, después del extra) lo vuelve a agotar.
     _fallido(s, actores, envio, bultos[2], datetime.now(UTC))
-    reprogramado = de_usuario(
-        actores,
-        T.REPROGRAMADO,
-        envio_id=envio,
-        bulto_id=bultos[2],
-        payload={"hoja_ruta_id": str(hoja.id), "fecha_acordada": acordada.isoformat()},
-    )
-    registrar_evento(s, reprogramado)
+
+    def reprogramado(**fecha: str) -> Any:
+        payload = {"hoja_ruta_id": str(hoja.id), **fecha}
+        return de_usuario(actores, T.REPROGRAMADO, envio_id=envio, bulto_id=bultos[2], payload=payload)
+
+    # WR-03 (revisión de 3.4): agotado, ninguna fecha acordada pasaría la asignación; sin fecha, sí.
+    with pytest.raises(FechaFueraDeVentana):
+        registrar_evento(s, reprogramado(fecha_acordada=acordada.isoformat()))
+    registrar_evento(s, reprogramado())
 
     p = politica_del_envio(s, envio, datetime.now(UTC))
     assert (p.usados, p.maximo, p.agotado) == (3, 3, True)
-    assert p.fecha_acordada == acordada
+    assert p.fecha_acordada is None
 
 
 def test_extra_sin_fallido_posterior_no_esta_agotado(sesion_lucg: Session, actores: Actores) -> None:
