@@ -469,6 +469,28 @@ def test_listar_hojas_del_dia_con_conteos(sesion_lucg: Session, actores: Actores
     ]
 
 
+def test_listar_hojas_sin_cerrar_de_dias_anteriores(sesion_lucg: Session, actores: ActoresRutas) -> None:
+    """Pitfall 5: la hoja EN_CURSO de ayer (espera un FALTANTE) se ve; la de hoy, la ABIERTA de ayer y la
+    CERRADA de antier no."""
+    s, a = sesion_lucg, actores
+    ayer = hoy_bogota() - timedelta(days=1)
+    ra, rb = a.repartidor_a.repartidor_id, a.repartidor_b.repartidor_id
+    pendiente = crear_hoja(s, repartidor_id=ra, vehiculo_id=a.vehiculo_a, fecha=ayer, estado="EN_CURSO")
+    de_hoy = crear_hoja(s, repartidor_id=ra, vehiculo_id=a.vehiculo_a, estado="EN_CURSO")
+    abierta_ayer = crear_hoja(s, repartidor_id=rb, vehiculo_id=a.vehiculo_b, fecha=ayer)
+    cerrada = crear_hoja(
+        s, repartidor_id=rb, vehiculo_id=a.vehiculo_b, fecha=ayer - timedelta(days=1), estado="CERRADA"
+    )
+    lista = hojas.listar_hojas(s, _bodega(a), None, sin_cerrar=True)
+    ids = {h.id for h in lista}
+    assert pendiente in ids
+    assert not ids & {de_hoy, abierta_ayer, cerrada}
+    assert all(h.estado == "EN_CURSO" and h.fecha < hoy_bogota() for h in lista)
+    assert all(h.recaudo_en_poder is None for h in lista)  # bodega no tiene recaudo.ver (T-3.4-21)
+    con_recaudo = hojas.listar_hojas(s, _coordinador(a), None, sin_cerrar=True)
+    assert next(h for h in con_recaudo if h.id == pendiente).recaudo_en_poder is not None
+
+
 def test_detalle_sin_datos_del_destinatario(sesion_lucg: Session, actores: ActoresRutas) -> None:
     s, a = sesion_lucg, actores
     hoja = _crear(s, a, repartidor_id=a.repartidor_a.repartidor_id)

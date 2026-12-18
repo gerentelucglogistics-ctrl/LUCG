@@ -1,6 +1,7 @@
 """API de hojas de ruta (fase 3.1, R34, R40; ADR-029): la vida de la hoja desde la consola.
 
-- `GET /hojas-ruta?fecha=` (`hojas_ruta.ver`): hojas de la fecha (por defecto hoy en Bogotá) con conteos.
+- `GET /hojas-ruta?fecha=` (`hojas_ruta.ver`): hojas de la fecha (por defecto hoy en Bogotá) con conteos; con
+  `sin_cerrar=true` (excluyente con `fecha`), las EN_CURSO de días anteriores (fase 3.4, Pitfall 5).
 - `POST /hojas-ruta` (`hojas_ruta.crear`, `Idempotency-Key`): crea la hoja (D-05, D-08, D-14, D-15).
 - `GET /hojas-ruta/{hoja_id}` (`hojas_ruta.ver`): detalle con bultos y avisos, sin datos del destinatario.
 - `PATCH /hojas-ruta/{hoja_id}/vehiculo` (`hojas_ruta.crear`, `Idempotency-Key`): cambia el vehículo (D-06).
@@ -28,6 +29,7 @@ from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia
 from app.modules.bodega.esquemas import LecturaBodegaIn
 from app.modules.hojas_ruta import asignacion, hojas
+from app.modules.hojas_ruta.errores import FechaYSinCerrar
 from app.modules.hojas_ruta.esquemas import (
     AsignacionIn,
     AsignacionOut,
@@ -58,9 +60,14 @@ AsignadorDep = Annotated[Principal, Depends(_puede_asignar)]
 
 
 @router.get("", response_model=list[HojaResumenOut], operation_id="hojas_listar")
-def listar(p: LectorDep, s: SesionDep, fecha: date | None = None) -> list[HojaResumenOut]:
-    """Hojas de la fecha con cuántos bultos están por recibir y recibidos."""
-    return hojas.listar_hojas(s, p, fecha)
+def listar(
+    p: LectorDep, s: SesionDep, fecha: date | None = None, sin_cerrar: bool = False
+) -> list[HojaResumenOut]:
+    """Hojas de la fecha (o, con `sin_cerrar`, las EN_CURSO de días anteriores) con cuántos bultos están por
+    recibir y recibidos."""
+    if sin_cerrar and fecha is not None:
+        raise FechaYSinCerrar()
+    return hojas.listar_hojas(s, p, fecha, sin_cerrar=sin_cerrar)
 
 
 @router.post("", response_model=HojaOut, status_code=201, operation_id="hojas_crear")

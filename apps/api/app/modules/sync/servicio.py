@@ -15,6 +15,9 @@
   (id `evento_id_sync`): un reenvío de lo aceptado antes de revocar sigue siendo `duplicado` (WR-01). Cada
   manejador agrega su corte por hora del servidor (p. ej. custodia de un bulto asignado después de revocar).
   Al terminar se escribe `ultima_sincronizacion_en` en la fila del teléfono.
+- `X-Cola-Restante` (D-11): se guarda en `pendientes_reportados` junto a `ultima_sincronizacion_en`, fuera de
+  `idempotente`: un reenvío del mismo lote actualiza el conteo sin cambiar la respuesta guardada. Sin la
+  cabecera se conserva el valor anterior.
 """
 
 import uuid
@@ -37,7 +40,8 @@ from app.modules.sync.esquemas import ItemSyncIn, ItemSyncOut, LoteSyncIn
 from app.modules.sync.tipos import MANEJADORES
 
 _ULTIMA_SINCRONIZACION = text(
-    "update app.dispositivos_repartidor set ultima_sincronizacion_en = now() where id = :t"
+    "update app.dispositivos_repartidor set ultima_sincronizacion_en = now(),"
+    " pendientes_reportados = coalesce(:n, pendientes_reportados) where id = :t"
 )
 _EXISTE_EVENTO = text("select exists (select 1 from app.eventos where id = :id)")
 
@@ -80,7 +84,13 @@ def _procesar(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> ItemSyncOut:
 
 
 def registrar_lote(
-    s: Session, p: Principal, telefono: Telefono, clave: str, lote: LoteSyncIn
+    s: Session,
+    p: Principal,
+    telefono: Telefono,
+    clave: str,
+    lote: LoteSyncIn,
+    *,
+    cola_restante: int | None = None,
 ) -> dict[str, Any]:
     """Procesa el lote ítem por ítem (aceptado | duplicado | rechazado) una sola vez por (usuario, lote)."""
     fijar_contexto(s, p)
@@ -105,5 +115,5 @@ def registrar_lote(
         cuerpo=lote.model_dump(mode="json"),
         ejecutar=ejecutar,
     )
-    s.execute(_ULTIMA_SINCRONIZACION, {"t": telefono.id})
+    s.execute(_ULTIMA_SINCRONIZACION, {"t": telefono.id, "n": cola_restante})
     return respuesta

@@ -2116,7 +2116,8 @@ export interface paths {
         };
         /**
          * Listar
-         * @description Hojas de la fecha con cuántos bultos están por recibir y recibidos.
+         * @description Hojas de la fecha (o, con `sin_cerrar`, las EN_CURSO de días anteriores) con cuántos bultos están por
+         *     recibir y recibidos.
          */
         get: operations["hojas_listar"];
         put?: never;
@@ -11062,6 +11063,7 @@ export interface operations {
         parameters: {
             query?: {
                 fecha?: string | null;
+                sin_cerrar?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -11529,6 +11531,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-Cola-Restante"?: number | null;
                 authorization?: string | null;
                 "X-Dispositivo-Id"?: string | null;
                 "Idempotency-Key"?: string | null;
