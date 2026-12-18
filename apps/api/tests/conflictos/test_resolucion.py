@@ -463,7 +463,8 @@ def test_recaudo_de_bulto_en_hoja_ajena_no_se_cobra_y_avisa_otra_hoja(
     c = conflicto_entrega(s, contexto("repartidor_b", hoja=None), lista, motivo="LO_TIENE_OTRO")
     detalle = api.get(f"{URL}/{c.id}", headers=cabeceras("coordinador"))
     assert detalle.status_code == 200, detalle.text
-    assert [a["codigo"] for a in detalle.json()["avisos"]] == ["OTRA_HOJA"]
+    # WR-05: B nunca tuvo el bulto asignado → también SIN_RELACION (informativo, Aplicar sigue permitido).
+    assert [a["codigo"] for a in detalle.json()["avisos"]] == ["OTRA_HOJA", "SIN_RELACION"]
     r = _resolver(api, cabeceras, c.id)
     assert r.status_code == 200, r.text
     assert r.json()["recaudo_cobrado"] is False and "hoja" in r.json()["aviso_recaudo"]
