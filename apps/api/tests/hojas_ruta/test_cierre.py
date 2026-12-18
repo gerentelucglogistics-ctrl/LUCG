@@ -15,10 +15,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
-from app.modules.envios.estados import EstadoOperativo
-from app.modules.hojas_ruta.cierre import resumen_cierre, retornar
-from app.modules.hojas_ruta.esquemas_cierre import RetornoIn
-from tests.envios.conftest import comparar_con_derivacion
+from app.core.errors import ErrorDominio
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.envios.servicio import registrar_evento
+from app.modules.hojas_ruta.cierre import confirmar_faltante, resumen_cierre, retornar
+from app.modules.hojas_ruta.esquemas_cierre import FaltanteIn, RetornoIn
+from tests.envios.conftest import comparar_con_derivacion, nuevo_evento
 from tests.fabricas_bodega import crear_rotulo_repetido
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
 from tests.hojas_ruta.ayudas_ruta import (
@@ -362,3 +364,178 @@ def test_telefono_sin_registrar_es_null(
     sesion_lucg: Session, escenario: HojaParaCierre, bodega: Principal
 ) -> None:
     assert resumen_cierre(sesion_lucg, bodega, escenario.hoja_id).telefono is None
+
+
+# --- FALTANTE confirmado por el coordinador (D-11) ---------------------------------------------------------
+
+
+def _faltante(
+    s: Session,
+    p: Principal,
+    hoja: uuid.UUID,
+    bulto_id: uuid.UUID,
+    observacion: str = "No volvió al cierre",
+    clave: str | None = None,
+) -> Any:
+    return confirmar_faltante(
+        s, p, hoja, FaltanteIn(bulto_id=bulto_id, observacion=observacion), clave or _clave()
+    )
+
+
+@pytest.mark.parametrize("caso", ["novedad", "en_ruta", "agotado"])
+def test_faltante_desde_la_calle_con_observacion(
+    sesion_lucg: Session,
+    escenario: HojaParaCierre,
+    coordinador: Principal,
+    actores: ActoresRutas,
+    caso: str,
+) -> None:
+    """D-11, T-3.4-32: FALTANTE desde CON_NOVEDAD o EN_RUTA con observación; custodia NINGUNA, conserva la
+    hoja, responsable = el repartidor (último custodio) y aparece en `faltantes` del resumen."""
+    s, h = sesion_lucg, escenario
+    envio = getattr(h, caso)
+    bulto = envio.bultos[0]
+    r = _faltante(s, coordinador, h.hoja_id, bulto)
+    repartidor = actores.repartidor_a.usuario_id
+    assert r.bulto_id == bulto and r.estado_bulto is E.FALTANTE and r.responsable_id == repartidor
+    assert _bulto(s, bulto) == ("FALTANTE", "NINGUNA", h.hoja_id)
+    ev = _eventos(s, bulto)[-1]
+    assert ev["tipo"] == "FALTANTE" and ev["payload"]["observacion"] == "No volvió al cierre"
+    assert ev["payload"]["hoja_ruta_id"] == str(h.hoja_id)
+    assert ev["payload"]["_servidor"]["responsables"][0]["custodia_id"] == str(repartidor)
+    resumen = resumen_cierre(s, coordinador, h.hoja_id)
+    assert bulto in _ids(resumen.faltantes) and bulto not in _ids(resumen.sin_resolver)
+    contexto_coordinador(s)
+    comparar_con_derivacion(s, envio.envio_id)
+
+
+def test_faltante_reprogramado_y_en_poder(
+    sesion_lucg: Session, escenario: HojaParaCierre, coordinador: Principal, actores: ActoresRutas
+) -> None:
+    """D-11: también desde REPROGRAMADO y EN_PODER_REPARTIDOR (filas de ADR-033 §1)."""
+    s, h = sesion_lucg, escenario
+    contexto_coordinador(s)
+    reprogramado = h.novedad.bultos[0]
+    registrar_evento(
+        s,
+        nuevo_evento(
+            TipoEvento.REPROGRAMADO,
+            ActorTipo.USUARIO,
+            actor_id=actores.repartidor_a.usuario_id,
+            envio_id=h.novedad.envio_id,
+            bulto_id=reprogramado,
+            payload={"hoja_ruta_id": str(h.hoja_id)},
+        ),
+    )
+    assert _bulto(s, reprogramado)[0] == "REPROGRAMADO"
+    assert _faltante(s, coordinador, h.hoja_id, reprogramado).estado_bulto is E.FALTANTE
+
+    en_poder = disponible(s, crear_cuenta_relacion(s, "DIRECTO"), h.operacion)
+    asignar(s, h.operacion, en_poder.envio_id, en_poder.bultos, h.hoja_id)
+    registrar_evento(
+        s,
+        nuevo_evento(
+            TipoEvento.CUSTODIA_REPARTIDOR,
+            ActorTipo.USUARIO,
+            actor_id=actores.repartidor_a.usuario_id,
+            envio_id=en_poder.envio_id,
+            bulto_id=en_poder.bultos[0],
+            payload={"hoja_ruta_id": str(h.hoja_id), "vehiculo_id": str(_vehiculo(s, h.hoja_id))},
+        ),
+    )
+    assert _bulto(s, en_poder.bultos[0])[0] == "EN_PODER_REPARTIDOR"
+    r = _faltante(s, coordinador, h.hoja_id, en_poder.bultos[0])
+    assert r.estado_bulto is E.FALTANTE and r.responsable_id == actores.repartidor_a.usuario_id
+
+
+def _vehiculo(s: Session, hoja: uuid.UUID) -> uuid.UUID:
+    v: uuid.UUID = s.execute(
+        text("select vehiculo_id from app.hojas_ruta where id = :h"), {"h": hoja}
+    ).scalar_one()
+    return v
+
+
+@pytest.mark.parametrize("observacion", ["   ", "\t\n"])
+def test_faltante_sin_observacion_422(
+    sesion_lucg: Session, escenario: HojaParaCierre, coordinador: Principal, observacion: str
+) -> None:
+    """D-11: la observación es obligatoria; solo espacios es PAYLOAD_INVALIDO y no se registra nada."""
+    s, h = sesion_lucg, escenario
+    bulto = h.novedad.bultos[0]
+    antes = len(_eventos(s, bulto))
+    with pytest.raises(ErrorDominio) as e:
+        _faltante(s, coordinador, h.hoja_id, bulto, observacion)
+    assert e.value.codigo == "PAYLOAD_INVALIDO" and e.value.status == 422
+    assert len(_eventos(s, bulto)) == antes and _bulto(s, bulto)[0] == "CON_NOVEDAD"
+
+
+def test_faltante_de_otra_hoja_o_ya_retornado_409(
+    sesion_lucg: Session,
+    escenario: HojaParaCierre,
+    coordinador: Principal,
+    bodega: Principal,
+    actores: ActoresRutas,
+) -> None:
+    """T-3.4-31: un bulto sin esta hoja vigente (de otra hoja o ya retornado) da NO_ES_DE_ESTA_HOJA; uno ya
+    FALTANTE, TRANSICION_INVALIDA."""
+    s, h = sesion_lucg, escenario
+    otra = crear_hoja(s, repartidor_id=actores.repartidor_b.repartidor_id, vehiculo_id=actores.vehiculo_b)
+    ajeno = disponible(s, crear_cuenta_relacion(s, "DIRECTO"), h.operacion)
+    asignar(s, h.operacion, ajeno.envio_id, ajeno.bultos, otra)
+    with pytest.raises(ErrorDominio) as e:
+        _faltante(s, coordinador, h.hoja_id, ajeno.bultos[0])
+    assert e.value.codigo == "NO_ES_DE_ESTA_HOJA" and e.value.status == 409
+
+    _retornar(s, bodega, h.hoja_id, h.danado.bultos[0])  # DEVUELTO_BODEGA, sin hoja vigente
+    with pytest.raises(ErrorDominio) as e:
+        _faltante(s, coordinador, h.hoja_id, h.danado.bultos[0])
+    assert e.value.codigo == "NO_ES_DE_ESTA_HOJA"
+
+    _faltante(s, coordinador, h.hoja_id, h.en_ruta.bultos[0])
+    with pytest.raises(ErrorDominio) as e:
+        _faltante(s, coordinador, h.hoja_id, h.en_ruta.bultos[0])
+    assert e.value.codigo == "TRANSICION_INVALIDA"
+
+
+def test_faltante_reenvio_misma_clave_no_duplica(
+    sesion_lucg: Session, escenario: HojaParaCierre, coordinador: Principal
+) -> None:
+    """Regla 4: reenviar con la misma clave devuelve la misma respuesta sin otro evento."""
+    s, h = sesion_lucg, escenario
+    bulto, clave = h.novedad.bultos[0], _clave()
+    primera = _faltante(s, coordinador, h.hoja_id, bulto, clave=clave)
+    antes = len(_eventos(s, bulto))
+    assert _faltante(s, coordinador, h.hoja_id, bulto, clave=clave) == primera
+    assert len(_eventos(s, bulto)) == antes
+
+
+def test_faltante_que_aparece_se_retorna(
+    sesion_lucg: Session, escenario: HojaParaCierre, coordinador: Principal, bodega: Principal
+) -> None:
+    """D-11: con la hoja todavía EN_CURSO, el FALTANTE que aparece se escanea y vuelve
+    (FALTANTE → DEVUELTO_BODEGA, luego disponible si quedan intentos)."""
+    s, h = sesion_lucg, escenario
+    bulto = h.novedad.bultos[0]
+    _faltante(s, coordinador, h.hoja_id, bulto)
+    r = _retornar(s, bodega, h.hoja_id, bulto)
+    assert r.resultado == "RETORNADO"
+    tipos = [ev["tipo"] for ev in _eventos(s, bulto)]
+    assert tipos[-3:] == ["FALTANTE", "RETORNO_BODEGA", "NOVEDAD_DECISION"]
+    resumen = resumen_cierre(s, coordinador, h.hoja_id)
+    assert bulto in _ids(resumen.retornados) and bulto not in _ids(resumen.faltantes)
+
+
+def test_faltante_http_coordinador_puede_y_bodega_no(
+    api: TestClient, cabeceras: Cabeceras, escenario: HojaParaCierre
+) -> None:
+    """T-3.4-30: permiso de ruta `hojas_ruta.faltante` {S, C}: bodega y repartidor reciben 403."""
+    h = escenario
+    url = f"{URL}/{h.hoja_id}/faltantes"
+    cuerpo = {"bulto_id": str(h.en_ruta.bultos[0]), "observacion": "No volvió"}
+    assert api.post(url, json=cuerpo, headers=cabeceras("bodega")).status_code == 403
+    assert api.post(url, json=cuerpo, headers=cabeceras("repartidor")).status_code == 403
+    r = api.post(url, json=cuerpo, headers=cabeceras("coordinador"))
+    assert r.status_code == 200, r.text
+    assert r.json()["estado_bulto"] == "FALTANTE"
+    vacio = api.post(url, json={**cuerpo, "observacion": ""}, headers=cabeceras("coordinador"))
+    assert vacio.status_code == 422
