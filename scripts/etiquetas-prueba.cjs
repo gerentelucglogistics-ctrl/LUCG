@@ -13,6 +13,38 @@ setZXingModuleOverrides({
   wasmBinary: fs.readFileSync(requerir.resolve('zxing-wasm/writer/zxing_writer.wasm')),
 });
 
+// Modo pantalla (compuerta H3 de 3.5, D-12): node scripts/etiquetas-prueba.cjs --html <salida.html> <grupo>=<código>...
+// Escribe un HTML con los códigos en Code128 agrupados por <grupo> (p. ej. «Teléfono A · E1»), para escanearlos desde la
+// pantalla del portátil. Solo códigos sintéticos; sin Chromium.
+if (process.argv[2] === '--html') {
+  const [archivo, ...pares] = process.argv.slice(3);
+  const codigos = pares.map((p) => ({ grupo: p.slice(0, p.lastIndexOf('=')), texto: p.slice(p.lastIndexOf('=') + 1) }));
+  if (!archivo || !codigos.length || codigos.some((c) => !c.grupo || !c.texto)) {
+    console.error('uso: node scripts/etiquetas-prueba.cjs --html <salida.html> <grupo>=<código>...');
+    process.exit(2);
+  }
+  const escapar = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  (async () => {
+    const trozos = [];
+    for (const c of codigos) {
+      const png = await imagen({ texto: c.texto, formato: 'Code128' });
+      trozos.push(
+        `<section><h2>${escapar(c.grupo)}</h2><img alt="" src="data:image/png;base64,${png}"><p>${escapar(c.texto)}</p></section>`,
+      );
+    }
+    const css =
+      'body{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;margin:24px;background:#fff}' +
+      'section{margin:0 0 48px;padding:16px;border:1px solid #ccc;break-inside:avoid}' +
+      'h2{margin:0 0 12px;font-size:20px}img{width:480px;image-rendering:pixelated}p{font-size:18px;font-weight:600}';
+    const html = `<!doctype html><html lang="es"><meta charset="utf-8"><title>Códigos de la compuerta</title><style>${css}</style><body><h1>Códigos para escanear desde la pantalla</h1><p>Sube el brillo y acerca el teléfono. Sin datos reales.</p>${trozos.join('')}</body></html>`;
+    fs.writeFileSync(archivo, html, { mode: 0o600 });
+  })().catch((e) => {
+    console.error(`etiquetas: ${e.message}`);
+    process.exitCode = 1;
+  });
+  return;
+}
+
 const [salida] = process.argv.slice(2);
 if (!salida) {
   console.error('uso: node scripts/etiquetas-prueba.cjs <salida.pdf>');
