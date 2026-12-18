@@ -79,6 +79,8 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | hojas_ruta.legalizar | ✓ | ✓ |  |  |  |  |  |
 | novedades.ver | ✓ | ✓ | ✓ |  |  |  |  |
 | novedades.decidir | ✓ | ✓ |  |  |  |  |  |
+| conflictos.ver | ✓ | ✓ |  |  |  |  |  |
+| conflictos.resolver | ✓ | ✓ |  |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -183,6 +185,18 @@ D-09..D-16 de la fase 3.4 (ADR-033 §9). Todos son solo internos (ámbito `lucg`
   (superadministrador, coordinador).
 - Bodega no ve la prueba de la novedad (nota, fotos, punto) ni el dinero (A7 de 3.3): la prueba sale solo con
   `entregas.ver`. Confirmar el FALTANTE y autorizar un intento extra son del coordinador.
+
+## Permisos de la bandeja de conflictos (fase 3.5)
+
+D-04 y D-05 de la fase 3.5 (ADR-034 §6). Solo internos (ámbito `lucg`); ningún rol externo los tiene.
+
+- `conflictos.ver`: ver la sección «Conflictos» (lista, detalle con el documento enmascarado y las evidencias con URL
+  firmada) y el contador «N conflictos» del menú, de la hoja de ruta y del envío (superadministrador, coordinador).
+- `conflictos.resolver`: aplicar o descartar un conflicto con motivo (superadministrador, coordinador). Aplicar
+  registra una CORRECCION a ENTREGADO por bulto y exige además `envios.corregir` en el evento (doble puerta, como 3.4);
+  el RECAUDO_COBRADO que la acompaña exige `recaudo.cobrar`.
+- Bodega, repartidor y las cuentas no ven la bandeja (D-04). El repartidor sube las evidencias del ítem rechazado con
+  `sync.eventos`, sin permiso nuevo.
 
 ## Permisos por evento
 
