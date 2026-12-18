@@ -5,13 +5,16 @@ description: Protocolo sin conexión de la app del repartidor: cola local, idemp
 
 # PWA sin conexión
 
-Contrato vigente desde la fase 3.2 (ADR-030). La única escritura de la cola en 3.2 es `CUSTODIA_REPARTIDOR` (recibir
-un bulto de la hoja); entregas, novedades, fotos y firmas llegan en 3.3 y 3.4 como **tipos de ítem nuevos**, no rutas.
+Contrato vigente desde la fase 3.2 (ADR-030). La cola admite cinco **tipos de ítem** (no rutas): `CUSTODIA_REPARTIDOR`
+(3.2, recibir un bulto de la hoja), `RUTA_INICIADA` y `ENTREGA` (3.3, ADR-031), y `NOVEDAD` y `REPROGRAMADO` (3.4,
+ADR-033).
 
 ## Qué se permite sin red
 Ver la ruta descargada del día y los datos del destinatario; confirmar recepción física por escaneo contra la lista
-local (`lecturas`); desde 3.3, registrar entrega (receptor, firma, fotos, coordenadas, recaudo) y novedad. **No**:
-transferencias, reasignaciones, recibir nuevas asignaciones (requieren red).
+local (`lecturas`); desde 3.3, registrar entrega (receptor, firma, fotos, coordenadas, recaudo); desde 3.4, registrar
+novedad (causa, foto o nota según la causa, coordenadas) y reprogramar con fecha acordada opcional. **No**:
+transferencias, reasignaciones, recibir nuevas asignaciones (requieren red). El cierre de ruta (retorno, FALTANTE,
+legalización, regreso) es de la consola, no del teléfono (ADR-033 §8).
 
 ## Cola local (Dexie, `apps/driver/src/db.ts`)
 Esquema Dexie **v3** (v1 y v2 se conservan declaradas; v3 borra `ruta` y `bultos` porque Dexie no cambia la clave
@@ -75,6 +78,22 @@ anteriores se limpian; un ítem pendiente nunca.
   primero; solo con el ítem aceptado o duplicado el teléfono hace `POST /evidencias/{id}` (`/api/v1/evidencias/{id}`,
   multipart `archivo`, `Idempotency-Key` = id de la evidencia). La API comprueba JPEG ≤ 512 KB y sha256 y la guarda en
   Storage privado; con 200 se borran los bytes locales. 404 `EVIDENCIA_NO_DECLARADA` → reintentar después, nunca borrar.
+- Novedad (3.4, ADR-033 §3): ítem `NOVEDAD` `{envio_id, bultos[], causa, nota?, evidencias[] (0..3 FOTO), ubicacion |
+  ubicacion_falta}`; el servidor registra un INTENTO_FALLIDO por bulto EN_RUTA o CON_NOVEDAD y lo acepta completo o lo
+  rechaza completo. La app ofrece solo las causas activas de la ruta descargada y pide la foto o la nota que cada causa
+  exige (`exige_foto`, `exige_nota`); la API revalida. Las fotos usan `fotos_pendientes` con `entrega_id` = id del ítem
+  y el mismo `POST /evidencias/{id}`. Motivos propios: `CAUSA_INVALIDA`, `EVIDENCIA_REQUERIDA`, `NOTA_REQUERIDA`,
+  `YA_EN_BODEGA` (el bulto ya volvió a bodega antes de que subiera), `YA_ENTREGADO`, `HOJA_CERRADA`.
+- Reprogramar (3.4, ADR-033 §4): ítem `REPROGRAMADO` `{envio_id, bultos[], fecha_acordada?, novedad_id?}` después de la
+  novedad, encolado con `seq` consecutivo; `fecha_acordada` entre hoy y hoy + 7 (`FECHA_ACORDADA_INVALIDA`). Para
+  volver a intentar un bulto REPROGRAMADO el mismo día, la app encola antes su `RUTA_INICIADA`.
+- **Sin «deshacer novedad»** en el teléfono (como la entrega de 3.3): lo registrado sube tal cual; corregir es de la
+  consola.
+- Cabecera opcional `X-Cola-Restante: <n>` en cada `POST /sync/eventos` (3.4, ADR-033 §10): cuántos ítems del usuario
+  quedan en la cola además de los del lote. El servidor la guarda en `dispositivos_repartidor.pendientes_reportados` y
+  el cierre de ruta avisa «El teléfono reportó N sin subir». Un teléfono sin señal no reporta nada.
+- Con la hoja CERRADA (regreso del vehículo) el teléfono deja de pedir la ubicación y lo que suba después se rechaza
+  `HOJA_CERRADA` (conflicto de 3.5).
 
 ## Reglas
 - Toda hora lleva `hora_dispositivo`; el servidor añade `hora_servidor`. Hora absurda (margen 10 min): se conserva la

@@ -59,9 +59,10 @@ Decisiones: ADR-029. Glosario: `docs/glosario.md` (hoja de ruta, asignación, cu
 
 - **No registra rechazos de rutas ni mide repartidores.** No hay turnos, sanciones ni bloqueos por desempeño: el
   repartidor es contratista (PR-11, contrato realidad). La hoja solo registra qué lleva, en qué vehículo y quién autorizó.
-- **El regreso del vehículo y el retorno a bodega llegan en la fase 3.4** (cierre de ruta). Mientras tanto, la hoja
-  queda «En curso» y los bultos que vuelven se manejan como hoy, fuera de la plataforma.
-- Las entregas, intentos y novedades en el teléfono son de las fases 3.2 y 3.3.
+- **Cierre de ruta (desde 3.4, ADR-033):** en la hoja, sección «Cierre de ruta»: bodega escanea cada bulto que vuelve,
+  el coordinador confirma con observación el FALTANTE de lo que no volvió, quien recibe el dinero legaliza el recaudo y
+  se registra el regreso del vehículo (kilometraje opcional); la hoja queda «Cerrada» solo sin bultos sin resolver.
+- Las entregas y novedades se registran en el teléfono, también sin señal (fases 3.3 y 3.4).
 
 ## 4. Verificación previa en prod (jaras97)
 
