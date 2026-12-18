@@ -289,14 +289,14 @@ isOneToOne: false
                   ]
                 },"causas_novedad": {
                   Row: {
-                    "activo": boolean,"alias": (string)[],"categoria": string,"codigo": string,"nombre": string,"origen": string
+                    "activo": boolean,"alias": (string)[],"categoria": string,"codigo": string,"exige_foto": boolean,"exige_nota": boolean,"nombre": string,"origen": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "activo"?: boolean,"alias"?: (string)[],"categoria": string,"codigo": string,"nombre": string,"origen": string
+                    "activo"?: boolean,"alias"?: (string)[],"categoria": string,"codigo": string,"exige_foto"?: boolean,"exige_nota"?: boolean,"nombre": string,"origen": string
                   }
                   Update: {
-                    "activo"?: boolean,"alias"?: (string)[],"categoria"?: string,"codigo"?: string,"nombre"?: string,"origen"?: string
+                    "activo"?: boolean,"alias"?: (string)[],"categoria"?: string,"codigo"?: string,"exige_foto"?: boolean,"exige_nota"?: boolean,"nombre"?: string,"origen"?: string
                   }
                   Relationships: [
                     
@@ -435,14 +435,14 @@ isOneToOne: false
                   ]
                 },"dispositivos_repartidor": {
                   Row: {
-                    "almacenamiento_persistente": boolean | null,"dispositivo_id": string,"estado": string,"id": string,"instalada": boolean,"modelo": string | null,"motivo_revocacion": string | null,"navegador": string | null,"registrado_en": string,"revocado_en": string | null,"revocado_por": string | null,"sesion_id": string,"sistema": string | null,"ultima_sincronizacion_en": string | null,"usuario_id": string
+                    "almacenamiento_persistente": boolean | null,"dispositivo_id": string,"estado": string,"id": string,"instalada": boolean,"modelo": string | null,"motivo_revocacion": string | null,"navegador": string | null,"pendientes_reportados": number | null,"registrado_en": string,"revocado_en": string | null,"revocado_por": string | null,"sesion_id": string,"sistema": string | null,"ultima_sincronizacion_en": string | null,"usuario_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "almacenamiento_persistente"?: boolean | null,"dispositivo_id": string,"estado"?: string,"id"?: string,"instalada"?: boolean,"modelo"?: string | null,"motivo_revocacion"?: string | null,"navegador"?: string | null,"registrado_en"?: string,"revocado_en"?: string | null,"revocado_por"?: string | null,"sesion_id": string,"sistema"?: string | null,"ultima_sincronizacion_en"?: string | null,"usuario_id": string
+                    "almacenamiento_persistente"?: boolean | null,"dispositivo_id": string,"estado"?: string,"id"?: string,"instalada"?: boolean,"modelo"?: string | null,"motivo_revocacion"?: string | null,"navegador"?: string | null,"pendientes_reportados"?: number | null,"registrado_en"?: string,"revocado_en"?: string | null,"revocado_por"?: string | null,"sesion_id": string,"sistema"?: string | null,"ultima_sincronizacion_en"?: string | null,"usuario_id": string
                   }
                   Update: {
-                    "almacenamiento_persistente"?: boolean | null,"dispositivo_id"?: string,"estado"?: string,"id"?: string,"instalada"?: boolean,"modelo"?: string | null,"motivo_revocacion"?: string | null,"navegador"?: string | null,"registrado_en"?: string,"revocado_en"?: string | null,"revocado_por"?: string | null,"sesion_id"?: string,"sistema"?: string | null,"ultima_sincronizacion_en"?: string | null,"usuario_id"?: string
+                    "almacenamiento_persistente"?: boolean | null,"dispositivo_id"?: string,"estado"?: string,"id"?: string,"instalada"?: boolean,"modelo"?: string | null,"motivo_revocacion"?: string | null,"navegador"?: string | null,"pendientes_reportados"?: number | null,"registrado_en"?: string,"revocado_en"?: string | null,"revocado_por"?: string | null,"sesion_id"?: string,"sistema"?: string | null,"ultima_sincronizacion_en"?: string | null,"usuario_id"?: string
                   }
                   Relationships: [
                     {
@@ -645,14 +645,14 @@ isOneToOne: false
                   ]
                 },"hojas_ruta": {
                   Row: {
-                    "creada_por": string,"creado_en": string,"estado": string,"fecha": string,"id": string,"numero": number,"repartidor_id": string,"salida_autorizada_por": string | null,"salida_en": string | null,"salida_hora_dispositivo": string | null,"salida_km": number | null,"vehiculo_id": string
+                    "creada_por": string,"creado_en": string,"estado": string,"fecha": string,"id": string,"numero": number,"regreso_en": string | null,"regreso_hora_dispositivo": string | null,"regreso_km": number | null,"regreso_recibido_por": string | null,"repartidor_id": string,"salida_autorizada_por": string | null,"salida_en": string | null,"salida_hora_dispositivo": string | null,"salida_km": number | null,"vehiculo_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "creada_por": string,"creado_en"?: string,"estado"?: string,"fecha": string,"id"?: string,"numero"?: never,"repartidor_id": string,"salida_autorizada_por"?: string | null,"salida_en"?: string | null,"salida_hora_dispositivo"?: string | null,"salida_km"?: number | null,"vehiculo_id": string
+                    "creada_por": string,"creado_en"?: string,"estado"?: string,"fecha": string,"id"?: string,"numero"?: never,"regreso_en"?: string | null,"regreso_hora_dispositivo"?: string | null,"regreso_km"?: number | null,"regreso_recibido_por"?: string | null,"repartidor_id": string,"salida_autorizada_por"?: string | null,"salida_en"?: string | null,"salida_hora_dispositivo"?: string | null,"salida_km"?: number | null,"vehiculo_id": string
                   }
                   Update: {
-                    "creada_por"?: string,"creado_en"?: string,"estado"?: string,"fecha"?: string,"id"?: string,"numero"?: never,"repartidor_id"?: string,"salida_autorizada_por"?: string | null,"salida_en"?: string | null,"salida_hora_dispositivo"?: string | null,"salida_km"?: number | null,"vehiculo_id"?: string
+                    "creada_por"?: string,"creado_en"?: string,"estado"?: string,"fecha"?: string,"id"?: string,"numero"?: never,"regreso_en"?: string | null,"regreso_hora_dispositivo"?: string | null,"regreso_km"?: number | null,"regreso_recibido_por"?: string | null,"repartidor_id"?: string,"salida_autorizada_por"?: string | null,"salida_en"?: string | null,"salida_hora_dispositivo"?: string | null,"salida_km"?: number | null,"vehiculo_id"?: string
                   }
                   Relationships: [
                     {
