@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5
 current_phase_name: sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-current_plan: 1
+current_plan: 4
 status: executing
 stopped_at: Phase 3.5 context gathered
-last_updated: "2026-12-18T17:02:01.087Z"
+last_updated: "2026-12-18T17:16:24.886Z"
 last_activity: 2026-12-18
 progress:
   total_phases: 38
   completed_phases: 21
   total_plans: 325
-  completed_plans: 304
+  completed_plans: 307
   percent: 55
 ---
 
@@ -582,12 +582,12 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 03.5 (sincronizacion-idempotente-conflictos-bandeja-del-coordinador) — EXECUTING
-Plan: 1 of 21
+Plan: 4 of 21
 **Current Phase:** 03.5
 **Current Phase Name:** sincronizacion-idempotente-conflictos-bandeja-del-coordinador
-**Current Plan:** 1
+**Current Plan:** 4
 **Total Plans in Phase:** 21
-**Status:** Executing Phase 03.5
+**Status:** Ready to execute
 **Last Activity:** 2026-12-18
 **Last Activity Description:** Phase 03.5 execution started
 
@@ -629,3 +629,6 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 01.5]: 01.5-15: huella de liquidación igual en 2026-10 y 2026-11 (sha256 de []) porque dev no tiene tarifas ni cargos; esperado
 - [Phase 01.5]: 01.5-16: Lighthouse autenticado por CDP (Chromium persistente, sesión en localStorage, bypass solo como cookie) con lighthouse@13.7.0 por pnpm dlx; A6 confirmado
 - [Phase 01.5]: 01.5-16: promover-prod.sh fusiona el PR dev → main por sí mismo (ADR-013); la evidencia es el PR fusionado por el bot y deploy-prod en waiting, no un PR abierto
+- [Phase 03.5]: 03.5-01: ADR-034 rige la fase; el conflicto se escribe en su propio savepoint tras el rollback del ítem; conflictos.ver/resolver solo superadministrador y coordinador
+- [Phase 03.5]: 03.5-02: migración 0028 app.conflictos_sync solo interna (D-04); la API exige motivo_resolucion y limpia el documento del receptor al resolver
+- [Phase 03.5]: 03.5-03: código desconocido o NO_ALCANZABLE se trata como NEGOCIO y se avisa a Sentry; REGLAS_CONTRATO_INVALIDAS es NEGOCIO + Sentry
