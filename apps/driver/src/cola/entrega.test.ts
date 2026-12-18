@@ -30,6 +30,10 @@ function parada(envio_id: string, extra: Partial<Parada> = {}): Parada {
     estado_recaudo: "NO_APLICA",
     reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
     mapa: null,
+    intentos_usados: 0,
+    intentos_maximo: 3,
+    intentos_agotados: false,
+    fecha_acordada: null,
     bultos: [],
     ...extra,
   };

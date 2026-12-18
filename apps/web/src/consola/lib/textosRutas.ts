@@ -53,6 +53,7 @@ export const TEXTO_RESULTADO_ASIGNACION: Record<ResultadoAsignacion, string> = {
   LEER_CODIGO_BULTO: "El envío tiene varios bultos: lee el código del bulto.",
   NO_ENCONTRADO: "No encontramos ningún bulto con ese código.",
   AGOTADO: "Todos los bultos de este envío ya están en esta hoja.",
+  INTENTOS_AGOTADOS: "El envío agotó sus intentos de entrega: el coordinador decide en «Novedades» antes de asignarlo.",
 };
 
 /**
