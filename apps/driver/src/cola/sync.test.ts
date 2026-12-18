@@ -415,6 +415,10 @@ describe("recaudo cobrado local (D-15, D-24)", () => {
     estado_recaudo: "PENDIENTE",
     reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: true },
     mapa: null,
+    intentos_usados: 0,
+    intentos_maximo: 3,
+    intentos_agotados: false,
+    fecha_acordada: null,
     bultos: [],
   });
   async function preparar(payloadExtra: Record<string, unknown>) {

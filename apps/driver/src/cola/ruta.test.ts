@@ -43,8 +43,13 @@ function respuesta(paradas: [string, Estado][][], version = "v1", fecha = HOY): 
       estado_recaudo: "NO_APLICA",
       reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [{ codigo: "DESTINATARIO", nombre: "Destinatario" }], firma_requerida: false, recaudo_permitido: false },
       mapa: null,
+      intentos_usados: 0,
+      intentos_maximo: 3,
+      intentos_agotados: false,
+      fecha_acordada: null,
       bultos: bultos.map(([bulto_id, estado], j) => ({ bulto_id, codigo_mostrado: `LUCG00000012${i}-0${j + 1}`, posicion: `${j + 1} de ${bultos.length}`, estado })),
     })),
+    causas: [],
     lecturas: paradas.flatMap((bultos, i) => bultos.map(([bulto_id], j) => ({ codigo: `LUCG00000012${i}-0${j + 1}`, resultado: "BULTO" as const, bulto_id }))),
   };
 }

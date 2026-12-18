@@ -62,6 +62,10 @@ function parada(extra: Partial<Parada> = {}): Parada {
     estado_recaudo: "NO_APLICA",
     reglas_entrega: { evidencias_requeridas: ["foto"], receptores: [RECEPTORES[0]], firma_requerida: false, recaudo_permitido: false },
     mapa: null,
+    intentos_usados: 0,
+    intentos_maximo: 3,
+    intentos_agotados: false,
+    fecha_acordada: null,
     bultos: [{ bulto_id: "b1", codigo_mostrado: "LUCG000000001-01", posicion: "1 de 1", estado: "EN_RUTA" }],
     ...extra,
   };
