@@ -166,11 +166,16 @@ function EscanearRetorno({ hojaId, alLeer }: { hojaId: string; alLeer: () => voi
     setFallo(null);
     try {
       const r = await retornar.mutateAsync({ codigo: l.codigo, hora_dispositivo: l.hora, clave: l.clave });
-      senalLectura(r.resultado === "RETORNADO");
-      if (actual.current === l.clave) setRespuesta(r);
+      // IN-07: solo la lectura en pantalla suena o vibra; una respuesta tardía de otra no confunde al operador.
+      if (actual.current === l.clave) {
+        senalLectura(r.resultado === "RETORNADO");
+        setRespuesta(r);
+      }
     } catch (e) {
-      senalLectura(false);
-      if (actual.current === l.clave) setFallo(textoErrorRutas(e, FALLO_RETORNO));
+      if (actual.current === l.clave) {
+        senalLectura(false);
+        setFallo(textoErrorRutas(e, FALLO_RETORNO));
+      }
     } finally {
       enfocar();
     }

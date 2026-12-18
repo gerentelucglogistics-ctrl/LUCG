@@ -90,7 +90,8 @@ anteriores se limpian; un ítem pendiente nunca.
 - **Sin «deshacer novedad»** en el teléfono (como la entrega de 3.3): lo registrado sube tal cual; corregir es de la
   consola.
 - Cabecera opcional `X-Cola-Restante: <n>` en cada `POST /sync/eventos` (3.4, ADR-033 §10): cuántos ítems del usuario
-  quedan en la cola además de los del lote. El servidor la guarda en `dispositivos_repartidor.pendientes_reportados` y
+  quedan en la cola además de los del lote y aún pueden subir (pendiente o enviando; ni rechazados ni fotos, WR-07 de
+  la revisión de 3.4: así el último lote de un vaciado reporta 0). El servidor la guarda en `dispositivos_repartidor.pendientes_reportados` y
   el cierre de ruta avisa «El teléfono reportó N sin subir». Un teléfono sin señal no reporta nada.
 - Con la hoja CERRADA (regreso del vehículo) el teléfono deja de pedir la ubicación y lo que suba después se rechaza
   `HOJA_CERRADA` (conflicto de 3.5).

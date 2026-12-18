@@ -73,21 +73,43 @@ async function usuarioDe(request: APIRequestContext, cred: Credenciales): Promis
   return sesion.user.id;
 }
 
+/** El repartidor elegido, o por qué no hay ninguno (credenciales que faltan o cupo del día agotado). */
+export type EleccionRepartidor = { repartidor: RepartidorCierre; motivo?: undefined } | { repartidor: null; motivo: string };
+
 /**
- * El primer repartidor del grupo _9, _10, _11 con credenciales y sin hoja CERRADA hoy (Pitfall 8), o null si los tres
- * ya cerraron hoy. Sin ficha todavía cuenta como libre: no tiene hojas.
+ * Motivo legible de que no haya repartidor libre (WR-09 de la revisión de 3.4): separa los sufijos sin credenciales
+ * (secretos `E2E_USER_REPARTIDOR_n` / `E2E_PASS_REPARTIDOR_n` que faltan) de los que ya cerraron su hoja de hoy.
+ * Solo nombra sufijos, nunca correos ni contraseñas.
  */
-export async function repartidorLibre(admin: Page): Promise<RepartidorCierre | null> {
+function motivoSinRepartidor(sinCredenciales: readonly string[], cerraronHoy: readonly string[]): string {
+  const partes = [
+    ...(sinCredenciales.length ? [`faltan las credenciales de ${sinCredenciales.join(", ")} (E2E_USER/E2E_PASS_REPARTIDOR<n>)`] : []),
+    ...(cerraronHoy.length ? [`ya cerraron hoy ${cerraronHoy.join(", ")} (una hoja CERRADA por repartidor y día)`] : []),
+  ];
+  return `sin repartidor libre del grupo de cierre: ${partes.join("; ")}`;
+}
+
+/**
+ * El primer repartidor del grupo _9, _10, _11 con credenciales y sin hoja CERRADA hoy (Pitfall 8). Si no hay, el motivo
+ * dice cuáles no tienen credenciales y cuáles ya cerraron hoy. Sin ficha todavía cuenta como libre: no tiene hojas.
+ */
+export async function repartidorLibre(admin: Page): Promise<EleccionRepartidor> {
   const usuarios = await apiConSesion<UsuarioInterno[]>(admin, "GET", "/api/v1/usuarios?rol=repartidor");
   const hojas = await apiConSesion<HojaResumen[]>(admin, "GET", `/api/v1/hojas-ruta?fecha=${hoyBogota()}`);
+  const sinCredenciales: SufijoRepartidor[] = [];
+  const cerraronHoy: SufijoRepartidor[] = [];
   for (const sufijo of GRUPO) {
     const cred = credencialesRepartidor(sufijo);
-    if (!cred) continue;
+    if (!cred) {
+      sinCredenciales.push(sufijo);
+      continue;
+    }
     const usuarioId = await usuarioDe(admin.request, cred);
     const ficha = usuarios.find((u) => u.id === usuarioId)?.repartidor_id;
-    if (!ficha || !hojas.some((h) => h.repartidor_id === ficha && h.estado === "CERRADA")) return { sufijo, cred };
+    if (!ficha || !hojas.some((h) => h.repartidor_id === ficha && h.estado === "CERRADA")) return { repartidor: { sufijo, cred } };
+    cerraronHoy.push(sufijo);
   }
-  return null;
+  return { repartidor: null, motivo: motivoSinRepartidor(sinCredenciales, cerraronHoy) };
 }
 
 // --- teléfono del repartidor por la API ---------------------------------------------------------------------

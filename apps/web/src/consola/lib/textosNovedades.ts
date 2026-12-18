@@ -72,13 +72,24 @@ const TEXTO_ERROR: Record<string, string> = {
   NO_REINTENTABLE: "El envío sigue con el repartidor: se decide cuando vuelva a bodega.",
   SIN_NOVEDAD: "El envío ya no tiene una novedad que decidir. Revisa la lista.",
   FECHA_ACORDADA_INVALIDA: "La fecha acordada debe estar entre hoy y los próximos 7 días.",
+  FECHA_FUERA_DE_VENTANA: "La fecha acordada queda fuera de la ventana de intentos del envío. Elige una fecha más cercana.",
+  NO_AGOTADO: "El envío todavía tiene intentos: el intento extra solo se autoriza cuando los agota. Revisa la lista.",
   ENVIO_NO_ENCONTRADO: "No encontramos ese envío.",
   IDEMPOTENCY_KEY_REUTILIZADA:
     "Un intento anterior con otros datos pudo quedar guardado. Cierra el diálogo y revisa la lista antes de repetirlo.",
 };
 
+/** Último día de la ventana que manda la API con FECHA_FUERA_DE_VENTANA (`extra.ventana_vence`, YYYY-MM-DD), si lo trae. */
+export function ventanaDelRechazo(e: unknown): string | undefined {
+  if (!(e instanceof ErrorApi) || e.message !== "FECHA_FUERA_DE_VENTANA") return undefined;
+  const vence = e.extra?.ventana_vence;
+  return typeof vence === "string" && /^\d{4}-\d{2}-\d{2}$/.test(vence) ? vence : undefined;
+}
+
 /** Texto de un rechazo de una decisión; sin código conocido, el `detail` de la API o `porDefecto`. */
 export function textoErrorNovedades(e: unknown, porDefecto: string = TEXTOS_NOVEDADES.falloGenerico): string {
+  const vence = ventanaDelRechazo(e);
+  if (vence) return `La fecha acordada queda fuera de la ventana de intentos, que vence el ${fechaCorta(vence)}. Elige una fecha hasta ese día.`;
   if (e instanceof ErrorApi && TEXTO_ERROR[e.message]) return TEXTO_ERROR[e.message]!;
   return textoError(e, porDefecto);
 }
@@ -94,22 +105,9 @@ export function textoFotosPendientes(n: number): string {
 }
 
 /**
- * Nombre de respaldo de las causas del catálogo (`app.causas_novedad`, 0005) para quien no ve la prueba: el evento solo
- * trae el código y la consola no tiene ruta del catálogo. Cuando la API da `causa_nombre`, ese gana (regla 8).
+ * Nombre de la causa: el que da la API (catálogo vigente, regla 8); si no lo dio, el código tal cual. La consola no
+ * guarda copia del catálogo (regla 5, WR-06 de la revisión de 3.4).
  */
-const CAUSA_RESPALDO: Record<string, string> = {
-  AUSENTE: "Destinatario ausente",
-  NO_CONTACTABLE: "No contactable",
-  RECHAZADO: "Rechazado",
-  DIRECCION_INCORRECTA: "Dirección incorrecta",
-  ZONA_RIESGO: "Zona peligrosa",
-  CLIMA: "Condiciones naturales",
-  DANO: "Bulto dañado",
-  REPROGRAMADO_DESTINATARIO: "Reprogramado por el destinatario",
-  OTRO: "Otras novedades",
-};
-
-/** Nombre de la causa: el de la API si lo dio, si no el de respaldo, si no el código tal cual. */
 export function textoCausa(codigo: string, nombre?: string | null): string {
-  return nombre ?? CAUSA_RESPALDO[codigo] ?? codigo;
+  return nombre ?? codigo;
 }

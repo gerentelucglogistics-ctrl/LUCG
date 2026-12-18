@@ -19,8 +19,9 @@ import { useParamsUrl } from "../lib/useParamsUrl";
 import { DialogoIntentoExtra, DialogoReintentar, DialogoReprogramar, type PropsDialogoNovedad } from "./DialogosNovedades";
 
 // Lista «Novedades» de la sección Rutas (D-15): solo presentación. Agotado, ventana, intentos, fecha acordada y causa
-// los calcula la API (regla 5, T-3.4-60); las acciones se muestran con `novedades.decidir` (T-3.4-58) según los campos
-// que trae cada fila, y la API vuelve a decidir si proceden. Los filtros viven en la URL y viajan tal cual.
+// los calcula la API (regla 5, T-3.4-60); las acciones se muestran con `novedades.decidir` (T-3.4-58) y son exactamente
+// las `decisiones_permitidas` de cada fila, calculadas con la misma validación del POST (WR-08 de la revisión de 3.4):
+// el navegador no deduce cuáles proceden. Los filtros viven en la URL y viajan tal cual.
 
 type Novedad = components["schemas"]["NovedadOut"];
 type Accion = { decision: DecisionNovedad; novedad: Novedad };
@@ -32,13 +33,6 @@ const DIALOGOS: Record<DecisionNovedad, ComponentType<PropsDialogoNovedad>> = {
   INTENTO_EXTRA: DialogoIntentoExtra,
   REPROGRAMAR: DialogoReprogramar,
 };
-
-/** Qué decisiones se ofrecen en una fila, leídas de lo que dio la API (la API rechaza las que no proceden). */
-function decisionesDe(n: Novedad): DecisionNovedad[] {
-  if (n.agotado) return ["INTENTO_EXTRA"];
-  const devuelto = n.estado_envio === "DEVUELTO_BODEGA" || n.bultos.some((b) => b.estado === "DEVUELTO_BODEGA");
-  return devuelto ? ["REINTENTAR", "REPROGRAMAR"] : ["REPROGRAMAR"];
-}
 
 function InsigniaAgotado() {
   return (
@@ -108,7 +102,7 @@ export default function Novedades() {
             titulo: T.columnas.acciones,
             celda: (n: Novedad) => (
               <div className="flex flex-wrap gap-2">
-                {decisionesDe(n).map((decision) => (
+                {n.decisiones_permitidas.map((decision) => (
                   <Boton
                     key={decision}
                     variante="secundario"

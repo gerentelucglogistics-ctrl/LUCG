@@ -125,12 +125,13 @@ function marcasServidor(payload: Record<string, unknown>): string[] {
  * Línea secundaria del evento: el motivo de una corrección, quién recibió una entrega y la marca «Sin coordenadas»
  * (D-04), la causa de un intento fallido y las marcas del servidor. La prueba de una entrega ya no viene en el payload
  * del evento (WR-06): sale de GET /envios/{id}/entregas (`entregas.ver`), unida por `entrega_id`; sin ese permiso no se
- * muestra. La causa de la novedad sí viene en el payload (Hallazgo 5): todos la ven; su nombre sale de la prueba de la
- * novedad cuando se tiene `entregas.ver` (unida por `novedad_id`).
+ * muestra. La causa de la novedad sí viene en el payload (Hallazgo 5): todos la ven; su nombre lo da la API en el
+ * evento (`causa_nombre`, WR-06) o en la prueba de la novedad con `entregas.ver` (unida por `novedad_id`).
  */
 function detalleEvento(
   tipo: string,
   payload: Record<string, unknown>,
+  causaNombre: string | null | undefined,
   prueba?: PruebaEntregaOut,
   novedad?: PruebaNovedadOut,
 ): string | undefined {
@@ -140,7 +141,7 @@ function detalleEvento(
     ...(tipo === "CORRECCION" && typeof payload.motivo === "string" ? [payload.motivo] : []),
     ...(entrega ? [`Recibió ${entrega.receptor_nombre}`] : []),
     ...(entrega?.marca_ubicacion === "SIN_COORDENADAS" ? [SIN_COORDENADAS] : []),
-    ...(causa ? [`Causa: ${textoCausa(causa, novedad?.causa_nombre)}`] : []),
+    ...(causa ? [`Causa: ${textoCausa(causa, causaNombre ?? novedad?.causa_nombre)}`] : []),
     ...marcasServidor(payload),
   ];
   return partes.length > 0 ? partes.join(" · ") : undefined;
@@ -562,6 +563,7 @@ export function DetalleEnvio() {
                 custodia: detalleEvento(
                   ev.tipo,
                   ev.payload,
+                  ev.causa_nombre,
                   typeof ev.payload.entrega_id === "string" ? pruebaPorEntrega.get(ev.payload.entrega_id) : undefined,
                   typeof ev.payload.novedad_id === "string" ? pruebaPorNovedad.get(ev.payload.novedad_id) : undefined,
                 ),
