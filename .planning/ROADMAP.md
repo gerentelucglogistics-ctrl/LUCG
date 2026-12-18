@@ -849,7 +849,7 @@ Plans:
 - [x] 03.5-13-PLAN.md — (ola 6) driver: cola con conflicto, fotos que suben e IN-05
 - [x] 03.5-14-PLAN.md — (ola 7) driver: «El coordinador lo revisa», fecha acordada y lista guiada 3.5
 - [x] 03.5-15-PLAN.md — (ola 8) e2e: repartidores 12..17 y conflicto sin red en Chromium y WebKit
-- [ ] 03.5-16-PLAN.md — (ola 9) compuerta H3: script, pasos y lista guiada del humano
+- [x] 03.5-16-PLAN.md — (ola 9) compuerta H3: script, pasos y lista guiada del humano
 - [ ] 03.5-17-PLAN.md — (ola 10) suite desde cero y ciclo 1 en dev con la 0028
 - [ ] 03.5-18-PLAN.md — (ola 11, humano) compuerta H3: siembra, tramo A y salida
 - [ ] 03.5-19-PLAN.md — (ola 12, humano) compuerta H3: ruta sin señal, cierre y reconexión
