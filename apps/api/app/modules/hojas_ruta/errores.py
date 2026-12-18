@@ -118,3 +118,10 @@ class SinHojaHoy(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("SIN_HOJA_HOY", "Pide al coordinador que cree tu hoja de ruta de hoy")
+
+
+class FechaYSinCerrar(ErrorDominio):
+    """`GET /hojas-ruta` con `fecha` y `sin_cerrar=true`: son excluyentes (fase 3.4, Pitfall 5). 422."""
+
+    def __init__(self) -> None:
+        super().__init__("FECHA_Y_SIN_CERRAR", "Use fecha o sin_cerrar, no ambos", status=422)

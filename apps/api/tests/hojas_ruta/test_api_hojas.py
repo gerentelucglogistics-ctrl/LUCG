@@ -248,9 +248,8 @@ def test_lista_sin_cerrar_false_con_fecha(
         fecha=ayer,
         estado="EN_CURSO",
     )
-    r = api.get(
-        URL, params={"sin_cerrar": "false", "fecha": ayer.isoformat()}, headers=cabeceras("bodega", clave=None)
-    )
+    params = {"sin_cerrar": "false", "fecha": ayer.isoformat()}
+    r = api.get(URL, params=params, headers=cabeceras("bodega", clave=None))
     assert r.status_code == 200, r.text
     assert str(hoja) in [x["id"] for x in r.json()]
 
