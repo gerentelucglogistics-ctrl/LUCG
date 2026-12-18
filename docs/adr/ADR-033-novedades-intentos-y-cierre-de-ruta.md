@@ -256,6 +256,12 @@ eventos ni filas nuevas en la matriz.
   `observacion` del FALTANTE y el `motivo` de la NOVEDAD_DECISION, porque son texto libre de LUCG que puede
   nombrar al repartidor. La cuenta sigue viendo los eventos y la decisión. El motivo y la observación de
   BLOQUEADO y DESBLOQUEADO no cambian.
+- **IN-03, el regreso solo en la hoja cerrada (§8).** 0026, editada antes de llegar a dev, agrega
+  `hojas_ruta_regreso_datos`: quién recibe, la hora del dispositivo y el km del regreso solo pueden tener valor
+  con la hoja CERRADA. Así el trigger ya no congela datos escritos sobre una hoja abierta. Los dos checks del
+  regreso se agregan NOT VALID y se validan solo si no hay filas viejas que los violen. Si las hay (una CERRADA
+  hecha a mano con el trigger de 0021), quedan NOT VALID con un WARNING en vez de abortar la migración, y no se
+  inventa el regreso. Antes de promover a prod hay que confirmar que prod no tiene hojas CERRADA sin `regreso_en`.
 
 ## Consecuencias
 + La novedad funciona sin red, entra completa o nada y reenviar nunca duplica; la política de intentos se aplica en toda

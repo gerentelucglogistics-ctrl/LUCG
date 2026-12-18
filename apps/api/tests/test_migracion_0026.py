@@ -99,11 +99,47 @@ def test_migracion_idempotente(conexion: Connection) -> None:
     checks = conexion.execute(
         text(
             "select count(*) from pg_constraint where conrelid = 'app.hojas_ruta'::regclass"
-            " and conname in ('hojas_ruta_regreso', 'hojas_ruta_salida')"
+            " and conname in ('hojas_ruta_regreso', 'hojas_ruta_regreso_datos', 'hojas_ruta_salida')"
         )
     ).scalar_one()
-    assert checks == 2
+    assert checks == 3
     assert _estado(conexion, _hoja_cerrada(conexion)) == "CERRADA"
+
+
+def _validado(con: Connection, nombre: str) -> bool:
+    return bool(
+        con.execute(
+            text(
+                "select convalidated from pg_constraint where conrelid = 'app.hojas_ruta'::regclass"
+                " and conname = :n"
+            ),
+            {"n": nombre},
+        ).scalar_one()
+    )
+
+
+def test_migracion_valida_los_checks_sin_filas_viejas(conexion: Connection) -> None:
+    conexion.exec_driver_sql(MIGRACION.read_text(encoding="utf-8").replace("%", "%%"))
+    assert _validado(conexion, "hojas_ruta_regreso") and _validado(conexion, "hojas_ruta_regreso_datos")
+
+
+def test_migracion_no_aborta_con_una_cerrada_sin_regreso(conexion: Connection) -> None:
+    """IN-03 (revisión de 3.4): una hoja CERRADA a mano antes de 0026 (el trigger de 0021 lo permitía) no hace
+    abortar la migración ni su reejecución: el check queda NOT VALID y sigue rigiendo los cambios."""
+    hoja = _hoja_en_curso(conexion)
+    conexion.execute(text("alter table app.hojas_ruta drop constraint hojas_ruta_regreso"))
+    conexion.execute(text("update app.hojas_ruta set estado = 'CERRADA' where id = :h"), {"h": hoja})
+    sql = MIGRACION.read_text(encoding="utf-8").replace("%", "%%")
+    conexion.exec_driver_sql(sql)
+    conexion.exec_driver_sql(sql)
+    assert not _validado(conexion, "hojas_ruta_regreso")
+    assert _validado(conexion, "hojas_ruta_regreso_datos")
+    _debe_fallar(
+        conexion,
+        "update app.hojas_ruta set estado = 'CERRADA' where id = :h",
+        {"h": _hoja_en_curso(conexion)},
+        "hojas_ruta_regreso",
+    )
 
 
 # Cierre ------------------------------------------------------------------------
@@ -125,6 +161,23 @@ def test_regreso_sin_cerrar_falla(conexion: Connection) -> None:
         {"h": _hoja_en_curso(conexion)},
         "hojas_ruta_regreso",
     )
+
+
+@pytest.mark.parametrize(
+    "asignacion",
+    [
+        "regreso_recibido_por = gen_random_uuid()",
+        "regreso_hora_dispositivo = now()",
+        "regreso_km = 90",
+    ],
+)
+@pytest.mark.parametrize("abierta", [True, False])
+def test_datos_de_regreso_sin_cerrar_fallan(conexion: Connection, asignacion: str, abierta: bool) -> None:
+    """IN-03: quién recibe, la hora del dispositivo y el km del regreso solo con la hoja CERRADA; si no, el
+    trigger los congelaría en una hoja abierta o en curso."""
+    hoja = _hoja(conexion) if abierta else _hoja_en_curso(conexion)
+    sql = f"update app.hojas_ruta set {asignacion} where id = :h"  # noqa: S608 - lista constante del módulo
+    _debe_fallar(conexion, sql, {"h": hoja}, "hojas_ruta_regreso_datos")
 
 
 def test_en_curso_a_cerrada_con_regreso_pasa(conexion: Connection) -> None:
