@@ -141,6 +141,9 @@ _BODEGA = frozenset(
         # Fase 3.1 (D-08, ADR-029): bodega asigna y desasigna por escaneo con `envios.asignar`.
         _T.ASIGNADO,
         _T.DESASIGNADO,
+        # Fase 3.4 (D-16, ADR-033 §9): bodega registra la decisión automática del retorno; las decisiones de
+        # la consola exigen además el permiso de ruta `novedades.decidir` {S, C}.
+        _T.NOVEDAD_DECISION,
     }
 )
 _REPARTIDOR = frozenset(
@@ -488,6 +491,33 @@ def test_bodega_asigna_y_desasigna(sesion_lucg: Session, actores: Actores) -> No
     desasignado = payload_rutas(_T.DESASIGNADO, hoja)
     r = registrar_evento(
         s, nuevo_evento(_T.DESASIGNADO, _U, actor_id=bodega, envio_id=envio_id, payload=desasignado)
+    )
+    assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
+
+
+def test_bodega_decide_novedad_y_repartidor_no(sesion_lucg: Session, actores: Actores) -> None:
+    """Fase 3.4 (D-16, ADR-033 §9, T-3.4-01): el operador de bodega registra NOVEDAD_DECISION (reintentar
+    automático al escanear el retorno) sobre un bulto DEVUELTO_BODEGA; el repartidor no decide novedades
+    (EVENTO_SIN_PERMISO) y el rechazo no deja rastro."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    envio_id = _preparar(s, actores, cuenta, (*_EN_RUTA, _T.RETORNO_BODEGA))
+    decision = {"decision": "REINTENTAR", "automatica": True}
+    antes = _foto(s, cuenta)
+    with pytest.raises(EventoSinPermiso) as exc:
+        registrar_evento(
+            s,
+            nuevo_evento(
+                _T.NOVEDAD_DECISION, _U, actor_id=actores["repartidor"], envio_id=envio_id, payload=decision
+            ),
+        )
+    assert exc.value.codigo == "EVENTO_SIN_PERMISO"
+    assert _foto(s, cuenta) == antes
+    r = registrar_evento(
+        s,
+        nuevo_evento(
+            _T.NOVEDAD_DECISION, _U, actor_id=actores["bodega"], envio_id=envio_id, payload=decision
+        ),
     )
     assert r.estado_operativo is EstadoOperativo.DISPONIBLE_ASIGNACION
 
