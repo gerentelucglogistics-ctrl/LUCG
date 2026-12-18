@@ -212,6 +212,69 @@ def test_ultima_sincronizacion_se_escribe(
     assert isinstance(sesion_lucg.execute(consulta, {"u": usuario}).scalar_one(), datetime)
 
 
+# --- cola restante del teléfono (D-11) ----------------------------------------------------------------------
+
+_PENDIENTES = text(
+    "select pendientes_reportados, ultima_sincronizacion_en from app.dispositivos_repartidor"
+    " where usuario_id = :u"
+)
+
+
+def _pendientes(s: Session, actores: ActoresRutas) -> tuple[int | None, datetime | None]:
+    f = s.execute(_PENDIENTES, {"u": actores.repartidor_a.usuario_id}).one()
+    return f[0], f[1]
+
+
+def _con_cola(h: dict[str, str], n: str) -> dict[str, str]:
+    return {**h, "X-Cola-Restante": n}
+
+
+def test_cola_restante_se_guarda(
+    api: TestClient, tel_a: dict[str, str], sesion_lucg: Session, actores: ActoresRutas
+) -> None:
+    assert _pendientes(sesion_lucg, actores) == (None, None)
+    resultados(enviar(api, _con_cola(tel_a, "4"), lote([item_json(uuid.uuid4(), tipo="DESCONOCIDO")])))
+    pendientes, ultima = _pendientes(sesion_lucg, actores)
+    assert pendientes == 4
+    assert isinstance(ultima, datetime)
+
+
+def test_cola_restante_en_reenvio_actualiza_sin_cambiar_respuesta(
+    api: TestClient, tel_a: dict[str, str], sesion_lucg: Session, actores: ActoresRutas
+) -> None:
+    cuerpo = lote([item_json(uuid.uuid4(), tipo="DESCONOCIDO")])
+    r1 = enviar(api, _con_cola(tel_a, "4"), cuerpo)
+    r2 = enviar(api, _con_cola(tel_a, "0"), cuerpo)
+    assert r2.status_code == 200
+    assert r2.json() == r1.json()
+    assert _pendientes(sesion_lucg, actores)[0] == 0
+
+
+def test_cola_restante_sin_cabecera_conserva_el_valor(
+    api: TestClient, tel_a: dict[str, str], sesion_lucg: Session, actores: ActoresRutas
+) -> None:
+    resultados(enviar(api, _con_cola(tel_a, "7"), lote([item_json(uuid.uuid4(), tipo="DESCONOCIDO")])))
+    resultados(enviar(api, tel_a, lote([item_json(uuid.uuid4(), tipo="DESCONOCIDO")])))
+    assert _pendientes(sesion_lucg, actores)[0] == 7
+
+
+@pytest.mark.parametrize("valor", ["-1", "10001", "abc"])
+def test_cola_restante_fuera_de_rango_422(
+    api: TestClient,
+    tel_a: dict[str, str],
+    sesion_lucg: Session,
+    actores: ActoresRutas,
+    hoja_a: uuid.UUID,
+    asignados: Asignados,
+    valor: str,
+) -> None:
+    e = asignados(hoja_a, n=1)
+    r = enviar(api, _con_cola(tel_a, valor), lote([item_json(e.bultos[0])]))
+    assert r.status_code == 422
+    assert eventos_del_bulto(sesion_lucg, e.bultos[0]) == []
+    assert _pendientes(sesion_lucg, actores) == (None, None)
+
+
 def test_error_inesperado_falla_el_lote_entero(
     api: TestClient,
     tel_a: dict[str, str],
