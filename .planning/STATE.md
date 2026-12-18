@@ -7,14 +7,14 @@ current_phase_name: sincronizacion-idempotente-conflictos-bandeja-del-coordinado
 current_plan: 18
 status: executing
 stopped_at: Phase 3.5 context gathered
-last_updated: "2026-12-18T20:22:26.990Z"
+last_updated: "2026-12-18T21:31:29.597Z"
 last_activity: 2026-12-18
 progress:
-  total_phases: 39
+  total_phases: 40
   completed_phases: 21
-  total_plans: 325
-  completed_plans: 321
-  percent: 54
+  total_plans: 326
+  completed_plans: 322
+  percent: 53
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -646,7 +646,8 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 03.5]: 03.5-15: e2e del conflicto sin red en Chromium y WebKit; grupo de conflicto _12/_13/_14 (orden inverso en WebKit), cierre de ruta amplía a _15/_16/_17; secretos E2E 12-17 solo en el entorno dev de GitHub
 - [Phase 03.5]: 03.5-16: compuerta-3-5.sh (preparar|salida|cerrar|verificar|aplicar) solo contra dev; la hora GPS y la de subida se leen de dev en solo lectura por railway-dev.sh porque la API oculta la prueba de entrega en /envios
 - [Phase 03.5]: 03.5-17: fase en dev (PR #109) con la 0028; e2e-dev 151 passed con driver-conflicto-sin-red 3/3; comparar 2048/0 distintos; el paso schemathesis de e2e-dev.yml está roto desde antes de la fase (pendiente aparte)
+- [Phase 03.5]: 03.5-22 (WR-05, opción 1+2): avisos SIN_RELACION (sin ASIGNADO, CUSTODIA_REPARTIDOR ni TRANSFERENCIA del repartidor) y TELEFONO_REVOCADO en la bandeja sin bloquear Aplicar; TELEFONO_DESACTIVADO no declara evidencias (conflicto=false si traía fotos)
 
 ### Blockers
 
-- WR-05 (03.5-REVIEW): conflictos y fotos de repartidores sin relación con el envío o con teléfono revocado; requiere decisión del desarrollador
+None

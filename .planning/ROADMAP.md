@@ -857,7 +857,7 @@ Plans:
 - [ ] 03.5-19-PLAN.md — (ola 12, humano) compuerta H3: ruta sin señal, cierre y reconexión
 - [ ] 03.5-20-PLAN.md — (ola 13) compuerta H3: verificación, aplicar desde la bandeja e informe
 - [ ] 03.5-21-PLAN.md — (ola 14) trazabilidad, ciclo 2 y promover-prod
-- [ ] 03.5-22-PLAN.md — (ola 11, cierre de brecha) WR-05 de la revisión: avisos SIN_RELACION y TELEFONO_REVOCADO, sin evidencias de teléfono revocado (decisión del 2026-12-18; llega a dev en el ciclo 2)
+- [x] 03.5-22-PLAN.md — (ola 11, cierre de brecha) WR-05 de la revisión: avisos SIN_RELACION y TELEFONO_REVOCADO, sin evidencias de teléfono revocado (decisión del 2026-12-18; llega a dev en el ciclo 2)
 
 ### Phase 03.5.1: Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta elegida usa el conector (INSERTED)
 
@@ -876,7 +876,7 @@ opción 1.
   3. La API de seguimiento IMILE (tablero, resumen, vencimientos) rechaza una `cuenta_id` que no usa el conector (mismo predicado `usa_conector` que etiquetas y recepción), aunque se escriba a mano en `?cuenta=`.
   4. `?cuenta=` se conserva al navegar y la cuenta por defecto sigue siendo la primera con contrato vigente; e2e en dev con una cuenta IMILE y una cuenta aliada sin conector.
 
-**Plans:** 17/21 plans executed
+**Plans:** 18/22 plans executed
 
 Plans:
 
