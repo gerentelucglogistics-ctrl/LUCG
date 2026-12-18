@@ -1,0 +1,129 @@
+"""Decisiones del coordinador sobre una novedad, desde la consola (fase 3.4, D-06, D-08, D-15, D-16).
+
+`decidir` aplica una decisión a los bultos de un envío que la admiten, con un evento por bulto (siempre por
+`registrar_evento`, regla 3), dentro de `idempotente` (ámbito `novedades.decision`, regla 4):
+
+- REINTENTAR: NOVEDAD_DECISION `{decision}` sobre los bultos DEVUELTO_BODEGA (→ DISPONIBLE_ASIGNACION). Nunca
+  sobre un bulto que sigue con el repartidor (Hallazgo 3, T-3.4-43): CON_NOVEDAD o REPROGRAMADO →
+  NO_REINTENTABLE.
+- INTENTO_EXTRA (motivo obligatorio, T-3.4-42): NOVEDAD_DECISION `{decision, motivo}` sobre los bultos
+  DEVUELTO_BODEGA (→ DISPONIBLE_ASIGNACION) y DISPONIBLE_ASIGNACION (sin cambio de estado). Es la única salida
+  del bloqueo de intentos agotados (D-06, D-16): la política lo cuenta una vez por decisión (todos los
+  eventos llevan la misma hora del hecho, plan 04).
+- REPROGRAMAR (fecha acordada obligatoria, D-08): REPROGRAMADO del coordinador (sin custodia) sobre los
+  bultos CON_NOVEDAD, con `hoja_ruta_id` = la hoja vigente del bulto releído bajo el candado del envío
+  (contrato de `_validar_reprogramado`, plan 05); NOVEDAD_DECISION `{decision, fecha_acordada}` sobre los
+  DEVUELTO_BODEGA (→ DISPONIBLE_ASIGNACION) y DISPONIBLE_ASIGNACION (sin cambio). El rango de la fecha lo
+  valida `registrar_evento` (FECHA_ACORDADA_INVALIDA, A6).
+
+Antes de escribir: un envío sin INTENTO_FALLIDO o sin bultos que admitan la decisión → SIN_NOVEDAD (o
+NO_REINTENTABLE si los suyos siguen en la calle); con los intentos agotados (`politica_del_envio`), REINTENTAR
+y REPROGRAMAR → INTENTOS_AGOTADOS sin eventos (D-06, D-16, T-3.4-43b): primero el intento extra con motivo.
+
+La consola no manda la hora del dispositivo: el hecho es la hora del servidor al decidir, la misma para
+todos los eventos de la decisión. Ids `uuid5(NAMESPACE_NOVEDADES, "decisiones:<clave>:<bulto>")`.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.auth import Principal
+from app.core.db import fijar_contexto
+from app.core.idempotency import idempotente
+from app.modules.bodega.comun import bloquear_envio
+from app.modules.envios.errores import EnvioNoEncontrado, IntentosAgotados
+from app.modules.envios.esquemas import EventoNuevo
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.envios.intentos import INTENTO_EXTRA, politica_del_envio
+from app.modules.envios.servicio import registrar_evento
+from app.modules.novedades.errores import NO_REINTENTABLE, SIN_NOVEDAD, ConflictoNovedad
+from app.modules.novedades.esquemas import BultoDecididoOut, DecisionNovedadIn, DecisionNovedadOut
+
+#: Ids de los eventos de las decisiones: `uuid5(NAMESPACE_NOVEDADES, "decisiones:<clave>:<bulto>")`.
+NAMESPACE_NOVEDADES = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/novedades")
+
+_E = EstadoOperativo
+_CON_NOVEDAD = _E.CON_NOVEDAD.value
+_DEVUELTO = _E.DEVUELTO_BODEGA.value
+_DISPONIBLE = _E.DISPONIBLE_ASIGNACION.value
+_EN_LA_CALLE = frozenset({_CON_NOVEDAD, _E.REPROGRAMADO.value})
+#: Estados de bulto sobre los que cada decisión registra un evento.
+_ADMITE: dict[str, frozenset[str]] = {
+    "REINTENTAR": frozenset({_DEVUELTO}),
+    INTENTO_EXTRA: frozenset({_DEVUELTO, _DISPONIBLE}),
+    "REPROGRAMAR": frozenset({_CON_NOVEDAD, _DEVUELTO, _DISPONIBLE}),
+}
+
+_BULTOS = text(
+    "select id, estado::text as estado, hoja_ruta_id from app.bultos where envio_id = :e order by codigo, id"
+)
+_ESTADOS = text("select id, estado::text as estado from app.bultos where id = any(:b) order by codigo, id")
+
+
+def decidir(s: Session, principal: Principal, datos: DecisionNovedadIn, clave: str) -> DecisionNovedadOut:
+    """Registra la decisión del coordinador; reenviar con la misma clave y cuerpo devuelve la misma respuesta
+    sin otro evento; con otro cuerpo, 422 IDEMPOTENCY_KEY_REUTILIZADA."""
+    fijar_contexto(s, principal)
+    actor = uuid.UUID(principal.user_id)
+    respuesta = idempotente(
+        s,
+        ambito="novedades.decision",
+        clave=clave,
+        cuerpo=datos.model_dump(mode="json", exclude_none=True),
+        ejecutar=lambda: _decidir(s, actor, datos, clave).model_dump(mode="json"),
+    )
+    return DecisionNovedadOut.model_validate(respuesta)
+
+
+def _decidir(s: Session, actor: uuid.UUID, datos: DecisionNovedadIn, clave: str) -> DecisionNovedadOut:
+    bloquear_envio(s, datos.envio_id)
+    bultos = s.execute(_BULTOS, {"e": datos.envio_id}).all()  # releídos con el envío bloqueado
+    if not bultos:
+        raise EnvioNoEncontrado(datos.envio_id)
+    ahora = datetime.now(UTC)
+    politica = politica_del_envio(s, datos.envio_id, ahora)
+    elegidos = [b for b in bultos if b.estado in _ADMITE[datos.decision]]
+    if politica.usados == 0 or not elegidos:
+        en_la_calle = any(b.estado in _EN_LA_CALLE for b in bultos)
+        if politica.usados and en_la_calle and datos.decision != "REPROGRAMAR":
+            raise ConflictoNovedad(NO_REINTENTABLE)
+        raise ConflictoNovedad(SIN_NOVEDAD)
+    if politica.agotado and datos.decision != INTENTO_EXTRA:
+        raise IntentosAgotados()  # D-16: solo el intento extra con motivo saca del bloqueo
+
+    decision: dict[str, Any] = {"decision": datos.decision}
+    if datos.motivo is not None:
+        decision["motivo"] = datos.motivo
+    if datos.fecha_acordada is not None:
+        decision["fecha_acordada"] = datos.fecha_acordada.isoformat()
+    for b in elegidos:
+        if b.estado == _CON_NOVEDAD:  # solo con REPROGRAMAR: el coordinador reprograma sin custodia (D-08)
+            tipo = TipoEvento.REPROGRAMADO
+            payload = {k: v for k, v in decision.items() if k != "decision"}
+            payload["hoja_ruta_id"] = None if b.hoja_ruta_id is None else str(b.hoja_ruta_id)
+        else:
+            tipo, payload = TipoEvento.NOVEDAD_DECISION, decision
+        registrar_evento(
+            s,
+            EventoNuevo(
+                id=uuid.uuid5(NAMESPACE_NOVEDADES, f"decisiones:{clave}:{b.id}"),
+                envio_id=datos.envio_id,
+                bulto_id=b.id,
+                tipo=tipo,
+                actor_tipo=ActorTipo.USUARIO,
+                actor_id=actor,
+                hora_dispositivo=ahora,
+                payload=payload,
+            ),
+        )
+
+    estados = s.execute(_ESTADOS, {"b": [b.id for b in elegidos]}).all()
+    return DecisionNovedadOut(
+        envio_id=datos.envio_id,
+        decision=datos.decision,
+        bultos=[BultoDecididoOut(bulto_id=f.id, estado=EstadoOperativo(f.estado)) for f in estados],
+    )

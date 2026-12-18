@@ -12,6 +12,10 @@ rechaza solo ese ítem (PAYLOAD_INVALIDO). Sin claves extra.
 Lista «Novedades» de la consola (D-15, plan 11): `NovedadOut` por envío con sus bultos (`BultoNovedadOut`), la
 causa del último intento, la política de intentos y el repartidor y la hoja de ese intento. Sin nota, fotos
 ni punto GPS (Hallazgo 5, T-3.4-41).
+
+Decisiones del coordinador (D-06, D-08, D-15): `DecisionNovedadIn` (INTENTO_EXTRA exige motivo, T-3.4-42;
+REPROGRAMAR exige la fecha acordada y solo él la lleva) y `DecisionNovedadOut` con el estado de cada bulto
+decidido.
 """
 
 import uuid
@@ -23,6 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.modules.entregas.esquemas import MAX_FOTOS, EvidenciaDeclarada, UbicacionFalta, UbicacionIn
 from app.modules.envios.estados import EstadoOperativo
 
+#: Decisiones del coordinador desde la consola (las mismas de `envios.servicio.DECISIONES_NOVEDAD`).
+Decision = Literal["REINTENTAR", "INTENTO_EXTRA", "REPROGRAMAR"]
 #: Estados que filtran la lista «Novedades» (`GET /novedades?estado=`).
 EstadoNovedad = Literal["CON_NOVEDAD", "REPROGRAMADO", "DEVUELTO_BODEGA"]
 
@@ -99,3 +105,36 @@ class NovedadOut(BaseModel):
     repartidor_nombre: str | None
     hoja_ruta_id: uuid.UUID | None
     ultimo_intento_en: datetime | None
+
+
+class DecisionNovedadIn(BaseModel):
+    """Decisión del coordinador sobre los bultos de un envío con novedad (D-15)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    envio_id: uuid.UUID
+    decision: Decision
+    motivo: str | None = Field(default=None, max_length=500)
+    fecha_acordada: date | None = None
+
+    @model_validator(mode="after")
+    def _coherente(self) -> Self:
+        self.motivo = (self.motivo or "").strip() or None
+        if self.decision == "INTENTO_EXTRA" and self.motivo is None:
+            raise ValueError("el intento extra exige un motivo")
+        if (self.decision == "REPROGRAMAR") != (self.fecha_acordada is not None):
+            raise ValueError("la fecha acordada va solo con REPROGRAMAR, y REPROGRAMAR la exige")
+        return self
+
+
+class BultoDecididoOut(BaseModel):
+    bulto_id: uuid.UUID
+    estado: EstadoOperativo
+
+
+class DecisionNovedadOut(BaseModel):
+    """Lo decidido: el envío, la decisión y el estado de cada bulto sobre el que se registró un evento."""
+
+    envio_id: uuid.UUID
+    decision: Decision
+    bultos: list[BultoDecididoOut]
