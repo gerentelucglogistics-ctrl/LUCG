@@ -844,9 +844,9 @@ Plans:
 - [x] 03.5-08-PLAN.md — (ola 3) lectura de la bandeja: lista, contador y detalle sin documento
 - [x] 03.5-09-PLAN.md — (ola 4) aplicar y descartar; caso guía de punta a punta; umbral de cobertura
 - [x] 03.5-10-PLAN.md — (ola 5) cliente regenerado y consultas de la consola
-- [ ] 03.5-11-PLAN.md — (ola 6) consola: menú con contador, bandeja, detalle y diálogos
-- [ ] 03.5-12-PLAN.md — (ola 6) consola: «N conflictos» en hoja y envío; fecha máxima en Novedades
-- [ ] 03.5-13-PLAN.md — (ola 6) driver: cola con conflicto, fotos que suben e IN-05
+- [x] 03.5-11-PLAN.md — (ola 6) consola: menú con contador, bandeja, detalle y diálogos
+- [x] 03.5-12-PLAN.md — (ola 6) consola: «N conflictos» en hoja y envío; fecha máxima en Novedades
+- [x] 03.5-13-PLAN.md — (ola 6) driver: cola con conflicto, fotos que suben e IN-05
 - [ ] 03.5-14-PLAN.md — (ola 7) driver: «El coordinador lo revisa», fecha acordada y lista guiada 3.5
 - [ ] 03.5-15-PLAN.md — (ola 8) e2e: repartidores 12..17 y conflicto sin red en Chromium y WebKit
 - [ ] 03.5-16-PLAN.md — (ola 9) compuerta H3: script, pasos y lista guiada del humano
