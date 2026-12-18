@@ -176,6 +176,18 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
+    // Compuerta H3 de la fase 3.5 (D-11..D-14: consola y API de dev con el coordinador y los repartidores del simulacro,
+    // teléfonos reales entre pasos): se corre a mano con scripts/compuerta-3-5.sh; NO entra a dev, e2e:dev ni CI. Sin
+    // capturas, trazas ni video y salida fuera del repo (T-3.5-54).
+    {
+      name: "compuerta-dev-3-5",
+      dependencies: ["setup"],
+      testMatch: /compuerta-3-5\.spec/,
+      timeout: 10 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-5"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
     // Lighthouse de /consola/imile con sesión en dev (D-14): se corre a mano; NO entra a dev, e2e:dev ni CI. El spec lanza
     // su propio Chromium persistente y deja los JSON solo en LIGHTHOUSE_SALIDA_PRIVADA (fuera del repo).
     {
