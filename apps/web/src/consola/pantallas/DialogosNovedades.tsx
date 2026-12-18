@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useIntencion } from "../lib/clave";
 import { useDecidirNovedad, type DecisionNovedad } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
-import { TEXTOS_NOVEDADES as T, textoErrorNovedades, ventanaDelRechazo } from "../lib/textosNovedades";
+import { TEXTOS_NOVEDADES as T, textoErrorNovedades } from "../lib/textosNovedades";
 import { useEnLinea } from "../lib/useEnLinea";
 
 // Decisiones del coordinador sobre una novedad (D-06, D-08, D-15). Los diálogos solo recogen datos y muestran lo que
@@ -12,7 +12,7 @@ import { useEnLinea } from "../lib/useEnLinea";
 // apertura monta el contenido de nuevo; la `Idempotency-Key` sale del cuerpo (`useIntencion`): fija al reintentar los
 // mismos datos y nueva si el coordinador los cambia (regla 4).
 
-export type NovedadDialogo = Pick<components["schemas"]["NovedadOut"], "envio_id" | "guia">;
+export type NovedadDialogo = Pick<components["schemas"]["NovedadOut"], "envio_id" | "guia" | "reprogramar_hasta">;
 
 export type PropsDialogoNovedad = {
   novedad: NovedadDialogo;
@@ -29,11 +29,8 @@ type PropsContenido = PropsDialogoNovedad & {
   descripcion: string;
   /** El cuerpo que va a la API, o el error local de un campo vacío (formato, no regla de negocio). */
   cuerpo: () => Cuerpo | { falta: string };
-  /**
-   * Los campos del diálogo con el error de la API o el local ya resuelto para cada uno, y el último día de la ventana
-   * que dio la API al rechazar una fecha (FECHA_FUERA_DE_VENTANA), para limitar el selector de fecha.
-   */
-  campos?: (errores: { motivo?: string; fecha?: string; ventanaVence?: string }) => ReactNode;
+  /** Los campos del diálogo con el error de la API o el local ya resuelto para cada uno. */
+  campos?: (errores: { motivo?: string; fecha?: string }) => ReactNode;
   listo: boolean;
 };
 
@@ -44,8 +41,6 @@ function ContenidoDecision({ novedad, alCerrar, alDecidir, decision, descripcion
   const [ocupado, setOcupado] = useState(false);
   const [fallo, setFallo] = useState<unknown>(null);
   const [falta, setFalta] = useState<string | null>(null);
-  // Se conserva después de un rechazo: el selector sigue limitado aunque el siguiente intento borre el error.
-  const [ventanaVence, setVentanaVence] = useState<string | undefined>(undefined);
 
   async function guardar() {
     const c = cuerpo();
@@ -62,8 +57,6 @@ function ContenidoDecision({ novedad, alCerrar, alDecidir, decision, descripcion
       alDecidir(T.exito[decision](novedad.guia));
     } catch (e) {
       setFallo(e);
-      const vence = ventanaDelRechazo(e);
-      if (vence) setVentanaVence(vence);
     } finally {
       setOcupado(false);
     }
@@ -94,7 +87,7 @@ function ContenidoDecision({ novedad, alCerrar, alDecidir, decision, descripcion
         </>
       }
     >
-      {campos?.({ motivo: errorMotivo, fecha: errorFecha, ventanaVence })}
+      {campos?.({ motivo: errorMotivo, fecha: errorFecha })}
       {enLinea ? null : <Aviso tipo="alerta">{T.sinRed}</Aviso>}
       {errorGeneral ? <Aviso tipo="error">{errorGeneral}</Aviso> : null}
     </Dialogo>
@@ -152,6 +145,10 @@ export function DialogoReprogramar(props: PropsDialogoNovedad) {
 
 function ContenidoReprogramar(props: PropsDialogoNovedad) {
   const [fecha, setFecha] = useState("");
+  // El último día que la API admite lo da la fila (D-15, ADR-034 §11): con un intento extra sin usar puede ir más allá
+  // de la ventana. `null`: no queda fecha posible; se oculta el selector y se dice qué hacer. La API sigue validando
+  // FECHA_FUERA_DE_VENTANA (regla 5): `max` solo guía.
+  const hasta = props.novedad.reprogramar_hasta;
   return (
     <ContenidoDecision
       {...props}
@@ -159,19 +156,21 @@ function ContenidoReprogramar(props: PropsDialogoNovedad) {
       descripcion={T.dialogos.reprogramarDescripcion(props.novedad.guia)}
       cuerpo={() => ({ fecha_acordada: fecha })}
       listo={fecha !== ""}
-      campos={({ fecha: error, ventanaVence }) => (
-        <Campo
-          etiqueta={T.dialogos.fecha}
-          type="date"
-          ayuda={T.dialogos.fechaAyuda}
-          // Solo con el dato del rechazo (WR-03): el último día que la API dijo que admite. No se usa el `ventana_vence`
-          // de la fila: con un intento extra sin usar la API admite fechas después de la ventana (regla 5).
-          max={ventanaVence}
-          value={fecha}
-          error={error}
-          onChange={(e) => setFecha(e.target.value)}
-        />
-      )}
+      campos={({ fecha: error }) =>
+        hasta ? (
+          <Campo
+            etiqueta={T.dialogos.fecha}
+            type="date"
+            ayuda={T.dialogos.fechaAyuda}
+            max={hasta}
+            value={fecha}
+            error={error}
+            onChange={(e) => setFecha(e.target.value)}
+          />
+        ) : (
+          <Aviso tipo="info">{T.dialogos.sinFechaPosible}</Aviso>
+        )
+      }
     />
   );
 }

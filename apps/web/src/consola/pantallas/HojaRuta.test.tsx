@@ -631,3 +631,64 @@ describe("Intentos agotados y fecha acordada en la asignación (D-06, D-08)", ()
     expect(await screen.findByText("Fecha acordada: 20 dic 2026")).toBeInTheDocument();
   });
 });
+
+describe("Conflictos abiertos de la hoja (D-04)", () => {
+  const RESUMEN = "/api/v1/conflictos/resumen";
+  const COORDINADOR = [...TODOS, "hojas_ruta.cierre", "conflictos.ver"];
+
+  /** `responder` con el resumen de conflictos de la hoja. */
+  function conResumen(abiertos: number, permisos: string[] = COORDINADOR, ficha: object = hoja()) {
+    responder({ permisos, ficha });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === RESUMEN ? ok({ abiertos }) : base(ruta, ...resto),
+    );
+  }
+  const pedidosResumen = () => GET.mock.calls.filter((c) => c[0] === RESUMEN);
+
+  it("con 2 conflictos abiertos muestra «2 conflictos» con enlace a la bandeja filtrada por la hoja", async () => {
+    conResumen(2);
+    abrir();
+    const enlace = await screen.findByRole("link", { name: "2 conflictos" });
+    expect(enlace).toHaveAttribute("href", "/consola/rutas/conflictos?hoja=h1");
+    expect(pedidosResumen()[0][1]).toEqual({ params: { query: { hoja_ruta_id: "h1" } } });
+  });
+
+  it("con 1 conflicto dice «1 conflicto» y el enlace conserva la cuenta elegida", async () => {
+    conResumen(1);
+    renderConConsulta(
+      <Routes>
+        <Route path="/consola/rutas/hojas/:id" element={<HojaRuta />} />
+      </Routes>,
+      { ruta: "/consola/rutas/hojas/h1?cuenta=c1" },
+    );
+    expect(await screen.findByRole("link", { name: "1 conflicto" })).toHaveAttribute(
+      "href",
+      "/consola/rutas/conflictos?hoja=h1&cuenta=c1",
+    );
+  });
+
+  it("con 0 conflictos no muestra nada", async () => {
+    conResumen(0);
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    await waitFor(() => expect(pedidosResumen()).toHaveLength(1));
+    expect(screen.queryByRole("link", { name: /conflicto/ })).not.toBeInTheDocument();
+  });
+
+  it("bodega, sin conflictos.ver, no pide el resumen ni ve conflictos", async () => {
+    conResumen(3, TODOS);
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    expect(pedidosResumen()).toHaveLength(0);
+    expect(screen.queryByText(/conflicto/)).not.toBeInTheDocument();
+  });
+
+  it("la sección «Cierre de ruta» sigue igual con el contador de conflictos (ADR-034 §12)", async () => {
+    conResumen(2, COORDINADOR, hoja({ estado: "EN_CURSO" }));
+    abrir();
+    expect(await screen.findByRole("heading", { name: "Cierre de ruta" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Registrar regreso" })).toBeEnabled();
+    expect(await screen.findByRole("link", { name: "2 conflictos" })).toBeInTheDocument();
+  });
+});

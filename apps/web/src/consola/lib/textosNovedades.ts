@@ -53,6 +53,8 @@ export const TEXTOS_NOVEDADES = {
     motivoFalta: "Escribe el motivo del intento extra.",
     fecha: "Fecha acordada",
     fechaAyuda: "Entre hoy y los próximos 7 días.",
+    /** `reprogramar_hasta` null (D-15, ADR-034 §11): no queda día posible; decide el coordinador. */
+    sinFechaPosible: "No queda fecha dentro de la ventana; autoriza un intento extra o devuelve.",
   },
   sinRed: "Las decisiones sobre novedades necesitan conexión.",
   falloGenerico: "No pudimos registrar la decisión. Revisa la conexión e inténtalo de nuevo.",
