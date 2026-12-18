@@ -808,10 +808,10 @@ Plans:
 - [x] 03.4-11-PLAN.md — (ola 4) API de la lista de novedades y decisiones del coordinador; umbral de cobertura de novedades
 - [x] 03.4-12-PLAN.md — (ola 4) prueba de la novedad solo con entregas.ver
 - [x] 03.4-13-PLAN.md — (ola 5) cliente regenerado y consultas de la consola
-- [ ] 03.4-14-PLAN.md — (ola 6) driver: estados de novedad, X-Cola-Restante y novedad en la cola
+- [x] 03.4-14-PLAN.md — (ola 6) driver: estados de novedad, X-Cola-Restante y novedad en la cola
 - [ ] 03.4-15-PLAN.md — (ola 7) driver: pantalla de novedad, parada con reintento e intentos; IN-02 e IN-04
-- [ ] 03.4-16-PLAN.md — (ola 6) consola: cierre de ruta, INTENTOS_AGOTADOS y hojas sin cerrar
-- [ ] 03.4-17-PLAN.md — (ola 6) consola: lista de novedades con decisiones y prueba de la novedad
+- [x] 03.4-16-PLAN.md — (ola 6) consola: cierre de ruta, INTENTOS_AGOTADOS y hojas sin cerrar
+- [x] 03.4-17-PLAN.md — (ola 6) consola: lista de novedades con decisiones y prueba de la novedad
 - [ ] 03.4-18-PLAN.md — (ola 8) e2e: repartidores 7..11 y compuerta de novedad sin red en Chromium y WebKit
 - [ ] 03.4-19-PLAN.md — (ola 9) e2e: compuerta del cierre de ruta en la consola
 - [ ] 03.4-20-PLAN.md — (ola 10) suite desde cero, ciclo 1 en dev con 0025..0027, compuertas en dev, trazabilidad, ciclo 2 y promover-prod
