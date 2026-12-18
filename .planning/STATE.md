@@ -5,15 +5,15 @@ milestone_name: milestone
 current_phase: 03.5
 current_phase_name: Sincronización idempotente, conflictos, bandeja del coordinador
 current_plan: 0
-status: ready_to_discuss
-stopped_at: Phase 3.4 complete (plan 03.4-20)
-last_updated: "2026-12-18T12:00:00.000Z"
+status: completed
+stopped_at: Phase 3.5 context gathered
+last_updated: "2026-12-18T15:20:35.918Z"
 last_activity: 2026-12-18
 progress:
   total_phases: 38
   completed_phases: 21
   total_plans: 304
-  completed_plans: 285
+  completed_plans: 304
   percent: 55
 ---
 
@@ -35,17 +35,22 @@ Notas para 3.5 (de 3.4):
 - **Conflictos que 3.4 deja como rechazo:** lo que sube contra una hoja CERRADA (`HOJA_CERRADA`) o un bulto ya
   retornado (`YA_EN_BODEGA`, Pitfall 1: el intento hecho sin señal que sube después del retorno no cuenta para la
   política) va a la bandeja del coordinador.
+
 - **IN-05 de `03.4-REVIEW.md`:** RUTA_INICIADA aceptada y la NOVEDAD siguiente rechazada; se corrige sola con la
   siguiente descarga, el revisor lo deja para 3.5. IN-01, IN-04, IN-06 e IN-08 quedan informativos.
+
 - **e2e-dev del cierre:** los repartidores 9, 10 y 11 cierran una hoja por día de Bogotá cada uno; desde el cuarto
   despliegue del día a dev la compuerta del cierre queda en rojo con su motivo (WR-09). Si 3.5 despliega más veces al
   día, ampliar el grupo.
+
 - **Inestable conocido de 3.2:** `driver-sin-red.spec.ts` prueba 2 en `local-driver` con 6 workers
   (`deferred-items.md` de 3.4); en el plan 03.4-20 pasó.
+
 - **`ventana_vence` en la ruta descargada (decidido por el desarrollador el 2026-12-18, `03.4-HUMAN-UAT.md` punto 1):**
   el teléfono deja reprogramar hasta hoy + 7 sin conocer la ventana; fuera de ella la API rechaza el REPROGRAMADO con
   `FECHA_FUERA_DE_VENTANA` (la novedad sí queda). 3.5 lleva `ventana_vence` (o la fecha máxima permitida) a la ruta
   descargada y a la lista «Novedades» y limita los selectores de fecha.
+
 - **Compuerta H3 con teléfonos reales:** cámara y GPS de la novedad y de la entrega, firma con el dedo y ruta completa
   sin señal (puntos 1–4 de `03.3-HUMAN-UAT.md` y «Verificaciones solo manuales» de 3.4).
 
@@ -590,9 +595,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-18T12:00:00.000Z
-**Stopped at:** Completed 03.4-20-PLAN.md
-**Resume File:** None
+**Last session:** 2026-12-18T15:20:35.910Z
+**Stopped at:** Phase 3.5 context gathered
+**Resume File:** .planning/phases/03.5-sincronizaci-n-idempotente-conflictos-bandeja-del-coordinado/03.5-CONTEXT.md
 
 ## Performance Metrics
 
