@@ -103,8 +103,9 @@ _DANO = "DANO"
 _EFECTIVO = "EFECTIVO"
 
 # Lo que el cierre muestra de un bulto, sin datos del destinatario. Posición y código mostrado como en
-# `hojas._BULTOS`; `causa`, la del último INTENTO_FALLIDO del envío por hora efectiva (D-01: la novedad es del
-# envío), sin conflictos.
+# `hojas._BULTOS`; `causa`, la del último INTENTO_FALLIDO del bulto en ESTA hoja (`:hs`) por hora efectiva,
+# sin conflictos: la de una novedad de otra salida no decide el D-16 de hoy ni se muestra (WR-05 de la
+# revisión de 3.4). Un bulto que hoy volvió sin novedad no tiene causa.
 _SELECT_BULTO = (
     "select b.id as bulto_id, b.envio_id, e.guia_lucg as guia, b.codigo, b.estado::text as estado,"
     " b.hoja_ruta_id,"
@@ -113,6 +114,7 @@ _SELECT_BULTO = (
     "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
     " (select count(*) from app.bultos x where x.envio_id = b.envio_id) as total,"
     " (select ev.payload ->> 'causa' from app.eventos ev where ev.envio_id = b.envio_id"
+    "   and (ev.bulto_id = b.id or ev.bulto_id is null) and ev.payload ->> 'hoja_ruta_id' = :hs"
     "   and ev.tipo = 'INTENTO_FALLIDO' and ev.actor_tipo = 'USUARIO'"
     "   and (ev.payload -> '_servidor' -> 'conflicto') is null"
     "   order by app.hora_efectiva(ev) desc nulls last, ev.id desc limit 1) as causa"
@@ -186,17 +188,18 @@ def _a_bulto(f: Any) -> _Bulto:
     )
 
 
-def _leer_bulto(s: Session, bulto_id: uuid.UUID) -> _Bulto:
-    fila = s.execute(_BULTO, {"b": bulto_id}).mappings().one_or_none()
+def _leer_bulto(s: Session, bulto_id: uuid.UUID, hoja_id: uuid.UUID) -> _Bulto:
+    """El bulto con la causa de su último intento en `hoja_id` (WR-05)."""
+    fila = s.execute(_BULTO, {"b": bulto_id, "hs": str(hoja_id)}).mappings().one_or_none()
     if fila is None:
         raise BultoNoEncontrado()
     return _a_bulto(fila)
 
 
-def _bulto_bloqueado(s: Session, bulto_id: uuid.UUID) -> _Bulto:
+def _bulto_bloqueado(s: Session, bulto_id: uuid.UUID, hoja_id: uuid.UUID) -> _Bulto:
     """El bulto releído con su envío FOR UPDATE; después del candado de la hoja (orden hoja → envío)."""
-    bloquear_envio(s, _leer_bulto(s, bulto_id).envio_id)
-    return _leer_bulto(s, bulto_id)
+    bloquear_envio(s, _leer_bulto(s, bulto_id, hoja_id).envio_id)
+    return _leer_bulto(s, bulto_id, hoja_id)
 
 
 def _bulto_cierre(f: Any) -> BultoCierreOut:
@@ -230,7 +233,9 @@ def _telefono(s: Session, hoja: Hoja) -> TelefonoCierreOut | None:
 
 
 def _lista(s: Session, hoja_id: uuid.UUID, *estados: str) -> list[BultoCierreOut]:
-    filas = s.execute(_BULTOS_EN_HOJA, {"h": hoja_id, "estados": list(estados)}).mappings()
+    filas = s.execute(
+        _BULTOS_EN_HOJA, {"h": hoja_id, "hs": str(hoja_id), "estados": list(estados)}
+    ).mappings()
     return [_bulto_cierre(f) for f in filas]
 
 
@@ -327,7 +332,7 @@ def _retornar(s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: RetornoIn
             "NO_RETORNABLE" if identificado.resultado == "AGOTADO" else identificado.resultado
         )
         return RetornoOut(resultado=resultado, aviso_telefono=aviso)
-    b = _bulto_bloqueado(s, identificado.bulto_id)
+    b = _bulto_bloqueado(s, identificado.bulto_id, h.id)
     comun: dict[str, Any] = {"bulto_id": b.id, "codigo_mostrado": b.codigo_mostrado, "aviso_telefono": aviso}
 
     rechazo = _rechazo(s, h, b)
@@ -348,7 +353,7 @@ def _retornar(s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: RetornoIn
     motivo = _decidir(s, actor, b, payload, datos.hora_dispositivo, clave)
     return RetornoOut(
         resultado="RETORNADO",
-        estado_bulto=E(_leer_bulto(s, b.id).estado),
+        estado_bulto=E(_leer_bulto(s, b.id, h.id).estado),
         decision_automatica=motivo is None,
         motivo_sin_decision=motivo,
         **comun,
@@ -380,9 +385,10 @@ def _decidir(
     hora_dispositivo: datetime,
     clave: str,
 ) -> MotivoSinDecision | None:
-    """D-16 en el mismo savepoint del retorno: si quedan intentos y la última novedad no fue por daño, el
-    envío queda disponible para otra hoja (NOVEDAD_DECISION REINTENTAR automática). Devuelve el motivo por el
-    que no se decidió, o None si se decidió."""
+    """D-16 en el mismo savepoint del retorno: si quedan intentos y la última novedad del bulto en esta hoja
+    no fue por daño (WR-05: una DANO de otra salida no cuenta), el envío queda disponible para otra hoja
+    (NOVEDAD_DECISION REINTENTAR automática). Devuelve el motivo por el que no se decidió, o None si se
+    decidió."""
     if politica_del_envio(s, b.envio_id, datetime.now(UTC)).agotado:
         return "AGOTADO"
     if b.causa == _DANO:
@@ -428,7 +434,7 @@ def _confirmar_faltante(
     s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: FaltanteIn, clave: str
 ) -> FaltanteOut:
     h = hoja_compartida(s, hoja_id)
-    b = _bulto_bloqueado(s, datos.bulto_id)
+    b = _bulto_bloqueado(s, datos.bulto_id, h.id)
     if b.hoja_ruta_id != h.id:
         raise NoEsDeEstaHoja()
     # La matriz decide desde qué estados (EN_PODER_REPARTIDOR, EN_RUTA, ENTREGADO_PARCIAL, CON_NOVEDAD,
@@ -447,7 +453,7 @@ def _confirmar_faltante(
     responsable = s.execute(_RESPONSABLE, {"id": id_, "b": str(b.id)}).scalar_one_or_none()
     return FaltanteOut(
         bulto_id=b.id,
-        estado_bulto=E(_leer_bulto(s, b.id).estado),
+        estado_bulto=E(_leer_bulto(s, b.id, h.id).estado),
         responsable_id=None if responsable is None else uuid.UUID(responsable),
     )
 
@@ -549,7 +555,7 @@ def _regreso(
     # FOR UPDATE ningún lote ni asignación lo cambia; el envío se bloquea igual (orden hoja → envío).
     sin_recoger = sorted(_lista(s, hoja_id, E.ASIGNADO.value), key=lambda b: (b.envio_id, b.bulto_id))
     for b in sin_recoger:
-        bloqueado = _bulto_bloqueado(s, b.bulto_id)
+        bloqueado = _bulto_bloqueado(s, b.bulto_id, h.id)
         _evento(
             s,
             id_=uuid.uuid5(NAMESPACE_RUTAS, f"regreso:{clave}:{b.bulto_id}"),

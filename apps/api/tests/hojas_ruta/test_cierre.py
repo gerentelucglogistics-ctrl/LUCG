@@ -20,8 +20,15 @@ from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from app.modules.hojas_ruta.cierre import confirmar_faltante, resumen_cierre, retornar
 from app.modules.hojas_ruta.esquemas_cierre import FaltanteIn, RetornoIn
-from tests.envios.conftest import comparar_con_derivacion, nuevo_evento
-from tests.fabricas_bodega import crear_rotulo_repetido
+from tests.envios.conftest import (
+    comparar_con_derivacion,
+    de_usuario,
+    hoja_de,
+    llevar_a_novedad,
+    nuevo_evento,
+    payload_rutas,
+)
+from tests.fabricas_bodega import crear_envio_bultos, crear_rotulo_repetido
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
 from tests.hojas_ruta.ayudas_ruta import (
     HojaParaCierre,
@@ -196,6 +203,45 @@ def test_retorno_danado_queda_devuelto_con_motivo_dano(
     assert r.decision_automatica is False and r.motivo_sin_decision == "DANO"
     assert _bulto(s, bulto) == ("DEVUELTO_BODEGA", "BODEGA", None)
     assert _eventos(s, bulto)[-1]["tipo"] == "RETORNO_BODEGA"
+
+
+def test_retorno_sin_novedad_hoy_no_mira_un_dano_de_otra_salida(
+    sesion_lucg: Session, escenario: HojaParaCierre, bodega: Principal, actores: ActoresRutas
+) -> None:
+    """WR-05 (revisión de 3.4): el envío tuvo una novedad DANO en la hoja del repartidor B, volvió, el
+    coordinador lo reintentó y hoy salió con A y volvió sin novedad. El D-16 de la hoja de A mira solo la
+    novedad de esta hoja: reintenta solo, y el resumen no muestra la causa vieja."""
+    s, h = sesion_lucg, escenario
+    contexto_coordinador(s)
+    e = crear_envio_bultos(s, crear_cuenta_relacion(s, "DIRECTO"), n=1, actores=h.operacion)
+    con_b = {**h.operacion, "repartidor": actores.repartidor_b.usuario_id}
+    llevar_a_novedad(s, con_b, e.envio_id, causa="DANO")
+    hoja_b = hoja_de(s, actores.repartidor_b.usuario_id).id
+    assert _retornar(s, bodega, hoja_b, e.bultos[0]).motivo_sin_decision == "DANO"
+    contexto_coordinador(s)
+    reintentar = de_usuario(
+        h.operacion, TipoEvento.NOVEDAD_DECISION, envio_id=e.envio_id, payload={"decision": "REINTENTAR"}
+    )
+    registrar_evento(s, reintentar)
+    hoja_a = hoja_de(s, h.operacion["repartidor"])
+    asignado = payload_rutas(TipoEvento.ASIGNADO, hoja_a)
+    registrar_evento(s, de_usuario(h.operacion, TipoEvento.ASIGNADO, envio_id=e.envio_id, payload=asignado))
+    for tipo in (TipoEvento.CUSTODIA_REPARTIDOR, TipoEvento.RUTA_INICIADA):
+        ev = nuevo_evento(
+            tipo,
+            ActorTipo.USUARIO,
+            actor_id=h.operacion["repartidor"],
+            envio_id=e.envio_id,
+            payload=payload_rutas(tipo, hoja_a),
+        )
+        registrar_evento(s, ev)
+
+    r = _retornar(s, bodega, h.hoja_id, e.bultos[0])
+    assert r.decision_automatica is True and r.motivo_sin_decision is None
+    assert _bulto(s, e.bultos[0])[0] == "DISPONIBLE_ASIGNACION"
+    resumen = resumen_cierre(s, bodega, h.hoja_id)
+    [retornado] = [b for b in resumen.retornados if b.bulto_id == e.bultos[0]]
+    assert retornado.causa is None
 
 
 def test_retorno_agotado_queda_devuelto_con_motivo_agotado(
