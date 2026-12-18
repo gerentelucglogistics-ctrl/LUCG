@@ -1,7 +1,7 @@
 // Iniciar ruta y registrar entrega en la cola local, sin red (D-01, D-02, D-08, D-15, D-18, D-20; ADR-031). Cada
 // operación es una sola transacción Dexie: el ítem, sus fotos y el estado local de los bultos se guardan juntos o no
 // se guarda nada. La API sigue decidiendo (regla 5): el teléfono solo evita mandar lo que el servidor rechazaría.
-import { db, type BultoRuta, type EventoPendiente, type FotoPendiente } from "../db";
+import { bultosDelItem, db, type BultoRuta, type EstadoLocal, type EventoPendiente, type FotoPendiente } from "../db";
 import { conReintento, escribirFoto } from "./almacen";
 import { claveBorradorEntrega } from "./borrador";
 import { disparar } from "./eventos";
@@ -28,7 +28,7 @@ export { claveBorradorEntrega };
 const ACTIVO_EN_COLA = (e: EventoPendiente) => e.estado === "pendiente" || e.estado === "enviando";
 
 /** Guardias comunes (molde de `registrarRecepcion`): usuario de la sesión y teléfono que puede registrar (D-02). */
-async function usuarioQueRegistra(): Promise<string> {
+export async function usuarioQueRegistra(): Promise<string> {
   const usuario = (await db.meta.get("usuario_id"))?.valor;
   if (typeof usuario !== "string") throw new Error("SIN_USUARIO");
   const telefono = (await db.meta.get("telefono"))?.valor;
@@ -36,7 +36,7 @@ async function usuarioQueRegistra(): Promise<string> {
   return usuario;
 }
 
-function nuevoItem(base: Pick<EventoPendiente, "id" | "usuario_id" | "tipo" | "fecha" | "seq" | "hora_dispositivo" | "payload" | "guia" | "codigo_mostrado">): EventoPendiente {
+export function nuevoItem(base: Pick<EventoPendiente, "id" | "usuario_id" | "tipo" | "fecha" | "seq" | "hora_dispositivo" | "payload" | "guia" | "codigo_mostrado">): EventoPendiente {
   return { ...base, estado: "pendiente", intentos: 0 };
 }
 
@@ -112,18 +112,63 @@ export async function cobraRecaudo(envio_id: string): Promise<boolean> {
   return (await conReintento(() => db.transaction("r", [db.bultos_ruta, db.rutas, db.eventos_pendientes], () => recaudoPorCobrar(envio_id)))) !== null;
 }
 
-async function sha256Hex(datos: ArrayBuffer): Promise<string> {
+export async function sha256Hex(datos: ArrayBuffer): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", datos));
   return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const esEnRuta = (b: BultoRuta | undefined): b is BultoRuta => b?.estado_local === "en_ruta" || b?.estado_local === "en_ruta_pendiente";
+/**
+ * Estados en que el repartidor puede entregar o reportar novedad (D-03): en ruta, o con una novedad o reprogramación
+ * (segunda visita). Un bulto reprogramado recibe antes su RUTA_INICIADA (`encolarRutaIniciadaPrevia`).
+ */
+const ATENDIBLE: ReadonlySet<EstadoLocal> = new Set(["en_ruta", "en_ruta_pendiente", "novedad_pendiente", "con_novedad", "reprogramado"]);
+
+/** ¿Todos los bultos existen, son del envío y se pueden atender (D-03)? */
+export function sonAtendibles(bultos: (BultoRuta | undefined)[], envio_id: string): bultos is BultoRuta[] {
+  return bultos.length > 0 && bultos.every((b) => b !== undefined && ATENDIBLE.has(b.estado_local) && b.envio_id === envio_id);
+}
+
+/**
+ * ¿El bulto necesita un RUTA_INICIADA antes de volver a intentarlo hoy (D-03, ADR-033 §4)? Sí si, de los ítems por
+ * subir que lo nombran, el último REPROGRAMADO o RUTA_INICIADA es un REPROGRAMADO; sin ninguno en la cola, si su estado
+ * local es `reprogramado`. `cola` son los ítems pendientes o enviando.
+ */
+export function necesitaRutaIniciada(bulto: BultoRuta, cola: EventoPendiente[]): boolean {
+  const ultimo = cola
+    .filter((e) => (e.tipo === "REPROGRAMADO" || e.tipo === "RUTA_INICIADA") && bultosDelItem(e).includes(bulto.bulto_id))
+    .reduce<EventoPendiente | undefined>((u, e) => (!u || e.seq > u.seq ? e : u), undefined);
+  return ultimo ? ultimo.tipo === "REPROGRAMADO" : bulto.estado_local === "reprogramado";
+}
+
+/**
+ * Encola un RUTA_INICIADA por cada bulto que lo necesita (`necesitaRutaIniciada`), con `seq` menor que el del ítem que
+ * sigue. Corre dentro de la transacción de ese ítem, sobre `eventos_pendientes` y `meta`.
+ */
+export async function encolarRutaIniciadaPrevia(usuario: string, bultos: BultoRuta[], hora_dispositivo: string): Promise<void> {
+  const cola = await db.eventos_pendientes.filter(ACTIVO_EN_COLA).toArray();
+  for (const b of bultos.filter((x) => necesitaRutaIniciada(x, cola))) {
+    await db.eventos_pendientes.add(
+      nuevoItem({
+        id: crypto.randomUUID(),
+        usuario_id: usuario,
+        tipo: "RUTA_INICIADA",
+        fecha: b.fecha,
+        seq: await siguienteSeq(),
+        hora_dispositivo,
+        payload: { bulto_id: b.bulto_id },
+        guia: b.guia,
+        codigo_mostrado: b.codigo_mostrado,
+      }),
+    );
+  }
+}
 
 /**
  * Encola el ítem ENTREGA (payload de ADR-031 §2, sin bytes), escribe sus fotos y firma en `fotos_pendientes`, marca
  * los bultos `entregado_pendiente` y borra el borrador de la pantalla, todo en una transacción (D-08, D-20). El
  * sha256 de cada JPEG se calcula antes de abrirla (Dexie no admite esperas ajenas dentro). Lanza SIN_USUARIO,
- * TELEFONO_DESACTIVADO, BULTO_NO_EN_RUTA (algún bulto no es del envío o no está en ruta) o FOTO_NO_GUARDADA.
+ * TELEFONO_DESACTIVADO, BULTO_NO_EN_RUTA (algún bulto no es del envío o no está en ruta ni con novedad) o
+ * FOTO_NO_GUARDADA. Un bulto reprogramado recibe antes su RUTA_INICIADA (D-03).
  * Devuelve el id del ítem (= `entrega_id` de sus fotos).
  */
 export async function registrarEntrega(d: DatosEntrega): Promise<string> {
@@ -137,9 +182,10 @@ export async function registrarEntrega(d: DatosEntrega): Promise<string> {
   await conReintento(() =>
     db.transaction("rw", [db.eventos_pendientes, db.fotos_pendientes, db.bultos_ruta, db.meta, db.borradores, db.rutas], async () => {
       const usuario = await usuarioQueRegistra();
-      const bultos = await db.bultos_ruta.bulkGet(ids);
-      if (!bultos.length || !bultos.every((b) => esEnRuta(b) && b.envio_id === d.envio_id)) throw new Error("BULTO_NO_EN_RUTA");
-      const enRuta = bultos as BultoRuta[];
+      const enRuta = await db.bultos_ruta.bulkGet(ids);
+      if (!sonAtendibles(enRuta, d.envio_id)) throw new Error("BULTO_NO_EN_RUTA");
+      const hora_dispositivo = new Date().toISOString();
+      await encolarRutaIniciadaPrevia(usuario, enRuta, hora_dispositivo);
       const recaudo = d.recaudo ? await recaudoPorCobrar(d.envio_id) : null;
       const observaciones = d.observaciones?.trim();
       const payload: Record<string, unknown> = {
@@ -158,7 +204,7 @@ export async function registrarEntrega(d: DatosEntrega): Promise<string> {
           tipo: "ENTREGA",
           fecha: enRuta[0].fecha,
           seq: await siguienteSeq(),
-          hora_dispositivo: new Date().toISOString(),
+          hora_dispositivo,
           payload,
           guia: enRuta[0].guia,
           codigo_mostrado: enRuta.map((b) => b.codigo_mostrado).join(", "),
@@ -177,10 +223,10 @@ export async function registrarEntrega(d: DatosEntrega): Promise<string> {
 }
 
 /**
- * Con señal, sube la entrega y enseguida sus fotos y firma (D-20): sin esto esperarían al siguiente disparador del ciclo
+ * Con señal, sube la entrega (o la novedad) y enseguida sus fotos y firma (D-20): sin esto esperarían al siguiente disparador del ciclo
  * (volver a la app, `online` o «Actualizar»), porque `disparar()` solo sube eventos. Un fallo no toca lo guardado.
  */
-function subirConEvidencias(): void {
+export function subirConEvidencias(): void {
   if (typeof navigator === "undefined" || !navigator.onLine) return;
   void sincronizar()
     .then(async () => (await import("./evidencias")).subirEvidencias())

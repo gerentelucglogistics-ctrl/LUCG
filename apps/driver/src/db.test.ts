@@ -114,7 +114,16 @@ describe("estadoLocalDelServidor", () => {
     ["EN_PODER_REPARTIDOR", "recibido"],
     ["EN_RUTA", "en_ruta"],
     ["ENTREGADO", "entregado"],
+    ["CON_NOVEDAD", "con_novedad"],
+    ["REPROGRAMADO", "reprogramado"],
   ] as const)("%s → %s", (estado, local) => {
     expect(estadoLocalDelServidor(estado)).toBe(local);
+  });
+});
+
+describe("sin versión nueva de Dexie en 3.4", () => {
+  it("los estados de la novedad no cambian el esquema: sigue en v4", async () => {
+    if (!db.isOpen()) await db.open();
+    expect(db.verno).toBe(4);
   });
 });

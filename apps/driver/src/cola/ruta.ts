@@ -32,6 +32,8 @@ const PENDIENTE_POR_TIPO: Record<string, EstadoLocal> = {
   CUSTODIA_REPARTIDOR: "recibido_pendiente",
   RUTA_INICIADA: "en_ruta_pendiente",
   ENTREGA: "entregado_pendiente",
+  NOVEDAD: "novedad_pendiente",
+  REPROGRAMADO: "novedad_pendiente",
 };
 
 export { bultosDelItem };
@@ -47,16 +49,19 @@ function pendientesPorBulto(cola: EventoPendiente[]): Map<string, EstadoLocal> {
   return mapa;
 }
 
+/** Tipos de ítem que llevan fotos en `fotos_pendientes` (`entrega_id` = id del ítem). */
+const CON_FOTOS = new Set(["ENTREGA", "NOVEDAD"]);
+
 /**
- * Borra rechazados ya vistos y las fotos y firma de los que son ENTREGA (IN-03, Pitfall 8): esas evidencias nunca se
- * subirán. Las fotos de una ENTREGA aceptada (que ya salió de la cola) no se tocan. Corre dentro de una transacción
- * sobre `eventos_pendientes` y `fotos_pendientes`.
+ * Borra rechazados ya vistos y las fotos y firma de los que son ENTREGA o NOVEDAD (IN-03, Pitfall 8): esas evidencias
+ * nunca se subirán. Las fotos de un ítem aceptado (que ya salió de la cola) no se tocan. Corre dentro de una
+ * transacción sobre `eventos_pendientes` y `fotos_pendientes`.
  */
 async function borrarRechazosVistos(vistos: EventoPendiente[]): Promise<void> {
   if (!vistos.length) return;
   await db.eventos_pendientes.bulkDelete(vistos.map((e) => e.id));
-  const entregas = vistos.filter((e) => e.tipo === "ENTREGA").map((e) => e.id);
-  if (entregas.length) await db.fotos_pendientes.where("entrega_id").anyOf(entregas).delete();
+  const conFotos = vistos.filter((e) => CON_FOTOS.has(e.tipo)).map((e) => e.id);
+  if (conFotos.length) await db.fotos_pendientes.where("entrega_id").anyOf(conFotos).delete();
 }
 
 /**

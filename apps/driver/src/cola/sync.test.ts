@@ -453,3 +453,75 @@ describe("recaudo cobrado local (D-15, D-24)", () => {
     expect(await recaudos()).toEqual([["E1", "PENDIENTE"]]);
   });
 });
+
+describe("novedad y reprogramación en la cola (3.4, D-03, D-08)", () => {
+  const novedad = (n: number, bultos: string[]) => evento(n, { tipo: "NOVEDAD", payload: { envio_id: "E1", bultos, causa: "AUSENTE", evidencias: [] } });
+  const reprogramado = (n: number, bultos: string[]) => evento(n, { tipo: "REPROGRAMADO", payload: { envio_id: "E1", bultos } });
+
+  it.each(["aceptado", "duplicado"])("NOVEDAD %s deja sus bultos con_novedad y el servidor en CON_NOVEDAD", async (resultado) => {
+    await db.eventos_pendientes.add(novedad(1, ["b1", "b2"]));
+    await db.bultos_ruta.bulkAdd([conBulto("b1", "novedad_pendiente", "EN_RUTA"), conBulto("b2", "novedad_pendiente", "EN_RUTA")]);
+    await crear(respondiendo({ [evento(1).id]: resultado })).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "con_novedad", b2: "con_novedad" });
+    expect((await db.bultos_ruta.get("b1"))?.estado).toBe("CON_NOVEDAD");
+  });
+
+  it("NOVEDAD y REPROGRAMADO aceptados en el mismo lote dejan el bulto reprogramado", async () => {
+    await db.eventos_pendientes.bulkAdd([novedad(1, ["b1"]), reprogramado(2, ["b1"])]);
+    await db.bultos_ruta.add(conBulto("b1", "novedad_pendiente", "EN_RUTA"));
+    await crear(clienteSimulado()).s.sincronizar();
+    expect(await db.bultos_ruta.get("b1")).toMatchObject({ estado_local: "reprogramado", estado: "REPROGRAMADO" });
+  });
+
+  it("RUTA_INICIADA del reintento seguida de una NOVEDAD: el bulto termina con_novedad, no en_ruta", async () => {
+    await db.eventos_pendientes.bulkAdd([iniciada(1, "b1"), novedad(2, ["b1"])]);
+    await db.bultos_ruta.add(conBulto("b1", "novedad_pendiente", "REPROGRAMADO"));
+    await crear(clienteSimulado()).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "con_novedad" });
+  });
+
+  it("una ENTREGA aceptada después de la novedad deja el bulto entregado", async () => {
+    await db.eventos_pendientes.add(entrega(1, ["b1"]));
+    await db.bultos_ruta.add(conBulto("b1", "entregado_pendiente", "CON_NOVEDAD"));
+    await crear(clienteSimulado()).s.sincronizar();
+    expect(await db.bultos_ruta.get("b1")).toMatchObject({ estado_local: "entregado", estado: "ENTREGADO" });
+  });
+
+  it("una NOVEDAD confirmada tarde no hace retroceder un bulto ya entregado", async () => {
+    await db.eventos_pendientes.add(novedad(1, ["b1"]));
+    await db.bultos_ruta.add(conBulto("b1", "entregado", "ENTREGADO"));
+    await crear(respondiendo({ [evento(1).id]: "duplicado" })).s.sincronizar();
+    expect(await db.bultos_ruta.get("b1")).toMatchObject({ estado_local: "entregado", estado: "ENTREGADO" });
+  });
+
+  it("NOVEDAD rechazada devuelve sus bultos al estado del servidor", async () => {
+    await db.eventos_pendientes.add(novedad(1, ["b1", "b2"]));
+    await db.bultos_ruta.bulkAdd([conBulto("b1", "novedad_pendiente", "EN_RUTA"), conBulto("b2", "novedad_pendiente", "CON_NOVEDAD")]);
+    await crear(respondiendo({ [evento(1).id]: "rechazado" })).s.sincronizar();
+    expect(await estados()).toEqual({ b1: "en_ruta", b2: "con_novedad" });
+  });
+});
+
+describe("X-Cola-Restante (D-11)", () => {
+  const restantes = (c: ReturnType<typeof clienteSimulado>) => llamadasEventos(c).map((l) => String(l[1].params.header["X-Cola-Restante"]));
+
+  it("cuenta los ítems propios fuera del lote: pendientes y rechazados sin ver; no los vistos ni los de otro usuario", async () => {
+    await db.eventos_pendientes.bulkAdd([
+      ...Array.from({ length: 52 }, (_, i) => evento(i + 1)),
+      evento(60, { estado: "rechazado", motivo: "NO_EN_TU_HOJA", visto: false }),
+      evento(61, { estado: "rechazado", motivo: "NO_EN_TU_HOJA", visto: true }),
+      evento(62, { usuario_id: "U2" }),
+    ]);
+    const c = clienteSimulado();
+    await crear(c).s.sincronizar();
+    // Primer lote (50): quedan 2 pendientes y 1 rechazado sin ver. Segundo lote (2): queda el rechazado sin ver.
+    expect(restantes(c)).toEqual(["3", "1"]);
+  });
+
+  it("un lote que vacía la cola manda 0", async () => {
+    await db.eventos_pendientes.add(evento(1));
+    const c = clienteSimulado();
+    await crear(c).s.sincronizar();
+    expect(restantes(c)).toEqual(["0"]);
+  });
+});

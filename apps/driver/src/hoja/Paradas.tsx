@@ -2,7 +2,7 @@
 // de recorrido ni optimizarlo (PR-11): el repartidor conoce su territorio. Teléfono, WhatsApp y mapa llegan calculados
 // por la API (regla 5); aquí solo se ponen como enlaces y se oculta el que no tiene dato.
 import { Boton, Tarjeta, cn } from "@lucg/ui";
-import { ChevronRight, Circle, CircleCheck, Clock, MessageCircle, Navigation, PackageCheck, Phone, Truck } from "lucide-react";
+import { CalendarClock, ChevronRight, Circle, CircleAlert, CircleCheck, Clock, MessageCircle, Navigation, PackageCheck, Phone, Truck } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { BultoRuta, EstadoLocal, RutaGuardada } from "../db";
 import { ESTADO_LOCAL, TEXTOS_PARADAS, textoCobrar } from "./textos";
@@ -47,6 +47,9 @@ const ICONO_ESTADO: Record<EstadoLocal, { Icono: typeof Circle; clase: string }>
   recibido: { Icono: CircleCheck, clase: "text-estado-ok" },
   en_ruta_pendiente: { Icono: Clock, clase: "text-estado-alerta" },
   en_ruta: { Icono: Truck, clase: "text-estado-ok" },
+  novedad_pendiente: { Icono: Clock, clase: "text-estado-alerta" },
+  con_novedad: { Icono: CircleAlert, clase: "text-estado-alerta" },
+  reprogramado: { Icono: CalendarClock, clase: "text-estado-alerta" },
   entregado_pendiente: { Icono: Clock, clase: "text-estado-alerta" },
   entregado: { Icono: PackageCheck, clase: "text-estado-ok" },
 };

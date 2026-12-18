@@ -77,17 +77,26 @@ async function recortarEnviados(): Promise<void> {
 const CONFIRMADO_POR_TIPO: Record<string, EstadoLocal> = {
   CUSTODIA_REPARTIDOR: "recibido",
   RUTA_INICIADA: "en_ruta",
+  NOVEDAD: "con_novedad",
+  REPROGRAMADO: "reprogramado",
   ENTREGA: "entregado",
 };
-/** Avance de cada estado local: un ítem confirmado nunca hace retroceder un bulto que ya va más adelante. */
+/**
+ * Avance de cada estado local: un ítem confirmado nunca hace retroceder un bulto que ya va más adelante. La novedad
+ * queda entre la ruta y la entrega: una entrega posterior avanza (D-03) y una novedad confirmada tarde no devuelve un
+ * entregado; un RUTA_INICIADA previo al reintento no borra la novedad que lo sigue (D-03).
+ */
 const AVANCE: Record<EstadoLocal, number> = {
   por_recibir: 0,
   recibido_pendiente: 1,
   recibido: 1,
   en_ruta_pendiente: 2,
   en_ruta: 2,
-  entregado_pendiente: 3,
-  entregado: 3,
+  novedad_pendiente: 3,
+  con_novedad: 3,
+  reprogramado: 3,
+  entregado_pendiente: 4,
+  entregado: 4,
 };
 const esPendiente = (e: EstadoLocal) => e.endsWith("_pendiente");
 /**
@@ -97,6 +106,8 @@ const esPendiente = (e: EstadoLocal) => e.endsWith("_pendiente");
 const SERVIDOR_POR_TIPO: Record<string, BultoRuta["estado"]> = {
   CUSTODIA_REPARTIDOR: "EN_PODER_REPARTIDOR",
   RUTA_INICIADA: "EN_RUTA",
+  NOVEDAD: "CON_NOVEDAD",
+  REPROGRAMADO: "REPROGRAMADO",
   ENTREGA: "ENTREGADO",
 };
 
@@ -140,7 +151,8 @@ async function confirmarBultos(hechos: EventoEnviable[]): Promise<void> {
       .anyOf(bultos)
       .modify((b) => {
         if (AVANCE[b.estado_local] <= AVANCE[destino]) b.estado_local = destino;
-        if (AVANCE[estadoLocalDelServidor(b.estado)] < AVANCE[destino]) b.estado = servidor;
+        // `<=`: CON_NOVEDAD y REPROGRAMADO comparten avance y el último confirmado es el que deja el servidor.
+        if (AVANCE[estadoLocalDelServidor(b.estado)] <= AVANCE[destino]) b.estado = servidor;
       });
   }
 }
@@ -167,13 +179,32 @@ async function usuarioActual(): Promise<string | null> {
   return typeof valor === "string" ? valor : null;
 }
 
+/**
+ * D-11 (ADR-033 §10): ítems del usuario de la sesión que siguen en la cola fuera del lote (pendientes, enviando o
+ * rechazados sin ver). Los de otro usuario no cuentan: no viajan con este token.
+ */
+async function colaRestante(enLote: string[]): Promise<number> {
+  const usuario = await usuarioActual();
+  if (!usuario) return 0;
+  const ids = new Set(enLote);
+  return conReintento(() =>
+    db.eventos_pendientes
+      .where("usuario_id")
+      .equals(usuario)
+      .filter((e) => !ids.has(e.id) && (e.estado === "pendiente" || e.estado === "enviando" || (e.estado === "rechazado" && !e.visto)))
+      .count(),
+  );
+}
+
 export function crearSincronizador(deps: DepsSync) {
   const ahora = deps.ahora ?? (() => new Date());
   let enCurso: Promise<ResultadoSync> | null = null;
 
   async function postLote(lote_id: string, items: EventoEnviable[]) {
+    const restante = await colaRestante(items.map((e) => e.id));
     return deps.api.POST(RUTA_EVENTOS, {
-      params: { header: { "Idempotency-Key": lote_id } },
+      // D-11: X-Cola-Restante dice cuánto le queda al teléfono fuera de este lote (aviso del cierre de ruta).
+      params: { header: { "Idempotency-Key": lote_id, "X-Cola-Restante": restante } },
       // El teléfono va en la cabecera X-Dispositivo-Id (lib.ts), no en el cuerpo.
       body: { lote_id, items: items.map(aItem) },
       signal: AbortSignal.timeout(TIMEOUT_MS),

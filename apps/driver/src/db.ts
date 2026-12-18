@@ -50,13 +50,19 @@ export interface RutaGuardada {
   hoja: Esquemas["HojaDescargadaOut"] | null;
   paradas: Esquemas["ParadaRutaOut"][];
 }
-/** Estado del bulto en el teléfono; `*_pendiente` = registrado aquí y aún sin confirmar por el servidor (regla 5). */
+/**
+ * Estado del bulto en el teléfono; `*_pendiente` = registrado aquí y aún sin confirmar por el servidor (regla 5).
+ * `novedad_pendiente` cubre la NOVEDAD y el REPROGRAMADO por subir (3.4, ADR-033 §3-4).
+ */
 export type EstadoLocal =
   | "por_recibir"
   | "recibido_pendiente"
   | "recibido"
   | "en_ruta_pendiente"
   | "en_ruta"
+  | "novedad_pendiente"
+  | "con_novedad"
+  | "reprogramado"
   | "entregado_pendiente"
   | "entregado";
 export interface BultoRuta {
@@ -72,12 +78,15 @@ export interface BultoRuta {
 const DEL_SERVIDOR: Partial<Record<BultoRuta["estado"], EstadoLocal>> = {
   EN_PODER_REPARTIDOR: "recibido",
   EN_RUTA: "en_ruta",
+  CON_NOVEDAD: "con_novedad",
+  REPROGRAMADO: "reprogramado",
   ENTREGADO: "entregado",
 };
 /** Estado local que da el estado del servidor cuando no hay nada del bulto por subir (la API decidió, regla 5). */
 export const estadoLocalDelServidor = (estado: BultoRuta["estado"]): EstadoLocal => DEL_SERVIDOR[estado] ?? "por_recibir";
 /**
- * Bultos que nombra un ítem: `payload.bulto_id` (CUSTODIA_REPARTIDOR, RUTA_INICIADA) o `payload.bultos` (ENTREGA).
+ * Bultos que nombra un ítem: `payload.bulto_id` (CUSTODIA_REPARTIDOR, RUTA_INICIADA) o `payload.bultos` (ENTREGA,
+ * NOVEDAD, REPROGRAMADO).
  * Vive aquí y no en cola/ruta.ts para que cola/sync.ts lo use sin cargar lib.ts (Supabase) al importarse.
  */
 export function bultosDelItem(e: Pick<EventoPendiente, "payload">): string[] {
