@@ -8,8 +8,9 @@
   NO_REINTENTABLE.
 - INTENTO_EXTRA (motivo obligatorio, T-3.4-42): NOVEDAD_DECISION `{decision, motivo}` sobre los bultos
   DEVUELTO_BODEGA (→ DISPONIBLE_ASIGNACION) y DISPONIBLE_ASIGNACION (sin cambio de estado). Es la única salida
-  del bloqueo de intentos agotados (D-06, D-16): la política lo cuenta una vez por decisión (todos los
-  eventos llevan la misma hora del hecho, plan 04).
+  del bloqueo de intentos agotados (D-06, D-16) y solo vale con el envío agotado (si no, NO_AGOTADO 409;
+  WR-02 de la revisión de 3.4): la política cuenta una autorización por tramo entre fallidos, así que ni los
+  eventos de varios bultos ni dos decisiones seguidas suben el máximo más de uno.
 - REPROGRAMAR (fecha acordada obligatoria, D-08): REPROGRAMADO del coordinador (sin custodia) sobre los
   bultos CON_NOVEDAD, con `hoja_ruta_id` = la hoja vigente del bulto releído bajo el candado del envío
   (contrato de `_validar_reprogramado`, plan 05); NOVEDAD_DECISION `{decision, fecha_acordada}` sobre los
@@ -40,7 +41,7 @@ from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.intentos import INTENTO_EXTRA, politica_del_envio
 from app.modules.envios.servicio import registrar_evento
-from app.modules.novedades.errores import NO_REINTENTABLE, SIN_NOVEDAD, ConflictoNovedad
+from app.modules.novedades.errores import NO_AGOTADO, NO_REINTENTABLE, SIN_NOVEDAD, ConflictoNovedad
 from app.modules.novedades.esquemas import BultoDecididoOut, DecisionNovedadIn, DecisionNovedadOut
 
 #: Ids de los eventos de las decisiones: `uuid5(NAMESPACE_NOVEDADES, "decisiones:<clave>:<bulto>")`.
@@ -94,6 +95,10 @@ def _decidir(s: Session, actor: uuid.UUID, datos: DecisionNovedadIn, clave: str)
         raise ConflictoNovedad(SIN_NOVEDAD)
     if politica.agotado and datos.decision != INTENTO_EXTRA:
         raise IntentosAgotados()  # D-16: solo el intento extra con motivo saca del bloqueo
+    if datos.decision == INTENTO_EXTRA and not politica.agotado:
+        # WR-02: el extra es la salida del bloqueo (D-06), no un aumento general del máximo. Con el envío
+        # bloqueado arriba, un segundo extra (doble clic, otra clave) ya lo ve no agotado: no se acumulan.
+        raise ConflictoNovedad(NO_AGOTADO)
 
     decision: dict[str, Any] = {"decision": datos.decision}
     if datos.motivo is not None:

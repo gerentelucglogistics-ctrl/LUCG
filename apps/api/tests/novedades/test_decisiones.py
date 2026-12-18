@@ -190,6 +190,33 @@ def test_intento_extra_de_varios_bultos_cuenta_uno(
     assert politica_del_envio(s, e.envio_id, datetime.now(UTC)).maximo == 2
 
 
+def test_intento_extra_sobre_envio_no_agotado_409(
+    sesion_lucg: Session, operacion: Operacion, decidir: Decidir
+) -> None:
+    """WR-02 (revisión de 3.4): el extra es la salida del bloqueo, no un aumento general del máximo."""
+    s = sesion_lucg
+    for e in (devuelto(s, operacion, cuenta(s)), disponible_tras_novedad(s, operacion, cuenta(s))):
+        antes = len(eventos(s, e.envio_id, "NOVEDAD_DECISION"))
+        r = decidir(e, "INTENTO_EXTRA", motivo=MOTIVO)
+        assert r.status_code == 409 and _titulo(r) == "NO_AGOTADO", r.text
+        assert len(eventos(s, e.envio_id, "NOVEDAD_DECISION")) == antes
+        assert politica_del_envio(s, e.envio_id, datetime.now(UTC)).maximo == 3
+
+
+def test_intento_extra_dos_veces_con_otra_clave_no_se_acumula(
+    sesion_lucg: Session, operacion: Operacion, decidir: Decidir
+) -> None:
+    """WR-02: el coordinador pulsa dos veces (la consola genera otra clave): la segunda decisión ya ve el
+    envío no agotado (el envío se bloquea antes de leer la política) y el máximo sube una sola vez."""
+    s = sesion_lucg
+    e = devuelto(s, operacion, cuenta(s, intentos_max=1))
+    assert decidir(e, "INTENTO_EXTRA", motivo=MOTIVO).status_code == 200
+    segunda = decidir(e, "INTENTO_EXTRA", motivo=MOTIVO)
+    assert segunda.status_code == 409 and _titulo(segunda) == "NO_AGOTADO"
+    assert len(eventos(s, e.envio_id, "NOVEDAD_DECISION")) == 1
+    assert politica_del_envio(s, e.envio_id, datetime.now(UTC)).maximo == 2
+
+
 # --- REPROGRAMAR ----------------------------------------------------------------------------------------
 
 

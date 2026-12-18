@@ -231,6 +231,11 @@ eventos ni filas nuevas en la matriz.
   el resultado `EN_PODER_REPARTIDOR` con la hoja vigente y la fecha acordada. Primero RETORNO_BODEGA en el cierre
   (D-16 o la decisión del coordinador), después la asignación. La fila `REPROGRAMADO · ASIGNADO` se conserva solo con
   custodia BODEGA (un REPROGRAMADO llevado a bodega por una CORRECCION); su condición en `transiciones.md` lo dice.
+- **WR-02, el intento extra solo sobre un envío agotado (§7, A5).** `INTENTO_EXTRA` sobre un envío no agotado
+  responde 409 `NO_AGOTADO`: es la salida del bloqueo (D-06), no un aumento general del máximo. La política cuenta
+  una autorización por tramo entre fallidos (cuántos INTENTO_FALLIDO la preceden), no por evento ni por hora: los
+  eventos de una decisión sobre varios bultos, o dos decisiones antes del siguiente fallido, suben el máximo en uno.
+  La decisión bloquea el envío antes de leer la política, así que dos pulsaciones seguidas se serializan.
 
 ## Consecuencias
 + La novedad funciona sin red, entra completa o nada y reenviar nunca duplica; la política de intentos se aplica en toda
