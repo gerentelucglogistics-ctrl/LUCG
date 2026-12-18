@@ -847,7 +847,7 @@ Plans:
 - [x] 03.5-11-PLAN.md — (ola 6) consola: menú con contador, bandeja, detalle y diálogos
 - [x] 03.5-12-PLAN.md — (ola 6) consola: «N conflictos» en hoja y envío; fecha máxima en Novedades
 - [x] 03.5-13-PLAN.md — (ola 6) driver: cola con conflicto, fotos que suben e IN-05
-- [ ] 03.5-14-PLAN.md — (ola 7) driver: «El coordinador lo revisa», fecha acordada y lista guiada 3.5
+- [x] 03.5-14-PLAN.md — (ola 7) driver: «El coordinador lo revisa», fecha acordada y lista guiada 3.5
 - [ ] 03.5-15-PLAN.md — (ola 8) e2e: repartidores 12..17 y conflicto sin red en Chromium y WebKit
 - [ ] 03.5-16-PLAN.md — (ola 9) compuerta H3: script, pasos y lista guiada del humano
 - [ ] 03.5-17-PLAN.md — (ola 10) suite desde cero y ciclo 1 en dev con la 0028
