@@ -5,6 +5,7 @@ import {
   useConfirmarFaltante,
   useCrearHoja,
   useMover,
+  useRegistrarRegreso,
   useRegistrarSalida,
   useRepartidores,
   useVehiculos,
@@ -13,7 +14,7 @@ import {
 import { useIntencion } from "../lib/clave";
 import { ErrorApi } from "../lib/errores";
 import { fechaCorta } from "../lib/formato";
-import { TEXTO_MOTIVO_APTITUD, textoErrorRutas, textoRuta } from "../lib/textosRutas";
+import { TEXTO_MOTIVO_APTITUD, TEXTOS_CIERRE, textoErrorRutas, textoRuta } from "../lib/textosRutas";
 import { useEnLinea } from "../lib/useEnLinea";
 
 // Diálogos de la hoja de ruta (D-05, D-06, D-12, D-14..D-17). Solo recogen datos y muestran lo que responde la API:
@@ -556,6 +557,106 @@ function ContenidoFaltante({ hojaId, bulto, alCerrar }: PropsDialogoFaltante) {
           setSinObservacion(false);
         }}
       />
+      <SinRed />
+      {errorGeneral ? <Aviso tipo="error">{errorGeneral}</Aviso> : null}
+    </Dialogo>
+  );
+}
+
+// --- regreso del vehículo (3.4, D-12, R34) ---
+
+export type PropsDialogoRegreso = {
+  hoja: Pick<HojaDetalle, "id" | "numero" | "vehiculo_placa">;
+  /** Bultos asignados que el repartidor nunca recogió: la API los desasigna al registrar el regreso. */
+  sinRecoger: number;
+  abierto: boolean;
+  alCerrar: () => void;
+};
+
+export function DialogoRegreso(props: PropsDialogoRegreso) {
+  return props.abierto ? <ContenidoRegreso {...props} /> : null;
+}
+
+/** Espejo de la salida: kilometraje opcional; la API exige la hoja EN_CURSO, nada sin resolver y km ≥ el de la salida. */
+function ContenidoRegreso({ hoja, sinRecoger, alCerrar }: PropsDialogoRegreso) {
+  const intencion = useIntencion();
+  const regreso = useRegistrarRegreso(hoja.id);
+  const [km, setKm] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const [hecha, setHecha] = useState<HojaDetalle | null>(null);
+  const kmLeido = leerKm(km);
+
+  async function guardar() {
+    setOcupado(true);
+    setFallo(null);
+    try {
+      const cuerpo = kmLeido === null ? {} : { km: kmLeido };
+      const { clave, hora } = intencion(cuerpo);
+      setHecha(await regreso.mutateAsync({ ...cuerpo, hora_dispositivo: hora, clave }));
+    } catch (e) {
+      setFallo(e);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  if (hecha) {
+    return (
+      <Dialogo
+        abierto
+        alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+        titulo="Regreso registrado"
+        pie={<Boton onClick={alCerrar}>Listo</Boton>}
+      >
+        <Aviso tipo="ok">{TEXTOS_CIERRE.regresoRegistrado}</Aviso>
+      </Dialogo>
+    );
+  }
+
+  const errorKm =
+    kmLeido === undefined
+      ? "Escribe el kilometraje en números enteros, sin puntos."
+      : codigo(fallo) === "KM_REGRESO_INVALIDO"
+        ? textoErrorRutas(fallo, "")
+        : fallo instanceof ErrorApi
+          ? fallo.campos.km
+          : undefined;
+  const errorGeneral =
+    fallo !== null && !errorKm
+      ? textoErrorRutas(fallo, "No pudimos registrar el regreso. Revisa la conexión e inténtalo de nuevo.")
+      : null;
+
+  return (
+    <Dialogo
+      abierto
+      alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+      titulo="Registrar regreso"
+      descripcion={`Hoja ${hoja.numero} · vehículo ${hoja.vehiculo_placa}. La hoja pasa a «Cerrada».`}
+      pie={
+        <PieAccion
+          texto="Registrar regreso"
+          listo={kmLeido !== undefined}
+          ocupado={ocupado}
+          alCancelar={alCerrar}
+          alAceptar={() => void guardar()}
+        />
+      }
+    >
+      <Campo
+        etiqueta="Kilometraje (opcional)"
+        inputMode="numeric"
+        value={km}
+        error={errorKm}
+        onChange={(e) => setKm(e.target.value)}
+      />
+      {sinRecoger > 0 ? (
+        <Aviso tipo="info">
+          {sinRecoger === 1
+            ? "1 bulto asignado sin recoger se desasigna y queda disponible en bodega."
+            : `${sinRecoger} bultos asignados sin recoger se desasignan y quedan disponibles en bodega.`}
+        </Aviso>
+      ) : null}
       <SinRed />
       {errorGeneral ? <Aviso tipo="error">{errorGeneral}</Aviso> : null}
     </Dialogo>

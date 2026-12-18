@@ -311,3 +311,176 @@ describe("CierreRuta: faltante (D-11)", () => {
     expect(await within(dialogo).findByText("El bulto no está en esta hoja de ruta.")).toBeInTheDocument();
   });
 });
+
+const LEGALIZAR = "/api/v1/hojas-ruta/{hoja_id}/legalizaciones";
+const REGRESO = "/api/v1/hojas-ruta/{hoja_id}/regreso";
+const CAJA = [...PERMISOS, "recaudo.ver", "hojas_ruta.legalizar"];
+const RECAUDO = {
+  recaudo: [
+    { envio_id: "e1", guia: "LUCG-001", valor: "10000" },
+    { envio_id: "e2", guia: "LUCG-002", valor: "20000" },
+    { envio_id: "e3", guia: "LUCG-003", valor: "30000" },
+  ],
+  recaudo_total: "60000",
+};
+const valorDe = (etiqueta: string) => screen.getByText(etiqueta).nextSibling;
+
+describe("CierreRuta: legalización del recaudo (D-13, D-14)", () => {
+  it("lista lo cobrado marcado por defecto; desmarcar cambia lo que se legaliza y lo que queda en poder", async () => {
+    responder(cierre(RECAUDO));
+    postear({
+      [LEGALIZAR]: [
+        {
+          resultados: [
+            { envio_id: "e1", resultado: "LEGALIZADO" },
+            { envio_id: "e2", resultado: "YA_LEGALIZADO" },
+          ],
+          total_legalizado: "10000",
+          en_poder_restante: "30000",
+        },
+      ],
+    });
+    abrir(hoja(), CAJA);
+    expect(await screen.findByRole("heading", { name: "Recaudo a legalizar" })).toBeInTheDocument();
+    expect(valorDe("Total cobrado en la hoja")).toHaveTextContent("$ 60.000");
+    expect(valorDe("Total a legalizar")).toHaveTextContent("$ 60.000");
+    const casillas = screen.getAllByRole("checkbox", { name: "Recibido LUCG-003" });
+    expect(casillas[0]).toBeChecked();
+    await userEvent.click(casillas[0]!);
+    expect(valorDe("Total a legalizar")).toHaveTextContent("$ 30.000");
+    expect(valorDe("Queda en poder del repartidor")).toHaveTextContent("$ 30.000");
+    await userEvent.click(screen.getByRole("button", { name: "Legalizar" }));
+    await waitFor(() => expect(llamadas(LEGALIZAR)).toHaveLength(1));
+    const [l] = llamadas(LEGALIZAR);
+    expect(l.body).toEqual({ envios: ["e1", "e2"] });
+    expect(l.params.header["Idempotency-Key"]).toMatch(UUID);
+    expect(await screen.findByText(/Legalizado: \$ 10\.000/)).toBeInTheDocument();
+    expect(screen.getByText("LUCG-002: ya estaba legalizado.")).toBeInTheDocument();
+  });
+
+  it("NO_ES_DE_ESTA_HOJA se muestra por envío", async () => {
+    responder(cierre(RECAUDO));
+    postear({
+      [LEGALIZAR]: [
+        {
+          resultados: [{ envio_id: "e3", resultado: "NO_ES_DE_ESTA_HOJA" }],
+          total_legalizado: "0",
+          en_poder_restante: "60000",
+        },
+      ],
+    });
+    abrir(hoja(), CAJA);
+    await userEvent.click(await screen.findByRole("button", { name: "Legalizar" }));
+    expect(await screen.findByText("LUCG-003: no se cobró en esta hoja.")).toBeInTheDocument();
+  });
+
+  it("sin recaudo.ver o sin hojas_ruta.legalizar la tabla no aparece", async () => {
+    responder(cierre(RECAUDO));
+    const { unmount } = abrir(hoja(), [...PERMISOS, "recaudo.ver"]);
+    await screen.findByRole("heading", { name: "Sin resolver (1)" });
+    expect(screen.queryByRole("heading", { name: "Recaudo a legalizar" })).not.toBeInTheDocument();
+    unmount();
+    abrir(hoja(), [...PERMISOS, "hojas_ruta.legalizar"]);
+    await screen.findByRole("heading", { name: "Sin resolver (1)" });
+    expect(screen.queryByRole("heading", { name: "Recaudo a legalizar" })).not.toBeInTheDocument();
+  });
+
+  it("con la hoja CERRADA y recaudo pendiente se sigue legalizando (D-14)", async () => {
+    responder(
+      cierre({
+        sin_resolver: [],
+        recaudo: [{ envio_id: "e1", guia: "LUCG-001", valor: "10000" }],
+        recaudo_total: "10000",
+      }),
+    );
+    postear({
+      [LEGALIZAR]: [
+        { resultados: [{ envio_id: "e1", resultado: "LEGALIZADO" }], total_legalizado: "10000", en_poder_restante: "0" },
+      ],
+    });
+    abrir(hoja({ estado: "CERRADA" }), CAJA);
+    expect(await screen.findByRole("heading", { name: "Recaudo a legalizar" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Legalizar" }));
+    await waitFor(() => expect(llamadas(LEGALIZAR)).toHaveLength(1));
+    expect(llamadas(LEGALIZAR)[0].body).toEqual({ envios: ["e1"] });
+  });
+
+  it("con la hoja CERRADA sin recaudo pendiente la tabla no aparece (D-14)", async () => {
+    responder(cierre({ sin_resolver: [], recaudo: [], recaudo_total: "0" }));
+    abrir(hoja({ estado: "CERRADA" }), CAJA);
+    await screen.findByText("Hoja cerrada");
+    expect(screen.queryByRole("heading", { name: "Recaudo a legalizar" })).not.toBeInTheDocument();
+  });
+});
+
+describe("CierreRuta: regreso del vehículo (D-12, R34)", () => {
+  it("con bultos sin resolver «Registrar regreso» queda deshabilitado y dice cuántos faltan", async () => {
+    responder(cierre({ sin_resolver: [bulto("b2", "EN_RUTA"), bulto("b3", "CON_NOVEDAD")], puede_cerrar: false }));
+    abrir();
+    expect(await screen.findByText("Faltan 2 bultos por resolver.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar regreso" })).toBeDisabled();
+  });
+
+  it("con todo resuelto se habilita aunque quede recaudo pendiente y registra el regreso con km", async () => {
+    const cerrada = {
+      ...hoja({ estado: "CERRADA" }),
+      regreso_recibido_por_nombre: "Luis Mora",
+      regreso_en: "2026-12-12T23:00:00Z",
+      regreso_km: 1250,
+    };
+    responder(cierre({ ...RECAUDO, sin_resolver: [], puede_cerrar: true }));
+    postear({ [REGRESO]: [cerrada] });
+    abrir(hoja(), CAJA);
+    const boton = await screen.findByRole("button", { name: "Registrar regreso" });
+    expect(boton).toBeEnabled();
+    await userEvent.click(boton);
+    const dialogo = await screen.findByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Kilometraje (opcional)"), "1250");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Registrar regreso" }));
+    expect(await screen.findByText("Regreso registrado. La hoja quedó cerrada.")).toBeInTheDocument();
+    const [r] = llamadas(REGRESO);
+    expect(r.body.km).toBe(1250);
+    expect(r.body.hora_dispositivo).toBeTruthy();
+    expect(r.params.header["Idempotency-Key"]).toMatch(UUID);
+  });
+
+  it("KM_REGRESO_INVALIDO se muestra junto al kilometraje", async () => {
+    responder(cierre({ sin_resolver: [], puede_cerrar: true }));
+    postear({ [REGRESO]: [problema(422, "KM_REGRESO_INVALIDO")] });
+    abrir();
+    await userEvent.click(await screen.findByRole("button", { name: "Registrar regreso" }));
+    const dialogo = await screen.findByRole("dialog");
+    const km = within(dialogo).getByLabelText("Kilometraje (opcional)");
+    await userEvent.type(km, "900");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Registrar regreso" }));
+    await waitFor(() => expect(km).toHaveAttribute("aria-invalid", "true"));
+    expect(
+      within(dialogo).getByText("El kilometraje del regreso no puede ser menor que el de la salida."),
+    ).toBeInTheDocument();
+  });
+
+  it("con la hoja CERRADA muestra quién recibió, la hora y el km, sin acciones de cierre", async () => {
+    responder(cierre({ sin_resolver: [], faltantes: [bulto("b4", "FALTANTE")] }));
+    abrir(
+      hoja({
+        estado: "CERRADA",
+        regreso_recibido_por_nombre: "Luis Mora",
+        regreso_en: "2026-12-12T23:00:00Z",
+        regreso_km: 1250,
+      }),
+    );
+    expect(await screen.findByText("Hoja cerrada")).toBeInTheDocument();
+    expect(screen.getByText("Recibió Luis Mora · 2026-12-12 18:00 · 1250 km")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar regreso" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Marcar faltante/ })).not.toBeInTheDocument();
+    // El faltante aún puede volver a bodega.
+    expect(screen.getByLabelText("Bulto que vuelve")).toBeInTheDocument();
+  });
+
+  it("los asignados sin recoger se anuncian: se desasignan al registrar el regreso", async () => {
+    responder(cierre({ asignados_sin_recoger: [bulto("b5", "ASIGNADO")] }));
+    abrir();
+    expect(await screen.findByRole("heading", { name: "Se desasignan al registrar el regreso (1)" })).toBeInTheDocument();
+    expect(screen.getAllByText("LUCG-b5-1 · 1 de 1").length).toBeGreaterThan(0);
+  });
+});

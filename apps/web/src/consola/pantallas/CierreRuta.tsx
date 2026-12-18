@@ -1,10 +1,11 @@
-import { Aviso, Boton, Campo, EstadoLista, Tabla, Tarjeta, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, Boton, Campo, Casilla, EstadoLista, Tabla, Tarjeta, type ColumnaTabla } from "@lucg/ui";
 import { Camera, CameraOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Camara } from "../lib/Camara";
 import { EstadoConsulta, LineaSinConexion } from "../lib/componentes";
-import { useCierre, useRetornar, type useHoja } from "../lib/consultas";
-import { fechaHora } from "../lib/formato";
+import { useIntencion } from "../lib/clave";
+import { useCierre, useLegalizar, useRetornar, type useHoja } from "../lib/consultas";
+import { fechaHora, pesos } from "../lib/formato";
 import { senalLectura } from "../lib/senal";
 import { textoEstadoOperativo } from "../lib/textosBodega";
 import {
@@ -15,10 +16,10 @@ import {
   type ResultadoRetorno,
 } from "../lib/textosRutas";
 import { useEnLinea } from "../lib/useEnLinea";
-import { DialogoFaltante } from "./DialogosRutas";
+import { DialogoFaltante, DialogoRegreso } from "./DialogosRutas";
 
-// Cierre de la hoja de ruta en una sola sección (3.4: D-09, D-11). Bodega escanea lo que vuelve y el coordinador
-// confirma los faltantes. Los conteos, la lista de sin resolver, el aviso del teléfono y qué pasa con cada retorno
+// Cierre de la hoja de ruta en una sola sección (3.4: D-09, D-11..D-14, R34). Bodega escanea lo que vuelve, el
+// coordinador confirma los faltantes, caja legaliza el recaudo y se registra el regreso del vehículo. Los conteos, la lista de sin resolver, el aviso del teléfono y qué pasa con cada retorno
 // los decide la API (regla 5); la pantalla solo los muestra. Cada lectura lleva su clave, fijada al leer (regla 4).
 
 type Hoja = NonNullable<ReturnType<typeof useHoja>["data"]>;
@@ -79,14 +80,29 @@ function ContenidoCierre({ hoja, cierre, permisos }: { hoja: Hoja; cierre: Cierr
       <SinResolver
         hojaId={hoja.id}
         bultos={cierre.sin_resolver}
-        puedeFaltante={permisos.includes("hojas_ruta.faltante")}
+        puedeFaltante={enCurso && permisos.includes("hojas_ruta.faltante")}
       />
       {cierre.faltantes.length > 0 ? (
         <ListaBultos titulo="Faltantes" etiqueta="Bultos faltantes" bultos={cierre.faltantes} />
       ) : null}
+      {enCurso && cierre.asignados_sin_recoger.length > 0 ? (
+        <ListaBultos
+          titulo={TEXTOS_CIERRE.seDesasignan}
+          etiqueta="Bultos asignados sin recoger"
+          bultos={cierre.asignados_sin_recoger}
+        />
+      ) : null}
+      {/* D-13, D-14: el recaudo pendiente se legaliza también con la hoja CERRADA; sin `recaudo.ver` la API no lo manda. */}
+      {conLegalizacion(permisos) && cierre.recaudo && cierre.recaudo.length > 0 ? (
+        <RecaudoALegalizar hojaId={hoja.id} recaudo={cierre.recaudo} total={cierre.recaudo_total ?? null} />
+      ) : null}
+      <Regreso hoja={hoja} cierre={cierre} />
     </div>
   );
 }
+
+const conLegalizacion = (permisos: string[]) =>
+  permisos.includes("recaudo.ver") && permisos.includes("hojas_ruta.legalizar");
 
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
   return (
@@ -309,6 +325,157 @@ function SinResolver({ hojaId, bultos, puedeFaltante }: { hojaId: string; bultos
       {marcando ? (
         <DialogoFaltante hojaId={hojaId} bulto={marcando} abierto alCerrar={() => setMarcando(null)} />
       ) : null}
+    </div>
+  );
+}
+
+// --- legalización del recaudo (D-13, D-14) ---
+
+type FilaRecaudo = NonNullable<Cierre["recaudo"]>[number];
+type Legalizacion = Awaited<ReturnType<ReturnType<typeof useLegalizar>["mutateAsync"]>>;
+
+const TEXTO_NO_LEGALIZADO: Record<string, string> = {
+  YA_LEGALIZADO: "ya estaba legalizado",
+  NO_ES_DE_ESTA_HOJA: "no se cobró en esta hoja",
+};
+
+/**
+ * Quien recibe el efectivo desmarca lo que no recibió (todo va marcado por defecto). Lo no marcado sigue en poder del
+ * repartidor; las sumas son solo de lo que se ve en pantalla y la API responde cuánto quedó legalizado y en poder.
+ */
+function RecaudoALegalizar({ hojaId, recaudo, total }: { hojaId: string; recaudo: FilaRecaudo[]; total: string | null }) {
+  const enLinea = useEnLinea();
+  const intencion = useIntencion();
+  const legalizar = useLegalizar(hojaId);
+  const [desmarcados, setDesmarcados] = useState<ReadonlySet<string>>(new Set());
+  const [ocupado, setOcupado] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const [hecho, setHecho] = useState<{ r: Legalizacion; guias: Record<string, string> } | null>(null);
+
+  const marcados = recaudo.filter((f) => !desmarcados.has(f.envio_id));
+  const suma = (filas: FilaRecaudo[]) => filas.reduce((s, f) => s + Number(f.valor), 0);
+  const aLegalizar = suma(marcados);
+  const queda = suma(recaudo) - aLegalizar;
+
+  function alternar(envioId: string, marcada: boolean) {
+    setDesmarcados((t) => {
+      const nuevo = new Set(t);
+      if (marcada) nuevo.delete(envioId);
+      else nuevo.add(envioId);
+      return nuevo;
+    });
+  }
+
+  async function guardar() {
+    setOcupado(true);
+    setFallo(null);
+    setHecho(null);
+    try {
+      const cuerpo = { envios: marcados.map((f) => f.envio_id).sort() };
+      const r = await legalizar.mutateAsync({ ...cuerpo, clave: intencion(cuerpo).clave });
+      setHecho({ r, guias: Object.fromEntries(recaudo.map((f) => [f.envio_id, f.guia])) });
+    } catch (e) {
+      setFallo(e);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  const columnas: ColumnaTabla<FilaRecaudo>[] = [
+    {
+      clave: "marca",
+      titulo: "Recibido",
+      celda: (f) => (
+        <Casilla
+          etiqueta={`Recibido ${f.guia}`}
+          marcada={!desmarcados.has(f.envio_id)}
+          alCambiar={(m) => alternar(f.envio_id, m)}
+        />
+      ),
+    },
+    { clave: "guia", titulo: "Guía", celda: (f) => f.guia },
+    { clave: "valor", titulo: "Valor cobrado", numerica: true, celda: (f) => pesos(f.valor) },
+  ];
+
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="font-display text-base font-bold text-navy-900">Recaudo a legalizar</h3>
+      <Tabla etiqueta="Recaudo a legalizar" columnas={columnas} filas={recaudo} claveFila={(f) => f.envio_id} />
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {total != null ? <Dato etiqueta="Total cobrado en la hoja" valor={pesos(total)} /> : null}
+        <Dato etiqueta="Total a legalizar" valor={pesos(aLegalizar)} />
+        {queda > 0 ? <Dato etiqueta="Queda en poder del repartidor" valor={pesos(queda)} /> : null}
+      </dl>
+      <div>
+        <Boton
+          ocupado={ocupado}
+          disabled={!enLinea || ocupado || marcados.length === 0}
+          onClick={() => void guardar()}
+        >
+          Legalizar
+        </Boton>
+      </div>
+      <LineaSinConexion />
+      <div aria-live="polite" className="flex flex-col gap-2">
+        {hecho ? (
+          <Aviso tipo="ok">
+            {`Legalizado: ${pesos(hecho.r.total_legalizado)}. Queda en poder del repartidor por esta hoja: ${pesos(hecho.r.en_poder_restante)}.`}
+          </Aviso>
+        ) : null}
+        {hecho?.r.resultados
+          .filter((x) => x.resultado !== "LEGALIZADO")
+          .map((x) => (
+            <Aviso key={x.envio_id} tipo="alerta">
+              {`${hecho.guias[x.envio_id] ?? x.envio_id}: ${TEXTO_NO_LEGALIZADO[x.resultado] ?? x.resultado}.`}
+            </Aviso>
+          ))}
+        {fallo !== null ? (
+          <Aviso tipo="error">
+            {textoErrorRutas(fallo, "No pudimos legalizar el recaudo. Revisa la conexión e inténtalo de nuevo.")}
+          </Aviso>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// --- regreso del vehículo (D-12, R34) ---
+
+function Regreso({ hoja, cierre }: { hoja: Hoja; cierre: Cierre }) {
+  const enLinea = useEnLinea();
+  const [abierto, setAbierto] = useState(false);
+
+  if (hoja.estado === "CERRADA") {
+    const detalle = [
+      hoja.regreso_recibido_por_nombre ? `Recibió ${hoja.regreso_recibido_por_nombre}` : null,
+      hoja.regreso_en ? fechaHora(hoja.regreso_en) : null,
+      hoja.regreso_km != null ? `${hoja.regreso_km} km` : null,
+    ].filter(Boolean);
+    return (
+      <Aviso tipo="info">
+        <p className="font-bold">Hoja cerrada</p>
+        {detalle.length > 0 ? <p>{detalle.join(" · ")}</p> : null}
+      </Aviso>
+    );
+  }
+
+  const pendientes = cierre.sin_resolver.length;
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="font-display text-base font-bold text-navy-900">Regreso del vehículo</h3>
+      {pendientes > 0 ? <p className="text-base text-ink">{TEXTOS_CIERRE.faltanPorResolver(pendientes)}</p> : null}
+      <div>
+        {/* La API dice si la hoja se puede cerrar (regla 5) y lo vuelve a exigir al registrar. */}
+        <Boton disabled={!cierre.puede_cerrar || !enLinea} onClick={() => setAbierto(true)}>
+          Registrar regreso
+        </Boton>
+      </div>
+      <DialogoRegreso
+        hoja={hoja}
+        sinRecoger={cierre.asignados_sin_recoger.length}
+        abierto={abierto}
+        alCerrar={() => setAbierto(false)}
+      />
     </div>
   );
 }

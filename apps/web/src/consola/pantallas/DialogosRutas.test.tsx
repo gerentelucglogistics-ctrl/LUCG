@@ -10,6 +10,7 @@ import {
   DialogoFaltante,
   DialogoMover,
   DialogoNuevaHoja,
+  DialogoRegreso,
   DialogoSalida,
   type HojaDialogo,
 } from "./DialogosRutas";
@@ -412,6 +413,54 @@ describe("DialogoFaltante (D-11)", () => {
     act(() => onlineManager.setOnline(false));
     abrir();
     expect(boton("Confirmar faltante")).toBeDisabled();
+  });
+});
+
+describe("DialogoRegreso (D-12, R34)", () => {
+  const REGRESO = "/api/v1/hojas-ruta/{hoja_id}/regreso";
+  const abrir = (sinRecoger = 0) =>
+    renderConConsulta(
+      <DialogoRegreso hoja={{ id: "h1", numero: 7, vehiculo_placa: "ABC12D" }} sinRecoger={sinRecoger} abierto alCerrar={vi.fn()} />,
+    );
+
+  it("sin km no lo manda; con texto no numérico pide números enteros", async () => {
+    POST.mockResolvedValue(ok({ ...HOJA, estado: "CERRADA" }));
+    abrir(2);
+    expect(screen.getByText("2 bultos asignados sin recoger se desasignan y quedan disponibles en bodega.")).toBeInTheDocument();
+    const km = screen.getByLabelText("Kilometraje (opcional)");
+    await userEvent.type(km, "12.5");
+    expect(screen.getByText("Escribe el kilometraje en números enteros, sin puntos.")).toBeInTheDocument();
+    expect(boton("Registrar regreso")).toBeDisabled();
+    await userEvent.clear(km);
+    await userEvent.click(boton("Registrar regreso"));
+    expect(await screen.findByText("Regreso registrado. La hoja quedó cerrada.")).toBeInTheDocument();
+    const [r] = llamadas(POST, REGRESO);
+    expect(r.body).not.toHaveProperty("km");
+    expect(r.params.path.hoja_id).toBe("h1");
+  });
+
+  it("reintentar el mismo km reusa la clave y la hora", async () => {
+    POST.mockRejectedValueOnce(new Error("red"));
+    POST.mockResolvedValueOnce(ok({ ...HOJA, estado: "CERRADA" }));
+    abrir();
+    await userEvent.type(screen.getByLabelText("Kilometraje (opcional)"), "1300");
+    await userEvent.click(boton("Registrar regreso"));
+    await screen.findByText(/No pudimos registrar el regreso/);
+    await userEvent.click(boton("Registrar regreso"));
+    await screen.findByText("Regreso registrado");
+    const [a, b] = llamadas(POST, REGRESO);
+    expect(b.params.header["Idempotency-Key"]).toBe(a.params.header["Idempotency-Key"]);
+    expect(b.body).toEqual(a.body);
+    expect(a.body.km).toBe(1300);
+  });
+
+  it("CIERRE_CON_PENDIENTES se muestra en texto", async () => {
+    POST.mockResolvedValue(problema(409, "CIERRE_CON_PENDIENTES", { pendientes: 2 }));
+    abrir();
+    await userEvent.click(boton("Registrar regreso"));
+    expect(
+      await screen.findByText("La hoja tiene bultos sin resolver: retórnelos o confirme el faltante."),
+    ).toBeInTheDocument();
   });
 });
 
