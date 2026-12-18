@@ -1,4 +1,5 @@
-"""Prueba de entrega de un envío para la consola (fase 3.3; D-03, D-04, D-10, D-20; ADR-031 §7, §8; HP-06).
+"""Prueba de entrega y de la novedad de un envío para la consola (fase 3.3; D-03, D-04, D-10, D-20; ADR-031
+§7, §8; HP-06. Fase 3.4: D-02, Hallazgo 5, ADR-033 §9).
 
 Una `PruebaEntregaOut` por entrega (`payload.entrega_id` de los INTENTO_EXITOSO del envío, uno por bulto).
 Regla 5: la máscara del documento, el enlace del mapa y las marcas de ubicación las calcula la API; la consola
@@ -12,13 +13,16 @@ solo muestra lo que llega.
   cruda. Sin coordenadas → SIN_COORDENADAS; precisión > 100 m → PRECISION_BAJA.
 - Evidencias (D-20, regla 6): URL firmada de 300 s solo para las ya subidas, generada en cada petición;
   `evidencias_pendientes` = las declaradas que aún no llegan («faltan N»).
+- Novedad (3.4): una `PruebaNovedadOut` por `payload.novedad_id` de los INTENTO_FALLIDO del envío, con la
+  misma ubicación y evidencias (las fotos se declaran con `entrega_id` = id del ítem NOVEDAD, plan 08). El
+  repartidor sale de la hoja del payload y el nombre de la causa del catálogo.
 """
 
 import uuid
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
 from app.modules.entregas import evidencias
@@ -27,41 +31,66 @@ from app.modules.entregas.esquemas import (
     EvidenciaEntregaOut,
     MarcaUbicacion,
     PruebaEntregaOut,
+    PruebaNovedadOut,
 )
 from app.modules.envios.errores import EnvioNoEncontrado
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.hojas_ruta.contacto import URL_MAPA
 
-# `ent`: una fila por entrega. Los INTENTO_EXITOSO de una entrega comparten payload del receptor, hora del
-# teléfono y coordenadas: se toma el del primer evento (orden de la derivación). La hora del teléfono se lee
-# cruda solo para mostrarla (ADR-030 §4).
-# El envío va en el FROM para distinguir «no existe o la RLS lo oculta» (cero filas) de «sin entregas» (una
-# fila con `entrega_id` nulo).
-_PRUEBAS = text(
-    "with ent as ("
-    " select v.payload ->> 'entrega_id' as entrega_id,"
-    "  min(app.hora_efectiva(v)) as hora,"
-    "  (array_agg(v.hora_dispositivo order by v.hora_servidor, v.id))[1] as hora_dispositivo,"
-    "  (array_agg(v.payload order by v.hora_servidor, v.id))[1] as payload,"
-    "  (array_agg(v.coordenadas[0] order by v.hora_servidor, v.id))[1] as lat,"
-    "  (array_agg(v.coordenadas[1] order by v.hora_servidor, v.id))[1] as lon,"
-    "  array_agg(v.bulto_id order by v.bulto_id) as bultos"
-    " from app.eventos v"
-    " where v.envio_id = :e and v.tipo = 'INTENTO_EXITOSO' and v.payload ->> 'entrega_id' is not null"
-    "  and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
-    " group by v.payload ->> 'entrega_id')"
-    " select x.cuenta_id, ent.entrega_id, ent.hora, ent.hora_dispositivo, ent.payload, ent.lat, ent.lon,"
-    "  ent.bultos, t.nombre as receptor_tipo_nombre,"
-    "  coalesce((select json_agg(json_build_object("
-    "    'id', d.id, 'clase', d.clase, 'sha256', d.sha256, 'subida', d.subida_en is not null)"
-    "    order by d.clase desc, d.declarada_en, d.id)"
-    "   from app.evidencias_entrega d"
-    "   where d.envio_id = x.id and d.entrega_id = cast(ent.entrega_id as uuid)), '[]'::json) as evidencias"
-    " from app.envios x"
-    " left join ent on true"
-    " left join app.tipos_receptor t on t.codigo = ent.payload ->> 'receptor_tipo'"
-    " where x.id = :e"
-    " order by ent.hora, ent.entrega_id"
+
+def _consulta_pruebas(tipo: str, clave_id: str, columnas: str, joins: str) -> TextClause:
+    """Una fila por prueba (`p`): los eventos `tipo` del envío agrupados por `payload.<clave_id>`.
+
+    Los eventos de una misma prueba (uno por bulto) comparten payload, hora del teléfono y coordenadas: se
+    toma el del primer evento (orden de la derivación). La hora del teléfono se lee cruda solo para mostrarla
+    (ADR-030 §4). El envío va en el FROM para distinguir «no existe o la RLS lo oculta» (cero filas) de «sin
+    pruebas» (una fila con `prueba_id` nulo). `tipo`, `clave_id`, `columnas` y `joins` son constantes del
+    módulo, nunca datos de la petición.
+    """
+    return text(
+        "with p as ("  # noqa: S608 (constantes del módulo)
+        f" select v.payload ->> '{clave_id}' as prueba_id,"
+        "  min(app.hora_efectiva(v)) as hora,"
+        "  (array_agg(v.hora_dispositivo order by v.hora_servidor, v.id))[1] as hora_dispositivo,"
+        "  (array_agg(v.payload order by v.hora_servidor, v.id))[1] as payload,"
+        "  (array_agg(v.coordenadas[0] order by v.hora_servidor, v.id))[1] as lat,"
+        "  (array_agg(v.coordenadas[1] order by v.hora_servidor, v.id))[1] as lon,"
+        "  array_agg(v.bulto_id order by v.bulto_id) as bultos"
+        " from app.eventos v"
+        f" where v.envio_id = :e and v.tipo = '{tipo}' and v.payload ->> '{clave_id}' is not null"
+        "  and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
+        f" group by v.payload ->> '{clave_id}')"
+        " select x.cuenta_id, p.prueba_id, p.hora, p.hora_dispositivo, p.payload, p.lat, p.lon, p.bultos,"
+        f" {columnas},"
+        "  coalesce((select json_agg(json_build_object("
+        "    'id', d.id, 'clase', d.clase, 'sha256', d.sha256, 'subida', d.subida_en is not null)"
+        "    order by d.clase desc, d.declarada_en, d.id)"
+        "   from app.evidencias_entrega d"
+        "   where d.envio_id = x.id and d.entrega_id = cast(p.prueba_id as uuid)), '[]'::json) as evidencias"
+        " from app.envios x"
+        " left join p on true"
+        f" {joins}"
+        " where x.id = :e"
+        " order by p.hora, p.prueba_id"
+    )
+
+
+# Entregas: una por `payload.entrega_id` de los INTENTO_EXITOSO, con el nombre del tipo de receptor.
+_PRUEBAS = _consulta_pruebas(
+    "INTENTO_EXITOSO",
+    "entrega_id",
+    "t.nombre as receptor_tipo_nombre",
+    "left join app.tipos_receptor t on t.codigo = p.payload ->> 'receptor_tipo'",
+)
+# Novedades: una por `payload.novedad_id` de los INTENTO_FALLIDO (sus fotos se declaran con `entrega_id` = id
+# del ítem NOVEDAD, plan 08), con el nombre de la causa y el repartidor de la hoja del payload.
+_PRUEBAS_NOVEDAD = _consulta_pruebas(
+    "INTENTO_FALLIDO",
+    "novedad_id",
+    "c.nombre as causa_nombre, r.nombre as repartidor_nombre",
+    "left join app.causas_novedad c on c.codigo = p.payload ->> 'causa'"
+    " left join app.hojas_ruta h on h.id = cast(p.payload ->> 'hoja_ruta_id' as uuid)"
+    " left join app.repartidores r on r.id = h.repartidor_id",
 )
 
 
@@ -105,7 +134,7 @@ def prueba_de_entrega(s: Session, envio_id: uuid.UUID) -> list[PruebaEntregaOut]
         raise EnvioNoEncontrado(envio_id)
     salida = []
     for f in filas:
-        if f["entrega_id"] is None:  # el envío existe pero no tiene entregas
+        if f["prueba_id"] is None:  # el envío existe pero no tiene entregas
             continue
         p = f["payload"]
         gps = p.get("gps") or {}
@@ -114,7 +143,7 @@ def prueba_de_entrega(s: Session, envio_id: uuid.UUID) -> list[PruebaEntregaOut]
         evs = _evidencias(f["cuenta_id"], envio_id, f["evidencias"])
         salida.append(
             PruebaEntregaOut(
-                entrega_id=f["entrega_id"],
+                entrega_id=f["prueba_id"],
                 hora=f["hora"],
                 hora_dispositivo=f["hora_dispositivo"],
                 bultos=f["bultos"],
@@ -123,6 +152,39 @@ def prueba_de_entrega(s: Session, envio_id: uuid.UUID) -> list[PruebaEntregaOut]
                 receptor_nombre=p["receptor_nombre"],
                 documento=enmascarar_documento(p["receptor_documento_tipo"], p["receptor_documento"]),
                 observaciones=p.get("observaciones"),
+                mapa=mapa,
+                precision_m=precision,
+                marca_ubicacion=marca,
+                evidencias=evs,
+                evidencias_pendientes=sum(1 for e in evs if not e.subida),
+            )
+        )
+    return salida
+
+
+def prueba_de_novedad(s: Session, envio_id: uuid.UUID) -> list[PruebaNovedadOut]:
+    """Pruebas de las novedades del envío visible en `s`, por hora efectiva; si no, EnvioNoEncontrado."""
+    filas = s.execute(_PRUEBAS_NOVEDAD, {"e": envio_id, "clave": CLAVE_SERVIDOR}).mappings().all()
+    if not filas:
+        raise EnvioNoEncontrado(envio_id)
+    salida = []
+    for f in filas:
+        if f["prueba_id"] is None:  # el envío existe pero no tiene novedades
+            continue
+        p = f["payload"]
+        precision = (p.get("gps") or {}).get("precision_m")
+        mapa, marca = _ubicacion(f["lat"], f["lon"], precision)
+        evs = _evidencias(f["cuenta_id"], envio_id, f["evidencias"])
+        salida.append(
+            PruebaNovedadOut(
+                novedad_id=f["prueba_id"],
+                hora=f["hora"],
+                hora_dispositivo=f["hora_dispositivo"],
+                bultos=f["bultos"],
+                causa=p["causa"],
+                causa_nombre=f["causa_nombre"],
+                nota=p.get("nota"),
+                repartidor_nombre=f["repartidor_nombre"],
                 mapa=mapa,
                 precision_m=precision,
                 marca_ubicacion=marca,

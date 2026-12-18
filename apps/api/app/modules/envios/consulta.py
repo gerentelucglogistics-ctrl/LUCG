@@ -74,6 +74,7 @@ _PAYLOAD_INTERNO = (
     "repartidor_id",
     "entrega_repartidor_id",
     "entrega_id",  # enlace a la prueba de entrega, que la cuenta no ve (WR-06)
+    "novedad_id",  # enlace a la prueba de la novedad, que la cuenta tampoco ve (Hallazgo 5, ADR-033 §9)
 )
 # D-10 (ADR-031 §6, Pitfall 3): el documento del receptor de una entrega se guarda en el payload del
 # INTENTO_EXITOSO pero no sale en NINGUNA vista que muestre eventos (interna, de cuenta, custodia). Solo
@@ -83,8 +84,18 @@ PAYLOAD_SENSIBLE = ("receptor_documento", "receptor_documento_tipo")
 # del repartidor, evidencias, GPS) tampoco sale en `/envios/{id}`, que ven todos los roles con `envios.ver`
 # (bodega, repartidores, usuarios de cuenta). Solo `/envios/{id}/entregas` la muestra, con `entregas.ver`
 # {S, C}. En la vista interna queda `entrega_id` como enlace neutro a esa prueba.
-PAYLOAD_PRUEBA = ("receptor_tipo", "receptor_nombre", "observaciones", "evidencias", "gps", "ubicacion_falta")
-_TIPOS_CON_PRUEBA = frozenset({"INTENTO_EXITOSO"})
+# Hallazgo 5 de 3.4 (Pitfall 9, ADR-033 §9): lo mismo con la prueba de la novedad (INTENTO_FALLIDO): la nota,
+# las fotos de la fachada y el GPS solo salen en `/envios/{id}/novedades` ({S, C}); la causa sí se ve.
+PAYLOAD_PRUEBA = (
+    "receptor_tipo",
+    "receptor_nombre",
+    "observaciones",
+    "nota",
+    "evidencias",
+    "gps",
+    "ubicacion_falta",
+)
+_TIPOS_CON_PRUEBA = frozenset({"INTENTO_EXITOSO", "INTENTO_FALLIDO"})
 
 
 def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -93,7 +104,8 @@ def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def sin_prueba(tipo: str, payload: Mapping[str, Any]) -> dict[str, Any]:
-    """El payload sin el documento (D-10) y, en una entrega, sin el resto de la prueba (WR-06)."""
+    """El payload sin el documento (D-10) y, en una entrega o una novedad, sin el resto de la prueba (WR-06,
+    Hallazgo 5)."""
     limpio = sin_sensibles(payload)
     if tipo not in _TIPOS_CON_PRUEBA:
         return limpio
@@ -101,7 +113,7 @@ def sin_prueba(tipo: str, payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _vista_interna(detalle: dict[str, Any]) -> dict[str, Any]:
-    """Todo el detalle salvo la prueba de entrega (D-10, WR-06)."""
+    """Todo el detalle salvo la prueba de entrega y la de la novedad (D-10, WR-06, Hallazgo 5)."""
     return {
         **detalle,
         "eventos": [{**ev, "payload": sin_prueba(ev["tipo"], ev["payload"])} for ev in detalle["eventos"]],
