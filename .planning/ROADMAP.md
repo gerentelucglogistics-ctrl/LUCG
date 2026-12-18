@@ -799,9 +799,9 @@ Plans:
 - [x] 03.4-02-PLAN.md — (ola 1) matriz: filas de FALTANTE, autobucle de CON_NOVEDAD, NOVEDAD_DECISION sin cambio y RETORNO_BODEGA limpia la hoja
 - [x] 03.4-03-PLAN.md — (ola 1) migraciones 0025 (evidencia por causa), 0026 (regreso y CERRADA) y 0027 (pendientes del teléfono) [BLOCKING schema local]
 - [x] 03.4-04-PLAN.md — (ola 1, tdd) política de intentos pura y sus lectores
-- [ ] 03.4-05-PLAN.md — (ola 2) validaciones en ruta: novedad, reprogramado, asignar agotado, FALTANTE y decisiones
+- [x] 03.4-05-PLAN.md — (ola 2) validaciones en ruta: novedad, reprogramado, asignar agotado, FALTANTE y decisiones
 - [ ] 03.4-06-PLAN.md — (ola 3) causas e intentos en la ruta descargada; lectura de asignación INTENTOS_AGOTADOS
-- [ ] 03.4-07-PLAN.md — (ola 2) cabecera X-Cola-Restante y hojas sin cerrar
+- [x] 03.4-07-PLAN.md — (ola 2) cabecera X-Cola-Restante y hojas sin cerrar
 - [ ] 03.4-08-PLAN.md — (ola 3) módulo novedades: ítems NOVEDAD y REPROGRAMADO en /sync/eventos; HOJA_CERRADA por bulto también en la ENTREGA
 - [ ] 03.4-09-PLAN.md — (ola 3) resumen del cierre, retorno por escaneo con reintentar automático y FALTANTE
 - [ ] 03.4-10-PLAN.md — (ola 4) legalización del recaudo y regreso del vehículo (CERRADA)
