@@ -5,6 +5,7 @@ from app.modules.bodega import router as bodega
 from app.modules.catalogos import router as catalogos
 from app.modules.conectores.imile import router as importaciones_imile
 from app.modules.conectores.imile import router_calidad, router_cierre
+from app.modules.conflictos import router as conflictos
 from app.modules.cuentas import router as cuentas
 from app.modules.dispositivos import router as dispositivos
 from app.modules.entregas import router as entregas
@@ -58,4 +59,6 @@ api_v1.include_router(sync.router)
 api_v1.include_router(entregas.router)
 # Fase 3.4 (ADR-033 §7): lista «Novedades» y decisiones del coordinador (/novedades).
 api_v1.include_router(novedades.router)
+# Fase 3.5 (ADR-034 §6): bandeja de conflictos (/conflictos).
+api_v1.include_router(conflictos.router)
 # El módulo desechable de la prueba de campo de 0.3 se retiró en 3.2 (D-21); sus tablas se borran en 3.5.
