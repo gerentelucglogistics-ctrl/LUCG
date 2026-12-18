@@ -1,8 +1,9 @@
 """Clasificación de los rechazos de la cola (D-01, ADR-034 §1): negocio va a la bandeja, técnico a Sentry.
 
-La guardia recorre con `ast` los `errores.py` de los módulos que producen motivos de rechazo y exige que todo
-código esté en exactamente una de `NEGOCIO`, `TECNICO` o `NO_ALCANZABLE`, y que ninguna lista tenga códigos que
-ya no existen (molde de las listas explícitas de `tests/test_rls_completa.py`). Pruebas puras: sin base.
+La guardia recorre con `ast` los `errores.py` de los módulos que producen motivos de rechazo y exige que
+todo código esté en exactamente una de `NEGOCIO`, `TECNICO` o `NO_ALCANZABLE`, y que ninguna lista tenga
+códigos que ya no existen (molde de las listas explícitas de `tests/test_rls_completa.py`). Pruebas puras:
+sin base.
 """
 
 import ast
@@ -12,7 +13,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.modules.conflictos import clasificacion
-from app.modules.conflictos.clasificacion import NEGOCIO, NO_ALCANZABLE, TECNICO, es_de_negocio
+from app.modules.conflictos.clasificacion import (
+    AVISAR_A_SENTRY,
+    NEGOCIO,
+    NO_ALCANZABLE,
+    TECNICO,
+    es_de_negocio,
+)
 from app.modules.conflictos.errores import (
     CONFLICTO_RESUELTO,
     NADA_QUE_APLICAR,
@@ -31,7 +38,8 @@ def _es_codigo(valor: object) -> bool:
 
 
 def _codigos_de(archivo: Path) -> set[str]:
-    """Constantes de módulo `NOMBRE = "TEXTO"` y literales pasados primero a `super().__init__` o `ErrorDominio`."""
+    """Constantes de módulo `NOMBRE = "TEXTO"` y literales pasados primero a `super().__init__(...)` o a
+    `ErrorDominio(...)`."""
     arbol = ast.parse(archivo.read_text(encoding="utf-8"))
     codigos: set[str] = set()
     for nodo in arbol.body:
@@ -155,7 +163,18 @@ def test_negocio(codigo: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(clasificacion.sentry_sdk, "capture_message", captura)
     assert codigo in NEGOCIO
     assert es_de_negocio(codigo) is True
-    captura.assert_not_called()
+    if codigo in AVISAR_A_SENTRY:
+        captura.assert_called_once()
+        (mensaje,), kwargs = captura.call_args
+        assert mensaje == f"conflictos: rechazo de negocio por configuración {codigo}"
+        assert kwargs == {"level": "warning"}
+    else:
+        captura.assert_not_called()
+
+
+def test_avisar_a_sentry_es_subconjunto_de_negocio() -> None:
+    assert AVISAR_A_SENTRY == {"REGLAS_CONTRATO_INVALIDAS"}
+    assert AVISAR_A_SENTRY <= NEGOCIO
 
 
 def test_tecnico_no_va_a_sentry_desde_aqui(monkeypatch: pytest.MonkeyPatch) -> None:
