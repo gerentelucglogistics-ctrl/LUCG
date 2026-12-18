@@ -282,6 +282,28 @@ def test_ningun_externo_cierra_ni_decide() -> None:
     assert "envios.decidir_novedad" not in externos
 
 
+NUEVOS_3_5 = {
+    "conflictos.ver": {_S, _C},
+    "conflictos.resolver": {_S, _C},
+}
+
+
+def test_permisos_de_conflictos() -> None:
+    """Fase 3.5 (D-04, ADR-034 §6, T-3.5-01): la bandeja de conflictos es del coordinador (y del
+    superadministrador), con ámbito lucg. Aplicar exige además `envios.corregir` por evento (doble puerta)."""
+    for permiso, quienes in NUEVOS_3_5.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    assert PERMISOS["envios.corregir"] == {_S, _C}
+
+
+def test_ningun_externo_ni_bodega_ve_conflictos() -> None:
+    """T-3.5-01: bodega, repartidor y las cuentas no ven ni resuelven conflictos (D-04)."""
+    assert permisos_de([_B]).isdisjoint(NUEVOS_3_5)
+    assert permisos_de([_R]).isdisjoint(NUEVOS_3_5)
+    assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_3_5)
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p
