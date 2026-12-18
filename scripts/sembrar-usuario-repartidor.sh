@@ -5,11 +5,12 @@
 # Repartidores de la compuerta 3.2 (Pitfall 11, uno por proyecto de Playwright para que no se revoquen el teléfono):
 # sufijo 3 (Chromium) y 4 (WebKit).
 # Repartidores de la compuerta de entrega 3.3 (mismo motivo): sufijo 5 (Chromium) y 6 (WebKit).
-#   ./scripts/sembrar-usuario-repartidor.sh dev|local 2|3|4|5|6
+# Repartidores de 3.4 (Pitfall 8): 7 (novedad en Chromium), 8 (novedad en WebKit) y 9, 10, 11 (grupo del cierre de ruta).
+#   ./scripts/sembrar-usuario-repartidor.sh dev|local 2|3|4|5|6|7|8|9|10|11
 set -euo pipefail
 case "${2:-}" in
   "") SUFIJO="" ;;
-  2|3|4|5|6) SUFIJO="_${2}" ;;
-  *) echo "Sufijo no permitido: '${2}'. Solo 2, 3, 4, 5 o 6 (repartidores adicionales de e2e)." >&2; exit 1 ;;
+  2|3|4|5|6|7|8|9|10|11) SUFIJO="_${2}" ;;
+  *) echo "Sufijo no permitido: '${2}'. Solo 2 a 11 (repartidores adicionales de e2e)." >&2; exit 1 ;;
 esac
 exec "$(dirname "$0")/sembrar-usuario-e2e.sh" "${1:-}" repartidor "E2E_USER_REPARTIDOR${SUFIJO}" "E2E_PASS_REPARTIDOR${SUFIJO}"
