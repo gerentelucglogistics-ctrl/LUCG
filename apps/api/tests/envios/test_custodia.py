@@ -340,6 +340,9 @@ def test_correccion_con_custodia(sesion_lucg: Session, actores: Actores) -> None
 
 # --- FALTANTE: responsable (D-13) -------------------------------------------------------------------
 
+#: D-11 de 3.4: el FALTANTE de usuario exige una observación.
+_FALTANTE = {"observacion": "No volvió al cerrar la ruta"}
+
 
 def _dos_en_ruta(s: Session, actores: Actores) -> tuple[uuid.UUID, list[uuid.UUID], list[uuid.UUID]]:
     """Envío de dos bultos EN_RUTA, cada uno con un repartidor distinto: (envío, bultos, repartidores)."""
@@ -366,7 +369,7 @@ def _dos_en_ruta(s: Session, actores: Actores) -> tuple[uuid.UUID, list[uuid.UUI
 def test_faltante_guarda_responsable_por_bulto(sesion_lucg: Session, actores: Actores) -> None:
     s = sesion_lucg
     envio_id, bultos, repartidores = _dos_en_ruta(s, actores)
-    ev = de_usuario(actores, _T.FALTANTE, envio_id=envio_id)
+    ev = de_usuario(actores, _T.FALTANTE, envio_id=envio_id, payload=_FALTANTE)
     assert registrar_evento(s, ev).estado_operativo is EstadoOperativo.FALTANTE
     payload = s.execute(text("select payload from app.eventos where id = :i"), {"i": ev.id}).scalar_one()
     assert payload["_servidor"]["responsables"] == [
@@ -386,7 +389,7 @@ def test_faltante_y_retorno_a_bodega(sesion_lucg: Session, actores: Actores) -> 
     """D-17 en el servicio: un faltante que aparece vuelve a bodega como DEVUELTO_BODEGA."""
     envio_id = _recibido(sesion_lucg, actores)
     llevar_a_ruta(sesion_lucg, actores, envio_id)
-    registrar_evento(sesion_lucg, de_usuario(actores, _T.FALTANTE, envio_id=envio_id))
+    registrar_evento(sesion_lucg, de_usuario(actores, _T.FALTANTE, envio_id=envio_id, payload=_FALTANTE))
     ev = de_usuario(actores, _T.RETORNO_BODEGA, envio_id=envio_id, ubicacion_id=UBICACION)
     assert registrar_evento(sesion_lucg, ev).estado_operativo is EstadoOperativo.DEVUELTO_BODEGA
     [b] = bultos_detalle(sesion_lucg, envio_id)
