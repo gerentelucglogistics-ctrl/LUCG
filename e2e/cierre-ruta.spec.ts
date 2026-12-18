@@ -57,8 +57,12 @@ test.describe.serial("cierre de ruta: retorno, faltante, legalización, regreso 
     const page = await contexto.newPage();
     await page.goto("/consola");
     admin = { contexto, page };
-    repartidor = await repartidorLibre(page);
-    test.skip(!repartidor, "los tres repartidores del grupo ya cerraron hoy");
+    const eleccion = await repartidorLibre(page);
+    repartidor = eleccion.repartidor;
+    // WR-09: en dev la compuerta nunca se omite en verde. Sin repartidor libre (secretos que faltan o los tres ya
+    // cerraron hoy) falla con la causa; solo en local se omite, con la misma causa como razón.
+    if (test.info().project.name === "dev") expect(repartidor, eleccion.motivo).toBeTruthy();
+    test.skip(!repartidor, eleccion.motivo ?? "");
   });
 
   test.afterAll(async () => {
