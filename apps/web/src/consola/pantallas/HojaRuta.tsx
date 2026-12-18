@@ -49,6 +49,7 @@ const BORDE: Record<LecturaOut["resultado"], string> = {
   AMBIGUO: "border-l-estado-alerta",
   LEER_CODIGO_BULTO: "border-l-estado-alerta",
   AGOTADO: "border-l-estado-alerta",
+  INTENTOS_AGOTADOS: "border-l-estado-error",
   NO_ASIGNABLE: "border-l-estado-error",
   NO_ENCONTRADO: "border-l-estado-error",
 };
