@@ -819,14 +819,42 @@ Plans:
 ### Phase 3.5: Sincronización idempotente, conflictos, bandeja del coordinador
 
 **Hito**: H3 Rutas y app del repartidor
-**Goal**: Sincronización idempotente, conflictos, bandeja del coordinador
+**Goal**: Los rechazos de negocio de la cola del repartidor quedan como conflictos en el servidor (no son eventos); el coordinador los ve en la bandeja «Conflictos» de la consola y los aplica (solo entregas, por CORRECCION) o los descarta, con motivo; las fotos del rechazado suben ligadas al conflicto y el teléfono dice «El coordinador lo revisa»; la compuerta H3 con teléfonos reales (Android e iPhone) prueba la ruta completa sin señal sin pérdidas (ADR-034)
 **Depends on**: Phase 3.4
-**Requirements**: TBD (hito H3: R34, R40–R45)
+**Requirements**: R43 (cierra), R34, R40, R41, R42, R44, R45 (prueba en teléfonos reales: compuerta H3)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 3.5. Compuerta del hito H3: ruta completa sin señal sincronizada sin pérdidas en Android e iPhone.
+  1. Un rechazo de negocio de `POST /sync/eventos` deja un conflicto por ítem con el payload completo y el documento protegido; reenviar no duplica; los técnicos van a Sentry; el contrato del lote solo gana un campo aditivo (D-01..D-03, D-07).
+  2. El coordinador ve «Conflictos» con contador, y «N conflictos» en la hoja y el envío; aplica una entrega (CORRECCION por bulto con prueba completa, hora del teléfono, marca de entrega propia y recaudo en poder en la hoja CERRADA) o descarta, con motivo, una sola vez (D-04..D-08).
+  3. Las fotos del ítem rechazado suben ligadas al conflicto y el repartidor ve «El coordinador lo revisa» (D-09, D-10).
+  4. La fecha acordada se limita con `reprogramar_hasta` de la API en el teléfono y en la consola (D-15); IN-05 corregido.
+  5. Compuerta e2e sin red del conflicto en Chromium y WebKit (local) y Chromium (dev); compuerta H3 con un Android 14+ y un iPhone reales en dev: ruta completa sin señal, 0 pérdidas, 0 duplicados, conflicto provocado aplicado desde la bandeja; bloquea el cierre y la promoción (D-11..D-14).
 
-**Plans**: TBD
+**Plans**: 21 plans en 14 olas (ejecutor en opus durante la fase crítica)
+
+Plans:
+
+- [ ] 03.5-01-PLAN.md — (ola 1) ADR-034, enmiendas de ADR-030/031/032, glosario, skills y permisos de la bandeja
+- [ ] 03.5-02-PLAN.md — (ola 1) migración 0028: app.conflictos_sync y evidencias ligadas al conflicto [BLOCKING schema local]
+- [ ] 03.5-03-PLAN.md — (ola 1, tdd) clasificación de rechazos negocio/técnico con guardia por ast
+- [ ] 03.5-04-PLAN.md — (ola 1) reprogramar_hasta en la API: ruta descargada y Novedades (D-15)
+- [ ] 03.5-05-PLAN.md — (ola 1) lectores de entrega y marca de entrega propia para la CORRECCION de conflicto
+- [ ] 03.5-06-PLAN.md — (ola 2) registro idempotente del conflicto y evidencias declaradas contra él
+- [ ] 03.5-07-PLAN.md — (ola 3) gancho en /sync/eventos, campo aditivo conflicto y Sentry para técnicos
+- [ ] 03.5-08-PLAN.md — (ola 3) lectura de la bandeja: lista, contador y detalle sin documento
+- [ ] 03.5-09-PLAN.md — (ola 4) aplicar y descartar; caso guía de punta a punta; umbral de cobertura
+- [ ] 03.5-10-PLAN.md — (ola 5) cliente regenerado y consultas de la consola
+- [ ] 03.5-11-PLAN.md — (ola 6) consola: menú con contador, bandeja, detalle y diálogos
+- [ ] 03.5-12-PLAN.md — (ola 6) consola: «N conflictos» en hoja y envío; fecha máxima en Novedades
+- [ ] 03.5-13-PLAN.md — (ola 6) driver: cola con conflicto, fotos que suben e IN-05
+- [ ] 03.5-14-PLAN.md — (ola 7) driver: «El coordinador lo revisa», fecha acordada y lista guiada 3.5
+- [ ] 03.5-15-PLAN.md — (ola 8) e2e: repartidores 12..17 y conflicto sin red en Chromium y WebKit
+- [ ] 03.5-16-PLAN.md — (ola 9) compuerta H3: script, pasos y lista guiada del humano
+- [ ] 03.5-17-PLAN.md — (ola 10) suite desde cero y ciclo 1 en dev con la 0028
+- [ ] 03.5-18-PLAN.md — (ola 11, humano) compuerta H3: siembra, tramo A y salida
+- [ ] 03.5-19-PLAN.md — (ola 12, humano) compuerta H3: ruta sin señal, cierre y reconexión
+- [ ] 03.5-20-PLAN.md — (ola 13) compuerta H3: verificación, aplicar desde la bandeja e informe
+- [ ] 03.5-21-PLAN.md — (ola 14) trazabilidad, ciclo 2 y promover-prod
 
 ### Phase 4.1: Devoluciones a aliado y a IMILE con acta
 

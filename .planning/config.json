@@ -18,7 +18,7 @@
     "gsd-nyquist-auditor": "opus",
     "gsd-security-auditor": "opus",
     "gsd-codebase-mapper": "sonnet",
-    "gsd-executor": "sonnet"
+    "gsd-executor": "opus"
   },
   "planning": {
     "commit_docs": true,
