@@ -94,13 +94,14 @@ async function fallo(metodo: string, ruta: string, r: { status(): number; json()
   return new Error(`${metodo} ${ruta.replace(/[0-9a-f-]{36}/g, ":id")}: HTTP ${r.status()} ${cuerpo.title ?? ""}`.trim());
 }
 
-async function subirRelacion(page: Page, c: CorridaRutas, cuentaId: string): Promise<string> {
+/** Sube la relación .csv de la corrida (por defecto, la de un envío con los códigos de la corrida) y devuelve su id. */
+export async function subirRelacion(page: Page, c: CorridaRutas, cuentaId: string, csv: Buffer = csvRelacion(c)): Promise<string> {
   const ruta = "/api/v1/relaciones";
   const r = await page.request.fetch(`${process.env.BASE_URL_API ?? ""}${ruta}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${await tokenDePagina(page)}`, "Idempotency-Key": randomUUID() },
     multipart: {
-      archivo: { name: `${c.prefijo}.csv`, mimeType: "text/csv", buffer: csvRelacion(c) },
+      archivo: { name: `${c.prefijo}.csv`, mimeType: "text/csv", buffer: csv },
       cuenta_id: cuentaId,
       fecha_anunciada: hoyBogota(),
     },
@@ -164,7 +165,7 @@ type Ficha = { id: string; nombre: string };
  * la crea y la liga si el usuario no tiene ficha, o la actualiza si ya la tiene. El id del usuario sale de su propia
  * sesión por API (nunca se imprime); el usuario lo crea `sembrar-usuario-repartidor.sh`.
  */
-async function asegurarFicha(page: Page, cred: Credenciales, nombre: string): Promise<Omit<Repartidor, "vehiculoId">> {
+export async function asegurarFicha(page: Page, cred: Credenciales, nombre: string): Promise<Omit<Repartidor, "vehiculoId">> {
   const sesion = (await sesionPorApi(page.request, cred)) as { user?: { id?: string } };
   const usuarioId = sesion.user?.id;
   if (!usuarioId) throw new Error("la sesión del repartidor de e2e no trae el id del usuario");
