@@ -17,9 +17,15 @@ import { fechaCorta, fechaHora, pesos } from "../lib/formato";
 import { senalLectura } from "../lib/senal";
 import { ENLACE } from "../lib/textos";
 import { textoEstadoOperativo } from "../lib/textosBodega";
-import { TEXTO_AVISO_ASIGNACION, TEXTO_RESULTADO_ASIGNACION, textoErrorRutas } from "../lib/textosRutas";
+import {
+  TEXTO_AVISO_ASIGNACION,
+  TEXTO_RESULTADO_ASIGNACION,
+  textoErrorRutas,
+  textoIntentosAgotados,
+} from "../lib/textosRutas";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
+import { CierreRuta } from "./CierreRuta";
 import { AvisosHoja, DialogoCambiarVehiculo, DialogoMover, DialogoSalida } from "./DialogosRutas";
 
 // Detalle de la hoja de ruta (R40, D-06, D-07, D-09..D-14, D-17). Se arma solo por escaneo: la API identifica el bulto,
@@ -77,11 +83,14 @@ function FichaHoja({ hoja }: { hoja: Hoja }) {
   const permisos = useYo().data?.permisos ?? [];
   // Con la hoja EN_CURSO se sigue asignando (recarga, D-17); una hoja cerrada ya no admite bultos.
   const conLector = permisos.includes("hojas_ruta.asignar") && hoja.estado !== "CERRADA";
+  // El cierre (D-09..D-14) empieza con la salida; con la hoja CERRADA queda para retornar faltantes y legalizar.
+  const conCierre = permisos.includes("hojas_ruta.cierre") && hoja.estado !== "ABIERTA";
   return (
     <div className="flex flex-col gap-4">
       <Cabecera hoja={hoja} permisos={permisos} />
       {conLector ? <AsignarPorEscaneo hoja={hoja} puedeImprimir={permisos.includes("etiquetas.imprimir")} /> : null}
       {hoja.estado === "CERRADA" ? <Aviso tipo="info">La hoja de ruta está cerrada: no admite más bultos.</Aviso> : null}
+      {conCierre ? <CierreRuta hoja={hoja} permisos={permisos} /> : null}
       <BultosHoja hoja={hoja} puedeDesasignar={permisos.includes("hojas_ruta.asignar")} />
     </div>
   );
@@ -114,9 +123,17 @@ function Cabecera({ hoja, permisos }: { hoja: Hoja; permisos: string[] }) {
               : "Sin salida registrada"
           }
         />
+        {hoja.regreso_en ? <Dato etiqueta="Regreso" valor={textoRegreso(hoja)} /> : null}
         {/* Efectivo cobrado que el repartidor aún no legaliza (D-16, D-24): lo suma la API; null = sin permiso. */}
         {hoja.recaudo_en_poder != null ? (
           <Dato etiqueta="Recaudo en efectivo en poder" valor={pesos(hoja.recaudo_en_poder)} />
+        ) : null}
+        {/* D-14: lo pendiente de todas sus hojas, también de días anteriores; lo calcula la API (regla 5). */}
+        {permisos.includes("recaudo.ver") && hoja.recaudo_en_poder_repartidor != null ? (
+          <Dato
+            etiqueta="En poder del repartidor (todas sus hojas)"
+            valor={pesos(hoja.recaudo_en_poder_repartidor)}
+          />
         ) : null}
       </dl>
       <AvisosHoja avisos={hoja.avisos} />
@@ -138,6 +155,17 @@ function Cabecera({ hoja, permisos }: { hoja: Hoja; permisos: string[] }) {
       <DialogoSalida hoja={hoja} abierto={dialogo === "salida"} alCerrar={cerrar} />
     </div>
   );
+}
+
+/** Regreso del vehículo (R34): hora, km y quién recibió, tal como los guarda la API. */
+function textoRegreso(hoja: Hoja): string {
+  return [
+    hoja.regreso_en ? fechaHora(hoja.regreso_en) : null,
+    hoja.regreso_km != null ? `${hoja.regreso_km} km` : null,
+    hoja.regreso_recibido_por_nombre ? `recibió ${hoja.regreso_recibido_por_nombre}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
@@ -348,6 +376,9 @@ function TarjetaLectura({
     <Tarjeta className={`flex flex-col gap-3 border-l-4 ${borde}`}>
       <p className="text-base font-bold text-ink">{tituloLectura(r, asignado, fallo)}</p>
       {r.bulto_id ? <DatosBulto leido={r} /> : null}
+      {r.fecha_acordada ? (
+        <p className="text-base text-ink">{`Fecha acordada: ${fechaCorta(r.fecha_acordada)}`}</p>
+      ) : null}
 
       {asignable ? (
         <>
@@ -398,6 +429,10 @@ function TarjetaLectura({
 }
 
 function tituloLectura(r: LecturaOut, asignado: Asignado | null, fallo: string | null): string {
+  // D-06: las cifras de intentos vienen de la API; aquí solo se muestran.
+  if (r.resultado === "INTENTOS_AGOTADOS" && r.intentos_usados != null && r.intentos_maximo != null) {
+    return textoIntentosAgotados(r.intentos_usados, r.intentos_maximo);
+  }
   if (r.resultado !== "ASIGNABLE") return TEXTO_RESULTADO_ASIGNACION[r.resultado] ?? r.resultado;
   if (asignado) return asignado.resultado === "ASIGNADO" ? "Bulto asignado a esta hoja." : TEXTO_RESULTADO_ASIGNACION.EN_ESTA_HOJA;
   return fallo ? "El bulto no se asignó." : "Asignando el bulto…";

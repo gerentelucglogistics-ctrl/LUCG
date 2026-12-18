@@ -93,6 +93,19 @@ function leida(resultado: string, extra: object = {}) {
   };
 }
 
+const CIERRE_VACIO = {
+  hoja: { id: "h1" },
+  entregados: [],
+  sin_resolver: [],
+  retornados: [],
+  faltantes: [],
+  asignados_sin_recoger: [],
+  recaudo: null,
+  recaudo_total: null,
+  telefono: null,
+  puede_cerrar: true,
+};
+
 const ASIGNADO = {
   resultado: "ASIGNADO",
   evento_id: "ev1",
@@ -114,6 +127,7 @@ function responder({ permisos = TODOS, ficha = hoja() }: { permisos?: string[]; 
     if (ruta === "/api/v1/bodega/motivos-bloqueo")
       return ok([{ codigo: "RETENIDO_POR_CUENTA", nombre: "Retenido por la cuenta", seleccionable: true }]);
     if (ruta === "/api/v1/vehiculos") return ok([]);
+    if (ruta === "/api/v1/hojas-ruta/{hoja_id}/cierre") return ok(CIERRE_VACIO);
     return ok({});
   });
 }
@@ -516,5 +530,104 @@ describe("Recaudo en efectivo en poder (D-16, D-24)", () => {
     abrir();
     await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
     expect(screen.queryByText("Recaudo en efectivo en poder")).not.toBeInTheDocument();
+  });
+});
+
+describe("Entrada al cierre (D-09..D-14, R34)", () => {
+  const CIERRE = [...TODOS, "hojas_ruta.cierre"];
+
+  it("con la hoja EN_CURSO y permiso hojas_ruta.cierre muestra la sección «Cierre de ruta»", async () => {
+    responder({ permisos: CIERRE, ficha: hoja({ estado: "EN_CURSO" }) });
+    abrir();
+    expect(await screen.findByRole("heading", { name: "Cierre de ruta" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Registrar regreso" })).toBeEnabled();
+  });
+
+  it("con la hoja ABIERTA no hay cierre", async () => {
+    responder({ permisos: CIERRE });
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    expect(screen.queryByRole("heading", { name: "Cierre de ruta" })).not.toBeInTheDocument();
+  });
+
+  it("sin permiso hojas_ruta.cierre no hay cierre", async () => {
+    responder({ ficha: hoja({ estado: "EN_CURSO" }) });
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    expect(screen.queryByRole("heading", { name: "Cierre de ruta" })).not.toBeInTheDocument();
+  });
+
+  it("con la hoja CERRADA muestra el regreso en la cabecera y el cierre sin «Registrar regreso»", async () => {
+    responder({
+      permisos: CIERRE,
+      ficha: hoja({
+        estado: "CERRADA",
+        regreso_en: "2026-12-12T23:00:00Z",
+        regreso_km: 1250,
+        regreso_recibido_por_nombre: "Luis Mora",
+      }),
+    });
+    abrir();
+    expect(await screen.findByText("Hoja cerrada")).toBeInTheDocument();
+    expect(screen.getByText("Regreso").nextElementSibling).toHaveTextContent("2026-12-12 18:00 · 1250 km · recibió Luis Mora");
+    expect(screen.queryByRole("button", { name: "Registrar regreso" })).not.toBeInTheDocument();
+  });
+});
+
+describe("En poder del repartidor, todas sus hojas (D-14)", () => {
+  const CAJA = [...TODOS, "recaudo.ver"];
+  const ETIQUETA = "En poder del repartidor (todas sus hojas)";
+
+  it("con recaudo_en_poder_repartidor y recaudo.ver lo muestra en pesos con la hoja EN_CURSO", async () => {
+    responder({ permisos: CAJA, ficha: hoja({ estado: "EN_CURSO", recaudo_en_poder_repartidor: "30000.00" }) });
+    abrir();
+    expect((await screen.findByText(ETIQUETA)).nextElementSibling).toHaveTextContent("$ 30.000");
+  });
+
+  it("también con la hoja CERRADA", async () => {
+    responder({ permisos: CAJA, ficha: hoja({ estado: "CERRADA", recaudo_en_poder_repartidor: "30000.00" }) });
+    abrir();
+    expect((await screen.findByText(ETIQUETA)).nextElementSibling).toHaveTextContent("$ 30.000");
+  });
+
+  it("con 0 muestra «$ 0»", async () => {
+    responder({ permisos: CAJA, ficha: hoja({ recaudo_en_poder_repartidor: "0" }) });
+    abrir();
+    expect((await screen.findByText(ETIQUETA)).nextElementSibling).toHaveTextContent("$ 0");
+  });
+
+  it("sin recaudo.ver (campo ausente) no aparece", async () => {
+    responder({ ficha: hoja() });
+    abrir();
+    await screen.findByRole("heading", { name: "Hoja de ruta N.º 7" });
+    expect(screen.queryByText(ETIQUETA)).not.toBeInTheDocument();
+  });
+});
+
+describe("Intentos agotados y fecha acordada en la asignación (D-06, D-08)", () => {
+  it("INTENTOS_AGOTADOS con 3 de 3: borde de error, su texto y no se asigna", async () => {
+    responder();
+    postear({ [LEER]: [leida("INTENTOS_AGOTADOS", { intentos_usados: 3, intentos_maximo: 3 })] });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    const titulo = await screen.findByText("Intentos agotados (3 de 3): el coordinador debe decidir en «Novedades».");
+    expect(titulo.closest("[class*='border-l-4']")).toHaveClass("border-l-estado-error");
+    expect(llamadas(ASIGNAR)).toHaveLength(0);
+  });
+
+  it("AGOTADO de 3.1 conserva su texto", async () => {
+    responder();
+    postear({ [LEER]: [leida("AGOTADO")] });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123{Enter}");
+    expect(await screen.findByText("Todos los bultos de este envío ya están en esta hoja.")).toBeInTheDocument();
+  });
+
+  it("ASIGNABLE con fecha acordada la muestra", async () => {
+    responder();
+    postear({ [LEER]: [leida("ASIGNABLE", { fecha_acordada: "2026-12-20" })], [ASIGNAR]: [ASIGNADO] });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    expect(await screen.findByText("Fecha acordada: 20 dic 2026")).toBeInTheDocument();
   });
 });

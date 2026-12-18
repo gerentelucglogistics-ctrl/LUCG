@@ -58,8 +58,13 @@ export const TEXTO_RESULTADO_ASIGNACION: Record<ResultadoAsignacion, string> = {
   LEER_CODIGO_BULTO: "El envío tiene varios bultos: lee el código del bulto.",
   NO_ENCONTRADO: "No encontramos ningún bulto con ese código.",
   AGOTADO: "Todos los bultos de este envío ya están en esta hoja.",
-  INTENTOS_AGOTADOS: "El envío agotó sus intentos de entrega: el coordinador decide en «Novedades» antes de asignarlo.",
+  INTENTOS_AGOTADOS: "Intentos agotados: el coordinador debe decidir en «Novedades» antes de asignarlo.",
 };
+
+/** INTENTOS_AGOTADOS con las cifras de la API (D-06): bloquea la asignación, distinto de AGOTADO de 3.1. */
+export function textoIntentosAgotados(usados: number, maximo: number): string {
+  return `Intentos agotados (${usados} de ${maximo}): el coordinador debe decidir en «Novedades».`;
+}
 
 /**
  * Resultado de escanear un bulto que vuelve en el cierre (3.4, D-09). RETORNADO depende de lo que decidió la API

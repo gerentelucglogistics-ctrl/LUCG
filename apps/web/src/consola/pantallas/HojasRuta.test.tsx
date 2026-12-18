@@ -30,9 +30,12 @@ function hoja(extra: Record<string, unknown> = {}) {
 
 let permisos: string[] = [];
 
+let sinCerrar: unknown = { data: [] };
+
 function responder(lista: () => unknown = () => ({ data: [hoja()] })) {
-  GET.mockImplementation(async (ruta: string) => {
+  GET.mockImplementation(async (ruta: string, opciones?: { params?: { query?: { sin_cerrar?: boolean } } }) => {
     if (ruta === "/api/v1/yo") return { data: { usuario: "ana", permisos } };
+    if (ruta === "/api/v1/hojas-ruta" && opciones?.params?.query?.sin_cerrar) return sinCerrar;
     if (ruta === "/api/v1/hojas-ruta") return lista();
     if (ruta === "/api/v1/repartidores") return { data: [{ id: "r1", nombre: "Ana Ruiz", activo: true }] };
     if (ruta === "/api/v1/vehiculos") return { data: [] };
@@ -40,7 +43,10 @@ function responder(lista: () => unknown = () => ({ data: [hoja()] })) {
   });
 }
 
-const fechasPedidas = () => GET.mock.calls.filter((c) => c[0] === "/api/v1/hojas-ruta").map((c) => c[1].params.query.fecha);
+const fechasPedidas = () =>
+  GET.mock.calls
+    .filter((c) => c[0] === "/api/v1/hojas-ruta" && !c[1].params.query.sin_cerrar)
+    .map((c) => c[1].params.query.fecha);
 
 function Ubicacion() {
   const l = useLocation();
@@ -64,6 +70,7 @@ beforeEach(() => {
   GET.mockReset();
   POST.mockReset();
   permisos = [];
+  sinCerrar = { data: [] };
   // 22:00 del 12 de diciembre en Bogotá: ya es 13 en UTC.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-13T03:00:00Z"));
@@ -172,5 +179,25 @@ describe("Recaudo en poder por hoja (D-16, D-24)", () => {
     abrir();
     const tabla = await screen.findByRole("table", { name: "Hojas de ruta" });
     expect(within(tabla).queryByRole("columnheader", { name: "Recaudo en poder" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Hojas sin cerrar de días anteriores (Pitfall 5)", () => {
+  it("avisa las hojas EN_CURSO de días anteriores con enlace a cada una", async () => {
+    sinCerrar = { data: [hoja({ id: "h9", numero: 4, fecha: "2026-12-11" })] };
+    responder();
+    abrir();
+    expect(await screen.findByText("Hojas sin cerrar de días anteriores")).toBeInTheDocument();
+    const enlace = screen.getByRole("link", { name: "Hoja 4 · Ana Ruiz · 11 dic 2026" });
+    expect(enlace).toHaveAttribute("href", "/consola/rutas/hojas/h9");
+    const pedido = GET.mock.calls.find((c) => c[0] === "/api/v1/hojas-ruta" && c[1].params.query.sin_cerrar);
+    expect(pedido?.[1].params.query).toEqual({ sin_cerrar: true });
+  });
+
+  it("sin hojas sin cerrar no aparece el aviso", async () => {
+    responder();
+    abrir();
+    await screen.findAllByRole("link", { name: "Hoja 12" });
+    expect(screen.queryByText("Hojas sin cerrar de días anteriores")).not.toBeInTheDocument();
   });
 });
