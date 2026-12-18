@@ -18,9 +18,12 @@
   valida `registrar_evento` (FECHA_ACORDADA_INVALIDA, A6), y también que la política no la bloquee ese día
   (FECHA_FUERA_DE_VENTANA, WR-03 de la revisión de 3.4).
 
-Antes de escribir: un envío sin INTENTO_FALLIDO o sin bultos que admitan la decisión → SIN_NOVEDAD (o
-NO_REINTENTABLE si los suyos siguen en la calle); con los intentos agotados (`politica_del_envio`), REINTENTAR
-y REPROGRAMAR → INTENTOS_AGOTADOS sin eventos (D-06, D-16, T-3.4-43b): primero el intento extra con motivo.
+Antes de escribir (`validar_decision`, puro): un envío sin INTENTO_FALLIDO o sin bultos que admitan la
+decisión → SIN_NOVEDAD (o NO_REINTENTABLE si los suyos siguen en la calle, para toda decisión); con los
+intentos agotados (`politica_del_envio`), REINTENTAR y REPROGRAMAR → INTENTOS_AGOTADOS sin eventos (D-06,
+D-16, T-3.4-43b): primero el intento extra con motivo. `decisiones_permitidas` aplica la misma validación a
+cada decisión y es lo que `GET /novedades` devuelve por fila (WR-08 de la revisión de 3.4): la consola no
+repite estas reglas.
 
 La consola no manda la hora del dispositivo y la API no la inventa (regla 7, WR-04 de la revisión de 3.4): los
 eventos se guardan sin `hora_dispositivo` y su hora del hecho es la del servidor (la política la toma con
@@ -29,8 +32,9 @@ eventos se guardan sin `hora_dispositivo` y su hora del hecho es la del servidor
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, get_args
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -42,13 +46,16 @@ from app.modules.bodega.comun import bloquear_envio
 from app.modules.envios.errores import EnvioNoEncontrado, IntentosAgotados
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
-from app.modules.envios.intentos import INTENTO_EXTRA, politica_del_envio
+from app.modules.envios.intentos import INTENTO_EXTRA, PoliticaIntentos, politica_del_envio
 from app.modules.envios.servicio import registrar_evento
 from app.modules.novedades.errores import NO_AGOTADO, NO_REINTENTABLE, SIN_NOVEDAD, ConflictoNovedad
-from app.modules.novedades.esquemas import BultoDecididoOut, DecisionNovedadIn, DecisionNovedadOut
+from app.modules.novedades.esquemas import BultoDecididoOut, Decision, DecisionNovedadIn, DecisionNovedadOut
 
 #: Ids de los eventos de las decisiones: `uuid5(NAMESPACE_NOVEDADES, "decisiones:<clave>:<bulto>")`.
 NAMESPACE_NOVEDADES = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/novedades")
+
+#: Las decisiones en el orden en que la consola las ofrece.
+DECISIONES: tuple[Decision, ...] = get_args(Decision)
 
 _E = EstadoOperativo
 _CON_NOVEDAD = _E.CON_NOVEDAD.value
@@ -66,6 +73,38 @@ _BULTOS = text(
     "select id, estado::text as estado, hoja_ruta_id from app.bultos where envio_id = :e order by codigo, id"
 )
 _ESTADOS = text("select id, estado::text as estado from app.bultos where id = any(:b) order by codigo, id")
+
+
+def validar_decision(decision: Decision, estados: Sequence[str], politica: PoliticaIntentos) -> None:
+    """Si la decisión aplica a un envío con bultos en `estados` y esa política; si no, el error que la
+    rechaza, sin escribir nada. Puro: lo usan `decidir` (POST) y `decisiones_permitidas` (la lista), así la
+    consola solo ofrece lo que el POST acepta (WR-08 de la revisión de 3.4, regla 5)."""
+    elegibles = [e for e in estados if e in _ADMITE[decision]]
+    if politica.usados == 0 or not elegibles:
+        if politica.usados and any(e in _EN_LA_CALLE for e in estados):
+            # Lo que queda está con el repartidor (CON_NOVEDAD o REPROGRAMADO): se decide cuando vuelva. Rige
+            # para toda decisión, también REPROGRAMAR sobre lo ya reprogramado (WR-08).
+            raise ConflictoNovedad(NO_REINTENTABLE)
+        raise ConflictoNovedad(SIN_NOVEDAD)
+    if politica.agotado and decision != INTENTO_EXTRA:
+        raise IntentosAgotados()  # D-16: solo el intento extra con motivo saca del bloqueo
+    if decision == INTENTO_EXTRA and not politica.agotado:
+        # WR-02: el extra es la salida del bloqueo (D-06), no un aumento general del máximo. Con el envío
+        # bloqueado en `_decidir`, un segundo extra (doble clic, otra clave) ya lo ve no agotado.
+        raise ConflictoNovedad(NO_AGOTADO)
+
+
+def decisiones_permitidas(estados: Sequence[str], politica: PoliticaIntentos) -> list[Decision]:
+    """Las decisiones que `validar_decision` acepta hoy, en el orden de la consola (WR-08). La fecha concreta
+    de REPROGRAMAR la valida el POST (A6, FECHA_FUERA_DE_VENTANA)."""
+    permitidas: list[Decision] = []
+    for decision in DECISIONES:
+        try:
+            validar_decision(decision, estados, politica)
+        except (ConflictoNovedad, IntentosAgotados):
+            continue
+        permitidas.append(decision)
+    return permitidas
 
 
 def decidir(s: Session, principal: Principal, datos: DecisionNovedadIn, clave: str) -> DecisionNovedadOut:
@@ -89,18 +128,8 @@ def _decidir(s: Session, actor: uuid.UUID, datos: DecisionNovedadIn, clave: str)
     if not bultos:
         raise EnvioNoEncontrado(datos.envio_id)
     politica = politica_del_envio(s, datos.envio_id, datetime.now(UTC))
+    validar_decision(datos.decision, [b.estado for b in bultos], politica)
     elegidos = [b for b in bultos if b.estado in _ADMITE[datos.decision]]
-    if politica.usados == 0 or not elegidos:
-        en_la_calle = any(b.estado in _EN_LA_CALLE for b in bultos)
-        if politica.usados and en_la_calle and datos.decision != "REPROGRAMAR":
-            raise ConflictoNovedad(NO_REINTENTABLE)
-        raise ConflictoNovedad(SIN_NOVEDAD)
-    if politica.agotado and datos.decision != INTENTO_EXTRA:
-        raise IntentosAgotados()  # D-16: solo el intento extra con motivo saca del bloqueo
-    if datos.decision == INTENTO_EXTRA and not politica.agotado:
-        # WR-02: el extra es la salida del bloqueo (D-06), no un aumento general del máximo. Con el envío
-        # bloqueado arriba, un segundo extra (doble clic, otra clave) ya lo ve no agotado: no se acumulan.
-        raise ConflictoNovedad(NO_AGOTADO)
 
     decision: dict[str, Any] = {"decision": datos.decision}
     if datos.motivo is not None:

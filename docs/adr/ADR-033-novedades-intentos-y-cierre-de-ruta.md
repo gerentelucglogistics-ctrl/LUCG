@@ -247,6 +247,11 @@ eventos ni filas nuevas en la matriz.
   lee esos eventos con `coalesce(app.hora_efectiva(v), v.hora_servidor)`. Un INTENTO_FALLIDO sin hora efectiva sigue
   sin contar. `app.hora_efectiva` no cambia. El retorno y el regreso siguen pidiendo la hora del dispositivo de la
   consola, porque son escaneos.
+- **WR-08, la lista dice qué decisiones aplican (§7, regla 5).** Cada fila de `GET /novedades` trae
+  `decisiones_permitidas`, calculada con la misma validación pura del POST (`novedades.decisiones.validar_decision`:
+  estados de los bultos y política). La consola muestra solo esas y ya no deduce las reglas. Además, si lo que
+  queda del envío sigue con el repartidor (CON_NOVEDAD o REPROGRAMADO sin bultos elegibles), toda decisión
+  responde NO_REINTENTABLE, también REPROGRAMAR sobre lo ya reprogramado; antes daba un SIN_NOVEDAD falso.
 
 ## Consecuencias
 + La novedad funciona sin red, entra completa o nada y reenviar nunca duplica; la política de intentos se aplica en toda

@@ -16,9 +16,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.envios.intentos import politica_del_envio
+from app.modules.envios.intentos import PoliticaIntentos, politica_del_envio
 from app.modules.hojas_ruta.asignacion import leer_para_asignar
 from app.modules.novedades.consulta import listar_novedades
+from app.modules.novedades.decisiones import decisiones_permitidas
 from tests.envios.conftest import entregar_bulto, hoja_de, llevar_a_novedad, retornar_bulto
 from tests.fabricas_bodega import EnvioBultos
 from tests.fabricas_rutas import ActoresRutas
@@ -35,6 +36,7 @@ from tests.novedades.ayudas_consola import (
     hace_dias,
     hoy,
     principal,
+    reprogramado_por_repartidor,
 )
 from tests.novedades.conftest import Cabeceras
 
@@ -121,6 +123,103 @@ def test_reintentar_con_novedad_no_reintentable(
         r = decidir(e, decision, **extra)
         assert r.status_code == 409 and _titulo(r) == "NO_REINTENTABLE", decision
     assert eventos(s, e.envio_id, "NOVEDAD_DECISION") == [] and estado(s, e.bultos[0]) == "CON_NOVEDAD"
+
+
+def test_reprogramar_lo_ya_reprogramado_no_reintentable(
+    sesion_lucg: Session, operacion: Operacion, decidir: Decidir
+) -> None:
+    """WR-08 (revisión de 3.4): el bulto REPROGRAMADO sigue con el repartidor; REPROGRAMAR otra vez da
+    NO_REINTENTABLE (antes, un SIN_NOVEDAD falso: la fila está en la lista justamente por su novedad)."""
+    s = sesion_lucg
+    e = con_novedad(s, operacion, cuenta(s))
+    reprogramado_por_repartidor(s, operacion, e, hoy() + timedelta(days=1))
+    r = decidir(e, "REPROGRAMAR", fecha_acordada=_fecha(2))
+    assert r.status_code == 409 and _titulo(r) == "NO_REINTENTABLE", r.text
+    assert estado(s, e.bultos[0]) == "REPROGRAMADO"
+
+
+def _politica(*, usados: int = 1, agotado: bool = False) -> PoliticaIntentos:
+    return PoliticaIntentos(
+        usados=usados, maximo=3, primer_intento=None, ventana_vence=None, agotado=agotado, fecha_acordada=None
+    )
+
+
+@pytest.mark.parametrize(
+    ("estados", "politica", "esperadas"),
+    [
+        (["DEVUELTO_BODEGA"], _politica(usados=0), []),  # sin intento: nada que decidir
+        (["CON_NOVEDAD", "DEVUELTO_BODEGA"], _politica(), ["REINTENTAR", "REPROGRAMAR"]),
+        (["REPROGRAMADO", "DISPONIBLE_ASIGNACION"], _politica(), ["REPROGRAMAR"]),
+        (["REPROGRAMADO", "DISPONIBLE_ASIGNACION"], _politica(agotado=True), ["INTENTO_EXTRA"]),
+        (["ENTREGADO", "CON_NOVEDAD"], _politica(agotado=True), []),
+    ],
+)
+def test_decisiones_permitidas_puras(
+    estados: list[str], politica: PoliticaIntentos, esperadas: list[str]
+) -> None:
+    """WR-08: la misma validación que el POST, sin base (bultos mezclados, envío sin intentos)."""
+    assert decisiones_permitidas(estados, politica) == esperadas
+
+
+def _escenario(s: Session, operacion: Operacion, nombre: str) -> EnvioBultos:
+    if nombre == "con_novedad":
+        return con_novedad(s, operacion, cuenta(s))
+    if nombre == "con_novedad_agotado":
+        return con_novedad(s, operacion, cuenta(s, intentos_max=1))
+    if nombre == "reprogramado":
+        e = con_novedad(s, operacion, cuenta(s))
+        reprogramado_por_repartidor(s, operacion, e, hoy() + timedelta(days=1))
+        return e
+    if nombre == "devuelto":
+        return devuelto(s, operacion, cuenta(s))
+    if nombre == "devuelto_agotado":
+        return devuelto(s, operacion, cuenta(s, intentos_max=1))
+    assert nombre == "disponible_agotado_por_ventana"
+    return disponible_tras_novedad(s, operacion, cuenta(s, intentos_ventana_dias=1), hora=hace_dias(1))
+
+
+_PERMITIDAS = {
+    "con_novedad": ["REPROGRAMAR"],
+    "con_novedad_agotado": [],
+    "reprogramado": [],
+    "devuelto": ["REINTENTAR", "REPROGRAMAR"],
+    "devuelto_agotado": ["INTENTO_EXTRA"],
+    "disponible_agotado_por_ventana": ["INTENTO_EXTRA"],
+}
+_CUERPO: dict[str, dict[str, Any]] = {
+    "REINTENTAR": {},
+    "INTENTO_EXTRA": {"motivo": MOTIVO},
+    "REPROGRAMAR": {"fecha_acordada": _fecha(1)},
+}
+
+
+@pytest.mark.parametrize("decision", list(_CUERPO))
+@pytest.mark.parametrize("nombre", list(_PERMITIDAS))
+def test_la_lista_ofrece_exactamente_lo_que_el_post_acepta(
+    sesion_lucg: Session,
+    operacion: Operacion,
+    actores: ActoresRutas,
+    decidir: Decidir,
+    nombre: str,
+    decision: str,
+) -> None:
+    """WR-08 (revisión de 3.4, regla 5): `decisiones_permitidas` de `GET /novedades` sale de la misma
+    validación que el POST. La decisión ofrecida se acepta; la no ofrecida se rechaza sin eventos."""
+    s = sesion_lucg
+    e = _escenario(s, operacion, nombre)
+    [fila] = [n for n in listar_novedades(s, principal(actores, "coordinador")) if n.envio_id == e.envio_id]
+    assert fila.decisiones_permitidas == _PERMITIDAS[nombre]
+
+    def de_la_consola() -> int:
+        return len(eventos(s, e.envio_id, "NOVEDAD_DECISION")) + len(eventos(s, e.envio_id, "REPROGRAMADO"))
+
+    antes = de_la_consola()
+    r = decidir(e, decision, **_CUERPO[decision])
+    if decision in fila.decisiones_permitidas:
+        assert r.status_code == 200, r.text
+    else:
+        assert r.status_code in (409, 422), r.text
+        assert de_la_consola() == antes
 
 
 # --- INTENTO_EXTRA --------------------------------------------------------------------------------------

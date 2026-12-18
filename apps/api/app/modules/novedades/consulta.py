@@ -15,8 +15,10 @@ Un envío entregado (o en otro estado terminal) tras una novedad no aparece (D-0
 La causa, el repartidor y la hoja son los del último INTENTO_FALLIDO por hora efectiva (`app.hora_efectiva`,
 nunca `hora_dispositivo` crudo): la hoja sale de `payload.hoja_ruta_id` del intento, no de
 `bultos.hoja_ruta_id` (el retorno la limpia). La política (usados / máximo, ventana, agotado, fecha acordada)
-se calcula con una sola llamada a `envios.intentos.politicas_de` para todo el lote. Sin nota, fotos ni punto
-GPS (Hallazgo 5, T-3.4-41). Una sola consulta constante; la RLS del contexto decide qué cuentas se ven.
+se calcula con una sola llamada a `envios.intentos.politicas_de` para todo el lote; con ella y los estados de
+los bultos, `decisiones_permitidas` dice qué acepta hoy el POST (WR-08 de la revisión de 3.4). Sin nota, fotos
+ni punto GPS (Hallazgo 5, T-3.4-41). Una sola consulta constante; la RLS del contexto decide qué cuentas se
+ven.
 """
 
 import uuid
@@ -33,6 +35,7 @@ from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.estados import TERMINALES, EstadoOperativo
 from app.modules.envios.intentos import politicas_de
 from app.modules.etiquetas.codigo import codigo_mostrado
+from app.modules.novedades.decisiones import decisiones_permitidas
 from app.modules.novedades.esquemas import BultoNovedadOut, EstadoNovedad, NovedadOut
 
 _E = EstadoOperativo
@@ -140,6 +143,7 @@ def listar_novedades(
                 repartidor_nombre=f0["repartidor_nombre"],
                 hoja_ruta_id=f0["hoja_ruta_id"],
                 ultimo_intento_en=f0["ultimo_intento_en"],
+                decisiones_permitidas=decisiones_permitidas([f["estado"] for f in filas], p),
             )
         )
     salida.sort(key=lambda n: (n.ultimo_intento_en or momento, n.guia))
