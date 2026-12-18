@@ -56,6 +56,26 @@ sembrar-local-repartidor-5:
 sembrar-local-repartidor-6:
 	./scripts/sembrar-usuario-repartidor.sh local 6
 
+# Repartidor de la compuerta de novedad 3.4 en Chromium (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_7, E2E_PASS_REPARTIDOR_7)
+sembrar-local-repartidor-7:
+	./scripts/sembrar-usuario-repartidor.sh local 7
+
+# Repartidor de la compuerta de novedad 3.4 en WebKit (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_8, E2E_PASS_REPARTIDOR_8)
+sembrar-local-repartidor-8:
+	./scripts/sembrar-usuario-repartidor.sh local 8
+
+# Repartidor del grupo del cierre de ruta 3.4 (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_9, E2E_PASS_REPARTIDOR_9)
+sembrar-local-repartidor-9:
+	./scripts/sembrar-usuario-repartidor.sh local 9
+
+# Repartidor del grupo del cierre de ruta 3.4 (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_10, E2E_PASS_REPARTIDOR_10)
+sembrar-local-repartidor-10:
+	./scripts/sembrar-usuario-repartidor.sh local 10
+
+# Repartidor del grupo del cierre de ruta 3.4 (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_11, E2E_PASS_REPARTIDOR_11)
+sembrar-local-repartidor-11:
+	./scripts/sembrar-usuario-repartidor.sh local 11
+
 # Pruebas unitarias e integración (API) y unitarias (apps)
 test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
