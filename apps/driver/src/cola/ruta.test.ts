@@ -168,6 +168,22 @@ describe("descarga que respeta lo pendiente (Pitfall 9)", () => {
     expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("en_ruta_pendiente");
   });
 
+  it("una NOVEDAD o un REPROGRAMADO por subir dejan novedad_pendiente aunque el servidor diga EN_RUTA", async () => {
+    await conCola(
+      [[["B1", "EN_RUTA"], ["B2", "EN_RUTA"]]],
+      item("n1", { tipo: "NOVEDAD", seq: 2, payload: { envio_id: "E0", bultos: ["B1"] } }),
+      item("p1", { tipo: "REPROGRAMADO", seq: 3, estado: "enviando", payload: { envio_id: "E0", bultos: ["B2"] } }),
+    );
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("novedad_pendiente");
+    expect((await db.bultos_ruta.get("B2"))?.estado_local).toBe("novedad_pendiente");
+  });
+
+  it("el servidor con CON_NOVEDAD y REPROGRAMADO da con_novedad y reprogramado", async () => {
+    await conCola([[["B1", "CON_NOVEDAD"], ["B2", "REPROGRAMADO"]]]);
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("con_novedad");
+    expect((await db.bultos_ruta.get("B2"))?.estado_local).toBe("reprogramado");
+  });
+
   it("sin pendientes usa el estado del servidor; un rechazado no protege", async () => {
     await conCola(
       [[["B1", "EN_RUTA"], ["B2", "ENTREGADO"], ["B3", "EN_PODER_REPARTIDOR"]]],
@@ -284,6 +300,18 @@ describe("fotos de entregas rechazadas (IN-03, Pitfall 8)", () => {
     await descargarRuta();
     expect(await db.eventos_pendientes.get("vista")).toBeUndefined();
     expect(await idsFotos()).toEqual(["f-aceptada", "f-sin-ver"]);
+  });
+
+  it("al reemplazar un día borra las fotos de la NOVEDAD rechazada y vista; deja las de una sin ver", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    const novedad = (id: string, extra: Partial<EventoPendiente>) => item(id, { tipo: "NOVEDAD", payload: { envio_id: "E0", bultos: ["B1"], causa: "AUSENTE" }, ...extra });
+    await db.eventos_pendientes.bulkAdd([novedad("n-vista", { estado: "rechazado", visto: true }), novedad("n-sin-ver", { estado: "rechazado", visto: false })]);
+    await db.fotos_pendientes.bulkAdd([foto("f-n-vista", "n-vista"), foto("f-n-sin-ver", "n-sin-ver")]);
+    GET.mockResolvedValueOnce({ data: respuesta(TRES, "v2") });
+    await descargarRuta();
+    expect(await db.eventos_pendientes.get("n-vista")).toBeUndefined();
+    expect(await idsFotos()).toEqual(["f-n-sin-ver"]);
   });
 
   it("borrarDatosLocales borra las fotos de la ENTREGA rechazada y vista del usuario (no bloquean)", async () => {

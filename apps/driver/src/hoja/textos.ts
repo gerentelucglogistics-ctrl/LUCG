@@ -139,6 +139,9 @@ export const ESTADO_LOCAL: Record<EstadoLocal, string> = {
   recibido: "Recibido",
   en_ruta_pendiente: "En ruta · por subir",
   en_ruta: "En ruta",
+  novedad_pendiente: "Novedad · por subir",
+  con_novedad: "Con novedad",
+  reprogramado: "Reprogramado",
   entregado_pendiente: "Entregado · por subir",
   entregado: "Entregado",
 };
