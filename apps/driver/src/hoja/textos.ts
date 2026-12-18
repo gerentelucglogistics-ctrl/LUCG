@@ -115,6 +115,8 @@ export const MOTIVOS_RECHAZO: Record<string, string> = {
   NOTA_REQUERIDA: "Esa causa pide una observación. Regístrala otra vez",
   FECHA_ACORDADA_INVALIDA: "La fecha acordada debe ser entre hoy y dentro de 7 días. Pregunta al coordinador",
   INTENTOS_AGOTADOS: "Este envío ya usó todos sus intentos. Pregunta al coordinador",
+  // WR-03 de la revisión de 3.4: la API rechaza el REPROGRAMADO con una fecha que la ventana de intentos no alcanza.
+  FECHA_FUERA_DE_VENTANA: "La fecha acordada pasa del plazo de intentos del envío. Pregunta al coordinador",
 };
 
 /**

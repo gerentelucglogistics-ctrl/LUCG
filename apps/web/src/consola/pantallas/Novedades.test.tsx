@@ -234,6 +234,45 @@ describe("Novedades (D-15)", () => {
     ).toBeInTheDocument();
   });
 
+  it("NO_AGOTADO al autorizar el intento extra se muestra con su texto, sin el código", async () => {
+    permisos = ["novedades.ver", "novedades.decidir"];
+    responder(() => ({ data: [AGOTADA] }));
+    POST.mockResolvedValue({ data: undefined, error: { title: "NO_AGOTADO" }, response: new Response(null, { status: 409 }) });
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Novedades" });
+    await userEvent.click(await within(tabla).findByRole("button", { name: "Autorizar intento extra LUCG-0002" }));
+    const dialogo = screen.getByRole("dialog");
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "Llamó el destinatario");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Autorizar intento extra" }));
+    expect(
+      await within(dialogo).findByText("El envío todavía tiene intentos: el intento extra solo se autoriza cuando los agota. Revisa la lista."),
+    ).toBeInTheDocument();
+  });
+
+  it("FECHA_FUERA_DE_VENTANA: dice hasta qué día y limita el selector con el `ventana_vence` que dio la API (WR-03)", async () => {
+    permisos = ["novedades.ver", "novedades.decidir"];
+    responder(() => ({ data: [DEVUELTA] }));
+    POST.mockResolvedValue({
+      data: undefined,
+      error: { title: "FECHA_FUERA_DE_VENTANA", detail: "fuera", extra: { ventana_vence: "2026-12-19" } },
+      response: new Response(null, { status: 422 }),
+    });
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Novedades" });
+    await userEvent.click(await within(tabla).findByRole("button", { name: "Reprogramar LUCG-0004" }));
+    const dialogo = screen.getByRole("dialog");
+    const campo = within(dialogo).getByLabelText("Fecha acordada");
+    expect(campo).not.toHaveAttribute("max"); // sin rechazo, la consola no deduce el límite
+    await userEvent.type(campo, "2026-12-22");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Reprogramar" }));
+    expect(
+      await within(dialogo).findByText(
+        "La fecha acordada queda fuera de la ventana de intentos, que vence el 19 dic 2026. Elige una fecha hasta ese día.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialogo).getByLabelText("Fecha acordada")).toHaveAttribute("max", "2026-12-19");
+  });
+
   it("sin novedades muestra el vacío con instrucción", async () => {
     responder(() => ({ data: [] }));
     abrir();

@@ -153,6 +153,8 @@ const TEXTO_ERROR: Record<string, string> = {
   KM_REGRESO_INVALIDO: "El kilometraje del regreso no puede ser menor que el de la salida.",
   HOJA_NO_EN_CURSO: "La hoja de ruta no está en curso.",
   NO_ES_DE_ESTA_HOJA: "El bulto no está en esta hoja de ruta.",
+  // 409 del ASIGNADO (CR-02): el mismo texto que el resultado de la lectura.
+  EN_PODER_REPARTIDOR: TEXTO_RESULTADO_ASIGNACION.EN_PODER_REPARTIDOR,
   IDEMPOTENCY_KEY_REUTILIZADA:
     "Un intento anterior con otros datos pudo quedar guardado. Cierra el diálogo y revisa la lista antes de repetirlo.",
 };

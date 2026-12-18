@@ -77,7 +77,7 @@ describe("estados locales y contadores", () => {
 });
 
 describe("novedad, reprogramación e intentos (3.4)", () => {
-  it.each(["YA_EN_BODEGA", "CAUSA_INVALIDA", "NOTA_REQUERIDA", "FECHA_ACORDADA_INVALIDA", "INTENTOS_AGOTADOS", "HOJA_CERRADA"])(
+  it.each(["YA_EN_BODEGA", "CAUSA_INVALIDA", "NOTA_REQUERIDA", "FECHA_ACORDADA_INVALIDA", "FECHA_FUERA_DE_VENTANA", "INTENTOS_AGOTADOS", "HOJA_CERRADA"])(
     "%s tiene un texto simple, sin el código",
     (codigo) => {
       const texto = textoMotivo(codigo, "NOVEDAD");
