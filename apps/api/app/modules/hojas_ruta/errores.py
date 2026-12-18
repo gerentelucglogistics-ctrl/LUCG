@@ -133,3 +133,11 @@ class NoEsDeEstaHoja(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("NO_ES_DE_ESTA_HOJA", "El bulto no está en esta hoja de ruta")
+
+
+class HojaNoEnCurso(ErrorDominio):
+    """La operación del cierre exige la hoja EN_CURSO (el regreso) o con la salida registrada (la
+    legalización, D-14: EN_CURSO o CERRADA). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("HOJA_NO_EN_CURSO", "La hoja de ruta no está en curso")

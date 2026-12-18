@@ -1,8 +1,9 @@
 """Legalización del recaudo en el cierre de ruta (fase 3.4, D-13, D-14; ADR-033 §9).
 
-Quien recibe el efectivo en caja confirma, por envío, lo que el repartidor cobró en la hoja: RECAUDO_LEGALIZADO
-del envío (sin bulto) por `registrar_evento`, y el envío sale del recaudo en poder. Lo no confirmado sigue en
-poder. Los cobros se registran como en la app (ítem ENTREGA con recaudo, `tests/entregas/conftest.py`).
+Quien recibe el efectivo en caja confirma, por envío, lo que el repartidor cobró en la hoja:
+RECAUDO_LEGALIZADO del envío (sin bulto) por `registrar_evento`, y el envío sale del recaudo en poder. Lo no
+confirmado sigue en poder. Los cobros se registran como en la app (ítem ENTREGA con recaudo,
+`tests/entregas/conftest.py`).
 """
 
 import uuid
@@ -31,12 +32,9 @@ from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
     registrar_salida,
 )
 from tests.envios.conftest import Actores, comparar_con_derivacion, de_usuario
+from tests.hojas_ruta.conftest import Cabeceras
 from tests.sync.conftest import (  # noqa: F401 (fixtures de pytest)
-    Cabeceras,
     Contexto,
-    actores,
-    api,
-    cabeceras,
     contexto,
     contexto_coordinador,
     hoja_a,
@@ -44,10 +42,6 @@ from tests.sync.conftest import (  # noqa: F401 (fixtures de pytest)
     hoja_b,
     operacion,
     principal_de,
-    sesion_lucg,
-    sesiones_por_rol,
-    vehiculo_a,
-    vehiculo_b,
 )
 
 URL = "/api/v1/hojas-ruta"
@@ -63,7 +57,7 @@ def cobrada(
     contexto: Contexto,  # noqa: F811
 ) -> Cobrada:
     def _cobrada(valor: str) -> EntregaLista:
-        """Envío de un bulto con recaudo `valor`, entregado y cobrado por el repartidor A en su hoja de hoy."""
+        """Envío de un bulto con recaudo `valor`, entregado y cobrado por el repartidor A en su hoja."""
         lista = entrega_lista(bultos=1, reglas=_CON_RECAUDO, monto_recaudo=Decimal(valor))
         entregar(sesion_lucg, contexto(hoja=None), lista, recaudo=valor)
         return lista
@@ -84,7 +78,12 @@ def bodega(principal_de: Callable[..., Principal]) -> Principal:  # noqa: F811
 def cobro_en_hoja(s: Session, operacion: Actores, lista: EntregaLista, hoja: uuid.UUID, valor: str) -> None:  # noqa: F811
     """RECAUDO_COBRADO del envío con `hoja` en el payload (un cobro de otra hoja del repartidor)."""
     contexto_coordinador(s)
-    payload = {"hoja_ruta_id": str(hoja), "entrega_id": str(uuid.uuid4()), "valor": valor, "medio": "EFECTIVO"}
+    payload = {
+        "hoja_ruta_id": str(hoja),
+        "entrega_id": str(uuid.uuid4()),
+        "valor": valor,
+        "medio": "EFECTIVO",
+    }
     registrar_evento(
         s, de_usuario(operacion, TipoEvento.RECAUDO_COBRADO, envio_id=lista.envio_id, payload=payload)
     )
@@ -108,7 +107,9 @@ def _estado_recaudo(s: Session, envio_id: uuid.UUID) -> str:
     return valor
 
 
-def _legalizar(s: Session, p: Principal, hoja: uuid.UUID, envios: list[uuid.UUID], clave: str | None = None) -> Any:
+def _legalizar(
+    s: Session, p: Principal, hoja: uuid.UUID, envios: list[uuid.UUID], clave: str | None = None
+) -> Any:
     return legalizar(s, p, hoja, LegalizacionIn(envios=envios), clave or str(uuid.uuid4()))
 
 
@@ -142,7 +143,10 @@ def test_resumen_lista_los_cobrados_de_la_hoja_con_el_total(
 
 
 def test_legaliza_dos_de_tres_y_el_tercero_sigue_en_poder(
-    sesion_lucg: Session, cobrada: Cobrada, coordinador: Principal, actores: Any  # noqa: F811
+    sesion_lucg: Session,
+    cobrada: Cobrada,
+    coordinador: Principal,
+    actores: Any,
 ) -> None:
     s = sesion_lucg
     a, b, c = (cobrada(v) for v in ("10000", "20000", "30000"))
@@ -156,11 +160,8 @@ def test_legaliza_dos_de_tres_y_el_tercero_sigue_en_poder(
         (ev,) = _legalizados(s, lista.envio_id)
         assert ev["bulto_id"] is None  # evento del envío
         assert ev["actor_id"] == actores.coordinador  # quien recibe el dinero
-        assert {k: ev["payload"][k] for k in ("hoja_ruta_id", "valor", "medio")} == {
-            "hoja_ruta_id": str(hoja),
-            "valor": valor,
-            "medio": "EFECTIVO",
-        }
+        p = ev["payload"]
+        assert (p["hoja_ruta_id"], Decimal(p["valor"]), p["medio"]) == (str(hoja), Decimal(valor), "EFECTIVO")
         assert _estado_recaudo(s, lista.envio_id) == "LEGALIZADO"
         comparar_con_derivacion(s, lista.envio_id)
     assert _estado_recaudo(s, c.envio_id) == "COBRADO"
@@ -220,7 +221,9 @@ def test_legalizar_reenvio_con_la_misma_clave(
 
 
 def test_legalizar_hoja_abierta_es_hoja_no_en_curso(
-    sesion_lucg: Session, coordinador: Principal, hoja_b: uuid.UUID  # noqa: F811
+    sesion_lucg: Session,
+    coordinador: Principal,
+    hoja_b: uuid.UUID,  # noqa: F811
 ) -> None:
     with pytest.raises(ErrorDominio) as exc:
         _legalizar(sesion_lucg, coordinador, hoja_b, [uuid.uuid4()])
@@ -231,7 +234,10 @@ def test_legalizar_hoja_abierta_es_hoja_no_en_curso(
 
 
 def test_legalizar_por_http_coordinador(
-    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, cobrada: Cobrada  # noqa: F811
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cobrada: Cobrada,
 ) -> None:
     a = cobrada("10000")
     r = api.post(f"{URL}/{a.hoja_id}/legalizaciones", json={"envios": [str(a.envio_id)]}, headers=cabeceras())
@@ -244,7 +250,11 @@ def test_legalizar_por_http_coordinador(
 
 @pytest.mark.parametrize("rol", ["bodega", "repartidor_a"])
 def test_legalizar_bodega_y_repartidor_403(
-    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, cobrada: Cobrada, rol: str  # noqa: F811
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cobrada: Cobrada,
+    rol: str,
 ) -> None:
     """T-3.4-37: solo superadministrador y coordinador reciben el dinero."""
     a = cobrada("10000")
@@ -256,7 +266,9 @@ def test_legalizar_bodega_y_repartidor_403(
 
 
 def test_legalizar_envios_repetidos_o_vacios_422(
-    api: TestClient, cabeceras: Cabeceras, hoja_a: uuid.UUID  # noqa: F811
+    api: TestClient,
+    cabeceras: Cabeceras,
+    hoja_a: uuid.UUID,  # noqa: F811
 ) -> None:
     repetido = str(uuid.uuid4())
     for envios in ([repetido, repetido], []):

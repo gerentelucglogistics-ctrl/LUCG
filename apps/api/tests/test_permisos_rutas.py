@@ -135,6 +135,7 @@ RUTAS_FASE_3_1: set[tuple[str, str]] = {
     ("GET", f"{_HOJA}/cierre"),  # fase 3.4 (D-11): resumen del cierre de ruta
     ("POST", f"{_HOJA}/retornos"),  # fase 3.4 (D-09, D-16): escaneo de retorno de bodega
     ("POST", f"{_HOJA}/faltantes"),  # fase 3.4 (D-11): el coordinador confirma el FALTANTE
+    ("POST", f"{_HOJA}/legalizaciones"),  # fase 3.4 (D-13): legalización del recaudo por envío
     ("GET", f"{_HOJAS}/mia"),
     ("GET", f"{_HOJAS}/mia/descarga"),  # fase 3.2 (D-07): ruta descargada al teléfono
     ("POST", f"{_HOJAS}/mia/recepciones"),

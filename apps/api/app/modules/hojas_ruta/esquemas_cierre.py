@@ -11,7 +11,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
@@ -96,7 +96,7 @@ class BultoCierreOut(BaseModel):
 
 
 class RecaudoCierreOut(BaseModel):
-    """Un envío con recaudo cobrado en la hoja, por legalizar (lo llena el plan 03.4-10)."""
+    """Un envío con recaudo cobrado en la hoja y aún en poder del repartidor, por legalizar (D-13)."""
 
     envio_id: uuid.UUID
     guia: str
@@ -119,8 +119,8 @@ class HojaCierreOut(BaseModel):
 class CierreOut(BaseModel):
     """Resumen del cierre (D-11): entregados, sin resolver (con el repartidor o en la calle), retornados
     (contados por los RETORNO_BODEGA de esta hoja, no por la hoja vigente), faltantes y asignados que nunca se
-    recogieron. `recaudo` solo con `recaudo.ver` (null sin él). `puede_cerrar`: EN_CURSO sin bultos sin
-    resolver."""
+    recogieron. `recaudo` (los envíos COBRADO de la hoja por legalizar) y `recaudo_total` solo con
+    `recaudo.ver` (null sin él). `puede_cerrar`: EN_CURSO sin bultos sin resolver."""
 
     hoja: HojaCierreOut
     entregados: list[BultoCierreOut]
@@ -129,5 +129,43 @@ class CierreOut(BaseModel):
     faltantes: list[BultoCierreOut]
     asignados_sin_recoger: list[BultoCierreOut]
     recaudo: list[RecaudoCierreOut] | None = None
+    #: Suma de `recaudo` (D-13); null sin `recaudo.ver`, como `recaudo`.
+    recaudo_total: Decimal | None = None
     telefono: TelefonoCierreOut | None = None
     puede_cerrar: bool
+
+
+# --- legalización del recaudo (D-13, D-14) ----------------------------------------------------------------
+
+#: Qué pasó con cada envío pedido: LEGALIZADO (RECAUDO_LEGALIZADO registrado), YA_LEGALIZADO (su cobro de esta
+#: hoja ya no está en poder) o NO_ES_DE_ESTA_HOJA (sin cobro en esta hoja). Nada de eso es un error.
+ResultadoLegalizacion = Literal["LEGALIZADO", "YA_LEGALIZADO", "NO_ES_DE_ESTA_HOJA"]
+
+
+class LegalizacionIn(BaseModel):
+    """Los envíos cuyo efectivo recibe en caja quien legaliza (D-13): de 1 a 200, sin repetidos."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    envios: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+    @field_validator("envios")
+    @classmethod
+    def _sin_repetidos(cls, v: list[uuid.UUID]) -> list[uuid.UUID]:
+        if len(set(v)) != len(v):
+            raise ValueError("Hay envíos repetidos")
+        return v
+
+
+class ResultadoLegalizacionOut(BaseModel):
+    envio_id: uuid.UUID
+    resultado: ResultadoLegalizacion
+
+
+class LegalizacionOut(BaseModel):
+    """Resultado por envío, en el orden pedido; `total_legalizado` es lo que se recibió con esta petición y
+    `en_poder_restante` lo que de esta hoja sigue en poder del repartidor."""
+
+    resultados: list[ResultadoLegalizacionOut]
+    total_legalizado: Decimal
+    en_poder_restante: Decimal
