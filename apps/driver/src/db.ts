@@ -49,6 +49,8 @@ export interface RutaGuardada {
   descargada_en: string;
   hoja: Esquemas["HojaDescargadaOut"] | null;
   paradas: Esquemas["ParadaRutaOut"][];
+  /** Causas activas con la evidencia que exigen (3.4, D-02). Falta en una ruta guardada por la app de 3.3. */
+  causas?: Esquemas["CausaRutaOut"][];
 }
 /**
  * Estado del bulto en el teléfono; `*_pendiente` = registrado aquí y aún sin confirmar por el servidor (regla 5).

@@ -30,3 +30,10 @@ export function fechaCorta(fecha: string): string {
 export function pesos(monto: number): string {
   return PESOS.format(monto);
 }
+
+/** AAAA-MM-DD `dias` después de una fecha AAAA-MM-DD, sin depender de la zona del teléfono. */
+export function sumarDias(fecha: string, dias: number): string {
+  const d = new Date(`${fecha}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}

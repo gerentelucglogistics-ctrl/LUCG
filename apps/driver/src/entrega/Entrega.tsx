@@ -47,7 +47,8 @@ interface BorradorEntrega {
 type Errores = Partial<Record<CampoEntrega, string>>;
 type ReglasEntrega = RutaGuardada["paradas"][number]["reglas_entrega"];
 
-const esEnRuta = (b: BultoRuta) => b.estado_local === "en_ruta" || b.estado_local === "en_ruta_pendiente";
+/** Bultos que el repartidor puede entregar: en ruta o con una novedad del día (reintento, 3.4 D-03). */
+const ENTREGABLE = new Set<BultoRuta["estado_local"]>(["en_ruta", "en_ruta_pendiente", "novedad_pendiente", "con_novedad", "reprogramado"]);
 
 /** Exporta la firma a JPEG sobre fondo blanco (el lienzo es transparente). */
 function firmaAJpeg(origen: HTMLCanvasElement): Promise<ArrayBuffer> {
@@ -106,7 +107,9 @@ export default function Entrega() {
   const [intento, setIntento] = useState(0);
   const local = useRutaLocal(intento);
   const parada = local.estado === "con-ruta" ? local.ruta.paradas.find((p) => p.envio_id === envio) : undefined;
-  const bultos = local.estado === "con-ruta" ? local.bultos.filter((b) => b.envio_id === envio && esEnRuta(b)) : [];
+  // Con la hoja CERRADA no se entrega ni se pide la ubicación (3.4 D-12); el servidor rechazaría HOJA_CERRADA.
+  const cerrada = local.estado === "con-ruta" && local.ruta.hoja?.estado === "CERRADA";
+  const bultos = local.estado === "con-ruta" && !cerrada ? local.bultos.filter((b) => b.envio_id === envio && ENTREGABLE.has(b.estado_local)) : [];
   // Una ruta guardada por la app de 3.2 no trae reglas: el tipo no lo refleja en tiempo de ejecución.
   const reglas: ReglasEntrega | undefined = parada?.reglas_entrega;
   const firmaRequerida = Boolean(reglas?.firma_requerida);
@@ -138,8 +141,10 @@ export default function Entrega() {
   const listo = Boolean(parada && reglas);
   const estadosEnvio = local.estado === "con-ruta" ? local.bultos.filter((b) => b.envio_id === envio).map((b) => b.estado_local).join() : "";
 
-  // Ubicación: una lectura al abrir; nunca bloquea (D-03, D-04).
+  // Ubicación: una lectura al abrir, solo con bultos que entregar y la hoja sin cerrar; nunca bloquea (D-03, D-04, IN-02).
+  const pedirUbicacion = listo && bultos.length > 0 && !guardada;
   useEffect(() => {
+    if (!pedirUbicacion) return;
     let activo = true;
     void tomarPosicion().then((p) => {
       if (activo) setPosicion(p);
@@ -147,7 +152,7 @@ export default function Entrega() {
     return () => {
       activo = false;
     };
-  }, []);
+  }, [pedirUbicacion]);
 
   // Cobro: se vuelve a preguntar si cambia el estado local de los bultos del envío.
   useEffect(() => {
@@ -334,7 +339,11 @@ export default function Entrega() {
             {parada ? "No hay bultos en ruta para entregar" : "Esta parada no está en tu ruta"}
           </p>
           <p className="text-base text-muted">
-            {parada ? "Inicia la ruta en «Mi hoja» o revisa si ya los entregaste." : "Actualiza la ruta en «Mi hoja»."}
+            {!parada
+              ? "Actualiza la ruta en «Mi hoja»."
+              : cerrada
+                ? "Tu hoja ya está cerrada. Si falta algo, avisa al coordinador."
+                : "Inicia la ruta en «Mi hoja» o revisa si ya los entregaste."}
           </p>
           <IrAMiHoja />
         </div>
