@@ -60,30 +60,31 @@ scratchpad que no lee ningún `.env`; detenida al terminar.
 | Comprobación | Resultado |
 |---|---|
 | `just custodia-dev comparar` (solo lectura) con el código de la fase (`_LIMPIAN_HOJA`) contra los datos de dev, **antes** del ciclo 1 | revisados 1978, iguales 1978, **distintos 0**: el retorno que limpia la hoja no cambia la re-derivación de los datos existentes |
-| `select count(*) from app.bultos where estado = 'DEVUELTO_BODEGA' and hoja_ruta_id is not null` (MCP, dev, solo lectura) | PENDIENTE: el ejecutor en worktree no tiene el MCP de Supabase; lo corre el orquestador antes del ciclo 1 |
-| `select count(*) from app.hojas_ruta where estado = 'CERRADA'` (MCP, dev, solo lectura) | PENDIENTE (idem); si alguno es > 0 se detiene y avisa (A9) |
+| `select count(*) from app.bultos where estado = 'DEVUELTO_BODEGA' and hoja_ruta_id is not null` (MCP, dev, solo lectura) | **0** (orquestador, antes del ciclo 1) |
+| `select count(*) from app.hojas_ruta where estado = 'CERRADA'` (MCP, dev, solo lectura) | **0** (orquestador, antes del ciclo 1): A9 se cumple |
 
 ## Ciclo 1 en dev
 
-PENDIENTE: `just cierre-fase` desde la rama `fase/03.4-novedades` en el checkout principal (el script empuja la rama
-actual y el worktree del ejecutor no puede tener esa rama).
+`just cierre-fase` desde la rama `fase/03.4-novedades` en el checkout principal (el orquestador; el worktree del ejecutor
+no puede tener esa rama), 2026-12-18. Después se recreó `fase/03.4-novedades` desde `dev` (`082a7d74`, sin diferencias con
+`baf12a56`).
 
 | Comprobación | Resultado |
 |---|---|
-| PR | PENDIENTE |
-| Checks del PR (cambios, guardia, api con el umbral de `novedades`, web, e2e-preview, visual-sitio) | PENDIENTE |
-| Run de deploy-dev (migraciones `20261219000000`, `20261219000100`, `20261219000200`; API, worker, web, driver) | PENDIENTE |
-| `sembrar-e2e` (repartidores 7..11) | PENDIENTE |
-| e2e-dev: `driver-novedad-sin-red` en `dev-driver` y `dev-driver-webkit`; `cierre-ruta` en `dev` | PENDIENTE (los repartidores 9, 10 y 11 cierran una hoja por día de Bogotá cada uno: si la compuerta del cierre falla solo por eso, WR-09, se anota con su evidencia y no se repite) |
+| PR | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/105, fusionado por `lucglogisticsbot` con `scripts/fusionar-dev.sh`; SHA de fusión `082a7d74456b7ecaf6793f74b9589041780f3e18` (release de Sentry) |
+| Checks del PR (cambios, guardia, api con el umbral de `novedades`, web, e2e-preview, visual-sitio) | todos SUCCESS (también Vercel Preview Comments) |
+| Run de deploy-dev (migraciones `20261219000000`, `20261219000100`, `20261219000200`; API, worker, web, driver) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/50272427983: cambios, migraciones / migrar, desplegar-api, apps, sembrar-e2e, sentry y e2e / verificar, todos success |
+| `sembrar-e2e` (repartidores 7..11) | success: «Repartidor e2e 7..11» sembrados |
+| e2e-dev: `driver-novedad-sin-red` en `dev-driver` y `dev-driver-webkit`; `cierre-ruta` en `dev` | **148 passed, 4 skipped** (las omisiones conocidas) en 5,7 min, más Humo y Schemathesis en verde. `driver-novedad-sin-red` 3/3 en `dev-driver` y 3/3 en `dev-driver-webkit`; `cierre-ruta` 8/8 en `dev` (ninguna omitida) |
 
 ## Esquema en dev (MCP, solo lectura, tras el ciclo 1)
 
 | Comprobación | Resultado |
 |---|---|
-| `list_migrations` incluye `20261219000000`, `20261219000100` y `20261219000200` | PENDIENTE |
-| `app.causas_novedad`: `exige_foto`, `exige_nota` y 11 códigos | PENDIENTE |
-| `app.hojas_ruta`: columnas `regreso_*`, checks `hojas_ruta_regreso` y `hojas_ruta_regreso_datos` (validados, no NOT VALID) | PENDIENTE |
-| `app.dispositivos_repartidor.pendientes_reportados` | PENDIENTE |
+| `supabase_migrations.schema_migrations` tiene `20261219000000`, `20261219000100` y `20261219000200` |
+| `app.causas_novedad`: `exige_foto`, `exige_nota` y 11 códigos | las dos columnas y **11** causas |
+| `app.hojas_ruta`: columnas `regreso_*`, checks `hojas_ruta_regreso` y `hojas_ruta_regreso_datos` (validados, no NOT VALID) | 4 columnas `regreso_*`; los dos checks con `convalidated = true` |
+| `app.dispositivos_repartidor.pendientes_reportados` | columna presente |
 
 **0026 y prod:** la 0026 se editó en su lugar antes de llegar a dev (IN-03): si existen hojas CERRADA sin `regreso_en`
 (o abiertas con datos de regreso) no aborta, emite un WARNING y deja el check NOT VALID. En dev se confirma con el MCP
@@ -95,13 +96,13 @@ igual termina y el check queda NOT VALID con el WARNING en el log de migrate).
 
 | Comprobación | Resultado |
 |---|---|
-| `just custodia-dev comparar` tras el ciclo 1 (solo lectura) | PENDIENTE (antes del ciclo: 1978/1978 iguales, 0 distintos) |
+| `just custodia-dev comparar` tras el ciclo 1 (solo lectura) | revisados **2012**, iguales 2012, **distintos 0** (antes del ciclo: 1978/1978; la diferencia son los envíos que sembró e2e-dev) |
 
 ## Sentry de dev
 
 | Comprobación | Resultado |
 |---|---|
-| Sin errores nuevos de novedades, hojas_ruta, sync, envios, entregas ni driver tras el despliegue | PENDIENTE |
+| Sin errores nuevos de novedades, hojas_ruta, sync, envios, entregas ni driver tras el despliegue | release `082a7d7` registrado por el job `sentry` (success). Como en fases anteriores, la organización de Sentry no es consultable desde la sesión; sustituto: logs de Railway dev (`scripts/railway-dev.sh logs --service …`) tras el despliegue y e2e-dev: `api` 500 líneas (466×200, 4×201, 5×202, 8×401, 4×403, 10×404, 3×422) y `worker` 197 líneas: **0 trazas, 0 excepciones, 0 respuestas 5xx** |
 
 ## Verificaciones solo manuales (no bloquean la fase)
 
@@ -152,7 +153,7 @@ pruebas en 36 archivos; consola: 721 en 50. e2e: `driver-novedad-sin-red.spec.ts
 | D-16 reintentar automático al retornar si quedan intentos | 09, 16 | `test_cierre.py -k retorno` (16) | WR-05: la excepción DANO mira el intento del bulto en esta hoja (`a3df9ba1`) |
 | D-17 tipos nuevos en `sync.tipos.MANEJADORES`; reenvío no duplica | 08, 14 | `test_novedad.py -k "reenvio or reutilizado or revocado"` (8), `test_novedad.py -k retornado` (2, `YA_EN_BODEGA`) | e2e escenario 2: reenviar no duplica |
 | D-18 sin estados nuevos; casos borde en `transiciones.md` y ADR | 01, 02 | `tests/envios/test_estados_vs_doc.py` + `test_exhaustivo_puro.py` + `test_exhaustivo_db_usuario.py` (174); `dominio_check` OK | enmienda de D-18 en ADR-033 §1 y enmienda de la revisión (CR-02, fila `REPROGRAMADO · ASIGNADO` solo con custodia BODEGA) |
-| D-19 fase crítica: ejecutor en opus; re-derivación igual | 20 | `config.json` vuelve `gsd-executor` a `sonnet` al cierre | `custodia-dev comparar`: 1978/1978 iguales, 0 distintos (antes del ciclo 1; tras el ciclo, ver «Re-derivación») |
+| D-19 fase crítica: ejecutor en opus; re-derivación igual | 20 | `config.json` vuelve `gsd-executor` a `sonnet` al cierre | `custodia-dev comparar`: 1978/1978 iguales antes del ciclo 1 y 2012/2012 después |
 | D-20 IN-02 e IN-04 de 3.3 | 15 | driver `entrega/Entrega.test.tsx`, `entrega/Parada.test.tsx`, `hoja/Paradas.test.tsx` | la entrega no pide posición sin bultos en ruta; la parada deja de mostrar «Cobrar» tras cobrar |
 
 **Supuestos de ADR-033 (A1..A10), con lo observado:**
@@ -168,7 +169,7 @@ pruebas en 36 archivos; consola: 721 en 50. e2e: `driver-novedad-sin-red.spec.ts
   WR-07 corrige el conteo en el teléfono.
 - A8 (`envios.decidir_novedad` con bodega + `novedades.decidir` {S, C}): `test_permisos.py`, `test_permisos_rutas.py`.
 - A9 (en dev no hay bultos DEVUELTO_BODEGA con hoja): `comparar` con el código de la fase 1978/1978 iguales antes del
-  ciclo 1; los dos conteos del MCP, en «Comprobación A9».
+  ciclo 1; los dos conteos del MCP dieron 0 (ver «Comprobación A9»).
 - A10 (cambio de exigencia entre descarga y subida → rechazo aceptable): adoptado; `test_novedad.py -k evidencia`.
 
 **Diferido:** IN-01, IN-04, IN-05, IN-06 e IN-08 de `03.4-REVIEW.md` (informativos; IN-05 se corrige solo con la
