@@ -8,15 +8,29 @@ rechaza solo ese ítem (PAYLOAD_INVALIDO). Sin claves extra.
   o `ubicacion_falta` (como la entrega: un punto inválido no rechaza el ítem).
 - `PayloadReprogramado` (D-08): los bultos CON_NOVEDAD a reprogramar, la fecha acordada opcional (su rango lo
   valida `registrar_evento`, A6) y la novedad de la que viene.
+
+Lista «Novedades» de la consola (D-15, plan 11): `NovedadOut` por envío con sus bultos (`BultoNovedadOut`), la
+causa del último intento, la política de intentos y el repartidor y la hoja de ese intento. Sin nota, fotos
+ni punto GPS (Hallazgo 5, T-3.4-41).
+
+Decisiones del coordinador (D-06, D-08, D-15): `DecisionNovedadIn` (INTENTO_EXTRA exige motivo, T-3.4-42;
+REPROGRAMAR exige la fecha acordada y solo él la lleva) y `DecisionNovedadOut` con el estado de cada bulto
+decidido.
 """
 
 import uuid
-from datetime import date
-from typing import Self
+from datetime import date, datetime
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.entregas.esquemas import MAX_FOTOS, EvidenciaDeclarada, UbicacionFalta, UbicacionIn
+from app.modules.envios.estados import EstadoOperativo
+
+#: Decisiones del coordinador desde la consola (las mismas de `envios.servicio.DECISIONES_NOVEDAD`).
+Decision = Literal["REINTENTAR", "INTENTO_EXTRA", "REPROGRAMAR"]
+#: Estados que filtran la lista «Novedades» (`GET /novedades?estado=`).
+EstadoNovedad = Literal["CON_NOVEDAD", "REPROGRAMADO", "DEVUELTO_BODEGA"]
 
 
 class PayloadNovedad(BaseModel):
@@ -60,3 +74,67 @@ class PayloadReprogramado(BaseModel):
         if len(set(self.bultos)) != len(self.bultos):
             raise ValueError("bultos repetidos")
         return self
+
+
+class BultoNovedadOut(BaseModel):
+    """Un bulto del envío con novedad: código mostrado (etiqueta LUCG si es de captura), «n de N» y estado."""
+
+    bulto_id: uuid.UUID
+    codigo_mostrado: str
+    posicion: str
+    estado: EstadoOperativo
+
+
+class NovedadOut(BaseModel):
+    """Una fila de la lista «Novedades» (D-15): el envío, sus bultos, la causa del último INTENTO_FALLIDO,
+    los intentos (usados / máximo, vencimiento de la ventana, agotado), la fecha acordada vigente y el
+    repartidor y la hoja del último intento (los del payload del intento, no la hoja vigente del bulto)."""
+
+    envio_id: uuid.UUID
+    guia: str
+    cuenta_nombre: str
+    estado_envio: EstadoOperativo
+    bultos: list[BultoNovedadOut]
+    causa: str | None
+    causa_nombre: str | None
+    intentos_usados: int
+    intentos_maximo: int
+    ventana_vence: date | None
+    agotado: bool
+    fecha_acordada: date | None
+    repartidor_nombre: str | None
+    hoja_ruta_id: uuid.UUID | None
+    ultimo_intento_en: datetime | None
+
+
+class DecisionNovedadIn(BaseModel):
+    """Decisión del coordinador sobre los bultos de un envío con novedad (D-15)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    envio_id: uuid.UUID
+    decision: Decision
+    motivo: str | None = Field(default=None, max_length=500)
+    fecha_acordada: date | None = None
+
+    @model_validator(mode="after")
+    def _coherente(self) -> Self:
+        self.motivo = (self.motivo or "").strip() or None
+        if self.decision == "INTENTO_EXTRA" and self.motivo is None:
+            raise ValueError("el intento extra exige un motivo")
+        if (self.decision == "REPROGRAMAR") != (self.fecha_acordada is not None):
+            raise ValueError("la fecha acordada va solo con REPROGRAMAR, y REPROGRAMAR la exige")
+        return self
+
+
+class BultoDecididoOut(BaseModel):
+    bulto_id: uuid.UUID
+    estado: EstadoOperativo
+
+
+class DecisionNovedadOut(BaseModel):
+    """Lo decidido: el envío, la decisión y el estado de cada bulto sobre el que se registró un evento."""
+
+    envio_id: uuid.UUID
+    decision: Decision
+    bultos: list[BultoDecididoOut]

@@ -1,0 +1,146 @@
+"""Lista «Novedades» de la consola (fase 3.4, D-15; ADR-033 §7). Solo lectura.
+
+Qué entra (por bultos, Pitfall 4: el estado del envío no basta, un ENTREGADO_PARCIAL puede tener un bulto
+CON_NOVEDAD). Un envío no terminal con al menos un INTENTO_FALLIDO de USUARIO sin conflicto aparece si:
+
+- algún bulto está CON_NOVEDAD o REPROGRAMADO (sigue en la calle, con el repartidor);
+- algún bulto está DEVUELTO_BODEGA: «devuelto a bodega por novedad» = DEVUELTO_BODEGA con INTENTO_FALLIDO
+  previo (el agotado espera ahí al coordinador, D-16);
+- algún bulto está DISPONIBLE_ASIGNACION (el retorno ya lo reintentó, o lo decidió el coordinador) y el envío
+  tiene los intentos agotados (la ventana venció sola) o una fecha acordada vigente. Un disponible sin nada
+  de eso ya no pide decisión: no aparece.
+
+Un envío entregado (o en otro estado terminal) tras una novedad no aparece (D-03).
+
+La causa, el repartidor y la hoja son los del último INTENTO_FALLIDO por hora efectiva (`app.hora_efectiva`,
+nunca `hora_dispositivo` crudo): la hoja sale de `payload.hoja_ruta_id` del intento, no de
+`bultos.hoja_ruta_id` (el retorno la limpia). La política (usados / máximo, ventana, agotado, fecha acordada)
+se calcula con una sola llamada a `envios.intentos.politicas_de` para todo el lote. Sin nota, fotos ni punto
+GPS (Hallazgo 5, T-3.4-41). Una sola consulta constante; la RLS del contexto decide qué cuentas se ven.
+"""
+
+import uuid
+from collections import defaultdict
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import RowMapping, text
+from sqlalchemy.orm import Session
+
+from app.core.auth import Principal
+from app.core.db import fijar_contexto
+from app.modules.envios.esquemas import CLAVE_SERVIDOR
+from app.modules.envios.estados import TERMINALES, EstadoOperativo
+from app.modules.envios.intentos import politicas_de
+from app.modules.etiquetas.codigo import codigo_mostrado
+from app.modules.novedades.esquemas import BultoNovedadOut, EstadoNovedad, NovedadOut
+
+_E = EstadoOperativo
+#: Estados de bulto que siempre ponen el envío en la lista (con INTENTO_FALLIDO previo).
+SIEMPRE_EN_LISTA = frozenset({_E.CON_NOVEDAD.value, _E.REPROGRAMADO.value, _E.DEVUELTO_BODEGA.value})
+_DISPONIBLE = _E.DISPONIBLE_ASIGNACION.value
+_CANDIDATOS = sorted(SIEMPRE_EN_LISTA | {_DISPONIBLE})
+_TERMINALES = sorted(e.value for e in TERMINALES)
+
+# INTENTO_FALLIDO que cuenta: de USUARIO, con hora efectiva y sin conflicto (como `envios.intentos`).
+_FALLIDO_VALIDO = (
+    " v.envio_id = e.id and v.tipo = 'INTENTO_FALLIDO' and v.actor_tipo = 'USUARIO'"
+    " and app.hora_efectiva(v) is not null"
+    " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
+)
+# Un renglón por bulto de cada envío candidato. Sin relación (IMILE) la posición es el orden por (codigo, id)
+# dentro del envío; `de_captura`, como en hojas_ruta/hojas.py.
+_FILAS = text(
+    "with candidatos as ("  # noqa: S608 (constantes)
+    " select distinct x.envio_id as id from app.bultos x join app.envios e on e.id = x.envio_id"
+    " where x.estado::text = any(:candidatos) and e.estado_operativo::text <> all(:terminales)"
+    f" and exists (select 1 from app.eventos v where{_FALLIDO_VALIDO})"
+    ")"
+    " select e.id as envio_id, e.guia_lucg as guia, c.nombre as cuenta_nombre,"
+    " e.estado_operativo::text as estado_envio, b.id as bulto_id, b.codigo, b.estado::text as estado,"
+    " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
+    " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
+    "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
+    " (select count(*) from app.bultos x where x.envio_id = b.envio_id) as total,"
+    " u.causa, cn.nombre as causa_nombre, u.hoja_ruta_id, u.hora as ultimo_intento_en,"
+    " r.nombre as repartidor_nombre"
+    " from candidatos k join app.envios e on e.id = k.id join app.cuentas c on c.id = e.cuenta_id"
+    " join app.bultos b on b.envio_id = e.id"
+    " left join app.relacion_bultos rb on rb.bulto_id = b.id"
+    " left join app.relaciones rel on rel.id = rb.relacion_id"
+    " left join lateral ("
+    "   select v.payload ->> 'causa' as causa, cast(v.payload ->> 'hoja_ruta_id' as uuid) as hoja_ruta_id,"
+    "   app.hora_efectiva(v) as hora from app.eventos v"
+    f"   where{_FALLIDO_VALIDO}"
+    "   order by app.hora_efectiva(v) desc, v.hora_servidor desc limit 1"
+    " ) u on true"
+    " left join app.causas_novedad cn on cn.codigo = u.causa"
+    " left join app.hojas_ruta h on h.id = u.hoja_ruta_id"
+    " left join app.repartidores r on r.id = h.repartidor_id"
+    " order by e.guia_lucg, posicion, b.id"
+)
+
+
+def _bulto(f: RowMapping) -> BultoNovedadOut:
+    posicion = int(f["posicion"])
+    return BultoNovedadOut(
+        bulto_id=f["bulto_id"],
+        codigo_mostrado=codigo_mostrado(
+            f["codigo"], de_captura=bool(f["de_captura"]), guia=f["guia"], posicion=posicion
+        ),
+        posicion=f"{posicion} de {f['total']}",
+        estado=EstadoOperativo(f["estado"]),
+    )
+
+
+def listar_novedades(
+    s: Session,
+    principal: Principal,
+    *,
+    agotados: bool | None = None,
+    estado: EstadoNovedad | None = None,
+    ahora: datetime | None = None,
+) -> list[NovedadOut]:
+    """Envíos con novedad (ver el docstring del módulo), los de intento más antiguo primero. `agotados`
+    deja solo los agotados (True) o los que no (False); `estado`, los que tienen algún bulto en ese estado.
+    `ahora` (por defecto la hora del servidor) decide la ventana de intentos."""
+    fijar_contexto(s, principal)
+    momento = ahora or datetime.now(UTC)
+    params = {"candidatos": _CANDIDATOS, "terminales": _TERMINALES, "clave": CLAVE_SERVIDOR}
+    por_envio: dict[uuid.UUID, list[RowMapping]] = defaultdict(list)
+    for f in s.execute(_FILAS, params).mappings():
+        por_envio[f["envio_id"]].append(f)
+    politicas = politicas_de(s, list(por_envio), momento)
+
+    salida: list[NovedadOut] = []
+    for envio_id, filas in por_envio.items():
+        p = politicas[envio_id]
+        estados = {f["estado"] for f in filas}
+        if not estados & SIEMPRE_EN_LISTA and not (p.agotado or p.fecha_acordada is not None):
+            continue
+        if estado is not None and estado not in estados:
+            continue
+        if agotados is not None and p.agotado != agotados:
+            continue
+        f0: Any = filas[0]
+        salida.append(
+            NovedadOut(
+                envio_id=envio_id,
+                guia=f0["guia"],
+                cuenta_nombre=f0["cuenta_nombre"],
+                estado_envio=EstadoOperativo(f0["estado_envio"]),
+                bultos=[_bulto(f) for f in filas],
+                causa=f0["causa"],
+                causa_nombre=f0["causa_nombre"],
+                intentos_usados=p.usados,
+                intentos_maximo=p.maximo,
+                ventana_vence=p.ventana_vence,
+                agotado=p.agotado,
+                fecha_acordada=p.fecha_acordada,
+                repartidor_nombre=f0["repartidor_nombre"],
+                hoja_ruta_id=f0["hoja_ruta_id"],
+                ultimo_intento_en=f0["ultimo_intento_en"],
+            )
+        )
+    salida.sort(key=lambda n: (n.ultimo_intento_en or momento, n.guia))
+    return salida
