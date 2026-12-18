@@ -6,9 +6,12 @@ rechaza solo ese ítem (PAYLOAD_INVALIDO). Sin claves extra.
 - `PayloadNovedad` (D-01, D-02): uno o varios bultos de un envío, una causa del catálogo (la API la revalida
   contra `app.causas_novedad`), nota opcional, de 0 a 3 fotos (nunca firma) y exactamente uno de `ubicacion`
   o `ubicacion_falta` (como la entrega: un punto inválido no rechaza el ítem).
+- `PayloadReprogramado` (D-08): los bultos CON_NOVEDAD a reprogramar, la fecha acordada opcional (su rango lo
+  valida `registrar_evento`, A6) y la novedad de la que viene.
 """
 
 import uuid
+from datetime import date
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -39,4 +42,21 @@ class PayloadNovedad(BaseModel):
             raise ValueError("evidencias repetidas")
         if any(e.clase != "FOTO" for e in self.evidencias):
             raise ValueError("la novedad solo lleva fotos")
+        return self
+
+
+class PayloadReprogramado(BaseModel):
+    """Payload del ítem REPROGRAMADO: un REPROGRAMADO por bulto, con la fecha acordada si la hay."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    envio_id: uuid.UUID
+    bultos: list[uuid.UUID] = Field(min_length=1, max_length=100)
+    fecha_acordada: date | None = None
+    novedad_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _coherente(self) -> Self:
+        if len(set(self.bultos)) != len(self.bultos):
+            raise ValueError("bultos repetidos")
         return self

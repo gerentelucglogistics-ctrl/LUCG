@@ -24,12 +24,20 @@ SAVEPOINT del ítem de `sync.servicio._procesar` (aquí no hay código de transa
    con las coordenadas en la columna y `{hoja_ruta_id, vehiculo_id, novedad_id, causa, nota?, evidencias,
    gps | ubicacion_falta}` en el payload; después las fotos declaradas con `entrega_id` = id del ítem.
    Nunca RECAUDO: una novedad por recaudo incompleto no cobra nada (Pitfall 10).
+
+`reprogramar` (REPROGRAMADO, D-08) usa el mismo molde: payload estricto (PAYLOAD_INVALIDO), previo de tipo
+REPROGRAMADO antes de validar (el reenvío tras el retorno o el cierre es `duplicado`), los mismos rechazos por
+bulto y el teléfono revocado; después un REPROGRAMADO por bulto con `{hoja_ruta_id, fecha_acordada?,
+novedad_id?}`. La matriz solo lo admite desde CON_NOVEDAD (un bulto EN_RUTA → TRANSICION_INVALIDA) y el rango
+de la fecha acordada lo valida `registrar_evento` (FECHA_ACORDADA_INVALIDA, A6). Para volver a intentar un
+bulto REPROGRAMADO el mismo día la app encola antes su RUTA_INICIADA (REPROGRAMADO · RUTA_INICIADA → EN_RUTA).
 """
 
 import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
@@ -42,7 +50,7 @@ from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from app.modules.hojas_ruta.comun import NAMESPACE_SYNC, Hoja
 from app.modules.novedades.errores import CAUSA_INVALIDA, NOTA_REQUERIDA, YA_EN_BODEGA, RechazoNovedad
-from app.modules.novedades.esquemas import PayloadNovedad
+from app.modules.novedades.esquemas import PayloadNovedad, PayloadReprogramado
 from app.modules.sync.comun import (
     ContextoLote,
     evento_id_sync,
@@ -56,11 +64,13 @@ from app.modules.sync.errores import (
     LO_TIENE_OTRO,
     NO_EN_TU_HOJA,
     TELEFONO_DESACTIVADO,
+    PayloadInvalidoSync,
     RechazoSync,
 )
 from app.modules.sync.esquemas import ItemSyncIn, ItemSyncOut
 
 _FALLIDO = TipoEvento.INTENTO_FALLIDO.value
+_REPROGRAMADO = TipoEvento.REPROGRAMADO.value
 _ENTREGADO = EstadoOperativo.ENTREGADO.value
 _REPARTIDOR = "REPARTIDOR"
 _BODEGA = "BODEGA"
@@ -203,6 +213,56 @@ def registrar_novedad(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> ItemSy
         declaradas=datos.evidencias,
         usuario=ctx.actor,
     )
+    primero = registrados[0]
+    return ItemSyncOut(
+        id=item.id,
+        resultado="duplicado" if primero.duplicado else "aceptado",
+        hora_servidor=primero.hora_servidor,
+    )
+
+
+def reprogramar(s: Session, ctx: ContextoLote, item: ItemSyncIn) -> ItemSyncOut:
+    """El destinatario acordó otro intento (con fecha o sin ella) para bultos CON_NOVEDAD (D-08)."""
+    try:
+        datos = PayloadReprogramado.model_validate(item.payload)
+    except ValidationError:
+        raise PayloadInvalidoSync() from None
+    bultos = sorted(datos.bultos)
+    evento_id = evento_id_sync(ctx.actor, item.id)
+    duplicado = _previo(s, evento_id, _REPROGRAMADO, bultos[0], item)
+    if duplicado is not None:
+        return duplicado
+
+    hojas, filas = hojas_y_bultos(s, datos.envio_id, bultos)
+    _validar_bultos(hojas, filas, bultos, ctx.actor)
+    _sin_revocar(s, ctx, bultos)
+
+    extra: dict[str, Any] = {}
+    if datos.fecha_acordada is not None:
+        extra["fecha_acordada"] = datos.fecha_acordada.isoformat()
+    if datos.novedad_id is not None:
+        extra["novedad_id"] = str(datos.novedad_id)
+    try:
+        registrados = [
+            registrar_evento(
+                s,
+                EventoNuevo(
+                    id=_id_evento(ctx, item, i, b, evento_id),
+                    envio_id=datos.envio_id,
+                    bulto_id=b,
+                    tipo=TipoEvento.REPROGRAMADO,
+                    actor_tipo=ActorTipo.USUARIO,
+                    actor_id=ctx.actor,
+                    hora_dispositivo=item.hora_dispositivo,
+                    dispositivo_id=ctx.dispositivo_id,
+                    payload={"hoja_ruta_id": str(filas[b]["hoja_ruta_id"]), **extra},
+                ),
+                anotaciones=_anotaciones(s, ctx, item, b),
+            )
+            for i, b in enumerate(bultos)
+        ]
+    except EventoIdReutilizado:
+        raise RechazoSync(ITEM_REUTILIZADO) from None
     primero = registrados[0]
     return ItemSyncOut(
         id=item.id,

@@ -14,7 +14,7 @@ from app.core.errors import ErrorDominio
 from app.modules.entregas.servicio import iniciar_ruta, registrar_entrega
 from app.modules.envios.errores import EventoIdReutilizado
 from app.modules.hojas_ruta.comun import NAMESPACE_SYNC, hoja_sin_candado
-from app.modules.novedades.servicio import registrar_novedad
+from app.modules.novedades.servicio import registrar_novedad, reprogramar
 from app.modules.sync import tipos
 from app.modules.sync.tipos import MANEJADORES, ContextoLote, custodia_repartidor
 from tests.fabricas_rutas import ActoresRutas
@@ -28,11 +28,12 @@ def _codigo(s: Session, ctx: ContextoLote, i: object) -> str:
 
 
 def test_registro_de_tipos() -> None:
-    assert set(MANEJADORES) == {"CUSTODIA_REPARTIDOR", "RUTA_INICIADA", "ENTREGA", "NOVEDAD"}
+    assert set(MANEJADORES) == {"CUSTODIA_REPARTIDOR", "RUTA_INICIADA", "ENTREGA", "NOVEDAD", "REPROGRAMADO"}
     assert MANEJADORES["CUSTODIA_REPARTIDOR"] is custodia_repartidor
     assert MANEJADORES["RUTA_INICIADA"] is iniciar_ruta
     assert MANEJADORES["ENTREGA"] is registrar_entrega
     assert MANEJADORES["NOVEDAD"] is registrar_novedad
+    assert MANEJADORES["REPROGRAMADO"] is reprogramar
 
 
 def test_aceptado_registra_custodia_del_repartidor(

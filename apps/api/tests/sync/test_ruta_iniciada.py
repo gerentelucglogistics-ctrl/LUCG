@@ -22,6 +22,7 @@ from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from app.modules.hojas_ruta.comun import NAMESPACE_SYNC, hoja_sin_candado
 from app.modules.liquidacion.repartidores import hoy_bogota
+from app.modules.novedades.servicio import reprogramar
 from app.modules.sync.comun import ContextoLote
 from app.modules.sync.esquemas import ItemSyncIn
 from app.modules.sync.servicio import _procesar
@@ -32,10 +33,12 @@ from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
     asignar,
     en_poder,
     entrega_lista,
+    entregar,
     registrar_salida,
 )
 from tests.envios.conftest import Actores
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
+from tests.novedades.conftest import novedad
 from tests.sync.conftest import DISPOSITIVO, Asignados, Contexto, estado_bulto, item
 
 E = TipoEvento.RUTA_INICIADA.value
@@ -350,3 +353,35 @@ def test_por_procesar_rechazo_no_deja_rastro_y_aceptado_queda(
     assert (ok.resultado, ok.motivo) == ("aceptado", None)
     assert (malo.resultado, malo.motivo) == ("rechazado", "NO_EN_TU_HOJA")
     assert len(_rutas(s, bultos[0])) == 1 and _rutas(s, otro.bultos[0]) == []
+
+
+# --- reintento de un bulto REPROGRAMADO (D-03 de 3.4) ------------------------------------------------------
+
+
+def test_reprogramado_vuelve_a_en_ruta_y_admite_novedad_o_entrega(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,  # noqa: F811
+    contexto: Contexto,
+) -> None:
+    """REPROGRAMADO · RUTA_INICIADA → EN_RUTA: la app encola la RUTA_INICIADA antes de volver a intentar el
+    mismo día; después se aceptan otra novedad o la entrega."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=2)
+    ctx = contexto(hoja=None)
+    b1, b2 = lista.bultos
+    novedad(s, ctx, lista)
+    rep = ItemSyncIn(
+        id=uuid.uuid4(),
+        tipo="REPROGRAMADO",
+        hora_dispositivo=datetime.now(UTC),
+        payload={"envio_id": str(lista.envio_id), "bultos": [str(b1), str(b2)]},
+    )
+    assert reprogramar(s, ctx, rep).resultado == "aceptado"
+    for b in lista.bultos:
+        assert estado_bulto(s, b)[0] == "REPROGRAMADO"
+        assert iniciar_ruta(s, ctx, _item(b)).resultado == "aceptado"
+        assert estado_bulto(s, b) == ("EN_RUTA", ctx.actor)
+    novedad(s, ctx, lista, bultos=[b1])
+    assert estado_bulto(s, b1)[0] == "CON_NOVEDAD"
+    entregar(s, ctx, lista, bultos=[b2])
+    assert estado_bulto(s, b2)[0] == "ENTREGADO"
