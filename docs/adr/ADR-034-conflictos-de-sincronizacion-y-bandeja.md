@@ -116,6 +116,9 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
    ítem), `hoja_ruta_id`, las claves de prueba del INTENTO_EXITOSO (`receptor_tipo`, `receptor_nombre`,
    `receptor_documento_tipo`, `receptor_documento`, `evidencias`, `gps` o `ubicacion_falta`, `observaciones`) y
    `corrige_evento_id` del FALTANTE del bulto si lo hay. Hora y dispositivo del ítem original (regla 7, D-06).
+   - La credibilidad de esa hora (`hora_absurda`) se juzga como al rechazar el ítem (WR-04 de la revisión):
+     FUTURA contra la `hora_servidor` del conflicto y ANTERIOR_A_ASIGNACION contra los ASIGNADO registrados hasta
+     entonces. Una reasignación posterior no lleva la entrega a la hora del clic del coordinador.
    - La CORRECCION parte de `*` (única salida de un terminal) y no pasa por `_validar_rutas`: la hoja CERRADA no la
      bloquea. El envío deriva ENTREGADO o ENTREGADO_PARCIAL por agregación según los bultos del ítem.
    - **Avisos por bulto** calculados por la API (Pitfall 6): ENTREGADO **bloquea** (si son todos, `NADA_QUE_APLICAR`;

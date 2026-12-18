@@ -29,7 +29,6 @@ se descarta.
 """
 
 import uuid
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -65,7 +64,7 @@ _EFECTIVO = "EFECTIVO"
 
 _CONFLICTO = text(
     "select id, item_id, envio_id, bultos, hoja_ruta_id, tipo, estado, repartidor_usuario_id, dispositivo_id,"
-    " hora_dispositivo, payload, receptor_documento_tipo, receptor_documento"
+    " hora_dispositivo, hora_servidor, payload, receptor_documento_tipo, receptor_documento"
     " from app.conflictos_sync where id = :id for update"
 )
 # Los bultos del conflicto en su orden, con su estado y hoja de hoy (releídos con el envío bloqueado).
@@ -193,7 +192,6 @@ def _aplicar(
         **_prueba(datos),
     }
     coordenadas = None if datos.ubicacion is None else (datos.ubicacion.lat, datos.ubicacion.lon)
-    ahora = datetime.now(UTC)
     for b in pendientes:
         corrige = None
         if b.estado == _E.FALTANTE.value:
@@ -213,13 +211,21 @@ def _aplicar(
                 payload=comun,
                 corrige_evento_id=corrige,
             ),
-            anotaciones=hora_absurda(s, c["hora_dispositivo"], b.bulto_id, ahora),
+            anotaciones=_hora_absurda(s, c, b.bulto_id),
         )
-    return _cobrar(s, actor, c, datos.recaudo, hoja, ahora)
+    return _cobrar(s, actor, c, datos.recaudo, hoja)
+
+
+def _hora_absurda(s: Session, c: RowMapping, bulto_id: uuid.UUID) -> dict[str, Any]:
+    """La hora del teléfono juzgada como al rechazar el ítem (WR-04, regla 7): contra la `hora_servidor` del
+    conflicto y los ASIGNADO registrados hasta entonces. Una reasignación posterior del bulto no la descarta
+    (la entrega no queda con la hora del clic del coordinador)."""
+    llegada = c["hora_servidor"]
+    return hora_absurda(s, c["hora_dispositivo"], bulto_id, llegada, hasta=llegada)
 
 
 def _cobrar(
-    s: Session, actor: uuid.UUID, c: RowMapping, valor: Decimal | None, hoja: str | None, ahora: datetime
+    s: Session, actor: uuid.UUID, c: RowMapping, valor: Decimal | None, hoja: str | None
 ) -> tuple[bool, str | None]:
     """RECAUDO_COBRADO del valor reportado si el envío lo tiene PENDIENTE y hay hoja del repartidor que
     reportó (D-08, Pitfall 7, CR-01)."""
@@ -252,7 +258,7 @@ def _cobrar(
                 "medio": _EFECTIVO,
             },
         ),
-        anotaciones=hora_absurda(s, c["hora_dispositivo"], c["bultos"][0], ahora),
+        anotaciones=_hora_absurda(s, c, c["bultos"][0]),
     )
     monto = envio["monto_recaudo"]
     if monto != valor:

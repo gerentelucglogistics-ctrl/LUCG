@@ -7,6 +7,7 @@ el contexto del coordinador.
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -18,9 +19,10 @@ from app.modules.conflictos import registro
 from app.modules.conflictos.resolucion import NAMESPACE_CONFLICTOS
 from app.modules.envios.estados import TipoEvento
 from app.modules.envios.servicio import registrar_evento
+from app.modules.sync.comun import evento_id_sync, hora_absurda
 from tests.conflictos.ayudas_consola import Registrado, conflicto_entrega, conflicto_novedad, envio_en_bodega
-from tests.conflictos.conftest import DOCUMENTO, RECAUDO, Cabeceras, EntregaLista
-from tests.entregas.conftest import FabricaEntrega
+from tests.conflictos.conftest import DOCUMENTO, RECAUDO, Cabeceras, EntregaLista, item_entrega
+from tests.entregas.conftest import FabricaEntrega, asignar
 from tests.envios.conftest import Actores, de_usuario
 from tests.fabricas import crear_contrato, crear_cuenta
 from tests.fabricas_bodega import crear_envio_bultos
@@ -519,3 +521,59 @@ def test_aplicar_sin_recaudo_reportado_con_recaudo_pendiente_avisa(
     assert "no lo reportó" in r.json()["aviso_recaudo"] and "PENDIENTE" in r.json()["aviso_recaudo"]
     assert _cobros(sesion_lucg, lista.envio_id) == []
     assert _uno(sesion_lucg, _ENVIO, e=lista.envio_id)["recaudo"] == "PENDIENTE"
+
+
+# --- hora del teléfono (WR-04, regla 7) -----------------------------------------------------------------
+
+
+_HORA_EFECTIVA = text(
+    "select app.hora_efectiva(e) as hora, e.payload -> '_servidor' as servidor"
+    " from app.eventos e where e.id = :id"
+)
+
+
+def test_aplicar_tras_reasignar_conserva_la_hora_del_telefono(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    operacion: Actores,
+    hoja_b: uuid.UUID,
+    contexto: Contexto,
+) -> None:
+    """WR-04: el bulto se asigna a una hoja después del rechazo. Aplicar juzga la hora del teléfono como al
+    rechazar: la asignación posterior no la descarta y la entrega conserva la hora real (no la del clic del
+    coordinador)."""
+    s = sesion_lucg
+    e = envio_en_bodega(s, operacion)
+    lista = EntregaLista(uuid.uuid4(), e.envio_id, list(e.bultos), hoja_b, uuid.uuid4())  # cuenta: no se usa
+    hora = datetime.now(UTC) - timedelta(minutes=30)
+    con = item_entrega(lista, recaudo=None)
+    i = con.item.model_copy(update={"hora_dispositivo": hora})
+    ctx = contexto("repartidor_a", hoja=None)
+    assert registro.registrar(s, ctx, i, "NO_EN_TU_HOJA") is True
+    asignar(s, operacion, hoja_b, lista.envio_id, lista.bultos)  # después del rechazo
+    c_id = evento_id_sync(ctx.actor, i.id)
+    r = _resolver(api, cabeceras, c_id)
+    assert r.status_code == 200, r.text
+    [e] = _correcciones(s, lista.envio_id)
+    f = _uno(s, _HORA_EFECTIVA, id=e["id"])
+    assert f["servidor"] is None or "hora_dispositivo_descartada" not in f["servidor"]
+    assert f["hora"] == hora
+
+
+def test_hora_absurda_hasta_solo_cuenta_las_asignaciones_conocidas(
+    sesion_lucg: Session, entrega_lista: FabricaEntrega
+) -> None:
+    """WR-04: con `hasta`, ANTERIOR_A_ASIGNACION solo mira los ASIGNADO registrados hasta esa hora."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1)
+    b = lista.bultos[0]
+    antes = datetime.now(UTC) - timedelta(hours=1)
+    despues = datetime.now(UTC) + timedelta(hours=1)
+    absurda = {"hora_dispositivo_descartada": "ANTERIOR_A_ASIGNACION"}
+    assert hora_absurda(s, antes, b, despues) == absurda
+    assert hora_absurda(s, antes, b, despues, hasta=despues) == absurda
+    assert hora_absurda(s, antes, b, despues, hasta=antes) == {}
+    assert hora_absurda(s, despues + timedelta(hours=1), b, despues, hasta=antes) == {
+        "hora_dispositivo_descartada": "FUTURA"
+    }
