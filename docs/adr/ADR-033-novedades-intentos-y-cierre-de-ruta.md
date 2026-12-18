@@ -252,6 +252,10 @@ eventos ni filas nuevas en la matriz.
   estados de los bultos y política). La consola muestra solo esas y ya no deduce las reglas. Además, si lo que
   queda del envío sigue con el repartidor (CON_NOVEDAD o REPROGRAMADO sin bultos elegibles), toda decisión
   responde NO_REINTENTABLE, también REPROGRAMAR sobre lo ya reprogramado; antes daba un SIN_NOVEDAD falso.
+- **IN-02, los textos internos no van a la cuenta (§9).** La vista de cuenta de `GET /envios/{id}` quita la
+  `observacion` del FALTANTE y el `motivo` de la NOVEDAD_DECISION, porque son texto libre de LUCG que puede
+  nombrar al repartidor. La cuenta sigue viendo los eventos y la decisión. El motivo y la observación de
+  BLOQUEADO y DESBLOQUEADO no cambian.
 
 ## Consecuencias
 + La novedad funciona sin red, entra completa o nada y reenviar nunca duplica; la política de intentos se aplica en toda
