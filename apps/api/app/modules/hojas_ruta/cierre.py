@@ -11,6 +11,9 @@
   última novedad no fue por daño, NOVEDAD_DECISION `{decision: REINTENTAR, automatica: true}` con quien
   escanea como actor: el bulto queda DISPONIBLE_ASIGNACION para otra hoja. Agotado o DANO quedan
   DEVUELTO_BODEGA esperando al coordinador. El aviso de ítems sin subir no bloquea.
+- `confirmar_faltante`: el coordinador confirma el FALTANTE de un bulto con esta hoja vigente, con observación
+  (D-11); nada pasa a FALTANTE solo. `registrar_evento` guarda el responsable (último custodio) en
+  `_servidor.responsables` y exige también la observación.
 
 Todo evento pasa por `registrar_evento` (regla 3): este módulo no escribe estados. Escrituras idempotentes
 (regla 4) con ids `uuid5(NAMESPACE_RUTAS, "<ámbito>:<clave>:<bulto>[:<paso>]")`. Candados hoja (FOR SHARE) →
@@ -39,10 +42,13 @@ from app.modules.envios.resolver import Terminal, identificar_bulto
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.hojas_ruta.comun import NAMESPACE_RUTAS, Hoja, hoja_compartida, hoja_sin_candado
+from app.modules.hojas_ruta.errores import NoEsDeEstaHoja
 from app.modules.hojas_ruta.esquemas_cierre import (
     AvisoTelefono,
     BultoCierreOut,
     CierreOut,
+    FaltanteIn,
+    FaltanteOut,
     HojaCierreOut,
     MotivoSinDecision,
     RecaudoCierreOut,
@@ -101,6 +107,11 @@ _RETORNADOS = text(
 )
 _YA_RETORNADO = text(
     f"select exists ({_RETORNO_DE_HOJA}) from app.bultos b where b.id = :b"  # noqa: S608
+)
+_RESPONSABLE = text(
+    "select r ->> 'custodia_id' from app.eventos ev,"
+    " jsonb_array_elements(ev.payload -> '_servidor' -> 'responsables') r"
+    " where ev.id = :id and r ->> 'bulto_id' = :b"
 )
 _TELEFONO = text(
     "select ultima_sincronizacion_en, pendientes_reportados from app.dispositivos_repartidor"
@@ -223,7 +234,7 @@ def _evento(
     actor: uuid.UUID,
     bulto: _Bulto,
     payload: dict[str, Any],
-    hora_dispositivo: datetime,
+    hora_dispositivo: datetime | None,
     ubicacion_id: uuid.UUID | None,
 ) -> None:
     registrar_evento(
@@ -344,3 +355,51 @@ def _decidir(
         # El savepoint de `registrar_evento` ya deshizo la decisión; el retorno queda (ADR-028 §1).
         return "SIN_ZONA"
     return None
+
+
+# --- FALTANTE confirmado por el coordinador ---------------------------------------------------------------
+
+
+def confirmar_faltante(
+    s: Session, principal: Principal, hoja_id: uuid.UUID, datos: FaltanteIn, clave: str
+) -> FaltanteOut:
+    """FALTANTE de un bulto de esta hoja con observación (D-11). Reenviar con la misma clave y cuerpo
+    devuelve la misma respuesta sin otro evento."""
+    fijar_contexto(s, principal)
+    actor = uuid.UUID(principal.user_id)
+    respuesta = idempotente(
+        s,
+        ambito="hojas_ruta.faltante",
+        clave=clave,
+        cuerpo={"hoja_ruta_id": str(hoja_id), **datos.model_dump(mode="json")},
+        ejecutar=lambda: _confirmar_faltante(s, actor, hoja_id, datos, clave).model_dump(mode="json"),
+    )
+    return FaltanteOut.model_validate(respuesta)
+
+
+def _confirmar_faltante(
+    s: Session, actor: uuid.UUID, hoja_id: uuid.UUID, datos: FaltanteIn, clave: str
+) -> FaltanteOut:
+    h = hoja_compartida(s, hoja_id)
+    b = _bulto_bloqueado(s, datos.bulto_id)
+    if b.hoja_ruta_id != h.id:
+        raise NoEsDeEstaHoja()
+    # La matriz decide desde qué estados (EN_PODER_REPARTIDOR, EN_RUTA, ENTREGADO_PARCIAL, CON_NOVEDAD,
+    # REPROGRAMADO): lo demás es TRANSICION_INVALIDA. Sin ubicación: la custodia queda NINGUNA.
+    id_ = uuid.uuid5(NAMESPACE_RUTAS, f"faltantes:{clave}:{b.id}")
+    _evento(
+        s,
+        id_=id_,
+        tipo=TipoEvento.FALTANTE,
+        actor=actor,
+        bulto=b,
+        payload={"hoja_ruta_id": str(h.id), "observacion": datos.observacion},
+        hora_dispositivo=None,  # la consola no la manda: vale la hora del servidor
+        ubicacion_id=None,
+    )
+    responsable = s.execute(_RESPONSABLE, {"id": id_, "b": str(b.id)}).scalar_one_or_none()
+    return FaltanteOut(
+        bulto_id=b.id,
+        estado_bulto=E(_leer_bulto(s, b.id).estado),
+        responsable_id=None if responsable is None else uuid.UUID(responsable),
+    )

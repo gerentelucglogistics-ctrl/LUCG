@@ -539,3 +539,28 @@ def test_faltante_http_coordinador_puede_y_bodega_no(
     assert r.json()["estado_bulto"] == "FALTANTE"
     vacio = api.post(url, json={**cuerpo, "observacion": ""}, headers=cabeceras("coordinador"))
     assert vacio.status_code == 422
+
+
+def test_retorno_con_hoja_cerrada_solo_faltante(
+    sesion_lucg: Session,
+    escenario: HojaParaCierre,
+    coordinador: Principal,
+    bodega: Principal,
+    actores: ActoresRutas,
+) -> None:
+    """D-10, D-11: con la hoja CERRADA solo vuelve un FALTANTE de esa hoja (el bulto aparece); lo demás no se
+    retorna en ella. La hoja se cierra por SQL (el regreso es del plan 10) para preparar el caso."""
+    s, h = sesion_lucg, escenario
+    _faltante(s, coordinador, h.hoja_id, h.novedad.bultos[0])
+    contexto_coordinador(s)
+    s.execute(
+        text(
+            "update app.hojas_ruta set estado = 'CERRADA', regreso_recibido_por = :u, regreso_en = now()"
+            " where id = :h"
+        ),
+        {"u": actores.coordinador, "h": h.hoja_id},
+    )
+    r = _retornar(s, bodega, h.hoja_id, h.en_ruta.bultos[0])
+    assert r.resultado == "NO_RETORNABLE" and r.estado_bulto is E.EN_RUTA
+    r = _retornar(s, bodega, h.hoja_id, h.novedad.bultos[0])
+    assert r.resultado == "RETORNADO" and r.estado_bulto is E.DISPONIBLE_ASIGNACION

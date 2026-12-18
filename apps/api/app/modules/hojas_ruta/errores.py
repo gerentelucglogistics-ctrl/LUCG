@@ -125,3 +125,11 @@ class FechaYSinCerrar(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("FECHA_Y_SIN_CERRAR", "Use fecha o sin_cerrar, no ambos", status=422)
+
+
+class NoEsDeEstaHoja(ErrorDominio):
+    """El bulto no tiene esta hoja vigente (de otra hoja, ya retornado o nunca asignado): no se confirma su
+    FALTANTE en esta hoja (fase 3.4, D-11, T-3.4-31). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("NO_ES_DE_ESTA_HOJA", "El bulto no está en esta hoja de ruta")

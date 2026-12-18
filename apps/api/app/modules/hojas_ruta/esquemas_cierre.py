@@ -58,6 +58,23 @@ class RetornoOut(BaseModel):
     aviso_telefono: AvisoTelefono | None = None
 
 
+class FaltanteIn(BaseModel):
+    """El coordinador confirma el FALTANTE de un bulto de la hoja con una observación (D-11)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bulto_id: uuid.UUID
+    observacion: str = Field(min_length=1, max_length=500)
+
+
+class FaltanteOut(BaseModel):
+    """El bulto quedó FALTANTE; `responsable_id` es el último custodio que guarda el evento (D-13 de 2.2)."""
+
+    bulto_id: uuid.UUID
+    estado_bulto: EstadoOperativo
+    responsable_id: uuid.UUID | None
+
+
 class TelefonoCierreOut(BaseModel):
     """Teléfono activo del repartidor de la hoja: última sincronización y lo que reportó sin subir."""
 
