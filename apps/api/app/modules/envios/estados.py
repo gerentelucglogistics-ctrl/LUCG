@@ -527,6 +527,15 @@ FILAS: tuple[Fila, ...] = (
         "el repartidor regresa el envío sin salir a ruta",
     ),
     Fila(
+        "EN_PODER_REPARTIDOR",
+        _T.FALTANTE,
+        _U,
+        "FALTANTE",
+        "NINGUNA",
+        "H3",
+        "no vuelve al cerrar ruta; responsable = último custodio (D-11)",
+    ),
+    Fila(
         "EN_RUTA", _T.INTENTO_EXITOSO, _U, "ENTREGADO", "DESTINATARIO", "H3", "entrega completa con evidencia"
     ),
     Fila(
@@ -600,7 +609,7 @@ FILAS: tuple[Fila, ...] = (
         "ENTREGADO",
         "DESTINATARIO",
         "H3",
-        "reintento en la misma salida «por confirmar: coordinación»",
+        "reintento en la misma salida (D-03)",
     ),
     Fila(
         "CON_NOVEDAD",
@@ -620,6 +629,24 @@ FILAS: tuple[Fila, ...] = (
         "H3",
         "el repartidor regresa el envío a la bodega",
     ),
+    Fila(
+        "CON_NOVEDAD",
+        _T.INTENTO_FALLIDO,
+        _U,
+        "CON_NOVEDAD",
+        "(igual)",
+        "H3",
+        "otra visita el mismo día; cuenta un intento por día (D-05)",
+    ),
+    Fila(
+        "CON_NOVEDAD",
+        _T.FALTANTE,
+        _U,
+        "FALTANTE",
+        "NINGUNA",
+        "H3",
+        "no vuelve al cerrar ruta; responsable = último custodio (D-11)",
+    ),
     Fila("REPROGRAMADO", _T.RUTA_INICIADA, _U, "EN_RUTA", "(igual)", "H3", "sigue con el mismo repartidor"),
     Fila(
         "REPROGRAMADO",
@@ -638,6 +665,15 @@ FILAS: tuple[Fila, ...] = (
         "BODEGA",
         "H3",
         "el repartidor regresa el envío a la bodega",
+    ),
+    Fila(
+        "REPROGRAMADO",
+        _T.FALTANTE,
+        _U,
+        "FALTANTE",
+        "NINGUNA",
+        "H3",
+        "no vuelve al cerrar ruta; responsable = último custodio (D-11)",
     ),
     Fila(
         "DEVUELTO_BODEGA",
@@ -665,7 +701,7 @@ FILAS: tuple[Fila, ...] = (
         "DEVUELTO_BODEGA",
         "BODEGA",
         "H3",
-        "el bulto aparece «por confirmar: coordinación»",
+        "el bulto aparece; lo escanea bodega en el cierre (D-11)",
     ),
     Fila("EN_DEVOLUCION", _T.DEVUELTO, _U, "DEVUELTO_REMITENTE", "REMITENTE", "H4", "acta de devolución"),
     Fila(
@@ -777,6 +813,8 @@ EVENTOS_SIN_CAMBIO: Mapping[tuple[TipoEvento, ActorTipo], frozenset[EstadoOperat
             {_E.GUIA_CREADA, _E.RECIBIDO_BODEGA, _E.CON_DIFERENCIA_RECEPCION}
         ),
         (_T.TRANSFERENCIA, _U): frozenset({_E.EN_PODER_REPARTIDOR}),
+        # Intento extra o fecha acordada de un envío disponible (D-06, D-08, ADR-033 §1).
+        (_T.NOVEDAD_DECISION, _U): frozenset({_E.DISPONIBLE_ASIGNACION}),
         (_T.RECAUDO_COBRADO, _U): _TODOS,
         (_T.RECAUDO_LEGALIZADO, _U): _TODOS,
         (_T.RECAUDO_GIRADO, _U): _TODOS,
