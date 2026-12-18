@@ -361,7 +361,11 @@ class ParadaRutaOut(BaseModel):
     la API (D-10, regla 5). Un envío IMILE llega sin destinatario: esos campos van en null.
 
     `reglas_entrega` son las del contrato de la cuenta (D-09); `recaudo` solo con `recaudo_permitido` y monto
-    > 0, y `estado_recaudo` dice si ya se cobró (D-16). Nunca lleva datos de un receptor (D-10)."""
+    > 0, y `estado_recaudo` dice si ya se cobró (D-16). Nunca lleva datos de un receptor (D-10).
+
+    Fase 3.4 (D-05..D-08): `intentos_usados` / `intentos_maximo` / `intentos_agotados` y `fecha_acordada` los
+    calcula `envios.intentos.politicas_de` a la hora de la descarga. Solo para mostrar: la app no decide con
+    ellos; la API aplica la política al registrar (regla 5)."""
 
     envio_id: uuid.UUID
     guia_lucg: str
@@ -378,6 +382,10 @@ class ParadaRutaOut(BaseModel):
     reglas_entrega: ReglasEntregaOut
     mapa: str | None
     bultos: list[BultoParadaOut]
+    intentos_usados: int
+    intentos_maximo: int
+    intentos_agotados: bool
+    fecha_acordada: date | None
 
 
 class LecturaRutaOut(BaseModel):
@@ -387,6 +395,17 @@ class LecturaRutaOut(BaseModel):
     codigo: str
     resultado: ResultadoLectura
     bulto_id: uuid.UUID | None = None
+
+
+class CausaRutaOut(BaseModel):
+    """Causa activa del catálogo `app.causas_novedad` con la evidencia que exige (fase 3.4, D-02, D-04). La
+    app la muestra sin red y pide la foto o la nota; la API lo revalida al sincronizar (regla 5)."""
+
+    codigo: str
+    nombre: str
+    categoria: str
+    exige_foto: bool
+    exige_nota: bool
 
 
 class HojaDescargadaOut(BaseModel):
@@ -400,7 +419,9 @@ class HojaDescargadaOut(BaseModel):
 
 class RutaDescargadaOut(BaseModel):
     """La ruta de hoy para trabajar sin red (D-06, D-07). `version` es la huella del contenido sin
-    `generada_en`: misma ruta ⇒ misma versión. Sin hoja hoy: `hoja` null y listas vacías."""
+    `generada_en`: misma ruta ⇒ misma versión. Sin hoja hoy: `hoja` null y listas vacías. `causas` (fase 3.4,
+    D-02) son las activas del catálogo ordenadas por código, una vez por ruta, también sin hoja; entran en la
+    huella (cambiar el catálogo cambia `version`)."""
 
     fecha: date
     generada_en: HoraUTC
@@ -408,3 +429,4 @@ class RutaDescargadaOut(BaseModel):
     hoja: HojaDescargadaOut | None
     paradas: list[ParadaRutaOut]
     lecturas: list[LecturaRutaOut]
+    causas: list[CausaRutaOut]
