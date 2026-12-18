@@ -72,6 +72,9 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
    - **Un ítem con conflicto no se reprocesa nunca (A4):** antes del manejador y del corte de revocación, `previo`
      busca el conflicto. Misma huella → `veces + 1`, `ultimo_en = now()` y se responde `rechazado` con el **motivo
      original** y `conflicto = true`; otra huella → `ITEM_REUTILIZADO`.
+   - `previo` lee el conflicto sin bloquearlo y cuenta el reenvío con `for update skip locked` (WR-03 de la
+     revisión): la resolución bloquea conflicto → envío y el lote ya puede tener el envío bloqueado; esperar el
+     conflicto invertiría el orden (deadlock). Un reenvío que llega mientras se resuelve no suma `veces`.
    - Así un conflicto APLICADO no se rechaza después con otro motivo (`YA_ENTREGADO`), y uno ABIERTO cuya causa
      desapareció no entra como INTENTO_EXITOSO dejando un conflicto huérfano (o una doble entrega al aplicarlo).
    - El `insert … on conflict (id) do update` queda como red de seguridad para dos lotes concurrentes.

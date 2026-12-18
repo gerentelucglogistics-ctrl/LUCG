@@ -18,7 +18,8 @@ en un SAVEPOINT propio, solo con códigos de negocio (`clasificacion.es_de_negoc
   teléfono no suba fotos que el servidor no declaró (404 para siempre) y el caso va a Sentry sin payload.
 - `previo`: el reenvío de un ítem que ya tiene conflicto no se reprocesa (D-03, RESEARCH Patrón 2). Con la
   misma huella cuenta el reenvío (`veces`, `ultimo_en`) y devuelve el motivo original; con otra,
-  ITEM_REUTILIZADO sin tocar el conflicto.
+  ITEM_REUTILIZADO sin tocar el conflicto. Nunca espera el candado del conflicto (WR-03): si se está
+  resolviendo, el reenvío no se cuenta.
 - `huella`: sha256 del json canónico de `{tipo, hora_dispositivo, payload}` (el `_hash` de
   `core.idempotency`); se guarda aparte porque el documento se borra al resolver y la comparación debe seguir
   dando lo mismo.
@@ -45,8 +46,14 @@ from app.modules.sync.comun import ContextoLote, evento_id_sync
 from app.modules.sync.errores import ITEM_REUTILIZADO, RechazoSync
 from app.modules.sync.esquemas import ItemSyncIn
 
-_PREVIO = text("select huella, motivo from app.conflictos_sync where id = :id for update")
-_SUMAR = text("update app.conflictos_sync set veces = veces + 1, ultimo_en = now() where id = :id")
+# WR-03: el lote nunca espera el candado del conflicto. La resolución lo bloquea antes que al envío y el lote
+# ya puede tener el envío bloqueado por un ítem aceptado: esperar aquí invertiría el orden (deadlock). Se lee
+# sin bloquear y el reenvío solo se cuenta si nadie está resolviendo el conflicto en ese momento.
+_PREVIO = text("select huella, motivo from app.conflictos_sync where id = :id")
+_SUMAR = text(
+    "update app.conflictos_sync set veces = veces + 1, ultimo_en = now()"
+    " where id = (select id from app.conflictos_sync where id = :id for update skip locked)"
+)
 _ENVIO = text("select cuenta_id from app.envios where id = :e")
 _ENVIO_DE_BULTO = text("select envio_id from app.bultos where id = :b")
 # Los bultos del payload que son del envío, en el orden del payload; el primero da la hoja vigente, solo si
