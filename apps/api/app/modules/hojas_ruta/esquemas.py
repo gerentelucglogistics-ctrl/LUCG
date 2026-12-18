@@ -381,6 +381,13 @@ class ReglasEntregaOut(BaseModel):
 EstadoRecaudo = Literal["NO_APLICA", "PENDIENTE", "COBRADO", "LEGALIZADO", "GIRADO"]
 
 
+#: Docstring de los campos de intentos que solo guían a la app (D-15, regla 5).
+_SOLO_PARA_MOSTRAR = (
+    "Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida"
+    " FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11)."
+)
+
+
 class ParadaRutaOut(BaseModel):
     """Un envío de la hoja con los datos mínimos para entregarlo (D-06). Teléfono, WhatsApp y mapa los calcula
     la API (D-10, regla 5). Un envío IMILE llega sin destinatario: esos campos van en null.
@@ -390,7 +397,11 @@ class ParadaRutaOut(BaseModel):
 
     Fase 3.4 (D-05..D-08): `intentos_usados` / `intentos_maximo` / `intentos_agotados` y `fecha_acordada` los
     calcula `envios.intentos.politicas_de` a la hora de la descarga. Solo para mostrar: la app no decide con
-    ellos; la API aplica la política al registrar (regla 5)."""
+    ellos; la API aplica la política al registrar (regla 5).
+
+    Fase 3.5 (D-15, ADR-034 §11): `ventana_vence` (último día de la ventana, solo para mostrarlo) y
+    `reprogramar_hasta` (`envios.intentos.reprogramar_hasta_de` simulando el INTENTO_FALLIDO de hoy: la fecha
+    acordada más lejana que la API aceptaría; null = ninguna, decide el coordinador)."""
 
     envio_id: uuid.UUID
     guia_lucg: str
@@ -411,6 +422,8 @@ class ParadaRutaOut(BaseModel):
     intentos_maximo: int
     intentos_agotados: bool
     fecha_acordada: date | None
+    ventana_vence: date | None = Field(default=None, description=_SOLO_PARA_MOSTRAR)
+    reprogramar_hasta: date | None = Field(default=None, description=_SOLO_PARA_MOSTRAR)
 
 
 class LecturaRutaOut(BaseModel):

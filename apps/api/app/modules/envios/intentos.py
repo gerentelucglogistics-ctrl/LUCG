@@ -19,6 +19,10 @@ contrato y la llaman (molde de `hojas_ruta/comun.evaluar_aptitud`).
 - Fecha acordada vigente: la del último REPROGRAMADO o NOVEDAD_DECISION con `fecha_acordada` posterior al
   último INTENTO_FALLIDO (None si no hay o si el último no trae fecha, «Reprogramado» de D-08 de 0.2).
 
+- D-15 (ADR-034 §11): `reprogramar_hasta` da la fecha acordada más lejana que el REPROGRAMADO aceptaría,
+  evaluando la misma `politica` día por día con `momento_del_dia` (como `servicio._exigir_fecha_en_ventana`).
+  Solo guía los selectores de fecha; la API sigue rechazando FECHA_FUERA_DE_VENTANA.
+
 Los lectores excluyen los eventos en conflicto (`payload._servidor.conflicto`, ADR-030 §4) y solo miran los de
 actor USUARIO. Una decisión del coordinador sobre varios bultos deja un evento por bulto: cuenta como un solo
 intento extra porque los extras se cuentan por tramo entre fallidos, no por evento ni por hora.
@@ -122,6 +126,42 @@ def politica(
     return PoliticaIntentos(len(dias), maximo, primer, vence, agotado, fecha_acordada)
 
 
+def reprogramar_hasta(
+    fallidos: Sequence[datetime],
+    extras: Sequence[datetime],
+    *,
+    intentos_max: int,
+    ventana_dias: int,
+    entregado: bool,
+    ahora: datetime,
+    simular_fallido: bool,
+    reprogramaciones: Sequence[tuple[datetime, date | None]] = (),
+) -> date | None:
+    """Último día `d` de hoy a hoy + HORIZONTE_FECHA_ACORDADA_DIAS (Bogotá) para el que `politica` evaluada en
+    `momento_del_dia(d, ahora)` no queda agotada; None si ninguno o si el envío ya se entregó (D-15). Con
+    `simular_fallido` cuenta además un INTENTO_FALLIDO a la hora `ahora`: el que el repartidor está
+    registrando con la novedad. Pura y sin reglas propias: solo llama a `politica` (T-3.5-11)."""
+    if entregado:
+        return None
+    con_hoy = [*fallidos, ahora] if simular_fallido else list(fallidos)
+    hoy = _dia(ahora, "ahora")
+    hasta: date | None = None
+    for n in range(HORIZONTE_FECHA_ACORDADA_DIAS + 1):
+        d = hoy + timedelta(days=n)
+        p = politica(
+            con_hoy,
+            extras,
+            intentos_max=intentos_max,
+            ventana_dias=ventana_dias,
+            entregado=False,
+            ahora=momento_del_dia(d, ahora),
+            reprogramaciones=reprogramaciones,
+        )
+        if not p.agotado:
+            hasta = d
+    return hasta
+
+
 # --- lectores ---------------------------------------------------------------------------------------------
 
 # Hechos de la política por envío, con la hora efectiva (D-17 de 3.3) y sin conflictos (ADR-030 §4).
@@ -167,10 +207,18 @@ def _regla(reglas: Mapping[str, Any], clave: str) -> int:
     return int(reglas.get(clave, getattr(_REGLAS_DEFECTO, clave)))
 
 
-def politicas_de(
-    s: Session, envio_ids: Sequence[uuid.UUID], ahora: datetime
-) -> dict[uuid.UUID, PoliticaIntentos]:
-    """Política de cada envío del lote (una consulta de eventos); contexto RLS de `s`. Lista vacía → {}."""
+@dataclass(frozen=True)
+class _Entrada:
+    """Lo que la política de un envío necesita: sus hechos, su contrato (A4) y si ya se entregó."""
+
+    hechos: _Hechos
+    intentos_max: int
+    ventana_dias: int
+    entregado: bool
+
+
+def _entradas(s: Session, envio_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, _Entrada]:
+    """Hechos y contrato de cada envío del lote (una consulta de eventos); contexto RLS de `s`."""
     if not envio_ids:
         return {}
     # Import diferido: `servicio` importa los módulos de `envios`, también este (plan 05).
@@ -179,7 +227,7 @@ def politicas_de(
     ids = list(envio_ids)
     hechos = _hechos(s.execute(_HECHOS, {"envios": ids, "clave": CLAVE_SERVIDOR}).mappings())
     contratos: dict[tuple[uuid.UUID, date | None], Mapping[str, Any]] = {}
-    salida: dict[uuid.UUID, PoliticaIntentos] = {}
+    salida: dict[uuid.UUID, _Entrada] = {}
     for envio in s.execute(_ENVIOS, {"envios": ids}).mappings():
         h = hechos.get(envio["id"], _Hechos([], [], []))
         primer = min(h.fallidos, default=None)
@@ -188,16 +236,48 @@ def politicas_de(
         if clave not in contratos:
             contratos[clave] = reglas_vigentes(s, clave[0], en=clave[1], o_hoy=True)
         reglas = contratos[clave]
-        salida[envio["id"]] = politica(
-            h.fallidos,
-            h.extras,
-            intentos_max=_regla(reglas, "intentos_max"),
-            ventana_dias=_regla(reglas, "intentos_ventana_dias"),
-            entregado=envio["entregado"],
-            ahora=ahora,
-            reprogramaciones=h.reprogramaciones,
+        salida[envio["id"]] = _Entrada(
+            h, _regla(reglas, "intentos_max"), _regla(reglas, "intentos_ventana_dias"), envio["entregado"]
         )
     return salida
+
+
+def politicas_de(
+    s: Session, envio_ids: Sequence[uuid.UUID], ahora: datetime
+) -> dict[uuid.UUID, PoliticaIntentos]:
+    """Política de cada envío del lote (una consulta de eventos); contexto RLS de `s`. Lista vacía → {}."""
+    return {
+        envio: politica(
+            e.hechos.fallidos,
+            e.hechos.extras,
+            intentos_max=e.intentos_max,
+            ventana_dias=e.ventana_dias,
+            entregado=e.entregado,
+            ahora=ahora,
+            reprogramaciones=e.hechos.reprogramaciones,
+        )
+        for envio, e in _entradas(s, envio_ids).items()
+    }
+
+
+def reprogramar_hasta_de(
+    s: Session, envio_ids: Sequence[uuid.UUID], ahora: datetime, *, simular_fallido: bool
+) -> dict[uuid.UUID, date | None]:
+    """`reprogramar_hasta` de cada envío del lote con los mismos hechos y contrato que `politicas_de` (hora
+    efectiva, sin conflictos); contexto RLS de `s`. Lista vacía → {}."""
+    return {
+        envio: reprogramar_hasta(
+            e.hechos.fallidos,
+            e.hechos.extras,
+            intentos_max=e.intentos_max,
+            ventana_dias=e.ventana_dias,
+            entregado=e.entregado,
+            ahora=ahora,
+            simular_fallido=simular_fallido,
+            reprogramaciones=e.hechos.reprogramaciones,
+        )
+        for envio, e in _entradas(s, envio_ids).items()
+    }
 
 
 def politica_del_envio(s: Session, envio_id: uuid.UUID, ahora: datetime) -> PoliticaIntentos:

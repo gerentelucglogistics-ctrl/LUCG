@@ -27,6 +27,7 @@ from tests.novedades.ayudas_consola import (
     devuelto,
     disponible_tras_novedad,
     envio,
+    hace_dias,
     hoja_del_repartidor,
     hoy,
     principal,
@@ -183,17 +184,61 @@ def test_sin_nota_fotos_ni_gps_y_una_sola_politica(
     con_novedad(s, operacion, cuenta(s))
     llamadas: list[int] = []
 
+    simuladas: list[bool] = []
+
     def contar(*args: Any, **kw: Any) -> Any:
         llamadas.append(1)
         return intentos.politicas_de(*args, **kw)
 
+    def contar_hasta(*args: Any, simular_fallido: bool) -> Any:
+        simuladas.append(simular_fallido)
+        return intentos.reprogramar_hasta_de(*args, simular_fallido=simular_fallido)
+
     monkeypatch.setattr(consulta, "politicas_de", contar)
+    monkeypatch.setattr(consulta, "reprogramar_hasta_de", contar_hasta)
     filas = lista()
     assert len(llamadas) == 1 and len(filas) >= 2
+    assert simuladas == [False]  # D-15: una lectura para el lote, sin simular un fallido
     claves = set(NovedadOut.model_fields) | {
         k for n in filas.values() for b in n.bultos for k in b.model_dump()
     }
     assert not claves & {"nota", "evidencias", "gps", "coordenadas"}
+
+
+# --- fecha máxima de reprogramación (fase 3.5; D-15, ADR-034 §11) -----------------------------------------
+
+
+def test_reprogramar_hasta_sin_simular_dentro_de_la_ventana(
+    sesion_lucg: Session, operacion: dict[str, uuid.UUID], lista: Lista
+) -> None:
+    """Un intento usado y ventana de 3: hasta `primer_intento + 2` (la consola no registra un fallido)."""
+    s = sesion_lucg
+    hoy_mismo = con_novedad(s, operacion, cuenta(s))
+    de_ayer = con_novedad(s, operacion, cuenta(s), hora=hace_dias(1))
+    filas = lista()
+    assert filas[hoy_mismo.envio_id].reprogramar_hasta == hoy() + timedelta(days=2)
+    assert filas[de_ayer.envio_id].reprogramar_hasta == hoy() + timedelta(days=1)
+    assert filas[de_ayer.envio_id].ventana_vence == filas[de_ayer.envio_id].reprogramar_hasta
+
+
+def test_reprogramar_hasta_agotado_es_null(
+    sesion_lucg: Session, operacion: dict[str, uuid.UUID], lista: Lista
+) -> None:
+    s = sesion_lucg
+    e = devuelto(s, operacion, cuenta(s, intentos_max=1))
+    n = lista()[e.envio_id]
+    assert n.agotado is True and n.reprogramar_hasta is None
+
+
+def test_http_reprogramar_hasta(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, operacion: dict[str, uuid.UUID]
+) -> None:
+    s = sesion_lucg
+    e = con_novedad(s, operacion, cuenta(s))
+    r = api.get(URL, headers=cabeceras("coordinador", None))
+    assert r.status_code == 200, r.text
+    fila = next(f for f in r.json() if f["envio_id"] == str(e.envio_id))
+    assert fila["reprogramar_hasta"] == (hoy() + timedelta(days=2)).isoformat()
 
 
 # --- HTTP ---------------------------------------------------------------------------------------------------
