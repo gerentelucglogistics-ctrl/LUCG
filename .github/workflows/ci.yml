@@ -59,7 +59,7 @@ jobs:
       SUPABASE_JWKS_URL: http://127.0.0.1:55321/auth/v1/.well-known/jwks.json
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with: { python-version: "3.12" }
       - run: uv sync --frozen --dev
       - run: uv run ruff check
