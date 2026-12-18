@@ -837,9 +837,9 @@ Plans:
 - [x] 03.5-01-PLAN.md — (ola 1) ADR-034, enmiendas de ADR-030/031/032, glosario, skills y permisos de la bandeja
 - [x] 03.5-02-PLAN.md — (ola 1) migración 0028: app.conflictos_sync y evidencias ligadas al conflicto [BLOCKING schema local]
 - [x] 03.5-03-PLAN.md — (ola 1, tdd) clasificación de rechazos negocio/técnico con guardia por ast
-- [ ] 03.5-04-PLAN.md — (ola 2, tras la 0028) reprogramar_hasta en la API: ruta descargada y Novedades (D-15)
-- [ ] 03.5-05-PLAN.md — (ola 2, tras la 0028) lectores de entrega y marca de entrega propia para la CORRECCION de conflicto
-- [ ] 03.5-06-PLAN.md — (ola 2) registro idempotente del conflicto y evidencias declaradas contra él
+- [x] 03.5-04-PLAN.md — (ola 2, tras la 0028) reprogramar_hasta en la API: ruta descargada y Novedades (D-15)
+- [x] 03.5-05-PLAN.md — (ola 2, tras la 0028) lectores de entrega y marca de entrega propia para la CORRECCION de conflicto
+- [x] 03.5-06-PLAN.md — (ola 2) registro idempotente del conflicto y evidencias declaradas contra él
 - [ ] 03.5-07-PLAN.md — (ola 3) gancho en /sync/eventos, campo aditivo conflicto y Sentry para técnicos
 - [ ] 03.5-08-PLAN.md — (ola 3) lectura de la bandeja: lista, contador y detalle sin documento
 - [ ] 03.5-09-PLAN.md — (ola 4) aplicar y descartar; caso guía de punta a punta; umbral de cobertura
