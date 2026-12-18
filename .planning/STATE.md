@@ -25,6 +25,11 @@ progress:
 `/clear` y `/gsd:discuss-phase 3.5` (ejecutor de vuelta en sonnet; súbelo a opus si 3.5 toca la máquina de estados de
 `envios`, como fase crítica). 3.5 cierra R43 (conflictos y bandeja del coordinador) y la compuerta H3 con teléfonos
 reales (Android e iPhone).
+**Prod (2026-12-18):** el último despliegue exitoso a prod es la fase 1.5 (#53, 2026-12-07). El run de #59
+(48188188487) quedó en `waiting` desde el 2026-12-08 y ocupa el grupo de concurrencia `deploy-prod`: cada promoción
+posterior quedó pendiente y se canceló con la siguiente. Para jaras97: rechazar 48188188487 y aprobar 50313334382 (#107,
+fase 3.4, lleva todo lo acumulado con las migraciones 0011..0027). Detalle en `verificacion.md` de 3.4.
+
 Notas para 3.5 (de 3.4):
 
 - **Conflictos que 3.4 deja como rechazo:** lo que sube contra una hoja CERRADA (`HOJA_CERRADA`) o un bulto ya
