@@ -38,6 +38,7 @@ from app.modules.hojas_ruta.repartidor import (
     _bulto_bloqueado,
     recibir_bulto,
 )
+from app.modules.novedades.servicio import registrar_novedad
 from app.modules.sync.comun import (
     MARGEN_HORA,
     ContextoLote,
@@ -137,4 +138,5 @@ MANEJADORES: dict[str, Manejador] = {
     _CUSTODIA: custodia_repartidor,
     "RUTA_INICIADA": iniciar_ruta,  # fase 3.3 (D-01, ADR-031 §1)
     "ENTREGA": registrar_entrega,  # fase 3.3 (D-05..D-16, ADR-031 §2)
+    "NOVEDAD": registrar_novedad,  # fase 3.4 (D-01, D-02, ADR-033)
 }
