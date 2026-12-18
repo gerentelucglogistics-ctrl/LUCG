@@ -1,6 +1,7 @@
-import { onlineManager } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "../lib/prueba";
 import fuente from "./CierreRuta.tsx?raw";
@@ -405,6 +406,28 @@ describe("CierreRuta: legalización del recaudo (D-13, D-14)", () => {
     expect(llamadas(LEGALIZAR)[0].body).toEqual({ envios: ["e1"] });
   });
 
+  it("al legalizar todo la confirmación sigue aunque la API ya no mande recaudo", async () => {
+    // El resumen que llega al refrescar tras legalizar ya no trae nada por legalizar.
+    responder(cierre(RECAUDO), cierre({ recaudo: [], recaudo_total: "0" }));
+    postear({
+      [LEGALIZAR]: [
+        {
+          resultados: ["e1", "e2", "e3"].map((envio_id) => ({ envio_id, resultado: "LEGALIZADO" })),
+          total_legalizado: "60000",
+          en_poder_restante: "0",
+        },
+      ],
+    });
+    abrir(hoja(), CAJA);
+    await userEvent.click(await screen.findByRole("button", { name: "Legalizar" }));
+    expect(
+      await screen.findByText("Legalizado: $ 60.000. Queda en poder del repartidor por esta hoja: $ 0."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("table", { name: "Recaudo a legalizar" })).not.toBeInTheDocument());
+    expect(screen.getByText("Legalizado: $ 60.000. Queda en poder del repartidor por esta hoja: $ 0.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Legalizar" })).not.toBeInTheDocument();
+  });
+
   it("con la hoja CERRADA sin recaudo pendiente la tabla no aparece (D-14)", async () => {
     responder(cierre({ sin_resolver: [], recaudo: [], recaudo_total: "0" }));
     abrir(hoja({ estado: "CERRADA" }), CAJA);
@@ -444,6 +467,35 @@ describe("CierreRuta: regreso del vehículo (D-12, R34)", () => {
     expect(r.params.header["Idempotency-Key"]).toMatch(UUID);
   });
 
+  it("la confirmación del regreso sigue cuando la hoja ya llega CERRADA", async () => {
+    const cerrada = {
+      ...hoja({ estado: "CERRADA" }),
+      regreso_recibido_por_nombre: "Luis Mora",
+      regreso_en: "2026-12-12T23:00:00Z",
+      regreso_km: 1250,
+    };
+    responder(cierre({ sin_resolver: [], puede_cerrar: true }));
+    postear({ [REGRESO]: [cerrada] });
+    const { cliente, rerender } = abrir();
+    await userEvent.click(await screen.findByRole("button", { name: "Registrar regreso" }));
+    const dialogo = await screen.findByRole("dialog");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Registrar regreso" }));
+    expect(await screen.findByText("Regreso registrado. La hoja quedó cerrada.")).toBeInTheDocument();
+    // La pantalla de la hoja refresca su detalle y pasa la hoja CERRADA.
+    rerender(
+      <QueryClientProvider client={cliente}>
+        <MemoryRouter initialEntries={["/"]}>
+          <CierreRuta hoja={cerrada} permisos={PERMISOS} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("Hoja cerrada")).toBeInTheDocument();
+    const hecho = screen.getByRole("dialog", { name: "Regreso registrado" });
+    expect(within(hecho).getByText("Regreso registrado. La hoja quedó cerrada.")).toBeInTheDocument();
+    await userEvent.click(within(hecho).getByRole("button", { name: "Listo" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("KM_REGRESO_INVALIDO se muestra junto al kilometraje", async () => {
     responder(cierre({ sin_resolver: [], puede_cerrar: true }));
     postear({ [REGRESO]: [problema(422, "KM_REGRESO_INVALIDO")] });
@@ -474,6 +526,21 @@ describe("CierreRuta: regreso del vehículo (D-12, R34)", () => {
     expect(screen.queryByRole("button", { name: "Registrar regreso" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Marcar faltante/ })).not.toBeInTheDocument();
     // El faltante aún puede volver a bodega.
+    expect(screen.getByLabelText("Bulto que vuelve")).toBeInTheDocument();
+  });
+
+  it("con la hoja CERRADA el resultado del último faltante que vuelve sigue a la vista", async () => {
+    // Al refrescar tras el retorno, la API ya no lista faltantes.
+    responder(
+      cierre({ sin_resolver: [], faltantes: [bulto("b4", "FALTANTE")] }),
+      cierre({ sin_resolver: [], faltantes: [], retornados: [bulto("b4", "DEVUELTO_BODEGA")] }),
+    );
+    postear({ [RETORNOS]: [retorno("RETORNADO", { bulto_id: "b4", codigo_mostrado: "LUCG-b4-1", motivo_sin_decision: "AGOTADO" })] });
+    abrir(hoja({ estado: "CERRADA", regreso_en: "2026-12-12T23:00:00Z" }));
+    await leer("LUCG-b4-1");
+    expect(await screen.findByText("Retornado · intentos agotados: espera al coordinador")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("table", { name: "Bultos faltantes" })).not.toBeInTheDocument());
+    expect(screen.getByText("Retornado · intentos agotados: espera al coordinador")).toBeInTheDocument();
     expect(screen.getByLabelText("Bulto que vuelve")).toBeInTheDocument();
   });
 
