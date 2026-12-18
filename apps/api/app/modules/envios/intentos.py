@@ -28,7 +28,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import RowMapping, text
@@ -77,6 +77,16 @@ def _dia(hora: datetime, nombre: str) -> date:
     if hora.tzinfo is None or hora.utcoffset() is None:
         raise ValueError(f"{nombre} debe traer zona horaria")
     return hora.astimezone(BOGOTA).date()
+
+
+def momento_del_dia(dia: date, ahora: datetime) -> datetime:
+    """Instante con el que se evalúa la política para un hecho del día `dia` de Bogotá (CR-01 de la revisión
+    de 3.4): `ahora` si `dia` es hoy o ya pasó; si es un día por venir (la hoja de mañana se llena la noche
+    anterior), el mediodía de ese día. Así una hoja de fecha futura no recibe un envío cuya ventana vence
+    antes (D-07)."""
+    if dia <= _dia(ahora, "ahora"):
+        return ahora
+    return datetime.combine(dia, time(12), tzinfo=BOGOTA)
 
 
 def politica(

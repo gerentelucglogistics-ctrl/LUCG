@@ -148,7 +148,12 @@ from app.modules.envios.estados import (
     TipoEvento,
 )
 from app.modules.envios.horas import hora_efectiva
-from app.modules.envios.intentos import INTENTO_EXTRA, politica_del_envio, validar_fecha_acordada
+from app.modules.envios.intentos import (
+    INTENTO_EXTRA,
+    momento_del_dia,
+    politica_del_envio,
+    validar_fecha_acordada,
+)
 from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 
@@ -518,6 +523,7 @@ class _Hoja:
     usuario_id: uuid.UUID | None  # usuarios.id del repartidor: el de la custodia (Pitfall 12)
     de_hoy: bool  # su fecha es hoy en Bogotá (recepción y transferencia, ADR-029 §3 y §7)
     en_curso: bool  # bodega registró la salida y no se ha cerrado (ruta y entrega, D-02 de 3.3)
+    fecha: date  # día de Bogotá de la hoja: la política de intentos del ASIGNADO se evalúa en él (CR-01)
 
 
 @dataclass(frozen=True)
@@ -538,8 +544,9 @@ def _validar_rutas(
     antes del custodio, dentro del SAVEPOINT; aplica a toda puerta y a todo actor.
 
     - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA, y el envío
-      sin intentos agotados a la hora del servidor (`envios.intentos.politica_del_envio`; si no,
-      IntentosAgotados 409; D-06). Un intento extra posterior al último fallido lo deja asignar (A5).
+      sin intentos agotados en el día de la hoja (`envios.intentos.politica_del_envio` con
+      `momento_del_dia(hoja.fecha, hora del servidor)`, CR-01; si no, IntentosAgotados 409; D-06). Un
+      intento extra posterior al último fallido lo deja asignar (A5).
     - DESASIGNADO: `hoja_ruta_id` = la hoja vigente de cada bulto; sin hoja vigente (ASIGNADO por
       CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`.
     - CUSTODIA_REPARTIDOR desde ASIGNADO: `{hoja_ruta_id, vehiculo_id}` de la hoja vigente del bulto (sin
@@ -573,7 +580,8 @@ def _validar_rutas(
             raise HojaInvalida("El vehículo y el repartidor deben ser los de la hoja de ruta")
         if hoja.cerrada:
             raise HojaCerrada()
-        if politica_del_envio(s, envio.id, ctx.hora).agotado:  # D-06, T-3.4-16: toda puerta
+        # D-06, T-3.4-16: toda puerta; CR-01: en el día de la hoja, no «ahora» (la de mañana se llena hoy).
+        if politica_del_envio(s, envio.id, momento_del_dia(hoja.fecha, ctx.hora)).agotado:
             raise IntentosAgotados()
         return
     if ev.tipo not in _RUTAS_POR_BULTO:
@@ -729,6 +737,7 @@ def _hoja(s: Session, hoja_id: uuid.UUID) -> _Hoja:
         fila.usuario_id,
         fila.fecha == hoy,
         fila.estado == "EN_CURSO",
+        fila.fecha,
     )
 
 

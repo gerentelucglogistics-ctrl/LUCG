@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from app.modules.envios.intentos import PoliticaIntentos, politica
+from app.modules.envios.intentos import PoliticaIntentos, momento_del_dia, politica
 from app.modules.envios.plazos import BOGOTA
 
 
@@ -167,6 +167,27 @@ def test_23_50_que_sube_00_10_cuenta_el_dia_del_hecho() -> None:
     )
     assert p.primer_intento == date(2026, 12, 17)
     assert p.ventana_vence == date(2026, 12, 19)
+
+
+# --- día de la hoja (CR-01 de la revisión de 3.4) -------------------------------------------------------
+
+
+def test_momento_del_dia_hoy_o_pasado_es_ahora() -> None:
+    ahora = _h(3, 20)
+    assert momento_del_dia(_d(3), ahora) == ahora
+    assert momento_del_dia(_d(1), ahora) == ahora
+
+
+def test_momento_del_dia_futuro_es_su_mediodia_de_bogota() -> None:
+    assert momento_del_dia(_d(4), _h(3, 20)) == _h(4, 12)
+
+
+def test_ventana_que_vence_hoy_esta_agotada_en_la_hoja_de_manana() -> None:
+    """CR-01: con el día 3 como último de la ventana, el envío sigue asignable hoy (día 3 a las 20:00) pero
+    no en la hoja del día 4."""
+    fallidos = [_h(1), _h(3)]
+    assert _politica(fallidos, ahora=momento_del_dia(_d(3), _h(3, 20))).agotado is False
+    assert _politica(fallidos, ahora=momento_del_dia(_d(4), _h(3, 20))).agotado is True
 
 
 # --- fecha acordada vigente -----------------------------------------------------------------------------

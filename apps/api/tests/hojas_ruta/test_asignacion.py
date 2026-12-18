@@ -1443,3 +1443,39 @@ def test_lectura_sin_novedad_asignable_sin_fecha_acordada(
     e = _disponible(s, cuenta_directo, operacion)
     r = leer_para_asignar(s, coordinador, hoja_a, codigo=_guia(s, e.envio_id))
     assert r.resultado == "ASIGNABLE" and r.fecha_acordada is None
+
+
+def test_ventana_que_vence_hoy_no_entra_en_la_hoja_de_manana(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    operacion: Actores,
+    actores: ActoresRutas,
+    coordinador: Principal,
+    hoja_a: uuid.UUID,
+) -> None:
+    """CR-01 (revisión de 3.4): con `intentos_ventana_dias = 1` el fallido de hoy deja la ventana hasta hoy.
+    Reintentado, el envío se lee ASIGNABLE para la hoja de hoy, pero la hoja de mañana (que se llena la
+    noche anterior) lo lee INTENTOS_AGOTADOS y el ASIGNADO a ella es 409 sin eventos (D-07)."""
+    s = sesion_lucg
+    envio, bultos = _con_novedad(s, operacion, intentos_ventana_dias=1)
+    _retornado(s, operacion, envio)
+    _decidir(s, operacion, envio, {"decision": "REINTENTAR"})
+    manana = crear_hoja(
+        s,
+        repartidor_id=actores.repartidor_a.repartidor_id,
+        vehiculo_id=actores.vehiculo_a,
+        fecha=hoy_bogota() + timedelta(days=1),
+    )
+    codigo = bultos[0]["codigo"]
+    assert leer_para_asignar(s, coordinador, hoja_a, codigo=codigo).resultado == "ASIGNABLE"
+    r = leer_para_asignar(s, coordinador, manana, codigo=codigo)
+    assert (r.resultado, r.intentos_usados, r.ventana_vence) == ("INTENTOS_AGOTADOS", 1, _hoy())
+    _contexto_coordinador(s)
+    antes = _contar(s, envio)[0]
+    cuerpo = {"bulto_id": str(bultos[0]["id"]), "hora_dispositivo": AHORA.isoformat()}
+    respuesta = api.post(f"{URL}/{manana}/asignaciones", json=cuerpo, headers=cabeceras("bodega"))
+    assert (respuesta.status_code, respuesta.json()["title"]) == (409, "INTENTOS_AGOTADOS"), respuesta.text
+    _contexto_coordinador(s)
+    assert _contar(s, envio)[0] == antes
+    assert _bulto(s, bultos[0]["id"]) == ("DISPONIBLE_ASIGNACION", None)

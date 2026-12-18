@@ -13,10 +13,11 @@
   `registrar_evento` (regla 3).
 
 Intentos agotados (fase 3.4, D-06, D-07): un bulto que sería ASIGNABLE, o que está DEVUELTO_BODEGA esperando
-al coordinador (D-16), cuyo envío agotó sus intentos (`envios.intentos.politica_del_envio` con `ahora`) se
-lee como INTENTOS_AGOTADOS con los intentos usados / máximo y el vencimiento de la ventana; el ASIGNADO lo
-rechaza `registrar_evento` con 409 INTENTOS_AGOTADOS en toda puerta (asignar y mover). En ASIGNABLE va la
-fecha acordada vigente, de referencia (D-08, D-10).
+al coordinador (D-16), cuyo envío agotó sus intentos en el día de la hoja (`politica_del_envio` con
+`momento_del_dia(hoja.fecha, ahora)`, CR-01 de la revisión de 3.4) se lee como INTENTOS_AGOTADOS con los
+intentos usados / máximo y el vencimiento de la ventana; el ASIGNADO lo rechaza `registrar_evento` con 409
+INTENTOS_AGOTADOS en toda puerta (asignar y mover). En ASIGNABLE va la fecha acordada vigente, de referencia
+(D-08, D-10).
 
 Los avisos no bloquean (D-10, D-11): ZONA_FUERA (municipio del envío fuera de los del repartidor, solo si su
 lista no está vacía, P5), SIN_ZONA, VENCIDO / VENCE_HOY (fecha límite contra `ahora` del servidor, en Bogotá),
@@ -43,7 +44,7 @@ from app.modules.bodega.esquemas import CandidatoBultoOut
 from app.modules.envios.errores import HojaCerrada, HojaInvalida, TransicionInvalida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
-from app.modules.envios.intentos import politica_del_envio
+from app.modules.envios.intentos import momento_del_dia, politica_del_envio
 from app.modules.envios.resolver import BultoIdentificado, Terminal, identificar_bulto
 from app.modules.envios.servicio import registrar_evento
 from app.modules.envios.vencimientos import es_vencido, vence_hoy
@@ -215,7 +216,8 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
     # liberándolo antes sin hoja (WR-03; ADR-029 §3 y A5).
     asignable = b.estado in ADMITE_ASIGNAR or (b.estado == _ASIGNADO and d["vigente_id"] is None)
     if asignable or b.estado == _DEVUELTO:
-        politica = politica_del_envio(s, b.envio_id, ahora)
+        # CR-01: la política en el día de la hoja (la de mañana se llena hoy), como el ASIGNADO.
+        politica = politica_del_envio(s, b.envio_id, momento_del_dia(hoja.fecha, ahora))
         if politica.agotado:  # D-06, D-07: el devuelto agotado espera al coordinador (D-16)
             return LecturaAsignacionOut(
                 resultado="INTENTOS_AGOTADOS",
