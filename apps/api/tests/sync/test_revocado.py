@@ -3,7 +3,8 @@
 Revocar no impide subir la cola: los ítems con `hora_dispositivo <= revocado_en` se procesan y quedan anotados
 `dispositivo_revocado` (revisión en 3.5); los posteriores → TELEFONO_DESACTIVADO. El corte no depende solo
 del reloj del teléfono: la custodia de un bulto asignado (hora del servidor) después de revocar se rechaza, y
-un ítem ya aceptado que se reenvía después de revocar sigue siendo `duplicado`.
+un ítem ya aceptado que se reenvía después de revocar sigue siendo `duplicado`. Desde 3.5 (D-02, Pitfall 2)
+TELEFONO_DESACTIVADO es de negocio: las dos salidas (el corte previo y el del manejador) crean conflicto.
 
 Las pruebas corren en una sola transacción: el bulto se asigna antes de revocar para que su ASIGNADO
 (`clock_timestamp()`) quede antes de `revocado_en` (también `clock_timestamp()`).
@@ -19,10 +20,20 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from tests.fabricas_rutas import ActoresRutas
-from tests.sync.conftest import Asignados, Cabeceras, enviar, eventos_del_bulto, item_json, lote, resultados
+from tests.sync.conftest import (
+    Asignados,
+    Cabeceras,
+    contexto_coordinador,
+    enviar,
+    eventos_del_bulto,
+    item_json,
+    lote,
+    resultados,
+)
 
 Registrado = Callable[[str], dict[str, str]]
 Revocar = Callable[[], datetime]
+_CONFLICTOS = text("select motivo, veces from app.conflictos_sync where item_id = :i")
 _FILA = text(
     "select estado, revocado_en, ultima_sincronizacion_en from app.dispositivos_repartidor"
     " where usuario_id = :u and dispositivo_id = :d"
@@ -179,3 +190,52 @@ def test_reemplazado_por_otro_telefono_sube_su_cola(
     [ev] = eventos_del_bulto(sesion_lucg, e.bultos[0])
     assert ev["payload"]["_servidor"] == {"dispositivo_revocado": True}
     assert ev["dispositivo_id"] == viejo["X-Dispositivo-Id"]
+
+
+# --- conflicto del teléfono revocado (fase 3.5; D-02, Pitfall 2) ------------------------------------------
+
+
+def _conflictos(s: Session, item_id: str) -> list[tuple[str, int]]:
+    contexto_coordinador(s)
+    return [(f.motivo, f.veces) for f in s.execute(_CONFLICTOS, {"i": item_id})]
+
+
+def test_conflicto_por_el_corte_previo(
+    api: TestClient,
+    telefono_a: dict[str, str],
+    revocar: Revocar,
+    sesion_lucg: Session,
+    hoja_a: uuid.UUID,
+    asignados: Asignados,
+) -> None:
+    """`_posterior_a_revocar`: hora del teléfono posterior a `revocado_en` y sin evento previo."""
+    e = asignados(hoja_a, n=1)
+    revocado_en = revocar()
+    i = item_json(e.bultos[0], hora=revocado_en + timedelta(seconds=1))
+    r = enviar(api, telefono_a, lote([i]))
+    assert [(x["resultado"], x["motivo"], x["conflicto"]) for x in r.json()["items"]] == [
+        ("rechazado", "TELEFONO_DESACTIVADO", True)
+    ]
+    assert _conflictos(sesion_lucg, i["id"]) == [("TELEFONO_DESACTIVADO", 1)]
+    assert eventos_del_bulto(sesion_lucg, e.bultos[0]) == []
+
+
+def test_conflicto_por_el_corte_del_manejador(
+    api: TestClient,
+    telefono_a: dict[str, str],
+    revocar: Revocar,
+    sesion_lucg: Session,
+    hoja_a: uuid.UUID,
+    asignados: Asignados,
+) -> None:
+    """El manejador lanza TELEFONO_DESACTIVADO (bulto asignado después de revocar): conflicto tras el
+    rollback."""
+    revocado_en = revocar()
+    e = asignados(hoja_a, n=1)
+    i = item_json(e.bultos[0], hora=revocado_en - timedelta(minutes=1))
+    r = enviar(api, telefono_a, lote([i]))
+    assert [(x["resultado"], x["motivo"], x["conflicto"]) for x in r.json()["items"]] == [
+        ("rechazado", "TELEFONO_DESACTIVADO", True)
+    ]
+    assert _conflictos(sesion_lucg, i["id"]) == [("TELEFONO_DESACTIVADO", 1)]
+    assert eventos_del_bulto(sesion_lucg, e.bultos[0]) == []
