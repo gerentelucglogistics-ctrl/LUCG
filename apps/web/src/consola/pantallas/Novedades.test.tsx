@@ -27,6 +27,8 @@ function novedad(extra: Record<string, unknown> = {}) {
     repartidor_nombre: "Ana Ruiz",
     hoja_ruta_id: "h1",
     ultimo_intento_en: "2026-12-17T15:00:00Z",
+    // La API calcula qué decisiones acepta el POST (WR-08): CON_NOVEDAD no agotado solo admite reprogramar.
+    decisiones_permitidas: ["REPROGRAMAR"],
     ...extra,
   };
 }
@@ -40,6 +42,7 @@ const AGOTADA = novedad({
   causa_nombre: "Rechazado",
   intentos_usados: 3,
   agotado: true,
+  decisiones_permitidas: ["INTENTO_EXTRA"],
 });
 const REPROGRAMADA = novedad({
   envio_id: "e3",
@@ -48,12 +51,22 @@ const REPROGRAMADA = novedad({
   bultos: [{ bulto_id: "b3", codigo_mostrado: "LUCG-0003-1", posicion: "1 de 1", estado: "REPROGRAMADO" }],
   intentos_usados: 2,
   fecha_acordada: "2026-12-20",
+  decisiones_permitidas: [], // sigue con el repartidor: toda decisión daría NO_REINTENTABLE
 });
 const DEVUELTA = novedad({
   envio_id: "e4",
   guia: "LUCG-0004",
   estado_envio: "DEVUELTO_BODEGA",
   bultos: [{ bulto_id: "b4", codigo_mostrado: "LUCG-0004-1", posicion: "1 de 1", estado: "DEVUELTO_BODEGA" }],
+  decisiones_permitidas: ["REINTENTAR", "REPROGRAMAR"],
+});
+// Agotado y todavía con el repartidor: la API no ofrece nada (antes la consola ofrecía el intento extra).
+const AGOTADA_EN_LA_CALLE = novedad({
+  envio_id: "e5",
+  guia: "LUCG-0005",
+  intentos_usados: 3,
+  agotado: true,
+  decisiones_permitidas: [],
 });
 
 let permisos: string[] = [];
@@ -160,9 +173,9 @@ describe("Novedades (D-15)", () => {
     expect(within(tabla).queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("coordinador: «Reintentar» solo en devueltos no agotados; agotados solo «Autorizar intento extra»", async () => {
+  it("coordinador: cada fila ofrece exactamente las `decisiones_permitidas` de la API (WR-08)", async () => {
     permisos = ["novedades.ver", "novedades.decidir"];
-    responder(() => ({ data: [novedad(), AGOTADA, REPROGRAMADA, DEVUELTA] }));
+    responder(() => ({ data: [novedad(), AGOTADA, REPROGRAMADA, DEVUELTA, AGOTADA_EN_LA_CALLE] }));
     abrir();
     const tabla = await screen.findByRole("table", { name: "Novedades" });
     const botones = (guia: string) =>
@@ -171,8 +184,18 @@ describe("Novedades (D-15)", () => {
         .map((b) => b.textContent);
     await waitFor(() => expect(botones("LUCG-0004")).toEqual(["Reintentar", "Reprogramar"]));
     expect(botones("LUCG-0001")).toEqual(["Reprogramar"]);
-    expect(botones("LUCG-0003")).toEqual(["Reprogramar"]);
+    expect(botones("LUCG-0003")).toEqual([]); // REPROGRAMADO: la API respondería NO_REINTENTABLE
     expect(botones("LUCG-0002")).toEqual(["Autorizar intento extra"]);
+    expect(botones("LUCG-0005")).toEqual([]); // agotado aún en la calle: ni el intento extra
+  });
+
+  it("el navegador no deduce decisiones: una fila devuelta solo con REPROGRAMAR permitido no ofrece «Reintentar» (WR-08)", async () => {
+    permisos = ["novedades.ver", "novedades.decidir"];
+    responder(() => ({ data: [{ ...DEVUELTA, decisiones_permitidas: ["REPROGRAMAR"] }] }));
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Novedades" });
+    await within(tabla).findByRole("button", { name: "Reprogramar LUCG-0004" });
+    expect(within(tabla).queryByRole("button", { name: "Reintentar LUCG-0004" })).not.toBeInTheDocument();
   });
 
   it("autorizar intento extra: sin motivo avisa junto al campo; con motivo decide y muestra el éxito", async () => {
