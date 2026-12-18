@@ -224,9 +224,10 @@ nuevas en la matriz.
 | TRANSFERENCIA | GUIA_CREADA (viaje troncal, H5) | sin hoja |
 
 - Hoja vigente del bulto (`bultos.hoja_ruta_id`, parte de la proyección): ASIGNADO y TRANSFERENCIA la fijan con su
-  `hoja_ruta_id`; DESASIGNADO la limpia; todo evento que deja el bulto en un estado de inventario o por recibir la
-  limpia; cualquier otro (CUSTODIA_REPARTIDOR, eventos de ruta, terminales) la conserva. Solo la escribe
-  `registrar_evento`.
+  `hoja_ruta_id`; DESASIGNADO la limpia; RETORNO_BODEGA la limpia (desde la fase 3.4, D-10, ADR-033 §2: los
+  retornados de una hoja se cuentan por el payload del evento); todo evento que deja el bulto en un estado de
+  inventario o por recibir la limpia; cualquier otro (CUSTODIA_REPARTIDOR, eventos de ruta, FALTANTE, terminales) la
+  conserva. Solo la escribe `registrar_evento`.
 - La salida del vehículo es una marca de la hoja de ruta (quién la autorizó, hora, kilometraje), no un evento del
   envío. El vehículo de cada etapa queda en el payload de ASIGNADO, CUSTODIA_REPARTIDOR y TRANSFERENCIA.
 - No hay rechazo registrado ni indicador por repartidor (PR-11): si el repartidor no escanea un bulto, sigue ASIGNADO

@@ -58,9 +58,9 @@ Decisiones registradas:
   `zona_id` y admitidos por algún bulto; los demás eventos la conservan. Sin validar catálogo: un CLASIFICADO
   guardado sin zona se deriva igual que antes, con zona None.
 - Hoja vigente del bulto (ADR-029 §2): ASIGNADO o TRANSFERENCIA la fijan con `payload["hoja_ruta_id"]`
-  (ausente o mal formado → None); DESASIGNADO o un estado nuevo en EN_INVENTARIO o POR_RECIBIR la limpian;
-  cualquier otro evento la conserva. La CORRECCION nunca fija hoja. Sin validar: los ASIGNADO y
-  CUSTODIA_REPARTIDOR guardados sin hoja se derivan con hoja None.
+  (ausente o mal formado → None); DESASIGNADO, RETORNO_BODEGA (D-10 de 3.4) o un estado nuevo en
+  EN_INVENTARIO o POR_RECIBIR la limpian; cualquier otro evento la conserva. La CORRECCION nunca fija hoja.
+  Sin validar: los ASIGNADO y CUSTODIA_REPARTIDOR guardados sin hoja se derivan con hoja None.
 - Ninguna regla depende del nombre de una cuenta; `IMILE_*` son solo valores de TipoEvento.
 """
 
@@ -520,22 +520,27 @@ def _zona_del_evento(e: EventoAplicable) -> uuid.UUID | None:
 
 
 _FIJAN_HOJA: frozenset[TipoEvento] = frozenset({TipoEvento.ASIGNADO, TipoEvento.TRANSFERENCIA})
+_LIMPIAN_HOJA: frozenset[TipoEvento] = frozenset({TipoEvento.DESASIGNADO, TipoEvento.RETORNO_BODEGA})
 
 
 def _hoja_tras(e: EventoAplicable, previo: EstadoBulto, nuevo: Proyeccion) -> uuid.UUID | None:
     """Hoja vigente de un bulto que admitió el evento (ADR-029 §2).
 
-    ASIGNADO o TRANSFERENCIA la fijan con `payload["hoja_ruta_id"]`; DESASIGNADO o un estado nuevo en
-    EN_INVENTARIO o POR_RECIBIR la limpian; el resto (CUSTODIA_REPARTIDOR, terminales, CORRECCION a otro
-    estado) la conserva. Tolerante: lo guardado nunca falla por la hoja (WR-02, ADR-029 §2); un valor
-    ausente o mal formado deja la hoja en None. Validar la hoja es del servicio para los eventos nuevos.
+    ASIGNADO o TRANSFERENCIA la fijan con `payload["hoja_ruta_id"]`; DESASIGNADO, RETORNO_BODEGA o un estado
+    nuevo en EN_INVENTARIO o POR_RECIBIR la limpian; el resto (CUSTODIA_REPARTIDOR, FALTANTE, novedades,
+    terminales, CORRECCION a otro estado) la conserva. RETORNO_BODEGA la limpia: D-10, ADR-033 §2, enmienda de
+    ADR-029 §2; los retornados de una hoja se cuentan por el payload del evento.
+
+    Tolerante: lo guardado nunca falla por la hoja (WR-02, ADR-029 §2); un valor ausente o mal formado deja la
+    hoja en None, y RETORNO_BODEGA la limpia sin mirar su payload. Validar la hoja es del servicio para los
+    eventos nuevos.
     """
     if e.tipo in _FIJAN_HOJA:
         try:
             return _uuid(e.payload.get("hoja_ruta_id"))
         except ValueError:
             return None
-    if e.tipo is TipoEvento.DESASIGNADO or nuevo.estado in EN_INVENTARIO or nuevo.estado in POR_RECIBIR:
+    if e.tipo in _LIMPIAN_HOJA or nuevo.estado in EN_INVENTARIO or nuevo.estado in POR_RECIBIR:
         return None
     return previo.hoja_ruta_id
 
