@@ -217,6 +217,21 @@ bulto), ADR-028 (retenido) y ADR-032 (marca derivada)
   actor.
 - **Exigir desasignar los ASIGNADO sin recoger antes del regreso:** un paso más sin valor; el regreso los desasigna.
 
+## Enmienda (2026-12-18, revisión de código de 3.4)
+La revisión de la fase (`03.4-REVIEW.md`) encontró reglas de §6-§8 que no se cumplían en toda puerta. Sin estados,
+eventos ni filas nuevas en la matriz.
+- **CR-01, política en el día de la hoja (§6).** El ASIGNADO y la lectura de asignación evalúan la política en el día
+  de Bogotá de la hoja destino, no «ahora» (`intentos.momento_del_dia`: «ahora» si la hoja es de hoy o pasada; el
+  mediodía de su fecha si es futura). Una hoja de mañana, que se llena la noche anterior, ya no recibe un envío cuya
+  ventana vence hoy (D-07).
+- **CR-02, nunca se asigna desde la custodia de un repartidor (§8, D-10, D-11).** Un bulto REPROGRAMADO sigue con el
+  repartidor (`CON_NOVEDAD · REPROGRAMADO`, custodia `(igual)`). Asignarlo a otra hoja (o a la misma) sin el retorno
+  dejaba la hoja de origen cerrando sin resolverlo y la custodia mal. El ASIGNADO con algún bulto bajo custodia
+  REPARTIDOR responde 409 `EN_PODER_REPARTIDOR`, en toda puerta y antes que la política. La lectura de asignación da
+  el resultado `EN_PODER_REPARTIDOR` con la hoja vigente y la fecha acordada. Primero RETORNO_BODEGA en el cierre
+  (D-16 o la decisión del coordinador), después la asignación. La fila `REPROGRAMADO · ASIGNADO` se conserva solo con
+  custodia BODEGA (un REPROGRAMADO llevado a bodega por una CORRECCION); su condición en `transiciones.md` lo dice.
+
 ## Consecuencias
 + La novedad funciona sin red, entra completa o nada y reenviar nunca duplica; la política de intentos se aplica en toda
   puerta de asignación sin escribir nada a mano.

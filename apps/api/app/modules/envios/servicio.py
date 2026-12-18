@@ -111,6 +111,7 @@ from app.modules.envios.errores import (
     CuentaInactiva,
     CustodioInvalido,
     DiferenciaSinConfirmar,
+    EnPoderRepartidor,
     EnvioNoEncontrado,
     EventoIdReutilizado,
     EventoSinPermiso,
@@ -543,10 +544,11 @@ def _validar_rutas(
     guardado no los exige (WR-02). Va después de `_validar_bodega` (un envío sin zona es ZONA_REQUERIDA) y
     antes del custodio, dentro del SAVEPOINT; aplica a toda puerta y a todo actor.
 
-    - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA, y el envío
-      sin intentos agotados en el día de la hoja (`envios.intentos.politica_del_envio` con
-      `momento_del_dia(hoja.fecha, hora del servidor)`, CR-01; si no, IntentosAgotados 409; D-06). Un
-      intento extra posterior al último fallido lo deja asignar (A5).
+    - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA,
+      ningún bulto afectado bajo custodia de un repartidor (EnPoderRepartidor 409, CR-02: un REPROGRAMADO
+      vuelve primero a bodega) y el envío sin intentos agotados en el día de la hoja
+      (`envios.intentos.politica_del_envio` con `momento_del_dia(hoja.fecha, hora del servidor)`, CR-01; si
+      no, IntentosAgotados 409; D-06). Un intento extra posterior al último fallido lo deja asignar (A5).
     - DESASIGNADO: `hoja_ruta_id` = la hoja vigente de cada bulto; sin hoja vigente (ASIGNADO por
       CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`.
     - CUSTODIA_REPARTIDOR desde ASIGNADO: `{hoja_ruta_id, vehiculo_id}` de la hoja vigente del bulto (sin
@@ -580,6 +582,10 @@ def _validar_rutas(
             raise HojaInvalida("El vehículo y el repartidor deben ser los de la hoja de ruta")
         if hoja.cerrada:
             raise HojaCerrada()
+        # CR-02: nunca desde la custodia de un repartidor (el REPROGRAMADO que sigue con él vuelve primero a
+        # bodega por RETORNO_BODEGA; si no, la hoja de origen cerraría sin resolverlo).
+        if any(resultado.previos[i].custodia_tipo is TipoCustodia.REPARTIDOR for i in resultado.afectados):
+            raise EnPoderRepartidor()
         # D-06, T-3.4-16: toda puerta; CR-01: en el día de la hoja, no «ahora» (la de mañana se llena hoy).
         if politica_del_envio(s, envio.id, momento_del_dia(hoja.fecha, ctx.hora)).agotado:
             raise IntentosAgotados()

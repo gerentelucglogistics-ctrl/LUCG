@@ -295,6 +295,19 @@ class IntentosAgotados(ErrorDominio):
         )
 
 
+class EnPoderRepartidor(ErrorDominio):
+    """El bulto sigue bajo custodia de un repartidor (p. ej. REPROGRAMADO con él): no se asigna a otra hoja
+    sin antes escanear su retorno a bodega (RETORNO_BODEGA en el cierre de ruta). Ningún bulto pasa de una
+    hoja a otra sin volver (D-10, D-11; CR-02 de la revisión de 3.4, enmienda de ADR-033). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "EN_PODER_REPARTIDOR",
+            "El bulto sigue en poder del repartidor: primero escanee su retorno a bodega",
+            status=409,
+        )
+
+
 class FechaAcordadaInvalida(ErrorDominio):
     """La fecha acordada no es una fecha YYYY-MM-DD entre el día del hecho (Bogotá) y los 7 días siguientes
     (D-08, A6). 422."""

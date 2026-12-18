@@ -43,6 +43,7 @@ from app.core.permisos import EXTERNOS, INTERNOS, permisos_de
 from app.modules.envios.errores import (
     CorreccionSinPermiso,
     CustodioInvalido,
+    EnPoderRepartidor,
     EventoSinPermiso,
     HojaDeOtroRepartidor,
     HojaInvalida,
@@ -364,6 +365,8 @@ def resultado_esperado(
     2e. REPROGRAMADO (D-08 de 3.4, `_validar_reprogramado`): su único origen, CON_NOVEDAD, se prepara por
        CORRECCION sin hoja vigente → HojaInvalida para todo rol con permiso (lo válido, en
        `test_rutas_novedad.py`).
+    2f. ASIGNADO desde un origen preparado con custodia REPARTIDOR (REPROGRAMADO, custodia típica de
+       estados.md) → EnPoderRepartidor (CR-02 de la revisión de 3.4): vuelve primero a bodega.
     3. D-11: si el evento deja custodia REPARTIDOR (fila con custodia REPARTIDOR o TRANSFERENCIA entre
        repartidores), el custodio es el actor (D-12) y debe tener ficha activa: solo el repartidor de la
        fixture → si no, CustodioInvalido. BODEGA pasa siempre (el evento lleva `ubicacion_id = UBICACION`).
@@ -394,6 +397,10 @@ def resultado_esperado(
         return Resultado(HojaDeOtroRepartidor if origen in _ORIGENES_EN_HOJA else HojaInvalida)
     if tipo is T.REPROGRAMADO and o.tipo == "VALIDA":  # 2e
         return Resultado(HojaInvalida)
+    # 2f (CR-02 de la revisión de 3.4): nunca se asigna desde la custodia de un repartidor.
+    if tipo is T.ASIGNADO and o.tipo == "VALIDA" and origen is not None:
+        if custodia_tipica()[origen] is TipoCustodia.REPARTIDOR:
+            return Resultado(EnPoderRepartidor)
     deja_repartidor = (o.tipo == "VALIDA" and any(c == "REPARTIDOR" for _, c in o.destinos)) or (
         o.tipo == "SIN_CAMBIO" and o.mueve_custodia
     )

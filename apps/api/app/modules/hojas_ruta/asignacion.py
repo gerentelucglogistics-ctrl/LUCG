@@ -17,7 +17,8 @@ al coordinador (D-16), cuyo envío agotó sus intentos en el día de la hoja (`p
 `momento_del_dia(hoja.fecha, ahora)`, CR-01 de la revisión de 3.4) se lee como INTENTOS_AGOTADOS con los
 intentos usados / máximo y el vencimiento de la ventana; el ASIGNADO lo rechaza `registrar_evento` con 409
 INTENTOS_AGOTADOS en toda puerta (asignar y mover). En ASIGNABLE va la fecha acordada vigente, de referencia
-(D-08, D-10).
+(D-08, D-10). Un bulto que se asignaría pero sigue bajo custodia de un repartidor (el REPROGRAMADO) se lee
+EN_PODER_REPARTIDOR con su hoja vigente: vuelve primero a bodega (CR-02 de la revisión de 3.4).
 
 Los avisos no bloquean (D-10, D-11): ZONA_FUERA (municipio del envío fuera de los del repartidor, solo si su
 lista no está vacía, P5), SIN_ZONA, VENCIDO / VENCE_HOY (fecha límite contra `ahora` del servidor, en Bogotá),
@@ -75,6 +76,7 @@ from app.modules.recepcion.lecturas import bodega_principal
 _ASIGNADO = EstadoOperativo.ASIGNADO.value
 _RETENIDO = EstadoOperativo.BLOQUEADO_BODEGA.value
 _DEVUELTO = EstadoOperativo.DEVUELTO_BODEGA.value
+_REPARTIDOR = "REPARTIDOR"
 _CERRADA = "CERRADA"
 
 # Lo que la pantalla muestra del bulto y lo que deciden el resultado y los avisos, en una sola consulta. Sin
@@ -215,6 +217,15 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
     # Un ASIGNADO sin hoja vigente (CORRECCION o sembrado sin payload) no está en ninguna hoja: se asigna
     # liberándolo antes sin hoja (WR-03; ADR-029 §3 y A5).
     asignable = b.estado in ADMITE_ASIGNAR or (b.estado == _ASIGNADO and d["vigente_id"] is None)
+    if asignable and b.custodia_tipo == _REPARTIDOR:
+        # CR-02: el REPROGRAMADO sigue con el repartidor; vuelve primero a bodega (retorno en el cierre de la
+        # hoja `otra_hoja`). El ASIGNADO lo rechaza `registrar_evento` con 409 EN_PODER_REPARTIDOR.
+        return LecturaAsignacionOut(
+            resultado="EN_PODER_REPARTIDOR",
+            otra_hoja=_otra_hoja(d, "vigente"),
+            fecha_acordada=politica_del_envio(s, b.envio_id, ahora).fecha_acordada,
+            **comun,
+        )
     if asignable or b.estado == _DEVUELTO:
         # CR-01: la política en el día de la hoja (la de mañana se llena hoy), como el ASIGNADO.
         politica = politica_del_envio(s, b.envio_id, momento_del_dia(hoja.fecha, ahora))

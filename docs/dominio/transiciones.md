@@ -62,7 +62,7 @@ estado llega, en poder de quién queda el envío y desde qué hito se usa. Los e
 | CON_NOVEDAD | INTENTO_FALLIDO | USUARIO | CON_NOVEDAD | (igual) | H3 | otra visita el mismo día; cuenta un intento por día (D-05) |
 | CON_NOVEDAD | FALTANTE | USUARIO | FALTANTE | NINGUNA | H3 | no vuelve al cerrar ruta; responsable = último custodio (D-11) |
 | REPROGRAMADO | RUTA_INICIADA | USUARIO | EN_RUTA | (igual) | H3 | sigue con el mismo repartidor |
-| REPROGRAMADO | ASIGNADO | USUARIO | ASIGNADO | (igual) | H3 | nueva hoja de ruta en la fecha acordada |
+| REPROGRAMADO | ASIGNADO | USUARIO | ASIGNADO | (igual) | H3 | nueva hoja de ruta en la fecha acordada; solo con custodia BODEGA: el que sigue con el repartidor vuelve antes por RETORNO_BODEGA (EN_PODER_REPARTIDOR, ADR-033 enmienda) |
 | REPROGRAMADO | RETORNO_BODEGA | USUARIO | DEVUELTO_BODEGA | BODEGA | H3 | el repartidor regresa el envío a la bodega |
 | REPROGRAMADO | FALTANTE | USUARIO | FALTANTE | NINGUNA | H3 | no vuelve al cerrar ruta; responsable = último custodio (D-11) |
 | DEVUELTO_BODEGA | NOVEDAD_DECISION | USUARIO | DISPONIBLE_ASIGNACION | (igual) | H3 | decisión: reintentar |
@@ -215,7 +215,7 @@ nuevas en la matriz.
 
 | evento de ruta | origen del bulto | payload |
 |----------------|------------------|---------|
-| ASIGNADO | DISPONIBLE_ASIGNACION o REPROGRAMADO | `hoja_ruta_id`, `vehiculo_id`, `repartidor_id`, iguales a los de una hoja no CERRADA |
+| ASIGNADO | DISPONIBLE_ASIGNACION o REPROGRAMADO, nunca con custodia REPARTIDOR (fase 3.4, `EN_PODER_REPARTIDOR`) | `hoja_ruta_id`, `vehiculo_id`, `repartidor_id`, iguales a los de una hoja no CERRADA |
 | DESASIGNADO | ASIGNADO con hoja vigente | `hoja_ruta_id` = la hoja vigente del bulto |
 | DESASIGNADO | ASIGNADO sin hoja vigente (por CORRECCION o sembrado) | sin `hoja_ruta_id`, para poder liberarlo |
 | CUSTODIA_REPARTIDOR | ASIGNADO | `hoja_ruta_id` (la vigente del bulto, cuyo repartidor es el actor) y `vehiculo_id`; sin hoja vigente no se recibe |
@@ -245,6 +245,11 @@ Nota de novedades y cierre de ruta (fase 3.4, ADR-033 §1). La regla de la fase 
 - CON_NOVEDAD · INTENTO_EXITOSO (D-03) y FALTANTE · RETORNO_BODEGA (D-11) quedan confirmadas.
 - NOVEDAD_DECISION sin cambio de estado sobre DISPONIBLE_ASIGNACION (D-06, D-08): el intento extra o la fecha acordada
   de un envío que ya está disponible se registran como decisión sin moverlo (tabla «Eventos sin cambio de estado»).
+- REPROGRAMADO · ASIGNADO se conserva, pero solo con custodia BODEGA (un REPROGRAMADO llevado a bodega por una
+  CORRECCION). El reprogramado que sigue con el repartidor (su caso normal: custodia `(igual)` desde CON_NOVEDAD) no
+  se asigna a otra hoja ni a la misma: `registrar_evento` responde 409 `EN_PODER_REPARTIDOR` y la lectura de
+  asignación da ese mismo resultado. Vuelve antes por RETORNO_BODEGA en el cierre de su hoja (D-10, D-11) y conserva
+  su fecha acordada (revisión de código de 3.4, CR-02; enmienda de ADR-033).
 
 Nota de recepción (fase 2.3). La recepción por relación de llegada, escaneo y acta es para las cuentas sin conector
 IMILE; IMILE sigue recibiéndose con su archivo de llegada (IMILE_LLEGADA). No hay estados ni filas nuevas en la matriz.

@@ -655,7 +655,8 @@ FILAS: tuple[Fila, ...] = (
         "ASIGNADO",
         "(igual)",
         "H3",
-        "nueva hoja de ruta en la fecha acordada",
+        "nueva hoja de ruta en la fecha acordada; solo con custodia BODEGA: el que sigue con el repartidor"
+        " vuelve antes por RETORNO_BODEGA (EN_PODER_REPARTIDOR, ADR-033 enmienda)",
     ),
     Fila(
         "REPROGRAMADO",
