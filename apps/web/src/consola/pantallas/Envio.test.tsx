@@ -795,3 +795,53 @@ describe("Prueba de la novedad (D-02, Hallazgo 5)", () => {
     expect(await within(tarjeta).findByText("Este envío no tiene novedades registradas")).toBeInTheDocument();
   });
 });
+
+describe("Conflictos abiertos del envío (D-04)", () => {
+  const RESUMEN = "/api/v1/conflictos/resumen";
+
+  function conResumen(abiertos: number) {
+    responder(undefined);
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, ...resto: unknown[]) =>
+      ruta === RESUMEN ? { data: { abiertos } } : base(ruta, ...resto),
+    );
+  }
+  const pedidosResumen = () => GET.mock.calls.filter((c) => c[0] === RESUMEN);
+
+  it("con 2 conflictos abiertos muestra «2 conflictos» con enlace a la bandeja filtrada por el envío", async () => {
+    permisos = ["conflictos.ver"];
+    conResumen(2);
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    const enlace = await screen.findByRole("link", { name: "2 conflictos" });
+    expect(enlace).toHaveAttribute("href", "/consola/rutas/conflictos?envio=e1");
+    expect(pedidosResumen()[0][1]).toEqual({ params: { query: { envio_id: "e1" } } });
+  });
+
+  it("con 1 conflicto dice «1 conflicto» y el enlace conserva la cuenta elegida", async () => {
+    permisos = ["conflictos.ver"];
+    conResumen(1);
+    renderConConsulta(ui, { ruta: "/consola/envios/e1?cuenta=c1" });
+    expect(await screen.findByRole("link", { name: "1 conflicto" })).toHaveAttribute(
+      "href",
+      "/consola/rutas/conflictos?envio=e1&cuenta=c1",
+    );
+  });
+
+  it("con 0 conflictos no muestra nada", async () => {
+    permisos = ["conflictos.ver"];
+    conResumen(0);
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await screen.findByRole("heading", { name: "LUCG-0001" });
+    await waitFor(() => expect(pedidosResumen()).toHaveLength(1));
+    expect(screen.queryByRole("link", { name: /conflicto/ })).not.toBeInTheDocument();
+  });
+
+  it("bodega, sin conflictos.ver, no pide el resumen ni ve conflictos", async () => {
+    permisos = ["envios.bloquear"];
+    conResumen(3);
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await screen.findByRole("heading", { name: "LUCG-0001" });
+    expect(pedidosResumen()).toHaveLength(0);
+    expect(screen.queryByText(/conflicto/)).not.toBeInTheDocument();
+  });
+});

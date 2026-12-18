@@ -99,6 +99,11 @@ export const claves = {
   novedades: ["novedades"] as const,
   novedadesLista: (filtros: object) => ["novedades", "lista", filtros] as const,
   pruebaNovedad: (id: string) => ["envio", id, "novedades"] as const,
+  // Bandeja de conflictos de 3.5: lista, detalle y contador cuelgan del prefijo; resolver invalida todo junto.
+  conflictos: ["conflictos"] as const,
+  conflictosLista: (filtros: object) => ["conflictos", "lista", filtros] as const,
+  conflicto: (id: string) => ["conflictos", "ficha", id] as const,
+  conflictosResumen: (filtros: object) => ["conflictos", "resumen", filtros] as const,
   // Teléfono activo de cada repartidor (3.2, D-02).
   telefonos: ["dispositivos", "telefonos"] as const,
 };
@@ -1751,5 +1756,70 @@ export function usePruebaNovedad(envioId: string, habilitado: boolean) {
     staleTime: 0,
     queryFn: async () =>
       datos(await api.GET("/api/v1/envios/{envio_id}/novedades", { params: { path: { envio_id: envioId } } })),
+  });
+}
+
+// --- Bandeja de conflictos (3.5, ADR-034): la API decide qué se puede hacer (`acciones_permitidas`) y los avisos ---
+
+export type FiltrosConflictos = Consulta<"/api/v1/conflictos">;
+export type FiltrosResumenConflictos = Consulta<"/api/v1/conflictos/resumen">;
+export type AccionConflicto = Esquemas["ResolucionConflictoIn"]["accion"];
+export type EstadoConflicto = Esquemas["ConflictoOut"]["estado"];
+type ResolucionConflicto = Esquemas["ResolucionConflictoIn"] & { conflicto_id: string } & ConClave;
+
+/** Conflictos por estado (ABIERTO por defecto en la API), de una hoja o de un envío si se piden. */
+export function useConflictos(filtros: FiltrosConflictos = {}) {
+  return useQuery({
+    queryKey: claves.conflictosLista(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () => datos(await api.GET("/api/v1/conflictos", { params: { query: filtros } })),
+  });
+}
+
+/** Detalle para decidir. `staleTime: 0`: las URL firmadas de las fotos vencen pronto y no se guardan (regla 6). */
+export function useConflicto(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.conflicto(id ?? ""),
+    enabled: id !== undefined,
+    staleTime: 0,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/conflictos/{conflicto_id}", { params: { path: { conflicto_id: id! } } })),
+  });
+}
+
+/**
+ * Contador de abiertos (menú, hoja, envío). `habilitado` solo con `conflictos.ver`: sin el permiso la API responde 403
+ * y no se pide (Pitfall 11). Un minuto de frescura basta para un contador.
+ */
+export function useResumenConflictos(filtros: FiltrosResumenConflictos = {}, habilitado: boolean) {
+  return useQuery({
+    queryKey: claves.conflictosResumen(filtros),
+    enabled: habilitado,
+    staleTime: 60_000,
+    queryFn: async () => datos(await api.GET("/api/v1/conflictos/resumen", { params: { query: filtros } })),
+  });
+}
+
+/**
+ * Aplicar o descartar con motivo (D-05). La clave la fija la pantalla y se conserva al reintentar (regla 4). Aplicar
+ * escribe eventos del envío y cambia lo que muestran las hojas: se refrescan conflictos, envíos y hojas.
+ */
+export function useResolverConflicto() {
+  const cliente = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({ conflicto_id, clave, ...resolucion }: ResolucionConflicto) =>
+      datos(
+        await api.POST("/api/v1/conflictos/{conflicto_id}/resolucion", {
+          params: { path: { conflicto_id }, header: cabecera(clave) },
+          body: resolucion,
+        }),
+      ),
+    onSettled: () =>
+      Promise.all([
+        cliente.invalidateQueries({ queryKey: claves.conflictos }),
+        cliente.invalidateQueries({ queryKey: ["envio"] }),
+        cliente.invalidateQueries({ queryKey: claves.hojas }),
+      ]),
   });
 }

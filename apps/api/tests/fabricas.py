@@ -333,6 +333,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     _sembrar_hoja_ruta(s, repartidor, usuarios["administrador"])
     _sembrar_telefono(s)
     _sembrar_evidencia(s, cuenta_id, usuarios["administrador"])
+    _sembrar_conflicto(s, cuenta_id, usuarios["administrador"])
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
@@ -455,6 +456,30 @@ def _sembrar_evidencia(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> No
             " where cuenta_id = :c order by id limit 1"
         ),
         {"c": cuenta_id, "u": actor},
+    )
+
+
+def _sembrar_conflicto(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> None:
+    """Un conflicto de sincronización ABIERTO (0028) sobre un bulto de la cuenta, sin documento del receptor,
+    y una evidencia declarada contra él (`evento_id` null, D-09), como `postgres` (solo interna, D-04)."""
+    p: dict[str, Any] = {"c": cuenta_id, "u": actor, "id": uuid.uuid4()}
+    s.execute(
+        text(
+            "insert into app.conflictos_sync (id, item_id, cuenta_id, envio_id, bultos, tipo, motivo,"
+            " repartidor_usuario_id, dispositivo_id, lote_id, hora_dispositivo, huella, payload)"
+            " select :id, :id, cuenta_id, envio_id, array[id], 'ENTREGA', 'NO_EN_TU_HOJA', :u, 'disp-rls',"
+            " gen_random_uuid(), now(), repeat('0', 64), cast('{}' as jsonb) from app.bultos"
+            " where cuenta_id = :c order by codigo limit 1"
+        ),
+        p,
+    )
+    s.execute(
+        text(
+            "insert into app.evidencias_entrega (id, cuenta_id, envio_id, entrega_id, conflicto_id, clase,"
+            " sha256, bytes, declarada_por) select gen_random_uuid(), cuenta_id, envio_id, item_id, id,"
+            " 'FOTO', repeat('0', 64), 1024, :u from app.conflictos_sync where id = :id"
+        ),
+        p,
     )
 
 

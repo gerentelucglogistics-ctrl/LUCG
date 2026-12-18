@@ -60,7 +60,7 @@ anteriores se limpian; un ítem pendiente nunca.
 - El servidor procesa en el orden recibido (la app manda por `seq`), cada ítem en su SAVEPOINT. Respuesta
   `LoteSyncOut` con `ItemSyncOut` {id, resultado: aceptado | duplicado | rechazado, motivo, hora_servidor}.
   Aceptado y duplicado → borrar de la cola (y `bultos_ruta.estado_local = recibido`). Rechazado → conservar, mostrar
-  (bandeja del repartidor; la del coordinador es de 3.5).
+  (bandeja del repartidor); desde 3.5 el rechazo de negocio va además a la bandeja de conflictos del coordinador.
 - Motivos estables (`app/modules/sync/errores.py`, la app los traduce y tiene texto por defecto): `TIPO_NO_ADMITIDO`,
   `PAYLOAD_INVALIDO`, `SIN_HOJA`, `BULTO_NO_ENCONTRADO`, `NO_EN_TU_HOJA`, `LO_TIENE_OTRO`, `TELEFONO_DESACTIVADO`,
   `ITEM_REUTILIZADO`, más cualquier `ErrorDominio.codigo` de `registrar_evento` (p. ej. `HOJA_CERRADA`).
@@ -94,7 +94,18 @@ anteriores se limpian; un ítem pendiente nunca.
   la revisión de 3.4: así el último lote de un vaciado reporta 0). El servidor la guarda en `dispositivos_repartidor.pendientes_reportados` y
   el cierre de ruta avisa «El teléfono reportó N sin subir». Un teléfono sin señal no reporta nada.
 - Con la hoja CERRADA (regreso del vehículo) el teléfono deja de pedir la ubicación y lo que suba después se rechaza
-  `HOJA_CERRADA` (conflicto de 3.5).
+  `HOJA_CERRADA` y queda como conflicto de sincronización (3.5).
+- **Rechazo con conflicto (3.5, ADR-034 §4 y §10):** `ItemSyncOut` trae el campo aditivo `conflicto` (ausente =
+  `false`). Con `conflicto = true` el servidor guardó el ítem en la bandeja del coordinador: el teléfono lo guarda en
+  `EventoPendiente.conflicto` (campo no indexado, sin subir la versión de Dexie) y «No se pudo subir» dice «El
+  coordinador lo revisa», sin nada más que hacer. «Entendido» borra el ítem; sus fotos **no** se borran. Lo decide el
+  servidor: la app nunca clasifica motivos. Un ítem con conflicto que se reenvía responde el mismo motivo con
+  `conflicto = true` y nunca se reprocesa. Los rechazos técnicos (`conflicto = false`) siguen como en 3.2.
+- **Fotos de un rechazado con conflicto:** el servidor las declara contra el conflicto, así que suben por el mismo
+  `POST /evidencias/{id}` aunque el ítem siga en la cola, y se borran con el 200. Solo retienen sus fotos los ítems
+  pendientes o enviando y los rechazados **sin** conflicto.
+- `reprogramar_hasta` (3.5, D-15) viene por parada en la ruta descargada y es el `max` del selector de fecha acordada;
+  `null` = la fecha la decide el coordinador (la app oculta el selector). `ventana_vence` solo se muestra.
 
 ## Reglas
 - Toda hora lleva `hora_dispositivo`; el servidor añade `hora_servidor`. Hora absurda (margen 10 min): se conserva la

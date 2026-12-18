@@ -50,6 +50,8 @@ class ItemSyncOut(BaseModel):
     resultado: Resultado
     motivo: str | None = None  # código estable; la app lo traduce
     hora_servidor: datetime | None = None
+    # 3.5: el rechazo quedó en la bandeja del coordinador (D-10, ADR-034 §4; aditivo, ADR-030 §3).
+    conflicto: bool = False
 
 
 class LoteSyncOut(BaseModel):

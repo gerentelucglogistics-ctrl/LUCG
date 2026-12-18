@@ -123,4 +123,60 @@ describe("NoSePudoSubir (D-14, R43)", () => {
     expect(await db.fotos_pendientes.get("F1")).toBeUndefined();
     expect((await db.fotos_pendientes.toCollection().primaryKeys()).sort()).toEqual(["F2", "F3", "F4"]);
   });
+
+  describe("rechazo con conflicto (3.5, D-10)", () => {
+    const foto = (id: string, entrega_id: string): FotoPendiente => ({
+      id,
+      usuario_id: "U1",
+      entrega_id,
+      clase: "FOTO",
+      sha256: "ab",
+      bytes: 1,
+      datos: new ArrayBuffer(1),
+      tipo: "image/jpeg",
+      estado: "pendiente",
+      guia: "LUCG-1",
+    });
+
+    it("con conflicto: alerta (no error) que dice que el coordinador lo revisa", async () => {
+      await db.eventos_pendientes.add(item(1, { tipo: "NOVEDAD", motivo: "HOJA_CERRADA", conflicto: true }));
+      render(<NoSePudoSubir />);
+      const texto = await screen.findByText("El coordinador lo revisa. No tienes que hacer nada más.");
+      const aviso = texto.closest("[role]");
+      expect(aviso).toHaveAttribute("role", "status");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByText("LUCG-1")).toBeInTheDocument();
+    });
+
+    it("sin conflicto (o sin el campo) sigue como rechazo técnico: error y sin el texto del coordinador", async () => {
+      await db.eventos_pendientes.bulkAdd([item(1, { motivo: "NO_EN_TU_HOJA", conflicto: false }), item(2, { motivo: "CODIGO_RARO" })]);
+      render(<NoSePudoSubir />);
+      expect(await screen.findByText("Este bulto ya no está en tu hoja")).toBeInTheDocument();
+      expect(screen.getAllByRole("alert")).toHaveLength(2);
+      expect(screen.queryByText("El coordinador lo revisa. No tienes que hacer nada más.")).toBeNull();
+    });
+
+    it("«Entendido» de un conflicto lo marca visto y no toca sus fotos, que siguen por subir (Pitfall 12)", async () => {
+      await db.eventos_pendientes.add(item(1, { tipo: "ENTREGA", motivo: "YA_ENTREGADO", conflicto: true }));
+      await db.fotos_pendientes.bulkAdd([foto("F1", "e1"), foto("F2", "e1")]);
+      render(<NoSePudoSubir />);
+      const texto = await screen.findByText("El coordinador lo revisa. No tienes que hacer nada más.");
+      await userEvent.setup().click(within(texto.closest("li") as HTMLElement).getByRole("button", { name: /Entendido/ }));
+      await waitFor(() => expect(screen.queryByText("El coordinador lo revisa. No tienes que hacer nada más.")).toBeNull());
+      expect(await db.eventos_pendientes.get("e1")).toMatchObject({ estado: "rechazado", visto: true, conflicto: true });
+      expect((await db.fotos_pendientes.toCollection().primaryKeys()).sort()).toEqual(["F1", "F2"]);
+      expect(await screen.findByText("No hay nada sin subir")).toBeInTheDocument();
+    });
+
+    it("mezcla: el técnico y el de conflicto se ven cada uno con su aviso", async () => {
+      await db.eventos_pendientes.bulkAdd([
+        item(1, { motivo: "NO_EN_TU_HOJA" }),
+        item(2, { tipo: "NOVEDAD", motivo: "HOJA_CERRADA", conflicto: true }),
+      ]);
+      render(<NoSePudoSubir />);
+      expect(await screen.findByText("El coordinador lo revisa. No tienes que hacer nada más.")).toBeInTheDocument();
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(within(screen.getByRole("alert")).getByText("Este bulto ya no está en tu hoja")).toBeInTheDocument();
+    });
+  });
 });

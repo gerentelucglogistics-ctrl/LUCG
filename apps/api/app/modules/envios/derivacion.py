@@ -45,7 +45,10 @@ Decisiones registradas:
   matriz agrega `MARCA_ENTREGA_PROPIA`. Una IMILE_ENTREGA del CONECTOR sobre un ENTREGADO con esa marca no
   cambia estado, custodia, recaudo, facturación ni marcas, no marca conflicto y no transita (no factura otra
   vez): es la confirmación del aliado. Va antes de la matriz, como la llegada tardía. Sin la marca, la regla
-  genérica de conflicto. La marca sale del tipo y el actor, nunca del payload: re-derivar da lo mismo.
+  genérica de conflicto. La marca sale del tipo y el actor; además la pone la CORRECCION de USUARIO que aplica
+  una entrega desde la bandeja de conflictos (`es_entrega_de_conflicto`: `conflicto_id` y destino ENTREGADO;
+  ADR-034 §8, enmienda de ADR-032). Ninguna otra clave del payload la pone ni la quita: re-derivar da
+  lo mismo, y ningún evento anterior a 3.5 trae `conflicto_id`.
 - IMILE_LLEGADA sobre GUIA_CREADA (D-10 de 1.2, D-03 de 2.3): sin cambio y en conflicto, como defensa; no
   ocurre porque la importación de relaciones rechaza cuentas con conector IMILE.
 - Primera recepción (D-14 de 2.3): una RECEPCION_ESCANEO admitida cuando ningún bulto había salido de por
@@ -328,6 +331,19 @@ def _corregir(p: Proyeccion, e: EventoAplicable) -> Proyeccion:
     return replace(p, estado=estado, custodia_tipo=c.custodia_tipo, custodia_id=c.custodia_id)
 
 
+def es_entrega_de_conflicto(tipo: TipoEvento, payload: Mapping[str, Any]) -> bool:
+    """La «CORRECCION de conflicto»: la entrega que el coordinador aplica desde la bandeja (ADR-034 §8).
+
+    CORRECCION con `conflicto_id` y `estado_destino = ENTREGADO`. Lleva `MARCA_ENTREGA_PROPIA` (enmienda de
+    ADR-032) y los lectores de entrega la cuentan como entrega. Determinista por el payload guardado.
+    """
+    return (
+        tipo is TipoEvento.CORRECCION
+        and payload.get("conflicto_id") is not None
+        and payload.get("estado_destino") == EstadoOperativo.ENTREGADO.value
+    )
+
+
 def _custodia_id(custodia: TipoCustodia, e: EventoAplicable) -> uuid.UUID | None:
     """A5: id del custodio por tipo de custodia; REPARTIDOR → `payload["custodia_id"]` o, sin él, el actor.
 
@@ -421,7 +437,9 @@ def aplicar(
     """Aplica un evento a una unidad. Lanza TransicionInvalida, CorreccionInvalida o PayloadInvalido si no
     se admite."""
     if e.tipo is TipoEvento.CORRECCION:
-        corregida = _corregir(p, e)
+        corregida = _corregir(p, e)  # solo USUARIO: otro actor ya se rechazó
+        if es_entrega_de_conflicto(e.tipo, e.payload):
+            corregida = replace(corregida, marcas=corregida.marcas | {MARCA_ENTREGA_PROPIA})
         if not _transita(p, e):  # sin estado_destino: no factura (A8)
             return Aplicacion(corregida, None)
         return Aplicacion(_facturar(corregida, evento_facturable), None)

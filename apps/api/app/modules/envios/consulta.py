@@ -81,6 +81,7 @@ _PAYLOAD_INTERNO = (
     "entrega_repartidor_id",
     "entrega_id",  # enlace a la prueba de entrega, que la cuenta no ve (WR-06)
     "novedad_id",  # enlace a la prueba de la novedad, que la cuenta tampoco ve (Hallazgo 5, ADR-033 §9)
+    "conflicto_id",  # enlace a la bandeja de conflictos, solo interna (ADR-034 §2)
 )
 # IN-02 de la revisión de 3.4: los textos libres internos de la fase 3.4 (la observación del FALTANTE que
 # confirma la bodega y el motivo del intento extra del coordinador) pueden nombrar al repartidor o razones
@@ -110,6 +111,14 @@ PAYLOAD_PRUEBA = (
     "ubicacion_falta",
 )
 _TIPOS_CON_PRUEBA = frozenset({"INTENTO_EXITOSO", "INTENTO_FALLIDO"})
+# ADR-034 §8 (D-06): la «CORRECCION de conflicto», la entrega que el coordinador aplica desde la bandeja,
+# cuenta como entrega en los lectores SQL (prueba de entrega, `entregado_en` del seguimiento). Mismo criterio
+# que `derivacion.es_entrega_de_conflicto` (un `conflicto_id` JSON null no cuenta). Fragmento constante sobre
+# el alias `v` de `app.eventos`; nunca lleva datos de la petición.
+ES_ENTREGA_DE_CONFLICTO_SQL = (
+    "(v.tipo = 'CORRECCION' and v.payload ->> 'conflicto_id' is not null"
+    " and v.payload ->> 'estado_destino' = 'ENTREGADO')"
+)
 
 
 def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -119,9 +128,11 @@ def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 def sin_prueba(tipo: str, payload: Mapping[str, Any]) -> dict[str, Any]:
     """El payload sin el documento (D-10) y, en una entrega o una novedad, sin el resto de la prueba (WR-06,
-    Hallazgo 5)."""
+    Hallazgo 5). Una CORRECCION con `entrega_id` (la entrega aplicada desde la bandeja, D-07, Pitfall 3 de
+    3.5) lleva la misma prueba: también se quita."""
     limpio = sin_sensibles(payload)
-    if tipo not in _TIPOS_CON_PRUEBA:
+    con_prueba = tipo in _TIPOS_CON_PRUEBA or (tipo == "CORRECCION" and payload.get("entrega_id") is not None)
+    if not con_prueba:
         return limpio
     return {k: v for k, v in limpio.items() if k not in PAYLOAD_PRUEBA}
 

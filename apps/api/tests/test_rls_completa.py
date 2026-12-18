@@ -110,6 +110,9 @@ SOLO_INTERNAS: dict[str, str] = {
     "evidencias_entrega": (
         "prueba de entrega con datos del receptor; publicación a la cuenta diferida (HP-06, ADR-031)"
     ),
+    "conflictos_sync": (
+        "rechazos del teléfono para la bandeja del coordinador; la cuenta no los ve (D-04, ADR-034)"
+    ),
 }
 
 #: Vistas y vistas materializadas permitidas en `app` (ninguna: una vista saltaría la RLS de sus tablas).

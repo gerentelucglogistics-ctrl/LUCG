@@ -3,17 +3,17 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5
-current_phase_name: Sincronización idempotente, conflictos, bandeja del coordinador
-current_plan: 0
-status: ready_to_discuss
-stopped_at: Phase 3.4 complete (plan 03.4-20)
-last_updated: "2026-12-18T12:00:00.000Z"
+current_phase_name: sincronizacion-idempotente-conflictos-bandeja-del-coordinador
+current_plan: 17
+status: executing
+stopped_at: Phase 3.5 context gathered
+last_updated: "2026-12-18T18:45:31.326Z"
 last_activity: 2026-12-18
 progress:
   total_phases: 38
   completed_phases: 21
-  total_plans: 304
-  completed_plans: 285
+  total_plans: 325
+  completed_plans: 320
   percent: 55
 ---
 
@@ -35,17 +35,22 @@ Notas para 3.5 (de 3.4):
 - **Conflictos que 3.4 deja como rechazo:** lo que sube contra una hoja CERRADA (`HOJA_CERRADA`) o un bulto ya
   retornado (`YA_EN_BODEGA`, Pitfall 1: el intento hecho sin señal que sube después del retorno no cuenta para la
   política) va a la bandeja del coordinador.
+
 - **IN-05 de `03.4-REVIEW.md`:** RUTA_INICIADA aceptada y la NOVEDAD siguiente rechazada; se corrige sola con la
   siguiente descarga, el revisor lo deja para 3.5. IN-01, IN-04, IN-06 e IN-08 quedan informativos.
+
 - **e2e-dev del cierre:** los repartidores 9, 10 y 11 cierran una hoja por día de Bogotá cada uno; desde el cuarto
   despliegue del día a dev la compuerta del cierre queda en rojo con su motivo (WR-09). Si 3.5 despliega más veces al
   día, ampliar el grupo.
+
 - **Inestable conocido de 3.2:** `driver-sin-red.spec.ts` prueba 2 en `local-driver` con 6 workers
   (`deferred-items.md` de 3.4); en el plan 03.4-20 pasó.
+
 - **`ventana_vence` en la ruta descargada (decidido por el desarrollador el 2026-12-18, `03.4-HUMAN-UAT.md` punto 1):**
   el teléfono deja reprogramar hasta hoy + 7 sin conocer la ventana; fuera de ella la API rechaza el REPROGRAMADO con
   `FECHA_FUERA_DE_VENTANA` (la novedad sí queda). 3.5 lleva `ventana_vence` (o la fecha máxima permitida) a la ruta
   descargada y a la lista «Novedades» y limita los selectores de fecha.
+
 - **Compuerta H3 con teléfonos reales:** cámara y GPS de la novedad y de la entrega, firma con el dedo y ruta completa
   sin señal (puntos 1–4 de `03.3-HUMAN-UAT.md` y «Verificaciones solo manuales» de 3.4).
 
@@ -572,27 +577,27 @@ antes del ciclo 1, R34 y R44 Complete, R43 Pending hasta 3.5. Cobertura D-01..D-
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.5 — Sincronización idempotente, conflictos, bandeja del coordinador
+**Current focus:** Phase 03.5 — sincronizacion-idempotente-conflictos-bandeja-del-coordinador
 
 ## Current Position
 
-Phase: 03.5 (Sincronización idempotente, conflictos, bandeja del coordinador) — READY TO DISCUSS
-Plan: 0 (sin planear)
+Phase: 03.5 (sincronizacion-idempotente-conflictos-bandeja-del-coordinador) — EXECUTING
+Plan: 17 of 21
 **Current Phase:** 03.5
-**Current Phase Name:** Sincronización idempotente, conflictos, bandeja del coordinador
-**Current Plan:** 0
-**Total Plans in Phase:** 0
-**Status:** Phase 03.4 complete; ready to discuss 03.5
+**Current Phase Name:** sincronizacion-idempotente-conflictos-bandeja-del-coordinador
+**Current Plan:** 17
+**Total Plans in Phase:** 21
+**Status:** Ready to execute
 **Last Activity:** 2026-12-18
-**Last Activity Description:** Phase 03.4 closed (plan 03.4-20: suite local, ciclo 1, trazabilidad, ciclo 2 y promoción)
+**Last Activity Description:** Phase 03.5 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-18T12:00:00.000Z
-**Stopped at:** Completed 03.4-20-PLAN.md
-**Resume File:** None
+**Last session:** 2026-12-18T15:20:35.910Z
+**Stopped at:** Phase 3.5 context gathered
+**Resume File:** .planning/phases/03.5-sincronizaci-n-idempotente-conflictos-bandeja-del-coordinado/03.5-CONTEXT.md
 
 ## Performance Metrics
 
@@ -624,3 +629,19 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 01.5]: 01.5-15: huella de liquidación igual en 2026-10 y 2026-11 (sha256 de []) porque dev no tiene tarifas ni cargos; esperado
 - [Phase 01.5]: 01.5-16: Lighthouse autenticado por CDP (Chromium persistente, sesión en localStorage, bypass solo como cookie) con lighthouse@13.7.0 por pnpm dlx; A6 confirmado
 - [Phase 01.5]: 01.5-16: promover-prod.sh fusiona el PR dev → main por sí mismo (ADR-013); la evidencia es el PR fusionado por el bot y deploy-prod en waiting, no un PR abierto
+- [Phase 03.5]: 03.5-01: ADR-034 rige la fase; el conflicto se escribe en su propio savepoint tras el rollback del ítem; conflictos.ver/resolver solo superadministrador y coordinador
+- [Phase 03.5]: 03.5-02: migración 0028 app.conflictos_sync solo interna (D-04); la API exige motivo_resolucion y limpia el documento del receptor al resolver
+- [Phase 03.5]: 03.5-03: código desconocido o NO_ALCANZABLE se trata como NEGOCIO y se avisa a Sentry; REGLAS_CONTRATO_INVALIDAS es NEGOCIO + Sentry
+- [Phase 03.5]: 03.5-04: reprogramar_hasta lo calcula la API con la misma regla que valida el REPROGRAMADO (D-15); null = decide el coordinador
+- [Phase 03.5]: 03.5-05: entrega aplicada desde la bandeja = CORRECCION con conflicto_id no nulo y estado_destino ENTREGADO (Python y SQL); conflicto_id es clave interna
+- [Phase 03.5]: 03.5-06: el conflicto solo guarda bultos del envío resuelto; las evidencias se declaran en su propio savepoint
+- [Phase 03.5]: 03.5-07: la búsqueda del conflicto previo va antes de cualquier otra validación; un fallo al registrar el conflicto deshace solo su savepoint, avisa a Sentry y responde conflicto=false
+- [Phase 03.5]: 03.5-08: OTRA_HOJA cubre ASIGNADO, EN_PODER_REPARTIDOR y EN_RUTA en otra hoja; lista de conflictos tope 500; el detalle solo muestra el documento enmascarado
+- [Phase 03.5]: 03.5-09: Aplicar = una CORRECCION por bulto vía registrar_evento (+RECAUDO_COBRADO si sigue PENDIENTE, sin reabrir la hoja); Descartar no escribe eventos; payload inválido → 409 NO_APLICABLE; esquemas ResolucionConflictoIn/Out
+- [Phase 03.5]: 03.5-10: hooks de la bandeja en la consola (useConflictos, useConflicto, useResumenConflictos, useResolverConflicto); los botones salen solo de acciones_permitidas de la API
+- [Phase 03.5]: 03.5-11: los botones de la bandeja exigen acciones_permitidas de la API y el permiso conflictos.resolver; el contador del menú solo se pide con conflictos.ver
+- [Phase 03.5]: 03.5-12: «N conflictos» en hoja y envío enlaza a rutas/conflictos?hoja|envio (conserva ?cuenta=); Reprogramar usa reprogramar_hasta y sin fecha posible deshabilita
+- [Phase 03.5]: 03.5-13: las fotos de un rechazo con conflicto suben y nunca se borran localmente (bloquean el cierre de sesión); IN-05 corregido: solo REPROGRAMADO→EN_RUTA retrocede
+- [Phase 03.5]: 03.5-14: el repartidor ve «El coordinador lo revisa» en un rechazo con conflicto; «Entendido» solo marca visto; la fecha acordada usa reprogramar_hasta y sin ella se guarda reprogramar: true sin fecha
+- [Phase 03.5]: 03.5-15: e2e del conflicto sin red en Chromium y WebKit; grupo de conflicto _12/_13/_14 (orden inverso en WebKit), cierre de ruta amplía a _15/_16/_17; secretos E2E 12-17 solo en el entorno dev de GitHub
+- [Phase 03.5]: 03.5-16: compuerta-3-5.sh (preparar|salida|cerrar|verificar|aplicar) solo contra dev; la hora GPS y la de subida se leen de dev en solo lectura por railway-dev.sh porque la API oculta la prueba de entrega en /envios

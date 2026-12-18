@@ -9,7 +9,13 @@ from typing import Any
 
 import pytest
 
-from app.modules.envios.intentos import PoliticaIntentos, momento_del_dia, politica
+from app.modules.envios.intentos import (
+    HORIZONTE_FECHA_ACORDADA_DIAS,
+    PoliticaIntentos,
+    momento_del_dia,
+    politica,
+    reprogramar_hasta,
+)
 from app.modules.envios.plazos import BOGOTA
 
 
@@ -250,3 +256,100 @@ def test_politica_es_inmutable() -> None:
     p = _politica([_h(1)])
     with pytest.raises(AttributeError):
         p.usados = 9  # type: ignore[misc]
+
+
+# --- fecha máxima de reprogramación (D-15, ADR-034 §11) -------------------------------------------------
+
+
+def _hasta(
+    fallidos: list[datetime], extras: list[datetime] | None = None, *, simular_fallido: bool = True, **kw: Any
+) -> date | None:
+    datos: dict[str, Any] = {
+        "intentos_max": 3,
+        "ventana_dias": 3,
+        "entregado": False,
+        "ahora": _h(18, 15),
+        **kw,
+    }
+    return reprogramar_hasta(fallidos, extras or [], simular_fallido=simular_fallido, **datos)
+
+
+def test_reprogramar_hasta_primer_intento_es_el_ultimo_dia_de_la_ventana() -> None:
+    """La novedad que se registra es el primer intento: la ventana de 3 días (inclusiva) va de hoy a
+    hoy + 2."""
+    assert _hasta([]) == date(2026, 12, 20)
+
+
+def test_reprogramar_hasta_ultimo_intento_permitido_no_deja_fecha() -> None:
+    """Dos fallidos en días distintos y el simulado de hoy (el tercero) agotan el máximo de 3."""
+    assert _hasta([_h(16), _h(17)]) is None
+
+
+def test_reprogramar_hasta_entregado_no_deja_fecha() -> None:
+    assert _hasta([_h(17)], entregado=True) is None
+
+
+def test_reprogramar_hasta_fallido_de_hoy_y_el_simulado_cuentan_un_dia() -> None:
+    """D-05: un fallido ya registrado hoy y el que se registra cuentan uno; con un fallido de ayer quedan dos
+    usados de tres y la ventana (desde ayer) llega a mañana."""
+    assert _hasta([_h(17), _h(18, 9)]) == date(2026, 12, 19)
+
+
+def test_reprogramar_hasta_sin_simular_usa_solo_lo_registrado() -> None:
+    """La consola (lista «Novedades») no registra un fallido: con un intento de hace dos días y ventana de 3
+    queda hoy; sin intentos no hay ventana y vale todo el horizonte."""
+    assert _hasta([_h(16)], simular_fallido=False) == date(2026, 12, 18)
+    assert _hasta([], simular_fallido=False) == date(2026, 12, 18) + timedelta(
+        days=HORIZONTE_FECHA_ACORDADA_DIAS
+    )
+    assert _hasta([_h(15)], simular_fallido=False) is None
+
+
+def test_reprogramar_hasta_intento_extra_sin_usar_extiende_la_ventana() -> None:
+    """A5: sin simular, un extra posterior al último fallido no está agotado aunque la ventana venza: vale
+    todo el horizonte, como lo admite la API. Simulando el fallido de hoy, el extra queda usado."""
+    fallidos, extras = [_h(14), _h(15), _h(16)], [_h(17)]
+    assert _hasta(fallidos, extras, simular_fallido=False) == date(2026, 12, 25)
+    assert _hasta(fallidos, extras) is None
+
+
+@pytest.mark.parametrize("simular_fallido", [True, False])
+@pytest.mark.parametrize(
+    ("fallidos", "extras", "kw"),
+    [
+        ([], [], {}),
+        ([_h(17)], [], {}),
+        ([_h(16), _h(17)], [], {}),
+        ([_h(14), _h(15), _h(16)], [_h(17)], {}),
+        ([_h(14), _h(15), _h(16)], [_h(17)], {"ventana_dias": 10}),
+        ([_h(17)], [], {"intentos_max": 5, "ventana_dias": 10}),
+        ([_h(10)], [_h(11)], {}),
+        ([_h(17)], [], {"entregado": True}),
+    ],
+    ids=[
+        "sin",
+        "uno",
+        "dos",
+        "extra",
+        "extra-ventana-larga",
+        "contrato-largo",
+        "vencido-con-extra",
+        "entregado",
+    ],
+)
+def test_reprogramar_hasta_coincide_con_la_politica(
+    fallidos: list[datetime], extras: list[datetime], kw: dict[str, Any], simular_fallido: bool
+) -> None:
+    """Propiedad (T-3.5-11): para cada día d del horizonte, d <= reprogramar_hasta si y solo si `politica`
+    evaluada en `momento_del_dia(d, ahora)` no está agotada; con None ningún día pasa."""
+    ahora = _h(18, 15)
+    datos: dict[str, Any] = {"intentos_max": 3, "ventana_dias": 3, "entregado": False, **kw}
+    hasta = reprogramar_hasta(fallidos, extras, ahora=ahora, simular_fallido=simular_fallido, **datos)
+    con_hoy = [*fallidos, ahora] if simular_fallido else fallidos
+    for n in range(HORIZONTE_FECHA_ACORDADA_DIAS + 1):
+        d = date(2026, 12, 18) + timedelta(days=n)
+        p = politica(con_hoy, extras, ahora=momento_del_dia(d, ahora), **datos)
+        if kw.get("entregado"):
+            assert hasta is None
+        else:
+            assert (hasta is not None and d <= hasta) is (not p.agotado), d

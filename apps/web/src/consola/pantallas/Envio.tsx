@@ -1,14 +1,23 @@
 import type { components } from "@lucg/api-client";
 import { Aviso, Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, LineaEventos, Tarjeta } from "@lucg/ui";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BotonImprimir } from "../lib/componentes";
-import { useCustodia, useEntregas, useEnvio, usePruebaNovedad, useResolver, useYo } from "../lib/consultas";
+import {
+  useCustodia,
+  useEntregas,
+  useEnvio,
+  usePruebaNovedad,
+  useResolver,
+  useResumenConflictos,
+  useYo,
+} from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { textoEvento, textoControl } from "../lib/etiquetas";
 import { fechaCorta, fechaHora } from "../lib/formato";
 import { ENLACE, SIN_CONEXION } from "../lib/textos";
+import { TEXTOS_CONFLICTOS } from "../lib/textosConflictos";
 import { textoCausa, textoFotosPendientes } from "../lib/textosNovedades";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
@@ -417,6 +426,9 @@ export function DetalleEnvio() {
   // La prueba de la novedad, con el mismo permiso: la tarjeta y el nombre de la causa en la línea de tiempo (Hallazgo 5).
   const novedades = usePruebaNovedad(id, verPrueba);
   const pruebaPorNovedad = new Map((verPrueba ? (novedades.data ?? []) : []).map((p) => [p.novedad_id, p]));
+  // «N conflictos» abiertos del envío (D-04), solo con `conflictos.ver`: sin el permiso no se pide (T-3.5-41).
+  const verConflictos = permisos.includes("conflictos.ver");
+  const conflictos = useResumenConflictos({ envio_id: id }, verConflictos).data?.abiertos ?? 0;
   const [dialogo, setDialogo] = useState<"retener" | "desbloquear" | "zona" | null>(null);
   const cerrarDialogo = () => setDialogo(null);
   const e = envio.data;
@@ -497,6 +509,15 @@ export function DetalleEnvio() {
           {e.marcas.map((m) => (
             <InsigniaMarca key={m} texto={textoControl(m)} />
           ))}
+          {verConflictos && conflictos > 0 ? (
+            <Link
+              to={`/consola/rutas/conflictos?envio=${e.id}${conCuenta ? `&${conCuenta.slice(1)}` : ""}`}
+              className={`${ENLACE} inline-flex min-h-tactil items-center gap-2`}
+            >
+              <TriangleAlert className="size-4 text-estado-alerta" aria-hidden="true" />
+              {TEXTOS_CONFLICTOS.conflictosAbiertos(conflictos)}
+            </Link>
+          ) : null}
         </div>
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

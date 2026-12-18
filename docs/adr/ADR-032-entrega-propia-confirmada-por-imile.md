@@ -33,6 +33,18 @@
    entrega hecha en la app de LUCG · IMILE_ENTREGA · ENTREGADO (con `entregado_por_lucg`) · no cambia estado ni marca
    conflicto. Como los demás casos de borde, **no es una fila de la matriz**.
 
+## Enmienda (fase 3.5, ADR-034 §8)
+- La marca `entregado_por_lucg` también la pone la derivación en la rama CORRECCION cuando el actor es USUARIO y el
+  payload trae `conflicto_id` y `estado_destino = ENTREGADO`: es la entrega hecha sin señal que el coordinador aplica
+  desde la bandeja de conflictos. Matiza §1 («la marca sale del tipo y el actor»): aquí sale del tipo, del actor y del
+  payload **guardado** del evento, igual de determinista (mismo argumento que `fuera_cobertura`). Sigue sin venir de un
+  endpoint ni escribirse a mano (regla 3).
+- §5 sigue valiendo: ningún evento anterior a 3.5 tiene `conflicto_id`, así que re-derivar da lo mismo; se comprueba con
+  `just custodia-dev comparar` en el cierre de 3.5.
+- Así la IMILE_ENTREGA que llegue después en el archivo de IMILE confirma sin conflicto (§2) también para estas
+  entregas. Los lectores de entrega (prueba, `entregado_en`, filtro de la prueba de `/envios/{id}`) aceptan la
+  CORRECCION de conflicto como la entrega del bulto.
+
 ## Alternativas descartadas
 - **Dejar el conflicto:** la entrega no se liquidaría ni aparecería en seguimiento y el coordinador resolvería a mano
   cada entrega IMILE hecha en la app.

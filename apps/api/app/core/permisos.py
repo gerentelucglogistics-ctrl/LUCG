@@ -106,6 +106,10 @@ PERMISOS: dict[str, frozenset[str]] = {
     "hojas_ruta.legalizar": frozenset({_S, _C}),
     "novedades.ver": frozenset({_S, _C, _B}),
     "novedades.decidir": frozenset({_S, _C}),
+    # Fase 3.5, bandeja de conflictos (D-04, ADR-034 §6). Solo el coordinador: bodega no (D-04). Aplicar
+    # exige además `envios.corregir` por evento (la CORRECCION a ENTREGADO).
+    "conflictos.ver": frozenset({_S, _C}),
+    "conflictos.resolver": frozenset({_S, _C}),
 }
 
 

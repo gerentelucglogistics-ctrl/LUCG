@@ -19,6 +19,9 @@ teléfono activo) la agrega el plan 07.
   y cada parada los intentos usados / máximo, si están agotados y la fecha acordada vigente, de
   la política de `envios.intentos` (una lectura para todas las paradas, a la hora de la descarga). Solo para
   mostrar: la API revalida la causa y la evidencia al sincronizar y aplica la política al asignar (regla 5).
+  Fase 3.5 (D-15, ADR-034 §11): también `ventana_vence` y `reprogramar_hasta` (con el INTENTO_FALLIDO de hoy
+  simulado: la novedad que el repartidor registre es un intento), de otra lectura de `envios.intentos` para
+  todas las paradas; el teléfono limita con ella el selector de fecha, la API sigue validando.
 - **Receptor (D-10 de 3.3, T-3.3-43):** la ruta nunca lleva datos de un receptor (nombre, documento) de
   entregas anteriores: no se leen eventos.
 - **Versión (D-07):** `sha256:` + huella del contenido canónico (hoja, paradas, lecturas y causas, sin
@@ -42,7 +45,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -162,7 +165,12 @@ def instantanea(s: Session, principal: Principal) -> RutaDescargadaOut:
         for r in s.execute(_REFERENCIAS, {"envios": envios}):
             referencias[r.envio_id].append(r.valor)
         reglas = _reglas_por_cuenta(s, {f["cuenta_id"] for f in filas})
-        paradas = _paradas(filas, reglas, intentos.politicas_de(s, envios, ahora))
+        paradas = _paradas(
+            filas,
+            reglas,
+            intentos.politicas_de(s, envios, ahora),
+            intentos.reprogramar_hasta_de(s, envios, ahora, simular_fallido=True),
+        )
         lecturas = _lecturas(s, filas, referencias)
     causas = [CausaRutaOut.model_validate(dict(f)) for f in s.execute(_CAUSAS_ACTIVAS).mappings()]
     contenido = {
@@ -227,18 +235,22 @@ def _paradas(
     filas: Sequence[Mapping[str, Any]],
     reglas: Mapping[uuid.UUID, ReglasEntregaOut],
     politicas: Mapping[uuid.UUID, intentos.PoliticaIntentos],
+    reprogramar_hasta: Mapping[uuid.UUID, date | None],
 ) -> list[ParadaRutaOut]:
     por_envio: dict[uuid.UUID, list[Mapping[str, Any]]] = defaultdict(list)
     for f in filas:  # ya en orden de guía y posición
         por_envio[f["envio_id"]].append(f)
     return [
-        _parada(bultos, reglas[bultos[0]["cuenta_id"]], politicas[envio])
+        _parada(bultos, reglas[bultos[0]["cuenta_id"]], politicas[envio], reprogramar_hasta[envio])
         for envio, bultos in por_envio.items()
     ]
 
 
 def _parada(
-    bultos: Sequence[Mapping[str, Any]], reglas: ReglasEntregaOut, politica: intentos.PoliticaIntentos
+    bultos: Sequence[Mapping[str, Any]],
+    reglas: ReglasEntregaOut,
+    politica: intentos.PoliticaIntentos,
+    reprogramar_hasta: date | None,
 ) -> ParadaRutaOut:
     e = bultos[0]
     telefono, whatsapp = contacto(e["telefono"])
@@ -263,6 +275,8 @@ def _parada(
         intentos_maximo=politica.maximo,
         intentos_agotados=politica.agotado,
         fecha_acordada=politica.fecha_acordada,
+        ventana_vence=politica.ventana_vence,
+        reprogramar_hasta=reprogramar_hasta,
         bultos=[
             BultoParadaOut(
                 bulto_id=b["bulto_id"],

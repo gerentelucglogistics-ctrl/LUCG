@@ -315,6 +315,50 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"conflictos_sync": {
+                  Row: {
+                    "bultos": (string)[],"cuenta_id": string,"dispositivo_id": string,"envio_id": string,"estado": string,"hoja_ruta_id": string | null,"hora_dispositivo": string,"hora_servidor": string,"huella": string,"id": string,"item_id": string,"lote_id": string,"motivo": string,"motivo_resolucion": string | null,"payload": NonNullable<Json>,"receptor_documento": string | null,"receptor_documento_tipo": string | null,"repartidor_usuario_id": string,"resuelto_en": string | null,"resuelto_por": string | null,"tipo": string,"ultimo_en": string,"veces": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bultos": (string)[],"cuenta_id": string,"dispositivo_id": string,"envio_id": string,"estado"?: string,"hoja_ruta_id"?: string | null,"hora_dispositivo": string,"hora_servidor"?: string,"huella": string,"id": string,"item_id": string,"lote_id": string,"motivo": string,"motivo_resolucion"?: string | null,"payload": NonNullable<Json>,"receptor_documento"?: string | null,"receptor_documento_tipo"?: string | null,"repartidor_usuario_id": string,"resuelto_en"?: string | null,"resuelto_por"?: string | null,"tipo": string,"ultimo_en"?: string,"veces"?: number
+                  }
+                  Update: {
+                    "bultos"?: (string)[],"cuenta_id"?: string,"dispositivo_id"?: string,"envio_id"?: string,"estado"?: string,"hoja_ruta_id"?: string | null,"hora_dispositivo"?: string,"hora_servidor"?: string,"huella"?: string,"id"?: string,"item_id"?: string,"lote_id"?: string,"motivo"?: string,"motivo_resolucion"?: string | null,"payload"?: NonNullable<Json>,"receptor_documento"?: string | null,"receptor_documento_tipo"?: string | null,"repartidor_usuario_id"?: string,"resuelto_en"?: string | null,"resuelto_por"?: string | null,"tipo"?: string,"ultimo_en"?: string,"veces"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "conflictos_sync_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conflictos_sync_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conflictos_sync_hoja_ruta_id_fkey"
+      columns: ["hoja_ruta_id"]
+isOneToOne: false
+      referencedRelation: "hojas_ruta"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conflictos_sync_repartidor_usuario_id_fkey"
+      columns: ["repartidor_usuario_id"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conflictos_sync_resuelto_por_fkey"
+      columns: ["resuelto_por"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"conteo_lecturas": {
                   Row: {
                     "bulto_id": string | null,"codigo_leido": string,"conteo_id": string,"cuenta_id": string | null,"envio_id": string | null,"hora_dispositivo": string | null,"id": string,"leido_en": string,"leido_por": string,"resultado": string
@@ -563,17 +607,23 @@ isOneToOne: false
                   ]
                 },"evidencias_entrega": {
                   Row: {
-                    "bytes": number,"clase": string,"cuenta_id": string,"declarada_en": string,"declarada_por": string,"entrega_id": string,"envio_id": string,"evento_id": string,"id": string,"sha256": string,"subida_en": string | null,"subida_por": string | null
+                    "bytes": number,"clase": string,"conflicto_id": string | null,"cuenta_id": string,"declarada_en": string,"declarada_por": string,"entrega_id": string,"envio_id": string,"evento_id": string | null,"id": string,"sha256": string,"subida_en": string | null,"subida_por": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "bytes": number,"clase": string,"cuenta_id": string,"declarada_en"?: string,"declarada_por": string,"entrega_id": string,"envio_id": string,"evento_id": string,"id": string,"sha256": string,"subida_en"?: string | null,"subida_por"?: string | null
+                    "bytes": number,"clase": string,"conflicto_id"?: string | null,"cuenta_id": string,"declarada_en"?: string,"declarada_por": string,"entrega_id": string,"envio_id": string,"evento_id"?: string | null,"id": string,"sha256": string,"subida_en"?: string | null,"subida_por"?: string | null
                   }
                   Update: {
-                    "bytes"?: number,"clase"?: string,"cuenta_id"?: string,"declarada_en"?: string,"declarada_por"?: string,"entrega_id"?: string,"envio_id"?: string,"evento_id"?: string,"id"?: string,"sha256"?: string,"subida_en"?: string | null,"subida_por"?: string | null
+                    "bytes"?: number,"clase"?: string,"conflicto_id"?: string | null,"cuenta_id"?: string,"declarada_en"?: string,"declarada_por"?: string,"entrega_id"?: string,"envio_id"?: string,"evento_id"?: string | null,"id"?: string,"sha256"?: string,"subida_en"?: string | null,"subida_por"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "evidencias_entrega_conflicto_id_fkey"
+      columns: ["conflicto_id"]
+isOneToOne: false
+      referencedRelation: "conflictos_sync"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "evidencias_entrega_cuenta_id_fkey"
       columns: ["cuenta_id"]
 isOneToOne: false

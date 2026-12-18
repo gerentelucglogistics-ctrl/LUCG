@@ -8,6 +8,7 @@ teléfono sube sus bytes por HTTP con `storage_falso` (Storage en memoria).
 import hashlib
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import httpx
 import pytest
@@ -17,10 +18,13 @@ from sqlalchemy.orm import Session
 
 from app.core import storage
 from app.core.config import get_settings
-from app.modules.entregas.esquemas import MAX_BYTES_EVIDENCIA
+from app.modules.entregas import evidencias
+from app.modules.entregas.esquemas import MAX_BYTES_EVIDENCIA, EvidenciaDeclarada
+from app.modules.sync.errores import ITEM_REUTILIZADO, RechazoSync
 from tests.conftest import StorageFalso
 from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
     Entregada,
+    EntregaLista,
     FabricaEntrega,
     en_poder,
     entrega_lista,
@@ -29,7 +33,7 @@ from tests.entregas.conftest import (  # noqa: F401 (fixtures de pytest)
     registrar_salida,
 )
 from tests.fabricas_rutas import ActoresRutas
-from tests.sync.conftest import Cabeceras, Contexto
+from tests.sync.conftest import Cabeceras, Contexto, contexto_coordinador
 
 Registrado = Callable[[str], dict[str, str]]
 
@@ -212,3 +216,101 @@ def test_coordinador_sin_sync_eventos_403(
     r = _subir(api, cabeceras("coordinador", clave=None), i, datos)
     assert r.status_code == 403
     assert "DISPOSITIVO_NO_REGISTRADO" not in r.text  # el permiso responde antes que el teléfono
+
+
+# --- evidencias de un ítem rechazado, declaradas contra su conflicto (fase 3.5; D-09, ADR-034 §5) -----------
+
+_CONFLICTO = text(
+    "insert into app.conflictos_sync (id, item_id, cuenta_id, envio_id, bultos, tipo, motivo,"
+    " repartidor_usuario_id, dispositivo_id, lote_id, hora_dispositivo, huella, payload)"
+    " values (:id, :id, :c, :e, :b, 'ENTREGA', 'HOJA_CERRADA', :u, 'tel-prueba', gen_random_uuid(), now(),"
+    " repeat('0', 64), cast('{}' as jsonb))"
+)
+_ORIGEN = text("select evento_id, conflicto_id from app.evidencias_entrega where entrega_id = :e")
+
+
+@dataclass(frozen=True)
+class EnConflicto:
+    """Conflicto ABIERTO del repartidor A (id = id del ítem) con una foto declarada contra él."""
+
+    conflicto_id: uuid.UUID
+    evidencia: EvidenciaDeclarada
+    datos: bytes
+    lista: EntregaLista
+
+
+def _declarar_en_conflicto(s: Session, c: EnConflicto, e: EvidenciaDeclarada | None = None) -> None:
+    evidencias.declarar(
+        s,
+        entrega_id=c.conflicto_id,
+        envio_id=c.lista.envio_id,
+        cuenta_id=c.lista.cuenta_id,
+        evento_id=None,
+        declaradas=[e or c.evidencia],
+        usuario=c.lista.actor,
+        conflicto_id=c.conflicto_id,
+    )
+
+
+@pytest.fixture
+def en_conflicto(sesion_lucg: Session, entrega_lista: FabricaEntrega) -> EnConflicto:  # noqa: F811
+    lista = entrega_lista(bultos=1)
+    conflicto_id = uuid.uuid4()
+    contexto_coordinador(sesion_lucg)
+    sesion_lucg.execute(
+        _CONFLICTO,
+        {"id": conflicto_id, "c": lista.cuenta_id, "e": lista.envio_id, "b": lista.bultos, "u": lista.actor},
+    )
+    datos = jpeg()
+    e = EvidenciaDeclarada(
+        id=uuid.uuid4(), clase="FOTO", sha256=hashlib.sha256(datos).hexdigest(), bytes=len(datos)
+    )
+    c = EnConflicto(conflicto_id, e, datos, lista)
+    _declarar_en_conflicto(sesion_lucg, c)
+    return c
+
+
+def test_conflicto_declara_sin_evento_y_no_duplica(sesion_lucg: Session, en_conflicto: EnConflicto) -> None:
+    _declarar_en_conflicto(sesion_lucg, en_conflicto)  # reenvío del mismo ítem
+    filas = sesion_lucg.execute(_ORIGEN, {"e": en_conflicto.conflicto_id}).all()
+    assert [tuple(f) for f in filas] == [(None, en_conflicto.conflicto_id)]
+
+
+def test_conflicto_misma_evidencia_con_otro_sha256_item_reutilizado(
+    sesion_lucg: Session, en_conflicto: EnConflicto
+) -> None:
+    otra = en_conflicto.evidencia.model_copy(update={"sha256": hashlib.sha256(b"otra").hexdigest()})
+    with pytest.raises(RechazoSync) as e:
+        _declarar_en_conflicto(sesion_lucg, en_conflicto, otra)
+    assert e.value.codigo == ITEM_REUTILIZADO
+
+
+def test_conflicto_sube_la_evidencia_declarada(
+    api: TestClient,
+    sesion_lucg: Session,
+    en_conflicto: EnConflicto,
+    tel_a: dict[str, str],
+    storage_falso: StorageFalso,
+) -> None:
+    r = _subir(api, tel_a, en_conflicto.evidencia.id, en_conflicto.datos)
+    assert r.status_code == 200, r.text
+    assert _fila(sesion_lucg, en_conflicto.evidencia.id)[0] is not None
+
+
+def test_conflicto_evidencia_de_otro_403(
+    api: TestClient,
+    sesion_lucg: Session,
+    en_conflicto: EnConflicto,
+    telefono_registrado: Registrado,
+    storage_falso: StorageFalso,
+) -> None:
+    r = _subir(api, telefono_registrado("repartidor_b"), en_conflicto.evidencia.id, en_conflicto.datos)
+    assert (r.status_code, r.json()["title"]) == (403, "EVIDENCIA_DE_OTRO")
+    assert _fila(sesion_lucg, en_conflicto.evidencia.id) == (None, None)
+
+
+def test_conflicto_otro_jpeg_422(
+    api: TestClient, en_conflicto: EnConflicto, tel_a: dict[str, str], storage_falso: StorageFalso
+) -> None:
+    r = _subir(api, tel_a, en_conflicto.evidencia.id, jpeg())
+    assert (r.status_code, r.json()["title"]) == (422, "EVIDENCIA_DISTINTA")

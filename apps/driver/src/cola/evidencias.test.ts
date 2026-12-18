@@ -11,8 +11,8 @@ function foto(id: string, extra: Partial<FotoPendiente> = {}): FotoPendiente {
   return { id, usuario_id: "U1", entrega_id: "ENT1", clase: "FOTO", sha256: "ab", bytes: datos.byteLength, datos, tipo: "image/jpeg", estado: "pendiente", ...extra };
 }
 
-function entrega(id: string, estado: EventoPendiente["estado"]): EventoPendiente {
-  return { id, usuario_id: "U1", tipo: "ENTREGA", fecha: "2026-12-17", seq: 1, hora_dispositivo: "2026-12-17T15:00:00Z", payload: {}, guia: "G", codigo_mostrado: "G-01", estado, intentos: 0 };
+function entrega(id: string, estado: EventoPendiente["estado"], extra: Partial<EventoPendiente> = {}): EventoPendiente {
+  return { id, usuario_id: "U1", tipo: "ENTREGA", fecha: "2026-12-17", seq: 1, hora_dispositivo: "2026-12-17T15:00:00Z", payload: {}, guia: "G", codigo_mostrado: "G-01", estado, intentos: 0, ...extra };
 }
 
 /** Cliente simulado con la forma de openapi-fetch; `responder` decide por id de evidencia. */
@@ -125,5 +125,61 @@ describe("subirEvidencias (D-20)", () => {
     expect(c.POST).toHaveBeenCalledTimes(2);
     await c.s.subirEvidencias();
     expect(c.POST).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("rechazo que fue a la bandeja del coordinador (3.5, D-09, Pitfall 12)", () => {
+  it("conflicto: las fotos de una ENTREGA rechazada con conflicto suben y se borran con el 200", async () => {
+    await db.eventos_pendientes.add(entrega("ENT1", "rechazado", { conflicto: true, visto: false }));
+    await db.fotos_pendientes.bulkAdd([foto("F1"), foto("F2", { clase: "FIRMA" })]);
+    const c = cliente();
+    expect(await c.s.subirEvidencias()).toEqual({ subidas: 2, pendientes: 0, errores: 0 });
+    expect(llamadas(c.POST).map(([, i]) => i.params.path.evidencia_id).sort()).toEqual(["F1", "F2"]);
+    expect(await db.fotos_pendientes.count()).toBe(0);
+    // El ítem sigue en la cola hasta que el repartidor lo vea: subir sus fotos no lo toca.
+    expect(await db.eventos_pendientes.get("ENT1")).toMatchObject({ estado: "rechazado", conflicto: true });
+  });
+
+  it("conflicto: las fotos de una NOVEDAD rechazada con conflicto también suben", async () => {
+    await db.eventos_pendientes.add(entrega("NOV1", "rechazado", { tipo: "NOVEDAD", conflicto: true }));
+    await db.fotos_pendientes.add(foto("F1", { entrega_id: "NOV1" }));
+    const c = cliente();
+    expect(await c.s.subirEvidencias()).toEqual({ subidas: 1, pendientes: 0, errores: 0 });
+  });
+
+  it.each([
+    ["rechazada sin conflicto", entrega("ENT1", "rechazado", { conflicto: false })],
+    ["rechazada sin el campo (antes de 3.5)", entrega("ENT1", "rechazado")],
+    ["pendiente", entrega("ENT1", "pendiente")],
+    ["enviando", entrega("ENT1", "enviando")],
+  ])("conflicto: con la ENTREGA %s sus fotos se retienen (T-3.3-55)", async (_caso, item) => {
+    await db.eventos_pendientes.add(item);
+    await db.fotos_pendientes.add(foto("F1"));
+    const c = cliente();
+    expect(await c.s.subirEvidencias()).toEqual({ subidas: 0, pendientes: 1, errores: 0 });
+    expect(c.POST).not.toHaveBeenCalled();
+  });
+
+  it("conflicto: borrar de la cola el rechazado (visto) no borra sus fotos; suben en la siguiente pasada (Pitfall 12)", async () => {
+    await db.eventos_pendientes.add(entrega("ENT1", "rechazado", { conflicto: true }));
+    await db.fotos_pendientes.bulkAdd([foto("F1"), foto("F2")]);
+    // Primera pasada sin red: nada sube.
+    const sinRed = cliente(() => new TypeError("Failed to fetch"));
+    expect(await sinRed.s.subirEvidencias()).toEqual({ subidas: 0, pendientes: 2, errores: 0 });
+    // El repartidor lo vio y el ítem sale de la cola.
+    await db.eventos_pendientes.update("ENT1", { visto: true });
+    await db.eventos_pendientes.delete("ENT1");
+    expect(await db.fotos_pendientes.count()).toBe(2);
+    const c = cliente();
+    expect(await c.s.subirEvidencias()).toEqual({ subidas: 2, pendientes: 0, errores: 0 });
+    expect(await db.fotos_pendientes.count()).toBe(0);
+  });
+
+  it("conflicto: un 422 al subir la foto de un rechazado con conflicto se comporta como en 3.3 (queda rechazada)", async () => {
+    await db.eventos_pendientes.add(entrega("ENT1", "rechazado", { conflicto: true }));
+    await db.fotos_pendientes.add(foto("F1"));
+    const c = cliente(() => ({ status: 422, title: "EVIDENCIA_DISTINTA" }));
+    expect(await c.s.subirEvidencias()).toEqual({ subidas: 0, pendientes: 0, errores: 1 });
+    expect(await db.fotos_pendientes.get("F1")).toMatchObject({ estado: "rechazada", motivo: "EVIDENCIA_DISTINTA" });
   });
 });

@@ -159,6 +159,19 @@ jobs:
       E2E_PASS_REPARTIDOR_10: ${{ secrets.E2E_PASS_REPARTIDOR_10 }}
       E2E_USER_REPARTIDOR_11: ${{ secrets.E2E_USER_REPARTIDOR_11 }}
       E2E_PASS_REPARTIDOR_11: ${{ secrets.E2E_PASS_REPARTIDOR_11 }}
+      # Repartidores de 3.5 (Pitfall 9): 12, 13 y 14 grupo del conflicto (dev-driver); 15, 16 y 17 amplían el grupo del cierre.
+      E2E_USER_REPARTIDOR_12: ${{ secrets.E2E_USER_REPARTIDOR_12 }}
+      E2E_PASS_REPARTIDOR_12: ${{ secrets.E2E_PASS_REPARTIDOR_12 }}
+      E2E_USER_REPARTIDOR_13: ${{ secrets.E2E_USER_REPARTIDOR_13 }}
+      E2E_PASS_REPARTIDOR_13: ${{ secrets.E2E_PASS_REPARTIDOR_13 }}
+      E2E_USER_REPARTIDOR_14: ${{ secrets.E2E_USER_REPARTIDOR_14 }}
+      E2E_PASS_REPARTIDOR_14: ${{ secrets.E2E_PASS_REPARTIDOR_14 }}
+      E2E_USER_REPARTIDOR_15: ${{ secrets.E2E_USER_REPARTIDOR_15 }}
+      E2E_PASS_REPARTIDOR_15: ${{ secrets.E2E_PASS_REPARTIDOR_15 }}
+      E2E_USER_REPARTIDOR_16: ${{ secrets.E2E_USER_REPARTIDOR_16 }}
+      E2E_PASS_REPARTIDOR_16: ${{ secrets.E2E_PASS_REPARTIDOR_16 }}
+      E2E_USER_REPARTIDOR_17: ${{ secrets.E2E_USER_REPARTIDOR_17 }}
+      E2E_PASS_REPARTIDOR_17: ${{ secrets.E2E_PASS_REPARTIDOR_17 }}
       E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}
       E2E_PASS_CUENTA_A: ${{ secrets.E2E_PASS_CUENTA_A }}
       E2E_USER_CUENTA_B: ${{ secrets.E2E_USER_CUENTA_B }}
@@ -236,6 +249,43 @@ jobs:
       - name: Repartidor e2e 11 (cierre de ruta)
         if: ${{ env.E2E_USER_REPARTIDOR_11 != '' && env.E2E_PASS_REPARTIDOR_11 != '' }}
         run: ./scripts/sembrar-usuario-repartidor.sh dev 11
+      # Repartidores de 3.5 (conflicto sin red y grupo ampliado del cierre). Sin sus secretos se saltan con aviso.
+      - name: Aviso sin secretos del repartidor e2e 12
+        if: ${{ env.E2E_USER_REPARTIDOR_12 == '' || env.E2E_PASS_REPARTIDOR_12 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_12 o E2E_PASS_REPARTIDOR_12, se omite la siembra del repartidor 12."
+      - name: Repartidor e2e 12 (conflicto sin red)
+        if: ${{ env.E2E_USER_REPARTIDOR_12 != '' && env.E2E_PASS_REPARTIDOR_12 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 12
+      - name: Aviso sin secretos del repartidor e2e 13
+        if: ${{ env.E2E_USER_REPARTIDOR_13 == '' || env.E2E_PASS_REPARTIDOR_13 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_13 o E2E_PASS_REPARTIDOR_13, se omite la siembra del repartidor 13."
+      - name: Repartidor e2e 13 (conflicto sin red)
+        if: ${{ env.E2E_USER_REPARTIDOR_13 != '' && env.E2E_PASS_REPARTIDOR_13 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 13
+      - name: Aviso sin secretos del repartidor e2e 14
+        if: ${{ env.E2E_USER_REPARTIDOR_14 == '' || env.E2E_PASS_REPARTIDOR_14 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_14 o E2E_PASS_REPARTIDOR_14, se omite la siembra del repartidor 14."
+      - name: Repartidor e2e 14 (conflicto sin red)
+        if: ${{ env.E2E_USER_REPARTIDOR_14 != '' && env.E2E_PASS_REPARTIDOR_14 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 14
+      - name: Aviso sin secretos del repartidor e2e 15
+        if: ${{ env.E2E_USER_REPARTIDOR_15 == '' || env.E2E_PASS_REPARTIDOR_15 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_15 o E2E_PASS_REPARTIDOR_15, se omite la siembra del repartidor 15."
+      - name: Repartidor e2e 15 (cierre de ruta)
+        if: ${{ env.E2E_USER_REPARTIDOR_15 != '' && env.E2E_PASS_REPARTIDOR_15 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 15
+      - name: Aviso sin secretos del repartidor e2e 16
+        if: ${{ env.E2E_USER_REPARTIDOR_16 == '' || env.E2E_PASS_REPARTIDOR_16 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_16 o E2E_PASS_REPARTIDOR_16, se omite la siembra del repartidor 16."
+      - name: Repartidor e2e 16 (cierre de ruta)
+        if: ${{ env.E2E_USER_REPARTIDOR_16 != '' && env.E2E_PASS_REPARTIDOR_16 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 16
+      - name: Aviso sin secretos del repartidor e2e 17
+        if: ${{ env.E2E_USER_REPARTIDOR_17 == '' || env.E2E_PASS_REPARTIDOR_17 == '' }}
+        run: echo "Faltan los secretos E2E_USER_REPARTIDOR_17 o E2E_PASS_REPARTIDOR_17, se omite la siembra del repartidor 17."
+      - name: Repartidor e2e 17 (cierre de ruta)
+        if: ${{ env.E2E_USER_REPARTIDOR_17 != '' && env.E2E_PASS_REPARTIDOR_17 != '' }}
+        run: ./scripts/sembrar-usuario-repartidor.sh dev 17
       # Repartidores A y B del simulacro de la compuerta 3.1; sin sus secretos se omite (la compuerta lo dirá al correr).
       - name: Repartidores del simulacro 3.1
         if: ${{ env.SIMULACRO_USER_A != '' && env.SIMULACRO_USER_B != '' }}

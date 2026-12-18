@@ -342,6 +342,25 @@ describe("fotos de entregas rechazadas (IN-03, Pitfall 8)", () => {
     expect(await idsFotos()).toEqual(["f-aceptada", "f-vista"]);
   });
 
+  it("conflicto: al reemplazar un día borra la ENTREGA rechazada con conflicto y vista pero no sus fotos (Pitfall 12)", async () => {
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    await db.eventos_pendientes.bulkAdd([entrega("conflicto", { estado: "rechazado", conflicto: true, visto: true }), entrega("vista", { estado: "rechazado", visto: true })]);
+    await db.fotos_pendientes.bulkAdd([foto("f-conflicto", "conflicto"), foto("f-vista", "vista")]);
+    GET.mockResolvedValueOnce({ data: respuesta(TRES, "v2") });
+    await descargarRuta();
+    expect(await db.eventos_pendientes.count()).toBe(0);
+    expect(await idsFotos()).toEqual(["f-conflicto"]);
+  });
+
+  it("conflicto: borrarDatosLocales no sale mientras las fotos de un rechazado con conflicto y visto sigan por subir", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    await db.eventos_pendientes.add(entrega("conflicto", { estado: "rechazado", conflicto: true, visto: true }));
+    await db.fotos_pendientes.add(foto("f-conflicto", "conflicto"));
+    await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
+    expect(await idsFotos()).toEqual(["f-conflicto"]);
+  });
+
   it("borrarDatosLocales no borra las fotos de la ENTREGA rechazada y vista de otro usuario", async () => {
     await db.meta.put({ clave: "usuario_id", valor: "U1" });
     await db.eventos_pendientes.add(entrega("vista-u9", { usuario_id: "U9", estado: "rechazado", visto: true }));
