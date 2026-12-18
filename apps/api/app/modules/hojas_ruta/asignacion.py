@@ -12,6 +12,12 @@
   `idempotente` (savepoint): si el segundo falla, no queda ninguno. La hoja vigente del bulto solo la escribe
   `registrar_evento` (regla 3).
 
+Intentos agotados (fase 3.4, D-06, D-07): un bulto que sería ASIGNABLE, o que está DEVUELTO_BODEGA esperando
+al coordinador (D-16), cuyo envío agotó sus intentos (`envios.intentos.politica_del_envio` con `ahora`) se
+lee como INTENTOS_AGOTADOS con los intentos usados / máximo y el vencimiento de la ventana; el ASIGNADO lo
+rechaza `registrar_evento` con 409 INTENTOS_AGOTADOS en toda puerta (asignar y mover). En ASIGNABLE va la
+fecha acordada vigente, de referencia (D-08, D-10).
+
 Los avisos no bloquean (D-10, D-11): ZONA_FUERA (municipio del envío fuera de los del repartidor, solo si su
 lista no está vacía, P5), SIN_ZONA, VENCIDO / VENCE_HOY (fecha límite contra `ahora` del servidor, en Bogotá),
 CAPACIDAD_SUPERADA (bultos de la hoja + 1 > capacidad del vehículo) y OTRA_HOJA (otro bulto del envío en la
@@ -37,6 +43,7 @@ from app.modules.bodega.esquemas import CandidatoBultoOut
 from app.modules.envios.errores import HojaCerrada, HojaInvalida, TransicionInvalida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.envios.intentos import politica_del_envio
 from app.modules.envios.resolver import BultoIdentificado, Terminal, identificar_bulto
 from app.modules.envios.servicio import registrar_evento
 from app.modules.envios.vencimientos import es_vencido, vence_hoy
@@ -66,6 +73,7 @@ from app.modules.recepcion.lecturas import bodega_principal
 
 _ASIGNADO = EstadoOperativo.ASIGNADO.value
 _RETENIDO = EstadoOperativo.BLOQUEADO_BODEGA.value
+_DEVUELTO = EstadoOperativo.DEVUELTO_BODEGA.value
 _CERRADA = "CERRADA"
 
 # Lo que la pantalla muestra del bulto y lo que deciden el resultado y los avisos, en una sola consulta. Sin
@@ -73,8 +81,9 @@ _CERRADA = "CERRADA"
 # bodega/clasificacion.py. El motivo del retenido es el del último BLOQUEADO del bulto (bodega/retenidos.py).
 # `otra` es la hoja de otro bulto del envío con otro repartidor (OTRA_HOJA); `vigente`, la hoja del bulto.
 # Ocupación, «N de M» y OTRA_HOJA (y `_EN_HOJA`) cuentan solo los bultos de la hoja por recibir (ASIGNADO)
-# o con el repartidor (custodia REPARTIDOR). Los entregados, devueltos a bodega o faltantes conservan la
-# hoja (ADR-029 §2) pero ya no ocupan el vehículo ni están pendientes (WR-02 de la revisión de 3.1).
+# o con el repartidor (custodia REPARTIDOR). Los entregados y faltantes conservan la hoja (ADR-029 §2) pero ya
+# no ocupan el vehículo ni están pendientes (WR-02 de la revisión de 3.1); el RETORNO_BODEGA limpia la hoja
+# vigente (D-10 de 3.4), así que un DEVUELTO_BODEGA ya no está en ninguna.
 _DETALLE = text(
     "select e.municipio_codigo, m.nombre as municipio, c.nombre as cuenta, e.zona_id, e.fecha_limite,"
     " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
@@ -118,7 +127,7 @@ def leer_para_asignar(
     s: Session, principal: Principal, hoja_id: uuid.UUID, *, codigo: str, ahora: datetime | None = None
 ) -> LecturaAsignacionOut:
     """Qué es lo leído para esta hoja y qué avisos mostrar (D-09..D-13). No escribe nada; 404 si la hoja no
-    existe. `ahora` (por defecto la hora del servidor) decide VENCIDO / VENCE_HOY."""
+    existe. `ahora` (por defecto la hora del servidor) decide VENCIDO / VENCE_HOY y los intentos agotados."""
     fijar_contexto(s, principal)
     hoja = hoja_sin_candado(s, hoja_id)
     identificado = identificar_bulto(s, codigo, admite=ADMITE_ASIGNAR)
@@ -204,15 +213,27 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
         )
     # Un ASIGNADO sin hoja vigente (CORRECCION o sembrado sin payload) no está en ninguna hoja: se asigna
     # liberándolo antes sin hoja (WR-03; ADR-029 §3 y A5).
-    if b.estado in ADMITE_ASIGNAR or (b.estado == _ASIGNADO and d["vigente_id"] is None):
-        return LecturaAsignacionOut(
-            resultado="ASIGNABLE",
-            avisos=_avisos(d, hoja, ahora),
-            en_esta_hoja=f"{del_envio + 1} de {b.total_bultos}",
-            ocupacion=f"{en_hoja + 1} de {hoja.capacidad}",
-            otra_hoja=_otra_hoja(d, "otra"),
-            **comun,
-        )
+    asignable = b.estado in ADMITE_ASIGNAR or (b.estado == _ASIGNADO and d["vigente_id"] is None)
+    if asignable or b.estado == _DEVUELTO:
+        politica = politica_del_envio(s, b.envio_id, ahora)
+        if politica.agotado:  # D-06, D-07: el devuelto agotado espera al coordinador (D-16)
+            return LecturaAsignacionOut(
+                resultado="INTENTOS_AGOTADOS",
+                intentos_usados=politica.usados,
+                intentos_maximo=politica.maximo,
+                ventana_vence=politica.ventana_vence,
+                **comun,
+            )
+        if asignable:
+            return LecturaAsignacionOut(
+                resultado="ASIGNABLE",
+                avisos=_avisos(d, hoja, ahora),
+                en_esta_hoja=f"{del_envio + 1} de {b.total_bultos}",
+                ocupacion=f"{en_hoja + 1} de {hoja.capacidad}",
+                otra_hoja=_otra_hoja(d, "otra"),
+                fecha_acordada=politica.fecha_acordada,
+                **comun,
+            )
     if b.estado == _ASIGNADO and d["vigente_id"] is not None:
         return LecturaAsignacionOut(
             resultado="EN_OTRA_HOJA", otra_hoja=_otra_hoja(d, "vigente"), movible=True, **comun

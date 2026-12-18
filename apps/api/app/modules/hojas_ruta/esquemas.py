@@ -134,6 +134,7 @@ ResultadoAsignacion = Literal[
     "LEER_CODIGO_BULTO",
     "NO_ENCONTRADO",
     "AGOTADO",
+    "INTENTOS_AGOTADOS",
 ]
 AvisoAsignacion = Literal["ZONA_FUERA", "SIN_ZONA", "VENCIDO", "VENCE_HOY", "CAPACIDAD_SUPERADA", "OTRA_HOJA"]
 
@@ -153,7 +154,14 @@ class LecturaAsignacionOut(BaseModel):
     - ASIGNABLE: se puede asignar a esta hoja, con sus `avisos` (no bloquean, D-10, D-11).
     - EN_ESTA_HOJA: ya está en esta hoja; EN_OTRA_HOJA: asignado en otra (`otra_hoja`, `movible`, D-12).
     - RETENIDO: BLOQUEADO_BODEGA con el motivo vigente; NO_ASIGNABLE: otro estado (`estado_bulto`).
-    - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar.
+    - AMBIGUO (`candidatos`), LEER_CODIGO_BULTO, NO_ENCONTRADO, AGOTADO: nada que asignar. AGOTADO (3.1) es
+      «todos los bultos de la guía ya están en esta hoja»; no tiene que ver con los intentos.
+    - INTENTOS_AGOTADOS (fase 3.4, D-06, D-07): el envío agotó los intentos del contrato (`intentos_usados`
+      de `intentos_maximo`, o la ventana venció el `ventana_vence`); no se asigna hasta que el coordinador
+      decida (intento extra). Es la excepción a «los avisos no bloquean»: la API lo rechaza también al
+      escribir (409 INTENTOS_AGOTADOS); la lectura solo informa.
+    - `fecha_acordada` (D-08, D-10): en ASIGNABLE, la fecha acordada vigente con el destinatario; solo de
+      referencia, no bloquea ni crea la hoja de ese día.
 
     `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
     cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
@@ -179,6 +187,10 @@ class LecturaAsignacionOut(BaseModel):
     motivo_retenido: str | None = None
     elegido_por_guia: bool = False
     candidatos: list[CandidatoBultoOut] = []
+    intentos_usados: int | None = None
+    intentos_maximo: int | None = None
+    ventana_vence: date | None = None
+    fecha_acordada: date | None = None
 
 
 class AsignacionIn(BaseModel):
