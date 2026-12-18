@@ -53,8 +53,12 @@ Arranque con una zona por municipio (D-19), con el código estable que siembra e
 | DANO | Bulto dañado | Novedad | LUCG | — |
 | REPROGRAMADO_DESTINATARIO | Reprogramado por el destinatario | Reprogramado | DESTINATARIO | — |
 | OTRO | Otras novedades | Novedad | OTRO | Otros |
+| RECEPTOR_NO_AUTORIZADO | Solo estaba un tercero sin autorización | No entregado | DESTINATARIO | — |
+| RECAUDO_INCOMPLETO | No pagó el valor completo | No entregado | DESTINATARIO | — |
 
 Notas:
+
+- `RECEPTOR_NO_AUTORIZADO` (cierra 3.3 D-12) y `RECAUDO_INCOMPLETO` (cierra 3.3 D-14) llegan con la migración 0025. La evidencia que exige cada causa (`exige_foto`, `exige_nota`) está en ADR-033 §5; `RECAUDO_INCOMPLETO` no cobra nada y el recaudo sigue PENDIENTE.
 
 - «Apagado» es alias de `NO_CONTACTABLE`: el informe lista «No contactable / Apagado» como una sola razón.
 - Los motivos de devolución de la CRC (Desconocido, Rehusado, No reside, No reclamado, Dirección errada, Otros) son alias, sin estados nuevos (HP-07). Mapa adoptado por el desarrollador en nombre de LUCG (A2), base de los reportes CRC de 3.3: Rehusado → `RECHAZADO`; Dirección errada, Desconocido y No reside → `DIRECCION_INCORRECTA`; No reclamado → `AUSENTE`; Otros → `OTRO`.
