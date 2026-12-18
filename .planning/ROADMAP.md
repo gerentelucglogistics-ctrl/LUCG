@@ -842,7 +842,7 @@ Plans:
 - [x] 03.5-06-PLAN.md — (ola 2) registro idempotente del conflicto y evidencias declaradas contra él
 - [x] 03.5-07-PLAN.md — (ola 3) gancho en /sync/eventos, campo aditivo conflicto y Sentry para técnicos
 - [x] 03.5-08-PLAN.md — (ola 3) lectura de la bandeja: lista, contador y detalle sin documento
-- [ ] 03.5-09-PLAN.md — (ola 4) aplicar y descartar; caso guía de punta a punta; umbral de cobertura
+- [x] 03.5-09-PLAN.md — (ola 4) aplicar y descartar; caso guía de punta a punta; umbral de cobertura
 - [ ] 03.5-10-PLAN.md — (ola 5) cliente regenerado y consultas de la consola
 - [ ] 03.5-11-PLAN.md — (ola 6) consola: menú con contador, bandeja, detalle y diálogos
 - [ ] 03.5-12-PLAN.md — (ola 6) consola: «N conflictos» en hoja y envío; fecha máxima en Novedades
