@@ -45,6 +45,19 @@ jobs:
       E2E_PASS_REPARTIDOR_10: ${{ secrets.E2E_PASS_REPARTIDOR_10 }}
       E2E_USER_REPARTIDOR_11: ${{ secrets.E2E_USER_REPARTIDOR_11 }}
       E2E_PASS_REPARTIDOR_11: ${{ secrets.E2E_PASS_REPARTIDOR_11 }}
+      # Repartidores de 3.5 (Pitfall 9): 12, 13 y 14 grupo del conflicto (dev-driver); 15, 16 y 17 amplían el grupo del cierre.
+      E2E_USER_REPARTIDOR_12: ${{ secrets.E2E_USER_REPARTIDOR_12 }}
+      E2E_PASS_REPARTIDOR_12: ${{ secrets.E2E_PASS_REPARTIDOR_12 }}
+      E2E_USER_REPARTIDOR_13: ${{ secrets.E2E_USER_REPARTIDOR_13 }}
+      E2E_PASS_REPARTIDOR_13: ${{ secrets.E2E_PASS_REPARTIDOR_13 }}
+      E2E_USER_REPARTIDOR_14: ${{ secrets.E2E_USER_REPARTIDOR_14 }}
+      E2E_PASS_REPARTIDOR_14: ${{ secrets.E2E_PASS_REPARTIDOR_14 }}
+      E2E_USER_REPARTIDOR_15: ${{ secrets.E2E_USER_REPARTIDOR_15 }}
+      E2E_PASS_REPARTIDOR_15: ${{ secrets.E2E_PASS_REPARTIDOR_15 }}
+      E2E_USER_REPARTIDOR_16: ${{ secrets.E2E_USER_REPARTIDOR_16 }}
+      E2E_PASS_REPARTIDOR_16: ${{ secrets.E2E_PASS_REPARTIDOR_16 }}
+      E2E_USER_REPARTIDOR_17: ${{ secrets.E2E_USER_REPARTIDOR_17 }}
+      E2E_PASS_REPARTIDOR_17: ${{ secrets.E2E_PASS_REPARTIDOR_17 }}
       E2E_TOKEN_ADMIN: ${{ secrets.E2E_TOKEN_ADMIN }}
       # Usuarios externos de las cuentas e2e A y B (plan 2.1-17); sin ellos rls-externos.spec.ts se salta.
       E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}
