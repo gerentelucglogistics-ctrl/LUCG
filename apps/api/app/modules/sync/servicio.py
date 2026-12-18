@@ -104,6 +104,7 @@ def registrar_lote(
             dispositivo_id=telefono.dispositivo_id,
             revocado_en=telefono.revocado_en if telefono.estado == REVOCADO else None,
             ahora=datetime.now(UTC),
+            lote_id=lote.lote_id,
         )
         items = [_procesar(s, ctx, i).model_dump(mode="json") for i in lote.items]
         return {"lote_id": str(lote.lote_id), "items": items}

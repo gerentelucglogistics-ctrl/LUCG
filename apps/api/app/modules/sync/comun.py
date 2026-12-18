@@ -3,7 +3,8 @@
 Vive aparte de `sync.tipos` para que los módulos con manejadores propios (`entregas`) lo importen sin ciclo:
 `sync.tipos` registra sus manejadores y los importa; ellos importan de aquí, nunca de `sync.tipos`.
 
-- `ContextoLote`: usuario de la sesión, hoja de hoy (FOR SHARE), teléfono, revocación y hora del servidor.
+- `ContextoLote`: usuario de la sesión, hoja de hoy (FOR SHARE), teléfono, revocación, hora del servidor y
+  `lote_id` (el primer lote de un conflicto, fase 3.5).
 - `evento_id_sync`: id del evento que deja un ítem, `uuid5(NAMESPACE_SYNC, "<usuario>:<ítem>")`.
 - `evento_previo`: el evento ya registrado con ese id (reenvío → duplicado o ITEM_REUTILIZADO).
 - `hora_absurda`: marca del servidor si la hora del teléfono no es creíble (margen de 10 min).
@@ -42,6 +43,7 @@ class ContextoLote:
     dispositivo_id: str  # el del teléfono registrado de la sesión
     revocado_en: datetime | None  # el teléfono fue revocado: los ítems que se procesan se anotan (D-02)
     ahora: datetime
+    lote_id: uuid.UUID  # el lote en curso; se guarda en el conflicto de un ítem rechazado (D-02)
 
 
 Manejador = Callable[[Session, ContextoLote, ItemSyncIn], ItemSyncOut]
