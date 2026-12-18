@@ -5,7 +5,14 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "../lib/prueba";
 import fuente from "./DialogosRutas.tsx?raw";
-import { DialogoCambiarVehiculo, DialogoMover, DialogoNuevaHoja, DialogoSalida, type HojaDialogo } from "./DialogosRutas";
+import {
+  DialogoCambiarVehiculo,
+  DialogoFaltante,
+  DialogoMover,
+  DialogoNuevaHoja,
+  DialogoSalida,
+  type HojaDialogo,
+} from "./DialogosRutas";
 
 const GET = vi.fn();
 const POST = vi.fn();
@@ -353,6 +360,58 @@ describe("DialogoMover", () => {
     act(() => onlineManager.setOnline(false));
     abrir();
     expect(boton("Mover a esta hoja")).toBeDisabled();
+  });
+});
+
+describe("DialogoFaltante (D-11)", () => {
+  const FALTANTE = "/api/v1/hojas-ruta/{hoja_id}/faltantes";
+  const abrir = () => {
+    const alCerrar = vi.fn();
+    renderConConsulta(
+      <DialogoFaltante
+        hojaId="h1"
+        bulto={{ bulto_id: "b2", guia: "LUCG-000123", codigo_mostrado: "LUCG-000123-2" }}
+        abierto
+        alCerrar={alCerrar}
+      />,
+    );
+    return { alCerrar };
+  };
+
+  it("sin observación muestra el error junto al campo y no llama a la API", async () => {
+    abrir();
+    await userEvent.click(boton("Confirmar faltante"));
+    expect(screen.getByLabelText("Observación")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/Es obligatoria/)).toBeInTheDocument();
+    expect(POST).not.toHaveBeenCalled();
+  });
+
+  it("reintentar la misma observación reusa la clave; cambiarla es otra intención", async () => {
+    POST.mockRejectedValueOnce(new Error("red"));
+    POST.mockRejectedValueOnce(new Error("red"));
+    POST.mockResolvedValueOnce(ok({ bulto_id: "b2", estado_bulto: "FALTANTE", responsable_id: "u1" }));
+    abrir();
+    const campo = screen.getByLabelText("Observación");
+    expect(campo).toHaveAttribute("maxLength", "500");
+    await userEvent.type(campo, "No está en el vehículo");
+    await userEvent.click(boton("Confirmar faltante"));
+    await screen.findByText(/No pudimos confirmar el faltante/);
+    await userEvent.click(boton("Confirmar faltante"));
+    await waitFor(() => expect(llamadas(POST, FALTANTE)).toHaveLength(2));
+    await userEvent.type(campo, " ni en la bodega");
+    await userEvent.click(boton("Confirmar faltante"));
+    expect(await screen.findByText("Faltante confirmado")).toBeInTheDocument();
+    const [a, b, c] = llamadas(POST, FALTANTE);
+    expect(a.params.path.hoja_id).toBe("h1");
+    expect(b.params.header["Idempotency-Key"]).toBe(a.params.header["Idempotency-Key"]);
+    expect(c.params.header["Idempotency-Key"]).not.toBe(a.params.header["Idempotency-Key"]);
+    expect(c.body).toEqual({ bulto_id: "b2", observacion: "No está en el vehículo ni en la bodega" });
+  });
+
+  it("sin red no deja confirmar", () => {
+    act(() => onlineManager.setOnline(false));
+    abrir();
+    expect(boton("Confirmar faltante")).toBeDisabled();
   });
 });
 

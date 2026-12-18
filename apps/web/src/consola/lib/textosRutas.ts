@@ -1,5 +1,10 @@
+import type { components } from "@lucg/api-client";
 import type { AvisoAsignacion, AvisoHoja, ResultadoAsignacion } from "./consultas";
 import { ErrorApi, textoError } from "./errores";
+
+type RetornoOut = components["schemas"]["RetornoOut"];
+export type ResultadoRetorno = RetornoOut["resultado"];
+export type MotivoSinDecision = NonNullable<RetornoOut["motivo_sin_decision"]>;
 
 // Textos de vehículos y hojas de ruta (3.1): solo presentación de los códigos estables de la API (reglas 5 y 8). La
 // API decide aptitud, avisos y resultados; un código nuevo cae al `detail` de la API o a un texto genérico.
@@ -57,6 +62,45 @@ export const TEXTO_RESULTADO_ASIGNACION: Record<ResultadoAsignacion, string> = {
 };
 
 /**
+ * Resultado de escanear un bulto que vuelve en el cierre (3.4, D-09). RETORNADO depende de lo que decidió la API
+ * (`textoRetornado`); los demás son rechazos sin escritura.
+ */
+export const TEXTO_RESULTADO_RETORNO: Record<Exclude<ResultadoRetorno, "RETORNADO">, string> = {
+  YA_RETORNADO: "Ya retornado: el bulto ya volvió a bodega en esta hoja.",
+  DE_OTRA_HOJA: "De otra hoja: el bulto no pertenece a esta hoja de ruta.",
+  ENTREGADO: "Entregado: el bulto figura entregado y no se retorna.",
+  NO_RETORNABLE: "No se puede retornar: el bulto no admite retorno en su estado actual.",
+  AMBIGUO: "Ambiguo: el código corresponde a varios bultos. Lea el rótulo de la caja.",
+  LEER_CODIGO_BULTO: "El envío tiene varios bultos: lee el código del bulto.",
+  NO_ENCONTRADO: "No encontramos ningún bulto con ese código.",
+};
+
+/** Por qué el retorno no quedó disponible para otra hoja (D-16): lo decide la API. */
+const TEXTO_SIN_DECISION: Record<MotivoSinDecision, string> = {
+  AGOTADO: "Retornado · intentos agotados: espera al coordinador",
+  DANO: "Retornado · bulto dañado: espera al coordinador",
+  SIN_ZONA: "Retornado · el envío no tiene zona: espera al coordinador",
+};
+
+/** Texto de un RETORNADO según la decisión automática que tomó (o no) la API. */
+export function textoRetornado(decisionAutomatica: boolean, motivo: MotivoSinDecision | null | undefined): string {
+  if (decisionAutomatica) return "Retornado · disponible para la próxima hoja";
+  return motivo ? TEXTO_SIN_DECISION[motivo] : "Retornado · espera al coordinador";
+}
+
+/** Textos del cierre de la hoja (D-11..D-14). */
+export const TEXTOS_CIERRE = {
+  instruccionTelefono: "Pide al repartidor que abra la app con señal antes de escanear lo que vuelve.",
+  telefonoSinSubir: (n: number, hora: string) =>
+    `El teléfono reportó ${n === 1 ? "1 registro" : `${n} registros`} sin subir a las ${hora}.`,
+  sinSincronizar: (hora: string) => `Sin sincronizar desde ${hora}.`,
+  telefonoNunca: "El teléfono del repartidor aún no ha sincronizado.",
+  faltanPorResolver: (n: number) => (n === 1 ? "Falta 1 bulto por resolver." : `Faltan ${n} bultos por resolver.`),
+  seDesasignan: "Se desasignan al registrar el regreso",
+  regresoRegistrado: "Regreso registrado. La hoja quedó cerrada.",
+} as const;
+
+/**
  * Teléfono del repartidor en la consola (3.2, D-02). Textos neutros (PR-11): revocar un teléfono es una tarea
  * operativa (cambio o pérdida del equipo), no una sanción.
  */
@@ -99,6 +143,10 @@ const TEXTO_ERROR: Record<string, string> = {
   PLACA_DUPLICADA: "Ya existe un vehículo con esa placa.",
   POR_DEFECTO_DUPLICADO: "El repartidor ya tiene otro vehículo por defecto.",
   BULTO_NO_ENCONTRADO: "No encontramos ese bulto.",
+  CIERRE_CON_PENDIENTES: "La hoja tiene bultos sin resolver: retórnelos o confirme el faltante.",
+  KM_REGRESO_INVALIDO: "El kilometraje del regreso no puede ser menor que el de la salida.",
+  HOJA_NO_EN_CURSO: "La hoja de ruta no está en curso.",
+  NO_ES_DE_ESTA_HOJA: "El bulto no está en esta hoja de ruta.",
   IDEMPOTENCY_KEY_REUTILIZADA:
     "Un intento anterior con otros datos pudo quedar guardado. Cierra el diálogo y revisa la lista antes de repetirlo.",
 };
