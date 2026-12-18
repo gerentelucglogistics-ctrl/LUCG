@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,12 +12,16 @@ const CUENTAS = [
 ];
 const signOut = vi.fn();
 let yoPrueba: Record<string, unknown> = { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" };
+let abiertos = 0;
+const pedidas: string[] = [];
 vi.mock("../lib", () => ({
   api: {
-    GET: async (ruta: string) =>
-      ruta === "/api/v1/cuentas"
-        ? { data: CUENTAS }
-        : { data: yoPrueba },
+    GET: async (ruta: string) => {
+      pedidas.push(ruta);
+      if (ruta === "/api/v1/cuentas") return { data: CUENTAS };
+      if (ruta === "/api/v1/conflictos/resumen") return { data: { abiertos } };
+      return { data: yoPrueba };
+    },
   },
   supabase: { auth: { signOut: (...a: unknown[]) => signOut(...a) } },
 }));
@@ -49,6 +53,8 @@ const conIndice = (
 
 afterEach(() => {
   yoPrueba = { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" };
+  abiertos = 0;
+  pedidas.length = 0;
   act(() => onlineManager.setOnline(true));
 });
 
@@ -146,6 +152,44 @@ describe("Marco", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salir" }));
     expect(signOut).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(cliente.getQueryCache().getAll()).toHaveLength(0));
+  });
+
+  describe("contador de conflictos (fase 3.5, D-04)", () => {
+    const resumenPedido = () => pedidas.includes("/api/v1/conflictos/resumen");
+
+    it("con conflictos.ver la entrada «Conflictos» muestra los abiertos que da /conflictos/resumen", async () => {
+      yoPrueba = { usuario: "ana", permisos: ["seguimiento.ver", "conflictos.ver"] };
+      abiertos = 3;
+      renderConConsulta(ui, { ruta: "/consola/imile" });
+      const [entrada] = await screen.findAllByRole("link", { name: /^Conflictos/ });
+      expect(await within(entrada!).findByText("3")).toBeInTheDocument();
+      expect(entrada).toHaveAccessibleName("Conflictos 3 conflictos abiertos");
+      expect(entrada).toHaveAttribute("href", expect.stringMatching(/^\/consola\/rutas\/conflictos(\?|$)/));
+    });
+
+    it("con 0 abiertos no hay insignia", async () => {
+      yoPrueba = { usuario: "ana", permisos: ["seguimiento.ver", "conflictos.ver"] };
+      renderConConsulta(ui, { ruta: "/consola/imile" });
+      await waitFor(() => expect(resumenPedido()).toBe(true));
+      const [entrada] = await screen.findAllByRole("link", { name: "Conflictos" });
+      expect(entrada).toHaveTextContent(/^Conflictos$/);
+    });
+
+    it("bodega (sin conflictos.ver) no ve la entrada ni pide el contador", async () => {
+      yoPrueba = { usuario: "beto", permisos: ["envios.ver", "hojas_ruta.ver", "novedades.ver"] };
+      abiertos = 3;
+      renderConConsulta(ui, { ruta: "/consola/imile" });
+      await screen.findByText("beto");
+      await waitFor(() => expect(screen.queryByRole("link", { name: /^Conflictos/ })).not.toBeInTheDocument());
+      expect(screen.getAllByRole("link", { name: "Novedades" })).not.toHaveLength(0);
+      expect(resumenPedido()).toBe(false);
+    });
+
+    it("mientras /yo carga la entrada se ve, pero el contador no se pide", () => {
+      renderConConsulta(ui, { ruta: "/consola/imile" });
+      expect(screen.getAllByRole("link", { name: "Conflictos" })).not.toHaveLength(0);
+      expect(resumenPedido()).toBe(false);
+    });
   });
 
   describe("índice de la consola (Pitfall 10)", () => {
