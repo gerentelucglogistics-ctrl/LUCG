@@ -178,7 +178,8 @@ def test_registrar_telefono_desactivado_sin_declarar_evidencias(
 ) -> None:
     """WR-05 (opción 2): el conflicto de un teléfono revocado se registra (hecho de la calle, ADR-034 §1) pero
     sin declarar sus evidencias; con WR-02 el ítem responde `conflicto = false` y el teléfono trata sus fotos
-    como las de un rechazo técnico. La carrera de dos lotes tampoco lo promete; solo el primero va a Sentry."""
+    como las de un rechazo técnico. La carrera de dos lotes tampoco lo promete; solo el primero va a
+    Sentry."""
     mensajes: list[str] = []
     monkeypatch.setattr(sentry_sdk, "capture_message", lambda m, *_a, **_k: mensajes.append(m))
     c = item_entrega_cerrada

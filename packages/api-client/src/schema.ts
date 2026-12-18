@@ -2966,7 +2966,7 @@ export interface components {
         };
         /**
          * AvisoBultoOut
-         * @description Aviso de un bulto cuyo estado cambió desde el rechazo (Pitfall 6).
+         * @description Aviso de un bulto cuyo estado cambió desde el rechazo (Pitfall 6), o informativo de WR-05.
          */
         AvisoBultoOut: {
             /**
@@ -2978,7 +2978,7 @@ export interface components {
              * Codigo
              * @enum {string}
              */
-            codigo: "YA_ENTREGADO" | "TERMINAL" | "EN_BODEGA" | "OTRA_HOJA";
+            codigo: "YA_ENTREGADO" | "TERMINAL" | "EN_BODEGA" | "OTRA_HOJA" | "SIN_RELACION" | "TELEFONO_REVOCADO";
             estado: components["schemas"]["EstadoOperativo"];
         };
         /**
