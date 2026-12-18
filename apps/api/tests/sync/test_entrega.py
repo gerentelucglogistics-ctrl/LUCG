@@ -845,7 +845,7 @@ def test_contrato_de_la_fecha_de_la_entrega_no_del_dia_en_que_sube(
     _contrato_nuevo_desde_hoy(s, lista.cuenta_id)
     # El bulto se asignó antes de ayer: la hora de ayer del teléfono es creíble (la `hora_servidor` del
     # ASIGNADO la pone el reloj de la base y no se puede llevar al pasado en la prueba).
-    monkeypatch.setattr(comun, "ultimo_asignado", lambda _s, _b: datetime.now(UTC) - timedelta(days=2))
+    monkeypatch.setattr(comun, "ultimo_asignado", lambda _s, _b, **_k: datetime.now(UTC) - timedelta(days=2))
     ayer = datetime.now(UTC) - timedelta(days=1)
     assert registrar_entrega(s, contexto(hoja=None), _item(lista, hora=ayer)).resultado == "aceptado"
 

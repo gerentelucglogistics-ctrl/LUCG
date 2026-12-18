@@ -10,13 +10,14 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.modules.conflictos.registro import PrevioConflicto, huella, previo, registrar
 from app.modules.sync.comun import evento_id_sync
-from app.modules.sync.errores import ITEM_REUTILIZADO
+from app.modules.sync.errores import ITEM_REUTILIZADO, RechazoSync
 from tests.conflictos.conftest import (
     DOCUMENTO,
     EntregaCerrada,
@@ -150,7 +151,8 @@ def test_registrar_evidencias_invalidas_deja_el_conflicto_sin_ellas(
 ) -> None:
     c = item_entrega_cerrada
     invalidas = c.item.model_copy(update={"payload": {**c.item.payload, "evidencias": [{"id": "x"}]}})
-    assert registrar(sesion_lucg, c.ctx, invalidas, "HOJA_CERRADA") is True
+    assert registrar(sesion_lucg, c.ctx, invalidas, "HOJA_CERRADA") is False  # WR-02: no se promete
+    assert _conflicto(sesion_lucg, _id(c))["estado"] == "ABIERTO"
     assert sesion_lucg.execute(_EVIDENCIAS, {"e": c.item.id}).all() == []
     vacias = c.item.model_copy(update={"id": uuid.uuid4(), "payload": {**c.item.payload, "evidencias": []}})
     assert registrar(sesion_lucg, c.ctx, vacias, "HOJA_CERRADA") is True
@@ -164,7 +166,7 @@ def test_registrar_evidencia_ya_usada_por_otro_item(
     c = item_entrega_cerrada
     registrar(sesion_lucg, c.ctx, c.item, "HOJA_CERRADA")
     otro = c.item.model_copy(update={"id": uuid.uuid4()})
-    assert registrar(sesion_lucg, c.ctx, otro, "HOJA_CERRADA") is True
+    assert registrar(sesion_lucg, c.ctx, otro, "HOJA_CERRADA") is False  # WR-02: no se promete
     assert _conflicto(sesion_lucg, evento_id_sync(c.ctx.actor, otro.id))["estado"] == "ABIERTO"
     assert sesion_lucg.execute(_EVIDENCIAS, {"e": otro.id}).all() == []
     assert len(sesion_lucg.execute(_EVIDENCIAS, {"e": c.item.id}).all()) == 2
@@ -243,3 +245,31 @@ def test_sube_la_foto_declarada_contra_el_conflicto(
         headers={**tel, "Idempotency-Key": str(otra)},
     )
     assert (r.status_code, r.json()["title"]) == (422, "EVIDENCIA_DISTINTA")
+
+
+def test_registrar_hoja_de_otro_repartidor_queda_sin_hoja(
+    sesion_lucg: Session, entrega_lista: FabricaEntrega, contexto: Contexto
+) -> None:
+    """CR-01: la hoja del conflicto es la del repartidor que reportó; si el bulto ya está en la hoja de otro
+    (LO_TIENE_OTRO, NO_EN_TU_HOJA...), el conflicto queda sin hoja: el recaudo no va a la custodia ajena."""
+    lista = entrega_lista(bultos=1)  # en la hoja del repartidor A
+    ctx_b = contexto("repartidor_b", hoja=None)
+    con = item_entrega(lista)
+    assert registrar(sesion_lucg, ctx_b, con.item, "LO_TIENE_OTRO") is True
+    f = _conflicto(sesion_lucg, evento_id_sync(ctx_b.actor, con.item.id))
+    assert (f["repartidor_usuario_id"], f["hoja_ruta_id"]) == (ctx_b.actor, None)
+
+
+def test_registrar_mismo_id_otro_contenido_item_reutilizado(
+    sesion_lucg: Session, item_entrega_cerrada: EntregaCerrada
+) -> None:
+    """WR-06: la red de seguridad de dos lotes concurrentes (el upsert, sin pasar por `previo`) compara la
+    huella: el mismo ítem con otro contenido es ITEM_REUTILIZADO y no suma `veces` (el segundo contenido no
+    se pierde en silencio con `conflicto = true`)."""
+    c = item_entrega_cerrada
+    assert registrar(sesion_lucg, c.ctx, c.item, "HOJA_CERRADA") is True
+    otro = c.item.model_copy(update={"payload": {**c.item.payload, "observaciones": "otro contenido"}})
+    with pytest.raises(RechazoSync) as exc:
+        registrar(sesion_lucg, c.ctx, otro, "HOJA_CERRADA")
+    assert exc.value.codigo == ITEM_REUTILIZADO
+    assert _conflicto(sesion_lucg, _id(c))["veces"] == 1

@@ -46,7 +46,8 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
      que perder un hecho.
 2. **Tabla `app.conflictos_sync` (D-02, D-07).** Migración 0028. Columnas: `id` (uuid PK, sin default), `item_id`,
    `cuenta_id` (la del **envío real**, nunca del cliente; regla 1), `envio_id`, `bultos uuid[]`, `hoja_ruta_id` (hoja
-   vigente del primer bulto al rechazar; null si no tiene), `tipo`, `motivo`, `repartidor_usuario_id`,
+   vigente del primer bulto al rechazar **si es del repartidor que reportó**; null si no tiene o si es de otro
+   repartidor, CR-01 de la revisión de 3.5), `tipo`, `motivo`, `repartidor_usuario_id`,
    `dispositivo_id`, `lote_id` (primer lote en que llegó), `hora_dispositivo`, `hora_servidor` (default `now()`),
    `ultimo_en`, `veces`, `huella`, `payload` jsonb (completo **sin** el documento), `receptor_documento_tipo` y
    `receptor_documento` (columnas aparte, D-07), `estado` (`ABIERTO` | `APLICADO` | `DESCARTADO`, default `ABIERTO`),
@@ -71,9 +72,14 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
    - **Un ítem con conflicto no se reprocesa nunca (A4):** antes del manejador y del corte de revocación, `previo`
      busca el conflicto. Misma huella → `veces + 1`, `ultimo_en = now()` y se responde `rechazado` con el **motivo
      original** y `conflicto = true`; otra huella → `ITEM_REUTILIZADO`.
+   - `previo` lee el conflicto sin bloquearlo y cuenta el reenvío con `for update skip locked` (WR-03 de la
+     revisión): la resolución bloquea conflicto → envío y el lote ya puede tener el envío bloqueado; esperar el
+     conflicto invertiría el orden (deadlock). Un reenvío que llega mientras se resuelve no suma `veces`.
    - Así un conflicto APLICADO no se rechaza después con otro motivo (`YA_ENTREGADO`), y uno ABIERTO cuya causa
      desapareció no entra como INTENTO_EXITOSO dejando un conflicto huérfano (o una doble entrega al aplicarlo).
-   - El `insert … on conflict (id) do update` queda como red de seguridad para dos lotes concurrentes.
+   - El `insert … on conflict (id) do update` queda como red de seguridad para dos lotes concurrentes; solo suma
+     con la misma huella (`where huella = excluded.huella`): con otra, el segundo es `ITEM_REUTILIZADO` técnico,
+     igual que por `previo` (WR-06 de la revisión).
 4. **Contrato del lote (ADR-030 §3, D-03).** Campo **aditivo** `conflicto: bool = False` en `ItemSyncOut`: lo decide el
    servidor (regla 5), no rompe a un cliente viejo y no es un dato personal (la respuesta guardada sigue con solo ids,
    resultados, códigos y horas). `LoteSyncIn` no cambia.
@@ -86,6 +92,9 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
    - `conflictos.registrar` declara las evidencias del ítem contra el conflicto (`evento_id` nulo). Misma ruta de
      Storage (`entregas/{cuenta_id}/{envio_id}/{sha256}.jpg`), mismo `POST /evidencias/{id}` verificado por sha256, sin
      endpoint nuevo.
+   - Si las evidencias no se pueden declarar (lista inválida, id ya usado por otro ítem), el conflicto queda sin
+     ellas y el ítem responde `conflicto = false` (WR-02 de la revisión): el teléfono las retiene como en un
+     rechazo técnico en vez de subirlas para siempre con 404; el caso va a Sentry sin payload.
    - Al aplicar no se copia nada: la prueba de entrega se une por `entrega_id` (= id del ítem). Al descartar las
      evidencias se conservan con el conflicto. El coordinador las ve con URL firmada (regla 6).
 6. **Bandeja del coordinador (D-04, D-05).** Rutas, todas con `responses=` declarados (schemathesis en e2e-dev):
@@ -109,6 +118,9 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
    ítem), `hoja_ruta_id`, las claves de prueba del INTENTO_EXITOSO (`receptor_tipo`, `receptor_nombre`,
    `receptor_documento_tipo`, `receptor_documento`, `evidencias`, `gps` o `ubicacion_falta`, `observaciones`) y
    `corrige_evento_id` del FALTANTE del bulto si lo hay. Hora y dispositivo del ítem original (regla 7, D-06).
+   - La credibilidad de esa hora (`hora_absurda`) se juzga como al rechazar el ítem (WR-04 de la revisión):
+     FUTURA contra la `hora_servidor` del conflicto y ANTERIOR_A_ASIGNACION contra los ASIGNADO registrados hasta
+     entonces. Una reasignación posterior no lleva la entrega a la hora del clic del coordinador.
    - La CORRECCION parte de `*` (única salida de un terminal) y no pasa por `_validar_rutas`: la hoja CERRADA no la
      bloquea. El envío deriva ENTREGADO o ENTREGADO_PARCIAL por agregación según los bultos del ítem.
    - **Avisos por bulto** calculados por la API (Pitfall 6): ENTREGADO **bloquea** (si son todos, `NADA_QUE_APLICAR`;
@@ -138,7 +150,8 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
      dinero real), `medio EFECTIVO`, `entrega_id`, `conflicto_id` y `hoja_ruta_id` del conflicto. Queda en poder del
      repartidor de esa hoja aunque esté CERRADA; la legalización por envío de 3.4 ya admite CERRADA. La respuesta
      avisa si el valor difiere del monto (`RECAUDO_DISTINTO` como aviso, no como bloqueo).
-   - Si el recaudo ya no está PENDIENTE, o el conflicto no tiene hoja: no se cobra y la respuesta lo avisa.
+   - Si el recaudo ya no está PENDIENTE, o el conflicto no tiene hoja, o su hoja no es del repartidor que reportó
+     (CR-01: el efectivo nunca queda en poder de otro repartidor): no se cobra y la respuesta lo avisa.
    - La hoja **no se reabre**.
 10. **Teléfono ante el rechazo (D-10, D-09).** En «No se pudo subir», un rechazo con `conflicto = true` dice «El
     coordinador lo revisa» y que no hay nada más que hacer. «Entendido» borra el ítem de la cola; sus fotos **no** se
@@ -188,7 +201,7 @@ bulto) y ADR-033 (cierre de ruta, FALTANTE, política de intentos)
 ## Límites conocidos
 - Los teléfonos con la app de 3.4 retienen las fotos de los ítems rechazados hasta que se actualicen; mientras tanto el
   coordinador ve «faltan N evidencias» en el conflicto.
-- Un conflicto sin hoja (`SIN_HOJA`, bulto sin hoja vigente) no cobra el recaudo al aplicar; el coordinador lo resuelve
+- Un conflicto sin hoja (`SIN_HOJA`, bulto sin hoja vigente, o bulto ya en la hoja de otro repartidor) no cobra el recaudo al aplicar; el coordinador lo resuelve
   con los flujos de recaudo existentes.
 - El teléfono no recibe la decisión del coordinador (diferido, D-10). Los conflictos abiertos no vencen solos ni
   notifican (fuera de la fase).

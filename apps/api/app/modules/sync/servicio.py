@@ -12,8 +12,9 @@
   ocurre antes de responder (`SesionDep` con `scope="function"`).
 - Conflictos (fase 3.5; D-01..D-03, ADR-034): después del rollback del ítem, un rechazo de negocio
   (`conflictos.clasificacion.es_de_negocio`) se guarda como conflicto en un SAVEPOINT propio (Pitfall 1) y
-  el ítem responde `conflicto = true`; si el registro falla o no hay envío resoluble, sigue rechazado con
-  `conflicto = false`. Un rechazo técnico va a Sentry solo con el código, el tipo y el id del ítem. El reenvío
+  el ítem responde `conflicto = true`; si el registro falla, no hay envío resoluble o sus evidencias no se
+  pudieron declarar contra el conflicto (WR-02), sigue rechazado con `conflicto = false`. Un rechazo
+  técnico va a Sentry solo con el código, el tipo y el id del ítem. El reenvío
   de un ítem que ya tiene conflicto no se reprocesa (`conflictos.registro.previo`, antes de todo): misma
   huella → el motivo original con `conflicto = true`; otro contenido → ITEM_REUTILIZADO.
 - Teléfono revocado (D-02): los ítems con `hora_dispositivo <= revocado_en` se procesan anotados
@@ -43,7 +44,7 @@ from app.modules.dispositivos.dependencias import Telefono
 from app.modules.dispositivos.servicio import REVOCADO
 from app.modules.hojas_ruta.repartidor import hoja_de_hoy
 from app.modules.sync.comun import ContextoLote, evento_id_sync
-from app.modules.sync.errores import TELEFONO_DESACTIVADO, TIPO_NO_ADMITIDO
+from app.modules.sync.errores import TELEFONO_DESACTIVADO, TIPO_NO_ADMITIDO, RechazoSync
 from app.modules.sync.esquemas import ItemSyncIn, ItemSyncOut, LoteSyncIn
 from app.modules.sync.tipos import MANEJADORES
 
@@ -114,6 +115,9 @@ def _rechazo(s: Session, ctx: ContextoLote, item: ItemSyncIn, motivo: str) -> It
     punto = s.begin_nested()
     try:
         registrado = registro.registrar(s, ctx, item, motivo)
+    except RechazoSync as e:  # el mismo ítem con otro contenido (carrera de dos lotes, WR-06)
+        punto.rollback()
+        return _tecnico(item, e.codigo)
     except Exception as e:
         punto.rollback()
         sentry_sdk.capture_message(

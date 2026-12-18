@@ -7,6 +7,7 @@ el contexto del coordinador.
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -14,12 +15,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.conflictos import registro
 from app.modules.conflictos.resolucion import NAMESPACE_CONFLICTOS
 from app.modules.envios.estados import TipoEvento
 from app.modules.envios.servicio import registrar_evento
+from app.modules.sync.comun import evento_id_sync, hora_absurda
 from tests.conflictos.ayudas_consola import Registrado, conflicto_entrega, conflicto_novedad, envio_en_bodega
-from tests.conflictos.conftest import DOCUMENTO, RECAUDO, Cabeceras, EntregaLista
-from tests.entregas.conftest import FabricaEntrega
+from tests.conflictos.conftest import DOCUMENTO, RECAUDO, Cabeceras, EntregaLista, item_entrega
+from tests.entregas.conftest import FabricaEntrega, asignar
 from tests.envios.conftest import Actores, de_usuario
 from tests.fabricas import crear_contrato, crear_cuenta
 from tests.fabricas_bodega import crear_envio_bultos
@@ -46,6 +49,7 @@ _CONFLICTO = text(
     " receptor_documento_tipo, payload from app.conflictos_sync where id = :id"
 )
 _EVIDENCIAS = text("select count(*) from app.evidencias_entrega where conflicto_id = :c")
+_HOJA_DEL_CONFLICTO = text("select hoja_ruta_id from app.conflictos_sync where id = :id")
 _AUDITORIA = text(
     "select count(*) from app.auditoria where accion = 'CORRECCION' and objeto = 'envios' and objeto_id = :e"
 )
@@ -442,3 +446,134 @@ def test_sin_idempotency_key_400(
     _, c = cerrada
     r = _resolver(api, cabeceras, c.id, clave=None)
     assert (r.status_code, r.json()["title"]) == (400, "IDEMPOTENCY_KEY_REQUERIDA")
+
+
+def test_recaudo_de_bulto_en_hoja_ajena_no_se_cobra_y_avisa_otra_hoja(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    contexto: Contexto,
+) -> None:
+    """CR-01: B reporta la entrega de un bulto que ya está en la hoja de A (LO_TIENE_OTRO). Aplicar no cobra
+    en la hoja de A (el dinero lo tiene B), la CORRECCION no queda atribuida a la hoja de A y la bandeja
+    avisa OTRA_HOJA antes de aplicar."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1, reglas=_CON_RECAUDO, monto_recaudo=RECAUDO)
+    c = conflicto_entrega(s, contexto("repartidor_b", hoja=None), lista, motivo="LO_TIENE_OTRO")
+    detalle = api.get(f"{URL}/{c.id}", headers=cabeceras("coordinador"))
+    assert detalle.status_code == 200, detalle.text
+    assert [a["codigo"] for a in detalle.json()["avisos"]] == ["OTRA_HOJA"]
+    r = _resolver(api, cabeceras, c.id)
+    assert r.status_code == 200, r.text
+    assert r.json()["recaudo_cobrado"] is False and "hoja" in r.json()["aviso_recaudo"]
+    assert _cobros(s, lista.envio_id) == []
+    assert _correcciones(s, lista.envio_id)[0]["payload"]["hoja_ruta_id"] is None
+
+
+_HOJA_VIGENTE_ANTERIOR = text(
+    "select b.id, b.hoja_ruta_id from unnest(cast(:b as uuid[])) with ordinality as p(id, n)"
+    " join app.bultos b on b.id = p.id where b.envio_id = :e order by p.n"
+)
+
+
+def test_recaudo_conflicto_con_hoja_de_otro_repartidor_no_se_cobra(
+    monkeypatch: pytest.MonkeyPatch,
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    contexto: Contexto,
+) -> None:
+    """CR-01 (defensa para conflictos registrados antes de la corrección): si la hoja guardada no es del
+    repartidor que reportó, aplicar no cobra en ella y avisa."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1, reglas=_CON_RECAUDO, monto_recaudo=RECAUDO)
+    # Como lo dejaba el registro anterior: la hoja vigente del bulto (la de A), sin mirar de quién es.
+    with monkeypatch.context() as m:
+        m.setattr(registro, "_HOJA_VIGENTE", _HOJA_VIGENTE_ANTERIOR)
+        c = conflicto_entrega(s, contexto("repartidor_b", hoja=None), lista, motivo="LO_TIENE_OTRO")
+    assert _uno(s, _HOJA_DEL_CONFLICTO, id=c.id)["hoja_ruta_id"] == lista.hoja_id
+    r = _resolver(api, cabeceras, c.id)
+    assert r.status_code == 200, r.text
+    assert r.json()["recaudo_cobrado"] is False and "otro repartidor" in r.json()["aviso_recaudo"]
+    assert _cobros(s, lista.envio_id) == []
+
+
+def test_aplicar_sin_recaudo_reportado_con_recaudo_pendiente_avisa(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    hoja_cerrada: CerrarHoja,
+    contexto: Contexto,
+) -> None:
+    """WR-01: el teléfono no reportó el cobro (RECAUDO_REQUERIDO) y el envío lo tiene PENDIENTE: aplicar no
+    cobra y la respuesta lo avisa (nadie se enteraría de que falta cobrar)."""
+    lista = entrega_lista(bultos=1, reglas=_CON_RECAUDO, monto_recaudo=RECAUDO)
+    hoja_cerrada(lista, lista.bultos)
+    c = conflicto_entrega(
+        sesion_lucg, contexto("repartidor_a", hoja=None), lista, recaudo=None, motivo="RECAUDO_REQUERIDO"
+    )
+    r = _resolver(api, cabeceras, c.id)
+    assert r.status_code == 200, r.text
+    assert r.json()["recaudo_cobrado"] is False
+    assert "no lo reportó" in r.json()["aviso_recaudo"] and "PENDIENTE" in r.json()["aviso_recaudo"]
+    assert _cobros(sesion_lucg, lista.envio_id) == []
+    assert _uno(sesion_lucg, _ENVIO, e=lista.envio_id)["recaudo"] == "PENDIENTE"
+
+
+# --- hora del teléfono (WR-04, regla 7) -----------------------------------------------------------------
+
+
+_HORA_EFECTIVA = text(
+    "select app.hora_efectiva(e) as hora, e.payload -> '_servidor' as servidor"
+    " from app.eventos e where e.id = :id"
+)
+
+
+def test_aplicar_tras_reasignar_conserva_la_hora_del_telefono(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    operacion: Actores,
+    hoja_b: uuid.UUID,
+    contexto: Contexto,
+) -> None:
+    """WR-04: el bulto se asigna a una hoja después del rechazo. Aplicar juzga la hora del teléfono como al
+    rechazar: la asignación posterior no la descarta y la entrega conserva la hora real (no la del clic del
+    coordinador)."""
+    s = sesion_lucg
+    e = envio_en_bodega(s, operacion)
+    lista = EntregaLista(uuid.uuid4(), e.envio_id, list(e.bultos), hoja_b, uuid.uuid4())  # cuenta: no se usa
+    hora = datetime.now(UTC) - timedelta(minutes=30)
+    con = item_entrega(lista, recaudo=None)
+    i = con.item.model_copy(update={"hora_dispositivo": hora})
+    ctx = contexto("repartidor_a", hoja=None)
+    assert registro.registrar(s, ctx, i, "NO_EN_TU_HOJA") is True
+    asignar(s, operacion, hoja_b, lista.envio_id, lista.bultos)  # después del rechazo
+    c_id = evento_id_sync(ctx.actor, i.id)
+    r = _resolver(api, cabeceras, c_id)
+    assert r.status_code == 200, r.text
+    [e] = _correcciones(s, lista.envio_id)
+    f = _uno(s, _HORA_EFECTIVA, id=e["id"])
+    assert f["servidor"] is None or "hora_dispositivo_descartada" not in f["servidor"]
+    assert f["hora"] == hora
+
+
+def test_hora_absurda_hasta_solo_cuenta_las_asignaciones_conocidas(
+    sesion_lucg: Session, entrega_lista: FabricaEntrega
+) -> None:
+    """WR-04: con `hasta`, ANTERIOR_A_ASIGNACION solo mira los ASIGNADO registrados hasta esa hora."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=1)
+    b = lista.bultos[0]
+    antes = datetime.now(UTC) - timedelta(hours=1)
+    despues = datetime.now(UTC) + timedelta(hours=1)
+    absurda = {"hora_dispositivo_descartada": "ANTERIOR_A_ASIGNACION"}
+    assert hora_absurda(s, antes, b, despues) == absurda
+    assert hora_absurda(s, antes, b, despues, hasta=despues) == absurda
+    assert hora_absurda(s, antes, b, despues, hasta=antes) == {}
+    assert hora_absurda(s, despues + timedelta(hours=1), b, despues, hasta=antes) == {
+        "hora_dispositivo_descartada": "FUTURA"
+    }
