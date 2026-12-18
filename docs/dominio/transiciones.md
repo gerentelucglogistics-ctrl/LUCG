@@ -191,6 +191,13 @@ cargo): queda solo como auditoría. Con `estado_destino` se aplica como la fila 
 Desde la fase 2.5 (ADR-028, D-06) el payload admite además `zona_id` (zona activa): una CORRECCION con `zona_id` y sin
 `estado_destino` ni `custodia` solo cambia la zona del envío, sin tocar estado, custodia, facturación ni marcas. Es la
 única forma de cambiar la zona de un envío que ya la tiene.
+Desde la fase 3.5 (ADR-034 §7-§8) existe la **CORRECCION de conflicto**: el coordinador aplica desde la bandeja de
+conflictos una ENTREGA que el servidor rechazó (por ejemplo `HOJA_CERRADA` después de un FALTANTE confirmado). Es una
+CORRECCION de USUARIO por bulto con `estado_destino = ENTREGADO`, `custodia {tipo: DESTINATARIO}`, `conflicto_id`,
+`entrega_id`, `hoja_ruta_id`, la prueba de la entrega y `corrige_evento_id` del FALTANTE si lo hay; parte de `*` como
+toda CORRECCION (cubre FALTANTE y la hoja CERRADA), no fija hoja y la fila `* · CORRECCION` no cambia. La derivación
+le pone la marca `entregado_por_lucg` (enmienda de ADR-032) y los lectores de entrega la cuentan como la entrega del
+bulto.
 
 Nota de bodega (fase 2.5, ADR-028). Clasificación, bloqueos e inventario usan las filas CLASIFICADO, BLOQUEADO y
 DESBLOQUEADO de siempre; no hay estados ni filas nuevas en la matriz.
