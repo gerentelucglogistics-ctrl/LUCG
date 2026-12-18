@@ -813,7 +813,7 @@ Plans:
 - [x] 03.4-16-PLAN.md — (ola 6) consola: cierre de ruta, INTENTOS_AGOTADOS y hojas sin cerrar
 - [x] 03.4-17-PLAN.md — (ola 6) consola: lista de novedades con decisiones y prueba de la novedad
 - [x] 03.4-18-PLAN.md — (ola 8) e2e: repartidores 7..11 y compuerta de novedad sin red en Chromium y WebKit
-- [ ] 03.4-19-PLAN.md — (ola 9) e2e: compuerta del cierre de ruta en la consola
+- [x] 03.4-19-PLAN.md — (ola 9) e2e: compuerta del cierre de ruta en la consola
 - [ ] 03.4-20-PLAN.md — (ola 10) suite desde cero, ciclo 1 en dev con 0025..0027, compuertas en dev, trazabilidad, ciclo 2 y promover-prod
 
 ### Phase 3.5: Sincronización idempotente, conflictos, bandeja del coordinador
