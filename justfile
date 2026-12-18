@@ -76,6 +76,30 @@ sembrar-local-repartidor-10:
 sembrar-local-repartidor-11:
 	./scripts/sembrar-usuario-repartidor.sh local 11
 
+# Repartidor del grupo del conflicto 3.5 (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_12, E2E_PASS_REPARTIDOR_12)
+sembrar-local-repartidor-12:
+	./scripts/sembrar-usuario-repartidor.sh local 12
+
+# Repartidor del grupo del conflicto 3.5 (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_13, E2E_PASS_REPARTIDOR_13)
+sembrar-local-repartidor-13:
+	./scripts/sembrar-usuario-repartidor.sh local 13
+
+# Repartidor del grupo del conflicto 3.5 (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_14, E2E_PASS_REPARTIDOR_14)
+sembrar-local-repartidor-14:
+	./scripts/sembrar-usuario-repartidor.sh local 14
+
+# Repartidor del grupo del cierre de ruta (ampliado en 3.5) (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_15, E2E_PASS_REPARTIDOR_15)
+sembrar-local-repartidor-15:
+	./scripts/sembrar-usuario-repartidor.sh local 15
+
+# Repartidor del grupo del cierre de ruta (ampliado en 3.5) (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_16, E2E_PASS_REPARTIDOR_16)
+sembrar-local-repartidor-16:
+	./scripts/sembrar-usuario-repartidor.sh local 16
+
+# Repartidor del grupo del cierre de ruta (ampliado en 3.5) (requiere SUPABASE_SECRET_KEY, E2E_USER_REPARTIDOR_17, E2E_PASS_REPARTIDOR_17)
+sembrar-local-repartidor-17:
+	./scripts/sembrar-usuario-repartidor.sh local 17
+
 # Pruebas unitarias e integración (API) y unitarias (apps)
 test:
 	cd apps/api && uv run pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70

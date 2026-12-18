@@ -29,8 +29,8 @@ import { sesionPorApi } from "./sesion";
 /** Prefijo de las cuentas y códigos de la corrida del cierre. */
 export const PREFIJO_CIERRE = "E2E-CIE";
 
-/** Grupo del cierre de ruta (plan 18). */
-const GRUPO: readonly SufijoRepartidor[] = ["_9", "_10", "_11"];
+/** Grupo del cierre de ruta (plan 3.4-18; _15, _16 y _17 del plan 3.5-15 para aguantar más despliegues al día, WR-09). */
+const GRUPO: readonly SufijoRepartidor[] = ["_9", "_10", "_11", "_15", "_16", "_17"];
 
 /** Recaudo en efectivo del envío que se entrega (pesos enteros: así lo escribe la relación y lo compara la API). */
 export const RECAUDO = 25_000;
@@ -81,24 +81,29 @@ export type EleccionRepartidor = { repartidor: RepartidorCierre; motivo?: undefi
  * (secretos `E2E_USER_REPARTIDOR_n` / `E2E_PASS_REPARTIDOR_n` que faltan) de los que ya cerraron su hoja de hoy.
  * Solo nombra sufijos, nunca correos ni contraseñas.
  */
-function motivoSinRepartidor(sinCredenciales: readonly string[], cerraronHoy: readonly string[]): string {
+function motivoSinRepartidor(grupo: string, sinCredenciales: readonly string[], cerraronHoy: readonly string[]): string {
   const partes = [
     ...(sinCredenciales.length ? [`faltan las credenciales de ${sinCredenciales.join(", ")} (E2E_USER/E2E_PASS_REPARTIDOR<n>)`] : []),
     ...(cerraronHoy.length ? [`ya cerraron hoy ${cerraronHoy.join(", ")} (una hoja CERRADA por repartidor y día)`] : []),
   ];
-  return `sin repartidor libre del grupo de cierre: ${partes.join("; ")}`;
+  return `sin repartidor libre del grupo ${grupo}: ${partes.join("; ")}`;
 }
 
 /**
- * El primer repartidor del grupo _9, _10, _11 con credenciales y sin hoja CERRADA hoy (Pitfall 8). Si no hay, el motivo
- * dice cuáles no tienen credenciales y cuáles ya cerraron hoy. Sin ficha todavía cuenta como libre: no tiene hojas.
+ * El primer repartidor del grupo (por defecto el del cierre) con credenciales y sin hoja CERRADA hoy (Pitfall 8). Si no
+ * hay, el motivo dice cuáles no tienen credenciales y cuáles ya cerraron hoy. Sin ficha todavía cuenta como libre: no
+ * tiene hojas. El conflicto sin red de 3.5 lo usa con su propio grupo (_12, _13, _14).
  */
-export async function repartidorLibre(admin: Page): Promise<EleccionRepartidor> {
+export async function repartidorLibre(
+  admin: Page,
+  grupo: readonly SufijoRepartidor[] = GRUPO,
+  nombre = "de cierre",
+): Promise<EleccionRepartidor> {
   const usuarios = await apiConSesion<UsuarioInterno[]>(admin, "GET", "/api/v1/usuarios?rol=repartidor");
   const hojas = await apiConSesion<HojaResumen[]>(admin, "GET", `/api/v1/hojas-ruta?fecha=${hoyBogota()}`);
   const sinCredenciales: SufijoRepartidor[] = [];
   const cerraronHoy: SufijoRepartidor[] = [];
-  for (const sufijo of GRUPO) {
+  for (const sufijo of grupo) {
     const cred = credencialesRepartidor(sufijo);
     if (!cred) {
       sinCredenciales.push(sufijo);
@@ -109,7 +114,7 @@ export async function repartidorLibre(admin: Page): Promise<EleccionRepartidor> 
     if (!ficha || !hojas.some((h) => h.repartidor_id === ficha && h.estado === "CERRADA")) return { repartidor: { sufijo, cred } };
     cerraronHoy.push(sufijo);
   }
-  return { repartidor: null, motivo: motivoSinRepartidor(sinCredenciales, cerraronHoy) };
+  return { repartidor: null, motivo: motivoSinRepartidor(nombre, sinCredenciales, cerraronHoy) };
 }
 
 // --- teléfono del repartidor por la API ---------------------------------------------------------------------

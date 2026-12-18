@@ -32,9 +32,27 @@ export type Credenciales = { email: string; password: string };
  * Sufijo de las variables del repartidor de e2e: "" y "_2" son los de 3.1 (driver-hoja, transferencia); "_3" y "_4" los
  * de la compuerta 3.2 y "_5" y "_6" los de la compuerta de entrega 3.3, uno por proyecto (Chromium y WebKit) para que no
  * se revoquen el teléfono entre sí (Pitfall 11). En 3.4 (Pitfall 8): "_7" y "_8" la compuerta de novedad y "_9", "_10" y
- * "_11" el grupo del cierre de ruta.
+ * "_11" el grupo del cierre de ruta. En 3.5 (Pitfall 9): "_12", "_13" y "_14" el grupo del conflicto sin red y "_15", "_16"
+ * y "_17" amplían el grupo del cierre de ruta.
  */
-export type SufijoRepartidor = "" | "_2" | "_3" | "_4" | "_5" | "_6" | "_7" | "_8" | "_9" | "_10" | "_11";
+export type SufijoRepartidor =
+  | ""
+  | "_2"
+  | "_3"
+  | "_4"
+  | "_5"
+  | "_6"
+  | "_7"
+  | "_8"
+  | "_9"
+  | "_10"
+  | "_11"
+  | "_12"
+  | "_13"
+  | "_14"
+  | "_15"
+  | "_16"
+  | "_17";
 
 export const credencialesRepartidor = (sufijo: SufijoRepartidor): Credenciales | null => {
   const email = process.env[`E2E_USER_REPARTIDOR${sufijo}`];
