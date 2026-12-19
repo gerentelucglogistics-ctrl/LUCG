@@ -20,6 +20,6 @@
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.48.0",
     "prettier": "^3.3.3",
-    "typescript": "^5.6.3"
+    "typescript": "^7.0.2"
   }
 }
