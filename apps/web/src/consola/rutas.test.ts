@@ -187,3 +187,22 @@ describe("rutas de la consola: «Conflictos» (fase 3.5, D-04)", () => {
     expect(visibles[0]).toBe("envios");
   });
 });
+
+describe("rutas de la consola: conector IMILE (fase 3.5.1, D-03, D-04)", () => {
+  const PATHS_IMILE = [
+    "imile",
+    "imile/carga",
+    "imile/importaciones",
+    "imile/importaciones/:id",
+    "imile/hallazgos",
+    "imile/equivalencias",
+    "imile/cierre",
+    "imile/cierre/:periodo",
+  ];
+
+  it("las ocho rutas de la sección IMILE, y ninguna otra, piden el conector", () => {
+    expect(rutasConsola.filter((r) => r.conector === "IMILE").map((r) => r.path)).toEqual(PATHS_IMILE);
+    expect(rutasConsola.filter((r) => r.seccion === "IMILE").map((r) => r.path)).toEqual(PATHS_IMILE);
+    expect(rutasConsola.filter((r) => r.seccion === "Liquidación").every((r) => r.conector === undefined)).toBe(true);
+  });
+});
