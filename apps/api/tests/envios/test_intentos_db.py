@@ -20,9 +20,14 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios.errores import FechaFueraDeVentana
 from app.modules.envios.estados import ActorTipo, TipoEvento
-from app.modules.envios.intentos import politica_del_envio, politicas_de
+from app.modules.envios.intentos import (
+    HORIZONTE_FECHA_ACORDADA_DIAS,
+    politica_del_envio,
+    politicas_de,
+    reprogramar_hasta_de,
+)
 from app.modules.envios.plazos import BOGOTA
-from app.modules.envios.servicio import registrar_evento
+from app.modules.envios.servicio import _exigir_fecha_en_ventana, registrar_evento
 from tests.envios.conftest import (
     UBICACION,
     Actores,
@@ -297,3 +302,78 @@ def test_conflictos_y_otros_actores_no_cuentan(sesion_lucg: Session, actores: Ac
     p = politica_del_envio(s, envio, datetime.now(UTC))
 
     assert (p.usados, p.primer_intento) == (1, _hoy() - timedelta(days=1))
+
+
+# --- fecha máxima de reprogramación (D-15, ADR-034 §11) -------------------------------------------------
+
+
+def test_reprogramar_hasta_de_un_lote(sesion_lucg: Session, actores: Actores) -> None:
+    """Los mismos hechos que `politicas_de`: sin intentos, uno de ayer, agotado y entregado; lista
+    vacía → {}."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    limpio, _ = _envio_en_ruta(s, actores, cuenta, 1)
+    ayer, b_ayer = _envio_en_ruta(s, actores, cuenta, 1)
+    agotado, b_agotado = _envio_en_ruta(s, actores, cuenta, 3)
+    entregado, b_entregado = _envio_en_ruta(s, actores, cuenta, 1)
+    _fallido(s, actores, ayer, b_ayer[0], _mediodia(1))
+    for i, b in enumerate(b_agotado):
+        _fallido(
+            s, actores, agotado, b, _mediodia(2 - i) if i < 2 else datetime.now(UTC) - timedelta(minutes=1)
+        )
+    _fallido(s, actores, entregado, b_entregado[0], _mediodia(1))
+    entregar_bulto(s, actores, entregado, b_entregado[0])
+    ids, ahora = [limpio, ayer, agotado, entregado], datetime.now(UTC)
+
+    simulado = reprogramar_hasta_de(s, ids, ahora, simular_fallido=True)
+    registrado = reprogramar_hasta_de(s, ids, ahora, simular_fallido=False)
+
+    hoy = _hoy()
+    assert simulado == {
+        limpio: hoy + timedelta(days=2),
+        ayer: hoy + timedelta(days=1),
+        agotado: None,
+        entregado: None,
+    }
+    assert registrado == {
+        limpio: hoy + timedelta(days=HORIZONTE_FECHA_ACORDADA_DIAS),
+        ayer: hoy + timedelta(days=1),
+        agotado: None,
+        entregado: None,
+    }
+    assert reprogramar_hasta_de(s, [], ahora, simular_fallido=True) == {}
+
+
+def test_paridad_reprogramar_hasta_con_la_validacion_del_reprogramado(
+    sesion_lucg: Session, actores: Actores
+) -> None:
+    """Regla 5 y T-3.5-11: con un fallido de hoy, toda fecha hasta `reprogramar_hasta` pasa
+    `_exigir_fecha_en_ventana` y la siguiente se rechaza FECHA_FUERA_DE_VENTANA, también de punta a punta con
+    un REPROGRAMADO registrado."""
+    s = sesion_lucg
+    envio, bultos = _envio_en_ruta(s, actores, crear_cuenta(s), 1)
+    _fallido(s, actores, envio, bultos[0], datetime.now(UTC) - timedelta(minutes=1))
+    ahora = datetime.now(UTC)
+    hasta = reprogramar_hasta_de(s, [envio], ahora, simular_fallido=True)[envio]
+    assert hasta == _hoy() + timedelta(days=2)
+    assert reprogramar_hasta_de(s, [envio], ahora, simular_fallido=False)[envio] == hasta
+
+    for n in range(HORIZONTE_FECHA_ACORDADA_DIAS + 1):
+        fecha = _hoy() + timedelta(days=n)
+        if fecha <= hasta:
+            _exigir_fecha_en_ventana(s, envio, fecha, ahora)
+        else:
+            with pytest.raises(FechaFueraDeVentana):
+                _exigir_fecha_en_ventana(s, envio, fecha, ahora)
+
+    hoja = _hoja(s, actores)
+
+    def reprogramado(fecha: date) -> Any:
+        payload = {"hoja_ruta_id": str(hoja.id), "fecha_acordada": fecha.isoformat()}
+        return de_usuario(actores, T.REPROGRAMADO, envio_id=envio, bulto_id=bultos[0], payload=payload)
+
+    with pytest.raises(FechaFueraDeVentana) as rechazo:
+        registrar_evento(s, reprogramado(hasta + timedelta(days=1)))
+    assert rechazo.value.codigo == "FECHA_FUERA_DE_VENTANA"
+    registrar_evento(s, reprogramado(hasta))
+    assert politica_del_envio(s, envio, datetime.now(UTC)).fecha_acordada == hasta

@@ -19,6 +19,7 @@ import {
   Upload,
   UserCog,
   Users,
+  TriangleAlert,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import { ListaActas } from "./pantallas/Actas";
 import Carga from "./pantallas/Carga";
 import Clasificar from "./pantallas/Clasificar";
 import Conteo from "./pantallas/Conteo";
+import { Conflictos, DetalleConflicto } from "./pantallas/Conflictos";
 import Conteos from "./pantallas/Conteos";
 import Equivalencias from "./pantallas/Equivalencias";
 import Diagnostico from "./pantallas/Diagnostico";
@@ -62,6 +64,11 @@ export type RutaConsola = {
   oculta?: boolean;
   /** Permiso de `/yo.permisos` que habilita la entrada. Solo comodidad (Pitfall 11): la API responde 403 por sí sola. */
   permiso?: string;
+  /**
+   * Contador que el menú pinta junto al texto (identificador, no una consulta: `rutas.ts` no conoce React Query). Solo
+   * se pide con el `permiso` de la entrada (Pitfall 11).
+   */
+  contador?: "conflictos";
 };
 
 /** Única lista: de ella salen la navegación del marco y las rutas del enrutador (D-04). */
@@ -172,6 +179,25 @@ export const rutasConsola: RutaConsola[] = [
   },
   // Novedades (fase 3.4, D-15): envíos con novedad y decisiones del coordinador; no es la bandeja de conflictos de 3.5.
   { path: "rutas/novedades", texto: "Novedades", Icono: CircleAlert, seccion: "Rutas", Pantalla: Novedades, permiso: "novedades.ver" },
+  // Conflictos (fase 3.5, D-04): bandeja de conflictos; no se mezcla con Novedades.
+  {
+    path: "rutas/conflictos",
+    texto: "Conflictos",
+    Icono: TriangleAlert,
+    seccion: "Rutas",
+    Pantalla: Conflictos,
+    permiso: "conflictos.ver",
+    contador: "conflictos",
+  },
+  {
+    path: "rutas/conflictos/:id",
+    texto: "Detalle del conflicto",
+    Icono: TriangleAlert,
+    seccion: "Rutas",
+    Pantalla: DetalleConflicto,
+    permiso: "conflictos.ver",
+    oculta: true,
+  },
   { path: "rutas/vehiculos", texto: "Vehículos", Icono: Truck, seccion: "Rutas", Pantalla: Vehiculos, permiso: "vehiculos.ver" },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   {

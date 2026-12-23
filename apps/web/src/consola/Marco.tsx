@@ -4,9 +4,10 @@ import { useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import logo from "../../../../brand/LUCG_Logistics_logo_transparente.svg?url";
 import { EstadoConsulta, SinPermiso } from "./lib/componentes";
-import { useYo } from "./lib/consultas";
+import { useResumenConflictos, useYo } from "./lib/consultas";
 import { useSalir } from "./lib/useSalir";
 import { SIN_CONEXION } from "./lib/textos";
+import { TEXTOS_CONFLICTOS } from "./lib/textosConflictos";
 import { useCuenta } from "./lib/useCuenta";
 import { useEnLinea } from "./lib/useEnLinea";
 import { rutasConsola, type RutaConsola } from "./rutas";
@@ -44,7 +45,30 @@ export function IndiceConsola() {
   );
 }
 
-function Navegacion({ alNavegar, entradas }: { alNavegar?: () => void; entradas: RutaConsola[] }) {
+/**
+ * Insignia con los conflictos abiertos (D-04). Solo se pide con `conflictos.ver` ya confirmado en `/yo`: mientras carga el
+ * menú no filtra, pero el contador no se pide (Pitfall 11). Con 0 no se pinta.
+ */
+function ContadorConflictos({ habilitado }: { habilitado: boolean }) {
+  const abiertos = useResumenConflictos({}, habilitado).data?.abiertos ?? 0;
+  if (!habilitado || abiertos === 0) return null;
+  return (
+    <span className="ml-auto inline-flex min-w-6 items-center justify-center rounded-full bg-navy-900 px-2 text-sm font-bold text-white tabular-nums">
+      <span aria-hidden="true">{abiertos}</span>
+      <span className="sr-only">{`${TEXTOS_CONFLICTOS.conflictosAbiertos(abiertos)} abiertos`}</span>
+    </span>
+  );
+}
+
+function Navegacion({
+  alNavegar,
+  entradas,
+  permisos,
+}: {
+  alNavegar?: () => void;
+  entradas: RutaConsola[];
+  permisos: readonly string[] | undefined;
+}) {
   const secciones = [...new Set(entradas.map((r) => r.seccion))];
   // `?cuenta=` viaja en cada enlace: sin él, cada clic del menú volvería a la cuenta por defecto.
   const { search } = useLocation();
@@ -57,7 +81,7 @@ function Navegacion({ alNavegar, entradas }: { alNavegar?: () => void; entradas:
           <p className="px-3 text-sm font-bold text-muted">{seccion}</p>
           {entradas
             .filter((r) => r.seccion === seccion)
-            .map(({ path, texto, Icono }) => (
+            .map(({ path, texto, Icono, contador, permiso }) => (
               <NavLink
                 key={path}
                 to={`/consola/${path}${conCuenta}`}
@@ -73,6 +97,9 @@ function Navegacion({ alNavegar, entradas }: { alNavegar?: () => void; entradas:
               >
                 <Icono className="size-5 shrink-0" aria-hidden="true" />
                 {texto}
+                {contador === "conflictos" ? (
+                  <ContadorConflictos habilitado={permiso !== undefined && (permisos?.includes(permiso) ?? false)} />
+                ) : null}
               </NavLink>
             ))}
         </div>
@@ -121,7 +148,7 @@ export default function Marco() {
       </header>
       <div className="flex flex-1">
         <aside className="hidden w-60 shrink-0 bg-paper p-4 lg:block">
-          <Navegacion entradas={entradas} />
+          <Navegacion entradas={entradas} permisos={yo.data?.permisos} />
         </aside>
         <main className="min-w-0 flex-1 bg-paper p-4 lg:p-8">
           <div className="mx-auto flex max-w-[1280px] flex-col gap-4">
@@ -133,7 +160,7 @@ export default function Marco() {
         </main>
       </div>
       <HojaLateral abierta={menuAbierto} alCambiarAbierta={setMenuAbierto} titulo="Menú">
-        <Navegacion entradas={entradas} alNavegar={() => setMenuAbierto(false)} />
+        <Navegacion entradas={entradas} permisos={yo.data?.permisos} alNavegar={() => setMenuAbierto(false)} />
       </HojaLateral>
     </div>
   );

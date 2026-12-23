@@ -112,6 +112,9 @@ jobs:
       # fase 3.4 (Pitfall 13): las novedades (cola del repartidor, lista y decisiones de la consola) al 90 %, igual que en el justfile.
       - name: Cobertura de novedades (90 %)
         run: uv run coverage report --include="app/modules/novedades/*" --fail-under=90
+      # fase 3.5 (03.5-VALIDATION): la bandeja de conflictos (registro, consulta y resolución) al 100 %, igual que en el justfile.
+      - name: Cobertura de conflictos (100 %)
+        run: uv run coverage report --include="app/modules/conflictos/*" --fail-under=100
       # 2.1: el núcleo de seguridad (autenticación y matriz de permisos) también al 90 %.
       - name: Cobertura del núcleo de seguridad (90 %)
         run: uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90

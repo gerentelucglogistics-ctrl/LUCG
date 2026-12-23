@@ -86,6 +86,10 @@ IMILE)
      INTENTO_EXITOSO va sin `receptor_tipo`, `receptor_nombre`, `observaciones`, `evidencias`, `gps` ni
      `ubicacion_falta`, para todos los roles. La vista interna conserva `entrega_id` como enlace neutro; la de cuenta
      tampoco lo lleva. La línea «Recibió …» de la consola sale de `/entregas` y solo con `entregas.ver`.
+   - **Enmienda (fase 3.5, ADR-034 §2 y §7, D-07):** el documento de una ENTREGA rechazada se guarda en el conflicto en
+     columnas aparte (`receptor_documento_tipo`, `receptor_documento`), nunca en el `payload` ni en ninguna salida: la
+     bandeja solo lo muestra enmascarado. Al aplicar pasa a la CORRECCION de conflicto (que se trata como un
+     INTENTO_EXITOSO para quitar la prueba de `/envios/{id}`) y se borra del conflicto; al descartar también se borra.
 7. **GPS: solo el punto de la entrega (D-03, D-04; DP-13, PR-11).** `getCurrentPosition` una vez al abrir la pantalla de
    entrega, y solo con la ruta iniciada; «Iniciar ruta» lo llama una vez para pedir el permiso dentro del gesto y
    descarta el resultado. Sin `watchPosition`, sin recorrido ni rastreo del repartidor (D-03).
@@ -118,6 +122,11 @@ IMILE)
    - En el teléfono: de 1 a 3 fotos (mínimo 1 si el contrato exige `foto`), **solo de cámara**, con marca de agua (guía
      + hora del dispositivo) grabada sin red, y una guía previa «el bulto y la puerta, sin rostros ni documentos»
      (D-11). La firma con `signature_pad`, como JPEG sobre fondo blanco. Sin procesamiento biométrico (DP-14).
+   - **Enmienda (fase 3.5, ADR-034 §5, D-09):** `evento_id` pasa a nullable y se agrega `conflicto_id` (FK a
+     `app.conflictos_sync`) con el check `num_nonnulls(evento_id, conflicto_id) >= 1`. Las evidencias de una ENTREGA o
+     NOVEDAD rechazada por negocio se declaran contra el conflicto y suben por el mismo `POST /evidencias/{id}`, con la
+     misma ruta de Storage. Así ya no quedan retenidas en el teléfono ni reintentan `EVIDENCIA_NO_DECLARADA` sin fin. Al
+     aplicar no se copia nada (la prueba se une por `entrega_id`); al descartar se conservan con el conflicto.
 9. **Recaudo básico (D-13..D-16, D-24).** Solo **efectivo** (D-13) y solo por el **valor completo** (D-14): el `recaudo`
    del ítem debe ser igual a `monto_recaudo`. Aplica si `recaudo_permitido` y `monto_recaudo > 0`. RECAUDO_COBRADO va
    con la **primera** entrega del envío, parcial o total, en la misma unidad atómica (D-15); las siguientes no vuelven a

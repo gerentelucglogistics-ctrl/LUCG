@@ -187,6 +187,7 @@ def _contexto_lote(s: Session, usuario: uuid.UUID) -> ContextoLote:
         dispositivo_id=_DISPOSITIVO,
         revocado_en=None,
         ahora=datetime.now(UTC),
+        lote_id=uuid.uuid4(),
     )
 
 

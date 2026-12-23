@@ -9,6 +9,9 @@ evidencias» se deriva de las filas pendientes, nunca se escribe en el evento (r
 
 - `cuenta_id`, `envio_id` y `evento_id` (el primer INTENTO_EXITOSO o INTENTO_FALLIDO) los pone el servidor,
   nunca el teléfono.
+- Ítem rechazado (fase 3.5; D-09, ADR-034 §5): sus evidencias se declaran contra su conflicto
+  (`conflicto_id`, `evento_id` nulo) desde `conflictos.registro`, para que el teléfono pueda subirlas y el
+  coordinador las vea al resolver. `subir` y `url` no distinguen el origen.
 - Insert con `on conflict (id) do nothing`: el `id` lo genera el teléfono. Si ya existía, debe ser la misma
   evidencia de esta entrega (misma clase, sha256 y tamaño); si es de otra entrega o con otro contenido, el
   ítem se rechaza con ITEM_REUTILIZADO y el SAVEPOINT deshace todo lo del ítem.
@@ -47,8 +50,8 @@ SEGUNDOS_URL_EVIDENCIA = SEGUNDOS_URL_FOTO
 
 _INSERTAR = text(
     "insert into app.evidencias_entrega"
-    " (id, cuenta_id, envio_id, entrega_id, evento_id, clase, sha256, bytes, declarada_por)"
-    " values (:id, :cuenta, :envio, :entrega, :evento, :clase, :sha256, :bytes, :usuario)"
+    " (id, cuenta_id, envio_id, entrega_id, evento_id, conflicto_id, clase, sha256, bytes, declarada_por)"
+    " values (:id, :cuenta, :envio, :entrega, :evento, :conflicto, :clase, :sha256, :bytes, :usuario)"
     " on conflict (id) do nothing returning id"
 )
 _EXISTENTE = text("select entrega_id, clase, sha256, bytes from app.evidencias_entrega where id = :id")
@@ -60,11 +63,13 @@ def declarar(
     entrega_id: uuid.UUID,
     envio_id: uuid.UUID,
     cuenta_id: uuid.UUID,
-    evento_id: uuid.UUID,
+    evento_id: uuid.UUID | None,
     declaradas: Sequence[EvidenciaDeclarada],
     usuario: uuid.UUID,
+    conflicto_id: uuid.UUID | None = None,
 ) -> None:
-    """Inserta las evidencias declaradas por el ítem `entrega_id` (entrega o novedad; pendientes de subir)."""
+    """Inserta las evidencias declaradas por el ítem `entrega_id` (entrega o novedad; pendientes de subir),
+    contra su evento o, si el ítem se rechazó, contra su conflicto (`evento_id` None)."""
     for e in declaradas:
         nueva = s.execute(
             _INSERTAR,
@@ -74,6 +79,7 @@ def declarar(
                 "envio": envio_id,
                 "entrega": entrega_id,
                 "evento": evento_id,
+                "conflicto": conflicto_id,
                 "clase": e.clase,
                 "sha256": e.sha256,
                 "bytes": e.bytes,

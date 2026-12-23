@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 03.5
-current_phase_name: Sincronización idempotente, conflictos, bandeja del coordinador
+current_phase: 03.5.1
+current_phase_name: Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
 current_plan: 0
 status: ready_to_discuss
-stopped_at: Phase 3.4 complete (plan 03.4-20)
-last_updated: "2026-12-18T12:00:00.000Z"
-last_activity: 2026-12-18
+stopped_at: Phase 3.5 complete in dev (plan 03.5-21 Task 1; ciclo 2 y promoción pendientes)
+last_updated: "2026-12-23T12:00:00.000Z"
+last_activity: 2026-12-23
 progress:
-  total_phases: 38
-  completed_phases: 21
-  total_plans: 304
-  completed_plans: 285
+  total_phases: 40
+  completed_phases: 22
+  total_plans: 327
+  completed_plans: 327
   percent: 55
 ---
 
@@ -21,26 +21,79 @@ progress:
 
 ## Dónde vamos
 
-**Hito H3 · siguiente fase: 3.5 Sincronización idempotente, conflictos, bandeja del coordinador**:
-`/clear` y `/gsd:discuss-phase 3.5` (ejecutor de vuelta en sonnet; súbelo a opus si 3.5 toca la máquina de estados de
-`envios`, como fase crítica). 3.5 cierra R43 (conflictos y bandeja del coordinador) y la compuerta H3 con teléfonos
-reales (Android e iPhone).
-Notas para 3.5 (de 3.4):
+**Hito H3 · siguiente fase: 3.5.1 Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo
+cuando la cuenta usa el conector (INSERTADA)**: `/clear` y `/gsd:discuss-phase 3.5.1`. Después viene 3.5.2 (contrato de API
+en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx, INSERTADA), y luego 4.1. Las dos
+insertadas dependen de 3.5 y van antes de 4.1 en el orden del ROADMAP. Ejecutor de vuelta en sonnet.
+
+**Fase 3.5 (Sincronización idempotente, conflictos, bandeja del coordinador) completada en dev el 2026-12-23**
+(ADR-034). Son 23 planes en 14 olas, con el ejecutor en opus mientras duró la fase crítica:
+
+- Migración 0028 (`app.conflictos_sync` y evidencias ligadas al conflicto), en dev por el ciclo 1 (PR #109, `dc1e74e`).
+- Los rechazos de negocio de `POST /sync/eventos` quedan como conflicto por ítem, idempotente, con el documento protegido.
+  Los técnicos van a Sentry.
+- Bandeja «Conflictos» en la consola, con contador, «N conflictos» en la hoja y el envío, y Aplicar (solo ENTREGA, por
+  CORRECCION, con recaudo en poder en la hoja CERRADA) o Descartar, con motivo.
+- Las fotos del rechazado suben ligadas al conflicto y el teléfono dice «El coordinador lo revisa».
+- `reprogramar_hasta` (D-15). IN-05 corregido. WR-05 (plan 22) corregido.
+- **Compuerta H3 APROBADA con teléfonos emulados** (decisión del desarrollador del 2026-12-22: Pixel 7 en Chromium e iPhone
+  15 en WebKit contra dev): 0 pérdidas, 0 duplicados, 18/18 evidencias, los 2 conflictos HOJA_CERRADA aplicados desde la
+  bandeja y `comparar` por cuenta 8/8.
+- Lo que solo prueba un teléfono real queda en `03.5-HUMAN-UAT.md` (11 puntos, pending). `03.2-HUMAN-UAT` 1–3 y
+  `03.3-HUMAN-UAT` 1–4 siguen pending con referencia a ese archivo.
+- R43 Complete. R34, R40, R41, R42, R44 y R45 llevan la nota «probado con teléfonos emulados en la compuerta H3 de 3.5;
+  teléfono real pendiente».
+- Evidencia en `.planning/phases/03.5-sincronizaci-n-idempotente-conflictos-bandeja-del-coordinado/verificacion.md`.
+
+**Falta de 3.5 (plan 21 Task 2):**
+
+- El ciclo 2 (`just cierre-fase`) lleva a dev WR-05 y el bookkeeping. Ahí se repite el `custodia-dev comparar` general.
+- `just promover-prod "Fase 3.5: Sincronización idempotente, conflictos, bandeja del coordinador"`.
+
+**Pasos humanos de 3.5:**
+
+- jaras97 aprueba prod: el run de deploy-prod de la promoción aplica la 0028 y lo acumulado. Antes rechaza los runs viejos
+  en `waiting` (ver «Prod» abajo).
+- Después de aprobar prod, los repartidores actualizan la app (rechazos con conflicto y fotos que suben) y la bandeja queda
+  en la consola.
+- Cuando haya un Android y un iPhone reales, se recorre `03.5-HUMAN-UAT.md` con una corrida nueva de
+  `scripts/compuerta-3-5.sh`. No bloquea.
+
+Notas para 3.5.1, 3.5.2 y 4.1 (de 3.5):
+
+- **Schemathesis de e2e-dev roto** desde antes de 3.5 (versión sin fijar, `|| true`, token vacío): es la fase 3.5.2.
+- **`previo` sin evidencias** (`deferred-items.md` de 3.5): al reenviar en un lote nuevo un ítem cuyo conflicto quedó sin
+  evidencias, `previo` responde `conflicto = true`. Es raro y se vigila.
+- **Repartidores e2e:** el conflicto usa 12..14 y el cierre 15..17. La regla de WR-09 sigue: en dev falla en vez de saltar.
+- **Datos locales sobrantes:** los usuarios de e2e que quedan en la base local rompen `tests/test_migracion_0011.py`.
+  `just db-reset` lo arregla (comprobado el 2026-12-23).
+
+**Prod (2026-12-18):** el último despliegue exitoso a prod es la fase 1.5 (#53, 2026-12-07). El run de #59
+(48188188487) quedó en `waiting` desde el 2026-12-08 y ocupa el grupo de concurrencia `deploy-prod`: cada promoción
+posterior quedó pendiente y se canceló con la siguiente. Para jaras97: rechazar 48188188487 y aprobar 50313334382 (#107,
+fase 3.4, lleva todo lo acumulado con las migraciones 0011..0027). Detalle en `verificacion.md` de 3.4.
+
+Notas que 3.4 dejó para 3.5 (atendidas en 3.5):
 
 - **Conflictos que 3.4 deja como rechazo:** lo que sube contra una hoja CERRADA (`HOJA_CERRADA`) o un bulto ya
   retornado (`YA_EN_BODEGA`, Pitfall 1: el intento hecho sin señal que sube después del retorno no cuenta para la
   política) va a la bandeja del coordinador.
+
 - **IN-05 de `03.4-REVIEW.md`:** RUTA_INICIADA aceptada y la NOVEDAD siguiente rechazada; se corrige sola con la
   siguiente descarga, el revisor lo deja para 3.5. IN-01, IN-04, IN-06 e IN-08 quedan informativos.
+
 - **e2e-dev del cierre:** los repartidores 9, 10 y 11 cierran una hoja por día de Bogotá cada uno; desde el cuarto
   despliegue del día a dev la compuerta del cierre queda en rojo con su motivo (WR-09). Si 3.5 despliega más veces al
   día, ampliar el grupo.
+
 - **Inestable conocido de 3.2:** `driver-sin-red.spec.ts` prueba 2 en `local-driver` con 6 workers
   (`deferred-items.md` de 3.4); en el plan 03.4-20 pasó.
+
 - **`ventana_vence` en la ruta descargada (decidido por el desarrollador el 2026-12-18, `03.4-HUMAN-UAT.md` punto 1):**
   el teléfono deja reprogramar hasta hoy + 7 sin conocer la ventana; fuera de ella la API rechaza el REPROGRAMADO con
   `FECHA_FUERA_DE_VENTANA` (la novedad sí queda). 3.5 lleva `ventana_vence` (o la fecha máxima permitida) a la ruta
   descargada y a la lista «Novedades» y limita los selectores de fecha.
+
 - **Compuerta H3 con teléfonos reales:** cámara y GPS de la novedad y de la entrega, firma con el dedo y ruta completa
   sin señal (puntos 1–4 de `03.3-HUMAN-UAT.md` y «Verificaciones solo manuales» de 3.4).
 
@@ -562,32 +615,38 @@ antes del ciclo 1, R34 y R44 Complete, R43 Pending hasta 3.5. Cobertura D-01..D-
 `verificacion.md`; único paso humano de prod: jaras97 aprueba el run de deploy-prod de la promoción. Siguiente:
 `/clear` y `/gsd:discuss-phase 3.5`.
 
+2026-12-23: fase 3.5 completada en dev (23 planes, 14 olas): la 0028 en dev por el ciclo 1 (PR #109), ADR-034, conflictos
+de sincronización y bandeja del coordinador, y la compuerta H3 aprobada con teléfonos emulados (decisión del 2026-12-22;
+lo de teléfono real en `03.5-HUMAN-UAT.md`, pending). R43 Complete. La trazabilidad D-01..D-15 está en su
+`verificacion.md`. Falta el plan 21 Task 2 (ciclo 2 y `just promover-prod`). Después, `/clear` y `/gsd:discuss-phase 3.5.1`,
+luego 3.5.2 y luego 4.1.
+
 ## Project Reference
 
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.5 — Sincronización idempotente, conflictos, bandeja del coordinador
+**Current focus:** Phase 03.5.1 — selector de cuenta del encabezado (luego 03.5.2 y 4.1)
 
 ## Current Position
 
-Phase: 03.5 (Sincronización idempotente, conflictos, bandeja del coordinador) — READY TO DISCUSS
+Phase: 03.5.1 (Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector) — READY TO DISCUSS
 Plan: 0 (sin planear)
-**Current Phase:** 03.5
-**Current Phase Name:** Sincronización idempotente, conflictos, bandeja del coordinador
+**Current Phase:** 03.5.1
+**Current Phase Name:** Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
 **Current Plan:** 0
 **Total Plans in Phase:** 0
-**Status:** Phase 03.4 complete; ready to discuss 03.5
-**Last Activity:** 2026-12-18
-**Last Activity Description:** Phase 03.4 closed (plan 03.4-20: suite local, ciclo 1, trazabilidad, ciclo 2 y promoción)
+**Status:** Phase 03.5 complete in dev; ready to discuss 03.5.1 (then 03.5.2, then 4.1)
+**Last Activity:** 2026-12-23
+**Last Activity Description:** Phase 03.5 closed in dev (plan 03.5-21 Task 1: trazabilidad, validación, requisitos; compuerta H3 aprobada con teléfonos emulados)
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-18T12:00:00.000Z
-**Stopped at:** Completed 03.4-20-PLAN.md
-**Resume File:** None
+**Last session:** 2026-12-23T12:00:00.000Z
+**Stopped at:** Phase 3.5 complete in dev (plan 03.5-21 Task 1); ciclo 2 y promoción pendientes (Task 2)
+**Resume File:** .planning/ROADMAP.md (Phase 03.5.1)
 
 ## Performance Metrics
 
@@ -619,3 +678,28 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 - [Phase 01.5]: 01.5-15: huella de liquidación igual en 2026-10 y 2026-11 (sha256 de []) porque dev no tiene tarifas ni cargos; esperado
 - [Phase 01.5]: 01.5-16: Lighthouse autenticado por CDP (Chromium persistente, sesión en localStorage, bypass solo como cookie) con lighthouse@13.7.0 por pnpm dlx; A6 confirmado
 - [Phase 01.5]: 01.5-16: promover-prod.sh fusiona el PR dev → main por sí mismo (ADR-013); la evidencia es el PR fusionado por el bot y deploy-prod en waiting, no un PR abierto
+- [Phase 03.5]: 03.5-01: ADR-034 rige la fase; el conflicto se escribe en su propio savepoint tras el rollback del ítem; conflictos.ver/resolver solo superadministrador y coordinador
+- [Phase 03.5]: 03.5-02: migración 0028 app.conflictos_sync solo interna (D-04); la API exige motivo_resolucion y limpia el documento del receptor al resolver
+- [Phase 03.5]: 03.5-03: código desconocido o NO_ALCANZABLE se trata como NEGOCIO y se avisa a Sentry; REGLAS_CONTRATO_INVALIDAS es NEGOCIO + Sentry
+- [Phase 03.5]: 03.5-04: reprogramar_hasta lo calcula la API con la misma regla que valida el REPROGRAMADO (D-15); null = decide el coordinador
+- [Phase 03.5]: 03.5-05: entrega aplicada desde la bandeja = CORRECCION con conflicto_id no nulo y estado_destino ENTREGADO (Python y SQL); conflicto_id es clave interna
+- [Phase 03.5]: 03.5-06: el conflicto solo guarda bultos del envío resuelto; las evidencias se declaran en su propio savepoint
+- [Phase 03.5]: 03.5-07: la búsqueda del conflicto previo va antes de cualquier otra validación; un fallo al registrar el conflicto deshace solo su savepoint, avisa a Sentry y responde conflicto=false
+- [Phase 03.5]: 03.5-08: OTRA_HOJA cubre ASIGNADO, EN_PODER_REPARTIDOR y EN_RUTA en otra hoja; lista de conflictos tope 500; el detalle solo muestra el documento enmascarado
+- [Phase 03.5]: 03.5-09: Aplicar = una CORRECCION por bulto vía registrar_evento (+RECAUDO_COBRADO si sigue PENDIENTE, sin reabrir la hoja); Descartar no escribe eventos; payload inválido → 409 NO_APLICABLE; esquemas ResolucionConflictoIn/Out
+- [Phase 03.5]: 03.5-10: hooks de la bandeja en la consola (useConflictos, useConflicto, useResumenConflictos, useResolverConflicto); los botones salen solo de acciones_permitidas de la API
+- [Phase 03.5]: 03.5-11: los botones de la bandeja exigen acciones_permitidas de la API y el permiso conflictos.resolver; el contador del menú solo se pide con conflictos.ver
+- [Phase 03.5]: 03.5-12: «N conflictos» en hoja y envío enlaza a rutas/conflictos?hoja|envio (conserva ?cuenta=); Reprogramar usa reprogramar_hasta y sin fecha posible deshabilita
+- [Phase 03.5]: 03.5-13: las fotos de un rechazo con conflicto suben y nunca se borran localmente (bloquean el cierre de sesión); IN-05 corregido: solo REPROGRAMADO→EN_RUTA retrocede
+- [Phase 03.5]: 03.5-14: el repartidor ve «El coordinador lo revisa» en un rechazo con conflicto; «Entendido» solo marca visto; la fecha acordada usa reprogramar_hasta y sin ella se guarda reprogramar: true sin fecha
+- [Phase 03.5]: 03.5-15: e2e del conflicto sin red en Chromium y WebKit; grupo de conflicto _12/_13/_14 (orden inverso en WebKit), cierre de ruta amplía a _15/_16/_17; secretos E2E 12-17 solo en el entorno dev de GitHub
+- [Phase 03.5]: 03.5-16: compuerta-3-5.sh (preparar|salida|cerrar|verificar|aplicar) solo contra dev; la hora GPS y la de subida se leen de dev en solo lectura por railway-dev.sh porque la API oculta la prueba de entrega en /envios
+- [Phase 03.5]: 03.5-17: fase en dev (PR #109) con la 0028; e2e-dev 151 passed con driver-conflicto-sin-red 3/3; comparar 2048/0 distintos; el paso schemathesis de e2e-dev.yml está roto desde antes de la fase (pendiente aparte)
+- [Phase 03.5]: 03.5-22 (WR-05, opción 1+2): avisos SIN_RELACION (sin ASIGNADO, CUSTODIA_REPARTIDOR ni TRANSFERENCIA del repartidor) y TELEFONO_REVOCADO en la bandeja sin bloquear Aplicar; TELEFONO_DESACTIVADO no declara evidencias (conflicto=false si traía fotos)
+- [Phase 03.5]: 03.5-20: compuerta H3 APROBADA con teléfonos emulados (ADR-034): 0 pérdidas, 0 duplicados, 2 conflictos HOJA_CERRADA aplicados desde la bandeja, comparar por cuenta 8/8; las filas de teléfono real quedan «sustituido (emulado) — pendiente en 03.5-HUMAN-UAT.md»
+- [Phase 03.5]: 03.5-21: R43 Complete; 03.2-HUMAN-UAT 1–3 y 03.3-HUMAN-UAT 1–4 siguen pending (referencia a 03.5-HUMAN-UAT.md); siguiente fase 3.5.1 por el orden del ROADMAP (3.5.1 y 3.5.2 insertadas antes de 4.1); gsd-executor de vuelta en sonnet
+- [Phase 03.5]: 2026-12-22: sin teléfonos disponibles, el desarrollador (por LUCG) sustituye los teléfonos reales de la compuerta H3 por emulados (Pixel 7 Chromium, iPhone 15 WebKit) contra dev; D-13 sustituida; lo de teléfono real queda en 03.5-HUMAN-UAT.md (pending)
+
+### Blockers
+
+None

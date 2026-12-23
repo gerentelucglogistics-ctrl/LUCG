@@ -9,6 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile import cierre_mes
@@ -115,6 +116,49 @@ def test_seguimiento_conflicto_no_cuenta(sesion_lucg: Session) -> None:
     _sobre(s, _T.IMILE_ENTREGA, envio_id, BASE)
     _conflicto(s, _T.IMILE_ENTREGA, envio_id, BASE + timedelta(hours=3))
     assert seguimiento.aviso_datos(s, cuenta, ahora=AHORA).ultima_entrega_importada == BASE
+
+
+# --- entrega aplicada desde la bandeja (ADR-034 §8, enmienda de ADR-032) ----------------------------------
+
+
+def test_correccion_de_conflicto_la_confirma_imile(sesion_lucg: Session, coordinador: uuid.UUID) -> None:
+    """La CORRECCION de conflicto lleva la marca; la IMILE_ENTREGA posterior la confirma sin conflicto."""
+    s = sesion_lucg
+    envio_id = _llegada(s, crear_cuenta_imile(s), BASE - timedelta(days=1)).envio_id
+    payload = {
+        "estado_destino": "ENTREGADO",
+        "motivo": "Entrega aplicada desde la bandeja",
+        "custodia": {"tipo": "DESTINATARIO"},
+        "conflicto_id": str(uuid.uuid4()),
+    }
+    aplicada = nuevo_evento(
+        _T.CORRECCION, ActorTipo.USUARIO, envio_id=envio_id, actor_id=coordinador, payload=payload
+    )
+    registrar_evento(s, aplicada)
+    assert "entregado_por_lucg" in _marcas(s, envio_id)
+    r = _sobre(s, _T.IMILE_ENTREGA, envio_id, BASE)
+    assert r.conflicto is None
+    assert _marcas(s, envio_id) == ["entregado_por_lucg"]
+
+
+def test_correccion_a_entregado_sin_conflicto_id_sigue_en_conflicto(
+    sesion_lucg: Session, coordinador: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio_id = _llegada(s, crear_cuenta_imile(s), BASE - timedelta(days=1)).envio_id
+    payload = {"estado_destino": "ENTREGADO", "motivo": "Entregado", "custodia": {"tipo": "DESTINATARIO"}}
+    corr = nuevo_evento(
+        _T.CORRECCION, ActorTipo.USUARIO, envio_id=envio_id, actor_id=coordinador, payload=payload
+    )
+    registrar_evento(s, corr)
+    assert "entregado_por_lucg" not in _marcas(s, envio_id)
+    assert _sobre(s, _T.IMILE_ENTREGA, envio_id, BASE).conflicto is not None
+
+
+def _marcas(s: Session, envio_id: uuid.UUID) -> list[str]:
+    return sorted(
+        s.execute(text("select marcas from app.envios where id = :id"), {"id": envio_id}).scalar_one() or []
+    )
 
 
 # --- conectores/imile/cierre_mes.py ----------------------------------------------------------------------

@@ -102,6 +102,13 @@ class NovedadOut(BaseModel):
     ventana_vence: date | None
     agotado: bool
     fecha_acordada: date | None
+    #: D-15 (ADR-034 §11): la fecha acordada más lejana que la API aceptaría hoy, de
+    #: `envios.intentos.reprogramar_hasta_de` sin simular un fallido (el coordinador no lo registra); null =
+    #: ninguna.
+    reprogramar_hasta: date | None = Field(
+        description="Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida"
+        " FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).",
+    )
     repartidor_nombre: str | None
     hoja_ruta_id: uuid.UUID | None
     ultimo_intento_en: datetime | None

@@ -46,7 +46,7 @@ export default defineConfig({
     },
     {
       name: "local-driver",
-      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/],
+      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/, /driver-conflicto-sin-red\.spec/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -59,7 +59,7 @@ export default defineConfig({
       // WebKit con el perfil de iPhone: compuertas sin red de 3.2, de entrega 3.3 y de novedad 3.4 (D-19); la prueba real en el teléfono es de campo (3.5).
       // Los specs fijan navigator.standalone = true (e2e/driver-sesion.ts, Pitfall 3) para pasar la pantalla de instalar.
       name: "local-driver-webkit",
-      testMatch: [/driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/],
+      testMatch: [/driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/, /driver-conflicto-sin-red\.spec/],
       use: { ...devices["iPhone 15"], baseURL: driver, permissions: ["geolocation"], geolocation: geolocalizacion },
     },
     {
@@ -79,7 +79,7 @@ export default defineConfig({
     {
       // chromium: D-13 se prueba en chromium; la prueba real en iPhone es de la fase 0.3.
       name: "dev-driver",
-      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/],
+      testMatch: [/driver-offline/, /driver-hoja/, /driver-sin-red\.spec/, /driver-entrega-sin-red\.spec/, /driver-novedad-sin-red\.spec/, /driver-conflicto-sin-red\.spec/],
       use: {
         ...devices["Pixel 7"],
         baseURL: driver,
@@ -175,6 +175,56 @@ export default defineConfig({
       outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-1"),
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    // Compuerta H3 de la fase 3.5 (D-11..D-14: consola y API de dev con el coordinador y los repartidores del simulacro,
+    // teléfonos reales entre pasos): se corre a mano con scripts/compuerta-3-5.sh; NO entra a dev, e2e:dev ni CI. Sin
+    // capturas, trazas ni video y salida fuera del repo (T-3.5-54).
+    {
+      name: "compuerta-dev-3-5",
+      dependencies: ["setup"],
+      testMatch: /compuerta-3-5\.spec/,
+      timeout: 10 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-5"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    // Teléfonos emulados de la compuerta H3 de 3.5 (plan 23; decisión del 2026-12-22: no hay teléfonos reales, D-13
+    // sustituida): tramos A, B y C contra el driver de dev con los repartidores del simulacro, A = Pixel 7 (Chromium, cámara
+    // falsa y GPS) y B = iPhone 15 (WebKit, GPS). El spec abre su propio contexto persistente en <salida>/perfil-a|b para
+    // que la cola de Dexie sobreviva entre pasos. Se corre a mano con scripts/compuerta-3-5.sh tramo-a|tramo-b|tramo-c
+    // (--workers=1); NO entra a dev, e2e:dev ni CI. Sin capturas, trazas ni video y salida fuera del repo (T-3.5-54).
+    {
+      name: "compuerta-dev-3-5-a",
+      testMatch: /compuerta-3-5-telefonos\.spec/,
+      timeout: 15 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-5-a"),
+      use: {
+        ...devices["Pixel 7"],
+        baseURL: driver,
+        permissions: ["camera", "geolocation"],
+        geolocation: geolocalizacion,
+        launchOptions: camaraFalsa,
+        screenshot: "off",
+        trace: "off",
+        video: "off",
+      },
+      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
+    },
+    {
+      name: "compuerta-dev-3-5-b",
+      testMatch: /compuerta-3-5-telefonos\.spec/,
+      timeout: 15 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-5-b"),
+      use: {
+        ...devices["iPhone 15"],
+        baseURL: driver,
+        permissions: ["geolocation"],
+        geolocation: geolocalizacion,
+        screenshot: "off",
+        trace: "off",
+        video: "off",
+      },
+      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
     },
     // Lighthouse de /consola/imile con sesión en dev (D-14): se corre a mano; NO entra a dev, e2e:dev ni CI. El spec lanza
     // su propio Chromium persistente y deja los JSON solo en LIGHTHOUSE_SALIDA_PRIVADA (fuera del repo).

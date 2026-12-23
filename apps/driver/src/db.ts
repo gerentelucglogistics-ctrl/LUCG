@@ -20,6 +20,7 @@ export interface EventoPendiente {
   motivo?: string;
   lote_id?: string;
   visto?: boolean; // rechazado ya visto por el repartidor
+  conflicto?: boolean; // 3.5: el rechazo quedó en la bandeja del coordinador (D-10); sin el campo, false
 }
 // Las fotos se guardan como ArrayBuffer (no Blob): WebKit pierde Blobs de IndexedDB (D-12).
 // Se escriben en la misma transacción que su ítem ENTREGA (D-08, D-20) y suben solo cuando el ítem fue aceptado.

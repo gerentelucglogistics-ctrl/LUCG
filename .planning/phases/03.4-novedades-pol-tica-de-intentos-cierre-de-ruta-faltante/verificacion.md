@@ -180,4 +180,15 @@ en 3.5).
 
 ## Ciclo 2 y promoción
 
-PENDIENTE (Task 3, desde el checkout principal).
+| Comprobación | Resultado |
+|---|---|
+| PR del ciclo 2: #106 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/106 — fusionado por lucglogisticsbot (`just cierre-fase`), merge `2b7c5a8`; deploy-dev https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/50310451172 (cambios success; el resto saltado: solo documentación desde el ciclo 1, ADR-017). Lleva la verificación de objetivos (`03.4-VERIFICATION.md`, human_needed) y las decisiones del desarrollador (`03.4-HUMAN-UAT.md`: puntos 1–3 aprobados; `ventana_vence` pasa a 3.5) |
+| PR de promoción: #107 | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/107 — «Fase 3.4: Novedades, política de intentos, cierre de ruta, FALTANTE», dev → main, abierto y fusionado por `scripts/promover-prod.sh` con los checks requeridos en verde; merge `8997ff6` |
+| Run de «Despliegue a prod» del merge | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/50313334382 — **pending** en la cola del grupo de concurrencia `deploy-prod` |
+| Runs de prod anteriores sin resolver | **sí**: https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/48188188487 (merge de #59, `3702905`) sigue en `waiting` desde el 2026-12-08. Con `concurrency: { group: deploy-prod, cancel-in-progress: false }` ese run ocupa el grupo y cada promoción nueva queda `pending` y cancela a la anterior pendiente: así se cancelaron las de #63, #75, #78, #82, #86, #91, #95 y #103 (3.3). El último despliegue exitoso a prod es el de #53 (`3428fcf`, 2026-12-07). La fila «ninguno» de `03.3-entrega/verificacion.md` miró solo runs `completed` y no vio el `waiting` |
+
+**Para jaras97:** en el run 48188188487, Review deployments → prod → **Reject** (desplegaría `3702905`, ya superado);
+el grupo queda libre y el run 50313334382 pasa a `waiting`: ahí Review deployments → prod → **Approve and deploy**.
+Ese despliegue lleva a prod todo lo acumulado en main desde #53, con sus migraciones en orden (de la 0011 a la
+0027). Antes de aprobar: confirmar que prod no tiene hojas CERRADA sin `regreso_en` (se espera 0; si las hubiera, la
+0026 no falla, deja el check NOT VALID con un WARNING). El agente nunca aprueba, rechaza, cancela ni relanza runs de prod.

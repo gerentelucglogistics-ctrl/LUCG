@@ -452,13 +452,15 @@ def envio_imile_legado(s: Session, cuenta_id: uuid.UUID, codigos: list[str]) -> 
 @dataclass(frozen=True)
 class EventoSembrado:
     """Un evento de `sembrar_envio`: `bulto` es el índice del bulto (None = del envío); `servidor` va en
-    `payload._servidor` (marca de hora descartada, conflicto); `hora_servidor` por defecto = `hora`."""
+    `payload._servidor` (marca de hora descartada, conflicto); `hora_servidor` por defecto = `hora`;
+    `payload`: el resto del payload (p. ej. la CORRECCION de conflicto de 3.5)."""
 
     tipo: TipoEvento
     hora: datetime
     bulto: int | None = None
     servidor: dict[str, Any] | None = None
     hora_servidor: datetime | None = None
+    payload: dict[str, Any] | None = None
 
 
 def sembrar_envio(
@@ -525,7 +527,7 @@ def sembrar_envio(
     )
     s.execute(text("select set_config('app.evento_en_curso', '', true)"))
     for ev in eventos:
-        payload = {} if ev.servidor is None else {"_servidor": ev.servidor}
+        payload = {**(ev.payload or {}), **({} if ev.servidor is None else {"_servidor": ev.servidor})}
         s.execute(
             insertar,
             {

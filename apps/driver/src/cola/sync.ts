@@ -112,13 +112,19 @@ const SERVIDOR_POR_TIPO: Record<string, BultoRuta["estado"]> = {
 };
 
 /** Bultos que nombran los ítems de tipos que mueven el estado local. */
+/**
+ * IN-05 de 3.4: el único retroceso legítimo del servidor que confirma un ítem aceptado. Un bulto REPROGRAMADO vuelve a
+ * EN_RUTA con la RUTA_INICIADA del reintento; la guarda `AVANCE` lo impedía (reprogramado va por delante de en_ruta).
+ */
+const RETROCESO_LEGITIMO: Partial<Record<BultoRuta["estado"], BultoRuta["estado"]>> = { REPROGRAMADO: "EN_RUTA" };
+
 const bultosDe = (eventos: EventoEnviable[]): string[] => eventos.filter((e) => Object.hasOwn(CONFIRMADO_POR_TIPO, e.tipo)).flatMap(bultosDelItem);
 
 /**
  * WR-02 generalizado: tras un rechazo, el bulto que el teléfono marcó «… (pendiente)» vuelve al estado que dio el
  * servidor (una recepción rechazada se puede volver a escanear; una ENTREGA rechazada deja el bulto en ruta). Si otro
  * ítem del mismo bulto sigue por subir, se queda como está. Corre dentro de una transacción sobre `eventos_pendientes`
- * y `bultos_ruta`, después de borrar los aceptados del lote.
+ * y `bultos_ruta`, después de borrar y confirmar los aceptados del lote (IN-05).
  */
 async function revertirBultos(rechazados: EventoEnviable[]): Promise<void> {
   const bultos = new Set(bultosDe(rechazados));
@@ -152,7 +158,7 @@ async function confirmarBultos(hechos: EventoEnviable[]): Promise<void> {
       .modify((b) => {
         if (AVANCE[b.estado_local] <= AVANCE[destino]) b.estado_local = destino;
         // `<=`: CON_NOVEDAD y REPROGRAMADO comparten avance y el último confirmado es el que deja el servidor.
-        if (AVANCE[estadoLocalDelServidor(b.estado)] <= AVANCE[destino]) b.estado = servidor;
+        if (AVANCE[estadoLocalDelServidor(b.estado)] <= AVANCE[destino] || RETROCESO_LEGITIMO[b.estado] === servidor) b.estado = servidor;
       });
   }
 }
@@ -276,7 +282,9 @@ export function crearSincronizador(deps: DepsSync) {
       if (r.resultado === "rechazado") {
         // D-14: queda en la cola sin reintento automático hasta que el repartidor lo vea.
         res.rechazados += 1;
-        rechazados.push({ key: e.id, changes: { estado: "rechazado", motivo: r.motivo ?? "RECHAZADO", visto: false } });
+        // D-10: `conflicto` dice si el rechazo quedó en la bandeja del coordinador (decisión del servidor, no del
+        // teléfono); una respuesta guardada antes de 3.5 no lo trae y se trata como rechazo técnico.
+        rechazados.push({ key: e.id, changes: { estado: "rechazado", motivo: r.motivo ?? "RECHAZADO", conflicto: r.conflicto ?? false, visto: false } });
       } else {
         if (r.resultado === "aceptado") res.aceptados += 1; else res.duplicados += 1;
         hechos.push(e.id);
@@ -289,10 +297,11 @@ export function crearSincronizador(deps: DepsSync) {
         await db.eventos_pendientes.bulkUpdate(rechazados);
         await db.eventos_enviados.bulkPut(enviados);
         await db.eventos_pendientes.bulkDelete(hechos); // única forma de borrar de la cola
-        // Primero se revierte lo rechazado y luego se confirma lo aceptado del mismo lote (p. ej. RUTA_INICIADA aceptada
-        // y ENTREGA rechazada dejan el bulto en ruta).
-        await revertirBultos(chunk.filter((e) => idsRechazados.has(e.id)));
+        // Primero se confirma lo aceptado y luego se revierte lo rechazado del mismo lote, para que el revert parta del
+        // estado del servidor ya actualizado (IN-05: RUTA_INICIADA aceptada y NOVEDAD rechazada sobre un REPROGRAMADO
+        // dejan el bulto en ruta; RUTA_INICIADA aceptada y ENTREGA rechazada, también).
         await confirmarBultos(enviados);
+        await revertirBultos(chunk.filter((e) => idsRechazados.has(e.id)));
         await marcarRecaudoCobrado(enviados);
       });
     });

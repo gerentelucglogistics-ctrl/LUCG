@@ -19,7 +19,7 @@ export type OpcionesDriver = { instalada?: boolean };
  * «teléfono», así registrar de nuevo no revoca otro. Se deriva del id del usuario de la sesión, nunca del correo ni se
  * imprime. Sin usuario (sesión rara), uno al azar.
  */
-function dispositivoDe(sesion: object): string {
+export function dispositivoDe(sesion: object): string {
   const usuario = (sesion as { user?: { id?: string } }).user?.id ?? randomUUID();
   const h = createHash("sha256").update(`lucg-e2e-dispositivo:${usuario}`).digest("hex");
   const variante = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
@@ -74,9 +74,19 @@ export async function sesionDe(obtener: (r: APIRequestContext) => Promise<object
  * pointer events») y nunca llega al botón; el toque (`tap`, el perfil trae pantalla táctil) sí. En Chromium, clic.
  */
 export async function tocar(page: Page, objetivo: Locator): Promise<void> {
-  if (page.context().browser()?.browserType().name() === "webkit") await objetivo.tap();
+  if (esWebKit(page)) await objetivo.tap();
   else await objetivo.click();
 }
+
+/**
+ * Contextos persistentes de WebKit (`launchPersistentContext`, compuerta H3 con teléfonos emulados): su `browser()` es
+ * null, así que quien los abre los anota aquí para que `tocar` y `firmar` sigan usando el dedo y no `page.mouse`.
+ */
+export const contextosWebKit = new WeakSet<BrowserContext>();
+
+/** ¿La página corre en WebKit (perfil de iPhone)? También para contextos persistentes anotados en `contextosWebKit`. */
+export const esWebKit = (page: Page) =>
+  page.context().browser()?.browserType().name() === "webkit" || contextosWebKit.has(page.context());
 
 /**
  * Página del driver con la sesión del repartidor: entra por /ingreso, que con sesión lleva a la raíz. Si el teléfono no

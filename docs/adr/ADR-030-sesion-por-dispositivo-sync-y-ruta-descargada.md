@@ -105,6 +105,14 @@ ADR-012 (repartidores sin cuenta) y ADR-022 (aceptaciones legales)
      usuario que quedan en la cola además de este lote); el servidor la guarda en
      `dispositivos_repartidor.pendientes_reportados` junto a `ultima_sincronizacion_en` para el aviso del cierre de
      ruta. `LoteSyncIn` no cambia; una app que no la manda sigue funcionando.
+   - **Enmienda (fase 3.5, ADR-034 §1-§4):** los rechazos de negocio quedan como **conflictos de sincronización** en
+     `app.conflictos_sync`, uno por ítem (id `uuid5(NAMESPACE_SYNC, "usuario:ítem")`), escritos después del rollback del
+     SAVEPOINT del ítem. Un conflicto **no es un evento**: `app.eventos` no cambia. `ItemSyncOut` gana el campo
+     **aditivo** `conflicto: bool = False` (el rechazo quedó en la bandeja del coordinador); `LoteSyncIn` no cambia y la
+     ausencia del campo en respuestas guardadas antes de 3.5 se lee como `false`. Un ítem con conflicto no se reprocesa:
+     el reenvío responde el motivo original con `conflicto = true` (misma huella) o `ITEM_REUTILIZADO` (otra huella).
+     La marca `_servidor.conflicto` de §4 es otra cosa (conflicto de un evento registrado, sobre todo del conector) y
+     sigue rigiendo igual.
 4. **Anotaciones del servidor en `registrar_evento` (D-15; regla 3).** `registrar_evento(..., anotaciones=)` acepta una
    lista **cerrada** de claves que se mezclan en `payload._servidor` junto a `conflicto` y `responsables`:
    `hora_dispositivo_descartada` (`FUTURA` | `ANTERIOR_A_ASIGNACION`) y `dispositivo_revocado`. Cualquier otra clave →

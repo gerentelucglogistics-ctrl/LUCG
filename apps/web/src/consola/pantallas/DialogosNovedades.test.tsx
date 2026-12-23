@@ -9,7 +9,7 @@ const GET = vi.fn();
 const POST = vi.fn();
 vi.mock("../../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a), POST: (...a: unknown[]) => POST(...a) } }));
 
-const NOVEDAD = { envio_id: "e1", guia: "LUCG-0001" };
+const NOVEDAD = { envio_id: "e1", guia: "LUCG-0001", reprogramar_hasta: "2026-12-21" as string | null };
 const OK = { data: { envio_id: "e1", decision: "REPROGRAMAR", bultos: [] }, response: new Response() };
 const rechazo = (title: string, status = 409, extra: Record<string, unknown> = {}) => ({
   data: undefined,
@@ -55,6 +55,38 @@ describe("DialogoReprogramar (D-08)", () => {
     expect(await within(dialogo).findByText("La fecha acordada debe estar entre hoy y los próximos 7 días.")).toBeInTheDocument();
     expect(campo).toHaveAttribute("aria-invalid", "true");
     expect(within(dialogo).queryByRole("alert")).not.toBeInTheDocument();
+    expect(alDecidir).not.toHaveBeenCalled();
+  });
+
+  it("al reprogramar, el selector llega hasta reprogramar_hasta de la fila (D-15)", () => {
+    renderConConsulta(<DialogoReprogramar {...props()} />);
+    expect(within(screen.getByRole("dialog")).getByLabelText("Fecha acordada")).toHaveAttribute("max", "2026-12-21");
+  });
+
+  it("al reprogramar sin reprogramar_hasta no hay selector: dice que no queda fecha y no deja enviar", () => {
+    renderConConsulta(<DialogoReprogramar {...props()} novedad={{ ...NOVEDAD, reprogramar_hasta: null }} />);
+    const dialogo = screen.getByRole("dialog");
+    expect(
+      within(dialogo).getByText("No queda fecha dentro de la ventana; autoriza un intento extra o devuelve."),
+    ).toBeInTheDocument();
+    expect(within(dialogo).queryByLabelText("Fecha acordada")).not.toBeInTheDocument();
+    expect(within(dialogo).getByRole("button", { name: "Reprogramar" })).toBeDisabled();
+  });
+
+  it("al reprogramar, si la API igual rechaza FECHA_FUERA_DE_VENTANA el error sale junto al campo y max no cambia", async () => {
+    POST.mockResolvedValue(rechazo("FECHA_FUERA_DE_VENTANA", 409, { extra: { ventana_vence: "2026-12-19" } }));
+    renderConConsulta(<DialogoReprogramar {...props()} />);
+    const dialogo = screen.getByRole("dialog");
+    const campo = within(dialogo).getByLabelText("Fecha acordada");
+    fireEvent.change(campo, { target: { value: "2026-12-21" } });
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Reprogramar" }));
+    expect(
+      await within(dialogo).findByText(
+        "La fecha acordada queda fuera de la ventana de intentos, que vence el 19 dic 2026. Elige una fecha hasta ese día.",
+      ),
+    ).toBeInTheDocument();
+    expect(campo).toHaveAttribute("aria-invalid", "true");
+    expect(campo).toHaveAttribute("max", "2026-12-21");
     expect(alDecidir).not.toHaveBeenCalled();
   });
 });

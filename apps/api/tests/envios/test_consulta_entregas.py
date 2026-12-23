@@ -4,6 +4,7 @@ Las pruebas de solo lectura usan las cuentas del módulo `cuenta_todo` y `cuenta
 cada prueba corre en un savepoint que se revierte.
 """
 
+import json
 import uuid
 from datetime import date, datetime, time, timedelta
 
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
 from app.modules.envios.consulta import (
+    ES_ENTREGA_DE_CONFLICTO_SQL,
     MarcaEventos,
     cuentas_con_entregas_imile,
     dias_de_entrega,
@@ -24,7 +26,9 @@ from app.modules.envios.consulta import (
     guias_aliado,
     marca_de,
     marcas_por_dia,
+    sin_prueba,
 )
+from app.modules.envios.derivacion import es_entrega_de_conflicto
 from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from tests.conectores.imile.conftest import importar_bytes, importar_fixture, libro_de, valores_fila
@@ -303,3 +307,66 @@ def test_hora_efectiva_entregas_del_dia_por_dia_y_cargos(sesion_lucg: Session, m
         hasta=datetime.combine(dia, time(23, 59), BOGOTA),
     )
     assert [(e.hora, e.ultima) for e in ventana] == [(hora, True)]
+
+
+# --- fase 3.5: la CORRECCION de conflicto lleva la prueba de entrega (D-07, Pitfall 3; ADR-034 §7, §8) -----
+
+_PRUEBA_APLICADA = {
+    "receptor_tipo": "DESTINATARIO",
+    "receptor_nombre": "Luis Mora",
+    "receptor_documento_tipo": "CC",
+    "receptor_documento": "12345678",
+    "observaciones": "Casa esquinera",
+    "evidencias": [],
+    "gps": {"lat": 7.88},
+    "ubicacion_falta": None,
+}
+
+
+def test_correccion_de_conflicto_sin_prueba() -> None:
+    payload = {
+        "estado_destino": "ENTREGADO",
+        "motivo": "Aplicada",
+        "conflicto_id": "c",
+        "entrega_id": "e",
+        **_PRUEBA_APLICADA,
+    }
+    assert sin_prueba("CORRECCION", payload) == {
+        "estado_destino": "ENTREGADO",
+        "motivo": "Aplicada",
+        "conflicto_id": "c",
+        "entrega_id": "e",
+    }
+
+
+def test_correccion_sin_entrega_id_sigue_igual() -> None:
+    """Una corrección de 1.1 (sin `entrega_id`) se muestra como antes: solo se quita el documento."""
+    payload = {
+        "estado_destino": "RECIBIDO_BODEGA",
+        "motivo": "x",
+        "observaciones": "ok",
+        "receptor_documento": "1",
+    }
+    assert sin_prueba("CORRECCION", payload) == {
+        "estado_destino": "RECIBIDO_BODEGA",
+        "motivo": "x",
+        "observaciones": "ok",
+    }
+
+
+def test_correccion_de_conflicto_predicado_sql(sesion_lucg: Session) -> None:
+    """`ES_ENTREGA_DE_CONFLICTO_SQL` coincide con `derivacion.es_entrega_de_conflicto` (null no cuenta)."""
+    casos = [
+        ({"estado_destino": "ENTREGADO", "conflicto_id": "c"}, "CORRECCION"),
+        ({"estado_destino": "ENTREGADO", "conflicto_id": None}, "CORRECCION"),
+        ({"estado_destino": "ENTREGADO"}, "CORRECCION"),
+        ({"estado_destino": "FALTANTE", "conflicto_id": "c"}, "CORRECCION"),
+        ({"estado_destino": "ENTREGADO", "conflicto_id": "c"}, "INTENTO_EXITOSO"),
+    ]
+    for payload, tipo in casos:
+        sql = text(
+            f"select {ES_ENTREGA_DE_CONFLICTO_SQL} from"  # noqa: S608 (constante del módulo)
+            " (select cast(:t as app.tipo_evento) as tipo, cast(:p as jsonb) as payload) v"
+        )
+        en_sql = sesion_lucg.execute(sql, {"t": tipo, "p": json.dumps(payload)}).scalar_one()
+        assert en_sql is es_entrega_de_conflicto(TipoEvento(tipo), payload), (tipo, payload)

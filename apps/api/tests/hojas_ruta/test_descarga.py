@@ -8,7 +8,7 @@ paridad completa con `identificar_bulto` está en `test_lecturas_paridad.py`.
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import Principal
 from app.modules.envios import intentos
 from app.modules.envios.estados import ActorTipo, TipoEvento
+from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_etiqueta, normalizar_lectura
 from app.modules.hojas_ruta import descarga
@@ -507,3 +508,53 @@ def test_intentos_una_sola_consulta_por_ruta(
     r = instantanea(s, repartidor(operacion["repartidor"]))
     assert envios <= {p.envio_id for p in r.paradas}
     assert len(llamadas) == 1 and envios <= set(llamadas[0])
+
+
+# --- fecha máxima de reprogramación (fase 3.5; D-15, ADR-034 §11) -----------------------------------------
+
+
+def test_reprogramar_hasta_sin_intentos_simula_el_de_hoy(sesion_lucg: Session, operacion: Actores) -> None:
+    """Sin intentos no hay ventana; la novedad que se registre es el primero: hoy + ventana_dias - 1."""
+    s = sesion_lucg
+    parada = _parada_del_repartidor(s, operacion, _envio_de_ruta(s, operacion))
+    assert parada.ventana_vence is None
+    assert parada.reprogramar_hasta == hoy_bogota() + timedelta(days=2)
+
+
+def test_reprogramar_hasta_con_el_ultimo_intento_por_usar_es_null(
+    sesion_lucg: Session, operacion: Actores
+) -> None:
+    """Dos intentos en días distintos de 3: el que se registre hoy es el último; ninguna fecha pasaría."""
+    s = sesion_lucg
+    envio = _envio_de_ruta(s, operacion)
+    hoy = hoy_bogota()
+    for dias in (2, 1):
+        registrar_novedad(
+            s, operacion, envio, hora=datetime.combine(hoy - timedelta(days=dias), time(12), BOGOTA)
+        )
+    parada = _parada_del_repartidor(s, operacion, envio)
+    assert (parada.intentos_usados, parada.intentos_agotados) == (2, False)
+    assert parada.ventana_vence == hoy
+    assert parada.reprogramar_hasta is None
+
+
+def test_reprogramar_hasta_una_lectura_simulada_y_en_la_version(
+    sesion_lucg: Session, operacion: Actores, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sin N+1: una llamada a `reprogramar_hasta_de` con el fallido simulado; el campo entra en la versión."""
+    s = sesion_lucg
+    envios = {_envio_de_ruta(s, operacion) for _ in range(2)}
+    principal = repartidor(operacion["repartidor"])
+    antes = instantanea(s, principal)
+    llamadas: list[tuple[list[uuid.UUID], bool]] = []
+    original = intentos.reprogramar_hasta_de
+
+    def _otra_fecha(s: Session, envio_ids: Any, ahora: datetime, *, simular_fallido: bool) -> Any:
+        llamadas.append((list(envio_ids), simular_fallido))
+        return {e: None for e in original(s, envio_ids, ahora, simular_fallido=simular_fallido)}
+
+    monkeypatch.setattr(intentos, "reprogramar_hasta_de", _otra_fecha)
+    despues = instantanea(s, principal)
+    assert len(llamadas) == 1 and envios <= set(llamadas[0][0]) and llamadas[0][1] is True
+    assert {p.reprogramar_hasta for p in despues.paradas} == {None}
+    assert despues.version != antes.version

@@ -17,7 +17,7 @@ Riesgos legales y contables (fase 0.4): viven en `docs/legal/riesgos.md` ([enlac
 | Devolución desde diferencia | Se permite iniciar devolución desde una diferencia (default adoptado B-03, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
 | Destino fuera de cobertura | Fila válida marcada fuera_cobertura (default adoptado G-13, por confirmar con LUCG) | transiciones.md | gerencia | abierto |
 | Reintento en la misma salida | Se permite un reintento antes de volver a bodega (default adoptado C-07, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
-| Faltante que aparece después | FALTANTE → DEVUELTO_BODEGA con RETORNO_BODEGA; desde ahí decide el coordinador (default adoptado C-08 corregido en 2.2, por confirmar con LUCG) | transiciones.md | bodega | abierto |
+| Faltante que aparece después | FALTANTE → DEVUELTO_BODEGA con RETORNO_BODEGA; desde ahí decide el coordinador (default adoptado C-08 corregido en 2.2, por confirmar con LUCG). Mitigado en 3.5 (ADR-034): si el bulto se entregó sin señal y la entrega sube después del cierre, queda en la bandeja de conflictos y el coordinador la aplica con una CORRECCION a ENTREGADO | transiciones.md | bodega | abierto |
 | Casos de borde del conector IMILE | Fila marcada y enviada a revisión (default adoptado G-14, por confirmar con LUCG) | transiciones.md | coordinación | abierto |
 | Subzonas dentro de cada municipio | Una zona por municipio (default adoptado B-02, por confirmar con LUCG) | catálogo zonas | bodega | abierto |
 | Nombre «Debido al remitente» (informe: «Debido al cliente») | Debido al remitente (default adoptado G-11, por confirmar con LUCG) | catálogo causas_novedad | gerencia | abierto |

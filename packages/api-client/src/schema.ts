@@ -2576,6 +2576,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conflictos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar
+         * @description Conflictos en `estado` (ABIERTO por defecto) de la hoja o del envío si se piden.
+         */
+        get: operations["conflictos_listar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conflictos/resumen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resumen
+         * @description Cuántos conflictos abiertos hay (de la hoja o del envío si se piden).
+         */
+        get: operations["conflictos_resumen"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conflictos/{conflicto_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detalle
+         * @description El conflicto con lo que reportó el teléfono, fotos firmadas, avisos y acciones; 404 si no existe.
+         */
+        get: operations["conflictos_detalle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conflictos/{conflicto_id}/resolucion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolver
+         * @description Aplica o descarta el conflicto con motivo; reenviar con la misma clave y cuerpo no duplica.
+         */
+        post: operations["conflictos_resolver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2885,6 +2965,23 @@ export interface components {
             danados: number;
         };
         /**
+         * AvisoBultoOut
+         * @description Aviso de un bulto cuyo estado cambió desde el rechazo (Pitfall 6), o informativo de WR-05.
+         */
+        AvisoBultoOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Codigo
+             * @enum {string}
+             */
+            codigo: "YA_ENTREGADO" | "TERMINAL" | "EN_BODEGA" | "OTRA_HOJA" | "SIN_RELACION" | "TELEFONO_REVOCADO";
+            estado: components["schemas"]["EstadoOperativo"];
+        };
+        /**
          * AvisoDatosOut
          * @description D-01: el cálculo depende de lo importado; toda respuesta dice hasta dónde llegan los datos.
          */
@@ -2994,6 +3091,20 @@ export interface components {
             /** Causa */
             causa?: string | null;
         };
+        /**
+         * BultoConflictoOut
+         * @description Un bulto del ítem rechazado con su código mostrado y su estado de hoy.
+         */
+        BultoConflictoOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Codigo Mostrado */
+            codigo_mostrado: string;
+            estado: components["schemas"]["EstadoOperativo"];
+        };
         /** BultoDecididoOut */
         BultoDecididoOut: {
             /**
@@ -3075,6 +3186,15 @@ export interface components {
             codigo_mostrado: string;
             /** Posicion */
             posicion: string;
+            estado: components["schemas"]["EstadoOperativo"];
+        };
+        /** BultoResueltoOut */
+        BultoResueltoOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
             estado: components["schemas"]["EstadoOperativo"];
         };
         /** CadenaBultoOut */
@@ -3511,6 +3631,151 @@ export interface components {
             repartidor_id: string;
             /** Motivo */
             motivo?: string | null;
+        };
+        /**
+         * ConflictoDetalleOut
+         * @description El detalle para decidir (D-06): lo que el teléfono reportó, las fotos firmadas (regla 6) y los avisos
+         *     por bulto. El documento solo enmascarado (D-07).
+         */
+        ConflictoDetalleOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Tipo */
+            tipo: string;
+            /** Motivo */
+            motivo: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Bultos */
+            bultos: components["schemas"]["BultoConflictoOut"][];
+            /** Repartidor Nombre */
+            repartidor_nombre: string | null;
+            /** Hoja Ruta Id */
+            hoja_ruta_id: string | null;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+            /**
+             * Hora Servidor
+             * Format: date-time
+             */
+            hora_servidor: string;
+            /**
+             * Ultimo En
+             * Format: date-time
+             */
+            ultimo_en: string;
+            /** Veces */
+            veces: number;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "APLICADO" | "DESCARTADO";
+            /** Resuelto En */
+            resuelto_en: string | null;
+            /** Acciones Permitidas */
+            acciones_permitidas: ("APLICAR" | "DESCARTAR")[];
+            /** Dispositivo Id */
+            dispositivo_id: string;
+            /** Receptor Tipo */
+            receptor_tipo?: string | null;
+            /** Receptor Nombre */
+            receptor_nombre?: string | null;
+            /** Documento */
+            documento?: string | null;
+            /** Causa */
+            causa?: string | null;
+            /** Causa Nombre */
+            causa_nombre?: string | null;
+            /** Nota */
+            nota?: string | null;
+            /** Fecha Acordada */
+            fecha_acordada?: string | null;
+            /** Recaudo */
+            recaudo?: string | null;
+            /** Observaciones */
+            observaciones?: string | null;
+            /** Mapa */
+            mapa?: string | null;
+            /** Precision M */
+            precision_m?: number | null;
+            /** Marca Ubicacion */
+            marca_ubicacion?: ("SIN_COORDENADAS" | "PRECISION_BAJA") | null;
+            /** Evidencias */
+            evidencias: components["schemas"]["EvidenciaEntregaOut"][];
+            /** Evidencias Pendientes */
+            evidencias_pendientes: number;
+            /** Avisos */
+            avisos: components["schemas"]["AvisoBultoOut"][];
+            /** Resuelto Por Nombre */
+            resuelto_por_nombre?: string | null;
+            /** Motivo Resolucion */
+            motivo_resolucion?: string | null;
+        };
+        /**
+         * ConflictoOut
+         * @description Una fila de la bandeja (D-02): qué se rechazó, de quién, cuándo y qué se puede hacer con él.
+         */
+        ConflictoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Tipo */
+            tipo: string;
+            /** Motivo */
+            motivo: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Bultos */
+            bultos: components["schemas"]["BultoConflictoOut"][];
+            /** Repartidor Nombre */
+            repartidor_nombre: string | null;
+            /** Hoja Ruta Id */
+            hoja_ruta_id: string | null;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+            /**
+             * Hora Servidor
+             * Format: date-time
+             */
+            hora_servidor: string;
+            /**
+             * Ultimo En
+             * Format: date-time
+             */
+            ultimo_en: string;
+            /** Veces */
+            veces: number;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "APLICADO" | "DESCARTADO";
+            /** Resuelto En */
+            resuelto_en: string | null;
+            /** Acciones Permitidas */
+            acciones_permitidas: ("APLICAR" | "DESCARTAR")[];
         };
         /**
          * ContactoCuenta
@@ -5107,6 +5372,11 @@ export interface components {
             motivo?: string | null;
             /** Hora Servidor */
             hora_servidor?: string | null;
+            /**
+             * Conflicto
+             * @default false
+             */
+            conflicto: boolean;
         };
         /**
          * ItemVerificacionOut
@@ -5746,6 +6016,11 @@ export interface components {
             agotado: boolean;
             /** Fecha Acordada */
             fecha_acordada: string | null;
+            /**
+             * Reprogramar Hasta
+             * @description Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).
+             */
+            reprogramar_hasta: string | null;
             /** Repartidor Nombre */
             repartidor_nombre: string | null;
             /** Hoja Ruta Id */
@@ -5996,6 +6271,10 @@ export interface components {
          *     Fase 3.4 (D-05..D-08): `intentos_usados` / `intentos_maximo` / `intentos_agotados` y `fecha_acordada` los
          *     calcula `envios.intentos.politicas_de` a la hora de la descarga. Solo para mostrar: la app no decide con
          *     ellos; la API aplica la política al registrar (regla 5).
+         *
+         *     Fase 3.5 (D-15, ADR-034 §11): `ventana_vence` (último día de la ventana, solo para mostrarlo) y
+         *     `reprogramar_hasta` (`envios.intentos.reprogramar_hasta_de` simulando el INTENTO_FALLIDO de hoy: la fecha
+         *     acordada más lejana que la API aceptaría; null = ninguna, decide el coordinador).
          */
         ParadaRutaOut: {
             /**
@@ -6041,6 +6320,16 @@ export interface components {
             intentos_agotados: boolean;
             /** Fecha Acordada */
             fecha_acordada: string | null;
+            /**
+             * Ventana Vence
+             * @description Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).
+             */
+            ventana_vence?: string | null;
+            /**
+             * Reprogramar Hasta
+             * @description Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).
+             */
+            reprogramar_hasta?: string | null;
         };
         /** PendienteOut */
         PendienteOut: {
@@ -6677,6 +6966,49 @@ export interface components {
             siguiente_fila: number | null;
         };
         /**
+         * ResolucionConflictoIn
+         * @description Aplicar o descartar un conflicto, siempre con motivo (D-05).
+         */
+        ResolucionConflictoIn: {
+            /**
+             * Accion
+             * @enum {string}
+             */
+            accion: "APLICAR" | "DESCARTAR";
+            /** Motivo */
+            motivo: string;
+        };
+        /**
+         * ResolucionConflictoOut
+         * @description Lo resuelto: el conflicto, la acción, el estado releído de cada bulto, los avisos y el recaudo
+         *     (D-08).
+         */
+        ResolucionConflictoOut: {
+            /**
+             * Conflicto Id
+             * Format: uuid
+             */
+            conflicto_id: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "APLICADO" | "DESCARTADO";
+            /**
+             * Accion
+             * @enum {string}
+             */
+            accion: "APLICAR" | "DESCARTAR";
+            /** Bultos */
+            bultos: components["schemas"]["BultoResueltoOut"][];
+            /** Avisos */
+            avisos: components["schemas"]["AvisoBultoOut"][];
+            /** Recaudo Cobrado */
+            recaudo_cobrado: boolean;
+            /** Aviso Recaudo */
+            aviso_recaudo?: string | null;
+        };
+        /**
          * ResolucionIn
          * @description Resolución de una objeción (D-12).
          */
@@ -6719,6 +7051,14 @@ export interface components {
              * @enum {string}
              */
             resultado: "LEGALIZADO" | "YA_LEGALIZADO" | "NO_ES_DE_ESTA_HOJA";
+        };
+        /**
+         * ResumenConflictosOut
+         * @description Contador de abiertos (menú, hoja y envío).
+         */
+        ResumenConflictosOut: {
+            /** Abiertos */
+            abiertos: number;
         };
         /** ResumenLiquidacionOut */
         ResumenLiquidacionOut: {
@@ -12528,6 +12868,165 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    conflictos_listar: {
+        parameters: {
+            query?: {
+                estado?: "ABIERTO" | "APLICADO" | "DESCARTADO";
+                hoja_ruta_id?: string | null;
+                envio_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conflictos_resumen: {
+        parameters: {
+            query?: {
+                hoja_ruta_id?: string | null;
+                envio_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumenConflictosOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conflictos_detalle: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                conflicto_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictoDetalleOut"];
+                };
+            };
+            /** @description CONFLICTO_NO_ENCONTRADO */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conflictos_resolver: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conflicto_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolucionConflictoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolucionConflictoOut"];
+                };
+            };
+            /** @description CONFLICTO_NO_ENCONTRADO */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CONFLICTO_RESUELTO, NO_APLICABLE o NADA_QUE_APLICAR */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Motivo vacío o Idempotency-Key reutilizada con otro cuerpo */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

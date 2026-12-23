@@ -1,5 +1,5 @@
 import { Aviso, Boton, Campo, DialogoConfirmacion, EstadoLista, Pestanas, Tabla, Tarjeta, type ColumnaTabla } from "@lucg/ui";
-import { Camera, CameraOff } from "lucide-react";
+import { Camera, CameraOff, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Camara } from "../lib/Camara";
@@ -10,12 +10,14 @@ import {
   useHoja,
   useLeerParaAsignar,
   useMotivosBloqueo,
+  useResumenConflictos,
   useYo,
   type EstadoHoja,
 } from "../lib/consultas";
 import { fechaCorta, fechaHora, pesos } from "../lib/formato";
 import { senalLectura } from "../lib/senal";
 import { ENLACE } from "../lib/textos";
+import { TEXTOS_CONFLICTOS } from "../lib/textosConflictos";
 import { textoEstadoOperativo } from "../lib/textosBodega";
 import {
   TEXTO_AVISO_ASIGNACION,
@@ -138,6 +140,7 @@ function Cabecera({ hoja, permisos }: { hoja: Hoja; permisos: string[] }) {
         ) : null}
       </dl>
       <AvisosHoja avisos={hoja.avisos} />
+      <ConflictosHoja hojaId={hoja.id} habilitado={permisos.includes("conflictos.ver")} />
       {puedeVehiculo || puedeSalida ? (
         <div className="flex flex-wrap gap-3">
           {puedeSalida ? (
@@ -155,6 +158,26 @@ function Cabecera({ hoja, permisos }: { hoja: Hoja; permisos: string[] }) {
       <DialogoCambiarVehiculo hoja={hoja} abierto={dialogo === "vehiculo"} alCerrar={cerrar} />
       <DialogoSalida hoja={hoja} abierto={dialogo === "salida"} alCerrar={cerrar} />
     </div>
+  );
+}
+
+/**
+ * «N conflictos» abiertos de la hoja con enlace a la bandeja filtrada (D-04). Sin `conflictos.ver` no se pide el resumen
+ * (la API respondería 403, T-3.5-41); con 0 no se muestra nada. El cierre de ruta no cambia (ADR-034 §12).
+ */
+function ConflictosHoja({ hojaId, habilitado }: { hojaId: string; habilitado: boolean }) {
+  const { conCuenta } = useParamsUrl();
+  const abiertos = useResumenConflictos({ hoja_ruta_id: hojaId }, habilitado).data?.abiertos ?? 0;
+  if (!habilitado || abiertos === 0) return null;
+  const cuenta = conCuenta ? `&${conCuenta.slice(1)}` : "";
+  return (
+    <Link
+      to={`/consola/rutas/conflictos?hoja=${hojaId}${cuenta}`}
+      className={`${ENLACE} inline-flex min-h-tactil items-center gap-2 self-start`}
+    >
+      <TriangleAlert className="size-4 text-estado-alerta" aria-hidden="true" />
+      {TEXTOS_CONFLICTOS.conflictosAbiertos(abiertos)}
+    </Link>
   );
 }
 
