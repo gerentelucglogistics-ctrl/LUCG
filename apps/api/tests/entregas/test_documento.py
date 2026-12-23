@@ -151,10 +151,17 @@ def test_custodia_sin_documento(
 def test_seguimiento_sin_documento(
     api: TestClient,
     cabeceras_lectura: Callable[..., dict[str, str]],
+    sesion_lucg: Session,
     entregado: tuple[EntregaLista, dict[str, str]],
     ruta: str,
 ) -> None:
     lista, _ = entregado
+    # El seguimiento solo responde a cuentas con conector (3.5.1) y la de `entrega_lista` es DIRECTO.
+    contexto_coordinador(sesion_lucg)
+    sesion_lucg.execute(
+        text("update app.cuentas set tipo = 'ALIADO', nombre = :n where id = :c"),
+        {"n": f"IMILE {uuid.uuid4().hex[:8]}", "c": lista.cuenta_id},
+    )
     h = cabeceras_lectura(["coordinador"])
     r = api.get(f"/api/v1/seguimiento/{ruta}", params={"cuenta_id": str(lista.cuenta_id)}, headers=h)
     assert r.status_code == 200, r.text

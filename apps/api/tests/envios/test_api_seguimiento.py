@@ -174,7 +174,7 @@ def test_validacion_cuenta_id(api_lectura: TestClient, cabeceras_lectura: Cabece
 def test_validacion_reglas_invalidas_409(
     api_lectura: TestClient, cabeceras_lectura: Cabeceras, sesion_lucg: Session
 ) -> None:
-    cuenta = crear_cuenta(sesion_lucg)
+    cuenta = crear_cuenta(sesion_lucg, f"IMILE {uuid.uuid4().hex[:8]}")
     crear_contrato(sesion_lucg, cuenta, {**PLAZO, "multa": {"tipo": "FIJO_POR_ENVIO", "valor": "x"}})
     r = _get(api_lectura, "/vencimientos", cuenta, cabeceras_lectura())
     _problema(r, 409, "REGLAS_CONTRATO_INVALIDAS")
@@ -449,7 +449,7 @@ def test_llegada_futura_200_sin_antiguedad(
     storage_falso: dict[str, bytes],
 ) -> None:
     """Una llegada con fecha futura no tumba /resumen ni /pendientes de la cuenta (antes: 500)."""
-    cuenta = crear_cuenta(sesion_lucg)
+    cuenta = crear_cuenta(sesion_lucg, f"IMILE {uuid.uuid4().hex[:8]}")
     crear_contrato(sesion_lucg, cuenta, PLAZO)
     hoja_llegada = load_workbook(FIXTURES / "llegada.xlsx").active
     assert hoja_llegada is not None
