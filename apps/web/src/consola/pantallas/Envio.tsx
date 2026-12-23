@@ -32,10 +32,10 @@ export function BuscarEnvio() {
   const { params, poner, conCuenta } = useParamsUrl();
   const navegar = useNavigate();
   const enLinea = useEnLinea();
-  const { cuentaId } = useCuenta();
+  const { cuentaId, resuelta } = useCuenta();
   const ref = params.get("ref") ?? "";
   const [texto, setTexto] = useState(ref);
-  const resolucion = useResolver(ref, cuentaId);
+  const resolucion = useResolver(ref, cuentaId, resuelta);
   const unico = resolucion.data?.resultado === "ENCONTRADO" ? resolucion.data.candidatos[0]?.envio_id : undefined;
 
   useEffect(() => {
@@ -436,7 +436,7 @@ export function DetalleEnvio() {
   const hayRetenidos = e?.bultos.some((b) => b.estado === "BLOQUEADO_BODEGA") ?? false;
 
   const volver = (
-    <Link to="/consola/envios" className={`${ENLACE_VOLVER} self-start`}>
+    <Link to={`/consola/envios${conCuenta}`} className={`${ENLACE_VOLVER} self-start`}>
       <ArrowLeft className="size-4" aria-hidden="true" />
       Buscar otro envío
     </Link>

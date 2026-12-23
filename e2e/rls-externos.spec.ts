@@ -5,7 +5,8 @@ import { sesionPorApi } from "./sesion";
 
 // Separación por cuenta probada en dev con usuarios externos reales (fase 2.1, D-20, R03). Solo lectura: no crea datos.
 // La siembra (scripts/sembrar-cuentas-e2e.sh y sembrar-usuario-e2e.sh en deploy-dev.yml) deja dos cuentas DIRECTO, un
-// administrador de «E2E Cuenta A», un consulta de «E2E Cuenta B» y una llegada sintética de una fila en B (guía fija).
+// administrador de «E2E Cuenta A», un consulta de «E2E Cuenta B» y un envío sintético en B (guía fija, capturado por la
+// siembra de cuentas: B es DIRECTO y no importa archivos).
 const usuarioA = process.env.E2E_USER_CUENTA_A;
 const claveA = process.env.E2E_PASS_CUENTA_A;
 const usuarioB = process.env.E2E_USER_CUENTA_B;
@@ -18,7 +19,7 @@ const usuarioAdmin = process.env.E2E_USER_ADMIN;
 const claveAdmin = process.env.E2E_PASS_ADMIN;
 const cuentaImile = process.env.E2E_CUENTA_IMILE;
 
-// Guía sintética de apps/api/tests/fixtures/imile/llegada_e2e_cuenta_b.xlsx (dato de prueba, no un paquete real).
+// Guía sintética del envío que captura scripts/sembrar-cuentas-e2e.sh en B (dato de prueba, no un paquete real).
 const GUIA_E2E_B = "E2E-GUIA-B-0001";
 
 test.skip(

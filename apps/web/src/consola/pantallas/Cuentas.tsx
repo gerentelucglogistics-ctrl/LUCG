@@ -15,7 +15,7 @@ import {
   type TipoCuenta,
 } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
-import { MIN_MOTIVO, textoEstadoCuenta, textoTipoCuenta } from "../lib/etiquetas";
+import { MIN_MOTIVO, textoEstadoCuenta, textoTipoCuenta, textoUsaConector } from "../lib/etiquetas";
 import { ENLACE, SIN_ACCIONES, TODOS, textoFallo } from "../lib/textos";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
@@ -197,7 +197,7 @@ function DialogoEstadoCuenta({
 /** Cuentas de LUCG (D-05): lista con filtros en la URL, alta de los cuatro tipos y desactivación con motivo (D-11). */
 export default function Cuentas() {
   const enLinea = useEnLinea();
-  const { params, poner } = useParamsUrl();
+  const { params, poner, conCuenta } = useParamsUrl();
   const tipo = TIPOS.find((t) => t === params.get("tipo"));
   const estado = ESTADOS.find((e) => e === params.get("estado"));
   const consulta = useCuentasAdmin(tipo, estado);
@@ -210,7 +210,7 @@ export default function Cuentas() {
       clave: "nombre",
       titulo: "Nombre",
       celda: (c) => (
-        <Link to={"/consola/cuentas/" + c.id} className={ENLACE}>
+        <Link to={`/consola/cuentas/${c.id}${conCuenta}`} className={ENLACE}>
           {c.nombre}
         </Link>
       ),
@@ -218,6 +218,7 @@ export default function Cuentas() {
     { clave: "tipo", titulo: "Tipo", celda: (c) => textoTipoCuenta(c.tipo) },
     { clave: "estado", titulo: "Estado", celda: (c) => textoEstadoCuenta(c.estado) },
     { clave: "contrato", titulo: "Contrato vigente", celda: (c) => (c.contrato_vigente ? "Sí" : "Sin contrato vigente") },
+    { clave: "conector", titulo: "Usa conector IMILE", celda: (c) => textoUsaConector(c.usa_conector) },
     {
       clave: "clausula",
       titulo: "Cláusula",

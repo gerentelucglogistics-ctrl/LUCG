@@ -19,7 +19,14 @@ from app.modules.conectores.imile import router as router_imile
 from app.modules.conectores.imile.columnas import MAX_BYTES
 from app.modules.conectores.imile.servicio import crear_importacion, procesar_importacion
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
-from tests.fabricas import crear_cuenta, crear_usuario, fijar_contexto, poner_estado_cuenta
+from tests.fabricas import (
+    crear_contrato,
+    crear_cuenta,
+    crear_cuenta_imile,
+    crear_usuario,
+    fijar_contexto,
+    poner_estado_cuenta,
+)
 
 URL = "/api/v1/importaciones/imile"
 MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -204,8 +211,38 @@ def test_post_no_es_xlsx_422(
 def test_post_cuenta_sin_contrato_409(
     api: TestClient, sesion_lucg: Session, cabeceras: Callable[..., dict[str, str]]
 ) -> None:
-    cuenta = crear_cuenta(sesion_lucg)
+    cuenta = crear_cuenta(sesion_lucg, f"IMILE {uuid.uuid4().hex[:8]}")
     _problema(_subir(api, cuenta, cabeceras()), 409, "CUENTA_SIN_CONTRATO")
+
+
+@pytest.mark.parametrize("con_contrato", [False, True])
+def test_post_cuenta_sin_conector_409_sin_subir_ni_encolar(
+    api: TestClient,
+    sesion_lucg: Session,
+    cabeceras: Callable[..., dict[str, str]],
+    storage_falso: dict[str, bytes],
+    encolados: list[tuple[uuid.UUID, bool]],
+    con_contrato: bool,
+) -> None:
+    """El conector se comprueba antes que el contrato (D-05, D-14 de 3.5.1)."""
+    cuenta = crear_cuenta(sesion_lucg)
+    if con_contrato:
+        crear_contrato(sesion_lucg, cuenta)
+
+    _problema(_subir(api, cuenta, cabeceras()), 409, "CUENTA_SIN_CONECTOR")
+    assert (storage_falso, encolados) == ({}, [])
+    filas = sesion_lucg.execute(
+        text("select count(*) from app.importaciones where cuenta_id = :c"), {"c": cuenta}
+    ).scalar_one()
+    assert filas == 0
+
+
+def test_post_cuenta_sin_conector_inactiva_409_cuenta_inactiva(
+    api: TestClient, sesion_lucg: Session, cabeceras: Callable[..., dict[str, str]]
+) -> None:
+    cuenta = crear_cuenta(sesion_lucg)
+    poner_estado_cuenta(sesion_lucg, cuenta, "INACTIVA")
+    _problema(_subir(api, cuenta, cabeceras()), 409, "CUENTA_INACTIVA")
 
 
 def test_inactiva_importacion_nueva_409(
@@ -511,7 +548,7 @@ def test_lista_importaciones_filtros_tipo_y_estado(
 def test_lista_importaciones_vacia_y_parametros(
     api: TestClient, sesion_lucg: Session, cabeceras: Callable[..., dict[str, str]]
 ) -> None:
-    vacia = crear_cuenta(sesion_lucg)
+    vacia = crear_cuenta_imile(sesion_lucg)
     fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
     h = cabeceras()
     r = api.get(LISTA, params={"cuenta_id": str(vacia)}, headers=h).json()

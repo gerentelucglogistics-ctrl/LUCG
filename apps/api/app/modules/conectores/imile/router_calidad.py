@@ -7,7 +7,6 @@ PUT ni DELETE). La lógica vive en `calidad_servicio.listar_hallazgos`, que no a
 Solo coordinador (o superadministrador) interno (D-16).
 """
 
-import uuid
 from datetime import date
 from typing import Annotated
 
@@ -19,6 +18,7 @@ from app.core.paginacion import Limite, Posicion
 from app.modules.conectores.imile.calidad import ControlCalidad
 from app.modules.conectores.imile.calidad_servicio import listar_hallazgos
 from app.modules.conectores.imile.esquemas_calidad import PaginaHallazgosOut
+from app.modules.cuentas.dependencias import CuentaImileDep
 
 # Una sola instancia: FastAPI la resuelve una vez por petición.
 _puede_ver = requiere_permiso("calidad.ver")
@@ -28,7 +28,7 @@ router = APIRouter(prefix="/calidad", tags=["calidad"], dependencies=[Depends(_p
 
 @router.get("/hallazgos", response_model=PaginaHallazgosOut)
 def hallazgos(
-    cuenta_id: uuid.UUID,
+    cuenta_id: CuentaImileDep,
     s: SesionDep,
     control: ControlCalidad | None = None,
     dia: date | None = None,

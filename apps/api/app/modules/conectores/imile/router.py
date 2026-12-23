@@ -34,6 +34,7 @@ from app.modules.conectores.imile.esquemas import (
     ResultadoFila,
 )
 from app.modules.conectores.imile.servicio import crear_importacion, listar_importaciones, obtener_importacion
+from app.modules.cuentas.dependencias import CuentaImileDep
 
 # Holgura para las cabeceras multipart y el campo cuenta_id por encima del tamaño máximo del archivo.
 MARGEN_MULTIPART = 64 * 1024
@@ -141,7 +142,7 @@ async def importar_imile(
 
 @router.get("", response_model=PaginaImportacionesOut)
 def lista(
-    cuenta_id: uuid.UUID,
+    cuenta_id: CuentaImileDep,
     s: SesionDep,
     tipo: TipoArchivo | None = None,
     estado: EstadoImportacion | None = None,

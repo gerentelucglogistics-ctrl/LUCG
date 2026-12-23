@@ -11,11 +11,12 @@ import {
 } from "@lucg/ui";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { AvisoCerrado, RedirigirAPeriodo } from "../lib/componentes";
+import { AvisoCerrado, RedirigirAPeriodo, SinConector } from "../lib/componentes";
+import { esCuentaSinConector } from "../lib/conector";
 import {
   pedirReporteCierreXlsx,
   useCerrarMes,
-  useCuentas,
+  useCuentasAdmin,
   useNombreMunicipio,
   usePeriodos,
   useReporteCierre,
@@ -60,29 +61,49 @@ function bloqueosDe(e: unknown): Bloqueo[] {
   );
 }
 
-function Detalle({ periodo, item, cuenta }: { periodo: string; item: Verificacion["items"][number]; cuenta?: string }) {
+function Detalle({
+  periodo,
+  item,
+  cuenta,
+  inactiva,
+  conEnlaces,
+}: {
+  periodo: string;
+  item: Verificacion["items"][number];
+  cuenta?: string;
+  inactiva: boolean;
+  conEnlaces: boolean;
+}) {
   const periodos = usePeriodos();
   const { search } = useLocation();
+  // Los enlaces van a la cuenta del ítem, no a la del encabezado.
+  const deLaCuenta = item.cuenta_id ? `?${new URLSearchParams({ cuenta: item.cuenta_id })}` : search;
   const partes: ReactNode[] = [];
   if (cuenta) partes.push(<span key="cuenta">Cuenta: {cuenta}</span>);
   for (const i of item.detalle ?? []) {
     partes.push(
       <span key={i.id} className="block">
-        {textoTipoArchivo(i.tipo)} · {textoEstadoImportacion(i.estado)} · {fechaHora(i.creado_en)}. Vuelve a subir el mismo
-        archivo en «Cargar archivo» para reanudarla: no se duplica nada.
+        {textoTipoArchivo(i.tipo)} · {textoEstadoImportacion(i.estado)} · {fechaHora(i.creado_en)}.
+        {inactiva ? null : " Vuelve a subir el mismo archivo en «Cargar archivo» para reanudarla: no se duplica nada."}
       </span>,
     );
   }
-  if ((item.detalle?.length ?? 0) > 0) {
+  // Una cuenta inactiva no se puede elegir en el encabezado (D-12 de 3.5.1): antes hay que reactivarla.
+  if (inactiva && item.bloquea && !item.cumplido) {
     partes.push(
-      <Link key="imp" to={`/consola/imile/importaciones${search}`} className={ENLACE}>
+      <span key="inactiva">La cuenta está inactiva. Reactívala en Administración, en Cuentas, para resolver este bloqueo.</span>,
+    );
+  }
+  if (conEnlaces && !inactiva && (item.detalle?.length ?? 0) > 0) {
+    partes.push(
+      <Link key="imp" to={`/consola/imile/importaciones${deLaCuenta}`} className={ENLACE}>
         Ver importaciones
       </Link>,
     );
   }
-  if (item.codigo === "DAS_PENDIENTES" && !item.cumplido) {
+  if (conEnlaces && !inactiva && item.codigo === "DAS_PENDIENTES" && !item.cumplido) {
     partes.push(
-      <Link key="eq" to={`/consola/imile/equivalencias${search}`} className={ENLACE}>
+      <Link key="eq" to={`/consola/imile/equivalencias${deLaCuenta}`} className={ENLACE}>
         Resolver equivalencias
       </Link>,
     );
@@ -102,16 +123,26 @@ function Detalle({ periodo, item, cuenta }: { periodo: string; item: Verificacio
   return partes.length === 0 ? null : <span className="flex flex-col gap-1">{partes}</span>;
 }
 
+/** Solo se monta con algo que mostrar: un mes cerrado no trae verificación y no pide las cuentas. */
 function SeccionVerificacion({ periodo, verificacion }: { periodo: string; verificacion: Verificacion }) {
-  const cuentas = useCuentas();
-  const nombres = new Map((cuentas.data ?? []).map((c) => [c.id, c.nombre]));
-  if (verificacion.items.length === 0) return null;
+  // La verificación es de todas las cuentas, también inactivas y de otros tipos (D-12 de 3.5.1).
+  const cuentas = useCuentasAdmin(undefined, undefined);
+  const porId = new Map((cuentas.data ?? []).map((c) => [c.id, c]));
   const items: ItemVerificacion[] = verificacion.items.map((i, n) => ({
     clave: `${i.codigo}-${i.cuenta_id ?? "global"}-${n}`,
     texto: textoVerificacion(i.codigo, i.cumplido, i.conteo),
     cumplido: i.cumplido,
     bloquea: i.bloquea,
-    detalle: <Detalle periodo={periodo} item={i} cuenta={i.cuenta_id ? (nombres.get(i.cuenta_id) ?? i.cuenta_id) : undefined} />,
+    // Mientras cargan los nombres no se muestra la línea, así no parpadea el uuid.
+    detalle: (
+      <Detalle
+        periodo={periodo}
+        item={i}
+        cuenta={i.cuenta_id && !cuentas.isPending ? (porId.get(i.cuenta_id)?.nombre ?? i.cuenta_id) : undefined}
+        conEnlaces={!cuentas.isPending}
+        inactiva={i.cuenta_id ? porId.get(i.cuenta_id)?.estado === "INACTIVA" : false}
+      />
+    ),
   }));
   return (
     <section className="flex flex-col gap-3" aria-labelledby="titulo-verificacion">
@@ -230,11 +261,12 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
     if (sinReporte && v) {
       return (
         <>
-          <SeccionVerificacion periodo={periodo} verificacion={v} />
+          {v.items.length > 0 ? <SeccionVerificacion periodo={periodo} verificacion={v} /> : null}
           <Aviso tipo="info">Esta cuenta no tiene reporte IMILE en este periodo.</Aviso>
         </>
       );
     }
+    if (esCuentaSinConector(reporte.error)) return <SinConector />;
     if (verificacion.isError || reporte.isError) {
       return (
         <EstadoLista
@@ -250,7 +282,7 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
     if (!v || !rep) return <EstadoLista estado="cargando" forma="tabla" />;
     return (
       <>
-        <SeccionVerificacion periodo={periodo} verificacion={v} />
+        {v.items.length > 0 ? <SeccionVerificacion periodo={periodo} verificacion={v} /> : null}
         <ReporteMes reporte={rep} />
       </>
     );

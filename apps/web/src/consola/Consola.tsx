@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { supabase } from "../lib";
+import { ConConector } from "./lib/ConConector";
 import Marco, { IndiceConsola } from "./Marco";
 import { rutasConsola } from "./rutas";
 
@@ -21,8 +22,20 @@ export default function Consola() {
     <Routes>
       <Route element={<Marco />}>
         <Route index element={<IndiceConsola />} />
-        {rutasConsola.map(({ path, Pantalla }) => (
-          <Route key={path} path={path} element={<Pantalla />} />
+        {rutasConsola.map(({ path, Pantalla, conector }) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              conector ? (
+                <ConConector>
+                  <Pantalla />
+                </ConConector>
+              ) : (
+                <Pantalla />
+              )
+            }
+          />
         ))}
       </Route>
     </Routes>

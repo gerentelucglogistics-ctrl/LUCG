@@ -21,6 +21,12 @@ rechaza prod desde otra rama. Luego jaras97 aprueba el entorno `prod`. El agente
 - **Resultado:** el log dice `cuenta IMILE: creada|ya existía; contrato: creado|ya vigente`. Repetirlo no duplica nada.
   El contrato queda SUBCONTRATISTA con las reglas por defecto (plazo 2 días, fin de día, multa y flete sin valor).
 - **Si falla:** la validación rechaza razón social con caracteres fuera de la lista o NIT mal formado; corregir y repetir.
+- **Nombre de la cuenta:** el nombre debe empezar por «IMILE» **antes de su primera carga** (este paso la crea como
+  `IMILE`). Una cuenta ALIADO con otro nombre y sin importaciones no usa el conector: no ve la sección IMILE de la consola
+  y la carga responde 409 `CUENTA_SIN_CONECTOR`. Administración lo muestra en Cuentas, en «Usa conector IMILE». Después de
+  la primera importación el nombre deja de importar.
+- **Cuenta inactiva:** no sale en el selector del encabezado y sus datos no se ven en la consola. No se borran:
+  reactivarla desde Administración, en Cuentas, devuelve el acceso.
 
 ## Paso 1: usuarios internos (D-16)
 - **Quién:** jaras97.
@@ -40,7 +46,7 @@ rechaza prod desde otra rama. Luego jaras97 aprueba el entorno `prod`. El agente
 1. Cargar los archivos de IMILE en `/consola/imile/carga` y revisar el estado en `/consola/imile/importaciones`.
 2. Seguir el tablero en `/consola/imile`.
 3. Resolver las equivalencias de DA en `/consola/imile/equivalencias` (confirmar, no liquidable o reasignar).
-4. Revisar la liquidación del mes en `/consola/imile/liquidacion`.
+4. Revisar la liquidación del mes en `/consola/liquidacion`.
 
 ## Paso 4: cierre de mes
 - **Quién:** coordinador o superadministrador.

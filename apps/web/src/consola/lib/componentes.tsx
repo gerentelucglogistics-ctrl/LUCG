@@ -1,19 +1,41 @@
 import { Aviso, Boton, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { Printer, TriangleAlert } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
+import { esCuentaSinConector } from "./conector";
 import { LIMITE_PAGINA, periodoPorDefecto, useImprimirEtiquetas, usePeriodos } from "./consultas";
 import { ErrorApi } from "./errores";
 import { abrirVentanaPdf } from "./imprimir";
 import { ENLACE, SIN_ACCIONES, SIN_CONEXION } from "./textos";
 import { textoRechazo } from "./textosRecepcion";
 import { useEnLinea } from "./useEnLinea";
+import { useParamsUrl } from "./useParamsUrl";
 
 type ConsultaMinima<T> = { data?: T; error?: unknown; isError: boolean; refetch: () => unknown };
 
 /** Pantalla que la API rechazó con 403: el menú oculta lo que no se puede usar, pero la decisión es de la API (Pitfall 11). */
 export function SinPermiso() {
   return <EstadoLista estado="vacio" titulo="Sin permiso" instruccion="No tienes permiso para ver esta pantalla." />;
+}
+
+/**
+ * La cuenta elegida existe pero no usa el conector IMILE (D-08 de 3.5.1). El enlace lleva solo `?cuenta=`: el resto de la
+ * URL son filtros de la pantalla que se deja.
+ */
+export function SinConector() {
+  const { conCuenta } = useParamsUrl();
+  return (
+    <EstadoLista
+      estado="vacio"
+      titulo="Esta cuenta no usa el conector IMILE"
+      instruccion="Elige otra cuenta en el encabezado o busca sus envíos."
+      accion={
+        <Link to={`/consola/envios${conCuenta}`} className={`${ENLACE} inline-flex min-h-tactil items-center`}>
+          Ir a Envíos
+        </Link>
+      }
+    />
+  );
 }
 
 /**
@@ -37,6 +59,7 @@ export function EstadoConsulta<T>({
   if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
   if (consulta.isError) {
     if (consulta.error instanceof ErrorApi && consulta.error.status === 403) return <SinPermiso />;
+    if (esCuentaSinConector(consulta.error)) return <SinConector />;
     return (
       <EstadoLista
         estado="error"

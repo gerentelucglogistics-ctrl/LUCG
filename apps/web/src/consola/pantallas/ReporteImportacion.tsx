@@ -1,6 +1,7 @@
 import { Aviso, Boton, EstadoLista, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
-import { Cifra } from "../lib/componentes";
+import { Cifra, SinConector } from "../lib/componentes";
+import { esCuentaSinConector } from "../lib/conector";
 import { estaEnCurso, useImportacion, type ResultadoFila } from "../lib/consultas";
 import { TEXTO_RESULTADO_FILA, textoMotivoFila, textoTipoArchivo } from "../lib/etiquetas";
 import { fechaHora } from "../lib/formato";
@@ -40,6 +41,7 @@ export function ReporteImportacion({ id }: { id: string }) {
     if (!enLinea) {
       return <EstadoLista estado="sin-conexion" mensaje="Sin conexión. Reintentaremos al volver la conexión." />;
     }
+    if (esCuentaSinConector(cabecera.error) || esCuentaSinConector(consulta.error)) return <SinConector />;
     if (cabecera.isError || consulta.isError) {
       return (
         <EstadoLista

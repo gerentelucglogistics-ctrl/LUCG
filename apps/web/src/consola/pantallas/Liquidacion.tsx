@@ -1,6 +1,7 @@
 import { Aviso, Boton, EstadoLista, Selector, Tabla, TarjetaIndicador, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { EstadoCuentas } from "../lib/ConConector";
 import { AvisoCerrado, EstadoConsulta, InsigniaSinDocumento, ListaPaginada, RedirigirAPeriodo } from "../lib/componentes";
 import {
   pedirExportableCsv,
@@ -83,6 +84,8 @@ function LiquidacionPeriodo({ periodo }: { periodo: string }) {
   const cerrado = (d?.estado ?? delPeriodo?.estado) === "CERRADO";
   const cerradoEn = d?.cerrado_en ?? delPeriodo?.cerrado_en ?? null;
   const huella = d?.huella ?? delPeriodo?.huella ?? null;
+  // El exportable es del periodo, de todas las cuentas: no espera el resumen de una.
+  const puedeBajar = enLinea && (d !== undefined || delPeriodo !== undefined);
   const generando = d?.por_repartidor.some((r) => r.entregas_por_generar > 0) === true;
 
   const elegir = (id: string | null) => poner({ repartidor: id });
@@ -130,6 +133,7 @@ function LiquidacionPeriodo({ periodo }: { periodo: string }) {
   ];
 
   function cuerpo() {
+    if (cuentaId === undefined) return <EstadoCuentas />;
     return (
       <EstadoConsulta consulta={consulta} queCargar="la liquidación">
         {(d) => detalle(d)}
@@ -188,10 +192,10 @@ function LiquidacionPeriodo({ periodo }: { periodo: string }) {
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 className="text-2xl font-bold text-navy-900">Liquidación · {mesTexto(periodo)}</h1>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Boton variante="secundario" disabled={!enLinea || !d} onClick={() => bajar("xlsx")}>
+          <Boton variante="secundario" disabled={!puedeBajar} onClick={() => bajar("xlsx")}>
             Descargar .xlsx
           </Boton>
-          <Boton variante="secundario" disabled={!enLinea || !d} onClick={() => bajar("csv")}>
+          <Boton variante="secundario" disabled={!puedeBajar} onClick={() => bajar("csv")}>
             Descargar .csv
           </Boton>
         </div>

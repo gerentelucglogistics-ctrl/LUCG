@@ -47,6 +47,7 @@ class CuentaOut(BaseModel):
     """Cuenta de la lista; `contrato_vigente` no expone reglas ni montos, solo si hay contrato hoy.
 
     `clausula_pendiente` se calcula en la API: ALIADO sin la cláusula de transmisión registrada.
+    `usa_conector` (IMILE) también: la consola nunca lo deduce del nombre (D-02 de 3.5.1).
     """
 
     id: uuid.UUID
@@ -56,6 +57,7 @@ class CuentaOut(BaseModel):
     estado: EstadoCuenta
     clausula_transmision: ClausulaTransmisionOut | None
     clausula_pendiente: bool
+    usa_conector: bool
 
 
 class ContactoCuenta(BaseModel):

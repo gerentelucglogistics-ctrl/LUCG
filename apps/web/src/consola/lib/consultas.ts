@@ -20,7 +20,7 @@ type Consulta<Ruta extends keyof paths> = paths[Ruta] extends { get: { parameter
 // Claves de TanStack Query en un solo sitio: las mutaciones invalidan por aquí.
 export const claves = {
   yo: ["yo"] as const,
-  cuentas: ["cuentas", "IMILE"] as const,
+  cuentas: ["cuentas", "aliados"] as const,
   resumen: (cuenta: string) => ["resumen", cuenta] as const,
   resolver: (ref: string, cuenta: string) => ["resolver", cuenta, ref] as const,
   envio: (id: string) => ["envio", id] as const,
@@ -114,11 +114,11 @@ export const LIMITE_PAGINA = 50;
 export type RangoPendiente = NonNullable<Consulta<"/api/v1/seguimiento/pendientes">["rango"]>;
 export type TipoVencimiento = Esquemas["VencimientoOut"]["tipo"];
 
-/** Cuentas del conector IMILE; sin el throw `isError` nunca se activaría (openapi-fetch no lanza en 4xx/5xx). */
+/** Cuentas aliadas activas, las del encabezado (D-07 de 3.5.1), en el orden de la API; sin el throw `isError` nunca se activaría (openapi-fetch no lanza en 4xx/5xx). */
 export function useCuentas() {
   return useQuery({
     queryKey: claves.cuentas,
-    queryFn: async () => datos(await api.GET("/api/v1/cuentas", { params: { query: { conector: "IMILE" } } })),
+    queryFn: async () => datos(await api.GET("/api/v1/cuentas", { params: { query: { tipo: "ALIADO", estado: "ACTIVA" } } })),
   });
 }
 
@@ -144,11 +144,12 @@ export function useSalud() {
   return useQuery({ queryKey: ["health"], queryFn: async () => (await api.GET("/api/v1/health")).data });
 }
 
-/** Resuelve cualquier referencia (guía LUCG, bulto o externa); la API recorta, mide y filtra por cuenta (T-01.5-22/23). */
-export function useResolver(ref: string, cuenta: string | undefined) {
+/** Resuelve cualquier referencia (guía LUCG, bulto o externa); la API recorta, mide y filtra por cuenta (T-01.5-22/23).
+ * Sin cuenta busca en todo el ámbito de la RLS; `resuelta` en false espera a que se sepa la cuenta. */
+export function useResolver(ref: string, cuenta: string | undefined, resuelta: boolean) {
   return useQuery({
     queryKey: claves.resolver(ref, cuenta ?? ""),
-    enabled: ref !== "" && cuenta !== undefined,
+    enabled: ref !== "" && resuelta,
     queryFn: async () => datos(await api.GET("/api/v1/envios/resolver", { params: { query: { ref, cuenta_id: cuenta } } })),
   });
 }
@@ -863,7 +864,8 @@ const SONDEO_MAXIMO_MS = 30_000;
 export function useResumenLiquidacion(periodo: string | undefined, cuenta: string | undefined) {
   return useQuery({
     queryKey: claves.resumenLiquidacion(periodo ?? "", cuenta ?? ""),
-    enabled: periodo !== undefined,
+    // Sin `cuenta_id` la API suma todas las cuentas: se espera a que haya una.
+    enabled: periodo !== undefined && cuenta !== undefined,
     refetchInterval: (q) =>
       q.state.data?.por_repartidor.some((r) => r.entregas_por_generar > 0)
         ? Math.min(SONDEO_MAXIMO_MS, SONDEO_INICIAL_MS * 1.5 ** Math.max(0, q.state.dataUpdateCount - 1))
@@ -883,7 +885,7 @@ export function useCargos(
 ) {
   return useQuery({
     queryKey: claves.cargos(periodo ?? "", repartidor ?? "", cuenta ?? "", posicion),
-    enabled: periodo !== undefined && repartidor !== undefined,
+    enabled: periodo !== undefined && repartidor !== undefined && cuenta !== undefined,
     placeholderData: keepPreviousData,
     queryFn: async () => datos(await api.GET("/api/v1/liquidacion/periodos/{periodo}/cargos", {
         params: {

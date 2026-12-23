@@ -1,5 +1,8 @@
-import { Aviso, Boton, CargaArchivo, EstadoLista, Tarjeta } from "@lucg/ui";
+import { Aviso, Boton, CargaArchivo, Tarjeta } from "@lucg/ui";
 import { useState } from "react";
+import { EstadoCuentas } from "../lib/ConConector";
+import { SinConector } from "../lib/componentes";
+import { esCuentaSinConector } from "../lib/conector";
 import { useSubirImportacion } from "../lib/consultas";
 import { textoFallo } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
@@ -15,17 +18,25 @@ function tamanoTexto(bytes: number): string {
 
 const FALLO_ENVIO = "No pudimos enviar el archivo. Revisa la conexión e inténtalo de nuevo.";
 
-/** Carga de un archivo IMILE (D-01.1): la web solo lo envía; la API detecta el tipo, valida y procesa (regla 5). */
+/**
+ * Carga de un archivo IMILE (D-01.1): la web solo lo envía; la API detecta el tipo, valida y procesa (regla 5). La pantalla
+ * es de una cuenta: si cambia, también sola porque la desactivaron, el archivo elegido se descarta y no va a parar a otra.
+ */
 export default function Carga() {
+  const { cuentaId } = useCuenta();
+  if (cuentaId === undefined) return <EstadoCuentas />;
+  return <CargaDeCuenta key={cuentaId} cuentaId={cuentaId} />;
+}
+
+function CargaDeCuenta({ cuentaId }: { cuentaId: string }) {
   const enLinea = useEnLinea();
   const { params, poner } = useParamsUrl();
-  const { cuentaId, cuentas } = useCuenta();
   const subir = useSubirImportacion();
   const [archivo, setArchivo] = useState<File | null>(null);
   const importacion = params.get("importacion") ?? undefined;
 
   function cargar() {
-    if (!archivo || !cuentaId) return;
+    if (!archivo) return;
     subir.mutate(
       { archivo, cuentaId },
       {
@@ -42,7 +53,7 @@ export default function Carga() {
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 className="text-2xl font-bold text-navy-900">Carga de archivos IMILE</h1>
         <div className="flex flex-col items-start gap-1 md:items-end">
-          <Boton ocupado={subir.isPending} disabled={!archivo || !cuentaId || !enLinea || subir.isPending} onClick={cargar}>
+          <Boton ocupado={subir.isPending} disabled={!archivo || !enLinea || subir.isPending} onClick={cargar}>
             {subir.isPending ? "Cargando…" : "Cargar"}
           </Boton>
         </div>
@@ -53,20 +64,15 @@ export default function Carga() {
         veces no duplica nada.
       </p>
 
-      {cuentas.isError ? (
-        <EstadoLista
-          estado="error"
-          mensaje="No pudimos cargar la cuenta IMILE. Revisa la conexión y toca «Reintentar»."
-          alReintentar={() => void cuentas.refetch()}
-        />
-      ) : null}
-      {cuentas.isSuccess && cuentas.data.length === 0 ? (
-        <Aviso tipo="alerta">No hay una cuenta IMILE configurada. Sigue el runbook de arranque para crearla.</Aviso>
-      ) : null}
-
       <CargaArchivo alElegir={setArchivo} deshabilitado={!enLinea} motivoDeshabilitado={SIN_CARGA} />
 
-      {subir.isError ? <Aviso tipo="error">{textoFallo(subir.error, FALLO_ENVIO)}</Aviso> : null}
+      {subir.isError ? (
+        esCuentaSinConector(subir.error) ? (
+          <SinConector />
+        ) : (
+          <Aviso tipo="error">{textoFallo(subir.error, FALLO_ENVIO)}</Aviso>
+        )
+      ) : null}
 
       {archivo ? (
         <Tarjeta className="flex flex-col gap-1">

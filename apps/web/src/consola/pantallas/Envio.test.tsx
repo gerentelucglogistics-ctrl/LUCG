@@ -108,6 +108,28 @@ async function buscar(texto: string) {
 }
 
 describe("Buscar envío", () => {
+  it.each([
+    ["no hay cuentas aliadas activas", { data: [] }],
+    ["la API niega la lista de cuentas (bodega)", { error: { title: "SIN_PERMISO" }, response: { status: 403 } }],
+  ])("busca sin cuenta cuando %s, en vez de quedarse cargando (3.5.1)", async (_caso, lista) => {
+    responder({ data: { resultado: "ENCONTRADO", nivel: "referencia", candidatos: [{ envio_id: "e1", cuenta_id: "c1", guia_lucg: "LUCG-0001", estado_operativo: "RECIBIDO_BODEGA" }], truncado: false } });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string) => (ruta === "/api/v1/cuentas" ? lista : base(ruta)));
+    renderConConsulta(ui, { ruta: "/consola/envios" });
+    await buscar("IM123");
+    expect(await screen.findByRole("heading", { name: "LUCG-0001" })).toBeInTheDocument();
+    expect(GET).toHaveBeenCalledWith("/api/v1/envios/resolver", { params: { query: { ref: "IM123", cuenta_id: undefined } } });
+  });
+
+  it("mientras carga la lista de cuentas no busca en todas", async () => {
+    responder({ data: { resultado: "AMBIGUO", nivel: "referencia", candidatos: [], truncado: false } });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation((ruta: string) => (ruta === "/api/v1/cuentas" ? new Promise(() => {}) : base(ruta)));
+    renderConConsulta(ui, { ruta: "/consola/envios?cuenta=c1" });
+    await buscar("IM123");
+    expect(GET.mock.calls.some(([ruta]) => ruta === "/api/v1/envios/resolver")).toBe(false);
+  });
+
   it("ENCONTRADO navega al detalle y lo muestra con la línea de eventos en hora de Bogotá", async () => {
     responder({ data: { resultado: "ENCONTRADO", nivel: "referencia", candidatos: [{ envio_id: "e1", cuenta_id: "c1", guia_lucg: "LUCG-0001", estado_operativo: "RECIBIDO_BODEGA" }], truncado: false } });
     renderConConsulta(ui, { ruta: "/consola/envios" });
@@ -408,6 +430,17 @@ describe("Zona y acciones de bodega del envío", () => {
     const botones = await Promise.all(ACCIONES.map((nombre) => screen.findByRole("button", { name: nombre })));
     act(() => onlineManager.setOnline(false));
     for (const boton of botones) expect(boton).toBeDisabled();
+  });
+});
+
+describe("Buscar otro envío (fase 3.5.1, D-16)", () => {
+  it.each([
+    ["/consola/envios/e1?cuenta=c1", "/consola/envios?cuenta=c1"],
+    ["/consola/envios/e1", "/consola/envios"],
+  ])("desde %s lleva a %s", async (ruta, destino) => {
+    responder(undefined);
+    renderConConsulta(ui, { ruta });
+    expect(await screen.findByRole("link", { name: "Buscar otro envío" })).toHaveAttribute("href", destino);
   });
 });
 

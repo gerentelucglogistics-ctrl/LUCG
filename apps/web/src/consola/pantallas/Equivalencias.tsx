@@ -30,7 +30,7 @@ const FALLO_ACCION = "No pudimos completar la acción. Revisa la conexión e int
 export default function Equivalencias() {
   const enLinea = useEnLinea();
   const { params, poner, posicion } = useParamsUrl();
-  const { cuentaId, cuentas } = useCuenta();
+  const { cuentaId } = useCuenta();
   const estado = ESTADOS.find((e) => e === params.get("estado")) ?? "PENDIENTE";
   const consulta = useEquivalencias(cuentaId, estado, posicion);
   const repartidores = useRepartidores();
@@ -152,9 +152,6 @@ export default function Equivalencias() {
         para que sus entregas se liquiden. La sugerencia es solo una ayuda: nada se confirma sin tu clic.
       </p>
       {!enLinea ? <p className="text-sm text-ink">{SIN_ACCIONES}</p> : null}
-      {cuentas.isSuccess && cuentas.data.length === 0 ? (
-        <Aviso tipo="alerta">No hay una cuenta IMILE configurada. Sigue el runbook de arranque para crearla.</Aviso>
-      ) : null}
       {aviso ? <Aviso tipo={aviso.tipo}>{aviso.texto}</Aviso> : null}
       <Pestanas
         valor={estado}

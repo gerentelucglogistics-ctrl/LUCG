@@ -22,7 +22,7 @@ export default function Retenidos() {
   const puedeLiberar = permisos.includes("envios.desbloquear");
   const cuentas = useCuentasFiltro("retenidos");
   const motivos = useMotivosBloqueo({ todos: true });
-  // `cuenta_id` y no `cuenta`: `?cuenta=` es la cuenta IMILE de trabajo del marco.
+  // `cuenta_id` y no `cuenta`: `?cuenta=` es la cuenta aliada de trabajo del marco.
   const cuentaId = params.get("cuenta_id") ?? undefined;
   // Un motivo desconocido de la URL no llega a la API.
   const motivo = motivos.data?.find((m) => m.codigo === params.get("motivo"))?.codigo;

@@ -43,6 +43,7 @@ import { fechaHora, pesos } from "../lib/formato";
 import { ENLACE, SIN_ACCIONES, TODOS, textoFallo } from "../lib/textos";
 import { TEXTOS_TELEFONO } from "../lib/textosRutas";
 import { useEnLinea } from "../lib/useEnLinea";
+import { useParamsUrl } from "../lib/useParamsUrl";
 import DialogoRevocarTelefono from "./DialogoRevocarTelefono";
 
 const SIN_DOCUMENTO = "sin-documento";
@@ -390,6 +391,7 @@ function DialogoRepartidor({
 /** Repartidores de LUCG (D-01.6): la lista completa que entrega la API, con alta y edición. */
 export function ListaRepartidores() {
   const enLinea = useEnLinea();
+  const { conCuenta } = useParamsUrl();
   const consulta = useRepartidores();
   const nombreVinculacion = useNombres(useVinculaciones());
   const [dialogo, setDialogo] = useState<{ repartidor: Repartidor | null } | null>(null);
@@ -411,7 +413,7 @@ export function ListaRepartidores() {
       clave: "nombre",
       titulo: "Nombre",
       celda: (r) => (
-        <Link to={"/consola/repartidores/" + r.id} className={ENLACE}>
+        <Link to={`/consola/repartidores/${r.id}${conCuenta}`} className={ENLACE}>
           {r.nombre}
         </Link>
       ),
@@ -694,6 +696,7 @@ function DialogoCorregirTarifa({
 /** Tarifas de un repartidor con vigencia y municipio opcional (D-01.6). Las fechas de vigencia son días de calendario. */
 export function TarifasRepartidor() {
   const { id = "" } = useParams();
+  const { conCuenta } = useParamsUrl();
   const enLinea = useEnLinea();
   const repartidores = useRepartidores();
   const consulta = useTarifas(id);
@@ -753,7 +756,7 @@ export function TarifasRepartidor() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Link to="/consola/repartidores" className={ENLACE}>
+      <Link to={`/consola/repartidores${conCuenta}`} className={ENLACE}>
         Volver a los repartidores
       </Link>
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
