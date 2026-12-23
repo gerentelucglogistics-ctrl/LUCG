@@ -20,7 +20,7 @@ type Consulta<Ruta extends keyof paths> = paths[Ruta] extends { get: { parameter
 // Claves de TanStack Query en un solo sitio: las mutaciones invalidan por aquí.
 export const claves = {
   yo: ["yo"] as const,
-  cuentas: ["cuentas", "IMILE"] as const,
+  cuentas: ["cuentas", "aliados"] as const,
   resumen: (cuenta: string) => ["resumen", cuenta] as const,
   resolver: (ref: string, cuenta: string) => ["resolver", cuenta, ref] as const,
   envio: (id: string) => ["envio", id] as const,
@@ -114,11 +114,11 @@ export const LIMITE_PAGINA = 50;
 export type RangoPendiente = NonNullable<Consulta<"/api/v1/seguimiento/pendientes">["rango"]>;
 export type TipoVencimiento = Esquemas["VencimientoOut"]["tipo"];
 
-/** Cuentas del conector IMILE; sin el throw `isError` nunca se activaría (openapi-fetch no lanza en 4xx/5xx). */
+/** Cuentas aliadas activas, las del encabezado (D-07 de 3.5.1), en el orden de la API; sin el throw `isError` nunca se activaría (openapi-fetch no lanza en 4xx/5xx). */
 export function useCuentas() {
   return useQuery({
     queryKey: claves.cuentas,
-    queryFn: async () => datos(await api.GET("/api/v1/cuentas", { params: { query: { conector: "IMILE" } } })),
+    queryFn: async () => datos(await api.GET("/api/v1/cuentas", { params: { query: { tipo: "ALIADO", estado: "ACTIVA" } } })),
   });
 }
 

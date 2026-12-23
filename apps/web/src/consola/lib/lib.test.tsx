@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigationType } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useCrearCuenta, useResumen } from "./consultas";
+import { esCuentaSinConector, usaConectorImile } from "./conector";
+import { claves, useCrearCuenta, useCuentas, useResumen } from "./consultas";
 import { ErrorApi, datos, errorDe, esError4xx } from "./errores";
 import {
   textoEstadoContrato,
@@ -24,8 +25,9 @@ vi.mock("../../lib", () => ({
   supabase: {},
 }));
 
-function envoltura(ruta = "/") {
-  const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const clienteDePrueba = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+function envoltura(ruta = "/", cliente = clienteDePrueba()) {
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={cliente}>
       <MemoryRouter initialEntries={[ruta]}>{children}</MemoryRouter>
@@ -141,23 +143,120 @@ describe("formato", () => {
   });
 });
 
+const cuentaDe = (id: string, contrato = true) => ({ id, nombre: id, tipo: "ALIADO", contrato_vigente: contrato });
+const SIN_Y_CON = [cuentaDe("sin", false), cuentaDe("con")];
+
+function montarCuenta(ruta: string, cliente = clienteDePrueba()) {
+  return renderHook(() => ({ c: useCuenta(), loc: useLocation(), tipo: useNavigationType() }), {
+    wrapper: envoltura(ruta, cliente),
+  });
+}
+
+/** Caché con una lista previa: al montar se sirve y se refresca por detrás. */
+function clienteConLista(lista: unknown[]) {
+  const cliente = clienteDePrueba();
+  cliente.setQueryData(claves.cuentas, lista);
+  return cliente;
+}
+
+describe("useCuentas", () => {
+  it("pide las cuentas aliadas activas e invalidar el prefijo de cuentas las vuelve a pedir", async () => {
+    GET.mockResolvedValue({ data: [cuentaDe("a")] });
+    const cliente = clienteDePrueba();
+    const { result } = renderHook(() => useCuentas(), { wrapper: envoltura("/", cliente) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(GET).toHaveBeenCalledWith("/api/v1/cuentas", { params: { query: { tipo: "ALIADO", estado: "ACTIVA" } } });
+    await act(() => cliente.invalidateQueries({ queryKey: claves.cuentasTodas }));
+    expect(GET).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("useCuenta", () => {
-  it("devuelve la cuenta de la URL", () => {
-    GET.mockResolvedValue({ data: [{ id: "a", nombre: "A", tipo: "ALIADO", contrato_vigente: true }] });
-    const { result } = renderHook(() => useCuenta(), { wrapper: envoltura("/?cuenta=zzz") });
-    expect(result.current.cuentaId).toBe("zzz");
+  it("con la lista cargando no da cuenta ni toca la URL", () => {
+    GET.mockReturnValue(new Promise(() => {}));
+    const { result } = montarCuenta("/?cuenta=zzz&posicion=50");
+    expect(result.current.c.cuentaId).toBeUndefined();
+    expect(result.current.loc.search).toBe("?cuenta=zzz&posicion=50");
   });
 
-  it("sin ?cuenta= toma la primera con contrato vigente y la escribe en la URL", async () => {
-    GET.mockResolvedValue({
-      data: [
-        { id: "sin", nombre: "S", tipo: "ALIADO", contrato_vigente: false },
-        { id: "con", nombre: "C", tipo: "ALIADO", contrato_vigente: true },
-      ],
-    });
-    const { result } = renderHook(() => ({ c: useCuenta(), loc: useLocation() }), { wrapper: envoltura("/") });
-    await waitFor(() => expect(result.current.c.cuentaId).toBe("con"));
+  it("un id de la URL presente en la lista queda elegido sin tocar la URL", async () => {
+    GET.mockResolvedValue({ data: SIN_Y_CON });
+    const { result } = montarCuenta("/?cuenta=sin&posicion=50");
+    await waitFor(() => expect(result.current.c.cuenta?.id).toBe("sin"));
+    expect(result.current.c.cuentaId).toBe("sin");
+    expect(result.current.loc.search).toBe("?cuenta=sin&posicion=50");
+  });
+
+  it("sin ?cuenta= toma la primera con contrato vigente, la escribe con replace y conserva la página", async () => {
+    GET.mockResolvedValue({ data: SIN_Y_CON });
+    const { result } = montarCuenta("/?posicion=50");
+    await waitFor(() => expect(result.current.loc.search).toBe("?posicion=50&cuenta=con"));
+    expect(result.current.c.cuentaId).toBe("con");
+    expect(result.current.tipo).toBe("REPLACE");
+  });
+
+  it("un id que no está en la lista vuelve a la cuenta por defecto y quita la página", async () => {
+    GET.mockResolvedValue({ data: SIN_Y_CON });
+    const { result } = montarCuenta("/?cuenta=zzz&posicion=50&rango=3-5");
+    await waitFor(() => expect(result.current.loc.search).toBe("?cuenta=con&rango=3-5"));
+    expect(result.current.c.cuentaId).toBe("con");
+    expect(result.current.tipo).toBe("REPLACE");
+  });
+
+  it("un id ausente espera al refresco en curso y queda elegido si lo trae", async () => {
+    let responder: (v: unknown) => void = () => {};
+    GET.mockReturnValue(new Promise((ok) => (responder = ok)));
+    const { result } = montarCuenta("/?cuenta=nueva", clienteConLista(SIN_Y_CON));
+    expect(result.current.c.cuentas.isFetching).toBe(true);
+    expect(result.current.c.cuentaId).toBeUndefined();
+    expect(result.current.loc.search).toBe("?cuenta=nueva");
+    await act(async () => responder({ data: [...SIN_Y_CON, cuentaDe("nueva")] }));
+    await waitFor(() => expect(result.current.c.cuentaId).toBe("nueva"));
+    expect(result.current.loc.search).toBe("?cuenta=nueva");
+  });
+
+  it("con error y sin datos (bodega, 403) deja el valor de la URL", async () => {
+    GET.mockResolvedValue({ data: undefined, error: { title: "NO_AUTORIZADO" }, response: { status: 403 } });
+    const { result } = montarCuenta("/?cuenta=zzz&posicion=50");
+    await waitFor(() => expect(result.current.c.cuentas.isError).toBe(true));
+    expect(result.current.c.cuentaId).toBe("zzz");
+    expect(result.current.loc.search).toBe("?cuenta=zzz&posicion=50");
+  });
+
+  it("si falla un refresco sigue validando contra los datos previos", async () => {
+    GET.mockResolvedValue({ data: undefined, error: { title: "ERROR_API" }, response: { status: 500 } });
+    const { result } = montarCuenta("/?cuenta=zzz", clienteConLista(SIN_Y_CON));
+    await waitFor(() => expect(result.current.c.cuentas.isError).toBe(true));
     await waitFor(() => expect(result.current.loc.search).toBe("?cuenta=con"));
+    expect(result.current.c.cuentaId).toBe("con");
+  });
+
+  it("con la lista vacía no da cuenta ni toca la URL", async () => {
+    GET.mockResolvedValue({ data: [] });
+    const { result } = montarCuenta("/?cuenta=zzz");
+    await waitFor(() => expect(result.current.c.cuentas.isSuccess).toBe(true));
+    expect(result.current.c.cuentaId).toBeUndefined();
+    expect(result.current.loc.search).toBe("?cuenta=zzz");
+  });
+});
+
+describe("usaConectorImile", () => {
+  it.each([
+    ["sin cuenta", undefined, false],
+    ["con usa_conector false", { usa_conector: false }, false],
+    ["con usa_conector true", { usa_conector: true }, true],
+    ["sin el campo (D-17)", {}, true],
+  ])("%s → %s", (_caso, cuenta, esperado) => {
+    expect(usaConectorImile(cuenta)).toBe(esperado);
+  });
+});
+
+describe("esCuentaSinConector", () => {
+  it("solo reconoce el ErrorApi CUENTA_SIN_CONECTOR", () => {
+    expect(esCuentaSinConector(new ErrorApi(409, "CUENTA_SIN_CONECTOR"))).toBe(true);
+    expect(esCuentaSinConector(new ErrorApi(409, "CUENTA_CON_CONECTOR"))).toBe(false);
+    expect(esCuentaSinConector(new Error("CUENTA_SIN_CONECTOR"))).toBe(false);
+    expect(esCuentaSinConector(null)).toBe(false);
   });
 });
 

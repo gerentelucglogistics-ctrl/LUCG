@@ -7,9 +7,14 @@ import { renderConConsulta } from "./lib/prueba";
 import Marco, { IndiceConsola } from "./Marco";
 
 const CUENTAS = [
-  { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true },
-  { id: "c2", nombre: "IMILE Norte", tipo: "ALIADO", contrato_vigente: true },
+  { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true, usa_conector: true },
+  { id: "c2", nombre: "IMILE Norte", tipo: "ALIADO", contrato_vigente: true, usa_conector: true },
 ];
+const ALIADA = { id: "c3", nombre: "Aliada Uno", tipo: "ALIADO", contrato_vigente: true, usa_conector: false };
+const lista = (...cuentas: object[]) => () => ({ data: cuentas as unknown });
+const SIN_PERMISO_403 = () => ({ error: { title: "NO_AUTORIZADO" }, response: { status: 403 } });
+const PENDIENTE = () => new Promise<never>(() => {});
+let respuestaCuentas: () => unknown = lista(...CUENTAS);
 const signOut = vi.fn();
 let yoPrueba: Record<string, unknown> = { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" };
 let abiertos = 0;
@@ -18,7 +23,7 @@ vi.mock("../lib", () => ({
   api: {
     GET: async (ruta: string) => {
       pedidas.push(ruta);
-      if (ruta === "/api/v1/cuentas") return { data: CUENTAS };
+      if (ruta === "/api/v1/cuentas") return respuestaCuentas();
       if (ruta === "/api/v1/conflictos/resumen") return { data: { abiertos } };
       return { data: yoPrueba };
     },
@@ -47,6 +52,7 @@ const conIndice = (
       <Route index element={<IndiceConsola />} />
       <Route path="imile" element={<Contenido />} />
       <Route path="envios" element={<Contenido />} />
+      <Route path="repartidores" element={<Contenido />} />
     </Route>
   </Routes>
 );
@@ -55,6 +61,7 @@ afterEach(() => {
   yoPrueba = { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" };
   abiertos = 0;
   pedidas.length = 0;
+  respuestaCuentas = lista(...CUENTAS);
   act(() => onlineManager.setOnline(true));
 });
 
@@ -107,7 +114,7 @@ describe("Marco", () => {
     await screen.findByText("ana");
     await waitFor(() => expect(screen.queryByRole("link", { name: "Liquidación" })).not.toBeInTheDocument());
     expect(screen.queryByRole("link", { name: "Repartidores" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Tablero IMILE" })).not.toHaveLength(0);
+    expect(await screen.findAllByRole("link", { name: "Tablero IMILE" })).not.toHaveLength(0);
     unmount();
 
     yoPrueba = { usuario: "ana", permisos: ["seguimiento.ver", "liquidacion.ver"] };
@@ -154,6 +161,68 @@ describe("Marco", () => {
     await vi.waitFor(() => expect(cliente.getQueryCache().getAll()).toHaveLength(0));
   });
 
+  describe("sección IMILE según la cuenta (fase 3.5.1, D-03, D-04)", () => {
+    const IMILE = ["Tablero IMILE", "Cargar archivo", "Importaciones", "Hallazgos de calidad", "Equivalencias", "Cierre de mes"];
+    const sinSeccionImile = () => {
+      for (const name of IMILE) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+      expect(screen.getAllByRole("link", { name: "Liquidación" })).not.toHaveLength(0);
+      expect(screen.getAllByRole("link", { name: "Repartidores" })).not.toHaveLength(0);
+    };
+
+    it("con una cuenta sin conector no hay enlaces IMILE y siguen Liquidación y Repartidores", async () => {
+      respuestaCuentas = lista(ALIADA);
+      renderConConsulta(ui, { ruta: "/consola/imile" });
+      expect(await screen.findByText("Aliada Uno")).toBeInTheDocument();
+      sinSeccionImile();
+    });
+
+    it("mientras cargan las cuentas no muestra la sección IMILE", async () => {
+      respuestaCuentas = PENDIENTE;
+      renderConConsulta(ui, { ruta: "/consola/imile" });
+      await screen.findByText("ana");
+      sinSeccionImile();
+    });
+
+    it("si las cuentas fallan no muestra la sección IMILE ni nada en el encabezado", async () => {
+      respuestaCuentas = SIN_PERMISO_403;
+      const { cliente } = renderConConsulta(ui, { ruta: "/consola/imile?cuenta=c1" });
+      await screen.findByText("ana");
+      await waitFor(() => expect(cliente.getQueryState(["cuentas", "aliados"])?.status).toBe("error"));
+      sinSeccionImile();
+      expect(screen.queryByLabelText("Cuenta")).not.toBeInTheDocument();
+    });
+
+    it("al elegir en el selector una cuenta sin conector la sección desaparece sin recargar", async () => {
+      respuestaCuentas = lista(CUENTAS[0]!, ALIADA);
+      renderConConsulta(ui, { ruta: "/consola/imile?cuenta=c1" });
+      expect(await screen.findAllByRole("link", { name: "Tablero IMILE" })).not.toHaveLength(0);
+      await userEvent.click(screen.getByLabelText("Cuenta"));
+      await userEvent.click(await screen.findByRole("option", { name: "Aliada Uno" }));
+      expect(await screen.findByText("contenido /consola/imile?cuenta=c3")).toBeInTheDocument();
+      sinSeccionImile();
+    });
+  });
+
+  describe("encabezado (fase 3.5.1, D-09)", () => {
+    it.each([
+      ["con contrato vigente", true, "Aliada Uno"],
+      ["sin contrato vigente", false, "Aliada Uno (sin contrato vigente)"],
+    ])("una sola cuenta %s es texto fijo", async (_caso, contrato_vigente, texto) => {
+      respuestaCuentas = lista({ ...ALIADA, contrato_vigente });
+      renderConConsulta(ui, { ruta: "/consola/imile" });
+      expect(await screen.findByText(texto)).toBeInTheDocument();
+      expect(screen.queryByLabelText("Cuenta")).not.toBeInTheDocument();
+    });
+
+    it("sin cuentas no hay texto ni selector", async () => {
+      respuestaCuentas = lista();
+      const { cliente } = renderConConsulta(ui, { ruta: "/consola/imile" });
+      await screen.findByText("ana");
+      await waitFor(() => expect(cliente.getQueryState(["cuentas", "aliados"])?.status).toBe("success"));
+      expect(screen.queryByLabelText("Cuenta")).not.toBeInTheDocument();
+    });
+  });
+
   describe("contador de conflictos (fase 3.5, D-04)", () => {
     const resumenPedido = () => pedidas.includes("/api/v1/conflictos/resumen");
 
@@ -193,6 +262,72 @@ describe("Marco", () => {
   });
 
   describe("índice de la consola (Pitfall 10)", () => {
+    const COORDINADOR = ["seguimiento.ver", "envios.ver", "liquidacion.ver", "cuentas.ver"];
+    const montar = (permisos: string[], ruta = "/consola") => {
+      yoPrueba = { usuario: "ana", permisos };
+      return renderConConsulta(conIndice, { ruta });
+    };
+
+    it("con conector abre el tablero con ?cuenta= y sin otros parámetros", async () => {
+      montar(COORDINADOR, "/consola?cuenta=zzz&posicion=50");
+      expect(await screen.findByText("contenido /consola/imile?cuenta=c1")).toBeInTheDocument();
+    });
+
+    it("sin conector y con envios.ver abre «Buscar envío» con ?cuenta=", async () => {
+      respuestaCuentas = lista(ALIADA);
+      montar(COORDINADOR);
+      expect(await screen.findByText("contenido /consola/envios?cuenta=c3")).toBeInTheDocument();
+    });
+
+    it("sin conector y sin envios.ver abre la primera entrada visible", async () => {
+      respuestaCuentas = lista(ALIADA);
+      montar(["seguimiento.ver", "liquidacion.ver", "cuentas.ver"]);
+      expect(await screen.findByText("contenido /consola/repartidores?cuenta=c3")).toBeInTheDocument();
+    });
+
+    it("con cuentas sin usa_conector (API anterior, D-17) abre el tablero y muestra la sección", async () => {
+      respuestaCuentas = lista({ id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true });
+      montar(COORDINADOR);
+      expect(await screen.findByText("contenido /consola/imile?cuenta=c1")).toBeInTheDocument();
+      expect(screen.getAllByRole("link", { name: "Tablero IMILE" })).not.toHaveLength(0);
+    });
+
+    it("con cuentas.ver espera la lista antes de decidir", async () => {
+      respuestaCuentas = PENDIENTE;
+      montar(COORDINADOR);
+      expect(await screen.findByRole("status")).toHaveTextContent("Cargando…");
+      expect(screen.queryByText(/^contenido/)).not.toBeInTheDocument();
+    });
+
+    it("sin conexión y sin lista lo dice en vez de cargar", async () => {
+      respuestaCuentas = PENDIENTE;
+      const { cliente } = montar(COORDINADOR);
+      await screen.findByRole("status");
+      expect(cliente.getQueryData(["yo"])).toBeDefined();
+      act(() => onlineManager.setOnline(false));
+      // El aviso del marco y el estado del índice.
+      expect(screen.getAllByText(/Sin conexión/)).toHaveLength(2);
+      expect(screen.queryByText("Cargando…")).not.toBeInTheDocument();
+    });
+
+    it("la bodega, con 403 en /cuentas, abre «Buscar envío»", async () => {
+      respuestaCuentas = SIN_PERMISO_403;
+      montar(["envios.ver", "envios.recibir", "relaciones.ver"]);
+      expect(await screen.findByText("contenido /consola/envios")).toBeInTheDocument();
+    });
+
+    it("sin cuentas.ver no espera la lista", async () => {
+      respuestaCuentas = PENDIENTE;
+      montar(["envios.ver"]);
+      expect(await screen.findByText("contenido /consola/envios")).toBeInTheDocument();
+    });
+
+    it("el coordinador con /cuentas en error abre «Buscar envío»", async () => {
+      respuestaCuentas = () => ({ error: { title: "ERROR_API" }, response: { status: 500 } });
+      montar(COORDINADOR);
+      expect(await screen.findByText("contenido /consola/envios")).toBeInTheDocument();
+    });
+
     it("un usuario de bodega aterriza en la primera pantalla que su rol permite, nunca en imile", async () => {
       yoPrueba = { usuario: "beto", permisos: ["envios.ver", "envios.recibir", "relaciones.ver", "actas.ver"] };
       renderConConsulta(conIndice, { ruta: "/consola" });
