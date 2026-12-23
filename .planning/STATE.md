@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 03.5.1
-current_phase_name: Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
+current_phase: 03.5.2
+current_phase_name: 'Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx'
 current_plan: 1
-status: executing
-stopped_at: Phase 3.5.1 en ejecución (ola 5 de 5)
+status: ready_to_plan
+stopped_at: Phase 3.5.1 completada en dev; sigue 3.5.2
 last_updated: "2026-12-23T18:55:49.835Z"
 last_activity: 2026-12-23
 progress:
   total_phases: 40
-  completed_phases: 22
+  completed_phases: 23
   total_plans: 336
-  completed_plans: 327
+  completed_plans: 328
   percent: 55
 ---
 
@@ -21,10 +21,27 @@ progress:
 
 ## Dónde vamos
 
-**Hito H3 · siguiente fase: 3.5.1 Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo
-cuando la cuenta usa el conector (INSERTADA)**: planeada (9 planes en 5 olas, D-01 a D-17, rama `fase/03.5.1-selector-cuenta`); `/clear` y `/gsd:execute-phase 3.5.1`. Después viene 3.5.2 (contrato de API
-en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx, INSERTADA), y luego 4.1. Las dos
-insertadas dependen de 3.5 y van antes de 4.1 en el orden del ROADMAP. Ejecutor de vuelta en sonnet.
+**Hito H3 · siguiente fase: 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante
+5xx (INSERTADA)**: sin planear; `/clear` y `/gsd:discuss-phase 3.5.2` o `/gsd:plan-phase 3.5.2`. Después viene 4.1.
+
+**Fase 3.5.1 (Selector de cuenta para cualquier aliado activo; sección IMILE según el conector) completada en dev el
+2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclo 1 en el PR #112 (`797c4c1`).
+
+- El encabezado lista las cuentas ALIADO activas. La sección IMILE solo sale con una cuenta que usa el conector; un enlace
+  directo muestra «Esta cuenta no usa el conector IMILE».
+- La API responde 409 `CUENTA_SIN_CONECTOR` en lecturas, carga, detalle de importación y equivalencias por id. El cierre
+  global (verificar y cerrar) no lleva la guarda (D-13).
+- De la revisión: Liquidación espera la cuenta, «Buscar envío» funciona sin cuentas activas, la carga descarta el archivo si
+  la cuenta cambia y el cierre enlaza a la cuenta de cada bloqueo o pide reactivarla.
+- Evidencia en `verificacion.md` de la fase.
+
+Notas para 3.5.2 y 4.1 (de 3.5.1):
+
+- **D-17:** 3.5.2 retira la tolerancia a `usa_conector` ausente, solo con la API de 3.5.1 ya en prod.
+- **Siembra de dev:** crea la cuenta «ZZ E2E Aliada sin conector». La Cuenta B e2e ya no importa archivos IMILE.
+- **Supuesto A1 sin comprobar en prod:** una cuenta que no sea ALIADO con DA sin confirmar bloquearía el cierre de mes. En
+  dev hay 0.
+- **Ensayo local:** `compuerta-ensayo.sh` falla con la máquina muy cargada, porque Storage no arranca tras el reinicio.
 
 **Fase 3.5 (Sincronización idempotente, conflictos, bandeja del coordinador) completada en dev el 2026-12-23**
 (ADR-034). Son 23 planes en 14 olas, con el ejecutor en opus mientras duró la fase crítica:
@@ -50,18 +67,7 @@ insertadas dependen de 3.5 y van antes de 4.1 en el orden del ROADMAP. Ejecutor 
 
 - Evidencia en `.planning/phases/03.5-sincronizaci-n-idempotente-conflictos-bandeja-del-coordinado/verificacion.md`.
 
-**Falta de 3.5 (plan 21 Task 2):**
-
-- El ciclo 2 (`just cierre-fase`) lleva a dev WR-05 y el bookkeeping. Ahí se repite el `custodia-dev comparar` general.
-- `just promover-prod "Fase 3.5: Sincronización idempotente, conflictos, bandeja del coordinador"`.
-
-**Pasos humanos de 3.5:**
-
-- jaras97 aprueba prod: el run de deploy-prod de la promoción aplica la 0028 y lo acumulado. Antes rechaza los runs viejos
-  en `waiting` (ver «Prod» abajo).
-
-- Después de aprobar prod, los repartidores actualizan la app (rechazos con conflicto y fotos que suben) y la bandeja queda
-  en la consola.
+**3.5 ya está en prod** (PR #111, run 51383691807 en success el 2026-12-23). Queda de los pasos humanos:
 
 - Cuando haya un Android y un iPhone reales, se recorre `03.5-HUMAN-UAT.md` con una corrida nueva de
   `scripts/compuerta-3-5.sh`. No bloquea.
@@ -76,10 +82,8 @@ Notas para 3.5.1, 3.5.2 y 4.1 (de 3.5):
 - **Datos locales sobrantes:** los usuarios de e2e que quedan en la base local rompen `tests/test_migracion_0011.py`.
   `just db-reset` lo arregla (comprobado el 2026-12-23).
 
-**Prod (2026-12-18):** el último despliegue exitoso a prod es la fase 1.5 (#53, 2026-12-07). El run de #59
-(48188188487) quedó en `waiting` desde el 2026-12-08 y ocupa el grupo de concurrencia `deploy-prod`: cada promoción
-posterior quedó pendiente y se canceló con la siguiente. Para jaras97: rechazar 48188188487 y aprobar 50313334382 (#107,
-fase 3.4, lleva todo lo acumulado con las migraciones 0011..0027). Detalle en `verificacion.md` de 3.4.
+**Prod (2026-12-23):** al día hasta la fase 3.5 (#111). El run 48188188487, que bloqueaba el grupo `deploy-prod`, ya está
+resuelto.
 
 Notas que 3.4 dejó para 3.5 (atendidas en 3.5):
 
