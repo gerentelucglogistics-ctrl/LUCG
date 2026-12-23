@@ -70,12 +70,12 @@ beforeEach(() => {
 });
 afterEach(() => act(() => onlineManager.setOnline(true)));
 
-function renderTarifas() {
+function renderTarifas(consulta = "") {
   return renderConConsulta(
     <Routes>
       <Route path="/consola/repartidores/:id" element={<TarifasRepartidor />} />
     </Routes>,
-    { ruta: "/consola/repartidores/r1" },
+    { ruta: "/consola/repartidores/r1" + consulta },
   );
 }
 
@@ -85,6 +85,15 @@ describe("Lista de repartidores", () => {
     expect((await screen.findAllByText("Ana Pérez")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("CC 1001").length).toBeGreaterThan(0);
     expect(screen.getAllByText("sin documento").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["/", "/consola/repartidores/r1"],
+    ["/?cuenta=c1", "/consola/repartidores/r1?cuenta=c1"],
+  ])("desde %s el enlace del nombre es %s (D-16)", async (ruta, href) => {
+    renderConConsulta(<ListaRepartidores />, { ruta });
+    await screen.findAllByText("Ana Pérez");
+    for (const enlace of screen.getAllByRole("link", { name: "Ana Pérez" })) expect(enlace).toHaveAttribute("href", href);
   });
 
   it("crea un repartidor con tipo y número de documento", async () => {
@@ -354,6 +363,15 @@ describe("Tarifas de un repartidor", () => {
     expect(screen.getAllByText("Todos").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Sin fin").length).toBeGreaterThan(0);
     expect(screen.getAllByText("2025-12-31").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["", "/consola/repartidores"],
+    ["?cuenta=c1", "/consola/repartidores?cuenta=c1"],
+  ])("con «%s», «Volver a los repartidores» apunta a %s (D-16)", async (consulta, href) => {
+    renderTarifas(consulta);
+    await screen.findAllByText("$ 3.500");
+    expect(screen.getByRole("link", { name: "Volver a los repartidores" })).toHaveAttribute("href", href);
   });
 
   it("nueva tarifa manda el valor como texto con 2 decimales y el municipio del catálogo", async () => {
