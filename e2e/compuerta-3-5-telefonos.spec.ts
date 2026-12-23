@@ -52,7 +52,8 @@ const expect = expectBase.configure({ timeout: 30_000 });
 
 const PASO = process.env.COMPUERTA_PASO;
 const TRAMOS = ["tramo-a", "tramo-b", "tramo-c"];
-const SUBIDA_MS = 90_000;
+/** El ciclo sube al volver la red y, si algo quedó, cada 2 min (disparadores de la skill pwa-offline). */
+const SUBIDA_MS = 180_000;
 const RUTA_SYNC = "/api/v1/sync/eventos";
 const LO_REVISA = "El coordinador lo revisa. No tienes que hacer nada más.";
 /** Posición en Apartadó con buena precisión (la del proyecto solo trae lat/lon). */
@@ -113,7 +114,6 @@ async function abrirTelefono(dir: string, navegador: string): Promise<Telefonill
 const titulo = (page: Page) => page.getByRole("heading", { name: "Mi hoja de hoy" });
 const contador = (page: Page, texto: string | RegExp) =>
   page.getByRole("status").filter({ hasText: typeof texto === "string" ? new RegExp(`^${texto}$`) : texto });
-const fotosPorSubir = (page: Page) => page.getByText(/^\d+ fotos? por subir$/);
 const botonIniciar = (page: Page) => page.getByRole("button", { name: /^Iniciar ruta/ });
 
 async function abrirMiHoja(page: Page) {
@@ -129,6 +129,10 @@ async function abrirMiHoja(page: Page) {
 async function ingresar(page: Page, cred: Credenciales) {
   const sesion = await sesionDe((r) => sesionPorApi(r, cred));
   await page.goto("/diagnostico");
+  // En WebKit, navegar mientras el service worker se instala lo deja «installing» para siempre: se espera antes.
+  await page.evaluate(() =>
+    Promise.race([navigator.serviceWorker.ready, new Promise((ok) => setTimeout(ok, 30_000))]),
+  );
   await page.evaluate(
     ([clave, valor, dispositivo]) => {
       localStorage.setItem(clave!, valor!);
@@ -255,10 +259,9 @@ async function novedadConFecha(page: Page, envioId: string): Promise<string> {
   return visto;
 }
 
-/** Tras «Todo subido», sin fotos ni firmas por subir. */
+/** «Todo subido» exacto en la cabecera: sin ítems ni fotos o firmas por subir («N por subir · M fotos por subir»). */
 async function todoSubido(page: Page) {
   await expect(contador(page, "Todo subido")).toBeVisible({ timeout: SUBIDA_MS });
-  await expect(fotosPorSubir(page)).toHaveCount(0, { timeout: SUBIDA_MS });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -274,7 +277,7 @@ test.describe("tramo-a: instalar, recibir sin señal y dejar todo subido", () =>
   test.skip(PASO !== "tramo-a", "otro paso");
 
   test("recepción de los 5 bultos sin red, reapertura, «Todo subido» y reenvío duplicado", async ({ browser, browserName }) => {
-    test.setTimeout(10 * 60_000);
+    test.setTimeout(15 * 60_000);
     const t = telefonoDelProyecto();
     const carpeta = salida();
     const c = leerCorrida(carpeta);
@@ -361,7 +364,7 @@ test.describe("tramo-b: el guion sin señal y E4 sin sincronizar", () => {
     browser,
     browserName,
   }) => {
-    test.setTimeout(12 * 60_000);
+    test.setTimeout(20 * 60_000);
     const t = telefonoDelProyecto();
     const carpeta = salida();
     const c = leerCorrida(carpeta);
@@ -430,7 +433,8 @@ test.describe("tramo-b: el guion sin señal y E4 sin sincronizar", () => {
       await abrirDesdeParada(page, env("E4").envio_id, "Entregar");
       await completarEntrega(page, "Receptor Simulacro E4", true);
       await esperarEstado(page, env("E4").bultos[0]!.codigo, "Entregado · por subir", 15_000);
-      await expect(contador(page, /^\d+ por subir$/)).toBeVisible();
+      // La cabecera dice «1 por subir · N fotos por subir»: la ENTREGA de E4 y su foto y firma siguen en el teléfono.
+      await expect(contador(page, /^1 por subir\b/)).toBeVisible();
       // El teléfono se apaga sin red: la cola con E4 queda en el perfil hasta el tramo C.
       await contexto.close();
       telefono = undefined;
@@ -457,7 +461,7 @@ test.describe("tramo-c: volver la señal y ver el conflicto", () => {
     browser,
     browserName,
   }) => {
-    test.setTimeout(8 * 60_000);
+    test.setTimeout(12 * 60_000);
     const t = telefonoDelProyecto();
     const carpeta = salida();
     const c = leerCorrida(carpeta);
