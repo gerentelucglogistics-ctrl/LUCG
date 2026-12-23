@@ -6,7 +6,7 @@ current_phase: 03.5.1
 current_phase_name: Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
 current_plan: 1
 status: executing
-stopped_at: Phase 3.5.1 en ejecución (ola 1 de 5)
+stopped_at: Phase 3.5.1 en ejecución (ola 2 de 5)
 last_updated: "2026-12-23T18:55:49.835Z"
 last_activity: 2026-12-23
 progress:
@@ -653,7 +653,7 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 ## Session Continuity
 
 **Last session:** 2026-12-23T12:00:00.000Z
-**Stopped at:** Phase 3.5.1 en ejecución (ola 1 de 5)
+**Stopped at:** Phase 3.5.1 en ejecución (ola 2 de 5)
 **Resume File:** .planning/phases/03.5.1-selector-de-cuenta-del-encabezado-para-cualquier-aliado-acti/03.5.1-CONTEXT.md
 
 ## Performance Metrics
