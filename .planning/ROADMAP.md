@@ -41,7 +41,7 @@ Compuerta: una recepción real con diferencias documentada en acta. **Cumplida e
 - [x] 3.2 PWA base: instalación, sesión por dispositivo, descarga de ruta, cola local
 - [x] 3.3 Entrega: receptor, firma, fotos, coordenadas, recaudo básico, parcial
 - [x] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
-- [ ] 3.5 Sincronización idempotente, conflictos, bandeja del coordinador
+- [x] 3.5 Sincronización idempotente, conflictos, bandeja del coordinador
 - [ ] 3.5.1 Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector (INSERTADA; opción 1 del 2026-12-18)
 - [ ] 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx (INSERTADA; hallazgo del ciclo 1 de 3.5)
 
@@ -832,7 +832,7 @@ Plans:
   4. La fecha acordada se limita con `reprogramar_hasta` de la API en el teléfono y en la consola (D-15); IN-05 corregido.
   5. Compuerta e2e sin red del conflicto en Chromium y WebKit (local) y Chromium (dev); compuerta H3 con un Android 14+ y un iPhone reales en dev: ruta completa sin señal, 0 pérdidas, 0 duplicados, conflicto provocado aplicado desde la bandeja; bloquea el cierre y la promoción (D-11..D-14).
 
-**Plans**: 21 plans en 14 olas (ejecutor en opus durante la fase crítica)
+**Plans**: 23 plans en 14 olas (ejecutor en opus durante la fase crítica; 22 y 23 de cierre de brecha). Compuerta H3 aprobada con teléfonos emulados (decisión del 2026-12-22); lo de teléfono real queda en 03.5-HUMAN-UAT.md, pending
 
 Plans:
 
@@ -853,10 +853,10 @@ Plans:
 - [x] 03.5-15-PLAN.md — (ola 8) e2e: repartidores 12..17 y conflicto sin red en Chromium y WebKit
 - [x] 03.5-16-PLAN.md — (ola 9) compuerta H3: script, pasos y lista guiada del humano
 - [x] 03.5-17-PLAN.md — (ola 10) suite desde cero y ciclo 1 en dev con la 0028
-- [ ] 03.5-18-PLAN.md — (ola 11, humano) compuerta H3: siembra, tramo A y salida
-- [ ] 03.5-19-PLAN.md — (ola 12, humano) compuerta H3: ruta sin señal, cierre y reconexión
-- [ ] 03.5-20-PLAN.md — (ola 13) compuerta H3: verificación, aplicar desde la bandeja e informe
-- [ ] 03.5-21-PLAN.md — (ola 14) trazabilidad, ciclo 2 y promover-prod
+- [x] 03.5-18-PLAN.md — (ola 11, humano) compuerta H3: siembra, tramo A y salida
+- [x] 03.5-19-PLAN.md — (ola 12, humano) compuerta H3: ruta sin señal, cierre y reconexión
+- [x] 03.5-20-PLAN.md — (ola 13) compuerta H3: verificación, aplicar desde la bandeja e informe
+- [x] 03.5-21-PLAN.md — (ola 14) trazabilidad, ciclo 2 y promover-prod
 - [x] 03.5-22-PLAN.md — (ola 11, cierre de brecha) WR-05 de la revisión: avisos SIN_RELACION y TELEFONO_REVOCADO, sin evidencias de teléfono revocado (decisión del 2026-12-18; llega a dev en el ciclo 2)
 - [x] 03.5-23-PLAN.md — (ola 12, cierre de brecha) compuerta H3 con teléfonos emulados (decisión del 2026-12-22: sin teléfonos); lo de teléfono real queda en 03.5-HUMAN-UAT.md pendiente
 
@@ -877,7 +877,7 @@ opción 1.
   3. La API de seguimiento IMILE (tablero, resumen, vencimientos) rechaza una `cuenta_id` que no usa el conector (mismo predicado `usa_conector` que etiquetas y recepción), aunque se escriba a mano en `?cuenta=`.
   4. `?cuenta=` se conserva al navegar y la cuenta por defecto sigue siendo la primera con contrato vigente; e2e en dev con una cuenta IMILE y una cuenta aliada sin conector.
 
-**Plans:** 19/23 plans executed
+**Plans:** 0 plans
 
 Plans:
 
