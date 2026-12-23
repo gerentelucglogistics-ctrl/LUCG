@@ -155,6 +155,12 @@ describe("textos de la bandeja", () => {
     expect(textoAvisoBulto("YA_ENTREGADO", "LUCG-1")).toContain("LUCG-1");
   });
 
+  it("avisos informativos de WR-05: sin relación con el bulto y teléfono revocado", () => {
+    expect(textoAvisoBulto("SIN_RELACION", "LUCG-1")).toBe("Este repartidor no tenía el bulto LUCG-1 asignado.");
+    expect(textoAvisoBulto("TELEFONO_REVOCADO", "LUCG-1")).toBe("El teléfono estaba desactivado cuando se reportó.");
+    expect(textoAvisoBulto("OTRO", "LUCG-1")).toBe("El bulto LUCG-1 cambió de estado.");
+  });
+
   it("errores de la resolución por código y por defecto", () => {
     const resuelto = new ErrorApi(409, "CONFLICTO_RESUELTO");
     expect(textoErrorConflictos(resuelto)).toMatch(/ya/i);

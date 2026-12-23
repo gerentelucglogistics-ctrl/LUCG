@@ -19,8 +19,12 @@ EstadoConflicto = Literal["ABIERTO", "APLICADO", "DESCARTADO"]
 Accion = Literal["APLICAR", "DESCARTAR"]
 #: Aviso por bulto según su estado actual (Pitfall 6, ADR-034 §7): YA_ENTREGADO se omite al aplicar;
 #: TERMINAL (anulado, siniestrado, devuelto al remitente o a un tercero) es un aviso fuerte; EN_BODEGA
-#: (devuelto a bodega o disponible); OTRA_HOJA (asignado o en ruta en otra hoja).
-CodigoAviso = Literal["YA_ENTREGADO", "TERMINAL", "EN_BODEGA", "OTRA_HOJA"]
+#: (devuelto a bodega o disponible); OTRA_HOJA (asignado o en ruta en otra hoja). WR-05 (informativos, no
+#: cambian las acciones): SIN_RELACION (el bulto nunca fue asignado, recibido ni transferido al repartidor del
+#: conflicto) y TELEFONO_REVOCADO (motivo TELEFONO_DESACTIVADO; uno por conflicto, en su primer bulto).
+CodigoAviso = Literal[
+    "YA_ENTREGADO", "TERMINAL", "EN_BODEGA", "OTRA_HOJA", "SIN_RELACION", "TELEFONO_REVOCADO"
+]
 
 
 class BultoConflictoOut(BaseModel):
@@ -32,7 +36,7 @@ class BultoConflictoOut(BaseModel):
 
 
 class AvisoBultoOut(BaseModel):
-    """Aviso de un bulto cuyo estado cambió desde el rechazo (Pitfall 6)."""
+    """Aviso de un bulto cuyo estado cambió desde el rechazo (Pitfall 6), o informativo de WR-05."""
 
     bulto_id: uuid.UUID
     codigo: CodigoAviso

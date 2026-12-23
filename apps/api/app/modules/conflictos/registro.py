@@ -17,6 +17,9 @@ en un SAVEPOINT propio, solo con códigos de negocio (`clasificacion.es_de_negoc
   lista que no valida o un id de evidencia ya usado por otro ítem dejan el conflicto sin evidencias, nunca
   sin conflicto. En ese caso devuelve False (WR-02): el ítem responde `conflicto = false` para que el
   teléfono no suba fotos que el servidor no declaró (404 para siempre) y el caso va a Sentry sin payload.
+  WR-05 (opción 2): con motivo TELEFONO_DESACTIVADO el conflicto se registra (hecho de la calle, ADR-034 §1)
+  pero sus evidencias no se declaran nunca: si el ítem trae fotos devuelve False por la misma ruta (la
+  primera vez, a Sentry), también en la carrera de dos lotes.
 - `previo`: el reenvío de un ítem que ya tiene conflicto no se reprocesa (D-03, RESEARCH Patrón 2). Con la
   misma huella cuenta el reenvío (`veces`, `ultimo_en`) y devuelve el motivo original; con otra,
   ITEM_REUTILIZADO sin tocar el conflicto. Nunca espera el candado del conflicto (WR-03): si se está
@@ -44,7 +47,7 @@ from app.core.idempotency import _hash
 from app.modules.entregas import evidencias
 from app.modules.entregas.esquemas import EvidenciaDeclarada
 from app.modules.sync.comun import ContextoLote, evento_id_sync
-from app.modules.sync.errores import ITEM_REUTILIZADO, RechazoSync
+from app.modules.sync.errores import ITEM_REUTILIZADO, TELEFONO_DESACTIVADO, RechazoSync
 from app.modules.sync.esquemas import ItemSyncIn
 
 # WR-03: el lote nunca espera el candado del conflicto. La resolución lo bloquea antes que al envío y el lote
@@ -136,7 +139,7 @@ def _declarar(
     """Evidencias del payload contra el conflicto (D-09); False si no validan o chocan y quedan sin declarar
     (WR-02: a Sentry solo el código, el tipo y el id del ítem)."""
     crudas = item.payload.get("evidencias")
-    if not isinstance(crudas, list) or not crudas:
+    if not _trae_evidencias(item):
         return True
     try:
         declaradas = _EVIDENCIAS.validate_python(crudas)
@@ -159,6 +162,11 @@ def _declarar(
         return _sin_declarar(item, e.codigo)
     punto.commit()
     return True
+
+
+def _trae_evidencias(item: ItemSyncIn) -> bool:
+    crudas = item.payload.get("evidencias")
+    return isinstance(crudas, list) and bool(crudas)
 
 
 def _sin_declarar(item: ItemSyncIn, codigo: str) -> bool:
@@ -207,6 +215,8 @@ def registrar(s: Session, ctx: ContextoLote, item: ItemSyncIn, motivo: str) -> b
     ).scalar_one_or_none()
     if nuevo is None:  # el mismo id con otra huella (carrera de dos lotes, WR-06)
         raise RechazoSync(ITEM_REUTILIZADO)
+    if motivo == TELEFONO_DESACTIVADO and _trae_evidencias(item):  # WR-05: un teléfono revocado no declara
+        return _sin_declarar(item, TELEFONO_DESACTIVADO) if nuevo else False
     if nuevo:
         return _declarar(s, ctx, item, conflicto_id=conflicto_id, envio_id=envio_id, cuenta_id=cuenta_id)
     return True

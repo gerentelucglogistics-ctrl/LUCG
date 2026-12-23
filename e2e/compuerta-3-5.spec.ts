@@ -24,6 +24,7 @@ import {
   sembrarH3,
   TELEFONOS,
   type ClaveEnvio,
+  type Corrida,
   type EventoApi,
   type Evidencia,
   type GpsTelefono,
@@ -125,6 +126,33 @@ function gpsDelTelefono(db: LecturaDb, t: TelefonoH3, nombre: Telefono): GpsTele
     if (gps.getUTCFullYear() === anio && desfase <= DESFASE_GPS_MAX_S) cumplen++;
   }
   return { eventos: propios.length, con_gps: conGps.length, cumplen, mayor_desfase_s: mayor };
+}
+
+/** ¿Los tramos A, B y C los jugaron teléfonos emulados (plan 23)? Lo dicen los pasos `tramo-* <A|B>: OK`. */
+const conTelefonosEmulados = (c: Corrida) => TELEFONOS.some((t) => hecho(c, `tramo-c ${t}`));
+
+/**
+ * Lo que `verificar` no puede dar por cumplido con teléfonos emulados (plan 23): se anota como SUSTITUIDO, nunca como
+ * cumplido, y queda en 03.5-HUMAN-UAT.md.
+ */
+function sustituidos(c: Corrida): string[] {
+  if (!conTelefonosEmulados(c)) return [];
+  return [
+    "## Sustituido por teléfonos emulados (plan 23; pendiente en 03.5-HUMAN-UAT.md)",
+    "",
+    "- D-13 modelo y versión: Pixel 7 (Chromium) e iPhone 15 (WebKit) emulados por Playwright, no teléfonos reales.",
+    "- Hora GPS (R45, 03.3-HUMAN-UAT 2): la posición es la geolocalización emulada; el chequeo de año y desfase pasa,",
+    "  pero no prueba un GPS real (en WebKit el teléfono usa su propia hora si la del GPS no es creíble).",
+    "- persist(): el valor anotado en tramo-a es el del navegador emulado, no el de Android ni iPhone reales.",
+    "- Cámara sin galería: se comprobó `capture` en el campo y la foto es sintética; no se abrió una cámara real.",
+    "- Marca de agua (R45): la foto de E1 en evidencias/ viene de la foto sintética; revisar la franja igual.",
+    "- Recepción: los códigos se escribieron (no se escanearon con la cámara); el «cierre forzado» fue cerrar y reabrir",
+    "  la página sin red, no desde las apps recientes del sistema.",
+    "- «Cómo llegar», «Llamar» y «WhatsApp»: se comprobó que los enlaces existen; no se abrieron Maps, marcador ni WhatsApp.",
+    "- iPhone sin instalar: Safari emulado sin `navigator.standalone` muestra «Instala la app para trabajar»; falta Safari real.",
+    "- Lista guiada: los teléfonos emulados no marcan los 18 pasos de «Compuerta 3.5» (los marca una persona).",
+    "",
+  ];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -373,6 +401,7 @@ test.describe("verificar: estados, duplicados, pérdidas, evidencias, conflicto 
         "",
         ...final.pasos.map((p) => `- ${p}`),
         "",
+        ...sustituidos(final),
       ].join("\n"),
     );
   });

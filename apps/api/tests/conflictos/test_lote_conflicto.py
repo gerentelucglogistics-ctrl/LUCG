@@ -8,7 +8,7 @@ guía es la ENTREGA que sube después de que el coordinador cerró la hoja con l
 
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 import pytest
@@ -28,13 +28,14 @@ from tests.entregas.conftest import EnPoder, asignar
 from tests.envios.conftest import Actores, retornar_bulto
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
 from tests.novedades.conftest import item_novedad
-from tests.sync.conftest import Asignados, contexto_coordinador, enviar, item_json, lote
+from tests.sync.conftest import Asignados, Cabeceras, contexto_coordinador, enviar, item_json, lote
 
 Registrado = Callable[[str], dict[str, str]]
 
 _CONFLICTOS_DEL_ITEM = text("select count(*) from app.conflictos_sync where item_id = :i")
 _CONFLICTO = text("select motivo, veces, estado from app.conflictos_sync where id = :id")
 _EVENTOS_DEL_ENVIO = text("select count(*) from app.eventos where envio_id = :e")
+_EVIDENCIAS_DEL_ITEM = text("select count(*) from app.evidencias_entrega where entrega_id = :i")
 _RUTAS_DEL_BULTO = text("select count(*) from app.eventos where bulto_id = :b and tipo = 'RUTA_INICIADA'")
 
 
@@ -323,6 +324,42 @@ def test_evidencias_sin_declarar_no_se_promete_el_conflicto(
     assert _contar(s, _CONFLICTOS_DEL_ITEM, i=uuid.UUID(otro["id"])) == 1
     assert any("evidencias sin declarar" in m and otro["id"] in m for m in sentry)
     assert all(c.item.payload["receptor"]["documento"] not in m for m in sentry)
+
+
+def test_telefono_revocado_conflicto_sin_evidencias(
+    api: TestClient,
+    tel_a: dict[str, str],
+    cabeceras: Cabeceras,
+    actores: ActoresRutas,
+    sesion_lucg: Session,
+    item_entrega_cerrada: EntregaCerrada,
+    sentry: list[str],
+) -> None:
+    """WR-05 (opción 2): la ENTREGA de un teléfono revocado, con hora posterior a la revocación, se rechaza
+    TELEFONO_DESACTIVADO y deja su conflicto en la bandeja, pero sin declarar las fotos: el ítem responde
+    `conflicto = false` (ruta de WR-02) y una subida de esas fotos responde 404 EVIDENCIA_NO_DECLARADA."""
+    s, c = sesion_lucg, item_entrega_cerrada
+    r = api.post(
+        f"/api/v1/repartidores/{actores.repartidor_a.repartidor_id}/telefono/revocar",
+        json={"motivo": "Teléfono perdido en ruta"},
+        headers=cabeceras("coordinador"),
+    )
+    assert r.status_code == 200, r.text
+    guia = _guia(c)
+    guia["hora_dispositivo"] = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
+    assert _items(enviar(api, tel_a, lote([guia]))) == [("rechazado", "TELEFONO_DESACTIVADO", False)]
+    contexto_coordinador(s)
+    fila = s.execute(_CONFLICTO, {"id": evento_id_sync(c.ctx.actor, c.item.id)}).one()
+    assert tuple(fila) == ("TELEFONO_DESACTIVADO", 1, "ABIERTO")
+    assert _contar(s, _EVIDENCIAS_DEL_ITEM, i=c.item.id) == 0
+    assert any("evidencias sin declarar TELEFONO_DESACTIVADO" in m for m in sentry)
+    foto, datos = next(iter(c.archivos.items()))
+    subida = api.post(
+        f"/api/v1/evidencias/{foto}",
+        files={"archivo": ("foto.jpg", datos, "image/jpeg")},
+        headers={**tel_a, "Idempotency-Key": str(foto)},
+    )
+    assert subida.status_code == 404, subida.text
 
 
 def test_carrera_mismo_item_otro_contenido_es_item_reutilizado(
