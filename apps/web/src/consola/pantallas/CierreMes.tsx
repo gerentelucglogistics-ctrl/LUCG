@@ -118,11 +118,11 @@ function Detalle({
   return partes.length === 0 ? null : <span className="flex flex-col gap-1">{partes}</span>;
 }
 
+/** Solo se monta con algo que mostrar: un mes cerrado no trae verificación y no pide las cuentas. */
 function SeccionVerificacion({ periodo, verificacion }: { periodo: string; verificacion: Verificacion }) {
   // La verificación es de todas las cuentas, también inactivas y de otros tipos (D-12 de 3.5.1).
   const cuentas = useCuentasAdmin(undefined, undefined);
   const porId = new Map((cuentas.data ?? []).map((c) => [c.id, c]));
-  if (verificacion.items.length === 0) return null;
   const items: ItemVerificacion[] = verificacion.items.map((i, n) => ({
     clave: `${i.codigo}-${i.cuenta_id ?? "global"}-${n}`,
     texto: textoVerificacion(i.codigo, i.cumplido, i.conteo),
@@ -255,7 +255,7 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
     if (sinReporte && v) {
       return (
         <>
-          <SeccionVerificacion periodo={periodo} verificacion={v} />
+          {v.items.length > 0 ? <SeccionVerificacion periodo={periodo} verificacion={v} /> : null}
           <Aviso tipo="info">Esta cuenta no tiene reporte IMILE en este periodo.</Aviso>
         </>
       );
@@ -276,7 +276,7 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
     if (!v || !rep) return <EstadoLista estado="cargando" forma="tabla" />;
     return (
       <>
-        <SeccionVerificacion periodo={periodo} verificacion={v} />
+        {v.items.length > 0 ? <SeccionVerificacion periodo={periodo} verificacion={v} /> : null}
         <ReporteMes reporte={rep} />
       </>
     );

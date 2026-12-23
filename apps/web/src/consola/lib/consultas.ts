@@ -145,11 +145,11 @@ export function useSalud() {
 }
 
 /** Resuelve cualquier referencia (guía LUCG, bulto o externa); la API recorta, mide y filtra por cuenta (T-01.5-22/23).
- * Sin cuenta busca en todo el ámbito de la RLS; `lista` en false espera a que se sepa la cuenta. */
-export function useResolver(ref: string, cuenta: string | undefined, lista: boolean) {
+ * Sin cuenta busca en todo el ámbito de la RLS; `resuelta` en false espera a que se sepa la cuenta. */
+export function useResolver(ref: string, cuenta: string | undefined, resuelta: boolean) {
   return useQuery({
     queryKey: claves.resolver(ref, cuenta ?? ""),
-    enabled: ref !== "" && (cuenta !== undefined || lista),
+    enabled: ref !== "" && resuelta,
     queryFn: async () => datos(await api.GET("/api/v1/envios/resolver", { params: { query: { ref, cuenta_id: cuenta } } })),
   });
 }

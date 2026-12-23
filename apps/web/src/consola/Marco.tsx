@@ -1,9 +1,10 @@
-import { AvisoSinConexion, Boton, EstadoLista, HojaLateral, SelectorCuenta, cn } from "@lucg/ui";
+import { AvisoSinConexion, Boton, HojaLateral, SelectorCuenta, cn, textoCuenta } from "@lucg/ui";
 import { Menu } from "lucide-react";
 import { useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import logo from "../../../../brand/LUCG_Logistics_logo_transparente.svg?url";
 import { EstadoConsulta, SinPermiso } from "./lib/componentes";
+import { EstadoCuentas } from "./lib/ConConector";
 import { usaConectorImile } from "./lib/conector";
 import { useResumenConflictos, useYo } from "./lib/consultas";
 import { useSalir } from "./lib/useSalir";
@@ -36,7 +37,6 @@ function entradasDeMenu(permisos: readonly string[] | undefined, conConector: bo
  */
 export function IndiceConsola() {
   const yo = useYo();
-  const enLinea = useEnLinea();
   const [params] = useSearchParams();
   const { cuentaId, cuenta, cuentas } = useCuenta();
   return (
@@ -45,13 +45,7 @@ export function IndiceConsola() {
         const faltaLista = permisos?.includes("cuentas.ver") && !cuentas.data && !cuentas.isError;
         // Con lista se espera además a que `?cuenta=` esté escrita: si se navega antes, esa escritura devuelve a /consola.
         const faltaCuenta = Boolean(cuentas.data?.length) && (!cuenta || params.get("cuenta") !== cuentaId);
-        if (faltaLista || faltaCuenta) {
-          return enLinea ? (
-            <EstadoLista estado="cargando" forma="tarjetas" />
-          ) : (
-            <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />
-          );
-        }
+        if (faltaLista || faltaCuenta) return <EstadoCuentas />;
         const conConector = usaConectorImile(cuenta);
         const entradas = entradasDeMenu(permisos, conConector);
         const destino = (conConector ? undefined : entradas.find((r) => r.path === "envios")) ?? entradas[0];
@@ -159,7 +153,7 @@ export default function Marco() {
           ) : cuenta ? (
             // Con una sola cuenta no hay nada que elegir: texto fijo (D-09 de 3.5.1).
             <span className="text-sm text-ink">
-              {cuenta.contrato_vigente ? cuenta.nombre : `${cuenta.nombre} (sin contrato vigente)`}
+              {textoCuenta(cuenta.nombre, cuenta.contrato_vigente)}
             </span>
           ) : null}
           <span className="text-sm text-ink">{yo.data?.usuario ?? ""}</span>

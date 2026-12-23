@@ -64,9 +64,6 @@ _LISTAR = text(  # solo se componen constantes del módulo; los valores van como
     """  # noqa: S608
 )
 _OPCIONES = text("select c.id, c.nombre from app.cuentas c order by lower(c.nombre), c.id")
-_USA_CONECTOR = text(
-    f"select exists (select 1 from app.cuentas c where c.id = :id and ({PREDICADO_CONECTOR}))"  # noqa: S608
-)
 _ESTADO_CONECTOR = text(
     f"select ({PREDICADO_CONECTOR}) from app.cuentas c where c.id = :id"  # noqa: S608
 )
@@ -150,7 +147,7 @@ def usa_conector(s: Session, cuenta_id: uuid.UUID, conector: str) -> bool:
 
     Una cuenta inexistente o no visible con el contexto RLS actual no usa el conector.
     """
-    return bool(s.execute(_USA_CONECTOR, {"id": cuenta_id, "conector": conector}).scalar_one())
+    return s.execute(_ESTADO_CONECTOR, {"id": cuenta_id, "conector": conector}).scalar_one_or_none() is True
 
 
 def exigir_conector(s: Session, cuenta_id: uuid.UUID, conector: str) -> None:
