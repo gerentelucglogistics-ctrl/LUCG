@@ -1,6 +1,7 @@
 """API de cuentas y contratos para la consola (D-01 de 1.5; fase 2.1, D-05, D-07, D-08, D-10, D-11, D-21).
 
-`GET /cuentas?conector=IMILE` se conserva (el selector de la consola) y admite filtros `tipo` y `estado`.
+`GET /cuentas` admite filtros `tipo`, `estado` y `conector`: el encabezado de la consola usa
+`tipo=ALIADO&estado=ACTIVA`; `conector=IMILE` se conserva como filtro.
 Las cuentas y sus contratos se leen con `cuentas.ver`; las cuentas se crean, editan, desactivan y reactivan
 con `cuentas.editar` y los contratos con `contratos.editar` (superadministrador y coordinador); las
 escrituras llevan `Idempotency-Key` con ámbito de la organización; `app.idempotencia` guarda solo el id

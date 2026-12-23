@@ -4133,6 +4133,8 @@ export interface components {
             clausula_transmision: components["schemas"]["ClausulaTransmisionOut"] | null;
             /** Clausula Pendiente */
             clausula_pendiente: boolean;
+            /** Usa Conector */
+            usa_conector: boolean;
             /** Nit */
             nit: string | null;
             /** Contacto */
@@ -4179,6 +4181,7 @@ export interface components {
          * @description Cuenta de la lista; `contrato_vigente` no expone reglas ni montos, solo si hay contrato hoy.
          *
          *     `clausula_pendiente` se calcula en la API: ALIADO sin la cláusula de transmisión registrada.
+         *     `usa_conector` (IMILE) también: la consola nunca lo deduce del nombre (D-02 de 3.5.1).
          */
         CuentaOut: {
             /**
@@ -4200,6 +4203,8 @@ export interface components {
             clausula_transmision: components["schemas"]["ClausulaTransmisionOut"] | null;
             /** Clausula Pendiente */
             clausula_pendiente: boolean;
+            /** Usa Conector */
+            usa_conector: boolean;
         };
         /**
          * CuentaRelacionOut

@@ -17,7 +17,13 @@ from sqlalchemy.orm import Session
 from app.core.permisos import EXTERNOS
 from app.modules.cuentas.reglas import ReglasContrato
 from app.modules.envios.plazos import BOGOTA
-from tests.fabricas import crear_contrato, crear_cuenta, crear_cuenta_imile, fijar_contexto
+from tests.fabricas import (
+    crear_contrato,
+    crear_cuenta,
+    crear_cuenta_imile,
+    fijar_contexto,
+    poner_estado_cuenta,
+)
 
 URL = "/api/v1/cuentas"
 Cabeceras = Callable[..., dict[str, str]]
@@ -297,6 +303,52 @@ def test_listar_filtra_por_tipo_y_estado_y_ficha(llamar: Llamar, sesion_lucg: Se
     assert ficha.json()["clausula_pendiente"] is True
     r = llamar("GET", f"/{uuid.uuid4()}")
     assert r.status_code == 404 and r.json()["title"] == "CUENTA_NO_ENCONTRADA"
+
+
+# --- conector IMILE en el listado y la ficha (fase 3.5.1; D-02, D-07, D-12) -------------------------------
+
+
+def _aliadas_activas(llamar: Llamar) -> list[dict[str, Any]]:
+    r = llamar("GET", tipo="ALIADO", estado="ACTIVA")
+    assert r.status_code == 200, r.text
+    return list(r.json())
+
+
+def test_listado_de_aliadas_activas_dice_si_usan_el_conector(llamar: Llamar, sesion_lucg: Session) -> None:
+    con = str(crear_cuenta_imile(sesion_lucg))
+    sin = str(crear_cuenta(sesion_lucg, _nombre("Otro aliado")))
+    inactiva = str(crear_cuenta(sesion_lucg, _nombre("IMILE inactiva")))
+    directo = str(crear_cuenta(sesion_lucg, _nombre("IMILE directo"), tipo="DIRECTO"))
+    poner_estado_cuenta(sesion_lucg, uuid.UUID(inactiva), "INACTIVA")
+
+    lista = _aliadas_activas(llamar)
+    por_id = {c["id"]: c for c in lista}
+    assert por_id[con]["usa_conector"] is True and por_id[sin]["usa_conector"] is False
+    assert inactiva not in por_id and directo not in por_id
+    orden = [c["contrato_vigente"] for c in lista]
+    assert orden == sorted(orden, reverse=True)
+    directos = {c["id"]: c for c in llamar("GET", tipo="DIRECTO").json()}
+    assert directos[directo]["usa_conector"] is False
+
+
+def test_aliada_reactivada_vuelve_al_listado(llamar: Llamar, sesion_lucg: Session) -> None:
+    cuenta = str(crear_cuenta(sesion_lucg, _nombre("Otro aliado")))
+    assert llamar("POST", f"/{cuenta}/desactivar", {"motivo": "baja"}).status_code == 200
+    assert cuenta not in {c["id"] for c in _aliadas_activas(llamar)}
+    assert llamar("POST", f"/{cuenta}/reactivar", {"motivo": "vuelve"}).status_code == 200
+    assert cuenta in {c["id"] for c in _aliadas_activas(llamar)}
+
+
+def test_ficha_y_listado_coinciden_en_usa_conector(llamar: Llamar, sesion_lucg: Session) -> None:
+    cuenta = str(crear_cuenta(sesion_lucg, _nombre("IMILE ficha")))
+
+    def _en_lista() -> bool:
+        return bool({c["id"]: c for c in _aliadas_activas(llamar)}[cuenta]["usa_conector"])
+
+    assert llamar("GET", f"/{cuenta}").json()["usa_conector"] is True and _en_lista() is True
+    r = llamar("PATCH", f"/{cuenta}", {"nombre": _nombre("Renombrada")})
+    assert r.status_code == 200, r.text
+    assert r.json()["usa_conector"] is False and _en_lista() is False
 
 
 @pytest.mark.parametrize("rol", ["bodega", "repartidor", "administrador", "operador", "consulta"])
