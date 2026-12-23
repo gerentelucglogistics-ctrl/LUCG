@@ -877,11 +877,19 @@ opción 1.
   3. La API de seguimiento IMILE (tablero, resumen, vencimientos) rechaza una `cuenta_id` que no usa el conector (mismo predicado `usa_conector` que etiquetas y recepción), aunque se escriba a mano en `?cuenta=`.
   4. `?cuenta=` se conserva al navegar y la cuenta por defecto sigue siendo la primera con contrato vigente; e2e en dev con una cuenta IMILE y una cuenta aliada sin conector.
 
-**Plans:** 0 plans
+**Plans:** 9 plans
 
 Plans:
 
-- [ ] TBD (run /gsd:plan-phase 03.5.1 to break down)
+- [ ] 03.5.1-01-PLAN.md — (ola 1) siembra e2e y ensayo de la compuerta sin importar en cuentas sin conector
+- [ ] 03.5.1-02-PLAN.md — (ola 1) API: `usa_conector`, guarda de tres estados y cliente
+- [ ] 03.5.1-03-PLAN.md — (ola 2) API: 409 `CUENTA_SIN_CONECTOR` en las nueve lecturas IMILE con `cuenta_id`
+- [ ] 03.5.1-04-PLAN.md — (ola 2) consola: cuentas aliadas activas, `?cuenta=` validada, menú, encabezado e índice
+- [ ] 03.5.1-05-PLAN.md — (ola 2) consola: «Usa conector IMILE» en Administración y enlaces con `?cuenta=`
+- [ ] 03.5.1-06-PLAN.md — (ola 3) consola: estado «Esta cuenta no usa el conector IMILE», 409 tardío y nombres del cierre
+- [ ] 03.5.1-07-PLAN.md — (ola 4) e2e del selector en local y dev, runbook y enmienda de 1.5
+- [ ] 03.5.1-08-PLAN.md — (ola 5) suite desde cero, ciclos en dev, trazabilidad y promover-prod
+- [ ] 03.5.1-09-PLAN.md — (ola 3, separado del 03) API: 409 en la carga, el detalle de importación y las equivalencias por id
 
 ### Phase 03.5.2: Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx (INSERTED)
 
@@ -890,12 +898,13 @@ Plans:
 versión fijada instala la 4.x, que rechaza `--hypothesis-max-examples`; el paso termina en `|| true` y `E2E_TOKEN_ADMIN`
 llega vacío, así que no prueba nada y nunca falla.
 **Requirements**: TBD (calidad del pipeline de dev)
-**Depends on:** Phase 3.5
+**Depends on:** Phase 3.5, Phase 3.5.1 (criterio 4)
 **Success Criteria** (what must be TRUE):
 
   1. schemathesis con versión fijada y opciones válidas para esa versión; el paso falla el job ante cualquier respuesta 5xx (sin `|| true`).
   2. Corre autenticado como el administrador e2e de dev (token obtenido en el job, nunca impreso ni guardado en artefactos), sobre todas las operaciones o con exclusiones justificadas.
   3. El resultado (operaciones, casos y fallos) queda en el resumen del run de e2e-dev y en `verificacion.md`.
+  4. Con la API de 3.5.1 ya desplegada en prod, se retira la tolerancia temporal al campo `usa_conector` ausente (D-17 de 03.5.1): `usaConectorImile` (`apps/web/src/consola/lib/conector.ts`) solo acepta `true`, Administración deja de mostrar «—» (`textoUsaConector` en `lib/etiquetas.ts`) y `e2e/consola-sesion.spec.ts` exige `usa_conector === true`. Si la API de 3.5.1 aún no está en prod, este criterio espera.
 
 **Plans:** 0 plans
 

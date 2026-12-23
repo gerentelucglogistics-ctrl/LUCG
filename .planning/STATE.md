@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 03.5.1
 current_phase_name: Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
 current_plan: 0
-status: ready_to_plan
-stopped_at: Phase 3.5.1 context gathered
-last_updated: "2026-12-23T17:00:00.000Z"
+status: ready_to_execute
+stopped_at: Phase 3.5.1 planned (9 plans, 5 waves)
+last_updated: "2026-12-23T18:54:46.000Z"
 last_activity: 2026-12-23
 progress:
   total_phases: 40
   completed_phases: 22
-  total_plans: 327
+  total_plans: 336
   completed_plans: 327
   percent: 55
 ---
@@ -22,7 +22,7 @@ progress:
 ## Dónde vamos
 
 **Hito H3 · siguiente fase: 3.5.1 Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo
-cuando la cuenta usa el conector (INSERTADA)**: contexto listo (`03.5.1-CONTEXT.md`, rama `fase/03.5.1-selector-cuenta`); `/clear` y `/gsd:plan-phase 3.5.1`. Después viene 3.5.2 (contrato de API
+cuando la cuenta usa el conector (INSERTADA)**: planeada (9 planes en 5 olas, D-01 a D-17, rama `fase/03.5.1-selector-cuenta`); `/clear` y `/gsd:execute-phase 3.5.1`. Después viene 3.5.2 (contrato de API
 en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx, INSERTADA), y luego 4.1. Las dos
 insertadas dependen de 3.5 y van antes de 4.1 en el orden del ROADMAP. Ejecutor de vuelta en sonnet.
 
@@ -631,14 +631,14 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 03.5.1 (Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector) — READY TO PLAN (context gathered 2026-12-23)
-Plan: 0 (sin planear)
+Plan: 0 de 9 (planeada, sin ejecutar)
 **Current Phase:** 03.5.1
 **Current Phase Name:** Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
 **Current Plan:** 0
-**Total Plans in Phase:** 0
-**Status:** Phase 03.5.1 context gathered; ready to plan (then 03.5.2, then 4.1)
+**Total Plans in Phase:** 9
+**Status:** Phase 03.5.1 planned; ready to execute (then 03.5.2, then 4.1)
 **Last Activity:** 2026-12-23
-**Last Activity Description:** Phase 03.5 closed in dev (plan 03.5-21 Task 1: trazabilidad, validación, requisitos; compuerta H3 aprobada con teléfonos emulados)
+**Last Activity Description:** Phase 03.5.1 planning complete: 9 plans in 5 waves
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
