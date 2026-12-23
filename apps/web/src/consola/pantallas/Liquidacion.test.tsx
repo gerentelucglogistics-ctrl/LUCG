@@ -272,6 +272,8 @@ describe("Liquidación sin cuenta resuelta (3.5.1)", () => {
     cuentas = async () => ({ data: [] });
     renderLiquidacion("/consola/liquidacion/2026-11");
     expect(await screen.findByText("No hay cuentas aliadas activas")).toBeInTheDocument();
+    // El exportable es de todas las cuentas: se puede bajar igual.
+    expect(screen.getByRole("button", { name: "Descargar .xlsx" })).toBeEnabled();
     expect(resumenes()).toHaveLength(0);
   });
 });

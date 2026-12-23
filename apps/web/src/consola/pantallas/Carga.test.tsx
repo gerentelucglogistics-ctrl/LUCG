@@ -54,6 +54,21 @@ async function elegirYCargar() {
 }
 
 describe("Carga de archivos IMILE", () => {
+  it("si la cuenta sale de la lista, descarta el archivo elegido y no lo carga en la que la reemplaza (3.5.1)", async () => {
+    const OTRA = { ...CUENTA, id: "c2", nombre: "IMILE Norte" };
+    let cuentas = [CUENTA, OTRA];
+    GET.mockImplementation(async (ruta: string) => (ruta === "/api/v1/cuentas" ? { data: cuentas } : { data: {} }));
+    const { cliente } = renderConConsulta(<Carga />, { ruta: "/consola/imile/carga?cuenta=c1" });
+    await vi.waitFor(() => expect(cliente.isFetching()).toBe(0));
+    await userEvent.upload(screen.getByLabelText("Archivo de IMILE"), ARCHIVO());
+    expect(screen.getByRole("button", { name: "Cargar" })).toBeEnabled();
+    cuentas = [OTRA];
+    await act(() => cliente.invalidateQueries());
+    await vi.waitFor(() => expect(screen.queryByTestId("archivo-nombre")).toBeNull());
+    expect(screen.getByRole("button", { name: "Cargar" })).toBeDisabled();
+    expect(POST).not.toHaveBeenCalled();
+  });
+
   it("manda multipart con Idempotency-Key, sondea PROCESANDO y se detiene en COMPLETADA", async () => {
     POST.mockResolvedValue({ data: importacion("PROCESANDO") });
     let consultas = 0;
@@ -178,8 +193,9 @@ describe("Carga de archivos IMILE", () => {
   });
 
   it("sin conexión deshabilita la carga con el motivo", async () => {
-    act(() => onlineManager.setOnline(false));
     renderConConsulta(<Carga />);
+    await screen.findByLabelText("Archivo de IMILE");
+    act(() => onlineManager.setOnline(false));
     expect(await screen.findByText("La carga no está disponible sin conexión.")).toBeInTheDocument();
     expect(screen.getByLabelText("Archivo de IMILE")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cargar" })).toBeDisabled();

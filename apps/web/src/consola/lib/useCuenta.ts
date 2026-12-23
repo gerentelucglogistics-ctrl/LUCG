@@ -23,8 +23,8 @@ export function useCuenta() {
     if (reemplazo === undefined) return;
     const siguiente = new URLSearchParams(params);
     siguiente.set("cuenta", reemplazo);
-    // La página era de la cuenta descartada.
-    if (enUrl !== undefined) siguiente.delete("posicion");
+    // La página y el reporte de importación eran de la cuenta descartada.
+    if (enUrl !== undefined) for (const clave of ["posicion", "importacion"]) siguiente.delete(clave);
     setParams(siguiente, { replace: true });
   }, [reemplazo, enUrl, params, setParams]);
 

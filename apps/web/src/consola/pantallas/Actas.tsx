@@ -57,7 +57,7 @@ export function ListaActas() {
   const { params, poner, posicion, conCuenta } = useParamsUrl();
   const cuentas = useCuentasRelacion();
   const nombreCuenta = (id: string) => cuentas.data?.find((c) => c.id === id)?.nombre ?? "Cuenta";
-  // `cuenta_id` y no `cuenta`: `?cuenta=` es la cuenta IMILE de trabajo del marco.
+  // `cuenta_id` y no `cuenta`: `?cuenta=` es la cuenta aliada de trabajo del marco.
   const cuentaId = params.get("cuenta_id") ?? undefined;
   const relacionId = params.get("relacion_id") ?? undefined;
   // Un estado desconocido de la URL no llega a la API.

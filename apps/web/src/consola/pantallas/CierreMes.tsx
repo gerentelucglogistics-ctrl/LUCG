@@ -66,41 +66,46 @@ function Detalle({
   item,
   cuenta,
   inactiva,
+  conEnlaces,
 }: {
   periodo: string;
   item: Verificacion["items"][number];
   cuenta?: string;
   inactiva: boolean;
+  conEnlaces: boolean;
 }) {
   const periodos = usePeriodos();
   const { search } = useLocation();
+  // Los enlaces van a la cuenta del ítem, no a la del encabezado.
+  const deLaCuenta = item.cuenta_id ? `?${new URLSearchParams({ cuenta: item.cuenta_id })}` : search;
   const partes: ReactNode[] = [];
   if (cuenta) partes.push(<span key="cuenta">Cuenta: {cuenta}</span>);
   for (const i of item.detalle ?? []) {
     partes.push(
       <span key={i.id} className="block">
-        {textoTipoArchivo(i.tipo)} · {textoEstadoImportacion(i.estado)} · {fechaHora(i.creado_en)}. Vuelve a subir el mismo
-        archivo en «Cargar archivo» para reanudarla: no se duplica nada.
+        {textoTipoArchivo(i.tipo)} · {textoEstadoImportacion(i.estado)} · {fechaHora(i.creado_en)}.
+        {inactiva ? null : " Vuelve a subir el mismo archivo en «Cargar archivo» para reanudarla: no se duplica nada."}
       </span>,
     );
   }
-  if ((item.detalle?.length ?? 0) > 0) {
+  // Una cuenta inactiva no se puede elegir en el encabezado (D-12 de 3.5.1): antes hay que reactivarla.
+  if (inactiva && item.bloquea && !item.cumplido) {
     partes.push(
-      <Link key="imp" to={`/consola/imile/importaciones${search}`} className={ENLACE}>
+      <span key="inactiva">La cuenta está inactiva. Reactívala en Administración, en Cuentas, para resolver este bloqueo.</span>,
+    );
+  }
+  if (conEnlaces && !inactiva && (item.detalle?.length ?? 0) > 0) {
+    partes.push(
+      <Link key="imp" to={`/consola/imile/importaciones${deLaCuenta}`} className={ENLACE}>
         Ver importaciones
       </Link>,
     );
   }
-  if (item.codigo === "DAS_PENDIENTES" && !item.cumplido) {
-    // Una cuenta inactiva no se puede elegir en el encabezado (D-12 de 3.5.1): el enlace llevaría a las DA de otra.
+  if (conEnlaces && !inactiva && item.codigo === "DAS_PENDIENTES" && !item.cumplido) {
     partes.push(
-      inactiva ? (
-        <span key="eq">La cuenta está inactiva. Reactívala en Administración, en Cuentas, para resolver sus equivalencias.</span>
-      ) : (
-        <Link key="eq" to={`/consola/imile/equivalencias${search}`} className={ENLACE}>
-          Resolver equivalencias
-        </Link>
-      ),
+      <Link key="eq" to={`/consola/imile/equivalencias${deLaCuenta}`} className={ENLACE}>
+        Resolver equivalencias
+      </Link>,
     );
   }
   if (item.codigo === "PERIODO_ANTERIOR_ABIERTO" && !item.cumplido) {
@@ -134,6 +139,7 @@ function SeccionVerificacion({ periodo, verificacion }: { periodo: string; verif
         periodo={periodo}
         item={i}
         cuenta={i.cuenta_id && !cuentas.isPending ? (porId.get(i.cuenta_id)?.nombre ?? i.cuenta_id) : undefined}
+        conEnlaces={!cuentas.isPending}
         inactiva={i.cuenta_id ? porId.get(i.cuenta_id)?.estado === "INACTIVA" : false}
       />
     ),

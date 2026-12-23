@@ -348,6 +348,29 @@ describe("Cierre de mes: cuenta sin conector y nombres (fase 3.5.1, D-08, D-12)"
     expect(screen.queryByRole("link", { name: "Resolver equivalencias" })).toBeNull();
   });
 
+  it("los enlaces de un bloqueo abren la cuenta del ítem, no la del encabezado", async () => {
+    const OTRA = { ...CUENTA, id: "c2", nombre: "IMILE Norte", estado: "ACTIVA" };
+    datos.verificacion = { ...VERIFICACION_BLOQUEADA, items: VERIFICACION_BLOQUEADA.items.map((i) => ({ ...i, cuenta_id: i.cuenta_id && "c2" })) };
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, o?: unknown) => (ruta === "/api/v1/cuentas" ? { data: [CUENTA, OTRA] } : base(ruta, o)));
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    expect(await screen.findByRole("link", { name: "Resolver equivalencias" })).toHaveAttribute("href", "/consola/imile/equivalencias?cuenta=c2");
+    expect(screen.getByRole("link", { name: "Ver importaciones" })).toHaveAttribute("href", "/consola/imile/importaciones?cuenta=c2");
+  });
+
+  it("una importación en curso de una cuenta inactiva pide reactivarla, no volver a subir el archivo", async () => {
+    datos.verificacion = { ...VERIFICACION_BLOQUEADA, items: [{ ...VERIFICACION_BLOQUEADA.items[2]!, cuenta_id: "c8" }] };
+    const base = GET.getMockImplementation()!;
+    const inactiva = { id: "c8", nombre: "Aliada Antigua", tipo: "ALIADO", estado: "INACTIVA" };
+    GET.mockImplementation(async (ruta: string, o?: { params?: { query?: { tipo?: string } } }) =>
+      ruta === "/api/v1/cuentas" ? { data: o?.params?.query?.tipo ? [CUENTA] : [CUENTA, inactiva] } : base(ruta, o),
+    );
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    expect(await screen.findByText(/La cuenta está inactiva\. Reactívala/)).toBeInTheDocument();
+    expect(screen.queryByText(/Vuelve a subir el mismo archivo/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Ver importaciones" })).toBeNull();
+  });
+
   it("la verificación nombra también las cuentas inactivas y de otros tipos", async () => {
     const INACTIVA = { id: "c8", nombre: "Aliada Antigua", tipo: "ALIADO", estado: "INACTIVA" };
     const DIRECTA = { id: "c9", nombre: "Tienda Directa", tipo: "DIRECTO", estado: "ACTIVA" };
