@@ -1,4 +1,5 @@
-"""Guarda del conector en las lecturas IMILE que reciben `cuenta_id` por query (fase 3.5.1; D-05, D-06, D-14).
+"""Guarda del conector en las lecturas IMILE (fase 3.5.1; D-05, D-06, D-13, D-14): las que reciben `cuenta_id`
+por query y el detalle de una importación, que la toma de la fila.
 
 Matriz por HTTP: 401 y 403 ganan al 409; una cuenta que existe y no usa el conector da 409
 CUENTA_SIN_CONECTOR; una inexistente responde como antes de la guarda y una IMILE, como siempre.
@@ -10,6 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from tests.cuentas.test_conector import _importar
@@ -112,4 +114,36 @@ def test_verificacion_del_cierre_sigue_sin_guarda(
 ) -> None:
     """Es global y no recibe `cuenta_id` (D-13)."""
     r = api_lectura.get("/api/v1/cierres/imile/2026-10/verificacion", headers=cabeceras_lectura())
+    assert r.status_code == 200, r.text
+
+
+def _importacion_de(s: Session, cuenta: uuid.UUID) -> uuid.UUID:
+    fila = s.execute(
+        text("select id from app.importaciones where cuenta_id = :c"), {"c": cuenta}
+    ).scalar_one()
+    return uuid.UUID(str(fila))
+
+
+def test_detalle_importacion_inexistente_404(api_lectura: TestClient, cabeceras_lectura: Cabeceras) -> None:
+    r = api_lectura.get(f"/api/v1/importaciones/{uuid.uuid4()}", headers=cabeceras_lectura())
+    assert (r.status_code, r.json()["title"]) == (404, "IMPORTACION_NO_ENCONTRADA")
+
+
+def test_detalle_importacion_de_cuenta_sin_conector_409(
+    api_lectura: TestClient, cabeceras_lectura: Cabeceras, sesion_lucg: Session
+) -> None:
+    importacion = _importacion_de(sesion_lucg, _directo_con_importaciones(sesion_lucg))
+    r = api_lectura.get(f"/api/v1/importaciones/{importacion}", headers=cabeceras_lectura())
+    assert (r.status_code, r.json()["title"]) == (409, "CUENTA_SIN_CONECTOR")
+
+
+def test_detalle_importacion_de_cuenta_imile_200(
+    api_lectura: TestClient,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+) -> None:
+    _importar(sesion_lucg, cuenta_imile)
+    importacion = _importacion_de(sesion_lucg, cuenta_imile)
+    r = api_lectura.get(f"/api/v1/importaciones/{importacion}", headers=cabeceras_lectura())
     assert r.status_code == 200, r.text
