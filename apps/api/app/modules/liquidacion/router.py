@@ -26,6 +26,7 @@ from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.paginacion import Limite, Posicion
 from app.jobs import worker
 from app.modules.conectores.imile import cierre_mes
+from app.modules.cuentas.dependencias import CuentaImileDep
 from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion import equivalencias, exportacion, periodos, repartidores
 from app.modules.liquidacion.calculo import FORMATO_PERIODO
@@ -114,7 +115,7 @@ router_liquidacion = APIRouter(prefix="/liquidacion", tags=["liquidación"], dep
 
 @router_equivalencias.get("", response_model=PaginaEquivalenciasOut)
 def listar_equivalencias(
-    cuenta_id: uuid.UUID,
+    cuenta_id: CuentaImileDep,
     s: SesionDep,
     estado: EstadoEquivalencia | None = None,
     posicion: Posicion = 0,

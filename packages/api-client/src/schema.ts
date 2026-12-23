@@ -9206,11 +9206,11 @@ export interface operations {
     lista_api_v1_importaciones_get: {
         parameters: {
             query: {
-                cuenta_id: string;
                 tipo?: components["schemas"]["TipoArchivo"] | null;
                 estado?: ("PENDIENTE" | "PROCESANDO" | "COMPLETADA" | "COMPLETADA_CON_ERRORES" | "FALLIDA") | null;
                 posicion?: number;
                 limite?: number;
+                cuenta_id: string;
             };
             header?: {
                 authorization?: string | null;
@@ -9280,9 +9280,9 @@ export interface operations {
     resumen_api_v1_seguimiento_resumen_get: {
         parameters: {
             query: {
-                cuenta_id: string;
                 fecha_desde?: string | null;
                 fecha_hasta?: string | null;
+                cuenta_id: string;
             };
             header?: {
                 authorization?: string | null;
@@ -9315,11 +9315,11 @@ export interface operations {
     pendientes_api_v1_seguimiento_pendientes_get: {
         parameters: {
             query: {
-                cuenta_id: string;
                 rango?: ("0" | "1" | "2" | "3-5" | "6+") | null;
                 vencido?: boolean | null;
                 posicion?: number;
                 limite?: number;
+                cuenta_id: string;
             };
             header?: {
                 authorization?: string | null;
@@ -9352,10 +9352,10 @@ export interface operations {
     vencimientos_xlsx_api_v1_seguimiento_vencimientos_xlsx_get: {
         parameters: {
             query: {
-                cuenta_id: string;
                 tipo?: ("VENCIDO" | "TARDE") | null;
                 fecha_desde?: string | null;
                 fecha_hasta?: string | null;
+                cuenta_id: string;
             };
             header?: {
                 authorization?: string | null;
@@ -9388,12 +9388,12 @@ export interface operations {
     vencimientos_api_v1_seguimiento_vencimientos_get: {
         parameters: {
             query: {
-                cuenta_id: string;
                 tipo?: ("VENCIDO" | "TARDE") | null;
                 fecha_desde?: string | null;
                 fecha_hasta?: string | null;
                 posicion?: number;
                 limite?: number;
+                cuenta_id: string;
             };
             header?: {
                 authorization?: string | null;
@@ -9426,7 +9426,6 @@ export interface operations {
     hallazgos_api_v1_calidad_hallazgos_get: {
         parameters: {
             query: {
-                cuenta_id: string;
                 control?: components["schemas"]["ControlCalidad"] | null;
                 dia?: string | null;
                 fecha_desde?: string | null;
@@ -9434,6 +9433,7 @@ export interface operations {
                 da?: string | null;
                 posicion?: number;
                 limite?: number;
+                cuenta_id: string;
             };
             header?: {
                 authorization?: string | null;
@@ -9602,10 +9602,10 @@ export interface operations {
     listar_equivalencias_api_v1_equivalencias_get: {
         parameters: {
             query: {
-                cuenta_id: string;
                 estado?: ("PENDIENTE" | "CONFIRMADA" | "NO_LIQUIDABLE") | null;
                 posicion?: number;
                 limite?: number;
+                cuenta_id: string;
             };
             header?: {
                 authorization?: string | null;
