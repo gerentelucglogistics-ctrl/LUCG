@@ -137,6 +137,19 @@ describe("Carga de archivos IMILE", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/no tiene la cabecera de llegada/);
   });
 
+  it("un 409 CUENTA_SIN_CONECTOR muestra el estado de la cuenta en vez del aviso de error", async () => {
+    POST.mockResolvedValue({
+      data: undefined,
+      error: { title: "CUENTA_SIN_CONECTOR", detail: "La cuenta no usa el conector IMILE" },
+      response: { status: 409 },
+    });
+    renderConConsulta(<Carga />, { ruta: "/consola/imile/carga?cuenta=c1" });
+    await elegirYCargar();
+    expect(await screen.findByText("Esta cuenta no usa el conector IMILE")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a Envíos" })).toHaveAttribute("href", "/consola/envios?cuenta=c1");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("muestra las filas con error y «Ver más» pide desde_fila=siguiente_fila", async () => {
     POST.mockResolvedValue({ data: importacion("COMPLETADA_CON_ERRORES") });
     GET.mockImplementation(async (ruta: string, opciones?: { params: { query: { desde_fila: number } } }) => {
