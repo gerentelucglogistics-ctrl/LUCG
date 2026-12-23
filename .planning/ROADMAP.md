@@ -858,6 +858,7 @@ Plans:
 - [ ] 03.5-20-PLAN.md — (ola 13) compuerta H3: verificación, aplicar desde la bandeja e informe
 - [ ] 03.5-21-PLAN.md — (ola 14) trazabilidad, ciclo 2 y promover-prod
 - [x] 03.5-22-PLAN.md — (ola 11, cierre de brecha) WR-05 de la revisión: avisos SIN_RELACION y TELEFONO_REVOCADO, sin evidencias de teléfono revocado (decisión del 2026-12-18; llega a dev en el ciclo 2)
+- [ ] 03.5-23-PLAN.md — (ola 12, cierre de brecha) compuerta H3 con teléfonos emulados (decisión del 2026-12-22: sin teléfonos); lo de teléfono real queda en 03.5-HUMAN-UAT.md pendiente
 
 ### Phase 03.5.1: Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta elegida usa el conector (INSERTED)
 
