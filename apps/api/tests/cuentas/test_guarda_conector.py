@@ -22,6 +22,11 @@ RUTAS = (
     "/seguimiento/pendientes",
     "/seguimiento/vencimientos",
     "/seguimiento/vencimientos.xlsx",
+    "/importaciones",
+    "/calidad/hallazgos",
+    "/cierres/imile/2026-10",
+    "/cierres/imile/2026-10/reporte.xlsx",
+    "/equivalencias",
 )
 
 
@@ -100,3 +105,11 @@ def test_cuenta_imile_200(
 @pytest.mark.parametrize("ruta", RUTAS)
 def test_cuenta_id_no_uuid_422(api_lectura: TestClient, cabeceras_lectura: Cabeceras, ruta: str) -> None:
     assert _get(api_lectura, ruta, "no-es-uuid", cabeceras_lectura()).status_code == 422
+
+
+def test_verificacion_del_cierre_sigue_sin_guarda(
+    api_lectura: TestClient, cabeceras_lectura: Cabeceras
+) -> None:
+    """Es global y no recibe `cuenta_id` (D-13)."""
+    r = api_lectura.get("/api/v1/cierres/imile/2026-10/verificacion", headers=cabeceras_lectura())
+    assert r.status_code == 200, r.text

@@ -19,7 +19,13 @@ from app.modules.conectores.imile import router as router_imile
 from app.modules.conectores.imile.columnas import MAX_BYTES
 from app.modules.conectores.imile.servicio import crear_importacion, procesar_importacion
 from tests.conectores.imile.conftest import fixture_bytes, hacer_libro
-from tests.fabricas import crear_cuenta, crear_usuario, fijar_contexto, poner_estado_cuenta
+from tests.fabricas import (
+    crear_cuenta,
+    crear_cuenta_imile,
+    crear_usuario,
+    fijar_contexto,
+    poner_estado_cuenta,
+)
 
 URL = "/api/v1/importaciones/imile"
 MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -511,7 +517,7 @@ def test_lista_importaciones_filtros_tipo_y_estado(
 def test_lista_importaciones_vacia_y_parametros(
     api: TestClient, sesion_lucg: Session, cabeceras: Callable[..., dict[str, str]]
 ) -> None:
-    vacia = crear_cuenta(sesion_lucg)
+    vacia = crear_cuenta_imile(sesion_lucg)
     fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
     h = cabeceras()
     r = api.get(LISTA, params={"cuenta_id": str(vacia)}, headers=h).json()

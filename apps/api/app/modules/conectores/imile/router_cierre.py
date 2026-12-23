@@ -20,6 +20,7 @@ from app.modules.conectores.imile.esquemas_cierre import (
     ReporteCierreImileOut,
     VerificacionCierreOut,
 )
+from app.modules.cuentas.dependencias import CuentaImileDep
 from app.modules.liquidacion import router as liquidacion
 from app.modules.liquidacion.router import Periodo, descarga
 
@@ -44,7 +45,7 @@ def verificacion(periodo: Periodo, s: SesionDep) -> VerificacionCierreOut:
     response_class=Response,
     responses={200: {"content": {exportacion_cierre.MIME_XLSX: {}}}},
 )
-def reporte_xlsx(periodo: Periodo, cuenta_id: uuid.UUID, s: SesionDep) -> Response:
+def reporte_xlsx(periodo: Periodo, cuenta_id: CuentaImileDep, s: SesionDep) -> Response:
     """El reporte de la cuenta en .xlsx, desde lo mismo que GET /{periodo}; «-borrador» si sigue abierto."""
     ahora = liquidacion.hora_actual()
     r = cierre_mes.obtener_reporte(s, periodo, cuenta_id, ahora=ahora)
@@ -53,7 +54,7 @@ def reporte_xlsx(periodo: Periodo, cuenta_id: uuid.UUID, s: SesionDep) -> Respon
 
 
 @router.get("/{periodo}", response_model=ReporteCierreImileOut)
-def reporte(periodo: Periodo, cuenta_id: uuid.UUID, s: SesionDep) -> ReporteCierreImileOut:
+def reporte(periodo: Periodo, cuenta_id: CuentaImileDep, s: SesionDep) -> ReporteCierreImileOut:
     """Reporte IMILE de la cuenta: BORRADOR al corte si el periodo está abierto; CERRADO desde lo congelado
     (huella verificada), nunca recalculado."""
     return cierre_mes.obtener_reporte(s, periodo, cuenta_id, ahora=liquidacion.hora_actual())
