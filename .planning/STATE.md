@@ -4,10 +4,10 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5.1
 current_phase_name: Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
-current_plan: 0
-status: ready_to_execute
-stopped_at: Phase 3.5.1 planned (9 plans, 5 waves)
-last_updated: "2026-12-23T18:54:46.000Z"
+current_plan: 1
+status: executing
+stopped_at: Phase 3.5.1 en ejecución (ola 1 de 5)
+last_updated: "2026-12-23T18:55:49.835Z"
 last_activity: 2026-12-23
 progress:
   total_phases: 40
@@ -32,17 +32,22 @@ insertadas dependen de 3.5 y van antes de 4.1 en el orden del ROADMAP. Ejecutor 
 - Migración 0028 (`app.conflictos_sync` y evidencias ligadas al conflicto), en dev por el ciclo 1 (PR #109, `dc1e74e`).
 - Los rechazos de negocio de `POST /sync/eventos` quedan como conflicto por ítem, idempotente, con el documento protegido.
   Los técnicos van a Sentry.
+
 - Bandeja «Conflictos» en la consola, con contador, «N conflictos» en la hoja y el envío, y Aplicar (solo ENTREGA, por
   CORRECCION, con recaudo en poder en la hoja CERRADA) o Descartar, con motivo.
+
 - Las fotos del rechazado suben ligadas al conflicto y el teléfono dice «El coordinador lo revisa».
 - `reprogramar_hasta` (D-15). IN-05 corregido. WR-05 (plan 22) corregido.
 - **Compuerta H3 APROBADA con teléfonos emulados** (decisión del desarrollador del 2026-12-22: Pixel 7 en Chromium e iPhone
   15 en WebKit contra dev): 0 pérdidas, 0 duplicados, 18/18 evidencias, los 2 conflictos HOJA_CERRADA aplicados desde la
   bandeja y `comparar` por cuenta 8/8.
+
 - Lo que solo prueba un teléfono real queda en `03.5-HUMAN-UAT.md` (11 puntos, pending). `03.2-HUMAN-UAT` 1–3 y
   `03.3-HUMAN-UAT` 1–4 siguen pending con referencia a ese archivo.
+
 - R43 Complete. R34, R40, R41, R42, R44 y R45 llevan la nota «probado con teléfonos emulados en la compuerta H3 de 3.5;
   teléfono real pendiente».
+
 - Evidencia en `.planning/phases/03.5-sincronizaci-n-idempotente-conflictos-bandeja-del-coordinado/verificacion.md`.
 
 **Falta de 3.5 (plan 21 Task 2):**
@@ -54,8 +59,10 @@ insertadas dependen de 3.5 y van antes de 4.1 en el orden del ROADMAP. Ejecutor 
 
 - jaras97 aprueba prod: el run de deploy-prod de la promoción aplica la 0028 y lo acumulado. Antes rechaza los runs viejos
   en `waiting` (ver «Prod» abajo).
+
 - Después de aprobar prod, los repartidores actualizan la app (rechazos con conflicto y fotos que suben) y la bandeja queda
   en la consola.
+
 - Cuando haya un Android y un iPhone reales, se recorre `03.5-HUMAN-UAT.md` con una corrida nueva de
   `scripts/compuerta-3-5.sh`. No bloquea.
 
@@ -64,6 +71,7 @@ Notas para 3.5.1, 3.5.2 y 4.1 (de 3.5):
 - **Schemathesis de e2e-dev roto** desde antes de 3.5 (versión sin fijar, `|| true`, token vacío): es la fase 3.5.2.
 - **`previo` sin evidencias** (`deferred-items.md` de 3.5): al reenviar en un lote nuevo un ítem cuyo conflicto quedó sin
   evidencias, `previo` responde `conflicto = true`. Es raro y se vigila.
+
 - **Repartidores e2e:** el conflicto usa 12..14 y el cierre 15..17. La regla de WR-09 sigue: en dev falla en vez de saltar.
 - **Datos locales sobrantes:** los usuarios de e2e que quedan en la base local rompen `tests/test_migracion_0011.py`.
   `just db-reset` lo arregla (comprobado el 2026-12-23).
@@ -626,26 +634,26 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.5.1 — selector de cuenta del encabezado (luego 03.5.2 y 4.1)
+**Current focus:** Phase 03.5.1 — Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
 
 ## Current Position
 
-Phase: 03.5.1 (Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector) — READY TO PLAN (context gathered 2026-12-23)
-Plan: 0 de 9 (planeada, sin ejecutar)
+Phase: 03.5.1 (Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector) — EXECUTING
+Plan: 1 of 9
 **Current Phase:** 03.5.1
 **Current Phase Name:** Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
-**Current Plan:** 0
+**Current Plan:** 1
 **Total Plans in Phase:** 9
-**Status:** Phase 03.5.1 planned; ready to execute (then 03.5.2, then 4.1)
+**Status:** Executing Phase 03.5.1
 **Last Activity:** 2026-12-23
-**Last Activity Description:** Phase 03.5.1 planning complete: 9 plans in 5 waves
+**Last Activity Description:** Phase 03.5.1 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
 **Last session:** 2026-12-23T12:00:00.000Z
-**Stopped at:** Phase 3.5 complete in dev (plan 03.5-21 Task 1); ciclo 2 y promoción pendientes (Task 2)
+**Stopped at:** Phase 3.5.1 en ejecución (ola 1 de 5)
 **Resume File:** .planning/phases/03.5.1-selector-de-cuenta-del-encabezado-para-cualquier-aliado-acti/03.5.1-CONTEXT.md
 
 ## Performance Metrics
