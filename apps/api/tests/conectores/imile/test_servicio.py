@@ -143,9 +143,9 @@ def test_crear_cuenta_inexistente_sin_contrato(sesion_lucg: Session, storage_fal
 
 
 def test_crear_contrato_futuro_o_vencido(sesion_lucg: Session, storage_falso: dict[str, bytes]) -> None:
-    futura = crear_cuenta(sesion_lucg)
+    futura = crear_cuenta(sesion_lucg, f"IMILE {uuid.uuid4().hex[:8]}")
     crear_contrato(sesion_lucg, futura, {"plazo_dias": 2}, vigente_desde=date.today() + timedelta(days=5))
-    vencida = crear_cuenta(sesion_lucg)
+    vencida = crear_cuenta(sesion_lucg, f"IMILE {uuid.uuid4().hex[:8]}")
     crear_contrato(
         sesion_lucg,
         vencida,
