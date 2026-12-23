@@ -8,3 +8,5 @@
   previo a la fase.
 - **Info de `03.5.1-REVIEW.md` sin corregir:** IN-01 (Liquidación enlaza a pantallas IMILE con una cuenta sin conector; D-04
   pide no tocar su lógica) e IN-02 (tras fallar la lista de cuentas, cada refresco borra un momento la cuenta de la URL).
+- **Carga, cambio manual de cuenta:** al elegir otra cuenta en el encabezado, `?importacion=` se conserva y el reporte de la
+  cuenta anterior sigue visible. Es previo a la fase; el reemplazo automático sí lo quita.
