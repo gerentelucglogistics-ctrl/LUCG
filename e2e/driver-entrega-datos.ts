@@ -4,6 +4,7 @@ import path from "node:path";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./bypass";
 import { apiConSesion, tokenDePagina } from "./consola";
+import { esWebKit } from "./driver-sesion";
 import type { RutaSinRed } from "./driver-sin-red-datos";
 import { escribir, hoyBogota } from "./recepcion-datos";
 import {
@@ -234,7 +235,7 @@ export async function firmar(page: Page, lienzo: Locator) {
   const puntos = trazo((await lienzo.boundingBox())!);
   const primero = puntos[0]!;
   const ultimo = puntos[puntos.length - 1]!;
-  if (page.context().browser()?.browserType().name() !== "webkit") {
+  if (!esWebKit(page)) {
     await page.mouse.move(primero.x, primero.y);
     await page.mouse.down();
     for (const p of puntos.slice(1)) await page.mouse.move(p.x, p.y);

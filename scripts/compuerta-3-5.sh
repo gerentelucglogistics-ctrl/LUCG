@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 # Compuerta H3 de la fase 3.5 (sincronización idempotente, conflictos y bandeja del coordinador) contra dev (D-11..D-14):
-#   bash scripts/compuerta-3-5.sh <preparar|salida|cerrar|verificar|aplicar> <salida>
+#   bash scripts/compuerta-3-5.sh <preparar|tramo-a|salida|tramo-b|cerrar|tramo-c|verificar|aplicar> <salida>
 # <salida> es la carpeta privada de la corrida, fuera del repo (chmod 700): corrida.json, codigos.html, lectura-db.json,
-# evidencias/ y resumen.md. No hay `todo`: entre pasos el humano lleva los teléfonos con 03.5-H3-GUIA.md.
+# evidencias/, resumen.md y los perfiles de los teléfonos emulados (perfil-a/, perfil-b/). No hay `todo`.
+# Orden: preparar → tramo-a → salida → tramo-b → cerrar → tramo-c → verificar → aplicar. Desde el plan 23 (decisión del
+# 2026-12-22: no hay teléfonos reales) los tramos A, B y C los juegan teléfonos emulados (A = Pixel 7 en Chromium,
+# B = iPhone 15 en WebKit) con e2e/compuerta-3-5-telefonos.spec.ts; 03.5-H3-GUIA.md queda para la UAT con teléfonos
+# reales (03.5-HUMAN-UAT.md).
 #   preparar   siembra la cuenta de simulacro, los envíos E1..E4 de A (Android) y B (iPhone), sus hojas de hoy y la
 #              asignación; deja codigos.html (scripts/etiquetas-prueba.cjs) para escanear desde la pantalla.
+#   tramo-a    teléfonos emulados: ingreso y registro con red, recepción de los 5 bultos sin red, reapertura sin red,
+#              «Todo subido» y «Reenviar lo último» (todo duplicado).
 #   salida     tras «recepción lista»: comprueba la recepción sincronizada y registra la salida de las dos hojas.
+#   tramo-b    teléfonos emulados: el guion sin red (E1 completa, E2 parcial, E3 novedad y segunda visita con cobro),
+#              sube todo y deja E4 entregada sin red en la cola, sin subir.
 #   cerrar     tras «conflicto listo»: retornos, FALTANTE de E4, legalización y regreso → hojas CERRADA.
+#   tramo-c    teléfonos emulados: vuelve la red, E4 rechazada HOJA_CERRADA, «El coordinador lo revisa» y «Entendido».
 #   verificar  tras «listo»: lee de la base de dev (solo lectura, por Railway) la hora GPS de las entregas y novedades y
 #              la subida de las evidencias (la API no expone la prueba en /envios, WR-06 de 3.3), y comprueba por la
 #              API estados, duplicados, pérdidas, evidencias, el conflicto de E4 y la hora GPS; baja una foto de E1 por
@@ -15,7 +24,8 @@
 # `verificar` y `aplicar` terminan con `just custodia-dev comparar --cuenta <cuenta>` (solo lectura) y fallan si hay
 # distintos.
 #
-# Cada paso corre e2e/compuerta-3-5.spec.ts (proyecto compuerta-dev-3-5) con COMPUERTA_PASO. El entorno de Playwright
+# Cada paso corre e2e/compuerta-3-5.spec.ts (proyecto compuerta-dev-3-5) con COMPUERTA_PASO; los tramos corren
+# e2e/compuerta-3-5-telefonos.spec.ts con los proyectos compuerta-dev-3-5-a y compuerta-dev-3-5-b, uno tras otro. El entorno de Playwright
 # se llena sin imprimir nada: URLs y clave publicable de dev desde las variables de GitHub (gh variable), el coordinador
 # del simulacro (llavero: lucg-dev-simulacro-coordinador) y los repartidores A y B del simulacro (llavero:
 # lucg-dev-simulacro-repartidor-a y lucg-dev-simulacro-repartidor-b; cuenta = usuario, clave = contraseña) y el bypass
@@ -35,12 +45,12 @@ for a in "$@"; do
 done
 
 uso() {
-  echo "uso: bash scripts/compuerta-3-5.sh <preparar|salida|cerrar|verificar|aplicar> <carpeta-de-salida>" >&2
+  echo "uso: bash scripts/compuerta-3-5.sh <preparar|tramo-a|salida|tramo-b|cerrar|tramo-c|verificar|aplicar> <carpeta-de-salida>" >&2
   exit 2
 }
 [ $# -eq 2 ] || uso
 case "$1" in
-  preparar|salida|cerrar|verificar|aplicar) ;;
+  preparar|tramo-a|salida|tramo-b|cerrar|tramo-c|verificar|aplicar) ;;
   *) uso ;;
 esac
 PASO="$1"
@@ -130,7 +140,14 @@ entorno() {
 
 paso() {
   echo "compuerta-3-5: paso $1"
-  COMPUERTA_PASO="$1" pnpm exec playwright test --project=compuerta-dev-3-5 --reporter=line compuerta-3-5
+  case "$1" in
+    # Teléfonos emulados: un proyecto por teléfono, en serie (cada uno anota su tramo en corrida.json).
+    tramo-*)
+      COMPUERTA_PASO="$1" pnpm exec playwright test --project=compuerta-dev-3-5-a --project=compuerta-dev-3-5-b \
+        --workers=1 --reporter=line compuerta-3-5-telefonos
+      ;;
+    *) COMPUERTA_PASO="$1" pnpm exec playwright test --project=compuerta-dev-3-5 --reporter=line compuerta-3-5.spec ;;
+  esac
 }
 
 # Cuenta de la corrida (uuid) leída de corrida.json.
