@@ -1,5 +1,7 @@
-import { Aviso, Boton, CargaArchivo, EstadoLista, Tarjeta } from "@lucg/ui";
+import { Aviso, Boton, CargaArchivo, Tarjeta } from "@lucg/ui";
 import { useState } from "react";
+import { SinConector } from "../lib/componentes";
+import { esCuentaSinConector } from "../lib/conector";
 import { useSubirImportacion } from "../lib/consultas";
 import { textoFallo } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
@@ -19,7 +21,7 @@ const FALLO_ENVIO = "No pudimos enviar el archivo. Revisa la conexión e intént
 export default function Carga() {
   const enLinea = useEnLinea();
   const { params, poner } = useParamsUrl();
-  const { cuentaId, cuentas } = useCuenta();
+  const { cuentaId } = useCuenta();
   const subir = useSubirImportacion();
   const [archivo, setArchivo] = useState<File | null>(null);
   const importacion = params.get("importacion") ?? undefined;
@@ -53,20 +55,15 @@ export default function Carga() {
         veces no duplica nada.
       </p>
 
-      {cuentas.isError ? (
-        <EstadoLista
-          estado="error"
-          mensaje="No pudimos cargar la cuenta IMILE. Revisa la conexión y toca «Reintentar»."
-          alReintentar={() => void cuentas.refetch()}
-        />
-      ) : null}
-      {cuentas.isSuccess && cuentas.data.length === 0 ? (
-        <Aviso tipo="alerta">No hay una cuenta IMILE configurada. Sigue el runbook de arranque para crearla.</Aviso>
-      ) : null}
-
       <CargaArchivo alElegir={setArchivo} deshabilitado={!enLinea} motivoDeshabilitado={SIN_CARGA} />
 
-      {subir.isError ? <Aviso tipo="error">{textoFallo(subir.error, FALLO_ENVIO)}</Aviso> : null}
+      {subir.isError ? (
+        esCuentaSinConector(subir.error) ? (
+          <SinConector />
+        ) : (
+          <Aviso tipo="error">{textoFallo(subir.error, FALLO_ENVIO)}</Aviso>
+        )
+      ) : null}
 
       {archivo ? (
         <Tarjeta className="flex flex-col gap-1">

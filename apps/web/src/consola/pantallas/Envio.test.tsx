@@ -411,6 +411,17 @@ describe("Zona y acciones de bodega del envío", () => {
   });
 });
 
+describe("Buscar otro envío (fase 3.5.1, D-16)", () => {
+  it.each([
+    ["/consola/envios/e1?cuenta=c1", "/consola/envios?cuenta=c1"],
+    ["/consola/envios/e1", "/consola/envios"],
+  ])("desde %s lleva a %s", async (ruta, destino) => {
+    responder(undefined);
+    renderConConsulta(ui, { ruta });
+    expect(await screen.findByRole("link", { name: "Buscar otro envío" })).toHaveAttribute("href", destino);
+  });
+});
+
 describe("Hoja de ruta vigente de cada bulto (R34)", () => {
   const HOJA = { id: "h12", numero: 12, fecha: "2026-12-11", repartidor_nombre: "Ana Pérez", vehiculo_placa: "ABC12D" };
 

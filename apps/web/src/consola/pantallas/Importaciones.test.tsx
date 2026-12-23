@@ -115,6 +115,18 @@ describe("Importaciones", () => {
     );
   });
 
+  it("un 409 CUENTA_SIN_CONECTOR en el detalle muestra el estado de la cuenta, sin «Reintentar»", async () => {
+    GET.mockImplementation(async (ruta: string) =>
+      ruta === "/api/v1/cuentas"
+        ? { data: [CUENTA] }
+        : { error: { title: "CUENTA_SIN_CONECTOR" }, response: { status: 409 } },
+    );
+    renderConConsulta(ui, { ruta: "/consola/imile/importaciones/i2?cuenta=c1" });
+    expect(await screen.findByText("Esta cuenta no usa el conector IMILE")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a Envíos" })).toHaveAttribute("href", "/consola/envios?cuenta=c1");
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+  });
+
   it("sin importaciones muestra el vacío con la acción Cargar archivo", async () => {
     responder(pagina([]));
     renderConConsulta(ui, { ruta: RUTA });
