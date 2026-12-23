@@ -45,7 +45,7 @@ echo "$salud" | grep -q '"db": *true' || uso "la API local no tiene conexión a 
 curl -sf -o /dev/null "$BASE_URL_WEB" || uso "la web local no responde"
 
 CUENTA_REAL="00000000-0000-0000-0000-000000000001"   # cuenta IMILE del seed: hace de cuenta «real»
-CUENTA_E2E="00000000-0000-0000-0000-0000000000e2"    # cuenta «E2E IMILE» local
+CUENTA_E2E="00000000-0000-0000-0000-0000000000e2"    # cuenta «IMILE E2E» local: usa el conector por su nombre
 # Meses de las fixtures (entregas_mes.xlsx: 2026-10; entregas_dia.xlsx: 2026-11), en el orden de cierre (R26).
 PERIODOS="2026-10,2026-11"
 export CUENTA_IMILE_REAL="$CUENTA_REAL" E2E_CUENTA_IMILE="$CUENTA_E2E" COMPUERTA_PERIODOS="$PERIODOS"
@@ -91,7 +91,7 @@ set +m
 PASO="cuenta E2E"
 cat >"$TMP/cuenta-e2e.sql" <<SQL
 with cuenta as (
-  insert into app.cuentas (id, tipo, nombre) values ('${CUENTA_E2E}', 'ALIADO', 'E2E IMILE') on conflict do nothing returning id
+  insert into app.cuentas (id, tipo, nombre) values ('${CUENTA_E2E}', 'ALIADO', 'IMILE E2E') on conflict do nothing returning id
 )
 insert into app.contratos (cuenta_id, vigente_desde, modalidad_legal, operador_responsable, reglas)
 select '${CUENTA_E2E}', c.vigente_desde, c.modalidad_legal, c.operador_responsable, c.reglas
@@ -113,7 +113,7 @@ awk -F, 'NR > 1 { if ($1 != "") print $1; if ($4 != "") print $4 }' "$TMP/eq.csv
 [ -s "$TMP/prohibidos.txt" ] || fallo "$PASO (lista de valores prohibidos vacía)"
 
 PASO="carga en la cuenta E2E"
-# Como en dev, «E2E IMILE» ya tiene entregas: sus DA pendientes bloquean el cierre hasta que la fase cerrar los marca.
+# Como la cuenta e2e de dev, «IMILE E2E» queda con entregas: sus DA pendientes bloquean el cierre hasta que la fase cerrar los marca.
 pnpm exec playwright test --project=consola-imile consola-imile --grep "se sube dos veces" --reporter=list >"$TMP/e2e-carga.log" 2>&1 \
   || { tail -n 15 "$TMP/e2e-carga.log" >&2; fallo "$PASO"; }
 echo "ensayo: cuenta E2E con su carga: ok"
