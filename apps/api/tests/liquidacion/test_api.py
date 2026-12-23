@@ -254,6 +254,60 @@ def test_no_liquidable_y_reasignar(
     )
 
 
+@pytest.mark.parametrize(
+    ("accion", "nombre", "cuerpo"),
+    [
+        ("confirmar", da(2), {"repartidor_id": "nuevo"}),
+        ("no-liquidable", da(2), {"motivo": "Es de bodega"}),
+        ("reasignar", da(1), {"repartidor_id": "nuevo", "motivo": "Lo cubrió D"}),
+    ],
+)
+def test_equivalencia_de_cuenta_sin_conector_409_sin_cambios(
+    api: TestClient,
+    cabeceras_lectura: Cabeceras,
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    encolados: list[uuid.UUID],
+    accion: str,
+    nombre: str,
+    cuerpo: dict[str, Any],
+) -> None:
+    """Los tres POST resuelven la cuenta de la equivalencia y exigen el conector (D-05 de 3.5.1)."""
+    s = sesion_lucg
+    h = cabeceras_lectura()
+    a = crear_repartidor(s, f"Repartidor A {sufijo()}")
+    d = crear_repartidor(s, f"Repartidor D {sufijo()}")
+    confirmar_da(s, cuenta, da(1), a)
+    _pendientes(s, cuenta)
+    eq = _equivalencia_id(api, h, cuenta, nombre)
+    fila = text("select confirmado, repartidor_id from app.equivalencias_repartidor where id = :id")
+    antes = s.execute(fila, {"id": eq}).one()
+    # La cuenta deja de usar el conector (deja de ser aliada) con su equivalencia ya creada.
+    s.execute(text("update app.cuentas set tipo = 'DIRECTO' where id = :c"), {"c": cuenta})
+    if "repartidor_id" in cuerpo:
+        cuerpo = {**cuerpo, "repartidor_id": str(d)}
+
+    r = api.post(f"{EQ}/{eq}/{accion}", json=cuerpo, headers=h)
+
+    assert (r.status_code, r.json()["title"]) == (409, "CUENTA_SIN_CONECTOR"), r.text
+    assert s.execute(fila, {"id": eq}).one() == antes
+    assert encolados == []
+
+
+@pytest.mark.parametrize(
+    ("accion", "cuerpo"),
+    [
+        ("no-liquidable", {"motivo": "x"}),
+        ("reasignar", {"repartidor_id": None, "motivo": "x"}),
+    ],
+)
+def test_equivalencia_inexistente_404(
+    api: TestClient, cabeceras_lectura: Cabeceras, accion: str, cuerpo: dict[str, Any]
+) -> None:
+    r = api.post(f"{EQ}/{uuid.uuid4()}/{accion}", json=cuerpo, headers=cabeceras_lectura())
+    assert (r.status_code, r.json()["title"]) == (404, "EQUIVALENCIA_NO_ENCONTRADA")
+
+
 # --- repartidores y tarifas ----------------------------------------------------------------------------
 
 
