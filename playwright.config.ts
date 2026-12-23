@@ -188,6 +188,44 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
+    // Teléfonos emulados de la compuerta H3 de 3.5 (plan 23; decisión del 2026-12-22: no hay teléfonos reales, D-13
+    // sustituida): tramos A, B y C contra el driver de dev con los repartidores del simulacro, A = Pixel 7 (Chromium, cámara
+    // falsa y GPS) y B = iPhone 15 (WebKit, GPS). El spec abre su propio contexto persistente en <salida>/perfil-a|b para
+    // que la cola de Dexie sobreviva entre pasos. Se corre a mano con scripts/compuerta-3-5.sh tramo-a|tramo-b|tramo-c
+    // (--workers=1); NO entra a dev, e2e:dev ni CI. Sin capturas, trazas ni video y salida fuera del repo (T-3.5-54).
+    {
+      name: "compuerta-dev-3-5-a",
+      testMatch: /compuerta-3-5-telefonos\.spec/,
+      timeout: 15 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-5-a"),
+      use: {
+        ...devices["Pixel 7"],
+        baseURL: driver,
+        permissions: ["camera", "geolocation"],
+        geolocation: geolocalizacion,
+        launchOptions: camaraFalsa,
+        screenshot: "off",
+        trace: "off",
+        video: "off",
+      },
+      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
+    },
+    {
+      name: "compuerta-dev-3-5-b",
+      testMatch: /compuerta-3-5-telefonos\.spec/,
+      timeout: 15 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-5-b"),
+      use: {
+        ...devices["iPhone 15"],
+        baseURL: driver,
+        permissions: ["geolocation"],
+        geolocation: geolocalizacion,
+        screenshot: "off",
+        trace: "off",
+        video: "off",
+      },
+      metadata: { bypassEnv: "VERCEL_BYPASS_DRIVER" },
+    },
     // Lighthouse de /consola/imile con sesión en dev (D-14): se corre a mano; NO entra a dev, e2e:dev ni CI. El spec lanza
     // su propio Chromium persistente y deja los JSON solo en LIGHTHOUSE_SALIDA_PRIVADA (fuera del repo).
     {
