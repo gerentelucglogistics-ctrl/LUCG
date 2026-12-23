@@ -292,3 +292,61 @@ prueba; la corrida emulada cubre la parte de software.
 | R43 (sin pérdidas y conflicto aplicado desde la bandeja) | `todo_subido` + `conflicto_lo_revisa` | A y B | ✅ verificar y aplicar en verde; `comparar` por cuenta 8/8 iguales |
 
 Compuerta H3: APROBADA (teléfonos emulados por decisión del desarrollador del 2026-12-22; lo de teléfono real queda en 03.5-HUMAN-UAT.md, pending)
+
+## Trazabilidad de decisiones (plan 21)
+
+Las pruebas salen de los SUMMARY de los planes. Las filas de pytest y vitest se volvieron a correr el 2026-12-23 sobre la
+base local (ver `03.5-VALIDATION.md`).
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 | 03, 07 | `tests/conflictos/test_clasificacion.py` (guardia por ast: ningún código sin clasificar); `test_lote_conflicto.py -k tecnico` (técnico → sin conflicto, a Sentry) | VALIDATION D-01 ✅; ADR-034 §1 |
+| D-02 | 02, 06, 07 | `test_registro.py`, `test_lote_conflicto.py`, `tests/sync/test_revocado.py -k conflicto`; migración `test_migracion_0028.py` | VALIDATION D-02 y Migración ✅; H3: 2 conflictos HOJA_CERRADA con payload completo |
+| D-03 | 06, 07 | `test_lote_conflicto.py -k "reenvio or reutilizado"`, `test_registro.py -k previo`, `tests/sync/test_lote.py -k "conflicto or personales"` | VALIDATION D-03 ✅; H3: un conflicto por ítem |
+| D-04 | 01, 08, 11, 12 | `tests/test_permisos.py`, `tests/test_permisos_rutas.py`; `pnpm --filter web test -- Conflictos HojaRuta Envio` | VALIDATION D-04 y D-04 UI ✅; H3 `aplicar`: «Conflictos» → contador → detalle |
+| D-05 | 09, 11 | `tests/conflictos/test_resolucion.py` (409 al resolver dos veces, Idempotency-Key, motivo obligatorio) | VALIDATION D-05 ✅; H3: APLICADO una vez con motivo |
+| D-06 | 05, 09 | `test_resolucion.py -k aplicar`; `tests/entregas tests/envios` (lectores ven la CORRECCION) | VALIDATION D-06 y D-06/P4 ✅; H3: E4 ENTREGADO desde FALTANTE en hoja CERRADA |
+| D-07 | 02, 06, 08, 09 | `tests/conflictos/test_documento.py`, `test_resolucion.py -k documento` | VALIDATION D-07 ✅; H3: documento solo enmascarado en el detalle y en la prueba |
+| D-08 | 09 | `test_resolucion.py -k recaudo`, `tests/conflictos/test_caso_guia.py` | VALIDATION D-08 ✅; H3: recaudo de E4 en poder en hoja CERRADA → LEGALIZADO, la hoja no se reabre |
+| D-09 | 06, 13 | `tests/entregas/test_evidencias.py -k conflicto`; `pnpm --filter driver test -- evidencias sync NoSePudoSubir` | VALIDATION D-09 y D-09/D-10 ✅; H3: 4 evidencias del conflicto con `subida_en`, 0 fotos pendientes |
+| D-10 | 13, 14 | `pnpm --filter driver test -- evidencias sync NoSePudoSubir`; e2e `driver-conflicto-sin-red` (Chromium y WebKit, local y dev) | VALIDATION D-09/D-10 y R43 e2e ✅; H3 tramo-c: «El coordinador lo revisa» y «Entendido» |
+| D-11 | 16, 18, 19, 20, 23 | `scripts/compuerta-3-5.sh` (8 pasos) | «Compuerta H3: APROBADA», con teléfonos emulados por decisión del 2026-12-22; real pendiente en `03.5-HUMAN-UAT.md` |
+| D-12 | 16, 18, 20 | `compuerta-3-5.sh preparar/verificar` | Cuenta de simulacro sin conector en dev; 0 pérdidas, 0 duplicados, 18/18 evidencias; comparar por cuenta 8/8 |
+| D-13 | 18, 23 | — | Sustituida: Pixel 7 e iPhone 15 de Playwright; modelos reales en `03.5-HUMAN-UAT.md` punto 10 |
+| D-14 | 16, 19, 23 | `e2e/compuerta-3-5-telefonos.spec.ts` (tramo-a/b/c) | Guion completo sin red + conflicto provocado y aplicado (secciones «Tramo A».. «Aplicar desde la bandeja») |
+| D-15 | 04, 12, 14 | `tests/hojas_ruta tests/novedades`; `pnpm --filter driver test -- Novedad`; `pnpm --filter web test -- DialogosNovedades` | VALIDATION D-15 ✅; H3 tramo-b: fecha máxima 2026-12-25, elegida 2026-12-24 |
+
+### Preguntas abiertas (RESEARCH) y su resolución
+
+| Pregunta | Resolución | Dónde |
+|---|---|---|
+| 1. ¿La CORRECCION aplicada pone `entregado_por_lucg`? | Sí: con `payload.conflicto_id` lleva la marca de entrega propia (enmienda de ADR-032), con prueba de re-derivación | ADR-034 §8; `comparar` 2048/2048 en el ciclo 1 y 8/8 en H3 |
+| 2. ¿Qué hace «Aplicar» con el recaudo? | Con el recaudo PENDIENTE y hoja, cobra lo reportado y avisa si difiere; si no, no cobra y avisa | ADR-034 §9; `test_resolucion.py -k recaudo` |
+| 3. ¿`HOJA_SIN_SALIDA` y `TRANSICION_INVALIDA` a la bandeja? | Sí, NEGOCIO | ADR-034 §1; `test_clasificacion.py` |
+| 4. ¿El cierre avisa de conflictos abiertos? | Solo el contador «N conflictos» en el detalle de la hoja; el resumen del cierre no cambia | ADR-034 §12; plan 12 |
+
+### Supuestos A1..A6
+
+| Supuesto | Lo observado |
+|---|---|
+| A1 (entrega aplicada con `entregado_por_lucg`) | Adoptado; la re-derivación no cambia (comparar 2048/2048 en el ciclo 1; 8/8 por cuenta en H3 tras aplicar) |
+| A2 (cobra lo reportado aunque difiera) | Adoptado con aviso; en H3 el valor coincidía y el recaudo de E4 quedó LEGALIZADO |
+| A3 (`BULTO_NO_ENCONTRADO` técnico) | Adoptado; guardia de clasificación en verde |
+| A4 (un ítem con conflicto no se reprocesa) | Adoptado; `test_registro.py -k previo` en verde; queda el caso raro de `previo` sin evidencias en `deferred-items.md` |
+| A5 (ningún cargo depende de FALTANTE) | Sin cambio en liquidación; el FALTANTE corregido por la CORRECCION no dejó cargo |
+| A6 (grupo propio de repartidores e2e) | Repartidores 12..17 (plan 15); e2e-dev del ciclo 1 corrió `driver-conflicto-sin-red` 3/3 y `cierre-ruta` 8/8 |
+
+### IN-05 y WR-09
+
+- **IN-05** (de 3.4): corregido en el plan 13 (`confirmarBultos` antes de `revertirBultos` y retroceso legítimo
+  REPROGRAMADO → EN_RUTA). Prueba: `pnpm --filter driver test -- sync`, VALIDATION IN-05 ✅.
+- **WR-09** (de 3.4): grupo propio de repartidores e2e 12..17 para el conflicto y el cierre (plan 15, A6). En dev, el
+  ciclo 1 sembró los seis («sembrar-e2e») y la compuerta falla en vez de saltar si se acaban.
+
+### Notas de esta sesión de cierre
+
+- `03.2-HUMAN-UAT` 1–3 y `03.3-HUMAN-UAT` 1–4 **no se marcan passed**: siguen pending, con referencia a
+  `03.5-HUMAN-UAT.md`, porque la compuerta corrió con teléfonos emulados (desviación del plan 21, decisión del
+  2026-12-22).
+- R34, R40, R41, R42, R44 y R45 llevan la nota «probado con teléfonos emulados en la compuerta H3 de 3.5; teléfono real
+  pendiente (03.5-HUMAN-UAT.md)».
