@@ -1,9 +1,10 @@
-import { AvisoSinConexion, Boton, HojaLateral, SelectorCuenta, cn } from "@lucg/ui";
+import { AvisoSinConexion, Boton, EstadoLista, HojaLateral, SelectorCuenta, cn } from "@lucg/ui";
 import { Menu } from "lucide-react";
 import { useState } from "react";
-import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Navigate, NavLink, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import logo from "../../../../brand/LUCG_Logistics_logo_transparente.svg?url";
 import { EstadoConsulta, SinPermiso } from "./lib/componentes";
+import { usaConectorImile } from "./lib/conector";
 import { useResumenConflictos, useYo } from "./lib/consultas";
 import { useSalir } from "./lib/useSalir";
 import { SIN_CONEXION } from "./lib/textos";
@@ -16,30 +17,46 @@ import { rutasConsola, type RutaConsola } from "./rutas";
 const SECCION_ADMINISTRACION = "Administración";
 
 /**
- * Entradas del menú que el usuario puede usar según `/yo.permisos`. Es comodidad, no seguridad (Pitfall 11): la API
- * responde 403 por sí sola. Mientras `/yo` carga no se filtra, salvo la sección nueva de administración.
+ * Entradas del menú que el usuario puede usar según `/yo.permisos` y el conector de la cuenta elegida. Es comodidad, no
+ * seguridad (Pitfall 11): la API responde 403 o 409 por sí sola. Las entradas con `conector` salen solo si la cuenta lo
+ * usa, también mientras `/yo` carga; el permiso no se filtra hasta tener `/yo`, salvo en la sección de administración.
  */
-function entradasDeMenu(permisos: readonly string[] | undefined): RutaConsola[] {
+function entradasDeMenu(permisos: readonly string[] | undefined, conConector: boolean): RutaConsola[] {
   return rutasConsola.filter((r) => {
-    if (r.oculta) return false;
+    if (r.oculta || (r.conector && !conConector)) return false;
     if (permisos === undefined) return r.seccion !== SECCION_ADMINISTRACION;
     return r.permiso === undefined || permisos.includes(r.permiso);
   });
 }
 
 /**
- * Índice de la consola (Pitfall 10): abre la primera entrada del menú que permite `/yo.permisos`, así un usuario de bodega
- * no aterriza en el tablero IMILE que su rol no puede ver. Sin ninguna entrada permitida muestra «Sin permiso».
+ * Índice de la consola (D-11 de 3.5.1): con una cuenta que usa el conector abre la primera entrada del menú; sin él,
+ * «Buscar envío» o, sin ese permiso, la primera visible. Así la bodega no aterriza en el tablero IMILE que su rol no puede
+ * ver (Pitfall 10) ni espera la lista de cuentas, que la API le niega. Sin ninguna entrada permitida muestra «Sin permiso».
  */
 export function IndiceConsola() {
   const yo = useYo();
-  // Conserva `?cuenta=`: el marco la escribe en la URL al cargar las cuentas y no debe perderse al navegar.
-  const { search } = useLocation();
+  const enLinea = useEnLinea();
+  const [params] = useSearchParams();
+  const { cuentaId, cuenta, cuentas } = useCuenta();
   return (
     <EstadoConsulta consulta={yo} queCargar="tu perfil" forma="tarjetas">
       {({ permisos }) => {
-        const [primera] = entradasDeMenu(permisos);
-        return primera ? <Navigate to={{ pathname: primera.path, search }} replace /> : <SinPermiso />;
+        const faltaLista = permisos?.includes("cuentas.ver") && !cuentas.data && !cuentas.isError;
+        // Con lista se espera además a que `?cuenta=` esté escrita: si se navega antes, esa escritura devuelve a /consola.
+        const faltaCuenta = Boolean(cuentas.data?.length) && (!cuenta || params.get("cuenta") !== cuentaId);
+        if (faltaLista || faltaCuenta) {
+          return enLinea ? (
+            <EstadoLista estado="cargando" forma="tarjetas" />
+          ) : (
+            <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />
+          );
+        }
+        const conConector = usaConectorImile(cuenta);
+        const entradas = entradasDeMenu(permisos, conConector);
+        const destino = (conConector ? undefined : entradas.find((r) => r.path === "envios")) ?? entradas[0];
+        const search = cuentaId ? `?${new URLSearchParams({ cuenta: cuentaId })}` : "";
+        return destino ? <Navigate to={{ pathname: destino.path, search }} replace /> : <SinPermiso />;
       }}
     </EstadoConsulta>
   );
@@ -113,9 +130,9 @@ export default function Marco() {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const enLinea = useEnLinea();
   const yo = useYo();
-  const entradas = entradasDeMenu(yo.data?.permisos);
   const salir = useSalir();
-  const { cuentaId, cuentas, elegir } = useCuenta();
+  const { cuentaId, cuenta, cuentas, elegir } = useCuenta();
+  const entradas = entradasDeMenu(yo.data?.permisos, usaConectorImile(cuenta));
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -139,6 +156,11 @@ export default function Marco() {
               valor={cuentaId}
               alCambiar={elegir}
             />
+          ) : cuenta ? (
+            // Con una sola cuenta no hay nada que elegir: texto fijo (D-09 de 3.5.1).
+            <span className="text-sm text-ink">
+              {cuenta.contrato_vigente ? cuenta.nombre : `${cuenta.nombre} (sin contrato vigente)`}
+            </span>
           ) : null}
           <span className="text-sm text-ink">{yo.data?.usuario ?? ""}</span>
           <Boton variante="fantasma" onClick={() => void salir()}>
