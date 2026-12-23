@@ -128,3 +128,10 @@ class ClausulaSoloAliado(ErrorDominio):
         super().__init__(
             "CLAUSULA_SOLO_ALIADO", "La cláusula de transmisión solo aplica a cuentas aliadas", status=422
         )
+
+
+class CuentaSinConector(ErrorDominio):
+    """La cuenta existe y es visible, pero no usa el conector IMILE (D-06 de 3.5.1). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("CUENTA_SIN_CONECTOR", "La cuenta no usa el conector IMILE", status=409)
