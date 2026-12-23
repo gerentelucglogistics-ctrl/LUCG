@@ -1,6 +1,7 @@
 import { Aviso, Boton, EstadoLista, Selector, Tabla, TarjetaIndicador, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { EstadoCuentas } from "../lib/ConConector";
 import { AvisoCerrado, EstadoConsulta, InsigniaSinDocumento, ListaPaginada, RedirigirAPeriodo } from "../lib/componentes";
 import {
   pedirExportableCsv,
@@ -130,6 +131,7 @@ function LiquidacionPeriodo({ periodo }: { periodo: string }) {
   ];
 
   function cuerpo() {
+    if (cuentaId === undefined) return <EstadoCuentas />;
     return (
       <EstadoConsulta consulta={consulta} queCargar="la liquidación">
         {(d) => detalle(d)}

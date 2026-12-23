@@ -144,11 +144,12 @@ export function useSalud() {
   return useQuery({ queryKey: ["health"], queryFn: async () => (await api.GET("/api/v1/health")).data });
 }
 
-/** Resuelve cualquier referencia (guía LUCG, bulto o externa); la API recorta, mide y filtra por cuenta (T-01.5-22/23). */
-export function useResolver(ref: string, cuenta: string | undefined) {
+/** Resuelve cualquier referencia (guía LUCG, bulto o externa); la API recorta, mide y filtra por cuenta (T-01.5-22/23).
+ * Sin cuenta busca en todo el ámbito de la RLS; `lista` en false espera a que se sepa la cuenta. */
+export function useResolver(ref: string, cuenta: string | undefined, lista: boolean) {
   return useQuery({
     queryKey: claves.resolver(ref, cuenta ?? ""),
-    enabled: ref !== "" && cuenta !== undefined,
+    enabled: ref !== "" && (cuenta !== undefined || lista),
     queryFn: async () => datos(await api.GET("/api/v1/envios/resolver", { params: { query: { ref, cuenta_id: cuenta } } })),
   });
 }
@@ -863,7 +864,8 @@ const SONDEO_MAXIMO_MS = 30_000;
 export function useResumenLiquidacion(periodo: string | undefined, cuenta: string | undefined) {
   return useQuery({
     queryKey: claves.resumenLiquidacion(periodo ?? "", cuenta ?? ""),
-    enabled: periodo !== undefined,
+    // Sin `cuenta_id` la API suma todas las cuentas: se espera a que haya una.
+    enabled: periodo !== undefined && cuenta !== undefined,
     refetchInterval: (q) =>
       q.state.data?.por_repartidor.some((r) => r.entregas_por_generar > 0)
         ? Math.min(SONDEO_MAXIMO_MS, SONDEO_INICIAL_MS * 1.5 ** Math.max(0, q.state.dataUpdateCount - 1))
@@ -883,7 +885,7 @@ export function useCargos(
 ) {
   return useQuery({
     queryKey: claves.cargos(periodo ?? "", repartidor ?? "", cuenta ?? "", posicion),
-    enabled: periodo !== undefined && repartidor !== undefined,
+    enabled: periodo !== undefined && repartidor !== undefined && cuenta !== undefined,
     placeholderData: keepPreviousData,
     queryFn: async () => datos(await api.GET("/api/v1/liquidacion/periodos/{periodo}/cargos", {
         params: {

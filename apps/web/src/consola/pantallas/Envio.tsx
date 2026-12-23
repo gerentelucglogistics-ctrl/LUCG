@@ -32,10 +32,10 @@ export function BuscarEnvio() {
   const { params, poner, conCuenta } = useParamsUrl();
   const navegar = useNavigate();
   const enLinea = useEnLinea();
-  const { cuentaId } = useCuenta();
+  const { cuentaId, resuelta } = useCuenta();
   const ref = params.get("ref") ?? "";
   const [texto, setTexto] = useState(ref);
-  const resolucion = useResolver(ref, cuentaId);
+  const resolucion = useResolver(ref, cuentaId, resuelta);
   const unico = resolucion.data?.resultado === "ENCONTRADO" ? resolucion.data.candidatos[0]?.envio_id : undefined;
 
   useEffect(() => {

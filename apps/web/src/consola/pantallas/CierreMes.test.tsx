@@ -330,6 +330,24 @@ describe("Cierre de mes: cuenta sin conector y nombres (fase 3.5.1, D-08, D-12)"
     expect(await screen.findByText("Esta cuenta no tiene reporte IMILE en este periodo.")).toBeInTheDocument();
   });
 
+  it("si las DA pendientes son de una cuenta inactiva, dice que hay que reactivarla en vez de enlazar a otra", async () => {
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, opciones?: { params?: { query?: { tipo?: string } } }) => {
+      if (ruta === "/api/v1/cuentas") {
+        const inactiva = { id: "c8", nombre: "Aliada Antigua", tipo: "ALIADO", estado: "INACTIVA" };
+        return { data: opciones?.params?.query?.tipo ? [CUENTA] : [CUENTA, inactiva] };
+      }
+      if (ruta === "/api/v1/cierres/imile/{periodo}/verificacion") {
+        const pendiente = { codigo: "DAS_PENDIENTES", cumplido: false, bloquea: true, conteo: 3, cuenta_id: "c8", detalle: null };
+        return { data: { ...VERIFICACION_BLOQUEADA, items: [pendiente] } };
+      }
+      return base(ruta, opciones);
+    });
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    expect(await screen.findByText(/La cuenta está inactiva\. Reactívala en Administración/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Resolver equivalencias" })).toBeNull();
+  });
+
   it("la verificación nombra también las cuentas inactivas y de otros tipos", async () => {
     const INACTIVA = { id: "c8", nombre: "Aliada Antigua", tipo: "ALIADO", estado: "INACTIVA" };
     const DIRECTA = { id: "c9", nombre: "Tienda Directa", tipo: "DIRECTO", estado: "ACTIVA" };

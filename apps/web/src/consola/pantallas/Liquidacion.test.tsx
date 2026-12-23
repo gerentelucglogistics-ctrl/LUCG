@@ -71,14 +71,16 @@ const cerrado = (periodo: string) => ({
 });
 
 let datos: { periodos: unknown; resumen: unknown };
+let cuentas: () => Promise<unknown>;
 
 beforeEach(() => {
   GET.mockReset();
   descargar.mockReset();
   descargar.mockResolvedValue(undefined);
   datos = { periodos: [cerrado("2026-10"), abierto("2026-11")], resumen: RESUMEN };
+  cuentas = async () => ({ data: [CUENTA] });
   GET.mockImplementation(async (ruta: string) => {
-    if (ruta === "/api/v1/cuentas") return { data: [CUENTA] };
+    if (ruta === "/api/v1/cuentas") return cuentas();
     if (ruta === "/api/v1/catalogos/municipios") return { data: [{ codigo: "05837", nombre: "Turbo", activo: true }] };
     if (ruta === "/api/v1/liquidacion/periodos") return { data: datos.periodos };
     if (ruta === "/api/v1/liquidacion/periodos/{periodo}/resumen") return { data: datos.resumen };
@@ -246,5 +248,30 @@ describe("Liquidación de un periodo", () => {
     });
     renderLiquidacion("/consola/liquidacion/2026-11?cuenta=c1");
     expect(await screen.findByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+});
+
+describe("Liquidación sin cuenta resuelta (3.5.1)", () => {
+  const RUTA_RESUMEN = "/api/v1/liquidacion/periodos/{periodo}/resumen";
+  const resumenes = () => GET.mock.calls.filter(([ruta]) => ruta === RUTA_RESUMEN);
+
+  it("mientras carga la lista no pide el total de todas las cuentas; después pide el de la elegida", async () => {
+    let soltar: (v: unknown) => void = () => {};
+    cuentas = () => new Promise((r) => (soltar = r));
+    renderLiquidacion("/consola/liquidacion/2026-11?cuenta=c1&repartidor=r1");
+    await waitFor(() => expect(GET.mock.calls.some(([ruta]) => ruta === "/api/v1/cuentas")).toBe(true));
+    expect(resumenes()).toHaveLength(0);
+    act(() => soltar({ data: [CUENTA] }));
+    expect((await screen.findAllByRole("button", { name: "Ana Pérez" })).length).toBeGreaterThan(0);
+    const pedidas = GET.mock.calls.filter(([ruta]) => String(ruta).startsWith("/api/v1/liquidacion/periodos/{periodo}/"));
+    expect(pedidas.length).toBeGreaterThan(0);
+    for (const [, opciones] of pedidas) expect(opciones.params.query.cuenta_id).toBe("c1");
+  });
+
+  it("sin cuentas aliadas activas lo dice y no muestra importes", async () => {
+    cuentas = async () => ({ data: [] });
+    renderLiquidacion("/consola/liquidacion/2026-11");
+    expect(await screen.findByText("No hay cuentas aliadas activas")).toBeInTheDocument();
+    expect(resumenes()).toHaveLength(0);
   });
 });

@@ -31,6 +31,9 @@ export function useCuenta() {
   const sinLista = lista === undefined && cuentas.isError;
   const cuentaId = presente || sinLista ? enUrl : reemplazo;
 
+  /** La lista ya respondió (o falló): sin `cuentaId`, es que no hay cuenta que elegir. */
+  const resuelta = !cuentas.isPending && !esperando;
+
   /** Cambia `?cuenta=` sin recargar, conserva el resto de la URL y vuelve a la primera página. */
   function elegir(id: string) {
     const siguiente = new URLSearchParams(params);
@@ -39,5 +42,5 @@ export function useCuenta() {
     setParams(siguiente);
   }
 
-  return { cuentaId, cuenta: lista?.find((c) => c.id === cuentaId), cuentas, elegir };
+  return { cuentaId, cuenta: lista?.find((c) => c.id === cuentaId), cuentas, resuelta, elegir };
 }

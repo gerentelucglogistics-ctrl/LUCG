@@ -61,7 +61,17 @@ function bloqueosDe(e: unknown): Bloqueo[] {
   );
 }
 
-function Detalle({ periodo, item, cuenta }: { periodo: string; item: Verificacion["items"][number]; cuenta?: string }) {
+function Detalle({
+  periodo,
+  item,
+  cuenta,
+  inactiva,
+}: {
+  periodo: string;
+  item: Verificacion["items"][number];
+  cuenta?: string;
+  inactiva: boolean;
+}) {
   const periodos = usePeriodos();
   const { search } = useLocation();
   const partes: ReactNode[] = [];
@@ -82,10 +92,15 @@ function Detalle({ periodo, item, cuenta }: { periodo: string; item: Verificacio
     );
   }
   if (item.codigo === "DAS_PENDIENTES" && !item.cumplido) {
+    // Una cuenta inactiva no se puede elegir en el encabezado (D-12 de 3.5.1): el enlace llevaría a las DA de otra.
     partes.push(
-      <Link key="eq" to={`/consola/imile/equivalencias${search}`} className={ENLACE}>
-        Resolver equivalencias
-      </Link>,
+      inactiva ? (
+        <span key="eq">La cuenta está inactiva. Reactívala en Administración, en Cuentas, para resolver sus equivalencias.</span>
+      ) : (
+        <Link key="eq" to={`/consola/imile/equivalencias${search}`} className={ENLACE}>
+          Resolver equivalencias
+        </Link>
+      ),
     );
   }
   if (item.codigo === "PERIODO_ANTERIOR_ABIERTO" && !item.cumplido) {
@@ -106,7 +121,7 @@ function Detalle({ periodo, item, cuenta }: { periodo: string; item: Verificacio
 function SeccionVerificacion({ periodo, verificacion }: { periodo: string; verificacion: Verificacion }) {
   // La verificación es de todas las cuentas, también inactivas y de otros tipos (D-12 de 3.5.1).
   const cuentas = useCuentasAdmin(undefined, undefined);
-  const nombres = new Map((cuentas.data ?? []).map((c) => [c.id, c.nombre]));
+  const porId = new Map((cuentas.data ?? []).map((c) => [c.id, c]));
   if (verificacion.items.length === 0) return null;
   const items: ItemVerificacion[] = verificacion.items.map((i, n) => ({
     clave: `${i.codigo}-${i.cuenta_id ?? "global"}-${n}`,
@@ -118,7 +133,8 @@ function SeccionVerificacion({ periodo, verificacion }: { periodo: string; verif
       <Detalle
         periodo={periodo}
         item={i}
-        cuenta={i.cuenta_id && !cuentas.isPending ? (nombres.get(i.cuenta_id) ?? i.cuenta_id) : undefined}
+        cuenta={i.cuenta_id && !cuentas.isPending ? (porId.get(i.cuenta_id)?.nombre ?? i.cuenta_id) : undefined}
+        inactiva={i.cuenta_id ? porId.get(i.cuenta_id)?.estado === "INACTIVA" : false}
       />
     ),
   }));
