@@ -877,7 +877,7 @@ opción 1.
   3. La API de seguimiento IMILE (tablero, resumen, vencimientos) rechaza una `cuenta_id` que no usa el conector (mismo predicado `usa_conector` que etiquetas y recepción), aunque se escriba a mano en `?cuenta=`.
   4. `?cuenta=` se conserva al navegar y la cuenta por defecto sigue siendo la primera con contrato vigente; e2e en dev con una cuenta IMILE y una cuenta aliada sin conector.
 
-**Plans:** 5/9 plans executed
+**Plans:** 6/9 plans executed
 
 Plans:
 
@@ -886,7 +886,7 @@ Plans:
 - [x] 03.5.1-03-PLAN.md — (ola 2) API: 409 `CUENTA_SIN_CONECTOR` en las nueve lecturas IMILE con `cuenta_id`
 - [x] 03.5.1-04-PLAN.md — (ola 2) consola: cuentas aliadas activas, `?cuenta=` validada, menú, encabezado e índice
 - [x] 03.5.1-05-PLAN.md — (ola 2) consola: «Usa conector IMILE» en Administración y enlaces con `?cuenta=`
-- [ ] 03.5.1-06-PLAN.md — (ola 3) consola: estado «Esta cuenta no usa el conector IMILE», 409 tardío y nombres del cierre
+- [x] 03.5.1-06-PLAN.md — (ola 3) consola: estado «Esta cuenta no usa el conector IMILE», 409 tardío y nombres del cierre
 - [ ] 03.5.1-07-PLAN.md — (ola 4) e2e del selector en local y dev, runbook y enmienda de 1.5
 - [ ] 03.5.1-08-PLAN.md — (ola 5) suite desde cero, ciclos en dev, trazabilidad y promover-prod
 - [ ] 03.5.1-09-PLAN.md — (ola 3, separado del 03) API: 409 en la carga, el detalle de importación y las equivalencias por id
