@@ -436,7 +436,7 @@ export function DetalleEnvio() {
   const hayRetenidos = e?.bultos.some((b) => b.estado === "BLOQUEADO_BODEGA") ?? false;
 
   const volver = (
-    <Link to="/consola/envios" className={`${ENLACE_VOLVER} self-start`}>
+    <Link to={`/consola/envios${conCuenta}`} className={`${ENLACE_VOLVER} self-start`}>
       <ArrowLeft className="size-4" aria-hidden="true" />
       Buscar otro envío
     </Link>

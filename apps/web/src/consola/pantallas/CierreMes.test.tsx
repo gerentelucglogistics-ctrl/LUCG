@@ -169,7 +169,7 @@ describe("Cierre de mes: verificación y reporte", () => {
     await cierreListo();
     expect(screen.getByRole("button", { name: "Cerrar mes" })).toBeDisabled();
     expect(screen.getByText("3 DA sin equivalencia resuelta.")).toBeInTheDocument();
-    expect(screen.getAllByText("Cuenta: IMILE").length).toBe(2);
+    expect(await screen.findAllByText("Cuenta: IMILE")).toHaveLength(2);
     expect(screen.getByText("Hay 1 importación en curso o atascada.")).toBeInTheDocument();
     expect(screen.getByText(/Archivo de entregas · Procesando · 2026-12-01 10:00/)).toBeInTheDocument();
     expect(screen.getByText(/Vuelve a subir el mismo archivo en «Cargar archivo» para reanudarla/)).toBeInTheDocument();
@@ -186,7 +186,7 @@ describe("Cierre de mes: verificación y reporte", () => {
     expect(screen.getAllByText("Ana Pérez").length).toBeGreaterThan(0);
     expect(screen.getAllByText("DA-1, DA-2").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Sin repartidor").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Turbo").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Turbo")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("IM1").length).toBeGreaterThan(0);
     expect(screen.getByText(/Última entrega importada de este periodo: 2026-11-30 15:00/)).toBeInTheDocument();
     expect(screen.getByText(/mes de entrega y la liquidación, por periodo de destino/)).toBeInTheDocument();
@@ -305,6 +305,56 @@ describe("Cierre de mes: cerrar", () => {
     expect(screen.getByText(/Reporte congelado el 2026-12-07 11:00/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Descargar reporte .xlsx" })).toBeEnabled();
     expect(screen.queryByText("Verificación previa")).toBeNull();
+  });
+});
+
+describe("Cierre de mes: cuenta sin conector y nombres (fase 3.5.1, D-08, D-12)", () => {
+  const fallaReporte = (status: number, title: string) => {
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string) =>
+      ruta === "/api/v1/cierres/imile/{periodo}" ? { error: { title }, response: { status } } : base(ruta),
+    );
+  };
+
+  it("un 409 CUENTA_SIN_CONECTOR del reporte muestra el estado de la cuenta, sin «Reintentar»", async () => {
+    fallaReporte(409, "CUENTA_SIN_CONECTOR");
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    expect(await screen.findByText("Esta cuenta no usa el conector IMILE")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a Envíos" })).toHaveAttribute("href", "/consola/envios?cuenta=c1");
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+  });
+
+  it("un 404 del reporte sigue diciendo que la cuenta no tiene reporte en el periodo", async () => {
+    fallaReporte(404, "NO_ENCONTRADO");
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    expect(await screen.findByText("Esta cuenta no tiene reporte IMILE en este periodo.")).toBeInTheDocument();
+  });
+
+  it("la verificación nombra también las cuentas inactivas y de otros tipos", async () => {
+    const INACTIVA = { id: "c8", nombre: "Aliada Antigua", tipo: "ALIADO", estado: "INACTIVA" };
+    const DIRECTA = { id: "c9", nombre: "Tienda Directa", tipo: "DIRECTO", estado: "ACTIVA" };
+    const item = VERIFICACION_BLOQUEADA.items[1]!;
+    datos.verificacion = {
+      ...VERIFICACION_BLOQUEADA,
+      items: [
+        { ...item, cuenta_id: "c8" },
+        { ...item, cuenta_id: "c9" },
+      ],
+    };
+    const base = GET.getMockImplementation()!;
+    const consultas: { tipo?: string; estado?: string }[] = [];
+    GET.mockImplementation(async (ruta: string, opciones?: { params: { query: { tipo?: string; estado?: string } } }) => {
+      if (ruta !== "/api/v1/cuentas") return base(ruta);
+      const query = opciones!.params.query;
+      consultas.push(query);
+      return { data: query.tipo ? [CUENTA] : [CUENTA, INACTIVA, DIRECTA] };
+    });
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    expect(await screen.findByText("Cuenta: Aliada Antigua")).toBeInTheDocument();
+    expect(screen.getByText("Cuenta: Tienda Directa")).toBeInTheDocument();
+    expect(screen.queryByText(/Cuenta: c[89]/)).not.toBeInTheDocument();
+    expect(consultas.some((q) => q.tipo === undefined && q.estado === undefined)).toBe(true);
   });
 });
 

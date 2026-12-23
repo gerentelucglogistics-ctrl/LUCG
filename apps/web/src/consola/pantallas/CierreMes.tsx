@@ -11,11 +11,12 @@ import {
 } from "@lucg/ui";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { AvisoCerrado, RedirigirAPeriodo } from "../lib/componentes";
+import { AvisoCerrado, RedirigirAPeriodo, SinConector } from "../lib/componentes";
+import { esCuentaSinConector } from "../lib/conector";
 import {
   pedirReporteCierreXlsx,
   useCerrarMes,
-  useCuentas,
+  useCuentasAdmin,
   useNombreMunicipio,
   usePeriodos,
   useReporteCierre,
@@ -103,7 +104,8 @@ function Detalle({ periodo, item, cuenta }: { periodo: string; item: Verificacio
 }
 
 function SeccionVerificacion({ periodo, verificacion }: { periodo: string; verificacion: Verificacion }) {
-  const cuentas = useCuentas();
+  // La verificación es de todas las cuentas, también inactivas y de otros tipos (D-12 de 3.5.1).
+  const cuentas = useCuentasAdmin(undefined, undefined);
   const nombres = new Map((cuentas.data ?? []).map((c) => [c.id, c.nombre]));
   if (verificacion.items.length === 0) return null;
   const items: ItemVerificacion[] = verificacion.items.map((i, n) => ({
@@ -111,7 +113,14 @@ function SeccionVerificacion({ periodo, verificacion }: { periodo: string; verif
     texto: textoVerificacion(i.codigo, i.cumplido, i.conteo),
     cumplido: i.cumplido,
     bloquea: i.bloquea,
-    detalle: <Detalle periodo={periodo} item={i} cuenta={i.cuenta_id ? (nombres.get(i.cuenta_id) ?? i.cuenta_id) : undefined} />,
+    // Mientras cargan los nombres no se muestra la línea, así no parpadea el uuid.
+    detalle: (
+      <Detalle
+        periodo={periodo}
+        item={i}
+        cuenta={i.cuenta_id && !cuentas.isPending ? (nombres.get(i.cuenta_id) ?? i.cuenta_id) : undefined}
+      />
+    ),
   }));
   return (
     <section className="flex flex-col gap-3" aria-labelledby="titulo-verificacion">
@@ -235,6 +244,7 @@ function CierrePeriodo({ periodo }: { periodo: string }) {
         </>
       );
     }
+    if (esCuentaSinConector(reporte.error)) return <SinConector />;
     if (verificacion.isError || reporte.isError) {
       return (
         <EstadoLista
