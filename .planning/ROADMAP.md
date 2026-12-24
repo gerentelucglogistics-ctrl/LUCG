@@ -936,12 +936,12 @@ Plans:
 
 Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 1/22 plans executed
+**Plans:** 2/22 plans executed
 
 Plans:
 
 - [x] 04.1-01-PLAN.md — (ola 1) ADR-035, fila RECIBIDO_BODEGA → EN_DEVOLUCION, permisos y glosario
-- [ ] 04.1-02-PLAN.md — (ola 1) migración 0029 aplicada en local, RLS, catálogo de motivos y tipos
+- [x] 04.1-02-PLAN.md — (ola 1) migración 0029 aplicada en local, RLS, catálogo de motivos y tipos
 - [ ] 04.1-03-PLAN.md — (ola 2) «por devolver» bloquea la asignación; retorno, novedades y conflictos lo respetan
 - [ ] 04.1-04-PLAN.md — (ola 3) módulo devoluciones: motivos, proponer, decidir y cancelar
 - [ ] 04.1-05-PLAN.md — (ola 3) marca, acciones y datos de la devolución en Novedades, Retenidos y el envío (API)
