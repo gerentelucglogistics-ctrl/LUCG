@@ -254,7 +254,10 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
           ref={campoNombre}
           value={nombre}
           error={errores.nombre}
-          onChange={(e) => setNombre(e.target.value)}
+          onChange={(e) => {
+            setNombre(e.target.value);
+            setErrores((antes) => ({ ...antes, nombre: undefined }));
+          }}
         />
         <Campo
           etiqueta={T.fecha}
@@ -262,7 +265,10 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
           ref={campoFecha}
           value={fecha}
           error={errores.fecha}
-          onChange={(e) => setFecha(e.target.value)}
+          onChange={(e) => {
+            setFecha(e.target.value);
+            setErrores((antes) => ({ ...antes, fecha: undefined }));
+          }}
         />
       </div>
       <section className="flex flex-col gap-3">

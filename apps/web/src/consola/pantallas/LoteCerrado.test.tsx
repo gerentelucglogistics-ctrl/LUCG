@@ -333,6 +333,31 @@ describe("lote cerrado: salida y correo (D-09, D-13)", () => {
     expect(POST.mock.calls[0][1].params.header["Idempotency-Key"]).toBeTruthy();
   });
 
+  it("el aviso del reenvío no queda junto a un correo que ya salió (L-03)", async () => {
+    detalle = ficha({ correo: fallido(false), acciones_permitidas: ["REENVIAR_CORREO", "EDITAR_REFERENCIA"] });
+    POST.mockImplementation(async () => {
+      detalle = ficha({ correo: { ...fallido(false), estado: "ENVIADA", enviada_en: "2026-12-22T15:05:00Z" } });
+      return ok({ id: "n2", lote_id: "l1" });
+    });
+    await abrirCargada();
+    await userEvent.click(screen.getByRole("button", { name: "Reenviar" }));
+    expect(await screen.findByText("Correo enviado a la cuenta el 2026-12-22 10:05.")).toBeInTheDocument();
+    expect(screen.queryByText(/Reenvío en curso/)).not.toBeInTheDocument();
+  });
+
+  it("reenviar sin correos en la cuenta no repite el aviso; otro fallo sí se dice", async () => {
+    detalle = ficha({ correo: fallido(true), acciones_permitidas: ["REENVIAR_CORREO", "EDITAR_REFERENCIA"] });
+    POST.mockResolvedValueOnce(falla("SIN_DESTINATARIOS", 409)).mockRejectedValue(new TypeError("sin red"));
+    await abrirCargada();
+    const reenviar = () => screen.getByRole("button", { name: "Reenviar" });
+    await userEvent.click(reenviar());
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(reenviar()).toBeEnabled());
+    expect(screen.getAllByText(/La cuenta no tiene correos de notificación/)).toHaveLength(1);
+    await userEvent.click(reenviar());
+    expect(await screen.findByText(/No pudimos reenviar/)).toBeInTheDocument();
+  });
+
   it("correo fallido sin destinatarios: enlaza a la ficha; bodega no puede reenviar", async () => {
     permisos = BODEGA;
     detalle = ficha({ correo: fallido(true), acciones_permitidas: ["REENVIAR_CORREO", "EDITAR_REFERENCIA"] });
@@ -453,9 +478,26 @@ describe("lote cerrado: diferencias y siniestro (D-12)", () => {
     await userEvent.click(confirmar);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.queryByRole("table", { name: "Diferencias" })).not.toBeInTheDocument();
+    // La sección se fue con su última diferencia: el foco pasa a la de los bultos (L-04).
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Bultos del lote" })).toHaveFocus());
     expect(POST.mock.calls[0][0]).toBe(SINIESTRO);
     expect(POST.mock.calls[0][1].params.path).toEqual({ lote_id: "l1", bulto_id: "b3" });
     expect(POST.mock.calls[0][1].body).toEqual({ valor_cobrado: "0", motivo: "Se perdió en la ruta" });
+  });
+
+  it("si quedan diferencias, tras el siniestro el foco va al título de la sección (L-04)", async () => {
+    const otra = bulto(4, { desde: "2026-12-23T15:00:00Z", acciones: ["DECLARAR_SINIESTRO"] });
+    detalle = conDiferencias({ diferencias: [...conDiferencias().diferencias, otra] });
+    POST.mockImplementation(async () => {
+      detalle = conDiferencias({ diferencias: [otra] });
+      return ok({});
+    });
+    abrir();
+    await userEvent.click(await within(await diferencias()).findByRole("button", declarar(3)));
+    const dialogo = await screen.findByRole("dialog");
+    await llenar(dialogo, "0", "Se perdió en la ruta");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Declarar siniestro" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Diferencias (1)" })).toHaveFocus());
   });
 
   it("si falla, el diálogo sigue con lo escrito y el reintento conserva la clave", async () => {
@@ -542,6 +584,17 @@ describe("lote cerrado: recibos (D-11)", () => {
       expect(abrirVentana).toHaveBeenCalledWith("https://firmada/recibo.jpg", "_blank", "noopener,noreferrer"),
     );
     expect(GET.mock.calls.find((c) => c[0] === FIRMADA)![1].params.path).toEqual({ recibo_id: "r1" });
+  });
+
+  it("sin devoluciones.confirmar queda la fecha, sin quién recibió ni botón", async () => {
+    permisos = BODEGA;
+    detalle = conDiferencias({ recibos: [{ ...RECIBO_1, recibio_nombre: null }] });
+    abrir();
+    await screen.findByRole("region", { name: "Recibos" });
+    const recibos = seccion("Recibos");
+    expect(recibos.getByText("Fecha").parentElement).toHaveTextContent("23 dic 2026");
+    expect(recibos.queryByText("Recibió")).not.toBeInTheDocument();
+    expect(recibos.queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("sin devoluciones.confirmar solo quedan los bultos, sin huecos ni botón", async () => {

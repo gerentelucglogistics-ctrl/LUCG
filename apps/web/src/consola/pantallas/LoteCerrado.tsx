@@ -9,7 +9,7 @@ import {
   Tabla,
   type ColumnaTabla,
 } from "@lucg/ui";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { useIntencion } from "../lib/clave";
 import { AvisoCerrado, LineaSinConexion, ListaPaginada } from "../lib/componentes";
@@ -24,6 +24,7 @@ import {
   useYo,
 } from "../lib/consultas";
 import { descargar } from "../lib/descargar";
+import { ErrorApi } from "../lib/errores";
 import { MIN_MOTIVO } from "../lib/etiquetas";
 import { fechaCorta, fechaHora } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
@@ -49,13 +50,21 @@ const T = TEXTOS_CERRADO;
 
 type Bulto = FichaLote["entregados_por_imile"][number];
 type Diferencia = FichaLote["diferencias"][number];
-/** El bulto a declarar y lo que dice el diálogo según la tabla desde la que se pide. */
-type Siniestro = { bulto: Bulto; cuerpo: string };
+/** El bulto a declarar, lo que dice el diálogo según la tabla desde la que se pide y el título de esa tabla. */
+type Siniestro = { bulto: Bulto; cuerpo: string; titulo: RefObject<HTMLHeadingElement | null> };
 
 export function LoteCerrado({ lote }: { lote: FichaLote }) {
   const imile = [...new Set(lote.entregados_por_imile.map((b) => b.guia))];
   // El diálogo vive aquí: al declarar, la fila (y hasta la tabla) desaparece con el refresco de la ficha.
   const [siniestro, setSiniestro] = useState<Siniestro | null>(null);
+  const tituloDiferencias = useRef<HTMLHeadingElement>(null);
+  const tituloBultos = useRef<HTMLHeadingElement>(null);
+
+  /** El botón que abrió el diálogo ya no está: el foco va al título de su sección, o al de los bultos si se fue. */
+  function declarado({ titulo }: Siniestro) {
+    setSiniestro(null);
+    setTimeout(() => (titulo.current ?? tituloBultos.current)?.focus(), 0);
+  }
 
   return (
     <>
@@ -66,8 +75,13 @@ export function LoteCerrado({ lote }: { lote: FichaLote }) {
           <Aviso tipo="alerta">{T.avisoDiferencias(lote.diferencias.length)}</Aviso>
           <Diferencias
             filas={lote.diferencias}
+            refTitulo={tituloDiferencias}
             alDeclarar={(bulto) =>
-              setSiniestro({ bulto, cuerpo: TEXTOS_SINIESTRO.cuerpoDiferencia(bulto.codigo_mostrado) })
+              setSiniestro({
+                bulto,
+                cuerpo: TEXTOS_SINIESTRO.cuerpoDiferencia(bulto.codigo_mostrado),
+                titulo: tituloDiferencias,
+              })
             }
           />
         </>
@@ -78,8 +92,13 @@ export function LoteCerrado({ lote }: { lote: FichaLote }) {
       <Recibos recibos={lote.recibos} />
       <Bultos
         loteId={lote.id}
+        refTitulo={tituloBultos}
         alDeclarar={(bulto) =>
-          setSiniestro({ bulto, cuerpo: TEXTOS_SINIESTRO.cuerpoSinRecibo(bulto.codigo_mostrado) })
+          setSiniestro({
+            bulto,
+            cuerpo: TEXTOS_SINIESTRO.cuerpoSinRecibo(bulto.codigo_mostrado),
+            titulo: tituloBultos,
+          })
         }
       />
       {siniestro ? (
@@ -88,6 +107,7 @@ export function LoteCerrado({ lote }: { lote: FichaLote }) {
           loteId={lote.id}
           siniestro={siniestro}
           alCerrar={() => setSiniestro(null)}
+          alDeclarado={() => declarado(siniestro)}
         />
       ) : null}
     </>
@@ -166,14 +186,23 @@ export function AccionesLoteCerrado({ lote }: { lote: FichaLote }) {
   );
 }
 
-function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+function Seccion({
+  titulo,
+  refTitulo,
+  children,
+}: {
+  titulo: string;
+  /** Con él, el título puede recibir el foco. */
+  refTitulo?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
     <section
       aria-labelledby={id}
       className="flex flex-col gap-3 rounded-tarjeta border border-line bg-white p-4 shadow-tarjeta"
     >
-      <h2 id={id} className="font-display text-xl font-bold text-navy-900">
+      <h2 id={id} ref={refTitulo} tabIndex={refTitulo ? -1 : undefined} className="font-display text-xl font-bold text-navy-900">
         {titulo}
       </h2>
       {children}
@@ -240,6 +269,12 @@ function Correo({ lote }: { lote: FichaLote }) {
   // Misma clave al reintentar el mismo reenvío; uno nuevo tras un éxito usa otra (regla 4).
   const [clave, setClave] = useState(() => crypto.randomUUID());
   const correo = lote.correo;
+  // «La cuenta no tiene correos» ya está en pantalla: el rechazo por lo mismo no lo repite.
+  const yaDicho =
+    correo?.estado === "FALLIDA" &&
+    correo.sin_correos &&
+    reenviar.error instanceof ErrorApi &&
+    reenviar.error.message === "SIN_DESTINATARIOS";
 
   let estado: ReactNode;
   if (correo?.estado !== "FALLIDA") {
@@ -283,8 +318,8 @@ function Correo({ lote }: { lote: FichaLote }) {
   return (
     <Seccion titulo={T.correo}>
       {estado}
-      {reenviar.isSuccess ? <Aviso tipo="ok">{TEXTOS_CORREO.reenviando}</Aviso> : null}
-      {reenviar.isError ? (
+      {reenviar.isSuccess && correo?.estado === "PENDIENTE" ? <Aviso tipo="ok">{TEXTOS_CORREO.reenviando}</Aviso> : null}
+      {reenviar.isError && !yaDicho ? (
         <Aviso tipo="error">{textoErrorDevolucion(reenviar.error, TEXTOS_CORREO.falloReenviar)}</Aviso>
       ) : null}
     </Seccion>
@@ -333,10 +368,18 @@ const columnaGuia: ColumnaTabla<Bulto> = {
 const columnaBulto: ColumnaTabla<Bulto> = { clave: "bulto", titulo: T.columnas.bulto, celda: (b) => b.codigo_mostrado };
 const columnaMotivo: ColumnaTabla<Bulto> = { clave: "motivo", titulo: T.columnas.motivo, celda: (b) => b.motivo };
 
-function Diferencias({ filas, alDeclarar }: { filas: Diferencia[]; alDeclarar: (bulto: Diferencia) => void }) {
+function Diferencias({
+  filas,
+  refTitulo,
+  alDeclarar,
+}: {
+  filas: Diferencia[];
+  refTitulo: Ref<HTMLHeadingElement>;
+  alDeclarar: (bulto: Diferencia) => void;
+}) {
   const acciones = useColumnaSiniestro(filas, alDeclarar);
   return (
-    <Seccion titulo={T.diferencias(filas.length)}>
+    <Seccion titulo={T.diferencias(filas.length)} refTitulo={refTitulo}>
       <Tabla<Diferencia>
         etiqueta={T.diferenciasTitulo}
         columnas={[
@@ -398,10 +441,12 @@ function DialogoSiniestro({
   loteId,
   siniestro: { bulto, cuerpo },
   alCerrar,
+  alDeclarado,
 }: {
   loteId: string;
   siniestro: Siniestro;
   alCerrar: () => void;
+  alDeclarado: () => void;
 }) {
   const S = TEXTOS_SINIESTRO;
   const enLinea = useEnLinea();
@@ -417,7 +462,7 @@ function DialogoSiniestro({
   function enviar() {
     const datos = { bulto_id: bulto.bulto_id, valor_cobrado: valor, motivo: soporte };
     // Con `mutateAsync`: el refresco de la ficha cambia el estado del lote antes de los avisos de `mutate`.
-    declarar.mutateAsync({ ...datos, clave: intencion(datos).clave }).then(alCerrar, () => undefined);
+    declarar.mutateAsync({ ...datos, clave: intencion(datos).clave }).then(alDeclarado, () => undefined);
   }
 
   return (
@@ -464,7 +509,15 @@ function DialogoSiniestro({
 }
 
 /** La situación de hoy de cada bulto; lo que el acta congeló no cambia. */
-function Bultos({ loteId, alDeclarar }: { loteId: string; alDeclarar: (bulto: Bulto) => void }) {
+function Bultos({
+  loteId,
+  refTitulo,
+  alDeclarar,
+}: {
+  loteId: string;
+  refTitulo: Ref<HTMLHeadingElement>;
+  alDeclarar: (bulto: Bulto) => void;
+}) {
   const [posicion, setPosicion] = useState(0);
   const consulta = useBultosLote(loteId, posicion);
   const acciones = useColumnaSiniestro(consulta.data?.items ?? [], alDeclarar);
@@ -488,7 +541,7 @@ function Bultos({ loteId, alDeclarar }: { loteId: string; alDeclarar: (bulto: Bu
     ...acciones,
   ];
   return (
-    <Seccion titulo={T.bultosDelLote}>
+    <Seccion titulo={T.bultosDelLote} refTitulo={refTitulo}>
       <p className="text-sm text-muted">{T.notaSituacion}</p>
       <ListaPaginada<Bulto>
         consulta={consulta}

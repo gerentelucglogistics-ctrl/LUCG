@@ -265,6 +265,21 @@ describe("recibo: validación y confirmación", () => {
     expect(POST).not.toHaveBeenCalled();
   });
 
+  it("corregir un campo quita su error y deja el del otro", async () => {
+    const usuario = userEvent.setup();
+    abrir();
+    await tabla();
+    const nombre = () => screen.getByLabelText("Quién recibió");
+    const fecha = () => screen.getByLabelText("Fecha de recibo");
+    fireEvent.change(fecha(), { target: { value: "" } });
+    await usuario.click(boton());
+    await usuario.type(nombre(), "M");
+    expect(nombre()).not.toHaveAttribute("aria-invalid", "true");
+    expect(fecha()).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(fecha(), { target: { value: "2026-12-24" } });
+    expect(fecha()).not.toHaveAttribute("aria-invalid", "true");
+  });
+
   it("sin ningún bulto marcado no se puede confirmar y dice por qué", async () => {
     const usuario = userEvent.setup();
     abrir();
