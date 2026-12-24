@@ -263,6 +263,16 @@ eventos ni filas nuevas en la matriz.
   hecha a mano con el trigger de 0021), quedan NOT VALID con un WARNING en vez de abortar la migración, y no se
   inventa el regreso. Antes de promover a prod hay que confirmar que prod no tiene hojas CERRADA sin `regreso_en`.
 
+## Enmienda (2026-12-24, fase 4.1, ADR-035)
+- **§11, motivo derivado.** `motivo_devolucion` no existía en el código; se construye en 4.1. Con intento fallido sale de
+  la causa del último, y su motivo CRC es el primer alias que esté entre los seis de HP-07 («Otros» si no hay). A diferencia
+  de lo que dice §11, se fija al decidir la devolución y se congela en el evento y en el acta. Sin intento fallido sale del
+  catálogo `motivos_devolucion`. Ver [ADR-035](ADR-035-devoluciones-lote-acta-y-recibo.md) §2.
+- **§9, permisos.** Bodega recibe `envios.devolver` por el mismo patrón que `envios.decidir_novedad`: registra
+  LOTE_DEVOLUCION solo por la puerta que exige `devoluciones.armar`. DEVUELTO pasa a `envios.confirmar_devolucion`, sin
+  bodega. Ver ADR-035 §11.
+- **§8, retorno.** Si el envío está por devolver, el retorno no registra la decisión automática REINTENTAR. Ver ADR-035 §3.
+
 ## Consecuencias
 + La novedad funciona sin red, entra completa o nada y reenviar nunca duplica; la política de intentos se aplica en toda
   puerta de asignación sin escribir nada a mano.

@@ -63,6 +63,11 @@
 12. **Dependencia nueva: fpdf2.** Es la única dependencia Python nueva de la fase (PDF del acta en el worker, Python
     puro).
 
+## Enmienda (2026-12-24, fase 4.1, ADR-035)
+El plazo de 24 horas y la aceptación tácita son solo del acta de recepción. El acta de devolución se congela con la misma
+huella y la misma minimización de datos, pero no tiene plazo, objeción ni aceptación tácita: su prueba es el acta firmada
+que se adjunta al recibo. Ver [ADR-035](ADR-035-devoluciones-lote-acta-y-recibo.md) §5, §7 y §8.
+
 ## Alternativas descartadas
 - **Reutilizar `app.importaciones`:** mezclaría las relaciones con el cierre de mes IMILE (ADR-018) y contaminaría el
   predicado del conector.

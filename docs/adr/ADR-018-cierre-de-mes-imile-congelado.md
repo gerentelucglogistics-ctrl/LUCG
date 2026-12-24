@@ -81,6 +81,13 @@
 - El tamaño del `reporte jsonb` (unos cientos de filas por mes en dev) es aceptable; con decenas de miles de vencidos
   convendría una tabla hija.
 
+## Enmienda (2026-12-24, fase 4.1, ADR-035)
+El supuesto A1 deja de ser cierto: desde 4.1 DEVUELTO_REMITENTE también es un terminal sin entrega, y excluirlo por su
+estado actual haría que confirmar un recibo en enero bajara los vencidos del corte de diciembre. El corte pasa a fechar la
+salida de cada bulto (entrega, DEVUELTO o SINIESTRO): lo devuelto o siniestrado después del corte sigue contando, y los
+vencidos en devolución van en un grupo aparte. ANULADO sigue excluido. Los reportes ya congelados no se recalculan. Ver
+[ADR-035](ADR-035-devoluciones-lote-acta-y-recibo.md) §10.
+
 ## Alternativas descartadas
 - **Tabla hija de filas** (`reportes_cierre_imile_filas`): duplica la inmutabilidad y la huella sin beneficio con el
   volumen actual; el .xlsx sale igual del JSON congelado.
