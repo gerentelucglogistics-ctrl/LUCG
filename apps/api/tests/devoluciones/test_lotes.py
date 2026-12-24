@@ -20,8 +20,8 @@ from app.core.errors import ErrorDominio
 from app.modules.devoluciones import lotes
 from app.modules.devoluciones.esquemas import AbrirLoteIn
 from app.modules.envios.estados import EstadoOperativo
-from tests.envios.conftest import Actores, crear_actores
-from tests.fabricas import CONTEXTO_COORDINADOR
+from tests.envios.conftest import ROLES_ACTOR, Actores
+from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor
 from tests.fabricas_bodega import EnvioBultos, crear_envio_bultos
 from tests.fabricas_devoluciones import llevar_bulto, sembrar_lote, sembrar_por_devolver, sembrar_recibo
 from tests.hojas_ruta.ayudas_ruta import contexto_coordinador
@@ -154,7 +154,8 @@ def confirmados(engine_admin: Engine, n: int = 1) -> tuple[uuid.UUID, Actores, E
     conexiones necesitan verlos."""
     with Session(engine_admin) as s:
         s.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
-        actores = crear_actores(s)
+        # Sin repartidor: su ficha activa quedaría confirmada y la liquidación exige que no haya ninguna.
+        actores = {rol: crear_actor(s, rol) for rol in ROLES_ACTOR if rol != "repartidor"}
         c = cuenta(s)
         e = _por_devolver(s, actores, c, n=n)
         s.commit()
