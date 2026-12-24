@@ -35,6 +35,9 @@ dev = [
   "zxing-cpp>=3.2,<4",
   "pypdfium2>=5,<6",
 ]
+# Fase 3.5.2: herramienta del paso «Contrato de API» de e2e-dev (scripts/contrato-api.sh). Versión exacta: corre con el
+# token del superadministrador e2e. No va en la imagen de la API (el Dockerfile sincroniza con --no-dev).
+contrato = ["schemathesis==4.36.5"]
 
 [tool.ruff]
 line-length = 110
