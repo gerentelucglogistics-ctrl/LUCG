@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 4.1
 current_phase_name: Devoluciones a aliado y a IMILE con acta
 current_plan: 0
-status: ready_to_plan
-stopped_at: Phase 4.1 UI-SPEC approved
-last_updated: "2026-12-24T16:22:17.418Z"
+status: executing
+stopped_at: Phase 4.1 planned (22 plans), ready to execute
+last_updated: "2026-12-24T17:06:35.520Z"
 last_activity: 2026-12-24
 progress:
   total_phases: 40
   completed_phases: 24
-  total_plans: 343
+  total_plans: 365
   completed_plans: 343
   percent: 60
 ---
@@ -23,7 +23,8 @@ progress:
 
 **Fase 3.5.2 (Contrato de API en e2e-dev, INSERTADA) completada en dev el 2026-12-24**: 7 planes en 6 olas, sin
 migraciones; ciclos en los PR #116, #117 y #118; promoción en el #119. Prod: run 51606956114, a la espera de jaras97.
-Sigue la 4.1: contexto listo el 2026-12-24 (`/gsd:plan-phase 4.1`).
+Sigue la 4.1: 22 planes en 17 olas, verificados el 2026-12-24 (`/gsd:execute-phase 4.1`). Ejecutor en opus para los planes 01, 03, 06, 09
+y 12; los planes 01 y 02 en serie, porque comparten la base local.
 
 - El paso «Contrato de API (Schemathesis)» de e2e-dev prueba 127 operaciones (15 excluidas) con sesión y falla ante un 5xx:
   2743 casos y 0 respuestas 5xx en el ciclo 2.
@@ -664,15 +665,15 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — READY TO DISCUSS
-Plan: sin planear
+Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — READY TO EXECUTE
+Plan: 0 de 22
 **Current Phase:** 4.1
 **Current Phase Name:** Devoluciones a aliado y a IMILE con acta
 **Current Plan:** 0
-**Total Plans in Phase:** 0
-**Status:** Phase 03.5.2 complete in dev
+**Total Plans in Phase:** 22
+**Status:** Ready to execute
 **Last Activity:** 2026-12-24
-**Last Activity Description:** Phase 03.5.2 complete, 7 plans, cycles 1 and 2 in dev (PR #116 and #117)
+**Last Activity Description:** Phase 4.1 planning complete — 22 plans ready
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
