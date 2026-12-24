@@ -3,11 +3,11 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: 4.1
-current_phase_name: "Devoluciones a aliado y a IMILE con acta"
+current_phase_name: Devoluciones a aliado y a IMILE con acta
 current_plan: 0
 status: ready_to_plan
-stopped_at: Phase 3.5.2 complete (prod run 51606956114 waiting for approval)
-last_updated: "2026-12-24T14:22:00.000Z"
+stopped_at: Phase 4.1 context gathered
+last_updated: "2026-12-24T16:09:56.162Z"
 last_activity: 2026-12-24
 progress:
   total_phases: 40
@@ -23,10 +23,11 @@ progress:
 
 **Fase 3.5.2 (Contrato de API en e2e-dev, INSERTADA) completada en dev el 2026-12-24**: 7 planes en 6 olas, sin
 migraciones; ciclos en los PR #116, #117 y #118; promoción en el #119. Prod: run 51606956114, a la espera de jaras97.
-Sigue la 4.1 (`/gsd:discuss-phase 4.1`).
+Sigue la 4.1: contexto listo el 2026-12-24 (`/gsd:plan-phase 4.1`).
 
 - El paso «Contrato de API (Schemathesis)» de e2e-dev prueba 127 operaciones (15 excluidas) con sesión y falla ante un 5xx:
   2743 casos y 0 respuestas 5xx en el ciclo 2.
+
 - La sección IMILE exige `usa_conector: true` (D-17 de 3.5.1 retirada, con la API de 3.5.1 ya en prod: run 51471847231).
 - Evidencia y trazabilidad en `verificacion.md` de la fase.
 
@@ -34,9 +35,11 @@ Notas para 4.1 (de 3.5.2):
 
 - **El contrato puede poner en rojo un despliegue a dev.** Se repite con la semilla del log: `CONTRATO_SEMILLA` y
   `scripts/contrato-api.sh local` (`docs/runbooks/despliegue.md`). Un endpoint nuevo entra solo; excluirlo exige motivo.
+
 - **Límite:** sin ids reales, casi todas las rutas con id se quedan en 404; un 500 detrás de un id real no lo ve este paso.
 - **Fase nueva propuesta, la decide el desarrollador:** en `/sync/eventos`, un ítem con texto u hora inválidos hace fallar el
   lote entero y el teléfono reintenta sin fin; habría que rechazar solo ese ítem (`deferred-items.md` de 3.5.2).
+
 - **También en `deferred-items.md`:** dos pruebas que solo pasan con la base local recién creada, y las horas extremas que
   pudieron guardarse antes del arreglo (en dev no hay ninguna; prod no se revisó).
 
@@ -675,9 +678,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-24T02:32:45.359Z
-**Stopped at:** Phase 3.5.2 context gathered
-**Resume File:** .planning/phases/03.5.2-contrato-de-api-en-e2e-dev-schemathesis/03.5.2-CONTEXT.md
+**Last session:** 2026-12-24T16:09:56.153Z
+**Stopped at:** Phase 4.1 context gathered
+**Resume File:** .planning/phases/04.1-devoluciones-a-aliado-y-a-imile-con-acta/04.1-CONTEXT.md
 
 ## Performance Metrics
 
