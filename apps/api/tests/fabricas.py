@@ -334,6 +334,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     _sembrar_telefono(s)
     _sembrar_evidencia(s, cuenta_id, usuarios["administrador"])
     _sembrar_conflicto(s, cuenta_id, usuarios["administrador"])
+    _sembrar_devoluciones(s, cuenta_id, usuarios["administrador"])
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
@@ -506,3 +507,54 @@ def _sembrar_conteo(s: Session, p: dict[str, Any]) -> None:
         ),
         p,
     )
+
+
+def _sembrar_devoluciones(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> None:
+    """Una fila por tabla de las devoluciones (0029) y la notificación del lote, como `postgres` (solo
+    interna, ADR-035): los bultos se leen con el lote ABIERTO y después se cierra."""
+    p: dict[str, Any] = {"c": cuenta_id, "u": actor, "h": "0" * 64}
+    bulto = s.execute(
+        text("select id, envio_id from app.bultos where cuenta_id = :c order by codigo limit 1"), p
+    ).one()
+    p["b"], p["e"] = bulto.id, bulto.envio_id
+    p["l"] = s.execute(
+        text("insert into app.lotes_devolucion (cuenta_id, abierto_por) values (:c, :u) returning id"), p
+    ).scalar_one()
+    p["d"] = s.execute(
+        text(
+            "insert into app.devoluciones (cuenta_id, envio_id, motivo_origen, motivo_codigo, decidido_por)"
+            " values (:c, :e, 'CATALOGO', 'SOLICITADO_POR_CUENTA', :u) returning id"
+        ),
+        p,
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.lote_devolucion_bultos (cuenta_id, lote_id, devolucion_id, envio_id, bulto_id,"
+            " leido_por) values (:c, :l, :d, :e, :b, :u)"
+        ),
+        p,
+    )
+    s.execute(
+        text(
+            "update app.lotes_devolucion set estado = 'CERRADO', cerrado_por = :u, cerrado_en = now(),"
+            " contenido = cast('{}' as jsonb), huella = :h where id = :l"
+        ),
+        p,
+    )
+    s.execute(text("update app.devoluciones set estado = 'EN_LOTE', lote_id = :l where id = :d"), p)
+    p["r"] = s.execute(
+        text(
+            "insert into app.recibos_devolucion (cuenta_id, lote_id, recibio_nombre, fecha_recibo,"
+            " archivo_ruta, archivo_sha256, archivo_mime, registrado_por) values (:c, :l,"
+            " 'Persona de prueba', current_date, 'devoluciones/rls.jpg', :h, 'image/jpeg', :u) returning id"
+        ),
+        p,
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.recibo_devolucion_bultos (cuenta_id, recibo_id, lote_id, bulto_id)"
+            " values (:c, :r, :l, :b)"
+        ),
+        p,
+    )
+    s.execute(text("insert into app.notificaciones (cuenta_id, lote_devolucion_id) values (:c, :l)"), p)

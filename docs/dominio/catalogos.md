@@ -117,6 +117,19 @@ Nota: valores iniciales adoptados; los confirma bodega «por confirmar: bodega»
 
 Nota: NO_UBICADO se agrega en la 0020 (fase 2.5, D-10, ADR-028); se usa solo desde el reporte de un conteo cerrado.
 
+### motivos_devolucion
+
+Por qué se devuelve un envío sin intento fallido; con intento fallido el motivo sale de la causa (ADR-035 §2).
+
+Nota: valores adoptados «por confirmar: coordinación»; se agregan en la 0029; ante la CRC son «Otros». Solo OTRO exige observación.
+
+| código | nombre |
+|---|---|
+| SOLICITADO_POR_CUENTA | Solicitado por la cuenta |
+| DANADO | Bulto dañado |
+| FUERA_COBERTURA | Fuera de cobertura |
+| OTRO | Otro motivo |
+
 ### roles
 
 Roles de usuario con su ámbito (ADR-020). Un usuario interno (`lucg`) solo recibe roles de ámbito `lucg`; uno de cuenta solo roles de ámbito `cuenta`. Los códigos son estables (los valida un trigger en `app.usuarios`); un rol nuevo es una migración nueva.

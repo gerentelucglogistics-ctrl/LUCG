@@ -477,6 +477,50 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"devoluciones": {
+                  Row: {
+                    "actualizado_en": string,"cancelado_en": string | null,"cancelado_por": string | null,"causa_codigo": string | null,"creado_en": string,"cuenta_id": string,"decidido_en": string,"decidido_por": string,"envio_id": string,"estado": string,"id": string,"lote_id": string | null,"motivo_cancelacion": string | null,"motivo_codigo": string | null,"motivo_origen": string,"observacion": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actualizado_en"?: string,"cancelado_en"?: string | null,"cancelado_por"?: string | null,"causa_codigo"?: string | null,"creado_en"?: string,"cuenta_id": string,"decidido_en"?: string,"decidido_por": string,"envio_id": string,"estado"?: string,"id"?: string,"lote_id"?: string | null,"motivo_cancelacion"?: string | null,"motivo_codigo"?: string | null,"motivo_origen": string,"observacion"?: string | null
+                  }
+                  Update: {
+                    "actualizado_en"?: string,"cancelado_en"?: string | null,"cancelado_por"?: string | null,"causa_codigo"?: string | null,"creado_en"?: string,"cuenta_id"?: string,"decidido_en"?: string,"decidido_por"?: string,"envio_id"?: string,"estado"?: string,"id"?: string,"lote_id"?: string | null,"motivo_cancelacion"?: string | null,"motivo_codigo"?: string | null,"motivo_origen"?: string,"observacion"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "devoluciones_causa_codigo_fkey"
+      columns: ["causa_codigo"]
+isOneToOne: false
+      referencedRelation: "causas_novedad"
+      referencedColumns: ["codigo"]
+    },{
+      foreignKeyName: "devoluciones_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "devoluciones_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "devoluciones_lote_id_fkey"
+      columns: ["lote_id"]
+isOneToOne: false
+      referencedRelation: "lotes_devolucion"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "devoluciones_motivo_codigo_fkey"
+      columns: ["motivo_codigo"]
+isOneToOne: false
+      referencedRelation: "motivos_devolucion"
+      referencedColumns: ["codigo"]
+    }
+                  ]
                 },"dispositivos_repartidor": {
                   Row: {
                     "almacenamiento_persistente": boolean | null,"dispositivo_id": string,"estado": string,"id": string,"instalada": boolean,"modelo": string | null,"motivo_revocacion": string | null,"navegador": string | null,"pendientes_reportados": number | null,"registrado_en": string,"revocado_en": string | null,"revocado_por": string | null,"sesion_id": string,"sistema": string | null,"ultima_sincronizacion_en": string | null,"usuario_id": string
@@ -823,6 +867,70 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"lote_devolucion_bultos": {
+                  Row: {
+                    "bulto_id": string,"cuenta_id": string,"devolucion_id": string,"envio_id": string,"hora_dispositivo": string | null,"id": string,"leido_en": string,"leido_por": string,"lote_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bulto_id": string,"cuenta_id": string,"devolucion_id": string,"envio_id": string,"hora_dispositivo"?: string | null,"id"?: string,"leido_en"?: string,"leido_por": string,"lote_id": string
+                  }
+                  Update: {
+                    "bulto_id"?: string,"cuenta_id"?: string,"devolucion_id"?: string,"envio_id"?: string,"hora_dispositivo"?: string | null,"id"?: string,"leido_en"?: string,"leido_por"?: string,"lote_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lote_devolucion_bultos_bulto_id_fkey"
+      columns: ["bulto_id"]
+isOneToOne: false
+      referencedRelation: "bultos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lote_devolucion_bultos_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lote_devolucion_bultos_devolucion_id_fkey"
+      columns: ["devolucion_id"]
+isOneToOne: false
+      referencedRelation: "devoluciones"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lote_devolucion_bultos_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lote_devolucion_bultos_lote_id_fkey"
+      columns: ["lote_id"]
+isOneToOne: false
+      referencedRelation: "lotes_devolucion"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"lotes_devolucion": {
+                  Row: {
+                    "abierto_en": string,"abierto_por": string,"actualizado_en": string,"anulado_en": string | null,"anulado_por": string | null,"cerrado_en": string | null,"cerrado_por": string | null,"contenido": Json | null,"creado_en": string,"cuenta_id": string,"estado": string,"guia_transportador": string | null,"huella": string | null,"id": string,"listo_en": string | null,"modalidad": string | null,"motivo_anulacion": string | null,"numero": number,"pdf_ruta": string | null,"pdf_sha256": string | null,"placa": string | null,"referencia_aliado": string | null,"salida_en": string | null,"salida_registrada_por": string | null,"transportador": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "abierto_en"?: string,"abierto_por": string,"actualizado_en"?: string,"anulado_en"?: string | null,"anulado_por"?: string | null,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"contenido"?: Json | null,"creado_en"?: string,"cuenta_id": string,"estado"?: string,"guia_transportador"?: string | null,"huella"?: string | null,"id"?: string,"listo_en"?: string | null,"modalidad"?: string | null,"motivo_anulacion"?: string | null,"numero"?: never,"pdf_ruta"?: string | null,"pdf_sha256"?: string | null,"placa"?: string | null,"referencia_aliado"?: string | null,"salida_en"?: string | null,"salida_registrada_por"?: string | null,"transportador"?: string | null
+                  }
+                  Update: {
+                    "abierto_en"?: string,"abierto_por"?: string,"actualizado_en"?: string,"anulado_en"?: string | null,"anulado_por"?: string | null,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"contenido"?: Json | null,"creado_en"?: string,"cuenta_id"?: string,"estado"?: string,"guia_transportador"?: string | null,"huella"?: string | null,"id"?: string,"listo_en"?: string | null,"modalidad"?: string | null,"motivo_anulacion"?: string | null,"numero"?: never,"pdf_ruta"?: string | null,"pdf_sha256"?: string | null,"placa"?: string | null,"referencia_aliado"?: string | null,"salida_en"?: string | null,"salida_registrada_por"?: string | null,"transportador"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lotes_devolucion_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"motivos_bloqueo": {
                   Row: {
                     "activo": boolean,"codigo": string,"nombre": string
@@ -833,6 +941,20 @@ isOneToOne: false
                   }
                   Update: {
                     "activo"?: boolean,"codigo"?: string,"nombre"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"motivos_devolucion": {
+                  Row: {
+                    "activo": boolean,"codigo": string,"exige_observacion": boolean,"nombre": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"codigo": string,"exige_observacion"?: boolean,"nombre": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"codigo"?: string,"exige_observacion"?: boolean,"nombre"?: string
                   }
                   Relationships: [
                     
@@ -853,14 +975,14 @@ isOneToOne: false
                   ]
                 },"notificaciones": {
                   Row: {
-                    "acta_id": string,"actualizado_en": string,"canal": string,"codigo_error": string | null,"creado_en": string,"cuenta_id": string,"destinatarios": (string)[],"enviada_en": string | null,"estado": string,"id": string,"intentos": number,"primer_intento_en": string | null,"proveedor_id": string | null,"siguiente_intento_en": string | null
+                    "acta_id": string | null,"actualizado_en": string,"canal": string,"codigo_error": string | null,"creado_en": string,"cuenta_id": string,"destinatarios": (string)[],"enviada_en": string | null,"estado": string,"id": string,"intentos": number,"lote_devolucion_id": string | null,"primer_intento_en": string | null,"proveedor_id": string | null,"siguiente_intento_en": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "acta_id": string,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id": string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
+                    "acta_id"?: string | null,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id": string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"lote_devolucion_id"?: string | null,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
                   }
                   Update: {
-                    "acta_id"?: string,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id"?: string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
+                    "acta_id"?: string | null,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id"?: string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"lote_devolucion_id"?: string | null,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
                   }
                   Relationships: [
                     {
@@ -874,6 +996,12 @@ isOneToOne: false
       columns: ["cuenta_id"]
 isOneToOne: false
       referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notificaciones_lote_devolucion_id_fkey"
+      columns: ["lote_devolucion_id"]
+isOneToOne: false
+      referencedRelation: "lotes_devolucion"
       referencedColumns: ["id"]
     }
                   ]
@@ -986,6 +1114,70 @@ isOneToOne: false
       columns: ["relacion_id"]
 isOneToOne: false
       referencedRelation: "relaciones"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"recibo_devolucion_bultos": {
+                  Row: {
+                    "bulto_id": string,"cuenta_id": string,"id": string,"lote_id": string,"recibo_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bulto_id": string,"cuenta_id": string,"id"?: string,"lote_id": string,"recibo_id": string
+                  }
+                  Update: {
+                    "bulto_id"?: string,"cuenta_id"?: string,"id"?: string,"lote_id"?: string,"recibo_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recibo_devolucion_bultos_bulto_id_fkey"
+      columns: ["bulto_id"]
+isOneToOne: false
+      referencedRelation: "bultos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recibo_devolucion_bultos_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recibo_devolucion_bultos_lote_id_fkey"
+      columns: ["lote_id"]
+isOneToOne: false
+      referencedRelation: "lotes_devolucion"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recibo_devolucion_bultos_recibo_id_fkey"
+      columns: ["recibo_id"]
+isOneToOne: false
+      referencedRelation: "recibos_devolucion"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"recibos_devolucion": {
+                  Row: {
+                    "archivo_mime": string,"archivo_ruta": string,"archivo_sha256": string,"cuenta_id": string,"fecha_recibo": string,"id": string,"lote_id": string,"recibio_nombre": string,"registrado_en": string,"registrado_por": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archivo_mime": string,"archivo_ruta": string,"archivo_sha256": string,"cuenta_id": string,"fecha_recibo": string,"id"?: string,"lote_id": string,"recibio_nombre": string,"registrado_en"?: string,"registrado_por": string
+                  }
+                  Update: {
+                    "archivo_mime"?: string,"archivo_ruta"?: string,"archivo_sha256"?: string,"cuenta_id"?: string,"fecha_recibo"?: string,"id"?: string,"lote_id"?: string,"recibio_nombre"?: string,"registrado_en"?: string,"registrado_por"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recibos_devolucion_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recibos_devolucion_lote_id_fkey"
+      columns: ["lote_id"]
+isOneToOne: false
+      referencedRelation: "lotes_devolucion"
       referencedColumns: ["id"]
     }
                   ]

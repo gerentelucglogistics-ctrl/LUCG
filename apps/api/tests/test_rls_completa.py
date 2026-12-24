@@ -43,6 +43,7 @@ EXCEPCIONES_SIN_CUENTA: dict[str, str] = {
     "conceptos_cargo": "catálogo global de códigos estables (regla 8); lectura para todos, escritura interna",
     "roles": "catálogo global de roles por ámbito (ADR-020); lectura para todos, escritura interna",
     "motivos_bloqueo": "catálogo interno de códigos estables (regla 8): solo el personal de LUCG lo ve",
+    "motivos_devolucion": "catálogo interno de códigos estables (regla 8, ADR-035): solo personal de LUCG",
     "controles_calidad": "catálogo interno de los controles de calidad de IMILE: solo el personal de LUCG",
     "vinculaciones": "catálogo global de códigos estables (regla 8): lectura para todos, escritura interna",
     "tipos_documento_repartidor": "catálogo global de códigos estables: lectura global, escritura interna",
@@ -113,6 +114,11 @@ SOLO_INTERNAS: dict[str, str] = {
     "conflictos_sync": (
         "rechazos del teléfono para la bandeja del coordinador; la cuenta no los ve (D-04, ADR-034)"
     ),
+    "devoluciones": "los lotes los ve la cuenta desde 5.2 (ADR-035)",
+    "lotes_devolucion": "los lotes los ve la cuenta desde 5.2 (ADR-035)",
+    "lote_devolucion_bultos": "los lotes los ve la cuenta desde 5.2 (ADR-035)",
+    "recibos_devolucion": "los lotes los ve la cuenta desde 5.2 (ADR-035)",
+    "recibo_devolucion_bultos": "los lotes los ve la cuenta desde 5.2 (ADR-035)",
 }
 
 #: Vistas y vistas materializadas permitidas en `app` (ninguna: una vista saltaría la RLS de sus tablas).
