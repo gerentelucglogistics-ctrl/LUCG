@@ -247,7 +247,7 @@ export const TEXTOS_LOTE = {
   anular: "Anular lote",
   seguirEscaneando: "Seguir escaneando",
   cerrarLote: "Cerrar lote",
-  /** Cifras del detalle del lote: `avance.en_lote`, sus envíos y `envios_para_otro_lote`. */
+  /** Cifras del detalle del lote: `avance.en_lote`, `envios` y `envios_para_otro_lote`. */
   confirmacionCierre: (b: number, e: number, fuera: number) =>
     `${bultos(b)} de ${envios(e)} pasan a devolución y se emite el acta. Después de cerrar no se agrega ni se quita nada.` +
     (fuera > 0 ? ` ${fuera === 1 ? "1 envío por devolver queda" : `${fuera} envíos por devolver quedan`} para otro lote.` : ""),

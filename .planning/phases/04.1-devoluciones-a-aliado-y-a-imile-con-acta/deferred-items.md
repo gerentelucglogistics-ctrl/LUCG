@@ -22,9 +22,7 @@
 
 ## Plan 13
 
-- La confirmación del cierre de la UI-SPEC («{b} bultos de {e} envíos pasan a devolución») pide el número de envíos del
-  lote abierto y la API no lo da: `avance` trae `en_lote`, `por_escanear` y `envios_incompletos`, y `acta.envios` solo
-  existe después de cerrar. La consola no puede contarlo (los bultos van paginados, regla 5). Falta un campo `envios` en
-  la ficha antes del plan 17, o quitar «de {e} envíos» del texto.
+- **Arreglado después del plan 13:** la confirmación del cierre pide el número de envíos del lote abierto y la API no lo
+  daba. La ficha del lote ahora trae `envios` (los que tienen algún bulto dentro) y el cliente está regenerado.
 - `BultoImpedimentoOut` (`extra.bultos` de LOTE_CAMBIO y BULTOS_CAMBIARON) no sale en el OpenAPI: su forma está escrita a
   mano en `apps/web/src/consola/lib/textosDevolucion.ts` (`BultoImpedimento`).

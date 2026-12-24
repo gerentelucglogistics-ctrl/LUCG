@@ -150,7 +150,7 @@ def test_lote_vacio_y_envios_para_otro_lote(sesion_lucg: Session, actores: Actor
     cuerpo = _detalle(ver, lote)
     assert cuerpo["avance"] == {"en_lote": 0, "por_escanear": 2, "envios_incompletos": 0}
     assert (cuerpo["puede_cerrar"], cuerpo["razones"]) == (False, [{"codigo": "VACIO", "cantidad": 0}])
-    assert cuerpo["envios_para_otro_lote"] == 1
+    assert (cuerpo["envios"], cuerpo["envios_para_otro_lote"]) == (0, 1)
 
 
 def test_se_puede_cerrar_aunque_queden_envios_fuera(sesion_lucg: Session, actores: Actores, ver: Get) -> None:
@@ -160,6 +160,7 @@ def test_se_puede_cerrar_aunque_queden_envios_fuera(sesion_lucg: Session, actore
     fuera = _envio(s, actores, c)
     lote = _lote(s, actores, c, dentro.bultos)
     cuerpo = _detalle(ver, lote)
+    assert (cuerpo["avance"]["en_lote"], cuerpo["envios"]) == (2, 1)
     assert (cuerpo["puede_cerrar"], cuerpo["razones"], cuerpo["envios_para_otro_lote"]) == (True, [], 1)
     [fila] = ver(f"/{lote}/faltantes").json()["items"]
     assert (fila["envio_id"], fila["incompleto"]) == (str(fuera.envio_id), False)

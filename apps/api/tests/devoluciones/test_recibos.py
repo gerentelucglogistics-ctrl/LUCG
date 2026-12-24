@@ -138,6 +138,7 @@ def test_salen_20_y_llegan_19_y_despues_aparece_el_que_faltaba(
     assert {b["bulto_id"] for b in por_confirmar} == {str(b) for b in lote.bultos}
     llegan, falta = lote.bultos[:19], lote.bultos[19]
     huella = ficha(consola, lote.id)["acta"]["huella"]
+    assert ficha(consola, lote.id)["envios"] == 20
 
     r = _confirmar(consola, lote.id, recibo(consola, lote.id, llegan))
     assert r.status_code == 201, r.text

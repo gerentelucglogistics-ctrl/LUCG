@@ -518,7 +518,8 @@ class ActaLoteOut(BaseModel):
 
 
 class LoteDetalleOut(LoteResumenOut):
-    """La ficha del lote. `cambiaron`, `envios_para_otro_lote` y `razones` son solo del lote abierto; `acta`,
+    """La ficha del lote; `envios` son los que tienen algún bulto dentro. `cambiaron`,
+    `envios_para_otro_lote` y `razones` son solo del lote abierto; `acta`,
     solo del que ya se cerró; `pdf_listo` dice si ya se puede pedir su PDF. `salida` y `correo` faltan
     mientras el lote no salga ni quede listo para recoger. `diferencias` es solo de CON_DIFERENCIAS;
     `entregados_por_imile`, los que IMILE reportó entregados después de cerrar (D-15): el acta no cambia."""
@@ -527,6 +528,7 @@ class LoteDetalleOut(LoteResumenOut):
     cerrado_en: HoraUTC | None
     anulado_en: HoraUTC | None
     motivo_anulacion: str | None
+    envios: int
     avance: AvanceLoteOut
     puede_cerrar: bool
     razones: list[RazonCierreOut]

@@ -218,6 +218,7 @@ _ENVIOS_DEL_LOTE = (
 _CIFRAS = text(
     _ENVIOS_DEL_LOTE  # noqa: S608 (constantes)
     + " select (select count(*) from lote) as en_lote,"
+    " (select count(distinct envio_id) from lote) as envios,"
     " coalesce(sum(e.bultos - e.en_lote), 0) as por_escanear,"
     " count(*) filter (where e.empezado and e.en_lote < e.bultos) as envios_incompletos,"
     " count(*) filter (where not e.empezado) as envios_para_otro_lote from envios e"
@@ -225,7 +226,7 @@ _CIFRAS = text(
 
 
 def cifras(s: Session, lote_id: uuid.UUID, cuenta_id: uuid.UUID) -> RowMapping:
-    """Las cifras de un lote abierto: `en_lote`, `por_escanear`, `envios_incompletos` y
+    """Las cifras de un lote abierto: `en_lote`, sus `envios`, `por_escanear`, `envios_incompletos` y
     `envios_para_otro_lote`."""
     p = {"l": lote_id, "c": cuenta_id, **PARAMETROS_RIGE}
     return s.execute(_CIFRAS, p).mappings().one()
@@ -561,11 +562,12 @@ def detalle(s: Session, lote_id: uuid.UUID, *, ve_quien_recibio: bool) -> LoteDe
     if estado == "ABIERTO":
         c = cifras(s, lote_id, fila["cuenta_id"])
         avance = AvanceLoteOut.model_validate(dict(c))
-        para_otro = c["envios_para_otro_lote"]
+        envios, para_otro = c["envios"], c["envios_para_otro_lote"]
         cambiaron = bultos_del_lote(s, lote_id, estado, solo_cambiados=True)
         razones = razones_cierre(avance.en_lote, avance.envios_incompletos, len(cambiaron))
     else:
         bultos = bultos_del_lote(s, lote_id, estado)
+        envios = len({b.envio_id for b in bultos})
         avance = AvanceLoteOut(en_lote=len(bultos), por_escanear=0, envios_incompletos=0)
         recibos = recibos_del_lote(s, lote_id, ve_quien_recibio=ve_quien_recibio)
         por_imile = [b for b in bultos if "ENTREGADO_POR_IMILE" in b.marcas]
@@ -575,6 +577,7 @@ def detalle(s: Session, lote_id: uuid.UUID, *, ve_quien_recibio: bool) -> LoteDe
     correo = _correo(s, lote_id, fila["cuenta_id"])
     return LoteDetalleOut(
         **fila,
+        envios=envios,
         avance=avance,
         puede_cerrar=estado == "ABIERTO" and not razones,
         razones=razones,
