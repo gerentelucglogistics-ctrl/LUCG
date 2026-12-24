@@ -2,7 +2,9 @@
 
 - Sale SOLO del modelo ya leído (`ReporteCierreImileOut`): borrador al corte o JSON congelado con la huella
   verificada. Nunca consulta la base, así que un periodo cerrado nunca se recalcula (P-01.5-08).
-- Hojas: `resumen`, `por_repartidor`, `por_municipio` y `vencimientos` (vencidos al corte y entregados tarde).
+- Hojas: `resumen`, `por_repartidor`, `por_municipio` y `vencimientos` (vencidos al corte, vencidos en
+  devolución al corte y entregados tarde). Un mes congelado antes de 4.1 no tiene el grupo en devolución y
+  sale sin su cifra ni sus filas (ADR-035 §10).
 - Horas en America/Bogota y sin zona (Excel no admite zona; Pitfall 3 de 1.3). Sin fórmulas desde los datos:
   todo valor pasa por `celda_segura` (T-01.3-22, T-01.5-18). Sin valor de multa: «por confirmar: gerencia».
 - Tope de filas de 1.3 (`MAX_FILAS_XLSX` → 422, T-01.5-20).
@@ -33,7 +35,7 @@ __all__ = ["CABECERA_VENCIMIENTOS", "MIME_XLSX", "libro_reporte", "nombre_archiv
 CABECERA_VENCIMIENTOS = (
     CABECERA[0],  # Guía IMILE
     CABECERA[1],  # Guía LUCG
-    "Tipo (VENCIDO_AL_CORTE/TARDE)",
+    "Tipo (VENCIDO_AL_CORTE/VENCIDO_EN_DEVOLUCION_AL_CORTE/TARDE)",
     CABECERA[3],  # Llegada
     CABECERA[4],  # Fecha límite
     CABECERA[5],  # Entregado en
@@ -78,11 +80,17 @@ def _fila_vencimiento(tipo: str, f: FilaCorteImile) -> list[Celda]:
 def libro_reporte(r: ReporteCierreImileOut, *, generado_en: datetime) -> bytes:
     """Libro de cuatro hojas del reporte (modo `write_only`, una sola pasada)."""
     rep = r.reporte
-    filas = len(rep.vencidos) + len(rep.tarde) + len(rep.entregas.por_repartidor)
+    en_devolucion = rep.vencidos_en_devolucion or []
+    filas = len(rep.vencidos) + len(en_devolucion) + len(rep.tarde) + len(rep.entregas.por_repartidor)
     if filas > MAX_FILAS_XLSX:
         raise ExportacionDemasiadoGrande()
     libro = Workbook(write_only=True)
 
+    cifra_en_devolucion: list[tuple[str, Celda]] = (
+        []
+        if rep.vencidos_en_devolucion is None
+        else [("vencidos en devolución al corte", len(en_devolucion))]
+    )
     resumen = libro.create_sheet("resumen")
     for campo, valor in (
         ("periodo", r.periodo),
@@ -94,6 +102,7 @@ def libro_reporte(r: ReporteCierreImileOut, *, generado_en: datetime) -> bytes:
         ("entregas del mes", rep.entregas.total),
         ("pendientes al corte", rep.pendientes_al_corte),
         ("vencidos al corte", len(rep.vencidos)),
+        *cifra_en_devolucion,
         ("entregados tarde", len(rep.tarde)),
         ("multa estimada", _monto(rep.multa.estado, rep.multa.total)),
         ("tipo de multa", rep.multa.tipo),
@@ -117,6 +126,8 @@ def libro_reporte(r: ReporteCierreImileOut, *, generado_en: datetime) -> bytes:
     _agregar(vencimientos, CABECERA_VENCIMIENTOS)
     for f in rep.vencidos:
         _agregar(vencimientos, _fila_vencimiento("VENCIDO_AL_CORTE", f))
+    for f in en_devolucion:
+        _agregar(vencimientos, _fila_vencimiento("VENCIDO_EN_DEVOLUCION_AL_CORTE", f))
     for f in rep.tarde:
         _agregar(vencimientos, _fila_vencimiento("TARDE", f))
 
