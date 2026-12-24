@@ -104,6 +104,17 @@ export const claves = {
   conflictosLista: (filtros: object) => ["conflictos", "lista", filtros] as const,
   conflicto: (id: string) => ["conflictos", "ficha", id] as const,
   conflictosResumen: (filtros: object) => ["conflictos", "resumen", filtros] as const,
+  // Devoluciones de 4.1: todo cuelga del prefijo, así una escritura refresca listas, cuentas y la ficha del lote.
+  devoluciones: ["devoluciones"] as const,
+  porDevolver: (filtros: object) => ["devoluciones", "por-devolver", filtros] as const,
+  motivosDevolucion: (enUso: boolean) => ["devoluciones", "motivos", enUso] as const,
+  cuentasPorDevolver: ["devoluciones", "cuentas"] as const,
+  propuestaDevolucion: (envio: string) => ["devoluciones", "propuesta", envio] as const,
+  lotesDevolucion: (filtros: object) => ["devoluciones", "lotes", filtros] as const,
+  loteDevolucion: (id: string) => ["devoluciones", "lote", id] as const,
+  faltantesLote: (id: string, posicion: number) => ["devoluciones", "lote", id, "faltantes", posicion] as const,
+  bultosLote: (id: string, posicion: number) => ["devoluciones", "lote", id, "bultos", posicion] as const,
+  porConfirmar: (id: string) => ["devoluciones", "lote", id, "por-confirmar"] as const,
   // Teléfono activo de cada repartidor (3.2, D-02).
   telefonos: ["dispositivos", "telefonos"] as const,
 };
@@ -1229,15 +1240,24 @@ export type EstadoConteo = Esquemas["ConteoResumenOut"]["estado"];
 export type LecturaRegistrada = Esquemas["LecturaRegistradaOut"];
 
 /** Zonas activas del catálogo para los selectores de bodega. */
+type PantallaConCuentas = "retenidos" | "inventario" | "devoluciones";
+type RespuestaCuentas = { data?: { id: string; nombre: string }[]; error?: unknown; response: Response };
+
+const CUENTAS_FILTRO: Record<PantallaConCuentas, () => Promise<RespuestaCuentas>> = {
+  retenidos: () => api.GET("/api/v1/bodega/cuentas"),
+  inventario: () => api.GET("/api/v1/inventario/cuentas"),
+  devoluciones: () => api.GET("/api/v1/devoluciones/cuentas", { params: { query: { con_lotes: true } } }),
+};
+
 /**
- * Cuentas (id y nombre) para los filtros de bodega e inventario, con el permiso de cada pantalla (ME-03): el rol
- * bodega no tiene `cuentas.ver`. `retenidos` usa `envios.bloquear`; `inventario`, `inventario.contar`.
+ * Cuentas (id y nombre) para los filtros de bodega, inventario y devoluciones, con el permiso de cada pantalla (ME-03):
+ * el rol bodega no tiene `cuentas.ver`. `retenidos` usa `envios.bloquear`; `inventario`, `inventario.contar`;
+ * `devoluciones`, `devoluciones.ver`, y trae también las cuentas que solo tienen lotes.
  */
-export function useCuentasFiltro(pantalla: "retenidos" | "inventario") {
+export function useCuentasFiltro(pantalla: PantallaConCuentas) {
   return useQuery({
     queryKey: claves.cuentasFiltro(pantalla),
-    queryFn: async () =>
-      datos(await (pantalla === "retenidos" ? api.GET("/api/v1/bodega/cuentas") : api.GET("/api/v1/inventario/cuentas"))),
+    queryFn: async () => datos(await CUENTAS_FILTRO[pantalla]()),
   });
 }
 
@@ -1823,5 +1843,357 @@ export function useResolverConflicto() {
         cliente.invalidateQueries({ queryKey: ["envio"] }),
         cliente.invalidateQueries({ queryKey: claves.hojas }),
       ]),
+  });
+}
+
+// --- Devoluciones (4.1, ADR-035): la API decide qué entra, qué bloquea el cierre y qué acciones hay ---
+
+export type FiltrosPorDevolver = Consulta<"/api/v1/devoluciones">;
+export type FiltrosLotes = Consulta<"/api/v1/devoluciones/lotes">;
+
+export type AccionDevolucion = Esquemas["EnvioOut"]["acciones_devolucion"][number];
+export type AccionLote = Esquemas["LoteDetalleOut"]["acciones_permitidas"][number];
+export type AccionBulto = Esquemas["BultoLoteOut"]["acciones"][number];
+export type PermisoDevolucion = `devoluciones.${"ver" | "decidir" | "armar" | "confirmar"}`;
+
+/** El permiso que exige la ruta de cada acción: las acciones que manda la API no dependen del rol. */
+const PERMISO_DE_ACCION: Record<AccionDevolucion | AccionLote | AccionBulto, PermisoDevolucion> = {
+  DEVOLVER: "devoluciones.decidir",
+  CANCELAR: "devoluciones.decidir",
+  ESCANEAR: "devoluciones.armar",
+  CERRAR: "devoluciones.armar",
+  ANULAR: "devoluciones.armar",
+  REGISTRAR_SALIDA: "devoluciones.armar",
+  EDITAR_REFERENCIA: "devoluciones.armar",
+  CONFIRMAR_RECIBO: "devoluciones.confirmar",
+  REENVIAR_CORREO: "devoluciones.confirmar",
+  DECLARAR_SINIESTRO: "devoluciones.confirmar",
+};
+
+/**
+ * Cruza lo que ofrece la API con los permisos de quien entra: una acción se muestra solo con las dos cosas (UI-SPEC,
+ * «Quién ve qué»). Mientras el perfil no llega no se permite nada.
+ */
+export function useAccionesDevolucion() {
+  const permisos: readonly string[] = useYo().data?.permisos ?? [];
+  const puede = (permiso: PermisoDevolucion) => permisos.includes(permiso);
+  return {
+    puede,
+    permitidas: <A extends keyof typeof PERMISO_DE_ACCION>(acciones: readonly A[]): A[] =>
+      acciones.filter((a) => puede(PERMISO_DE_ACCION[a])),
+  };
+}
+
+export function usePorDevolver(filtros: FiltrosPorDevolver = {}) {
+  return useQuery({
+    queryKey: claves.porDevolver(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/devoluciones", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } })),
+  });
+}
+
+/** Con `enUso`, los motivos de los envíos por devolver (para el filtro); sin él, el catálogo que se puede elegir. */
+export function useMotivosDevolucion({ enUso = false }: { enUso?: boolean } = {}) {
+  return useQuery({
+    queryKey: claves.motivosDevolucion(enUso),
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/devoluciones/motivos", { params: { query: { en_uso: enUso } } })),
+  });
+}
+
+/** Cuentas con las que se puede abrir un lote, cada una con sus envíos por devolver. */
+export function useCuentasPorDevolver() {
+  return useQuery({
+    queryKey: claves.cuentasPorDevolver,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/devoluciones/cuentas", { params: { query: { con_lotes: false } } })),
+  });
+}
+
+/** Lo que pasaría al devolver el envío; `staleTime: 0` porque sus bultos cambian con la operación. */
+export function usePropuestaDevolucion(envioId: string | undefined) {
+  return useQuery({
+    queryKey: claves.propuestaDevolucion(envioId ?? ""),
+    enabled: envioId !== undefined,
+    staleTime: 0,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/devoluciones/envios/{envio_id}/propuesta", { params: { path: { envio_id: envioId! } } }),
+      ),
+  });
+}
+
+export function useLotesDevolucion(filtros: FiltrosLotes = {}) {
+  return useQuery({
+    queryKey: claves.lotesDevolucion(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/devoluciones/lotes", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } })),
+  });
+}
+
+/** Ficha del lote; se consulta cada 5 s solo mientras tiene acta y el worker no ha generado su PDF. */
+export function useLoteDevolucion(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.loteDevolucion(id ?? ""),
+    enabled: id !== undefined,
+    refetchInterval: (q) => (q.state.data?.acta && !q.state.data.pdf_listo ? 5000 : false),
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/devoluciones/lotes/{lote_id}", { params: { path: { lote_id: id! } } })),
+  });
+}
+
+export function useFaltantesLote(id: string, posicion: number) {
+  return useQuery({
+    queryKey: claves.faltantesLote(id, posicion),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/devoluciones/lotes/{lote_id}/faltantes", {
+          params: { path: { lote_id: id }, query: { posicion, limite: LIMITE_PAGINA } },
+        }),
+      ),
+  });
+}
+
+export function useBultosLote(id: string, posicion: number) {
+  return useQuery({
+    queryKey: claves.bultosLote(id, posicion),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/devoluciones/lotes/{lote_id}/bultos", {
+          params: { path: { lote_id: id }, query: { posicion, limite: LIMITE_PAGINA } },
+        }),
+      ),
+  });
+}
+
+/** Todos los bultos que un recibo puede traer, sin paginar. */
+export function usePorConfirmar(id: string) {
+  return useQuery({
+    queryKey: claves.porConfirmar(id),
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/devoluciones/lotes/{lote_id}/por-confirmar", { params: { path: { lote_id: id } } }),
+      ),
+  });
+}
+
+/**
+ * Una devolución cambia las listas y fichas del módulo, sus cuentas, el envío y su búsqueda, novedades, retenidos y,
+ * al cerrar, recibir o declarar un siniestro, el tablero.
+ */
+function useInvalidarDevoluciones() {
+  const cliente = useQueryClient();
+  return () =>
+    Promise.all(
+      [
+        claves.devoluciones,
+        claves.cuentasFiltro("devoluciones"),
+        ["envio"],
+        ["resolver"],
+        claves.novedades,
+        claves.retenidos,
+        ["resumen"],
+        ["vencimientos"],
+      ].map((queryKey) => cliente.invalidateQueries({ queryKey })),
+    );
+}
+
+export function useDevolverEnvio() {
+  return useEscritura(
+    ({ envio_id, clave, ...decision }: Esquemas["DevolverIn"] & ConClave & { envio_id: string }) =>
+      api.POST("/api/v1/devoluciones/envios/{envio_id}", {
+        params: { path: { envio_id }, header: cabecera(clave) },
+        body: decision,
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useCancelarDevolucion() {
+  return useEscritura(
+    ({ envio_id, clave, ...cancelacion }: Esquemas["CancelarDevolucionIn"] & ConClave & { envio_id: string }) =>
+      api.POST("/api/v1/devoluciones/envios/{envio_id}/cancelacion", {
+        params: { path: { envio_id }, header: cabecera(clave) },
+        body: cancelacion,
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+/** Consultar códigos para «Marcar envíos» no escribe: ni clave ni invalidación. */
+export function useConsultarCodigos() {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (consulta: Esquemas["ConsultaDevolucionIn"]) =>
+      datos(await api.POST("/api/v1/devoluciones/consulta", { body: consulta })),
+  });
+}
+
+export function useMarcarDevoluciones() {
+  return useEscritura(
+    ({ clave, ...marcas }: Esquemas["MarcarIn"] & ConClave) =>
+      api.POST("/api/v1/devoluciones/marcas", { params: { header: cabecera(clave) }, body: marcas }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useAbrirLote() {
+  return useEscritura(
+    ({ clave, ...lote }: Esquemas["AbrirLoteIn"] & ConClave) =>
+      api.POST("/api/v1/devoluciones/lotes", { params: { header: cabecera(clave) }, body: lote }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+/** Una lectura al armar el lote; la pantalla fija la clave y la hora al leer y las conserva al reintentar. */
+export function useLeerLote(id: string) {
+  return useEscritura(
+    ({ clave, ...lectura }: Esquemas["LecturaLoteIn"] & ConClave) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/lecturas", {
+        params: { path: { lote_id: id }, header: cabecera(clave) },
+        body: lectura,
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useQuitarBulto(id: string) {
+  return useEscritura(
+    ({ bulto_id, clave }: ConClave & { bulto_id: string }) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/bultos/{bulto_id}/retiro", {
+        params: { path: { lote_id: id, bulto_id }, header: cabecera(clave) },
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useAnularLote(id: string) {
+  return useEscritura(
+    ({ clave, ...anulacion }: Esquemas["AnularLoteIn"] & ConClave) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/anulacion", {
+        params: { path: { lote_id: id }, header: cabecera(clave) },
+        body: anulacion,
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useReferenciaLote(id: string) {
+  return useEscritura(
+    ({ clave, ...referencia }: Esquemas["ReferenciaLoteIn"] & ConClave) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/referencia", {
+        params: { path: { lote_id: id }, header: cabecera(clave) },
+        body: referencia,
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useCerrarLote(id: string) {
+  return useEscritura(
+    ({ clave }: ConClave) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/cierre", {
+        params: { path: { lote_id: id }, header: cabecera(clave) },
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useSalidaLote(id: string) {
+  return useEscritura(
+    ({ clave, ...salida }: Esquemas["SalidaLoteIn"] & ConClave) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/salida", {
+        params: { path: { lote_id: id }, header: cabecera(clave) },
+        body: salida,
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useReenviarCorreoLote(id: string) {
+  return useEscritura(
+    ({ clave }: ConClave) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/notificacion", {
+        params: { path: { lote_id: id }, header: cabecera(clave) },
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+/** URL firmada del PDF del acta: se pide al hacer clic y no se guarda (`gcTime: 0`, T-4.1-40). */
+export function useUrlActaDevolucion(id: string) {
+  return useMutation({
+    networkMode: "always",
+    gcTime: 0,
+    mutationFn: async () =>
+      datos(await api.GET("/api/v1/devoluciones/lotes/{lote_id}/pdf", { params: { path: { lote_id: id } } })),
+  });
+}
+
+/** URL firmada del acta firmada de un recibo, igual de efímera. */
+export function useUrlActaFirmada() {
+  return useMutation({
+    networkMode: "always",
+    gcTime: 0,
+    mutationFn: async (reciboId: string) =>
+      datos(
+        await api.GET("/api/v1/devoluciones/recibos/{recibo_id}/acta-firmada", {
+          params: { path: { recibo_id: reciboId } },
+        }),
+      ),
+  });
+}
+
+/**
+ * Sube la foto o el PDF del acta firmada y devuelve su sha256 y su tipo, que viajan con el recibo. No lleva clave: la
+ * API guarda por contenido y reenviar los mismos bytes no duplica.
+ */
+export function useSubirActaFirmada(id: string) {
+  return useEscritura(
+    (archivo: File) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/acta-firmada", {
+        params: { path: { lote_id: id } },
+        body: { archivo: "" },
+        bodySerializer: () => {
+          const formulario = new FormData();
+          formulario.append("archivo", archivo);
+          return formulario;
+        },
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useRegistrarRecibo(id: string) {
+  return useEscritura(
+    ({ clave, ...recibo }: Esquemas["ReciboIn"] & ConClave) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/recibos", {
+        params: { path: { lote_id: id }, header: cabecera(clave) },
+        body: recibo,
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+export function useDeclararSiniestro(id: string) {
+  return useEscritura(
+    ({ bulto_id, clave, ...siniestro }: Esquemas["SiniestroIn"] & ConClave & { bulto_id: string }) =>
+      api.POST("/api/v1/devoluciones/lotes/{lote_id}/bultos/{bulto_id}/siniestro", {
+        params: { path: { lote_id: id, bulto_id }, header: cabecera(clave) },
+        body: siniestro,
+      }),
+    useInvalidarDevoluciones(),
+  );
+}
+
+/** El lote cerrado en .xlsx, para `descargar`. */
+export function pedirLoteXlsx(id: string) {
+  return api.GET("/api/v1/devoluciones/lotes/{lote_id}/exportacion", {
+    params: { path: { lote_id: id } },
+    parseAs: "blob",
   });
 }
