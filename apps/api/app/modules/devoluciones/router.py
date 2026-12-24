@@ -1,7 +1,11 @@
 """API de devoluciones (fase 4.1, R50; ADR-035): la decisión del coordinador, por envío o por varios.
 
-Todo el router exige `devoluciones.ver`; las rutas de la decisión, además, `devoluciones.decidir`
-(superadministrador y coordinador; T-4.1-09):
+Todo el router exige `devoluciones.ver` (también bodega):
+- `GET /devoluciones`: envíos por devolver, paginado, con filtros de cuenta y motivo.
+- `GET /devoluciones/motivos`: el catálogo o, con `en_uso`, los motivos de lo que hay por devolver.
+- `GET /devoluciones/cuentas`: cuentas con envíos por devolver (y, con `con_lotes`, las que tienen lotes).
+
+Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadministrador y coordinador; T-4.1-09):
 - `POST /devoluciones/consulta`: qué pasaría con cada código pegado; no escribe.
 - `POST /devoluciones/marcas` (`Idempotency-Key`): varios envíos quedan por devolver.
 - `GET /devoluciones/envios/{envio_id}/propuesta`: qué bultos entrarían, motivo derivado y catálogo.
@@ -13,20 +17,24 @@ Todo el router exige `devoluciones.ver`; las rutas de la decisión, además, `de
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
-from app.modules.devoluciones import decisiones
+from app.core.paginacion import Limite, Posicion
+from app.modules.devoluciones import consulta, decisiones
 from app.modules.devoluciones.esquemas import (
     CancelarDevolucionIn,
     ConsultaDevolucionIn,
     ConsultaDevolucionOut,
+    CuentaPorDevolverOut,
     DevolucionOut,
     DevolverIn,
     MarcarIn,
     MarcasOut,
+    MotivoFiltroOut,
+    PaginaPorDevolver,
     PropuestaDevolucionOut,
 )
 
@@ -36,7 +44,40 @@ _puede_decidir = requiere_permiso("devoluciones.decidir")
 
 router = APIRouter(prefix="/devoluciones", tags=["devoluciones"], dependencies=[Depends(_puede_ver)])
 
+LectorDep = Annotated[Principal, Depends(_puede_ver)]
 DecisorDep = Annotated[Principal, Depends(_puede_decidir)]
+#: «ORIGEN:CODIGO», como lo entrega `GET /devoluciones/motivos` (T-4.1-18).
+FiltroMotivo = Annotated[str | None, Query(pattern=r"^(INTENTO|CATALOGO):[A-Z0-9_]{1,60}$")]
+
+
+@router.get("", response_model=PaginaPorDevolver, operation_id="devoluciones_por_devolver")
+def por_devolver(
+    p: LectorDep,
+    s: SesionDep,
+    cuenta_id: uuid.UUID | None = None,
+    motivo: FiltroMotivo = None,
+    posicion: Posicion = 0,
+    limite: Limite = 50,
+) -> PaginaPorDevolver:
+    """Envíos por devolver, el decidido antes primero."""
+    fijar_contexto(s, p)
+    return consulta.listar_por_devolver(
+        s, cuenta_id=cuenta_id, motivo=motivo, posicion=posicion, limite=limite
+    )
+
+
+@router.get("/motivos", response_model=list[MotivoFiltroOut], operation_id="devoluciones_motivos")
+def motivos(p: LectorDep, s: SesionDep, en_uso: bool = False) -> list[MotivoFiltroOut]:
+    """Motivos del catálogo; con `en_uso`, los de los envíos por devolver, causas incluidas."""
+    fijar_contexto(s, p)
+    return consulta.listar_motivos(s, en_uso=en_uso)
+
+
+@router.get("/cuentas", response_model=list[CuentaPorDevolverOut], operation_id="devoluciones_cuentas")
+def cuentas(p: LectorDep, s: SesionDep, con_lotes: bool = False) -> list[CuentaPorDevolverOut]:
+    """Cuentas para el filtro y para abrir un lote (bodega no tiene `cuentas.ver`)."""
+    fijar_contexto(s, p)
+    return consulta.listar_cuentas(s, con_lotes=con_lotes)
 
 
 @router.post("/consulta", response_model=ConsultaDevolucionOut, operation_id="devoluciones_consultar")

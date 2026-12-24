@@ -27,11 +27,14 @@ AccionDevolucion = Literal["DEVOLVER", "CANCELAR"]
 #: Estados de bulto que se pueden devolver (D-02, D-14).
 ADMITE_DEVOLVER: frozenset[str] = origenes(TipoEvento.LOTE_DEVOLUCION)
 
-_POR_DEVOLVER = text(
-    "select d.envio_id from app.devoluciones d"
-    " where d.envio_id = any(:envios) and d.estado = 'POR_DEVOLVER'"
-    " and exists (select 1 from app.bultos b where b.envio_id = d.envio_id and b.estado::text = any(:admite))"
+#: Condición SQL de una decisión que rige, sobre `app.devoluciones d`; va con `PARAMETROS_RIGE`. Para las
+#: consultas que filtran o paginan sin conocer de antemano los envíos.
+RIGE = (
+    "d.estado = 'POR_DEVOLVER' and exists"
+    " (select 1 from app.bultos b where b.envio_id = d.envio_id and b.estado::text = any(:admite))"
 )
+PARAMETROS_RIGE = {"admite": sorted(ADMITE_DEVOLVER)}
+_POR_DEVOLVER = text(f"select d.envio_id from app.devoluciones d where d.envio_id = any(:envios) and {RIGE}")  # noqa: S608
 # EN_LOTE solo se pone al cerrar el lote, y un lote cerrado no se anula (0029).
 _LOTES = text(
     "select distinct on (d.envio_id) d.envio_id, l.id, l.numero"
@@ -51,7 +54,7 @@ def por_devolver_de(s: Session, envios: Sequence[uuid.UUID]) -> frozenset[uuid.U
     """Los envíos del lote de ids con una decisión que rige, en una consulta. Lista vacía → vacío."""
     if not envios:
         return frozenset()
-    p = {"envios": list(envios), "admite": sorted(ADMITE_DEVOLVER)}
+    p = {"envios": list(envios), **PARAMETROS_RIGE}
     return frozenset(s.execute(_POR_DEVOLVER, p).scalars())
 
 

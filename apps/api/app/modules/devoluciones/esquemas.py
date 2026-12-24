@@ -9,7 +9,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
-from app.modules.envios.esquemas import HoraUTC
+from app.modules.envios.devolucion import AccionDevolucion
+from app.modules.envios.esquemas import ConEstadoPresentado, HoraUTC
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.recepcion.esquemas import CodigoLeido
 
@@ -161,3 +162,38 @@ class MarcasOut(BaseModel):
 
     marcados: int
     envios: list[MarcaOut]
+
+
+class PorDevolverOut(ConEstadoPresentado):
+    """Un envío por devolver. `motivo` es solo el nombre."""
+
+    envio_id: uuid.UUID
+    guia: str
+    referencia: str | None
+    cuenta_id: uuid.UUID
+    cuenta: str
+    bultos: int  # los que entrarían
+    motivo: str
+    decidido_por_nombre: str | None
+    decidido_en: HoraUTC
+    lote: LoteDevolucionAbiertoOut | None  # el abierto que ya tiene bultos del envío
+    acciones_devolucion: list[AccionDevolucion]
+
+
+class PaginaPorDevolver(BaseModel):
+    total: int
+    posicion: int
+    limite: int
+    items: list[PorDevolverOut]
+
+
+class MotivoFiltroOut(MotivoDevolucionOut):
+    """`valor` («ORIGEN:CODIGO») es el del filtro de la lista: OTRO existe en los dos catálogos."""
+
+    valor: str
+
+
+class CuentaPorDevolverOut(BaseModel):
+    id: uuid.UUID
+    nombre: str
+    envios_por_devolver: int

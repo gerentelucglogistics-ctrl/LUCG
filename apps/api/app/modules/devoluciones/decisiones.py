@@ -158,6 +158,11 @@ def _salida(
     )
 
 
+def motivos_del_catalogo(s: Session) -> list[MotivoDevolucionOut]:
+    """Los motivos activos para un envío sin intento fallido; «Otro» al final."""
+    return [MotivoDevolucionOut.model_validate(f) for f in s.execute(_MOTIVOS).mappings()]
+
+
 def proponer(s: Session, envio_id: uuid.UUID) -> PropuestaDevolucionOut:
     """Qué bultos entrarían, el motivo derivado si hay intento fallido y el catálogo (D-03, D-04). Solo
     lectura; exige el contexto ya fijado."""
@@ -186,7 +191,7 @@ def proponer(s: Session, envio_id: uuid.UUID) -> PropuestaDevolucionOut:
         motivo_derivado=None
         if motivo is None
         else MotivoDerivadoOut(motivo=motivo.nombre, motivo_crc=motivo.crc, texto=motivo.texto),
-        motivos=[MotivoDevolucionOut.model_validate(f) for f in s.execute(_MOTIVOS).mappings()],
+        motivos=motivos_del_catalogo(s),
         lote=None if lote is None else LoteDevolucionAbiertoOut(id=lote.id, numero=lote.numero),
     )
 
