@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
 
+from app.core.errors import ErrorDominio
 from app.modules.envios.devolucion import AccionDevolucion
 from app.modules.envios.esquemas import ConEstadoPresentado, HoraUTC
 from app.modules.envios.estados import EstadoOperativo
@@ -68,7 +69,18 @@ RazonImpedimento = Literal["CAMBIO", "POR_ESCANEAR"]
 
 
 def _recortar(v: object) -> object:
-    return v.strip() if isinstance(v, str) else v
+    """Sin espacios alrededor. Un sustituto suelto es TEXTO_INVALIDO aquí, como el NUL que rechaza la base:
+    más adentro da otro 422, si el campo es opcional, o un 500, si el texto va en un evento."""
+    if not isinstance(v, str):
+        return v
+    try:
+        v.encode()
+    except UnicodeEncodeError:
+        # Un `ValueError` lo envolvería Pydantic; este llega al manejador con su código.
+        raise ErrorDominio(
+            "TEXTO_INVALIDO", "El texto tiene caracteres que no se pueden guardar.", status=422
+        ) from None
+    return v.strip()
 
 
 def _recortar_u_omitir(v: object) -> object:
