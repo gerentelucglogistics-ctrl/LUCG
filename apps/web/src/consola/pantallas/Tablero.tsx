@@ -15,6 +15,7 @@ import { ListaPaginada, SinConector } from "../lib/componentes";
 import { esCuentaSinConector } from "../lib/conector";
 import {
   pedirVencimientosXlsx,
+  useAccionesDevolucion,
   useNombreMunicipio,
   usePendientes,
   useResumen,
@@ -26,12 +27,18 @@ import { descargar } from "../lib/descargar";
 import { textoControl } from "../lib/etiquetas";
 import { fechaHora, textoMulta } from "../lib/formato";
 import { ENLACE, SIN_CONEXION, SIN_DESCARGA, TODOS, textoFallo } from "../lib/textos";
+import {
+  rutaLoteDevolucion,
+  TEXTOS_DEVOLVER,
+  TEXTOS_TARJETA,
+  TEXTOS_VENCIDOS_DEVOLUCION,
+} from "../lib/textosDevolucion";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 
-type Pantalla = "pendientes" | "vencidos" | "tarde";
-const PANTALLAS: Pantalla[] = ["pendientes", "vencidos", "tarde"];
+type Pantalla = "pendientes" | "vencidos" | "vencidos-devolucion" | "tarde";
+const PANTALLAS: Pantalla[] = ["pendientes", "vencidos", "vencidos-devolucion", "tarde"];
 const RANGOS: RangoPendiente[] = ["0", "1", "2", "3-5", "6+"];
 
 type Pendiente = NonNullable<ReturnType<typeof usePendientes>["data"]>["items"][number];
@@ -52,10 +59,35 @@ function useEnlaceEnvio() {
   return (id: string) => `/consola/envios/${id}${conCuenta}`;
 }
 
-function Marcas({ marcas }: { marcas: string[] }) {
-  if (marcas.length === 0) return "—";
+/** Qué cambia en cada tipo de vencimiento. `Record` completo: un tipo nuevo de la API no compila sin su entrada. */
+const VISTAS: Record<
+  TipoVencimiento,
+  {
+    etiqueta: string;
+    vacioTitulo: string;
+    vacioInstruccion?: string;
+    nota?: string;
+    conEntregado?: boolean;
+    conLote?: boolean;
+  }
+> = {
+  VENCIDO: { etiqueta: "Envíos vencidos", vacioTitulo: "No hay envíos vencidos" },
+  VENCIDO_EN_DEVOLUCION: {
+    etiqueta: TEXTOS_VENCIDOS_DEVOLUCION.pestana,
+    vacioTitulo: TEXTOS_VENCIDOS_DEVOLUCION.vacioTitulo,
+    vacioInstruccion: TEXTOS_VENCIDOS_DEVOLUCION.vacioInstruccion,
+    nota: TEXTOS_VENCIDOS_DEVOLUCION.nota,
+    conLote: true,
+  },
+  TARDE: { etiqueta: "Entregados tarde", vacioTitulo: "No hay envíos entregados tarde", conEntregado: true },
+};
+const INSTRUCCION_VENCIDOS = "Cuando un envío pase su fecha límite aparecerá aquí con su retraso y su multa.";
+
+function Marcas({ marcas, porDevolver = false }: { marcas: string[]; porDevolver?: boolean }) {
+  if (marcas.length === 0 && !porDevolver) return "—";
   return (
     <span className="flex flex-wrap gap-1">
+      {porDevolver ? <InsigniaMarca texto={TEXTOS_DEVOLVER.marcaPorDevolver} /> : null}
       {marcas.map((m) => (
         <InsigniaMarca key={m} texto={textoControl(m)} />
       ))}
@@ -169,6 +201,9 @@ function VistaVencimientos({ cuentaId, tipo }: { cuentaId: string | undefined; t
   const consulta = useVencimientos(cuentaId, tipo, posicion);
   const enlace = useEnlaceEnvio();
   const municipio = useNombreMunicipio();
+  const { conCuenta } = useParamsUrl();
+  const verLote = useAccionesDevolucion().puede("devoluciones.ver");
+  const vista = VISTAS[tipo];
   const [ocupado, setOcupado] = useState(false);
   const [falloDescarga, setFalloDescarga] = useState<string | null>(null);
 
@@ -197,13 +232,32 @@ function VistaVencimientos({ cuentaId, tipo }: { cuentaId: string | undefined; t
     },
     { clave: "estado", titulo: "Estado", celda: (e) => <InsigniaEstado nombre={e.estado_nombre} grupo={e.grupo_panel} /> },
     { clave: "limite", titulo: "Fecha límite", celda: (e) => fechaHora(e.fecha_limite) },
-    ...(tipo === "TARDE"
+    ...(vista.conEntregado
       ? [{ clave: "entregado", titulo: "Entregado", celda: (e: Vencimiento) => (e.entregado_en ? fechaHora(e.entregado_en) : "—") }]
       : []),
     { clave: "retraso", titulo: "Retraso", numerica: true, celda: (e) => `${e.dias_retraso} d (${e.retraso_horas} h)` },
     { clave: "multa", titulo: "Multa", numerica: true, celda: (e) => textoMulta(e.multa_estado, e.multa_monto) },
     { clave: "municipio", titulo: "Municipio", celda: (e) => municipio(e.municipio_codigo) },
-    { clave: "marcas", titulo: "Marcas", celda: (e) => <Marcas marcas={e.marcas} /> },
+    { clave: "marcas", titulo: "Marcas", celda: (e) => <Marcas marcas={e.marcas} porDevolver={e.por_devolver} /> },
+    ...(vista.conLote
+      ? [
+          {
+            clave: "lote",
+            titulo: TEXTOS_VENCIDOS_DEVOLUCION.columnaLote,
+            celda: (e: Vencimiento) => {
+              if (e.lote_numero === null) return "—";
+              const texto = TEXTOS_TARJETA.enlaceLote(e.lote_numero);
+              return verLote && e.lote_id ? (
+                <Link to={rutaLoteDevolucion(e.lote_id, conCuenta)} className={ENLACE}>
+                  {texto}
+                </Link>
+              ) : (
+                texto
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   const multa = consulta.data?.multa;
@@ -225,16 +279,14 @@ function VistaVencimientos({ cuentaId, tipo }: { cuentaId: string | undefined; t
         </div>
       </div>
       {falloDescarga ? <Aviso tipo="error">{falloDescarga}</Aviso> : null}
+      {vista.nota ? <p className="text-sm text-ink">{vista.nota}</p> : null}
       <ListaPaginada
         consulta={consulta}
         columnas={columnas}
         claveFila={(e) => e.envio_id}
-        etiqueta={tipo === "VENCIDO" ? "Envíos vencidos" : "Entregados tarde"}
+        etiqueta={vista.etiqueta}
         alPaginar={(p) => poner({ posicion: String(p) })}
-        vacio={{
-          titulo: tipo === "VENCIDO" ? "No hay envíos vencidos" : "No hay envíos entregados tarde",
-          instruccion: "Cuando un envío pase su fecha límite aparecerá aquí con su retraso y su multa.",
-        }}
+        vacio={{ titulo: vista.vacioTitulo, instruccion: vista.vacioInstruccion ?? INSTRUCCION_VENCIDOS }}
       />
     </div>
   );
@@ -271,6 +323,7 @@ export default function Tablero() {
       r.ultima_entrega_importada === null &&
       r.pendientes === 0 &&
       r.vencidos === 0 &&
+      (r.vencidos_en_devolucion ?? 0) === 0 &&
       r.entregados_tarde === 0 &&
       r.sin_plazo === 0;
     if (sinCifras) {
@@ -285,6 +338,8 @@ export default function Tablero() {
     }
 
     const multa = textoMulta(r.multa.estado, r.multa.total, r.multa.leyenda);
+    // Una API anterior al grupo (durante un despliegue) no trae el campo: ni tarjeta en 0 ni «incluye».
+    const enDevolucion: number | undefined = r.vencidos_en_devolucion;
     return (
       <>
         {r.ultima_entrega_importada ? (
@@ -299,6 +354,11 @@ export default function Tablero() {
           <div data-testid="indicador-vencidos" className="contents">
             <TarjetaIndicador etiqueta="Vencidos" cifra={String(r.vencidos)} />
           </div>
+          {enDevolucion === undefined ? null : (
+            <div data-testid="indicador-vencidos-devolucion" className="contents">
+              <TarjetaIndicador etiqueta={TEXTOS_VENCIDOS_DEVOLUCION.tarjeta} cifra={String(enDevolucion)} />
+            </div>
+          )}
           <div data-testid="indicador-tarde" className="contents">
             <TarjetaIndicador etiqueta="Entregados tarde" cifra={String(r.entregados_tarde)} />
           </div>
@@ -306,7 +366,11 @@ export default function Tablero() {
             <TarjetaIndicador etiqueta="Sin plazo" cifra={String(r.sin_plazo)} detalle="Envíos sin llegada importada" />
           </div>
           <div data-testid="indicador-multa" className="contents">
-            <TarjetaIndicador etiqueta="Multa estimada" cifra={multa} />
+            <TarjetaIndicador
+              etiqueta="Multa estimada"
+              cifra={multa}
+              detalle={enDevolucion === undefined ? undefined : TEXTOS_VENCIDOS_DEVOLUCION.detalleMulta}
+            />
           </div>
         </div>
         <Pestanas
@@ -315,6 +379,11 @@ export default function Tablero() {
           pestanas={[
             { valor: "pendientes", titulo: "Pendientes", contenido: <VistaPendientes cuentaId={cuentaId} porRango={r.pendientes_por_rango} /> },
             { valor: "vencidos", titulo: "Vencidos", contenido: <VistaVencimientos cuentaId={cuentaId} tipo="VENCIDO" /> },
+            {
+              valor: "vencidos-devolucion",
+              titulo: TEXTOS_VENCIDOS_DEVOLUCION.pestana,
+              contenido: <VistaVencimientos cuentaId={cuentaId} tipo="VENCIDO_EN_DEVOLUCION" />,
+            },
             { valor: "tarde", titulo: "Entregados tarde", contenido: <VistaVencimientos cuentaId={cuentaId} tipo="TARDE" /> },
           ]}
         />

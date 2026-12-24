@@ -86,6 +86,7 @@ export const PANTALLAS_REALES: PantallaReal[] = [
         pendientes_por_rango: {},
         pendientes_sin_llegada: 0,
         vencidos: 0,
+        vencidos_en_devolucion: 0,
         entregados_tarde: 0,
         sin_plazo: 0,
         multa: { estado: "POR_CONFIRMAR", tipo: null, total: null, leyenda: "por confirmar: gerencia" },

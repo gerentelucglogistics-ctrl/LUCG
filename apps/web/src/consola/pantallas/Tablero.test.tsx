@@ -29,6 +29,7 @@ const RESUMEN = {
   pendientes_por_rango: { "0": 4, "1": 3, "2": 2, "3-5": 2, "6+": 1 },
   pendientes_sin_llegada: 0,
   vencidos: 3,
+  vencidos_en_devolucion: 2,
   entregados_tarde: 4,
   sin_plazo: 2,
   multa: { estado: "POR_CONFIRMAR", tipo: null, total: null, leyenda: "por confirmar: gerencia" },
@@ -71,6 +72,9 @@ const VENCIMIENTO = {
   multa_monto: "50000",
   municipio_codigo: null,
   marcas: [],
+  por_devolver: false,
+  lote_id: null,
+  lote_numero: null,
 };
 const vencimientos = (items: unknown[] = [VENCIMIENTO]) => ({
   data: {
@@ -133,7 +137,7 @@ describe("Tablero", () => {
 
   it("sin entregas importadas ni cifras muestra el vacío con instrucción", async () => {
     responder({
-      data: { ...RESUMEN, ultima_entrega_importada: null, ultima_importacion_entregas: null, pendientes: 0, vencidos: 0, entregados_tarde: 0, sin_plazo: 0 },
+      data: { ...RESUMEN, ultima_entrega_importada: null, ultima_importacion_entregas: null, pendientes: 0, vencidos: 0, vencidos_en_devolucion: 0, entregados_tarde: 0, sin_plazo: 0 },
     });
     renderConConsulta(<Tablero />, { ruta: "/consola/imile" });
     expect(await screen.findByText(/Carga un archivo de llegada o de entregas/)).toBeInTheDocument();
@@ -341,6 +345,128 @@ describe("Tablero: pendientes, vencimientos y descarga", () => {
       expect(screen.getByRole("button", { name: "Descargar .xlsx" })).toBeDisabled();
       expect(screen.getByText("La descarga no está disponible sin conexión.")).toBeInTheDocument();
     });
+  });
+});
+
+const EN_DEVOLUCION = {
+  ...VENCIMIENTO,
+  envio_id: "e3",
+  guia: "IM777",
+  tipo: "VENCIDO_EN_DEVOLUCION",
+  estado_operativo: "EN_DEVOLUCION",
+  estado_nombre: "En devolución",
+  grupo_panel: "en-devolucion",
+  entregado_en: null,
+  lote_id: "l7",
+  lote_numero: 7,
+};
+const CEROS = {
+  ultima_entrega_importada: null,
+  ultima_importacion_entregas: null,
+  pendientes: 0,
+  vencidos: 0,
+  vencidos_en_devolucion: 0,
+  entregados_tarde: 0,
+  sin_plazo: 0,
+};
+const conPermisos = (permisos: string[]) => ({
+  "/api/v1/yo": { data: { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg", permisos } },
+});
+
+describe("Tablero: vencidos en devolución (D-16)", () => {
+  const NOTA = "La multa sigue corriendo hasta que la cuenta recibe la devolución (por confirmar: gerencia).";
+
+  it("muestra la tarjeta después de «Vencidos» y la multa dice que incluye los envíos en devolución", async () => {
+    responder({ data: RESUMEN });
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1" });
+    const tarjeta = await screen.findByTestId("indicador-vencidos-devolucion");
+    expect(tarjeta).toHaveTextContent("Vencidos en devolución");
+    expect(tarjeta).toHaveTextContent("2");
+    expect(screen.getByTestId("indicador-vencidos").nextElementSibling).toBe(tarjeta);
+    expect(screen.getByTestId("indicador-multa")).toHaveTextContent("Incluye los envíos en devolución");
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Pendientes",
+      "Vencidos",
+      "Vencidos en devolución",
+      "Entregados tarde",
+    ]);
+  });
+
+  it("la pestaña pide su tipo y muestra la nota, el lote con enlace y la multa del conjunto", async () => {
+    responder(
+      { data: RESUMEN },
+      { "/api/v1/seguimiento/vencimientos": vencimientos([EN_DEVOLUCION]), ...conPermisos(["devoluciones.ver"]) },
+    );
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1&tab=vencidos-devolucion" });
+    const enlaces = await screen.findAllByRole("link", { name: "Lote N.º 7" });
+    expect(enlaces[0]).toHaveAttribute("href", "/consola/bodega/devoluciones/lotes/l7?cuenta=c1");
+    expect(llamadas("/api/v1/seguimiento/vencimientos")[0]?.[1].params.query.tipo).toBe("VENCIDO_EN_DEVOLUCION");
+    expect(screen.getByRole("tab", { name: "Vencidos en devolución" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(NOTA)).toBeInTheDocument();
+    expect(screen.getByTestId("multa-conjunto")).toHaveTextContent("por confirmar: gerencia");
+    expect(screen.queryByText("Entregado", { selector: "th" })).not.toBeInTheDocument();
+  });
+
+  it("sin permiso de devoluciones el lote se ve sin enlace", async () => {
+    responder({ data: RESUMEN }, { "/api/v1/seguimiento/vencimientos": vencimientos([EN_DEVOLUCION]) });
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1&tab=vencidos-devolucion" });
+    expect(await screen.findAllByText("Lote N.º 7")).not.toHaveLength(0);
+    expect(screen.queryByRole("link", { name: "Lote N.º 7" })).not.toBeInTheDocument();
+  });
+
+  it("las otras pestañas no llevan la nota ni la columna «Lote»", async () => {
+    responder({ data: RESUMEN });
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1&tab=vencidos" });
+    await screen.findAllByRole("link", { name: "IM999" });
+    expect(screen.queryByText(NOTA)).not.toBeInTheDocument();
+    expect(screen.queryByText("Lote")).not.toBeInTheDocument();
+  });
+
+  it("descarga el .xlsx de su tipo", async () => {
+    responder(
+      { data: RESUMEN },
+      { "/api/v1/seguimiento/vencimientos.xlsx": { data: new Blob(["x"]), response: new Response(null) } },
+    );
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1&tab=vencidos-devolucion" });
+    await userEvent.click(await screen.findByRole("button", { name: "Descargar .xlsx" }));
+    await waitFor(() => expect(clic).toHaveBeenCalled());
+    const [, opciones] = llamadas("/api/v1/seguimiento/vencimientos.xlsx")[0] as [string, { params: { query: unknown } }];
+    expect(opciones.params.query).toEqual({ cuenta_id: "c1", tipo: "VENCIDO_EN_DEVOLUCION" });
+  });
+
+  it("sin envíos en el grupo muestra su vacío", async () => {
+    responder({ data: RESUMEN }, { "/api/v1/seguimiento/vencimientos": vencimientos([]) });
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1&tab=vencidos-devolucion" });
+    expect(await screen.findByText("No hay envíos vencidos en devolución")).toBeInTheDocument();
+  });
+
+  it("un vencido por devolver muestra la marca «Por devolver» en «Marcas»", async () => {
+    responder(
+      { data: RESUMEN },
+      { "/api/v1/seguimiento/vencimientos": vencimientos([{ ...VENCIMIENTO, tipo: "VENCIDO", por_devolver: true }]) },
+    );
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1&tab=vencidos" });
+    expect(await screen.findAllByText("Por devolver")).not.toHaveLength(0);
+  });
+
+  it("con todo en cero salvo el grupo en devolución sí muestra las cifras", async () => {
+    responder({ data: { ...RESUMEN, ...CEROS, vencidos_en_devolucion: 1 } });
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1" });
+    expect(await screen.findByTestId("indicador-vencidos-devolucion")).toHaveTextContent("1");
+    expect(screen.queryByText("Aún no hay envíos de IMILE")).not.toBeInTheDocument();
+  });
+
+  it("si la API no trae el campo no pinta la tarjeta ni dice que la multa lo incluye", async () => {
+    const anterior: Record<string, unknown> = { ...RESUMEN };
+    delete anterior.vencidos_en_devolucion;
+    responder({ data: anterior });
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1" });
+    await screen.findByTestId("indicador-pendientes");
+    expect(screen.queryByTestId("indicador-vencidos-devolucion")).not.toBeInTheDocument();
+    expect(screen.getByTestId("indicador-multa")).not.toHaveTextContent("Incluye los envíos en devolución");
   });
 });
 
