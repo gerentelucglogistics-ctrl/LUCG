@@ -1,23 +1,41 @@
-import { Aviso, Boton, Campo } from "@lucg/ui";
+import { Aviso, Boton, Campo, DialogoConfirmacion, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { Camera, CameraOff } from "lucide-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Link } from "react-router-dom";
 import { Camara } from "../lib/Camara";
-import { Cifra } from "../lib/componentes";
-import { useLeerLote, type AccionLote, type useLoteDevolucion } from "../lib/consultas";
+import { useIntencion } from "../lib/clave";
+import { Cifra, LineaSinConexion, ListaPaginada } from "../lib/componentes";
+import {
+  useAnularLote,
+  useBultosLote,
+  useCerrarLote,
+  useFaltantesLote,
+  useLeerLote,
+  useQuitarBulto,
+  type AccionLote,
+  type useLoteDevolucion,
+} from "../lib/consultas";
+import { fechaHora } from "../lib/formato";
 import { senalLectura } from "../lib/senal";
+import { ENLACE } from "../lib/textos";
 import {
   BORDE_RESULTADO_LOTE,
   TEXTOS_LOTE,
+  TEXTOS_CERRADO,
   textoErrorDevolucion,
+  textoRazonCierre,
   textoResultadoLote,
 } from "../lib/textosDevolucion";
 import { useEnLinea } from "../lib/useEnLinea";
+import { useParamsUrl } from "../lib/useParamsUrl";
 
 // Lote abierto (D-07, D-08; UI-SPEC, superficie 3): armar por escaneo, revisar y cerrar. Qué entra, qué falta, qué
 // bloquea el cierre y todas las cifras vienen de la API (regla 5).
 
 export type FichaLote = NonNullable<ReturnType<typeof useLoteDevolucion>["data"]>;
 type Respuesta = Awaited<ReturnType<ReturnType<typeof useLeerLote>["mutateAsync"]>>;
+type Bulto = FichaLote["cambiaron"][number];
+type Faltante = NonNullable<ReturnType<typeof useFaltantesLote>["data"]>["items"][number];
 
 const T = TEXTOS_LOTE;
 
@@ -32,7 +50,69 @@ type Props = {
   alCerrar: (numero: number) => void;
 };
 
-export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro }: Props) {
+export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro, alCerrar }: Props) {
+  const enLinea = useEnLinea();
+  const quitar = useQuitarBulto(lote.id);
+  const cerrar = useCerrarLote(lote.id);
+  const anular = useAnularLote(lote.id);
+  const intencionAnular = useIntencion();
+  // El cierre no lleva cuerpo: una sola clave, también al reintentar (regla 4).
+  const [claveCierre] = useState(() => crypto.randomUUID());
+  // La clave de cada retiro dura hasta que pasa: un bulto que vuelve a entrar se quita con otra.
+  const clavesRetiro = useRef(new Map<string, string>());
+  const [quitado, setQuitado] = useState<string | null>(null);
+  const [dialogo, setDialogo] = useState<"cerrar" | "anular" | null>(null);
+  const escanea = acciones.includes("ESCANEAR");
+  const enfocar = () => setTimeout(() => campo.current?.focus(), 0);
+
+  function abrirDialogo(cual: "cerrar" | "anular") {
+    // El diálogo devuelve el foco a lo que lo tenía al abrirse.
+    campo.current?.focus();
+    setDialogo(cual);
+  }
+
+  function retirar(b: Bulto) {
+    const clave = clavesRetiro.current.get(b.bulto_id) ?? crypto.randomUUID();
+    clavesRetiro.current.set(b.bulto_id, clave);
+    setQuitado(null);
+    cerrar.reset();
+    quitar.mutate(
+      { bulto_id: b.bulto_id, clave },
+      {
+        onSuccess: () => {
+          clavesRetiro.current.delete(b.bulto_id);
+          setQuitado(b.codigo_mostrado);
+          enfocar();
+        },
+      },
+    );
+  }
+
+  function confirmarCierre() {
+    setQuitado(null);
+    // Con `mutateAsync`: al refrescarse la ficha esta vista se desmonta antes de que `mutate` llame a sus avisos.
+    cerrar.mutateAsync({ clave: claveCierre }).then((r) => alCerrar(r.numero), enfocar);
+  }
+
+  const columnaQuitar: ColumnaTabla<Bulto>[] = escanea
+    ? [
+        {
+          clave: "acciones",
+          titulo: T.columnas.acciones,
+          celda: (b) => (
+            <Boton
+              variante="secundario"
+              disabled={!enLinea || quitar.isPending || cerrar.isPending}
+              aria-label={T.nombreQuitar(b.codigo_mostrado)}
+              onClick={() => retirar(b)}
+            >
+              {T.quitar}
+            </Boton>
+          ),
+        },
+      ]
+    : [];
+
   return (
     <div className="flex flex-col gap-4">
       <dl className="grid gap-3 sm:grid-cols-3">
@@ -40,9 +120,234 @@ export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro 
         <Cifra clave="por-escanear" etiqueta={T.cifras.porEscanear} valor={lote.avance.por_escanear} />
         <Cifra clave="incompletos" etiqueta={T.cifras.incompletos} valor={lote.avance.envios_incompletos} />
       </dl>
-      {acciones.includes("ESCANEAR") ? (
-        <Lectura lote={lote} campo={campo} pausado={pausado} alCerrarsePorOtro={alCerrarsePorOtro} />
+      {escanea ? (
+        <Lectura
+          lote={lote}
+          campo={campo}
+          pausado={pausado || dialogo !== null}
+          cerrando={cerrar.isPending}
+          alCerrarsePorOtro={alCerrarsePorOtro}
+          alAgregar={() => {
+            clavesRetiro.current.clear();
+            setQuitado(null);
+          }}
+        />
       ) : null}
+
+      {quitado ? <Aviso tipo="ok">{T.quitado(quitado)}</Aviso> : null}
+      {quitar.isError ? <Aviso tipo="error">{textoErrorDevolucion(quitar.error, T.falloQuitar)}</Aviso> : null}
+
+      {lote.cambiaron.length > 0 ? (
+        <Seccion titulo={T.cambiaron(lote.cambiaron.length)}>
+          <Tabla
+            etiqueta={T.cambiaronTitulo}
+            columnas={[
+              columnaGuia<Bulto>(),
+              { clave: "bulto", titulo: T.columnas.bulto, celda: (b) => b.codigo_mostrado },
+              { clave: "razon", titulo: TEXTOS_CERRADO.columnas.situacion, celda: (b) => T.razonCambio(b.estado_nombre) },
+              ...columnaQuitar,
+            ]}
+            filas={lote.cambiaron}
+            claveFila={(b) => b.bulto_id}
+          />
+        </Seccion>
+      ) : null}
+
+      <Faltantes loteId={lote.id} />
+      <EnElLote loteId={lote.id} total={lote.avance.en_lote} columnaQuitar={columnaQuitar} />
+
+      {acciones.includes("CERRAR") || acciones.includes("ANULAR") ? (
+        <Cierre
+          lote={lote}
+          acciones={acciones}
+          cerrando={cerrar.isPending}
+          anulando={anular.isPending}
+          alCerrarLote={() => abrirDialogo("cerrar")}
+          alAnular={() => abrirDialogo("anular")}
+        >
+          {cerrar.isError ? <Aviso tipo="error">{textoErrorDevolucion(cerrar.error, T.falloCierre)}</Aviso> : null}
+          {anular.isError ? <Aviso tipo="error">{textoErrorDevolucion(anular.error, T.falloAnular)}</Aviso> : null}
+        </Cierre>
+      ) : null}
+
+      <DialogoConfirmacion
+        abierto={dialogo === "cerrar"}
+        alCambiarAbierto={(a) => setDialogo(a ? "cerrar" : null)}
+        titulo={T.cerrar}
+        cuerpo={T.confirmacionCierre(lote.avance.en_lote, lote.envios, lote.envios_para_otro_lote)}
+        textoVolver={T.seguirEscaneando}
+        textoConfirmar={T.cerrarLote}
+        variante="principal"
+        alConfirmar={confirmarCierre}
+      />
+      <DialogoConfirmacion
+        abierto={dialogo === "anular"}
+        alCambiarAbierto={(a) => setDialogo(a ? "anular" : null)}
+        titulo={T.anular}
+        cuerpo={T.anularCuerpo}
+        textoVolver={T.volverDialogo}
+        textoConfirmar={T.anular}
+        variante="peligro"
+        pideMotivo
+        alConfirmar={(motivo) => motivo && anular.mutate({ motivo, clave: intencionAnular({ motivo }).clave })}
+      />
+    </div>
+  );
+}
+
+// --- faltantes, bultos y cierre ---
+
+function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h2 id={id} className="font-display text-xl font-bold text-navy-900">
+        {titulo}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function columnaGuia<F extends { envio_id: string; guia: string }>(): ColumnaTabla<F> {
+  return { clave: "guia", titulo: T.columnas.guia, celda: (f) => <EnlaceEnvio id={f.envio_id} guia={f.guia} /> };
+}
+
+function EnlaceEnvio({ id, guia }: { id: string; guia: string }) {
+  const { conCuenta } = useParamsUrl();
+  return (
+    <Link to={`/consola/envios/${id}${conCuenta}`} className={ENLACE}>
+      {guia}
+    </Link>
+  );
+}
+
+/**
+ * Si quitar o escanear dejó vacía la página en la que se está, vuelve a la anterior en vez de decir que la lista está
+ * vacía.
+ */
+function useNoQuedarEnPaginaVacia(
+  d: { items: unknown[]; posicion: number; limite: number } | undefined,
+  posicion: number,
+  setPosicion: (posicion: number) => void,
+) {
+  if (d && d.posicion === posicion && posicion > 0 && d.items.length === 0) {
+    setPosicion(Math.max(0, posicion - d.limite));
+  }
+}
+
+function Faltantes({ loteId }: { loteId: string }) {
+  const [posicion, setPosicion] = useState(0);
+  const consulta = useFaltantesLote(loteId, posicion);
+  useNoQuedarEnPaginaVacia(consulta.data, posicion, setPosicion);
+  return (
+    <Seccion titulo={consulta.data ? T.faltan(consulta.data.total) : T.faltanTitulo}>
+      <ListaPaginada<Faltante>
+        consulta={consulta}
+        etiqueta={T.faltanTitulo}
+        queCargar={T.queCargar.faltan}
+        vacio={{ titulo: T.nadaPorEscanear, instruccion: "" }}
+        columnas={[
+          columnaGuia<Faltante>(),
+          { clave: "referencia", titulo: T.columnas.referencia, celda: (f) => f.referencia ?? "—" },
+          { clave: "avance", titulo: T.columnas.avance, celda: (f) => T.avance(f.en_lote, f.bultos) },
+          { clave: "motivo", titulo: T.columnas.motivo, celda: (f) => f.motivo },
+        ]}
+        claveFila={(f) => f.envio_id}
+        alPaginar={setPosicion}
+      />
+    </Seccion>
+  );
+}
+
+function EnElLote({
+  loteId,
+  total,
+  columnaQuitar,
+}: {
+  loteId: string;
+  total: number;
+  columnaQuitar: ColumnaTabla<Bulto>[];
+}) {
+  const [posicion, setPosicion] = useState(0);
+  const consulta = useBultosLote(loteId, posicion);
+  useNoQuedarEnPaginaVacia(consulta.data, posicion, setPosicion);
+  return (
+    <Seccion titulo={T.enElLote(total)}>
+      <ListaPaginada<Bulto>
+        consulta={consulta}
+        etiqueta={T.enElLoteTitulo}
+        queCargar={T.queCargar.bultos}
+        vacio={{ titulo: T.vacioTitulo, instruccion: T.vacioInstruccion }}
+        columnas={[
+          columnaGuia<Bulto>(),
+          { clave: "bulto", titulo: T.columnas.bulto, celda: (b) => b.codigo_mostrado },
+          { clave: "motivo", titulo: T.columnas.motivo, celda: (b) => b.motivo },
+          {
+            clave: "agregado",
+            titulo: T.columnas.agregado,
+            celda: (b) => `${fechaHora(b.leido_en)}${b.leido_por_nombre ? ` · ${b.leido_por_nombre}` : ""}`,
+          },
+          ...columnaQuitar,
+        ]}
+        claveFila={(b) => b.bulto_id}
+        alPaginar={setPosicion}
+      />
+    </Seccion>
+  );
+}
+
+/** Cerrar y anular; si se puede cerrar y por qué no lo dice la API (regla 5) y lo vuelve a exigir al cerrar. */
+function Cierre({
+  lote,
+  acciones,
+  cerrando,
+  anulando,
+  alCerrarLote,
+  alAnular,
+  children,
+}: {
+  lote: FichaLote;
+  acciones: AccionLote[];
+  cerrando: boolean;
+  anulando: boolean;
+  alCerrarLote: () => void;
+  alAnular: () => void;
+  children: ReactNode;
+}) {
+  const enLinea = useEnLinea();
+  const idRazones = useId();
+  const ocupado = cerrando || anulando;
+  return (
+    <div className="flex flex-col gap-3 border-t border-line pt-4">
+      <div className="flex flex-wrap gap-3">
+        {acciones.includes("CERRAR") ? (
+          <Boton
+            ocupado={cerrando}
+            disabled={!lote.puede_cerrar || !enLinea || ocupado}
+            aria-describedby={lote.razones.length > 0 ? idRazones : undefined}
+            onClick={alCerrarLote}
+          >
+            {T.cerrar}
+          </Boton>
+        ) : null}
+        {acciones.includes("ANULAR") ? (
+          <Boton variante="secundario" ocupado={anulando} disabled={!enLinea || ocupado} onClick={alAnular}>
+            {T.anular}
+          </Boton>
+        ) : null}
+      </div>
+      {acciones.includes("CERRAR") && lote.razones.length > 0 ? (
+        <div id={idRazones} className="flex flex-col gap-1">
+          {lote.razones.map((r) => (
+            <p key={r.codigo} className="text-base text-ink">
+              {textoRazonCierre(r)}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      <LineaSinConexion />
+      {children}
     </div>
   );
 }
@@ -63,12 +368,17 @@ function Lectura({
   lote,
   campo,
   pausado,
+  cerrando,
   alCerrarsePorOtro,
+  alAgregar,
 }: {
   lote: FichaLote;
   campo: RefObject<HTMLInputElement | null>;
   pausado: boolean;
+  /** Con el cierre en curso no se lee: el lote ya no admite más. */
+  cerrando: boolean;
   alCerrarsePorOtro: () => void;
+  alAgregar: () => void;
 }) {
   const enLinea = useEnLinea();
   const leerApi = useLeerLote(lote.id);
@@ -76,7 +386,7 @@ function Lectura({
   const [camara, setCamara] = useState(false);
   /** La última leída primero: es la que se muestra, responda cuando responda la API. */
   const [sesion, setSesion] = useState<Leida[]>([]);
-  const deshabilitado = !enLinea;
+  const deshabilitado = !enLinea || cerrando;
 
   const actualizar = (clave: string, cambio: Partial<Leida>) =>
     setSesion((s) => s.map((l) => (l.clave === clave ? { ...l, ...cambio } : l)));
@@ -87,6 +397,7 @@ function Lectura({
       const respuesta = await leerApi.mutateAsync({ codigo: l.codigo, hora_dispositivo: l.hora, clave: l.clave });
       actualizar(l.clave, { estado: "hecha", respuesta });
       senalLectura(respuesta.resultado === "AGREGADO");
+      if (respuesta.resultado === "AGREGADO") alAgregar();
     } catch (e) {
       senalLectura(false);
       if (e instanceof Error && e.message === "LOTE_NO_ABIERTO") {
@@ -147,7 +458,7 @@ function Lectura({
           </Boton>
           <Boton variante="secundario" disabled={deshabilitado} onClick={() => setCamara((c) => !c)}>
             {camara ? <CameraOff className="size-4" aria-hidden="true" /> : <Camera className="size-4" aria-hidden="true" />}
-            {camara ? "Cerrar cámara" : T.camara}
+            {camara ? T.cerrarCamara : T.camara}
           </Boton>
         </div>
       </form>

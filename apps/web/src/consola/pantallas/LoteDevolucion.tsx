@@ -44,7 +44,7 @@ export default function LoteDevolucion() {
     cuerpo = <Lote key={consulta.data.id} lote={consulta.data} />;
   } else {
     cuerpo = (
-      <EstadoConsulta consulta={consulta} queCargar="el lote" forma="tarjetas">
+      <EstadoConsulta consulta={consulta} queCargar={T.queCargar.lote} forma="tarjetas">
         {() => null}
       </EstadoConsulta>
     );

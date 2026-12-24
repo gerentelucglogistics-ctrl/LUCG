@@ -81,6 +81,7 @@ beforeEach(() => {
   vi.mocked(senalLectura).mockClear();
   apagarCamara.mockClear();
   lectorCamara = undefined;
+  postear({});
   detalle = ficha();
   paginas = {};
   GET.mockImplementation(async (ruta: string, opciones?: { params: { query: { posicion: number } } }) => {
@@ -233,5 +234,241 @@ describe("lote abierto: avance y lectura", () => {
     act(() => onlineManager.setOnline(false));
     expect(screen.getByText(/Armar el lote necesita conexión/)).toBeInTheDocument();
     expect(screen.getByLabelText("Código del bulto")).toBeDisabled();
+  });
+});
+
+const FALTANTES = "/api/v1/devoluciones/lotes/{lote_id}/faltantes";
+const BULTOS = "/api/v1/devoluciones/lotes/{lote_id}/bultos";
+const RETIRO = "/api/v1/devoluciones/lotes/{lote_id}/bultos/{bulto_id}/retiro";
+const CIERRE = "/api/v1/devoluciones/lotes/{lote_id}/cierre";
+const ANULACION = "/api/v1/devoluciones/lotes/{lote_id}/anulacion";
+
+const bulto = (n: number, extra: Record<string, unknown> = {}) => ({
+  bulto_id: `b${n}`,
+  envio_id: `e${n}`,
+  guia: `LUCG-00030${n}`,
+  referencia: null,
+  codigo_mostrado: `CAJA-${n}`,
+  estado_operativo: "RECIBIDO_BODEGA",
+  estado_nombre: "En bodega",
+  motivo: "Rechazado",
+  leido_por_nombre: "Ana Bodega",
+  leido_en: "2026-12-21T15:00:00Z",
+  marcas: [],
+  acciones: [],
+  ...extra,
+});
+
+const faltante = {
+  envio_id: "e9",
+  guia: "LUCG-000900",
+  referencia: "REF-9",
+  motivo: "No estaba",
+  en_lote: 1,
+  bultos: 2,
+  incompleto: true,
+};
+
+const pagina = (items: unknown[], total = items.length) => (posicion: number) => ({ total, posicion, limite: 50, items });
+
+const seccion = (nombre: RegExp | string) => screen.findByRole("region", { name: nombre });
+/** `Tabla` pinta la tabla y las tarjetas; el botón se busca en la fila. */
+const botonQuitar = async (codigo: string) =>
+  within(await screen.findByRole("row", { name: new RegExp(codigo) })).getByRole("button", { name: `Quitar ${codigo}` });
+const botonCerrar = () => screen.findByRole("button", { name: "Cerrar lote y emitir acta" });
+
+async function confirmarCierre() {
+  await userEvent.click(await botonCerrar());
+  const dialogo = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar lote" }));
+}
+
+const ACTA = {
+  numero: 12,
+  cerrada_en: "2026-12-21T15:00:00Z",
+  cerrada_por_nombre: "Ana Bodega",
+  envios: 2,
+  bultos: 3,
+  huella: "abc",
+};
+
+describe("lote abierto: faltantes y bultos", () => {
+  it("cada lista lleva su total en el título y sus columnas", async () => {
+    paginas[FALTANTES] = pagina([faltante], 70);
+    paginas[BULTOS] = pagina([bulto(1)], 3);
+    abrir();
+    const faltan = await seccion("Falta por escanear (70)");
+    const fila = within(faltan).getByRole("row", { name: /LUCG-000900/ });
+    expect(fila).toHaveTextContent("REF-9");
+    expect(fila).toHaveTextContent("1 de 2 bultos");
+    expect(fila).toHaveTextContent("No estaba");
+    const enLote = await seccion("En el lote (3)");
+    expect(await within(enLote).findByRole("row", { name: /CAJA-1/ })).toHaveTextContent("Ana Bodega");
+    expect(screen.queryByRole("region", { name: /Cambiaron/ })).not.toBeInTheDocument();
+  });
+
+  it("cada lista pagina por su cuenta", async () => {
+    paginas[FALTANTES] = pagina([faltante], 70);
+    paginas[BULTOS] = pagina([bulto(1)], 80);
+    abrir();
+    const faltan = await seccion("Falta por escanear (70)");
+    await userEvent.click(await within(faltan).findByRole("button", { name: "Siguiente" }));
+    await waitFor(() => expect(within(faltan).getByText("51–70 de 70")).toBeInTheDocument());
+    const posiciones = (ruta: string) => GET.mock.calls.filter((c) => c[0] === ruta).map((c) => c[1].params.query.posicion);
+    expect(posiciones(FALTANTES)).toContain(50);
+    expect(posiciones(BULTOS)).not.toContain(50);
+  });
+
+  it("vacías, dicen qué pasa", async () => {
+    abrir();
+    expect(await screen.findByText("El lote está vacío")).toBeInTheDocument();
+    expect(screen.getByText("Escanea el primer bulto.")).toBeInTheDocument();
+    expect(await screen.findByText("No falta nada por escanear")).toBeInTheDocument();
+  });
+
+  it("quitar no pide confirmación, avisa y devuelve el foco a la lectura; repetirlo lleva otra clave", async () => {
+    paginas[BULTOS] = pagina([bulto(1)]);
+    abrir();
+    const quitar = () => botonQuitar("CAJA-1");
+    await userEvent.click(await quitar());
+    expect(await screen.findByText("Bulto CAJA-1 quitado del lote.")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(async () => expect(await campo()).toHaveFocus());
+    await userEvent.click(await quitar());
+    await waitFor(() => expect(llamadas(RETIRO)).toHaveLength(2));
+    const [primera, segunda] = llamadas(RETIRO);
+    expect(primera.params.path).toEqual({ lote_id: "l1", bulto_id: "b1" });
+    expect(segunda.params.header["Idempotency-Key"]).not.toBe(primera.params.header["Idempotency-Key"]);
+  });
+
+  it("un retiro que falla lo dice y se repite con la misma clave", async () => {
+    paginas[BULTOS] = pagina([bulto(1)]);
+    postear({ [RETIRO]: [new TypeError("sin red"), ok({})] });
+    abrir();
+    await userEvent.click(await botonQuitar("CAJA-1"));
+    expect(await screen.findByText(/No pudimos quitar el bulto/)).toBeInTheDocument();
+    await userEvent.click(await botonQuitar("CAJA-1"));
+    await screen.findByText("Bulto CAJA-1 quitado del lote.");
+    const [primera, segunda] = llamadas(RETIRO);
+    expect(segunda.params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
+  });
+});
+
+describe("lote abierto: cerrar (D-08)", () => {
+  it.each([
+    [{ codigo: "VACIO", cantidad: 0 }, "El lote está vacío: escanea al menos un bulto."],
+    [{ codigo: "INCOMPLETOS", cantidad: 2 }, /^Hay 2 envíos incompletos\. Escanea los bultos que faltan/],
+    [{ codigo: "CAMBIARON", cantidad: 1 }, "1 bulto cambió desde que se escaneó. Quítalo del lote."],
+  ])("con la razón %o el botón queda deshabilitado y se dice por qué", async (razon, texto) => {
+    detalle = ficha({ puede_cerrar: false, razones: [razon] });
+    abrir();
+    expect(await botonCerrar()).toBeDisabled();
+    expect(screen.getByText(texto)).toBeInTheDocument();
+  });
+
+  it.each([
+    [0, "3 bultos de 2 envíos pasan a devolución y se emite el acta. Después de cerrar no se agrega ni se quita nada."],
+    [
+      4,
+      "3 bultos de 2 envíos pasan a devolución y se emite el acta. Después de cerrar no se agrega ni se quita nada. 4 envíos por devolver quedan para otro lote.",
+    ],
+  ])("la confirmación dice las cifras (%i para otro lote) y se puede volver a escanear", async (fuera, texto) => {
+    detalle = ficha({ envios_para_otro_lote: fuera });
+    abrir();
+    await userEvent.click(await botonCerrar());
+    const dialogo = await screen.findByRole("alertdialog", { name: "Cerrar lote y emitir acta" });
+    expect(within(dialogo).getByText(texto)).toBeInTheDocument();
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Seguir escaneando" }));
+    await waitFor(async () => expect(await campo()).toHaveFocus());
+    expect(llamadas(CIERRE)).toHaveLength(0);
+  });
+
+  it("al cerrar, la misma página pasa a la vista cerrada y avisa", async () => {
+    postear({
+      [CIERRE]: [
+        () => {
+          detalle = ficha({ estado: "CERRADO", puede_cerrar: false, acta: ACTA, acciones_permitidas: [] });
+          return ok({ id: "l1", numero: 12 });
+        },
+      ],
+    });
+    abrir();
+    await confirmarCierre();
+    expect(await screen.findByText("Lote cerrado. Se emitió el acta de devolución N.º 12.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Acta de devolución N.º 12" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Código del bulto")).not.toBeInTheDocument();
+    expect(llamadas(CIERRE)[0].params.header["Idempotency-Key"]).toMatch(UUID);
+  });
+
+  it("LOTE_CAMBIO no cierra, lo dice, muestra lo que cambió y el reintento conserva la clave", async () => {
+    const cambiado = bulto(2, { estado_nombre: "En ruta" });
+    postear({
+      [CIERRE]: [
+        () => {
+          detalle = ficha({ puede_cerrar: false, razones: [{ codigo: "CAMBIARON", cantidad: 1 }], cambiaron: [cambiado] });
+          return falla("LOTE_CAMBIO", 409, { bultos: [{ ...cambiado, razon: "CAMBIO" }] });
+        },
+        ok({ id: "l1", numero: 12 }),
+      ],
+      [RETIRO]: [
+        () => {
+          detalle = ficha();
+          return ok({});
+        },
+      ],
+    });
+    abrir();
+    await confirmarCierre();
+    expect(
+      await screen.findByText("El lote cambió y no se cerró. Quita los bultos marcados y vuelve a cerrar."),
+    ).toBeInTheDocument();
+    const cambiaron = await seccion("Cambiaron desde que se escanearon (1)");
+    const fila = within(cambiaron).getByRole("row", { name: /CAJA-2/ });
+    expect(fila).toHaveTextContent("Ya no puede ir en el lote: En ruta");
+    await userEvent.click(within(fila).getByRole("button", { name: "Quitar CAJA-2" }));
+    await waitFor(async () => expect(await botonCerrar()).toBeEnabled());
+    expect(screen.queryByText(/El lote cambió y no se cerró/)).not.toBeInTheDocument();
+    await confirmarCierre();
+    await screen.findByText("Lote cerrado. Se emitió el acta de devolución N.º 12.");
+    const [primera, segunda] = llamadas(CIERRE);
+    expect(segunda.params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
+  });
+
+  it("mientras cierra, el botón queda ocupado y no se lee", async () => {
+    postear({ [CIERRE]: [() => new Promise(() => undefined)] });
+    abrir();
+    await confirmarCierre();
+    await waitFor(async () => expect(await botonCerrar()).toBeDisabled());
+    expect(screen.getByLabelText("Código del bulto")).toBeDisabled();
+  });
+});
+
+describe("lote abierto: anular", () => {
+  it("pide un motivo de 10 caracteres o más", async () => {
+    postear({
+      [ANULACION]: [
+        () => {
+          detalle = ficha({
+            estado: "ANULADO",
+            anulado_en: "2026-12-21T15:00:00Z",
+            motivo_anulacion: "Se armó por error",
+            acciones_permitidas: [],
+          });
+          return ok({});
+        },
+      ],
+    });
+    abrir();
+    await userEvent.click(await screen.findByRole("button", { name: "Anular lote" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    const confirmar = within(dialogo).getByRole("button", { name: "Anular lote" });
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "Muy corto");
+    expect(confirmar).toBeDisabled();
+    await userEvent.clear(within(dialogo).getByLabelText("Motivo"));
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "Se armó por error");
+    await userEvent.click(confirmar);
+    expect(await screen.findByText(/^Anulado el .*: Se armó por error$/)).toBeInTheDocument();
+    expect(llamadas(ANULACION)[0].body).toEqual({ motivo: "Se armó por error" });
+    expect(llamadas(ANULACION)[0].params.header["Idempotency-Key"]).toMatch(UUID);
   });
 });
