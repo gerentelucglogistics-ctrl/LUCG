@@ -60,6 +60,8 @@ export const TEXTO_RESULTADO_ASIGNACION: Record<ResultadoAsignacion, string> = {
   AGOTADO: "Todos los bultos de este envío ya están en esta hoja.",
   INTENTOS_AGOTADOS: "Intentos agotados: el coordinador debe decidir en «Novedades» antes de asignarlo.",
   EN_PODER_REPARTIDOR: "El bulto sigue en poder del repartidor: primero escanea su retorno a bodega.",
+  POR_DEVOLVER:
+    "El envío está por devolver: no se asigna a una hoja de ruta. Si hay que entregarlo, el coordinador cancela la devolución.",
 };
 
 /** INTENTOS_AGOTADOS con las cifras de la API (D-06): bloquea la asignación, distinto de AGOTADO de 3.1. */
@@ -86,6 +88,7 @@ const TEXTO_SIN_DECISION: Record<MotivoSinDecision, string> = {
   AGOTADO: "Retornado · intentos agotados: espera al coordinador",
   DANO: "Retornado · bulto dañado: espera al coordinador",
   SIN_ZONA: "Retornado · el envío no tiene zona: espera al coordinador",
+  POR_DEVOLVER: "Retornado · el envío está por devolver: espera su lote de devolución",
 };
 
 /** Texto de un RETORNADO según la decisión automática que tomó (o no) la API. */
@@ -155,6 +158,8 @@ const TEXTO_ERROR: Record<string, string> = {
   NO_ES_DE_ESTA_HOJA: "El bulto no está en esta hoja de ruta.",
   // 409 del ASIGNADO (CR-02): el mismo texto que el resultado de la lectura.
   EN_PODER_REPARTIDOR: TEXTO_RESULTADO_ASIGNACION.EN_PODER_REPARTIDOR,
+  // 409 del ASIGNADO y del movimiento (D-01 de 4.1).
+  POR_DEVOLVER: TEXTO_RESULTADO_ASIGNACION.POR_DEVOLVER,
   IDEMPOTENCY_KEY_REUTILIZADA:
     "Un intento anterior con otros datos pudo quedar guardado. Cierra el diálogo y revisa la lista antes de repetirlo.",
 };

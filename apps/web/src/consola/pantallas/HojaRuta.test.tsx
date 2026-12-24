@@ -3,7 +3,11 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ErrorApi } from "../lib/errores";
 import { renderConConsulta } from "../lib/prueba";
+import { textoAvisoBulto } from "../lib/textosConflictos";
+import { textoErrorNovedades } from "../lib/textosNovedades";
+import { textoErrorRutas, textoRetornado } from "../lib/textosRutas";
 import fuente from "./HojaRuta.tsx?raw";
 import { HojaRuta } from "./HojaRuta";
 
@@ -18,6 +22,9 @@ vi.mock("../../lib", () => ({
   },
   supabase: {},
 }));
+
+const senalLectura = vi.fn();
+vi.mock("../lib/senal", () => ({ senalLectura: (ok: boolean) => senalLectura(ok) }));
 
 vi.mock("../lib/escaner", () => ({
   iniciarEscaneo: vi.fn(async () => () => undefined),
@@ -163,6 +170,7 @@ beforeEach(() => {
   GET.mockReset();
   POST.mockReset();
   PATCH.mockReset();
+  senalLectura.mockReset();
   act(() => onlineManager.setOnline(true));
 });
 afterEach(() => {
@@ -629,6 +637,36 @@ describe("Intentos agotados y fecha acordada en la asignación (D-06, D-08)", ()
     const campo = await lector();
     await userEvent.type(campo, "LUCG-000123-2{Enter}");
     expect(await screen.findByText("Fecha acordada: 20 dic 2026")).toBeInTheDocument();
+  });
+});
+
+describe("Envío por devolver (4.1, D-01)", () => {
+  const RECHAZO =
+    "El envío está por devolver: no se asigna a una hoja de ruta. Si hay que entregarlo, el coordinador cancela la devolución.";
+
+  it("la lectura POR_DEVOLVER muestra su texto con borde de alerta, suena el error y no asigna", async () => {
+    responder();
+    postear({ [LEER]: [leida("POR_DEVOLVER")] });
+    const campo = await lector();
+    await userEvent.type(campo, "LUCG-000123-2{Enter}");
+    const titulo = await screen.findByText(RECHAZO);
+    expect(titulo.closest("[class*='border-l-4']")).toHaveClass("border-l-estado-alerta");
+    expect(senalLectura).toHaveBeenCalledWith(false);
+    expect(llamadas(ASIGNAR)).toHaveLength(0);
+  });
+
+  it("el 409 de asignar o mover usa el mismo texto que la lectura", () => {
+    expect(textoErrorRutas(new ErrorApi(409, "POR_DEVOLVER"), "Otro")).toBe(RECHAZO);
+  });
+
+  it("el retorno, el aviso de conflicto y la decisión de una novedad tienen su texto", () => {
+    expect(textoRetornado(false, "POR_DEVOLVER")).toBe(
+      "Retornado · el envío está por devolver: espera su lote de devolución",
+    );
+    expect(textoAvisoBulto("EN_DEVOLUCION", "LUCG-000123-1")).toBe("El bulto LUCG-000123-1 está en un lote de devolución.");
+    expect(textoErrorNovedades(new ErrorApi(409, "POR_DEVOLVER"))).toBe(
+      "El envío está por devolver: cancela la devolución antes de decidir.",
+    );
   });
 });
 
