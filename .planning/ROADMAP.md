@@ -936,7 +936,7 @@ Plans:
 
 Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 6/22 plans executed
+**Plans:** 7/22 plans executed
 
 Plans:
 
@@ -946,7 +946,7 @@ Plans:
 - [x] 04.1-04-PLAN.md — (ola 3) módulo devoluciones: motivos, proponer, decidir y cancelar
 - [x] 04.1-05-PLAN.md — (ola 3) marca, acciones y datos de la devolución en Novedades, Retenidos y el envío (API)
 - [x] 04.1-06-PLAN.md — (ola 3) vencidos en devolución, corte de mes, Excel y reconteo
-- [ ] 04.1-07-PLAN.md — (ola 4) marcar varios envíos, lista «Por devolver», motivos y cuentas
+- [x] 04.1-07-PLAN.md — (ola 4) marcar varios envíos, lista «Por devolver», motivos y cuentas
 - [ ] 04.1-08-PLAN.md — (ola 5) lote abierto: abrir, leer, quitar, anular y consultar
 - [ ] 04.1-09-PLAN.md — (ola 6) cierre del lote, acta congelada, concurrencia y tope de bultos medido
 - [ ] 04.1-10-PLAN.md — (ola 7) PDF en el worker y Excel del lote
