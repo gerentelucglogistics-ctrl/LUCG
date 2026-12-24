@@ -338,7 +338,7 @@ def test_estado_derivado_en_la_ficha_la_lista_y_el_filtro(
     esperadas = {"ABIERTO": ABIERTO, "ANULADO": [], "RECIBIDO": [], "SIN_RECIBO": []}
     sin_salida = ["REGISTRAR_SALIDA", "EDITAR_REFERENCIA"]
     esperadas |= {"CERRADO": sin_salida, "LISTO_PARA_RECOGER": sin_salida}
-    assert cuerpo["acciones_permitidas"] == esperadas.get(esperado, ["EDITAR_REFERENCIA"])
+    assert cuerpo["acciones_permitidas"] == esperadas.get(esperado, ["CONFIRMAR_RECIBO", "EDITAR_REFERENCIA"])
     if esperado != "ABIERTO":
         assert (cuerpo["puede_cerrar"], cuerpo["razones"], cuerpo["cambiaron"]) == (False, [], [])
         assert cuerpo["avance"]["por_escanear"] == 0

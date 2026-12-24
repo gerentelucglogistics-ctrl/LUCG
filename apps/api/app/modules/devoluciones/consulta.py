@@ -9,7 +9,7 @@ o un siniestro cambian los bultos sin pasar por el lote.
 """
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 import sentry_sdk
@@ -34,6 +34,7 @@ from app.modules.devoluciones.esquemas import (
     BultoLoteOut,
     CorreoLoteOut,
     CuentaPorDevolverOut,
+    DiferenciaLoteOut,
     EstadoLote,
     FaltanteLoteOut,
     LoteDetalleOut,
@@ -48,9 +49,11 @@ from app.modules.devoluciones.esquemas import (
     PaginaPorDevolver,
     PorDevolverOut,
     RazonCierreOut,
+    ReciboLoteOut,
     SalidaLoteOut,
 )
 from app.modules.envios.devolucion import PARAMETROS_RIGE, RIGE, acciones_devolucion
+from app.modules.envios.estados import EstadoOperativo
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.recepcion.contenido import huella
 from app.modules.recepcion.notificaciones import destinatarios
@@ -151,6 +154,8 @@ _SIN_PENDIENTE_EN_LOTE = (
 _CON_RECIBO = "exists (select 1 from app.recibos_devolucion r where r.lote_id = l.id)"
 #: Estados en los que el lote ya no admite cambios.
 ESTADOS_TERMINADOS: frozenset[EstadoLote] = frozenset({"RECIBIDO", "SIN_RECIBO", "ANULADO"})
+#: Estados en los que el lote salió y le quedan bultos sin recibir.
+ESTADOS_POR_RECIBIR: frozenset[EstadoLote] = frozenset({"CON_SALIDA", "CON_DIFERENCIAS"})
 #: Estado que se muestra de `app.lotes_devolucion l`: el único lugar donde se deriva.
 ESTADO_DERIVADO = (
     "case"
@@ -322,6 +327,11 @@ _CORREO = text(
     " from app.notificaciones where lote_devolucion_id = :l"
     " order by estado = 'FALLIDA', creado_en desc, id desc limit 1"
 )
+_RECIBOS = text(
+    "select r.id, r.registrado_en, r.recibio_nombre, r.fecha_recibo,"
+    " (select count(*) from app.recibo_devolucion_bultos b where b.recibo_id = r.id) as bultos"
+    " from app.recibos_devolucion r where r.lote_id = :l order by r.registrado_en, r.id"
+)
 _CONGELADA = text("select contenido, huella, referencia_aliado from app.lotes_devolucion where id = :l")
 _PDF = text("select contenido is not null as cerrado, pdf_ruta from app.lotes_devolucion where id = :l")
 #: Vigencia de la URL firmada del PDF del acta (T-4.1-28).
@@ -339,7 +349,7 @@ def listar_lotes(
     return PaginaLotes(total=total, posicion=posicion, limite=limite, items=items)
 
 
-def _bultos(
+def bultos_del_lote(
     s: Session,
     lote_id: uuid.UUID,
     estado: EstadoLote,
@@ -384,8 +394,28 @@ def listar_bultos(s: Session, lote_id: uuid.UUID, *, posicion: int, limite: int)
     """Los bultos del lote, por guía (404 si el lote no existe)."""
     estado = resumen(s, lote_id).estado
     total = s.execute(_TOTAL_BULTOS, {"l": lote_id}).scalar_one()
-    items = _bultos(s, lote_id, estado, posicion=posicion, limite=limite)
+    items = bultos_del_lote(s, lote_id, estado, posicion=posicion, limite=limite)
     return PaginaBultosLote(total=total, posicion=posicion, limite=limite, items=items)
+
+
+def bultos_por_confirmar(s: Session, lote_id: uuid.UUID) -> list[BultoLoteOut]:
+    """Todos los bultos que todavía puede traer un recibo, sin paginar (el tope del lote los acota); ninguno
+    si el lote no ha salido (404 si no existe)."""
+    estado = resumen(s, lote_id).estado
+    return pendientes(bultos_del_lote(s, lote_id, estado)) if estado in ESTADOS_POR_RECIBIR else []
+
+
+def pendientes(bultos: Iterable[BultoLoteOut]) -> list[BultoLoteOut]:
+    """Los que siguen EN_DEVOLUCION. Pura."""
+    return [b for b in bultos if b.estado_operativo is EstadoOperativo.EN_DEVOLUCION]
+
+
+def recibos_del_lote(s: Session, lote_id: uuid.UUID, *, ve_quien_recibio: bool) -> list[ReciboLoteOut]:
+    """Los recibos, el primero antes. El nombre y la fecha, solo si quien consulta puede verlos (T-4.1-37)."""
+    recibos = [ReciboLoteOut.model_validate(dict(f)) for f in s.execute(_RECIBOS, {"l": lote_id}).mappings()]
+    if ve_quien_recibio:
+        return recibos
+    return [r.model_copy(update={"recibio_nombre": None, "fecha_recibo": None}) for r in recibos]
 
 
 def listar_faltantes(s: Session, lote_id: uuid.UUID, *, posicion: int, limite: int) -> PaginaFaltantesLote:
@@ -420,7 +450,7 @@ def impedimentos(s: Session, lote_id: uuid.UUID, cuenta_id: uuid.UUID) -> list[B
         BultoImpedimentoOut(
             bulto_id=b.bulto_id, guia=b.guia, codigo_mostrado=b.codigo_mostrado, razon="CAMBIO"
         )
-        for b in _bultos(s, lote_id, "ABIERTO", solo_cambiados=True)
+        for b in bultos_del_lote(s, lote_id, "ABIERTO", solo_cambiados=True)
     ]
     for f in s.execute(_SIN_ESCANEAR, {"l": lote_id, "c": cuenta_id, **PARAMETROS_RIGE}):
         codigo = codigo_de(f, f.guia)
@@ -495,6 +525,8 @@ def acciones_del_lote(estado: EstadoLote, *, correo_fallido: bool = False) -> li
     acciones: list[AccionLote] = []
     if estado in ("CERRADO", "LISTO_PARA_RECOGER"):
         acciones.append("REGISTRAR_SALIDA")
+    if estado in ESTADOS_POR_RECIBIR:
+        acciones.append("CONFIRMAR_RECIBO")
     if correo_fallido:
         acciones.append("REENVIAR_CORREO")
     if estado not in ESTADOS_TERMINADOS:
@@ -510,25 +542,31 @@ def _correo(s: Session, lote_id: uuid.UUID, cuenta_id: uuid.UUID) -> CorreoLoteO
     return CorreoLoteOut.model_validate({**fila, "sin_correos": sin_correos})
 
 
-def detalle(s: Session, lote_id: uuid.UUID) -> LoteDetalleOut:
-    """La ficha del lote con su avance y lo que impide cerrarlo, o su acta (404 si no existe; 500
-    INTEGRIDAD_LOTE si el acta no coincide con su huella)."""
+def detalle(s: Session, lote_id: uuid.UUID, *, ve_quien_recibio: bool) -> LoteDetalleOut:
+    """La ficha del lote con su avance y lo que impide cerrarlo, o su acta, sus recibos y sus diferencias (404
+    si no existe; 500 INTEGRIDAD_LOTE si el acta no coincide con su huella)."""
     fila = s.execute(_FICHA, {"l": lote_id}).mappings().one_or_none()
     if fila is None:
         raise LoteNoEncontrado()
     estado: EstadoLote = fila["estado"]
     cambiaron: list[BultoLoteOut] = []
     razones: list[RazonCierreOut] = []
+    recibos: list[ReciboLoteOut] = []
+    diferencias: list[DiferenciaLoteOut] = []
     para_otro = 0
     if estado == "ABIERTO":
         c = cifras(s, lote_id, fila["cuenta_id"])
         avance = AvanceLoteOut.model_validate(dict(c))
         para_otro = c["envios_para_otro_lote"]
-        cambiaron = _bultos(s, lote_id, estado, solo_cambiados=True)
+        cambiaron = bultos_del_lote(s, lote_id, estado, solo_cambiados=True)
         razones = razones_cierre(avance.en_lote, avance.envios_incompletos, len(cambiaron))
     else:
-        total = s.execute(_TOTAL_BULTOS, {"l": lote_id}).scalar_one()
-        avance = AvanceLoteOut(en_lote=total, por_escanear=0, envios_incompletos=0)
+        bultos = bultos_del_lote(s, lote_id, estado)
+        avance = AvanceLoteOut(en_lote=len(bultos), por_escanear=0, envios_incompletos=0)
+        recibos = recibos_del_lote(s, lote_id, ve_quien_recibio=ve_quien_recibio)
+        if estado == "CON_DIFERENCIAS":
+            desde = recibos[0].registrado_en
+            diferencias = [DiferenciaLoteOut(**dict(b), desde=desde) for b in pendientes(bultos)]
     correo = _correo(s, lote_id, fila["cuenta_id"])
     return LoteDetalleOut(
         **fila,
@@ -540,6 +578,8 @@ def detalle(s: Session, lote_id: uuid.UUID) -> LoteDetalleOut:
         acta=_acta(lote_id, fila),
         salida=None if fila["modalidad"] is None else SalidaLoteOut.model_validate(dict(fila)),
         correo=correo,
+        recibos=recibos,
+        diferencias=diferencias,
         acciones_permitidas=acciones_del_lote(
             estado, correo_fallido=correo is not None and correo.estado == "FALLIDA"
         ),

@@ -520,7 +520,7 @@ def test_la_ficha_muestra_la_salida_y_el_correo_sin_direcciones(lote: Lote, pedi
 
     assert pedir(lote_id, datos={**RECOGE, "salida_en": _ahora()}).status_code == 200
     ficha = _ficha(pedir, lote_id)
-    assert ficha["acciones_permitidas"] == ["EDITAR_REFERENCIA"]
+    assert ficha["acciones_permitidas"] == ["CONFIRMAR_RECIBO", "EDITAR_REFERENCIA"]
     assert ficha["salida"]["salida_en"] and ficha["salida"]["registrada_por_nombre"]
 
 
@@ -543,7 +543,7 @@ def test_reenviar_crea_una_notificacion_solo_si_todas_fallaron(
     assert _enviar(s, primera.id, _Falla(CorreoRechazado())) == "FALLIDA"
     ficha = _ficha(pedir, lote_id)
     assert ficha["correo"]["estado"] == "FALLIDA" and ficha["correo"]["sin_correos"] is False
-    assert ficha["acciones_permitidas"] == ["REENVIAR_CORREO", "EDITAR_REFERENCIA"]
+    assert ficha["acciones_permitidas"] == ["CONFIRMAR_RECIBO", "REENVIAR_CORREO", "EDITAR_REFERENCIA"]
 
     assert pedir(lote_id, "notificacion", rol="bodega").status_code == 403
 
@@ -558,7 +558,7 @@ def test_reenviar_crea_una_notificacion_solo_si_todas_fallaron(
     assert len(_notificaciones(s, lote_id)) == 2
     ficha = _ficha(pedir, lote_id)
     assert ficha["correo"]["estado"] == "PENDIENTE"
-    assert ficha["acciones_permitidas"] == ["EDITAR_REFERENCIA"]
+    assert ficha["acciones_permitidas"] == ["CONFIRMAR_RECIBO", "EDITAR_REFERENCIA"]
 
     assert _enviar(s, nueva, TransporteMemoria()) == "ENVIADA"
     r = pedir(lote_id, "notificacion", rol="coordinador")

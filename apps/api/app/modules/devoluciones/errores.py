@@ -188,3 +188,76 @@ class LoteSinSalida(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("LOTE_SIN_SALIDA", "El lote todavía no tiene correo para la cuenta")
+
+
+class ArchivoActaInvalido(ErrorDominio):
+    """El contenido no es un JPEG ni un PDF, diga lo que diga su nombre o su tipo (T-4.1-35). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "ARCHIVO_INVALIDO",
+            "El acta firmada debe ser una foto JPEG o un PDF",
+            status=422,
+            extra={"campo": "archivo"},
+        )
+
+
+class ArchivoActaDemasiadoGrande(ErrorDominio):
+    """La foto o el PDF supera su tope. 413, con el mismo código del tope de la petición (`RutaConTope`)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "ARCHIVO_DEMASIADO_GRANDE",
+            "El archivo supera el máximo: 512 KB para una foto y 5 MB para un PDF",
+            status=413,
+        )
+
+
+class ActaFirmadaNoEncontrada(ErrorDominio):
+    """El recibo nombra un archivo que no se subió para la cuenta del lote. 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "ACTA_FIRMADA_NO_ENCONTRADA",
+            "Sube el acta firmada antes de confirmar el recibo",
+            status=422,
+            extra={"campo": "archivo_sha256"},
+        )
+
+
+class FechaReciboInvalida(ErrorDominio):
+    """La fecha del recibo es anterior a la salida del lote o futura, en días de Bogotá. 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "FECHA_RECIBO_INVALIDA",
+            "La fecha del recibo no es válida",
+            status=422,
+            extra={"campo": "fecha_recibo"},
+        )
+
+
+class ReciboNoPermitido(ErrorDominio):
+    """El lote no ha salido. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("RECIBO_NO_PERMITIDO", "No se puede confirmar el recibo de este lote")
+
+
+class BultosCambiaron(ErrorDominio):
+    """Algún bulto ya no está en devolución (IMILE lo entregó, ya se recibió o es un siniestro): el recibo no
+    escribe nada y dice cuáles en `extra.bultos`. 409."""
+
+    def __init__(self, bultos: Sequence[BultoImpedimentoOut]) -> None:
+        super().__init__(
+            "BULTOS_CAMBIARON",
+            "Algunos bultos cambiaron y el recibo no se registró",
+            extra={"bultos": [b.model_dump(mode="json") for b in bultos]},
+        )
+
+
+class ReciboNoEncontrado(ErrorDominio):
+    """El recibo no existe o no es visible. 404."""
+
+    def __init__(self) -> None:
+        super().__init__("RECIBO_NO_ENCONTRADO", "El recibo no existe", status=404)

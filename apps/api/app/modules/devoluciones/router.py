@@ -10,6 +10,12 @@ Todo el router exige `devoluciones.ver` (también bodega):
 - `GET /devoluciones/lotes/{lote_id}/pdf`: URL firmada del PDF del acta (D-10).
 - `GET /devoluciones/lotes/{lote_id}/exportacion`: el lote cerrado en .xlsx (D-17).
 
+El recibo exige, además, `devoluciones.confirmar` (superadministrador y coordinador; D-11, T-4.1-38):
+- `POST /devoluciones/lotes/{lote_id}/acta-firmada`: sube la foto o el PDF del acta firmada.
+- `GET /devoluciones/lotes/{lote_id}/por-confirmar`: los bultos que puede traer un recibo.
+- `POST /devoluciones/lotes/{lote_id}/recibos` (`Idempotency-Key`): un DEVUELTO por bulto recibido.
+- `GET /devoluciones/recibos/{recibo_id}/acta-firmada`: URL firmada del archivo.
+
 Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadministrador y coordinador; T-4.1-09):
 - `POST /devoluciones/consulta`: qué pasaría con cada código pegado; no escribe.
 - `POST /devoluciones/marcas` (`Idempotency-Key`): varios envíos quedan por devolver.
@@ -39,7 +45,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
@@ -47,12 +53,16 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
+from app.core.permisos import permisos_de
 from app.jobs.worker import encolar_lote_devolucion, encolar_notificacion_async
-from app.modules.devoluciones import consulta, decisiones, exportacion, lecturas, lotes, salida
+from app.modules.conectores.imile.router import RutaConTope
+from app.modules.devoluciones import consulta, decisiones, exportacion, lecturas, lotes, recibos, salida
 from app.modules.devoluciones.esquemas import (
     AbrirLoteIn,
+    ActaFirmadaOut,
     AnularLoteIn,
     AvanceLoteOut,
+    BultoLoteOut,
     CancelarDevolucionIn,
     ConsultaDevolucionIn,
     ConsultaDevolucionOut,
@@ -72,9 +82,12 @@ from app.modules.devoluciones.esquemas import (
     PaginaLotes,
     PaginaPorDevolver,
     PropuestaDevolucionOut,
+    ReciboIn,
+    ReciboOut,
     ReenvioLoteOut,
     ReferenciaLoteIn,
     SalidaLoteIn,
+    UrlActaFirmadaOut,
     UrlPdfLoteOut,
 )
 from app.modules.envios.exportacion import MIME_XLSX
@@ -85,7 +98,13 @@ _puede_decidir = requiere_permiso("devoluciones.decidir")
 _puede_armar = requiere_permiso("devoluciones.armar")
 _puede_confirmar = requiere_permiso("devoluciones.confirmar")
 
-router = APIRouter(prefix="/devoluciones", tags=["devoluciones"], dependencies=[Depends(_puede_ver)])
+# `RutaConTope`: rechaza con 413 un POST demasiado grande antes de leer el multipart del acta firmada.
+router = APIRouter(
+    prefix="/devoluciones",
+    tags=["devoluciones"],
+    dependencies=[Depends(_puede_ver)],
+    route_class=RutaConTope,
+)
 
 LectorDep = Annotated[Principal, Depends(_puede_ver)]
 DecisorDep = Annotated[Principal, Depends(_puede_decidir)]
@@ -150,9 +169,10 @@ def listar_lotes(
 
 @router.get("/lotes/{lote_id}", response_model=LoteDetalleOut, operation_id="devoluciones_lote")
 def ver_lote(lote_id: uuid.UUID, p: LectorDep, s: SesionDep) -> LoteDetalleOut:
-    """Ficha del lote, con su acta si ya se cerró (404 LOTE_NO_ENCONTRADO; 500 INTEGRIDAD_LOTE)."""
+    """Ficha del lote, con su acta si ya se cerró (404 LOTE_NO_ENCONTRADO; 500 INTEGRIDAD_LOTE). Quién
+    recibió y cuándo, solo con `devoluciones.confirmar`."""
     fijar_contexto(s, p)
-    return consulta.detalle(s, lote_id)
+    return consulta.detalle(s, lote_id, ve_quien_recibio="devoluciones.confirmar" in permisos_de(p.roles))
 
 
 @router.get(
@@ -382,3 +402,59 @@ def _reenviar_y_confirmar(
     hecho = salida.reenviar_correo(s, p, lote_id=lote_id, clave=clave)
     s.commit()
     return hecho
+
+
+@router.post(
+    "/lotes/{lote_id}/acta-firmada",
+    response_model=ActaFirmadaOut,
+    status_code=201,
+    # Sin él, el esquema del multipart se publicaría con un nombre derivado de la ruta.
+    operation_id="devoluciones_subir_acta_firmada",
+)
+def subir_acta_firmada(
+    lote_id: uuid.UUID, archivo: UploadFile, p: ConfirmadorDep, s: SesionDep
+) -> ActaFirmadaOut:
+    """Sube la foto (JPEG, 512 KB) o el PDF (5 MB) del acta firmada (404; 413; 422 ARCHIVO_INVALIDO).
+
+    No exige `Idempotency-Key`: la ruta en Storage sale del contenido, así que reenviar los mismos bytes
+    escribe el mismo objeto y devuelve lo mismo.
+    """
+    fijar_contexto(s, p)
+    datos = archivo.file.read(recibos.MAX_BYTES_PDF + 1)
+    return recibos.guardar_acta_firmada(s, lote_id=lote_id, datos=datos)
+
+
+@router.get(
+    "/lotes/{lote_id}/por-confirmar",
+    response_model=list[BultoLoteOut],
+    operation_id="devoluciones_por_confirmar",
+)
+def por_confirmar(lote_id: uuid.UUID, p: ConfirmadorDep, s: SesionDep) -> list[BultoLoteOut]:
+    """Todos los bultos del lote que un recibo puede traer, sin paginar; ninguno si no ha salido (404)."""
+    fijar_contexto(s, p)
+    return consulta.bultos_por_confirmar(s, lote_id)
+
+
+@router.post(
+    "/lotes/{lote_id}/recibos",
+    response_model=ReciboOut,
+    status_code=201,
+    operation_id="devoluciones_registrar_recibo",
+)
+def registrar_recibo(
+    lote_id: uuid.UUID, datos: ReciboIn, p: ConfirmadorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> ReciboOut:
+    """Los bultos recibidos quedan devueltos al remitente, o no se escribe nada (404; 409 RECIBO_NO_PERMITIDO
+    o BULTOS_CAMBIARON, con `extra.bultos`; 422 ACTA_FIRMADA_NO_ENCONTRADA o FECHA_RECIBO_INVALIDA)."""
+    return recibos.registrar_recibo(s, p, lote_id=lote_id, datos=datos, clave=clave)
+
+
+@router.get(
+    "/recibos/{recibo_id}/acta-firmada",
+    response_model=UrlActaFirmadaOut,
+    operation_id="devoluciones_url_acta_firmada",
+)
+def url_acta_firmada(recibo_id: uuid.UUID, p: ConfirmadorDep, s: SesionDep) -> UrlActaFirmadaOut:
+    """URL firmada (300 s) del acta firmada de un recibo (404 RECIBO_NO_ENCONTRADO)."""
+    fijar_contexto(s, p)
+    return recibos.url_acta_firmada(s, recibo_id)

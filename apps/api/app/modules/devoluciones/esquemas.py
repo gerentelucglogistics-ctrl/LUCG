@@ -5,6 +5,7 @@ destinatario ni la observación libre. `motivo` y `motivo_crc` van siempre en ca
 """
 
 import uuid
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
@@ -16,6 +17,8 @@ from app.modules.recepcion.esquemas import CodigoLeido, EstadoNotificacion
 
 #: Tope de códigos o envíos de un marcado (T-4.1-17).
 MAX_CODIGOS = 200
+#: Tope de bultos de un recibo. No baja aunque baje el de los lotes: los ya cerrados se tienen que recibir.
+MAX_BULTOS_RECIBO = 500
 
 EstadoDevolucion = Literal["POR_DEVOLVER", "EN_LOTE", "CANCELADA"]
 ResultadoConsulta = Literal[
@@ -45,8 +48,15 @@ ResultadoLecturaLote = Literal[
 ]
 #: Lo que la consola puede ofrecer sobre un lote, según su estado (regla 5).
 AccionLote = Literal[
-    "ESCANEAR", "CERRAR", "ANULAR", "REGISTRAR_SALIDA", "REENVIAR_CORREO", "EDITAR_REFERENCIA"
+    "ESCANEAR",
+    "CERRAR",
+    "ANULAR",
+    "REGISTRAR_SALIDA",
+    "CONFIRMAR_RECIBO",
+    "REENVIAR_CORREO",
+    "EDITAR_REFERENCIA",
 ]
+MimeActaFirmada = Literal["image/jpeg", "application/pdf"]
 Modalidad = Literal["LUCG_ENVIA", "CUENTA_RECOGE"]
 MarcaBulto = Literal["DIFERENCIA", "ENTREGADO_POR_IMILE"]
 CodigoRazonCierre = Literal["VACIO", "INCOMPLETOS", "CAMBIARON"]
@@ -287,6 +297,46 @@ class SalidaLoteIn(BaseModel):
         return self
 
 
+class ActaFirmadaOut(BaseModel):
+    """El archivo subido: los dos valores viajan después con el recibo."""
+
+    archivo_sha256: str
+    archivo_mime: MimeActaFirmada
+
+
+class ReciboIn(BaseModel):
+    """Lo que la cuenta firmó (D-11). Los bultos que falten siguen en devolución (D-12)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    archivo_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    archivo_mime: MimeActaFirmada
+    recibio_nombre: Annotated[
+        str, BeforeValidator(_recortar), StringConstraints(min_length=1, max_length=120)
+    ]
+    fecha_recibo: date
+    bultos: Annotated[list[uuid.UUID], Field(min_length=1, max_length=MAX_BULTOS_RECIBO)]
+
+
+class ReciboOut(BaseModel):
+    """El recibo registrado, sin el nombre de quien recibió."""
+
+    id: uuid.UUID
+    lote_id: uuid.UUID
+    fecha_recibo: date
+    bultos: int
+
+
+class ReciboLoteOut(BaseModel):
+    """Un recibo en la ficha del lote. `recibio_nombre` y `fecha_recibo` solo con `devoluciones.confirmar`."""
+
+    id: uuid.UUID
+    registrado_en: HoraUTC
+    bultos: int
+    recibio_nombre: str | None
+    fecha_recibo: date | None
+
+
 class ReenvioLoteOut(BaseModel):
     """La notificación que queda por enviar."""
 
@@ -371,6 +421,12 @@ class BultoLoteOut(ConEstadoPresentado):
     marcas: list[MarcaBulto]
 
 
+class DiferenciaLoteOut(BultoLoteOut):
+    """Un bulto que salió y no llegó con el recibo (D-12); `desde` es la hora del primer recibo del lote."""
+
+    desde: HoraUTC
+
+
 class PaginaBultosLote(BaseModel):
     total: int
     posicion: int
@@ -441,7 +497,7 @@ class ActaLoteOut(BaseModel):
 class LoteDetalleOut(LoteResumenOut):
     """La ficha del lote. `cambiaron`, `envios_para_otro_lote` y `razones` son solo del lote abierto; `acta`,
     solo del que ya se cerró; `pdf_listo` dice si ya se puede pedir su PDF. `salida` y `correo` faltan
-    mientras el lote no salga ni quede listo para recoger."""
+    mientras el lote no salga ni quede listo para recoger. `diferencias` es solo de CON_DIFERENCIAS."""
 
     abierto_por_nombre: str | None
     cerrado_en: HoraUTC | None
@@ -456,7 +512,17 @@ class LoteDetalleOut(LoteResumenOut):
     pdf_listo: bool
     salida: SalidaLoteOut | None
     correo: CorreoLoteOut | None
+    recibos: list[ReciboLoteOut]
+    diferencias: list[DiferenciaLoteOut]
     acciones_permitidas: list[AccionLote]
+
+
+class UrlActaFirmadaOut(BaseModel):
+    """URL firmada de solo lectura de la foto o el PDF del acta firmada."""
+
+    url: str
+    expira_en_segundos: int
+    archivo_mime: MimeActaFirmada
 
 
 class UrlPdfLoteOut(BaseModel):
