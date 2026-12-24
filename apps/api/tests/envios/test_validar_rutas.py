@@ -24,6 +24,7 @@ from app.modules.envios.errores import (
     HojaDeOtroRepartidor,
     HojaInvalida,
     IntentosAgotados,
+    PorDevolver,
     ZonaRequerida,
 )
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
@@ -48,6 +49,7 @@ from tests.envios.conftest import (
     zona_de_catalogo,
 )
 from tests.fabricas import crear_actor, crear_contrato, crear_cuenta
+from tests.fabricas_devoluciones import cancelar_por_devolver, sembrar_por_devolver
 from tests.fabricas_rutas import crear_hoja, crear_repartidor_con_usuario, vehiculo_apto
 
 E = EstadoOperativo
@@ -334,6 +336,59 @@ def test_asignado_sin_intentos_no_esta_agotado(sesion_lucg: Session, actores: Ac
     hoja = _hoja_nueva(s)
     _asignar(s, actores, envio, hoja)
     assert _hojas(s, envio) == [("ASIGNADO", hoja.id)] * 2
+
+
+# --- ASIGNADO de un envío por devolver (D-01 de 4.1, ADR-035 §3) ----------------------------------------
+
+
+def test_asignado_por_devolver_409(sesion_lucg: Session, actores: Actores) -> None:
+    """D-01, T-4.1-07: `registrar_evento` directo, sin pasar por `hojas_ruta`, rechaza el envío entero y cada
+    bulto sin dejar rastro. Con la decisión cancelada (D-06) el mismo evento entra."""
+    s = sesion_lucg
+    envio, bultos = _disponible(s, actores)
+    decision = sembrar_por_devolver(s, envio, actores["coordinador"])
+    hoja = _hoja_nueva(s)
+    payload = payload_rutas(T.ASIGNADO, hoja)
+    completo = de_usuario(actores, T.ASIGNADO, envio_id=envio, payload=payload)
+    for ev in (
+        completo,
+        de_usuario(actores, T.ASIGNADO, envio_id=envio, bulto_id=bultos[0], payload=payload),
+    ):
+        assert _codigo(_rechaza(s, envio, ev, PorDevolver)) == ("POR_DEVOLVER", 409)
+    assert PorDevolver().detalle == "El envío está por devolver: no se asigna a una hoja de ruta"
+    cancelar_por_devolver(s, decision, actores["coordinador"])
+    registrar_evento(s, completo)
+    assert _hojas(s, envio) == [("ASIGNADO", hoja.id)] * 2
+    comparar_con_derivacion(s, envio)
+
+
+def test_asignado_por_devolver_antes_que_los_intentos(sesion_lucg: Session, actores: Actores) -> None:
+    """Agotado y por devolver: gana POR_DEVOLVER; un intento extra no lo saca de ahí."""
+    s = sesion_lucg
+    envio, hoja = _agotado_reprogramado(s, actores)
+    retornar_bulto(s, actores, envio, None, hoja)
+    _decidir(s, actores, envio, {"decision": "REINTENTAR"})
+    sembrar_por_devolver(s, envio, actores["coordinador"])
+    payload = payload_rutas(T.ASIGNADO, _hoja_nueva(s))
+    _rechaza(s, envio, de_usuario(actores, T.ASIGNADO, envio_id=envio, payload=payload), PorDevolver)
+    _decidir(s, actores, envio, {"decision": "INTENTO_EXTRA", "motivo": "La cuenta autoriza otra visita"})
+    _rechaza(s, envio, de_usuario(actores, T.ASIGNADO, envio_id=envio, payload=payload), PorDevolver)
+
+
+def test_asignado_reprogramado_por_devolver_vuelve_primero(sesion_lucg: Session, actores: Actores) -> None:
+    """El bulto que sigue con el repartidor da EN_PODER_REPARTIDOR aunque el envío esté por devolver."""
+    s = sesion_lucg
+    envio, hoja = _agotado_reprogramado(s, actores)
+    retornar_bulto(s, actores, envio, bultos_detalle(s, envio)[0]["id"], hoja)
+    sembrar_por_devolver(s, envio, actores["coordinador"])
+    ev = de_usuario(
+        actores,
+        T.ASIGNADO,
+        envio_id=envio,
+        bulto_id=bultos_detalle(s, envio)[1]["id"],
+        payload=payload_rutas(T.ASIGNADO, _hoja_nueva(s)),
+    )
+    _rechaza(s, envio, ev, EnPoderRepartidor)
 
 
 # --- DESASIGNADO --------------------------------------------------------------------------------------

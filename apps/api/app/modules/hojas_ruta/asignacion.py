@@ -22,6 +22,10 @@ INTENTOS_AGOTADOS en toda puerta (asignar y mover). En ASIGNABLE va la fecha aco
 sigue bajo custodia de un repartidor (el REPROGRAMADO) se lee EN_PODER_REPARTIDOR con su hoja vigente: vuelve
 primero a bodega (CR-02 de la revisión de 3.4).
 
+Por devolver (D-01 de 4.1, ADR-035 §3): un bulto que se asignaría, está en otra hoja o se puede devolver, de
+un envío con una decisión de devolver que rige, se lee POR_DEVOLVER antes de mirar los intentos. Es solo
+presentación: el ASIGNADO lo rechaza `registrar_evento` con 409 POR_DEVOLVER, también al mover.
+
 Los avisos no bloquean (D-10, D-11): ZONA_FUERA (municipio del envío fuera de los del repartidor, solo si su
 lista no está vacía, P5), SIN_ZONA, VENCIDO / VENCE_HOY (fecha límite contra `ahora` del servidor, en Bogotá),
 CAPACIDAD_SUPERADA (bultos de la hoja + 1 > capacidad del vehículo) y OTRA_HOJA (otro bulto del envío en la
@@ -44,6 +48,7 @@ from app.core.idempotency import idempotente
 from app.modules.bodega.comun import bloquear_envio
 from app.modules.bodega.errores import BultoNoEncontrado
 from app.modules.bodega.esquemas import CandidatoBultoOut
+from app.modules.envios.devolucion import ADMITE_DEVOLVER, por_devolver
 from app.modules.envios.errores import HojaCerrada, HojaInvalida, TransicionInvalida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
@@ -229,6 +234,10 @@ def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime)
             **comun,
         )
     en_otra = b.estado == _ASIGNADO and d["vigente_id"] is not None
+    if (asignable or en_otra or b.estado in ADMITE_DEVOLVER) and por_devolver(s, b.envio_id):
+        return LecturaAsignacionOut(
+            resultado="POR_DEVOLVER", otra_hoja=_otra_hoja(d, "vigente") if en_otra else None, **comun
+        )
     if asignable or en_otra or b.estado == _DEVUELTO:
         # CR-01: la política en el día de la hoja (la de mañana se llena hoy), como el ASIGNADO. WR-01:
         # también antes de EN_OTRA_HOJA, porque mover registra un ASIGNADO que la política rechazaría.
