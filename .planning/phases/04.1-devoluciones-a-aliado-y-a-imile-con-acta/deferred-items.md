@@ -10,9 +10,9 @@
 
 ## Plan 12
 
-- El motivo del siniestro es texto libre y queda en el payload de SINIESTRO como `soporte`. La vista de cuenta de
-  `/envios/{id}` lo muestra, porque `_PAYLOAD_INTERNO_POR_TIPO` (`envios/consulta.py`) no lo incluye, y también lo ven bodega
-  y los repartidores con `envios.ver`. Hasta ahora ninguna ruta registraba SINIESTRO. Falta decidir si la cuenta debe verlo.
+- **Arreglado después del plan 12:** el motivo del siniestro (`soporte`, texto libre) salía en la vista de cuenta de
+  `/envios/{id}`. Ahora se oculta como los demás textos internos (IN-02 de 3.4); la cuenta sigue viendo el evento y el valor
+  cobrado. Bodega y repartidores con `envios.ver` ven el motivo, igual que los otros textos internos.
 - `registrar_evento` no valida la forma del payload de DEVUELTO (`recibo_id`, `fecha_recibo`). Hoy lo registra solo
   `devoluciones/recibos.py`, que siempre lo arma bien. Si otra puerta llega a hacerlo, la validación debe ir en
   `envios/servicio.py`, como la de SINIESTRO.

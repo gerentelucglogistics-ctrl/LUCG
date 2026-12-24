@@ -116,11 +116,13 @@ _PAYLOAD_INTERNO = (
 )
 # IN-02 de la revisión de 3.4: los textos libres internos de la fase 3.4 (la observación del FALTANTE que
 # confirma la bodega y el motivo del intento extra del coordinador) pueden nombrar al repartidor o razones
-# internas; la cuenta ve el evento pero no ese texto. Por tipo: el motivo y la observación de BLOQUEADO y
+# internas; la cuenta ve el evento pero no ese texto. Igual el motivo del SINIESTRO de una devolución (4.1),
+# que se guarda como `soporte`; el valor cobrado sí lo ve. Por tipo: el motivo y la observación de BLOQUEADO y
 # DESBLOQUEADO (cuarentena, D-08 de 2.2) siguen como estaban.
 _PAYLOAD_INTERNO_POR_TIPO: dict[str, tuple[str, ...]] = {
     "FALTANTE": ("observacion",),
     "NOVEDAD_DECISION": ("motivo",),
+    "SINIESTRO": ("soporte",),
 }
 # D-10 (ADR-031 §6, Pitfall 3): el documento del receptor de una entrega se guarda en el payload del
 # INTENTO_EXITOSO pero no sale en NINGUNA vista que muestre eventos (interna, de cuenta, custodia). Solo
