@@ -26,3 +26,9 @@
   daba. La ficha del lote ahora trae `envios` (los que tienen algún bulto dentro) y el cliente está regenerado.
 - `BultoImpedimentoOut` (`extra.bultos` de LOTE_CAMBIO y BULTOS_CAMBIARON) no sale en el OpenAPI: su forma está escrita a
   mano en `apps/web/src/consola/lib/textosDevolucion.ts` (`BultoImpedimento`).
+
+## Plan 15
+
+- `CierreMes.test.tsx`, «los enlaces de un bloqueo abren la cuenta del ítem»: falló una vez al correr la suite web en tres
+  partes simultáneas (no encontró el enlace a tiempo). Pasó sola con su archivo y en la parte repetida. Es anterior a este
+  plan. Posible prueba inestable con la máquina cargada.
