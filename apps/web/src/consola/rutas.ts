@@ -40,6 +40,7 @@ import Equivalencias from "./pantallas/Equivalencias";
 import Diagnostico from "./pantallas/Diagnostico";
 import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Liquidacion from "./pantallas/Liquidacion";
+import LoteDevolucion from "./pantallas/LoteDevolucion";
 import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
 import { HojaRuta } from "./pantallas/HojaRuta";
@@ -174,6 +175,15 @@ export const rutasConsola: RutaConsola[] = [
   },
   // Devoluciones (4.1, D-07): vale para cualquier cuenta, por eso no lleva conector. Las de detalle van ocultas.
   { path: "bodega/devoluciones", texto: "Devoluciones", Icono: Undo2, seccion: "Bodega", Pantalla: Devoluciones, permiso: "devoluciones.ver" },
+  {
+    path: "bodega/devoluciones/lotes/:id",
+    texto: "Lote de devolución",
+    Icono: Undo2,
+    seccion: "Bodega",
+    Pantalla: LoteDevolucion,
+    permiso: "devoluciones.ver",
+    oculta: true,
+  },
   // Rutas (fase 3.1, hojas de ruta y vehículos (ADR-029)): después de Bodega, con la que comparte el armado de las hojas;
   // «Buscar envío» sigue siendo el índice de la bodega (Pitfall 10).
   { path: "rutas/hojas", texto: "Hojas de ruta", Icono: IconoRuta, seccion: "Rutas", Pantalla: HojasRuta, permiso: "hojas_ruta.ver" },
