@@ -9,6 +9,7 @@ fallar() { echo "FALLO $1"; fallos=$((fallos + 1)); }
 # --- Parte estática: configuración, exclusiones y versión fijada (D-01, D-02, D-03, SC1) ---
 python3 -I - <<'PY' || fallar "configuración, exclusiones o versión fijada"
 import json
+import pathlib
 import re
 import sys
 import tomllib
@@ -29,9 +30,11 @@ def leer(ruta):
 texto = leer("scripts/contrato-api/schemathesis.toml")
 cfg = tomllib.loads(texto)
 
-# D-03: solo la fase fuzzing y sin ids tomados de respuestas. Comparación exacta: una fase nueva encendida falla.
+# D-03: solo la fase fuzzing y sin ids tomados de respuestas, tampoco en coverage (la enciende CONTRATO_FASES).
+# Comparación exacta: una fase nueva encendida falla.
+SIN_IDS = {"extra-data-sources": {"responses": False}}
 exigir(
-    cfg.get("phases") == {"enabled": False, "fuzzing": {"enabled": True, "extra-data-sources": {"responses": False}}},
+    cfg.get("phases") == {"enabled": False, "fuzzing": {"enabled": True, **SIN_IDS}, "coverage": SIN_IDS},
     f"phases no es el esperado: {cfg.get('phases')}",
 )
 
@@ -86,6 +89,22 @@ exigir([p["version"] for p in paquetes if p["name"] == "schemathesis"] == ["4.36
 for paquete in paquetes:
     archivos = paquete.get("wheels", []) + ([paquete["sdist"]] if "sdist" in paquete else [])
     exigir(archivos and all(a.get("hash") for a in archivos), f"uv.lock: {paquete['name']} tiene archivos sin hash")
+
+# SC1, SC2, D-04, D-07: el paso de e2e-dev llama al script y nada tapa su fallo.
+bloques = re.split(r"(?m)^(?=      - )", leer(".github/workflows/e2e-dev.yml"))
+contrato = [b for b in bloques if "name: Contrato de API (Schemathesis)" in b]
+exigir(len(contrato) == 1, "e2e-dev.yml debe tener un solo paso de contrato")
+lineas_paso = "".join(contrato).splitlines()
+SI = "        if: ${{ !cancelled() && steps.humo.outcome == 'success' }}"
+for linea in (SI, "        timeout-minutes: 5", "        run: bash scripts/contrato-api.sh dev"):
+    exigir(linea in lineas_paso, f"paso de contrato: falta «{linea.strip()}»")
+exigir(
+    not any(("||" in x and x != SI) or "continue-on-error" in x for x in lineas_paso),
+    "paso de contrato: algo tapa su fallo (|| o continue-on-error)",
+)
+exigir(any("name: Humo" in b and "        id: humo" in b.splitlines() for b in bloques), "el paso Humo no tiene id: humo")
+for ruta in pathlib.Path(".github/workflows").glob("*.yml"):
+    exigir("E2E_TOKEN_ADMIN" not in leer(ruta), f"{ruta}: E2E_TOKEN_ADMIN ya no se usa")
 
 for f in fallas:
     print(" -", f, file=sys.stderr)

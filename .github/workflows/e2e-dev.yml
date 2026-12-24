@@ -58,7 +58,6 @@ jobs:
       E2E_PASS_REPARTIDOR_16: ${{ secrets.E2E_PASS_REPARTIDOR_16 }}
       E2E_USER_REPARTIDOR_17: ${{ secrets.E2E_USER_REPARTIDOR_17 }}
       E2E_PASS_REPARTIDOR_17: ${{ secrets.E2E_PASS_REPARTIDOR_17 }}
-      E2E_TOKEN_ADMIN: ${{ secrets.E2E_TOKEN_ADMIN }}
       # Usuarios externos de las cuentas e2e A y B (plan 2.1-17); sin ellos rls-externos.spec.ts se salta.
       E2E_USER_CUENTA_A: ${{ secrets.E2E_USER_CUENTA_A }}
       E2E_PASS_CUENTA_A: ${{ secrets.E2E_PASS_CUENTA_A }}
@@ -71,6 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Humo
+        id: humo
         run: ./scripts/smoke.sh dev
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -91,11 +91,15 @@ jobs:
           path: playwright-report
           if-no-files-found: ignore
           retention-days: 7
+      # El contrato corre aunque Playwright falle: basta con que Humo haya pasado.
       - uses: astral-sh/setup-uv@v10.4.0
+        if: ${{ !cancelled() && steps.humo.outcome == 'success' }}
+        with: { python-version: "3.12" }
+      # Falla ante cualquier 5xx o sesión rota; las exclusiones están en scripts/contrato-api/schemathesis.toml.
       - name: Contrato de API (Schemathesis)
-        run: |
-          uvx schemathesis run "$BASE_URL_API/openapi.json" --checks all --hypothesis-max-examples=30 \
-            --header "Authorization: Bearer ${E2E_TOKEN_ADMIN}" || true
+        if: ${{ !cancelled() && steps.humo.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash scripts/contrato-api.sh dev
       - name: Resumen
         if: always()
         run: |
