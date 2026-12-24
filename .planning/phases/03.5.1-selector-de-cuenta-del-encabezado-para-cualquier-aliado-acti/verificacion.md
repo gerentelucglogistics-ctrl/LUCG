@@ -49,8 +49,9 @@ Con el MCP de Supabase, solo `select`, antes de fusionar (2026-12-23):
 | (2) Importaciones por tipo de cuenta: `app.importaciones` unida a `app.cuentas`, agrupada por `tipo` | ALIADO 40, DIRECTO 2 (se esperaban las de «E2E Cuenta B») |
 | (3) ALIADO activas y conector de la primera con contrato vigente por nombre | 3 activas, 2 con conector; la primera **usa** el conector |
 
-**Nota para jaras97 (supuesto A1):** no se comprobó en prod que ninguna cuenta que no sea ALIADO tenga importaciones o DA
-sin confirmar. Si las hubiera, la guarda impide resolverlas por `/equivalencias` y bloquearían el cierre de mes.
+**Supuesto A1 en prod:** el desarrollador corrió la consulta (1) en prod para cuentas que no son ALIADO e informó **0** DA sin
+confirmar (2026-12-23, antes de aprobar prod). El agente no accedió a prod. Las importaciones de cuentas que no son ALIADO no se
+contaron en prod; si las hubiera, dejarían de verse en la consola, sin bloquear el cierre.
 
 ## Ciclo 1
 
@@ -115,7 +116,21 @@ La organización de Sentry no se consultó desde la sesión. Sustituto, como en 
 
 | Supuesto | Observado |
 |---|---|
-| A1 | En dev, 0 DA sin confirmar en cualquier tipo de cuenta. **Sin comprobar en prod** (nota para jaras97 arriba) |
+| A1 | En dev, 0 DA sin confirmar en cualquier tipo de cuenta. En prod, 0 en cuentas que no son ALIADO, según la consulta que corrió el desarrollador |
 | A2 | La siembra de dev terminó con la guía de la Cuenta B lista |
 | A3 | Falso en parte: se ajustaron pruebas de pantallas IMILE durante la fase |
 | A4 | Hay índice por `cuenta_id` en `app.importaciones` (migración 0006) y la guarda es una consulta por clave. No se midió el tiempo |
+
+## Ciclo 2 y promoción
+
+PR del ciclo 2: #113
+
+PR de promoción: #114
+
+| Paso | Evidencia |
+|---|---|
+| Ciclo 2 (solo documentos) | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/113, commit `2d33fbc`; run 51467724983: sin código nuevo, migraciones, API y e2e saltados (ADR-017) |
+| Promoción | https://github.com/gerentelucglogistics-ctrl/LUCG/pull/114, fusionado por `lucglogisticsbot` con `scripts/promover-prod.sh`; merge commit `a5ec8c2094646d63b6dc12bae85ad1bbf1f8c2a5` |
+| Primer intento | No fusionó: el check `web` del push a dev (run 51467724850) falló al compilar `apps/site`, que no resolvió la fuente de `next/font/google`. Las pruebas pasaron, el sitio no cambió desde prod y la otra corrida del mismo commit pasó. Se repitió ese trabajo: verde |
+| Despliegue a prod | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51471847231, en `waiting` al escribir esto: espera la aprobación de jaras97 |
+| Runs de prod anteriores sin resolver | Entre los 10 últimos, ninguno en espera. La fase no trae migraciones |
