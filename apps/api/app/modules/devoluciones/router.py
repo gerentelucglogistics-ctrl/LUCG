@@ -15,6 +15,8 @@ El recibo exige, además, `devoluciones.confirmar` (superadministrador y coordin
 - `GET /devoluciones/lotes/{lote_id}/por-confirmar`: los bultos que puede traer un recibo.
 - `POST /devoluciones/lotes/{lote_id}/recibos` (`Idempotency-Key`): un DEVUELTO por bulto recibido.
 - `GET /devoluciones/recibos/{recibo_id}/acta-firmada`: URL firmada del archivo.
+- `POST /devoluciones/lotes/{lote_id}/bultos/{bulto_id}/siniestro` (`Idempotency-Key`): lo que no
+  llegó (D-12).
 
 Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadministrador y coordinador; T-4.1-09):
 - `POST /devoluciones/consulta`: qué pasaría con cada código pegado; no escribe.
@@ -87,6 +89,7 @@ from app.modules.devoluciones.esquemas import (
     ReenvioLoteOut,
     ReferenciaLoteIn,
     SalidaLoteIn,
+    SiniestroIn,
     UrlActaFirmadaOut,
     UrlPdfLoteOut,
 )
@@ -458,3 +461,21 @@ def url_acta_firmada(recibo_id: uuid.UUID, p: ConfirmadorDep, s: SesionDep) -> U
     """URL firmada (300 s) del acta firmada de un recibo (404 RECIBO_NO_ENCONTRADO)."""
     fijar_contexto(s, p)
     return recibos.url_acta_firmada(s, recibo_id)
+
+
+@router.post(
+    "/lotes/{lote_id}/bultos/{bulto_id}/siniestro",
+    response_model=LoteResumenOut,
+    operation_id="devoluciones_declarar_siniestro",
+)
+def declarar_siniestro(
+    lote_id: uuid.UUID,
+    bulto_id: uuid.UUID,
+    datos: SiniestroIn,
+    p: ConfirmadorDep,
+    s: SesionDep,
+    clave: ClaveIdempotencia,
+) -> LoteResumenOut:
+    """El bulto queda siniestrado, haya o no un recibo del lote (404 LOTE_NO_ENCONTRADO o
+    BULTO_NO_ESTA_EN_LOTE; 409 SINIESTRO_NO_PERMITIDO). No genera ningún cargo (D-18)."""
+    return recibos.declarar_siniestro(s, p, lote_id=lote_id, bulto_id=bulto_id, datos=datos, clave=clave)

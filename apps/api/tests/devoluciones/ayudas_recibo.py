@@ -1,16 +1,19 @@
 """Ayudas del recibo y el siniestro (fase 4.1, D-11, D-12, D-15): un lote con salida y sus peticiones."""
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.devoluciones import router as router_devoluciones
 from app.modules.envios.plazos import BOGOTA
 from tests.envios.conftest import Actores
 from tests.fabricas_bodega import crear_envio_bultos
@@ -51,8 +54,19 @@ def crear_lote(s: Session, actores: Actores, n: int = 1, estado: str = "CON_SALI
     return LoteListo(lote, c, [e.envio_id for e in creados], bultos)
 
 
-def crear_consola(api: TestClient, cabeceras: Cabeceras) -> Consola:
-    """`(metodo, ruta, json, rol=, clave=)` bajo `/devoluciones`; `archivo` manda un multipart."""
+@contextmanager
+def consola_de(
+    api: TestClient, cabeceras: Cabeceras, s: Session, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Consola]:
+    """`(metodo, ruta, json, rol=, clave=)` bajo `/devoluciones`; `archivo` manda un multipart. El cierre y la
+    salida usan la sesión de la prueba y no encolan el correo."""
+    from app.main import app
+
+    async def _sin_cola(_: uuid.UUID) -> bool:
+        return True
+
+    monkeypatch.setattr(router_devoluciones, "encolar_notificacion_async", _sin_cola)
+    app.dependency_overrides[router_devoluciones.sesion_sin_transaccion] = lambda: s
 
     def _pedir(
         metodo: str,
@@ -68,7 +82,10 @@ def crear_consola(api: TestClient, cabeceras: Cabeceras) -> Consola:
             return api.request(metodo, URL + ruta, files={"archivo": archivo}, headers=h)
         return api.request(metodo, URL + ruta, json=datos, headers=h)
 
-    return _pedir
+    try:
+        yield _pedir
+    finally:
+        app.dependency_overrides.pop(router_devoluciones.sesion_sin_transaccion, None)
 
 
 def subir(consola: Consola, lote: uuid.UUID, datos: bytes = JPEG) -> dict[str, Any]:

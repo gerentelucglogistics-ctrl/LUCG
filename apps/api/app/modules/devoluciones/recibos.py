@@ -1,8 +1,9 @@
-"""El recibo de la devolución: acta firmada y bultos recibidos (fase 4.1, D-11, D-12; ADR-035 §7).
+"""Cómo termina un bulto que salió: recibo con acta firmada o siniestro (fase 4.1, D-11, D-12; ADR-035 §7).
 
 Es lo único que devuelve un bulto al remitente: no hay aceptación tácita. El archivo se sube primero y su
 sha256 viaja con el recibo. Lo que salió y no llegó sigue EN_DEVOLUCION, como diferencia, hasta que otro
-recibo lo traiga.
+recibo lo traiga o se declare su siniestro. El siniestro no depende de que haya un recibo: sin esa puerta un
+lote perdido completo no terminaría nunca.
 
 El nombre de quien recibió queda solo en `app.recibos_devolucion`: nunca en el evento, la auditoría ni la
 idempotencia (T-4.1-37).
@@ -23,7 +24,7 @@ from app.core.auditoria import auditar
 from app.core.auth import Principal
 from app.core.config import get_settings
 from app.core.db import fijar_contexto
-from app.core.idempotency import idempotente_sin_datos
+from app.core.idempotency import idempotente, idempotente_sin_datos
 from app.modules.devoluciones import consulta, lotes
 from app.modules.devoluciones.errores import (
     ActaFirmadaNoEncontrada,
@@ -34,13 +35,16 @@ from app.modules.devoluciones.errores import (
     FechaReciboInvalida,
     ReciboNoEncontrado,
     ReciboNoPermitido,
+    SiniestroNoPermitido,
 )
 from app.modules.devoluciones.esquemas import (
     ActaFirmadaOut,
     BultoImpedimentoOut,
+    LoteResumenOut,
     MimeActaFirmada,
     ReciboIn,
     ReciboOut,
+    SiniestroIn,
     UrlActaFirmadaOut,
 )
 from app.modules.envios.esquemas import EventoNuevo
@@ -70,6 +74,10 @@ _INSERTAR = text(
 _INSERTAR_BULTOS = text(
     "insert into app.recibo_devolucion_bultos (cuenta_id, recibo_id, lote_id, bulto_id)"
     " select :c, :r, :l, b from unnest(cast(:b as uuid[])) as b"
+)
+_BULTO = text(
+    "select x.envio_id, b.estado::text as estado from app.lote_devolucion_bultos x"
+    " join app.bultos b on b.id = x.bulto_id where x.lote_id = :l and x.bulto_id = :b"
 )
 _RECIBO = text(
     "select r.id, r.lote_id, r.fecha_recibo,"
@@ -241,3 +249,68 @@ def _registrar(s: Session, actor: uuid.UUID, lote_id: uuid.UUID, datos: ReciboIn
         motivo=None,
     )
     return ReciboOut(id=recibo_id, lote_id=lote_id, fecha_recibo=datos.fecha_recibo, bultos=len(recibidos))
+
+
+# --- lo que no llegó (D-12) -------------------------------------------------------------------------------
+
+
+def declarar_siniestro(
+    s: Session,
+    principal: Principal,
+    *,
+    lote_id: uuid.UUID,
+    bulto_id: uuid.UUID,
+    datos: SiniestroIn,
+    clave: str,
+) -> LoteResumenOut:
+    """Declara siniestrado un bulto EN_DEVOLUCION de un lote que salió, haya o no un recibo (404; 409
+    SINIESTRO_NO_PERMITIDO). Solo registra el evento: el cargo PERDIDO es de H6 (D-18, C2)."""
+    fijar_contexto(s, principal)
+    lotes.bloquear_lote(s, lote_id)  # antes que la clave, como en el recibo
+    actor = uuid.UUID(principal.user_id)
+    respuesta = idempotente(
+        s,
+        ambito="devoluciones.lote.siniestro",
+        clave=clave,
+        cuerpo={"lote_id": str(lote_id), "bulto_id": str(bulto_id), **datos.model_dump(mode="json")},
+        ejecutar=lambda: _siniestrar(s, actor, lote_id, bulto_id, datos).model_dump(mode="json"),
+    )
+    return LoteResumenOut.model_validate(respuesta)
+
+
+def _siniestrar(
+    s: Session, actor: uuid.UUID, lote_id: uuid.UUID, bulto_id: uuid.UUID, datos: SiniestroIn
+) -> LoteResumenOut:
+    _bloquear_envios(s, lote_id, [bulto_id])
+    lote = consulta.resumen(s, lote_id)
+    bulto = s.execute(_BULTO, {"l": lote_id, "b": bulto_id}).one_or_none()
+    if bulto is None:
+        raise BultoNoEstaEnLote()
+    if lote.estado not in consulta.ESTADOS_POR_RECIBIR or bulto.estado != "EN_DEVOLUCION":
+        raise SiniestroNoPermitido()
+    valor = format(datos.valor_cobrado, "f")  # sin notación científica
+    registrar_evento(
+        s,
+        EventoNuevo(
+            id=uuid.uuid5(lotes.NAMESPACE_DEVOLUCIONES, f"{lote_id}:{bulto_id}:siniestro"),
+            envio_id=bulto.envio_id,
+            bulto_id=bulto_id,
+            tipo=TipoEvento.SINIESTRO,
+            actor_tipo=ActorTipo.USUARIO,
+            actor_id=actor,
+            payload={"valor_cobrado": valor, "soporte": datos.motivo},
+        ),
+    )
+    despues = consulta.resumen(s, lote_id)
+    # Sin el motivo: queda solo en el evento.
+    auditar(
+        s,
+        actor_id=actor,
+        accion="LOTE_DEVOLUCION_SINIESTRO",
+        objeto=lotes.OBJETO_LOTE,
+        objeto_id=lote_id,
+        antes={"estado": lote.estado},
+        despues={"estado": despues.estado, "bulto_id": bulto_id, "valor_cobrado": valor},
+        motivo=None,
+    )
+    return despues

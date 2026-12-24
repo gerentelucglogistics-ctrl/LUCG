@@ -3,6 +3,7 @@ T-4.1-35..38). Todo por HTTP, con Storage en memoria."""
 
 import hashlib
 import uuid
+from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -19,7 +20,7 @@ from tests.devoluciones.ayudas_recibo import (
     NOMBRE,
     PDF,
     Consola,
-    crear_consola,
+    consola_de,
     crear_lote,
     estados,
     eventos,
@@ -38,8 +39,15 @@ EN_CAMINO = ("EN_DEVOLUCION", "BODEGA")
 
 
 @pytest.fixture
-def consola(api: TestClient, cabeceras: Cabeceras, storage_falso: StorageFalso) -> Consola:
-    return crear_consola(api, cabeceras)
+def consola(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    storage_falso: StorageFalso,
+    sesion_lucg: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[Consola]:
+    with consola_de(api, cabeceras, sesion_lucg, monkeypatch) as c:
+        yield c
 
 
 def _confirmar(consola: Consola, lote: uuid.UUID, cuerpo: dict[str, Any], **kw: Any) -> Any:
@@ -374,3 +382,167 @@ def test_el_nombre_de_quien_recibio_solo_queda_en_el_recibo(
     ).scalar_one()
     assert en_recibo == NOMBRE
     s.execute(text("set local role lucg_api"))
+
+
+# --- el siniestro de lo que no llegó (D-12) ---------------------------------------------------------------
+
+MOTIVO = "El transportador reportó la pérdida"
+
+
+def _siniestro(
+    consola: Consola,
+    lote: uuid.UUID,
+    bulto: uuid.UUID,
+    valor: Any = "150000",
+    motivo: str = MOTIVO,
+    **kw: Any,
+) -> Any:
+    datos = {"valor_cobrado": valor, "motivo": motivo}
+    return consola("POST", f"/lotes/{lote}/bultos/{bulto}/siniestro", datos, **kw)
+
+
+@pytest.mark.parametrize("valor", ["0", "150000", "1500.50"])
+def test_el_siniestro_de_la_ultima_diferencia_termina_el_lote(
+    sesion_lucg: Session, actores: Actores, consola: Consola, valor: str
+) -> None:
+    s = sesion_lucg
+    lote = crear_lote(s, actores, 2)
+    assert _confirmar(consola, lote.id, recibo(consola, lote.id, lote.bultos[:1])).status_code == 201
+    [diferencia] = ficha(consola, lote.id)["diferencias"]
+    assert diferencia["acciones"] == ["DECLARAR_SINIESTRO"]
+
+    r = _siniestro(consola, lote.id, lote.bultos[1], valor)
+    assert (r.status_code, r.json()["estado"]) == (200, "RECIBIDO"), r.text
+    assert estados(s, lote.bultos) == [DEVUELTO, ("SINIESTRADO", "NINGUNA")]
+    assert ficha(consola, lote.id)["diferencias"] == []
+    [evento] = eventos(s, lote.envios, "SINIESTRO")
+    assert evento.payload == {"valor_cobrado": valor, "soporte": MOTIVO}
+    auditada = s.execute(
+        text(
+            "select valor_nuevo from app.auditoria"
+            " where objeto_id = :l and accion = 'LOTE_DEVOLUCION_SINIESTRO'"
+        ),
+        {"l": lote.id},
+    ).scalar_one()
+    assert auditada == {"estado": "RECIBIDO", "bulto_id": str(lote.bultos[1]), "valor_cobrado": valor}
+
+
+@pytest.mark.parametrize(
+    "datos",
+    [
+        {"motivo": MOTIVO},
+        {"valor_cobrado": None, "motivo": MOTIVO},
+        {"valor_cobrado": "-1", "motivo": MOTIVO},
+        {"valor_cobrado": "mucho", "motivo": MOTIVO},
+        {"valor_cobrado": "NaN", "motivo": MOTIVO},
+        {"valor_cobrado": "1.005", "motivo": MOTIVO},
+        {"valor_cobrado": "9" * 30, "motivo": MOTIVO},
+        {"valor_cobrado": "0", "motivo": "  corto  "},
+        {"valor_cobrado": "0", "motivo": "x" * 501},
+    ],
+    ids=["sin-valor", "nulo", "negativo", "texto", "nan", "tres-decimales", "enorme", "corto", "largo"],
+)
+def test_datos_del_siniestro_invalidos(
+    sesion_lucg: Session, actores: Actores, consola: Consola, datos: dict[str, Any]
+) -> None:
+    lote = crear_lote(sesion_lucg, actores)
+    r = consola("POST", f"/lotes/{lote.id}/bultos/{lote.bultos[0]}/siniestro", datos)
+    assert r.status_code == 422, r.text
+    assert estados(sesion_lucg, lote.bultos) == [EN_CAMINO]
+
+
+def test_un_lote_perdido_completo_termina_sin_recibo(
+    sesion_lucg: Session, actores: Actores, consola: Consola
+) -> None:
+    s = sesion_lucg
+    lote = crear_lote(s, actores, 3)
+    items = consola("GET", f"/lotes/{lote.id}/bultos").json()["items"]
+    assert [i["acciones"] for i in items] == [["DECLARAR_SINIESTRO"]] * 3
+    vistos = [_siniestro(consola, lote.id, b).json()["estado"] for b in lote.bultos]
+    assert vistos == ["CON_SALIDA", "CON_SALIDA", "SIN_RECIBO"]
+    assert estados(s, lote.bultos) == [("SINIESTRADO", "NINGUNA")] * 3
+    assert _contar(s, "recibos_devolucion", lote.id) == 0
+    final = ficha(consola, lote.id)
+    assert (final["estado"], final["recibos"], final["acciones_permitidas"]) == ("SIN_RECIBO", [], [])
+
+
+def test_un_siniestro_y_despues_el_recibo_de_los_demas(
+    sesion_lucg: Session, actores: Actores, consola: Consola
+) -> None:
+    s = sesion_lucg
+    lote = crear_lote(s, actores, 3)
+    assert _siniestro(consola, lote.id, lote.bultos[0]).json()["estado"] == "CON_SALIDA"
+    r = _confirmar(consola, lote.id, recibo(consola, lote.id, lote.bultos))
+    assert rechazo(r) == (409, "BULTOS_CAMBIARON")  # el siniestrado ya no se puede recibir
+    assert _confirmar(consola, lote.id, recibo(consola, lote.id, lote.bultos[1:])).status_code == 201
+    assert ficha(consola, lote.id)["estado"] == "RECIBIDO"
+
+
+@pytest.mark.parametrize(
+    "caso", ["CERRADO", "LISTO_PARA_RECOGER", "ya recibido", "ya siniestrado", "terminado"]
+)
+def test_siniestro_no_permitido(sesion_lucg: Session, actores: Actores, consola: Consola, caso: str) -> None:
+    s = sesion_lucg
+    sin_salida = caso in ("CERRADO", "LISTO_PARA_RECOGER")
+    lote = crear_lote(s, actores, 2, caso if sin_salida else "CON_SALIDA")
+    if sin_salida:
+        items = consola("GET", f"/lotes/{lote.id}/bultos").json()["items"]
+        assert [i["acciones"] for i in items] == [[], []]
+    elif caso == "ya siniestrado":
+        assert _siniestro(consola, lote.id, lote.bultos[0]).status_code == 200
+    else:
+        llegan = lote.bultos if caso == "terminado" else lote.bultos[:1]
+        assert _confirmar(consola, lote.id, recibo(consola, lote.id, llegan)).status_code == 201
+    antes = len(eventos(s, lote.envios, "SINIESTRO"))
+    assert rechazo(_siniestro(consola, lote.id, lote.bultos[0])) == (409, "SINIESTRO_NO_PERMITIDO")
+    assert len(eventos(s, lote.envios, "SINIESTRO")) == antes
+
+
+def test_siniestro_de_un_bulto_ajeno_sin_permiso_y_repetido(
+    sesion_lucg: Session, actores: Actores, consola: Consola
+) -> None:
+    s = sesion_lucg
+    lote, otro = crear_lote(s, actores, 2), crear_lote(s, actores)
+    assert rechazo(_siniestro(consola, lote.id, otro.bultos[0])) == (404, "BULTO_NO_ESTA_EN_LOTE")
+    assert _siniestro(consola, lote.id, lote.bultos[0], rol="bodega").status_code == 403
+    assert estados(s, lote.bultos + otro.bultos) == [EN_CAMINO] * 3
+
+    clave = str(uuid.uuid4())
+    primera = _siniestro(consola, lote.id, lote.bultos[0], clave=clave)
+    repetida = _siniestro(consola, lote.id, lote.bultos[0], clave=clave)
+    assert (repetida.status_code, repetida.json()) == (200, primera.json())
+    assert len(eventos(s, lote.envios, "SINIESTRO")) == 1
+    otra = _siniestro(consola, lote.id, lote.bultos[0], "1", clave=clave)
+    assert rechazo(otra) == (422, "IDEMPOTENCY_KEY_REUTILIZADA")
+
+
+def test_ninguna_accion_crea_cargos_y_queda_que_se_devolvio_cuando_y_por_que(
+    sesion_lucg: Session, actores: Actores, consola: Consola
+) -> None:
+    """D-18: cerrar, recibir y siniestrar por sus rutas; los cargos son de 4.2 y H6."""
+    s = sesion_lucg
+
+    def _cargos() -> int:
+        contexto_coordinador(s)
+        return int(s.execute(text("select count(*) from app.cargos")).scalar_one())
+
+    antes = _cargos()
+    lote = crear_lote(s, actores, 2, "ABIERTO")
+    assert consola("POST", f"/lotes/{lote.id}/cierre").status_code == 200
+    salida = {"modalidad": "LUCG_ENVIA", "salida_en": datetime.now(BOGOTA).isoformat()}
+    assert consola("POST", f"/lotes/{lote.id}/salida", salida).status_code == 200
+    assert _confirmar(consola, lote.id, recibo(consola, lote.id, lote.bultos[:1])).status_code == 201
+    assert _siniestro(consola, lote.id, lote.bultos[1]).status_code == 200
+    assert _cargos() == antes
+
+    decisiones = s.execute(
+        text("select estado, lote_id, motivo_codigo from app.devoluciones where envio_id = any(:e)"),
+        {"e": lote.envios},
+    ).all()
+    assert [tuple(d) for d in decisiones] == [("EN_LOTE", lote.id, "SOLICITADO_POR_CUENTA")] * 2
+    motivos = {e.payload["motivo"] for e in eventos(s, lote.envios, "LOTE_DEVOLUCION")}
+    assert motivos == {"Solicitado por la cuenta"}
+    [devuelto] = eventos(s, lote.envios, "DEVUELTO")
+    assert (devuelto.bulto_id, devuelto.payload["fecha_recibo"]) == (lote.bultos[0], hoy())
+    [siniestro] = eventos(s, lote.envios, "SINIESTRO")
+    assert (siniestro.bulto_id, siniestro.payload["soporte"]) == (lote.bultos[1], MOTIVO)

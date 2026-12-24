@@ -6,6 +6,7 @@ destinatario ni la observación libre. `motivo` y `motivo_crc` van siempre en ca
 
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
@@ -56,6 +57,8 @@ AccionLote = Literal[
     "REENVIAR_CORREO",
     "EDITAR_REFERENCIA",
 ]
+#: Lo que se puede hacer con un bulto del lote (D-12).
+AccionBulto = Literal["DECLARAR_SINIESTRO"]
 MimeActaFirmada = Literal["image/jpeg", "application/pdf"]
 Modalidad = Literal["LUCG_ENVIA", "CUENTA_RECOGE"]
 MarcaBulto = Literal["DIFERENCIA", "ENTREGADO_POR_IMILE"]
@@ -77,9 +80,7 @@ def _recortar_u_omitir(v: object) -> object:
 Observacion = Annotated[
     Annotated[str, StringConstraints(max_length=500)] | None, BeforeValidator(_recortar_u_omitir)
 ]
-MotivoCancelacion = Annotated[
-    str, BeforeValidator(_recortar), StringConstraints(min_length=10, max_length=500)
-]
+MotivoLargo = Annotated[str, BeforeValidator(_recortar), StringConstraints(min_length=10, max_length=500)]
 ReferenciaAliado = Annotated[
     Annotated[str, StringConstraints(max_length=100)] | None, BeforeValidator(_recortar_u_omitir)
 ]
@@ -113,7 +114,7 @@ class MarcarIn(BaseModel):
 class CancelarDevolucionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    motivo: MotivoCancelacion
+    motivo: MotivoLargo
 
 
 class BultoDevolucionOut(BaseModel):
@@ -252,7 +253,7 @@ class AbrirLoteIn(BaseModel):
 class AnularLoteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    motivo: MotivoCancelacion
+    motivo: MotivoLargo
 
 
 class ReferenciaLoteIn(BaseModel):
@@ -316,6 +317,15 @@ class ReciboIn(BaseModel):
     ]
     fecha_recibo: date
     bultos: Annotated[list[uuid.UUID], Field(min_length=1, max_length=MAX_BULTOS_RECIBO)]
+
+
+class SiniestroIn(BaseModel):
+    """El bulto que no llegó (D-12). El valor lo cobra la cuenta y admite 0; nunca se propone uno."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    valor_cobrado: Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+    motivo: MotivoLargo
 
 
 class ReciboOut(BaseModel):
@@ -419,6 +429,7 @@ class BultoLoteOut(ConEstadoPresentado):
     leido_por_nombre: str | None
     leido_en: HoraUTC
     marcas: list[MarcaBulto]
+    acciones: list[AccionBulto]
 
 
 class DiferenciaLoteOut(BultoLoteOut):
@@ -497,7 +508,8 @@ class ActaLoteOut(BaseModel):
 class LoteDetalleOut(LoteResumenOut):
     """La ficha del lote. `cambiaron`, `envios_para_otro_lote` y `razones` son solo del lote abierto; `acta`,
     solo del que ya se cerró; `pdf_listo` dice si ya se puede pedir su PDF. `salida` y `correo` faltan
-    mientras el lote no salga ni quede listo para recoger. `diferencias` es solo de CON_DIFERENCIAS."""
+    mientras el lote no salga ni quede listo para recoger. `diferencias` es solo de CON_DIFERENCIAS;
+    `entregados_por_imile`, los que IMILE reportó entregados después de cerrar (D-15): el acta no cambia."""
 
     abierto_por_nombre: str | None
     cerrado_en: HoraUTC | None
@@ -514,6 +526,7 @@ class LoteDetalleOut(LoteResumenOut):
     correo: CorreoLoteOut | None
     recibos: list[ReciboLoteOut]
     diferencias: list[DiferenciaLoteOut]
+    entregados_por_imile: list[BultoLoteOut]
     acciones_permitidas: list[AccionLote]
 
 

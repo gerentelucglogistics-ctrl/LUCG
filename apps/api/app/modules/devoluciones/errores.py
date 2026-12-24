@@ -261,3 +261,10 @@ class ReciboNoEncontrado(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("RECIBO_NO_ENCONTRADO", "El recibo no existe", status=404)
+
+
+class SiniestroNoPermitido(ErrorDominio):
+    """El lote no ha salido o el bulto ya no está en devolución. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("SINIESTRO_NO_PERMITIDO", "El bulto ya no está pendiente en este lote")

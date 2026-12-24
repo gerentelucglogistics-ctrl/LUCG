@@ -354,8 +354,13 @@ def test_estado_derivado_en_la_ficha_la_lista_y_el_filtro(
     otro = "ABIERTO" if esperado != "ABIERTO" else "CERRADO"
     assert ver(cuenta_id=c, estado=otro).json()["total"] == 0
 
-    marcas = [i["marcas"] for i in ver(f"/{lote}/bultos").json()["items"]]
-    assert marcas.count(["DIFERENCIA"]) == diferencias
+    items = ver(f"/{lote}/bultos").json()["items"]
+    assert [i["marcas"] for i in items].count(["DIFERENCIA"]) == diferencias
+    # Con salida, el siniestro se ofrece en cada bulto pendiente; con diferencias, en ellas.
+    con_accion = [i["estado_operativo"] for i in items if i["acciones"] == ["DECLARAR_SINIESTRO"]]
+    pendientes = [i for i in items if i["estado_operativo"] == "EN_DEVOLUCION"]
+    assert len(con_accion) == (len(pendientes) if esperado == "CON_SALIDA" else 0)
+    assert [d["acciones"] for d in cuerpo["diferencias"]] == [["DECLARAR_SINIESTRO"]] * diferencias
 
 
 def test_lista_mas_reciente_primero_paginada_y_filtro_global(

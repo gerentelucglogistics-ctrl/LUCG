@@ -373,6 +373,8 @@ def bultos_del_lote(
             marcas.append("DIFERENCIA")
         if f.por_imile:
             marcas.append("ENTREGADO_POR_IMILE")
+        # Con diferencias, la acción va en ellas y no en la lista de bultos (`detalle`).
+        siniestrable = estado == "CON_SALIDA" and f.estado_operativo == "EN_DEVOLUCION"
         salida.append(
             BultoLoteOut(
                 bulto_id=f.bulto_id,
@@ -385,6 +387,7 @@ def bultos_del_lote(
                 leido_por_nombre=f.leido_por_nombre,
                 leido_en=f.leido_en,
                 marcas=marcas,
+                acciones=["DECLARAR_SINIESTRO"] if siniestrable else [],
             )
         )
     return salida
@@ -553,6 +556,7 @@ def detalle(s: Session, lote_id: uuid.UUID, *, ve_quien_recibio: bool) -> LoteDe
     razones: list[RazonCierreOut] = []
     recibos: list[ReciboLoteOut] = []
     diferencias: list[DiferenciaLoteOut] = []
+    por_imile: list[BultoLoteOut] = []
     para_otro = 0
     if estado == "ABIERTO":
         c = cifras(s, lote_id, fila["cuenta_id"])
@@ -564,9 +568,10 @@ def detalle(s: Session, lote_id: uuid.UUID, *, ve_quien_recibio: bool) -> LoteDe
         bultos = bultos_del_lote(s, lote_id, estado)
         avance = AvanceLoteOut(en_lote=len(bultos), por_escanear=0, envios_incompletos=0)
         recibos = recibos_del_lote(s, lote_id, ve_quien_recibio=ve_quien_recibio)
+        por_imile = [b for b in bultos if "ENTREGADO_POR_IMILE" in b.marcas]
         if estado == "CON_DIFERENCIAS":
-            desde = recibos[0].registrado_en
-            diferencias = [DiferenciaLoteOut(**dict(b), desde=desde) for b in pendientes(bultos)]
+            propios = {"desde": recibos[0].registrado_en, "acciones": ["DECLARAR_SINIESTRO"]}
+            diferencias = [DiferenciaLoteOut(**{**dict(b), **propios}) for b in pendientes(bultos)]
     correo = _correo(s, lote_id, fila["cuenta_id"])
     return LoteDetalleOut(
         **fila,
@@ -580,6 +585,7 @@ def detalle(s: Session, lote_id: uuid.UUID, *, ve_quien_recibio: bool) -> LoteDe
         correo=correo,
         recibos=recibos,
         diferencias=diferencias,
+        entregados_por_imile=por_imile,
         acciones_permitidas=acciones_del_lote(
             estado, correo_fallido=correo is not None and correo.estado == "FALLIDA"
         ),
