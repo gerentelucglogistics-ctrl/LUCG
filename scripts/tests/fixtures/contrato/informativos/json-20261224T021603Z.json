@@ -1,0 +1,64 @@
+{
+  "schemathesis_version": "4.36.5",
+  "command": "st run http://127.0.0.1:8765/openapi.json --report json,ndjson --report-dir <reporte> --no-color --seed 1234567890",
+  "seed": 1234567890,
+  "started_at": "2026-12-24T07:16:12.053081+00:00",
+  "running_time": 9.500186042045243,
+  "stop_reason": "completed",
+  "complete": true,
+  "exit_code": 1,
+  "operations": {
+    "total": 4,
+    "selected": 3,
+    "tested": 3,
+    "errored": 0,
+    "skipped": 0,
+    "skip_reasons": []
+  },
+  "test_cases": {
+    "generated": 27,
+    "with_failures": 2,
+    "unique_failures": 3,
+    "without_checks": 0,
+    "errored": 0
+  },
+  "failures": [
+    {
+      "type": "RejectedPositiveData",
+      "code": "ST202",
+      "title": "Schema-valid request rejected",
+      "severity": "medium",
+      "count": 1,
+      "operations": [
+        "GET /api/v1/sin-declarar"
+      ]
+    },
+    {
+      "type": "AcceptedNegativeData",
+      "code": "ST201",
+      "title": "Schema-violating request accepted",
+      "severity": "medium",
+      "count": 1,
+      "operations": [
+        "POST /api/v1/escritura"
+      ]
+    },
+    {
+      "type": "UndefinedStatusCode",
+      "code": "ST103",
+      "title": "Undocumented status code",
+      "severity": "medium",
+      "count": 1,
+      "operations": [
+        "GET /api/v1/sin-declarar"
+      ]
+    }
+  ],
+  "errors": [],
+  "baseline": null,
+  "filtered": 0,
+  "auth": {
+    "reauth_count": 0,
+    "reauth_broke": false
+  }
+}
