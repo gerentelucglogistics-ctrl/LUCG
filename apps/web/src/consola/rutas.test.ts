@@ -63,6 +63,7 @@ describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", ()
     ["bodega/retenidos", "Retenidos", "envios.bloquear", false],
     ["bodega/conteos", "Inventario", "inventario.contar", false],
     ["bodega/conteos/:id", "Conteo de inventario", "inventario.contar", true],
+    ["bodega/devoluciones", "Devoluciones", "devoluciones.ver", false],
   ])("%s («%s») pide %s y oculta=%s", (path, texto, permiso, oculta) => {
     const ruta = porPath(path);
     expect(ruta).toBeDefined();
@@ -77,13 +78,18 @@ describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", ()
     expect(indice("bodega/clasificar")).toBeLessThan(indice("bodega/retenidos"));
     expect(indice("bodega/retenidos")).toBeLessThan(indice("bodega/conteos"));
     expect(indice("bodega/conteos")).toBeLessThan(indice("bodega/conteos/:id"));
-    expect(indice("bodega/conteos/:id")).toBeLessThan(indice("cuentas"));
+    expect(indice("bodega/conteos/:id")).toBeLessThan(indice("bodega/devoluciones"));
+    expect(indice("bodega/devoluciones")).toBeLessThan(indice("cuentas"));
   });
 
   it("las rutas de Bodega van juntas (una sola sección en el menú)", () => {
     const posiciones = rutasConsola.flatMap((r, i) => (r.seccion === "Bodega" ? [i] : []));
-    expect(posiciones).toHaveLength(4);
-    expect(posiciones[3] - posiciones[0]).toBe(3);
+    expect(posiciones).toHaveLength(5);
+    expect(posiciones[4]! - posiciones[0]!).toBe(4);
+  });
+
+  it("«Devoluciones» sale con y sin conector (4.1: vale para cualquier cuenta)", () => {
+    expect(porPath("bodega/devoluciones")?.conector).toBeUndefined();
   });
 
   it("el menú oculta Bodega sin sus permisos", () => {
@@ -93,6 +99,7 @@ describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", ()
         .map((r) => r.path);
     expect(visibles(["envios.ver"])).toEqual([]);
     expect(visibles(["envios.clasificar"])).toEqual(["bodega/clasificar"]);
+    expect(visibles(["devoluciones.ver"])).toEqual(["bodega/devoluciones"]);
     expect(visibles(["envios.clasificar", "envios.bloquear", "inventario.contar"])).toEqual([
       "bodega/clasificar",
       "bodega/retenidos",

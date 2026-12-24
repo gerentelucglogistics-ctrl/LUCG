@@ -20,6 +20,7 @@ import {
   UserCog,
   Users,
   TriangleAlert,
+  Undo2,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -34,6 +35,7 @@ import Clasificar from "./pantallas/Clasificar";
 import Conteo from "./pantallas/Conteo";
 import { Conflictos, DetalleConflicto } from "./pantallas/Conflictos";
 import Conteos from "./pantallas/Conteos";
+import { Devoluciones } from "./pantallas/Devoluciones";
 import Equivalencias from "./pantallas/Equivalencias";
 import Diagnostico from "./pantallas/Diagnostico";
 import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
@@ -170,6 +172,8 @@ export const rutasConsola: RutaConsola[] = [
     permiso: "inventario.contar",
     oculta: true,
   },
+  // Devoluciones (4.1, D-07): vale para cualquier cuenta, por eso no lleva conector. Las de detalle van ocultas.
+  { path: "bodega/devoluciones", texto: "Devoluciones", Icono: Undo2, seccion: "Bodega", Pantalla: Devoluciones, permiso: "devoluciones.ver" },
   // Rutas (fase 3.1, hojas de ruta y vehículos (ADR-029)): después de Bodega, con la que comparte el armado de las hojas;
   // «Buscar envío» sigue siendo el índice de la bodega (Pitfall 10).
   { path: "rutas/hojas", texto: "Hojas de ruta", Icono: IconoRuta, seccion: "Rutas", Pantalla: HojasRuta, permiso: "hojas_ruta.ver" },
