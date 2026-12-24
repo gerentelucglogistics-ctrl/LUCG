@@ -30,6 +30,8 @@ function novedad(extra: Record<string, unknown> = {}) {
     ultimo_intento_en: "2026-12-17T15:00:00Z",
     // La API calcula qué decisiones acepta el POST (WR-08): CON_NOVEDAD no agotado solo admite reprogramar.
     decisiones_permitidas: ["REPROGRAMAR"],
+    por_devolver: false,
+    acciones_devolucion: [],
     ...extra,
   };
 }
@@ -71,11 +73,13 @@ const AGOTADA_EN_LA_CALLE = novedad({
 });
 
 let permisos: string[] = [];
+const PROPUESTA = { data: { envio_id: "e1", guia: "LUCG-0001", cuenta: "IMILE", total_bultos: 1, bultos_que_entran: [{}], bultos_que_no: [], motivo_derivado: { motivo: "Rechazado", motivo_crc: "Rehusado", texto: "Rechazado · CRC: Rehusado" }, motivos: [], lote: null } };
 
 function responder(lista: () => unknown = () => ({ data: [novedad(), AGOTADA, REPROGRAMADA] })) {
   GET.mockImplementation(async (ruta: string) => {
     if (ruta === "/api/v1/yo") return { data: { usuario: "ana", permisos } };
     if (ruta === "/api/v1/novedades") return lista();
+    if (ruta === "/api/v1/devoluciones/envios/{envio_id}/propuesta") return PROPUESTA;
     return { data: {} };
   });
 }
@@ -298,5 +302,71 @@ describe("Novedades (D-15)", () => {
     responder();
     abrir();
     expect(await screen.findByText(/Sin conexión/)).toBeInTheDocument();
+  });
+});
+
+describe("Novedades: devolver (4.1, D-05)", () => {
+  const POR_DEVOLVER = novedad({
+    envio_id: "e6",
+    guia: "LUCG-0006",
+    por_devolver: true,
+    decisiones_permitidas: [],
+    acciones_devolucion: ["CANCELAR"],
+  });
+  const filas = () => [novedad({ acciones_devolucion: ["DEVOLVER"] }), POR_DEVOLVER];
+  const boton = (nombre: string) => screen.findAllByRole("button", { name: nombre }).then((b) => b[0]!);
+
+  it("con devoluciones.decidir y sin novedades.decidir la columna «Acciones» sale, solo con las de devolución", async () => {
+    permisos = ["novedades.ver", "devoluciones.decidir"];
+    responder(() => ({ data: filas() }));
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Novedades" });
+    await within(tabla).findByRole("button", { name: "Devolver LUCG-0001" });
+    expect(within(tabla).getByRole("columnheader", { name: "Acciones" })).toBeInTheDocument();
+    expect(within(fila(tabla, "LUCG-0001")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Devolver"]);
+    expect(within(fila(tabla, "LUCG-0006")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancelar devolución"]);
+    expect(within(fila(tabla, "LUCG-0006")).getByRole("button", { name: "Cancelar devolución LUCG-0006" })).toBeInTheDocument();
+    expect(within(fila(tabla, "LUCG-0006")).getByText("Por devolver")).toBeInTheDocument();
+    expect(within(fila(tabla, "LUCG-0001")).queryByText("Por devolver")).not.toBeInTheDocument();
+  });
+
+  it("sin devoluciones.decidir se ve la insignia y ninguna acción de devolución", async () => {
+    permisos = ["novedades.ver", "novedades.decidir"];
+    responder(() => ({ data: filas() }));
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Novedades" });
+    await within(tabla).findByRole("button", { name: "Reprogramar LUCG-0001" });
+    expect(within(fila(tabla, "LUCG-0006")).getByText("Por devolver")).toBeInTheDocument();
+    expect(within(tabla).queryByRole("button", { name: /Devolver|devolución/ })).not.toBeInTheDocument();
+  });
+
+  it("«Devolver» abre el diálogo, va después de las decisiones y avisa al terminar", async () => {
+    permisos = ["novedades.ver", "novedades.decidir", "devoluciones.decidir"];
+    responder(() => ({ data: filas() }));
+    POST.mockResolvedValue({ data: { envio_id: "e1" }, response: new Response() });
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Novedades" });
+    await within(tabla).findByRole("button", { name: "Devolver LUCG-0001" });
+    expect(within(fila(tabla, "LUCG-0001")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Reprogramar", "Devolver"]);
+    await userEvent.click(await boton("Devolver LUCG-0001"));
+    const dialogo = screen.getByRole("dialog", { name: "Devolver envío" });
+    await within(dialogo).findByLabelText("Motivo");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Devolver envío" }));
+    expect(await screen.findByText("El envío LUCG-0001 quedó por devolver.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(POST.mock.calls[0]![1].params.path).toEqual({ envio_id: "e1" });
+  });
+
+  it("«Cancelar devolución» pide el motivo y avisa al terminar", async () => {
+    permisos = ["novedades.ver", "devoluciones.decidir"];
+    responder(() => ({ data: filas() }));
+    POST.mockResolvedValue({ data: { envio_id: "e6" }, response: new Response() });
+    abrir();
+    await userEvent.click(await boton("Cancelar devolución LUCG-0006"));
+    const dialogo = screen.getByRole("alertdialog");
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "La cuenta pidió entregar");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Cancelar devolución" }));
+    expect(await screen.findByText("La devolución del envío LUCG-0006 se canceló.")).toBeInTheDocument();
+    expect(POST.mock.calls[0]![1].params.path).toEqual({ envio_id: "e6" });
   });
 });

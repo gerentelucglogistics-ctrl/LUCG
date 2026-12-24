@@ -19,6 +19,9 @@ const ENVIO = {
   estado_nombre: "Recibido sin clasificar",
   grupo_panel: "en-inventario",
   marcas: ["Entrega urgente"],
+  por_devolver: false,
+  acciones_devolucion: [],
+  devolucion: null,
   municipio_codigo: "05045",
   creado_en: "2026-12-01T15:00:00Z",
   fecha_limite: null,
@@ -876,5 +879,122 @@ describe("Conflictos abiertos del envío (D-04)", () => {
     await screen.findByRole("heading", { name: "LUCG-0001" });
     expect(pedidosResumen()).toHaveLength(0);
     expect(screen.queryByText(/conflicto/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Detalle de envío: devolución (4.1)", () => {
+  const DEVOLUCION = {
+    estado: "EN_LOTE",
+    motivo: "Rechazado",
+    motivo_crc: "Rehusado",
+    observacion: "Caja abierta",
+    decidido_por_nombre: "Ana Coordina",
+    decidido_en: "2026-12-10T15:00:00Z",
+    lote_id: "l12",
+    lote_numero: 12,
+    salida_en: "2026-12-11T16:00:00Z",
+    recibido_por: "Carlos Aliado",
+    fecha_recibo: "2026-12-12",
+  };
+  const evento = (id: string, tipo: string, payload: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    id,
+    tipo,
+    actor_tipo: "USUARIO",
+    hora_servidor: "2026-12-11T15:00:00Z",
+    payload,
+    ...extra,
+  });
+  async function abrirDetalle(envio: Record<string, unknown>) {
+    responder({ data: undefined }, { data: { ...ENVIO, ...envio } });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string) =>
+      ruta === "/api/v1/devoluciones/envios/{envio_id}/propuesta"
+        ? { data: { guia: "LUCG-0001", cuenta: "IMILE", total_bultos: 1, bultos_que_entran: [{}], motivo_derivado: null, motivos: [], lote: null } }
+        : base(ruta),
+    );
+    renderConConsulta(ui, { ruta: "/consola/envios/e1?cuenta=c1" });
+    await screen.findByRole("heading", { name: "LUCG-0001" });
+  }
+  const tarjeta = () => screen.getByRole("heading", { name: "Devolución" }).parentElement!;
+
+  it("la tarjeta muestra motivo, lote con enlace, salida y quién recibió", async () => {
+    permisos = ["devoluciones.ver"];
+    await abrirDetalle({ devolucion: DEVOLUCION });
+    const t = within(tarjeta());
+    expect(t.getByText("Rechazado")).toBeInTheDocument();
+    expect(t.getByText("Caja abierta")).toBeInTheDocument();
+    expect(t.getByText("Ana Coordina")).toBeInTheDocument();
+    expect(t.getByText("2026-12-10 10:00")).toBeInTheDocument();
+    expect(await t.findByRole("link", { name: "Lote N.º 12" })).toHaveAttribute(
+      "href",
+      "/consola/bodega/devoluciones/lotes/l12?cuenta=c1",
+    );
+    expect(t.getByText("2026-12-11 11:00")).toBeInTheDocument();
+    expect(t.getByText("Carlos Aliado · 12 dic 2026")).toBeInTheDocument();
+  });
+
+  it("lo que aún no existe no se pinta, y sin devoluciones.ver no hay enlace al lote", async () => {
+    await abrirDetalle({
+      devolucion: { ...DEVOLUCION, observacion: null, salida_en: null, recibido_por: null, fecha_recibo: null },
+    });
+    const t = within(tarjeta());
+    expect(t.getByText("Lote N.º 12")).toBeInTheDocument();
+    expect(t.queryByRole("link")).not.toBeInTheDocument();
+    expect(t.queryByText("Observación")).not.toBeInTheDocument();
+    expect(t.queryByText("Salida")).not.toBeInTheDocument();
+    expect(t.queryByText("Recibido por la cuenta")).not.toBeInTheDocument();
+  });
+
+  it("sin devolución no hay tarjeta ni acciones", async () => {
+    permisos = ["devoluciones.ver", "devoluciones.decidir"];
+    await abrirDetalle({});
+    expect(screen.queryByRole("heading", { name: "Devolución" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Devolver|devolución/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Por devolver")).not.toBeInTheDocument();
+  });
+
+  it("los eventos dicen el lote y el motivo, y quién recibió; sin nombre, solo el lote", async () => {
+    await abrirDetalle({
+      eventos: [
+        evento("d1", "LOTE_DEVOLUCION", { lote_numero: 12, motivo: "Rechazado", motivo_crc: "Rehusado" }),
+        evento("d2", "DEVUELTO", { lote_numero: 12 }, { recibio_nombre: "Carlos Aliado" }),
+        evento("d3", "DEVUELTO", { lote_numero: 13 }, { recibio_nombre: null }),
+      ],
+    });
+    expect(screen.getByText(/Lote N\.º 12 · Motivo: Rechazado$/)).toBeInTheDocument();
+    expect(screen.getByText(/Lote N\.º 12 · Recibió Carlos Aliado$/)).toBeInTheDocument();
+    expect(screen.getByText(/· Lote N\.º 13$/)).toBeInTheDocument();
+  });
+
+  it("con DEVOLVER ofrece el botón después de «Corregir zona» y avisa al terminar", async () => {
+    permisos = ["envios.corregir", "devoluciones.decidir"];
+    POST.mockResolvedValue({ data: { envio_id: "e1" }, response: new Response() });
+    await abrirDetalle({ acciones_devolucion: ["DEVOLVER"] });
+    const devolver = await screen.findByRole("button", { name: "Devolver LUCG-0001" });
+    const botones = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(botones.indexOf("Devolver")).toBe(botones.indexOf("Corregir zona") + 1);
+    await userEvent.click(devolver);
+    const dialogo = screen.getByRole("dialog", { name: "Devolver envío" });
+    await within(dialogo).findByRole("combobox", { name: "Motivo" });
+    expect(within(dialogo).getByText("Se devuelve el único bulto del envío.")).toBeInTheDocument();
+  });
+
+  it("por devolver: insignia junto al estado y «Cancelar devolución», con su aviso", async () => {
+    permisos = ["devoluciones.decidir"];
+    POST.mockResolvedValue({ data: { envio_id: "e1" }, response: new Response() });
+    await abrirDetalle({ por_devolver: true, acciones_devolucion: ["CANCELAR"] });
+    expect(screen.getByText("Por devolver")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Cancelar devolución LUCG-0001" }));
+    const dialogo = screen.getByRole("alertdialog");
+    await userEvent.type(within(dialogo).getByLabelText("Motivo"), "La cuenta pidió entregar");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Cancelar devolución" }));
+    expect(await screen.findByText("La devolución del envío LUCG-0001 se canceló.")).toBeInTheDocument();
+  });
+
+  it("sin devoluciones.decidir ve la insignia y ninguna acción", async () => {
+    permisos = ["devoluciones.ver"];
+    await abrirDetalle({ por_devolver: true, acciones_devolucion: ["CANCELAR"] });
+    expect(screen.getByText("Por devolver")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /devolución/ })).not.toBeInTheDocument();
   });
 });

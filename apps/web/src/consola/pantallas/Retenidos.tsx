@@ -1,13 +1,22 @@
-import { Boton, Selector, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, Boton, InsigniaMarca, Selector, type ColumnaTabla } from "@lucg/ui";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ErrorCuentas, LineaSinConexion, ListaPaginada } from "../lib/componentes";
-import { LIMITE_PAGINA, useCuentasFiltro, useMotivosBloqueo, useRetenidos, useYo } from "../lib/consultas";
+import {
+  LIMITE_PAGINA,
+  useAccionesDevolucion,
+  useCuentasFiltro,
+  useMotivosBloqueo,
+  useRetenidos,
+  useYo,
+} from "../lib/consultas";
 import { fechaHora } from "../lib/formato";
 import { ENLACE, TODOS } from "../lib/textos";
+import { TEXTOS_DEVOLVER } from "../lib/textosDevolucion";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { DialogoDesbloquear } from "./DialogosBodega";
+import { BotonesDevolucion, DialogosDecisionDevolucion, type DecisionDevolucion } from "./DialogosDevolucion";
 
 // Retenidos (D-17, D-18): solo presentación. Los días retenido, el orden (el más antiguo primero) y los filtros los
 // resuelve la API (regla 5); la consola no calcula fechas.
@@ -28,6 +37,15 @@ export default function Retenidos() {
   const motivo = motivos.data?.find((m) => m.codigo === params.get("motivo"))?.codigo;
   const consulta = useRetenidos({ cuenta_id: cuentaId, motivo, posicion });
   const [liberar, setLiberar] = useState<Liberar | null>(null);
+  // «Devolver» es del envío aunque la fila sea un bulto: el alcance lo dice el diálogo (4.1, D-03, D-05).
+  const devoluciones = useAccionesDevolucion();
+  const [devolucion, setDevolucion] = useState<DecisionDevolucion | null>(null);
+  const [exito, setExito] = useState<string | null>(null);
+  const hayAcciones = puedeLiberar || devoluciones.puede("devoluciones.decidir");
+  const decidirDevolucion = (d: DecisionDevolucion) => {
+    setExito(null);
+    setDevolucion(d);
+  };
   const hayFiltros = cuentaId !== undefined || motivo !== undefined;
   const limpiar = () => poner({ cuenta_id: null, motivo: null, posicion: null });
 
@@ -48,23 +66,42 @@ export default function Retenidos() {
     },
     { clave: "bulto", titulo: "Bulto", celda: (r) => r.codigo },
     { clave: "cuenta", titulo: "Cuenta", celda: (r) => r.cuenta },
-    { clave: "motivo", titulo: "Motivo", celda: (r) => r.motivo_nombre ?? r.motivo ?? "—" },
+    {
+      clave: "motivo",
+      titulo: "Motivo",
+      celda: (r) => (
+        <span className="flex flex-col items-start gap-1">
+          {r.motivo_nombre ?? r.motivo ?? "—"}
+          {r.por_devolver ? <InsigniaMarca texto={TEXTOS_DEVOLVER.marcaPorDevolver} /> : null}
+        </span>
+      ),
+    },
     { clave: "quien", titulo: "Quién", celda: (r) => r.retenido_por ?? "—" },
     { clave: "desde", titulo: "Desde", celda: (r) => fechaHora(r.desde) },
-    ...(puedeLiberar
+    ...(hayAcciones
       ? [
           {
-            clave: "accion",
-            titulo: "Acción",
+            clave: "acciones",
+            titulo: "Acciones",
             celda: (r: Retenido) => (
-              <Boton
-                variante="secundario"
-                disabled={!enLinea}
-                aria-label={`Desbloquear ${r.codigo}`}
-                onClick={() => setLiberar({ envioId: r.envio_id, bultoId: r.bulto_id })}
-              >
-                Desbloquear
-              </Boton>
+              <div className="flex flex-wrap gap-2">
+                {puedeLiberar ? (
+                  <Boton
+                    variante="secundario"
+                    disabled={!enLinea}
+                    aria-label={`Desbloquear ${r.codigo}`}
+                    onClick={() => setLiberar({ envioId: r.envio_id, bultoId: r.bulto_id })}
+                  >
+                    Desbloquear
+                  </Boton>
+                ) : null}
+                <BotonesDevolucion
+                  envio={{ envio_id: r.envio_id, guia: r.guia_lucg }}
+                  acciones={devoluciones.permitidas(r.acciones_devolucion)}
+                  disabled={!enLinea}
+                  alElegir={decidirDevolucion}
+                />
+              </div>
             ),
           },
         ]
@@ -99,7 +136,9 @@ export default function Retenidos() {
         </Boton>
       </div>
       {cuentas.isError ? <ErrorCuentas alReintentar={() => void cuentas.refetch()} /> : null}
-      {puedeLiberar ? <LineaSinConexion /> : null}
+      {hayAcciones ? <LineaSinConexion /> : null}
+      {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
+      <DialogosDecisionDevolucion decision={devolucion} alCerrar={() => setDevolucion(null)} alHecho={setExito} />
       <ListaPaginada
         consulta={pagina}
         etiqueta="Bultos retenidos"

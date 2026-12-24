@@ -23,6 +23,7 @@ import {
   TEXTOS_LOTE,
   TEXTOS_SALIDA,
   loteAbiertoDelRechazo,
+  rutaLoteDevolucion,
   textoErrorDevolucion,
   type EstadoLote,
   type ModalidadSalida,
@@ -313,7 +314,6 @@ function ContenidoAbrirLote({ alCerrar }: { alCerrar: () => void }) {
   const abrir = useAbrirLote();
   const [cuenta, setCuenta] = useState("");
   const [referencia, setReferencia] = useState("");
-  const rutaLote = (id: string) => `/consola/bodega/devoluciones/lotes/${id}${conCuenta}`;
 
   function guardar() {
     const datos = { cuenta_id: cuenta, referencia_aliado: opcional(referencia) };
@@ -322,7 +322,7 @@ function ContenidoAbrirLote({ alCerrar }: { alCerrar: () => void }) {
       {
         onSuccess: (lote) => {
           alCerrar();
-          navegar(rutaLote(lote.id));
+          navegar(rutaLoteDevolucion(lote.id, conCuenta));
         },
       },
     );
@@ -372,7 +372,7 @@ function ContenidoAbrirLote({ alCerrar }: { alCerrar: () => void }) {
         <Aviso tipo="error">
           <span className="block">{textoErrorDevolucion(abrir.error, T.fallo)}</span>
           {abiertoYa ? (
-            <Link to={rutaLote(abiertoYa.id)} className={ENLACE} onClick={alCerrar}>
+            <Link to={rutaLoteDevolucion(abiertoYa.id, conCuenta)} className={ENLACE} onClick={alCerrar}>
               {T.irAlAbierto}
             </Link>
           ) : null}

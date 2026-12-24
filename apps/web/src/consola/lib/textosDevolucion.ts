@@ -23,6 +23,9 @@ export type MarcaBulto = Esquemas["BultoLoteOut"]["marcas"][number];
 export type ModalidadSalida = Esquemas["SalidaLoteIn"]["modalidad"];
 export type EstadoCorreo = Esquemas["CorreoLoteOut"]["estado"];
 
+/** La página de un lote; conserva la cuenta de trabajo (`conCuenta`). */
+export const rutaLoteDevolucion = (id: string, conCuenta: string) => `/consola/bodega/devoluciones/lotes/${id}${conCuenta}`;
+
 const envios = (n: number) => (n === 1 ? "1 envío" : `${n} envíos`);
 const bultos = (n: number) => (n === 1 ? "1 bulto" : `${n} bultos`);
 
