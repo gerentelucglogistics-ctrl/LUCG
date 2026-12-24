@@ -20,7 +20,7 @@ vi.mock("../../lib", () => ({
   },
 }));
 
-const CUENTA = { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true };
+const CUENTA = { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true, usa_conector: true };
 const RESUMEN = {
   calculado_en: "2026-12-07T15:00:00Z",
   ultima_entrega_importada: "2026-11-30T05:00:00Z",

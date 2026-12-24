@@ -245,7 +245,7 @@ describe("usaConectorImile", () => {
     ["sin cuenta", undefined, false],
     ["con usa_conector false", { usa_conector: false }, false],
     ["con usa_conector true", { usa_conector: true }, true],
-    ["sin el campo (D-17)", {}, true],
+    ["sin el campo", {} as { usa_conector: boolean }, false],
   ])("%s → %s", (_caso, cuenta, esperado) => {
     expect(usaConectorImile(cuenta)).toBe(esperado);
   });
