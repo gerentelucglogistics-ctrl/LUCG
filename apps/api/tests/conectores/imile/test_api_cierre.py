@@ -425,9 +425,13 @@ def test_reporte_borrador_cerrado_y_congelado_tras_importar(
 def test_reporte_periodo_invalido_422(
     api: TestClient, coordinador: dict[str, str], cuenta: uuid.UUID
 ) -> None:
-    for malo in ("2026-13x", "26-10", "octubre"):
+    for malo in ("2026-13x", "26-10", "octubre", "0000-01"):
         assert api.get(f"{CIERRES}/{malo}/verificacion", headers=coordinador).status_code == 422
         assert api.get(f"{CIERRES}/{malo}?cuenta_id={cuenta}", headers=coordinador).status_code == 422
+        reporte = f"{CIERRES}/{malo}/reporte.xlsx?cuenta_id={cuenta}"
+        assert api.get(reporte, headers=coordinador).status_code == 422
+    # El primer año válido de cuatro cifras pasa el patrón.
+    assert router_liquidacion.FORMATO_PERIODO.match("1000-01")
     assert api.get(f"{CIERRES}/2026-10", headers=coordinador).status_code == 422  # sin cuenta_id
 
 

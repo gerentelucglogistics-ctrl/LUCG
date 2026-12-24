@@ -435,7 +435,7 @@ def test_resumen_y_periodo_invalido(
     assert (fila["entregas_liquidadas"], fila["valor_bruto"]) == (82, "82000.00")
     assert cuerpo["estado"] == "ABIERTO" and cuerpo["descuentos"]["leyenda"] == "por aprobar: gerencia"
     assert cuerpo["descuentos"]["MULTA_RETRASO"] in ("0", "0.00")
-    for malo in ("2026-13", "2026-00", "26-10", "2026-1", "abcd-10"):
+    for malo in ("2026-13", "2026-00", "26-10", "2026-1", "abcd-10", "0000-01"):
         for ruta in ("resumen", "cargos", "exportable.xlsx", "exportable.csv"):
             assert api.get(f"{LIQ}/{malo}/{ruta}", headers=h).status_code == 422, (malo, ruta)
         assert api.post(f"{LIQ}/{malo}/cerrar", headers=h).status_code == 422

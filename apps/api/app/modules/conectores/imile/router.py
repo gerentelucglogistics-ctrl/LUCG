@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Callable, Coroutine, Iterator
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Form, Request, Response, UploadFile
 from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -22,7 +22,7 @@ from starlette.types import Message
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, SessionLocal
 from app.core.idempotency import ClaveIdempotencia
-from app.core.paginacion import Limite, Posicion
+from app.core.paginacion import DesdeFila, Limite, Posicion
 from app.jobs.worker import encolar_importacion
 from app.modules.conectores.imile.columnas import MAX_BYTES, TipoArchivo
 from app.modules.conectores.imile.errores import ArchivoDemasiadoGrande, ArchivoInvalido
@@ -160,7 +160,7 @@ def reporte(
     importacion_id: uuid.UUID,
     s: SesionDep,
     resultado: ResultadoFila | None = None,
-    desde_fila: Annotated[int, Query(ge=2)] = 2,
+    desde_fila: DesdeFila = 2,
     limite: Limite = 100,
 ) -> ReporteImportacionOut:
     """Estado, conteos y filas con `fila >= desde_fila` (a lo sumo `limite`); 404 si no es visible."""
