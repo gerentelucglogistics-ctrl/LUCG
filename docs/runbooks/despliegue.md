@@ -6,6 +6,52 @@
 - Reversión: redesplegar la imagen anterior (Railway/Fly: redeploy del release previo; Vercel: "promote" del despliegue previo). Migraciones son compatibles hacia atrás un ciclo; si no, ejecutar la migración de reversión documentada en el PR.
 - Verificación post-despliegue: `just smoke <dev|prod>`, Sentry sin errores nuevos 30 min.
 
+## Contrato de API en dev (fase 3.5.2)
+
+El paso «Contrato de API (Schemathesis)» de `e2e-dev.yml` manda peticiones generadas desde el OpenAPI de dev, con sesión
+del superadministrador e2e (`scripts/contrato-api.sh dev`). Corre si «Humo» pasó, aunque Playwright falle. No corre contra
+prod. El resultado está en el resumen del run: operaciones, casos, 5xx, informativos, escrituras con 2xx y **semilla**.
+
+**Qué prueba y qué no**
+- 127 operaciones: todas menos las 15 excluidas en `scripts/contrato-api/schemathesis.toml`. Un endpoint nuevo entra solo.
+- Los datos son generados, sin ids reales: casi todo lo que pide un id responde 404 y no llega a la lógica de dentro.
+- Las rutas del teléfono (`/hojas-ruta/mia*`, `/sync/eventos`, `/evidencias/{id}`) solo prueban su 403.
+- Los códigos sin declarar y las diferencias de esquema se cuentan como «informativos» y no hacen fallar el paso.
+- Un verde no garantiza que no quede ningún 500: los casos cambian en cada run.
+- «Escrituras con 2xx» solo debe listar `POST /diagnostico/ping`, `/bodega/clasificacion/lecturas` y
+  `/hojas-ruta/{hoja_id}/lecturas`. Cualquier otra no pone el paso en rojo, pero significa que escribió en dev: hay que
+  averiguar de dónde salió el id y corregir la configuración o excluir la operación.
+
+**Qué lo pone en rojo**
+- Cualquier respuesta 5xx.
+- La sesión: no se pudo iniciar, `/yo` no responde como superadministrador antes o después, o más del 1 % de 401.
+- No poder afirmar que se probó: corrida incompleta, operación sin probar, petición sin respuesta o reporte ilegible.
+- «Cortado por tiempo»: la corrida no terminó en 240 s (el paso tiene además un tope de 5 minutos). Primero, mirar en el
+  log si dev respondía lento y relanzar el run. Si se repite, bajar `max-examples` en `schemathesis.toml`; no subir los
+  límites. Si al cortar había una petición colgada, puede faltar parte del resumen.
+
+**Repetir un fallo en local** (API de la rama en `http://localhost:8000` y las variables `E2E_*` locales en el entorno):
+
+```bash
+BASE_URL_API=http://localhost:8000 CONTRATO_SEMILLA=<semilla> CONTRATO_OPERACION='<MÉTODO /ruta>' \
+  bash scripts/contrato-api.sh local
+```
+
+La semilla y la operación salen del resumen del run. Genera las mismas peticiones mientras el OpenAPI y la versión de
+Schemathesis no cambien; si el fallo depende de los datos de dev, puede no salir en local. Sin `CONTRATO_OPERACION` corre
+todo; `CONTRATO_FASES=coverage,fuzzing` (solo local) agrega miles de casos.
+
+**Qué hacer con un 500:** corregir la causa en la API, con su prueba (D-06). Excluir la operación no es la corrección; solo
+se admite si arreglarlo exige un cambio grande, que pasa a una fase nueva del ROADMAP.
+
+**Agregar una exclusión:** un bloque `[[operations]]` con el nombre exacto (`include-name = "POST /api/v1/..."`),
+`enabled = false` y `# Motivo: ...` en la línea de arriba, y el mismo nombre en el conjunto `ESPERADAS` de
+`scripts/tests/contrato-api.test.sh`. Renombrar o quitar una ruta excluida rompe esa prueba (job `guardia`).
+
+**Subir de versión Schemathesis:** pedir antes la aprobación del desarrollador (D-09). Luego cambiar la versión en el grupo
+`contrato` de `apps/api/pyproject.toml`, correr `uv lock` en `apps/api`, actualizar la versión esperada en
+`contrato-api.test.sh` y repetir las corridas locales: `resumen.py` depende del formato de sus reportes.
+
 ## Correo transaccional (fase 2.3, ADR-025)
 
 Solo el servicio **worker** envía correo (actas de recepción). La API no necesita estas variables. CI nunca tiene
