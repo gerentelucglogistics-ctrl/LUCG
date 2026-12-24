@@ -127,6 +127,20 @@ class IntegridadLote(ErrorDominio):
         super().__init__("INTEGRIDAD_LOTE", "El acta del lote no coincide con su huella", status=500)
 
 
+class LoteSinActa(ErrorDominio):
+    """El lote está abierto o anulado: no tiene acta. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LOTE_SIN_ACTA", "El lote no tiene acta")
+
+
+class PdfEnProceso(ErrorDominio):
+    """El job del cierre aún no generó el PDF del acta. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("PDF_EN_PROCESO", "El PDF del acta todavía se está generando")
+
+
 class LoteTerminado(ErrorDominio):
     """El lote está RECIBIDO, SIN_RECIBO o ANULADO: ya no admite cambios. 409."""
 

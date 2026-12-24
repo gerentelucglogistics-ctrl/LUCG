@@ -4,21 +4,27 @@ D-10, D-17; ADR-035 §4 y §5). Los bultos se leen en `lecturas.py`.
 Solo cerrar registra eventos: un LOTE_DEVOLUCION por bulto, todos o ninguno, con el lote y sus envíos
 bloqueados y todo releído (D-08). En la misma transacción se congela el acta con su huella.
 
+El PDF del acta lo genera el worker (`procesar_lote`) desde el contenido congelado.
+
 Candados: el lote `for update` es el primer candado de negocio de toda escritura sobre uno existente
 (`bloquear_lote`), y después van los envíos. Nunca `for share`: dos lectores que quisieran subirlo a exclusivo
 se bloquearían entre sí.
 """
 
+import hashlib
 import json
 import uuid
 from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Row, text
 from sqlalchemy.orm import Session
 
+from app.core import storage
 from app.core.auditoria import auditar
 from app.core.auth import Principal
+from app.core.config import get_settings
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.core.restricciones import savepoint
@@ -41,6 +47,7 @@ from app.modules.devoluciones.errores import (
 )
 from app.modules.devoluciones.esquemas import AbrirLoteIn, LoteResumenOut
 from app.modules.devoluciones.motivos import describir_motivo
+from app.modules.devoluciones.pdf import renderizar_acta_devolucion
 from app.modules.envios.devolucion import PARAMETROS_RIGE, RIGE
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, TipoEvento
@@ -316,3 +323,62 @@ def _cambiar_referencia(
         motivo=None,
     )
     return consulta.resumen(s, lote_id)
+
+
+# --- PDF del acta, en el worker (D-10) ------------------------------------------------------------------
+
+#: Margen antes de reprocesar un lote sin PDF: su job (encolado al cerrar) puede seguir en curso.
+ESPERA_REPROCESO = timedelta(minutes=10)
+_LOTE_JOB = text("select cuenta_id, contenido, huella, pdf_sha256 from app.lotes_devolucion where id = :l")
+_FIJAR_PDF = text(
+    "update app.lotes_devolucion set pdf_ruta = :ruta, pdf_sha256 = :sha where id = :l and pdf_sha256 is null"
+)
+_NOTIFICACIONES_PENDIENTES = text(
+    "select id from app.notificaciones where lote_devolucion_id = :l and estado = 'PENDIENTE'"
+    " order by creado_en, id"
+)
+_SIN_PDF = text(
+    "select id from app.lotes_devolucion where pdf_sha256 is null and contenido is not null"
+    " and cerrado_en <= :limite order by cerrado_en, id"
+)
+
+
+def ruta_pdf(cuenta_id: uuid.UUID, lote_id: uuid.UUID) -> str:
+    """Ruta en el bucket de actas, con prefijo propio: el bucket ya tiene las actas de recepción y conteos."""
+    return f"devoluciones/actas/{cuenta_id}/{lote_id}.pdf"
+
+
+def procesar_lote(s: Session, lote_id: uuid.UUID) -> list[uuid.UUID]:
+    """Genera y sube el PDF del acta y fija su ruta y su sha una sola vez; reanudable. Devuelve los ids de las
+    notificaciones PENDIENTE del lote, para encolar su envío.
+
+    Un lote inexistente o sin acta es no-op. El contenido se verifica contra su huella antes de imprimir.
+    """
+    fijar_contexto(s, None)
+    lote = s.execute(_LOTE_JOB, {"l": lote_id}).one_or_none()
+    if lote is None or lote.contenido is None:
+        s.rollback()
+        return []
+    consulta.verificar_huella(lote_id, lote.contenido, lote.huella)
+    s.commit()  # sin transacción abierta mientras se imprime y se sube
+
+    ruta = sha = None
+    if lote.pdf_sha256 is None:
+        # Determinista: el mismo contenido da los mismos bytes, así que reintentar la subida es inocuo.
+        datos = renderizar_acta_devolucion(lote.contenido, lote.huella)
+        ruta = ruta_pdf(lote.cuenta_id, lote_id)
+        storage.subir(get_settings().storage_bucket_actas, ruta, datos, "application/pdf")
+        sha = hashlib.sha256(datos).hexdigest()
+    fijar_contexto(s, None)
+    if sha is not None:
+        s.execute(_FIJAR_PDF, {"l": lote_id, "ruta": ruta, "sha": sha})
+    pendientes = list(s.execute(_NOTIFICACIONES_PENDIENTES, {"l": lote_id}).scalars())
+    s.commit()
+    return pendientes
+
+
+def lotes_sin_pdf(s: Session, *, ahora: datetime) -> list[uuid.UUID]:
+    """Lotes cerrados hace más de ESPERA_REPROCESO que aún no tienen PDF: un encolado perdido tras el commit o
+    un job que agotó sus reintentos. No confirma."""
+    fijar_contexto(s, None)
+    return list(s.execute(_SIN_PDF, {"limite": ahora - ESPERA_REPROCESO}).scalars())

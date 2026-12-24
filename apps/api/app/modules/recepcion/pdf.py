@@ -8,6 +8,7 @@ el envío. Imprime la huella del contenido completa para cotejarla con el acta c
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ _NAVY = (0x01, 0x1C, 0x52)
 _TINTA = (0x0B, 0x17, 0x33)
 _TENUE = (0x55, 0x60, 0x7A)
 _FONDO_CABECERA = (0xF3, 0xF6, 0xFB)
+CABECERA_TABLA = FontFace(emphasis="BOLD", color=_NAVY, fill_color=_FONDO_CABECERA)
 
 _TIPOS_ACTA = {"PRINCIPAL": "principal", "COMPLEMENTARIA": "complementaria"}
 _TIPOS_RENGLON = {"RECIBIDO": "Recibido", "FALTANTE": "Faltante", "SOBRANTE": "Sobrante", "DANADO": "Dañado"}
@@ -66,23 +68,20 @@ def _fila(r: Renglon) -> tuple[str, ...]:
     )
 
 
-def _dato(pdf: FPDF, etiqueta: str, valor: str) -> None:
+def dato(pdf: FPDF, etiqueta: str, valor: str) -> None:
     pdf.set_font(FAMILIA, style="B", size=9)
     pdf.cell(38, 5.5, etiqueta)
     pdf.set_font(FAMILIA, size=9)
     pdf.multi_cell(0, 5.5, valor, new_x="LMARGIN", new_y="NEXT")
 
 
-def renderizar_acta(contenido: Mapping[str, Any], huella: str) -> bytes:
-    """Bytes del PDF del acta (`%PDF...`); `huella` es la del contenido canónico, no la del PDF."""
-    c = ContenidoActa.model_validate(contenido)
-    cerrada_local = c.acta.cerrada_en.astimezone(BOGOTA)
-    cabecera = FontFace(emphasis="BOLD", color=_NAVY, fill_color=_FONDO_CABECERA)
-
+def nuevo_documento(titulo: str, subtitulo: str, fecha: datetime) -> FPDF:
+    """A4 con la primera página, las fuentes, el pie y el encabezado de un acta. `fecha` es la de creación del
+    archivo (la del cierre): con ella el mismo contenido da los mismos bytes."""
     pdf = _Acta(format="A4")
-    pdf.set_creation_date(c.acta.cerrada_en)
+    pdf.set_creation_date(fecha)
     pdf.set_creator("LUCG Plataforma")
-    pdf.set_title(f"Acta de recepción n.º {c.acta.numero}")
+    pdf.set_title(titulo)
     pdf.add_font(FAMILIA, style="", fname=FUENTES / "Inter-Regular.ttf")
     pdf.add_font(FAMILIA, style="B", fname=FUENTES / "Inter-Bold.ttf")
     pdf.alias_nb_pages()
@@ -91,22 +90,42 @@ def renderizar_acta(contenido: Mapping[str, Any], huella: str) -> bytes:
 
     pdf.set_font(FAMILIA, style="B", size=16)
     pdf.set_text_color(*_NAVY)
-    pdf.cell(0, 9, f"Acta de recepción n.º {c.acta.numero}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 9, titulo, new_x="LMARGIN", new_y="NEXT")
     pdf.set_font(FAMILIA, size=10)
     pdf.set_text_color(*_TENUE)
-    pdf.cell(0, 6, f"Acta {_TIPOS_ACTA[c.acta.tipo]} · LUCG LOGISTICS", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, subtitulo, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
     pdf.set_text_color(*_TINTA)
+    return pdf
 
-    _dato(pdf, "Cuenta", c.cuenta.nombre)
-    _dato(pdf, "Relación de llegada", c.relacion.nombre_archivo)
-    _dato(pdf, "Fecha anunciada", c.relacion.fecha_anunciada.strftime("%d/%m/%Y"))
-    _dato(pdf, "Cerrada", cerrada_local.strftime("%d/%m/%Y %H:%M") + " (hora de Colombia)")
+
+def imprimir_huella(pdf: FPDF, huella: str) -> None:
+    pdf.set_font(FAMILIA, style="B", size=7)
+    pdf.cell(0, 4, "Huella del contenido (sha256)", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font(FAMILIA, size=7)
+    pdf.cell(0, 4, huella, new_x="LMARGIN", new_y="NEXT")
+
+
+def renderizar_acta(contenido: Mapping[str, Any], huella: str) -> bytes:
+    """Bytes del PDF del acta (`%PDF...`); `huella` es la del contenido canónico, no la del PDF."""
+    c = ContenidoActa.model_validate(contenido)
+    cerrada_local = c.acta.cerrada_en.astimezone(BOGOTA)
+
+    pdf = nuevo_documento(
+        f"Acta de recepción n.º {c.acta.numero}",
+        f"Acta {_TIPOS_ACTA[c.acta.tipo]} · LUCG LOGISTICS",
+        c.acta.cerrada_en,
+    )
+
+    dato(pdf, "Cuenta", c.cuenta.nombre)
+    dato(pdf, "Relación de llegada", c.relacion.nombre_archivo)
+    dato(pdf, "Fecha anunciada", c.relacion.fecha_anunciada.strftime("%d/%m/%Y"))
+    dato(pdf, "Cerrada", cerrada_local.strftime("%d/%m/%Y %H:%M") + " (hora de Colombia)")
     pdf.ln(3)
 
     t = c.totales
     pdf.set_font(FAMILIA, size=9)
-    with pdf.table(headings_style=cabecera, text_align="CENTER", line_height=6) as tabla:
+    with pdf.table(headings_style=CABECERA_TABLA, text_align="CENTER", line_height=6) as tabla:
         for fila in (
             ("Esperados", "Recibidos", "Faltantes", "Sobrantes", "Dañados"),
             tuple(str(n) for n in (t.esperados, t.recibidos, t.faltantes, t.sobrantes, t.danados)),
@@ -117,7 +136,7 @@ def renderizar_acta(contenido: Mapping[str, Any], huella: str) -> bytes:
     pdf.ln(4)
 
     pdf.set_font(FAMILIA, size=8)
-    with pdf.table(col_widths=_ANCHOS, headings_style=cabecera, line_height=5) as tabla:
+    with pdf.table(col_widths=_ANCHOS, headings_style=CABECERA_TABLA, line_height=5) as tabla:
         for fila in (_COLUMNAS, *(_fila(r) for r in c.renglones)):
             r = tabla.row()
             for celda in fila:
@@ -127,8 +146,5 @@ def renderizar_acta(contenido: Mapping[str, Any], huella: str) -> bytes:
     pdf.set_font(FAMILIA, size=9)
     pdf.multi_cell(0, 5, AVISO_ACEPTACION, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(2)
-    pdf.set_font(FAMILIA, style="B", size=7)
-    pdf.cell(0, 4, "Huella del contenido (sha256)", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font(FAMILIA, size=7)
-    pdf.cell(0, 4, huella, new_x="LMARGIN", new_y="NEXT")
+    imprimir_huella(pdf, huella)
     return bytes(pdf.output())

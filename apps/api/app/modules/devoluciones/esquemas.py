@@ -373,7 +373,7 @@ class ActaLoteOut(BaseModel):
 
 class LoteDetalleOut(LoteResumenOut):
     """La ficha del lote. `cambiaron`, `envios_para_otro_lote` y `razones` son solo del lote abierto; `acta`,
-    solo del que ya se cerró."""
+    solo del que ya se cerró; `pdf_listo` dice si ya se puede pedir su PDF."""
 
     abierto_por_nombre: str | None
     cerrado_en: HoraUTC | None
@@ -385,4 +385,12 @@ class LoteDetalleOut(LoteResumenOut):
     cambiaron: list[BultoLoteOut]
     envios_para_otro_lote: int
     acta: ActaLoteOut | None
+    pdf_listo: bool
     acciones_permitidas: list[AccionLote]
+
+
+class UrlPdfLoteOut(BaseModel):
+    """URL firmada de solo lectura del PDF del acta de devolución."""
+
+    url: str
+    expira_en_segundos: int

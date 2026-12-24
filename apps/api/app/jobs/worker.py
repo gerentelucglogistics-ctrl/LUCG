@@ -16,6 +16,7 @@ from app.core.observabilidad import iniciar_sentry
 from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
 from app.modules.conectores.imile.servicio import COMPLETADAS, marcar_fallida, procesar_importacion
+from app.modules.devoluciones import lotes as lotes_devolucion
 from app.modules.liquidacion import cargos_servicio
 from app.modules.recepcion import actas, notificaciones, relaciones
 
@@ -533,6 +534,66 @@ def aceptar_actas(timestamp: int) -> None:
     _, fallo = _sin_valores(aceptar)
     if fallo is not None:
         raise fallo
+
+
+# --- PDF del acta de devolución (D-10 de 4.1) ------------------------------------------------------------
+
+
+@app.task(
+    name="procesar_lote_devolucion",
+    retry=_ReintentoImportacion(max_attempts=_REINTENTOS_ACTA, wait=_ESPERA_REINTENTO_S),
+)
+def procesar_lote_devolucion(lote_id: str) -> None:
+    """PDF del acta del lote (`lotes.procesar_lote`, se fija una vez) y envío de cada notificación PENDIENTE
+    del lote. Un error sale solo con su código (`FalloImportacion`)."""
+
+    def procesar() -> list[uuid.UUID]:
+        with SessionLocal() as s:
+            return lotes_devolucion.procesar_lote(s, uuid.UUID(lote_id))
+
+    pendientes, fallo = _sin_valores(procesar)
+    if fallo is not None:
+        raise fallo
+    _encadenar_notificaciones(pendientes or [])
+
+
+def _procesar_lote_de(lote_id: uuid.UUID) -> JobDeferrer:
+    k = f"lote_devolucion:{lote_id}"
+    return procesar_lote_devolucion.configure(lock=k, queueing_lock=k)
+
+
+async def encolar_lote_devolucion(lote_id: uuid.UUID) -> None:
+    """Encola el job del lote; llamar después del commit. Encolar dos veces no duplica el job."""
+    try:
+        await _procesar_lote_de(lote_id).defer_async(lote_id=str(lote_id))
+    except AlreadyEnqueued:
+        pass
+
+
+def encolar_lote_devolucion_sync(lote_id: uuid.UUID) -> bool:
+    """`encolar_lote_devolucion` para las tareas del worker; True si encoló (una ya en cola no se duplica)."""
+    try:
+        _procesar_lote_de(lote_id).defer(lote_id=str(lote_id))
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+@app.periodic(cron="*/10 * * * *")
+@app.task(name="reconciliar_lotes_devolucion", queueing_lock="reconciliar_lotes_devolucion")
+def reconciliar_lotes_devolucion(timestamp: int) -> None:
+    """Vuelve a encolar `procesar_lote_devolucion` de los lotes cerrados que siguen sin PDF (T-4.1-31)."""
+    ahora = datetime.fromtimestamp(timestamp, UTC)
+
+    def pendientes() -> list[uuid.UUID]:
+        with SessionLocal() as s:
+            return lotes_devolucion.lotes_sin_pdf(s, ahora=ahora)
+
+    ids, fallo = _sin_valores(pendientes)
+    if fallo is not None:
+        raise fallo
+    for lote_id in ids or []:
+        encolar_lote_devolucion_sync(lote_id)
 
 
 # Evidencias, reporte diario y demás jobs llegan con sus fases; el acta y su correo siguen ADR-024 y ADR-025.

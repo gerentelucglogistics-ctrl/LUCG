@@ -9,16 +9,23 @@ o un siniestro cambian los bultos sin pasar por el lote.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import sentry_sdk
 from sqlalchemy import Row, RowMapping, text
 from sqlalchemy.orm import Session
 
+from app.core import storage
+from app.core.config import get_settings
 from app.modules.devoluciones.contenido import ContenidoActaDevolucion
 from app.modules.devoluciones.decisiones import motivos_del_catalogo
-from app.modules.devoluciones.errores import IntegridadLote, LoteNoEncontrado
+from app.modules.devoluciones.errores import (
+    IntegridadLote,
+    LoteNoEncontrado,
+    LoteSinActa,
+    PdfEnProceso,
+)
 from app.modules.devoluciones.esquemas import (
     AccionLote,
     ActaLoteOut,
@@ -300,11 +307,15 @@ _PAGINA_LOTES = text(
 )
 _FICHA = text(
     _COLUMNAS_LOTE + ", u.nombre as abierto_por_nombre, l.cerrado_en, l.anulado_en, l.motivo_anulacion,"
-    " l.contenido, l.huella, uc.nombre as cerrada_por_nombre"
+    " l.contenido, l.huella, uc.nombre as cerrada_por_nombre, l.pdf_sha256 is not null as pdf_listo"
     + _LOTES
     + " left join app.usuarios u on u.id = l.abierto_por"
     " left join app.usuarios uc on uc.id = l.cerrado_por where l.id = :l"
 )
+_CONGELADA = text("select contenido, huella, referencia_aliado from app.lotes_devolucion where id = :l")
+_PDF = text("select contenido is not null as cerrado, pdf_ruta from app.lotes_devolucion where id = :l")
+#: Vigencia de la URL firmada del PDF del acta (T-4.1-28).
+SEGUNDOS_URL_PDF = 300
 
 
 def listar_lotes(
@@ -416,16 +427,46 @@ def bultos_del_acta(s: Session, lote_id: uuid.UUID) -> Sequence[Row[Any]]:
     return s.execute(_BULTOS_ACTA, {"l": lote_id}).all()
 
 
-def _acta(lote_id: uuid.UUID, fila: RowMapping) -> ActaLoteOut | None:
-    """El acta de un lote que ya se cerró, o None. Si la huella recalculada del contenido no es la guardada,
-    aviso sin valores y 500 INTEGRIDAD_LOTE."""
-    if fila["contenido"] is None:
-        return None
-    if huella(fila["contenido"]) != fila["huella"]:
+def verificar_huella(lote_id: uuid.UUID, contenido: Mapping[str, Any], guardada: str) -> None:
+    """Si la huella recalculada del contenido congelado no es la guardada, aviso sin valores y 500
+    INTEGRIDAD_LOTE."""
+    if huella(contenido) != guardada:
         sentry_sdk.capture_message(
             "devoluciones: huella de lote no coincide", level="error", tags={"lote_id": str(lote_id)}
         )
         raise IntegridadLote()
+
+
+def acta_congelada(s: Session, lote_id: uuid.UUID) -> RowMapping:
+    """`contenido` (verificado contra su huella) y `referencia_aliado` de un lote cerrado (404; 409
+    LOTE_SIN_ACTA)."""
+    fila = s.execute(_CONGELADA, {"l": lote_id}).mappings().one_or_none()
+    if fila is None:
+        raise LoteNoEncontrado()
+    if fila["contenido"] is None:
+        raise LoteSinActa()
+    verificar_huella(lote_id, fila["contenido"], fila["huella"])
+    return fila
+
+
+def url_pdf(s: Session, lote_id: uuid.UUID) -> str:
+    """URL firmada (300 s) del PDF del acta en el bucket privado (404; 409 LOTE_SIN_ACTA si el lote no se
+    cerró y PDF_EN_PROCESO si el job aún no lo generó)."""
+    fila = s.execute(_PDF, {"l": lote_id}).one_or_none()
+    if fila is None:
+        raise LoteNoEncontrado()
+    if not fila.cerrado:
+        raise LoteSinActa()
+    if fila.pdf_ruta is None:
+        raise PdfEnProceso()
+    return storage.firmar_lectura(get_settings().storage_bucket_actas, fila.pdf_ruta, SEGUNDOS_URL_PDF)
+
+
+def _acta(lote_id: uuid.UUID, fila: RowMapping) -> ActaLoteOut | None:
+    """El acta de un lote que ya se cerró, o None (500 INTEGRIDAD_LOTE)."""
+    if fila["contenido"] is None:
+        return None
+    verificar_huella(lote_id, fila["contenido"], fila["huella"])
     contenido = ContenidoActaDevolucion.model_validate(fila["contenido"])
     return ActaLoteOut(
         numero=contenido.numero,

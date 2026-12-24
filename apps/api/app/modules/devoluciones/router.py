@@ -7,6 +7,7 @@ Todo el router exige `devoluciones.ver` (también bodega):
 - `GET /devoluciones/lotes`: lotes, con filtros de cuenta y estado.
 - `GET /devoluciones/lotes/{lote_id}`: ficha con avance, razones de cierre y acciones.
 - `GET /devoluciones/lotes/{lote_id}/faltantes` y `.../bultos`: lo que falta y lo que hay, paginado.
+- `GET /devoluciones/lotes/{lote_id}/pdf`: URL firmada del PDF del acta (D-10).
 
 Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadministrador y coordinador; T-4.1-09):
 - `POST /devoluciones/consulta`: qué pasaría con cada código pegado; no escribe.
@@ -18,7 +19,8 @@ Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadminist
 
 Las rutas del lote exigen, además, `devoluciones.armar` (también bodega; D-07) e `Idempotency-Key`:
 - `POST /devoluciones/lotes`: abre el lote de una cuenta.
-- `POST /devoluciones/lotes/{lote_id}/cierre`: registra los LOTE_DEVOLUCION y emite el acta (D-08, D-10).
+- `POST /devoluciones/lotes/{lote_id}/cierre`: registra los LOTE_DEVOLUCION y emite el acta (D-08, D-10);
+  después del commit encola el PDF.
 - `POST /devoluciones/lotes/{lote_id}/anulacion`: anula un lote abierto.
 - `POST /devoluciones/lotes/{lote_id}/referencia`: cambia la referencia de devolución del aliado (D-17).
 - `POST /devoluciones/lotes/{lote_id}/lecturas`: agrega el bulto leído o dice por qué no; sin eventos
@@ -31,12 +33,14 @@ from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
+from app.jobs.worker import encolar_lote_devolucion
 from app.modules.devoluciones import consulta, decisiones, lecturas, lotes
 from app.modules.devoluciones.esquemas import (
     AbrirLoteIn,
@@ -62,6 +66,7 @@ from app.modules.devoluciones.esquemas import (
     PaginaPorDevolver,
     PropuestaDevolucionOut,
     ReferenciaLoteIn,
+    UrlPdfLoteOut,
 )
 
 # Una sola instancia por permiso: FastAPI la resuelve una vez por petición.
@@ -162,6 +167,13 @@ def bultos_lote(
     return consulta.listar_bultos(s, lote_id, posicion=posicion, limite=limite)
 
 
+@router.get("/lotes/{lote_id}/pdf", response_model=UrlPdfLoteOut, operation_id="devoluciones_pdf_lote")
+def pdf_lote(lote_id: uuid.UUID, p: LectorDep, s: SesionDep) -> UrlPdfLoteOut:
+    """URL firmada (300 s) del PDF del acta (404; 409 LOTE_SIN_ACTA o PDF_EN_PROCESO)."""
+    fijar_contexto(s, p)
+    return UrlPdfLoteOut(url=consulta.url_pdf(s, lote_id), expira_en_segundos=consulta.SEGUNDOS_URL_PDF)
+
+
 @router.post("/consulta", response_model=ConsultaDevolucionOut, operation_id="devoluciones_consultar")
 def consultar(datos: ConsultaDevolucionIn, p: DecisorDep, s: SesionDep) -> ConsultaDevolucionOut:
     """Resultado por código (SE_PUEDE, YA_POR_DEVOLVER, EN_DEVOLUCION, NO_DEVOLVIBLE, AMBIGUO o
@@ -219,11 +231,18 @@ def abrir_lote(datos: AbrirLoteIn, p: ArmadorDep, s: SesionDep, clave: ClaveIdem
 @router.post(
     "/lotes/{lote_id}/cierre", response_model=LoteResumenOut, operation_id="devoluciones_cerrar_lote"
 )
-def cerrar_lote(
+async def cerrar_lote(
     lote_id: uuid.UUID, p: ArmadorDep, s: SesionSinTransaccion, clave: ClaveIdempotencia
 ) -> LoteResumenOut:
     """Cierra el lote y emite el acta, o no escribe nada (404; 409 LOTE_NO_ABIERTO, LOTE_VACIO o LOTE_CAMBIO,
-    con `extra.bultos`)."""
+    con `extra.bultos`). Confirma y DESPUÉS encola el PDF; la misma clave vuelve a encolarlo, que repara un
+    encolado perdido."""
+    lote = await run_in_threadpool(_cerrar_y_confirmar, s, p, lote_id, clave)
+    await encolar_lote_devolucion(lote.id)
+    return lote
+
+
+def _cerrar_y_confirmar(s: Session, p: Principal, lote_id: uuid.UUID, clave: str) -> LoteResumenOut:
     lote = lotes.cerrar_lote(s, p, lote_id=lote_id, clave=clave)
     s.commit()
     return lote
