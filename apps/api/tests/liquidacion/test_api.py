@@ -381,6 +381,23 @@ def test_tarifas_crear_solapar_y_encolar(
     assert r.status_code == 404
 
 
+@pytest.mark.parametrize("valor", [9223372036854775808, "10000000000.00", "10000000000"])
+def test_tarifa_que_no_cabe_en_la_columna_es_422(
+    api: TestClient, cabeceras_lectura: Cabeceras, encolados: list[uuid.UUID], valor: int | str
+) -> None:
+    """`valor` es numeric(12,2): sin tope de dígitos Postgres desbordaba y la API respondía 500."""
+    h = cabeceras_lectura()
+    rep = api.post(REP, json={"nombre": f"Repartidor API {sufijo()}"}, headers=h).json()["id"]
+    url = f"{REP}/{rep}/tarifas"
+    r = api.post(url, json={"valor": valor, "vigente_desde": "2026-10-01"}, headers=h)
+    assert r.status_code == 422, r.text
+    assert encolados == []
+    r = api.post(url, json={"valor": "9999999999.99", "vigente_desde": "2026-10-01"}, headers=h)
+    assert r.status_code == 201, r.text
+    r = api.patch(f"{url}/{r.json()['id']}", json={"valor": valor}, headers=h)
+    assert r.status_code == 422, r.text
+
+
 def test_tarifa_que_afecta_cargos_pide_corregir(
     api: TestClient, cabeceras_lectura: Cabeceras, sesion_lucg: Session, cuenta: uuid.UUID
 ) -> None:

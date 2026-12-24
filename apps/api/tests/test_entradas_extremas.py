@@ -564,3 +564,44 @@ def test_la_hora_normal_del_dispositivo_no_se_convierte() -> None:
     hora = TypeAdapter(HoraDispositivo).validate_python(HORA)
     assert hora.isoformat() == HORA
     assert hora.utcoffset() == timedelta(hours=-5)
+
+
+# --- montos que no caben en la columna -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("campo", "motivo"), [("valor_declarado", "VALOR_INVALIDO"), ("recaudo", "RECAUDO_INVALIDO")]
+)
+@pytest.mark.parametrize("monto", ["1000000000000", "999999999999,999", "9" * 30])
+def test_monto_de_captura_que_no_cabe_es_422(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    storage_falso: Any,
+    campo: str,
+    motivo: str,
+    monto: str,
+) -> None:
+    cuerpo = {"cuenta_id": str(cuenta_directo), "caja_aqui": True, **_datos_captura(HORA)}
+    antes = _contar(sesion_lucg, "envios")
+    r = api.post("/api/v1/capturas", json={**cuerpo, campo: monto}, headers=cabeceras("coordinador"))
+    assert r.status_code == 422, r.text
+    assert motivo in r.text
+    assert _contar(sesion_lucg, "envios") == antes
+
+
+def test_el_mayor_monto_de_captura_se_guarda(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    storage_falso: Any,
+) -> None:
+    cuerpo = {"cuenta_id": str(cuenta_directo), "caja_aqui": True, **_datos_captura(HORA)}
+    r = api.post(
+        "/api/v1/capturas",
+        json={**cuerpo, "valor_declarado": "999999999999,99"},
+        headers=cabeceras("coordinador"),
+    )
+    assert r.status_code == 201, r.text

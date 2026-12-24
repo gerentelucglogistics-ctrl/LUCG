@@ -23,7 +23,8 @@ EstadoDocumento = Literal["VIGENTE", "POR_VENCER", "VENCIDO", "SIN_FECHA"]
 AlertaDocumentos = Literal["VIGENTE", "POR_VENCER", "VENCIDO", "SIN_DOCUMENTOS"]
 
 Motivo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-Monto = Annotated[Decimal, Field(ge=0, decimal_places=2)]
+#: Tarifas: la columna es numeric(12,2); sin tope de dígitos la base desborda (500).
+Monto = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 NumeroDocumento = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 NumeroDocumentoFicha = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
