@@ -72,6 +72,11 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Conflicto de sincronización**: rechazo de negocio de un ítem de la cola del teléfono (por ejemplo una entrega que sube después de que la hoja quedó CERRADA) que el servidor conserva completo, con sus evidencias, uno por ítem; queda ABIERTO, APLICADO o DESCARTADO. No es un evento ni un estado del envío; los rechazos técnicos no son conflictos (ADR-034).
 - **Bandeja de conflictos**: sección «Conflictos» de la consola del coordinador donde se revisan los conflictos de sincronización y se resuelven con motivo: «Aplicar» (solo entregas; registra una CORRECCION a ENTREGADO con la prueba y el recaudo del teléfono) o «Descartar». Bodega y las cuentas no la ven (ADR-034).
 - **Legalización del recaudo**: confirmación, por envío, de que quien recibe el dinero en caja recibió el efectivo que el repartidor cobró (RECAUDO_LEGALIZADO, recaudo COBRADO → LEGALIZADO); lo no confirmado sigue en poder del repartidor y no impide cerrar la hoja (ADR-033).
+- **Por devolver**: marca, no estado, de un envío que el coordinador decidió devolver a su cuenta y cuyo lote no se ha cerrado; no se asigna a una hoja de ruta. La decisión lleva motivo y se puede cancelar hasta cerrar el lote (ADR-035).
+- **Lote de devolución**: bultos de una sola cuenta que bodega arma por escaneo para devolverlos juntos; al cerrarlo pasan a EN_DEVOLUCION y el contenido queda fijo. Sus estados son de un documento, no del envío: ABIERTO, CERRADO, LISTO_PARA_RECOGER, CON_SALIDA, CON_DIFERENCIAS, RECIBIDO, SIN_RECIBO y ANULADO (ADR-035).
+- **Acta de devolución**: lista de lo que se devuelve en un lote (guía, referencia, bultos y motivo), congelada con huella al cerrarlo; el recibo se registra aparte y no la cambia (ADR-035).
+- **Recibo de la devolución**: registro del coordinador con el acta firmada adjunta, quién recibió y la fecha; genera DEVUELTO por cada bulto recibido. No hay aceptación tácita (ADR-035).
+- **Diferencia de la devolución**: bulto que salió en un lote y no llegó con el recibo; sigue EN_DEVOLUCION hasta que aparece y se confirma, o se declara el siniestro (ADR-035).
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,
@@ -87,7 +92,7 @@ Defaults adoptados por el desarrollador el 2026-12-02 (sin entrevista a LUCG), p
 - GUIA_CREADA → RECIBIDO_BODEGA | EN_TRANSITO_A_LUCG (entrega al vehículo troncal) | ANULADO
 - PENDIENTE_RECOGIDA → EN_TRANSITO_A_LUCG | RECIBIDO_BODEGA | ANULADO (la guía nace PENDIENTE_RECOGIDA si el servicio incluye recogida)
 - EN_TRANSITO_A_LUCG → RECIBIDO_BODEGA
-- RECIBIDO_BODEGA → DISPONIBLE_ASIGNACION (evento CLASIFICADO) | CON_DIFERENCIA_RECEPCION | BLOQUEADO_BODEGA
+- RECIBIDO_BODEGA → DISPONIBLE_ASIGNACION (evento CLASIFICADO) | CON_DIFERENCIA_RECEPCION | BLOQUEADO_BODEGA | EN_DEVOLUCION
 - CON_DIFERENCIA_RECEPCION → DISPONIBLE_ASIGNACION | BLOQUEADO_BODEGA | EN_DEVOLUCION
 - DISPONIBLE_ASIGNACION → ASIGNADO | BLOQUEADO_BODEGA | EN_DEVOLUCION | ENTREGADO_TRANSPORTADOR_TERCERO
 - BLOQUEADO_BODEGA → DISPONIBLE_ASIGNACION | EN_DEVOLUCION

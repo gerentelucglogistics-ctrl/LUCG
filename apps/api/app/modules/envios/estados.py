@@ -432,6 +432,15 @@ FILAS: tuple[Fila, ...] = (
     ),
     Fila("RECIBIDO_BODEGA", _T.BLOQUEADO, _U, "BLOQUEADO_BODEGA", "(igual)", "H2", "la bodega lo retiene"),
     Fila(
+        "RECIBIDO_BODEGA",
+        _T.LOTE_DEVOLUCION,
+        _U,
+        "EN_DEVOLUCION",
+        "(igual)",
+        "H4",
+        "se devuelve sin clasificar",
+    ),
+    Fila(
         "CON_DIFERENCIA_RECEPCION",
         _T.CLASIFICADO,
         _U,
