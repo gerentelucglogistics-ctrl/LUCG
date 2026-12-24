@@ -143,8 +143,8 @@ _TEXTOS = {
         " en PDF. Por favor devuélvanos el acta firmada al recibir."
     ),
     "LISTO_PARA_RECOGER": (
-        "La devolución n.º {n} de {c}, con 2 bultos de 2 envíos, está lista para recoger en la bodega de"
-        " LUCG. El acta va adjunta en PDF."
+        "La devolución n.º {n} de {c}, con 2 bultos de 2 envíos, quedó lista para recoger en la bodega de"
+        " LUCG. El acta va adjunta en PDF. Si ya la recogió, este correo es solo para enviarle el acta."
     ),
 }
 
@@ -234,6 +234,24 @@ def test_proveedor_caido_reintenta_y_el_cuerpo_no_cambia(sesion_lucg: Session, l
     transporte = TransporteMemoria()
     assert _enviar(s, nid, transporte, AHORA + espera) == "ENVIADA"
     assert transporte.enviados[0][1] == caido.mensajes[0]
+
+
+def test_reenviado_despues_de_la_recogida_no_dice_que_sigue_por_recoger(
+    sesion_lucg: Session, lote: Lote
+) -> None:
+    """IN-02: la cuenta no tenía correos, recogió y después se reenvía el aviso."""
+    s = sesion_lucg
+    lote_id = lote("LISTO_PARA_RECOGER")
+    contexto_coordinador(s)
+    s.execute(
+        text("update app.lotes_devolucion set estado = 'CON_SALIDA', salida_en = now() where id = :l"),
+        {"l": lote_id},
+    )
+    transporte = TransporteMemoria()
+    assert _enviar(s, _crear(s, lote_id), transporte) == "ENVIADA"
+    texto = transporte.enviados[0][1].texto
+    assert "está lista para recoger" not in texto
+    assert "Si ya la recogió, este correo es solo para enviarle el acta." in texto
 
 
 def test_el_nombre_de_la_cuenta_no_inyecta_cabeceras_ni_html(sesion_lucg: Session, lote: Lote) -> None:

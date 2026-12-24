@@ -112,7 +112,9 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
      pide `registrar_evento` (C1). La plataforma nunca inventa el valor.
 8. **Correo informativo (D-13).** La cuenta recibe un correo con el PDF cuando el lote sale o queda listo para recoger, uno
    solo por lote: la salida de un lote que ya estaba listo no manda otro, ni tampoco el recibo. Usa la cola de ADR-025 y
-   los destinatarios de la cuenta. **No corre ningún plazo ni hay aceptación tácita**, y el texto no lo menciona.
+   los destinatarios de la cuenta. Si la cuenta recoge, el texto vale también después de la recogida, porque un reenvío
+   puede salir tarde y el cuerpo no cambia entre intentos. **No corre ningún plazo ni hay aceptación tácita**, y el texto
+   no lo menciona.
 9. **Fila nueva en la matriz (D-14) y entrega de IMILE (D-15).**
    - `RECIBIDO_BODEGA · LOTE_DEVOLUCION · USUARIO → EN_DEVOLUCION · (igual) · H4`, «se devuelve sin clasificar», para
      todas las cuentas. Los envíos de IMILE suelen quedarse en RECIBIDO_BODEGA porque sus intentos ocurren en la app de

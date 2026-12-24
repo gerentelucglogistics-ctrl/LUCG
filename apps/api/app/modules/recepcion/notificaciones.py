@@ -295,7 +295,11 @@ def _contar(n: int, palabra: str) -> str:
 
 def _mensaje_lote(f: Mapping[str, Any], pdf: bytes) -> Mensaje:
     """Determinista por lote: todo sale del contenido congelado, y la modalidad no cambia una vez fijada. Sin
-    plazos, guías ni destinatarios de los envíos (D-13)."""
+    plazos, guías ni destinatarios de los envíos (D-13).
+
+    Cuando la cuenta recoge, el correo puede salir después de la recogida (reenvío o proveedor caído).
+    El texto sirve en los dos momentos y no mira la salida: si cambiara entre intentos, la misma clave
+    llevaría otro cuerpo (HI-02)."""
     contenido = f["contenido"]
     numero, totales = int(contenido["numero"]), contenido["totales"]
     cuenta = _limpio(str(contenido["cuenta"]["nombre"]))
@@ -303,8 +307,8 @@ def _mensaje_lote(f: Mapping[str, Any], pdf: bytes) -> Mensaje:
     cuanto = f"con {_contar(totales['bultos'], 'bulto')} de {_contar(totales['envios'], 'envío')}"
     if f["modalidad"] == "CUENTA_RECOGE":
         parrafo = (
-            f"La {devolucion}, {cuanto}, está lista para recoger en la bodega de LUCG. El acta va adjunta"
-            " en PDF."
+            f"La {devolucion}, {cuanto}, quedó lista para recoger en la bodega de LUCG. El acta va adjunta"
+            " en PDF. Si ya la recogió, este correo es solo para enviarle el acta."
         )
     else:
         parrafo = (
