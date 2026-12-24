@@ -370,3 +370,18 @@ describe("Novedades: devolver (4.1, D-05)", () => {
     expect(POST.mock.calls[0]![1].params.path).toEqual({ envio_id: "e6" });
   });
 });
+
+describe("Novedades con la API anterior a 4.1", () => {
+  it("sin los campos de devolución se ve igual que antes", async () => {
+    permisos = ["novedades.ver", "novedades.decidir", "devoluciones.decidir"];
+    const anterior: Record<string, unknown> = { ...novedad() };
+    delete anterior.por_devolver;
+    delete anterior.acciones_devolucion;
+    responder(() => ({ data: [anterior] }));
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Novedades" });
+    expect(await within(tabla).findByRole("columnheader", { name: "Acciones" })).toBeInTheDocument();
+    expect(within(tabla).getByText("LUCG-0001")).toBeInTheDocument();
+    expect(within(tabla).queryByRole("button", { name: /Devolver|devolución/ })).not.toBeInTheDocument();
+  });
+});

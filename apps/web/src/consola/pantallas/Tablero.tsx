@@ -338,8 +338,10 @@ export default function Tablero() {
     }
 
     const multa = textoMulta(r.multa.estado, r.multa.total, r.multa.leyenda);
-    // Una API anterior al grupo (durante un despliegue) no trae el campo: ni tarjeta en 0 ni «incluye».
+    // Una API anterior al grupo (durante un despliegue) no trae el campo: ni tarjeta en 0, ni «incluye», ni la
+    // pestaña, cuyo tipo esa API rechaza.
     const enDevolucion: number | undefined = r.vencidos_en_devolucion;
+    const conGrupo = enDevolucion !== undefined;
     return (
       <>
         {r.ultima_entrega_importada ? (
@@ -354,7 +356,7 @@ export default function Tablero() {
           <div data-testid="indicador-vencidos" className="contents">
             <TarjetaIndicador etiqueta="Vencidos" cifra={String(r.vencidos)} />
           </div>
-          {enDevolucion === undefined ? null : (
+          {!conGrupo ? null : (
             <div data-testid="indicador-vencidos-devolucion" className="contents">
               <TarjetaIndicador etiqueta={TEXTOS_VENCIDOS_DEVOLUCION.tarjeta} cifra={String(enDevolucion)} />
             </div>
@@ -369,21 +371,25 @@ export default function Tablero() {
             <TarjetaIndicador
               etiqueta="Multa estimada"
               cifra={multa}
-              detalle={enDevolucion === undefined ? undefined : TEXTOS_VENCIDOS_DEVOLUCION.detalleMulta}
+              detalle={conGrupo ? TEXTOS_VENCIDOS_DEVOLUCION.detalleMulta : undefined}
             />
           </div>
         </div>
         <Pestanas
-          valor={pantalla}
+          valor={pantalla === "vencidos-devolucion" && !conGrupo ? "vencidos" : pantalla}
           alCambiar={(v) => poner({ tab: v, rango: null, vencido: null, posicion: null })}
           pestanas={[
             { valor: "pendientes", titulo: "Pendientes", contenido: <VistaPendientes cuentaId={cuentaId} porRango={r.pendientes_por_rango} /> },
             { valor: "vencidos", titulo: "Vencidos", contenido: <VistaVencimientos cuentaId={cuentaId} tipo="VENCIDO" /> },
-            {
-              valor: "vencidos-devolucion",
-              titulo: TEXTOS_VENCIDOS_DEVOLUCION.pestana,
-              contenido: <VistaVencimientos cuentaId={cuentaId} tipo="VENCIDO_EN_DEVOLUCION" />,
-            },
+            ...(conGrupo
+              ? [
+                  {
+                    valor: "vencidos-devolucion",
+                    titulo: TEXTOS_VENCIDOS_DEVOLUCION.pestana,
+                    contenido: <VistaVencimientos cuentaId={cuentaId} tipo="VENCIDO_EN_DEVOLUCION" />,
+                  },
+                ]
+              : []),
             { valor: "tarde", titulo: "Entregados tarde", contenido: <VistaVencimientos cuentaId={cuentaId} tipo="TARDE" /> },
           ]}
         />

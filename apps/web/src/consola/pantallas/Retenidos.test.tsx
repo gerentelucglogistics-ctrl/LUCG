@@ -243,3 +243,17 @@ describe("Retenidos: devolver (4.1, D-05)", () => {
     expect(within(tabla).queryByRole("button")).not.toBeInTheDocument();
   });
 });
+
+describe("Retenidos con la API anterior a 4.1", () => {
+  it("sin los campos de devolución se ve igual que antes", async () => {
+    permisos = ["envios.desbloquear", "devoluciones.decidir"];
+    const anterior: Record<string, unknown> = { ...retenido() };
+    delete anterior.por_devolver;
+    delete anterior.acciones_devolucion;
+    responder({ data: { total: 1, renglones: [anterior] } });
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Bultos retenidos" });
+    expect(await within(tabla).findByRole("button", { name: "Desbloquear LUCG-0001-1" })).toBeInTheDocument();
+    expect(within(tabla).queryByRole("button", { name: /Devolver|devolución/ })).not.toBeInTheDocument();
+  });
+});

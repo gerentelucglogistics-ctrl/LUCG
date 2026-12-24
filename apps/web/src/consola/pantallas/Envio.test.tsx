@@ -933,6 +933,14 @@ describe("Detalle de envío: devolución (4.1)", () => {
     expect(t.getByText("Carlos Aliado · 12 dic 2026")).toBeInTheDocument();
   });
 
+  it("sin devoluciones.confirmar queda la fecha del recibo, sin quién recibió ni la observación", async () => {
+    permisos = ["devoluciones.ver"];
+    await abrirDetalle({ devolucion: { ...DEVOLUCION, observacion: null, recibido_por: null } });
+    const t = within(tarjeta());
+    expect(t.getByText("Recibido por la cuenta").parentElement).toHaveTextContent(/^Recibido por la cuenta12 dic 2026$/);
+    expect(t.queryByText("Observación")).not.toBeInTheDocument();
+  });
+
   it("lo que aún no existe no se pinta, y sin devoluciones.ver no hay enlace al lote", async () => {
     await abrirDetalle({
       devolucion: { ...DEVOLUCION, observacion: null, salida_en: null, recibido_por: null, fecha_recibo: null },
@@ -996,5 +1004,24 @@ describe("Detalle de envío: devolución (4.1)", () => {
     await abrirDetalle({ por_devolver: true, acciones_devolucion: ["CANCELAR"] });
     expect(screen.getByText("Por devolver")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /devolución/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("Detalle de envío con la API anterior a 4.1", () => {
+  it("sin los campos de devolución se ve igual que antes", async () => {
+    permisos = ["devoluciones.ver", "devoluciones.decidir", "envios.corregir"];
+    const anterior: Record<string, unknown> = {
+      ...ENVIO,
+      eventos: [{ id: "d1", tipo: "DEVUELTO", actor_tipo: "USUARIO", hora_servidor: "2026-12-11T15:00:00Z", payload: {} }],
+    };
+    delete anterior.por_devolver;
+    delete anterior.acciones_devolucion;
+    delete anterior.devolucion;
+    responder({ data: undefined }, { data: anterior });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    expect(await screen.findByRole("heading", { name: "LUCG-0001" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Corregir zona" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Devolver|devolución/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Devolución" })).not.toBeInTheDocument();
   });
 });

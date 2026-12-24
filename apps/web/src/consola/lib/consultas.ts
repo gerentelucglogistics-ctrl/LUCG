@@ -1879,8 +1879,9 @@ export function useAccionesDevolucion() {
   const puede = (permiso: PermisoDevolucion) => permisos.includes(permiso);
   return {
     puede,
-    permitidas: <A extends keyof typeof PERMISO_DE_ACCION>(acciones: readonly A[]): A[] =>
-      acciones.filter((a) => puede(PERMISO_DE_ACCION[a])),
+    /** Una API anterior a 4.1 (durante un despliegue) no manda las acciones: no se ofrece ninguna. */
+    permitidas: <A extends keyof typeof PERMISO_DE_ACCION>(acciones: readonly A[] | undefined): A[] =>
+      (acciones ?? []).filter((a) => puede(PERMISO_DE_ACCION[a])),
   };
 }
 
@@ -1933,12 +1934,26 @@ export function useLotesDevolucion(filtros: FiltrosLotes = {}) {
   });
 }
 
-/** Ficha del lote; se consulta cada 5 s solo mientras tiene acta y el worker no ha generado su PDF. */
+const SONDEO_LOTE = 5000;
+/** Un correo que no sale en este tiempo se deja de consultar: la ficha se refresca al volver a la ventana. */
+const TOPE_SONDEO_CORREO = 120_000;
+
+/**
+ * Ficha del lote; se consulta cada 5 s solo mientras el worker debe algo: el PDF del acta o, con tope, el correo
+ * pendiente.
+ */
 export function useLoteDevolucion(id: string | undefined) {
+  const correoDesde = useRef<number | null>(null);
   return useQuery({
     queryKey: claves.loteDevolucion(id ?? ""),
     enabled: id !== undefined,
-    refetchInterval: (q) => (q.state.data?.acta && !q.state.data.pdf_listo ? 5000 : false),
+    refetchInterval: (q) => {
+      const lote = q.state.data;
+      if (lote?.correo?.estado !== "PENDIENTE") correoDesde.current = null;
+      else correoDesde.current ??= Date.now();
+      if (lote?.acta && !lote.pdf_listo) return SONDEO_LOTE;
+      return correoDesde.current !== null && Date.now() - correoDesde.current < TOPE_SONDEO_CORREO ? SONDEO_LOTE : false;
+    },
     queryFn: async () =>
       datos(await api.GET("/api/v1/devoluciones/lotes/{lote_id}", { params: { path: { lote_id: id! } } })),
   });
@@ -2049,15 +2064,19 @@ export function useAbrirLote() {
   );
 }
 
-/** Una lectura al armar el lote; la pantalla fija la clave y la hora al leer y las conserva al reintentar. */
+/**
+ * Una lectura al armar el lote; la pantalla fija la clave y la hora al leer y las conserva al reintentar. Refresca sin
+ * esperar: el resultado y su señal salen en cuanto responde la API.
+ */
 export function useLeerLote(id: string) {
+  const invalidar = useInvalidarDevoluciones();
   return useEscritura(
     ({ clave, ...lectura }: Esquemas["LecturaLoteIn"] & ConClave) =>
       api.POST("/api/v1/devoluciones/lotes/{lote_id}/lecturas", {
         params: { path: { lote_id: id }, header: cabecera(clave) },
         body: lectura,
       }),
-    useInvalidarDevoluciones(),
+    () => void invalidar(),
   );
 }
 

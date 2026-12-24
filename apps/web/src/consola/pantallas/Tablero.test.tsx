@@ -468,6 +468,19 @@ describe("Tablero: vencidos en devolución (D-16)", () => {
     expect(screen.queryByTestId("indicador-vencidos-devolucion")).not.toBeInTheDocument();
     expect(screen.getByTestId("indicador-multa")).not.toHaveTextContent("Incluye los envíos en devolución");
   });
+
+  it("si la API no trae el campo tampoco ofrece la pestaña ni pide un tipo que rechaza", async () => {
+    const anterior: Record<string, unknown> = { ...RESUMEN };
+    delete anterior.vencidos_en_devolucion;
+    const vencido: Record<string, unknown> = { ...VENCIMIENTO, tipo: "VENCIDO" };
+    for (const campo of ["por_devolver", "lote_id", "lote_numero"]) delete vencido[campo];
+    responder({ data: anterior }, { "/api/v1/seguimiento/vencimientos": vencimientos([vencido]) });
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1&tab=vencidos-devolucion" });
+    expect(await screen.findByRole("tab", { name: "Vencidos" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("table", { name: "Envíos vencidos" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Vencidos en devolución" })).not.toBeInTheDocument();
+    expect(JSON.stringify(GET.mock.calls)).not.toContain("VENCIDO_EN_DEVOLUCION");
+  });
 });
 
 describe("Consola (enrutador con sesión)", () => {
