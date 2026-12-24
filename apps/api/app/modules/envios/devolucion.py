@@ -35,6 +35,11 @@ RIGE = (
 )
 PARAMETROS_RIGE = {"admite": sorted(ADMITE_DEVOLVER)}
 _POR_DEVOLVER = text(f"select d.envio_id from app.devoluciones d where d.envio_id = any(:envios) and {RIGE}")  # noqa: S608
+#: Estados de un bulto que ya salió por devolución. FALTANTE o SINIESTRADO no dicen que el envío se devuelve.
+_DEVUELTOS = ["EN_DEVOLUCION", "DEVUELTO_REMITENTE"]
+_EN_PARTE = text(
+    "select exists (select 1 from app.bultos where envio_id = :e and estado::text = any(:devueltos))"
+)
 # EN_LOTE solo se pone al cerrar el lote, y un lote cerrado no se anula (0029).
 _LOTES = text(
     "select distinct on (d.envio_id) d.envio_id, l.id, l.numero"
@@ -61,6 +66,12 @@ def por_devolver_de(s: Session, envios: Sequence[uuid.UUID]) -> frozenset[uuid.U
 def por_devolver(s: Session, envio_id: uuid.UUID) -> bool:
     """Si el envío tiene una decisión de devolver que rige."""
     return envio_id in por_devolver_de(s, [envio_id])
+
+
+def devuelto_en_parte(s: Session, envio_id: uuid.UUID) -> bool:
+    """Si algún bulto del envío ya está en devolución o devuelto. Con el lote cerrado la decisión deja de
+    regir, pero el bulto que vuelve después no sale a entrega solo (ADR-035 §3)."""
+    return bool(s.execute(_EN_PARTE, {"e": envio_id, "devueltos": _DEVUELTOS}).scalar_one())
 
 
 def lotes_de(s: Session, envios: Sequence[uuid.UUID]) -> dict[uuid.UUID, LoteDelEnvio]:

@@ -32,7 +32,7 @@ ResultadoRetorno = Literal[
 #: Por qué el retorno no dejó el bulto disponible para otra hoja (D-16): intentos agotados, la última novedad
 #: fue por daño, el envío no tiene zona (ZONA_REQUERIDA, invariante de ADR-028) o el coordinador decidió
 #: devolverlo (ADR-035 §3): espera en bodega su lote.
-MotivoSinDecision = Literal["AGOTADO", "DANO", "SIN_ZONA", "POR_DEVOLVER"]
+MotivoSinDecision = Literal["AGOTADO", "DANO", "SIN_ZONA", "POR_DEVOLVER", "DEVUELTO_EN_PARTE"]
 #: El teléfono activo del repartidor reportó ítems sin subir (`X-Cola-Restante`, D-11): avisa, no bloquea.
 AvisoTelefono = Literal["ITEMS_SIN_SUBIR"]
 

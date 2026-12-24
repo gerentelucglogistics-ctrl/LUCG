@@ -30,7 +30,12 @@ from tests.envios.conftest import (
     payload_rutas,
 )
 from tests.fabricas_bodega import crear_envio_bultos, crear_rotulo_repetido
-from tests.fabricas_devoluciones import cancelar_por_devolver, sembrar_por_devolver
+from tests.fabricas_devoluciones import (
+    cancelar_por_devolver,
+    llevar_bulto,
+    sembrar_lote,
+    sembrar_por_devolver,
+)
 from tests.fabricas_rutas import ActoresRutas, crear_hoja
 from tests.hojas_ruta.ayudas_ruta import (
     HojaParaCierre,
@@ -288,6 +293,42 @@ def test_retorno_de_un_envio_por_devolver_no_reintenta(
     assert decisiones == (1 if cancelada else 0)
     assert _bulto(s, uno)[0] == "RECIBIDO_BODEGA"
     contexto_coordinador(s)
+    comparar_con_derivacion(s, e.envio_id)
+
+
+@pytest.mark.parametrize("recibido", [False, True])
+def test_retorno_con_otro_bulto_ya_en_devolucion_no_reintenta(
+    sesion_lucg: Session, escenario: HojaParaCierre, bodega: Principal, recibido: bool
+) -> None:
+    """D-01 de 4.1, ADR-035 §3: el lote se cerró con el bulto 1 y la decisión ya no rige; el 2 vuelve después
+    y espera al coordinador, que sí puede reintentar a propósito: la puerta de ASIGNADO no lo impide."""
+    s, h = sesion_lucg, escenario
+    contexto_coordinador(s)
+    cuenta = crear_cuenta_relacion(s, "DIRECTO")
+    e = crear_envio_bultos(s, cuenta, n=2, actores=h.operacion)
+    uno, dos = e.bultos
+    llevar_a_ruta(s, h.operacion, e.envio_id, dos)
+    sembrar_lote(s, cuenta, [uno], "CON_SALIDA", actor=h.operacion["coordinador"])
+    if recibido:
+        llevar_bulto(s, h.operacion, e.envio_id, uno, E.DEVUELTO_REMITENTE)
+
+    r = _retornar(s, bodega, h.hoja_id, dos)
+    assert (r.resultado, r.estado_bulto) == ("RETORNADO", E.DEVUELTO_BODEGA)
+    assert (r.decision_automatica, r.motivo_sin_decision) == (False, "DEVUELTO_EN_PARTE")
+    assert "NOVEDAD_DECISION" not in [ev["tipo"] for ev in _eventos(s, dos)]
+
+    contexto_coordinador(s)
+    reintentar = de_usuario(
+        h.operacion,
+        TipoEvento.NOVEDAD_DECISION,
+        envio_id=e.envio_id,
+        bulto_id=dos,
+        payload={"decision": "REINTENTAR"},
+    )
+    registrar_evento(s, reintentar)
+    otra = hoja_de(s, h.operacion["repartidor"])
+    asignar(s, h.operacion, e.envio_id, [dos], otra.id)
+    assert _bulto(s, dos)[0] == "ASIGNADO"
     comparar_con_derivacion(s, e.envio_id)
 
 

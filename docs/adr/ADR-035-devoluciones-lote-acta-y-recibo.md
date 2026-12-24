@@ -45,6 +45,10 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
    - El retorno de otro bulto de ese envío no registra la decisión automática REINTENTAR (ADR-033 §8): queda
      DEVUELTO_BODEGA y se puede incluir en el lote. «Novedades» no ofrece ni admite otra decisión.
    - Un bulto ya ASIGNADO cuando se decide no se desasigna solo: no admite LOTE_DEVOLUCION y sigue su ruta.
+   - Al cerrar el lote la decisión deja de regir. Si después vuelve de la ruta otro bulto del envío y alguno ya está
+     EN_DEVOLUCION o DEVUELTO_REMITENTE, el retorno tampoco registra REINTENTAR (motivo `DEVUELTO_EN_PARTE`): el bulto
+     espera en DEVUELTO_BODEGA y decide el coordinador (D-01). La puerta de ASIGNADO no cambia: puede reintentarlo a
+     propósito, o devolverlo con otra decisión.
 4. **Lote por escaneo, uno abierto por cuenta (D-07, D-08).** Bodega escanea cada bulto; el lote es de una sola cuenta y
    la API rechaza lo que sea de otra cuenta o no esté por devolver.
    - Con el lote abierto, agregar o quitar un bulto es libre y no deja eventos. Al cerrar se registra un LOTE_DEVOLUCION
