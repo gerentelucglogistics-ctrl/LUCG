@@ -1,0 +1,140 @@
+"""Fábricas de devoluciones (fase 4.1, ADR-035): la decisión «por devolver» y el lote en un estado dado.
+
+Insertan directo en las tablas de la 0029, sin pasar por `modules/devoluciones`: así las pruebas de otros
+módulos no dependen de sus rutas. Los eventos LOTE_DEVOLUCION sí van por `registrar_evento` (regla 3).
+Funciones y no fixtures; no confirman y exigen un contexto interno en la sesión.
+"""
+
+import uuid
+from collections.abc import Sequence
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.modules.envios.estados import ActorTipo, TipoEvento
+from app.modules.envios.servicio import registrar_evento
+from tests.envios.conftest import nuevo_evento
+from tests.fabricas import crear_actor
+
+_DECISION = text(
+    "insert into app.devoluciones (cuenta_id, envio_id, motivo_origen, motivo_codigo, observacion,"
+    " decidido_por)"
+    " select cuenta_id, id, 'CATALOGO', :m, case when :m = 'OTRO' then 'Preparación de prueba' end, :u"
+    " from app.envios where id = :e returning id"
+)
+_VIGENTE = text("select id from app.devoluciones where envio_id = :e and estado = 'POR_DEVOLVER'")
+_CERRAR = text(
+    "update app.lotes_devolucion set estado = 'CERRADO', cerrado_por = :u, cerrado_en = clock_timestamp(),"
+    " contenido = cast('{}' as jsonb), huella = repeat('0', 64) where id = :l"
+)
+_LISTO = text(
+    "update app.lotes_devolucion set estado = 'LISTO_PARA_RECOGER', modalidad = 'CUENTA_RECOGE',"
+    " listo_en = clock_timestamp() where id = :l"
+)
+_SALIDA = text(
+    "update app.lotes_devolucion set estado = 'CON_SALIDA', modalidad = 'LUCG_ENVIA',"
+    " salida_en = clock_timestamp(), salida_registrada_por = :u where id = :l"
+)
+_ANULAR = text(
+    "update app.lotes_devolucion set estado = 'ANULADO', anulado_por = :u, anulado_en = clock_timestamp(),"
+    " motivo_anulacion = 'Preparación de prueba' where id = :l"
+)
+_ESTADOS = ("ABIERTO", "CERRADO", "LISTO_PARA_RECOGER", "CON_SALIDA", "ANULADO")
+
+
+def sembrar_por_devolver(
+    s: Session, envio: uuid.UUID, actor: uuid.UUID, motivo: str = "SOLICITADO_POR_CUENTA"
+) -> uuid.UUID:
+    """Decisión POR_DEVOLVER del envío con un motivo de `app.motivos_devolucion`. Devuelve su id."""
+    decision: uuid.UUID = s.execute(_DECISION, {"e": envio, "m": motivo, "u": actor}).scalar_one()
+    return decision
+
+
+def cancelar_por_devolver(s: Session, decision: uuid.UUID, actor: uuid.UUID) -> None:
+    """La decisión pasa a CANCELADA, con motivo (D-06)."""
+    s.execute(
+        text(
+            "update app.devoluciones set estado = 'CANCELADA', cancelado_por = :u, cancelado_en = now(),"
+            " motivo_cancelacion = 'Preparación de prueba' where id = :d"
+        ),
+        {"d": decision, "u": actor},
+    )
+
+
+def _motivo(s: Session, decision: uuid.UUID) -> str:
+    """Nombre del motivo del catálogo de la decisión, como va en el evento (ADR-035 §2)."""
+    motivo: str = s.execute(
+        text(
+            "select m.nombre from app.devoluciones d join app.motivos_devolucion m "
+            " on m.codigo = d.motivo_codigo where d.id = :d"
+        ),
+        {"d": decision},
+    ).scalar_one()
+    return motivo
+
+
+def sembrar_lote(
+    s: Session,
+    cuenta: uuid.UUID,
+    bultos: Sequence[uuid.UUID],
+    estado: str = "ABIERTO",
+    *,
+    actor: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Lote de la cuenta con esos bultos leídos, en `estado`. Devuelve su id.
+
+    Usa la decisión vigente de cada envío o la crea. En los estados cerrados registra un LOTE_DEVOLUCION por
+    bulto y deja las decisiones EN_LOTE; en ANULADO el lote queda sin bultos y las decisiones, vigentes.
+    `actor` es un coordinador nuevo si no se pasa."""
+    if estado not in _ESTADOS:
+        raise ValueError(f"estado de lote desconocido: {estado}")
+    actor = actor or crear_actor(s, "coordinador")
+    lote: uuid.UUID = s.execute(
+        text("insert into app.lotes_devolucion (cuenta_id, abierto_por) values (:c, :u) returning id"),
+        {"c": cuenta, "u": actor},
+    ).scalar_one()
+    p = {"l": lote, "u": actor}
+    decisiones: dict[uuid.UUID, uuid.UUID] = {}
+    envio_de: dict[uuid.UUID, uuid.UUID] = {}
+    for bulto in bultos:
+        envio = s.execute(text("select envio_id from app.bultos where id = :b"), {"b": bulto}).scalar_one()
+        envio_de[bulto] = envio
+        if envio not in decisiones:
+            vigente = s.execute(_VIGENTE, {"e": envio}).scalar_one_or_none()
+            decisiones[envio] = vigente or sembrar_por_devolver(s, envio, actor)
+        s.execute(
+            text(
+                "insert into app.lote_devolucion_bultos (cuenta_id, lote_id, devolucion_id, envio_id,"
+                " bulto_id, leido_por) values (:c, :l, :d, :e, :b, :u)"
+            ),
+            {**p, "c": cuenta, "d": decisiones[envio], "e": envio, "b": bulto},
+        )
+    if estado == "ABIERTO":
+        return lote
+    if estado == "ANULADO":
+        s.execute(text("delete from app.lote_devolucion_bultos where lote_id = :l"), p)
+        s.execute(_ANULAR, p)
+        return lote
+    numero = s.execute(text("select numero from app.lotes_devolucion where id = :l"), p).scalar_one()
+    payload = {"lote_id": str(lote), "lote_numero": numero}
+    for bulto, envio in envio_de.items():
+        ev = nuevo_evento(
+            TipoEvento.LOTE_DEVOLUCION,
+            ActorTipo.USUARIO,
+            actor_id=actor,
+            envio_id=envio,
+            bulto_id=bulto,
+            hora_dispositivo=None,
+            payload={**payload, "motivo": _motivo(s, decisiones[envio]), "motivo_crc": "Otros"},
+        )
+        registrar_evento(s, ev)
+    s.execute(_CERRAR, p)
+    s.execute(
+        text("update app.devoluciones set estado = 'EN_LOTE', lote_id = :l where id = any(:d)"),
+        {**p, "d": list(decisiones.values())},
+    )
+    if estado == "LISTO_PARA_RECOGER":
+        s.execute(_LISTO, p)
+    elif estado == "CON_SALIDA":
+        s.execute(_SALIDA, p)
+    return lote

@@ -789,6 +789,16 @@ def _expandir(filas: Iterable[Fila]) -> Mapping[Clave, tuple[Destino, ...]]:
 MATRIZ: Mapping[Clave, tuple[Destino, ...]] = _expandir(FILAS)
 
 
+def origenes(tipo: TipoEvento) -> frozenset[str]:
+    """Estados desde los que un usuario puede registrar `tipo`, según la matriz (la usan los `ADMITE_*` de
+    bodega, hojas de ruta y devoluciones)."""
+    return frozenset(
+        desde.value
+        for desde, evento, actor in MATRIZ
+        if evento is tipo and actor is ActorTipo.USUARIO and desde is not None
+    )
+
+
 def _cambia_pertenencia(desde: EstadoOperativo | None, d: Destino) -> bool:
     """El destino entra o sale de EN_INVENTARIO; `hacia` None = sin cambio, origen None = fuera del grupo."""
     hacia = desde if d.hacia is None else d.hacia
