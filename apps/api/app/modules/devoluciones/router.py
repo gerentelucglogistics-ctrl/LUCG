@@ -8,6 +8,7 @@ Todo el router exige `devoluciones.ver` (también bodega):
 - `GET /devoluciones/lotes/{lote_id}`: ficha con avance, razones de cierre y acciones.
 - `GET /devoluciones/lotes/{lote_id}/faltantes` y `.../bultos`: lo que falta y lo que hay, paginado.
 - `GET /devoluciones/lotes/{lote_id}/pdf`: URL firmada del PDF del acta (D-10).
+- `GET /devoluciones/lotes/{lote_id}/exportacion`: el lote cerrado en .xlsx (D-17).
 
 Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadministrador y coordinador; T-4.1-09):
 - `POST /devoluciones/consulta`: qué pasaría con cada código pegado; no escribe.
@@ -30,9 +31,10 @@ Las rutas del lote exigen, además, `devoluciones.armar` (también bodega; D-07)
 
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
@@ -41,7 +43,7 @@ from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
 from app.jobs.worker import encolar_lote_devolucion
-from app.modules.devoluciones import consulta, decisiones, lecturas, lotes
+from app.modules.devoluciones import consulta, decisiones, exportacion, lecturas, lotes
 from app.modules.devoluciones.esquemas import (
     AbrirLoteIn,
     AnularLoteIn,
@@ -68,6 +70,7 @@ from app.modules.devoluciones.esquemas import (
     ReferenciaLoteIn,
     UrlPdfLoteOut,
 )
+from app.modules.envios.exportacion import MIME_XLSX
 
 # Una sola instancia por permiso: FastAPI la resuelve una vez por petición.
 _puede_ver = requiere_permiso("devoluciones.ver")
@@ -172,6 +175,28 @@ def pdf_lote(lote_id: uuid.UUID, p: LectorDep, s: SesionDep) -> UrlPdfLoteOut:
     """URL firmada (300 s) del PDF del acta (404; 409 LOTE_SIN_ACTA o PDF_EN_PROCESO)."""
     fijar_contexto(s, p)
     return UrlPdfLoteOut(url=consulta.url_pdf(s, lote_id), expira_en_segundos=consulta.SEGUNDOS_URL_PDF)
+
+
+@router.get(
+    "/lotes/{lote_id}/exportacion",
+    response_class=Response,
+    responses={200: {"content": {MIME_XLSX: {}}}},
+    operation_id="devoluciones_exportar_lote",
+)
+def exportar_lote(lote_id: uuid.UUID, p: LectorDep, s: SesionDep) -> Response:
+    """El lote cerrado en .xlsx (404; 409 LOTE_SIN_ACTA; 500 INTEGRIDAD_LOTE)."""
+    fijar_contexto(s, p)
+    acta = consulta.acta_congelada(s, lote_id)
+    datos = exportacion.libro_lote(
+        acta["contenido"], referencia_aliado=acta["referencia_aliado"], generado=datetime.now(UTC)
+    )
+    # El nombre solo lleva el número del lote: ni la cuenta ni la referencia.
+    nombre = f"devolucion-{acta['contenido']['numero']}.xlsx"
+    return Response(
+        content=datos,
+        media_type=MIME_XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
+    )
 
 
 @router.post("/consulta", response_model=ConsultaDevolucionOut, operation_id="devoluciones_consultar")
