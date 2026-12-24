@@ -936,7 +936,7 @@ Plans:
 
 Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 12/22 plans executed
+**Plans:** 13/22 plans executed
 
 Plans:
 
@@ -952,7 +952,7 @@ Plans:
 - [x] 04.1-10-PLAN.md — (ola 7) PDF en el worker y Excel del lote
 - [x] 04.1-11-PLAN.md — (ola 8) salida del lote y correo a la cuenta sin plazo
 - [x] 04.1-12-PLAN.md — (ola 9) recibo con acta firmada, diferencias, siniestro y entregas de IMILE
-- [ ] 04.1-13-PLAN.md — (ola 10) cliente regenerado, consultas, textos y componentes compartidos
+- [x] 04.1-13-PLAN.md — (ola 10) cliente regenerado, consultas, textos y componentes compartidos
 - [ ] 04.1-14-PLAN.md — (ola 11) diálogos y acciones en Novedades, Retenidos y el envío (consola)
 - [ ] 04.1-15-PLAN.md — (ola 11) tablero y cierre de mes con vencidos en devolución
 - [ ] 04.1-16-PLAN.md — (ola 12) pantalla «Devoluciones» y «Marcar envíos»
