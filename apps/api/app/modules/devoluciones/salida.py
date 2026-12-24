@@ -26,7 +26,11 @@ from app.modules.recepcion import notificaciones
 #: Cuánto puede adelantarse la hora de salida a la del servidor (el reloj de quien la registra).
 MARGEN_FUTURO = timedelta(minutes=5)
 
-_HORAS = text("select cerrado_en, clock_timestamp() as ahora from app.lotes_devolucion where id = :l")
+# La recogida no puede ser anterior a «listo para recoger»; sin ese paso, cuenta el cierre.
+_HORAS = text(
+    "select coalesce(listo_en, cerrado_en) as desde, clock_timestamp() as ahora"
+    " from app.lotes_devolucion where id = :l"
+)
 _LISTO = text(
     "update app.lotes_devolucion set estado = 'LISTO_PARA_RECOGER', modalidad = 'CUENTA_RECOGE',"
     " listo_en = :en where id = :l"
@@ -69,10 +73,10 @@ def registrar_salida(
     return LoteResumenOut.model_validate(respuesta), next(iter(nuevas), None)
 
 
-def _hora_valida(hora: datetime, cerrado_en: datetime, ahora: datetime) -> bool:
-    """Ni anterior al cierre, comparando al minuto (la consola no pide segundos), ni en el futuro."""
-    salida, cierre = (h.replace(second=0, microsecond=0) for h in (hora, cerrado_en))
-    return cierre <= salida and hora <= ahora + MARGEN_FUTURO
+def _hora_valida(hora: datetime, desde: datetime, ahora: datetime) -> bool:
+    """Ni anterior a `desde`, comparando al minuto (la consola no pide segundos), ni en el futuro."""
+    salida, minimo = (h.replace(second=0, microsecond=0) for h in (hora, desde))
+    return minimo <= salida and hora <= ahora + MARGEN_FUTURO
 
 
 def _registrar(
@@ -88,7 +92,7 @@ def _registrar(
     dejar_listo = datos.modalidad == "CUENTA_RECOGE" and not listo
     hora = datos.salida_en
     if dejar_listo != (hora is None) or (
-        hora is not None and not _hora_valida(hora, horas.cerrado_en, horas.ahora)
+        hora is not None and not _hora_valida(hora, horas.desde, horas.ahora)
     ):
         raise HoraSalidaInvalida()
 

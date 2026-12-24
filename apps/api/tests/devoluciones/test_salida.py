@@ -477,6 +477,28 @@ def test_la_hora_se_compara_al_minuto_con_el_cierre(
     assert r.status_code == status, r.text
 
 
+@pytest.mark.parametrize(("minutos", "status"), [(-1, 422), (0, 200)], ids=["antes", "el mismo minuto"])
+def test_la_recogida_no_es_anterior_a_que_quedara_listo(
+    sesion_lucg: Session, lote: Lote, pedir: Post, minutos: int, status: int
+) -> None:
+    """IN-03: la hora de la recogida ya no se puede corregir. «Listo» va 3 minutos adelante, dentro del margen
+    del reloj, porque el cierre de la fábrica es de ahora."""
+    s = sesion_lucg
+    lote_id = lote("CERRADO")
+    listo = datetime.now(UTC) + timedelta(minutes=3)
+    contexto_coordinador(s)
+    s.execute(
+        text(
+            "update app.lotes_devolucion set estado = 'LISTO_PARA_RECOGER', modalidad = 'CUENTA_RECOGE',"
+            " listo_en = :en where id = :l"
+        ),
+        {"l": lote_id, "en": listo},
+    )
+    hora = listo.replace(second=0, microsecond=0) + timedelta(minutes=minutos)
+    r = pedir(lote_id, datos={**RECOGE, "salida_en": hora.isoformat()})
+    assert r.status_code == status, r.text
+
+
 def test_una_hora_apenas_adelantada_se_acepta(lote: Lote, pedir: Post) -> None:
     r = pedir(lote("CERRADO"), datos=_envia(salida_en=_ahora(timedelta(minutes=4))))
     assert r.status_code == 200, r.text

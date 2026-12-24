@@ -179,8 +179,8 @@ class SalidaNoPermitida(ErrorDominio):
 
 
 class HoraSalidaInvalida(ErrorDominio):
-    """La hora de salida falta o sobra para el momento del lote, es anterior al cierre o está en el futuro.
-    422."""
+    """La hora de salida falta o sobra para el momento del lote, es anterior al cierre (o a «listo para
+    recoger») o está en el futuro. 422."""
 
     def __init__(self) -> None:
         super().__init__(

@@ -94,6 +94,8 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
    con nombre, placa y guía opcionales).
    - La custodia sigue siendo BODEGA hasta el recibo, como dice la matriz, aunque la carga la lleve un transportador. Es
      una limitación aceptada y la pantalla lo dice. No usa hojas de ruta ni viajes troncales.
+   - La hora de salida no puede ser anterior al cierre ni, si la cuenta recoge, a la hora en que quedó listo para recoger:
+     ya registrada no se corrige.
 7. **Recibo por bulto con acta firmada (D-11, D-12, C1, C7).** El coordinador registra quién recibió, la fecha y una foto
    o PDF del acta firmada, en Storage privado con URL firmada. Ese registro genera un DEVUELTO por bulto recibido
    (→ DEVUELTO_REMITENTE, custodia REMITENTE). No hay aceptación tácita.
