@@ -6,8 +6,8 @@ current_phase: 4.1
 current_phase_name: Devoluciones a aliado y a IMILE con acta
 current_plan: 0
 status: ready_to_plan
-stopped_at: Phase 4.1 context gathered
-last_updated: "2026-12-24T16:09:56.162Z"
+stopped_at: Phase 4.1 UI-SPEC approved
+last_updated: "2026-12-24T16:22:17.418Z"
 last_activity: 2026-12-24
 progress:
   total_phases: 40
@@ -678,9 +678,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-24T16:09:56.153Z
-**Stopped at:** Phase 4.1 context gathered
-**Resume File:** .planning/phases/04.1-devoluciones-a-aliado-y-a-imile-con-acta/04.1-CONTEXT.md
+**Last session:** 2026-12-24T16:22:17.412Z
+**Stopped at:** Phase 4.1 UI-SPEC approved
+**Resume File:** .planning/phases/04.1-devoluciones-a-aliado-y-a-imile-con-acta/04.1-UI-SPEC.md
 
 ## Performance Metrics
 
