@@ -153,3 +153,81 @@ La organización de Sentry de LUCG no es accesible desde la sesión. Sustituto, 
 Compuerta de D-08, comprobada el 2026-12-24 en solo lectura: el run 51471847231 («Despliegue a prod», aprobado por jaras97)
 terminó en **success** el 2026-12-24 a las 13:21:40 UTC, sobre `a5ec8c20`, que contiene `797c4c14` (3.5.1).
 https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51471847231
+
+## Ciclo 2
+
+- PR del ciclo 2: #117, fusionado por el bot (`84e408a7`)
+- CI: https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51595703421 (success: `cambios`, `guardia`, `api`, `web`, `e2e-preview`, `visual-sitio`)
+- deploy-dev y e2e-dev: https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51600371311 (los siete jobs en success)
+- Playwright en dev: 157 pasadas y 4 saltadas, las mismas cuatro del ciclo 1.
+- SC4: `consola-sesion` 2 y `selector-cuenta` 6 pasadas, ninguna saltada. `consola-imile` 50 pasadas y 1 saltada: «No
+  liquidable», que depende de los datos de dev; en local pasa.
+
+Local, antes del PR: apps 867, 552 y 84 pruebas; tipos, lint y `just test-scripts` en verde; `pnpm e2e` 98 pasadas, 0 saltadas.
+La suite completa de la API la corrió CI.
+
+### Contrato en dev (SC3)
+
+Paso «Contrato de API (Schemathesis)» en **success**, `Resultado: VERDE`. Copiado del log del paso:
+
+| Dato | Valor |
+|---|---|
+| Operaciones probadas / seleccionadas / excluidas | 127 / 127 / 15 |
+| Casos | 2743 |
+| 5xx | 0 |
+| 401 | 0 |
+| Por estado | 200 (485), 400 (102), 403 (141), 404 (928), 409 (23), 422 (1064) |
+| Lecturas sin id con 2xx | 38 de 41 |
+| Escrituras con 2xx | 13: `bodega/clasificacion/lecturas` 12 y `diagnostico/ping` 1 |
+| Informativos | 141: código sin declarar 117, petición válida rechazada 16, Content-Type sin declarar 8 |
+| Semilla | 8850531933 |
+
+**Duración (D-07):** `setup-uv` 19 s y el paso 138 s: **157 s**. El ciclo 1 tardó 90 s con los mismos casos; sigue por debajo de
+los 4 minutos que obligarían a bajar casos.
+
+**Secretos:** el job `e2e` no contiene ningún JWT ni correos. En el resto del run, los dos textos con ese prefijo son el
+descriptor de la imagen de Railway, como en el ciclo 1.
+
+**Sentry de dev:** sin acceso desde la sesión. Sustituto: logs de Railway dev de 14:04 a 14:16 UTC. `api`, 4848 respuestas:
+0 trazas, 0 excepciones, 0 respuestas 5xx. `worker`, 202 líneas: 0 trazas y 0 excepciones. Los errores del navegador no se
+pudieron revisar en Sentry; los cubren solo los e2e.
+
+### Repetición local al cerrar
+
+Base reiniciada, sembrada y cargada con `pnpm e2e` (98 pasadas). `contrato-api.sh local`, semilla 5389780006: VERDE, 127
+operaciones, 2743 casos, 0 respuestas 5xx, 0 respuestas 401, 139 informativos, 12 s. Antes y después: 258 envíos, 310 eventos,
+39 cuentas y 7 relaciones; aquí solo se compararon conteos, no huellas.
+
+`03.5.2-VERIFICATION.md`: passed, 4 de 4 criterios. Ningún run real ha dado rojo por un 5xx: ese camino está probado en local y con
+reportes de ejemplo.
+
+## Trazabilidad
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 | 03 | `contrato-api.test.sh` | 127 operaciones probadas de 142; solo faltan las 15 excluidas |
+| D-02 | 03 | `contrato-api.test.sh` exige las 15 exclusiones con motivo | `scripts/contrato-api/schemathesis.toml`; 15 excluidas en los dos ciclos |
+| D-03 | 03, 04 | `contrato-api.test.sh` (`stateful` y `responses` apagados) | «Filas antes y después»: sin cambios en las cuatro corridas |
+| D-04 | 03, 04 | Casos de 5xx y de solo informativos en `contrato-api.test.sh` | Ciclo 2: 141 informativos y VERDE; primera ronda local: 5xx y rojo |
+| D-05 | 03, 04 | Casos de sesión rota en `contrato-api.test.sh` | «Token inválido»: 25 de 25 en 401 y salida 1 |
+| D-06 | 01, 02, 04 | `test_paginacion`, `test_diagnostico`, `test_entradas_extremas`, liquidación e IMILE | 0 respuestas 5xx en los ciclos 1 y 2 |
+| D-07 | 03, 05 | Corte por tiempo en `contrato-api.test.sh` | 90 s y 157 s; semillas 9138190758 y 8850531933 |
+| D-08 | 06 | Compuerta de solo lectura | Run 51471847231 en success con `797c4c14` |
+| D-09 | 03 | `uv lock --check`; versión exacta en `contrato-api.test.sh` | `schemathesis==4.36.5` con hashes en `uv.lock` |
+
+| Criterio | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| SC1 | 01 a 05 | `contrato-api.test.sh`; paso de `e2e-dev.yml` sin `true` de escape | Runs 51557310014 y 51600371311 |
+| SC2 | 03, 04, 05 | Token fuera de la salida en `contrato-api.test.sh` | 0 respuestas 401; ningún JWT en el job `e2e` |
+| SC3 | 03, 05, 07 | `resumen.py` (35 casos) | Tabla «Contrato en dev» del ciclo 2 |
+| SC4 | 06, 07 | `lib.test.tsx`, `Consola.test.tsx`, `Marco.test.tsx`, `consola-sesion`, `selector-cuenta` | Run 51600371311 |
+
+### Supuestos de la investigación
+
+| Supuesto | Observado |
+|---|---|
+| A1: 100 a 200 ms por petición en dev | No se midió por petición. 2743 casos en 132 s con 4 procesos en paralelo: cabe en D-07 |
+| A2: el token dura 3600 s | No se midió el valor exacto: el script exige 600 s o más y la sesión seguía viva al final en los dos ciclos |
+| A3: más del 1 % de 401 es «en masa» | 0 respuestas 401 en los dos ciclos |
+| A4: excluir `POST /dispositivos` | Se mantiene: las rutas del teléfono solo prueban su 403 |
+| A5: paquete legítimo sin slopcheck | slopcheck no se corrió; lo aceptó el desarrollador (D-09) |
