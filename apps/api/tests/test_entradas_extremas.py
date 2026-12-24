@@ -1,12 +1,17 @@
-"""Entradas que daban 500 (fase 3.5.2, D-06): texto que Postgres no acepta.
+"""Entradas que daban 500 (fase 3.5.2, D-06): texto que Postgres no acepta y horas fuera de rango.
 
 NUL y sustituto suelto responden 422 `TEXTO_INVALIDO` sin reflejar lo enviado; cualquier otro `DataError` o
 `UnicodeEncodeError` sigue en 500 y llega a Sentry.
+
+Una hora que no cabe en UTC o en Bogotá responde 422 y nunca queda guardada: Postgres la escribe y después no
+la puede leer, y `app.eventos` es inmutable. Cada caso comprueba que la misma petición con una hora normal da
+2xx, para que un 404 o un 409 no pase por bueno.
 """
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -15,15 +20,24 @@ import pytest
 import sentry_sdk
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter
+from sqlalchemy import text
 from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
 
 from app.core.errors import registrar_manejadores
-from app.modules.envios.estados import EstadoOperativo
+from app.modules.envios.errores import PayloadInvalido
+from app.modules.envios.esquemas import HoraDispositivo
+from app.modules.envios.estados import EstadoOperativo, TipoEvento
+from app.modules.envios.servicio import registrar_evento
+from app.modules.recepcion import router as router_recepcion
+from app.modules.recepcion.esquemas import RelacionOut
 from tests.dispositivos.conftest import actores, cabeceras_telefono, principal_de, telefono_registrado
 from tests.entregas.conftest import EntregaLista, FabricaEntrega, en_poder, entrega_lista, registrar_salida
+from tests.envios.conftest import datos_envio, de_usuario
+from tests.fabricas import fijar_contexto
 from tests.fabricas_bodega import crear_envio_bultos
+from tests.recepcion.conftest import fila_csv, importar_relacion
 from tests.sync.conftest import URL as URL_SYNC
 from tests.sync.conftest import (
     contexto,
@@ -292,3 +306,261 @@ def test_sin_aviso_fuera_de_un_lote_rechazado(
     r = enviar(api, tel_a, lote([item_json(uuid.uuid4(), tipo="TIPO_FUTURO")]))
     assert resultados(r) == [("rechazado", "TIPO_NO_ADMITIDO")]
     assert _de_lote(avisos) == []
+
+
+# --- horas que no caben en UTC o en Bogotá ---------------------------------------------------------------
+
+# Antes de 1 en UTC, después de 9999 en UTC y antes de 1 solo al pasar a Bogotá.
+HORAS_EXTREMAS = ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00", "0001-01-01T00:00:00+00:00"]
+con_horas_extremas = pytest.mark.parametrize(
+    "extrema", HORAS_EXTREMAS, ids=["antes-de-utc", "despues-de-utc", "antes-de-bogota"]
+)
+
+
+def _hora_rechazada(r: httpx.Response, campo: str) -> None:
+    """422 por la validación de `campo`, no por una regla de negocio que también responda 422."""
+    assert r.status_code == 422, r.text
+    errores = [(e["loc"][-1], e["msg"]) for e in r.json()["detail"]]
+    assert errores == [(campo, "La fecha y hora no son válidas.")]
+
+
+def _contar(s: Session, tabla: str) -> int:
+    return int(s.execute(text(f"select count(*) from app.{tabla}")).scalar_one())  # noqa: S608 (constante)
+
+
+@con_horas_extremas
+def test_hora_extrema_en_lectura_de_clasificacion_422(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    extrema: str,
+) -> None:
+    e = crear_envio_bultos(sesion_lucg, cuenta_directo)
+    url = "/api/v1/bodega/clasificacion/lecturas"
+    h = cabeceras("bodega", clave=None)
+    cuerpo = {"codigo": e.codigos[0]}
+    _hora_rechazada(
+        api.post(url, json={**cuerpo, "hora_dispositivo": extrema}, headers=h), "hora_dispositivo"
+    )
+    r = api.post(url, json={**cuerpo, "hora_dispositivo": HORA}, headers=h)
+    assert r.status_code == 200, r.text
+
+
+@con_horas_extremas
+def test_hora_extrema_en_aceptacion_legal_422(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, extrema: str
+) -> None:
+    codigo = f"TEXTO_{uuid.uuid4().hex[:8].upper()}"
+    sesion_lucg.execute(
+        text("insert into app.textos_legales (codigo, version, hash_texto) values (:c, 'v1', :h)"),
+        {"c": codigo, "h": "c" * 64},
+    )
+    url = "/api/v1/aceptaciones-legales"
+    cuerpo = {"texto_codigo": codigo, "version": "v1"}
+    antes = _contar(sesion_lucg, "aceptaciones_legales")
+    r = api.post(url, json={**cuerpo, "aceptado_en_dispositivo": extrema}, headers=cabeceras("coordinador"))
+    _hora_rechazada(r, "aceptado_en_dispositivo")
+    assert _contar(sesion_lucg, "aceptaciones_legales") == antes
+    r = api.post(url, json={**cuerpo, "aceptado_en_dispositivo": HORA}, headers=cabeceras("coordinador"))
+    assert r.status_code == 201, r.text
+
+
+@pytest.fixture
+def relacion(
+    sesion_lucg: Session,
+    storage_falso: Any,
+    cuenta_directo: uuid.UUID,
+    actores: Any,
+) -> RelacionOut:
+    """Relación ABIERTA con A1 y A2, de un bulto cada uno."""
+    return importar_relacion(
+        sesion_lucg, actores["coordinador"], cuenta_directo, fila_csv("A1"), fila_csv("A2")
+    )
+
+
+@pytest.fixture
+def api_recepcion(
+    api: TestClient, sesion_lucg: Session, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    """`api` con lo que piden las rutas del acta: reloj fijo, sin cola y sesión de importación."""
+    from app.main import app
+
+    async def _sin_cola(_: uuid.UUID) -> bool:
+        return True
+
+    def _sesion_sin_transaccion() -> Iterator[Session]:
+        try:
+            yield sesion_lucg
+        finally:
+            fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+
+    monkeypatch.setattr(router_recepcion, "encolar_acta", _sin_cola)
+    monkeypatch.setattr(router_recepcion, "encolar_notificacion_async", _sin_cola)
+    monkeypatch.setattr(router_recepcion, "hora_actual", lambda: datetime(2026, 12, 9, 18, 0, tzinfo=UTC))
+    app.dependency_overrides[router_recepcion.sesion_importacion] = _sesion_sin_transaccion
+    try:
+        yield api
+    finally:
+        app.dependency_overrides.pop(router_recepcion.sesion_importacion, None)
+
+
+@con_horas_extremas
+def test_hora_extrema_en_lectura_de_recepcion_422(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, relacion: RelacionOut, extrema: str
+) -> None:
+    url = f"/api/v1/relaciones/{relacion.id}/lecturas"
+    antes = _contar(sesion_lucg, "eventos")
+    r = api.post(url, json={"codigo": "A1", "hora_dispositivo": extrema}, headers=cabeceras("bodega"))
+    _hora_rechazada(r, "hora_dispositivo")
+    assert _contar(sesion_lucg, "eventos") == antes
+    r = api.post(url, json={"codigo": "A1", "hora_dispositivo": HORA}, headers=cabeceras("bodega"))
+    assert r.status_code == 200, r.text
+    assert r.json()["resultado"] == "RECIBIDO"
+
+
+def _datos_captura(hora: str) -> dict[str, Any]:
+    return {
+        "bultos": 1,
+        "destinatario": "Destinatario Prueba",
+        "telefono": "3000000000",
+        "direccion": "Calle 1",
+        "municipio": "Apartadó",
+        "hora_dispositivo": hora,
+    }
+
+
+@con_horas_extremas
+def test_hora_extrema_en_captura_422(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    storage_falso: Any,
+    extrema: str,
+) -> None:
+    cuerpo = {"cuenta_id": str(cuenta_directo), "caja_aqui": True}
+    antes = _contar(sesion_lucg, "envios")
+    r = api.post(
+        "/api/v1/capturas", json={**cuerpo, **_datos_captura(extrema)}, headers=cabeceras("coordinador")
+    )
+    _hora_rechazada(r, "hora_dispositivo")
+    assert _contar(sesion_lucg, "envios") == antes
+    r = api.post(
+        "/api/v1/capturas", json={**cuerpo, **_datos_captura(HORA)}, headers=cabeceras("coordinador")
+    )
+    assert r.status_code == 201, r.text
+
+
+@con_horas_extremas
+def test_hora_extrema_en_sobrante_capturado_422(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, relacion: RelacionOut, extrema: str
+) -> None:
+    base = f"/api/v1/relaciones/{relacion.id}/sobrantes"
+    r = api.post(base, json={"codigo": "AJENO-1"}, headers=cabeceras("bodega"))
+    assert r.status_code == 201, r.text
+    url = f"{base}/{r.json()['id']}/envio"
+    antes = _contar(sesion_lucg, "envios")
+    r = api.post(url, json=_datos_captura(extrema), headers=cabeceras("bodega"))
+    _hora_rechazada(r, "hora_dispositivo")
+    assert _contar(sesion_lucg, "envios") == antes
+    r = api.post(url, json=_datos_captura(HORA), headers=cabeceras("bodega"))
+    assert r.status_code == 201, r.text
+
+
+@con_horas_extremas
+def test_hora_extrema_en_objecion_de_un_acta_422(
+    api_recepcion: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    relacion: RelacionOut,
+    extrema: str,
+) -> None:
+    api = api_recepcion
+    lectura = {"codigo": "A1", "hora_dispositivo": HORA}
+    r = api.post(f"/api/v1/relaciones/{relacion.id}/lecturas", json=lectura, headers=cabeceras("bodega"))
+    assert r.status_code == 200, r.text
+    r = api.post(f"/api/v1/relaciones/{relacion.id}/cierres", headers=cabeceras("bodega"))
+    assert r.status_code == 201, r.text
+    url = f"/api/v1/actas/{r.json()['id']}/objecion"
+
+    def _objetar(hora: str) -> httpx.Response:
+        cuerpo = {"recibida_en": hora, "motivo": "Faltan cajas"}
+        return api.post(url, json=cuerpo, headers=cabeceras("coordinador"))
+
+    _hora_rechazada(_objetar(extrema), "recibida_en")
+    r = _objetar("2026-12-09T12:30:00-05:00")
+    assert r.status_code == 200, r.text
+    assert r.json()["estado"] == "OBJETADA"
+
+
+@con_horas_extremas
+def test_hora_extrema_en_un_item_de_sync_rechaza_el_lote(
+    api: TestClient,
+    sesion_lucg: Session,
+    tel_a: dict[str, str],
+    entrega_lista: FabricaEntrega,
+    avisos: list[tuple[str, str | None]],
+    extrema: str,
+) -> None:
+    lista = entrega_lista()
+    item = _item_de_entrega(lista)
+    antes = _contar(sesion_lucg, "eventos")
+    r = enviar(api, tel_a, lote([{**item, "hora_dispositivo": extrema}]))
+    _hora_rechazada(r, "hora_dispositivo")
+    assert _contar(sesion_lucg, "eventos") == antes
+    assert _de_lote(avisos) == [("sync: lote rechazado value_error", "warning")]
+    assert resultados(enviar(api, tel_a, lote([item]))) == [("aceptado", None)]
+
+
+@con_horas_extremas
+def test_hora_extrema_del_gps_no_rechaza_la_entrega(
+    api: TestClient,
+    sesion_lucg: Session,
+    tel_a: dict[str, str],
+    entrega_lista: FabricaEntrega,
+    extrema: str,
+) -> None:
+    """D-04 de 3.3: una ubicación inválida nunca rechaza el ítem; se guarda sin punto."""
+    lista = entrega_lista(bultos=1)
+    gps = {"lat": 7.8833, "lon": -76.6333, "precision_m": 12.5, "hora": extrema}
+    r = enviar(api, tel_a, lote([_item_de_entrega(lista, ubicacion=gps)]))
+    assert resultados(r) == [("aceptado", None)]
+    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+    payload, coordenadas = sesion_lucg.execute(
+        text(
+            "select payload, coordenadas::text from app.eventos"
+            " where envio_id = :e and tipo = 'INTENTO_EXITOSO'"
+        ),
+        {"e": lista.envio_id},
+    ).one()
+    assert payload["ubicacion_falta"] == "SIN_POSICION" and "ubicacion" not in payload
+    assert coordenadas is None
+
+
+@con_horas_extremas
+def test_registrar_evento_no_guarda_una_hora_extrema(
+    sesion_lucg: Session, actores: Any, cuenta_directo: uuid.UUID, extrema: str
+) -> None:
+    """La última barrera de una tabla inmutable: los servicios arman `EventoNuevo` sin pasar por HTTP."""
+    hora = datetime.fromisoformat(extrema)
+    ev = de_usuario(actores, TipoEvento.ENVIO_CREADO, hora_dispositivo=hora)
+    envio = datos_envio(cuenta_directo, f"HORA{uuid.uuid4().hex[:10].upper()}")
+    antes = _contar(sesion_lucg, "eventos")
+    with pytest.raises(PayloadInvalido):
+        registrar_evento(sesion_lucg, ev, envio_nuevo=envio)
+    assert _contar(sesion_lucg, "eventos") == antes
+
+    normal = datetime.fromisoformat(HORA)
+    registrar_evento(sesion_lucg, ev.model_copy(update={"hora_dispositivo": normal}), envio_nuevo=envio)
+    guardada = sesion_lucg.execute(
+        text("select hora_dispositivo from app.eventos where id = :i"), {"i": ev.id}
+    ).scalar_one()
+    assert guardada == normal
+
+
+def test_la_hora_normal_del_dispositivo_no_se_convierte() -> None:
+    """Regla 7: se conserva la hora del dispositivo con su zona (y la huella de los ítems ya guardados)."""
+    hora = TypeAdapter(HoraDispositivo).validate_python(HORA)
+    assert hora.isoformat() == HORA
+    assert hora.utcoffset() == timedelta(hours=-5)
