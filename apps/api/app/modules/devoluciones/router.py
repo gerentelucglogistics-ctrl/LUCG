@@ -54,7 +54,7 @@ from app.modules.devoluciones.esquemas import (
     MarcasOut,
     MotivoFiltroOut,
     PaginaBultosLote,
-    PaginaFaltantes,
+    PaginaFaltantesLote,
     PaginaLotes,
     PaginaPorDevolver,
     PropuestaDevolucionOut,
@@ -128,12 +128,12 @@ def ver_lote(lote_id: uuid.UUID, p: LectorDep, s: SesionDep) -> LoteDetalleOut:
 
 @router.get(
     "/lotes/{lote_id}/faltantes",
-    response_model=PaginaFaltantes,
+    response_model=PaginaFaltantesLote,
     operation_id="devoluciones_faltantes_lote",
 )
 def faltantes_lote(
     lote_id: uuid.UUID, p: LectorDep, s: SesionDep, posicion: Posicion = 0, limite: Limite = 50
-) -> PaginaFaltantes:
+) -> PaginaFaltantesLote:
     """Envíos con bultos por escanear, los incompletos primero (404)."""
     fijar_contexto(s, p)
     return consulta.listar_faltantes(s, lote_id, posicion=posicion, limite=limite)

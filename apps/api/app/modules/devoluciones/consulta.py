@@ -22,7 +22,7 @@ from app.modules.devoluciones.esquemas import (
     BultoLoteOut,
     CuentaPorDevolverOut,
     EstadoLote,
-    FaltanteOut,
+    FaltanteLoteOut,
     LoteDetalleOut,
     LoteDevolucionAbiertoOut,
     LoteFilaOut,
@@ -30,7 +30,7 @@ from app.modules.devoluciones.esquemas import (
     MarcaBulto,
     MotivoFiltroOut,
     PaginaBultosLote,
-    PaginaFaltantes,
+    PaginaFaltantesLote,
     PaginaLotes,
     PaginaPorDevolver,
     PorDevolverOut,
@@ -328,17 +328,17 @@ def listar_bultos(s: Session, lote_id: uuid.UUID, *, posicion: int, limite: int)
     return PaginaBultosLote(total=total, posicion=posicion, limite=limite, items=items)
 
 
-def listar_faltantes(s: Session, lote_id: uuid.UUID, *, posicion: int, limite: int) -> PaginaFaltantes:
+def listar_faltantes(s: Session, lote_id: uuid.UUID, *, posicion: int, limite: int) -> PaginaFaltantesLote:
     """Envíos con bultos por escanear de un lote abierto, incompletos primero; en los demás estados, ninguno
     (404 si el lote no existe)."""
     lote = resumen(s, lote_id)
     if lote.estado != "ABIERTO":
-        return PaginaFaltantes(total=0, posicion=posicion, limite=limite, items=[])
+        return PaginaFaltantesLote(total=0, posicion=posicion, limite=limite, items=[])
     p = {"l": lote_id, "c": lote.cuenta_id, **PARAMETROS_RIGE}
     total = s.execute(_TOTAL_FALTANTES, p).scalar_one()
     filas = s.execute(_FALTANTES, {**p, "pos": posicion, "lim": limite}).mappings()
-    items = [FaltanteOut.model_validate(dict(f)) for f in filas]
-    return PaginaFaltantes(total=total, posicion=posicion, limite=limite, items=items)
+    items = [FaltanteLoteOut.model_validate(dict(f)) for f in filas]
+    return PaginaFaltantesLote(total=total, posicion=posicion, limite=limite, items=items)
 
 
 def razones_cierre(en_lote: int, incompletos: int, cambiaron: int) -> list[RazonCierreOut]:

@@ -309,7 +309,7 @@ class PaginaBultosLote(BaseModel):
     items: list[BultoLoteOut]
 
 
-class FaltanteOut(BaseModel):
+class FaltanteLoteOut(BaseModel):
     """Un envío con bultos por escanear: `en_lote` de `bultos` cuenta solo los devolvibles (D-03)."""
 
     envio_id: uuid.UUID
@@ -321,11 +321,11 @@ class FaltanteOut(BaseModel):
     incompleto: bool
 
 
-class PaginaFaltantes(BaseModel):
+class PaginaFaltantesLote(BaseModel):
     total: int
     posicion: int
     limite: int
-    items: list[FaltanteOut]
+    items: list[FaltanteLoteOut]
 
 
 class RazonCierreOut(BaseModel):
