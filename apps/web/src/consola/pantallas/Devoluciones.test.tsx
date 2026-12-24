@@ -173,6 +173,54 @@ describe("Devoluciones: «Por devolver»", () => {
     expect(screen.getByText("Cambia o limpia los filtros.")).toBeInTheDocument();
   });
 
+  it.each([
+    ["por-devolver", "/api/v1/devoluciones", "No hay envíos por devolver"],
+    ["lotes", "/api/v1/devoluciones/lotes", "Aún no hay lotes de devolución"],
+  ])("%s: si la página quedó vacía vuelve a la última con filas (M-03)", async (tab, ruta, vacio) => {
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (r: string, o?: { params: { query: { posicion: number } } }) => {
+      if (r !== ruta) return base(r, o);
+      const { posicion } = o!.params.query;
+      const fila = tab === "lotes" ? lote() : porDevolver();
+      return { data: { items: posicion === 0 ? [fila] : [], total: 50, posicion, limite: 50 } };
+    });
+    abrir(`/consola/bodega/devoluciones?tab=${tab}&posicion=150`);
+    await tabla();
+    expect(ubicacion()).toBe(`/consola/bodega/devoluciones?tab=${tab}`);
+    expect(consultas(ruta).map((q) => q.posicion)).toEqual([150, 0]);
+    expect(screen.queryByText(vacio)).not.toBeInTheDocument();
+  });
+
+  it("un motivo que ya nadie tiene sigue filtrando; con otra forma no llega a la API (L-05)", async () => {
+    envios = [];
+    abrir("/consola/bodega/devoluciones?motivo=INTENTO:REHUSADO");
+    expect(await screen.findByText("Ningún envío coincide")).toBeInTheDocument();
+    expect(consultas("/api/v1/devoluciones").every((q) => q.motivo === "INTENTO:REHUSADO")).toBe(true);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Motivo" })).toHaveTextContent("Motivo del filtro"));
+    GET.mockClear();
+    abrir("/consola/bodega/devoluciones?motivo=cualquiera");
+    await waitFor(() => expect(consultas("/api/v1/devoluciones")).not.toHaveLength(0));
+    expect(consultas("/api/v1/devoluciones")[0].motivo).toBeUndefined();
+  });
+
+  it("si no cargan los motivos lo dice, deja reintentar y conserva el filtro (L-05)", async () => {
+    const base = GET.getMockImplementation()!;
+    let falla = true;
+    GET.mockImplementation(async (r: string, o?: unknown) =>
+      falla && r === "/api/v1/devoluciones/motivos"
+        ? { data: undefined, error: { title: "ERROR" }, response: { status: 500 } }
+        : base(r, o),
+    );
+    abrir("/consola/bodega/devoluciones?motivo=CATALOGO:DANADO");
+    const aviso = await screen.findByRole("alert");
+    expect(aviso).toHaveTextContent("No pudimos cargar los motivos.");
+    expect(consultas("/api/v1/devoluciones").every((q) => q.motivo === "CATALOGO:DANADO")).toBe(true);
+    falla = false;
+    await userEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByRole("combobox", { name: "Motivo" })).toHaveTextContent("Bulto dañado");
+  });
+
   it("un 403 de lectura muestra «Sin permiso»", async () => {
     fallo403 = true;
     abrir();

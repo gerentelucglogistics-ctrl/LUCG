@@ -14,12 +14,15 @@ import { ENLACE, TODOS } from "../lib/textos";
 import {
   ESTADO_LOTE,
   TEXTOS_DEVOLUCIONES,
+  TEXTOS_LOTE,
+  TEXTOS_MARCAR,
   TEXTOS_TARJETA,
   rutaLoteDevolucion,
   type EstadoLote,
 } from "../lib/textosDevolucion";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useListaPorMarcar } from "../lib/useListaPorMarcar";
+import { useNoQuedarEnPaginaVacia } from "../lib/useNoQuedarEnPaginaVacia";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import {
   BotonesDevolucion,
@@ -151,9 +154,14 @@ function PorDevolver() {
   const decide = devoluciones.puede("devoluciones.decidir");
   const motivos = useMotivosDevolucion({ enUso: true });
   const cuentaId = params.get("cuenta_id") ?? undefined;
-  // Un motivo desconocido de la URL no llega a la API.
-  const motivo = motivos.data?.find((m) => m.valor === params.get("motivo"))?.valor;
+  // Solo se mira la forma, la misma de la API: un motivo que ya nadie tiene filtra y no devuelve nada.
+  const motivo = params.get("motivo")?.match(/^(INTENTO|CATALOGO):[A-Z0-9_]{1,60}$/)?.[0];
+  const opcionesMotivo = (motivos.data ?? []).map((m) => ({ valor: m.valor, texto: m.nombre }));
+  if (motivo && !motivos.isPending && !opcionesMotivo.some((o) => o.valor === motivo)) {
+    opcionesMotivo.push({ valor: motivo, texto: T.motivoDelFiltro });
+  }
   const consulta = usePorDevolver({ cuenta_id: cuentaId, motivo, posicion });
+  useNoQuedarEnPaginaVacia(consulta.data, posicion, (p) => poner({ posicion: p === 0 ? null : String(p) }));
   const [decision, setDecision] = useState<DecisionDevolucion | null>(null);
   const [exito, setExito] = useState<string | null>(null);
   const hayFiltros = cuentaId !== undefined || motivo !== undefined;
@@ -220,11 +228,23 @@ function PorDevolver() {
       <Filtros
         etiqueta={T.filtroMotivo}
         valor={motivo}
-        opciones={(motivos.data ?? []).map((m) => ({ valor: m.valor, texto: m.nombre }))}
+        opciones={opcionesMotivo}
         alCambiar={(v) => poner({ motivo: v, posicion: null })}
         hayFiltros={hayFiltros}
         limpiar={limpiar}
       />
+      {motivos.isError ? (
+        <Aviso
+          tipo="error"
+          accion={
+            <Boton variante="secundario" onClick={() => void motivos.refetch()}>
+              {TEXTOS_LOTE.reintentar}
+            </Boton>
+          }
+        >
+          {TEXTOS_MARCAR.motivosFallidos}
+        </Aviso>
+      ) : null}
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
       <DialogosDecisionDevolucion decision={decision} alCerrar={() => setDecision(null)} alHecho={setExito} />
       <ListaPaginada
@@ -257,6 +277,7 @@ function Lotes() {
   // Un estado desconocido de la URL no llega a la API.
   const estado = ESTADOS.find((e) => e === params.get("estado"));
   const consulta = useLotesDevolucion({ cuenta_id: cuentaId, estado, posicion });
+  useNoQuedarEnPaginaVacia(consulta.data, posicion, (p) => poner({ posicion: p === 0 ? null : String(p) }));
   const hayFiltros = cuentaId !== undefined || estado !== undefined;
   const limpiar = () => poner({ cuenta_id: null, estado: null, posicion: null });
 

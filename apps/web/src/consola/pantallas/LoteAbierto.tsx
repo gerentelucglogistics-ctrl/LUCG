@@ -1,6 +1,6 @@
 import { Aviso, Boton, Campo, DialogoConfirmacion, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { Camera, CameraOff } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { Link } from "react-router-dom";
 import { Camara } from "../lib/Camara";
 import { useIntencion } from "../lib/clave";
@@ -20,6 +20,7 @@ import { senalLectura } from "../lib/senal";
 import { ENLACE } from "../lib/textos";
 import {
   BORDE_RESULTADO_LOTE,
+  MAX_MOTIVO,
   TEXTOS_LOTE,
   TEXTOS_CERRADO,
   textoErrorDevolucion,
@@ -27,6 +28,7 @@ import {
   textoResultadoLote,
 } from "../lib/textosDevolucion";
 import { useEnLinea } from "../lib/useEnLinea";
+import { useNoQuedarEnPaginaVacia } from "../lib/useNoQuedarEnPaginaVacia";
 import { useParamsUrl } from "../lib/useParamsUrl";
 
 // Lote abierto (D-07, D-08; UI-SPEC, superficie 3): armar por escaneo, revisar y cerrar. Qué entra, qué falta, qué
@@ -58,9 +60,14 @@ export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro,
   const intencionAnular = useIntencion();
   // El cierre no lleva cuerpo: una sola clave, también al reintentar (regla 4).
   const [claveCierre] = useState(() => crypto.randomUUID());
-  // La clave de cada retiro dura hasta que pasa: un bulto que vuelve a entrar se quita con otra.
+  // La clave de cada retiro dura hasta que pasa. Es de esa entrada al lote (`leido_en`): si el bulto vuelve a entrar, aunque
+  // sea desde otro equipo, se quita con otra.
   const clavesRetiro = useRef(new Map<string, string>());
   const [quitado, setQuitado] = useState<string | null>(null);
+  /** El rechazo del cierre, hasta que cambia lo que hay en el lote. */
+  const [falloCierre, setFalloCierre] = useState<unknown>(null);
+  /** Las lecturas de esta sesión, la última primero: es la que se muestra, responda cuando responda la API. */
+  const [sesion, setSesion] = useState<Leida[]>([]);
   const [dialogo, setDialogo] = useState<"cerrar" | "anular" | null>(null);
   const escanea = acciones.includes("ESCANEAR");
   const enfocar = () => setTimeout(() => campo.current?.focus(), 0);
@@ -72,15 +79,19 @@ export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro,
   }
 
   function retirar(b: Bulto) {
-    const clave = clavesRetiro.current.get(b.bulto_id) ?? crypto.randomUUID();
-    clavesRetiro.current.set(b.bulto_id, clave);
+    const entrada = `${b.bulto_id}:${b.leido_en}`;
+    const clave = clavesRetiro.current.get(entrada) ?? crypto.randomUUID();
+    clavesRetiro.current.set(entrada, clave);
     setQuitado(null);
-    cerrar.reset();
+    setFalloCierre(null);
     quitar.mutate(
       { bulto_id: b.bulto_id, clave },
       {
         onSuccess: () => {
-          clavesRetiro.current.delete(b.bulto_id);
+          clavesRetiro.current.delete(entrada);
+          // Una lectura suya sin respuesta pudo haber entrado: reintentarla repetiría ese éxito, y ya no está en el lote.
+          const codigos = [b.codigo_mostrado, b.guia, b.referencia];
+          setSesion((s) => s.filter((l) => l.estado !== "fallo" || !codigos.includes(l.codigo)));
           setQuitado(b.codigo_mostrado);
           enfocar();
         },
@@ -90,8 +101,15 @@ export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro,
 
   function confirmarCierre() {
     setQuitado(null);
+    setFalloCierre(null);
     // Con `mutateAsync`: al refrescarse la ficha esta vista se desmonta antes de que `mutate` llame a sus avisos.
-    cerrar.mutateAsync({ clave: claveCierre }).then((r) => alCerrar(r.numero), enfocar);
+    cerrar.mutateAsync({ clave: claveCierre }).then(
+      (r) => alCerrar(r.numero),
+      (e: unknown) => {
+        setFalloCierre(e);
+        enfocar();
+      },
+    );
   }
 
   const columnaQuitar: ColumnaTabla<Bulto>[] = escanea
@@ -123,6 +141,8 @@ export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro,
       {escanea ? (
         <Lectura
           lote={lote}
+          sesion={sesion}
+          setSesion={setSesion}
           campo={campo}
           pausado={pausado || dialogo !== null}
           cerrando={cerrar.isPending}
@@ -130,6 +150,7 @@ export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro,
           alAgregar={() => {
             clavesRetiro.current.clear();
             setQuitado(null);
+            setFalloCierre(null);
           }}
         />
       ) : null}
@@ -165,7 +186,7 @@ export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro,
           alCerrarLote={() => abrirDialogo("cerrar")}
           alAnular={() => abrirDialogo("anular")}
         >
-          {cerrar.isError ? <Aviso tipo="error">{textoErrorDevolucion(cerrar.error, T.falloCierre)}</Aviso> : null}
+          {falloCierre ? <Aviso tipo="error">{textoErrorDevolucion(falloCierre, T.falloCierre)}</Aviso> : null}
           {anular.isError ? <Aviso tipo="error">{textoErrorDevolucion(anular.error, T.falloAnular)}</Aviso> : null}
         </Cierre>
       ) : null}
@@ -189,6 +210,7 @@ export function LoteAbierto({ lote, acciones, campo, pausado, alCerrarsePorOtro,
         textoConfirmar={T.anular}
         variante="peligro"
         pideMotivo
+        maxMotivo={MAX_MOTIVO}
         alConfirmar={(motivo) => motivo && anular.mutate({ motivo, clave: intencionAnular({ motivo }).clave })}
       />
     </div>
@@ -220,20 +242,6 @@ function EnlaceEnvio({ id, guia }: { id: string; guia: string }) {
       {guia}
     </Link>
   );
-}
-
-/**
- * Si quitar o escanear dejó vacía la página en la que se está, vuelve a la anterior en vez de decir que la lista está
- * vacía.
- */
-function useNoQuedarEnPaginaVacia(
-  d: { items: unknown[]; posicion: number; limite: number } | undefined,
-  posicion: number,
-  setPosicion: (posicion: number) => void,
-) {
-  if (d && d.posicion === posicion && posicion > 0 && d.items.length === 0) {
-    setPosicion(Math.max(0, posicion - d.limite));
-  }
 }
 
 function Faltantes({ loteId }: { loteId: string }) {
@@ -364,8 +372,14 @@ type Leida = {
   fallo?: string;
 };
 
+/** La API respondió que el bulto no entró: la caja sigue en la pila y hay que apartarla. */
+const noEntro = (l: Leida) =>
+  l.estado === "hecha" && l.respuesta !== undefined && !["AGREGADO", "YA_EN_LOTE"].includes(l.respuesta.resultado);
+
 function Lectura({
   lote,
+  sesion,
+  setSesion,
   campo,
   pausado,
   cerrando,
@@ -373,6 +387,8 @@ function Lectura({
   alAgregar,
 }: {
   lote: FichaLote;
+  sesion: Leida[];
+  setSesion: Dispatch<SetStateAction<Leida[]>>;
   campo: RefObject<HTMLInputElement | null>;
   pausado: boolean;
   /** Con el cierre en curso no se lee: el lote ya no admite más. */
@@ -384,8 +400,6 @@ function Lectura({
   const leerApi = useLeerLote(lote.id);
   const [texto, setTexto] = useState("");
   const [camara, setCamara] = useState(false);
-  /** La última leída primero: es la que se muestra, responda cuando responda la API. */
-  const [sesion, setSesion] = useState<Leida[]>([]);
   const deshabilitado = !enLinea || cerrando;
 
   const actualizar = (clave: string, cambio: Partial<Leida>) =>
@@ -424,6 +438,8 @@ function Lectura({
 
   const ultima = sesion[0];
   const fallidas = sesion.filter((l) => l.estado === "fallo");
+  // La última ya se ve arriba; las demás que no entraron se quedan hasta que se vuelva a leer su código.
+  const rechazadas = sesion.filter((l, i) => i > 0 && noEntro(l) && sesion.findIndex((x) => x.codigo === l.codigo) === i);
 
   return (
     <div className="flex flex-col gap-3">
@@ -491,6 +507,12 @@ function Lectura({
         >
           <span className="block font-bold">{l.codigo}</span>
           <span className="block">{l.fallo}</span>
+        </Aviso>
+      ))}
+      {rechazadas.map((l) => (
+        <Aviso key={l.clave} tipo="error">
+          <span className="block font-bold">{l.codigo}</span>
+          <span className="block">{textoResultadoLote(l.respuesta!)}</span>
         </Aviso>
       ))}
     </div>

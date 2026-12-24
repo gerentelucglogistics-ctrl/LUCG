@@ -75,6 +75,11 @@ function useReciboConfirmado(): ReciboConfirmado | undefined {
   return recibido;
 }
 
+function textoYaNoAbierto(estado: FichaLote["estado"]): string {
+  if (estado === "ABIERTO") return T.yaNoAbierto;
+  return estado === "ANULADO" ? T.anuladoPorOtro : T.cerradoPorOtro;
+}
+
 function Lote({ lote, recibido }: { lote: FichaLote; recibido: ReciboConfirmado | undefined }) {
   const { permitidas } = useAccionesDevolucion();
   const campo = useRef<HTMLInputElement>(null);
@@ -94,7 +99,7 @@ function Lote({ lote, recibido }: { lote: FichaLote; recibido: ReciboConfirmado 
         <Encabezado lote={lote} campo={campo} editando={editando} alEditar={setEditando} />
         {cerrado ? <AccionesLoteCerrado lote={lote} /> : null}
       </div>
-      {cerradoPorOtro ? <Aviso tipo="alerta">{T.cerradoPorOtro}</Aviso> : null}
+      {cerradoPorOtro ? <Aviso tipo="alerta">{textoYaNoAbierto(lote.estado)}</Aviso> : null}
       {recibido ? <Aviso tipo="ok">{TEXTOS_RECIBO.exito(recibido.recibidos, recibido.total)}</Aviso> : null}
       {cerradoAqui !== null ? <Aviso tipo="ok">{T.cerrado(lote.acta?.numero ?? cerradoAqui)}</Aviso> : null}
       {abierto ? (

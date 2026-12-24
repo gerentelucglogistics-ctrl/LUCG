@@ -185,6 +185,74 @@ describe("lote abierto: avance y lectura", () => {
     expect(within(resultado()).queryByText("Bulto agregado al lote")).not.toBeInTheDocument();
   });
 
+  it("el rechazo de una lectura anterior se queda hasta que se vuelve a leer su código (M-04)", async () => {
+    let soltar: (v: unknown) => void = () => undefined;
+    const lenta = new Promise((r) => (soltar = r));
+    postear({
+      [LEER]: [() => lenta, ok(lectura("AGREGADO")), ok(lectura("YA_EN_LOTE")), ok(lectura("AGREGADO")), ok(lectura("AGREGADO"))],
+    });
+    abrir();
+    await leer("UNO");
+    await leer("DOS");
+    await within(resultado()).findByText("Bulto agregado al lote");
+    await act(async () => soltar(ok(lectura("OTRA_CUENTA"))));
+    const aviso = await screen.findByRole("alert");
+    expect(aviso).toHaveTextContent("UNO");
+    expect(aviso).toHaveTextContent("Es de otra cuenta (Otra Tienda): no va en este lote.");
+    // Lo que sí está en el lote no se lista.
+    await leer("DOS");
+    await leer("TRES");
+    await waitFor(() => expect(senalLectura).toHaveBeenCalledTimes(4));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await leer("UNO");
+    await waitFor(() => expect(senalLectura).toHaveBeenCalledTimes(5));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("el resultado y la señal no esperan a que se refresquen las listas (M-04)", async () => {
+    postear({ [LEER]: [ok(lectura("AGREGADO"))] });
+    abrir();
+    await campo();
+    await screen.findByText("El lote está vacío");
+    GET.mockImplementation(() => new Promise(() => undefined));
+    await leer("ABC-1");
+    expect(await within(resultado()).findByText("Bulto agregado al lote")).toBeInTheDocument();
+    expect(senalLectura).toHaveBeenCalledWith(true);
+  });
+
+  it("LOTE_OCUPADO deja la lectura con «Reintentar» y la misma clave", async () => {
+    postear({ [LEER]: [falla("LOTE_OCUPADO", 409), ok(lectura("AGREGADO"))] });
+    abrir();
+    await leer("ABC-1");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Otra persona está trabajando en este lote. Espera unos segundos y vuelve a intentarlo.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar ABC-1" }));
+    expect(await within(resultado()).findByText("Bulto agregado al lote")).toBeInTheDocument();
+    const [primera, segunda] = llamadas(LEER);
+    expect(segunda.params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
+  });
+
+  it("si otra persona anuló el lote, dice que se anuló y no que se cerró (L-03)", async () => {
+    postear({
+      [LEER]: [
+        () => {
+          detalle = ficha({
+            estado: "ANULADO",
+            anulado_en: "2026-12-21T15:00:00Z",
+            motivo_anulacion: "Se armó por error",
+            acciones_permitidas: [],
+          });
+          return falla("LOTE_NO_ABIERTO", 409);
+        },
+      ],
+    });
+    abrir();
+    await leer("ABC-1");
+    expect(await screen.findByText("El lote se anuló. La última lectura no se registró.")).toBeInTheDocument();
+    expect(screen.queryByText(/El lote ya se cerró/)).not.toBeInTheDocument();
+  });
+
   it("una lectura sin red se conserva y se reintenta con la misma clave y hora", async () => {
     postear({ [LEER]: [new TypeError("sin red"), ok(lectura("AGREGADO"))] });
     abrir();
@@ -359,7 +427,54 @@ describe("lote abierto: faltantes y bultos", () => {
   });
 });
 
+describe("lote abierto: retiros y lecturas sin respuesta (L-02)", () => {
+  it("si el bulto volvió a entrar, quitarlo de nuevo lleva otra clave", async () => {
+    paginas[BULTOS] = pagina([bulto(1)]);
+    postear({
+      [RETIRO]: [
+        () => {
+          // El retiro pasó, la respuesta se perdió y otra persona lo volvió a escanear.
+          paginas[BULTOS] = pagina([bulto(1, { leido_en: "2026-12-21T16:00:00Z" })]);
+          throw new TypeError("sin red");
+        },
+        ok({}),
+      ],
+    });
+    abrir();
+    await userEvent.click(await botonQuitar("CAJA-1"));
+    await screen.findByText(/No pudimos quitar el bulto/);
+    await userEvent.click(await botonQuitar("CAJA-1"));
+    await screen.findByText("Bulto CAJA-1 quitado del lote.");
+    const [primera, segunda] = llamadas(RETIRO);
+    expect(segunda.params.header["Idempotency-Key"]).not.toBe(primera.params.header["Idempotency-Key"]);
+  });
+
+  it("al quitar un bulto se descarta su lectura sin respuesta, y solo la suya", async () => {
+    paginas[BULTOS] = pagina([bulto(1)]);
+    postear({ [LEER]: [new TypeError("sin red"), new TypeError("sin red")] });
+    abrir();
+    await leer("CAJA-1");
+    await leer("CAJA-2");
+    await screen.findByRole("button", { name: "Reintentar CAJA-1" });
+    await screen.findByRole("button", { name: "Reintentar CAJA-2" });
+    await userEvent.click(await botonQuitar("CAJA-1"));
+    await screen.findByText("Bulto CAJA-1 quitado del lote.");
+    expect(screen.queryByRole("button", { name: "Reintentar CAJA-1" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar CAJA-2" })).toBeInTheDocument();
+  });
+});
+
 describe("lote abierto: cerrar (D-08)", () => {
+  it("escanear lo que faltaba quita el rechazo del cierre (L-03)", async () => {
+    postear({ [CIERRE]: [falla("LOTE_CAMBIO", 409)], [LEER]: [ok(lectura("AGREGADO"))] });
+    abrir();
+    await confirmarCierre();
+    expect(await screen.findByText(/El lote cambió y no se cerró/)).toBeInTheDocument();
+    await leer("CAJA-9");
+    await within(resultado()).findByText("Bulto agregado al lote");
+    expect(screen.queryByText(/El lote cambió y no se cerró/)).not.toBeInTheDocument();
+  });
+
   it.each([
     [{ codigo: "VACIO", cantidad: 0 }, "El lote está vacío: escanea al menos un bulto."],
     [{ codigo: "INCOMPLETOS", cantidad: 2 }, /^Hay 2 envíos incompletos\. Escanea los bultos que faltan/],
@@ -467,6 +582,7 @@ describe("lote abierto: anular", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Anular lote" }));
     const dialogo = await screen.findByRole("alertdialog");
     const confirmar = within(dialogo).getByRole("button", { name: "Anular lote" });
+    expect(within(dialogo).getByLabelText("Motivo")).toHaveAttribute("maxlength", "500");
     await userEvent.type(within(dialogo).getByLabelText("Motivo"), "Muy corto");
     expect(confirmar).toBeDisabled();
     await userEvent.clear(within(dialogo).getByLabelText("Motivo"));
