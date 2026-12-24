@@ -43,7 +43,7 @@ Compuerta: una recepción real con diferencias documentada en acta. **Cumplida e
 - [x] 3.4 Novedades, política de intentos, cierre de ruta, FALTANTE
 - [x] 3.5 Sincronización idempotente, conflictos, bandeja del coordinador
 - [x] 3.5.1 Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector (INSERTADA; opción 1 del 2026-12-18)
-- [ ] 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx (INSERTADA; hallazgo del ciclo 1 de 3.5)
+- [x] 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx (INSERTADA; hallazgo del ciclo 1 de 3.5)
 
 Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPhone.
 
@@ -906,7 +906,7 @@ llega vacío, así que no prueba nada y nunca falla.
   3. El resultado (operaciones, casos y fallos) queda en el resumen del run de e2e-dev y en `verificacion.md`.
   4. Con la API de 3.5.1 ya desplegada en prod, se retira la tolerancia temporal al campo `usa_conector` ausente (D-17 de 03.5.1): `usaConectorImile` (`apps/web/src/consola/lib/conector.ts`) solo acepta `true`, Administración deja de mostrar «—» (`textoUsaConector` en `lib/etiquetas.ts`) y `e2e/consola-sesion.spec.ts` exige `usa_conector === true`. Si la API de 3.5.1 aún no está en prod, este criterio espera.
 
-**Plans:** 6/7 plans executed
+**Plans:** 7/7 plans complete
 
 Plans:
 
@@ -916,7 +916,7 @@ Plans:
 - [x] 03.5.2-04-PLAN.md — (ola 3) corridas locales sin 5xx, paso encendido en `e2e-dev.yml` y runbook
 - [x] 03.5.2-05-PLAN.md — (ola 4) suite local, ciclo 1 y medición del contrato en dev
 - [x] 03.5.2-06-PLAN.md — (ola 5) retiro de D-17, solo con la API de 3.5.1 en prod
-- [ ] 03.5.2-07-PLAN.md — (ola 6) ciclo 2, trazabilidad y promover-prod
+- [x] 03.5.2-07-PLAN.md — (ola 6) ciclo 2, trazabilidad y promover-prod
 
 ### Phase 4.1: Devoluciones a aliado y a IMILE con acta
 
