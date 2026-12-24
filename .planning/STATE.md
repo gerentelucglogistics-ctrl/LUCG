@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5.2
 current_phase_name: "Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx"
-current_plan: 1
+current_plan: 6
 status: executing
-stopped_at: Phase 3.5.2 executing (wave 1 of 6)
+stopped_at: Phase 3.5.2 plan 06 blocked (prod run 51471847231 waiting for approval)
 last_updated: "2026-12-24T07:12:45.832Z"
 last_activity: 2026-12-24
 progress:
   total_phases: 40
   completed_phases: 23
   total_plans: 343
-  completed_plans: 336
+  completed_plans: 341
   percent: 57
 ---
 
@@ -21,9 +21,16 @@ progress:
 
 ## Dónde vamos
 
-**Hito H3 · siguiente fase: 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante
-5xx (INSERTADA)**: planeada, 7 planes en 6 olas (D-01..D-09); sigue `/clear` y `/gsd:execute-phase 3.5.2`. El plan 06 se
-detiene hasta que jaras97 apruebe en prod el run 51471847231 (D-08). Después viene 4.1.
+**Hito H3 · fase en curso: 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante
+5xx (INSERTADA)**: 5 de 7 planes. Ciclo 1 en dev el 2026-12-24 (PR #116, `ea818808`, run 51557310014): el paso de contrato
+probó 127 operaciones con 0 respuestas 5xx en 90 s.
+
+- **Bloqueada en el plan 06 (D-08):** falta que jaras97 apruebe en `prod` el run 51471847231. Después, `/clear` y
+  `/gsd:execute-phase 3.5.2` retoma en el 06.
+- **Para el ciclo 2 (plan 07):** copiar a `verificacion.md` los casos y los informativos, que ahora salen en el log (SC3).
+- Los planes 05 y 07 se ejecutan en el checkout principal, sin subagente: `cierre-fase` necesita la rama de la fase.
+
+Después viene 4.1.
 
 **Fase 3.5.1 (Selector de cuenta para cualquier aliado activo; sección IMILE según el conector) completada en dev el
 2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclos en los PR #112 (`797c4c1`) y #113; promoción en el
@@ -647,14 +654,14 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 03.5.2 (Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx) — EXECUTING
-Plan: 1 of 7
+Plan: 6 of 7
 **Current Phase:** 03.5.2
 **Current Phase Name:** Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx
-**Current Plan:** 1
+**Current Plan:** 6
 **Total Plans in Phase:** 7
-**Status:** Executing Phase 03.5.2
+**Status:** Phase 03.5.2 blocked on plan 06 (D-08)
 **Last Activity:** 2026-12-24
-**Last Activity Description:** Phase 03.5.2 execution started
+**Last Activity Description:** Phase 03.5.2 plans 01-05 done, cycle 1 in dev (PR #116)
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 

@@ -92,11 +92,14 @@ describe("rutas IMILE según la cuenta (fase 3.5.1, D-08)", () => {
     expect(screen.queryByText(TITULO)).not.toBeInTheDocument();
   });
 
-  it.each([
-    ["con conector", CON_CONECTOR],
-    ["sin el campo usa_conector (API anterior, D-17)", { id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true }],
-  ])("%s monta la pantalla", async (_caso, cuenta) => {
-    respuestaCuentas = lista(cuenta);
+  it("sin el campo usa_conector muestra el estado sin conector y no pide datos IMILE", async () => {
+    respuestaCuentas = lista({ ...CON_CONECTOR, usa_conector: undefined });
+    montar("/consola/imile/carga?cuenta=c1");
+    expect(await screen.findByText(TITULO)).toBeInTheDocument();
+    expect(pedidas.filter((p) => PETICION_IMILE.test(p))).toEqual([]);
+  });
+
+  it("con conector monta la pantalla", async () => {
     montar("/consola/imile/carga?cuenta=c1");
     expect(await screen.findByRole("heading", { name: "Carga de archivos IMILE" })).toBeInTheDocument();
     expect(screen.queryByText(TITULO)).not.toBeInTheDocument();

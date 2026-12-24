@@ -104,3 +104,52 @@ lecturas sin id en la ruta tienen alguna respuesta 2xx.
 
 Medida con la API real (semilla 5319188290, base cargada por los e2e): VERDE, 127 operaciones, 2743 casos, 0 respuestas 5xx,
 38 de 41 lecturas con 2xx, 20 s. Escrituras con 2xx: solo `bodega/clasificacion/lecturas` (8) y `diagnostico/ping` (1).
+
+## Ciclo 1
+
+- PR del ciclo 1: #116, fusionado por el bot (`ea818808`)
+- CI: https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51552953911 (success)
+- deploy-dev y e2e-dev: https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51557310014 (cambios, migraciones, apps,
+  desplegar-api, sembrar-e2e, sentry y `e2e / verificar` en success)
+- Playwright en dev: 157 pasadas y 4 saltadas: `driver-sin-red` 6 (solo iPhone), `login` (`dev`), `rls-externos` (envío de la
+  cuenta IMILE) y «No liquidable» de `consola-imile`
+
+### Contrato en dev
+
+Paso «Contrato de API (Schemathesis)» en **success** (no saltado): `contrato: VERDE (semilla 9138190758)`.
+
+| Dato | Valor | Fuente |
+|---|---|---|
+| Operaciones probadas / excluidas | 127 / 15 | Rutas pedidas en los logs de la API; el VERDE exige probar todas las seleccionadas |
+| Respuestas en la ventana del paso | 2751, 3 de ellas de otro origen; incluye las comprobaciones del script | Logs de la API |
+| 5xx | 0 | Logs de la API y VERDE |
+| 401 | 0 | Logs de la API |
+| Por estado | 200 (492), 400 (85), 403 (141), 404 (915), 409 (25), 422 (1093) | Logs de la API |
+| Lecturas sin id con 2xx | 38 de 41 | Logs de la API |
+| Escrituras con 2xx | `bodega/clasificacion/lecturas` 10 y `diagnostico/ping` 1 (ninguna fuera de las permitidas) | Logs de la API |
+| Semilla | 9138190758 | Log del paso |
+| Informativos por título | **no copiados** | Solo están en el resumen del run, que pide iniciar sesión en GitHub |
+
+El número exacto de casos y los informativos quedan para el ciclo 2: desde el commit siguiente el script escribe el resumen
+completo también en el log.
+
+**Duración (D-07):** `setup-uv` 22 s (09:47:06 a 09:47:28 UTC) y el paso 68 s (09:47:28 a 09:48:36): **90 s**, menos de los 4
+minutos que obligarían a bajar casos y del tope de 5. Se queda en 25 casos por operación.
+
+**Datos de dev:** ningún evento escrito ni envío actualizado durante la ventana del paso (consulta de solo lectura).
+
+### Secretos en el log
+
+El job `e2e` no contiene ningún JWT ni el correo del administrador (sale como `***`). En todo el run hay dos textos que empiezan
+por ese prefijo: son el descriptor de la imagen en el despliegue de Railway, no credenciales.
+
+### Sentry de dev
+
+La organización de Sentry de LUCG no es accesible desde la sesión. Sustituto, como en 3.5 y 3.5.1: logs de Railway dev de 09:40 a
+09:49 UTC. `api`, 4831 respuestas: **0 trazas, 0 excepciones, 0 respuestas 5xx**. `worker`, 184 líneas: 0 trazas y 0 excepciones.
+
+## API de 3.5.1 en prod
+
+Compuerta de D-08, comprobada el 2026-12-24 en solo lectura: el run 51471847231 («Despliegue a prod», aprobado por jaras97)
+terminó en **success** el 2026-12-24 a las 13:21:40 UTC, sobre `a5ec8c20`, que contiene `797c4c14` (3.5.1).
+https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51471847231

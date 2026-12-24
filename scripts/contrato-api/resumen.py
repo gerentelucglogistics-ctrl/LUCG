@@ -7,7 +7,7 @@ El código de la herramienta no sirve para decidir: sale 1 con lo informativo y 
 cualquier 5xx (D-04), sesión final distinta de `ok` o más del 1 % de respuestas 401 (D-05), y ante todo lo que impida
 afirmar que se probó: reporte ausente o ilegible, corrida incompleta, operación sin probar, petición sin respuesta, más
 del 1 % de respuestas 429 o menos de la mitad de las lecturas sin id con alguna respuesta 2xx.
-El resumen va a $GITHUB_STEP_SUMMARY si existe y si no a la salida estándar. Solo biblioteca estándar.
+El resumen va a la salida estándar y, si existe, también a $GITHUB_STEP_SUMMARY. Solo biblioteca estándar.
 """
 
 import base64
@@ -204,12 +204,8 @@ def main() -> int:
     if destino:
         with open(destino, "a", encoding="utf-8") as f:
             f.write(texto)
-        # El motivo también queda en el log del paso.
-        print(f"contrato: {'ROJO' if corrida.motivos else 'VERDE'} (semilla {semilla})")
-        for motivo in corrida.motivos:
-            print(f"- {motivo}")
-    else:
-        print(texto, end="")
+    # También en el log: el resumen del run no se puede leer con `gh`.
+    print(texto, end="")
     return 1 if corrida.motivos else 0
 
 

@@ -201,7 +201,9 @@ correr("solo informativos", reporte("informativos"), esperado=0,
                  "Operaciones probadas: 3", "seleccionadas: 3", "excluidas: 1", "Casos: 27", "Respuestas 5xx: 0",
                  "Respuestas 401: 0", "200 (1), 201 (3), 418 (1)", "Lecturas con 2xx: 1 de 2", "POST /api/v1/escritura: 3", f"Semilla: {SEMILLA}", "/sync/eventos"),
        no_contiene=("corrida filtrada", "Traceback"))
-correr("resumen a GITHUB_STEP_SUMMARY", reporte("informativos"), a_archivo=True, contiene=("VERDE", SEMILLA))
+salida = correr("resumen a GITHUB_STEP_SUMMARY", reporte("informativos"), a_archivo=True, contiene=("VERDE", SEMILLA))
+if "VERDE" not in salida or "Undocumented status code: 1" not in salida:
+    fallas.append("en Actions el resumen no queda también en el log")
 correr("corrida filtrada", reporte("informativos"), entorno={"CONTRATO_OPERACION": "GET /api/v1/ok"},
        contiene=("corrida filtrada",))
 
