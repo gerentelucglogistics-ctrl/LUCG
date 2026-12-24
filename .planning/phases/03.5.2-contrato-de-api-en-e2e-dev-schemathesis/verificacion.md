@@ -1,9 +1,9 @@
 # Verificación — Fase 3.5.2 Contrato de API en e2e-dev (Schemathesis)
 
-**Fecha:** 2026-12-24 · **Rama:** `fase/3.5.2-contrato-de-api-en-e2e-dev-schemathesis` (ejecutada en un worktree) ·
+**Fecha:** 2026-12-24 · **Rama:** `fase/03.5.2-contrato-api` (planes 01 a 04 en worktrees) ·
 **Alcance:** criterios SC1..SC4 y decisiones D-01..D-09
 
-Todo lo de este archivo es local: nada contra dev ni prod. Solo ids técnicos, conteos, semillas y estados.
+Las secciones «Corridas locales» y «Suite local» no tocan dev ni prod. Solo ids técnicos, conteos, semillas y estados.
 
 ## Corridas locales
 
@@ -76,3 +76,31 @@ Límite que queda: sin ids reales, las corridas generadas casi no pasan de los 4
 solo dieron 500 porque la primera ronda reutilizaba ids.
 
 No se excluyó ninguna operación: siguen las 15 de D-02.
+
+## Suite local
+
+Plan 05, 2026-12-24, desde cero: `just db-reset` y siembra del administrador y los repartidores 1..17. La suite corrió sobre
+`c4e3f39c`; los e2e y el contrato, además, con las correcciones de la revisión (scripts, runbook y un comentario de la API).
+
+| Comprobación | Resultado |
+|---|---|
+| `just test`, API | 6462 pruebas, 0 fallos |
+| `just test`, apps | web 869, driver 552, ui 84; 0 fallos |
+| Cobertura global | 99 % (mínimo 70 %) |
+| Cobertura de `envios` | 99 % (mínimo 90 %) |
+| Cobertura de `conectores/imile` | 99 % (mínimo 90 %) |
+| `just test-scripts` | 0; repetido tras las correcciones, 0 |
+| `just lint`, `pnpm --filter web build` | 0 y 0 |
+| `pnpm e2e` (`local` y `consola-imile`) | 98 pasadas, 0 saltadas |
+
+`test_pendientes_sin_repartidores` y `test_sin_notificacion_enviada_nunca_se_acepta` pasan sobre la base limpia: sus fallos
+anteriores eran por datos sobrantes. Sin migraciones en la fase.
+
+### Revisión de código
+
+`03.5.2-REVIEW.md`: 0 críticos, 2 avisos y 2 informativos, los cuatro corregidos antes del ciclo 1. El principal, WR-01: el
+paso daba verde con todas las respuestas en 403, 404 o 429. Ahora falla con más del 1 % de 429 o si menos de la mitad de las
+lecturas sin id en la ruta tienen alguna respuesta 2xx.
+
+Medida con la API real (semilla 5319188290, base cargada por los e2e): VERDE, 127 operaciones, 2743 casos, 0 respuestas 5xx,
+38 de 41 lecturas con 2xx, 20 s. Escrituras con 2xx: solo `bodega/clasificacion/lecturas` (8) y `diagnostico/ping` (1).

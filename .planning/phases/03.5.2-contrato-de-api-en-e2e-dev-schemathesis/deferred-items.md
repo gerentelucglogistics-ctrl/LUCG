@@ -17,4 +17,4 @@
   (plan 04, sobre la base cargada con `pnpm e2e` y con filas modificadas por una corrida del contrato). Con la base recién
   creada pasa. No se investigó de qué filas depende.
 - **Filas ya guardadas con una hora extrema:** antes de este arreglo, `/sync/eventos` y la objeción de un acta podían
-  guardarla. No se revisó si dev o prod tienen alguna (`app.eventos` es inmutable).
+  guardarla. En dev no hay ninguna (2026-12-24, solo lectura: 3491 eventos, 18 actas y 0 aceptaciones). En prod no se revisó.
