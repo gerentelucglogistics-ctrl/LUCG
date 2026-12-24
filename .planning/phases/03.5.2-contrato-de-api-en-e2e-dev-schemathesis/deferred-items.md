@@ -12,5 +12,9 @@
 - **`tests/liquidacion/test_generacion.py::test_pendientes_sin_repartidores` falla con datos e2e en la base local** (previo
   al plan 02): exige cero repartidores activos y había dos «E2E repartidor» confirmados el 2026-12-23 22:21 UTC. Con una base
   recién creada (`just db-reset`) no debería pasar; no se comprobó.
+  - Plan 04: comprobado, con la base recién creada pasa.
+- **`tests/recepcion/test_aceptacion.py::test_sin_notificacion_enviada_nunca_se_acepta` falla con datos en la base local**
+  (plan 04, sobre la base cargada con `pnpm e2e` y con filas modificadas por una corrida del contrato). Con la base recién
+  creada pasa. No se investigó de qué filas depende.
 - **Filas ya guardadas con una hora extrema:** antes de este arreglo, `/sync/eventos` y la objeción de un acta podían
   guardarla. No se revisó si dev o prod tienen alguna (`app.eventos` es inmutable).
