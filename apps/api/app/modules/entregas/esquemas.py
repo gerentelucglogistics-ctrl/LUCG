@@ -16,8 +16,9 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.modules.envios.esquemas import HoraDispositivo
 from app.modules.liquidacion.esquemas import TipoDocumento
 
 #: Fotos por entrega (D-11).
@@ -61,7 +62,7 @@ class UbicacionIn(BaseModel):
     lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
     lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
     precision_m: float = Field(ge=0, le=100_000, allow_inf_nan=False)
-    hora: AwareDatetime
+    hora: HoraDispositivo
 
 
 class EvidenciaDeclarada(BaseModel):

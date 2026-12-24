@@ -64,6 +64,8 @@ _DECIMAL_ES_CO = re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?")
 # Punto decimal sin miles («1234.50»); se prueba después, así «1.234» queda como miles.
 _DECIMAL_PUNTO = re.compile(r"\d+\.\d+")
 _MAX_LARGO_DECIMAL = 30
+#: Tope de `envios.valor_declarado` y `envios.monto_recaudo`, numeric(14,2): por encima la base da 500.
+_MAX_MONTO = Decimal("999999999999.99")
 _ENTERO = re.compile(r"\d+")
 _TELEFONO = re.compile(r"[0-9]+")
 _SEPARADORES_TELEFONO = re.compile(r"[\s+\-().]")
@@ -364,26 +366,30 @@ def _telefono(valor: Any, codigo: str = "TELEFONO_INVALIDO") -> str:
 
 
 def _decimal(valor: Any, codigo: str) -> Decimal | None:
-    """Decimal >= 0: número nativo de xlsx tal cual, o texto es-CO («1.234,50») o con punto («1234.50»)."""
+    """Decimal de 0 a `_MAX_MONTO`: nativo de xlsx, o texto es-CO («1.234,50») o con punto («1234.50»)."""
     if valor is None:
         return None
     if isinstance(valor, bool):
         raise ErrorFila(codigo)
     if isinstance(valor, int | float | Decimal):
-        # str(float) da el decimal corto que Excel muestra (1234.5, no 1234.4999…); NaN e infinito no pasan.
+        # str(float) da el decimal corto que Excel muestra (1234.5, no 1234.4999…).
         numero = Decimal(str(valor)) if isinstance(valor, float) else Decimal(valor)
-        if not numero.is_finite() or numero < 0:
+    else:
+        texto = str(valor).strip()
+        if not texto:
+            return None
+        if len(texto) > _MAX_LARGO_DECIMAL:
             raise ErrorFila(codigo)
-        return numero
-    texto = str(valor).strip()
-    if not texto:
-        return None
-    if len(texto) <= _MAX_LARGO_DECIMAL:
         if _DECIMAL_ES_CO.fullmatch(texto):
-            return Decimal(texto.replace(".", "").replace(",", "."))
-        if _DECIMAL_PUNTO.fullmatch(texto):
-            return Decimal(texto)
-    raise ErrorFila(codigo)
+            numero = Decimal(texto.replace(".", "").replace(",", "."))
+        elif _DECIMAL_PUNTO.fullmatch(texto):
+            numero = Decimal(texto)
+        else:
+            raise ErrorFila(codigo)
+    # NaN e infinito no pasan (`is_finite` va primero: comparar un NaN lanza).
+    if not numero.is_finite() or not 0 <= numero <= _MAX_MONTO:
+        raise ErrorFila(codigo)
+    return numero
 
 
 # --- plantilla descargable ----------------------------------------------------------------------------

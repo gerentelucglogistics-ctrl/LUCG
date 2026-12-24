@@ -12,7 +12,9 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.modules.envios.esquemas import HoraDispositivo
 
 MAX_PAYLOAD_BYTES = 8192
 MAX_ITEMS = 50
@@ -23,7 +25,7 @@ class ItemSyncIn(BaseModel):
 
     id: uuid.UUID  # generado en el teléfono
     tipo: str = Field(min_length=1, max_length=40)
-    hora_dispositivo: AwareDatetime
+    hora_dispositivo: HoraDispositivo
     payload: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("payload")

@@ -27,14 +27,14 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Path, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, Form, Path, Response, UploadFile
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
-from app.core.paginacion import Limite, Posicion
+from app.core.paginacion import DesdeFila, Limite, Posicion
 from app.jobs.worker import encolar_acta, encolar_notificacion_async, encolar_relacion
 from app.modules.conectores.imile.columnas import MIME_XLSX
 from app.modules.conectores.imile.errores import ArchivoDemasiadoGrande, ArchivoInvalido
@@ -359,7 +359,7 @@ def detalle(
     relacion_id: uuid.UUID,
     s: SesionDep,
     resultado: ResultadoFilaRelacion | None = None,
-    desde_fila: Annotated[int, Query(ge=2)] = 2,
+    desde_fila: DesdeFila = 2,
     limite: Limite = 100,
 ) -> DetalleRelacionOut:
     """Relación, avance y filas con `fila >= desde_fila` (a lo sumo `limite`); 404 si no es visible."""

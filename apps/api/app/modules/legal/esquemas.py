@@ -8,7 +8,9 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+from app.modules.envios.esquemas import HoraDispositivo
 
 
 class AceptacionIn(BaseModel):
@@ -18,7 +20,7 @@ class AceptacionIn(BaseModel):
 
     texto_codigo: Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{1,59}$")]
     version: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
-    aceptado_en_dispositivo: AwareDatetime | None = None
+    aceptado_en_dispositivo: HoraDispositivo | None = None
 
 
 class AceptacionOut(BaseModel):

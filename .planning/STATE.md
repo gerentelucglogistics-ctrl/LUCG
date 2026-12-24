@@ -3,18 +3,18 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5.2
-current_phase_name: 'Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx'
+current_phase_name: "Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx"
 current_plan: 1
-status: ready_to_plan
-stopped_at: Phase 3.5.1 completada en dev; sigue 3.5.2
-last_updated: "2026-12-23T18:55:49.835Z"
-last_activity: 2026-12-23
+status: executing
+stopped_at: Phase 3.5.2 executing (wave 1 of 6)
+last_updated: "2026-12-24T07:12:45.832Z"
+last_activity: 2026-12-24
 progress:
   total_phases: 40
   completed_phases: 23
-  total_plans: 336
-  completed_plans: 328
-  percent: 55
+  total_plans: 343
+  completed_plans: 336
+  percent: 57
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -22,7 +22,8 @@ progress:
 ## Dónde vamos
 
 **Hito H3 · siguiente fase: 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante
-5xx (INSERTADA)**: sin planear; `/clear` y `/gsd:discuss-phase 3.5.2` o `/gsd:plan-phase 3.5.2`. Después viene 4.1.
+5xx (INSERTADA)**: planeada, 7 planes en 6 olas (D-01..D-09); sigue `/clear` y `/gsd:execute-phase 3.5.2`. El plan 06 se
+detiene hasta que jaras97 apruebe en prod el run 51471847231 (D-08). Después viene 4.1.
 
 **Fase 3.5.1 (Selector de cuenta para cualquier aliado activo; sección IMILE según el conector) completada en dev el
 2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclos en los PR #112 (`797c4c1`) y #113; promoción en el
@@ -30,10 +31,13 @@ progress:
 
 - El encabezado lista las cuentas ALIADO activas. La sección IMILE solo sale con una cuenta que usa el conector; un enlace
   directo muestra «Esta cuenta no usa el conector IMILE».
+
 - La API responde 409 `CUENTA_SIN_CONECTOR` en lecturas, carga, detalle de importación y equivalencias por id. El cierre
   global (verificar y cerrar) no lleva la guarda (D-13).
+
 - De la revisión: Liquidación espera la cuenta, «Buscar envío» funciona sin cuentas activas, la carga descarta el archivo si
   la cuenta cambia y el cierre enlaza a la cuenta de cada bloqueo o pide reactivarla.
+
 - Evidencia en `verificacion.md` de la fase.
 
 Notas para 3.5.2 y 4.1 (de 3.5.1):
@@ -638,27 +642,27 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.5.1 — Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
+**Current focus:** Phase 03.5.2 — Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx
 
 ## Current Position
 
-Phase: 03.5.1 (Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector) — EXECUTING
-Plan: 1 of 9
-**Current Phase:** 03.5.1
-**Current Phase Name:** Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
+Phase: 03.5.2 (Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx) — EXECUTING
+Plan: 1 of 7
+**Current Phase:** 03.5.2
+**Current Phase Name:** Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx
 **Current Plan:** 1
-**Total Plans in Phase:** 9
-**Status:** Executing Phase 03.5.1
-**Last Activity:** 2026-12-23
-**Last Activity Description:** Phase 03.5.1 execution started
+**Total Plans in Phase:** 7
+**Status:** Executing Phase 03.5.2
+**Last Activity:** 2026-12-24
+**Last Activity Description:** Phase 03.5.2 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-23T12:00:00.000Z
-**Stopped at:** Phase 3.5.1 en ejecución (ola 5 de 5)
-**Resume File:** .planning/phases/03.5.1-selector-de-cuenta-del-encabezado-para-cualquier-aliado-acti/03.5.1-CONTEXT.md
+**Last session:** 2026-12-24T02:32:45.359Z
+**Stopped at:** Phase 3.5.2 context gathered
+**Resume File:** .planning/phases/03.5.2-contrato-de-api-en-e2e-dev-schemathesis/03.5.2-CONTEXT.md
 
 ## Performance Metrics
 

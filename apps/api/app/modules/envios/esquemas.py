@@ -34,6 +34,7 @@ from app.modules.envios.estados import (
     TipoCustodia,
     TipoEvento,
 )
+from app.modules.envios.plazos import BOGOTA
 
 MAX_PAYLOAD_BYTES = 8192
 # Clave del payload reservada para lo que agrega el servidor (motivo de un conflicto, D-12; Pitfall 4).
@@ -190,12 +191,31 @@ class EventoRegistrado(BaseModel):
 # --- salida de la API de lectura (D-16, D-08; regla 7) ---------------------------------------------
 
 
+def cabe_en_utc_y_bogota(hora: datetime) -> bool:
+    """La hora se puede guardar y volver a leer. Postgres escribe los extremos del calendario con zona y
+    después no los puede leer, y la derivación del día convierte a Bogotá."""
+    try:
+        hora.astimezone(UTC).astimezone(BOGOTA)
+    except OverflowError:
+        return False
+    return True
+
+
+def _legible(hora: datetime) -> datetime:
+    """Devuelve la hora tal como llegó: se conserva la del dispositivo (regla 7)."""
+    if not cabe_en_utc_y_bogota(hora):
+        raise ValueError("La fecha y hora no son válidas.")
+    return hora
+
+
 def _a_utc(hora: datetime) -> datetime:
     """Regla 7: las horas salen en UTC con zona explícita (ISO 8601 con «Z»); la consola las pasa a Bogotá."""
-    return hora.astimezone(UTC)
+    return _legible(hora).astimezone(UTC)
 
 
 HoraUTC = Annotated[AwareDatetime, AfterValidator(_a_utc)]
+#: Hora que envía un cliente: con zona y legible después de guardada, sin convertirla.
+HoraDispositivo = Annotated[AwareDatetime, AfterValidator(_legible)]
 
 
 class ConEstadoPresentado(BaseModel):
