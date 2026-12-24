@@ -25,7 +25,8 @@ progress:
 5xx (INSERTADA)**: sin planear; `/clear` y `/gsd:discuss-phase 3.5.2` o `/gsd:plan-phase 3.5.2`. Después viene 4.1.
 
 **Fase 3.5.1 (Selector de cuenta para cualquier aliado activo; sección IMILE según el conector) completada en dev el
-2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclo 1 en el PR #112 (`797c4c1`).
+2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclos en los PR #112 (`797c4c1`) y #113; promoción en el
+#114. Prod: run 51471847231, a la espera de jaras97.
 
 - El encabezado lista las cuentas ALIADO activas. La sección IMILE solo sale con una cuenta que usa el conector; un enlace
   directo muestra «Esta cuenta no usa el conector IMILE».
@@ -39,8 +40,7 @@ Notas para 3.5.2 y 4.1 (de 3.5.1):
 
 - **D-17:** 3.5.2 retira la tolerancia a `usa_conector` ausente, solo con la API de 3.5.1 ya en prod.
 - **Siembra de dev:** crea la cuenta «ZZ E2E Aliada sin conector». La Cuenta B e2e ya no importa archivos IMILE.
-- **Supuesto A1 sin comprobar en prod:** una cuenta que no sea ALIADO con DA sin confirmar bloquearía el cierre de mes. En
-  dev hay 0.
+- **Supuesto A1 comprobado en prod** (desarrollador, 2026-12-23): 0 DA sin confirmar en cuentas que no son ALIADO.
 - **Ensayo local:** `compuerta-ensayo.sh` falla con la máquina muy cargada, porque Storage no arranca tras el reinicio.
 
 **Fase 3.5 (Sincronización idempotente, conflictos, bandeja del coordinador) completada en dev el 2026-12-23**
