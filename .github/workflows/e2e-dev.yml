@@ -92,7 +92,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       # El contrato corre aunque Playwright falle: basta con que Humo haya pasado.
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         if: ${{ !cancelled() && steps.humo.outcome == 'success' }}
         with: { python-version: "3.12" }
       # Falla ante cualquier 5xx o sesión rota; las exclusiones están en scripts/contrato-api/schemathesis.toml.
