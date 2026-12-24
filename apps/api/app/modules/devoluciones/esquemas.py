@@ -7,12 +7,20 @@ destinatario ni la observación libre. `motivo` y `motivo_crc` van siempre en ca
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
+from app.modules.recepcion.esquemas import CodigoLeido
+
+#: Tope de códigos o envíos de un marcado (T-4.1-17).
+MAX_CODIGOS = 200
 
 EstadoDevolucion = Literal["POR_DEVOLVER", "EN_LOTE", "CANCELADA"]
+ResultadoConsulta = Literal[
+    "SE_PUEDE", "YA_POR_DEVOLVER", "EN_DEVOLUCION", "NO_DEVOLVIBLE", "AMBIGUO", "NO_ENCONTRADO"
+]
+ResultadoMarca = Literal["MARCADO", "YA_POR_DEVOLVER", "EN_DEVOLUCION", "NO_DEVOLVIBLE", "NO_ENCONTRADO"]
 
 
 def _recortar(v: object) -> object:
@@ -38,6 +46,22 @@ class DevolverIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    motivo_codigo: Annotated[str, StringConstraints(max_length=60)] | None = None
+    observacion: Observacion = None
+
+
+class ConsultaDevolucionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    codigos: Annotated[list[CodigoLeido], Field(min_length=1, max_length=MAX_CODIGOS)]
+
+
+class MarcarIn(BaseModel):
+    """Marcado de varios: `motivo_codigo` y `observacion` son para los envíos sin intento fallido (D-04)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    envios: Annotated[list[uuid.UUID], Field(min_length=1, max_length=MAX_CODIGOS)]
     motivo_codigo: Annotated[str, StringConstraints(max_length=60)] | None = None
     observacion: Observacion = None
 
@@ -102,3 +126,38 @@ class DevolucionOut(BaseModel):
     motivo_crc: str
     decidido_en: HoraUTC
     cancelado_en: HoraUTC | None = None
+
+
+class CodigoConsultadoOut(BaseModel):
+    """Un código consultado. Sin envío (AMBIGUO o NO_ENCONTRADO) solo van `codigo` y `resultado`."""
+
+    codigo: str
+    resultado: ResultadoConsulta
+    envio_id: uuid.UUID | None = None
+    guia: str | None = None
+    cuenta: str | None = None
+    bultos: int | None = None  # los que entrarían
+    motivo: str | None = None  # el derivado del último intento; null si hay que elegirlo
+    estado_nombre: str | None = None
+    lote_numero: int | None = None  # solo en EN_DEVOLUCION
+
+
+class ConsultaDevolucionOut(BaseModel):
+    """En el orden de los códigos recibidos."""
+
+    resultados: list[CodigoConsultadoOut]
+
+
+class MarcaOut(BaseModel):
+    envio_id: uuid.UUID
+    resultado: ResultadoMarca
+    guia: str | None = None
+    estado_nombre: str | None = None
+    lote_numero: int | None = None
+
+
+class MarcasOut(BaseModel):
+    """Resultado por envío, sin repetidos. Es lo que se guarda para la idempotencia."""
+
+    marcados: int
+    envios: list[MarcaOut]
