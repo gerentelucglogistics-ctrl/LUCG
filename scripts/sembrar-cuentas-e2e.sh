@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Siembra las dos cuentas e2e de la fase 2.1 («E2E Cuenta A» y «E2E Cuenta B», DIRECTO) por la API, nunca por SQL (D-20).
+# Siembra por la API, nunca por SQL (D-20 de 2.1), las cuentas e2e: «E2E Cuenta A» y «E2E Cuenta B» (DIRECTO) y
+# «ZZ E2E Aliada sin conector» (ALIADO sin conector IMILE, D-15 de 3.5.1).
 # Solo dev o local: nunca prod. Es idempotente: busca por nombre y crea solo las que faltan, con Idempotency-Key fija.
-# La cuenta B nace con contrato inicial por defecto (SUBCONTRATISTA, operador responsable sintético) y recibe la llegada
-# sintética de una fila (apps/api/tests/fixtures/imile/llegada_e2e_cuenta_b.xlsx, guía E2E-GUIA-B-0001) con
-# Idempotency-Key fija: así B tiene un envío legible que A no debe ver (prueba e2e/rls-externos.spec.ts).
+# La cuenta B y la aliada nacen con contrato inicial (SUBCONTRATISTA, operador responsable sintético). B queda además con
+# un envío de guía E2E-GUIA-B-0001, que A no debe ver (prueba e2e/rls-externos.spec.ts): si el resolvedor no la
+# encuentra, se captura con datos sintéticos e Idempotency-Key fija. Ninguna de estas cuentas importa archivos IMILE.
 #
 # Uso: API_URL=... SUPABASE_URL=... SUPABASE_PUBLISHABLE_KEY=... E2E_USER_ADMIN=... E2E_PASS_ADMIN=... \
 #        ./scripts/sembrar-cuentas-e2e.sh dev|local ARCHIVO_SALIDA
@@ -23,15 +24,12 @@ esac
 : "${E2E_USER_ADMIN:?E2E_USER_ADMIN requerido}"
 : "${E2E_PASS_ADMIN:?E2E_PASS_ADMIN requerido}"
 
-RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
-FIXTURE="${RAIZ}/apps/api/tests/fixtures/imile/llegada_e2e_cuenta_b.xlsx"
-[ -f "$FIXTURE" ] || { echo "Falta la fixture ${FIXTURE}" >&2; exit 1; }
 API="${API_URL%/}/api/v1"
-PAUSA="${E2E_PAUSA_SEG:-2}"
-INTENTOS="${E2E_INTENTOS:-30}" # 30 x 2 s = 60 s
-LLAVE_LLEGADA="e2e-cuenta-b-llegada"
 NOMBRE_A="E2E Cuenta A"
 NOMBRE_B="E2E Cuenta B"
+# El prefijo ZZ la ordena después de las cuentas IMILE: así no cambia la cuenta por defecto de la consola.
+NOMBRE_ALIADA="ZZ E2E Aliada sin conector"
+GUIA_B="E2E-GUIA-B-0001"
 
 respuesta=$(mktemp)
 trap 'rm -f "$respuesta"' EXIT
@@ -54,7 +52,8 @@ codigo=$(curl -s -o "$respuesta" -w '%{http_code}' -X POST "${SUPABASE_URL%/}/au
 TOKEN=$(jq -r '.access_token // empty' "$respuesta")
 [ -n "$TOKEN" ] || { echo "La sesión del usuario e2e no trajo credencial de acceso" >&2; exit 1; }
 
-codigo=$(http GET "${API}/cuentas?tipo=DIRECTO")
+# Sin filtro por tipo: hay que ver las DIRECTO y la aliada.
+codigo=$(http GET "${API}/cuentas")
 [ "$codigo" = "200" ] || { echo "Error HTTP ${codigo} al listar las cuentas" >&2; exit 1; }
 existentes=$(cat "$respuesta")
 
@@ -72,6 +71,17 @@ crear_cuenta() {
   [ -n "$ID_CREADO" ] || { echo "La cuenta e2e '$1' no devolvió id" >&2; exit 1; }
 }
 
+# Día de hoy en Bogotá (regla 7): la API decide VIGENTE/PROGRAMADO con la fecha de Bogotá, no con la de UTC.
+hoy=$(TZ=America/Bogota date +%Y-%m-%d)
+
+# cuerpo_con_contrato TIPO NOMBRE: alta con contrato inicial SUBCONTRATISTA vigente desde hoy.
+cuerpo_con_contrato() {
+  jq -n --arg t "$1" --arg n "$2" --arg h "$hoy" '{
+    tipo:$t, nombre:$n,
+    contrato_inicial:{vigente_desde:$h, modalidad_legal:"SUBCONTRATISTA",
+      operador_responsable:{razon_social:"E2E Operador", nit:"900000000-1"}}}'
+}
+
 ID_A=$(id_por_nombre "$NOMBRE_A")
 if [ -z "$ID_A" ]; then
   crear_cuenta "$NOMBRE_A" "e2e-cuenta-a" "$(jq -n --arg n "$NOMBRE_A" '{tipo:"DIRECTO",nombre:$n}')"
@@ -80,44 +90,38 @@ fi
 
 ID_B=$(id_por_nombre "$NOMBRE_B")
 if [ -z "$ID_B" ]; then
-  # Día de hoy en Bogotá (regla 7): la API decide VIGENTE/PROGRAMADO con la fecha de Bogotá, no con la de UTC.
-  hoy=$(TZ=America/Bogota date +%Y-%m-%d)
-  cuerpo_b=$(jq -n --arg n "$NOMBRE_B" --arg h "$hoy" '{
-    tipo:"DIRECTO", nombre:$n,
-    contrato_inicial:{vigente_desde:$h, modalidad_legal:"SUBCONTRATISTA",
-      operador_responsable:{razon_social:"E2E Operador", nit:"900000000-1"}}}')
-  crear_cuenta "$NOMBRE_B" "e2e-cuenta-b" "$cuerpo_b"
+  crear_cuenta "$NOMBRE_B" "e2e-cuenta-b" "$(cuerpo_con_contrato DIRECTO "$NOMBRE_B")"
   ID_B="$ID_CREADO"
 fi
 
-# Llegada sintética de B: reenviarla con la misma clave y el mismo archivo devuelve la misma importación (regla 4).
-codigo=$(curl -s -o "$respuesta" -w '%{http_code}' -X POST "${API}/importaciones/imile" \
-  -H "Authorization: Bearer ${TOKEN}" -H "Idempotency-Key: ${LLAVE_LLEGADA}" \
-  --form-string "cuenta_id=${ID_B}" -F "archivo=@${FIXTURE}" || true)
-case "$codigo" in
-  200|201|202) ;;
-  *) echo "Error HTTP ${codigo} al importar la llegada sintética de la cuenta B" >&2; exit 1 ;;
-esac
-ID_IMPORTACION=$(jq -r '.id // empty' "$respuesta")
-[ -n "$ID_IMPORTACION" ] || { echo "La importación de la cuenta B no devolvió id" >&2; exit 1; }
+if [ -z "$(id_por_nombre "$NOMBRE_ALIADA")" ]; then
+  crear_cuenta "$NOMBRE_ALIADA" "e2e-aliada-sin-conector" "$(cuerpo_con_contrato ALIADO "$NOMBRE_ALIADA")"
+fi
 
-# Espera hasta 60 s a que el worker la deje terminada.
-estado=""
-for _ in $(seq 1 "$INTENTOS"); do
-  codigo=$(http GET "${API}/importaciones/${ID_IMPORTACION}")
-  if [ "$codigo" = "200" ]; then
-    estado=$(jq -r '.estado // empty' "$respuesta")
-    case "$estado" in
-      COMPLETADA) break ;;
-      COMPLETADA_CON_ERRORES|FALLIDA) echo "La importación de la cuenta B terminó en ${estado}" >&2; exit 1 ;;
+# Guía de B: si ya existe (de esta siembra o de una anterior) no se crea nada. Los errores solo llevan el código HTTP o
+# el `resultado`, nunca el cuerpo.
+codigo=$(http GET "${API}/envios/resolver?ref=${GUIA_B}&cuenta_id=${ID_B}")
+case "$codigo" in
+  200)
+    resultado=$(jq -r '.resultado // empty' "$respuesta")
+    [ "$resultado" = "ENCONTRADO" ] \
+      || { echo "La guía de la cuenta B no se resolvió a un solo envío (resultado: ${resultado:-desconocido})" >&2; exit 1; }
+    ;;
+  404)
+    captura=$(jq -n --arg c "$ID_B" --arg g "$GUIA_B" '{
+      cuenta_id:$c, referencia:$g, caja_aqui:false, bultos:1, destinatario:"Destinatario Prueba B",
+      telefono:"3000000002", direccion:"Calle 2 # 2-2", municipio:"Apartadó"}')
+    codigo=$(http POST "${API}/capturas" "$captura" "e2e-cuenta-b-guia")
+    case "$codigo" in
+      200|201) ;;
+      *) echo "Error HTTP ${codigo} al capturar la guía de la cuenta B" >&2; exit 1 ;;
     esac
-  fi
-  sleep "$PAUSA"
-done
-[ "$estado" = "COMPLETADA" ] || { echo "La importación de la cuenta B no terminó en 60 s (estado: ${estado:-desconocido})" >&2; exit 1; }
+    ;;
+  *) echo "Error HTTP ${codigo} al buscar la guía de la cuenta B" >&2; exit 1 ;;
+esac
 
 {
   echo "E2E_CUENTA_A_ID=${ID_A}"
   echo "E2E_CUENTA_B_ID=${ID_B}"
 } >> "$SALIDA_IDS"
-echo "cuentas e2e A y B listas; llegada sintética de B importada"
+echo "cuentas e2e listas: A, B con su guía y la aliada sin conector"

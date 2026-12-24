@@ -11,7 +11,8 @@ import {
 } from "@lucg/ui";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ListaPaginada } from "../lib/componentes";
+import { ListaPaginada, SinConector } from "../lib/componentes";
+import { esCuentaSinConector } from "../lib/conector";
 import {
   pedirVencimientosXlsx,
   useNombreMunicipio,
@@ -244,30 +245,23 @@ export default function Tablero() {
   const navegar = useNavigate();
   const enLinea = useEnLinea();
   const { pantalla, poner } = useFiltros();
-  const { cuentaId, cuenta, cuentas } = useCuenta();
+  const { conCuenta } = useParamsUrl();
+  const { cuentaId, cuenta } = useCuenta();
   const resumen = useResumen(cuentaId);
   const r = resumen.data;
 
-  const botonCargar = <Boton onClick={() => navegar("/consola/imile/carga")}>Cargar archivo</Boton>;
+  const botonCargar = <Boton onClick={() => navegar(`/consola/imile/carga${conCuenta}`)}>Cargar archivo</Boton>;
 
   function contenido() {
     // Sin conexión se evalúa antes que isPending: una consulta pausada queda pending y mostraría el esqueleto.
     if (!enLinea && !r) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-    if (cuentas.isError || resumen.isError) {
+    if (esCuentaSinConector(resumen.error)) return <SinConector />;
+    if (resumen.isError) {
       return (
         <EstadoLista
           estado="error"
           mensaje="No pudimos cargar el resumen de IMILE. Revisa la conexión y toca «Reintentar»."
-          alReintentar={() => void Promise.all([cuentas.refetch(), cuentaId ? resumen.refetch() : undefined])}
-        />
-      );
-    }
-    if (cuentas.isSuccess && cuentas.data.length === 0) {
-      return (
-        <EstadoLista
-          estado="vacio"
-          titulo="No hay una cuenta IMILE configurada"
-          instruccion="Sigue el runbook de arranque para crear la cuenta y su contrato."
+          alReintentar={() => void resumen.refetch()}
         />
       );
     }

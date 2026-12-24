@@ -350,3 +350,21 @@ base local (ver `03.5-VALIDATION.md`).
   2026-12-22).
 - R34, R40, R41, R42, R44 y R45 llevan la nota «probado con teléfonos emulados en la compuerta H3 de 3.5; teléfono real
   pendiente (03.5-HUMAN-UAT.md)».
+
+## Ciclo 2 en dev (2026-12-23)
+
+- PR del ciclo 2: #110 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/110), fusionado por lucglogisticsbot con
+  `scripts/fusionar-dev.sh`; merge `2ecddb8888e5ade75c46317ed53cba54ccc52b00`. Lleva a dev WR-05 (plan 22), los teléfonos
+  emulados (plan 23) y el bookkeeping de la fase.
+- Despliegue a dev: run 51265052687, todos los jobs en success (cambios, migraciones / migrar, desplegar-api, apps,
+  sentry, sembrar-e2e, e2e / verificar).
+- PRs de la fase fusionados a dev: #109 (ciclo 1) y #110 (ciclo 2).
+
+## Promoción a prod
+
+- PR de promoción: #111 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/111), dev → main con
+  `scripts/promover-prod.sh`; merge `8a76d35`.
+- Despliegue a prod: run 51383691807, en espera de la aprobación de jaras97 (aplica la 0028). El run anterior de prod
+  (50313334382, PR #107) lo aprobó jaras97 antes de promover y terminó en success.
+- Después de aprobar prod: los repartidores actualizan la app (rechazos con conflicto y fotos que suben) y la bandeja
+  «Conflictos» queda en la consola. El agente nunca aprueba, cancela ni relanza runs de prod.

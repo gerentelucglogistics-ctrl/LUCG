@@ -11,8 +11,8 @@ vi.mock("../../lib", () => ({
   api: { GET: (...a: unknown[]) => GET(...a), POST: (...a: unknown[]) => POST(...a) },
 }));
 
-const base = { contrato_vigente: true, clausula_transmision: null };
-const IMILE = { ...base, id: "c1", nombre: "IMILE", tipo: "ALIADO", estado: "ACTIVA", clausula_pendiente: true };
+const base = { contrato_vigente: true, clausula_transmision: null, usa_conector: false };
+const IMILE = { ...base, id: "c1", nombre: "IMILE", tipo: "ALIADO", estado: "ACTIVA", clausula_pendiente: true, usa_conector: true };
 const TIENDA = { ...base, id: "c2", nombre: "Tienda Norte", tipo: "TIENDA", estado: "INACTIVA", clausula_pendiente: false };
 const OPCIONES = { modalidades: ["SERVICIO_PROPIO", "SUBCONTRATISTA"] };
 
@@ -31,6 +31,14 @@ beforeEach(() => {
 });
 afterEach(() => act(() => onlineManager.setOnline(true)));
 
+/** Texto de la celda de una cuenta bajo una columna de la tabla. */
+function celda(nombre: string, columna: string) {
+  const tabla = screen.getByRole("table", { name: "Cuentas" });
+  const titulos = within(tabla).getAllByRole("columnheader").map((t) => t.textContent);
+  const fila = within(tabla).getByRole("link", { name: nombre }).closest("tr")!;
+  return within(fila).getAllByRole("cell")[titulos.indexOf(columna)]!.textContent;
+}
+
 describe("Cuentas", () => {
   it("lista nombre, tipo, estado y la insignia de cláusula faltante con icono y texto", async () => {
     renderConConsulta(<Cuentas />);
@@ -38,6 +46,33 @@ describe("Cuentas", () => {
     expect(screen.getAllByText("Tienda").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Inactiva").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Falta cláusula de transmisión").length).toBeGreaterThan(0);
+  });
+
+  it("«Usa conector IMILE» sigue el dato de la API, no el nombre ni el tipo (D-02)", async () => {
+    responder([
+      { ...IMILE, id: "c3", nombre: "IMILE Directa", tipo: "DIRECTO", usa_conector: false },
+      { ...IMILE, id: "c4", nombre: "Otra aliada", usa_conector: true },
+    ]);
+    renderConConsulta(<Cuentas />);
+    await screen.findAllByText("Otra aliada");
+    expect(celda("IMILE Directa", "Usa conector IMILE")).toBe("No");
+    expect(celda("Otra aliada", "Usa conector IMILE")).toBe("Sí");
+  });
+
+  it("sin usa_conector en la respuesta la celda muestra «—», nunca «No» (D-17)", async () => {
+    responder([{ ...IMILE, usa_conector: undefined }]);
+    renderConConsulta(<Cuentas />);
+    await screen.findAllByText("IMILE");
+    expect(celda("IMILE", "Usa conector IMILE")).toBe("—");
+  });
+
+  it.each([
+    ["/", "/consola/cuentas/c1"],
+    ["/?cuenta=c1", "/consola/cuentas/c1?cuenta=c1"],
+  ])("desde %s el enlace de la fila es %s (D-16)", async (ruta, href) => {
+    renderConConsulta(<Cuentas />, { ruta });
+    await screen.findAllByText("IMILE");
+    for (const enlace of screen.getAllByRole("link", { name: "IMILE" })) expect(enlace).toHaveAttribute("href", href);
   });
 
   it("filtros tipo y estado viajan a la API desde la URL", async () => {

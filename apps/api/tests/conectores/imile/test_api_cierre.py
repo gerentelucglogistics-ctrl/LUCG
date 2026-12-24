@@ -476,7 +476,7 @@ def test_verificacion_con_multa_mal_formada_da_409_sin_valores(
 
     s = sesion_lucg
     # Lectura en la fecha del corte de noviembre: la cuenta nace con el contrato mal formado (D-07).
-    mala = crear_cuenta(s)
+    mala = crear_cuenta(s, f"IMILE {uuid.uuid4().hex[:8]}")
     crear_contrato(
         s,
         mala,

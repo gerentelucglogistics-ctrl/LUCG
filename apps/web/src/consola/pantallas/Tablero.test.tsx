@@ -1,7 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Consola from "../Consola";
 import { renderConConsulta } from "../lib/prueba";
@@ -165,6 +165,50 @@ describe("Tablero", () => {
     );
     renderConConsulta(<Tablero />, { ruta: "/consola/imile" });
     expect(await screen.findByText("La cuenta no tiene contrato vigente")).toBeInTheDocument();
+  });
+});
+
+function Ubicacion() {
+  const { pathname, search } = useLocation();
+  return <span data-testid="ubicacion">{`${pathname}${search}`}</span>;
+}
+
+describe("Tablero: cuenta sin conector y enlaces (fase 3.5.1, D-08, D-16)", () => {
+  it("un 409 CUENTA_SIN_CONECTOR del resumen muestra el estado de la cuenta, sin «Reintentar»", async () => {
+    responder({ data: undefined, error: { title: "CUENTA_SIN_CONECTOR" }, response: { status: 409 } });
+    renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1" });
+    expect(await screen.findByText("Esta cuenta no usa el conector IMILE")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a Envíos" })).toHaveAttribute("href", "/consola/envios?cuenta=c1");
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+  });
+
+  it("un refresco fallido de las cuentas deja los indicadores a la vista", async () => {
+    responder({ data: RESUMEN });
+    const { cliente } = renderConConsulta(<Tablero />, { ruta: "/consola/imile?cuenta=c1" });
+    expect(await screen.findByTestId("indicador-pendientes")).toHaveTextContent("12");
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string) =>
+      ruta === "/api/v1/cuentas" ? { error: { title: "ERROR_API" }, response: { status: 500 } } : base(ruta),
+    );
+    await act(() => cliente.invalidateQueries({ queryKey: ["cuentas"] }));
+    await waitFor(() => expect(cliente.getQueryState(["cuentas", "aliados"])?.status).toBe("error"));
+    expect(screen.getByTestId("indicador-pendientes")).toHaveTextContent("12");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("«Cargar archivo» conserva ?cuenta=", async () => {
+    responder({ data: RESUMEN });
+    // El destino es otra ruta: con el tablero montado, `useCuenta` volvería a escribir `?cuenta=` y taparía el fallo.
+    renderConConsulta(
+      <Routes>
+        <Route path="/consola/imile" element={<Tablero />} />
+        <Route path="/consola/imile/carga" element={<Ubicacion />} />
+      </Routes>,
+      { ruta: "/consola/imile?cuenta=c1" },
+    );
+    await screen.findByTestId("indicador-pendientes");
+    await userEvent.click(screen.getByRole("button", { name: "Cargar archivo" }));
+    expect(screen.getByTestId("ubicacion").textContent).toBe("/consola/imile/carga?cuenta=c1");
   });
 });
 

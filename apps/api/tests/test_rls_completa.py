@@ -497,8 +497,8 @@ def mundo(engine_admin: Engine, storage_compartido: dict[str, bytes]) -> Iterato
         try:
             con.execute(text("grant lucg_api to postgres"))
             with sesion_en(con) as s:
-                a = crear_cuenta_imile(s, "RLS A")
-                b = crear_cuenta_imile(s, "RLS B")
+                a = crear_cuenta_imile(s, "IMILE RLS A")
+                b = crear_cuenta_imile(s, "IMILE RLS B")
                 usuarios_a = sembrar_cuenta_completa(s, a)
                 usuarios_b = sembrar_cuenta_completa(s, b)
 

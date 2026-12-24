@@ -25,6 +25,7 @@ const ALIADA = {
   contrato_vigente: true,
   clausula_transmision: null,
   clausula_pendiente: true,
+  usa_conector: true,
   nit: "900111222",
   contacto: { nombre: "Ana", telefono: "300", correo: "ana@imile.test" },
   contrato: null,
@@ -39,12 +40,12 @@ function responder(ficha: unknown) {
   );
 }
 
-function renderFicha() {
+function renderFicha(consulta = "") {
   return renderConConsulta(
     <Routes>
       <Route path="/consola/cuentas/:id" element={<Cuenta />} />
     </Routes>,
-    { ruta: "/consola/cuentas/c1" },
+    { ruta: "/consola/cuentas/c1" + consulta },
   );
 }
 
@@ -118,11 +119,34 @@ describe("Ficha de cuenta", () => {
     expect(screen.queryByText("Cláusula de transmisión")).toBeNull();
   });
 
-  it("404 muestra «No encontramos esa cuenta» con enlace para volver", async () => {
-    responder({ error: { title: "CUENTA_NO_ENCONTRADA" }, response: { status: 404 } });
+  it.each([
+    [true, "ALIADO", "Sí"],
+    [false, "DIRECTO", "No"],
+    // D-17: sin el dato no se afirma «No».
+    [undefined, "ALIADO", "—"],
+  ])("con usa_conector %s (%s) la ficha dice «%s» (D-02)", async (usa_conector, tipo, texto) => {
+    responder({ data: { ...ALIADA, tipo, usa_conector } });
     renderFicha();
+    expect(await screen.findByText(`Usa conector IMILE: ${texto}`)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["", "/consola/cuentas"],
+    ["?cuenta=c1", "/consola/cuentas?cuenta=c1"],
+  ])("con «%s», «Volver a cuentas» apunta a %s (D-16)", async (consulta, href) => {
+    renderFicha(consulta);
+    await screen.findByRole("heading", { name: "IMILE" });
+    expect(screen.getByRole("link", { name: "Volver a cuentas" })).toHaveAttribute("href", href);
+  });
+
+  it.each([
+    ["", "/consola/cuentas"],
+    ["?cuenta=c1", "/consola/cuentas?cuenta=c1"],
+  ])("404 con «%s» muestra «No encontramos esa cuenta» con enlace a %s", async (consulta, href) => {
+    responder({ error: { title: "CUENTA_NO_ENCONTRADA" }, response: { status: 404 } });
+    renderFicha(consulta);
     expect(await screen.findByText("No encontramos esa cuenta")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Volver a cuentas" })).toHaveAttribute("href", "/consola/cuentas");
+    expect(screen.getByRole("link", { name: "Volver a cuentas" })).toHaveAttribute("href", href);
   });
 
   it("403 muestra «Sin permiso»", async () => {

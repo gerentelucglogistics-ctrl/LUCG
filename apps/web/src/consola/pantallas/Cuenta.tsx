@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { EstadoConsulta, InsigniaClausulaPendiente, LineaSinConexion, SinPermiso } from "../lib/componentes";
 import { useCuenta, useEditarCuenta, useFijarClausula, useYo, type CuentaCambios } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
-import { textoEstadoCuenta, textoTipoCuenta } from "../lib/etiquetas";
+import { textoEstadoCuenta, textoTipoCuenta, textoUsaConector } from "../lib/etiquetas";
 import { ENLACE, textoFallo } from "../lib/textos";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
@@ -293,7 +293,7 @@ function PestanaDatos({ cuenta }: { cuenta: Ficha }) {
  */
 export default function Cuenta() {
   const { id = "" } = useParams();
-  const { params, poner } = useParamsUrl();
+  const { params, poner, conCuenta } = useParamsUrl();
   const consulta = useCuenta(id);
 
   if (consulta.error instanceof ErrorApi && consulta.error.status === 404) {
@@ -303,7 +303,7 @@ export default function Cuenta() {
         titulo="No encontramos esa cuenta"
         instruccion="Puede que ya no exista o que el enlace esté mal escrito."
         accion={
-          <Link to="/consola/cuentas" className={ENLACE}>
+          <Link to={`/consola/cuentas${conCuenta}`} className={ENLACE}>
             Volver a cuentas
           </Link>
         }
@@ -327,10 +327,11 @@ export default function Cuenta() {
         const valor = pestanas.find((p) => p.valor === params.get("pestana"))?.valor ?? "datos";
         return (
           <div className="flex flex-col gap-4">
-            <Link to="/consola/cuentas" className={ENLACE}>
+            <Link to={`/consola/cuentas${conCuenta}`} className={ENLACE}>
               Volver a cuentas
             </Link>
             <h1 className="text-2xl font-bold text-navy-900">{cuenta.nombre}</h1>
+            <p className="text-sm text-muted">Usa conector IMILE: {textoUsaConector(cuenta.usa_conector)}</p>
             <Pestanas valor={valor} alCambiar={(v) => poner({ pestana: v === "datos" ? null : v })} pestanas={pestanas} />
           </div>
         );

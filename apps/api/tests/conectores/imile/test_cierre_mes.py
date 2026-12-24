@@ -530,7 +530,7 @@ def _contratos_nov_y_dic(s: Session, cuenta: uuid.UUID) -> None:
 
 def test_contrato_en_fecha_del_corte(sesion_lucg: Session, storage_compartido: dict[str, bytes]) -> None:
     s = sesion_lucg
-    cuenta = crear_cuenta(s)
+    cuenta = crear_cuenta(s, f"IMILE {uuid.uuid4().hex[:8]}")
     _contratos_nov_y_dic(s, cuenta)
     esc = _armar(s, cuenta)
     nov = calcular_reporte(s, cuenta, "2026-11", ahora=DIA_5)
@@ -548,7 +548,7 @@ def test_corte_montos_y_horas_como_texto_en_el_json(
 ) -> None:
     s = sesion_lucg
     # El reporte lee el contrato vigente el 30/11: la cuenta nace con la multa en su contrato (D-07).
-    cuenta = crear_cuenta(s)
+    cuenta = crear_cuenta(s, f"IMILE {uuid.uuid4().hex[:8]}")
     crear_contrato(
         s,
         cuenta,

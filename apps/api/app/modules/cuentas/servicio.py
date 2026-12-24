@@ -20,6 +20,7 @@ from app.modules.cuentas.errores import (
     ClausulaSoloAliado,
     ContratoInicialRequerido,
     CuentaNoEncontrada,
+    CuentaSinConector,
     CuentaYaActiva,
     CuentaYaInactiva,
 )
@@ -39,9 +40,10 @@ OBJETO_CUENTA = "cuenta"
 
 # 1.2 no guarda el conector en la cuenta: lo asocia `app.importaciones.conector`, y la cuenta de IMILE se
 # llama IMILE (seed y runbook). Una cuenta ALIADO usa el conector si su nombre empieza por el del conector o
-# si ya tiene importaciones de él. Es la única definición (D-03 de 2.3): la usan el listado, `usa_conector` y
-# el nivel etiqueta del resolvedor de envíos (D-08 de 2.4). Fragmento sobre el alias `c` de app.cuentas, con
-# el parámetro `:conector`. Con RLS, la lectura solo ve lo que el contexto permite.
+# si ya tiene importaciones de él. Es la única definición (D-03 de 2.3): la usan el listado, la ficha,
+# `usa_conector`, `exigir_conector` y el nivel etiqueta del resolvedor de envíos (D-08 de 2.4). Fragmento
+# sobre el alias `c` de app.cuentas, con el parámetro `:conector`. Con RLS, la lectura solo ve lo que el
+# contexto permite.
 PREDICADO_CONECTOR = """
     c.tipo = 'ALIADO'
     and (
@@ -49,25 +51,29 @@ PREDICADO_CONECTOR = """
       or exists (select 1 from app.importaciones i where i.cuenta_id = c.id and i.conector = :conector)
     )
 """
+# Conector por el que responde `CuentaOut.usa_conector` (D-02 de 3.5.1): hoy hay uno solo.
+_CONECTOR_SALIDA = "IMILE"
 _LISTAR = text(  # solo se componen constantes del módulo; los valores van como parámetros
     f"""
-    select c.id, c.nombre, c.tipo::text as tipo, c.estado, c.clausula_transmision
+    select c.id, c.nombre, c.tipo::text as tipo, c.estado, c.clausula_transmision,
+      ({PREDICADO_CONECTOR}) as usa_conector
     from app.cuentas c
     where (cast(:tipo as text) is null or c.tipo::text = :tipo)
       and (cast(:estado as text) is null or c.estado = :estado)
-      and (cast(:conector as text) is null or ({PREDICADO_CONECTOR}))
+      and (not cast(:solo_conector as boolean) or ({PREDICADO_CONECTOR}))
     """  # noqa: S608
 )
 _OPCIONES = text("select c.id, c.nombre from app.cuentas c order by lower(c.nombre), c.id")
-_USA_CONECTOR = text(
-    f"select exists (select 1 from app.cuentas c where c.id = :id and ({PREDICADO_CONECTOR}))"  # noqa: S608
+_ESTADO_CONECTOR = text(
+    f"select ({PREDICADO_CONECTOR}) from app.cuentas c where c.id = :id"  # noqa: S608
 )
-_COLUMNAS_FICHA = (
-    "select id, nombre, tipo::text as tipo, nit, estado, contacto, clausula_transmision, correos_notificacion"
-    " from app.cuentas where id = :id"
+_COLUMNAS_FICHA = (  # solo se componen constantes del módulo
+    "select c.id, c.nombre, c.tipo::text as tipo, c.nit, c.estado, c.contacto, c.clausula_transmision,"  # noqa: S608
+    f" c.correos_notificacion, ({PREDICADO_CONECTOR}) as usa_conector"
+    " from app.cuentas c where c.id = :id"
 )
 _FICHA = text(_COLUMNAS_FICHA)
-_BLOQUEAR = text(_COLUMNAS_FICHA + " for update")
+_BLOQUEAR = text(_COLUMNAS_FICHA + " for update of c")
 _INSERTAR = text(
     "insert into app.cuentas (tipo, nombre, nit, contacto)"
     " values (cast(:tipo as app.tipo_cuenta), :nombre, :nit, cast(:contacto as jsonb)) returning id"
@@ -98,6 +104,7 @@ def _salida(f: RowMapping, vigente: bool) -> CuentaOut:
         estado=f["estado"],
         clausula_transmision=clausula,
         clausula_pendiente=f["tipo"] == "ALIADO" and clausula is None,
+        usa_conector=f["usa_conector"],
     )
 
 
@@ -112,7 +119,13 @@ def listar_cuentas(
 
     `contrato_vigente` sale de `envios.servicio.contratos_vigentes` (fecha de Bogotá); no se recalcula aquí.
     """
-    filas = s.execute(_LISTAR, {"tipo": tipo, "estado": estado, "conector": conector}).mappings().all()
+    parametros = {
+        "tipo": tipo,
+        "estado": estado,
+        "conector": _CONECTOR_SALIDA,
+        "solo_conector": conector is not None,
+    }
+    filas = s.execute(_LISTAR, parametros).mappings().all()
     vigentes = contratos_vigentes(s, [f["id"] for f in filas])
     cuentas = [_salida(f, f["id"] in vigentes) for f in filas]
     return sorted(cuentas, key=lambda c: (not c.contrato_vigente, c.nombre.casefold()))
@@ -134,7 +147,18 @@ def usa_conector(s: Session, cuenta_id: uuid.UUID, conector: str) -> bool:
 
     Una cuenta inexistente o no visible con el contexto RLS actual no usa el conector.
     """
-    return bool(s.execute(_USA_CONECTOR, {"id": cuenta_id, "conector": conector}).scalar_one())
+    return s.execute(_ESTADO_CONECTOR, {"id": cuenta_id, "conector": conector}).scalar_one_or_none() is True
+
+
+def exigir_conector(s: Session, cuenta_id: uuid.UUID, conector: str) -> None:
+    """Lanza `CuentaSinConector` solo si la cuenta existe, es visible y no usa el conector (D-14 de 3.5.1).
+
+    Una cuenta inexistente u oculta por RLS no lanza: quien llama conserva su respuesta de siempre, así que el
+    409 no revela que la cuenta existe.
+    """
+    usa = s.execute(_ESTADO_CONECTOR, {"id": cuenta_id, "conector": conector}).scalar_one_or_none()
+    if usa is False:
+        raise CuentaSinConector()
 
 
 def _ficha(s: Session, f: RowMapping, *, hoy: date) -> CuentaFichaOut:
@@ -153,14 +177,14 @@ def _ficha(s: Session, f: RowMapping, *, hoy: date) -> CuentaFichaOut:
 
 def obtener_cuenta(s: Session, cuenta_id: uuid.UUID, *, hoy: date) -> CuentaFichaOut:
     """Ficha de la cuenta con su contrato vigente; 404 si no existe o no es visible."""
-    f = s.execute(_FICHA, {"id": cuenta_id}).mappings().first()
+    f = s.execute(_FICHA, {"id": cuenta_id, "conector": _CONECTOR_SALIDA}).mappings().first()
     if f is None:
         raise CuentaNoEncontrada()
     return _ficha(s, f, hoy=hoy)
 
 
 def _bloquear(s: Session, cuenta_id: uuid.UUID) -> RowMapping:
-    f = s.execute(_BLOQUEAR, {"id": cuenta_id}).mappings().first()
+    f = s.execute(_BLOQUEAR, {"id": cuenta_id, "conector": _CONECTOR_SALIDA}).mappings().first()
     if f is None:
         raise CuentaNoEncontrada()
     return f

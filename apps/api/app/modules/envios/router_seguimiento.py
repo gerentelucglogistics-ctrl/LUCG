@@ -8,7 +8,6 @@ lo inyecta al servicio (D-01: el cálculo nunca lee la hora en SQL). Prefijo pro
 Solo coordinador (o superadministrador) interno: un usuario de cuenta recibe 403 en 1.3 (D-16).
 """
 
-import uuid
 from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, Response
@@ -16,6 +15,7 @@ from fastapi import APIRouter, Depends, Response
 from app.core.auth import requiere_permiso
 from app.core.db import SesionDep
 from app.core.paginacion import Limite, Posicion
+from app.modules.cuentas.dependencias import CuentaImileDep
 from app.modules.envios import exportacion, seguimiento
 from app.modules.envios.esquemas_seguimiento import (
     PaginaPendientesOut,
@@ -40,7 +40,7 @@ router = APIRouter(prefix="/seguimiento", tags=["seguimiento"], dependencies=[De
 
 @router.get("/resumen", response_model=ResumenOut)
 def resumen(
-    cuenta_id: uuid.UUID,
+    cuenta_id: CuentaImileDep,
     s: SesionDep,
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
@@ -53,7 +53,7 @@ def resumen(
 
 @router.get("/pendientes", response_model=PaginaPendientesOut)
 def pendientes(
-    cuenta_id: uuid.UUID,
+    cuenta_id: CuentaImileDep,
     s: SesionDep,
     rango: Rango | None = None,
     vencido: bool | None = None,
@@ -76,7 +76,7 @@ def pendientes(
     "/vencimientos.xlsx", response_class=Response, responses={200: {"content": {exportacion.MIME_XLSX: {}}}}
 )
 def vencimientos_xlsx(
-    cuenta_id: uuid.UUID,
+    cuenta_id: CuentaImileDep,
     s: SesionDep,
     tipo: TipoVencimiento | None = None,
     fecha_desde: date | None = None,
@@ -105,7 +105,7 @@ def vencimientos_xlsx(
 
 @router.get("/vencimientos", response_model=PaginaVencimientosOut)
 def vencimientos(
-    cuenta_id: uuid.UUID,
+    cuenta_id: CuentaImileDep,
     s: SesionDep,
     tipo: TipoVencimiento | None = None,
     fecha_desde: date | None = None,

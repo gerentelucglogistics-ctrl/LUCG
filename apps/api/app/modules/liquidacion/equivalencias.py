@@ -13,6 +13,7 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from app.modules.conectores.imile.normalizacion import normalizar_texto
+from app.modules.cuentas.servicio import exigir_conector
 from app.modules.envios.consulta import entregas_para_cargos, entregas_por_da
 from app.modules.liquidacion.auditoria import auditar
 from app.modules.liquidacion.cargos_servicio import cargos_activos, tomar_bloqueos
@@ -131,9 +132,11 @@ def _cuenta_de(s: Session, equivalencia_id: uuid.UUID) -> uuid.UUID:
 
 
 def _bloquear(s: Session, equivalencia_id: uuid.UUID, *, con_cargos: bool) -> RowMapping:
-    """Fila de la equivalencia bloqueada. Con cargos en juego toma antes los bloqueos de la cuenta (orden
-    que la generación: bloqueo de cuenta y luego la fila)."""
+    """Fila de la equivalencia bloqueada, si su cuenta usa el conector IMILE (D-05 de 3.5.1), lo que se
+    comprueba antes de cualquier bloqueo. Con cargos en juego toma antes los bloqueos de la cuenta (orden que
+    la generación: bloqueo de cuenta y luego la fila)."""
     cuenta = _cuenta_de(s, equivalencia_id)
+    exigir_conector(s, cuenta, "IMILE")
     if con_cargos:
         tomar_bloqueos(s, cuenta)
     return s.execute(_BLOQUEAR, {"id": equivalencia_id}).mappings().one()

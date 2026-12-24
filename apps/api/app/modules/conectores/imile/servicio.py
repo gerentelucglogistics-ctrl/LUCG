@@ -2,10 +2,11 @@
 
 El endpoint (plan 08), el worker (plan 06) y el CLI (plan 07) llaman a estas mismas funciones (D-02).
 
-- `crear_importacion` valida el archivo, exige cuenta ACTIVA (D-11 de 2.1) y contrato vigente, guarda el
-  original en el bucket privado y registra la importación PENDIENTE (idempotente por `Idempotency-Key`;
-  sin clave, D-04: cada subida es una importación nueva). Reenviar con la misma clave reencola una
-  PENDIENTE o PROCESANDO (reanudar) y crea una nueva si la repetida quedó FALLIDA.
+- `crear_importacion` valida el archivo, exige cuenta ACTIVA (D-11 de 2.1), que use el conector IMILE (D-05
+  de 3.5.1) y contrato vigente, en ese orden; guarda el original en el bucket privado y registra la
+  importación PENDIENTE (idempotente por `Idempotency-Key`; sin clave, D-04: cada subida es una importación
+  nueva). Reenviar con la misma clave reencola una PENDIENTE o PROCESANDO (reanudar) y crea una nueva si la
+  repetida quedó FALLIDA.
 - `procesar_importacion` descarga el original y registra cada fila en su propia transacción, con el INSERT
   del reporte en la misma transacción del evento; reanudar salta las filas ya escritas.
   Errores de infraestructura (base caída, Storage no disponible) se propagan para que el job reintente
@@ -13,7 +14,8 @@ El endpoint (plan 08), el worker (plan 06) y el CLI (plan 07) llaman a estas mis
   importación FALLIDA; un error inesperado de una fila la deja en error y va a Sentry sin valores.
   La bodega principal activa se lee una vez y va en cada IMILE_LLEGADA (D-15 de 2.2); sin ella, la
   importación queda FALLIDA `SIN_BODEGA_PRINCIPAL` antes de procesar filas.
-- `obtener_importacion` lee el reporte con el contexto RLS que ya trae la sesión (no lo fija).
+- `obtener_importacion` lee el reporte con el contexto RLS que ya trae la sesión (no lo fija) y exige que la
+  cuenta de la importación use el conector.
 
 Ninguna línea de este módulo escribe en app.eventos ni en app.envios: eso solo lo hace `registrar_evento`
 (regla 3). `app.set_contexto` es local a la transacción: se fija al comienzo de cada una (Pitfall 6).
@@ -57,6 +59,7 @@ from app.modules.conectores.imile.esquemas import (
 )
 from app.modules.conectores.imile.lectura import FilaLeida
 from app.modules.conectores.imile.normalizacion import Catalogos, clave_catalogo
+from app.modules.cuentas.servicio import exigir_conector
 from app.modules.envios.errores import EventoIdReutilizado
 from app.modules.envios.esquemas import EventoRegistrado
 from app.modules.envios.estados import MARCA_FUERA_COBERTURA, MARCA_SIN_LLEGADA
@@ -171,6 +174,7 @@ def crear_importacion(
     tipo = lectura.tipo_de(datos)  # también rechaza el archivo demasiado grande
     fijar_contexto(s, principal)
     _exigir_cuenta_activa(s, cuenta_id)
+    exigir_conector(s, cuenta_id, "IMILE")
     _exigir_contrato(s, cuenta_id)
     sha256 = hashlib.sha256(datos).hexdigest()
 
@@ -251,6 +255,7 @@ def obtener_importacion(
 ) -> ReporteImportacionOut:
     """Reporte con una página de filas (`fila >= desde_fila`, a lo sumo `limite`), con el contexto de `s`."""
     importacion = _importacion_out(_leer_importacion(s, importacion_id))
+    exigir_conector(s, importacion.cuenta_id, "IMILE")
     filas = (
         s.execute(
             text(

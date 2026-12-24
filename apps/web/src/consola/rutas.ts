@@ -65,6 +65,11 @@ export type RutaConsola = {
   /** Permiso de `/yo.permisos` que habilita la entrada. Solo comodidad (Pitfall 11): la API responde 403 por sí sola. */
   permiso?: string;
   /**
+   * Conector que la cuenta elegida debe usar para que la entrada se muestre (D-03 de 3.5.1). Se suma al permiso, no lo
+   * reemplaza; también es comodidad: la API rechaza por sí sola.
+   */
+  conector?: "IMILE";
+  /**
    * Contador que el menú pinta junto al texto (identificador, no una consulta: `rutas.ts` no conoce React Query). Solo
    * se pide con el `permiso` de la entrada (Pitfall 11).
    */
@@ -73,26 +78,26 @@ export type RutaConsola = {
 
 /** Única lista: de ella salen la navegación del marco y las rutas del enrutador (D-04). */
 export const rutasConsola: RutaConsola[] = [
-  { path: "imile", texto: "Tablero IMILE", Icono: LayoutDashboard, seccion: "IMILE", Pantalla: Tablero, permiso: "seguimiento.ver" },
-  { path: "imile/carga", texto: "Cargar archivo", Icono: Upload, seccion: "IMILE", Pantalla: Carga, permiso: "importacion.ejecutar" },
-  { path: "imile/importaciones", texto: "Importaciones", Icono: History, seccion: "IMILE", Pantalla: ListaImportaciones, permiso: "importacion.ver" },
+  { path: "imile", texto: "Tablero IMILE", Icono: LayoutDashboard, seccion: "IMILE", conector: "IMILE", Pantalla: Tablero, permiso: "seguimiento.ver" },
+  { path: "imile/carga", texto: "Cargar archivo", Icono: Upload, seccion: "IMILE", conector: "IMILE", Pantalla: Carga, permiso: "importacion.ejecutar" },
+  { path: "imile/importaciones", texto: "Importaciones", Icono: History, seccion: "IMILE", conector: "IMILE", Pantalla: ListaImportaciones, permiso: "importacion.ver" },
   {
     path: "imile/importaciones/:id",
     texto: "Detalle de importación",
     Icono: History,
-    seccion: "IMILE",
+    seccion: "IMILE", conector: "IMILE",
     Pantalla: DetalleImportacion,
     permiso: "importacion.ver",
     oculta: true,
   },
-  { path: "imile/hallazgos", texto: "Hallazgos de calidad", Icono: ShieldAlert, seccion: "IMILE", Pantalla: Hallazgos, permiso: "calidad.ver" },
-  { path: "imile/equivalencias", texto: "Equivalencias", Icono: GitMerge, seccion: "IMILE", Pantalla: Equivalencias, permiso: "liquidacion.ver" },
-  { path: "imile/cierre", texto: "Cierre de mes", Icono: Lock, seccion: "IMILE", Pantalla: CierreMes, permiso: "liquidacion.ver" },
+  { path: "imile/hallazgos", texto: "Hallazgos de calidad", Icono: ShieldAlert, seccion: "IMILE", conector: "IMILE", Pantalla: Hallazgos, permiso: "calidad.ver" },
+  { path: "imile/equivalencias", texto: "Equivalencias", Icono: GitMerge, seccion: "IMILE", conector: "IMILE", Pantalla: Equivalencias, permiso: "liquidacion.ver" },
+  { path: "imile/cierre", texto: "Cierre de mes", Icono: Lock, seccion: "IMILE", conector: "IMILE", Pantalla: CierreMes, permiso: "liquidacion.ver" },
   {
     path: "imile/cierre/:periodo",
     texto: "Cierre de mes",
     Icono: Lock,
-    seccion: "IMILE",
+    seccion: "IMILE", conector: "IMILE",
     Pantalla: CierreMes,
     permiso: "liquidacion.ver",
     oculta: true,

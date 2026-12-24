@@ -54,6 +54,21 @@ async function elegirYCargar() {
 }
 
 describe("Carga de archivos IMILE", () => {
+  it("si la cuenta sale de la lista, descarta el archivo elegido y no lo carga en la que la reemplaza (3.5.1)", async () => {
+    const OTRA = { ...CUENTA, id: "c2", nombre: "IMILE Norte" };
+    let cuentas = [CUENTA, OTRA];
+    GET.mockImplementation(async (ruta: string) => (ruta === "/api/v1/cuentas" ? { data: cuentas } : { data: {} }));
+    const { cliente } = renderConConsulta(<Carga />, { ruta: "/consola/imile/carga?cuenta=c1" });
+    await vi.waitFor(() => expect(cliente.isFetching()).toBe(0));
+    await userEvent.upload(screen.getByLabelText("Archivo de IMILE"), ARCHIVO());
+    expect(screen.getByRole("button", { name: "Cargar" })).toBeEnabled();
+    cuentas = [OTRA];
+    await act(() => cliente.invalidateQueries());
+    await vi.waitFor(() => expect(screen.queryByTestId("archivo-nombre")).toBeNull());
+    expect(screen.getByRole("button", { name: "Cargar" })).toBeDisabled();
+    expect(POST).not.toHaveBeenCalled();
+  });
+
   it("manda multipart con Idempotency-Key, sondea PROCESANDO y se detiene en COMPLETADA", async () => {
     POST.mockResolvedValue({ data: importacion("PROCESANDO") });
     let consultas = 0;
@@ -137,6 +152,19 @@ describe("Carga de archivos IMILE", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/no tiene la cabecera de llegada/);
   });
 
+  it("un 409 CUENTA_SIN_CONECTOR muestra el estado de la cuenta en vez del aviso de error", async () => {
+    POST.mockResolvedValue({
+      data: undefined,
+      error: { title: "CUENTA_SIN_CONECTOR", detail: "La cuenta no usa el conector IMILE" },
+      response: { status: 409 },
+    });
+    renderConConsulta(<Carga />, { ruta: "/consola/imile/carga?cuenta=c1" });
+    await elegirYCargar();
+    expect(await screen.findByText("Esta cuenta no usa el conector IMILE")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a Envíos" })).toHaveAttribute("href", "/consola/envios?cuenta=c1");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("muestra las filas con error y «Ver más» pide desde_fila=siguiente_fila", async () => {
     POST.mockResolvedValue({ data: importacion("COMPLETADA_CON_ERRORES") });
     GET.mockImplementation(async (ruta: string, opciones?: { params: { query: { desde_fila: number } } }) => {
@@ -165,8 +193,9 @@ describe("Carga de archivos IMILE", () => {
   });
 
   it("sin conexión deshabilita la carga con el motivo", async () => {
-    act(() => onlineManager.setOnline(false));
     renderConConsulta(<Carga />);
+    await screen.findByLabelText("Archivo de IMILE");
+    act(() => onlineManager.setOnline(false));
     expect(await screen.findByText("La carga no está disponible sin conexión.")).toBeInTheDocument();
     expect(screen.getByLabelText("Archivo de IMILE")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cargar" })).toBeDisabled();

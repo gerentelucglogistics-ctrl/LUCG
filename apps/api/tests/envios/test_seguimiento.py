@@ -410,7 +410,7 @@ def test_al_corte_contrato_en_fecha_del_corte(
 ) -> None:
     s = sesion_lucg
     # Lectura en fecha pasada: la cuenta nace con su contrato (desde 2026-11-01, con multa).
-    cuenta_dos = crear_cuenta(s)
+    cuenta_dos = crear_cuenta(s, f"IMILE {uuid.uuid4().hex[:8]}")
     crear_contrato(s, cuenta_dos, {**PLAZO, "multa": MULTA_DIA}, vigente_desde=date(2026, 11, 1))
     importar_todas(s, cuenta_dos, *ARCHIVOS[:2])
     nov = seguimiento.al_corte(s, cuenta_dos, corte=CORTE_NOV, periodo_desde=DESDE_NOV)
