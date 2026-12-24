@@ -25,6 +25,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.entregas.esquemas import MAX_FOTOS, EvidenciaDeclarada, UbicacionFalta, UbicacionIn
+from app.modules.envios.devolucion import AccionDevolucion
 from app.modules.envios.estados import EstadoOperativo
 
 #: Decisiones del coordinador desde la consola (las mismas de `envios.servicio.DECISIONES_NOVEDAD`).
@@ -114,7 +115,11 @@ class NovedadOut(BaseModel):
     ultimo_intento_en: datetime | None
     #: Las decisiones que `POST /novedades/decisiones` acepta hoy para este envío, calculadas con la misma
     #: validación (`decisiones.validar_decision`). La consola ofrece exactamente estas (WR-08, regla 5).
+    #: Con el envío por devolver va vacía (D-01 de 4.1).
     decisiones_permitidas: list[Decision]
+    por_devolver: bool
+    #: Lo que la consola puede ofrecer sobre la devolución (`envios.devolucion`); el permiso lo mira ella.
+    acciones_devolucion: list[AccionDevolucion]
 
 
 class DecisionNovedadIn(BaseModel):

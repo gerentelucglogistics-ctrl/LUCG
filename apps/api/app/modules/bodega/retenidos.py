@@ -3,7 +3,9 @@
 Un renglón por bulto BLOQUEADO_BODEGA con su bloqueo vigente: el último BLOQUEADO del bulto (join lateral;
 `bulto_id is null` tolera bloqueos por envío anteriores a 2.5). Quién retuvo sale de `app.usuarios.nombre`.
 «Días retenido» son días calendario de America/Bogota entre `desde` y `ahora`, calculados aquí y no en el
-navegador (regla 5); `ahora` es inyectable para las pruebas. Solo lectura: no escribe nada.
+navegador (regla 5); `ahora` es inyectable para las pruebas. La marca «por devolver» y sus acciones (D-05 de
+4.1) salen de `envios.devolucion`, con los estados de todos los bultos del envío, no solo del retenido. Solo
+lectura: no escribe nada.
 """
 
 import uuid
@@ -14,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.bodega.comun import proponer_zona
 from app.modules.bodega.esquemas import PaginaRetenidos, RetenidoOut
+from app.modules.envios.devolucion import acciones_devolucion, por_devolver_de
 from app.modules.envios.plazos import BOGOTA
 
 # El bloqueo vigente de cada bulto retenido: join lateral del último BLOQUEADO (índice eventos
@@ -35,9 +38,10 @@ _FILTROS = (
 )
 _TOTAL = text("select count(*)" + _ORIGEN + _FILTROS)
 _PAGINA = text(
-    "select b.id as bulto_id, b.codigo, e.id as envio_id, e.guia_lucg, e.cuenta_id, c.nombre as cuenta,"
+    "select b.id as bulto_id, b.codigo, e.id as envio_id, e.guia_lucg, e.cuenta_id, c.nombre as cuenta,"  # noqa: S608 (constantes)
     " ev.payload->>'motivo' as motivo, m.nombre as motivo_nombre, ev.payload->>'observacion' as observacion,"
-    " u.nombre as retenido_por, ev.hora_servidor as desde"
+    " u.nombre as retenido_por, ev.hora_servidor as desde,"
+    " (select array_agg(x.estado::text) from app.bultos x where x.envio_id = e.id) as estados_envio"
     + _ORIGEN
     + " left join app.motivos_bloqueo m on m.codigo = ev.payload->>'motivo'"
     " left join app.usuarios u on u.id = ev.actor_id"
@@ -65,16 +69,22 @@ def listar_retenidos(
     filtros = {"cuenta": cuenta_id, "motivo": motivo}
     total = s.execute(_TOTAL, filtros).scalar_one()
     filas = s.execute(_PAGINA, {**filtros, "pos": posicion, "lim": limite}).mappings().all()
-    zonas = {e: proponer_zona(s, e) for e in {f["envio_id"] for f in filas}}  # una vez por envío
-    return PaginaRetenidos(
-        total=total,
-        renglones=[
+    envios = {f["envio_id"] for f in filas}
+    zonas = {e: proponer_zona(s, e) for e in envios}  # una vez por envío
+    marcados = por_devolver_de(s, list(envios))
+    renglones = []
+    for f in filas:
+        datos = dict(f)
+        marcado = f["envio_id"] in marcados
+        acciones = acciones_devolucion(datos.pop("estados_envio"), marcado)
+        renglones.append(
             RetenidoOut(
-                **f,
+                **datos,
                 dias_retenido=dias_retenido(f["desde"], ahora),
                 zona_actual=zonas[f["envio_id"]].actual,
                 zona_propuesta=zonas[f["envio_id"]].propuesta,
+                por_devolver=marcado,
+                acciones_devolucion=acciones,
             )
-            for f in filas
-        ],
-    )
+        )
+    return PaginaRetenidos(total=total, renglones=renglones)
