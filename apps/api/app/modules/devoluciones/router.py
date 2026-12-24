@@ -12,6 +12,11 @@ Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadminist
 - `POST /devoluciones/envios/{envio_id}` (`Idempotency-Key`): el envío queda por devolver.
 - `POST /devoluciones/envios/{envio_id}/cancelacion` (`Idempotency-Key`): cancela con motivo mientras el lote
   no se cierre.
+
+Las rutas del lote exigen, además, `devoluciones.armar` (también bodega; D-07) e `Idempotency-Key`:
+- `POST /devoluciones/lotes`: abre el lote de una cuenta.
+- `POST /devoluciones/lotes/{lote_id}/anulacion`: anula un lote abierto.
+- `POST /devoluciones/lotes/{lote_id}/referencia`: cambia la referencia de devolución del aliado (D-17).
 """
 
 import uuid
@@ -23,29 +28,35 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
-from app.modules.devoluciones import consulta, decisiones
+from app.modules.devoluciones import consulta, decisiones, lotes
 from app.modules.devoluciones.esquemas import (
+    AbrirLoteIn,
+    AnularLoteIn,
     CancelarDevolucionIn,
     ConsultaDevolucionIn,
     ConsultaDevolucionOut,
     CuentaPorDevolverOut,
     DevolucionOut,
     DevolverIn,
+    LoteResumenOut,
     MarcarIn,
     MarcasOut,
     MotivoFiltroOut,
     PaginaPorDevolver,
     PropuestaDevolucionOut,
+    ReferenciaLoteIn,
 )
 
 # Una sola instancia por permiso: FastAPI la resuelve una vez por petición.
 _puede_ver = requiere_permiso("devoluciones.ver")
 _puede_decidir = requiere_permiso("devoluciones.decidir")
+_puede_armar = requiere_permiso("devoluciones.armar")
 
 router = APIRouter(prefix="/devoluciones", tags=["devoluciones"], dependencies=[Depends(_puede_ver)])
 
 LectorDep = Annotated[Principal, Depends(_puede_ver)]
 DecisorDep = Annotated[Principal, Depends(_puede_decidir)]
+ArmadorDep = Annotated[Principal, Depends(_puede_armar)]
 #: «ORIGEN:CODIGO», como lo entrega `GET /devoluciones/motivos` (T-4.1-18).
 FiltroMotivo = Annotated[str | None, Query(pattern=r"^(INTENTO|CATALOGO):[A-Z0-9_]{1,60}$")]
 
@@ -125,3 +136,32 @@ def cancelar(
 ) -> DevolucionOut:
     """Cancela la devolución y saca sus bultos del lote abierto (409 NO_POR_DEVOLVER)."""
     return decisiones.cancelar(s, p, envio_id=envio_id, motivo=datos.motivo, clave=clave)
+
+
+@router.post("/lotes", response_model=LoteResumenOut, operation_id="devoluciones_abrir_lote")
+def abrir_lote(datos: AbrirLoteIn, p: ArmadorDep, s: SesionDep, clave: ClaveIdempotencia) -> LoteResumenOut:
+    """Abre el lote de una cuenta (404 CUENTA_NO_ENCONTRADA; 409 LOTE_YA_ABIERTO, con `extra.lote_id` y
+    `extra.numero`, o CUENTA_SIN_DEVOLUCIONES)."""
+    return lotes.abrir_lote(s, p, datos=datos, clave=clave)
+
+
+@router.post(
+    "/lotes/{lote_id}/anulacion", response_model=LoteResumenOut, operation_id="devoluciones_anular_lote"
+)
+def anular_lote(
+    lote_id: uuid.UUID, datos: AnularLoteIn, p: ArmadorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> LoteResumenOut:
+    """Anula un lote abierto; sus envíos siguen por devolver (404; 409 LOTE_NO_ABIERTO)."""
+    return lotes.anular_lote(s, p, lote_id=lote_id, motivo=datos.motivo, clave=clave)
+
+
+@router.post(
+    "/lotes/{lote_id}/referencia",
+    response_model=LoteResumenOut,
+    operation_id="devoluciones_referencia_lote",
+)
+def referencia_lote(
+    lote_id: uuid.UUID, datos: ReferenciaLoteIn, p: ArmadorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> LoteResumenOut:
+    """Cambia o borra la referencia de devolución del aliado (404; 409 LOTE_TERMINADO)."""
+    return lotes.cambiar_referencia(s, p, lote_id=lote_id, referencia=datos.referencia_aliado, clave=clave)

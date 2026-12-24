@@ -22,6 +22,17 @@ ResultadoConsulta = Literal[
     "SE_PUEDE", "YA_POR_DEVOLVER", "EN_DEVOLUCION", "NO_DEVOLVIBLE", "AMBIGUO", "NO_ENCONTRADO"
 ]
 ResultadoMarca = Literal["MARCADO", "YA_POR_DEVOLVER", "EN_DEVOLUCION", "NO_DEVOLVIBLE", "NO_ENCONTRADO"]
+#: Estado del lote como se muestra: CON_DIFERENCIAS, RECIBIDO y SIN_RECIBO se derivan al leer (ADR-035 §4).
+EstadoLote = Literal[
+    "ABIERTO",
+    "CERRADO",
+    "LISTO_PARA_RECOGER",
+    "CON_SALIDA",
+    "CON_DIFERENCIAS",
+    "RECIBIDO",
+    "SIN_RECIBO",
+    "ANULADO",
+]
 
 
 def _recortar(v: object) -> object:
@@ -39,6 +50,9 @@ Observacion = Annotated[
 ]
 MotivoCancelacion = Annotated[
     str, BeforeValidator(_recortar), StringConstraints(min_length=10, max_length=500)
+]
+ReferenciaAliado = Annotated[
+    Annotated[str, StringConstraints(max_length=100)] | None, BeforeValidator(_recortar_u_omitir)
 ]
 
 
@@ -197,3 +211,36 @@ class CuentaPorDevolverOut(BaseModel):
     id: uuid.UUID
     nombre: str
     envios_por_devolver: int
+
+
+class AbrirLoteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cuenta_id: uuid.UUID
+    referencia_aliado: ReferenciaAliado = None
+
+
+class AnularLoteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: MotivoCancelacion
+
+
+class ReferenciaLoteIn(BaseModel):
+    """La referencia de devolución del aliado (D-17); `null` o en blanco la borra."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    referencia_aliado: ReferenciaAliado
+
+
+class LoteResumenOut(BaseModel):
+    """Cabecera de un lote. Es lo que se guarda para la idempotencia."""
+
+    id: uuid.UUID
+    numero: int
+    cuenta_id: uuid.UUID
+    cuenta: str
+    estado: EstadoLote
+    referencia_aliado: str | None
+    abierto_en: HoraUTC

@@ -11,9 +11,9 @@ from collections.abc import Sequence
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.envios.estados import ActorTipo, TipoEvento
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
-from tests.envios.conftest import nuevo_evento
+from tests.envios.conftest import UBICACION, Actores, de_usuario, nuevo_evento
 from tests.fabricas import crear_actor
 
 _DECISION = text(
@@ -138,3 +138,38 @@ def sembrar_lote(
     elif estado == "CON_SALIDA":
         s.execute(_SALIDA, p)
     return lote
+
+
+def sembrar_recibo(s: Session, lote: uuid.UUID, bultos: Sequence[uuid.UUID], actor: uuid.UUID) -> None:
+    """Recibo del lote por esos bultos, sin los eventos DEVUELTO: el estado de cada bulto lo pone quien
+    llama (`llevar_bulto`)."""
+    recibo: uuid.UUID = s.execute(
+        text(
+            "insert into app.recibos_devolucion (cuenta_id, lote_id, recibio_nombre, fecha_recibo,"
+            " archivo_ruta, archivo_sha256, archivo_mime, registrado_por)"
+            " select cuenta_id, id, 'Quien recibe', current_date, 'prueba/acta.jpg', repeat('0', 64),"
+            " 'image/jpeg', :u from app.lotes_devolucion where id = :l returning id"
+        ),
+        {"l": lote, "u": actor},
+    ).scalar_one()
+    for bulto in bultos:
+        s.execute(
+            text(
+                "insert into app.recibo_devolucion_bultos (cuenta_id, recibo_id, lote_id, bulto_id)"
+                " select cuenta_id, id, lote_id, :b from app.recibos_devolucion where id = :r"
+            ),
+            {"r": recibo, "b": bulto},
+        )
+
+
+def llevar_bulto(
+    s: Session, actores: Actores, envio: uuid.UUID, bulto: uuid.UUID, estado: EstadoOperativo
+) -> None:
+    """Pone el bulto en `estado` con una CORRECCION (regla 3)."""
+    payload = {
+        "motivo": "Preparación de la prueba",
+        "estado_destino": estado.value,
+        "custodia": {"tipo": "BODEGA", "id": str(UBICACION)},
+    }
+    ev = de_usuario(actores, TipoEvento.CORRECCION, envio_id=envio, bulto_id=bulto, payload=payload)
+    registrar_evento(s, ev)

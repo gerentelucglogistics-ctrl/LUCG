@@ -4,6 +4,8 @@ Subclases de `ErrorDominio` (problem+json en `app.core.errors`); ningún mensaje
 422 llevan en `extra.campo` el campo que la consola marca. Ninguno llega a la cola del teléfono.
 """
 
+import uuid
+
 from app.core.errors import ErrorDominio
 
 
@@ -63,3 +65,49 @@ class ObservacionRequerida(ErrorDominio):
             status=422,
             extra={"campo": "observacion"},
         )
+
+
+class LoteNoEncontrado(ErrorDominio):
+    """El lote no existe o no es visible. 404."""
+
+    def __init__(self) -> None:
+        super().__init__("LOTE_NO_ENCONTRADO", "El lote de devolución no existe", status=404)
+
+
+class LoteYaAbierto(ErrorDominio):
+    """La cuenta ya tiene un lote abierto (`lotes_devolucion_uno_abierto`); va su id en `extra`. 409."""
+
+    def __init__(self, lote_id: uuid.UUID, numero: int) -> None:
+        super().__init__(
+            "LOTE_YA_ABIERTO",
+            "Ya hay un lote abierto de esta cuenta",
+            extra={"lote_id": str(lote_id), "numero": numero},
+        )
+
+
+class LoteNoAbierto(ErrorDominio):
+    """El lote ya se cerró o se anuló: sus bultos no cambian. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LOTE_NO_ABIERTO", "El lote ya no está abierto")
+
+
+class LoteTerminado(ErrorDominio):
+    """El lote está RECIBIDO, SIN_RECIBO o ANULADO: ya no admite cambios. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LOTE_TERMINADO", "El lote ya terminó y no se modifica")
+
+
+class CuentaSinDevoluciones(ErrorDominio):
+    """La cuenta no tiene envíos por devolver con los que armar un lote. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("CUENTA_SIN_DEVOLUCIONES", "La cuenta no tiene envíos por devolver")
+
+
+class BultoNoEstaEnLote(ErrorDominio):
+    """El bulto que se quiere quitar no está en el lote. 404."""
+
+    def __init__(self) -> None:
+        super().__init__("BULTO_NO_ESTA_EN_LOTE", "El bulto no está en este lote", status=404)

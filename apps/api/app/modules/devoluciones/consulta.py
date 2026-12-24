@@ -1,7 +1,11 @@
-"""Lecturas de la pestaña «Por devolver» (fase 4.1, D-05; ADR-035 §1): la lista, los motivos y las cuentas.
+"""Lecturas de devoluciones (fase 4.1, D-05, D-07; ADR-035 §1 y §4): la lista «Por devolver», los motivos, las
+cuentas y los lotes.
 
 Qué está por devolver lo dice `envios.devolucion.RIGE`, el mismo criterio de la puerta de asignación. Solo
 lectura, solo tablas internas y sin destinatario, teléfono ni la observación libre (bodega las consulta).
+
+El estado de un lote se guarda hasta CON_SALIDA y se deriva después (`ESTADO_DERIVADO`): una entrega de IMILE
+o un siniestro cambian los bultos sin pasar por el lote.
 """
 
 import uuid
@@ -10,9 +14,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.devoluciones.decisiones import motivos_del_catalogo
+from app.modules.devoluciones.errores import LoteNoEncontrado
 from app.modules.devoluciones.esquemas import (
     CuentaPorDevolverOut,
     LoteDevolucionAbiertoOut,
+    LoteResumenOut,
     MotivoFiltroOut,
     PaginaPorDevolver,
     PorDevolverOut,
@@ -103,3 +109,39 @@ def listar_cuentas(s: Session, *, con_lotes: bool) -> list[CuentaPorDevolverOut]
     """Cuentas con envíos por devolver y su conteo; con `con_lotes`, también las que tienen lotes."""
     filas = s.execute(_CUENTAS, {**PARAMETROS_RIGE, "con_lotes": con_lotes}).mappings()
     return [CuentaPorDevolverOut.model_validate(dict(f)) for f in filas]
+
+
+# --- lotes ------------------------------------------------------------------------------------------------
+
+_SIN_PENDIENTE_EN_LOTE = (
+    "not exists (select 1 from app.lote_devolucion_bultos x join app.bultos b on b.id = x.bulto_id"
+    " where x.lote_id = l.id and b.estado = 'EN_DEVOLUCION')"
+)
+_CON_RECIBO = "exists (select 1 from app.recibos_devolucion r where r.lote_id = l.id)"
+#: Estado que se muestra de `app.lotes_devolucion l`: el único lugar donde se deriva.
+ESTADO_DERIVADO = (
+    "case"
+    " when l.estado not in ('CERRADO', 'LISTO_PARA_RECOGER', 'CON_SALIDA') then l.estado"
+    f" when {_SIN_PENDIENTE_EN_LOTE}"
+    f" then case when {_CON_RECIBO} then 'RECIBIDO' else 'SIN_RECIBO' end"
+    f" when {_CON_RECIBO} then 'CON_DIFERENCIAS'"
+    " else l.estado end"
+)
+# La lista y la ficha leen de aquí: el filtro compara la misma columna que se muestra.
+_LOTES = (
+    f" from (select l.*, {ESTADO_DERIVADO} as estado_derivado from app.lotes_devolucion l) l"  # noqa: S608
+    " join app.cuentas c on c.id = l.cuenta_id"
+)
+_COLUMNAS_LOTE = (
+    "select l.id, l.numero, l.cuenta_id, c.nombre as cuenta, l.estado_derivado as estado,"
+    " l.referencia_aliado, l.abierto_en"
+)
+_RESUMEN = text(_COLUMNAS_LOTE + _LOTES + " where l.id = :l")
+
+
+def resumen(s: Session, lote_id: uuid.UUID) -> LoteResumenOut:
+    """Cabecera del lote con su estado derivado (404 si no existe)."""
+    fila = s.execute(_RESUMEN, {"l": lote_id}).mappings().one_or_none()
+    if fila is None:
+        raise LoteNoEncontrado()
+    return LoteResumenOut.model_validate(dict(fila))
