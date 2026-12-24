@@ -48,7 +48,7 @@ _CANDIDATOS = sorted(SIEMPRE_EN_LISTA | {_DISPONIBLE})
 _TERMINALES = sorted(e.value for e in TERMINALES)
 
 # INTENTO_FALLIDO que cuenta: de USUARIO, con hora efectiva y sin conflicto (como `envios.intentos`).
-_FALLIDO_VALIDO = (
+FALLIDO_VALIDO = (
     " v.envio_id = e.id and v.tipo = 'INTENTO_FALLIDO' and v.actor_tipo = 'USUARIO'"
     " and app.hora_efectiva(v) is not null"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
@@ -59,7 +59,7 @@ _FILAS = text(
     "with candidatos as ("  # noqa: S608 (constantes)
     " select distinct x.envio_id as id from app.bultos x join app.envios e on e.id = x.envio_id"
     " where x.estado::text = any(:candidatos) and e.estado_operativo::text <> all(:terminales)"
-    f" and exists (select 1 from app.eventos v where{_FALLIDO_VALIDO})"
+    f" and exists (select 1 from app.eventos v where{FALLIDO_VALIDO})"
     ")"
     " select e.id as envio_id, e.guia_lucg as guia, c.nombre as cuenta_nombre,"
     " e.estado_operativo::text as estado_envio, b.id as bulto_id, b.codigo, b.estado::text as estado,"
@@ -76,7 +76,7 @@ _FILAS = text(
     " left join lateral ("
     "   select v.payload ->> 'causa' as causa, cast(v.payload ->> 'hoja_ruta_id' as uuid) as hoja_ruta_id,"
     "   app.hora_efectiva(v) as hora from app.eventos v"
-    f"   where{_FALLIDO_VALIDO}"
+    f"   where{FALLIDO_VALIDO}"
     "   order by app.hora_efectiva(v) desc, v.hora_servidor desc limit 1"
     " ) u on true"
     " left join app.causas_novedad cn on cn.codigo = u.causa"
