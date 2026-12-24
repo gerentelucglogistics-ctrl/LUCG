@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 03.5.2
 current_phase_name: 'Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx'
 current_plan: 1
-status: ready_to_plan
-stopped_at: Phase 3.5.2 context gathered
-last_updated: "2026-12-24T02:32:45.410Z"
-last_activity: 2026-12-23
+status: ready_to_execute
+stopped_at: Phase 3.5.2 planned (7 plans, 6 waves)
+last_updated: "2026-12-24T07:11:26.000Z"
+last_activity: 2026-12-24
 progress:
   total_phases: 40
   completed_phases: 23
-  total_plans: 336
+  total_plans: 343
   completed_plans: 336
   percent: 57
 ---
@@ -22,8 +22,8 @@ progress:
 ## Dónde vamos
 
 **Hito H3 · siguiente fase: 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante
-5xx (INSERTADA)**: contexto listo (`03.5.2-CONTEXT.md`, D-01..D-08); sigue `/clear` y `/gsd:plan-phase 3.5.2`. Después
-viene 4.1.
+5xx (INSERTADA)**: planeada, 7 planes en 6 olas (D-01..D-09); sigue `/clear` y `/gsd:execute-phase 3.5.2`. El plan 06 se
+detiene hasta que jaras97 apruebe en prod el run 51471847231 (D-08). Después viene 4.1.
 
 **Fase 3.5.1 (Selector de cuenta para cualquier aliado activo; sección IMILE según el conector) completada en dev el
 2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclos en los PR #112 (`797c4c1`) y #113; promoción en el

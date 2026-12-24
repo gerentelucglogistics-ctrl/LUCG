@@ -906,11 +906,17 @@ llega vacío, así que no prueba nada y nunca falla.
   3. El resultado (operaciones, casos y fallos) queda en el resumen del run de e2e-dev y en `verificacion.md`.
   4. Con la API de 3.5.1 ya desplegada en prod, se retira la tolerancia temporal al campo `usa_conector` ausente (D-17 de 03.5.1): `usaConectorImile` (`apps/web/src/consola/lib/conector.ts`) solo acepta `true`, Administración deja de mostrar «—» (`textoUsaConector` en `lib/etiquetas.ts`) y `e2e/consola-sesion.spec.ts` exige `usa_conector === true`. Si la API de 3.5.1 aún no está en prod, este criterio espera.
 
-**Plans:** 0 plans
+**Plans:** 7 plans
 
 Plans:
 
-- [ ] TBD (run /gsd:plan-phase 03.5.2 to break down)
+- [ ] 03.5.2-01-PLAN.md — (ola 1) API: `posicion`, periodo y trabajo inexistente sin 500; cliente regenerado
+- [ ] 03.5.2-02-PLAN.md — (ola 2) API: NUL, sustitutos y horas extremas responden 422; aviso a Sentry en sync
+- [ ] 03.5.2-03-PLAN.md — (ola 1) Schemathesis 4.36.5 fijado, exclusiones, `contrato-api.sh` con límite de tiempo y resumen, con pruebas
+- [ ] 03.5.2-04-PLAN.md — (ola 3) corridas locales sin 5xx, paso encendido en `e2e-dev.yml` y runbook
+- [ ] 03.5.2-05-PLAN.md — (ola 4) suite local, ciclo 1 y medición del contrato en dev
+- [ ] 03.5.2-06-PLAN.md — (ola 5) retiro de D-17, solo con la API de 3.5.1 en prod
+- [ ] 03.5.2-07-PLAN.md — (ola 6) ciclo 2, trazabilidad y promover-prod
 
 ### Phase 4.1: Devoluciones a aliado y a IMILE con acta
 
