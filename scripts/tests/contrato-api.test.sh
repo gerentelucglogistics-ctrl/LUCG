@@ -278,6 +278,199 @@ print(f"resumen.py: {casos} casos", file=sys.stderr)
 sys.exit(1 if fallas else 0)
 PY
 
+# --- contrato-api.sh: sesión propia, límite de tiempo y sin fugas (SC2, D-05, D-07) ---
+# `curl` y `uv` falsos al frente del PATH. El `uv` falso se controla con variables UV_*, las únicas de la prueba que
+# lanzar.py deja pasar.
+S=scripts/contrato-api.sh
+CORREO_PRUEBA="e2e.secreto@example.test"
+CLAVE_PRUEBA="clave-e2e-secreta"
+TOKEN_PRUEBA="token-falso-secreto"
+CUERPO_PRUEBA="cuerpo-de-respuesta-privado"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/temporales"
+
+cat > "$tmp/bin/curl" <<'FALSO'
+#!/usr/bin/env bash
+url=""; destino=""; limite=""
+echo "$*" >> "$FALSO_DIR/curl.args"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) destino="$2"; shift 2 ;;
+    --max-time) limite="$2"; shift 2 ;;
+    -H|-d) case "$2" in @-) cat >> "$FALSO_DIR/curl.stdin"; echo >> "$FALSO_DIR/curl.stdin" ;; esac; shift 2 ;;
+    -w|-X) shift 2 ;;
+    http*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+ruta="${url#*://*/}"; ruta="/${ruta%%\?*}"
+echo "$ruta" >> "$FALSO_DIR/curl.log"
+[ "$limite" = "10" ] || echo "$ruta" >> "$FALSO_DIR/curl.sin-limite"
+responder() { printf '%s' "$2" > "$destino"; printf '%s' "$1"; }
+case "$ruta" in
+  /api/v1/health) responder 200 "{\"env\":\"$FALSO_ENV\"}" ;;
+  /auth/v1/token) responder "$FALSO_LOGIN" "$FALSO_SESION" ;;
+  /api/v1/yo)
+    n=$(grep -c '^/api/v1/yo$' "$FALSO_DIR/curl.log")
+    if [ "$n" = "1" ]; then codigo="$FALSO_YO_ANTES"; else codigo="$FALSO_YO_DESPUES"; fi
+    responder "$codigo" "{\"roles\":[\"$FALSO_ROL\"],\"detail\":\"$FALSO_CUERPO\"}" ;;
+  *) responder 404 '{}' ;;
+esac
+FALSO
+
+cat > "$tmp/bin/uv" <<'FALSO'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$UV_FALSO_DIR/uv.args"
+env > "$UV_FALSO_DIR/uv.env"
+pwd > "$UV_FALSO_DIR/uv.pwd"
+destino=""
+while [ $# -gt 0 ]; do
+  case "$1" in --report-dir) destino="$2"; shift 2 ;; *) shift ;; esac
+done
+case "$UV_FALSO_MODO" in
+  limpio) mkdir -p "$destino"; cp "$UV_FALSO_EJEMPLOS"/informativos/* "$destino"; exit 1 ;;
+  muere) exit 137 ;;
+  sin_grupo) echo "error: no se pudo instalar el grupo"; exit 1 ;;
+  habla) echo "::error::salida de la herramienta Bearer $E2E_TOKEN_CONTRATO"; exit 2 ;;
+  lento)
+    trap '' INT
+    sleep 60 &
+    echo "$$ $!" > "$UV_FALSO_DIR/uv.pids"
+    wait ;;
+esac
+FALSO
+chmod +x "$tmp/bin/curl" "$tmp/bin/uv"
+
+total=0
+SESION_BUENA="{\"access_token\":\"$TOKEN_PRUEBA\",\"expires_in\":3600}"
+
+# correr VARIABLES... -- ENTORNO: ejecuta el script con un caso sano por defecto; cada caso cambia lo suyo.
+correr() {
+  local cambios=()
+  while [ "$1" != "--" ]; do cambios+=("$1"); shift; done
+  shift
+  rm -f "$tmp"/curl.* "$tmp"/uv.*
+  : > "$tmp/curl.log"; : > "$tmp/resumen.md"
+  env -u CONTRATO_SEMILLA -u CONTRATO_OPERACION -u CONTRATO_LIMITE -u CONTRATO_FASES \
+    PATH="$tmp/bin:$PATH" TMPDIR="$tmp/temporales" GITHUB_ACTIONS="" GITHUB_STEP_SUMMARY="$tmp/resumen.md" \
+    FALSO_DIR="$tmp" FALSO_ENV=dev FALSO_LOGIN=200 FALSO_SESION="$SESION_BUENA" FALSO_YO_ANTES=200 \
+    FALSO_YO_DESPUES=200 FALSO_ROL=superadministrador FALSO_CUERPO="$CUERPO_PRUEBA" \
+    UV_FALSO_DIR="$tmp" UV_FALSO_MODO=limpio UV_FALSO_EJEMPLOS="$PWD/scripts/tests/fixtures/contrato" \
+    BASE_URL_API="https://api.dev.example.test" E2E_SUPABASE_URL="https://dev.example.test" \
+    E2E_SUPABASE_PUBLISHABLE_KEY="clave-publicable-falsa" E2E_USER_ADMIN="$CORREO_PRUEBA" \
+    E2E_PASS_ADMIN="$CLAVE_PRUEBA" \
+    ${cambios[@]+"${cambios[@]}"} bash "$S" "$@" > "$tmp/out" 2>&1
+}
+
+# caso DESCRIPCION RC_ESPERADO RC_OBTENIDO: además, ningún secreto a la vista y el temporal borrado.
+caso() {
+  total=$((total + 1))
+  local archivo
+  for archivo in out resumen.md uv.args curl.args; do
+    [ -f "$tmp/$archivo" ] || continue
+    if grep -v '^::add-mask::' "$tmp/$archivo" | grep -qF -e "$CORREO_PRUEBA" -e "$CLAVE_PRUEBA" \
+        -e "$TOKEN_PRUEBA" -e "$CUERPO_PRUEBA"; then
+      fallar "$archivo contiene el correo, la clave, el token o el cuerpo de una respuesta: $1"
+    fi
+  done
+  [ -z "$(ls -A "$tmp/temporales")" ] || fallar "quedó el directorio temporal: $1"
+  [ ! -f "$tmp/curl.sin-limite" ] || fallar "curl sin --max-time 10: $1"
+  [ "$3" = "$2" ] || { fallar "rc=$3 (esperado $2): $1"; cat "$tmp/out"; }
+}
+sin_peticiones() { [ ! -s "$tmp/curl.log" ] || fallar "hizo peticiones: $1"; }
+sin_login() { ! grep -q '^/auth/' "$tmp/curl.log" || fallar "inició sesión: $1"; }
+sin_uv() { [ ! -f "$tmp/uv.args" ] || fallar "lanzó la herramienta: $1"; }
+dice() { grep -qF -e "$1" "$tmp/out" "$tmp/resumen.md" || { fallar "falta «$1»: $2"; cat "$tmp/out"; }; }
+arg_de() { grep -A1 -x -e "$1" "$tmp/uv.args" | tail -1; }
+
+for entorno in prod "" produccion; do
+  correr -- "$entorno"; caso "entorno '$entorno'" 1 $?; sin_peticiones "entorno '$entorno'"; sin_uv "$entorno"
+done
+for url in https://api.dev.example.test http://localhost.example.test http://127.0.0.1@example.test; do
+  correr BASE_URL_API="$url" FALSO_ENV=local -- local; caso "local contra $url" 1 $?; sin_peticiones "$url"
+done
+for variable in BASE_URL_API E2E_SUPABASE_URL E2E_SUPABASE_PUBLISHABLE_KEY E2E_USER_ADMIN E2E_PASS_ADMIN; do
+  correr "$variable=" -- dev; caso "sin $variable" 1 $?; sin_peticiones "sin $variable"
+done
+
+correr FALSO_ENV=prod -- dev; caso "health dice prod" 1 $?; sin_login "health prod"
+correr FALSO_ENV=local -- dev; caso "health no dice dev" 1 $?; sin_login "health local pidiendo dev"
+correr FALSO_ENV=prod BASE_URL_API=http://localhost:8000 -- local; caso "local con health prod" 1 $?; sin_login "local prod"
+
+correr FALSO_LOGIN=400 -- dev; caso "login 400" 1 $?; sin_uv "login 400"; dice "HTTP 400" "login 400"
+dice "no se probó" "login 400 en el resumen"
+correr FALSO_SESION='{"expires_in":3600}' -- dev; caso "sin access_token" 1 $?; sin_uv "sin access_token"
+correr FALSO_SESION="{\"access_token\":\"$TOKEN_PRUEBA\",\"expires_in\":599}" -- dev
+caso "token que vence pronto" 1 $?; sin_uv "expires_in 599"
+correr FALSO_YO_ANTES=401 -- dev; caso "/yo 401 antes" 1 $?; sin_uv "/yo 401"
+correr FALSO_ROL=coordinador -- dev; caso "/yo sin superadministrador" 1 $?; sin_uv "/yo coordinador"
+
+correr FALSO_YO_DESPUES=401 -- dev; caso "/yo 401 después" 1 $?; dice "la sesión final no sirve" "/yo 401 después"
+correr -- dev; caso "corrida limpia y sesión buena" 0 $?; dice "VERDE" "corrida limpia"
+grep -qx "Authorization: Bearer $TOKEN_PRUEBA" "$tmp/curl.stdin" || fallar "/yo no llevó el token"
+[ "$(tr '\n' ' ' < "$tmp/curl.log")" = "/api/v1/health /auth/v1/token /api/v1/yo /api/v1/yo " ] \
+  || fallar "orden de peticiones: $(cat "$tmp/curl.log")"
+grep -qx "E2E_TOKEN_CONTRATO=$TOKEN_PRUEBA" "$tmp/uv.env" || fallar "la herramienta no recibió el token por entorno"
+grep -qx "BASE_URL_API=https://api.dev.example.test" "$tmp/uv.env" || fallar "la herramienta no recibió BASE_URL_API"
+! grep -qE '^(E2E_PASS_ADMIN|E2E_USER_ADMIN|E2E_SUPABASE|FALSO_|GITHUB_)' "$tmp/uv.env" \
+  || fallar "la herramienta heredó variables de más"
+grep -qx ".*/scripts/contrato-api" "$tmp/uv.pwd" || fallar "no corrió desde scripts/contrato-api"
+for arg in run --isolated --frozen --only-group contrato schemathesis https://api.dev.example.test/openapi.json \
+    json,ndjson --no-color; do
+  grep -qx -e "$arg" "$tmp/uv.args" || fallar "falta el argumento $arg"
+done
+[ "$(arg_de --project)" = "$PWD/apps/api" ] || fallar "--project no es la ruta absoluta de apps/api"
+! grep -qE -e '^--(phases|include-name|header)$' "$tmp/uv.args" || fallar "argumentos de más en la corrida sana"
+semilla=$(arg_de --seed)
+[[ "$semilla" =~ ^[0-9]{10}$ ]] || fallar "la semilla no es un número de diez dígitos: $semilla"
+dice "Semilla de la corrida: $semilla" "semilla antes de la corrida"
+grep -qF "Semilla: $semilla" "$tmp/resumen.md" || fallar "el resumen no lleva la semilla usada"
+
+correr CONTRATO_SEMILLA=42 CONTRATO_OPERACION="GET /api/v1/ok" -- dev; caso "semilla y operación dadas" 0 $?
+[ "$(arg_de --seed)" = "42" ] || fallar "no usó CONTRATO_SEMILLA"
+[ "$(arg_de --include-name)" = "GET /api/v1/ok" ] || fallar "no usó CONTRATO_OPERACION"
+dice "corrida filtrada" "operación dada"
+for fases in fuzzing coverage,fuzzing; do
+  correr CONTRATO_FASES="$fases" BASE_URL_API=http://127.0.0.1:8000 FALSO_ENV=local -- local
+  caso "local con $fases" 0 $?; [ "$(arg_de --phases)" = "$fases" ] || fallar "no pasó --phases $fases"
+done
+for variable in CONTRATO_FASES=fuzzing CONTRATO_SEMILLA=abc CONTRATO_LIMITE=241 CONTRATO_LIMITE=0 CONTRATO_LIMITE=x; do
+  correr "$variable" -- dev; caso "$variable en dev" 1 $?; sin_peticiones "$variable"; sin_uv "$variable"
+done
+correr CONTRATO_FASES=stateful BASE_URL_API=http://localhost:8000 FALSO_ENV=local -- local
+caso "stateful en local" 1 $?; sin_uv "stateful"
+
+correr UV_FALSO_MODO=muere -- dev; caso "la herramienta muere sin reporte" 1 $?
+dice "Semilla: $(arg_de --seed)" "muere sin reporte"
+correr UV_FALSO_MODO=sin_grupo -- dev; caso "sale con 1 sin dejar reporte" 1 $?
+dice "no se pudo instalar el grupo" "sin reporte muestra la salida"
+correr UV_FALSO_MODO=habla -- dev; caso "salida de la herramienta que sale con 2" 1 $?
+dice "salida de la herramienta" "muestra las últimas líneas"
+! grep -q '^::error::' "$tmp/out" || fallar "la salida de la herramienta puede abrir comandos de workflow"
+
+inicio=$SECONDS
+correr UV_FALSO_MODO=lento CONTRATO_LIMITE=1 -- dev; caso "corte por tiempo" 1 $?
+[ $((SECONDS - inicio)) -lt 20 ] || fallar "el corte tardó $((SECONDS - inicio)) s"
+dice "cortado por tiempo" "corte"
+grep -qF "Semilla: $(arg_de --seed)" "$tmp/resumen.md" || fallar "el resumen del corte no lleva la semilla"
+[ -s "$tmp/uv.pids" ] || fallar "la herramienta lenta no llegó a arrancar"
+for pid in $(cat "$tmp/uv.pids"); do
+  ! kill -0 "$pid" 2>/dev/null || { fallar "quedó vivo el proceso $pid"; kill -9 "$pid"; }
+done
+
+correr GITHUB_ACTIONS=true -- dev; caso "en Actions" 0 $?
+[ "$(grep -m1 -F "$TOKEN_PRUEBA" "$tmp/out")" = "::add-mask::$TOKEN_PRUEBA" ] \
+  && [ "$(cat "$tmp/out" "$tmp/resumen.md" | grep -cF "$TOKEN_PRUEBA")" = "1" ] \
+  || fallar "add-mask no es la primera y única línea con el token"
+correr -- dev; ! grep -q 'add-mask' "$tmp/out" || fallar "fuera de Actions imprime el token con add-mask"
+
+! grep -qE -e '--header|GITHUB_ENV|GITHUB_OUTPUT' "$S" || fallar "el script usa --header, GITHUB_ENV o GITHUB_OUTPUT"
+! grep -F 'lanzar.py' "$S" | grep -qF '|| true' || fallar "la corrida ignora el código de salida"
+! grep -nE '(^|[ (;|&"])g?timeout ' "$S" scripts/contrato-api/lanzar.py \
+  || fallar "se llama a timeout/gtimeout (no existe en macOS)"
+echo "contrato-api.sh: ${total} casos" >&2
+
 if [ "$fallos" -ne 0 ]; then
   echo "contrato-api: ${fallos} FALLO"
   exit 1
