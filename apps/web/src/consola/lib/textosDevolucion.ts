@@ -166,6 +166,7 @@ export const TEXTOS_MARCAR = {
   ayudaCampo: "Escanea cada envío o escribe la guía y pulsa Enter.",
   agregar: "Agregar",
   camara: "Usar cámara",
+  cerrarCamara: "Cerrar cámara",
   pegar: "Pegar lista",
   campoPegar: "Guías",
   ayudaPegar: "Una por línea, o separadas por coma, punto y coma o tabulación.",
@@ -194,6 +195,8 @@ export const TEXTOS_MARCAR = {
   vacioTitulo: "Aún no hay envíos en la lista",
   vacioInstruccion: "Escanea la primera guía o pega una lista.",
   fallo: "No pudimos marcar los envíos. Revisa la conexión e inténtalo de nuevo.",
+  falloConsulta: "No pudimos consultar las guías. Revisa la conexión e inténtalo de nuevo.",
+  motivosFallidos: "No pudimos cargar los motivos. Revisa la conexión y toca «Reintentar».",
 } as const;
 
 const RESULTADO_CONSULTA: Record<ResultadoConsulta, (c: Esquemas["CodigoConsultadoOut"]) => string> = {

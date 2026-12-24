@@ -19,6 +19,7 @@ import {
   type EstadoLote,
 } from "../lib/textosDevolucion";
 import { useEnLinea } from "../lib/useEnLinea";
+import { useListaPorMarcar } from "../lib/useListaPorMarcar";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import {
   BotonesDevolucion,
@@ -26,6 +27,7 @@ import {
   DialogosDecisionDevolucion,
   type DecisionDevolucion,
 } from "./DialogosDevolucion";
+import { MarcarEnvios } from "./MarcarEnvios";
 
 // Devoluciones (4.1; UI-SPEC, superficie 2): solo presentación. Las filas, su orden, las acciones y las cifras vienen de
 // la API (regla 5); los filtros, la pestaña y la página viven en la URL.
@@ -48,9 +50,14 @@ export function Devoluciones() {
   const { params, poner } = useParamsUrl();
   const { puede } = useAccionesDevolucion();
   const [abrirLote, setAbrirLote] = useState(false);
+  // La lista por marcar vive aquí: se conserva al cambiar de pestaña y se pierde al recargar.
+  const porMarcar = useListaPorMarcar();
   const pestanas = [
     { valor: "por-devolver", titulo: T.pestanas.porDevolver, contenido: <PorDevolver /> },
     { valor: "lotes", titulo: T.pestanas.lotes, contenido: <Lotes /> },
+    ...(puede("devoluciones.decidir")
+      ? [{ valor: "marcar", titulo: T.pestanas.marcar, contenido: <MarcarEnvios lista={porMarcar} /> }]
+      : []),
   ];
   // Una pestaña desconocida, o una que el usuario no tiene, muestra la primera.
   const pestana = pestanas.find((p) => p.valor === params.get("tab"))?.valor ?? "por-devolver";
@@ -62,7 +69,8 @@ export function Devoluciones() {
           <h1 className="font-display text-2xl font-bold text-navy-900">{T.titulo}</h1>
           <p className="text-sm text-muted">{T.descripcion}</p>
         </div>
-        {puede("devoluciones.armar") ? (
+        {/* En «Marcar envíos» la acción principal es marcar. */}
+        {puede("devoluciones.armar") && pestana !== "marcar" ? (
           <Boton disabled={!enLinea} onClick={() => setAbrirLote(true)}>
             {T.abrirLote}
           </Boton>
