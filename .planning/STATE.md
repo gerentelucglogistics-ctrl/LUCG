@@ -6,7 +6,7 @@ current_phase: 4.1
 current_phase_name: "Devoluciones a aliado y a IMILE con acta"
 current_plan: 0
 status: ready_to_plan
-stopped_at: Phase 3.5.2 complete in dev
+stopped_at: Phase 3.5.2 complete (prod run 51606956114 waiting for approval)
 last_updated: "2026-12-24T14:22:00.000Z"
 last_activity: 2026-12-24
 progress:
@@ -22,7 +22,8 @@ progress:
 ## Dónde vamos
 
 **Fase 3.5.2 (Contrato de API en e2e-dev, INSERTADA) completada en dev el 2026-12-24**: 7 planes en 6 olas, sin
-migraciones; ciclos en los PR #116 (`ea818808`) y #117 (`84e408a7`). Sigue la 4.1 (`/gsd:discuss-phase 4.1`).
+migraciones; ciclos en los PR #116, #117 y #118; promoción en el #119. Prod: run 51606956114, a la espera de jaras97.
+Sigue la 4.1 (`/gsd:discuss-phase 4.1`).
 
 - El paso «Contrato de API (Schemathesis)» de e2e-dev prueba 127 operaciones (15 excluidas) con sesión y falla ante un 5xx:
   2743 casos y 0 respuestas 5xx en el ciclo 2.
@@ -41,7 +42,7 @@ Notas para 4.1 (de 3.5.2):
 
 **Fase 3.5.1 (Selector de cuenta para cualquier aliado activo; sección IMILE según el conector) completada en dev el
 2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclos en los PR #112 (`797c4c1`) y #113; promoción en el
-#114. Prod: run 51471847231, a la espera de jaras97.
+#114. Prod: run 51471847231 en success.
 
 - El encabezado lista las cuentas ALIADO activas. La sección IMILE solo sale con una cuenta que usa el conector; un enlace
   directo muestra «Esta cuenta no usa el conector IMILE».
