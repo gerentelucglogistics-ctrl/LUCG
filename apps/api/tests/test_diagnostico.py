@@ -4,6 +4,10 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from procrastinate.exceptions import ConnectorException
+
+from app.core.paginacion import MAX_BIGINT
+from app.jobs.worker import app as worker_app
 
 RUTAS = [
     ("post", "/api/v1/diagnostico/ping"),
@@ -65,3 +69,36 @@ def test_ping_se_encola(
     assert isinstance(job_id, int)
     r2 = client.get(f"/api/v1/diagnostico/jobs/{job_id}", headers=h)
     assert r2.json() == {"job_id": job_id, "estado": "todo"}
+
+
+@pytest.fixture
+def superadmin(
+    emitir_token: Callable[..., str],
+    jwks_falso: Callable[..., None],
+    usuario_confirmado: Callable[..., uuid.UUID],
+) -> dict[str, str]:
+    jwks_falso()
+    return {"Authorization": f"Bearer {emitir_token(sub=str(usuario_confirmado(['superadministrador'])))}"}
+
+
+def test_job_inexistente_404(client: TestClient, superadmin: dict[str, str]) -> None:
+    r = client.get(f"/api/v1/diagnostico/jobs/{MAX_BIGINT}", headers=superadmin)
+    assert r.status_code == 404, r.text
+    assert r.headers["content-type"] == "application/problem+json"
+    assert r.json()["title"] == "TRABAJO_NO_ENCONTRADO"
+
+
+@pytest.mark.parametrize("job_id", [0, MAX_BIGINT + 1])
+def test_job_fuera_de_rango_422(client: TestClient, superadmin: dict[str, str], job_id: int) -> None:
+    assert client.get(f"/api/v1/diagnostico/jobs/{job_id}", headers=superadmin).status_code == 422
+
+
+def test_job_otro_error_de_la_cola_no_es_404(
+    client: TestClient, superadmin: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _caida(job_id: int) -> None:
+        raise ConnectorException("base caída")
+
+    monkeypatch.setattr(worker_app.job_manager, "get_job_status_async", _caida)
+    with pytest.raises(ConnectorException):
+        client.get("/api/v1/diagnostico/jobs/1", headers=superadmin)

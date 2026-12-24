@@ -19,8 +19,8 @@ from app.modules.envios.plazos import BOGOTA
 # Constante fija: cambiarla rompe la idempotencia de los cargos ya generados (D-02).
 NAMESPACE_CARGOS = uuid.UUID("179ae4f2-7b08-4121-a125-e76403405e60")
 UMBRAL_SUGERENCIA = 2
-# Periodo de liquidación: mes calendario de Bogotá, AAAA-MM.
-FORMATO_PERIODO = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+# Periodo de liquidación: mes calendario de Bogotá, AAAA-MM; el año 0000 no existe en `datetime`.
+FORMATO_PERIODO = re.compile(r"^[1-9][0-9]{3}-(0[1-9]|1[0-2])$")
 # Bloqueos de liquidación, siempre en este orden (ADR-016 § Enmienda): periodos, tarifas, `cargos:{cuenta}`
 # (cuentas en orden de id) y después las filas. Periodos: el cierre lo toma exclusivo y los demás compartido.
 # Tarifas: un cambio de tarifa lo toma exclusivo y los generadores y reversos compartido.
