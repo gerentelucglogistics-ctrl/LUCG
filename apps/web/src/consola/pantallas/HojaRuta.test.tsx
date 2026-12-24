@@ -663,6 +663,9 @@ describe("Envío por devolver (4.1, D-01)", () => {
     expect(textoRetornado(false, "POR_DEVOLVER")).toBe(
       "Retornado · el envío está por devolver: espera su lote de devolución",
     );
+    expect(textoRetornado(false, "DEVUELTO_EN_PARTE")).toBe(
+      "Retornado · otra parte del envío ya se devuelve: espera al coordinador",
+    );
     expect(textoAvisoBulto("EN_DEVOLUCION", "LUCG-000123-1")).toBe("El bulto LUCG-000123-1 está en un lote de devolución.");
     expect(textoErrorNovedades(new ErrorApi(409, "POR_DEVOLVER"))).toBe(
       "El envío está por devolver: cancela la devolución antes de decidir.",

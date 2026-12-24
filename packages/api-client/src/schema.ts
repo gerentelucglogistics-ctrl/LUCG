@@ -128,7 +128,8 @@ export interface paths {
          *
          *     Un usuario de cuenta recibe la vista reducida: sin ids internos de actor, dispositivo, ubicación ni
          *     custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema). La devolución
-         *     (tarjeta, marca, acciones y quién recibió) solo llega a quien tiene `devoluciones.ver`.
+         *     (tarjeta, marca y acciones) solo llega a quien tiene `devoluciones.ver`; quién la recibió y su
+         *     observación, solo a quien tiene `devoluciones.confirmar`.
          */
         get: operations["detalle_api_v1_envios__envio_id__get"];
         put?: never;
@@ -2752,7 +2753,7 @@ export interface paths {
         /**
          * Ver Lote
          * @description Ficha del lote, con su acta si ya se cerró (404 LOTE_NO_ENCONTRADO; 500 INTEGRIDAD_LOTE). Quién
-         *     recibió y cuándo, solo con `devoluciones.confirmar`.
+         *     recibió, solo con `devoluciones.confirmar`.
          */
         get: operations["devoluciones_lote"];
         put?: never;
@@ -5203,7 +5204,8 @@ export interface components {
         /**
          * DevolucionDelEnvioOut
          * @description Tarjeta «Devolución» del detalle (fase 4.1; ADR-035): la decisión más reciente no cancelada, con su
-         *     lote, la salida y el último recibo de sus bultos. Lo que aún no existe va en null.
+         *     lote, la salida y el último recibo de sus bultos. Lo que aún no existe va en null. `observacion` y
+         *     `recibido_por` solo con `devoluciones.confirmar`.
          */
         DevolucionDelEnvioOut: {
             /**
@@ -7867,7 +7869,7 @@ export interface components {
         };
         /**
          * ReciboLoteOut
-         * @description Un recibo en la ficha del lote. `recibio_nombre` y `fecha_recibo` solo con `devoluciones.confirmar`.
+         * @description Un recibo en la ficha del lote. `recibio_nombre` solo con `devoluciones.confirmar`.
          */
         ReciboLoteOut: {
             /**
@@ -8654,7 +8656,7 @@ export interface components {
              */
             decision_automatica: boolean;
             /** Motivo Sin Decision */
-            motivo_sin_decision?: ("AGOTADO" | "DANO" | "SIN_ZONA" | "POR_DEVOLVER") | null;
+            motivo_sin_decision?: ("AGOTADO" | "DANO" | "SIN_ZONA" | "POR_DEVOLVER" | "DEVUELTO_EN_PARTE") | null;
             /** Aviso Telefono */
             aviso_telefono?: "ITEMS_SIN_SUBIR" | null;
         };

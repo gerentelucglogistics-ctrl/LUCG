@@ -89,6 +89,7 @@ const TEXTO_SIN_DECISION: Record<MotivoSinDecision, string> = {
   DANO: "Retornado · bulto dañado: espera al coordinador",
   SIN_ZONA: "Retornado · el envío no tiene zona: espera al coordinador",
   POR_DEVOLVER: "Retornado · el envío está por devolver: espera su lote de devolución",
+  DEVUELTO_EN_PARTE: "Retornado · otra parte del envío ya se devuelve: espera al coordinador",
 };
 
 /** Texto de un RETORNADO según la decisión automática que tomó (o no) la API. */

@@ -528,7 +528,7 @@ const TEXTO_ERROR: Record<string, string> = {
   CUENTA_SIN_DEVOLUCIONES: "La cuenta no tiene envíos por devolver.",
   BULTO_NO_ESTA_EN_LOTE: "El bulto ya no está en este lote. Actualiza la página.",
   SALIDA_NO_PERMITIDA: "No se puede registrar la salida de este lote. Actualiza la página.",
-  HORA_SALIDA_INVALIDA: "La hora de salida no es válida: no puede ser anterior al cierre del lote ni estar en el futuro.",
+  HORA_SALIDA_INVALIDA: "La hora de salida no es válida: no puede ser anterior al cierre del lote (o a cuando quedó listo para recoger) ni estar en el futuro.",
   LOTE_SIN_SALIDA: "El lote todavía no tiene correo para la cuenta.",
   ARCHIVO_INVALIDO: TEXTOS_RECIBO.archivoInvalido,
   ARCHIVO_DEMASIADO_GRANDE: "El archivo supera el máximo: 512 KB para una foto y 5 MB para un PDF.",
