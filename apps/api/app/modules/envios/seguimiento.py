@@ -19,6 +19,8 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
   no queda pendiente al corte, y uno de IMILE entregado en la app y confirmado después por `IMILE_ENTREGA`
   (que no marca conflicto, D-21) cuenta una sola vez, con la entrega de la app. El aviso de datos
   (`ultima_entrega_importada`) sigue solo con `IMILE_ENTREGA`: mide la importación del archivo.
+- Un vencido EN_DEVOLUCION va en su propio grupo (`VENCIDO_EN_DEVOLUCION`) y su multa sigue corriendo hasta el
+  recibo; la multa total suma los tres grupos (D-16 de 4.1, ADR-035 §10).
 - Sin `fecha_limite` el envío es «sin plazo»: no vence, no es tarde y no suma multa (D-04).
 - La decisión (rango, vencido, retraso, multa) es de la capa pura `vencimientos.py`.
 - La multa se estima con el contrato vigente hoy, no con el del día de la entrega (supuesto A3): mientras no
@@ -33,6 +35,7 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
 """
 
 import uuid
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -43,6 +46,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.consulta import ES_ENTREGA_DE_CONFLICTO_SQL
+from app.modules.envios.devolucion import lotes_de, por_devolver_de
 from app.modules.envios.errores import ExportacionDemasiadoGrande, ReglasContratoInvalidas
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.esquemas_seguimiento import (
@@ -259,7 +263,8 @@ def _vencimientos(
     fecha_desde: date | None,
     fecha_hasta: date | None,
 ) -> Iterator[VencimientoOut]:
-    """Vencidos (multa que crece hasta `ahora`) y tarde (multa fija en la entrega) (D-06).
+    """Vencidos, también los que están en devolución (multa que crece hasta `ahora`), y tarde (multa fija en
+    la entrega) (D-06). Salen sin los datos de la devolución: los agrega `_con_devolucion`.
 
     Filtrados por la fecha de Bogotá de `fecha_limite` y ordenados por (fecha_limite, envio_id). Generador:
     el .xlsx corta en el tope de filas sin armar las demás.
@@ -270,7 +275,8 @@ def _vencimientos(
             continue
         tipo: TipoVencimiento
         if h.pendiente and es_vencido(fl, ahora):
-            r, tipo = retraso(fl, ahora), "VENCIDO"
+            r = retraso(fl, ahora)
+            tipo = "VENCIDO_EN_DEVOLUCION" if h.estado == EstadoOperativo.EN_DEVOLUCION else "VENCIDO"
         elif h.tarde and h.entregado_en is not None:
             r, tipo = retraso(fl, h.entregado_en), "TARDE"
         else:
@@ -292,7 +298,29 @@ def _vencimientos(
             origen_novedad=None,
             municipio_codigo=h.municipio_codigo,
             marcas=h.marcas,
+            por_devolver=False,
+            lote_id=None,
+            lote_numero=None,
         )
+
+
+def _con_devolucion(s: Session, filas: list[VencimientoOut]) -> list[VencimientoOut]:
+    """Las filas con la marca «por devolver» y su lote cerrado, leídos una vez para todas."""
+    ids = [v.envio_id for v in filas]
+    por_devolver, lotes = por_devolver_de(s, ids), lotes_de(s, ids)
+    salida: list[VencimientoOut] = []
+    for v in filas:
+        lote = lotes.get(v.envio_id)
+        salida.append(
+            v.model_copy(
+                update={
+                    "por_devolver": v.envio_id in por_devolver,
+                    "lote_id": None if lote is None else lote.id,
+                    "lote_numero": None if lote is None else lote.numero,
+                }
+            )
+        )
+    return salida
 
 
 class ConMulta(Protocol):
@@ -354,9 +382,9 @@ def resumen(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
 ) -> ResumenOut:
-    """Conteos de pendientes, vencidos, tarde y sin plazo, y la multa total estimada.
+    """Conteos de pendientes, vencidos, vencidos en devolución, tarde y sin plazo, y la multa total estimada.
 
-    `fecha_desde`/`fecha_hasta` filtran solo los vencimientos (vencidos, tarde y su multa); los pendientes,
+    `fecha_desde`/`fecha_hasta` filtran solo los vencimientos (los tres grupos y su multa); los pendientes,
     sus rangos, los sin plazo y el riesgo de perdido nunca cambian con el filtro.
     """
     reglas = _reglas(s, cuenta_id)
@@ -376,14 +404,15 @@ def resumen(
         )
 
     filas = list(_vencimientos(hechos, reglas.multa, ahora, fecha_desde, fecha_hasta))
-    vencidos = sum(1 for v in filas if v.tipo == "VENCIDO")
+    por_tipo = Counter(v.tipo for v in filas)
     return ResumenOut(
         **aviso_datos(s, cuenta_id, ahora=ahora).model_dump(),
         pendientes=len(pendientes),
         pendientes_por_rango=por_rango,
         pendientes_sin_llegada=sum(1 for p in pendientes if p.rango is None),
-        vencidos=vencidos,
-        entregados_tarde=len(filas) - vencidos,
+        vencidos=por_tipo["VENCIDO"],
+        vencidos_en_devolucion=por_tipo["VENCIDO_EN_DEVOLUCION"],
+        entregados_tarde=por_tipo["TARDE"],
         sin_plazo=sin_plazo,
         multa=total_multa(reglas.multa, filas),
         riesgo_perdido=riesgo,
@@ -415,6 +444,28 @@ def pendientes(
     )
 
 
+def _filtrados(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    *,
+    ahora: datetime,
+    tipo: TipoVencimiento | None = None,
+    fecha_desde: date | None = None,
+    fecha_hasta: date | None = None,
+    max_filas: int | None = None,
+) -> tuple[list[VencimientoOut], MultaOut]:
+    """Todos los vencimientos filtrados, sin los datos de la devolución, y su multa total."""
+    reglas = _reglas(s, cuenta_id)
+    filas: list[VencimientoOut] = []
+    for v in _vencimientos(_hechos(s, cuenta_id), reglas.multa, ahora, fecha_desde, fecha_hasta):
+        if tipo is not None and v.tipo != tipo:
+            continue
+        filas.append(v)
+        if max_filas is not None and len(filas) > max_filas:
+            raise ExportacionDemasiadoGrande
+    return filas, total_multa(reglas.multa, filas)
+
+
 def filas_vencimientos(
     s: Session,
     cuenta_id: uuid.UUID,
@@ -429,15 +480,16 @@ def filas_vencimientos(
 
     Con `max_filas`, más filas que esas → ExportacionDemasiadoGrande en cuanto se pasa el tope.
     """
-    reglas = _reglas(s, cuenta_id)
-    filas: list[VencimientoOut] = []
-    for v in _vencimientos(_hechos(s, cuenta_id), reglas.multa, ahora, fecha_desde, fecha_hasta):
-        if tipo is not None and v.tipo != tipo:
-            continue
-        filas.append(v)
-        if max_filas is not None and len(filas) > max_filas:
-            raise ExportacionDemasiadoGrande
-    return filas, total_multa(reglas.multa, filas)
+    filas, multa = _filtrados(
+        s,
+        cuenta_id,
+        ahora=ahora,
+        tipo=tipo,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
+        max_filas=max_filas,
+    )
+    return _con_devolucion(s, filas), multa
 
 
 def vencimientos(
@@ -451,8 +503,8 @@ def vencimientos(
     posicion: int = 0,
     limite: int = 100,
 ) -> PaginaVencimientosOut:
-    """Página de vencidos y tarde por (fecha_limite, envio_id); la multa es del conjunto filtrado."""
-    filas, multa = filas_vencimientos(
+    """Página de vencimientos por (fecha_limite, envio_id); la multa es del conjunto filtrado."""
+    filas, multa = _filtrados(
         s, cuenta_id, ahora=ahora, tipo=tipo, fecha_desde=fecha_desde, fecha_hasta=fecha_hasta
     )
     return PaginaVencimientosOut(
@@ -461,7 +513,7 @@ def vencimientos(
         posicion=posicion,
         limite=limite,
         multa=multa,
-        items=filas[posicion : posicion + limite],
+        items=_con_devolucion(s, filas[posicion : posicion + limite]),
     )
 
 

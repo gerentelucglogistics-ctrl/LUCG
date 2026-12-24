@@ -8,7 +8,7 @@ cada prueba corre en un savepoint que se revierte.
 
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 from typing import Any
@@ -21,9 +21,13 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios import exportacion, router_seguimiento
 from app.modules.envios.esquemas_seguimiento import AvisoDatosOut, MultaOut, VencimientoOut
+from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import FIXTURES, hacer_libro, importar_bytes
-from tests.fabricas import crear_contrato, crear_cuenta, versionar_reglas
+from tests.envios.conftest import bultos_detalle, datos_envio, nuevo_evento
+from tests.fabricas import BODEGA_PRINCIPAL, crear_contrato, crear_cuenta, versionar_reglas
+from tests.fabricas_devoluciones import sembrar_lote
 
 BASE = "/api/v1/seguimiento"
 XLSX = f"{BASE}/vencimientos.xlsx"
@@ -315,6 +319,42 @@ def test_xlsx_horas_bogota_sin_zona(
     assert {f[4] for f in datos} == {datetime(2026, 11, 3, 23, 59)}
 
 
+def test_devolucion_en_la_api_y_en_el_xlsx(
+    api_lectura: TestClient, cabeceras_lectura: Cabeceras, sesion_lucg: Session
+) -> None:
+    """D-16 de 4.1: el filtro nuevo, el conteo del resumen y la columna «Lote de devolución» al final."""
+    s, h = sesion_lucg, cabeceras_lectura()
+    cuenta = crear_cuenta(s, f"IMILE {uuid.uuid4().hex[:8]}")
+    crear_contrato(s, cuenta, PLAZO)
+    llegada = nuevo_evento(
+        TipoEvento.IMILE_LLEGADA,
+        ActorTipo.CONECTOR,
+        ubicacion_id=BODEGA_PRINCIPAL,
+        hora_dispositivo=datetime.now(UTC) - timedelta(days=10),
+    )
+    envio = registrar_evento(s, llegada, envio_nuevo=datos_envio(cuenta, "DEVUELTA-1")).envio_id
+    lote = sembrar_lote(s, cuenta, [bultos_detalle(s, envio)[0]["id"]], "CON_SALIDA")
+
+    resumen = _get(api_lectura, "/resumen", cuenta, h).json()
+    assert (resumen["vencidos"], resumen["vencidos_en_devolucion"], resumen["entregados_tarde"]) == (0, 1, 0)
+    assert _get(api_lectura, "/vencimientos", cuenta, h, tipo="VENCIDO").json()["total"] == 0
+    (item,) = _get(api_lectura, "/vencimientos", cuenta, h, tipo="VENCIDO_EN_DEVOLUCION").json()["items"]
+    assert (item["tipo"], item["lote_id"], item["por_devolver"]) == (
+        "VENCIDO_EN_DEVOLUCION",
+        str(lote),
+        False,
+    )
+
+    hoja = _hoja(api_lectura.get(XLSX, params={"cuenta_id": str(cuenta)}, headers=h).content)
+    cabecera = [c.value for c in hoja[FILA_CABECERA]]
+    assert (cabecera[2], cabecera[-1]) == (
+        "Tipo (VENCIDO/VENCIDO_EN_DEVOLUCION/TARDE)",
+        "Lote de devolución",
+    )
+    (fila,) = _datos(hoja)
+    assert (fila[0], fila[2], fila[-1]) == ("DEVUELTA-1", "VENCIDO_EN_DEVOLUCION", item["lote_numero"])
+
+
 def test_xlsx_formulas_se_guardan_como_texto(
     api_lectura: TestClient,
     cabeceras_lectura: Cabeceras,
@@ -360,6 +400,9 @@ def test_xlsx_formulas_prefijos_y_multa_calculada() -> None:
         "multa_monto": Decimal("2000.00"),
         "origen_novedad": None,
         "marcas": [],
+        "por_devolver": False,
+        "lote_id": None,
+        "lote_numero": None,
     }
     filas = [
         VencimientoOut(**base, guia=f"{p}GUIA", guia_lucg=f"L{p}", municipio_codigo=f"{p}05837")

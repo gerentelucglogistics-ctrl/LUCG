@@ -19,8 +19,9 @@ from sqlalchemy.orm import Session
 from app.modules.envios import seguimiento
 from app.modules.envios.errores import ReglasContratoInvalidas
 from app.modules.envios.esquemas_seguimiento import ResumenOut
-from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo, TipoEvento
+from app.modules.envios.estados import NO_TERMINALES, ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import (
     FIXTURES,
     hacer_libro,
@@ -28,8 +29,22 @@ from tests.conectores.imile.conftest import (
     importar_fixture,
     importar_todas,
 )
-from tests.envios.conftest import EventoSembrado, sembrar_envio
-from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, versionar_reglas
+from tests.envios.conftest import (
+    EventoSembrado,
+    bultos_detalle,
+    datos_envio,
+    nuevo_evento,
+    sembrar_envio,
+)
+from tests.fabricas import (
+    BODEGA_PRINCIPAL,
+    crear_actor,
+    crear_contrato,
+    crear_cuenta,
+    fijar_contexto,
+    versionar_reglas,
+)
+from tests.fabricas_devoluciones import sembrar_lote, sembrar_por_devolver
 
 AHORA = datetime(2026, 11, 5, 12, 0, tzinfo=BOGOTA)
 LIMITE = datetime(2026, 11, 3, 23, 59, tzinfo=BOGOTA)
@@ -649,3 +664,106 @@ def test_conflicto_correccion_sin_conflicto_id_o_a_otro_estado_no_cuenta(sesion_
     cuenta, envio = _envio_app(s, _aplicada(NOV_30, estado_destino="DEVUELTO_BODEGA"))
     h = _hecho(s, cuenta, envio)
     assert h is not None and h.entregado_en is None
+
+
+# --- fase 4.1: vencidos en devolución en vivo (D-16, ADR-035 §10) -------------------------------------------
+
+HOY = datetime.now(UTC)
+HACE_10 = HOY - timedelta(days=10)
+
+
+def _llegado(s: Session, cuenta: uuid.UUID, hora: datetime = HACE_10) -> tuple[uuid.UUID, uuid.UUID]:
+    """(envío, bulto) que llegó por el conector en `hora`, con la fecha límite del contrato de la cuenta."""
+    guia = f"GUIA{uuid.uuid4().hex[:10].upper()}"
+    llegada = nuevo_evento(
+        _T.IMILE_LLEGADA, ActorTipo.CONECTOR, ubicacion_id=BODEGA_PRINCIPAL, hora_dispositivo=hora
+    )
+    envio = registrar_evento(s, llegada, envio_nuevo=datos_envio(cuenta, guia)).envio_id
+    (bulto,) = bultos_detalle(s, envio)
+    return envio, bulto["id"]
+
+
+@pytest.fixture
+def cuenta_multa(sesion_lucg: Session) -> uuid.UUID:
+    """Cuenta IMILE nueva con plazo de 2 días y multa fija por envío de 1000."""
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, {**PLAZO, "multa": {"tipo": "FIJO_POR_ENVIO", "valor": 1000}})
+    return cuenta
+
+
+def test_devolucion_tres_grupos_separados_y_la_multa_los_suma(
+    sesion_lucg: Session, cuenta_multa: uuid.UUID
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_multa
+    vencido, _ = _llegado(s, cuenta)
+    devuelto, bulto = _llegado(s, cuenta)
+    lote = sembrar_lote(s, cuenta, [bulto], "CON_SALIDA")
+    tarde = sembrar_envio(
+        s,
+        cuenta,
+        [EventoSembrado(_T.IMILE_LLEGADA, HACE_10), EventoSembrado(_T.IMILE_ENTREGA, HOY)],
+        estado=EstadoOperativo.ENTREGADO,
+        fecha_limite=HOY - timedelta(days=3),
+    )
+    r = seguimiento.resumen(s, cuenta, ahora=HOY)
+    assert (r.vencidos, r.vencidos_en_devolucion, r.entregados_tarde, r.pendientes) == (1, 1, 1, 2)
+    assert r.multa.total == Decimal("3000.00")
+
+    todos = seguimiento.vencimientos(s, cuenta, ahora=HOY)
+    assert todos.total == r.vencidos + r.vencidos_en_devolucion + r.entregados_tarde
+    assert {v.envio_id: v.tipo for v in todos.items} == {
+        vencido: "VENCIDO",
+        devuelto: "VENCIDO_EN_DEVOLUCION",
+        tarde: "TARDE",
+    }
+    (v,) = seguimiento.vencimientos(s, cuenta, ahora=HOY, tipo="VENCIDO_EN_DEVOLUCION").items
+    numero = s.execute(text("select numero from app.lotes_devolucion where id = :l"), {"l": lote}).scalar()
+    assert (v.envio_id, v.lote_id, v.lote_numero, v.por_devolver) == (devuelto, lote, numero, False)
+    assert v.entregado_en is None and v.multa_monto == Decimal("1000.00")
+    (solo,) = seguimiento.vencimientos(s, cuenta, ahora=HOY, tipo="VENCIDO").items
+    assert (solo.envio_id, solo.lote_id, solo.lote_numero) == (vencido, None, None)
+    filas, multa = seguimiento.filas_vencimientos(s, cuenta, ahora=HOY, tipo="VENCIDO_EN_DEVOLUCION")
+    assert [f.lote_id for f in filas] == [lote] and multa.total == Decimal("1000.00")
+
+
+def test_devolucion_dentro_del_plazo_sigue_solo_en_pendientes(
+    sesion_lucg: Session, cuenta_multa: uuid.UUID
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_multa
+    _, bulto = _llegado(s, cuenta, HOY)
+    sembrar_lote(s, cuenta, [bulto], "CERRADO")
+    r = seguimiento.resumen(s, cuenta, ahora=HOY)
+    assert (r.pendientes, r.vencidos, r.vencidos_en_devolucion, r.entregados_tarde) == (1, 0, 0, 0)
+    assert seguimiento.vencimientos(s, cuenta, ahora=HOY).total == 0
+
+
+@pytest.mark.parametrize("con_lote_abierto", [False, True])
+def test_devolucion_por_devolver_sin_lote_cerrado_es_vencido_con_marca(
+    sesion_lucg: Session, cuenta_multa: uuid.UUID, con_lote_abierto: bool
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_multa
+    envio, bulto = _llegado(s, cuenta)
+    sembrar_por_devolver(s, envio, crear_actor(s, "coordinador"))
+    if con_lote_abierto:
+        sembrar_lote(s, cuenta, [bulto], "ABIERTO")
+    (v,) = seguimiento.vencimientos(s, cuenta, ahora=HOY).items
+    assert (v.envio_id, v.tipo, v.por_devolver, v.lote_id, v.lote_numero) == (
+        envio,
+        "VENCIDO",
+        True,
+        None,
+        None,
+    )
+
+
+def test_devolucion_marca_y_lote_se_leen_una_vez_por_pagina(
+    sesion_lucg: Session, cuenta_dos: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pedidos: list[int] = []
+    for nombre in ("por_devolver_de", "lotes_de"):
+        real = getattr(seguimiento, nombre)
+        monkeypatch.setattr(
+            seguimiento, nombre, lambda s, ids, real=real: (pedidos.append(len(ids)), real(s, ids))[1]
+        )
+    assert len(seguimiento.vencimientos(sesion_lucg, cuenta_dos, ahora=AHORA, limite=10).items) == 10
+    assert pedidos == [10, 10]  # la página, no las 219 filas
