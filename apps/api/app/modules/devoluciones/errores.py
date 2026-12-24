@@ -94,6 +94,13 @@ class LoteNoAbierto(ErrorDominio):
         super().__init__("LOTE_NO_ABIERTO", "El lote ya no está abierto")
 
 
+class LoteLleno(ErrorDominio):
+    """El lote ya tiene el tope de bultos (`lotes.MAX_BULTOS_LOTE`); va en `extra.tope`. 409."""
+
+    def __init__(self, tope: int) -> None:
+        super().__init__("LOTE_LLENO", "El lote ya tiene el máximo de bultos", extra={"tope": tope})
+
+
 class LoteVacio(ErrorDominio):
     """El lote no tiene bultos: no hay nada que cerrar. 409."""
 

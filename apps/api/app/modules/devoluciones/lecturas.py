@@ -21,10 +21,9 @@ from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.core.restricciones import restriccion
 from app.modules.bodega.comun import bloquear_envio
-from app.modules.devoluciones import consulta
-from app.modules.devoluciones.errores import BultoNoEstaEnLote
+from app.modules.devoluciones import consulta, lotes
+from app.modules.devoluciones.errores import BultoNoEstaEnLote, LoteLleno
 from app.modules.devoluciones.esquemas import AvanceLoteOut, LecturaLoteDevolucionOut, ResultadoLecturaLote
-from app.modules.devoluciones.lotes import bloquear_lote_abierto
 from app.modules.envios.devolucion import ADMITE_DEVOLVER
 from app.modules.envios.estados import NOMBRE_ESTADO, EstadoOperativo
 from app.modules.envios.resolver import BultoIdentificado, ResultadoTerminal, Terminal, identificar_bulto
@@ -41,6 +40,7 @@ _TERMINALES: dict[ResultadoTerminal, ResultadoLecturaLote] = {
 }
 
 _LEIDOS = text("select bulto_id from app.lote_devolucion_bultos where lote_id = :l")
+_CONTAR = text("select count(*) from app.lote_devolucion_bultos where lote_id = :l")
 _DECISION = text("select id from app.devoluciones where envio_id = :e and estado = 'POR_DEVOLVER'")
 _BULTO = text(
     "select b.estado::text as estado, c.nombre as cuenta,"  # noqa: S608 (constantes)
@@ -67,7 +67,8 @@ def leer_en_lote(
     hora_dispositivo: datetime,
     clave: str,
 ) -> LecturaLoteDevolucionOut:
-    """Agrega al lote el bulto leído, o dice por qué no (404 si el lote no existe; 409 LOTE_NO_ABIERTO).
+    """Agrega al lote el bulto leído, o dice por qué no (404 si el lote no existe; 409 LOTE_NO_ABIERTO, o
+    LOTE_LLENO si el bulto podía entrar y el lote ya tiene `lotes.MAX_BULTOS_LOTE`).
 
     Reenviar con la misma clave y código devuelve la misma respuesta; `hora_dispositivo` no entra en la
     comparación: vale la de la primera vez.
@@ -87,7 +88,7 @@ def leer_en_lote(
 def _leer(
     s: Session, actor: uuid.UUID, lote_id: uuid.UUID, codigo: str, hora: datetime
 ) -> LecturaLoteDevolucionOut:
-    cuenta_id = bloquear_lote_abierto(s, lote_id).cuenta_id
+    cuenta_id = lotes.bloquear_lote_abierto(s, lote_id).cuenta_id
     leidos = frozenset(s.execute(_LEIDOS, {"l": lote_id}).scalars())
     identificado = identificar_bulto(s, codigo, admite=_ADMITE, excluir=leidos, elegir_por_guia=False)
     if isinstance(identificado, Terminal):
@@ -133,6 +134,9 @@ def _agregar(
     decision = s.execute(_DECISION, {"e": b.envio_id}).scalar_one_or_none()
     if decision is None:
         return "NO_POR_DEVOLVER"
+    # Con el lote ya bloqueado: el conteo incluye lo que confirmó la lectura anterior.
+    if s.execute(_CONTAR, {"l": lote_id}).scalar_one() >= lotes.MAX_BULTOS_LOTE:
+        raise LoteLleno(lotes.MAX_BULTOS_LOTE)
     fila = {
         "c": b.cuenta_id,
         "l": lote_id,
@@ -170,7 +174,7 @@ def quitar_del_lote(
 
 
 def _quitar(s: Session, lote_id: uuid.UUID, bulto_id: uuid.UUID) -> AvanceLoteOut:
-    cuenta_id = bloquear_lote_abierto(s, lote_id).cuenta_id
+    cuenta_id = lotes.bloquear_lote_abierto(s, lote_id).cuenta_id
     if s.execute(_QUITAR, {"l": lote_id, "b": bulto_id}).one_or_none() is None:
         raise BultoNoEstaEnLote()
     return AvanceLoteOut.model_validate(dict(consulta.cifras(s, lote_id, cuenta_id)))

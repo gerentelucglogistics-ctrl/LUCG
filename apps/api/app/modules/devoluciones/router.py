@@ -260,7 +260,7 @@ def leer_en_lote(
     lote_id: uuid.UUID, datos: LecturaLoteIn, p: ArmadorDep, s: SesionDep, clave: ClaveIdempotencia
 ) -> LecturaLoteDevolucionOut:
     """AGREGADO, YA_EN_LOTE, OTRA_CUENTA, NO_POR_DEVOLVER, NO_DEVOLVIBLE, AMBIGUO, LEER_CODIGO_BULTO o
-    NO_ENCONTRADO; solo el primero agrega (404; 409 LOTE_NO_ABIERTO)."""
+    NO_ENCONTRADO; solo el primero agrega (404; 409 LOTE_NO_ABIERTO o LOTE_LLENO, con `extra.tope`)."""
     return lecturas.leer_en_lote(
         s,
         p,

@@ -54,7 +54,22 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
    - **Orden de candados en todo el módulo: el lote, después los envíos ordenados por id.** El lote se toma siempre
      `for update`, también al leer y al quitar: con `for share`, dos lectores que quisieran subir el candado se
      bloquearían entre sí. Las lecturas de un mismo lote van en fila; las de lotes distintos, no.
-   - **Tope de bultos por lote:** lo fija la medición del plan 04.1-09.
+   - **Tope de bultos por lote: 500 (`MAX_BULTOS_LOTE`), según la medición del 2026-12-24 (plan 04.1-09).** Es el mayor
+     de 500, 250 y 100 cuyo cierre dura 10 s o menos en local y 30 s o menos en el estimado de dev. El estimado suma a
+     los segundos locales 3 ms por sentencia SQL; ese valor es supuesto y el plan 04.1-21 lo contrasta en dev. El
+     estimado usa la peor de tres corridas, con un envío por bulto (el caso más caro) y sin contar el commit:
+
+     | Bultos | Segundos en local (tres corridas) | Sentencias SQL | Por bulto | Estimado en dev |
+     |--------|-----------------------------------|----------------|-----------|-----------------|
+     | 100 | 0,85 · 0,81 · 0,97 | 1.519 | 15,2 | 5,5 s |
+     | 250 | 2,14 · 2,13 · 2,80 | 3.769 | 15,1 | 14,1 s |
+     | 500 | 4,63 · 5,21 · 6,00 | 7.519 | 15,0 | 28,6 s |
+
+     La máquina (12 núcleos) tenía carga de otros procesos, entre 8,5 y 10,2, que alarga los segundos locales. Con 500
+     el estimado queda a 1,4 s del límite: si en dev una sentencia tarda más de unos 3,2 ms, el tope baja a 250. Casi
+     todas las sentencias son de `registrar_evento`, que no se cambia.
+   - Con el tope alcanzado, leer otro bulto responde 409 `LOTE_LLENO` y no agrega nada. Se cuenta con el lote bloqueado,
+     justo antes de insertar: con varios lectores a la vez el lote nunca pasa del tope.
    - Estados del documento: se guardan ABIERTO, CERRADO, LISTO_PARA_RECOGER, CON_SALIDA y ANULADO. CON_DIFERENCIAS,
      RECIBIDO y SIN_RECIBO se derivan al leer, porque una entrega de IMILE o un siniestro cambia los bultos sin pasar por
      el lote y un valor guardado quedaría viejo.
@@ -141,7 +156,8 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
 | C11 | Custodia BODEGA con la carga en manos de un transportador | Se sigue D-09; limitación aceptada (§6) |
 
 ## Supuestos
-- **A1 (por medir):** el tope de bultos por lote lo fija la medición del plan 04.1-09.
+- **A1 (medido en local; falta contrastarlo en dev):** el tope de 500 bultos por lote sale de la medición de §4. Lo
+  supuesto que queda son los 3 ms por sentencia en dev.
 - **A2 (adoptado):** «Dirección errada» para DIRECCION_INCORRECTA, «por confirmar: gerencia».
 - **A3 (adoptado):** tope de 5 MB para el PDF del acta firmada.
 - **A4 (adoptado):** el recibo cuenta al final de su día.
