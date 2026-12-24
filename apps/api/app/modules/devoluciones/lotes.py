@@ -31,7 +31,6 @@ from app.modules.devoluciones.esquemas import AbrirLoteIn, LoteResumenOut
 from app.modules.envios.devolucion import PARAMETROS_RIGE, RIGE
 
 OBJETO_LOTE = "lote_devolucion"
-_TERMINADOS = frozenset({"RECIBIDO", "SIN_RECIBO", "ANULADO"})
 
 _CUENTA_EXISTE = text("select exists (select 1 from app.cuentas where id = :c)")
 _HAY_POR_DEVOLVER = text(
@@ -181,7 +180,7 @@ def _cambiar_referencia(
     s: Session, actor: uuid.UUID, lote_id: uuid.UUID, referencia: str | None
 ) -> LoteResumenOut:
     antes = bloquear_lote(s, lote_id).referencia_aliado
-    if consulta.resumen(s, lote_id).estado in _TERMINADOS:
+    if consulta.resumen(s, lote_id).estado in consulta.ESTADOS_TERMINADOS:
         raise LoteTerminado()
     s.execute(_REFERENCIA, {"l": lote_id, "ref": referencia})
     auditar(

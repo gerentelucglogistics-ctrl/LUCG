@@ -4,6 +4,9 @@ Todo el router exige `devoluciones.ver` (también bodega):
 - `GET /devoluciones`: envíos por devolver, paginado, con filtros de cuenta y motivo.
 - `GET /devoluciones/motivos`: el catálogo o, con `en_uso`, los motivos de lo que hay por devolver.
 - `GET /devoluciones/cuentas`: cuentas con envíos por devolver (y, con `con_lotes`, las que tienen lotes).
+- `GET /devoluciones/lotes`: lotes, con filtros de cuenta y estado.
+- `GET /devoluciones/lotes/{lote_id}`: ficha con avance, razones de cierre y acciones.
+- `GET /devoluciones/lotes/{lote_id}/faltantes` y `.../bultos`: lo que falta y lo que hay, paginado.
 
 Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadministrador y coordinador; T-4.1-09):
 - `POST /devoluciones/consulta`: qué pasaría con cada código pegado; no escribe.
@@ -42,12 +45,17 @@ from app.modules.devoluciones.esquemas import (
     CuentaPorDevolverOut,
     DevolucionOut,
     DevolverIn,
+    EstadoLote,
     LecturaLoteDevolucionOut,
     LecturaLoteIn,
+    LoteDetalleOut,
     LoteResumenOut,
     MarcarIn,
     MarcasOut,
     MotivoFiltroOut,
+    PaginaBultosLote,
+    PaginaFaltantes,
+    PaginaLotes,
     PaginaPorDevolver,
     PropuestaDevolucionOut,
     ReferenciaLoteIn,
@@ -95,6 +103,51 @@ def cuentas(p: LectorDep, s: SesionDep, con_lotes: bool = False) -> list[CuentaP
     """Cuentas para el filtro y para abrir un lote (bodega no tiene `cuentas.ver`)."""
     fijar_contexto(s, p)
     return consulta.listar_cuentas(s, con_lotes=con_lotes)
+
+
+@router.get("/lotes", response_model=PaginaLotes, operation_id="devoluciones_lotes")
+def listar_lotes(
+    p: LectorDep,
+    s: SesionDep,
+    cuenta_id: uuid.UUID | None = None,
+    estado: EstadoLote | None = None,
+    posicion: Posicion = 0,
+    limite: Limite = 50,
+) -> PaginaLotes:
+    """Lotes, el más reciente primero."""
+    fijar_contexto(s, p)
+    return consulta.listar_lotes(s, cuenta_id=cuenta_id, estado=estado, posicion=posicion, limite=limite)
+
+
+@router.get("/lotes/{lote_id}", response_model=LoteDetalleOut, operation_id="devoluciones_lote")
+def ver_lote(lote_id: uuid.UUID, p: LectorDep, s: SesionDep) -> LoteDetalleOut:
+    """Ficha del lote (404 LOTE_NO_ENCONTRADO)."""
+    fijar_contexto(s, p)
+    return consulta.detalle(s, lote_id)
+
+
+@router.get(
+    "/lotes/{lote_id}/faltantes",
+    response_model=PaginaFaltantes,
+    operation_id="devoluciones_faltantes_lote",
+)
+def faltantes_lote(
+    lote_id: uuid.UUID, p: LectorDep, s: SesionDep, posicion: Posicion = 0, limite: Limite = 50
+) -> PaginaFaltantes:
+    """Envíos con bultos por escanear, los incompletos primero (404)."""
+    fijar_contexto(s, p)
+    return consulta.listar_faltantes(s, lote_id, posicion=posicion, limite=limite)
+
+
+@router.get(
+    "/lotes/{lote_id}/bultos", response_model=PaginaBultosLote, operation_id="devoluciones_bultos_lote"
+)
+def bultos_lote(
+    lote_id: uuid.UUID, p: LectorDep, s: SesionDep, posicion: Posicion = 0, limite: Limite = 50
+) -> PaginaBultosLote:
+    """Bultos del lote con su situación de hoy (404)."""
+    fijar_contexto(s, p)
+    return consulta.listar_bultos(s, lote_id, posicion=posicion, limite=limite)
 
 
 @router.post("/consulta", response_model=ConsultaDevolucionOut, operation_id="devoluciones_consultar")

@@ -43,6 +43,10 @@ ResultadoLecturaLote = Literal[
     "LEER_CODIGO_BULTO",
     "NO_ENCONTRADO",
 ]
+#: Lo que la consola puede ofrecer sobre un lote, según su estado (regla 5).
+AccionLote = Literal["ESCANEAR", "CERRAR", "ANULAR", "EDITAR_REFERENCIA"]
+MarcaBulto = Literal["DIFERENCIA", "ENTREGADO_POR_IMILE"]
+CodigoRazonCierre = Literal["VACIO", "INCOMPLETOS", "CAMBIARON"]
 
 
 def _recortar(v: object) -> object:
@@ -282,3 +286,79 @@ class LecturaLoteDevolucionOut(AvanceLoteOut):
     codigo_mostrado: str | None = None
     cuenta: str | None = None
     estado_nombre: str | None = None
+
+
+class BultoLoteOut(ConEstadoPresentado):
+    """Un bulto del lote con su situación de hoy (`estado_operativo` es el del bulto). Sin destinatario."""
+
+    bulto_id: uuid.UUID
+    envio_id: uuid.UUID
+    guia: str
+    referencia: str | None
+    codigo_mostrado: str
+    motivo: str
+    leido_por_nombre: str | None
+    leido_en: HoraUTC
+    marcas: list[MarcaBulto]
+
+
+class PaginaBultosLote(BaseModel):
+    total: int
+    posicion: int
+    limite: int
+    items: list[BultoLoteOut]
+
+
+class FaltanteOut(BaseModel):
+    """Un envío con bultos por escanear: `en_lote` de `bultos` cuenta solo los devolvibles (D-03)."""
+
+    envio_id: uuid.UUID
+    guia: str
+    referencia: str | None
+    motivo: str
+    en_lote: int
+    bultos: int
+    incompleto: bool
+
+
+class PaginaFaltantes(BaseModel):
+    total: int
+    posicion: int
+    limite: int
+    items: list[FaltanteOut]
+
+
+class RazonCierreOut(BaseModel):
+    codigo: CodigoRazonCierre
+    cantidad: int
+
+
+class LoteFilaOut(LoteResumenOut):
+    """Un renglón de la lista de lotes."""
+
+    cerrado_en: HoraUTC | None
+    salida_en: HoraUTC | None
+    bultos: int
+    diferencias: int  # solo en CON_DIFERENCIAS
+
+
+class PaginaLotes(BaseModel):
+    total: int
+    posicion: int
+    limite: int
+    items: list[LoteFilaOut]
+
+
+class LoteDetalleOut(LoteResumenOut):
+    """La ficha del lote. `cambiaron`, `envios_para_otro_lote` y `razones` son solo del lote abierto."""
+
+    abierto_por_nombre: str | None
+    cerrado_en: HoraUTC | None
+    anulado_en: HoraUTC | None
+    motivo_anulacion: str | None
+    avance: AvanceLoteOut
+    puede_cerrar: bool
+    razones: list[RazonCierreOut]
+    cambiaron: list[BultoLoteOut]
+    envios_para_otro_lote: int
+    acciones_permitidas: list[AccionLote]

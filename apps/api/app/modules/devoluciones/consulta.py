@@ -1,5 +1,5 @@
-"""Lecturas de devoluciones (fase 4.1, D-05, D-07; ADR-035 §1 y §4): la lista «Por devolver», los motivos, las
-cuentas y los lotes.
+"""Lecturas de devoluciones (fase 4.1, D-03, D-05, D-07, D-15; ADR-035 §1 y §4): la lista «Por devolver», los
+motivos, las cuentas y los lotes con su avance, sus faltantes y sus bultos.
 
 Qué está por devolver lo dice `envios.devolucion.RIGE`, el mismo criterio de la puerta de asignación. Solo
 lectura, solo tablas internas y sin destinatario, teléfono ni la observación libre (bodega las consulta).
@@ -17,12 +17,24 @@ from sqlalchemy.orm import Session
 from app.modules.devoluciones.decisiones import motivos_del_catalogo
 from app.modules.devoluciones.errores import LoteNoEncontrado
 from app.modules.devoluciones.esquemas import (
+    AccionLote,
+    AvanceLoteOut,
+    BultoLoteOut,
     CuentaPorDevolverOut,
+    EstadoLote,
+    FaltanteOut,
+    LoteDetalleOut,
     LoteDevolucionAbiertoOut,
+    LoteFilaOut,
     LoteResumenOut,
+    MarcaBulto,
     MotivoFiltroOut,
+    PaginaBultosLote,
+    PaginaFaltantes,
+    PaginaLotes,
     PaginaPorDevolver,
     PorDevolverOut,
+    RazonCierreOut,
 )
 from app.modules.envios.devolucion import PARAMETROS_RIGE, RIGE, acciones_devolucion
 from app.modules.etiquetas.codigo import codigo_mostrado
@@ -31,6 +43,11 @@ _MOTIVO = (
     " left join app.causas_novedad cn on cn.codigo = d.causa_codigo"
     " left join app.motivos_devolucion m on m.codigo = d.motivo_codigo"
 )
+# La menor referencia externa del envío de `d`; la de captura es un id interno y no se muestra.
+_REFERENCIA = (
+    " (select min(r.valor) from app.referencias_externas r"
+    "   where r.envio_id = d.envio_id and r.tipo <> 'captura') as referencia,"
+)
 _FILTROS = (
     f" where {RIGE}"
     " and (cast(:cuenta as uuid) is null or d.cuenta_id = :cuenta)"
@@ -38,15 +55,11 @@ _FILTROS = (
     "   or (d.motivo_origen = :origen and coalesce(d.causa_codigo, d.motivo_codigo) = :codigo))"
 )
 _TOTAL = text("select count(*) from app.devoluciones d" + _FILTROS)  # noqa: S608 (constantes)
-# Un envío tiene a lo sumo un lote abierto con sus bultos (uno por cuenta). La referencia de captura es un id
-# interno: no se muestra.
+# Un envío tiene a lo sumo un lote abierto con sus bultos (uno por cuenta).
 _PAGINA = text(
     "select d.envio_id, e.guia_lucg as guia, d.cuenta_id, c.nombre as cuenta,"  # noqa: S608 (constantes)
     " e.estado_operativo::text as estado_operativo, coalesce(cn.nombre, m.nombre) as motivo,"
-    " u.nombre as decidido_por_nombre, d.decidido_en,"
-    " (select min(r.valor) from app.referencias_externas r"
-    "   where r.envio_id = d.envio_id and r.tipo <> 'captura') as referencia,"
-    " (select count(*) from app.bultos x"
+    " u.nombre as decidido_por_nombre, d.decidido_en," + _REFERENCIA + " (select count(*) from app.bultos x"
     "   where x.envio_id = d.envio_id and x.estado::text = any(:admite)) as bultos,"
     " l.id as lote_id, l.numero as lote_numero"
     " from app.devoluciones d"
@@ -120,6 +133,8 @@ _SIN_PENDIENTE_EN_LOTE = (
     " where x.lote_id = l.id and b.estado = 'EN_DEVOLUCION')"
 )
 _CON_RECIBO = "exists (select 1 from app.recibos_devolucion r where r.lote_id = l.id)"
+#: Estados en los que el lote ya no admite cambios.
+ESTADOS_TERMINADOS: frozenset[EstadoLote] = frozenset({"RECIBIDO", "SIN_RECIBO", "ANULADO"})
 #: Estado que se muestra de `app.lotes_devolucion l`: el único lugar donde se deriva.
 ESTADO_DERIVADO = (
     "case"
@@ -193,3 +208,182 @@ def cifras(s: Session, lote_id: uuid.UUID, cuenta_id: uuid.UUID) -> RowMapping:
     `envios_para_otro_lote`."""
     p = {"l": lote_id, "c": cuenta_id, **PARAMETROS_RIGE}
     return s.execute(_CIFRAS, p).mappings().one()
+
+
+# Faltantes: los envíos a medias (con algún bulto dentro) primero.
+_TOTAL_FALTANTES = text(_ENVIOS_DEL_LOTE + " select count(*) from envios f where f.en_lote < f.bultos")  # noqa: S608
+_FALTANTES = text(
+    _ENVIOS_DEL_LOTE  # noqa: S608 (constantes)
+    + " select d.envio_id, e.guia_lucg as guia,"
+    + _REFERENCIA
+    + " coalesce(cn.nombre, m.nombre) as motivo, f.en_lote, f.bultos, f.empezado as incompleto"
+    " from envios f join app.devoluciones d on d.id = f.devolucion_id"
+    " join app.envios e on e.id = f.envio_id" + _MOTIVO + " where f.en_lote < f.bultos"
+    " order by f.empezado desc, f.decidido_en, e.guia_lucg offset :pos limit :lim"
+)
+# Ya no puede ir: el bulto dejó de admitir la devolución o su decisión no está vigente.
+_CAMBIO = "(b.estado::text <> all(:admite) or d.estado <> 'POR_DEVOLVER')"
+_BULTOS_LOTE = text(
+    "select x.bulto_id, x.envio_id, e.guia_lucg as guia,"  # noqa: S608 (constantes)
+    + _REFERENCIA
+    + " b.estado::text as estado_operativo, coalesce(cn.nombre, m.nombre) as motivo,"
+    " u.nombre as leido_por_nombre, x.leido_en,"
+    " b.estado = 'ENTREGADO' and exists (select 1 from app.eventos v where v.envio_id = x.envio_id"
+    "   and v.tipo = 'IMILE_ENTREGA' and (v.bulto_id is null or v.bulto_id = x.bulto_id)) as por_imile,"
+    + COLUMNAS_CODIGO
+    + " from app.lote_devolucion_bultos x"
+    " join app.bultos b on b.id = x.bulto_id"
+    " join app.envios e on e.id = x.envio_id"
+    " join app.devoluciones d on d.id = x.devolucion_id"
+    + _MOTIVO
+    + " left join app.usuarios u on u.id = x.leido_por"
+    + UNIONES_CODIGO
+    + " where x.lote_id = :l and (not :solo_cambiados or "
+    + _CAMBIO
+    + ") order by e.guia_lucg, b.codigo, b.id offset :pos limit :lim"
+)
+_TOTAL_BULTOS = text("select count(*) from app.lote_devolucion_bultos where lote_id = :l")
+_FILTRO_LOTES = (
+    " where (cast(:cuenta as uuid) is null or l.cuenta_id = :cuenta)"
+    " and (cast(:estado as text) is null or l.estado_derivado = :estado)"
+)
+_TOTAL_LOTES = text("select count(*)" + _LOTES + _FILTRO_LOTES)
+_PAGINA_LOTES = text(
+    _COLUMNAS_LOTE  # noqa: S608 (constantes)
+    + ", l.cerrado_en, l.salida_en,"
+    " (select count(*) from app.lote_devolucion_bultos x where x.lote_id = l.id) as bultos,"
+    " case when l.estado_derivado = 'CON_DIFERENCIAS' then"
+    "   (select count(*) from app.lote_devolucion_bultos x join app.bultos b on b.id = x.bulto_id"
+    "     where x.lote_id = l.id and b.estado = 'EN_DEVOLUCION')"
+    " else 0 end as diferencias"
+    + _LOTES
+    + _FILTRO_LOTES
+    + " order by l.creado_en desc, l.numero desc offset :pos limit :lim"
+)
+_FICHA = text(
+    _COLUMNAS_LOTE
+    + ", u.nombre as abierto_por_nombre, l.cerrado_en, l.anulado_en, l.motivo_anulacion"
+    + _LOTES
+    + " left join app.usuarios u on u.id = l.abierto_por where l.id = :l"
+)
+
+
+def listar_lotes(
+    s: Session, *, cuenta_id: uuid.UUID | None, estado: EstadoLote | None, posicion: int, limite: int
+) -> PaginaLotes:
+    """Lotes, el más reciente primero; `estado` es el que se muestra, derivado incluido."""
+    p = {"cuenta": cuenta_id, "estado": estado}
+    total = s.execute(_TOTAL_LOTES, p).scalar_one()
+    filas = s.execute(_PAGINA_LOTES, {**p, "pos": posicion, "lim": limite}).mappings()
+    items = [LoteFilaOut.model_validate(dict(f)) for f in filas]
+    return PaginaLotes(total=total, posicion=posicion, limite=limite, items=items)
+
+
+def _bultos(
+    s: Session,
+    lote_id: uuid.UUID,
+    estado: EstadoLote,
+    *,
+    solo_cambiados: bool = False,
+    posicion: int = 0,
+    limite: int | None = None,
+) -> list[BultoLoteOut]:
+    """Los bultos de un lote que se muestra como `estado`; sin `limite`, todos."""
+    p = {
+        "l": lote_id,
+        "solo_cambiados": solo_cambiados,
+        "pos": posicion,
+        "lim": limite,
+        **PARAMETROS_RIGE,
+    }
+    salida = []
+    for f in s.execute(_BULTOS_LOTE, p):
+        marcas: list[MarcaBulto] = []
+        if estado == "CON_DIFERENCIAS" and f.estado_operativo == "EN_DEVOLUCION":
+            marcas.append("DIFERENCIA")
+        if f.por_imile:
+            marcas.append("ENTREGADO_POR_IMILE")
+        salida.append(
+            BultoLoteOut(
+                bulto_id=f.bulto_id,
+                envio_id=f.envio_id,
+                guia=f.guia,
+                referencia=f.referencia,
+                codigo_mostrado=codigo_de(f, f.guia),
+                estado_operativo=f.estado_operativo,
+                motivo=f.motivo,
+                leido_por_nombre=f.leido_por_nombre,
+                leido_en=f.leido_en,
+                marcas=marcas,
+            )
+        )
+    return salida
+
+
+def listar_bultos(s: Session, lote_id: uuid.UUID, *, posicion: int, limite: int) -> PaginaBultosLote:
+    """Los bultos del lote, por guía (404 si el lote no existe)."""
+    estado = resumen(s, lote_id).estado
+    total = s.execute(_TOTAL_BULTOS, {"l": lote_id}).scalar_one()
+    items = _bultos(s, lote_id, estado, posicion=posicion, limite=limite)
+    return PaginaBultosLote(total=total, posicion=posicion, limite=limite, items=items)
+
+
+def listar_faltantes(s: Session, lote_id: uuid.UUID, *, posicion: int, limite: int) -> PaginaFaltantes:
+    """Envíos con bultos por escanear de un lote abierto, incompletos primero; en los demás estados, ninguno
+    (404 si el lote no existe)."""
+    lote = resumen(s, lote_id)
+    if lote.estado != "ABIERTO":
+        return PaginaFaltantes(total=0, posicion=posicion, limite=limite, items=[])
+    p = {"l": lote_id, "c": lote.cuenta_id, **PARAMETROS_RIGE}
+    total = s.execute(_TOTAL_FALTANTES, p).scalar_one()
+    filas = s.execute(_FALTANTES, {**p, "pos": posicion, "lim": limite}).mappings()
+    items = [FaltanteOut.model_validate(dict(f)) for f in filas]
+    return PaginaFaltantes(total=total, posicion=posicion, limite=limite, items=items)
+
+
+def razones_cierre(en_lote: int, incompletos: int, cambiaron: int) -> list[RazonCierreOut]:
+    """Por qué un lote abierto no se puede cerrar, con su cantidad. Pura."""
+    if en_lote == 0:
+        return [RazonCierreOut(codigo="VACIO", cantidad=0)]
+    razones = []
+    if incompletos:
+        razones.append(RazonCierreOut(codigo="INCOMPLETOS", cantidad=incompletos))
+    if cambiaron:
+        razones.append(RazonCierreOut(codigo="CAMBIARON", cantidad=cambiaron))
+    return razones
+
+
+def acciones_del_lote(estado: EstadoLote) -> list[AccionLote]:
+    """Lo que la consola puede ofrecer (regla 5) según el estado que se muestra. Pura."""
+    if estado == "ABIERTO":
+        return ["ESCANEAR", "CERRAR", "ANULAR", "EDITAR_REFERENCIA"]
+    return [] if estado in ESTADOS_TERMINADOS else ["EDITAR_REFERENCIA"]
+
+
+def detalle(s: Session, lote_id: uuid.UUID) -> LoteDetalleOut:
+    """La ficha del lote con su avance y lo que impide cerrarlo (404 si no existe)."""
+    fila = s.execute(_FICHA, {"l": lote_id}).mappings().one_or_none()
+    if fila is None:
+        raise LoteNoEncontrado()
+    estado: EstadoLote = fila["estado"]
+    cambiaron: list[BultoLoteOut] = []
+    razones: list[RazonCierreOut] = []
+    para_otro = 0
+    if estado == "ABIERTO":
+        c = cifras(s, lote_id, fila["cuenta_id"])
+        avance = AvanceLoteOut.model_validate(dict(c))
+        para_otro = c["envios_para_otro_lote"]
+        cambiaron = _bultos(s, lote_id, estado, solo_cambiados=True)
+        razones = razones_cierre(avance.en_lote, avance.envios_incompletos, len(cambiaron))
+    else:
+        total = s.execute(_TOTAL_BULTOS, {"l": lote_id}).scalar_one()
+        avance = AvanceLoteOut(en_lote=total, por_escanear=0, envios_incompletos=0)
+    return LoteDetalleOut(
+        **fila,
+        avance=avance,
+        puede_cerrar=estado == "ABIERTO" and not razones,
+        razones=razones,
+        cambiaron=cambiaron,
+        envios_para_otro_lote=para_otro,
+        acciones_permitidas=acciones_del_lote(estado),
+    )
