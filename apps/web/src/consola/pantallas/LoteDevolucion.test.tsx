@@ -41,6 +41,11 @@ function ficha(extra: Record<string, unknown> = {}) {
     envios_para_otro_lote: 0,
     acta: null,
     pdf_listo: false,
+    salida: null,
+    correo: null,
+    recibos: [],
+    diferencias: [],
+    entregados_por_imile: [],
     acciones_permitidas: ["ESCANEAR", "CERRAR", "ANULAR", "EDITAR_REFERENCIA"],
     ...extra,
   };

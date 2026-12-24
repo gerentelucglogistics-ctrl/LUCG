@@ -5,12 +5,12 @@ import { useIntencion } from "../lib/clave";
 import { EstadoConsulta, LineaSinConexion, PieFormulario } from "../lib/componentes";
 import { useAccionesDevolucion, useLoteDevolucion, useReferenciaLote } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
-import { fechaHora } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import { TEXTOS_CERRADO, TEXTOS_LOTE, textoErrorDevolucion } from "../lib/textosDevolucion";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { EstadoLoteInsignia } from "./Devoluciones";
 import { LoteAbierto, type FichaLote } from "./LoteAbierto";
+import { AccionesLoteCerrado, LoteCerrado } from "./LoteCerrado";
 
 // Página de un lote de devolución (4.1; UI-SPEC, superficies 3 y 4): encabezado común y la vista según el estado que
 // manda la API. Aquí no se decide nada del lote (regla 5).
@@ -69,9 +69,16 @@ function Lote({ lote }: { lote: FichaLote }) {
   const [cerradoAqui, setCerradoAqui] = useState<number | null>(null);
   const abierto = lote.estado === "ABIERTO" && !cerradoPorOtro && cerradoAqui === null;
 
+  // Con la ficha aún en ABIERTO (cierre recién respondido) la vista cerrada espera al refresco.
+  const cerrado = lote.estado !== "ABIERTO" && lote.estado !== "ANULADO";
+
+  // Los huecos son fijos: al pasar de abierto a cerrado no se desmontan el encabezado ni los avisos.
   return (
     <div className="flex flex-col gap-4">
-      <Encabezado lote={lote} campo={campo} editando={editando} alEditar={setEditando} />
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <Encabezado lote={lote} campo={campo} editando={editando} alEditar={setEditando} />
+        {cerrado ? <AccionesLoteCerrado lote={lote} /> : null}
+      </div>
       {cerradoPorOtro ? <Aviso tipo="alerta">{T.cerradoPorOtro}</Aviso> : null}
       {cerradoAqui !== null ? <Aviso tipo="ok">{T.cerrado(lote.acta?.numero ?? cerradoAqui)}</Aviso> : null}
       {abierto ? (
@@ -87,7 +94,7 @@ function Lote({ lote }: { lote: FichaLote }) {
       {lote.estado === "ANULADO" && lote.anulado_en ? (
         <Aviso tipo="alerta">{TEXTOS_CERRADO.anulado(lote.anulado_en, lote.motivo_anulacion ?? "")}</Aviso>
       ) : null}
-      {lote.acta ? <DatosActa acta={lote.acta} /> : null}
+      {cerrado ? <LoteCerrado lote={lote} /> : null}
     </div>
   );
 }
@@ -166,28 +173,5 @@ function DialogoReferencia({ lote, alCerrar }: { lote: FichaLote; alCerrar: () =
       <LineaSinConexion />
       {guardar.isError ? <Aviso tipo="error">{textoErrorDevolucion(guardar.error, T.falloReferencia)}</Aviso> : null}
     </Dialogo>
-  );
-}
-
-/** Lo que la ficha ya trae del acta; el resto de la vista cerrada (salida, recibos, bultos) va aparte. */
-function DatosActa({ acta }: { acta: NonNullable<FichaLote["acta"]> }) {
-  const datos: [string, ReactNode][] = [
-    [TEXTOS_CERRADO.cerradaEl, fechaHora(acta.cerrada_en)],
-    [TEXTOS_CERRADO.cerradaPor, acta.cerrada_por_nombre ?? "—"],
-    [TEXTOS_CERRADO.envios, acta.envios],
-    [TEXTOS_CERRADO.bultos, acta.bultos],
-  ];
-  return (
-    <section className="flex flex-col gap-3 rounded-tarjeta border border-line bg-white p-4 shadow-tarjeta">
-      <h2 className="font-display text-xl font-bold text-navy-900">{TEXTOS_CERRADO.acta(acta.numero)}</h2>
-      <dl className="grid gap-4 sm:grid-cols-4">
-        {datos.map(([termino, valor]) => (
-          <div key={termino} className="flex flex-col gap-1">
-            <dt className="text-sm text-muted">{termino}</dt>
-            <dd className="text-base font-bold text-ink">{valor}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
   );
 }
