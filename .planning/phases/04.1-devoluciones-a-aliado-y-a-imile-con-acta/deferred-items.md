@@ -32,3 +32,14 @@
 - `CierreMes.test.tsx`, «los enlaces de un bloqueo abren la cuenta del ítem»: falló una vez al correr la suite web en tres
   partes simultáneas (no encontró el enlace a tiempo). Pasó sola con su archivo y en la parte repetida. Es anterior a este
   plan. Posible prueba inestable con la máquina cargada.
+
+## Plan 20
+
+Vistos en Chromium al recorrer las pantallas; ninguno rompe el flujo.
+
+- Marco de la consola (anterior a 4.1): el encabezado muestra el id del usuario de prueba en vez de su nombre y a 412 px el
+  selector «Cuenta» queda recortado y tapa parte del logo.
+- Detalle de un envío «Devuelto al remitente»: siguen saliendo «Retener» y «Corregir zona». No se probó qué responde la API.
+- «Reenviar» sin correos en la cuenta: el 409 SIN_DESTINATARIOS añade un segundo aviso que repite el de arriba.
+- «Confirmar recibo»: el error de un campo ya corregido sigue visible hasta volver a pulsar «Confirmar recibo».
+- Lista de lotes a 768 y 1024 px: la página queda 1 px más ancha que la ventana.
