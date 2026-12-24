@@ -41,6 +41,9 @@ export const ESTADO_LOTE: Record<EstadoLote, { texto: string; punto: string }> =
   ANULADO: { texto: "Anulado", punto: "bg-muted" },
 };
 
+/** Tope de los motivos que se escriben; es el de la API, que lo vuelve a exigir. */
+export const MAX_MOTIVO = 500;
+
 // --- «Devolver» y «Cancelar devolución» -------------------------------------------------------------------
 
 export const TEXTOS_DEVOLVER = {
@@ -104,6 +107,8 @@ export const TEXTOS_DEVOLUCIONES = {
   pestanas: { porDevolver: "Por devolver", lotes: "Lotes", marcar: "Marcar envíos" },
   filtroCuenta: "Cuenta",
   filtroMotivo: "Motivo",
+  /** Filtra por un motivo que la lista no trae: ya nadie lo tiene, o no se pudieron cargar. */
+  motivoDelFiltro: "Motivo del filtro",
   filtroEstado: "Estado",
   limpiar: "Limpiar filtros",
   porDevolver: {
@@ -270,6 +275,9 @@ export const TEXTOS_LOTE = {
   anularCuerpo: "El lote se anula y no se emite acta. Sus envíos siguen por devolver.",
   volverDialogo: "Volver",
   cerradoPorOtro: "El lote ya se cerró. La última lectura no se registró.",
+  anuladoPorOtro: "El lote se anuló. La última lectura no se registró.",
+  /** Mientras la ficha se refresca no se sabe si se cerró o se anuló. */
+  yaNoAbierto: "El lote ya no está abierto. La última lectura no se registró.",
   noEncontrado: "No encontramos ese lote.",
   irALotes: "Lotes",
   sinRed: "Armar el lote necesita conexión. Las lecturas no se guardan sin red: espera a que vuelva.",
@@ -409,6 +417,7 @@ export const TEXTOS_SALIDA = {
   custodia: "Los bultos siguen en custodia de bodega hasta que se confirme el recibo.",
   volver: "Volver",
   fallo: "No pudimos registrar la salida. Revisa la conexión e inténtalo de nuevo.",
+  loteCambio: "El lote cambió y la salida no se registró. Cierra esta ventana, actualiza la página y vuelve a intentarlo.",
 } as const;
 
 export const TEXTOS_CORREO = {
@@ -508,6 +517,7 @@ const TEXTO_ERROR: Record<string, string> = {
   LOTE_NO_ENCONTRADO: TEXTOS_LOTE.noEncontrado,
   LOTE_YA_ABIERTO: "Ya hay un lote abierto de esta cuenta.",
   LOTE_NO_ABIERTO: "El lote ya no está abierto. Actualiza la página.",
+  LOTE_OCUPADO: "Otra persona está trabajando en este lote. Espera unos segundos y vuelve a intentarlo.",
   LOTE_LLENO: "El lote ya tiene el máximo de bultos. Ciérralo y abre otro.",
   LOTE_VACIO: RAZON_CIERRE.VACIO(0),
   LOTE_CAMBIO: "El lote cambió y no se cerró. Quita los bultos marcados y vuelve a cerrar.",
@@ -553,7 +563,10 @@ export function loteAbiertoDelRechazo(e: unknown): { id: string; numero: number 
   return typeof id === "string" && typeof numero === "number" ? { id, numero } : undefined;
 }
 
-/** Texto de un rechazo por su código estable; sin código conocido, el `detail` de la API o `porDefecto`. */
+/**
+ * Texto de un rechazo por su código estable; sin código conocido, lo que dijo la validación de la API (p. ej. un tope),
+ * su `detail` o `porDefecto`.
+ */
 export function textoErrorDevolucion(e: unknown, porDefecto: string): string {
   if (e instanceof ErrorApi) {
     if (e.status === 403) return "Tu usuario no puede hacer esta acción.";
@@ -564,7 +577,7 @@ export function textoErrorDevolucion(e: unknown, porDefecto: string): string {
     if (e.message === "LOTE_CAMBIO" && bultosDelRechazo(e).some((b) => b.razon === "POR_ESCANEAR")) {
       return LOTE_CAMBIO_POR_ESCANEAR;
     }
-    const texto = TEXTO_ERROR[e.message];
+    const texto = TEXTO_ERROR[e.message] ?? Object.values(e.campos)[0];
     if (texto) return texto;
   }
   return textoError(e, porDefecto);

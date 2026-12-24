@@ -346,3 +346,18 @@ describe("Marcar envíos: marcar (D-04, D-05)", () => {
     expect(codigos()).toEqual(["A"]);
   });
 });
+
+describe("Marcar envíos: la clave tras un éxito (H-02)", () => {
+  it("marcar otra vez el mismo envío es otra intención y lleva otra clave", async () => {
+    await abrir();
+    for (const veces of [1, 2]) {
+      await leer("A");
+      await waitFor(() => expect(marcar()).toBeEnabled());
+      await confirmar();
+      expect(await screen.findByText("1 envío quedó por devolver.")).toBeInTheDocument();
+      expect(claves()).toHaveLength(veces);
+    }
+    expect(cuerpos(MARCAS)[1]).toEqual(cuerpos(MARCAS)[0]);
+    expect(claves()[1]).not.toBe(claves()[0]);
+  });
+});

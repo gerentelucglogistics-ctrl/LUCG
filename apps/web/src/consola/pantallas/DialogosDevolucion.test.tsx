@@ -1,11 +1,13 @@
 import { onlineManager } from "@tanstack/react-query";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "../lib/prueba";
+import type { AccionDevolucion } from "../lib/consultas";
 import {
+  BotonesDevolucion,
   DialogoAbrirLote,
   DialogoCancelarDevolucion,
   DialogoDevolver,
@@ -133,6 +135,23 @@ describe("DialogoDevolver", () => {
     expect(within(dialogo()).queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("si el motivo pasa a ser derivado con el diálogo abierto, el reintento ya no manda el elegido (L-01)", async () => {
+    respuestaPropuesta = () => ({ data: propuesta({ motivo_derivado: null }) });
+    POST.mockImplementationOnce(async () => {
+      respuestaPropuesta = () => ({ data: propuesta() });
+      return rechazo("MOTIVO_INVALIDO", 422);
+    }).mockResolvedValue(OK);
+    const alDevuelto = abrir();
+    await screen.findByRole("combobox", { name: "Motivo" });
+    await elegir("Motivo", "Bulto dañado");
+    await userEvent.click(boton("Devolver envío"));
+    expect(await within(dialogo()).findByDisplayValue("Rechazado · CRC: Rehusado")).toBeInTheDocument();
+    await waitFor(() => expect(boton("Devolver envío")).toBeEnabled());
+    await userEvent.click(boton("Devolver envío"));
+    await waitFor(() => expect(alDevuelto).toHaveBeenCalledOnce());
+    expect(cuerpos()).toEqual([{ motivo_codigo: "DANADO" }, {}]);
+  });
+
   it("la propuesta que falla muestra «Reintentar» y el botón de confirmar deshabilitado", async () => {
     respuestaPropuesta = () => rechazo("ERROR", 500);
     abrir();
@@ -204,6 +223,50 @@ describe("DialogoCancelarDevolucion (D-06)", () => {
     await userEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
     expect(claves()[1]).toBe(claves()[0]);
     expect(alCancelada).toHaveBeenCalledOnce();
+  });
+
+  it("cancelar otra vez con el mismo motivo tras un éxito lleva otra clave (H-02)", async () => {
+    POST.mockResolvedValue(OK);
+    const alCancelada = vi.fn();
+    function ConReapertura() {
+      const [envio, setEnvio] = useState<typeof ENVIO | null>(ENVIO);
+      return (
+        <>
+          <button onClick={() => setEnvio(ENVIO)}>abrir</button>
+          <DialogoCancelarDevolucion envio={envio} alCerrar={() => setEnvio(null)} alCancelada={alCancelada} />
+        </>
+      );
+    }
+    renderConConsulta(<ConReapertura />);
+    await confirmar();
+    await waitFor(() => expect(alCancelada).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole("button", { name: "abrir" }));
+    await confirmar();
+    await waitFor(() => expect(alCancelada).toHaveBeenCalledTimes(2));
+    expect(cuerpos()[1]).toEqual(cuerpos()[0]);
+    expect(claves()[1]).not.toBe(claves()[0]);
+  });
+
+  it("el motivo no pasa del tope, y si la API lo rechaza se dice por qué (M-02)", async () => {
+    POST.mockResolvedValue(
+      rechazo("VALIDACION", 422, { detail: [{ loc: ["body", "motivo"], msg: "Debe tener como máximo 500 caracteres." }] }),
+    );
+    renderConConsulta(<Prueba alCancelada={vi.fn()} />);
+    expect(within(screen.getByRole("alertdialog")).getByLabelText("Motivo")).toHaveAttribute("maxlength", "500");
+    await confirmar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Debe tener como máximo 500 caracteres.");
+  });
+});
+
+describe("BotonesDevolucion", () => {
+  it("al pasar de «Devolver» a «Cancelar devolución» el botón conserva el foco (L-04)", async () => {
+    function Fila() {
+      const [accion, setAccion] = useState<AccionDevolucion>("DEVOLVER");
+      return <BotonesDevolucion envio={ENVIO} acciones={[accion]} disabled={false} alElegir={() => setAccion("CANCELAR")} />;
+    }
+    renderConConsulta(<Fila />);
+    await userEvent.click(screen.getByRole("button", { name: "Devolver LUCG-0001" }));
+    expect(screen.getByRole("button", { name: "Cancelar devolución LUCG-0001" })).toHaveFocus();
   });
 });
 
@@ -308,6 +371,24 @@ describe("DialogoSalidaLote (D-09)", () => {
     expect(cuerpos()).toEqual([{ modalidad: "CUENTA_RECOGE", salida_en: "2026-12-24T10:00:00-05:00" }]);
     expect(await within(dialogo()).findByText(/La hora de salida no es válida/)).toBeInTheDocument();
     expect(within(dialogo()).getByLabelText(HORA)).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialogo()).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("si el lote ya estaba listo, dejarlo listo otra vez dice que cambió en vez de callar (M-01)", async () => {
+    POST.mockResolvedValue(rechazo("HORA_SALIDA_INVALIDA", 422));
+    abrir();
+    await userEvent.click(within(dialogo()).getByRole("radio", { name: /La cuenta lo recoge en bodega/ }));
+    await userEvent.click(boton("Dejar listo para recoger"));
+    expect(await within(dialogo()).findByRole("alert")).toHaveTextContent("El lote cambió y la salida no se registró.");
+  });
+
+  it("cambiar de modalidad quita el rechazo de la anterior", async () => {
+    POST.mockResolvedValue(rechazo("HORA_SALIDA_INVALIDA", 422));
+    abrir();
+    await userEvent.click(within(dialogo()).getByRole("radio", { name: /LUCG lo envía/ }));
+    await userEvent.click(boton("Registrar salida"));
+    expect(await within(dialogo()).findByText(/La hora de salida no es válida/)).toBeInTheDocument();
+    await userEvent.click(within(dialogo()).getByRole("radio", { name: /La cuenta lo recoge en bodega/ }));
     expect(within(dialogo()).queryByRole("alert")).not.toBeInTheDocument();
   });
 

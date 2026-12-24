@@ -19,10 +19,11 @@ import {
   TEXTOS_DEVOLVER,
   TEXTOS_LOTE,
   TEXTOS_MARCAR,
+  textoErrorDevolucion,
   textoResultadoConsulta,
 } from "../lib/textosDevolucion";
 import { useEnLinea } from "../lib/useEnLinea";
-import { textoRechazo, type Fila, type useListaPorMarcar } from "../lib/useListaPorMarcar";
+import type { Fila, useListaPorMarcar } from "../lib/useListaPorMarcar";
 
 // «Marcar envíos» (D-05; UI-SPEC, superficie 2): se leen o pegan guías, la API dice qué pasaría con cada una y se marcan
 // juntas. El navegador solo separa el texto, recorta y quita repetidos exactos: el tope, los resultados y el motivo
@@ -291,7 +292,7 @@ function DialogoPegar({
     } catch (e) {
       if (!sigueAbierto()) return;
       setOcupado(false);
-      setError(textoRechazo(e, T.falloConsulta));
+      setError(textoErrorDevolucion(e, T.falloConsulta));
     }
   }
 

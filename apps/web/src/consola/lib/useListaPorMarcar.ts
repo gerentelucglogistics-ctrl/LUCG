@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useIntencion } from "./clave";
 import { useConsultarCodigos, useMarcarDevoluciones } from "./consultas";
-import { ErrorApi, esError4xx } from "./errores";
+import { esError4xx } from "./errores";
 import { senalLectura } from "./senal";
 import { TEXTOS_MARCAR as T, textoErrorDevolucion } from "./textosDevolucion";
 
@@ -15,11 +15,6 @@ export type Fila = { codigo: string; peticion: number } & (
   | { estado: "sin-consultar"; fallo?: string }
   | { estado: "consultado"; consultado: Consultado }
 );
-
-/** El rechazo de validación de la API (p. ej. el tope) o el texto del código. */
-export function textoRechazo(e: unknown, porDefecto: string): string {
-  return (e instanceof ErrorApi ? Object.values(e.campos)[0] : undefined) ?? textoErrorDevolucion(e, porDefecto);
-}
 
 export function useListaPorMarcar() {
   const [filas, setFilas] = useState<Fila[]>([]);
@@ -54,7 +49,7 @@ export function useListaPorMarcar() {
       aplicar((i) => ({ codigo: codigos[i]!, peticion, estado: "consultado", consultado: resultados[i]! }));
       return resultados;
     } catch (e) {
-      const fallo = esError4xx(e) ? textoRechazo(e, "") : undefined;
+      const fallo = esError4xx(e) ? textoErrorDevolucion(e, "") : undefined;
       aplicar((i) => ({ codigo: codigos[i]!, peticion, estado: "sin-consultar", fallo }));
       return null;
     }
@@ -92,10 +87,12 @@ export function useListaPorMarcar() {
 
   function marcar(cuerpo: { envios: string[]; motivo_codigo?: string; observacion?: string }) {
     setExito(null);
+    const { clave } = intencion(cuerpo);
     marcado.mutate(
-      { ...cuerpo, clave: intencion(cuerpo).clave },
+      { ...cuerpo, clave },
       {
         onSuccess: (r) => {
+          intencion.olvidar(clave);
           const marcas = new Map(r.envios.map((m) => [m.envio_id, m]));
           // Salen los marcados; los demás quedan con lo que dijo la API al marcar.
           setFilas((f) =>
@@ -124,7 +121,7 @@ export function useListaPorMarcar() {
     setObservacion,
     exito,
     marcando: marcado.isPending,
-    falloMarcar: marcado.isError ? textoRechazo(marcado.error, T.fallo) : null,
+    falloMarcar: marcado.isError ? textoErrorDevolucion(marcado.error, T.fallo) : null,
     leer,
     pegar,
     reintentar,

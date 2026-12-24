@@ -157,6 +157,28 @@ describe("useLoteDevolucion", () => {
     expect(GET).toHaveBeenCalledTimes(2);
   });
 
+  it("con el correo pendiente sondea hasta que sale, con tope", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const conCorreo = (estado: string) => ficha({ pdf_listo: true, correo: { estado } });
+    GET.mockResolvedValueOnce(conCorreo("PENDIENTE")).mockResolvedValue(conCorreo("ENVIADA"));
+    const { result, unmount } = montar();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() => expect(result.current.data?.correo?.estado).toBe("ENVIADA"));
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(GET).toHaveBeenCalledTimes(2);
+    unmount();
+
+    GET.mockReset().mockResolvedValue(conCorreo("PENDIENTE"));
+    const otra = montar();
+    await waitFor(() => expect(otra.result.current.data).toBeDefined());
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+    const hasta = GET.mock.calls.length;
+    expect(hasta).toBeGreaterThan(5);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(GET).toHaveBeenCalledTimes(hasta);
+  });
+
   it("con el lote abierto (sin acta) no sondea", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     GET.mockResolvedValue(ficha({ acta: null }));
@@ -233,6 +255,20 @@ describe("textos de devoluciones", () => {
     expect(textoErrorDevolucion(new ErrorApi(409, "OTRA_COSA"), "Por defecto")).toBe("Por defecto");
     expect(textoErrorDevolucion(new Error("red"), "Por defecto")).toBe("Por defecto");
     expect(textoErrorDevolucion(new ErrorApi(403, "SIN_PERMISO"), "Por defecto")).toBe("Tu usuario no puede hacer esta acción.");
+  });
+
+  it("LOTE_OCUPADO dice que otra persona tiene el lote", () => {
+    expect(textoErrorDevolucion(new ErrorApi(409, "LOTE_OCUPADO"), "x")).toBe(
+      "Otra persona está trabajando en este lote. Espera unos segundos y vuelve a intentarlo.",
+    );
+  });
+
+  it("un rechazo de validación dice lo que dijo la API; un código conocido conserva su texto", () => {
+    const campos = { motivo: "Debe tener como máximo 500 caracteres." };
+    expect(textoErrorDevolucion(new ErrorApi(422, "VALIDACION", undefined, undefined, campos), "x")).toBe(campos.motivo);
+    expect(textoErrorDevolucion(new ErrorApi(422, "MOTIVO_REQUERIDO", undefined, undefined, campos), "x")).toBe(
+      "Elige el motivo de la devolución.",
+    );
   });
 
   it("LOTE_LLENO dice el tope que manda la API", () => {

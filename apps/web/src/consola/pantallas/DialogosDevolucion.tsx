@@ -16,6 +16,7 @@ import { ErrorApi } from "../lib/errores";
 import { fechaHora, horaBogotaAIso } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import {
+  MAX_MOTIVO,
   MODALIDAD_SALIDA,
   TEXTOS_ABRIR_LOTE,
   TEXTOS_CANCELAR,
@@ -68,7 +69,8 @@ function ContenidoDevolver({ envio, alCerrar, alDevuelto }: PropsDevolver & { en
 
   function guardar() {
     if (!p) return;
-    const elegido = p.motivos.find((m) => m.codigo === motivo);
+    // Si el motivo pasó a ser derivado con el diálogo abierto, lo elegido antes ya no va.
+    const elegido = p.motivo_derivado ? undefined : p.motivos.find((m) => m.codigo === motivo);
     const nota = opcional(observacion);
     const faltan = {
       motivo: !p.motivo_derivado && !elegido ? T.faltaMotivo : undefined,
@@ -178,9 +180,15 @@ export function DialogoCancelarDevolucion({ envio, alCerrar, alCancelada }: Prop
   function enviar(nuevo: { envio: EnvioDevolucion; motivo: string }) {
     setIntento(nuevo);
     const datos = { envio_id: nuevo.envio.envio_id, motivo: nuevo.motivo };
+    const { clave } = intencion(datos);
     cancelar.mutate(
-      { ...datos, clave: intencion(datos).clave },
-      { onSuccess: () => alCancelada(T.exito(nuevo.envio.guia)) },
+      { ...datos, clave },
+      {
+        onSuccess: () => {
+          intencion.olvidar(clave);
+          alCancelada(T.exito(nuevo.envio.guia));
+        },
+      },
     );
   }
 
@@ -231,6 +239,7 @@ function ConfirmacionCancelar({
       textoConfirmar={T.confirmar}
       variante="peligro"
       pideMotivo
+      maxMotivo={MAX_MOTIVO}
       alConfirmar={(motivo) => motivo && alConfirmar(motivo)}
     />
   );
@@ -250,11 +259,12 @@ export function BotonesDevolucion({
   disabled: boolean;
   alElegir: (decision: DecisionDevolucion) => void;
 }) {
-  return acciones.map((accion) => {
+  return acciones.map((accion, i) => {
     const devolver = accion === "DEVOLVER";
     return (
       <Boton
-        key={accion}
+        // Por posición: al terminar, el botón pasa a ser el de la otra acción sin desmontarse y conserva el foco.
+        key={i}
         variante="secundario"
         disabled={disabled}
         aria-label={(devolver ? TEXTOS_DEVOLVER : TEXTOS_CANCELAR).nombreBoton(envio.guia)}
@@ -428,8 +438,9 @@ function ContenidoSalida({ lote, alCerrar, alRegistrada }: Omit<PropsSalida, "ab
   }
 
   const api = salida.error instanceof ErrorApi ? salida.error : undefined;
-  const errorHora =
+  const rechazoHora =
     api?.message === "HORA_SALIDA_INVALIDA" ? textoErrorDevolucion(api, T.fallo) : api?.campos.salida_en;
+  const errorHora = pideHora ? rechazoHora : undefined;
   const conErrorDeCampo =
     errorHora ?? api?.campos.transportador ?? api?.campos.placa ?? api?.campos.guia_transportador;
   const campo = (nombre: keyof typeof datos, etiqueta: string) => (
@@ -463,7 +474,11 @@ function ContenidoSalida({ lote, alCerrar, alRegistrada }: Omit<PropsSalida, "ab
         <GrupoOpciones
           etiqueta={T.modalidad}
           valor={modalidad}
-          alCambiar={(v) => setModalidad(v as ModalidadSalida)}
+          alCambiar={(v) => {
+            setModalidad(v as ModalidadSalida);
+            // El rechazo era de la otra modalidad.
+            if (salida.isError) salida.reset();
+          }}
           opciones={Object.entries(MODALIDAD_SALIDA).map(([valor, m]) => ({ valor, texto: m.texto, detalle: m.detalle }))}
         />
       )}
@@ -484,7 +499,10 @@ function ContenidoSalida({ lote, alCerrar, alRegistrada }: Omit<PropsSalida, "ab
         />
       ) : null}
       <LineaSinConexion />
-      {salida.isError && !conErrorDeCampo ? <Aviso tipo="error">{textoErrorDevolucion(salida.error, T.fallo)}</Aviso> : null}
+      {salida.isError && !conErrorDeCampo ? (
+        // La API exige la hora y aquí no se pide: el lote ya no está como cuando se abrió el diálogo.
+        <Aviso tipo="error">{rechazoHora ? T.loteCambio : textoErrorDevolucion(salida.error, T.fallo)}</Aviso>
+      ) : null}
     </Dialogo>
   );
 }
