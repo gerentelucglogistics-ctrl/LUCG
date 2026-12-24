@@ -26,6 +26,7 @@ prod. El resultado está en el resumen del run: operaciones, casos, 5xx, informa
 - Cualquier respuesta 5xx.
 - La sesión: no se pudo iniciar, `/yo` no responde como superadministrador antes o después, o más del 1 % de 401.
 - No poder afirmar que se probó: corrida incompleta, operación sin probar, petición sin respuesta o reporte ilegible.
+- Casi todo rechazado: más del 1 % de 429, o menos de la mitad de las lecturas sin id en la ruta con alguna respuesta 2xx.
 - «Cortado por tiempo»: la corrida no terminó en 240 s (el paso tiene además un tope de 5 minutos). Primero, mirar en el
   log si dev respondía lento y relanzar el run. Si se repite, bajar `max-examples` en `schemathesis.toml`; no subir los
   límites. Si al cortar había una petición colgada, puede faltar parte del resumen.

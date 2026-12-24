@@ -5,7 +5,8 @@
 
 El código de la herramienta no sirve para decidir: sale 1 con lo informativo y 0 con un token malo. Falla (sale 1) ante
 cualquier 5xx (D-04), sesión final distinta de `ok` o más del 1 % de respuestas 401 (D-05), y ante todo lo que impida
-afirmar que se probó: reporte ausente o ilegible, corrida incompleta, operación sin probar o petición sin respuesta.
+afirmar que se probó: reporte ausente o ilegible, corrida incompleta, operación sin probar, petición sin respuesta, más
+del 1 % de respuestas 429 o menos de la mitad de las lecturas sin id con alguna respuesta 2xx.
 El resumen va a $GITHUB_STEP_SUMMARY si existe y si no a la salida estándar. Solo biblioteca estándar.
 """
 
@@ -21,6 +22,7 @@ CORTADA_POR_TIEMPO = 124
 ESCRITURAS = ("POST", "PUT", "PATCH", "DELETE")
 LARGO_CUERPO = 500
 LARGO_RUTA = 300
+FILTRADA = bool(os.environ.get("CONTRATO_OPERACION"))
 
 
 def leer_reporte(directorio: pathlib.Path, patron: str) -> str:
@@ -63,6 +65,7 @@ class Corrida:
         self.estados: Counter[int] = Counter()
         self.sin_respuesta: Counter[str] = Counter()
         self.escrituras: Counter[str] = Counter()
+        self.lecturas: dict[str, bool] = {}  # GET sin id en la ruta: si alguna respuesta fue 2xx
         self.con_5xx: dict[str, None] = {}  # operaciones, en orden de aparición
         self.lineas_5xx: list[str] = []
         self.informativos: Counter[str] = Counter()
@@ -83,6 +86,8 @@ class Corrida:
                 estado = int(respuesta["status_code"])
                 self.estados[estado] += 1
                 peticion = interaccion["request"]
+                if operacion.startswith("GET ") and "{" not in operacion:
+                    self.lecturas[operacion] = self.lecturas.get(operacion, False) or 200 <= estado < 300
                 if estado >= 500:
                     self.con_5xx[operacion] = None
                     self.lineas_5xx.append(linea_5xx(peticion, estado))
@@ -127,12 +132,20 @@ class Corrida:
             self.motivos.append("no hay ninguna respuesta registrada")
         if self.estados[401] * 100 > total:
             self.motivos.append(f"más del 1 % de respuestas 401 ({self.estados[401]} de {total}): la sesión no sirvió")
+        if self.estados[429] * 100 > total:
+            self.motivos.append(f"más del 1 % de respuestas 429 ({self.estados[429]} de {total}): la API limitó la corrida")
+        # Todo 403 o 404 tampoco prueba nada. Filtrada a una operación, eso puede ser lo normal.
+        if not FILTRADA and sum(self.lecturas.values()) * 2 < max(len(self.lecturas), 1):
+            self.motivos.append(f"pocas lecturas respondieron 2xx: {self.lecturas_2xx()}")
+
+    def lecturas_2xx(self) -> str:
+        return f"{sum(self.lecturas.values())} de {len(self.lecturas)} sin id en la ruta"
 
     def resumen(self, semilla: str) -> str:
         def dato(valor: object) -> object:
             return "sin dato" if valor is None else valor
 
-        filtrada = " (corrida filtrada con CONTRATO_OPERACION)" if os.environ.get("CONTRATO_OPERACION") else ""
+        filtrada = " (corrida filtrada con CONTRATO_OPERACION)" if FILTRADA else ""
         lineas = [
             "## Contrato de API (Schemathesis)",
             "",
@@ -144,6 +157,8 @@ class Corrida:
             f"- Casos: {self.casos}",
             f"- Respuestas 5xx: {sum(n for e, n in self.estados.items() if e >= 500)}",
             f"- Respuestas 401: {self.estados[401]}",
+            f"- Respuestas por estado: {', '.join(f'{e} ({n})' for e, n in sorted(self.estados.items()))}",
+            f"- Lecturas con 2xx: {self.lecturas_2xx()}",
             f"- Duración: {'sin dato' if self.duracion is None else f'{self.duracion:.0f} s'}",
             f"- Semilla: {semilla}",
             "- Las rutas del teléfono (`/hojas-ruta/mia*`, `/sync/eventos`, `/evidencias/{id}`) solo prueban su 403.",
@@ -156,8 +171,11 @@ class Corrida:
         ]
         if self.con_5xx:
             lineas += ["", "### Operaciones con 5xx", "Para repetir cada fallo, con las mismas variables:", "```bash"]
+            fases = os.environ.get("CONTRATO_FASES")
+            antes = f"CONTRATO_FASES={fases} " if fases else ""
+            entorno = os.environ.get("CONTRATO_ENTORNO", "dev")
             lineas += [
-                f"CONTRATO_SEMILLA={semilla} CONTRATO_OPERACION='{o}' bash scripts/contrato-api.sh dev"
+                f"{antes}CONTRATO_SEMILLA={semilla} CONTRATO_OPERACION='{o}' bash scripts/contrato-api.sh {entorno}"
                 for o in self.con_5xx
             ]
             lineas.append("```")

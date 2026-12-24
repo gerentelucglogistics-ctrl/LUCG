@@ -155,12 +155,13 @@ def grabados(eventos):
 
 
 def respuestas(estados):
-    """Cambia las interacciones de la primera operación por una por cada estado dado."""
+    """Deja una sola operación, la lectura `GET /api/v1/ok`, con una interacción por cada estado dado."""
 
     def cambio(eventos):
         primero, *resto = grabados(eventos)
         for otro in resto:
             otro["interactions"] = {}
+        primero["label"] = "GET /api/v1/ok"
         primero["interactions"] = {
             str(i): {"request": {"method": "GET", "uri": "http://x/api/v1/ok"}, "response": {"status_code": e}}
             for i, e in enumerate(estados)
@@ -173,7 +174,7 @@ def correr(nombre, directorio, herramienta=1, sesion="ok", esperado=0, contiene=
            a_archivo=False):
     global casos
     casos += 1
-    env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_STEP_SUMMARY", "CONTRATO_OPERACION")}
+    env = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY" and not k.startswith("CONTRATO_")}
     env.update(entorno or {})
     destino = temporal / f"resumen-{casos}.md"
     if a_archivo:
@@ -198,7 +199,7 @@ def correr(nombre, directorio, herramienta=1, sesion="ok", esperado=0, contiene=
 correr("solo informativos", reporte("informativos"), esperado=0,
        contiene=("VERDE", "Undocumented status code: 1", "Schema-valid request rejected: 1",
                  "Operaciones probadas: 3", "seleccionadas: 3", "excluidas: 1", "Casos: 27", "Respuestas 5xx: 0",
-                 "Respuestas 401: 0", "POST /api/v1/escritura: 3", f"Semilla: {SEMILLA}", "/sync/eventos"),
+                 "Respuestas 401: 0", "200 (1), 201 (3), 418 (1)", "Lecturas con 2xx: 1 de 2", "POST /api/v1/escritura: 3", f"Semilla: {SEMILLA}", "/sync/eventos"),
        no_contiene=("corrida filtrada", "Traceback"))
 correr("resumen a GITHUB_STEP_SUMMARY", reporte("informativos"), a_archivo=True, contiene=("VERDE", SEMILLA))
 correr("corrida filtrada", reporte("informativos"), entorno={"CONTRATO_OPERACION": "GET /api/v1/ok"},
@@ -206,8 +207,11 @@ correr("corrida filtrada", reporte("informativos"), entorno={"CONTRATO_OPERACION
 
 correr("500 real", reporte("error5xx"), esperado=1, a_archivo=True,
        contiene=("ROJO", SEMILLA, "peraciones", "excluidas", "Casos", "5xx", "GET /api/v1/falla",
-                 f"CONTRATO_SEMILLA={SEMILLA} CONTRATO_OPERACION='GET /api/v1/falla'"),
-       no_contiene=("cuerpo-de-respuesta",))
+                 f"CONTRATO_SEMILLA={SEMILLA} CONTRATO_OPERACION='GET /api/v1/falla' bash scripts/contrato-api.sh dev"),
+       no_contiene=("cuerpo-de-respuesta", "CONTRATO_FASES"))
+correr("500 en local con coverage", reporte("error5xx"), esperado=1,
+       entorno={"CONTRATO_ENTORNO": "local", "CONTRATO_FASES": "coverage,fuzzing"},
+       contiene=(f"CONTRATO_FASES=coverage,fuzzing CONTRATO_SEMILLA={SEMILLA}", "contrato-api.sh local"))
 
 d = reporte("informativos")
 cambiar_eventos(d, respuestas([503]))
@@ -267,6 +271,20 @@ correr("2 % de 401", d, esperado=1, contiene=("Respuestas 401: 2",))
 d = reporte("informativos")
 cambiar_eventos(d, respuestas([401] + [200] * 99))
 correr("1 % exacto de 401", d, esperado=0, contiene=("VERDE", "Respuestas 401: 1"))
+# Un verde exige haber llegado a la API de verdad: todo rechazado no prueba nada (D-05).
+for estado in (403, 404, 429):
+    d = reporte("informativos")
+    cambiar_eventos(d, respuestas([estado] * 50))
+    correr(f"todo {estado}", d, esperado=1, contiene=("ROJO", "pocas lecturas respondieron 2xx: 0 de 1"))
+d = reporte("informativos")
+cambiar_eventos(d, respuestas([404] * 50))
+correr("todo 404 en una corrida filtrada", d, entorno={"CONTRATO_OPERACION": "GET /api/v1/ok"}, contiene=("VERDE",))
+d = reporte("informativos")
+cambiar_eventos(d, respuestas([429] * 2 + [200] * 98))
+correr("2 % de 429", d, esperado=1, contiene=("respuestas 429 (2 de 100)",))
+d = reporte("informativos")
+cambiar_eventos(d, lambda ev: [g.update(label="GET /api/v1/otra/{id}") for g in grabados(ev)])
+correr("ninguna lectura sin id", d, esperado=1, contiene=("0 de 0",))
 correr("sesión final rota", reporte("informativos"), sesion="/yo respondió 401", esperado=1,
        contiene=("ROJO", "/yo respondió 401"))
 
@@ -467,6 +485,9 @@ dice "no se pudo instalar el grupo" "sin reporte muestra la salida"
 correr UV_FALSO_MODO=habla -- dev; caso "salida de la herramienta que sale con 2" 1 $?
 dice "salida de la herramienta" "muestra las últimas líneas"
 ! grep -q '^::error::' "$tmp/out" || fallar "la salida de la herramienta puede abrir comandos de workflow"
+TOKEN_LARGO="$TOKEN_PRUEBA$(printf 'x%.0s' {1..400})"
+correr UV_FALSO_MODO=habla FALSO_SESION="{\"access_token\":\"$TOKEN_LARGO\",\"expires_in\":3600}" -- dev
+caso "token más largo que el corte de línea" 1 $?; dice "Bearer ***" "token largo tapado"
 
 inicio=$SECONDS
 correr UV_FALSO_MODO=lento CONTRATO_LIMITE=1 -- dev; caso "corte por tiempo" 1 $?

@@ -105,11 +105,13 @@ herramienta=0
 # Sin reporte, su salida es lo único que dice qué pasó (por ejemplo, uv no pudo instalar el grupo y sale con 1).
 if { [ "$herramienta" != 0 ] && [ "$herramienta" != 1 ]; } || ! compgen -G "$tmp/reporte/*.json" >/dev/null; then
   echo "Últimas líneas de la herramienta (código ${herramienta}):"
-  tail -n 20 "$tmp/salida.txt" | cut -c1-300 | while IFS= read -r linea; do
-    # El prefijo impide que una línea se lea como comando de workflow.
-    printf '  | %s\n' "${linea//"$TOKEN"/***}"
+  tail -n 20 "$tmp/salida.txt" | while IFS= read -r linea; do
+    # Primero tapar y después cortar: un token cortado ya no coincide. El prefijo impide leerla como comando de workflow.
+    linea="${linea//"$TOKEN"/***}"
+    printf '  | %s\n' "${linea:0:300}"
   done
 fi
 
 comprobar_sesion
-python3 -I "$RAIZ/scripts/contrato-api/resumen.py" "$tmp/reporte" "$herramienta" "$SESION" "$SEMILLA"
+CONTRATO_ENTORNO="$ENTORNO" CONTRATO_FASES="$FASES" \
+  python3 -I "$RAIZ/scripts/contrato-api/resumen.py" "$tmp/reporte" "$herramienta" "$SESION" "$SEMILLA"

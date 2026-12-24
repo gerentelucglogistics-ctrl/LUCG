@@ -132,7 +132,7 @@ def _avisar_lote_rechazado(request: Request, codigos: Iterable[str]) -> None:
 def registrar_manejadores(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def _validacion(request: Request, e: RequestValidationError) -> JSONResponse:
-        # Solo los errores de un ítem (`body.items.N...`) traban la cola.
+        # Solo los errores de los ítems (la lista o uno de ellos) traban la cola.
         de_item = [err for err in e.errors() if tuple(err.get("loc", ()))[:2] == ("body", "items")]
         if de_item:
             _avisar_lote_rechazado(request, sorted({str(err.get("type")) for err in de_item}))
