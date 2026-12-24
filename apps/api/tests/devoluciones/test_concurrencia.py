@@ -19,16 +19,21 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from app.core.db import SessionLocal
+from app.core import storage
+from app.core.auth import principal_actual
+from app.core.db import SessionLocal, fijar_contexto
 from app.core.errors import ErrorDominio
-from app.modules.devoluciones import decisiones, lecturas, lotes
+from app.modules.devoluciones import candados, decisiones, lecturas, lotes
 from app.modules.devoluciones.esquemas import DevolverIn
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.hojas_ruta.asignacion import asignar
 from app.modules.hojas_ruta.esquemas import AsignacionIn
+from tests.conftest import StorageFalso
+from tests.devoluciones.ayudas_recibo import JPEG, hoy
 from tests.envios.conftest import Actores
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_actor
 from tests.fabricas_bodega import EnvioBultos, crear_envio_bultos
@@ -228,6 +233,98 @@ def test_dos_cierres_con_claves_distintas(engine_admin: Engine) -> None:
         resultado = correr(ventajas, _cerrar(e), _cerrar(e, "coordinador"))
         assert sorted(resultado) == ["CERRADO", "LOTE_NO_ABIERTO"]
         assert _comprobar(engine_admin, e, cerrado=True) == {x.envio_id for x in e.envios}
+
+
+def _ocupado(accion: Accion) -> str:
+    """El código de la acción, en su transacción, mientras otra tiene el lote."""
+    with pytest.raises(ErrorDominio) as error, SessionLocal() as s, s.begin():
+        accion(s)
+    assert error.value.status == 409
+    return error.value.codigo
+
+
+def test_con_el_lote_ocupado_no_se_espera_sin_limite(
+    engine_admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WR-03: cada espera ocupa una conexión del proceso. No escribe nada y la misma clave sirve después."""
+    monkeypatch.setattr(candados, "ESPERA_LOTE", "200ms")
+    e = preparar(engine_admin, envios=2, leidos=2)
+    clave = str(uuid.uuid4())
+
+    def cancelar(s: Session) -> str:
+        p = principal(e.actores, "coordinador")
+        envio = e.envios[0].envio_id
+        return decisiones.cancelar(s, p, envio_id=envio, motivo="Ya no se devuelve", clave=clave).estado
+
+    with Session(engine_admin) as otra:
+        otra.execute(text("select 1 from app.lotes_devolucion where id = :l for update"), {"l": e.lote})
+        inicio = time.monotonic()
+        assert [_ocupado(a) for a in (_cerrar(e, clave=clave), cancelar)] == ["LOTE_OCUPADO"] * 2
+        assert time.monotonic() - inicio < 5
+    _comprobar(engine_admin, e, cerrado=False)
+    with SessionLocal() as s, s.begin():
+        assert _cerrar(e, clave=clave)(s) == "CERRADO"
+    _comprobar(engine_admin, e, cerrado=True)
+
+
+def test_el_limite_de_espera_vale_solo_para_el_lote(engine_admin: Engine) -> None:
+    e = preparar(engine_admin, envios=1, leidos=1)
+    with SessionLocal() as s, s.begin():
+        fijar_contexto(s, principal(e.actores, "bodega"))
+        s.execute(text("set local lock_timeout = '7s'"))
+        lotes.bloquear_lote(s, e.lote)
+        assert s.execute(text("show lock_timeout")).scalar_one() == "7s"
+
+
+def test_storage_no_ocupa_una_conexion(
+    engine_admin: Engine, client: TestClient, storage_falso: StorageFalso, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WR-03: Storage puede tardar 30 s. Al subir el acta firmada y al registrar el recibo, la petición no
+    tiene ninguna conexión tomada mientras habla con él. Con las dependencias de verdad."""
+    e = preparar(engine_admin, envios=1, leidos=1)
+    with SessionLocal() as s, s.begin():
+        _cerrar(e)(s)
+        s.execute(
+            text(
+                "update app.lotes_devolucion set estado = 'CON_SALIDA', modalidad = 'LUCG_ENVIA',"
+                " salida_en = clock_timestamp(), salida_registrada_por = :u where id = :l"
+            ),
+            {"l": e.lote, "u": e.actores["bodega"]},
+        )
+    tomadas: list[tuple[str, int]] = []
+
+    def vigilar(nombre: str) -> None:
+        real = getattr(storage, nombre)
+
+        def _operacion(*args: Any) -> Any:
+            tomadas.append((nombre, SessionLocal.kw["bind"].pool.checkedout()))
+            return real(*args)
+
+        monkeypatch.setattr(storage, nombre, _operacion)
+
+    vigilar("subir")
+    vigilar("existe")
+    monkeypatch.setitem(
+        client.app.dependency_overrides,  # type: ignore[attr-defined]
+        principal_actual,
+        lambda: principal(e.actores, "coordinador"),
+    )
+    url = f"/api/v1/devoluciones/lotes/{e.lote}"
+    subida = client.post(f"{url}/acta-firmada", files={"archivo": ("acta", JPEG, "image/jpeg")})
+    assert subida.status_code == 201, subida.text
+    cuerpo = {
+        **subida.json(),
+        "recibio_nombre": "Quien Recibe Ficticio",
+        "fecha_recibo": hoy(),
+        "bultos": [str(e.envios[0].bultos[0])],
+    }
+    r = client.post(f"{url}/recibos", json=cuerpo, headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert r.status_code == 201, r.text
+    assert tomadas == [("subir", 0), ("existe", 0)]
+    [bulto] = _filas(
+        engine_admin, "select estado::text from app.bultos where id = :b", b=e.envios[0].bultos[0]
+    )
+    assert bulto.estado == "DEVUELTO_REMITENTE"  # la ruta confirmó
 
 
 def test_un_reenvio_que_llega_con_el_cierre_en_curso_recibe_la_misma_respuesta(engine_admin: Engine) -> None:

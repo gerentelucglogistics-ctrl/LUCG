@@ -79,6 +79,30 @@ def test_descargar_objeto_inexistente(
     assert e.value.codigo == "OBJETO_NO_ENCONTRADO"
 
 
+@pytest.mark.parametrize(
+    ("status", "cuerpo", "esperado"),
+    [
+        (200, {"name": "a.pdf"}, True),
+        (404, {}, False),
+        (400, {"statusCode": "404", "error": "not_found"}, False),
+    ],
+)
+def test_existe_pregunta_por_los_metadatos_sin_descargar(
+    monkeypatch: pytest.MonkeyPatch, status: int, cuerpo: dict[str, Any], esperado: bool
+) -> None:
+    vistas: list[httpx.Request] = []
+
+    def manejador(r: httpx.Request) -> httpx.Response:
+        vistas.append(r)
+        return httpx.Response(status, json=cuerpo)
+
+    _con_transporte(monkeypatch, manejador)
+    assert storage.existe("actas", "actas/c/a.pdf") is esperado
+    assert [(r.method, r.url.path) for r in vistas] == [
+        ("GET", "/storage/v1/object/info/actas/actas/c/a.pdf")
+    ]
+
+
 def test_firmar_lectura_devuelve_url_absoluta(monkeypatch: pytest.MonkeyPatch) -> None:
     vistas: list[httpx.Request] = []
 
@@ -133,7 +157,7 @@ def test_firmar_lectura_fallos_son_no_disponible(
         _red_caida,
     ],
 )
-@pytest.mark.parametrize("operacion", ["subir", "descargar"])
+@pytest.mark.parametrize("operacion", ["subir", "descargar", "existe"])
 def test_fallos_de_red_o_servidor_son_no_disponible(
     monkeypatch: pytest.MonkeyPatch, manejador: Callable[[httpx.Request], httpx.Response], operacion: str
 ) -> None:
@@ -141,6 +165,8 @@ def test_fallos_de_red_o_servidor_son_no_disponible(
     with pytest.raises(storage.StorageNoDisponible) as e:
         if operacion == "subir":
             storage.subir("evidencias", "r/x.jpg", b"d", "image/jpeg")
+        elif operacion == "existe":
+            storage.existe("evidencias", "r/x.jpg")
         else:
             storage.descargar("evidencias", "r/x.jpg")
     assert CLAVE not in e.value.detalle
@@ -225,6 +251,8 @@ def test_storage_local_real_firma_y_lee(clave_servicio: str) -> None:
     bucket = get_settings().storage_bucket_actas
     storage.subir(bucket, ruta, b"%PDF-1.4 prueba", "application/pdf")
     assert storage.descargar(bucket, ruta) == b"%PDF-1.4 prueba"
+    assert storage.existe(bucket, ruta) is True
+    assert storage.existe(bucket, f"pruebas/{uuid.uuid4().hex}.pdf") is False
     url = storage.firmar_lectura(bucket, ruta, 60)
     assert url.startswith(str(get_settings().supabase_url).rstrip("/"))
     assert "token=" in url

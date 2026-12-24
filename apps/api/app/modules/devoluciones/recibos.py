@@ -8,7 +8,9 @@ lote perdido completo no terminaría nunca.
 El nombre de quien recibió queda solo en `app.recibos_devolucion`: nunca en el evento, la auditoría ni la
 idempotencia (T-4.1-37).
 
-Candados: el lote `for update` y después los envíos por id, como en el cierre.
+Candados: el lote `for update` y después los envíos por id, como en el cierre. Con Storage se habla siempre
+sin transacción abierta, porque puede tardar y ocuparía una conexión: `guardar_acta_firmada` y
+`registrar_recibo` cierran la suya antes, así que exigen una sesión sin transacción de la ruta.
 """
 
 import hashlib
@@ -115,10 +117,20 @@ def _reconocer(datos: bytes) -> MimeActaFirmada:
     return mime
 
 
-def guardar_acta_firmada(s: Session, *, lote_id: uuid.UUID, datos: bytes) -> ActaFirmadaOut:
+def _cuenta_del_lote(s: Session, principal: Principal, lote_id: uuid.UUID) -> uuid.UUID:
+    """La cuenta del lote, que no cambia (404), y la transacción cerrada."""
+    fijar_contexto(s, principal)
+    cuenta_id = consulta.resumen(s, lote_id).cuenta_id
+    s.commit()
+    return cuenta_id
+
+
+def guardar_acta_firmada(
+    s: Session, principal: Principal, *, lote_id: uuid.UUID, datos: bytes
+) -> ActaFirmadaOut:
     """Sube el archivo y devuelve su sha256 y su tipo (404; 413; 422 ARCHIVO_INVALIDO). `datos` trae a lo
     sumo `MAX_BYTES_PDF` + 1 bytes."""
-    cuenta_id = consulta.resumen(s, lote_id).cuenta_id
+    cuenta_id = _cuenta_del_lote(s, principal, lote_id)
     mime = _reconocer(datos)
     sha256 = hashlib.sha256(datos).hexdigest()
     storage.subir(_bucket(mime), _ruta(cuenta_id, sha256, mime), datos, mime)
@@ -144,14 +156,12 @@ def registrar_recibo(
     s: Session, principal: Principal, *, lote_id: uuid.UUID, datos: ReciboIn, clave: str
 ) -> ReciboOut:
     """Registra el recibo y un DEVUELTO por bulto, o nada (404; 409 RECIBO_NO_PERMITIDO o BULTOS_CAMBIARON;
-    422 ACTA_FIRMADA_NO_ENCONTRADA o FECHA_RECIBO_INVALIDA). Misma clave: misma respuesta."""
+    422 ACTA_FIRMADA_NO_ENCONTRADA o FECHA_RECIBO_INVALIDA). Misma clave: misma respuesta. No
+    confirma el recibo."""
+    ruta = _ruta(_cuenta_del_lote(s, principal, lote_id), datos.archivo_sha256, datos.archivo_mime)
+    if not storage.existe(_bucket(datos.archivo_mime), ruta):
+        raise ActaFirmadaNoEncontrada()
     fijar_contexto(s, principal)
-    ruta = _ruta(consulta.resumen(s, lote_id).cuenta_id, datos.archivo_sha256, datos.archivo_mime)
-    # Antes de los candados: Storage puede tardar.
-    try:
-        storage.descargar(_bucket(datos.archivo_mime), ruta)
-    except storage.ObjetoNoEncontrado:
-        raise ActaFirmadaNoEncontrada() from None
     # El lote antes que la clave, como en el cierre: un reenvío simultáneo espera y recibe la misma respuesta.
     lotes.bloquear_lote(s, lote_id)
     recibo, _ = idempotente_sin_datos(

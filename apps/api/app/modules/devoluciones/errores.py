@@ -94,6 +94,14 @@ class LoteNoAbierto(ErrorDominio):
         super().__init__("LOTE_NO_ABIERTO", "El lote ya no está abierto")
 
 
+class LoteOcupado(ErrorDominio):
+    """Otra operación tiene el lote y no terminó a tiempo (`candados.ESPERA_LOTE`): no se escribió nada y se
+    puede repetir con la misma clave. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LOTE_OCUPADO", "Otra operación está usando el lote. Intenta de nuevo en un momento")
+
+
 class LoteLleno(ErrorDominio):
     """El lote ya tiene el tope de bultos (`lotes.MAX_BULTOS_LOTE`); va en `extra.tope`. 409."""
 

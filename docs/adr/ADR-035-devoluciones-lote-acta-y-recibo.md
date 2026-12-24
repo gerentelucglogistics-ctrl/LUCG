@@ -58,6 +58,11 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
    - **Orden de candados en todo el módulo: el lote, después los envíos ordenados por id.** El lote se toma siempre
      `for update`, también al leer y al quitar: con `for share`, dos lectores que quisieran subir el candado se
      bloquearían entre sí. Las lecturas de un mismo lote van en fila; las de lotes distintos, no.
+   - **La espera por el lote tiene límite: 5 s.** Un cierre grande lo retiene varios segundos y cada petición que espera
+     ocupa una de las 5 conexiones del proceso. Pasado el límite se responde 409 `LOTE_OCUPADO` sin escribir nada, y se
+     repite con la misma clave. Un reenvío que llega durante un cierre corto sigue recibiendo su misma respuesta. El
+     límite no alcanza a los demás candados ni al worker. El recibo y la subida del acta firmada hablan con Storage sin
+     transacción abierta, y el recibo comprueba que el archivo existe sin descargarlo.
    - **Tope de bultos por lote: 500 (`MAX_BULTOS_LOTE`), según la medición del 2026-12-24 (plan 04.1-09).** Es el mayor
      de 500, 250 y 100 cuyo cierre dura 10 s o menos en local y 30 s o menos en el estimado de dev. El estimado suma a
      los segundos locales 3 ms por sentencia SQL; ese valor es supuesto y el plan 04.1-21 lo contrasta en dev. El

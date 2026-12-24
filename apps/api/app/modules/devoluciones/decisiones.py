@@ -27,6 +27,7 @@ from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.core.restricciones import savepoint
 from app.modules.bodega.comun import bloquear_envio
+from app.modules.devoluciones.candados import tomar_candado
 from app.modules.devoluciones.errores import (
     MotivoInvalido,
     MotivoRequerido,
@@ -433,7 +434,7 @@ def cancelar(
 
 def _cancelar(s: Session, actor: uuid.UUID, envio_id: uuid.UUID, motivo_cancelacion: str) -> DevolucionOut:
     cuenta = _envio(s, envio_id)["cuenta_id"]
-    s.execute(_BLOQUEAR_LOTE_ABIERTO, {"c": cuenta})  # el lote antes que el envío
+    tomar_candado(s, _BLOQUEAR_LOTE_ABIERTO, {"c": cuenta})  # el lote antes que el envío
     bloquear_envio(s, envio_id)
     fila = s.execute(_VIGENTE, {"e": envio_id}).one_or_none()
     if fila is None:

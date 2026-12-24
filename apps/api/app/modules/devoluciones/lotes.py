@@ -7,8 +7,8 @@ bloqueados y todo releído (D-08). En la misma transacción se congela el acta c
 El PDF del acta lo genera el worker (`procesar_lote`) desde el contenido congelado.
 
 Candados: el lote `for update` es el primer candado de negocio de toda escritura sobre uno existente
-(`bloquear_lote`), y después van los envíos. Nunca `for share`: dos lectores que quisieran subirlo a exclusivo
-se bloquearían entre sí.
+(`bloquear_lote`, con espera limitada: `candados.py`), y después van los envíos. Nunca `for share`: dos
+lectores que quisieran subirlo a exclusivo se bloquearían entre sí. El worker no lo toma: solo fija el PDF.
 """
 
 import hashlib
@@ -30,6 +30,7 @@ from app.core.idempotency import idempotente
 from app.core.restricciones import savepoint
 from app.modules.cuentas.errores import CuentaNoEncontrada
 from app.modules.devoluciones import consulta
+from app.modules.devoluciones.candados import tomar_candado
 from app.modules.devoluciones.contenido import (
     ContenidoActaDevolucion,
     CuentaDevolucion,
@@ -99,8 +100,9 @@ _REFERENCIA = text("update app.lotes_devolucion set referencia_aliado = :ref whe
 
 
 def bloquear_lote(s: Session, lote_id: uuid.UUID) -> Row[Any]:
-    """Toma el lote `for update` y devuelve su estado guardado, cuenta y referencia (404 si no existe)."""
-    fila = s.execute(_BLOQUEAR, {"l": lote_id}).one_or_none()
+    """Toma el lote `for update` y devuelve su estado guardado, cuenta y referencia (404 si no existe; 409
+    LOTE_OCUPADO si otra operación no lo suelta a tiempo)."""
+    fila = tomar_candado(s, _BLOQUEAR, {"l": lote_id})
     if fila is None:
         raise LoteNoEncontrado()
     return fila

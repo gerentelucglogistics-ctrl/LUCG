@@ -26,6 +26,9 @@ Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadminist
 - `POST /devoluciones/envios/{envio_id}/cancelacion` (`Idempotency-Key`): cancela con motivo mientras el lote
   no se cierre.
 
+Toda escritura sobre un lote puede responder 409 LOTE_OCUPADO, sin haber escrito nada, si otra operación lo
+tiene tomado: se repite con la misma clave (`candados.py`).
+
 Las rutas del lote exigen, además, `devoluciones.armar` (también bodega; D-07) e `Idempotency-Key`:
 - `POST /devoluciones/lotes`: abre el lote de una cuenta.
 - `POST /devoluciones/lotes/{lote_id}/cierre`: registra los LOTE_DEVOLUCION y emite el acta (D-08, D-10);
@@ -415,16 +418,15 @@ def _reenviar_y_confirmar(
     operation_id="devoluciones_subir_acta_firmada",
 )
 def subir_acta_firmada(
-    lote_id: uuid.UUID, archivo: UploadFile, p: ConfirmadorDep, s: SesionDep
+    lote_id: uuid.UUID, archivo: UploadFile, p: ConfirmadorDep, s: SesionSinTransaccion
 ) -> ActaFirmadaOut:
     """Sube la foto (JPEG, 512 KB) o el PDF (5 MB) del acta firmada (404; 413; 422 ARCHIVO_INVALIDO).
 
     No exige `Idempotency-Key`: la ruta en Storage sale del contenido, así que reenviar los mismos bytes
     escribe el mismo objeto y devuelve lo mismo.
     """
-    fijar_contexto(s, p)
     datos = archivo.file.read(recibos.MAX_BYTES_PDF + 1)
-    return recibos.guardar_acta_firmada(s, lote_id=lote_id, datos=datos)
+    return recibos.guardar_acta_firmada(s, p, lote_id=lote_id, datos=datos)
 
 
 @router.get(
@@ -445,11 +447,13 @@ def por_confirmar(lote_id: uuid.UUID, p: ConfirmadorDep, s: SesionDep) -> list[B
     operation_id="devoluciones_registrar_recibo",
 )
 def registrar_recibo(
-    lote_id: uuid.UUID, datos: ReciboIn, p: ConfirmadorDep, s: SesionDep, clave: ClaveIdempotencia
+    lote_id: uuid.UUID, datos: ReciboIn, p: ConfirmadorDep, s: SesionSinTransaccion, clave: ClaveIdempotencia
 ) -> ReciboOut:
     """Los bultos recibidos quedan devueltos al remitente, o no se escribe nada (404; 409 RECIBO_NO_PERMITIDO
     o BULTOS_CAMBIARON, con `extra.bultos`; 422 ACTA_FIRMADA_NO_ENCONTRADA o FECHA_RECIBO_INVALIDA)."""
-    return recibos.registrar_recibo(s, p, lote_id=lote_id, datos=datos, clave=clave)
+    recibo = recibos.registrar_recibo(s, p, lote_id=lote_id, datos=datos, clave=clave)
+    s.commit()
+    return recibo
 
 
 @router.get(
