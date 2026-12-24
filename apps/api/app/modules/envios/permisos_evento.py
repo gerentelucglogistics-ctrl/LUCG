@@ -35,7 +35,7 @@ PERMISO_EVENTO: Mapping[TipoEvento, str] = MappingProxyType(
         _T.RETORNO_BODEGA: "envios.retornar",
         _T.FALTANTE: "envios.faltante",
         _T.LOTE_DEVOLUCION: "envios.devolver",
-        _T.DEVUELTO: "envios.devolver",
+        _T.DEVUELTO: "envios.confirmar_devolucion",
         _T.ENTREGA_TRANSPORTADOR_TERCERO: "envios.transportador_tercero",
         _T.SINIESTRO: "envios.siniestro",
         _T.ANULADO: "envios.anular",
