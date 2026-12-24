@@ -131,13 +131,13 @@ function Encabezado({
   const puedeEditar = permitidas(lote.acciones_permitidas).includes("EDITAR_REFERENCIA");
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1">
       <h1 className="font-display text-2xl font-bold text-navy-900">{T.titulo(lote.numero)}</h1>
       <div className="flex flex-wrap items-center gap-3 text-sm text-ink">
         <EstadoLoteInsignia estado={lote.estado} />
         <span>{lote.cuenta}</span>
         {lote.referencia_aliado ? (
-          <span>
+          <span className="min-w-0 break-words">
             {T.referencia}: {lote.referencia_aliado}
           </span>
         ) : null}

@@ -279,7 +279,12 @@ function Lotes() {
       ),
     },
     { clave: "cuenta", titulo: c.cuenta, celda: (l) => l.cuenta },
-    { clave: "referencia", titulo: c.referencia, celda: (l) => l.referencia_aliado ?? "—" },
+    {
+      clave: "referencia",
+      titulo: c.referencia,
+      // La escribe el aliado: sin espacios no puede ensanchar la tabla.
+      celda: (l) => <span className="[overflow-wrap:anywhere]">{l.referencia_aliado ?? "—"}</span>,
+    },
     { clave: "estado", titulo: c.estado, celda: (l) => <EstadoLoteInsignia estado={l.estado} /> },
     { clave: "bultos", titulo: c.bultos, numerica: true, celda: (l) => String(l.bultos) },
     { clave: "cerrado", titulo: c.cerrado, celda: (l) => (l.cerrado_en ? fechaHora(l.cerrado_en) : "—") },

@@ -23,6 +23,8 @@ import {
 const api = process.env.BASE_URL_API;
 const MOTIVO = "Solicitado por la cuenta";
 const MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+/** La referencia del aliado más incómoda: sin espacios ni guiones, así que no parte sola. */
+const REFERENCIA = `REF${"0".repeat(60)}`;
 
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
@@ -143,6 +145,7 @@ test.describe.serial("devoluciones: marcar, armar, cerrar, salir y recibir", () 
     const abrir = page.getByRole("dialog", { name: "Abrir lote de devolución" });
     await abrir.getByLabel("Cuenta", { exact: true }).click();
     await page.getByRole("option", { name: `${d.c.nombreCuenta} · ${TOTAL_ENVIOS} envíos`, exact: true }).click();
+    await abrir.getByLabel("Referencia de devolución del aliado (opcional)", { exact: true }).fill(REFERENCIA);
     await abrir.getByRole("button", { name: "Abrir lote", exact: true }).click();
     await expect(page).toHaveURL(/\/consola\/bodega\/devoluciones\/lotes\/[0-9a-f-]{36}/);
     loteId = new URL(page.url()).pathname.split("/").pop()!;
@@ -262,5 +265,17 @@ test.describe.serial("devoluciones: marcar, armar, cerrar, salir y recibir", () 
     await expect(filasDelLote(page, "Devuelto al remitente")).toHaveCount(TOTAL_ENVIOS);
     await expect(page.getByRole("region", { name: /^Diferencias/ })).toHaveCount(0);
     expect((await lotePorApi(page, loteId)).estado).toBe("RECIBIDO");
+
+    // La referencia larga no desborda ni la ficha ni la lista, en un teléfono y en escritorio.
+    for (const width of [412, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const ruta of [`/lotes/${loteId}`, `?tab=lotes&cuenta_id=${d.cuentaId}`]) {
+        await page.goto(`/consola/bodega/devoluciones${ruta}`);
+        await expect(page.getByText(REFERENCIA).filter({ visible: true })).toBeVisible();
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: `${width} px` })
+          .toBeLessThanOrEqual(0);
+      }
+    }
   });
 });
