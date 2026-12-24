@@ -32,6 +32,7 @@ from app.modules.devoluciones.esquemas import (
     AvanceLoteOut,
     BultoImpedimentoOut,
     BultoLoteOut,
+    CorreoLoteOut,
     CuentaPorDevolverOut,
     EstadoLote,
     FaltanteLoteOut,
@@ -47,10 +48,12 @@ from app.modules.devoluciones.esquemas import (
     PaginaPorDevolver,
     PorDevolverOut,
     RazonCierreOut,
+    SalidaLoteOut,
 )
 from app.modules.envios.devolucion import PARAMETROS_RIGE, RIGE, acciones_devolucion
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.recepcion.contenido import huella
+from app.modules.recepcion.notificaciones import destinatarios
 
 _MOTIVO = (
     " left join app.causas_novedad cn on cn.codigo = d.causa_codigo"
@@ -307,10 +310,17 @@ _PAGINA_LOTES = text(
 )
 _FICHA = text(
     _COLUMNAS_LOTE + ", u.nombre as abierto_por_nombre, l.cerrado_en, l.anulado_en, l.motivo_anulacion,"
-    " l.contenido, l.huella, uc.nombre as cerrada_por_nombre, l.pdf_sha256 is not null as pdf_listo"
-    + _LOTES
-    + " left join app.usuarios u on u.id = l.abierto_por"
-    " left join app.usuarios uc on uc.id = l.cerrado_por where l.id = :l"
+    " l.contenido, l.huella, uc.nombre as cerrada_por_nombre, l.pdf_sha256 is not null as pdf_listo,"
+    " l.modalidad, l.transportador, l.placa, l.guia_transportador, l.listo_en, l.salida_en,"
+    " us.nombre as registrada_por_nombre" + _LOTES + " left join app.usuarios u on u.id = l.abierto_por"
+    " left join app.usuarios uc on uc.id = l.cerrado_por"
+    " left join app.usuarios us on us.id = l.salida_registrada_por where l.id = :l"
+)
+# La enviada o la pendiente, si la hay: solo se crea otra cuando todas fallaron.
+_CORREO = text(
+    "select estado, enviada_en, codigo_error, cardinality(destinatarios) as destinatarios"
+    " from app.notificaciones where lote_devolucion_id = :l"
+    " order by estado = 'FALLIDA', creado_en desc, id desc limit 1"
 )
 _CONGELADA = text("select contenido, huella, referencia_aliado from app.lotes_devolucion where id = :l")
 _PDF = text("select contenido is not null as cerrado, pdf_ruta from app.lotes_devolucion where id = :l")
@@ -478,11 +488,26 @@ def _acta(lote_id: uuid.UUID, fila: RowMapping) -> ActaLoteOut | None:
     )
 
 
-def acciones_del_lote(estado: EstadoLote) -> list[AccionLote]:
-    """Lo que la consola puede ofrecer (regla 5) según el estado que se muestra. Pura."""
+def acciones_del_lote(estado: EstadoLote, *, correo_fallido: bool = False) -> list[AccionLote]:
+    """Lo que la consola puede ofrecer (regla 5) según el estado que se muestra y si su correo falló. Pura."""
     if estado == "ABIERTO":
         return ["ESCANEAR", "CERRAR", "ANULAR", "EDITAR_REFERENCIA"]
-    return [] if estado in ESTADOS_TERMINADOS else ["EDITAR_REFERENCIA"]
+    acciones: list[AccionLote] = []
+    if estado in ("CERRADO", "LISTO_PARA_RECOGER"):
+        acciones.append("REGISTRAR_SALIDA")
+    if correo_fallido:
+        acciones.append("REENVIAR_CORREO")
+    if estado not in ESTADOS_TERMINADOS:
+        acciones.append("EDITAR_REFERENCIA")
+    return acciones
+
+
+def _correo(s: Session, lote_id: uuid.UUID, cuenta_id: uuid.UUID) -> CorreoLoteOut | None:
+    fila = s.execute(_CORREO, {"l": lote_id}).mappings().one_or_none()
+    if fila is None:
+        return None
+    sin_correos = fila["estado"] == "FALLIDA" and not destinatarios(s, cuenta_id)
+    return CorreoLoteOut.model_validate({**fila, "sin_correos": sin_correos})
 
 
 def detalle(s: Session, lote_id: uuid.UUID) -> LoteDetalleOut:
@@ -504,6 +529,7 @@ def detalle(s: Session, lote_id: uuid.UUID) -> LoteDetalleOut:
     else:
         total = s.execute(_TOTAL_BULTOS, {"l": lote_id}).scalar_one()
         avance = AvanceLoteOut(en_lote=total, por_escanear=0, envios_incompletos=0)
+    correo = _correo(s, lote_id, fila["cuenta_id"])
     return LoteDetalleOut(
         **fila,
         avance=avance,
@@ -512,5 +538,9 @@ def detalle(s: Session, lote_id: uuid.UUID) -> LoteDetalleOut:
         cambiaron=cambiaron,
         envios_para_otro_lote=para_otro,
         acta=_acta(lote_id, fila),
-        acciones_permitidas=acciones_del_lote(estado),
+        salida=None if fila["modalidad"] is None else SalidaLoteOut.model_validate(dict(fila)),
+        correo=correo,
+        acciones_permitidas=acciones_del_lote(
+            estado, correo_fallido=correo is not None and correo.estado == "FALLIDA"
+        ),
     )

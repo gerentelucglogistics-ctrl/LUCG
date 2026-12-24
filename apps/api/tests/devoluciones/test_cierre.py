@@ -249,7 +249,7 @@ def test_cerrar_registra_un_evento_por_bulto_y_congela_el_acta(
         "bultos": 3,
         "huella": fila["huella"],
     }
-    assert detalle["acciones_permitidas"] == ["EDITAR_REFERENCIA"]
+    assert detalle["acciones_permitidas"] == ["REGISTRAR_SALIDA", "EDITAR_REFERENCIA"]
 
 
 def test_el_acta_no_lleva_datos_personales(sesion_lucg: Session, actores: Actores, cerrar: Post) -> None:

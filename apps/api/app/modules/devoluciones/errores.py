@@ -160,3 +160,31 @@ class BultoNoEstaEnLote(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("BULTO_NO_ESTA_EN_LOTE", "El bulto no está en este lote", status=404)
+
+
+class SalidaNoPermitida(ErrorDominio):
+    """El lote está abierto, anulado, ya salió, no le queda nada pendiente o se intenta cambiar su modalidad.
+    409."""
+
+    def __init__(self) -> None:
+        super().__init__("SALIDA_NO_PERMITIDA", "No se puede registrar la salida de este lote")
+
+
+class HoraSalidaInvalida(ErrorDominio):
+    """La hora de salida falta o sobra para el momento del lote, es anterior al cierre o está en el futuro.
+    422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "HORA_SALIDA_INVALIDA",
+            "La hora de salida no es válida",
+            status=422,
+            extra={"campo": "salida_en"},
+        )
+
+
+class LoteSinSalida(ErrorDominio):
+    """El lote no ha salido ni está listo para recoger: no hay correo que reenviar. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LOTE_SIN_SALIDA", "El lote todavía no tiene correo para la cuenta")

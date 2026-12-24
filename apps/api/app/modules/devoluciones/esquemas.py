@@ -7,12 +7,12 @@ destinatario ni la observación libre. `motivo` y `motivo_crc` van siempre en ca
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
 
 from app.modules.envios.devolucion import AccionDevolucion
 from app.modules.envios.esquemas import ConEstadoPresentado, HoraUTC
 from app.modules.envios.estados import EstadoOperativo
-from app.modules.recepcion.esquemas import CodigoLeido
+from app.modules.recepcion.esquemas import CodigoLeido, EstadoNotificacion
 
 #: Tope de códigos o envíos de un marcado (T-4.1-17).
 MAX_CODIGOS = 200
@@ -44,7 +44,10 @@ ResultadoLecturaLote = Literal[
     "NO_ENCONTRADO",
 ]
 #: Lo que la consola puede ofrecer sobre un lote, según su estado (regla 5).
-AccionLote = Literal["ESCANEAR", "CERRAR", "ANULAR", "EDITAR_REFERENCIA"]
+AccionLote = Literal[
+    "ESCANEAR", "CERRAR", "ANULAR", "REGISTRAR_SALIDA", "REENVIAR_CORREO", "EDITAR_REFERENCIA"
+]
+Modalidad = Literal["LUCG_ENVIA", "CUENTA_RECOGE"]
 MarcaBulto = Literal["DIFERENCIA", "ENTREGADO_POR_IMILE"]
 CodigoRazonCierre = Literal["VACIO", "INCOMPLETOS", "CAMBIARON"]
 #: CAMBIO: está en el lote y ya no puede ir. POR_ESCANEAR: falta en el lote y su envío ya tiene otro bulto.
@@ -250,6 +253,70 @@ class ReferenciaLoteIn(BaseModel):
     referencia_aliado: ReferenciaAliado
 
 
+Transportador = Annotated[
+    Annotated[str, StringConstraints(max_length=120)] | None, BeforeValidator(_recortar_u_omitir)
+]
+Placa = Annotated[
+    Annotated[str, StringConstraints(max_length=10)] | None, BeforeValidator(_recortar_u_omitir)
+]
+GuiaTransportador = Annotated[
+    Annotated[str, StringConstraints(max_length=60)] | None, BeforeValidator(_recortar_u_omitir)
+]
+
+
+class SalidaLoteIn(BaseModel):
+    """Cómo vuelve el lote a la cuenta (D-09). Con LUCG_ENVIA va la hora de salida. Con CUENTA_RECOGE no hay
+    transportador y la hora solo se manda cuando ya estaba listo y la cuenta lo recogió."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    modalidad: Modalidad
+    transportador: Transportador = None
+    placa: Placa = None
+    guia_transportador: GuiaTransportador = None
+    salida_en: HoraUTC | None = None
+
+    @model_validator(mode="after")
+    def _segun_la_modalidad(self) -> "SalidaLoteIn":
+        if self.modalidad == "LUCG_ENVIA" and self.salida_en is None:
+            raise ValueError("Falta la hora de salida.")
+        if self.modalidad == "CUENTA_RECOGE" and (
+            self.transportador or self.placa or self.guia_transportador
+        ):
+            raise ValueError("Si la cuenta recoge no hay transportador, placa ni guía.")
+        return self
+
+
+class ReenvioLoteOut(BaseModel):
+    """La notificación que queda por enviar."""
+
+    id: uuid.UUID
+    lote_id: uuid.UUID
+
+
+class SalidaLoteOut(BaseModel):
+    """La salida registrada; `salida_en` falta mientras está listo para recoger."""
+
+    modalidad: Modalidad
+    transportador: str | None
+    placa: str | None
+    guia_transportador: str | None
+    listo_en: HoraUTC | None
+    salida_en: HoraUTC | None
+    registrada_por_nombre: str | None
+
+
+class CorreoLoteOut(BaseModel):
+    """El correo del lote, sin las direcciones (T-4.1-34). `sin_correos`: falló y la cuenta sigue sin a quién
+    avisar."""
+
+    estado: EstadoNotificacion
+    enviada_en: HoraUTC | None
+    codigo_error: str | None
+    destinatarios: int
+    sin_correos: bool
+
+
 class LoteResumenOut(BaseModel):
     """Cabecera de un lote. Es lo que se guarda para la idempotencia."""
 
@@ -373,7 +440,8 @@ class ActaLoteOut(BaseModel):
 
 class LoteDetalleOut(LoteResumenOut):
     """La ficha del lote. `cambiaron`, `envios_para_otro_lote` y `razones` son solo del lote abierto; `acta`,
-    solo del que ya se cerró; `pdf_listo` dice si ya se puede pedir su PDF."""
+    solo del que ya se cerró; `pdf_listo` dice si ya se puede pedir su PDF. `salida` y `correo` faltan
+    mientras el lote no salga ni quede listo para recoger."""
 
     abierto_por_nombre: str | None
     cerrado_en: HoraUTC | None
@@ -386,6 +454,8 @@ class LoteDetalleOut(LoteResumenOut):
     envios_para_otro_lote: int
     acta: ActaLoteOut | None
     pdf_listo: bool
+    salida: SalidaLoteOut | None
+    correo: CorreoLoteOut | None
     acciones_permitidas: list[AccionLote]
 
 

@@ -27,6 +27,11 @@ Las rutas del lote exigen, además, `devoluciones.armar` (también bodega; D-07)
 - `POST /devoluciones/lotes/{lote_id}/lecturas`: agrega el bulto leído o dice por qué no; sin eventos
   (D-08).
 - `POST /devoluciones/lotes/{lote_id}/bultos/{bulto_id}/retiro`: saca un bulto del lote abierto.
+- `POST /devoluciones/lotes/{lote_id}/salida`: registra la salida o lo deja listo para recoger (D-09); después
+  del commit encola el correo a la cuenta (D-13).
+
+Reenviar ese correo exige `devoluciones.confirmar` (superadministrador y coordinador) e `Idempotency-Key`:
+- `POST /devoluciones/lotes/{lote_id}/notificacion`.
 """
 
 import uuid
@@ -42,8 +47,8 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
-from app.jobs.worker import encolar_lote_devolucion
-from app.modules.devoluciones import consulta, decisiones, exportacion, lecturas, lotes
+from app.jobs.worker import encolar_lote_devolucion, encolar_notificacion_async
+from app.modules.devoluciones import consulta, decisiones, exportacion, lecturas, lotes, salida
 from app.modules.devoluciones.esquemas import (
     AbrirLoteIn,
     AnularLoteIn,
@@ -67,7 +72,9 @@ from app.modules.devoluciones.esquemas import (
     PaginaLotes,
     PaginaPorDevolver,
     PropuestaDevolucionOut,
+    ReenvioLoteOut,
     ReferenciaLoteIn,
+    SalidaLoteIn,
     UrlPdfLoteOut,
 )
 from app.modules.envios.exportacion import MIME_XLSX
@@ -76,12 +83,14 @@ from app.modules.envios.exportacion import MIME_XLSX
 _puede_ver = requiere_permiso("devoluciones.ver")
 _puede_decidir = requiere_permiso("devoluciones.decidir")
 _puede_armar = requiere_permiso("devoluciones.armar")
+_puede_confirmar = requiere_permiso("devoluciones.confirmar")
 
 router = APIRouter(prefix="/devoluciones", tags=["devoluciones"], dependencies=[Depends(_puede_ver)])
 
 LectorDep = Annotated[Principal, Depends(_puede_ver)]
 DecisorDep = Annotated[Principal, Depends(_puede_decidir)]
 ArmadorDep = Annotated[Principal, Depends(_puede_armar)]
+ConfirmadorDep = Annotated[Principal, Depends(_puede_confirmar)]
 #: «ORIGEN:CODIGO», como lo entrega `GET /devoluciones/motivos` (T-4.1-18).
 FiltroMotivo = Annotated[str | None, Query(pattern=r"^(INTENTO|CATALOGO):[A-Z0-9_]{1,60}$")]
 
@@ -325,3 +334,51 @@ def quitar_del_lote(
 ) -> AvanceLoteOut:
     """Saca un bulto del lote abierto (404 BULTO_NO_ESTA_EN_LOTE; 409 LOTE_NO_ABIERTO)."""
     return lecturas.quitar_del_lote(s, p, lote_id=lote_id, bulto_id=bulto_id, clave=clave)
+
+
+@router.post(
+    "/lotes/{lote_id}/salida", response_model=LoteResumenOut, operation_id="devoluciones_salida_lote"
+)
+async def salida_lote(
+    lote_id: uuid.UUID, datos: SalidaLoteIn, p: ArmadorDep, s: SesionSinTransaccion, clave: ClaveIdempotencia
+) -> LoteResumenOut:
+    """Registra la salida o deja el lote listo para recoger (404; 409 SALIDA_NO_PERMITIDA; 422
+    HORA_SALIDA_INVALIDA). Confirma y DESPUÉS encola el correo a la cuenta."""
+    lote, notificacion = await run_in_threadpool(_salir_y_confirmar, s, p, lote_id, datos, clave)
+    if notificacion is not None:
+        await encolar_notificacion_async(notificacion)
+    return lote
+
+
+def _salir_y_confirmar(
+    s: Session, p: Principal, lote_id: uuid.UUID, datos: SalidaLoteIn, clave: str
+) -> tuple[LoteResumenOut, uuid.UUID | None]:
+    hecho = salida.registrar_salida(s, p, lote_id=lote_id, datos=datos, clave=clave)
+    s.commit()
+    return hecho
+
+
+@router.post(
+    "/lotes/{lote_id}/notificacion",
+    response_model=ReenvioLoteOut,
+    status_code=201,
+    operation_id="devoluciones_reenviar_correo_lote",
+)
+async def reenviar_correo_lote(
+    lote_id: uuid.UUID, p: ConfirmadorDep, s: SesionSinTransaccion, clave: ClaveIdempotencia
+) -> ReenvioLoteOut:
+    """Notificación nueva de un lote cuyos correos fallaron todos (404; 409 LOTE_SIN_SALIDA,
+    NOTIFICACION_YA_ENVIADA o SIN_DESTINATARIOS). Confirma y DESPUÉS encola su envío; la misma clave devuelve
+    la misma sin encolar otra vez."""
+    notificacion, nueva = await run_in_threadpool(_reenviar_y_confirmar, s, p, lote_id, clave)
+    if nueva:
+        await encolar_notificacion_async(notificacion.id)
+    return notificacion
+
+
+def _reenviar_y_confirmar(
+    s: Session, p: Principal, lote_id: uuid.UUID, clave: str
+) -> tuple[ReenvioLoteOut, bool]:
+    hecho = salida.reenviar_correo(s, p, lote_id=lote_id, clave=clave)
+    s.commit()
+    return hecho
