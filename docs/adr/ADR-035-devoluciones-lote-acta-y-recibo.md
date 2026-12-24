@@ -101,7 +101,11 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
       después del corte **sigue contando al corte**: confirmar un recibo no baja los vencidos de un mes anterior (C6).
     - Un envío entra al grupo «en devolución» del corte cuando **todos** sus bultos tienen LOTE_DEVOLUCION o SINIESTRO y al
       menos uno tiene LOTE_DEVOLUCION, no con el primer lote. Es la misma regla del tablero (estado agregado
-      EN_DEVOLUCION): un envío entregado en parte sigue en «vencidos».
+      EN_DEVOLUCION): un envío entregado en parte sigue en «vencidos». La investigación proponía el primer
+      LOTE_DEVOLUCION; se cambió a propósito, para que el corte y el tablero no se contradigan.
+    - La salida que mira el corte es la hora en que se resolvió el último bulto: su entrega, su recibo (§7) o su
+      SINIESTRO, lo primero que ocurra en cada uno. Así un envío con un bulto entregado y otro devuelto deja de contar
+      como pendiente. Solo vale si el estado actual es terminal: si una CORRECCION lo reabre, sigue pendiente.
     - Los cierres ya congelados no se recalculan (ADR-018): el campo nuevo es opcional y en ellos no existe.
 11. **Permisos (D-07, D-11, C3).** El patrón de ADR-033 §9: abrir el permiso por evento y cerrar la puerta con el de la ruta.
 

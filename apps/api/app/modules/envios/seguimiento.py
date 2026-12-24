@@ -29,9 +29,9 @@ Nada se persiste (D-18): todo se calcula al momento desde la proyección (`app.e
   novedad (`INTENTO_FALLIDO` con causa llega en H3): siempre es null y no se lee ninguna clave de payload.
 - Paginación por `posicion`/`limite` en Python, después de filtrar y ordenar; `total` y la multa total son
   del conjunto filtrado completo, no de la página. Los límites (1..500) los valida el router.
-- `al_corte` (fase 1.5, D-08) mide el mes contra el corte de fin de mes con `llegada` y `entregado_en` (con
-  sus dos fuentes, D-21 de 3.3), nunca con el estado actual (Pitfall 1), y con el contrato vigente en la
-  fecha del corte (Pitfall 2).
+- `al_corte` (fase 1.5, D-08) mide el mes contra el corte de fin de mes con `llegada`, `entregado_en` (con
+  sus dos fuentes, D-21 de 3.3) y la entrada y la salida de la devolución (4.1, ADR-035 §10), nunca con el
+  estado actual (Pitfall 1), y con el contrato vigente en la fecha del corte (Pitfall 2).
 """
 
 import uuid
@@ -80,6 +80,17 @@ from app.modules.envios.vencimientos import (
 )
 
 _NO_TERMINALES = sorted(e.value for e in NO_TERMINALES)
+# Terminales sin entrega que se pueden fechar: candidatos del corte, nunca de las vistas en vivo.
+_TERMINALES_SIN_ENTREGA = [EstadoOperativo.DEVUELTO_REMITENTE.value, EstadoOperativo.SINIESTRADO.value]
+
+# La consola no manda hora del dispositivo y ahí `app.hora_efectiva` es null: vale la del servidor.
+_HORA = "coalesce(app.hora_efectiva(v), v.hora_servidor)"
+# D-11 de 4.1: del recibo solo hay fecha. Cuenta al final de ese día en Bogotá, con tope en la hora del
+# servidor.
+_HORA_RECIBO = (
+    "least((((v.payload ->> 'fecha_recibo')::date + 1)::timestamp at time zone 'America/Bogota')"
+    " - interval '1 microsecond', v.hora_servidor)"
+)
 
 # Candidatos: los pendientes (no terminales) y los entregados con plazo (posibles «tarde»). Sin filtro de
 # fechas: el filtro por `fecha_limite` se aplica en Python solo a los vencimientos. Con `:entregado_desde`
@@ -90,11 +101,16 @@ _NO_TERMINALES = sorted(e.value for e in NO_TERMINALES)
 # (D-03); null si algún bulto no tiene (A1/A2: sigue ENTREGADO_PARCIAL) o el envío no tiene bultos
 # (`bool_and` de cero filas es null). `h.entregado_en` = least(imile, app) se calcula una vez y sirve también
 # al filtro.
+# `d` (solo con `:con_salidas`, que usa `al_corte`; si no, Postgres no la evalúa) mira por bulto el primer
+# lote de devolución, recibo, siniestro y entrega sin conflicto; uno sin `bulto_id` cubre todos. `salida`: si
+# todos los bultos tienen entrega, recibo o siniestro, la hora en que se resolvió el último.
+# `entrada_devolucion`: si todos tienen lote o siniestro y alguno tiene lote, la hora del último; es la misma
+# regla del tablero (estado agregado EN_DEVOLUCION), así que un envío entregado en parte no entra.
 _HECHOS = text(
     "select e.id, e.guia_lucg, e.estado_operativo, e.fecha_limite, e.municipio_codigo, e.marcas,"  # noqa: S608
     " (select r.valor from app.referencias_externas r"
     "   where r.envio_id = e.id and r.tipo = 'guia_aliado' order by r.valor limit 1) as guia,"
-    " f.llegada, h.entregado_en"
+    " f.llegada, h.entregado_en, d.salida, d.entrada_devolucion"
     " from app.envios e"
     " cross join lateral (select"
     "  (select min(app.hora_efectiva(v)) from app.eventos v"
@@ -110,9 +126,27 @@ _HECHOS = text(
     "     and (v.payload -> :clave_servidor -> 'conflicto') is null) x"
     "    where b.envio_id = e.id) as app) f"
     " cross join lateral (select least(f.imile, f.app) as entregado_en) h"
+    " left join lateral (select"
+    "  case when bool_and(x.fin is not null) then max(x.fin) end as salida,"
+    "  case when bool_and(x.entrada is not null) and bool_or(x.lote is not null)"
+    "   then max(x.entrada) end as entrada_devolucion"
+    "  from app.bultos b cross join lateral (select y.lote, least(y.lote, y.siniestro) as entrada,"
+    "    least(y.entrega, y.devuelto, y.siniestro) as fin from (select"
+    f"     min({_HORA}) filter (where v.tipo = cast(:lote as app.tipo_evento)) as lote,"
+    f"     min({_HORA_RECIBO}) filter (where v.tipo = cast(:devuelto as app.tipo_evento)) as devuelto,"
+    f"     min({_HORA}) filter (where v.tipo = cast(:siniestro as app.tipo_evento)) as siniestro,"
+    f"     min({_HORA}) filter (where v.tipo = cast(:entrega as app.tipo_evento)"
+    f"      or v.tipo = cast(:exito as app.tipo_evento) or {ES_ENTREGA_DE_CONFLICTO_SQL}) as entrega"
+    "     from app.eventos v where v.envio_id = e.id and (v.bulto_id = b.id or v.bulto_id is null)"
+    "     and (v.payload -> :clave_servidor -> 'conflicto') is null) y) x"
+    "  where b.envio_id = e.id) d on cast(:con_salidas as boolean)"
     " where e.cuenta_id = :cuenta"
     " and (e.estado_operativo = any(cast(:no_terminales as app.estado_operativo[]))"
-    "  or (e.estado_operativo = cast(:entregado as app.estado_operativo) and e.fecha_limite is not null))"
+    "  or (e.estado_operativo = cast(:entregado as app.estado_operativo) and e.fecha_limite is not null)"
+    "  or (cast(:con_salidas as boolean)"
+    "   and e.estado_operativo = any(cast(:terminales_sin_entrega as app.estado_operativo[]))"
+    "   and d.salida is not null"
+    "   and (cast(:entregado_desde as timestamptz) is null or d.salida >= :entregado_desde)))"
     " and (cast(:entregado_desde as timestamptz) is null or h.entregado_en is null"
     "  or h.entregado_en >= :entregado_desde)"
 )
@@ -151,10 +185,19 @@ class _Hechos:
     marcas: list[str]
     llegada: datetime | None
     entregado_en: datetime | None
+    # Solo con `con_salidas` (el corte); None en las vistas en vivo.
+    salida: datetime | None
+    entrada_devolucion: datetime | None
 
     @property
     def pendiente(self) -> bool:
         return self.estado in NO_TERMINALES
+
+    @property
+    def fin(self) -> datetime | None:
+        """Cuándo dejó de estar pendiente: la entrega o, sin ella, la salida. La salida solo vale si el estado
+        actual es terminal: si una CORRECCION lo devolvió a un estado abierto, sigue pendiente."""
+        return self.entregado_en or (None if self.pendiente else self.salida)
 
     @property
     def tarde(self) -> bool:
@@ -172,7 +215,11 @@ class _Reglas:
     riesgo_perdido_dias: int | None
 
 
-def _hechos(s: Session, cuenta_id: uuid.UUID, *, entregado_desde: datetime | None = None) -> list[_Hechos]:
+def _hechos(
+    s: Session, cuenta_id: uuid.UUID, *, entregado_desde: datetime | None = None, con_salidas: bool = False
+) -> list[_Hechos]:
+    """Hechos de los candidatos. Con `con_salidas` (solo `al_corte`) trae la entrada y la salida de la
+    devolución y suma los devueltos y siniestrados que salieron desde `entregado_desde`."""
     filas = s.execute(
         _HECHOS,
         {
@@ -184,6 +231,11 @@ def _hechos(s: Session, cuenta_id: uuid.UUID, *, entregado_desde: datetime | Non
             "clave_servidor": CLAVE_SERVIDOR,
             "no_terminales": _NO_TERMINALES,
             "entregado": EstadoOperativo.ENTREGADO.value,
+            "con_salidas": con_salidas,
+            "terminales_sin_entrega": _TERMINALES_SIN_ENTREGA,
+            "lote": TipoEvento.LOTE_DEVOLUCION.value,
+            "devuelto": TipoEvento.DEVUELTO.value,
+            "siniestro": TipoEvento.SINIESTRO.value,
         },
     ).mappings()
     return [
@@ -197,6 +249,8 @@ def _hechos(s: Session, cuenta_id: uuid.UUID, *, entregado_desde: datetime | Non
             marcas=list(f["marcas"] or []),
             llegada=f["llegada"],
             entregado_en=f["entregado_en"],
+            salida=f["salida"],
+            entrada_devolucion=f["entrada_devolucion"],
         )
         for f in filas
     ]
@@ -539,6 +593,7 @@ class FilaCorte:
 @dataclass(frozen=True)
 class CorteImile:
     vencidos: list[FilaCorte]
+    en_devolucion: list[FilaCorte]
     tarde: list[FilaCorte]
     pendientes: int
     config: ConfigMulta
@@ -564,29 +619,37 @@ def _fila_corte(
 
 
 def al_corte(s: Session, cuenta_id: uuid.UUID, *, corte: datetime, periodo_desde: datetime) -> CorteImile:
-    """Pendientes, vencidos y tarde de un mes medidos AL CORTE, no con el estado actual (Pitfall 1).
+    """Pendientes, vencidos, vencidos en devolución y tarde de un mes medidos AL CORTE, no con el estado
+    actual (Pitfall 1).
 
-    - Pendiente al corte: llegó hasta el corte y no tenía entrega hasta el corte (sin entrega o entregado
-      después). Lo de después del corte no entra: un vencido no lleva su entrega posterior.
+    - Pendiente al corte: llegó hasta el corte y no había terminado (`_Hechos.fin`: la entrega o, sin ella, la
+      salida) o terminó después. Lo de después del corte no entra: un vencido no lleva su entrega posterior.
     - Vencido al corte: pendiente al corte con `fecha_limite < corte`; retraso = corte - fecha_limite.
+      Va en `en_devolucion` si al corte todos sus bultos ya estaban en un lote de devolución o siniestrados
+      (`entrada_devolucion <= corte`); si no, en `vencidos` (D-16 de 4.1, ADR-035 §10).
     - Tarde del mes: entregado en [periodo_desde, corte] después de su fecha límite; retraso hasta la entrega.
-    - Supuesto A1: `_hechos` ya excluye los terminales sin entrega (SINIESTRADO, ANULADO) por su estado
-      actual; uno que pasó a terminal después del corte sale de lo pendiente (en H1 no se puede fechar sin
-      leer su CORRECCION o SINIESTRO; impacto bajo, ADR-018).
+    - Supuesto A1 (ADR-018, enmendado por ADR-035): los devueltos y siniestrados se fechan por la hora en que
+      se resolvió el último bulto, así que uno que terminó después del corte sigue contando. Solo ANULADO se
+      excluye por su estado actual.
     - La multa usa el contrato vigente en la fecha de Bogotá del corte (Pitfall 2).
     - Orden (fecha_limite, envio_id), como `_vencimientos`.
     """
     cfg = _reglas(s, cuenta_id, en=corte.astimezone(BOGOTA).date()).multa
     vencidos: list[FilaCorte] = []
+    en_devolucion: list[FilaCorte] = []
     tarde: list[FilaCorte] = []
     pendientes = 0
-    hechos = _hechos(s, cuenta_id, entregado_desde=periodo_desde)  # sin lo entregado antes del mes (EF-4)
+    # Sin lo que terminó antes del mes (EF-4).
+    hechos = _hechos(s, cuenta_id, entregado_desde=periodo_desde, con_salidas=True)
     for h in sorted(hechos, key=lambda h: (h.fecha_limite or corte, h.envio_id)):
-        fl, entrega = h.fecha_limite, h.entregado_en
-        if h.llegada is not None and h.llegada <= corte and (entrega is None or entrega > corte):
+        fl, entrega, fin, entrada = h.fecha_limite, h.entregado_en, h.fin, h.entrada_devolucion
+        if h.llegada is not None and h.llegada <= corte and (fin is None or fin > corte):
             pendientes += 1
             if fl is not None and es_vencido(fl, corte):
-                vencidos.append(_fila_corte(h, fl, cfg, corte, None))
+                grupo = en_devolucion if entrada is not None and entrada <= corte else vencidos
+                grupo.append(_fila_corte(h, fl, cfg, corte, None))
         elif fl is not None and entrega is not None and periodo_desde <= entrega <= corte and entrega > fl:
             tarde.append(_fila_corte(h, fl, cfg, entrega, entrega))
-    return CorteImile(vencidos=vencidos, tarde=tarde, pendientes=pendientes, config=cfg)
+    return CorteImile(
+        vencidos=vencidos, en_devolucion=en_devolucion, tarde=tarde, pendientes=pendientes, config=cfg
+    )
