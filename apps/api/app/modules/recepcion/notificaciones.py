@@ -1,23 +1,29 @@
-"""Notificación del acta de recepción por correo (D-12, D-13, ADR-025).
+"""Notificaciones por correo de las actas (ADR-025): la del acta de recepción (D-12, D-13 de 2.3) y la del
+lote de devolución (fase 4.1, D-13; ADR-035 §8). Comparten la cola, el envío y los reintentos.
 
-Cada acta tiene una fila en app.notificaciones creada en la transacción del cierre (`crear_notificacion`). El
-worker la envía (`enviar`) con el PDF adjunto por el transporte de `app.core.correo`, con la clave = id de la
-notificación (el proveedor no envía dos veces la misma clave). Solo al quedar ENVIADA, en la misma
-transacción, arranca el plazo de aceptación tácita: `vence_en = enviada_en + 24 horas corridas` (D-12).
+Cada fila de app.notificaciones es de un acta o de un lote, nunca de los dos. La del acta se crea en la
+transacción del cierre (`crear_notificacion`); la del lote, en la que registra su salida o lo deja listo para
+recoger (`crear_notificacion_lote`). El worker la envía (`enviar`) con el PDF adjunto por el transporte de
+`app.core.correo`, con la clave = id de la notificación (el proveedor no envía dos veces la misma clave).
+
+Solo la del acta de recepción arranca un plazo: al quedar ENVIADA, en la misma transacción,
+`vence_en = enviada_en + 24 horas corridas` (D-12). La del lote es informativa, sin aceptación tácita.
 Destinatarios: los correos de notificación de la cuenta o, si no hay, los de sus administradores activos.
 
-El correo lleva solo referencias de la relación y totales (docs/legal/datos-personales.md): el detalle por
-bulto va en el PDF. Los textos variables se limpian de caracteres de control (asunto sin inyección de
-cabeceras) y se escapan en el html.
+El correo lleva solo referencias de la relación (o el número del lote) y totales
+(docs/legal/datos-personales.md): el detalle por bulto va en el PDF. Los textos variables se limpian de
+caracteres de control (asunto sin inyección de cabeceras) y se escapan en el html.
 """
 
 import unicodedata
 import uuid
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from html import escape
+from typing import Any
 
 import sentry_sdk
-from sqlalchemy import RowMapping, text
+from sqlalchemy import Row, text
 from sqlalchemy.orm import Session
 
 from app.core import storage
@@ -43,21 +49,26 @@ ESPERAS = (1, 5, 15, 60, 60)
 #: Al sexto intento fallido la notificación queda FALLIDA con el código del error.
 MAX_INTENTOS = len(ESPERAS) + 1
 OBJETO_ACTA = "acta_recepcion"
+#: El mismo de `devoluciones.lotes`, que no se puede importar desde aquí sin un ciclo.
+OBJETO_LOTE = "lote_devolucion"
 
 _CORREOS_CUENTA = text("select correos_notificacion from app.cuentas where id = :c")
 _CORREOS_ADMINISTRADORES = text("select * from app.correos_administradores(:c)")
 _INSERTAR = text(
-    "insert into app.notificaciones (cuenta_id, acta_id, estado, destinatarios, codigo_error)"
-    " values (:c, :a, :e, :d, :err) returning id"
+    "insert into app.notificaciones"
+    " (cuenta_id, acta_id, lote_devolucion_id, estado, destinatarios, codigo_error)"
+    " values (:c, :a, :l, :e, :d, :err) returning id"
 )
+# Primero se bloquea la fila y después se lee su documento: el acta o el lote.
 _BLOQUEAR = text(
-    "select n.estado, n.destinatarios, n.intentos, n.acta_id, n.primer_intento_en, a.numero, a.tipo,"
-    " a.contenido, a.pdf_ruta, c.nombre as cuenta"
-    " from app.notificaciones n"
-    " join app.actas_recepcion a on a.id = n.acta_id"
-    " join app.cuentas c on c.id = n.cuenta_id"
-    " where n.id = :id for update of n"
+    "select estado, destinatarios, intentos, acta_id, lote_devolucion_id, primer_intento_en"
+    " from app.notificaciones where id = :id for update"
 )
+_ACTA = text(
+    "select a.numero, a.tipo, a.contenido, a.pdf_ruta, c.nombre as cuenta from app.actas_recepcion a"
+    " join app.cuentas c on c.id = a.cuenta_id where a.id = :id"
+)
+_LOTE = text("select contenido, modalidad, pdf_ruta from app.lotes_devolucion where id = :id")
 _ENVIADA = text(
     "update app.notificaciones set estado = 'ENVIADA', enviada_en = :ahora, proveedor_id = :p,"
     " intentos = intentos + 1, siguiente_intento_en = null, codigo_error = null where id = :id"
@@ -87,6 +98,8 @@ _PENDIENTES = text(
 )
 _BLOQUEAR_ACTA = text("select cuenta_id from app.actas_recepcion where id = :a for update")
 _NOTIFICACIONES_ACTA = text("select id, estado from app.notificaciones where acta_id = :a")
+_CUENTA_LOTE = text("select cuenta_id from app.lotes_devolucion where id = :l for update")
+_NOTIFICACIONES_LOTE = text("select id, estado from app.notificaciones where lote_devolucion_id = :l")
 
 
 def destinatarios(s: Session, cuenta_id: uuid.UUID) -> tuple[str, ...]:
@@ -97,15 +110,28 @@ def destinatarios(s: Session, cuenta_id: uuid.UUID) -> tuple[str, ...]:
     return tuple(s.execute(_CORREOS_ADMINISTRADORES, {"c": cuenta_id}).scalars())
 
 
-def crear_notificacion(s: Session, *, acta_id: uuid.UUID, cuenta_id: uuid.UUID) -> uuid.UUID:
-    """Notificación PENDIENTE del acta, o FALLIDA con SIN_DESTINATARIOS si la cuenta no tiene a quién avisar
-    (el acta queda EMITIDA sin plazo). No confirma: va en la transacción del cierre."""
+def _crear(
+    s: Session, cuenta_id: uuid.UUID, *, acta_id: uuid.UUID | None = None, lote_id: uuid.UUID | None = None
+) -> uuid.UUID:
     para = destinatarios(s, cuenta_id)
     estado, error = ("PENDIENTE", None) if para else ("FALLIDA", "SIN_DESTINATARIOS")
     nid = s.execute(
-        _INSERTAR, {"c": cuenta_id, "a": acta_id, "e": estado, "d": list(para), "err": error}
+        _INSERTAR,
+        {"c": cuenta_id, "a": acta_id, "l": lote_id, "e": estado, "d": list(para), "err": error},
     ).scalar_one()
     return uuid.UUID(str(nid))
+
+
+def crear_notificacion(s: Session, *, acta_id: uuid.UUID, cuenta_id: uuid.UUID) -> uuid.UUID:
+    """Notificación PENDIENTE del acta, o FALLIDA con SIN_DESTINATARIOS si la cuenta no tiene a quién avisar
+    (el acta queda EMITIDA sin plazo). No confirma: va en la transacción del cierre."""
+    return _crear(s, cuenta_id, acta_id=acta_id)
+
+
+def crear_notificacion_lote(s: Session, *, lote_id: uuid.UUID, cuenta_id: uuid.UUID) -> uuid.UUID:
+    """Como `crear_notificacion`, del lote que sale o queda listo para recoger. No confirma: va en la
+    transacción que lo registra."""
+    return _crear(s, cuenta_id, lote_id=lote_id)
 
 
 # --- envío --------------------------------------------------------------------------------------------
@@ -116,35 +142,51 @@ def enviar(
 ) -> str | None:
     """Intenta enviar la notificación y confirma; devuelve su estado (None si no existe: no-op).
 
-    Solo una PENDIENTE se envía (bloqueada con FOR UPDATE): ENVIADA o FALLIDA no vuelven a salir. Al quedar
-    ENVIADA arranca el plazo del acta en la misma transacción. Proveedor o Storage no disponibles cuentan un
-    intento con espera creciente hasta MAX_INTENTOS; un rechazo la deja FALLIDA; sin PDF todavía, sin
-    transporte o sin configuración sigue PENDIENTE sin contar intento.
+    Solo una PENDIENTE se envía (bloqueada con FOR UPDATE): ENVIADA o FALLIDA no vuelven a salir. Si es de un
+    acta de recepción, al quedar ENVIADA arranca su plazo en la misma transacción. Proveedor o Storage no
+    disponibles cuentan un intento con espera creciente hasta MAX_INTENTOS; un rechazo la deja FALLIDA; sin
+    PDF todavía, sin transporte o sin configuración sigue PENDIENTE sin contar intento.
 
     El cuerpo es el mismo en todos los intentos (HI-02): el plazo que anuncia sale de `primer_intento_en`,
     que se fija y se confirma antes del primer envío real. Si el proveedor responde que la clave ya se usó con
-    otro cuerpo (CorreoSinConfirmar), el correo pudo salir: queda ENVIADA con ese código y el plazo corre
-    desde ahora.
+    otro cuerpo (CorreoSinConfirmar), el correo pudo salir: queda ENVIADA con ese código y el plazo del acta
+    corre desde ahora.
     """
     fijar_contexto(s, None)
-    f = s.execute(_BLOQUEAR, {"id": notificacion_id}).mappings().first()
+    f = _bloquear(s, notificacion_id)
     estado = None if f is None else _intentar(s, notificacion_id, f, transporte, ahora)
     s.commit()
     return estado
 
 
-def _fijar_primer_intento(s: Session, nid: uuid.UUID, ahora: datetime) -> RowMapping | None:
+def _bloquear(s: Session, nid: uuid.UUID) -> Mapping[str, Any] | None:
+    """La notificación bloqueada, junto con los datos de su acta o de su lote (None si no existe)."""
+    n = s.execute(_BLOQUEAR, {"id": nid}).mappings().first()
+    if n is None:
+        return None
+    de_lote = n["lote_devolucion_id"] is not None
+    consulta, clave = (_LOTE, n["lote_devolucion_id"]) if de_lote else (_ACTA, n["acta_id"])
+    return {**n, **s.execute(consulta, {"id": clave}).mappings().one()}
+
+
+def _fijar_primer_intento(s: Session, nid: uuid.UUID, ahora: datetime) -> Mapping[str, Any] | None:
     """Fija `primer_intento_en`, lo confirma y vuelve a bloquear la notificación (None si ya no está)."""
     s.execute(_PRIMER_INTENTO, {"id": nid, "ahora": ahora})
     s.commit()
     fijar_contexto(s, None)
-    return s.execute(_BLOQUEAR, {"id": nid}).mappings().first()
+    return _bloquear(s, nid)
+
+
+def _arrancar_plazo(s: Session, f: Mapping[str, Any], ahora: datetime) -> None:
+    """Solo el correo del acta de recepción arranca un plazo: el del lote es informativo (D-13, T-4.1-32)."""
+    if f["acta_id"] is not None:
+        s.execute(_ARRANCAR_PLAZO, {"a": f["acta_id"], "v": ahora + PLAZO_ACEPTACION})
 
 
 def _intentar(
     s: Session,
     nid: uuid.UUID,
-    f: RowMapping,
+    f: Mapping[str, Any],
     transporte: TransporteCorreo | None,
     ahora: datetime,
 ) -> str:
@@ -153,7 +195,7 @@ def _intentar(
     if transporte is None:
         return _en_espera(s, nid, "CORREO_DESACTIVADO")
     if f["pdf_ruta"] is None:
-        return "PENDIENTE"  # el job del acta aún no generó el PDF
+        return "PENDIENTE"  # el job del acta o del lote aún no generó el PDF
     try:
         pdf = storage.descargar(get_settings().storage_bucket_actas, f["pdf_ruta"])
         if f["primer_intento_en"] is None:
@@ -162,7 +204,8 @@ def _intentar(
             if bloqueada is None or bloqueada["estado"] != "PENDIENTE":
                 return "PENDIENTE" if bloqueada is None else str(bloqueada["estado"])
             f = bloqueada
-        proveedor_id = transporte.enviar(_mensaje(f, pdf), clave=str(nid))
+        redactar = _mensaje if f["acta_id"] is not None else _mensaje_lote
+        proveedor_id = transporte.enviar(redactar(f, pdf), clave=str(nid))
     except storage.ObjetoNoEncontrado:
         return "PENDIENTE"
     except (storage.StorageNoConfigurado, CorreoNoConfigurado) as e:
@@ -174,15 +217,16 @@ def _intentar(
         return "FALLIDA"
     except CorreoSinConfirmar as e:
         s.execute(_ENVIADA_SIN_CONFIRMAR, {"id": nid, "ahora": ahora, "e": e.codigo})
-        s.execute(_ARRANCAR_PLAZO, {"a": f["acta_id"], "v": ahora + PLAZO_ACEPTACION})
+        _arrancar_plazo(s, f, ahora)
+        que = "recepcion: notificación del acta" if f["acta_id"] else "devoluciones: notificación del lote"
         sentry_sdk.capture_message(
-            "recepcion: notificación del acta enviada sin confirmar (clave ya usada)",
+            f"{que} enviada sin confirmar (clave ya usada)",
             level="warning",
             tags={"notificacion_id": str(nid)},
         )
         return "ENVIADA"
     s.execute(_ENVIADA, {"id": nid, "ahora": ahora, "p": proveedor_id})
-    s.execute(_ARRANCAR_PLAZO, {"a": f["acta_id"], "v": ahora + PLAZO_ACEPTACION})
+    _arrancar_plazo(s, f, ahora)
     return "ENVIADA"
 
 
@@ -212,7 +256,19 @@ def _hora_bogota(t: datetime) -> str:
     return t.astimezone(BOGOTA).strftime("%d/%m/%Y %H:%M")
 
 
-def _mensaje(f: RowMapping, pdf: bytes) -> Mensaje:
+def _correo(para: Sequence[str], asunto: str, parrafos: Sequence[str], adjunto: str, pdf: bytes) -> Mensaje:
+    """El correo en texto y html, con la firma y el PDF adjunto."""
+    parrafos = (*parrafos, "LUCG LOGISTICS")
+    return Mensaje(
+        para=tuple(para),
+        asunto=asunto,
+        texto="\n\n".join(parrafos) + "\n",
+        html="".join(f"<p>{escape(p)}</p>" for p in parrafos),
+        adjuntos=(Adjunto(nombre=adjunto, datos=pdf, mime="application/pdf"),),
+    )
+
+
+def _mensaje(f: Mapping[str, Any], pdf: bytes) -> Mensaje:
     """Determinista por notificación: el plazo anunciado sale de `primer_intento_en` (HI-02)."""
     contenido = f["contenido"]
     relacion, totales = contenido["relacion"], contenido["totales"]
@@ -228,15 +284,35 @@ def _mensaje(f: RowMapping, pdf: bytes) -> Mensaje:
         f" {totales['faltantes']} · Sobrantes: {totales['sobrantes']} · Dañados: {totales['danados']}",
         f"Tiene 24 horas desde este correo, hasta el {vence} (hora de Colombia), para objetar el acta"
         " respondiendo este correo. Si no recibimos su respuesta en ese plazo, el acta queda aceptada.",
-        "LUCG LOGISTICS",
     )
-    return Mensaje(
-        para=tuple(f["destinatarios"]),
-        asunto=f"LUCG · Acta de recepción n.º {numero} ({tipo}) · {cuenta}",
-        texto="\n\n".join(parrafos) + "\n",
-        html="".join(f"<p>{escape(p)}</p>" for p in parrafos),
-        adjuntos=(Adjunto(nombre=f"acta-{numero}.pdf", datos=pdf, mime="application/pdf"),),
-    )
+    asunto = f"LUCG · Acta de recepción n.º {numero} ({tipo}) · {cuenta}"
+    return _correo(f["destinatarios"], asunto, parrafos, f"acta-{numero}.pdf", pdf)
+
+
+def _contar(n: int, palabra: str) -> str:
+    return f"{n} {palabra}" if n == 1 else f"{n} {palabra}s"
+
+
+def _mensaje_lote(f: Mapping[str, Any], pdf: bytes) -> Mensaje:
+    """Determinista por lote: todo sale del contenido congelado, y la modalidad no cambia una vez fijada. Sin
+    plazos, guías ni destinatarios de los envíos (D-13)."""
+    contenido = f["contenido"]
+    numero, totales = int(contenido["numero"]), contenido["totales"]
+    cuenta = _limpio(str(contenido["cuenta"]["nombre"]))
+    devolucion = f"devolución n.º {numero} de {cuenta}"
+    cuanto = f"con {_contar(totales['bultos'], 'bulto')} de {_contar(totales['envios'], 'envío')}"
+    if f["modalidad"] == "CUENTA_RECOGE":
+        parrafo = (
+            f"La {devolucion}, {cuanto}, está lista para recoger en la bodega de LUCG. El acta va adjunta"
+            " en PDF."
+        )
+    else:
+        parrafo = (
+            f"Le informamos que salió la {devolucion}, {cuanto}. El acta va adjunta en PDF. Por favor"
+            " devuélvanos el acta firmada al recibir."
+        )
+    asunto = f"LUCG · Devolución n.º {numero} · {cuenta}"
+    return _correo(f["destinatarios"], asunto, (parrafo,), f"acta-devolucion-{numero}.pdf", pdf)
 
 
 # --- reintentos y reenvío -----------------------------------------------------------------------------
@@ -258,6 +334,51 @@ def reenviar(s: Session, acta_id: uuid.UUID, *, actor_id: uuid.UUID, ahora: date
     if cuenta_id is None:
         raise ActaNoEncontrada()
     previas = s.execute(_NOTIFICACIONES_ACTA, {"a": acta_id}).all()
+    return _reenviar(
+        s,
+        cuenta_id,
+        previas,
+        acta_id=acta_id,
+        accion="ACTA_NOTIFICACION_REENVIADA",
+        objeto=OBJETO_ACTA,
+        objeto_id=acta_id,
+        actor_id=actor_id,
+        ahora=ahora,
+    )
+
+
+def reenviar_lote(s: Session, lote_id: uuid.UUID, *, actor_id: uuid.UUID, ahora: datetime) -> uuid.UUID:
+    """`reenviar` para el correo de un lote. Quien llama ya comprobó que el lote existe y que salió o quedó
+    listo para recoger (`devoluciones.salida.reenviar_correo`)."""
+    cuenta_id = s.execute(_CUENTA_LOTE, {"l": lote_id}).scalar_one()
+    previas = s.execute(_NOTIFICACIONES_LOTE, {"l": lote_id}).all()
+    return _reenviar(
+        s,
+        cuenta_id,
+        previas,
+        lote_id=lote_id,
+        accion="LOTE_DEVOLUCION_NOTIFICACION_REENVIADA",
+        objeto=OBJETO_LOTE,
+        objeto_id=lote_id,
+        actor_id=actor_id,
+        ahora=ahora,
+    )
+
+
+def _reenviar(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    previas: Sequence[Row[Any]],
+    *,
+    acta_id: uuid.UUID | None = None,
+    lote_id: uuid.UUID | None = None,
+    accion: str,
+    objeto: str,
+    objeto_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    ahora: datetime,
+) -> uuid.UUID:
+    """La regla del reenvío, con el documento ya bloqueado y sus notificaciones leídas."""
     if any(p.estado == "ENVIADA" for p in previas):
         raise NotificacionYaEnviada()
     en_curso = next((p.id for p in previas if p.estado == "PENDIENTE"), None)
@@ -267,14 +388,15 @@ def reenviar(s: Session, acta_id: uuid.UUID, *, actor_id: uuid.UUID, ahora: date
     if not para:
         raise SinDestinatarios()
     nid = s.execute(
-        _INSERTAR, {"c": cuenta_id, "a": acta_id, "e": "PENDIENTE", "d": list(para), "err": None}
+        _INSERTAR,
+        {"c": cuenta_id, "a": acta_id, "l": lote_id, "e": "PENDIENTE", "d": list(para), "err": None},
     ).scalar_one()
     auditar(
         s,
         actor_id=actor_id,
-        accion="ACTA_NOTIFICACION_REENVIADA",
-        objeto=OBJETO_ACTA,
-        objeto_id=acta_id,
+        accion=accion,
+        objeto=objeto,
+        objeto_id=objeto_id,
         antes={"notificaciones_fallidas": len(previas)},
         despues={"notificacion_id": str(nid), "destinatarios": len(para), "solicitada_en": ahora},
         motivo=None,
