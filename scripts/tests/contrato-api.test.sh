@@ -29,9 +29,11 @@ def leer(ruta):
 texto = leer("scripts/contrato-api/schemathesis.toml")
 cfg = tomllib.loads(texto)
 
-# D-03: solo la fase fuzzing y sin ids tomados de respuestas. Comparación exacta: una fase nueva encendida falla.
+# D-03: solo la fase fuzzing y sin ids tomados de respuestas, tampoco en coverage (la enciende CONTRATO_FASES).
+# Comparación exacta: una fase nueva encendida falla.
+SIN_IDS = {"extra-data-sources": {"responses": False}}
 exigir(
-    cfg.get("phases") == {"enabled": False, "fuzzing": {"enabled": True, "extra-data-sources": {"responses": False}}},
+    cfg.get("phases") == {"enabled": False, "fuzzing": {"enabled": True, **SIN_IDS}, "coverage": SIN_IDS},
     f"phases no es el esperado: {cfg.get('phases')}",
 )
 

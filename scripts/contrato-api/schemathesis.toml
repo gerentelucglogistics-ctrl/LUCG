@@ -20,8 +20,10 @@ no-shrink = true
 enabled = false # apaga examples, coverage y stateful (D-03)
 fuzzing.enabled = true
 # D-03: apagar stateful no basta. Por defecto Schemathesis guarda los ids de las respuestas y los usa en otras
-# operaciones: escribiría sobre filas reales de dev.
+# operaciones: escribiría sobre filas reales de dev. Se apaga en cada fase que se puede correr; coverage sigue
+# apagada salvo con CONTRATO_FASES (solo local).
 fuzzing.extra-data-sources.responses = false
+coverage.extra-data-sources.responses = false
 
 # Motivo: responde 500 a propósito (prueba de Sentry).
 [[operations]]
