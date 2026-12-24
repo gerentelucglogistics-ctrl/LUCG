@@ -5,8 +5,10 @@ Subclases de `ErrorDominio` (problem+json en `app.core.errors`); ningún mensaje
 """
 
 import uuid
+from collections.abc import Sequence
 
 from app.core.errors import ErrorDominio
+from app.modules.devoluciones.esquemas import BultoImpedimentoOut
 
 
 class YaPorDevolver(ErrorDominio):
@@ -90,6 +92,32 @@ class LoteNoAbierto(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("LOTE_NO_ABIERTO", "El lote ya no está abierto")
+
+
+class LoteVacio(ErrorDominio):
+    """El lote no tiene bultos: no hay nada que cerrar. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LOTE_VACIO", "El lote no tiene bultos")
+
+
+class LoteCambio(ErrorDominio):
+    """Algo cambió desde el escaneo o falta un bulto de un envío: el cierre no escribe nada y dice cuáles en
+    `extra.bultos` (D-08). 409."""
+
+    def __init__(self, bultos: Sequence[BultoImpedimentoOut]) -> None:
+        super().__init__(
+            "LOTE_CAMBIO",
+            "El lote cambió y no se cerró",
+            extra={"bultos": [b.model_dump(mode="json") for b in bultos]},
+        )
+
+
+class IntegridadLote(ErrorDominio):
+    """La huella del acta congelada no coincide con la guardada. 500."""
+
+    def __init__(self) -> None:
+        super().__init__("INTEGRIDAD_LOTE", "El acta del lote no coincide con su huella", status=500)
 
 
 class LoteTerminado(ErrorDominio):

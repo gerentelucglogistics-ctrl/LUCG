@@ -47,6 +47,8 @@ ResultadoLecturaLote = Literal[
 AccionLote = Literal["ESCANEAR", "CERRAR", "ANULAR", "EDITAR_REFERENCIA"]
 MarcaBulto = Literal["DIFERENCIA", "ENTREGADO_POR_IMILE"]
 CodigoRazonCierre = Literal["VACIO", "INCOMPLETOS", "CAMBIARON"]
+#: CAMBIO: está en el lote y ya no puede ir. POR_ESCANEAR: falta en el lote y su envío ya tiene otro bulto.
+RazonImpedimento = Literal["CAMBIO", "POR_ESCANEAR"]
 
 
 def _recortar(v: object) -> object:
@@ -349,8 +351,29 @@ class PaginaLotes(BaseModel):
     items: list[LoteFilaOut]
 
 
+class BultoImpedimentoOut(BaseModel):
+    """Un bulto por el que el lote no se cerró (`extra.bultos` de LOTE_CAMBIO)."""
+
+    bulto_id: uuid.UUID
+    guia: str
+    codigo_mostrado: str
+    razon: RazonImpedimento
+
+
+class ActaLoteOut(BaseModel):
+    """El acta emitida al cerrar, con la huella ya verificada."""
+
+    numero: int
+    cerrada_en: HoraUTC
+    cerrada_por_nombre: str | None
+    envios: int
+    bultos: int
+    huella: str
+
+
 class LoteDetalleOut(LoteResumenOut):
-    """La ficha del lote. `cambiaron`, `envios_para_otro_lote` y `razones` son solo del lote abierto."""
+    """La ficha del lote. `cambiaron`, `envios_para_otro_lote` y `razones` son solo del lote abierto; `acta`,
+    solo del que ya se cerró."""
 
     abierto_por_nombre: str | None
     cerrado_en: HoraUTC | None
@@ -361,4 +384,5 @@ class LoteDetalleOut(LoteResumenOut):
     razones: list[RazonCierreOut]
     cambiaron: list[BultoLoteOut]
     envios_para_otro_lote: int
+    acta: ActaLoteOut | None
     acciones_permitidas: list[AccionLote]

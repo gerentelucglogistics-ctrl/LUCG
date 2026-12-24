@@ -18,6 +18,7 @@ Las rutas de la decisión exigen, además, `devoluciones.decidir` (superadminist
 
 Las rutas del lote exigen, además, `devoluciones.armar` (también bodega; D-07) e `Idempotency-Key`:
 - `POST /devoluciones/lotes`: abre el lote de una cuenta.
+- `POST /devoluciones/lotes/{lote_id}/cierre`: registra los LOTE_DEVOLUCION y emite el acta (D-08, D-10).
 - `POST /devoluciones/lotes/{lote_id}/anulacion`: anula un lote abierto.
 - `POST /devoluciones/lotes/{lote_id}/referencia`: cambia la referencia de devolución del aliado (D-17).
 - `POST /devoluciones/lotes/{lote_id}/lecturas`: agrega el bulto leído o dice por qué no; sin eventos
@@ -26,12 +27,14 @@ Las rutas del lote exigen, además, `devoluciones.armar` (también bodega; D-07)
 """
 
 import uuid
+from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_permiso
-from app.core.db import SesionDep, fijar_contexto
+from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
 from app.modules.devoluciones import consulta, decisiones, lecturas, lotes
@@ -73,6 +76,15 @@ DecisorDep = Annotated[Principal, Depends(_puede_decidir)]
 ArmadorDep = Annotated[Principal, Depends(_puede_armar)]
 #: «ORIGEN:CODIGO», como lo entrega `GET /devoluciones/motivos` (T-4.1-18).
 FiltroMotivo = Annotated[str | None, Query(pattern=r"^(INTENTO|CATALOGO):[A-Z0-9_]{1,60}$")]
+
+
+def sesion_sin_transaccion() -> Iterator[Session]:
+    """Sesión SIN transacción abierta: la ruta hace su propio commit antes de responder."""
+    with SessionLocal() as s:
+        yield s
+
+
+SesionSinTransaccion = Annotated[Session, Depends(sesion_sin_transaccion)]
 
 
 @router.get("", response_model=PaginaPorDevolver, operation_id="devoluciones_por_devolver")
@@ -121,7 +133,7 @@ def listar_lotes(
 
 @router.get("/lotes/{lote_id}", response_model=LoteDetalleOut, operation_id="devoluciones_lote")
 def ver_lote(lote_id: uuid.UUID, p: LectorDep, s: SesionDep) -> LoteDetalleOut:
-    """Ficha del lote (404 LOTE_NO_ENCONTRADO)."""
+    """Ficha del lote, con su acta si ya se cerró (404 LOTE_NO_ENCONTRADO; 500 INTEGRIDAD_LOTE)."""
     fijar_contexto(s, p)
     return consulta.detalle(s, lote_id)
 
@@ -202,6 +214,19 @@ def abrir_lote(datos: AbrirLoteIn, p: ArmadorDep, s: SesionDep, clave: ClaveIdem
     """Abre el lote de una cuenta (404 CUENTA_NO_ENCONTRADA; 409 LOTE_YA_ABIERTO, con `extra.lote_id` y
     `extra.numero`, o CUENTA_SIN_DEVOLUCIONES)."""
     return lotes.abrir_lote(s, p, datos=datos, clave=clave)
+
+
+@router.post(
+    "/lotes/{lote_id}/cierre", response_model=LoteResumenOut, operation_id="devoluciones_cerrar_lote"
+)
+def cerrar_lote(
+    lote_id: uuid.UUID, p: ArmadorDep, s: SesionSinTransaccion, clave: ClaveIdempotencia
+) -> LoteResumenOut:
+    """Cierra el lote y emite el acta, o no escribe nada (404; 409 LOTE_NO_ABIERTO, LOTE_VACIO o LOTE_CAMBIO,
+    con `extra.bultos`)."""
+    lote = lotes.cerrar_lote(s, p, lote_id=lote_id, clave=clave)
+    s.commit()
+    return lote
 
 
 @router.post(

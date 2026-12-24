@@ -9,16 +9,21 @@ o un siniestro cambian los bultos sin pasar por el lote.
 """
 
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import RowMapping, text
+import sentry_sdk
+from sqlalchemy import Row, RowMapping, text
 from sqlalchemy.orm import Session
 
+from app.modules.devoluciones.contenido import ContenidoActaDevolucion
 from app.modules.devoluciones.decisiones import motivos_del_catalogo
-from app.modules.devoluciones.errores import LoteNoEncontrado
+from app.modules.devoluciones.errores import IntegridadLote, LoteNoEncontrado
 from app.modules.devoluciones.esquemas import (
     AccionLote,
+    ActaLoteOut,
     AvanceLoteOut,
+    BultoImpedimentoOut,
     BultoLoteOut,
     CuentaPorDevolverOut,
     EstadoLote,
@@ -38,6 +43,7 @@ from app.modules.devoluciones.esquemas import (
 )
 from app.modules.envios.devolucion import PARAMETROS_RIGE, RIGE, acciones_devolucion
 from app.modules.etiquetas.codigo import codigo_mostrado
+from app.modules.recepcion.contenido import huella
 
 _MOTIVO = (
     " left join app.causas_novedad cn on cn.codigo = d.causa_codigo"
@@ -221,8 +227,25 @@ _FALTANTES = text(
     " join app.envios e on e.id = f.envio_id" + _MOTIVO + " where f.en_lote < f.bultos"
     " order by f.empezado desc, f.decidido_en, e.guia_lucg offset :pos limit :lim"
 )
-# Ya no puede ir: el bulto dejó de admitir la devolución o su decisión no está vigente.
-_CAMBIO = "(b.estado::text <> all(:admite) or d.estado <> 'POR_DEVOLVER')"
+# Los que faltan de los envíos a medias: con ellos el lote no se cierra (D-03).
+_SIN_ESCANEAR = text(
+    _ENVIOS_DEL_LOTE  # noqa: S608 (constantes)
+    + " select b.id as bulto_id, e.guia_lucg as guia,"
+    + COLUMNAS_CODIGO
+    + " from envios f join app.envios e on e.id = f.envio_id"
+    " join app.bultos b on b.envio_id = f.envio_id and b.estado::text = any(:admite)"
+    + UNIONES_CODIGO
+    + " where f.empezado and not exists (select 1 from lote t where t.bulto_id = b.id)"
+    " order by e.guia_lucg, b.codigo, b.id"
+)
+# Ya no puede ir: el bulto dejó de admitir la devolución, su decisión no está vigente o algo no es de la
+# cuenta del lote (lo impide la lectura; la base no lo comprueba, T-4.1-24).
+_CAMBIO = (
+    "(b.estado::text <> all(:admite) or d.estado <> 'POR_DEVOLVER'"
+    " or b.envio_id <> x.envio_id or d.envio_id <> x.envio_id"
+    " or exists (select 1 from app.lotes_devolucion l where l.id = x.lote_id"
+    "   and (e.cuenta_id <> l.cuenta_id or b.cuenta_id <> l.cuenta_id or d.cuenta_id <> l.cuenta_id)))"
+)
 _BULTOS_LOTE = text(
     "select x.bulto_id, x.envio_id, e.guia_lucg as guia,"  # noqa: S608 (constantes)
     + _REFERENCIA
@@ -241,6 +264,21 @@ _BULTOS_LOTE = text(
     + " where x.lote_id = :l and (not :solo_cambiados or "
     + _CAMBIO
     + ") order by e.guia_lucg, b.codigo, b.id offset :pos limit :lim"
+)
+# Lo que el acta y los eventos llevan de cada bulto; el motivo, sin describir.
+_BULTOS_ACTA = text(
+    "select x.bulto_id, x.envio_id, e.guia_lucg as guia,"  # noqa: S608 (constantes)
+    + _REFERENCIA
+    + " d.motivo_origen, coalesce(cn.codigo, m.codigo) as motivo_codigo,"
+    " coalesce(cn.nombre, m.nombre) as motivo_nombre, coalesce(cn.alias, '{}') as motivo_alias,"
+    + COLUMNAS_CODIGO
+    + " from app.lote_devolucion_bultos x"
+    " join app.bultos b on b.id = x.bulto_id"
+    " join app.envios e on e.id = x.envio_id"
+    " join app.devoluciones d on d.id = x.devolucion_id"
+    + _MOTIVO
+    + UNIONES_CODIGO
+    + " where x.lote_id = :l order by x.envio_id, b.codigo, b.id"
 )
 _TOTAL_BULTOS = text("select count(*) from app.lote_devolucion_bultos where lote_id = :l")
 _FILTRO_LOTES = (
@@ -261,10 +299,11 @@ _PAGINA_LOTES = text(
     + " order by l.creado_en desc, l.numero desc offset :pos limit :lim"
 )
 _FICHA = text(
-    _COLUMNAS_LOTE
-    + ", u.nombre as abierto_por_nombre, l.cerrado_en, l.anulado_en, l.motivo_anulacion"
+    _COLUMNAS_LOTE + ", u.nombre as abierto_por_nombre, l.cerrado_en, l.anulado_en, l.motivo_anulacion,"
+    " l.contenido, l.huella, uc.nombre as cerrada_por_nombre"
     + _LOTES
-    + " left join app.usuarios u on u.id = l.abierto_por where l.id = :l"
+    + " left join app.usuarios u on u.id = l.abierto_por"
+    " left join app.usuarios uc on uc.id = l.cerrado_por where l.id = :l"
 )
 
 
@@ -353,6 +392,51 @@ def razones_cierre(en_lote: int, incompletos: int, cambiaron: int) -> list[Razon
     return razones
 
 
+def impedimentos(s: Session, lote_id: uuid.UUID, cuenta_id: uuid.UUID) -> list[BultoImpedimentoOut]:
+    """Los bultos detrás de CAMBIARON e INCOMPLETOS, con la misma regla de la ficha; ninguno si el lote se
+    puede cerrar (que tenga bultos lo dicen las cifras)."""
+    salida = [
+        BultoImpedimentoOut(
+            bulto_id=b.bulto_id, guia=b.guia, codigo_mostrado=b.codigo_mostrado, razon="CAMBIO"
+        )
+        for b in _bultos(s, lote_id, "ABIERTO", solo_cambiados=True)
+    ]
+    for f in s.execute(_SIN_ESCANEAR, {"l": lote_id, "c": cuenta_id, **PARAMETROS_RIGE}):
+        codigo = codigo_de(f, f.guia)
+        salida.append(
+            BultoImpedimentoOut(
+                bulto_id=f.bulto_id, guia=f.guia, codigo_mostrado=codigo, razon="POR_ESCANEAR"
+            )
+        )
+    return salida
+
+
+def bultos_del_acta(s: Session, lote_id: uuid.UUID) -> Sequence[Row[Any]]:
+    """Los bultos del lote con lo que congelan el acta y los eventos, por envío."""
+    return s.execute(_BULTOS_ACTA, {"l": lote_id}).all()
+
+
+def _acta(lote_id: uuid.UUID, fila: RowMapping) -> ActaLoteOut | None:
+    """El acta de un lote que ya se cerró, o None. Si la huella recalculada del contenido no es la guardada,
+    aviso sin valores y 500 INTEGRIDAD_LOTE."""
+    if fila["contenido"] is None:
+        return None
+    if huella(fila["contenido"]) != fila["huella"]:
+        sentry_sdk.capture_message(
+            "devoluciones: huella de lote no coincide", level="error", tags={"lote_id": str(lote_id)}
+        )
+        raise IntegridadLote()
+    contenido = ContenidoActaDevolucion.model_validate(fila["contenido"])
+    return ActaLoteOut(
+        numero=contenido.numero,
+        cerrada_en=contenido.cerrada_en,
+        cerrada_por_nombre=fila["cerrada_por_nombre"],
+        envios=contenido.totales.envios,
+        bultos=contenido.totales.bultos,
+        huella=fila["huella"],
+    )
+
+
 def acciones_del_lote(estado: EstadoLote) -> list[AccionLote]:
     """Lo que la consola puede ofrecer (regla 5) según el estado que se muestra. Pura."""
     if estado == "ABIERTO":
@@ -361,7 +445,8 @@ def acciones_del_lote(estado: EstadoLote) -> list[AccionLote]:
 
 
 def detalle(s: Session, lote_id: uuid.UUID) -> LoteDetalleOut:
-    """La ficha del lote con su avance y lo que impide cerrarlo (404 si no existe)."""
+    """La ficha del lote con su avance y lo que impide cerrarlo, o su acta (404 si no existe; 500
+    INTEGRIDAD_LOTE si el acta no coincide con su huella)."""
     fila = s.execute(_FICHA, {"l": lote_id}).mappings().one_or_none()
     if fila is None:
         raise LoteNoEncontrado()
@@ -385,5 +470,6 @@ def detalle(s: Session, lote_id: uuid.UUID) -> LoteDetalleOut:
         razones=razones,
         cambiaron=cambiaron,
         envios_para_otro_lote=para_otro,
+        acta=_acta(lote_id, fila),
         acciones_permitidas=acciones_del_lote(estado),
     )

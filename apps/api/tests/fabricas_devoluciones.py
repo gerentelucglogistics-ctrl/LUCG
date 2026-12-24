@@ -5,14 +5,22 @@ módulos no dependen de sus rutas. Los eventos LOTE_DEVOLUCION sí van por `regi
 Funciones y no fixtures; no confirman y exigen un contexto interno en la sesión.
 """
 
+import json
 import uuid
 from collections.abc import Sequence
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.devoluciones.contenido import (
+    ContenidoActaDevolucion,
+    CuentaDevolucion,
+    RenglonDevolucion,
+    TotalesDevolucion,
+)
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
+from app.modules.recepcion.contenido import huella
 from tests.envios.conftest import UBICACION, Actores, de_usuario, nuevo_evento
 from tests.fabricas import crear_actor
 
@@ -24,8 +32,16 @@ _DECISION = text(
 )
 _VIGENTE = text("select id from app.devoluciones where envio_id = :e and estado = 'POR_DEVOLVER'")
 _CERRAR = text(
-    "update app.lotes_devolucion set estado = 'CERRADO', cerrado_por = :u, cerrado_en = clock_timestamp(),"
-    " contenido = cast('{}' as jsonb), huella = repeat('0', 64) where id = :l"
+    "update app.lotes_devolucion set estado = 'CERRADO', cerrado_por = :u, cerrado_en = :en,"
+    " contenido = cast(:contenido as jsonb), huella = :h where id = :l"
+)
+_CABECERA = text(
+    "select l.numero, c.nombre as cuenta, clock_timestamp() as ahora from app.lotes_devolucion l"
+    " join app.cuentas c on c.id = l.cuenta_id where l.id = :l"
+)
+_GUIA_Y_CODIGO = text(
+    "select e.guia_lucg as guia, b.codigo from app.bultos b join app.envios e on e.id = b.envio_id"
+    " where b.id = :b"
 )
 _LISTO = text(
     "update app.lotes_devolucion set estado = 'LISTO_PARA_RECOGER', modalidad = 'CUENTA_RECOGE',"
@@ -84,8 +100,8 @@ def sembrar_lote(
     """Lote de la cuenta con esos bultos leídos, en `estado`. Devuelve su id.
 
     Usa la decisión vigente de cada envío o la crea. En los estados cerrados registra un LOTE_DEVOLUCION por
-    bulto y deja las decisiones EN_LOTE; en ANULADO el lote queda sin bultos y las decisiones, vigentes.
-    `actor` es un coordinador nuevo si no se pasa."""
+    bulto, congela un acta con su huella y deja las decisiones EN_LOTE; en ANULADO el lote queda sin bultos y
+    las decisiones, vigentes. `actor` es un coordinador nuevo si no se pasa."""
     if estado not in _ESTADOS:
         raise ValueError(f"estado de lote desconocido: {estado}")
     actor = actor or crear_actor(s, "coordinador")
@@ -115,9 +131,17 @@ def sembrar_lote(
         s.execute(text("delete from app.lote_devolucion_bultos where lote_id = :l"), p)
         s.execute(_ANULAR, p)
         return lote
-    numero = s.execute(text("select numero from app.lotes_devolucion where id = :l"), p).scalar_one()
-    payload = {"lote_id": str(lote), "lote_numero": numero}
+    cabecera = s.execute(_CABECERA, p).one()
+    payload = {"lote_id": str(lote), "lote_numero": cabecera.numero}
+    renglones = []
     for bulto, envio in envio_de.items():
+        motivo = _motivo(s, decisiones[envio])
+        fila = s.execute(_GUIA_Y_CODIGO, {"b": bulto}).one()
+        renglones.append(
+            RenglonDevolucion(
+                guia=fila.guia, referencia=None, bulto=fila.codigo, motivo=motivo, motivo_crc="Otros"
+            )
+        )
         ev = nuevo_evento(
             TipoEvento.LOTE_DEVOLUCION,
             ActorTipo.USUARIO,
@@ -125,10 +149,20 @@ def sembrar_lote(
             envio_id=envio,
             bulto_id=bulto,
             hora_dispositivo=None,
-            payload={**payload, "motivo": _motivo(s, decisiones[envio]), "motivo_crc": "Otros"},
+            payload={**payload, "motivo": motivo, "motivo_crc": "Otros"},
         )
         registrar_evento(s, ev)
-    s.execute(_CERRAR, p)
+    contenido = ContenidoActaDevolucion(
+        numero=cabecera.numero,
+        cuenta=CuentaDevolucion(id=cuenta, nombre=cabecera.cuenta),
+        cerrada_en=cabecera.ahora,
+        totales=TotalesDevolucion(envios=len(decisiones), bultos=len(renglones)),
+        renglones=renglones,
+    ).model_dump(mode="json")
+    s.execute(
+        _CERRAR,
+        {**p, "en": cabecera.ahora, "contenido": json.dumps(contenido), "h": huella(contenido)},
+    )
     s.execute(
         text("update app.devoluciones set estado = 'EN_LOTE', lote_id = :l where id = any(:d)"),
         {**p, "d": list(decisiones.values())},

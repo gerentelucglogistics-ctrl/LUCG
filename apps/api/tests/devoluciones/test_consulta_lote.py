@@ -82,7 +82,7 @@ def _recibo(s: Session, actores: Actores, lote: uuid.UUID, bultos: list[uuid.UUI
     sembrar_recibo(s, lote, bultos, actores["coordinador"])
 
 
-def _imile(s: Session, actores: Actores) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+def imile_por_devolver(s: Session, actores: Actores) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
     """(cuenta, envío, bulto) de un envío IMILE recibido en bodega y por devolver."""
     contexto_coordinador(s)
     c = crear_cuenta_imile(s)
@@ -97,7 +97,7 @@ def _imile(s: Session, actores: Actores) -> tuple[uuid.UUID, uuid.UUID, uuid.UUI
     return c, envio, bulto
 
 
-def _entrega_imile(s: Session, envio: uuid.UUID) -> None:
+def entrega_imile(s: Session, envio: uuid.UUID) -> None:
     contexto_coordinador(s)
     registrar_evento(s, nuevo_evento(TipoEvento.IMILE_ENTREGA, ActorTipo.CONECTOR, envio_id=envio))
 
@@ -185,9 +185,9 @@ def test_faltantes_pagina_con_los_incompletos_primero(
 def test_lo_que_imile_entrego_sale_en_cambiaron(sesion_lucg: Session, actores: Actores, ver: Get) -> None:
     """D-15: el bulto leído que IMILE reportó entregado impide cerrar hasta quitarlo."""
     s = sesion_lucg
-    c, envio, bulto = _imile(s, actores)
+    c, envio, bulto = imile_por_devolver(s, actores)
     lote = _lote(s, actores, c, [bulto])
-    _entrega_imile(s, envio)
+    entrega_imile(s, envio)
     cuerpo = _detalle(ver, lote)
     assert (cuerpo["puede_cerrar"], cuerpo["razones"]) == (False, [{"codigo": "CAMBIARON", "cantidad": 1}])
     [cambio] = cuerpo["cambiaron"]

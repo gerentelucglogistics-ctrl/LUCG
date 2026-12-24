@@ -1,11 +1,15 @@
-"""El lote de devolución como documento: abrir, anular y editar la referencia (fase 4.1, D-07, D-17; ADR-035
-§4 y §5). Los bultos se leen en `lecturas.py`; nada de esto registra eventos (D-08).
+"""El lote de devolución como documento: abrir, cerrar, anular y editar la referencia (fase 4.1, D-07, D-08,
+D-10, D-17; ADR-035 §4 y §5). Los bultos se leen en `lecturas.py`.
+
+Solo cerrar registra eventos: un LOTE_DEVOLUCION por bulto, todos o ninguno, con el lote y sus envíos
+bloqueados y todo releído (D-08). En la misma transacción se congela el acta con su huella.
 
 Candados: el lote `for update` es el primer candado de negocio de toda escritura sobre uno existente
 (`bloquear_lote`), y después van los envíos. Nunca `for share`: dos lectores que quisieran subirlo a exclusivo
 se bloquearían entre sí.
 """
 
+import json
 import uuid
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -20,17 +24,33 @@ from app.core.idempotency import idempotente
 from app.core.restricciones import savepoint
 from app.modules.cuentas.errores import CuentaNoEncontrada
 from app.modules.devoluciones import consulta
+from app.modules.devoluciones.contenido import (
+    ContenidoActaDevolucion,
+    CuentaDevolucion,
+    RenglonDevolucion,
+    TotalesDevolucion,
+)
 from app.modules.devoluciones.errores import (
     CuentaSinDevoluciones,
+    LoteCambio,
     LoteNoAbierto,
     LoteNoEncontrado,
     LoteTerminado,
+    LoteVacio,
     LoteYaAbierto,
 )
 from app.modules.devoluciones.esquemas import AbrirLoteIn, LoteResumenOut
+from app.modules.devoluciones.motivos import describir_motivo
 from app.modules.envios.devolucion import PARAMETROS_RIGE, RIGE
+from app.modules.envios.esquemas import EventoNuevo
+from app.modules.envios.estados import ActorTipo, TipoEvento
+from app.modules.envios.servicio import registrar_evento
+from app.modules.recepcion.contenido import huella
 
 OBJETO_LOTE = "lote_devolucion"
+#: Ids de los eventos del cierre: `uuid5(NAMESPACE_DEVOLUCIONES, "<lote>:<bulto>")`. No salen de la clave: un
+#: bulto tiene a lo sumo un LOTE_DEVOLUCION por lote.
+NAMESPACE_DEVOLUCIONES = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/devoluciones")
 
 _CUENTA_EXISTE = text("select exists (select 1 from app.cuentas where id = :c)")
 _HAY_POR_DEVOLVER = text(
@@ -48,6 +68,21 @@ _VACIAR = text("delete from app.lote_devolucion_bultos where lote_id = :l return
 _ANULAR = text(
     "update app.lotes_devolucion set estado = 'ANULADO', anulado_por = :u, anulado_en = now(),"
     " motivo_anulacion = :m where id = :l"
+)
+# En orden de id: dos escrituras con envíos en común no se cruzan.
+_BLOQUEAR_ENVIOS = text(
+    "select id from app.envios where id in"
+    " (select envio_id from app.lote_devolucion_bultos where lote_id = :l) order by id for update"
+)
+_AHORA = text("select clock_timestamp()")
+# Todo en un solo update: el trigger de 0029 congela el lote al salir de ABIERTO.
+_CERRAR = text(
+    "update app.lotes_devolucion set estado = 'CERRADO', contenido = cast(:contenido as jsonb), huella = :h,"
+    " cerrado_por = :u, cerrado_en = :en where id = :l"
+)
+_DECISIONES_EN_LOTE = text(
+    "update app.devoluciones set estado = 'EN_LOTE', lote_id = :l where id in"
+    " (select devolucion_id from app.lote_devolucion_bultos where lote_id = :l)"
 )
 _REFERENCIA = text("update app.lotes_devolucion set referencia_aliado = :ref where id = :l")
 
@@ -127,6 +162,89 @@ def _abrir(s: Session, actor: uuid.UUID, datos: AbrirLoteIn) -> LoteResumenOut:
         motivo=None,
     )
     return consulta.resumen(s, fila.id)
+
+
+def cerrar_lote(s: Session, principal: Principal, *, lote_id: uuid.UUID, clave: str) -> LoteResumenOut:
+    """Cierra un lote ABIERTO: un LOTE_DEVOLUCION por bulto y el acta congelada, o nada (404; 409
+    LOTE_NO_ABIERTO, LOTE_VACIO o LOTE_CAMBIO con `extra.bultos`). Misma clave: misma respuesta."""
+    # El lote antes que la clave: un reenvío que llega con el primer cierre en curso lo espera y encuentra su
+    # respuesta guardada, en vez de un LOTE_NO_ABIERTO.
+    fijar_contexto(s, principal)
+    bloquear_lote(s, lote_id)
+    return _una_vez(
+        s,
+        principal,
+        ambito="devoluciones.lote.cerrar",
+        clave=clave,
+        cuerpo={"lote_id": str(lote_id)},
+        ejecutar=lambda actor: _cerrar(s, actor, lote_id),
+    )
+
+
+def _cerrar(s: Session, actor: uuid.UUID, lote_id: uuid.UUID) -> LoteResumenOut:
+    cuenta_id = bloquear_lote_abierto(s, lote_id).cuenta_id
+    s.execute(_BLOQUEAR_ENVIOS, {"l": lote_id})
+    # Releído con todo bloqueado: desde aquí nadie cambia los bultos ni las decisiones del lote.
+    if consulta.cifras(s, lote_id, cuenta_id)["en_lote"] == 0:
+        raise LoteVacio()
+    if impedidos := consulta.impedimentos(s, lote_id, cuenta_id):
+        raise LoteCambio(impedidos)
+    lote = consulta.resumen(s, lote_id)
+    cerrada_en = s.execute(_AHORA).scalar_one()
+    bultos = consulta.bultos_del_acta(s, lote_id)
+    renglones = []
+    for b in bultos:
+        motivo = describir_motivo(b.motivo_origen, b.motivo_codigo, b.motivo_nombre, b.motivo_alias)
+        registrar_evento(
+            s,
+            EventoNuevo(
+                id=uuid.uuid5(NAMESPACE_DEVOLUCIONES, f"{lote_id}:{b.bulto_id}"),
+                envio_id=b.envio_id,
+                bulto_id=b.bulto_id,
+                tipo=TipoEvento.LOTE_DEVOLUCION,
+                actor_tipo=ActorTipo.USUARIO,
+                actor_id=actor,
+                payload={
+                    "lote_id": str(lote_id),
+                    "lote_numero": lote.numero,
+                    "motivo": motivo.nombre,
+                    "motivo_crc": motivo.crc,
+                },
+            ),
+        )
+        renglones.append(
+            RenglonDevolucion(
+                guia=b.guia,
+                referencia=b.referencia,
+                bulto=consulta.codigo_de(b, b.guia),
+                motivo=motivo.nombre,
+                motivo_crc=motivo.crc,
+            )
+        )
+    contenido = ContenidoActaDevolucion(
+        numero=lote.numero,
+        cuenta=CuentaDevolucion(id=cuenta_id, nombre=lote.cuenta),
+        cerrada_en=cerrada_en,
+        totales=TotalesDevolucion(envios=len({b.envio_id for b in bultos}), bultos=len(bultos)),
+        renglones=renglones,
+    ).model_dump(mode="json")
+    sello = huella(contenido)
+    s.execute(
+        _CERRAR,
+        {"l": lote_id, "contenido": json.dumps(contenido), "h": sello, "u": actor, "en": cerrada_en},
+    )
+    s.execute(_DECISIONES_EN_LOTE, {"l": lote_id})
+    auditar(
+        s,
+        actor_id=actor,
+        accion="LOTE_DEVOLUCION_CERRADO",
+        objeto=OBJETO_LOTE,
+        objeto_id=lote_id,
+        antes={"estado": "ABIERTO"},
+        despues={"estado": "CERRADO", "huella": sello, "totales": contenido["totales"]},
+        motivo=None,
+    )
+    return consulta.resumen(s, lote_id)
 
 
 def anular_lote(
