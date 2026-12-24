@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
@@ -19,6 +20,8 @@ from app.modules.conflictos import consulta
 from app.modules.conflictos.consulta import EstadoBulto, avisos_y_acciones
 from app.modules.conflictos.errores import ConflictoNoEncontrado
 from app.modules.conflictos.esquemas import ConflictoOut
+from app.modules.envios.estados import TipoEvento
+from app.modules.envios.servicio import registrar_evento
 from tests.conflictos.ayudas_consola import (
     Registrado,
     conflicto_entrega,
@@ -29,9 +32,10 @@ from tests.conflictos.ayudas_consola import (
 from tests.conflictos.conftest import DOCUMENTO, RECAUDO, EntregaLista
 from tests.conftest import StorageFalso
 from tests.entregas.conftest import FabricaEntrega
-from tests.envios.conftest import Actores
+from tests.envios.conftest import UBICACION, Actores, de_usuario
 from tests.fabricas_bodega import EnvioBultos
-from tests.sync.conftest import Contexto
+from tests.fabricas_devoluciones import sembrar_lote
+from tests.sync.conftest import Contexto, contexto_coordinador
 
 
 @dataclass(frozen=True)
@@ -218,6 +222,41 @@ def test_detalle_avisa_telefono_revocado(
     assert d.acciones_permitidas == ["APLICAR", "DESCARTAR"]
 
 
+def test_detalle_avisa_en_devolucion_y_deja_aplicar(
+    sesion_lucg: Session,
+    entrega_lista: FabricaEntrega,
+    contexto: Contexto,
+    operacion: Actores,
+    principal_de: Callable[..., Principal],
+) -> None:
+    """D-08 de 4.1: el teléfono reporta la entrega de un bulto que volvió y ya salió en un lote. Avisa, sin
+    bloquear: si de verdad se entregó, aplicarla es lo correcto."""
+    s = sesion_lucg
+    lista = entrega_lista(bultos=2)
+    c = conflicto_entrega(s, contexto("repartidor_a", hoja=None), lista, fotos=0)
+    contexto_coordinador(s)
+    uno = lista.bultos[0]
+    hoja = {"hoja_ruta_id": str(lista.hoja_id)}
+    registrar_evento(
+        s,
+        de_usuario(
+            operacion,
+            TipoEvento.RETORNO_BODEGA,
+            envio_id=lista.envio_id,
+            bulto_id=uno,
+            ubicacion_id=UBICACION,
+            payload=hoja,
+        ),
+    )
+    cuenta = s.execute(
+        text("select cuenta_id from app.envios where id = :e"), {"e": lista.envio_id}
+    ).scalar_one()
+    sembrar_lote(s, cuenta, [uno], "CERRADO", actor=operacion["coordinador"])
+    d = consulta.detalle(s, principal_de("coordinador"), c.id)
+    assert [(a.bulto_id, a.codigo, a.estado) for a in d.avisos] == [(uno, "EN_DEVOLUCION", "EN_DEVOLUCION")]
+    assert d.acciones_permitidas == ["APLICAR", "DESCARTAR"]
+
+
 def test_detalle_inexistente(sesion_lucg: Session, principal_de: Callable[..., Principal]) -> None:
     with pytest.raises(ConflictoNoEncontrado):
         consulta.detalle(sesion_lucg, principal_de("coordinador"), uuid.uuid4())
@@ -240,6 +279,7 @@ def _b(estado: str, hoja: uuid.UUID | None = _HOJA, *, sin_relacion: bool = Fals
         ("ENTREGADO_TRANSPORTADOR_TERCERO", None, "TERMINAL"),
         ("DEVUELTO_BODEGA", None, "EN_BODEGA"),
         ("DISPONIBLE_ASIGNACION", None, "EN_BODEGA"),
+        ("EN_DEVOLUCION", None, "EN_DEVOLUCION"),
         ("ASIGNADO", _OTRA, "OTRA_HOJA"),
         ("EN_RUTA", _OTRA, "OTRA_HOJA"),
         ("ASIGNADO", _HOJA, None),
@@ -260,6 +300,7 @@ def test_acciones_permitidas() -> None:
 
     assert acciones("ENTREGA", "ABIERTO", "FALTANTE", "ENTREGADO") == ["APLICAR", "DESCARTAR"]
     assert acciones("ENTREGA", "ABIERTO", "ENTREGADO", "ENTREGADO") == ["DESCARTAR"]
+    assert acciones("ENTREGA", "ABIERTO", "EN_DEVOLUCION") == ["APLICAR", "DESCARTAR"]
     assert acciones("NOVEDAD", "ABIERTO", "FALTANTE") == ["DESCARTAR"]
     assert acciones("REPROGRAMADO", "ABIERTO", "EN_RUTA") == ["DESCARTAR"]
     assert acciones("ENTREGA", "APLICADO", "ENTREGADO") == []
