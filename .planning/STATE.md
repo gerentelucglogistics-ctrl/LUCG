@@ -3,11 +3,11 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: 03.5.2
-current_phase_name: 'Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx'
+current_phase_name: "Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx"
 current_plan: 1
-status: ready_to_execute
-stopped_at: Phase 3.5.2 planned (7 plans, 6 waves)
-last_updated: "2026-12-24T07:11:26.000Z"
+status: executing
+stopped_at: Phase 3.5.2 executing (wave 1 of 6)
+last_updated: "2026-12-24T07:12:45.832Z"
 last_activity: 2026-12-24
 progress:
   total_phases: 40
@@ -642,19 +642,19 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.5.1 — Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
+**Current focus:** Phase 03.5.2 — Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx
 
 ## Current Position
 
-Phase: 03.5.1 (Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector) — EXECUTING
-Plan: 1 of 9
-**Current Phase:** 03.5.1
-**Current Phase Name:** Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
+Phase: 03.5.2 (Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx) — EXECUTING
+Plan: 1 of 7
+**Current Phase:** 03.5.2
+**Current Phase Name:** Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx
 **Current Plan:** 1
-**Total Plans in Phase:** 9
-**Status:** Executing Phase 03.5.1
-**Last Activity:** 2026-12-23
-**Last Activity Description:** Phase 03.5.1 execution started
+**Total Plans in Phase:** 7
+**Status:** Executing Phase 03.5.2
+**Last Activity:** 2026-12-24
+**Last Activity Description:** Phase 03.5.2 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
