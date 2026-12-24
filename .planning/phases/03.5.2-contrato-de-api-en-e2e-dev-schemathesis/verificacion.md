@@ -147,3 +147,9 @@ por ese prefijo: son el descriptor de la imagen en el despliegue de Railway, no 
 
 La organización de Sentry de LUCG no es accesible desde la sesión. Sustituto, como en 3.5 y 3.5.1: logs de Railway dev de 09:40 a
 09:49 UTC. `api`, 4831 respuestas: **0 trazas, 0 excepciones, 0 respuestas 5xx**. `worker`, 184 líneas: 0 trazas y 0 excepciones.
+
+## API de 3.5.1 en prod
+
+Compuerta de D-08, comprobada el 2026-12-24 en solo lectura: el run 51471847231 («Despliegue a prod», aprobado por jaras97)
+terminó en **success** el 2026-12-24 a las 13:21:40 UTC, sobre `a5ec8c20`, que contiene `797c4c14` (3.5.1).
+https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51471847231
