@@ -239,11 +239,7 @@ export function textoEstadoDocumento(estado: string): string {
   return TEXTO_ESTADO_DOCUMENTO[estado] ?? estado;
 }
 
-/**
- * «Usa conector IMILE» de una cuenta (D-02 de 03.5.1): el dato lo da la API, no se deduce del nombre ni del tipo.
- * El caso «—» (D-17) cubre una API que aún no manda `usa_conector`; se retira en la fase 3.5.2.
- */
-export function textoUsaConector(valor: boolean | undefined): string {
-  if (valor === undefined) return "—";
+/** «Usa conector IMILE» de una cuenta (D-02 de 03.5.1): el dato lo da la API, no se deduce del nombre ni del tipo. */
+export function textoUsaConector(valor: boolean): string {
   return valor ? "Sí" : "No";
 }

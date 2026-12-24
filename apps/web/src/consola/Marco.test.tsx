@@ -285,11 +285,11 @@ describe("Marco", () => {
       expect(await screen.findByText("contenido /consola/repartidores?cuenta=c3")).toBeInTheDocument();
     });
 
-    it("con cuentas sin usa_conector (API anterior, D-17) abre el tablero y muestra la sección", async () => {
+    it("con una cuenta sin el campo usa_conector abre «Buscar envío» y no muestra la sección IMILE", async () => {
       respuestaCuentas = lista({ id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true });
       montar(COORDINADOR);
-      expect(await screen.findByText("contenido /consola/imile?cuenta=c1")).toBeInTheDocument();
-      expect(screen.getAllByRole("link", { name: "Tablero IMILE" })).not.toHaveLength(0);
+      expect(await screen.findByText("contenido /consola/envios?cuenta=c1")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Tablero IMILE" })).not.toBeInTheDocument();
     });
 
     it("con cuentas.ver espera la lista antes de decidir", async () => {

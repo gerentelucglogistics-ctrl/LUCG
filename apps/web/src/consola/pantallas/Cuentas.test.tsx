@@ -59,13 +59,6 @@ describe("Cuentas", () => {
     expect(celda("Otra aliada", "Usa conector IMILE")).toBe("Sí");
   });
 
-  it("sin usa_conector en la respuesta la celda muestra «—», nunca «No» (D-17)", async () => {
-    responder([{ ...IMILE, usa_conector: undefined }]);
-    renderConConsulta(<Cuentas />);
-    await screen.findAllByText("IMILE");
-    expect(celda("IMILE", "Usa conector IMILE")).toBe("—");
-  });
-
   it.each([
     ["/", "/consola/cuentas/c1"],
     ["/?cuenta=c1", "/consola/cuentas/c1?cuenta=c1"],

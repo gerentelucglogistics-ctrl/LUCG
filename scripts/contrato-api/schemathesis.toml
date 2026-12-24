@@ -1,0 +1,101 @@
+# Configuración del paso «Contrato de API» (scripts/contrato-api.sh). Schemathesis 4.36.5.
+# Se prueban todas las operaciones menos las excluidas aquí (D-01): un endpoint nuevo entra solo. Cada exclusión usa el
+# nombre exacto de la operación y lleva su motivo encima (D-02); scripts/tests/contrato-api.test.sh lo comprueba.
+base-url = "${BASE_URL_API}"
+headers = { Authorization = "Bearer ${E2E_TOKEN_CONTRATO}" }
+hooks = "ganchos.py"
+workers = 4 # el pool de la API es 3 + 2 (apps/api/app/core/db.py)
+continue-on-failure = true
+request-timeout = 20.0
+
+[cache]
+enabled = false # con caché repetiría peticiones de corridas anteriores
+
+[generation]
+max-examples = 25
+database = "none"
+no-shrink = true
+
+[phases]
+enabled = false # apaga examples, coverage y stateful (D-03)
+fuzzing.enabled = true
+# D-03: apagar stateful no basta. Por defecto Schemathesis guarda los ids de las respuestas y los usa en otras
+# operaciones: escribiría sobre filas reales de dev. Se apaga en cada fase que se puede correr; coverage sigue
+# apagada salvo con CONTRATO_FASES (solo local).
+fuzzing.extra-data-sources.responses = false
+coverage.extra-data-sources.responses = false
+
+# Motivo: responde 500 a propósito (prueba de Sentry).
+[[operations]]
+include-name = "POST /api/v1/diagnostico/error"
+enabled = false
+
+# Motivo: cierra el mes IMILE en dev; el periodo es un texto fácil de generar, no un id.
+[[operations]]
+include-name = "POST /api/v1/cierres/imile/{periodo}/cerrar"
+enabled = false
+
+# Motivo: cierra el mes de liquidación en dev; el periodo es un texto fácil de generar.
+[[operations]]
+include-name = "POST /api/v1/liquidacion/periodos/{periodo}/cerrar"
+enabled = false
+
+# Motivo: invita usuarios y manda correo.
+[[operations]]
+include-name = "POST /api/v1/usuarios"
+enabled = false
+
+# Motivo: invita usuarios de una cuenta y manda correo.
+[[operations]]
+include-name = "POST /api/v1/cuentas/{cuenta_id}/usuarios"
+enabled = false
+
+# Motivo: desactiva una cuenta que usan dev y los e2e.
+[[operations]]
+include-name = "POST /api/v1/cuentas/{cuenta_id}/desactivar"
+enabled = false
+
+# Motivo: reactiva una cuenta: cambia datos de dev.
+[[operations]]
+include-name = "POST /api/v1/cuentas/{cuenta_id}/reactivar"
+enabled = false
+
+# Motivo: desactiva un usuario que usan dev y los e2e.
+[[operations]]
+include-name = "POST /api/v1/usuarios/{usuario_id}/desactivar"
+enabled = false
+
+# Motivo: reactiva un usuario: cambia datos de dev.
+[[operations]]
+include-name = "POST /api/v1/usuarios/{usuario_id}/reactivar"
+enabled = false
+
+# Motivo: desactiva un usuario de una cuenta.
+[[operations]]
+include-name = "POST /api/v1/cuentas/{cuenta_id}/usuarios/{usuario_id}/desactivar"
+enabled = false
+
+# Motivo: reactiva un usuario de una cuenta.
+[[operations]]
+include-name = "POST /api/v1/cuentas/{cuenta_id}/usuarios/{usuario_id}/reactivar"
+enabled = false
+
+# Motivo: alta de catálogo: la cuenta no se borra y ensucia los selectores de dev en cada despliegue.
+[[operations]]
+include-name = "POST /api/v1/cuentas"
+enabled = false
+
+# Motivo: alta de catálogo: el repartidor no se borra y ensucia los selectores de dev.
+[[operations]]
+include-name = "POST /api/v1/repartidores"
+enabled = false
+
+# Motivo: alta de catálogo: el vehículo no se borra y ensucia los selectores de dev.
+[[operations]]
+include-name = "POST /api/v1/vehiculos"
+enabled = false
+
+# Motivo: registra un teléfono ficticio permanente al administrador e2e y revoca el anterior.
+[[operations]]
+include-name = "POST /api/v1/dispositivos"
+enabled = false

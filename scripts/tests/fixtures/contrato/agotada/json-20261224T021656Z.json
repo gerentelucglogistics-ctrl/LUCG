@@ -1,0 +1,38 @@
+{
+  "schemathesis_version": "4.36.5",
+  "command": "st run http://127.0.0.1:8765/openapi.json --report json,ndjson --report-dir <reporte> --no-color --seed 1234567890",
+  "seed": 1234567890,
+  "started_at": "2026-12-24T07:17:06.016897+00:00",
+  "running_time": 3.6951949999202043,
+  "stop_reason": "completed",
+  "complete": true,
+  "exit_code": 1,
+  "operations": {
+    "total": 2,
+    "selected": 2,
+    "tested": 1,
+    "errored": 1,
+    "skipped": 0,
+    "skip_reasons": []
+  },
+  "test_cases": {
+    "generated": 3,
+    "with_failures": 0,
+    "unique_failures": 0,
+    "without_checks": 0,
+    "errored": 2
+  },
+  "failures": [],
+  "errors": [
+    {
+      "title": "Network Error",
+      "count": 1
+    }
+  ],
+  "baseline": null,
+  "filtered": 0,
+  "auth": {
+    "reauth_count": 0,
+    "reauth_broke": false
+  }
+}

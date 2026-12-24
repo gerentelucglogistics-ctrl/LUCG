@@ -122,8 +122,6 @@ describe("Ficha de cuenta", () => {
   it.each([
     [true, "ALIADO", "Sí"],
     [false, "DIRECTO", "No"],
-    // D-17: sin el dato no se afirma «No».
-    [undefined, "ALIADO", "—"],
   ])("con usa_conector %s (%s) la ficha dice «%s» (D-02)", async (usa_conector, tipo, texto) => {
     responder({ data: { ...ALIADA, tipo, usa_conector } });
     renderFicha();

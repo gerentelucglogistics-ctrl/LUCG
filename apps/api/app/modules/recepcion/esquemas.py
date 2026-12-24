@@ -7,9 +7,9 @@ import uuid
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
-from app.modules.envios.esquemas import CandidatoOut, HoraUTC
+from app.modules.envios.esquemas import CandidatoOut, HoraDispositivo, HoraUTC
 from app.modules.recepcion.contenido import Renglon, TipoActa, TotalesActa
 
 EstadoRelacion = Literal["IMPORTANDO", "ABIERTA", "EN_RECEPCION", "CERRADA", "FALLIDA"]
@@ -142,7 +142,7 @@ class LecturaIn(BaseModel):
 
     codigo: CodigoLeido
     danado: DanoIn | None = None
-    hora_dispositivo: AwareDatetime
+    hora_dispositivo: HoraDispositivo
 
 
 class CandidatoLecturaOut(CandidatoOut):
@@ -248,7 +248,7 @@ class DatosCapturaIn(BaseModel):
     observaciones: TextoCaptura | None = None
     remitente_nombre: TextoCaptura | None = None
     remitente_telefono: TextoCaptura | None = None
-    hora_dispositivo: AwareDatetime | None = None
+    hora_dispositivo: HoraDispositivo | None = None
 
 
 class CapturaIn(DatosCapturaIn):
@@ -424,7 +424,7 @@ class ObjecionIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    recibida_en: AwareDatetime
+    recibida_en: HoraDispositivo
     motivo: TextoActa
 
 

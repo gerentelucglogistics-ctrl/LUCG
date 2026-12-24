@@ -2,45 +2,63 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 03.5.2
-current_phase_name: 'Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante 5xx'
-current_plan: 1
+current_phase: 4.1
+current_phase_name: "Devoluciones a aliado y a IMILE con acta"
+current_plan: 0
 status: ready_to_plan
-stopped_at: Phase 3.5.1 completada en dev; sigue 3.5.2
-last_updated: "2026-12-23T18:55:49.835Z"
-last_activity: 2026-12-23
+stopped_at: Phase 3.5.2 complete in dev
+last_updated: "2026-12-24T14:22:00.000Z"
+last_activity: 2026-12-24
 progress:
   total_phases: 40
-  completed_phases: 23
-  total_plans: 336
-  completed_plans: 328
-  percent: 55
+  completed_phases: 24
+  total_plans: 343
+  completed_plans: 343
+  percent: 60
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Hito H3 · siguiente fase: 3.5.2 Contrato de API en e2e-dev: schemathesis con versión fijada, autenticado y que falla ante
-5xx (INSERTADA)**: sin planear; `/clear` y `/gsd:discuss-phase 3.5.2` o `/gsd:plan-phase 3.5.2`. Después viene 4.1.
+**Fase 3.5.2 (Contrato de API en e2e-dev, INSERTADA) completada en dev el 2026-12-24**: 7 planes en 6 olas, sin
+migraciones; ciclos en los PR #116 (`ea818808`) y #117 (`84e408a7`). Sigue la 4.1 (`/gsd:discuss-phase 4.1`).
+
+- El paso «Contrato de API (Schemathesis)» de e2e-dev prueba 127 operaciones (15 excluidas) con sesión y falla ante un 5xx:
+  2743 casos y 0 respuestas 5xx en el ciclo 2.
+- La sección IMILE exige `usa_conector: true` (D-17 de 3.5.1 retirada, con la API de 3.5.1 ya en prod: run 51471847231).
+- Evidencia y trazabilidad en `verificacion.md` de la fase.
+
+Notas para 4.1 (de 3.5.2):
+
+- **El contrato puede poner en rojo un despliegue a dev.** Se repite con la semilla del log: `CONTRATO_SEMILLA` y
+  `scripts/contrato-api.sh local` (`docs/runbooks/despliegue.md`). Un endpoint nuevo entra solo; excluirlo exige motivo.
+- **Límite:** sin ids reales, casi todas las rutas con id se quedan en 404; un 500 detrás de un id real no lo ve este paso.
+- **Fase nueva propuesta, la decide el desarrollador:** en `/sync/eventos`, un ítem con texto u hora inválidos hace fallar el
+  lote entero y el teléfono reintenta sin fin; habría que rechazar solo ese ítem (`deferred-items.md` de 3.5.2).
+- **También en `deferred-items.md`:** dos pruebas que solo pasan con la base local recién creada, y las horas extremas que
+  pudieron guardarse antes del arreglo (en dev no hay ninguna; prod no se revisó).
 
 **Fase 3.5.1 (Selector de cuenta para cualquier aliado activo; sección IMILE según el conector) completada en dev el
-2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclo 1 en el PR #112 (`797c4c1`).
+2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclos en los PR #112 (`797c4c1`) y #113; promoción en el
+#114. Prod: run 51471847231, a la espera de jaras97.
 
 - El encabezado lista las cuentas ALIADO activas. La sección IMILE solo sale con una cuenta que usa el conector; un enlace
   directo muestra «Esta cuenta no usa el conector IMILE».
+
 - La API responde 409 `CUENTA_SIN_CONECTOR` en lecturas, carga, detalle de importación y equivalencias por id. El cierre
   global (verificar y cerrar) no lleva la guarda (D-13).
+
 - De la revisión: Liquidación espera la cuenta, «Buscar envío» funciona sin cuentas activas, la carga descarta el archivo si
   la cuenta cambia y el cierre enlaza a la cuenta de cada bloqueo o pide reactivarla.
+
 - Evidencia en `verificacion.md` de la fase.
 
 Notas para 3.5.2 y 4.1 (de 3.5.1):
 
 - **D-17:** 3.5.2 retira la tolerancia a `usa_conector` ausente, solo con la API de 3.5.1 ya en prod.
 - **Siembra de dev:** crea la cuenta «ZZ E2E Aliada sin conector». La Cuenta B e2e ya no importa archivos IMILE.
-- **Supuesto A1 sin comprobar en prod:** una cuenta que no sea ALIADO con DA sin confirmar bloquearía el cierre de mes. En
-  dev hay 0.
+- **Supuesto A1 comprobado en prod** (desarrollador, 2026-12-23): 0 DA sin confirmar en cuentas que no son ALIADO.
 - **Ensayo local:** `compuerta-ensayo.sh` falla con la máquina muy cargada, porque Storage no arranca tras el reinicio.
 
 **Fase 3.5 (Sincronización idempotente, conflictos, bandeja del coordinador) completada en dev el 2026-12-23**
@@ -638,27 +656,27 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 03.5.1 — Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
+**Current focus:** Phase 4.1 — Devoluciones a aliado y a IMILE con acta
 
 ## Current Position
 
-Phase: 03.5.1 (Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector) — EXECUTING
-Plan: 1 of 9
-**Current Phase:** 03.5.1
-**Current Phase Name:** Selector de cuenta del encabezado para cualquier aliado activo; sección IMILE solo cuando la cuenta usa el conector
-**Current Plan:** 1
-**Total Plans in Phase:** 9
-**Status:** Executing Phase 03.5.1
-**Last Activity:** 2026-12-23
-**Last Activity Description:** Phase 03.5.1 execution started
+Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — READY TO DISCUSS
+Plan: sin planear
+**Current Phase:** 4.1
+**Current Phase Name:** Devoluciones a aliado y a IMILE con acta
+**Current Plan:** 0
+**Total Plans in Phase:** 0
+**Status:** Phase 03.5.2 complete in dev
+**Last Activity:** 2026-12-24
+**Last Activity Description:** Phase 03.5.2 complete, 7 plans, cycles 1 and 2 in dev (PR #116 and #117)
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-23T12:00:00.000Z
-**Stopped at:** Phase 3.5.1 en ejecución (ola 5 de 5)
-**Resume File:** .planning/phases/03.5.1-selector-de-cuenta-del-encabezado-para-cualquier-aliado-acti/03.5.1-CONTEXT.md
+**Last session:** 2026-12-24T02:32:45.359Z
+**Stopped at:** Phase 3.5.2 context gathered
+**Resume File:** .planning/phases/03.5.2-contrato-de-api-en-e2e-dev-schemathesis/03.5.2-CONTEXT.md
 
 ## Performance Metrics
 

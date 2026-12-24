@@ -8070,6 +8070,13 @@ export interface operations {
                     "application/json": components["schemas"]["EstadoJobOut"];
                 };
             };
+            /** @description TRABAJO_NO_ENCONTRADO */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
