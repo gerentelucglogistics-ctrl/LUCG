@@ -27,6 +27,7 @@ import { ErrorApi } from "../lib/errores";
 import { textoClaseRepartidor, textoEstadoImportacion, textoTipoArchivo, textoVerificacion } from "../lib/etiquetas";
 import { fechaHora, mesTexto, textoMulta } from "../lib/formato";
 import { ENLACE, SIN_CONEXION } from "../lib/textos";
+import { TEXTOS_VENCIDOS_DEVOLUCION } from "../lib/textosDevolucion";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
 
@@ -181,6 +182,8 @@ function ReporteMes({ reporte }: { reporte: Reporte }) {
     },
   ];
   const ultima = r.aviso.ultima_entrega_importada;
+  // null o ausente: mes congelado antes de 4.1. El grupo nunca se calculó y no se pinta, ni en 0 (ADR-018).
+  const enDevolucion = r.vencidos_en_devolucion;
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby="titulo-reporte">
@@ -197,6 +200,9 @@ function ReporteMes({ reporte }: { reporte: Reporte }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <TarjetaIndicador etiqueta="Entregas del mes" cifra={String(r.entregas.total)} />
         <TarjetaIndicador etiqueta="Vencidos al corte" cifra={String(r.vencidos.length)} />
+        {enDevolucion ? (
+          <TarjetaIndicador etiqueta={TEXTOS_VENCIDOS_DEVOLUCION.tarjetaCorte} cifra={String(enDevolucion.length)} />
+        ) : null}
         <TarjetaIndicador etiqueta="Entregados tarde" cifra={String(r.tarde.length)} />
         <TarjetaIndicador etiqueta="Multa" cifra={textoMulta(r.multa.estado, r.multa.total)} />
         <TarjetaIndicador etiqueta="Pendientes al corte" cifra={String(r.pendientes_al_corte)} />
@@ -219,6 +225,14 @@ function ReporteMes({ reporte }: { reporte: Reporte }) {
       ) : null}
       {r.vencidos.length > 0 ? (
         <Tabla etiqueta="Vencidos al corte" columnas={filasCorte} filas={r.vencidos} claveFila={(f) => f.guia_lucg} />
+      ) : null}
+      {enDevolucion && enDevolucion.length > 0 ? (
+        <Tabla
+          etiqueta={TEXTOS_VENCIDOS_DEVOLUCION.pestana}
+          columnas={filasCorte}
+          filas={enDevolucion}
+          claveFila={(f) => f.guia_lucg}
+        />
       ) : null}
       {r.tarde.length > 0 ? (
         <Tabla etiqueta="Entregados tarde" columnas={filasCorte} filas={r.tarde} claveFila={(f) => f.guia_lucg} />
