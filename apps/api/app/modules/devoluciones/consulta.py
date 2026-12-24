@@ -415,11 +415,11 @@ def pendientes(bultos: Iterable[BultoLoteOut]) -> list[BultoLoteOut]:
 
 
 def recibos_del_lote(s: Session, lote_id: uuid.UUID, *, ve_quien_recibio: bool) -> list[ReciboLoteOut]:
-    """Los recibos, el primero antes. El nombre y la fecha, solo si quien consulta puede verlos (T-4.1-37)."""
+    """Los recibos, el primero antes. El nombre, solo si quien consulta puede verlo (T-4.1-37)."""
     recibos = [ReciboLoteOut.model_validate(dict(f)) for f in s.execute(_RECIBOS, {"l": lote_id}).mappings()]
     if ve_quien_recibio:
         return recibos
-    return [r.model_copy(update={"recibio_nombre": None, "fecha_recibo": None}) for r in recibos]
+    return [r.model_copy(update={"recibio_nombre": None}) for r in recibos]
 
 
 def listar_faltantes(s: Session, lote_id: uuid.UUID, *, posicion: int, limite: int) -> PaginaFaltantesLote:

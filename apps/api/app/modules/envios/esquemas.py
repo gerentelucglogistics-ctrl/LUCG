@@ -312,13 +312,14 @@ class EventoOut(BaseModel):
     #: consola no guarde una copia (WR-06 de la revisión de 3.4, reglas 5 y 8). Null en los demás eventos o
     #: si la causa no está en el catálogo.
     causa_nombre: str | None = None
-    #: Solo en DEVUELTO y con `devoluciones.ver`: quién recibió, leído del recibo, no del payload (C8).
+    #: Solo en DEVUELTO y con `devoluciones.confirmar`: quién recibió, leído del recibo, no del payload (C8).
     recibio_nombre: str | None = None
 
 
 class DevolucionDelEnvioOut(BaseModel):
     """Tarjeta «Devolución» del detalle (fase 4.1; ADR-035): la decisión más reciente no cancelada, con su
-    lote, la salida y el último recibo de sus bultos. Lo que aún no existe va en null."""
+    lote, la salida y el último recibo de sus bultos. Lo que aún no existe va en null. `observacion` y
+    `recibido_por` solo con `devoluciones.confirmar`."""
 
     estado: Literal["POR_DEVOLVER", "EN_LOTE"]
     motivo: str

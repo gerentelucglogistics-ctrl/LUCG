@@ -350,7 +350,7 @@ class ReciboOut(BaseModel):
 
 
 class ReciboLoteOut(BaseModel):
-    """Un recibo en la ficha del lote. `recibio_nombre` y `fecha_recibo` solo con `devoluciones.confirmar`."""
+    """Un recibo en la ficha del lote. `recibio_nombre` solo con `devoluciones.confirmar`."""
 
     id: uuid.UUID
     registrado_en: HoraUTC

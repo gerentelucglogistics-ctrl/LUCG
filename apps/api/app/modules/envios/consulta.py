@@ -8,7 +8,8 @@ proyección del envío y la lista de eventos podían venir de momentos distintos
 aplica igual dentro de las subconsultas.
 
 La devolución (fase 4.1; D-05, ADR-035) viaja en esa misma sentencia y solo sale con `con_devolucion`, para
-quien tiene `devoluciones.ver`: la tarjeta, la marca «por devolver», las acciones y quién recibió.
+quien tiene `devoluciones.ver`: la tarjeta, la marca «por devolver» y las acciones. Quién recibió y la
+observación pueden llevar datos personales: solo con `con_receptor` (`devoluciones.confirmar`; ADR-035 §7).
 """
 
 import uuid
@@ -225,25 +226,40 @@ def _con_devolucion(detalle: dict[str, Any], decision: Mapping[str, Any] | None)
 
 
 def _sin_receptor(detalle: dict[str, Any]) -> dict[str, Any]:
-    """Sin quién recibió la devolución en la línea de eventos (T-4.1-12)."""
-    return {**detalle, "eventos": [{**ev, "recibio_nombre": None} for ev in detalle["eventos"]]}
+    """Sin quién recibió la devolución, en la tarjeta y en la línea de eventos, ni la observación (T-4.1-12,
+    T-4.1-37)."""
+    tarjeta = detalle.get("devolucion")
+    return {
+        **detalle,
+        "devolucion": tarjeta and {**tarjeta, "recibido_por": None, "observacion": None},
+        "eventos": [{**ev, "recibio_nombre": None} for ev in detalle["eventos"]],
+    }
 
 
 def obtener_envio(
-    s: Session, envio_id: uuid.UUID, *, interno: bool = True, con_devolucion: bool = False
+    s: Session,
+    envio_id: uuid.UUID,
+    *,
+    interno: bool = True,
+    con_devolucion: bool = False,
+    con_receptor: bool = False,
 ) -> dict[str, Any]:
     """Envío visible en el contexto de `s`, con bultos, referencias y eventos. Si no, EnvioNoEncontrado.
 
     `interno=False` (usuario de cuenta) devuelve la vista reducida (`_vista_cuenta`). Ninguna de las dos
     lleva el documento del receptor (D-10) ni el resto de la prueba de entrega (WR-06).
     `con_devolucion` (quien tiene `devoluciones.ver`) agrega la devolución; sin él va en null, vacío o false.
+    `con_receptor` (quien tiene `devoluciones.confirmar`) deja ver quién la recibió y su observación.
     """
     fila = s.execute(_DETALLE, {"id": envio_id}).mappings().one_or_none()
     if fila is None:
         raise EnvioNoEncontrado(envio_id)
     detalle = dict(fila)
     decision = detalle.pop("devolucion")
-    detalle = _con_devolucion(detalle, decision) if con_devolucion else _sin_receptor(detalle)
+    if con_devolucion:
+        detalle = _con_devolucion(detalle, decision)
+    if not (con_devolucion and con_receptor):
+        detalle = _sin_receptor(detalle)
     return _vista_interna(detalle) if interno else _vista_cuenta(detalle)
 
 

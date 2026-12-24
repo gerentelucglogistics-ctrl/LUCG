@@ -1,7 +1,8 @@
 """Devolución en `GET /envios/{envio_id}` (fase 4.1; D-05, C8; T-4.1-12, T-4.1-13).
 
 Los datos se siembran en `sesion_lucg` y se leen por HTTP con cada rol: coordinación y bodega (con
-`devoluciones.ver`) ven la tarjeta; el repartidor y la cuenta, no.
+`devoluciones.ver`) ven la tarjeta; el repartidor y la cuenta, no. Quién recibió y la observación, solo
+coordinación (`devoluciones.confirmar`).
 """
 
 import uuid
@@ -141,7 +142,7 @@ def test_por_devolver(sesion_lucg: Session, actores: Actores, leer: Leer, rol: s
         "estado": "POR_DEVOLVER",
         "motivo": "Otro motivo",
         "motivo_crc": "Otros",
-        "observacion": OBSERVACION,
+        "observacion": OBSERVACION if rol == "coordinador" else None,
         "decidido_por_nombre": _nombre(s, actores["coordinador"]),
         "lote_id": None,
         "lote_numero": None,
@@ -196,6 +197,28 @@ def test_con_lote_salida_y_recibos_parciales(sesion_lucg: Session, actores: Acto
     assert [ev["recibio_nombre"] for ev in devueltos] == ["Primer Receptor Ficticio", RECIBIO]
     assert all(RECIBIO not in str(ev["payload"]) for ev in devueltos)
     assert all(ev["recibio_nombre"] is None for ev in _eventos(d, "LOTE_DEVOLUCION"))
+
+
+@pytest.mark.parametrize("rol", ["superadministrador", "coordinador", "bodega"])
+def test_quien_recibio_y_la_observacion_solo_con_el_permiso_de_confirmar(
+    sesion_lucg: Session, actores: Actores, leer: Leer, rol: str
+) -> None:
+    """ADR-035 §7, T-4.1-37: la misma regla que la ficha del lote. La fecha del recibo sí la ve bodega."""
+    s = sesion_lucg
+    e = _envio(s, actores)
+    sembrar_por_devolver(s, e.envio_id, actores["coordinador"], "OTRO")
+    lote = sembrar_lote(s, _cuenta_de(s, e), e.bultos, "CON_SALIDA", actor=actores["coordinador"])
+    _recibir(s, actores, e, lote, e.bultos[0], RECIBIO)
+
+    d = leer(e.envio_id, rol)
+    ve = rol != "bodega"
+    tarjeta, [devuelto_] = d["devolucion"], _eventos(d, "DEVUELTO")
+    assert (tarjeta["recibido_por"], tarjeta["observacion"]) == (
+        (RECIBIO, OBSERVACION) if ve else (None, None)
+    )
+    assert devuelto_["recibio_nombre"] == (RECIBIO if ve else None)
+    assert (RECIBIO in str(d), OBSERVACION in str(d)) == (ve, ve)
+    assert tarjeta["fecha_recibo"] == devuelto_["payload"]["fecha_recibo"] == FECHA.isoformat()
 
 
 @pytest.mark.parametrize("rol", ["repartidor", "administrador"])

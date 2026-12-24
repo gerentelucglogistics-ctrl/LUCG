@@ -338,7 +338,7 @@ def test_bodega_no_confirma_ni_ve_quien_recibio(
     vista = consola("GET", f"/lotes/{lote.id}", rol="bodega")
     assert NOMBRE not in vista.text
     [visto] = vista.json()["recibos"]
-    assert (visto["recibio_nombre"], visto["fecha_recibo"], visto["bultos"]) == (None, None, 1)
+    assert (visto["recibio_nombre"], visto["fecha_recibo"], visto["bultos"]) == (None, hoy(), 1)
     assert len(vista.json()["diferencias"]) == 1
 
 

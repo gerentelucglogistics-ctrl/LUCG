@@ -173,7 +173,7 @@ def listar_lotes(
 @router.get("/lotes/{lote_id}", response_model=LoteDetalleOut, operation_id="devoluciones_lote")
 def ver_lote(lote_id: uuid.UUID, p: LectorDep, s: SesionDep) -> LoteDetalleOut:
     """Ficha del lote, con su acta si ya se cerró (404 LOTE_NO_ENCONTRADO; 500 INTEGRIDAD_LOTE). Quién
-    recibió y cuándo, solo con `devoluciones.confirmar`."""
+    recibió, solo con `devoluciones.confirmar`."""
     fijar_contexto(s, p)
     return consulta.detalle(s, lote_id, ve_quien_recibio="devoluciones.confirmar" in permisos_de(p.roles))
 

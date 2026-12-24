@@ -93,7 +93,10 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
    o PDF del acta firmada, en Storage privado con URL firmada. Ese registro genera un DEVUELTO por bulto recibido
    (→ DEVUELTO_REMITENTE, custodia REMITENTE). No hay aceptación tácita.
    - El nombre de quien recibió queda solo en el recibo, nunca en el evento, la auditoría ni la idempotencia (C8). La
-     línea de eventos lo toma del recibo, solo para quien puede ver devoluciones.
+     línea de eventos lo toma del recibo.
+   - **Quién lo ve:** el nombre de quien recibió y la observación de la decisión, que pueden llevar datos personales,
+     salen solo con `devoluciones.confirmar`, igual en la ficha del lote que en el detalle del envío (tarjeta y eventos).
+     La fecha del recibo no es un dato personal: sale con `devoluciones.ver` en los dos sitios.
    - **Hora del recibo:** solo se pide la fecha. Para los cálculos es el final de ese día en Bogotá, con tope en la hora
      del servidor del evento (C7, A4).
    - **Diferencias:** lo que salió y no llegó sigue EN_DEVOLUCION hasta que aparece, con otro recibo y su acta firmada, o

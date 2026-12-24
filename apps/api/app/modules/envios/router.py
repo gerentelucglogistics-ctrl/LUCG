@@ -45,10 +45,17 @@ def detalle(envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(_
 
     Un usuario de cuenta recibe la vista reducida: sin ids internos de actor, dispositivo, ubicación ni
     custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema). La devolución
-    (tarjeta, marca, acciones y quién recibió) solo llega a quien tiene `devoluciones.ver`.
+    (tarjeta, marca y acciones) solo llega a quien tiene `devoluciones.ver`; quién la recibió y su
+    observación, solo a quien tiene `devoluciones.confirmar`.
     """
-    ve_devolucion = "devoluciones.ver" in permisos_de(p.roles)
-    detalle = obtener_envio(s, envio_id, interno=p.org_tipo == "lucg", con_devolucion=ve_devolucion)
+    permisos = permisos_de(p.roles)
+    detalle = obtener_envio(
+        s,
+        envio_id,
+        interno=p.org_tipo == "lucg",
+        con_devolucion="devoluciones.ver" in permisos,
+        con_receptor="devoluciones.confirmar" in permisos,
+    )
     return EnvioOut.model_validate(detalle)
 
 
