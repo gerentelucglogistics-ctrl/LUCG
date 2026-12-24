@@ -67,8 +67,13 @@ def lotes_de(s: Session, envios: Sequence[uuid.UUID]) -> dict[uuid.UUID, LoteDel
     return {f.envio_id: LoteDelEnvio(f.id, f.numero) for f in s.execute(_LOTES, {"envios": list(envios)})}
 
 
+def hay_devolvible(estados: Collection[str]) -> bool:
+    """Si algún bulto del envío, en uno de `estados`, se puede devolver. Pura."""
+    return any(e in ADMITE_DEVOLVER for e in estados)
+
+
 def acciones_devolucion(estados: Collection[str], por_devolver: bool) -> list[AccionDevolucion]:
     """Lo que la consola puede ofrecer (regla 5) para un envío con bultos en `estados`. Pura."""
     if por_devolver:
         return ["CANCELAR"]
-    return ["DEVOLVER"] if any(e in ADMITE_DEVOLVER for e in estados) else []
+    return ["DEVOLVER"] if hay_devolvible(estados) else []

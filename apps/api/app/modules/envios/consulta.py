@@ -6,6 +6,9 @@ que no existe o que la RLS oculta es el mismo `EnvioNoEncontrado` (404 uniforme,
 Todo sale de UNA sentencia: en READ COMMITTED cada sentencia toma su propia instantánea, y con varias la
 proyección del envío y la lista de eventos podían venir de momentos distintos (code-review ola 6). La RLS
 aplica igual dentro de las subconsultas.
+
+La devolución (fase 4.1; D-05, ADR-035) viaja en esa misma sentencia y solo sale con `con_devolucion`, para
+quien tiene `devoluciones.ver`: la tarjeta, la marca «por devolver», las acciones y quién recibió.
 """
 
 import uuid
@@ -17,6 +20,8 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.devoluciones.motivos import describir_motivo
+from app.modules.envios.devolucion import acciones_devolucion, hay_devolvible
 from app.modules.envios.errores import EnvioNoEncontrado
 from app.modules.envios.esquemas import CLAVE_SERVIDOR, CLAVES_METADATOS
 from app.modules.envios.plazos import BOGOTA
@@ -33,6 +38,9 @@ from app.modules.envios.plazos import BOGOTA
 # ve el evento: la causa ya es visible (ADR-033 §9); la nota, las fotos y el GPS no.
 # `hojas_ruta`, `repartidores` y `vehiculos` son solo internas: para un usuario de cuenta el join da null
 # (RLS) y además `_vista_cuenta` la anula (T-3.1-16).
+# Fase 4.1 (ADR-035): `devolucion` es la decisión más reciente no cancelada (la vigente, si la hay: mientras
+# exista no se crea otra), con el motivo congelado en LOTE_DEVOLUCION y el último recibo de sus bultos. Quien
+# recibió se lee del recibo, nunca del payload (C8). Las tablas son solo internas: a una cuenta no le llega.
 _DETALLE = text(
     "select e.id, e.guia_lucg, e.cuenta_id, e.estado_operativo, e.custodia_tipo,"
     " case when e.custodia_tipo = 'BODEGA'"
@@ -61,9 +69,30 @@ _DETALLE = text(
     "   'ubicacion_id', v.ubicacion_id, 'dispositivo_id', v.dispositivo_id, 'payload', v.payload,"
     "   'corrige_evento_id', v.corrige_evento_id,"
     "   'causa_nombre', case when v.tipo = 'INTENTO_FALLIDO' then (select cn.nombre"
-    "    from app.causas_novedad cn where cn.codigo = v.payload ->> 'causa') end)"
+    "    from app.causas_novedad cn where cn.codigo = v.payload ->> 'causa') end,"
+    "   'recibio_nombre', case when v.tipo = 'DEVUELTO' then (select rd.recibio_nombre"
+    "    from app.recibos_devolucion rd where rd.id = cast(v.payload ->> 'recibo_id' as uuid)) end)"
     "  order by v.hora_servidor, v.id)"
-    "  from app.eventos v where v.envio_id = e.id), '[]'::json) as eventos"
+    "  from app.eventos v where v.envio_id = e.id), '[]'::json) as eventos,"
+    " (select json_build_object("
+    "   'estado', d.estado, 'motivo_origen', d.motivo_origen, 'codigo', coalesce(cn.codigo, m.codigo),"
+    "   'nombre', coalesce(cn.nombre, m.nombre), 'alias', coalesce(cn.alias, '{}'),"
+    "   'observacion', d.observacion, 'decidido_por_nombre', u.nombre, 'decidido_en', d.decidido_en,"
+    "   'lote_id', l.id, 'lote_numero', l.numero, 'salida_en', l.salida_en,"
+    "   'congelado', (select json_build_object('motivo', v.payload ->> 'motivo',"
+    "     'motivo_crc', v.payload ->> 'motivo_crc') from app.eventos v where v.envio_id = d.envio_id"
+    "     and v.tipo = 'LOTE_DEVOLUCION' and v.payload ->> 'lote_id' = cast(d.lote_id as text) limit 1),"
+    "   'recibo', (select json_build_object('recibido_por', r.recibio_nombre,"
+    "     'fecha_recibo', r.fecha_recibo) from app.recibo_devolucion_bultos rb"
+    "     join app.recibos_devolucion r on r.id = rb.recibo_id join app.bultos b on b.id = rb.bulto_id"
+    "     where b.envio_id = d.envio_id and rb.lote_id = d.lote_id"
+    "     order by r.registrado_en desc, r.id desc limit 1))"
+    "  from app.devoluciones d left join app.causas_novedad cn on cn.codigo = d.causa_codigo"
+    "  left join app.motivos_devolucion m on m.codigo = d.motivo_codigo"
+    "  left join app.usuarios u on u.id = d.decidido_por"
+    "  left join app.lotes_devolucion l on l.id = d.lote_id"
+    "  where d.envio_id = e.id and d.estado <> 'CANCELADA'"
+    "  order by d.estado = 'POR_DEVOLVER' desc, d.decidido_en desc, d.id limit 1) as devolucion"
     " from app.envios e left join app.zonas z on z.id = e.zona_id where e.id = :id"
 )
 
@@ -82,6 +111,8 @@ _PAYLOAD_INTERNO = (
     "entrega_id",  # enlace a la prueba de entrega, que la cuenta no ve (WR-06)
     "novedad_id",  # enlace a la prueba de la novedad, que la cuenta tampoco ve (Hallazgo 5, ADR-033 §9)
     "conflicto_id",  # enlace a la bandeja de conflictos, solo interna (ADR-034 §2)
+    "lote_id",  # ids del lote y del recibo de devolución, solo internos (T-4.1-13)
+    "recibo_id",
 )
 # IN-02 de la revisión de 3.4: los textos libres internos de la fase 3.4 (la observación del FALTANTE que
 # confirma la bodega y el motivo del intento extra del coordinador) pueden nombrar al repartidor o razones
@@ -166,16 +197,51 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def obtener_envio(s: Session, envio_id: uuid.UUID, *, interno: bool = True) -> dict[str, Any]:
+def devolucion_de(fila: Mapping[str, Any]) -> dict[str, Any]:
+    """La tarjeta de devolución a partir de la subconsulta `devolucion`. Con el lote cerrado, `motivo` y
+    `motivo_crc` son los del evento (no cambian si se edita el catálogo); antes, `describir_motivo`."""
+    d = dict(fila)
+    origen, codigo, nombre, alias = (d.pop(k) for k in ("motivo_origen", "codigo", "nombre", "alias"))
+    congelado, recibo = d.pop("congelado"), d.pop("recibo")
+    if congelado is None:
+        descrito = describir_motivo(origen, codigo, nombre, alias)
+        congelado = {"motivo": descrito.nombre, "motivo_crc": descrito.crc}
+    return {**d, **congelado, **(recibo or {})}
+
+
+def _con_devolucion(detalle: dict[str, Any], decision: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Marca, acciones y tarjeta, con los bultos y la decisión de la misma sentencia. Rige como en
+    `envios.devolucion`: POR_DEVOLVER y algún bulto devolvible."""
+    estados = [b["estado"] for b in detalle["bultos"]]
+    marcado = decision is not None and decision["estado"] == "POR_DEVOLVER" and hay_devolvible(estados)
+    return {
+        **detalle,
+        "por_devolver": marcado,
+        "acciones_devolucion": acciones_devolucion(estados, marcado),
+        "devolucion": None if decision is None else devolucion_de(decision),
+    }
+
+
+def _sin_receptor(detalle: dict[str, Any]) -> dict[str, Any]:
+    """Sin quién recibió la devolución en la línea de eventos (T-4.1-12)."""
+    return {**detalle, "eventos": [{**ev, "recibio_nombre": None} for ev in detalle["eventos"]]}
+
+
+def obtener_envio(
+    s: Session, envio_id: uuid.UUID, *, interno: bool = True, con_devolucion: bool = False
+) -> dict[str, Any]:
     """Envío visible en el contexto de `s`, con bultos, referencias y eventos. Si no, EnvioNoEncontrado.
 
     `interno=False` (usuario de cuenta) devuelve la vista reducida (`_vista_cuenta`). Ninguna de las dos
     lleva el documento del receptor (D-10) ni el resto de la prueba de entrega (WR-06).
+    `con_devolucion` (quien tiene `devoluciones.ver`) agrega la devolución; sin él va en null, vacío o false.
     """
     fila = s.execute(_DETALLE, {"id": envio_id}).mappings().one_or_none()
     if fila is None:
         raise EnvioNoEncontrado(envio_id)
     detalle = dict(fila)
+    decision = detalle.pop("devolucion")
+    detalle = _con_devolucion(detalle, decision) if con_devolucion else _sin_receptor(detalle)
     return _vista_interna(detalle) if interno else _vista_cuenta(detalle)
 
 

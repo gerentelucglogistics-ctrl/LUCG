@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
+from app.core.permisos import permisos_de
 from app.modules.envios.consulta import obtener_envio
 from app.modules.envios.custodia import obtener_cadena
 from app.modules.envios.errores import ReferenciaNoEncontrada
@@ -43,9 +44,12 @@ def detalle(envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(_
     """Envío con bultos, referencias y eventos en orden (hora_servidor, id); 404 si no es visible.
 
     Un usuario de cuenta recibe la vista reducida: sin ids internos de actor, dispositivo, ubicación ni
-    custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema).
+    custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema). La devolución
+    (tarjeta, marca, acciones y quién recibió) solo llega a quien tiene `devoluciones.ver`.
     """
-    return EnvioOut.model_validate(obtener_envio(s, envio_id, interno=p.org_tipo == "lucg"))
+    ve_devolucion = "devoluciones.ver" in permisos_de(p.roles)
+    detalle = obtener_envio(s, envio_id, interno=p.org_tipo == "lucg", con_devolucion=ve_devolucion)
+    return EnvioOut.model_validate(detalle)
 
 
 @router.get("/{envio_id}/custodia", response_model=CadenaCustodiaOut)

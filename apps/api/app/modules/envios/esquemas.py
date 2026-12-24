@@ -21,6 +21,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.modules.envios.devolucion import AccionDevolucion
 from app.modules.envios.errores import CorreccionInvalida, PayloadInvalido
 from app.modules.envios.estados import (
     GRUPO_PANEL,
@@ -311,6 +312,25 @@ class EventoOut(BaseModel):
     #: consola no guarde una copia (WR-06 de la revisión de 3.4, reglas 5 y 8). Null en los demás eventos o
     #: si la causa no está en el catálogo.
     causa_nombre: str | None = None
+    #: Solo en DEVUELTO y con `devoluciones.ver`: quién recibió, leído del recibo, no del payload (C8).
+    recibio_nombre: str | None = None
+
+
+class DevolucionDelEnvioOut(BaseModel):
+    """Tarjeta «Devolución» del detalle (fase 4.1; ADR-035): la decisión más reciente no cancelada, con su
+    lote, la salida y el último recibo de sus bultos. Lo que aún no existe va en null."""
+
+    estado: Literal["POR_DEVOLVER", "EN_LOTE"]
+    motivo: str
+    motivo_crc: str
+    observacion: str | None
+    decidido_por_nombre: str | None
+    decidido_en: HoraUTC
+    lote_id: uuid.UUID | None
+    lote_numero: int | None
+    salida_en: HoraUTC | None
+    recibido_por: str | None = None
+    fecha_recibo: date | None = None
 
 
 class ZonaRef(BaseModel):
@@ -339,6 +359,10 @@ class EnvioOut(ConEstadoPresentado):
     bultos: list[BultoEnvioOut]
     referencias: list[ReferenciaOut]
     eventos: list[EventoOut]
+    #: D-05 de 4.1: solo con `devoluciones.ver`; sin él, false, vacío y null.
+    por_devolver: bool = False
+    acciones_devolucion: list[AccionDevolucion] = []
+    devolucion: DevolucionDelEnvioOut | None = None
 
 
 # --- cadena de custodia (D-14, D-15 de 2.2) ---------------------------------------------------------

@@ -295,7 +295,7 @@ def test_detalle_en_una_sola_sentencia(sesion_lucg: Session) -> None:
     con = sesion_lucg.connection()
     event.listen(con, "before_cursor_execute", _contar)
     try:
-        detalle = obtener_envio(sesion_lucg, envio)
+        detalle = obtener_envio(sesion_lucg, envio, con_devolucion=True)
     finally:
         event.remove(con, "before_cursor_execute", _contar)
     assert len(sentencias) == 1, sentencias
