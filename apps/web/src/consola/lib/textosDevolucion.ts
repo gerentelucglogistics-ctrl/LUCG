@@ -57,6 +57,8 @@ export const TEXTOS_DEVOLVER = {
   motivo: "Motivo",
   ayudaMotivoDerivado: "Sale del último intento fallido.",
   observacion: "Observación",
+  faltaMotivo: "Elige el motivo de la devolución.",
+  faltaObservacion: "Este motivo exige una observación.",
   cargaFallida: "No pudimos cargar la propuesta. Revisa la conexión y toca «Reintentar».",
   volver: "Volver",
   confirmar: "Devolver envío",
@@ -71,6 +73,7 @@ export const TEXTOS_CANCELAR = {
     `El envío ${guia} deja de estar por devolver y vuelve a su situación anterior.${lote == null ? "" : ` Se quita del lote N.º ${lote}.`}`,
   confirmar: "Cancelar devolución",
   volver: "Volver",
+  exito: (guia: string) => `La devolución del envío ${guia} se canceló.`,
   fallo: "No pudimos cancelar la devolución. Revisa la conexión e inténtalo de nuevo.",
 } as const;
 
@@ -479,9 +482,9 @@ const TEXTO_ERROR: Record<string, string> = {
   YA_POR_DEVOLVER: "El envío ya está por devolver. Actualiza la página.",
   NO_DEVOLVIBLE: "El envío no tiene bultos que se puedan devolver.",
   NO_POR_DEVOLVER: "El envío ya no está por devolver: se canceló la devolución o su lote se cerró. Actualiza la página.",
-  MOTIVO_REQUERIDO: "Elige el motivo de la devolución.",
+  MOTIVO_REQUERIDO: TEXTOS_DEVOLVER.faltaMotivo,
   MOTIVO_INVALIDO: "El motivo no es válido para este envío. Actualiza la página y elígelo de nuevo.",
-  OBSERVACION_REQUERIDA: "Este motivo exige una observación.",
+  OBSERVACION_REQUERIDA: TEXTOS_DEVOLVER.faltaObservacion,
   LOTE_NO_ENCONTRADO: TEXTOS_LOTE.noEncontrado,
   LOTE_YA_ABIERTO: "Ya hay un lote abierto de esta cuenta.",
   LOTE_NO_ABIERTO: "El lote ya no está abierto. Actualiza la página.",

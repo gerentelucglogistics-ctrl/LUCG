@@ -71,3 +71,12 @@ export function diaAnterior(fecha: string): string {
   if (!m) return fecha;
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1)).toISOString().slice(0, 10);
 }
+
+/**
+ * Hora local de Bogotá de un `<input type="datetime-local">` (`2026-12-09T14:30`) a ISO con zona. Colombia no tiene
+ * horario de verano: el desfase es siempre -05:00. Un texto con otra forma da `null` y no se envía.
+ */
+export function horaBogotaAIso(local: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(:\d{2})?$/.exec(local);
+  return m ? `${m[1]}${m[2] ?? ":00"}-05:00` : null;
+}
