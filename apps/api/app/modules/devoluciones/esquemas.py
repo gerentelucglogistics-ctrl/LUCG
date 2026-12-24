@@ -33,6 +33,16 @@ EstadoLote = Literal[
     "SIN_RECIBO",
     "ANULADO",
 ]
+ResultadoLecturaLote = Literal[
+    "AGREGADO",
+    "YA_EN_LOTE",
+    "OTRA_CUENTA",
+    "NO_POR_DEVOLVER",
+    "NO_DEVOLVIBLE",
+    "AMBIGUO",
+    "LEER_CODIGO_BULTO",
+    "NO_ENCONTRADO",
+]
 
 
 def _recortar(v: object) -> object:
@@ -244,3 +254,31 @@ class LoteResumenOut(BaseModel):
     estado: EstadoLote
     referencia_aliado: str | None
     abierto_en: HoraUTC
+
+
+class LecturaLoteIn(BaseModel):
+    """Una lectura del lector o la cámara al armar el lote."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    codigo: CodigoLeido
+    hora_dispositivo: HoraUTC
+
+
+class AvanceLoteOut(BaseModel):
+    """Las tres cifras del lote abierto (D-07): bultos leídos, bultos por devolver de la cuenta que faltan y
+    envíos con algún bulto leído y otro por leer (D-03)."""
+
+    en_lote: int
+    por_escanear: int
+    envios_incompletos: int
+
+
+class LecturaLoteDevolucionOut(AvanceLoteOut):
+    """Resultado de una lectura. Sin un bulto único no van guía, código, cuenta ni estado."""
+
+    resultado: ResultadoLecturaLote
+    guia: str | None = None
+    codigo_mostrado: str | None = None
+    cuenta: str | None = None
+    estado_nombre: str | None = None

@@ -9,8 +9,9 @@ o un siniestro cambian los bultos sin pasar por el lote.
 """
 
 import uuid
+from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.modules.devoluciones.decisiones import motivos_del_catalogo
@@ -24,6 +25,7 @@ from app.modules.devoluciones.esquemas import (
     PorDevolverOut,
 )
 from app.modules.envios.devolucion import PARAMETROS_RIGE, RIGE, acciones_devolucion
+from app.modules.etiquetas.codigo import codigo_mostrado
 
 _MOTIVO = (
     " left join app.causas_novedad cn on cn.codigo = d.causa_codigo"
@@ -145,3 +147,49 @@ def resumen(s: Session, lote_id: uuid.UUID) -> LoteResumenOut:
     if fila is None:
         raise LoteNoEncontrado()
     return LoteResumenOut.model_validate(dict(fila))
+
+
+# Columnas y uniones para `codigo_de`, sobre `app.bultos b`: como en `decisiones`, lo capturado se muestra con
+# su etiqueta LUCG.
+COLUMNAS_CODIGO = (
+    " b.codigo, coalesce(rl.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
+    " coalesce(rb.posicion, (select count(*) from app.bultos y where y.envio_id = b.envio_id"
+    "   and (y.codigo, y.id) <= (b.codigo, b.id))) as posicion"
+)
+UNIONES_CODIGO = (
+    " left join app.relacion_bultos rb on rb.bulto_id = b.id"
+    " left join app.relaciones rl on rl.id = rb.relacion_id"
+)
+
+
+def codigo_de(fila: Any, guia: str) -> str:
+    """El código que ve la operación, de una fila con `COLUMNAS_CODIGO`."""
+    return codigo_mostrado(fila.codigo, de_captura=fila.de_captura, guia=guia, posicion=fila.posicion)
+
+
+# Por envío por devolver de la cuenta, cuántos bultos admiten hoy la devolución y cuántos de ellos están en
+# el lote; `empezado` si el envío tiene cualquier bulto en el lote. Base del avance y de los faltantes.
+_ENVIOS_DEL_LOTE = (
+    "with lote as (select envio_id, bulto_id from app.lote_devolucion_bultos where lote_id = :l),"
+    " envios as (select d.id as devolucion_id, d.envio_id, d.decidido_en, count(x.bulto_id) as en_lote,"
+    "   count(*) as bultos, exists (select 1 from lote t where t.envio_id = d.envio_id) as empezado"
+    "  from app.devoluciones d"
+    "  join app.bultos b on b.envio_id = d.envio_id and b.estado::text = any(:admite)"
+    "  left join lote x on x.bulto_id = b.id"
+    "  where d.cuenta_id = :c and d.estado = 'POR_DEVOLVER'"
+    "  group by d.id)"
+)
+_CIFRAS = text(
+    _ENVIOS_DEL_LOTE  # noqa: S608 (constantes)
+    + " select (select count(*) from lote) as en_lote,"
+    " coalesce(sum(e.bultos - e.en_lote), 0) as por_escanear,"
+    " count(*) filter (where e.empezado and e.en_lote < e.bultos) as envios_incompletos,"
+    " count(*) filter (where not e.empezado) as envios_para_otro_lote from envios e"
+)
+
+
+def cifras(s: Session, lote_id: uuid.UUID, cuenta_id: uuid.UUID) -> RowMapping:
+    """Las cifras de un lote abierto: `en_lote`, `por_escanear`, `envios_incompletos` y
+    `envios_para_otro_lote`."""
+    p = {"l": lote_id, "c": cuenta_id, **PARAMETROS_RIGE}
+    return s.execute(_CIFRAS, p).mappings().one()

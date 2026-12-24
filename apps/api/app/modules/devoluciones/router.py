@@ -17,6 +17,9 @@ Las rutas del lote exigen, además, `devoluciones.armar` (también bodega; D-07)
 - `POST /devoluciones/lotes`: abre el lote de una cuenta.
 - `POST /devoluciones/lotes/{lote_id}/anulacion`: anula un lote abierto.
 - `POST /devoluciones/lotes/{lote_id}/referencia`: cambia la referencia de devolución del aliado (D-17).
+- `POST /devoluciones/lotes/{lote_id}/lecturas`: agrega el bulto leído o dice por qué no; sin eventos
+  (D-08).
+- `POST /devoluciones/lotes/{lote_id}/bultos/{bulto_id}/retiro`: saca un bulto del lote abierto.
 """
 
 import uuid
@@ -28,16 +31,19 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
-from app.modules.devoluciones import consulta, decisiones, lotes
+from app.modules.devoluciones import consulta, decisiones, lecturas, lotes
 from app.modules.devoluciones.esquemas import (
     AbrirLoteIn,
     AnularLoteIn,
+    AvanceLoteOut,
     CancelarDevolucionIn,
     ConsultaDevolucionIn,
     ConsultaDevolucionOut,
     CuentaPorDevolverOut,
     DevolucionOut,
     DevolverIn,
+    LecturaLoteDevolucionOut,
+    LecturaLoteIn,
     LoteResumenOut,
     MarcarIn,
     MarcasOut,
@@ -165,3 +171,35 @@ def referencia_lote(
 ) -> LoteResumenOut:
     """Cambia o borra la referencia de devolución del aliado (404; 409 LOTE_TERMINADO)."""
     return lotes.cambiar_referencia(s, p, lote_id=lote_id, referencia=datos.referencia_aliado, clave=clave)
+
+
+@router.post(
+    "/lotes/{lote_id}/lecturas",
+    response_model=LecturaLoteDevolucionOut,
+    operation_id="devoluciones_leer_en_lote",
+)
+def leer_en_lote(
+    lote_id: uuid.UUID, datos: LecturaLoteIn, p: ArmadorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> LecturaLoteDevolucionOut:
+    """AGREGADO, YA_EN_LOTE, OTRA_CUENTA, NO_POR_DEVOLVER, NO_DEVOLVIBLE, AMBIGUO, LEER_CODIGO_BULTO o
+    NO_ENCONTRADO; solo el primero agrega (404; 409 LOTE_NO_ABIERTO)."""
+    return lecturas.leer_en_lote(
+        s,
+        p,
+        lote_id=lote_id,
+        codigo=datos.codigo,
+        hora_dispositivo=datos.hora_dispositivo,
+        clave=clave,
+    )
+
+
+@router.post(
+    "/lotes/{lote_id}/bultos/{bulto_id}/retiro",
+    response_model=AvanceLoteOut,
+    operation_id="devoluciones_quitar_del_lote",
+)
+def quitar_del_lote(
+    lote_id: uuid.UUID, bulto_id: uuid.UUID, p: ArmadorDep, s: SesionDep, clave: ClaveIdempotencia
+) -> AvanceLoteOut:
+    """Saca un bulto del lote abierto (404 BULTO_NO_ESTA_EN_LOTE; 409 LOTE_NO_ABIERTO)."""
+    return lecturas.quitar_del_lote(s, p, lote_id=lote_id, bulto_id=bulto_id, clave=clave)
