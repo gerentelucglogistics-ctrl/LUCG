@@ -136,6 +136,7 @@ from app.modules.envios.esquemas import (
     DatosEnvioNuevo,
     EventoNuevo,
     EventoRegistrado,
+    cabe_en_utc_y_bogota,
     serializar_json,
 )
 from app.modules.envios.estados import (
@@ -195,6 +196,9 @@ def registrar_evento(
     `anotaciones` (D-15 de 3.2, ADR-030 §4): marcas del servidor de `ANOTACIONES_SERVIDOR` que van en
     `payload._servidor`; no cambian la idempotencia ni la columna `hora_dispositivo`.
     """
+    # Antes de tocar la base: `app.eventos` es inmutable y una hora ilegible ahí no se podría corregir.
+    if ev.hora_dispositivo is not None and not cabe_en_utc_y_bogota(ev.hora_dispositivo):
+        raise PayloadInvalido("La hora del dispositivo no es válida")
     if ev.envio_id is None and envio_nuevo is None:
         raise PayloadInvalido("El evento necesita envio_id o los datos del envío nuevo")
     if ev.bulto_id is not None and envio_nuevo is not None:
