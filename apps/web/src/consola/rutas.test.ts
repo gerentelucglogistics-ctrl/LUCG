@@ -66,6 +66,7 @@ describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", ()
     ["bodega/conteos/:id", "Conteo de inventario", "inventario.contar", true],
     ["bodega/devoluciones", "Devoluciones", "devoluciones.ver", false],
     ["bodega/devoluciones/lotes/:id", "Lote de devolución", "devoluciones.ver", true],
+    ["bodega/devoluciones/lotes/:id/recibo", "Confirmar recibo", "devoluciones.confirmar", true],
   ])("%s («%s») pide %s y oculta=%s", (path, texto, permiso, oculta) => {
     const ruta = porPath(path);
     expect(ruta).toBeDefined();
@@ -87,7 +88,7 @@ describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", ()
 
   it("las rutas de Bodega van juntas (una sola sección en el menú)", () => {
     const posiciones = rutasConsola.flatMap((r, i) => (r.seccion === "Bodega" ? [i] : []));
-    expect(posiciones).toHaveLength(6);
+    expect(posiciones).toHaveLength(7);
     expect(posiciones[5]! - posiciones[0]!).toBe(5);
   });
 

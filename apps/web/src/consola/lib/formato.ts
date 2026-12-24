@@ -58,6 +58,11 @@ export function textoMulta(estado: "CALCULADA" | "POR_CONFIRMAR", monto: string 
 
 const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
+/** `2048` → `2 KB`; desde 1 MB, con un decimal. */
+export function tamanoTexto(bytes: number): string {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** `2027-01-05` → `5 ene 2027`. Es una fecha de calendario (sin hora): no se convierte de zona. Otro texto se devuelve igual. */
 export function fechaCorta(fecha: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);

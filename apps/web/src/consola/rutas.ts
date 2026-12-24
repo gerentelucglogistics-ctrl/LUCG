@@ -48,6 +48,7 @@ import { HojasRuta } from "./pantallas/HojasRuta";
 import Novedades from "./pantallas/Novedades";
 import NuevoEnvio from "./pantallas/NuevoEnvio";
 import Recepcion from "./pantallas/Recepcion";
+import ReciboDevolucion from "./pantallas/ReciboDevolucion";
 import Relacion from "./pantallas/Relacion";
 import Relaciones from "./pantallas/Relaciones";
 import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
@@ -182,6 +183,15 @@ export const rutasConsola: RutaConsola[] = [
     seccion: "Bodega",
     Pantalla: LoteDevolucion,
     permiso: "devoluciones.ver",
+    oculta: true,
+  },
+  {
+    path: "bodega/devoluciones/lotes/:id/recibo",
+    texto: "Confirmar recibo",
+    Icono: Undo2,
+    seccion: "Bodega",
+    Pantalla: ReciboDevolucion,
+    permiso: "devoluciones.confirmar",
     oculta: true,
   },
   // Rutas (fase 3.1, hojas de ruta y vehículos (ADR-029)): después de Bodega, con la que comparte el armado de las hojas;

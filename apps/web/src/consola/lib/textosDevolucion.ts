@@ -442,6 +442,7 @@ export const TEXTOS_RECIBO = {
   ayudaQuienRecibio: "Nombre de la persona que firmó el acta.",
   fecha: "Fecha de recibo",
   bultosRecibidos: "Bultos recibidos",
+  columnaRecibido: "Recibido",
   casilla: (codigo: string) => `Recibido ${codigo}`,
   conteo: (r: number, t: number) => `${r} de ${bultos(t)} recibidos`,
   marcarTodos: "Marcar todos",

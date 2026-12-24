@@ -4,6 +4,7 @@ import { EstadoCuentas } from "../lib/ConConector";
 import { SinConector } from "../lib/componentes";
 import { esCuentaSinConector } from "../lib/conector";
 import { useSubirImportacion } from "../lib/consultas";
+import { tamanoTexto } from "../lib/formato";
 import { textoFallo } from "../lib/textos";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
@@ -11,10 +12,6 @@ import { useParamsUrl } from "../lib/useParamsUrl";
 import { ReporteImportacion } from "./ReporteImportacion";
 
 const SIN_CARGA = "La carga no está disponible sin conexión.";
-
-function tamanoTexto(bytes: number): string {
-  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 const FALLO_ENVIO = "No pudimos enviar el archivo. Revisa la conexión e inténtalo de nuevo.";
 
