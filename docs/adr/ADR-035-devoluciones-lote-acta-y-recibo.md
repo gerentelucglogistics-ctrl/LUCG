@@ -187,6 +187,9 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
   transportador.
 - **Candados con `/sync/eventos`:** un lote de sincronización bloquea sus envíos en el orden en que llegan los ítems, no por
   id, y podría cruzarse con un cierre. Postgres aborta uno de los dos, sin datos a medias, y se reintenta.
+- **Cancelar mientras se abre un lote:** cancelar bloquea el lote abierto de la cuenta y después el envío. Si no había
+  lote y se abre uno en ese instante, con bultos de ese envío leídos por dos personas, los candados pueden cruzarse. Exige
+  tres operaciones a la vez sobre el mismo envío. Postgres aborta una, sin datos a medias, y se reintenta.
 - **El recaudo PENDIENTE no se toca:** un envío con recaudo que se devuelve lo conserva PENDIENTE.
 - **La decisión no sale en la línea de eventos,** porque no es un evento; la muestra la tarjeta «Devolución» del envío.
 - **Las cuentas no ven lotes ni actas en la plataforma hasta 5.2 (A6);** reciben el PDF por correo.
