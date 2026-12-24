@@ -163,6 +163,7 @@ def quitar_del_lote(
     """Saca un bulto del lote abierto; el envío sigue por devolver (404 LOTE_NO_ENCONTRADO o
     BULTO_NO_ESTA_EN_LOTE; 409 LOTE_NO_ABIERTO). Es libre: no se audita bulto por bulto (D-08)."""
     fijar_contexto(s, principal)
+    lotes.bloquear_lote(s, lote_id)  # antes que la clave, como en el cierre
     respuesta = idempotente(
         s,
         ambito="devoluciones.lote.retiro",

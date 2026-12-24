@@ -28,7 +28,7 @@ from app.core.auth import principal_actual
 from app.core.db import SessionLocal, fijar_contexto
 from app.core.errors import ErrorDominio
 from app.modules.devoluciones import candados, decisiones, lecturas, lotes
-from app.modules.devoluciones.esquemas import DevolverIn
+from app.modules.devoluciones.esquemas import AbrirLoteIn, DevolverIn
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.hojas_ruta.asignacion import asignar
 from app.modules.hojas_ruta.esquemas import AsignacionIn
@@ -325,6 +325,73 @@ def test_storage_no_ocupa_una_conexion(
         engine_admin, "select estado::text from app.bultos where id = :b", b=e.envios[0].bultos[0]
     )
     assert bulto.estado == "DEVUELTO_REMITENTE"  # la ruta confirmó
+
+
+Escritura = Callable[[Session, Escena, str], Any]
+
+
+def _abrir_lote(s: Session, e: Escena, clave: str) -> Any:
+    p = principal(e.actores, "bodega")
+    fijar_contexto(s, p)
+    cuenta_id = s.execute(
+        text("select cuenta_id from app.lotes_devolucion where id = :l"), {"l": e.lote}
+    ).scalar_one()
+    return lotes.abrir_lote(s, p, datos=AbrirLoteIn(cuenta_id=cuenta_id), clave=clave)
+
+
+def _anular_lote(s: Session, e: Escena, clave: str) -> Any:
+    return lotes.anular_lote(
+        s, principal(e.actores, "bodega"), lote_id=e.lote, motivo="Se abrió por error", clave=clave
+    )
+
+
+def _quitar_bulto(s: Session, e: Escena, clave: str) -> Any:
+    bulto = e.envios[0].bultos[0]
+    return lecturas.quitar_del_lote(
+        s, principal(e.actores, "bodega"), lote_id=e.lote, bulto_id=bulto, clave=clave
+    )
+
+
+def _decidir_devolver(s: Session, e: Escena, clave: str) -> Any:
+    datos = DevolverIn(motivo_codigo="SOLICITADO_POR_CUENTA")
+    return decisiones.decidir(
+        s, principal(e.actores, "coordinador"), envio_id=e.envios[0].envio_id, datos=datos, clave=clave
+    )
+
+
+def _cancelar_decision(s: Session, e: Escena, clave: str) -> Any:
+    p, envio = principal(e.actores, "coordinador"), e.envios[0].envio_id
+    return decisiones.cancelar(s, p, envio_id=envio, motivo="Se va a entregar", clave=clave)
+
+
+@pytest.mark.parametrize(
+    "escribir", [_abrir_lote, _anular_lote, _quitar_bulto, _decidir_devolver, _cancelar_decision]
+)
+def test_un_reenvio_con_la_primera_peticion_en_curso_recibe_su_respuesta(
+    engine_admin: Engine, escribir: Escritura
+) -> None:
+    """IN-01: la red se cortó y la consola reenvía con la misma clave antes de que la primera confirme."""
+    leidos = 0 if escribir in (_abrir_lote, _decidir_devolver) else 1
+    e = preparar(engine_admin, envios=1, leidos=leidos, por_devolver=escribir is not _decidir_devolver)
+    if escribir is _abrir_lote:  # sin el lote abierto de la escena
+        with SessionLocal() as s, s.begin():
+            _anular_lote(s, e, str(uuid.uuid4()))
+    clave = str(uuid.uuid4())
+    empezo = threading.Event()
+
+    def reenviar() -> Any:
+        with SessionLocal() as s, s.begin():
+            empezo.set()
+            return escribir(s, e, clave)
+
+    with ThreadPoolExecutor(max_workers=1) as hilo:
+        with SessionLocal() as s, s.begin():
+            primera = escribir(s, e, clave)
+            segunda = hilo.submit(reenviar)
+            empezo.wait(timeout=10)
+            time.sleep(0.3)  # llega hasta el candado, que tiene la primera
+            assert not segunda.done()
+        assert segunda.result(timeout=10) == primera
 
 
 def test_un_reenvio_que_llega_con_el_cierre_en_curso_recibe_la_misma_respuesta(engine_admin: Engine) -> None:

@@ -68,6 +68,8 @@ _CUENTA_EXISTE = text("select exists (select 1 from app.cuentas where id = :c)")
 _HAY_POR_DEVOLVER = text(
     f"select exists (select 1 from app.devoluciones d where d.cuenta_id = :c and {RIGE})"  # noqa: S608 (constantes)
 )
+# Al abrir no hay lote que bloquear todavía: la cuenta hace de candado.
+_BLOQUEAR_APERTURA = text("select pg_advisory_xact_lock(hashtextextended(:k, 0))")
 _ABIERTO = text("select id, numero from app.lotes_devolucion where cuenta_id = :c and estado = 'ABIERTO'")
 _INSERTAR = text(
     "insert into app.lotes_devolucion (cuenta_id, referencia_aliado, abierto_por)"
@@ -120,13 +122,30 @@ def _una_vez(
     s: Session,
     principal: Principal,
     *,
+    lote_id: uuid.UUID,
     ambito: str,
     clave: str,
     cuerpo: Mapping[str, Any],
     ejecutar: Callable[[uuid.UUID], LoteResumenOut],
 ) -> LoteResumenOut:
-    """Contexto, actor e idempotencia de una escritura sobre el lote."""
+    """Contexto, candado, actor e idempotencia de una escritura sobre un lote que existe (404 si no).
+
+    El lote antes que la clave: un reenvío que llega con la primera petición en curso la espera y encuentra su
+    respuesta guardada, en vez de un error por algo que sí se hizo."""
     fijar_contexto(s, principal)
+    bloquear_lote(s, lote_id)
+    return _idempotente(s, principal, ambito=ambito, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
+
+
+def _idempotente(
+    s: Session,
+    principal: Principal,
+    *,
+    ambito: str,
+    clave: str,
+    cuerpo: Mapping[str, Any],
+    ejecutar: Callable[[uuid.UUID], LoteResumenOut],
+) -> LoteResumenOut:
     actor = uuid.UUID(principal.user_id)
     respuesta = idempotente(
         s, ambito=ambito, clave=clave, cuerpo=cuerpo, ejecutar=lambda: ejecutar(actor).model_dump(mode="json")
@@ -137,7 +156,10 @@ def _una_vez(
 def abrir_lote(s: Session, principal: Principal, *, datos: AbrirLoteIn, clave: str) -> LoteResumenOut:
     """Abre el lote de una cuenta con envíos por devolver (404 CUENTA_NO_ENCONTRADA; 409 LOTE_YA_ABIERTO o
     CUENTA_SIN_DEVOLUCIONES). Uno abierto por cuenta."""
-    return _una_vez(
+    fijar_contexto(s, principal)
+    # Antes que la clave, como en `_una_vez`.
+    tomar_candado(s, _BLOQUEAR_APERTURA, {"k": f"devoluciones.lote.abrir:{datos.cuenta_id}"})
+    return _idempotente(
         s,
         principal,
         ambito="devoluciones.lote.abrir",
@@ -161,7 +183,8 @@ def _abrir(s: Session, actor: uuid.UUID, datos: AbrirLoteIn) -> LoteResumenOut:
         raise _ya_abierto(s, cuenta)
     if not s.execute(_HAY_POR_DEVOLVER, {"c": cuenta, **PARAMETROS_RIGE}).scalar_one():
         raise CuentaSinDevoluciones()
-    # La carrera entre dos aperturas la resuelve el índice; el abierto se consulta ya fuera del savepoint.
+    # El candado ya pone en fila dos aperturas; el índice es la segunda defensa. El abierto se
+    # consulta ya fuera del savepoint.
     with savepoint(s, "lotes_devolucion_uno_abierto", lambda: _ya_abierto(s, cuenta)):
         fila = s.execute(_INSERTAR, {"c": cuenta, "ref": datos.referencia_aliado, "u": actor}).one()
     auditar(
@@ -180,13 +203,10 @@ def _abrir(s: Session, actor: uuid.UUID, datos: AbrirLoteIn) -> LoteResumenOut:
 def cerrar_lote(s: Session, principal: Principal, *, lote_id: uuid.UUID, clave: str) -> LoteResumenOut:
     """Cierra un lote ABIERTO: un LOTE_DEVOLUCION por bulto y el acta congelada, o nada (404; 409
     LOTE_NO_ABIERTO, LOTE_VACIO o LOTE_CAMBIO con `extra.bultos`). Misma clave: misma respuesta."""
-    # El lote antes que la clave: un reenvío que llega con el primer cierre en curso lo espera y encuentra su
-    # respuesta guardada, en vez de un LOTE_NO_ABIERTO.
-    fijar_contexto(s, principal)
-    bloquear_lote(s, lote_id)
     return _una_vez(
         s,
         principal,
+        lote_id=lote_id,
         ambito="devoluciones.lote.cerrar",
         clave=clave,
         cuerpo={"lote_id": str(lote_id)},
@@ -267,6 +287,7 @@ def anular_lote(
     return _una_vez(
         s,
         principal,
+        lote_id=lote_id,
         ambito="devoluciones.lote.anular",
         clave=clave,
         cuerpo={"lote_id": str(lote_id), "motivo": motivo},
@@ -300,6 +321,7 @@ def cambiar_referencia(
     return _una_vez(
         s,
         principal,
+        lote_id=lote_id,
         ambito="devoluciones.lote.referencia",
         clave=clave,
         cuerpo={"lote_id": str(lote_id), "referencia_aliado": referencia},

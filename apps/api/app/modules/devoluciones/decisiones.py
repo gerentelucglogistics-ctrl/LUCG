@@ -203,6 +203,8 @@ def decidir(
     """El envío queda por devolver, sin evento ni cambio de estado (D-01). Reenviar con la misma clave y
     cuerpo devuelve la misma respuesta."""
     fijar_contexto(s, principal)
+    # El envío antes que la clave: un reenvío simultáneo espera y recibe la misma respuesta.
+    bloquear_envio(s, envio_id)
     respuesta = idempotente(
         s,
         ambito="devoluciones.decision",
@@ -236,7 +238,7 @@ def _motivo_de_catalogo(s: Session, codigo: str | None, observacion: str | None)
 
 
 def _decidir(s: Session, actor: uuid.UUID, envio_id: uuid.UUID, datos: DevolverIn) -> DevolucionOut:
-    bloquear_envio(s, envio_id)
+    """Exige el envío bloqueado."""
     envio = _envio(s, envio_id)
     estados = [f.estado for f in s.execute(_BULTOS, {"e": envio_id})]  # releídos con el envío bloqueado
     if not hay_devolvible(estados):
@@ -422,6 +424,9 @@ def cancelar(
     """Cancela la decisión mientras su lote no se cierre (D-06): el envío sale del lote abierto y vuelve a su
     situación anterior."""
     fijar_contexto(s, principal)
+    # El lote antes que el envío, y los dos antes que la clave, como en `decidir`.
+    tomar_candado(s, _BLOQUEAR_LOTE_ABIERTO, {"c": _envio(s, envio_id)["cuenta_id"]})
+    bloquear_envio(s, envio_id)
     respuesta = idempotente(
         s,
         ambito="devoluciones.cancelacion",
@@ -433,9 +438,7 @@ def cancelar(
 
 
 def _cancelar(s: Session, actor: uuid.UUID, envio_id: uuid.UUID, motivo_cancelacion: str) -> DevolucionOut:
-    cuenta = _envio(s, envio_id)["cuenta_id"]
-    tomar_candado(s, _BLOQUEAR_LOTE_ABIERTO, {"c": cuenta})  # el lote antes que el envío
-    bloquear_envio(s, envio_id)
+    """Exige el lote abierto de la cuenta, si lo hay, y el envío bloqueados."""
     fila = s.execute(_VIGENTE, {"e": envio_id}).one_or_none()
     if fila is None:
         raise NoPorDevolver()
