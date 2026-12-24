@@ -1,16 +1,17 @@
 import { Aviso, Boton, Campo, Dialogo, EstadoLista } from "@lucg/ui";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useIntencion } from "../lib/clave";
 import { EstadoConsulta, LineaSinConexion, PieFormulario } from "../lib/componentes";
 import { useAccionesDevolucion, useLoteDevolucion, useReferenciaLote } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { ENLACE } from "../lib/textos";
-import { TEXTOS_CERRADO, TEXTOS_LOTE, textoErrorDevolucion } from "../lib/textosDevolucion";
+import { TEXTOS_CERRADO, TEXTOS_LOTE, TEXTOS_RECIBO, textoErrorDevolucion } from "../lib/textosDevolucion";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { EstadoLoteInsignia } from "./Devoluciones";
 import { LoteAbierto, type FichaLote } from "./LoteAbierto";
 import { AccionesLoteCerrado, LoteCerrado } from "./LoteCerrado";
+import type { ReciboConfirmado } from "./ReciboDevolucion";
 
 // Página de un lote de devolución (4.1; UI-SPEC, superficies 3 y 4): encabezado común y la vista según el estado que
 // manda la API. Aquí no se decide nada del lote (regla 5).
@@ -20,6 +21,7 @@ const T = TEXTOS_LOTE;
 export default function LoteDevolucion() {
   const { id } = useParams();
   const { conCuenta } = useParamsUrl();
+  const recibido = useReciboConfirmado();
   const consulta = useLoteDevolucion(id);
   const api = consulta.error instanceof ErrorApi ? consulta.error : undefined;
   const lotes = `/consola/bodega/devoluciones?tab=lotes${conCuenta.replace("?", "&")}`;
@@ -41,7 +43,7 @@ export default function LoteDevolucion() {
     cuerpo = <Aviso tipo="error">{textoErrorDevolucion(api, "")}</Aviso>;
   } else if (consulta.data) {
     // Con datos en pantalla, un refresco fallido no desmonta la lectura: las que no pasaron siguen con «Reintentar».
-    cuerpo = <Lote key={consulta.data.id} lote={consulta.data} />;
+    cuerpo = <Lote key={consulta.data.id} lote={consulta.data} recibido={recibido} />;
   } else {
     cuerpo = (
       <EstadoConsulta consulta={consulta} queCargar={T.queCargar.lote} forma="tarjetas">
@@ -60,7 +62,20 @@ export default function LoteDevolucion() {
   );
 }
 
-function Lote({ lote }: { lote: FichaLote }) {
+/** Lo que trae la navegación desde «Confirmar recibo». Se borra del historial para que no reaparezca al recargar. */
+function useReciboConfirmado(): ReciboConfirmado | undefined {
+  const { pathname, search, state } = useLocation();
+  const navigate = useNavigate();
+  const [recibido] = useState(() => (state as { reciboConfirmado?: ReciboConfirmado } | null)?.reciboConfirmado);
+  useEffect(() => {
+    if (recibido) navigate({ pathname, search }, { replace: true, state: null });
+    // Solo al llegar: la ruta no cambia.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return recibido;
+}
+
+function Lote({ lote, recibido }: { lote: FichaLote; recibido: ReciboConfirmado | undefined }) {
   const { permitidas } = useAccionesDevolucion();
   const campo = useRef<HTMLInputElement>(null);
   const [editando, setEditando] = useState(false);
@@ -80,6 +95,7 @@ function Lote({ lote }: { lote: FichaLote }) {
         {cerrado ? <AccionesLoteCerrado lote={lote} /> : null}
       </div>
       {cerradoPorOtro ? <Aviso tipo="alerta">{T.cerradoPorOtro}</Aviso> : null}
+      {recibido ? <Aviso tipo="ok">{TEXTOS_RECIBO.exito(recibido.recibidos, recibido.total)}</Aviso> : null}
       {cerradoAqui !== null ? <Aviso tipo="ok">{T.cerrado(lote.acta?.numero ?? cerradoAqui)}</Aviso> : null}
       {abierto ? (
         <LoteAbierto

@@ -1,6 +1,6 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { comprimirFoto } from "../lib/foto";
 import { renderConConsulta } from "../lib/prueba";
@@ -58,10 +58,16 @@ beforeEach(() => {
   });
 });
 
+function PaginaDelLote() {
+  const { search, state } = useLocation();
+  return <p data-testid="lote">{`${search} ${JSON.stringify(state)}`}</p>;
+}
+
 function abrir() {
   renderConConsulta(
     <Routes>
       <Route path="/consola/bodega/devoluciones/lotes/:id/recibo" element={<ReciboDevolucion />} />
+      <Route path="/consola/bodega/devoluciones/lotes/:id" element={<PaginaDelLote />} />
     </Routes>,
     { ruta: "/consola/bodega/devoluciones/lotes/l1/recibo?cuenta=c9" },
   );
@@ -195,5 +201,229 @@ describe("recibo: acta firmada", () => {
     elegir(new File(["%PDF-1"], "acta.pdf", { type: "application/pdf" }));
     expect(await screen.findByText("acta.pdf")).toBeInTheDocument();
     expect(screen.queryByText(INVALIDO)).not.toBeInTheDocument();
+  });
+});
+
+const SUBIDA = "/api/v1/devoluciones/lotes/{lote_id}/acta-firmada";
+const RECIBOS = "/api/v1/devoluciones/lotes/{lote_id}/recibos";
+const SHA = "a".repeat(64);
+const SIN_MARCADOS =
+  "Marca al menos un bulto recibido. Si no llegó ninguno, declara el siniestro de cada bulto desde el lote.";
+
+type Envio = { params: { header: Record<string, string> }; body: Record<string, unknown>; bodySerializer?: () => FormData };
+
+const envios = (ruta: string) => POST.mock.calls.filter((c) => c[0] === ruta).map((c) => c[1] as Envio);
+const subidas = () => envios(SUBIDA);
+const registros = () => envios(RECIBOS);
+const clave = (e: Envio) => e.params.header["Idempotency-Key"];
+
+/** La subida siempre responde; el registro, lo que diga cada respuesta en orden y después 201. */
+function api(...respuestas: (() => unknown)[]) {
+  POST.mockImplementation(async (ruta: string) => {
+    if (ruta === SUBIDA) return ok({ archivo_sha256: SHA, archivo_mime: "application/pdf" });
+    return respuestas.shift()?.() ?? ok({ id: "r1", lote_id: "l1", fecha_recibo: "2026-12-24", bultos: 19 });
+  });
+}
+const sinRed = () => {
+  throw new TypeError("Failed to fetch");
+};
+
+const boton = () => screen.getByRole("button", { name: "Confirmar recibo" });
+
+async function diligenciar(usuario: ReturnType<typeof userEvent.setup>) {
+  await tabla();
+  elegir(new File(["%PDF-1"], "acta.pdf", { type: "application/pdf" }));
+  await usuario.type(screen.getByLabelText("Quién recibió"), "  Marta Ruiz ");
+}
+
+async function confirmar(usuario: ReturnType<typeof userEvent.setup>) {
+  await waitFor(() => expect(boton()).toBeEnabled());
+  await usuario.click(boton());
+  const dialogo = await screen.findByRole("alertdialog");
+  await usuario.click(within(dialogo).getByRole("button", { name: "Confirmar recibo" }));
+}
+
+describe("recibo: validación y confirmación", () => {
+  it("sin archivo, nombre ni fecha marca cada campo, enfoca el primero y no envía", async () => {
+    const usuario = userEvent.setup();
+    abrir();
+    await tabla();
+    fireEvent.change(screen.getByLabelText("Fecha de recibo"), { target: { value: "" } });
+    await usuario.click(boton());
+    expect(screen.getByText("Adjunta la foto o el PDF del acta firmada.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Quién recibió")).toHaveAccessibleDescription(/Escribe quién recibió\./);
+    expect(screen.getByLabelText("Fecha de recibo")).toHaveAccessibleDescription("Elige la fecha de recibo.");
+    expect(screen.getByRole("button", { name: "Seleccionar archivo" })).toHaveFocus();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    elegir(new File(["%PDF-1"], "acta.pdf", { type: "application/pdf" }));
+    await usuario.click(boton());
+    expect(screen.getByLabelText("Quién recibió")).toHaveFocus();
+    await usuario.type(screen.getByLabelText("Quién recibió"), "Marta");
+    await usuario.click(boton());
+    expect(screen.getByLabelText("Fecha de recibo")).toHaveFocus();
+    expect(POST).not.toHaveBeenCalled();
+  });
+
+  it("sin ningún bulto marcado no se puede confirmar y dice por qué", async () => {
+    const usuario = userEvent.setup();
+    abrir();
+    await tabla();
+    await usuario.click(screen.getByRole("button", { name: "Desmarcar todos" }));
+    expect(boton()).toBeDisabled();
+    expect(boton()).toHaveAccessibleDescription(SIN_MARCADOS);
+  });
+
+  it("confirma con las cifras, sube el archivo, registra y vuelve al lote con el resultado", async () => {
+    const usuario = userEvent.setup();
+    api();
+    abrir();
+    await diligenciar(usuario);
+    await usuario.click(await casilla(2));
+    await usuario.click(boton());
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(dialogo).toHaveTextContent(
+      "19 bultos quedan devueltos al remitente. 1 sigue en devolución como diferencia. Después solo se cambia con una corrección.",
+    );
+    await usuario.click(within(dialogo).getByRole("button", { name: "Revisar bultos" }));
+    expect(POST).not.toHaveBeenCalled();
+
+    await confirmar(usuario);
+    expect(await screen.findByTestId("lote")).toHaveTextContent(
+      '?cuenta=c9 {"reciboConfirmado":{"recibidos":19,"total":20}}',
+    );
+    expect((subidas()[0]!.bodySerializer!().get("archivo") as File).name).toBe("acta.pdf");
+    expect(registros()[0]!.body).toEqual({
+      archivo_sha256: SHA,
+      archivo_mime: "application/pdf",
+      recibio_nombre: "Marta Ruiz",
+      fecha_recibo: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      bultos: bultos(20)
+        .map((b) => b.bulto_id)
+        .filter((b) => b !== "b002"),
+    });
+    expect(clave(registros()[0]!)).toBeTruthy();
+  });
+
+  it("una foto sube ya comprimida", async () => {
+    const usuario = userEvent.setup();
+    api();
+    abrir();
+    await diligenciar(usuario);
+    elegir(new File(["x"], "acta.png", { type: "image/png" }));
+    await confirmar(usuario);
+    await screen.findByTestId("lote");
+    const subida = subidas()[0]!.bodySerializer!().get("archivo") as File;
+    expect([subida.name, subida.type]).toEqual(["acta-firmada.jpg", "image/jpeg"]);
+  });
+});
+
+describe("recibo: fallos y reintento", () => {
+  it("si falla el registro conserva todo y reintenta con la misma clave sin volver a subir", async () => {
+    const usuario = userEvent.setup();
+    // El registro pasó en la API y la respuesta se perdió: la lista ya cambió y el lote ya tiene un recibo.
+    api(() => {
+      ficha = { ...ficha, recibos: [{ id: "r1" }] };
+      pendientes = [bulto(2)];
+      return sinRed();
+    });
+    abrir();
+    await diligenciar(usuario);
+    await usuario.click(await casilla(2));
+    await confirmar(usuario);
+    expect(
+      await screen.findByText("No pudimos confirmar el recibo. Revisa la conexión e inténtalo de nuevo."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Quién recibió")).toHaveValue("  Marta Ruiz ");
+    expect(screen.getByText("acta.pdf")).toBeInTheDocument();
+    expect(screen.getByText("19 de 20 bultos recibidos")).toBeInTheDocument();
+
+    await confirmar(usuario);
+    await screen.findByTestId("lote");
+    expect(subidas()).toHaveLength(1);
+    const [uno, dos] = registros();
+    expect(clave(dos!)).toBe(clave(uno!));
+    expect(dos!.body).toEqual(uno!.body);
+  });
+
+  it("si falla la subida no registra y al reintentar sube de nuevo", async () => {
+    const usuario = userEvent.setup();
+    let intentos = 0;
+    POST.mockImplementation(async (ruta: string) => {
+      if (ruta !== SUBIDA) return ok({ id: "r1" });
+      if (intentos++ === 0) return sinRed();
+      return ok({ archivo_sha256: SHA, archivo_mime: "application/pdf" });
+    });
+    abrir();
+    await diligenciar(usuario);
+    await confirmar(usuario);
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar el recibo.");
+    expect(registros()).toHaveLength(0);
+    await confirmar(usuario);
+    await screen.findByTestId("lote");
+    expect(subidas()).toHaveLength(2);
+  });
+
+  it("un archivo que la API rechaza se señala en el acta", async () => {
+    const usuario = userEvent.setup();
+    POST.mockResolvedValue(falla("ARCHIVO_INVALIDO", 422));
+    abrir();
+    await diligenciar(usuario);
+    await confirmar(usuario);
+    expect(await screen.findByText(INVALIDO)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Acta firmada" })).toHaveAccessibleDescription(INVALIDO);
+    expect(registros()).toHaveLength(0);
+  });
+
+  it("si la API no encuentra el acta firmada, el reintento la sube otra vez", async () => {
+    const usuario = userEvent.setup();
+    api(() => falla("ACTA_FIRMADA_NO_ENCONTRADA", 422));
+    abrir();
+    await diligenciar(usuario);
+    await confirmar(usuario);
+    expect(await screen.findByText("Sube el acta firmada antes de confirmar el recibo.")).toBeInTheDocument();
+    await confirmar(usuario);
+    await screen.findByTestId("lote");
+    expect(subidas()).toHaveLength(2);
+  });
+
+  it("el error de un campo de la API va junto a su campo", async () => {
+    const usuario = userEvent.setup();
+    api(() => ({
+      data: undefined,
+      error: { title: "FECHA_RECIBO_INVALIDA", detail: "fecha", extra: { campo: "fecha_recibo" } },
+      response: new Response(null, { status: 422 }),
+    }));
+    abrir();
+    await diligenciar(usuario);
+    await confirmar(usuario);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Fecha de recibo")).toHaveAccessibleDescription(
+        "La fecha del recibo no es válida: no puede ser anterior a la salida del lote ni estar en el futuro.",
+      ),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("BULTOS_CAMBIARON avisa, actualiza la lista y conserva las marcas que siguen valiendo", async () => {
+    const usuario = userEvent.setup();
+    api(() => {
+      pendientes = bultos(20).filter((b) => b.bulto_id !== "b001");
+      return falla("BULTOS_CAMBIARON", 409);
+    });
+    abrir();
+    await diligenciar(usuario);
+    await usuario.click(await casilla(2));
+    await confirmar(usuario);
+    expect(
+      await screen.findByText("Algunos bultos cambiaron y el recibo no se registró. Revisa la lista."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("18 de 19 bultos recibidos")).toBeInTheDocument();
+    expect(await casilla(2)).not.toBeChecked();
+    await confirmar(usuario);
+    await screen.findByTestId("lote");
+    const [uno, dos] = registros();
+    expect(clave(dos!)).not.toBe(clave(uno!));
+    expect(subidas()).toHaveLength(1);
   });
 });

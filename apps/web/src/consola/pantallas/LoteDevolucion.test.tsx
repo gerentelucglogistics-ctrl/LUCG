@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "../lib/prueba";
 import LoteDevolucion from "./LoteDevolucion";
@@ -188,5 +188,42 @@ describe("lote de devolución: referencia del aliado (D-17)", () => {
     const [primera, segunda] = referencias();
     expect(primera.body).toEqual({ referencia_aliado: null });
     expect(segunda.params.header["Idempotency-Key"]).toBe(primera.params.header["Idempotency-Key"]);
+  });
+});
+
+describe("lote de devolución: al volver del recibo", () => {
+  function Historial() {
+    return <output data-testid="estado-navegacion">{JSON.stringify(useLocation().state)}</output>;
+  }
+
+  it("avisa lo confirmado y lo borra del historial para que no reaparezca al recargar", async () => {
+    detalle = ok(ficha({ estado: "RECIBIDO", acta: ACTA, acciones_permitidas: [] }));
+    renderConConsulta(
+      <>
+        <Routes>
+          <Route
+            path="/inicio"
+            element={
+              <Navigate
+                to="/consola/bodega/devoluciones/lotes/l1"
+                state={{ reciboConfirmado: { recibidos: 19, total: 20 } }}
+              />
+            }
+          />
+          <Route path="/consola/bodega/devoluciones/lotes/:id" element={<LoteDevolucion />} />
+        </Routes>
+        <Historial />
+      </>,
+      { ruta: "/inicio" },
+    );
+    expect(await screen.findByText("Recibo confirmado: 19 de 20 bultos.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("estado-navegacion")).toHaveTextContent("null"));
+    expect(screen.getByText("Recibo confirmado: 19 de 20 bultos.")).toBeInTheDocument();
+  });
+
+  it("sin venir del recibo no hay aviso", async () => {
+    abrir();
+    await titulo();
+    expect(screen.queryByText(/^Recibo confirmado/)).not.toBeInTheDocument();
   });
 });

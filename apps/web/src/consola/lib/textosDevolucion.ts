@@ -458,6 +458,9 @@ export const TEXTOS_RECIBO = {
     " Después solo se cambia con una corrección.",
   exito: (r: number, t: number) => `Recibo confirmado: ${r} de ${bultos(t)}.`,
   vacio: "No hay bultos por confirmar",
+  faltaArchivo: "Adjunta la foto o el PDF del acta firmada.",
+  faltaNombre: "Escribe quién recibió.",
+  faltaFecha: "Elige la fecha de recibo.",
   archivoInvalido: "El archivo no es válido. Sube una foto o un PDF del acta firmada.",
   fallo: "No pudimos confirmar el recibo. Revisa la conexión e inténtalo de nuevo.",
 } as const;

@@ -1,14 +1,40 @@
-import { Aviso, Boton, Campo, CargaArchivo, Casilla, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
+import {
+  Aviso,
+  Boton,
+  Campo,
+  CargaArchivo,
+  Casilla,
+  DialogoConfirmacion,
+  EstadoLista,
+  Paginador,
+  Tabla,
+  type ColumnaTabla,
+} from "@lucg/ui";
 import { CircleAlert, FileCheck } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
-import { EstadoConsulta, SinPermiso } from "../lib/componentes";
-import { useAccionesDevolucion, useLoteDevolucion, usePorConfirmar, useYo } from "../lib/consultas";
-import { ErrorApi } from "../lib/errores";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useIntencion } from "../lib/clave";
+import { EstadoConsulta, LineaSinConexion, SinPermiso } from "../lib/componentes";
+import {
+  useAccionesDevolucion,
+  useLoteDevolucion,
+  usePorConfirmar,
+  useRegistrarRecibo,
+  useSubirActaFirmada,
+  useYo,
+} from "../lib/consultas";
+import { ErrorApi, esError4xx } from "../lib/errores";
 import { fechaHora, tamanoTexto } from "../lib/formato";
 import { prepararActa } from "../lib/subirActaFirmada";
 import { ENLACE } from "../lib/textos";
-import { TEXTOS_CERRADO, TEXTOS_LOTE, TEXTOS_RECIBO, rutaLoteDevolucion } from "../lib/textosDevolucion";
+import {
+  TEXTOS_CERRADO,
+  TEXTOS_LOTE,
+  TEXTOS_RECIBO,
+  rutaLoteDevolucion,
+  textoErrorDevolucion,
+} from "../lib/textosDevolucion";
+import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import type { FichaLote } from "./LoteAbierto";
 
@@ -20,6 +46,11 @@ const T = TEXTOS_RECIBO;
 const POR_PAGINA = 15;
 
 type Bulto = FichaLote["entregados_por_imile"][number];
+/** Lo que se está confirmando: los bultos en pantalla y si es el primer recibo del lote. */
+type Vista = { bultos: Bulto[]; primero: boolean };
+type Errores = { nombre?: string; fecha?: string };
+/** Lo que el lote muestra al volver (`location.state`). */
+export type ReciboConfirmado = { recibidos: number; total: number };
 
 export default function ReciboDevolucion() {
   const { id = "" } = useParams();
@@ -71,18 +102,114 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
   const [nombre, setNombre] = useState("");
   const [fecha, setFecha] = useState(hoyEnBogota);
   const acta = useActa();
+  const [errores, setErrores] = useState<Errores>({});
+  const [fallo, setFallo] = useState<unknown>(null);
+  const [confirmando, setConfirmando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const enLinea = useEnLinea();
+  const navigate = useNavigate();
+  const intencion = useIntencion();
+  const subir = useSubirActaFirmada(lote.id);
+  const registrar = useRegistrarRecibo(lote.id);
+  const subida = useRef<{ de: object; datos: Awaited<ReturnType<typeof subir.mutateAsync>> } | null>(null);
+  const campoNombre = useRef<HTMLInputElement>(null);
+  const campoFecha = useRef<HTMLInputElement>(null);
+  const idSinMarcados = useId();
+  // Mientras se envía, y si el registro quedó sin respuesta, manda lo que se envió: pudo haber pasado, y reintentar con
+  // el mismo cuerpo y la misma clave no duplica.
+  const [enviada, setEnviada] = useState<Vista | null>(null);
 
   // Primer recibo: todo marcado y se desmarca lo que faltó; en los siguientes, nada.
-  const primero = lote.recibos.length === 0;
+  const vista = enviada ?? { bultos: pendientes, primero: lote.recibos.length === 0 };
+  const { bultos, primero } = vista;
   const marcado = (b: Bulto) => elecciones.get(b.bulto_id) ?? primero;
-  const recibidos = pendientes.filter(marcado).length;
-  const faltan = pendientes.length - recibidos;
+  const marcados = bultos.filter(marcado);
+  const recibidos = marcados.length;
+  const faltan = bultos.length - recibidos;
   // La lista puede encogerse con la página abierta.
-  const desde = posicion < pendientes.length ? posicion : 0;
+  const desde = posicion < bultos.length ? posicion : 0;
 
-  const marcarTodos = (valor: boolean) => setElecciones(new Map(pendientes.map((b) => [b.bulto_id, valor])));
+  const marcarTodos = (valor: boolean) => setElecciones(new Map(bultos.map((b) => [b.bulto_id, valor])));
 
-  if (pendientes.length === 0) {
+  /** Lo que falta se señala junto a su campo y el foco va al primero. */
+  function revisar() {
+    const faltantes: Errores = {
+      nombre: nombre.trim() ? undefined : T.faltaNombre,
+      fecha: fecha ? undefined : T.faltaFecha,
+    };
+    setErrores(faltantes);
+    setFallo(null);
+    if (!acta.elegida) {
+      // Una foto que no se pudo leer conserva su propio texto.
+      if (!acta.error) acta.rechazar(T.faltaArchivo);
+      acta.enfocar();
+    } else {
+      acta.rechazar(null);
+      if (faltantes.nombre) campoNombre.current?.focus();
+      else if (faltantes.fecha) campoFecha.current?.focus();
+      else setConfirmando(true);
+    }
+  }
+
+  /** El archivo primero (una vez por archivo elegido) y después el registro con su id. */
+  async function confirmar() {
+    const elegida = acta.elegida;
+    if (!elegida) return;
+    setOcupado(true);
+    setEnviada(vista);
+    let sinRespuesta = false;
+    try {
+      let datos = subida.current?.de === elegida ? subida.current.datos : null;
+      if (!datos) {
+        // Una foto ilegible ya quedó señalada al elegirla.
+        const archivo = await elegida.lista.catch(() => null);
+        if (!archivo) return;
+        datos = await subir.mutateAsync(archivo);
+        subida.current = { de: elegida, datos };
+      }
+      const cuerpo = {
+        ...datos,
+        recibio_nombre: nombre.trim(),
+        fecha_recibo: fecha,
+        // Ordenados, para que la clave no cambie por el orden.
+        bultos: marcados.map((b) => b.bulto_id).sort(),
+      };
+      try {
+        await registrar.mutateAsync({ ...cuerpo, clave: intencion(cuerpo).clave });
+      } catch (e) {
+        sinRespuesta = !esError4xx(e);
+        throw e;
+      }
+      const state: { reciboConfirmado: ReciboConfirmado } = {
+        reciboConfirmado: { recibidos: cuerpo.bultos.length, total: bultos.length },
+      };
+      // `replace`: volver atrás no regresa a un formulario ya confirmado.
+      navigate(alLote, { replace: true, state });
+    } catch (e) {
+      senalar(e);
+    } finally {
+      if (!sinRespuesta) setEnviada(null);
+      setOcupado(false);
+    }
+  }
+
+  /** Cada rechazo junto a lo que hay que corregir; lo demás, sobre el botón. */
+  function senalar(e: unknown) {
+    const api = e instanceof ErrorApi ? e : undefined;
+    const texto = textoErrorDevolucion(e, T.fallo);
+    if (api?.message === "ACTA_FIRMADA_NO_ENCONTRADA") subida.current = null;
+    if (api && ["ACTA_FIRMADA_NO_ENCONTRADA", "ARCHIVO_INVALIDO", "ARCHIVO_DEMASIADO_GRANDE"].includes(api.message)) {
+      acta.rechazar(texto);
+    } else if (api?.message === "FECHA_RECIBO_INVALIDA") {
+      setErrores({ fecha: texto });
+    } else if (api?.campos.recibio_nombre || api?.campos.fecha_recibo) {
+      setErrores({ nombre: api.campos.recibio_nombre, fecha: api.campos.fecha_recibo });
+    } else {
+      setFallo(e);
+    }
+  }
+
+  if (bultos.length === 0) {
     return (
       <EstadoLista
         estado="vacio"
@@ -115,7 +242,8 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
   ];
 
   return (
-    <div className="flex flex-col gap-4">
+    // Mientras se envía no se cambia nada: un lote grande tarda varios segundos.
+    <fieldset disabled={ocupado} className="flex min-w-0 flex-col gap-4">
       <CampoActa acta={acta} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Campo
@@ -123,16 +251,25 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
           ayuda={T.ayudaQuienRecibio}
           maxLength={120}
           autoComplete="off"
+          ref={campoNombre}
           value={nombre}
+          error={errores.nombre}
           onChange={(e) => setNombre(e.target.value)}
         />
-        <Campo etiqueta={T.fecha} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+        <Campo
+          etiqueta={T.fecha}
+          type="date"
+          ref={campoFecha}
+          value={fecha}
+          error={errores.fecha}
+          onChange={(e) => setFecha(e.target.value)}
+        />
       </div>
       <section className="flex flex-col gap-3">
         <h2 className="font-display text-xl font-bold text-navy-900">{T.bultosRecibidos}</h2>
         <div className="flex flex-wrap items-center gap-3">
           <p aria-live="polite" className="text-base font-bold text-ink">
-            {T.conteo(recibidos, pendientes.length)}
+            {T.conteo(recibidos, bultos.length)}
           </p>
           <Boton variante="fantasma" onClick={() => marcarTodos(true)}>
             {T.marcarTodos}
@@ -144,15 +281,42 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
         <Tabla<Bulto>
           etiqueta={T.bultosRecibidos}
           columnas={columnas}
-          filas={pendientes.slice(desde, desde + POR_PAGINA)}
+          filas={bultos.slice(desde, desde + POR_PAGINA)}
           claveFila={(b) => b.bulto_id}
         />
-        {pendientes.length > POR_PAGINA ? (
-          <Paginador total={pendientes.length} posicion={desde} limite={POR_PAGINA} alCambiar={setPosicion} />
+        {bultos.length > POR_PAGINA ? (
+          <Paginador total={bultos.length} posicion={desde} limite={POR_PAGINA} alCambiar={setPosicion} />
         ) : null}
       </section>
       {primero && faltan > 0 ? <Aviso tipo="alerta">{T.quedanDiferencia(faltan)}</Aviso> : null}
-    </div>
+      <div className="flex flex-col items-start gap-2">
+        <Boton
+          ocupado={ocupado}
+          disabled={!enLinea || ocupado || recibidos === 0}
+          aria-describedby={recibidos === 0 ? idSinMarcados : undefined}
+          onClick={revisar}
+        >
+          {T.confirmar}
+        </Boton>
+        {recibidos === 0 ? (
+          <p id={idSinMarcados} className="text-sm text-ink">
+            {T.sinMarcados}
+          </p>
+        ) : null}
+        <LineaSinConexion />
+      </div>
+      {fallo !== null ? <Aviso tipo="error">{textoErrorDevolucion(fallo, T.fallo)}</Aviso> : null}
+      <DialogoConfirmacion
+        abierto={confirmando}
+        alCambiarAbierto={setConfirmando}
+        titulo={T.titulo}
+        cuerpo={T.confirmacion(recibidos, faltan)}
+        textoVolver={T.revisar}
+        textoConfirmar={T.confirmar}
+        variante="principal"
+        alConfirmar={() => void confirmar()}
+      />
+    </fieldset>
   );
 }
 
@@ -164,6 +328,10 @@ function useActa() {
   const [elegida, setElegida] = useState<{ archivo: File; lista: Promise<File> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const vigente = useRef<File | null>(null);
+
+  // La zona de carga y «Cambiar archivo» son el único botón de la sección.
+  const zona = useRef<HTMLDivElement>(null);
+  const enfocar = () => zona.current?.querySelector("button")?.focus();
 
   function elegir(archivo: File) {
     vigente.current = archivo;
@@ -177,18 +345,23 @@ function useActa() {
     });
   }
 
-  return { elegida, error, elegir };
+  return { elegida, error, elegir, rechazar: setError, zona, enfocar };
 }
 
 function CampoActa({ acta }: { acta: ReturnType<typeof useActa> }) {
   const entrada = useRef<HTMLInputElement>(null);
   const idTitulo = useId();
   const idError = useId();
-  const { elegida, error, elegir } = acta;
+  const { elegida, error, elegir, zona } = acta;
   const aceptar = "image/*,application/pdf";
 
   return (
-    <section aria-labelledby={idTitulo} aria-describedby={error ? idError : undefined} className="flex flex-col gap-2">
+    <section
+      ref={zona}
+      aria-labelledby={idTitulo}
+      aria-describedby={error ? idError : undefined}
+      className="flex flex-col gap-2"
+    >
       <h2 id={idTitulo} className="font-display text-xl font-bold text-navy-900">
         {T.actaFirmada}
       </h2>
