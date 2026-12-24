@@ -1,17 +1,31 @@
-import { Aviso, Boton, InsigniaEstado, InsigniaMarca, type ColumnaTabla } from "@lucg/ui";
+import {
+  AreaTexto,
+  Aviso,
+  Boton,
+  Campo,
+  Dialogo,
+  InsigniaEstado,
+  InsigniaMarca,
+  Tabla,
+  type ColumnaTabla,
+} from "@lucg/ui";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useIntencion } from "../lib/clave";
 import { AvisoCerrado, LineaSinConexion, ListaPaginada } from "../lib/componentes";
 import {
   pedirLoteXlsx,
   useAccionesDevolucion,
   useBultosLote,
+  useDeclararSiniestro,
   useReenviarCorreoLote,
   useUrlActaDevolucion,
+  useUrlActaFirmada,
   useYo,
 } from "../lib/consultas";
 import { descargar } from "../lib/descargar";
-import { fechaHora } from "../lib/formato";
+import { MIN_MOTIVO } from "../lib/etiquetas";
+import { fechaCorta, fechaHora } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import {
   MARCA_BULTO,
@@ -19,6 +33,7 @@ import {
   TEXTOS_CERRADO,
   TEXTOS_CORREO,
   TEXTOS_LOTE,
+  TEXTOS_SINIESTRO,
   TEXTO_ESTADO_CORREO,
   textoErrorDevolucion,
 } from "../lib/textosDevolucion";
@@ -27,24 +42,54 @@ import { useParamsUrl } from "../lib/useParamsUrl";
 import { DialogoSalidaLote } from "./DialogosDevolucion";
 import type { FichaLote } from "./LoteAbierto";
 
-// Lote cerrado (4.1; UI-SPEC, superficie 4): acta, salida, correo y la situación de cada bulto. La acción principal y lo
+// Lote cerrado (4.1; UI-SPEC, superficie 4): acta, salida, correo, recibos, diferencias y la situación de cada bulto. La acción principal y lo
 // que se puede hacer salen de las acciones de la API cruzadas con los permisos (regla 5).
 
 const T = TEXTOS_CERRADO;
 
 type Bulto = FichaLote["entregados_por_imile"][number];
+type Diferencia = FichaLote["diferencias"][number];
+/** El bulto a declarar y lo que dice el diálogo según la tabla desde la que se pide. */
+type Siniestro = { bulto: Bulto; cuerpo: string };
 
 export function LoteCerrado({ lote }: { lote: FichaLote }) {
   const imile = [...new Set(lote.entregados_por_imile.map((b) => b.guia))];
+  // El diálogo vive aquí: al declarar, la fila (y hasta la tabla) desaparece con el refresco de la ficha.
+  const [siniestro, setSiniestro] = useState<Siniestro | null>(null);
 
   return (
     <>
       {lote.estado === "SIN_RECIBO" ? <Aviso tipo="info">{T.sinPendientes}</Aviso> : null}
       {imile.length > 0 ? <Aviso tipo="alerta">{T.entregadosPorImile(imile.join(", "))}</Aviso> : null}
+      {lote.diferencias.length > 0 ? (
+        <>
+          <Aviso tipo="alerta">{T.avisoDiferencias(lote.diferencias.length)}</Aviso>
+          <Diferencias
+            filas={lote.diferencias}
+            alDeclarar={(bulto) =>
+              setSiniestro({ bulto, cuerpo: TEXTOS_SINIESTRO.cuerpoDiferencia(bulto.codigo_mostrado) })
+            }
+          />
+        </>
+      ) : null}
       {lote.acta ? <Acta acta={lote.acta} /> : null}
       {lote.salida ? <Salida salida={lote.salida} /> : null}
       <Correo lote={lote} />
-      <Bultos lote={lote} />
+      <Recibos recibos={lote.recibos} />
+      <Bultos
+        loteId={lote.id}
+        alDeclarar={(bulto) =>
+          setSiniestro({ bulto, cuerpo: TEXTOS_SINIESTRO.cuerpoSinRecibo(bulto.codigo_mostrado) })
+        }
+      />
+      {siniestro ? (
+        <DialogoSiniestro
+          key={siniestro.bulto.bulto_id}
+          loteId={lote.id}
+          siniestro={siniestro}
+          alCerrar={() => setSiniestro(null)}
+        />
+      ) : null}
     </>
   );
 }
@@ -255,15 +300,179 @@ function EnlaceEnvio({ bulto }: { bulto: Bulto }) {
   );
 }
 
+/** «Declarar siniestro» en las filas donde la API la manda; sin ninguna que ofrecer no hay columna. */
+function useColumnaSiniestro<F extends Bulto>(filas: F[], alDeclarar: (bulto: F) => void): ColumnaTabla<F>[] {
+  const enLinea = useEnLinea();
+  const { permitidas } = useAccionesDevolucion();
+  const ofrece = (b: F) => permitidas(b.acciones).includes("DECLARAR_SINIESTRO");
+  if (!filas.some(ofrece)) return [];
+  return [
+    {
+      clave: "acciones",
+      titulo: T.columnas.acciones,
+      celda: (b) =>
+        ofrece(b) ? (
+          <Boton
+            variante="secundario"
+            disabled={!enLinea}
+            aria-label={TEXTOS_SINIESTRO.nombreAccion(b.codigo_mostrado)}
+            onClick={() => alDeclarar(b)}
+          >
+            {TEXTOS_SINIESTRO.accion}
+          </Boton>
+        ) : null,
+    },
+  ];
+}
+
+const columnaGuia: ColumnaTabla<Bulto> = {
+  clave: "guia",
+  titulo: T.columnas.guia,
+  celda: (b) => <EnlaceEnvio bulto={b} />,
+};
+const columnaBulto: ColumnaTabla<Bulto> = { clave: "bulto", titulo: T.columnas.bulto, celda: (b) => b.codigo_mostrado };
+const columnaMotivo: ColumnaTabla<Bulto> = { clave: "motivo", titulo: T.columnas.motivo, celda: (b) => b.motivo };
+
+function Diferencias({ filas, alDeclarar }: { filas: Diferencia[]; alDeclarar: (bulto: Diferencia) => void }) {
+  const acciones = useColumnaSiniestro(filas, alDeclarar);
+  return (
+    <Seccion titulo={T.diferencias(filas.length)}>
+      <Tabla<Diferencia>
+        etiqueta={T.diferenciasTitulo}
+        columnas={[
+          columnaGuia,
+          columnaBulto,
+          columnaMotivo,
+          { clave: "desde", titulo: T.columnas.desde, celda: (d) => fechaHora(d.desde) },
+          ...acciones,
+        ]}
+        filas={filas}
+        claveFila={(d) => d.bulto_id}
+      />
+    </Seccion>
+  );
+}
+
+/** Uno por registro. Sin permiso la API manda el nombre y la fecha en null y no se ofrece el acta firmada. */
+function Recibos({ recibos }: { recibos: FichaLote["recibos"] }) {
+  const enLinea = useEnLinea();
+  const { puede } = useAccionesDevolucion();
+  const firmada = useUrlActaFirmada();
+  return (
+    <Seccion titulo={T.recibos}>
+      {recibos.length === 0 ? <p className="text-base text-ink">{T.sinRecibos}</p> : null}
+      <ul className="flex flex-col divide-y divide-line">
+        {recibos.map((r) => (
+          <li key={r.id} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
+            <Datos
+              datos={[
+                [T.recibio, r.recibio_nombre],
+                [T.fecha, r.fecha_recibo ? fechaCorta(r.fecha_recibo) : null],
+                [T.bultos, r.bultos],
+              ]}
+            />
+            {puede("devoluciones.confirmar") ? (
+              <Boton
+                variante="secundario"
+                className="self-start"
+                disabled={!enLinea || firmada.isPending}
+                onClick={() =>
+                  firmada.mutate(r.id, { onSuccess: (d) => window.open(d.url, "_blank", "noopener,noreferrer") })
+                }
+              >
+                {T.verActaFirmada}
+              </Boton>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {firmada.isError ? (
+        <Aviso tipo="error">{textoErrorDevolucion(firmada.error, T.falloActaFirmada)}</Aviso>
+      ) : null}
+    </Seccion>
+  );
+}
+
+/** Confirmación destructiva con el valor que la cuenta cobró: nace vacío y el 0 es un valor. */
+function DialogoSiniestro({
+  loteId,
+  siniestro: { bulto, cuerpo },
+  alCerrar,
+}: {
+  loteId: string;
+  siniestro: Siniestro;
+  alCerrar: () => void;
+}) {
+  const S = TEXTOS_SINIESTRO;
+  const enLinea = useEnLinea();
+  const intencion = useIntencion();
+  const declarar = useDeclararSiniestro(loteId);
+  const [valor, setValor] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const soporte = motivo.trim();
+  // Solo pesos enteros: «1.500» no se adivina. La API valida el resto.
+  const valorValido = /^\d{1,10}$/.test(valor);
+  const valido = valorValido && soporte.length >= MIN_MOTIVO;
+
+  function enviar() {
+    const datos = { bulto_id: bulto.bulto_id, valor_cobrado: valor, motivo: soporte };
+    // Con `mutateAsync`: el refresco de la ficha cambia el estado del lote antes de los avisos de `mutate`.
+    declarar.mutateAsync({ ...datos, clave: intencion(datos).clave }).then(alCerrar, () => undefined);
+  }
+
+  return (
+    <Dialogo
+      abierto
+      alCambiarAbierto={(abierto) => (abierto ? undefined : alCerrar())}
+      titulo={S.titulo}
+      descripcion={cuerpo}
+      pie={
+        <>
+          <Boton variante="secundario" onClick={alCerrar}>
+            {S.volver}
+          </Boton>
+          <Boton
+            variante="peligro"
+            ocupado={declarar.isPending}
+            disabled={!valido || !enLinea || declarar.isPending}
+            onClick={enviar}
+          >
+            {S.confirmar}
+          </Boton>
+        </>
+      }
+    >
+      <Campo
+        etiqueta={S.valor}
+        inputMode="numeric"
+        autoComplete="off"
+        value={valor}
+        error={valor !== "" && !valorValido ? S.valorInvalido : undefined}
+        onChange={(e) => setValor(e.target.value)}
+      />
+      <AreaTexto
+        etiqueta={S.motivo}
+        ayuda={S.ayudaMotivo(MIN_MOTIVO)}
+        maxLength={500}
+        value={motivo}
+        onChange={(e) => setMotivo(e.target.value)}
+      />
+      <LineaSinConexion />
+      {declarar.isError ? <Aviso tipo="error">{textoErrorDevolucion(declarar.error, S.fallo)}</Aviso> : null}
+    </Dialogo>
+  );
+}
+
 /** La situación de hoy de cada bulto; lo que el acta congeló no cambia. */
-function Bultos({ lote }: { lote: FichaLote }) {
+function Bultos({ loteId, alDeclarar }: { loteId: string; alDeclarar: (bulto: Bulto) => void }) {
   const [posicion, setPosicion] = useState(0);
-  const consulta = useBultosLote(lote.id, posicion);
+  const consulta = useBultosLote(loteId, posicion);
+  const acciones = useColumnaSiniestro(consulta.data?.items ?? [], alDeclarar);
   const columnas: ColumnaTabla<Bulto>[] = [
-    { clave: "guia", titulo: T.columnas.guia, celda: (b) => <EnlaceEnvio bulto={b} /> },
+    columnaGuia,
     { clave: "referencia", titulo: T.columnas.referencia, celda: (b) => b.referencia ?? "—" },
-    { clave: "bulto", titulo: T.columnas.bulto, celda: (b) => b.codigo_mostrado },
-    { clave: "motivo", titulo: T.columnas.motivo, celda: (b) => b.motivo },
+    columnaBulto,
+    columnaMotivo,
     {
       clave: "situacion",
       titulo: T.columnas.situacion,
@@ -276,6 +485,7 @@ function Bultos({ lote }: { lote: FichaLote }) {
         </span>
       ),
     },
+    ...acciones,
   ];
   return (
     <Seccion titulo={T.bultosDelLote}>

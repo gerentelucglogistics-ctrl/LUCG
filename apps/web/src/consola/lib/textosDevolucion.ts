@@ -346,6 +346,7 @@ export const TEXTOS_CERRADO = {
     n === 1
       ? "1 bulto no llegó con el recibo. Confirma si aparece o declara el siniestro."
       : `${n} bultos no llegaron con el recibo. Confirma los que aparezcan o declara el siniestro.`,
+  diferenciasTitulo: "Diferencias",
   diferencias: (n: number) => `Diferencias (${n})`,
   acta: (numero: number) => `Acta de devolución N.º ${numero}`,
   actaSinCambios: "El acta no cambió desde que se emitió.",
@@ -470,6 +471,9 @@ export const TEXTOS_SINIESTRO = {
   cuerpoSinRecibo: (codigo: string) =>
     `El bulto ${codigo} queda siniestrado y ya no se espera en el recibo. Solo se cambia con una corrección.`,
   valor: "Valor cobrado por la cuenta",
+  valorInvalido: "Escribe el valor en pesos, solo números.",
+  motivo: "Motivo",
+  ayudaMotivo: (minimo: number) => `Escribe al menos ${minimo} caracteres.`,
   confirmar: "Declarar siniestro",
   volver: "Volver",
   fallo: "No pudimos declarar el siniestro. Revisa la conexión e inténtalo de nuevo.",

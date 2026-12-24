@@ -27,6 +27,8 @@ const BULTOS = "/api/v1/devoluciones/lotes/{lote_id}/bultos";
 const PDF = "/api/v1/devoluciones/lotes/{lote_id}/pdf";
 const SALIDA = "/api/v1/devoluciones/lotes/{lote_id}/salida";
 const REENVIO = "/api/v1/devoluciones/lotes/{lote_id}/notificacion";
+const SINIESTRO = "/api/v1/devoluciones/lotes/{lote_id}/bultos/{bulto_id}/siniestro";
+const FIRMADA = "/api/v1/devoluciones/recibos/{recibo_id}/acta-firmada";
 
 const ACTA = {
   numero: 12,
@@ -114,6 +116,7 @@ beforeEach(() => {
     if (ruta === DETALLE) return ok(detalle);
     if (ruta === BULTOS) return ok({ total: bultos.length, posicion: 0, limite: 50, items: bultos });
     if (ruta === PDF) return ok({ url: "https://firmada/acta.pdf", expira_en_segundos: 300 });
+    if (ruta === FIRMADA) return ok({ url: "https://firmada/recibo.jpg", expira_en_segundos: 300 });
     return ok({});
   });
 });
@@ -369,5 +372,186 @@ describe("lote cerrado: IMILE y bultos del lote (D-15)", () => {
     expect(fila).toHaveTextContent("Entregado");
     expect(fila).toHaveTextContent("IMILE lo reportó entregado");
     expect(screen.getByText("La situación se actualiza; el acta no cambia.")).toBeInTheDocument();
+  });
+});
+
+const RECIBO_1 = {
+  id: "r1",
+  registrado_en: "2026-12-23T15:00:00Z",
+  bultos: 19,
+  recibio_nombre: "Carlos Remite",
+  fecha_recibo: "2026-12-23",
+};
+
+/** Salen 20 bultos y se desmarca 1: el lote queda «Con diferencias» con 1 fila. */
+function conDiferencias(extra: Record<string, unknown> = {}) {
+  return ficha({
+    estado: "CON_DIFERENCIAS",
+    salida: SALIDA_LUCG,
+    recibos: [RECIBO_1],
+    diferencias: [
+      bulto(3, { desde: "2026-12-23T15:00:00Z", marcas: ["DIFERENCIA"], acciones: ["DECLARAR_SINIESTRO"] }),
+    ],
+    acciones_permitidas: ["CONFIRMAR_RECIBO", "EDITAR_REFERENCIA"],
+    ...extra,
+  });
+}
+
+const diferencias = () => screen.findByRole("table", { name: "Diferencias" });
+const tablaBultos = () => screen.findByRole("table", { name: "Bultos del lote" });
+const declarar = (n: number) => ({ name: `Declarar siniestro LUCG-00010${n}-1` });
+
+async function llenar(dialogo: HTMLElement, valor: string, motivo: string) {
+  const campoValor = within(dialogo).getByLabelText("Valor cobrado por la cuenta");
+  const campoMotivo = within(dialogo).getByLabelText("Motivo");
+  await userEvent.clear(campoValor);
+  await userEvent.clear(campoMotivo);
+  if (valor) await userEvent.type(campoValor, valor);
+  if (motivo) await userEvent.type(campoMotivo, motivo);
+}
+
+describe("lote cerrado: diferencias y siniestro (D-12)", () => {
+  it("con diferencias muestra el aviso, la tabla y el enlace al recibo", async () => {
+    detalle = conDiferencias();
+    abrir();
+    const tabla = await diferencias();
+    expect(screen.getByRole("heading", { name: "Diferencias (1)" })).toBeInTheDocument();
+    expect(
+      screen.getByText("1 bulto no llegó con el recibo. Confirma si aparece o declara el siniestro."),
+    ).toBeInTheDocument();
+    const filas = within(tabla).getAllByRole("row");
+    expect(filas).toHaveLength(2);
+    expect(filas[1]).toHaveTextContent("LUCG-000103-1");
+    expect(filas[1]).toHaveTextContent("No contesta");
+    expect(filas[1]).toHaveTextContent("2026-12-23 10:00");
+    expect(await within(tabla).findByRole("button", declarar(3))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Confirmar lo que apareció" })).toHaveAttribute("href", RECIBO);
+  });
+
+  it("el siniestro exige valor y motivo; el valor 0 sirve y la diferencia sale de la tabla", async () => {
+    detalle = conDiferencias();
+    POST.mockImplementation(async () => {
+      detalle = ficha({ estado: "RECIBIDO", salida: SALIDA_LUCG, recibos: [RECIBO_1], acciones_permitidas: [] });
+      return ok({});
+    });
+    abrir();
+    await userEvent.click(await within(await diferencias()).findByRole("button", declarar(3)));
+    const dialogo = await screen.findByRole("dialog");
+    expect(dialogo).toHaveAccessibleDescription(
+      "El bulto LUCG-000103-1 queda siniestrado y sale de las diferencias del lote. Solo se cambia con una corrección.",
+    );
+    const confirmar = within(dialogo).getByRole("button", { name: "Declarar siniestro" });
+    expect(within(dialogo).getByLabelText("Valor cobrado por la cuenta")).toHaveValue("");
+    await llenar(dialogo, "", "Se perdió en la ruta");
+    expect(confirmar).toBeDisabled();
+    await llenar(dialogo, "0", "corto");
+    expect(confirmar).toBeDisabled();
+    await llenar(dialogo, "1.500", "Se perdió en la ruta");
+    expect(confirmar).toBeDisabled();
+    expect(within(dialogo).getByText("Escribe el valor en pesos, solo números.")).toBeInTheDocument();
+    await llenar(dialogo, "0", "Se perdió en la ruta");
+    await userEvent.click(confirmar);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("table", { name: "Diferencias" })).not.toBeInTheDocument();
+    expect(POST.mock.calls[0][0]).toBe(SINIESTRO);
+    expect(POST.mock.calls[0][1].params.path).toEqual({ lote_id: "l1", bulto_id: "b3" });
+    expect(POST.mock.calls[0][1].body).toEqual({ valor_cobrado: "0", motivo: "Se perdió en la ruta" });
+  });
+
+  it("si falla, el diálogo sigue con lo escrito y el reintento conserva la clave", async () => {
+    detalle = conDiferencias();
+    POST.mockResolvedValueOnce(falla("SINIESTRO_NO_PERMITIDO", 409)).mockResolvedValue(ok({}));
+    abrir();
+    await userEvent.click(await within(await diferencias()).findByRole("button", declarar(3)));
+    const dialogo = await screen.findByRole("dialog");
+    await llenar(dialogo, "25000", "Se perdió en la ruta");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Declarar siniestro" }));
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("El bulto ya no está pendiente en este lote.");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Declarar siniestro" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const [primera, segunda] = POST.mock.calls.map((c) => c[1].params.header["Idempotency-Key"]);
+    expect(segunda).toBe(primera);
+  });
+
+  it("bodega ve las diferencias sin acciones", async () => {
+    permisos = BODEGA;
+    detalle = conDiferencias();
+    abrir();
+    const tabla = await diferencias();
+    expect(await screen.findByText("Falta que el coordinador confirme el recibo.")).toBeInTheDocument();
+    expect(within(tabla).queryByRole("columnheader", { name: "Acciones" })).not.toBeInTheDocument();
+    expect(within(tabla).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("con salida y sin recibo se declara desde «Bultos del lote» hasta terminar sin recibo", async () => {
+    detalle = ficha({ estado: "CON_SALIDA", salida: SALIDA_LUCG, acciones_permitidas: ["CONFIRMAR_RECIBO"] });
+    bultos = [bulto(1, { acciones: ["DECLARAR_SINIESTRO"] }), bulto(2, { estado_nombre: "Siniestrado" })];
+    POST.mockImplementation(async () => {
+      detalle = ficha({ estado: "SIN_RECIBO", salida: SALIDA_LUCG, acciones_permitidas: [] });
+      bultos = [bulto(1, { estado_nombre: "Siniestrado" }), bulto(2, { estado_nombre: "Siniestrado" })];
+      return ok({});
+    });
+    abrir();
+    const tabla = await tablaBultos();
+    expect(await within(tabla).findByRole("columnheader", { name: "Acciones" })).toBeInTheDocument();
+    expect(within(tabla).queryByRole("button", declarar(2))).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Confirmar recibo" })).toBeInTheDocument();
+    await userEvent.click(within(tabla).getByRole("button", declarar(1)));
+    const dialogo = await screen.findByRole("dialog");
+    expect(dialogo).toHaveAccessibleDescription(
+      "El bulto LUCG-000101-1 queda siniestrado y ya no se espera en el recibo. Solo se cambia con una corrección.",
+    );
+    await llenar(dialogo, "80000", "Se perdió todo el lote");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Declarar siniestro" }));
+    expect(await screen.findByText("Terminado sin recibo")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("columnheader", { name: "Acciones" })).not.toBeInTheDocument());
+  });
+
+  it.each([
+    ["CERRADO", COORDINADOR, []],
+    ["CON_SALIDA", BODEGA, ["DECLARAR_SINIESTRO"]],
+  ])("%s sin acción que ofrecer no tiene columna «Acciones»", async (estado, quien, acciones) => {
+    permisos = quien;
+    detalle = ficha({ estado, acciones_permitidas: [] });
+    bultos = [bulto(1, { acciones })];
+    abrir();
+    const tabla = await tablaBultos();
+    await waitFor(() => expect(GET).toHaveBeenCalledWith("/api/v1/yo"));
+    expect(within(tabla).queryByRole("columnheader", { name: "Acciones" })).not.toBeInTheDocument();
+  });
+});
+
+describe("lote cerrado: recibos (D-11)", () => {
+  it("sin recibos lo dice", async () => {
+    abrir();
+    expect(await screen.findByText("Aún no se ha confirmado el recibo.")).toBeInTheDocument();
+  });
+
+  it("muestra quién recibió, la fecha y los bultos, y abre el acta firmada", async () => {
+    const abrirVentana = vi.spyOn(window, "open").mockReturnValue(null);
+    detalle = conDiferencias();
+    abrir();
+    await screen.findByRole("region", { name: "Recibos" });
+    const recibos = seccion("Recibos");
+    expect(recibos.getByText("Recibió").parentElement).toHaveTextContent("Carlos Remite");
+    expect(recibos.getByText("Fecha").parentElement).toHaveTextContent("23 dic 2026");
+    expect(recibos.getByText("Bultos").parentElement).toHaveTextContent("19");
+    await userEvent.click(await recibos.findByRole("button", { name: "Ver acta firmada" }));
+    await waitFor(() =>
+      expect(abrirVentana).toHaveBeenCalledWith("https://firmada/recibo.jpg", "_blank", "noopener,noreferrer"),
+    );
+    expect(GET.mock.calls.find((c) => c[0] === FIRMADA)![1].params.path).toEqual({ recibo_id: "r1" });
+  });
+
+  it("sin devoluciones.confirmar solo quedan los bultos, sin huecos ni botón", async () => {
+    permisos = BODEGA;
+    detalle = conDiferencias({ recibos: [{ ...RECIBO_1, recibio_nombre: null, fecha_recibo: null }] });
+    abrir();
+    await screen.findByRole("region", { name: "Recibos" });
+    const recibos = seccion("Recibos");
+    expect(recibos.getByText("Bultos").parentElement).toHaveTextContent("19");
+    expect(recibos.queryByText(/Recibió|Fecha/)).not.toBeInTheDocument();
+    expect(recibos.queryByRole("button")).not.toBeInTheDocument();
   });
 });
