@@ -99,6 +99,10 @@ Un movimiento entra si cumple las cuatro condiciones:
   no prueba que los datos estén completos.
 - **Límite del reintento:** se hace sobre otra foto. Un evento confirmado tarde con hora anterior puede dar una diferencia
   que no existía al emitir.
+- **Límite de volumen:** cada reporte recorre todos los eventos de la cuenta, en la misma transacción que lo emite. Medido el
+  2026-12-25 en la base local, sin confirmar nada: 100.000 envíos de un bulto y 400.000 eventos repartidos en un año, entre 3 y
+  6 s. Se acepta hasta 60 s. Si pasa de ahí, se limita a los envíos con algún evento desde el inicio del tramo o con algún bulto
+  sin terminar, calculado desde los eventos.
 - **Falsas alarmas posibles**, solo en envíos de varios bultos: con los bultos en estados distintos, una CORRECCION sin bulto
   se cuenta en todos; y con un bulto entregado a otra transportadora y otro entregado, el agregado dice «Entregado» y el
   reconteo exige todos los bultos. Se revisan en la consola; no ocultan una diferencia real.
