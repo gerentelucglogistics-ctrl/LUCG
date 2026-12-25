@@ -13,6 +13,7 @@ from app.modules.envios.pasos import EventoHistoria, Historia, estado_al_cierre
 from app.modules.reportes.contenido import CodigoMovimiento, FilaMovimiento
 from app.modules.reportes.movimientos import (
     Movimiento,
+    confirmaciones_sin_fila,
     movimientos_nuevos,
     texto_correccion,
     totales_de_movimientos,
@@ -175,6 +176,30 @@ def test_imile_que_confirma_la_entrega_propia_no_deja_fila() -> None:
     assert mov(hist, LUNES, tramo=LUNES) == []
 
 
+def test_confirmaciones_sin_fila() -> None:
+    """Solo la entrega de IMILE que no cambió nada, sin conflicto y ocurrida hasta el cierre."""
+
+    def sin_fila(
+        hist: Historia, dia: int = LUNES, tramo: int = 1, informados: Collection[uuid.UUID] = ()
+    ) -> list[uuid.UUID]:
+        return confirmaciones_sin_fila(
+            recorrer(hist), inicio_tramo=en(tramo, 0), cierre=cierre_de(dia), informados=informados
+        )
+
+    confirma = h(T.IMILE_ENTREGA, LUNES, A.CONECTOR)
+    assert sin_fila(en_ruta(exito(3), confirma)) == [confirma.evento.id]
+    assert sin_fila(en_ruta(exito(3), confirma), LUNES - 1) == []
+    assert sin_fila(en_ruta(exito(3), confirma), tramo=MARTES) == []
+    assert sin_fila(en_ruta(exito(3), confirma), informados={confirma.evento.id}) == []
+    assert sin_fila(en_ruta(h(T.IMILE_ENTREGA, LUNES, A.CONECTOR))) == []  # es la entrega
+    # Entrega el bulto que faltaba: deja fila.
+    assert sin_fila(en_ruta(exito(3, BULTO_A), h(T.IMILE_ENTREGA, LUNES, A.CONECTOR), bultos=2)) == []
+    en_conflicto = historia(llegada(), h(T.IMILE_ENTREGA, 2, A.CONECTOR), h(T.IMILE_ENTREGA, 3, A.CONECTOR))
+    assert recorrer(en_conflicto)[-1].conflicto
+    assert sin_fila(en_conflicto) == []
+    assert sin_fila(en_ruta(exito(3), correccion_a(E.EN_RUTA, LUNES))) == []
+
+
 def test_evento_en_conflicto_no_deja_fila() -> None:
     hist = historia(llegada(), h(T.IMILE_ENTREGA, 2, A.CONECTOR), h(T.IMILE_ENTREGA, LUNES, A.CONECTOR))
     assert recorrer(hist)[-1].conflicto
@@ -268,6 +293,35 @@ def test_correccion_de_zona_o_desde_un_paso_interno_no_sale() -> None:
     interno = en_ruta(correccion_a(E.DISPONIBLE_ASIGNACION, LUNES))
     informados = {p.evento.id for p in recorrer(interno)}
     assert mov(interno, LUNES, informados - {interno.eventos[-1].evento.id}, tramo=LUNES) == []
+
+
+def _danado(*despues: EventoHistoria) -> Historia:
+    """Bodega recibe el lunes y marca el daño en el mismo acto (`recepcion.lecturas`)."""
+    creado = h(T.ENVIO_CREADO, 1)
+    return historia(
+        creado, h(T.RECEPCION_ESCANEO, LUNES, hora=9), h(T.DIFERENCIA_RECEPCION, LUNES, hora=10), *despues
+    )
+
+
+def test_recepcion_con_dano_deshecha_antes_de_informar_no_sale() -> None:
+    assert codigos(mov(_danado(), LUNES)) == [M.RECIBIDO]
+    assert mov(_danado(correccion_a(E.GUIA_CREADA, LUNES, 15)), LUNES) == []
+
+
+def test_recepcion_con_dano_deshecha_despues_de_informar_sale_como_correccion() -> None:
+    hist = _danado(correccion_a(E.GUIA_CREADA, MARTES))
+    (m,) = mov(hist, MARTES, ids(mov(hist, LUNES)))
+    assert (m.codigo, m.corregido) == (M.CORRECCION, M.RECIBIDO)
+
+
+def test_quitar_solo_el_dano_no_deshace_la_recepcion() -> None:
+    sin_dano = correccion_a(E.RECIBIDO_BODEGA, LUNES, 15)
+    hist = _danado(sin_dano, correccion_a(E.GUIA_CREADA, MARTES))
+    ayer = mov(hist, LUNES)
+    assert codigos(ayer) == [M.RECIBIDO]
+    assert sin_dano.evento.id not in ids(ayer)
+    # La recepción sigue siendo lo que deshace la corrección siguiente.
+    assert codigos(mov(hist, MARTES, ids(ayer))) == [M.CORRECCION]
 
 
 # --- intentos y totales ------------------------------------------------------------------------------

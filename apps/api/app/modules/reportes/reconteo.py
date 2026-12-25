@@ -13,7 +13,7 @@ Reglas, por bulto (un evento sin `bulto_id` vale para todos los del envío):
   de alguno.
 - RECIBIDOS, CON_NOVEDAD y DEVUELTOS: algún evento nuevo de su clase que no se haya deshecho, es decir, lo
   siguiente que movió el bulto no fue una CORRECCION (con hecho hasta el cierre) a algo distinto de
-  ENTREGADO.
+  ENTREGADO. El daño de la recepción (DIFERENCIA_RECEPCION, o la CORRECCION que lo quita) no lo mueve.
 
 «Nuevo»: registrado desde el inicio del tramo y no informado en el reporte de otro día.
 
@@ -169,8 +169,11 @@ siguiente as (
     -- La llegada de IMILE posterior a su entrega no movió el bulto: no hay nada que deshacer.
     not (tipo = 'IMILE_LLEGADA' and tras_entrega) as movio,
     case clase
+      -- Marcar o quitar el daño no mueve el bulto: sigue recibido.
       when 'RECIBIDOS' then min(marca) filter (where mueve and clase is distinct from 'RECIBIDOS'
-        and (tipo <> 'CORRECCION' or destino <> 'RECIBIDO_BODEGA')) over despues
+        and tipo <> 'DIFERENCIA_RECEPCION'
+        and (tipo <> 'CORRECCION' or destino not in ('RECIBIDO_BODEGA', 'CON_DIFERENCIA_RECEPCION')))
+        over despues
       when 'CON_NOVEDAD' then min(marca) filter (where mueve and clase is distinct from 'CON_NOVEDAD'
         and (tipo <> 'CORRECCION' or destino <> 'CON_NOVEDAD')) over despues
       when 'DEVUELTOS' then min(marca) filter (where mueve and clase is distinct from 'DEVUELTOS'

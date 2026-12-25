@@ -1,16 +1,17 @@
 """Contenido del reporte diario de una cuenta y un día, sin escribir nada (R52, R54; D-01..D-04, D-08, D-09
 de 4.2, ADR-036 §3, §4).
 
-Todo sale de la historia de cada envío (`envios.pasos`), leída en sentencias por conjunto: su número no
-depende de cuántos envíos haya en un lote. Solo entran catálogos, frases fijas, guías y referencias: ningún
-dato de personas ni texto libre del payload (ADR-024). Quien emite fija la foto (`REPEATABLE READ`), congela
-el resultado y avisa de los `errores`.
+Todo sale de la historia de cada envío (`envios.pasos`). Se recorren por lotes de `LOTE_HISTORIAS`, con dos
+sentencias por lote y sin acumularlas en memoria. Solo entran catálogos, frases fijas, guías y referencias:
+ningún dato de personas ni texto libre del payload (ADR-024). Quien emite fija la foto (`REPEATABLE READ`),
+congela el resultado y avisa de los `errores`.
 """
 
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from itertools import batched
 from typing import Any
 
 from sqlalchemy import RowMapping, text
@@ -28,6 +29,7 @@ from app.modules.envios.estados import (
 )
 from app.modules.envios.intentos import PoliticaIntentos, politica
 from app.modules.envios.pasos import (
+    LOTE_HISTORIAS,
     EstadoAlCierre,
     HistoriaNoDerivable,
     Paso,
@@ -53,6 +55,7 @@ from app.modules.reportes.contenido import (
 from app.modules.reportes.movimientos import (
     CLASE_DE_EVENTO,
     Movimiento,
+    confirmaciones_sin_fila,
     movimientos_nuevos,
     texto_correccion,
     totales_de_movimientos,
@@ -87,8 +90,9 @@ _SIN_TERMINAR = text(
 
 @dataclass(frozen=True)
 class CalculoDiario:
-    """`eventos_informados`: los que la emisión anota para que no vuelvan a salir. `errores`: el tipo de error
-    de cada historia que no se pudo leer (sin guías ni valores)."""
+    """`eventos_informados`: los que la emisión anota para que no vuelvan a salir, también las entregas de
+    IMILE que solo confirman la propia y no dejan fila. `errores`: el tipo de error de cada historia que no se
+    pudo leer (sin guías ni valores)."""
 
     contenido: ContenidoDiario
     eventos_informados: tuple[uuid.UUID, ...]
@@ -236,9 +240,6 @@ def calcular_diario(
     }
     envios = {f["id"]: f for f in s.execute(_CANDIDATOS, parametros).mappings()}
     facturable = facturable_por_fecha(s, cuenta_id)
-    historias = list(leer_historias(s, list(envios)))
-    eventos = [e.evento.id for h in historias for e in h.eventos]
-    informados = frozenset(s.execute(_INFORMADOS, {"cuenta": cuenta_id, "eventos": eventos}).scalars())
     causas = {c.codigo: c.nombre for c in s.execute(_CAUSAS)}
 
     movimientos: list[FilaMovimiento] = []
@@ -246,29 +247,36 @@ def calcular_diario(
     no_derivables: list[EnvioNoDerivable] = []
     nuevos: list[uuid.UUID] = []
     errores: list[str] = []
-    for historia in historias:
-        envio = envios[historia.envio_id]
-        try:
-            todos = pasos(historia, facturable)
-        except HistoriaNoDerivable as err:
-            no_derivables.append(EnvioNoDerivable(envio_id=envio["id"], guia_lucg=envio["guia_lucg"]))
-            errores.append(err.tipo)
-            continue
-        # La foto llega hasta `ahora`: los pasos van en orden de registro y esto es un prefijo de la historia.
-        ps = tuple(p for p in todos if p.evento.hora_servidor <= ahora)
-        intentos = _intentos(ps, cierre)
-        for m in movimientos_nuevos(
-            ps,
-            inicio_tramo=inicio_tramo,
-            inicio_dia=inicio_dia,
-            cierre=cierre,
-            informados=informados,
-        ):
-            movimientos.append(_fila_movimiento(envio, m, intentos, causas))
-            nuevos.extend(m.eventos)
-        al_cierre = estado_al_cierre(ps, cierre)
-        if al_cierre is not None and al_cierre.estado in NO_TERMINALES:
-            pendientes.append(_fila_pendiente(envio, ps, al_cierre, intentos, causas, cierre))
+    for lote in batched(envios, LOTE_HISTORIAS):
+        historias = list(leer_historias(s, lote))
+        eventos = [e.evento.id for h in historias for e in h.eventos]
+        informados = frozenset(s.execute(_INFORMADOS, {"cuenta": cuenta_id, "eventos": eventos}).scalars())
+        for historia in historias:
+            envio = envios[historia.envio_id]
+            try:
+                todos = pasos(historia, facturable)
+            except HistoriaNoDerivable as err:
+                no_derivables.append(EnvioNoDerivable(envio_id=envio["id"], guia_lucg=envio["guia_lucg"]))
+                errores.append(err.tipo)
+                continue
+            # La foto llega hasta `ahora`: los pasos van en orden de registro y esto es un prefijo.
+            ps = tuple(p for p in todos if p.evento.hora_servidor <= ahora)
+            intentos = _intentos(ps, cierre)
+            for m in movimientos_nuevos(
+                ps,
+                inicio_tramo=inicio_tramo,
+                inicio_dia=inicio_dia,
+                cierre=cierre,
+                informados=informados,
+            ):
+                movimientos.append(_fila_movimiento(envio, m, intentos, causas))
+                nuevos.extend(m.eventos)
+            nuevos += confirmaciones_sin_fila(
+                ps, inicio_tramo=inicio_tramo, cierre=cierre, informados=informados
+            )
+            al_cierre = estado_al_cierre(ps, cierre)
+            if al_cierre is not None and al_cierre.estado in NO_TERMINALES:
+                pendientes.append(_fila_pendiente(envio, ps, al_cierre, intentos, causas, cierre))
 
     totales = totales_de_movimientos(movimientos)
     correcciones = sum(f.movimiento is CodigoMovimiento.CORRECCION for f in movimientos)

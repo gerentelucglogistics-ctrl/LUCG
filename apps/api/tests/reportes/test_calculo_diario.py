@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
+from app.modules.reportes import calculo_diario
 from app.modules.reportes.calculo_diario import CalculoDiario, calcular_diario
 from app.modules.reportes.contenido import CodigoMovimiento, FilaPendiente
 from tests.envios.conftest import (
@@ -324,6 +325,76 @@ def test_correccion_despues_de_emitir_sale_como_correccion(
     assert hoy.contenido.totales.entregados == 0 and hoy.contenido.totales.pendientes == 1
 
 
+def _confirmar_imile(envio: Envio, cuando: datetime) -> uuid.UUID:
+    """El archivo de IMILE confirma la entrega hecha en la app (ADR-032)."""
+    ev = nuevo_evento(T.IMILE_ENTREGA, ActorTipo.CONECTOR, envio_id=envio.id)
+    return registrar_en(envio.s, ev, hecho_en=cuando, registrado_en=cuando).evento_id
+
+
+def _leidos(monkeypatch: pytest.MonkeyPatch) -> list[list[uuid.UUID]]:
+    """Los envíos cuya historia pide `calcular_diario`, un elemento por lote."""
+    lotes: list[list[uuid.UUID]] = []
+    real = calculo_diario.leer_historias
+
+    def _leer(s: Session, ids: Any) -> Any:
+        lotes.append(list(ids))
+        return real(s, ids)
+
+    monkeypatch.setattr(calculo_diario, "leer_historias", _leer)
+    return lotes
+
+
+def test_la_entrega_que_imile_confirma_no_se_vuelve_a_leer(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_con_reporte: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_con_reporte
+    envio = crear(s, actores, cuenta, hora(0, 8)).recibir(hora(0, 9)).a_ruta(hora(0, 10))
+    entrega = envio.intento(T.INTENTO_EXITOSO, hora(0, 15))
+    informar(s, cuenta, calcular(s, cuenta))
+    confirmacion = _confirmar_imile(envio, hora(1, 10))
+    lotes = _leidos(monkeypatch)
+
+    dia_1 = calcular(s, cuenta, 1)
+    assert lotes == [[envio.id]]
+    assert dia_1.contenido.movimientos == [] and dia_1.contenido.pendientes == []
+    assert dia_1.contenido.totales.entregados == 0
+    assert dia_1.eventos_informados == (confirmacion,)
+    informar(s, cuenta, dia_1)
+
+    lotes.clear()
+    calcular(s, cuenta, 2)
+    assert lotes == []
+
+    # Una corrección posterior deshace la entrega propia, no la confirmación.
+    correccion = envio.corregir(E.EN_RUTA, hora(3, 10))
+    dia_3 = calcular(s, cuenta, 3)
+    (fila,) = dia_3.contenido.movimientos
+    assert (fila.movimiento, fila.causa) == (M.CORRECCION, "Se corrigió: Entregado")
+    assert dia_3.eventos_informados == (correccion,) and entrega not in dia_3.eventos_informados
+
+
+def test_lo_deshecho_antes_de_informarse_no_se_anota(
+    sesion_lucg: Session, actores: Actores, cuenta_con_reporte: uuid.UUID
+) -> None:
+    """Anotarlo sin su corrección daría una «Corrección» falsa al día siguiente (ADR-036 §3)."""
+    s, cuenta = sesion_lucg, cuenta_con_reporte
+    envio = crear(s, actores, cuenta, hora(0, 8)).recibir(hora(0, 9)).a_ruta(hora(0, 10))
+    entrega = envio.intento(T.INTENTO_EXITOSO, hora(0, 15))
+    confirmacion = _confirmar_imile(envio, hora(0, 16))
+    correccion = envio.corregir(E.EN_RUTA, hora(0, 17))
+
+    c = calcular(s, cuenta)
+    assert movimientos(c) == [(envio.guia, M.RECIBIDO)]
+    assert confirmacion in c.eventos_informados
+    assert not {entrega, correccion} & set(c.eventos_informados)
+    informar(s, cuenta, c)
+
+    assert calcular(s, cuenta, 1).contenido.movimientos == []
+
+
 # --- aviso de datos -----------------------------------------------------------------------------------
 
 
@@ -432,8 +503,11 @@ def test_cada_cuenta_solo_ve_sus_envios(
         assert str(envio.id) in volcado and str(fuera.id) not in volcado
 
 
-def test_las_sentencias_no_crecen_con_los_envios(
-    sesion_lucg: Session, actores: Actores, cuenta_con_reporte: uuid.UUID
+def test_las_sentencias_solo_crecen_por_lote(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_con_reporte: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     s, cuenta = sesion_lucg, cuenta_con_reporte
 
@@ -457,6 +531,34 @@ def test_las_sentencias_no_crecen_con_los_envios(
         crear(s, actores, cuenta, hora(0, 8)).recibir(hora(0, 9))
 
     assert sentencias() == con_uno
+    monkeypatch.setattr(calculo_diario, "LOTE_HISTORIAS", 2)
+    # Seis envíos en tres lotes: dos sentencias por lote, historias e informados.
+    assert sentencias() == con_uno + 2 * 2
+
+
+def test_por_lotes_da_lo_mismo(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_con_reporte: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_con_reporte
+    for n in range(5):
+        envio = crear(s, actores, cuenta, hora(0, 8)).recibir(hora(0, 9)).a_ruta(hora(0, 10))
+        if n % 2:
+            envio.intento(T.INTENTO_EXITOSO, hora(0, 15))
+            _confirmar_imile(envio, hora(0, 16))
+    sembrar_envio(s, cuenta, [], estado=E.RECIBIDO_BODEGA)  # no deriva
+    entero = calcular(s, cuenta)
+    lotes = _leidos(monkeypatch)
+    monkeypatch.setattr(calculo_diario, "LOTE_HISTORIAS", 2)
+
+    por_lotes = calcular(s, cuenta)
+
+    assert [len(lote) for lote in lotes] == [2, 2, 2]
+    assert por_lotes.contenido == entero.contenido and por_lotes.errores == entero.errores
+    assert set(por_lotes.eventos_informados) == set(entero.eventos_informados)
+    assert len(por_lotes.contenido.pendientes) == 3 and len(por_lotes.contenido.no_derivables) == 1
 
 
 def test_sin_tramo_activo_no_se_calcula(sesion_lucg: Session) -> None:

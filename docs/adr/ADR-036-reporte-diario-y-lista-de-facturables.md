@@ -45,10 +45,15 @@ Un movimiento entra si cumple las cuatro condiciones:
 
 - Lo informado se anota en una tabla de eventos informados, con `evento_id` único. No hay marca de agua por hora del
   servidor: esa hora se asigna antes de confirmar la transacción y un evento tardío no saldría nunca.
+- La `IMILE_ENTREGA` que solo confirma una entrega propia (ADR-032) no deja fila ni suma, pero también se anota al emitir: si
+  no, ese envío ya terminado se volvería a leer en todos los reportes siguientes.
+- Las historias se leen por lotes de 500 envíos, con dos sentencias por lote.
 - Lo que ocurre hoy antes de las 7:00 no se informa todavía y sale mañana.
 - **«Registrada después»** marca un movimiento cuyo día es anterior al día cubierto. Conserva su fecha real (D-09).
 - **«Corrección»** sale solo cuando una CORRECCION deshace algo ya informado. Si lo deshecho nunca se informó, no sale
   ninguno de los dos. Una CORRECCION que registra una entrega sale como entrega.
+- Marcar o quitar el daño de un bulto recibido no es otro movimiento: sigue «Recibido», y deshacer después esa lectura deshace
+  la recepción.
 - El reporte emitido no cambia. Todo el cálculo se hace sobre una sola foto de la base (`REPEATABLE READ`), y «datos
   registrados hasta» es la hora de esa foto.
 
@@ -94,6 +99,10 @@ Un movimiento entra si cumple las cuatro condiciones:
   no prueba que los datos estén completos.
 - **Límite del reintento:** se hace sobre otra foto. Un evento confirmado tarde con hora anterior puede dar una diferencia
   que no existía al emitir.
+- **Límite de volumen:** cada reporte recorre todos los eventos de la cuenta, en la misma transacción que lo emite. Medido el
+  2026-12-25 en la base local, sin confirmar nada: 100.000 envíos de un bulto y 400.000 eventos repartidos en un año, entre 3 y
+  6 s. Se acepta hasta 60 s. Si pasa de ahí, se limita a los envíos con algún evento desde el inicio del tramo o con algún bulto
+  sin terminar, calculado desde los eventos.
 - **Falsas alarmas posibles**, solo en envíos de varios bultos: con los bultos en estados distintos, una CORRECCION sin bulto
   se cuenta en todos; y con un bulto entregado a otra transportadora y otro entregado, el agregado dice «Entregado» y el
   reconteo exige todos los bultos. Se revisan en la consola; no ocultan una diferencia real.
@@ -135,6 +144,11 @@ deshace.
   una lista confirmada, la lista no cambia: se avisa en ella y en «Por revisar» de la siguiente.
   Se avisa todo envío listado que hoy esté deshecho, sin comparar horas: así sale también la CORRECCION que se registró
   mientras se confirmaba.
+- **Fecha que no es creíble:** un hecho cuyo mes está fuera de 2020 a 2099, o es posterior al mes en que se registró, no va a
+  facturables ni a devueltos. Sale en «Por revisar» del mes en que se registró (o el primero sin confirmar), con el motivo
+  `FECHA_NO_CREIBLE`: «Su fecha no es correcta: muy antigua o posterior a su registro». Un hecho corregido o una historia que
+  no se lee, con una fecha así, conservan su motivo y van también al mes del registro. Así un año errado en un archivo no
+  bloquea la confirmación de los demás meses.
 - Confirmar **no pasa el envío a PREFACTURADO**: ese estado es de la fase 6.2.
 
 ### §10. Permisos
@@ -167,6 +181,10 @@ para cerrarlo, **sin crearla**.
 - Si la cuenta ya se apagó, su último día sale tarde, hasta 7 días después, así que el correo final de D-19 puede llegar más
   de una mañana después del apagado. Pasados 7 días no sale: se avisa a Sentry sin datos personales y esos movimientos solo
   se ven en la consola.
+- Un movimiento deshecho antes de informarse, y su CORRECCION, no se anotan como informados: anotar solo el primero daría una
+  «Corrección» falsa al día siguiente. Lo mismo vale para una CORRECCION que no deshizo nada informado y para un envío
+  terminado cuya historia no se lee. Si el envío ya terminó, se vuelve a leer en cada reporte mientras dure el tramo. Son
+  casos excepcionales; no cambian lo que se informa.
 - Una cuenta INACTIVA no recibe reportes, tampoco atrasados.
 - **Excepción aceptada, solo en esa recuperación:** el reporte tardío del último día puede traer hechos de ese día o
   anteriores registrados después de apagar, con su marca, aunque la UI-SPEC (superficie 3, «Primer reporte y periodos
@@ -174,7 +192,13 @@ para cerrarlo, **sin crearla**.
 - El primer reporte no trae como movimiento lo registrado antes de activar; si sigue sin terminar, está en pendientes.
 - Con el archivo de IMILE cargado después de las 7:00, el aviso de datos sale a diario y las entregas llegan un día tarde.
 - Ningún flujo de la consola deshace hoy una entrega: «Por revisar» solo aparece en la práctica si se registra una
-  CORRECCION por el servicio.
+  CORRECCION por el servicio o si la fecha del hecho no es creíble (§9).
+- Un envío con una fecha que no es creíble no se cobra solo: hay que corregir la entrega y registrarla otra vez por el
+  servicio. El conector de IMILE todavía acepta esas fechas (`deferred-items.md` de 4.2), y una fecha futura deja el envío como
+  pendiente en el reporte diario hasta ese día.
+- **Mes sin facturables, con devueltos o envíos por revisar:** no se confirma ni bloquea, y `ENVIOS_POR_REVISAR` solo cuenta
+  los del mes que se mira. Si noviembre solo tiene un devuelto y uno por revisar, al confirmar diciembre no se avisa de ellos y
+  pasan a la lista de enero. No se pierden ni se cobran; la cuenta los ve dos meses después.
 
 ## Pasos humanos no bloqueantes de jaras97
 - Poner el valor de prod de `TELEFONO_COORDINACION`, que da LUCG. Mientras falte, la parte de R54 en el reporte está

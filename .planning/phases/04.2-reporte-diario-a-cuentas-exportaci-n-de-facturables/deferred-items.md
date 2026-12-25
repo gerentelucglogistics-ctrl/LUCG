@@ -24,3 +24,11 @@
 - **El Excel guardado de un reporte no se puede regenerar.** Si se altera o se pierde en Storage, su sha256 ya está fijado y la
   base no deja cambiarlo: el correo alterado queda FALLIDA con `INTEGRIDAD_REPORTE` y reenviar da lo mismo. El contenido
   sigue congelado en la base. Nada en el código reescribe ni borra ese archivo, así que es poco probable.
+
+## Revisión del código (WR-02)
+
+- **El conector IMILE acepta cualquier año.** `conectores/imile/normalizacion.hora_bogota_a_utc` valida el formato y no el
+  rango: 2002 en vez de 2026, o una celda que Excel lee como 1900, quedan guardados en un evento inmutable. Los facturables ya
+  no se bloquean (van a «Por revisar»), pero una fecha futura deja el envío como pendiente en el reporte diario hasta ese día.
+  Arreglo posible: rechazar la fila con `ErrorFila` si la hora está fuera de un rango razonable. Es un cambio del conector, con
+  sus fixtures.

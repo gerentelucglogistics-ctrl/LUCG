@@ -36,6 +36,8 @@ CLASE_DE_EVENTO: Mapping[TipoEvento, CodigoMovimiento] = MappingProxyType(
         TipoEvento.ANULADO: _M.ANULADO,
     }
 )
+#: Marcar o quitar el daño no mueve el bulto: sigue recibido y su «Recibido» se puede deshacer después.
+_RECIBIDO = frozenset({EstadoOperativo.RECIBIDO_BODEGA, EstadoOperativo.CON_DIFERENCIA_RECEPCION})
 
 
 @dataclass(frozen=True)
@@ -105,7 +107,11 @@ def movimientos_nuevos(
         if p.conflicto:
             continue
         antes = {b.id: b.estado for b in p.antes.bultos}
-        cambiados = {b.id for b in p.despues.bultos if b.estado != antes[b.id]}
+        cambiados = {
+            b.id
+            for b in p.despues.bultos
+            if b.estado != antes[b.id] and not {b.estado, antes[b.id]} <= _RECIBIDO
+        }
         if p.hecho_en > cierre:
             for bulto in cambiados:
                 origen.pop(bulto, None)
@@ -186,6 +192,31 @@ def movimientos_nuevos(
         if vigentes := nuevos(filas):
             salida.append(replace(movimiento(_M.CORRECCION, vigentes), corregido=deshecha))
     return sorted(salida, key=lambda m: (m.hecho_en, m.registrado_en, m.codigo))
+
+
+def confirmaciones_sin_fila(
+    pasos: tuple[Paso, ...],
+    *,
+    inicio_tramo: datetime,
+    cierre: datetime,
+    informados: Collection[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Las entregas de IMILE que no cambiaron ningún bulto: confirman la propia (ADR-032) y no dejan fila.
+
+    La emisión las anota como informadas para no volver a leer ese envío cada día. Una CORRECCION deshace la
+    entrega propia, no su confirmación, así que anotarlas no crea ni quita movimientos. Lo deshecho antes de
+    informarse no sale aquí: anotado, su CORRECCION daría una «Corrección» falsa.
+    """
+    return [
+        p.evento.id
+        for p in pasos
+        if p.evento.tipo is TipoEvento.IMILE_ENTREGA
+        and not p.conflicto
+        and p.hecho_en <= cierre
+        and p.evento.hora_servidor >= inicio_tramo
+        and p.evento.id not in informados
+        and [b.estado for b in p.antes.bultos] == [b.estado for b in p.despues.bultos]
+    ]
 
 
 def _intento(pasos: tuple[Paso, ...], dia: date) -> int:
