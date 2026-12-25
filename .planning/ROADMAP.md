@@ -981,15 +981,15 @@ Plans:
 
 Compuerta del hito H4 (se mide en 4.4): diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 3/23 plans executed
+**Plans:** 5/23 plans executed
 
 Plans:
 
 - [x] 04.2-01-PLAN.md — (ola 1) ADR-036, notas de dominio y legales, términos y permisos
 - [x] 04.2-02-PLAN.md — (ola 1) migración 0030 aplicada en local, RLS y tipos
 - [x] 04.2-03-PLAN.md — (ola 1) interruptor del reporte en el contrato y rechazo de DEVUELTO_REMITENTE (API)
-- [ ] 04.2-04-PLAN.md — (ola 2) pasos de la historia de un envío: fecha del hecho facturable y estado al cierre
-- [ ] 04.2-05-PLAN.md — (ola 2) base del módulo reportes: contenidos, configuración y cuentas activas
+- [x] 04.2-04-PLAN.md — (ola 2) pasos de la historia de un envío: fecha del hecho facturable y estado al cierre
+- [x] 04.2-05-PLAN.md — (ola 2) base del módulo reportes: contenidos, configuración y cuentas activas
 - [ ] 04.2-06-PLAN.md — (ola 3) contenido del reporte diario: movimientos, pendientes, totales y aviso de datos
 - [ ] 04.2-07-PLAN.md — (ola 3) borrador de la lista de facturables y mes destino
 - [ ] 04.2-08-PLAN.md — (ola 4) reconteo independiente desde los eventos
