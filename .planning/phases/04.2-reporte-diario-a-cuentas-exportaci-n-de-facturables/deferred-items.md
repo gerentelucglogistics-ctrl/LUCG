@@ -12,6 +12,13 @@
 - **`tests/liquidacion/test_generacion.py::test_pendientes_sin_repartidores`** falla con los repartidores e2e que quedan en la
   base local. Ya estaba en `deferred-items.md` de 3.5.2; lo resuelve `just db-reset`.
 
+## Revisión de la consola
+
+- **IN-05:** «Estado que se factura» del contrato muestra el código (`ENTREGADO`) y no el nombre. Es anterior a la fase; pide
+  que la API mande código y nombre, como con los receptores.
+- **Descargas en Safari:** `Acta.tsx`, `LoteCerrado.tsx`, `Envio.tsx` y `Conteo.tsx` abren la URL firmada después de esperar a
+  la API y Safari puede bloquear la pestaña. En esta fase solo se corrige `ReporteDiario.tsx`.
+
 ## Plan 13
 
 - **El Excel guardado de un reporte no se puede regenerar.** Si se altera o se pierde en Storage, su sha256 ya está fijado y la
