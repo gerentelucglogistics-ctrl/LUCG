@@ -16,6 +16,8 @@ Reglas, por bulto (un evento sin `bulto_id` vale para todos los del envío):
   ENTREGADO.
 
 «Nuevo»: registrado desde el inicio del tramo y no informado en el reporte de otro día.
+
+`comparar` enfrenta esos envíos con las filas del contenido, no con sus cifras, y devuelve cada diferencia.
 """
 
 import uuid
@@ -23,9 +25,20 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
+from types import MappingProxyType
+from typing import Final, Literal
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+from app.modules.recepcion.contenido import _Cerrado
+from app.modules.reportes.contenido import (
+    CodigoMovimiento,
+    ContenidoDiario,
+    EnvioNoDerivable,
+    FilaMovimiento,
+    FilaPendiente,
+)
 
 
 class Total(StrEnum):
@@ -36,6 +49,38 @@ class Total(StrEnum):
     CON_NOVEDAD = "CON_NOVEDAD"
     DEVUELTOS = "DEVUELTOS"
     PENDIENTES = "PENDIENTES"
+
+
+class Situacion(StrEnum):
+    SOLO_REPORTE = "SOLO_REPORTE"
+    SOLO_RECONTEO = "SOLO_RECONTEO"
+    #: El reporte no pudo leer su historia.
+    NO_DERIVABLE = "NO_DERIVABLE"
+
+
+class Diferencia(_Cerrado):
+    """Sin datos personales: se guarda y la consola la muestra. `total` None solo en NO_DERIVABLE."""
+
+    envio_id: uuid.UUID
+    guia_lucg: str
+    total: Total | None
+    situacion: Situacion
+
+
+class ResultadoReconteo(_Cerrado):
+    estado: Literal["COINCIDE", "CON_DIFERENCIAS"]
+    diferencias: list[Diferencia]
+
+
+#: La fila de «Movimientos» que suma en cada total; los pendientes salen de su propia hoja.
+_MOVIMIENTO: Final = MappingProxyType(
+    {
+        Total.RECIBIDOS: CodigoMovimiento.RECIBIDO,
+        Total.ENTREGADOS: CodigoMovimiento.ENTREGADO,
+        Total.CON_NOVEDAD: CodigoMovimiento.NOVEDAD,
+        Total.DEVUELTOS: CodigoMovimiento.DEVUELTO,
+    }
+)
 
 
 _CONTEO = text("""
@@ -184,3 +229,36 @@ def recontar(
     ids = list(set().union(*envios.values()))
     guias = {i: guia for i, guia in s.execute(_GUIAS, {"cuenta": cuenta_id, "ids": ids})}
     return Conteo({t: frozenset(e) for t, e in envios.items()}, guias)
+
+
+def comparar(contenido: ContenidoDiario, conteo: Conteo) -> ResultadoReconteo:
+    """Las diferencias envío por envío, ordenadas por guía y total. Un envío que el reporte no pudo leer es
+    una sola diferencia, cuente en los totales que cuente."""
+    no_derivables = {f.envio_id for f in contenido.no_derivables}
+    filas: list[FilaMovimiento | FilaPendiente | EnvioNoDerivable] = [
+        *contenido.movimientos,
+        *contenido.pendientes,
+        *contenido.no_derivables,
+    ]
+    guias = dict(conteo.guias) | {f.envio_id: f.guia_lucg for f in filas}
+    diferencias = [
+        Diferencia(envio_id=i, guia_lucg=guias[i], total=None, situacion=Situacion.NO_DERIVABLE)
+        for i in no_derivables
+    ]
+    for total in Total:
+        if total is Total.PENDIENTES:
+            reporte = {f.envio_id for f in contenido.pendientes}
+        else:
+            reporte = {f.envio_id for f in contenido.movimientos if f.movimiento is _MOVIMIENTO[total]}
+        diferencias.extend(
+            Diferencia(
+                envio_id=i,
+                guia_lucg=guias[i],
+                total=total,
+                situacion=Situacion.SOLO_REPORTE if i in reporte else Situacion.SOLO_RECONTEO,
+            )
+            for i in (reporte ^ conteo[total]) - no_derivables
+        )
+    orden = {t: n for n, t in enumerate(Total)}
+    diferencias.sort(key=lambda d: (d.guia_lucg, -1 if d.total is None else orden[d.total], d.envio_id))
+    return ResultadoReconteo(estado="CON_DIFERENCIAS" if diferencias else "COINCIDE", diferencias=diferencias)

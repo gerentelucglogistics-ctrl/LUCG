@@ -10,6 +10,7 @@ import inspect
 import re
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import pytest
@@ -20,16 +21,23 @@ from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.reportes import reconteo
 from app.modules.reportes.activacion import inicio_del_tramo
 from app.modules.reportes.calculo_diario import CalculoDiario
-from app.modules.reportes.contenido import CodigoMovimiento, ContenidoDiario
-from app.modules.reportes.reconteo import Total, recontar
+from app.modules.reportes.contenido import (
+    CodigoMovimiento,
+    ContenidoDiario,
+    FilaMovimiento,
+    FilaPendiente,
+)
+from app.modules.reportes.reconteo import Diferencia, Situacion, Total, comparar, recontar
 from tests.envios.conftest import (
     UBICACION,
     Actores,
+    EventoSembrado,
     datos_envio,
     de_usuario,
     hoja_de,
     nuevo_evento,
     payload_rutas,
+    sembrar_envio,
 )
 from tests.fabricas import crear_cuenta
 from tests.reportes.conftest import DIA, contratos_en_tramos, registrar_en
@@ -484,6 +492,145 @@ def test_correccion_registrada_despues_de_emitir_no_cambia_el_reconteo_de_ayer(
     assert conteo[ENTREGADOS] == {envio.id}
     hoy = coincide(s, cuenta, 1)
     assert totales_de(hoy, envio) == {PENDIENTES}
+
+
+# --- comparación y diferencias ------------------------------------------------------------------------
+
+
+@dataclass
+class Dia:
+    """Un día con envíos en los cinco totales, su reporte y su reconteo."""
+
+    contenido: ContenidoDiario
+    conteo: reconteo.Conteo
+    envios: dict[Total, Envio]
+
+
+@pytest.fixture
+def un_dia(sesion_lucg: Session, actores: Actores, cuenta_con_reporte: uuid.UUID) -> Dia:
+    s, cuenta = sesion_lucg, cuenta_con_reporte
+    entregado = _entrega(s, actores, cuenta)
+    con_novedad = _fallidos()(s, actores, cuenta)
+    devuelto = _devolucion(s, actores, cuenta)
+    c = coincide(s, cuenta)
+    envios = {
+        RECIBIDOS: entregado,
+        ENTREGADOS: entregado,
+        CON_NOVEDAD: con_novedad,
+        DEVUELTOS: devuelto,
+        PENDIENTES: con_novedad,
+    }
+    return Dia(c.contenido, contar(s, cuenta, c), envios)
+
+
+def _es_de(total: Total, envio_id: uuid.UUID, fila: FilaMovimiento | FilaPendiente) -> bool:
+    if isinstance(fila, FilaPendiente):
+        return total is PENDIENTES and fila.envio_id == envio_id
+    return _DE_MOVIMIENTO.get(fila.movimiento) is total and fila.envio_id == envio_id
+
+
+def quitar(c: ContenidoDiario, total: Total, envio_id: uuid.UUID) -> ContenidoDiario:
+    return c.model_copy(
+        update={
+            "movimientos": [f for f in c.movimientos if not _es_de(total, envio_id, f)],
+            "pendientes": [f for f in c.pendientes if not _es_de(total, envio_id, f)],
+        }
+    )
+
+
+def agregar(c: ContenidoDiario, total: Total, envio_id: uuid.UUID, guia: str) -> ContenidoDiario:
+    """Una fila de `total` que no salió de los eventos."""
+    suyo = {"envio_id": envio_id, "guia_lucg": guia}
+    if total is PENDIENTES:
+        return c.model_copy(update={"pendientes": [*c.pendientes, c.pendientes[0].model_copy(update=suyo)]})
+    codigo = next(m for m, t in _DE_MOVIMIENTO.items() if t is total)
+    fila = c.movimientos[0].model_copy(update=suyo | {"movimiento": codigo})
+    return c.model_copy(update={"movimientos": [*c.movimientos, fila]})
+
+
+def test_conjuntos_iguales_coinciden(un_dia: Dia) -> None:
+    resultado = comparar(un_dia.contenido, un_dia.conteo)
+
+    assert (resultado.estado, resultado.diferencias) == ("COINCIDE", [])
+
+
+@pytest.mark.parametrize("total", list(Total))
+def test_un_envio_que_falta_en_el_reporte_se_detecta(un_dia: Dia, total: Total) -> None:
+    envio = un_dia.envios[total]
+
+    resultado = comparar(quitar(un_dia.contenido, total, envio.id), un_dia.conteo)
+
+    assert resultado.estado == "CON_DIFERENCIAS"
+    assert resultado.diferencias == [
+        Diferencia(envio_id=envio.id, guia_lucg=envio.guia, total=total, situacion=Situacion.SOLO_RECONTEO)
+    ]
+
+
+@pytest.mark.parametrize("total", list(Total))
+def test_un_envio_de_mas_en_el_reporte_se_detecta(un_dia: Dia, total: Total) -> None:
+    otro = uuid.uuid4()
+
+    resultado = comparar(agregar(un_dia.contenido, total, otro, "LUCG-AJENA"), un_dia.conteo)
+
+    assert resultado.estado == "CON_DIFERENCIAS"
+    assert resultado.diferencias == [
+        Diferencia(envio_id=otro, guia_lucg="LUCG-AJENA", total=total, situacion=Situacion.SOLO_REPORTE)
+    ]
+
+
+def test_la_misma_cifra_con_otro_envio_son_dos_diferencias(un_dia: Dia) -> None:
+    envio, otro = un_dia.envios[ENTREGADOS], uuid.uuid4()
+    alterado = agregar(quitar(un_dia.contenido, ENTREGADOS, envio.id), ENTREGADOS, otro, "LUCG-AJENA")
+    assert len(del_reporte(alterado)[ENTREGADOS]) == len(un_dia.conteo[ENTREGADOS])
+
+    diferencias = comparar(alterado, un_dia.conteo).diferencias
+
+    assert {(d.envio_id, d.total, d.situacion) for d in diferencias} == {
+        (envio.id, ENTREGADOS, Situacion.SOLO_RECONTEO),
+        (otro, ENTREGADOS, Situacion.SOLO_REPORTE),
+    }
+
+
+def test_las_cifras_no_se_comparan(un_dia: Dia) -> None:
+    totales = un_dia.contenido.totales.model_copy(update={"entregados": 99})
+
+    resultado = comparar(un_dia.contenido.model_copy(update={"totales": totales}), un_dia.conteo)
+
+    assert resultado.estado == "COINCIDE"
+
+
+def test_las_diferencias_van_ordenadas_con_guia_y_sin_datos_personales(un_dia: Dia) -> None:
+    vacio = un_dia.contenido.model_copy(update={"movimientos": [], "pendientes": []})
+
+    diferencias = comparar(vacio, un_dia.conteo).diferencias
+
+    orden = [(d.guia_lucg, list(Total).index(d.total)) for d in diferencias if d.total]
+    assert orden == sorted(orden) and len(orden) == sum(len(ids) for ids in un_dia.conteo.values())
+    assert {d.guia_lucg for d in diferencias} == {e.guia for e in un_dia.envios.values()}
+    assert set(diferencias[0].model_dump()) == {"envio_id", "guia_lucg", "total", "situacion"}
+
+
+def test_un_envio_no_derivable_es_una_sola_diferencia(
+    sesion_lucg: Session, cuenta_con_reporte: uuid.UUID
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_con_reporte
+    # `sembrar_envio` registra el ENVIO_CREADO como CONECTOR: la matriz no lo admite.
+    llegada = [EventoSembrado(T.RECEPCION_ESCANEO, hora(0, 9))]
+    roto = sembrar_envio(s, cuenta, llegada, estado=E.RECIBIDO_BODEGA)
+    c = calcular(s, cuenta)
+    conteo = contar(s, cuenta, c)
+    assert roto in conteo[RECIBIDOS] and roto in conteo[PENDIENTES]
+
+    resultado = comparar(c.contenido, conteo)
+
+    (diferencia,) = resultado.diferencias
+    assert resultado.estado == "CON_DIFERENCIAS"
+    assert (diferencia.envio_id, diferencia.total, diferencia.situacion) == (
+        roto,
+        None,
+        Situacion.NO_DERIVABLE,
+    )
+    assert diferencia.guia_lucg == c.contenido.no_derivables[0].guia_lucg
 
 
 # --- aislamiento e independencia ----------------------------------------------------------------------
