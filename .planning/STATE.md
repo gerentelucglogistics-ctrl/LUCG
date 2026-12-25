@@ -6,7 +6,7 @@ current_phase: 4.1
 current_phase_name: Devoluciones a aliado y a IMILE con acta
 current_plan: 22
 status: executing
-stopped_at: Fase 4.1 completada y promovida; prod espera a jaras97; siguiente 4.2
+stopped_at: Fase 4.2 con contexto (04.2-CONTEXT.md); siguiente /gsd:plan-phase 4.2
 last_updated: "2026-12-25T05:40:00.000Z"
 last_activity: 2026-12-25
 progress:
@@ -25,7 +25,9 @@ progress:
 en 17 olas, con la migración 0029; ciclos en los PR #122 y #123; promoción en el #124 (merge `a22271d`). Prod: run
 51733038850, a la espera de jaras97 (aplica la 0029).
 
-Sigue la 4.2 (reporte diario a cuentas y exportación de facturables): `/clear` y `/gsd:discuss-phase 4.2`.
+Sigue la 4.2 (reporte diario a cuentas y exportación de facturables): contexto capturado el 2026-12-25 en
+`.planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/04.2-CONTEXT.md`; `/clear` y
+`/gsd:plan-phase 4.2`.
 Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
 
 - Pendientes de una persona (no bloquean, ninguno hecho): la regla del bulto que no aparece en bodega (ADR-035, límites),
