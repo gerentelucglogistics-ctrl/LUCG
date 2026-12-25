@@ -981,7 +981,7 @@ Plans:
 
 Compuerta del hito H4 (se mide en 4.4): diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 20/23 plans executed
+**Plans:** 21/23 plans executed
 
 Plans:
 
@@ -1005,7 +1005,7 @@ Plans:
 - [x] 04.2-18-PLAN.md — (ola 9) interruptor en el formulario de contrato (consola)
 - [x] 04.2-19-PLAN.md — (ola 9) lista y detalle del reporte diario (consola)
 - [x] 04.2-20-PLAN.md — (ola 10) pantalla «Facturables» (consola)
-- [ ] 04.2-21-PLAN.md — (ola 11) e2e del reporte diario y de facturables
+- [x] 04.2-21-PLAN.md — (ola 11) e2e del reporte diario y de facturables
 - [ ] 04.2-22-PLAN.md — (ola 12) suite local desde cero, ciclo 1 en dev y migración comprobada
 - [ ] 04.2-23-PLAN.md — (ola 13) reporte real de las 7:00, trazabilidad y promover-prod (no antes de las 07:30 de la mañana siguiente al 22)
 
