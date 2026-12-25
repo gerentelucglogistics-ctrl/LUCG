@@ -196,6 +196,9 @@ para cerrarlo, **sin crearla**.
 - Un envío con una fecha que no es creíble no se cobra solo: hay que corregir la entrega y registrarla otra vez por el
   servicio. El conector de IMILE todavía acepta esas fechas (`deferred-items.md` de 4.2), y una fecha futura deja el envío como
   pendiente en el reporte diario hasta ese día.
+- **Mes sin facturables, con devueltos o envíos por revisar:** no se confirma ni bloquea, y `ENVIOS_POR_REVISAR` solo cuenta
+  los del mes que se mira. Si noviembre solo tiene un devuelto y uno por revisar, al confirmar diciembre no se avisa de ellos y
+  pasan a la lista de enero. No se pierden ni se cobran; la cuenta los ve dos meses después.
 
 ## Pasos humanos no bloqueantes de jaras97
 - Poner el valor de prod de `TELEFONO_COORDINACION`, que da LUCG. Mientras falte, la parte de R54 en el reporte está
