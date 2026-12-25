@@ -2,17 +2,17 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 4.1
-current_phase_name: Devoluciones a aliado y a IMILE con acta
-current_plan: 22
-status: executing
-stopped_at: Fase 4.2 con UI-SPEC aprobado (04.2-UI-SPEC.md); siguiente /gsd:plan-phase 4.2
-last_updated: "2026-12-25T08:12:20.000Z"
+current_phase: 4.2
+current_phase_name: Reporte diario a cuentas; exportación de facturables
+current_plan: 0
+status: ready_to_execute
+stopped_at: Fase 4.2 planeada (23 planes, 13 olas, verificación aprobada); siguiente /gsd:execute-phase 4.2
+last_updated: "2026-12-25T09:39:39.000Z"
 last_activity: 2026-12-25
 progress:
   total_phases: 40
   completed_phases: 25
-  total_plans: 365
+  total_plans: 388
   completed_plans: 344
   percent: 63
 ---
@@ -23,12 +23,17 @@ progress:
 
 **Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev y promovida el 2026-12-25** (ADR-035): 22 planes
 en 17 olas, con la migración 0029; ciclos en los PR #122 y #123; promoción en el #124 (merge `a22271d`). Prod: run
-51733038850, a la espera de jaras97 (aplica la 0029).
+51733038850, success (2026-12-25, con la 0029).
 
-Sigue la 4.2 (reporte diario a cuentas y exportación de facturables): contexto capturado el 2026-12-25 en
-`.planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/04.2-CONTEXT.md`; contrato de interfaz aprobado en `04.2-UI-SPEC.md`, con tres preguntas abiertas al final; `/clear` y
-`/gsd:plan-phase 4.2`.
-Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
+Sigue la 4.2 (reporte diario a cuentas y exportación de facturables), **planeada el 2026-12-25**: 23 planes en 13 olas en
+`.planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/`, aprobados por el verificador en la tercera
+revisión. `/clear` y `/gsd:execute-phase 4.2`.
+
+- R52 queda parcial: solo correo, sin WhatsApp (D-18). Apagar una cuenta rige desde el día siguiente (D-19).
+- El plan 23 no empieza antes de las 07:30 de Bogotá del día siguiente al ciclo 1 en dev (plan 22).
+- Faltan de LUCG, sin bloquear: el teléfono de coordinación y la hora a la que carga el archivo de entregas de IMILE.
+
+De la 4.1: trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
 
 - Pendientes de una persona (no bloquean, ninguno hecho): la regla del bulto que no aparece en bodega (ADR-035, límites),
   leer un acta firmada en papel (A5), un correo real de lote, revisar Sentry de dev y usar el lector en bodega.
