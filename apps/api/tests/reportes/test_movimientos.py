@@ -13,6 +13,7 @@ from app.modules.envios.pasos import EventoHistoria, Historia, estado_al_cierre
 from app.modules.reportes.contenido import CodigoMovimiento, FilaMovimiento
 from app.modules.reportes.movimientos import (
     Movimiento,
+    confirmaciones_sin_fila,
     movimientos_nuevos,
     texto_correccion,
     totales_de_movimientos,
@@ -173,6 +174,30 @@ def test_devuelto_en_el_mismo_dia_es_una_fila() -> None:
 def test_imile_que_confirma_la_entrega_propia_no_deja_fila() -> None:
     hist = en_ruta(exito(3), h(T.IMILE_ENTREGA, LUNES, A.CONECTOR))
     assert mov(hist, LUNES, tramo=LUNES) == []
+
+
+def test_confirmaciones_sin_fila() -> None:
+    """Solo la entrega de IMILE que no cambió nada, sin conflicto y ocurrida hasta el cierre."""
+
+    def sin_fila(
+        hist: Historia, dia: int = LUNES, tramo: int = 1, informados: Collection[uuid.UUID] = ()
+    ) -> list[uuid.UUID]:
+        return confirmaciones_sin_fila(
+            recorrer(hist), inicio_tramo=en(tramo, 0), cierre=cierre_de(dia), informados=informados
+        )
+
+    confirma = h(T.IMILE_ENTREGA, LUNES, A.CONECTOR)
+    assert sin_fila(en_ruta(exito(3), confirma)) == [confirma.evento.id]
+    assert sin_fila(en_ruta(exito(3), confirma), LUNES - 1) == []
+    assert sin_fila(en_ruta(exito(3), confirma), tramo=MARTES) == []
+    assert sin_fila(en_ruta(exito(3), confirma), informados={confirma.evento.id}) == []
+    assert sin_fila(en_ruta(h(T.IMILE_ENTREGA, LUNES, A.CONECTOR))) == []  # es la entrega
+    # Entrega el bulto que faltaba: deja fila.
+    assert sin_fila(en_ruta(exito(3, BULTO_A), h(T.IMILE_ENTREGA, LUNES, A.CONECTOR), bultos=2)) == []
+    en_conflicto = historia(llegada(), h(T.IMILE_ENTREGA, 2, A.CONECTOR), h(T.IMILE_ENTREGA, 3, A.CONECTOR))
+    assert recorrer(en_conflicto)[-1].conflicto
+    assert sin_fila(en_conflicto) == []
+    assert sin_fila(en_ruta(exito(3), correccion_a(E.EN_RUTA, LUNES))) == []
 
 
 def test_evento_en_conflicto_no_deja_fila() -> None:

@@ -45,6 +45,9 @@ Un movimiento entra si cumple las cuatro condiciones:
 
 - Lo informado se anota en una tabla de eventos informados, con `evento_id` único. No hay marca de agua por hora del
   servidor: esa hora se asigna antes de confirmar la transacción y un evento tardío no saldría nunca.
+- La `IMILE_ENTREGA` que solo confirma una entrega propia (ADR-032) no deja fila ni suma, pero también se anota al emitir: si
+  no, ese envío ya terminado se volvería a leer en todos los reportes siguientes.
+- Las historias se leen por lotes de 500 envíos, con dos sentencias por lote.
 - Lo que ocurre hoy antes de las 7:00 no se informa todavía y sale mañana.
 - **«Registrada después»** marca un movimiento cuyo día es anterior al día cubierto. Conserva su fecha real (D-09).
 - **«Corrección»** sale solo cuando una CORRECCION deshace algo ya informado. Si lo deshecho nunca se informó, no sale
@@ -174,6 +177,10 @@ para cerrarlo, **sin crearla**.
 - Si la cuenta ya se apagó, su último día sale tarde, hasta 7 días después, así que el correo final de D-19 puede llegar más
   de una mañana después del apagado. Pasados 7 días no sale: se avisa a Sentry sin datos personales y esos movimientos solo
   se ven en la consola.
+- Un movimiento deshecho antes de informarse, y su CORRECCION, no se anotan como informados: anotar solo el primero daría una
+  «Corrección» falsa al día siguiente. Lo mismo vale para una CORRECCION que no deshizo nada informado y para un envío
+  terminado cuya historia no se lee. Si el envío ya terminó, se vuelve a leer en cada reporte mientras dure el tramo. Son
+  casos excepcionales; no cambian lo que se informa.
 - Una cuenta INACTIVA no recibe reportes, tampoco atrasados.
 - **Excepción aceptada, solo en esa recuperación:** el reporte tardío del último día puede traer hechos de ese día o
   anteriores registrados después de apagar, con su marca, aunque la UI-SPEC (superficie 3, «Primer reporte y periodos

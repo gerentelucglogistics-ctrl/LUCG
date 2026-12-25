@@ -194,6 +194,31 @@ def movimientos_nuevos(
     return sorted(salida, key=lambda m: (m.hecho_en, m.registrado_en, m.codigo))
 
 
+def confirmaciones_sin_fila(
+    pasos: tuple[Paso, ...],
+    *,
+    inicio_tramo: datetime,
+    cierre: datetime,
+    informados: Collection[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Las entregas de IMILE que no cambiaron ningún bulto: confirman la propia (ADR-032) y no dejan fila.
+
+    La emisión las anota como informadas para no volver a leer ese envío cada día. Una CORRECCION deshace la
+    entrega propia, no su confirmación, así que anotarlas no crea ni quita movimientos. Lo deshecho antes de
+    informarse no sale aquí: anotado, su CORRECCION daría una «Corrección» falsa.
+    """
+    return [
+        p.evento.id
+        for p in pasos
+        if p.evento.tipo is TipoEvento.IMILE_ENTREGA
+        and not p.conflicto
+        and p.hecho_en <= cierre
+        and p.evento.hora_servidor >= inicio_tramo
+        and p.evento.id not in informados
+        and [b.estado for b in p.antes.bultos] == [b.estado for b in p.despues.bultos]
+    ]
+
+
 def _intento(pasos: tuple[Paso, ...], dia: date) -> int:
     """Un intento por día de Bogotá, como `envios.intentos.politica` (D-05 de 3.4)."""
     return len(
