@@ -13,6 +13,7 @@ import {
   type EstadoReconteo,
   type EstadoReporte,
 } from "../lib/textosReportes";
+import { useNoQuedarEnPaginaVacia } from "../lib/useNoQuedarEnPaginaVacia";
 import { useParamsUrl } from "../lib/useParamsUrl";
 
 // Solo presentación (regla 5): estado, reconteo y cifras de cada reporte los da la API.
@@ -72,6 +73,10 @@ export default function ReportesDiarios() {
   const estado = ESTADOS.find((e) => e === params.get("estado"));
   const reconteo = RECONTEOS.find((r) => r === params.get("reconteo"));
   const consulta = useReportesDiarios({ cuenta_id: cuentaId, estado, reconteo, posicion });
+  // Con «Pendiente de envío», la segunda página se vacía a medida que salen los correos.
+  useNoQuedarEnPaginaVacia(consulta.data, posicion, (p) => poner({ posicion: p === 0 ? null : String(p) }));
+  // El filtro solo ofrece cuentas con reportes; la de la URL puede no tener ninguno todavía.
+  const cuentaSinReportes = cuentaId !== undefined && cuentas.data?.every((c) => c.id !== cuentaId);
   const hayFiltros = cuentaId !== undefined || estado !== undefined || reconteo !== undefined;
   const limpiar = () => poner({ cuenta_id: null, estado: null, reconteo: null, posicion: null });
   const botonLimpiar = (
@@ -103,6 +108,7 @@ export default function ReportesDiarios() {
         {filtro(T.filtroCuenta, "cuenta_id", cuentaId, [
           { valor: TODOS, texto: "Todas" },
           ...(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre })),
+          ...(cuentaSinReportes ? [{ valor: cuentaId, texto: T.cuentaSinReportes }] : []),
         ])}
         {filtro(T.filtroEstado, "estado", estado, [
           { valor: TODOS, texto: "Todos" },

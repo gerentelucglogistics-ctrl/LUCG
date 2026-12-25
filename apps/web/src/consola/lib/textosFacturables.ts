@@ -142,6 +142,8 @@ export const TEXTOS_FACTURABLES = {
   tituloConfirmar: (periodo: string) => `Confirmar facturables de ${mesTexto(periodo)}`,
   seguirRevisando: "Seguir revisando",
   exito: "Lista de facturables confirmada.",
+  confirmadaConOtraLista:
+    "Otra persona ya había confirmado este mes y su lista no es la que revisabas. Revisa las cifras.",
   falloConfirmar: "No pudimos confirmar la lista. Revisa la conexión e inténtalo de nuevo.",
   falloDescarga: FALLO_DESCARGA,
   huellaNoCoincide: HUELLA_NO_COINCIDE,

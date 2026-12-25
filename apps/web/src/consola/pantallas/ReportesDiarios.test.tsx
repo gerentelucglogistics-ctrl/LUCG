@@ -223,4 +223,23 @@ describe("avisos y estados", () => {
     abrir();
     expect(await screen.findByText("No pudimos cargar las cuentas.")).toBeInTheDocument();
   });
+
+  it("una página que quedó vacía vuelve a una con filas (IN-07)", async () => {
+    respuestaLista = () =>
+      filtrosPedidos().posicion > 0
+        ? ok({ total: 1, posicion: 50, limite: 50, items: [], falta_telefono: false })
+        : ok({ total: 1, posicion: 0, limite: 50, items, falta_telefono: false });
+    abrir("?estado=PENDIENTE&posicion=50");
+    expect(await screen.findByRole("table", { name: "Reportes diarios" })).toBeInTheDocument();
+    expect(filtrosPedidos()).toMatchObject({ estado: "PENDIENTE", posicion: 0 });
+  });
+
+  it("una cuenta de la URL sin reportes no deja el selector en blanco (IN-07)", async () => {
+    items = [];
+    abrir("?cuenta_id=c7");
+    await screen.findByText("Ningún reporte coincide");
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Cuenta" })).toHaveTextContent("Cuenta sin reportes"),
+    );
+  });
 });

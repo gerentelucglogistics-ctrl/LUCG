@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claves } from "../lib/consultas";
 import { renderConConsulta } from "../lib/prueba";
 import Facturables from "./Facturables";
 
@@ -223,6 +224,69 @@ describe("selección de cuenta y mes", () => {
   });
 });
 
+describe("mes de la URL que la lista de meses todavía no trae (WR-01)", () => {
+  const conSeptiembre = () => ({
+    ...meses,
+    meses: [{ periodo: "2026-09", estado: "BORRADOR", facturables: 1 }, ...meses.meses],
+  });
+
+  it("«Ir a {mes}» lo abre, el selector lo muestra y los meses se vuelven a pedir", async () => {
+    actual = lista({
+      verificacion: [item("MES_ANTERIOR_SIN_CONFIRMAR", { cumplido: false, conteo: 1, periodo: "2026-09" })],
+      puede_confirmar: false,
+    });
+    await cargada();
+    // Llegó una entrega de septiembre después de pedir los meses.
+    meses = conSeptiembre();
+    await userEvent.click(screen.getByRole("link", { name: "Ir a septiembre de 2026" }));
+    await waitFor(() => expect(parametros(LISTA).at(-1)).toEqual({ path: { cuenta_id: "c1", periodo: "2026-09" } }));
+    await waitFor(() => expect(llamadas(MESES)).toHaveLength(2));
+    await waitFor(() => expect(selector("Mes")).toHaveTextContent("septiembre de 2026 (borrador)"));
+    expect(screen.getByTestId("url")).toHaveTextContent("periodo=2026-09");
+  });
+
+  it("aunque los meses sigan sin traerlo, se respeta y el selector lo muestra", async () => {
+    await cargada("?cuenta_id=c1&periodo=2026-09");
+    expect(parametros(LISTA)).toEqual([{ path: { cuenta_id: "c1", periodo: "2026-09" } }]);
+    expect(selector("Mes")).toHaveTextContent("septiembre de 2026");
+    expect(screen.getByTestId("url")).toHaveTextContent("periodo=2026-09");
+    await waitFor(() => expect(llamadas(MESES)).toHaveLength(2));
+  });
+
+  it.each(["2026-13", "noviembre", "1999-01"])("«%s» tiene mala forma: abre en el mes inicial", async (pedido) => {
+    await cargada(`?cuenta_id=c1&periodo=${pedido}`);
+    expect(parametros(LISTA)).toEqual([{ path: { cuenta_id: "c1", periodo: "2026-11" } }]);
+    expect(llamadas(MESES)).toHaveLength(1);
+  });
+});
+
+describe("refrescos fallidos (WR-04, IN-01)", () => {
+  it("si el refresco de las cuentas falla, la pantalla y el diálogo siguen", async () => {
+    const { cliente } = await conBoton();
+    await userEvent.click(confirmar());
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, o: unknown) => (ruta === CUENTAS ? falla("ERROR", 500) : base(ruta, o)));
+    await act(() => cliente.refetchQueries({ queryKey: claves.cuentasFacturables }));
+    // TanStack avisa a la pantalla en la siguiente vuelta del reloj.
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(llamadas(CUENTAS)).toHaveLength(2);
+    expect(screen.queryByText("No pudimos cargar las cuentas.")).not.toBeInTheDocument();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("el diálogo que quitó un fallo del mes no reaparece al reintentar", async () => {
+    const { cliente } = await conBoton();
+    await userEvent.click(confirmar());
+    respuestaLista = () => falla("ERROR", 500);
+    await act(() => cliente.invalidateQueries());
+    await screen.findByRole("button", { name: "Reintentar" });
+    respuestaLista = () => ok(actual);
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await screen.findByRole("button", { name: "Confirmar lista" });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
 describe("cifras y secciones", () => {
   it("cinco tarjetas con sus detalles, «Por municipio» y el aviso de borrador", async () => {
     await cargada();
@@ -381,6 +445,19 @@ describe("descarga", () => {
     expect(await screen.findByText("No pudimos descargar el archivo. Inténtalo de nuevo.")).toBeInTheDocument();
   });
 
+  it("mientras descarga, el botón queda ocupado y no se repite (IN-06)", async () => {
+    let terminar!: () => void;
+    descargar.mockReturnValue(new Promise<void>((r) => (terminar = r)));
+    await cargada();
+    const boton = screen.getByRole("button", { name: "Descargar borrador" });
+    await userEvent.click(boton);
+    expect(boton).toBeDisabled();
+    expect(boton).toHaveAttribute("aria-busy", "true");
+    await act(async () => terminar());
+    expect(boton).toBeEnabled();
+    expect(descargar).toHaveBeenCalledTimes(1);
+  });
+
   it("sin conexión no se descarga ni se confirma", async () => {
     await cargada();
     act(() => onlineManager.setOnline(false));
@@ -492,8 +569,9 @@ describe("verificación previa", () => {
 
 describe("confirmar la lista", () => {
   beforeEach(() => {
-    POST.mockImplementation(async () => {
-      actual = confirmada();
+    // La API congela la lista cuya huella viajó.
+    POST.mockImplementation(async (_ruta: string, opciones: { body: { huella: string } }) => {
+      actual = confirmada({ huella: opciones.body.huella });
       return ok(actual);
     });
   });
@@ -607,6 +685,49 @@ describe("confirmar la lista", () => {
     expect(await screen.findByText(AVISO_CONFIRMADA)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("Lista de facturables confirmada.")).not.toBeInTheDocument();
+  });
+
+  const OTRA_LISTA =
+    "Otra persona ya había confirmado este mes y su lista no es la que revisabas. Revisa las cifras.";
+
+  it("confirmada antes por otra persona con otra lista: alerta y no éxito (WR-03)", async () => {
+    POST.mockImplementation(async () => {
+      actual = confirmada({ huella: "b".repeat(64) });
+      return ok(actual);
+    });
+    await conBoton();
+    await confirmarEnElDialogo();
+    expect(await screen.findByText(OTRA_LISTA)).toBeInTheDocument();
+    expect(screen.queryByText("Lista de facturables confirmada.")).not.toBeInTheDocument();
+    expect(screen.getByText(AVISO_CONFIRMADA)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["con éxito", () => ok((actual = confirmada())), "Lista de facturables confirmada."],
+    ["con un rechazo", () => falla("LISTA_CAMBIO", 409), /^La lista cambió/],
+  ])("%s el foco va al resultado (IN-02)", async (_, responder, texto) => {
+    // Como en la red, la respuesta llega después de que el diálogo devolvió el foco.
+    POST.mockImplementation(() => new Promise((r) => setTimeout(() => r(responder()), 20)));
+    await conBoton();
+    await confirmarEnElDialogo();
+    const aviso = await screen.findByText(texto);
+    await waitFor(() => expect(document.activeElement).toContainElement(aviso));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("después de confirmar, un refresco posterior manda (IN-03)", async () => {
+    const { cliente } = await conBoton();
+    await confirmarEnElDialogo();
+    await screen.findByText("Lista de facturables confirmada.");
+    actual = confirmada({ corregidos_despues: [revision()] });
+    await act(() => cliente.invalidateQueries());
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Corregidos después de confirmar (1)" }),
+    ).toBeInTheDocument();
+    respuestaLista = () => falla("INTEGRIDAD_REPORTE", 500);
+    await act(() => cliente.invalidateQueries());
+    expect(await screen.findByText("El documento no coincide con su huella. Avisa a soporte.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Descargar/ })).not.toBeInTheDocument();
   });
 
   it("error de red: su aviso y la misma clave al reintentar", async () => {

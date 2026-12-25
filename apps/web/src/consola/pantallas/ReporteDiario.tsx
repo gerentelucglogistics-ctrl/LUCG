@@ -1,10 +1,11 @@
 import { Aviso, Boton, DialogoConfirmacion, EstadoLista, Tabla, type ColumnaTabla } from "@lucg/ui";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useIntencion } from "../lib/clave";
 import { AvisoCerrado, Cifra, EstadoConsulta, LineaSinConexion } from "../lib/componentes";
 import { useReenviarReporte, useReporteDiario, useUrlReporteDiario, useYo } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
+import { abrirVentanaPdf } from "../lib/imprimir";
 import { ENLACE } from "../lib/textos";
 import {
   TEXTOS_DETALLE_REPORTE as T,
@@ -26,9 +27,9 @@ const CIFRAS = Object.keys(T.cifras) as (keyof typeof T.cifras)[];
 const CAJA = "rounded-tarjeta border border-line bg-white p-4 shadow-tarjeta";
 const esHuellaMala = (e: unknown) => e instanceof ErrorApi && e.message === "INTEGRIDAD_REPORTE";
 
-function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+function Seccion({ titulo, children, ref }: { titulo: string; children: ReactNode; ref?: Ref<HTMLElement> }) {
   return (
-    <section aria-label={titulo} className={`flex flex-col gap-3 ${CAJA}`}>
+    <section ref={ref} tabIndex={ref ? -1 : undefined} aria-label={titulo} className={`flex flex-col gap-3 ${CAJA}`}>
       <h2 className="font-display text-xl font-bold text-navy-900">{titulo}</h2>
       {children}
     </section>
@@ -70,10 +71,10 @@ function Reconteo({ reporte }: { reporte: Reporte }) {
 }
 
 /** Una línea por envío del correo, el más reciente arriba (así los manda la API). */
-function Correos({ reporte, children }: { reporte: Reporte; children: ReactNode }) {
+function Correos({ reporte, children, ref }: { reporte: Reporte; children: ReactNode; ref: Ref<HTMLElement> }) {
   const { conCuenta } = useParamsUrl();
   return (
-    <Seccion titulo={T.correoTitulo}>
+    <Seccion titulo={T.correoTitulo} ref={ref}>
       <ul className="flex flex-col gap-2">
         {reporte.correos.map((c, i) => {
           const { texto, error } = textoCorreo(c, reporte.correos);
@@ -110,15 +111,51 @@ function Ficha({ reporte }: { reporte: Reporte }) {
   const huellaMala = esHuellaMala(excel.error) || esHuellaMala(reenviar.error);
   const conAcciones = reporte.con_contenido && !huellaMala;
   const despues = T.registradosDespues(reporte.registrados_despues, reporte.correcciones);
+  /** La URL firmada cuando el navegador no abrió la pestaña. */
+  const [enlaceExcel, setEnlaceExcel] = useState<string | null>(null);
+
+  const reenvios = reporte.correos.filter((c) => c.es_reenvio).length;
+  const [reenviosAlEnviar, setReenviosAlEnviar] = useState(reenvios);
+  // Un fallo seguido de un reenvío nuevo es una respuesta perdida: el intento sí llegó.
+  const salio = reenviar.isError && reenvios > reenviosAlEnviar;
+  const { reset: olvidarFallo, variables } = reenviar;
+  useEffect(() => {
+    if (!salio || !variables) return;
+    intencion.olvidar(variables.clave);
+    olvidarFallo();
+  }, [salio, variables, intencion, olvidarFallo]);
+
+  // El botón se deshabilita o desaparece al reenviar: el foco pasa a «Correo».
+  const seccionCorreo = useRef<HTMLElement>(null);
+  const resuelto = reenviar.isSuccess || reenviar.isError;
+  useEffect(() => {
+    if (resuelto) seccionCorreo.current?.focus();
+  }, [resuelto]);
 
   function enviar() {
     // La misma clave al reintentar; tras un éxito, un reenvío nuevo lleva otra (regla 4).
     const { clave } = intencion(reporte.id);
+    setReenviosAlEnviar(reenvios);
     reenviar.mutate({ clave }, { onSuccess: () => intencion.olvidar(clave) });
   }
 
+  function descargarExcel() {
+    setEnlaceExcel(null);
+    // La pestaña se abre en el clic: después de esperar a la API el navegador la bloquea.
+    const ventana = abrirVentanaPdf();
+    excel.mutateAsync().then(
+      ({ url }) => {
+        if (ventana) ventana.location.href = url;
+        else setEnlaceExcel(url);
+      },
+      // El motivo se muestra con `excel.error`.
+      () => ventana?.close(),
+    );
+  }
+
   // Un rechazo que ya dice una línea del correo no se repite; con un correo en cola ya no viene al caso.
-  const rechazo = reenviar.isError && reporte.puede_reenviar ? textoErrorReporte(reenviar.error, T.falloReenvio) : null;
+  const rechazo =
+    reenviar.isError && !salio && reporte.puede_reenviar ? textoErrorReporte(reenviar.error, T.falloReenvio) : null;
   const repetido = reporte.correos.some((c) => textoCorreo(c, reporte.correos).texto === rechazo);
 
   return (
@@ -137,10 +174,7 @@ function Ficha({ reporte }: { reporte: Reporte }) {
               variante="secundario"
               ocupado={excel.isPending}
               disabled={!enLinea || excel.isPending}
-              // La URL firmada se pide en el clic y se abre sin darle acceso a la consola.
-              onClick={() =>
-                excel.mutate(undefined, { onSuccess: (d) => window.open(d.url, "_blank", "noopener,noreferrer") })
-              }
+              onClick={descargarExcel}
             >
               {T.descargar}
             </Boton>
@@ -163,6 +197,15 @@ function Ficha({ reporte }: { reporte: Reporte }) {
         <Aviso tipo="error">{textoErrorReporte(excel.error, T.falloDescarga)}</Aviso>
       ) : null}
 
+      {enlaceExcel && !huellaMala ? (
+        <Aviso tipo="alerta">
+          {T.pestanaBloqueada}{" "}
+          <a href={enlaceExcel} target="_blank" rel="noopener noreferrer" className={ENLACE}>
+            {T.abrirExcel}
+          </a>
+        </Aviso>
+      ) : null}
+
       {reporte.con_contenido ? (
         <>
           {reporte.aviso_datos ? <Aviso tipo="alerta">{reporte.aviso_datos}</Aviso> : null}
@@ -183,7 +226,7 @@ function Ficha({ reporte }: { reporte: Reporte }) {
 
       {reporte.con_contenido ? (
         <>
-          <Correos reporte={reporte}>
+          <Correos reporte={reporte} ref={seccionCorreo}>
             {reenviar.isSuccess && !reporte.puede_reenviar ? <Aviso tipo="ok">{T.reenvioEnCurso}</Aviso> : null}
             {rechazo && !repetido && !huellaMala ? <Aviso tipo="error">{rechazo}</Aviso> : null}
           </Correos>

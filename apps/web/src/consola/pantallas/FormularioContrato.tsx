@@ -317,7 +317,6 @@ export function FormularioContrato({
   const errorDesde = campos.vigente_desde ?? (errorApi?.message === "CONTRATO_RETROACTIVO" ? errorApi.detalle : undefined);
   const errorGeneral = error !== undefined && error !== null && Object.keys(campos).length === 0 && errorDesde === undefined;
   const valido = e.desde !== "" && e.modalidad.modalidad !== "";
-  const errorEnvioDiario = campos["formato_reporte.envio_diario"];
   // Un contrato viejo puede traer un estado que ya no se factura: se muestra para que la persona lo cambie.
   const estadosFacturables =
     e.evento === "" || opciones.estados_facturables.includes(e.evento)
@@ -472,12 +471,9 @@ export function FormularioContrato({
             etiqueta="Enviar el reporte diario por correo"
             marcada={e.envioDiario}
             alCambiar={(envioDiario) => poner({ envioDiario })}
+            ayuda="Sale cada día hacia las 7:00 y cubre el día anterior. Llega a los correos de notificación de la cuenta o, si no hay, a sus administradores activos."
+            error={campos["formato_reporte.envio_diario"]}
           />
-          <p className="text-sm text-muted">
-            Sale cada día hacia las 7:00 y cubre el día anterior. Llega a los correos de notificación de la cuenta o, si no
-            hay, a sus administradores activos.
-          </p>
-          {errorEnvioDiario ? <p className="text-sm text-estado-error">{errorEnvioDiario}</p> : null}
         </Seccion>
 
         <Seccion titulo="Modalidad legal">

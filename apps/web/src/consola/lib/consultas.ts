@@ -2291,6 +2291,7 @@ export function useReenviarReporte(id: string) {
 export function useCuentasFacturables() {
   return useQuery({
     queryKey: claves.cuentasFacturables,
+    ...SIN_RECARGA_AUTOMATICA,
     queryFn: async () => datos(await api.GET("/api/v1/facturables/cuentas")),
   });
 }

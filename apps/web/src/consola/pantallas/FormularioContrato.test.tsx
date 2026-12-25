@@ -253,6 +253,9 @@ describe("FormularioContrato", () => {
       const seccion = within(screen.getByRole("group", { name: "Formato de reporte" }));
       const error = seccion.getByText("Debe ser sí o no");
       expect(casilla().compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // IN-04: la ayuda y el error se oyen al llegar a la casilla.
+      expect(casilla()).toHaveAccessibleDescription(/^Debe ser sí o no Sale cada día hacia las 7:00/);
+      expect(casilla()).toHaveAttribute("aria-invalid", "true");
     });
 
     it("un estado heredado que ya no se factura se ve, no se cambia solo y muestra el error de la API", async () => {
