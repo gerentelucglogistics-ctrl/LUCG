@@ -221,3 +221,30 @@ describe("rutas de la consola: conector IMILE (fase 3.5.1, D-03, D-04)", () => {
     expect(rutasConsola.filter((r) => r.seccion === "Liquidación").every((r) => r.conector === undefined)).toBe(true);
   });
 });
+
+describe("rutas de la consola: sección Reportes (4.2, D-05)", () => {
+  const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+
+  it.each([
+    ["reportes/diario", "Reporte diario", false],
+  ])("%s («%s») pide reportes.ver y oculta=%s", (path, texto, oculta) => {
+    const ruta = porPath(path);
+    expect(ruta?.seccion).toBe("Reportes");
+    expect(ruta?.texto).toBe(texto);
+    expect(ruta?.permiso).toBe("reportes.ver");
+    expect(Boolean(ruta?.oculta)).toBe(oculta);
+    // Vale para cualquier cuenta.
+    expect(ruta?.conector).toBeUndefined();
+  });
+
+  it("va entre «Rutas» y «Administración»", () => {
+    expect(indice("rutas/vehiculos")).toBeLessThan(indice("reportes/diario"));
+    expect(indice("reportes/diario")).toBeLessThan(indice("cuentas"));
+  });
+
+  it("no cambia el índice de quien además ve reportes", () => {
+    const coordinador = ["envios.ver", "reportes.ver"];
+    const primera = rutasConsola.find((r) => !r.oculta && (!r.permiso || coordinador.includes(r.permiso)));
+    expect(primera?.path).toBe("envios");
+  });
+});

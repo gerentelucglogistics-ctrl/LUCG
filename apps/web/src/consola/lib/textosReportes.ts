@@ -41,6 +41,13 @@ export function estadoReconteo(codigo: EstadoReconteo, diferencias: number): Est
   return ESTADO_RECONTEO[codigo]?.(diferencias) ?? ESTADO_DESCONOCIDO;
 }
 
+/** Opciones del filtro de la lista: el reconteo sin el número de diferencias. */
+export const FILTRO_RECONTEO: Record<EstadoReconteo, string> = {
+  PENDIENTE: "Pendiente",
+  COINCIDE: "Coincide",
+  CON_DIFERENCIAS: "Con diferencias",
+};
+
 const SITUACION: Record<SituacionDiferencia, string> = {
   SOLO_REPORTE: "Solo en el reporte",
   SOLO_RECONTEO: "Solo en el reconteo",
