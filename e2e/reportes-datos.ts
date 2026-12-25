@@ -35,13 +35,50 @@ export function diaSiguiente(dia: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Contrato nuevo desde el día siguiente a `dia`, con el reporte apagado (D-19). */
-export async function apagarDesdeManana(page: Page, cuentaId: string, dia: string): Promise<void> {
-  await escribir(page, "POST", `/api/v1/cuentas/${cuentaId}/contratos`, {
-    ...MODALIDAD,
-    vigente_desde: diaSiguiente(dia),
-    formato_reporte: { envio_diario: false },
-  });
+/** Cuentas creadas por la prueba en curso que aún pueden quedar enviando: las apaga `apagarPendientes`. */
+const porApagar = new Set<string>();
+
+/**
+ * Contrato nuevo desde mañana (la fecha de Bogotá de este momento, no la del inicio de la prueba) con el reporte apagado
+ * (D-19). Si el contrato abierto ya lo tiene apagado no crea otro: sirve para reintentar.
+ */
+export async function apagarDesdeManana(page: Page, cuentaId: string): Promise<void> {
+  const ruta = `/api/v1/cuentas/${cuentaId}/contratos`;
+  const contratos = await apiConSesion<{ vigente_hasta: string | null; formato_reporte: { envio_diario?: boolean } }[]>(
+    page,
+    "GET",
+    ruta,
+  );
+  if (contratos.find((c) => c.vigente_hasta === null)?.formato_reporte.envio_diario !== false) {
+    await escribir(page, "POST", ruta, {
+      ...MODALIDAD,
+      vigente_desde: diaSiguiente(hoyBogota()),
+      formato_reporte: { envio_diario: false },
+    });
+  }
+  porApagar.delete(cuentaId);
+}
+
+/** Para `afterEach`: ninguna cuenta de la prueba queda enviando (T-4.2-53). Si alguna no se pudo apagar, lanza. */
+export async function apagarPendientes(page: Page): Promise<void> {
+  let fallo: unknown;
+  for (const cuentaId of [...porApagar]) {
+    for (let intento = 1; porApagar.has(cuentaId); intento++) {
+      try {
+        // La prueba pudo dejar la página en otra parte: la sesión se lee de la consola.
+        await page.goto("/consola");
+        await apagarDesdeManana(page, cuentaId);
+      } catch (error) {
+        if (intento < 3) await new Promise((r) => setTimeout(r, 2_000 * intento));
+        else {
+          fallo = error;
+          porApagar.delete(cuentaId);
+          console.error(`la cuenta de prueba ${cuentaId} quedó con el reporte encendido`);
+        }
+      }
+    }
+  }
+  if (fallo) throw fallo;
 }
 
 /** Relación .csv como la guarda Excel es-CO (BOM, `;`): un envío de un bulto por código, en Apartadó. */
@@ -90,8 +127,8 @@ async function recibirEnvios(page: Page, c: CorridaRutas, cuentaId: string): Pro
 }
 
 /**
- * Cuenta con el reporte encendido y sus envíos recibidos hoy. La página ya debe tener la sesión. Si algo falla después de
- * crearla, la cuenta queda apagada desde mañana antes de propagar el error.
+ * Cuenta con el reporte encendido y sus envíos recibidos hoy. La página ya debe tener la sesión. La cuenta queda anotada
+ * para `apagarPendientes` apenas se crea.
  */
 export async function prepararReporte(page: Page): Promise<Reporte> {
   const dia = hoyBogota();
@@ -109,14 +146,8 @@ export async function prepararReporte(page: Page): Promise<Reporte> {
     nombre: c.nombreCuenta,
     contrato_inicial: { ...MODALIDAD, vigente_desde: dia, formato_reporte: { envio_diario: true } },
   });
-  try {
-    await escribir(page, "PATCH", `/api/v1/cuentas/${cuentaId}`, { correos_notificacion: [CORREO_PRUEBA_PROVEEDOR] });
-    const guias = await recibirEnvios(page, c, cuentaId);
-    return { cuentaId, nombreCuenta: c.nombreCuenta, guias, dia };
-  } catch (error) {
-    await apagarDesdeManana(page, cuentaId, dia).catch(() =>
-      console.warn("la cuenta de prueba quedó con el reporte encendido"),
-    );
-    throw error;
-  }
+  porApagar.add(cuentaId);
+  await escribir(page, "PATCH", `/api/v1/cuentas/${cuentaId}`, { correos_notificacion: [CORREO_PRUEBA_PROVEEDOR] });
+  const guias = await recibirEnvios(page, c, cuentaId);
+  return { cuentaId, nombreCuenta: c.nombreCuenta, guias, dia };
 }

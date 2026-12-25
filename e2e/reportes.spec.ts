@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect } from "./bypass";
 import { haySesion, testConSesion as test } from "./consola";
-import { apagarDesdeManana, diaSiguiente, prepararReporte, TOTAL_ENVIOS } from "./reportes-datos";
+import { apagarDesdeManana, apagarPendientes, diaSiguiente, prepararReporte, TOTAL_ENVIOS } from "./reportes-datos";
 
 // Reporte diario y facturables de punta a punta por la consola (R52; plan 04.2-21). local y dev: una cuenta se apaga por la
 // consola y otra por la API, y con la segunda se revisan los facturables y la lista de reportes. Solo local: se emite el
@@ -15,6 +15,8 @@ import { apagarDesdeManana, diaSiguiente, prepararReporte, TOTAL_ENVIOS } from "
 const api = process.env.BASE_URL_API;
 const MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const CASILLA = "Enviar el reporte diario por correo";
+/** Contra dev, la lista de facturables y su verificación tardan más que la espera por defecto. */
+const LENTO = { timeout: 15_000 };
 
 test.use({ screenshot: "off", trace: "off", video: "off" });
 test.setTimeout(180_000);
@@ -23,6 +25,12 @@ test.beforeEach(() => {
   test.skip(!haySesion(), "sin sesión de e2e (el setup se omitió por falta de variables)");
   if (test.info().project.name === "dev") expect(api, "falta BASE_URL_API en el proyecto dev").toBeTruthy();
   test.skip(!api, "falta BASE_URL_API");
+});
+
+// Corre también si la prueba falló o venció, con su propio tiempo (T-4.2-53).
+test.afterEach(async ({ page }) => {
+  test.setTimeout(90_000);
+  await apagarPendientes(page);
 });
 
 /** Selector «Cuenta» de la pantalla (no el del marco de la consola). */
@@ -70,38 +78,28 @@ function emitir(cuentaId: string, dia: string, ahora: string): string {
 test("apagar el reporte de una cuenta por la consola: rige desde mañana", async ({ page }) => {
   await page.goto("/consola");
   const r = await prepararReporte(page);
-  let apagada = false;
-  try {
-    await page.goto(`/consola/cuentas/${r.cuentaId}?pestana=contratos`);
-    const contratos = page.getByRole("table", { name: "Contratos de la cuenta" });
-    const fila = (estado: string) =>
-      contratos.getByRole("row").filter({ has: page.getByRole("cell", { name: estado, exact: true }) });
-    await expect(fila("Vigente").getByRole("cell", { name: "Sí", exact: true })).toBeVisible();
+  await page.goto(`/consola/cuentas/${r.cuentaId}?pestana=contratos`);
+  const contratos = page.getByRole("table", { name: "Contratos de la cuenta" });
+  const fila = (estado: string) =>
+    contratos.getByRole("row").filter({ has: page.getByRole("cell", { name: estado, exact: true }) });
+  await expect(fila("Vigente").getByRole("cell", { name: "Sí", exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "Nuevo contrato", exact: true }).click();
-    const nuevo = page.getByRole("dialog", { name: "Nuevo contrato" });
-    await nuevo.getByLabel("Vigente desde", { exact: true }).fill(diaSiguiente(r.dia));
-    const casilla = nuevo.getByRole("checkbox", { name: CASILLA, exact: true });
-    // El contrato nuevo hereda el envío del abierto.
-    await expect(casilla).toBeChecked();
-    await casilla.click();
-    await expect(casilla).not.toBeChecked();
-    await nuevo.getByRole("button", { name: "Guardar contrato", exact: true }).click();
-    const programar = confirmacion(page, "Programar contrato");
-    await expect(programar).toContainText("la cuenta deja de recibir el reporte diario.");
-    await programar.getByRole("button", { name: "Programar contrato", exact: true }).click();
-    await expect(page.getByText("Contrato programado.")).toBeVisible();
-    apagada = true;
+  await page.getByRole("button", { name: "Nuevo contrato", exact: true }).click();
+  const nuevo = page.getByRole("dialog", { name: "Nuevo contrato" });
+  await nuevo.getByLabel("Vigente desde", { exact: true }).fill(diaSiguiente(r.dia));
+  const casilla = nuevo.getByRole("checkbox", { name: CASILLA, exact: true });
+  // El contrato nuevo hereda el envío del abierto.
+  await expect(casilla).toBeChecked();
+  await casilla.click();
+  await expect(casilla).not.toBeChecked();
+  await nuevo.getByRole("button", { name: "Guardar contrato", exact: true }).click();
+  const programar = confirmacion(page, "Programar contrato");
+  await expect(programar).toContainText("la cuenta deja de recibir el reporte diario.");
+  await programar.getByRole("button", { name: "Programar contrato", exact: true }).click();
+  await expect(page.getByText("Contrato programado.")).toBeVisible();
 
-    await expect(fila("Programado").getByRole("cell", { name: "No", exact: true })).toBeVisible();
-    await expect(fila("Vigente").getByRole("cell", { name: "Sí", exact: true })).toBeVisible();
-  } finally {
-    // Si la consola no llegó a apagarla, la cuenta no queda enviando todos los días (T-4.2-53).
-    if (!apagada)
-      await apagarDesdeManana(page, r.cuentaId, r.dia).catch(() =>
-        console.warn("la cuenta de prueba quedó con el reporte encendido"),
-      );
-  }
+  await expect(fila("Programado").getByRole("cell", { name: "No", exact: true })).toBeVisible();
+  await expect(fila("Vigente").getByRole("cell", { name: "Sí", exact: true })).toBeVisible();
   console.log(`reporte_cuenta=${r.cuentaId}`);
   console.log(`reporte_dia=${r.dia}`);
 });
@@ -109,7 +107,7 @@ test("apagar el reporte de una cuenta por la consola: rige desde mañana", async
 test("facturables del mes en curso en borrador y lista del reporte diario", async ({ page }) => {
   await page.goto("/consola");
   const r = await prepararReporte(page);
-  await apagarDesdeManana(page, r.cuentaId, r.dia);
+  await apagarDesdeManana(page, r.cuentaId);
   console.log(`reporte_ensayo=${r.cuentaId}`);
   const mes = r.dia.slice(0, 7);
 
@@ -120,12 +118,13 @@ test("facturables del mes en curso en borrador y lista del reporte diario", asyn
 
   await elegirCuenta(page, r.nombreCuenta);
   // Sin nada facturable, la pantalla abre en el mes actual.
-  await expect(page).toHaveURL(new RegExp(`periodo=${mes}`));
+  await expect(page).toHaveURL(new RegExp(`periodo=${mes}`), LENTO);
   const verificacion = page.getByRole("list", { name: "Verificación previa" });
   await expect(verificacion.getByRole("listitem").filter({ hasText: "El mes aún no termina" })).toContainText(
     "Bloquea la confirmación",
+    LENTO,
   );
-  await expect(page.getByRole("button", { name: "Confirmar lista", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Confirmar lista", exact: true })).toBeDisabled(LENTO);
 
   const respuesta = page.waitForResponse(
     (x) => x.url().endsWith(`/api/v1/facturables/${r.cuentaId}/${mes}/excel`) && x.request().method() === "GET",
@@ -159,7 +158,7 @@ test("el reporte de hoy emitido con el CLI: coincide, se descarga y se reenvía"
   test.skip(test.info().project.name !== "local", "el CLI con la hora de mañana solo corre contra la base local");
   await page.goto("/consola");
   const r = await prepararReporte(page);
-  await apagarDesdeManana(page, r.cuentaId, r.dia);
+  await apagarDesdeManana(page, r.cuentaId);
 
   const ahora = `${diaSiguiente(r.dia)}T07:00:00-05:00`;
   const primera = emitir(r.cuentaId, r.dia, ahora);
