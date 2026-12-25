@@ -981,7 +981,7 @@ Plans:
 
 Compuerta del hito H4 (se mide en 4.4): diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 5/23 plans executed
+**Plans:** 7/23 plans executed
 
 Plans:
 
@@ -990,8 +990,8 @@ Plans:
 - [x] 04.2-03-PLAN.md — (ola 1) interruptor del reporte en el contrato y rechazo de DEVUELTO_REMITENTE (API)
 - [x] 04.2-04-PLAN.md — (ola 2) pasos de la historia de un envío: fecha del hecho facturable y estado al cierre
 - [x] 04.2-05-PLAN.md — (ola 2) base del módulo reportes: contenidos, configuración y cuentas activas
-- [ ] 04.2-06-PLAN.md — (ola 3) contenido del reporte diario: movimientos, pendientes, totales y aviso de datos
-- [ ] 04.2-07-PLAN.md — (ola 3) borrador de la lista de facturables y mes destino
+- [x] 04.2-06-PLAN.md — (ola 3) contenido del reporte diario: movimientos, pendientes, totales y aviso de datos
+- [x] 04.2-07-PLAN.md — (ola 3) borrador de la lista de facturables y mes destino
 - [ ] 04.2-08-PLAN.md — (ola 4) reconteo independiente desde los eventos
 - [ ] 04.2-09-PLAN.md — (ola 4) Excel del reporte diario
 - [ ] 04.2-10-PLAN.md — (ola 4) verificación previa y confirmación de la lista de facturables
