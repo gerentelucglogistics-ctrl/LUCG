@@ -981,7 +981,7 @@ Plans:
 
 Compuerta del hito H4 (se mide en 4.4): diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 10/23 plans executed
+**Plans:** 12/23 plans executed
 
 Plans:
 
@@ -995,8 +995,8 @@ Plans:
 - [x] 04.2-08-PLAN.md — (ola 4) reconteo independiente desde los eventos
 - [x] 04.2-09-PLAN.md — (ola 4) Excel del reporte diario
 - [x] 04.2-10-PLAN.md — (ola 4) verificación previa y confirmación de la lista de facturables
-- [ ] 04.2-11-PLAN.md — (ola 5) emisión congelada del reporte, foto única, concurrencia y último día de una cuenta apagada
-- [ ] 04.2-12-PLAN.md — (ola 5) Excel de facturables
+- [x] 04.2-11-PLAN.md — (ola 5) emisión congelada del reporte, foto única, concurrencia y último día de una cuenta apagada
+- [x] 04.2-12-PLAN.md — (ola 5) Excel de facturables
 - [ ] 04.2-13-PLAN.md — (ola 6) correo del reporte diario, Excel guardado una vez y reenvío
 - [ ] 04.2-14-PLAN.md — (ola 6) API de facturables
 - [ ] 04.2-15-PLAN.md — (ola 7) trabajo de las 7:00, reconciliación y CLI para dev, con la lista de cuentas encendidas
