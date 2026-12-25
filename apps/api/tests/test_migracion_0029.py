@@ -163,9 +163,26 @@ def test_cabecera_de_la_migracion() -> None:
 
 def test_migracion_idempotente(conexion: Connection) -> None:
     sql = MIGRACION.read_text(encoding="utf-8").replace("%", "%%")  # psycopg: % es marcador
+    _notificacion_de_reporte(conexion)
+    # La 0029 rehace `notificaciones_origen` sin la columna de la 0030: los correos de reporte no caben.
+    # Se borran dentro de la transacción de la fixture, que siempre se revierte.
+    conexion.execute(text("delete from app.notificaciones where reporte_diario_id is not null"))
     conexion.exec_driver_sql(sql)
     conexion.exec_driver_sql(sql)
     assert conexion.execute(text("select count(*) from app.motivos_devolucion")).scalar_one() == 4
+
+
+def _notificacion_de_reporte(con: Connection) -> None:
+    """Un correo que solo tiene `reporte_diario_id`, como los que deja la 4.2 confirmados en la base."""
+    con.execute(
+        text(
+            "with r as (insert into app.reportes_diarios (cuenta_id, dia, contenido, huella, totales,"
+            " con_contenido, datos_hasta, datos_incompletos) values (:c, current_date, cast('{}' as jsonb),"
+            " repeat('a', 64), cast('{}' as jsonb), true, now(), false) returning id)"
+            " insert into app.notificaciones (cuenta_id, reporte_diario_id) select :c, id from r"
+        ),
+        {"c": _cuenta(con)},
+    )
 
 
 def test_catalogo_de_motivos(conexion: Connection) -> None:

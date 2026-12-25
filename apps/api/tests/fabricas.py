@@ -335,6 +335,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     _sembrar_evidencia(s, cuenta_id, usuarios["administrador"])
     _sembrar_conflicto(s, cuenta_id, usuarios["administrador"])
     _sembrar_devoluciones(s, cuenta_id, usuarios["administrador"])
+    _sembrar_reportes(s, cuenta_id, usuarios["administrador"])
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
@@ -558,3 +559,42 @@ def _sembrar_devoluciones(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) ->
         p,
     )
     s.execute(text("insert into app.notificaciones (cuenta_id, lote_devolucion_id) values (:c, :l)"), p)
+
+
+def _sembrar_reportes(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> None:
+    """Una fila por tabla de los reportes (0030) y la notificación del reporte, como `postgres` (solo
+    interna, ADR-036). El evento informado y el envío son los de la importación."""
+    p: dict[str, Any] = {"c": cuenta_id, "u": actor, "h": "0" * 64}
+    evento = s.execute(
+        text("select id, envio_id from app.eventos where cuenta_id = :c order by id limit 1"), p
+    ).one()
+    p["ev"], p["e"] = evento.id, evento.envio_id
+    p["r"] = s.execute(
+        text(
+            "insert into app.reportes_diarios (cuenta_id, dia, contenido, huella, totales, con_contenido,"
+            " datos_hasta, datos_incompletos) values (:c, current_date - 1, cast('{}' as jsonb), :h,"
+            " cast('{}' as jsonb), true, now(), false) returning id"
+        ),
+        p,
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.reporte_diario_eventos (evento_id, reporte_id, cuenta_id) values (:ev, :r, :c)"
+        ),
+        p,
+    )
+    p["l"] = s.execute(
+        text(
+            "insert into app.listas_facturables (cuenta_id, periodo, evento_facturable, contenido, huella,"
+            " confirmada_por) values (:c, '2026-09', 'ENTREGADO', cast('{}' as jsonb), :h, :u) returning id"
+        ),
+        p,
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.lista_facturable_envios (lista_id, cuenta_id, envio_id, clase, hecho_en)"
+            " values (:l, :c, :e, 'FACTURABLE', now())"
+        ),
+        p,
+    )
+    s.execute(text("insert into app.notificaciones (cuenta_id, reporte_diario_id) values (:c, :r)"), p)
