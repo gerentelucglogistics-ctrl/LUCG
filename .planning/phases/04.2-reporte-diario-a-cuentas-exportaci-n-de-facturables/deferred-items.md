@@ -11,3 +11,9 @@
   cambiarlas.
 - **`tests/liquidacion/test_generacion.py::test_pendientes_sin_repartidores`** falla con los repartidores e2e que quedan en la
   base local. Ya estaba en `deferred-items.md` de 3.5.2; lo resuelve `just db-reset`.
+
+## Plan 13
+
+- **El Excel guardado de un reporte no se puede regenerar.** Si se altera o se pierde en Storage, su sha256 ya está fijado y la
+  base no deja cambiarlo: el correo alterado queda FALLIDA con `INTEGRIDAD_REPORTE` y reenviar da lo mismo. El contenido
+  sigue congelado en la base. Nada en el código reescribe ni borra ese archivo, así que es poco probable.
