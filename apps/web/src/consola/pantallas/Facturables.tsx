@@ -1,13 +1,26 @@
-import { Aviso, Boton, EstadoLista, Selector, Tabla, TarjetaIndicador, type ColumnaTabla } from "@lucg/ui";
+import {
+  Aviso,
+  Boton,
+  DialogoConfirmacion,
+  EstadoLista,
+  ListaVerificacion,
+  Selector,
+  Tabla,
+  TarjetaIndicador,
+  type ColumnaTabla,
+} from "@lucg/ui";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useIntencion } from "../lib/clave";
 import { AvisoCerrado, ErrorCuentas, EstadoConsulta, LineaSinConexion, ListaPaginada, SinPermiso } from "../lib/componentes";
 import {
   pedirFacturablesXlsx,
+  useConfirmarFacturables,
   useCuentasFacturables,
   useFacturables,
   useMesesFacturables,
   usePorRevisar,
+  useYo,
 } from "../lib/consultas";
 import { descargar } from "../lib/descargar";
 import { ErrorApi } from "../lib/errores";
@@ -15,11 +28,14 @@ import { fechaHora } from "../lib/formato";
 import { ENLACE, SIN_CONEXION } from "../lib/textos";
 import {
   TEXTOS_FACTURABLES as T,
+  textoConfirmacion,
   textoErrorFacturables,
   textosSegunHecho,
   textoVerificacion,
+  type CodigoVerificacion,
 } from "../lib/textosFacturables";
 import { useEnLinea } from "../lib/useEnLinea";
+import { useNoQuedarEnPaginaVacia } from "../lib/useNoQuedarEnPaginaVacia";
 import { useParamsUrl } from "../lib/useParamsUrl";
 
 // Solo presentación (regla 5): cifras, verificación, qué bloquea, si se puede confirmar y la huella los da la API.
@@ -63,6 +79,8 @@ function Titulo({ children }: { children: string }) {
 function PorRevisar({ cuentaId, periodo, total }: { cuentaId: string; periodo: string; total: number }) {
   const { poner, posicion, conCuenta } = useParamsUrl();
   const consulta = usePorRevisar(cuentaId, periodo, posicion);
+  const irA = (p: number) => poner({ posicion: String(p) });
+  useNoQuedarEnPaginaVacia(consulta.data, posicion, irA);
   const { guia, corregido, motivo } = columnasRevision(conCuenta);
   return (
     <section className="flex flex-col gap-3">
@@ -80,7 +98,7 @@ function PorRevisar({ cuentaId, periodo, total }: { cuentaId: string; periodo: s
           motivo,
         ]}
         claveFila={(f) => f.envio_id}
-        alPaginar={(p) => poner({ posicion: String(p) })}
+        alPaginar={irA}
         vacio={{
           titulo: textoVerificacion({ codigo: "ENVIOS_POR_REVISAR", cumplido: true, conteo: 0 }),
           instruccion: T.ayudaPorRevisar,
@@ -145,25 +163,110 @@ function Cifras({ lista }: { lista: Lista }) {
   );
 }
 
+/** Los enlaces de un ítem pendiente; el de importaciones lleva la cuenta elegida aquí, no la del encabezado. */
+function EnlaceVerificacion({ cuentaId, item }: { cuentaId: string; item: Lista["verificacion"][number] }) {
+  const { params, conCuenta } = useParamsUrl();
+  let destino: { a: string; texto: string };
+  if (item.codigo === "MES_ANTERIOR_SIN_CONFIRMAR" && item.periodo) {
+    const siguiente = new URLSearchParams(params);
+    siguiente.set("periodo", item.periodo);
+    siguiente.delete("posicion");
+    destino = { a: `/consola/reportes/facturables?${siguiente}`, texto: T.irAMes(item.periodo) };
+  } else if (item.codigo === "IMPORTACIONES_SIN_TERMINAR") {
+    destino = { a: `/consola/imile/importaciones?${new URLSearchParams({ cuenta: cuentaId })}`, texto: T.verImportaciones };
+  } else if (item.codigo === "CONFLICTOS_ABIERTOS") {
+    destino = { a: `/consola/rutas/conflictos${conCuenta}`, texto: T.verConflictos };
+  } else {
+    return null;
+  }
+  return (
+    <Link to={destino.a} className={ENLACE}>
+      {destino.texto}
+    </Link>
+  );
+}
+
+function Verificacion({ lista }: { lista: Lista }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <Titulo>{T.verificacion}</Titulo>
+      <ListaVerificacion
+        etiqueta={T.verificacion}
+        textoBloqueo={T.bloqueaConfirmacion}
+        items={lista.verificacion.map((i) => ({
+          clave: i.codigo,
+          texto: textoVerificacion(i),
+          cumplido: i.cumplido,
+          bloquea: i.bloquea,
+          detalle: i.cumplido ? undefined : <EnlaceVerificacion cuentaId={lista.cuenta.id} item={i} />,
+        }))}
+      />
+    </section>
+  );
+}
+
+/** Bloqueos del 409 (`extra.bloqueos`); una forma inesperada se ignora. */
+function bloqueosDe(e: unknown): { codigo: CodigoVerificacion; conteo: number }[] {
+  const lista = e instanceof ErrorApi && e.message === "LISTA_BLOQUEADA" ? e.extra?.bloqueos : undefined;
+  if (!Array.isArray(lista)) return [];
+  return lista.filter((b) => typeof b?.codigo === "string" && typeof b.conteo === "number");
+}
+
+function FalloConfirmar({ error }: { error: unknown }) {
+  const bloqueos = bloqueosDe(error);
+  return (
+    <Aviso tipo="error">
+      <span className="block">{textoErrorFacturables(error, T.falloConfirmar)}</span>
+      {bloqueos.length > 0 ? (
+        <ul className="mt-1 list-disc pl-5">
+          {bloqueos.map((b) => (
+            <li key={b.codigo}>{textoVerificacion({ ...b, cumplido: false })}</li>
+          ))}
+        </ul>
+      ) : null}
+    </Aviso>
+  );
+}
+
 /** Un mes de una cuenta. Se monta con `key`: avisos y diálogo no se heredan a otro mes ni a otra cuenta. */
 function Mes({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
   const enLinea = useEnLinea();
+  const puedeConfirmar = useYo().data?.permisos.includes("facturables.confirmar") ?? false;
   const consulta = useFacturables(cuentaId, periodo);
+  const confirmar = useConfirmarFacturables(cuentaId, periodo);
+  const intencion = useIntencion();
   const [falloDescarga, setFalloDescarga] = useState<string | null>(null);
+  /** La lista que la persona está viendo en el diálogo: su huella es la que viaja, aunque detrás llegue otra. */
+  const [aConfirmar, setAConfirmar] = useState<Lista | null>(null);
 
-  const lista = consulta.data;
+  // La respuesta de confirmar manda mientras la consulta se refresca.
+  const lista = confirmar.data ?? consulta.data;
+  // Si la lista ya quedó confirmada (también por otra persona), el fallo del intento no viene al caso.
+  const fallo = confirmar.isError && lista?.estado !== "CONFIRMADA" ? <FalloConfirmar error={confirmar.error} /> : null;
+
   // Con un refresco fallido no se descarga ni se confirma sobre cifras viejas.
-  if (!lista || consulta.isError) {
+  if (!lista || (consulta.isError && !confirmar.data)) {
     if (consulta.error instanceof ErrorApi && consulta.error.message === "INTEGRIDAD_REPORTE") {
       return <Aviso tipo="error">{T.huellaNoCoincide}</Aviso>;
     }
     return (
-      <EstadoConsulta consulta={{ ...consulta, data: undefined }} queCargar={T.queCargar} forma="tarjetas">
-        {() => null}
-      </EstadoConsulta>
+      <>
+        {fallo}
+        <EstadoConsulta consulta={{ ...consulta, data: undefined }} queCargar={T.queCargar} forma="tarjetas">
+          {() => null}
+        </EstadoConsulta>
+      </>
     );
   }
   const confirmada = lista.estado === "CONFIRMADA";
+  const conConfirmar = puedeConfirmar && !confirmada;
+  const vista = aConfirmar ?? lista;
+
+  function enviar() {
+    // La misma clave al reintentar la misma huella; otra huella es otra intención (regla 4).
+    const { huella } = vista;
+    confirmar.mutate({ huella, clave: intencion(huella).clave });
+  }
 
   function bajar() {
     setFalloDescarga(null);
@@ -178,9 +281,26 @@ function Mes({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
         <Boton variante="secundario" disabled={!enLinea} onClick={bajar}>
           {confirmada ? T.descargarExcel : T.descargarBorrador}
         </Boton>
+        {conConfirmar ? (
+          <Boton
+            ocupado={confirmar.isPending}
+            disabled={!lista.puede_confirmar || !enLinea || confirmar.isPending}
+            onClick={() => setAConfirmar(lista)}
+          >
+            {T.confirmar}
+          </Boton>
+        ) : null}
       </div>
+      {conConfirmar && !lista.puede_confirmar ? (
+        <div className="text-sm text-ink sm:text-right">
+          {lista.verificacion.some((i) => i.bloquea && !i.cumplido) ? <p>{T.resuelveBloqueos}</p> : null}
+          {lista.totales.envios === 0 ? <p>{T.sinFacturables}</p> : null}
+        </div>
+      ) : null}
       <LineaSinConexion />
       {falloDescarga ? <Aviso tipo="error">{falloDescarga}</Aviso> : null}
+      {fallo}
+      {confirmar.isSuccess ? <Aviso tipo="ok">{T.exito}</Aviso> : null}
       {confirmada && lista.confirmacion ? (
         <AvisoCerrado huella={lista.huella}>
           {T.confirmada(lista.confirmacion.confirmada_en, lista.confirmacion.confirmada_por_nombre)}
@@ -188,7 +308,25 @@ function Mes({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
       ) : (
         <Aviso tipo="info">{T.borrador}</Aviso>
       )}
+      {lista.verificacion.length > 0 ? <Verificacion lista={lista} /> : null}
       <Cifras lista={lista} />
+      <DialogoConfirmacion
+        abierto={aConfirmar !== null}
+        // Solo el botón de la pantalla lo abre: aquí solo llega el cierre.
+        alCambiarAbierto={() => setAConfirmar(null)}
+        titulo={T.tituloConfirmar(vista.periodo)}
+        cuerpo={textoConfirmacion({
+          cuenta: vista.cuenta.nombre,
+          envios: vista.totales.envios,
+          bultos: vista.totales.bultos_entregados,
+          porRevisar: vista.totales.por_revisar,
+          hecho: vista.hecho_facturado,
+        })}
+        textoVolver={T.seguirRevisando}
+        textoConfirmar={T.confirmar}
+        variante="principal"
+        alConfirmar={enviar}
+      />
     </>
   );
 }

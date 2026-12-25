@@ -31,6 +31,16 @@ const falla = (title: string, status: number, extra: Record<string, unknown> = {
 const UNO = { id: "c1", nombre: "Tienda Uno" };
 const DOS = { id: "c2", nombre: "Aliado Dos" };
 
+type Item = { codigo: string; cumplido: boolean; bloquea: boolean; conteo: number; periodo: string | null };
+const item = (codigo: string, extra: Partial<Item> = {}): Item => ({
+  codigo,
+  cumplido: true,
+  bloquea: true,
+  conteo: 0,
+  periodo: null,
+  ...extra,
+});
+
 function lista(extra: Record<string, unknown> = {}, totales: Record<string, number> = {}) {
   return {
     cuenta: UNO,
@@ -117,7 +127,7 @@ function Url() {
 }
 
 function abrir(consulta = "?cuenta_id=c1&cuenta=c9") {
-  renderConConsulta(
+  return renderConConsulta(
     <Routes>
       <Route
         path="/consola/reportes/facturables"
@@ -136,8 +146,9 @@ function abrir(consulta = "?cuenta_id=c1&cuenta=c9") {
 
 /** La lista del mes ya en pantalla. */
 async function cargada(consulta?: string) {
-  abrir(consulta);
+  const pantalla = abrir(consulta);
   await screen.findByRole("button", { name: /Descargar/ });
+  return pantalla;
 }
 
 const llamadas = (ruta: string) => GET.mock.calls.filter((c) => c[0] === ruta);
@@ -258,6 +269,18 @@ describe("cifras y secciones", () => {
     });
   });
 
+  it("una página de «Por revisar» que quedó vacía vuelve a una con filas", async () => {
+    actual = lista({}, { por_revisar: 1 });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, opciones: { params: { query: { posicion: number } } }) =>
+      ruta === POR_REVISAR && opciones.params.query.posicion > 0
+        ? ok({ total: 1, posicion: 50, limite: 50, items: [] })
+        : base(ruta, opciones),
+    );
+    await cargada("?cuenta_id=c1&periodo=2026-11&posicion=50");
+    expect(await screen.findByRole("table", { name: "Por revisar" })).toBeInTheDocument();
+  });
+
   it("confirmada: quién, cuándo, huella y «Corregidos después de confirmar»; sin botón de confirmar", async () => {
     actual = lista({
       estado: "CONFIRMADA",
@@ -363,5 +386,256 @@ describe("descarga", () => {
     act(() => onlineManager.setOnline(false));
     expect(screen.getByRole("button", { name: "Descargar borrador" })).toBeDisabled();
     expect(screen.getByText("Las acciones no están disponibles sin conexión.")).toBeInTheDocument();
+  });
+});
+
+const confirmar = () => screen.getByRole("button", { name: "Confirmar lista" });
+const dialogo = () => within(screen.getByRole("alertdialog"));
+const enviado = (n: number) => POST.mock.calls[n]![1];
+const clave = (n: number) => enviado(n).params.header["Idempotency-Key"] as string;
+const confirmada = (extra: Record<string, unknown> = {}) =>
+  lista({
+    estado: "CONFIRMADA",
+    puede_confirmar: false,
+    confirmacion: { confirmada_en: HORA, confirmada_por_nombre: "Ana Coordinadora" },
+    ...extra,
+  });
+const AVISO_CONFIRMADA = "Lista confirmada el 2026-12-02 09:15 por Ana Coordinadora. No cambia ni se vuelve a abrir.";
+
+async function confirmarEnElDialogo() {
+  await userEvent.click(confirmar());
+  await userEvent.click(dialogo().getByRole("button", { name: "Confirmar lista" }));
+}
+/** Espera a que llegue el perfil: sin él no hay botón. */
+async function conBoton() {
+  const pantalla = await cargada();
+  await screen.findByRole("button", { name: "Confirmar lista" });
+  return pantalla;
+}
+
+describe("verificación previa", () => {
+  const pendientes = [
+    item("MES_NO_TERMINADO", { cumplido: false }),
+    item("MES_ANTERIOR_SIN_CONFIRMAR", { cumplido: false, conteo: 1, periodo: "2026-10" }),
+    item("IMPORTACIONES_SIN_TERMINAR", { cumplido: false, conteo: 2 }),
+    item("CONFLICTOS_ABIERTOS", { cumplido: false, conteo: 1, bloquea: false }),
+    item("ENVIOS_POR_REVISAR", { cumplido: false, conteo: 3, bloquea: false }),
+  ];
+  const verificacion = () => within(screen.getByRole("list", { name: "Verificación previa" }));
+
+  it("los cinco ítems pendientes, con sus enlaces y la marca de los que bloquean", async () => {
+    actual = lista({ verificacion: pendientes, puede_confirmar: false });
+    await conBoton();
+    const items = verificacion().getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual([
+      "Pendiente: El mes aún no terminaBloquea la confirmación",
+      "Pendiente: Hay 1 mes anterior por confirmarBloquea la confirmaciónIr a octubre de 2026",
+      "Pendiente: 2 importaciones sin terminarBloquea la confirmaciónVer importaciones",
+      "Pendiente: 1 conflicto abierto puede cambiar esta listaVer conflictos de todas las cuentas",
+      "Pendiente: 3 envíos por revisar no suman",
+    ]);
+    // Las importaciones son las de la cuenta elegida aquí, no la del encabezado.
+    expect(screen.getByRole("link", { name: "Ver importaciones" })).toHaveAttribute(
+      "href",
+      "/consola/imile/importaciones?cuenta=c1",
+    );
+    expect(screen.getByRole("link", { name: "Ver conflictos de todas las cuentas" })).toHaveAttribute(
+      "href",
+      "/consola/rutas/conflictos?cuenta=c9",
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Ir a octubre de 2026" }));
+    await waitFor(() => expect(parametros(LISTA).at(-1)).toEqual({ path: { cuenta_id: "c1", periodo: "2026-10" } }));
+    expect(screen.getByTestId("url")).toHaveTextContent("cuenta_id=c1");
+    expect(screen.getByTestId("url")).toHaveTextContent("cuenta=c9");
+  });
+
+  it("los cumplidos se dicen y no traen enlaces", async () => {
+    actual = lista({ verificacion: pendientes.map((i) => ({ ...i, cumplido: true })) });
+    await conBoton();
+    expect(verificacion().getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Cumplido: El mes ya terminó",
+      "Cumplido: Los meses anteriores están confirmados",
+      "Cumplido: Las importaciones terminaron",
+      "Cumplido: No hay conflictos abiertos",
+      "Cumplido: No hay envíos por revisar",
+    ]);
+    expect(verificacion().queryByRole("link")).not.toBeInTheDocument();
+    expect(confirmar()).toBeEnabled();
+    expect(screen.queryByText(/para poder confirmar|para confirmar en este mes/)).not.toBeInTheDocument();
+  });
+
+  it("con un bloqueo el botón queda deshabilitado y dice por qué", async () => {
+    actual = lista({ verificacion: [pendientes[0]], puede_confirmar: false });
+    await conBoton();
+    expect(confirmar()).toBeDisabled();
+    expect(
+      screen.getByText("Resuelve los bloqueos de la verificación para poder confirmar la lista."),
+    ).toBeInTheDocument();
+  });
+
+  it("con cero facturables el botón queda deshabilitado y dice por qué", async () => {
+    actual = lista({ puede_confirmar: false }, { envios: 0 });
+    await conBoton();
+    expect(confirmar()).toBeDisabled();
+    expect(screen.getByText("No hay envíos facturables para confirmar en este mes.")).toBeInTheDocument();
+  });
+
+  it("sin «facturables.confirmar» el botón no existe", async () => {
+    permisos = ["facturables.ver"];
+    actual = lista({ verificacion: [pendientes[0]], puede_confirmar: false });
+    await cargada();
+    await waitFor(() => expect(llamadas("/api/v1/yo")).toHaveLength(1));
+    expect(screen.queryByRole("button", { name: "Confirmar lista" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/para poder confirmar/)).not.toBeInTheDocument();
+  });
+});
+
+describe("confirmar la lista", () => {
+  beforeEach(() => {
+    POST.mockImplementation(async () => {
+      actual = confirmada();
+      return ok(actual);
+    });
+  });
+
+  it("el diálogo dice cuenta, mes y cifras; al volver no confirma y el foco regresa al botón", async () => {
+    await conBoton();
+    await userEvent.click(confirmar());
+    expect(dialogo().getByRole("heading", { name: "Confirmar facturables de noviembre de 2026" })).toBeInTheDocument();
+    expect(
+      dialogo().getByText(
+        "Tienda Uno: 40 envíos y 52 bultos entregados. La lista queda fija y no se puede cambiar ni volver a abrir. " +
+          "Lo que llegue después entra en el siguiente mes por confirmar.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(dialogo().getByRole("button", { name: "Seguir revisando" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(confirmar()).toHaveFocus();
+    expect(POST).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ envios: 1, bultos_entregados: 1, por_revisar: 1 }, true, /^Tienda Uno: 1 envío y 1 bulto entregado\. .*1 envío por revisar queda por fuera\.$/],
+    [{ por_revisar: 2 }, true, /2 envíos por revisar quedan por fuera\.$/],
+    [{}, false, /^Tienda Uno: 40 envíos\. La lista queda fija/],
+  ])("cuerpo con %o y entrega=%s", async (totales, esEntrega, cuerpo) => {
+    actual = lista({ hecho_facturado: { codigo: "X", nombre: "En ruta", es_entrega: esEntrega } }, totales);
+    await conBoton();
+    await userEvent.click(confirmar());
+    expect(dialogo().getByText(cuerpo)).toBeInTheDocument();
+  });
+
+  it("manda la huella que se veía y pasa a la vista confirmada, sin cambiar de mes", async () => {
+    // Al confirmar, el mes por el que abriría la pantalla cambia.
+    POST.mockImplementation(async () => {
+      actual = confirmada();
+      meses = { ...meses, periodo_inicial: "2026-12" };
+      meses.meses.push({ periodo: "2026-12", estado: "BORRADOR", facturables: 4 });
+      return ok(actual);
+    });
+    await conBoton();
+    await confirmarEnElDialogo();
+    expect(await screen.findByText("Lista de facturables confirmada.")).toBeInTheDocument();
+    expect(enviado(0)).toMatchObject({
+      params: { path: { cuenta_id: "c1", periodo: "2026-11" } },
+      body: { huella: "a".repeat(64) },
+    });
+    expect(clave(0)).toBeTruthy();
+    expect(screen.getByText(AVISO_CONFIRMADA)).toBeInTheDocument();
+    expect(screen.getByText("a".repeat(64))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Descargar Excel" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirmar lista" })).not.toBeInTheDocument();
+    expect(selector("Mes")).toHaveTextContent("noviembre de 2026");
+  });
+
+  it("si la lista cambia con el diálogo abierto, viaja la huella que se veía", async () => {
+    const { cliente } = await conBoton();
+    await userEvent.click(confirmar());
+    actual = lista({ huella: "b".repeat(64) }, { envios: 77 });
+    await act(() => cliente.invalidateQueries());
+    await waitFor(() => expect(llamadas(LISTA)).toHaveLength(2));
+    expect(dialogo().getByText(/^Tienda Uno: 40 envíos/)).toBeInTheDocument();
+    await userEvent.click(dialogo().getByRole("button", { name: "Confirmar lista" }));
+    expect(enviado(0).body).toEqual({ huella: "a".repeat(64) });
+  });
+
+  it("LISTA_CAMBIO: avisa, recarga las cifras, sigue en borrador y no confirma sola; luego manda la nueva", async () => {
+    POST.mockImplementationOnce(async () => {
+      actual = lista({ huella: "b".repeat(64) }, { envios: 77 });
+      return falla("LISTA_CAMBIO", 409);
+    });
+    await conBoton();
+    await confirmarEnElDialogo();
+    expect(
+      await screen.findByText(
+        "La lista cambió mientras la revisabas y no se confirmó. Revisa las cifras nuevas y confirma otra vez.",
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("77")).toBeInTheDocument();
+    expect(screen.getByText(/^Borrador:/)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(POST).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(confirmar()).toBeEnabled());
+    await confirmarEnElDialogo();
+    expect(enviado(1).body).toEqual({ huella: "b".repeat(64) });
+    expect(clave(1)).not.toBe(clave(0));
+    expect(await screen.findByText("Lista de facturables confirmada.")).toBeInTheDocument();
+    expect(screen.queryByText(/La lista cambió/)).not.toBeInTheDocument();
+  });
+
+  it("LISTA_BLOQUEADA: dice los bloqueos que devolvió la API", async () => {
+    POST.mockResolvedValue(
+      falla("LISTA_BLOQUEADA", 409, {
+        extra: { bloqueos: [{ codigo: "IMPORTACIONES_SIN_TERMINAR", conteo: 1 }, "raro"] },
+      }),
+    );
+    await conBoton();
+    await confirmarEnElDialogo();
+    expect(await screen.findByText("1 importación sin terminar")).toBeInTheDocument();
+    expect(
+      screen.getByText("Resuelve los bloqueos de la verificación para poder confirmar la lista."),
+    ).toBeInTheDocument();
+  });
+
+  it("ya confirmada por otra persona: vista confirmada, sin error", async () => {
+    POST.mockImplementation(async () => {
+      actual = confirmada();
+      return falla("ERROR", 500);
+    });
+    await conBoton();
+    await confirmarEnElDialogo();
+    expect(await screen.findByText(AVISO_CONFIRMADA)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Lista de facturables confirmada.")).not.toBeInTheDocument();
+  });
+
+  it("error de red: su aviso y la misma clave al reintentar", async () => {
+    POST.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await conBoton();
+    await confirmarEnElDialogo();
+    expect(
+      await screen.findByText("No pudimos confirmar la lista. Revisa la conexión e inténtalo de nuevo."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(confirmar()).toBeEnabled());
+    await confirmarEnElDialogo();
+    expect(await screen.findByText("Lista de facturables confirmada.")).toBeInTheDocument();
+    expect(clave(1)).toBe(clave(0));
+  });
+
+  it("mientras responde el botón queda ocupado", async () => {
+    POST.mockReturnValue(new Promise(() => {}));
+    await conBoton();
+    await confirmarEnElDialogo();
+    expect(confirmar()).toBeDisabled();
+    expect(confirmar()).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("al cambiar de mes no se hereda el aviso", async () => {
+    POST.mockRejectedValue(new TypeError("Failed to fetch"));
+    await conBoton();
+    await confirmarEnElDialogo();
+    await screen.findByText(/^No pudimos confirmar la lista/);
+    await elegir("Mes", "octubre de 2026 (confirmada)");
+    expect(screen.queryByText(/^No pudimos confirmar la lista/)).not.toBeInTheDocument();
   });
 });
