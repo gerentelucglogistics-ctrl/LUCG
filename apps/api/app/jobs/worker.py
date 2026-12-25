@@ -7,18 +7,22 @@ import sentry_sdk
 from procrastinate.exceptions import AlreadyEnqueued
 from procrastinate.jobs import Job, JobDeferrer
 from procrastinate.retry import RetryDecision
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.correo import ProveedorCorreoNoDisponible, transporte_configurado
-from app.core.db import SessionLocal, conexion_caida
+from app.core.db import SessionLocal, conexion_caida, fijar_contexto
 from app.core.errors import ErrorDominio
 from app.core.observabilidad import iniciar_sentry
 from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
 from app.modules.conectores.imile.servicio import COMPLETADAS, marcar_fallida, procesar_importacion
 from app.modules.devoluciones import lotes as lotes_devolucion
+from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion import cargos_servicio
 from app.modules.recepcion import actas, notificaciones, relaciones
+from app.modules.reportes import archivo, diario
+from app.modules.reportes.errores import IntegridadReporte
 
 # Pitfall 8: el worker no importa app.main; inicializa Sentry por su cuenta (mismo init restrictivo).
 iniciar_sentry()
@@ -491,16 +495,17 @@ async def encolar_notificacion_async(notificacion_id: uuid.UUID) -> bool:
     return True
 
 
-def _encadenar_notificaciones(ids: Iterable[uuid.UUID]) -> None:
+def _encadenar_notificaciones(
+    ids: Iterable[uuid.UUID], aviso: str = "recepcion: no se pudo encolar el envío del acta"
+) -> None:
     """Encola el envío de cada notificación; nunca falla (Pitfall 6): `reintentar_notificaciones` repara un
-    encolado perdido. Un error se reporta a Sentry solo con el nombre de su tipo."""
+    encolado perdido. Un error se reporta a Sentry con `aviso` (dice de qué es; por omisión, del acta) y el
+    nombre de su tipo."""
     try:
         for nid in ids:
             encolar_notificacion(nid)
     except Exception as e:
-        sentry_sdk.capture_message(
-            f"recepcion: no se pudo encolar el envío del acta ({type(e).__name__})", level="warning"
-        )
+        sentry_sdk.capture_message(f"{aviso} ({type(e).__name__})", level="warning")
 
 
 @app.periodic(cron="*/5 * * * *")
@@ -554,7 +559,7 @@ def procesar_lote_devolucion(lote_id: str) -> None:
     pendientes, fallo = _sin_valores(procesar)
     if fallo is not None:
         raise fallo
-    _encadenar_notificaciones(pendientes or [])
+    _encadenar_notificaciones(pendientes or [], "devoluciones: no se pudo encolar el envío del lote")
 
 
 def _procesar_lote_de(lote_id: uuid.UUID) -> JobDeferrer:
@@ -596,4 +601,140 @@ def reconciliar_lotes_devolucion(timestamp: int) -> None:
         encolar_lote_devolucion_sync(lote_id)
 
 
-# Evidencias, reporte diario y demás jobs llegan con sus fases; el acta y su correo siguen ADR-024 y ADR-025.
+# --- reporte diario (D-05, D-06, D-19 de 4.2, ADR-036) ---------------------------------------------------
+
+#: Día de Bogotá en que este proceso ya avisó de los días que no se van a emitir.
+_dia_avisado: date | None = None
+#: Reportes que no coinciden con su huella: repetirlos no los arregla y este proceso no los vuelve a encolar.
+_reportes_no_integros: set[uuid.UUID] = set()
+
+
+@app.periodic(cron="*/10 * * * *")
+@app.task(name="reconciliar_reportes_diarios", queueing_lock="reconciliar_reportes_diarios")
+def reconciliar_reportes_diarios(timestamp: int) -> None:
+    """Encola lo que falta del reporte diario: la emisión de cada (cuenta, día), desde las 07:00 de Bogotá, y
+    el proceso de los reportes a medias (sin Excel o sin reconteo), a cualquier hora. El correo sin encolar lo
+    repara `reintentar_notificaciones`.
+
+    La hora es la PROGRAMADA del periódico. No es un cron de las 7:00 (D-06): barre la tabla, así un reinicio
+    o un despliegue no pierden el día; la garantía de un reporte por cuenta y día la da la base.
+    """
+    ahora = datetime.fromtimestamp(timestamp, UTC)
+
+    def revisar() -> tuple[list[tuple[uuid.UUID, date]], list[uuid.UUID]]:
+        with SessionLocal() as s:
+            fijar_contexto(s, None)
+            emisiones = diario.por_emitir(s, ahora=ahora)
+            a_medias = archivo.reportes_sin_excel(s, ahora=ahora) + diario.sin_reconteo(s, ahora=ahora)
+            _avisar_dias_perdidos(s, ahora)
+        return emisiones, list(dict.fromkeys(a_medias))
+
+    hallado, fallo = _sin_valores(revisar)
+    if fallo is not None:
+        raise fallo
+    emisiones, a_medias = hallado or ([], [])
+    for cuenta, dia in emisiones:  # del día más viejo al más nuevo
+        encolar_emision(cuenta, dia)
+    for reporte_id in a_medias:
+        if reporte_id not in _reportes_no_integros:
+            encolar_reporte(reporte_id)
+
+
+def _avisar_dias_perdidos(s: Session, ahora: datetime) -> None:
+    """D-19: los últimos días de cuentas apagadas que ya pasaron el plazo de recuperación. Una vez por día de
+    Bogotá y proceso, desde las 07:00, solo con el conteo."""
+    global _dia_avisado
+    local = ahora.astimezone(BOGOTA)
+    if local.hour < diario.HORA_REPORTE or _dia_avisado == local.date():
+        return
+    if perdidos := diario.dias_perdidos(s, ahora=ahora):
+        sentry_sdk.capture_message(
+            f"reportes: días que ya no se van a emitir: {perdidos}",
+            level="warning",
+            fingerprint=["reportes-dias-perdidos"],
+        )
+        _dia_avisado = local.date()
+
+
+@app.task(
+    name="emitir_reporte_diario",
+    retry=_ReintentoImportacion(max_attempts=_REINTENTOS_ACTA, wait=_ESPERA_REINTENTO_S),
+)
+def emitir_reporte_diario(cuenta_id: str, dia: str) -> None:
+    """Congela el reporte de (cuenta, día) con la hora de la base y, confirmado, encola
+    `procesar_reporte_diario`. Repetirlo no crea otro reporte ni otro correo. Un error sale solo con su código
+    (`FalloImportacion`); una colisión con otra emisión es pasajera y se reintenta."""
+
+    def emitir() -> None:
+        with diario.sesion_de_foto() as s:
+            emision = diario.emitir(
+                s, uuid.UUID(cuenta_id), date.fromisoformat(dia), ahora=diario.hora_de_la_base(s)
+            )
+        if emision is not None:  # después del commit de la foto
+            encolar_reporte(emision.reporte_id)
+
+    _, fallo = _sin_valores(emitir)
+    if fallo is not None:
+        raise fallo
+
+
+def encolar_emision(cuenta_id: uuid.UUID, dia: date) -> bool:
+    """Encola `emitir_reporte_diario`; True si encoló.
+
+    `queueing_lock` por cuenta y día: no se duplica. `lock` por cuenta: dos días de una cuenta nunca se
+    emiten a la vez (chocarían en los eventos informados, un error que no se reintenta).
+    """
+    cuenta = f"reporte_diario:{cuenta_id}"
+    try:
+        emitir_reporte_diario.configure(lock=cuenta, queueing_lock=f"{cuenta}:{dia.isoformat()}").defer(
+            cuenta_id=str(cuenta_id), dia=dia.isoformat()
+        )
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+@app.task(
+    name="procesar_reporte_diario",
+    retry=_ReintentoImportacion(max_attempts=_REINTENTOS_ACTA, wait=_ESPERA_REINTENTO_S),
+)
+def procesar_reporte_diario(reporte_id: str) -> None:
+    """Guarda el Excel del reporte (`archivo.procesar_reporte`), encola sus correos PENDIENTE y completa el
+    reconteo si falta. Reanudable. Un error sale solo con su código (`FalloImportacion`)."""
+    id_ = uuid.UUID(reporte_id)
+
+    def procesar() -> list[uuid.UUID]:
+        with SessionLocal() as s:
+            return archivo.procesar_reporte(s, id_)
+
+    def recontar() -> None:
+        with diario.sesion_de_foto() as s:
+            diario.recontar_pendiente(s, id_)
+
+    pendientes, fallo = _sin_valores(procesar)
+    if fallo is not None:
+        if fallo.codigo == IntegridadReporte().codigo:  # `procesar_reporte` no avisa: se avisa aquí
+            _reportes_no_integros.add(id_)
+            sentry_sdk.capture_message(
+                "reportes: el reporte no coincide con su huella",
+                level="error",
+                tags={"reporte_id": reporte_id},
+            )
+        raise fallo
+    _encadenar_notificaciones(pendientes or [], "reportes: no se pudo encolar el envío del reporte")
+    _, fallo = _sin_valores(recontar)
+    if fallo is not None:
+        raise fallo
+
+
+def encolar_reporte(reporte_id: uuid.UUID) -> bool:
+    """Encola `procesar_reporte_diario`; True si encoló (uno ya en cola no se duplica)."""
+    k = f"procesar_reporte_diario:{reporte_id}"
+    try:
+        procesar_reporte_diario.configure(lock=k, queueing_lock=k).defer(reporte_id=str(reporte_id))
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+# Evidencias y demás jobs llegan con sus fases; el acta y su correo siguen ADR-024 y ADR-025.
