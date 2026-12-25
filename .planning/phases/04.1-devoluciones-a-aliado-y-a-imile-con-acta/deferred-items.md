@@ -40,6 +40,4 @@ Vistos en Chromium al recorrer las pantallas; ninguno rompe el flujo.
 - Marco de la consola (anterior a 4.1): el encabezado muestra el id del usuario de prueba en vez de su nombre y a 412 px el
   selector «Cuenta» queda recortado y tapa parte del logo.
 - Detalle de un envío «Devuelto al remitente»: siguen saliendo «Retener» y «Corregir zona». No se probó qué responde la API.
-- «Reenviar» sin correos en la cuenta: el 409 SIN_DESTINATARIOS añade un segundo aviso que repite el de arriba.
-- «Confirmar recibo»: el error de un campo ya corregido sigue visible hasta volver a pulsar «Confirmar recibo».
 - Lista de lotes a 768 y 1024 px: la página queda 1 px más ancha que la ventana.
