@@ -1,0 +1,13 @@
+# Fase 4.2: hallazgos fuera del plan, sin arreglar
+
+## Pruebas de la API (orquestador, olas 1 a 4)
+
+- **`grant lucg_api to postgres` en cada prueba.** Lo ejecutan `tests/conftest.py`, `test_rls.py`, `test_rls_completa.py`,
+  `test_proyeccion_protegida.py`, `test_migracion_0007.py` y `test_migracion_0008.py`. Toma un bloqueo de todo el servidor
+  hasta el rollback: dos procesos de pytest a la vez se esperan entre sí. En una medición de tres grupos, evitarlo bajó el
+  tiempo de 38 a 21 s. Arreglo posible: darlo una vez por sesión y omitirlo si ya está. En serie, como en CI, no espera.
+- **Pruebas que cuentan tablas enteras.** Fallan si otro proceso confirma datos a la vez: `test_exhaustivo_db_*`,
+  `hojas_ruta/test_hojas.py`, `liquidacion/test_cli_liquidacion.py` y otras. En serie pasan. Impide usar `pytest-xdist` sin
+  cambiarlas.
+- **`tests/liquidacion/test_generacion.py::test_pendientes_sin_repartidores`** falla con los repartidores e2e que quedan en la
+  base local. Ya estaba en `deferred-items.md` de 3.5.2; lo resuelve `just db-reset`.
