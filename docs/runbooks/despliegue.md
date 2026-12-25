@@ -80,3 +80,17 @@ subdominio `notificaciones`; el apex y `www` no se tocan).
 - Sin estas variables, las actas se emiten igual, pero la notificación queda PENDIENTE (no se cuentan intentos) y el
   plazo de aceptación tácita no arranca.
 - Rotación: crear la clave nueva en Resend, reemplazar `RESEND_API_KEY` en Railway prod y luego revocar la anterior.
+
+## Reporte diario a cuentas (fase 4.2, ADR-036)
+
+El worker lo emite desde las 07:00 de Bogotá, solo para las cuentas que lo tengan encendido en su contrato.
+Desplegar no envía nada: nace apagado.
+
+- `TELEFONO_COORDINACION` va en los **dos** servicios, `api` y `worker`. Queda vacía hasta que LUCG dé el número; sin
+  ella el reporte no muestra ninguno. En prod la carga jaras97.
+- El nombre visible de `CORREO_REMITENTE` (hoy «LUCG Actas») sale también en el correo del reporte. Cambiarlo es
+  opcional y lo decide jaras97; la dirección y el dominio no cambian.
+- En dev **no se enciende ninguna cuenta real**: solo cuentas «E2E Reporte …» con `delivered@resend.dev` como único
+  destinatario. `just reportes-dev encendidas` lo comprueba (código 4 si hay otra).
+- Ensayo sin esperar a las 7:00: `just reportes-dev emitir --cuenta <uuid> --dia AAAA-MM-DD` (`--ahora` cambia la hora)
+  y `just reportes-dev estado --dia AAAA-MM-DD`. El CLI se niega en prod.
