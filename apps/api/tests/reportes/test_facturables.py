@@ -415,7 +415,7 @@ def test_una_historia_que_no_deriva_se_avisa_hasta_que_tenga_otro_evento(
 
 @pytest.mark.parametrize(
     "hecho",
-    [_en(11, 5, anio=2002), _en(1, 1, anio=1900), _en(12, 1, 0, 0), _en(11, 5, anio=2140)],
+    [_en(11, 5, anio=2002), _en(1, 1, anio=1900), _en(12, 1, 0, 10), _en(11, 5, anio=2140)],
     ids=["antes_de_2020", "excel_1900", "mes_posterior_al_registro", "despues_de_2099"],
 )
 def test_una_entrega_con_fecha_no_creible_va_a_por_revisar_del_mes_en_que_se_registro(

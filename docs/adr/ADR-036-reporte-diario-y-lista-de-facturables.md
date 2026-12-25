@@ -144,7 +144,8 @@ deshace.
   una lista confirmada, la lista no cambia: se avisa en ella y en «Por revisar» de la siguiente.
   Se avisa todo envío listado que hoy esté deshecho, sin comparar horas: así sale también la CORRECCION que se registró
   mientras se confirmaba.
-- **Fecha que no es creíble:** un hecho cuyo mes está fuera de 2020 a 2099, o es posterior al mes en que se registró, no va a
+- **Fecha que no es creíble:** un hecho cuyo mes está fuera de 2020 a 2099, o es posterior al mes en que se registró (con los
+  10 minutos que se le aceptan al reloj del teléfono), no va a
   facturables ni a devueltos. Sale en «Por revisar» del mes en que se registró (o el primero sin confirmar), con el motivo
   `FECHA_NO_CREIBLE`: «Su fecha no es correcta: muy antigua o posterior a su registro». Un hecho corregido o una historia que
   no se lee, con una fecha así, conservan su motivo y van también al mes del registro. Así un año errado en un archivo no

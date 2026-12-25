@@ -134,7 +134,7 @@ describe("textos fijos y mes", () => {
       "No suman",
       "Se informan, no suman",
     ]);
-    expect(T.ayudaPorRevisar).toBe("Una corrección deshizo el hecho que se cobraba. No suman mientras sigan así.");
+    expect(T.ayudaPorRevisar).toBe("No suman mientras sigan así. El motivo dice qué revisar en cada uno.");
     expect(T.resuelveBloqueos).toBe("Resuelve los bloqueos de la verificación para poder confirmar la lista.");
     expect(T.sinFacturables).toBe("No hay envíos facturables para confirmar en este mes.");
     expect([T.descargarBorrador, T.descargarExcel, T.confirmar, T.seguirRevisando, T.exito]).toEqual([

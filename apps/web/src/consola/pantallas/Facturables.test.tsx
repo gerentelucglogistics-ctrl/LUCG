@@ -320,7 +320,7 @@ describe("cifras y secciones", () => {
     await cargada();
     expect(screen.getByRole("heading", { level: 2, name: "Por revisar (1)" })).toBeInTheDocument();
     expect(
-      screen.getByText("Una corrección deshizo el hecho que se cobraba. No suman mientras sigan así."),
+      screen.getByText("No suman mientras sigan así. El motivo dice qué revisar en cada uno."),
     ).toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "Por revisar" })).toBeInTheDocument();
     expect(textos("Por revisar")).toEqual(["LUCG-000101", "—", "—", "2026-12-02 09:15", "Se corrigió a En bodega"]);

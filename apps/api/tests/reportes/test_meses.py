@@ -1,6 +1,6 @@
 """Mes destino de los facturables y límites del mes (D-10, D-15 de 4.2, ADR-036). Pruebas sin base."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -57,3 +57,10 @@ def test_el_ultimo_mes_valido_tiene_siguiente() -> None:
 )
 def test_el_mes_de_un_hecho_que_no_es_creible_es_none(hecho: datetime, mes: str | None) -> None:
     assert mes_del_hecho(hecho, datetime(2040, 11, 15, tzinfo=BOGOTA)) == mes
+
+
+@pytest.mark.parametrize(("minutos", "mes"), [(10, "2040-12"), (11, None)])
+def test_un_telefono_algo_adelantado_a_fin_de_mes_es_creible(minutos: int, mes: str | None) -> None:
+    """El servidor acepta la hora del teléfono con ese margen: la entrega no puede quedar sin cobrar."""
+    registrado = datetime(2040, 11, 30, 23, 59, tzinfo=BOGOTA)
+    assert mes_del_hecho(registrado + timedelta(minutes=minutos), registrado) == mes

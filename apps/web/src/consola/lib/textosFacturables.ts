@@ -135,7 +135,7 @@ export const TEXTOS_FACTURABLES = {
     motivo: "Motivo",
   },
   porRevisarTitulo: (n: number) => `Por revisar (${n})`,
-  ayudaPorRevisar: "Una corrección deshizo el hecho que se cobraba. No suman mientras sigan así.",
+  ayudaPorRevisar: "No suman mientras sigan así. El motivo dice qué revisar en cada uno.",
   corregidosTitulo: (n: number) => `Corregidos después de confirmar (${n})`,
   avisoCorregidos: (n: number) =>
     `${envios(n)} de esta lista se ${n === 1 ? "corrigió" : "corrigieron"} después de confirmarla. La lista no cambia: tenlo en cuenta al cobrar.`,
