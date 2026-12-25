@@ -36,6 +36,8 @@ CLASE_DE_EVENTO: Mapping[TipoEvento, CodigoMovimiento] = MappingProxyType(
         TipoEvento.ANULADO: _M.ANULADO,
     }
 )
+#: Marcar o quitar el daño no mueve el bulto: sigue recibido y su «Recibido» se puede deshacer después.
+_RECIBIDO = frozenset({EstadoOperativo.RECIBIDO_BODEGA, EstadoOperativo.CON_DIFERENCIA_RECEPCION})
 
 
 @dataclass(frozen=True)
@@ -105,7 +107,11 @@ def movimientos_nuevos(
         if p.conflicto:
             continue
         antes = {b.id: b.estado for b in p.antes.bultos}
-        cambiados = {b.id for b in p.despues.bultos if b.estado != antes[b.id]}
+        cambiados = {
+            b.id
+            for b in p.despues.bultos
+            if b.estado != antes[b.id] and not {b.estado, antes[b.id]} <= _RECIBIDO
+        }
         if p.hecho_en > cierre:
             for bulto in cambiados:
                 origen.pop(bulto, None)

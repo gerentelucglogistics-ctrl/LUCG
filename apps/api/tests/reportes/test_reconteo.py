@@ -235,6 +235,19 @@ def _recepcion_cerrada_y_deshecha(s: Session, a: Actores, c: uuid.UUID) -> Envio
     return envio
 
 
+def _danado(*correcciones: EstadoOperativo) -> Historia:
+    """Recibido y marcado dañado en el mismo acto; después, una corrección por destino."""
+
+    def historia(s: Session, a: Actores, c: uuid.UUID) -> Envio:
+        envio = crear(s, a, c, hora(0, 7)).recibir(hora(0, 8))
+        envio.registrar(T.DIFERENCIA_RECEPCION, hora(0, 8, 1), payload={"causa": "EMPAQUE_DANADO"})
+        for i, destino in enumerate(correcciones):
+            envio.corregir(destino, hora(0, 9 + i))
+        return envio
+
+    return historia
+
+
 def _fallidos(*correccion: EstadoOperativo, veces: int = 1) -> Historia:
     def historia(s: Session, a: Actores, c: uuid.UUID) -> Envio:
         envio = en_ruta(s, a, c)
@@ -303,6 +316,10 @@ def _llegada_tardia_corregida(s: Session, a: Actores, c: uuid.UUID) -> Envio:
         (_entrega_corregida_y_repetida, {RECIBIDOS, ENTREGADOS}),
         (_recepcion_deshecha, {PENDIENTES}),
         (_recepcion_cerrada_y_deshecha, {PENDIENTES}),
+        (_danado(), {RECIBIDOS, PENDIENTES}),
+        (_danado(E.GUIA_CREADA), {PENDIENTES}),
+        (_danado(E.RECIBIDO_BODEGA), {RECIBIDOS, PENDIENTES}),
+        (_danado(E.RECIBIDO_BODEGA, E.GUIA_CREADA), {PENDIENTES}),
         (_fallidos(), {RECIBIDOS, CON_NOVEDAD, PENDIENTES}),
         (_fallidos(E.EN_RUTA), {RECIBIDOS, PENDIENTES}),
         (_fallidos(E.EN_RUTA, veces=2), {RECIBIDOS, PENDIENTES}),
@@ -326,6 +343,10 @@ def _llegada_tardia_corregida(s: Session, a: Actores, c: uuid.UUID) -> Envio:
         "corregida_y_repetida",
         "recepcion_deshecha",
         "recepcion_cerrada_y_deshecha",
+        "danado",
+        "danado_y_deshecho",
+        "danado_sin_el_dano",
+        "danado_sin_el_dano_y_deshecho",
         "novedad",
         "novedad_deshecha",
         "dos_novedades_deshechas",
@@ -351,6 +372,7 @@ def test_mismos_envios_que_el_reporte(
 
     assert c.errores == ()
     assert totales_de(c, envio) == totales
+    assert comparar(c.contenido, contar(s, cuenta, c)).estado == "COINCIDE"
 
 
 # --- lo que no cuenta ---------------------------------------------------------------------------------
@@ -492,6 +514,22 @@ def test_correccion_registrada_despues_de_emitir_no_cambia_el_reconteo_de_ayer(
     assert conteo[ENTREGADOS] == {envio.id}
     hoy = coincide(s, cuenta, 1)
     assert totales_de(hoy, envio) == {PENDIENTES}
+
+
+def test_recepcion_con_dano_deshecha_despues_de_informar(
+    sesion_lucg: Session, actores: Actores, cuenta_con_reporte: uuid.UUID
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_con_reporte
+    envio = _danado()(s, actores, cuenta)
+    informar(s, cuenta, coincide(s, cuenta))
+    envio.corregir(E.GUIA_CREADA, hora(1, 10))
+
+    hoy = coincide(s, cuenta, 1)
+
+    (fila,) = hoy.contenido.movimientos
+    assert (fila.movimiento, fila.causa) == (CodigoMovimiento.CORRECCION, "Se corrigió: Recibido en bodega")
+    assert totales_de(hoy, envio) == {PENDIENTES}
+    assert comparar(hoy.contenido, contar(s, cuenta, hoy, 1)).estado == "COINCIDE"
 
 
 # --- comparación y diferencias ------------------------------------------------------------------------

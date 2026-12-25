@@ -49,6 +49,8 @@ Un movimiento entra si cumple las cuatro condiciones:
 - **«Registrada después»** marca un movimiento cuyo día es anterior al día cubierto. Conserva su fecha real (D-09).
 - **«Corrección»** sale solo cuando una CORRECCION deshace algo ya informado. Si lo deshecho nunca se informó, no sale
   ninguno de los dos. Una CORRECCION que registra una entrega sale como entrega.
+- Marcar o quitar el daño de un bulto recibido no es otro movimiento: sigue «Recibido», y deshacer después esa lectura deshace
+  la recepción.
 - El reporte emitido no cambia. Todo el cálculo se hace sobre una sola foto de la base (`REPEATABLE READ`), y «datos
   registrados hasta» es la hora de esa foto.
 
