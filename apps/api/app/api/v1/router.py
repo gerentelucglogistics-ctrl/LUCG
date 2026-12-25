@@ -20,6 +20,7 @@ from app.modules.legal import router as legal
 from app.modules.liquidacion import router as liquidacion
 from app.modules.novedades import router as novedades
 from app.modules.recepcion import router as recepcion
+from app.modules.reportes import router_facturables
 from app.modules.sync import router as sync
 from app.modules.usuarios import router as usuarios
 from app.modules.vehiculos import router as vehiculos
@@ -64,4 +65,6 @@ api_v1.include_router(novedades.router)
 api_v1.include_router(conflictos.router)
 # Fase 4.1, ADR-035: decisiones de devolución (/devoluciones).
 api_v1.include_router(devoluciones.router)
+# Fase 4.2, ADR-036: lista de facturables (/facturables).
+api_v1.include_router(router_facturables.router)
 # El módulo desechable de la prueba de campo de 0.3 se retiró en 3.2 (D-21); sus tablas se borran en 3.5.
