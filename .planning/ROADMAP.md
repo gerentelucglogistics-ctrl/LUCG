@@ -49,7 +49,7 @@ Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPho
 
 ## H4 Cierre del MVP (sem 16–18) — R50–R54
 
-- [ ] 4.1 Devoluciones a aliado y a IMILE con acta
+- [x] 4.1 Devoluciones a aliado y a IMILE con acta
 - [ ] 4.2 Reporte diario a cuentas; exportación de facturables
 - [ ] 4.3 PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 - [ ] 4.4 Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
@@ -936,7 +936,7 @@ Plans:
 
 Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 20/22 plans executed
+**Plans:** 21/22 plans executed
 
 Plans:
 
@@ -960,7 +960,7 @@ Plans:
 - [x] 04.1-18-PLAN.md — (ola 14) lote cerrado en la consola: acta, salida, correo y diferencias
 - [x] 04.1-19-PLAN.md — (ola 14) confirmar el recibo en la consola
 - [x] 04.1-20-PLAN.md — (ola 15) e2e del flujo completo, con 20 bultos y 19 recibidos
-- [ ] 04.1-21-PLAN.md — (ola 16) suite local desde cero, ciclo 1 en dev, migración y tope comprobados
+- [x] 04.1-21-PLAN.md — (ola 16) suite local desde cero, ciclo 1 en dev, migración y tope comprobados
 - [ ] 04.1-22-PLAN.md — (ola 17) trazabilidad, ciclo de documentos y promover-prod
 
 ### Phase 4.2: Reporte diario a cuentas; exportación de facturables

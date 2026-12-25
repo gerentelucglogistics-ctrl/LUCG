@@ -4,9 +4,9 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 4.1
 current_phase_name: Devoluciones a aliado y a IMILE con acta
-current_plan: 1
+current_plan: 22
 status: executing
-stopped_at: Phase 4.1 en ejecución (22 planes)
+stopped_at: Fase 4.1 completada en dev; siguiente 4.2
 last_updated: "2026-12-24T18:34:55.387Z"
 last_activity: 2026-12-24
 progress:
@@ -21,10 +21,20 @@ progress:
 
 ## Dónde vamos
 
+**Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev el 2026-12-24** (ADR-035): 22 planes en 17 olas,
+migración 0029 en dev por el ciclo 1 (PR #122). Sigue la 4.2 (reporte diario a cuentas y exportación de facturables).
+Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
+
+- Pendientes de una persona (no bloquean, ninguno hecho): la regla del bulto que no aparece en bodega (ADR-035, límites),
+  leer un acta firmada en papel (A5), un correo real de lote, revisar Sentry de dev y usar el lector en bodega.
+- Por confirmar (`riesgos-abiertos.md`): multa hasta el recibo (D-16), motivo CRC (A2), devolución desde diferencia,
+  recaudo pendiente y corrección de un lote cerrado.
+- **Fase nueva propuesta, la decide el desarrollador (no creada):** bulto que no aparece en bodega: cerrar el lote sin él
+  o declararlo perdido en bodega (`deferred-items.md` de 4.1).
+
 **Fase 3.5.2 (Contrato de API en e2e-dev, INSERTADA) completada en dev el 2026-12-24**: 7 planes en 6 olas, sin
 migraciones; ciclos en los PR #116, #117 y #118; promoción en el #119. Prod: run 51606956114, a la espera de jaras97.
-Sigue la 4.1: 22 planes en 17 olas, verificados el 2026-12-24 (`/gsd:execute-phase 4.1`). Ejecutor en opus para los planes 01, 03, 06, 09
-y 12; los planes 01 y 02 en serie, porque comparten la base local.
+La 4.1 ya se ejecutó (arriba).
 
 - El paso «Contrato de API (Schemathesis)» de e2e-dev prueba 127 operaciones (15 excluidas) con sesión y falla ante un 5xx:
   2743 casos y 0 respuestas 5xx en el ciclo 2.
@@ -661,27 +671,27 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.1 — Devoluciones a aliado y a IMILE con acta
+**Current focus:** Phase 4.2 — Reporte diario a cuentas; exportación de facturables
 
 ## Current Position
 
-Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — EXECUTING
-Plan: 1 of 22
+Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — COMPLETADA EN DEV
+Plan: 22 of 22
 **Current Phase:** 4.1
 **Current Phase Name:** Devoluciones a aliado y a IMILE con acta
-**Current Plan:** 1
+**Current Plan:** 22
 **Total Plans in Phase:** 22
-**Status:** Executing Phase 4.1
+**Status:** Fase 4.1 completada en dev
 **Last Activity:** 2026-12-24
-**Last Activity Description:** Phase 4.1 execution started
+**Last Activity Description:** Fase 4.1 completada en dev; siguiente 4.2
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
 **Last session:** 2026-12-24T16:22:17.412Z
-**Stopped at:** Phase 4.1 UI-SPEC approved
-**Resume File:** .planning/phases/04.1-devoluciones-a-aliado-y-a-imile-con-acta/04.1-UI-SPEC.md
+**Stopped at:** Fase 4.1 completada en dev
+**Resume File:** None
 
 ## Performance Metrics
 

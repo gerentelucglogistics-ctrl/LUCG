@@ -16,9 +16,6 @@
 - `registrar_evento` no valida la forma del payload de DEVUELTO (`recibo_id`, `fecha_recibo`). Hoy lo registra solo
   `devoluciones/recibos.py`, que siempre lo arma bien. Si otra puerta llega a hacerlo, la validación debe ir en
   `envios/servicio.py`, como la de SINIESTRO.
-- `docs/runbooks/despliegue.md`, «Contrato de API en dev»: dice 127 operaciones y que «Escrituras con 2xx» solo lista tres
-  rutas. Con 4.1 son 154, y la lista suma `POST /devoluciones/consulta`, que no escribe, y `POST /devoluciones/marcas`, que
-  con ids inexistentes solo guarda su clave de idempotencia. No es una alarma.
 
 ## Plan 13
 
@@ -39,5 +36,12 @@ Vistos en Chromium al recorrer las pantallas; ninguno rompe el flujo.
 
 - Marco de la consola (anterior a 4.1): el encabezado muestra el id del usuario de prueba en vez de su nombre y a 412 px el
   selector «Cuenta» queda recortado y tapa parte del logo.
-- Detalle de un envío «Devuelto al remitente»: siguen saliendo «Retener» y «Corregir zona». No se probó qué responde la API.
+- Detalle de un envío «Devuelto al remitente»: siguen saliendo «Retener» y «Corregir zona». La API los
+  rechaza (409 NADA_QUE_RETENER y ZONA_NO_CORREGIBLE) y el estado no cambia: `Envio.tsx` solo mira el permiso.
 - Lista de lotes a 768 y 1024 px: la página queda 1 px más ancha que la ventana.
+
+## Verificación de la fase
+
+- **Propuesta de fase: bulto que no aparece en bodega.** Un envío de varios bultos con uno perdido en bodega no se puede
+  devolver: el cierre exige escanear todos los devolvibles y el siniestro solo existe para lotes con salida. Falta decidir
+  si el lote se cierra sin ese bulto o si se declara perdido en bodega. Límite anotado en ADR-035.
