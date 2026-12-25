@@ -32,3 +32,14 @@
   no se bloquean (van a «Por revisar»), pero una fecha futura deja el envío como pendiente en el reporte diario hasta ese día.
   Arreglo posible: rechazar la fila con `ErrorFila` si la hora está fuera de un rango razonable. Es un cambio del conector, con
   sus fixtures.
+
+## Fase nueva propuesta, sin crear (D-18)
+
+- **WhatsApp por enlace del reporte diario.** Cierra la parte de R52 que corresponde a H4. Hoy el reporte solo sale por correo.
+
+## Pruebas y operación
+
+- **Ningún e2e confirma una lista de facturables con éxito:** solo se puede confirmar un mes terminado, y las cuentas de prueba
+  nacen el mismo día. Está probado en la API y en la consola por separado.
+- **El contrato de API en dev tardó 192 s de los 240 permitidos** en el ciclo 1. Al agregar rutas puede no alcanzar.
+- **Sentry de LUCG no es accesible desde la sesión del agente:** los errores nuevos de `web` en dev no se comprobaron.
