@@ -6,11 +6,12 @@ contrato: un contrato nuevo que conserva el interruptor no lo reinicia.
 """
 
 import uuid
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.plazos import BOGOTA
@@ -26,6 +27,14 @@ _ACTIVAS = text(
     " and (k.vigente_hasta is null or k.vigente_hasta >= :d)"
     " and k.formato_reporte @> cast('{\"envio_diario\": true}' as jsonb))"
     " order by c.id"
+)
+# Los contratos de las cuentas ACTIVAS que tienen alguno encendido terminado en el rango.
+_CERRADOS = text(
+    "select k.cuenta_id, k.vigente_desde, k.vigente_hasta, k.formato_reporte from app.contratos k"
+    " join app.cuentas c on c.id = k.cuenta_id and c.estado = 'ACTIVA'"
+    " where k.cuenta_id in (select f.cuenta_id from app.contratos f"
+    "   where f.vigente_hasta between :desde and :hasta"
+    "   and f.formato_reporte @> cast('{\"envio_diario\": true}' as jsonb))"
 )
 
 
@@ -66,3 +75,20 @@ def inicio_del_tramo(s: Session, cuenta_id: uuid.UUID, dia: date) -> datetime | 
 def cuentas_activas(s: Session, dia: date) -> list[uuid.UUID]:
     """Cuentas ACTIVAS con el reporte encendido en el contrato que rige `dia`, ordenadas por id."""
     return list(s.execute(_ACTIVAS, {"d": dia}).scalars())
+
+
+def ultimos_dias(s: Session, desde: date, hasta: date) -> list[tuple[uuid.UUID, date]]:
+    """(cuenta ACTIVA, último día cubierto) de cada tramo cerrado cuyo último día cae entre `desde` y
+    `hasta`, ambos incluidos, esté hoy el interruptor como esté (D-09, D-19)."""
+    por_cuenta: defaultdict[uuid.UUID, list[RowMapping]] = defaultdict(list)
+    for fila in s.execute(_CERRADOS, {"desde": desde, "hasta": hasta}).mappings():
+        por_cuenta[fila["cuenta_id"]].append(fila)
+    return [
+        (cuenta, fin)
+        for cuenta, contratos in por_cuenta.items()
+        for c in contratos
+        if (fin := c["vigente_hasta"]) is not None
+        and desde <= fin <= hasta
+        and _encendido(c)
+        and tramo_activo(contratos, fin + timedelta(days=1)) is None
+    ]
