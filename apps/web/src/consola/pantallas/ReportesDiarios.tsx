@@ -79,7 +79,8 @@ export default function ReportesDiarios() {
       {T.limpiar}
     </Boton>
   );
-  const filtro = (etiqueta: string, clave: string, valor: string | undefined, opciones: { valor: string; texto: string }[]) => (
+  type Opciones = { valor: string; texto: string }[];
+  const filtro = (etiqueta: string, clave: string, valor: string | undefined, opciones: Opciones) => (
     <div className="md:w-60">
       <Selector
         etiqueta={etiqueta}

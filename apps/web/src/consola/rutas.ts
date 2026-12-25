@@ -52,6 +52,7 @@ import Recepcion from "./pantallas/Recepcion";
 import ReciboDevolucion from "./pantallas/ReciboDevolucion";
 import Relacion from "./pantallas/Relacion";
 import Relaciones from "./pantallas/Relaciones";
+import ReporteDiario from "./pantallas/ReporteDiario";
 import ReportesDiarios from "./pantallas/ReportesDiarios";
 import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
 import Retenidos from "./pantallas/Retenidos";
@@ -232,6 +233,15 @@ export const rutasConsola: RutaConsola[] = [
   { path: "rutas/vehiculos", texto: "Vehículos", Icono: Truck, seccion: "Rutas", Pantalla: Vehiculos, permiso: "vehiculos.ver" },
   // Reportes (4.2, D-05): sin conector, valen para cualquier cuenta.
   { path: "reportes/diario", texto: "Reporte diario", Icono: Mail, seccion: "Reportes", Pantalla: ReportesDiarios, permiso: "reportes.ver" },
+  {
+    path: "reportes/diario/:id",
+    texto: "Detalle del reporte diario",
+    Icono: Mail,
+    seccion: "Reportes",
+    Pantalla: ReporteDiario,
+    permiso: "reportes.ver",
+    oculta: true,
+  },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   {
     path: "cuentas/:id",

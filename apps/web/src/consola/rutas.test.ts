@@ -227,6 +227,7 @@ describe("rutas de la consola: sección Reportes (4.2, D-05)", () => {
 
   it.each([
     ["reportes/diario", "Reporte diario", false],
+    ["reportes/diario/:id", "Detalle del reporte diario", true],
   ])("%s («%s») pide reportes.ver y oculta=%s", (path, texto, oculta) => {
     const ruta = porPath(path);
     expect(ruta?.seccion).toBe("Reportes");
@@ -239,7 +240,7 @@ describe("rutas de la consola: sección Reportes (4.2, D-05)", () => {
 
   it("va entre «Rutas» y «Administración»", () => {
     expect(indice("rutas/vehiculos")).toBeLessThan(indice("reportes/diario"));
-    expect(indice("reportes/diario")).toBeLessThan(indice("cuentas"));
+    expect(indice("reportes/diario/:id")).toBeLessThan(indice("cuentas"));
   });
 
   it("no cambia el índice de quien además ve reportes", () => {
