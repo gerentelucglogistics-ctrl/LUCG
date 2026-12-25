@@ -46,7 +46,7 @@ from app.core.correo import (
 from app.core.db import fijar_contexto
 from app.modules.envios.plazos import BOGOTA
 from app.modules.recepcion.errores import ActaNoEncontrada, NotificacionYaEnviada, SinDestinatarios
-from app.modules.reportes.errores import IntegridadReporte
+from app.modules.reportes.errores import IntegridadReporte, ReporteNoEncontrado, ReporteSinContenido
 
 #: Plazo de aceptación tácita: 24 horas corridas (no hábiles) desde la notificación enviada (D-12).
 PLAZO_ACEPTACION = timedelta(hours=24)
@@ -57,6 +57,7 @@ MAX_INTENTOS = len(ESPERAS) + 1
 OBJETO_ACTA = "acta_recepcion"
 #: El mismo de `devoluciones.lotes`, que no se puede importar desde aquí sin un ciclo.
 OBJETO_LOTE = "lote_devolucion"
+OBJETO_REPORTE = "reporte_diario"
 
 _CORREOS_CUENTA = text("select correos_notificacion from app.cuentas where id = :c")
 _CORREOS_ADMINISTRADORES = text("select * from app.correos_administradores(:c)")
@@ -109,6 +110,8 @@ _BLOQUEAR_ACTA = text("select cuenta_id from app.actas_recepcion where id = :a f
 _NOTIFICACIONES_ACTA = text("select id, estado from app.notificaciones where acta_id = :a")
 _CUENTA_LOTE = text("select cuenta_id from app.lotes_devolucion where id = :l for update")
 _NOTIFICACIONES_LOTE = text("select id, estado from app.notificaciones where lote_devolucion_id = :l")
+_BLOQUEAR_REPORTE = text("select cuenta_id, con_contenido from app.reportes_diarios where id = :r for update")
+_NOTIFICACIONES_REPORTE = text("select id, estado from app.notificaciones where reporte_diario_id = :r")
 
 
 def destinatarios(s: Session, cuenta_id: uuid.UUID) -> tuple[str, ...]:
@@ -119,27 +122,20 @@ def destinatarios(s: Session, cuenta_id: uuid.UUID) -> tuple[str, ...]:
     return tuple(s.execute(_CORREOS_ADMINISTRADORES, {"c": cuenta_id}).scalars())
 
 
-def _crear(
+def _insertar(
     s: Session,
     cuenta_id: uuid.UUID,
+    para: Sequence[str],
     *,
     acta_id: uuid.UUID | None = None,
     lote_id: uuid.UUID | None = None,
     reporte_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
-    para = destinatarios(s, cuenta_id)
+    """PENDIENTE, o FALLIDA con SIN_DESTINATARIOS si no hay a quién."""
     estado, error = ("PENDIENTE", None) if para else ("FALLIDA", "SIN_DESTINATARIOS")
+    origen = {"a": acta_id, "l": lote_id, "r": reporte_id}
     nid = s.execute(
-        _INSERTAR,
-        {
-            "c": cuenta_id,
-            "a": acta_id,
-            "l": lote_id,
-            "r": reporte_id,
-            "e": estado,
-            "d": list(para),
-            "err": error,
-        },
+        _INSERTAR, {"c": cuenta_id, **origen, "e": estado, "d": list(para), "err": error}
     ).scalar_one()
     return uuid.UUID(str(nid))
 
@@ -147,19 +143,19 @@ def _crear(
 def crear_notificacion(s: Session, *, acta_id: uuid.UUID, cuenta_id: uuid.UUID) -> uuid.UUID:
     """Notificación PENDIENTE del acta, o FALLIDA con SIN_DESTINATARIOS si la cuenta no tiene a quién avisar
     (el acta queda EMITIDA sin plazo). No confirma: va en la transacción del cierre."""
-    return _crear(s, cuenta_id, acta_id=acta_id)
+    return _insertar(s, cuenta_id, destinatarios(s, cuenta_id), acta_id=acta_id)
 
 
 def crear_notificacion_lote(s: Session, *, lote_id: uuid.UUID, cuenta_id: uuid.UUID) -> uuid.UUID:
     """Como `crear_notificacion`, del lote que sale o queda listo para recoger. No confirma: va en la
     transacción que lo registra."""
-    return _crear(s, cuenta_id, lote_id=lote_id)
+    return _insertar(s, cuenta_id, destinatarios(s, cuenta_id), lote_id=lote_id)
 
 
 def crear_notificacion_reporte(s: Session, *, reporte_id: uuid.UUID, cuenta_id: uuid.UUID) -> uuid.UUID:
     """Como `crear_notificacion`, del reporte diario con contenido. No confirma: va en la transacción que lo
     emite."""
-    return _crear(s, cuenta_id, reporte_id=reporte_id)
+    return _insertar(s, cuenta_id, destinatarios(s, cuenta_id), reporte_id=reporte_id)
 
 
 # --- envío --------------------------------------------------------------------------------------------
@@ -469,6 +465,30 @@ def reenviar_lote(s: Session, lote_id: uuid.UUID, *, actor_id: uuid.UUID, ahora:
     )
 
 
+def reenviar_reporte(s: Session, reporte_id: uuid.UUID, *, actor_id: uuid.UUID, ahora: datetime) -> uuid.UUID:
+    """`reenviar` para el correo de un reporte diario, que también se repite si ya salió (D-05): el mismo
+    contenido y el mismo Excel, a los destinatarios de hoy. 404 REPORTE_NO_ENCONTRADO; 409
+    REPORTE_SIN_CONTENIDO o SIN_DESTINATARIOS; no confirma."""
+    reporte = s.execute(_BLOQUEAR_REPORTE, {"r": reporte_id}).one_or_none()
+    if reporte is None:
+        raise ReporteNoEncontrado()
+    if not reporte.con_contenido:
+        raise ReporteSinContenido()
+    previas = s.execute(_NOTIFICACIONES_REPORTE, {"r": reporte_id}).all()
+    return _reenviar(
+        s,
+        reporte.cuenta_id,
+        previas,
+        reporte_id=reporte_id,
+        repite_enviada=True,
+        accion="REPORTE_DIARIO_REENVIADO",
+        objeto=OBJETO_REPORTE,
+        objeto_id=reporte_id,
+        actor_id=actor_id,
+        ahora=ahora,
+    )
+
+
 def _reenviar(
     s: Session,
     cuenta_id: uuid.UUID,
@@ -476,14 +496,18 @@ def _reenviar(
     *,
     acta_id: uuid.UUID | None = None,
     lote_id: uuid.UUID | None = None,
+    reporte_id: uuid.UUID | None = None,
+    repite_enviada: bool = False,
     accion: str,
     objeto: str,
     objeto_id: uuid.UUID,
     actor_id: uuid.UUID,
     ahora: datetime,
 ) -> uuid.UUID:
-    """La regla del reenvío, con el documento ya bloqueado y sus notificaciones leídas."""
-    if any(p.estado == "ENVIADA" for p in previas):
+    """La regla del reenvío, con el documento ya bloqueado y sus notificaciones leídas. Solo el reporte
+    diario repite uno que ya salió (`repite_enviada`)."""
+    enviadas = sum(p.estado == "ENVIADA" for p in previas)
+    if enviadas and not repite_enviada:
         raise NotificacionYaEnviada()
     en_curso = next((p.id for p in previas if p.estado == "PENDIENTE"), None)
     if en_curso is not None:
@@ -491,26 +515,18 @@ def _reenviar(
     para = destinatarios(s, cuenta_id)
     if not para:
         raise SinDestinatarios()
-    nid = s.execute(
-        _INSERTAR,
-        {
-            "c": cuenta_id,
-            "a": acta_id,
-            "l": lote_id,
-            "r": None,
-            "e": "PENDIENTE",
-            "d": list(para),
-            "err": None,
-        },
-    ).scalar_one()
+    nid = _insertar(s, cuenta_id, para, acta_id=acta_id, lote_id=lote_id, reporte_id=reporte_id)
+    antes = {"notificaciones_fallidas": sum(p.estado == "FALLIDA" for p in previas)}
+    if repite_enviada:
+        antes["notificaciones_enviadas"] = enviadas
     auditar(
         s,
         actor_id=actor_id,
         accion=accion,
         objeto=objeto,
         objeto_id=objeto_id,
-        antes={"notificaciones_fallidas": len(previas)},
+        antes=antes,
         despues={"notificacion_id": str(nid), "destinatarios": len(para), "solicitada_en": ahora},
         motivo=None,
     )
-    return uuid.UUID(str(nid))
+    return nid

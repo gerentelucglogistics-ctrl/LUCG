@@ -16,9 +16,11 @@ from app.core.config import get_settings
 from app.core.correo import Mensaje, ProveedorCorreoNoDisponible, TransporteMemoria
 from app.modules.envios.exportacion import MIME_XLSX
 from app.modules.recepcion import notificaciones
+from app.modules.recepcion.errores import SinDestinatarios
 from app.modules.reportes import archivo
 from app.modules.reportes.contenido import AvisoDatos, ContenidoDiario, CuentaReporte, TotalesDiario
 from app.modules.reportes.correo_diario import mensaje_diario
+from app.modules.reportes.errores import ReporteNoEncontrado, ReporteSinContenido
 from tests.conftest import StorageFalso
 from tests.envios.conftest import Actores
 from tests.fabricas import crear_cuenta
@@ -296,3 +298,94 @@ def test_cada_cuenta_recibe_lo_suyo_y_nada_personal(
     for parte in (uno.asunto, uno.texto, uno.html):
         for prohibido in (*CENTINELAS, guia, "$", "monto", "multa"):
             assert prohibido not in parte
+
+
+# --- reenvío (D-05) ------------------------------------------------------------------------------------
+
+
+def reenviar(s: Session, reporte_id: uuid.UUID, actor: uuid.UUID) -> uuid.UUID:
+    return notificaciones.reenviar_reporte(s, reporte_id, actor_id=actor, ahora=AHORA)
+
+
+def poner_correos(s: Session, cuenta: uuid.UUID, *correos: str) -> None:
+    s.execute(
+        text("update app.cuentas set correos_notificacion = :e where id = :c"),
+        {"e": list(correos), "c": cuenta},
+    )
+
+
+def test_reenviar_un_enviado_repite_el_correo_a_los_destinatarios_de_hoy(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_con_reporte: uuid.UUID,
+    storage_falso: StorageFalso,
+    correo_memoria: TransporteMemoria,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = sesion_lucg
+    monkeypatch.setattr(get_settings(), "telefono_coordinacion", "3000000000")
+    reporte, primera = emitido(s, actores, cuenta_con_reporte, storage_falso)
+    assert enviar(s, primera, correo_memoria) == "ENVIADA"
+    poner_correos(s, cuenta_con_reporte, "nuevo@x.test", "otro@x.test")
+    s.execute(
+        text("update app.cuentas set nombre = nombre || ' SAS' where id = :c"), {"c": cuenta_con_reporte}
+    )
+    monkeypatch.setattr(get_settings(), "telefono_coordinacion", "3111111111")
+
+    nueva = reenviar(s, reporte, actores["coordinador"])
+
+    assert nueva != primera
+    # Con la nueva en curso, pedirlo otra vez no crea otra (T-4.2-34).
+    assert reenviar(s, reporte, actores["coordinador"]) == nueva
+    filas = {n["id"]: (n["estado"], n["destinatarios"]) for n in notificaciones_de(s, reporte)}
+    assert filas == {
+        primera: ("ENVIADA", [CORREO_REPORTE]),
+        nueva: ("PENDIENTE", ["nuevo@x.test", "otro@x.test"]),
+    }
+
+    assert enviar(s, nueva, correo_memoria, AHORA + timedelta(days=2)) == "ENVIADA"
+
+    (_, m1), (clave, m2) = correo_memoria.enviados
+    assert clave == str(nueva)
+    assert m2.para == ("nuevo@x.test", "otro@x.test")
+    assert (m2.asunto, m2.texto, m2.html, m2.adjuntos) == (m1.asunto, m1.texto, m1.html, m1.adjuntos)
+
+    auditoria = (
+        s.execute(
+            text("select * from app.auditoria where accion = 'REPORTE_DIARIO_REENVIADO' and objeto_id = :r"),
+            {"r": reporte},
+        )
+        .mappings()
+        .one()
+    )
+    assert (auditoria["actor_id"], auditoria["objeto"]) == (actores["coordinador"], "reporte_diario")
+    assert auditoria["valor_anterior"] == {"notificaciones_fallidas": 0, "notificaciones_enviadas": 1}
+    assert auditoria["valor_nuevo"]["notificacion_id"] == str(nueva)
+    assert auditoria["valor_nuevo"]["destinatarios"] == 2
+    assert "@" not in str(dict(auditoria))
+
+
+def test_reenviar_sin_destinatarios_sin_contenido_o_inexistente(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_con_reporte: uuid.UUID,
+    storage_falso: StorageFalso,
+) -> None:
+    s = sesion_lucg
+    vacio = emitir_dia(s, cuenta_con_reporte, -1).reporte_id
+    reporte, _ = emitido(s, actores, cuenta_con_reporte, storage_falso)
+    s.execute(
+        text("update app.notificaciones set estado = 'FALLIDA' where reporte_diario_id = :r"), {"r": reporte}
+    )
+    poner_correos(s, cuenta_con_reporte)
+
+    with pytest.raises(SinDestinatarios):
+        reenviar(s, reporte, actores["coordinador"])
+    with pytest.raises(ReporteSinContenido) as sin_contenido:
+        reenviar(s, vacio, actores["coordinador"])
+    with pytest.raises(ReporteNoEncontrado) as inexistente:
+        reenviar(s, uuid.uuid4(), actores["coordinador"])
+
+    assert (sin_contenido.value.codigo, sin_contenido.value.status) == ("REPORTE_SIN_CONTENIDO", 409)
+    assert (inexistente.value.codigo, inexistente.value.status) == ("REPORTE_NO_ENCONTRADO", 404)
+    assert len(notificaciones_de(s, reporte)) == 1 and notificaciones_de(s, vacio) == []
