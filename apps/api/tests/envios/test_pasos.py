@@ -231,6 +231,18 @@ def test_cada_evento_usa_el_contrato_del_dia_de_su_registro() -> None:
     assert r.paso == ps[-1]
 
 
+def test_recien_facturable_sin_cambiar_de_estado_es_hecho() -> None:
+    """El contrato cambia y el envío ya estaba en el estado facturable: lo factura el evento siguiente."""
+
+    def segun_dia(dia: date) -> str:
+        return (E.ENTREGADO if dia <= date(2026, 12, 1) else E.RECIBIDO_BODEGA).value
+
+    # Clasificar uno de los dos bultos no mueve el estado agregado.
+    ps = pasos(historia(llegada(1), h(T.CLASIFICADO, 2, bulto=BULTO_A), bultos=2), segun_dia)
+    assert [p.despues.estado for p in ps] == [E.RECIBIDO_BODEGA, E.RECIBIDO_BODEGA]
+    assert hecho_facturable(ps).paso == ps[-1]
+
+
 def test_pasos_ordena_por_registro() -> None:
     hist = historia(imile_entrega(3), llegada(1))
     assert [p.evento.tipo for p in recorrer(hist)] == [T.IMILE_LLEGADA, T.IMILE_ENTREGA]
@@ -258,6 +270,11 @@ def test_al_cierre_con_un_hecho_posterior_devuelve_el_anterior() -> None:
 def test_al_cierre_antes_del_primer_hecho_no_hay_estado() -> None:
     assert estado_al_cierre(recorrer(historia(llegada(3))), en(2, 23, 59)) is None
     assert estado_al_cierre((), en(2)) is None
+
+
+def test_al_cierre_incluye_el_hecho_a_la_hora_exacta() -> None:
+    r = estado_al_cierre(recorrer(historia(llegada(1), imile_entrega(2))), en(2))
+    assert r is not None and r.estado is E.ENTREGADO
 
 
 def test_al_cierre_cuenta_el_hecho_del_lunes_registrado_el_martes() -> None:
