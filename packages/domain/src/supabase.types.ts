@@ -867,6 +867,64 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"lista_facturable_envios": {
+                  Row: {
+                    "clase": string,"cuenta_id": string,"envio_id": string,"hecho_en": string,"id": string,"lista_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "clase": string,"cuenta_id": string,"envio_id": string,"hecho_en": string,"id"?: string,"lista_id": string
+                  }
+                  Update: {
+                    "clase"?: string,"cuenta_id"?: string,"envio_id"?: string,"hecho_en"?: string,"id"?: string,"lista_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lista_facturable_envios_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lista_facturable_envios_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lista_facturable_envios_lista"
+      columns: ["lista_id","cuenta_id"]
+isOneToOne: false
+      referencedRelation: "listas_facturables"
+      referencedColumns: ["id","cuenta_id"]
+    }
+                  ]
+                },"listas_facturables": {
+                  Row: {
+                    "confirmada_en": string,"confirmada_por": string,"contenido": NonNullable<Json>,"cuenta_id": string,"evento_facturable": string,"huella": string,"id": string,"periodo": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "confirmada_en"?: string,"confirmada_por": string,"contenido": NonNullable<Json>,"cuenta_id": string,"evento_facturable": string,"huella": string,"id"?: string,"periodo": string
+                  }
+                  Update: {
+                    "confirmada_en"?: string,"confirmada_por"?: string,"contenido"?: NonNullable<Json>,"cuenta_id"?: string,"evento_facturable"?: string,"huella"?: string,"id"?: string,"periodo"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "listas_facturables_confirmada_por_fkey"
+      columns: ["confirmada_por"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "listas_facturables_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"lote_devolucion_bultos": {
                   Row: {
                     "bulto_id": string,"cuenta_id": string,"devolucion_id": string,"envio_id": string,"hora_dispositivo": string | null,"id": string,"leido_en": string,"leido_por": string,"lote_id": string
@@ -975,14 +1033,14 @@ isOneToOne: false
                   ]
                 },"notificaciones": {
                   Row: {
-                    "acta_id": string | null,"actualizado_en": string,"canal": string,"codigo_error": string | null,"creado_en": string,"cuenta_id": string,"destinatarios": (string)[],"enviada_en": string | null,"estado": string,"id": string,"intentos": number,"lote_devolucion_id": string | null,"primer_intento_en": string | null,"proveedor_id": string | null,"siguiente_intento_en": string | null
+                    "acta_id": string | null,"actualizado_en": string,"canal": string,"codigo_error": string | null,"creado_en": string,"cuenta_id": string,"destinatarios": (string)[],"enviada_en": string | null,"estado": string,"id": string,"intentos": number,"lote_devolucion_id": string | null,"primer_intento_en": string | null,"proveedor_id": string | null,"reporte_diario_id": string | null,"siguiente_intento_en": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "acta_id"?: string | null,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id": string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"lote_devolucion_id"?: string | null,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
+                    "acta_id"?: string | null,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id": string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"lote_devolucion_id"?: string | null,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"reporte_diario_id"?: string | null,"siguiente_intento_en"?: string | null
                   }
                   Update: {
-                    "acta_id"?: string | null,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id"?: string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"lote_devolucion_id"?: string | null,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"siguiente_intento_en"?: string | null
+                    "acta_id"?: string | null,"actualizado_en"?: string,"canal"?: string,"codigo_error"?: string | null,"creado_en"?: string,"cuenta_id"?: string,"destinatarios"?: (string)[],"enviada_en"?: string | null,"estado"?: string,"id"?: string,"intentos"?: number,"lote_devolucion_id"?: string | null,"primer_intento_en"?: string | null,"proveedor_id"?: string | null,"reporte_diario_id"?: string | null,"siguiente_intento_en"?: string | null
                   }
                   Relationships: [
                     {
@@ -1002,6 +1060,12 @@ isOneToOne: false
       columns: ["lote_devolucion_id"]
 isOneToOne: false
       referencedRelation: "lotes_devolucion"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notificaciones_reporte_diario_id_fkey"
+      columns: ["reporte_diario_id"]
+isOneToOne: false
+      referencedRelation: "reportes_diarios"
       referencedColumns: ["id"]
     }
                   ]
@@ -1323,6 +1387,38 @@ isOneToOne: false
       referencedColumns: ["codigo"]
     }
                   ]
+                },"reporte_diario_eventos": {
+                  Row: {
+                    "cuenta_id": string,"evento_id": string,"reporte_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cuenta_id": string,"evento_id": string,"reporte_id": string
+                  }
+                  Update: {
+                    "cuenta_id"?: string,"evento_id"?: string,"reporte_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "reporte_diario_eventos_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "reporte_diario_eventos_evento_id_fkey"
+      columns: ["evento_id"]
+isOneToOne: true
+      referencedRelation: "eventos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "reporte_diario_eventos_reporte"
+      columns: ["reporte_id","cuenta_id"]
+isOneToOne: false
+      referencedRelation: "reportes_diarios"
+      referencedColumns: ["id","cuenta_id"]
+    }
+                  ]
                 },"reportes_cierre_imile": {
                   Row: {
                     "cerrado_en": string,"cerrado_por": string,"corte": string,"creado_en": string,"cuenta_id": string,"huella": string,"id": string,"periodo": string,"reporte": NonNullable<Json>
@@ -1347,6 +1443,26 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "periodos_liquidacion"
       referencedColumns: ["periodo"]
+    }
+                  ]
+                },"reportes_diarios": {
+                  Row: {
+                    "actualizado_en": string,"con_contenido": boolean,"contenido": NonNullable<Json>,"creado_en": string,"cuenta_id": string,"datos_hasta": string,"datos_incompletos": boolean,"dia": string,"emitido_en": string,"huella": string,"id": string,"reconteo": Json | null,"reconteo_en": string | null,"totales": NonNullable<Json>,"xlsx_ruta": string | null,"xlsx_sha256": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actualizado_en"?: string,"con_contenido": boolean,"contenido": NonNullable<Json>,"creado_en"?: string,"cuenta_id": string,"datos_hasta": string,"datos_incompletos": boolean,"dia": string,"emitido_en"?: string,"huella": string,"id"?: string,"reconteo"?: Json | null,"reconteo_en"?: string | null,"totales": NonNullable<Json>,"xlsx_ruta"?: string | null,"xlsx_sha256"?: string | null
+                  }
+                  Update: {
+                    "actualizado_en"?: string,"con_contenido"?: boolean,"contenido"?: NonNullable<Json>,"creado_en"?: string,"cuenta_id"?: string,"datos_hasta"?: string,"datos_incompletos"?: boolean,"dia"?: string,"emitido_en"?: string,"huella"?: string,"id"?: string,"reconteo"?: Json | null,"reconteo_en"?: string | null,"totales"?: NonNullable<Json>,"xlsx_ruta"?: string | null,"xlsx_sha256"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "reportes_diarios_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
     }
                   ]
                 },"roles": {

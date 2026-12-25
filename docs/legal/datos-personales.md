@@ -12,7 +12,7 @@ Este documento no contiene datos reales (D-22) y todo su contenido queda en esta
 | Usuarios internos y contactos de cuentas | personal de LUCG y contactos de las cuentas | responsable | autorización y relación contractual |
 | Envíos de operadores aliados | remitentes, destinatarios y receptores | encargado del operador aliado del contrato | contrato de transmisión (CLAUSULA_TRANSMISION) |
 | Envíos de servicio propio (latente) | remitentes, destinatarios y receptores | responsable | autorización y obligación postal, si hay habilitación |
-| Infraestructura | todas las anteriores | LUCG transmite a subencargados: Supabase us-east-1, Vercel, Railway o Fly, Sentry sin IP | contrato con el proveedor y DUR 1074 art. 2.2.2.25.5.1 [F3] |
+| Infraestructura | todas las anteriores | LUCG transmite a subencargados: Supabase us-east-1, Vercel, Railway o Fly, Sentry sin IP, Resend para el correo | contrato con el proveedor y DUR 1074 art. 2.2.2.25.5.1 [F3] |
 
 Por qué LUCG no puede declararse responsable de los destinatarios de un aliado (Pitfall 4): quien recolectó los datos del remitente y del destinatario y definió su finalidad es el operador aliado. LUCG los recibe en archivos para ejecutar la entrega, por lo que actúa como encargado y trata los datos solo conforme a las instrucciones del contrato. Si los textos legales prometieran que LUCG obtuvo la autorización de esos titulares, LUCG asumiría una obligación que no puede probar. Por eso los textos del plan 05 separan las dos posiciones: autorización propia para repartidores y usuarios; cláusula de transmisión con el aliado para sus envíos.
 
@@ -39,6 +39,14 @@ Textos legales con código estable (los usa la tabla `aceptaciones_legales`): PO
 | DP-15 | Responsabilidad demostrada, proporcional al tamaño y al riesgo del tratamiento | DUR 1074 art. 2.2.2.25.6.1 [F3] | ambas | futura | Mantener esta carpeta, las versiones de textos y las pruebas de autorización como evidencia | validar con abogado |
 
 Nota: la SIC puede sancionar con multas de hasta 2.000 SMLMV (Ley 1581 art. 23 [F1]). La Ley 2573 de 2026 no aplica directamente a LUCG según una fuente secundaria, por lo que se deja como seguimiento y no como obligación.
+
+## Correo a las cuentas
+
+Resend es el proveedor de correo (actas, devoluciones y reporte diario): recibe las direcciones de notificación de la
+cuenta, el texto y el adjunto, y entra en la transmisión a subencargados de DP-08 y DP-09. El reporte diario y su Excel
+no llevan datos del destinatario (nombre, dirección, teléfono, receptor, documento, coordenadas ni fotos) ni datos del
+repartidor: solo guías, referencias, estados, fechas, causas de catálogo, cantidades, municipio y el teléfono de
+coordinación de LUCG. Estado: validar con abogado.
 
 ## Retención por tipo de dato
 

@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 4.1
-current_phase_name: Devoluciones a aliado y a IMILE con acta
+current_phase: 4.2
+current_phase_name: Reporte diario a cuentas; exportación de facturables
 current_plan: 22
 status: executing
-stopped_at: Fase 4.1 completada y promovida; prod espera a jaras97; siguiente 4.2
-last_updated: "2026-12-25T05:40:00.000Z"
+stopped_at: Fase 4.2 en ejecución, ola 11 de 13 integrada (21 de 23 planes)
+last_updated: "2026-12-25T14:46:07.049Z"
 last_activity: 2026-12-25
 progress:
   total_phases: 40
   completed_phases: 25
-  total_plans: 365
-  completed_plans: 344
+  total_plans: 388
+  completed_plans: 365
   percent: 63
 ---
 
@@ -23,15 +23,24 @@ progress:
 
 **Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev y promovida el 2026-12-25** (ADR-035): 22 planes
 en 17 olas, con la migración 0029; ciclos en los PR #122 y #123; promoción en el #124 (merge `a22271d`). Prod: run
-51733038850, a la espera de jaras97 (aplica la 0029).
+51733038850, success (2026-12-25, con la 0029).
 
-Sigue la 4.2 (reporte diario a cuentas y exportación de facturables): `/clear` y `/gsd:discuss-phase 4.2`.
-Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
+Sigue la 4.2 (reporte diario a cuentas y exportación de facturables), **planeada el 2026-12-25**: 23 planes en 13 olas en
+`.planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/`, aprobados por el verificador en la tercera
+revisión. `/clear` y `/gsd:execute-phase 4.2`.
+
+- R52 queda parcial: solo correo, sin WhatsApp (D-18). Apagar una cuenta rige desde el día siguiente (D-19).
+- El plan 23 no empieza antes de las 07:30 de Bogotá del día siguiente al ciclo 1 en dev (plan 22).
+- Faltan de LUCG, sin bloquear: el teléfono de coordinación y la hora a la que carga el archivo de entregas de IMILE.
+
+De la 4.1: trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
 
 - Pendientes de una persona (no bloquean, ninguno hecho): la regla del bulto que no aparece en bodega (ADR-035, límites),
   leer un acta firmada en papel (A5), un correo real de lote, revisar Sentry de dev y usar el lector en bodega.
+
 - Por confirmar (`riesgos-abiertos.md`): multa hasta el recibo (D-16), motivo CRC (A2), devolución desde diferencia,
   recaudo pendiente y corrección de un lote cerrado.
+
 - **Fase nueva propuesta, la decide el desarrollador (no creada):** bulto que no aparece en bodega: cerrar el lote sin él
   o declararlo perdido en bodega (`deferred-items.md` de 4.1).
 
@@ -674,27 +683,27 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.1 — cierre (plan 22)
+**Current focus:** Phase 4.2 — Reporte diario a cuentas; exportación de facturables
 
 ## Current Position
 
-Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — COMPLETADA EN DEV Y PROMOVIDA
-Plan: 22 of 22
-**Current Phase:** 4.1
-**Current Phase Name:** Devoluciones a aliado y a IMILE con acta
+Phase: 4.2 (Reporte diario a cuentas; exportación de facturables) — EXECUTING
+Plan: 22 of 23
+**Current Phase:** 4.2
+**Current Phase Name:** Reporte diario a cuentas; exportación de facturables
 **Current Plan:** 22
-**Total Plans in Phase:** 22
-**Status:** Fase 4.1 completada; prod espera a jaras97
+**Total Plans in Phase:** 23
+**Status:** Executing Phase 4.2
 **Last Activity:** 2026-12-25
-**Last Activity Description:** Fase 4.1 promovida (PR #124)
+**Last Activity Description:** Phase 4.2 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-24T16:22:17.412Z
-**Stopped at:** Plan 4.1-22, antes de promover
-**Resume File:** None
+**Last session:** 2026-12-25T08:12:20.000Z
+**Stopped at:** Phase 4.2 UI-SPEC approved
+**Resume File:** .planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/04.2-UI-SPEC.md
 
 ## Performance Metrics
 

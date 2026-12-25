@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     storage_bucket_evidencias: str = Field(default="evidencias", alias="STORAGE_BUCKET_EVIDENCIAS")
     storage_bucket_importaciones: str = Field(default="importaciones", alias="STORAGE_BUCKET_IMPORTACIONES")
     storage_bucket_actas: str = Field(default="actas", alias="STORAGE_BUCKET_ACTAS")
+    storage_bucket_reportes: str = Field(default="reportes", alias="STORAGE_BUCKET_REPORTES")
+    # Teléfono de LUCG para consultar novedades (D-03 de 4.2). Sin valor no se muestra ninguno.
+    telefono_coordinacion: str = Field(default="", alias="TELEFONO_COORDINACION")
     # Correo transaccional (D-13, ADR-025): por omisión desactivado; CI nunca tiene RESEND_API_KEY.
     correo_proveedor: Literal["resend", "memoria", "desactivado"] = Field(
         default="desactivado", alias="CORREO_PROVEEDOR"
@@ -31,6 +34,10 @@ class Settings(BaseSettings):
     sentry_dsn: str = Field(default="", alias="SENTRY_DSN")
     cors_origins: str = Field(default="", alias="CORS_ORIGINS")
     cors_origin_regex: str | None = Field(default=None, alias="CORS_ORIGIN_REGEX")
+
+    @property
+    def telefono_de_coordinacion(self) -> str | None:
+        return self.telefono_coordinacion.strip() or None
 
     @property
     def cors_list(self) -> list[str]:

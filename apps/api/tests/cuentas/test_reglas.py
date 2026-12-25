@@ -87,10 +87,21 @@ def test_ventana_valida() -> None:
 
 
 def test_formato_reporte() -> None:
-    assert FormatoReporte().model_dump() == {"plantilla": "LUCG_ESTANDAR"}
+    assert FormatoReporte().model_dump() == {"plantilla": "LUCG_ESTANDAR", "envio_diario": False}
     assert FormatoReporte.model_validate({}) == FormatoReporte()
     with pytest.raises(ValidationError):
         FormatoReporte.model_validate({"otra": 1})
+
+
+@pytest.mark.parametrize("valor", [True, False])
+def test_envio_diario_booleano(valor: bool) -> None:
+    assert FormatoReporte.model_validate({"envio_diario": valor}).envio_diario is valor
+
+
+@pytest.mark.parametrize("valor", ["true", 1, None])
+def test_envio_diario_estricto(valor: object) -> None:
+    with pytest.raises(ValidationError):
+        FormatoReporte.model_validate({"envio_diario": valor})
 
 
 def test_json_schema_se_genera() -> None:
@@ -102,8 +113,23 @@ def test_literales_iguales_a_dominio() -> None:
         assert Multa(tipo=tipo).tipo == tipo
     with pytest.raises(ValidationError):
         Multa.model_validate({"tipo": "OTRA"})
-    for e in EstadoOperativo:
+    aceptados = [e for e in EstadoOperativo if e != EstadoOperativo.DEVUELTO_REMITENTE]
+    assert len(aceptados) == 20
+    for e in aceptados:
         assert _ok(evento_facturable=e.value).evento_facturable == e.value
+
+
+def test_devolucion_no_es_evento_facturable() -> None:
+    """D-12 de 4.2: las devoluciones se informan, no se facturan."""
+    with pytest.raises(ValidationError) as e:
+        _ok(evento_facturable="DEVUELTO_REMITENTE")
+    error = e.value.errors()[0]
+    assert error["loc"] == ("evento_facturable",)
+    # La consola lo muestra tal cual junto al campo: sin códigos ni referencias internas.
+    assert error["msg"].endswith("Las devoluciones se informan y no se facturan. Elige otro estado.")
+    assert "DEVUELTO" not in error["msg"]
+    with pytest.raises(ValidationError, match="evento_facturable no admitido: 'OTRO'"):
+        _ok(evento_facturable="OTRO")
 
 
 def _json_de(ruta: str, patron: str) -> dict[str, Any]:

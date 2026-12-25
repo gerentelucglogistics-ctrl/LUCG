@@ -8,7 +8,9 @@ import {
   History,
   LayoutDashboard,
   Lock,
+  Mail,
   PackagePlus,
+  ReceiptText,
   Route as IconoRuta,
   ScanLine,
   Search,
@@ -37,6 +39,7 @@ import { Conflictos, DetalleConflicto } from "./pantallas/Conflictos";
 import Conteos from "./pantallas/Conteos";
 import { Devoluciones } from "./pantallas/Devoluciones";
 import Equivalencias from "./pantallas/Equivalencias";
+import Facturables from "./pantallas/Facturables";
 import Diagnostico from "./pantallas/Diagnostico";
 import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Liquidacion from "./pantallas/Liquidacion";
@@ -51,6 +54,8 @@ import Recepcion from "./pantallas/Recepcion";
 import ReciboDevolucion from "./pantallas/ReciboDevolucion";
 import Relacion from "./pantallas/Relacion";
 import Relaciones from "./pantallas/Relaciones";
+import ReporteDiario from "./pantallas/ReporteDiario";
+import ReportesDiarios from "./pantallas/ReportesDiarios";
 import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
 import Retenidos from "./pantallas/Retenidos";
 import Tablero from "./pantallas/Tablero";
@@ -228,6 +233,18 @@ export const rutasConsola: RutaConsola[] = [
     oculta: true,
   },
   { path: "rutas/vehiculos", texto: "Vehículos", Icono: Truck, seccion: "Rutas", Pantalla: Vehiculos, permiso: "vehiculos.ver" },
+  // Reportes (4.2, D-05): sin conector, valen para cualquier cuenta.
+  { path: "reportes/diario", texto: "Reporte diario", Icono: Mail, seccion: "Reportes", Pantalla: ReportesDiarios, permiso: "reportes.ver" },
+  {
+    path: "reportes/diario/:id",
+    texto: "Detalle del reporte diario",
+    Icono: Mail,
+    seccion: "Reportes",
+    Pantalla: ReporteDiario,
+    permiso: "reportes.ver",
+    oculta: true,
+  },
+  { path: "reportes/facturables", texto: "Facturables", Icono: ReceiptText, seccion: "Reportes", Pantalla: Facturables, permiso: "facturables.ver" },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   {
     path: "cuentas/:id",

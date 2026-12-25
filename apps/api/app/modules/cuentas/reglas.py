@@ -31,7 +31,8 @@ SEMAFORO_AMARILLO_HORAS = (1, 720)
 PQR_PLAZO_HABILES = (1, 60)
 PQR_RECURSO_PLAZO_HABILES = (1, 60)
 
-_ESTADOS = frozenset(e.value for e in EstadoOperativo)
+# D-12 de 4.2 (ADR-036): las devoluciones se informan y no se facturan. La usan el validador y el formulario.
+ESTADOS_FACTURABLES = tuple(e.value for e in EstadoOperativo if e != EstadoOperativo.DEVUELTO_REMITENTE)
 
 # Hasta 15 dígitos significativos: las reglas viajan como número JSON y sus lectores (`json.loads`, luego
 # `vencimientos._monto` vía `str`) pasan por float; con 15 dígitos o menos el viaje devuelve el mismo decimal.
@@ -89,8 +90,10 @@ class ReglasContrato(BaseModel):
     @field_validator("evento_facturable")
     @classmethod
     def _estado_valido(cls, v: str) -> str:
-        if v not in _ESTADOS:
-            raise ValueError(f"evento_facturable desconocido: {v!r}")
+        if v == EstadoOperativo.DEVUELTO_REMITENTE:
+            raise ValueError("Las devoluciones se informan y no se facturan. Elige otro estado.")
+        if v not in ESTADOS_FACTURABLES:
+            raise ValueError(f"evento_facturable no admitido: {v!r}")
         return v
 
     @model_validator(mode="after")
@@ -108,3 +111,5 @@ class FormatoReporte(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     plantilla: Literal["LUCG_ESTANDAR", "IMILE_CIERRE"] = "LUCG_ESTANDAR"
+    envio_diario: StrictBool = False
+    """D-07 de 4.2, ADR-036."""

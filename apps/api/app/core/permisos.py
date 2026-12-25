@@ -119,6 +119,11 @@ PERMISOS: dict[str, frozenset[str]] = {
     "devoluciones.armar": frozenset({_S, _C, _B}),
     "devoluciones.decidir": frozenset({_S, _C}),
     "devoluciones.confirmar": frozenset({_S, _C}),
+    # Fase 4.2, reporte diario y facturables (ADR-036). Ningún rol externo, bodega ni repartidor.
+    "reportes.ver": frozenset({_S, _C}),
+    "reportes.reenviar": frozenset({_S, _C}),
+    "facturables.ver": frozenset({_S, _C}),
+    "facturables.confirmar": frozenset({_S, _C}),
 }
 
 

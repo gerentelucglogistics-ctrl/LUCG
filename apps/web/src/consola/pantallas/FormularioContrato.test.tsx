@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorApi } from "../lib/errores";
@@ -181,5 +181,100 @@ describe("FormularioContrato", () => {
     const [, cambios] = alEnviar.mock.calls[0] as [unknown, { reglas: { intentos_max: number } }];
     expect(Object.keys(cambios)).toEqual(["reglas"]);
     expect(cambios.reglas.intentos_max).toBe(5);
+  });
+
+  describe("reporte diario (D-07)", () => {
+    const CASILLA = "Enviar el reporte diario por correo";
+    const contrato = (formato_reporte: Record<string, unknown>, reglas = OPCIONES.defecto) => ({
+      id: "k1",
+      cuenta_id: "c1",
+      vigente_desde: "2027-02-01",
+      vigente_hasta: null,
+      estado: "PROGRAMADO" as const,
+      reglas,
+      formato_reporte,
+      modalidad_legal: "SERVICIO_PROPIO",
+      operador_responsable: null,
+    });
+    const casilla = () => screen.getByRole("checkbox", { name: CASILLA });
+    const guardar = () => userEvent.click(screen.getByRole("button", { name: "Guardar contrato" }));
+    const fechar = () => userEvent.type(screen.getByLabelText("Vigente desde"), "2027-01-15");
+    const enviado = (alEnviar: ReturnType<typeof vi.fn>) =>
+      alEnviar.mock.calls[0] as [
+        { formato_reporte: unknown; reglas: { evento_facturable: string } },
+        Record<string, unknown>,
+      ];
+
+    it("en el primer contrato nace desmarcada, explica cuándo sale y envía false", async () => {
+      const alEnviar = abrir();
+      expect(casilla()).not.toBeChecked();
+      expect(
+        screen.getByText(
+          "Sale cada día hacia las 7:00 y cubre el día anterior. Llega a los correos de notificación de la cuenta o, si no hay, a sus administradores activos.",
+        ),
+      ).toHaveClass("text-sm", "text-muted");
+      await fechar();
+      await userEvent.click(screen.getByRole("combobox", { name: "Modalidad legal" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Servicio propio" }));
+      await guardar();
+      expect(enviado(alEnviar)[0].formato_reporte).toEqual({ plantilla: "LUCG_ESTANDAR", envio_diario: false });
+    });
+
+    it.each([
+      ["encendido", { plantilla: "LUCG_ESTANDAR", envio_diario: true }, true],
+      ["viejo, sin la clave", { plantilla: "LUCG_ESTANDAR" }, false],
+    ])("un contrato nuevo sobre uno %s hereda el valor sin tocar nada", async (_, formato, valor) => {
+      const alEnviar = abrir({ plantilla: contrato(formato) });
+      if (valor) expect(casilla()).toBeChecked();
+      else expect(casilla()).not.toBeChecked();
+      await fechar();
+      await guardar();
+      expect(enviado(alEnviar)[0].formato_reporte).toEqual({ plantilla: "LUCG_ESTANDAR", envio_diario: valor });
+    });
+
+    it("al editar un programado muestra su valor y envía el cambio", async () => {
+      const alEnviar = abrir({ inicial: contrato({ plantilla: "IMILE_CIERRE", envio_diario: true }) });
+      expect(casilla()).toBeChecked();
+      await userEvent.click(casilla());
+      await guardar();
+      expect(enviado(alEnviar)[1]).toEqual({ formato_reporte: { plantilla: "IMILE_CIERRE", envio_diario: false } });
+    });
+
+    it("al editar otra cosa del formato el reporte encendido se conserva", async () => {
+      const alEnviar = abrir({ inicial: contrato({ plantilla: "LUCG_ESTANDAR", envio_diario: true }) });
+      await userEvent.click(screen.getByRole("combobox", { name: "Plantilla del reporte" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Cierre IMILE" }));
+      await guardar();
+      expect(enviado(alEnviar)[1]).toEqual({ formato_reporte: { plantilla: "IMILE_CIERRE", envio_diario: true } });
+    });
+
+    it("un 422 de la clave sale bajo la casilla", () => {
+      abrir({ error: new ErrorApi(422, "VALIDACION", undefined, undefined, { "formato_reporte.envio_diario": "Debe ser sí o no" }) });
+      const seccion = within(screen.getByRole("group", { name: "Formato de reporte" }));
+      const error = seccion.getByText("Debe ser sí o no");
+      expect(casilla().compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // IN-04: la ayuda y el error se oyen al llegar a la casilla.
+      expect(casilla()).toHaveAccessibleDescription(/^Debe ser sí o no Sale cada día hacia las 7:00/);
+      expect(casilla()).toHaveAttribute("aria-invalid", "true");
+    });
+
+    it("un estado heredado que ya no se factura se ve, no se cambia solo y muestra el error de la API", async () => {
+      const mensaje = "Las devoluciones se informan y no se facturan. Elige otro estado.";
+      const alEnviar = abrir({
+        plantilla: contrato({ plantilla: "LUCG_ESTANDAR" }, { ...OPCIONES.defecto, evento_facturable: "DEVUELTO_REMITENTE" }),
+        error: new ErrorApi(422, "VALIDACION", undefined, undefined, { "reglas.evento_facturable": mensaje }),
+      });
+      const selector = screen.getByRole("combobox", { name: "Estado que se factura" });
+      expect(selector).toHaveTextContent("DEVUELTO_REMITENTE");
+      expect(selector).toHaveAccessibleDescription(mensaje);
+      await fechar();
+      await guardar();
+      expect(enviado(alEnviar)[0].reglas.evento_facturable).toBe("DEVUELTO_REMITENTE");
+
+      await userEvent.click(selector);
+      await userEvent.click(await screen.findByRole("option", { name: "ENTREGADO" }));
+      await guardar();
+      expect((alEnviar.mock.calls[1] as [{ reglas: { evento_facturable: string } }])[0].reglas.evento_facturable).toBe("ENTREGADO");
+    });
   });
 });

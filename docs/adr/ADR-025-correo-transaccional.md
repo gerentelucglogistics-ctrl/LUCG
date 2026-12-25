@@ -37,6 +37,12 @@ La cola de notificaciones lleva también el correo del lote de devolución, que 
 el plazo de aceptación en las notificaciones de un acta de recepción (punto 5), nunca en las de un lote. Proveedor,
 idempotencia y reintentos no cambian. Ver [ADR-035](ADR-035-devoluciones-lote-acta-y-recibo.md) §8.
 
+## Enmienda (2026-12-25, fase 4.2, ADR-036)
+La cola lleva un tercer origen, el reporte diario, cuyo adjunto es un Excel guardado una sola vez y comprobado por
+sha256. No arranca ningún plazo. Solo en este origen se puede reenviar una notificación de un documento que ya salió
+(ENVIADA): se crea otra a los destinatarios de hoy, con el mismo contenido y archivo. Actas y lotes no cambian. Ver
+[ADR-036](ADR-036-reporte-diario-y-lista-de-facturables.md) §6.
+
 ## Alternativas descartadas
 - **SDK `resend`:** agrega `requests` como dependencia y no aporta nada sobre un POST JSON con `httpx`.
 - **Postmark:** muy buena entregabilidad, pero cuota gratuita menor; igual de válido si LUCG lo prefiere más adelante.

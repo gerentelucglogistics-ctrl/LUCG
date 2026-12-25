@@ -24,6 +24,17 @@ const CLASE_ESTADO: Record<string, string> = {
   CERRADO: "border border-line bg-paper",
 };
 
+/** Un contrato guardado antes de la 4.2 no trae la clave: cuenta como apagado. */
+const enviaReporte = (formato: { envio_diario?: unknown } | undefined) => formato?.envio_diario === true;
+
+/** Lo que el diálogo agrega cuando el contrato nuevo cambia el envío del reporte diario (D-19). */
+function textoCambioReporte(abierto: Contrato, nuevo: ContratoEntrada): string {
+  const enciende = enviaReporte(nuevo.formato_reporte);
+  if (enciende === enviaReporte(abierto.formato_reporte)) return "";
+  const cambio = enciende ? "recibe el reporte diario por correo" : "deja de recibir el reporte diario";
+  return ` Desde el ${fechaCorta(nuevo.vigente_desde)} la cuenta ${cambio}.`;
+}
+
 /** Insignia con texto (no solo color): el estado lo calcula la API. */
 function InsigniaContrato({ estado }: { estado: string }) {
   return (
@@ -69,14 +80,14 @@ function NuevoContrato({
         alCerrar={alCerrar}
         alEnviar={(entrada) => (abierto ? setPendiente(entrada) : enviar(entrada))}
       />
-      {pendiente ? (
+      {pendiente && abierto ? (
         <DialogoConfirmacion
           abierto
           alCambiarAbierto={(a) => {
             if (!a) setPendiente(null);
           }}
           titulo="Programar contrato"
-          cuerpo={`El contrato vigente se cerrará el ${fechaCorta(diaAnterior(pendiente.vigente_desde))} y el nuevo regirá desde el ${fechaCorta(pendiente.vigente_desde)}. Los envíos que ya llegaron conservan su fecha límite.`}
+          cuerpo={`El contrato vigente se cerrará el ${fechaCorta(diaAnterior(pendiente.vigente_desde))} y el nuevo regirá desde el ${fechaCorta(pendiente.vigente_desde)}. Los envíos que ya llegaron conservan su fecha límite.${textoCambioReporte(abierto, pendiente)}`}
           textoVolver="Volver"
           textoConfirmar="Programar contrato"
           variante="principal"
@@ -137,6 +148,7 @@ export default function ContratosCuenta({ cuentaId }: { cuentaId: string }) {
     { clave: "hasta", titulo: "Vigente hasta", celda: (c) => (c.vigente_hasta ? fechaCorta(c.vigente_hasta) : "Sin fecha de cierre") },
     { clave: "estado", titulo: "Estado", celda: (c) => <InsigniaContrato estado={c.estado} /> },
     { clave: "modalidad", titulo: "Modalidad legal", celda: (c) => textoModalidad(c.modalidad_legal) },
+    { clave: "reporte", titulo: "Reporte diario", celda: (c) => (enviaReporte(c.formato_reporte) ? "Sí" : "No") },
     {
       clave: "acciones",
       titulo: "Acciones",

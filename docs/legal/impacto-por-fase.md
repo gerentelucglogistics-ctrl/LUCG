@@ -41,6 +41,7 @@ Las obligaciones de operador habilitado tienen su campo diseñado desde ya, aunq
 | Prueba de entrega | 3.3 | Payload de cada INTENTO_EXITOSO: `receptor_tipo`, `receptor_nombre`, `receptor_documento_tipo`, `receptor_documento` (digitado, nunca foto), `observaciones`, `evidencias` (id, clase, sha256), `entrega_id`; hora UTC y del dispositivo; el documento se quita de toda salida y solo se ve enmascarado con `entregas.ver`; firma y de 1 a 3 fotos con marca de agua en Storage privado con URL firmada, sin biometría; intentos y `motivo_devolucion`: filas 3.4 (ADR-031, ADR-033) | D-08; HP-06; HP-07; DP-14; 3.3 D-10; 3.3 D-11 |
 | Intentos de entrega en días hábiles | 3.4 | Al menos 2 intentos con no más de 3 días hábiles entre ellos. Regla adoptada: la del contrato (`intentos_max`, `intentos_ventana_dias`), por defecto 3 intentos en 3 días calendario contados desde el primer intento, un intento por envío por día de Bogotá con la hora efectiva; es más exigente que HP-08 y la cumple. «Intentos agotados» es derivado en lectura y bloquea reasignar hasta que el coordinador autoriza un intento extra con motivo (ADR-033 §6) | HP-08; 3.4 D-05; 3.4 D-06; 3.4 D-07 |
 | Motivo de devolución y prueba de la novedad | 3.4 | `motivo_devolucion` se deriva del alias CRC de la causa del último INTENTO_FALLIDO (sin alias, «Otros» con el nombre de la causa); no se guarda; el acta de devolución es de 4.1. La foto de fachada o puerta (sin rostros ni documentos, con marca de agua), la nota y el punto de la novedad siguen las reglas de la prueba de entrega y solo se ven con `entregas.ver`; la causa sí se ve (ADR-033 §9, §11) | HP-07; DP-13; DP-14; 3.4 D-02 |
+| Reporte diario y facturables a las cuentas | 4.2 | Correo y Excel sin datos del destinatario ni del repartidor; Resend como proveedor de correo, anotado como subencargado; bucket privado y URL firmada (ADR-036) | DP-08; DP-09; 4.2 D-01; 4.2 D-03 |
 | PQR y consultas | 4.3 | `pqr` con CUN (solo servicio propio), campos de la CRC, `vence_en` con calendario de festivos y recursos; revisar en 4.3 si la CRC reformó el régimen postal; los plazos son parámetro (D-11) | D-11; HP-10; HP-11 |
 | Consultas y reclamos de habeas data | 4.3 | Cola con plazos de 10 y 15 días hábiles; el reclamo se registra como evento | DP-06 |
 | Siniestro e indemnización | 4.3 | Siniestro con valor declarado; fórmula de indemnización con tope legal solo en `SERVICIO_PROPIO`; cargo `PERDIDO` frente al operador aliado | D-10; PS-01; PS-02; PS-03; PS-04 |
@@ -65,5 +66,5 @@ la parada no ofrece mapa, llamada ni WhatsApp y nunca inventa datos (3.2).
 
 ## Cómo usar este documento
 
-Cada fase listada (1.1, 1.4, 2.1, 2.4, 3.1, 3.2, 3.3, 3.4, 4.3, 5.2, 5.3, 5.5, 5.6, 6.2, 6.4) lee sus filas en su
+Cada fase listada (1.1, 1.4, 2.1, 2.4, 3.1, 3.2, 3.3, 3.4, 4.2, 4.3, 5.2, 5.3, 5.5, 5.6, 6.2, 6.4) lee sus filas en su
 discuss-phase y las cita en su PLAN. Si una fila cambia, se actualiza aquí y en el tema que la origina el mismo día.
