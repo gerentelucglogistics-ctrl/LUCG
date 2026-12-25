@@ -176,6 +176,14 @@ custodia-dev *args:
 recepcion-dev *args:
 	./scripts/railway-dev.sh run --service worker -- sh -c 'cd apps/api && uv run python -m app.modules.recepcion.cli "$@"' recepcion {{args}}
 
+# Uso:
+#   just reportes-dev emitir --cuenta <uuid> --dia AAAA-MM-DD [--ahora <ISO-8601 con zona>]
+#   just reportes-dev estado [--cuenta <uuid>] --dia AAAA-MM-DD
+#   just reportes-dev encendidas   (código 4 si hay encendida una cuenta que no es de prueba)
+# Reporte diario a mano, solo dev (D-05, D-06 de 4.2); el CLI se niega en prod
+reportes-dev *args:
+	./scripts/railway-dev.sh run --service worker -- sh -c 'cd apps/api && uv run python -m app.modules.reportes.cli "$@"' reportes {{args}}
+
 # Humo contra un entorno: just smoke dev | prod
 smoke entorno:
 	./scripts/smoke.sh {{entorno}}
