@@ -1,0 +1,147 @@
+"""Verificación previa y lectura de la lista de facturables (D-14, D-15 de 4.2, ADR-036).
+
+`verificar` es la única evaluación: la usan la pantalla (`obtener_lista`) y el 409 de la confirmación. Ninguna
+lectura escribe. Un mes confirmado se lee de lo congelado, con su huella comprobada, y no se recalcula; solo
+`corregidos_despues` se calcula al leer.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+import sentry_sdk
+from sqlalchemy import RowMapping, text
+from sqlalchemy.orm import Session
+
+from app.modules.cuentas.servicio import usa_conector
+from app.modules.liquidacion.periodos import mes_terminado
+from app.modules.recepcion.contenido import huella
+from app.modules.reportes.contenido_facturables import ContenidoFacturables, FilaPorRevisar
+from app.modules.reportes.errores import IntegridadReporte
+from app.modules.reportes.facturables import Panorama, lista_de, panorama
+
+_CONECTOR = "IMILE"
+_LISTA = text(
+    "select l.id, l.contenido, l.huella, l.confirmada_en, u.nombre as confirmada_por_nombre"
+    " from app.listas_facturables l left join app.usuarios u on u.id = l.confirmada_por"
+    " where l.cuenta_id = :cuenta and l.periodo = :periodo"
+)
+_IMPORTACIONES = text(
+    "select count(*) from app.importaciones where cuenta_id = :cuenta"
+    " and estado in ('PENDIENTE', 'PROCESANDO')"
+)
+_CONFLICTOS = text(
+    "select count(*) from app.conflictos_sync where cuenta_id = :cuenta and estado = 'ABIERTO'"
+)
+
+CodigoVerificacion = Literal[
+    "MES_NO_TERMINADO",
+    "MES_ANTERIOR_SIN_CONFIRMAR",
+    "IMPORTACIONES_SIN_TERMINAR",
+    "CONFLICTOS_ABIERTOS",
+    "ENVIOS_POR_REVISAR",
+]
+
+
+@dataclass(frozen=True)
+class ItemVerificacion:
+    """Un ítem de la verificación previa. `bloquea`: si no se cumple, no se puede confirmar. `periodo`: el mes
+    más antiguo por confirmar, solo en MES_ANTERIOR_SIN_CONFIRMAR."""
+
+    codigo: CodigoVerificacion
+    cumplido: bool
+    bloquea: bool
+    conteo: int
+    periodo: str | None = None
+
+
+@dataclass(frozen=True)
+class ListaLeida:
+    estado: Literal["BORRADOR", "CONFIRMADA"]
+    contenido: ContenidoFacturables
+    huella: str
+    confirmada_en: datetime | None
+    confirmada_por_nombre: str | None
+    items: tuple[ItemVerificacion, ...]
+    puede_confirmar: bool
+    corregidos_despues: tuple[FilaPorRevisar, ...]
+
+
+def _item(
+    codigo: CodigoVerificacion, conteo: int, *, bloquea: bool, periodo: str | None = None
+) -> ItemVerificacion:
+    return ItemVerificacion(codigo, conteo == 0, bloquea, conteo, periodo)
+
+
+def verificar(s: Session, panorama: Panorama, periodo: str, ahora: datetime) -> tuple[ItemVerificacion, ...]:
+    """Los ítems de un mes sin confirmar, en orden fijo. IMPORTACIONES_SIN_TERMINAR solo sale si la cuenta usa
+    conector; un mes anterior sin facturables no bloquea (no se confirma)."""
+    cuenta = panorama.cuenta.id
+    parametros = {"cuenta": cuenta}
+    anteriores = sorted(m for m in panorama.facturables if m < periodo)
+    items = [
+        _item("MES_NO_TERMINADO", int(not mes_terminado(periodo, ahora)), bloquea=True),
+        _item(
+            "MES_ANTERIOR_SIN_CONFIRMAR",
+            len(anteriores),
+            bloquea=True,
+            periodo=next(iter(anteriores), None),
+        ),
+    ]
+    if usa_conector(s, cuenta, _CONECTOR):
+        conteo = s.execute(_IMPORTACIONES, parametros).scalar_one()
+        items.append(_item("IMPORTACIONES_SIN_TERMINAR", conteo, bloquea=True))
+    por_revisar = {f.envio_id for f in panorama.por_revisar.get(periodo, [])}
+    items += [
+        _item("CONFLICTOS_ABIERTOS", s.execute(_CONFLICTOS, parametros).scalar_one(), bloquea=False),
+        _item("ENVIOS_POR_REVISAR", len(por_revisar), bloquea=False),
+    ]
+    return tuple(items)
+
+
+def _bloqueos(items: tuple[ItemVerificacion, ...]) -> list[tuple[str, int]]:
+    return [(i.codigo, i.conteo) for i in items if i.bloquea and not i.cumplido]
+
+
+def _congelada(s: Session, cuenta_id: uuid.UUID, periodo: str, fila: RowMapping) -> ListaLeida:
+    """Lo congelado, si su contenido cuadra con la huella; si no, aviso a Sentry solo con el periodo."""
+    if huella(fila["contenido"]) != fila["huella"]:
+        sentry_sdk.capture_message(
+            "reportes: huella de lista de facturables no coincide",
+            level="error",
+            tags={"periodo": periodo},
+        )
+        raise IntegridadReporte()
+    corregidos = panorama(s, cuenta_id).corregidos
+    return ListaLeida(
+        estado="CONFIRMADA",
+        contenido=ContenidoFacturables.model_validate(fila["contenido"]),
+        huella=fila["huella"],
+        confirmada_en=fila["confirmada_en"],
+        confirmada_por_nombre=fila["confirmada_por_nombre"],
+        items=(),
+        puede_confirmar=False,
+        corregidos_despues=tuple(f for f in corregidos if f.periodo_listado == periodo),
+    )
+
+
+def obtener_lista(s: Session, cuenta_id: uuid.UUID, periodo: str, *, ahora: datetime) -> ListaLeida:
+    """La lista confirmada o, si no la hay, el borrador con su verificación previa. La cuenta debe existir y
+    ser visible."""
+    fila = s.execute(_LISTA, {"cuenta": cuenta_id, "periodo": periodo}).mappings().first()
+    if fila is not None:
+        return _congelada(s, cuenta_id, periodo, fila)
+    p = panorama(s, cuenta_id)
+    contenido = lista_de(p, periodo)
+    items = verificar(s, p, periodo, ahora)
+    return ListaLeida(
+        estado="BORRADOR",
+        contenido=contenido,
+        huella=huella(contenido.model_dump(mode="json")),
+        confirmada_en=None,
+        confirmada_por_nombre=None,
+        items=items,
+        puede_confirmar=not _bloqueos(items) and contenido.totales.envios > 0,
+        corregidos_despues=(),
+    )
