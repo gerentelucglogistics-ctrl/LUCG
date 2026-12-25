@@ -74,9 +74,16 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
      | 250 | 2,14 · 2,13 · 2,80 | 3.769 | 15,1 | 14,1 s |
      | 500 | 4,63 · 5,21 · 6,00 | 7.519 | 15,0 | 28,6 s |
 
-     La máquina (12 núcleos) tenía carga de otros procesos, entre 8,5 y 10,2, que alarga los segundos locales. Con 500
-     el estimado queda a 1,4 s del límite: si en dev una sentencia tarda más de unos 3,2 ms, el tope baja a 250. Casi
+     La máquina (12 núcleos) tenía carga de otros procesos, entre 8,5 y 10,2, que alarga los segundos locales. Casi
      todas las sentencias son de `registrar_evento`, que no se cambia.
+   - **Contraste en dev (2026-12-24, plan 04.1-21): se mantiene el tope de 500, con poco margen.** En el e2e de dev,
+     cerrar 20 bultos tardó 2.134 ms (`cierre_ms`, del clic al aviso en la pantalla). Las horas de servidor de los 20
+     eventos LOTE_DEVOLUCION están separadas 54,9 ms de media (mediana 52,7; máximo 68,5): ese es el costo por bulto.
+     El resto, cerca de 1 s, es fijo (navegador, red, sesión y confirmación). Estimado para 500: 2.134 ms más 480
+     bultos a 54,9 ms, **28,5 s**, por debajo del límite de 30 s. Escalar `cierre_ms` entero por bulto daría 53 s, pero
+     multiplica por 25 el costo fijo. No se midió un cierre de 500 en dev.
+   - **El recibo de 500 no cabe en 30 s.** En el mismo lote, los eventos DEVUELTO quedaron a 61,6 ms: unos 31 s para
+     500 bultos. No hay regla que limite el tiempo del recibo; queda como límite conocido.
    - Con el tope alcanzado, leer otro bulto responde 409 `LOTE_LLENO` y no agrega nada. Se cuenta con el lote bloqueado,
      justo antes de insertar: con varios lectores a la vez el lote nunca pasa del tope.
    - Estados del documento: se guardan ABIERTO, CERRADO, LISTO_PARA_RECOGER, CON_SALIDA y ANULADO. CON_DIFERENCIAS,
@@ -172,8 +179,8 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
 | C11 | Custodia BODEGA con la carga en manos de un transportador | Se sigue D-09; limitación aceptada (§6) |
 
 ## Supuestos
-- **A1 (medido en local; falta contrastarlo en dev):** el tope de 500 bultos por lote sale de la medición de §4. Lo
-  supuesto que queda son los 3 ms por sentencia en dev.
+- **A1 (contrastado en dev con 20 bultos):** el tope de 500 bultos por lote sale de las mediciones de §4. Lo supuesto
+  que queda es que el costo por bulto no crece de 20 a 500.
 - **A2 (adoptado):** «Dirección errada» para DIRECCION_INCORRECTA, «por confirmar: gerencia».
 - **A3 (adoptado):** tope de 5 MB para el PDF del acta firmada.
 - **A4 (adoptado):** el recibo cuenta al final de su día.
@@ -190,6 +197,9 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
 - **Cancelar mientras se abre un lote:** cancelar bloquea el lote abierto de la cuenta y después el envío. Si no había
   lote y se abre uno en ese instante, con bultos de ese envío leídos por dos personas, los candados pueden cruzarse. Exige
   tres operaciones a la vez sobre el mismo envío. Postgres aborta una, sin datos a medias, y se reintenta.
+- **Lotes cercanos al tope:** el cierre tarda cerca de 28 s y el recibo completo unos 31 s en dev (§4). Mientras tanto
+  las demás peticiones sobre ese lote responden `LOTE_OCUPADO` y, si se acumulan, las otras rutas del proceso pueden
+  esperar unos segundos por una conexión.
 - **El recaudo PENDIENTE no se toca:** un envío con recaudo que se devuelve lo conserva PENDIENTE.
 - **La decisión no sale en la línea de eventos,** porque no es un evento; la muestra la tarjeta «Devolución» del envío.
 - **Las cuentas no ven lotes ni actas en la plataforma hasta 5.2 (A6);** reciben el PDF por correo.

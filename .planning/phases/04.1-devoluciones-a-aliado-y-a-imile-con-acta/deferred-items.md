@@ -16,9 +16,6 @@
 - `registrar_evento` no valida la forma del payload de DEVUELTO (`recibo_id`, `fecha_recibo`). Hoy lo registra solo
   `devoluciones/recibos.py`, que siempre lo arma bien. Si otra puerta llega a hacerlo, la validación debe ir en
   `envios/servicio.py`, como la de SINIESTRO.
-- `docs/runbooks/despliegue.md`, «Contrato de API en dev»: dice 127 operaciones y que «Escrituras con 2xx» solo lista tres
-  rutas. Con 4.1 son 154, y la lista suma `POST /devoluciones/consulta`, que no escribe, y `POST /devoluciones/marcas`, que
-  con ids inexistentes solo guarda su clave de idempotencia. No es una alarma.
 
 ## Plan 13
 

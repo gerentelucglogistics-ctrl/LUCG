@@ -66,3 +66,65 @@ cada 0,5 s una petición a `GET /devoluciones/lotes` y otra a `GET /health`. Des
   conexiones) y las demás rutas esperan hasta 4 s, hasta que los reintentos reciben `LOTE_OCUPADO` a los 5 s.
 - **(b) Hallazgo:** con 4,85 ms por sentencia, el cierre y el recibo de 500 bultos pasan de 30 s. A 3 ms quedan en unos
   24 s. Cuál vale depende del coste real en dev, que se contrasta en el ciclo 1.
+
+## Ciclo 1
+
+`just cierre-fase` con el árbol en `b51316f7`. PR del ciclo 1: #122 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/122),
+fusionado por `lucglogisticsbot`; SHA de fusión y release `8e7f9c8ad3494bdf2a58bda27bc6739bd9d23605`.
+
+| Paso | Run | Resultado |
+|---|---|---|
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51691031372 | `guardia`, `api`, `web`, `visual-sitio` y `e2e-preview` en success |
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51695310784 | `cambios`, `migraciones / migrar`, `desplegar-api`, `apps`, `sembrar-e2e`, `sentry` y `e2e / verificar` en success |
+| e2e-dev (job del mismo run) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51695310784/job/159804431430 | 161 en verde y 4 saltadas, ninguna de devoluciones; las 4 pruebas de `devoluciones.spec` pasaron |
+
+Las 4 saltadas: una de `driver-sin-red`, una de `login`, una de `rls-externos` y una de `consola-imile`.
+
+### Migración 0029 en dev
+
+El job de migración aplicó `20261225000000_0029_devoluciones.sql` y la lista de migraciones quedó igual en local y en dev.
+El MCP de Supabase no estaba disponible en la sesión: el esquema se comprobó con una consulta en transacción de solo
+lectura con las variables del servicio `api` de dev (`scripts/railway-dev.sh`). Las cinco tablas tienen **RLS activa**:
+
+| Tabla de `app` | RLS | Políticas |
+|---|---|---|
+| `devoluciones` | activa | 3 |
+| `lotes_devolucion` | activa | 3 |
+| `lote_devolucion_bultos` | activa | 3 |
+| `recibos_devolucion` | activa | 2 |
+| `recibo_devolucion_bultos` | activa | 2 |
+
+### Contrato de API en dev
+
+**VERDE**: 154 operaciones probadas (15 excluidas), 3.418 casos, **0 respuestas 5xx**, 0 respuestas 401, 85 s, semilla
+`2361164602`. 28 escrituras con 2xx: `/bodega/clasificacion/lecturas` 11, `/devoluciones/consulta` 7,
+`/devoluciones/marcas` 9 y `/diagnostico/ping` 1. 180 incumplimientos informativos.
+
+### Tiempo del cierre y tope del lote
+
+- `cierre_ms=2134` (20 bultos, del clic al aviso en pantalla; en local, 548).
+- Costo por bulto en dev, tomado de las horas de servidor de los eventos del mismo lote: LOTE_DEVOLUCION 54,9 ms de media
+  (mediana 52,7; máximo 68,5; 20 eventos). DEVUELTO 61,6 ms (mediana 61,8; máximo 76,4; 20 eventos, sin el intervalo
+  entre los dos recibos).
+- Cálculo para 500: 2.134 ms + 480 × 54,9 ms = **28,5 s**. Por debajo de 30 s: **`MAX_BULTOS_LOTE` se queda en 500**.
+  El margen es de 1,5 s y es una extrapolación: no se cerró un lote de 500 en dev.
+- Escalar `cierre_ms` entero por bulto (106,7 ms × 500) daría 53 s y bajaría el tope a 250, pero multiplica por 25 el
+  segundo, más o menos, que es fijo.
+- **Hallazgo:** el recibo de 500 bultos se estima en unos 31 s en dev (500 × 61,6 ms más el costo fijo).
+
+### Correo
+
+El lote de prueba de dev tiene una notificación `FALLIDA`, `SIN_DESTINATARIOS`, con 0 destinatarios, 0 intentos, sin id
+de proveedor y sin hora de envío: **no salió ningún correo**.
+
+### Custodia
+
+`just custodia-dev comparar`: revisados 2.259, iguales 2.259, **distintos 0**.
+
+### Sentry y logs de dev
+
+El job `sentry` registró la release. **La organización de Sentry no se consultó desde la sesión**, así que no está
+comprobado que no haya errores nuevos en `web`. Sustituto para `api` y `worker`, como en fases anteriores, con los logs de
+Railway dev del despliegue: `api`, últimas 5.000 líneas, con el cierre, la salida y los dos recibos del e2e: 0 trazas y
+0 respuestas 5xx. `worker`, 301 líneas: 0 trazas, 0 errores y todos los trabajos terminados en `Success`, incluidos el PDF
+del lote y el aviso.
