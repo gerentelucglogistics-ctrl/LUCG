@@ -49,7 +49,7 @@ Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPho
 
 ## H4 Cierre del MVP (sem 16–18) — R50–R54
 
-- [ ] 4.1 Devoluciones a aliado y a IMILE con acta
+- [x] 4.1 Devoluciones a aliado y a IMILE con acta
 - [ ] 4.2 Reporte diario a cuentas; exportación de facturables
 - [ ] 4.3 PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 - [ ] 4.4 Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
