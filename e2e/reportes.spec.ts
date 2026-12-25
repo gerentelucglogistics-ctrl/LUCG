@@ -192,6 +192,7 @@ test("el reporte de hoy emitido con el CLI: coincide, se descarga y se reenvía"
   const respuesta = page.waitForResponse(
     (x) => /\/api\/v1\/reportes\/diarios\/[0-9a-f-]{36}\/excel$/.test(x.url()) && x.request().method() === "GET",
   );
+  // La pestaña se abre en blanco en el clic y la URL firmada le llega cuando responde la API.
   const pestana = page.context().waitForEvent("page");
   await page.getByRole("button", { name: "Descargar Excel", exact: true }).click();
   const firmada = await respuesta;

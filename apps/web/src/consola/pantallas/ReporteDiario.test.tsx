@@ -75,6 +75,8 @@ beforeEach(() => {
     return detalle();
   });
   POST.mockResolvedValue(ok({ id: "n2", reporte_id: "r1" }));
+  // jsdom no abre pestañas; las pruebas de la descarga ponen la suya.
+  vi.spyOn(window, "open").mockReturnValue(null);
 });
 
 afterEach(() => {
@@ -83,7 +85,7 @@ afterEach(() => {
 });
 
 function abrir() {
-  renderConConsulta(
+  return renderConConsulta(
     <Routes>
       <Route path="/consola/reportes/diario/:id" element={<ReporteDiario />} />
     </Routes>,
@@ -94,12 +96,13 @@ function abrir() {
 const reenviar = () => screen.getByRole("button", { name: "Reenviar correo" });
 const sinReenviar = () => screen.queryByRole("button", { name: "Reenviar correo" });
 async function cargada() {
-  abrir();
+  const pantalla = abrir();
   await screen.findByRole("heading", { level: 1, name: "Reporte diario · 24 dic 2026" });
   // «Reenviar correo» aparece cuando llega el perfil, que puede ser después del reporte.
   if (actual.puede_reenviar && permisos.includes("reportes.reenviar")) {
     await screen.findByRole("button", { name: "Reenviar correo" });
   }
+  return pantalla;
 }
 const seccion = (nombre: string) => within(screen.getByRole("region", { name: nombre }));
 const clave = (n: number) => POST.mock.calls[n]![1].params.header["Idempotency-Key"] as string;
@@ -303,6 +306,36 @@ describe("correo y reenvío (los siete casos de la UI-SPEC)", () => {
     expect(clave(2)).not.toBe(clave(1));
   });
 
+  const FALLO = "No pudimos reenviar el correo. Revisa la conexión e inténtalo de nuevo.";
+
+  it("respuesta perdida, pero el reenvío salió: no queda el error y el siguiente lleva otra clave (WR-02)", async () => {
+    POST.mockImplementationOnce(async () => {
+      actual = reporte({ correos: [reenvio({ estado: "PENDIENTE", enviada_en: null }), correo()], puede_reenviar: false });
+      throw new TypeError("Failed to fetch");
+    });
+    const { cliente } = await cargada();
+    await confirmarReenvio();
+    await screen.findByText("El reenvío está pendiente de envío.");
+    actual = reporte({ correos: [reenvio({ enviada_en: "2026-12-25T13:00:00Z" }), correo()] });
+    await act(() => cliente.invalidateQueries());
+    await screen.findByText("Reenviado el 2026-12-25 08:00 a 2 correos.");
+    expect(screen.queryByText(FALLO)).not.toBeInTheDocument();
+    await confirmarReenvio();
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(2));
+    expect(clave(1)).not.toBe(clave(0));
+  });
+
+  it.each([
+    ["con éxito", () => ok({ id: "n2", reporte_id: "r1" })],
+    ["con un fallo", () => falla("ERROR", 500)],
+  ])("%s el foco va a «Correo» (IN-02)", async (_, responder) => {
+    // Como en la red, la respuesta llega después de que el diálogo devolvió el foco.
+    POST.mockImplementation(() => new Promise((r) => setTimeout(() => r(responder()), 20)));
+    await cargada();
+    await confirmarReenvio();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Correo" })).toHaveFocus());
+  });
+
   it("mientras responde el botón queda ocupado", async () => {
     actual = reporte({ correos: [fallido], reenvio_directo: true });
     POST.mockImplementation(() => new Promise(() => undefined));
@@ -399,16 +432,43 @@ describe("sin contenido, no encontrado y huella", () => {
 describe("Descargar Excel", () => {
   const pedidos = () => GET.mock.calls.filter((c) => c[0] === EXCEL).length;
 
-  it("pide la URL al hacer clic, cada vez, y la abre sin acceso a la consola", async () => {
-    const abrirVentana = vi.spyOn(window, "open").mockReturnValue(null);
+  const descargarExcel = () => userEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+  /** Una pestaña como la que abre el navegador en el clic. */
+  const pestana = () => ({ opener: window as unknown, location: { href: "" }, close: vi.fn() });
+  const conPestana = (p: ReturnType<typeof pestana> | null) =>
+    vi.spyOn(window, "open").mockReturnValue(p as unknown as Window | null);
+
+  it("abre la pestaña en el clic, cada vez, y le lleva la URL sin acceso a la consola (WR-05)", async () => {
+    const ventana = pestana();
+    const abrirVentana = conPestana(ventana);
     await cargada();
     expect(pedidos()).toBe(0);
-    await userEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
-    await waitFor(() =>
-      expect(abrirVentana).toHaveBeenCalledWith("https://firmada/reporte.xlsx", "_blank", "noopener,noreferrer"),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+    await descargarExcel();
+    expect(abrirVentana).toHaveBeenCalledWith("", "_blank");
+    expect(ventana.opener).toBeNull();
+    await waitFor(() => expect(ventana.location.href).toBe("https://firmada/reporte.xlsx"));
+    expect(screen.queryByRole("link", { name: "Abrir Excel" })).not.toBeInTheDocument();
+    await descargarExcel();
     await waitFor(() => expect(pedidos()).toBe(2));
+  });
+
+  it("con la pestaña bloqueada ofrece «Abrir Excel»", async () => {
+    conPestana(null);
+    await cargada();
+    await descargarExcel();
+    const enlace = await screen.findByRole("link", { name: "Abrir Excel" });
+    expect(enlace).toHaveAttribute("href", "https://firmada/reporte.xlsx");
+    expect(enlace).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText(/^El navegador no abrió la pestaña del Excel\./)).toBeInTheDocument();
+  });
+
+  it("si la API falla, cierra la pestaña", async () => {
+    const ventana = pestana();
+    conPestana(ventana);
+    await cargada();
+    GET.mockImplementation(async () => falla("EXCEL_EN_PROCESO", 409));
+    await descargarExcel();
+    await waitFor(() => expect(ventana.close).toHaveBeenCalled());
   });
 
   it("dice por qué no salió", async () => {

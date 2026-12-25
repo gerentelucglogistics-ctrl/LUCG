@@ -113,6 +113,8 @@ export const TEXTOS_DETALLE_REPORTE = {
   queCargar: "el reporte",
   noEncontrado: "No encontramos ese reporte.",
   descargar: "Descargar Excel",
+  pestanaBloqueada: "El navegador no abrió la pestaña del Excel.",
+  abrirExcel: "Abrir Excel",
   reenviar: "Reenviar correo",
   cifras: {
     recibidos: "Recibidos",
