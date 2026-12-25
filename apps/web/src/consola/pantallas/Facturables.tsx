@@ -248,9 +248,7 @@ function Mes({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
   const fallo = confirmar.isError && lista?.estado !== "CONFIRMADA" ? <FalloConfirmar error={confirmar.error} /> : null;
 
   // Con un refresco fallido el diálogo no puede volver a abrirse solo con las cifras de antes.
-  useEffect(() => {
-    if (consulta.isError) setAConfirmar(null);
-  }, [consulta.isError]);
+  if (consulta.isError && aConfirmar) setAConfirmar(null);
   // Confirmar quita su botón de la pantalla: el foco pasa al resultado.
   const resultado = useRef<HTMLDivElement>(null);
   const resuelto = confirmar.isSuccess || confirmar.isError;

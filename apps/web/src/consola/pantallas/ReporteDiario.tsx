@@ -115,9 +115,9 @@ function Ficha({ reporte }: { reporte: Reporte }) {
   const [enlaceExcel, setEnlaceExcel] = useState<string | null>(null);
 
   const reenvios = reporte.correos.filter((c) => c.es_reenvio).length;
-  const reenviosAlEnviar = useRef(reenvios);
+  const [reenviosAlEnviar, setReenviosAlEnviar] = useState(reenvios);
   // Un fallo seguido de un reenvío nuevo es una respuesta perdida: el intento sí llegó.
-  const salio = reenviar.isError && reenvios > reenviosAlEnviar.current;
+  const salio = reenviar.isError && reenvios > reenviosAlEnviar;
   const { reset: olvidarFallo, variables } = reenviar;
   useEffect(() => {
     if (!salio || !variables) return;
@@ -135,7 +135,7 @@ function Ficha({ reporte }: { reporte: Reporte }) {
   function enviar() {
     // La misma clave al reintentar; tras un éxito, un reenvío nuevo lleva otra (regla 4).
     const { clave } = intencion(reporte.id);
-    reenviosAlEnviar.current = reenvios;
+    setReenviosAlEnviar(reenvios);
     reenviar.mutate({ clave }, { onSuccess: () => intencion.olvidar(clave) });
   }
 
