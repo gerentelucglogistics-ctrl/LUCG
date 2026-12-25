@@ -4,9 +4,9 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 4.2
 current_phase_name: Reporte diario a cuentas; exportación de facturables
-current_plan: 1
+current_plan: 4
 status: executing
-stopped_at: Fase 4.2 en ejecución, ola 1 de 13
+stopped_at: Fase 4.2 en ejecución, ola 1 de 13 integrada (3 de 23 planes)
 last_updated: "2026-12-25T14:46:07.049Z"
 last_activity: 2026-12-25
 progress:
@@ -688,10 +688,10 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 4.2 (Reporte diario a cuentas; exportación de facturables) — EXECUTING
-Plan: 1 of 23
+Plan: 4 of 23
 **Current Phase:** 4.2
 **Current Phase Name:** Reporte diario a cuentas; exportación de facturables
-**Current Plan:** 1
+**Current Plan:** 4
 **Total Plans in Phase:** 23
 **Status:** Executing Phase 4.2
 **Last Activity:** 2026-12-25
