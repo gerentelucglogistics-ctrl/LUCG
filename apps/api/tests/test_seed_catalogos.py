@@ -23,6 +23,7 @@ TABLAS_CATALOGO = [
     "motivos_bloqueo",
     "tipos_vehiculo",
     "categorias_licencia",
+    "motivos_devolucion",
 ]
 
 _MIGRACIONES_0005 = sorted(
@@ -78,6 +79,7 @@ def conexion() -> Iterator[Connection]:
         ("motivos_bloqueo", 6),
         ("tipos_vehiculo", 4),
         ("categorias_licencia", 8),
+        ("motivos_devolucion", 4),
     ],
 )
 def test_conteo_catalogo(conexion: Connection, tabla: str, esperado: int) -> None:
@@ -85,6 +87,13 @@ def test_conteo_catalogo(conexion: Connection, tabla: str, esperado: int) -> Non
     consulta = f"select count(*) from app.{tabla}"  # noqa: S608 - tabla de lista constante
     total = conexion.execute(text(consulta)).scalar_one()
     assert total == esperado
+
+
+def test_solo_otro_motivo_de_devolucion_exige_observacion(conexion: Connection) -> None:
+    exigen = conexion.execute(
+        text("select codigo from app.motivos_devolucion where exige_observacion")
+    ).scalars()
+    assert list(exigen) == ["OTRO"]
 
 
 def test_una_zona_por_municipio(conexion: Connection) -> None:

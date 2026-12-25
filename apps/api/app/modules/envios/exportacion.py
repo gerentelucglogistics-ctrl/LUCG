@@ -2,7 +2,8 @@
 
 - Horas en America/Bogota y sin zona: Excel no admite zona y openpyxl falla al guardar un datetime con
   tzinfo (Pitfall 3). Las cabeceras dicen «(hora de Bogotá)».
-- Sin datos personales: solo guías, tipo, horas, retraso, multa, origen de novedad y código de municipio.
+- Sin datos personales: solo guías, tipo, horas, retraso, multa, origen de novedad, código de municipio y
+  número del lote de devolución.
 - Sin fórmulas desde los datos: un texto que empieza con `= + - @` se guarda como texto (T-01.3-22).
 - Montos como `Decimal`; sin valor en el contrato la celda dice «por confirmar: gerencia» (D-06).
 """
@@ -27,7 +28,7 @@ MAX_FILAS_XLSX = 50_000
 CABECERA = (
     "Guía IMILE",
     "Guía LUCG",
-    "Tipo (VENCIDO/TARDE)",
+    "Tipo (VENCIDO/VENCIDO_EN_DEVOLUCION/TARDE)",
     "Llegada (hora de Bogotá)",
     "Fecha límite (hora de Bogotá)",
     "Entregado en (hora de Bogotá)",
@@ -36,6 +37,7 @@ CABECERA = (
     "Multa",
     "Origen de novedad",
     "Municipio",
+    "Lote de devolución",
 )
 # Prefijos con los que una hoja de cálculo interpreta un texto como fórmula (T-01.3-22); TAB y CR según OWASP
 # (IN-02 de la revisión de 3.1).
@@ -74,6 +76,7 @@ def _fila(v: VencimientoOut) -> list[Celda]:
         _monto(v.multa_estado, v.multa_monto),
         v.origen_novedad,
         v.municipio_codigo,
+        v.lote_numero,
     ]
 
 

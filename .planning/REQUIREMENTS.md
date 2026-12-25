@@ -117,7 +117,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R43 | 3.2, 3.4 y 3.5 | Complete (cola local, sincronización idempotente y rechazados del repartidor en 3.2; NOVEDAD y REPROGRAMADO en la cola en 3.4; conflictos de sincronización y bandeja del coordinador en 3.5 (ADR-034); compuerta H3 aprobada con teléfonos emulados por decisión del 2026-12-22, teléfono real pendiente (03.5-HUMAN-UAT.md); ver verificacion.md de 3.5: .planning/phases/03.5-sincronizaci-n-idempotente-conflictos-bandeja-del-coordinado/verificacion.md) |
 | R44 | 3.4 | Complete (fase 3.4: novedad sin red con causa y evidencia, política de intentos, reprogramación, cierre de ruta con retorno por escaneo y FALTANTE confirmado; ver verificacion.md de 3.4: .planning/phases/03.4-novedades-pol-tica-de-intentos-cierre-de-ruta-faltante/verificacion.md; la prueba en teléfonos reales es la compuerta H3 de 3.5; probado con teléfonos emulados en la compuerta H3 de 3.5; teléfono real pendiente (03.5-HUMAN-UAT.md)) |
 | R45 | 3.3 | Complete (fase 3.3, ver verificacion.md de 3.3: .planning/phases/03.3-entrega/verificacion.md; la prueba en teléfonos reales es la compuerta H3 de 3.5; probado con teléfonos emulados en la compuerta H3 de 3.5; teléfono real pendiente (03.5-HUMAN-UAT.md)) |
-| R50 | H4 (fase por definir) | Pending |
+| R50 | 4.1 | Complete (fase 4.1, ver .planning/phases/04.1-devoluciones-a-aliado-y-a-imile-con-acta/verificacion.md; lectura del acta firmada en papel, pendiente de campo) |
 | R51 | H4 (fase por definir) | Pending |
 | R52 | H4 (fase por definir) | Pending |
 | R53 | Phase 4.3 (H4) | Pending |

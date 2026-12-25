@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BotonImprimir } from "../lib/componentes";
 import {
+  useAccionesDevolucion,
   useCustodia,
   useEntregas,
   useEnvio,
@@ -18,11 +19,13 @@ import { textoEvento, textoControl } from "../lib/etiquetas";
 import { fechaCorta, fechaHora } from "../lib/formato";
 import { ENLACE, SIN_CONEXION } from "../lib/textos";
 import { TEXTOS_CONFLICTOS } from "../lib/textosConflictos";
+import { rutaLoteDevolucion, TEXTOS_DEVOLVER, TEXTOS_TARJETA } from "../lib/textosDevolucion";
 import { textoCausa, textoFotosPendientes } from "../lib/textosNovedades";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { DialogoCorregirZona, DialogoDesbloquear, DialogoRetener } from "./DialogosBodega";
+import { BotonesDevolucion, DialogosDecisionDevolucion, type DecisionDevolucion } from "./DialogosDevolucion";
 
 const ENLACE_VOLVER =
   "inline-flex min-h-tactil items-center gap-2 text-sm font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
@@ -136,11 +139,14 @@ function marcasServidor(payload: Record<string, unknown>): string[] {
  * del evento (WR-06): sale de GET /envios/{id}/entregas (`entregas.ver`), unida por `entrega_id`; sin ese permiso no se
  * muestra. La causa de la novedad sí viene en el payload (Hallazgo 5): todos la ven; su nombre lo da la API en el
  * evento (`causa_nombre`, WR-06) o en la prueba de la novedad con `entregas.ver` (unida por `novedad_id`).
+ * El lote de una devolución viene en el payload; quién recibió, en el evento (`recibio_nombre`), que la API solo
+ * llena para quien puede verlo.
  */
 function detalleEvento(
   tipo: string,
   payload: Record<string, unknown>,
   causaNombre: string | null | undefined,
+  recibio: string | null | undefined,
   prueba?: PruebaEntregaOut,
   novedad?: PruebaNovedadOut,
 ): string | undefined {
@@ -151,17 +157,67 @@ function detalleEvento(
     ...(entrega ? [`Recibió ${entrega.receptor_nombre}`] : []),
     ...(entrega?.marca_ubicacion === "SIN_COORDENADAS" ? [SIN_COORDENADAS] : []),
     ...(causa ? [`Causa: ${textoCausa(causa, causaNombre ?? novedad?.causa_nombre)}`] : []),
+    ...textoDevolucion(tipo, payload, recibio),
     ...marcasServidor(payload),
   ];
   return partes.length > 0 ? partes.join(" · ") : undefined;
 }
 
-function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
+/** «Lote N.º {n}» y, según el evento, el motivo o quién recibió (4.1). Sin número de lote no hay línea. */
+function textoDevolucion(tipo: string, payload: Record<string, unknown>, recibio: string | null | undefined): string[] {
+  const { lote_numero: lote, motivo } = payload;
+  if ((tipo !== "LOTE_DEVOLUCION" && tipo !== "DEVUELTO") || typeof lote !== "number") return [];
+  if (tipo === "LOTE_DEVOLUCION" && typeof motivo === "string") return [TEXTOS_TARJETA.eventoLote(lote, motivo)];
+  return [recibio ? TEXTOS_TARJETA.eventoDevuelto(lote, recibio) : TEXTOS_TARJETA.enlaceLote(lote)];
+}
+
+function Dato({ etiqueta, valor }: { etiqueta: string; valor: ReactNode }) {
   return (
     <div className="flex flex-col">
       <dt className="text-sm text-muted">{etiqueta}</dt>
       <dd className="text-base text-ink">{valor}</dd>
     </div>
+  );
+}
+
+/**
+ * La devolución del envío tal como la da la API (4.1): lo que aún no existe llega en null y no se pinta. El enlace al
+ * lote solo con `devoluciones.ver`.
+ */
+function TarjetaDevolucion({ devolucion: d, verLote }: { devolucion: DevolucionDelEnvio; verLote: boolean }) {
+  const { conCuenta } = useParamsUrl();
+  const T = TEXTOS_TARJETA;
+  const recibido = [d.recibido_por, d.fecha_recibo ? fechaCorta(d.fecha_recibo) : null].filter(Boolean).join(" · ");
+  const lote = d.lote_numero == null ? null : T.enlaceLote(d.lote_numero);
+  return (
+    <Tarjeta className="flex flex-col gap-2">
+      <h2 className="text-xl font-bold text-navy-900">{T.titulo}</h2>
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Dato etiqueta={T.motivo} valor={d.motivo} />
+        {d.observacion ? <Dato etiqueta={T.observacion} valor={d.observacion} /> : null}
+        {d.decidido_por_nombre ? <Dato etiqueta={T.decididoPor} valor={d.decidido_por_nombre} /> : null}
+        <Dato etiqueta={T.decididoEl} valor={fechaHora(d.decidido_en)} />
+        {lote ? (
+          <Dato
+            etiqueta={T.lote}
+            valor={
+              verLote && d.lote_id ? (
+                <Link
+                  to={rutaLoteDevolucion(d.lote_id, conCuenta)}
+                  className={`${ENLACE} inline-flex min-h-tactil items-center`}
+                >
+                  {lote}
+                </Link>
+              ) : (
+                lote
+              )
+            }
+          />
+        ) : null}
+        {d.salida_en ? <Dato etiqueta={T.salida} valor={fechaHora(d.salida_en)} /> : null}
+        {recibido ? <Dato etiqueta={T.recibido} valor={recibido} /> : null}
+      </dl>
+    </Tarjeta>
   );
 }
 
@@ -234,6 +290,7 @@ function CadenaCustodia({ envioId }: { envioId: string }) {
   );
 }
 
+type DevolucionDelEnvio = components["schemas"]["DevolucionDelEnvioOut"];
 type PruebaEntregaOut = components["schemas"]["PruebaEntregaOut"];
 type PruebaNovedadOut = components["schemas"]["PruebaNovedadOut"];
 /** Lo que comparten la prueba de entrega y la de la novedad (mismos nombres de campo en la API). */
@@ -431,6 +488,13 @@ export function DetalleEnvio() {
   const conflictos = useResumenConflictos({ envio_id: id }, verConflictos).data?.abiertos ?? 0;
   const [dialogo, setDialogo] = useState<"retener" | "desbloquear" | "zona" | null>(null);
   const cerrarDialogo = () => setDialogo(null);
+  const devoluciones = useAccionesDevolucion();
+  const [devolucion, setDevolucion] = useState<DecisionDevolucion | null>(null);
+  const [exito, setExito] = useState<string | null>(null);
+  const decidirDevolucion = (d: DecisionDevolucion) => {
+    setExito(null);
+    setDevolucion(d);
+  };
   const e = envio.data;
   // «Desbloquear» solo si la API dice que algún bulto está retenido.
   const hayRetenidos = e?.bultos.some((b) => b.estado === "BLOQUEADO_BODEGA") ?? false;
@@ -502,10 +566,17 @@ export function DetalleEnvio() {
                 Corregir zona
               </Boton>
             ) : null}
+            <BotonesDevolucion
+              envio={{ envio_id: e.id, guia: e.guia_lucg }}
+              acciones={devoluciones.permitidas(e.acciones_devolucion)}
+              disabled={!enLinea}
+              alElegir={decidirDevolucion}
+            />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <InsigniaEstado nombre={e.estado_nombre} grupo={e.grupo_panel} />
+          {e.por_devolver ? <InsigniaMarca texto={TEXTOS_DEVOLVER.marcaPorDevolver} /> : null}
           {e.marcas.map((m) => (
             <InsigniaMarca key={m} texto={textoControl(m)} />
           ))}
@@ -520,6 +591,8 @@ export function DetalleEnvio() {
           ) : null}
         </div>
       </div>
+      {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
+      <DialogosDecisionDevolucion decision={devolucion} alCerrar={() => setDevolucion(null)} alHecho={setExito} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="flex flex-col gap-4">
           <Tarjeta className="flex flex-col gap-4">
@@ -566,6 +639,9 @@ export function DetalleEnvio() {
               </ul>
             )}
           </Tarjeta>
+          {e.devolucion ? (
+            <TarjetaDevolucion devolucion={e.devolucion} verLote={devoluciones.puede("devoluciones.ver")} />
+          ) : null}
           <CadenaCustodia envioId={e.id} />
           {verPrueba ? <PruebaEntrega entregas={entregas} /> : null}
           {verPrueba ? <PruebaNovedad novedades={novedades} /> : null}
@@ -585,6 +661,7 @@ export function DetalleEnvio() {
                   ev.tipo,
                   ev.payload,
                   ev.causa_nombre,
+                  ev.recibio_nombre,
                   typeof ev.payload.entrega_id === "string" ? pruebaPorEntrega.get(ev.payload.entrega_id) : undefined,
                   typeof ev.payload.novedad_id === "string" ? pruebaPorNovedad.get(ev.payload.novedad_id) : undefined,
                 ),

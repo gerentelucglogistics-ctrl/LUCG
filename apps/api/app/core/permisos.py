@@ -55,7 +55,9 @@ PERMISOS: dict[str, frozenset[str]] = {
     # bodega decide solo por la puerta del retorno (D-16, ADR-033 §9); las decisiones de la consola exigen
     # `novedades.decidir`.
     "envios.decidir_novedad": frozenset({_S, _C, _B}),
-    "envios.devolver": frozenset({_S, _C}),
+    # bodega cierra el lote solo por la ruta con `devoluciones.armar` (fase 4.1, D-07, ADR-035 §11); el recibo
+    # (DEVUELTO) exige `envios.confirmar_devolucion`.
+    "envios.devolver": frozenset({_S, _C, _B}),
     "envios.transportador_tercero": frozenset({_S, _C}),
     "envios.siniestro": frozenset({_S, _C}),
     "recaudo.cobrar": frozenset({_S, _C, _R}),
@@ -110,6 +112,13 @@ PERMISOS: dict[str, frozenset[str]] = {
     # exige además `envios.corregir` por evento (la CORRECCION a ENTREGADO).
     "conflictos.ver": frozenset({_S, _C}),
     "conflictos.resolver": frozenset({_S, _C}),
+    # Fase 4.1, devoluciones (ADR-035): bodega arma y cierra el lote (D-07); decidir la devolución (D-01) y
+    # confirmar el recibo (D-11) son del coordinador. `envios.confirmar_devolucion` es el del evento DEVUELTO.
+    "envios.confirmar_devolucion": frozenset({_S, _C}),
+    "devoluciones.ver": frozenset({_S, _C, _B}),
+    "devoluciones.armar": frozenset({_S, _C, _B}),
+    "devoluciones.decidir": frozenset({_S, _C}),
+    "devoluciones.confirmar": frozenset({_S, _C}),
 }
 
 

@@ -18,7 +18,9 @@ nunca `hora_dispositivo` crudo): la hoja sale de `payload.hoja_ruta_id` del inte
 se calcula con una sola llamada a `envios.intentos.politicas_de` para todo el lote; con ella y los estados de
 los bultos, `decisiones_permitidas` dice qué acepta hoy el POST (WR-08 de la revisión de 3.4).
 `reprogramar_hasta` (D-15, ADR-034 §11) sale de `reprogramar_hasta_de` para el mismo lote, sin simular un
-fallido. Sin nota, fotos
+fallido. La marca «por devolver»
+y sus acciones (D-05 de 4.1) salen de `envios.devolucion`, también con una lectura para todo el lote; por
+devolver no hay decisión que ofrecer (D-01 de 4.1, ADR-035 §3). Sin nota, fotos
 ni punto GPS (Hallazgo 5, T-3.4-41). Una sola consulta constante; la RLS del contexto decide qué cuentas se
 ven.
 """
@@ -33,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
+from app.modules.envios.devolucion import acciones_devolucion, por_devolver_de
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.estados import TERMINALES, EstadoOperativo
 from app.modules.envios.intentos import politicas_de, reprogramar_hasta_de
@@ -48,7 +51,7 @@ _CANDIDATOS = sorted(SIEMPRE_EN_LISTA | {_DISPONIBLE})
 _TERMINALES = sorted(e.value for e in TERMINALES)
 
 # INTENTO_FALLIDO que cuenta: de USUARIO, con hora efectiva y sin conflicto (como `envios.intentos`).
-_FALLIDO_VALIDO = (
+FALLIDO_VALIDO = (
     " v.envio_id = e.id and v.tipo = 'INTENTO_FALLIDO' and v.actor_tipo = 'USUARIO'"
     " and app.hora_efectiva(v) is not null"
     " and (v.payload -> cast(:clave as text) -> 'conflicto') is null"
@@ -59,7 +62,7 @@ _FILAS = text(
     "with candidatos as ("  # noqa: S608 (constantes)
     " select distinct x.envio_id as id from app.bultos x join app.envios e on e.id = x.envio_id"
     " where x.estado::text = any(:candidatos) and e.estado_operativo::text <> all(:terminales)"
-    f" and exists (select 1 from app.eventos v where{_FALLIDO_VALIDO})"
+    f" and exists (select 1 from app.eventos v where{FALLIDO_VALIDO})"
     ")"
     " select e.id as envio_id, e.guia_lucg as guia, c.nombre as cuenta_nombre,"
     " e.estado_operativo::text as estado_envio, b.id as bulto_id, b.codigo, b.estado::text as estado,"
@@ -76,7 +79,7 @@ _FILAS = text(
     " left join lateral ("
     "   select v.payload ->> 'causa' as causa, cast(v.payload ->> 'hoja_ruta_id' as uuid) as hoja_ruta_id,"
     "   app.hora_efectiva(v) as hora from app.eventos v"
-    f"   where{_FALLIDO_VALIDO}"
+    f"   where{FALLIDO_VALIDO}"
     "   order by app.hora_efectiva(v) desc, v.hora_servidor desc limit 1"
     " ) u on true"
     " left join app.causas_novedad cn on cn.codigo = u.causa"
@@ -118,6 +121,7 @@ def listar_novedades(
     politicas = politicas_de(s, list(por_envio), momento)
     # D-15: sin simular un fallido (el coordinador no lo registra).
     hasta = reprogramar_hasta_de(s, list(por_envio), momento, simular_fallido=False)
+    marcados = por_devolver_de(s, list(por_envio))
 
     salida: list[NovedadOut] = []
     for envio_id, filas in por_envio.items():
@@ -130,6 +134,8 @@ def listar_novedades(
         if agotados is not None and p.agotado != agotados:
             continue
         f0: Any = filas[0]
+        estados_bultos = [f["estado"] for f in filas]
+        marcado = envio_id in marcados
         salida.append(
             NovedadOut(
                 envio_id=envio_id,
@@ -148,7 +154,9 @@ def listar_novedades(
                 repartidor_nombre=f0["repartidor_nombre"],
                 hoja_ruta_id=f0["hoja_ruta_id"],
                 ultimo_intento_en=f0["ultimo_intento_en"],
-                decisiones_permitidas=decisiones_permitidas([f["estado"] for f in filas], p),
+                decisiones_permitidas=[] if marcado else decisiones_permitidas(estados_bultos, p),
+                por_devolver=marcado,
+                acciones_devolucion=acciones_devolucion(estados_bultos, marcado),
             )
         )
     salida.sort(key=lambda n: (n.ultimo_intento_en or momento, n.guia))

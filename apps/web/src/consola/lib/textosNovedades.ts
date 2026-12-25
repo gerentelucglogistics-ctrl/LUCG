@@ -77,6 +77,7 @@ const TEXTO_ERROR: Record<string, string> = {
   FECHA_FUERA_DE_VENTANA: "La fecha acordada queda fuera de la ventana de intentos del envío. Elige una fecha más cercana.",
   NO_AGOTADO: "El envío todavía tiene intentos: el intento extra solo se autoriza cuando los agota. Revisa la lista.",
   ENVIO_NO_ENCONTRADO: "No encontramos ese envío.",
+  POR_DEVOLVER: "El envío está por devolver: cancela la devolución antes de decidir.",
   IDEMPOTENCY_KEY_REUTILIZADA:
     "Un intento anterior con otros datos pudo quedar guardado. Cierra el diálogo y revisa la lista antes de repetirlo.",
 };

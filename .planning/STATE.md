@@ -3,16 +3,16 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: 4.1
-current_phase_name: "Devoluciones a aliado y a IMILE con acta"
-current_plan: 0
-status: ready_to_plan
-stopped_at: Phase 3.5.2 complete in dev
-last_updated: "2026-12-24T14:22:00.000Z"
+current_phase_name: Devoluciones a aliado y a IMILE con acta
+current_plan: 22
+status: executing
+stopped_at: Fase 4.1 completada en dev; siguiente 4.2
+last_updated: "2026-12-24T18:34:55.387Z"
 last_activity: 2026-12-24
 progress:
   total_phases: 40
   completed_phases: 24
-  total_plans: 343
+  total_plans: 365
   completed_plans: 343
   percent: 60
 ---
@@ -21,11 +21,24 @@ progress:
 
 ## Dónde vamos
 
+**Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev el 2026-12-24** (ADR-035): 22 planes en 17 olas,
+migración 0029 en dev por el ciclo 1 (PR #122). Sigue la 4.2 (reporte diario a cuentas y exportación de facturables).
+Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
+
+- Pendientes de una persona (no bloquean, ninguno hecho): la regla del bulto que no aparece en bodega (ADR-035, límites),
+  leer un acta firmada en papel (A5), un correo real de lote, revisar Sentry de dev y usar el lector en bodega.
+- Por confirmar (`riesgos-abiertos.md`): multa hasta el recibo (D-16), motivo CRC (A2), devolución desde diferencia,
+  recaudo pendiente y corrección de un lote cerrado.
+- **Fase nueva propuesta, la decide el desarrollador (no creada):** bulto que no aparece en bodega: cerrar el lote sin él
+  o declararlo perdido en bodega (`deferred-items.md` de 4.1).
+
 **Fase 3.5.2 (Contrato de API en e2e-dev, INSERTADA) completada en dev el 2026-12-24**: 7 planes en 6 olas, sin
-migraciones; ciclos en los PR #116 (`ea818808`) y #117 (`84e408a7`). Sigue la 4.1 (`/gsd:discuss-phase 4.1`).
+migraciones; ciclos en los PR #116, #117 y #118; promoción en el #119. Prod: run 51606956114, a la espera de jaras97.
+La 4.1 ya se ejecutó (arriba).
 
 - El paso «Contrato de API (Schemathesis)» de e2e-dev prueba 127 operaciones (15 excluidas) con sesión y falla ante un 5xx:
   2743 casos y 0 respuestas 5xx en el ciclo 2.
+
 - La sección IMILE exige `usa_conector: true` (D-17 de 3.5.1 retirada, con la API de 3.5.1 ya en prod: run 51471847231).
 - Evidencia y trazabilidad en `verificacion.md` de la fase.
 
@@ -33,15 +46,17 @@ Notas para 4.1 (de 3.5.2):
 
 - **El contrato puede poner en rojo un despliegue a dev.** Se repite con la semilla del log: `CONTRATO_SEMILLA` y
   `scripts/contrato-api.sh local` (`docs/runbooks/despliegue.md`). Un endpoint nuevo entra solo; excluirlo exige motivo.
+
 - **Límite:** sin ids reales, casi todas las rutas con id se quedan en 404; un 500 detrás de un id real no lo ve este paso.
 - **Fase nueva propuesta, la decide el desarrollador:** en `/sync/eventos`, un ítem con texto u hora inválidos hace fallar el
   lote entero y el teléfono reintenta sin fin; habría que rechazar solo ese ítem (`deferred-items.md` de 3.5.2).
+
 - **También en `deferred-items.md`:** dos pruebas que solo pasan con la base local recién creada, y las horas extremas que
   pudieron guardarse antes del arreglo (en dev no hay ninguna; prod no se revisó).
 
 **Fase 3.5.1 (Selector de cuenta para cualquier aliado activo; sección IMILE según el conector) completada en dev el
 2026-12-23**: 9 planes en 5 olas, sin migraciones; ciclos en los PR #112 (`797c4c1`) y #113; promoción en el
-#114. Prod: run 51471847231, a la espera de jaras97.
+#114. Prod: run 51471847231 en success.
 
 - El encabezado lista las cuentas ALIADO activas. La sección IMILE solo sale con una cuenta que usa el conector; un enlace
   directo muestra «Esta cuenta no usa el conector IMILE».
@@ -656,27 +671,27 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.1 — Devoluciones a aliado y a IMILE con acta
+**Current focus:** Phase 4.2 — Reporte diario a cuentas; exportación de facturables
 
 ## Current Position
 
-Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — READY TO DISCUSS
-Plan: sin planear
+Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — COMPLETADA EN DEV
+Plan: 22 of 22
 **Current Phase:** 4.1
 **Current Phase Name:** Devoluciones a aliado y a IMILE con acta
-**Current Plan:** 0
-**Total Plans in Phase:** 0
-**Status:** Phase 03.5.2 complete in dev
+**Current Plan:** 22
+**Total Plans in Phase:** 22
+**Status:** Fase 4.1 completada en dev
 **Last Activity:** 2026-12-24
-**Last Activity Description:** Phase 03.5.2 complete, 7 plans, cycles 1 and 2 in dev (PR #116 and #117)
+**Last Activity Description:** Fase 4.1 completada en dev; siguiente 4.2
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-24T02:32:45.359Z
-**Stopped at:** Phase 3.5.2 context gathered
-**Resume File:** .planning/phases/03.5.2-contrato-de-api-en-e2e-dev-schemathesis/03.5.2-CONTEXT.md
+**Last session:** 2026-12-24T16:22:17.412Z
+**Stopped at:** Fase 4.1 completada en dev
+**Resume File:** None
 
 ## Performance Metrics
 

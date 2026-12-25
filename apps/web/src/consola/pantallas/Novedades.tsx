@@ -1,9 +1,9 @@
 import type { components } from "@lucg/api-client";
-import { Aviso, Boton, Casilla, EstadoLista, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, Boton, Casilla, EstadoLista, InsigniaMarca, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { useState, type ComponentType } from "react";
 import { Link } from "react-router-dom";
 import { EstadoConsulta } from "../lib/componentes";
-import { useNovedades, useYo, type DecisionNovedad, type FiltrosNovedades } from "../lib/consultas";
+import { useAccionesDevolucion, useNovedades, useYo, type DecisionNovedad, type FiltrosNovedades } from "../lib/consultas";
 import { fechaCorta } from "../lib/formato";
 import { ENLACE, TODOS } from "../lib/textos";
 import { textoEstadoOperativo } from "../lib/textosBodega";
@@ -14,14 +14,17 @@ import {
   textoIntentos,
   textoVentana,
 } from "../lib/textosNovedades";
+import { TEXTOS_DEVOLVER } from "../lib/textosDevolucion";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
+import { BotonesDevolucion, DialogosDecisionDevolucion, type DecisionDevolucion } from "./DialogosDevolucion";
 import { DialogoIntentoExtra, DialogoReintentar, DialogoReprogramar, type PropsDialogoNovedad } from "./DialogosNovedades";
 
 // Lista «Novedades» de la sección Rutas (D-15): solo presentación. Agotado, ventana, intentos, fecha acordada y causa
 // los calcula la API (regla 5, T-3.4-60); las acciones se muestran con `novedades.decidir` (T-3.4-58) y son exactamente
 // las `decisiones_permitidas` de cada fila, calculadas con la misma validación del POST (WR-08 de la revisión de 3.4):
 // el navegador no deduce cuáles proceden. Los filtros viven en la URL y viajan tal cual.
+// «Devolver» y «Cancelar devolución» (4.1, D-05) siguen la misma regla con `acciones_devolucion` y sus permisos.
 
 type Novedad = components["schemas"]["NovedadOut"];
 type Accion = { decision: DecisionNovedad; novedad: Novedad };
@@ -53,12 +56,18 @@ export default function Novedades() {
   const filtros: FiltrosNovedades = { ...(estado ? { estado } : {}), ...(agotados ? { agotados: true } : {}) };
   const consulta = useNovedades(filtros);
   const [accion, setAccion] = useState<Accion | null>(null);
+  const devoluciones = useAccionesDevolucion();
+  const [devolucion, setDevolucion] = useState<DecisionDevolucion | null>(null);
   const [exito, setExito] = useState<string | null>(null);
   const hayFiltros = estado !== undefined || agotados;
 
   const abrir = (a: Accion) => {
     setExito(null);
     setAccion(a);
+  };
+  const decidirDevolucion = (d: DecisionDevolucion) => {
+    setExito(null);
+    setDevolucion(d);
   };
   const decidido = (texto: string) => {
     setAccion(null);
@@ -94,15 +103,24 @@ export default function Novedades() {
       celda: (n) => (n.fecha_acordada ? fechaCorta(n.fecha_acordada) : T.vacio),
     },
     { clave: "repartidor", titulo: T.columnas.repartidor, celda: (n) => n.repartidor_nombre ?? T.vacio },
-    { clave: "estado", titulo: T.columnas.estado, celda: (n) => textoEstadoOperativo(n.estado_envio) },
-    ...(puedeDecidir
+    {
+      clave: "estado",
+      titulo: T.columnas.estado,
+      celda: (n) => (
+        <span className="flex flex-wrap items-center gap-2">
+          {textoEstadoOperativo(n.estado_envio)}
+          {n.por_devolver ? <InsigniaMarca texto={TEXTOS_DEVOLVER.marcaPorDevolver} /> : null}
+        </span>
+      ),
+    },
+    ...(puedeDecidir || devoluciones.puede("devoluciones.decidir")
       ? [
           {
             clave: "acciones",
             titulo: T.columnas.acciones,
             celda: (n: Novedad) => (
               <div className="flex flex-wrap gap-2">
-                {n.decisiones_permitidas.map((decision) => (
+                {(puedeDecidir ? n.decisiones_permitidas : []).map((decision) => (
                   <Boton
                     key={decision}
                     variante="secundario"
@@ -113,6 +131,12 @@ export default function Novedades() {
                     {T.acciones[decision]}
                   </Boton>
                 ))}
+                <BotonesDevolucion
+                  envio={{ envio_id: n.envio_id, guia: n.guia }}
+                  acciones={devoluciones.permitidas(n.acciones_devolucion)}
+                  disabled={!enLinea}
+                  alElegir={decidirDevolucion}
+                />
               </div>
             ),
           },
@@ -146,6 +170,7 @@ export default function Novedades() {
         </Boton>
       </div>
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
+      <DialogosDecisionDevolucion decision={devolucion} alCerrar={() => setDevolucion(null)} alHecho={setExito} />
       <EstadoConsulta consulta={consulta} queCargar={T.queCargar}>
         {(novedades) =>
           novedades.length === 0 ? (

@@ -173,25 +173,30 @@ export function InsigniaSinDocumento() {
   );
 }
 
-/** Cancelar y guardar de un diálogo de formulario; guardar se deshabilita sin conexión o mientras se envía. */
+/**
+ * Cancelar y guardar de un diálogo de formulario; guardar se deshabilita sin conexión o mientras se envía.
+ * `textoVolver` cambia «Cancelar» donde se confundiría con una acción de la pantalla.
+ */
 export function PieFormulario({
   alCerrar,
   alGuardar,
   habilitado,
   ocupado,
   textoGuardar,
+  textoVolver = "Cancelar",
 }: {
   alCerrar: () => void;
   alGuardar: () => void;
   habilitado: boolean;
   ocupado: boolean;
   textoGuardar: string;
+  textoVolver?: string;
 }) {
   const enLinea = useEnLinea();
   return (
     <>
       <Boton variante="secundario" onClick={alCerrar}>
-        Cancelar
+        {textoVolver}
       </Boton>
       <Boton ocupado={ocupado} disabled={!habilitado || !enLinea || ocupado} onClick={alGuardar}>
         {textoGuardar}

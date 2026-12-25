@@ -45,7 +45,7 @@ def resumen(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
 ) -> ResumenOut:
-    """Conteos de pendientes por rango, vencidos, tarde, sin plazo y la multa total estimada."""
+    """Conteos de pendientes por rango, vencidos, en devolución, tarde, sin plazo y la multa total."""
     return seguimiento.resumen(
         s, cuenta_id, ahora=hora_actual(), fecha_desde=fecha_desde, fecha_hasta=fecha_hasta
     )
@@ -113,7 +113,7 @@ def vencimientos(
     posicion: Posicion = 0,
     limite: Limite = 100,
 ) -> PaginaVencimientosOut:
-    """Página de vencidos y entregados tarde con retraso y multa; la multa total es del conjunto filtrado."""
+    """Página de vencidos, vencidos en devolución y tarde; la multa total es del conjunto filtrado."""
     return seguimiento.vencimientos(
         s,
         cuenta_id,

@@ -13,14 +13,15 @@ del superadministrador e2e (`scripts/contrato-api.sh dev`). Corre si «Humo» pa
 prod. El resultado está en el resumen del run: operaciones, casos, 5xx, informativos, escrituras con 2xx y **semilla**.
 
 **Qué prueba y qué no**
-- 127 operaciones: todas menos las 15 excluidas en `scripts/contrato-api/schemathesis.toml`. Un endpoint nuevo entra solo.
+- 154 operaciones: todas menos las 15 excluidas en `scripts/contrato-api/schemathesis.toml`. Un endpoint nuevo entra solo.
 - Los datos son generados, sin ids reales: casi todo lo que pide un id responde 404 y no llega a la lógica de dentro.
 - Las rutas del teléfono (`/hojas-ruta/mia*`, `/sync/eventos`, `/evidencias/{id}`) solo prueban su 403.
 - Los códigos sin declarar y las diferencias de esquema se cuentan como «informativos» y no hacen fallar el paso.
 - Un verde no garantiza que no quede ningún 500: los casos cambian en cada run.
-- «Escrituras con 2xx» solo debe listar `POST /diagnostico/ping`, `/bodega/clasificacion/lecturas` y
-  `/hojas-ruta/{hoja_id}/lecturas`. Cualquier otra no pone el paso en rojo, pero significa que escribió en dev: hay que
-  averiguar de dónde salió el id y corregir la configuración o excluir la operación.
+- «Escrituras con 2xx» solo debe listar `POST /diagnostico/ping`, `/bodega/clasificacion/lecturas`,
+  `/hojas-ruta/{hoja_id}/lecturas`, `/devoluciones/consulta` (no escribe) y `/devoluciones/marcas` (con ids
+  inexistentes solo guarda su clave de idempotencia). Cualquier otra no pone el paso en rojo, pero significa que escribió
+  en dev: hay que averiguar de dónde salió el id y corregir la configuración o excluir la operación.
 
 **Qué lo pone en rojo**
 - Cualquier respuesta 5xx.

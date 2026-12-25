@@ -7,6 +7,7 @@ from app.modules.conectores.imile import router as importaciones_imile
 from app.modules.conectores.imile import router_calidad, router_cierre
 from app.modules.conflictos import router as conflictos
 from app.modules.cuentas import router as cuentas
+from app.modules.devoluciones import router as devoluciones
 from app.modules.dispositivos import router as dispositivos
 from app.modules.entregas import router as entregas
 from app.modules.envios import router as envios
@@ -61,4 +62,6 @@ api_v1.include_router(entregas.router)
 api_v1.include_router(novedades.router)
 # Fase 3.5 (ADR-034 §6): bandeja de conflictos (/conflictos).
 api_v1.include_router(conflictos.router)
+# Fase 4.1, ADR-035: decisiones de devolución (/devoluciones).
+api_v1.include_router(devoluciones.router)
 # El módulo desechable de la prueba de campo de 0.3 se retiró en 3.2 (D-21); sus tablas se borran en 3.5.

@@ -54,6 +54,7 @@ from tests.fabricas_bodega import (
     crear_rotulo_repetido,
     renglon_conteo,
 )
+from tests.fabricas_devoluciones import cancelar_por_devolver, sembrar_por_devolver
 from tests.fabricas_rutas import (
     ActoresRutas,
     crear_hoja,
@@ -1516,3 +1517,92 @@ def test_lectura_asignado_en_otra_hoja_agotado_no_es_movible(
     assert (r.resultado, r.movible) == ("INTENTOS_AGOTADOS", False)
     assert (r.intentos_usados, r.intentos_maximo) == (1, 1)
     assert r.otra_hoja is not None and r.otra_hoja.hoja_ruta_id == hoja_a
+
+
+# --- envío por devolver (D-01 de 4.1, ADR-035 §3) --------------------------------------------------------
+
+
+def test_lectura_por_devolver_antes_que_los_intentos(
+    sesion_lucg: Session, operacion: Actores, coordinador: Principal, hoja_a: uuid.UUID
+) -> None:
+    """D-01: agotado y además por devolver se lee POR_DEVOLVER, sin cifras de intentos; con la decisión
+    cancelada (D-06) vuelve a INTENTOS_AGOTADOS."""
+    s = sesion_lucg
+    envio, bultos = _con_novedad(s, operacion, intentos_max=1)
+    _retornado(s, operacion, envio)
+    decision = sembrar_por_devolver(s, envio, operacion["coordinador"])
+    codigo = bultos[0]["codigo"]
+    r = leer_para_asignar(s, coordinador, hoja_a, codigo=codigo)
+    assert (r.resultado, r.estado_bulto, r.otra_hoja) == ("POR_DEVOLVER", E.DEVUELTO_BODEGA, None)
+    assert r.intentos_usados is None and r.avisos == [] and r.movible is False
+    _contexto_coordinador(s)
+    cancelar_por_devolver(s, decision, operacion["coordinador"])
+    assert leer_para_asignar(s, coordinador, hoja_a, codigo=codigo).resultado == "INTENTOS_AGOTADOS"
+
+
+@pytest.mark.parametrize("estado", [E.RECIBIDO_BODEGA, E.DISPONIBLE_ASIGNACION, E.BLOQUEADO_BODEGA])
+def test_lectura_por_devolver_segun_el_estado(
+    sesion_lucg: Session,
+    operacion: Actores,
+    coordinador: Principal,
+    cuenta_directo: uuid.UUID,
+    hoja_a: uuid.UUID,
+    estado: E,
+) -> None:
+    """Todo bulto devolvible del envío dice POR_DEVOLVER; el ya entregado sigue NO_ASIGNABLE."""
+    s = sesion_lucg
+    e = crear_envio_bultos(s, cuenta_directo, n=2, estado=estado, actores=operacion)
+    entregado = {
+        "motivo": "Preparación de prueba de rutas",
+        "estado_destino": E.ENTREGADO.value,
+        "custodia": {"tipo": "BODEGA", "id": str(UBICACION)},
+    }
+    corregir = de_usuario(
+        operacion, T.CORRECCION, envio_id=e.envio_id, bulto_id=e.bultos[1], payload=entregado
+    )
+    registrar_evento(s, corregir)
+    sembrar_por_devolver(s, e.envio_id, operacion["coordinador"])
+    leidos = [leer_para_asignar(s, coordinador, hoja_a, codigo=c).resultado for c in e.codigos]
+    assert leidos == ["POR_DEVOLVER", "NO_ASIGNABLE"]
+
+
+def test_por_devolver_con_un_bulto_en_otra_hoja(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    operacion: Actores,
+    coordinador: Principal,
+    cuenta_directo: uuid.UUID,
+    hoja_a: uuid.UUID,
+    hoja_b: uuid.UUID,
+) -> None:
+    """D-01: el bulto 1 está en la hoja A y el 2 en bodega. En A el 1 sigue EN_ESTA_HOJA; desde B se lee
+    POR_DEVOLVER con la hoja A y no es movible. Moverlo da 409 sin dejar el DESASIGNADO; asignar el 2, 409."""
+    s = sesion_lucg
+    e = _disponible(s, cuenta_directo, operacion, n=2)
+    _asignar_por_servicio(s, operacion, e.envio_id, e.bultos[0], hoja_a)
+    sembrar_por_devolver(s, e.envio_id, operacion["coordinador"])
+    assert leer_para_asignar(s, coordinador, hoja_a, codigo=e.codigos[0]).resultado == "EN_ESTA_HOJA"
+    r = leer_para_asignar(s, coordinador, hoja_b, codigo=e.codigos[0])
+    assert (r.resultado, r.movible) == ("POR_DEVOLVER", False)
+    assert r.otra_hoja is not None and r.otra_hoja.hoja_ruta_id == hoja_a
+
+    _contexto_coordinador(s)
+    antes = _contar(s, e.envio_id)[0]
+    hora = {"hora_dispositivo": AHORA.isoformat()}
+    mover_ = api.post(
+        f"{URL}/{hoja_b}/movimientos",
+        json={"bulto_id": str(e.bultos[0]), "confirma": True, **hora},
+        headers=cabeceras("coordinador"),
+    )
+    assert (mover_.status_code, mover_.json()["title"]) == (409, "POR_DEVOLVER"), mover_.text
+    asignar_ = api.post(
+        f"{URL}/{hoja_b}/asignaciones",
+        json={"bulto_id": str(e.bultos[1]), **hora},
+        headers=cabeceras("bodega"),
+    )
+    assert (asignar_.status_code, asignar_.json()["title"]) == (409, "POR_DEVOLVER"), asignar_.text
+    _contexto_coordinador(s)
+    assert _contar(s, e.envio_id)[0] == antes
+    assert _bulto(s, e.bultos[0]) == ("ASIGNADO", hoja_a)
+    assert _bulto(s, e.bultos[1]) == ("DISPONIBLE_ASIGNACION", None)

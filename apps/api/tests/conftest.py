@@ -188,6 +188,7 @@ def cuenta_confirmada(engine_admin: Engine) -> uuid.UUID:
 
 PREFIJO_OBJETO = "/storage/v1/object/"
 PREFIJO_FIRMA = "/storage/v1/object/sign/"
+PREFIJO_INFO = "/storage/v1/object/info/"
 BUCKET_POR_OMISION = "importaciones"
 
 
@@ -217,8 +218,9 @@ class StorageFalso(dict[tuple[str, str], bytes]):
 
 @contextmanager
 def _storage_en_memoria(monkeypatch: pytest.MonkeyPatch) -> Iterator[StorageFalso]:
-    """Storage en memoria: POST guarda el archivo por (bucket, ruta), GET lo devuelve (o 400 not_found) y
-    POST a `object/sign/...` responde una URL firmada falsa y determinista."""
+    """Storage en memoria: POST guarda el archivo por (bucket, ruta), GET lo devuelve (o 400 not_found), GET a
+    `object/info/...` devuelve sus metadatos y POST a `object/sign/...` responde una URL firmada
+    falsa y determinista."""
     from app.core import storage
     from app.core.config import get_settings
 
@@ -228,6 +230,11 @@ def _storage_en_memoria(monkeypatch: pytest.MonkeyPatch) -> Iterator[StorageFals
         if r.url.path.startswith(PREFIJO_FIRMA):
             objeto = r.url.path.removeprefix(PREFIJO_FIRMA)
             return httpx.Response(200, json={"signedURL": f"/object/sign/{objeto}?token=firma-falsa"})
+        if r.url.path.startswith(PREFIJO_INFO):
+            bucket, _, ruta = r.url.path.removeprefix(PREFIJO_INFO).partition("/")
+            if (bucket, ruta) in objetos:
+                return httpx.Response(200, json={"name": ruta, "size": len(objetos[bucket, ruta])})
+            return httpx.Response(400, json={"statusCode": "404", "error": "not_found"})
         bucket, _, ruta = r.url.path.removeprefix(PREFIJO_OBJETO).partition("/")
         if r.method == "POST":
             # Cuerpo multipart: basta con extraer el contenido del único campo `file`.

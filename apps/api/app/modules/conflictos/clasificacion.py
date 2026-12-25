@@ -115,6 +115,7 @@ NO_ALCANZABLE: frozenset[str] = frozenset(
         # envios: los produce ASIGNADO, la consola, las importaciones o las correcciones, no la cola.
         "EN_PODER_REPARTIDOR",
         "INTENTOS_AGOTADOS",
+        "POR_DEVOLVER",
         "ZONA_INVALIDA",
         "ZONA_DISTINTA",
         "ZONA_REQUERIDA",

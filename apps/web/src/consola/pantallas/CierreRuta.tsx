@@ -383,7 +383,10 @@ function RecaudoALegalizar({ hojaId, recaudo, total }: { hojaId: string; recaudo
     setHecho(null);
     try {
       const cuerpo = { envios: marcados.map((f) => f.envio_id).sort() };
-      const r = await legalizar.mutateAsync({ ...cuerpo, clave: intencion(cuerpo).clave });
+      const { clave } = intencion(cuerpo);
+      const r = await legalizar.mutateAsync({ ...cuerpo, clave });
+      // La sección sigue montada: volver a legalizar los mismos envíos es otra intención.
+      intencion.olvidar(clave);
       setHecho({ r, guias: Object.fromEntries(recaudo.map((f) => [f.envio_id, f.guia])) });
     } catch (e) {
       setFallo(e);

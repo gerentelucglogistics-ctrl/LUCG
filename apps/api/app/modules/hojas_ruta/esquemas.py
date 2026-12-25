@@ -145,6 +145,7 @@ ResultadoAsignacion = Literal[
     "AGOTADO",
     "INTENTOS_AGOTADOS",
     "EN_PODER_REPARTIDOR",
+    "POR_DEVOLVER",
 ]
 AvisoAsignacion = Literal["ZONA_FUERA", "SIN_ZONA", "VENCIDO", "VENCE_HOY", "CAPACIDAD_SUPERADA", "OTRA_HOJA"]
 
@@ -173,6 +174,8 @@ class LecturaAsignacionOut(BaseModel):
     - EN_PODER_REPARTIDOR (CR-02 de la revisión de 3.4): el bulto (REPROGRAMADO) sigue con el repartidor de
       `otra_hoja`; vuelve primero a bodega con el retorno del cierre de esa hoja. La API rechaza el ASIGNADO
       (409 EN_PODER_REPARTIDOR).
+    - POR_DEVOLVER (D-01 de 4.1, ADR-035 §3): el coordinador decidió devolver el envío; no se asigna ni se
+      mueve (409 POR_DEVOLVER) mientras no cancele la decisión. Con `otra_hoja` si el bulto ya está en otra.
     - `fecha_acordada` (D-08, D-10): en ASIGNABLE y EN_PODER_REPARTIDOR, la fecha acordada vigente con el
       destinatario; solo de referencia, no bloquea ni crea la hoja de ese día.
 

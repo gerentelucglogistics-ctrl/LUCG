@@ -14,7 +14,7 @@ import {
   useYo,
 } from "../lib/consultas";
 import { datos, ErrorApi } from "../lib/errores";
-import { fechaHora } from "../lib/formato";
+import { fechaHora, horaBogotaAIso } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
@@ -58,15 +58,6 @@ function textoFalloActa(e: unknown, porDefecto: string): string {
     if (texto) return texto;
   }
   return porDefecto;
-}
-
-/**
- * Hora local de Bogotá de un `<input type="datetime-local">` (`2026-12-09T14:30`) a ISO con zona. Colombia no tiene
- * horario de verano: el desfase es siempre -05:00. Un texto con otra forma da `null` y no se envía.
- */
-function horaBogotaAIso(local: string): string | null {
-  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(:\d{2})?$/.exec(local);
-  return m ? `${m[1]}${m[2] ?? ":00"}-05:00` : null;
 }
 
 /** Abre una URL firmada en una pestaña nueva sin darle acceso a la consola; no se guarda (T-2.3-68). */

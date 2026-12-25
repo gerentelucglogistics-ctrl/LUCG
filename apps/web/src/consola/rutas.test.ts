@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { rutaLoteDevolucion } from "./lib/textosDevolucion";
 import { rutasConsola } from "./rutas";
 
 // Las pantallas importan el cliente de la API; aquí solo se revisa la tabla de rutas.
@@ -63,6 +64,9 @@ describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", ()
     ["bodega/retenidos", "Retenidos", "envios.bloquear", false],
     ["bodega/conteos", "Inventario", "inventario.contar", false],
     ["bodega/conteos/:id", "Conteo de inventario", "inventario.contar", true],
+    ["bodega/devoluciones", "Devoluciones", "devoluciones.ver", false],
+    ["bodega/devoluciones/lotes/:id", "Lote de devolución", "devoluciones.ver", true],
+    ["bodega/devoluciones/lotes/:id/recibo", "Confirmar recibo", "devoluciones.confirmar", true],
   ])("%s («%s») pide %s y oculta=%s", (path, texto, permiso, oculta) => {
     const ruta = porPath(path);
     expect(ruta).toBeDefined();
@@ -77,13 +81,23 @@ describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", ()
     expect(indice("bodega/clasificar")).toBeLessThan(indice("bodega/retenidos"));
     expect(indice("bodega/retenidos")).toBeLessThan(indice("bodega/conteos"));
     expect(indice("bodega/conteos")).toBeLessThan(indice("bodega/conteos/:id"));
-    expect(indice("bodega/conteos/:id")).toBeLessThan(indice("cuentas"));
+    expect(indice("bodega/conteos/:id")).toBeLessThan(indice("bodega/devoluciones"));
+    expect(indice("bodega/devoluciones")).toBeLessThan(indice("bodega/devoluciones/lotes/:id"));
+    expect(indice("bodega/devoluciones/lotes/:id")).toBeLessThan(indice("cuentas"));
   });
 
   it("las rutas de Bodega van juntas (una sola sección en el menú)", () => {
     const posiciones = rutasConsola.flatMap((r, i) => (r.seccion === "Bodega" ? [i] : []));
-    expect(posiciones).toHaveLength(4);
-    expect(posiciones[3] - posiciones[0]).toBe(3);
+    expect(posiciones).toHaveLength(7);
+    expect(posiciones[5]! - posiciones[0]!).toBe(5);
+  });
+
+  it("«Devoluciones» sale con y sin conector (4.1: vale para cualquier cuenta)", () => {
+    expect(porPath("bodega/devoluciones")?.conector).toBeUndefined();
+  });
+
+  it("el enlace al lote de las pantallas abre la ruta registrada", () => {
+    expect(rutaLoteDevolucion(":id", "")).toBe("/consola/bodega/devoluciones/lotes/:id");
   });
 
   it("el menú oculta Bodega sin sus permisos", () => {
@@ -93,6 +107,7 @@ describe("rutas de la consola: sección Bodega (fase 2.5, D-01, D-07, D-18)", ()
         .map((r) => r.path);
     expect(visibles(["envios.ver"])).toEqual([]);
     expect(visibles(["envios.clasificar"])).toEqual(["bodega/clasificar"]);
+    expect(visibles(["devoluciones.ver"])).toEqual(["bodega/devoluciones"]);
     expect(visibles(["envios.clasificar", "envios.bloquear", "inventario.contar"])).toEqual([
       "bodega/clasificar",
       "bodega/retenidos",

@@ -231,3 +231,9 @@ reportes de ejemplo.
 | A3: más del 1 % de 401 es «en masa» | 0 respuestas 401 en los dos ciclos |
 | A4: excluir `POST /dispositivos` | Se mantiene: las rutas del teléfono solo prueban su 403 |
 | A5: paquete legítimo sin slopcheck | slopcheck no se corrió; lo aceptó el desarrollador (D-09) |
+
+## Ciclo 3 y promoción
+
+- PR del ciclo 3: #118, solo documentos (`de203165`); run https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51603954088, sin despliegue ni e2e (ADR-017)
+- PR de promoción: #119, `dev` → `main`, fusionado por `scripts/promover-prod.sh` (`2a11c2e9`). Sin migraciones.
+- Run «Despliegue a prod»: https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51606956114, en `waiting` el 2026-12-24 a las 14:41 UTC. Lo aprueba jaras97; el agente no lo tocó.

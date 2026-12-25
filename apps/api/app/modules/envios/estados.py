@@ -432,6 +432,15 @@ FILAS: tuple[Fila, ...] = (
     ),
     Fila("RECIBIDO_BODEGA", _T.BLOQUEADO, _U, "BLOQUEADO_BODEGA", "(igual)", "H2", "la bodega lo retiene"),
     Fila(
+        "RECIBIDO_BODEGA",
+        _T.LOTE_DEVOLUCION,
+        _U,
+        "EN_DEVOLUCION",
+        "(igual)",
+        "H4",
+        "se devuelve sin clasificar",
+    ),
+    Fila(
         "CON_DIFERENCIA_RECEPCION",
         _T.CLASIFICADO,
         _U,
@@ -778,6 +787,16 @@ def _expandir(filas: Iterable[Fila]) -> Mapping[Clave, tuple[Destino, ...]]:
 
 
 MATRIZ: Mapping[Clave, tuple[Destino, ...]] = _expandir(FILAS)
+
+
+def origenes(tipo: TipoEvento) -> frozenset[str]:
+    """Estados desde los que un usuario puede registrar `tipo`, según la matriz (la usan los `ADMITE_*` de
+    bodega, hojas de ruta y devoluciones)."""
+    return frozenset(
+        desde.value
+        for desde, evento, actor in MATRIZ
+        if evento is tipo and actor is ActorTipo.USUARIO and desde is not None
+    )
 
 
 def _cambia_pertenencia(desde: EstadoOperativo | None, d: Destino) -> bool:

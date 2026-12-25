@@ -58,6 +58,11 @@ export function textoMulta(estado: "CALCULADA" | "POR_CONFIRMAR", monto: string 
 
 const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
+/** `2048` → `2 KB`; desde 1 MB, con un decimal. */
+export function tamanoTexto(bytes: number): string {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** `2027-01-05` → `5 ene 2027`. Es una fecha de calendario (sin hora): no se convierte de zona. Otro texto se devuelve igual. */
 export function fechaCorta(fecha: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
@@ -70,4 +75,13 @@ export function diaAnterior(fecha: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
   if (!m) return fecha;
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * Hora local de Bogotá de un `<input type="datetime-local">` (`2026-12-09T14:30`) a ISO con zona. Colombia no tiene
+ * horario de verano: el desfase es siempre -05:00. Un texto con otra forma da `null` y no se envía.
+ */
+export function horaBogotaAIso(local: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(:\d{2})?$/.exec(local);
+  return m ? `${m[1]}${m[2] ?? ":00"}-05:00` : null;
 }

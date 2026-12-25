@@ -295,7 +295,7 @@ def test_detalle_en_una_sola_sentencia(sesion_lucg: Session) -> None:
     con = sesion_lucg.connection()
     event.listen(con, "before_cursor_execute", _contar)
     try:
-        detalle = obtener_envio(sesion_lucg, envio)
+        detalle = obtener_envio(sesion_lucg, envio, con_devolucion=True)
     finally:
         event.remove(con, "before_cursor_execute", _contar)
     assert len(sentencias) == 1, sentencias
@@ -572,6 +572,7 @@ def test_novedad_detalle_trae_el_nombre_vigente_de_la_causa(
 
 OBSERVACION_FALTANTE = "No volvió con Pedro al cerrar la ruta"
 MOTIVO_EXTRA = "Gerencia autoriza por queja del cliente"
+MOTIVO_SINIESTRO = "Se perdió en el camión de Pedro"
 
 
 def test_textos_internos_de_la_novedad_no_van_a_la_cuenta(
@@ -581,8 +582,8 @@ def test_textos_internos_de_la_novedad_no_van_a_la_cuenta(
     de_cuenta: Callable[[uuid.UUID], dict[str, str]],
     actores: Actores,
 ) -> None:
-    """IN-02 (revisión de 3.4): la observación del FALTANTE y el motivo del intento extra son texto libre
-    interno. LUCG los ve; la cuenta ve los eventos (y la decisión) sin esos textos."""
+    """IN-02 (revisión de 3.4): la observación del FALTANTE, el motivo del intento extra y el del siniestro
+    (4.1) son texto libre interno. LUCG los ve; la cuenta ve los eventos (y la decisión) sin esos textos."""
     s = sesion_lucg
     cuenta = crear_cuenta(s)
     crear_contrato(s, cuenta, {"intentos_max": 1})
@@ -595,8 +596,13 @@ def test_textos_internos_de_la_novedad_no_van_a_la_cuenta(
     retornar_bulto(s, actores, extra, None, hoja_de(s, actores["repartidor"]))
     decision = {"decision": "INTENTO_EXTRA", "motivo": MOTIVO_EXTRA}
     registrar_evento(s, de_usuario(actores, TipoEvento.NOVEDAD_DECISION, envio_id=extra, payload=decision))
+    perdido, _ = envio_dos_bultos(s, cuenta)
+    llevar_a_ruta(s, actores, perdido)
+    siniestro = {"valor_cobrado": "150000", "soporte": MOTIVO_SINIESTRO}
+    registrar_evento(s, de_usuario(actores, TipoEvento.SINIESTRO, envio_id=perdido, payload=siniestro))
 
     for envio, tipo, clave, texto in (
+        (perdido, "SINIESTRO", "soporte", MOTIVO_SINIESTRO),
         (faltante, "FALTANTE", "observacion", OBSERVACION_FALTANTE),
         (extra, "NOVEDAD_DECISION", "motivo", MOTIVO_EXTRA),
     ):

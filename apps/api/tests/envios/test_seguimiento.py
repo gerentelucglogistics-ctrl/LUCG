@@ -19,8 +19,9 @@ from sqlalchemy.orm import Session
 from app.modules.envios import seguimiento
 from app.modules.envios.errores import ReglasContratoInvalidas
 from app.modules.envios.esquemas_seguimiento import ResumenOut
-from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo, TipoEvento
+from app.modules.envios.estados import NO_TERMINALES, ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import (
     FIXTURES,
     hacer_libro,
@@ -28,8 +29,22 @@ from tests.conectores.imile.conftest import (
     importar_fixture,
     importar_todas,
 )
-from tests.envios.conftest import EventoSembrado, sembrar_envio
-from tests.fabricas import crear_contrato, crear_cuenta, fijar_contexto, versionar_reglas
+from tests.envios.conftest import (
+    EventoSembrado,
+    bultos_detalle,
+    datos_envio,
+    nuevo_evento,
+    sembrar_envio,
+)
+from tests.fabricas import (
+    BODEGA_PRINCIPAL,
+    crear_actor,
+    crear_contrato,
+    crear_cuenta,
+    fijar_contexto,
+    versionar_reglas,
+)
+from tests.fabricas_devoluciones import sembrar_lote, sembrar_por_devolver
 
 AHORA = datetime(2026, 11, 5, 12, 0, tzinfo=BOGOTA)
 LIMITE = datetime(2026, 11, 3, 23, 59, tzinfo=BOGOTA)
@@ -649,3 +664,284 @@ def test_conflicto_correccion_sin_conflicto_id_o_a_otro_estado_no_cuenta(sesion_
     cuenta, envio = _envio_app(s, _aplicada(NOV_30, estado_destino="DEVUELTO_BODEGA"))
     h = _hecho(s, cuenta, envio)
     assert h is not None and h.entregado_en is None
+
+
+# --- fase 4.1: vencidos en devolución en vivo (D-16, ADR-035 §10) -------------------------------------------
+
+HOY = datetime.now(UTC)
+HACE_10 = HOY - timedelta(days=10)
+
+
+def _llegado(s: Session, cuenta: uuid.UUID, hora: datetime = HACE_10) -> tuple[uuid.UUID, uuid.UUID]:
+    """(envío, bulto) que llegó por el conector en `hora`, con la fecha límite del contrato de la cuenta."""
+    guia = f"GUIA{uuid.uuid4().hex[:10].upper()}"
+    llegada = nuevo_evento(
+        _T.IMILE_LLEGADA, ActorTipo.CONECTOR, ubicacion_id=BODEGA_PRINCIPAL, hora_dispositivo=hora
+    )
+    envio = registrar_evento(s, llegada, envio_nuevo=datos_envio(cuenta, guia)).envio_id
+    (bulto,) = bultos_detalle(s, envio)
+    return envio, bulto["id"]
+
+
+@pytest.fixture
+def cuenta_multa(sesion_lucg: Session) -> uuid.UUID:
+    """Cuenta IMILE nueva con plazo de 2 días y multa fija por envío de 1000."""
+    cuenta = crear_cuenta(sesion_lucg)
+    crear_contrato(sesion_lucg, cuenta, {**PLAZO, "multa": {"tipo": "FIJO_POR_ENVIO", "valor": 1000}})
+    return cuenta
+
+
+def test_devolucion_tres_grupos_separados_y_la_multa_los_suma(
+    sesion_lucg: Session, cuenta_multa: uuid.UUID
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_multa
+    vencido, _ = _llegado(s, cuenta)
+    devuelto, bulto = _llegado(s, cuenta)
+    lote = sembrar_lote(s, cuenta, [bulto], "CON_SALIDA")
+    tarde = sembrar_envio(
+        s,
+        cuenta,
+        [EventoSembrado(_T.IMILE_LLEGADA, HACE_10), EventoSembrado(_T.IMILE_ENTREGA, HOY)],
+        estado=EstadoOperativo.ENTREGADO,
+        fecha_limite=HOY - timedelta(days=3),
+    )
+    r = seguimiento.resumen(s, cuenta, ahora=HOY)
+    assert (r.vencidos, r.vencidos_en_devolucion, r.entregados_tarde, r.pendientes) == (1, 1, 1, 2)
+    assert r.multa.total == Decimal("3000.00")
+
+    todos = seguimiento.vencimientos(s, cuenta, ahora=HOY)
+    assert todos.total == r.vencidos + r.vencidos_en_devolucion + r.entregados_tarde
+    assert {v.envio_id: v.tipo for v in todos.items} == {
+        vencido: "VENCIDO",
+        devuelto: "VENCIDO_EN_DEVOLUCION",
+        tarde: "TARDE",
+    }
+    (v,) = seguimiento.vencimientos(s, cuenta, ahora=HOY, tipo="VENCIDO_EN_DEVOLUCION").items
+    numero = s.execute(text("select numero from app.lotes_devolucion where id = :l"), {"l": lote}).scalar()
+    assert (v.envio_id, v.lote_id, v.lote_numero, v.por_devolver) == (devuelto, lote, numero, False)
+    assert v.entregado_en is None and v.multa_monto == Decimal("1000.00")
+    (solo,) = seguimiento.vencimientos(s, cuenta, ahora=HOY, tipo="VENCIDO").items
+    assert (solo.envio_id, solo.lote_id, solo.lote_numero) == (vencido, None, None)
+    filas, multa = seguimiento.filas_vencimientos(s, cuenta, ahora=HOY, tipo="VENCIDO_EN_DEVOLUCION")
+    assert [f.lote_id for f in filas] == [lote] and multa.total == Decimal("1000.00")
+
+
+def test_devolucion_dentro_del_plazo_sigue_solo_en_pendientes(
+    sesion_lucg: Session, cuenta_multa: uuid.UUID
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_multa
+    _, bulto = _llegado(s, cuenta, HOY)
+    sembrar_lote(s, cuenta, [bulto], "CERRADO")
+    r = seguimiento.resumen(s, cuenta, ahora=HOY)
+    assert (r.pendientes, r.vencidos, r.vencidos_en_devolucion, r.entregados_tarde) == (1, 0, 0, 0)
+    assert seguimiento.vencimientos(s, cuenta, ahora=HOY).total == 0
+
+
+@pytest.mark.parametrize("con_lote_abierto", [False, True])
+def test_devolucion_por_devolver_sin_lote_cerrado_es_vencido_con_marca(
+    sesion_lucg: Session, cuenta_multa: uuid.UUID, con_lote_abierto: bool
+) -> None:
+    s, cuenta = sesion_lucg, cuenta_multa
+    envio, bulto = _llegado(s, cuenta)
+    sembrar_por_devolver(s, envio, crear_actor(s, "coordinador"))
+    if con_lote_abierto:
+        sembrar_lote(s, cuenta, [bulto], "ABIERTO")
+    (v,) = seguimiento.vencimientos(s, cuenta, ahora=HOY).items
+    assert (v.envio_id, v.tipo, v.por_devolver, v.lote_id, v.lote_numero) == (
+        envio,
+        "VENCIDO",
+        True,
+        None,
+        None,
+    )
+
+
+def test_devolucion_marca_y_lote_se_leen_una_vez_por_pagina(
+    sesion_lucg: Session, cuenta_dos: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pedidos: list[int] = []
+    for nombre in ("por_devolver_de", "lotes_de"):
+        real = getattr(seguimiento, nombre)
+        monkeypatch.setattr(
+            seguimiento, nombre, lambda s, ids, real=real: (pedidos.append(len(ids)), real(s, ids))[1]
+        )
+    assert len(seguimiento.vencimientos(sesion_lucg, cuenta_dos, ahora=AHORA, limite=10).items) == 10
+    assert pedidos == [10, 10]  # la página, no las 219 filas
+
+
+# --- fase 4.1: corte con entrada y salida de la devolución (D-11, D-16; ADR-035 §10) -----------------------
+
+NOV_28 = datetime(2026, 11, 28, 9, 0, tzinfo=BOGOTA)
+VENCIDA = datetime(2026, 11, 25, 23, 59, tzinfo=BOGOTA)  # 5 días y unos segundos antes del corte
+CORTE_DIC = datetime(2027, 1, 1, 0, 0, tzinfo=BOGOTA) - timedelta(microseconds=1)
+DESDE_DIC = datetime(2026, 12, 1, 0, 0, tzinfo=BOGOTA)
+ENERO = (
+    datetime(2027, 2, 1, tzinfo=BOGOTA) - timedelta(microseconds=1),
+    CORTE_DIC + timedelta(microseconds=1),
+)
+_E = EstadoOperativo
+
+
+def _dic(dia: int) -> datetime:
+    return datetime(2026, 12, dia, 10, 0, tzinfo=BOGOTA)
+
+
+def _consola(tipo: TipoEvento, hora: datetime, bulto: int | None = 0, **payload: str) -> EventoSembrado:
+    """Evento registrado desde la consola: sin hora del dispositivo, solo la del servidor."""
+    return EventoSembrado(tipo, None, bulto, hora_servidor=hora, payload=payload)  # type: ignore[arg-type]
+
+
+def _recibo(fecha: date, registrado: datetime, bulto: int | None = 0) -> EventoSembrado:
+    return _consola(_T.DEVUELTO, registrado, bulto, fecha_recibo=fecha.isoformat())
+
+
+def _envio_corte(
+    s: Session, *eventos: EventoSembrado, estado: EstadoOperativo = _E.DEVUELTO_REMITENTE, bultos: int = 1
+) -> uuid.UUID:
+    """Cuenta nueva con un envío vencido el 25/11 y los eventos pedidos. Devuelve la cuenta."""
+    cuenta = crear_cuenta(s)
+    llegada = EventoSembrado(_T.IMILE_LLEGADA, LLEGO)
+    sembrar_envio(s, cuenta, [llegada, *eventos], estado=estado, fecha_limite=VENCIDA, bultos=bultos)
+    return cuenta
+
+
+def _corte(
+    s: Session, cuenta: uuid.UUID, corte: datetime = CORTE_NOV, desde: datetime = DESDE_NOV
+) -> tuple[int, int, int, int]:
+    """(pendientes, vencidos, vencidos en devolución, tarde) al corte."""
+    c = seguimiento.al_corte(s, cuenta, corte=corte, periodo_desde=desde)
+    return c.pendientes, len(c.vencidos), len(c.en_devolucion), len(c.tarde)
+
+
+def test_corte_recibido_despues_del_corte_cuenta_en_devolucion(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = _envio_corte(s, _consola(_T.LOTE_DEVOLUCION, NOV_28), _recibo(date(2026, 12, 5), _dic(5)))
+    c = seguimiento.al_corte(s, cuenta, corte=CORTE_NOV, periodo_desde=DESDE_NOV)
+    assert (c.pendientes, c.vencidos, c.tarde) == (1, [], [])
+    (f,) = c.en_devolucion
+    assert (f.retraso_dias, f.entregado_en, f.fecha_limite) == (6, None, VENCIDA)  # medido al corte
+    # Recibido el 5/12: ni en diciembre ni en enero, aunque haya vencido (C5).
+    assert _corte(s, cuenta, CORTE_DIC, DESDE_DIC) == (0, 0, 0, 0)
+    assert _corte(s, cuenta, *ENERO) == (0, 0, 0, 0)
+
+
+def test_corte_confirmar_el_recibo_no_mueve_el_mes_anterior(sesion_lucg: Session) -> None:
+    """T-4.1-14: el mismo envío, antes y después del recibo, da las mismas filas al corte."""
+    s, lote = sesion_lucg, _consola(_T.LOTE_DEVOLUCION, NOV_28)
+    antes = _envio_corte(s, lote, estado=_E.EN_DEVOLUCION)
+    despues = _envio_corte(s, lote, _recibo(date(2026, 12, 5), _dic(5)))
+    assert _corte(s, antes) == _corte(s, despues) == (1, 0, 1, 0)
+
+
+def test_corte_lote_cerrado_despues_del_corte_cuenta_como_vencido(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = _envio_corte(s, _consola(_T.LOTE_DEVOLUCION, _dic(3)), _recibo(date(2026, 12, 5), _dic(5)))
+    assert _corte(s, cuenta) == (1, 1, 0, 0)
+
+
+def test_corte_recibido_dentro_del_mes_no_cuenta(sesion_lucg: Session) -> None:
+    s, dia_26 = sesion_lucg, datetime(2026, 11, 26, 9, 0, tzinfo=BOGOTA)
+    cuenta = _envio_corte(s, _consola(_T.LOTE_DEVOLUCION, dia_26), _recibo(date(2026, 11, 28), NOV_28))
+    assert _corte(s, cuenta) == (0, 0, 0, 0)
+
+
+def test_corte_fecha_del_recibo_manda_sobre_la_del_registro(sesion_lucg: Session) -> None:
+    """D-11: recibido el último día del mes y registrado el 2 cuenta al final de ese día, que es el corte."""
+    s = sesion_lucg
+    cuenta = _envio_corte(s, _consola(_T.LOTE_DEVOLUCION, NOV_28), _recibo(date(2026, 11, 30), _dic(2)))
+    assert _corte(s, cuenta) == (0, 0, 0, 0)
+    (h,) = seguimiento._hechos(s, cuenta, con_salidas=True)
+    assert h.salida == CORTE_NOV
+
+
+def test_corte_recibo_del_mismo_dia_tiene_tope_en_la_hora_del_servidor(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = _envio_corte(s, _consola(_T.LOTE_DEVOLUCION, NOV_28), _recibo(date(2026, 12, 5), _dic(5)))
+    (h,) = seguimiento._hechos(s, cuenta, con_salidas=True)
+    assert (h.salida, h.entrada_devolucion) == (_dic(5), NOV_28)
+
+
+def test_corte_un_bulto_entregado_y_otro_devuelto_se_resuelve_con_el_ultimo(sesion_lucg: Session) -> None:
+    s, dia_20 = sesion_lucg, _dic(20)
+    cuenta = _envio_corte(
+        s,
+        _exito(NOV_29, 0),
+        _consola(_T.LOTE_DEVOLUCION, _dic(3), 1),
+        _recibo(date(2026, 12, 20), dia_20, 1),
+        estado=_E.ENTREGADO,
+        bultos=2,
+    )
+    assert _corte(s, cuenta) == (1, 1, 0, 0)  # al 30/11 faltaba un bulto; uno entregado no es devolución
+    assert _corte(s, cuenta, CORTE_DIC, DESDE_DIC) == (0, 0, 0, 0)  # resuelto el 20/12, no es tarde
+    assert _corte(s, cuenta, *ENERO) == (0, 0, 0, 0)
+
+
+def test_corte_siniestro_posterior_cuenta_como_vencido(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = _envio_corte(s, _consola(_T.SINIESTRO, _dic(3)), estado=_E.SINIESTRADO)
+    assert _corte(s, cuenta) == (1, 1, 0, 0)
+    assert _corte(s, cuenta, CORTE_DIC, DESDE_DIC) == (0, 0, 0, 0)
+
+
+def test_corte_siniestro_en_devolucion_cuenta_en_su_grupo(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = _envio_corte(
+        s, _consola(_T.LOTE_DEVOLUCION, NOV_28), _consola(_T.SINIESTRO, _dic(3)), estado=_E.SINIESTRADO
+    )
+    assert _corte(s, cuenta) == (1, 0, 1, 0)
+
+
+def test_corte_anulado_sigue_fuera(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = _envio_corte(s, _consola(_T.ANULADO, _dic(3), None), estado=_E.ANULADO)
+    assert _corte(s, cuenta) == (0, 0, 0, 0)
+
+
+def test_corte_dos_bultos_recibidos_en_meses_distintos(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = _envio_corte(
+        s,
+        _consola(_T.LOTE_DEVOLUCION, NOV_28, None),  # del envío: cubre los dos bultos
+        _recibo(date(2026, 11, 28), NOV_29, 0),
+        _recibo(date(2026, 12, 5), _dic(5), 1),
+        bultos=2,
+    )
+    assert _corte(s, cuenta) == (1, 0, 1, 0)
+    assert _corte(s, cuenta, CORTE_DIC, DESDE_DIC) == (0, 0, 0, 0)
+
+
+def test_corte_imile_entrega_lo_que_estaba_en_devolucion(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = _envio_corte(
+        s,
+        _consola(_T.LOTE_DEVOLUCION, NOV_28),
+        EventoSembrado(_T.IMILE_ENTREGA, _dic(4)),
+        estado=_E.ENTREGADO,
+    )
+    assert _corte(s, cuenta) == (1, 0, 1, 0)
+    assert _corte(s, cuenta, CORTE_DIC, DESDE_DIC) == (0, 0, 0, 1)  # en diciembre es entregado tarde
+
+
+def test_corte_salida_no_cuenta_si_el_envio_volvio_a_un_estado_abierto(sesion_lucg: Session) -> None:
+    s, dia_26 = sesion_lucg, datetime(2026, 11, 26, 9, 0, tzinfo=BOGOTA)
+    recibo = _recibo(date(2026, 11, 28), NOV_28)
+    cuenta = _envio_corte(s, _consola(_T.LOTE_DEVOLUCION, dia_26), recibo, estado=_E.EN_DEVOLUCION)
+    assert _corte(s, cuenta) == (1, 0, 1, 0)
+
+
+def test_corte_recibo_en_conflicto_no_cuenta(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    en_conflicto = EventoSembrado(
+        _T.DEVUELTO, NOV_28, 0, {"conflicto": "TRANSICION_INVALIDA"}, payload={"fecha_recibo": "2026-11-28"}
+    )
+    lote = _consola(_T.LOTE_DEVOLUCION, NOV_28)
+    cuenta = _envio_corte(s, lote, en_conflicto, _recibo(date(2026, 12, 5), _dic(5)))
+    assert _corte(s, cuenta) == (1, 0, 1, 0)
+
+
+def test_corte_los_terminales_nuevos_no_entran_en_las_vistas_en_vivo(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = _envio_corte(s, _consola(_T.LOTE_DEVOLUCION, NOV_28), _recibo(date(2026, 12, 5), _dic(5)))
+    assert seguimiento._hechos(s, cuenta) == []
+    r = seguimiento.resumen(s, cuenta, ahora=_dic(4))
+    assert (r.pendientes, r.vencidos, r.vencidos_en_devolucion, r.entregados_tarde) == (0, 0, 0, 0)

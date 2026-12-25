@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.modules.envios import intentos
@@ -18,6 +19,7 @@ from app.modules.novedades import consulta
 from app.modules.novedades.consulta import listar_novedades
 from app.modules.novedades.esquemas import NovedadOut
 from tests.envios.conftest import entregar_bulto, llevar_a_ruta, registrar_novedad
+from tests.fabricas_devoluciones import cancelar_por_devolver, sembrar_por_devolver
 from tests.fabricas_rutas import ActoresRutas
 from tests.hojas_ruta.ayudas_ruta import operacion_de
 from tests.novedades.ayudas_consola import (
@@ -239,6 +241,62 @@ def test_http_reprogramar_hasta(
     assert r.status_code == 200, r.text
     fila = next(f for f in r.json() if f["envio_id"] == str(e.envio_id))
     assert fila["reprogramar_hasta"] == (hoy() + timedelta(days=2)).isoformat()
+
+
+# --- devolución (fase 4.1; D-01, D-05) ----------------------------------------------------------------------
+
+
+def test_devolucion_marca_acciones_y_sin_decisiones(
+    sesion_lucg: Session, operacion: dict[str, uuid.UUID], lista: Lista
+) -> None:
+    s = sesion_lucg
+    e = devuelto(s, operacion, cuenta(s))
+    antes = lista()[e.envio_id]
+    assert (antes.por_devolver, antes.acciones_devolucion) == (False, ["DEVOLVER"])
+    assert antes.decisiones_permitidas
+
+    decision_id = sembrar_por_devolver(s, e.envio_id, operacion["coordinador"])
+    marcada = lista()[e.envio_id]
+    assert (marcada.por_devolver, marcada.acciones_devolucion) == (True, ["CANCELAR"])
+    assert marcada.decisiones_permitidas == []
+
+    cancelar_por_devolver(s, decision_id, operacion["coordinador"])
+    assert lista()[e.envio_id] == antes
+
+
+def test_devolucion_sin_acciones_con_todos_los_bultos_en_la_calle(
+    sesion_lucg: Session, operacion: dict[str, uuid.UUID], lista: Lista
+) -> None:
+    s = sesion_lucg
+    e = con_novedad(s, operacion, cuenta(s))
+    n = lista()[e.envio_id]
+    assert (n.por_devolver, n.acciones_devolucion) == (False, [])
+
+
+def test_devolucion_se_lee_una_vez_por_lista(
+    sesion_lucg: Session, operacion: dict[str, uuid.UUID], lista: Lista
+) -> None:
+    s = sesion_lucg
+
+    def consultas() -> int:
+        sentencias: list[str] = []
+
+        def _anotar(_con: Any, _cur: Any, sql: str, *_: Any) -> None:
+            sentencias.append(sql)
+
+        con = s.connection()
+        event.listen(con, "before_cursor_execute", _anotar)
+        try:
+            lista()
+        finally:
+            event.remove(con, "before_cursor_execute", _anotar)
+        return sum("app.devoluciones" in sql for sql in sentencias)
+
+    devuelto(s, operacion, cuenta(s))
+    con_uno = consultas()
+    devuelto(s, operacion, cuenta(s))
+    devuelto(s, operacion, cuenta(s))
+    assert (con_uno, consultas()) == (1, 1)
 
 
 # --- HTTP ---------------------------------------------------------------------------------------------------

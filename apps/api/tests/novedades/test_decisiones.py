@@ -22,8 +22,9 @@ from app.modules.novedades.consulta import listar_novedades
 from app.modules.novedades.decisiones import decisiones_permitidas
 from tests.envios.conftest import entregar_bulto, hoja_de, llevar_a_novedad, retornar_bulto
 from tests.fabricas_bodega import EnvioBultos
+from tests.fabricas_devoluciones import cancelar_por_devolver, sembrar_por_devolver
 from tests.fabricas_rutas import ActoresRutas
-from tests.hojas_ruta.ayudas_ruta import operacion_de
+from tests.hojas_ruta.ayudas_ruta import contexto_coordinador, operacion_de
 from tests.novedades.ayudas_consola import (
     MOTIVO,
     con_novedad,
@@ -79,6 +80,14 @@ def _lectura(s: Session, actores: ActoresRutas, operacion: Operacion, bulto: uui
     hoja = hoja_de(s, operacion["repartidor"]).id
     resultado: str = leer_para_asignar(s, principal(actores, "coordinador"), hoja, codigo=codigo).resultado
     return resultado
+
+
+def _total_eventos(s: Session, e: EnvioBultos) -> int:
+    contexto_coordinador(s)
+    total: int = s.execute(
+        text("select count(*) from app.eventos where envio_id = :e"), {"e": e.envio_id}
+    ).scalar_one()
+    return total
 
 
 def _politica_agotada(s: Session, e: EnvioBultos) -> bool:
@@ -464,6 +473,31 @@ def test_sin_novedad_409(sesion_lucg: Session, operacion: Operacion, decidir: De
         ):
             r = decidir(e, decision, **extra)
             assert r.status_code == 409 and _titulo(r) == "SIN_NOVEDAD", (decision, r.text)
+
+
+@pytest.mark.parametrize(
+    ("escenario", "decision"),
+    [("devuelto", "REINTENTAR"), ("devuelto", "REPROGRAMAR"), ("devuelto_agotado", "INTENTO_EXTRA")],
+)
+def test_por_devolver_409_sin_eventos(
+    sesion_lucg: Session, operacion: Operacion, decidir: Decidir, escenario: str, decision: str
+) -> None:
+    """D-01 de 4.1, ADR-035 §3: ninguna decisión lo devuelve a la ruta; cancelada la devolución (D-06), la
+    misma decisión se acepta."""
+    s = sesion_lucg
+    e = _escenario(s, operacion, escenario)
+    devolucion = sembrar_por_devolver(s, e.envio_id, operacion["coordinador"])
+    extra = {"REPROGRAMAR": {"fecha_acordada": _fecha(1)}, "INTENTO_EXTRA": {"motivo": MOTIVO}}
+    cuerpo = extra.get(decision, {})
+    antes = _total_eventos(s, e)
+    r = decidir(e, decision, **cuerpo)
+    assert (r.status_code, _titulo(r)) == (409, "POR_DEVOLVER"), r.text
+    assert _total_eventos(s, e) == antes and estado(s, e.bultos[0]) == "DEVUELTO_BODEGA"
+    contexto_coordinador(s)
+    cancelar_por_devolver(s, devolucion, operacion["coordinador"])
+    r = decidir(e, decision, **cuerpo)
+    assert r.status_code == 200, r.text
+    assert estado(s, e.bultos[0]) == "DISPONIBLE_ASIGNACION"
 
 
 def test_envio_inexistente_404(api: TestClient, cabeceras: Cabeceras) -> None:

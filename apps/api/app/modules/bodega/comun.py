@@ -11,24 +11,14 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.bodega.esquemas import MotivoOut, ZonaOut
-from app.modules.envios.estados import MATRIZ, ActorTipo, TipoEvento
+from app.modules.envios.estados import TipoEvento
+from app.modules.envios.estados import origenes as origenes  # reexporte: lo usa `hojas_ruta`
 
 #: Espacio de nombres de los ids de eventos de bodega: `uuid5(NAMESPACE_BODEGA, "<ámbito>:<clave>:<bulto>")`.
 #: Un reenvío con la misma clave da el mismo id aunque la fila de idempotencia haya expirado (ADR-028 §4).
 NAMESPACE_BODEGA = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/bodega")
 #: Motivo que solo se usa desde el reporte de un conteo cerrado (D-10): no se ofrece en el bloqueo general.
 MOTIVO_NO_UBICADO = "NO_UBICADO"
-
-
-def origenes(tipo: TipoEvento) -> frozenset[str]:
-    """Estados desde los que un usuario puede registrar `tipo`, según la matriz (también la usa
-    `hojas_ruta.comun` para ADMITE_ASIGNAR)."""
-    return frozenset(
-        desde.value
-        for desde, evento, actor in MATRIZ
-        if evento is tipo and actor is ActorTipo.USUARIO and desde is not None
-    )
-
 
 ADMITE_CLASIFICAR: frozenset[str] = origenes(TipoEvento.CLASIFICADO)
 ADMITE_BLOQUEAR: frozenset[str] = origenes(TipoEvento.BLOQUEADO)

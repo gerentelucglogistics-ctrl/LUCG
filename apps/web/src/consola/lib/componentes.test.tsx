@@ -1,9 +1,11 @@
+import { CargaArchivo, Pestanas } from "@lucg/ui";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { FileCheck } from "lucide-react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { CamposModalidad, type ValoresModalidad } from "./CamposModalidad";
-import { EstadoConsulta } from "./componentes";
+import { EstadoConsulta, PieFormulario } from "./componentes";
 import { ErrorApi } from "./errores";
 import { renderConConsulta } from "./prueba";
 
@@ -62,5 +64,42 @@ describe("CamposModalidad", () => {
     expect(screen.getByText("NIT no válido")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Razón social del operador"), "Operador SAS");
     expect(screen.getByLabelText("Razón social del operador")).toHaveValue("Operador SAS");
+  });
+});
+
+describe("Ajustes de componentes compartidos (4.1)", () => {
+  const pie = (textoVolver?: string) => (
+    <PieFormulario alCerrar={vi.fn()} alGuardar={vi.fn()} habilitado ocupado={false} textoGuardar="Guardar" textoVolver={textoVolver} />
+  );
+
+  it("PieFormulario sin textoVolver muestra «Cancelar»", () => {
+    renderConConsulta(pie());
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeInTheDocument();
+  });
+
+  it("PieFormulario con textoVolver lo usa en lugar de «Cancelar»", () => {
+    renderConConsulta(pie("Volver"));
+    expect(screen.getByRole("button", { name: "Volver" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancelar" })).not.toBeInTheDocument();
+  });
+
+  it("CargaArchivo sin icono conserva el de hoja de cálculo", () => {
+    const { container } = renderConConsulta(<CargaArchivo alElegir={vi.fn()} />);
+    expect(container.querySelector("svg.lucide-file-spreadsheet")).toBeInTheDocument();
+  });
+
+  it("CargaArchivo con icono usa ese", () => {
+    const { container } = renderConConsulta(<CargaArchivo alElegir={vi.fn()} icono={FileCheck} />);
+    expect(container.querySelector("svg.lucide-file-check")).toBeInTheDocument();
+    expect(container.querySelector("svg.lucide-file-spreadsheet")).not.toBeInTheDocument();
+  });
+
+  it("Pestanas se desplaza en horizontal sin partir los títulos", () => {
+    const titulos = ["Pendientes", "Vencidos", "Vencidos en devolución", "Entregados tarde"];
+    renderConConsulta(
+      <Pestanas valor="0" alCambiar={vi.fn()} pestanas={titulos.map((titulo, i) => ({ valor: String(i), titulo, contenido: null }))} />,
+    );
+    expect(screen.getByRole("tablist")).toHaveClass("overflow-x-auto");
+    for (const titulo of titulos) expect(screen.getByRole("tab", { name: titulo })).toHaveClass("whitespace-nowrap", "shrink-0");
   });
 });

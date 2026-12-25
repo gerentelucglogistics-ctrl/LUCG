@@ -1,4 +1,4 @@
-import { FileSpreadsheet } from "lucide-react";
+import { FileSpreadsheet, type LucideIcon } from "lucide-react";
 import { useId, useRef, useState, type DragEvent } from "react";
 import { cn } from "../../lib/utils";
 import { Boton } from "../base/boton";
@@ -13,6 +13,8 @@ export type PropsCargaArchivo = {
   texto?: string;
   /** Nombre accesible del campo de archivo. */
   etiquetaArchivo?: string;
+  /** Ícono de la zona. */
+  icono?: LucideIcon;
 };
 
 /** Zona de carga. Solo entrega el `File`; no lo lee ni valida su contenido (regla 5). */
@@ -23,6 +25,7 @@ export function CargaArchivo({
   aceptar = ".xlsx",
   texto = "Arrastra aquí el archivo de IMILE (.xlsx) o selecciónalo",
   etiquetaArchivo = "Archivo de IMILE",
+  icono: Icono = FileSpreadsheet,
 }: PropsCargaArchivo) {
   const entrada = useRef<HTMLInputElement>(null);
   const [arrastrando, setArrastrando] = useState(false);
@@ -50,7 +53,7 @@ export function CargaArchivo({
           deshabilitado && "opacity-50",
         )}
       >
-        <FileSpreadsheet aria-hidden className="size-6 text-navy-900" />
+        <Icono aria-hidden className="size-6 text-navy-900" />
         <p className="text-base text-ink">{texto}</p>
         <input
           ref={entrada}

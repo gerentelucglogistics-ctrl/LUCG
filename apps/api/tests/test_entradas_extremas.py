@@ -29,14 +29,17 @@ from app.core.errors import registrar_manejadores
 from app.modules.envios.errores import PayloadInvalido
 from app.modules.envios.esquemas import HoraDispositivo
 from app.modules.envios.estados import EstadoOperativo, TipoEvento
+from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion import router as router_recepcion
 from app.modules.recepcion.esquemas import RelacionOut
+from tests.devoluciones.ayudas_recibo import JPEG, Consola, consola_de, crear_lote, recibo
 from tests.dispositivos.conftest import actores, cabeceras_telefono, principal_de, telefono_registrado
 from tests.entregas.conftest import EntregaLista, FabricaEntrega, en_poder, entrega_lista, registrar_salida
 from tests.envios.conftest import datos_envio, de_usuario
 from tests.fabricas import fijar_contexto
 from tests.fabricas_bodega import crear_envio_bultos
+from tests.fabricas_devoluciones import sembrar_por_devolver
 from tests.recepcion.conftest import fila_csv, importar_relacion
 from tests.sync.conftest import URL as URL_SYNC
 from tests.sync.conftest import (
@@ -605,3 +608,198 @@ def test_el_mayor_monto_de_captura_se_guarda(
         headers=cabeceras("coordinador"),
     )
     assert r.status_code == 201, r.text
+
+
+# --- devoluciones (fase 4.1, R50) -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def devoluciones(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    storage_falso: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[Consola]:
+    with consola_de(api, cabeceras, sesion_lucg, monkeypatch) as c:
+        yield c
+
+
+def _ahora() -> str:
+    return datetime.now(BOGOTA).isoformat()
+
+
+#: caso → (ruta, estado del lote, cuerpo sin el texto, campo del texto). Sin lote, el estado dice si el envío
+#: ya está POR_DEVOLVER (None: sin decidir). `{lote}`, `{envio}`, `{bulto}` y `{cuenta}` son los sembrados.
+_CON_TEXTO: dict[str, tuple[str, str | None, dict[str, Any], str]] = {
+    "decidir-observacion": ("/envios/{envio}", None, {"motivo_codigo": "OTRO"}, "observacion"),
+    "marcar-observacion": ("/marcas", None, {"envios": ["{envio}"], "motivo_codigo": "OTRO"}, "observacion"),
+    "cancelar-motivo": ("/envios/{envio}/cancelacion", "POR_DEVOLVER", {}, "motivo"),
+    "abrir-referencia": ("/lotes", "POR_DEVOLVER", {"cuenta_id": "{cuenta}"}, "referencia_aliado"),
+    "cambiar-referencia": ("/lotes/{lote}/referencia", "CERRADO", {}, "referencia_aliado"),
+    "anular-motivo": ("/lotes/{lote}/anulacion", "ABIERTO", {}, "motivo"),
+    "leer-codigo": ("/lotes/{lote}/lecturas", "ABIERTO", {"hora_dispositivo": HORA}, "codigo"),
+    "salida-transportador": ("/lotes/{lote}/salida", "CERRADO", {"modalidad": "LUCG_ENVIA"}, "transportador"),
+    "salida-placa": ("/lotes/{lote}/salida", "CERRADO", {"modalidad": "LUCG_ENVIA"}, "placa"),
+    "salida-guia": ("/lotes/{lote}/salida", "CERRADO", {"modalidad": "LUCG_ENVIA"}, "guia_transportador"),
+    "recibo-nombre": ("/lotes/{lote}/recibos", "CON_SALIDA", {}, "recibio_nombre"),
+    "siniestro-motivo": (
+        "/lotes/{lote}/bultos/{bulto}/siniestro",
+        "CON_SALIDA",
+        {"valor_cobrado": "0"},
+        "motivo",
+    ),
+}
+
+
+@pytest.mark.parametrize("invalido", ["\x00", "\ud800"], ids=["nul", "sustituto"])
+@pytest.mark.parametrize("caso", _CON_TEXTO)
+def test_texto_invalido_en_devoluciones_422(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    actores: Any,
+    cuenta_directo: uuid.UUID,
+    devoluciones: Consola,
+    caso: str,
+    invalido: str,
+) -> None:
+    ruta, estado, cuerpo, campo = _CON_TEXTO[caso]
+    s = sesion_lucg
+    if estado in (None, "POR_DEVOLVER"):
+        e = crear_envio_bultos(s, cuenta_directo, n=1, actores=actores)
+        if estado is not None:
+            sembrar_por_devolver(s, e.envio_id, actores["coordinador"])
+        ids = {"envio": e.envio_id, "cuenta": cuenta_directo}
+    else:
+        lote = crear_lote(s, actores, estado=estado)
+        ids = {"lote": lote.id, "bulto": lote.bultos[0]}
+        if campo == "recibio_nombre":
+            cuerpo = recibo(devoluciones, lote.id, lote.bultos)
+    if campo in ("transportador", "placa", "guia_transportador"):
+        cuerpo = {**cuerpo, "salida_en": _ahora()}
+    url, crudo = "/api/v1/devoluciones" + ruta, json.dumps(cuerpo)
+    for nombre, valor in ids.items():
+        url, crudo = (x.replace(f"{{{nombre}}}", str(valor)) for x in (url, crudo))
+    cuerpo = json.loads(crudo)
+    # La placa admite 10 caracteres: el texto tiene que llegar a la base.
+    texto = "ABC" if campo == "placa" else f"{MARCA} de prueba"
+
+    h = cabeceras("coordinador")
+    _texto_invalido(_enviar_json(api, "POST", url, h, {**cuerpo, campo: texto + invalido}))
+    r = _enviar_json(api, "POST", url, cabeceras("coordinador"), {**cuerpo, campo: texto})
+    assert 200 <= r.status_code < 300, r.text
+
+
+@pytest.mark.parametrize("invalido", ["\x00", "\ud800"], ids=["nul", "sustituto"])
+def test_texto_invalido_en_la_consulta_de_codigos_422(
+    api: TestClient, cabeceras: Cabeceras, invalido: str
+) -> None:
+    url, h = "/api/v1/devoluciones/consulta", cabeceras("coordinador")
+    _texto_invalido(_enviar_json(api, "POST", url, h, {"codigos": [MARCA + invalido]}))
+    r = _enviar_json(api, "POST", url, h, {"codigos": [MARCA]})
+    assert (r.status_code, r.json()["resultados"][0]["resultado"]) == (200, "NO_ENCONTRADO")
+
+
+@con_horas_extremas
+def test_hora_extrema_en_la_salida_y_la_lectura_del_lote_422(
+    sesion_lucg: Session, actores: Any, devoluciones: Consola, extrema: str
+) -> None:
+    cerrado = crear_lote(sesion_lucg, actores, estado="CERRADO")
+    salida = {"modalidad": "LUCG_ENVIA", "salida_en": extrema}
+    _hora_rechazada(devoluciones("POST", f"/lotes/{cerrado.id}/salida", salida), "salida_en")
+    r = devoluciones("POST", f"/lotes/{cerrado.id}/salida", {**salida, "salida_en": _ahora()})
+    assert r.status_code == 200, r.text
+
+    abierto = crear_lote(sesion_lucg, actores, estado="ABIERTO")
+    lectura = {"codigo": "X", "hora_dispositivo": extrema}
+    _hora_rechazada(devoluciones("POST", f"/lotes/{abierto.id}/lecturas", lectura), "hora_dispositivo")
+    r = devoluciones("POST", f"/lotes/{abierto.id}/lecturas", {**lectura, "hora_dispositivo": HORA})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("fecha", ["0001-01-01", "9999-12-31"])
+def test_fecha_de_recibo_extrema_422(
+    sesion_lucg: Session, actores: Any, devoluciones: Consola, fecha: str
+) -> None:
+    lote = crear_lote(sesion_lucg, actores)
+    cuerpo = recibo(devoluciones, lote.id, lote.bultos)
+    antes = _contar(sesion_lucg, "eventos")
+    r = devoluciones("POST", f"/lotes/{lote.id}/recibos", {**cuerpo, "fecha_recibo": fecha})
+    assert (r.status_code, r.json()["title"]) == (422, "FECHA_RECIBO_INVALIDA")
+    assert _contar(sesion_lucg, "eventos") == antes
+    assert devoluciones("POST", f"/lotes/{lote.id}/recibos", cuerpo).status_code == 201
+
+
+_NADIE = str(uuid.UUID(int=0))
+_MOTIVO = "Motivo de la prueba"
+#: Cada ruta del módulo con un id, y un cuerpo válido (None: sin cuerpo).
+_CON_ID: dict[tuple[str, str], Any] = {
+    ("GET", "/lotes/{lote_id}"): None,
+    ("GET", "/lotes/{lote_id}/faltantes"): None,
+    ("GET", "/lotes/{lote_id}/bultos"): None,
+    ("GET", "/lotes/{lote_id}/pdf"): None,
+    ("GET", "/lotes/{lote_id}/exportacion"): None,
+    ("GET", "/lotes/{lote_id}/por-confirmar"): None,
+    ("GET", "/recibos/{recibo_id}/acta-firmada"): None,
+    ("GET", "/envios/{envio_id}/propuesta"): None,
+    ("POST", "/envios/{envio_id}"): {"motivo_codigo": "DANADO"},
+    ("POST", "/envios/{envio_id}/cancelacion"): {"motivo": _MOTIVO},
+    ("POST", "/lotes/{lote_id}/cierre"): None,
+    ("POST", "/lotes/{lote_id}/anulacion"): {"motivo": _MOTIVO},
+    ("POST", "/lotes/{lote_id}/referencia"): {"referencia_aliado": "R1"},
+    ("POST", "/lotes/{lote_id}/lecturas"): {"codigo": "X", "hora_dispositivo": HORA},
+    ("POST", "/lotes/{lote_id}/bultos/{bulto_id}/retiro"): None,
+    ("POST", "/lotes/{lote_id}/salida"): {"modalidad": "CUENTA_RECOGE"},
+    ("POST", "/lotes/{lote_id}/notificacion"): None,
+    ("POST", "/lotes/{lote_id}/acta-firmada"): JPEG,
+    ("POST", "/lotes/{lote_id}/recibos"): {
+        "archivo_sha256": "a" * 64,
+        "archivo_mime": "image/jpeg",
+        "recibio_nombre": "Quien recibe",
+        "fecha_recibo": "2026-12-01",
+        "bultos": [_NADIE],
+    },
+    ("POST", "/lotes/{lote_id}/bultos/{bulto_id}/siniestro"): {"valor_cobrado": "0", "motivo": _MOTIVO},
+}
+
+
+def test_la_tabla_de_ids_cubre_todas_las_rutas_de_devoluciones() -> None:
+    from app.main import app
+
+    base = "/api/v1/devoluciones"
+    rutas = {
+        (metodo.upper(), ruta.removeprefix(base))
+        for ruta, metodos in app.openapi()["paths"].items()
+        if ruta.startswith(base) and "{" in ruta
+        for metodo in metodos
+    }
+    assert rutas == set(_CON_ID)
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), list(_CON_ID), ids=str)
+def test_id_inexistente_en_devoluciones_404(devoluciones: Consola, metodo: str, ruta: str) -> None:
+    cuerpo = _CON_ID[metodo, ruta]
+    url = ruta.format(lote_id=_NADIE, bulto_id=_NADIE, envio_id=_NADIE, recibo_id=_NADIE)
+    if isinstance(cuerpo, bytes):
+        r = devoluciones(metodo, url, archivo=("acta.jpg", cuerpo, "image/jpeg"))
+    else:
+        r = devoluciones(metodo, url, cuerpo)
+    assert r.status_code == 404, r.text
+
+
+def test_id_inexistente_en_el_cuerpo_de_devoluciones(
+    sesion_lucg: Session, actores: Any, devoluciones: Consola
+) -> None:
+    assert devoluciones("POST", "/lotes", {"cuenta_id": _NADIE}).status_code == 404
+    marcas = devoluciones("POST", "/marcas", {"envios": [_NADIE], "motivo_codigo": "DANADO"})
+    assert [e["resultado"] for e in marcas.json()["envios"]] == ["NO_ENCONTRADO"]
+
+    lote = crear_lote(sesion_lucg, actores)
+    cuerpo = {**recibo(devoluciones, lote.id, lote.bultos), "bultos": [_NADIE]}
+    assert devoluciones("POST", f"/lotes/{lote.id}/recibos", cuerpo).status_code == 404
+    siniestro = {"valor_cobrado": "0", "motivo": _MOTIVO}
+    r = devoluciones("POST", f"/lotes/{lote.id}/bultos/{_NADIE}/siniestro", siniestro)
+    assert r.status_code == 404
+    abierto = crear_lote(sesion_lucg, actores, estado="ABIERTO")
+    assert devoluciones("POST", f"/lotes/{abierto.id}/bultos/{_NADIE}/retiro").status_code == 404
