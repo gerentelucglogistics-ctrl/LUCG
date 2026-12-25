@@ -79,6 +79,7 @@ export const TEXTOS_REPORTES = {
   filtroEstado: "Estado",
   filtroReconteo: "Reconteo",
   limpiar: "Limpiar filtros",
+  cuentaSinReportes: "Cuenta sin reportes",
   etiquetaTabla: "Reportes diarios",
   queCargar: "los reportes diarios",
   columnas: {
