@@ -63,7 +63,8 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
      repite con la misma clave. Un reenvío que llega durante un cierre corto sigue recibiendo su misma respuesta. El
      límite no alcanza a los demás candados ni al worker. El recibo y la subida del acta firmada hablan con Storage sin
      transacción abierta, y el recibo comprueba que el archivo existe sin descargarlo.
-   - **Tope de bultos por lote: 500 (`MAX_BULTOS_LOTE`), según la medición del 2026-12-24 (plan 04.1-09).** Es el mayor
+   - **Tope de bultos por lote: 250 (`MAX_BULTOS_LOTE`).** La medición del 2026-12-24 (plan 04.1-09) daba 500 y el
+     contraste en dev, más abajo, lo bajó. 500 era el mayor
      de 500, 250 y 100 cuyo cierre dura 10 s o menos en local y 30 s o menos en el estimado de dev. El estimado suma a
      los segundos locales 3 ms por sentencia SQL; ese valor es supuesto y el plan 04.1-21 lo contrasta en dev. El
      estimado usa la peor de tres corridas, con un envío por bulto (el caso más caro) y sin contar el commit:
@@ -76,14 +77,18 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
 
      La máquina (12 núcleos) tenía carga de otros procesos, entre 8,5 y 10,2, que alarga los segundos locales. Casi
      todas las sentencias son de `registrar_evento`, que no se cambia.
-   - **Contraste en dev (2026-12-24, plan 04.1-21): se mantiene el tope de 500, con poco margen.** En el e2e de dev,
-     cerrar 20 bultos tardó 2.134 ms (`cierre_ms`, del clic al aviso en la pantalla). Las horas de servidor de los 20
-     eventos LOTE_DEVOLUCION están separadas 54,9 ms de media (mediana 52,7; máximo 68,5): ese es el costo por bulto.
-     El resto, cerca de 1 s, es fijo (navegador, red, sesión y confirmación). Estimado para 500: 2.134 ms más 480
-     bultos a 54,9 ms, **28,5 s**, por debajo del límite de 30 s. Escalar `cierre_ms` entero por bulto daría 53 s, pero
-     multiplica por 25 el costo fijo. No se midió un cierre de 500 en dev.
-   - **El recibo de 500 no cabe en 30 s.** En el mismo lote, los eventos DEVUELTO quedaron a 61,6 ms: unos 31 s para
-     500 bultos. No hay regla que limite el tiempo del recibo; queda como límite conocido.
+   - **Contraste en dev (2026-12-24, plan 04.1-21): el tope baja a 250.** En el e2e de dev, cerrar 20 bultos tardó
+     2.134 ms (`cierre_ms`, del clic al aviso en la pantalla). Las horas de servidor de los eventos dan el costo por
+     bulto: 54,9 ms al cerrar y 61,6 ms al confirmar el recibo; cerca de 1 s es fijo.
+
+     | Bultos | Cierre estimado en dev | Recibo estimado en dev |
+     |--------|------------------------|------------------------|
+     | 250 | 14,8 s | cerca de 16 s |
+     | 500 | 28,5 s | cerca de 32 s |
+
+     Con 500 el recibo pasa del límite de 30 s y al cierre le queda 1,5 s de margen, en una extrapolación desde 20
+     bultos. Con 250 los dos caben con holgura. Una devolución más grande va en dos lotes, cada uno con su acta. No se
+     midió un lote de 250 en dev.
    - Con el tope alcanzado, leer otro bulto responde 409 `LOTE_LLENO` y no agrega nada. Se cuenta con el lote bloqueado,
      justo antes de insertar: con varios lectores a la vez el lote nunca pasa del tope.
    - Estados del documento: se guardan ABIERTO, CERRADO, LISTO_PARA_RECOGER, CON_SALIDA y ANULADO. CON_DIFERENCIAS,
@@ -179,8 +184,8 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
 | C11 | Custodia BODEGA con la carga en manos de un transportador | Se sigue D-09; limitación aceptada (§6) |
 
 ## Supuestos
-- **A1 (contrastado en dev con 20 bultos):** el tope de 500 bultos por lote sale de las mediciones de §4. Lo supuesto
-  que queda es que el costo por bulto no crece de 20 a 500.
+- **A1 (contrastado en dev con 20 bultos):** el tope de 250 bultos por lote sale de las mediciones de §4. Lo supuesto
+  que queda es que el costo por bulto no crece de 20 a 250.
 - **A2 (adoptado):** «Dirección errada» para DIRECCION_INCORRECTA, «por confirmar: gerencia».
 - **A3 (adoptado):** tope de 5 MB para el PDF del acta firmada.
 - **A4 (adoptado):** el recibo cuenta al final de su día.
@@ -197,7 +202,7 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
 - **Cancelar mientras se abre un lote:** cancelar bloquea el lote abierto de la cuenta y después el envío. Si no había
   lote y se abre uno en ese instante, con bultos de ese envío leídos por dos personas, los candados pueden cruzarse. Exige
   tres operaciones a la vez sobre el mismo envío. Postgres aborta una, sin datos a medias, y se reintenta.
-- **Lotes cercanos al tope:** el cierre tarda cerca de 28 s y el recibo completo unos 31 s en dev (§4). Mientras tanto
+- **Lotes cercanos al tope:** el cierre y el recibo completo tardan cerca de 15 s en dev (§4). Mientras tanto
   las demás peticiones sobre ese lote responden `LOTE_OCUPADO` y, si se acumulan, las otras rutas del proceso pueden
   esperar unos segundos por una conexión.
 - **El recaudo PENDIENTE no se toca:** un envío con recaudo que se devuelve lo conserva PENDIENTE.

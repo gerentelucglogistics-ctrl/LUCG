@@ -56,10 +56,10 @@ from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion.contenido import huella
 
 OBJETO_LOTE = "lote_devolucion"
-#: Tope de bultos por lote, según la medición del cierre del 2026-12-24 (ADR-035 §4): con 500, 6,0 s en local
-#: y 28,6 s estimados en dev, por debajo de los límites de 10 s y 30 s. Se repite con
+#: Tope de bultos por lote (ADR-035 §4): en dev, cada bulto cuesta 55 ms al cerrar y 62 ms al recibir. Con 250
+#: son unos 16 s; con 500, el recibo pasaría de 30 s. La medición local se repite con
 #: `MEDIR_LOTE=1 uv run pytest -s tests/devoluciones/test_tope_lote.py -k medir`.
-MAX_BULTOS_LOTE = 500
+MAX_BULTOS_LOTE = 250
 #: Ids de los eventos del cierre: `uuid5(NAMESPACE_DEVOLUCIONES, "<lote>:<bulto>")`. No salen de la clave: un
 #: bulto tiene a lo sumo un LOTE_DEVOLUCION por lote.
 NAMESPACE_DEVOLUCIONES = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/devoluciones")

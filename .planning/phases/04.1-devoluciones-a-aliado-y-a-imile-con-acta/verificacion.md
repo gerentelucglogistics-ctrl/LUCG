@@ -106,11 +106,13 @@ lectura con las variables del servicio `api` de dev (`scripts/railway-dev.sh`). 
 - Costo por bulto en dev, tomado de las horas de servidor de los eventos del mismo lote: LOTE_DEVOLUCION 54,9 ms de media
   (mediana 52,7; máximo 68,5; 20 eventos). DEVUELTO 61,6 ms (mediana 61,8; máximo 76,4; 20 eventos, sin el intervalo
   entre los dos recibos).
-- Cálculo para 500: 2.134 ms + 480 × 54,9 ms = **28,5 s**. Por debajo de 30 s: **`MAX_BULTOS_LOTE` se queda en 500**.
+- Cálculo para 500: 2.134 ms + 480 × 54,9 ms = **28,5 s**. Por debajo de 30 s.
   El margen es de 1,5 s y es una extrapolación: no se cerró un lote de 500 en dev.
 - Escalar `cierre_ms` entero por bulto (106,7 ms × 500) daría 53 s y bajaría el tope a 250, pero multiplica por 25 el
   segundo, más o menos, que es fijo.
-- **Hallazgo:** el recibo de 500 bultos se estima en unos 31 s en dev (500 × 61,6 ms más el costo fijo).
+- **Hallazgo:** el recibo de 500 bultos se estima en unos 32 s en dev (500 × 61,6 ms más cerca de 1 s fijo).
+- **Decisión: `MAX_BULTOS_LOTE` baja a 250**, después de este ciclo. El recibo de 500 pasa de 30 s y al cierre le queda muy
+  poco margen. Con 250 se estiman 14,8 s de cierre y cerca de 16 s de recibo. Va a dev en el ciclo 2.
 
 ### Correo
 
