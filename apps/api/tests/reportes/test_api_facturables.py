@@ -5,6 +5,7 @@ Todo corre en `sesion_lucg`, que se revierte. Los hechos se registran en 2040 y 
 reemplaza, así el mes de las pruebas está terminado.
 """
 
+import json
 import uuid
 from collections.abc import Callable, Iterator
 from io import BytesIO
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.estados import EstadoOperativo
@@ -287,6 +289,229 @@ def test_excel_con_demasiadas_filas_422(
     r = api.get(f"{BASE}/{cuenta}/{NOV}/excel", headers=cabeceras("coordinador"))
 
     assert (r.status_code, r.json()["title"]) == (422, "EXPORTACION_DEMASIADO_GRANDE")
+
+
+# --- confirmación -----------------------------------------------------------------------------------------
+
+
+def _huella(api: TestClient, cabeceras: CabecerasRol, cuenta: uuid.UUID, periodo: str = NOV) -> str:
+    huella: str = _get(api, cabeceras, f"/{cuenta}/{periodo}")["huella"]
+    return huella
+
+
+def _confirmar(
+    api: TestClient,
+    headers: dict[str, str],
+    cuenta: uuid.UUID | str,
+    huella: str,
+    periodo: str = NOV,
+) -> Any:
+    return api.post(f"{BASE}/{cuenta}/{periodo}/confirmacion", headers=headers, json={"huella": huella})
+
+
+def _listas(s: Session, cuenta: uuid.UUID) -> int:
+    total: int = s.execute(
+        text("select count(*) from app.listas_facturables where cuenta_id = :c"), {"c": cuenta}
+    ).scalar_one()
+    return total
+
+
+@pytest.fixture
+def entregada(sesion_lucg: Session, cuenta: uuid.UUID) -> uuid.UUID:
+    """La cuenta con una entrega de noviembre; devuelve el envío."""
+    return _entregado(sesion_lucg, cuenta, _en(11, 5))
+
+
+def test_confirmar_sin_clave_400(
+    api: TestClient, cabeceras: CabecerasRol, sesion_lucg: Session, cuenta: uuid.UUID, entregada: uuid.UUID
+) -> None:
+    huella = _huella(api, cabeceras, cuenta)
+
+    r = _confirmar(api, cabeceras("coordinador", None), cuenta, huella)
+
+    assert (r.status_code, r.json()["title"]) == (400, "IDEMPOTENCY_KEY_REQUERIDA")
+    assert _listas(sesion_lucg, cuenta) == 0
+
+
+@pytest.mark.parametrize("rol", ["bodega", "repartidor"])
+def test_confirmar_interno_sin_permiso_403(
+    api: TestClient, cabeceras: CabecerasRol, sesion_lucg: Session, cuenta: uuid.UUID, rol: str
+) -> None:
+    assert _confirmar(api, cabeceras(rol), cuenta, "a" * 64).status_code == 403
+    assert _listas(sesion_lucg, cuenta) == 0
+
+
+@pytest.mark.parametrize("rol", ["administrador", "operador", "consulta"])
+def test_confirmar_externo_403(
+    api: TestClient, cabeceras_lectura: CabecerasRol, cuenta: uuid.UUID, rol: str
+) -> None:
+    for propia in (cuenta, None):
+        h = cabeceras_lectura(roles=[rol], org_tipo="cuenta", org_id=propia)
+        h["Idempotency-Key"] = str(uuid.uuid4())
+        assert _confirmar(api, h, cuenta, "a" * 64).status_code == 403
+
+
+def test_confirmar_sin_sesion_401(api: TestClient, cuenta: uuid.UUID) -> None:
+    assert _confirmar(api, {"Idempotency-Key": "k"}, cuenta, "a" * 64).status_code == 401
+
+
+@pytest.mark.parametrize("rol", ["superadministrador", "coordinador"])
+def test_confirmar_congela_y_reenviar_no_duplica(
+    api: TestClient,
+    cabeceras: CabecerasRol,
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta: uuid.UUID,
+    entregada: uuid.UUID,
+    rol: str,
+) -> None:
+    huella = _huella(api, cabeceras, cuenta)
+    h = cabeceras(rol, str(uuid.uuid4()))
+
+    r = _confirmar(api, h, cuenta, huella)
+    otra_vez = _confirmar(api, h, cuenta, huella)
+
+    assert r.status_code == otra_vez.status_code == 200, r.text
+    cuerpo = r.json()
+    assert (cuerpo["estado"], cuerpo["huella"], cuerpo["totales"]["envios"]) == ("CONFIRMADA", huella, 1)
+    assert (cuerpo["verificacion"], cuerpo["puede_confirmar"]) == ([], False)
+    assert otra_vez.json() == cuerpo
+    assert _listas(sesion_lucg, cuenta) == 1
+    actor = sesion_lucg.execute(
+        text("select confirmada_por from app.listas_facturables where cuenta_id = :c"), {"c": cuenta}
+    ).scalar_one()
+    assert actor == actores[rol]
+
+
+def test_misma_clave_y_otra_huella_422(
+    api: TestClient, cabeceras: CabecerasRol, cuenta: uuid.UUID, entregada: uuid.UUID
+) -> None:
+    h = cabeceras("coordinador", str(uuid.uuid4()))
+    assert _confirmar(api, h, cuenta, _huella(api, cabeceras, cuenta)).status_code == 200
+
+    r = _confirmar(api, h, cuenta, "a" * 64)
+
+    assert (r.status_code, r.json()["title"]) == (422, "IDEMPOTENCY_KEY_REUTILIZADA")
+
+
+def test_huella_vieja_409(
+    api: TestClient, cabeceras: CabecerasRol, sesion_lucg: Session, cuenta: uuid.UUID, entregada: uuid.UUID
+) -> None:
+    huella = _huella(api, cabeceras, cuenta)
+    _entregado(sesion_lucg, cuenta, _en(11, 6))
+
+    r = _confirmar(api, cabeceras("coordinador"), cuenta, huella)
+
+    assert (r.status_code, r.json()["title"]) == (409, "LISTA_CAMBIO")
+    assert _listas(sesion_lucg, cuenta) == 0
+
+
+def test_con_bloqueos_409(
+    api: TestClient, cabeceras: CabecerasRol, sesion_lucg: Session, cuenta: uuid.UUID, entregada: uuid.UUID
+) -> None:
+    _entregado(sesion_lucg, cuenta, _en(12, 5))
+
+    r = _confirmar(api, cabeceras("coordinador"), cuenta, _huella(api, cabeceras, cuenta, DIC), DIC)
+
+    assert (r.status_code, r.json()["title"]) == (409, "LISTA_BLOQUEADA")
+    assert r.json()["extra"]["bloqueos"] == [{"codigo": "MES_ANTERIOR_SIN_CONFIRMAR", "conteo": 1}]
+    assert _listas(sesion_lucg, cuenta) == 0
+
+
+def test_mes_vacio_409(api: TestClient, cabeceras: CabecerasRol, cuenta: uuid.UUID) -> None:
+    r = _confirmar(api, cabeceras("coordinador"), cuenta, _huella(api, cabeceras, cuenta))
+
+    assert (r.status_code, r.json()["title"]) == (409, "LISTA_SIN_FACTURABLES")
+
+
+def test_ya_confirmada_por_otra_persona_200(
+    api: TestClient,
+    cabeceras: CabecerasRol,
+    sesion_lucg: Session,
+    cuenta: uuid.UUID,
+    entregada: uuid.UUID,
+) -> None:
+    huella = _huella(api, cabeceras, cuenta)
+    primera = _confirmar(api, cabeceras("superadministrador"), cuenta, huella).json()
+
+    # Otra persona, otra clave y una huella vieja: ve quién y cuándo, sin error.
+    r = _confirmar(api, cabeceras("coordinador"), cuenta, "a" * 64)
+
+    assert r.status_code == 200, r.text
+    assert r.json() == primera
+    assert primera["confirmacion"]["confirmada_por_nombre"]
+    assert primera["confirmacion"]["confirmada_en"].startswith("2041-01-15T15:00:00")
+    assert _listas(sesion_lucg, cuenta) == 1
+
+
+def test_confirmada_se_lee_descarga_y_avisa_lo_corregido(
+    api: TestClient,
+    cabeceras: CabecerasRol,
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta: uuid.UUID,
+    entregada: uuid.UUID,
+) -> None:
+    otra = _cuenta(sesion_lucg)
+    _entregado(sesion_lucg, otra, _en(11, 5))
+    huella = _huella(api, cabeceras, cuenta)
+    assert _confirmar(api, cabeceras("coordinador"), cuenta, huella).status_code == 200
+    _corregir(sesion_lucg, actores, entregada, E.RECIBIDO_BODEGA, _en(1, 20, anio=2041))
+
+    lista = _get(api, cabeceras, f"/{cuenta}/{NOV}")
+    excel = api.get(f"{BASE}/{cuenta}/{NOV}/excel", headers=cabeceras("coordinador"))
+
+    assert (lista["estado"], lista["huella"], lista["totales"]["envios"]) == ("CONFIRMADA", huella, 1)
+    (corregido,) = lista["corregidos_despues"]
+    assert corregido["envio_id"] == str(entregada)
+    assert corregido["motivo_texto"] == ("Ya incluido en la lista de noviembre de 2040 y corregido después")
+    assert excel.headers["content-disposition"] == f'attachment; filename="facturables-{NOV}.xlsx"'
+    assert _get(api, cabeceras, f"/{otra}/{NOV}")["estado"] == "BORRADOR"
+    assert _listas(sesion_lucg, otra) == 0
+
+
+@pytest.mark.parametrize(
+    "cuerpo",
+    [
+        {},
+        {"huella": "a" * 63},
+        {"huella": "a" * 65},
+        {"huella": "A" * 64},
+        {"huella": "g" * 64},
+        {"huella": "a" * 64 + "\n"},
+        {"huella": "\x00" * 64},
+        {"huella": "\ud800" * 64},
+        {"huella": 1},
+        {"huella": "a" * 64, "de_mas": 1},
+        {"huella": "a" * 64, "\ud800": 1},
+        [],
+        None,
+    ],
+    ids=ascii,
+)
+def test_cuerpo_invalido_422(
+    api: TestClient, cabeceras: CabecerasRol, cuenta: uuid.UUID, cuerpo: Any
+) -> None:
+    h = {**cabeceras("coordinador"), "Content-Type": "application/json"}
+
+    r = api.post(f"{BASE}/{cuenta}/{NOV}/confirmacion", headers=h, content=json.dumps(cuerpo))
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("periodo", ["9999-12", "2026-13", "abc"])
+def test_confirmar_periodo_invalido_422(
+    api: TestClient, cabeceras: CabecerasRol, cuenta: uuid.UUID, periodo: str
+) -> None:
+    r = _confirmar(api, cabeceras("coordinador"), cuenta, "a" * 64, periodo)
+
+    assert r.status_code == 422
+
+
+def test_confirmar_cuenta_inexistente_404(api: TestClient, cabeceras: CabecerasRol) -> None:
+    r = _confirmar(api, cabeceras("coordinador"), NADIE, "a" * 64)
+
+    assert (r.status_code, r.json()["title"]) == (404, "CUENTA_NO_ENCONTRADA")
 
 
 # --- contrato ---------------------------------------------------------------------------------------------

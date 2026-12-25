@@ -7,7 +7,7 @@ armados de aquí (regla 5).
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
@@ -18,6 +18,14 @@ from app.modules.reportes.contenido_facturables import CodigoRevision, FilaMunic
 
 class _DesdeObjeto(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+class ConfirmarFacturablesIn(BaseModel):
+    """La huella del borrador que se estaba viendo (D-14)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    huella: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class MesFacturablesOut(_DesdeObjeto):

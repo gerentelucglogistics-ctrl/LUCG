@@ -6,9 +6,13 @@ Todo el router exige `facturables.ver` (superadministrador y coordinador):
 - `GET /facturables/{cuenta_id}/{periodo}`: la lista confirmada o el borrador con su verificación previa.
 - `GET /facturables/{cuenta_id}/{periodo}/por-revisar`: los envíos que no suman, paginado.
 - `GET /facturables/{cuenta_id}/{periodo}/excel`: la lista en .xlsx.
+
+Confirmar exige, además, `facturables.confirmar`:
+- `POST /facturables/{cuenta_id}/{periodo}/confirmacion` (`Idempotency-Key`): congela la lista que se vio.
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -18,15 +22,17 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, fijar_contexto
+from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
 from app.core.paginacion import Limite, Posicion
 from app.modules.cuentas.errores import CuentaNoEncontrada
 from app.modules.envios.estados import NOMBRE_ESTADO, EstadoOperativo
 from app.modules.envios.exportacion import MIME_XLSX
-from app.modules.reportes.confirmacion import ListaLeida, obtener_lista
+from app.modules.reportes.confirmacion import ListaLeida, confirmar_lista, obtener_lista
 from app.modules.reportes.contenido import CuentaReporte
 from app.modules.reportes.contenido_facturables import FilaPorRevisar
 from app.modules.reportes.esquemas_facturables import (
     ConfirmacionFacturablesOut,
+    ConfirmarFacturablesIn,
     HechoFacturadoOut,
     ListaFacturablesOut,
     MesesFacturablesOut,
@@ -44,10 +50,12 @@ from app.modules.reportes.meses import MES_VALIDO
 
 # Una sola instancia por permiso: FastAPI la resuelve una vez por petición.
 _puede_ver = requiere_permiso("facturables.ver")
+_puede_confirmar = requiere_permiso("facturables.confirmar")
 
 router = APIRouter(prefix="/facturables", tags=["facturables"], dependencies=[Depends(_puede_ver)])
 
 LectorDep = Annotated[Principal, Depends(_puede_ver)]
+ConfirmadorDep = Annotated[Principal, Depends(_puede_confirmar)]
 Periodo = Annotated[str, Path(pattern=MES_VALIDO.pattern)]
 
 
@@ -169,3 +177,51 @@ def excel(cuenta_id: uuid.UUID, periodo: Periodo, p: LectorDep, s: SesionDep, ah
         media_type=MIME_XLSX,
         headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
     )
+
+
+@dataclass(frozen=True)
+class _Confirmada:
+    """Lo único que se guarda de una confirmación para reconocer su reenvío: el id de la lista."""
+
+    id: uuid.UUID
+
+
+@router.post(
+    "/{cuenta_id}/{periodo}/confirmacion",
+    response_model=ListaFacturablesOut,
+    operation_id="facturables_confirmar",
+)
+def confirmar(
+    cuenta_id: uuid.UUID,
+    periodo: Periodo,
+    datos: ConfirmarFacturablesIn,
+    p: ConfirmadorDep,
+    s: SesionDep,
+    clave: ClaveIdempotencia,
+    ahora: AhoraDep,
+) -> ListaFacturablesOut:
+    """Congela la lista del mes y la devuelve; si ya estaba confirmada, esa (404 CUENTA_NO_ENCONTRADA;
+    409 LISTA_CAMBIO, LISTA_BLOQUEADA con `extra.bloqueos` o LISTA_SIN_FACTURABLES).
+
+    Todo va en la transacción READ COMMITTED de `SesionDep`, que confirma antes de enviar la respuesta.
+    """
+    _exigir_cuenta(s, p, cuenta_id)
+    idempotente_sin_datos(
+        s,
+        ambito="facturables.confirmacion",
+        clave=clave,
+        cuerpo={"cuenta_id": str(cuenta_id), "periodo": periodo, "huella": datos.huella},
+        ejecutar=lambda: _Confirmada(
+            confirmar_lista(
+                s,
+                cuenta_id,
+                periodo,
+                huella_vista=datos.huella,
+                actor_id=uuid.UUID(p.user_id),
+                ahora=ahora,
+            )
+        ),
+        releer=_Confirmada,
+    )
+    # La respuesta sale de lo congelado, también en un reenvío.
+    return _detalle(obtener_lista(s, cuenta_id, periodo, ahora=ahora))
