@@ -442,9 +442,15 @@ def _claves_del_archivo(nombre: str) -> set[str]:
     raise AssertionError(f"no se encontró la línea {nombre}")
 
 
+# Claves de `FormatoReporte` nacidas después de la 0012, que ya está en prod y no se edita.
+CLAVES_POSTERIORES_A_0012 = {"envio_diario"}  # D-07 de 4.2
+
+
 def test_claves_reglas_sql_igual_a_esquema() -> None:
     assert _claves_del_archivo("claves_reglas") == set(ReglasContrato.model_fields)
-    assert _claves_del_archivo("claves_formato") == set(FormatoReporte.model_fields)
+    assert _claves_del_archivo("claves_formato") | CLAVES_POSTERIORES_A_0012 == set(
+        FormatoReporte.model_fields
+    )
 
 
 # --- normalización (D-10) ----------------------------------------------------------------------------
