@@ -100,4 +100,18 @@ describe("Casilla", () => {
     await userEvent.click(screen.getByText("Bulto 1"));
     expect(alCambiar).toHaveBeenCalledWith(true);
   });
+
+  it("asocia la ayuda y el error a la casilla", () => {
+    render(<Casilla etiqueta="Envío" marcada={false} alCambiar={vi.fn()} ayuda="Sale a las 7:00" error="Falta" />);
+    const casilla = screen.getByRole("checkbox", { name: "Envío" });
+    expect(casilla).toHaveAccessibleDescription("Falta Sale a las 7:00");
+    expect(casilla).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("sin ayuda ni error no describe ni marca nada", () => {
+    render(<Casilla etiqueta="Envío" marcada={false} alCambiar={vi.fn()} />);
+    const casilla = screen.getByRole("checkbox", { name: "Envío" });
+    expect(casilla).not.toHaveAttribute("aria-describedby");
+    expect(casilla).not.toHaveAttribute("aria-invalid");
+  });
 });
