@@ -1,3 +1,4 @@
+import { ReceiptText } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import { rutaLoteDevolucion } from "./lib/textosDevolucion";
 import { rutasConsola } from "./rutas";
@@ -241,6 +242,14 @@ describe("rutas de la consola: sección Reportes (4.2, D-05)", () => {
   it("va entre «Rutas» y «Administración»", () => {
     expect(indice("rutas/vehiculos")).toBeLessThan(indice("reportes/diario"));
     expect(indice("reportes/diario/:id")).toBeLessThan(indice("cuentas"));
+  });
+
+  it("reportes/facturables pide facturables.ver y va después del reporte diario", () => {
+    const ruta = porPath("reportes/facturables");
+    expect(ruta).toMatchObject({ seccion: "Reportes", texto: "Facturables", permiso: "facturables.ver", Icono: ReceiptText });
+    expect(ruta?.oculta).toBeFalsy();
+    expect(ruta?.conector).toBeUndefined();
+    expect(indice("reportes/facturables")).toBe(indice("reportes/diario/:id") + 1);
   });
 
   it("no cambia el índice de quien además ve reportes", () => {
