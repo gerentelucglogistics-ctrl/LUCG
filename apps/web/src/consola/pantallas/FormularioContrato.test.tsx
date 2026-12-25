@@ -190,7 +190,7 @@ describe("FormularioContrato", () => {
       cuenta_id: "c1",
       vigente_desde: "2027-02-01",
       vigente_hasta: null,
-      estado: "PROGRAMADO",
+      estado: "PROGRAMADO" as const,
       reglas,
       formato_reporte,
       modalidad_legal: "SERVICIO_PROPIO",
@@ -256,7 +256,7 @@ describe("FormularioContrato", () => {
     });
 
     it("un estado heredado que ya no se factura se ve, no se cambia solo y muestra el error de la API", async () => {
-      const mensaje = "evento_facturable no admitido: 'DEVUELTO_REMITENTE'. Las devoluciones se informan y no se facturan (ADR-036)";
+      const mensaje = "Las devoluciones se informan y no se facturan. Elige otro estado.";
       const alEnviar = abrir({
         plantilla: contrato({ plantilla: "LUCG_ESTANDAR" }, { ...OPCIONES.defecto, evento_facturable: "DEVUELTO_REMITENTE" }),
         error: new ErrorApi(422, "VALIDACION", undefined, undefined, { "reglas.evento_facturable": mensaje }),
