@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
-from app.modules.reportes.activacion import cuentas_activas, inicio_del_tramo, tramo_activo
+from app.modules.reportes.activacion import (
+    cuentas_activas,
+    inicio_del_tramo,
+    tramo_activo,
+    ultimos_dias,
+)
 from tests.envios.conftest import (
     UBICACION,
     Actores,
@@ -256,3 +261,35 @@ def test_cierre_de_cuenta_confirmada_descarta_el_correo_pendiente(conexion: Conn
     estados = s.execute(text("select estado from app.notificaciones where cuenta_id = :c"), {"c": cuenta})
     assert estados.scalars().all() == ["FALLIDA"]
     s.close()
+
+
+# --- último día de un tramo cerrado (D-09, D-19) -------------------------------------------------------
+
+
+def _ultimos(s: Session, desde: date, hasta: date, *cuentas: uuid.UUID) -> list[tuple[uuid.UUID, date]]:
+    return sorted((c, d) for c, d in ultimos_dias(s, desde, hasta) if c in cuentas)
+
+
+def test_ultimos_dias_de_los_tramos_cerrados(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    siguiente = DIA + timedelta(days=1)
+    apagada = _cuenta(s, (INICIO, DIA, True), (siguiente, None, False))
+    sin_contrato_despues = _cuenta(s, (INICIO, DIA, True))
+    sigue = _cuenta(s, (INICIO, DIA, True), (siguiente, None, True))
+    nunca = _cuenta(s, (INICIO, DIA, False))
+    dos_tramos = _cuenta(
+        s,
+        (INICIO, VISPERA, True),
+        (DIA, DIA, False),
+        (siguiente, siguiente, True),
+        (DIA + timedelta(days=2), None, False),
+    )
+    inactiva = _cuenta(s, (INICIO, DIA, True))
+    poner_estado_cuenta(s, inactiva, "INACTIVA")
+    cuentas = (apagada, sin_contrato_despues, sigue, nunca, dos_tramos, inactiva)
+
+    assert _ultimos(s, VISPERA, siguiente, *cuentas) == sorted(
+        [(apagada, DIA), (sin_contrato_despues, DIA), (dos_tramos, VISPERA), (dos_tramos, siguiente)]
+    )
+    # Los dos extremos del rango cuentan y lo de fuera no sale.
+    assert _ultimos(s, DIA, DIA, *cuentas) == sorted([(apagada, DIA), (sin_contrato_despues, DIA)])
