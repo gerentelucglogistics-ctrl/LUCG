@@ -1,9 +1,9 @@
 """Emitir y congelar el reporte diario de una cuenta (D-05, D-06, D-08, D-09, D-17, D-19 de 4.2, ADR-036).
 
-`emitir` escribe en una sola transacción el reporte, sus eventos informados y el reconteo. No confirma ni fija
-el aislamiento: quien emite abre `sesion_de_foto`, para que cálculo y reconteo lean la misma foto. La garantía
-de un reporte por cuenta y día es `unique (cuenta_id, dia)`; la de un movimiento en un solo reporte, el
-`evento_id` único de los informados.
+`emitir` escribe en una sola transacción el reporte, sus eventos informados, el reconteo y, si tiene
+contenido, la notificación de su correo. No confirma ni fija el aislamiento: quien emite abre
+`sesion_de_foto`, para que cálculo y reconteo lean la misma foto. La garantía de un reporte por cuenta y día
+es `unique (cuenta_id, dia)`; la de un movimiento en un solo reporte, el `evento_id` único de los informados.
 
 Si otra transacción emite a la vez, la perdedora falla y no deja nada: con el mismo día, error de
 serialización (pasajero, `conexion_caida`); con otro día de la cuenta y algún evento en común, la unicidad de
@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import SessionLocal, fijar_contexto
 from app.modules.envios.plazos import BOGOTA
+from app.modules.recepcion import notificaciones
 from app.modules.recepcion.contenido import huella
 from app.modules.reportes.activacion import cuentas_activas, inicio_del_tramo, ultimos_dias
 from app.modules.reportes.calculo_diario import CalculoDiario, calcular_diario
@@ -164,7 +165,10 @@ def emitir(s: Session, cuenta_id: uuid.UUID, dia: date, *, ahora: datetime) -> E
         )
     _recontar(s, reporte_id, contenido)
     _avisar(s, calculo, ahora)
-    return Emision(reporte_id, nuevo=True, con_contenido=_con_contenido(contenido))
+    con_contenido = _con_contenido(contenido)
+    if con_contenido:  # D-08: un día sin contenido no tiene correo
+        notificaciones.crear_notificacion_reporte(s, reporte_id=reporte_id, cuenta_id=cuenta_id)
+    return Emision(reporte_id, nuevo=True, con_contenido=con_contenido)
 
 
 def _ya_emitido(fila: RowMapping) -> Emision:
