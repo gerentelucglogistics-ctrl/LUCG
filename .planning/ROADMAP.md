@@ -981,7 +981,7 @@ Plans:
 
 Compuerta del hito H4 (se mide en 4.4): diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 17/23 plans executed
+**Plans:** 19/23 plans executed
 
 Plans:
 
@@ -1002,8 +1002,8 @@ Plans:
 - [x] 04.2-15-PLAN.md — (ola 7) trabajo de las 7:00, reconciliación y CLI para dev, con la lista de cuentas encendidas
 - [x] 04.2-16-PLAN.md — (ola 7) API del reporte diario
 - [x] 04.2-17-PLAN.md — (ola 8) cliente regenerado, consultas y textos
-- [ ] 04.2-18-PLAN.md — (ola 9) interruptor en el formulario de contrato (consola)
-- [ ] 04.2-19-PLAN.md — (ola 9) lista y detalle del reporte diario (consola)
+- [x] 04.2-18-PLAN.md — (ola 9) interruptor en el formulario de contrato (consola)
+- [x] 04.2-19-PLAN.md — (ola 9) lista y detalle del reporte diario (consola)
 - [ ] 04.2-20-PLAN.md — (ola 10) pantalla «Facturables» (consola)
 - [ ] 04.2-21-PLAN.md — (ola 11) e2e del reporte diario y de facturables
 - [ ] 04.2-22-PLAN.md — (ola 12) suite local desde cero, ciclo 1 en dev y migración comprobada
