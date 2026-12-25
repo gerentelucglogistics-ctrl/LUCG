@@ -6,7 +6,7 @@ current_phase: 4.1
 current_phase_name: Devoluciones a aliado y a IMILE con acta
 current_plan: 22
 status: executing
-stopped_at: Fase 4.1 completada en dev; siguiente 4.2
+stopped_at: Fase 4.1, plan 22: e2e-dev del ciclo 2 en rojo y prod en waiting
 last_updated: "2026-12-24T18:34:55.387Z"
 last_activity: 2026-12-24
 progress:
@@ -21,8 +21,16 @@ progress:
 
 ## Dónde vamos
 
-**Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev el 2026-12-24** (ADR-035): 22 planes en 17 olas,
-migración 0029 en dev por el ciclo 1 (PR #122). Sigue la 4.2 (reporte diario a cuentas y exportación de facturables).
+**Fase 4.1 (Devoluciones a aliado y a IMILE con acta): código en dev, SIN cerrar ni promover** (ADR-035, 2026-12-24).
+Migración 0029 en dev por el ciclo 1 (PR #122). Falta del plan 22:
+
+1. e2e-dev del ciclo 2 (PR #123) quedó en rojo por WR-09 (`driver-conflicto-sin-red`: cuarto e2e-dev del día). Relanzar
+   los jobs fallidos del run 51703032298 después de las 05:00 UTC del 2026-12-25. No empujar nada a dev antes: un
+   despliegue nuevo el mismo día de Bogotá vuelve a fallar.
+2. El run de prod 51606956114 (3.5.2) sigue en `waiting`: lo resuelve jaras97 antes de promover.
+3. Después, `just promover-prod "Fase 4.1: Devoluciones a aliado y a IMILE con acta"`, ROADMAP y SUMMARY del plan 22.
+
+Luego sigue la 4.2 (reporte diario a cuentas y exportación de facturables).
 Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
 
 - Pendientes de una persona (no bloquean, ninguno hecho): la regla del bulto que no aparece en bodega (ADR-035, límites),
@@ -671,26 +679,26 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.2 — Reporte diario a cuentas; exportación de facturables
+**Current focus:** Phase 4.1 — cierre (plan 22)
 
 ## Current Position
 
-Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — COMPLETADA EN DEV
+Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — CIERRE BLOQUEADO
 Plan: 22 of 22
 **Current Phase:** 4.1
 **Current Phase Name:** Devoluciones a aliado y a IMILE con acta
 **Current Plan:** 22
 **Total Plans in Phase:** 22
-**Status:** Fase 4.1 completada en dev
+**Status:** Fase 4.1 con el cierre bloqueado (plan 22)
 **Last Activity:** 2026-12-24
-**Last Activity Description:** Fase 4.1 completada en dev; siguiente 4.2
+**Last Activity Description:** Ciclo 2 en dev; promoción sin hacer
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
 **Last session:** 2026-12-24T16:22:17.412Z
-**Stopped at:** Fase 4.1 completada en dev
+**Stopped at:** Plan 4.1-22, antes de promover
 **Resume File:** None
 
 ## Performance Metrics

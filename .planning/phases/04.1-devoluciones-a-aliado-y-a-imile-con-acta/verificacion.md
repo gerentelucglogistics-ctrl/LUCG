@@ -206,3 +206,35 @@ Ninguno está hecho y ninguno detiene el cierre.
 | Armar un lote en bodega con el lector y con la cámara del teléfono | bodega |
 
 `04.1-VERIFICATION.md` queda en `human_needed`.
+
+## Ciclo 2
+
+`just cierre-fase` con `4e052bdf`. PR del ciclo 2: #123 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/123), fusionado por `lucglogisticsbot`; SHA de fusión y
+release `fd04f65789d5a17bb9e229bf748d7b41ae7173a7`. **El despliegue a dev terminó en `failure`: la fase no está cerrada ni
+promovida.**
+
+| Paso | Run | Resultado |
+|---|---|---|
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51699159268 | success |
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51703032298 | `failure`; `cambios`, `migraciones / migrar`, `desplegar-api`, `apps`, `sembrar-e2e` y `sentry` en success |
+| e2e-dev (job) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51703032298/job/159829875071 | **failure**: 158 en verde, 1 fallida, 4 saltadas y 2 sin correr |
+
+- Las 4 pruebas de `devoluciones.spec` **pasaron**, ninguna saltada. `cierre_ms=3086` (20 bultos; en el ciclo 1, 2.134).
+- La fallida es `driver-conflicto-sin-red.spec` prueba 1 (las 2 y 3 no corrieron): «sin repartidor libre del grupo del
+  conflicto: ya cerraron hoy _12, _13, _14». Es el límite WR-09 de 3.4 y 3.5: una hoja CERRADA por repartidor y día, y
+  este era el cuarto e2e-dev del mismo día de Bogotá (2026-12-24). No toca código de la 4.1.
+- Contrato de API en dev: **VERDE**, 154 operaciones (15 excluidas), 3.418 casos, **0 respuestas 5xx**, 0 respuestas 401,
+  semilla `7650498975`.
+- Para cerrar: relanzar los jobs fallidos del run 51703032298 **después de las 00:00 de Bogotá (05:00 UTC del
+  2026-12-25)** y comprobar e2e en success.
+
+## Promoción
+
+No se hizo. Faltan dos cosas:
+
+1. e2e-dev del ciclo 2 en success.
+2. El run de prod 51606956114 (promoción de la 3.5.2) sigue en `waiting`; un run en espera cancela las promociones nuevas.
+   Lo resuelve jaras97.
+
+Qué llevará la promoción: en `dev` y no en `main` están los PR #120 (documentos de 3.5.2), #122 y #123 (4.1), con la
+migración 0029, que aplica el pipeline tras la aprobación.
