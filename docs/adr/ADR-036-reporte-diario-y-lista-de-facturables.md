@@ -137,6 +137,11 @@ deshace.
   una lista confirmada, la lista no cambia: se avisa en ella y en «Por revisar» de la siguiente.
   Se avisa todo envío listado que hoy esté deshecho, sin comparar horas: así sale también la CORRECCION que se registró
   mientras se confirmaba.
+- **Fecha que no es creíble:** un hecho cuyo mes está fuera de 2020 a 2099, o es posterior al mes en que se registró, no va a
+  facturables ni a devueltos. Sale en «Por revisar» del mes en que se registró (o el primero sin confirmar), con el motivo
+  `FECHA_NO_CREIBLE`: «Su fecha no es correcta: muy antigua o posterior a su registro». Un hecho corregido o una historia que
+  no se lee, con una fecha así, conservan su motivo y van también al mes del registro. Así un año errado en un archivo no
+  bloquea la confirmación de los demás meses.
 - Confirmar **no pasa el envío a PREFACTURADO**: ese estado es de la fase 6.2.
 
 ### §10. Permisos
@@ -176,7 +181,10 @@ para cerrarlo, **sin crearla**.
 - El primer reporte no trae como movimiento lo registrado antes de activar; si sigue sin terminar, está en pendientes.
 - Con el archivo de IMILE cargado después de las 7:00, el aviso de datos sale a diario y las entregas llegan un día tarde.
 - Ningún flujo de la consola deshace hoy una entrega: «Por revisar» solo aparece en la práctica si se registra una
-  CORRECCION por el servicio.
+  CORRECCION por el servicio o si la fecha del hecho no es creíble (§9).
+- Un envío con una fecha que no es creíble no se cobra solo: hay que corregir la entrega y registrarla otra vez por el
+  servicio. El conector de IMILE todavía acepta esas fechas (`deferred-items.md` de 4.2), y una fecha futura deja el envío como
+  pendiente en el reporte diario hasta ese día.
 
 ## Pasos humanos no bloqueantes de jaras97
 - Poner el valor de prod de `TELEFONO_COORDINACION`, que da LUCG. Mientras falte, la parte de R54 en el reporte está

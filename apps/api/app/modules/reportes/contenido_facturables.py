@@ -23,6 +23,7 @@ class CodigoRevision(StrEnum):
     HECHO_CORREGIDO = "HECHO_CORREGIDO"  # con `estado_corregido`
     CORREGIDO_TRAS_CONFIRMAR = "CORREGIDO_TRAS_CONFIRMAR"  # con `periodo_listado`
     HISTORIA_NO_LEGIBLE = "HISTORIA_NO_LEGIBLE"
+    FECHA_NO_CREIBLE = "FECHA_NO_CREIBLE"  # `hecho_en` es la fecha errada
 
 
 class TotalesFacturables(_Cerrado):
@@ -61,7 +62,8 @@ class FilaPorRevisar(_Cerrado):
     motivo: CodigoRevision
     estado_corregido: EstadoOperativo | None = None
     periodo_listado: str | None = None
-    # La corrección que lo deshizo o, si la historia no deriva, su último evento: así no se repite.
+    # La corrección que lo deshizo, el hecho con la fecha errada o, si la historia no deriva, su último
+    # evento: así no se repite.
     evento_id: uuid.UUID
 
 

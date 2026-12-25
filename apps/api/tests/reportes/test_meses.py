@@ -6,7 +6,7 @@ import pytest
 
 from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion.calculo import periodo_siguiente
-from app.modules.reportes.meses import MES_VALIDO, mes_de, mes_destino, ultimo_dia
+from app.modules.reportes.meses import MES_VALIDO, mes_de, mes_del_hecho, mes_destino, ultimo_dia
 
 
 @pytest.mark.parametrize(
@@ -44,3 +44,16 @@ def test_meses_no_validos(periodo: str) -> None:
 def test_el_ultimo_mes_valido_tiene_siguiente() -> None:
     assert MES_VALIDO.fullmatch("2099-12")
     assert periodo_siguiente("2099-12") == "2100-01"
+
+
+@pytest.mark.parametrize(
+    ("hecho", "mes"),
+    [
+        (datetime(2020, 1, 1, tzinfo=BOGOTA), "2020-01"),
+        (datetime(2019, 12, 31, 23, 59, tzinfo=BOGOTA), None),
+        (datetime(2040, 11, 30, 23, 59, tzinfo=BOGOTA), "2040-11"),  # posterior al registro, mismo mes
+        (datetime(2040, 12, 1, tzinfo=BOGOTA), None),
+    ],
+)
+def test_el_mes_de_un_hecho_que_no_es_creible_es_none(hecho: datetime, mes: str | None) -> None:
+    assert mes_del_hecho(hecho, datetime(2040, 11, 15, tzinfo=BOGOTA)) == mes

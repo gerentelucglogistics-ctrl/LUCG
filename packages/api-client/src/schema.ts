@@ -4525,7 +4525,7 @@ export interface components {
          * @description Por qué un envío está en «Por revisar» (D-11). La frase la arma quien muestra la fila.
          * @enum {string}
          */
-        CodigoRevision: "HECHO_CORREGIDO" | "CORREGIDO_TRAS_CONFIRMAR" | "HISTORIA_NO_LEGIBLE";
+        CodigoRevision: "HECHO_CORREGIDO" | "CORREGIDO_TRAS_CONFIRMAR" | "HISTORIA_NO_LEGIBLE" | "FECHA_NO_CREIBLE";
         /**
          * ConductorIn
          * @description Conductor autorizado (id de la ficha en `app.repartidores`, no del usuario: Pitfall 12).

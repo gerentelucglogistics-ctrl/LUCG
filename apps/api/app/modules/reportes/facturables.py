@@ -5,6 +5,8 @@ la de un mes. Solo lectura y bajo la RLS de la sesión: ni escribe eventos ni pa
 
 - Un hecho DEVUELTO_REMITENTE nunca es facturable, aunque un contrato viejo lo diga (D-12).
 - Los motivos de «Por revisar» son códigos; el texto libre de la CORRECCION no sale.
+- Un hecho con una fecha que no es creíble (`meses.mes_del_hecho`) ni suma ni va a devueltos: sale en «Por
+  revisar» del mes en que se registró. Ninguna fila cae en un mes inválido.
 - «Por revisar» no repite en otra lista la misma terna (envío, motivo, evento) de una confirmada.
 """
 
@@ -22,6 +24,7 @@ from app.modules.devoluciones.motivos import describir_motivo
 from app.modules.envios.estados import TERMINALES, EstadoOperativo
 from app.modules.envios.intentos import politicas_de
 from app.modules.envios.pasos import (
+    EventoHistoria,
     Historia,
     HistoriaNoDerivable,
     Paso,
@@ -41,7 +44,7 @@ from app.modules.reportes.contenido_facturables import (
     FilaPorRevisar,
     TotalesFacturables,
 )
-from app.modules.reportes.meses import mes_de, mes_destino, ultimo_dia
+from app.modules.reportes.meses import mes_de, mes_del_hecho, mes_destino, ultimo_dia
 
 _DEVUELTO = EstadoOperativo.DEVUELTO_REMITENTE
 
@@ -146,8 +149,10 @@ class _Borrador:
         self.por_revisar: defaultdict[str, list[FilaPorRevisar]] = defaultdict(list)
         self.corregidos: list[FilaPorRevisar] = []
 
-    def destino(self, hora: datetime) -> str:
-        return mes_destino(mes_de(hora), self.confirmados)
+    def destino(self, p: Paso | EventoHistoria) -> str:
+        """El mes de lista de un evento: el de su hecho o, si no es creíble, el de su registro."""
+        registrado = p.evento.hora_servidor
+        return mes_destino(mes_del_hecho(p.hecho_en, registrado) or mes_de(registrado), self.confirmados)
 
     def revisar(
         self,
@@ -177,7 +182,7 @@ class _Borrador:
         except HistoriaNoDerivable:
             ultimo = max(h.eventos, key=lambda x: (x.evento.hora_servidor, x.evento.id))
             motivo = CodigoRevision.HISTORIA_NO_LEGIBLE
-            self.revisar(f, motivo, ultimo.evento.id, self.destino(ultimo.hecho_en))
+            self.revisar(f, motivo, ultimo.evento.id, self.destino(ultimo))
             return
         hecho = hecho_facturable(ps)
         listado = f["periodo_listado"]
@@ -205,13 +210,18 @@ class _Borrador:
                     f,
                     CodigoRevision.HECHO_CORREGIDO,
                     hecho.correccion.evento.id,
-                    self.destino(hecho.deshecho.hecho_en),
+                    self.destino(hecho.deshecho),
                     hecho_en=hecho.deshecho.hecho_en,
                     corregido_en=hecho.correccion.hecho_en,
                     estado_corregido=estado,
                 )
 
-        if facturable or devolucion:
+        p = facturable or devolucion  # nunca los dos
+        if p and mes_del_hecho(p.hecho_en, p.evento.hora_servidor) is None:
+            self.revisar(
+                f, CodigoRevision.FECHA_NO_CREIBLE, p.evento.id, self.destino(p), hecho_en=p.hecho_en
+            )
+        elif p:
             final = ps[-1].despues.bultos
             entregados = sum(b.estado is EstadoOperativo.ENTREGADO for b in final)
             self.envios.append(_Envio(f, len(h.bultos), entregados, facturable, devolucion))
@@ -257,7 +267,7 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
             "intentos": intentos[e.fila["id"]].usados,
         }
         if e.facturable:
-            periodo = b.destino(e.facturable.hecho_en)
+            periodo = b.destino(e.facturable)
             facturables[periodo].append(
                 FilaFacturable(
                     **comun,
@@ -268,7 +278,7 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
                 )
             )
         if e.devolucion:
-            periodo = b.destino(e.devolucion.hecho_en)
+            periodo = b.destino(e.devolucion)
             devueltos[periodo].append(
                 FilaDevuelto(
                     **comun,

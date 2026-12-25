@@ -106,6 +106,12 @@ def _contenido(**cambios: Any) -> ContenidoFacturables:
                 "evento_id": EVENTO_ID,
             },
             {**_envio(7), "motivo": "HISTORIA_NO_LEGIBLE", "evento_id": EVENTO_ID},
+            {
+                **_envio(9),
+                "hecho_en": datetime(2002, 11, 5, 15, tzinfo=UTC),
+                "motivo": "FECHA_NO_CREIBLE",
+                "evento_id": EVENTO_ID,
+            },
         ],
         "devueltos": [
             {
@@ -224,6 +230,13 @@ def test_la_confirmada_dice_quien_cuando_y_la_huella() -> None:
 
 def test_por_revisar_con_las_frases_de_cada_motivo() -> None:
     assert _hojas(_lista())["Por revisar"][1:] == [
+        (
+            "LUCG-0009",
+            "REF-9",
+            datetime(2002, 11, 5, 10),
+            None,
+            "Su fecha no es correcta: muy antigua o posterior a su registro",
+        ),
         (
             "LUCG-0006",
             "REF-6",

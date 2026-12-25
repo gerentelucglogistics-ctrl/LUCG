@@ -15,6 +15,12 @@ def mes_de(hora: datetime) -> str:
     return periodo_de(fecha_bogota(hora))
 
 
+def mes_del_hecho(hecho_en: datetime, registrado_en: datetime) -> str | None:
+    """El mes del hecho; None si no es creíble: fuera de `MES_VALIDO` o posterior al mes del registro."""
+    mes = mes_de(hecho_en)
+    return mes if MES_VALIDO.match(mes) and mes <= mes_de(registrado_en) else None
+
+
 def ultimo_dia(periodo: str) -> date:
     anio, mes = (int(x) for x in periodo.split("-"))
     return date(anio, mes, monthrange(anio, mes)[1])

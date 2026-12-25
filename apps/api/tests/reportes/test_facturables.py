@@ -19,6 +19,7 @@ from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion.contenido import huella
 from app.modules.reportes.contenido_facturables import CodigoRevision, ContenidoFacturables
 from app.modules.reportes.facturables import calcular_lista, meses, panorama
+from app.modules.reportes.meses import MES_VALIDO
 from tests.envios.conftest import (
     UBICACION,
     Actores,
@@ -127,16 +128,16 @@ def _devuelto(s: Session, actores: Actores, cuenta: uuid.UUID, recibo: datetime)
     return envio
 
 
-def _evento_crudo(s: Session, envio: uuid.UUID, cuando: datetime) -> uuid.UUID:
+def _evento_crudo(s: Session, envio: uuid.UUID, cuando: datetime, hecho: datetime | None = None) -> uuid.UUID:
     """Una CORRECCION del conector, sin pasar por el servicio: la historia deja de derivar."""
     evento = uuid.uuid4()
     s.execute(
         text(
             "insert into app.eventos (id, envio_id, cuenta_id, tipo, hora_servidor, hora_dispositivo,"
-            " actor_tipo, payload) select :id, e.id, e.cuenta_id, 'CORRECCION', :h, :h, 'CONECTOR', '{}'"
+            " actor_tipo, payload) select :id, e.id, e.cuenta_id, 'CORRECCION', :h, :d, 'CONECTOR', '{}'"
             " from app.envios e where e.id = :e"
         ),
-        {"id": evento, "e": envio, "h": cuando},
+        {"id": evento, "e": envio, "h": cuando, "d": hecho or cuando},
     )
     return evento
 
@@ -407,6 +408,93 @@ def test_una_historia_que_no_deriva_se_avisa_hasta_que_tenga_otro_evento(
 
     otro = _evento_crudo(s, envio, _en(12, 5))
     assert [f.evento_id for f in calcular_lista(s, cuenta, DIC).por_revisar] == [otro]
+
+
+# --- fechas que no son creíbles ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "hecho",
+    [_en(11, 5, anio=2002), _en(1, 1, anio=1900), _en(12, 1, 0, 0), _en(11, 5, anio=2140)],
+    ids=["antes_de_2020", "excel_1900", "mes_posterior_al_registro", "despues_de_2099"],
+)
+def test_una_entrega_con_fecha_no_creible_va_a_por_revisar_del_mes_en_que_se_registro(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID, hecho: datetime
+) -> None:
+    s = sesion_lucg
+    envio = _entregado(s, cuenta, hecho, _en(11, 30, 23, 59))
+
+    p = panorama(s, cuenta)
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert (dict(p.facturables), dict(p.devueltos), list(p.por_revisar)) == ({}, {}, [NOV])
+    (fila,) = lista.por_revisar
+    assert (fila.envio_id, fila.motivo, fila.hecho_en, fila.corregido_en) == (
+        envio,
+        CodigoRevision.FECHA_NO_CREIBLE,
+        hecho,
+        None,
+    )
+    assert (lista.totales.envios, lista.totales.por_revisar) == (0, 1)
+    assert meses(s, cuenta, ahora=_en(12, 2)).periodo_inicial == DIC
+
+    _entregado(s, cuenta, _en(11, 6))
+    _confirmar(s, actores, cuenta, NOV, _en(12, 2))
+    assert dict(panorama(s, cuenta).por_revisar) == {}
+
+
+def test_una_fecha_no_creible_registrada_en_un_mes_confirmado_va_al_siguiente(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _entregado(s, cuenta, _en(11, 5))
+    _confirmar(s, actores, cuenta, NOV, _en(12, 2))
+    envio = _entregado(s, cuenta, _en(11, 5, anio=2002), _en(11, 28))
+
+    assert _ids(calcular_lista(s, cuenta, DIC).por_revisar) == [envio]
+
+
+def test_el_ultimo_instante_del_mes_en_que_se_registro_es_creible(
+    sesion_lucg: Session, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio = _entregado(s, cuenta, _en(11, 30, 23, 59), _en(11, 30, 23, 50))
+
+    assert _ids(calcular_lista(s, cuenta, NOV).facturables) == [envio]
+
+
+def test_un_devuelto_con_fecha_no_creible_no_va_a_devueltos(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio, bultos = _llegada(s, cuenta)
+    sembrar_lote(s, cuenta, bultos, "CON_SALIDA", actor=actores["coordinador"])
+    _recibir_devolucion(s, actores, envio, bultos[0], _en(11, 9, anio=2002), _en(11, 9))
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert lista.devueltos == []
+    assert [(f.envio_id, f.motivo) for f in lista.por_revisar] == [(envio, CodigoRevision.FECHA_NO_CREIBLE)]
+
+
+def test_ningun_motivo_de_revision_da_un_mes_invalido(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    vieja = _en(11, 5, anio=2002)
+    deshecho = _entregado(s, cuenta, vieja, _en(11, 6))
+    _corregir(s, actores, deshecho, E.RECIBIDO_BODEGA, _en(12, 3))
+    roto = _entregado(s, cuenta, vieja, _en(11, 6))
+    _evento_crudo(s, roto, _en(11, 7), hecho=vieja)
+
+    r = meses(s, cuenta, ahora=_en(12, 5))
+
+    assert [m.periodo for m in r.meses] == [NOV, DIC]
+    assert all(MES_VALIDO.match(m.periodo) for m in r.meses)
+    assert {(f.envio_id, f.motivo) for f in calcular_lista(s, cuenta, NOV).por_revisar} == {
+        (deshecho, CodigoRevision.HECHO_CORREGIDO),
+        (roto, CodigoRevision.HISTORIA_NO_LEGIBLE),
+    }
 
 
 # --- meses ------------------------------------------------------------------------------------------------

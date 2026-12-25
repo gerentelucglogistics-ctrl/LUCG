@@ -130,6 +130,26 @@ def test_un_mes_anterior_con_facturables_bloquea_y_dice_el_mas_antiguo(
     assert (item.cumplido, item.bloquea, item.conteo, item.periodo) == (False, True, 2, NOV)
 
 
+def test_una_entrega_con_un_anio_errado_no_impide_confirmar(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    ahora = _en(12, 2)
+    errada = _entregado(s, cuenta, _en(11, 5, anio=2002), _en(11, 6))
+    buena = _entregado(s, cuenta, _en(11, 5))
+
+    leida = _leer(s, cuenta, NOV, ahora)
+
+    items = {i.codigo: i for i in leida.items}
+    assert items["MES_ANTERIOR_SIN_CONFIRMAR"].cumplido and leida.puede_confirmar
+    assert (items["ENVIOS_POR_REVISAR"].conteo, items["ENVIOS_POR_REVISAR"].bloquea) == (1, False)
+    actor = actores["coordinador"]
+    confirmar_lista(s, cuenta, NOV, huella_vista=leida.huella, actor_id=actor, ahora=ahora)
+    contenido = _leer(s, cuenta, NOV, ahora).contenido
+    assert [f.envio_id for f in contenido.facturables] == [buena]
+    assert [f.envio_id for f in contenido.por_revisar] == [errada]
+
+
 def test_importaciones_y_conflictos_de_otra_cuenta_no_cuentan(
     sesion_lucg: Session, actores: Actores, cuenta_conector: uuid.UUID
 ) -> None:

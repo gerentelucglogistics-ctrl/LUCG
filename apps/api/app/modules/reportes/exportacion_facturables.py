@@ -95,6 +95,8 @@ def texto_motivo(fila: FilaPorRevisar) -> str:
     if fila.motivo is CodigoRevision.CORREGIDO_TRAS_CONFIRMAR:
         assert fila.periodo_listado is not None
         return f"Ya incluido en la lista de {nombre_mes(fila.periodo_listado)} y corregido después"
+    if fila.motivo is CodigoRevision.FECHA_NO_CREIBLE:
+        return "Su fecha no es correcta: muy antigua o posterior a su registro"
     return "No se pudo leer su historia"
 
 
