@@ -12,6 +12,8 @@ los informados. Repetirla es seguro.
 
 import json
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
@@ -20,6 +22,7 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.db import SessionLocal, fijar_contexto
 from app.modules.envios.plazos import BOGOTA
 from app.modules.recepcion.contenido import huella
 from app.modules.reportes.activacion import cuentas_activas, inicio_del_tramo, ultimos_dias
@@ -68,6 +71,18 @@ class Emision:
     reporte_id: uuid.UUID
     nuevo: bool
     con_contenido: bool
+
+
+@contextmanager
+def sesion_de_foto() -> Iterator[Session]:
+    """Transacción `REPEATABLE READ` con el contexto de sistema; confirma al salir sin error.
+
+    El nivel se fija antes que cualquier consulta, también antes del contexto: la foto se toma con la primera.
+    """
+    with SessionLocal() as s, s.begin():
+        s.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        fijar_contexto(s, None)
+        yield s
 
 
 def hora_de_la_base(s: Session) -> datetime:
