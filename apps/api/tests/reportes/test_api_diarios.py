@@ -1,11 +1,11 @@
-"""API del reporte diario (D-05, D-08, D-17 de 4.2, ADR-036): permisos por rol, lista, detalle y Excel.
+"""API del reporte diario (D-05, D-08, D-17 de 4.2, ADR-036): permisos, lista, detalle, Excel y reenvío.
 
 Todo corre en `sesion_lucg`, que se revierte. Los reportes se emiten con `emitir` sobre días de 2040.
 """
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -14,7 +14,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.modules.reportes import archivo, consulta_diarios, diario
+from app.core.permisos import PERMISOS
+from app.modules.reportes import archivo, consulta_diarios, diario, router_diarios
 from app.modules.reportes.contenido import ContenidoDiario
 from app.modules.reportes.exportacion_diario import texto_aviso_datos
 from tests.conftest import StorageFalso
@@ -545,3 +546,239 @@ def test_huella_que_no_coincide_500(
         {"level": "error", "tags": {"reporte_id": str(reporte)}},
     )
     assert avisos == [esperado, esperado]
+
+
+# --- reenvío (D-05, T-4.2-44) -----------------------------------------------------------------------------
+
+Reenviar = Callable[..., Any]
+
+
+@pytest.fixture
+def encoladas(monkeypatch: pytest.MonkeyPatch, sesion_lucg: Session) -> Iterator[list[uuid.UUID]]:
+    """Lo que la ruta manda a la cola (la API de las pruebas no la abre). La ruta abre su propia sesión:
+    aquí es la de la prueba, que se revierte."""
+    from app.main import app
+
+    vistas: list[uuid.UUID] = []
+
+    async def _encolar(nid: uuid.UUID) -> bool:
+        vistas.append(nid)
+        return True
+
+    monkeypatch.setattr(router_diarios, "encolar_notificacion_async", _encolar)
+    app.dependency_overrides[router_diarios.sesion_sin_transaccion] = lambda: sesion_lucg
+    try:
+        yield vistas
+    finally:
+        app.dependency_overrides.pop(router_diarios.sesion_sin_transaccion, None)
+
+
+@pytest.fixture
+def reenviar(api: TestClient, cabeceras: CabecerasRol, encoladas: list[uuid.UUID]) -> Reenviar:
+    def _reenviar(reporte: uuid.UUID | str, *, rol: str = "coordinador", clave: str | None = "") -> Any:
+        return api.post(f"{BASE}/{reporte}/notificacion", headers=cabeceras(rol, clave))
+
+    return _reenviar
+
+
+@pytest.fixture
+def enviado(
+    sesion_lucg: Session, actores: Actores, cuenta_con_reporte: uuid.UUID, storage_falso: StorageFalso
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """(reporte, su notificación ya ENVIADA)."""
+    reporte, nid = emitido(sesion_lucg, actores, cuenta_con_reporte, storage_falso)
+    _estado_correo(sesion_lucg, nid, "ENVIADA")
+    return reporte, nid
+
+
+def _ids(s: Session, reporte: uuid.UUID) -> set[uuid.UUID]:
+    return {n["id"] for n in notificaciones_de(s, reporte)}
+
+
+def test_reenviar_encola_una_nueva_despues_del_commit_y_la_clave_no_la_repite(
+    sesion_lucg: Session,
+    enviado: tuple[uuid.UUID, uuid.UUID],
+    reenviar: Reenviar,
+    encoladas: list[uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = sesion_lucg
+    reporte, primera = enviado
+    pasos: list[str] = []
+    confirmar = s.commit
+    encolar = router_diarios.encolar_notificacion_async
+
+    def _commit() -> None:
+        pasos.append("commit")
+        confirmar()
+
+    async def _encolar(nid: uuid.UUID) -> bool:
+        pasos.append("encolar")
+        return await encolar(nid)
+
+    monkeypatch.setattr(s, "commit", _commit)
+    monkeypatch.setattr(router_diarios, "encolar_notificacion_async", _encolar)
+    clave = str(uuid.uuid4())
+
+    r = reenviar(reporte, clave=clave)
+    repetida = reenviar(reporte, clave=clave)
+
+    assert r.status_code == 200, r.text
+    (nueva,) = _ids(s, reporte) - {primera}
+    assert r.json() == {"id": str(nueva), "reporte_id": str(reporte)}
+    assert (repetida.status_code, repetida.json()) == (200, r.json())
+    assert encoladas == [nueva]
+    assert pasos == ["commit", "encolar", "commit"]
+
+
+def test_la_misma_clave_no_reenvia_aunque_el_correo_ya_haya_salido(
+    sesion_lucg: Session,
+    enviado: tuple[uuid.UUID, uuid.UUID],
+    reenviar: Reenviar,
+    encoladas: list[uuid.UUID],
+) -> None:
+    """Sin la PENDIENTE de por medio, lo que impide el segundo correo es la clave."""
+    reporte, _ = enviado
+    clave = str(uuid.uuid4())
+    primera_respuesta = reenviar(reporte, clave=clave).json()
+    _estado_correo(sesion_lucg, uuid.UUID(primera_respuesta["id"]), "ENVIADA")
+
+    r = reenviar(reporte, clave=clave)
+
+    assert (r.status_code, r.json()) == (200, primera_respuesta)
+    assert len(_ids(sesion_lucg, reporte)) == 2 and len(encoladas) == 1
+
+
+def test_con_una_pendiente_devuelve_esa_y_no_encola_otra(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_con_reporte: uuid.UUID,
+    storage_falso: StorageFalso,
+    reenviar: Reenviar,
+    encoladas: list[uuid.UUID],
+) -> None:
+    reporte, nid = emitido(sesion_lucg, actores, cuenta_con_reporte, storage_falso)
+
+    r = reenviar(reporte)
+
+    assert (r.status_code, r.json()["id"]) == (200, str(nid))
+    assert _ids(sesion_lucg, reporte) == {nid} and encoladas == []
+
+
+def test_la_clave_de_otro_reporte_422(
+    sesion_lucg: Session,
+    actores: Actores,
+    enviado: tuple[uuid.UUID, uuid.UUID],
+    cuenta_con_reporte: uuid.UUID,
+    reenviar: Reenviar,
+) -> None:
+    reporte, _ = enviado
+    otro = emitir_dia(sesion_lucg, cuenta_con_reporte, 1).reporte_id
+    clave = str(uuid.uuid4())
+    assert reenviar(reporte, clave=clave).status_code == 200
+
+    r = reenviar(otro, clave=clave)
+
+    assert (r.status_code, r.json()["title"]) == (422, "IDEMPOTENCY_KEY_REUTILIZADA")
+
+
+def test_reenviar_sin_clave_400(enviado: tuple[uuid.UUID, uuid.UUID], reenviar: Reenviar) -> None:
+    for clave in (None, "x" * 201):
+        r = reenviar(enviado[0], clave=clave)
+        assert (r.status_code, r.json()["title"]) == (400, "IDEMPOTENCY_KEY_REQUERIDA")
+
+
+def test_reenviar_sin_contenido_sin_destinatarios_o_inexistente(
+    sesion_lucg: Session,
+    enviado: tuple[uuid.UUID, uuid.UUID],
+    cuenta_con_reporte: uuid.UUID,
+    reenviar: Reenviar,
+    encoladas: list[uuid.UUID],
+) -> None:
+    s = sesion_lucg
+    reporte, primera = enviado
+    vacio = emitir_dia(s, cuenta_con_reporte, -1).reporte_id
+    s.execute(
+        text("update app.cuentas set correos_notificacion = '{}' where id = :c"), {"c": cuenta_con_reporte}
+    )
+    casos = [
+        (vacio, 409, "REPORTE_SIN_CONTENIDO"),
+        (reporte, 409, "SIN_DESTINATARIOS"),
+        (NADIE, 404, "REPORTE_NO_ENCONTRADO"),
+    ]
+
+    for reporte_id, estado, codigo in casos:
+        r = reenviar(reporte_id)
+        assert (r.status_code, r.json()["title"]) == (estado, codigo)
+
+    assert _ids(s, reporte) == {primera} and _ids(s, vacio) == set() and encoladas == []
+
+
+@pytest.mark.parametrize("rol", ["bodega", "repartidor"])
+def test_reenviar_sin_permiso_403(reenviar: Reenviar, rol: str) -> None:
+    assert reenviar(NADIE, rol=rol).status_code == 403
+
+
+def test_con_solo_ver_no_se_reenvia(
+    api: TestClient,
+    cabeceras: CabecerasRol,
+    sesion_lucg: Session,
+    enviado: tuple[uuid.UUID, uuid.UUID],
+    reenviar: Reenviar,
+    encoladas: list[uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rol simulado: hoy los dos permisos son de los mismos roles."""
+    reporte, primera = enviado
+    monkeypatch.setitem(PERMISOS, "reportes.reenviar", frozenset({"superadministrador"}))
+
+    assert reenviar(reporte).status_code == 403
+    assert api.get(f"{BASE}/{reporte}", headers=cabeceras("coordinador")).status_code == 200
+    assert _ids(sesion_lucg, reporte) == {primera} and encoladas == []
+
+
+@pytest.mark.parametrize("rol", ["administrador", "operador", "consulta"])
+def test_reenviar_externo_de_la_cuenta_o_de_otra_403(
+    api: TestClient,
+    cabeceras_lectura: CabecerasRol,
+    sesion_lucg: Session,
+    enviado: tuple[uuid.UUID, uuid.UUID],
+    cuenta_con_reporte: uuid.UUID,
+    encoladas: list[uuid.UUID],
+    rol: str,
+) -> None:
+    reporte, primera = enviado
+    for org in (cuenta_con_reporte, None):
+        h = cabeceras_lectura(roles=[rol], org_tipo="cuenta", org_id=org)
+        r = api.post(f"{BASE}/{reporte}/notificacion", headers=h | {"Idempotency-Key": str(uuid.uuid4())})
+        assert r.status_code == 403
+    assert _ids(sesion_lucg, reporte) == {primera} and encoladas == []
+
+
+def test_si_el_encolado_falla_responde_200_y_queda_pendiente(
+    sesion_lucg: Session,
+    enviado: tuple[uuid.UUID, uuid.UUID],
+    reenviar: Reenviar,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reporte, _ = enviado
+    avisos: list[tuple[str, dict[str, Any]]] = []
+
+    async def _falla(nid: uuid.UUID) -> bool:
+        raise RuntimeError("dato que no debe salir")
+
+    monkeypatch.setattr(router_diarios, "encolar_notificacion_async", _falla)
+    monkeypatch.setattr(router_diarios.sentry_sdk, "capture_message", lambda m, **kw: avisos.append((m, kw)))
+
+    r = reenviar(reporte)
+
+    assert r.status_code == 200, r.text
+    nueva = uuid.UUID(r.json()["id"])
+    estados = {n["id"]: n["estado"] for n in notificaciones_de(sesion_lucg, reporte)}
+    assert estados[nueva] == "PENDIENTE"
+    assert avisos == [
+        (
+            "reportes: no se pudo encolar el reenvío (RuntimeError)",
+            {"level": "warning", "tags": {"notificacion_id": str(nueva)}},
+        )
+    ]
