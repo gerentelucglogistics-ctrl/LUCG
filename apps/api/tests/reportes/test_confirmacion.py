@@ -15,9 +15,20 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.recepcion.contenido import huella
-from app.modules.reportes.confirmacion import ItemVerificacion, ListaLeida, obtener_lista, verificar
-from app.modules.reportes.errores import IntegridadReporte
-from app.modules.reportes.facturables import panorama
+from app.modules.reportes.confirmacion import (
+    ItemVerificacion,
+    ListaLeida,
+    confirmar_lista,
+    obtener_lista,
+    verificar,
+)
+from app.modules.reportes.errores import (
+    IntegridadReporte,
+    ListaBloqueada,
+    ListaCambio,
+    ListaSinFacturables,
+)
+from app.modules.reportes.facturables import calcular_lista, panorama
 from tests.envios.conftest import Actores
 from tests.fabricas import _sembrar_conflicto, crear_cuenta
 from tests.reportes.test_facturables import (
@@ -26,8 +37,10 @@ from tests.reportes.test_facturables import (
     NOV,
     _confirmar,
     _corregir,
+    _devuelto,
     _en,
     _entregado,
+    _evento_crudo,
 )
 
 E = EstadoOperativo
@@ -223,3 +236,185 @@ def test_un_contenido_que_no_cuadra_con_su_huella_no_se_entrega(
             {"level": "error", "tags": {"periodo": NOV}},
         )
     ]
+
+
+# --- confirmar --------------------------------------------------------------------------------------------
+
+
+def _confirmar_lista(
+    s: Session,
+    actores: Actores,
+    cuenta: uuid.UUID,
+    periodo: str,
+    ahora: datetime,
+    huella_vista: str | None = None,
+) -> uuid.UUID:
+    """Confirma lo que se ve en ese momento, salvo que se pida otra huella."""
+    return confirmar_lista(
+        s,
+        cuenta,
+        periodo,
+        huella_vista=huella_vista or _leer(s, cuenta, periodo, ahora).huella,
+        actor_id=actores["coordinador"],
+        ahora=ahora,
+    )
+
+
+def _filas(s: Session, cuenta: uuid.UUID) -> tuple[int, int]:
+    """(listas, renglones) de la cuenta."""
+    listas, renglones = s.execute(
+        text(
+            "select (select count(*) from app.listas_facturables where cuenta_id = :c),"
+            " (select count(*) from app.lista_facturable_envios where cuenta_id = :c)"
+        ),
+        {"c": cuenta},
+    ).one()
+    return listas, renglones
+
+
+def test_confirmar_congela_la_lista_con_sus_renglones_y_la_audita(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    uno = _entregado(s, cuenta, _en(11, 5))
+    dos = _entregado(s, cuenta, _en(11, 6))
+    devuelto = _devuelto(s, actores, cuenta, _en(11, 9))
+    vista = _leer(s, cuenta, NOV, _en(12, 2))
+
+    lista_id = _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2), vista.huella)
+
+    assert _filas(s, cuenta) == (1, 3)
+    renglones = s.execute(
+        text("select envio_id, clase, hecho_en from app.lista_facturable_envios where lista_id = :l"),
+        {"l": lista_id},
+    ).all()
+    recibo = vista.contenido.devueltos[0].hecho_en
+    assert {tuple(r) for r in renglones} == {
+        (uno, "FACTURABLE", _en(11, 5)),
+        (dos, "FACTURABLE", _en(11, 6)),
+        (devuelto, "DEVUELTO", recibo),
+    }
+    fila = s.execute(
+        text(
+            "select evento_facturable, huella, confirmada_por, confirmada_en from app.listas_facturables"
+            " where id = :l"
+        ),
+        {"l": lista_id},
+    ).one()
+    assert tuple(fila) == ("ENTREGADO", vista.huella, actores["coordinador"], _en(12, 2))
+    leida = _leer(s, cuenta, NOV, _en(12, 3))
+    assert (leida.estado, leida.contenido, leida.huella) == ("CONFIRMADA", vista.contenido, vista.huella)
+
+    auditoria = s.execute(
+        text(
+            "select actor_id, objeto, objeto_id, valor_nuevo from app.auditoria"
+            " where accion = 'LISTA_FACTURABLES_CONFIRMADA' and objeto_id = :l"
+        ),
+        {"l": lista_id},
+    ).one()
+    assert tuple(auditoria) == (
+        actores["coordinador"],
+        "listas_facturables",
+        lista_id,
+        {
+            "cuenta_id": str(cuenta),
+            "periodo": NOV,
+            "huella": vista.huella,
+            **vista.contenido.totales.model_dump(),
+        },
+    )
+
+
+def test_si_el_borrador_cambio_no_se_confirma_nada(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _entregado(s, cuenta, _en(11, 5))
+    vista = _leer(s, cuenta, NOV, _en(12, 2)).huella
+    _entregado(s, cuenta, _en(11, 6))
+
+    with pytest.raises(ListaCambio):
+        _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2), vista)
+
+    assert _filas(s, cuenta) == (0, 0)
+
+
+def test_con_bloqueos_no_se_confirma_y_los_dice(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _entregado(s, cuenta, _en(10, 5))
+    _entregado(s, cuenta, _en(11, 5))
+
+    with pytest.raises(ListaBloqueada) as e:
+        _confirmar_lista(s, actores, cuenta, NOV, _en(11, 20))
+
+    assert e.value.extra == {
+        "bloqueos": [
+            {"codigo": "MES_NO_TERMINADO", "conteo": 1},
+            {"codigo": "MES_ANTERIOR_SIN_CONFIRMAR", "conteo": 1},
+        ]
+    }
+    assert _filas(s, cuenta) == (0, 0)
+
+
+def test_un_mes_sin_facturables_no_se_confirma(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _devuelto(s, actores, cuenta, _en(11, 9))
+
+    with pytest.raises(ListaSinFacturables):
+        _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+
+    assert _filas(s, cuenta) == (0, 0)
+
+
+def test_confirmar_lo_ya_confirmado_devuelve_la_misma(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _entregado(s, cuenta, _en(11, 5))
+    primera = _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+
+    assert _confirmar_lista(s, actores, cuenta, NOV, _en(12, 3), "0" * 64) == primera
+    assert _filas(s, cuenta) == (1, 1)
+
+
+def test_un_confirmado_vuelto_a_entregar_en_otro_mes_no_entra_en_otra_lista(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio = _entregado(s, cuenta, _en(11, 5))
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(12, 3))
+    _corregir(s, actores, envio, E.ENTREGADO, _en(12, 4))
+    otro = _entregado(s, cuenta, _en(12, 5))
+
+    lista_id = _confirmar_lista(s, actores, cuenta, DIC, _en(1, 2, anio=2041))
+
+    en_diciembre = s.execute(
+        text("select envio_id from app.lista_facturable_envios where lista_id = :l"), {"l": lista_id}
+    ).scalars()
+    assert list(en_diciembre) == [otro]
+    estados = s.execute(
+        text("select distinct estado_facturacion::text from app.envios where cuenta_id = :c"),
+        {"c": cuenta},
+    ).scalars()
+    assert list(estados) == ["FACTURABLE"]
+
+
+def test_lo_no_derivable_congelado_en_por_revisar_no_se_repite_sin_un_evento_nuevo(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _entregado(s, cuenta, _en(11, 4))
+    envio = _entregado(s, cuenta, _en(11, 5))
+    ultimo = _evento_crudo(s, envio, _en(11, 6))
+
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+
+    assert [f.evento_id for f in _leer(s, cuenta, NOV, _en(12, 3)).contenido.por_revisar] == [ultimo]
+    assert calcular_lista(s, cuenta, DIC).por_revisar == []
+    otro = _evento_crudo(s, envio, _en(12, 5))
+    assert [f.evento_id for f in calcular_lista(s, cuenta, DIC).por_revisar] == [otro]
