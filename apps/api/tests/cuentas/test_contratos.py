@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.modules.conectores.imile.calidad import UmbralesCalidad
 from app.modules.cuentas import router as router_cuentas
 from app.modules.cuentas.reglas import ReglasContrato
+from app.modules.envios.estados import EstadoOperativo
 from app.modules.envios.plazos import BOGOTA
 from tests.fabricas import crear_contrato, crear_cuenta
 
@@ -243,6 +244,25 @@ def test_regla_desconocida_422_con_el_campo(ctx: Ctx) -> None:
     assert any("intentos_max" in str(e["loc"]) for e in r.json()["detail"])
 
 
+def test_devolucion_facturable_422_al_crear_y_al_editar(ctx: Ctx) -> None:
+    """D-12 de 4.2: ni un contrato nuevo ni la edición de uno programado cobran la devolución."""
+    devolucion = {"evento_facturable": "DEVUELTO_REMITENTE"}
+    nuevo = ctx.post(dia(0), reglas=devolucion)
+    assert ctx.lista() == []
+    ctx.post(dia(0))
+    programado = ctx.post(dia(6)).json()["id"]
+    editado = ctx.patch(programado, {"reglas": devolucion})
+    for r in (nuevo, editado):
+        assert r.status_code == 422, r.text
+        assert [e["loc"] for e in r.json()["detail"]] == [["body", "reglas", "evento_facturable"]]
+
+
+def test_contrato_guardado_con_devolucion_facturable_se_lee(ctx: Ctx) -> None:
+    contrato = crear_contrato(ctx.s, ctx.cuenta, {"evento_facturable": "DEVUELTO_REMITENTE"})
+    [leido] = ctx.lista()
+    assert (leido["id"], leido["reglas"]["evento_facturable"]) == (str(contrato), "DEVUELTO_REMITENTE")
+
+
 def test_receptor_no_valido(ctx: Ctx) -> None:
     r = ctx.post(dia(0), reglas={"receptores_permitidos": ["DESTINATARIO", "VECINO_INVENTADO"]})
     assert r.status_code == 422
@@ -398,6 +418,8 @@ def test_opciones_del_formulario(ctx: Ctx) -> None:
     assert o["defecto"] == ReglasContrato().model_dump(mode="json")
     assert "intentos_max" in o["esquema"]["properties"]
     assert "DESTINATARIO" in {x["codigo"] for x in o["receptores"]}
+    assert o["estados_facturables"] == [e.value for e in EstadoOperativo if e.value != "DEVUELTO_REMITENTE"]
+    assert len(o["estados_facturables"]) == 20
     assert "ENTREGADO" in o["estados_facturables"]
     assert "FIJO_POR_ENVIO" in o["tipos_multa"]
     assert set(o["plantillas_formato"]) == {"LUCG_ESTANDAR", "IMILE_CIERRE"}

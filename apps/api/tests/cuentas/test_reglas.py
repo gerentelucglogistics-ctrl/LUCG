@@ -113,8 +113,19 @@ def test_literales_iguales_a_dominio() -> None:
         assert Multa(tipo=tipo).tipo == tipo
     with pytest.raises(ValidationError):
         Multa.model_validate({"tipo": "OTRA"})
-    for e in EstadoOperativo:
+    aceptados = [e for e in EstadoOperativo if e != EstadoOperativo.DEVUELTO_REMITENTE]
+    assert len(aceptados) == 20
+    for e in aceptados:
         assert _ok(evento_facturable=e.value).evento_facturable == e.value
+
+
+def test_devolucion_no_es_evento_facturable() -> None:
+    """D-12 de 4.2: las devoluciones se informan, no se facturan."""
+    with pytest.raises(ValidationError) as e:
+        _ok(evento_facturable="DEVUELTO_REMITENTE")
+    error = e.value.errors()[0]
+    assert error["loc"] == ("evento_facturable",)
+    assert "no se facturan" in error["msg"]
 
 
 def _json_de(ruta: str, patron: str) -> dict[str, Any]:
