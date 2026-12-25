@@ -936,7 +936,7 @@ Plans:
 
 Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 21/22 plans executed
+**Plans:** 22/22 plans complete
 
 Plans:
 
@@ -961,7 +961,7 @@ Plans:
 - [x] 04.1-19-PLAN.md — (ola 14) confirmar el recibo en la consola
 - [x] 04.1-20-PLAN.md — (ola 15) e2e del flujo completo, con 20 bultos y 19 recibidos
 - [x] 04.1-21-PLAN.md — (ola 16) suite local desde cero, ciclo 1 en dev, migración y tope comprobados
-- [ ] 04.1-22-PLAN.md — (ola 17) trazabilidad, ciclo de documentos y promover-prod
+- [x] 04.1-22-PLAN.md — (ola 17) trazabilidad, ciclo de documentos y promover-prod
 
 ### Phase 4.2: Reporte diario a cuentas; exportación de facturables
 

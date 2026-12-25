@@ -206,3 +206,37 @@ Ninguno está hecho y ninguno detiene el cierre.
 | Armar un lote en bodega con el lector y con la cámara del teléfono | bodega |
 
 `04.1-VERIFICATION.md` queda en `human_needed`.
+
+## Ciclo 2
+
+`just cierre-fase` con `4e052bdf`. PR del ciclo 2: #123 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/123), fusionado por `lucglogisticsbot`; SHA de fusión y
+release `fd04f65789d5a17bb9e229bf748d7b41ae7173a7`. El primer intento de e2e-dev falló por
+falta de repartidores de prueba; el segundo, ya en otro día de Bogotá, terminó en success.
+
+| Paso | Run | Resultado |
+|---|---|---|
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51699159268 | success |
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51703032298 | success en el intento 2; en el intento 1, `cambios`, `migraciones / migrar`, `desplegar-api`, `apps`, `sembrar-e2e` y `sentry` en success |
+| e2e-dev (job) | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51703032298/job/159829875071 | intento 1, **failure**: 158 en verde, 1 fallida, 4 saltadas y 2 sin correr |
+
+- Las 4 pruebas de `devoluciones.spec` **pasaron**, ninguna saltada. `cierre_ms=3086` (20 bultos; en el ciclo 1, 2.134).
+- La fallida es `driver-conflicto-sin-red.spec` prueba 1 (las 2 y 3 no corrieron): «sin repartidor libre del grupo del
+  conflicto: ya cerraron hoy _12, _13, _14». Es el límite WR-09 de 3.4 y 3.5: una hoja CERRADA por repartidor y día, y
+  este era el cuarto e2e-dev del mismo día de Bogotá (2026-12-24). No toca código de la 4.1.
+- Contrato de API en dev: **VERDE**, 154 operaciones (15 excluidas), 3.418 casos, **0 respuestas 5xx**, 0 respuestas 401,
+  semilla `7650498975`.
+- **Intento 2** (`gh run rerun 51703032298 --failed`, 2026-12-25 05:06 UTC, mismo código): e2e-dev en **success**, 161 en
+  verde y 4 saltadas. `driver-conflicto-sin-red.spec` 3/3 y `devoluciones.spec` 4/4; `cierre_ms=2115`. Contrato: 154
+  operaciones, 3.418 casos, **0 respuestas 5xx**, semilla `6299136011`.
+
+## Promoción
+
+El run de prod 51606956114 (3.5.2) terminó en success el 2026-12-25, tras su aprobación; no quedaba ninguno en `waiting`.
+`just promover-prod "Fase 4.1: Devoluciones a aliado y a IMILE con acta"`:
+
+- PR de promoción: #124 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/124), fusionado por `lucglogisticsbot`; merge commit
+  `a22271d4f12a18a8c480968dec0859ca9fd96c49`.
+- Run «Despliegue a prod»: https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51733038850, en `waiting` a la espera de jaras97 (leído el 2026-12-25
+  05:36 UTC). El agente no lo aprobó, canceló ni relanzó.
+- Lleva los PR #120 (documentos de 3.5.2), #122 y #123 (4.1), con la migración 0029, que aplica el pipeline tras la
+  aprobación.

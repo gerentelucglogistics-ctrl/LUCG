@@ -6,23 +6,26 @@ current_phase: 4.1
 current_phase_name: Devoluciones a aliado y a IMILE con acta
 current_plan: 22
 status: executing
-stopped_at: Fase 4.1 completada en dev; siguiente 4.2
-last_updated: "2026-12-24T18:34:55.387Z"
-last_activity: 2026-12-24
+stopped_at: Fase 4.1 completada y promovida; prod espera a jaras97; siguiente 4.2
+last_updated: "2026-12-25T05:40:00.000Z"
+last_activity: 2026-12-25
 progress:
   total_phases: 40
-  completed_phases: 24
+  completed_phases: 25
   total_plans: 365
-  completed_plans: 343
-  percent: 60
+  completed_plans: 344
+  percent: 63
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev el 2026-12-24** (ADR-035): 22 planes en 17 olas,
-migración 0029 en dev por el ciclo 1 (PR #122). Sigue la 4.2 (reporte diario a cuentas y exportación de facturables).
+**Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev y promovida el 2026-12-25** (ADR-035): 22 planes
+en 17 olas, con la migración 0029; ciclos en los PR #122 y #123; promoción en el #124 (merge `a22271d`). Prod: run
+51733038850, a la espera de jaras97 (aplica la 0029).
+
+Sigue la 4.2 (reporte diario a cuentas y exportación de facturables): `/clear` y `/gsd:discuss-phase 4.2`.
 Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
 
 - Pendientes de una persona (no bloquean, ninguno hecho): la regla del bulto que no aparece en bodega (ADR-035, límites),
@@ -33,7 +36,7 @@ Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_n
   o declararlo perdido en bodega (`deferred-items.md` de 4.1).
 
 **Fase 3.5.2 (Contrato de API en e2e-dev, INSERTADA) completada en dev el 2026-12-24**: 7 planes en 6 olas, sin
-migraciones; ciclos en los PR #116, #117 y #118; promoción en el #119. Prod: run 51606956114, a la espera de jaras97.
+migraciones; ciclos en los PR #116, #117 y #118; promoción en el #119. Prod: run 51606956114, success (2026-12-25).
 La 4.1 ya se ejecutó (arriba).
 
 - El paso «Contrato de API (Schemathesis)» de e2e-dev prueba 127 operaciones (15 excluidas) con sesión y falla ante un 5xx:
@@ -671,26 +674,26 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.2 — Reporte diario a cuentas; exportación de facturables
+**Current focus:** Phase 4.1 — cierre (plan 22)
 
 ## Current Position
 
-Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — COMPLETADA EN DEV
+Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — COMPLETADA EN DEV Y PROMOVIDA
 Plan: 22 of 22
 **Current Phase:** 4.1
 **Current Phase Name:** Devoluciones a aliado y a IMILE con acta
 **Current Plan:** 22
 **Total Plans in Phase:** 22
-**Status:** Fase 4.1 completada en dev
-**Last Activity:** 2026-12-24
-**Last Activity Description:** Fase 4.1 completada en dev; siguiente 4.2
+**Status:** Fase 4.1 completada; prod espera a jaras97
+**Last Activity:** 2026-12-25
+**Last Activity Description:** Fase 4.1 promovida (PR #124)
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
 **Last session:** 2026-12-24T16:22:17.412Z
-**Stopped at:** Fase 4.1 completada en dev
+**Stopped at:** Plan 4.1-22, antes de promover
 **Resume File:** None
 
 ## Performance Metrics
