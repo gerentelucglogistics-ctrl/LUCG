@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: 4.2
 current_phase_name: Reporte diario a cuentas; exportación de facturables
-current_plan: 0
-status: ready_to_execute
-stopped_at: Fase 4.2 planeada (23 planes, 13 olas, verificación aprobada); siguiente /gsd:execute-phase 4.2
-last_updated: "2026-12-25T09:39:39.000Z"
+current_plan: 1
+status: executing
+stopped_at: Fase 4.2 en ejecución, ola 1 de 13
+last_updated: "2026-12-25T14:46:07.049Z"
 last_activity: 2026-12-25
 progress:
   total_phases: 40
   completed_phases: 25
   total_plans: 388
-  completed_plans: 344
+  completed_plans: 365
   percent: 63
 ---
 
@@ -37,8 +37,10 @@ De la 4.1: trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` 
 
 - Pendientes de una persona (no bloquean, ninguno hecho): la regla del bulto que no aparece en bodega (ADR-035, límites),
   leer un acta firmada en papel (A5), un correo real de lote, revisar Sentry de dev y usar el lector en bodega.
+
 - Por confirmar (`riesgos-abiertos.md`): multa hasta el recibo (D-16), motivo CRC (A2), devolución desde diferencia,
   recaudo pendiente y corrección de un lote cerrado.
+
 - **Fase nueva propuesta, la decide el desarrollador (no creada):** bulto que no aparece en bodega: cerrar el lote sin él
   o declararlo perdido en bodega (`deferred-items.md` de 4.1).
 
@@ -681,19 +683,19 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.1 — cierre (plan 22)
+**Current focus:** Phase 4.2 — Reporte diario a cuentas; exportación de facturables
 
 ## Current Position
 
-Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — COMPLETADA EN DEV Y PROMOVIDA
-Plan: 22 of 22
-**Current Phase:** 4.1
-**Current Phase Name:** Devoluciones a aliado y a IMILE con acta
-**Current Plan:** 22
-**Total Plans in Phase:** 22
-**Status:** Fase 4.1 completada; prod espera a jaras97
+Phase: 4.2 (Reporte diario a cuentas; exportación de facturables) — EXECUTING
+Plan: 1 of 23
+**Current Phase:** 4.2
+**Current Phase Name:** Reporte diario a cuentas; exportación de facturables
+**Current Plan:** 1
+**Total Plans in Phase:** 23
+**Status:** Executing Phase 4.2
 **Last Activity:** 2026-12-25
-**Last Activity Description:** Fase 4.1 promovida (PR #124)
+**Last Activity Description:** Phase 4.2 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
