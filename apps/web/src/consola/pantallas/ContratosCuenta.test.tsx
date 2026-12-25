@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "../lib/prueba";
@@ -205,5 +205,78 @@ describe("Contratos de la cuenta", () => {
     expect(opciones.params.path.contrato_id).toBe("k3");
     expect(Object.keys(opciones.body)).toEqual(["reglas"]);
     expect(await screen.findByText("Contrato actualizado.")).toBeInTheDocument();
+  });
+
+  describe("reporte diario (D-07, D-19)", () => {
+    const ENCIENDE = "Desde el 15 ene 2027 la cuenta recibe el reporte diario por correo.";
+    const APAGA = "Desde el 15 ene 2027 la cuenta deja de recibir el reporte diario.";
+    const CIERRE =
+      "El contrato vigente se cerrará el 14 ene 2027 y el nuevo regirá desde el 15 ene 2027. Los envíos que ya llegaron conservan su fecha límite.";
+    const conReporte = (envio_diario: boolean) => ({ plantilla: "LUCG_ESTANDAR", envio_diario });
+
+    async function abrirNuevo() {
+      await waitFor(() => expect(screen.getByRole("button", { name: "Nuevo contrato" })).toBeEnabled());
+      await userEvent.click(screen.getByRole("button", { name: "Nuevo contrato" }));
+    }
+
+    it.each([
+      ["enciende", false, true, `${CIERRE} ${ENCIENDE}`],
+      ["apaga", true, false, `${CIERRE} ${APAGA}`],
+      ["deja encendido", true, true, CIERRE],
+      ["deja apagado", false, false, CIERRE],
+    ])("al programar uno que %s el reporte, el diálogo lo dice solo si cambia", async (_, antes, despues, cuerpo) => {
+      responder([{ ...VIGENTE, formato_reporte: conReporte(antes) }]);
+      POST.mockResolvedValue({ data: PROGRAMADO });
+      renderConConsulta(<ContratosCuenta cuentaId="c1" />);
+      await screen.findAllByText("Vigente");
+      await abrirNuevo();
+      if (antes !== despues) await userEvent.click(screen.getByRole("checkbox", { name: "Enviar el reporte diario por correo" }));
+      await userEvent.type(screen.getByLabelText("Vigente desde"), "2027-01-15");
+      await userEvent.click(screen.getByRole("button", { name: "Guardar contrato" }));
+      expect(await screen.findByRole("alertdialog")).toHaveAccessibleDescription(cuerpo);
+      await userEvent.click(screen.getByRole("button", { name: "Programar contrato" }));
+      await waitFor(() => expect(POST).toHaveBeenCalledTimes(1));
+      const { body } = (POST.mock.calls[0] as [string, { body: { formato_reporte: unknown } }])[1];
+      expect(body.formato_reporte).toEqual(conReporte(despues));
+    });
+
+    it("el primer contrato con el reporte encendido se guarda sin diálogo", async () => {
+      responder([]);
+      POST.mockResolvedValue({ data: VIGENTE });
+      renderConConsulta(<ContratosCuenta cuentaId="c1" />);
+      await screen.findByText("Sin contratos");
+      await abrirNuevo();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Enviar el reporte diario por correo" }));
+      await llenarYGuardar("2027-01-15");
+      await waitFor(() => expect(POST).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+
+    it("editar un programado que lo enciende se guarda sin diálogo", async () => {
+      responder([VIGENTE, PROGRAMADO]);
+      PATCH.mockResolvedValue({ data: PROGRAMADO });
+      renderConConsulta(<ContratosCuenta cuentaId="c1" />);
+      const editar = await screen.findAllByRole("button", { name: "Editar contrato desde 1 mar 2027" });
+      await waitFor(() => expect(editar[0]).toBeEnabled());
+      await userEvent.click(editar[0]!);
+      await userEvent.click(screen.getByRole("checkbox", { name: "Enviar el reporte diario por correo" }));
+      await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+      await waitFor(() => expect(PATCH).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect((PATCH.mock.calls[0] as [string, { body: unknown }])[1].body).toEqual({ formato_reporte: conReporte(true) });
+    });
+
+    it("la tabla dice «Sí» o «No»; un contrato sin la clave dice «No»", async () => {
+      responder([{ ...VIGENTE, formato_reporte: conReporte(true) }, CERRADO]);
+      renderConConsulta(<ContratosCuenta cuentaId="c1" />);
+      await screen.findAllByText("Vigente");
+      const tabla = screen.getByRole("table", { name: "Contratos de la cuenta" });
+      const [titulos, ...filas] = within(tabla).getAllByRole("row");
+      const columna = within(titulos!)
+        .getAllByRole("columnheader")
+        .findIndex((c) => c.textContent === "Reporte diario");
+      expect(columna).toBeGreaterThanOrEqual(0);
+      expect(filas.map((f) => within(f).getAllByRole("cell")[columna]?.textContent)).toEqual(["Sí", "No"]);
+    });
   });
 });

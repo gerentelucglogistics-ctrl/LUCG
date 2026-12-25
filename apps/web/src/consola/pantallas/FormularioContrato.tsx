@@ -67,6 +67,7 @@ type Estado = {
   pqrRecurso: string;
   controles: Controles;
   plantilla: string;
+  envioDiario: boolean;
   modalidad: ValoresModalidad;
 };
 
@@ -111,6 +112,7 @@ function estadoDe(reglas: Dato, formato: Dato, desde: string, modalidad: Valores
     pqrRecurso: texto(reglas.pqr_recurso_plazo_habiles),
     controles: controlesDe(reglas.controles_calidad),
     plantilla: texto(formato.plantilla),
+    envioDiario: formato.envio_diario === true,
     modalidad,
   };
 }
@@ -157,7 +159,7 @@ function armar(e: Estado): ContratoEntrada {
     vigente_desde: e.desde,
     // Los tipos generados son estrictos con campos que la API valida; el cuerpo conserva exactamente sus claves.
     reglas: reglas as unknown as ContratoEntrada["reglas"],
-    formato_reporte: { plantilla: e.plantilla } as ContratoEntrada["formato_reporte"],
+    formato_reporte: { plantilla: e.plantilla, envio_diario: e.envioDiario } as ContratoEntrada["formato_reporte"],
     modalidad_legal: e.modalidad.modalidad as ContratoEntrada["modalidad_legal"],
     operador_responsable:
       e.modalidad.modalidad === "SUBCONTRATISTA"
@@ -315,6 +317,12 @@ export function FormularioContrato({
   const errorDesde = campos.vigente_desde ?? (errorApi?.message === "CONTRATO_RETROACTIVO" ? errorApi.detalle : undefined);
   const errorGeneral = error !== undefined && error !== null && Object.keys(campos).length === 0 && errorDesde === undefined;
   const valido = e.desde !== "" && e.modalidad.modalidad !== "";
+  const errorEnvioDiario = campos["formato_reporte.envio_diario"];
+  // Un contrato viejo puede traer un estado que ya no se factura: se muestra para que la persona lo cambie.
+  const estadosFacturables =
+    e.evento === "" || opciones.estados_facturables.includes(e.evento)
+      ? opciones.estados_facturables
+      : [...opciones.estados_facturables, e.evento];
 
   const numeroCampo = (etiqueta: string, valor: string, clave: keyof Estado, campo: string, ayuda?: string) => (
     <Campo
@@ -408,7 +416,7 @@ export function FormularioContrato({
             etiqueta="Estado que se factura"
             valor={e.evento}
             alCambiar={(evento) => poner({ evento })}
-            opciones={opciones.estados_facturables.map((v) => ({ valor: v, texto: v }))}
+            opciones={estadosFacturables.map((v) => ({ valor: v, texto: v }))}
             error={err("evento_facturable")}
           />
         </Seccion>
@@ -460,6 +468,16 @@ export function FormularioContrato({
             opciones={opciones.plantillas_formato.map((v) => ({ valor: v, texto: TEXTO_PLANTILLA[v] ?? v }))}
             error={campos["formato_reporte.plantilla"]}
           />
+          <Casilla
+            etiqueta="Enviar el reporte diario por correo"
+            marcada={e.envioDiario}
+            alCambiar={(envioDiario) => poner({ envioDiario })}
+          />
+          <p className="text-sm text-muted">
+            Sale cada día hacia las 7:00 y cubre el día anterior. Llega a los correos de notificación de la cuenta o, si no
+            hay, a sus administradores activos.
+          </p>
+          {errorEnvioDiario ? <p className="text-sm text-estado-error">{errorEnvioDiario}</p> : null}
         </Seccion>
 
         <Seccion titulo="Modalidad legal">

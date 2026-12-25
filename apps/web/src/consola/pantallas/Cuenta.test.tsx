@@ -163,6 +163,15 @@ describe("Ficha de cuenta", () => {
   });
 
   describe("correos de notificación (D-13)", () => {
+    it("la ayuda dice qué llega a esos correos, incluido el reporte diario", async () => {
+      renderFicha();
+      expect(
+        await screen.findByText(
+          "A estos correos llegan el acta de recepción, el aviso de las devoluciones y, si el contrato lo activa, el reporte diario.",
+        ),
+      ).toBeInTheDocument();
+    });
+
     it("el coordinador agrega dos correos y guarda: el PATCH lleva solo la lista con su Idempotency-Key", async () => {
       PATCH.mockResolvedValue({
         data: { ...ALIADA, correos_notificacion: ["avisos@imile.test", "bodega@imile.test", "gerencia@imile.test"] },
