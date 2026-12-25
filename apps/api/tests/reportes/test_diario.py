@@ -462,3 +462,42 @@ def test_no_avisa_al_recuperar_un_dia_viejo_ni_el_primero_del_tramo(
     emitir_dia(s, cuenta_de(s, (DIA, None, True)))
 
     assert avisos == []
+
+
+# --- el correo (plan 13) ------------------------------------------------------------------------------
+
+_CORREOS = text(
+    "select estado, codigo_error, destinatarios, cuenta_id from app.notificaciones"
+    " where reporte_diario_id = :r"
+)
+
+
+@pytest.mark.parametrize("con_correos", [True, False], ids=["con_destinatarios", "sin_destinatarios"])
+def test_emitir_crea_la_notificacion_del_reporte(
+    sesion_lucg: Session, actores: Actores, con_correos: bool
+) -> None:
+    s = sesion_lucg
+    cuenta = cuenta_de(s, (INICIO, None, True))
+    if con_correos:
+        s.execute(
+            text("update app.cuentas set correos_notificacion = array['a@x.test'] where id = :c"),
+            {"c": cuenta},
+        )
+    entregado(s, actores, cuenta)
+
+    e = emitir_dia(s, cuenta)
+    emitir_dia(s, cuenta)  # repetir no crea otra
+
+    (n,) = s.execute(_CORREOS, {"r": e.reporte_id}).all()
+    esperado = ("PENDIENTE", None, ["a@x.test"]) if con_correos else ("FALLIDA", "SIN_DESTINATARIOS", [])
+    assert (n.estado, n.codigo_error, n.destinatarios) == esperado
+    assert n.cuenta_id == cuenta
+
+
+def test_un_dia_sin_contenido_no_crea_notificacion(sesion_lucg: Session) -> None:
+    cuenta = cuenta_de(sesion_lucg, (INICIO, None, True))
+
+    e = emitir_dia(sesion_lucg, cuenta)
+
+    assert e.con_contenido is False
+    assert sesion_lucg.execute(_CORREOS, {"r": e.reporte_id}).all() == []
