@@ -90,11 +90,10 @@ class ReglasContrato(BaseModel):
     @field_validator("evento_facturable")
     @classmethod
     def _estado_valido(cls, v: str) -> str:
+        if v == EstadoOperativo.DEVUELTO_REMITENTE:
+            raise ValueError("Las devoluciones se informan y no se facturan. Elige otro estado.")
         if v not in ESTADOS_FACTURABLES:
-            raise ValueError(
-                f"evento_facturable no admitido: {v!r}. "
-                "Las devoluciones se informan y no se facturan (ADR-036)"
-            )
+            raise ValueError(f"evento_facturable no admitido: {v!r}")
         return v
 
     @model_validator(mode="after")

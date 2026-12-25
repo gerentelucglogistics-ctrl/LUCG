@@ -125,7 +125,11 @@ def test_devolucion_no_es_evento_facturable() -> None:
         _ok(evento_facturable="DEVUELTO_REMITENTE")
     error = e.value.errors()[0]
     assert error["loc"] == ("evento_facturable",)
-    assert "no se facturan" in error["msg"]
+    # La consola lo muestra tal cual junto al campo: sin códigos ni referencias internas.
+    assert error["msg"].endswith("Las devoluciones se informan y no se facturan. Elige otro estado.")
+    assert "DEVUELTO" not in error["msg"]
+    with pytest.raises(ValidationError, match="evento_facturable no admitido: 'OTRO'"):
+        _ok(evento_facturable="OTRO")
 
 
 def _json_de(ruta: str, patron: str) -> dict[str, Any]:
