@@ -9,7 +9,7 @@ import {
   TarjetaIndicador,
   type ColumnaTabla,
 } from "@lucg/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useIntencion } from "../lib/clave";
 import { AvisoCerrado, ErrorCuentas, EstadoConsulta, LineaSinConexion, ListaPaginada, SinPermiso } from "../lib/componentes";
@@ -24,7 +24,7 @@ import {
 } from "../lib/consultas";
 import { descargar } from "../lib/descargar";
 import { ErrorApi } from "../lib/errores";
-import { fechaHora } from "../lib/formato";
+import { fechaHora, mesTexto } from "../lib/formato";
 import { ENLACE, SIN_CONEXION } from "../lib/textos";
 import {
   TEXTOS_FACTURABLES as T,
@@ -46,6 +46,8 @@ type Revision = Lista["corregidos_despues"][number];
 
 /** Valor de «Elige una cuenta»: `Selector` no tiene texto para el vacío. Nunca viaja a la API. */
 const SIN_CUENTA = "ninguna";
+/** La forma de un periodo que la API acepta; otra cosa en la URL se ignora. */
+const PERIODO = /^20[2-9]\d-(0[1-9]|1[0-2])$/;
 
 const C = T.columnas;
 const columnasMunicipio: ColumnaTabla<Municipio>[] = [
@@ -236,19 +238,31 @@ function Mes({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
   const confirmar = useConfirmarFacturables(cuentaId, periodo);
   const intencion = useIntencion();
   const [falloDescarga, setFalloDescarga] = useState<string | null>(null);
+  const [descargando, setDescargando] = useState(false);
   /** La lista que la persona está viendo en el diálogo: su huella es la que viaja, aunque detrás llegue otra. */
   const [aConfirmar, setAConfirmar] = useState<Lista | null>(null);
 
-  // La respuesta de confirmar manda mientras la consulta se refresca.
-  const lista = confirmar.data ?? consulta.data;
+  // La respuesta de confirmar manda mientras la consulta se refresca; cuando ella ya dice «confirmada», manda ella.
+  const lista = consulta.data?.estado === "CONFIRMADA" ? consulta.data : (confirmar.data ?? consulta.data);
   // Si la lista ya quedó confirmada (también por otra persona), el fallo del intento no viene al caso.
   const fallo = confirmar.isError && lista?.estado !== "CONFIRMADA" ? <FalloConfirmar error={confirmar.error} /> : null;
 
+  // Con un refresco fallido el diálogo no puede volver a abrirse solo con las cifras de antes.
+  useEffect(() => {
+    if (consulta.isError) setAConfirmar(null);
+  }, [consulta.isError]);
+  // Confirmar quita su botón de la pantalla: el foco pasa al resultado.
+  const resultado = useRef<HTMLDivElement>(null);
+  const resuelto = confirmar.isSuccess || confirmar.isError;
+  useEffect(() => {
+    if (resuelto) resultado.current?.focus();
+  }, [resuelto]);
+
+  if (consulta.error instanceof ErrorApi && consulta.error.message === "INTEGRIDAD_REPORTE") {
+    return <Aviso tipo="error">{T.huellaNoCoincide}</Aviso>;
+  }
   // Con un refresco fallido no se descarga ni se confirma sobre cifras viejas.
   if (!lista || (consulta.isError && !confirmar.data)) {
-    if (consulta.error instanceof ErrorApi && consulta.error.message === "INTEGRIDAD_REPORTE") {
-      return <Aviso tipo="error">{T.huellaNoCoincide}</Aviso>;
-    }
     return (
       <>
         {fallo}
@@ -270,15 +284,16 @@ function Mes({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
 
   function bajar() {
     setFalloDescarga(null);
-    descargar(pedirFacturablesXlsx(cuentaId, periodo), `facturables-${periodo}${confirmada ? "" : "-borrador"}.xlsx`).catch(
-      (e: unknown) => setFalloDescarga(textoErrorFacturables(e, T.falloDescarga)),
-    );
+    setDescargando(true);
+    descargar(pedirFacturablesXlsx(cuentaId, periodo), `facturables-${periodo}${confirmada ? "" : "-borrador"}.xlsx`)
+      .catch((e: unknown) => setFalloDescarga(textoErrorFacturables(e, T.falloDescarga)))
+      .finally(() => setDescargando(false));
   }
 
   return (
     <>
       <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-        <Boton variante="secundario" disabled={!enLinea} onClick={bajar}>
+        <Boton variante="secundario" ocupado={descargando} disabled={!enLinea || descargando} onClick={bajar}>
           {confirmada ? T.descargarExcel : T.descargarBorrador}
         </Boton>
         {conConfirmar ? (
@@ -299,15 +314,24 @@ function Mes({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
       ) : null}
       <LineaSinConexion />
       {falloDescarga ? <Aviso tipo="error">{falloDescarga}</Aviso> : null}
-      {fallo}
-      {confirmar.isSuccess ? <Aviso tipo="ok">{T.exito}</Aviso> : null}
-      {confirmada && lista.confirmacion ? (
-        <AvisoCerrado huella={lista.huella}>
-          {T.confirmada(lista.confirmacion.confirmada_en, lista.confirmacion.confirmada_por_nombre)}
-        </AvisoCerrado>
-      ) : (
-        <Aviso tipo="info">{T.borrador}</Aviso>
-      )}
+      <div ref={resultado} tabIndex={-1} className="flex flex-col gap-4">
+        {fallo}
+        {/* Con otra huella, la API devolvió la lista que ya había confirmado otra persona. */}
+        {confirmar.isSuccess ? (
+          confirmar.data.huella === confirmar.variables.huella ? (
+            <Aviso tipo="ok">{T.exito}</Aviso>
+          ) : (
+            <Aviso tipo="alerta">{T.confirmadaConOtraLista}</Aviso>
+          )
+        ) : null}
+        {confirmada && lista.confirmacion ? (
+          <AvisoCerrado huella={lista.huella}>
+            {T.confirmada(lista.confirmacion.confirmada_en, lista.confirmacion.confirmada_por_nombre)}
+          </AvisoCerrado>
+        ) : (
+          <Aviso tipo="info">{T.borrador}</Aviso>
+        )}
+      </div>
       {lista.verificacion.length > 0 ? <Verificacion lista={lista} /> : null}
       <Cifras lista={lista} />
       <DialogoConfirmacion
@@ -340,11 +364,24 @@ export default function Facturables() {
   // `cuenta_id` y no `cuenta` (la del marco). Sin elegir salvo que haya una sola: confirmar la equivocada no se deshace.
   const cuentaId = (todas.find((c) => c.id === params.get("cuenta_id")) ?? (todas.length === 1 ? todas[0] : undefined))?.id;
   const meses = useMesesFacturables(cuentaId);
+  // El mes de la URL se respeta aunque `meses` no lo traiga todavía (la lista en caché puede ser más vieja que el enlace).
+  const pedido = params.get("periodo");
   const periodo =
-    cuentaId && meses.data
-      ? (meses.data.meses.find((m) => m.periodo === params.get("periodo"))?.periodo ?? meses.data.periodo_inicial)
-      : undefined;
+    cuentaId && meses.data ? (pedido && PERIODO.test(pedido) ? pedido : meses.data.periodo_inicial) : undefined;
   const { data: lista } = useFacturables(cuentaId, periodo);
+  const opcionesMes: { periodo: string; texto: string }[] = (meses.data?.meses ?? []).map((m) => ({
+    periodo: m.periodo,
+    texto: T.opcionMes(m.periodo, m.estado),
+  }));
+  const falta = periodo !== undefined && !opcionesMes.some((m) => m.periodo === periodo);
+  if (falta) {
+    opcionesMes.push({ periodo, texto: lista ? T.opcionMes(periodo, lista.estado) : mesTexto(periodo) });
+    opcionesMes.sort((a, b) => a.periodo.localeCompare(b.periodo));
+  }
+  const { refetch: pedirMeses } = meses;
+  useEffect(() => {
+    if (falta) void pedirMeses();
+  }, [falta, periodo, pedirMeses]);
 
   // El mes en pantalla queda en la URL: confirmarlo cambia el `periodo_inicial` y no debe saltar a otro.
   useEffect(() => {
@@ -354,7 +391,8 @@ export default function Facturables() {
   });
 
   function cuerpo() {
-    if (cuentas.isError) {
+    // Con las cuentas ya en pantalla, un refresco fallido no desmonta el mes.
+    if (cuentas.isError && !cuentas.data) {
       return cuentas.error instanceof ErrorApi && cuentas.error.status === 403 ? (
         <SinPermiso />
       ) : (
@@ -400,7 +438,7 @@ export default function Facturables() {
             valor={periodo ?? ""}
             disabled={!periodo}
             alCambiar={(v) => poner({ periodo: v, posicion: null })}
-            opciones={(meses.data?.meses ?? []).map((m) => ({ valor: m.periodo, texto: T.opcionMes(m.periodo, m.estado) }))}
+            opciones={opcionesMes.map((m) => ({ valor: m.periodo, texto: m.texto }))}
           />
         </div>
       </div>

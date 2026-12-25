@@ -246,6 +246,21 @@ describe("lecturas de facturables", () => {
     vi.useRealTimers();
   });
 
+  it("las cuentas no se vuelven a pedir al volver a la ventana (WR-04)", async () => {
+    vi.useFakeTimers();
+    const { envoltura } = preparar();
+    renderHook(() => useCuentasFacturables(), { wrapper: envoltura });
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(GET).toHaveBeenCalledTimes(1);
+    focusManager.setFocused(undefined);
+    vi.useRealTimers();
+  });
+
   it("el Excel se pide como binario", async () => {
     await pedirFacturablesXlsx("c1", "2026-11");
     expect(GET).toHaveBeenCalledWith(`${LISTA}/excel`, {
