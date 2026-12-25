@@ -3198,6 +3198,233 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/facturables/cuentas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cuentas
+         * @description Cuentas con contrato, por nombre.
+         */
+        get: operations["facturables_cuentas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/facturables/{cuenta_id}/meses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Meses De La Cuenta
+         * @description Meses confirmados, con algo por confirmar y el actual (404 CUENTA_NO_ENCONTRADA).
+         */
+        get: operations["facturables_meses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/facturables/{cuenta_id}/{periodo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver Lista
+         * @description La lista del mes (404 CUENTA_NO_ENCONTRADA; 500 INTEGRIDAD_REPORTE).
+         */
+        get: operations["facturables_lista"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/facturables/{cuenta_id}/{periodo}/por-revisar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Por Revisar
+         * @description Envíos del mes que no suman (404 CUENTA_NO_ENCONTRADA; 500 INTEGRIDAD_REPORTE).
+         */
+        get: operations["facturables_por_revisar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/facturables/{cuenta_id}/{periodo}/excel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Excel
+         * @description La lista en .xlsx (404 CUENTA_NO_ENCONTRADA; 422 EXPORTACION_DEMASIADO_GRANDE;
+         *     500 INTEGRIDAD_REPORTE).
+         */
+        get: operations["facturables_excel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/facturables/{cuenta_id}/{periodo}/confirmacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmar
+         * @description Congela la lista del mes y la devuelve; si ya estaba confirmada, esa (404 CUENTA_NO_ENCONTRADA;
+         *     409 LISTA_CAMBIO, LISTA_BLOQUEADA con `extra.bloqueos` o LISTA_SIN_FACTURABLES).
+         *
+         *     Todo va en la transacción READ COMMITTED de `SesionDep`, que confirma antes de enviar la respuesta.
+         */
+        post: operations["facturables_confirmar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reportes/diarios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lista
+         * @description El día más reciente primero.
+         */
+        get: operations["reportes_diarios_lista"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reportes/diarios/cuentas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cuentas
+         * @description Cuentas con algún reporte, por nombre.
+         */
+        get: operations["reportes_diarios_cuentas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reportes/diarios/{reporte_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detalle
+         * @description El reporte (404 REPORTE_NO_ENCONTRADO; 500 INTEGRIDAD_REPORTE).
+         */
+        get: operations["reportes_diarios_detalle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reportes/diarios/{reporte_id}/excel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Excel
+         * @description URL firmada (300 s) del Excel (404 REPORTE_NO_ENCONTRADO; 409 REPORTE_SIN_CONTENIDO o
+         *     EXCEL_EN_PROCESO; 500 INTEGRIDAD_REPORTE).
+         */
+        get: operations["reportes_diarios_excel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reportes/diarios/{reporte_id}/notificacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reenviar
+         * @description Reenvía el correo, también el que ya salió: mismo contenido y Excel, a los destinatarios de hoy (404
+         *     REPORTE_NO_ENCONTRADO; 409 REPORTE_SIN_CONTENIDO o SIN_DESTINATARIOS). Con uno pendiente lo devuelve sin
+         *     crear otro. Confirma y DESPUÉS encola; la misma clave devuelve la misma sin encolar otra vez.
+         */
+        post: operations["reportes_diarios_reenviar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4294,6 +4521,12 @@ export interface components {
             lote_numero?: number | null;
         };
         /**
+         * CodigoRevision
+         * @description Por qué un envío está en «Por revisar» (D-11). La frase la arma quien muestra la fila.
+         * @enum {string}
+         */
+        CodigoRevision: "HECHO_CORREGIDO" | "CORREGIDO_TRAS_CONFIRMAR" | "HISTORIA_NO_LEGIBLE";
+        /**
          * ConductorIn
          * @description Conductor autorizado (id de la ficha en `app.repartidores`, no del usuario: Pitfall 12).
          */
@@ -4321,6 +4554,16 @@ export interface components {
             /** Por Defecto */
             por_defecto: boolean;
         };
+        /** ConfirmacionFacturablesOut */
+        ConfirmacionFacturablesOut: {
+            /**
+             * Confirmada En
+             * Format: date-time
+             */
+            confirmada_en: string;
+            /** Confirmada Por Nombre */
+            confirmada_por_nombre: string | null;
+        };
         /** ConfirmarEquivalenciaIn */
         ConfirmarEquivalenciaIn: {
             /**
@@ -4330,6 +4573,14 @@ export interface components {
             repartidor_id: string;
             /** Motivo */
             motivo?: string | null;
+        };
+        /**
+         * ConfirmarFacturablesIn
+         * @description La huella del borrador que se estaba viendo (D-14).
+         */
+        ConfirmarFacturablesIn: {
+            /** Huella */
+            huella: string;
         };
         /**
          * ConflictoDetalleOut
@@ -4711,7 +4962,8 @@ export interface components {
             reglas: components["schemas"]["ReglasContrato"];
             /**
              * @default {
-             *       "plantilla": "LUCG_ESTANDAR"
+             *       "plantilla": "LUCG_ESTANDAR",
+             *       "envio_diario": false
              *     }
              */
             formato_reporte: components["schemas"]["FormatoReporte"];
@@ -4824,6 +5076,27 @@ export interface components {
             destinatarios: number;
             /** Sin Correos */
             sin_correos: boolean;
+        };
+        /** CorreoReporteOut */
+        CorreoReporteOut: {
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "PENDIENTE" | "ENVIADA" | "FALLIDA";
+            /**
+             * Creado En
+             * Format: date-time
+             */
+            creado_en: string;
+            /** Enviada En */
+            enviada_en: string | null;
+            /** Destinatarios */
+            destinatarios: number;
+            /** Es Reenvio */
+            es_reenvio: boolean;
+            /** Sin Destinatarios */
+            sin_destinatarios: boolean;
         };
         /**
          * CuentaCambiosIn
@@ -4964,6 +5237,16 @@ export interface components {
             nombre: string;
             /** Tipo */
             tipo: string;
+        };
+        /** CuentaReporte */
+        CuentaReporte: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
         };
         /**
          * DanoIn
@@ -5278,6 +5561,21 @@ export interface components {
             motivo_codigo?: string | null;
             /** Observacion */
             observacion?: string | null;
+        };
+        /**
+         * Diferencia
+         * @description Sin datos personales: se guarda y la consola la muestra. `total` None solo en NO_DERIVABLE.
+         */
+        Diferencia: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            total: components["schemas"]["Total"] | null;
+            situacion: components["schemas"]["Situacion"];
         };
         /**
          * DiferenciaLoteOut
@@ -5820,6 +6118,15 @@ export interface components {
             /** Envio Id */
             envio_id: string | null;
         };
+        /** FilaMunicipio */
+        FilaMunicipio: {
+            /** Municipio */
+            municipio: string;
+            /** Envios */
+            envios: number;
+            /** Bultos Entregados */
+            bultos_entregados: number;
+        };
         /**
          * FilaRelacionOut
          * @description Resultado de una fila del archivo. `motivo` es un código fijo, sin valores.
@@ -5850,6 +6157,11 @@ export interface components {
              * @enum {string}
              */
             plantilla: "LUCG_ESTANDAR" | "IMILE_CIERRE";
+            /**
+             * Envio Diario
+             * @default false
+             */
+            envio_diario: boolean;
         };
         /**
          * FotoOut
@@ -5901,6 +6213,17 @@ export interface components {
              * Format: date-time
              */
             calculado_en: string;
+        };
+        /**
+         * HechoFacturadoOut
+         * @description El hecho que factura el contrato en ese mes.
+         */
+        HechoFacturadoOut: {
+            codigo: components["schemas"]["EstadoOperativo"];
+            /** Nombre */
+            nombre: string;
+            /** Es Entrega */
+            es_entrega: boolean;
         };
         /**
          * HojaCierreOut
@@ -6725,6 +7048,33 @@ export interface components {
             en_poder_restante: string;
         };
         /**
+         * ListaFacturablesOut
+         * @description La lista de una cuenta y un mes: borrador o confirmada. El detalle de envíos va en el Excel.
+         */
+        ListaFacturablesOut: {
+            cuenta: components["schemas"]["CuentaReporte"];
+            /** Periodo */
+            periodo: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "BORRADOR" | "CONFIRMADA";
+            /** Huella */
+            huella: string;
+            hecho_facturado: components["schemas"]["HechoFacturadoOut"];
+            totales: components["schemas"]["TotalesFacturables"];
+            /** Por Municipio */
+            por_municipio: components["schemas"]["FilaMunicipio"][];
+            /** Verificacion */
+            verificacion: components["schemas"]["VerificacionFacturablesOut"][];
+            /** Puede Confirmar */
+            puede_confirmar: boolean;
+            confirmacion: components["schemas"]["ConfirmacionFacturablesOut"] | null;
+            /** Corregidos Despues */
+            corregidos_despues: components["schemas"]["RevisionFacturablesOut"][];
+        };
+        /**
          * LoteDetalleOut
          * @description La ficha del lote; `envios` son los que tienen algún bulto dentro. `cambiaron`,
          *     `envios_para_otro_lote` y `razones` son solo del lote abierto; `acta`,
@@ -6937,6 +7287,25 @@ export interface components {
             marcados: number;
             /** Envios */
             envios: components["schemas"]["MarcaOut"][];
+        };
+        /** MesFacturablesOut */
+        MesFacturablesOut: {
+            /** Periodo */
+            periodo: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "BORRADOR" | "CONFIRMADA";
+            /** Facturables */
+            facturables: number;
+        };
+        /** MesesFacturablesOut */
+        MesesFacturablesOut: {
+            /** Periodo Inicial */
+            periodo_inicial: string;
+            /** Meses */
+            meses: components["schemas"]["MesFacturablesOut"][];
         };
         /**
          * MiDispositivoOut
@@ -7462,6 +7831,19 @@ export interface components {
             /** Items */
             items: components["schemas"]["RelacionOut"][];
         };
+        /** PaginaReportesDiarios */
+        PaginaReportesDiarios: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["ReporteFilaOut"][];
+            /** Falta Telefono */
+            falta_telefono: boolean;
+        };
         /**
          * PaginaRetenidos
          * @description Una página de retenidos, ordenados por `desde`; `total` con los mismos filtros.
@@ -7471,6 +7853,17 @@ export interface components {
             total: number;
             /** Renglones */
             renglones: components["schemas"]["RetenidoOut"][];
+        };
+        /** PaginaRevisionFacturables */
+        PaginaRevisionFacturables: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["RevisionFacturablesOut"][];
         };
         /** PaginaVencimientosOut */
         PaginaVencimientosOut: {
@@ -7945,6 +8338,22 @@ export interface components {
             acta_id: string;
         };
         /**
+         * ReenvioReporteOut
+         * @description La notificación que va a salir: la nueva o la que ya estaba pendiente.
+         */
+        ReenvioReporteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reporte Id
+             * Format: uuid
+             */
+            reporte_id: string;
+        };
+        /**
          * ReferenciaLoteIn
          * @description La referencia de devolución del aliado (D-17); `null` o en blanco la borra.
          */
@@ -8299,6 +8708,90 @@ export interface components {
             /** Cerrado Por */
             cerrado_por: string | null;
             reporte: components["schemas"]["ReporteImile"];
+        };
+        /** ReporteDetalleOut */
+        ReporteDetalleOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            cuenta: components["schemas"]["CuentaReporte"];
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "PENDIENTE" | "ENVIADO" | "FALLIDO" | "SIN_CONTENIDO";
+            /** Con Contenido */
+            con_contenido: boolean;
+            totales: components["schemas"]["TotalesDiario"];
+            /** Registrados Despues */
+            registrados_despues: number;
+            /** Correcciones */
+            correcciones: number;
+            /** Aviso Datos */
+            aviso_datos: string | null;
+            /**
+             * Reconteo
+             * @enum {string}
+             */
+            reconteo: "PENDIENTE" | "COINCIDE" | "CON_DIFERENCIAS";
+            /** Diferencias */
+            diferencias: components["schemas"]["Diferencia"][];
+            /** Correos */
+            correos: components["schemas"]["CorreoReporteOut"][];
+            /** Puede Reenviar */
+            puede_reenviar: boolean;
+            /** Reenvio Directo */
+            reenvio_directo: boolean;
+            /** Huella */
+            huella: string;
+            /**
+             * Emitido En
+             * Format: date-time
+             */
+            emitido_en: string;
+        };
+        /** ReporteFilaOut */
+        ReporteFilaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            cuenta: components["schemas"]["CuentaReporte"];
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "PENDIENTE" | "ENVIADO" | "FALLIDO" | "SIN_CONTENIDO";
+            /**
+             * Reconteo
+             * @enum {string}
+             */
+            reconteo: "PENDIENTE" | "COINCIDE" | "CON_DIFERENCIAS";
+            /** Diferencias */
+            diferencias: number;
+            /** Entregados */
+            entregados: number;
+            /** Con Novedad */
+            con_novedad: number;
+            /** Pendientes */
+            pendientes: number;
+            /** Enviado En */
+            enviado_en: string | null;
+            /** Datos Incompletos */
+            datos_incompletos: boolean;
         };
         /** ReporteImile */
         ReporteImile: {
@@ -8661,6 +9154,28 @@ export interface components {
             aviso_telefono?: "ITEMS_SIN_SUBIR" | null;
         };
         /**
+         * RevisionFacturablesOut
+         * @description Un envío que no suma, o que se corrigió después de confirmar su lista.
+         */
+        RevisionFacturablesOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /** Referencia */
+            referencia: string | null;
+            /** Hecho En */
+            hecho_en: string | null;
+            /** Corregido En */
+            corregido_en: string | null;
+            motivo: components["schemas"]["CodigoRevision"];
+            /** Motivo Texto */
+            motivo_texto: string;
+        };
+        /**
          * RevocarTelefonoIn
          * @description Motivo obligatorio de la revocación por el coordinador (D-02); va a `app.auditoria`.
          */
@@ -8783,6 +9298,11 @@ export interface components {
             /** Motivo */
             motivo: string;
         };
+        /**
+         * Situacion
+         * @enum {string}
+         */
+        Situacion: "SOLO_REPORTE" | "SOLO_RECONTEO" | "NO_DERIVABLE";
         /**
          * SobranteCreadoOut
          * @description Sobrante recién registrado, con el avance de la relación.
@@ -9042,6 +9562,12 @@ export interface components {
          * @enum {string}
          */
         TipoEvento: "ENVIO_CREADO" | "RELACION_IMPORTADA" | "RECEPCION_ESCANEO" | "RECEPCION_CERRADA" | "DIFERENCIA_RECEPCION" | "CLASIFICADO" | "BLOQUEADO" | "DESBLOQUEADO" | "ASIGNADO" | "DESASIGNADO" | "CUSTODIA_REPARTIDOR" | "RUTA_INICIADA" | "INTENTO_EXITOSO" | "INTENTO_PARCIAL" | "INTENTO_FALLIDO" | "NOVEDAD_DECISION" | "REPROGRAMADO" | "TRANSFERENCIA" | "RETORNO_BODEGA" | "FALTANTE" | "LOTE_DEVOLUCION" | "DEVUELTO" | "ENTREGA_TRANSPORTADOR_TERCERO" | "SINIESTRO" | "ANULADO" | "RECAUDO_COBRADO" | "RECAUDO_LEGALIZADO" | "RECAUDO_GIRADO" | "CARGO_GENERADO" | "IMILE_LLEGADA" | "IMILE_ENTREGA" | "CORRECCION";
+        /**
+         * Total
+         * @description Los totales del reporte que se cuentan por envíos.
+         * @enum {string}
+         */
+        Total: "RECIBIDOS" | "ENTREGADOS" | "CON_NOVEDAD" | "DEVUELTOS" | "PENDIENTES";
         /** TotalesActa */
         TotalesActa: {
             /** Esperados */
@@ -9054,6 +9580,36 @@ export interface components {
             sobrantes: number;
             /** Danados */
             danados: number;
+        };
+        /** TotalesDiario */
+        TotalesDiario: {
+            /** Recibidos */
+            recibidos: number;
+            /** Entregados */
+            entregados: number;
+            /** Con Novedad */
+            con_novedad: number;
+            /** Devueltos */
+            devueltos: number;
+            /** Pendientes */
+            pendientes: number;
+            /** Vencidos */
+            vencidos: number;
+        };
+        /** TotalesFacturables */
+        TotalesFacturables: {
+            /** Envios */
+            envios: number;
+            /** Bultos Totales */
+            bultos_totales: number;
+            /** Bultos Entregados */
+            bultos_entregados: number;
+            /** De Periodo Anterior */
+            de_periodo_anterior: number;
+            /** Por Revisar */
+            por_revisar: number;
+            /** Devueltos */
+            devueltos: number;
         };
         /**
          * TramoCustodiaOut
@@ -9151,6 +9707,13 @@ export interface components {
              * @enum {string}
              */
             archivo_mime: "image/jpeg" | "application/pdf";
+        };
+        /** UrlExcelReporteOut */
+        UrlExcelReporteOut: {
+            /** Url */
+            url: string;
+            /** Expira En Segundos */
+            expira_en_segundos: number;
         };
         /**
          * UrlFotoOut
@@ -9431,6 +9994,22 @@ export interface components {
             puede_cerrar: boolean;
             /** Items */
             items: components["schemas"]["ItemVerificacionOut"][];
+        };
+        /** VerificacionFacturablesOut */
+        VerificacionFacturablesOut: {
+            /**
+             * Codigo
+             * @enum {string}
+             */
+            codigo: "MES_NO_TERMINADO" | "MES_ANTERIOR_SIN_CONFIRMAR" | "IMPORTACIONES_SIN_TERMINAR" | "CONFLICTOS_ABIERTOS" | "ENVIOS_POR_REVISAR";
+            /** Cumplido */
+            cumplido: boolean;
+            /** Bloquea */
+            bloquea: boolean;
+            /** Conteo */
+            conteo: number;
+            /** Periodo */
+            periodo: string | null;
         };
         /** VinculacionOut */
         VinculacionOut: {
@@ -15481,6 +16060,382 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoteResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    facturables_cuentas: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaReporte"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    facturables_meses: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesesFacturablesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    facturables_lista: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListaFacturablesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    facturables_por_revisar: {
+        parameters: {
+            query?: {
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaRevisionFacturables"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    facturables_excel: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    facturables_confirmar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+                periodo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmarFacturablesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListaFacturablesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reportes_diarios_lista: {
+        parameters: {
+            query?: {
+                cuenta_id?: string | null;
+                estado?: ("PENDIENTE" | "ENVIADO" | "FALLIDO" | "SIN_CONTENIDO") | null;
+                reconteo?: ("PENDIENTE" | "COINCIDE" | "CON_DIFERENCIAS") | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaReportesDiarios"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reportes_diarios_cuentas: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaReporte"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reportes_diarios_detalle: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                reporte_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReporteDetalleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reportes_diarios_excel: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                reporte_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlExcelReporteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reportes_diarios_reenviar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                reporte_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReenvioReporteOut"];
                 };
             };
             /** @description Validation Error */

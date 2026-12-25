@@ -115,6 +115,17 @@ export const claves = {
   faltantesLote: (id: string, posicion: number) => ["devoluciones", "lote", id, "faltantes", posicion] as const,
   bultosLote: (id: string, posicion: number) => ["devoluciones", "lote", id, "bultos", posicion] as const,
   porConfirmar: (id: string) => ["devoluciones", "lote", id, "por-confirmar"] as const,
+  // Reporte diario de 4.2: lista y detalle cuelgan del prefijo; reenviar refresca los dos.
+  reportesDiarios: ["reportes-diarios"] as const,
+  reportesDiariosLista: (filtros: object) => ["reportes-diarios", "lista", filtros] as const,
+  reporteDiario: (id: string) => ["reportes-diarios", "ficha", id] as const,
+  // Facturables de 4.2: lo de una cuenta cuelga de su prefijo; confirmar un mes cambia el siguiente (D-15).
+  cuentasFacturables: ["facturables", "cuentas"] as const,
+  facturablesCuenta: (cuenta: string) => ["facturables", cuenta] as const,
+  mesesFacturables: (cuenta: string) => ["facturables", cuenta, "meses"] as const,
+  listaFacturables: (cuenta: string, periodo: string) => ["facturables", cuenta, "lista", periodo] as const,
+  porRevisar: (cuenta: string, periodo: string, posicion: number) =>
+    ["facturables", cuenta, "por-revisar", periodo, posicion] as const,
   // Teléfono activo de cada repartidor (3.2, D-02).
   telefonos: ["dispositivos", "telefonos"] as const,
 };
@@ -1240,19 +1251,21 @@ export type EstadoConteo = Esquemas["ConteoResumenOut"]["estado"];
 export type LecturaRegistrada = Esquemas["LecturaRegistradaOut"];
 
 /** Zonas activas del catálogo para los selectores de bodega. */
-type PantallaConCuentas = "retenidos" | "inventario" | "devoluciones";
+type PantallaConCuentas = "retenidos" | "inventario" | "devoluciones" | "reportes";
 type RespuestaCuentas = { data?: { id: string; nombre: string }[]; error?: unknown; response: Response };
 
 const CUENTAS_FILTRO: Record<PantallaConCuentas, () => Promise<RespuestaCuentas>> = {
   retenidos: () => api.GET("/api/v1/bodega/cuentas"),
   inventario: () => api.GET("/api/v1/inventario/cuentas"),
   devoluciones: () => api.GET("/api/v1/devoluciones/cuentas", { params: { query: { con_lotes: true } } }),
+  reportes: () => api.GET("/api/v1/reportes/diarios/cuentas"),
 };
 
 /**
- * Cuentas (id y nombre) para los filtros de bodega, inventario y devoluciones, con el permiso de cada pantalla (ME-03):
- * el rol bodega no tiene `cuentas.ver`. `retenidos` usa `envios.bloquear`; `inventario`, `inventario.contar`;
- * `devoluciones`, `devoluciones.ver`, y trae también las cuentas que solo tienen lotes.
+ * Cuentas (id y nombre) para los filtros de bodega, inventario, devoluciones y reporte diario, con el permiso de cada
+ * pantalla (ME-03): el rol bodega no tiene `cuentas.ver`. `retenidos` usa `envios.bloquear`; `inventario`,
+ * `inventario.contar`; `devoluciones`, `devoluciones.ver`, y trae también las cuentas que solo tienen lotes;
+ * `reportes`, `reportes.ver`, solo las que tienen algún reporte.
  */
 export function useCuentasFiltro(pantalla: PantallaConCuentas) {
   return useQuery({
@@ -1934,25 +1947,33 @@ export function useLotesDevolucion(filtros: FiltrosLotes = {}) {
   });
 }
 
-const SONDEO_LOTE = 5000;
+const SONDEO_CORREO = 5000;
 /** Un correo que no sale en este tiempo se deja de consultar: la ficha se refresca al volver a la ventana. */
 const TOPE_SONDEO_CORREO = 120_000;
+
+/** Intervalo de una ficha que espera un correo: cada 5 s mientras esté pendiente, con tope desde que se vio. */
+function useSondeoCorreo() {
+  const desde = useRef<number | null>(null);
+  return (pendiente: boolean) => {
+    if (!pendiente) desde.current = null;
+    else desde.current ??= Date.now();
+    return desde.current !== null && Date.now() - desde.current < TOPE_SONDEO_CORREO ? SONDEO_CORREO : false;
+  };
+}
 
 /**
  * Ficha del lote; se consulta cada 5 s solo mientras el worker debe algo: el PDF del acta o, con tope, el correo
  * pendiente.
  */
 export function useLoteDevolucion(id: string | undefined) {
-  const correoDesde = useRef<number | null>(null);
+  const sondeoCorreo = useSondeoCorreo();
   return useQuery({
     queryKey: claves.loteDevolucion(id ?? ""),
     enabled: id !== undefined,
     refetchInterval: (q) => {
       const lote = q.state.data;
-      if (lote?.correo?.estado !== "PENDIENTE") correoDesde.current = null;
-      else correoDesde.current ??= Date.now();
-      if (lote?.acta && !lote.pdf_listo) return SONDEO_LOTE;
-      return correoDesde.current !== null && Date.now() - correoDesde.current < TOPE_SONDEO_CORREO ? SONDEO_LOTE : false;
+      const porCorreo = sondeoCorreo(lote?.correo?.estado === "PENDIENTE");
+      return lote?.acta && !lote.pdf_listo ? SONDEO_CORREO : porCorreo;
     },
     queryFn: async () =>
       datos(await api.GET("/api/v1/devoluciones/lotes/{lote_id}", { params: { path: { lote_id: id! } } })),
@@ -2215,4 +2236,127 @@ export function pedirLoteXlsx(id: string) {
     params: { path: { lote_id: id } },
     parseAs: "blob",
   });
+}
+
+// --- Reporte diario (4.2, D-05): la API decide estados, cifras y si se puede reenviar ---
+
+export type FiltrosReportesDiarios = Consulta<"/api/v1/reportes/diarios">;
+
+export function useReportesDiarios(filtros: FiltrosReportesDiarios = {}) {
+  return useQuery({
+    queryKey: claves.reportesDiariosLista(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/reportes/diarios", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } })),
+  });
+}
+
+/** Detalle del reporte; mientras haya un correo pendiente (el primero o un reenvío) se consulta como el del lote. */
+export function useReporteDiario(id: string | undefined) {
+  const sondeoCorreo = useSondeoCorreo();
+  return useQuery({
+    queryKey: claves.reporteDiario(id ?? ""),
+    enabled: id !== undefined,
+    refetchInterval: (q) => sondeoCorreo(q.state.data?.correos.some((c) => c.estado === "PENDIENTE") ?? false),
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/reportes/diarios/{reporte_id}", { params: { path: { reporte_id: id! } } })),
+  });
+}
+
+/** URL firmada del Excel: se pide al hacer clic y no se guarda (`gcTime: 0`, T-4.2-46). */
+export function useUrlReporteDiario(id: string) {
+  return useMutation({
+    networkMode: "always",
+    gcTime: 0,
+    mutationFn: async () =>
+      datos(await api.GET("/api/v1/reportes/diarios/{reporte_id}/excel", { params: { path: { reporte_id: id } } })),
+  });
+}
+
+/** La pantalla fija la clave con `useIntencion` y la conserva al reintentar: no sale dos veces (T-4.2-45). */
+export function useReenviarReporte(id: string) {
+  const cliente = useQueryClient();
+  return useEscritura(
+    ({ clave }: ConClave) =>
+      api.POST("/api/v1/reportes/diarios/{reporte_id}/notificacion", {
+        params: { path: { reporte_id: id }, header: cabecera(clave) },
+      }),
+    () => cliente.invalidateQueries({ queryKey: claves.reportesDiarios }),
+  );
+}
+
+// --- Facturables (4.2, D-10 a D-16): la API calcula la lista, su verificación y su huella. Calcularla es costoso: no se
+// pide de nuevo al volver a la ventana ---
+
+export function useCuentasFacturables() {
+  return useQuery({
+    queryKey: claves.cuentasFacturables,
+    queryFn: async () => datos(await api.GET("/api/v1/facturables/cuentas")),
+  });
+}
+
+/** Meses de la cuenta y en cuál abre la pantalla. */
+export function useMesesFacturables(cuentaId: string | undefined) {
+  return useQuery({
+    queryKey: claves.mesesFacturables(cuentaId ?? ""),
+    enabled: cuentaId !== undefined,
+    ...SIN_RECARGA_AUTOMATICA,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/facturables/{cuenta_id}/meses", { params: { path: { cuenta_id: cuentaId! } } })),
+  });
+}
+
+/** La lista confirmada o el borrador con su verificación previa. */
+export function useFacturables(cuentaId: string | undefined, periodo: string | undefined) {
+  return useQuery({
+    queryKey: claves.listaFacturables(cuentaId ?? "", periodo ?? ""),
+    enabled: cuentaId !== undefined && periodo !== undefined,
+    ...SIN_RECARGA_AUTOMATICA,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/facturables/{cuenta_id}/{periodo}", {
+          params: { path: { cuenta_id: cuentaId!, periodo: periodo! } },
+        }),
+      ),
+  });
+}
+
+/** Envíos del mes que no suman, paginados por la API. */
+export function usePorRevisar(cuentaId: string | undefined, periodo: string | undefined, posicion: number) {
+  return useQuery({
+    queryKey: claves.porRevisar(cuentaId ?? "", periodo ?? "", posicion),
+    enabled: cuentaId !== undefined && periodo !== undefined,
+    placeholderData: keepPreviousData,
+    ...SIN_RECARGA_AUTOMATICA,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/facturables/{cuenta_id}/{periodo}/por-revisar", {
+          params: { path: { cuenta_id: cuentaId!, periodo: periodo! }, query: { posicion, limite: LIMITE_PAGINA } },
+        }),
+      ),
+  });
+}
+
+/** La lista en .xlsx (borrador o confirmada), para `descargar`. */
+export function pedirFacturablesXlsx(cuentaId: string, periodo: string) {
+  return api.GET("/api/v1/facturables/{cuenta_id}/{periodo}/excel", {
+    params: { path: { cuenta_id: cuentaId, periodo } },
+    parseAs: "blob",
+  });
+}
+
+/**
+ * Congela la lista que se vio: viaja su huella (D-14). Al terminar, también si la API la rechazó porque cambió, se
+ * vuelve a pedir lo de esa cuenta.
+ */
+export function useConfirmarFacturables(cuentaId: string, periodo: string) {
+  const cliente = useQueryClient();
+  return useEscritura(
+    ({ clave, ...confirmacion }: Esquemas["ConfirmarFacturablesIn"] & ConClave) =>
+      api.POST("/api/v1/facturables/{cuenta_id}/{periodo}/confirmacion", {
+        params: { path: { cuenta_id: cuentaId, periodo }, header: cabecera(clave) },
+        body: confirmacion,
+      }),
+    () => cliente.invalidateQueries({ queryKey: claves.facturablesCuenta(cuentaId) }),
+  );
 }
