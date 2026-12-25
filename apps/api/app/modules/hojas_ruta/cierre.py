@@ -10,7 +10,9 @@
   con `payload.hoja_ruta_id` y, en el mismo savepoint (D-16), si el envío no tiene intentos agotados y la
   última novedad no fue por daño, NOVEDAD_DECISION `{decision: REINTENTAR, automatica: true}` con quien
   escanea como actor: el bulto queda DISPONIBLE_ASIGNACION para otra hoja. Agotado o DANO quedan
-  DEVUELTO_BODEGA esperando al coordinador. El aviso de ítems sin subir no bloquea.
+  DEVUELTO_BODEGA esperando al coordinador, y también el de un envío por devolver (D-03 de 4.1, ADR-035 §3),
+  que va a su lote, y el de un envío con otro bulto ya en devolución o devuelto. El aviso de ítems sin subir
+  no bloquea.
 - `confirmar_faltante`: el coordinador confirma el FALTANTE de un bulto con esta hoja vigente, con observación
   (D-11); nada pasa a FALTANTE solo. `registrar_evento` guarda el responsable (último custodio) en
   `_servidor.responsables` y exige también la observación.
@@ -47,6 +49,7 @@ from app.core.permisos import permisos_de
 from app.modules.bodega.comun import bloquear_envio, origenes
 from app.modules.bodega.errores import BultoNoEncontrado
 from app.modules.entregas.recaudo import Cobro, cobrados_de_hoja, cobros_de_hoja
+from app.modules.envios.devolucion import devuelto_en_parte, por_devolver
 from app.modules.envios.errores import HojaCerrada, ZonaRequerida
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
@@ -385,10 +388,15 @@ def _decidir(
     hora_dispositivo: datetime,
     clave: str,
 ) -> MotivoSinDecision | None:
-    """D-16 en el mismo savepoint del retorno: si quedan intentos y la última novedad del bulto en esta hoja
+    """D-16 en el mismo savepoint del retorno: si el envío no está por devolver ni devuelto en parte (ADR-035
+    §3; se mira primero, con el envío bloqueado), quedan intentos y la última novedad del bulto en esta hoja
     no fue por daño (WR-05: una DANO de otra salida no cuenta), el envío queda disponible para otra hoja
     (NOVEDAD_DECISION REINTENTAR automática). Devuelve el motivo por el que no se decidió, o None si se
     decidió."""
+    if por_devolver(s, b.envio_id):
+        return "POR_DEVOLVER"
+    if devuelto_en_parte(s, b.envio_id):
+        return "DEVUELTO_EN_PARTE"
     if politica_del_envio(s, b.envio_id, datetime.now(UTC)).agotado:
         return "AGOTADO"
     if b.causa == _DANO:

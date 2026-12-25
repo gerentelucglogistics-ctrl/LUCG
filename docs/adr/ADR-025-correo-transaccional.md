@@ -32,6 +32,11 @@
    prod las carga jaras97. El envío sale de un subdominio verificado en Resend con sus registros DNS (DKIM/SPF) en
    Vercel DNS, donde vive el dominio.
 
+## Enmienda (2026-12-24, fase 4.1, ADR-035)
+La cola de notificaciones lleva también el correo del lote de devolución, que es informativo: la hora de envío solo arranca
+el plazo de aceptación en las notificaciones de un acta de recepción (punto 5), nunca en las de un lote. Proveedor,
+idempotencia y reintentos no cambian. Ver [ADR-035](ADR-035-devoluciones-lote-acta-y-recibo.md) §8.
+
 ## Alternativas descartadas
 - **SDK `resend`:** agrega `requests` como dependencia y no aporta nada sobre un POST JSON con `httpx`.
 - **Postmark:** muy buena entregabilidad, pero cuota gratuita menor; igual de válido si LUCG lo prefiere más adelante.

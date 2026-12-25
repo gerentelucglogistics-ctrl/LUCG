@@ -144,6 +144,8 @@ _BODEGA = frozenset(
         # Fase 3.4 (D-16, ADR-033 §9): bodega registra la decisión automática del retorno; las decisiones de
         # la consola exigen además el permiso de ruta `novedades.decidir` {S, C}.
         _T.NOVEDAD_DECISION,
+        # Fase 4.1 (D-07, ADR-035): bodega cierra el lote por la ruta con `devoluciones.armar`; DEVUELTO no.
+        _T.LOTE_DEVOLUCION,
     }
 )
 _REPARTIDOR = frozenset(
@@ -185,6 +187,13 @@ _COORDINADOR = _BODEGA | {
 )
 def test_reparto_d07(rol: str, esperados: frozenset[TipoEvento]) -> None:
     assert _permitidos(rol) == esperados
+
+
+def test_devolver_y_confirmar_son_permisos_distintos() -> None:
+    """D-07, D-11, T-4.1-01: bodega cierra el lote y no confirma el recibo."""
+    assert permiso_de_evento(_T.LOTE_DEVOLUCION) == "envios.devolver"
+    assert permiso_de_evento(_T.DEVUELTO) == "envios.confirmar_devolucion"
+    assert _T.DEVUELTO not in _permitidos("bodega")
 
 
 def test_superadministrador_registra_todo() -> None:

@@ -46,7 +46,7 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | envios.retornar | ✓ | ✓ | ✓ |  |  |  |  |
 | envios.faltante | ✓ | ✓ |  |  |  |  |  |
 | envios.decidir_novedad | ✓ | ✓ | ✓ |  |  |  |  |
-| envios.devolver | ✓ | ✓ |  |  |  |  |  |
+| envios.devolver | ✓ | ✓ | ✓ |  |  |  |  |
 | envios.transportador_tercero | ✓ | ✓ |  |  |  |  |  |
 | envios.siniestro | ✓ | ✓ |  |  |  |  |  |
 | recaudo.cobrar | ✓ | ✓ |  | ✓ |  |  |  |
@@ -81,6 +81,11 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | novedades.decidir | ✓ | ✓ |  |  |  |  |  |
 | conflictos.ver | ✓ | ✓ |  |  |  |  |  |
 | conflictos.resolver | ✓ | ✓ |  |  |  |  |  |
+| envios.confirmar_devolucion | ✓ | ✓ |  |  |  |  |  |
+| devoluciones.ver | ✓ | ✓ | ✓ |  |  |  |  |
+| devoluciones.armar | ✓ | ✓ | ✓ |  |  |  |  |
+| devoluciones.decidir | ✓ | ✓ |  |  |  |  |  |
+| devoluciones.confirmar | ✓ | ✓ |  |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -198,6 +203,24 @@ D-04 y D-05 de la fase 3.5 (ADR-034 §6). Solo internos (ámbito `lucg`); ningú
 - Bodega, repartidor y las cuentas no ven la bandeja (D-04). El repartidor sube las evidencias del ítem rechazado con
   `sync.eventos`, sin permiso nuevo.
 
+## Permisos de devoluciones (fase 4.1)
+
+D-01, D-07 y D-11 de la fase 4.1 (ADR-035 §11). Todos son solo internos (ámbito `lucg`); ningún rol externo los tiene:
+las cuentas no ven lotes hasta el portal (5.2).
+
+- `envios.devolver` (por evento, existente) suma a bodega: al cerrar el lote registra LOTE_DEVOLUCION por bulto. Bodega
+  devuelve solo por esa puerta, que exige además `devoluciones.armar`.
+- `envios.confirmar_devolucion` (por evento): registrar DEVUELTO con el recibo (superadministrador, coordinador). Es
+  distinto de `envios.devolver` para que bodega no pueda confirmar un recibo.
+- `devoluciones.ver`: ver lo «por devolver», los lotes y sus actas (superadministrador, coordinador, bodega).
+- `devoluciones.armar`: abrir o anular un lote, escanear o quitar bultos, cerrarlo y registrar su salida
+  (superadministrador, coordinador, bodega).
+- `devoluciones.decidir`: decidir la devolución de un envío y cancelarla antes del cierre del lote (superadministrador,
+  coordinador).
+- `devoluciones.confirmar`: registrar el recibo con el acta firmada, resolver sus diferencias y reenviar el correo
+  (superadministrador, coordinador). Exige además `envios.confirmar_devolucion`, o `envios.siniestro` si se
+  declara el siniestro.
+
 ## Permisos por evento
 
 Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EVENTO`, fase 2.2); la prueba
@@ -210,7 +233,9 @@ Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EV
   repartidor recibe la custodia, inicia ruta, registra intentos, reprograma y cobra recaudos. Desde la fase 2.4
   (D-02, ADR-027) bodega también crea envíos (`envios.crear`) para el envío de un sobrante, y desde la fase 3.1
   (D-08, ADR-029) asigna y desasigna (`envios.asignar`). Desde la fase 3.4 (D-16, ADR-033) bodega registra la
-  decisión automática de reintentar al escanear el retorno (`envios.decidir_novedad`).
+  decisión automática de reintentar al escanear el retorno (`envios.decidir_novedad`). Desde la fase 4.1 (D-07, ADR-035)
+  bodega registra LOTE_DEVOLUCION al cerrar el lote (`envios.devolver`); decidir la devolución y confirmar el recibo
+  (`envios.confirmar_devolucion`) siguen siendo del coordinador.
 - D-08: los roles externos (administrador, operador) solo crean y anulan guías de su cuenta; consulta no registra
   eventos. Un externo de una cuenta INACTIVA no registra nada, y todo `org_tipo` distinto de `lucg` cuenta como
   externo. Hoy D-08 solo corre con contexto interno: con el contexto de la propia cuenta la RLS no deja escribir
@@ -245,7 +270,7 @@ Fuente en código: `apps/api/app/modules/envios/permisos_evento.py` (`PERMISO_EV
 | RETORNO_BODEGA | envios.retornar |
 | FALTANTE | envios.faltante |
 | LOTE_DEVOLUCION | envios.devolver |
-| DEVUELTO | envios.devolver |
+| DEVUELTO | envios.confirmar_devolucion |
 | ENTREGA_TRANSPORTADOR_TERCERO | envios.transportador_tercero |
 | SINIESTRO | envios.siniestro |
 | ANULADO | envios.anular |

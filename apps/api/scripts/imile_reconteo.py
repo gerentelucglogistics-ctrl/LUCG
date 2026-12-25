@@ -282,6 +282,9 @@ def _conteos_reporte(datos: dict[str, Any]) -> dict[str, int]:
     Forma real (plan 05): `reporte.entregas.total`, `reporte.pendientes_al_corte` y las listas
     `reporte.vencidos` y `reporte.tarde`. Falla cerrado si falta alguna: comparar solo una parte (o nada)
     no puede dar diferencias=0.
+
+    `vencidos` suma también `reporte.vencidos_en_devolucion` (4.1): el reconteo sale de los archivos de IMILE,
+    que no saben de devoluciones. Ausente o null (mes congelado antes de 4.1) cuenta como vacío.
     """
     reporte = datos.get("reporte", datos)
     if not isinstance(reporte, dict):
@@ -293,6 +296,11 @@ def _conteos_reporte(datos: dict[str, Any]) -> dict[str, int]:
     for campo in ("vencidos", "tarde"):
         if isinstance(reporte.get(campo), list):
             conteos[campo] = len(reporte[campo])
+    en_devolucion = reporte.get("vencidos_en_devolucion")
+    if en_devolucion is not None and not isinstance(en_devolucion, list):
+        raise Fallo("vencidos_en_devolucion del reporte no es una lista")
+    if "vencidos" in conteos:
+        conteos["vencidos"] += len(en_devolucion or [])
     if "pendientes_al_corte" in reporte:
         conteos["pendientes_al_corte"] = int(reporte["pendientes_al_corte"])
     faltan = [c for c in ("entregas", "vencidos", "tarde", "pendientes_al_corte") if c not in conteos]

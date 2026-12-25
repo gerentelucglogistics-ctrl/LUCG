@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useState } from "react";
 
 /** Idempotency-Key y hora del dispositivo de una intención (reglas 4 y 7). */
 export type Intencion = { clave: string; hora: string };
@@ -7,16 +7,31 @@ export type Intencion = { clave: string; hora: string };
  * Clave de un formulario por su cuerpo: reintentar el mismo cuerpo reusa la clave y la hora del primer intento; otro
  * cuerpo es otra intención y lleva clave y hora nuevas. Así un intento que pasó en la API sin que llegara la respuesta
  * no deja la clave atada a datos que el operador ya cambió (la API rechaza una clave con otro cuerpo).
+ *
+ * Donde el formulario sigue montado después de un éxito hay que llamar `olvidar(clave)`: la misma acción hecha otra vez
+ * es otra intención, y con la clave vieja la API repetiría la respuesta guardada sin hacer nada.
  */
-export function useIntencion(): (cuerpo: unknown) => Intencion {
-  const ultima = useRef<(Intencion & { cuerpo: string }) | null>(null);
-  return (cuerpo) => {
+export function useIntencion(): UsoIntencion {
+  const [intencion] = useState(crearIntencion);
+  return intencion;
+}
+
+type UsoIntencion = ((cuerpo: unknown) => Intencion) & { olvidar: (clave: string) => void };
+
+function crearIntencion(): UsoIntencion {
+  let ultima: (Intencion & { cuerpo: string }) | null = null;
+  const intencion = (cuerpo: unknown) => {
     const texto = JSON.stringify(cuerpo);
-    if (ultima.current?.cuerpo !== texto) {
-      ultima.current = { cuerpo: texto, clave: crypto.randomUUID(), hora: new Date().toISOString() };
+    if (ultima?.cuerpo !== texto) {
+      ultima = { cuerpo: texto, clave: crypto.randomUUID(), hora: new Date().toISOString() };
     }
-    return { clave: ultima.current.clave, hora: ultima.current.hora };
+    return { clave: ultima.clave, hora: ultima.hora };
   };
+  /** Por clave: el éxito de un envío no descarta una intención posterior. */
+  const olvidar = (clave: string) => {
+    if (ultima?.clave === clave) ultima = null;
+  };
+  return Object.assign(intencion, { olvidar });
 }
 
 /** Hex de SHA-256 sobre bytes. */

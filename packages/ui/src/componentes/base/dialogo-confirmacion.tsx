@@ -15,6 +15,8 @@ export type PropsDialogoConfirmacion = {
   textoConfirmar: string;
   variante: "principal" | "peligro";
   pideMotivo?: boolean;
+  /** Tope de caracteres del motivo. */
+  maxMotivo?: number;
   alConfirmar: (motivo?: string) => void;
   apilado?: boolean;
 };
@@ -28,6 +30,7 @@ export function DialogoConfirmacion({
   textoConfirmar,
   variante,
   pideMotivo = false,
+  maxMotivo,
   alConfirmar,
   apilado,
 }: PropsDialogoConfirmacion) {
@@ -52,6 +55,7 @@ export function DialogoConfirmacion({
             <AreaTexto
               etiqueta="Motivo"
               ayuda={`Escribe al menos ${MIN_MOTIVO} caracteres.`}
+              maxLength={maxMotivo}
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
               tamano={apilado ? "pwa" : "consola"}

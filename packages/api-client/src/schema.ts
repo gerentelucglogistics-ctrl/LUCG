@@ -127,7 +127,9 @@ export interface paths {
          * @description Envío con bultos, referencias y eventos en orden (hora_servidor, id); 404 si no es visible.
          *
          *     Un usuario de cuenta recibe la vista reducida: sin ids internos de actor, dispositivo, ubicación ni
-         *     custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema).
+         *     custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema). La devolución
+         *     (tarjeta, marca y acciones) solo llega a quien tiene `devoluciones.ver`; quién la recibió y su
+         *     observación, solo a quien tiene `devoluciones.confirmar`.
          */
         get: operations["detalle_api_v1_envios__envio_id__get"];
         put?: never;
@@ -640,7 +642,7 @@ export interface paths {
         };
         /**
          * Resumen
-         * @description Conteos de pendientes por rango, vencidos, tarde, sin plazo y la multa total estimada.
+         * @description Conteos de pendientes por rango, vencidos, en devolución, tarde, sin plazo y la multa total.
          */
         get: operations["resumen_api_v1_seguimiento_resumen_get"];
         put?: never;
@@ -700,7 +702,7 @@ export interface paths {
         };
         /**
          * Vencimientos
-         * @description Página de vencidos y entregados tarde con retraso y multa; la multa total es del conjunto filtrado.
+         * @description Página de vencidos, vencidos en devolución y tarde; la multa total es del conjunto filtrado.
          */
         get: operations["vencimientos_api_v1_seguimiento_vencimientos_get"];
         put?: never;
@@ -2656,6 +2658,546 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devoluciones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Por Devolver
+         * @description Envíos por devolver, el decidido antes primero.
+         */
+        get: operations["devoluciones_por_devolver"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/motivos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Motivos
+         * @description Motivos del catálogo; con `en_uso`, los de los envíos por devolver, causas incluidas.
+         */
+        get: operations["devoluciones_motivos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/cuentas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cuentas
+         * @description Cuentas para el filtro y para abrir un lote (bodega no tiene `cuentas.ver`).
+         */
+        get: operations["devoluciones_cuentas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Lotes
+         * @description Lotes, el más reciente primero.
+         */
+        get: operations["devoluciones_lotes"];
+        put?: never;
+        /**
+         * Abrir Lote
+         * @description Abre el lote de una cuenta (404 CUENTA_NO_ENCONTRADA; 409 LOTE_YA_ABIERTO, con `extra.lote_id` y
+         *     `extra.numero`, o CUENTA_SIN_DEVOLUCIONES).
+         */
+        post: operations["devoluciones_abrir_lote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver Lote
+         * @description Ficha del lote, con su acta si ya se cerró (404 LOTE_NO_ENCONTRADO; 500 INTEGRIDAD_LOTE). Quién
+         *     recibió, solo con `devoluciones.confirmar`.
+         */
+        get: operations["devoluciones_lote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/faltantes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Faltantes Lote
+         * @description Envíos con bultos por escanear, los incompletos primero (404).
+         */
+        get: operations["devoluciones_faltantes_lote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/bultos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bultos Lote
+         * @description Bultos del lote con su situación de hoy (404).
+         */
+        get: operations["devoluciones_bultos_lote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pdf Lote
+         * @description URL firmada (300 s) del PDF del acta (404; 409 LOTE_SIN_ACTA o PDF_EN_PROCESO).
+         */
+        get: operations["devoluciones_pdf_lote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/exportacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exportar Lote
+         * @description El lote cerrado en .xlsx (404; 409 LOTE_SIN_ACTA; 500 INTEGRIDAD_LOTE).
+         */
+        get: operations["devoluciones_exportar_lote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/consulta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Consultar
+         * @description Resultado por código (SE_PUEDE, YA_POR_DEVOLVER, EN_DEVOLUCION, NO_DEVOLVIBLE, AMBIGUO o
+         *     NO_ENCONTRADO), sin escribir.
+         */
+        post: operations["devoluciones_consultar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/marcas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Marcar
+         * @description Marca los que se puedan (422 MOTIVO_REQUERIDO, MOTIVO_INVALIDO u OBSERVACION_REQUERIDA, sin marcar
+         *     ninguno).
+         */
+        post: operations["devoluciones_marcar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/envios/{envio_id}/propuesta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Propuesta
+         * @description Lo que pasaría al devolver el envío (404 ENVIO_NO_ENCONTRADO).
+         */
+        get: operations["devoluciones_propuesta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/envios/{envio_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decidir
+         * @description Deja el envío por devolver, sin eventos (409 NO_DEVOLVIBLE o YA_POR_DEVOLVER; 422 MOTIVO_REQUERIDO,
+         *     MOTIVO_INVALIDO u OBSERVACION_REQUERIDA).
+         */
+        post: operations["devoluciones_decidir"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/envios/{envio_id}/cancelacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancelar
+         * @description Cancela la devolución y saca sus bultos del lote abierto (409 NO_POR_DEVOLVER).
+         */
+        post: operations["devoluciones_cancelar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/cierre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cerrar Lote
+         * @description Cierra el lote y emite el acta, o no escribe nada (404; 409 LOTE_NO_ABIERTO, LOTE_VACIO o LOTE_CAMBIO,
+         *     con `extra.bultos`). Confirma y DESPUÉS encola el PDF; la misma clave vuelve a encolarlo, que repara un
+         *     encolado perdido.
+         */
+        post: operations["devoluciones_cerrar_lote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/anulacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Anular Lote
+         * @description Anula un lote abierto; sus envíos siguen por devolver (404; 409 LOTE_NO_ABIERTO).
+         */
+        post: operations["devoluciones_anular_lote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/referencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Referencia Lote
+         * @description Cambia o borra la referencia de devolución del aliado (404; 409 LOTE_TERMINADO).
+         */
+        post: operations["devoluciones_referencia_lote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/lecturas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leer En Lote
+         * @description AGREGADO, YA_EN_LOTE, OTRA_CUENTA, NO_POR_DEVOLVER, NO_DEVOLVIBLE, AMBIGUO, LEER_CODIGO_BULTO o
+         *     NO_ENCONTRADO; solo el primero agrega (404; 409 LOTE_NO_ABIERTO o LOTE_LLENO, con `extra.tope`).
+         */
+        post: operations["devoluciones_leer_en_lote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/bultos/{bulto_id}/retiro": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quitar Del Lote
+         * @description Saca un bulto del lote abierto (404 BULTO_NO_ESTA_EN_LOTE; 409 LOTE_NO_ABIERTO).
+         */
+        post: operations["devoluciones_quitar_del_lote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/salida": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Salida Lote
+         * @description Registra la salida o deja el lote listo para recoger (404; 409 SALIDA_NO_PERMITIDA; 422
+         *     HORA_SALIDA_INVALIDA). Confirma y DESPUÉS encola el correo a la cuenta.
+         */
+        post: operations["devoluciones_salida_lote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/notificacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reenviar Correo Lote
+         * @description Notificación nueva de un lote cuyos correos fallaron todos (404; 409 LOTE_SIN_SALIDA,
+         *     NOTIFICACION_YA_ENVIADA o SIN_DESTINATARIOS). Confirma y DESPUÉS encola su envío; la misma clave devuelve
+         *     la misma sin encolar otra vez.
+         */
+        post: operations["devoluciones_reenviar_correo_lote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/acta-firmada": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subir Acta Firmada
+         * @description Sube la foto (JPEG, 512 KB) o el PDF (5 MB) del acta firmada (404; 413; 422 ARCHIVO_INVALIDO).
+         *
+         *     No exige `Idempotency-Key`: la ruta en Storage sale del contenido, así que reenviar los mismos bytes
+         *     escribe el mismo objeto y devuelve lo mismo.
+         */
+        post: operations["devoluciones_subir_acta_firmada"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/por-confirmar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Por Confirmar
+         * @description Todos los bultos del lote que un recibo puede traer, sin paginar; ninguno si no ha salido (404).
+         */
+        get: operations["devoluciones_por_confirmar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/recibos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar Recibo
+         * @description Los bultos recibidos quedan devueltos al remitente, o no se escribe nada (404; 409 RECIBO_NO_PERMITIDO
+         *     o BULTOS_CAMBIARON, con `extra.bultos`; 422 ACTA_FIRMADA_NO_ENCONTRADA o FECHA_RECIBO_INVALIDA).
+         */
+        post: operations["devoluciones_registrar_recibo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/recibos/{recibo_id}/acta-firmada": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Url Acta Firmada
+         * @description URL firmada (300 s) del acta firmada de un recibo (404 RECIBO_NO_ENCONTRADO).
+         */
+        get: operations["devoluciones_url_acta_firmada"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devoluciones/lotes/{lote_id}/bultos/{bulto_id}/siniestro": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Declarar Siniestro
+         * @description El bulto queda siniestrado, haya o no un recibo del lote (404 LOTE_NO_ENCONTRADO o
+         *     BULTO_NO_ESTA_EN_LOTE; 409 SINIESTRO_NO_PERMITIDO). No genera ningún cargo (D-18).
+         */
+        post: operations["devoluciones_declarar_siniestro"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2674,6 +3216,16 @@ export interface components {
             filtro_cuenta_id?: string | null;
             /** Filtro Zona Id */
             filtro_zona_id?: string | null;
+        };
+        /** AbrirLoteIn */
+        AbrirLoteIn: {
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Referencia Aliado */
+            referencia_aliado?: string | null;
         };
         /**
          * AceptacionIn
@@ -2788,6 +3340,40 @@ export interface components {
             notificacion: components["schemas"]["NotificacionActaOut"] | null;
         };
         /**
+         * ActaFirmadaOut
+         * @description El archivo subido: los dos valores viajan después con el recibo.
+         */
+        ActaFirmadaOut: {
+            /** Archivo Sha256 */
+            archivo_sha256: string;
+            /**
+             * Archivo Mime
+             * @enum {string}
+             */
+            archivo_mime: "image/jpeg" | "application/pdf";
+        };
+        /**
+         * ActaLoteOut
+         * @description El acta emitida al cerrar, con la huella ya verificada.
+         */
+        ActaLoteOut: {
+            /** Numero */
+            numero: number;
+            /**
+             * Cerrada En
+             * Format: date-time
+             */
+            cerrada_en: string;
+            /** Cerrada Por Nombre */
+            cerrada_por_nombre: string | null;
+            /** Envios */
+            envios: number;
+            /** Bultos */
+            bultos: number;
+            /** Huella */
+            huella: string;
+        };
+        /**
          * ActaOut
          * @description Un acta emitida, sin renglones. `totales` son los de la relación al cerrar; `vence_en` es null hasta
          *     que la notificación sale (D-12).
@@ -2881,6 +3467,11 @@ export interface components {
             /** Motivo */
             motivo: string;
         };
+        /** AnularLoteIn */
+        AnularLoteIn: {
+            /** Motivo */
+            motivo: string;
+        };
         /**
          * AsignacionIn
          * @description Asignar un bulto a la hoja (ASIGNADO). La `Idempotency-Key` la genera la consola por lectura. Sin datos
@@ -2965,6 +3556,19 @@ export interface components {
             danados: number;
         };
         /**
+         * AvanceLoteOut
+         * @description Las tres cifras del lote abierto (D-07): bultos leídos, bultos por devolver de la cuenta que faltan y
+         *     envíos con algún bulto leído y otro por leer (D-03).
+         */
+        AvanceLoteOut: {
+            /** En Lote */
+            en_lote: number;
+            /** Por Escanear */
+            por_escanear: number;
+            /** Envios Incompletos */
+            envios_incompletos: number;
+        };
+        /**
          * AvisoBultoOut
          * @description Aviso de un bulto cuyo estado cambió desde el rechazo (Pitfall 6), o informativo de WR-05.
          */
@@ -2978,7 +3582,7 @@ export interface components {
              * Codigo
              * @enum {string}
              */
-            codigo: "YA_ENTREGADO" | "TERMINAL" | "EN_BODEGA" | "OTRA_HOJA" | "SIN_RELACION" | "TELEFONO_REVOCADO";
+            codigo: "YA_ENTREGADO" | "TERMINAL" | "EN_BODEGA" | "OTRA_HOJA" | "EN_DEVOLUCION" | "SIN_RELACION" | "TELEFONO_REVOCADO";
             estado: components["schemas"]["EstadoOperativo"];
         };
         /**
@@ -3028,6 +3632,11 @@ export interface components {
         };
         /** Body_bodega_subir_foto */
         Body_bodega_subir_foto: {
+            /** Archivo */
+            archivo: string;
+        };
+        /** Body_devoluciones_subir_acta_firmada */
+        Body_devoluciones_subir_acta_firmada: {
             /** Archivo */
             archivo: string;
         };
@@ -3114,6 +3723,19 @@ export interface components {
             bulto_id: string;
             estado: components["schemas"]["EstadoOperativo"];
         };
+        /** BultoDevolucionOut */
+        BultoDevolucionOut: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Codigo Mostrado */
+            codigo_mostrado: string;
+            /** Posicion */
+            posicion: string;
+            estado: components["schemas"]["EstadoOperativo"];
+        };
         /** BultoEnvioOut */
         BultoEnvioOut: {
             /**
@@ -3155,6 +3777,51 @@ export interface components {
             /** Municipio */
             municipio: string | null;
             estado: components["schemas"]["EstadoOperativo"];
+        };
+        /**
+         * BultoLoteOut
+         * @description Un bulto del lote con su situación de hoy (`estado_operativo` es el del bulto). Sin destinatario.
+         */
+        BultoLoteOut: {
+            estado_operativo: components["schemas"]["EstadoOperativo"];
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Referencia */
+            referencia: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado: string;
+            /** Motivo */
+            motivo: string;
+            /** Leido Por Nombre */
+            leido_por_nombre: string | null;
+            /**
+             * Leido En
+             * Format: date-time
+             */
+            leido_en: string;
+            /** Marcas */
+            marcas: ("DIFERENCIA" | "ENTREGADO_POR_IMILE")[];
+            /** Acciones */
+            acciones: "DECLARAR_SINIESTRO"[];
+            /** Estado Nombre */
+            readonly estado_nombre: string;
+            /**
+             * Grupo Panel
+             * @enum {string}
+             */
+            readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
+            /** Grupo Nombre */
+            readonly grupo_nombre: string;
         };
         /**
          * BultoNovedadOut
@@ -3234,6 +3901,11 @@ export interface components {
              * Format: uuid
              */
             vehiculo_id: string;
+        };
+        /** CancelarDevolucionIn */
+        CancelarDevolucionIn: {
+            /** Motivo */
+            motivo: string;
         };
         /**
          * CandidatoBultoOut
@@ -3595,6 +4267,33 @@ export interface components {
             firmada_el: string;
         };
         /**
+         * CodigoConsultadoOut
+         * @description Un código consultado. Sin envío (AMBIGUO o NO_ENCONTRADO) solo van `codigo` y `resultado`.
+         */
+        CodigoConsultadoOut: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "SE_PUEDE" | "YA_POR_DEVOLVER" | "EN_DEVOLUCION" | "NO_DEVOLVIBLE" | "AMBIGUO" | "NO_ENCONTRADO";
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Guia */
+            guia?: string | null;
+            /** Cuenta */
+            cuenta?: string | null;
+            /** Bultos */
+            bultos?: number | null;
+            /** Motivo */
+            motivo?: string | null;
+            /** Estado Nombre */
+            estado_nombre?: string | null;
+            /** Lote Numero */
+            lote_numero?: number | null;
+        };
+        /**
          * ConductorIn
          * @description Conductor autorizado (id de la ficha en `app.repartidores`, no del usuario: Pitfall 12).
          */
@@ -3776,6 +4475,19 @@ export interface components {
             resuelto_en: string | null;
             /** Acciones Permitidas */
             acciones_permitidas: ("APLICAR" | "DESCARTAR")[];
+        };
+        /** ConsultaDevolucionIn */
+        ConsultaDevolucionIn: {
+            /** Codigos */
+            codigos: string[];
+        };
+        /**
+         * ConsultaDevolucionOut
+         * @description En el orden de los códigos recibidos.
+         */
+        ConsultaDevolucionOut: {
+            /** Resultados */
+            resultados: components["schemas"]["CodigoConsultadoOut"][];
         };
         /**
          * ContactoCuenta
@@ -4094,6 +4806,26 @@ export interface components {
             zona: components["schemas"]["ZonaOut"];
         };
         /**
+         * CorreoLoteOut
+         * @description El correo del lote, sin las direcciones (T-4.1-34). `sin_correos`: falló y la cuenta sigue sin a quién
+         *     avisar.
+         */
+        CorreoLoteOut: {
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "PENDIENTE" | "ENVIADA" | "FALLIDA";
+            /** Enviada En */
+            enviada_en: string | null;
+            /** Codigo Error */
+            codigo_error: string | null;
+            /** Destinatarios */
+            destinatarios: number;
+            /** Sin Correos */
+            sin_correos: boolean;
+        };
+        /**
          * CuentaCambiosIn
          * @description Cambios de una cuenta; el tipo no se edita y lo que no viene no se toca (`model_fields_set`).
          */
@@ -4205,6 +4937,18 @@ export interface components {
             clausula_pendiente: boolean;
             /** Usa Conector */
             usa_conector: boolean;
+        };
+        /** CuentaPorDevolverOut */
+        CuentaPorDevolverOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
+            /** Envios Por Devolver */
+            envios_por_devolver: number;
         };
         /**
          * CuentaRelacionOut
@@ -4458,6 +5202,134 @@ export interface components {
             siguiente_fila: number | null;
         };
         /**
+         * DevolucionDelEnvioOut
+         * @description Tarjeta «Devolución» del detalle (fase 4.1; ADR-035): la decisión más reciente no cancelada, con su
+         *     lote, la salida y el último recibo de sus bultos. Lo que aún no existe va en null. `observacion` y
+         *     `recibido_por` solo con `devoluciones.confirmar`.
+         */
+        DevolucionDelEnvioOut: {
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "POR_DEVOLVER" | "EN_LOTE";
+            /** Motivo */
+            motivo: string;
+            /** Motivo Crc */
+            motivo_crc: string;
+            /** Observacion */
+            observacion: string | null;
+            /** Decidido Por Nombre */
+            decidido_por_nombre: string | null;
+            /**
+             * Decidido En
+             * Format: date-time
+             */
+            decidido_en: string;
+            /** Lote Id */
+            lote_id: string | null;
+            /** Lote Numero */
+            lote_numero: number | null;
+            /** Salida En */
+            salida_en: string | null;
+            /** Recibido Por */
+            recibido_por?: string | null;
+            /** Fecha Recibo */
+            fecha_recibo?: string | null;
+        };
+        /**
+         * DevolucionOut
+         * @description La decisión de devolver un envío. Es lo que se guarda para la idempotencia: sin la observación.
+         */
+        DevolucionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "POR_DEVOLVER" | "EN_LOTE" | "CANCELADA";
+            /** Motivo */
+            motivo: string;
+            /** Motivo Crc */
+            motivo_crc: string;
+            /**
+             * Decidido En
+             * Format: date-time
+             */
+            decidido_en: string;
+            /** Cancelado En */
+            cancelado_en?: string | null;
+        };
+        /**
+         * DevolverIn
+         * @description Decisión de devolver. `motivo_codigo` solo sin intento fallido (D-04).
+         */
+        DevolverIn: {
+            /** Motivo Codigo */
+            motivo_codigo?: string | null;
+            /** Observacion */
+            observacion?: string | null;
+        };
+        /**
+         * DiferenciaLoteOut
+         * @description Un bulto que salió y no llegó con el recibo (D-12); `desde` es la hora del primer recibo del lote.
+         */
+        DiferenciaLoteOut: {
+            estado_operativo: components["schemas"]["EstadoOperativo"];
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Referencia */
+            referencia: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado: string;
+            /** Motivo */
+            motivo: string;
+            /** Leido Por Nombre */
+            leido_por_nombre: string | null;
+            /**
+             * Leido En
+             * Format: date-time
+             */
+            leido_en: string;
+            /** Marcas */
+            marcas: ("DIFERENCIA" | "ENTREGADO_POR_IMILE")[];
+            /** Acciones */
+            acciones: "DECLARAR_SINIESTRO"[];
+            /**
+             * Desde
+             * Format: date-time
+             */
+            desde: string;
+            /** Estado Nombre */
+            readonly estado_nombre: string;
+            /**
+             * Grupo Panel
+             * @enum {string}
+             */
+            readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
+            /** Grupo Nombre */
+            readonly grupo_nombre: string;
+        };
+        /**
          * DispositivoIn
          * @description Lo que el teléfono informa de sí al registrarse (solo para que la consola lo reconozca).
          */
@@ -4641,6 +5513,17 @@ export interface components {
             referencias: components["schemas"]["ReferenciaOut"][];
             /** Eventos */
             eventos: components["schemas"]["EventoOut"][];
+            /**
+             * Por Devolver
+             * @default false
+             */
+            por_devolver: boolean;
+            /**
+             * Acciones Devolucion
+             * @default []
+             */
+            acciones_devolucion: ("DEVOLVER" | "CANCELAR")[];
+            devolucion?: components["schemas"]["DevolucionDelEnvioOut"] | null;
             /** Estado Nombre */
             readonly estado_nombre: string;
             /**
@@ -4791,6 +5674,8 @@ export interface components {
             corrige_evento_id: string | null;
             /** Causa Nombre */
             causa_nombre?: string | null;
+            /** Recibio Nombre */
+            recibio_nombre?: string | null;
         };
         /**
          * EvidenciaEntregaOut
@@ -4842,6 +5727,29 @@ export interface components {
             bulto_id: string;
             /** Observacion */
             observacion: string;
+        };
+        /**
+         * FaltanteLoteOut
+         * @description Un envío con bultos por escanear: `en_lote` de `bultos` cuenta solo los devolvibles (D-03).
+         */
+        FaltanteLoteOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Referencia */
+            referencia: string | null;
+            /** Motivo */
+            motivo: string;
+            /** En Lote */
+            en_lote: number;
+            /** Bultos */
+            bultos: number;
+            /** Incompleto */
+            incompleto: boolean;
         };
         /**
          * FaltanteOut
@@ -5428,6 +6336,8 @@ export interface components {
          *     - EN_PODER_REPARTIDOR (CR-02 de la revisión de 3.4): el bulto (REPROGRAMADO) sigue con el repartidor de
          *       `otra_hoja`; vuelve primero a bodega con el retorno del cierre de esa hoja. La API rechaza el ASIGNADO
          *       (409 EN_PODER_REPARTIDOR).
+         *     - POR_DEVOLVER (D-01 de 4.1, ADR-035 §3): el coordinador decidió devolver el envío; no se asigna ni se
+         *       mueve (409 POR_DEVOLVER) mientras no cancele la decisión. Con `otra_hoja` si el bulto ya está en otra.
          *     - `fecha_acordada` (D-08, D-10): en ASIGNABLE y EN_PODER_REPARTIDOR, la fecha acordada vigente con el
          *       destinatario; solo de referencia, no bloquea ni crea la hoja de ese día.
          *
@@ -5440,7 +6350,7 @@ export interface components {
              * Resultado
              * @enum {string}
              */
-            resultado: "ASIGNABLE" | "EN_ESTA_HOJA" | "EN_OTRA_HOJA" | "RETENIDO" | "NO_ASIGNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "AGOTADO" | "INTENTOS_AGOTADOS" | "EN_PODER_REPARTIDOR";
+            resultado: "ASIGNABLE" | "EN_ESTA_HOJA" | "EN_OTRA_HOJA" | "RETENIDO" | "NO_ASIGNABLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO" | "AGOTADO" | "INTENTOS_AGOTADOS" | "EN_PODER_REPARTIDOR" | "POR_DEVOLVER";
             /** Bulto Id */
             bulto_id?: string | null;
             /** Envio Id */
@@ -5625,6 +6535,44 @@ export interface components {
             hora_dispositivo: string;
         };
         /**
+         * LecturaLoteDevolucionOut
+         * @description Resultado de una lectura. Sin un bulto único no van guía, código, cuenta ni estado.
+         */
+        LecturaLoteDevolucionOut: {
+            /** En Lote */
+            en_lote: number;
+            /** Por Escanear */
+            por_escanear: number;
+            /** Envios Incompletos */
+            envios_incompletos: number;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "AGREGADO" | "YA_EN_LOTE" | "OTRA_CUENTA" | "NO_POR_DEVOLVER" | "NO_DEVOLVIBLE" | "AMBIGUO" | "LEER_CODIGO_BULTO" | "NO_ENCONTRADO";
+            /** Guia */
+            guia?: string | null;
+            /** Codigo Mostrado */
+            codigo_mostrado?: string | null;
+            /** Cuenta */
+            cuenta?: string | null;
+            /** Estado Nombre */
+            estado_nombre?: string | null;
+        };
+        /**
+         * LecturaLoteIn
+         * @description Una lectura del lector o la cámara al armar el lote.
+         */
+        LecturaLoteIn: {
+            /** Codigo */
+            codigo: string;
+            /**
+             * Hora Dispositivo
+             * Format: date-time
+             */
+            hora_dispositivo: string;
+        };
+        /**
          * LecturaOut
          * @description Resultado de una lectura (D-05, D-07, D-09).
          *
@@ -5776,6 +6724,159 @@ export interface components {
             /** En Poder Restante */
             en_poder_restante: string;
         };
+        /**
+         * LoteDetalleOut
+         * @description La ficha del lote; `envios` son los que tienen algún bulto dentro. `cambiaron`,
+         *     `envios_para_otro_lote` y `razones` son solo del lote abierto; `acta`,
+         *     solo del que ya se cerró; `pdf_listo` dice si ya se puede pedir su PDF. `salida` y `correo` faltan
+         *     mientras el lote no salga ni quede listo para recoger. `diferencias` es solo de CON_DIFERENCIAS;
+         *     `entregados_por_imile`, los que IMILE reportó entregados después de cerrar (D-15): el acta no cambia.
+         */
+        LoteDetalleOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Cuenta */
+            cuenta: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "CERRADO" | "LISTO_PARA_RECOGER" | "CON_SALIDA" | "CON_DIFERENCIAS" | "RECIBIDO" | "SIN_RECIBO" | "ANULADO";
+            /** Referencia Aliado */
+            referencia_aliado: string | null;
+            /**
+             * Abierto En
+             * Format: date-time
+             */
+            abierto_en: string;
+            /** Abierto Por Nombre */
+            abierto_por_nombre: string | null;
+            /** Cerrado En */
+            cerrado_en: string | null;
+            /** Anulado En */
+            anulado_en: string | null;
+            /** Motivo Anulacion */
+            motivo_anulacion: string | null;
+            /** Envios */
+            envios: number;
+            avance: components["schemas"]["AvanceLoteOut"];
+            /** Puede Cerrar */
+            puede_cerrar: boolean;
+            /** Razones */
+            razones: components["schemas"]["RazonCierreOut"][];
+            /** Cambiaron */
+            cambiaron: components["schemas"]["BultoLoteOut"][];
+            /** Envios Para Otro Lote */
+            envios_para_otro_lote: number;
+            acta: components["schemas"]["ActaLoteOut"] | null;
+            /** Pdf Listo */
+            pdf_listo: boolean;
+            salida: components["schemas"]["SalidaLoteOut"] | null;
+            correo: components["schemas"]["CorreoLoteOut"] | null;
+            /** Recibos */
+            recibos: components["schemas"]["ReciboLoteOut"][];
+            /** Diferencias */
+            diferencias: components["schemas"]["DiferenciaLoteOut"][];
+            /** Entregados Por Imile */
+            entregados_por_imile: components["schemas"]["BultoLoteOut"][];
+            /** Acciones Permitidas */
+            acciones_permitidas: ("ESCANEAR" | "CERRAR" | "ANULAR" | "REGISTRAR_SALIDA" | "CONFIRMAR_RECIBO" | "REENVIAR_CORREO" | "EDITAR_REFERENCIA")[];
+        };
+        /**
+         * LoteDevolucionAbiertoOut
+         * @description Lote abierto que ya tiene bultos del envío.
+         */
+        LoteDevolucionAbiertoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+        };
+        /**
+         * LoteFilaOut
+         * @description Un renglón de la lista de lotes.
+         */
+        LoteFilaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Cuenta */
+            cuenta: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "CERRADO" | "LISTO_PARA_RECOGER" | "CON_SALIDA" | "CON_DIFERENCIAS" | "RECIBIDO" | "SIN_RECIBO" | "ANULADO";
+            /** Referencia Aliado */
+            referencia_aliado: string | null;
+            /**
+             * Abierto En
+             * Format: date-time
+             */
+            abierto_en: string;
+            /** Cerrado En */
+            cerrado_en: string | null;
+            /** Salida En */
+            salida_en: string | null;
+            /** Bultos */
+            bultos: number;
+            /** Diferencias */
+            diferencias: number;
+        };
+        /**
+         * LoteResumenOut
+         * @description Cabecera de un lote. Es lo que se guarda para la idempotencia.
+         */
+        LoteResumenOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Cuenta */
+            cuenta: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTO" | "CERRADO" | "LISTO_PARA_RECOGER" | "CON_SALIDA" | "CON_DIFERENCIAS" | "RECIBIDO" | "SIN_RECIBO" | "ANULADO";
+            /** Referencia Aliado */
+            referencia_aliado: string | null;
+            /**
+             * Abierto En
+             * Format: date-time
+             */
+            abierto_en: string;
+        };
         /** LoteSyncIn */
         LoteSyncIn: {
             /**
@@ -5795,6 +6896,47 @@ export interface components {
             lote_id: string;
             /** Items */
             items: components["schemas"]["ItemSyncOut"][];
+        };
+        /** MarcaOut */
+        MarcaOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /**
+             * Resultado
+             * @enum {string}
+             */
+            resultado: "MARCADO" | "YA_POR_DEVOLVER" | "EN_DEVOLUCION" | "NO_DEVOLVIBLE" | "NO_ENCONTRADO";
+            /** Guia */
+            guia?: string | null;
+            /** Estado Nombre */
+            estado_nombre?: string | null;
+            /** Lote Numero */
+            lote_numero?: number | null;
+        };
+        /**
+         * MarcarIn
+         * @description Marcado de varios: `motivo_codigo` y `observacion` son para los envíos sin intento fallido (D-04).
+         */
+        MarcarIn: {
+            /** Envios */
+            envios: string[];
+            /** Motivo Codigo */
+            motivo_codigo?: string | null;
+            /** Observacion */
+            observacion?: string | null;
+        };
+        /**
+         * MarcasOut
+         * @description Resultado por envío, sin repetidos. Es lo que se guarda para la idempotencia.
+         */
+        MarcasOut: {
+            /** Marcados */
+            marcados: number;
+            /** Envios */
+            envios: components["schemas"]["MarcaOut"][];
         };
         /**
          * MiDispositivoOut
@@ -5832,6 +6974,44 @@ export interface components {
         MotivoCuentaIn: {
             /** Motivo */
             motivo: string;
+        };
+        /**
+         * MotivoDerivadoOut
+         * @description Motivo que sale del último intento fallido; `texto` es solo para mostrar.
+         */
+        MotivoDerivadoOut: {
+            /** Motivo */
+            motivo: string;
+            /** Motivo Crc */
+            motivo_crc: string;
+            /** Texto */
+            texto: string;
+        };
+        /**
+         * MotivoDevolucionOut
+         * @description Motivo del catálogo para un envío sin intento fallido.
+         */
+        MotivoDevolucionOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Exige Observacion */
+            exige_observacion: boolean;
+        };
+        /**
+         * MotivoFiltroOut
+         * @description `valor` («ORIGEN:CODIGO») es el del filtro de la lista: OTRO existe en los dos catálogos.
+         */
+        MotivoFiltroOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /** Exige Observacion */
+            exige_observacion: boolean;
+            /** Valor */
+            valor: string;
         };
         /**
          * MotivoOut
@@ -6034,6 +7214,10 @@ export interface components {
             ultimo_intento_en: string | null;
             /** Decisiones Permitidas */
             decisiones_permitidas: ("REINTENTAR" | "INTENTO_EXTRA" | "REPROGRAMAR")[];
+            /** Por Devolver */
+            por_devolver: boolean;
+            /** Acciones Devolucion */
+            acciones_devolucion: ("DEVOLVER" | "CANCELAR")[];
         };
         /**
          * ObjecionIn
@@ -6127,6 +7311,17 @@ export interface components {
             /** Items */
             items: components["schemas"]["ActaOut"][];
         };
+        /** PaginaBultosLote */
+        PaginaBultosLote: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["BultoLoteOut"][];
+        };
         /** PaginaCargosOut */
         PaginaCargosOut: {
             /** Total */
@@ -6160,6 +7355,17 @@ export interface components {
             conteos: components["schemas"]["ConteosEquivalenciasOut"];
             /** Items */
             items: components["schemas"]["EquivalenciaOut"][];
+        };
+        /** PaginaFaltantesLote */
+        PaginaFaltantesLote: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["FaltanteLoteOut"][];
         };
         /**
          * PaginaHallazgosOut
@@ -6200,6 +7406,17 @@ export interface components {
             /** Items */
             items: components["schemas"]["ImportacionOut"][];
         };
+        /** PaginaLotes */
+        PaginaLotes: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["LoteFilaOut"][];
+        };
         /** PaginaPendientesOut */
         PaginaPendientesOut: {
             /**
@@ -6219,6 +7436,17 @@ export interface components {
             limite: number;
             /** Items */
             items: components["schemas"]["PendienteOut"][];
+        };
+        /** PaginaPorDevolver */
+        PaginaPorDevolver: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["PorDevolverOut"][];
         };
         /**
          * PaginaRelacionesOut
@@ -6389,6 +7617,77 @@ export interface components {
             huella: string | null;
         };
         /**
+         * PorDevolverOut
+         * @description Un envío por devolver. `motivo` es solo el nombre.
+         */
+        PorDevolverOut: {
+            estado_operativo: components["schemas"]["EstadoOperativo"];
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Referencia */
+            referencia: string | null;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Cuenta */
+            cuenta: string;
+            /** Bultos */
+            bultos: number;
+            /** Motivo */
+            motivo: string;
+            /** Decidido Por Nombre */
+            decidido_por_nombre: string | null;
+            /**
+             * Decidido En
+             * Format: date-time
+             */
+            decidido_en: string;
+            lote: components["schemas"]["LoteDevolucionAbiertoOut"] | null;
+            /** Acciones Devolucion */
+            acciones_devolucion: ("DEVOLVER" | "CANCELAR")[];
+            /** Estado Nombre */
+            readonly estado_nombre: string;
+            /**
+             * Grupo Panel
+             * @enum {string}
+             */
+            readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
+            /** Grupo Nombre */
+            readonly grupo_nombre: string;
+        };
+        /**
+         * PropuestaDevolucionOut
+         * @description Lo que pasaría al devolver el envío (D-03): no se eligen bultos sueltos.
+         */
+        PropuestaDevolucionOut: {
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia */
+            guia: string;
+            /** Cuenta */
+            cuenta: string;
+            /** Total Bultos */
+            total_bultos: number;
+            /** Bultos Que Entran */
+            bultos_que_entran: components["schemas"]["BultoDevolucionOut"][];
+            /** Bultos Que No */
+            bultos_que_no: components["schemas"]["BultoDevolucionOut"][];
+            motivo_derivado: components["schemas"]["MotivoDerivadoOut"] | null;
+            /** Motivos */
+            motivos: components["schemas"]["MotivoDevolucionOut"][];
+            lote: components["schemas"]["LoteDevolucionAbiertoOut"] | null;
+        };
+        /**
          * PruebaEntregaOut
          * @description Prueba de entrega (HP-06) con el documento enmascarado (D-10) y las marcas derivadas del GPS.
          */
@@ -6469,6 +7768,16 @@ export interface components {
             /** Evidencias Pendientes */
             evidencias_pendientes: number;
         };
+        /** RazonCierreOut */
+        RazonCierreOut: {
+            /**
+             * Codigo
+             * @enum {string}
+             */
+            codigo: "VACIO" | "INCOMPLETOS" | "CAMBIARON";
+            /** Cantidad */
+            cantidad: number;
+        };
         /** ReasignarEquivalenciaIn */
         ReasignarEquivalenciaIn: {
             /** Repartidor Id */
@@ -6537,6 +7846,89 @@ export interface components {
             nombre: string;
         };
         /**
+         * ReciboIn
+         * @description Lo que la cuenta firmó (D-11). Los bultos que falten siguen en devolución (D-12).
+         */
+        ReciboIn: {
+            /** Archivo Sha256 */
+            archivo_sha256: string;
+            /**
+             * Archivo Mime
+             * @enum {string}
+             */
+            archivo_mime: "image/jpeg" | "application/pdf";
+            /** Recibio Nombre */
+            recibio_nombre: string;
+            /**
+             * Fecha Recibo
+             * Format: date
+             */
+            fecha_recibo: string;
+            /** Bultos */
+            bultos: string[];
+        };
+        /**
+         * ReciboLoteOut
+         * @description Un recibo en la ficha del lote. `recibio_nombre` solo con `devoluciones.confirmar`.
+         */
+        ReciboLoteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Registrado En
+             * Format: date-time
+             */
+            registrado_en: string;
+            /** Bultos */
+            bultos: number;
+            /** Recibio Nombre */
+            recibio_nombre: string | null;
+            /** Fecha Recibo */
+            fecha_recibo: string | null;
+        };
+        /**
+         * ReciboOut
+         * @description El recibo registrado, sin el nombre de quien recibió.
+         */
+        ReciboOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Lote Id
+             * Format: uuid
+             */
+            lote_id: string;
+            /**
+             * Fecha Recibo
+             * Format: date
+             */
+            fecha_recibo: string;
+            /** Bultos */
+            bultos: number;
+        };
+        /**
+         * ReenvioLoteOut
+         * @description La notificación que queda por enviar.
+         */
+        ReenvioLoteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Lote Id
+             * Format: uuid
+             */
+            lote_id: string;
+        };
+        /**
          * ReenvioOut
          * @description Notificación del acta en curso tras pedir el reenvío (la nueva o la PENDIENTE que ya había).
          */
@@ -6551,6 +7943,14 @@ export interface components {
              * Format: uuid
              */
             acta_id: string;
+        };
+        /**
+         * ReferenciaLoteIn
+         * @description La referencia de devolución del aliado (D-17); `null` o en blanco la borra.
+         */
+        ReferenciaLoteIn: {
+            /** Referencia Aliado */
+            referencia_aliado: string | null;
         };
         /** ReferenciaOut */
         ReferenciaOut: {
@@ -6918,6 +8318,8 @@ export interface components {
             tarde: components["schemas"]["FilaCorteImile"][];
             multa: components["schemas"]["MultaOut"];
             aviso: components["schemas"]["AvisoDatosOut"];
+            /** Vencidos En Devolucion */
+            vencidos_en_devolucion?: components["schemas"]["FilaCorteImile"][] | null;
         };
         /**
          * ReporteImportacionOut
@@ -7117,6 +8519,8 @@ export interface components {
             pendientes_sin_llegada: number;
             /** Vencidos */
             vencidos: number;
+            /** Vencidos En Devolucion */
+            vencidos_en_devolucion: number;
             /** Entregados Tarde */
             entregados_tarde: number;
             /** Sin Plazo */
@@ -7212,6 +8616,10 @@ export interface components {
             dias_retenido: number;
             zona_actual: components["schemas"]["ZonaOut"] | null;
             zona_propuesta: components["schemas"]["ZonaOut"] | null;
+            /** Por Devolver */
+            por_devolver: boolean;
+            /** Acciones Devolucion */
+            acciones_devolucion: ("DEVOLVER" | "CANCELAR")[];
         };
         /**
          * RetornoIn
@@ -7248,7 +8656,7 @@ export interface components {
              */
             decision_automatica: boolean;
             /** Motivo Sin Decision */
-            motivo_sin_decision?: ("AGOTADO" | "DANO" | "SIN_ZONA") | null;
+            motivo_sin_decision?: ("AGOTADO" | "DANO" | "SIN_ZONA" | "POR_DEVOLVER" | "DEVUELTO_EN_PARTE") | null;
             /** Aviso Telefono */
             aviso_telefono?: "ITEMS_SIN_SUBIR" | null;
         };
@@ -7309,6 +8717,49 @@ export interface components {
             /** Hora Dispositivo */
             hora_dispositivo?: string | null;
         };
+        /**
+         * SalidaLoteIn
+         * @description Cómo vuelve el lote a la cuenta (D-09). Con LUCG_ENVIA va la hora de salida. Con CUENTA_RECOGE no hay
+         *     transportador y la hora solo se manda cuando ya estaba listo y la cuenta lo recogió.
+         */
+        SalidaLoteIn: {
+            /**
+             * Modalidad
+             * @enum {string}
+             */
+            modalidad: "LUCG_ENVIA" | "CUENTA_RECOGE";
+            /** Transportador */
+            transportador?: string | null;
+            /** Placa */
+            placa?: string | null;
+            /** Guia Transportador */
+            guia_transportador?: string | null;
+            /** Salida En */
+            salida_en?: string | null;
+        };
+        /**
+         * SalidaLoteOut
+         * @description La salida registrada; `salida_en` falta mientras está listo para recoger.
+         */
+        SalidaLoteOut: {
+            /**
+             * Modalidad
+             * @enum {string}
+             */
+            modalidad: "LUCG_ENVIA" | "CUENTA_RECOGE";
+            /** Transportador */
+            transportador: string | null;
+            /** Placa */
+            placa: string | null;
+            /** Guia Transportador */
+            guia_transportador: string | null;
+            /** Listo En */
+            listo_en: string | null;
+            /** Salida En */
+            salida_en: string | null;
+            /** Registrada Por Nombre */
+            registrada_por_nombre: string | null;
+        };
         /** Salud */
         Salud: {
             /** Status */
@@ -7321,6 +8772,16 @@ export interface components {
             version: string;
             /** Env */
             env: string;
+        };
+        /**
+         * SiniestroIn
+         * @description El bulto que no llegó (D-12). El valor lo cobra la cuenta y admite 0; nunca se propone uno.
+         */
+        SiniestroIn: {
+            /** Valor Cobrado */
+            valor_cobrado: number | string;
+            /** Motivo */
+            motivo: string;
         };
         /**
          * SobranteCreadoOut
@@ -7677,6 +9138,21 @@ export interface components {
             estado_bulto: components["schemas"]["EstadoOperativo"];
         };
         /**
+         * UrlActaFirmadaOut
+         * @description URL firmada de solo lectura de la foto o el PDF del acta firmada.
+         */
+        UrlActaFirmadaOut: {
+            /** Url */
+            url: string;
+            /** Expira En Segundos */
+            expira_en_segundos: number;
+            /**
+             * Archivo Mime
+             * @enum {string}
+             */
+            archivo_mime: "image/jpeg" | "application/pdf";
+        };
+        /**
          * UrlFotoOut
          * @description URL firmada de solo lectura de una foto de la relación.
          */
@@ -7701,6 +9177,16 @@ export interface components {
          * @description URL firmada del PDF del conteo en el bucket privado de actas.
          */
         UrlPdfConteoOut: {
+            /** Url */
+            url: string;
+            /** Expira En Segundos */
+            expira_en_segundos: number;
+        };
+        /**
+         * UrlPdfLoteOut
+         * @description URL firmada de solo lectura del PDF del acta de devolución.
+         */
+        UrlPdfLoteOut: {
             /** Url */
             url: string;
             /** Expira En Segundos */
@@ -7860,7 +9346,7 @@ export interface components {
         };
         /**
          * VencimientoOut
-         * @description Un envío vencido (pendiente pasado el plazo) o entregado tarde.
+         * @description Un envío vencido (pendiente pasado el plazo), vencido en devolución o entregado tarde.
          */
         VencimientoOut: {
             estado_operativo: components["schemas"]["EstadoOperativo"];
@@ -7877,7 +9363,7 @@ export interface components {
              * Tipo
              * @enum {string}
              */
-            tipo: "VENCIDO" | "TARDE";
+            tipo: "VENCIDO" | "VENCIDO_EN_DEVOLUCION" | "TARDE";
             /** Llegada */
             llegada: string | null;
             /**
@@ -7904,6 +9390,12 @@ export interface components {
             municipio_codigo: string | null;
             /** Marcas */
             marcas: string[];
+            /** Por Devolver */
+            por_devolver: boolean;
+            /** Lote Id */
+            lote_id: string | null;
+            /** Lote Numero */
+            lote_numero: number | null;
             /** Estado Nombre */
             readonly estado_nombre: string;
             /**
@@ -9359,7 +10851,7 @@ export interface operations {
     vencimientos_xlsx_api_v1_seguimiento_vencimientos_xlsx_get: {
         parameters: {
             query: {
-                tipo?: ("VENCIDO" | "TARDE") | null;
+                tipo?: ("VENCIDO" | "VENCIDO_EN_DEVOLUCION" | "TARDE") | null;
                 fecha_desde?: string | null;
                 fecha_hasta?: string | null;
                 cuenta_id: string;
@@ -9395,7 +10887,7 @@ export interface operations {
     vencimientos_api_v1_seguimiento_vencimientos_get: {
         parameters: {
             query: {
-                tipo?: ("VENCIDO" | "TARDE") | null;
+                tipo?: ("VENCIDO" | "VENCIDO_EN_DEVOLUCION" | "TARDE") | null;
                 fecha_desde?: string | null;
                 fecha_hasta?: string | null;
                 posicion?: number;
@@ -13039,6 +14531,966 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    devoluciones_por_devolver: {
+        parameters: {
+            query?: {
+                cuenta_id?: string | null;
+                motivo?: string | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaPorDevolver"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_motivos: {
+        parameters: {
+            query?: {
+                en_uso?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotivoFiltroOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_cuentas: {
+        parameters: {
+            query?: {
+                con_lotes?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaPorDevolverOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_lotes: {
+        parameters: {
+            query?: {
+                cuenta_id?: string | null;
+                estado?: ("ABIERTO" | "CERRADO" | "LISTO_PARA_RECOGER" | "CON_SALIDA" | "CON_DIFERENCIAS" | "RECIBIDO" | "SIN_RECIBO" | "ANULADO") | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaLotes"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_abrir_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbrirLoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoteResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoteDetalleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_faltantes_lote: {
+        parameters: {
+            query?: {
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaFaltantesLote"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_bultos_lote: {
+        parameters: {
+            query?: {
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaBultosLote"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_pdf_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlPdfLoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_exportar_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_consultar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsultaDevolucionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsultaDevolucionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_marcar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarcarIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarcasOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_propuesta: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                envio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropuestaDevolucionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_decidir: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                envio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DevolverIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevolucionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_cancelar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                envio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelarDevolucionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevolucionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_cerrar_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoteResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_anular_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnularLoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoteResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_referencia_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenciaLoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoteResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_leer_en_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LecturaLoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LecturaLoteDevolucionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_quitar_del_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                lote_id: string;
+                bulto_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvanceLoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_salida_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalidaLoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoteResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_reenviar_correo_lote: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReenvioLoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_subir_acta_firmada: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_devoluciones_subir_acta_firmada"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActaFirmadaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_por_confirmar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BultoLoteOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_registrar_recibo: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                lote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReciboIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReciboOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_url_acta_firmada: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                recibo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlActaFirmadaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    devoluciones_declarar_siniestro: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                lote_id: string;
+                bulto_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiniestroIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoteResumenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

@@ -309,6 +309,18 @@ class EnPoderRepartidor(ErrorDominio):
         )
 
 
+class PorDevolver(ErrorDominio):
+    """El coordinador decidió devolver el envío: no se asigna a una hoja ni se decide otra cosa sobre su
+    novedad hasta que cancele la devolución (D-01 de 4.1, ADR-035 §3). En toda puerta. 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "POR_DEVOLVER",
+            "El envío está por devolver: no se asigna a una hoja de ruta",
+            status=409,
+        )
+
+
 class FechaAcordadaInvalida(ErrorDominio):
     """La fecha acordada no es una fecha YYYY-MM-DD entre el día del hecho (Bogotá) y los 7 días siguientes
     (D-08, A6). 422."""

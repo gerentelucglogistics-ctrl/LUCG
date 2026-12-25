@@ -365,6 +365,24 @@ describe("CierreRuta: legalización del recaudo (D-13, D-14)", () => {
     expect(screen.getByText("LUCG-002: ya estaba legalizado.")).toBeInTheDocument();
   });
 
+  it("legalizar otra vez los mismos envíos tras una respuesta lleva otra clave", async () => {
+    responder(cierre(RECAUDO));
+    const respuesta = {
+      resultados: [{ envio_id: "e3", resultado: "NO_ES_DE_ESTA_HOJA" }],
+      total_legalizado: "0",
+      en_poder_restante: "60000",
+    };
+    postear({ [LEGALIZAR]: [respuesta, respuesta] });
+    abrir(hoja(), CAJA);
+    await userEvent.click(await screen.findByRole("button", { name: "Legalizar" }));
+    await screen.findByText("LUCG-003: no se cobró en esta hoja.");
+    await userEvent.click(screen.getByRole("button", { name: "Legalizar" }));
+    await waitFor(() => expect(llamadas(LEGALIZAR)).toHaveLength(2));
+    const [primera, segunda] = llamadas(LEGALIZAR);
+    expect(segunda.body).toEqual(primera.body);
+    expect(segunda.params.header["Idempotency-Key"]).not.toBe(primera.params.header["Idempotency-Key"]);
+  });
+
   it("NO_ES_DE_ESTA_HOJA se muestra por envío", async () => {
     responder(cierre(RECAUDO));
     postear({

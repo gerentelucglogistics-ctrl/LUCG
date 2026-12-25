@@ -103,6 +103,7 @@ from app.modules.envios.derivacion import (
     inicial_envio,
     leer_correccion,
 )
+from app.modules.envios.devolucion import por_devolver
 from app.modules.envios.errores import (
     BultoNoEncontrado,
     CodigoDeOtroEnvio,
@@ -125,6 +126,7 @@ from app.modules.envios.errores import (
     MotivoInvalido,
     NoLoTienes,
     PayloadInvalido,
+    PorDevolver,
     ReglasContratoInvalidas,
     ZonaDistinta,
     ZonaInvalida,
@@ -567,9 +569,10 @@ def _validar_rutas(
 
     - ASIGNADO: `{hoja_ruta_id, vehiculo_id, repartidor_id}` de una hoja existente no CERRADA,
       ningún bulto afectado bajo custodia de un repartidor (EnPoderRepartidor 409, CR-02: un REPROGRAMADO
-      vuelve primero a bodega) y el envío sin intentos agotados en el día de la hoja
-      (`envios.intentos.politica_del_envio` con `momento_del_dia(hoja.fecha, hora del servidor)`, CR-01; si
-      no, IntentosAgotados 409; D-06). Un intento extra posterior al último fallido lo deja asignar (A5).
+      vuelve primero a bodega), el envío no está por devolver (PorDevolver 409; D-01 de 4.1, ADR-035 §3)
+      ni tiene los intentos agotados en el día de la hoja (IntentosAgotados 409; D-06;
+      `envios.intentos.politica_del_envio` con `momento_del_dia(hoja.fecha, hora del servidor)`, CR-01).
+      Un intento extra posterior al último fallido lo deja asignar (A5).
     - DESASIGNADO: `hoja_ruta_id` = la hoja vigente de cada bulto; sin hoja vigente (ASIGNADO por
       CORRECCION o sembrado sin payload) se libera sin `hoja_ruta_id`.
     - CUSTODIA_REPARTIDOR desde ASIGNADO: `{hoja_ruta_id, vehiculo_id}` de la hoja vigente del bulto (sin
@@ -607,6 +610,10 @@ def _validar_rutas(
         # bodega por RETORNO_BODEGA; si no, la hoja de origen cerraría sin resolverlo).
         if any(resultado.previos[i].custodia_tipo is TipoCustodia.REPARTIDOR for i in resultado.afectados):
             raise EnPoderRepartidor()
+        # D-01 de 4.1, T-4.1-07: toda puerta. El envío ya está bloqueado, y quien decide devolver o cancela
+        # también lo bloquea. Antes que los intentos: el intento extra no saca de una devolución.
+        if por_devolver(s, envio.id):
+            raise PorDevolver()
         # D-06, T-3.4-16: toda puerta; CR-01: en el día de la hoja, no «ahora» (la de mañana se llena hoy).
         if politica_del_envio(s, envio.id, momento_del_dia(hoja.fecha, ctx.hora)).agotado:
             raise IntentosAgotados()

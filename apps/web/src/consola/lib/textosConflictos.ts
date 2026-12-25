@@ -134,7 +134,7 @@ export function textoMotivoConflicto(codigo: string): string {
 }
 
 /**
- * Aviso de un bulto (`AvisoBultoOut.codigo`); lo calcula la API. Los cuatro primeros dicen cómo cambió el bulto desde el
+ * Aviso de un bulto (`AvisoBultoOut.codigo`); lo calcula la API. Los cinco primeros dicen cómo cambió el bulto desde el
  * rechazo; SIN_RELACION y TELEFONO_REVOCADO (WR-05) son informativos y no bloquean Aplicar ni Descartar.
  */
 const AVISOS: Record<CodigoAviso, (bulto: string) => string> = {
@@ -142,6 +142,7 @@ const AVISOS: Record<CodigoAviso, (bulto: string) => string> = {
   TERMINAL: (bulto) => `El bulto ${bulto} ya terminó su recorrido.`,
   EN_BODEGA: (bulto) => `El bulto ${bulto} ya volvió a bodega.`,
   OTRA_HOJA: (bulto) => `El bulto ${bulto} está ahora en otra hoja de ruta.`,
+  EN_DEVOLUCION: (bulto) => `El bulto ${bulto} está en un lote de devolución.`,
   SIN_RELACION: (bulto) => `Este repartidor no tenía el bulto ${bulto} asignado.`,
   TELEFONO_REVOCADO: () => "El teléfono estaba desactivado cuando se reportó.",
 };

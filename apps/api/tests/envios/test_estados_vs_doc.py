@@ -143,6 +143,15 @@ def test_filas_de_cierre_y_segunda_visita_de_3_4() -> None:
         assert "por confirmar" not in d.condicion, (desde, ev)
 
 
+def test_lote_devolucion_desde_recibido_bodega_de_4_1() -> None:
+    """D-14 (ADR-035): se devuelve sin clasificar, custodia igual; nunca desde la calle ni un terminal."""
+    u, e, lote = ActorTipo.USUARIO, EstadoOperativo, TipoEvento.LOTE_DEVOLUCION
+    (d,) = MATRIZ[(e.RECIBIDO_BODEGA, lote, u)]
+    assert (d.hacia, d.custodia) == (e.EN_DEVOLUCION, IGUAL)
+    for desde in (e.ASIGNADO, e.EN_RUTA, e.ENTREGADO):
+        assert (desde, lote, u) not in MATRIZ, desde
+
+
 def test_casos_de_borde_del_conector_no_estan_en_la_matriz() -> None:
     """D-12: la derivación los trata como conflicto."""
     c = ActorTipo.CONECTOR

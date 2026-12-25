@@ -71,7 +71,7 @@ export function Tabla<T>({ columnas, filas, claveFila, alActivarFila, etiqueta }
             {columnas.map((c) => (
               <div key={c.clave} className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="text-muted">{c.titulo}</span>
-                <span className={cn("text-ink", c.numerica && "tabular-nums")}>{c.celda(fila)}</span>
+                <span className={cn("min-w-0 break-words text-ink", c.numerica && "tabular-nums")}>{c.celda(fila)}</span>
               </div>
             ))}
           </li>

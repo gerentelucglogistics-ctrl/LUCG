@@ -71,6 +71,9 @@ class ReporteImile(BaseModel):
     # D-01 de 1.3 medido dentro del periodo hasta el corte (`calculado_en` = corte); entra en la huella.
     # La hora del congelado vive en la fila (`cerrado_en`), no aquí.
     aviso: AvisoDatosOut
+    # Vencidos al corte en devolución, aparte de `vencidos`; la multa suma los tres grupos.
+    # None: mes congelado antes de 4.1 (ADR-035 §10).
+    vencidos_en_devolucion: list[FilaCorteImile] | None = None
 
 
 class HuellaReporteImile(BaseModel):

@@ -19,6 +19,7 @@ from app.modules.bodega.esquemas import DesbloqueoIn, RetencionIn, RetenidoOut
 from app.modules.bodega.retenidos import dias_retenido, listar_retenidos
 from tests.envios.conftest import Actores
 from tests.fabricas_bodega import EnvioBultos, crear_conteo, crear_envio_bultos, renglon_conteo
+from tests.fabricas_devoluciones import sembrar_por_devolver
 from tests.recepcion.conftest import crear_cuenta_relacion
 
 HORA = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
@@ -169,6 +170,25 @@ def test_retenidos_desbloqueado_sale_y_ultimo_motivo(
     _retener(s, bodega, e, motivo="OTRO", observacion="Dirección incompleta")
     renglones = _listar(s, cuenta_directo)
     assert [(r.motivo, r.observacion) for r in renglones] == [("OTRO", "Dirección incompleta")] * 2
+
+
+def test_retenidos_acciones_de_devolucion(
+    sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID, bodega: Principal
+) -> None:
+    """D-05 de 4.1: los dos renglones de un envío traen la misma marca y las mismas acciones."""
+    s = sesion_lucg
+    e = crear_envio_bultos(s, cuenta_directo, n=2, actores=actores)
+    otro = crear_envio_bultos(s, cuenta_directo, n=1, actores=actores)
+    _retener(s, bodega, e)
+    _retener(s, bodega, otro)
+
+    def marcas() -> list[tuple[uuid.UUID, bool, list[str]]]:
+        return [(r.envio_id, r.por_devolver, list(r.acciones_devolucion)) for r in _listar(s, cuenta_directo)]
+
+    sin_decidir = (False, ["DEVOLVER"])
+    assert marcas() == [(e.envio_id, *sin_decidir)] * 2 + [(otro.envio_id, *sin_decidir)]
+    sembrar_por_devolver(s, e.envio_id, actores["coordinador"])
+    assert marcas() == [(e.envio_id, True, ["CANCELAR"])] * 2 + [(otro.envio_id, *sin_decidir)]
 
 
 @pytest.mark.parametrize(

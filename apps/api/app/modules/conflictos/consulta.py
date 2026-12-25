@@ -51,6 +51,7 @@ _AVISO_POR_ESTADO: dict[str, CodigoAviso] = {
     _E.ENTREGADO_TRANSPORTADOR_TERCERO.value: "TERMINAL",
     _E.DEVUELTO_BODEGA.value: "EN_BODEGA",
     _E.DISPONIBLE_ASIGNACION.value: "EN_BODEGA",
+    _E.EN_DEVOLUCION.value: "EN_DEVOLUCION",
 }
 #: Estados en que el bulto está en una hoja: si es otra que la del conflicto, aviso OTRA_HOJA.
 _EN_HOJA = frozenset({_E.ASIGNADO.value, _E.EN_PODER_REPARTIDOR.value, _E.EN_RUTA.value})

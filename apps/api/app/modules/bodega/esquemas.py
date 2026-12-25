@@ -10,6 +10,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, StrictBool, StringConstraints, model_validator
 
+from app.modules.envios.devolucion import AccionDevolucion
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.recepcion.esquemas import MAX_OBSERVACION, CodigoLeido, FotoId, Observacion
@@ -250,6 +251,9 @@ class RetenidoOut(BaseModel):
     dias_retenido: int
     zona_actual: ZonaOut | None
     zona_propuesta: ZonaOut | None
+    #: D-05 de 4.1: marca y acciones del envío (`envios.devolucion`), iguales en todos sus renglones.
+    por_devolver: bool
+    acciones_devolucion: list[AccionDevolucion]
 
 
 class PaginaRetenidos(BaseModel):

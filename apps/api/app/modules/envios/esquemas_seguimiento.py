@@ -14,7 +14,8 @@ from pydantic import BaseModel
 from app.modules.envios.esquemas import ConEstadoPresentado, HoraUTC
 
 EstadoMulta = Literal["CALCULADA", "POR_CONFIRMAR"]
-TipoVencimiento = Literal["VENCIDO", "TARDE"]
+# VENCIDO_EN_DEVOLUCION: vencido con el envío EN_DEVOLUCION; la multa corre hasta el recibo (ADR-035 §10).
+TipoVencimiento = Literal["VENCIDO", "VENCIDO_EN_DEVOLUCION", "TARDE"]
 OrigenNovedad = Literal["DESTINATARIO", "REMITENTE"]
 
 
@@ -40,7 +41,9 @@ class ResumenOut(AvisoDatosOut):
     # Siempre las 5 claves de `vencimientos.RANGOS`, también en 0.
     pendientes_por_rango: dict[str, int]
     pendientes_sin_llegada: int
+    # Los vencidos en devolución van aparte: no cuentan en `vencidos` (ADR-035 §10).
     vencidos: int
+    vencidos_en_devolucion: int
     entregados_tarde: int
     sin_plazo: int
     multa: MultaOut
@@ -69,7 +72,7 @@ class PaginaPendientesOut(AvisoDatosOut):
 
 
 class VencimientoOut(ConEstadoPresentado):
-    """Un envío vencido (pendiente pasado el plazo) o entregado tarde."""
+    """Un envío vencido (pendiente pasado el plazo), vencido en devolución o entregado tarde."""
 
     envio_id: uuid.UUID
     guia_lucg: str
@@ -86,6 +89,11 @@ class VencimientoOut(ConEstadoPresentado):
     origen_novedad: OrigenNovedad | None
     municipio_codigo: str | None
     marcas: list[str]
+    # Decisión de devolver que rige, sin lote cerrado todavía (ADR-035 §1).
+    por_devolver: bool
+    # Lote de devolución cerrado más reciente del envío.
+    lote_id: uuid.UUID | None
+    lote_numero: int | None
 
 
 class PaginaVencimientosOut(AvisoDatosOut):

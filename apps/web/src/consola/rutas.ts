@@ -20,6 +20,7 @@ import {
   UserCog,
   Users,
   TriangleAlert,
+  Undo2,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -34,10 +35,12 @@ import Clasificar from "./pantallas/Clasificar";
 import Conteo from "./pantallas/Conteo";
 import { Conflictos, DetalleConflicto } from "./pantallas/Conflictos";
 import Conteos from "./pantallas/Conteos";
+import { Devoluciones } from "./pantallas/Devoluciones";
 import Equivalencias from "./pantallas/Equivalencias";
 import Diagnostico from "./pantallas/Diagnostico";
 import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Liquidacion from "./pantallas/Liquidacion";
+import LoteDevolucion from "./pantallas/LoteDevolucion";
 import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
 import { HojaRuta } from "./pantallas/HojaRuta";
@@ -45,6 +48,7 @@ import { HojasRuta } from "./pantallas/HojasRuta";
 import Novedades from "./pantallas/Novedades";
 import NuevoEnvio from "./pantallas/NuevoEnvio";
 import Recepcion from "./pantallas/Recepcion";
+import ReciboDevolucion from "./pantallas/ReciboDevolucion";
 import Relacion from "./pantallas/Relacion";
 import Relaciones from "./pantallas/Relaciones";
 import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
@@ -168,6 +172,26 @@ export const rutasConsola: RutaConsola[] = [
     seccion: "Bodega",
     Pantalla: Conteo,
     permiso: "inventario.contar",
+    oculta: true,
+  },
+  // Devoluciones (4.1, D-07): vale para cualquier cuenta, por eso no lleva conector. Las de detalle van ocultas.
+  { path: "bodega/devoluciones", texto: "Devoluciones", Icono: Undo2, seccion: "Bodega", Pantalla: Devoluciones, permiso: "devoluciones.ver" },
+  {
+    path: "bodega/devoluciones/lotes/:id",
+    texto: "Lote de devolución",
+    Icono: Undo2,
+    seccion: "Bodega",
+    Pantalla: LoteDevolucion,
+    permiso: "devoluciones.ver",
+    oculta: true,
+  },
+  {
+    path: "bodega/devoluciones/lotes/:id/recibo",
+    texto: "Confirmar recibo",
+    Icono: Undo2,
+    seccion: "Bodega",
+    Pantalla: ReciboDevolucion,
+    permiso: "devoluciones.confirmar",
     oculta: true,
   },
   // Rutas (fase 3.1, hojas de ruta y vehículos (ADR-029)): después de Bodega, con la que comparte el armado de las hojas;

@@ -304,6 +304,30 @@ def test_ningun_externo_ni_bodega_ve_conflictos() -> None:
     assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_3_5)
 
 
+NUEVOS_4_1 = {
+    "envios.confirmar_devolucion": {_S, _C},
+    "devoluciones.ver": {_S, _C, _B},
+    "devoluciones.armar": {_S, _C, _B},
+    "devoluciones.decidir": {_S, _C},
+    "devoluciones.confirmar": {_S, _C},
+}
+
+
+def test_permisos_de_devoluciones() -> None:
+    """Fase 4.1 (D-07, D-11, ADR-035, T-4.1-01): bodega arma y cierra el lote (`envios.devolver` por evento);
+    decidir la devolución y confirmar el recibo son del coordinador. El repartidor no participa."""
+    assert PERMISOS["envios.devolver"] == {_S, _C, _B}
+    for permiso, quienes in NUEVOS_4_1.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    assert permisos_de([_R]).isdisjoint({*NUEVOS_4_1, "envios.devolver"})
+
+
+def test_ningun_externo_tiene_permisos_de_devoluciones() -> None:
+    """T-4.1-01: las cuentas no ven ni tocan lotes de devolución hasta 5.2."""
+    assert permisos_de(EXTERNOS).isdisjoint({*NUEVOS_4_1, "envios.devolver"})
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p

@@ -73,10 +73,17 @@ def _desescapar(cadena: bytes) -> bytes:
     return re.sub(rb"\\([0-7]{1,3}|.)", reemplazar, cadena, flags=re.S)
 
 
+def _flujos(datos: bytes) -> list[bytes]:
+    """Los flujos del PDF, cortados por su `/Length`. Buscar el salto antes de `endstream` le quitaba un
+    byte al flujo comprimido que termina en `\\r`, y el texto de la página se perdía (1 de cada 256)."""
+    inicios = re.finditer(rb"/Length (\d+)[^>]*>>\s*?stream\r?\n", datos)
+    return [datos[m.end() : m.end() + int(m.group(1))] for m in inicios]
+
+
 def _texto_pdf(datos: bytes) -> list[str]:
     """Texto del PDF decodificado con cada CMap ToUnicode (uno por fuente): una cadena por fuente."""
     flujos = [datos]
-    for crudo in re.findall(rb"stream\r?\n(.*?)\r?\nendstream", datos, re.S):
+    for crudo in _flujos(datos):
         try:
             flujos.append(zlib.decompress(crudo))
         except zlib.error:
@@ -147,6 +154,13 @@ def test_contenido_rechaza_version_y_tipo_desconocidos() -> None:
 
 
 # --- PDF ---------------------------------------------------------------------------------------------------
+
+
+def test_leer_un_flujo_que_termina_en_retorno_de_carro() -> None:
+    """La lectura del PDF en las pruebas no depende de con qué byte termine el flujo comprimido."""
+    crudo = next(z for i in range(256) if (z := zlib.compress(b"pagina" + bytes([i]))).endswith(b"\r"))
+    pdf = b"1 0 obj\n<</Filter /FlateDecode /Length %d>>\nstream\n%s\nendstream\nendobj" % (len(crudo), crudo)
+    assert _flujos(pdf) == [crudo]
 
 
 def test_pdf_empieza_por_cabecera_y_es_determinista() -> None:

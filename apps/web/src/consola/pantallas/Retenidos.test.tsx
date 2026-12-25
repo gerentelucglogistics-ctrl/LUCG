@@ -35,6 +35,8 @@ function retenido(extra: Record<string, unknown> = {}) {
     dias_retenido: 9,
     zona_actual: null,
     zona_propuesta: null,
+    por_devolver: false,
+    acciones_devolucion: [],
     ...extra,
   };
 }
@@ -49,6 +51,7 @@ function responder(lista: unknown = { data: { total: 1, renglones: [retenido()] 
     if (ruta === "/api/v1/cuentas") return { data: undefined, error: { title: "PERMISO_DENEGADO" }, response: { status: 403 } };
     if (ruta === "/api/v1/bodega/cuentas") return cuentasBodega;
     if (ruta === "/api/v1/bodega/motivos-bloqueo") return { data: MOTIVOS };
+    if (ruta === "/api/v1/devoluciones/envios/{envio_id}/propuesta") return { data: { lote: { id: "l7", numero: 7 } } };
     if (ruta === "/api/v1/bodega/retenidos") return typeof lista === "function" ? lista() : lista;
     if (ruta === "/api/v1/bodega/envios/{envio_id}/zona") return { data: { zona_actual: null, zona_propuesta: null, requiere_zona: false } };
     return { data: {} };
@@ -198,5 +201,59 @@ describe("Retenidos", () => {
     responder();
     abrir();
     expect(await screen.findByText(/Sin conexión/)).toBeInTheDocument();
+  });
+});
+
+describe("Retenidos: devolver (4.1, D-05)", () => {
+  const conAcciones = (...acciones: string[]) => ({
+    data: { total: 1, renglones: [retenido({ acciones_devolucion: acciones, por_devolver: acciones.includes("CANCELAR") })] },
+  });
+
+  it("la columna se llama «Acciones», conserva «Desbloquear» y suma «Devolver»", async () => {
+    permisos = ["envios.desbloquear", "devoluciones.decidir"];
+    responder(conAcciones("DEVOLVER"));
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Bultos retenidos" });
+    await within(tabla).findByRole("button", { name: "Devolver LUCG-0001" });
+    expect(within(tabla).getByRole("columnheader", { name: "Acciones" })).toBeInTheDocument();
+    expect(within(tabla).getByRole("button", { name: "Desbloquear LUCG-0001-1" })).toBeInTheDocument();
+    expect(within(tabla).queryByText("Por devolver")).not.toBeInTheDocument();
+  });
+
+  it("por devolver: insignia bajo el motivo y «Cancelar devolución», que nombra el lote", async () => {
+    permisos = ["devoluciones.decidir"];
+    responder(conAcciones("CANCELAR"));
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Bultos retenidos" });
+    expect(within(tabla).getByText("Por devolver")).toBeInTheDocument();
+    const cancelar = await within(tabla).findByRole("button", { name: "Cancelar devolución LUCG-0001" });
+    expect(within(tabla).queryByRole("button", { name: /Desbloquear/ })).not.toBeInTheDocument();
+    await userEvent.click(cancelar);
+    expect(await within(screen.getByRole("alertdialog")).findByText(/Se quita del lote N\.º 7\./)).toBeInTheDocument();
+  });
+
+  it("sin ninguno de los dos permisos no hay columna de acciones, pero sí la insignia", async () => {
+    permisos = ["envios.bloquear"];
+    responder(conAcciones("CANCELAR"));
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Bultos retenidos" });
+    await waitFor(() => expect(GET.mock.calls.some((c) => c[0] === "/api/v1/yo")).toBe(true));
+    expect(within(tabla).getByText("Por devolver")).toBeInTheDocument();
+    expect(within(tabla).queryByRole("columnheader", { name: "Acciones" })).not.toBeInTheDocument();
+    expect(within(tabla).queryByRole("button")).not.toBeInTheDocument();
+  });
+});
+
+describe("Retenidos con la API anterior a 4.1", () => {
+  it("sin los campos de devolución se ve igual que antes", async () => {
+    permisos = ["envios.desbloquear", "devoluciones.decidir"];
+    const anterior: Record<string, unknown> = { ...retenido() };
+    delete anterior.por_devolver;
+    delete anterior.acciones_devolucion;
+    responder({ data: { total: 1, renglones: [anterior] } });
+    abrir();
+    const tabla = await screen.findByRole("table", { name: "Bultos retenidos" });
+    expect(await within(tabla).findByRole("button", { name: "Desbloquear LUCG-0001-1" })).toBeInTheDocument();
+    expect(within(tabla).queryByRole("button", { name: /Devolver|devolución/ })).not.toBeInTheDocument();
   });
 });

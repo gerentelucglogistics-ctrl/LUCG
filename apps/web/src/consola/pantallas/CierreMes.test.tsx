@@ -217,6 +217,44 @@ describe("Cierre de mes: verificación y reporte", () => {
   });
 });
 
+describe("Cierre de mes: vencidos en devolución al corte (D-16)", () => {
+  const CIFRA = "Vencidos en devolución al corte";
+  const fila = (n: number) => ({ ...REPORTE.reporte.vencidos[0]!, guia: `IMD${n}`, guia_lucg: `LUCG-D${n}`, retraso_dias: n });
+  const conGrupo = (grupo: unknown) => ({ ...REPORTE, reporte: { ...REPORTE.reporte, vencidos_en_devolucion: grupo } });
+
+  it("con envíos en el grupo pinta la cifra y la tabla con las columnas de «Vencidos al corte»", async () => {
+    datos.reporte = conGrupo([fila(1), fila(2)]);
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    expect(screen.getByText(CIFRA).nextSibling).toHaveTextContent("2");
+    const columnas = (nombre: string) =>
+      within(screen.getByRole("table", { name: nombre }))
+        .getAllByRole("columnheader")
+        .map((c) => c.textContent);
+    expect(columnas("Vencidos en devolución")).toEqual(columnas("Vencidos al corte"));
+    expect(within(screen.getByRole("table", { name: "Vencidos en devolución" })).getByText("IMD2")).toBeInTheDocument();
+  });
+
+  it("un mes sin casos muestra la cifra en 0 y ninguna tabla del grupo", async () => {
+    datos.reporte = conGrupo([]);
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    expect(screen.getByText(CIFRA).nextSibling).toHaveTextContent("0");
+    expect(screen.queryByRole("table", { name: "Vencidos en devolución" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["null", conGrupo(null)],
+    ["ausente", REPORTE],
+  ])("un mes congelado antes, con el grupo %s, no pinta cifra ni tabla", async (_, reporte) => {
+    datos.reporte = reporte;
+    renderCierre("/consola/imile/cierre/2026-11?cuenta=c1");
+    await cierreListo();
+    expect(screen.queryByText(CIFRA)).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Vencidos en devolución" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Cierre de mes: cerrar", () => {
   it("confirma sin motivo, llama al POST y muestra CERRADO, quién, cuándo y la huella", async () => {
     POST.mockImplementation(async () => {

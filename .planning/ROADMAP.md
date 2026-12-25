@@ -923,12 +923,45 @@ Plans:
 **Hito**: H4 Cierre del MVP
 **Goal**: Devoluciones a aliado y a IMILE con acta
 **Depends on**: Phase 3.5
-**Requirements**: TBD (hito H4: R50–R54)
+**Requirements**: R50
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 4.1. Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
+  1. El coordinador decide «Devolver» desde Novedades, Retenidos, el detalle del envío o una lista de guías, con motivo, y puede cancelar mientras el lote no se cierre; un envío por devolver no se asigna a una hoja de ruta por ninguna puerta.
+  2. Bodega arma por escaneo un lote de una sola cuenta; al cerrarlo, todos sus bultos pasan juntos a EN_DEVOLUCION y se emite un acta congelada con huella, en PDF y con su Excel, sin datos personales.
+  3. Se registra la salida del lote y la cuenta recibe un solo correo informativo con el acta, sin plazo ni aceptación tácita.
+  4. Un bulto queda DEVUELTO_REMITENTE solo con el acta firmada adjunta, quién recibió y la fecha; si salen 20 y se reciben 19, el que falta sigue EN_DEVOLUCION como diferencia hasta que aparece o se declara el siniestro.
+  5. Una entrega que IMILE reporta sobre un bulto en devolución lo deja ENTREGADO y el lote lo avisa, sin cambiar el acta.
+  6. Los vencidos en devolución salen en un grupo aparte en el tablero y en el cierre de mes, su multa corre hasta el recibo (por confirmar: gerencia) y los meses ya cerrados no cambian.
+  7. La devolución no genera cargos y todo el flujo pasa en dev con el contrato de API en verde.
 
-**Plans**: TBD
+Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
+
+**Plans:** 20/22 plans executed
+
+Plans:
+
+- [x] 04.1-01-PLAN.md — (ola 1) ADR-035, fila RECIBIDO_BODEGA → EN_DEVOLUCION, permisos y glosario
+- [x] 04.1-02-PLAN.md — (ola 1) migración 0029 aplicada en local, RLS, catálogo de motivos y tipos
+- [x] 04.1-03-PLAN.md — (ola 2) «por devolver» bloquea la asignación; retorno, novedades y conflictos lo respetan
+- [x] 04.1-04-PLAN.md — (ola 3) módulo devoluciones: motivos, proponer, decidir y cancelar
+- [x] 04.1-05-PLAN.md — (ola 3) marca, acciones y datos de la devolución en Novedades, Retenidos y el envío (API)
+- [x] 04.1-06-PLAN.md — (ola 3) vencidos en devolución, corte de mes, Excel y reconteo
+- [x] 04.1-07-PLAN.md — (ola 4) marcar varios envíos, lista «Por devolver», motivos y cuentas
+- [x] 04.1-08-PLAN.md — (ola 5) lote abierto: abrir, leer, quitar, anular y consultar
+- [x] 04.1-09-PLAN.md — (ola 6) cierre del lote, acta congelada, concurrencia y tope de bultos medido
+- [x] 04.1-10-PLAN.md — (ola 7) PDF en el worker y Excel del lote
+- [x] 04.1-11-PLAN.md — (ola 8) salida del lote y correo a la cuenta sin plazo
+- [x] 04.1-12-PLAN.md — (ola 9) recibo con acta firmada, diferencias, siniestro y entregas de IMILE
+- [x] 04.1-13-PLAN.md — (ola 10) cliente regenerado, consultas, textos y componentes compartidos
+- [x] 04.1-14-PLAN.md — (ola 11) diálogos y acciones en Novedades, Retenidos y el envío (consola)
+- [x] 04.1-15-PLAN.md — (ola 11) tablero y cierre de mes con vencidos en devolución
+- [x] 04.1-16-PLAN.md — (ola 12) pantalla «Devoluciones» y «Marcar envíos»
+- [x] 04.1-17-PLAN.md — (ola 13) lote abierto en la consola
+- [x] 04.1-18-PLAN.md — (ola 14) lote cerrado en la consola: acta, salida, correo y diferencias
+- [x] 04.1-19-PLAN.md — (ola 14) confirmar el recibo en la consola
+- [x] 04.1-20-PLAN.md — (ola 15) e2e del flujo completo, con 20 bultos y 19 recibidos
+- [ ] 04.1-21-PLAN.md — (ola 16) suite local desde cero, ciclo 1 en dev, migración y tope comprobados
+- [ ] 04.1-22-PLAN.md — (ola 17) trazabilidad, ciclo de documentos y promover-prod
 
 ### Phase 4.2: Reporte diario a cuentas; exportación de facturables
 

@@ -133,6 +133,19 @@ def descargar(bucket: str, ruta: str) -> bytes:
     return r.content
 
 
+def existe(bucket: str, ruta: str) -> bool:
+    """Si el objeto está en el bucket, por sus metadatos: sin descargarlo."""
+    base, cabeceras = _base_y_cabeceras()
+    try:
+        r = _cliente.get(f"{base}/object/info/{bucket}/{ruta}", headers=cabeceras)
+        if _no_existe(r):
+            return False
+        r.raise_for_status()
+    except httpx.HTTPError:
+        raise StorageNoDisponible() from None
+    return True
+
+
 def firmar_lectura(bucket: str, ruta: str, segundos: int) -> str:
     """URL absoluta de solo lectura válida `segundos` (T-2.3-16: los servicios usan 300 s).
 

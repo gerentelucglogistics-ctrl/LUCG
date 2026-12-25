@@ -21,9 +21,10 @@
 Antes de escribir (`validar_decision`, puro): un envío sin INTENTO_FALLIDO o sin bultos que admitan la
 decisión → SIN_NOVEDAD (o NO_REINTENTABLE si los suyos siguen en la calle, para toda decisión); con los
 intentos agotados (`politica_del_envio`), REINTENTAR y REPROGRAMAR → INTENTOS_AGOTADOS sin eventos (D-06,
-D-16, T-3.4-43b): primero el intento extra con motivo. `decisiones_permitidas` aplica la misma validación a
-cada decisión y es lo que `GET /novedades` devuelve por fila (WR-08 de la revisión de 3.4): la consola no
-repite estas reglas.
+D-16, T-3.4-43b): primero el intento extra con motivo. Un envío por devolver no admite ninguna
+decisión (POR_DEVOLVER 409; D-01 de 4.1, ADR-035 §3): primero se cancela la devolución.
+`decisiones_permitidas` aplica la misma validación a cada decisión y es lo que `GET /novedades` devuelve por
+fila (WR-08 de la revisión de 3.4): la consola no repite estas reglas.
 
 La consola no manda la hora del dispositivo y la API no la inventa (regla 7, WR-04 de la revisión de 3.4): los
 eventos se guardan sin `hora_dispositivo` y su hora del hecho es la del servidor (la política la toma con
@@ -43,7 +44,8 @@ from app.core.auth import Principal
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
 from app.modules.bodega.comun import bloquear_envio
-from app.modules.envios.errores import EnvioNoEncontrado, IntentosAgotados
+from app.modules.envios.devolucion import por_devolver
+from app.modules.envios.errores import EnvioNoEncontrado, IntentosAgotados, PorDevolver
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.intentos import INTENTO_EXTRA, PoliticaIntentos, politica_del_envio
@@ -127,6 +129,8 @@ def _decidir(s: Session, actor: uuid.UUID, datos: DecisionNovedadIn, clave: str)
     bultos = s.execute(_BULTOS, {"e": datos.envio_id}).all()  # releídos con el envío bloqueado
     if not bultos:
         raise EnvioNoEncontrado(datos.envio_id)
+    if por_devolver(s, datos.envio_id):
+        raise PorDevolver()
     politica = politica_del_envio(s, datos.envio_id, datetime.now(UTC))
     validar_decision(datos.decision, [b.estado for b in bultos], politica)
     elegidos = [b for b in bultos if b.estado in _ADMITE[datos.decision]]

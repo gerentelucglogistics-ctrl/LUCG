@@ -211,8 +211,9 @@ def calcular_reporte(s: Session, cuenta_id: uuid.UUID, periodo: str, *, ahora: d
         pendientes_al_corte=c.pendientes,
         vencidos=[_fila(f) for f in c.vencidos],
         tarde=[_fila(f) for f in c.tarde],
-        multa=total_multa(c.config, c.vencidos + c.tarde),
+        multa=total_multa(c.config, [*c.vencidos, *c.en_devolucion, *c.tarde]),
         aviso=aviso_datos(s, cuenta_id, ahora=referencia, desde=inicio, hasta=referencia),
+        vencidos_en_devolucion=[_fila(f) for f in c.en_devolucion],
     )
 
 
