@@ -10,6 +10,7 @@ import {
   Lock,
   Mail,
   PackagePlus,
+  ReceiptText,
   Route as IconoRuta,
   ScanLine,
   Search,
@@ -38,6 +39,7 @@ import { Conflictos, DetalleConflicto } from "./pantallas/Conflictos";
 import Conteos from "./pantallas/Conteos";
 import { Devoluciones } from "./pantallas/Devoluciones";
 import Equivalencias from "./pantallas/Equivalencias";
+import Facturables from "./pantallas/Facturables";
 import Diagnostico from "./pantallas/Diagnostico";
 import { BuscarEnvio, DetalleEnvio } from "./pantallas/Envio";
 import Liquidacion from "./pantallas/Liquidacion";
@@ -242,6 +244,7 @@ export const rutasConsola: RutaConsola[] = [
     permiso: "reportes.ver",
     oculta: true,
   },
+  { path: "reportes/facturables", texto: "Facturables", Icono: ReceiptText, seccion: "Reportes", Pantalla: Facturables, permiso: "facturables.ver" },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   {
     path: "cuentas/:id",
