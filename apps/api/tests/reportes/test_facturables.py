@@ -1,0 +1,448 @@
+"""Borrador de la lista de facturables de una cuenta y un mes (D-10..D-13, D-15, D-16 de 4.2, ADR-036).
+
+Los hechos se registran con `registrar_en` en 2040; la preparación (llegada, ruta, lote) va con la hora real,
+que es anterior.
+"""
+
+import json
+import uuid
+from datetime import datetime
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.servicio import registrar_evento
+from app.modules.recepcion.contenido import huella
+from app.modules.reportes.contenido_facturables import CodigoRevision, ContenidoFacturables
+from app.modules.reportes.facturables import calcular_lista, meses, panorama
+from tests.envios.conftest import (
+    UBICACION,
+    Actores,
+    bultos_detalle,
+    datos_envio,
+    de_usuario,
+    hoja_de,
+    llevar_a_ruta,
+    nuevo_evento,
+    payload_rutas,
+)
+from tests.fabricas import crear_cuenta
+from tests.fabricas_devoluciones import sembrar_lote
+from tests.recepcion.conftest import REGLAS_RELACION
+from tests.reportes.conftest import contratos_en_tramos, registrar_en
+
+T = TipoEvento
+E = EstadoOperativo
+NOV, DIC, ENE = "2040-11", "2040-12", "2041-01"
+#: Datos personales y texto libre que no pueden salir en la lista (ADR-024).
+CENTINELAS = ("Zoraida Quintanamarca", "3009998877", "Calle Centinela 123", "Motivo centinela de Zoraida")
+
+
+def _en(mes: int, dia: int, hora: int = 10, minuto: int = 0, anio: int = 2040) -> datetime:
+    return datetime(anio, mes, dia, hora, minuto, tzinfo=BOGOTA)
+
+
+def _llegada(s: Session, cuenta: uuid.UUID, bultos: int = 1) -> tuple[uuid.UUID, list[uuid.UUID]]:
+    guia = f"GUIA{uuid.uuid4().hex[:10].upper()}"
+    r = registrar_evento(
+        s,
+        nuevo_evento(T.IMILE_LLEGADA, ActorTipo.CONECTOR, ubicacion_id=UBICACION),
+        envio_nuevo=datos_envio(
+            cuenta,
+            guia,
+            bultos=[f"{guia}-{i}" for i in range(bultos)],
+            municipio_codigo="05045",
+            direccion=CENTINELAS[2],
+            destinatario={"nombre": CENTINELAS[0], "telefono": CENTINELAS[1]},
+        ),
+    )
+    return r.envio_id, [b["id"] for b in bultos_detalle(s, r.envio_id)]
+
+
+def _entrega_imile(s: Session, envio: uuid.UUID, hecho: datetime, registrado: datetime | None = None) -> None:
+    ev = nuevo_evento(T.IMILE_ENTREGA, ActorTipo.CONECTOR, envio_id=envio)
+    registrar_en(s, ev, hecho_en=hecho, registrado_en=registrado or hecho)
+
+
+def _entregado(
+    s: Session, cuenta: uuid.UUID, hecho: datetime, registrado: datetime | None = None
+) -> uuid.UUID:
+    envio, _ = _llegada(s, cuenta)
+    _entrega_imile(s, envio, hecho, registrado)
+    return envio
+
+
+def _corregir(s: Session, actores: Actores, envio: uuid.UUID, destino: E, cuando: datetime) -> None:
+    ev = de_usuario(
+        actores,
+        T.CORRECCION,
+        envio_id=envio,
+        payload={"estado_destino": destino.value, "motivo": CENTINELAS[3]},
+    )
+    registrar_en(s, ev, hecho_en=cuando, registrado_en=cuando)
+
+
+def _entrega_propia(
+    s: Session,
+    actores: Actores,
+    envio: uuid.UUID,
+    hecho: datetime,
+    registrado: datetime,
+    bulto: uuid.UUID | None = None,
+) -> None:
+    llevar_a_ruta(s, actores, envio, bulto)
+    payload = payload_rutas(T.INTENTO_EXITOSO, hoja_de(s, actores["repartidor"]))
+    ev = nuevo_evento(
+        T.INTENTO_EXITOSO,
+        ActorTipo.USUARIO,
+        actor_id=actores["repartidor"],
+        envio_id=envio,
+        bulto_id=bulto,
+        payload=payload,
+    )
+    registrar_en(s, ev, hecho_en=hecho, registrado_en=registrado)
+
+
+def _recibir_devolucion(
+    s: Session, actores: Actores, envio: uuid.UUID, bulto: uuid.UUID, recibo: datetime, registrado: datetime
+) -> None:
+    ev = de_usuario(
+        actores,
+        T.DEVUELTO,
+        envio_id=envio,
+        bulto_id=bulto,
+        payload={"fecha_recibo": recibo.date().isoformat()},
+    )
+    registrar_en(s, ev, hecho_en=recibo, registrado_en=registrado)
+
+
+def _devuelto(s: Session, actores: Actores, cuenta: uuid.UUID, recibo: datetime) -> uuid.UUID:
+    envio, bultos = _llegada(s, cuenta)
+    sembrar_lote(s, cuenta, bultos, "CON_SALIDA", actor=actores["coordinador"])
+    _recibir_devolucion(s, actores, envio, bultos[0], recibo, recibo)
+    return envio
+
+
+def _evento_crudo(s: Session, envio: uuid.UUID, cuando: datetime) -> uuid.UUID:
+    """Una CORRECCION del conector, sin pasar por el servicio: la historia deja de derivar."""
+    evento = uuid.uuid4()
+    s.execute(
+        text(
+            "insert into app.eventos (id, envio_id, cuenta_id, tipo, hora_servidor, hora_dispositivo,"
+            " actor_tipo, payload) select :id, e.id, e.cuenta_id, 'CORRECCION', :h, :h, 'CONECTOR', '{}'"
+            " from app.envios e where e.id = :e"
+        ),
+        {"id": evento, "e": envio, "h": cuando},
+    )
+    return evento
+
+
+def _confirmar(
+    s: Session, actores: Actores, cuenta: uuid.UUID, periodo: str, en: datetime
+) -> ContenidoFacturables:
+    """Congela el borrador como lo hará la confirmación (plan 10)."""
+    lista = calcular_lista(s, cuenta, periodo)
+    contenido = lista.model_dump(mode="json")
+    lista_id = s.execute(
+        text(
+            "insert into app.listas_facturables (cuenta_id, periodo, evento_facturable, contenido, huella,"
+            " confirmada_por, confirmada_en) values (:c, :p, :ef, cast(:j as jsonb), :h, :u, :en)"
+            " returning id"
+        ),
+        {
+            "c": cuenta,
+            "p": periodo,
+            "ef": lista.evento_facturable.value,
+            "j": json.dumps(contenido),
+            "h": huella(contenido),
+            "u": actores["coordinador"],
+            "en": en,
+        },
+    ).scalar_one()
+    renglones: list[tuple[str, Any]] = [("FACTURABLE", f) for f in lista.facturables]
+    renglones += [("DEVUELTO", f) for f in lista.devueltos]
+    for clase, fila in renglones:
+        s.execute(
+            text(
+                "insert into app.lista_facturable_envios (lista_id, cuenta_id, envio_id, clase, hecho_en)"
+                " values (:l, :c, :e, :k, :h)"
+            ),
+            {"l": lista_id, "c": cuenta, "e": fila.envio_id, "k": clase, "h": fila.hecho_en},
+        )
+    return lista
+
+
+def _ids(filas: Any) -> list[uuid.UUID]:
+    return [f.envio_id for f in filas]
+
+
+@pytest.fixture
+def cuenta(sesion_lucg: Session) -> uuid.UUID:
+    return crear_cuenta(sesion_lucg)
+
+
+# --- una fila por envío (D-13) ----------------------------------------------------------------------------
+
+
+def test_tres_bultos_entregados_son_una_fila(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+    s = sesion_lucg
+    envio, _ = _llegada(s, cuenta, bultos=3)
+    _entrega_imile(s, envio, _en(11, 5))
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    (fila,) = lista.facturables
+    assert (fila.envio_id, fila.bultos_totales, fila.bultos_entregados, fila.intentos) == (envio, 3, 3, 0)
+    assert (fila.hecho_en, fila.de_periodo_anterior, fila.municipio) == (_en(11, 5), False, "APARTADÓ")
+    assert fila.guia_lucg.startswith("LUCG") and fila.referencia is not None
+    assert lista.evento_facturable is E.ENTREGADO
+    t = lista.totales
+    assert (t.envios, t.bultos_totales, t.bultos_entregados) == (1, 3, 3)
+    assert [(m.municipio, m.envios, m.bultos_entregados) for m in lista.por_municipio] == [("APARTADÓ", 1, 3)]
+
+
+def test_entregado_y_devuelto_factura_con_la_fecha_del_recibo(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio, (b1, b2) = _llegada(s, cuenta, bultos=2)
+    sembrar_lote(s, cuenta, [b2], "CON_SALIDA", actor=actores["coordinador"])
+    _entrega_propia(s, actores, envio, _en(11, 5), _en(11, 5), bulto=b1)
+    _recibir_devolucion(s, actores, envio, b2, _en(12, 3), _en(12, 4))
+
+    assert calcular_lista(s, cuenta, NOV).facturables == []
+    lista = calcular_lista(s, cuenta, DIC)
+
+    (fila,) = lista.facturables
+    assert (fila.bultos_totales, fila.bultos_entregados) == (2, 1)
+    assert fila.hecho_en.astimezone(BOGOTA).date() == _en(12, 3).date()
+    assert lista.devueltos == []
+
+
+def test_la_entrega_propia_manda_sobre_la_que_reporta_imile_despues(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio, _ = _llegada(s, cuenta)
+    propia = _en(11, 30, 23, 50)
+    _entrega_propia(s, actores, envio, propia, _en(11, 30, 23, 55))
+    _entrega_imile(s, envio, _en(12, 1))
+
+    (fila,) = calcular_lista(s, cuenta, NOV).facturables
+    assert fila.hecho_en == propia
+    assert calcular_lista(s, cuenta, DIC).facturables == []
+
+
+# --- por revisar (D-11) -----------------------------------------------------------------------------------
+
+
+def test_una_entrega_deshecha_va_a_por_revisar_hasta_que_se_vuelve_a_entregar(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio = _entregado(s, cuenta, _en(11, 5))
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(11, 6))
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert (lista.facturables, lista.totales.envios, lista.totales.por_revisar) == ([], 0, 1)
+    (fila,) = lista.por_revisar
+    assert (fila.envio_id, fila.motivo, fila.estado_corregido) == (
+        envio,
+        CodigoRevision.HECHO_CORREGIDO,
+        E.ENTREGADO,
+    )
+    assert (fila.hecho_en, fila.corregido_en, fila.periodo_listado) == (_en(11, 5), _en(11, 6), None)
+
+    _corregir(s, actores, envio, E.ENTREGADO, _en(11, 8))
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert [(f.envio_id, f.hecho_en) for f in lista.facturables] == [(envio, _en(11, 8))]
+    assert lista.por_revisar == []
+
+
+# --- devueltos (D-12) -------------------------------------------------------------------------------------
+
+
+def test_un_devuelto_completo_solo_sale_en_devueltos(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio = _devuelto(s, actores, cuenta, _en(11, 9))
+    motivo = s.execute(
+        text("select nombre from app.motivos_devolucion where codigo = 'SOLICITADO_POR_CUENTA'")
+    ).scalar_one()
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert (lista.facturables, lista.por_revisar, lista.por_municipio) == ([], [], [])
+    (fila,) = lista.devueltos
+    assert (fila.envio_id, fila.motivo, fila.intentos, fila.bultos) == (envio, motivo, 0, 1)
+    assert (fila.municipio, fila.de_periodo_anterior) == ("APARTADÓ", False)
+    assert fila.hecho_en.astimezone(BOGOTA).date() == _en(11, 9).date()
+    assert lista.totales.devueltos == 1
+
+
+def test_un_contrato_viejo_que_factura_devoluciones_no_suma_el_devuelto(
+    sesion_lucg: Session, actores: Actores
+) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    reglas = {**REGLAS_RELACION, "evento_facturable": "DEVUELTO_REMITENTE"}
+    contratos_en_tramos(s, cuenta, [(_en(1, 1, anio=2020).date(), None, False)], reglas=[reglas])
+    envio = _devuelto(s, actores, cuenta, _en(11, 9))
+    facturacion = s.execute(
+        text("select estado_facturacion::text from app.envios where id = :e"), {"e": envio}
+    ).scalar_one()
+    assert facturacion == "FACTURABLE"
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert (lista.facturables, lista.por_revisar, _ids(lista.devueltos)) == ([], [], [envio])
+
+
+# --- meses confirmados (D-15) -----------------------------------------------------------------------------
+
+
+def test_lo_que_llega_tarde_entra_al_mes_siguiente_con_su_fecha(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    primero = _entregado(s, cuenta, _en(11, 5))
+    assert _ids(_confirmar(s, actores, cuenta, NOV, _en(12, 2)).facturables) == [primero]
+
+    tarde = _entregado(s, cuenta, _en(11, 28), _en(12, 3))
+    lista = calcular_lista(s, cuenta, DIC)
+
+    (fila,) = lista.facturables
+    assert (fila.envio_id, fila.hecho_en, fila.de_periodo_anterior) == (tarde, _en(11, 28), True)
+    assert lista.totales.de_periodo_anterior == 1
+    assert calcular_lista(s, cuenta, NOV).facturables == []
+
+
+def test_un_confirmado_que_se_deshace_se_avisa_una_sola_vez(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio = _entregado(s, cuenta, _en(11, 5))
+    _confirmar(s, actores, cuenta, NOV, _en(12, 2))
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(12, 3))
+
+    lista = calcular_lista(s, cuenta, DIC)
+
+    assert lista.facturables == []
+    (fila,) = lista.por_revisar
+    assert (fila.envio_id, fila.motivo, fila.periodo_listado) == (
+        envio,
+        CodigoRevision.CORREGIDO_TRAS_CONFIRMAR,
+        NOV,
+    )
+    assert (fila.hecho_en, fila.corregido_en) == (_en(11, 5), _en(12, 3))
+    assert list(panorama(s, cuenta).corregidos) == [fila]
+
+    _confirmar(s, actores, cuenta, DIC, _en(1, 2, anio=2041))
+
+    assert calcular_lista(s, cuenta, ENE).por_revisar == []
+    # La lista de noviembre lo sigue avisando.
+    assert list(panorama(s, cuenta).corregidos) == [fila]
+
+
+def test_un_confirmado_que_se_vuelve_a_entregar_no_sale_de_nuevo(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio = _entregado(s, cuenta, _en(11, 5))
+    _confirmar(s, actores, cuenta, NOV, _en(12, 2))
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(12, 3))
+    _corregir(s, actores, envio, E.ENTREGADO, _en(12, 4))
+
+    p = panorama(s, cuenta)
+    assert (dict(p.facturables), dict(p.por_revisar), p.corregidos) == ({}, {}, ())
+
+
+# --- historia que no deriva -------------------------------------------------------------------------------
+
+
+def test_una_historia_que_no_deriva_se_avisa_hasta_que_tenga_otro_evento(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio = _entregado(s, cuenta, _en(11, 5))
+    ultimo = _evento_crudo(s, envio, _en(11, 6))
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert lista.facturables == []
+    (fila,) = lista.por_revisar
+    assert (fila.envio_id, fila.motivo, fila.hecho_en, fila.evento_id) == (
+        envio,
+        CodigoRevision.HISTORIA_NO_LEGIBLE,
+        None,
+        ultimo,
+    )
+
+    _confirmar(s, actores, cuenta, NOV, _en(12, 2))
+    assert calcular_lista(s, cuenta, DIC).por_revisar == []
+
+    otro = _evento_crudo(s, envio, _en(12, 5))
+    assert [f.evento_id for f in calcular_lista(s, cuenta, DIC).por_revisar] == [otro]
+
+
+# --- meses ------------------------------------------------------------------------------------------------
+
+
+def test_periodo_inicial_es_el_mas_antiguo_con_facturables(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    ahora = _en(1, 1, 1, anio=2041)
+    assert meses(s, cuenta, ahora=ahora).periodo_inicial == ENE
+
+    _devuelto(s, actores, cuenta, _en(10, 9))
+    _entregado(s, cuenta, _en(11, 5))
+    _entregado(s, cuenta, _en(12, 5))
+    _entregado(s, cuenta, _en(12, 6))
+
+    r = meses(s, cuenta, ahora=ahora)
+    assert r.periodo_inicial == NOV
+    assert [(m.periodo, m.estado, m.facturables) for m in r.meses] == [
+        ("2040-10", "BORRADOR", 0),
+        (NOV, "BORRADOR", 1),
+        (DIC, "BORRADOR", 2),
+        (ENE, "BORRADOR", 0),
+    ]
+
+    _confirmar(s, actores, cuenta, NOV, _en(12, 2))
+    r = meses(s, cuenta, ahora=ahora)
+    assert r.periodo_inicial == DIC
+    assert [(m.periodo, m.estado, m.facturables) for m in r.meses] == [
+        (NOV, "CONFIRMADA", 1),
+        (DIC, "BORRADOR", 2),
+        (ENE, "BORRADOR", 0),
+    ]
+
+
+# --- sin datos personales ni montos (D-16) ----------------------------------------------------------------
+
+
+def test_sin_datos_personales_ni_montos_y_huella_estable(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _entregado(s, cuenta, _en(11, 5))
+    deshecho = _entregado(s, cuenta, _en(11, 6))
+    _corregir(s, actores, deshecho, E.RECIBIDO_BODEGA, _en(11, 7))
+    _devuelto(s, actores, cuenta, _en(11, 9))
+
+    una = calcular_lista(s, cuenta, NOV).model_dump(mode="json")
+    otra = calcular_lista(s, cuenta, NOV).model_dump(mode="json")
+
+    assert huella(una) == huella(otra)
+    assert (len(una["facturables"]), len(una["por_revisar"]), len(una["devueltos"])) == (1, 1, 1)
+    crudo = json.dumps(una, ensure_ascii=False).lower()
+    for prohibido in (*CENTINELAS, "flete", "monto", "valor"):
+        assert prohibido.lower() not in crudo

@@ -1,0 +1,347 @@
+"""Borrador de la lista de facturables de una cuenta y un mes (D-10..D-13, D-15, D-16 de 4.2, ADR-036).
+
+`panorama` lee una vez todo lo que la cuenta tiene sin confirmar y le asigna su mes destino; `lista_de` arma
+la de un mes. Solo lectura y bajo la RLS de la sesión: ni escribe eventos ni pasa envíos a PREFACTURADO.
+
+- Un hecho DEVUELTO_REMITENTE nunca es facturable, aunque un contrato viejo lo diga (D-12).
+- Los motivos de «Por revisar» son códigos; el texto libre de la CORRECCION no sale.
+- «Por revisar» no repite en otra lista la misma terna (envío, motivo, evento) de una confirmada.
+"""
+
+import uuid
+from collections import defaultdict
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Any, Literal
+
+from sqlalchemy import RowMapping, text
+from sqlalchemy.orm import Session
+
+from app.modules.devoluciones.motivos import describir_motivo
+from app.modules.envios.estados import TERMINALES, EstadoOperativo
+from app.modules.envios.intentos import politicas_de
+from app.modules.envios.pasos import (
+    Historia,
+    HistoriaNoDerivable,
+    Paso,
+    facturable_por_fecha,
+    hecho_facturable,
+    leer_historias,
+    pasos,
+)
+from app.modules.liquidacion.calculo import fecha_bogota, periodo_de
+from app.modules.reportes.contenido import CuentaReporte
+from app.modules.reportes.contenido_facturables import (
+    CodigoRevision,
+    ContenidoFacturables,
+    FilaDevuelto,
+    FilaFacturable,
+    FilaMunicipio,
+    FilaPorRevisar,
+    TotalesFacturables,
+)
+from app.modules.reportes.meses import mes_de, mes_destino, ultimo_dia
+
+_DEVUELTO = EstadoOperativo.DEVUELTO_REMITENTE
+
+_CUENTA = text("select id, nombre from app.cuentas where id = :cuenta")
+_LISTAS = text("select periodo, contenido from app.listas_facturables where cuenta_id = :cuenta")
+# Candidatos: lo facturable o devuelto que no está en una lista, y lo ya listado como facturable que se
+# corrigió después de confirmar. `terminales` va como parámetro.
+_CANDIDATOS = text(
+    "select e.id, e.guia_lucg, coalesce(m.nombre, '') as municipio,"
+    " (select min(r.valor) from app.referencias_externas r"
+    "   where r.envio_id = e.id and r.tipo <> 'captura') as referencia,"
+    " f.periodo as periodo_listado, f.hecho_en as listado_hecho_en, f.confirmada_en,"
+    " d.envio_id is not null as devuelto_listado"
+    " from app.envios e"
+    " left join app.municipios m on m.codigo = e.municipio_codigo"
+    " left join (select x.envio_id, x.hecho_en, l.periodo, l.confirmada_en"
+    "   from app.lista_facturable_envios x join app.listas_facturables l on l.id = x.lista_id"
+    "   where x.cuenta_id = :cuenta and x.clase = 'FACTURABLE') f on f.envio_id = e.id"
+    " left join app.lista_facturable_envios d on d.envio_id = e.id and d.clase = 'DEVUELTO'"
+    " where e.cuenta_id = :cuenta and ("
+    "  (f.envio_id is null"
+    "    and not (d.envio_id is not null and e.estado_operativo = 'DEVUELTO_REMITENTE')"
+    "    and (e.estado_facturacion <> 'NO_FACTURABLE' or ("
+    "      exists (select 1 from app.bultos b where b.envio_id = e.id and b.estado = 'DEVUELTO_REMITENTE')"
+    "      and not exists (select 1 from app.bultos b where b.envio_id = e.id"
+    "        and b.estado::text <> all(:terminales)))))"
+    "  or exists (select 1 from app.eventos v where v.envio_id = e.id and v.tipo = 'CORRECCION'"
+    "    and v.payload ->> 'estado_destino' is not null and v.hora_servidor > f.confirmada_en))"
+)
+# El motivo de la decisión vigente de devolver (ADR-035 §2); un retorno sin decisión no lo tiene.
+_MOTIVOS = text(
+    "select d.envio_id, d.motivo_origen, coalesce(cn.codigo, m.codigo) as codigo,"
+    " coalesce(cn.nombre, m.nombre) as nombre, coalesce(cn.alias, '{}') as alias"
+    " from app.devoluciones d"
+    " left join app.causas_novedad cn on cn.codigo = d.causa_codigo"
+    " left join app.motivos_devolucion m on m.codigo = d.motivo_codigo"
+    " where d.envio_id = any(:envios) and d.estado <> 'CANCELADA'"
+    " order by d.decidido_en, d.id"
+)
+
+
+@dataclass(frozen=True)
+class Panorama:
+    """Lo que la cuenta tiene sin confirmar, por mes destino. `confirmados`: mes → envíos facturables de su
+    lista; `corregidos`: los de una lista confirmada cuyo hecho se deshizo después (`periodo_listado`)."""
+
+    cuenta: CuentaReporte
+    hoy: date
+    confirmados: Mapping[str, int]
+    facturable_en: Callable[[date], str]
+    facturables: Mapping[str, list[FilaFacturable]]
+    por_revisar: Mapping[str, list[FilaPorRevisar]]
+    devueltos: Mapping[str, list[FilaDevuelto]]
+    corregidos: tuple[FilaPorRevisar, ...]
+
+
+@dataclass(frozen=True)
+class MesFacturables:
+    periodo: str
+    estado: Literal["BORRADOR", "CONFIRMADA"]
+    facturables: int
+
+
+@dataclass(frozen=True)
+class MesesFacturables:
+    periodo_inicial: str
+    meses: tuple[MesFacturables, ...]
+
+
+@dataclass(frozen=True)
+class _Envio:
+    """Lo que un candidato aporta antes de saber sus intentos y su motivo de devolución."""
+
+    fila: RowMapping
+    bultos: int
+    entregados: int
+    facturable: Paso | None
+    devolucion: Paso | None
+
+
+def _devueltos(estados: tuple[Any, ...]) -> int:
+    return sum(b.estado is _DEVUELTO for b in estados)
+
+
+def _devolucion(ps: tuple[Paso, ...]) -> Paso | None:
+    """El último paso que devolvió un bulto, si todos terminaron y alguno quedó devuelto."""
+    final = ps[-1].despues.bultos
+    if not _devueltos(final) or any(b.estado not in TERMINALES for b in final):
+        return None
+    return next((p for p in reversed(ps) if _devueltos(p.despues.bultos) > _devueltos(p.antes.bultos)), None)
+
+
+class _Borrador:
+    """Acumula las filas de `panorama`."""
+
+    def __init__(self, confirmados: Mapping[str, int], informados: set[tuple[str, str, str]]) -> None:
+        self.confirmados = confirmados
+        self.informados = informados
+        self.envios: list[_Envio] = []
+        self.por_revisar: defaultdict[str, list[FilaPorRevisar]] = defaultdict(list)
+        self.corregidos: list[FilaPorRevisar] = []
+
+    def destino(self, hora: datetime) -> str:
+        return mes_destino(mes_de(hora), self.confirmados)
+
+    def revisar(
+        self,
+        f: RowMapping,
+        motivo: CodigoRevision,
+        evento_id: uuid.UUID,
+        periodo: str,
+        **datos: Any,
+    ) -> FilaPorRevisar:
+        fila = FilaPorRevisar(
+            envio_id=f["id"],
+            guia_lucg=f["guia_lucg"],
+            referencia=f["referencia"],
+            motivo=motivo,
+            evento_id=evento_id,
+            **datos,
+        )
+        if (str(f["id"]), motivo.value, str(evento_id)) not in self.informados:
+            self.por_revisar[periodo].append(fila)
+        return fila
+
+    def clasificar(self, f: RowMapping, h: Historia, facturable_en: Callable[[date], str]) -> None:
+        if not h.eventos:
+            return
+        try:
+            ps = pasos(h, facturable_en)
+        except HistoriaNoDerivable:
+            ultimo = max(h.eventos, key=lambda x: (x.evento.hora_servidor, x.evento.id))
+            motivo = CodigoRevision.HISTORIA_NO_LEGIBLE
+            self.revisar(f, motivo, ultimo.evento.id, self.destino(ultimo.hecho_en))
+            return
+        hecho = hecho_facturable(ps)
+        listado = f["periodo_listado"]
+        vigente = hecho.paso if hecho.paso and hecho.paso.evento_facturable != _DEVUELTO else None
+        devolucion = None if vigente or f["devuelto_listado"] else _devolucion(ps)
+        facturable = None if listado else vigente
+
+        if listado:
+            c = hecho.correccion
+            if c and c.evento.hora_servidor > f["confirmada_en"]:
+                self.corregidos.append(
+                    self.revisar(
+                        f,
+                        CodigoRevision.CORREGIDO_TRAS_CONFIRMAR,
+                        c.evento.id,
+                        mes_destino(listado, self.confirmados),
+                        hecho_en=f["listado_hecho_en"],
+                        corregido_en=c.hecho_en,
+                        periodo_listado=listado,
+                    )
+                )
+        elif not vigente and not devolucion and hecho.deshecho and hecho.correccion:
+            estado = EstadoOperativo(hecho.deshecho.evento_facturable)
+            if estado is not _DEVUELTO:
+                self.revisar(
+                    f,
+                    CodigoRevision.HECHO_CORREGIDO,
+                    hecho.correccion.evento.id,
+                    self.destino(hecho.deshecho.hecho_en),
+                    hecho_en=hecho.deshecho.hecho_en,
+                    corregido_en=hecho.correccion.hecho_en,
+                    estado_corregido=estado,
+                )
+
+        if facturable or devolucion:
+            final = ps[-1].despues.bultos
+            entregados = sum(b.estado is EstadoOperativo.ENTREGADO for b in final)
+            self.envios.append(_Envio(f, len(h.bultos), entregados, facturable, devolucion))
+
+
+def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
+    """Todas las filas de la cuenta sin confirmar, ya con su mes destino, más los corregidos después de
+    confirmar. La cuenta debe existir y ser visible."""
+    cuenta = CuentaReporte.model_validate(dict(s.execute(_CUENTA, {"cuenta": cuenta_id}).mappings().one()))
+    listas = s.execute(_LISTAS, {"cuenta": cuenta_id}).mappings().all()
+    confirmados = {x["periodo"]: x["contenido"]["totales"]["envios"] for x in listas}
+    informados = {
+        (r["envio_id"], r["motivo"], r["evento_id"]) for x in listas for r in x["contenido"]["por_revisar"]
+    }
+    candidatos = {
+        f["id"]: f
+        for f in s.execute(
+            _CANDIDATOS, {"cuenta": cuenta_id, "terminales": [e.value for e in TERMINALES]}
+        ).mappings()
+    }
+    facturable_en = facturable_por_fecha(s, cuenta_id)
+
+    b = _Borrador(confirmados, informados)
+    for h in leer_historias(s, list(candidatos)):
+        b.clasificar(candidatos[h.envio_id], h, facturable_en)
+
+    ahora = datetime.now(UTC)
+    ids = [e.fila["id"] for e in b.envios]
+    intentos = politicas_de(s, ids, ahora)
+    motivos = {
+        m["envio_id"]: describir_motivo(m["motivo_origen"], m["codigo"], m["nombre"], m["alias"]).nombre
+        for m in s.execute(_MOTIVOS, {"envios": ids}).mappings()
+    }
+
+    facturables: defaultdict[str, list[FilaFacturable]] = defaultdict(list)
+    devueltos: defaultdict[str, list[FilaDevuelto]] = defaultdict(list)
+    for e in b.envios:
+        comun: dict[str, Any] = {
+            "envio_id": e.fila["id"],
+            "guia_lucg": e.fila["guia_lucg"],
+            "referencia": e.fila["referencia"],
+            "municipio": e.fila["municipio"],
+            "intentos": intentos[e.fila["id"]].usados,
+        }
+        if e.facturable:
+            periodo = b.destino(e.facturable.hecho_en)
+            facturables[periodo].append(
+                FilaFacturable(
+                    **comun,
+                    hecho_en=e.facturable.hecho_en,
+                    de_periodo_anterior=mes_de(e.facturable.hecho_en) < periodo,
+                    bultos_totales=e.bultos,
+                    bultos_entregados=e.entregados,
+                )
+            )
+        if e.devolucion:
+            periodo = b.destino(e.devolucion.hecho_en)
+            devueltos[periodo].append(
+                FilaDevuelto(
+                    **comun,
+                    hecho_en=e.devolucion.hecho_en,
+                    de_periodo_anterior=mes_de(e.devolucion.hecho_en) < periodo,
+                    motivo=motivos.get(e.fila["id"]),
+                    bultos=e.bultos,
+                )
+            )
+    return Panorama(
+        cuenta,
+        fecha_bogota(ahora),
+        confirmados,
+        facturable_en,
+        dict(facturables),
+        dict(b.por_revisar),
+        dict(devueltos),
+        tuple(b.corregidos),
+    )
+
+
+def lista_de(p: Panorama, periodo: str) -> ContenidoFacturables:
+    """La lista en borrador de un mes sin confirmar; las cifras se cuentan de las filas.
+
+    `evento_facturable` = el del contrato del último día del mes, o de hoy si el mes no ha terminado.
+    """
+    facturables = p.facturables.get(periodo, [])
+    por_revisar = p.por_revisar.get(periodo, [])
+    devueltos = p.devueltos.get(periodo, [])
+    municipios: defaultdict[str, list[FilaFacturable]] = defaultdict(list)
+    for f in facturables:
+        municipios[f.municipio].append(f)
+    return ContenidoFacturables(
+        cuenta=p.cuenta,
+        periodo=periodo,
+        evento_facturable=EstadoOperativo(p.facturable_en(min(ultimo_dia(periodo), p.hoy))),
+        totales=TotalesFacturables(
+            envios=len(facturables),
+            bultos_totales=sum(f.bultos_totales for f in facturables),
+            bultos_entregados=sum(f.bultos_entregados for f in facturables),
+            de_periodo_anterior=sum(f.de_periodo_anterior for f in facturables),
+            por_revisar=len(por_revisar),
+            devueltos=len(devueltos),
+        ),
+        por_municipio=[
+            FilaMunicipio(
+                municipio=nombre,
+                envios=len(filas),
+                bultos_entregados=sum(f.bultos_entregados for f in filas),
+            )
+            for nombre, filas in municipios.items()
+        ],
+        facturables=facturables,
+        por_revisar=por_revisar,
+        devueltos=devueltos,
+    )
+
+
+def calcular_lista(s: Session, cuenta_id: uuid.UUID, periodo: str) -> ContenidoFacturables:
+    return lista_de(panorama(s, cuenta_id), periodo)
+
+
+def meses(s: Session, cuenta_id: uuid.UUID, *, ahora: datetime) -> MesesFacturables:
+    """Los meses confirmados, los que tienen algo por confirmar y el actual, en orden. `periodo_inicial`: el
+    más antiguo por confirmar con facturables o, si no hay, el actual de Bogotá."""
+    p = panorama(s, cuenta_id)
+    actual = periodo_de(fecha_bogota(ahora))
+    periodos = {actual, *p.confirmados, *p.facturables, *p.por_revisar, *p.devueltos}
+    return MesesFacturables(
+        periodo_inicial=min(p.facturables, default=actual),
+        meses=tuple(
+            MesFacturables(m, "CONFIRMADA", p.confirmados[m])
+            if m in p.confirmados
+            else MesFacturables(m, "BORRADOR", len(p.facturables.get(m, [])))
+            for m in sorted(periodos)
+        ),
+    )
