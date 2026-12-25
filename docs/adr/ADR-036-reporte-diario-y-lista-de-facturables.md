@@ -94,6 +94,9 @@ Un movimiento entra si cumple las cuatro condiciones:
   no prueba que los datos estén completos.
 - **Límite del reintento:** se hace sobre otra foto. Un evento confirmado tarde con hora anterior puede dar una diferencia
   que no existía al emitir.
+- **Falsas alarmas posibles**, solo en envíos de varios bultos: con los bultos en estados distintos, una CORRECCION sin bulto
+  se cuenta en todos; y con un bulto entregado a otra transportadora y otro entregado, el agregado dice «Entregado» y el
+  reconteo exige todos los bultos. Se revisan en la consola; no ocultan una diferencia real.
 
 ### §8. Hecho facturable (D-10, D-11)
 La historia se recorre paso a paso con la misma función de la derivación, ordenada por `(hora_servidor, id)`, sin cambiar la
@@ -130,6 +133,8 @@ deshace.
 - Los **devueltos** van aparte, con motivo e intentos, y no suman (D-12).
 - Una entrega corregida no suma y sale en **«Por revisar»** con su motivo, en frases fijas (D-11). Si el envío ya estaba en
   una lista confirmada, la lista no cambia: se avisa en ella y en «Por revisar» de la siguiente.
+  Se avisa todo envío listado que hoy esté deshecho, sin comparar horas: así sale también la CORRECCION que se registró
+  mientras se confirmaba.
 - Confirmar **no pasa el envío a PREFACTURADO**: ese estado es de la fase 6.2.
 
 ### §10. Permisos
