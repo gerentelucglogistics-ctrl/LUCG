@@ -108,6 +108,6 @@ Las exportaciones de salida a ruta, de fallidos y de devoluciones, y si llegan p
 | receptores_permitidos | lista de tipos_receptor | Quién puede recibir (existente) | seed | bodega |
 | firma_delegada_permitida | false | Firma de un tercero (existente) | seed | gerencia |
 | recaudo_permitido | false | Cobro contra entrega (existente) | seed | gerencia |
-| evento_facturable | "ENTREGADO" | Evento que genera el cobro (existente) | seed | liquidación |
+| evento_facturable | "ENTREGADO" | Evento que genera el cobro (existente); no admite DEVUELTO_REMITENTE: los devueltos se informan y no se facturan (ADR-036) | seed | liquidación |
 | flete_por_envio | null | Flete por envío sobre el que se aplica PORCENTAJE_FLETE; null = sin monto (las tarifas reales llegan en H5 y H6) | D-08 de 1.3 | gerencia |
 | controles_calidad | `{CODIGO: {activo, ...umbral}}` con los valores por defecto: MISMO_PUNTO `max_por_dia` 5 y `radio_m` 20, RAFAGA `min_segundos` 60, FUERA_HORARIO `desde` "06:00" y `hasta` "21:00", OFFLINE_TARDIO `max_horas` 6; los demás solo `activo` | Umbrales de los 8 controles; si falta la clave o un control, rige el valor por defecto del código | D-12 de 1.3 | coordinación |

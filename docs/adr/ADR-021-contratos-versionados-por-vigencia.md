@@ -55,6 +55,12 @@
    leen en un corte): `disable trigger` + `UPDATE` mínimo + `enable trigger` dentro de la transacción de la
    migración, justificado y con una prueba que demuestre que el trigger queda habilitado y sigue rechazando.
 
+## Enmienda (2026-12-25, fase 4.2, ADR-036)
+`formato_reporte` admite la clave `envio_diario` (booleana, apagada por defecto), que enciende el reporte diario por
+cuenta y, como toda regla, cambia con un contrato nuevo. `evento_facturable` ya no admite DEVUELTO_REMITENTE en
+contratos nuevos ni editados; los guardados con ese valor se leen y un devuelto nunca suma. La migración 0012 no se
+edita. Ver [ADR-036](ADR-036-reporte-diario-y-lista-de-facturables.md) §2 y §9.
+
 ## Consecuencias
 - Las pruebas modelan un cambio de reglas como un contrato nuevo (`versionar_reglas`).
 - La única prueba que desactiva `t_contratos_inmutables` (aparte de las de normalización de 0012) es la del relleno

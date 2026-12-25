@@ -48,6 +48,10 @@ Riesgos legales y contables (fase 0.4): viven en `docs/legal/riesgos.md` ([enlac
 | Recaudo pendiente de un envío devuelto | No se toca: el recaudo sigue PENDIENTE aunque el envío quede DEVUELTO_REMITENTE (default adoptado en 4.1, por confirmar con LUCG) | ADR-035, límites conocidos | liquidación | abierto |
 | Bulto que no aparece en bodega al devolver | Detiene la devolución de su envío: el lote no se cierra si falta escanear un bulto devolvible y el siniestro solo existe para lotes con salida. El resto del lote se cierra quitando ese envío. Falta decidir si se cierra sin ese bulto o se declara perdido en bodega; es fase nueva (límite de 4.1) | ADR-035, límites conocidos | coordinación | abierto |
 | Motivo CRC de DIRECCION_INCORRECTA | «Dirección errada», el primero de sus tres alias (Dirección errada, Desconocido, No reside) (default adoptado en 4.1, por confirmar con LUCG) | ADR-035 §2, catálogo causas_novedad | gerencia | abierto |
+| Hora de carga del archivo de entregas de IMILE | No se conoce: el reporte diario sale a las 7:00 y, si falta el archivo, lo dice en un aviso (ADR-036). Preguntarla antes de encender el reporte de IMILE | ADR-036 §4, límites conocidos | coordinación | abierto |
+| Teléfono de coordinación de LUCG | Sin valor: el reporte sale sin teléfono y la consola lo avisa. LUCG da el número y se carga en `TELEFONO_COORDINACION` | ADR-036 §5, configuración de API y worker | gerencia | abierto |
+| Fecha facturable de una entrega propia que IMILE confirma | La fecha de la entrega propia; la liquidación a repartidores usa la de IMILE y el mes puede diferir (elección del plan de 4.2, por confirmar con LUCG) | ADR-036, elección reversible (a) | liquidación | abierto |
+| Orden de meses en la lista de facturables | Lo tardío va al primer mes sin confirmar posterior al último confirmado (elección del plan de 4.2, por confirmar con LUCG) | ADR-036, elección reversible (b) | liquidación | abierto |
 
 ## Respuestas adoptadas por pregunta
 

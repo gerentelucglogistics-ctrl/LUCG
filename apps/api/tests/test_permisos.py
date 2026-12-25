@@ -328,6 +328,29 @@ def test_ningun_externo_tiene_permisos_de_devoluciones() -> None:
     assert permisos_de(EXTERNOS).isdisjoint({*NUEVOS_4_1, "envios.devolver"})
 
 
+NUEVOS_4_2 = {
+    "reportes.ver": {_S, _C},
+    "reportes.reenviar": {_S, _C},
+    "facturables.ver": {_S, _C},
+    "facturables.confirmar": {_S, _C},
+}
+
+
+def test_permisos_de_reportes_y_facturables() -> None:
+    """Fase 4.2 (ADR-036 §10, T-4.2-01): el reporte diario y la lista de facturables los ven, reenvían y
+    confirman superadministrador y coordinador; bodega y repartidor no."""
+    for permiso, quienes in NUEVOS_4_2.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    assert permisos_de([_B]).isdisjoint(NUEVOS_4_2)
+    assert permisos_de([_R]).isdisjoint(NUEVOS_4_2)
+
+
+def test_ningun_externo_ve_reportes_ni_facturables() -> None:
+    """T-4.2-01: la cuenta recibe el reporte por correo; no lo consulta en la plataforma hasta 5.2."""
+    assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_4_2)
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p

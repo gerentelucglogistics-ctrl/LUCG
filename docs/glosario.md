@@ -31,7 +31,7 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Corte**: último instante del mes en Bogotá; los pendientes, vencidos y la multa del reporte de cierre IMILE se miden a esa hora, así da lo mismo cerrar el día 2 o el día 5 (ADR-018).
 - **Reporte de cierre IMILE**: reporte del mes por cuenta (entregas por municipio y repartidor, pendientes, vencidos y entregados tarde al corte, multa estimada) que se congela con huella en la misma transacción que cierra el periodo de liquidación; cerrado, nunca se recalcula (ADR-018).
 - **Verificación previa**: ítems que la API revisa en todas las cuentas antes de cerrar el mes; bloquean las importaciones sin terminar y los DA con entregas sin confirmar, y solo avisan las entregas sin tarifa o sin DA, los repartidores sin documento y la multa por confirmar.
-- **De periodo anterior**: cargo cuya entrega es de un periodo ya cerrado y que se liquida en el primer periodo abierto con su fecha real.
+- **De periodo anterior**: cargo cuya entrega es de un periodo ya cerrado y que se liquida en el primer periodo abierto con su fecha real. En la lista de facturables es el envío cuyo hecho es de un mes anterior al de la lista: entra en el primer mes por confirmar con su fecha real (ADR-036).
 - **Bodega**: lugar físico de LUCG donde se reciben y guardan bultos; catálogo `app.bodegas` con código estable y descripción editable. La principal es `APARTADO` («Bodega principal Apartadó»).
 - **Estado por bulto**: cada bulto tiene su propio estado y su custodia; la matriz de transiciones se aplica a cada bulto.
 - **Estado agregado del envío**: estado y custodia del envío derivados de los de sus bultos con la tabla de agregación de `docs/dominio/transiciones.md`; con un bulto, son los del bulto.
@@ -77,6 +77,11 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Acta de devolución**: lista de lo que se devuelve en un lote (guía, referencia, bultos y motivo), congelada con huella al cerrarlo; el recibo se registra aparte y no la cambia (ADR-035).
 - **Recibo de la devolución**: registro del coordinador con el acta firmada adjunta, quién recibió y la fecha; genera DEVUELTO por cada bulto recibido. No hay aceptación tácita (ADR-035).
 - **Diferencia de la devolución**: bulto que salió en un lote y no llegó con el recibo; sigue EN_DEVOLUCION hasta que aparece y se confirma, o se declara el siniestro (ADR-035).
+- **Reporte diario**: correo con totales y Excel que cubre un día de Bogotá de una cuenta que lo tiene activo en su contrato; una vez emitido no cambia. Sus estados son de un documento, no del envío: PENDIENTE, ENVIADO, FALLIDO y SIN_CONTENIDO (ADR-036).
+- **Registrada después**: marca de un movimiento del reporte diario cuyo día es anterior al día cubierto y que no salió en un reporte anterior; conserva su fecha real (ADR-036).
+- **Lista de facturables**: envíos facturables de una cuenta en un mes, sin montos; cada envío entra en una sola. Es **Borrador** mientras se recalcula y **Confirmada** cuando queda congelada con huella, y no se recalcula ni se reabre (ADR-036).
+- **Por revisar**: envío que sigue FACTURABLE pero cuyo hecho deshizo una CORRECCION, o cuya historia no se puede leer; no suma en la lista de facturables y no es un estado del envío (ADR-036).
+- **Reconteo**: conteo independiente desde los eventos que se compara con el reporte diario: PENDIENTE, COINCIDE o CON_DIFERENCIAS; una diferencia se muestra y no cambia el reporte (ADR-036).
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,
