@@ -6,8 +6,8 @@ current_phase: 4.1
 current_phase_name: Devoluciones a aliado y a IMILE con acta
 current_plan: 22
 status: executing
-stopped_at: Fase 4.2 con contexto (04.2-CONTEXT.md); siguiente /gsd:plan-phase 4.2
-last_updated: "2026-12-25T05:40:00.000Z"
+stopped_at: Fase 4.2 con UI-SPEC aprobado (04.2-UI-SPEC.md); siguiente /gsd:plan-phase 4.2
+last_updated: "2026-12-25T08:12:20.000Z"
 last_activity: 2026-12-25
 progress:
   total_phases: 40
@@ -26,7 +26,7 @@ en 17 olas, con la migración 0029; ciclos en los PR #122 y #123; promoción en 
 51733038850, a la espera de jaras97 (aplica la 0029).
 
 Sigue la 4.2 (reporte diario a cuentas y exportación de facturables): contexto capturado el 2026-12-25 en
-`.planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/04.2-CONTEXT.md`; `/clear` y
+`.planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/04.2-CONTEXT.md`; contrato de interfaz aprobado en `04.2-UI-SPEC.md`, con tres preguntas abiertas al final; `/clear` y
 `/gsd:plan-phase 4.2`.
 Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
 
@@ -694,9 +694,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-24T16:22:17.412Z
-**Stopped at:** Plan 4.1-22, antes de promover
-**Resume File:** None
+**Last session:** 2026-12-25T08:12:20.000Z
+**Stopped at:** Phase 4.2 UI-SPEC approved
+**Resume File:** .planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/04.2-UI-SPEC.md
 
 ## Performance Metrics
 
