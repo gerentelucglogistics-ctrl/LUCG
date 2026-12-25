@@ -351,6 +351,23 @@ def test_un_confirmado_que_se_deshace_se_avisa_una_sola_vez(
     assert list(panorama(s, cuenta).corregidos) == [fila]
 
 
+def test_una_correccion_registrada_mientras_se_confirmaba_tambien_se_avisa(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    """Su hora es anterior a la confirmación, pero su transacción terminó después: la lista no la vio."""
+    s = sesion_lucg
+    envio = _entregado(s, cuenta, _en(11, 5))
+    _confirmar(s, actores, cuenta, NOV, _en(12, 2))
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(12, 1))
+
+    (fila,) = panorama(s, cuenta).corregidos
+    assert (fila.envio_id, fila.motivo, fila.corregido_en) == (
+        envio,
+        CodigoRevision.CORREGIDO_TRAS_CONFIRMAR,
+        _en(12, 1),
+    )
+
+
 def test_un_confirmado_que_se_vuelve_a_entregar_no_sale_de_nuevo(
     sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
 ) -> None:

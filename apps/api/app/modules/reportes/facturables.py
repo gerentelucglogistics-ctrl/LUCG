@@ -48,16 +48,18 @@ _DEVUELTO = EstadoOperativo.DEVUELTO_REMITENTE
 _CUENTA = text("select id, nombre from app.cuentas where id = :cuenta")
 _LISTAS = text("select periodo, contenido from app.listas_facturables where cuenta_id = :cuenta")
 # Candidatos: lo facturable o devuelto que no está en una lista, y lo ya listado como facturable que se
-# corrigió después de confirmar. `terminales` va como parámetro.
+# corrigió. Una lista solo congela hechos vigentes: si hoy uno está deshecho, al confirmar no se vio la
+# corrección. No se comparan las horas: una transacción simultánea pudo terminar después con una anterior.
+# `terminales` va como parámetro.
 _CANDIDATOS = text(
     "select e.id, e.guia_lucg, coalesce(m.nombre, '') as municipio,"
     " (select min(r.valor) from app.referencias_externas r"
     "   where r.envio_id = e.id and r.tipo <> 'captura') as referencia,"
-    " f.periodo as periodo_listado, f.hecho_en as listado_hecho_en, f.confirmada_en,"
+    " f.periodo as periodo_listado, f.hecho_en as listado_hecho_en,"
     " d.envio_id is not null as devuelto_listado"
     " from app.envios e"
     " left join app.municipios m on m.codigo = e.municipio_codigo"
-    " left join (select x.envio_id, x.hecho_en, l.periodo, l.confirmada_en"
+    " left join (select x.envio_id, x.hecho_en, l.periodo"
     "   from app.lista_facturable_envios x join app.listas_facturables l on l.id = x.lista_id"
     "   where x.cuenta_id = :cuenta and x.clase = 'FACTURABLE') f on f.envio_id = e.id"
     " left join app.lista_facturable_envios d on d.envio_id = e.id and d.clase = 'DEVUELTO'"
@@ -68,8 +70,8 @@ _CANDIDATOS = text(
     "      exists (select 1 from app.bultos b where b.envio_id = e.id and b.estado = 'DEVUELTO_REMITENTE')"
     "      and not exists (select 1 from app.bultos b where b.envio_id = e.id"
     "        and b.estado::text <> all(:terminales)))))"
-    "  or exists (select 1 from app.eventos v where v.envio_id = e.id and v.tipo = 'CORRECCION'"
-    "    and v.payload ->> 'estado_destino' is not null and v.hora_servidor > f.confirmada_en))"
+    "  or (f.envio_id is not null and exists (select 1 from app.eventos v where v.envio_id = e.id"
+    "    and v.tipo = 'CORRECCION' and v.payload ->> 'estado_destino' is not null)))"
 )
 # El motivo de la decisión vigente de devolver (ADR-035 §2); un retorno sin decisión no lo tiene.
 _MOTIVOS = text(
@@ -184,8 +186,7 @@ class _Borrador:
         facturable = None if listado else vigente
 
         if listado:
-            c = hecho.correccion
-            if c and c.evento.hora_servidor > f["confirmada_en"]:
+            if c := hecho.correccion:
                 self.corregidos.append(
                     self.revisar(
                         f,
