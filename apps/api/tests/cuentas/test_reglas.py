@@ -87,10 +87,21 @@ def test_ventana_valida() -> None:
 
 
 def test_formato_reporte() -> None:
-    assert FormatoReporte().model_dump() == {"plantilla": "LUCG_ESTANDAR"}
+    assert FormatoReporte().model_dump() == {"plantilla": "LUCG_ESTANDAR", "envio_diario": False}
     assert FormatoReporte.model_validate({}) == FormatoReporte()
     with pytest.raises(ValidationError):
         FormatoReporte.model_validate({"otra": 1})
+
+
+@pytest.mark.parametrize("valor", [True, False])
+def test_envio_diario_booleano(valor: bool) -> None:
+    assert FormatoReporte.model_validate({"envio_diario": valor}).envio_diario is valor
+
+
+@pytest.mark.parametrize("valor", ["true", 1, None])
+def test_envio_diario_estricto(valor: object) -> None:
+    with pytest.raises(ValidationError):
+        FormatoReporte.model_validate({"envio_diario": valor})
 
 
 def test_json_schema_se_genera() -> None:

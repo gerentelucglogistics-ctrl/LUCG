@@ -108,3 +108,5 @@ class FormatoReporte(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     plantilla: Literal["LUCG_ESTANDAR", "IMILE_CIERRE"] = "LUCG_ESTANDAR"
+    envio_diario: StrictBool = False
+    """D-07 de 4.2, ADR-036."""

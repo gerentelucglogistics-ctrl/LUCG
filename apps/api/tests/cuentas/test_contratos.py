@@ -271,6 +271,17 @@ def test_montos_se_guardan_como_numero_json(ctx: Ctx) -> None:
     assert guardado["flete_por_envio"] == 7000
 
 
+def test_envio_diario_nace_apagado_y_se_puede_encender(ctx: Ctx) -> None:
+    """D-07 de 4.2: sin la clave (o sin `formato_reporte`) queda apagado."""
+    sin = ctx.post(dia(0))
+    vacio = ctx.post(dia(1), formato_reporte={})
+    con = ctx.post(dia(2), formato_reporte={"envio_diario": True})
+    for r in (sin, vacio, con):
+        assert r.status_code == 201, r.text
+    leidos = {c["id"]: c["formato_reporte"]["envio_diario"] for c in ctx.lista()}
+    assert leidos == {sin.json()["id"]: False, vacio.json()["id"]: False, con.json()["id"]: True}
+
+
 # --- modalidad legal (D-21) -------------------------------------------------------------------------
 
 
