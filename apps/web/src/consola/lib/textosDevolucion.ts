@@ -518,7 +518,7 @@ const TEXTO_ERROR: Record<string, string> = {
   LOTE_YA_ABIERTO: "Ya hay un lote abierto de esta cuenta.",
   LOTE_NO_ABIERTO: "El lote ya no está abierto. Actualiza la página.",
   LOTE_OCUPADO: "Otra persona está trabajando en este lote. Espera unos segundos y vuelve a intentarlo.",
-  LOTE_LLENO: "El lote ya tiene el máximo de bultos. Ciérralo y abre otro.",
+  LOTE_LLENO: "El lote ya tiene el máximo de bultos. Si algún envío quedó incompleto, quita sus bultos. Después ciérralo y abre otro.",
   LOTE_VACIO: RAZON_CIERRE.VACIO(0),
   LOTE_CAMBIO: "El lote cambió y no se cerró. Quita los bultos marcados y vuelve a cerrar.",
   INTEGRIDAD_LOTE: TEXTOS_CERRADO.huellaNoCoincide,
@@ -572,7 +572,7 @@ export function textoErrorDevolucion(e: unknown, porDefecto: string): string {
     if (e.status === 403) return "Tu usuario no puede hacer esta acción.";
     const tope = e.extra?.tope;
     if (e.message === "LOTE_LLENO" && typeof tope === "number") {
-      return `El lote ya tiene ${tope} bultos, que es el máximo. Ciérralo y abre otro.`;
+      return `El lote ya tiene ${tope} bultos, que es el máximo. Si algún envío quedó incompleto, quita sus bultos. Después ciérralo y abre otro.`;
     }
     if (e.message === "LOTE_CAMBIO" && bultosDelRechazo(e).some((b) => b.razon === "POR_ESCANEAR")) {
       return LOTE_CAMBIO_POR_ESCANEAR;

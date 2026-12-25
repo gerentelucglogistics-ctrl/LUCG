@@ -272,8 +272,8 @@ describe("textos de devoluciones", () => {
   });
 
   it("LOTE_LLENO dice el tope que manda la API", () => {
-    expect(textoErrorDevolucion(new ErrorApi(409, "LOTE_LLENO", undefined, { tope: 500 }), "x")).toBe(
-      "El lote ya tiene 500 bultos, que es el máximo. Ciérralo y abre otro.",
+    expect(textoErrorDevolucion(new ErrorApi(409, "LOTE_LLENO", undefined, { tope: 250 }), "x")).toBe(
+      "El lote ya tiene 250 bultos, que es el máximo. Si algún envío quedó incompleto, quita sus bultos. Después ciérralo y abre otro.",
     );
   });
 

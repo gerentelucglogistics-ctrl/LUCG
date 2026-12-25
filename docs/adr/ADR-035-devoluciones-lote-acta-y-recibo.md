@@ -193,8 +193,14 @@ migración), ADR-023 (estado por bulto), ADR-028 (documento congelado) y ADR-032
 - **A6 (adoptado):** las cuentas no ven lotes hasta 5.2.
 
 ## Límites conocidos
-- **No hay puerta para corregir un lote cerrado (C4).** El modelo admite la CORRECCION, pero ninguna ruta la registra. Si se
-  necesita, es una fase nueva.
+- **No hay puerta para corregir un lote cerrado (C4).** El modelo admite la CORRECCION, pero ninguna ruta de
+  devoluciones la registra. La única puerta es aplicar un conflicto de sincronización de una entrega (ADR-034), que deja
+  el bulto ENTREGADO. Si se necesita otra, es una fase nueva.
+- **Un bulto que no aparece en bodega detiene la devolución de su envío.** El lote no se cierra si a un envío le falta
+  escanear un bulto devolvible, y uno retenido lo es aunque no se encuentre. El resto del lote sí se cierra, quitando los
+  bultos de ese envío, que sigue por devolver. No se debe digitar el código del que falta: el acta diría que viaja. El
+  siniestro solo existe para lotes con salida. Falta decidir la regla (cerrar sin ese bulto o declararlo perdido en
+  bodega); es de una fase nueva.
 - **La modalidad no cambia después de LISTO_PARA_RECOGER:** un lote que la cuenta iba a recoger no pasa a envío con
   transportador.
 - **Candados con `/sync/eventos`:** un lote de sincronización bloquea sus envíos en el orden en que llegan los ítems, no por

@@ -114,7 +114,7 @@ def test_el_espacio_para_firmar_no_se_parte(n: int) -> None:
         assert buscado in hoja, buscado
 
 
-def test_con_el_tope_de_500_bultos_salen_todos() -> None:
+def test_un_acta_de_500_bultos_los_trae_todos() -> None:
     texto = " ".join(_pdf(contenido_acta(500)))
     assert all(f"BULTO-{i:04d}" in texto for i in range(500))
     assert "Envíos Bultos 500 500" in texto

@@ -36,5 +36,12 @@ Vistos en Chromium al recorrer las pantallas; ninguno rompe el flujo.
 
 - Marco de la consola (anterior a 4.1): el encabezado muestra el id del usuario de prueba en vez de su nombre y a 412 px el
   selector «Cuenta» queda recortado y tapa parte del logo.
-- Detalle de un envío «Devuelto al remitente»: siguen saliendo «Retener» y «Corregir zona». No se probó qué responde la API.
+- Detalle de un envío «Devuelto al remitente»: siguen saliendo «Retener» y «Corregir zona». La API los
+  rechaza (409 NADA_QUE_RETENER y ZONA_NO_CORREGIBLE) y el estado no cambia: `Envio.tsx` solo mira el permiso.
 - Lista de lotes a 768 y 1024 px: la página queda 1 px más ancha que la ventana.
+
+## Verificación de la fase
+
+- **Propuesta de fase: bulto que no aparece en bodega.** Un envío de varios bultos con uno perdido en bodega no se puede
+  devolver: el cierre exige escanear todos los devolvibles y el siniestro solo existe para lotes con salida. Falta decidir
+  si el lote se cierra sin ese bulto o si se declara perdido en bodega. Límite anotado en ADR-035.
