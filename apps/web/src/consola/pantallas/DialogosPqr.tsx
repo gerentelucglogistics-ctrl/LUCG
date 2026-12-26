@@ -38,9 +38,9 @@ import { useAdjunto } from "../lib/useAdjunto";
 import { useEnLinea } from "../lib/useEnLinea";
 
 // Cambiar responsable, corregir datos, responder, reabrir y declarar siniestro (D-02 a D-05). Se montan al abrir; cada
-// uno manda la `version` que se está viendo y, si otra persona se adelantó, la ficha se recarga sola: lo que no se tocó
-// la sigue y lo escrito se conserva. Las reglas, el plazo y los permisos son de la API (regla 5); la clave sale del
-// cuerpo (regla 4).
+// uno trabaja sobre la ficha que había al abrirlo (`useFichaVista`) y solo pasa a la vigente cuando la API rechaza con
+// `PQR_CAMBIADA`: entonces lo que no se tocó la sigue y lo escrito se conserva. Las reglas, el plazo y los permisos son
+// de la API (regla 5); la clave sale del cuerpo (regla 4).
 
 type PropsDialogoPqr = {
   pqr: PqrDetalle;
@@ -49,9 +49,23 @@ type PropsDialogoPqr = {
   alHecho: (texto: string) => void;
 };
 
-export function DialogoResponsable({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
+/**
+ * La ficha con la que se armó lo que se va a mandar. La del detalle se recarga sola (al volver a la pestaña y tras cada
+ * escritura, también fallida): seguirla cambiaría la `version` sin avisar, pisando lo de otra persona, y daría otra
+ * clave a un reintento cuya respuesta se perdió. Cada `PQR_CAMBIADA` la pone al día, ya con su aviso en pantalla.
+ */
+function useFichaVista(vigente: PqrDetalle, error: unknown): PqrDetalle {
+  const [vista, setVista] = useState<{ pqr: PqrDetalle; rechazo: unknown }>({ pqr: vigente, rechazo: null });
+  // Una vez por rechazo y cuando la ficha nueva ya llegó, que puede ser después que el error.
+  const atrasada = codigoDe(error) === "PQR_CAMBIADA" && vista.rechazo !== error && vigente.version !== vista.pqr.version;
+  if (atrasada) setVista({ pqr: vigente, rechazo: error });
+  return vista.pqr;
+}
+
+export function DialogoResponsable({ pqr: vigente, alCerrar, alHecho }: PropsDialogoPqr) {
   const responsables = useResponsablesPqr();
-  const cambiar = useResponsablePqr(pqr.id);
+  const cambiar = useResponsablePqr(vigente.id);
+  const pqr = useFichaVista(vigente, cambiar.error);
   const intencion = useIntencion();
   const [elegido, setElegido] = useState<string | null>(null);
   const responsable = elegido ?? pqr.responsable?.id ?? "";
@@ -105,6 +119,8 @@ export function DialogoResponsable({ pqr, alCerrar, alHecho }: PropsDialogoPqr) 
   );
 }
 
+const codigoDe = (e: unknown) => (e instanceof ErrorApi ? e.message : "");
+
 type Campos = "clase" | "quePaso" | "valor" | "envio" | "cuenta" | "fecha" | "motivo";
 type Errores = Partial<Record<Campos, string>>;
 
@@ -132,8 +148,9 @@ function errorDeCampo(e: unknown): Errores | null {
   return { [CAMPO_DE_API[nombre]!]: TEXTO_ERROR[e.message] ?? e.campos[nombre] };
 }
 
-export function DialogoCorregir({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
-  const corregir = useCorregirPqr(pqr.id);
+export function DialogoCorregir({ pqr: vigente, alCerrar, alHecho }: PropsDialogoPqr) {
+  const corregir = useCorregirPqr(vigente.id);
+  const pqr = useFichaVista(vigente, corregir.error);
   const cuentas = useCuentasAdmin(undefined, undefined);
   const intencion = useIntencion();
   const reabierta = pqr.estado === "REABIERTA";
@@ -268,8 +285,6 @@ const TEXTOS_CARGA = {
 /** Los rechazos del archivo se señalan en su campo, no sobre los botones. */
 const DEL_ADJUNTO = ["ARCHIVO_INVALIDO", "ARCHIVO_DEMASIADO_GRANDE", "ARCHIVO_NO_ENCONTRADO"];
 
-const codigoDe = (e: unknown) => (e instanceof ErrorApi ? e.message : "");
-
 /** El rechazo de la API que cae en el campo de fecha. */
 function errorDeFecha(e: unknown, antes: string): string | undefined {
   if (codigoDe(e) === "FECHA_ANTERIOR") return antes;
@@ -283,9 +298,10 @@ function faltaDeFecha(fecha: string, minima: string, vacia: string, antes: strin
   return fecha < minima ? antes : undefined;
 }
 
-export function DialogoResponder({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
-  const responder = useResponderPqr(pqr.id);
-  const subir = useSubirAdjuntoPqr(pqr.id);
+export function DialogoResponder({ pqr: vigente, alCerrar, alHecho }: PropsDialogoPqr) {
+  const responder = useResponderPqr(vigente.id);
+  const pqr = useFichaVista(vigente, responder.error);
+  const subir = useSubirAdjuntoPqr(vigente.id);
   const adjunto = useAdjunto(TEXTO_ERROR.ARCHIVO_INVALIDO!, "respuesta-pqr.jpg");
   const intencion = useIntencion();
   const [texto, setTexto] = useState("");
@@ -405,8 +421,9 @@ export function DialogoResponder({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
   );
 }
 
-export function DialogoReabrir({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
-  const reabrir = useReabrirPqr(pqr.id);
+export function DialogoReabrir({ pqr: vigente, alCerrar, alHecho }: PropsDialogoPqr) {
+  const reabrir = useReabrirPqr(vigente.id);
+  const pqr = useFichaVista(vigente, reabrir.error);
   const intencion = useIntencion();
   const [fecha, setFecha] = useState("");
   const [texto, setTexto] = useState("");
@@ -487,8 +504,9 @@ const valorCobradoValido = (texto: string) => /^\d{1,10}$/.test(texto);
  * La pérdida o el daño desde la PQR (D-03): un valor cobrado por bulto marcado. Nada viene marcado ni escrito, y el
  * declarado nunca se copia en el cobrado (T-4.3-53).
  */
-export function DialogoSiniestro({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
-  const declarar = useSiniestroPqr(pqr.id);
+export function DialogoSiniestro({ pqr: vigente, alCerrar, alHecho }: PropsDialogoPqr) {
+  const declarar = useSiniestroPqr(vigente.id);
+  const pqr = useFichaVista(vigente, declarar.error);
   const intencion = useIntencion();
   const enLinea = useEnLinea();
   const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set());
@@ -496,7 +514,7 @@ export function DialogoSiniestro({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
   const [motivo, setMotivo] = useState("");
   const [revisado, setRevisado] = useState(false);
   const bultos = pqr.envio?.bultos_siniestrables ?? [];
-  // Si la ficha se recarga, un bulto que ya no lo admite deja de contar.
+  // Con la ficha puesta al día, un bulto que ya no lo admite deja de contar.
   const elegidos = bultos.filter((b) => marcados.has(b.id));
   const valorDe = (id: string) => valores[id] ?? "";
   const motivoCorto = motivo.trim().length < 10;

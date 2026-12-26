@@ -2474,7 +2474,10 @@ export function usePqrs(filtros: FiltrosPqr = {}, { activo = true }: { activo?: 
   });
 }
 
-/** Ficha de la PQR con su historial. No se refresca sola: los diálogos mandan la `version` que se está viendo. */
+/**
+ * Ficha de la PQR con su historial. Sin refresco periódico, pero sí se vuelve a pedir al regresar a la pestaña y tras
+ * cada escritura, también fallida: los diálogos fijan la que había al abrirlos y no siguen a esta (`useFichaVista`).
+ */
 export function usePqr(id: string | undefined) {
   return useQuery({
     queryKey: claves.pqr.ficha(id ?? ""),

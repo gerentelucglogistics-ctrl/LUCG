@@ -1,10 +1,18 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PqrDetalle } from "../lib/consultas";
 import { comprimirFoto } from "../lib/foto";
 import { renderConConsulta } from "../lib/prueba";
-import { DialogoReabrir, DialogoResponder, DialogoSiniestro } from "./DialogosPqr";
+import {
+  DialogoCorregir,
+  DialogoReabrir,
+  DialogoResponder,
+  DialogoResponsable,
+  DialogoSiniestro,
+} from "./DialogosPqr";
 
 const GET = vi.fn();
 const POST = vi.fn();
@@ -397,5 +405,134 @@ describe("Declarar siniestro", () => {
     const [a, b] = claves(RUTA);
     expect(a).toBe(b);
     expect(alHecho).not.toHaveBeenCalled();
+  });
+});
+
+describe("la versión que se vio al abrir (4.3, regla 4)", () => {
+  const PERSONA = "bbbbbbbb-2222-4222-8222-222222222222";
+  const base = {
+    clase: "PETICION",
+    motivo_reclamo: null,
+    valor_declarado: null,
+    cuenta_id: null,
+    envio: null,
+    responsable: null,
+    plazo: { vence_en: "2027-01-14" },
+  };
+
+  type Caso = {
+    nombre: string;
+    Dialogo: typeof DialogoResponsable;
+    ruta: string;
+    boton: string;
+    /** La ficha con la que se abre. */
+    inicial?: Record<string, unknown>;
+    llenar: () => Promise<unknown> | void;
+    /** Cómo queda la ficha si la escritura se hizo y la respuesta se perdió. */
+    escrita: Record<string, unknown>;
+  };
+
+  const casos: Caso[] = [
+    {
+      nombre: "Cambiar responsable",
+      Dialogo: DialogoResponsable,
+      ruta: "/api/v1/pqr/{pqr_id}/responsable",
+      boton: "Cambiar responsable",
+      llenar: () => elegir("Responsable", "Luis Prueba"),
+      escrita: { responsable: { id: PERSONA, nombre: "Luis Prueba" } },
+    },
+    {
+      nombre: "Corregir datos",
+      Dialogo: DialogoCorregir,
+      ruta: "/api/v1/pqr/{pqr_id}/correccion",
+      boton: "Guardar corrección",
+      llenar: () => escribir("Motivo", "Estaba mal escrita"),
+      escrita: { recibida_en: "2026-12-12", inicio_plazo: "2026-12-12" },
+    },
+    {
+      nombre: "Registrar respuesta",
+      Dialogo: DialogoResponder,
+      ruta: RESPUESTA,
+      boton: "Registrar y cerrar",
+      llenar: () => llenar(),
+      escrita: { estado: "CERRADA" },
+    },
+    {
+      nombre: "Reabrir PQR",
+      Dialogo: DialogoReabrir,
+      ruta: REAPERTURA,
+      boton: "Reabrir PQR",
+      inicial: { estado: "CERRADA" },
+      llenar: () => {
+        escribir("Fecha en que recurrió", "2026-12-18");
+        escribir("Qué pide", "No está conforme");
+      },
+      escrita: { estado: "REABIERTA", inicio_plazo: "2026-12-18" },
+    },
+    {
+      nombre: "Declarar siniestro",
+      Dialogo: DialogoSiniestro,
+      ruta: "/api/v1/pqr/{pqr_id}/siniestro",
+      boton: "Declarar siniestro",
+      inicial: { envio: { bultos_siniestrables: [{ id: "b1", codigo: "BUL-1" }] } },
+      llenar: async () => {
+        await userEvent.click(dialogo().getByRole("checkbox", { name: "BUL-1" }));
+        escribir("Valor cobrado por la cuenta (BUL-1)", "85000");
+        escribir("Motivo", "Se perdió en la ruta");
+      },
+      escrita: { envio: { bultos_siniestrables: [] } },
+    },
+  ];
+
+  /** Monta el diálogo y deja cambiar la ficha, como hace un refresco de `usePqr`. */
+  function montar({ Dialogo, inicial }: Caso) {
+    GET.mockImplementation(async (ruta: string) => ({
+      data: ruta === "/api/v1/pqr/responsables" ? [{ id: PERSONA, nombre: "Luis Prueba" }] : [],
+      response: new Response(),
+    }));
+    const abierta = { ...base, ...inicial };
+    const pintar = (extra: Record<string, unknown>) => (
+      <Dialogo pqr={ficha(extra)} alCerrar={alCerrar} alHecho={alHecho} />
+    );
+    const { cliente, rerender } = renderConConsulta(pintar(abierta));
+    return (cambios: Record<string, unknown>) =>
+      rerender(
+        <QueryClientProvider client={cliente}>
+          <MemoryRouter initialEntries={["/"]}>{pintar({ ...abierta, ...cambios })}</MemoryRouter>
+        </QueryClientProvider>,
+      );
+  }
+
+  it.each(casos)("$nombre: sin red repite el mismo cuerpo y la misma clave aunque la ficha se recargue", async (caso) => {
+    const recargar = montar(caso);
+    POST.mockImplementation(async () => {
+      recargar({ ...caso.escrita, version: 4 });
+      throw new TypeError("red");
+    });
+    await caso.llenar();
+    await tocar(caso.boton);
+    await waitFor(() => expect(dialogo().getByRole("button", { name: caso.boton })).toBeEnabled());
+    await tocar(caso.boton);
+    await waitFor(() => expect(llamadas(caso.ruta)).toHaveLength(2));
+    const [a, b] = llamadas(caso.ruta);
+    expect(b.body).toEqual(a.body);
+    expect(b.body.version).toBe(3);
+    expect(claves(caso.ruta)[1]).toBe(claves(caso.ruta)[0]);
+  });
+
+  it.each(casos)("$nombre: un refresco con el diálogo abierto no cambia la versión; el rechazo sí", async (caso) => {
+    const recargar = montar(caso);
+    await caso.llenar();
+    // Otra persona se adelantó y la pestaña, al volver, recargó la ficha.
+    recargar({ version: 4 });
+    POST.mockImplementation(async () => rechazo("PQR_CAMBIADA", 409));
+    await tocar(caso.boton);
+    expect(
+      await dialogo().findByText("Otra persona cambió esta PQR. Revisa cómo quedó antes de seguir."),
+    ).toBeInTheDocument();
+    expect(llamadas(caso.ruta)[0].body.version).toBe(3);
+    await tocar(caso.boton);
+    await waitFor(() => expect(llamadas(caso.ruta)).toHaveLength(2));
+    expect(llamadas(caso.ruta)[1].body.version).toBe(4);
   });
 });
