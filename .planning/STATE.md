@@ -6,7 +6,7 @@ current_phase: 4.2
 current_phase_name: Reporte diario a cuentas; exportación de facturables
 current_plan: 23
 status: executing
-stopped_at: Fase 4.2 completada en dev; falta la promoción; siguiente 4.3
+stopped_at: Fase 4.2 completada y promovida; prod espera a jaras97; siguiente 4.3
 last_updated: "2026-12-26T12:40:00.000Z"
 last_activity: 2026-12-26
 progress:
@@ -21,8 +21,9 @@ progress:
 
 ## Dónde vamos
 
-**Fase 4.2 (Reporte diario a cuentas; exportación de facturables) completada en dev el 2026-12-26** (ADR-036): 23 planes en
-13 olas, con la migración 0030; ciclo 1 en el PR #126. El reporte real de las 7:00 del 2026-12-26 salió solo, una vez y con el
+**Fase 4.2 (Reporte diario a cuentas; exportación de facturables) completada en dev y promovida el 2026-12-26** (ADR-036): 23
+planes en 13 olas, con la migración 0030; ciclos en los PR #126 y #127; promoción en el #128 (merge `2eca953`). Prod: run
+51951136428, a la espera de jaras97 (aplica la 0030). El reporte real de las 7:00 del 2026-12-26 salió solo, una vez y con el
 reconteo en COINCIDE. Sigue la 4.3: `/clear` y `/gsd:discuss-phase 4.3`.
 
 - R52 queda parcial: solo correo, sin WhatsApp (D-18). R54 se completa en la 4.3. Apagar una cuenta rige desde el día
@@ -700,15 +701,15 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 4.2 (Reporte diario a cuentas; exportación de facturables) — COMPLETADA EN DEV
+Phase: 4.2 (Reporte diario a cuentas; exportación de facturables) — COMPLETADA EN DEV Y PROMOVIDA
 Plan: 23 of 23
 **Current Phase:** 4.2
 **Current Phase Name:** Reporte diario a cuentas; exportación de facturables
 **Current Plan:** 23
 **Total Plans in Phase:** 23
-**Status:** Fase 4.2 completada en dev
+**Status:** Fase 4.2 completada; prod espera a jaras97
 **Last Activity:** 2026-12-26
-**Last Activity Description:** Fase 4.2 completada en dev; siguiente 4.3
+**Last Activity Description:** Fase 4.2 promovida (PR #128); siguiente 4.3
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
