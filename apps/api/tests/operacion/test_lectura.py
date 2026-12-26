@@ -7,15 +7,18 @@ envíos de otras pruebas en 2040: sin filtro de cuenta se comprueba pertenencia,
 import uuid
 from datetime import datetime, timedelta
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.operacion.lectura import Lectura, candidatos, leer
-from tests.fabricas import crear_cuenta
+from app.modules.operacion.lectura import Lectura, candidatos, hojas_de, identidades, leer
+from tests.fabricas import crear_cuenta, crear_usuario
+from tests.fabricas_rutas import crear_hoja, crear_repartidor_con_usuario, vehiculo_apto
 from tests.operacion.conftest import (
     DIA,
     MUNICIPIO,
     Ev,
     T,
+    conflicto,
     en,
     imile_entrega,
     llegada,
@@ -141,3 +144,120 @@ def test_leer_sin_filas(sesion_lucg: Session) -> None:
     lectura = leer(sesion_lucg, [])
     assert list(lectura) == []
     assert lectura.no_derivables == 0
+
+
+# --- identidades (D-12) -------------------------------------------------------------------------------
+
+
+def _equivalencia(
+    s: Session, cuenta_id: uuid.UUID, da: str, repartidor: uuid.UUID | None, *, confirmado: bool = True
+) -> None:
+    s.execute(
+        text(
+            "insert into app.equivalencias_repartidor (cuenta_id, nombre_externo_normalizado, repartidor_id,"
+            " confirmado, motivo) values (:c, :da, :r, :ok, :m)"
+        ),
+        {
+            "c": cuenta_id,
+            "da": da,
+            "r": repartidor,
+            "ok": confirmado,
+            "m": "no es de LUCG" if confirmado and repartidor is None else None,
+        },
+    )
+
+
+def test_la_misma_persona_por_evento_propio_y_por_da(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    persona = crear_repartidor_con_usuario(s, con_licencia=False)
+    _equivalencia(s, cuenta, "juan perez", persona.repartidor_id)
+
+    ident = identidades(s, [cuenta], set())
+
+    propio = ident.repartidor_de_usuario[persona.usuario_id]
+    de_imile = ident.repartidor_de_da[(cuenta, "juan perez")]
+    assert propio == de_imile == persona.repartidor_id
+    assert ident.repartidores[persona.repartidor_id].startswith("Repartidor de prueba")
+    assert ident.municipios[MUNICIPIO]
+    assert set(ident.cuentas) == {cuenta}
+
+
+def test_da_sin_identificar_y_usuario_sin_repartidor(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    persona = crear_repartidor_con_usuario(s, con_licencia=False)
+    _equivalencia(s, cuenta, "sin confirmar", None, confirmado=False)
+    _equivalencia(s, cuenta, "de otra empresa", None)
+    coordinador = crear_usuario(s, ["coordinador"])
+
+    ident = identidades(s, [cuenta], set())
+
+    for da in ("sin equivalencia", "sin confirmar", "de otra empresa"):
+        assert ident.repartidor_de_da.get((cuenta, da)) is None
+    assert ident.repartidor_de_usuario.get(coordinador) is None
+    assert ident.repartidor_de_usuario[persona.usuario_id] == persona.repartidor_id
+
+
+def test_la_equivalencia_es_por_cuenta(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    una, otra = crear_cuenta(s), crear_cuenta(s)
+    a = crear_repartidor_con_usuario(s, con_licencia=False).repartidor_id
+    b = crear_repartidor_con_usuario(s, con_licencia=False).repartidor_id
+    _equivalencia(s, una, "juan perez", a)
+    _equivalencia(s, otra, "juan perez", b)
+
+    ident = identidades(s, [una, otra], set())
+
+    assert ident.repartidor_de_da[(una, "juan perez")] == a
+    assert ident.repartidor_de_da[(otra, "juan perez")] == b
+
+
+def test_entrega_de_conflicto_es_del_repartidor_de_la_hoja(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    persona = crear_repartidor_con_usuario(s, con_licencia=False)
+    hoja = crear_hoja(s, repartidor_id=persona.repartidor_id, vehiculo_id=vehiculo_apto(s))
+    coordinador = crear_usuario(s, ["coordinador"])
+    sembrar(
+        s,
+        cuenta,
+        llegada() + recepcion(DIA, persona.usuario_id, hoja) + conflicto(DIA, coordinador, hoja),
+    )
+
+    hojas = hojas_de(leer(s, candidatos(s, DIA, FIN, cuenta)))
+    ident = identidades(s, [cuenta], hojas)
+
+    assert hojas == {hoja}
+    assert ident.repartidor_de_hoja[hoja] == persona.repartidor_id
+    assert ident.repartidor_de_usuario.get(coordinador) is None
+
+
+def test_hojas_de_ignora_las_demas_correcciones(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    correccion = {"estado_destino": "DISPONIBLE_ASIGNACION", "motivo": "prueba", "hoja_ruta_id": str(HOJA)}
+    sin_hoja = conflicto(DIA, uuid.uuid4(), HOJA)[0]
+    sembrar(s, cuenta, llegada() + [Ev(T.CORRECCION, en(DIA), payload=correccion)])
+    sembrar(
+        s,
+        cuenta,
+        llegada() + [Ev(T.CORRECCION, sin_hoja.hora, payload={**sin_hoja.payload, "hoja_ruta_id": None})],
+    )
+
+    assert hojas_de(leer(s, candidatos(s, DIA, FIN, cuenta))) == set()
+
+
+def test_origen_de_causa_sale_de_la_tabla_tambien_de_una_inactiva(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    causas = list(s.execute(text("select codigo, origen from app.causas_novedad order by codigo")))
+    codigo, origen = causas[0]
+    assert identidades(s, [], set()).origen_de_causa == dict(tuple(c) for c in causas)
+
+    nuevo = "OTRO" if origen != "OTRO" else "LUCG"
+    s.execute(
+        text("update app.causas_novedad set origen = :o, activo = false where codigo = :c"),
+        {"o": nuevo, "c": codigo},
+    )
+
+    assert identidades(s, [], set()).origen_de_causa[codigo] == nuevo
