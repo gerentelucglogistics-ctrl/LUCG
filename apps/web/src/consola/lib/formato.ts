@@ -70,6 +70,31 @@ export function fechaCorta(fecha: string): string {
   return m && mes ? `${Number(m[3])} ${mes} ${m[1]}` : fecha;
 }
 
+/** `2026-12-25T04:59:00Z` → `24 dic 2026, 23:59`: instante en hora de Bogotá con la fecha corta. */
+export function fechaHoraCorta(iso: string): string {
+  const [dia = "", hora = ""] = fechaHora(iso).split(" ");
+  return `${fechaCorta(dia)}, ${hora}`;
+}
+
+// Los valores declarados llegan como texto («120000.00», `numeric(14,2)`): se trabaja sobre el texto para no redondear.
+
+/** Valor para precargar un campo de pesos: sin los centavos en cero; con centavos, tal cual. */
+export function valorParaCampo(valor: string | null): string {
+  return valor === null ? "" : valor.replace(/\.0+$/, "");
+}
+
+/** Acepta de 1 a 10 dígitos, el valor precargado sin tocar o el campo vacío (es opcional). */
+export function valorPesosValido(texto: string, inicial: string): boolean {
+  return texto === "" || texto === inicial || /^\d{1,10}$/.test(texto);
+}
+
+/** `120000.50` → `$ 120.000,50`; los centavos en cero no salen. A diferencia de `pesos`, no redondea. */
+export function pesosExactos(valor: string): string {
+  const [entero = "", decimales = ""] = valor.split(".");
+  const miles = entero.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `$ ${miles}${/[1-9]/.test(decimales) ? `,${decimales.padEnd(2, "0")}` : ""}`;
+}
+
 /** El día anterior de una fecha de calendario `AAAA-MM-DD` (solo para el texto de confirmación; el cierre real lo hace la API). */
 export function diaAnterior(fecha: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);

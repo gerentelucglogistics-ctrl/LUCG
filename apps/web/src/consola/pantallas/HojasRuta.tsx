@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { EstadoConsulta } from "../lib/componentes";
 import { useHojas, useHojasSinCerrar, useYo, type EstadoHoja } from "../lib/consultas";
-import { fechaCorta, fechaHora, pesos } from "../lib/formato";
+import { fechaCorta, fechaHoraCorta, pesos } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { DialogoNuevaHoja } from "./DialogosRutas";
@@ -30,12 +30,6 @@ const HOY_BOGOTA = new Intl.DateTimeFormat("en-CA", {
 /** Hoy en Bogotá como `AAAA-MM-DD` (fecha de calendario para el filtro, sin depender de la zona de la máquina). */
 function hoyBogota(): string {
   return HOY_BOGOTA.format(new Date());
-}
-
-/** `12 dic 2026, 07:30` en hora de Bogotá. */
-function fechaHoraCorta(iso: string): string {
-  const [dia, hora] = fechaHora(iso).split(" ");
-  return `${fechaCorta(dia ?? "")}, ${hora ?? ""}`;
 }
 
 export function HojasRuta() {
