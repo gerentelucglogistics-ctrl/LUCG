@@ -1058,7 +1058,7 @@ Plans:
 - [x] 04.3-27-PLAN.md — (ola 9) semáforo en el armado y festivos en el contrato (consola)
 - [x] 04.3-28-PLAN.md — (ola 8) semáforo por parada en la app, sin señal
 - [x] 04.3-29-PLAN.md — (ola 12) menú, primera pantalla y contador
-- [ ] 04.3-30-PLAN.md — (ola 13) e2e de PQR y del tablero
+- [x] 04.3-30-PLAN.md — (ola 13) e2e de PQR y del tablero
 - [ ] 04.3-31-PLAN.md — (ola 14) revisión final y suite local desde cero
 - [ ] 04.3-32-PLAN.md — (ola 15) ciclo 1 en dev y comprobaciones
 - [ ] 04.3-33-PLAN.md — (ola 16) trazabilidad, ciclo 2 y promover-prod
