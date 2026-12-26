@@ -328,3 +328,18 @@ def test_actor_conector_no_abre_tramo() -> None:
     tramos, _ = _correr([Ev(T.IMILE_LLEGADA, en(DIA, 6), A.CONECTOR)])
 
     assert tramos == ()
+
+
+def test_historia_vieja_sin_hoja_se_le_entrega_a_quien_marco_la_entrega() -> None:
+    sin_hoja = [replace(e, payload={}) for e in recepcion(DIA, ANA, HOJA)]
+    eventos = [*llegada(), *sin_hoja, _salida(en(DIA, 9)), _exitoso(en(DIA, 11))]
+
+    tramos, entregas = _correr(eventos)
+
+    assert tramos == ()
+    assert (entregas[0].repartidor_id, entregas[0].con_hoja) == (R_ANA, True)
+
+    corregir = Ev(
+        T.CORRECCION, en(DIA, 13), actor_id=COORDINADOR, payload={**RETIRO, "estado_destino": "EN_RUTA"}
+    )
+    assert _correr([*eventos, corregir]) == ((), ())
