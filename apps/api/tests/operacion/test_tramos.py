@@ -215,9 +215,7 @@ def test_correccion_que_devuelve_a_ruta_reabre_el_tramo() -> None:
 
 
 def test_correccion_a_entregado_sin_tramo_ni_conflicto_queda_sin_repartidor() -> None:
-    corregir = Ev(
-        T.CORRECCION, en(DIA, 13), actor_id=ANA, payload={**RETIRO, "estado_destino": "ENTREGADO"}
-    )
+    corregir = Ev(T.CORRECCION, en(DIA, 13), actor_id=ANA, payload={**RETIRO, "estado_destino": "ENTREGADO"})
 
     tramos, entregas = _correr([*llegada(), corregir])
 
