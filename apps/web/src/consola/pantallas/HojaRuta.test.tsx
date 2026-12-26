@@ -7,6 +7,7 @@ import { ErrorApi } from "../lib/errores";
 import { renderConConsulta } from "../lib/prueba";
 import { textoAvisoBulto } from "../lib/textosConflictos";
 import { textoErrorNovedades } from "../lib/textosNovedades";
+import { textoLimiteEntrega } from "../lib/textosOperacion";
 import { textoErrorRutas, textoRetornado } from "../lib/textosRutas";
 import fuente from "./HojaRuta.tsx?raw";
 import { HojaRuta } from "./HojaRuta";
@@ -513,7 +514,83 @@ describe("HojaRuta", () => {
   });
 
   it("no calcula zonas, vencimientos ni capacidad en el navegador (regla 5)", () => {
-    expect(fuente).not.toMatch(/fecha_limite|municipios\.includes|capacidad *[<>]/);
+    expect(fuente).not.toMatch(/nivelPlazo|textoTiempo|Date\.(now|parse)|municipios\.includes|capacidad *[<>]/);
+  });
+});
+
+describe("Plazo de entrega en el armado (4.3, D-14)", () => {
+  const CALCULADO = "2026-12-12T15:00:00Z";
+  const PASADO = "2026-12-12T13:00:00Z";
+  const PRONTO = "2026-12-12T20:00:00Z";
+  const plazo = (nivel: string | null, limite: string | null) => ({
+    nivel,
+    fecha_limite: limite,
+    calculado_en: CALCULADO,
+  });
+
+  async function leerBulto(extra: object, resultado = "ASIGNABLE") {
+    responder();
+    postear({ [LEER]: [leida(resultado, extra)], [ASIGNAR]: [ASIGNADO] });
+    await userEvent.type(await lector(), "LUCG-000123-2{Enter}");
+    await screen.findByText("LUCG-000123");
+  }
+
+  it("vencido: el semáforo reemplaza el aviso «Envío vencido» y el bulto se asigna", async () => {
+    await leerBulto({ ...plazo("error", PASADO), avisos: ["VENCIDO", "ZONA_FUERA"] });
+    expect(screen.getByText("Vencido")).toBeInTheDocument();
+    expect(screen.getByText(textoLimiteEntrega(PASADO))).toBeInTheDocument();
+    expect(screen.getByText("venció hace 2 h")).toBeInTheDocument();
+    expect(screen.queryByText("Envío vencido")).not.toBeInTheDocument();
+    expect(screen.getByText("Zona fuera de las del repartidor")).toBeInTheDocument();
+    expect(await screen.findByText("Bulto asignado a esta hoja.")).toBeInTheDocument();
+  });
+
+  it("por vencer que vence hoy: solo el semáforo", async () => {
+    await leerBulto({ ...plazo("alerta", PRONTO), avisos: ["VENCE_HOY"] });
+    expect(screen.getByText("Por vencer")).toBeInTheDocument();
+    expect(screen.getByText("quedan 5 h")).toBeInTheDocument();
+    expect(screen.queryByText("El envío vence hoy")).not.toBeInTheDocument();
+  });
+
+  it("dentro del plazo que vence hoy: semáforo y «El envío vence hoy»", async () => {
+    await leerBulto({ ...plazo("ok", PRONTO), avisos: ["VENCE_HOY"] });
+    expect(screen.getByText("Dentro del plazo")).toBeInTheDocument();
+    expect(screen.getByText("El envío vence hoy")).toBeInTheDocument();
+  });
+
+  it("con límite y sin nivel (terminal): «Plazo de entrega: —», sin semáforo", async () => {
+    await leerBulto(plazo(null, PASADO), "NO_ASIGNABLE");
+    expect(screen.getByText("Plazo de entrega: —")).toBeInTheDocument();
+    expect(screen.queryByText("Vencido")).not.toBeInTheDocument();
+    expect(screen.queryByText(textoLimiteEntrega(PASADO))).not.toBeInTheDocument();
+  });
+
+  it("muestra la columna «Plazo de entrega» en las dos pestañas", async () => {
+    responder({
+      ficha: hoja({
+        calculado_en: CALCULADO,
+        asignados: [
+          bulto("b1", "ASIGNADO", { nivel: "error", fecha_limite: PASADO }),
+          bulto("b3", "ASIGNADO", { nivel: null, fecha_limite: null }),
+          bulto("b4", "ASIGNADO", { nivel: null, fecha_limite: PASADO }),
+        ],
+        recibidos: [bulto("b2", "EN_PODER_REPARTIDOR", { nivel: "alerta", fecha_limite: PRONTO })],
+      }),
+    });
+    abrir();
+    const asignados = await screen.findByRole("table", { name: "Bultos asignados" });
+    expect(within(asignados).getByRole("columnheader", { name: "Plazo de entrega" })).toBeInTheDocument();
+    const [, vencido, sinPlazo, terminal] = within(asignados).getAllByRole("row");
+    expect(within(vencido!).getByText("Vencido")).toBeInTheDocument();
+    expect(within(vencido!).getByText("venció hace 2 h")).toBeInTheDocument();
+    expect(within(sinPlazo!).getByText("Sin plazo")).toBeInTheDocument();
+    expect(within(terminal!).getByText("—")).toBeInTheDocument();
+    expect(within(terminal!).queryByText("Vencido")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Recibidos por el repartidor (1)" }));
+    const recibidos = screen.getByRole("table", { name: "Bultos recibidos por el repartidor" });
+    expect(within(recibidos).getByRole("columnheader", { name: "Plazo de entrega" })).toBeInTheDocument();
+    expect(within(recibidos).getByText("Por vencer")).toBeInTheDocument();
   });
 });
 
