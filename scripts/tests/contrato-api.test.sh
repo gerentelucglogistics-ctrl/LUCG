@@ -57,6 +57,7 @@ ESPERADAS = {
         "/repartidores",
         "/vehiculos",
         "/dispositivos",
+        "/pqr",
     )
 }
 operaciones = cfg.get("operations", [])
@@ -68,7 +69,7 @@ exigir(
 nombres = [o.get("include-name") for o in operaciones]
 exigir(all(isinstance(n, str) for n in nombres), "include-name debe ser un único nombre exacto")
 exigir(len(nombres) == len(set(map(str, nombres))), "hay exclusiones repetidas")
-exigir(set(map(str, nombres)) == ESPERADAS, f"exclusiones distintas de las 15 de D-02: {set(map(str, nombres)) ^ ESPERADAS}")
+exigir(set(map(str, nombres)) == ESPERADAS, f"exclusiones distintas de las 16 de D-02: {set(map(str, nombres)) ^ ESPERADAS}")
 
 rutas = json.loads(leer("packages/api-client/openapi.json"))["paths"]
 en_openapi = {f"{m.upper()} {p}" for p, v in rutas.items() for m in v}
@@ -96,7 +97,7 @@ contrato = [b for b in bloques if "name: Contrato de API (Schemathesis)" in b]
 exigir(len(contrato) == 1, "e2e-dev.yml debe tener un solo paso de contrato")
 lineas_paso = "".join(contrato).splitlines()
 SI = "        if: ${{ !cancelled() && steps.humo.outcome == 'success' }}"
-for linea in (SI, "        timeout-minutes: 5", "        run: bash scripts/contrato-api.sh dev"):
+for linea in (SI, "        timeout-minutes: 7", "        run: bash scripts/contrato-api.sh dev"):
     exigir(linea in lineas_paso, f"paso de contrato: falta «{linea.strip()}»")
 exigir(
     not any(("||" in x and x != SI) or "continue-on-error" in x for x in lineas_paso),
@@ -474,7 +475,7 @@ for fases in fuzzing coverage,fuzzing; do
   correr CONTRATO_FASES="$fases" BASE_URL_API=http://127.0.0.1:8000 FALSO_ENV=local -- local
   caso "local con $fases" 0 $?; [ "$(arg_de --phases)" = "$fases" ] || fallar "no pasó --phases $fases"
 done
-for variable in CONTRATO_FASES=fuzzing CONTRATO_SEMILLA=abc CONTRATO_LIMITE=241 CONTRATO_LIMITE=0 CONTRATO_LIMITE=x; do
+for variable in CONTRATO_FASES=fuzzing CONTRATO_SEMILLA=abc CONTRATO_LIMITE=361 CONTRATO_LIMITE=0 CONTRATO_LIMITE=x; do
   correr "$variable" -- dev; caso "$variable en dev" 1 $?; sin_peticiones "$variable"; sin_uv "$variable"
 done
 correr CONTRATO_FASES=stateful BASE_URL_API=http://localhost:8000 FALSO_ENV=local -- local

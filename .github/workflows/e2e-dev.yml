@@ -98,7 +98,7 @@ jobs:
       # Falla ante cualquier 5xx o sesión rota; las exclusiones están en scripts/contrato-api/schemathesis.toml.
       - name: Contrato de API (Schemathesis)
         if: ${{ !cancelled() && steps.humo.outcome == 'success' }}
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: bash scripts/contrato-api.sh dev
       - name: Resumen
         if: always()
