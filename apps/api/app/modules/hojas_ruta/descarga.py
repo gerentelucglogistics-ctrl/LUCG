@@ -22,6 +22,8 @@ teléfono activo) la agrega el plan 07.
   Fase 3.5 (D-15, ADR-034 §11): también `ventana_vence` y `reprogramar_hasta` (con el INTENTO_FALLIDO de hoy
   simulado: la novedad que el repartidor registre es un intento), de otra lectura de `envios.intentos` para
   todas las paradas; el teléfono limita con ella el selector de fecha, la API sigue validando.
+- **Plazo (fase 4.3; D-14, ADR-037 §8):** cada parada lleva `fecha_limite` y `amarillo_desde`, con las horas
+  de amarillo de su cuenta (`envios.semaforo`, una lectura para toda la ruta). Nunca un nivel.
 - **Receptor (D-10 de 3.3, T-3.3-43):** la ruta nunca lleva datos de un receptor (nombre, documento) de
   entregas anteriores: no se leen eventos.
 - **Versión (D-07):** `sha256:` + huella del contenido canónico (hoja, paradas, lecturas y causas, sin
@@ -60,7 +62,9 @@ from app.modules.cuentas.servicio import PREDICADO_CONECTOR
 from app.modules.envios import intentos
 from app.modules.envios.estados import TERMINALES, EstadoOperativo
 from app.modules.envios.resolver import LONGITUD_MAXIMA
+from app.modules.envios.semaforo import horas_amarillo_por_cuenta
 from app.modules.envios.servicio import reglas_vigentes
+from app.modules.envios.vencimientos import amarillo_desde
 from app.modules.etiquetas.codigo import codigo_etiqueta, codigo_mostrado, leer_etiqueta, normalizar_lectura
 from app.modules.hojas_ruta.contacto import contacto, enlace_mapa
 from app.modules.hojas_ruta.esquemas import (
@@ -91,7 +95,7 @@ _BULTOS_HOJA = text(
     select b.id as bulto_id, b.envio_id, b.codigo, b.estado::text as estado, e.guia_lucg, c.nombre as cuenta,
       e.destinatario->>'nombre' as destinatario, e.destinatario->>'telefono' as telefono,
       e.destinatario->>'indicaciones' as indicaciones, e.direccion, m.nombre as municipio, z.nombre as zona,
-      e.cuenta_id, e.monto_recaudo, e.estado_recaudo::text as estado_recaudo,
+      e.cuenta_id, e.fecha_limite, e.monto_recaudo, e.estado_recaudo::text as estado_recaudo,
       coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,
       rb.posicion as posicion_relacion,
       coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id
@@ -164,10 +168,12 @@ def instantanea(s: Session, principal: Principal) -> RutaDescargadaOut:
         envios = list(dict.fromkeys(f["envio_id"] for f in filas))
         for r in s.execute(_REFERENCIAS, {"envios": envios}):
             referencias[r.envio_id].append(r.valor)
-        reglas = _reglas_por_cuenta(s, {f["cuenta_id"] for f in filas})
+        cuentas = {f["cuenta_id"] for f in filas}
+        reglas = _reglas_por_cuenta(s, cuentas)
         paradas = _paradas(
             filas,
             reglas,
+            horas_amarillo_por_cuenta(s, list(cuentas)),
             intentos.politicas_de(s, envios, ahora),
             intentos.reprogramar_hasta_de(s, envios, ahora, simular_fallido=True),
         )
@@ -234,6 +240,7 @@ def _reglas_entrega(reglas: Mapping[str, Any], activos: Mapping[str, str]) -> Re
 def _paradas(
     filas: Sequence[Mapping[str, Any]],
     reglas: Mapping[uuid.UUID, ReglasEntregaOut],
+    horas_amarillo: Mapping[uuid.UUID, int],
     politicas: Mapping[uuid.UUID, intentos.PoliticaIntentos],
     reprogramar_hasta: Mapping[uuid.UUID, date | None],
 ) -> list[ParadaRutaOut]:
@@ -241,7 +248,13 @@ def _paradas(
     for f in filas:  # ya en orden de guía y posición
         por_envio[f["envio_id"]].append(f)
     return [
-        _parada(bultos, reglas[bultos[0]["cuenta_id"]], politicas[envio], reprogramar_hasta[envio])
+        _parada(
+            bultos,
+            reglas[bultos[0]["cuenta_id"]],
+            horas_amarillo[bultos[0]["cuenta_id"]],
+            politicas[envio],
+            reprogramar_hasta[envio],
+        )
         for envio, bultos in por_envio.items()
     ]
 
@@ -249,6 +262,7 @@ def _paradas(
 def _parada(
     bultos: Sequence[Mapping[str, Any]],
     reglas: ReglasEntregaOut,
+    horas_amarillo: int,
     politica: intentos.PoliticaIntentos,
     reprogramar_hasta: date | None,
 ) -> ParadaRutaOut:
@@ -277,6 +291,8 @@ def _parada(
         fecha_acordada=politica.fecha_acordada,
         ventana_vence=politica.ventana_vence,
         reprogramar_hasta=reprogramar_hasta,
+        fecha_limite=e["fecha_limite"],
+        amarillo_desde=amarillo_desde(e["fecha_limite"], horas_amarillo),
         bultos=[
             BultoParadaOut(
                 bulto_id=b["bulto_id"],

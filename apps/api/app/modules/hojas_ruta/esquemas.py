@@ -416,7 +416,11 @@ class ParadaRutaOut(BaseModel):
 
     Fase 3.5 (D-15, ADR-034 §11): `ventana_vence` (último día de la ventana, solo para mostrarlo) y
     `reprogramar_hasta` (`envios.intentos.reprogramar_hasta_de` simulando el INTENTO_FALLIDO de hoy: la fecha
-    acordada más lejana que la API aceptaría; null = ninguna, decide el coordinador)."""
+    acordada más lejana que la API aceptaría; null = ninguna, decide el coordinador).
+
+    Fase 4.3 (D-14, ADR-037 §8): `fecha_limite` del envío y `amarillo_desde` (el límite menos las horas de
+    amarillo del contrato de su cuenta); sin plazo, los dos en null. Van instantes y nunca un nivel: la app
+    los compara sin red y la versión de la ruta no cambia con el reloj."""
 
     envio_id: uuid.UUID
     guia_lucg: str
@@ -439,6 +443,8 @@ class ParadaRutaOut(BaseModel):
     fecha_acordada: date | None
     ventana_vence: date | None = Field(default=None, description=_SOLO_PARA_MOSTRAR)
     reprogramar_hasta: date | None = Field(default=None, description=_SOLO_PARA_MOSTRAR)
+    fecha_limite: HoraUTC | None = Field(default=None, description=_SOLO_PARA_MOSTRAR)
+    amarillo_desde: HoraUTC | None = Field(default=None, description=_SOLO_PARA_MOSTRAR)
 
 
 class LecturaRutaOut(BaseModel):
