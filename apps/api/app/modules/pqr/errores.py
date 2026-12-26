@@ -101,6 +101,11 @@ class FechaAnterior(_CampoInvalido):
         super().__init__("FECHA_ANTERIOR", "La fecha es anterior a la permitida", campo)
 
 
+class FiltroContradictorio(_CampoInvalido):
+    def __init__(self) -> None:
+        super().__init__("FILTRO_CONTRADICTORIO", "Elige una cuenta o «Sin cuenta», no las dos", "sin_cuenta")
+
+
 class ArchivoNoEncontrado(_CampoInvalido):
     def __init__(self) -> None:
         super().__init__("ARCHIVO_NO_ENCONTRADO", "Sube el archivo antes de guardar", "archivo_sha256")

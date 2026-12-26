@@ -1,4 +1,5 @@
-"""Lecturas de la PQR: la ficha con su envío, su plazo y su historial (ADR-037).
+"""Lecturas de la PQR: la lista, la ficha con su envío, su plazo y su historial, y quién puede responder
+(ADR-037).
 
 La cuenta y el envío se unen con `left join`: una PQR puede no tener ninguno. La visibilidad la da la RLS de
 la transacción de quien llama (solo interna): lo que no se ve responde como lo que no existe.
@@ -6,25 +7,32 @@ la transacción de quien llama (solo interna): lo que no se ve responde como lo 
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
-from app.core.permisos import permisos_de
+from app.core.db import fijar_contexto
+from app.core.permisos import PERMISOS, permisos_de
 from app.modules.envios import semaforo
 from app.modules.envios.estados import TERMINALES, EstadoOperativo, TipoEvento, origenes
 from app.modules.liquidacion.repartidores import hoy_bogota
-from app.modules.pqr import plazos
-from app.modules.pqr.errores import PqrNoEncontrada
+from app.modules.pqr import filtros, plazos
+from app.modules.pqr.errores import FiltroContradictorio, PqrNoEncontrada
 from app.modules.pqr.esquemas import (
     MOTIVOS_SINIESTRO,
     AccionPqr,
     BultoSiniestrableOut,
+    ClasePqr,
+    EnvioDePqrOut,
     EnvioPqrOut,
     EstadoPqr,
+    FiltroEstadoPqr,
     MovimientoPqrOut,
+    PaginaPqr,
+    PqrFilaOut,
     PqrOut,
     ResponsablePqrOut,
 )
@@ -72,6 +80,104 @@ _NOMBRES = {
         text("select id, guia_lucg from app.envios where id = any(cast(:i as uuid[]))"),
     ),
 }
+
+_POR_ESTADO: dict[FiltroEstadoPqr, str] = {
+    "sin_cerrar": "p.estado <> 'CERRADA'",
+    "cerradas": "p.estado = 'CERRADA'",
+    "todas": "true",
+}
+#: Sin cerrar primero, por vencimiento; después las cerradas, la más reciente arriba. `numero` desempata.
+_ORDEN = (
+    " order by p.estado = 'CERRADA', case when p.estado <> 'CERRADA' then p.vence_en end,"
+    " p.cerrada_en desc, p.numero"
+)
+_EXISTE = text("select 1 from app.pqr where id = :p")
+_RESPONSABLES = text(
+    "select id, nombre from app.usuarios where org_tipo = 'lucg' and estado = 'ACTIVO'"
+    " and roles && cast(:roles as text[]) order by lower(nombre), id"
+)
+
+
+@dataclass(frozen=True)
+class FiltrosPqr:
+    """Filtros de la lista. `plazo` deja fuera las cerradas; `cuenta_id` y `sin_cuenta` se excluyen."""
+
+    estado: FiltroEstadoPqr = "sin_cerrar"
+    plazo: filtros.FiltroPlazoPqr | None = None
+    clase: ClasePqr | None = None
+    cuenta_id: uuid.UUID | None = None
+    sin_cuenta: bool = False
+    envio_id: uuid.UUID | None = None
+
+
+def lista(
+    s: Session,
+    principal: Principal,
+    filtros_: FiltrosPqr,
+    posicion: int,
+    limite: int,
+    *,
+    hoy: date | None = None,
+) -> PaginaPqr:
+    """Página de la lista con el total de lo filtrado (422 FILTRO_CONTRADICTORIO). No trae datos de quien
+    presenta la PQR."""
+    if filtros_.cuenta_id is not None and filtros_.sin_cuenta:
+        raise FiltroContradictorio()
+    fijar_contexto(s, principal)
+    dia = hoy or hoy_bogota()
+    condiciones = [_POR_ESTADO[filtros_.estado]]
+    parametros: dict[str, object] = {}
+    if filtros_.plazo is not None:
+        condiciones.append(filtros.PLAZO[filtros_.plazo])
+        parametros |= filtros.parametros_de_plazo(dia)
+    for columna, valor in (
+        ("clase", filtros_.clase),
+        ("cuenta_id", filtros_.cuenta_id),
+        ("envio_id", filtros_.envio_id),
+    ):
+        if valor is not None:
+            condiciones.append(f"p.{columna} = :{columna}")
+            parametros[columna] = valor
+    if filtros_.sin_cuenta:
+        condiciones.append("p.cuenta_id is null")
+    donde = " where " + " and ".join(f"({c})" for c in condiciones)
+    conteo = text("select count(*) from app.pqr p" + donde)  # noqa: S608 (constantes)
+    total: int = s.execute(conteo, parametros).scalar_one()
+    sql = text(
+        "select p.id, p.numero, p.clase, p.estado, p.cuenta_id, c.nombre as cuenta_nombre,"  # noqa: S608
+        " coalesce(c.tipo = 'ALIADO', false) as responde_aliado, p.recibida_en, p.vence_en, p.envio_id,"
+        " e.guia_lucg, r.nombre as responsable_nombre,"
+        " case when p.estado = 'CERRADA' then (select max(m.fecha) from app.pqr_movimientos m"
+        " where m.pqr_id = p.id and m.tipo = 'RESPUESTA') end as respondida_en"
+        " from app.pqr p"
+        " left join app.cuentas c on c.id = p.cuenta_id"
+        " left join app.usuarios r on r.id = p.responsable_id"
+        " left join app.envios e on e.id = p.envio_id" + donde + _ORDEN + " offset :posicion limit :limite"
+    )
+    filas = s.execute(sql, {**parametros, "posicion": posicion, "limite": limite}).mappings()
+    return PaginaPqr(total=total, filas=[_fila(f, dia) for f in filas])
+
+
+def _fila(fila: RowMapping, hoy: date) -> PqrFilaOut:
+    envio = None
+    if fila["envio_id"] is not None:
+        envio = EnvioDePqrOut(id=fila["envio_id"], guia_lucg=fila["guia_lucg"])
+    plazo = plazos.plazo_de(fila["vence_en"], hoy, respondida_en=fila["respondida_en"])
+    return PqrFilaOut.model_validate({**fila, "envio": envio, "plazo": plazo})
+
+
+def responsables(s: Session, principal: Principal) -> list[ResponsablePqrOut]:
+    """Usuarios activos que pueden responder una PQR, por nombre."""
+    fijar_contexto(s, principal)
+    filas = s.execute(_RESPONSABLES, {"roles": sorted(PERMISOS["pqr.gestionar"])}).mappings()
+    return [ResponsablePqrOut.model_validate(dict(f)) for f in filas]
+
+
+def exigir_existente(s: Session, principal: Principal, pqr_id: uuid.UUID) -> None:
+    """404 si la PQR no existe o no se ve."""
+    fijar_contexto(s, principal)
+    if s.execute(_EXISTE, {"p": pqr_id}).scalar() is None:
+        raise PqrNoEncontrada()
 
 
 def detalle(

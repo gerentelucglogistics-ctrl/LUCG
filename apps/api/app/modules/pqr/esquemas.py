@@ -22,6 +22,7 @@ TipoMovimiento = Literal[
 ]
 AccionPqr = Literal["NOTA", "RESPONSABLE", "CORREGIR", "RESPONDER", "REABRIR", "SINIESTRO"]
 ResultadoPlazo = Literal["A_TIEMPO", "FUERA_DE_PLAZO"]
+FiltroEstadoPqr = Literal["sin_cerrar", "cerradas", "todas"]
 #: Motivos de reclamo que admiten declarar un siniestro (D-03) y llevar valor declarado.
 MOTIVOS_SINIESTRO: tuple[MotivoReclamo, ...] = ("PERDIDA", "DANO")
 
@@ -272,3 +273,29 @@ class PqrOut(BaseModel):
     plazo: PlazoPqrOut
     acciones_permitidas: list[AccionPqr]
     movimientos: list[MovimientoPqrOut]
+
+
+class EnvioDePqrOut(BaseModel):
+    id: uuid.UUID
+    guia_lucg: str
+
+
+class PqrFilaOut(BaseModel):
+    """Fila de la lista: sin nombre, contacto, descripción ni notas (minimización, T-4.3-32)."""
+
+    id: uuid.UUID
+    numero: int
+    clase: ClasePqr
+    estado: EstadoPqr
+    envio: EnvioDePqrOut | None
+    cuenta_id: uuid.UUID | None
+    cuenta_nombre: str | None
+    recibida_en: date
+    plazo: PlazoPqrOut
+    responsable_nombre: str | None
+    responde_aliado: bool
+
+
+class PaginaPqr(BaseModel):
+    total: int
+    filas: list[PqrFilaOut]
