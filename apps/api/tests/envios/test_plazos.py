@@ -37,7 +37,7 @@ def test_corte_por_defecto_es_fin_de_dia() -> None:
 def test_dias_habiles_saltan_fin_de_semana() -> None:
     llegada = datetime(2026, 12, 4, 15, 0, tzinfo=BOGOTA)  # viernes
     reglas = {"plazo_dias": 2, "plazo_corte": "fin_de_dia", "plazo_habiles": True}
-    assert calcular_fecha_limite(llegada, reglas) == datetime(2026, 12, 8, 23, 59, tzinfo=BOGOTA)  # martes
+    assert calcular_fecha_limite(llegada, reglas) == datetime(2026, 12, 9, 23, 59, tzinfo=BOGOTA)  # miércoles: el 8 es festivo
 
 
 def test_dias_habiles_desde_sabado() -> None:
@@ -81,3 +81,24 @@ def test_cero_dias_habiles_en_fin_de_semana_vence_el_lunes() -> None:
 def test_reglas_mal_tipadas_son_error(reglas: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         calcular_fecha_limite(datetime(2026, 12, 1, 10, 0, tzinfo=BOGOTA), reglas)
+
+
+def test_cero_dias_habiles_con_llegada_en_festivo_vence_el_habil_siguiente() -> None:
+    llegada = datetime(2026, 12, 8, 9, 0, tzinfo=BOGOTA)  # festivo
+    reglas = {"plazo_dias": 0, "plazo_habiles": True}
+    assert calcular_fecha_limite(llegada, reglas) == datetime(2026, 12, 9, 23, 59, tzinfo=BOGOTA)
+
+
+@pytest.mark.parametrize(
+    ("llegada", "reglas"),
+    [
+        (datetime(9999, 12, 31, 12, 0, tzinfo=UTC), {"plazo_dias": 2}),
+        (datetime(9999, 12, 31, 12, 0, tzinfo=UTC), {"plazo_dias": 2, "plazo_habiles": True}),
+        (datetime(9999, 12, 31, 12, 0, tzinfo=UTC), {"plazo_dias": 0}),
+        (datetime(1, 1, 1, 0, 0, tzinfo=UTC), {"plazo_dias": 2}),
+        (datetime(9999, 12, 31, 12, 0, tzinfo=UTC), {"plazo_dias": 2, "plazo_corte": "horas"}),
+    ],
+)
+def test_fechas_extremas_son_value_error(llegada: datetime, reglas: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        calcular_fecha_limite(llegada, reglas)
