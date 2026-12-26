@@ -561,6 +561,8 @@ describe("HojaRuta", () => {
 
   it("no calcula zonas, vencimientos ni capacidad en el navegador (regla 5)", () => {
     expect(fuente).not.toMatch(/nivelPlazo|textoTiempo|Date\.(now|parse)|municipios\.includes|capacidad *[<>]/);
+    // Ni comparando fechas: `new Date()` sin argumentos solo sella la hora del dispositivo (regla 7).
+    expect(fuente).not.toMatch(/new Date\((?!\))|fecha_limite\s*[<>]/);
   });
 });
 

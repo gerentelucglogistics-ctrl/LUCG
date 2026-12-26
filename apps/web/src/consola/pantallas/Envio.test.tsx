@@ -5,6 +5,7 @@ import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { claves } from "../lib/consultas";
 import { renderConConsulta } from "../lib/prueba";
+import fuente from "./Envio.tsx?raw";
 import { BuscarEnvio, DetalleEnvio } from "./Envio";
 
 const GET = vi.fn();
@@ -110,6 +111,11 @@ async function buscar(texto: string) {
   await userEvent.type(await screen.findByLabelText("Referencia"), texto);
   await userEvent.click(screen.getByRole("button", { name: "Buscar" }));
 }
+
+it("no calcula el plazo en el navegador: ni hora del equipo ni comparación de fechas (regla 5)", () => {
+  // `textoTiempo` sí está: escribe el tiempo contra el `calculado_en` de la API.
+  expect(fuente).not.toMatch(/nivelPlazo|Date\.(now|parse)|new Date\(|fecha_limite\s*[<>]/);
+});
 
 describe("Buscar envío", () => {
   it.each([
