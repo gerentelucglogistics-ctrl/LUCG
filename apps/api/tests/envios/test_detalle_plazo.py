@@ -1,7 +1,8 @@
 """Plazo y PQR en `GET /envios/{envio_id}` (fase 4.3; D-03, D-14; T-4.3-34, T-4.3-69).
 
-El nivel usa el umbral del contrato de la cuenta; la hora de entrega es la menor entre la propia y la de IMILE.
-El número de PQR sin cerrar solo sale con `pqr.ver` y el valor declarado solo con `pqr.gestionar`.
+El nivel usa el umbral del contrato de la cuenta; la hora de entrega es la menor entre la propia y
+la de IMILE. El número de PQR sin cerrar solo sale con `pqr.ver` y el valor declarado solo con
+`pqr.gestionar`.
 """
 
 import uuid
@@ -125,9 +126,7 @@ def test_entregado_sin_limite(sesion_lucg: Session, leer: Leer) -> None:
     assert (d["nivel"], d["entregado_a_tiempo"], _hora(d["entregado_en"])) == (None, None, ANTES)
 
 
-def test_entrega_propia_confirmada_despues_por_imile_usa_la_menor(
-    sesion_lucg: Session, leer: Leer
-) -> None:
+def test_entrega_propia_confirmada_despues_por_imile_usa_la_menor(sesion_lucg: Session, leer: Leer) -> None:
     imile = EventoSembrado(T.IMILE_ENTREGA, DESPUES)
     d = leer(_sembrar(sesion_lucg, _exito(ANTES), imile, estado=E.ENTREGADO))
     assert (_hora(d["entregado_en"]), d["entregado_a_tiempo"]) == (ANTES, True)
@@ -142,9 +141,7 @@ def test_varios_bultos_cuenta_el_ultimo_entregado(sesion_lucg: Session, leer: Le
 @pytest.mark.parametrize(
     "estado", [E.DEVUELTO_REMITENTE, E.ANULADO, E.SINIESTRADO, E.ENTREGADO_TRANSPORTADOR_TERCERO]
 )
-def test_otro_terminal_no_tiene_semaforo(
-    sesion_lucg: Session, leer: Leer, estado: EstadoOperativo
-) -> None:
+def test_otro_terminal_no_tiene_semaforo(sesion_lucg: Session, leer: Leer, estado: EstadoOperativo) -> None:
     d = leer(_sembrar(sesion_lucg, estado=estado))
     assert (d["nivel"], d["entregado_a_tiempo"], d["entregado_en"]) == (None, None, None)
 

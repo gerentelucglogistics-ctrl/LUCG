@@ -45,6 +45,12 @@ from typing import Literal, Protocol
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.envios.consulta import (
+    ENTREGA_APP_SQL as ENTREGA_APP_SQL,
+)
+from app.modules.envios.consulta import (
+    ENTREGA_IMILE_SQL as ENTREGA_IMILE_SQL,
+)
 from app.modules.envios.consulta import ES_ENTREGA_DE_CONFLICTO_SQL
 from app.modules.envios.devolucion import lotes_de, por_devolver_de
 from app.modules.envios.errores import ExportacionDemasiadoGrande, ReglasContratoInvalidas
@@ -90,22 +96,6 @@ _HORA = "coalesce(app.hora_efectiva(v), v.hora_servidor)"
 _HORA_RECIBO = (
     "least((((v.payload ->> 'fecha_recibo')::date + 1)::timestamp at time zone 'America/Bogota')"
     " - interval '1 microsecond', v.hora_servidor)"
-)
-
-# Las dos fuentes de `entregado_en` (ver el docstring), sobre `app.envios e`, con `:entrega`, `:exito` y
-# `:clave_servidor`. El tablero «Operación» (4.3) fecha con ellas los entregados del día.
-ENTREGA_IMILE_SQL = (
-    "(select min(app.hora_efectiva(v)) from app.eventos v"
-    " where v.envio_id = e.id and v.tipo = cast(:entrega as app.tipo_evento)"
-    " and (v.payload -> :clave_servidor -> 'conflicto') is null)"
-)
-ENTREGA_APP_SQL = (
-    "  (select case when bool_and(x.hora is not null) then max(x.hora) end"  # noqa: S608 (constantes)
-    "    from app.bultos b cross join lateral (select min(app.hora_efectiva(v)) as hora from app.eventos v"
-    "     where v.envio_id = e.id and (v.bulto_id = b.id or v.bulto_id is null)"
-    f"     and (v.tipo = cast(:exito as app.tipo_evento) or {ES_ENTREGA_DE_CONFLICTO_SQL})"
-    "     and (v.payload -> :clave_servidor -> 'conflicto') is null) x"
-    "    where b.envio_id = e.id)"
 )
 
 # Candidatos: los pendientes (no terminales) y los entregados con plazo (posibles «tarde»). Sin filtro de
