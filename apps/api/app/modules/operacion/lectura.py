@@ -21,7 +21,7 @@ from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion.cargos_servicio import repartidor_de
 
 #: Máximo de días que admite una consulta, fijado con `tests/operacion/medir_indicadores.py` (ADR-037 §11).
-MAX_DIAS_INDICADORES: Final = 92
+MAX_DIAS_INDICADORES: Final = 31
 
 #: Recepción por un repartidor y entrega. CORRECCION: puede aplicar o deshacer una entrega.
 _TIPOS = (
@@ -90,15 +90,20 @@ def candidatos(s: Session, desde: date, hasta: date, cuenta_id: uuid.UUID | None
 
 
 class Lectura:
-    """Los envíos con sus pasos, leídos por lotes al recorrerla; `no_derivables` se completa al terminar."""
+    """Los envíos con sus pasos, leídos por lotes al recorrerla; `errores` (el tipo de error de cada
+    historia ilegible) se completa al terminar."""
 
     def __init__(self, s: Session, filas: Sequence[FilaCandidata]) -> None:
         self._s = s
         self._filas = {f.envio_id: f for f in filas}
-        self.no_derivables = 0
+        self.errores: list[str] = []
+
+    @property
+    def no_derivables(self) -> int:
+        return len(self.errores)
 
     def __iter__(self) -> Iterator[EnvioIndicadores]:
-        self.no_derivables = 0
+        self.errores = []
         facturables: dict[uuid.UUID, Callable[[date], str]] = {}
         for h in leer_historias(self._s, list(self._filas)):
             facturable = facturables.get(h.cuenta_id)
@@ -106,8 +111,8 @@ class Lectura:
                 facturable = facturables[h.cuenta_id] = facturable_por_fecha(self._s, h.cuenta_id)
             try:
                 de_envio = pasos(h, facturable)
-            except HistoriaNoDerivable:
-                self.no_derivables += 1
+            except HistoriaNoDerivable as err:
+                self.errores.append(err.tipo)
                 continue
             f = self._filas[h.envio_id]
             yield EnvioIndicadores(f.envio_id, f.cuenta_id, f.municipio_codigo, f.fecha_limite, de_envio)

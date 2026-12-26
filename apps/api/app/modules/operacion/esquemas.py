@@ -1,10 +1,13 @@
-"""Contratos del tablero «Operación» y de la lista «Pendientes» (fase 4.3; D-06 a D-08, D-15; ADR-037 §9).
+"""Contratos del módulo `operacion` (fase 4.3; ADR-037 §9, §10): tablero «Operación», lista «Pendientes»
+(D-06 a D-08, D-15) e indicadores (D-10 a D-13).
 
 Los nombres llevan `Operacion`: `PendienteOut` y `ResumenOut` ya son del Tablero IMILE, y con dos clases
 iguales FastAPI publicaría las dos con el módulo delante.
 """
 
 import uuid
+from datetime import date
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel
@@ -115,3 +118,50 @@ class ResumenOperacionOut(BaseModel):
     aparte: AparteOperacionOut
     por_cuenta: list[CuentaOperacionOut]
     pqr_sin_cuenta: int
+
+
+class PorcentajeOut(BaseModel):
+    """Un porcentaje siempre viaja con sus dos números; `porcentaje` null = sin datos (divisor 0)."""
+
+    numerador: int
+    divisor: int
+    porcentaje: Decimal | None
+
+
+class OrigenesNovedadOut(BaseModel):
+    destinatario: int
+    remitente: int
+    lucg: int
+    externo: int
+    otro: int
+
+
+class FilaIndicadoresOut(BaseModel):
+    """Una fila de cualquiera de las tres tablas; del repartidor solo sale el nombre (T-4.3-27)."""
+
+    nombre: str
+    recibidos: int
+    envios_recibidos: int
+    entrega_sobre_recibidos: PorcentajeOut
+    cumplimiento: PorcentajeOut
+    tasa_novedades: PorcentajeOut
+    novedades_por_origen: OrigenesNovedadOut
+    intentos: int
+    pendientes_cierre: int
+    entregados: int
+    entregas_sin_hoja: int
+
+
+class IndicadoresOut(BaseModel):
+    """Sin total, promedio ni posición (D-13). `no_derivables`: envíos cuya historia no se pudo leer."""
+
+    desde: date
+    hasta: date
+    cuenta_id: uuid.UUID | None
+    cuenta_nombre: str | None
+    calculado_en: HoraUTC
+    maximo_dias: int
+    no_derivables: int
+    por_repartidor: list[FilaIndicadoresOut]
+    por_municipio: list[FilaIndicadoresOut]
+    por_cuenta: list[FilaIndicadoresOut]

@@ -271,7 +271,7 @@ def test_sin_movimientos_las_tres_tablas_van_vacias(sesion_lucg: Session) -> Non
     ("desde", "hasta", "codigo", "campo"),
     [
         (mas(1), DIA, "RANGO_INVALIDO", "desde"),
-        (DIA, mas(MAX_DIAS_INDICADORES), "RANGO_MUY_LARGO", "hasta"),
+        (mas(-MAX_DIAS_INDICADORES), DIA, "RANGO_MUY_LARGO", "hasta"),
         (mas(9), mas(11), "FECHA_FUTURA", "hasta"),
         (date(2019, 12, 31), date(2020, 1, 2), "RANGO_INVALIDO", "desde"),
         (date.min, date.max, "FECHA_FUTURA", "hasta"),
