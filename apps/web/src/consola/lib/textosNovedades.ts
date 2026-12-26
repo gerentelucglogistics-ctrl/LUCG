@@ -16,7 +16,12 @@ export const TEXTOS_NOVEDADES = {
   vacioFiltrosTitulo: "Ninguna novedad coincide",
   vacioFiltrosInstruccion: "Cambia o limpia los filtros.",
   filtroEstado: "Estado",
-  filtroAgotados: "Solo agotados",
+  filtroCuenta: "Cuenta",
+  todas: "Todas",
+  filtroIntentos: "Intentos",
+  /** `agotados=si` y `agotados=no` en la URL; sin él, todos. */
+  opcionesIntentos: { todos: "Todos", si: "Agotados", no: "Con intentos" },
+  filtroSinDecidir: "Solo sin decidir",
   limpiar: "Limpiar filtros",
   insigniaAgotado: "Intentos agotados",
   sinCausa: "Sin causa",
