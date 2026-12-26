@@ -74,8 +74,11 @@ export async function escribir<T>(page: Page, metodo: "POST" | "PATCH", ruta: st
   return (await r.json()) as T;
 }
 
-/** Cuenta DIRECTO nueva con contrato vigente desde hoy y correos de notificación sintéticos. Devuelve su id. */
-export async function crearCuenta(page: Page, c: Corrida): Promise<string> {
+/**
+ * Cuenta DIRECTO nueva con contrato vigente desde hoy y correos de notificación sintéticos; `reglas` cambia las del
+ * contrato. Devuelve su id.
+ */
+export async function crearCuenta(page: Page, c: Corrida, reglas?: Record<string, unknown>): Promise<string> {
   const cuenta = await escribir<{ id: string }>(page, "POST", "/api/v1/cuentas", {
     tipo: "DIRECTO",
     nombre: c.nombreCuenta,
@@ -83,6 +86,7 @@ export async function crearCuenta(page: Page, c: Corrida): Promise<string> {
     // habilitación postal de LUCG, que el ambiente puede no tener (D-21).
     contrato_inicial: {
       vigente_desde: hoyBogota(),
+      reglas,
       modalidad_legal: "SUBCONTRATISTA",
       operador_responsable: { razon_social: "E2E Operador", nit: "900000000-1" },
     },

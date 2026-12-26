@@ -9,19 +9,16 @@ test("el administrador con sesión entra al diagnóstico y la API aplica su cont
   await expect(page.getByTestId("yo-org-tipo")).toHaveText("lucg");
 });
 
-test("/consola abre el tablero IMILE (D-04)", async ({ page }) => {
+test("/consola abre el tablero «Operación» (D-06 de 4.3)", async ({ page }) => {
   test.skip(!hay(), "sin sesión de e2e (el setup se omitió por falta de variables)");
-  test.skip(!process.env.BASE_URL_API, "falta BASE_URL_API");
   await page.goto("/consola/diagnostico");
   await expect(page.getByTestId("api-version")).not.toBeEmpty();
-  const cuentas = await apiConSesion<{ id: string; usa_conector: boolean }[]>(
-    page,
-    "GET",
-    "/api/v1/cuentas?tipo=ALIADO&estado=ACTIVA",
-  );
-  // Qué cuenta ordena primero depende de los datos (D-11 de 3.5.1): se elige una que abra el tablero.
-  const conConector = cuentas.find((c) => c.usa_conector === true);
-  expect(conConector, "no hay una cuenta aliada activa que use el conector").toBeTruthy();
-  await page.goto(`/consola?cuenta=${conConector!.id}`);
-  await expect(page).toHaveURL(/\/consola\/imile/);
+  if (test.info().project.name === "preview") {
+    // La vista previa habla con la API de dev, que no da `operacion.ver` hasta que esta rama se fusione y despliegue.
+    const yo = await apiConSesion<{ permisos: string[] }>(page, "GET", "/api/v1/yo");
+    test.skip(!yo.permisos.includes("operacion.ver"), "la API de dev aún no tiene el tablero «Operación»");
+  }
+  await page.goto("/consola");
+  await expect(page).toHaveURL(/\/consola\/operacion\?cuenta=/);
+  await expect(page.getByRole("heading", { level: 1, name: "Operación", exact: true })).toBeVisible();
 });
