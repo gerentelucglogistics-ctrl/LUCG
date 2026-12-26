@@ -21,13 +21,25 @@ progress:
 
 ## Dónde vamos
 
+**Fase 4.3 (PQR mínimo, tablero Operación, indicadores y semáforo) completada en dev el 2026-12-26** (ADR-037): 33 planes
+en 16 olas, con la migración 0031; ciclo 1 en el PR #130 (`7dd1424d`). **Faltan la verificación de la fase y la promoción a
+prod** (plan 33). Sigue, después de eso, la 4.4.
+
+- R53 completo. R51 parcial (sin indemnización, desde 5.1) y R54 parcial (falta el teléfono de coordinación en prod).
+- Trazabilidad en `verificacion.md` de la fase y revisión en `04.3-REVIEW.md`; lo aplazado, en su `deferred-items.md`.
+
+Pendientes de jaras97 (no bloquean):
+
+- Poner el número de `TELEFONO_COORDINACION` en prod.
+- Consultar con abogado el sábado como día no hábil, el festivo del 9 de julio y los demás puntos de
+  `docs/dominio/riesgos-abiertos.md` de la fase.
+
 **Fase 4.2 (Reporte diario a cuentas; exportación de facturables) completada en dev y promovida el 2026-12-26** (ADR-036): 23
 planes en 13 olas, con la migración 0030; ciclos en los PR #126 y #127; promoción en el #128 (merge `2eca953`). Prod: run
 51951136428, success (2026-12-26, con la 0030). El reporte real de las 7:00 del 2026-12-26 salió solo, una vez y con el
-reconteo en COINCIDE. Fase 4.3 planeada el 2026-12-26: 33 planes en 16 olas.
-Sigue: `/clear` y `/gsd:execute-phase 4.3`.
+reconteo en COINCIDE.
 
-- R52 queda parcial: solo correo, sin WhatsApp (D-18). R54 se completa en la 4.3. Apagar una cuenta rige desde el día
+- R52 queda parcial: solo correo, sin WhatsApp (D-18). R54 siguió en la 4.3 (arriba). Apagar una cuenta rige desde el día
   siguiente (D-19).
 - El reporte está apagado en todas las cuentas reales: no sale ningún correo hasta que alguien lo encienda en el contrato (D-07).
 - Los diez días de conciliación de la compuerta H4 se cuentan en la 4.4 (D-17).
