@@ -31,7 +31,7 @@ function responder(items: unknown[], lista?: unknown) {
   GET.mockImplementation(async (ruta: string) => {
     if (ruta === "/api/v1/yo") return { data: { usuario: "u1", permisos } };
     if (ruta === "/api/v1/cuentas") return { data: CUENTAS };
-    if (ruta === "/api/v1/pqr") return lista ?? { data: { total: items.length, posicion: 0, limite: 50, items } };
+    if (ruta === "/api/v1/pqr") return lista ?? { data: { total: items.length, filas: items } };
     return { data: {} };
   });
 }
@@ -174,6 +174,18 @@ describe("Lista de PQR", () => {
     montar();
     await tabla();
     expect(screen.queryByRole("button", { name: "Registrar PQR" })).not.toBeInTheDocument();
+  });
+
+  it("pagina con el total de la API y vuelve a una página con filas si la suya quedó vacía", async () => {
+    GET.mockImplementation(async (ruta: string, opciones: { params: { query: { posicion: number } } }) => {
+      if (ruta === "/api/v1/pqr") {
+        return { data: { total: 40, filas: opciones.params.query.posicion === 0 ? [fila()] : [] } };
+      }
+      return { data: ruta === "/api/v1/cuentas" ? CUENTAS : { usuario: "u1", permisos } };
+    });
+    montar("/consola/pqr?posicion=50");
+    await tabla();
+    expect(ubicacion()).toBe("/consola/pqr?posicion=0");
   });
 
   it("vacío sin filtros", async () => {
