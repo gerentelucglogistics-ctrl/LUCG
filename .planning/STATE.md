@@ -5,31 +5,33 @@ milestone_name: milestone
 current_phase: 4.3
 current_phase_name: PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
 current_plan: 33
-status: executing
-stopped_at: "Fase 4.3 en ejecución: 32/33 planes, ola 15 de 16 cerrada"
+status: completed
+stopped_at: "Fase 4.3 completa (33 de 33 planes) y promovida; siguiente 4.4"
 last_updated: "2026-12-26T15:10:48.866Z"
 last_activity: 2026-12-26
 progress:
   total_phases: 40
-  completed_phases: 26
+  completed_phases: 27
   total_plans: 421
-  completed_plans: 420
-  percent: 65
+  completed_plans: 421
+  percent: 68
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Fase 4.3 (PQR mínimo, tablero Operación, indicadores y semáforo) completada en dev el 2026-12-26** (ADR-037): 33 planes
-en 16 olas, con la migración 0031; ciclo 1 en el PR #130 (`7dd1424d`). **Faltan la verificación de la fase y la promoción a
-prod** (plan 33). Sigue, después de eso, la 4.4.
+**Fase 4.3 (PQR mínimo, tablero Operación, indicadores y semáforo) completada en dev y promovida el 2026-12-26** (ADR-037):
+33 planes en 16 olas, con la migración 0031; ciclos en los PR #130 y #131; promoción en el #132 (merge `b9d6ede3`). Prod: run
+52015081757, en espera de la aprobación de jaras97 (leído el 2026-12-26). Sigue la 4.4.
 
 - R53 completo. R51 parcial (sin indemnización, desde 5.1) y R54 parcial (falta el teléfono de coordinación en prod).
+- `04.3-VERIFICATION.md` sin huecos (24 de 24) y `04.3-SECURITY.md` con las 69 amenazas cerradas.
 - Trazabilidad en `verificacion.md` de la fase y revisión en `04.3-REVIEW.md`; lo aplazado, en su `deferred-items.md`.
 
 Pendientes de jaras97 (no bloquean):
 
+- Aprobar el run de prod 52015081757.
 - Poner el número de `TELEFONO_COORDINACION` en prod.
 - Consultar con abogado el sábado como día no hábil, el festivo del 9 de julio y los demás puntos de
   `docs/dominio/riesgos-abiertos.md` de la fase.
@@ -710,27 +712,27 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.3 — PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
+**Current focus:** Phase 4.4 — siguiente; la 4.3 está completa
 
 ## Current Position
 
-Phase: 4.3 (PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta) — EXECUTING
+Phase: 4.3 (PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta) — COMPLETE
 Plan: 33 of 33
 **Current Phase:** 4.3
 **Current Phase Name:** PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
 **Current Plan:** 33
 **Total Plans in Phase:** 33
-**Status:** Executing Phase 4.3
-**Last Activity:** 2026-12-26 — Phase 4.3 execution started
-**Last Activity Description:** Phase 4.3 execution started
+**Status:** Phase 4.3 complete
+**Last Activity:** 2026-12-26 — Phase 4.3 promoted (PR #132)
+**Last Activity Description:** Phase 4.3 promoted (PR #132)
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
 **Last session:** 2026-12-26T14:13:40.195Z
-**Stopped at:** UI-SPEC de la fase 4.3 aprobado; siguiente /gsd:plan-phase 4.3
-**Resume File:** .planning/phases/04.3-pqr-m-nimo-tablero-operativo-con-indicadores-por-repartidor-/04.3-UI-SPEC.md
+**Stopped at:** Fase 4.3 completa y promovida; siguiente /gsd:discuss-phase 4.4
+**Resume File:** None
 
 ## Performance Metrics
 
