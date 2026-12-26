@@ -207,3 +207,19 @@ semilla `6051309151`. 28 escrituras con 2xx: `/devoluciones/marcas` 11, `/bodega
 El job aplicó `20261227000000_0031_pqr.sql` («Apply 1 migration», `db push` terminado, y la lista de migraciones la muestra en
 local y remoto). **`list_migrations` y `list_tables` por el MCP de Supabase: sin hacer** (la sesión de este plan no tenía el
 MCP). Falta confirmar que `pqr` y `pqr_movimientos` están en dev con RLS activa.
+
+## Comprobaciones en dev
+
+Las que piden sesión **no se hicieron**: un hook del repositorio bloqueó el comando que leía del llavero la sesión de
+coordinador del simulacro, y no se buscó otra vía.
+
+1. Tiempos en dev: **sin medir** (`/operacion/resumen`, `/contador` e `/indicadores` con rango máximo). Lo único visto: las
+   pruebas de `operacion.spec` contra dev duraron 4,2, 1,9 y 5,5 s cada una, con navegación incluida; no dice si se cumplen
+   los 2 s y 5 s.
+2. Lighthouse /consola/operacion: **sin correr**, ni en móvil ni en escritorio. No se generó ningún JSON.
+3. Consola a 412, 1024 y 1440 px y app a 360 y 412 px en dev: **sin mirar**.
+4. Descarga de la ruta con `amarillo_desde` y versión estable entre dos descargas: **sin comprobar en dev**.
+5. Sentry y registros: la organización de Sentry no se consultó; el job `sentry` registró la release. En los registros de
+   Railway dev (`api`, últimas 5.000 líneas; `worker`, 376): 0 trazas, 0 errores, 0 respuestas 5xx y 0 correos. No se
+   buscaron nombres. Los registros no llevan hora. `web` y `driver` quedan **sin comprobar**.
+6. «Por vencer sin asignar» y cuántos son de IMILE (límite conocido de ADR-037): **sin obtener**.
