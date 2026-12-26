@@ -82,6 +82,17 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Lista de facturables**: envíos facturables de una cuenta en un mes, sin montos; cada envío entra en una sola. Es **Borrador** mientras se recalcula y **Confirmada** cuando queda congelada con huella, y no se recalcula ni se reabre (ADR-036).
 - **Por revisar**: envío que sigue FACTURABLE pero cuyo hecho deshizo una CORRECCION, o cuya historia no se puede leer; no suma en la lista de facturables y no es un estado del envío (ADR-036).
 - **Reconteo**: conteo independiente desde los eventos que se compara con el reporte diario: PENDIENTE, COINCIDE o CON_DIFERENCIAS; una diferencia se muestra y no cambia el reporte (ADR-036).
+- **Por vencer**: envío pendiente que no ha vencido y al que le quedan `semaforo_amarillo_horas` o menos; en listas, tarjetas y contadores no incluye los que están en devolución. En una PQR son 3 días hábiles o menos (ADR-037).
+- **PQR**: petición, queja, reclamo o solicitud sobre datos personales que LUCG registra con su plazo legal; no cambia en plural y nunca se borra (ADR-037).
+- **Clase de la PQR**: «Petición», «Queja», «Reclamo», «Consulta de datos personales» o «Reclamo de datos personales» (PETICION, QUEJA, RECLAMO, CONSULTA_DATOS, RECLAMO_DATOS); el «Reclamo» exige envío (ADR-037).
+- **Estado de la PQR**: ABIERTA (registrada, sin respuesta), REABIERTA (la persona recurrió y corre un plazo nuevo) o CERRADA (con respuesta registrada). Son estados de un documento, no del envío; investigar no es un estado (ADR-037).
+- **Tablero Operación**: primera pantalla del coordinador, con todas las cuentas y filtro por una; abre con lo que pide atención (ADR-037).
+- **Por atender**: los envíos vencidos más los que están por vencer sin asignar, de todas las cuentas; es el contador del menú (ADR-037).
+- **Sin asignar**: envío no terminal, fuera de devolución, con al menos un bulto no terminal, distinto de FALTANTE y sin hoja vigente; no dice dónde está el envío (ADR-037).
+- **Indicadores**: cifras por repartidor, municipio y cuenta, en bultos, con su fórmula y su fecha a la vista; sin ranking, total, promedio ni color (ADR-037).
+- **Tramo**: tiempo que una persona tuvo un bulto, derivado de sus eventos; una transferencia pasa el tramo a quien lo recibe (ADR-037).
+- **Entrega sin hoja de ruta**: entrega que llegó en el archivo de IMILE sin recepción por escaneo del repartidor; suma en entregados y en cumplimiento de plazo, no en la entrega sobre recibidos (ADR-037).
+- **Día hábil**: día que no es sábado, domingo ni festivo de Colombia; con él se cuentan los plazos de PQR y los de entrega en días hábiles (ADR-037).
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,

@@ -360,7 +360,7 @@ NUEVOS_4_3 = {
 
 
 def test_permisos_de_tablero_indicadores_y_pqr() -> None:
-    """Fase 4.3 (D-09, ADR-037 §13, T-4.3-01): el tablero, los indicadores y la PQR son de superadministrador y
+    """Fase 4.3 (D-09, ADR-037 §13, T-4.3-01): tablero, indicadores y PQR son de superadministrador y
     coordinador; bodega y repartidor no."""
     for permiso, quienes in NUEVOS_4_3.items():
         assert PERMISOS[permiso] == quienes, permiso
