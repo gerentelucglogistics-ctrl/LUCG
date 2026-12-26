@@ -29,13 +29,22 @@ import {
 } from "../lib/textosPqr";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
-import { DialogoCorregir, DialogoResponsable } from "./DialogosPqr";
+import { DialogoCorregir, DialogoReabrir, DialogoResponder, DialogoResponsable } from "./DialogosPqr";
 import { PlazoEntrega } from "./Envio";
 
 // Todo lo que pasó con una PQR (D-03, D-05). Plazos, «a tiempo», nombres y acciones permitidas vienen de la API
 // (regla 5); el texto libre lo escapa React (T-4.3-51). No existe «quitar»: una PQR no se borra.
 
+type Cual = "responsable" | "corregir" | "responder" | "reabrir";
+
 const ENLACE_VOLVER = `${ENLACE} inline-flex min-h-tactil items-center gap-2 self-start text-sm`;
+
+/** Botones junto al título, en el orden en que salen; la API dice cuáles. */
+const ACCIONES_CABECERA = [
+  ["RESPONDER", "responder", "principal"],
+  ["REABRIR", "reabrir", "secundario"],
+  ["CORREGIR", "corregir", "secundario"],
+] as const;
 
 /** Detalle de la PQR. El título de la pestaña lleva solo el número (T-4.3-52). */
 export default function Pqr() {
@@ -51,7 +60,7 @@ export default function Pqr() {
   );
   const pqr = consulta.data;
   const numero = pqr?.numero;
-  const [dialogo, setDialogo] = useState<"responsable" | "corregir" | null>(null);
+  const [dialogo, setDialogo] = useState<Cual | null>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
   const huboDialogo = useRef(false);
 
@@ -68,7 +77,7 @@ export default function Pqr() {
     return () => clearTimeout(espera);
   }, [dialogo]);
 
-  function abrir(cual: "responsable" | "corregir") {
+  function abrir(cual: Cual) {
     setExito(null);
     setDialogo(cual);
   }
@@ -124,11 +133,15 @@ export default function Pqr() {
           <h1 ref={titulo} tabIndex={-1} className="font-display text-2xl font-bold text-navy-900">
             {TEXTOS_PQR.numero(pqr.numero)}
           </h1>
-          {pqr.acciones_permitidas.includes("CORREGIR") ? (
-            <Boton variante="secundario" className="self-start" disabled={!enLinea} onClick={() => abrir("corregir")}>
-              {ACCION_PQR.CORREGIR}
-            </Boton>
-          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {ACCIONES_CABECERA.filter(([accion]) => pqr.acciones_permitidas.includes(accion)).map(
+              ([accion, cual, variante]) => (
+                <Boton key={accion} variante={variante} disabled={!enLinea} onClick={() => abrir(cual)}>
+                  {ACCION_PQR[accion]}
+                </Boton>
+              ),
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-base text-ink">
           <EstadoPqrInsignia estado={pqr.estado} />
@@ -147,6 +160,8 @@ export default function Pqr() {
       <Historial movimientos={pqr.movimientos} />
       {dialogo === "responsable" ? <DialogoResponsable pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
       {dialogo === "corregir" ? <DialogoCorregir pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
+      {dialogo === "responder" ? <DialogoResponder pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
+      {dialogo === "reabrir" ? <DialogoReabrir pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
     </div>
   );
 }

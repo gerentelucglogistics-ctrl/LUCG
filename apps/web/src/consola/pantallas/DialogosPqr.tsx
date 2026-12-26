@@ -1,31 +1,39 @@
 import { AreaTexto, Aviso, Boton, Campo, Dialogo, Selector } from "@lucg/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CampoAdjunto } from "../lib/CampoAdjunto";
 import { CamposClase, SeccionEnvio, SelectorCuenta } from "../lib/CamposPqr";
 import { useIntencion } from "../lib/clave";
 import { ErrorCuentas, LineaSinConexion, PieFormulario } from "../lib/componentes";
 import {
   useCorregirPqr,
   useCuentasAdmin,
+  useReabrirPqr,
+  useResponderPqr,
   useResponsablePqr,
   useResponsablesPqr,
+  useSubirAdjuntoPqr,
+  type CanalPqr,
   type ClasePqr,
   type MotivoReclamo,
   type PqrDetalle,
 } from "../lib/consultas";
-import { ELIGE, hoyEnBogota, llevaValor, NINGUNA, useBuscadorEnvio } from "../lib/datosPqr";
+import { ELIGE, hoyEnBogota, llevaValor, NINGUNA, opciones, useBuscadorEnvio } from "../lib/datosPqr";
 import { ErrorApi } from "../lib/errores";
 import { valorParaCampo, valorPesosValido } from "../lib/formato";
 import {
+  CANAL_PQR,
   FALTAS_PQR,
   TEXTO_ERROR,
   TEXTOS_CORRECCION_PQR as C,
   TEXTOS_NUEVA_PQR,
   TEXTOS_REAPERTURA_PQR,
   TEXTOS_RESPONSABLE_PQR as R,
+  TEXTOS_RESPUESTA_PQR as P,
   textoErrorPqr,
 } from "../lib/textosPqr";
+import { useAdjunto } from "../lib/useAdjunto";
 
-// Cambiar responsable y corregir datos (D-02, D-05). Se montan al abrir; cada uno manda la `version` que se está viendo
+// Cambiar responsable, corregir datos, responder y reabrir (D-02, D-04, D-05). Se montan al abrir; cada uno manda la `version` que se está viendo
 // y, si otra persona se adelantó, la ficha se recarga sola: lo que no se tocó la sigue y lo escrito se conserva. Las
 // reglas, el plazo y los permisos son de la API (regla 5); la clave sale del cuerpo (regla 4).
 
@@ -242,6 +250,226 @@ export function DialogoCorregir({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
         />
       </fieldset>
       {corregir.isError && !deApi ? <Aviso tipo="error">{textoErrorPqr(corregir.error, C.fallo)}</Aviso> : null}
+      <LineaSinConexion />
+    </Dialogo>
+  );
+}
+
+const TEXTOS_CARGA = {
+  textoCarga: "Arrastra aquí la foto o el PDF de la respuesta, o selecciónalo",
+  cambiarArchivo: "Cambiar archivo",
+};
+
+/** Los rechazos del archivo se señalan en su campo, no sobre los botones. */
+const DEL_ADJUNTO = ["ARCHIVO_INVALIDO", "ARCHIVO_DEMASIADO_GRANDE", "ARCHIVO_NO_ENCONTRADO"];
+
+const codigoDe = (e: unknown) => (e instanceof ErrorApi ? e.message : "");
+
+/** El rechazo de la API que cae en el campo de fecha. */
+function errorDeFecha(e: unknown, antes: string): string | undefined {
+  if (codigoDe(e) === "FECHA_ANTERIOR") return antes;
+  return codigoDe(e) === "FECHA_FUTURA" ? FALTAS_PQR.fechaFutura : undefined;
+}
+
+/** Qué le falta a la fecha: vacía, posterior a hoy o anterior a `minima` (las mismas reglas que valida la API). */
+function faltaDeFecha(fecha: string, minima: string, vacia: string, antes: string): string | undefined {
+  if (!fecha) return vacia;
+  if (fecha > hoyEnBogota()) return FALTAS_PQR.fechaFutura;
+  return fecha < minima ? antes : undefined;
+}
+
+export function DialogoResponder({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
+  const responder = useResponderPqr(pqr.id);
+  const subir = useSubirAdjuntoPqr(pqr.id);
+  const adjunto = useAdjunto(TEXTO_ERROR.ARCHIVO_INVALIDO!, "respuesta-pqr.jpg");
+  const intencion = useIntencion();
+  const [texto, setTexto] = useState("");
+  const [fecha, setFecha] = useState("");
+  const [canal, setCanal] = useState(ELIGE);
+  const [faltas, setFaltas] = useState<{ texto?: string; fecha?: string; canal?: string }>({});
+  const [ocupado, setOcupado] = useState(false);
+  // Cerrar mientras sube el archivo cancela: la respuesta no se registra a espaldas de quien cerró.
+  const abierto = useRef(true);
+  useEffect(() => {
+    abierto.current = true;
+    return () => {
+      abierto.current = false;
+    };
+  }, []);
+
+  // En una reabierta, `inicio_plazo` es la fecha del recurso; si no, la de recepción.
+  const antes = (
+    pqr.estado === "REABIERTA" ? FALTAS_PQR.respuestaAntesDelRecurso : FALTAS_PQR.respuestaAntesDeRecibida
+  )(pqr.inicio_plazo);
+  const rechazo = subir.error ?? responder.error;
+  const fechaRechazada = errorDeFecha(rechazo, antes);
+
+  async function guardar() {
+    const nuevas = {
+      texto: texto.trim() ? undefined : FALTAS_PQR.respuesta,
+      fecha: faltaDeFecha(fecha, pqr.inicio_plazo, FALTAS_PQR.fechaRespuesta, antes),
+      canal: canal === ELIGE ? FALTAS_PQR.canal : undefined,
+    };
+    setFaltas(nuevas);
+    subir.reset();
+    responder.reset();
+    if (Object.values(nuevas).some(Boolean)) return;
+    setOcupado(true);
+    try {
+      let archivo = {};
+      if (adjunto.elegida) {
+        adjunto.rechazar(null);
+        const subido = await adjunto.subir(subir.mutateAsync);
+        // Una foto ilegible ya quedó señalada al elegirla.
+        if (!subido || !abierto.current) return;
+        archivo = { archivo_sha256: subido.sha256, archivo_mime: subido.mime };
+      }
+      const cuerpo = { version: pqr.version, texto: texto.trim(), fecha, canal: canal as CanalPqr, ...archivo };
+      await responder.mutateAsync({ ...cuerpo, clave: intencion(cuerpo).clave });
+      alHecho(P.exito);
+    } catch (e) {
+      const codigo = codigoDe(e);
+      if (codigo === "ARCHIVO_NO_ENCONTRADO") adjunto.olvidarSubida();
+      if (DEL_ADJUNTO.includes(codigo)) adjunto.rechazar(TEXTO_ERROR[codigo]!);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  return (
+    <Dialogo
+      abierto
+      alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+      titulo={P.titulo}
+      descripcion={pqr.responde_aliado ? `${P.cuerpo} ${P.cuerpoAliado}` : P.cuerpo}
+      pie={
+        <PieFormulario
+          alCerrar={alCerrar}
+          alGuardar={() => void guardar()}
+          habilitado
+          ocupado={ocupado}
+          textoGuardar={P.confirmar}
+          textoVolver={TEXTOS_NUEVA_PQR.volver}
+        />
+      }
+    >
+      <fieldset disabled={ocupado} className="flex min-w-0 flex-col gap-4">
+        <AreaTexto
+          etiqueta={P.respuesta}
+          maxLength={4000}
+          value={texto}
+          error={faltas.texto}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            setFaltas((f) => ({ ...f, texto: undefined }));
+          }}
+        />
+        <Campo
+          etiqueta={P.fecha}
+          type="date"
+          max={hoyEnBogota()}
+          value={fecha}
+          error={faltas.fecha ?? fechaRechazada}
+          onChange={(e) => {
+            setFecha(e.target.value);
+            setFaltas((f) => ({ ...f, fecha: undefined }));
+            if (fechaRechazada) responder.reset();
+          }}
+        />
+        <Selector
+          etiqueta={P.canal}
+          opciones={opciones(CANAL_PQR)}
+          valor={canal}
+          error={faltas.canal}
+          alCambiar={(v) => {
+            setCanal(v);
+            setFaltas((f) => ({ ...f, canal: undefined }));
+          }}
+        />
+        <CampoAdjunto
+          adjunto={adjunto}
+          textos={{ titulo: P.adjunto, ...TEXTOS_CARGA }}
+          textoQuitar={TEXTOS_NUEVA_PQR.quitar}
+        />
+      </fieldset>
+      {rechazo && !fechaRechazada && !DEL_ADJUNTO.includes(codigoDe(rechazo)) ? (
+        <Aviso tipo="error">{textoErrorPqr(rechazo, P.fallo)}</Aviso>
+      ) : null}
+      <LineaSinConexion />
+    </Dialogo>
+  );
+}
+
+export function DialogoReabrir({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
+  const reabrir = useReabrirPqr(pqr.id);
+  const intencion = useIntencion();
+  const [fecha, setFecha] = useState("");
+  const [texto, setTexto] = useState("");
+  const [faltas, setFaltas] = useState<{ fecha?: string; texto?: string }>({});
+
+  const respondida = pqr.movimientos.filter((m) => m.tipo === "RESPUESTA").pop()?.fecha ?? pqr.inicio_plazo;
+  const antes = FALTAS_PQR.recursoAntesDeRespuesta(respondida);
+  const fechaRechazada = errorDeFecha(reabrir.error, antes);
+
+  function guardar() {
+    const nuevas = {
+      fecha: faltaDeFecha(fecha, respondida, FALTAS_PQR.fechaRecurso, antes),
+      texto: texto.trim() ? undefined : FALTAS_PQR.quePide,
+    };
+    setFaltas(nuevas);
+    reabrir.reset();
+    if (Object.values(nuevas).some(Boolean)) return;
+    const cuerpo = { version: pqr.version, fecha, texto: texto.trim() };
+    reabrir.mutate(
+      { ...cuerpo, clave: intencion(cuerpo).clave },
+      { onSuccess: (p) => alHecho(TEXTOS_REAPERTURA_PQR.exito(p.plazo.vence_en)) },
+    );
+  }
+
+  return (
+    <Dialogo
+      abierto
+      alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+      titulo={TEXTOS_REAPERTURA_PQR.titulo}
+      descripcion={TEXTOS_REAPERTURA_PQR.cuerpo}
+      pie={
+        <PieFormulario
+          alCerrar={alCerrar}
+          alGuardar={guardar}
+          habilitado
+          ocupado={reabrir.isPending}
+          textoGuardar={TEXTOS_REAPERTURA_PQR.confirmar}
+          textoVolver={TEXTOS_NUEVA_PQR.volver}
+        />
+      }
+    >
+      <fieldset disabled={reabrir.isPending} className="flex min-w-0 flex-col gap-4">
+        <Campo
+          etiqueta={TEXTOS_REAPERTURA_PQR.fecha}
+          type="date"
+          max={hoyEnBogota()}
+          value={fecha}
+          error={faltas.fecha ?? fechaRechazada}
+          onChange={(e) => {
+            setFecha(e.target.value);
+            setFaltas((f) => ({ ...f, fecha: undefined }));
+            if (fechaRechazada) reabrir.reset();
+          }}
+        />
+        <AreaTexto
+          etiqueta={TEXTOS_REAPERTURA_PQR.quePide}
+          maxLength={4000}
+          value={texto}
+          error={faltas.texto}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            setFaltas((f) => ({ ...f, texto: undefined }));
+          }}
+        />
+      </fieldset>
+      {reabrir.isError && !fechaRechazada ? (
+        <Aviso tipo="error">{textoErrorPqr(reabrir.error, TEXTOS_REAPERTURA_PQR.fallo)}</Aviso>
+      ) : null}
       <LineaSinConexion />
     </Dialogo>
   );
