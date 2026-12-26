@@ -1021,8 +1021,9 @@ def _escritura_4_2(s: Session, cuenta: uuid.UUID, ruta: str) -> tuple[str, dict[
 # --- PQR (fase 4.3) ---------------------------------------------------------------------------------------
 
 _PQR = "/api/v1/pqr"
+_OPERACION = "/api/v1/operacion"
 
-#: Las rutas de la fase con sus parámetros de ruta. Las de operación las suma el plan 18.
+#: Las rutas de la fase con sus parámetros de ruta.
 _RUTAS_4_3: list[tuple[str, str]] = [
     ("GET", _PQR),
     ("POST", _PQR),
@@ -1036,6 +1037,11 @@ _RUTAS_4_3: list[tuple[str, str]] = [
     ("POST", f"{_PQR}/{{pqr_id}}/siniestro"),
     ("POST", f"{_PQR}/{{pqr_id}}/adjuntos"),
     ("GET", f"{_PQR}/{{pqr_id}}/movimientos/{{movimiento_id}}/adjunto"),
+    ("GET", f"{_OPERACION}/resumen"),
+    ("GET", f"{_OPERACION}/pendientes"),
+    ("GET", f"{_OPERACION}/contador"),
+    ("GET", f"{_OPERACION}/indicadores"),
+    ("GET", f"{_OPERACION}/indicadores/excel"),
 ]
 
 _FECHA = "2026-12-15"
@@ -1117,13 +1123,13 @@ def subida_en_la_prueba(sesion_lucg: Session) -> Iterator[None]:
         app.dependency_overrides.pop(router_pqr.sesion_sin_transaccion, None)
 
 
-def test_la_tabla_cubre_todas_las_rutas_de_pqr() -> None:
+def test_la_tabla_cubre_todas_las_rutas_de_la_fase_4_3() -> None:
     from app.main import app
 
     rutas = {
         (metodo.upper(), ruta)
         for ruta, metodos in app.openapi()["paths"].items()
-        if ruta.startswith(_PQR)
+        if ruta.startswith((_PQR, _OPERACION))
         for metodo in metodos
     }
     assert rutas == set(_RUTAS_4_3)
@@ -1204,3 +1210,18 @@ def test_escrituras_de_pqr_con_valores_extremos_no_dan_5xx(
         for valor in _EXTREMOS:
             r = _enviar(url, {**_CUERPOS_PQR[accion], campo: valor})
             assert r.status_code < 500, f"{campo}={valor!r}: {r.status_code} {r.text[:300]}"
+
+
+@pytest.mark.parametrize(
+    "ruta", [r for _, r in _RUTAS_4_3 if r.startswith(_OPERACION) and not r.endswith("/contador")]
+)
+@pytest.mark.parametrize("valor", ["MARCA-SECRETA%00", "MARCA-SECRETA%ED%A0%80", "x" * 2000])
+def test_filtro_extremo_del_tablero_y_los_indicadores_422(
+    api: TestClient, cabeceras: Cabeceras, ruta: str, valor: str
+) -> None:
+    url = f"{ruta}?desde=2026-11-01&hasta=2026-11-30&cuenta_id={valor}"
+
+    r = api.get(url, headers=cabeceras("coordinador", clave=None))
+
+    assert r.status_code == 422, r.text
+    assert "MARCA-SECRETA" not in r.text
