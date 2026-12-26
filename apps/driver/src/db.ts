@@ -111,7 +111,7 @@ export interface CambiosPendientes {
   quitados: number;
   nuevos: number;
 }
-/** usuario_id, dispositivo_id, seq, ultima_descarga, persistente, telefono, motivo_revocacion, autorizacion, cambios_ruta. */
+/** usuario_id, dispositivo_id, seq, ultima_descarga, persistente, telefono, motivo_revocacion, autorizacion, cambios_ruta, hora_servidor. */
 export interface Meta {
   clave: string;
   valor: string | number | boolean | Esquemas["AutorizacionEstadoOut"] | CambiosPendientes;

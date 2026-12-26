@@ -112,10 +112,13 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
       ]);
       await borrarFechas([...anteriores].filter((f) => !conPendientes.has(f)));
       await db.meta.put({ clave: "ultima_descarga", valor: descargada_en });
+      await guardarHoraServidor(r.generada_en);
 
       const anterior = await db.rutas.get(r.fecha);
-      // Una copia guardada por la app de 3.3 no trae las causas: se reescribe aunque la versión sea la misma.
-      if (anterior && anterior.version === r.version && anterior.causas) return { ruta: anterior, cambios: { quitados: 0, nuevos: 0 } };
+      // Una copia guardada por una app anterior no trae las causas (3.3) o el plazo de cada parada (4.2): se reescribe
+      // aunque la versión sea la misma. `null` es «sin plazo» y sí está completa.
+      const completa = anterior?.causas && anterior.paradas.every((p) => p.fecha_limite !== undefined);
+      if (anterior && anterior.version === r.version && completa) return { ruta: anterior, cambios: { quitados: 0, nuevos: 0 } };
 
       const previos = new Set((await db.bultos_ruta.where("fecha").equals(r.fecha).primaryKeys()) as string[]);
       const pendientes = pendientesPorBulto(cola);
@@ -148,6 +151,16 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
       return { ruta, cambios };
     }),
   );
+}
+
+/**
+ * Guarda la hora del servidor de la última descarga, con la que el semáforo resiste un reloj atrasado (ADR-037 §8).
+ * Nunca retrocede. Debe correr dentro de una transacción sobre `meta`.
+ */
+async function guardarHoraServidor(generada_en: string): Promise<void> {
+  const previa = (await db.meta.get("hora_servidor"))?.valor;
+  if (typeof previa === "string" && Date.parse(previa) >= Date.parse(generada_en)) return;
+  await db.meta.put({ clave: "hora_servidor", valor: generada_en });
 }
 
 const CLAVE_CAMBIOS = "cambios_ruta";

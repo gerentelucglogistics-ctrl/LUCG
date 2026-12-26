@@ -47,6 +47,8 @@ function respuesta(paradas: [string, Estado][][], version = "v1", fecha = HOY): 
       intentos_maximo: 3,
       intentos_agotados: false,
       fecha_acordada: null,
+      fecha_limite: null,
+      amarillo_desde: null,
       bultos: bultos.map(([bulto_id, estado], j) => ({ bulto_id, codigo_mostrado: `LUCG00000012${i}-0${j + 1}`, posicion: `${j + 1} de ${bultos.length}`, estado })),
     })),
     causas: [],
@@ -168,7 +170,13 @@ describe("plazo por parada y hora del servidor (D-14, ADR-037 §8)", () => {
 
   it("reescribe una copia de la misma versión sin los campos, sin tocar la cola, las lecturas ni los borradores", async () => {
     await db.meta.put({ clave: "usuario_id", valor: "U1" });
-    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    // Como la guardó la app anterior: las paradas sin los dos campos.
+    const vieja = respuesta(TRES);
+    for (const p of vieja.paradas) {
+      delete p.fecha_limite;
+      delete p.amarillo_desde;
+    }
+    GET.mockResolvedValueOnce({ data: vieja });
     await descargarRuta();
     await db.eventos_pendientes.add(item("i1"));
     await db.bultos_ruta.update("B1", { estado_local: "recibido_pendiente" });
@@ -551,7 +559,7 @@ describe("borrarDatosLocales (D-04, D-09)", () => {
     await expect(borrarDatosLocales()).rejects.toThrow("HAY_PENDIENTES");
     expect(await db.bultos_ruta.count()).toBe(3);
     expect(await db.eventos_enviados.count()).toBe(1);
-    expect(await db.meta.count()).toBe(5);
+    expect(await db.meta.count()).toBe(6);
   });
 
   it("con un rechazo sin ver del usuario de la sesión lanza HAY_PENDIENTES", async () => {
