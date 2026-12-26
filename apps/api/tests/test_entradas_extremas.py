@@ -31,6 +31,7 @@ from app.modules.envios.esquemas import HoraDispositivo
 from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
+from app.modules.pqr import router as router_pqr
 from app.modules.recepcion import router as router_recepcion
 from app.modules.recepcion.esquemas import RelacionOut
 from app.modules.reportes import router_diarios
@@ -1015,3 +1016,191 @@ def _escritura_4_2(s: Session, cuenta: uuid.UUID, ruta: str) -> tuple[str, dict[
         {"c": cuenta, "h": _HUELLA},
     ).scalar_one()
     return f"{_DIARIOS}/{reporte}/notificacion", None
+
+
+# --- PQR (fase 4.3) ---------------------------------------------------------------------------------------
+
+_PQR = "/api/v1/pqr"
+
+#: Las rutas de la fase con sus parámetros de ruta. Las de operación las suma el plan 18.
+_RUTAS_4_3: list[tuple[str, str]] = [
+    ("GET", _PQR),
+    ("POST", _PQR),
+    ("GET", f"{_PQR}/responsables"),
+    ("GET", f"{_PQR}/{{pqr_id}}"),
+    ("POST", f"{_PQR}/{{pqr_id}}/notas"),
+    ("POST", f"{_PQR}/{{pqr_id}}/respuesta"),
+    ("POST", f"{_PQR}/{{pqr_id}}/reapertura"),
+    ("POST", f"{_PQR}/{{pqr_id}}/responsable"),
+    ("POST", f"{_PQR}/{{pqr_id}}/correccion"),
+    ("POST", f"{_PQR}/{{pqr_id}}/siniestro"),
+    ("POST", f"{_PQR}/{{pqr_id}}/adjuntos"),
+    ("GET", f"{_PQR}/{{pqr_id}}/movimientos/{{movimiento_id}}/adjunto"),
+]
+
+_FECHA = "2026-12-15"
+#: Un cuerpo válido por escritura sobre una PQR, sin depender de que exista.
+_CUERPOS_PQR: dict[str, dict[str, Any]] = {
+    "notas": {"texto": "Nota"},
+    "respuesta": {"version": 1, "texto": "Respuesta", "fecha": _FECHA, "canal": "CORREO"},
+    "reapertura": {"version": 1, "fecha": _FECHA, "texto": "Recurso"},
+    "responsable": {"version": 1, "responsable_id": _NADIE},
+    "correccion": {"version": 1, "motivo": "Se digitó mal", "clase": "PETICION", "fecha": _FECHA},
+    "siniestro": {
+        "version": 1,
+        "motivo": "No apareció en bodega",
+        "bultos": [{"bulto_id": _NADIE, "valor_cobrado": "0"}],
+    },
+}
+_EXTREMOS: list[Any] = [
+    None,
+    "",
+    "abc",
+    NUL,
+    SUSTITUTO,
+    "x" * 20_000,
+    "0001-01-01",
+    "9999-12-31",
+    "2026-13-45",
+    "NaN",
+    "Infinity",
+    "1e1000000",
+    -1,
+    2**70,
+    1e308,
+    True,
+    [],
+    {},
+]
+
+
+def _nueva_pqr(responsable: str) -> dict[str, Any]:
+    return {
+        "clase": "PETICION",
+        "descripcion": "Prueba",
+        "nombre": "Prueba",
+        "relacion": "OTRA",
+        "telefono": "3000000000",
+        "recibida_en": _FECHA,
+        "canal": "TELEFONO",
+        "responsable_id": responsable,
+    }
+
+
+def _pedir_4_3(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    metodo: str,
+    ruta: str,
+    *,
+    pqr: str = _NADIE,
+    movimiento: str = _NADIE,
+) -> httpx.Response:
+    url = ruta.format(pqr_id=pqr, movimiento_id=movimiento)
+    h = cabeceras("coordinador")
+    if url.endswith("/adjuntos"):
+        r: httpx.Response = api.post(url, files={"archivo": ("a.jpg", JPEG, "image/jpeg")}, headers=h)
+        return r
+    cuerpo = _CUERPOS_PQR.get(url.rsplit("/", 1)[-1])
+    return _enviar_json(api, metodo, url, h, cuerpo)
+
+
+@pytest.fixture
+def subida_en_la_prueba(sesion_lucg: Session) -> Iterator[None]:
+    """La subida del adjunto abre su propia sesión: aquí es la de la prueba."""
+    from app.main import app
+
+    app.dependency_overrides[router_pqr.sesion_sin_transaccion] = lambda: sesion_lucg
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(router_pqr.sesion_sin_transaccion, None)
+
+
+def test_la_tabla_cubre_todas_las_rutas_de_pqr() -> None:
+    from app.main import app
+
+    rutas = {
+        (metodo.upper(), ruta)
+        for ruta, metodos in app.openapi()["paths"].items()
+        if ruta.startswith(_PQR)
+        for metodo in metodos
+    }
+    assert rutas == set(_RUTAS_4_3)
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), [r for r in _RUTAS_4_3 if "{" in r[1]], ids=str)
+@pytest.mark.parametrize("malo", ["abc", "%00", "%ED%A0%80", "9999-12"])
+def test_id_que_no_es_uuid_en_la_fase_4_3_422(
+    api: TestClient, cabeceras: Cabeceras, subida_en_la_prueba: None, metodo: str, ruta: str, malo: str
+) -> None:
+    r = _pedir_4_3(api, cabeceras, metodo, ruta, pqr=malo, movimiento=malo)
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), [r for r in _RUTAS_4_3 if "{" in r[1]], ids=str)
+def test_id_inexistente_en_la_fase_4_3_404(
+    api: TestClient, cabeceras: Cabeceras, subida_en_la_prueba: None, metodo: str, ruta: str
+) -> None:
+    r = _pedir_4_3(api, cabeceras, metodo, ruta)
+
+    assert r.status_code == 404, r.text
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    [
+        "posicion=-1",
+        f"posicion={2**63}",
+        "limite=0",
+        "limite=501",
+        "estado=%00",
+        "plazo=abc",
+        "clase=%ED%A0%80",
+        "cuenta_id=abc",
+        "envio_id=%00",
+        "sin_cuenta=quizas",
+    ],
+)
+def test_filtro_extremo_de_la_lista_de_pqr_422(api: TestClient, cabeceras: Cabeceras, consulta: str) -> None:
+    r = api.get(f"{_PQR}?{consulta}", headers=cabeceras("coordinador", clave=None))
+
+    assert r.status_code == 422, r.text
+
+
+def test_la_posicion_maxima_de_la_lista_de_pqr(api: TestClient, cabeceras: Cabeceras) -> None:
+    r = api.get(f"{_PQR}?posicion={2**63 - 1}&limite=500", headers=cabeceras("coordinador", clave=None))
+
+    assert (r.status_code, r.json()["filas"]) == (200, []), r.text
+
+
+@pytest.mark.parametrize("campo", [*_nueva_pqr(_NADIE), "valor_declarado", "envio_id", "cuenta_id"])
+def test_registro_de_pqr_con_valores_extremos_no_da_5xx(
+    api: TestClient, cabeceras: Cabeceras, actores: Any, campo: str
+) -> None:
+    normal = _nueva_pqr(str(actores["coordinador"]))
+    h = cabeceras("coordinador", clave=None)
+    for valor in _EXTREMOS:
+        cuerpo = {**normal, campo: valor}
+        cabeceras_json = {**h, "Idempotency-Key": str(uuid.uuid4())}
+        r = _enviar_json(api, "POST", _PQR, cabeceras_json, cuerpo)
+        assert r.status_code < 500, f"{campo}={valor!r}: {r.status_code} {r.text[:300]}"
+
+
+@pytest.mark.parametrize("accion", list(_CUERPOS_PQR))
+def test_escrituras_de_pqr_con_valores_extremos_no_dan_5xx(
+    api: TestClient, cabeceras: Cabeceras, actores: Any, sesion_lucg: Session, accion: str
+) -> None:
+    h = cabeceras("coordinador", clave=None)
+
+    def _enviar(url: str, cuerpo: dict[str, Any]) -> httpx.Response:
+        return _enviar_json(api, "POST", url, {**h, "Idempotency-Key": str(uuid.uuid4())}, cuerpo)
+
+    creada = _enviar(_PQR, _nueva_pqr(str(actores["coordinador"])))
+    assert creada.status_code == 201, creada.text
+    url = f"{_PQR}/{creada.json()['id']}/{accion}"
+    for campo in _CUERPOS_PQR[accion]:
+        for valor in _EXTREMOS:
+            r = _enviar(url, {**_CUERPOS_PQR[accion], campo: valor})
+            assert r.status_code < 500, f"{campo}={valor!r}: {r.status_code} {r.text[:300]}"
