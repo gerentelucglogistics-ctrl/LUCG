@@ -1,14 +1,16 @@
 """Formato común de los libros de reportes (fase 4.2, UI-SPEC superficie 2).
 
-El libro va en modo `write_only` (`Workbook(write_only=True)`, lo crea y lo guarda quien lo arma) y sale a una
+El libro va en modo `write_only` (`nuevo_libro`, o `Workbook(write_only=True)`) y sale a una
 cuenta externa: ningún texto se vuelve fórmula (T-4.2-21) ni lleva caracteres que impidan generarlo
 (T-4.2-22). Las horas llegan con zona y se escriben como fecha de Excel en Bogotá.
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
+from io import BytesIO
 from typing import Any
 
 from openpyxl import Workbook
@@ -30,15 +32,25 @@ _NEGRITA = Font(bold=True)
 # Anchos de una hoja «dato y valor».
 _ANCHOS_DATOS = (36, 60)
 
-Celda = str | int | date | None
+Celda = str | int | Decimal | date | None
 
 
 @dataclass(frozen=True)
 class Columna:
     titulo: str
     ancho: float
-    #: Formato de Excel de la columna; sin él, el que pida cada valor.
-    formato: str | None = None
+    #: Formato de Excel de la columna (fijo o según cada valor); sin él, el que pida cada valor.
+    formato: str | Callable[[Celda], str] | None = None
+
+
+def nuevo_libro() -> Workbook:
+    return Workbook(write_only=True)
+
+
+def bytes_de(libro: Workbook) -> bytes:
+    salida = BytesIO()
+    libro.save(salida)
+    return salida.getvalue()
 
 
 def texto_limpio(valor: str) -> str:
@@ -46,7 +58,9 @@ def texto_limpio(valor: str) -> str:
     return _FUERA_DE_XML.sub("", ILLEGAL_CHARACTERS_RE.sub("", valor))
 
 
-def _celda(hoja: WriteOnlyWorksheet, valor: Celda, formato: str | None = None) -> Celda | Cell:
+def _celda(
+    hoja: WriteOnlyWorksheet, valor: Celda, formato: str | Callable[[Celda], str] | None = None
+) -> Celda | Cell:
     if isinstance(valor, str):
         texto = texto_limpio(valor)
         # El salto de línea inicial también abre fórmulas y `celda_segura` no lo cubre.
@@ -55,6 +69,8 @@ def _celda(hoja: WriteOnlyWorksheet, valor: Celda, formato: str | None = None) -
         celda = WriteOnlyCell(hoja, value=texto)
         celda.data_type = "s"
         return celda
+    if callable(formato):
+        formato = None if valor is None else formato(valor)
     if isinstance(valor, datetime):
         valor = valor.astimezone(BOGOTA).replace(tzinfo=None)
         formato = formato or FECHA_HORA

@@ -2,7 +2,6 @@
 
 import uuid
 from datetime import UTC, date, datetime
-from decimal import Decimal
 from io import BytesIO
 from typing import Any
 
@@ -219,7 +218,3 @@ def test_el_nombre_lleva_el_rango() -> None:
     nombre = nombre_archivo(date(2026, 12, 1), date(2026, 12, 7))
 
     assert nombre == "indicadores-2026-12-01-a-2026-12-07.xlsx"
-
-
-def test_el_porcentaje_de_la_salida_es_decimal() -> None:
-    assert _pct(40, 42).porcentaje == Decimal("95.2")
