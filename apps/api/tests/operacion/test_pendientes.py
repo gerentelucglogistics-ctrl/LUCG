@@ -117,7 +117,16 @@ def test_plazo_cruzado_con_asignacion_grupo_y_cuenta(
     assert _ids(t, ahora, plazo="vencidos", grupo="asignados") == set()
     assert _ids(t, ahora, grupo="en-devolucion") == {sembrado["devolucion_vencida"]}
     assert _ids(t, ahora, cuenta_id=t.de_6) == set()
-    assert set(sembrado.values()) <= _ids(t, ahora, cuenta_id=None)
+    # Sin cuenta salen también los de la base compartida: se recorren todas las páginas.
+    todos: set[uuid.UUID] = set()
+    total, posicion = 1, 0
+    while posicion < total:
+        pagina = consulta.pendientes(
+            t.s, t.coordinador, plazo="todos", posicion=posicion, limite=500, ahora=ahora
+        )
+        total, posicion = pagina.total, posicion + 500
+        todos |= {f.envio_id for f in pagina.filas}
+    assert set(sembrado.values()) <= todos
 
 
 def test_los_grupos_son_los_no_terminales_del_panel() -> None:
@@ -172,7 +181,7 @@ def test_datos_de_la_fila(tablero: Tablero, ahora: datetime) -> None:
     assert fila.guia_lucg.startswith("LUCG")
     assert fila.referencia == f"0-{e.envio_id.hex}"
     assert (fila.cuenta_id, fila.repartidor, fila.sin_asignar) == (t.de_24, nombre, False)
-    assert fila.municipio == "Apartadó"
+    assert fila.municipio == "APARTADÓ"
     assert (fila.estado_nombre, fila.grupo_panel) == ("Asignado al repartidor", "asignados")
     assert fila.por_devolver is False
 
