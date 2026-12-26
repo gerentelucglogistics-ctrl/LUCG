@@ -1,0 +1,11 @@
+[
+  {"nombre": "sin fecha límite", "limite": null, "amarillo_desde": null, "ahora": "2026-12-09T12:00:00Z", "nivel": null},
+  {"nombre": "mucho antes del umbral", "limite": "2026-12-10T04:59:00Z", "amarillo_desde": "2026-12-09T04:59:00Z", "ahora": "2026-12-08T12:00:00Z", "nivel": "ok"},
+  {"nombre": "un segundo antes del umbral", "limite": "2026-12-10T04:59:00Z", "amarillo_desde": "2026-12-09T04:59:00Z", "ahora": "2026-12-09T04:58:59Z", "nivel": "ok"},
+  {"nombre": "en el umbral exacto", "limite": "2026-12-10T04:59:00Z", "amarillo_desde": "2026-12-09T04:59:00Z", "ahora": "2026-12-09T04:59:00Z", "nivel": "alerta"},
+  {"nombre": "un segundo después del umbral", "limite": "2026-12-10T04:59:00Z", "amarillo_desde": "2026-12-09T04:59:00Z", "ahora": "2026-12-09T04:59:01Z", "nivel": "alerta"},
+  {"nombre": "en la fecha límite exacta no está vencido", "limite": "2026-12-10T04:59:00Z", "amarillo_desde": "2026-12-09T04:59:00Z", "ahora": "2026-12-10T04:59:00Z", "nivel": "alerta"},
+  {"nombre": "un microsegundo después de la fecha límite", "limite": "2026-12-10T04:59:00Z", "amarillo_desde": "2026-12-09T04:59:00Z", "ahora": "2026-12-10T04:59:00.000001Z", "nivel": "error"},
+  {"nombre": "un segundo después de la fecha límite", "limite": "2026-12-10T04:59:00Z", "amarillo_desde": "2026-12-09T04:59:00Z", "ahora": "2026-12-10T04:59:01Z", "nivel": "error"},
+  {"nombre": "sin umbral y antes del límite", "limite": "2026-12-10T04:59:00Z", "amarillo_desde": null, "ahora": "2026-12-09T12:00:00Z", "nivel": "ok"}
+]

@@ -6,8 +6,10 @@ sobre 24 h para cualquier duración (D-07). Solo corren sobre funciones puras, s
 (Pitfall 9).
 """
 
+import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -20,11 +22,13 @@ from app.modules.envios.vencimientos import (
     RANGOS,
     ConfigMulta,
     EstimacionMulta,
+    amarillo_desde,
     dias_antiguedad,
     dias_iniciados,
     es_vencido,
     estimar_multa,
     leer_config_multa,
+    nivel,
     rango_de,
     retraso,
     riesgo_perdido_dias,
@@ -384,3 +388,45 @@ def test_vence_hoy_usa_el_dia_de_bogota_y_no_el_de_utc() -> None:
 def test_vence_hoy_exige_zona_horaria(limite: datetime, ahora: datetime) -> None:
     with pytest.raises(ValueError, match="zona horaria"):
         vence_hoy(limite, ahora)
+
+
+# --- semáforo (D-14 de 4.3) ---
+
+#: La misma tabla que lee `packages/ui` para la comparación en TypeScript.
+CASOS = json.loads(
+    (Path(__file__).parents[4] / "packages/ui/src/lib/plazo.casos.json").read_text(encoding="utf-8")
+)
+
+
+def _instante(valor: str | None) -> datetime | None:
+    return None if valor is None else datetime.fromisoformat(valor)
+
+
+@pytest.mark.parametrize("caso", CASOS, ids=[c["nombre"] for c in CASOS])
+def test_nivel_con_la_tabla_comun(caso: dict[str, Any]) -> None:
+    ahora = _instante(caso["ahora"])
+    assert ahora is not None
+    limite, desde = _instante(caso["limite"]), _instante(caso["amarillo_desde"])
+    assert nivel(limite, desde, ahora) == caso["nivel"]
+
+
+def test_amarillo_desde_es_el_limite_menos_las_horas() -> None:
+    assert amarillo_desde(LIMITE, 24) == LIMITE - timedelta(hours=24)
+    assert amarillo_desde(None, 24) is None
+
+
+def test_amarillo_desde_naive_se_rechaza() -> None:
+    with pytest.raises(ValueError, match="zona horaria"):
+        amarillo_desde(datetime(2026, 12, 9, 23, 59), 24)
+
+
+_NAIVE = datetime(2026, 12, 9, 8, 0)
+
+
+@pytest.mark.parametrize(
+    ("limite", "desde", "ahora"),
+    [(_NAIVE, LIMITE, LIMITE), (LIMITE, _NAIVE, LIMITE), (LIMITE, LIMITE, _NAIVE), (None, None, _NAIVE)],
+)
+def test_nivel_exige_zona_horaria(limite: datetime | None, desde: datetime | None, ahora: datetime) -> None:
+    with pytest.raises(ValueError, match="zona horaria"):
+        nivel(limite, desde, ahora)
