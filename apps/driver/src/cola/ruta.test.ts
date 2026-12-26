@@ -146,6 +146,62 @@ describe("descargarRuta (D-07, D-08)", () => {
   });
 });
 
+describe("plazo por parada y hora del servidor (D-14, ADR-037 §8)", () => {
+  const PLAZO = { fecha_limite: "2026-12-17T04:59:00Z", amarillo_desde: "2026-12-16T16:59:00Z" };
+  const conPlazo = (plazo: typeof PLAZO | { fecha_limite: null; amarillo_desde: null }, generada_en = `${HOY}T12:00:00Z`) => {
+    const r = respuesta(TRES);
+    return { ...r, generada_en, paradas: r.paradas.map((p) => ({ ...p, ...plazo })) };
+  };
+  const horaServidor = async () => (await db.meta.get("hora_servidor"))?.valor;
+
+  it("guarda `generada_en` en cada descarga correcta, también con la misma versión, y nunca retrocede", async () => {
+    GET.mockResolvedValueOnce({ data: conPlazo(PLAZO) });
+    await descargarRuta();
+    expect(await horaServidor()).toBe(`${HOY}T12:00:00Z`);
+    GET.mockResolvedValueOnce({ data: conPlazo(PLAZO, `${HOY}T14:00:00Z`) });
+    await descargarRuta();
+    expect(await horaServidor()).toBe(`${HOY}T14:00:00Z`);
+    GET.mockResolvedValueOnce({ data: conPlazo(PLAZO, `${HOY}T13:00:00Z`) });
+    await descargarRuta();
+    expect(await horaServidor()).toBe(`${HOY}T14:00:00Z`);
+  });
+
+  it("reescribe una copia de la misma versión sin los campos, sin tocar la cola, las lecturas ni los borradores", async () => {
+    await db.meta.put({ clave: "usuario_id", valor: "U1" });
+    GET.mockResolvedValueOnce({ data: respuesta(TRES) });
+    await descargarRuta();
+    await db.eventos_pendientes.add(item("i1"));
+    await db.bultos_ruta.update("B1", { estado_local: "recibido_pendiente" });
+    await db.fotos_pendientes.add(foto("f1", "i1"));
+    await db.borradores.put({ id: `entrega:${HOY}:E1`, usuario_id: "U1", actualizado_en: new Date().toISOString(), datos: {} });
+    const antes = await Promise.all([db.eventos_pendientes.toArray(), db.lecturas.toArray(), db.fotos_pendientes.toArray(), db.borradores.toArray()]);
+
+    GET.mockResolvedValueOnce({ data: conPlazo(PLAZO) });
+    const { cambios } = await descargarRuta();
+
+    expect((await leerRutaActual())?.paradas[0]).toMatchObject(PLAZO);
+    expect(cambios).toEqual({ quitados: 0, nuevos: 0 });
+    expect((await db.bultos_ruta.get("B1"))?.estado_local).toBe("recibido_pendiente");
+    expect(await Promise.all([db.eventos_pendientes.toArray(), db.lecturas.toArray(), db.fotos_pendientes.toArray(), db.borradores.toArray()])).toEqual(antes);
+  });
+
+  it("con los dos campos en null no reescribe la copia de la misma versión", async () => {
+    GET.mockResolvedValue({ data: conPlazo({ fecha_limite: null, amarillo_desde: null }) });
+    const primera = await descargarRuta();
+    await db.rutas.update(HOY, { descargada_en: "marca" });
+    const segunda = await descargarRuta();
+    expect(primera.ruta.paradas[0].fecha_limite).toBeNull();
+    expect(segunda.ruta.descargada_en).toBe("marca");
+  });
+
+  it("una ruta sin paradas está completa: no se reescribe", async () => {
+    GET.mockResolvedValue({ data: respuesta([]) });
+    await descargarRuta();
+    await db.rutas.update(HOY, { descargada_en: "marca" });
+    expect((await descargarRuta()).ruta.descargada_en).toBe("marca");
+  });
+});
+
 describe("descarga que respeta lo pendiente (Pitfall 9)", () => {
   async function conCola(paradas: [string, Estado][][], ...cola: EventoPendiente[]) {
     GET.mockResolvedValueOnce({ data: respuesta([[["B1", "ASIGNADO"]]], "v0") });
