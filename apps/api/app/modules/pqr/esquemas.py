@@ -8,6 +8,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
 
+from app.core.adjuntos import MimeAdjunto
 from app.modules.envios.esquemas import ConEstadoPresentado
 from app.modules.envios.vencimientos import Nivel
 
@@ -115,6 +116,45 @@ class CorreccionIn(BaseModel):
     def _coherente(self) -> Self:
         _exigir_reclamo_coherente(self.clase, self.motivo_reclamo, self.valor_declarado)
         return self
+
+
+class RespuestaIn(BaseModel):
+    """Lo que ya se respondió por el canal habitual (D-04). El adjunto se sube antes: aquí va su huella."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    texto: Texto
+    fecha: date
+    canal: Canal
+    archivo_sha256: Annotated[str, StringConstraints(pattern="^[0-9a-f]{64}$")] | None = None
+    archivo_mime: MimeAdjunto | None = None
+
+    @model_validator(mode="after")
+    def _archivo_completo(self) -> Self:
+        if (self.archivo_sha256 is None) != (self.archivo_mime is None):
+            raise ValueError("El adjunto va con su huella y su tipo")
+        return self
+
+
+class ReaperturaIn(BaseModel):
+    """La persona recurrió: `fecha` es la del recurso y `texto`, lo que pide."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    fecha: date
+    texto: Texto
+
+
+class AdjuntoPqrOut(BaseModel):
+    sha256: str
+    mime: MimeAdjunto
+
+
+class UrlAdjuntoOut(BaseModel):
+    url: str
+    segundos: int
 
 
 class PlazoPqrOut(BaseModel):

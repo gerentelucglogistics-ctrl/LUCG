@@ -49,6 +49,13 @@ class SiniestroNoAdmitido(ErrorDominio):
         super().__init__("SINIESTRO_NO_ADMITIDO", "No se puede declarar el siniestro desde esta PQR")
 
 
+class AdjuntoNoEncontrado(ErrorDominio):
+    """El movimiento no es de esta PQR o no tiene archivo. 404."""
+
+    def __init__(self) -> None:
+        super().__init__("ADJUNTO_NO_ENCONTRADO", "El adjunto no existe", status=404)
+
+
 class ReclamoSinEnvio(_CampoInvalido):
     def __init__(self) -> None:
         super().__init__("RECLAMO_SIN_ENVIO", "Un reclamo necesita el envío", "envio_id")

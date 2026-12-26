@@ -1,4 +1,4 @@
-"""Escrituras de una PQR ya registrada: nota, responsable y corrección (D-03, D-05; ADR-037 §3).
+"""Escrituras de una PQR ya registrada: nota, responsable, corrección, respuesta y reapertura (D-03 a D-05).
 
 Cada una bloquea la fila, sube `version` y agrega su movimiento: el historial es de solo inserción y lo de
 antes queda en él. La versión se comprueba dentro de la idempotencia, para que un reenvío reciba la ficha y no
@@ -10,28 +10,40 @@ import json
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
+from app.core import storage
+from app.core.adjuntos import bucket
 from app.core.auditoria import auditar
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente_sin_datos
 from app.modules.envios.festivos import sumar_habiles
 from app.modules.liquidacion.repartidores import hoy_bogota
-from app.modules.pqr import consulta, plazos, servicio
+from app.modules.pqr import adjuntos, consulta, plazos, servicio
 from app.modules.pqr.errores import (
+    ArchivoNoEncontrado,
     FechaAnterior,
     FechaFutura,
     PqrCambiada,
     PqrCerrada,
+    PqrNoCerrada,
     PqrNoEncontrada,
 )
-from app.modules.pqr.esquemas import CorreccionIn, NotaIn, PqrOut, ResponsableIn, TipoMovimiento
+from app.modules.pqr.esquemas import (
+    CorreccionIn,
+    NotaIn,
+    PqrOut,
+    ReaperturaIn,
+    ResponsableIn,
+    RespuestaIn,
+    TipoMovimiento,
+)
 
 _BLOQUEAR = text(
     "select estado, version, clase, motivo_reclamo, valor_declarado, cuenta_id, envio_id, recibida_en,"
@@ -47,8 +59,9 @@ _ACTUALIZAR = text(
 )
 _INSERTAR = text(
     "insert into app.pqr_movimientos (pqr_id, cuenta_id, tipo, texto, motivo, fecha, canal, vence_en, antes,"
-    " despues, actor_id) values (:pqr_id, :cuenta_id, :tipo, :texto, :motivo, :fecha, :canal, :vence_en,"
-    " cast(:antes as jsonb), cast(:despues as jsonb), :actor_id)"
+    " despues, archivo_ruta, archivo_sha256, archivo_mime, actor_id) values (:pqr_id, :cuenta_id, :tipo,"
+    " :texto, :motivo, :fecha, :canal, :vence_en, cast(:antes as jsonb), cast(:despues as jsonb),"
+    " :archivo_ruta, :archivo_sha256, :archivo_mime, :actor_id)"
 )
 _ULTIMA_RESPUESTA = text(
     "select max(fecha) from app.pqr_movimientos where pqr_id = :p and tipo = 'RESPUESTA'"
@@ -155,6 +168,88 @@ def corregir(
     return _escribir(s, principal, pqr_id, "pqr.correccion", datos, clave, hoy, _preparar)
 
 
+def responder(
+    s: Session,
+    principal: Principal,
+    pqr_id: uuid.UUID,
+    datos: RespuestaIn,
+    clave: str,
+    *,
+    hoy: date | None = None,
+) -> PqrOut:
+    """Registra la respuesta y con ella cierra la PQR (404; 409 PQR_CERRADA o PQR_CAMBIADA; 422
+    ARCHIVO_NO_ENCONTRADO, FECHA_FUTURA o FECHA_ANTERIOR). La plataforma no envía nada (D-04)."""
+    ruta = None
+    if datos.archivo_sha256 is not None and datos.archivo_mime is not None:
+        # La ruta lleva el id de la PQR: un archivo subido para otra no está. Storage, antes del bloqueo.
+        ruta = adjuntos.ruta(pqr_id, datos.archivo_sha256, datos.archivo_mime)
+        if not storage.existe(bucket(datos.archivo_mime), ruta):
+            raise ArchivoNoEncontrado()
+
+    def _preparar(pqr: RowMapping, dia: date) -> _Cambio:
+        _exigir_sin_cerrar(pqr)
+        # En una reabierta, `inicio_plazo` es la fecha del recurso.
+        _exigir_fecha(datos.fecha, dia, pqr["inicio_plazo"], "fecha")
+        return _Cambio(
+            "RESPUESTA",
+            "PQR_RESPONDIDA",
+            pqr={"estado": "CERRADA", "cerrada_en": datetime.now(UTC)},
+            movimiento={
+                "texto": datos.texto,
+                "fecha": datos.fecha,
+                "canal": datos.canal,
+                "archivo_ruta": ruta,
+                "archivo_sha256": datos.archivo_sha256,
+                "archivo_mime": datos.archivo_mime,
+            },
+            auditoria_antes={"estado": pqr["estado"]},
+            auditoria={
+                "estado": "CERRADA",
+                "fecha": datos.fecha,
+                "canal": datos.canal,
+                "vence_en": pqr["vence_en"],
+                "archivo_sha256": datos.archivo_sha256,
+            },
+        )
+
+    return _escribir(s, principal, pqr_id, "pqr.respuesta", datos, clave, hoy, _preparar)
+
+
+def reabrir(
+    s: Session,
+    principal: Principal,
+    pqr_id: uuid.UUID,
+    datos: ReaperturaIn,
+    clave: str,
+    *,
+    hoy: date | None = None,
+) -> PqrOut:
+    """Reabre una PQR cerrada con un plazo nuevo desde la fecha del recurso (404; 409 PQR_NO_CERRADA o
+    PQR_CAMBIADA; 422 FECHA_FUTURA o FECHA_ANTERIOR)."""
+
+    def _preparar(pqr: RowMapping, dia: date) -> _Cambio:
+        if pqr["estado"] != "CERRADA":
+            raise PqrNoCerrada()
+        respondida = s.execute(_ULTIMA_RESPUESTA, {"p": pqr_id}).scalar()
+        _exigir_fecha(datos.fecha, dia, respondida or pqr["inicio_plazo"], "fecha")
+        dias = plazos.dias_del_recurso(s, pqr["cuenta_id"], datos.fecha)
+        nuevo = {
+            "estado": "REABIERTA",
+            "inicio_plazo": datos.fecha,
+            "vence_en": sumar_habiles(datos.fecha, dias),
+        }
+        return _Cambio(
+            "REAPERTURA",
+            "PQR_REABIERTA",
+            pqr={**nuevo, "plazo_habiles": dias, "cerrada_en": None},
+            movimiento={"texto": datos.texto, "fecha": datos.fecha},
+            auditoria_antes={"estado": pqr["estado"], "vence_en": pqr["vence_en"]},
+            auditoria=nuevo,
+        )
+
+    return _escribir(s, principal, pqr_id, "pqr.reapertura", datos, clave, hoy, _preparar)
+
+
 def _corregida(
     s: Session, pqr_id: uuid.UUID, pqr: RowMapping, datos: CorreccionIn, hoy: date
 ) -> dict[str, Any]:
@@ -249,6 +344,9 @@ def _escribir(
                 "vence_en": nueva["vence_en"],
                 "antes": _json(m.get("antes")),
                 "despues": _json(m.get("despues")),
+                "archivo_ruta": m.get("archivo_ruta"),
+                "archivo_sha256": m.get("archivo_sha256"),
+                "archivo_mime": m.get("archivo_mime"),
                 "actor_id": actor,
             },
         )
