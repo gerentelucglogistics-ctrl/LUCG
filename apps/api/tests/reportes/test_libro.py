@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from io import BytesIO
 
 import pytest
@@ -58,6 +59,16 @@ def test_el_formato_de_la_columna_manda_sobre_el_del_tipo() -> None:
     hoja = _detalle([[datetime(2040, 3, 13, 2, 30, tzinfo=UTC)]], columnas)["Detalle"]
 
     assert hoja["A2"].number_format == "yyyy-mm-dd"
+
+
+def test_un_decimal_queda_numero_con_el_formato_que_pida_su_valor() -> None:
+    columnas = [Columna("Fracción", 12, lambda v: "0%" if v == 1 else "0.0%"), Columna("Nada", 12, "0%")]
+
+    hoja = _detalle([[Decimal("0.952"), None], [Decimal("1"), None]], columnas)["Detalle"]
+
+    assert (hoja["A2"].value, hoja["A2"].data_type, hoja["A2"].number_format) == (0.952, "n", "0.0%")
+    assert (hoja["A3"].value, hoja["A3"].number_format) == (1, "0%")
+    assert hoja["B2"].value is None
 
 
 @pytest.mark.parametrize(
