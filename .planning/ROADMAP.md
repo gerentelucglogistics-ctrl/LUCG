@@ -51,7 +51,7 @@ Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPho
 
 - [x] 4.1 Devoluciones a aliado y a IMILE con acta
 - [x] 4.2 Reporte diario a cuentas; exportación de facturables
-- [ ] 4.3 PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
+- [x] 4.3 PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 - [ ] 4.4 Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
 
 Compuerta: diez días de conciliación sin diferencias; MVP en prod.
@@ -1060,7 +1060,7 @@ Plans:
 - [x] 04.3-29-PLAN.md — (ola 12) menú, primera pantalla y contador
 - [x] 04.3-30-PLAN.md — (ola 13) e2e de PQR y del tablero
 - [x] 04.3-31-PLAN.md — (ola 14) revisión final y suite local desde cero
-- [ ] 04.3-32-PLAN.md — (ola 15) ciclo 1 en dev y comprobaciones
+- [x] 04.3-32-PLAN.md — (ola 15) ciclo 1 en dev y comprobaciones
 - [ ] 04.3-33-PLAN.md — (ola 16) trazabilidad, ciclo 2 y promover-prod
 
 ### Phase 4.4: Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod

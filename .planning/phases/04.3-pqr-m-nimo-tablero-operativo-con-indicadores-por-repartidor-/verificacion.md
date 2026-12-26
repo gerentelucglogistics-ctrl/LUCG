@@ -164,3 +164,127 @@ la corre CI sobre una base vacía.
 - Proyectos `preview` y `dev` de Playwright; el semáforo de la app a la vista, en un navegador o un teléfono.
 - Lighthouse, lector de pantalla y el aspecto a 412, 1024 y 1440 px después de los arreglos. El foco del envío solo se
   probó en jsdom.
+
+## Ciclo 1
+
+`just cierre-fase` el 2026-12-26, de 14:10 a 15:13 de Bogotá. Se corrió el script de la receta,
+`scripts/cierre-fase.sh`, para poner el título; la receta no lo admite.
+
+PR del ciclo 1: #130 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/130), fusionado por `lucglogisticsbot`; SHA de
+fusión y release `7dd1424d0c34057737dee04c4e8a094bdacf1e48`. Cabeza del PR: `a4585daa`.
+
+| Paso | Run | Resultado |
+|---|---|---|
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51994961238 | `cambios`, `guardia`, `api`, `web` y `visual-sitio` en success; `e2e-preview` falló y pasó al relanzar solo ese job |
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/52001082955 | `cambios`, `migraciones / migrar`, `desplegar-api`, `apps`, `sentry`, `sembrar-e2e` y `e2e / verificar` en success |
+| e2e-dev (job del mismo run) | mismo run | 168 en verde y 6 saltadas; `cierre_ms=1660` |
+
+### El fallo de `e2e-preview`
+
+- `consola-sesion.spec`, «entra al diagnóstico», falló tres veces: a los 5 s la pantalla seguía en «Cargando…» y sin la
+  respuesta de `/health` ni de `/yo`. La otra prueba del archivo, la primera pantalla sin `operacion.ver`, pasó.
+- La vista previa habla con la API de dev, que aún corría el código de la 4.2. Medida desde esta máquina después del fallo,
+  `/health` tardó hasta 8,4 s en una primera tanda y, en otra de 30 llamadas, 6 pasaron de 2,9 s (de 3,0 a 5,8 s).
+- Se trató como fallo de infraestructura y se relanzó una vez el job (5 en verde, 1 saltada). No se cambió la prueba.
+- La causa de la lentitud no se averiguó. Después del despliegue, 30 llamadas dieron de 0,20 a 0,84 s.
+
+### Specs nuevos y primera pantalla
+
+- `operacion.spec`: sus tres pruebas pasaron en dev. No salió `HORA_SALIDA_INVALIDA`.
+- `pqr.spec`: pasaron dos; la del siniestro se saltó por ser solo local.
+- `consola-sesion.spec`: en dev, `/consola` abrió «Operación»; en `preview`, sin `operacion.ver`, abrió lo anterior.
+- Las otras 5 saltadas: una de `driver-sin-red`, una de `reportes`, una de `login`, una de `rls-externos` y una de
+  `consola-imile`.
+
+### Contrato de API en dev
+
+**VERDE**: 181 operaciones probadas (16 excluidas), 3.997 casos, **0 respuestas 5xx**, 0 respuestas 401, **92 s de los 360**,
+semilla `6051309151`. 28 escrituras con 2xx: `/devoluciones/marcas` 11, `/bodega/clasificacion/lecturas` 8,
+`/devoluciones/consulta` 8 y `/diagnostico/ping` 1, todas de la lista admitida. 185 incumplimientos informativos.
+
+### Migración 0031 en dev
+
+El job aplicó `20261227000000_0031_pqr.sql` («Apply 1 migration», `db push` terminado, y la lista de migraciones la muestra en
+local y remoto). Por el MCP de Supabase (dev, solo lectura):
+`list_migrations` incluye `20261227000000` (`0031_pqr`) y `list_tables` muestra `app.pqr` y `app.pqr_movimientos` con RLS
+activa.
+
+## Comprobaciones en dev
+
+2026-12-26, después del ciclo 1, con las cuentas del simulacro (solo existen en dev). El primer intento lo bloqueó el hook
+porque el nombre de la entrada del llavero iba en una variable; con los nombres literales, que es lo que la guardia admite
+para entradas que no son de GitHub, pasó. Las medidas se hicieron con un spec temporal que no se versionó.
+
+1. Tiempos en dev: resumen 1,09 s, 0,53 s y 0,74 s (tope 2 s); contador 0,23 s, 0,24 s y 0,24 s; indicadores de 31 días, el
+   rango máximo, 2,96 s, 2,20 s y 2,37 s (tope 5 s). Una segunda tanda dio como máximo 1,08 s, 0,23 s y 2,42 s.
+2. Lighthouse /consola/operacion: móvil performance=94 accessibility=100 best-practices=100; escritorio performance=99
+   accessibility=100 best-practices=100. Los JSON quedaron fuera del repositorio.
+3. Anchos, sin desplazamiento horizontal de la página: consola a 412, 1024 y 1440 px en Operación, Pendientes, Indicadores,
+   PQR, Registrar PQR y la ficha de una PQR; app a 360 y 412 px en «Mi hoja» y en la parada.
+4. Descarga de la ruta: en una ruta de prueba con una parada, trae `amarillo_desde` y `fecha_limite`, y la versión es la misma
+   en dos descargas. Los bultos se desasignaron al terminar.
+5. Sentry y registros: la organización de Sentry de LUCG no se puede consultar desde la sesión, como en 4.2; el job `sentry`
+   registró la release. Registros de Railway dev (`api`, últimas 5.000 líneas; `worker`, 376), leídos antes de estas medidas:
+   0 trazas, 0 errores, 0 respuestas 5xx y 0 correos. No se buscaron nombres y los registros no llevan hora. `web` y `driver`:
+   0 errores de consola, 0 excepciones y 0 respuestas 5xx al recorrer las pantallas del punto 3.
+6. «Por vencer sin asignar»: 46 de 54 por vencer, y **0 son de las dos cuentas IMILE**. Los 206 envíos IMILE con plazo
+   pendiente ya están vencidos y sin asignar, y pesan en «Vencidos» (390, 365 sin asignar). Son datos de prueba de dev. Es el
+   límite conocido de ADR-037; no se corrige aquí.
+
+## Trazabilidad
+
+Evidencia citada en las tablas:
+
+- **SL**: «Suite local» (`pytest`, `pnpm test` y e2e local en verde).
+- **CI**: run del PR #130 (51994961238), con `api` y `web` en success.
+- **DEV**: run de despliegue a dev 52001082955 (e2e-dev 168 en verde y 6 saltadas; contrato VERDE).
+- **M-n**: punto n de «Comprobaciones en dev».
+
+Rutas de las pruebas: `api:` es `apps/api/tests/`, `web:` es `apps/web/src/consola/`, `app:` es `apps/driver/src/`.
+
+### Decisiones
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 La registra el coordinador; el plazo corre desde que se recibió | 05, 13, 23, 30 | `api:pqr/test_registro.py::test_registrar_deja_la_pqr_abierta_con_su_plazo_e_historial` y `::test_fecha_de_recepcion_fuera_de_rango`; `api:pqr/test_plazos.py::test_plazo_del_contrato_vigente_al_recibir`; `e2e/pqr.spec.ts`, «un reclamo por pérdida se registra desde el envío…» | SL, CI, DEV |
+| D-02 Dos grupos, sus plazos y el envío obligatorio en el reclamo | 02, 05, 23 | `api:pqr/test_plazos.py::test_plazo_por_clase`; `api:pqr/test_registro.py::test_reclamo_sin_envio`; `api:test_migracion_0031.py::test_un_reclamo_exige_envio` | SL, CI |
+| D-03 Investigar y declarar el siniestro; sin indemnización | 08, 10, 14, 24, 25 | `api:pqr/test_siniestro.py::test_cada_bulto_marcado_queda_con_su_valor` y `::test_sin_permiso_de_siniestro`; `api:envios/test_detalle_plazo.py::test_valor_declarado_para_quien_gestiona_pqr`; `e2e/pqr.spec.ts`, «un siniestro desde la PQR…» (solo local) | SL, CI |
+| D-04 La respuesta cierra; reapertura con plazo nuevo; no se envía nada | 08, 25, 30 | `api:pqr/test_respuesta.py::test_responder_cierra` y `::test_reabrir_da_un_plazo_nuevo_desde_el_recurso`; `web:pantallas/DialogosPqr.test.tsx`, «dice que no se envía nada; de un aliado agrega qué registrar» | SL, CI, DEV |
+| D-05 Una PQR nunca se borra | 02, 08, 13, 24 | `api:test_migracion_0031.py::test_un_movimiento_no_cambia_ni_se_borra` y `::test_lucg_api_no_borra_ni_reescribe_la_pqr`; `api:pqr/test_rutas.py::test_doce_operaciones_y_ninguna_delete` | SL, CI; 0031 en dev |
+| D-06 Tablero nuevo y primera pantalla; el Tablero IMILE se conserva | 21, 29, 30 | `e2e/consola-sesion.spec.ts`, «/consola abre el tablero «Operación» (D-06 de 4.3)»; `web:rutas.test.ts`, «es la primera sección y en ese orden…» y ««Tablero IMILE» conserva su texto, permiso y conector» | SL, DEV |
+| D-07 Todas las cuentas, con filtro y una tabla por cuenta | 12, 21 | `api:operacion/test_cifras_y_listas.py::test_cifras_de_cada_cuenta` y `::test_la_suma_por_cuenta_es_la_cifra_general`; `web:pantallas/Operacion.test.tsx`, «elegir una cuenta la pone en la URL y «Limpiar filtro» la quita» | SL, CI |
+| D-08 Arriba lo que pide atención, con enlace; debajo el estado | 04, 09, 12, 21, 26 | `web:pantallas/Operacion.test.tsx`, «cinco tarjetas de atención y cinco de estado, en orden y con sus enlaces completos»; `api:operacion/test_cifras_y_listas.py::test_cada_cifra_es_el_total_de_su_lista`; `e2e/operacion.spec.ts`, «cada tarjeta del tablero tiene la cifra de la lista que abre» | SL, CI, DEV |
+| D-09 Solo coordinador y superadministrador; bodega sigue en «Buscar envío» | 01, 13, 18, 29 | `api:test_permisos.py::test_permisos_de_tablero_indicadores_y_pqr`; `api:operacion/test_rutas.py::test_solo_coordinacion_ve_el_tablero_y_los_indicadores`; `web:rutas.test.ts`, «la sección va después de Envíos: el índice de la bodega sigue siendo «Buscar envío» (Pitfall 10)»; `web:Marco.test.tsx`, «bodega no ve «Inicio» ni pide el contador» | SL, CI, DEV |
+| D-10 Cada fórmula con su fecha, y la pantalla la dice | 06, 07, 11, 15, 22 | `api:operacion/test_indicadores.py::test_el_dia_de_la_recepcion_lleva_recepcion_novedad_y_pendiente`, `::test_el_dia_del_limite_solo_lleva_el_cumplimiento` y `::test_el_dia_de_la_entrega_solo_lleva_los_entregados`; `web:pantallas/Indicadores.test.tsx`, «las diez fórmulas, el aviso de los últimos días y la nota están sin abrir nada» | SL, CI, DEV (`operacion.spec`, tercera prueba) |
+| D-11 Las entregas de IMILE sin hoja van aparte | 07 | `api:operacion/test_indicadores.py::test_entrega_sin_hoja_suma_en_entregados_pero_no_en_recibidos` y `::test_sin_hoja_es_del_da_a_tiempo_y_tarde`; `api:operacion/test_tramos.py::test_fila_imile_sin_tramo_es_entrega_sin_hoja` | SL, CI |
+| D-12 Bultos, atribuidos a quien los tuvo | 06, 07 | `api:operacion/test_indicadores.py::test_tres_bultos_con_dos_entregados_son_dos_de_tres`, `::test_transferido_cuenta_solo_para_quien_lo_recibe` y `::test_salir_otro_dia_es_otra_recepcion` | SL, CI |
+| D-13 Sin ranking; numerador y divisor; origen; rango libre y Excel | 04, 07, 11, 15, 18, 22 | `api:operacion/test_indicadores.py::test_no_hay_total_promedio_ni_posicion`; `api:operacion/test_exportacion.py::test_cuatro_hojas_con_las_columnas_en_orden_y_sin_total`; `web:pantallas/Indicadores.test.tsx`, «respeta el orden de la API y los títulos no ordenan»; `e2e/operacion.spec.ts`, ««Indicadores» dice cómo se calcula y descarga el Excel del rango» | SL, CI, DEV. El rango es libre hasta 31 días (ADR-037 §11) |
+| D-14 Semáforo en consola y app, con fecha límite y tiempo | 03, 09, 14, 17, 26, 27, 28 | `packages/ui/src/lib/plazo.test.ts` (casos de `plazo.casos.json`); `web:pantallas/Envio.test.tsx`, «bodega ve el semáforo y nada de PQR (T-4.3-55)»; `web:pantallas/Novedades.test.tsx`, ««Plazo de entrega» va después de «Causa», compacto…»; `web:pantallas/HojaRuta.test.tsx`, «vencido: el semáforo reemplaza el aviso «Envío vencido»…»; `app:hoja/Paradas.test.tsx`, «sin señal pasa de verde a amarillo y a «Vencido» cuando llega la hora» | SL, CI; M-4 (la ruta trae los dos instantes). Vista en dev, en navegador a 360 y 412 px; no en un teléfono real |
+| D-15 Avisos solo en la consola: contador y «por vencer sin asignar» | 12, 20, 29 | `web:rutas.test.ts`, «solo «Pendientes» lleva el contador de plazos»; `api:operacion/test_pendientes.py::test_contador_es_el_total_por_atender`; `e2e/operacion.spec.ts`, «el contador del menú es el total de «Por atender»» | SL, CI, DEV; M-6 |
+| D-16 El reporte diario basta: la novedad llega en él | 16 | `api:reportes/test_novedad_de_punta_a_punta.py::test_la_novedad_del_telefono_llega_al_excel_de_la_cuenta` (con y sin teléfono) | SL, CI |
+| D-17 Festivos en PQR y envíos nuevos; nada se recalcula; IMILE no cambia | 03, 27 | `api:envios/test_festivos.py`; `api:recepcion/test_plazo.py::test_fecha_guardada_no_cambia_con_la_operacion_ni_con_un_contrato_nuevo`; `api:conectores/imile/test_servicio.py::test_plazo_de_imile_en_dias_calendario_aunque_venza_en_domingo` | SL, CI |
+
+### Criterios de éxito (ROADMAP, fase 4.3)
+
+| Criterio | Decisiones | Prueba | Evidencia |
+|---|---|---|---|
+| SC1 Registro con canal, quién y fecha; plazos; reclamo con envío | D-01, D-02 | `api:pqr/test_plazos.py::test_plazo_por_clase`; `api:pqr/test_registro.py::test_reclamo_sin_envio`; `web:pantallas/NuevaPqr.test.tsx`, «un reclamo pide qué pasó y el envío» | SL, CI, DEV |
+| SC2 Notas, respuesta con adjunto, reapertura, siniestro por bulto; historial intacto | D-03 a D-05 | `api:pqr/test_rutas.py::test_el_ciclo_completo_por_http`; `api:pqr/test_respuesta.py::test_adjunto_de_la_respuesta`; `api:pqr/test_siniestro.py::test_cada_bulto_marcado_queda_con_su_valor`; `api:test_migracion_0031.py::test_un_movimiento_no_cambia_ni_se_borra` | SL, CI, DEV (sin el siniestro, que corre solo en local) |
+| SC3 «Operación» primera, todas las cuentas; cifra igual a su lista; bodega sin cambios | D-06 a D-09, D-15 | `e2e/operacion.spec.ts`, primeras dos pruebas; `api:operacion/test_cifras_y_listas.py::test_cada_cifra_es_el_total_de_su_lista`; `e2e/consola-sesion.spec.ts` | SL, CI, DEV. «Entregados hoy» no abre lista (UI-SPEC) |
+| SC4 Indicadores con numerador, divisor y fecha; sin total; Excel igual | D-10 a D-13 | `api:operacion/test_exportacion.py::test_cada_numero_es_el_de_la_salida`; `api:operacion/test_indicadores.py::test_no_hay_total_promedio_ni_posicion` y `::test_orden_sin_tildes_ni_mayusculas_y_los_sin_identificar_al_final` | SL, CI, DEV; M-1 |
+| SC5 Semáforo en consola y en cada parada, que cambia sin señal | D-14 | `app:hoja/Paradas.test.tsx`, «sin señal pasa de verde a amarillo y a «Vencido»…» y «con el reloj atrasado manda la hora del servidor y el vencido no vuelve a verde» | SL, CI, DEV (en navegador a 360 y 412 px, la hoja y la parada muestran nivel, límite y tiempo restante). El cambio sin señal está probado en Vitest, no en un teléfono |
+| SC6 Festivos no hábiles; fechas guardadas e IMILE sin cambio | D-17 | las de D-17 | SL, CI |
+| SC7 La novedad del primer intento sale en el Excel del reporte diario | D-16 | la de D-16 | SL, CI |
+
+### Límites (ADR-037)
+
+- La entrega por un transportador tercero no cuenta en los indicadores; hoy ningún módulo la emite.
+- Con IMILE sin hojas de ruta, sus envíos salen «sin asignar» al acercarse el límite y el contador puede ser alto (M-6).
+- «Entregados hoy» se queda corto hasta que se carga el archivo de IMILE.
+- No hay ampliaciones de plazo ni marca «reclamo en trámite».
+- La retención de 3 años está documentada; no hay purga.
+- Con el reloj del teléfono atrasado desde antes de descargar la ruta, no se sabe cuánto tiempo pasó.
+- Por validar con abogado: sábado no hábil, festivo del 9 de julio, notas de suspensión de la Res. CRC 5050 y plazo del
+  recurso en datos personales (`docs/dominio/riesgos-abiertos.md`).
+- La excepción a la regla 1: `app.pqr` y `app.pqr_movimientos` admiten `cuenta_id` null, con RLS solo interna.
+- R51 queda parcial (sin indemnización, desde 5.1) y R54 parcial (falta el teléfono de coordinación en prod).
