@@ -1097,6 +1097,76 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"pqr": {
+                  Row: {
+                    "actualizado_en": string,"canal": string,"cerrada_en": string | null,"clase": string,"correo": string | null,"creado_en": string,"cuenta_id": string | null,"descripcion": string,"envio_id": string | null,"estado": string,"id": string,"inicio_plazo": string,"motivo_reclamo": string | null,"nombre": string,"numero": number,"plazo_habiles": number,"recibida_en": string,"registrado_por": string,"relacion": string,"responsable_id": string | null,"telefono": string | null,"valor_declarado": number | null,"vence_en": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actualizado_en"?: string,"canal": string,"cerrada_en"?: string | null,"clase": string,"correo"?: string | null,"creado_en"?: string,"cuenta_id"?: string | null,"descripcion": string,"envio_id"?: string | null,"estado"?: string,"id"?: string,"inicio_plazo": string,"motivo_reclamo"?: string | null,"nombre": string,"numero"?: never,"plazo_habiles": number,"recibida_en": string,"registrado_por": string,"relacion": string,"responsable_id"?: string | null,"telefono"?: string | null,"valor_declarado"?: number | null,"vence_en": string,"version"?: number
+                  }
+                  Update: {
+                    "actualizado_en"?: string,"canal"?: string,"cerrada_en"?: string | null,"clase"?: string,"correo"?: string | null,"creado_en"?: string,"cuenta_id"?: string | null,"descripcion"?: string,"envio_id"?: string | null,"estado"?: string,"id"?: string,"inicio_plazo"?: string,"motivo_reclamo"?: string | null,"nombre"?: string,"numero"?: never,"plazo_habiles"?: number,"recibida_en"?: string,"registrado_por"?: string,"relacion"?: string,"responsable_id"?: string | null,"telefono"?: string | null,"valor_declarado"?: number | null,"vence_en"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pqr_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pqr_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pqr_registrado_por_fkey"
+      columns: ["registrado_por"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pqr_responsable_id_fkey"
+      columns: ["responsable_id"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"pqr_movimientos": {
+                  Row: {
+                    "actor_id": string,"antes": Json | null,"archivo_mime": string | null,"archivo_ruta": string | null,"archivo_sha256": string | null,"canal": string | null,"cuenta_id": string | null,"despues": Json | null,"fecha": string | null,"id": string,"motivo": string | null,"pqr_id": string,"registrado_en": string,"texto": string | null,"tipo": string,"vence_en": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id": string,"antes"?: Json | null,"archivo_mime"?: string | null,"archivo_ruta"?: string | null,"archivo_sha256"?: string | null,"canal"?: string | null,"cuenta_id"?: string | null,"despues"?: Json | null,"fecha"?: string | null,"id"?: string,"motivo"?: string | null,"pqr_id": string,"registrado_en"?: string,"texto"?: string | null,"tipo": string,"vence_en"?: string | null
+                  }
+                  Update: {
+                    "actor_id"?: string,"antes"?: Json | null,"archivo_mime"?: string | null,"archivo_ruta"?: string | null,"archivo_sha256"?: string | null,"canal"?: string | null,"cuenta_id"?: string | null,"despues"?: Json | null,"fecha"?: string | null,"id"?: string,"motivo"?: string | null,"pqr_id"?: string,"registrado_en"?: string,"texto"?: string | null,"tipo"?: string,"vence_en"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pqr_movimientos_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pqr_movimientos_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pqr_movimientos_pqr_id_fkey"
+      columns: ["pqr_id"]
+isOneToOne: false
+      referencedRelation: "pqr"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"prueba_campo_eventos": {
                   Row: {
                     "bulto_ref": string | null,"cuenta_id": string,"dispositivo_id": string,"envio_ref": string,"hora_dispositivo": string,"hora_servidor": string,"id": string,"lote_id": string,"payload": NonNullable<Json>,"tipo": string,"usuario_id": string
