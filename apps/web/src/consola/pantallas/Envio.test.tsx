@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claves } from "../lib/consultas";
 import { renderConConsulta } from "../lib/prueba";
 import { BuscarEnvio, DetalleEnvio } from "./Envio";
 
@@ -425,6 +426,40 @@ describe("Zona y acciones de bodega del envío", () => {
     await userEvent.click(await screen.findByRole("option", { name: "Retenido por la cuenta" }));
     await userEvent.click(within(dialogo).getByRole("button", { name: "Retener" }));
     expect(await within(dialogo).findByText(/no tiene bultos que se puedan retener/)).toBeInTheDocument();
+  });
+
+  it("un refresco fallido conserva el diálogo abierto y lo escrito (4.3, I-3)", async () => {
+    permisos = ["envios.bloquear"];
+    responder({ data: undefined }, { data: ENVIO });
+    const { cliente } = renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await userEvent.click(await screen.findByRole("button", { name: "Retener" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Retener envío" });
+    const nota = within(dialogo).getByRole("textbox");
+    await userEvent.type(nota, "Caja abierta");
+
+    responder({ data: undefined }, { data: undefined, error: { title: "ERROR" }, response: { status: 500 } });
+    await act(() => cliente.refetchQueries({ queryKey: claves.envio("e1") }));
+
+    // Con el diálogo abierto, lo de detrás queda oculto para el lector de pantalla.
+    expect(
+      await screen.findByText("No pudimos actualizar el envío. Lo que ves puede estar desactualizado."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Retener envío" })).toBeInTheDocument();
+    expect(nota).toBeInTheDocument();
+    expect(nota).toHaveValue("Caja abierta");
+  });
+
+  it.each([
+    [403, "No pudimos cargar el envío. Revisa la conexión y toca «Reintentar»."],
+    [404, "No encontramos el envío. Búscalo de nuevo por su referencia."],
+  ])("un %s al refrescar sí reemplaza la ficha", async (status, texto) => {
+    responder({ data: undefined }, { data: ENVIO });
+    const { cliente } = renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await screen.findByRole("heading", { name: "LUCG-0001" });
+    responder({ data: undefined }, { data: undefined, error: { title: "X" }, response: { status } });
+    await act(() => cliente.refetchQueries({ queryKey: claves.envio("e1") }));
+    expect(await screen.findByText(texto)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "LUCG-0001" })).not.toBeInTheDocument();
   });
 
   it("sin conexión las acciones quedan deshabilitadas", async () => {

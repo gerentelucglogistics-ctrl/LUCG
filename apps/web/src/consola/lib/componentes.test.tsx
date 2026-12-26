@@ -34,6 +34,32 @@ describe("EstadoConsulta ante un 403", () => {
   });
 });
 
+describe("EstadoConsulta con datos y un refresco fallido (4.3)", () => {
+  const pintar = (error: ErrorApi) =>
+    renderConConsulta(
+      <EstadoConsulta consulta={{ data: "datos", isError: true, error, refetch: vi.fn() }} queCargar="las cuentas">
+        {(d) => <p>{d}</p>}
+      </EstadoConsulta>,
+    );
+  const AVISO = "No pudimos actualizar las cuentas. Lo que ves puede estar desactualizado.";
+
+  it("conserva el contenido, avisa y deja reintentar", () => {
+    pintar(new ErrorApi(500, "X"));
+    expect(screen.getByText("datos")).toBeInTheDocument();
+    expect(screen.getByText(AVISO)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["403", new ErrorApi(403, "SIN_PERMISO")],
+    ["404", new ErrorApi(404, "NO_ENCONTRADO")],
+    ["sin conector", new ErrorApi(409, "CUENTA_SIN_CONECTOR")],
+  ])("%s sí reemplaza el contenido", (_caso, error) => {
+    pintar(error);
+    expect(screen.queryByText("datos")).not.toBeInTheDocument();
+  });
+});
+
 function Prueba({ inicial, campos }: { inicial: string; campos?: Record<string, string> }) {
   const [v, setV] = useState<ValoresModalidad>({ modalidad: inicial, razonSocial: "", nit: "" });
   return (

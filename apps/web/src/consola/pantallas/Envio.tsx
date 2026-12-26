@@ -3,7 +3,7 @@ import { Aviso, Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMa
 import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { BotonImprimir } from "../lib/componentes";
+import { AvisoSinActualizar, BotonImprimir, falloReemplaza } from "../lib/componentes";
 import {
   useAccionesDevolucion,
   useCustodia,
@@ -547,7 +547,7 @@ export function DetalleEnvio() {
       </div>
     );
   }
-  if (envio.isError) {
+  if (envio.isError && (!e || falloReemplaza(envio.error))) {
     const noExiste = envio.error instanceof ErrorApi && envio.error.status === 404;
     return (
       <div className="flex flex-col gap-4">
@@ -634,6 +634,7 @@ export function DetalleEnvio() {
           ) : null}
         </div>
       </div>
+      {envio.isError ? <AvisoSinActualizar que="el envío" alReintentar={() => void envio.refetch()} /> : null}
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
       <DialogosDecisionDevolucion decision={devolucion} alCerrar={() => setDevolucion(null)} alHecho={setExito} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

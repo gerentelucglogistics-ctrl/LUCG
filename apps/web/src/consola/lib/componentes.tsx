@@ -39,9 +39,34 @@ export function SinConector() {
 }
 
 /**
+ * ¿El fallo quita lo que ya se veía? Solo si dice que no se puede o no existe (403, 404, sin conector). Cualquier otro,
+ * como un 5xx durante el refresco de 60 s, deja la pantalla montada: desmontarla borra lo escrito y lo marcado.
+ */
+export function falloReemplaza(error: unknown): boolean {
+  return (error instanceof ErrorApi && (error.status === 403 || error.status === 404)) || esCuentaSinConector(error);
+}
+
+/** Aviso de un refresco fallido sobre datos que siguen en pantalla. */
+export function AvisoSinActualizar({ que, alReintentar }: { que: string; alReintentar: () => void }) {
+  return (
+    <Aviso
+      tipo="alerta"
+      accion={
+        <Boton variante="secundario" onClick={alReintentar}>
+          Reintentar
+        </Boton>
+      }
+    >
+      {`No pudimos actualizar ${que}. Lo que ves puede estar desactualizado.`}
+    </Aviso>
+  );
+}
+
+/**
  * Los tres estados de una consulta antes de tener datos: sin conexión (se evalúa primero: una consulta pausada queda
- * pendiente y mostraría el esqueleto), error con «Reintentar» y cargando. Con datos llama a `children`.
- * `queCargar` completa «No pudimos cargar …» (p. ej. «las importaciones»).
+ * pendiente y mostraría el esqueleto), error con «Reintentar» y cargando. Con datos llama a `children`, también si el
+ * refresco falló, con su aviso (`falloReemplaza`). `queCargar` completa «No pudimos cargar …» (p. ej. «las
+ * importaciones»).
  */
 export function EstadoConsulta<T>({
   consulta,
@@ -57,7 +82,7 @@ export function EstadoConsulta<T>({
   const enLinea = useEnLinea();
   const d = consulta.data;
   if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-  if (consulta.isError) {
+  if (consulta.isError && (d === undefined || falloReemplaza(consulta.error))) {
     if (consulta.error instanceof ErrorApi && consulta.error.status === 403) return <SinPermiso />;
     if (esCuentaSinConector(consulta.error)) return <SinConector />;
     return (
@@ -69,7 +94,13 @@ export function EstadoConsulta<T>({
     );
   }
   if (!d) return <EstadoLista estado="cargando" forma={forma} />;
-  return <>{children(d)}</>;
+  // El aviso ocupa siempre su posición: al aparecer no vuelve a montar lo de abajo.
+  return (
+    <>
+      {consulta.isError ? <AvisoSinActualizar que={queCargar} alReintentar={() => void consulta.refetch()} /> : null}
+      {children(d)}
+    </>
+  );
 }
 
 type Pagina<T> = { items: T[]; total: number; posicion: number; limite: number };
