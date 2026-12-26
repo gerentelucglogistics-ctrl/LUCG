@@ -73,7 +73,7 @@ Campos que la migración de 1.1 agrega por el marco legal (fase 0.4). Detalle, n
 - `envios.valor_declarado` ya existe (D-10); no se crea.
 - La tabla `aceptaciones_legales` (con `cuenta_id` y RLS) y el catálogo de `repartidores.vinculacion`
   (`POR_ENTREGA`, `NOMINA`, `MIXTO`) son de 2.1.
-- El calendario de festivos que piden los plazos PQR en días hábiles es de 4.3.
+- El calendario de festivos que piden los plazos PQR en días hábiles es de 4.3: ya existe (ADR-037) y no cambia a IMILE.
 
 ## 5. Catálogos en bases alojadas
 
@@ -107,4 +107,4 @@ comodines `* no terminal` y `*` se expanden con la lista de estados terminales d
 ## 8. Lo que no entra
 
 - Carga de datos reales (repartidores, tarifas, equivalencias confirmadas): fases 1.4/1.5 desde la consola.
-- Calendario de festivos de Colombia: no entra en 1.1; lo necesitará 4.3 por los plazos PQR y de habeas data en días hábiles (idea diferida).
+- Calendario de festivos de Colombia: no entra en 1.1; lo agregó 4.3 para los plazos PQR y de habeas data en días hábiles (ADR-037, calculado, sin tabla); no cambia a IMILE.

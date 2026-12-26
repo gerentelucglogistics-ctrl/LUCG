@@ -6,5 +6,6 @@ export const TAMANO_TACTIL_PWA_PX = 48;
 export * from "./componentes/base";
 export * from "./componentes/consola";
 export * from "./componentes/pwa";
+export * from "./lib/plazo";
 export type { GrupoPanel } from "./tipos";
 export { cn } from "./lib/utils";

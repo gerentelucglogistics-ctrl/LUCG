@@ -28,6 +28,11 @@ def _problema(r: Any, status: int, titulo: str) -> dict[str, Any]:
     return cuerpo
 
 
+def _sin_hora(hoja: dict[str, Any]) -> dict[str, Any]:
+    """`calculado_en` es la hora de cada lectura y un reenvío relee la hoja: no se compara."""
+    return {k: v for k, v in hoja.items() if k != "calculado_en"}
+
+
 def _hojas_de(s: Session, repartidor_id: uuid.UUID) -> int:
     return int(
         s.execute(
@@ -136,7 +141,7 @@ def test_crear_idempotente_por_http(
     primera = api.post(URL, json={"repartidor_id": str(rep)}, headers=h)
     segunda = api.post(URL, json={"repartidor_id": str(rep)}, headers=h)
     assert primera.status_code == segunda.status_code == 201
-    assert segunda.json() == primera.json()
+    assert _sin_hora(segunda.json()) == _sin_hora(primera.json())
     assert _hojas_de(sesion_lucg, rep) == 1
     otra = api.post(URL, json={"repartidor_id": str(actores.repartidor_b.repartidor_id)}, headers=h)
     _problema(otra, 422, "IDEMPOTENCY_KEY_REUTILIZADA")
@@ -189,7 +194,7 @@ def test_cambiar_vehiculo_por_http(
     assert r.status_code == 200, r.text
     assert r.json()["vehiculo_id"] == str(otro)
     reenvio = api.patch(f"{URL}/{hoja}/vehiculo", json={"vehiculo_id": str(otro)}, headers=h)
-    assert reenvio.json() == r.json()
+    assert _sin_hora(reenvio.json()) == _sin_hora(r.json())
 
 
 def test_lista_por_fecha(

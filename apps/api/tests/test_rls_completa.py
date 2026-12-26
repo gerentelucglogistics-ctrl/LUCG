@@ -123,6 +123,8 @@ SOLO_INTERNAS: dict[str, str] = {
     "reporte_diario_eventos": "el portal es de 5.2 (ADR-036)",
     "listas_facturables": "el portal es de 5.2 (ADR-036)",
     "lista_facturable_envios": "el portal es de 5.2 (ADR-036)",
+    "pqr": "el portal es de 5.2 (ADR-037)",
+    "pqr_movimientos": "el portal es de 5.2 (ADR-037)",
 }
 
 #: Vistas y vistas materializadas permitidas en `app` (ninguna: una vista saltaría la RLS de sus tablas).
@@ -622,6 +624,32 @@ def test_tablas_sin_politica_de_escritura_no_se_tocan_ni_las_propias(
             == 0
         )
         assert _afectadas(con, f"delete from app.{tabla} where cuenta_id = :a", {"a": mundo.a}) == 0
+
+
+@pytest.mark.parametrize("rol", ROLES_EXTERNOS)
+def test_una_pqr_sin_cuenta_solo_la_ve_lucg(mundo: Mundo, rol: str) -> None:
+    """La fila con `cuenta_id` nulo (ADR-037) no entra en la matriz, que filtra por cuenta."""
+    savepoint = mundo.con.begin_nested()
+    try:
+        pqr = mundo.con.execute(
+            text(
+                "insert into app.pqr (clase, descripcion, nombre, relacion, correo, canal, recibida_en,"
+                " inicio_plazo, plazo_habiles, vence_en, registrado_por) values ('CONSULTA_DATOS',"
+                " 'Consulta de prueba', 'Persona de prueba', 'OTRA', 'persona@example.com', 'CORREO',"
+                " current_date, current_date + 1, 10, current_date + 14, :u) returning id"
+            ),
+            {"u": mundo.usuarios_a["administrador"]},
+        ).scalar_one()
+        contar = text("select count(*) from app.pqr where id = :p")
+        for cuenta in (mundo.a, mundo.b):
+            with como(mundo, rol, cuenta=cuenta) as con:
+                assert con.execute(contar, {"p": pqr}).scalar_one() == 0
+        mundo.con.execute(text("set local role lucg_api"))
+        mundo.con.execute(text("select app.set_contexto('lucg', null, '{coordinador}')"))
+        assert mundo.con.execute(contar, {"p": pqr}).scalar_one() == 1
+    finally:
+        savepoint.rollback()
+        mundo.con.execute(text("reset role"))
 
 
 # Inserts cruzados en las tablas donde un contexto de cuenta sí puede escribir -------------------------------

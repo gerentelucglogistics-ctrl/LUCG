@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 4.2
-current_phase_name: Reporte diario a cuentas; exportación de facturables
-current_plan: 23
+current_phase: 4.3
+current_phase_name: PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
+current_plan: 33
 status: executing
-stopped_at: Fase 4.2 completada en dev; falta la promoción; siguiente 4.3
-last_updated: "2026-12-26T12:40:00.000Z"
+stopped_at: "Fase 4.3 en ejecución: 32/33 planes, ola 15 de 16 cerrada"
+last_updated: "2026-12-26T15:10:48.866Z"
 last_activity: 2026-12-26
 progress:
   total_phases: 40
   completed_phases: 26
-  total_plans: 388
-  completed_plans: 388
+  total_plans: 421
+  completed_plans: 420
   percent: 65
 ---
 
@@ -21,11 +21,25 @@ progress:
 
 ## Dónde vamos
 
-**Fase 4.2 (Reporte diario a cuentas; exportación de facturables) completada en dev el 2026-12-26** (ADR-036): 23 planes en
-13 olas, con la migración 0030; ciclo 1 en el PR #126. El reporte real de las 7:00 del 2026-12-26 salió solo, una vez y con el
-reconteo en COINCIDE. Sigue la 4.3: `/clear` y `/gsd:discuss-phase 4.3`.
+**Fase 4.3 (PQR mínimo, tablero Operación, indicadores y semáforo) completada en dev el 2026-12-26** (ADR-037): 33 planes
+en 16 olas, con la migración 0031; ciclo 1 en el PR #130 (`7dd1424d`). **Faltan la verificación de la fase y la promoción a
+prod** (plan 33). Sigue, después de eso, la 4.4.
 
-- R52 queda parcial: solo correo, sin WhatsApp (D-18). R54 se completa en la 4.3. Apagar una cuenta rige desde el día
+- R53 completo. R51 parcial (sin indemnización, desde 5.1) y R54 parcial (falta el teléfono de coordinación en prod).
+- Trazabilidad en `verificacion.md` de la fase y revisión en `04.3-REVIEW.md`; lo aplazado, en su `deferred-items.md`.
+
+Pendientes de jaras97 (no bloquean):
+
+- Poner el número de `TELEFONO_COORDINACION` en prod.
+- Consultar con abogado el sábado como día no hábil, el festivo del 9 de julio y los demás puntos de
+  `docs/dominio/riesgos-abiertos.md` de la fase.
+
+**Fase 4.2 (Reporte diario a cuentas; exportación de facturables) completada en dev y promovida el 2026-12-26** (ADR-036): 23
+planes en 13 olas, con la migración 0030; ciclos en los PR #126 y #127; promoción en el #128 (merge `2eca953`). Prod: run
+51951136428, success (2026-12-26, con la 0030). El reporte real de las 7:00 del 2026-12-26 salió solo, una vez y con el
+reconteo en COINCIDE.
+
+- R52 queda parcial: solo correo, sin WhatsApp (D-18). R54 siguió en la 4.3 (arriba). Apagar una cuenta rige desde el día
   siguiente (D-19).
 - El reporte está apagado en todas las cuentas reales: no sale ningún correo hasta que alguien lo encienda en el contrato (D-07).
 - Los diez días de conciliación de la compuerta H4 se cuentan en la 4.4 (D-17).
@@ -696,27 +710,27 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.2 — Reporte diario a cuentas; exportación de facturables
+**Current focus:** Phase 4.3 — PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
 
 ## Current Position
 
-Phase: 4.2 (Reporte diario a cuentas; exportación de facturables) — COMPLETADA EN DEV
-Plan: 23 of 23
-**Current Phase:** 4.2
-**Current Phase Name:** Reporte diario a cuentas; exportación de facturables
-**Current Plan:** 23
-**Total Plans in Phase:** 23
-**Status:** Fase 4.2 completada en dev
-**Last Activity:** 2026-12-26
-**Last Activity Description:** Fase 4.2 completada en dev; siguiente 4.3
+Phase: 4.3 (PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta) — EXECUTING
+Plan: 33 of 33
+**Current Phase:** 4.3
+**Current Phase Name:** PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
+**Current Plan:** 33
+**Total Plans in Phase:** 33
+**Status:** Executing Phase 4.3
+**Last Activity:** 2026-12-26 — Phase 4.3 execution started
+**Last Activity Description:** Phase 4.3 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-25T08:12:20.000Z
-**Stopped at:** Fase 4.2 completada en dev; siguiente 4.3
-**Resume File:** None
+**Last session:** 2026-12-26T14:13:40.195Z
+**Stopped at:** UI-SPEC de la fase 4.3 aprobado; siguiente /gsd:plan-phase 4.3
+**Resume File:** .planning/phases/04.3-pqr-m-nimo-tablero-operativo-con-indicadores-por-repartidor-/04.3-UI-SPEC.md
 
 ## Performance Metrics
 

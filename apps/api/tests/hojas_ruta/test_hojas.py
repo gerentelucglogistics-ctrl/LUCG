@@ -78,6 +78,10 @@ def _auditoria(s: Session, hoja_id: uuid.UUID, accion: str) -> list[dict[str, An
     return [dict(f) for f in filas]
 
 
+#: `calculado_en` es la hora de cada lectura y un reenvío relee la hoja: no se compara.
+_HORA = {"calculado_en"}
+
+
 def _hojas_de(s: Session, repartidor_id: uuid.UUID) -> int:
     return int(
         s.execute(
@@ -234,7 +238,7 @@ def test_crear_idempotente_con_la_misma_clave(sesion_lucg: Session, actores: Act
     clave, datos = _clave(), HojaIn(repartidor_id=a.repartidor_a.repartidor_id)
     primera = hojas.crear_hoja(s, _coordinador(a), datos, clave)
     segunda = hojas.crear_hoja(s, _coordinador(a), datos, clave)
-    assert segunda == primera
+    assert segunda.model_dump(exclude=_HORA) == primera.model_dump(exclude=_HORA)
     assert _hojas_de(s, a.repartidor_a.repartidor_id) == 1
     assert len(_auditoria(s, primera.id, "HOJA_CREADA")) == 1
 
@@ -417,7 +421,7 @@ def test_salida_idempotente_con_la_misma_clave(sesion_lucg: Session, actores: Ac
     clave = _clave()
     primera = hojas.registrar_salida(s, _bodega(a), hoja.id, SalidaIn(km=5), clave)
     segunda = hojas.registrar_salida(s, _bodega(a), hoja.id, SalidaIn(km=5), clave)
-    assert segunda == primera
+    assert segunda.model_dump(exclude=_HORA) == primera.model_dump(exclude=_HORA)
     assert len(_auditoria(s, hoja.id, "HOJA_SALIDA")) == 1
 
 

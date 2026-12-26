@@ -10,6 +10,9 @@ aplica igual dentro de las subconsultas.
 La devolución (fase 4.1; D-05, ADR-035) viaja en esa misma sentencia y solo sale con `con_devolucion`, para
 quien tiene `devoluciones.ver`: la tarjeta, la marca «por devolver» y las acciones. Quién recibió y la
 observación pueden llevar datos personales: solo con `con_receptor` (`devoluciones.confirmar`; ADR-035 §7).
+
+El plazo (fase 4.3; D-14) sale de la misma sentencia más el umbral del contrato; el número de PQR sin cerrar
+es la única consulta aparte y solo corre con `con_pqr`.
 """
 
 import uuid
@@ -25,7 +28,35 @@ from app.modules.devoluciones.motivos import describir_motivo
 from app.modules.envios.devolucion import acciones_devolucion, hay_devolvible
 from app.modules.envios.errores import EnvioNoEncontrado
 from app.modules.envios.esquemas import CLAVE_SERVIDOR, CLAVES_METADATOS
+from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.semaforo import horas_amarillo_por_cuenta, nivel_de
+
+# ADR-034 §8 (D-06): la «CORRECCION de conflicto», la entrega que el coordinador aplica desde la bandeja,
+# cuenta como entrega en los lectores SQL (prueba de entrega, `entregado_en` del seguimiento). Mismo criterio
+# que `derivacion.es_entrega_de_conflicto` (un `conflicto_id` JSON null no cuenta). Fragmento constante sobre
+# el alias `v` de `app.eventos`; nunca lleva datos de la petición.
+ES_ENTREGA_DE_CONFLICTO_SQL = (
+    "(v.tipo = 'CORRECCION' and v.payload ->> 'conflicto_id' is not null"
+    " and v.payload ->> 'estado_destino' = 'ENTREGADO')"
+)
+
+# Las dos fuentes de `entregado_en` (ver el docstring de `seguimiento`), sobre `app.envios e`, con
+# `:entrega`, `:exito` y `:clave_servidor`. Las usan el detalle, `seguimiento` y el tablero «Operación»
+# (4.3), que fecha con ellas los entregados del día.
+ENTREGA_IMILE_SQL = (
+    "(select min(app.hora_efectiva(v)) from app.eventos v"
+    " where v.envio_id = e.id and v.tipo = cast(:entrega as app.tipo_evento)"
+    " and (v.payload -> :clave_servidor -> 'conflicto') is null)"
+)
+ENTREGA_APP_SQL = (
+    "  (select case when bool_and(x.hora is not null) then max(x.hora) end"  # noqa: S608 (constantes)
+    "    from app.bultos b cross join lateral (select min(app.hora_efectiva(v)) as hora from app.eventos v"
+    "     where v.envio_id = e.id and (v.bulto_id = b.id or v.bulto_id is null)"
+    f"     and (v.tipo = cast(:exito as app.tipo_evento) or {ES_ENTREGA_DE_CONFLICTO_SQL})"
+    "     and (v.payload -> :clave_servidor -> 'conflicto') is null) x"
+    "    where b.envio_id = e.id)"
+)
 
 # Lista explícita de columnas. Sin `coordenadas`: el `point` crudo no se expone (T-01.1-31).
 # Eventos en el orden de la derivación (hora_servidor, id) (D-03).
@@ -43,11 +74,13 @@ from app.modules.envios.plazos import BOGOTA
 # exista no se crea otra), con el motivo congelado en LOTE_DEVOLUCION y el último recibo de sus bultos. Quien
 # recibió se lee del recibo, nunca del payload (C8). Las tablas son solo internas: a una cuenta no le llega.
 _DETALLE = text(
-    "select e.id, e.guia_lucg, e.cuenta_id, e.estado_operativo, e.custodia_tipo,"
+    "select e.id, e.guia_lucg, e.cuenta_id, e.estado_operativo, e.custodia_tipo,"  # noqa: S608 (constantes)
     " case when e.custodia_tipo = 'BODEGA'"
     "  then coalesce(e.custodia_id, (select p.id from app.bodegas p where p.principal))"
     "  else e.custodia_id end as custodia_id,"
     " e.estado_recaudo, e.estado_facturacion, e.marcas, e.fecha_limite, e.municipio_codigo, e.creado_en,"
+    " e.valor_declarado,"
+    f" least({ENTREGA_IMILE_SQL}, {ENTREGA_APP_SQL}) as entregado_en,"
     " case when z.id is null then null"
     "  else json_build_object('id', z.id, 'codigo', z.codigo, 'nombre', z.nombre) end as zona,"
     " coalesce((select json_agg(json_build_object("
@@ -95,6 +128,11 @@ _DETALLE = text(
     "  where d.envio_id = e.id and d.estado <> 'CANCELADA'"
     "  order by d.estado = 'POR_DEVOLVER' desc, d.decidido_en desc, d.id limit 1) as devolucion"
     " from app.envios e left join app.zonas z on z.id = e.zona_id where e.id = :id"
+)
+
+# Solo con `pqr.ver`. SQL propio: el módulo de PQR ya depende de `envios` y no se importa desde aquí.
+_PQR_SIN_CERRAR = text(
+    "select count(*) from app.pqr where envio_id = :id and estado in ('ABIERTA', 'REABIERTA')"
 )
 
 # Vista para usuarios de cuenta (aliados, clientes): sin identificadores internos de LUCG (quién operó,
@@ -145,14 +183,6 @@ PAYLOAD_PRUEBA = (
     "ubicacion_falta",
 )
 _TIPOS_CON_PRUEBA = frozenset({"INTENTO_EXITOSO", "INTENTO_FALLIDO"})
-# ADR-034 §8 (D-06): la «CORRECCION de conflicto», la entrega que el coordinador aplica desde la bandeja,
-# cuenta como entrega en los lectores SQL (prueba de entrega, `entregado_en` del seguimiento). Mismo criterio
-# que `derivacion.es_entrega_de_conflicto` (un `conflicto_id` JSON null no cuenta). Fragmento constante sobre
-# el alias `v` de `app.eventos`; nunca lleva datos de la petición.
-ES_ENTREGA_DE_CONFLICTO_SQL = (
-    "(v.tipo = 'CORRECCION' and v.payload ->> 'conflicto_id' is not null"
-    " and v.payload ->> 'estado_destino' = 'ENTREGADO')"
-)
 
 
 def sin_sensibles(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -184,6 +214,7 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
     return {
         **detalle,
         "custodia_id": None,
+        "valor_declarado": None,
         "bultos": [{**b, "custodia_id": None, "hoja_ruta": None} for b in detalle["bultos"]],
         "eventos": [
             {
@@ -236,6 +267,24 @@ def _sin_receptor(detalle: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _plazo(s: Session, detalle: Mapping[str, Any], ahora: datetime | None) -> dict[str, Any]:
+    """Semáforo del envío pendiente o, ya entregado, si llegó a tiempo (D-14 de 4.3). Cualquier otro estado
+    terminal no tiene ninguno de los dos. El contrato solo se lee si hay un nivel que calcular."""
+    estado = EstadoOperativo(detalle["estado_operativo"])
+    limite = detalle["fecha_limite"]
+    entregado_en = detalle["entregado_en"] if estado is EstadoOperativo.ENTREGADO else None
+    nivel = None
+    if ahora is not None and limite is not None and estado in NO_TERMINALES:
+        cuenta = detalle["cuenta_id"]
+        nivel = nivel_de(limite, horas_amarillo_por_cuenta(s, [cuenta])[cuenta], ahora)
+    return {
+        "nivel": nivel,
+        "calculado_en": ahora,
+        "entregado_en": entregado_en,
+        "entregado_a_tiempo": None if entregado_en is None or limite is None else entregado_en <= limite,
+    }
+
+
 def obtener_envio(
     s: Session,
     envio_id: uuid.UUID,
@@ -243,6 +292,9 @@ def obtener_envio(
     interno: bool = True,
     con_devolucion: bool = False,
     con_receptor: bool = False,
+    ahora: datetime | None = None,
+    con_pqr: bool = False,
+    con_valor_declarado: bool = False,
 ) -> dict[str, Any]:
     """Envío visible en el contexto de `s`, con bultos, referencias y eventos. Si no, EnvioNoEncontrado.
 
@@ -250,12 +302,26 @@ def obtener_envio(
     lleva el documento del receptor (D-10) ni el resto de la prueba de entrega (WR-06).
     `con_devolucion` (quien tiene `devoluciones.ver`) agrega la devolución; sin él va en null, vacío o false.
     `con_receptor` (quien tiene `devoluciones.confirmar`) deja ver quién la recibió y su observación.
+    `ahora` es la hora del semáforo; sin ella no hay `nivel` ni `calculado_en`. `con_pqr` (`pqr.ver`)
+    cuenta las PQR sin cerrar y `con_valor_declarado` (`pqr.gestionar`) deja el valor declarado; sin
+    ellas van en null.
     """
-    fila = s.execute(_DETALLE, {"id": envio_id}).mappings().one_or_none()
+    params = {
+        "id": envio_id,
+        "entrega": TipoEvento.IMILE_ENTREGA.value,
+        "exito": TipoEvento.INTENTO_EXITOSO.value,
+        "clave_servidor": CLAVE_SERVIDOR,
+    }
+    fila = s.execute(_DETALLE, params).mappings().one_or_none()
     if fila is None:
         raise EnvioNoEncontrado(envio_id)
     detalle = dict(fila)
     decision = detalle.pop("devolucion")
+    detalle |= _plazo(s, detalle, ahora)
+    if not con_valor_declarado:
+        detalle["valor_declarado"] = None
+    if con_pqr:
+        detalle["pqr_sin_cerrar"] = s.execute(_PQR_SIN_CERRAR, {"id": envio_id}).scalar_one()
     if con_devolucion:
         detalle = _con_devolucion(detalle, decision)
     if not (con_devolucion and con_receptor):

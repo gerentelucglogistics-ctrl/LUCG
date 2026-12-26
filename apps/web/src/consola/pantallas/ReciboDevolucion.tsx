@@ -2,7 +2,6 @@ import {
   Aviso,
   Boton,
   Campo,
-  CargaArchivo,
   Casilla,
   DialogoConfirmacion,
   EstadoLista,
@@ -10,9 +9,9 @@ import {
   Tabla,
   type ColumnaTabla,
 } from "@lucg/ui";
-import { CircleAlert, FileCheck } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { CampoAdjunto } from "../lib/CampoAdjunto";
 import { useIntencion } from "../lib/clave";
 import { EstadoConsulta, LineaSinConexion, SinPermiso } from "../lib/componentes";
 import {
@@ -24,8 +23,7 @@ import {
   useYo,
 } from "../lib/consultas";
 import { ErrorApi, esError4xx } from "../lib/errores";
-import { fechaHora, tamanoTexto } from "../lib/formato";
-import { prepararActa } from "../lib/subirActaFirmada";
+import { hoyEnBogota } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import {
   TEXTOS_CERRADO,
@@ -34,6 +32,7 @@ import {
   rutaLoteDevolucion,
   textoErrorDevolucion,
 } from "../lib/textosDevolucion";
+import { useAdjunto } from "../lib/useAdjunto";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import type { FichaLote } from "./LoteAbierto";
@@ -101,7 +100,7 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
   const [posicion, setPosicion] = useState(0);
   const [nombre, setNombre] = useState("");
   const [fecha, setFecha] = useState(hoyEnBogota);
-  const acta = useActa();
+  const acta = useAdjunto(T.archivoInvalido);
   const [errores, setErrores] = useState<Errores>({});
   const [fallo, setFallo] = useState<unknown>(null);
   const [confirmando, setConfirmando] = useState(false);
@@ -111,7 +110,6 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
   const intencion = useIntencion();
   const subir = useSubirActaFirmada(lote.id);
   const registrar = useRegistrarRecibo(lote.id);
-  const subida = useRef<{ de: object; datos: Awaited<ReturnType<typeof subir.mutateAsync>> } | null>(null);
   const campoNombre = useRef<HTMLInputElement>(null);
   const campoFecha = useRef<HTMLInputElement>(null);
   const idSinMarcados = useId();
@@ -153,20 +151,14 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
 
   /** El archivo primero (una vez por archivo elegido) y después el registro con su id. */
   async function confirmar() {
-    const elegida = acta.elegida;
-    if (!elegida) return;
+    if (!acta.elegida) return;
     setOcupado(true);
     setEnviada(vista);
     let sinRespuesta = false;
     try {
-      let datos = subida.current?.de === elegida ? subida.current.datos : null;
-      if (!datos) {
-        // Una foto ilegible ya quedó señalada al elegirla.
-        const archivo = await elegida.lista.catch(() => null);
-        if (!archivo) return;
-        datos = await subir.mutateAsync(archivo);
-        subida.current = { de: elegida, datos };
-      }
+      // Una foto ilegible ya quedó señalada al elegirla.
+      const datos = await acta.subir(subir.mutateAsync);
+      if (!datos) return;
       const cuerpo = {
         ...datos,
         recibio_nombre: nombre.trim(),
@@ -197,7 +189,7 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
   function senalar(e: unknown) {
     const api = e instanceof ErrorApi ? e : undefined;
     const texto = textoErrorDevolucion(e, T.fallo);
-    if (api?.message === "ACTA_FIRMADA_NO_ENCONTRADA") subida.current = null;
+    if (api?.message === "ACTA_FIRMADA_NO_ENCONTRADA") acta.olvidarSubida();
     if (api && ["ACTA_FIRMADA_NO_ENCONTRADA", "ARCHIVO_INVALIDO", "ARCHIVO_DEMASIADO_GRANDE"].includes(api.message)) {
       acta.rechazar(texto);
     } else if (api?.message === "FECHA_RECIBO_INVALIDA") {
@@ -244,7 +236,10 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
   return (
     // Mientras se envía no se cambia nada: un lote grande tarda varios segundos.
     <fieldset disabled={ocupado} className="flex min-w-0 flex-col gap-4">
-      <CampoActa acta={acta} />
+      <CampoAdjunto
+        adjunto={acta}
+        textos={{ titulo: T.actaFirmada, textoCarga: T.textoCarga, cambiarArchivo: T.cambiarArchivo }}
+      />
       <div className="grid gap-4 sm:grid-cols-2">
         <Campo
           etiqueta={T.quienRecibio}
@@ -327,88 +322,3 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
 }
 
 /** Hoy en Bogotá, en la forma de un `<input type="date">`. */
-const hoyEnBogota = () => fechaHora(new Date().toISOString()).slice(0, 10);
-
-/** El archivo elegido y su versión lista para subir; se prepara una vez, al elegirlo. */
-function useActa() {
-  const [elegida, setElegida] = useState<{ archivo: File; lista: Promise<File> } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const vigente = useRef<File | null>(null);
-
-  // La zona de carga y «Cambiar archivo» son el único botón de la sección.
-  const zona = useRef<HTMLDivElement>(null);
-  const enfocar = () => zona.current?.querySelector("button")?.focus();
-
-  function elegir(archivo: File) {
-    vigente.current = archivo;
-    const lista = prepararActa(archivo);
-    setElegida({ archivo, lista });
-    setError(null);
-    lista.catch(() => {
-      if (vigente.current !== archivo) return;
-      setElegida(null);
-      setError(T.archivoInvalido);
-    });
-  }
-
-  return { elegida, error, elegir, rechazar: setError, zona, enfocar };
-}
-
-function CampoActa({ acta }: { acta: ReturnType<typeof useActa> }) {
-  const entrada = useRef<HTMLInputElement>(null);
-  const idTitulo = useId();
-  const idError = useId();
-  const { elegida, error, elegir, zona } = acta;
-  const aceptar = "image/*,application/pdf";
-
-  return (
-    <section
-      ref={zona}
-      aria-labelledby={idTitulo}
-      aria-describedby={error ? idError : undefined}
-      className="flex flex-col gap-2"
-    >
-      <h2 id={idTitulo} className="font-display text-xl font-bold text-navy-900">
-        {T.actaFirmada}
-      </h2>
-      {elegida ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-tarjeta border border-line bg-white p-4">
-          <div>
-            <p className="text-base font-bold break-all text-ink">{elegida.archivo.name}</p>
-            <p className="text-sm text-muted">{tamanoTexto(elegida.archivo.size)}</p>
-          </div>
-          <input
-            ref={entrada}
-            type="file"
-            accept={aceptar}
-            className="sr-only"
-            tabIndex={-1}
-            aria-label={T.actaFirmada}
-            onChange={(e) => {
-              const archivo = e.target.files?.[0];
-              if (archivo) elegir(archivo);
-              e.target.value = "";
-            }}
-          />
-          <Boton variante="secundario" onClick={() => entrada.current?.click()}>
-            {T.cambiarArchivo}
-          </Boton>
-        </div>
-      ) : (
-        <CargaArchivo
-          alElegir={elegir}
-          aceptar={aceptar}
-          texto={T.textoCarga}
-          etiquetaArchivo={T.actaFirmada}
-          icono={FileCheck}
-        />
-      )}
-      {error ? (
-        <p id={idError} role="alert" className="flex items-center gap-1 text-sm text-estado-error">
-          <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-          {error}
-        </p>
-      ) : null}
-    </section>
-  );
-}

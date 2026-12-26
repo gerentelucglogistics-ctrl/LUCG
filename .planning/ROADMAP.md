@@ -51,7 +51,7 @@ Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPho
 
 - [x] 4.1 Devoluciones a aliado y a IMILE con acta
 - [x] 4.2 Reporte diario a cuentas; exportación de facturables
-- [ ] 4.3 PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
+- [x] 4.3 PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 - [ ] 4.4 Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
 
 Compuerta: diez días de conciliación sin diferencias; MVP en prod.
@@ -1014,12 +1014,54 @@ Plans:
 **Hito**: H4 Cierre del MVP
 **Goal**: PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 **Depends on**: Phase 4.2
-**Requirements**: TBD (hito H4: R50–R54)
+**Requirements**: R51 (parcial: sin indemnización, que es desde 5.1), R53, R54 (parcial: falta el teléfono de coordinación en prod)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 4.3. Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
+  1. El coordinador registra una PQR con canal, quién la presenta y la fecha en que se recibió; el plazo corre desde esa fecha (15 días hábiles en el servicio, 10 en consultas de datos y 15 en reclamos de datos) y un reclamo no se registra sin envío (D-01, D-02).
+  2. Una PQR se investiga con notas, se responde con adjunto y queda cerrada, se reabre con un plazo nuevo y declara un siniestro por bulto; nada de su historial se borra (D-03 a D-05).
+  3. «Operación» es la primera pantalla del coordinador, con todas las cuentas; la cifra de cada tarjeta es igual al total de la lista que abre; bodega sigue en «Buscar envío» (D-06 a D-09, D-15).
+  4. Los indicadores por repartidor, municipio y cuenta muestran numerador, divisor y la fecha de cada fórmula, en orden alfabético y sin total, y se descargan en Excel con las mismas cifras (D-10 a D-13).
+  5. El semáforo aparece con fecha y hora en la consola y en cada parada de la app, donde cambia de color sin señal (D-14).
+  6. Los festivos de Colombia no cuentan como hábiles en las PQR ni en los envíos nuevos; las fechas límite guardadas y las de IMILE no cambian (D-17).
+  7. La novedad del primer intento fallido, registrada en el teléfono, sale en el Excel del reporte diario de la cuenta (D-16).
 
-**Plans**: TBD
+  La compuerta del hito H4 (diez días de conciliación sin diferencias; MVP en prod) se comprueba en la fase 4.4.
+
+**Plans**: 33 planes en 16 olas
+Plans:
+- [x] 04.3-01-PLAN.md — (ola 1) ADR-037, notas legales, términos y permisos
+- [x] 04.3-02-PLAN.md — (ola 1) [BLOCKING] migración 0031 aplicada en local, RLS y tipos
+- [x] 04.3-03-PLAN.md — (ola 1) calendario de festivos, nivel del semáforo y plazos guardados intactos
+- [x] 04.3-04-PLAN.md — (ola 2) semáforo, tarjeta y tabla en `packages/ui`
+- [x] 04.3-05-PLAN.md — (ola 2) registro, plazo y ficha de la PQR (API)
+- [x] 04.3-06-PLAN.md — (ola 2) lectura de indicadores medida con volumen sintético
+- [x] 04.3-07-PLAN.md — (ola 3) tramos, fórmulas y propiedades de los indicadores
+- [x] 04.3-08-PLAN.md — (ola 3) notas, respuesta con adjunto, reapertura y corrección (API)
+- [x] 04.3-09-PLAN.md — (ola 2) filtros y semáforo en novedades (API)
+- [x] 04.3-10-PLAN.md — (ola 4) siniestro desde la PQR (API)
+- [x] 04.3-11-PLAN.md — (ola 4) consulta de indicadores por rango y cuenta (API)
+- [x] 04.3-12-PLAN.md — (ola 3) pendientes, contador y resumen del tablero (API)
+- [x] 04.3-13-PLAN.md — (ola 5) lista y rutas de PQR
+- [x] 04.3-14-PLAN.md — (ola 4) plazo y PQR en el detalle del envío (API)
+- [x] 04.3-15-PLAN.md — (ola 5) Excel de indicadores
+- [x] 04.3-16-PLAN.md — (ola 3) R54 de punta a punta, del teléfono al Excel
+- [x] 04.3-17-PLAN.md — (ola 3) plazo en la hoja de ruta y en la ruta del teléfono (API)
+- [x] 04.3-18-PLAN.md — (ola 6) rutas de operación y cobertura exigida
+- [x] 04.3-19-PLAN.md — (ola 7) cliente generado y contrato de API con tope medido
+- [x] 04.3-20-PLAN.md — (ola 8) hooks y textos de la consola
+- [x] 04.3-21-PLAN.md — (ola 9) pantallas «Operación» y «Pendientes»
+- [x] 04.3-22-PLAN.md — (ola 9) pantalla «Indicadores»
+- [x] 04.3-23-PLAN.md — (ola 9) lista y registro de PQR (consola)
+- [x] 04.3-24-PLAN.md — (ola 10) detalle, notas y corrección de la PQR (consola)
+- [x] 04.3-25-PLAN.md — (ola 11) respuesta, reapertura y siniestro (consola)
+- [x] 04.3-26-PLAN.md — (ola 9) semáforo y PQR en envío y novedades (consola)
+- [x] 04.3-27-PLAN.md — (ola 9) semáforo en el armado y festivos en el contrato (consola)
+- [x] 04.3-28-PLAN.md — (ola 8) semáforo por parada en la app, sin señal
+- [x] 04.3-29-PLAN.md — (ola 12) menú, primera pantalla y contador
+- [x] 04.3-30-PLAN.md — (ola 13) e2e de PQR y del tablero
+- [x] 04.3-31-PLAN.md — (ola 14) revisión final y suite local desde cero
+- [x] 04.3-32-PLAN.md — (ola 15) ciclo 1 en dev y comprobaciones
+- [ ] 04.3-33-PLAN.md — (ola 16) trazabilidad, ciclo 2 y promover-prod
 
 ### Phase 4.4: Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
 

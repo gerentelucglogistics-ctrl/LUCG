@@ -3,7 +3,9 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claves } from "../lib/consultas";
 import { renderConConsulta } from "../lib/prueba";
+import fuente from "./Envio.tsx?raw";
 import { BuscarEnvio, DetalleEnvio } from "./Envio";
 
 const GET = vi.fn();
@@ -109,6 +111,11 @@ async function buscar(texto: string) {
   await userEvent.type(await screen.findByLabelText("Referencia"), texto);
   await userEvent.click(screen.getByRole("button", { name: "Buscar" }));
 }
+
+it("no calcula el plazo en el navegador: ni hora del equipo ni comparación de fechas (regla 5)", () => {
+  // `textoTiempo` sí está: escribe el tiempo contra el `calculado_en` de la API.
+  expect(fuente).not.toMatch(/nivelPlazo|Date\.(now|parse)|new Date\(|fecha_limite\s*[<>]/);
+});
 
 describe("Buscar envío", () => {
   it.each([
@@ -425,6 +432,40 @@ describe("Zona y acciones de bodega del envío", () => {
     await userEvent.click(await screen.findByRole("option", { name: "Retenido por la cuenta" }));
     await userEvent.click(within(dialogo).getByRole("button", { name: "Retener" }));
     expect(await within(dialogo).findByText(/no tiene bultos que se puedan retener/)).toBeInTheDocument();
+  });
+
+  it("un refresco fallido conserva el diálogo abierto y lo escrito (4.3, I-3)", async () => {
+    permisos = ["envios.bloquear"];
+    responder({ data: undefined }, { data: ENVIO });
+    const { cliente } = renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await userEvent.click(await screen.findByRole("button", { name: "Retener" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Retener envío" });
+    const nota = within(dialogo).getByRole("textbox");
+    await userEvent.type(nota, "Caja abierta");
+
+    responder({ data: undefined }, { data: undefined, error: { title: "ERROR" }, response: { status: 500 } });
+    await act(() => cliente.refetchQueries({ queryKey: claves.envio("e1") }));
+
+    // Con el diálogo abierto, lo de detrás queda oculto para el lector de pantalla.
+    expect(
+      await screen.findByText("No pudimos actualizar el envío. Lo que ves puede estar desactualizado."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Retener envío" })).toBeInTheDocument();
+    expect(nota).toBeInTheDocument();
+    expect(nota).toHaveValue("Caja abierta");
+  });
+
+  it.each([
+    [403, "No pudimos cargar el envío. Revisa la conexión y toca «Reintentar»."],
+    [404, "No encontramos el envío. Búscalo de nuevo por su referencia."],
+  ])("un %s al refrescar sí reemplaza la ficha", async (status, texto) => {
+    responder({ data: undefined }, { data: ENVIO });
+    const { cliente } = renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await screen.findByRole("heading", { name: "LUCG-0001" });
+    responder({ data: undefined }, { data: undefined, error: { title: "X" }, response: { status } });
+    await act(() => cliente.refetchQueries({ queryKey: claves.envio("e1") }));
+    expect(await screen.findByText(texto)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "LUCG-0001" })).not.toBeInTheDocument();
   });
 
   it("sin conexión las acciones quedan deshabilitadas", async () => {
@@ -1023,5 +1064,85 @@ describe("Detalle de envío con la API anterior a 4.1", () => {
     expect(await screen.findByRole("button", { name: "Corregir zona" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Devolver|devolución/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Devolución" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Plazo de entrega y PQR del envío (4.3, D-14)", () => {
+  const LIMITE = "2026-12-03T15:00:00Z";
+
+  async function abrirDetalle(envio: Record<string, unknown>, ruta = "/consola/envios/e1") {
+    responder(undefined, { data: { ...ENVIO, ...envio } });
+    renderConConsulta(ui, { ruta });
+    await screen.findByRole("heading", { name: "LUCG-0001" });
+  }
+  const plazo = () => screen.getByText("Plazo de entrega").parentElement!;
+  const yaPermisos = () => waitFor(() => expect(GET.mock.calls.some(([r]) => r === "/api/v1/yo")).toBe(true));
+  const sinPqr = () => {
+    expect(screen.queryByRole("link", { name: "Registrar PQR" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/PQR/)).not.toBeInTheDocument();
+  };
+
+  it.each([
+    ["ok", "2026-12-01T12:00:00Z", "Dentro del plazo", "quedan 2 días y 3 h"],
+    ["alerta", "2026-12-03T10:00:00Z", "Por vencer", "quedan 5 h"],
+    ["error", "2026-12-03T17:00:00Z", "Vencido", "venció hace 2 h"],
+  ])("pendiente en %s: nivel, límite y tiempo contra `calculado_en`", async (nivel, calculado_en, texto, tiempo) => {
+    await abrirDetalle({ fecha_limite: LIMITE, nivel, calculado_en });
+    const p = within(plazo());
+    expect(p.getByText(texto)).toBeInTheDocument();
+    expect(p.getByText("Límite: 3 dic 2026, 10:00")).toBeInTheDocument();
+    expect(p.getByText(tiempo)).toBeInTheDocument();
+    expect(plazo()).toHaveClass("sm:col-span-2");
+  });
+
+  it.each([
+    ["pendiente", { fecha_limite: null, nivel: null }, "Sin plazo"],
+    ["entregado sin plazo", { fecha_limite: null, grupo_panel: "entregados", entregado_en: LIMITE }, "Sin plazo"],
+    [
+      "entregado a tiempo",
+      { fecha_limite: LIMITE, grupo_panel: "entregados", entregado_en: LIMITE, entregado_a_tiempo: true },
+      "Entregado a tiempo",
+    ],
+    [
+      "entregado tarde",
+      { fecha_limite: LIMITE, grupo_panel: "entregados", entregado_en: "2026-12-03T20:30:00Z", entregado_a_tiempo: false },
+      "Entregado tarde · 5 h después del límite",
+    ],
+    ["otro estado terminal", { fecha_limite: LIMITE, grupo_panel: "cerrados", nivel: null }, "—"],
+  ])("%s", async (_caso, envio, texto) => {
+    await abrirDetalle(envio);
+    expect(plazo()).toHaveTextContent(new RegExp(`^Plazo de entrega${texto}$`));
+  });
+
+  it.each([
+    ["/consola/envios/e1", "/consola/pqr/nueva?envio=e1", "/consola/pqr?envio=e1", 1, "1 PQR sin cerrar"],
+    ["/consola/envios/e1?cuenta=c1", "/consola/pqr/nueva?envio=e1&cuenta=c1", "/consola/pqr?envio=e1&cuenta=c1", 3, "3 PQR sin cerrar"],
+  ])("desde %s: «Registrar PQR» y las que siguen sin cerrar", async (ruta, nueva, lista, pqr_sin_cerrar, texto) => {
+    permisos = ["pqr.ver", "pqr.gestionar"];
+    await abrirDetalle({ pqr_sin_cerrar }, ruta);
+    expect(await screen.findByRole("link", { name: "Registrar PQR" })).toHaveAttribute("href", nueva);
+    expect(screen.getByRole("link", { name: texto })).toHaveAttribute("href", lista);
+  });
+
+  it("con pqr.ver y sin pqr.gestionar ve el enlace y no registra; con 0 no hay enlace", async () => {
+    permisos = ["pqr.ver"];
+    await abrirDetalle({ pqr_sin_cerrar: 0 });
+    await yaPermisos();
+    sinPqr();
+  });
+
+  it("con pqr.gestionar y sin pqr.ver registra, pero no ve cuántas hay", async () => {
+    permisos = ["pqr.gestionar"];
+    await abrirDetalle({ pqr_sin_cerrar: 2 });
+    expect(await screen.findByRole("link", { name: "Registrar PQR" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /sin cerrar/ })).not.toBeInTheDocument();
+  });
+
+  it("bodega ve el semáforo y nada de PQR (T-4.3-55)", async () => {
+    permisos = ["envios.bloquear"];
+    await abrirDetalle({ fecha_limite: LIMITE, nivel: "ok", calculado_en: "2026-12-01T12:00:00Z", pqr_sin_cerrar: null });
+    await yaPermisos();
+    expect(within(plazo()).getByText("Dentro del plazo")).toBeInTheDocument();
+    sinPqr();
   });
 });

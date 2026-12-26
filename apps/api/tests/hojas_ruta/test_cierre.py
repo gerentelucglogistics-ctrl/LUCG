@@ -147,6 +147,35 @@ def test_resumen_antes_del_retorno(
     assert r.recaudo == []  # el coordinador tiene recaudo.ver; las filas las llena el plan 10
 
 
+def test_resumen_un_bulto_siniestrado_en_la_calle_no_desaparece(
+    sesion_lucg: Session, escenario: HojaParaCierre, coordinador: Principal
+) -> None:
+    """El siniestro declarado desde la PQR conserva la hoja: sale en su propia lista y deja de impedir el
+    cierre."""
+    s, h = sesion_lucg, escenario
+    contexto_coordinador(s)
+    bulto = h.en_ruta.bultos[0]
+    antes = resumen_cierre(s, coordinador, h.hoja_id)
+    assert antes.siniestrados == []
+    registrar_evento(
+        s,
+        nuevo_evento(
+            TipoEvento.SINIESTRO,
+            ActorTipo.USUARIO,
+            actor_id=uuid.UUID(coordinador.user_id),
+            envio_id=h.en_ruta.envio_id,
+            bulto_id=bulto,
+            payload={"valor_cobrado": "1000", "soporte": "No apareció al descargar"},
+        ),
+    )
+
+    r = resumen_cierre(s, coordinador, h.hoja_id)
+
+    assert _ids(r.siniestrados) == {bulto}
+    assert _ids(r.sin_resolver) == _ids(antes.sin_resolver) - {bulto}
+    assert r.puede_cerrar is False  # quedan otros sin resolver
+
+
 def test_resumen_recaudo_solo_con_recaudo_ver(
     sesion_lucg: Session, escenario: HojaParaCierre, bodega: Principal
 ) -> None:

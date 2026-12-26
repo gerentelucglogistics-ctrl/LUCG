@@ -64,3 +64,7 @@
   fuera de la ventana. Lo repara un cambio de umbrales o `just recalcular-calidad`.
 − MISMO_PUNTO es O(n²) por grupo (DA y día). Con el volumen de IMILE (decenas de entregas por DA y día) es
   aceptable, y se vigila si crece.
+
+## Enmienda (2026-12-26, fase 4.3, ADR-037)
+El semáforo de 4.3 **no** es un derivado guardado, aunque «Consecuencias» lo nombre como ejemplo del patrón. Depende de la
+hora actual y del contrato, así que se calcula en vivo, como pendientes y vencimientos (decisión 6).

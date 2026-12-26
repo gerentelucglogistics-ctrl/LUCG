@@ -166,7 +166,10 @@ export const TEXTOS_PARADAS = {
   sinMunicipio: "Sin municipio",
   sinParadas: "No hay paradas en tu ruta",
   sinParadasAyuda: "Cuando el coordinador te asigne bultos, aparecerán aquí.",
+  sinPlazo: "Sin plazo",
 } as const;
+
+export const textoLimite = (limite: string) => `Límite: ${limite}`;
 
 export const textoCobrar = (monto: string) => `Cobrar ${pesos(Number(monto))}`;
 

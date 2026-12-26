@@ -74,6 +74,7 @@ function cierre(extra: object = {}) {
     sin_resolver: [bulto("b2", "EN_RUTA")],
     retornados: [],
     faltantes: [],
+    siniestrados: [],
     asignados_sin_recoger: [],
     recaudo: null,
     recaudo_total: null,
@@ -147,6 +148,21 @@ describe("CierreRuta: retorno por escaneo (D-09)", () => {
     expect(screen.getByText("Entregados").nextSibling).toHaveTextContent("1");
     expect(screen.getByText("Sin resolver").nextSibling).toHaveTextContent("1");
     expect(screen.getAllByText("LUCG-b2-1 · 1 de 1").length).toBeGreaterThan(0);
+  });
+
+  it("los siniestrados tienen su cifra y su lista, para que la suma cuadre con lo recibido", async () => {
+    responder(cierre({ siniestrados: [bulto("b3", "SINIESTRADO")] }));
+    abrir();
+    expect(await screen.findByRole("heading", { name: "Siniestrados (1)" })).toBeInTheDocument();
+    expect(screen.getByText("Siniestrados").nextSibling).toHaveTextContent("1");
+    expect(screen.getAllByText("LUCG-b3-1 · 1 de 1").length).toBeGreaterThan(0);
+  });
+
+  it("sin siniestrados no agrega la cifra ni la lista", async () => {
+    responder(cierre());
+    abrir();
+    expect(await screen.findByRole("heading", { name: "Sin resolver (1)" })).toBeInTheDocument();
+    expect(screen.queryByText(/Siniestrados/)).not.toBeInTheDocument();
   });
 
   it("RETORNADO con decisión automática: disponible para la próxima hoja, con la clave de la lectura", async () => {

@@ -8,6 +8,7 @@ description: Convenciones de base de datos del proyecto: nombres, esquema app, R
 - Esquema `app` para negocio. Tablas en plural, snake_case, en español sin acentos (`envios`, `hojas_ruta`).
 - Claves `id uuid default gen_random_uuid()`, `creado_en timestamptz default now()`, `actualizado_en` con trigger.
 - Toda tabla de negocio: `cuenta_id uuid not null references app.cuentas(id)` + índice + RLS habilitado.
+  Única excepción: `app.pqr` y `app.pqr_movimientos` admiten `cuenta_id` null, con RLS solo interna (ADR-037).
 - Políticas: `interno_todo` (org_tipo = 'lucg') y `cuenta_propia` (cuenta_id = app.org_id()). En `app.eventos`
   no existen políticas de UPDATE/DELETE y el rol `lucg_api` no tiene esos privilegios.
 - Contexto por transacción: la API ejecuta `select app.set_contexto(org_tipo, org_id, roles)` al abrir la sesión.

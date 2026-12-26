@@ -1,6 +1,6 @@
 import type { components } from "@lucg/api-client";
 import { Aviso, Boton, Campo, Casilla, Dialogo, Selector } from "@lucg/ui";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { CamposModalidad, type ValoresModalidad } from "../lib/CamposModalidad";
 import { LineaSinConexion, PieFormulario } from "../lib/componentes";
 import type { ContratoCambios, ContratoEntrada } from "../lib/consultas";
@@ -323,8 +323,16 @@ export function FormularioContrato({
       ? opciones.estados_facturables
       : [...opciones.estados_facturables, e.evento];
 
-  const numeroCampo = (etiqueta: string, valor: string, clave: keyof Estado, campo: string, ayuda?: string) => (
+  const idAyudaPqr = useId();
+  // Ayuda de una sección para sus campos: `aria-describedby` propio reemplaza el de `Campo`, así que incluye su error.
+  const descrito = (campo: string, idAyuda: string) => ({
+    id: `${idAyuda}-${campo}`,
+    "aria-describedby": err(campo) ? `${idAyuda}-${campo}-error ${idAyuda}` : idAyuda,
+  });
+
+  const numeroCampo = (etiqueta: string, valor: string, clave: keyof Estado, campo: string, ayuda?: string, idAyuda?: string) => (
     <Campo
+      {...(idAyuda ? descrito(campo, idAyuda) : {})}
       etiqueta={etiqueta}
       type="number"
       inputMode="decimal"
@@ -362,7 +370,12 @@ export function FormularioContrato({
 
         <Seccion titulo="Plazo">
           {numeroCampo("Plazo en días", e.plazoDias, "plazoDias", "plazo_dias", "Vacío significa sin plazo.")}
-          <Casilla etiqueta="Cuenta solo días hábiles" marcada={e.plazoHabiles} alCambiar={(plazoHabiles) => poner({ plazoHabiles })} />
+          <Casilla
+            etiqueta="Cuenta solo días hábiles"
+            marcada={e.plazoHabiles}
+            alCambiar={(plazoHabiles) => poner({ plazoHabiles })}
+            ayuda="No cuenta sábados, domingos ni festivos de Colombia. Rige para los envíos nuevos."
+          />
           <Selector
             etiqueta="Corte del plazo"
             valor={e.plazoCorte}
@@ -436,8 +449,11 @@ export function FormularioContrato({
         </Seccion>
 
         <Seccion titulo="PQR">
-          {numeroCampo("Plazo de respuesta en días hábiles", e.pqrPlazo, "pqrPlazo", "pqr_plazo_habiles")}
-          {numeroCampo("Plazo del recurso en días hábiles", e.pqrRecurso, "pqrRecurso", "pqr_recurso_plazo_habiles")}
+          {numeroCampo("Plazo de respuesta en días hábiles", e.pqrPlazo, "pqrPlazo", "pqr_plazo_habiles", undefined, idAyudaPqr)}
+          {numeroCampo("Plazo del recurso en días hábiles", e.pqrRecurso, "pqrRecurso", "pqr_recurso_plazo_habiles", undefined, idAyudaPqr)}
+          <p id={idAyudaPqr} className="text-sm text-muted">
+            Los días hábiles no cuentan sábados, domingos ni festivos.
+          </p>
         </Seccion>
 
         <Seccion titulo="Calidad">

@@ -36,6 +36,7 @@ from app.modules.envios.estados import (
     TipoEvento,
 )
 from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.vencimientos import Nivel
 
 MAX_PAYLOAD_BYTES = 8192
 # Clave del payload reservada para lo que agrega el servidor (motivo de un conflicto, D-12; Pitfall 4).
@@ -364,6 +365,17 @@ class EnvioOut(ConEstadoPresentado):
     por_devolver: bool = False
     acciones_devolucion: list[AccionDevolucion] = []
     devolucion: DevolucionDelEnvioOut | None = None
+    #: D-14 de 4.3: semáforo de un envío pendiente con fecha límite, calculado a la hora `calculado_en`.
+    nivel: Nivel | None = None
+    calculado_en: HoraUTC | None = None
+    #: Solo en ENTREGADO: la menor entre la entrega propia y la de IMILE; `entregado_a_tiempo` la compara
+    #: con la fecha límite (null sin ella).
+    entregado_en: HoraUTC | None = None
+    entregado_a_tiempo: bool | None = None
+    #: PQR abiertas o reabiertas del envío; null sin `pqr.ver`.
+    pqr_sin_cerrar: int | None = None
+    #: D-03 de 4.3: solo con `pqr.gestionar`; también null si no se declaró.
+    valor_declarado: Decimal | None = None
 
 
 # --- cadena de custodia (D-14, D-15 de 2.2) ---------------------------------------------------------

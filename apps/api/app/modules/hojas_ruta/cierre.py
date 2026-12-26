@@ -1,11 +1,11 @@
 """Cierre de ruta en la consola (fase 3.4, R44; D-09, D-10, D-11, D-16; ADR-033 §9).
 
 - `resumen_cierre`: qué pasó con cada bulto de la hoja. Entregados, sin resolver (con el repartidor o en la
-  calle: EN_PODER_REPARTIDOR, EN_RUTA, CON_NOVEDAD, REPROGRAMADO, ENTREGADO_PARCIAL), retornados, faltantes y
-  asignados que nunca se recogieron, más el teléfono activo del repartidor (última sincronización e ítems que
-  reportó sin subir, `X-Cola-Restante`). Los retornados se cuentan por los RETORNO_BODEGA con
-  `payload.hoja_ruta_id` = esta hoja, porque el retorno limpia la hoja vigente (Pitfall 1, ADR-033 §2). El
-  recaudo solo con `recaudo.ver` (T-3.4-33). Sin datos del destinatario.
+  calle: EN_PODER_REPARTIDOR, EN_RUTA, CON_NOVEDAD, REPROGRAMADO, ENTREGADO_PARCIAL), retornados, faltantes,
+  siniestrados y asignados que nunca se recogieron, más el teléfono activo del repartidor (última
+  sincronización e ítems que reportó sin subir, `X-Cola-Restante`). Los retornados se cuentan por los
+  RETORNO_BODEGA con `payload.hoja_ruta_id` = esta hoja, porque el retorno limpia la hoja vigente (Pitfall 1,
+  ADR-033 §2). El recaudo solo con `recaudo.ver` (T-3.4-33). Sin datos del destinatario.
 - `retornar`: bodega escanea lo que vuelve (D-09; quien recibe escanea). RETORNO_BODEGA a la bodega principal
   con `payload.hoja_ruta_id` y, en el mismo savepoint (D-16), si el envío no tiene intentos agotados y la
   última novedad no fue por daño, NOVEDAD_DECISION `{decision: REINTENTAR, automatica: true}` con quien
@@ -270,6 +270,7 @@ def resumen_cierre(s: Session, principal: Principal, hoja_id: uuid.UUID) -> Cier
         sin_resolver=sin_resolver,
         retornados=retornados,
         faltantes=_lista(s, hoja_id, E.FALTANTE.value),
+        siniestrados=_lista(s, hoja_id, E.SINIESTRADO.value),
         asignados_sin_recoger=_lista(s, hoja_id, E.ASIGNADO.value),
         recaudo=recaudo,
         recaudo_total=None if recaudo is None else sum((r.valor for r in recaudo), Decimal(0)),

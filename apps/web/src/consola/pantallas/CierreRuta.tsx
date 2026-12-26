@@ -70,6 +70,8 @@ function ContenidoCierre({ hoja, cierre, permisos }: { hoja: Hoja; cierre: Cierr
   const [leidoCerrada, setLeidoCerrada] = useState(false);
   // Con la hoja CERRADA solo vuelve a bodega lo que quedó FALTANTE (la API lo vuelve a comprobar).
   const conLector = enCurso || (cerrada && (cierre.faltantes.length > 0 || leidoCerrada));
+  // `?? []`: la web y la API se despliegan por separado.
+  const siniestrados = cierre.siniestrados ?? [];
 
   return (
     <div className="flex flex-col gap-4">
@@ -78,6 +80,7 @@ function ContenidoCierre({ hoja, cierre, permisos }: { hoja: Hoja; cierre: Cierr
         <Dato etiqueta="Retornados" valor={String(cierre.retornados.length)} />
         <Dato etiqueta="Sin resolver" valor={String(cierre.sin_resolver.length)} />
         <Dato etiqueta="Faltantes" valor={String(cierre.faltantes.length)} />
+        {siniestrados.length > 0 ? <Dato etiqueta="Siniestrados" valor={String(siniestrados.length)} /> : null}
       </dl>
       {enCurso ? <AvisoTelefono telefono={cierre.telefono} sinResolver={cierre.sin_resolver.length} /> : null}
       {conLector ? <EscanearRetorno hojaId={hoja.id} alLeer={() => setLeidoCerrada(cerrada)} /> : null}
@@ -88,6 +91,9 @@ function ContenidoCierre({ hoja, cierre, permisos }: { hoja: Hoja; cierre: Cierr
       />
       {cierre.faltantes.length > 0 ? (
         <ListaBultos titulo="Faltantes" etiqueta="Bultos faltantes" bultos={cierre.faltantes} />
+      ) : null}
+      {siniestrados.length > 0 ? (
+        <ListaBultos titulo="Siniestrados" etiqueta="Bultos siniestrados" bultos={siniestrados} />
       ) : null}
       {enCurso && cierre.asignados_sin_recoger.length > 0 ? (
         <ListaBultos
@@ -325,7 +331,7 @@ function SinResolver({ hojaId, bultos, puedeFaltante }: { hojaId: string; bultos
         <EstadoLista
           estado="vacio"
           titulo="No hay bultos sin resolver"
-          instruccion="Cada bulto de la hoja está entregado, retornado o confirmado como faltante."
+          instruccion="Cada bulto de la hoja está entregado, retornado, confirmado como faltante o declarado siniestrado."
         />
       ) : (
         <>

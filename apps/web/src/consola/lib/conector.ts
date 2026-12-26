@@ -12,3 +12,11 @@ export function usaConectorImile(cuenta: { usa_conector: boolean } | undefined):
 export function esCuentaSinConector(error: unknown): boolean {
   return error instanceof ErrorApi && error.message === "CUENTA_SIN_CONECTOR";
 }
+
+/**
+ * ¿El fallo quita lo que ya se veía? Solo si dice que no se puede o no existe (403, 404, sin conector). Cualquier otro,
+ * como un 5xx durante el refresco de 60 s, deja la pantalla montada: desmontarla borra lo escrito y lo marcado.
+ */
+export function falloReemplaza(error: unknown): boolean {
+  return (error instanceof ErrorApi && (error.status === 403 || error.status === 404)) || esCuentaSinConector(error);
+}

@@ -5,7 +5,9 @@ import { Boton, Tarjeta, cn } from "@lucg/ui";
 import { CalendarClock, ChevronRight, Circle, CircleAlert, CircleCheck, Clock, MessageCircle, Navigation, PackageCheck, Phone, Truck } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { BultoRuta, EstadoLocal, RutaGuardada } from "../db";
+import { PlazoParada } from "./PlazoParada";
 import { ESTADO_LOCAL, TEXTOS_PARADAS, textoCobrar } from "./textos";
+import { useHoraPlazo } from "./useHoraPlazo";
 
 export type Parada = RutaGuardada["paradas"][number];
 
@@ -94,11 +96,22 @@ export function FilaBulto({ codigo, posicion, estado }: { codigo: string; posici
 
 const ENTREGADO = new Set<EstadoLocal>(["entregado", "entregado_pendiente"]);
 
-function TarjetaParada({ parada, estados }: { parada: Parada; estados: Map<string, EstadoLocal> }) {
+function TarjetaParada({
+  parada,
+  estados,
+  cerrada,
+  ahora,
+}: {
+  parada: Parada;
+  estados: Map<string, EstadoLocal>;
+  cerrada: boolean;
+  ahora: Date;
+}) {
   const nombre = parada.destinatario ?? parada.guia_lucg;
   const lugar = [parada.municipio, parada.zona].filter(Boolean).join(" · ");
   // IN-04: «Cobrar» solo con el recaudo pendiente y ningún bulto entregado (el cobro va con la primera entrega).
-  const entregado = parada.bultos.some((b) => ENTREGADO.has(estados.get(b.bulto_id) ?? "por_recibir"));
+  const entregados = parada.bultos.filter((b) => ENTREGADO.has(estados.get(b.bulto_id) ?? "por_recibir")).length;
+  const entregado = entregados > 0;
   const cobrar = parada.recaudo && parada.estado_recaudo === "PENDIENTE" && !entregado ? parada.recaudo : null;
   return (
     <Tarjeta className="flex flex-col gap-2 !p-4">
@@ -110,6 +123,7 @@ function TarjetaParada({ parada, estados }: { parada: Parada; estados: Map<strin
         <span className="flex-1">{nombre}</span>
         <ChevronRight className="size-6 shrink-0 text-muted" aria-hidden="true" />
       </Link>
+      <PlazoParada parada={parada} entregada={entregado && entregados === parada.bultos.length} cerrada={cerrada} ahora={ahora} />
       {parada.destinatario ? <p className="text-base text-ink">{parada.guia_lucg}</p> : null}
       {parada.direccion ? <p className="text-base text-ink">{parada.direccion}</p> : null}
       {lugar ? <p className="text-base text-muted">{lugar}</p> : null}
@@ -126,7 +140,8 @@ function TarjetaParada({ parada, estados }: { parada: Parada; estados: Map<strin
 }
 
 /** Paradas de la ruta guardada con el estado local de cada bulto; cada tarjeta abre su parada. */
-export function Paradas({ ruta, bultos }: { ruta: RutaGuardada; bultos: BultoRuta[] }) {
+export function Paradas({ ruta, bultos, horaServidor }: { ruta: RutaGuardada; bultos: BultoRuta[]; horaServidor: string | null }) {
+  const ahora = useHoraPlazo(horaServidor);
   if (ruta.paradas.length === 0) {
     return (
       <div role="status" className="px-2 py-10 text-center">
@@ -136,6 +151,7 @@ export function Paradas({ ruta, bultos }: { ruta: RutaGuardada; bultos: BultoRut
     );
   }
   const estados = new Map(bultos.map((b) => [b.bulto_id, b.estado_local]));
+  const cerrada = ruta.hoja?.estado === "CERRADA";
   return (
     <div className="flex flex-col gap-6">
       {agruparParadas(ruta.paradas).map((m) => (
@@ -147,7 +163,7 @@ export function Paradas({ ruta, bultos }: { ruta: RutaGuardada; bultos: BultoRut
               <ul className="flex flex-col gap-3">
                 {z.paradas.map((p) => (
                   <li key={p.envio_id}>
-                    <TarjetaParada parada={p} estados={estados} />
+                    <TarjetaParada parada={p} estados={estados} cerrada={cerrada} ahora={ahora} />
                   </li>
                 ))}
               </ul>

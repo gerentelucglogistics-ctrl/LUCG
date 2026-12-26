@@ -45,6 +45,12 @@ from typing import Literal, Protocol
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.envios.consulta import (
+    ENTREGA_APP_SQL as ENTREGA_APP_SQL,
+)
+from app.modules.envios.consulta import (
+    ENTREGA_IMILE_SQL as ENTREGA_IMILE_SQL,
+)
 from app.modules.envios.consulta import ES_ENTREGA_DE_CONFLICTO_SQL
 from app.modules.envios.devolucion import lotes_de, por_devolver_de
 from app.modules.envios.errores import ExportacionDemasiadoGrande, ReglasContratoInvalidas
@@ -116,15 +122,8 @@ _HECHOS = text(
     "  (select min(app.hora_efectiva(v)) from app.eventos v"
     "    where v.envio_id = e.id and v.tipo = cast(:llegada as app.tipo_evento)"
     "    and (v.payload -> :clave_servidor -> 'conflicto') is null) as llegada,"
-    "  (select min(app.hora_efectiva(v)) from app.eventos v"
-    "    where v.envio_id = e.id and v.tipo = cast(:entrega as app.tipo_evento)"
-    "    and (v.payload -> :clave_servidor -> 'conflicto') is null) as imile,"
-    "  (select case when bool_and(x.hora is not null) then max(x.hora) end"
-    "    from app.bultos b cross join lateral (select min(app.hora_efectiva(v)) as hora from app.eventos v"
-    "     where v.envio_id = e.id and (v.bulto_id = b.id or v.bulto_id is null)"
-    f"     and (v.tipo = cast(:exito as app.tipo_evento) or {ES_ENTREGA_DE_CONFLICTO_SQL})"
-    "     and (v.payload -> :clave_servidor -> 'conflicto') is null) x"
-    "    where b.envio_id = e.id) as app) f"
+    f"  {ENTREGA_IMILE_SQL} as imile,"
+    f"  {ENTREGA_APP_SQL} as app) f"
     " cross join lateral (select least(f.imile, f.app) as entregado_en) h"
     " left join lateral (select"
     "  case when bool_and(x.fin is not null) then max(x.fin) end as salida,"

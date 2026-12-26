@@ -18,6 +18,7 @@ let respuestaCuentas: () => unknown = lista(...CUENTAS);
 const signOut = vi.fn();
 let yoPrueba: Record<string, unknown> = { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" };
 let abiertos = 0;
+let porAtender = 0;
 const pedidas: string[] = [];
 vi.mock("../lib", () => ({
   api: {
@@ -25,6 +26,7 @@ vi.mock("../lib", () => ({
       pedidas.push(ruta);
       if (ruta === "/api/v1/cuentas") return respuestaCuentas();
       if (ruta === "/api/v1/conflictos/resumen") return { data: { abiertos } };
+      if (ruta === "/api/v1/operacion/contador") return { data: { por_atender: porAtender } };
       return { data: yoPrueba };
     },
   },
@@ -41,6 +43,8 @@ const ui = (
     <Route element={<Marco />}>
       <Route path="/consola/imile" element={<Contenido />} />
       <Route path="/consola/imile/importaciones/:id" element={<Contenido />} />
+      <Route path="/consola/operacion/pendientes" element={<Contenido />} />
+      <Route path="/consola/pqr/:id" element={<Contenido />} />
     </Route>
   </Routes>
 );
@@ -53,6 +57,7 @@ const conIndice = (
       <Route path="imile" element={<Contenido />} />
       <Route path="envios" element={<Contenido />} />
       <Route path="repartidores" element={<Contenido />} />
+      <Route path="operacion" element={<Contenido />} />
     </Route>
   </Routes>
 );
@@ -60,6 +65,7 @@ const conIndice = (
 afterEach(() => {
   yoPrueba = { usuario: "ana", rol_db: "lucg_api", org_tipo: "lucg" };
   abiertos = 0;
+  porAtender = 0;
   pedidas.length = 0;
   respuestaCuentas = lista(...CUENTAS);
   act(() => onlineManager.setOnline(true));
@@ -261,21 +267,95 @@ describe("Marco", () => {
     });
   });
 
+  describe("sección «Inicio» y contador de plazos (fase 4.3, D-09, D-15)", () => {
+    const INICIO = ["Operación", /^Pendientes/, "Indicadores", "PQR"];
+    const COORDINADOR = ["seguimiento.ver", "operacion.ver", "indicadores.ver", "pqr.ver", "pqr.gestionar"];
+    const contadorPedido = () => pedidas.includes("/api/v1/operacion/contador");
+    const sinInicio = () => {
+      expect(screen.queryByText("Inicio")).not.toBeInTheDocument();
+      for (const name of INICIO) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+    };
+    const montar = (permisos: string[], ruta = "/consola/imile") => {
+      yoPrueba = { usuario: "ana", permisos };
+      return renderConConsulta(ui, { ruta });
+    };
+
+    it("el coordinador ve «Inicio» como primera sección, sin las rutas ocultas", async () => {
+      montar(COORDINADOR);
+      for (const name of INICIO) expect(await screen.findAllByRole("link", { name })).not.toHaveLength(0);
+      expect(screen.getAllByRole("link")[0]).toHaveAccessibleName("Operación");
+      expect(screen.queryByRole("link", { name: "Registrar PQR" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Detalle de la PQR" })).not.toBeInTheDocument();
+    });
+
+    it("mientras /yo carga no muestra «Inicio» ni pide el contador", () => {
+      montar(COORDINADOR);
+      sinInicio();
+      expect(contadorPedido()).toBe(false);
+    });
+
+    it("bodega no ve «Inicio» ni pide el contador", async () => {
+      porAtender = 4;
+      montar(["envios.ver", "envios.recibir", "envios.clasificar", "hojas_ruta.ver"]);
+      await screen.findByText("ana");
+      sinInicio();
+      expect(contadorPedido()).toBe(false);
+    });
+
+    it.each([
+      [3, "3 envíos por atender: los vencidos y los que están por vencer sin asignar"],
+      [1, "1 envío por atender: vencido, o por vencer sin asignar"],
+    ])("con %i por atender, «Pendientes» lo muestra y lo dice", async (n, texto) => {
+      porAtender = n;
+      montar(COORDINADOR);
+      const [entrada] = await screen.findAllByRole("link", { name: /^Pendientes/ });
+      expect(await within(entrada!).findByText(String(n))).toBeInTheDocument();
+      expect(entrada).toHaveAccessibleName(`Pendientes ${texto}`);
+    });
+
+    it("con 0 por atender no hay insignia", async () => {
+      montar(COORDINADOR);
+      await waitFor(() => expect(contadorPedido()).toBe(true));
+      const [entrada] = await screen.findAllByRole("link", { name: "Pendientes" });
+      expect(entrada).toHaveTextContent(/^Pendientes$/);
+    });
+
+    it.each([
+      ["/consola/operacion/pendientes", /^Pendientes/],
+      ["/consola/pqr/p1", "PQR"],
+    ])("en %s solo queda activo su ítem", async (ruta, activo) => {
+      montar(COORDINADOR, ruta);
+      const [entrada] = await screen.findAllByRole("link", { name: activo });
+      expect(entrada).toHaveAttribute("aria-current", "page");
+      expect(screen.getAllByRole("link").filter((l) => l.hasAttribute("aria-current"))).toEqual([entrada]);
+    });
+  });
+
   describe("índice de la consola (Pitfall 10)", () => {
-    const COORDINADOR = ["seguimiento.ver", "envios.ver", "liquidacion.ver", "cuentas.ver"];
+    const SIN_OPERACION = ["seguimiento.ver", "envios.ver", "liquidacion.ver", "cuentas.ver"];
+    const COORDINADOR = ["operacion.ver", ...SIN_OPERACION];
     const montar = (permisos: string[], ruta = "/consola") => {
       yoPrueba = { usuario: "ana", permisos };
       return renderConConsulta(conIndice, { ruta });
     };
 
-    it("con conector abre el tablero con ?cuenta= y sin otros parámetros", async () => {
-      montar(COORDINADOR, "/consola?cuenta=zzz&posicion=50");
+    it.each([
+      ["con conector", lista(...CUENTAS), "c2"],
+      ["sin conector", lista(ALIADA), "c3"],
+    ])("con operacion.ver abre «Operación» %s y conserva ?cuenta=", async (_caso, cuentas, cuenta) => {
+      respuestaCuentas = cuentas;
+      montar(COORDINADOR, `/consola?cuenta=${cuenta}&posicion=50`);
+      expect(await screen.findByText(`contenido /consola/operacion?cuenta=${cuenta}`)).toBeInTheDocument();
+    });
+
+    it("sin operacion.ver y con conector abre el tablero con ?cuenta= y sin otros parámetros", async () => {
+      montar(SIN_OPERACION, "/consola?cuenta=zzz&posicion=50");
       expect(await screen.findByText("contenido /consola/imile?cuenta=c1")).toBeInTheDocument();
     });
 
     it("sin conector y con envios.ver abre «Buscar envío» con ?cuenta=", async () => {
       respuestaCuentas = lista(ALIADA);
-      montar(COORDINADOR);
+      montar(SIN_OPERACION);
       expect(await screen.findByText("contenido /consola/envios?cuenta=c3")).toBeInTheDocument();
     });
 
@@ -287,7 +367,7 @@ describe("Marco", () => {
 
     it("con una cuenta sin el campo usa_conector abre «Buscar envío» y no muestra la sección IMILE", async () => {
       respuestaCuentas = lista({ id: "c1", nombre: "IMILE", tipo: "ALIADO", contrato_vigente: true });
-      montar(COORDINADOR);
+      montar(SIN_OPERACION);
       expect(await screen.findByText("contenido /consola/envios?cuenta=c1")).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "Tablero IMILE" })).not.toBeInTheDocument();
     });
@@ -322,10 +402,10 @@ describe("Marco", () => {
       expect(await screen.findByText("contenido /consola/envios")).toBeInTheDocument();
     });
 
-    it("el coordinador con /cuentas en error abre «Buscar envío»", async () => {
+    it("el coordinador con /cuentas en error abre «Operación»", async () => {
       respuestaCuentas = () => ({ error: { title: "ERROR_API" }, response: { status: 500 } });
       montar(COORDINADOR);
-      expect(await screen.findByText("contenido /consola/envios")).toBeInTheDocument();
+      expect(await screen.findByText("contenido /consola/operacion")).toBeInTheDocument();
     });
 
     it("un usuario de bodega aterriza en la primera pantalla que su rol permite, nunca en imile", async () => {
@@ -333,12 +413,6 @@ describe("Marco", () => {
       renderConConsulta(conIndice, { ruta: "/consola" });
       expect(await screen.findByText(/^contenido \/consola\/envios(\?|$)/)).toBeInTheDocument();
       expect(screen.queryByText(/^contenido \/consola\/imile/)).not.toBeInTheDocument();
-    });
-
-    it("el coordinador sigue aterrizando en el tablero IMILE", async () => {
-      yoPrueba = { usuario: "ana", permisos: ["seguimiento.ver", "envios.ver", "liquidacion.ver", "cuentas.ver"] };
-      renderConConsulta(conIndice, { ruta: "/consola" });
-      expect(await screen.findByText(/^contenido \/consola\/imile(\?|$)/)).toBeInTheDocument();
     });
 
     it("sin ninguna pantalla permitida muestra «Sin permiso» en vez de navegar", async () => {

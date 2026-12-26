@@ -124,6 +124,11 @@ PERMISOS: dict[str, frozenset[str]] = {
     "reportes.reenviar": frozenset({_S, _C}),
     "facturables.ver": frozenset({_S, _C}),
     "facturables.confirmar": frozenset({_S, _C}),
+    # Fase 4.3, tablero, indicadores y PQR (ADR-037). Ningún rol externo, bodega ni repartidor (D-09).
+    "operacion.ver": frozenset({_S, _C}),
+    "indicadores.ver": frozenset({_S, _C}),
+    "pqr.ver": frozenset({_S, _C}),
+    "pqr.gestionar": frozenset({_S, _C}),
 }
 
 

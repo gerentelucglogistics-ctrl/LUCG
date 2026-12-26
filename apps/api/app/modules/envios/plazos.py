@@ -5,30 +5,23 @@ aplicar la llegada del conector, con la hora del dispositivo (Scan Time) y las `
 Con `plazo_corte = "fin_de_dia"` (por defecto) vence a las 23:59 America/Bogota del día `plazo_dias`
 después de la fecha de llegada en Bogotá; con `"horas"`, a llegada + `plazo_dias` * 24 h.
 Se devuelve en UTC (regla 7).
-`plazo_habiles` cuenta lunes a viernes sin festivos (el calendario de festivos es de 4.3); un plazo hábil
-nunca vence en fin de semana (0 días con llegada en sábado vence el lunes). No aplica con `"horas"`.
-Reglas mal tipadas (plazo no entero o negativo, `plazo_habiles` no booleano) se rechazan con ValueError.
+`plazo_habiles` cuenta días hábiles según `festivos.es_habil` (D-17 de 4.3); un plazo hábil nunca vence en
+fin de semana ni en festivo (0 días con llegada en sábado vence el lunes). No aplica con `"horas"`.
+Reglas mal tipadas (plazo no entero o negativo, `plazo_habiles` no booleano) y fechas que se salen del
+calendario se rechazan con ValueError.
 """
 
 from collections.abc import Mapping
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from app.modules.envios.festivos import sumar_habiles
 
 BOGOTA = ZoneInfo("America/Bogota")
 CORTE_FIN_DE_DIA = "fin_de_dia"
 CORTE_HORAS = "horas"
 _HORA_CORTE = time(23, 59)
-
-
-def _sumar_habiles(dia: date, n: int) -> date:
-    while n > 0:
-        dia += timedelta(days=1)
-        if dia.weekday() < 5:
-            n -= 1
-    while dia.weekday() >= 5:
-        dia += timedelta(days=1)
-    return dia
 
 
 def calcular_fecha_limite(llegada: datetime, reglas: Mapping[str, Any]) -> datetime | None:
@@ -43,12 +36,15 @@ def calcular_fecha_limite(llegada: datetime, reglas: Mapping[str, Any]) -> datet
     if not isinstance(habiles, bool):
         raise ValueError(f"plazo_habiles debe ser booleano: {habiles!r}")
     corte = reglas.get("plazo_corte") or CORTE_FIN_DE_DIA
-    if corte == CORTE_HORAS:
-        if habiles:
-            raise ValueError("plazo_habiles no aplica con plazo_corte 'horas'")
-        return (llegada + timedelta(hours=24 * plazo)).astimezone(UTC)
-    if corte != CORTE_FIN_DE_DIA:
+    if corte == CORTE_HORAS and habiles:
+        raise ValueError("plazo_habiles no aplica con plazo_corte 'horas'")
+    if corte not in (CORTE_HORAS, CORTE_FIN_DE_DIA):
         raise ValueError(f"plazo_corte desconocido: {corte!r}")
-    dia = llegada.astimezone(BOGOTA).date()
-    dia = _sumar_habiles(dia, plazo) if habiles else dia + timedelta(days=plazo)
-    return datetime.combine(dia, _HORA_CORTE, tzinfo=BOGOTA).astimezone(UTC)
+    try:
+        if corte == CORTE_HORAS:
+            return (llegada + timedelta(hours=24 * plazo)).astimezone(UTC)
+        dia = llegada.astimezone(BOGOTA).date()
+        dia = sumar_habiles(dia, plazo) if habiles else dia + timedelta(days=plazo)
+        return datetime.combine(dia, _HORA_CORTE, tzinfo=BOGOTA).astimezone(UTC)
+    except OverflowError as e:
+        raise ValueError(f"el plazo se sale del calendario: {e}") from None

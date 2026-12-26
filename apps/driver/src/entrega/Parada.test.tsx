@@ -32,6 +32,8 @@ const PARADA: ParadaRuta = {
   intentos_maximo: 3,
   intentos_agotados: false,
   fecha_acordada: null,
+  fecha_limite: null,
+  amarillo_desde: null,
   bultos: [
     { bulto_id: "b1", codigo_mostrado: "LUCG000000001-01", posicion: "1 de 2", estado: "EN_PODER_REPARTIDOR" },
     { bulto_id: "b2", codigo_mostrado: "LUCG000000001-02", posicion: "2 de 2", estado: "EN_PODER_REPARTIDOR" },
@@ -229,6 +231,54 @@ describe("Parada (D-01, R42)", () => {
       montar();
       await screen.findByRole("link", { name: "Entregar" });
       expect(screen.queryByText(/^Cobrar/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("semáforo de la parada (D-14)", () => {
+    const VENCIDA: ParadaRuta = { ...PARADA, fecha_limite: "2020-12-25T04:59:00Z", amarillo_desde: "2020-12-24T17:00:00Z" };
+    const listo = () => screen.findByRole("heading", { name: "Ana Gómez" });
+
+    it("entre el nombre y la guía pone «Vencido» con su límite y deja «Entregar» y «Reportar novedad»", async () => {
+      await guardar(["en_ruta", "en_ruta"], VENCIDA);
+      montar();
+      await listo();
+      const tarjeta = screen.getByRole("heading", { name: "Ana Gómez" }).parentElement?.textContent ?? "";
+      expect(tarjeta).toMatch(/Ana Gómez.*Vencido.*Límite: 24 dic, 23:59.*venció hace .*LUCG000000001/);
+      expect(screen.getByRole("link", { name: "Entregar" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Reportar novedad" })).toBeInTheDocument();
+    });
+
+    it("con `null` dice «Sin plazo»", async () => {
+      await guardar(["en_ruta", "en_ruta"]);
+      montar();
+      expect(await screen.findByText("Sin plazo")).toBeInTheDocument();
+    });
+
+    it("en una ruta guardada sin los campos no muestra nada", async () => {
+      const vieja = { ...PARADA };
+      delete vieja.fecha_limite;
+      delete vieja.amarillo_desde;
+      await guardar(["en_ruta", "en_ruta"], vieja);
+      montar();
+      await listo();
+      expect(screen.queryByText(/Sin plazo|Límite/)).not.toBeInTheDocument();
+    });
+
+    it("usa la hora del servidor guardada cuando el reloj va atrasado", async () => {
+      await db.meta.put({ clave: "hora_servidor", valor: "2099-12-26T00:00:00Z" });
+      await guardar(["en_ruta", "en_ruta"], { ...PARADA, fecha_limite: "2099-12-25T04:59:00Z", amarillo_desde: null });
+      montar();
+      expect(await screen.findByText("Vencido")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["todo entregado y por subir", ["entregado", "entregado_pendiente"], "EN_CURSO"],
+      ["la hoja CERRADA", ["en_ruta", "en_ruta"], "CERRADA"],
+    ] as const)("con %s no se muestra", async (_caso, estados, hoja) => {
+      await guardar([...estados], VENCIDA, hoja);
+      montar();
+      await listo();
+      expect(screen.queryByText(/Vencido|Límite/)).not.toBeInTheDocument();
     });
   });
 });

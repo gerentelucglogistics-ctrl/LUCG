@@ -1,14 +1,18 @@
 import {
   Building2,
+  CalendarClock,
+  ChartColumn,
   CircleAlert,
   ClipboardCheck,
   ClipboardList,
   FileCheck,
+  Gauge,
   GitMerge,
   History,
   LayoutDashboard,
   Lock,
   Mail,
+  MessageSquareWarning,
   PackagePlus,
   ReceiptText,
   Route as IconoRuta,
@@ -48,8 +52,14 @@ import Hallazgos from "./pantallas/Hallazgos";
 import { DetalleImportacion, ListaImportaciones } from "./pantallas/Importaciones";
 import { HojaRuta } from "./pantallas/HojaRuta";
 import { HojasRuta } from "./pantallas/HojasRuta";
+import Indicadores from "./pantallas/Indicadores";
 import Novedades from "./pantallas/Novedades";
+import NuevaPqr from "./pantallas/NuevaPqr";
 import NuevoEnvio from "./pantallas/NuevoEnvio";
+import Operacion from "./pantallas/Operacion";
+import Pendientes from "./pantallas/Pendientes";
+import Pqr from "./pantallas/Pqr";
+import Pqrs from "./pantallas/Pqrs";
 import Recepcion from "./pantallas/Recepcion";
 import ReciboDevolucion from "./pantallas/ReciboDevolucion";
 import Relacion from "./pantallas/Relacion";
@@ -82,11 +92,26 @@ export type RutaConsola = {
    * Contador que el menú pinta junto al texto (identificador, no una consulta: `rutas.ts` no conoce React Query). Solo
    * se pide con el `permiso` de la entrada (Pitfall 11).
    */
-  contador?: "conflictos";
+  contador?: "conflictos" | "plazos";
 };
 
 /** Única lista: de ella salen la navegación del marco y las rutas del enrutador (D-04). */
 export const rutasConsola: RutaConsola[] = [
+  // Inicio (fase 4.3, D-06): va primera, es donde aterriza el coordinador. Sin conector, vale para cualquier cuenta.
+  { path: "operacion", texto: "Operación", Icono: Gauge, seccion: "Inicio", Pantalla: Operacion, permiso: "operacion.ver" },
+  {
+    path: "operacion/pendientes",
+    texto: "Pendientes",
+    Icono: CalendarClock,
+    seccion: "Inicio",
+    Pantalla: Pendientes,
+    permiso: "operacion.ver",
+    contador: "plazos",
+  },
+  { path: "operacion/indicadores", texto: "Indicadores", Icono: ChartColumn, seccion: "Inicio", Pantalla: Indicadores, permiso: "indicadores.ver" },
+  { path: "pqr", texto: "PQR", Icono: MessageSquareWarning, seccion: "Inicio", Pantalla: Pqrs, permiso: "pqr.ver" },
+  { path: "pqr/nueva", texto: "Registrar PQR", Icono: MessageSquareWarning, seccion: "Inicio", Pantalla: NuevaPqr, permiso: "pqr.gestionar", oculta: true },
+  { path: "pqr/:id", texto: "Detalle de la PQR", Icono: MessageSquareWarning, seccion: "Inicio", Pantalla: Pqr, permiso: "pqr.ver", oculta: true },
   { path: "imile", texto: "Tablero IMILE", Icono: LayoutDashboard, seccion: "IMILE", conector: "IMILE", Pantalla: Tablero, permiso: "seguimiento.ver" },
   { path: "imile/carga", texto: "Cargar archivo", Icono: Upload, seccion: "IMILE", conector: "IMILE", Pantalla: Carga, permiso: "importacion.ejecutar" },
   { path: "imile/importaciones", texto: "Importaciones", Icono: History, seccion: "IMILE", conector: "IMILE", Pantalla: ListaImportaciones, permiso: "importacion.ver" },

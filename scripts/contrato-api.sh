@@ -6,7 +6,7 @@
 # Uso: BASE_URL_API=... E2E_SUPABASE_URL=... E2E_SUPABASE_PUBLISHABLE_KEY=... E2E_USER_ADMIN=... E2E_PASS_ADMIN=... \
 #        bash scripts/contrato-api.sh dev|local
 # Para repetir un fallo: CONTRATO_SEMILLA=<número> CONTRATO_OPERACION='<MÉTODO /ruta>'.
-# CONTRATO_LIMITE: segundos de la corrida (dev: 240 por defecto y como máximo; local: 3600 por defecto).
+# CONTRATO_LIMITE: segundos de la corrida (dev: 360 por defecto y como máximo; local: 3600 por defecto).
 # CONTRATO_FASES: solo con local, «fuzzing» o «coverage,fuzzing».
 set -euo pipefail
 ENTORNO="${1:-}"
@@ -34,10 +34,10 @@ if [ "$ENTORNO" = local ]; then
     || morir "con «local», BASE_URL_API debe apuntar a localhost o 127.0.0.1"
   LIMITE="${CONTRATO_LIMITE:-3600}"
 else
-  LIMITE="${CONTRATO_LIMITE:-240}"
+  LIMITE="${CONTRATO_LIMITE:-360}"
 fi
 [[ "$LIMITE" =~ ^[1-9][0-9]{0,4}$ ]] || morir "CONTRATO_LIMITE debe ser un número de segundos"
-[ "$ENTORNO" = local ] || [ "$LIMITE" -le 240 ] || morir "con «dev», CONTRATO_LIMITE no puede pasar de 240"
+[ "$ENTORNO" = local ] || [ "$LIMITE" -le 360 ] || morir "con «dev», CONTRATO_LIMITE no puede pasar de 360"
 FASES="${CONTRATO_FASES:-}"
 if [ -n "$FASES" ]; then
   [ "$ENTORNO" = local ] || morir "CONTRATO_FASES solo se admite con «local»"

@@ -10,19 +10,21 @@ export type RutaLocal =
   | { estado: "cargando" }
   | { estado: "error" }
   | { estado: "sin-ruta" }
-  | { estado: "con-ruta"; ruta: RutaGuardada; bultos: BultoRuta[]; actualizada: string; cambios: CambiosRuta | null };
+  | { estado: "con-ruta"; ruta: RutaGuardada; bultos: BultoRuta[]; actualizada: string; cambios: CambiosRuta | null; horaServidor: string | null };
 
 async function leerRutaLocal(): Promise<RutaLocal> {
   const ruta = await db.rutas.orderBy("fecha").last();
   if (!ruta) return { estado: "sin-ruta" };
-  const [bultos, ultima, cambios] = await Promise.all([
+  const [bultos, ultima, cambios, servidor] = await Promise.all([
     db.bultos_ruta.where("fecha").equals(ruta.fecha).toArray(),
     db.meta.get("ultima_descarga"),
     leerCambiosPendientes(ruta.fecha),
+    db.meta.get("hora_servidor"),
   ]);
   // `ultima_descarga` cambia en cada descarga correcta; `descargada_en`, solo cuando cambió la versión de la ruta.
   const actualizada = typeof ultima?.valor === "string" ? ultima.valor : ruta.descargada_en;
-  return { estado: "con-ruta", ruta, bultos, actualizada, cambios };
+  const horaServidor = typeof servidor?.valor === "string" ? servidor.valor : null;
+  return { estado: "con-ruta", ruta, bultos, actualizada, cambios, horaServidor };
 }
 
 /**
