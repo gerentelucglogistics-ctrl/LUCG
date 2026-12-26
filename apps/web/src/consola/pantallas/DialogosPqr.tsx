@@ -1,4 +1,4 @@
-import { AreaTexto, Aviso, Boton, Campo, Dialogo, Selector } from "@lucg/ui";
+import { AreaTexto, Aviso, Boton, Campo, Casilla, Dialogo, Selector } from "@lucg/ui";
 import { useEffect, useRef, useState } from "react";
 import { CampoAdjunto } from "../lib/CampoAdjunto";
 import { CamposClase, SeccionEnvio, SelectorCuenta } from "../lib/CamposPqr";
@@ -11,6 +11,7 @@ import {
   useResponderPqr,
   useResponsablePqr,
   useResponsablesPqr,
+  useSiniestroPqr,
   useSubirAdjuntoPqr,
   type CanalPqr,
   type ClasePqr,
@@ -20,6 +21,7 @@ import {
 import { ELIGE, hoyEnBogota, llevaValor, NINGUNA, opciones, useBuscadorEnvio } from "../lib/datosPqr";
 import { ErrorApi } from "../lib/errores";
 import { valorParaCampo, valorPesosValido } from "../lib/formato";
+import { TEXTOS_SINIESTRO } from "../lib/textosDevolucion";
 import {
   CANAL_PQR,
   FALTAS_PQR,
@@ -29,13 +31,16 @@ import {
   TEXTOS_REAPERTURA_PQR,
   TEXTOS_RESPONSABLE_PQR as R,
   TEXTOS_RESPUESTA_PQR as P,
+  TEXTOS_SINIESTRO_PQR as S,
   textoErrorPqr,
 } from "../lib/textosPqr";
 import { useAdjunto } from "../lib/useAdjunto";
+import { useEnLinea } from "../lib/useEnLinea";
 
-// Cambiar responsable, corregir datos, responder y reabrir (D-02, D-04, D-05). Se montan al abrir; cada uno manda la `version` que se está viendo
-// y, si otra persona se adelantó, la ficha se recarga sola: lo que no se tocó la sigue y lo escrito se conserva. Las
-// reglas, el plazo y los permisos son de la API (regla 5); la clave sale del cuerpo (regla 4).
+// Cambiar responsable, corregir datos, responder, reabrir y declarar siniestro (D-02 a D-05). Se montan al abrir; cada
+// uno manda la `version` que se está viendo y, si otra persona se adelantó, la ficha se recarga sola: lo que no se tocó
+// la sigue y lo escrito se conserva. Las reglas, el plazo y los permisos son de la API (regla 5); la clave sale del
+// cuerpo (regla 4).
 
 type PropsDialogoPqr = {
   pqr: PqrDetalle;
@@ -470,6 +475,123 @@ export function DialogoReabrir({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
       {reabrir.isError && !fechaRechazada ? (
         <Aviso tipo="error">{textoErrorPqr(reabrir.error, TEXTOS_REAPERTURA_PQR.fallo)}</Aviso>
       ) : null}
+      <LineaSinConexion />
+    </Dialogo>
+  );
+}
+
+/** Solo pesos enteros y obligatorio: «1.500» no se adivina y el 0 es un valor. */
+const valorCobradoValido = (texto: string) => /^\d{1,10}$/.test(texto);
+
+/**
+ * La pérdida o el daño desde la PQR (D-03): un valor cobrado por bulto marcado. Nada viene marcado ni escrito, y el
+ * declarado nunca se copia en el cobrado (T-4.3-53).
+ */
+export function DialogoSiniestro({ pqr, alCerrar, alHecho }: PropsDialogoPqr) {
+  const declarar = useSiniestroPqr(pqr.id);
+  const intencion = useIntencion();
+  const enLinea = useEnLinea();
+  const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set());
+  const [valores, setValores] = useState<Record<string, string>>({});
+  const [motivo, setMotivo] = useState("");
+  const [revisado, setRevisado] = useState(false);
+  const bultos = pqr.envio?.bultos_siniestrables ?? [];
+  // Si la ficha se recarga, un bulto que ya no lo admite deja de contar.
+  const elegidos = bultos.filter((b) => marcados.has(b.id));
+  const valorDe = (id: string) => valores[id] ?? "";
+  const motivoCorto = motivo.trim().length < 10;
+  const ayudaValor = pqr.valor_declarado === null ? undefined : S.ayudaValorDeclarado(pqr.valor_declarado);
+
+  function marcar(id: string, marcado: boolean) {
+    setMarcados((antes) => {
+      const despues = new Set(antes);
+      if (marcado) despues.add(id);
+      else despues.delete(id);
+      return despues;
+    });
+  }
+
+  function enviar() {
+    setRevisado(true);
+    declarar.reset();
+    if (elegidos.length === 0 || motivoCorto || !elegidos.every((b) => valorCobradoValido(valorDe(b.id)))) return;
+    const cuerpo = {
+      version: pqr.version,
+      motivo: motivo.trim(),
+      bultos: elegidos.map((b) => ({
+        bulto_id: b.id,
+        valor_cobrado: valorDe(b.id),
+      })),
+    };
+    // Con `mutateAsync`, como en el lote de devolución: el aviso no depende de que la ficha siga igual al refrescarse.
+    declarar.mutateAsync({ ...cuerpo, clave: intencion(cuerpo).clave }).then(
+      () => alHecho(S.exito),
+      () => undefined,
+    );
+  }
+
+  return (
+    <Dialogo
+      abierto
+      alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+      titulo={S.titulo}
+      descripcion={S.cuerpo}
+      pie={
+        <>
+          <Boton variante="secundario" onClick={alCerrar}>
+            {S.volver}
+          </Boton>
+          <Boton
+            variante="peligro"
+            ocupado={declarar.isPending}
+            disabled={!enLinea || declarar.isPending}
+            onClick={enviar}
+          >
+            {S.confirmar}
+          </Boton>
+        </>
+      }
+    >
+      <fieldset disabled={declarar.isPending} className="flex min-w-0 flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          {bultos.map((b) => (
+            <div key={b.id} className="flex flex-col gap-2">
+              <Casilla etiqueta={b.codigo} marcada={marcados.has(b.id)} alCambiar={(m) => marcar(b.id, m)} />
+              {marcados.has(b.id) ? (
+                <Campo
+                  etiqueta={S.valorCobrado(b.codigo)}
+                  ayuda={ayudaValor}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={valorDe(b.id)}
+                  error={revisado && !valorCobradoValido(valorDe(b.id)) ? TEXTOS_SINIESTRO.valorInvalido : undefined}
+                  onChange={(e) =>
+                    setValores((antes) => ({
+                      ...antes,
+                      [b.id]: e.target.value,
+                    }))
+                  }
+                />
+              ) : null}
+            </div>
+          ))}
+          {revisado && elegidos.length === 0 ? (
+            <p role="alert" className="text-sm text-estado-error">
+              {FALTAS_PQR.bultos}
+            </p>
+          ) : null}
+        </div>
+        <p className="text-sm text-ink">{S.ayudaSinCobro}</p>
+        <AreaTexto
+          etiqueta={TEXTOS_SINIESTRO.motivo}
+          ayuda={TEXTOS_SINIESTRO.ayudaMotivo(10)}
+          maxLength={500}
+          value={motivo}
+          error={revisado && motivoCorto ? FALTAS_PQR.motivoCorto : undefined}
+          onChange={(e) => setMotivo(e.target.value)}
+        />
+      </fieldset>
+      {declarar.isError ? <Aviso tipo="error">{textoErrorPqr(declarar.error, S.fallo)}</Aviso> : null}
       <LineaSinConexion />
     </Dialogo>
   );

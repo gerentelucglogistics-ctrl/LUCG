@@ -4,7 +4,15 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useIntencion } from "../lib/clave";
 import { EstadoConsulta, LineaSinConexion } from "../lib/componentes";
-import { useEnvio, useNotaPqr, usePqr, usePqrUrlAdjunto, type MovimientoPqr, type PqrDetalle } from "../lib/consultas";
+import {
+  useEnvio,
+  useNotaPqr,
+  usePqr,
+  usePqrUrlAdjunto,
+  useYo,
+  type MovimientoPqr,
+  type PqrDetalle,
+} from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { fechaCorta, fechaHoraCorta, pesosExactos } from "../lib/formato";
 import { abrirVentanaPdf } from "../lib/imprimir";
@@ -22,6 +30,7 @@ import {
   TEXTOS_NUEVA_PQR,
   TEXTOS_PQR,
   TEXTOS_REAPERTURA_PQR,
+  TEXTOS_SINIESTRO_PQR,
   textoCambio,
   textoErrorPqr,
   textoLimitePqr,
@@ -29,13 +38,13 @@ import {
 } from "../lib/textosPqr";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
-import { DialogoCorregir, DialogoReabrir, DialogoResponder, DialogoResponsable } from "./DialogosPqr";
+import { DialogoCorregir, DialogoReabrir, DialogoResponder, DialogoResponsable, DialogoSiniestro } from "./DialogosPqr";
 import { PlazoEntrega } from "./Envio";
 
 // Todo lo que pasó con una PQR (D-03, D-05). Plazos, «a tiempo», nombres y acciones permitidas vienen de la API
 // (regla 5); el texto libre lo escapa React (T-4.3-51). No existe «quitar»: una PQR no se borra.
 
-type Cual = "responsable" | "corregir" | "responder" | "reabrir";
+type Cual = "responsable" | "corregir" | "responder" | "reabrir" | "siniestro";
 
 const ENLACE_VOLVER = `${ENLACE} inline-flex min-h-tactil items-center gap-2 self-start text-sm`;
 
@@ -155,13 +164,14 @@ export default function Pqr() {
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
       <Solicitud pqr={pqr} alCambiarResponsable={() => abrir("responsable")} />
       {pqr.envio ? <Envio envio={pqr.envio} cuenta={pqr.cuenta_nombre} /> : null}
-      <Investigacion pqr={pqr} />
+      <Investigacion pqr={pqr} alDeclararSiniestro={() => abrir("siniestro")} />
       <Respuestas pqr={pqr} />
       <Historial movimientos={pqr.movimientos} />
       {dialogo === "responsable" ? <DialogoResponsable pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
       {dialogo === "corregir" ? <DialogoCorregir pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
       {dialogo === "responder" ? <DialogoResponder pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
       {dialogo === "reabrir" ? <DialogoReabrir pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
+      {dialogo === "siniestro" ? <DialogoSiniestro pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
     </div>
   );
 }
@@ -191,9 +201,11 @@ function Dato({ etiqueta, children, ancho }: { etiqueta: string; children: React
 
 const DATOS = "grid grid-cols-1 gap-3 sm:grid-cols-2";
 
+const porPerdidaODano = (pqr: PqrDetalle) => pqr.motivo_reclamo === "PERDIDA" || pqr.motivo_reclamo === "DANO";
+
 function Solicitud({ pqr, alCambiarResponsable }: { pqr: PqrDetalle; alCambiarResponsable: () => void }) {
   const enLinea = useEnLinea();
-  const conValor = pqr.motivo_reclamo === "PERDIDA" || pqr.motivo_reclamo === "DANO";
+  const conValor = porPerdidaODano(pqr);
   return (
     <Seccion titulo={T.seccionSolicitud}>
       <dl className={DATOS}>
@@ -272,7 +284,7 @@ function Envio({ envio: e, cuenta }: { envio: NonNullable<PqrDetalle["envio"]>; 
   );
 }
 
-function Investigacion({ pqr }: { pqr: PqrDetalle }) {
+function Investigacion({ pqr, alDeclararSiniestro }: { pqr: PqrDetalle; alDeclararSiniestro: () => void }) {
   const notas = pqr.movimientos.filter((m) => m.tipo === "NOTA");
   return (
     <Seccion titulo={T.seccionInvestigacion}>
@@ -287,8 +299,27 @@ function Investigacion({ pqr }: { pqr: PqrDetalle }) {
         </ul>
       ) : null}
       <FormularioNota id={pqr.id} permitida={pqr.acciones_permitidas.includes("NOTA")} />
+      <Siniestro pqr={pqr} alDeclarar={alDeclararSiniestro} />
     </Seccion>
   );
+}
+
+/** El botón si la API permite declarar; si el envío ya no tiene bultos que lo admitan, por qué no sale (D-03). */
+function Siniestro({ pqr, alDeclarar }: { pqr: PqrDetalle; alDeclarar: () => void }) {
+  const enLinea = useEnLinea();
+  const puede = (useYo().data?.permisos ?? []).includes("envios.siniestro");
+
+  if (pqr.acciones_permitidas.includes("SINIESTRO")) {
+    return (
+      <Boton variante="secundario" className="self-start" disabled={!enLinea} onClick={alDeclarar}>
+        {ACCION_PQR.SINIESTRO}
+      </Boton>
+    );
+  }
+  if (!puede || !porPerdidaODano(pqr) || pqr.estado === "CERRADA" || pqr.envio?.bultos_siniestrables.length !== 0) {
+    return null;
+  }
+  return <p className="text-base text-ink">{TEXTOS_SINIESTRO_PQR.noAdmite(pqr.envio.estado_nombre)}</p>;
 }
 
 function FormularioNota({ id, permitida }: { id: string; permitida: boolean }) {
