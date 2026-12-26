@@ -304,6 +304,15 @@ def test_pendiente_al_cierre_es_al_terminar_el_dia_de_la_recepcion() -> None:
     assert (fila.recibidos, fila.entregados_de_recibidos, fila.pendientes_cierre) == (2, 2, 1)
 
 
+def test_pendiente_al_cierre_no_cuenta_un_dia_sin_terminar() -> None:
+    abierto = _envio(_en_ruta())
+
+    def pendientes(ahora: datetime) -> int:
+        return _fila(_calcular(abierto, ahora=ahora).por_repartidor, R_ANA).pendientes_cierre
+
+    assert (pendientes(en(DIA, 10)), pendientes(en(DIA, 23, 59)), pendientes(en(mas(1), 0, 0))) == (0, 0, 1)
+
+
 def test_entrega_sin_hoja_suma_en_entregados_pero_no_en_recibidos() -> None:
     fila = _fila(_calcular(_envio(llegada() + imile_entrega(DIA, DA))).por_repartidor, R_BETO)
 

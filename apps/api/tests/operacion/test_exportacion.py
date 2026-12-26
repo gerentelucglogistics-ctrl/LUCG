@@ -196,6 +196,7 @@ def test_como_se_calcula_lleva_rango_cuenta_formulas_y_nota() -> None:
         "Transferencias y salidas repetidas",
     ):
         assert pares[indicador]
+    assert str(pares["Pendientes al cierre"]).endswith("No cuenta un día que todavía no ha terminado.")
     assert str(pares["Cumplimiento de plazo"]).endswith(
         "Un bulto que venció en bodega no se le cuenta a ningún repartidor; "
         "sí sale por municipio y por cuenta."

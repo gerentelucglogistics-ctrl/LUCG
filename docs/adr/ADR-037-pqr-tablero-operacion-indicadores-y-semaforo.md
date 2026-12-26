@@ -170,7 +170,7 @@ se muestran al lado.
 | Tasa de novedades | Recepciones con al menos un INTENTO_FALLIDO | Recibidos | Recepción |
 | Novedades por origen | Recepciones con novedad de ese origen; una puede contar en dos | — | Recepción |
 | Intentos | INTENTO_EXITOSO e INTENTO_FALLIDO del tramo | — | Recepción |
-| Pendientes al cierre | Recepciones con el tramo abierto al terminar ese día | — | Recepción |
+| Pendientes al cierre | Recepciones con el tramo abierto al terminar ese día; solo de días ya terminados | — | Recepción |
 | Entregados | Bultos entregados, con y sin hoja | — | Entrega (hora del hecho) |
 | Entregas sin hoja de ruta | Bultos con IMILE_ENTREGA sin tramo que cubriera su hora | — | Entrega |
 | Cumplimiento de plazo | Bultos entregados a más tardar en su fecha límite | Bultos con límite en el rango y ya pasada | Fecha límite |
@@ -239,6 +239,9 @@ sigue entrando por «Buscar envío».
   atribuye a quien tenía el bulto a la hora del hecho y cuenta como entrega con recepción, no «sin hoja de ruta».
 
 ## Límites conocidos
+- Una entrega por un transportador tercero (ENTREGADO_TRANSPORTADOR_TERCERO) no genera entrega en los indicadores:
+  contaría en el divisor de «Cumplimiento de plazo» y nunca a tiempo, aunque «Entregados hoy» sí la cuente. Hoy ningún
+  módulo emite ese evento; la regla se decide cuando se construya ese flujo.
 - Con IMILE sin hojas de ruta, sus envíos salen todos «sin asignar» al acercarse el límite, y el contador puede ser alto.
 - «Entregados hoy» se queda corto hasta que se carga el archivo de IMILE.
 - No hay ampliaciones de plazo (una PQR ampliada saldría vencida) ni la marca «reclamo en trámite» del art. 15 de la Ley 1581.

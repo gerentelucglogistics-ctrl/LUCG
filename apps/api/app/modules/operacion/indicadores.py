@@ -101,7 +101,12 @@ class _Tablas:
 
 
 def _recepciones(
-    tablas: _Tablas, envio: EnvioIndicadores, tramos: Sequence[Tramo], desde: date, hasta: date
+    tablas: _Tablas,
+    envio: EnvioIndicadores,
+    tramos: Sequence[Tramo],
+    desde: date,
+    hasta: date,
+    ahora: datetime,
 ) -> None:
     # La unidad es (bulto, repartidor, día): volver y salir el mismo día no es otra recepción (D-12).
     unidades: dict[tuple[uuid.UUID, uuid.UUID | None, date], list[Tramo]] = {}
@@ -118,7 +123,8 @@ def _recepciones(
             entregados_de_recibidos=any(t.cierre is Cierre.ENTREGA for t in de_unidad),
             con_novedad=bool(origenes),
             intentos=sum(t.intentos for t in de_unidad),
-            pendientes_cierre=cerrado is None or cerrado >= fin_del_dia,
+            # Un día que no ha terminado no tiene cierre que contar.
+            pendientes_cierre=fin_del_dia <= ahora and (cerrado is None or cerrado >= fin_del_dia),
         )
         # Un origen que no es del catálogo cuenta como OTRO: la novedad no desaparece.
         por_origen = {o if o in ORIGENES else ORIGEN_OTRO for o in origenes}
@@ -190,7 +196,7 @@ def calcular(
         if not envio.pasos:
             continue
         tramos, entregas = tramos_y_entregas(envio, identidades)
-        _recepciones(tablas, envio, tramos, desde, hasta)
+        _recepciones(tablas, envio, tramos, desde, hasta, ahora)
 
         for e in entregas:
             if desde <= e.hecho_en.astimezone(BOGOTA).date() <= hasta:

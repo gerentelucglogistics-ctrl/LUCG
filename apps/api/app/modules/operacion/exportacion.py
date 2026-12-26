@@ -49,7 +49,8 @@ COMO_SE_CALCULA: Final[tuple[tuple[str, str], ...]] = (
     ),
     (
         "Pendientes al cierre",
-        "Bultos que al terminar el día en que se recibieron no estaban entregados ni de vuelta en bodega.",
+        "Bultos que al terminar el día en que se recibieron no estaban entregados ni de vuelta en bodega. "
+        "No cuenta un día que todavía no ha terminado.",
     ),
     (
         "Entregados",
