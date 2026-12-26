@@ -82,6 +82,26 @@ El job `sentry` registró la release. **La organización de Sentry de LUCG no se
 está comprobado que no haya errores nuevos en `web`. Sustituto para `api` y `worker`, como en la 4.1, con los registros de
 Railway dev: `api`, últimas 5.000 líneas, y `worker`, 304 líneas: 0 trazas, 0 errores y 0 respuestas 5xx.
 
+## Reporte real de las 7:00
+
+Reporte real: ENVIADO, COINCIDE, emitido 07:00 de Bogotá
+
+Cuenta 61c4fb0c-0a50-422e-9d9e-c47d49790384, día 2026-12-25. Comprobado el 2026-12-26 a las 07:34 de Bogotá con
+`just reportes-dev estado --cuenta <esa cuenta> --dia 2026-12-25`:
+
+```
+cuenta=61c4fb0c-0a50-422e-9d9e-c47d49790384 correo=ENVIADA reconteo=COINCIDE emitido=2026-12-26T07:00-05:00 enviadas=1
+```
+
+- **Nadie lo lanzó.** El worker de dev corrió `emitir_reporte_diario` y `procesar_reporte_diario` para esa cuenta y ese día. En
+  la base, el reporte se emitió a las 07:00:03 y su notificación se creó en el mismo segundo, con un solo intento.
+- **Uno solo.** Un reporte y una notificación ENVIADA. Las reconciliaciones siguientes no lo repitieron.
+- **Todas las cuentas:** `estado --dia 2026-12-25` da dos, las mismas de `encendidas` en el ciclo 1. La otra, c1c766b8…, es la
+  del ensayo: también dice 07:00 porque se emitió a mano con `--ahora`; su notificación es del 2026-12-25 a las 15:45. El
+  trabajo de las 7:00 no la duplicó.
+- **Registros del worker:** últimas 1.500 líneas, 0 trazas y 0 errores. Sentry de LUCG sigue sin poder consultarse desde la sesión.
+- «ENVIADA» quiere decir que el proveedor aceptó el correo. La dirección es la de entrega simulada: nadie lo leyó en un buzón real.
+
 ## Trazabilidad
 
 De `04.2-VERIFICATION.md`. Rutas: `rep/` es `apps/api/app/modules/reportes/`, `env/` es `apps/api/app/modules/envios/`, `t/` es
