@@ -40,9 +40,7 @@ def operacion(sesion_lucg: Session) -> Actores:
 
 @pytest.fixture
 def coordinador(actores: ActoresRutas) -> Principal:
-    return Principal(
-        user_id=str(actores.coordinador), org_tipo="lucg", org_id=None, roles=["coordinador"]
-    )
+    return Principal(user_id=str(actores.coordinador), org_tipo="lucg", org_id=None, roles=["coordinador"])
 
 
 @pytest.fixture
@@ -225,9 +223,7 @@ def test_leer_un_terminal_vencido_trae_limite_sin_nivel(
     assert (r.fecha_limite, r.nivel, r.calculado_en) == (limite, None, ahora)
 
 
-def test_lectura_sin_bulto_sin_plazo(
-    sesion_lucg: Session, coordinador: Principal, hoja_a: uuid.UUID
-) -> None:
+def test_lectura_sin_bulto_sin_plazo(sesion_lucg: Session, coordinador: Principal, hoja_a: uuid.UUID) -> None:
     r = _leer(sesion_lucg, coordinador, hoja_a, "NO-EXISTE-123", datetime.now(UTC))
 
     assert r.resultado == "NO_ENCONTRADO"

@@ -54,6 +54,7 @@ from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.intentos import momento_del_dia, politica_del_envio
 from app.modules.envios.resolver import BultoIdentificado, Terminal, identificar_bulto
+from app.modules.envios.semaforo import horas_amarillo_por_cuenta
 from app.modules.envios.servicio import registrar_evento
 from app.modules.envios.vencimientos import es_vencido, vence_hoy
 from app.modules.etiquetas.codigo import codigo_mostrado
@@ -77,6 +78,7 @@ from app.modules.hojas_ruta.esquemas import (
     MovimientoOut,
     OtraHojaOut,
 )
+from app.modules.hojas_ruta.hojas import nivel_del_bulto
 from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.recepcion.lecturas import bodega_principal
 
@@ -96,6 +98,7 @@ _CERRADA = "CERRADA"
 # vigente (D-10 de 3.4), así que un DEVUELTO_BODEGA ya no está en ninguna.
 _DETALLE = text(
     "select e.municipio_codigo, m.nombre as municipio, c.nombre as cuenta, e.zona_id, e.fecha_limite,"
+    " e.estado_operativo::text as estado_envio,"
     " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
     " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
     "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
@@ -137,7 +140,8 @@ def leer_para_asignar(
     s: Session, principal: Principal, hoja_id: uuid.UUID, *, codigo: str, ahora: datetime | None = None
 ) -> LecturaAsignacionOut:
     """Qué es lo leído para esta hoja y qué avisos mostrar (D-09..D-13). No escribe nada; 404 si la hoja no
-    existe. `ahora` (por defecto la hora del servidor) decide VENCIDO / VENCE_HOY y los intentos agotados."""
+    existe. `ahora` (por defecto la hora del servidor) decide VENCIDO / VENCE_HOY, el nivel del semáforo y
+    los intentos agotados."""
     fijar_contexto(s, principal)
     hoja = hoja_sin_candado(s, hoja_id)
     identificado = identificar_bulto(s, codigo, admite=ADMITE_ASIGNAR)
@@ -197,7 +201,11 @@ def _avisos(d: Any, hoja: Hoja, ahora: datetime) -> list[AvisoAsignacion]:
 def _identificado(s: Session, hoja: Hoja, b: BultoIdentificado, ahora: datetime) -> LecturaAsignacionOut:
     d = s.execute(_DETALLE, {"b": b.bulto_id, "h": hoja.id, "r": hoja.repartidor_id}).mappings().one()
     posicion = int(d["posicion"])
+    horas = horas_amarillo_por_cuenta(s, [b.cuenta_id])[b.cuenta_id]
     comun: dict[str, Any] = {
+        "fecha_limite": d["fecha_limite"],
+        "nivel": nivel_del_bulto(b.estado, d["estado_envio"], d["fecha_limite"], horas, ahora),
+        "calculado_en": ahora,
         "bulto_id": b.bulto_id,
         "envio_id": b.envio_id,
         "guia_lucg": b.guia_lucg,

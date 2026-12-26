@@ -264,7 +264,9 @@ def test_regreso_dos_veces(
     with pytest.raises(ErrorDominio) as exc:
         _regreso(s, coordinador, faltante.hoja_id, km=10)
     assert (exc.value.codigo, exc.value.status) == ("HOJA_CERRADA", 409)
-    assert _regreso(s, coordinador, faltante.hoja_id, km=10, clave=clave) == primera
+    reenvio = _regreso(s, coordinador, faltante.hoja_id, km=10, clave=clave)
+    # `calculado_en` es la hora de cada lectura: el reenvío relee la hoja.
+    assert reenvio.model_dump(exclude={"calculado_en"}) == primera.model_dump(exclude={"calculado_en"})
     cuantas = s.execute(
         text("select count(*) from app.auditoria where objeto_id = :h and accion = 'HOJA_REGRESO'"),
         {"h": faltante.hoja_id},

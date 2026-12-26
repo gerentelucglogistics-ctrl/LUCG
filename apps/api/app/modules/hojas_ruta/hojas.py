@@ -26,7 +26,7 @@ códigos, sin placas ni nombres. Los servicios no hacen commit.
 
 import uuid
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import text
@@ -39,7 +39,9 @@ from app.core.idempotency import idempotente_sin_datos
 from app.core.permisos import permisos_de
 from app.core.restricciones import savepoint
 from app.modules.entregas.recaudo import recaudo_en_poder_por_hoja, recaudo_en_poder_por_repartidor
-from app.modules.envios.estados import EstadoOperativo
+from app.modules.envios.estados import TERMINALES, EstadoOperativo
+from app.modules.envios.semaforo import horas_amarillo_por_cuenta, nivel_de
+from app.modules.envios.vencimientos import Nivel
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.hojas_ruta.comun import (
     MAX_DIAS_ADELANTE,
@@ -131,6 +133,7 @@ _DETALLE = text(
 _BULTOS = text(
     "select b.id as bulto_id, b.envio_id, e.guia_lucg as guia, b.codigo, b.estado::text as estado,"
     " c.nombre as cuenta, m.nombre as municipio,"
+    " e.cuenta_id, e.fecha_limite, e.estado_operativo::text as estado_envio,"
     " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
     " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
     "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
@@ -175,6 +178,16 @@ def detalle_hoja(s: Session, principal: Principal, hoja_id: uuid.UUID) -> HojaOu
     return detalle_interno(s, hoja_id, ver_recaudo=_ve_recaudo(principal))
 
 
+def nivel_del_bulto(
+    estado_bulto: str, estado_envio: str, fecha_limite: datetime | None, horas: int, ahora: datetime
+) -> Nivel | None:
+    """Semáforo de un bulto en el armado de la hoja (la hoja y la lectura): null si el bulto o su envío ya
+    están en estado terminal."""
+    if {EstadoOperativo(estado_bulto), EstadoOperativo(estado_envio)} & TERMINALES:
+        return None
+    return nivel_de(fecha_limite, horas, ahora)
+
+
 def _bulto(f: Any) -> BultoHojaOut:
     posicion = int(f["posicion"])
     return BultoHojaOut(
@@ -191,9 +204,20 @@ def _bulto(f: Any) -> BultoHojaOut:
     )
 
 
-def bultos_de_hoja(s: Session, hoja_id: uuid.UUID) -> list[BultoHojaOut]:
-    """Bultos con esta hoja vigente, sin datos del destinatario (también la pantalla del repartidor)."""
-    return [_bulto(f) for f in s.execute(_BULTOS, {"h": hoja_id}).mappings()]
+def bultos_de_hoja(s: Session, hoja_id: uuid.UUID, ahora: datetime | None = None) -> list[BultoHojaOut]:
+    """Bultos con esta hoja vigente, sin datos del destinatario (también la pantalla del repartidor). Con
+    `ahora` (consola) cada uno lleva su plazo y su nivel, con una sola lectura de umbrales para la hoja."""
+    filas = s.execute(_BULTOS, {"h": hoja_id}).mappings().all()
+    bultos = [_bulto(f) for f in filas]
+    if ahora is None:
+        return bultos
+    horas = horas_amarillo_por_cuenta(s, list({f["cuenta_id"] for f in filas}))
+    for b, f in zip(bultos, filas, strict=True):
+        b.fecha_limite = f["fecha_limite"]
+        b.nivel = nivel_del_bulto(
+            f["estado"], f["estado_envio"], f["fecha_limite"], horas[f["cuenta_id"]], ahora
+        )
+    return bultos
 
 
 def detalle_interno(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> HojaOut:
@@ -204,7 +228,8 @@ def detalle_interno(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> Hoj
     h = s.execute(_DETALLE, {"h": hoja_id}).mappings().one_or_none()
     if h is None:
         raise HojaNoEncontrada()
-    bultos = bultos_de_hoja(s, hoja_id)
+    ahora = datetime.now(UTC)
+    bultos = bultos_de_hoja(s, hoja_id, ahora)
     asignados = [b for b in bultos if b.estado == EstadoOperativo.ASIGNADO]
     recibidos = [b for b in bultos if b.estado != EstadoOperativo.ASIGNADO]
 
@@ -224,7 +249,7 @@ def detalle_interno(s: Session, hoja_id: uuid.UUID, *, ver_recaudo: bool) -> Hoj
         cabecera["recaudo_en_poder"] = recaudo_en_poder_por_hoja(s, [hoja_id])[hoja_id]
         repartidor = h["repartidor_id"]
         cabecera["recaudo_en_poder_repartidor"] = recaudo_en_poder_por_repartidor(s, [repartidor])[repartidor]
-    return HojaOut(**cabecera, asignados=asignados, recibidos=recibidos, avisos=avisos)
+    return HojaOut(**cabecera, asignados=asignados, recibidos=recibidos, avisos=avisos, calculado_en=ahora)
 
 
 # --- escrituras ------------------------------------------------------------------------------------------

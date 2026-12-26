@@ -18,6 +18,7 @@ from app.modules.bodega.esquemas import CandidatoBultoOut, LecturaBodegaIn
 from app.modules.cuentas.esquemas import ReceptorOpcionOut
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
+from app.modules.envios.vencimientos import Nivel
 
 EstadoHoja = Literal["ABIERTA", "EN_CURSO", "CERRADA"]
 #: Avisos de la hoja: los de aptitud que no bloquean (D-16), el repartidor sin municipios (P5 de ADR-029) y
@@ -108,6 +109,10 @@ class BultoHojaOut(BaseModel):
     cuenta: str
     municipio: str | None
     estado: EstadoOperativo
+    #: D-14 de 4.3: plazo de entrega del envío y su nivel en el semáforo; `nivel` null si no hay plazo o si el
+    #: bulto o el envío ya están en estado terminal. En «Mi hoja» del repartidor van los dos en null.
+    fecha_limite: HoraUTC | None = None
+    nivel: Nivel | None = None
 
 
 class HojaOut(_CabeceraHoja):
@@ -129,6 +134,8 @@ class HojaOut(_CabeceraHoja):
     asignados: list[BultoHojaOut]
     recibidos: list[BultoHojaOut]
     avisos: list[AvisoHojaOut]
+    #: Instante con el que se calculó el nivel de los bultos.
+    calculado_en: HoraUTC | None = None
 
 
 # --- asignación por escaneo desde la consola (D-09..D-13) -------------------------------------------------
@@ -178,6 +185,8 @@ class LecturaAsignacionOut(BaseModel):
       mueve (409 POR_DEVOLVER) mientras no cancele la decisión. Con `otra_hoja` si el bulto ya está en otra.
     - `fecha_acordada` (D-08, D-10): en ASIGNABLE y EN_PODER_REPARTIDOR, la fecha acordada vigente con el
       destinatario; solo de referencia, no bloquea ni crea la hoja de ese día.
+    - `fecha_limite` y `nivel` (D-14 de 4.3): plazo de entrega del envío del bulto leído y su nivel, calculado
+      en `calculado_en`; `nivel` null sin plazo o en estado terminal. Sin bulto, los tres en null.
 
     `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
     cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
@@ -207,6 +216,9 @@ class LecturaAsignacionOut(BaseModel):
     intentos_maximo: int | None = None
     ventana_vence: date | None = None
     fecha_acordada: date | None = None
+    fecha_limite: HoraUTC | None = None
+    nivel: Nivel | None = None
+    calculado_en: HoraUTC | None = None
 
 
 class AsignacionIn(BaseModel):
