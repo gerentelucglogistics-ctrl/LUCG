@@ -29,6 +29,16 @@
   escrita en el reporte de Playwright. Motivo: son anteriores a la fase; la URL dura poco y apunta a un archivo de prueba.
   En `pqr.spec.ts` ya se usa el `fetch` de Node y sirve de molde.
 
+## Del ciclo 2 y la promoción
+
+- **`driver-sin-red.spec`, prueba 2, inestable una vez en WebKit** (run 52009152395): al volver la señal no subió en 45 s.
+  Motivo: la fase no cambió la subida y el reintento pasó. Falta saber si el intento de `online` se pierde y el teléfono
+  espera al de los 2 minutos.
+- **`promover-prod.sh` no comprueba si hay un run de prod en `waiting`** (T-4.3-68) **y descarta el error de la espera de
+  checks**, por lo que salió una vez sin fusionar. Motivo: es infraestructura, fuera del plan de la fase; volver a correrlo
+  bastó.
+- **La vista previa del sitio antiguo en Netlify falla.** Motivo: no es un check exigido; falta decidir si se desconecta.
+
 ## Avisos de la auditoría de seguridad (`04.3-SECURITY.md`)
 
 - **Adjunto subido y no usado.** Queda en Storage privado sin fila que lo nombre, y no hay limpieza.
