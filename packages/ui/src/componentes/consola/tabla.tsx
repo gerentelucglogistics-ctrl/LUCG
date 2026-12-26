@@ -45,7 +45,8 @@ export function Tabla<T>({
   const claseActivable = alActivarFila
     ? "min-h-tactil cursor-pointer hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco"
     : "";
-  // La celda fija tapa lo que pasa por debajo: necesita el fondo opaco de su fila, también al pasar el cursor.
+  // La celda fija tapa lo que pasa por debajo: necesita un fondo opaco igual al de la página (paper), donde van las
+  // tablas y que es también el de la fila al pasar el cursor.
   const claseFija = (i: number) => desplazable && i === 0 && "sticky left-0";
   const subtitulo = (c: ColumnaTabla<T>) =>
     c.subtitulo ? <span className="block text-sm font-normal text-muted">{c.subtitulo}</span> : null;
@@ -75,7 +76,7 @@ export function Tabla<T>({
         {filas.map((fila) => (
           <tr
             key={claveFila(fila)}
-            className={cn("border-b border-line", claseActivable, desplazable && "group")}
+            className={cn("border-b border-line", claseActivable)}
             {...propsActivable(fila)}
           >
             {columnas.map((c, i) => (
@@ -85,7 +86,7 @@ export function Tabla<T>({
                   "px-3 py-2 text-sm text-ink",
                   c.numerica && "text-right tabular-nums",
                   claseFija(i),
-                  claseFija(i) && ["bg-white", alActivarFila && "group-hover:bg-paper"],
+                  claseFija(i) && "bg-paper",
                 )}
               >
                 {c.celda(fila)}

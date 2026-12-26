@@ -149,6 +149,7 @@ export default function Pqrs() {
         queCargar="las PQR"
         columnas={COLUMNAS}
         claveFila={(p) => p.id}
+        desplazable
         alActivarFila={(p) => navegar(`/consola/pqr/${p.id}${conCuenta}`)}
         alPaginar={irA}
         vacio={hayFiltros ? { ...T.vacioFiltros, accion: botonLimpiar(false) } : T.vacio}

@@ -92,6 +92,8 @@ describe("Lista de PQR", () => {
     expect(within(primera!).getByText("Límite: 19 ene 2027")).toBeInTheDocument();
     expect(within(segunda!).getByText("Sin cuenta")).toBeInTheDocument();
     expect(within(segunda!).getAllByText("—")).toHaveLength(2);
+    // Ocho columnas no caben a 1024 px: se desplaza la tabla, no la página.
+    expect(screen.getByRole("region", { name: "PQR" })).toContainElement(t);
   });
 
   it("abre en «Sin cerrar» y no manda los demás filtros", async () => {

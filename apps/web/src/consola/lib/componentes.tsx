@@ -85,6 +85,7 @@ export function ListaPaginada<T>({
   alPaginar,
   alActivarFila,
   encima,
+  desplazable,
 }: {
   consulta: ConsultaMinima<Pagina<T>>;
   etiqueta: string;
@@ -96,6 +97,8 @@ export function ListaPaginada<T>({
   alActivarFila?: (fila: T) => void;
   /** Aviso sobre la tabla, solo cuando hay filas. */
   encima?: (d: Pagina<T>) => ReactNode;
+  /** Para las que no caben a 1024 px: se desplaza la tabla y no la página (`Tabla`). */
+  desplazable?: boolean;
 }) {
   return (
     <EstadoConsulta consulta={consulta} queCargar={queCargar}>
@@ -105,7 +108,14 @@ export function ListaPaginada<T>({
         ) : (
           <div className="flex flex-col gap-4">
             {encima?.(d)}
-            <Tabla etiqueta={etiqueta} columnas={columnas} filas={d.items} claveFila={claveFila} alActivarFila={alActivarFila} />
+            <Tabla
+              etiqueta={etiqueta}
+              columnas={columnas}
+              filas={d.items}
+              claveFila={claveFila}
+              alActivarFila={alActivarFila}
+              desplazable={desplazable}
+            />
             <Paginador total={d.total} posicion={d.posicion} limite={d.limite || LIMITE_PAGINA} alCambiar={alPaginar} />
           </div>
         )

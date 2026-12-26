@@ -665,6 +665,7 @@ function BultosHoja({ hoja, puedeDesasignar }: { hoja: Hoja; puedeDesasignar: bo
                   columnas={columnas(puedeDesasignar)}
                   filas={hoja.asignados}
                   claveFila={(b) => b.bulto_id}
+                  desplazable
                 />
               ),
           },
@@ -684,6 +685,7 @@ function BultosHoja({ hoja, puedeDesasignar }: { hoja: Hoja; puedeDesasignar: bo
                   columnas={columnas(false)}
                   filas={hoja.recibidos}
                   claveFila={(b) => b.bulto_id}
+                  desplazable
                 />
               ),
           },

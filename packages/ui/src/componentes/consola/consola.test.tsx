@@ -75,9 +75,9 @@ describe("Tabla con subtítulo y desplazable", () => {
     expect(otroTitulo!.className).not.toContain("sticky");
     const [celda, otraCelda] = within(tabla).getAllByRole("cell");
     expect(celda!.className).toContain("sticky left-0");
-    expect(celda!.className).toContain("bg-white");
-    expect(celda!.className).toContain("group-hover:bg-paper");
-    expect(celda!.closest("tr")!.className).toContain("group");
+    // La tabla va sobre el fondo de la página (paper): la celda fija no puede pintarse de otro color.
+    expect(celda!.className).toContain("bg-paper");
+    expect(celda!.className).not.toContain("bg-white");
     expect(otraCelda!.className).not.toContain("sticky");
   });
 

@@ -580,6 +580,8 @@ describe("Plazo de entrega en el armado (4.3, D-14)", () => {
     abrir();
     const asignados = await screen.findByRole("table", { name: "Bultos asignados" });
     expect(within(asignados).getByRole("columnheader", { name: "Plazo de entrega" })).toBeInTheDocument();
+    // Con el plazo, la tabla no cabe a 1024 px: se desplaza ella, no la página.
+    expect(screen.getByRole("region", { name: "Bultos asignados" })).toContainElement(asignados);
     const [, vencido, sinPlazo, terminal] = within(asignados).getAllByRole("row");
     expect(within(vencido!).getByText("Vencido")).toBeInTheDocument();
     expect(within(vencido!).getByText("venció hace 2 h")).toBeInTheDocument();
@@ -590,6 +592,7 @@ describe("Plazo de entrega en el armado (4.3, D-14)", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Recibidos por el repartidor (1)" }));
     const recibidos = screen.getByRole("table", { name: "Bultos recibidos por el repartidor" });
     expect(within(recibidos).getByRole("columnheader", { name: "Plazo de entrega" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Bultos recibidos por el repartidor" })).toContainElement(recibidos);
     expect(within(recibidos).getByText("Por vencer")).toBeInTheDocument();
   });
 });
