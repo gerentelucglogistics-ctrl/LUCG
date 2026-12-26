@@ -144,9 +144,23 @@ solo en el formato del texto; se dejó el del repositorio.
 - `pnpm --filter web build`: error de tipos en una prueba de la fase. Corregido en `f2ce10f0`.
 - `rutas.spec` (vehículos), que había fallado en el plan 30 por datos viejos: sus pruebas pasan sobre la base nueva.
 
+### Después del plan 31, antes del ciclo 1 (código en `e9ee3980`)
+
+Sobre la base ya sembrada y usada por los e2e, no recién creada.
+
+| Comprobación | Resultado |
+|---|---|
+| API completa en `2e39fa16`, con `tramos.py` definitivo | 8.537 en verde, 3 saltadas, **5 fallos por los datos de la base** (abajo) |
+| `pnpm --filter web test`, `typecheck`, `lint`, build de web | 1.602 en verde; 0, 0 y 0 |
+| Playwright `local-driver` y `local-driver-webkit`, app compilada | 33 en verde, 1 saltada (escenario solo de WebKit) |
+
+Los cinco fallos: `test_pendientes_sin_repartidores`, que pide una base sin repartidores y pasa sobre la recién creada; y
+cuatro de `test_migracion_0011.py`, cuyo auxiliar borraba a los superadministradores y chocaba con la llave foránea de
+`pqr`. El auxiliar ahora les quita el rol (`e9ee3980`): las 43 del archivo pasan. La suite completa no se repitió después;
+la corre CI sobre una base vacía.
+
 ### No comprobado aquí
 
-- Proyectos `local-driver`, `local-driver-webkit`, `preview` y `dev` de Playwright; el semáforo de la app en un navegador o
-  un teléfono.
+- Proyectos `preview` y `dev` de Playwright; el semáforo de la app a la vista, en un navegador o un teléfono.
 - Lighthouse, lector de pantalla y el aspecto a 412, 1024 y 1440 px después de los arreglos. El foco del envío solo se
   probó en jsdom.
