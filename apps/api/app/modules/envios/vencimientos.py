@@ -19,6 +19,8 @@ from typing import Any, Literal, cast, get_args
 from app.modules.envios.plazos import BOGOTA
 
 Rango = Literal["0", "1", "2", "3-5", "6+"]
+#: Códigos del semáforo, los mismos de `NivelSemaforo` en `packages/ui`.
+Nivel = Literal["ok", "alerta", "error"]
 
 # (etiqueta, desde, hasta) en días calendario de Bogotá; `hasta` None = sin tope.
 # Cubren cada entero >= 0 exactamente una vez.
@@ -58,6 +60,29 @@ def rango_de(dias: int) -> Rango:
 def es_vencido(fecha_limite: datetime | None, ahora: datetime) -> bool:
     """Estricto (D-01): vence después de la fecha límite, no en ella. Sin fecha límite no vence (D-04)."""
     return fecha_limite is not None and fecha_limite < ahora
+
+
+def amarillo_desde(limite: datetime | None, horas: int) -> datetime | None:
+    """Instante desde el que el envío está por vencer (D-14 de 4.3); sin fecha límite, None."""
+    if limite is None:
+        return None
+    _exigir_zona(limite, "la fecha límite")
+    return limite - timedelta(hours=horas)
+
+
+def nivel(limite: datetime | None, amarillo_desde: datetime | None, ahora: datetime) -> Nivel | None:
+    """Semáforo de un plazo; sin fecha límite, None. La app repite esta comparación en `packages/ui` con la
+    misma tabla de casos (`plazo.casos.json`)."""
+    _exigir_zona(ahora, "ahora")
+    if limite is None:
+        return None
+    _exigir_zona(limite, "la fecha límite")
+    if es_vencido(limite, ahora):
+        return "error"
+    if amarillo_desde is None:
+        return "ok"
+    _exigir_zona(amarillo_desde, "el inicio del amarillo")
+    return "alerta" if amarillo_desde <= ahora else "ok"
 
 
 def vence_hoy(fecha_limite: datetime | None, ahora: datetime) -> bool:
