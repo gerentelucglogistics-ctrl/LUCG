@@ -200,7 +200,9 @@ function BloqueCorreos({ cuenta }: { cuenta: Ficha }) {
       <h2 id="correos-titulo" className="text-lg font-bold text-navy-900">
         Correos de notificación
       </h2>
-      <p className="text-sm text-muted">A estos correos llega el acta de recepción de cada relación de llegada.</p>
+      <p className="text-sm text-muted">
+        A estos correos llegan el acta de recepción, el aviso de las devoluciones y, si el contrato lo activa, el reporte diario.
+      </p>
       {!puedeEditar ? (
         cuenta.correos_notificacion.length === 0 ? (
           <p className="text-base text-ink">Sin correos de notificación.</p>

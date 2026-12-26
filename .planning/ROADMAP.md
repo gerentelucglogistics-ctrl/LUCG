@@ -50,7 +50,7 @@ Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPho
 ## H4 Cierre del MVP (sem 16–18) — R50–R54
 
 - [x] 4.1 Devoluciones a aliado y a IMILE con acta
-- [ ] 4.2 Reporte diario a cuentas; exportación de facturables
+- [x] 4.2 Reporte diario a cuentas; exportación de facturables
 - [ ] 4.3 PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 - [ ] 4.4 Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
 
@@ -936,7 +936,7 @@ Plans:
 
 Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 21/22 plans executed
+**Plans:** 22/22 plans complete
 
 Plans:
 
@@ -961,19 +961,53 @@ Plans:
 - [x] 04.1-19-PLAN.md — (ola 14) confirmar el recibo en la consola
 - [x] 04.1-20-PLAN.md — (ola 15) e2e del flujo completo, con 20 bultos y 19 recibidos
 - [x] 04.1-21-PLAN.md — (ola 16) suite local desde cero, ciclo 1 en dev, migración y tope comprobados
-- [ ] 04.1-22-PLAN.md — (ola 17) trazabilidad, ciclo de documentos y promover-prod
+- [x] 04.1-22-PLAN.md — (ola 17) trazabilidad, ciclo de documentos y promover-prod
 
 ### Phase 4.2: Reporte diario a cuentas; exportación de facturables
 
 **Hito**: H4 Cierre del MVP
-**Goal**: Reporte diario a cuentas; exportación de facturables
+**Goal**: Cada cuenta activa recibe por correo, a las 7:00 de Bogotá, el reporte del día anterior con sus totales y un Excel; y LUCG exporta y confirma la lista de envíos facturables de cada cuenta y mes.
 **Depends on**: Phase 4.1
-**Requirements**: TBD (hito H4: R50–R54)
+**Requirements**: R52 (solo el correo a la cuenta; queda parcial, D-18), R54 (solo su parte en el reporte diario; se completa en 4.3), R02 (ya completo; se agrega el interruptor del reporte)
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 4.2. Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
+  1. Un reporte por cuenta activa y día sale a las 7:00 de Bogotá con recibidos, entregados, con novedad, devueltos y pendientes; el correo lleva un solo Excel, y repetir el trabajo no duplica (D-01, D-05, D-06).
+  2. El Excel trae los movimientos con su causa y los pendientes con su vencimiento; las novedades muestran el teléfono de LUCG cuando está configurado, y lo registrado tarde sale una vez con su fecha real (D-02, D-03, D-04, D-09).
+  3. El reporte se enciende por cuenta en el contrato, apagado por defecto; avisa cuando faltan los datos del día y no envía correo si no hay nada que informar (D-07, D-08, D-19).
+  4. Cada reporte se recuenta desde los eventos por otra vía y la consola muestra si coincide o qué envíos no; el coordinador lo consulta y lo reenvía (D-05, D-17).
+  5. La lista de facturables tiene una fila por envío, con la fecha real del hecho; aparta lo corregido y los devueltos, y no lleva valores (D-10, D-11, D-12, D-13, D-16).
+  6. Un coordinador confirma la lista de una cuenta y un mes; queda fija con su huella, ningún envío entra en dos listas y lo tardío va al mes siguiente sin confirmar (D-14, D-15).
+  7. Todo funciona en dev, con un reporte real de las 7:00 en una cuenta de prueba, y la fase queda promovida a la espera de jaras97.
 
-**Plans**: TBD
+Compuerta del hito H4 (se mide en 4.4): diez días de conciliación sin diferencias; MVP en prod.
+
+**Plans:** 23/23 plans complete
+
+Plans:
+
+- [x] 04.2-01-PLAN.md — (ola 1) ADR-036, notas de dominio y legales, términos y permisos
+- [x] 04.2-02-PLAN.md — (ola 1) migración 0030 aplicada en local, RLS y tipos
+- [x] 04.2-03-PLAN.md — (ola 1) interruptor del reporte en el contrato y rechazo de DEVUELTO_REMITENTE (API)
+- [x] 04.2-04-PLAN.md — (ola 2) pasos de la historia de un envío: fecha del hecho facturable y estado al cierre
+- [x] 04.2-05-PLAN.md — (ola 2) base del módulo reportes: contenidos, configuración y cuentas activas
+- [x] 04.2-06-PLAN.md — (ola 3) contenido del reporte diario: movimientos, pendientes, totales y aviso de datos
+- [x] 04.2-07-PLAN.md — (ola 3) borrador de la lista de facturables y mes destino
+- [x] 04.2-08-PLAN.md — (ola 4) reconteo independiente desde los eventos
+- [x] 04.2-09-PLAN.md — (ola 4) Excel del reporte diario
+- [x] 04.2-10-PLAN.md — (ola 4) verificación previa y confirmación de la lista de facturables
+- [x] 04.2-11-PLAN.md — (ola 5) emisión congelada del reporte, foto única, concurrencia y último día de una cuenta apagada
+- [x] 04.2-12-PLAN.md — (ola 5) Excel de facturables
+- [x] 04.2-13-PLAN.md — (ola 6) correo del reporte diario, Excel guardado una vez y reenvío
+- [x] 04.2-14-PLAN.md — (ola 6) API de facturables
+- [x] 04.2-15-PLAN.md — (ola 7) trabajo de las 7:00, reconciliación y CLI para dev, con la lista de cuentas encendidas
+- [x] 04.2-16-PLAN.md — (ola 7) API del reporte diario
+- [x] 04.2-17-PLAN.md — (ola 8) cliente regenerado, consultas y textos
+- [x] 04.2-18-PLAN.md — (ola 9) interruptor en el formulario de contrato (consola)
+- [x] 04.2-19-PLAN.md — (ola 9) lista y detalle del reporte diario (consola)
+- [x] 04.2-20-PLAN.md — (ola 10) pantalla «Facturables» (consola)
+- [x] 04.2-21-PLAN.md — (ola 11) e2e del reporte diario y de facturables
+- [x] 04.2-22-PLAN.md — (ola 12) suite local desde cero, ciclo 1 en dev y migración comprobada
+- [x] 04.2-23-PLAN.md — (ola 13) reporte real de las 7:00, trazabilidad y promover-prod (no antes de las 07:30 de la mañana siguiente al 22)
 
 ### Phase 4.3: PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 

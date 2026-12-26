@@ -58,6 +58,8 @@ Un requisito se valida cuando su fase está verificada en dev (N07).
 
 - R24 Pendientes con antigüedad y vencimientos; multa estimada por contrato: validado en la fase 1.3 (gsd-verifier passed, 2026-12-06).
 - R25 Controles de calidad configurables sobre entregas importadas: validado en la fase 1.3 (gsd-verifier passed, 2026-12-06).
+- R50 Lotes de devolución con acta: verificado en dev en la fase 4.1 (2026-12-25; gsd-verifier `human_needed`: la lectura del acta
+  firmada en papel queda pendiente de campo).
 
 ### Active
 Todos los de `.planning/REQUIREMENTS.md` (R01–R75, N01–N08), en el orden de hitos de `.planning/ROADMAP.md`.
@@ -78,6 +80,8 @@ Ver «Fuera de alcance (hasta H6)» arriba.
 | Un solo repo; el sitio público vive en `apps/site` (ADR-007) | Una identidad, un CI, activos en la cuenta de LUCG | — Pendiente |
 | Ambientes dev (`dev`) y prod (`main`, fusión a mano) (ADR-008) | El peor error del agente queda en dev | — Pendiente |
 | Derivados recalculables con huella y marca de agua (ADR-015, fase 1.3) | Los hallazgos de calidad se recalculan por (cuenta, día) sin tocar eventos; tras importar, cada 15 min y a mano | ✓ Verificado en dev (1.3) |
+| Devolución por lote, con acta congelada al cerrar y tope de 250 bultos (ADR-035, fase 4.1) | El acta firmada debe coincidir con lo que salió; el tope mantiene el recibo por debajo de 30 s | ✓ Verificado en dev con 20 bultos (4.1) |
+| Reporte diario y lista de facturables congelados con su contenido y su huella; reconteo por otra vía (ADR-036, fase 4.2) | Lo que recibió la cuenta y lo que se va a cobrar no cambia después; un error de cálculo se ve | ✓ Verificado en dev con un reporte real de las 7:00 (4.2) |
 
 ## Evolution
 Este documento se actualiza al cerrar cada fase y cada hito.
@@ -89,4 +93,4 @@ existentes); una decisión nueva entra en Key Decisions y, si es de arquitectura
 **Al cerrar cada hito:** se revisan todas las secciones, el Core Value y las razones de Fuera de alcance.
 
 ---
-*Última actualización: 2026-12-06, al cerrar la fase 1.3.*
+*Última actualización: 2026-12-26, al cerrar la fase 4.2.*

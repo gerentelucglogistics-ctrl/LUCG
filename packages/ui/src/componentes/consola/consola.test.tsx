@@ -193,4 +193,15 @@ describe("ListaVerificacion", () => {
     expect(within(lista).getAllByText("Bloquea el cierre")).toHaveLength(1);
     expect(lista.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(4);
   });
+
+  it("con `textoBloqueo`, el pendiente que bloquea dice ese texto", () => {
+    render(
+      <ListaVerificacion
+        textoBloqueo="Bloquea la confirmación"
+        items={[{ clave: "a", texto: "El mes aún no termina", cumplido: false, bloquea: true }]}
+      />,
+    );
+    expect(screen.getByText("Bloquea la confirmación")).toBeInTheDocument();
+    expect(screen.queryByText("Bloquea el cierre")).not.toBeInTheDocument();
+  });
 });

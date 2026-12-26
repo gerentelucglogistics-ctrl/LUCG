@@ -15,10 +15,16 @@ export type PropsListaVerificacion = {
   items: ItemVerificacion[];
   /** Nombre accesible de la lista. */
   etiqueta?: string;
+  /** Marca del pendiente que bloquea. */
+  textoBloqueo?: string;
 };
 
 /** Lista de verificación previa (D-02 de 0.3): icono más texto «Cumplido:»/«Pendiente:» para lectores de pantalla. */
-export function ListaVerificacion({ items, etiqueta = "Verificación previa" }: PropsListaVerificacion) {
+export function ListaVerificacion({
+  items,
+  etiqueta = "Verificación previa",
+  textoBloqueo = "Bloquea el cierre",
+}: PropsListaVerificacion) {
   return (
     <ul aria-label={etiqueta} className="flex flex-col gap-3">
       {items.map((item) => {
@@ -35,7 +41,7 @@ export function ListaVerificacion({ items, etiqueta = "Verificación previa" }: 
                 {item.texto}
                 {!item.cumplido && item.bloquea ? (
                   <span className="ml-2 inline-flex h-6 items-center rounded-full bg-estado-error-fondo px-2 text-sm font-bold text-ink">
-                    Bloquea el cierre
+                    {textoBloqueo}
                   </span>
                 ) : null}
               </span>

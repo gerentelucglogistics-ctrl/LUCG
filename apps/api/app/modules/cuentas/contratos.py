@@ -49,8 +49,7 @@ from app.modules.cuentas.esquemas import (
     OpcionesContratoOut,
     ReceptorOpcionOut,
 )
-from app.modules.cuentas.reglas import FormatoReporte, ReglasContrato
-from app.modules.envios.estados import EstadoOperativo
+from app.modules.cuentas.reglas import ESTADOS_FACTURABLES, FormatoReporte, ReglasContrato
 from app.modules.envios.vencimientos import TipoMulta
 
 OBJETO_CONTRATO = "contrato"
@@ -148,7 +147,7 @@ def opciones_contrato(s: Session) -> OpcionesContratoOut:
         defecto=ReglasContrato().model_dump(mode="json"),
         esquema=ReglasContrato.model_json_schema(),
         receptores=[ReceptorOpcionOut(codigo=r["codigo"], nombre=r["nombre"]) for r in receptores],
-        estados_facturables=[e.value for e in EstadoOperativo],
+        estados_facturables=list(ESTADOS_FACTURABLES),
         tipos_multa=list(get_args(TipoMulta)),
         plantillas_formato=list(get_args(FormatoReporte.model_fields["plantilla"].annotation)),
         modalidades=list(get_args(ModalidadLegal)),

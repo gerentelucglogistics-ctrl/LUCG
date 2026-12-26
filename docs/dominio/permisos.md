@@ -86,6 +86,10 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | devoluciones.armar | ✓ | ✓ | ✓ |  |  |  |  |
 | devoluciones.decidir | ✓ | ✓ |  |  |  |  |  |
 | devoluciones.confirmar | ✓ | ✓ |  |  |  |  |  |
+| reportes.ver | ✓ | ✓ |  |  |  |  |  |
+| reportes.reenviar | ✓ | ✓ |  |  |  |  |  |
+| facturables.ver | ✓ | ✓ |  |  |  |  |  |
+| facturables.confirmar | ✓ | ✓ |  |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -220,6 +224,18 @@ las cuentas no ven lotes hasta el portal (5.2).
 - `devoluciones.confirmar`: registrar el recibo con el acta firmada, resolver sus diferencias y reenviar el correo
   (superadministrador, coordinador). Exige además `envios.confirmar_devolucion`, o `envios.siniestro` si se
   declara el siniestro.
+
+## Permisos de reportes y facturables (fase 4.2)
+
+D-05 y D-14 de la fase 4.2 (ADR-036 §10). Todos son solo internos (ámbito `lucg`): la cuenta recibe el reporte por
+correo y no consulta reportes ni listas en la plataforma hasta el portal (5.2). Bodega y repartidor no los tienen.
+
+- `reportes.ver`: ver la lista y el detalle del reporte diario y descargar su Excel (superadministrador, coordinador).
+- `reportes.reenviar`: reenviar el correo de un reporte (superadministrador, coordinador).
+- `facturables.ver`: ver la lista de facturables y descargar su Excel, en borrador o confirmada (superadministrador,
+  coordinador).
+- `facturables.confirmar`: confirmar la lista de facturables de una cuenta y un mes (superadministrador, coordinador).
+- El interruptor del reporte diario vive en el contrato y usa `contratos.editar`, sin permiso nuevo.
 
 ## Permisos por evento
 

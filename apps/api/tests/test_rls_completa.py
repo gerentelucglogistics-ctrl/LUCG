@@ -119,6 +119,10 @@ SOLO_INTERNAS: dict[str, str] = {
     "lote_devolucion_bultos": "los lotes los ve la cuenta desde 5.2 (ADR-035)",
     "recibos_devolucion": "los lotes los ve la cuenta desde 5.2 (ADR-035)",
     "recibo_devolucion_bultos": "los lotes los ve la cuenta desde 5.2 (ADR-035)",
+    "reportes_diarios": "el portal es de 5.2 (ADR-036)",
+    "reporte_diario_eventos": "el portal es de 5.2 (ADR-036)",
+    "listas_facturables": "el portal es de 5.2 (ADR-036)",
+    "lista_facturable_envios": "el portal es de 5.2 (ADR-036)",
 }
 
 #: Vistas y vistas materializadas permitidas en `app` (ninguna: una vista saltaría la RLS de sus tablas).

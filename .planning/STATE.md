@@ -2,38 +2,63 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-current_phase: 4.1
-current_phase_name: Devoluciones a aliado y a IMILE con acta
-current_plan: 22
+current_phase: 4.2
+current_phase_name: Reporte diario a cuentas; exportación de facturables
+current_plan: 23
 status: executing
-stopped_at: Fase 4.1 completada en dev; siguiente 4.2
-last_updated: "2026-12-24T18:34:55.387Z"
-last_activity: 2026-12-24
+stopped_at: Fase 4.2 completada en dev; falta la promoción; siguiente 4.3
+last_updated: "2026-12-26T12:40:00.000Z"
+last_activity: 2026-12-26
 progress:
   total_phases: 40
-  completed_phases: 24
-  total_plans: 365
-  completed_plans: 343
-  percent: 60
+  completed_phases: 26
+  total_plans: 388
+  completed_plans: 388
+  percent: 65
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev el 2026-12-24** (ADR-035): 22 planes en 17 olas,
-migración 0029 en dev por el ciclo 1 (PR #122). Sigue la 4.2 (reporte diario a cuentas y exportación de facturables).
-Trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
+**Fase 4.2 (Reporte diario a cuentas; exportación de facturables) completada en dev el 2026-12-26** (ADR-036): 23 planes en
+13 olas, con la migración 0030; ciclo 1 en el PR #126. El reporte real de las 7:00 del 2026-12-26 salió solo, una vez y con el
+reconteo en COINCIDE. Sigue la 4.3: `/clear` y `/gsd:discuss-phase 4.3`.
+
+- R52 queda parcial: solo correo, sin WhatsApp (D-18). R54 se completa en la 4.3. Apagar una cuenta rige desde el día
+  siguiente (D-19).
+- El reporte está apagado en todas las cuentas reales: no sale ningún correo hasta que alguien lo encienda en el contrato (D-07).
+- Los diez días de conciliación de la compuerta H4 se cuentan en la 4.4 (D-17).
+- Trazabilidad en `verificacion.md` de la fase; `04.2-VERIFICATION.md` sin fallos de código.
+
+Pendientes de jaras97 (no bloquean):
+
+- Poner el número de `TELEFONO_COORDINACION` en la API y el worker de prod. Mientras falte, el reporte sale sin teléfono.
+- Decidir el nombre visible del remitente del correo.
+- Preguntar a LUCG a qué hora carga el archivo de entregas de IMILE antes de encender esa cuenta: si es después de las 7:00,
+  las entregas salen un día tarde.
+- Encender cada cuenta cuando LUCG lo decida.
+
+**Fase nueva propuesta, la decide el desarrollador (no creada):** WhatsApp por enlace del reporte diario (`deferred-items.md`
+de 4.2).
+
+**Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev y promovida el 2026-12-25** (ADR-035): 22 planes
+en 17 olas, con la migración 0029; ciclos en los PR #122 y #123; promoción en el #124 (merge `a22271d`). Prod: run
+51733038850, success (2026-12-25, con la 0029).
+
+De la 4.1: trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
 
 - Pendientes de una persona (no bloquean, ninguno hecho): la regla del bulto que no aparece en bodega (ADR-035, límites),
   leer un acta firmada en papel (A5), un correo real de lote, revisar Sentry de dev y usar el lector en bodega.
+
 - Por confirmar (`riesgos-abiertos.md`): multa hasta el recibo (D-16), motivo CRC (A2), devolución desde diferencia,
   recaudo pendiente y corrección de un lote cerrado.
+
 - **Fase nueva propuesta, la decide el desarrollador (no creada):** bulto que no aparece en bodega: cerrar el lote sin él
   o declararlo perdido en bodega (`deferred-items.md` de 4.1).
 
 **Fase 3.5.2 (Contrato de API en e2e-dev, INSERTADA) completada en dev el 2026-12-24**: 7 planes en 6 olas, sin
-migraciones; ciclos en los PR #116, #117 y #118; promoción en el #119. Prod: run 51606956114, a la espera de jaras97.
+migraciones; ciclos en los PR #116, #117 y #118; promoción en el #119. Prod: run 51606956114, success (2026-12-25).
 La 4.1 ya se ejecutó (arriba).
 
 - El paso «Contrato de API (Schemathesis)» de e2e-dev prueba 127 operaciones (15 excluidas) con sesión y falla ante un 5xx:
@@ -675,22 +700,22 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 4.1 (Devoluciones a aliado y a IMILE con acta) — COMPLETADA EN DEV
-Plan: 22 of 22
-**Current Phase:** 4.1
-**Current Phase Name:** Devoluciones a aliado y a IMILE con acta
-**Current Plan:** 22
-**Total Plans in Phase:** 22
-**Status:** Fase 4.1 completada en dev
-**Last Activity:** 2026-12-24
-**Last Activity Description:** Fase 4.1 completada en dev; siguiente 4.2
+Phase: 4.2 (Reporte diario a cuentas; exportación de facturables) — COMPLETADA EN DEV
+Plan: 23 of 23
+**Current Phase:** 4.2
+**Current Phase Name:** Reporte diario a cuentas; exportación de facturables
+**Current Plan:** 23
+**Total Plans in Phase:** 23
+**Status:** Fase 4.2 completada en dev
+**Last Activity:** 2026-12-26
+**Last Activity Description:** Fase 4.2 completada en dev; siguiente 4.3
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-24T16:22:17.412Z
-**Stopped at:** Fase 4.1 completada en dev
+**Last session:** 2026-12-25T08:12:20.000Z
+**Stopped at:** Fase 4.2 completada en dev; siguiente 4.3
 **Resume File:** None
 
 ## Performance Metrics

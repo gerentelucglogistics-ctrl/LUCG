@@ -91,7 +91,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | R01 | 2.1 | Complete (fase 2.1 (verificacion.md): cuentas de los cuatro tipos con contratos versionados por vigencia, ADR-021; ver .planning/phases/02.1-cuentas-contratos-y-reglas-usuarios-y-roles-rls-completa/verificacion.md) |
-| R02 | 2.1 | Complete (fase 2.1 (verificacion.md): reglas del contrato validadas por ReglasContrato y FormatoReporte, ADR-021) |
+| R02 | 2.1 | Complete (fase 2.1 (verificacion.md): reglas del contrato validadas por ReglasContrato y FormatoReporte, ADR-021; la 4.2 agrega `envio_diario`, el interruptor del reporte) |
 | R03 | 2.1 | Complete (fase 2.1 (verificacion.md): roles internos y externos por permisos desde app.usuarios, ADR-020; RLS completa probada en CI y en dev) |
 | R10 | 1.1 | Complete (1.5: la consola busca cualquier envío por su referencia y muestra su detalle) |
 | R11 | 1.1 | Complete (1.5: línea de eventos del envío en hora de Bogotá en la consola) |
@@ -119,9 +119,9 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R45 | 3.3 | Complete (fase 3.3, ver verificacion.md de 3.3: .planning/phases/03.3-entrega/verificacion.md; la prueba en teléfonos reales es la compuerta H3 de 3.5; probado con teléfonos emulados en la compuerta H3 de 3.5; teléfono real pendiente (03.5-HUMAN-UAT.md)) |
 | R50 | 4.1 | Complete (fase 4.1, ver .planning/phases/04.1-devoluciones-a-aliado-y-a-imile-con-acta/verificacion.md; lectura del acta firmada en papel, pendiente de campo) |
 | R51 | H4 (fase por definir) | Pending |
-| R52 | H4 (fase por definir) | Pending |
+| R52 | Phase 4.2 (H4) | Partial (fase 4.2: correo; WhatsApp por enlace sin construir, D-18; avisos al destinatario en H5; no incluye la lista de facturables, que no tiene requisito propio) |
 | R53 | Phase 4.3 (H4) | Pending |
-| R54 | Phase 4.3 (H4) | Pending |
+| R54 | Phase 4.3 (H4) | Pending (parte del reporte diario en 4.2; teléfono de coordinación pendiente de LUCG) |
 | R60 | H5 (fase por definir) | Pending |
 | R61 | H5 (fase por definir) | Pending |
 | R62 | H5 (fase por definir) | Pending |

@@ -118,6 +118,7 @@ test:
 	cd apps/api && uv run coverage report --include="app/modules/novedades/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/conflictos/*" --fail-under=100
 	cd apps/api && uv run coverage report --include="app/modules/devoluciones/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/reportes/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
 	pnpm test
 
@@ -174,6 +175,14 @@ custodia-dev *args:
 # Aceptación tácita de actas con reloj inyectado, solo dev (D-12, D-15 de 2.3); el CLI se niega en prod
 recepcion-dev *args:
 	./scripts/railway-dev.sh run --service worker -- sh -c 'cd apps/api && uv run python -m app.modules.recepcion.cli "$@"' recepcion {{args}}
+
+# Uso:
+#   just reportes-dev emitir --cuenta <uuid> --dia AAAA-MM-DD [--ahora <ISO-8601 con zona>]
+#   just reportes-dev estado [--cuenta <uuid>] --dia AAAA-MM-DD
+#   just reportes-dev encendidas   (código 4 si hay encendida una cuenta que no es de prueba)
+# Reporte diario a mano, solo dev (D-05, D-06 de 4.2); el CLI se niega en prod
+reportes-dev *args:
+	./scripts/railway-dev.sh run --service worker -- sh -c 'cd apps/api && uv run python -m app.modules.reportes.cli "$@"' reportes {{args}}
 
 # Humo contra un entorno: just smoke dev | prod
 smoke entorno:

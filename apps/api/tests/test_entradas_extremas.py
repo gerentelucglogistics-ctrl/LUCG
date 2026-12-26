@@ -33,6 +33,7 @@ from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion import router as router_recepcion
 from app.modules.recepcion.esquemas import RelacionOut
+from app.modules.reportes import router_diarios
 from tests.devoluciones.ayudas_recibo import JPEG, Consola, consola_de, crear_lote, recibo
 from tests.dispositivos.conftest import actores, cabeceras_telefono, principal_de, telefono_registrado
 from tests.entregas.conftest import EntregaLista, FabricaEntrega, en_poder, entrega_lista, registrar_salida
@@ -803,3 +804,214 @@ def test_id_inexistente_en_el_cuerpo_de_devoluciones(
     assert r.status_code == 404
     abierto = crear_lote(sesion_lucg, actores, estado="ABIERTO")
     assert devoluciones("POST", f"/lotes/{abierto.id}/bultos/{_NADIE}/retiro").status_code == 404
+
+
+# --- reportes y facturables (fase 4.2) --------------------------------------------------------------------
+
+_DIARIOS = "/api/v1/reportes/diarios"
+_FACTURABLES = "/api/v1/facturables"
+_HUELLA = "a" * 64
+
+#: Las rutas de la fase con sus parámetros de ruta.
+_RUTAS_4_2: list[tuple[str, str]] = [
+    ("GET", _DIARIOS),
+    ("GET", f"{_DIARIOS}/cuentas"),
+    ("GET", f"{_DIARIOS}/{{reporte_id}}"),
+    ("GET", f"{_DIARIOS}/{{reporte_id}}/excel"),
+    ("POST", f"{_DIARIOS}/{{reporte_id}}/notificacion"),
+    ("GET", f"{_FACTURABLES}/cuentas"),
+    ("GET", f"{_FACTURABLES}/{{cuenta_id}}/meses"),
+    ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}"),
+    ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/por-revisar"),
+    ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/excel"),
+    ("POST", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/confirmacion"),
+]
+
+
+def _pedir_4_2(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    metodo: str,
+    ruta: str,
+    *,
+    cuenta: str = _NADIE,
+    periodo: str = "2026-11",
+    reporte: str = _NADIE,
+) -> httpx.Response:
+    url = ruta.format(cuenta_id=cuenta, periodo=periodo, reporte_id=reporte)
+    cuerpo = {"huella": _HUELLA} if url.endswith("/confirmacion") else None
+    r: httpx.Response = api.request(metodo, url, json=cuerpo, headers=cabeceras("coordinador"))
+    return r
+
+
+def test_la_tabla_cubre_todas_las_rutas_de_reportes_y_facturables() -> None:
+    from app.main import app
+
+    rutas = {
+        (metodo.upper(), ruta)
+        for ruta, metodos in app.openapi()["paths"].items()
+        if ruta.startswith((_DIARIOS, _FACTURABLES))
+        for metodo in metodos
+    }
+    assert rutas == set(_RUTAS_4_2)
+
+
+@pytest.fixture
+def reenvio_en_la_prueba(sesion_lucg: Session) -> Iterator[None]:
+    """El reenvío abre su propia sesión: aquí es la de la prueba."""
+    from app.main import app
+
+    app.dependency_overrides[router_diarios.sesion_sin_transaccion] = lambda: sesion_lucg
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(router_diarios.sesion_sin_transaccion, None)
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), [r for r in _RUTAS_4_2 if "{" in r[1]], ids=str)
+@pytest.mark.parametrize("malo", ["abc", "%00", "%ED%A0%80", "9999-12"])
+def test_id_que_no_es_uuid_en_la_fase_4_2_422(
+    api: TestClient, cabeceras: Cabeceras, reenvio_en_la_prueba: None, metodo: str, ruta: str, malo: str
+) -> None:
+    r = _pedir_4_2(api, cabeceras, metodo, ruta, cuenta=malo, reporte=malo)
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), [r for r in _RUTAS_4_2 if "{" in r[1]], ids=str)
+def test_id_inexistente_en_la_fase_4_2_404(
+    api: TestClient, cabeceras: Cabeceras, reenvio_en_la_prueba: None, metodo: str, ruta: str
+) -> None:
+    r = _pedir_4_2(api, cabeceras, metodo, ruta)
+
+    assert r.status_code == 404, r.text
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), [r for r in _RUTAS_4_2 if "{periodo}" in r[1]], ids=str)
+@pytest.mark.parametrize("periodo", ["9999-12", "0000-00", "2026-13", "2026-11%00", "%ED%A0%80", "x" * 500])
+def test_mes_extremo_422(api: TestClient, cabeceras: Cabeceras, metodo: str, ruta: str, periodo: str) -> None:
+    r = _pedir_4_2(api, cabeceras, metodo, ruta, periodo=periodo)
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize(
+    "ruta", [_DIARIOS, f"{_FACTURABLES}/{{cuenta_id}}/2026-11/por-revisar"], ids=["diarios", "por-revisar"]
+)
+@pytest.mark.parametrize(
+    "consulta",
+    ["posicion=-1", f"posicion={2**63}", f"posicion={'9' * 5000}", "posicion=%00", "limite=0", "limite=501"],
+    ids=["negativa", "bigint", "enorme", "nul", "limite-0", "limite-501"],
+)
+def test_pagina_fuera_de_rango_422(
+    api: TestClient, cabeceras: Cabeceras, cuenta_directo: uuid.UUID, ruta: str, consulta: str
+) -> None:
+    url = f"{ruta.format(cuenta_id=cuenta_directo)}?{consulta}"
+
+    r = api.get(url, headers=cabeceras("coordinador"))
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("filtro", ["cuenta_id", "estado", "reconteo"])
+@pytest.mark.parametrize("valor", ["MARCA-SECRETA%00", "MARCA-SECRETA%ED%A0%80", "x" * 2000])
+def test_filtro_extremo_del_reporte_diario_422(
+    api: TestClient, cabeceras: Cabeceras, filtro: str, valor: str
+) -> None:
+    r = api.get(f"{_DIARIOS}?{filtro}={valor}", headers=cabeceras("coordinador"))
+
+    assert r.status_code == 422, r.text
+    assert "MARCA-SECRETA" not in r.text
+
+
+def test_la_ultima_posicion_posible_de_los_reportes_200(api: TestClient, cabeceras: Cabeceras) -> None:
+    url = f"{_DIARIOS}?posicion={2**63 - 1}&limite=500"
+
+    r = api.get(url, headers=cabeceras("coordinador"))
+
+    assert (r.status_code, r.json()["items"]) == (200, [])
+
+
+@pytest.mark.parametrize(
+    "cuerpo",
+    [
+        {"huella": NUL},
+        {"huella": SUSTITUTO},
+        {"huella": _HUELLA + "\x00"},
+        {"huella": _HUELLA, NUL: 1},
+        {"huella": _HUELLA, SUSTITUTO: 1},
+        {"huella": {SUSTITUTO: SUSTITUTO}},
+        SUSTITUTO,
+    ],
+    ids=["nul", "sustituto", "nul-al-final", "campo-nul", "campo-sustituto", "objeto", "cadena"],
+)
+def test_huella_extrema_al_confirmar_422(
+    api: TestClient, cabeceras: Cabeceras, cuenta_directo: uuid.UUID, cuerpo: Any
+) -> None:
+    url = f"{_FACTURABLES}/{cuenta_directo}/2026-11/confirmacion"
+
+    r = _enviar_json(api, "POST", url, cabeceras("coordinador"), cuerpo)
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize(
+    ("clave", "esperado"),
+    [(b"MARCA-SECRETA\x00", 422), (b"x" * 5000, 400), (b"", 400)],
+    ids=["nul", "larga", "vacia"],
+)
+@pytest.mark.parametrize("ruta", ["reenvio", "confirmacion"])
+def test_clave_extrema_4xx(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    reenvio_en_la_prueba: None,
+    ruta: str,
+    clave: bytes,
+    esperado: int,
+) -> None:
+    url, cuerpo = _escritura_4_2(sesion_lucg, cuenta_directo, ruta)
+    h: dict[str, Any] = {**cabeceras("coordinador", clave=None), "Idempotency-Key": clave}
+
+    r = api.post(url, json=cuerpo, headers=h)
+
+    assert r.status_code == esperado, r.text
+    assert "MARCA-SECRETA" not in r.text
+
+
+@pytest.mark.parametrize("ruta", ["reenvio", "confirmacion"])
+def test_clave_con_bytes_de_un_sustituto_no_da_5xx(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    reenvio_en_la_prueba: None,
+    ruta: str,
+) -> None:
+    """Una cabecera se lee en latin-1: esos bytes son tres caracteres que Postgres sí guarda."""
+    url, cuerpo = _escritura_4_2(sesion_lucg, cuenta_directo, ruta)
+    h: dict[str, Any] = {**cabeceras("coordinador", clave=None), "Idempotency-Key": b"\xed\xa0\x80"}
+
+    r = api.post(url, json=cuerpo, headers=h)
+
+    assert r.status_code < 500, r.text
+
+
+def _escritura_4_2(s: Session, cuenta: uuid.UUID, ruta: str) -> tuple[str, dict[str, str] | None]:
+    """Una escritura de la fase que llega hasta guardar la clave: el reenvío de un reporte que existe y con
+    qué enviarlo, o la confirmación de una huella cualquiera."""
+    if ruta == "confirmacion":
+        return f"{_FACTURABLES}/{cuenta}/2026-11/confirmacion", {"huella": _HUELLA}
+    s.execute(
+        text("update app.cuentas set correos_notificacion = array['a@x.test'] where id = :c"), {"c": cuenta}
+    )
+    reporte = s.execute(
+        text(
+            "insert into app.reportes_diarios (cuenta_id, dia, contenido, huella, totales, con_contenido,"
+            " datos_hasta, datos_incompletos) values (:c, '2026-11-01', '{}', :h, '{}', true, now(), false)"
+            " returning id"
+        ),
+        {"c": cuenta, "h": _HUELLA},
+    ).scalar_one()
+    return f"{_DIARIOS}/{reporte}/notificacion", None
