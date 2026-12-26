@@ -1035,17 +1035,17 @@ Plans:
 - [x] 04.3-04-PLAN.md — (ola 2) semáforo, tarjeta y tabla en `packages/ui`
 - [x] 04.3-05-PLAN.md — (ola 2) registro, plazo y ficha de la PQR (API)
 - [x] 04.3-06-PLAN.md — (ola 2) lectura de indicadores medida con volumen sintético
-- [ ] 04.3-07-PLAN.md — (ola 3) tramos, fórmulas y propiedades de los indicadores
-- [ ] 04.3-08-PLAN.md — (ola 3) notas, respuesta con adjunto, reapertura y corrección (API)
+- [x] 04.3-07-PLAN.md — (ola 3) tramos, fórmulas y propiedades de los indicadores
+- [x] 04.3-08-PLAN.md — (ola 3) notas, respuesta con adjunto, reapertura y corrección (API)
 - [x] 04.3-09-PLAN.md — (ola 2) filtros y semáforo en novedades (API)
 - [ ] 04.3-10-PLAN.md — (ola 4) siniestro desde la PQR (API)
 - [ ] 04.3-11-PLAN.md — (ola 4) consulta de indicadores por rango y cuenta (API)
-- [ ] 04.3-12-PLAN.md — (ola 3) pendientes, contador y resumen del tablero (API)
+- [x] 04.3-12-PLAN.md — (ola 3) pendientes, contador y resumen del tablero (API)
 - [ ] 04.3-13-PLAN.md — (ola 5) lista y rutas de PQR
 - [ ] 04.3-14-PLAN.md — (ola 4) plazo y PQR en el detalle del envío (API)
 - [ ] 04.3-15-PLAN.md — (ola 5) Excel de indicadores
-- [ ] 04.3-16-PLAN.md — (ola 3) R54 de punta a punta, del teléfono al Excel
-- [ ] 04.3-17-PLAN.md — (ola 3) plazo en la hoja de ruta y en la ruta del teléfono (API)
+- [x] 04.3-16-PLAN.md — (ola 3) R54 de punta a punta, del teléfono al Excel
+- [x] 04.3-17-PLAN.md — (ola 3) plazo en la hoja de ruta y en la ruta del teléfono (API)
 - [ ] 04.3-18-PLAN.md — (ola 6) rutas de operación y cobertura exigida
 - [ ] 04.3-19-PLAN.md — (ola 7) cliente generado y contrato de API con tope medido
 - [ ] 04.3-20-PLAN.md — (ola 8) hooks y textos de la consola
