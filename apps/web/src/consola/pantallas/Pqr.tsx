@@ -347,7 +347,16 @@ function FormularioNota({ id, permitida }: { id: string; permitida: boolean }) {
 
   const error = enviar.isError ? <Aviso tipo="error">{textoErrorPqr(enviar.error, T.falloNota)}</Aviso> : null;
   // Si otra persona la cerró mientras se escribía, el rechazo se dice aunque el formulario ya no esté.
-  if (!permitida) return error;
+  // Sin permiso y con algo escrito, queda a la vista para copiarlo.
+  if (!permitida) {
+    if (texto.trim() === "") return error;
+    return (
+      <div className="flex flex-col gap-3">
+        <AreaTexto etiqueta={T.nota} ayuda={T.notaSoloLectura} value={texto} readOnly />
+        {error}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-3">
       <AreaTexto

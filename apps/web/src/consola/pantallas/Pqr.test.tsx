@@ -352,6 +352,22 @@ describe("Detalle de la PQR: agregar una nota", () => {
     expect(a).toBe(b);
   });
 
+  it("si otra persona la cierra, lo escrito queda a la vista para copiarlo (4.3, M-2)", async () => {
+    POST.mockImplementation(async () => {
+      pqr = ficha({ estado: "CERRADA", acciones_permitidas: ["REABRIR"] });
+      return { error: { title: "PQR_CERRADA" }, response: new Response(null, { status: 409 }) };
+    });
+    montar();
+    await titulo();
+    fireEvent.change(nota(), { target: { value: "Se llamó dos veces" } });
+    await agregar();
+    expect(await screen.findByText("La PQR ya no admite notas. Copia el texto si lo necesitas.")).toBeInTheDocument();
+    expect(screen.getByText("La PQR ya está cerrada. Revisa cómo quedó.")).toBeInTheDocument();
+    expect(nota()).toHaveValue("Se llamó dos veces");
+    expect(nota()).toHaveAttribute("readonly");
+    expect(screen.queryByRole("button", { name: "Agregar nota" })).not.toBeInTheDocument();
+  });
+
   it("en una CERRADA no hay formulario", async () => {
     pqr = ficha({
       estado: "CERRADA",

@@ -233,6 +233,7 @@ export const TEXTOS_DETALLE_PQR = {
   seccionInvestigacion: "Investigación",
   nota: "Nota",
   ayudaNota: "Una nota no se edita ni se borra.",
+  notaSoloLectura: "La PQR ya no admite notas. Copia el texto si lo necesitas.",
   seccionRespuestas: "Respuestas",
   aTiempo: "A tiempo",
   fueraDePlazo: "Fuera del plazo",
