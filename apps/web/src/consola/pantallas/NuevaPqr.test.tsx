@@ -303,6 +303,29 @@ describe("Registrar PQR: el envío", () => {
     expect(await screen.findByRole("button", { name: "Quitar el envío LUCG-000456" })).toBeInTheDocument();
   });
 
+  it("con teclado, el foco sigue al envío elegido y vuelve a la búsqueda al quitarlo (4.3, M-3)", async () => {
+    montar();
+    await userEvent.type(campo("Guía o referencia"), "LUCG-000123{Enter}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Quitar el envío LUCG-000123" })).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(campo("Guía o referencia")).toHaveFocus());
+  });
+
+  it("al elegir entre varios el foco pasa a «Quitar»; el envío precargado no lo roba", async () => {
+    envios.e2 = envio({ id: "e2", guia_lucg: "LUCG-000456" });
+    resolver = {
+      data: { resultado: "AMBIGUO", candidatos: [candidato("e1", "LUCG-000123"), candidato("e2", "LUCG-000456")] },
+    };
+    const { unmount } = montar(CON_ENVIO);
+    await screen.findByRole("button", { name: "Quitar el envío LUCG-000123" });
+    expect(document.body).toHaveFocus();
+    unmount();
+    montar();
+    await buscar("PED-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Elegir el envío LUCG-000456" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Quitar el envío LUCG-000456" })).toHaveFocus());
+  });
+
   it("ninguno y fallo de red dicen cosas distintas, y «Buscar» repite", async () => {
     resolver = { error: { title: "NO_ENCONTRADO" }, response: { status: 404 } };
     montar();

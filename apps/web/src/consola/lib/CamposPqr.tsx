@@ -1,4 +1,5 @@
 import { Aviso, Boton, Campo, Esqueleto, GrupoOpciones, InsigniaEstado, Selector } from "@lucg/ui";
+import { useEffect, useRef, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useCuentasAdmin, useEnvio, usePqrs } from "./consultas";
 import { ELIGE, llevaValor, NINGUNA, opciones, type useBuscadorEnvio } from "./datosPqr";
@@ -118,6 +119,25 @@ export function SeccionEnvio({
   const pqrs = usePqrs({ envio_id: envioId ?? undefined, estado: "sin_cerrar" }, { activo: envioId !== null });
   const cuentaDe = (id: string) => cuentas.data?.find((c) => c.id === id);
 
+  // Elegir y quitar desmontan lo que tenía el foco: pasa al control que lo reemplaza. Solo tras una acción de la
+  // persona: un envío precargado o una ficha recargada no lo mueven.
+  const raiz = useRef<HTMLDivElement>(null);
+  const moverFoco = useRef(false);
+  useEffect(() => {
+    // Se espera a la ficha: el nombre de «Quitar el envío…» lleva la guía.
+    if (!moverFoco.current || (envioId !== null && !envio.data && !envio.isError)) return;
+    moverFoco.current = false;
+    raiz.current?.querySelector<HTMLElement>(envioId === null ? "input" : "button")?.focus();
+  }, [envioId, envio.data, envio.isError]);
+  function elegirConFoco(id: string | null) {
+    moverFoco.current = true;
+    elegir(id);
+  }
+  function buscarConFoco(e: FormEvent) {
+    moverFoco.current = true;
+    buscar(e);
+  }
+
   const noEncontrado = (e: unknown) => e instanceof ErrorApi && e.status === 404;
   const falloBusqueda = (e: unknown) => (
     <Aviso tipo={noEncontrado(e) ? "info" : "error"}>{noEncontrado(e) ? T.envioNoEncontrado : T.falloBuscar}</Aviso>
@@ -129,7 +149,7 @@ export function SeccionEnvio({
     // Al cambiar de envío la consulta conserva lo anterior: eso no habla de este.
     const abierta = pqrs.isPlaceholderData ? undefined : pqrs.data?.filas.find((p) => p.id !== excepto);
     return (
-      <div className="flex flex-col gap-3">
+      <div ref={raiz} className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3 text-base text-ink">
           {elegido ? (
             <>
@@ -143,7 +163,7 @@ export function SeccionEnvio({
           <Boton
             variante="secundario"
             aria-label={elegido ? T.nombreQuitar(elegido.guia_lucg) : undefined}
-            onClick={() => elegir(null)}
+            onClick={() => elegirConFoco(null)}
           >
             {T.quitar}
           </Boton>
@@ -164,8 +184,8 @@ export function SeccionEnvio({
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <form onSubmit={buscar} className="flex flex-col gap-3 md:flex-row md:items-end">
+    <div ref={raiz} className="flex flex-col gap-3">
+      <form onSubmit={buscarConFoco} className="flex flex-col gap-3 md:flex-row md:items-end">
         <div className="md:flex-1">
           <Campo
             etiqueta={T.guiaOReferencia}
@@ -195,7 +215,7 @@ export function SeccionEnvio({
               <Boton
                 variante="secundario"
                 aria-label={T.nombreElegir(c.guia_lucg)}
-                onClick={() => elegir(c.envio_id)}
+                onClick={() => elegirConFoco(c.envio_id)}
               >
                 {T.elegir}
               </Boton>
