@@ -242,14 +242,21 @@ def test_conflicto_aplicado_con_otro_tramo_abierto_no_entrega_al_otro() -> None:
     assert (de_ana.cierre, de_beto.cierre) == (Cierre.ENTREGA, Cierre.SIN_ENTREGA)
 
 
+def _con_el_ultimo_hecho_a_las(
+    eventos: Sequence[Ev], hecho: datetime
+) -> tuple[tuple[Tramo, ...], tuple[Entrega, ...]]:
+    """El último evento se registra cuando dice su hora, pero ocurrió en `hecho`."""
+    h = historia(eventos, cuenta_id=CUENTA)
+    a_su_hora = replace(h, eventos=(*h.eventos[:-1], replace(h.eventos[-1], hecho_en=hecho)))
+    return tramos_y_entregas(_envio(a_su_hora), _identidades())
+
+
 def _sin_hoja_aplicada(
     previos: Sequence[Ev], hecho: datetime, conflicto_id: uuid.UUID = CONFLICTO
 ) -> tuple[tuple[Tramo, ...], tuple[Entrega, ...]]:
     """La entrega de Ana que el coordinador aplica a las 19:00, sin hoja en el conflicto."""
     aplicada = conflicto(DIA, COORDINADOR, None, hora=19, conflicto_id=conflicto_id)
-    h = historia([*previos, *aplicada], cuenta_id=CUENTA)
-    a_su_hora = replace(h, eventos=(*h.eventos[:-1], replace(h.eventos[-1], hecho_en=hecho)))
-    return tramos_y_entregas(_envio(a_su_hora), _identidades())
+    return _con_el_ultimo_hecho_a_las([*previos, *aplicada], hecho)
 
 
 def test_conflicto_sin_hoja_tras_transferir_entrega_quien_reporto() -> None:
@@ -287,6 +294,36 @@ def test_conflicto_sin_hoja_y_sin_persona_no_se_le_entrega_a_otro() -> None:
 
     assert entrega.repartidor_id is None
     assert [t.cierre for t in tramos] == [Cierre.ANULADO, Cierre.ANULADO]
+
+
+def test_imile_cargada_tras_cerrar_el_tramo_es_de_quien_lo_tenia_a_esa_hora() -> None:
+    faltante = Ev(T.FALTANTE, en(DIA, 19), actor_id=COORDINADOR)
+
+    tramos, (entrega,) = _con_el_ultimo_hecho_a_las(
+        [*_recibido(), faltante, *imile_entrega(mas(1), DA)], en(DIA, 15)
+    )
+
+    (tramo,) = tramos
+    assert (entrega.repartidor_id, entrega.con_hoja) == (R_ANA, True)
+    assert (tramo.cierre, tramo.cerrado_en) == (Cierre.ENTREGA, en(DIA, 15))
+
+
+def test_imile_de_una_hora_en_que_nadie_lo_tenia_es_entrega_sin_hoja() -> None:
+    previos = [*_recibido(), *retorno(DIA, ANA, hora=14)]
+
+    tramos, (entrega,) = _con_el_ultimo_hecho_a_las([*previos, *imile_entrega(mas(1), DA)], en(DIA, 15))
+
+    assert (entrega.repartidor_id, entrega.con_hoja) == (R_BETO, False)
+    assert [t.cierre for t in tramos] == [Cierre.SIN_ENTREGA]
+
+
+def test_imile_cargada_despues_no_usa_un_tramo_anulado() -> None:
+    previos = [*_recibido(), *transferencia(DIA, BETO, HOJA_B), Ev(T.FALTANTE, en(DIA, 19), actor_id=BETO)]
+
+    tramos, (entrega,) = _con_el_ultimo_hecho_a_las([*previos, *imile_entrega(mas(1), DA)], en(DIA, 9))
+
+    assert entrega.con_hoja is False
+    assert [t.cierre for t in tramos] == [Cierre.ANULADO, Cierre.SIN_ENTREGA]
 
 
 def test_evento_en_conflicto_no_cuenta() -> None:

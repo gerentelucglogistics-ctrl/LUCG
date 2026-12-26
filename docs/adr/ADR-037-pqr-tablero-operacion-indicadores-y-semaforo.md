@@ -142,7 +142,8 @@ Cada fórmula lleva su fecha y la pantalla la dice (D-10). Se cuentan **bultos**
 | INTENTO_FALLIDO | Suma intento y novedad, con el origen de su causa |
 | INTENTO_EXITOSO | Suma intento; entregado; cierra |
 | IMILE_ENTREGA con tramo abierto | Entregado por quien lo tenía; cierra; no suma intento |
-| IMILE_ENTREGA sin tramo | Entrega sin hoja de ruta |
+| IMILE_ENTREGA sin tramo abierto, con un tramo no anulado que cubría la hora del hecho | Entregado por quien lo tenía; ese tramo cierra en entrega |
+| IMILE_ENTREGA sin tramo que cubriera la hora del hecho | Entrega sin hoja de ruta |
 | IMILE_ENTREGA que solo confirma la propia | No suma: ya está contada (ADR-032) |
 | CORRECCION a ENTREGADO desde un conflicto | Entregado por quien tenía la hoja del conflicto, no por el actor |
 | CORRECCION a ENTREGADO desde un conflicto sin hoja | Entregado por quien reportó el conflicto; su último tramo del bulto cierra en entrega |
@@ -168,7 +169,7 @@ se muestran al lado.
 | Intentos | INTENTO_EXITOSO e INTENTO_FALLIDO del tramo | — | Recepción |
 | Pendientes al cierre | Recepciones con el tramo abierto al terminar ese día | — | Recepción |
 | Entregados | Bultos entregados, con y sin hoja | — | Entrega (hora del hecho) |
-| Entregas sin hoja de ruta | Bultos con IMILE_ENTREGA sin tramo | — | Entrega |
+| Entregas sin hoja de ruta | Bultos con IMILE_ENTREGA sin tramo que cubriera su hora | — | Entrega |
 | Cumplimiento de plazo | Bultos entregados a más tardar en su fecha límite | Bultos con límite en el rango y ya pasada | Fecha límite |
 
 - Las **entregas de IMILE sin hoja de ruta** van en su columna: suman en entregados y en cumplimiento, pero no en «Entrega
@@ -231,6 +232,8 @@ sigue entrando por «Buscar envío».
   daño: el evento ya apunta a ese envío.
 - (j) En la entrega de un conflicto sin hoja se recupera como recepción el tramo que la transferencia anuló, y se anula
   el de quien lo recibió desde la hora de la entrega.
+- (k) Una entrega del archivo de IMILE cargada después de cerrar el tramo (FALTANTE para cerrar la hoja, por ejemplo) se
+  atribuye a quien tenía el bulto a la hora del hecho y cuenta como entrega con recepción, no «sin hoja de ruta».
 
 ## Límites conocidos
 - Con IMILE sin hojas de ruta, sus envíos salen todos «sin asignar» al acercarse el límite, y el contador puede ser alto.

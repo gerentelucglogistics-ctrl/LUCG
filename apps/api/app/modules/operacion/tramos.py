@@ -132,6 +132,11 @@ class _Libro:
         i = self.abierto.pop(bulto, None)
         con_hoja = True
         quien: uuid.UUID | None = None
+        if i is None and e.tipo is TipoEvento.IMILE_ENTREGA:
+            # Archivo cargado con el tramo ya cerrado: es de quien tenía el bulto a la hora de la entrega.
+            vigentes = [t for t in self.tramos if t.cierre is not Cierre.ANULADO]
+            if (tramo := quien_lo_tenia(vigentes, bulto, p.hecho_en)) is not None:
+                i = self.tramos.index(tramo)
         if es_entrega_de_conflicto(e.tipo, e.payload):
             quien, j = self._de_quien_reporto(bulto, e.payload)
             if i is not None and i != j:  # otro lo recibió y no fue quien lo entregó
