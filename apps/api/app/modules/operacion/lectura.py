@@ -1,11 +1,12 @@
-"""Lo que leen los indicadores: candidatos e historias (R53; D-10 de 4.3, ADR-037 §10, §11).
+"""Lo que leen los indicadores: candidatos, historias e identidades (R53; D-10, D-12 de 4.3; ADR-037
+§10, §11).
 
 Se calcula en vivo sobre `envios.pasos`, sin derivado guardado. Solo lectura y siempre bajo la RLS de la
 sesión. El rango son días de Bogotá, con los dos extremos.
 """
 
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Final
@@ -13,9 +14,11 @@ from typing import Final
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.envios.derivacion import es_entrega_de_conflicto
 from app.modules.envios.estados import TipoEvento
 from app.modules.envios.pasos import HistoriaNoDerivable, Paso, facturable_por_fecha, leer_historias, pasos
 from app.modules.envios.plazos import BOGOTA
+from app.modules.liquidacion.cargos_servicio import repartidor_de
 
 #: Máximo de días que admite una consulta, fijado con `tests/operacion/medir_indicadores.py` (ADR-037 §11).
 MAX_DIAS_INDICADORES: Final = 92
@@ -112,3 +115,76 @@ class Lectura:
 
 def leer(s: Session, filas: Sequence[FilaCandidata]) -> Lectura:
     return Lectura(s, filas)
+
+
+# --- identidades (D-12) -------------------------------------------------------------------------------
+
+# El último gana: si un usuario tiene dos fichas, la activa y más reciente.
+_REPARTIDORES = text("select id, usuario_id, nombre from app.repartidores order by activo, creado_en, id")
+_EQUIVALENCIAS = text(
+    "select cuenta_id, nombre_externo_normalizado, confirmado, repartidor_id"
+    " from app.equivalencias_repartidor where cuenta_id = any(:cuentas)"
+)
+_HOJAS = text("select id, repartidor_id from app.hojas_ruta where id = any(:hojas)")
+_MUNICIPIOS = text("select codigo, nombre from app.municipios")
+_NOMBRES_CUENTAS = text("select id, nombre from app.cuentas where id = any(:cuentas)")
+# Sin filtrar `activo`: una causa retirada sigue en la historia.
+_ORIGENES = text("select codigo, origen from app.causas_novedad")
+
+
+@dataclass(frozen=True)
+class _Equivalencia:
+    """La forma que pide `repartidor_de`."""
+
+    confirmado: bool
+    repartidor_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class Identidades:
+    """De quién es cada bulto, siempre como `repartidores.id`, y los nombres para mostrarlo.
+
+    Lo que no está en un mapa, o está en null, es «Sin repartidor identificado».
+    """
+
+    repartidor_de_usuario: Mapping[uuid.UUID, uuid.UUID]
+    repartidor_de_da: Mapping[tuple[uuid.UUID, str], uuid.UUID | None]
+    repartidor_de_hoja: Mapping[uuid.UUID, uuid.UUID]
+    repartidores: Mapping[uuid.UUID, str]
+    municipios: Mapping[str, str]
+    cuentas: Mapping[uuid.UUID, str]
+    origen_de_causa: Mapping[str, str]
+
+
+def hojas_de(envios: Iterable[EnvioIndicadores]) -> set[uuid.UUID]:
+    """Hojas de las entregas aplicadas desde un conflicto: las firma quien las aplica, no quien entregó."""
+    return {
+        uuid.UUID(hoja)
+        for envio in envios
+        for p in envio.pasos
+        if es_entrega_de_conflicto(p.evento.tipo, p.evento.payload)
+        and (hoja := p.evento.payload.get("hoja_ruta_id")) is not None
+    }
+
+
+def identidades(s: Session, cuenta_ids: Sequence[uuid.UUID], hojas: set[uuid.UUID]) -> Identidades:
+    """Los mapas de una consulta de indicadores, con una sentencia por tabla."""
+    cuentas = {"cuentas": list(cuenta_ids)}
+    fichas = s.execute(_REPARTIDORES).all()
+
+    def _da(confirmado: bool, repartidor: uuid.UUID | None) -> uuid.UUID | None:
+        quien = repartidor_de(_Equivalencia(confirmado, repartidor))
+        return quien if isinstance(quien, uuid.UUID) else None
+
+    return Identidades(
+        repartidor_de_usuario={f.usuario_id: f.id for f in fichas if f.usuario_id is not None},
+        repartidor_de_da={
+            (cuenta, da): _da(confirmado, repartidor)
+            for cuenta, da, confirmado, repartidor in s.execute(_EQUIVALENCIAS, cuentas)
+        },
+        repartidor_de_hoja=dict(s.execute(_HOJAS, {"hojas": list(hojas)}).all()),
+        repartidores={f.id: f.nombre for f in fichas},
+        municipios=dict(s.execute(_MUNICIPIOS).all()),
+        cuentas=dict(s.execute(_NOMBRES_CUENTAS, cuentas).all()),
+        origen_de_causa=dict(s.execute(_ORIGENES).all()),
+    )

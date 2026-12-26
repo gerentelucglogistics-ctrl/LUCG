@@ -238,12 +238,9 @@ def test_hojas_de_ignora_las_demas_correcciones(sesion_lucg: Session) -> None:
     cuenta = crear_cuenta(s)
     correccion = {"estado_destino": "DISPONIBLE_ASIGNACION", "motivo": "prueba", "hoja_ruta_id": str(HOJA)}
     sin_hoja = conflicto(DIA, uuid.uuid4(), HOJA)[0]
-    sembrar(s, cuenta, llegada() + [Ev(T.CORRECCION, en(DIA), payload=correccion)])
-    sembrar(
-        s,
-        cuenta,
-        llegada() + [Ev(T.CORRECCION, sin_hoja.hora, payload={**sin_hoja.payload, "hoja_ruta_id": None})],
-    )
+    payload = {**sin_hoja.payload, "hoja_ruta_id": None}
+    sembrar(s, cuenta, [*llegada(), Ev(T.CORRECCION, en(DIA), payload=correccion)])
+    sembrar(s, cuenta, [*llegada(), Ev(T.CORRECCION, sin_hoja.hora, payload=payload)])
 
     assert hojas_de(leer(s, candidatos(s, DIA, FIN, cuenta))) == set()
 
