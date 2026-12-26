@@ -164,3 +164,46 @@ la corre CI sobre una base vacía.
 - Proyectos `preview` y `dev` de Playwright; el semáforo de la app a la vista, en un navegador o un teléfono.
 - Lighthouse, lector de pantalla y el aspecto a 412, 1024 y 1440 px después de los arreglos. El foco del envío solo se
   probó en jsdom.
+
+## Ciclo 1
+
+`just cierre-fase` el 2026-12-26, de 14:10 a 15:13 de Bogotá. Se corrió el script de la receta,
+`scripts/cierre-fase.sh`, para poner el título; la receta no lo admite.
+
+PR del ciclo 1: #130 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/130), fusionado por `lucglogisticsbot`; SHA de
+fusión y release `7dd1424d0c34057737dee04c4e8a094bdacf1e48`. Cabeza del PR: `a4585daa`.
+
+| Paso | Run | Resultado |
+|---|---|---|
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/51994961238 | `cambios`, `guardia`, `api`, `web` y `visual-sitio` en success; `e2e-preview` falló y pasó al relanzar solo ese job |
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/52001082955 | `cambios`, `migraciones / migrar`, `desplegar-api`, `apps`, `sentry`, `sembrar-e2e` y `e2e / verificar` en success |
+| e2e-dev (job del mismo run) | mismo run | 168 en verde y 6 saltadas; `cierre_ms=1660` |
+
+### El fallo de `e2e-preview`
+
+- `consola-sesion.spec`, «entra al diagnóstico», falló tres veces: a los 5 s la pantalla seguía en «Cargando…» y sin la
+  respuesta de `/health` ni de `/yo`. La otra prueba del archivo, la primera pantalla sin `operacion.ver`, pasó.
+- La vista previa habla con la API de dev, que aún corría el código de la 4.2. Medida desde esta máquina después del fallo,
+  `/health` tardó hasta 8,4 s en una primera tanda y, en otra de 30 llamadas, 6 pasaron de 2,9 s (de 3,0 a 5,8 s).
+- Se trató como fallo de infraestructura y se relanzó una vez el job (5 en verde, 1 saltada). No se cambió la prueba.
+- La causa de la lentitud no se averiguó. Después del despliegue, 30 llamadas dieron de 0,20 a 0,84 s.
+
+### Specs nuevos y primera pantalla
+
+- `operacion.spec`: sus tres pruebas pasaron en dev. No salió `HORA_SALIDA_INVALIDA`.
+- `pqr.spec`: pasaron dos; la del siniestro se saltó por ser solo local.
+- `consola-sesion.spec`: en dev, `/consola` abrió «Operación»; en `preview`, sin `operacion.ver`, abrió lo anterior.
+- Las otras 5 saltadas: una de `driver-sin-red`, una de `reportes`, una de `login`, una de `rls-externos` y una de
+  `consola-imile`.
+
+### Contrato de API en dev
+
+**VERDE**: 181 operaciones probadas (16 excluidas), 3.997 casos, **0 respuestas 5xx**, 0 respuestas 401, **92 s de los 360**,
+semilla `6051309151`. 28 escrituras con 2xx: `/devoluciones/marcas` 11, `/bodega/clasificacion/lecturas` 8,
+`/devoluciones/consulta` 8 y `/diagnostico/ping` 1, todas de la lista admitida. 185 incumplimientos informativos.
+
+### Migración 0031 en dev
+
+El job aplicó `20261227000000_0031_pqr.sql` («Apply 1 migration», `db push` terminado, y la lista de migraciones la muestra en
+local y remoto). **`list_migrations` y `list_tables` por el MCP de Supabase: sin hacer** (la sesión de este plan no tenía el
+MCP). Falta confirmar que `pqr` y `pqr_movimientos` están en dev con RLS activa.
