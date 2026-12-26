@@ -66,7 +66,6 @@ export const TEXTOS_OPERACION = {
   sinCuenta: "Sin cuenta",
   vacioTitulo: "Aún no hay envíos en la operación",
   vacioInstruccion: "Aparecen cuando se recibe una relación de llegada o se importa un archivo.",
-  errorCarga: "No pudimos cargar el tablero. Revisa la conexión y toca «Reintentar».",
 } as const;
 
 /** Opciones de «Plazo» en «Pendientes», en el orden en que salen; la primera es la de por defecto y no va en la URL. */
@@ -120,7 +119,6 @@ export const TEXTOS_PENDIENTES = {
     instruccion: "Los envíos aparecen aquí desde que se registran hasta que se entregan o se cierran.",
   },
   vacioFiltros: { titulo: "Ningún envío coincide", instruccion: "Cambia o limpia los filtros." },
-  errorCarga: "No pudimos cargar los pendientes. Revisa la conexión y toca «Reintentar».",
 } as const;
 
 // --- Plazo de un envío (D-14) --------------------------------------------------------------------------------

@@ -14,15 +14,14 @@ import {
   type RelacionPqr,
 } from "../lib/consultas";
 import { useIntencion } from "../lib/clave";
-import { ELIGE, hoyEnBogota, llevaValor, NINGUNA, opciones, useBuscadorEnvio } from "../lib/datosPqr";
+import { ELIGE, llevaValor, NINGUNA, opciones, rechazoDeCampo, useBuscadorEnvio } from "../lib/datosPqr";
 import { ErrorApi } from "../lib/errores";
-import { valorParaCampo, valorPesosValido } from "../lib/formato";
+import { hoyEnBogota, valorParaCampo, valorPesosValido } from "../lib/formato";
 import { CamposClase, SeccionEnvio, SelectorCuenta } from "../lib/CamposPqr";
 import {
   CANAL_PQR,
   FALTAS_PQR,
   RELACION_PQR,
-  TEXTO_ERROR,
   TEXTOS_NUEVA_PQR as T,
   TEXTOS_PQR,
   textoErrorPqr,
@@ -202,12 +201,9 @@ export default function NuevaPqr() {
 
   /** Cada rechazo junto a lo que hay que corregir; lo demás, sobre los botones. */
   function rechazado(e: unknown) {
-    const api = e instanceof ErrorApi ? e : undefined;
-    const deApi = api ? [api.message, ...Object.keys(api.campos)] : [];
-    const nombre = deApi.find((n) => CAMPO_DE_API[n]);
-    if (!api || !nombre) return setFallo(e);
-    const texto = TEXTO_ERROR[api.message] ?? api.campos[nombre] ?? TEXTOS_PQR.falloRegistrar;
-    senalar({ [CAMPO_DE_API[nombre]!]: texto });
+    const r = rechazoDeCampo(e, CAMPO_DE_API);
+    if (!r) return setFallo(e);
+    senalar({ [r.campo]: r.texto ?? TEXTOS_PQR.falloRegistrar });
   }
 
   if (responsables.error instanceof ErrorApi && responsables.error.status === 403) return <SinPermiso />;

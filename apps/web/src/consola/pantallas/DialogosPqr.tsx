@@ -18,9 +18,9 @@ import {
   type MotivoReclamo,
   type PqrDetalle,
 } from "../lib/consultas";
-import { ELIGE, hoyEnBogota, llevaValor, NINGUNA, opciones, useBuscadorEnvio } from "../lib/datosPqr";
+import { ELIGE, llevaValor, NINGUNA, opciones, rechazoDeCampo, useBuscadorEnvio } from "../lib/datosPqr";
 import { ErrorApi } from "../lib/errores";
-import { valorParaCampo, valorPesosValido } from "../lib/formato";
+import { hoyEnBogota, valorParaCampo, valorPesosValido } from "../lib/formato";
 import { TEXTOS_SINIESTRO } from "../lib/textosDevolucion";
 import {
   CANAL_PQR,
@@ -140,14 +140,6 @@ const CAMPO_DE_API: Record<string, Campos> = {
   FECHA_ANTERIOR: "fecha",
 };
 
-/** El rechazo junto a su campo; `null` si no es de ninguno y va sobre los botones. */
-function errorDeCampo(e: unknown): Errores | null {
-  if (!(e instanceof ErrorApi)) return null;
-  const nombre = [e.message, ...Object.keys(e.campos)].find((n) => CAMPO_DE_API[n]);
-  if (!nombre) return null;
-  return { [CAMPO_DE_API[nombre]!]: TEXTO_ERROR[e.message] ?? e.campos[nombre] };
-}
-
 export function DialogoCorregir({ pqr: vigente, alCerrar, alHecho }: PropsDialogoPqr) {
   const corregir = useCorregirPqr(vigente.id);
   const pqr = useFichaVista(vigente, corregir.error);
@@ -171,7 +163,9 @@ export function DialogoCorregir({ pqr: vigente, alCerrar, alHecho }: PropsDialog
   const { envioId } = buscador;
   const reclamo = datos.clase === "RECLAMO";
   const conValor = llevaValor(datos.clase, datos.quePaso);
-  const deApi = corregir.isError ? errorDeCampo(corregir.error) : null;
+  // Lo que no es de ningún campo va sobre los botones.
+  const rechazado = corregir.isError ? rechazoDeCampo(corregir.error, CAMPO_DE_API) : null;
+  const deApi: Errores | null = rechazado && { [rechazado.campo]: rechazado.texto };
   const errores: Errores = { ...faltas, ...deApi };
 
   function poner(campo: keyof typeof actual, texto: string) {

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useResolver } from "./consultas";
-import { fechaHora } from "./formato";
-import { TEXTOS_NUEVA_PQR as T } from "./textosPqr";
+import { ErrorApi } from "./errores";
+import { TEXTO_ERROR, TEXTOS_NUEVA_PQR as T } from "./textosPqr";
 
 // Lo que comparten el registro y la corrección de una PQR, sin pintar (los campos están en `CamposPqr.tsx`).
 
@@ -14,8 +14,12 @@ export const opciones = (mapa: Record<string, string>) => [
   ...Object.entries(mapa).map(([valor, texto]) => ({ valor, texto })),
 ];
 
-/** Hoy en Bogotá, en la forma de un `<input type="date">`. */
-export const hoyEnBogota = () => fechaHora(new Date().toISOString()).slice(0, 10);
+/** Un rechazo de la API junto a su campo, por el nombre que ella da o por el código; `null` si no es de ninguno. */
+export function rechazoDeCampo<C extends string>(e: unknown, mapa: Record<string, C>) {
+  if (!(e instanceof ErrorApi)) return null;
+  const nombre = [e.message, ...Object.keys(e.campos)].find((n) => mapa[n]);
+  return nombre ? { campo: mapa[nombre]!, texto: TEXTO_ERROR[e.message] ?? e.campos[nombre] } : null;
+}
 
 /** El valor declarado solo se pide en un reclamo por pérdida o daño. */
 export const llevaValor = (clase: string, quePaso: string) =>

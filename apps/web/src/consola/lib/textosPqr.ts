@@ -133,7 +133,6 @@ export const TEXTOS_PQR = {
   respondeAliado: "Responde el aliado",
   vacio: { titulo: "No hay PQR sin cerrar", instruccion: "Cuando llegue una, regístrala con «Registrar PQR»." },
   vacioFiltros: { titulo: "Ninguna PQR coincide", instruccion: "Cambia o limpia los filtros." },
-  errorCarga: "No pudimos cargar las PQR. Revisa la conexión y toca «Reintentar».",
   falloRegistrar: "No pudimos registrar la PQR. Revisa la conexión e inténtalo de nuevo.",
 } as const;
 
@@ -243,7 +242,6 @@ export const TEXTOS_DETALLE_PQR = {
   motivo: "Motivo",
   bultos: "Bultos",
   noEncontrada: "No encontramos esa PQR.",
-  errorCarga: "No pudimos cargar la PQR. Revisa la conexión y toca «Reintentar».",
   falloNota: "No pudimos registrar la nota. Revisa la conexión e inténtalo de nuevo.",
 } as const;
 

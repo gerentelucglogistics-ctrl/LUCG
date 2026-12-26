@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { EstadoConsulta } from "../lib/componentes";
 import { useHojas, useHojasSinCerrar, useYo, type EstadoHoja } from "../lib/consultas";
-import { fechaCorta, fechaHoraCorta, pesos } from "../lib/formato";
+import { fechaCorta, fechaHoraCorta, hoyEnBogota, pesos } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { DialogoNuevaHoja } from "./DialogosRutas";
@@ -20,23 +20,11 @@ const TEXTO_ESTADO: Record<EstadoHoja, string> = {
   CERRADA: "Cerrada",
 };
 
-const HOY_BOGOTA = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "America/Bogota",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-/** Hoy en Bogotá como `AAAA-MM-DD` (fecha de calendario para el filtro, sin depender de la zona de la máquina). */
-function hoyBogota(): string {
-  return HOY_BOGOTA.format(new Date());
-}
-
 export function HojasRuta() {
   const navegar = useNavigate();
   const { params, poner, conCuenta } = useParamsUrl();
   const puedeCrear = (useYo().data?.permisos ?? []).includes("hojas_ruta.crear");
-  const fecha = params.get("fecha") || hoyBogota();
+  const fecha = params.get("fecha") || hoyEnBogota();
   const consulta = useHojas(fecha);
   const [creando, setCreando] = useState(false);
   const detalle = (id: string) => `/consola/rutas/hojas/${id}${conCuenta}`;

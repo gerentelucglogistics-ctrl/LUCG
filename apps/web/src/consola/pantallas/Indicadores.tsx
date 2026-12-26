@@ -11,7 +11,7 @@ import {
 } from "../lib/consultas";
 import { descargar } from "../lib/descargar";
 import { ErrorApi } from "../lib/errores";
-import { diaAnterior, fechaHora } from "../lib/formato";
+import { diaAnterior, hoyEnBogota } from "../lib/formato";
 import { SIN_DESCARGA, TODOS } from "../lib/textos";
 import {
   COLUMNAS_INDICADORES as C,
@@ -37,7 +37,7 @@ const DIA_MS = 86_400_000;
 
 /** Los últimos siete días hasta ayer en Bogotá: el día de hoy está incompleto. */
 function rangoPorDefecto() {
-  const hoy = fechaHora(new Date().toISOString()).slice(0, 10);
+  const hoy = hoyEnBogota();
   const hasta = diaAnterior(hoy);
   let desde = hasta;
   for (let i = 0; i < 6; i++) desde = diaAnterior(desde);

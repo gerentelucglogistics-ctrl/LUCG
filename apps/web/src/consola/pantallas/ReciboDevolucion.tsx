@@ -23,7 +23,7 @@ import {
   useYo,
 } from "../lib/consultas";
 import { ErrorApi, esError4xx } from "../lib/errores";
-import { fechaHora } from "../lib/formato";
+import { hoyEnBogota } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import {
   TEXTOS_CERRADO,
@@ -322,4 +322,3 @@ function Formulario({ lote, pendientes, alLote }: { lote: FichaLote; pendientes:
 }
 
 /** Hoy en Bogotá, en la forma de un `<input type="date">`. */
-const hoyEnBogota = () => fechaHora(new Date().toISOString()).slice(0, 10);

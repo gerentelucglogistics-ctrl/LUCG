@@ -76,6 +76,9 @@ export function fechaHoraCorta(iso: string): string {
   return `${fechaCorta(dia)}, ${hora}`;
 }
 
+/** Hoy en Bogotá como `AAAA-MM-DD`, la forma de un `<input type="date">`, sin depender de la zona de la máquina. */
+export const hoyEnBogota = () => fechaHora(new Date().toISOString()).slice(0, 10);
+
 // Los valores declarados llegan como texto («120000.00», `numeric(14,2)`): se trabaja sobre el texto para no redondear.
 
 /** Valor para precargar un campo de pesos: sin los centavos en cero; con centavos, tal cual. */
