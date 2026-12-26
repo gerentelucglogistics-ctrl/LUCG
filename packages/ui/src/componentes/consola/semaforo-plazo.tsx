@@ -3,10 +3,11 @@ import { cn } from "../../lib/utils";
 
 export type NivelSemaforo = "ok" | "alerta" | "error";
 
-const NIVELES = {
-  ok: { texto: "Dentro del plazo", Icono: CircleCheck, borde: "border-estado-ok", color: "text-estado-ok" },
-  alerta: { texto: "Por vencer", Icono: Clock, borde: "border-estado-alerta", color: "text-estado-alerta" },
-  error: { texto: "Vencido", Icono: CircleAlert, borde: "border-estado-error", color: "text-estado-error" },
+/** Texto, ícono y colores de cada nivel; `TarjetaIndicador` usa los mismos. */
+export const NIVELES = {
+  ok: { texto: "Dentro del plazo", Icono: CircleCheck, borde: "border-estado-ok", bordeIzquierdo: "border-l-estado-ok", color: "text-estado-ok" },
+  alerta: { texto: "Por vencer", Icono: Clock, borde: "border-estado-alerta", bordeIzquierdo: "border-l-estado-alerta", color: "text-estado-alerta" },
+  error: { texto: "Vencido", Icono: CircleAlert, borde: "border-estado-error", bordeIzquierdo: "border-l-estado-error", color: "text-estado-error" },
 } as const;
 
 export type PropsSemaforoPlazo = {

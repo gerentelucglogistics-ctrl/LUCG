@@ -89,6 +89,19 @@ describe("Tabla con subtítulo y desplazable", () => {
   });
 });
 
+/** Clic que dice si el componente canceló la navegación; después la cancela, porque jsdom no navega. */
+function pulsar(elemento: Element, evento?: object) {
+  let cancelado = false;
+  const alFinal = (e: Event) => {
+    cancelado = e.defaultPrevented;
+    e.preventDefault();
+  };
+  window.addEventListener("click", alFinal);
+  fireEvent.click(elemento, evento);
+  window.removeEventListener("click", alFinal);
+  return cancelado;
+}
+
 describe("TarjetaIndicador con href, alActivar y nivel", () => {
   const conLosDos = () => {
     const alActivar = vi.fn();
@@ -100,8 +113,7 @@ describe("TarjetaIndicador con href, alActivar y nivel", () => {
     const { alActivar, enlace } = conLosDos();
     expect(enlace).toHaveAttribute("href", "/vencidos");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    // `fireEvent` devuelve false cuando se canceló la navegación del navegador.
-    expect(fireEvent.click(enlace)).toBe(false);
+    expect(pulsar(enlace)).toBe(true);
     expect(alActivar).toHaveBeenCalledTimes(1);
   });
 
@@ -109,7 +121,7 @@ describe("TarjetaIndicador con href, alActivar y nivel", () => {
     "con %o deja actuar al navegador",
     (evento) => {
       const { alActivar, enlace } = conLosDos();
-      expect(fireEvent.click(enlace, evento)).toBe(true);
+      expect(pulsar(enlace, evento)).toBe(false);
       expect(alActivar).not.toHaveBeenCalled();
     },
   );
@@ -122,7 +134,7 @@ describe("TarjetaIndicador con href, alActivar y nivel", () => {
         <TarjetaIndicador etiqueta="Botón" cifra="2" alActivar={alActivar} />
       </>,
     );
-    expect(fireEvent.click(screen.getByRole("link"))).toBe(true);
+    expect(pulsar(screen.getByRole("link"))).toBe(false);
     fireEvent.click(screen.getByRole("button"));
     expect(alActivar).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link")).not.toHaveAttribute("aria-label");
