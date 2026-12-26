@@ -1056,6 +1056,7 @@ function useInvalidarRecepcion(id: string) {
     Promise.all([
       cliente.invalidateQueries({ queryKey: claves.relacion(id) }),
       cliente.invalidateQueries({ queryKey: claves.relaciones }),
+      cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
     ]);
 }
 
@@ -1154,6 +1155,7 @@ export function useCapturar() {
       Promise.all([
         cliente.invalidateQueries({ queryKey: claves.relaciones }),
         cliente.invalidateQueries({ queryKey: ["resolver"] }),
+        cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
       ]),
   );
 }
@@ -1349,6 +1351,7 @@ function useEscrituraBodega<V extends ConClave & { envio_id?: string | null; con
         cliente.invalidateQueries({ queryKey: envioId ? claves.envio(envioId) : ["envio"] }),
         cliente.invalidateQueries({ queryKey: claves.retenidos }),
         cliente.invalidateQueries({ queryKey: ["resolver"] }),
+        cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
         // Retener como no ubicado desde un conteo (ME-02): la ficha vuelve a decir qué se puede retener.
         valores.conteo_id ? cliente.invalidateQueries({ queryKey: claves.conteos }) : undefined,
       ]);
@@ -2050,6 +2053,7 @@ function useInvalidarDevoluciones() {
   return () =>
     Promise.all(
       [
+        claves.operacion.todo,
         claves.devoluciones,
         claves.cuentasFiltro("devoluciones"),
         ["envio"],

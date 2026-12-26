@@ -15,8 +15,15 @@ import {
   usePendientesOperacion,
   useResolverConflicto,
   useResumenOperacion,
+  useAnularLectura,
   useAsignar,
+  useCapturar,
+  useClasificar,
   useDesasignar,
+  useDesbloquear,
+  useDevolverEnvio,
+  useRegistrarLectura,
+  useRetener,
   useMover,
   useRegistrarSalida,
 } from "./consultas";
@@ -166,6 +173,13 @@ describe("escrituras que cambian las cifras del tablero", () => {
     ["quitar", () => useDesasignar("h1")],
     ["mover", () => useMover("h1")],
     ["registrar la salida", () => useRegistrarSalida("h1")],
+    ["devolver un envío", () => useDevolverEnvio()],
+    ["clasificar", () => useClasificar()],
+    ["retener", () => useRetener()],
+    ["desbloquear", () => useDesbloquear()],
+    ["capturar un envío", () => useCapturar()],
+    ["recibir un bulto", () => useRegistrarLectura("r1")],
+    ["anular una lectura", () => useAnularLectura("r1")],
   ];
 
   it.each(casos)("%s invalida operación", async (_n, hook) => {
