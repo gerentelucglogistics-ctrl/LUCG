@@ -243,12 +243,13 @@ def test_conflicto_aplicado_con_otro_tramo_abierto_no_entrega_al_otro() -> None:
 
 
 def _con_el_ultimo_hecho_a_las(
-    eventos: Sequence[Ev], hecho: datetime
+    eventos: Sequence[Ev], hecho: datetime, despues: Sequence[Ev] = ()
 ) -> tuple[tuple[Tramo, ...], tuple[Entrega, ...]]:
-    """El último evento se registra cuando dice su hora, pero ocurrió en `hecho`."""
-    h = historia(eventos, cuenta_id=CUENTA)
-    a_su_hora = replace(h, eventos=(*h.eventos[:-1], replace(h.eventos[-1], hecho_en=hecho)))
-    return tramos_y_entregas(_envio(a_su_hora), _identidades())
+    """El último de `eventos` se registra cuando dice su hora, pero ocurrió en `hecho`; luego `despues`."""
+    h = historia([*eventos, *despues], cuenta_id=CUENTA)
+    registrados = list(h.eventos)
+    registrados[len(eventos) - 1] = replace(registrados[len(eventos) - 1], hecho_en=hecho)
+    return tramos_y_entregas(_envio(replace(h, eventos=tuple(registrados))), _identidades())
 
 
 def _sin_hoja_aplicada(
@@ -324,6 +325,55 @@ def test_imile_cargada_despues_no_usa_un_tramo_anulado() -> None:
 
     assert entrega.con_hoja is False
     assert [t.cierre for t in tramos] == [Cierre.ANULADO, Cierre.SIN_ENTREGA]
+
+
+def _deshacer(hora: datetime, destino: str) -> Ev:
+    return Ev(T.CORRECCION, hora, actor_id=COORDINADOR, payload={**RETIRO, "estado_destino": destino})
+
+
+def _conflicto_deshecho(
+    destino: str, despues: Sequence[Ev] = ()
+) -> tuple[tuple[Tramo, ...], tuple[Entrega, ...]]:
+    """Ana transfiere a Beto; se aplica su entrega de antes (sin hoja) y después se deshace."""
+    hasta_el_conflicto = [
+        *_recibido(),
+        *transferencia(DIA, BETO, HOJA_B),
+        *conflicto(DIA, COORDINADOR, None, hora=19, conflicto_id=CONFLICTO),
+    ]
+    deshecha = [_deshacer(en(DIA, 20), destino), *despues]
+    return _con_el_ultimo_hecho_a_las(hasta_el_conflicto, en(DIA, 9, 30), deshecha)
+
+
+def test_deshacer_la_entrega_de_un_conflicto_devuelve_el_bulto_a_quien_lo_tenia() -> None:
+    tramos, (entrega,) = _conflicto_deshecho("EN_RUTA", [_exitoso(en(mas(1), 11), BETO)])
+
+    de_ana, de_beto = tramos
+    assert entrega.repartidor_id == R_BETO
+    assert (de_ana.cierre, de_ana.cerrado_en) == (Cierre.ANULADO, en(DIA, 10))
+    assert (de_beto.cierre, de_beto.cerrado_en) == (Cierre.ENTREGA, en(mas(1), 11))
+
+
+def test_deshacer_la_entrega_de_un_conflicto_hacia_bodega_conserva_la_recepcion_del_otro() -> None:
+    tramos, entregas = _conflicto_deshecho("DEVUELTO_BODEGA")
+
+    de_ana, de_beto = tramos
+    assert entregas == ()
+    assert (de_ana.cierre, de_ana.cerrado_en) == (Cierre.ANULADO, en(DIA, 10))
+    assert (de_beto.cierre, de_beto.cerrado_en) == (Cierre.SIN_ENTREGA, en(DIA, 20))
+
+
+def test_deshacer_una_entrega_de_imile_tardia_deja_el_tramo_como_se_habia_cerrado() -> None:
+    faltante = Ev(T.FALTANTE, en(DIA, 19), actor_id=COORDINADOR)
+
+    tramos, entregas = _con_el_ultimo_hecho_a_las(
+        [*_recibido(), faltante, *imile_entrega(mas(1), DA)],
+        en(DIA, 15),
+        [_deshacer(en(mas(1), 16), "FALTANTE")],
+    )
+
+    (tramo,) = tramos
+    assert entregas == ()
+    assert (tramo.cierre, tramo.cerrado_en) == (Cierre.SIN_ENTREGA, en(DIA, 19))
 
 
 def test_la_hora_de_la_entrega_es_la_menor_entre_la_app_y_imile() -> None:

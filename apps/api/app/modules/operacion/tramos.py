@@ -78,6 +78,8 @@ class _Libro:
         self.abierto: dict[uuid.UUID, int] = {}  # bulto → índice en `tramos`
         self.entregado: dict[uuid.UUID, int] = {}  # bulto → tramo que cerró la entrega
         self.entregas: dict[uuid.UUID, Entrega] = {}
+        #: Antes de la entrega: el tramo abierto y los del bulto, que ella puede recuperar, anular o cerrar.
+        self.antes: dict[uuid.UUID, tuple[int | None, dict[int, Tramo]]] = {}
 
     def cerrar(self, i: int, hora: datetime, cierre: Cierre) -> None:
         self.tramos[i] = replace(self.tramos[i], cerrado_en=hora, cierre=cierre)
@@ -129,6 +131,8 @@ class _Libro:
 
     def entregar(self, bulto: uuid.UUID, p: Paso) -> None:
         e = p.evento
+        suyos = {j: t for j, t in enumerate(self.tramos) if t.bulto_id == bulto}
+        self.antes[bulto] = (self.abierto.get(bulto), suyos)
         i = self.abierto.pop(bulto, None)
         con_hoja = True
         quien: uuid.UUID | None = None
@@ -167,15 +171,25 @@ class _Libro:
         if (i := self.entregado.get(bulto)) is not None:
             self.cerrar(i, hora, Cierre.ENTREGA)
 
-    def deshacer(self, bulto: uuid.UUID, estado: EstadoOperativo | None) -> None:
-        self.entregas.pop(bulto, None)
-        if (i := self.entregado.pop(bulto, None)) is None:
+    def deshacer(self, bulto: uuid.UUID, estado: EstadoOperativo | None, hora: datetime) -> None:
+        """Deja los tramos como antes de la entrega. Si el bulto sigue en manos, reabre el que estaba abierto
+        y, sin él, el de la entrega; si no, el abierto cierra sin entrega."""
+        entrega = self.entregas.pop(bulto, None)
+        if (previo := self.antes.pop(bulto, None)) is None:
             return
+        abierto, tramos = previo
+        for j, tramo in tramos.items():
+            self.tramos[j] = tramo
+        self.abierto.pop(bulto, None)
+        cerrado = self.entregado.pop(bulto, None)
         if estado in _EN_MANOS:
-            self.tramos[i] = replace(self.tramos[i], cerrado_en=None, cierre=None)
-            self.abierto[bulto] = i
-        else:
-            self.tramos[i] = replace(self.tramos[i], cierre=Cierre.SIN_ENTREGA)
+            if (i := cerrado if abierto is None else abierto) is not None:
+                self.tramos[i] = replace(self.tramos[i], cerrado_en=None, cierre=None)
+                self.abierto[bulto] = i
+        elif abierto is not None:
+            # El que cerró la propia entrega lo tuvo hasta esa hora; otro, hasta la corrección.
+            fin = entrega.hecho_en if entrega is not None and abierto == cerrado else hora
+            self.cerrar(abierto, fin, Cierre.SIN_ENTREGA)
 
 
 def tramos_y_entregas(
@@ -206,7 +220,7 @@ def tramos_y_entregas(
                 elif tipo is TipoEvento.IMILE_ENTREGA:
                     libro.adelantar(b.id, p.hecho_en)
             elif previo is EstadoOperativo.ENTREGADO:
-                libro.deshacer(b.id, b.estado)
+                libro.deshacer(b.id, b.estado, p.hecho_en)
             elif b.estado not in _EN_MANOS and (i := libro.abierto.pop(b.id, None)) is not None:
                 libro.cerrar(i, p.hecho_en, Cierre.SIN_ENTREGA)
     return tuple(libro.tramos), tuple(libro.entregas.values())

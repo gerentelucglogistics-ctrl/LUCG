@@ -147,7 +147,7 @@ Cada fórmula lleva su fecha y la pantalla la dice (D-10). Se cuentan **bultos**
 | IMILE_ENTREGA que solo confirma la propia | No suma: ya está contada (ADR-032); si su hora es anterior, es la de la entrega |
 | CORRECCION a ENTREGADO desde un conflicto | Entregado por quien tenía la hoja del conflicto, no por el actor |
 | CORRECCION a ENTREGADO desde un conflicto sin hoja | Entregado por quien reportó el conflicto; su último tramo del bulto cierra en entrega |
-| CORRECCION que saca de ENTREGADO | La entrega deja de contar |
+| CORRECCION que saca de ENTREGADO | La entrega deja de contar y los tramos del bulto vuelven a como estaban antes de ella |
 | RETORNO_BODEGA, FALTANTE, SINIESTRO | Cierra sin entrega |
 
 **Conflicto sin hoja.** El conflicto no guarda hoja si al reportarlo el bulto ya no estaba en una de quien lo entregó
