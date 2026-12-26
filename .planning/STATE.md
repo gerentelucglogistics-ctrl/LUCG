@@ -1,20 +1,22 @@
 ---
-gsd_state_version: 1.0
+gsd_state_version: "1.0"
 milestone: v1.0
-milestone_name: milestone
-current_phase: 4.3
+current_phase: "4.3"
 current_phase_name: PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
 current_plan: 33
 status: completed
-stopped_at: "Fase 4.3 completa (33 de 33 planes) y promovida; siguiente 4.4"
-last_updated: "2026-12-26T15:10:48.866Z"
+stopped_at: Phase 4.4 context gathered
+last_updated: "2026-12-26T22:51:08.200Z"
 last_activity: 2026-12-26
+last_activity_desc: "Phase 4.3 promoted (PR #132)"
+state_head: 05072897f20a1bc80c491979d962db996e13b946
 progress:
   total_phases: 40
   completed_phases: 27
   total_plans: 421
   completed_plans: 421
   percent: 68
+milestone_name: milestone
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -730,9 +732,9 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-26T14:13:40.195Z
-**Stopped at:** Fase 4.3 completa y promovida; siguiente /gsd:discuss-phase 4.4
-**Resume File:** None
+**Last session:** 2026-12-26T22:51:07.605Z
+**Stopped at:** Phase 4.4 context gathered
+**Resume File:** .planning/phases/04.4-inventario-inicial-capacitaci-n-dos-semanas-en-paralelo-prim/04.4-CONTEXT.md
 
 ## Performance Metrics
 
