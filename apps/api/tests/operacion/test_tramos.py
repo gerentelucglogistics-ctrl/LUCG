@@ -326,6 +326,17 @@ def test_imile_cargada_despues_no_usa_un_tramo_anulado() -> None:
     assert [t.cierre for t in tramos] == [Cierre.ANULADO, Cierre.SIN_ENTREGA]
 
 
+def test_la_hora_de_la_entrega_es_la_menor_entre_la_app_y_imile() -> None:
+    # Como el detalle y el tablero: la app la registró a las 00:05 y el archivo dice 23:50.
+    previos = [*_en_ruta(), _exitoso(en(mas(1), 0, 5)), *imile_entrega(mas(1), DA)]
+
+    tramos, (entrega,) = _con_el_ultimo_hecho_a_las(previos, en(DIA, 23, 50))
+
+    (tramo,) = tramos
+    assert (entrega.repartidor_id, entrega.hecho_en) == (R_ANA, en(DIA, 23, 50))
+    assert (tramo.cierre, tramo.cerrado_en, tramo.intentos) == (Cierre.ENTREGA, en(DIA, 23, 50), 1)
+
+
 def test_evento_en_conflicto_no_cuenta() -> None:
     # Una segunda entrega de IMILE sobre un entregado sin la marca de entrega propia queda en conflicto.
     tramos, entregas = _correr(llegada() + imile_entrega(DIA, DA) + imile_entrega(mas(1), DA))

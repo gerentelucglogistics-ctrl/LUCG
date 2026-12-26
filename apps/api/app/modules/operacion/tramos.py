@@ -157,6 +157,16 @@ class _Libro:
             self.entregado[bulto] = i
         self.entregas[bulto] = Entrega(bulto, self.envio.envio_id, quien, p.hecho_en, con_hoja)
 
+    def adelantar(self, bulto: uuid.UUID, hora: datetime) -> None:
+        """IMILE confirma una entrega hecha en la app: vale la menor de las dos horas, como en el detalle del
+        envío y el tablero."""
+        entrega = self.entregas.get(bulto)
+        if entrega is None or entrega.hecho_en <= hora:
+            return
+        self.entregas[bulto] = replace(entrega, hecho_en=hora)
+        if (i := self.entregado.get(bulto)) is not None:
+            self.cerrar(i, hora, Cierre.ENTREGA)
+
     def deshacer(self, bulto: uuid.UUID, estado: EstadoOperativo | None) -> None:
         self.entregas.pop(bulto, None)
         if (i := self.entregado.pop(bulto, None)) is None:
@@ -193,6 +203,8 @@ def tramos_y_entregas(
             if b.estado is EstadoOperativo.ENTREGADO:
                 if previo is not EstadoOperativo.ENTREGADO:
                     libro.entregar(b.id, p)
+                elif tipo is TipoEvento.IMILE_ENTREGA:
+                    libro.adelantar(b.id, p.hecho_en)
             elif previo is EstadoOperativo.ENTREGADO:
                 libro.deshacer(b.id, b.estado)
             elif b.estado not in _EN_MANOS and (i := libro.abierto.pop(b.id, None)) is not None:
