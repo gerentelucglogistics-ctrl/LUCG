@@ -37,7 +37,8 @@ def test_corte_por_defecto_es_fin_de_dia() -> None:
 def test_dias_habiles_saltan_fin_de_semana() -> None:
     llegada = datetime(2026, 12, 4, 15, 0, tzinfo=BOGOTA)  # viernes
     reglas = {"plazo_dias": 2, "plazo_corte": "fin_de_dia", "plazo_habiles": True}
-    assert calcular_fecha_limite(llegada, reglas) == datetime(2026, 12, 9, 23, 59, tzinfo=BOGOTA)  # miércoles: el 8 es festivo
+    # El martes 8 es festivo: vence el miércoles.
+    assert calcular_fecha_limite(llegada, reglas) == datetime(2026, 12, 9, 23, 59, tzinfo=BOGOTA)
 
 
 def test_dias_habiles_desde_sabado() -> None:
