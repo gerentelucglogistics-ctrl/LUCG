@@ -89,3 +89,64 @@ Rutas relativas a `apps/api/app/` salvo que digan otra cosa.
    avisos por WhatsApp ni correos (WhatsApp es solo un canal por el que llega una PQR), rol de gerencia ni indicadores de
    costos. `envios/estados.py` y `jobs/` no cambian: sin estados, tipos de evento ni tareas nuevas. `core/permisos.py` suma
    los cuatro permisos de ADR-037 §13.
+
+## Suite local
+
+2026-12-26, base local recreada con `just db-reset` (cadena 0001 a 0031, 31 migraciones). Migraciones de la fase frente a
+`origin/dev`: solo `20261227000000_0031_pqr.sql`. Los pasos del `<verify>` se corrieron por partes, no en una sola cadena.
+
+Orden: `db-reset`, `just test` sin sembrar nada antes, los arreglos de la segunda revisión, comprobaciones sobre el código
+final, otro `db-reset`, servicios, siembra, e2e y contrato.
+
+### Sobre el código final (`807f711b`)
+
+| Comprobación | Resultado |
+|---|---|
+| `pnpm test` | web 1.601, repartidor 580, ui 135; 0 fallos |
+| `just lint` (ruff, formato, mypy, eslint, typecheck) | 0 |
+| `pnpm --filter web build` y `pnpm --filter driver build` | 0 y 0 |
+| `tests/operacion` (con `ruff` y `mypy app`) | 175 en verde; cobertura de `operacion` con solo estas pruebas 99 % (681, 2 sin cubrir) |
+| `just test-scripts` | 0 |
+| `pnpm e2e` (`local` y `consola-imile`) | 111 en verde, 0 saltadas; incluye `pqr` y `operacion`; `cierre_ms=1091` |
+| `scripts/contrato-api.sh local` | VERDE (abajo) |
+
+Los e2e no se habían corrido en este plan antes de los arreglos: no hubo nada que repetir.
+
+### API completa (antes de `807f711b`)
+
+`just test` corrió con `apps/api` en `fdf61f4f`. Después solo cambiaron en `apps/api` `operacion/tramos.py` y
+`test_tramos.py` (tres pruebas más), cubiertos por la fila de `tests/operacion`; **la suite completa de la API no se repitió**.
+
+| Comprobación | Resultado |
+|---|---|
+| `pytest --cov` | 8.539 en verde, 3 saltadas, 0 fallos, sin deselecciones; incluye `test_pendientes_sin_repartidores` |
+| Cobertura global | 99,34 % (19.531 sentencias, 129 sin cubrir) |
+| Cobertura `envios` | 99 % (2.813, 8 sin cubrir) |
+| Cobertura `pqr` | 99 % (740, 3 sin cubrir) |
+| Cobertura `operacion` | 100 % (670, 0 sin cubrir) |
+| Cobertura `reportes` | 99 % (1.610, 4 sin cubrir) |
+| Cobertura `conectores/imile` | 99 % (1.466, 4 sin cubrir) |
+| Demás umbrales del `justfile` | todos cumplidos |
+
+### Contrato de API en local
+
+181 operaciones probadas (16 excluidas), 3.997 casos, **0 respuestas 5xx**, 0 respuestas 401, 16 s, semilla `9533892902`.
+31 escrituras con 2xx: `/devoluciones/consulta` 13, `/bodega/clasificacion/lecturas` 10, `/devoluciones/marcas` 7 y
+`/diagnostico/ping` 1. Filas nuevas: solo 7 en `app.idempotencia`. 191 incumplimientos informativos.
+
+### Cliente de la API
+
+Regenerado como en `ci.yml`: `packages/api-client/src/schema.ts` sin cambios. `openapi.json` es igual en contenido y distinto
+solo en el formato del texto; se dejó el del repositorio.
+
+### Fallos vistos
+
+- `pnpm --filter web build`: error de tipos en una prueba de la fase. Corregido en `f2ce10f0`.
+- `rutas.spec` (vehículos), que había fallado en el plan 30 por datos viejos: sus pruebas pasan sobre la base nueva.
+
+### No comprobado aquí
+
+- Proyectos `local-driver`, `local-driver-webkit`, `preview` y `dev` de Playwright; el semáforo de la app en un navegador o
+  un teléfono.
+- Lighthouse, lector de pantalla y el aspecto a 412, 1024 y 1440 px después de los arreglos. El foco del envío solo se
+  probó en jsdom.
