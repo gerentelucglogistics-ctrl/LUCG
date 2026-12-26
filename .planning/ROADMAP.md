@@ -50,7 +50,7 @@ Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPho
 ## H4 Cierre del MVP (sem 16–18) — R50–R54
 
 - [x] 4.1 Devoluciones a aliado y a IMILE con acta
-- [ ] 4.2 Reporte diario a cuentas; exportación de facturables
+- [x] 4.2 Reporte diario a cuentas; exportación de facturables
 - [ ] 4.3 PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 - [ ] 4.4 Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
 
@@ -981,7 +981,7 @@ Plans:
 
 Compuerta del hito H4 (se mide en 4.4): diez días de conciliación sin diferencias; MVP en prod.
 
-**Plans:** 21/23 plans executed
+**Plans:** 23/23 plans complete
 
 Plans:
 
@@ -1006,8 +1006,8 @@ Plans:
 - [x] 04.2-19-PLAN.md — (ola 9) lista y detalle del reporte diario (consola)
 - [x] 04.2-20-PLAN.md — (ola 10) pantalla «Facturables» (consola)
 - [x] 04.2-21-PLAN.md — (ola 11) e2e del reporte diario y de facturables
-- [ ] 04.2-22-PLAN.md — (ola 12) suite local desde cero, ciclo 1 en dev y migración comprobada
-- [ ] 04.2-23-PLAN.md — (ola 13) reporte real de las 7:00, trazabilidad y promover-prod (no antes de las 07:30 de la mañana siguiente al 22)
+- [x] 04.2-22-PLAN.md — (ola 12) suite local desde cero, ciclo 1 en dev y migración comprobada
+- [x] 04.2-23-PLAN.md — (ola 13) reporte real de las 7:00, trazabilidad y promover-prod (no antes de las 07:30 de la mañana siguiente al 22)
 
 ### Phase 4.3: PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 
