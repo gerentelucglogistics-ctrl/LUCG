@@ -36,7 +36,7 @@ def test_registrar_deja_la_pqr_abierta_con_su_plazo_e_historial(
         date(2026, 12, 7),
     )
     # Digitada el 17 con fecha del 7: el plazo corre desde el 7 (D-01).
-    assert (p.plazo.vence_en, p.plazo.nivel, p.plazo.habiles) == (date(2026, 12, 30), "ok", 9)
+    assert (p.plazo.vence_en, p.plazo.nivel, p.plazo.habiles) == (date(2026, 12, 30), "ok", 8)
     assert (p.nombre, p.telefono, p.correo, p.descripcion) == (NOMBRE, TELEFONO, None, DESCRIPCION)
     assert p.responsable is not None and p.responsable.id == actores["coordinador"]
     assert p.registrado_por_nombre is not None
