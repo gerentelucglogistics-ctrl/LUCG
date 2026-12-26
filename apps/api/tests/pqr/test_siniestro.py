@@ -11,9 +11,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.modules.envios.estados import TipoEvento as T
+from app.modules.envios.servicio import registrar_evento
 from app.modules.pqr import consulta, movimientos, siniestro
 from app.modules.pqr.esquemas import PqrOut, RespuestaIn, SiniestroPqrIn
-from tests.envios.conftest import Actores
+from tests.envios.conftest import Actores, de_usuario
 from tests.fabricas_bodega import EnvioBultos, crear_envio_bultos
 from tests.inventario.conftest import error_dominio, principal
 from tests.pqr.conftest import HOY, Registrar
@@ -72,13 +74,10 @@ def _eventos(s: Session, envio: EnvioBultos) -> dict[uuid.UUID, dict[str, Any]]:
     return {f.bulto_id: f.payload for f in filas}
 
 
-def _estado_bulto(s: Session, bulto: uuid.UUID, estado: str) -> None:
-    s.execute(text("reset role"))
-    s.execute(
-        text("update app.bultos set estado = cast(:e as app.estado_operativo) where id = :b"),
-        {"e": estado, "b": bulto},
-    )
-    s.execute(text("set local role lucg_api"))
+def _corregir_bulto(s: Session, actores: Actores, envio: EnvioBultos, bulto: uuid.UUID, estado: str) -> None:
+    payload = {"estado_destino": estado, "motivo": "Se corrige para la prueba"}
+    ev = de_usuario(actores, T.CORRECCION, envio_id=envio.envio_id, bulto_id=bulto, payload=payload)
+    registrar_evento(s, ev)
 
 
 def test_cada_bulto_marcado_queda_con_su_valor(
@@ -109,26 +108,36 @@ def test_cada_bulto_marcado_queda_con_su_valor(
 
 @pytest.mark.parametrize("caso", ["ENTREGADO", "SINIESTRADO", "de otro envío"])
 def test_un_bulto_que_no_lo_admite_deja_todo_sin_escribir(
-    reclamar: Reclamar, declarar: Declarar, sesion_lucg: Session, caso: str
+    reclamar: Reclamar,
+    declarar: Declarar,
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta_directo: uuid.UUID,
+    caso: str,
 ) -> None:
+    # Antes del reclamo: registrar fija el contexto del coordinador y la fábrica usa otros actores.
+    otro = crear_envio_bultos(sesion_lucg, cuenta_directo, n=1, actores=actores)
     p, envio = reclamar()
     malo = envio.bultos[1]
     if caso == "de otro envío":
-        malo = reclamar(n=1)[1].bultos[0]
+        malo = otro.bultos[0]
+    elif caso == "ENTREGADO":
+        _corregir_bulto(sesion_lucg, actores, envio, malo, "ENTREGADO")
     else:
-        _estado_bulto(sesion_lucg, malo, caso)
+        p = declarar(p, (malo, "1000"))
+    antes = _eventos(sesion_lucg, envio)
     with error_dominio("SINIESTRO_NO_ADMITIDO", 409):
         declarar(p, (envio.bultos[0], "1000"), (malo, "1000"))
-    assert _eventos(sesion_lucg, envio) == {}
+    assert _eventos(sesion_lucg, envio) == antes
 
 
 def test_un_siniestro_ya_registrado_y_deshecho_no_se_declara_en_silencio(
-    reclamar: Reclamar, declarar: Declarar, sesion_lucg: Session
+    reclamar: Reclamar, declarar: Declarar, sesion_lucg: Session, actores: Actores
 ) -> None:
     """El id del evento sale de la PQR y el bulto: repetirlo no escribe nada, así que se rechaza."""
     p, envio = reclamar()
     q = declarar(p, (envio.bultos[0], "1000"))
-    _estado_bulto(sesion_lucg, envio.bultos[0], "RECIBIDO_BODEGA")
+    _corregir_bulto(sesion_lucg, actores, envio, envio.bultos[0], "RECIBIDO_BODEGA")
     with error_dominio("SINIESTRO_NO_ADMITIDO", 409):
         declarar(q, (envio.bultos[0], "1000"))
 
@@ -237,8 +246,9 @@ def test_ni_el_motivo_ni_el_valor_quedan_fuera_del_evento(
         *s.execute(
             text("select to_jsonb(t)::text from app.pqr_movimientos t where pqr_id = :p"), {"p": q.id}
         ).scalars(),
-        *s.execute(text("select to_jsonb(t)::text from app.auditoria t where objeto_id = :p"), {"p": str(q.id)})
-        .scalars(),
+        *s.execute(
+            text("select to_jsonb(t)::text from app.auditoria t where objeto_id = :p"), {"p": str(q.id)}
+        ).scalars(),
     ]
     s.execute(text("set local role lucg_api"))
     assert any("PQR_SINIESTRO" in f for f in guardado)

@@ -22,6 +22,8 @@ TipoMovimiento = Literal[
 ]
 AccionPqr = Literal["NOTA", "RESPONSABLE", "CORREGIR", "RESPONDER", "REABRIR", "SINIESTRO"]
 ResultadoPlazo = Literal["A_TIEMPO", "FUERA_DE_PLAZO"]
+#: Motivos de reclamo que admiten declarar un siniestro (D-03) y llevar valor declarado.
+MOTIVOS_SINIESTRO: tuple[MotivoReclamo, ...] = ("PERDIDA", "DANO")
 
 
 def _en_blanco_es_nada(v: object) -> object:
@@ -51,7 +53,7 @@ def _exigir_reclamo_coherente(
 ) -> None:
     if (clase == "RECLAMO") != (motivo_reclamo is not None):
         raise ValueError("El motivo del reclamo va solo y siempre en un reclamo")
-    if valor_declarado is not None and motivo_reclamo not in ("PERDIDA", "DANO"):
+    if valor_declarado is not None and motivo_reclamo not in MOTIVOS_SINIESTRO:
         raise ValueError("El valor declarado solo va en una pérdida o un daño")
 
 
@@ -145,6 +147,32 @@ class ReaperturaIn(BaseModel):
     version: int
     fecha: date
     texto: Texto
+
+
+class BultoSiniestroIn(BaseModel):
+    """Lo que la cuenta cobró por el bulto. Admite 0 y nunca se propone."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bulto_id: uuid.UUID
+    valor_cobrado: Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+
+
+class SiniestroPqrIn(BaseModel):
+    """Siniestro declarado desde la PQR (D-03). `motivo` es el `soporte` del evento, que no se puede borrar:
+    es un texto operativo y no lleva datos de quien reclama."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    motivo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=500)]
+    bultos: Annotated[list[BultoSiniestroIn], Field(min_length=1, max_length=200)]
+
+    @model_validator(mode="after")
+    def _sin_repetidos(self) -> Self:
+        if len({b.bulto_id for b in self.bultos}) != len(self.bultos):
+            raise ValueError("Cada bulto se marca una sola vez")
+        return self
 
 
 class AdjuntoPqrOut(BaseModel):

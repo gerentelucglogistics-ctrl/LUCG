@@ -14,12 +14,14 @@ from sqlalchemy.orm import Session
 from app.core.auth import Principal
 from app.core.permisos import permisos_de
 from app.modules.envios import semaforo
-from app.modules.envios.estados import TERMINALES, EstadoOperativo
+from app.modules.envios.estados import TERMINALES, EstadoOperativo, TipoEvento, origenes
 from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.pqr import plazos
 from app.modules.pqr.errores import PqrNoEncontrada
 from app.modules.pqr.esquemas import (
+    MOTIVOS_SINIESTRO,
     AccionPqr,
+    BultoSiniestrableOut,
     EnvioPqrOut,
     EstadoPqr,
     MovimientoPqrOut,
@@ -49,6 +51,11 @@ _MOVIMIENTOS = text(
     " left join app.usuarios u on u.id = m.actor_id"
     " where m.pqr_id = :p order by m.registrado_en, m.id"
 )
+_SINIESTRABLES = text(
+    "select id, codigo from app.bultos where envio_id = :e and estado::text = any(:admite)"
+    " order by codigo, id"
+)
+_ADMITE_SINIESTRO = sorted(origenes(TipoEvento.SINIESTRO))
 #: Id guardado en `antes` o `despues` → (nombre que se muestra, consulta). Sin filtrar por estado: el
 #: historial conserva el nombre de quien hoy está inactivo.
 _NOMBRES = {
@@ -87,13 +94,15 @@ def detalle(
     responsable = None
     if fila["responsable_id"] is not None:
         responsable = ResponsablePqrOut(id=fila["responsable_id"], nombre=fila["responsable_nombre"])
+    envio = _envio(s, fila, ahora or datetime.now(UTC))
+    siniestrable = envio is not None and bool(envio.bultos_siniestrables) and puede_siniestrar(principal)
     return PqrOut.model_validate(
         {
             **fila,
             "responsable": responsable,
-            "envio": _envio(s, fila, ahora or datetime.now(UTC)),
+            "envio": envio,
             "plazo": plazos.plazo_de(fila["vence_en"], hoy or hoy_bogota(), respondida_en=respondida_en),
-            "acciones_permitidas": _acciones(principal, fila["estado"]),
+            "acciones_permitidas": _acciones(principal, fila["estado"], siniestrable),
             "movimientos": movimientos,
         }
     )
@@ -131,14 +140,31 @@ def _envio(s: Session, fila: RowMapping, ahora: datetime) -> EnvioPqrOut | None:
         fecha_limite=fila["fecha_limite"],
         nivel=nivel,
         calculado_en=ahora,
-        bultos_siniestrables=[],  # los llena el siniestro desde la PQR (plan 10)
+        # Solo un reclamo por pérdida o daño los ofrece (D-03).
+        bultos_siniestrables=(
+            bultos_siniestrables(s, fila["envio_id"]) if fila["motivo_reclamo"] in MOTIVOS_SINIESTRO else []
+        ),
     )
 
 
-def _acciones(principal: Principal, estado: EstadoPqr) -> Sequence[AccionPqr]:
-    """Lo que esta persona puede hacer con la PQR; SINIESTRO llega con su escritura (plan 10)."""
+def bultos_siniestrables(s: Session, envio_id: uuid.UUID) -> list[BultoSiniestrableOut]:
+    """Los bultos del envío que la matriz deja siniestrar, por código."""
+    filas = s.execute(_SINIESTRABLES, {"e": envio_id, "admite": _ADMITE_SINIESTRO}).mappings()
+    return [BultoSiniestrableOut.model_validate(dict(f)) for f in filas]
+
+
+def puede_siniestrar(principal: Principal) -> bool:
+    """Declarar exige gestionar la PQR y el permiso del evento (T-4.3-23)."""
+    return {"pqr.gestionar", "envios.siniestro"} <= permisos_de(principal.roles)
+
+
+def _acciones(principal: Principal, estado: EstadoPqr, siniestrable: bool) -> Sequence[AccionPqr]:
+    """Lo que esta persona puede hacer con la PQR."""
     if "pqr.gestionar" not in permisos_de(principal.roles):
         return []
     if estado == "CERRADA":
         return ["REABRIR"]
-    return ["NOTA", "RESPONSABLE", "CORREGIR", "RESPONDER"]
+    acciones: list[AccionPqr] = ["NOTA", "RESPONSABLE", "CORREGIR", "RESPONDER"]
+    if siniestrable:
+        acciones.append("SINIESTRO")
+    return acciones

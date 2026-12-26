@@ -80,7 +80,7 @@ _CORREGIBLES = (
 
 
 @dataclass(frozen=True)
-class _Cambio:
+class Cambio:
     """Lo que una escritura deja: columnas nuevas de la PQR, su movimiento y su auditoría."""
 
     tipo: TipoMovimiento
@@ -102,13 +102,13 @@ def anotar(
 ) -> PqrOut:
     """Agrega una nota a la investigación (404; 409 PQR_CERRADA). No cambia el plazo."""
 
-    def _preparar(pqr: RowMapping, dia: date) -> _Cambio:
-        _exigir_sin_cerrar(pqr)
-        return _Cambio(
+    def _preparar(pqr: RowMapping, dia: date) -> Cambio:
+        exigir_sin_cerrar(pqr)
+        return Cambio(
             "NOTA", "PQR_NOTA", movimiento={"texto": datos.texto}, auditoria={"estado": pqr["estado"]}
         )
 
-    return _escribir(s, principal, pqr_id, "pqr.nota", datos, clave, hoy, _preparar)
+    return escribir(s, principal, pqr_id, "pqr.nota", datos, clave, hoy, _preparar)
 
 
 def cambiar_responsable(
@@ -122,12 +122,12 @@ def cambiar_responsable(
 ) -> PqrOut:
     """Cambia quién responde (404; 409 PQR_CERRADA o PQR_CAMBIADA; 422 RESPONSABLE_INVALIDO)."""
 
-    def _preparar(pqr: RowMapping, dia: date) -> _Cambio:
-        _exigir_sin_cerrar(pqr)
+    def _preparar(pqr: RowMapping, dia: date) -> Cambio:
+        exigir_sin_cerrar(pqr)
         servicio.validar_responsable(s, datos.responsable_id)
         antes = {"responsable_id": pqr["responsable_id"]}
         despues = {"responsable_id": datos.responsable_id}
-        return _Cambio(
+        return Cambio(
             "RESPONSABLE",
             "PQR_RESPONSABLE",
             pqr=despues,
@@ -136,7 +136,7 @@ def cambiar_responsable(
             auditoria=despues,
         )
 
-    return _escribir(s, principal, pqr_id, "pqr.responsable", datos, clave, hoy, _preparar)
+    return escribir(s, principal, pqr_id, "pqr.responsable", datos, clave, hoy, _preparar)
 
 
 def corregir(
@@ -151,12 +151,12 @@ def corregir(
     """Corrige clase, motivo, valor, envío o cuenta y fecha de una PQR sin cerrar (404; 409 PQR_CERRADA o
     PQR_CAMBIADA; 422 RECLAMO_SIN_ENVIO, ENVIO_INVALIDO, CUENTA_INVALIDA, FECHA_FUTURA o FECHA_ANTERIOR)."""
 
-    def _preparar(pqr: RowMapping, dia: date) -> _Cambio:
-        _exigir_sin_cerrar(pqr)
+    def _preparar(pqr: RowMapping, dia: date) -> Cambio:
+        exigir_sin_cerrar(pqr)
         nuevo = _corregida(s, pqr_id, pqr, datos, dia)
         antes = {c: pqr[c] for c in _CORREGIBLES}
         despues = {c: nuevo[c] for c in _CORREGIBLES}
-        return _Cambio(
+        return Cambio(
             "CORRECCION",
             "PQR_CORREGIDA",
             pqr=nuevo,
@@ -165,7 +165,7 @@ def corregir(
             auditoria=_sin_valor(despues),
         )
 
-    return _escribir(s, principal, pqr_id, "pqr.correccion", datos, clave, hoy, _preparar)
+    return escribir(s, principal, pqr_id, "pqr.correccion", datos, clave, hoy, _preparar)
 
 
 def responder(
@@ -186,11 +186,11 @@ def responder(
         if not storage.existe(bucket(datos.archivo_mime), ruta):
             raise ArchivoNoEncontrado()
 
-    def _preparar(pqr: RowMapping, dia: date) -> _Cambio:
-        _exigir_sin_cerrar(pqr)
+    def _preparar(pqr: RowMapping, dia: date) -> Cambio:
+        exigir_sin_cerrar(pqr)
         # En una reabierta, `inicio_plazo` es la fecha del recurso.
         _exigir_fecha(datos.fecha, dia, pqr["inicio_plazo"], "fecha")
-        return _Cambio(
+        return Cambio(
             "RESPUESTA",
             "PQR_RESPONDIDA",
             pqr={"estado": "CERRADA", "cerrada_en": datetime.now(UTC)},
@@ -212,7 +212,7 @@ def responder(
             },
         )
 
-    return _escribir(s, principal, pqr_id, "pqr.respuesta", datos, clave, hoy, _preparar)
+    return escribir(s, principal, pqr_id, "pqr.respuesta", datos, clave, hoy, _preparar)
 
 
 def reabrir(
@@ -227,7 +227,7 @@ def reabrir(
     """Reabre una PQR cerrada con un plazo nuevo desde la fecha del recurso (404; 409 PQR_NO_CERRADA o
     PQR_CAMBIADA; 422 FECHA_FUTURA o FECHA_ANTERIOR)."""
 
-    def _preparar(pqr: RowMapping, dia: date) -> _Cambio:
+    def _preparar(pqr: RowMapping, dia: date) -> Cambio:
         if pqr["estado"] != "CERRADA":
             raise PqrNoCerrada()
         respondida = s.execute(_ULTIMA_RESPUESTA, {"p": pqr_id}).scalar()
@@ -238,7 +238,7 @@ def reabrir(
             "inicio_plazo": datos.fecha,
             "vence_en": sumar_habiles(datos.fecha, dias),
         }
-        return _Cambio(
+        return Cambio(
             "REAPERTURA",
             "PQR_REABIERTA",
             pqr={**nuevo, "plazo_habiles": dias, "cerrada_en": None},
@@ -247,7 +247,7 @@ def reabrir(
             auditoria=nuevo,
         )
 
-    return _escribir(s, principal, pqr_id, "pqr.reapertura", datos, clave, hoy, _preparar)
+    return escribir(s, principal, pqr_id, "pqr.reapertura", datos, clave, hoy, _preparar)
 
 
 def _corregida(
@@ -285,7 +285,7 @@ def _sin_valor(datos: Mapping[str, Any]) -> dict[str, Any]:
     return {c: v for c, v in datos.items() if c != "valor_declarado"}
 
 
-def _exigir_sin_cerrar(pqr: RowMapping) -> None:
+def exigir_sin_cerrar(pqr: RowMapping) -> None:
     if pqr["estado"] == "CERRADA":
         raise PqrCerrada()
 
@@ -301,7 +301,7 @@ def _json(valor: Mapping[str, Any] | None) -> str | None:
     return None if valor is None else json.dumps(dict(valor), default=str)
 
 
-def _escribir(
+def escribir(
     s: Session,
     principal: Principal,
     pqr_id: uuid.UUID,
@@ -309,7 +309,7 @@ def _escribir(
     datos: BaseModel,
     clave: str,
     hoy: date | None,
-    preparar: Callable[[RowMapping, date], _Cambio],
+    preparar: Callable[[RowMapping, date], Cambio],
 ) -> PqrOut:
     """Bloquea la PQR (404), comprueba la versión si la entrada la trae (409 PQR_CAMBIADA) y escribe lo que
     `preparar` diga. La fila antes que la clave: un reenvío simultáneo espera y recibe la misma ficha."""
