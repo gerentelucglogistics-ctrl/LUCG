@@ -101,6 +101,8 @@ beforeEach(() => {
         : { data: pqr };
     }
     if (ruta === "/api/v1/envios/{envio_id}") return { data: envio };
+    if (ruta === "/api/v1/cuentas") return { data: [{ id: ID_CUENTA, nombre: "Tienda Uno", tipo: "DIRECTO" }] };
+    if (ruta === "/api/v1/pqr/responsables") return { data: [{ id: ID_PERSONA, nombre: "Luis Prueba" }] };
     if (ruta === "/api/v1/pqr/{pqr_id}/movimientos/{movimiento_id}/adjunto") {
       return { data: { url: "https://archivos.prueba/firmada", segundos: 60 } };
     }

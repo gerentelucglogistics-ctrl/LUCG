@@ -1,22 +1,11 @@
-import {
-  AreaTexto,
-  Aviso,
-  Boton,
-  Campo,
-  Esqueleto,
-  GrupoOpciones,
-  InsigniaEstado,
-  Selector,
-} from "@lucg/ui";
-import { useEffect,useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { AreaTexto, Aviso, Boton, Campo, Selector } from "@lucg/ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { ErrorCuentas, LineaSinConexion, SinPermiso } from "../lib/componentes";
 import {
   useCuentasAdmin,
   useEnvio,
-  usePqrs,
   useRegistrarPqr,
-  useResolver,
   useResponsablesPqr,
   useYo,
   type CanalPqr,
@@ -25,14 +14,13 @@ import {
   type RelacionPqr,
 } from "../lib/consultas";
 import { useIntencion } from "../lib/clave";
+import { ELIGE, hoyEnBogota, llevaValor, NINGUNA, opciones, useBuscadorEnvio } from "../lib/datosPqr";
 import { ErrorApi } from "../lib/errores";
-import { fechaHora, valorParaCampo, valorPesosValido } from "../lib/formato";
-import { ENLACE } from "../lib/textos";
+import { valorParaCampo, valorPesosValido } from "../lib/formato";
+import { CamposClase, SeccionEnvio, SelectorCuenta } from "../lib/CamposPqr";
 import {
   CANAL_PQR,
-  CLASE_PQR,
   FALTAS_PQR,
-  MOTIVO_RECLAMO,
   RELACION_PQR,
   TEXTO_ERROR,
   TEXTOS_NUEVA_PQR as T,
@@ -43,10 +31,6 @@ import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 
 // El navegador revisa faltas y formato (regla 5): las reglas, la cuenta del envío y el plazo son de la API.
-
-/** Opción «Elige…» y «No es de ninguna cuenta»: valores de pantalla que nunca viajan. */
-const ELIGE = "elige";
-const NINGUNA = "ninguna";
 
 /** Campos en el orden de la pantalla: el foco va al primero que falte. */
 const CAMPOS = [
@@ -101,15 +85,6 @@ const VACIO = {
   canal: ELIGE,
 };
 
-const opciones = (mapa: Record<string, string>) => [
-  { valor: ELIGE, texto: T.elige },
-  ...Object.entries(mapa).map(([valor, texto]) => ({ valor, texto })),
-];
-const OPCIONES_CLASE = Object.entries(CLASE_PQR).map(([valor, c]) => ({ valor, ...c }));
-
-/** Hoy en Bogotá, en la forma de un `<input type="date">`. */
-const hoyEnBogota = () => fechaHora(new Date().toISOString()).slice(0, 10);
-
 /** Registrar una PQR (D-01, D-02). Los datos de la persona solo viajan en el cuerpo del POST (T-4.3-49). */
 export default function NuevaPqr() {
   const navegar = useNavigate();
@@ -140,7 +115,7 @@ export default function NuevaPqr() {
   const { envioId } = buscador;
   const envio = useEnvio(envioId ?? undefined);
   const reclamo = datos.clase === "RECLAMO";
-  const conValor = reclamo && (datos.quePaso === "PERDIDA" || datos.quePaso === "DANO");
+  const conValor = llevaValor(datos.clase, datos.quePaso);
   const responsable = responsableElegido ?? yo.data?.usuario ?? "";
 
   // Una vez por envío elegido: ni un refresco lo repite ni reemplaza lo que la persona escribió. Se ajusta al pintar.
@@ -243,42 +218,18 @@ export default function NuevaPqr() {
       {/* Mientras se envía no se cambia nada. */}
       <fieldset disabled={registrar.isPending} className="flex min-w-0 flex-col gap-6">
         <Seccion titulo={T.seccionQue}>
-          <div data-campo="clase">
-            <GrupoOpciones
-              etiqueta={T.clase}
-              opciones={OPCIONES_CLASE}
-              valor={datos.clase}
-              alCambiar={(v) => poner("clase", v)}
-              error={errores.clase}
-            />
-          </div>
-          {reclamo ? (
-            <div data-campo="quePaso">
-              <Selector
-                etiqueta={T.quePaso}
-                opciones={opciones(MOTIVO_RECLAMO)}
-                valor={datos.quePaso}
-                alCambiar={(v) => poner("quePaso", v)}
-                error={errores.quePaso}
-              />
-            </div>
-          ) : null}
-          {conValor ? (
-            <div data-campo="valor">
-              <Campo
-                etiqueta={T.valorDeclarado}
-                ayuda={T.ayudaValorDeclarado}
-                inputMode="numeric"
-                autoComplete="off"
-                value={valor.texto}
-                error={errores.valor}
-                onChange={(e) => {
-                  setValor((antes) => ({ ...antes, texto: e.target.value }));
-                  setErrores((antes) => ({ ...antes, valor: undefined }));
-                }}
-              />
-            </div>
-          ) : null}
+          <CamposClase
+            clase={datos.clase}
+            quePaso={datos.quePaso}
+            valor={valor.texto}
+            errores={errores}
+            alClase={(v) => poner("clase", v)}
+            alQuePaso={(v) => poner("quePaso", v)}
+            alValor={(texto) => {
+              setValor((antes) => ({ ...antes, texto }));
+              setErrores((antes) => ({ ...antes, valor: undefined }));
+            }}
+          />
           <div data-campo="descripcion">
             <AreaTexto
               etiqueta={T.descripcion}
@@ -297,13 +248,8 @@ export default function NuevaPqr() {
           </div>
           {envioId === null && !reclamo ? (
             <div data-campo="cuenta">
-              <Selector
-                etiqueta={T.cuenta}
-                opciones={[
-                  { valor: ELIGE, texto: T.elige },
-                  { valor: NINGUNA, texto: T.ningunaCuenta },
-                  ...(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre })),
-                ]}
+              <SelectorCuenta
+                cuentas={cuentas.data}
                 valor={datos.cuenta}
                 alCambiar={(v) => poner("cuenta", v)}
                 error={errores.cuenta}
@@ -436,133 +382,5 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
       <h2 className="font-display text-xl font-bold text-navy-900">{titulo}</h2>
       {children}
     </section>
-  );
-}
-
-/** Envío elegido y su búsqueda, en todas las cuentas. Un único resultado queda elegido sin más pasos. */
-function useBuscadorEnvio(inicial: string | null, alCambiar: () => void) {
-  const [envioId, setEnvioId] = useState(inicial);
-  const [texto, setTexto] = useState("");
-  const [ref, setRef] = useState("");
-  const resolucion = useResolver(ref, undefined, true);
-  const unico = resolucion.data?.resultado === "ENCONTRADO" ? resolucion.data.candidatos[0]?.envio_id : undefined;
-
-  function elegir(id: string | null) {
-    setEnvioId(id);
-    setRef("");
-    setTexto("");
-    alCambiar();
-  }
-  // Al pintar y no en un efecto: al vaciar `ref`, `unico` desaparece y no se repite.
-  if (unico !== undefined) elegir(unico);
-
-  function buscar(e: FormEvent) {
-    e.preventDefault();
-    const nueva = texto.trim();
-    if (nueva === "") return;
-    // La misma referencia otra vez (tras un fallo de red) vuelve a preguntar.
-    if (nueva === ref) void resolucion.refetch();
-    else setRef(nueva);
-  }
-
-  return { envioId, texto, setTexto, resolucion, buscar, elegir };
-}
-
-/** El envío de la PQR: elegido, avisa quién responde y qué PQR ya tiene; sin elegir, se busca. */
-function SeccionEnvio({ buscador, error }: { buscador: ReturnType<typeof useBuscadorEnvio>; error?: string }) {
-  const { envioId, texto, setTexto, resolucion, buscar, elegir } = buscador;
-  const { conCuenta } = useParamsUrl();
-  const enLinea = useEnLinea();
-  const envio = useEnvio(envioId ?? undefined);
-  const cuentas = useCuentasAdmin(undefined, undefined);
-  const pqrs = usePqrs({ envio_id: envioId ?? undefined, estado: "sin_cerrar" }, { activo: envioId !== null });
-  const cuentaDe = (id: string) => cuentas.data?.find((c) => c.id === id);
-
-  const noEncontrado = (e: unknown) => e instanceof ErrorApi && e.status === 404;
-  const falloBusqueda = (e: unknown) => (
-    <Aviso tipo={noEncontrado(e) ? "info" : "error"}>{noEncontrado(e) ? T.envioNoEncontrado : T.falloBuscar}</Aviso>
-  );
-
-  if (envioId !== null) {
-    const elegido = envio.data;
-    const cuenta = elegido ? cuentaDe(elegido.cuenta_id) : undefined;
-    // Al cambiar de envío la consulta conserva lo anterior: eso no habla de este.
-    const abierta = pqrs.isPlaceholderData ? undefined : pqrs.data?.filas[0];
-    return (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3 text-base text-ink">
-          {elegido ? (
-            <>
-              <span className="font-bold tabular-nums">{elegido.guia_lucg}</span>
-              {cuenta ? <span>{cuenta.nombre}</span> : null}
-              <InsigniaEstado nombre={elegido.estado_nombre} grupo={elegido.grupo_panel} />
-            </>
-          ) : envio.isError ? null : (
-            <Esqueleto className="h-6 w-48" />
-          )}
-          <Boton
-            variante="secundario"
-            aria-label={elegido ? T.nombreQuitar(elegido.guia_lucg) : undefined}
-            onClick={() => elegir(null)}
-          >
-            {T.quitar}
-          </Boton>
-        </div>
-        {!elegido && envio.isError ? falloBusqueda(envio.error) : null}
-        {error ? <Aviso tipo="error">{error}</Aviso> : null}
-        {cuenta?.tipo === "ALIADO" ? <Aviso tipo="info">{T.avisoAliado(cuenta.nombre)}</Aviso> : null}
-        {abierta ? (
-          <Aviso tipo="alerta">
-            {T.avisoYaTiene(abierta.numero)}{" "}
-            <Link to={`/consola/pqr/${abierta.id}${conCuenta}`} className={ENLACE}>
-              {TEXTOS_PQR.numero(abierta.numero)}
-            </Link>
-          </Aviso>
-        ) : null}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <form onSubmit={buscar} className="flex flex-col gap-3 md:flex-row md:items-end">
-        <div className="md:flex-1">
-          <Campo
-            etiqueta={T.guiaOReferencia}
-            autoComplete="off"
-            value={texto}
-            error={error}
-            onChange={(e) => setTexto(e.target.value)}
-          />
-        </div>
-        <Boton
-          type="submit"
-          variante="secundario"
-          aria-label={T.nombreBuscar}
-          ocupado={resolucion.isFetching}
-          disabled={!enLinea || resolucion.isFetching}
-        >
-          {T.buscar}
-        </Boton>
-      </form>
-      {resolucion.isError && !resolucion.isFetching ? falloBusqueda(resolucion.error) : null}
-      {resolucion.data?.resultado === "AMBIGUO" ? (
-        <ul className="flex flex-col gap-2">
-          {resolucion.data.candidatos.map((c) => (
-            <li key={`${c.envio_id}-${c.bulto_id ?? ""}`} className="flex flex-wrap items-center gap-3 text-base text-ink">
-              <span className="font-bold tabular-nums">{c.guia_lucg}</span>
-              <span>{cuentaDe(c.cuenta_id)?.nombre}</span>
-              <Boton
-                variante="secundario"
-                aria-label={T.nombreElegir(c.guia_lucg)}
-                onClick={() => elegir(c.envio_id)}
-              >
-                {T.elegir}
-              </Boton>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
   );
 }

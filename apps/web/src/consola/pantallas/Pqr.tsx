@@ -1,6 +1,6 @@
 import { AreaTexto, Aviso, Boton, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, Tarjeta } from "@lucg/ui";
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useIntencion } from "../lib/clave";
 import { EstadoConsulta, LineaSinConexion } from "../lib/componentes";
@@ -29,6 +29,7 @@ import {
 } from "../lib/textosPqr";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
+import { DialogoCorregir, DialogoResponsable } from "./DialogosPqr";
 import { PlazoEntrega } from "./Envio";
 
 // Todo lo que pasó con una PQR (D-03, D-05). Plazos, «a tiempo», nombres y acciones permitidas vienen de la API
@@ -44,11 +45,38 @@ export default function Pqr() {
   const ubicacion = useLocation();
   const navegar = useNavigate();
   const registrada = (ubicacion.state as { pqrRegistrada?: { numero: number; venceEn: string } } | null)?.pqrRegistrada;
-  const [exito] = useState(() =>
+  const enLinea = useEnLinea();
+  const [exito, setExito] = useState(() =>
     registrada ? TEXTOS_NUEVA_PQR.exito(registrada.numero, registrada.venceEn) : null,
   );
   const pqr = consulta.data;
   const numero = pqr?.numero;
+  const [dialogo, setDialogo] = useState<"responsable" | "corregir" | null>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const huboDialogo = useRef(false);
+
+  // El diálogo devuelve el foco a su botón; si el botón ya no está, queda en la página y pasa al h1.
+  useEffect(() => {
+    if (dialogo !== null) {
+      huboDialogo.current = true;
+      return;
+    }
+    if (!huboDialogo.current) return;
+    const espera = setTimeout(() => {
+      if (document.activeElement === document.body) titulo.current?.focus();
+    });
+    return () => clearTimeout(espera);
+  }, [dialogo]);
+
+  function abrir(cual: "responsable" | "corregir") {
+    setExito(null);
+    setDialogo(cual);
+  }
+  const cerrar = () => setDialogo(null);
+  function hecho(texto: string) {
+    setExito(texto);
+    cerrar();
+  }
 
   // El aviso se lee una vez: se quita de la historia para que no vuelva al recargar.
   useEffect(() => {
@@ -92,9 +120,16 @@ export default function Pqr() {
     <div className="flex flex-col gap-4">
       {volver}
       <div className="flex flex-col gap-3">
-        <h1 tabIndex={-1} className="font-display text-2xl font-bold text-navy-900">
-          {TEXTOS_PQR.numero(pqr.numero)}
-        </h1>
+        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <h1 ref={titulo} tabIndex={-1} className="font-display text-2xl font-bold text-navy-900">
+            {TEXTOS_PQR.numero(pqr.numero)}
+          </h1>
+          {pqr.acciones_permitidas.includes("CORREGIR") ? (
+            <Boton variante="secundario" className="self-start" disabled={!enLinea} onClick={() => abrir("corregir")}>
+              {ACCION_PQR.CORREGIR}
+            </Boton>
+          ) : null}
+        </div>
         <div className="flex flex-wrap items-center gap-3 text-base text-ink">
           <EstadoPqrInsignia estado={pqr.estado} />
           <span>{CLASE_PQR[pqr.clase].texto}</span>
@@ -105,11 +140,13 @@ export default function Pqr() {
         </div>
       </div>
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
-      <Solicitud pqr={pqr} />
+      <Solicitud pqr={pqr} alCambiarResponsable={() => abrir("responsable")} />
       {pqr.envio ? <Envio envio={pqr.envio} cuenta={pqr.cuenta_nombre} /> : null}
       <Investigacion pqr={pqr} />
       <Respuestas pqr={pqr} />
       <Historial movimientos={pqr.movimientos} />
+      {dialogo === "responsable" ? <DialogoResponsable pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
+      {dialogo === "corregir" ? <DialogoCorregir pqr={pqr} alCerrar={cerrar} alHecho={hecho} /> : null}
     </div>
   );
 }
@@ -139,7 +176,8 @@ function Dato({ etiqueta, children, ancho }: { etiqueta: string; children: React
 
 const DATOS = "grid grid-cols-1 gap-3 sm:grid-cols-2";
 
-function Solicitud({ pqr }: { pqr: PqrDetalle }) {
+function Solicitud({ pqr, alCambiarResponsable }: { pqr: PqrDetalle; alCambiarResponsable: () => void }) {
+  const enLinea = useEnLinea();
   const conValor = pqr.motivo_reclamo === "PERDIDA" || pqr.motivo_reclamo === "DANO";
   return (
     <Seccion titulo={T.seccionSolicitud}>
@@ -159,7 +197,21 @@ function Solicitud({ pqr }: { pqr: PqrDetalle }) {
         <Dato etiqueta={T.recibida}>{fechaCorta(pqr.recibida_en)}</Dato>
         <Dato etiqueta={T.registrada}>{fechaHoraCorta(pqr.creado_en)}</Dato>
         <Dato etiqueta={T.registradaPor}>{pqr.registrado_por_nombre ?? "—"}</Dato>
-        <Dato etiqueta={T.responsable}>{pqr.responsable?.nombre ?? "—"}</Dato>
+        <Dato etiqueta={T.responsable}>
+          <span className="flex flex-wrap items-center gap-3">
+            {pqr.responsable?.nombre ?? "—"}
+            {pqr.acciones_permitidas.includes("RESPONSABLE") ? (
+              <Boton
+                variante="secundario"
+                aria-label={T.cambiarResponsable}
+                disabled={!enLinea}
+                onClick={alCambiarResponsable}
+              >
+                {ACCION_PQR.RESPONSABLE}
+              </Boton>
+            ) : null}
+          </span>
+        </Dato>
         <Dato etiqueta={T.cuenta}>{pqr.cuenta_nombre ?? TEXTOS_PQR.sinCuenta}</Dato>
       </dl>
     </Seccion>
@@ -186,9 +238,16 @@ function Envio({ envio: e, cuenta }: { envio: NonNullable<PqrDetalle["envio"]>; 
           {ficha.data ? (
             <PlazoEntrega envio={ficha.data} />
           ) : ficha.isError ? (
-            <Boton variante="secundario" onClick={() => void ficha.refetch()}>
-              Reintentar
-            </Boton>
+            <Aviso
+              tipo="error"
+              accion={
+                <Boton variante="secundario" onClick={() => void ficha.refetch()}>
+                  Reintentar
+                </Boton>
+              }
+            >
+              No pudimos cargar el plazo.
+            </Aviso>
           ) : (
             <Esqueleto className="h-6 w-32" />
           )}
