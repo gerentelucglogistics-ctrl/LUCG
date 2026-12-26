@@ -2,8 +2,9 @@
 
 Un evento SINIESTRO por bulto marcado, con lo que la cuenta cobró y el motivo como soporte; los escribe
 `envios` (regla 3). La PQR no se cierra ni se calcula nada. El movimiento y la auditoría guardan los códigos
-de los bultos, sin motivo ni valores. El id de cada evento sale de la PQR y el bulto: reintentar no carga dos
-veces (T-4.3-25).
+de los bultos, sin motivo ni valores. Reintentar no carga dos veces (T-4.3-25): la clave de idempotencia, la
+versión de la PQR y el estado del bulto lo impiden. El id de cada evento lleva la versión, así que un siniestro
+deshecho por una corrección se puede volver a declarar.
 """
 
 import uuid
@@ -21,7 +22,7 @@ from app.modules.pqr import consulta, movimientos
 from app.modules.pqr.errores import SiniestroNoAdmitido
 from app.modules.pqr.esquemas import MOTIVOS_SINIESTRO, PqrOut, SiniestroPqrIn
 
-#: Ids de los eventos: `uuid5(NAMESPACE_PQR, "<pqr>:<bulto>:siniestro")`.
+#: Ids de los eventos: `uuid5(NAMESPACE_PQR, "<pqr>:<bulto>:<versión>:siniestro")`.
 NAMESPACE_PQR = uuid.uuid5(uuid.NAMESPACE_URL, "lucg/pqr")
 _BLOQUEAR_ENVIO = text("select 1 from app.envios where id = :e for update")
 
@@ -52,10 +53,10 @@ def declarar(
         if any(b.bulto_id not in admiten for b in datos.bultos):
             raise SiniestroNoAdmitido()
         for b in datos.bultos:
-            registrado = registrar_evento(
+            registrar_evento(
                 s,
                 EventoNuevo(
-                    id=uuid.uuid5(NAMESPACE_PQR, f"{pqr_id}:{b.bulto_id}:siniestro"),
+                    id=uuid.uuid5(NAMESPACE_PQR, f"{pqr_id}:{b.bulto_id}:{pqr['version']}:siniestro"),
                     envio_id=envio_id,
                     bulto_id=b.bulto_id,
                     tipo=TipoEvento.SINIESTRO,
@@ -65,9 +66,6 @@ def declarar(
                     payload={"valor_cobrado": format(b.valor_cobrado, "f"), "soporte": datos.motivo},
                 ),
             )
-            # Ya se declaró desde esta PQR y una corrección lo deshizo: el mismo id no escribiría nada.
-            if registrado.duplicado:
-                raise SiniestroNoAdmitido()
         codigos = sorted(admiten[b.bulto_id] for b in datos.bultos)
         return movimientos.Cambio(
             "SINIESTRO",

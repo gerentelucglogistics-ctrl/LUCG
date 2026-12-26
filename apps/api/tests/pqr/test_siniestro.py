@@ -131,15 +131,26 @@ def test_un_bulto_que_no_lo_admite_deja_todo_sin_escribir(
     assert _eventos(sesion_lucg, envio) == antes
 
 
-def test_un_siniestro_ya_registrado_y_deshecho_no_se_declara_en_silencio(
-    reclamar: Reclamar, declarar: Declarar, sesion_lucg: Session, actores: Actores
+@pytest.mark.parametrize("valor", ["1000", "2500"], ids=["mismo_valor", "otro_valor"])
+def test_un_siniestro_deshecho_se_puede_volver_a_declarar(
+    reclamar: Reclamar, declarar: Declarar, sesion_lucg: Session, actores: Actores, valor: str
 ) -> None:
-    """El id del evento sale de la PQR y el bulto: repetirlo no escribe nada, así que se rechaza."""
+    """La ficha lo vuelve a ofrecer: el id del evento lleva la versión, así que se escribe otro."""
     p, envio = reclamar()
     q = declarar(p, (envio.bultos[0], "1000"))
     _corregir_bulto(sesion_lucg, actores, envio, envio.bultos[0], "RECIBIDO_BODEGA")
-    with error_dominio("SINIESTRO_NO_ADMITIDO", 409):
-        declarar(q, (envio.bultos[0], "1000"))
+
+    r = declarar(q, (envio.bultos[0], valor))
+
+    assert r.version == q.version + 1
+    assert r.envio is not None and envio.bultos[0] not in [b.id for b in r.envio.bultos_siniestrables]
+    assert (
+        sesion_lucg.execute(
+            text("select count(*) from app.eventos where bulto_id = :b and tipo = 'SINIESTRO'"),
+            {"b": envio.bultos[0]},
+        ).scalar_one()
+        == 2
+    )
 
 
 @pytest.mark.parametrize(
