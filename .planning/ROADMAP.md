@@ -1053,7 +1053,7 @@ Plans:
 - [x] 04.3-22-PLAN.md — (ola 9) pantalla «Indicadores»
 - [x] 04.3-23-PLAN.md — (ola 9) lista y registro de PQR (consola)
 - [x] 04.3-24-PLAN.md — (ola 10) detalle, notas y corrección de la PQR (consola)
-- [ ] 04.3-25-PLAN.md — (ola 11) respuesta, reapertura y siniestro (consola)
+- [x] 04.3-25-PLAN.md — (ola 11) respuesta, reapertura y siniestro (consola)
 - [x] 04.3-26-PLAN.md — (ola 9) semáforo y PQR en envío y novedades (consola)
 - [x] 04.3-27-PLAN.md — (ola 9) semáforo en el armado y festivos en el contrato (consola)
 - [x] 04.3-28-PLAN.md — (ola 8) semáforo por parada en la app, sin señal
