@@ -446,7 +446,7 @@ describe("la versión que se vio al abrir (4.3, regla 4)", () => {
       Dialogo: DialogoCorregir,
       ruta: "/api/v1/pqr/{pqr_id}/correccion",
       boton: "Guardar corrección",
-      llenar: () => escribir("Motivo", "Estaba mal escrita"),
+      llenar: () => void escribir("Motivo", "Estaba mal escrita"),
       escrita: { recibida_en: "2026-12-12", inicio_plazo: "2026-12-12" },
     },
     {
