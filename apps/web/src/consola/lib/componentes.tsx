@@ -2,7 +2,7 @@ import { Aviso, Boton, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "
 import { Printer, TriangleAlert } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
-import { esCuentaSinConector } from "./conector";
+import { esCuentaSinConector, falloReemplaza } from "./conector";
 import { LIMITE_PAGINA, periodoPorDefecto, useImprimirEtiquetas, usePeriodos } from "./consultas";
 import { ErrorApi } from "./errores";
 import { abrirVentanaPdf } from "./imprimir";
@@ -36,14 +36,6 @@ export function SinConector() {
       }
     />
   );
-}
-
-/**
- * ¿El fallo quita lo que ya se veía? Solo si dice que no se puede o no existe (403, 404, sin conector). Cualquier otro,
- * como un 5xx durante el refresco de 60 s, deja la pantalla montada: desmontarla borra lo escrito y lo marcado.
- */
-export function falloReemplaza(error: unknown): boolean {
-  return (error instanceof ErrorApi && (error.status === 403 || error.status === 404)) || esCuentaSinConector(error);
 }
 
 /** Aviso de un refresco fallido sobre datos que siguen en pantalla. */

@@ -3,7 +3,8 @@ import { Aviso, Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMa
 import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { AvisoSinActualizar, BotonImprimir, falloReemplaza } from "../lib/componentes";
+import { AvisoSinActualizar, BotonImprimir } from "../lib/componentes";
+import { falloReemplaza } from "../lib/conector";
 import {
   useAccionesDevolucion,
   useCustodia,
