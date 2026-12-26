@@ -23,12 +23,16 @@ y sus acciones (D-05 de 4.1) salen de `envios.devolucion`, también con una lect
 devolver no hay decisión que ofrecer (D-01 de 4.1, ADR-035 §3). Sin nota, fotos
 ni punto GPS (Hallazgo 5, T-3.4-41). Una sola consulta constante; la RLS del contexto decide qué cuentas se
 ven.
+
+Filtros del tablero y semáforo (D-08, D-14 de 4.3): el tablero cuenta con esta misma función. «Sin decidir»
+(`decision="pendiente"`) es al menos una decisión permitida y ninguna fecha acordada vigente; por devolver no
+tiene decisiones. El nivel usa el umbral del contrato de cada cuenta (`envios.semaforo`), leído una vez.
 """
 
 import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
@@ -39,6 +43,7 @@ from app.modules.envios.devolucion import acciones_devolucion, por_devolver_de
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.estados import TERMINALES, EstadoOperativo
 from app.modules.envios.intentos import politicas_de, reprogramar_hasta_de
+from app.modules.envios.semaforo import horas_amarillo_por_cuenta, nivel_de
 from app.modules.etiquetas.codigo import codigo_mostrado
 from app.modules.novedades.decisiones import decisiones_permitidas
 from app.modules.novedades.esquemas import BultoNovedadOut, EstadoNovedad, NovedadOut
@@ -62,9 +67,10 @@ _FILAS = text(
     "with candidatos as ("  # noqa: S608 (constantes)
     " select distinct x.envio_id as id from app.bultos x join app.envios e on e.id = x.envio_id"
     " where x.estado::text = any(:candidatos) and e.estado_operativo::text <> all(:terminales)"
+    " and e.cuenta_id = coalesce(cast(:cuenta as uuid), e.cuenta_id)"
     f" and exists (select 1 from app.eventos v where{FALLIDO_VALIDO})"
     ")"
-    " select e.id as envio_id, e.guia_lucg as guia, c.nombre as cuenta_nombre,"
+    " select e.id as envio_id, e.guia_lucg as guia, e.cuenta_id, c.nombre as cuenta_nombre, e.fecha_limite,"
     " e.estado_operativo::text as estado_envio, b.id as bulto_id, b.codigo, b.estado::text as estado,"
     " coalesce(rel.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
     " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
@@ -107,14 +113,22 @@ def listar_novedades(
     *,
     agotados: bool | None = None,
     estado: EstadoNovedad | None = None,
+    cuenta_id: uuid.UUID | None = None,
+    decision: Literal["pendiente"] | None = None,
     ahora: datetime | None = None,
 ) -> list[NovedadOut]:
     """Envíos con novedad (ver el docstring del módulo), los de intento más antiguo primero. `agotados`
-    deja solo los agotados (True) o los que no (False); `estado`, los que tienen algún bulto en ese estado.
-    `ahora` (por defecto la hora del servidor) decide la ventana de intentos."""
+    deja solo los agotados (True) o los que no (False); `estado`, los que tienen algún bulto en ese estado;
+    `cuenta_id`, los de esa cuenta; `decision`, los que están sin decidir. `ahora` (por defecto la hora del
+    servidor) decide la ventana de intentos y el nivel, y sale en `calculado_en`."""
     fijar_contexto(s, principal)
     momento = ahora or datetime.now(UTC)
-    params = {"candidatos": _CANDIDATOS, "terminales": _TERMINALES, "clave": CLAVE_SERVIDOR}
+    params = {
+        "candidatos": _CANDIDATOS,
+        "terminales": _TERMINALES,
+        "clave": CLAVE_SERVIDOR,
+        "cuenta": cuenta_id,
+    }
     por_envio: dict[uuid.UUID, list[RowMapping]] = defaultdict(list)
     for f in s.execute(_FILAS, params).mappings():
         por_envio[f["envio_id"]].append(f)
@@ -122,6 +136,7 @@ def listar_novedades(
     # D-15: sin simular un fallido (el coordinador no lo registra).
     hasta = reprogramar_hasta_de(s, list(por_envio), momento, simular_fallido=False)
     marcados = por_devolver_de(s, list(por_envio))
+    horas = horas_amarillo_por_cuenta(s, list({f[0]["cuenta_id"] for f in por_envio.values()}))
 
     salida: list[NovedadOut] = []
     for envio_id, filas in por_envio.items():
@@ -136,10 +151,14 @@ def listar_novedades(
         f0: Any = filas[0]
         estados_bultos = [f["estado"] for f in filas]
         marcado = envio_id in marcados
+        permitidas = [] if marcado else decisiones_permitidas(estados_bultos, p)
+        if decision == "pendiente" and (not permitidas or p.fecha_acordada is not None):
+            continue
         salida.append(
             NovedadOut(
                 envio_id=envio_id,
                 guia=f0["guia"],
+                cuenta_id=f0["cuenta_id"],
                 cuenta_nombre=f0["cuenta_nombre"],
                 estado_envio=EstadoOperativo(f0["estado_envio"]),
                 bultos=[_bulto(f) for f in filas],
@@ -154,7 +173,10 @@ def listar_novedades(
                 repartidor_nombre=f0["repartidor_nombre"],
                 hoja_ruta_id=f0["hoja_ruta_id"],
                 ultimo_intento_en=f0["ultimo_intento_en"],
-                decisiones_permitidas=[] if marcado else decisiones_permitidas(estados_bultos, p),
+                fecha_limite=f0["fecha_limite"],
+                nivel=nivel_de(f0["fecha_limite"], horas[f0["cuenta_id"]], momento),
+                calculado_en=momento,
+                decisiones_permitidas=permitidas,
                 por_devolver=marcado,
                 acciones_devolucion=acciones_devolucion(estados_bultos, marcado),
             )
