@@ -351,6 +351,29 @@ def test_ningun_externo_ve_reportes_ni_facturables() -> None:
     assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_4_2)
 
 
+NUEVOS_4_3 = {
+    "operacion.ver": {_S, _C},
+    "indicadores.ver": {_S, _C},
+    "pqr.ver": {_S, _C},
+    "pqr.gestionar": {_S, _C},
+}
+
+
+def test_permisos_de_tablero_indicadores_y_pqr() -> None:
+    """Fase 4.3 (D-09, ADR-037 §13, T-4.3-01): el tablero, los indicadores y la PQR son de superadministrador y
+    coordinador; bodega y repartidor no."""
+    for permiso, quienes in NUEVOS_4_3.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    assert permisos_de([_B]).isdisjoint(NUEVOS_4_3)
+    assert permisos_de([_R]).isdisjoint(NUEVOS_4_3)
+
+
+def test_ningun_externo_ve_tablero_indicadores_ni_pqr() -> None:
+    """T-4.3-01: las cuentas no ven PQR ni tablero hasta el portal (5.2)."""
+    assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_4_3)
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p
