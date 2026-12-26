@@ -45,9 +45,7 @@ Pedir = Callable[..., httpx.Response]
 
 
 @pytest.fixture
-def pedir(
-    api_lectura: TestClient, cabeceras_lectura: Callable[..., dict[str, str]]
-) -> Iterator[Pedir]:
+def pedir(api_lectura: TestClient, cabeceras_lectura: Callable[..., dict[str, str]]) -> Iterator[Pedir]:
     """`(ruta, rol=)` bajo `/operacion`, con el reloj de las rutas después de los días sembrados."""
     from app.main import app
 
@@ -166,9 +164,7 @@ def test_una_cuenta_que_no_existe_da_todo_en_cero(pedir: Pedir) -> None:
     assert pedir(f"/indicadores/excel?{_RANGO}&{filtro}").status_code == 200
 
 
-def test_el_excel_trae_el_rango_la_cuenta_y_las_cifras_de_la_consulta(
-    pedir: Pedir, tablero: Tablero
-) -> None:
+def test_el_excel_trae_el_rango_la_cuenta_y_las_cifras_de_la_consulta(pedir: Pedir, tablero: Tablero) -> None:
     for _ in range(2):
         sembrar(tablero.s, tablero.de_24, [*llegada(), *imile_entrega(mas(1))])
     consulta = f"{_RANGO}&cuenta_id={tablero.de_24}"
@@ -186,6 +182,6 @@ def test_el_excel_trae_el_rango_la_cuenta_y_las_cifras_de_la_consulta(
     celdas = dict(zip(encabezado, datos, strict=True))
     assert (celdas["Cuenta"], celdas["Entregados"]) == (fila["nombre"], fila["entregados"])
     assert (fila["entregados"], celdas["Pendientes al cierre"]) == (2, fila["pendientes_cierre"])
-    como = {f[0]: f[1] for f in libro["Cómo se calcula"].iter_rows(values_only=True)}
+    como = {f[0]: f[1] for f in libro["Cómo se calcula"].iter_rows(values_only=True) if len(f) > 1}
     assert como["Cuenta"] == informe["cuenta_nombre"]
     assert (como["Desde"].date(), como["Hasta"].date()) == (DIA, mas(3))
