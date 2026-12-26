@@ -401,3 +401,66 @@ describe("Detalle de la PQR: estados y aviso del registro", () => {
     });
   });
 });
+
+describe("Detalle de la PQR: cambiar responsable y corregir datos", () => {
+  const abrir = (nombre: string) => userEvent.click(screen.getByRole("button", { name: nombre }));
+  const dialogo = () => within(screen.getByRole("dialog"));
+  const h1 = () => screen.getByRole("heading", { level: 1 });
+
+  it("los botones salen solo si la API permite la acción", async () => {
+    pqr = ficha({ acciones_permitidas: [] });
+    montar();
+    await titulo();
+    for (const nombre of ["Cambiar responsable", "Corregir datos", "Agregar nota"]) {
+      expect(screen.queryByRole("button", { name: nombre })).not.toBeInTheDocument();
+    }
+  });
+
+  it("al cerrar, el foco vuelve al botón", async () => {
+    montar();
+    await titulo();
+    for (const nombre of ["Corregir datos", "Cambiar responsable"]) {
+      await abrir(nombre);
+      await userEvent.click(dialogo().getByRole("button", { name: "Volver" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: nombre })).toHaveFocus());
+    }
+  });
+
+  it("al guardar avisa; si el botón ya no existe, el foco pasa al h1", async () => {
+    POST.mockImplementation(async () => {
+      pqr = ficha({ version: 2, acciones_permitidas: ["REABRIR"] });
+      return { data: pqr };
+    });
+    montar();
+    await titulo();
+    await abrir("Corregir datos");
+    fireEvent.change(dialogo().getByRole("textbox", { name: "Motivo" }), { target: { value: "Estaba mal escrita" } });
+    await userEvent.click(dialogo().getByRole("button", { name: "Guardar corrección" }));
+    expect(await screen.findByText("Datos corregidos. Se responde hasta el 14 ene 2027.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(h1()).toHaveFocus());
+  });
+
+  it("409 PQR_CAMBIADA: recarga el detalle, conserva lo escrito y el siguiente intento lleva la versión nueva", async () => {
+    POST.mockImplementationOnce(async () => {
+      pqr = ficha({ version: 2, recibida_en: "2026-12-19", inicio_plazo: "2026-12-19" });
+      return { error: { title: "PQR_CAMBIADA" }, response: new Response(null, { status: 409 }) };
+    });
+    POST.mockImplementation(async () => ({ data: pqr }));
+    montar();
+    await titulo();
+    await abrir("Corregir datos");
+    const motivo = () => dialogo().getByRole("textbox", { name: "Motivo" });
+    fireEvent.change(motivo(), { target: { value: "Estaba mal escrita" } });
+    await userEvent.click(dialogo().getByRole("button", { name: "Guardar corrección" }));
+    expect(
+      await dialogo().findByText("Otra persona cambió esta PQR. Revisa cómo quedó antes de seguir."),
+    ).toBeInTheDocument();
+    expect(motivo()).toHaveValue("Estaba mal escrita");
+    // Lo que no se tocó sigue a la ficha recargada: no se pisa el cambio de la otra persona.
+    await waitFor(() => expect(dialogo().getByLabelText("Fecha en que se recibió")).toHaveValue("2026-12-19"));
+    await userEvent.click(dialogo().getByRole("button", { name: "Guardar corrección" }));
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(2));
+    expect(POST.mock.calls[1]![1].body).toMatchObject({ version: 2, fecha: "2026-12-19" });
+  });
+});
