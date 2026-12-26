@@ -1046,7 +1046,7 @@ Plans:
 - [x] 04.3-15-PLAN.md — (ola 5) Excel de indicadores
 - [x] 04.3-16-PLAN.md — (ola 3) R54 de punta a punta, del teléfono al Excel
 - [x] 04.3-17-PLAN.md — (ola 3) plazo en la hoja de ruta y en la ruta del teléfono (API)
-- [ ] 04.3-18-PLAN.md — (ola 6) rutas de operación y cobertura exigida
+- [x] 04.3-18-PLAN.md — (ola 6) rutas de operación y cobertura exigida
 - [ ] 04.3-19-PLAN.md — (ola 7) cliente generado y contrato de API con tope medido
 - [ ] 04.3-20-PLAN.md — (ola 8) hooks y textos de la consola
 - [ ] 04.3-21-PLAN.md — (ola 9) pantallas «Operación» y «Pendientes»
