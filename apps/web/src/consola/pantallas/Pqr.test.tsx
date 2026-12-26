@@ -466,3 +466,50 @@ describe("Detalle de la PQR: cambiar responsable y corregir datos", () => {
     expect(POST.mock.calls[1]![1].body).toMatchObject({ version: 2, fecha: "2026-12-19" });
   });
 });
+
+describe("Detalle de la PQR: responder y reabrir", () => {
+  const dialogo = () => within(screen.getByRole("dialog"));
+  const cerrada = () =>
+    ficha({
+      estado: "CERRADA",
+      version: 2,
+      acciones_permitidas: ["REABRIR"],
+      plazo: { vence_en: "2027-01-14", nivel: null, habiles: null, resultado: "A_TIEMPO" },
+      movimientos: [movimiento("RESPUESTA", { texto: "Se entregó", fecha: "2026-12-22", canal: "CORREO" })],
+    });
+
+  it("tras responder avisa el cierre y aparece «Reabrir PQR»", async () => {
+    POST.mockImplementation(async () => {
+      pqr = cerrada();
+      return { data: pqr };
+    });
+    montar();
+    await titulo();
+    expect(screen.queryByRole("button", { name: "Reabrir PQR" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar respuesta" }));
+    fireEvent.change(dialogo().getByRole("textbox", { name: "Respuesta" }), { target: { value: "Se entregó" } });
+    fireEvent.change(dialogo().getByLabelText("Fecha de la respuesta"), { target: { value: "2026-12-22" } });
+    await userEvent.click(dialogo().getByRole("combobox", { name: "Canal" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Correo" }));
+    await userEvent.click(dialogo().getByRole("button", { name: "Registrar y cerrar" }));
+    expect(await screen.findByText("Respuesta registrada. La PQR quedó cerrada.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Reabrir PQR" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar respuesta" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+  });
+
+  it("reabrir avisa la fecha nueva", async () => {
+    pqr = cerrada();
+    POST.mockImplementation(async () => {
+      pqr = ficha({ estado: "REABIERTA", version: 3, plazo: { ...ficha().plazo, vence_en: "2027-01-19" } });
+      return { data: pqr };
+    });
+    montar();
+    await titulo();
+    await userEvent.click(screen.getByRole("button", { name: "Reabrir PQR" }));
+    fireEvent.change(dialogo().getByLabelText("Fecha en que recurrió"), { target: { value: "2026-12-23" } });
+    fireEvent.change(dialogo().getByRole("textbox", { name: "Qué pide" }), { target: { value: "No está conforme" } });
+    await userEvent.click(dialogo().getByRole("button", { name: "Reabrir PQR" }));
+    expect(await screen.findByText("PQR reabierta. Se responde hasta el 19 ene 2027.")).toBeInTheDocument();
+  });
+});

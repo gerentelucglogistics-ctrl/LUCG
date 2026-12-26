@@ -1,211 +1,279 @@
-import { onlineManager } from "@tanstack/react-query";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PqrDetalle } from "../lib/consultas";
+import { comprimirFoto } from "../lib/foto";
 import { renderConConsulta } from "../lib/prueba";
-import { DialogoCorregir, DialogoResponsable } from "./DialogosPqr";
+import { DialogoReabrir, DialogoResponder } from "./DialogosPqr";
 
 const GET = vi.fn();
 const POST = vi.fn();
-vi.mock("../../lib", () => ({ api: { GET: (...a: unknown[]) => GET(...a), POST: (...a: unknown[]) => POST(...a) } }));
+vi.mock("../../lib", () => ({
+  api: { GET: (...a: unknown[]) => GET(...a), POST: (...a: unknown[]) => POST(...a) },
+}));
+vi.mock("../lib/foto", () => ({ comprimirFoto: vi.fn() }));
+
+const ID = "aaaaaaaa-1111-4111-8111-111111111111";
+const SHA = "a".repeat(64);
+const SUBIDA = "/api/v1/pqr/{pqr_id}/adjuntos";
+const RESPUESTA = "/api/v1/pqr/{pqr_id}/respuesta";
+const REAPERTURA = "/api/v1/pqr/{pqr_id}/reapertura";
+
+const movimiento = (tipo: string, fecha: string | null) => ({ id: `${tipo}-${fecha}`, tipo, fecha });
 
 const ficha = (extra: Record<string, unknown> = {}) =>
   ({
-    id: "p1",
-    numero: 12,
+    id: ID,
+    version: 3,
     estado: "ABIERTA",
-    version: 1,
-    clase: "PETICION",
-    motivo_reclamo: null,
-    valor_declarado: null,
-    recibida_en: "2026-12-20",
-    inicio_plazo: "2026-12-20",
-    responsable: { id: "u1", nombre: "Coordinadora Prueba" },
-    cuenta_id: "c1",
-    envio: null,
+    recibida_en: "2026-12-10",
+    inicio_plazo: "2026-12-10",
+    responde_aliado: false,
+    movimientos: [],
     ...extra,
   }) as unknown as PqrDetalle;
 
-const reclamo = (valor: string | null) =>
-  ficha({ clase: "RECLAMO", motivo_reclamo: "PERDIDA", valor_declarado: valor, envio: { id: "e1" } });
+const alCerrar = vi.fn();
+const alHecho = vi.fn();
 
-const CORREGIDA = { data: { plazo: { vence_en: "2027-01-20" }, responsable: { nombre: "Otro Prueba" } } };
-const rechazo = (title: string, status = 409) => ({
-  data: undefined,
-  error: { title },
-  response: new Response(null, { status }),
-});
-
-let alCerrar = vi.fn();
-let alHecho = vi.fn();
+const rechazo = (title: string, status = 422) => ({ error: { title }, response: new Response(null, { status }) });
+const llamadas = (ruta: string) => POST.mock.calls.filter((c) => c[0] === ruta).map((c) => c[1]);
+const claves = (ruta: string) => llamadas(ruta).map((o) => o.params.header["Idempotency-Key"]);
 
 beforeEach(() => {
   GET.mockReset();
   POST.mockReset();
-  alCerrar = vi.fn();
-  alHecho = vi.fn();
-  act(() => onlineManager.setOnline(true));
-  GET.mockImplementation(async (ruta: string) => {
-    if (ruta === "/api/v1/cuentas") return { data: [{ id: "c1", nombre: "Tienda Uno", tipo: "DIRECTO" }] };
-    if (ruta === "/api/v1/pqr/responsables") {
-      return { data: [{ id: "u1", nombre: "Coordinadora Prueba" }, { id: "u2", nombre: "Otro Prueba" }] };
-    }
-    if (ruta === "/api/v1/envios/{envio_id}") {
-      return {
-        data: {
-          id: "e1",
-          guia_lucg: "LUCG-000123",
-          cuenta_id: "c1",
-          estado_nombre: "En bodega",
-          grupo_panel: "en-inventario",
-          valor_declarado: "999999.00",
-        },
-      };
-    }
-    if (ruta === "/api/v1/pqr") return { data: { total: 1, filas: [{ id: "p1", numero: 12 }] } };
-    return { data: {} };
-  });
-  POST.mockResolvedValue(CORREGIDA);
+  alCerrar.mockReset();
+  alHecho.mockReset();
+  vi.mocked(comprimirFoto).mockReset();
+  vi.mocked(comprimirFoto).mockResolvedValue(new Blob(["jpeg"], { type: "image/jpeg" }));
+  POST.mockImplementation(async (ruta: string) =>
+    ruta === SUBIDA
+      ? { data: { sha256: SHA, mime: "application/pdf" } }
+      : { data: { plazo: { vence_en: "2027-01-19" } } },
+  );
 });
 
-afterEach(() => act(() => onlineManager.setOnline(true)));
-
-const corregir = (pqr: PqrDetalle) =>
-  renderConConsulta(<DialogoCorregir pqr={pqr} alCerrar={alCerrar} alHecho={alHecho} />);
-
 const dialogo = () => within(screen.getByRole("dialog"));
-const fecha = (nombre = "Fecha en que se recibió") => dialogo().getByLabelText(nombre);
-const motivo = () => dialogo().getByRole("textbox", { name: "Motivo" });
-const valor = () => dialogo().getByRole("textbox", { name: "Valor declarado" });
-const escribirMotivo = (texto = "Estaba mal escrita") => fireEvent.change(motivo(), { target: { value: texto } });
-const guardar = () => userEvent.click(dialogo().getByRole("button", { name: "Guardar corrección" }));
-const cuerpo = () => POST.mock.calls.at(-1)![1].body;
-const claves = () => POST.mock.calls.map((c) => c[1].params.header["Idempotency-Key"]);
+const campo = (etiqueta: string) => dialogo().getByLabelText(etiqueta);
+const escribir = (etiqueta: string, value: string) => fireEvent.change(campo(etiqueta), { target: { value } });
+const tocar = (nombre: string) => userEvent.click(dialogo().getByRole("button", { name: nombre }));
+async function elegir(selector: string, opcion: string) {
+  await userEvent.click(dialogo().getByRole("combobox", { name: selector }));
+  await userEvent.click(await screen.findByRole("option", { name: opcion }));
+}
+const adjuntar = (archivo: File) =>
+  fireEvent.change(dialogo().getByLabelText("Adjunto (opcional)", { selector: "input" }), {
+    target: { files: [archivo] },
+  });
+const pdf = () => new File(["%PDF-1"], "respuesta.pdf", { type: "application/pdf" });
 
-describe("DialogoCorregir (D-02)", () => {
-  it("abre con los datos actuales, exige motivo de 10 caracteres y al guardar dice la fecha nueva", async () => {
-    corregir(ficha());
-    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
-      "Cambiar la clase o la fecha recalcula el plazo. Lo anterior queda en el historial.",
-    );
-    expect(dialogo().getByRole("radio", { name: /^Petición/ })).toBeChecked();
-    expect(fecha()).toHaveValue("2026-12-20");
-    expect(await dialogo().findByText("Tienda Uno")).toBeInTheDocument();
-    escribirMotivo("muy corto");
-    await guardar();
-    expect(dialogo().getByText("Escribe al menos 10 caracteres.")).toBeInTheDocument();
-    expect(POST).not.toHaveBeenCalled();
-    escribirMotivo();
-    fireEvent.change(fecha(), { target: { value: "2026-12-18" } });
-    await guardar();
-    await waitFor(() => expect(alHecho).toHaveBeenCalledWith("Datos corregidos. Se responde hasta el 20 ene 2027."));
-    expect(POST.mock.calls[0]![0]).toBe("/api/v1/pqr/{pqr_id}/correccion");
-    expect(cuerpo()).toEqual({
-      version: 1,
-      motivo: "Estaba mal escrita",
-      clase: "PETICION",
-      motivo_reclamo: null,
-      valor_declarado: null,
-      envio_id: null,
-      cuenta_id: "c1",
-      fecha: "2026-12-18",
-    });
+async function llenar(fecha = "2026-12-12") {
+  escribir("Respuesta", "  Se entregó el 11  ");
+  escribir("Fecha de la respuesta", fecha);
+  await elegir("Canal", "Correo");
+}
+
+const responder = (extra: Record<string, unknown> = {}) =>
+  renderConConsulta(<DialogoResponder pqr={ficha(extra)} alCerrar={alCerrar} alHecho={alHecho} />);
+
+describe("Registrar respuesta", () => {
+  it("dice que no se envía nada; de un aliado agrega qué registrar", () => {
+    const { unmount } = responder();
+    expect(
+      dialogo().getByText("La plataforma no envía nada: registra lo que ya se respondió. La PQR queda cerrada."),
+    ).toBeInTheDocument();
+    expect(dialogo().queryByText(/respondió el aliado/)).not.toBeInTheDocument();
+    unmount();
+    responder({ responde_aliado: true });
+    expect(dialogo().getByText(/Registra lo que respondió el aliado o lo que LUCG le entregó\./)).toBeInTheDocument();
   });
 
-  it("en una reabierta se corrige la fecha del recurso y la etiqueta lo dice", () => {
-    corregir(ficha({ estado: "REABIERTA", inicio_plazo: "2026-12-23" }));
-    expect(fecha("Fecha en que recurrió")).toHaveValue("2026-12-23");
-    expect(dialogo().queryByLabelText("Fecha en que se recibió")).not.toBeInTheDocument();
+  it("vacío señala cada falta y no manda nada", async () => {
+    responder();
+    await tocar("Registrar y cerrar");
+    for (const falta of ["Escribe la respuesta.", "Elige la fecha de la respuesta.", "Elige el canal."]) {
+      expect(dialogo().getByText(falta)).toBeInTheDocument();
+    }
+    expect(POST).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["120000.00", "120000"],
-    ["120000.50", "120000.50"],
-  ])("con valor %s el campo abre con «%s», es válido y corregir solo la fecha no lo cambia", async (de, campo) => {
-    corregir(reclamo(de));
-    expect(valor()).toHaveValue(campo);
-    escribirMotivo();
-    fireEvent.change(fecha(), { target: { value: "2026-12-18" } });
-    await guardar();
-    await waitFor(() => expect(alHecho).toHaveBeenCalled());
-    expect(cuerpo()).toMatchObject({ valor_declarado: campo, envio_id: "e1", motivo_reclamo: "PERDIDA" });
-  });
-
-  it("borrar el valor lo guarda como null, sin error en el campo", async () => {
-    corregir(reclamo("120000.00"));
-    await userEvent.clear(valor());
-    escribirMotivo();
-    await guardar();
-    await waitFor(() => expect(alHecho).toHaveBeenCalled());
-    expect(cuerpo().valor_declarado).toBeNull();
-    expect(dialogo().queryByText("Escribe el valor en pesos, solo números.")).not.toBeInTheDocument();
-  });
-
-  it("el envío elegido no avisa de su propia PQR ni precarga el valor del envío", async () => {
-    corregir(reclamo(null));
-    expect(await dialogo().findByText("LUCG-000123")).toBeInTheDocument();
-    await waitFor(() => expect(GET.mock.calls.some((c) => c[0] === "/api/v1/pqr")).toBe(true));
-    expect(dialogo().queryByText(/Este envío ya tiene la PQR/)).not.toBeInTheDocument();
-    expect(valor()).toHaveValue("");
-  });
-
-  it("pasar a Reclamo sin envío: falta en «Envío»", async () => {
-    corregir(ficha());
-    await userEvent.click(dialogo().getByRole("radio", { name: /^Reclamo(?! de)/ }));
-    escribirMotivo();
-    await guardar();
-    expect(dialogo().getByText("Busca y elige el envío del reclamo.")).toBeInTheDocument();
-    expect(dialogo().getByText("Elige qué pasó.")).toBeInTheDocument();
+    ["2099-01-01", {}, "La fecha no puede ser posterior a hoy."],
+    ["2026-12-09", {}, "La respuesta no puede ser anterior al 10 dic 2026, cuando se recibió la PQR."],
+    [
+      "2026-12-14",
+      { estado: "REABIERTA", inicio_plazo: "2026-12-15" },
+      "La respuesta no puede ser anterior al 15 dic 2026, cuando la persona recurrió.",
+    ],
+  ])("fecha %s: %j", async (fecha, extra, texto) => {
+    responder(extra);
+    await llenar(fecha);
+    await tocar("Registrar y cerrar");
+    expect(dialogo().getByText(texto)).toBeInTheDocument();
     expect(POST).not.toHaveBeenCalled();
   });
 
-  it("fallo de red: conserva lo escrito y repite con la misma clave", async () => {
-    POST.mockRejectedValue(new TypeError("red"));
-    corregir(ficha());
-    escribirMotivo();
-    await guardar();
-    expect(
-      await dialogo().findByText("No pudimos guardar la corrección. Revisa la conexión e inténtalo de nuevo."),
-    ).toBeInTheDocument();
-    expect(motivo()).toHaveValue("Estaba mal escrita");
-    await guardar();
-    await waitFor(() => expect(POST).toHaveBeenCalledTimes(2));
-    expect(claves()[0]).toBe(claves()[1]);
+  it("un rechazo de la fecha cae en su campo y se quita al corregirla", async () => {
+    POST.mockImplementation(async () => rechazo("FECHA_ANTERIOR"));
+    responder();
+    await llenar();
+    await tocar("Registrar y cerrar");
+    const texto = "La respuesta no puede ser anterior al 10 dic 2026, cuando se recibió la PQR.";
+    expect(await dialogo().findByText(texto)).toBeInTheDocument();
+    escribir("Fecha de la respuesta", "2026-12-13");
+    await waitFor(() => expect(dialogo().queryByText(texto)).not.toBeInTheDocument());
   });
 
-  it("los rechazos de la fecha van junto a la fecha y el de un siniestro, sobre los botones", async () => {
-    POST.mockResolvedValueOnce(rechazo("FECHA_FUTURA", 422)).mockResolvedValueOnce(rechazo("PQR_CON_SINIESTRO"));
-    corregir(ficha());
-    escribirMotivo();
-    await guardar();
-    await waitFor(() => expect(fecha()).toHaveAttribute("aria-invalid", "true"));
-    await guardar();
-    expect(await dialogo().findByRole("alert")).toHaveTextContent("Esta PQR tiene un siniestro declarado");
+  it("sin adjunto manda los datos con la versión y avisa el cierre", async () => {
+    responder();
+    await llenar();
+    await tocar("Registrar y cerrar");
+    await waitFor(() => expect(alHecho).toHaveBeenCalledWith("Respuesta registrada. La PQR quedó cerrada."));
+    expect(llamadas(SUBIDA)).toHaveLength(0);
+    expect(llamadas(RESPUESTA)[0].body).toEqual({
+      version: 3,
+      texto: "Se entregó el 11",
+      fecha: "2026-12-12",
+      canal: "CORREO",
+    });
+  });
+
+  it("con PDF lo sube una vez y el reintento repite la clave", async () => {
+    let caidas = 1;
+    POST.mockImplementation(async (ruta: string) => {
+      if (ruta === SUBIDA) return { data: { sha256: SHA, mime: "application/pdf" } };
+      if (caidas-- > 0) throw new TypeError("red");
+      return { data: {} };
+    });
+    responder();
+    await llenar();
+    adjuntar(pdf());
+    await tocar("Registrar y cerrar");
+    expect(
+      await dialogo().findByText("No pudimos registrar la respuesta. Revisa la conexión e inténtalo de nuevo."),
+    ).toBeInTheDocument();
+    expect(campo("Respuesta")).toHaveValue("  Se entregó el 11  ");
+    await tocar("Registrar y cerrar");
+    await waitFor(() => expect(alHecho).toHaveBeenCalled());
+    expect(llamadas(SUBIDA)).toHaveLength(1);
+    expect(llamadas(RESPUESTA)[1].body).toMatchObject({ archivo_sha256: SHA, archivo_mime: "application/pdf" });
+    const [a, b] = claves(RESPUESTA);
+    expect(a).toBe(b);
+  });
+
+  it("una foto va comprimida y con su nombre", async () => {
+    responder();
+    await llenar();
+    adjuntar(new File(["x"], "foto.png", { type: "image/png" }));
+    await tocar("Registrar y cerrar");
+    await waitFor(() => expect(alHecho).toHaveBeenCalled());
+    const enviado = llamadas(SUBIDA)[0].bodySerializer().get("archivo") as File;
+    expect([enviado.name, enviado.type]).toEqual(["respuesta-pqr.jpg", "image/jpeg"]);
+  });
+
+  it("una foto ilegible lo dice y no manda nada", async () => {
+    vi.mocked(comprimirFoto).mockRejectedValue(new Error("no se pudo"));
+    responder();
+    adjuntar(new File(["x"], "foto.png", { type: "image/png" }));
+    expect(await dialogo().findByText("El archivo no es válido. Sube una foto o un PDF.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["ARCHIVO_INVALIDO", "El archivo no es válido. Sube una foto o un PDF."],
+    ["ARCHIVO_DEMASIADO_GRANDE", "El archivo supera el máximo: 512 KB para una foto y 5 MB para un PDF."],
+  ])("%s se señala en el adjunto, que se puede quitar", async (codigo, texto) => {
+    POST.mockImplementation(async (ruta: string) => (ruta === SUBIDA ? rechazo(codigo) : { data: {} }));
+    responder();
+    await llenar();
+    adjuntar(pdf());
+    await tocar("Registrar y cerrar");
+    await waitFor(() =>
+      expect(dialogo().getByRole("region", { name: "Adjunto (opcional)" })).toHaveAccessibleDescription(texto),
+    );
+    expect(llamadas(RESPUESTA)).toHaveLength(0);
+    await tocar("Quitar");
+    await tocar("Registrar y cerrar");
+    await waitFor(() => expect(alHecho).toHaveBeenCalled());
+    expect(llamadas(RESPUESTA)[0].body).not.toHaveProperty("archivo_sha256");
+  });
+
+  it("si la API no encuentra el archivo, el reintento lo sube otra vez", async () => {
+    let perdidas = 1;
+    POST.mockImplementation(async (ruta: string) => {
+      if (ruta === SUBIDA) return { data: { sha256: SHA, mime: "application/pdf" } };
+      return perdidas-- > 0 ? rechazo("ARCHIVO_NO_ENCONTRADO") : { data: {} };
+    });
+    responder();
+    await llenar();
+    adjuntar(pdf());
+    await tocar("Registrar y cerrar");
+    expect(await dialogo().findByText("Sube el archivo antes de guardar.")).toBeInTheDocument();
+    await tocar("Registrar y cerrar");
+    await waitFor(() => expect(alHecho).toHaveBeenCalled());
+    expect(llamadas(SUBIDA)).toHaveLength(2);
+  });
+
+  it("si se cierra mientras sube, no registra la respuesta", async () => {
+    let soltar!: (r: unknown) => void;
+    POST.mockImplementation(async () => new Promise((r) => (soltar = r)));
+    const { unmount } = responder();
+    await llenar();
+    adjuntar(pdf());
+    await tocar("Registrar y cerrar");
+    await waitFor(() => expect(llamadas(SUBIDA)).toHaveLength(1));
+    unmount();
+    soltar({ data: { sha256: SHA, mime: "application/pdf" } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(llamadas(RESPUESTA)).toHaveLength(0);
   });
 });
 
-describe("DialogoResponsable", () => {
-  it("abre con quien responde hoy y manda la versión con el elegido", async () => {
-    renderConConsulta(<DialogoResponsable pqr={ficha({ version: 3 })} alCerrar={alCerrar} alHecho={alHecho} />);
-    await dialogo().findByText("Coordinadora Prueba");
-    await userEvent.click(dialogo().getByRole("combobox", { name: "Responsable" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Otro Prueba" }));
-    await userEvent.click(dialogo().getByRole("button", { name: "Cambiar responsable" }));
-    await waitFor(() => expect(alHecho).toHaveBeenCalledWith("Otro Prueba quedó como responsable."));
-    expect(POST.mock.calls[0]![0]).toBe("/api/v1/pqr/{pqr_id}/responsable");
-    expect(cuerpo()).toEqual({ responsable_id: "u2", version: 3 });
+describe("Reabrir PQR", () => {
+  const cerrada = {
+    estado: "CERRADA",
+    movimientos: [movimiento("RESPUESTA", "2026-12-12"), movimiento("RESPUESTA", "2026-12-18")],
+  };
+  const reabrir = () =>
+    renderConConsulta(<DialogoReabrir pqr={ficha(cerrada)} alCerrar={alCerrar} alHecho={alHecho} />);
+
+  it("la fecha nace vacía y las faltas no mandan nada", async () => {
+    reabrir();
+    expect(campo("Fecha en que recurrió")).toHaveValue("");
+    await tocar("Reabrir PQR");
+    expect(dialogo().getByText("Elige la fecha en que recurrió.")).toBeInTheDocument();
+    expect(dialogo().getByText("Escribe qué pide.")).toBeInTheDocument();
+    escribir("Fecha en que recurrió", "2099-01-01");
+    await tocar("Reabrir PQR");
+    expect(dialogo().getByText("La fecha no puede ser posterior a hoy.")).toBeInTheDocument();
+    escribir("Fecha en que recurrió", "2026-12-17");
+    await tocar("Reabrir PQR");
+    expect(dialogo().getByText("La fecha no puede ser anterior al 18 dic 2026, cuando se respondió.")).toBeInTheDocument();
+    expect(POST).not.toHaveBeenCalled();
   });
 
-  it("si falla lo dice y «Volver» cierra", async () => {
+  it("manda la fecha del recurso y avisa el plazo nuevo", async () => {
+    reabrir();
+    escribir("Fecha en que recurrió", "2026-12-18");
+    escribir("Qué pide", "No está conforme");
+    await tocar("Reabrir PQR");
+    await waitFor(() => expect(alHecho).toHaveBeenCalledWith("PQR reabierta. Se responde hasta el 19 ene 2027."));
+    expect(llamadas(REAPERTURA)[0].body).toEqual({ version: 3, fecha: "2026-12-18", texto: "No está conforme" });
+  });
+
+  it("si falla conserva lo escrito y repite con la misma clave", async () => {
     POST.mockRejectedValue(new TypeError("red"));
-    renderConConsulta(<DialogoResponsable pqr={ficha()} alCerrar={alCerrar} alHecho={alHecho} />);
-    await dialogo().findByText("Coordinadora Prueba");
-    await userEvent.click(dialogo().getByRole("button", { name: "Cambiar responsable" }));
+    reabrir();
+    escribir("Fecha en que recurrió", "2026-12-18");
+    escribir("Qué pide", "No está conforme");
+    await tocar("Reabrir PQR");
     expect(
-      await dialogo().findByText("No pudimos cambiar el responsable. Revisa la conexión e inténtalo de nuevo."),
+      await dialogo().findByText("No pudimos reabrir la PQR. Revisa la conexión e inténtalo de nuevo."),
     ).toBeInTheDocument();
-    await userEvent.click(dialogo().getByRole("button", { name: "Volver" }));
-    expect(alCerrar).toHaveBeenCalled();
+    await tocar("Reabrir PQR");
+    await waitFor(() => expect(llamadas(REAPERTURA)).toHaveLength(2));
+    const [a, b] = claves(REAPERTURA);
+    expect(a).toBe(b);
+    expect(campo("Qué pide")).toHaveValue("No está conforme");
   });
 });
