@@ -145,8 +145,15 @@ Cada fórmula lleva su fecha y la pantalla la dice (D-10). Se cuentan **bultos**
 | IMILE_ENTREGA sin tramo | Entrega sin hoja de ruta |
 | IMILE_ENTREGA que solo confirma la propia | No suma: ya está contada (ADR-032) |
 | CORRECCION a ENTREGADO desde un conflicto | Entregado por quien tenía la hoja del conflicto, no por el actor |
+| CORRECCION a ENTREGADO desde un conflicto sin hoja | Entregado por quien reportó el conflicto; su último tramo del bulto cierra en entrega |
 | CORRECCION que saca de ENTREGADO | La entrega deja de contar |
 | RETORNO_BODEGA, FALTANTE, SINIESTRO | Cierra sin entrega |
+
+**Conflicto sin hoja.** El conflicto no guarda hoja si al reportarlo el bulto ya no estaba en una de quien lo entregó
+(se transfirió o volvió a bodega). La persona sale de `app.conflictos_sync.repartidor_usuario_id`, por el `conflicto_id`
+del evento. Su último tramo del bulto cierra en entrega, también si una transferencia lo había anulado, y cuenta en sus
+«Recibidos». El tramo abierto de otra persona, con hoja o sin ella, se anula si empezó desde la hora de la entrega (no
+pudo recibirlo) y si no, cierra sin entrega.
 
 Una **recepción** es (bulto, repartidor, día de Bogotá). Si vuelve y sale el mismo día con la misma persona es una; otro
 día es otra. La misma persona es una sola, venga de un evento propio o de la equivalencia de IMILE. Los envíos distintos
@@ -222,6 +229,8 @@ sigue entrando por «Buscar envío».
 - (h) «Sin municipio» y «Sin repartidor identificado» van al final de su tabla.
 - (i) Con un siniestro declarado, «Corregir datos» no cambia el envío ni saca la PQR de reclamo por pérdida o
   daño: el evento ya apunta a ese envío.
+- (j) En la entrega de un conflicto sin hoja se recupera como recepción el tramo que la transferencia anuló, y se anula
+  el de quien lo recibió desde la hora de la entrega.
 
 ## Límites conocidos
 - Con IMILE sin hojas de ruta, sus envíos salen todos «sin asignar» al acercarse el límite, y el contador puede ser alto.

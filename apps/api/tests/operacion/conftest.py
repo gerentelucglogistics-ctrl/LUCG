@@ -96,14 +96,21 @@ def imile_entrega(dia: date, da: str | None = None, *, bulto: int | None = None,
 
 
 def conflicto(
-    dia: date, coordinador: uuid.UUID, hoja: uuid.UUID, *, bulto: int | None = None, hora: int = 17
+    dia: date,
+    coordinador: uuid.UUID,
+    hoja: uuid.UUID | None,
+    *,
+    bulto: int | None = None,
+    hora: int = 17,
+    conflicto_id: uuid.UUID | None = None,
 ) -> list[Ev]:
-    """La entrega aplicada desde la bandeja: la firma el coordinador y lleva la hoja de quien reportó."""
+    """La entrega aplicada desde la bandeja: la firma el coordinador y lleva la hoja de quien reportó, o null
+    si al reportarla el bulto ya no estaba en una suya."""
     payload = {
         "estado_destino": EstadoOperativo.ENTREGADO.value,
         "motivo": "prueba",
-        "conflicto_id": str(uuid.uuid4()),
-        "hoja_ruta_id": str(hoja),
+        "conflicto_id": str(conflicto_id or uuid.uuid4()),
+        "hoja_ruta_id": None if hoja is None else str(hoja),
     }
     return [Ev(T.CORRECCION, en(dia, hora), actor_id=coordinador, bulto=bulto, payload=payload)]
 

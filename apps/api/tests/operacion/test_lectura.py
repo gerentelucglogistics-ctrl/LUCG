@@ -10,7 +10,14 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.operacion.lectura import Lectura, candidatos, hojas_de, identidades, leer
+from app.modules.operacion.lectura import (
+    Lectura,
+    candidatos,
+    conflictos_sin_hoja_de,
+    hojas_de,
+    identidades,
+    leer,
+)
 from tests.fabricas import crear_cuenta, crear_usuario
 from tests.fabricas_rutas import crear_hoja, crear_repartidor_con_usuario, vehiculo_apto
 from tests.operacion.conftest import (
@@ -231,6 +238,31 @@ def test_entrega_de_conflicto_es_del_repartidor_de_la_hoja(sesion_lucg: Session)
     assert hojas == {hoja}
     assert ident.repartidor_de_hoja[hoja] == persona.repartidor_id
     assert ident.repartidor_de_usuario.get(coordinador) is None
+
+
+def test_conflicto_sin_hoja_es_de_quien_lo_reporto(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    cuenta = crear_cuenta(s)
+    persona = crear_repartidor_con_usuario(s, con_licencia=False)
+    coordinador = crear_usuario(s, ["coordinador"])
+    conflicto_id = uuid.uuid4()
+    envio = sembrar(s, cuenta, [*llegada(), *conflicto(DIA, coordinador, None, conflicto_id=conflicto_id)])
+    s.execute(
+        text(
+            "insert into app.conflictos_sync (id, item_id, cuenta_id, envio_id, bultos, tipo, motivo,"
+            " repartidor_usuario_id, dispositivo_id, lote_id, hora_dispositivo, huella, payload)"
+            " select :id, :id, cuenta_id, envio_id, array[id], 'ENTREGA', 'LO_TIENE_OTRO', :u, 'disp',"
+            " gen_random_uuid(), now(), repeat('0', 64), cast('{}' as jsonb) from app.bultos"
+            " where envio_id = :e"
+        ),
+        {"id": conflicto_id, "u": persona.usuario_id, "e": envio},
+    )
+
+    conflictos = conflictos_sin_hoja_de(leer(s, candidatos(s, DIA, FIN, cuenta)))
+    ident = identidades(s, [cuenta], set(), conflictos)
+
+    assert conflictos == {conflicto_id}
+    assert ident.repartidor_de_conflicto == {conflicto_id: persona.repartidor_id}
 
 
 def test_hojas_de_ignora_las_demas_correcciones(sesion_lucg: Session) -> None:

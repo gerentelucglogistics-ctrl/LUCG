@@ -33,6 +33,7 @@ IDENTIDADES = Identidades(
     repartidor_de_usuario=dict(zip(USUARIOS, REPARTIDORES, strict=True)),
     repartidor_de_da={(c, da): r for c in CUENTAS for da, r in zip(DAS, REPARTIDORES[:2], strict=False)},
     repartidor_de_hoja=dict(zip(HOJAS, REPARTIDORES, strict=True)),
+    repartidor_de_conflicto={},
     repartidores=dict(zip(REPARTIDORES, ("Ana", "Beto", "Caro"), strict=True)),
     municipios={"05045": "Apartadó", "05837": "Turbo"},
     cuentas=dict(zip(CUENTAS, ("Una", "Otra"), strict=True)),

@@ -5,10 +5,11 @@ cuentan los pasos en conflicto. Las personas salen siempre como `repartidores.id
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Any
 
 from app.modules.envios.derivacion import es_entrega_de_conflicto
 from app.modules.envios.estados import EstadoOperativo, TipoCustodia, TipoEvento
@@ -106,22 +107,37 @@ class _Libro:
             tramo = replace(tramo, origenes=tramo.origenes | {origen})
         self.tramos[i] = tramo
 
-    def entregar(self, bulto: uuid.UUID, p: Paso) -> None:
-        e = p.evento
-        i = self.abierto.pop(bulto, None)
-        con_hoja = True
-        quien: uuid.UUID | None = None
-        if es_entrega_de_conflicto(e.tipo, e.payload) and (hoja := e.payload.get("hoja_ruta_id")):
-            # La entrega es de quien tenía la hoja del conflicto, no de quien la aplica.
+    def _de_quien_reporto(
+        self, bulto: uuid.UUID, payload: Mapping[str, Any]
+    ) -> tuple[uuid.UUID | None, int | None]:
+        """La entrega de un conflicto es de quien la reportó, no de quien la aplica: la persona y su tramo."""
+        if hoja := payload.get("hoja_ruta_id"):
             quien = self.identidades.repartidor_de_hoja.get(uuid.UUID(hoja))
             suyos = [
                 j
                 for j, t in enumerate(self.tramos)
                 if t.bulto_id == bulto and self.hojas[j] == hoja and t.cierre is not Cierre.ANULADO
             ]
-            j = suyos[-1] if suyos else None
-            if i is not None and i != j:  # otro lo recibió después y no fue quien lo entregó
-                self.cerrar(i, p.hecho_en, Cierre.SIN_ENTREGA)
+        else:  # el bulto ya no estaba en una hoja suya: también si la transferencia anuló su tramo
+            quien = self.identidades.repartidor_de_conflicto.get(uuid.UUID(payload["conflicto_id"]))
+            suyos = [
+                j
+                for j, t in enumerate(self.tramos)
+                if t.bulto_id == bulto and quien is not None and t.repartidor_id == quien
+            ]
+        return quien, suyos[-1] if suyos else None
+
+    def entregar(self, bulto: uuid.UUID, p: Paso) -> None:
+        e = p.evento
+        i = self.abierto.pop(bulto, None)
+        con_hoja = True
+        quien: uuid.UUID | None = None
+        if es_entrega_de_conflicto(e.tipo, e.payload):
+            quien, j = self._de_quien_reporto(bulto, e.payload)
+            if i is not None and i != j:  # otro lo recibió y no fue quien lo entregó
+                # Si lo recibió desde la hora de la entrega, no pudo tenerlo: no es una recepción.
+                ajeno = self.tramos[i].recibido_en >= p.hecho_en
+                self.cerrar(i, p.hecho_en, Cierre.ANULADO if ajeno else Cierre.SIN_ENTREGA)
             i = j
         elif i is not None:
             quien = self.tramos[i].repartidor_id

@@ -39,6 +39,7 @@ ANA, BETO, COORDINADOR = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 R_ANA, R_BETO = uuid.uuid4(), uuid.uuid4()
 HOJA, HOJA_B = uuid.uuid4(), uuid.uuid4()
 CUENTA = uuid.uuid4()
+CONFLICTO = uuid.uuid4()
 DA = "carlos perez"
 RETIRO = {"motivo": "prueba"}
 
@@ -51,6 +52,7 @@ def _identidades(
         repartidor_de_usuario={ANA: R_ANA, BETO: R_BETO},
         repartidor_de_da={(CUENTA, DA): R_BETO} if da is None else da,
         repartidor_de_hoja={HOJA: R_ANA, HOJA_B: R_BETO},
+        repartidor_de_conflicto={CONFLICTO: R_ANA},
         repartidores={R_ANA: "Ana", R_BETO: "Beto"},
         municipios={},
         cuentas={},
@@ -238,6 +240,53 @@ def test_conflicto_aplicado_con_otro_tramo_abierto_no_entrega_al_otro() -> None:
     (entrega,) = entregas
     assert entrega.repartidor_id == R_ANA
     assert (de_ana.cierre, de_beto.cierre) == (Cierre.ENTREGA, Cierre.SIN_ENTREGA)
+
+
+def _sin_hoja_aplicada(
+    previos: Sequence[Ev], hecho: datetime, conflicto_id: uuid.UUID = CONFLICTO
+) -> tuple[tuple[Tramo, ...], tuple[Entrega, ...]]:
+    """La entrega de Ana que el coordinador aplica a las 19:00, sin hoja en el conflicto."""
+    aplicada = conflicto(DIA, COORDINADOR, None, hora=19, conflicto_id=conflicto_id)
+    h = historia([*previos, *aplicada], cuenta_id=CUENTA)
+    a_su_hora = replace(h, eventos=(*h.eventos[:-1], replace(h.eventos[-1], hecho_en=hecho)))
+    return tramos_y_entregas(_envio(a_su_hora), _identidades())
+
+
+def test_conflicto_sin_hoja_tras_transferir_entrega_quien_reporto() -> None:
+    previos = _recibido() + transferencia(DIA, BETO, HOJA_B)
+
+    tramos, (entrega,) = _sin_hoja_aplicada(previos, en(DIA, 9, 30))
+
+    de_ana, de_beto = tramos
+    assert (entrega.repartidor_id, entrega.con_hoja) == (R_ANA, True)
+    assert (de_ana.cierre, de_ana.cerrado_en) == (Cierre.ENTREGA, en(DIA, 9, 30))
+    assert de_beto.cierre is Cierre.ANULADO  # ya estaba entregado: no pudo recibirlo
+
+
+def test_conflicto_sin_hoja_entregado_despues_de_que_otro_lo_recibio() -> None:
+    previos = _recibido() + transferencia(DIA, BETO, HOJA_B)
+
+    tramos, (entrega,) = _sin_hoja_aplicada(previos, en(DIA, 11))
+
+    assert entrega.repartidor_id == R_ANA
+    assert [t.cierre for t in tramos] == [Cierre.ENTREGA, Cierre.SIN_ENTREGA]
+
+
+def test_conflicto_sin_hoja_tras_volver_a_bodega_entrega_quien_reporto() -> None:
+    tramos, (entrega,) = _sin_hoja_aplicada(_recibido() + retorno(DIA, ANA), en(DIA, 11))
+
+    (tramo,) = tramos
+    assert (entrega.repartidor_id, entrega.con_hoja) == (R_ANA, True)
+    assert (tramo.cierre, tramo.cerrado_en) == (Cierre.ENTREGA, en(DIA, 11))
+
+
+def test_conflicto_sin_hoja_y_sin_persona_no_se_le_entrega_a_otro() -> None:
+    previos = _recibido() + transferencia(DIA, BETO, HOJA_B)
+
+    tramos, (entrega,) = _sin_hoja_aplicada(previos, en(DIA, 9, 30), uuid.uuid4())
+
+    assert entrega.repartidor_id is None
+    assert [t.cierre for t in tramos] == [Cierre.ANULADO, Cierre.ANULADO]
 
 
 def test_evento_en_conflicto_no_cuenta() -> None:

@@ -22,7 +22,14 @@ from app.modules.operacion.esquemas import (
     PorcentajeOut,
 )
 from app.modules.operacion.indicadores import FilaIndicadores, calcular, porcentaje
-from app.modules.operacion.lectura import MAX_DIAS_INDICADORES, candidatos, hojas_de, identidades, leer
+from app.modules.operacion.lectura import (
+    MAX_DIAS_INDICADORES,
+    candidatos,
+    conflictos_sin_hoja_de,
+    hojas_de,
+    identidades,
+    leer,
+)
 
 #: Primer día que se puede consultar; antes no hay datos.
 FECHA_MINIMA: Final = date(2020, 1, 1)
@@ -80,9 +87,9 @@ def indicadores(
 
     filas = candidatos(s, desde, hasta, cuenta_id)
     lectura = leer(s, filas)
-    envios = list(lectura)  # una sola lectura: `hojas_de` y `calcular` la recorren
+    envios = list(lectura)  # una sola lectura: identidades y `calcular` la recorren
     cuentas = [cuenta_id] if cuenta_id is not None else list({f.cuenta_id for f in filas})
-    quienes = identidades(s, cuentas, hojas_de(envios))
+    quienes = identidades(s, cuentas, hojas_de(envios), conflictos_sin_hoja_de(envios))
     resultado = calcular(envios, quienes, desde=desde, hasta=hasta, ahora=ahora)
 
     if lectura.errores:

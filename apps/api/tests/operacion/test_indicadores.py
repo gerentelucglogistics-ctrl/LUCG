@@ -42,6 +42,7 @@ IDENTIDADES = Identidades(
     repartidor_de_usuario={ANA: R_ANA, BETO: R_BETO},
     repartidor_de_da={(CUENTA, DA): R_BETO},
     repartidor_de_hoja={HOJA: R_ANA, HOJA_B: R_BETO},
+    repartidor_de_conflicto={},
     repartidores={R_ANA: "Ana", R_BETO: "Beto"},
     municipios={MUNICIPIO: "Apartadó"},
     cuentas={CUENTA: "IMILE"},

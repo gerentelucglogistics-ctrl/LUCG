@@ -131,6 +131,7 @@ _EQUIVALENCIAS = text(
     " from app.equivalencias_repartidor where cuenta_id = any(:cuentas)"
 )
 _HOJAS = text("select id, repartidor_id from app.hojas_ruta where id = any(:hojas)")
+_REPORTADOS = text("select id, repartidor_usuario_id from app.conflictos_sync where id = any(:conflictos)")
 _MUNICIPIOS = text("select codigo, nombre from app.municipios")
 _NOMBRES_CUENTAS = text("select id, nombre from app.cuentas where id = any(:cuentas)")
 # Sin filtrar `activo`: una causa retirada sigue en la historia.
@@ -155,6 +156,7 @@ class Identidades:
     repartidor_de_usuario: Mapping[uuid.UUID, uuid.UUID]
     repartidor_de_da: Mapping[tuple[uuid.UUID, str], uuid.UUID | None]
     repartidor_de_hoja: Mapping[uuid.UUID, uuid.UUID]
+    repartidor_de_conflicto: Mapping[uuid.UUID, uuid.UUID]
     repartidores: Mapping[uuid.UUID, str]
     municipios: Mapping[str, str]
     cuentas: Mapping[uuid.UUID, str]
@@ -172,22 +174,42 @@ def hojas_de(envios: Iterable[EnvioIndicadores]) -> set[uuid.UUID]:
     }
 
 
-def identidades(s: Session, cuenta_ids: Sequence[uuid.UUID], hojas: set[uuid.UUID]) -> Identidades:
+def conflictos_sin_hoja_de(envios: Iterable[EnvioIndicadores]) -> set[uuid.UUID]:
+    """Conflictos aplicados sin hoja (el bulto ya no estaba en una de quien reportó): de ellos sale la
+    persona."""
+    return {
+        uuid.UUID(p.evento.payload["conflicto_id"])
+        for envio in envios
+        for p in envio.pasos
+        if es_entrega_de_conflicto(p.evento.tipo, p.evento.payload)
+        and p.evento.payload.get("hoja_ruta_id") is None
+    }
+
+
+def identidades(
+    s: Session,
+    cuenta_ids: Sequence[uuid.UUID],
+    hojas: set[uuid.UUID],
+    conflictos: set[uuid.UUID] | None = None,
+) -> Identidades:
     """Los mapas de una consulta de indicadores, con una sentencia por tabla."""
     cuentas = {"cuentas": list(cuenta_ids)}
     fichas = s.execute(_REPARTIDORES).all()
+    de_usuario = {f.usuario_id: f.id for f in fichas if f.usuario_id is not None}
+    reportados = s.execute(_REPORTADOS, {"conflictos": list(conflictos or ())})
 
     def _da(confirmado: bool, repartidor: uuid.UUID | None) -> uuid.UUID | None:
         quien = repartidor_de(_Equivalencia(confirmado, repartidor))
         return quien if isinstance(quien, uuid.UUID) else None
 
     return Identidades(
-        repartidor_de_usuario={f.usuario_id: f.id for f in fichas if f.usuario_id is not None},
+        repartidor_de_usuario=de_usuario,
         repartidor_de_da={
             (cuenta, da): _da(confirmado, repartidor)
             for cuenta, da, confirmado, repartidor in s.execute(_EQUIVALENCIAS, cuentas)
         },
         repartidor_de_hoja=dict(s.execute(_HOJAS, {"hojas": list(hojas)}).all()),
+        repartidor_de_conflicto={c: de_usuario[u] for c, u in reportados if u in de_usuario},
         repartidores={f.id: f.nombre for f in fichas},
         municipios=dict(s.execute(_MUNICIPIOS).all()),
         cuentas=dict(s.execute(_NOMBRES_CUENTAS, cuentas).all()),
