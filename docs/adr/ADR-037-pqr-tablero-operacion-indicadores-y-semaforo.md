@@ -184,7 +184,19 @@ se muestran al lado.
   guardar nada.
 - Una historia que no se puede derivar se cuenta y se avisa; no tumba la consulta.
 
-Medición: pendiente del plan 06
+Medición: 2026-12-26, `tests/operacion/medir_indicadores.py`, base local con RLS (`lucg_api`), candidatos más historias y
+pasos, tres repeticiones. Había otros procesos en la máquina (carga media entre 3 y 6).
+
+| Envíos en 92 días | Rango consultado | Envíos leídos | Eventos | p50 | máximo |
+|---|---|---|---|---|---|
+| 30.000 | 92 días | 30.000 | 135.000 | 4,01 s | 4,05 s |
+| 30.000 | 31 días | 10.114 | 46.002 | 1,48 s | 1,48 s |
+| 55.000 (informativo, 600 al día, N01) | 92 días | 55.000 | 247.500 | 7,52 s | 7,54 s |
+
+**El máximo queda en 92 días** (`MAX_DIAS_INDICADORES`): 4,05 s no pasa de 5 s. El margen es corto y a 600 envíos diarios el
+rango completo tardaría unos 7,5 s: si el volumen real se acerca a esa cifra hay que repetir la medición y bajar a 31. La
+medición no incluye las identidades ni el armado de las tablas. `explain` confirma que la búsqueda usa
+`eventos_cuenta_tipo_hora_efectiva` y `envios_fecha_limite_completo`.
 
 ### §12. Novedad visible a la cuenta, R54 (D-16)
 - El reporte diario (ADR-036) basta para el MVP. Esta fase solo comprueba de punta a punta que la novedad del primer intento

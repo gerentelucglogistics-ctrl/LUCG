@@ -111,9 +111,7 @@ def test_por_cuenta_o_todas(sesion_lucg: Session) -> None:
 def test_leer_entrega_los_pasos_y_cuenta_los_no_derivables(sesion_lucg: Session) -> None:
     s = sesion_lucg
     cuenta = crear_cuenta(s)
-    bueno = sembrar(
-        s, cuenta, llegada() + recepcion(DIA, REPARTIDOR, HOJA), fecha_limite=en(mas(1), 23, 59)
-    )
+    bueno = sembrar(s, cuenta, llegada() + recepcion(DIA, REPARTIDOR, HOJA), fecha_limite=en(mas(1), 23, 59))
     # Un intento exitoso como primer evento no está en la matriz.
     roto = sembrar(s, cuenta, [Ev(T.INTENTO_EXITOSO, en(DIA))])
     filas = candidatos(s, DIA, FIN, cuenta)
