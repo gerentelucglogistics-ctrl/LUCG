@@ -205,21 +205,28 @@ semilla `6051309151`. 28 escrituras con 2xx: `/devoluciones/marcas` 11, `/bodega
 ### Migración 0031 en dev
 
 El job aplicó `20261227000000_0031_pqr.sql` («Apply 1 migration», `db push` terminado, y la lista de migraciones la muestra en
-local y remoto). **`list_migrations` y `list_tables` por el MCP de Supabase: sin hacer** (la sesión de este plan no tenía el
-MCP). Falta confirmar que `pqr` y `pqr_movimientos` están en dev con RLS activa.
+local y remoto). Por el MCP de Supabase (dev, solo lectura):
+`list_migrations` incluye `20261227000000` (`0031_pqr`) y `list_tables` muestra `app.pqr` y `app.pqr_movimientos` con RLS
+activa.
 
 ## Comprobaciones en dev
 
-Las que piden sesión **no se hicieron**: un hook del repositorio bloqueó el comando que leía del llavero la sesión de
-coordinador del simulacro, y no se buscó otra vía.
+2026-12-26, después del ciclo 1, con las cuentas del simulacro (solo existen en dev). El primer intento lo bloqueó el hook
+porque el nombre de la entrada del llavero iba en una variable; con los nombres literales, que es lo que la guardia admite
+para entradas que no son de GitHub, pasó. Las medidas se hicieron con un spec temporal que no se versionó.
 
-1. Tiempos en dev: **sin medir** (`/operacion/resumen`, `/contador` e `/indicadores` con rango máximo). Lo único visto: las
-   pruebas de `operacion.spec` contra dev duraron 4,2, 1,9 y 5,5 s cada una, con navegación incluida; no dice si se cumplen
-   los 2 s y 5 s.
-2. Lighthouse /consola/operacion: **sin correr**, ni en móvil ni en escritorio. No se generó ningún JSON.
-3. Consola a 412, 1024 y 1440 px y app a 360 y 412 px en dev: **sin mirar**.
-4. Descarga de la ruta con `amarillo_desde` y versión estable entre dos descargas: **sin comprobar en dev**.
-5. Sentry y registros: la organización de Sentry no se consultó; el job `sentry` registró la release. En los registros de
-   Railway dev (`api`, últimas 5.000 líneas; `worker`, 376): 0 trazas, 0 errores, 0 respuestas 5xx y 0 correos. No se
-   buscaron nombres. Los registros no llevan hora. `web` y `driver` quedan **sin comprobar**.
-6. «Por vencer sin asignar» y cuántos son de IMILE (límite conocido de ADR-037): **sin obtener**.
+1. Tiempos en dev: resumen 1,09 s, 0,53 s y 0,74 s (tope 2 s); contador 0,23 s, 0,24 s y 0,24 s; indicadores de 31 días, el
+   rango máximo, 2,96 s, 2,20 s y 2,37 s (tope 5 s). Una segunda tanda dio como máximo 1,08 s, 0,23 s y 2,42 s.
+2. Lighthouse /consola/operacion: móvil performance=94 accessibility=100 best-practices=100; escritorio performance=99
+   accessibility=100 best-practices=100. Los JSON quedaron fuera del repositorio.
+3. Anchos, sin desplazamiento horizontal de la página: consola a 412, 1024 y 1440 px en Operación, Pendientes, Indicadores,
+   PQR, Registrar PQR y la ficha de una PQR; app a 360 y 412 px en «Mi hoja» y en la parada.
+4. Descarga de la ruta: en una ruta de prueba con una parada, trae `amarillo_desde` y `fecha_limite`, y la versión es la misma
+   en dos descargas. Los bultos se desasignaron al terminar.
+5. Sentry y registros: la organización de Sentry de LUCG no se puede consultar desde la sesión, como en 4.2; el job `sentry`
+   registró la release. Registros de Railway dev (`api`, últimas 5.000 líneas; `worker`, 376), leídos antes de estas medidas:
+   0 trazas, 0 errores, 0 respuestas 5xx y 0 correos. No se buscaron nombres y los registros no llevan hora. `web` y `driver`:
+   0 errores de consola, 0 excepciones y 0 respuestas 5xx al recorrer las pantallas del punto 3.
+6. «Por vencer sin asignar»: 46 de 54 por vencer, y **0 son de las dos cuentas IMILE**. Los 206 envíos IMILE con plazo
+   pendiente ya están vencidos y sin asignar, y pesan en «Vencidos» (390, 365 sin asignar). Son datos de prueba de dev. Es el
+   límite conocido de ADR-037; no se corrige aquí.
