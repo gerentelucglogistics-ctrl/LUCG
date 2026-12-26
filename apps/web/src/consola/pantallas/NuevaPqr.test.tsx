@@ -311,6 +311,23 @@ describe("Registrar PQR: el envío", () => {
     await waitFor(() => expect(campo("Guía o referencia")).toHaveFocus());
   });
 
+  it("si ya se escribe en otro campo cuando llega la ficha, el foco no salta", async () => {
+    const responder = GET.getMockImplementation()!;
+    let llegar = () => {};
+    const ficha = new Promise<void>((r) => (llegar = r));
+    GET.mockImplementation(async (ruta: string, opciones) => {
+      if (ruta === "/api/v1/envios/{envio_id}") await ficha;
+      return responder(ruta, opciones);
+    });
+    montar();
+    await userEvent.type(campo("Guía o referencia"), "LUCG-000123{Enter}");
+    await screen.findByRole("button", { name: "Quitar" });
+    await userEvent.click(campo("Nombre"));
+    await act(async () => llegar());
+    await screen.findByRole("button", { name: "Quitar el envío LUCG-000123" });
+    expect(campo("Nombre")).toHaveFocus();
+  });
+
   it("al elegir entre varios el foco pasa a «Quitar»; el envío precargado no lo roba", async () => {
     envios.e2 = envio({ id: "e2", guia_lucg: "LUCG-000456" });
     resolver = {

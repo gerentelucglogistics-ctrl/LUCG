@@ -559,4 +559,25 @@ describe("la versión que se vio al abrir (4.3, regla 4)", () => {
     const [, b] = llamadas("/api/v1/pqr/{pqr_id}/siniestro");
     expect(b.body).toMatchObject({ version: 3, bultos: [{ bulto_id: "b2", valor_cobrado: "85000" }] });
   });
+
+  // Sin el foco en la sección, Radix lo deja en el contenedor del diálogo: cuenta como perdido.
+  it("en «Corregir datos» el foco sigue al envío quitado y al que se busca", async () => {
+    const datos: Record<string, unknown> = {
+      "/api/v1/envios/{envio_id}": { id: "e1", guia_lucg: "LUCG-000123" },
+      "/api/v1/pqr": { total: 0, filas: [] },
+      "/api/v1/envios/resolver": { resultado: "ENCONTRADO", candidatos: [{ envio_id: "e2" }] },
+    };
+    GET.mockImplementation(async (ruta: string) => ({ data: datos[ruta] ?? [], response: new Response() }));
+    renderConConsulta(
+      <DialogoCorregir
+        pqr={ficha({ ...base, envio: { id: "e1", bultos_siniestrables: [] } })}
+        alCerrar={alCerrar}
+        alHecho={alHecho}
+      />,
+    );
+    await userEvent.click(await dialogo().findByRole("button", { name: "Quitar el envío LUCG-000123" }));
+    await waitFor(() => expect(campo("Guía o referencia")).toHaveFocus());
+    await userEvent.keyboard("LUCG-000123{Enter}");
+    await waitFor(() => expect(dialogo().getByRole("button", { name: "Quitar el envío LUCG-000123" })).toHaveFocus());
+  });
 });

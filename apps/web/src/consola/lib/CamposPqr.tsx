@@ -120,13 +120,16 @@ export function SeccionEnvio({
   const cuentaDe = (id: string) => cuentas.data?.find((c) => c.id === id);
 
   // Elegir y quitar desmontan lo que tenía el foco: pasa al control que lo reemplaza. Solo tras una acción de la
-  // persona: un envío precargado o una ficha recargada no lo mueven.
+  // persona: un envío precargado o una ficha recargada no lo mueven, y si ya escribe en otro campo, se queda ahí.
   const raiz = useRef<HTMLDivElement>(null);
   const moverFoco = useRef(false);
   useEffect(() => {
     // Se espera a la ficha: el nombre de «Quitar el envío…» lleva la guía.
     if (!moverFoco.current || (envioId !== null && !envio.data && !envio.isError)) return;
     moverFoco.current = false;
+    // Perdido es en `body` o, dentro de un diálogo, en su contenedor: cualquiera que envuelva la sección.
+    const activo = document.activeElement;
+    if (activo && !activo.contains(raiz.current) && !raiz.current?.contains(activo)) return;
     raiz.current?.querySelector<HTMLElement>(envioId === null ? "input" : "button")?.focus();
   }, [envioId, envio.data, envio.isError]);
   function elegirConFoco(id: string | null) {
