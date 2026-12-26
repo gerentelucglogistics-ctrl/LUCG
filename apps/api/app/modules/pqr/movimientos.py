@@ -3,7 +3,7 @@
 Cada una bloquea la fila, sube `version` y agrega su movimiento: el historial es de solo inserción y lo de
 antes queda en él. La versión se comprueba dentro de la idempotencia, para que un reenvío reciba la ficha y no
 PQR_CAMBIADA. La auditoría guarda ids, códigos y fechas, nunca texto, motivo ni valor. Quien llama confirma
-la transacción.
+la transacción; `responder` además exige una sesión sin transacción de la ruta.
 """
 
 import json
@@ -22,7 +22,7 @@ from app.core.adjuntos import bucket
 from app.core.auditoria import auditar
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
-from app.core.idempotency import idempotente_sin_datos
+from app.core.idempotency import idempotente_sin_datos, ya_guardada
 from app.modules.envios.festivos import sumar_habiles
 from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.pqr import adjuntos, consulta, plazos, servicio
@@ -71,6 +71,8 @@ _CON_SINIESTRO = text(
 _ULTIMA_RESPUESTA = text(
     "select max(fecha) from app.pqr_movimientos where pqr_id = :p and tipo = 'RESPUESTA'"
 )
+#: Ámbito de idempotencia de la respuesta.
+_RESPUESTA = "pqr.respuesta"
 #: Lo que una corrección guarda en `antes` y `despues`; el valor declarado no va a la auditoría.
 _CORREGIBLES = (
     "clase",
@@ -190,12 +192,18 @@ def responder(
     hoy: date | None = None,
 ) -> PqrOut:
     """Registra la respuesta y con ella cierra la PQR (404; 409 PQR_CERRADA o PQR_CAMBIADA; 422
-    ARCHIVO_NO_ENCONTRADO, FECHA_FUTURA o FECHA_ANTERIOR). La plataforma no envía nada (D-04)."""
+    ARCHIVO_NO_ENCONTRADO, FECHA_FUTURA o FECHA_ANTERIOR). La plataforma no envía nada (D-04).
+
+    Con adjunto cierra su transacción antes de hablar con Storage, que puede tardar."""
     ruta = None
     if datos.archivo_sha256 is not None and datos.archivo_mime is not None:
-        # La ruta lleva el id de la PQR: un archivo subido para otra no está. Storage, antes del bloqueo.
+        # La ruta lleva el id de la PQR: un archivo subido para otra no está.
         ruta = adjuntos.ruta(pqr_id, datos.archivo_sha256, datos.archivo_mime)
-        if not storage.existe(bucket(datos.archivo_mime), ruta):
+        consulta.exigir_existente(s, principal, pqr_id)  # sin la PQR es un 404, no un archivo que falta
+        # Un reenvío de una respuesta guardada recibe la ficha aunque Storage esté caído.
+        repetida = ya_guardada(s, ambito=_RESPUESTA, clave=clave)
+        s.commit()
+        if not repetida and not storage.existe(bucket(datos.archivo_mime), ruta):
             raise ArchivoNoEncontrado()
 
     def _preparar(pqr: RowMapping, dia: date) -> Cambio:
@@ -224,7 +232,7 @@ def responder(
             },
         )
 
-    return escribir(s, principal, pqr_id, "pqr.respuesta", datos, clave, hoy, _preparar)
+    return escribir(s, principal, pqr_id, _RESPUESTA, datos, clave, hoy, _preparar)
 
 
 def reabrir(

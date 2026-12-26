@@ -112,6 +112,7 @@ def test_el_ciclo_completo_por_http(
         "archivo_mime": huella["mime"],
     }
     p = _ok(pedir("POST", f"{una}/respuesta", respuesta))
+    assert not sesion_lucg.in_transaction()  # la ruta maneja su transacción: la confirma
     assert p["estado"] == "CERRADA"
     movimiento = p["movimientos"][-1]["id"]
     url = _ok(pedir("GET", f"{una}/movimientos/{movimiento}/adjunto"))

@@ -10,9 +10,11 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core import storage
 from app.core.adjuntos import MAX_BYTES_FOTO, MAX_BYTES_PDF
 from app.core.auth import Principal
 from app.core.config import get_settings
+from app.core.storage import StorageNoDisponible
 from app.modules.pqr import adjuntos, consulta, movimientos
 from app.modules.pqr.esquemas import PqrOut, ReaperturaIn, RespuestaIn
 from tests.conftest import StorageFalso
@@ -281,3 +283,58 @@ def test_la_auditoria_no_guarda_el_texto(
     assert set(filas) == {"PQR_REGISTRADA", "PQR_RESPONDIDA", "PQR_REABIERTA"}
     for fila in filas.values():
         assert "respuesta" not in fila and "conforme" not in fila
+
+
+def _respuesta_con_adjunto(s: Session, coordinador: Principal, p: PqrOut) -> RespuestaIn:
+    subido = adjuntos.guardar(s, coordinador, p.id, PDF)
+    return RespuestaIn(
+        version=p.version,
+        texto="Se entregó la respuesta",
+        fecha=date(2026, 12, 15),
+        canal="CORREO",
+        archivo_sha256=subido.sha256,
+        archivo_mime=subido.mime,
+    )
+
+
+def test_storage_se_consulta_sin_transaccion_abierta(
+    registrar: Registrar,
+    sesion_lucg: Session,
+    coordinador: Principal,
+    storage_falso: StorageFalso,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Storage puede tardar 30 s: no puede tener ocupada una conexión del pool."""
+    datos = _respuesta_con_adjunto(sesion_lucg, coordinador, registrar())
+    existe = storage.existe
+    abiertas: list[bool] = []
+
+    def _existe(bucket: str, ruta: str) -> bool:
+        abiertas.append(sesion_lucg.in_transaction())
+        return existe(bucket, ruta)
+
+    monkeypatch.setattr(storage, "existe", _existe)
+    p = registrar(nombre="Otra persona")
+    with error_dominio("ARCHIVO_NO_ENCONTRADO", 422):
+        movimientos.responder(sesion_lucg, coordinador, p.id, datos, str(uuid.uuid4()), hoy=HOY)
+
+    assert abiertas == [False]
+
+
+def test_reenviar_una_respuesta_guardada_no_depende_de_storage(
+    registrar: Registrar,
+    sesion_lucg: Session,
+    coordinador: Principal,
+    storage_falso: StorageFalso,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p = registrar()
+    datos = _respuesta_con_adjunto(sesion_lucg, coordinador, p)
+    clave = str(uuid.uuid4())
+    primera = movimientos.responder(sesion_lucg, coordinador, p.id, datos, clave, hoy=HOY)
+
+    def _caido(bucket: str, ruta: str) -> bool:
+        raise StorageNoDisponible()
+
+    monkeypatch.setattr(storage, "existe", _caido)
+    assert movimientos.responder(sesion_lucg, coordinador, p.id, datos, clave, hoy=HOY) == primera

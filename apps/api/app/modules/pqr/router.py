@@ -76,7 +76,7 @@ def _errores(conflicto: str, invalido: str = _ENTRADA) -> dict[int | str, dict[s
 
 
 def sesion_sin_transaccion() -> Iterator[Session]:
-    """Sesión SIN transacción abierta: la subida cierra la suya antes de hablar con Storage."""
+    """Sesión SIN transacción abierta: subida y respuesta cierran la suya antes de hablar con Storage."""
     with SessionLocal() as s:
         yield s
 
@@ -165,12 +165,12 @@ def anotar(pqr_id: uuid.UUID, datos: NotaIn, p: GestorDep, s: SesionDep, clave: 
     ),
 )
 def responder(
-    pqr_id: uuid.UUID, datos: RespuestaIn, p: GestorDep, s: SesionDep, clave: ClaveIdempotencia
+    pqr_id: uuid.UUID, datos: RespuestaIn, p: GestorDep, s: SesionSinTransaccion, clave: ClaveIdempotencia
 ) -> PqrOut:
     """Registra la respuesta ya entregada y cierra la PQR; la plataforma no envía nada."""
-    # Antes de buscar el adjunto en Storage: sin la PQR es un 404, no un archivo que falta.
-    consulta.exigir_existente(s, p, pqr_id)
-    return movimientos.responder(s, p, pqr_id, datos, clave)
+    ficha = movimientos.responder(s, p, pqr_id, datos, clave)
+    s.commit()
+    return ficha
 
 
 @router.post(

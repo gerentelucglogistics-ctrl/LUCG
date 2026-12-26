@@ -68,6 +68,12 @@ def _comparar(fila: Any, hash_cuerpo: str) -> dict[str, Any]:
     return respuesta
 
 
+def ya_guardada(s: Session, *, ambito: str, clave: str) -> bool:
+    """Hay una respuesta vigente para (ámbito, clave): un reenvío no vuelve a escribir."""
+    consulta = text("select 1 from app.idempotencia where clave = :c and expira_en > now()")
+    return s.execute(consulta, {"c": f"{ambito}:{clave}"}).first() is not None
+
+
 def ejecutar_idempotente(
     s: Session,
     *,
