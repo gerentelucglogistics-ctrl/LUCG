@@ -42,7 +42,11 @@ def test_plazo_del_contrato_vigente_al_recibir(sesion_lucg: Session) -> None:
     s = sesion_lucg
     cuenta = crear_cuenta(s)
     crear_contrato(
-        s, cuenta, {"pqr_plazo_habiles": 5, "pqr_recurso_plazo_habiles": 4}, date(2026, 1, 1), date(2026, 6, 30)
+        s,
+        cuenta,
+        {"pqr_plazo_habiles": 5, "pqr_recurso_plazo_habiles": 4},
+        date(2026, 1, 1),
+        date(2026, 6, 30),
     )
     crear_contrato(s, cuenta, {"pqr_plazo_habiles": 8}, date(2026, 7, 1))
     assert plazos.dias_del_plazo(s, "PETICION", cuenta, date(2026, 3, 2)) == 5
