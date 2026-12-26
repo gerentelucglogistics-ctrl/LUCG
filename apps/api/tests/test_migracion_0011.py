@@ -89,9 +89,14 @@ def _como_api(
 
 
 def _sin_otros_superadministradores(con: Connection) -> None:
-    """Deja a la base sin superadministradores previos (los del e2e local) para probar el trigger del último."""
+    """Deja a la base sin superadministradores previos (los del e2e local) para probar el trigger del último.
+
+    Les quita el rol en vez de borrarlos: otras tablas (`pqr`, desde la 0031) pueden apuntar a ellos.
+    """
     con.execute(text("alter table app.usuarios disable trigger t_ultimo_superadministrador"))
-    con.execute(text("delete from app.usuarios where 'superadministrador' = any(roles)"))
+    con.execute(
+        text("update app.usuarios set roles = '{coordinador}' where 'superadministrador' = any(roles)")
+    )
     con.execute(text("alter table app.usuarios enable trigger t_ultimo_superadministrador"))
 
 
