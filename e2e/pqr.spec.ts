@@ -128,9 +128,10 @@ test("un reclamo por pérdida se registra desde el envío, se responde, se reabr
   expect(respuesta.status()).toBe(200);
   const { url } = (await respuesta.json()) as { url: string };
   await (await pestana).close();
-  const pdf = await page.request.get(url);
-  expect(pdf.status()).toBe(200);
-  expect((await pdf.body()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  // Con el fetch de Node: `page.request` deja la URL firmada como paso del reporte (T-4.3-61).
+  const pdf = await fetch(url);
+  expect(pdf.status).toBe(200);
+  expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
 
   await page.getByRole("button", { name: "Reabrir PQR", exact: true }).click();
   const reabrir = page.getByRole("dialog", { name: "Reabrir PQR" });

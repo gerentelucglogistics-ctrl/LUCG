@@ -25,6 +25,18 @@
   si Storage está caído. Motivo: es anterior a la fase; no duplica nada. En PQR ya está resuelto con `ya_guardada`
   (`c181c2b5`) y sirve de molde.
 
+- **`bodega.spec.ts`, `devoluciones.spec.ts` y `reportes.spec.ts` descargan una URL firmada con `page.request`,** que la deja
+  escrita en el reporte de Playwright. Motivo: son anteriores a la fase; la URL dura poco y apunta a un archivo de prueba.
+  En `pqr.spec.ts` ya se usa el `fetch` de Node y sirve de molde.
+
+## Avisos de la auditoría de seguridad (`04.3-SECURITY.md`)
+
+- **Adjunto subido y no usado.** Queda en Storage privado sin fila que lo nombre, y no hay limpieza.
+- **Datos de una PQR ya registrada.** El nombre, el contacto y la descripción no se pueden corregir ni suprimir sin una
+  migración. Se decide junto con la purga (abajo).
+- **Hipótesis sin comprobar:** un `check` rechazado por Postgres podría llevar los valores de la fila a Sentry. No se encontró
+  una entrada que lo dispare.
+
 ## Aplazados del contexto de la fase (sin fase creada aquí)
 
 - Formulario público de PQR y consulta de su estado: 5.5.
