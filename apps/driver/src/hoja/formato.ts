@@ -16,6 +16,13 @@ export function horaCorta(iso: string): string {
   return HORA_CORTA.format(new Date(iso));
 }
 
+/** «24 dic, 23:59»: fecha límite sin año, con la fecha siempre escrita porque la ruta puede ser de ayer. */
+export function limiteCorto(iso: string): string {
+  const d = new Date(iso);
+  // `horaCorta` no pone el cero a la izquierda y «hour12: false» puede dar «24:00» a medianoche.
+  return `${fechaCorta(DIA_BOGOTA.format(d))}, ${horaCorta(iso).padStart(5, "0")}`;
+}
+
 /** Fecha de hoy en Bogotá según el reloj del teléfono (AAAA-MM-DD). Solo para avisos: la fecha de la ruta la da la API. */
 export function hoyBogota(ahora: Date = new Date()): string {
   return DIA_BOGOTA.format(ahora);

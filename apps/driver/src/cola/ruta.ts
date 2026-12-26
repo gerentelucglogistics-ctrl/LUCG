@@ -115,7 +115,7 @@ export async function descargarRuta(): Promise<{ ruta: RutaGuardada; cambios: Ca
       await guardarHoraServidor(r.generada_en);
 
       const anterior = await db.rutas.get(r.fecha);
-      // Una copia guardada por una app anterior no trae las causas (3.3) o el plazo de cada parada (4.2): se reescribe
+      // Una copia guardada por una app anterior no trae las causas (3.3) o el plazo de cada parada (antes de 4.3): se reescribe
       // aunque la versión sea la misma. `null` es «sin plazo» y sí está completa.
       const completa = anterior?.causas && anterior.paradas.every((p) => p.fecha_limite !== undefined);
       if (anterior && anterior.version === r.version && completa) return { ruta: anterior, cambios: { quitados: 0, nuevos: 0 } };

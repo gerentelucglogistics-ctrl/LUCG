@@ -289,7 +289,7 @@ describe("semáforo por parada (D-14)", () => {
         horaServidor={null}
       />,
     );
-    expect(screen.getAllByText(/^(Zeta|Alfa)$/).map((e) => e.textContent)).toEqual(["Zeta", "Alfa"]);
+    expect(screen.getAllByRole("link", { name: /^(Zeta|Alfa)$/ }).map((e) => e.textContent)).toEqual(["Zeta", "Alfa"]);
     expect(screen.getAllByRole("link", { name: /Llamar/ })).toHaveLength(2);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
