@@ -6,32 +6,45 @@ current_phase: 4.2
 current_phase_name: Reporte diario a cuentas; exportación de facturables
 current_plan: 23
 status: executing
-stopped_at: Fase 4.2 en ejecución, ciclo 1 en dev (22 de 23 planes); falta el reporte real de las 7:00 del 2026-12-26
-last_updated: "2026-12-25T14:46:07.049Z"
-last_activity: 2026-12-25
+stopped_at: Fase 4.2 completada en dev; falta la promoción; siguiente 4.3
+last_updated: "2026-12-26T12:40:00.000Z"
+last_activity: 2026-12-26
 progress:
   total_phases: 40
-  completed_phases: 25
+  completed_phases: 26
   total_plans: 388
-  completed_plans: 365
-  percent: 63
+  completed_plans: 388
+  percent: 65
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
+**Fase 4.2 (Reporte diario a cuentas; exportación de facturables) completada en dev el 2026-12-26** (ADR-036): 23 planes en
+13 olas, con la migración 0030; ciclo 1 en el PR #126. El reporte real de las 7:00 del 2026-12-26 salió solo, una vez y con el
+reconteo en COINCIDE. Sigue la 4.3: `/clear` y `/gsd:discuss-phase 4.3`.
+
+- R52 queda parcial: solo correo, sin WhatsApp (D-18). R54 se completa en la 4.3. Apagar una cuenta rige desde el día
+  siguiente (D-19).
+- El reporte está apagado en todas las cuentas reales: no sale ningún correo hasta que alguien lo encienda en el contrato (D-07).
+- Los diez días de conciliación de la compuerta H4 se cuentan en la 4.4 (D-17).
+- Trazabilidad en `verificacion.md` de la fase; `04.2-VERIFICATION.md` sin fallos de código.
+
+Pendientes de jaras97 (no bloquean):
+
+- Poner el número de `TELEFONO_COORDINACION` en la API y el worker de prod. Mientras falte, el reporte sale sin teléfono.
+- Decidir el nombre visible del remitente del correo.
+- Preguntar a LUCG a qué hora carga el archivo de entregas de IMILE antes de encender esa cuenta: si es después de las 7:00,
+  las entregas salen un día tarde.
+- Encender cada cuenta cuando LUCG lo decida.
+
+**Fase nueva propuesta, la decide el desarrollador (no creada):** WhatsApp por enlace del reporte diario (`deferred-items.md`
+de 4.2).
+
 **Fase 4.1 (Devoluciones a aliado y a IMILE con acta) completada en dev y promovida el 2026-12-25** (ADR-035): 22 planes
 en 17 olas, con la migración 0029; ciclos en los PR #122 y #123; promoción en el #124 (merge `a22271d`). Prod: run
 51733038850, success (2026-12-25, con la 0029).
-
-Sigue la 4.2 (reporte diario a cuentas y exportación de facturables), **planeada el 2026-12-25**: 23 planes en 13 olas en
-`.planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/`, aprobados por el verificador en la tercera
-revisión. `/clear` y `/gsd:execute-phase 4.2`.
-
-- R52 queda parcial: solo correo, sin WhatsApp (D-18). Apagar una cuenta rige desde el día siguiente (D-19).
-- El plan 23 no empieza antes de las 07:30 de Bogotá del día siguiente al ciclo 1 en dev (plan 22).
-- Faltan de LUCG, sin bloquear: el teléfono de coordinación y la hora a la que carga el archivo de entregas de IMILE.
 
 De la 4.1: trazabilidad en `verificacion.md` de la fase; `04.1-VERIFICATION.md` en `human_needed`.
 
@@ -687,23 +700,23 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 4.2 (Reporte diario a cuentas; exportación de facturables) — EXECUTING
+Phase: 4.2 (Reporte diario a cuentas; exportación de facturables) — COMPLETADA EN DEV
 Plan: 23 of 23
 **Current Phase:** 4.2
 **Current Phase Name:** Reporte diario a cuentas; exportación de facturables
 **Current Plan:** 23
 **Total Plans in Phase:** 23
-**Status:** Executing Phase 4.2
-**Last Activity:** 2026-12-25
-**Last Activity Description:** Phase 4.2 execution started
+**Status:** Fase 4.2 completada en dev
+**Last Activity:** 2026-12-26
+**Last Activity Description:** Fase 4.2 completada en dev; siguiente 4.3
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
 **Last session:** 2026-12-25T08:12:20.000Z
-**Stopped at:** Phase 4.2 UI-SPEC approved
-**Resume File:** .planning/phases/04.2-reporte-diario-a-cuentas-exportaci-n-de-facturables/04.2-UI-SPEC.md
+**Stopped at:** Fase 4.2 completada en dev; siguiente 4.3
+**Resume File:** None
 
 ## Performance Metrics
 
