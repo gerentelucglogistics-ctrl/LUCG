@@ -1,4 +1,5 @@
-import { ReceiptText } from "lucide-react";
+import { CalendarClock, ChartColumn, Gauge, MessageSquareWarning, ReceiptText } from "lucide-react";
+import { matchRoutes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { rutaLoteDevolucion } from "./lib/textosDevolucion";
 import { rutasConsola } from "./rutas";
@@ -256,5 +257,54 @@ describe("rutas de la consola: sección Reportes (4.2, D-05)", () => {
     const coordinador = ["envios.ver", "reportes.ver"];
     const primera = rutasConsola.find((r) => !r.oculta && (!r.permiso || coordinador.includes(r.permiso)));
     expect(primera?.path).toBe("envios");
+  });
+});
+
+describe("rutas de la consola: sección Inicio (fase 4.3, D-06, D-09, D-15)", () => {
+  const INICIO = [
+    ["operacion", "Operación", Gauge, "operacion.ver", false],
+    ["operacion/pendientes", "Pendientes", CalendarClock, "operacion.ver", false],
+    ["operacion/indicadores", "Indicadores", ChartColumn, "indicadores.ver", false],
+    ["pqr", "PQR", MessageSquareWarning, "pqr.ver", false],
+    ["pqr/nueva", "Registrar PQR", MessageSquareWarning, "pqr.gestionar", true],
+    ["pqr/:id", "Detalle de la PQR", MessageSquareWarning, "pqr.ver", true],
+  ] as const;
+
+  it.each(INICIO)("%s («%s») va en Inicio con su ícono y permiso", (path, texto, Icono, permiso, oculta) => {
+    const ruta = porPath(path);
+    expect(ruta).toMatchObject({ seccion: "Inicio", texto, Icono, permiso });
+    expect(Boolean(ruta?.oculta)).toBe(oculta);
+    expect(ruta?.conector).toBeUndefined();
+  });
+
+  it("es la primera sección y en ese orden (pqr/nueva antes de pqr/:id)", () => {
+    expect(rutasConsola.slice(0, INICIO.length).map((r) => r.path)).toEqual(INICIO.map(([path]) => path));
+    expect(rutasConsola.filter((r) => r.seccion === "Inicio")).toHaveLength(INICIO.length);
+  });
+
+  it("solo «Pendientes» lleva el contador de plazos", () => {
+    expect(rutasConsola.filter((r) => r.contador === "plazos").map((r) => r.path)).toEqual(["operacion/pendientes"]);
+  });
+
+  it("«Tablero IMILE» conserva su texto, permiso y conector", () => {
+    expect(porPath("imile")).toMatchObject({ texto: "Tablero IMILE", permiso: "seguimiento.ver", conector: "IMILE" });
+  });
+
+  // Enlaces que emiten Operación, Pendientes, las pantallas de PQR, Envio.tsx y Novedades.tsx.
+  it.each([
+    ["/consola/operacion?cuenta_id=c1", "operacion"],
+    ["/consola/operacion/pendientes?plazo=vencidos", "operacion/pendientes"],
+    ["/consola/rutas/novedades?agotados=si", "rutas/novedades"],
+    ["/consola/pqr?envio=e1", "pqr"],
+    ["/consola/pqr/nueva?envio=e1", "pqr/nueva"],
+    ["/consola/pqr/p1", "pqr/:id"],
+    ["/consola/envios", "envios"],
+    ["/consola/envios/e1", "envios/:id"],
+    ["/consola/rutas/conflictos?envio=e1", "rutas/conflictos"],
+    ["/consola/rutas/hojas/h1", "rutas/hojas/:id"],
+    ["/consola/bodega/devoluciones/lotes/l1", "bodega/devoluciones/lotes/:id"],
+  ])("el enlace %s abre la ruta %s", (enlace, path) => {
+    const registradas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
+    expect(matchRoutes(registradas, enlace.split("?")[0]!)?.at(-1)?.route.path).toBe(`/consola/${path}`);
   });
 });

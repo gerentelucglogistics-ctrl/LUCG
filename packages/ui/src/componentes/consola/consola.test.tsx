@@ -1,7 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { CargaArchivo, HojaLateral, LineaEventos, ListaVerificacion, Paginador, Pestanas, SelectorCuenta, Tabla } from "./index";
+import type { PropsTabla } from "./index";
+import { CargaArchivo, HojaLateral, LineaEventos, ListaVerificacion, Paginador, Pestanas, SelectorCuenta, Tabla, TarjetaIndicador } from "./index";
 
 type Fila = { guia: string; bultos: number };
 const filas: Fila[] = [
@@ -43,6 +44,121 @@ describe("Tabla", () => {
     fila.focus();
     await userEvent.keyboard("{Enter}");
     expect(alActivar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Tabla con subtítulo y desplazable", () => {
+  const conSubtitulo = [columnas[0]!, { ...columnas[1]!, subtitulo: "por envío" }];
+  const pintar = (props: Partial<PropsTabla<Fila>> = {}) =>
+    render(<Tabla columnas={columnas} filas={filas} claveFila={(f) => f.guia} etiqueta="Envíos" {...props} />);
+
+  it("el subtítulo sale bajo el título en la tabla y en las tarjetas de móvil", () => {
+    pintar({ columnas: conSubtitulo });
+    const enTabla = within(screen.getByRole("table")).getByText("por envío");
+    expect(enTabla.closest("th")).toHaveTextContent("Bultos");
+    for (const clase of ["block", "text-sm", "font-normal", "text-muted"]) expect(enTabla.className).toContain(clase);
+    expect(within(screen.getByRole("list")).getAllByText("por envío")).toHaveLength(filas.length);
+  });
+
+  it("desplazable: región con nombre y foco, y primera columna fija con fondo opaco", () => {
+    pintar({ desplazable: true, anchoMinimo: "min-w-[76rem]", alActivarFila: () => {} });
+    const region = screen.getByRole("region", { name: "Envíos" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    for (const clase of ["hidden", "md:block", "overflow-x-auto", "focus-visible:outline-foco"]) {
+      expect(region.className).toContain(clase);
+    }
+    const tabla = within(region).getByRole("table");
+    expect(tabla.className).toContain("min-w-[76rem]");
+    const [titulo, otroTitulo] = within(tabla).getAllByRole("columnheader");
+    expect(titulo!.className).toContain("sticky left-0");
+    expect(titulo!.className).toContain("bg-paper");
+    expect(otroTitulo!.className).not.toContain("sticky");
+    const [celda, otraCelda] = within(tabla).getAllByRole("cell");
+    expect(celda!.className).toContain("sticky left-0");
+    // La tabla va sobre el fondo de la página (paper): la celda fija no puede pintarse de otro color.
+    expect(celda!.className).toContain("bg-paper");
+    expect(celda!.className).not.toContain("bg-white");
+    expect(otraCelda!.className).not.toContain("sticky");
+  });
+
+  it("sin la prop, el marcado no cambia", () => {
+    const { container } = pintar();
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(container.firstElementChild?.tagName).toBe("TABLE");
+    expect(container.innerHTML).not.toContain("sticky");
+  });
+});
+
+/** Clic que dice si el componente canceló la navegación; después la cancela, porque jsdom no navega. */
+function pulsar(elemento: Element, evento?: object) {
+  let cancelado = false;
+  const alFinal = (e: Event) => {
+    cancelado = e.defaultPrevented;
+    e.preventDefault();
+  };
+  window.addEventListener("click", alFinal);
+  fireEvent.click(elemento, evento);
+  window.removeEventListener("click", alFinal);
+  return cancelado;
+}
+
+describe("TarjetaIndicador con href, alActivar y nivel", () => {
+  const conLosDos = () => {
+    const alActivar = vi.fn();
+    render(<TarjetaIndicador etiqueta="Vencidos" cifra="12" href="/vencidos" alActivar={alActivar} />);
+    return { alActivar, enlace: screen.getByRole("link", { name: "Vencidos, 12" }) };
+  };
+
+  it("es un enlace y el clic normal navega sin recargar", () => {
+    const { alActivar, enlace } = conLosDos();
+    expect(enlace).toHaveAttribute("href", "/vencidos");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(pulsar(enlace)).toBe(true);
+    expect(alActivar).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }])(
+    "con %o deja actuar al navegador",
+    (evento) => {
+      const { alActivar, enlace } = conLosDos();
+      expect(pulsar(enlace, evento)).toBe(false);
+      expect(alActivar).not.toHaveBeenCalled();
+    },
+  );
+
+  it("con un solo de los dos, como antes", () => {
+    const alActivar = vi.fn();
+    render(
+      <>
+        <TarjetaIndicador etiqueta="Enlace" cifra="1" href="/x" />
+        <TarjetaIndicador etiqueta="Botón" cifra="2" alActivar={alActivar} />
+      </>,
+    );
+    expect(pulsar(screen.getByRole("link"))).toBe(false);
+    fireEvent.click(screen.getByRole("button"));
+    expect(alActivar).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("link")).not.toHaveAttribute("aria-label");
+    expect(screen.getByRole("button")).not.toHaveAttribute("aria-label");
+  });
+
+  it.each([
+    ["alerta", "border-l-estado-alerta"],
+    ["error", "border-l-estado-error"],
+  ] as const)("nivel %s: borde izquierdo, ícono decorativo y nombre con comas", (nivel, borde) => {
+    render(
+      <TarjetaIndicador etiqueta="Vencidos" cifra="12" detalle="3 sin asignar" href="/v" nivel={nivel} />,
+    );
+    const enlace = screen.getByRole("link", { name: "Vencidos, 12, 3 sin asignar" });
+    expect(enlace.className).toContain("border-l-4");
+    expect(enlace.className).toContain(borde);
+    expect(enlace.className).toContain("border-line");
+    expect(enlace.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("sin nivel no hay borde de color ni ícono", () => {
+    const { container } = render(<TarjetaIndicador etiqueta="En ruta" cifra="0" />);
+    expect(container.innerHTML).not.toContain("border-l-4");
+    expect(container.querySelector("svg")).toBeNull();
   });
 });
 

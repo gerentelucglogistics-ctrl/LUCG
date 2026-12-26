@@ -6,33 +6,38 @@ import logo from "../../../../brand/LUCG_Logistics_logo_transparente.svg?url";
 import { EstadoConsulta, SinPermiso } from "./lib/componentes";
 import { EstadoCuentas } from "./lib/ConConector";
 import { usaConectorImile } from "./lib/conector";
-import { useResumenConflictos, useYo } from "./lib/consultas";
+import { useContadorPlazos, useResumenConflictos, useYo } from "./lib/consultas";
 import { useSalir } from "./lib/useSalir";
 import { SIN_CONEXION } from "./lib/textos";
 import { TEXTOS_CONFLICTOS } from "./lib/textosConflictos";
+import { textoContadorPlazos } from "./lib/textosOperacion";
 import { useCuenta } from "./lib/useCuenta";
 import { useEnLinea } from "./lib/useEnLinea";
 import { rutasConsola, type RutaConsola } from "./rutas";
 
-/** Sección de las pantallas de 2.1: no existía antes, así que no se muestra mientras `/yo` carga (evita el parpadeo). */
-const SECCION_ADMINISTRACION = "Administración";
+/**
+ * Secciones que la bodega no puede ver (2.1; 4.3, D-09): no se muestran mientras `/yo` carga, para que no aparezcan y
+ * desaparezcan.
+ */
+const SECCIONES_OCULTAS_AL_CARGAR = ["Inicio", "Administración"];
 
 /**
  * Entradas del menú que el usuario puede usar según `/yo.permisos` y el conector de la cuenta elegida. Es comodidad, no
  * seguridad (Pitfall 11): la API responde 403 o 409 por sí sola. Las entradas con `conector` salen solo si la cuenta lo
- * usa, también mientras `/yo` carga; el permiso no se filtra hasta tener `/yo`, salvo en la sección de administración.
+ * usa, también mientras `/yo` carga; el permiso no se filtra hasta tener `/yo`, salvo en `SECCIONES_OCULTAS_AL_CARGAR`.
  */
 function entradasDeMenu(permisos: readonly string[] | undefined, conConector: boolean): RutaConsola[] {
   return rutasConsola.filter((r) => {
     if (r.oculta || (r.conector && !conConector)) return false;
-    if (permisos === undefined) return r.seccion !== SECCION_ADMINISTRACION;
+    if (permisos === undefined) return !SECCIONES_OCULTAS_AL_CARGAR.includes(r.seccion);
     return r.permiso === undefined || permisos.includes(r.permiso);
   });
 }
 
 /**
- * Índice de la consola (D-11 de 3.5.1): con una cuenta que usa el conector abre la primera entrada del menú; sin él,
- * «Buscar envío» o, sin ese permiso, la primera visible. Así la bodega no aterriza en el tablero IMILE que su rol no puede
+ * Índice de la consola: con `operacion.ver` abre «Operación» con cualquier cuenta (4.3, D-06). Sin él (D-11 de 3.5.1),
+ * con una cuenta que usa el conector abre la primera entrada del menú; sin conector, «Buscar envío» o, sin ese permiso,
+ * la primera visible. Así la bodega no aterriza en el tablero IMILE que su rol no puede
  * ver (Pitfall 10) ni espera la lista de cuentas, que la API le niega. Sin ninguna entrada permitida muestra «Sin permiso».
  */
 export function IndiceConsola() {
@@ -48,7 +53,9 @@ export function IndiceConsola() {
         if (faltaLista || faltaCuenta) return <EstadoCuentas />;
         const conConector = usaConectorImile(cuenta);
         const entradas = entradasDeMenu(permisos, conConector);
-        const destino = (conConector ? undefined : entradas.find((r) => r.path === "envios")) ?? entradas[0];
+        const entrada = (path: string) => entradas.find((r) => r.path === path);
+        // Sin `permisos` en `/yo` la sección «Inicio» ya viene filtrada, así que `operacion` solo está con su permiso.
+        const destino = entrada("operacion") ?? (conConector ? undefined : entrada("envios")) ?? entradas[0];
         const search = cuentaId ? `?${new URLSearchParams({ cuenta: cuentaId })}` : "";
         return destino ? <Navigate to={{ pathname: destino.path, search }} replace /> : <SinPermiso />;
       }}
@@ -56,20 +63,35 @@ export function IndiceConsola() {
   );
 }
 
-/**
- * Insignia con los conflictos abiertos (D-04). Solo se pide con `conflictos.ver` ya confirmado en `/yo`: mientras carga el
- * menú no filtra, pero el contador no se pide (Pitfall 11). Con 0 no se pinta.
- */
-function ContadorConflictos({ habilitado }: { habilitado: boolean }) {
-  const abiertos = useResumenConflictos({}, habilitado).data?.abiertos ?? 0;
-  if (!habilitado || abiertos === 0) return null;
+/** Cifra de un contador del menú, con su frase para el lector de pantalla. Con 0 no se pinta. */
+function Insignia({ cantidad, texto }: { cantidad: number; texto: string }) {
+  if (cantidad === 0) return null;
   return (
     <span className="ml-auto inline-flex min-w-6 items-center justify-center rounded-full bg-navy-900 px-2 text-sm font-bold text-white tabular-nums">
-      <span aria-hidden="true">{abiertos}</span>
-      <span className="sr-only">{`${TEXTOS_CONFLICTOS.conflictosAbiertos(abiertos)} abiertos`}</span>
+      <span aria-hidden="true">{cantidad}</span>
+      <span className="sr-only">{texto}</span>
     </span>
   );
 }
+
+/**
+ * Conflictos abiertos (D-04 de 3.5). Los contadores solo se piden con su permiso ya confirmado en `/yo` (Pitfall 11):
+ * mientras carga, el menú no filtra «Rutas» pero no pide nada.
+ */
+function ContadorConflictos({ habilitado }: { habilitado: boolean }) {
+  const { data } = useResumenConflictos({}, habilitado);
+  const abiertos = habilitado ? (data?.abiertos ?? 0) : 0;
+  return <Insignia cantidad={abiertos} texto={`${TEXTOS_CONFLICTOS.conflictosAbiertos(abiertos)} abiertos`} />;
+}
+
+/** Envíos «Por atender»: vencidos más por vencer sin asignar, de todas las cuentas (4.3, D-15). */
+function ContadorPlazos({ habilitado }: { habilitado: boolean }) {
+  const { data } = useContadorPlazos(habilitado);
+  const porAtender = habilitado ? (data?.por_atender ?? 0) : 0;
+  return <Insignia cantidad={porAtender} texto={textoContadorPlazos(porAtender)} />;
+}
+
+const CONTADORES = { conflictos: ContadorConflictos, plazos: ContadorPlazos };
 
 function Navegacion({
   alNavegar,
@@ -92,27 +114,31 @@ function Navegacion({
           <p className="px-3 text-sm font-bold text-muted">{seccion}</p>
           {entradas
             .filter((r) => r.seccion === seccion)
-            .map(({ path, texto, Icono, contador, permiso }) => (
-              <NavLink
-                key={path}
-                to={`/consola/${path}${conCuenta}`}
-                // Solo el tablero es coincidencia exacta: en un detalle (`imile/importaciones/:id`) su sección sigue resaltada.
-                end={path === "imile"}
-                onClick={alNavegar}
-                className={({ isActive }) =>
-                  cn(
-                    "relative flex h-11 items-center gap-3 rounded-control px-3 text-sm text-ink hover:bg-navy-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco",
-                    isActive && "bg-navy-50 font-bold before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-brand-700",
-                  )
-                }
-              >
-                <Icono className="size-5 shrink-0" aria-hidden="true" />
-                {texto}
-                {contador === "conflictos" ? (
-                  <ContadorConflictos habilitado={permiso !== undefined && (permisos?.includes(permiso) ?? false)} />
-                ) : null}
-              </NavLink>
-            ))}
+            .map(({ path, texto, Icono, contador, permiso }) => {
+              const Contador = contador ? CONTADORES[contador] : null;
+              return (
+                <NavLink
+                  key={path}
+                  to={`/consola/${path}${conCuenta}`}
+                  // Solo los tableros son coincidencia exacta: en un detalle (`imile/importaciones/:id`, `pqr/:id`) su
+                  // sección sigue resaltada.
+                  end={path === "imile" || path === "operacion"}
+                  onClick={alNavegar}
+                  className={({ isActive }) =>
+                    cn(
+                      "relative flex h-11 items-center gap-3 rounded-control px-3 text-sm text-ink hover:bg-navy-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco",
+                      isActive && "bg-navy-50 font-bold before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-brand-700",
+                    )
+                  }
+                >
+                  <Icono className="size-5 shrink-0" aria-hidden="true" />
+                  {texto}
+                  {Contador ? (
+                    <Contador habilitado={permiso !== undefined && (permisos?.includes(permiso) ?? false)} />
+                  ) : null}
+                </NavLink>
+              );
+            })}
         </div>
       ))}
     </nav>

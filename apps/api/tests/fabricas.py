@@ -336,6 +336,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     _sembrar_conflicto(s, cuenta_id, usuarios["administrador"])
     _sembrar_devoluciones(s, cuenta_id, usuarios["administrador"])
     _sembrar_reportes(s, cuenta_id, usuarios["administrador"])
+    _sembrar_pqr(s, cuenta_id, usuarios["administrador"])
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
@@ -598,3 +599,25 @@ def _sembrar_reportes(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> Non
         p,
     )
     s.execute(text("insert into app.notificaciones (cuenta_id, reporte_diario_id) values (:c, :r)"), p)
+
+
+def _sembrar_pqr(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> None:
+    """Una PQR de la cuenta con su registro y una nota (0031), como `postgres` (solo interna, ADR-037).
+    Datos ficticios."""
+    p: dict[str, Any] = {"c": cuenta_id, "u": actor}
+    p["p"] = s.execute(
+        text(
+            "insert into app.pqr (cuenta_id, clase, descripcion, nombre, relacion, telefono, canal,"
+            " recibida_en, inicio_plazo, plazo_habiles, vence_en, registrado_por) values (:c, 'PETICION',"
+            " 'Petición de prueba', 'Persona de prueba', 'CUENTA', '3000000000', 'TELEFONO', current_date,"
+            " current_date + 1, 15, current_date + 21, :u) returning id"
+        ),
+        p,
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.pqr_movimientos (pqr_id, cuenta_id, tipo, actor_id)"
+            " values (:p, :c, 'REGISTRO', :u), (:p, :c, 'NOTA', :u)"
+        ),
+        p,
+    )

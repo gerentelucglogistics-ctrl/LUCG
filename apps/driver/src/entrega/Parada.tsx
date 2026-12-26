@@ -8,7 +8,9 @@ import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { BultoRuta } from "../db";
 import { AccionesParada, FilaBulto, type Parada as ParadaRuta } from "../hoja/Paradas";
+import { PlazoParada } from "../hoja/PlazoParada";
 import { TEXTOS_PARADA, textoCobrar, textoIntento, textoPendienteReintento } from "../hoja/textos";
+import { useHoraPlazo } from "../hoja/useHoraPlazo";
 import { useRutaLocal } from "../hoja/useRutaLocal";
 
 const LADOS = "pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]";
@@ -76,6 +78,7 @@ export default function Parada() {
   const { envioId = "" } = useParams();
   const [intento, setIntento] = useState(0);
   const local = useRutaLocal(intento);
+  const ahora = useHoraPlazo(local.estado === "con-ruta" ? local.horaServidor : null);
 
   if (local.estado === "cargando") {
     return (
@@ -179,6 +182,7 @@ export default function Parada() {
     >
       <Tarjeta className="flex flex-col gap-2 !p-4">
         <h2 className="font-display text-xl font-bold text-navy-900">{nombre}</h2>
+        <PlazoParada parada={parada} entregada={todosEntregados} cerrada={cerrada} ahora={ahora} />
         {parada.destinatario ? <p className="text-base text-ink">{parada.guia_lucg}</p> : null}
         {parada.direccion ? <p className="text-base text-ink">{parada.direccion}</p> : null}
         {lugar ? <p className="text-base text-muted">{lugar}</p> : null}

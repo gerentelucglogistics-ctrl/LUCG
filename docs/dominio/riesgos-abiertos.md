@@ -52,6 +52,11 @@ Riesgos legales y contables (fase 0.4): viven en `docs/legal/riesgos.md` ([enlac
 | Teléfono de coordinación de LUCG | Sin valor: el reporte sale sin teléfono y la consola lo avisa. LUCG da el número y se carga en `TELEFONO_COORDINACION` | ADR-036 §5, configuración de API y worker | gerencia | abierto |
 | Fecha facturable de una entrega propia que IMILE confirma | La fecha de la entrega propia; la liquidación a repartidores usa la de IMILE y el mes puede diferir (elección del plan de 4.2, por confirmar con LUCG) | ADR-036, elección reversible (a) | liquidación | abierto |
 | Orden de meses en la lista de facturables | Lo tardío va al primer mes sin confirmar posterior al último confirmado (elección del plan de 4.2, por confirmar con LUCG) | ADR-036, elección reversible (b) | liquidación | abierto |
+| Sábado en los plazos en días hábiles | No es hábil (PQR y entregas). Riesgo: una PQR sin responder a tiempo se resuelve a favor de quien reclama, y hay conceptos que tratan el sábado como hábil donde se labora; validar con abogado | ADR-037 §6, `envios/festivos.py` | gerencia | abierto |
+| Festivo del 9 de julio (Ley 2578 de 2026) | Se cuenta como festivo desde 2026. La ley está demandada ante la Corte Constitucional; si cae, los plazos que crucen julio quedan un día largos; validar con abogado | ADR-037 §6 | gerencia | abierto |
+| PQR «por vencer» | 3 días hábiles o menos (elección del plan de 4.3, por confirmar con LUCG) | ADR-037 §6 | coordinación | abierto |
+| Notas de suspensión de la Res. CRC 5050 no leídas | Se aplican los plazos vigentes de 15 días hábiles; las notas de los arts. 2.2.7.3, .4, .5, .9, .12 y .13 no se pudieron leer; validar con abogado | ADR-037, `docs/legal/habilitacion-postal.md` | gerencia | abierto |
+| Plazo del recurso en datos personales | El mismo de la PQR de servicio, 15 días hábiles; validar con abogado | ADR-037, elección reversible (e) | gerencia | abierto |
 
 ## Respuestas adoptadas por pregunta
 

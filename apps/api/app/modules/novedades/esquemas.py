@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.modules.entregas.esquemas import MAX_FOTOS, EvidenciaDeclarada, UbicacionFalta, UbicacionIn
 from app.modules.envios.devolucion import AccionDevolucion
 from app.modules.envios.estados import EstadoOperativo
+from app.modules.envios.vencimientos import Nivel
 
 #: Decisiones del coordinador desde la consola (las mismas de `envios.servicio.DECISIONES_NOVEDAD`).
 Decision = Literal["REINTENTAR", "INTENTO_EXTRA", "REPROGRAMAR"]
@@ -93,6 +94,7 @@ class NovedadOut(BaseModel):
 
     envio_id: uuid.UUID
     guia: str
+    cuenta_id: uuid.UUID
     cuenta_nombre: str
     estado_envio: EstadoOperativo
     bultos: list[BultoNovedadOut]
@@ -113,6 +115,11 @@ class NovedadOut(BaseModel):
     repartidor_nombre: str | None
     hoja_ruta_id: uuid.UUID | None
     ultimo_intento_en: datetime | None
+    #: Plazo de entrega y su nivel del semáforo (D-14 de 4.3); ambos null sin plazo.
+    fecha_limite: datetime | None
+    nivel: Nivel | None
+    #: Hora con la que se calculó `nivel`, la misma en todas las filas de una respuesta.
+    calculado_en: datetime
     #: Las decisiones que `POST /novedades/decisiones` acepta hoy para este envío, calculadas con la misma
     #: validación (`decisiones.validar_decision`). La consola ofrece exactamente estas (WR-08, regla 5).
     #: Con el envío por devolver va vacía (D-01 de 4.1).

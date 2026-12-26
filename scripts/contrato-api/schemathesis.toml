@@ -99,3 +99,8 @@ enabled = false
 [[operations]]
 include-name = "POST /api/v1/dispositivos"
 enabled = false
+
+# Motivo: una PQR no se borra (D-05): cada despliegue dejaría PQR inventadas en el tablero de dev.
+[[operations]]
+include-name = "POST /api/v1/pqr"
+enabled = false

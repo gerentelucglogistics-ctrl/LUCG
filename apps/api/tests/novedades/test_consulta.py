@@ -261,7 +261,8 @@ def test_devolucion_marca_acciones_y_sin_decisiones(
     assert marcada.decisiones_permitidas == []
 
     cancelar_por_devolver(s, decision_id, operacion["coordinador"])
-    assert lista()[e.envio_id] == antes
+    despues = lista()[e.envio_id]  # `calculado_en` es la hora de cada lectura
+    assert despues.model_dump(exclude={"calculado_en"}) == antes.model_dump(exclude={"calculado_en"})
 
 
 def test_devolucion_sin_acciones_con_todos_los_bultos_en_la_calle(

@@ -12,7 +12,7 @@ Decisión D-12. El envío vence a las 23:59 (America/Bogota) del 2.º día calen
 
 Ejemplo sin datos reales: llegada el martes a las 10:00, vence el jueves a las 23:59 hora de Bogotá.
 
-Si el contrato resulta en días hábiles, se necesita un calendario de festivos (idea diferida) «por confirmar: gerencia».
+Si el contrato resulta en días hábiles («por confirmar: gerencia»), el calendario de festivos ya existe desde la fase 4.3 (ADR-037). No cambia a IMILE mientras su contrato cuente días calendario.
 
 Borde de las 23:59 (fase 1.3): la fecha límite es 23:59:00 de Bogotá, no 23:59:59 ni 24:00. Una entrega a las 23:59:30 del último día es tarde por 30 s y, con FIJO_POR_DIA, cuesta 1 día de multa. En 1.3 no se corrige, porque la regla firmada dice «vence a las 23:59»; queda como pregunta para LUCG «por confirmar: gerencia».
 

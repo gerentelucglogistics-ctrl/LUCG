@@ -183,6 +183,23 @@ describe("FormularioContrato", () => {
     expect(cambios.reglas.intentos_max).toBe(5);
   });
 
+  it("explica qué es un día hábil junto a «Cuenta solo días hábiles» (D-17)", () => {
+    abrir();
+    expect(screen.getByRole("checkbox", { name: "Cuenta solo días hábiles" })).toHaveAccessibleDescription(
+      "No cuenta sábados, domingos ni festivos de Colombia. Rige para los envíos nuevos.",
+    );
+  });
+
+  it("explica los días hábiles de la sección «PQR», sin tapar el error del campo (D-17)", () => {
+    const AYUDA = "Los días hábiles no cuentan sábados, domingos ni festivos.";
+    abrir({ error: new ErrorApi(422, "VALIDACION", undefined, undefined, { "reglas.pqr_plazo_habiles": "Debe ser mayor que cero" }) });
+    expect(screen.getByText(AYUDA)).toBeInTheDocument();
+    expect(screen.getByLabelText("Plazo de respuesta en días hábiles")).toHaveAccessibleDescription(
+      `Debe ser mayor que cero ${AYUDA}`,
+    );
+    expect(screen.getByLabelText("Plazo del recurso en días hábiles")).toHaveAccessibleDescription(AYUDA);
+  });
+
   describe("reporte diario (D-07)", () => {
     const CASILLA = "Enviar el reporte diario por correo";
     const contrato = (formato_reporte: Record<string, unknown>, reglas = OPCIONES.defecto) => ({

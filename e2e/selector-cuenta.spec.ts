@@ -67,7 +67,7 @@ const enRuta = (page: Page, ruta: string, c: Cuenta) =>
 test("/consola sin ?cuenta= elige la primera cuenta de la lista de la API (SC4)", async ({ page }) => {
   const { primera } = await preparar(page);
   await page.goto("/consola");
-  await expect(page).toHaveURL(new RegExp(`\\?cuenta=${primera.id}$`));
+  await enRuta(page, "operacion", primera);
 });
 
 test("elegir la aliada sin conector quita la sección IMILE y ?cuenta= se conserva (SC2, SC4, D-04)", async ({ page }) => {
@@ -124,11 +124,15 @@ test("la API rechaza con 409 los endpoints IMILE de la aliada sin conector (SC3)
   expect((await pedir("seguimiento/resumen", imile)).status()).toBe(200);
 });
 
-test("/consola con la aliada sin conector abre «Buscar envío» (D-11)", async ({ page }) => {
-  const { sinConector } = await preparar(page);
-  await page.goto(`/consola?cuenta=${sinConector.id}`);
-  await enRuta(page, "envios", sinConector);
-  await expect(page.getByRole("heading", { level: 1, name: "Buscar envío" })).toBeVisible();
+// Con `operacion.ver` la primera pantalla no depende de la cuenta (D-06 de 4.3); la de bodega, que sigue en «Buscar
+// envío», se prueba en `Marco.test.tsx`.
+test("/consola abre «Operación» con cualquier cuenta, use o no el conector", async ({ page }) => {
+  const { imile, sinConector } = await preparar(page);
+  for (const cuenta of [sinConector, imile]) {
+    await page.goto(`/consola?cuenta=${cuenta.id}`);
+    await enRuta(page, "operacion", cuenta);
+    await expect(page.getByRole("heading", { level: 1, name: "Operación", exact: true })).toBeVisible();
+  }
 });
 
 test("una aliada creada en Administración aparece en el encabezado sin recargar (SC1)", async ({ page }) => {

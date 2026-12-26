@@ -1,9 +1,10 @@
 import type { components } from "@lucg/api-client";
-import { Aviso, Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, LineaEventos, Tarjeta } from "@lucg/ui";
+import { Aviso, Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, LineaEventos, SemaforoPlazo, Tarjeta, textoTiempo } from "@lucg/ui";
 import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { BotonImprimir } from "../lib/componentes";
+import { AvisoSinActualizar, BotonImprimir } from "../lib/componentes";
+import { falloReemplaza } from "../lib/conector";
 import {
   useAccionesDevolucion,
   useCustodia,
@@ -21,6 +22,8 @@ import { ENLACE, SIN_CONEXION } from "../lib/textos";
 import { TEXTOS_CONFLICTOS } from "../lib/textosConflictos";
 import { rutaLoteDevolucion, TEXTOS_DEVOLVER, TEXTOS_TARJETA } from "../lib/textosDevolucion";
 import { textoCausa, textoFotosPendientes } from "../lib/textosNovedades";
+import { textoEntregadoTarde, textoLimiteEntrega, TEXTOS_PLAZO } from "../lib/textosOperacion";
+import { TEXTOS_PQR, textoPqrSinCerrar } from "../lib/textosPqr";
 import { useCuenta } from "../lib/useCuenta";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
@@ -171,12 +174,37 @@ function textoDevolucion(tipo: string, payload: Record<string, unknown>, recibio
   return [recibio ? TEXTOS_TARJETA.eventoDevuelto(lote, recibio) : TEXTOS_TARJETA.enlaceLote(lote)];
 }
 
-function Dato({ etiqueta, valor }: { etiqueta: string; valor: ReactNode }) {
+function Dato({ etiqueta, valor, className = "" }: { etiqueta: string; valor: ReactNode; className?: string }) {
   return (
-    <div className="flex flex-col">
+    <div className={`flex flex-col ${className}`}>
       <dt className="text-sm text-muted">{etiqueta}</dt>
       <dd className="text-base text-ink">{valor}</dd>
     </div>
+  );
+}
+
+type PlazoDeEnvio = Pick<
+  components["schemas"]["EnvioOut"],
+  "fecha_limite" | "nivel" | "calculado_en" | "entregado_en" | "entregado_a_tiempo"
+>;
+
+/**
+ * El plazo de un envío (4.3, D-14), también para la lista de novedades. El nivel y «a tiempo» los da la API, y el tiempo
+ * se escribe contra su `calculado_en`, no contra el reloj del equipo. Sin nivel ni entrega (otro estado terminal), «—».
+ */
+export function PlazoEntrega({ envio: e, compacto }: { envio: PlazoDeEnvio; compacto?: boolean }) {
+  const limite = e.fecha_limite;
+  if (!limite) return TEXTOS_PLAZO.sinPlazo;
+  if (e.entregado_a_tiempo === true) return TEXTOS_PLAZO.entregadoATiempo;
+  if (e.entregado_a_tiempo === false && e.entregado_en) return textoEntregadoTarde(limite, e.entregado_en);
+  if (!e.nivel || !e.calculado_en) return TEXTOS_PLAZO.sinDato;
+  return (
+    <SemaforoPlazo
+      nivel={e.nivel}
+      fechaLimite={textoLimiteEntrega(limite)}
+      tiempoRestante={textoTiempo(limite, e.calculado_en)}
+      compacto={compacto}
+    />
   );
 }
 
@@ -486,6 +514,9 @@ export function DetalleEnvio() {
   // «N conflictos» abiertos del envío (D-04), solo con `conflictos.ver`: sin el permiso no se pide (T-3.5-41).
   const verConflictos = permisos.includes("conflictos.ver");
   const conflictos = useResumenConflictos({ envio_id: id }, verConflictos).data?.abiertos ?? 0;
+  // La API manda `pqr_sin_cerrar` en null sin `pqr.ver` (T-4.3-55); «Registrar PQR» exige `pqr.gestionar`.
+  const registraPqr = permisos.includes("pqr.gestionar");
+  const verPqr = permisos.includes("pqr.ver");
   const [dialogo, setDialogo] = useState<"retener" | "desbloquear" | "zona" | null>(null);
   const cerrarDialogo = () => setDialogo(null);
   const devoluciones = useAccionesDevolucion();
@@ -496,6 +527,9 @@ export function DetalleEnvio() {
     setDevolucion(d);
   };
   const e = envio.data;
+  const pqrSinCerrar = verPqr ? (e?.pqr_sin_cerrar ?? 0) : 0;
+  // La cuenta elegida, para los enlaces que ya llevan su propio parámetro.
+  const yCuenta = conCuenta ? `&${conCuenta.slice(1)}` : "";
   // «Desbloquear» solo si la API dice que algún bulto está retenido.
   const hayRetenidos = e?.bultos.some((b) => b.estado === "BLOQUEADO_BODEGA") ?? false;
 
@@ -514,7 +548,7 @@ export function DetalleEnvio() {
       </div>
     );
   }
-  if (envio.isError) {
+  if (envio.isError && (!e || falloReemplaza(envio.error))) {
     const noExiste = envio.error instanceof ErrorApi && envio.error.status === 404;
     return (
       <div className="flex flex-col gap-4">
@@ -572,6 +606,11 @@ export function DetalleEnvio() {
               disabled={!enLinea}
               alElegir={decidirDevolucion}
             />
+            {registraPqr ? (
+              <Boton asChild variante="secundario">
+                <Link to={`/consola/pqr/nueva?envio=${e.id}${yCuenta}`}>{TEXTOS_PQR.registrar}</Link>
+              </Boton>
+            ) : null}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -582,15 +621,21 @@ export function DetalleEnvio() {
           ))}
           {verConflictos && conflictos > 0 ? (
             <Link
-              to={`/consola/rutas/conflictos?envio=${e.id}${conCuenta ? `&${conCuenta.slice(1)}` : ""}`}
+              to={`/consola/rutas/conflictos?envio=${e.id}${yCuenta}`}
               className={`${ENLACE} inline-flex min-h-tactil items-center gap-2`}
             >
               <TriangleAlert className="size-4 text-estado-alerta" aria-hidden="true" />
               {TEXTOS_CONFLICTOS.conflictosAbiertos(conflictos)}
             </Link>
           ) : null}
+          {pqrSinCerrar > 0 ? (
+            <Link to={`/consola/pqr?envio=${e.id}${yCuenta}`} className={`${ENLACE} inline-flex min-h-tactil items-center`}>
+              {textoPqrSinCerrar(pqrSinCerrar)}
+            </Link>
+          ) : null}
         </div>
       </div>
+      {envio.isError ? <AvisoSinActualizar que="el envío" alReintentar={() => void envio.refetch()} /> : null}
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
       <DialogosDecisionDevolucion decision={devolucion} alCerrar={() => setDevolucion(null)} alHecho={setExito} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -601,7 +646,7 @@ export function DetalleEnvio() {
               <Dato etiqueta="Municipio" valor={e.municipio_codigo ?? "—"} />
               <Dato etiqueta="Zona" valor={e.zona?.nombre ?? "Sin zona"} />
               <Dato etiqueta="Creado" valor={fechaHora(e.creado_en)} />
-              <Dato etiqueta="Fecha límite" valor={e.fecha_limite ? fechaHora(e.fecha_limite) : "Sin plazo"} />
+              <Dato etiqueta={TEXTOS_PLAZO.etiqueta} valor={<PlazoEntrega envio={e} />} className="sm:col-span-2" />
             </dl>
           </Tarjeta>
           <Tarjeta className="flex flex-col gap-2">

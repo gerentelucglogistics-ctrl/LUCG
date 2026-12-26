@@ -219,6 +219,7 @@ export function MiHoja() {
   const ruta = local.estado === "con-ruta" ? local.ruta : null;
   const bultos = local.estado === "con-ruta" ? local.bultos : [];
   const hoja = ruta?.hoja ?? null;
+  const horaServidor = local.estado === "con-ruta" ? local.horaServidor : null;
 
   /**
    * «Actualizar»: sube lo pendiente y baja la ruta (D-07). Si la ruta cambió, la descarga guarda el aviso (D-08) igual
@@ -551,7 +552,7 @@ export function MiHoja() {
         <IniciarRuta hoja={hoja} bultos={bultos} ocupado={iniciando} alIniciar={() => void iniciar()} />
         {falloIniciar ? <Aviso tipo="error">{falloIniciar}</Aviso> : null}
 
-        <Paradas ruta={ruta} bultos={bultos} />
+        <Paradas ruta={ruta} bultos={bultos} horaServidor={horaServidor} />
       </>
     );
   }

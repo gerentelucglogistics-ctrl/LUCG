@@ -32,7 +32,7 @@ primaria, y vacía la cola v2, que solo podía traer tipos del prototipo de 0.3)
 - `seq`: contador monotónico en `meta`; es el **orden de creación** y el único orden de envío (nunca la hora del
   dispositivo: el reloj puede retroceder).
 - `meta` (clave `clave`): usuario_id, dispositivo_id, seq, ultima_descarga, persistente, telefono, motivo_revocacion,
-  autorizacion.
+  autorizacion, hora_servidor (`generada_en` de la última descarga; nunca retrocede).
 - `eventos_enviados`: copia de aceptados y duplicados (máx. 50) para el reenvío de la prueba guiada.
 - `fotos_pendientes`, `borradores`, `pasos_prueba` (lista guiada de 3.2, solo dev).
 

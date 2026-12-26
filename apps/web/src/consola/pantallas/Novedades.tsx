@@ -3,7 +3,14 @@ import { Aviso, Boton, Casilla, EstadoLista, InsigniaMarca, Selector, Tabla, typ
 import { useState, type ComponentType } from "react";
 import { Link } from "react-router-dom";
 import { EstadoConsulta } from "../lib/componentes";
-import { useAccionesDevolucion, useNovedades, useYo, type DecisionNovedad, type FiltrosNovedades } from "../lib/consultas";
+import {
+  useAccionesDevolucion,
+  useCuentasAdmin,
+  useNovedades,
+  useYo,
+  type DecisionNovedad,
+  type FiltrosNovedades,
+} from "../lib/consultas";
 import { fechaCorta } from "../lib/formato";
 import { ENLACE, TODOS } from "../lib/textos";
 import { textoEstadoOperativo } from "../lib/textosBodega";
@@ -15,9 +22,11 @@ import {
   textoVentana,
 } from "../lib/textosNovedades";
 import { TEXTOS_DEVOLVER } from "../lib/textosDevolucion";
+import { TEXTOS_PLAZO } from "../lib/textosOperacion";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { BotonesDevolucion, DialogosDecisionDevolucion, type DecisionDevolucion } from "./DialogosDevolucion";
+import { PlazoEntrega } from "./Envio";
 import { DialogoIntentoExtra, DialogoReintentar, DialogoReprogramar, type PropsDialogoNovedad } from "./DialogosNovedades";
 
 // Lista «Novedades» de la sección Rutas (D-15): solo presentación. Agotado, ventana, intentos, fecha acordada y causa
@@ -30,6 +39,8 @@ type Novedad = components["schemas"]["NovedadOut"];
 type Accion = { decision: DecisionNovedad; novedad: Novedad };
 
 const SI = "si";
+const NO = "no";
+const PENDIENTE = "pendiente";
 
 const DIALOGOS: Record<DecisionNovedad, ComponentType<PropsDialogoNovedad>> = {
   REINTENTAR: DialogoReintentar,
@@ -46,20 +57,44 @@ function InsigniaAgotado() {
   );
 }
 
+/** Se monta solo con `cuentas.ver`: bodega entra a la lista y no lo tiene, así que para ella no se piden las cuentas. */
+function FiltroCuenta({ valor, alCambiar }: { valor: string | null; alCambiar: (cuentaId: string | null) => void }) {
+  const cuentas = useCuentasAdmin(undefined, undefined);
+  return (
+    <div className="md:w-60">
+      <Selector
+        etiqueta={T.filtroCuenta}
+        valor={valor ?? TODOS}
+        alCambiar={(v) => alCambiar(v === TODOS ? null : v)}
+        opciones={[{ valor: TODOS, texto: T.todas }, ...(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre }))]}
+      />
+    </div>
+  );
+}
+
 export default function Novedades() {
   const { params, poner, conCuenta } = useParamsUrl();
   const enLinea = useEnLinea();
-  const puedeDecidir = (useYo().data?.permisos ?? []).includes("novedades.decidir");
+  const permisos = useYo().data?.permisos ?? [];
+  const puedeDecidir = permisos.includes("novedades.decidir");
   // Un valor desconocido de la URL no llega a la API.
   const estado = ESTADOS_NOVEDAD.find((e) => e === params.get("estado"));
-  const agotados = params.get("agotados") === SI;
-  const filtros: FiltrosNovedades = { ...(estado ? { estado } : {}), ...(agotados ? { agotados: true } : {}) };
+  const agotados = [SI, NO].find((v) => v === params.get("agotados"));
+  const sinDecidir = params.get("decision") === PENDIENTE;
+  // El filtro de cuenta es de esta lista (`cuenta_id`); `cuenta`, la de trabajo del encabezado, no filtra aquí.
+  const cuentaId = params.get("cuenta_id");
+  const filtros: FiltrosNovedades = {
+    ...(estado ? { estado } : {}),
+    ...(agotados ? { agotados: agotados === SI } : {}),
+    ...(sinDecidir ? { decision: PENDIENTE } : {}),
+    ...(cuentaId ? { cuenta_id: cuentaId } : {}),
+  };
   const consulta = useNovedades(filtros);
   const [accion, setAccion] = useState<Accion | null>(null);
   const devoluciones = useAccionesDevolucion();
   const [devolucion, setDevolucion] = useState<DecisionDevolucion | null>(null);
   const [exito, setExito] = useState<string | null>(null);
-  const hayFiltros = estado !== undefined || agotados;
+  const hayFiltros = Object.keys(filtros).length > 0;
 
   const abrir = (a: Accion) => {
     setExito(null);
@@ -86,6 +121,7 @@ export default function Novedades() {
     },
     { clave: "cuenta", titulo: T.columnas.cuenta, celda: (n) => n.cuenta_nombre },
     { clave: "causa", titulo: T.columnas.causa, celda: (n) => (n.causa ? textoCausa(n.causa, n.causa_nombre) : T.sinCausa) },
+    { clave: "plazo", titulo: TEXTOS_PLAZO.etiqueta, celda: (n) => <PlazoEntrega envio={n} compacto /> },
     {
       clave: "intentos",
       titulo: T.columnas.intentos,
@@ -152,7 +188,8 @@ export default function Novedades() {
         <h1 className="font-display text-2xl font-bold text-navy-900">{T.titulo}</h1>
         <p className="text-sm text-muted">{T.descripcion}</p>
       </div>
-      <div className="flex flex-col gap-3 md:flex-row md:items-end">
+      <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end">
+        {permisos.includes("cuentas.ver") ? <FiltroCuenta valor={cuentaId} alCambiar={(v) => poner({ cuenta_id: v })} /> : null}
         <div className="md:w-60">
           <Selector
             etiqueta={T.filtroEstado}
@@ -164,8 +201,28 @@ export default function Novedades() {
             ]}
           />
         </div>
-        <Casilla etiqueta={T.filtroAgotados} marcada={agotados} alCambiar={(m) => poner({ agotados: m ? SI : null })} />
-        <Boton variante="secundario" onClick={() => poner({ estado: null, agotados: null })} disabled={!hayFiltros}>
+        <div className="md:w-60">
+          <Selector
+            etiqueta={T.filtroIntentos}
+            valor={agotados ?? TODOS}
+            alCambiar={(v) => poner({ agotados: v === TODOS ? null : v })}
+            opciones={[
+              { valor: TODOS, texto: T.opcionesIntentos.todos },
+              { valor: SI, texto: T.opcionesIntentos.si },
+              { valor: NO, texto: T.opcionesIntentos.no },
+            ]}
+          />
+        </div>
+        <Casilla
+          etiqueta={T.filtroSinDecidir}
+          marcada={sinDecidir}
+          alCambiar={(m) => poner({ decision: m ? PENDIENTE : null })}
+        />
+        <Boton
+          variante="secundario"
+          onClick={() => poner({ estado: null, agotados: null, decision: null, cuenta_id: null })}
+          disabled={!hayFiltros}
+        >
           {T.limpiar}
         </Boton>
       </div>
@@ -180,7 +237,14 @@ export default function Novedades() {
               <EstadoLista estado="vacio" titulo={T.vacioTitulo} instruccion={T.vacioInstruccion} />
             )
           ) : (
-            <Tabla etiqueta={T.etiquetaTabla} columnas={columnas} filas={novedades} claveFila={(n) => n.envio_id} />
+            <Tabla
+              etiqueta={T.etiquetaTabla}
+              columnas={columnas}
+              filas={novedades}
+              claveFila={(n) => n.envio_id}
+              desplazable
+              anchoMinimo="min-w-[76rem]"
+            />
           )
         }
       </EstadoConsulta>

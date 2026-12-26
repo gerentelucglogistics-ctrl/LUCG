@@ -129,7 +129,9 @@ export interface paths {
          *     Un usuario de cuenta recibe la vista reducida: sin ids internos de actor, dispositivo, ubicación ni
          *     custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema). La devolución
          *     (tarjeta, marca y acciones) solo llega a quien tiene `devoluciones.ver`; quién la recibió y su
-         *     observación, solo a quien tiene `devoluciones.confirmar`.
+         *     observación, solo a quien tiene `devoluciones.confirmar`. Trae el semáforo del plazo (`nivel` a la hora
+         *     `calculado_en`) o, ya entregado, si fue a tiempo; el número de PQR sin cerrar solo con `pqr.ver` y el
+         *     valor declarado solo con `pqr.gestionar`.
          */
         get: operations["detalle_api_v1_envios__envio_id__get"];
         put?: never;
@@ -2547,7 +2549,7 @@ export interface paths {
         };
         /**
          * Listar
-         * @description Envíos con novedad (por bultos); `agotados` y `estado` filtran.
+         * @description Envíos con novedad (por bultos); `agotados`, `estado`, `cuenta_id` y `decision` filtran.
          */
         get: operations["novedades_listar"];
         put?: never;
@@ -3425,6 +3427,330 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pqr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar
+         * @description Sin cerrar primero, por vencimiento; después las cerradas, la más reciente arriba.
+         */
+        get: operations["pqr_listar"];
+        put?: never;
+        /**
+         * Registrar
+         * @description Registra la PQR con su plazo; número, cuenta de un envío y vencimiento los pone el servidor.
+         */
+        post: operations["pqr_registrar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/responsables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Responsables
+         * @description Usuarios activos que pueden responder una PQR, por nombre.
+         */
+        get: operations["pqr_responsables"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/{pqr_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver
+         * @description Ficha de la PQR, con sus datos personales y lo que esta persona puede hacer.
+         */
+        get: operations["pqr_ver"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/{pqr_id}/notas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Anotar
+         * @description Agrega una nota a la investigación; no cambia el plazo.
+         */
+        post: operations["pqr_anotar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/{pqr_id}/respuesta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Responder
+         * @description Registra la respuesta ya entregada y cierra la PQR; la plataforma no envía nada.
+         */
+        post: operations["pqr_responder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/{pqr_id}/reapertura": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reabrir
+         * @description La persona recurrió: la PQR vuelve a quedar sin cerrar, con un plazo nuevo.
+         */
+        post: operations["pqr_reabrir"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/{pqr_id}/responsable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cambiar Responsable
+         * @description Cambia quién responde.
+         */
+        post: operations["pqr_cambiar_responsable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/{pqr_id}/correccion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Corregir
+         * @description Corrige clase, motivo, valor, envío o cuenta y fecha; lo anterior queda en el historial.
+         */
+        post: operations["pqr_corregir"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/{pqr_id}/siniestro": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Declarar Siniestro
+         * @description Declara el siniestro de los bultos marcados: todos o ninguno. No cierra la PQR.
+         */
+        post: operations["pqr_declarar_siniestro"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/{pqr_id}/adjuntos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subir Adjunto
+         * @description Sube la foto (JPEG, 512 KB) o el PDF (5 MB) de una respuesta; devuelve su huella para responder.
+         */
+        post: operations["pqr_subir_adjunto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pqr/{pqr_id}/movimientos/{movimiento_id}/adjunto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Url Adjunto
+         * @description URL firmada (300 s) del adjunto de ese movimiento.
+         */
+        get: operations["pqr_url_adjunto"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operacion/resumen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver Resumen
+         * @description Las cifras del tablero, de todas las cuentas o de una.
+         */
+        get: operations["operacion_resumen"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operacion/pendientes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver Pendientes
+         * @description Envíos sin terminar, los de plazo más próximo primero.
+         */
+        get: operations["operacion_pendientes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operacion/contador": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver Contador
+         * @description El total de «Por atender» de todas las cuentas.
+         */
+        get: operations["operacion_contador"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operacion/indicadores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ver Indicadores
+         * @description Las tres tablas del rango (días de Bogotá, con los dos extremos).
+         */
+        get: operations["operacion_indicadores"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operacion/indicadores/excel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Excel De Indicadores
+         * @description Las mismas cifras de `/indicadores` en .xlsx; no se guarda en ninguna caché (T-4.3-40).
+         */
+        get: operations["operacion_indicadores_excel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3659,6 +3985,16 @@ export interface components {
          * @enum {string}
          */
         ActorTipo: "USUARIO" | "CONECTOR" | "SISTEMA";
+        /** AdjuntoPqrOut */
+        AdjuntoPqrOut: {
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Mime
+             * @enum {string}
+             */
+            mime: "image/jpeg" | "application/pdf";
+        };
         /**
          * AnulacionIn
          * @description Deshacer una lectura errónea (D-10): CORRECCION del bulto a GUIA_CREADA con custodia de la cuenta.
@@ -3698,6 +4034,16 @@ export interface components {
         AnularLoteIn: {
             /** Motivo */
             motivo: string;
+        };
+        /**
+         * AparteOperacionOut
+         * @description Los dos grupos que no se mezclan con los vencidos.
+         */
+        AparteOperacionOut: {
+            /** Vencidos En Devolucion */
+            vencidos_en_devolucion: number;
+            /** Sin Plazo */
+            sin_plazo: number;
         };
         /**
          * AsignacionIn
@@ -3748,6 +4094,30 @@ export interface components {
             en_esta_hoja: number;
             /** Capacidad */
             capacidad: number;
+        };
+        /**
+         * AtencionOperacionOut
+         * @description «Pide atención». `novedades_sin_decidir` no incluye los agotados, que van en su cifra.
+         */
+        AtencionOperacionOut: {
+            /** Vencidos */
+            vencidos: number;
+            /** Vencidos Sin Asignar */
+            vencidos_sin_asignar: number;
+            /** Por Vencer */
+            por_vencer: number;
+            /** Por Vencer Sin Asignar */
+            por_vencer_sin_asignar: number;
+            /** Novedades Sin Decidir */
+            novedades_sin_decidir: number;
+            /** Agotados */
+            agotados: number;
+            /** Agotados Por Devolver */
+            agotados_por_devolver: number;
+            /** Pqr Por Vencer O Vencidas */
+            pqr_por_vencer_o_vencidas: number;
+            /** Pqr Vencidas */
+            pqr_vencidas: number;
         };
         /**
          * AutorizacionEstadoOut
@@ -3882,6 +4252,11 @@ export interface components {
              */
             cuenta_id: string;
         };
+        /** Body_pqr_subir_adjunto */
+        Body_pqr_subir_adjunto: {
+            /** Archivo */
+            archivo: string;
+        };
         /** Body_subir_foto_recepcion */
         Body_subir_foto_recepcion: {
             /** Archivo */
@@ -4004,6 +4379,10 @@ export interface components {
             /** Municipio */
             municipio: string | null;
             estado: components["schemas"]["EstadoOperativo"];
+            /** Fecha Limite */
+            fecha_limite?: string | null;
+            /** Nivel */
+            nivel?: ("ok" | "alerta" | "error") | null;
         };
         /**
          * BultoLoteOut
@@ -4090,6 +4469,29 @@ export interface components {
              */
             bulto_id: string;
             estado: components["schemas"]["EstadoOperativo"];
+        };
+        /** BultoSiniestrableOut */
+        BultoSiniestrableOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Codigo */
+            codigo: string;
+        };
+        /**
+         * BultoSiniestroIn
+         * @description Lo que la cuenta cobró por el bulto. Admite 0 y nunca se propone.
+         */
+        BultoSiniestroIn: {
+            /**
+             * Bulto Id
+             * Format: uuid
+             */
+            bulto_id: string;
+            /** Valor Cobrado */
+            valor_cobrado: number | string;
         };
         /** CadenaBultoOut */
         CadenaBultoOut: {
@@ -4379,9 +4781,9 @@ export interface components {
         /**
          * CierreOut
          * @description Resumen del cierre (D-11): entregados, sin resolver (con el repartidor o en la calle), retornados
-         *     (contados por los RETORNO_BODEGA de esta hoja, no por la hoja vigente), faltantes y asignados que nunca se
-         *     recogieron. `recaudo` (los envíos COBRADO de la hoja por legalizar) y `recaudo_total` solo con
-         *     `recaudo.ver` (null sin él). `puede_cerrar`: EN_CURSO sin bultos sin resolver.
+         *     (contados por los RETORNO_BODEGA de esta hoja, no por la hoja vigente), faltantes, siniestrados (conservan
+         *     la hoja) y asignados que nunca se recogieron. `recaudo` (los envíos COBRADO de la hoja por legalizar) y
+         *     `recaudo_total` solo con `recaudo.ver` (null sin él). `puede_cerrar`: EN_CURSO sin bultos sin resolver.
          */
         CierreOut: {
             hoja: components["schemas"]["HojaCierreOut"];
@@ -4393,6 +4795,8 @@ export interface components {
             retornados: components["schemas"]["BultoCierreOut"][];
             /** Faltantes */
             faltantes: components["schemas"]["BultoCierreOut"][];
+            /** Siniestrados */
+            siniestrados: components["schemas"]["BultoCierreOut"][];
             /** Asignados Sin Recoger */
             asignados_sin_recoger: components["schemas"]["BultoCierreOut"][];
             /** Recaudo */
@@ -4752,6 +5156,11 @@ export interface components {
             /** Correo */
             correo?: string | null;
         };
+        /** ContadorOperacionOut */
+        ContadorOperacionOut: {
+            /** Por Atender */
+            por_atender: number;
+        };
         /**
          * ConteoDetalleOut
          * @description Cabecera, total de bultos leídos y las últimas 20 lecturas, la más reciente primero; un conteo CERRADO
@@ -5022,6 +5431,35 @@ export interface components {
          */
         ControlCalidad: "WEB_SIN_APP" | "SIN_COORDENADAS" | "MISMO_PUNTO" | "RAFAGA" | "RECEPTOR_OTROS_SIN_NOMBRE" | "FUERA_HORARIO" | "OFFLINE_TARDIO" | "MUNICIPIO_DISTINTO";
         /**
+         * CorreccionIn
+         * @description Los datos corregibles tal como deben quedar. `fecha` es la de recepción; en una REABIERTA, la del
+         *     recurso. Con `envio_id`, `cuenta_id` se ignora.
+         */
+        CorreccionIn: {
+            /** Version */
+            version: number;
+            /** Motivo */
+            motivo: string;
+            /**
+             * Clase
+             * @enum {string}
+             */
+            clase: "PETICION" | "QUEJA" | "RECLAMO" | "CONSULTA_DATOS" | "RECLAMO_DATOS";
+            /** Motivo Reclamo */
+            motivo_reclamo?: ("PERDIDA" | "DANO" | "OTRO") | null;
+            /** Valor Declarado */
+            valor_declarado?: number | string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Cuenta Id */
+            cuenta_id?: string | null;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+        };
+        /**
          * CorreccionZonaIn
          * @description Corregir la zona de un envío (D-06): CORRECCION sin `estado_destino`, con motivo y la hora del
          *     dispositivo (regla 7, LO-05).
@@ -5181,6 +5619,28 @@ export interface components {
             /** Nombre */
             nombre: string;
         };
+        /** CuentaOperacionOut */
+        CuentaOperacionOut: {
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Nombre */
+            nombre: string;
+            /** Pendientes */
+            pendientes: number;
+            /** Vencidos */
+            vencidos: number;
+            /** Por Vencer Sin Asignar */
+            por_vencer_sin_asignar: number;
+            /** Novedades Sin Decidir */
+            novedades_sin_decidir: number;
+            /** Agotados */
+            agotados: number;
+            /** Pqr Por Vencer O Vencidas */
+            pqr_por_vencer_o_vencidas: number;
+        };
         /**
          * CuentaOut
          * @description Cuenta de la lista; `contrato_vigente` no expone reglas ni montos, solo si hay contrato hoy.
@@ -5262,6 +5722,32 @@ export interface components {
             foto_id?: string | null;
             /** Observacion */
             observacion?: string | null;
+        };
+        /**
+         * DatosMovimientoOut
+         * @description Lo que cambió en un movimiento, ya resuelto a nombres: ningún id sale de aquí.
+         */
+        DatosMovimientoOut: {
+            /** Clase */
+            clase?: ("PETICION" | "QUEJA" | "RECLAMO" | "CONSULTA_DATOS" | "RECLAMO_DATOS") | null;
+            /** Motivo Reclamo */
+            motivo_reclamo?: ("PERDIDA" | "DANO" | "OTRO") | null;
+            /** Valor Declarado */
+            valor_declarado?: string | null;
+            /** Recibida En */
+            recibida_en?: string | null;
+            /** Inicio Plazo */
+            inicio_plazo?: string | null;
+            /** Vence En */
+            vence_en?: string | null;
+            /** Responsable Nombre */
+            responsable_nombre?: string | null;
+            /** Cuenta Nombre */
+            cuenta_nombre?: string | null;
+            /** Guia Lucg */
+            guia_lucg?: string | null;
+            /** Bultos */
+            bultos?: string[] | null;
         };
         /**
          * DecisionNovedadIn
@@ -5740,6 +6226,16 @@ export interface components {
             /** Entregas */
             entregas: number;
         };
+        /** EnvioDePqrOut */
+        EnvioDePqrOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+        };
         /**
          * EnvioDeSobranteIn
          * @description Envío creado desde un sobrante (D-02): `bultos` son las cajas presentes, que se reciben todas.
@@ -5822,6 +6318,49 @@ export interface components {
              */
             acciones_devolucion: ("DEVOLVER" | "CANCELAR")[];
             devolucion?: components["schemas"]["DevolucionDelEnvioOut"] | null;
+            /** Nivel */
+            nivel?: ("ok" | "alerta" | "error") | null;
+            /** Calculado En */
+            calculado_en?: string | null;
+            /** Entregado En */
+            entregado_en?: string | null;
+            /** Entregado A Tiempo */
+            entregado_a_tiempo?: boolean | null;
+            /** Pqr Sin Cerrar */
+            pqr_sin_cerrar?: number | null;
+            /** Valor Declarado */
+            valor_declarado?: string | null;
+            /** Estado Nombre */
+            readonly estado_nombre: string;
+            /**
+             * Grupo Panel
+             * @enum {string}
+             */
+            readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
+            /** Grupo Nombre */
+            readonly grupo_nombre: string;
+        };
+        /** EnvioPqrOut */
+        EnvioPqrOut: {
+            estado_operativo: components["schemas"]["EstadoOperativo"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /** Fecha Limite */
+            fecha_limite: string | null;
+            /** Nivel */
+            nivel: ("ok" | "alerta" | "error") | null;
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+            /** Bultos Siniestrables */
+            bultos_siniestrables: components["schemas"]["BultoSiniestrableOut"][];
             /** Estado Nombre */
             readonly estado_nombre: string;
             /**
@@ -5875,6 +6414,19 @@ export interface components {
             job_id: number;
             /** Estado */
             estado: string;
+        };
+        /** EstadoOperacionOut */
+        EstadoOperacionOut: {
+            /** En Bodega */
+            en_bodega: number;
+            /** Asignados */
+            asignados: number;
+            /** En Ruta */
+            en_ruta: number;
+            /** Entregados Hoy */
+            entregados_hoy: number;
+            /** Devueltos Bodega */
+            devueltos_bodega: number;
         };
         /**
          * EstadoOperativo
@@ -6117,6 +6669,30 @@ export interface components {
             evento_id: string | null;
             /** Envio Id */
             envio_id: string | null;
+        };
+        /**
+         * FilaIndicadoresOut
+         * @description Una fila de cualquiera de las tres tablas; del repartidor solo sale el nombre (T-4.3-27).
+         */
+        FilaIndicadoresOut: {
+            /** Nombre */
+            nombre: string;
+            /** Recibidos */
+            recibidos: number;
+            /** Envios Recibidos */
+            envios_recibidos: number;
+            entrega_sobre_recibidos: components["schemas"]["PorcentajeOut"];
+            cumplimiento: components["schemas"]["PorcentajeOut"];
+            tasa_novedades: components["schemas"]["PorcentajeOut"];
+            novedades_por_origen: components["schemas"]["OrigenesNovedadOut"];
+            /** Intentos */
+            intentos: number;
+            /** Pendientes Cierre */
+            pendientes_cierre: number;
+            /** Entregados */
+            entregados: number;
+            /** Entregas Sin Hoja */
+            entregas_sin_hoja: number;
         };
         /** FilaMunicipio */
         FilaMunicipio: {
@@ -6371,6 +6947,8 @@ export interface components {
             recibidos: components["schemas"]["BultoHojaOut"][];
             /** Avisos */
             avisos: components["schemas"]["AvisoHojaOut"][];
+            /** Calculado En */
+            calculado_en?: string | null;
         };
         /**
          * HojaRepartidorOut
@@ -6548,6 +7126,41 @@ export interface components {
             terminado_en: string | null;
         };
         /**
+         * IndicadoresOut
+         * @description Sin total, promedio ni posición (D-13). `no_derivables`: envíos cuya historia no se pudo leer.
+         */
+        IndicadoresOut: {
+            /**
+             * Desde
+             * Format: date
+             */
+            desde: string;
+            /**
+             * Hasta
+             * Format: date
+             */
+            hasta: string;
+            /** Cuenta Id */
+            cuenta_id: string | null;
+            /** Cuenta Nombre */
+            cuenta_nombre: string | null;
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+            /** Maximo Dias */
+            maximo_dias: number;
+            /** No Derivables */
+            no_derivables: number;
+            /** Por Repartidor */
+            por_repartidor: components["schemas"]["FilaIndicadoresOut"][];
+            /** Por Municipio */
+            por_municipio: components["schemas"]["FilaIndicadoresOut"][];
+            /** Por Cuenta */
+            por_cuenta: components["schemas"]["FilaIndicadoresOut"][];
+        };
+        /**
          * InvitacionCuentaIn
          * @description Invitación de un usuario de una cuenta externa.
          */
@@ -6663,6 +7276,8 @@ export interface components {
          *       mueve (409 POR_DEVOLVER) mientras no cancele la decisión. Con `otra_hoja` si el bulto ya está en otra.
          *     - `fecha_acordada` (D-08, D-10): en ASIGNABLE y EN_PODER_REPARTIDOR, la fecha acordada vigente con el
          *       destinatario; solo de referencia, no bloquea ni crea la hoja de ese día.
+         *     - `fecha_limite` y `nivel` (D-14 de 4.3): plazo de entrega del envío del bulto leído y su nivel, calculado
+         *       en `calculado_en`; `nivel` null sin plazo o en estado terminal. Sin bulto, los tres en null.
          *
          *     `posicion` es «n de N» del envío; `en_esta_hoja`, «N de M bultos del envío en esta hoja» (en ASIGNABLE
          *     cuenta el que se asignará); `ocupacion`, «N de M» bultos de la hoja contra la capacidad del vehículo (en
@@ -6728,6 +7343,12 @@ export interface components {
             ventana_vence?: string | null;
             /** Fecha Acordada */
             fecha_acordada?: string | null;
+            /** Fecha Limite */
+            fecha_limite?: string | null;
+            /** Nivel */
+            nivel?: ("ok" | "alerta" | "error") | null;
+            /** Calculado En */
+            calculado_en?: string | null;
         };
         /**
          * LecturaBodegaIn
@@ -7464,6 +8085,42 @@ export interface components {
             /** Capacidad */
             capacidad: number;
         };
+        /** MovimientoPqrOut */
+        MovimientoPqrOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "REGISTRO" | "NOTA" | "RESPONSABLE" | "CORRECCION" | "RESPUESTA" | "REAPERTURA" | "SINIESTRO";
+            /** Texto */
+            texto: string | null;
+            /** Motivo */
+            motivo: string | null;
+            /** Fecha */
+            fecha: string | null;
+            /** Canal */
+            canal: ("TELEFONO" | "WHATSAPP" | "CORREO" | "PERSONA" | "CUENTA") | null;
+            /** Vence En */
+            vence_en: string | null;
+            /** A Tiempo */
+            a_tiempo: boolean | null;
+            antes?: components["schemas"]["DatosMovimientoOut"] | null;
+            despues?: components["schemas"]["DatosMovimientoOut"] | null;
+            /** Tiene Adjunto */
+            tiene_adjunto: boolean;
+            /** Actor Nombre */
+            actor_nombre: string | null;
+            /**
+             * Registrado En
+             * Format: date-time
+             */
+            registrado_en: string;
+        };
         /** Multa */
         Multa: {
             /** Tipo */
@@ -7523,6 +8180,14 @@ export interface components {
             motivo: string;
         };
         /**
+         * NotaIn
+         * @description Nota de la investigación: se agrega y no cambia (D-03).
+         */
+        NotaIn: {
+            /** Texto */
+            texto: string;
+        };
+        /**
          * NotificacionActaOut
          * @description La notificación más reciente del acta, sin destinatarios.
          */
@@ -7551,6 +8216,11 @@ export interface components {
             envio_id: string;
             /** Guia */
             guia: string;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
             /** Cuenta Nombre */
             cuenta_nombre: string;
             estado_envio: components["schemas"]["EstadoOperativo"];
@@ -7581,6 +8251,15 @@ export interface components {
             hoja_ruta_id: string | null;
             /** Ultimo Intento En */
             ultimo_intento_en: string | null;
+            /** Fecha Limite */
+            fecha_limite: string | null;
+            /** Nivel */
+            nivel: ("ok" | "alerta" | "error") | null;
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
             /** Decisiones Permitidas */
             decisiones_permitidas: ("REINTENTAR" | "INTENTO_EXTRA" | "REPROGRAMAR")[];
             /** Por Devolver */
@@ -7645,6 +8324,19 @@ export interface components {
             razon_social: string;
             /** Nit */
             nit: string;
+        };
+        /** OrigenesNovedadOut */
+        OrigenesNovedadOut: {
+            /** Destinatario */
+            destinatario: number;
+            /** Remitente */
+            remitente: number;
+            /** Lucg */
+            lucg: number;
+            /** Externo */
+            externo: number;
+            /** Otro */
+            otro: number;
         };
         /**
          * OtraHojaOut
@@ -7786,6 +8478,18 @@ export interface components {
             /** Items */
             items: components["schemas"]["LoteFilaOut"][];
         };
+        /** PaginaPendientesOperacionOut */
+        PaginaPendientesOperacionOut: {
+            /** Total */
+            total: number;
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+            /** Filas */
+            filas: components["schemas"]["PendienteOperacionOut"][];
+        };
         /** PaginaPendientesOut */
         PaginaPendientesOut: {
             /**
@@ -7816,6 +8520,13 @@ export interface components {
             limite: number;
             /** Items */
             items: components["schemas"]["PorDevolverOut"][];
+        };
+        /** PaginaPqr */
+        PaginaPqr: {
+            /** Total */
+            total: number;
+            /** Filas */
+            filas: components["schemas"]["PqrFilaOut"][];
         };
         /**
          * PaginaRelacionesOut
@@ -7901,6 +8612,10 @@ export interface components {
          *     Fase 3.5 (D-15, ADR-034 §11): `ventana_vence` (último día de la ventana, solo para mostrarlo) y
          *     `reprogramar_hasta` (`envios.intentos.reprogramar_hasta_de` simulando el INTENTO_FALLIDO de hoy: la fecha
          *     acordada más lejana que la API aceptaría; null = ninguna, decide el coordinador).
+         *
+         *     Fase 4.3 (D-14, ADR-037 §8): `fecha_limite` del envío y `amarillo_desde` (el límite menos las horas de
+         *     amarillo del contrato de su cuenta); sin plazo, los dos en null. Van instantes y nunca un nivel: la app
+         *     los compara sin red y la versión de la ruta no cambia con el reloj.
          */
         ParadaRutaOut: {
             /**
@@ -7956,6 +8671,60 @@ export interface components {
              * @description Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).
              */
             reprogramar_hasta?: string | null;
+            /**
+             * Fecha Limite
+             * @description Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).
+             */
+            fecha_limite?: string | null;
+            /**
+             * Amarillo Desde
+             * @description Solo para mostrar y limitar el selector: la app no decide con ellos; la API valida FECHA_FUERA_DE_VENTANA (D-15, ADR-034 §11).
+             */
+            amarillo_desde?: string | null;
+        };
+        /**
+         * PendienteOperacionOut
+         * @description Un envío sin terminar, de cualquier cuenta.
+         */
+        PendienteOperacionOut: {
+            estado_operativo: components["schemas"]["EstadoOperativo"];
+            /**
+             * Envio Id
+             * Format: uuid
+             */
+            envio_id: string;
+            /** Guia Lucg */
+            guia_lucg: string;
+            /** Referencia */
+            referencia: string | null;
+            /**
+             * Cuenta Id
+             * Format: uuid
+             */
+            cuenta_id: string;
+            /** Cuenta Nombre */
+            cuenta_nombre: string;
+            /** Por Devolver */
+            por_devolver: boolean;
+            /** Fecha Limite */
+            fecha_limite: string | null;
+            /** Nivel */
+            nivel: ("ok" | "alerta" | "error") | null;
+            /** Municipio */
+            municipio: string | null;
+            /** Repartidor */
+            repartidor: string | null;
+            /** Sin Asignar */
+            sin_asignar: boolean;
+            /** Estado Nombre */
+            readonly estado_nombre: string;
+            /**
+             * Grupo Panel
+             * @enum {string}
+             */
+            readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
+            /** Grupo Nombre */
+            readonly grupo_nombre: string;
         };
         /** PendienteOut */
         PendienteOut: {
@@ -8010,6 +8779,23 @@ export interface components {
             huella: string | null;
         };
         /**
+         * PlazoPqrOut
+         * @description Plazo de respuesta. Abierta: `nivel` y `habiles` (negativo si venció). Cerrada: solo `resultado`.
+         */
+        PlazoPqrOut: {
+            /**
+             * Vence En
+             * Format: date
+             */
+            vence_en: string;
+            /** Nivel */
+            nivel: ("ok" | "alerta" | "error") | null;
+            /** Habiles */
+            habiles: number | null;
+            /** Resultado */
+            resultado: ("A_TIEMPO" | "FUERA_DE_PLAZO") | null;
+        };
+        /**
          * PorDevolverOut
          * @description Un envío por devolver. `motivo` es solo el nombre.
          */
@@ -8054,6 +8840,180 @@ export interface components {
             readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
             /** Grupo Nombre */
             readonly grupo_nombre: string;
+        };
+        /**
+         * PorcentajeOut
+         * @description Un porcentaje siempre viaja con sus dos números; `porcentaje` null = sin datos (divisor 0).
+         */
+        PorcentajeOut: {
+            /** Numerador */
+            numerador: number;
+            /** Divisor */
+            divisor: number;
+            /** Porcentaje */
+            porcentaje: string | null;
+        };
+        /**
+         * PqrFilaOut
+         * @description Fila de la lista: sin nombre, contacto, descripción ni notas (minimización, T-4.3-32).
+         */
+        PqrFilaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Clase
+             * @enum {string}
+             */
+            clase: "PETICION" | "QUEJA" | "RECLAMO" | "CONSULTA_DATOS" | "RECLAMO_DATOS";
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTA" | "REABIERTA" | "CERRADA";
+            envio: components["schemas"]["EnvioDePqrOut"] | null;
+            /** Cuenta Id */
+            cuenta_id: string | null;
+            /** Cuenta Nombre */
+            cuenta_nombre: string | null;
+            /**
+             * Recibida En
+             * Format: date
+             */
+            recibida_en: string;
+            plazo: components["schemas"]["PlazoPqrOut"];
+            /** Responsable Nombre */
+            responsable_nombre: string | null;
+            /** Responde Aliado */
+            responde_aliado: boolean;
+        };
+        /**
+         * PqrIn
+         * @description Registro de una PQR. Con `envio_id`, `cuenta_id` se ignora: la cuenta es la del envío.
+         */
+        PqrIn: {
+            /**
+             * Clase
+             * @enum {string}
+             */
+            clase: "PETICION" | "QUEJA" | "RECLAMO" | "CONSULTA_DATOS" | "RECLAMO_DATOS";
+            /** Motivo Reclamo */
+            motivo_reclamo?: ("PERDIDA" | "DANO" | "OTRO") | null;
+            /** Descripcion */
+            descripcion: string;
+            /** Valor Declarado */
+            valor_declarado?: number | string | null;
+            /** Envio Id */
+            envio_id?: string | null;
+            /** Cuenta Id */
+            cuenta_id?: string | null;
+            /** Nombre */
+            nombre: string;
+            /**
+             * Relacion
+             * @enum {string}
+             */
+            relacion: "DESTINATARIO" | "REMITENTE" | "CUENTA" | "OTRA";
+            /** Telefono */
+            telefono?: string | null;
+            /** Correo */
+            correo?: string | null;
+            /**
+             * Recibida En
+             * Format: date
+             */
+            recibida_en: string;
+            /**
+             * Canal
+             * @enum {string}
+             */
+            canal: "TELEFONO" | "WHATSAPP" | "CORREO" | "PERSONA" | "CUENTA";
+            /**
+             * Responsable Id
+             * Format: uuid
+             */
+            responsable_id: string;
+        };
+        /**
+         * PqrOut
+         * @description Ficha de la PQR. Lleva datos personales: solo sale con `pqr.ver`.
+         */
+        PqrOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Numero */
+            numero: number;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "ABIERTA" | "REABIERTA" | "CERRADA";
+            /** Version */
+            version: number;
+            /**
+             * Clase
+             * @enum {string}
+             */
+            clase: "PETICION" | "QUEJA" | "RECLAMO" | "CONSULTA_DATOS" | "RECLAMO_DATOS";
+            /** Motivo Reclamo */
+            motivo_reclamo: ("PERDIDA" | "DANO" | "OTRO") | null;
+            /** Descripcion */
+            descripcion: string;
+            /** Valor Declarado */
+            valor_declarado: string | null;
+            /** Nombre */
+            nombre: string;
+            /**
+             * Relacion
+             * @enum {string}
+             */
+            relacion: "DESTINATARIO" | "REMITENTE" | "CUENTA" | "OTRA";
+            /** Telefono */
+            telefono: string | null;
+            /** Correo */
+            correo: string | null;
+            /**
+             * Canal
+             * @enum {string}
+             */
+            canal: "TELEFONO" | "WHATSAPP" | "CORREO" | "PERSONA" | "CUENTA";
+            /**
+             * Recibida En
+             * Format: date
+             */
+            recibida_en: string;
+            /**
+             * Inicio Plazo
+             * Format: date
+             */
+            inicio_plazo: string;
+            /**
+             * Creado En
+             * Format: date-time
+             */
+            creado_en: string;
+            /** Registrado Por Nombre */
+            registrado_por_nombre: string | null;
+            responsable: components["schemas"]["ResponsablePqrOut"] | null;
+            /** Cuenta Id */
+            cuenta_id: string | null;
+            /** Cuenta Nombre */
+            cuenta_nombre: string | null;
+            /** Responde Aliado */
+            responde_aliado: boolean;
+            envio: components["schemas"]["EnvioPqrOut"] | null;
+            plazo: components["schemas"]["PlazoPqrOut"];
+            /** Acciones Permitidas */
+            acciones_permitidas: ("NOTA" | "RESPONSABLE" | "CORREGIR" | "RESPONDER" | "REABRIR" | "SINIESTRO")[];
+            /** Movimientos */
+            movimientos: components["schemas"]["MovimientoPqrOut"][];
         };
         /**
          * PropuestaDevolucionOut
@@ -8170,6 +9130,21 @@ export interface components {
             codigo: "VACIO" | "INCOMPLETOS" | "CAMBIARON";
             /** Cantidad */
             cantidad: number;
+        };
+        /**
+         * ReaperturaIn
+         * @description La persona recurrió: `fecha` es la del recurso y `texto`, lo que pide.
+         */
+        ReaperturaIn: {
+            /** Version */
+            version: number;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /** Texto */
+            texto: string;
         };
         /** ReasignarEquivalenciaIn */
         ReasignarEquivalenciaIn: {
@@ -8939,6 +9914,50 @@ export interface components {
              */
             truncado: boolean;
         };
+        /** ResponsableIn */
+        ResponsableIn: {
+            /**
+             * Responsable Id
+             * Format: uuid
+             */
+            responsable_id: string;
+            /** Version */
+            version: number;
+        };
+        /** ResponsablePqrOut */
+        ResponsablePqrOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nombre */
+            nombre: string;
+        };
+        /**
+         * RespuestaIn
+         * @description Lo que ya se respondió por el canal habitual (D-04). El adjunto se sube antes: aquí va su huella.
+         */
+        RespuestaIn: {
+            /** Version */
+            version: number;
+            /** Texto */
+            texto: string;
+            /**
+             * Fecha
+             * Format: date
+             */
+            fecha: string;
+            /**
+             * Canal
+             * @enum {string}
+             */
+            canal: "TELEFONO" | "WHATSAPP" | "CORREO" | "PERSONA" | "CUENTA";
+            /** Archivo Sha256 */
+            archivo_sha256?: string | null;
+            /** Archivo Mime */
+            archivo_mime?: ("image/jpeg" | "application/pdf") | null;
+        };
         /** ResultadoLegalizacionOut */
         ResultadoLegalizacionOut: {
             /**
@@ -8990,6 +10009,31 @@ export interface components {
             cerrado_por: string | null;
             /** Huella */
             huella: string | null;
+        };
+        /**
+         * ResumenOperacionOut
+         * @description Las cifras cuentan envíos (las de PQR, PQR). `por_cuenta` solo sale sin filtro, con las cuentas que
+         *     tienen algo que mostrar, en orden alfabético; `pqr_sin_cuenta` son las que no son de ninguna.
+         */
+        ResumenOperacionOut: {
+            /**
+             * Calculado En
+             * Format: date-time
+             */
+            calculado_en: string;
+            /** Cuenta Id */
+            cuenta_id: string | null;
+            /** Cuenta Nombre */
+            cuenta_nombre: string | null;
+            /** Hay Envios */
+            hay_envios: boolean;
+            atencion: components["schemas"]["AtencionOperacionOut"];
+            estado: components["schemas"]["EstadoOperacionOut"];
+            aparte: components["schemas"]["AparteOperacionOut"];
+            /** Por Cuenta */
+            por_cuenta: components["schemas"]["CuentaOperacionOut"][];
+            /** Pqr Sin Cuenta */
+            pqr_sin_cuenta: number;
         };
         /** ResumenOut */
         ResumenOut: {
@@ -9297,6 +10341,19 @@ export interface components {
             valor_cobrado: number | string;
             /** Motivo */
             motivo: string;
+        };
+        /**
+         * SiniestroPqrIn
+         * @description Siniestro declarado desde la PQR (D-03). `motivo` es el `soporte` del evento, que no se puede borrar:
+         *     es un texto operativo y no lleva datos de quien reclama.
+         */
+        SiniestroPqrIn: {
+            /** Version */
+            version: number;
+            /** Motivo */
+            motivo: string;
+            /** Bultos */
+            bultos: components["schemas"]["BultoSiniestroIn"][];
         };
         /**
          * Situacion
@@ -9707,6 +10764,13 @@ export interface components {
              * @enum {string}
              */
             archivo_mime: "image/jpeg" | "application/pdf";
+        };
+        /** UrlAdjuntoOut */
+        UrlAdjuntoOut: {
+            /** Url */
+            url: string;
+            /** Segundos */
+            segundos: number;
         };
         /** UrlExcelReporteOut */
         UrlExcelReporteOut: {
@@ -14889,6 +15953,8 @@ export interface operations {
             query?: {
                 agotados?: boolean | null;
                 estado?: ("CON_NOVEDAD" | "REPROGRAMADO" | "DEVUELTO_BODEGA") | null;
+                cuenta_id?: string | null;
+                decision?: "pendiente" | null;
             };
             header?: {
                 authorization?: string | null;
@@ -16446,6 +17512,777 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    pqr_listar: {
+        parameters: {
+            query?: {
+                estado?: "sin_cerrar" | "cerradas" | "todas";
+                plazo?: ("por_vencer_o_vencidas" | "vencidas") | null;
+                clase?: ("PETICION" | "QUEJA" | "RECLAMO" | "CONSULTA_DATOS" | "RECLAMO_DATOS") | null;
+                cuenta_id?: string | null;
+                sin_cuenta?: boolean;
+                envio_id?: string | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaPqr"];
+                };
+            };
+            /** @description FILTRO_CONTRADICTORIO o filtro inválido */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pqr_registrar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PqrIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PqrOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECLAMO_SIN_ENVIO, ENVIO_INVALIDO, CUENTA_INVALIDA, RESPONSABLE_INVALIDO, FECHA_FUTURA, FECHA_ANTERIOR o entrada inválida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pqr_responsables: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponsablePqrOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pqr_ver: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                pqr_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PqrOut"];
+                };
+            };
+            /** @description PQR_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pqr_anotar: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                pqr_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PqrOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_CERRADA */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Entrada inválida o Idempotency-Key reutilizada con otro cuerpo */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pqr_responder: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                pqr_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RespuestaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PqrOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_CERRADA o PQR_CAMBIADA */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ARCHIVO_NO_ENCONTRADO, FECHA_FUTURA, FECHA_ANTERIOR o Entrada inválida o Idempotency-Key reutilizada con otro cuerpo */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pqr_reabrir: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                pqr_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReaperturaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PqrOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_NO_CERRADA o PQR_CAMBIADA */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FECHA_FUTURA, FECHA_ANTERIOR o Entrada inválida o Idempotency-Key reutilizada con otro cuerpo */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pqr_cambiar_responsable: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                pqr_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResponsableIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PqrOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_CERRADA o PQR_CAMBIADA */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RESPONSABLE_INVALIDO o Entrada inválida o Idempotency-Key reutilizada con otro cuerpo */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pqr_corregir: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                pqr_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorreccionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PqrOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_CERRADA, PQR_CAMBIADA o PQR_CON_SINIESTRO */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECLAMO_SIN_ENVIO, ENVIO_INVALIDO, CUENTA_INVALIDA, FECHA_FUTURA, FECHA_ANTERIOR o Entrada inválida o Idempotency-Key reutilizada con otro cuerpo */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pqr_declarar_siniestro: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                pqr_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiniestroPqrIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PqrOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PQR_CERRADA, PQR_CAMBIADA o SINIESTRO_NO_ADMITIDO */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Entrada inválida o Idempotency-Key reutilizada con otro cuerpo */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pqr_subir_adjunto: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                pqr_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_pqr_subir_adjunto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjuntoPqrOut"];
+                };
+            };
+            /** @description PQR_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ARCHIVO_DEMASIADO_GRANDE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ARCHIVO_INVALIDO o entrada inválida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pqr_url_adjunto: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                pqr_id: string;
+                movimiento_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlAdjuntoOut"];
+                };
+            };
+            /** @description ADJUNTO_NO_ENCONTRADO */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operacion_resumen: {
+        parameters: {
+            query?: {
+                cuenta_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumenOperacionOut"];
+                };
+            };
+            /** @description REGLAS_CONTRATO_INVALIDAS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operacion_pendientes: {
+        parameters: {
+            query?: {
+                cuenta_id?: string | null;
+                plazo?: "por_atender" | "todos" | "vencidos" | "por_vencer" | "dentro" | "sin_plazo" | "vencidos_en_devolucion";
+                grupo?: ("por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion") | null;
+                asignacion?: "sin_asignar" | null;
+                posicion?: number;
+                limite?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaPendientesOperacionOut"];
+                };
+            };
+            /** @description REGLAS_CONTRATO_INVALIDAS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operacion_contador: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContadorOperacionOut"];
+                };
+            };
+            /** @description REGLAS_CONTRATO_INVALIDAS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operacion_indicadores: {
+        parameters: {
+            query: {
+                desde: string;
+                hasta: string;
+                cuenta_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndicadoresOut"];
+                };
+            };
+            /** @description RANGO_INVALIDO, RANGO_MUY_LARGO, FECHA_FUTURA o entrada inválida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    operacion_indicadores_excel: {
+        parameters: {
+            query: {
+                desde: string;
+                hasta: string;
+                cuenta_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description RANGO_INVALIDO, RANGO_MUY_LARGO, FECHA_FUTURA o entrada inválida, o EXPORTACION_DEMASIADO_GRANDE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

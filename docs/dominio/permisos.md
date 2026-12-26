@@ -90,6 +90,10 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | reportes.reenviar | ✓ | ✓ |  |  |  |  |  |
 | facturables.ver | ✓ | ✓ |  |  |  |  |  |
 | facturables.confirmar | ✓ | ✓ |  |  |  |  |  |
+| operacion.ver | ✓ | ✓ |  |  |  |  |  |
+| indicadores.ver | ✓ | ✓ |  |  |  |  |  |
+| pqr.ver | ✓ | ✓ |  |  |  |  |  |
+| pqr.gestionar | ✓ | ✓ |  |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -236,6 +240,19 @@ correo y no consulta reportes ni listas en la plataforma hasta el portal (5.2). 
   coordinador).
 - `facturables.confirmar`: confirmar la lista de facturables de una cuenta y un mes (superadministrador, coordinador).
 - El interruptor del reporte diario vive en el contrato y usa `contratos.editar`, sin permiso nuevo.
+
+## Permisos de tablero, indicadores y PQR (fase 4.3)
+
+D-09 de la fase 4.3 (ADR-037 §13). Todos son solo internos (ámbito `lucg`): las cuentas no ven PQR ni tablero hasta el
+portal (5.2). Bodega y repartidor no los tienen; bodega sigue entrando por «Buscar envío».
+
+- `operacion.ver`: ver el tablero «Operación», la lista de pendientes y el contador del menú (superadministrador,
+  coordinador).
+- `indicadores.ver`: ver los indicadores por repartidor, municipio y cuenta y descargar su Excel (superadministrador,
+  coordinador).
+- `pqr.ver`: ver la lista y el detalle de las PQR (superadministrador, coordinador).
+- `pqr.gestionar`: registrar una PQR, anotar, asignar responsable, corregir, responder y reabrir (superadministrador,
+  coordinador). «Declarar siniestro» desde la PQR exige además `envios.siniestro`.
 
 ## Permisos por evento
 

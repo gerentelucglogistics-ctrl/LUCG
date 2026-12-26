@@ -128,10 +128,27 @@ export const claves = {
     ["facturables", cuenta, "por-revisar", periodo, posicion] as const,
   // Teléfono activo de cada repartidor (3.2, D-02).
   telefonos: ["dispositivos", "telefonos"] as const,
+  // Tablero, pendientes, contador e indicadores de 4.3: invalidar `todo` refresca las cifras.
+  operacion: {
+    todo: ["operacion"] as const,
+    resumen: (cuenta: string) => ["operacion", "resumen", cuenta] as const,
+    pendientes: (filtros: object) => ["operacion", "pendientes", filtros] as const,
+    contador: ["operacion", "contador"] as const,
+    indicadores: (filtros: object) => ["operacion", "indicadores", filtros] as const,
+  },
+  // PQR de 4.3: lista, ficha y responsables cuelgan de `todo`.
+  pqr: {
+    todo: ["pqr"] as const,
+    lista: (filtros: object) => ["pqr", "lista", filtros] as const,
+    ficha: (id: string) => ["pqr", "ficha", id] as const,
+    responsables: ["pqr", "responsables"] as const,
+  },
 };
 
 /** Filas por página de las tablas del tablero. */
 export const LIMITE_PAGINA = 50;
+/** Las consultas que muestran plazos se vuelven a pedir cada minuto; React Query lo detiene con la pestaña oculta. */
+const REFRESCO_PLAZOS_MS = 60_000;
 // Las uniones salen del cliente generado: si la API cambia un código, el compilador lo avisa aquí.
 export type RangoPendiente = NonNullable<Consulta<"/api/v1/seguimiento/pendientes">["rango"]>;
 export type TipoVencimiento = Esquemas["VencimientoOut"]["tipo"];
@@ -176,11 +193,13 @@ export function useResolver(ref: string, cuenta: string | undefined, resuelta: b
   });
 }
 
-/** Envío con su proyección, bultos, referencias y eventos en el orden de la API. */
-export function useEnvio(id: string) {
+/** Envío con su proyección, bultos, referencias y eventos en el orden de la API; sin id no pide nada. */
+export function useEnvio(id: string | undefined) {
   return useQuery({
-    queryKey: claves.envio(id),
-    queryFn: async () => datos(await api.GET("/api/v1/envios/{envio_id}", { params: { path: { envio_id: id } } })),
+    queryKey: claves.envio(id ?? ""),
+    enabled: id !== undefined,
+    refetchInterval: REFRESCO_PLAZOS_MS,
+    queryFn: async () => datos(await api.GET("/api/v1/envios/{envio_id}", { params: { path: { envio_id: id! } } })),
   });
 }
 
@@ -1037,6 +1056,7 @@ function useInvalidarRecepcion(id: string) {
     Promise.all([
       cliente.invalidateQueries({ queryKey: claves.relacion(id) }),
       cliente.invalidateQueries({ queryKey: claves.relaciones }),
+      cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
     ]);
 }
 
@@ -1135,6 +1155,7 @@ export function useCapturar() {
       Promise.all([
         cliente.invalidateQueries({ queryKey: claves.relaciones }),
         cliente.invalidateQueries({ queryKey: ["resolver"] }),
+        cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
       ]),
   );
 }
@@ -1330,6 +1351,7 @@ function useEscrituraBodega<V extends ConClave & { envio_id?: string | null; con
         cliente.invalidateQueries({ queryKey: envioId ? claves.envio(envioId) : ["envio"] }),
         cliente.invalidateQueries({ queryKey: claves.retenidos }),
         cliente.invalidateQueries({ queryKey: ["resolver"] }),
+        cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
         // Retener como no ubicado desde un conteo (ME-02): la ficha vuelve a decir qué se puede retener.
         valores.conteo_id ? cliente.invalidateQueries({ queryKey: claves.conteos }) : undefined,
       ]);
@@ -1561,6 +1583,7 @@ export function useHoja(id: string | undefined) {
   return useQuery({
     queryKey: claves.hoja(id ?? ""),
     enabled: id !== undefined,
+    refetchInterval: REFRESCO_PLAZOS_MS,
     queryFn: async () =>
       datos(await api.GET("/api/v1/hojas-ruta/{hoja_id}", { params: { path: { hoja_id: id! } } })),
   });
@@ -1585,6 +1608,7 @@ function useEscrituraRutas<V extends ConClave, T extends object>(
       return Promise.all([
         cliente.invalidateQueries({ queryKey: claves.hoja(hojaId) }),
         cliente.invalidateQueries({ queryKey: claves.hojasListas }),
+        cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
         origen ? cliente.invalidateQueries({ queryKey: claves.hoja(origen) }) : undefined,
         envios ? cliente.invalidateQueries({ queryKey: ["envio"] }) : undefined,
         envios ? cliente.invalidateQueries({ queryKey: ["resolver"] }) : undefined,
@@ -1761,6 +1785,7 @@ export function useNovedades(filtros: FiltrosNovedades = {}) {
   return useQuery({
     queryKey: claves.novedadesLista(filtros),
     placeholderData: keepPreviousData,
+    refetchInterval: REFRESCO_PLAZOS_MS,
     queryFn: async () => datos(await api.GET("/api/v1/novedades", { params: { query: filtros } })),
   });
 }
@@ -1776,6 +1801,7 @@ export function useDecidirNovedad() {
       Promise.all([
         cliente.invalidateQueries({ queryKey: claves.novedades }),
         cliente.invalidateQueries({ queryKey: ["envio"] }),
+        cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
       ]),
   });
 }
@@ -1855,6 +1881,7 @@ export function useResolverConflicto() {
         cliente.invalidateQueries({ queryKey: claves.conflictos }),
         cliente.invalidateQueries({ queryKey: ["envio"] }),
         cliente.invalidateQueries({ queryKey: claves.hojas }),
+        cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
       ]),
   });
 }
@@ -2026,6 +2053,7 @@ function useInvalidarDevoluciones() {
   return () =>
     Promise.all(
       [
+        claves.operacion.todo,
         claves.devoluciones,
         claves.cuentasFiltro("devoluciones"),
         ["envio"],
@@ -2360,4 +2388,232 @@ export function useConfirmarFacturables(cuentaId: string, periodo: string) {
       }),
     () => cliente.invalidateQueries({ queryKey: claves.facturablesCuenta(cuentaId) }),
   );
+}
+
+// --- Operación e indicadores (4.3): cifras, niveles y porcentajes llegan calculados por la API (regla 5) ---
+
+export type FiltrosPendientesOperacion = Consulta<"/api/v1/operacion/pendientes">;
+export type FiltroPlazoPendiente = NonNullable<FiltrosPendientesOperacion["plazo"]>;
+export type GrupoPendiente = NonNullable<FiltrosPendientesOperacion["grupo"]>;
+export type ResumenOperacion = Esquemas["ResumenOperacionOut"];
+export type CuentaOperacion = Esquemas["CuentaOperacionOut"];
+export type PendienteOperacion = Esquemas["PendienteOperacionOut"];
+export type FiltrosIndicadores = Consulta<"/api/v1/operacion/indicadores">;
+export type Indicadores = Esquemas["IndicadoresOut"];
+export type FilaIndicadores = Esquemas["FilaIndicadoresOut"];
+
+/** Cifras del tablero, de todas las cuentas o de una. */
+export function useResumenOperacion(cuentaId?: string) {
+  return useQuery({
+    queryKey: claves.operacion.resumen(cuentaId ?? ""),
+    refetchInterval: REFRESCO_PLAZOS_MS,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/operacion/resumen", { params: { query: { cuenta_id: cuentaId } } })),
+  });
+}
+
+/** Página de envíos sin entregar de todas las cuentas; los filtros los aplica la API. */
+export function usePendientesOperacion(filtros: FiltrosPendientesOperacion) {
+  return useQuery({
+    queryKey: claves.operacion.pendientes(filtros),
+    placeholderData: keepPreviousData,
+    refetchInterval: REFRESCO_PLAZOS_MS,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/operacion/pendientes", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } }),
+      ),
+  });
+}
+
+/** Contador «Por atender» del menú (D-15). `habilitado` solo con `operacion.ver` confirmado. */
+export function useContadorPlazos(habilitado: boolean) {
+  return useQuery({
+    queryKey: claves.operacion.contador,
+    enabled: habilitado,
+    refetchInterval: REFRESCO_PLAZOS_MS,
+    queryFn: async () => datos(await api.GET("/api/v1/operacion/contador")),
+  });
+}
+
+/** Las tres tablas de indicadores. Sin recarga automática; `activo: false` mientras los filtros no sean válidos. */
+export function useIndicadores(filtros: FiltrosIndicadores, { activo = true }: { activo?: boolean } = {}) {
+  return useQuery({
+    queryKey: claves.operacion.indicadores(filtros),
+    enabled: activo && filtros.desde !== "" && filtros.hasta !== "",
+    ...SIN_RECARGA_AUTOMATICA,
+    queryFn: async () => datos(await api.GET("/api/v1/operacion/indicadores", { params: { query: filtros } })),
+  });
+}
+
+/** Los indicadores en .xlsx, para `descargar`. */
+export function pedirIndicadoresXlsx(filtros: FiltrosIndicadores) {
+  return api.GET("/api/v1/operacion/indicadores/excel", { params: { query: filtros }, parseAs: "blob" });
+}
+
+// --- PQR (4.3): el plazo, la cuenta, el número y las acciones permitidas los decide la API ---
+
+export type FiltrosPqr = Consulta<"/api/v1/pqr">;
+export type PqrDetalle = Esquemas["PqrOut"];
+export type PqrFila = Esquemas["PqrFilaOut"];
+export type MovimientoPqr = Esquemas["MovimientoPqrOut"];
+export type PlazoDePqr = Esquemas["PlazoPqrOut"];
+export type ResponsablePqr = Esquemas["ResponsablePqrOut"];
+export type ClasePqr = Esquemas["PqrIn"]["clase"];
+export type MotivoReclamo = NonNullable<Esquemas["PqrIn"]["motivo_reclamo"]>;
+export type RelacionPqr = Esquemas["PqrIn"]["relacion"];
+export type CanalPqr = Esquemas["PqrIn"]["canal"];
+export type EstadoPqr = PqrDetalle["estado"];
+export type AccionPqr = PqrDetalle["acciones_permitidas"][number];
+export type AdjuntoPqr = Esquemas["AdjuntoPqrOut"];
+
+/** Página de PQR, las sin cerrar por vencimiento. `activo: false` no pide nada. */
+export function usePqrs(filtros: FiltrosPqr = {}, { activo = true }: { activo?: boolean } = {}) {
+  return useQuery({
+    queryKey: claves.pqr.lista(filtros),
+    enabled: activo,
+    placeholderData: keepPreviousData,
+    refetchInterval: REFRESCO_PLAZOS_MS,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/pqr", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } })),
+  });
+}
+
+/**
+ * Ficha de la PQR con su historial. Sin refresco periódico, pero sí se vuelve a pedir al regresar a la pestaña y tras
+ * cada escritura, también fallida: los diálogos fijan la que había al abrirlos y no siguen a esta (`useFichaVista`).
+ */
+export function usePqr(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.pqr.ficha(id ?? ""),
+    enabled: id !== undefined,
+    queryFn: async () => datos(await api.GET("/api/v1/pqr/{pqr_id}", { params: { path: { pqr_id: id! } } })),
+  });
+}
+
+/** Quién puede quedar como responsable. La ruta exige `pqr.gestionar`. */
+export function useResponsablesPqr({ activo = true }: { activo?: boolean } = {}) {
+  return useQuery({
+    queryKey: claves.pqr.responsables,
+    enabled: activo,
+    queryFn: async () => datos(await api.GET("/api/v1/pqr/responsables")),
+  });
+}
+
+/** Una escritura de PQR cambia sus listas y ficha, las cifras del tablero y las PQR sin cerrar del envío. */
+function useInvalidarPqr() {
+  const cliente = useQueryClient();
+  return () =>
+    Promise.all(
+      [claves.pqr.todo, claves.operacion.todo, ["envio"]].map((queryKey) => cliente.invalidateQueries({ queryKey })),
+    );
+}
+
+export function useRegistrarPqr() {
+  return useEscritura(
+    ({ clave, ...pqr }: Esquemas["PqrIn"] & ConClave) =>
+      api.POST("/api/v1/pqr", { params: { header: cabecera(clave) }, body: pqr }),
+    useInvalidarPqr(),
+  );
+}
+
+export function useNotaPqr(id: string) {
+  return useEscritura(
+    ({ clave, ...nota }: Esquemas["NotaIn"] & ConClave) =>
+      api.POST("/api/v1/pqr/{pqr_id}/notas", { params: { path: { pqr_id: id }, header: cabecera(clave) }, body: nota }),
+    useInvalidarPqr(),
+  );
+}
+
+export function useResponderPqr(id: string) {
+  return useEscritura(
+    ({ clave, ...respuesta }: Esquemas["RespuestaIn"] & ConClave) =>
+      api.POST("/api/v1/pqr/{pqr_id}/respuesta", {
+        params: { path: { pqr_id: id }, header: cabecera(clave) },
+        body: respuesta,
+      }),
+    useInvalidarPqr(),
+  );
+}
+
+export function useReabrirPqr(id: string) {
+  return useEscritura(
+    ({ clave, ...reapertura }: Esquemas["ReaperturaIn"] & ConClave) =>
+      api.POST("/api/v1/pqr/{pqr_id}/reapertura", {
+        params: { path: { pqr_id: id }, header: cabecera(clave) },
+        body: reapertura,
+      }),
+    useInvalidarPqr(),
+  );
+}
+
+export function useResponsablePqr(id: string) {
+  return useEscritura(
+    ({ clave, ...cambio }: Esquemas["ResponsableIn"] & ConClave) =>
+      api.POST("/api/v1/pqr/{pqr_id}/responsable", {
+        params: { path: { pqr_id: id }, header: cabecera(clave) },
+        body: cambio,
+      }),
+    useInvalidarPqr(),
+  );
+}
+
+export function useCorregirPqr(id: string) {
+  return useEscritura(
+    ({ clave, ...correccion }: Esquemas["CorreccionIn"] & ConClave) =>
+      api.POST("/api/v1/pqr/{pqr_id}/correccion", {
+        params: { path: { pqr_id: id }, header: cabecera(clave) },
+        body: correccion,
+      }),
+    useInvalidarPqr(),
+  );
+}
+
+/** Además de lo de la PQR, cambia lo mismo que un siniestro declarado desde un lote de devolución. */
+export function useSiniestroPqr(id: string) {
+  const pqr = useInvalidarPqr();
+  const devoluciones = useInvalidarDevoluciones();
+  return useEscritura(
+    ({ clave, ...siniestro }: Esquemas["SiniestroPqrIn"] & ConClave) =>
+      api.POST("/api/v1/pqr/{pqr_id}/siniestro", {
+        params: { path: { pqr_id: id }, header: cabecera(clave) },
+        body: siniestro,
+      }),
+    () => Promise.all([pqr(), devoluciones()]),
+  );
+}
+
+/**
+ * Sube la foto o el PDF de una respuesta y devuelve su sha256 y su tipo, que viajan con ella. No lleva clave (la API
+ * guarda por contenido) ni invalida: la PQR no cambia hasta responder.
+ */
+export function useSubirAdjuntoPqr(id: string) {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (archivo: File) =>
+      datos(
+        await api.POST("/api/v1/pqr/{pqr_id}/adjuntos", {
+          params: { path: { pqr_id: id } },
+          body: { archivo: "" },
+          bodySerializer: () => {
+            const formulario = new FormData();
+            formulario.append("archivo", archivo);
+            return formulario;
+          },
+        }),
+      ),
+  });
+}
+
+/** URL firmada del adjunto de una respuesta: se pide al hacer clic y no se guarda (`gcTime: 0`, T-4.3-44). */
+export function usePqrUrlAdjunto(id: string) {
+  return useMutation({
+    networkMode: "always",
+    gcTime: 0,
+    mutationFn: async (movimientoId: string) =>
+      datos(
+        await api.GET("/api/v1/pqr/{pqr_id}/movimientos/{movimiento_id}/adjunto", {
+          params: { path: { pqr_id: id, movimiento_id: movimientoId } },
+        }),
+      ),
+  });
 }

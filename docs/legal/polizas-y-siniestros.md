@@ -20,8 +20,8 @@ contiene montos ni datos de contratos (D-22); las cifras normativas se expresan 
 | id | obligación | norma y artículo | aplica a LUCG | fase | default | estado |
 |----|------------|------------------|---------------|------|---------|--------|
 | PS-01 | Ninguna norma postal revisada exige póliza al operador de mensajería expresa; la guía lleva el «valor asegurado, cuando a ello hubiere lugar» | Ley 1369/2009 completa [F1]; Res. MinTIC 5881/2025 [F3]; Res. CRC 5050/2016 art. 5.4.2.5 num. 8 [F2] | ambas | futura | Sin póliza de mercancía | validar con abogado |
-| PS-02 | Responsabilidad del operador ante el usuario e indemnización en mensajería expresa de 5 veces la tarifa, hasta 1 SMLMV, más el valor asegurado | Ley 1369/2009 arts. 25 num. 3 lit. f(i) y 30 [F1] | servicio_propio | 4.3 | Fórmula de indemnización solo para servicio propio; con aliados rige el contrato | validar con abogado |
-| PS-03 | Exenciones de responsabilidad y plazos de reclamación: 10 días calendario el remitente y 5 días el destinatario por expoliación o avería; pago en 30 días hábiles | Ley 1369/2009 art. 31 [F1]; Res. CRC 5050/2016 arts. 2.2.7.2 y 2.2.7.5 [F2]; nota de suspensión del art. 2.2.7.5 NO VERIFICADA | servicio_propio | 4.3 | Plazos como parámetros del contrato, no constantes en código | validar con abogado |
+| PS-02 | Responsabilidad del operador ante el usuario e indemnización en mensajería expresa de 5 veces la tarifa, hasta 1 SMLMV, más el valor asegurado | Ley 1369/2009 arts. 25 num. 3 lit. f(i) y 30 [F1] | servicio_propio | 5.1 | Fórmula de indemnización solo para servicio propio; con aliados rige el contrato | validar con abogado |
+| PS-03 | Exenciones de responsabilidad y plazos de reclamación: 10 días calendario el remitente y 5 días el destinatario por expoliación o avería; pago en 30 días hábiles | Ley 1369/2009 art. 31 [F1]; Res. CRC 5050/2016 arts. 2.2.7.2 y 2.2.7.5 [F2]; nota de suspensión del art. 2.2.7.5 NO VERIFICADA | servicio_propio | 5.1 | Plazos como parámetros del contrato, no constantes en código | validar con abogado |
 | PS-04 | Responsabilidad de LUCG ante el operador aliado del contrato por la pérdida: cargo `PERDIDO` y evento `SINIESTRO` | Ley 1369/2009 art. 30 [F1]; el contrato del aliado | subcontratista | 4.3 | Cargo `PERDIDO` según el contrato y estado `SINIESTRADO` derivado del evento | validar con abogado |
 | PS-05 | Valor declarado del envío en la guía | Res. CRC 5050/2016 art. 5.4.2.5 num. 7 [F2] | ambas | 1.1 | Ya existe `envios.valor_declarado` | validar con abogado |
 | PS-06 | Seguro obligatorio de accidentes de tránsito (SOAT) por cada vehículo | Ley 769/2002 art. 42 [F4] | ambas | 3.1 | SOAT vigente como documento del vehículo del repartidor | validar con abogado |
@@ -56,8 +56,8 @@ registra solo con el evento `SINIESTRO` y el cargo `PERDIDO` del contrato.
 
 ## Siniestro con valor declarado (R51)
 
-La fórmula de indemnización de la Ley 1369 (PS-02) aplica solo al servicio propio y se implementa en la fase 4.3, una
-vez exista habilitación. Con aliados se aplica lo que diga el contrato: el valor declarado en `envios.valor_declarado`
+La fórmula de indemnización de la Ley 1369 (PS-02) aplica solo al servicio propio y se implementa desde 5.1, con servicio
+propio habilitado. La fase 4.3 registra el siniestro y la investigación, sin indemnización (ADR-037). Con aliados se aplica lo que diga el contrato: el valor declarado en `envios.valor_declarado`
 sirve de base para el cargo `PERDIDO`, no como indemnización legal.
 
 ## Fuentes

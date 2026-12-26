@@ -19,6 +19,8 @@ from app.modules.inventario import router as inventario
 from app.modules.legal import router as legal
 from app.modules.liquidacion import router as liquidacion
 from app.modules.novedades import router as novedades
+from app.modules.operacion import router as operacion
+from app.modules.pqr import router as pqr
 from app.modules.recepcion import router as recepcion
 from app.modules.reportes import router_diarios, router_facturables
 from app.modules.sync import router as sync
@@ -69,4 +71,8 @@ api_v1.include_router(devoluciones.router)
 api_v1.include_router(router_facturables.router)
 # Fase 4.2, ADR-036: reporte diario (/reportes/diarios).
 api_v1.include_router(router_diarios.router)
+# Fase 4.3, ADR-037: PQR (/pqr).
+api_v1.include_router(pqr.router)
+# Fase 4.3, ADR-037: tablero «Operación» e indicadores (/operacion).
+api_v1.include_router(operacion.router)
 # El módulo desechable de la prueba de campo de 0.3 se retiró en 3.2 (D-21); sus tablas se borran en 3.5.

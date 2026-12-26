@@ -14,7 +14,11 @@ function novedad(extra: Record<string, unknown> = {}) {
   return {
     envio_id: "e1",
     guia: "LUCG-0001",
+    cuenta_id: "c1",
     cuenta_nombre: "IMILE",
+    fecha_limite: null,
+    nivel: null,
+    calculado_en: "2026-12-18T15:00:00Z",
     estado_envio: "CON_NOVEDAD",
     bultos: [{ bulto_id: "b1", codigo_mostrado: "LUCG-0001-1", posicion: "1 de 1", estado: "CON_NOVEDAD" }],
     causa: "AUSENTE",
@@ -79,6 +83,7 @@ function responder(lista: () => unknown = () => ({ data: [novedad(), AGOTADA, RE
   GET.mockImplementation(async (ruta: string) => {
     if (ruta === "/api/v1/yo") return { data: { usuario: "ana", permisos } };
     if (ruta === "/api/v1/novedades") return lista();
+    if (ruta === "/api/v1/cuentas") return { data: [{ id: "c1", nombre: "IMILE" }, { id: "c2", nombre: "Tienda Uno" }] };
     if (ruta === "/api/v1/devoluciones/envios/{envio_id}/propuesta") return PROPUESTA;
     return { data: {} };
   });
@@ -125,6 +130,7 @@ describe("Novedades (D-15)", () => {
       "LUCG-0001",
       "IMILE",
       "Destinatario ausente",
+      "Sin plazo",
       "1 de 3",
       "Vence el 19 dic 2026",
       "—",
@@ -145,20 +151,93 @@ describe("Novedades (D-15)", () => {
     expect(within(fila(tabla, "LUCG-0003")).queryByText("Intentos agotados")).not.toBeInTheDocument();
   });
 
-  it("«Solo agotados» y el estado actualizan la URL y la consulta", async () => {
+  const elegir = async (selector: string, opcion: string) => {
+    await userEvent.click(screen.getByRole("combobox", { name: selector }));
+    await userEvent.click(await screen.findByRole("option", { name: opcion }));
+  };
+
+  it("«Intentos», «Solo sin decidir» y el estado actualizan la URL y la consulta; «Limpiar filtros» los quita", async () => {
     responder();
     abrir();
     await screen.findByRole("table", { name: "Novedades" });
     expect(consultasPedidas()).toEqual([{}]);
 
-    await userEvent.click(screen.getByRole("checkbox", { name: "Solo agotados" }));
+    await elegir("Intentos", "Agotados");
     await waitFor(() => expect(consultasPedidas()).toContainEqual({ agotados: true }));
     expect(screen.getByTestId("ubicacion")).toHaveTextContent("/consola/rutas/novedades?agotados=si");
 
-    await userEvent.click(screen.getByRole("combobox", { name: "Estado" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Devuelto a bodega" }));
-    await waitFor(() => expect(consultasPedidas()).toContainEqual({ estado: "DEVUELTO_BODEGA", agotados: true }));
-    expect(screen.getByTestId("ubicacion")).toHaveTextContent("estado=DEVUELTO_BODEGA");
+    await elegir("Intentos", "Con intentos");
+    await waitFor(() => expect(consultasPedidas()).toContainEqual({ agotados: false }));
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent("agotados=no");
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Solo sin decidir" }));
+    await waitFor(() => expect(consultasPedidas()).toContainEqual({ agotados: false, decision: "pendiente" }));
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent("decision=pendiente");
+
+    await elegir("Estado", "Devuelto a bodega");
+    await waitFor(() =>
+      expect(consultasPedidas()).toContainEqual({ estado: "DEVUELTO_BODEGA", agotados: false, decision: "pendiente" }),
+    );
+
+    await elegir("Intentos", "Todos");
+    await waitFor(() => expect(consultasPedidas()).toContainEqual({ estado: "DEVUELTO_BODEGA", decision: "pendiente" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent(/\/consola\/rutas\/novedades$/);
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeDisabled();
+  });
+
+  it.each([
+    ["decision=pendiente&agotados=no", { agotados: false, decision: "pendiente" }],
+    ["agotados=si", { agotados: true }],
+    ["cuenta_id=c2", { cuenta_id: "c2" }],
+    ["decision=otra&agotados=quizas", {}],
+  ])("al abrir con `?%s` la consulta lleva ese filtro", async (query, pedido) => {
+    responder();
+    abrir(`/consola/rutas/novedades?${query}`);
+    await screen.findByRole("table", { name: "Novedades" });
+    expect(consultasPedidas()).toEqual([pedido]);
+  });
+
+  it("el filtro «Cuenta» es propio: no usa la cuenta de trabajo y viaja como `cuenta_id`", async () => {
+    permisos = ["novedades.ver", "cuentas.ver"];
+    responder();
+    abrir("/consola/rutas/novedades?cuenta=c2");
+    await screen.findByRole("table", { name: "Novedades" });
+    expect(consultasPedidas()).toEqual([{}]);
+    await screen.findByRole("combobox", { name: "Cuenta" });
+    await elegir("Cuenta", "Tienda Uno");
+    await waitFor(() => expect(consultasPedidas()).toContainEqual({ cuenta_id: "c2" }));
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent("cuenta=c2&cuenta_id=c2");
+    await elegir("Cuenta", "Todas");
+    expect(screen.getByTestId("ubicacion")).toHaveTextContent(/\?cuenta=c2$/);
+  });
+
+  it("bodega (sin cuentas.ver) no ve el filtro «Cuenta» ni pide las cuentas", async () => {
+    permisos = ["novedades.ver"];
+    responder();
+    abrir("/consola/rutas/novedades?cuenta_id=c1");
+    await screen.findByRole("table", { name: "Novedades" });
+    await waitFor(() => expect(GET.mock.calls.some(([r]) => r === "/api/v1/yo")).toBe(true));
+    expect(screen.queryByRole("combobox", { name: "Cuenta" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(GET.mock.calls.some(([r]) => r === "/api/v1/cuentas")).toBe(false);
+    // El filtro de la URL sigue aplicado y se puede quitar.
+    expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeEnabled();
+  });
+
+  it("«Plazo de entrega» va después de «Causa», compacto, contra `calculado_en`, en una tabla desplazable", async () => {
+    responder(() => ({ data: [novedad({ fecha_limite: "2026-12-18T20:00:00Z", nivel: "alerta" })] }));
+    abrir();
+    const region = await screen.findByRole("region", { name: "Novedades" });
+    const tabla = within(region).getByRole("table", { name: "Novedades" });
+    const titulos = within(tabla).getAllByRole("columnheader").map((c) => c.textContent);
+    expect(titulos.slice(2, 4)).toEqual(["Causa", "Plazo de entrega"]);
+    const celda = within(fila(tabla, "LUCG-0001")).getAllByRole("cell")[3]!;
+    expect(within(celda).getByText("Por vencer")).toBeInTheDocument();
+    expect(within(celda).getByText("Límite: 18 dic 2026, 15:00")).toBeInTheDocument();
+    expect(within(celda).getByText("quedan 5 h")).toBeInTheDocument();
+    expect(celda.firstElementChild).toHaveClass("flex-col");
   });
 
   it("un estado desconocido en la URL no llega a la API", async () => {

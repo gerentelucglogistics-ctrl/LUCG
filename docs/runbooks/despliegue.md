@@ -13,7 +13,7 @@ del superadministrador e2e (`scripts/contrato-api.sh dev`). Corre si «Humo» pa
 prod. El resultado está en el resumen del run: operaciones, casos, 5xx, informativos, escrituras con 2xx y **semilla**.
 
 **Qué prueba y qué no**
-- 154 operaciones: todas menos las 15 excluidas en `scripts/contrato-api/schemathesis.toml`. Un endpoint nuevo entra solo.
+- 181 operaciones: todas menos las 16 excluidas en `scripts/contrato-api/schemathesis.toml`. Un endpoint nuevo entra solo.
 - Los datos son generados, sin ids reales: casi todo lo que pide un id responde 404 y no llega a la lógica de dentro.
 - Las rutas del teléfono (`/hojas-ruta/mia*`, `/sync/eventos`, `/evidencias/{id}`) solo prueban su 403.
 - Los códigos sin declarar y las diferencias de esquema se cuentan como «informativos» y no hacen fallar el paso.
@@ -28,9 +28,11 @@ prod. El resultado está en el resumen del run: operaciones, casos, 5xx, informa
 - La sesión: no se pudo iniciar, `/yo` no responde como superadministrador antes o después, o más del 1 % de 401.
 - No poder afirmar que se probó: corrida incompleta, operación sin probar, petición sin respuesta o reporte ilegible.
 - Casi todo rechazado: más del 1 % de 429, o menos de la mitad de las lecturas sin id en la ruta con alguna respuesta 2xx.
-- «Cortado por tiempo»: la corrida no terminó en 240 s (el paso tiene además un tope de 5 minutos). Primero, mirar en el
-  log si dev respondía lento y relanzar el run. Si se repite, bajar `max-examples` en `schemathesis.toml`; no subir los
-  límites. Si al cortar había una petición colgada, puede faltar parte del resumen.
+- «Cortado por tiempo»: la corrida no terminó en 360 s (tope de 7 minutos del paso). Primero, mirar en el log si dev
+  respondía lento y relanzar el run. El límite se sube solo si el número de operaciones creció y se midió, como en 4.3
+  (de 240 a 360 s y de 5 a 7 minutos, con 165 operaciones en 192 s antes de la fase), y siempre por debajo de los 600 s
+  de vida de la sesión. Si se repite sin que haya crecido, bajar `max-examples` en `schemathesis.toml`. Si al cortar
+  había una petición colgada, puede faltar parte del resumen.
 
 **Repetir un fallo en local** (API de la rama en `http://localhost:8000` y las variables `E2E_*` locales en el entorno):
 

@@ -17,7 +17,7 @@ _INSERTAR = text(
 )
 
 
-def _json(valor: Mapping[str, Any] | None) -> str | None:
+def a_json(valor: Mapping[str, Any] | None) -> str | None:
     return None if valor is None else json.dumps(dict(valor), default=str)
 
 
@@ -40,8 +40,8 @@ def auditar(
             "accion": accion,
             "objeto": objeto,
             "objeto_id": objeto_id,
-            "antes": _json(antes),
-            "despues": _json(despues),
+            "antes": a_json(antes),
+            "despues": a_json(despues),
             "motivo": motivo,
         },
     )

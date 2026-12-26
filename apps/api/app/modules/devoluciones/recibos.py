@@ -21,16 +21,16 @@ from typing import Final
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core import storage
+from app.core import adjuntos, storage
+from app.core.adjuntos import MAX_BYTES_FOTO as MAX_BYTES_FOTO  # lo leen las pruebas y la ruta
+from app.core.adjuntos import MAX_BYTES_PDF as MAX_BYTES_PDF
 from app.core.auditoria import auditar
 from app.core.auth import Principal
-from app.core.config import get_settings
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente, idempotente_sin_datos
 from app.modules.devoluciones import consulta, lotes
 from app.modules.devoluciones.errores import (
     ActaFirmadaNoEncontrada,
-    ArchivoActaDemasiadoGrande,
     ArchivoActaInvalido,
     BultoNoEstaEnLote,
     BultosCambiaron,
@@ -54,9 +54,6 @@ from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
 
-MAX_BYTES_FOTO: Final = 512 * 1024
-#: Más bajo que el del bucket `actas`, que también guarda los PDF que genera el worker (ADR-035, A3).
-MAX_BYTES_PDF: Final = 5 * 1024 * 1024
 #: Vigencia de la URL firmada del acta firmada.
 SEGUNDOS_URL: Final = 300
 
@@ -92,29 +89,9 @@ _ARCHIVO = text("select archivo_ruta, archivo_mime from app.recibos_devolucion w
 # --- el archivo del acta firmada (regla 6, T-4.1-35) ------------------------------------------------------
 
 
-def _bucket(mime: MimeActaFirmada) -> str:
-    cfg = get_settings()
-    return cfg.storage_bucket_evidencias if mime == "image/jpeg" else cfg.storage_bucket_actas
-
-
 def _ruta(cuenta_id: uuid.UUID, sha256: str, mime: MimeActaFirmada) -> str:
     """La arma el servidor con la cuenta del lote y el sha256: un recibo no puede nombrar el de otra."""
-    extension = "jpg" if mime == "image/jpeg" else "pdf"
-    return f"devoluciones/firmadas/{cuenta_id}/{sha256}.{extension}"
-
-
-def _reconocer(datos: bytes) -> MimeActaFirmada:
-    """El tipo sale de los primeros bytes, nunca del nombre ni del tipo declarado."""
-    mime: MimeActaFirmada
-    if datos.startswith(b"\xff\xd8\xff"):
-        mime, tope = "image/jpeg", MAX_BYTES_FOTO
-    elif datos.startswith(b"%PDF-"):
-        mime, tope = "application/pdf", MAX_BYTES_PDF
-    else:
-        raise ArchivoActaInvalido()
-    if len(datos) > tope:
-        raise ArchivoActaDemasiadoGrande()
-    return mime
+    return f"devoluciones/firmadas/{cuenta_id}/{sha256}.{adjuntos.extension(mime)}"
 
 
 def _cuenta_del_lote(s: Session, principal: Principal, lote_id: uuid.UUID) -> uuid.UUID:
@@ -131,9 +108,9 @@ def guardar_acta_firmada(
     """Sube el archivo y devuelve su sha256 y su tipo (404; 413; 422 ARCHIVO_INVALIDO). `datos` trae a lo
     sumo `MAX_BYTES_PDF` + 1 bytes."""
     cuenta_id = _cuenta_del_lote(s, principal, lote_id)
-    mime = _reconocer(datos)
+    mime = adjuntos.reconocer(datos, invalido=ArchivoActaInvalido)
     sha256 = hashlib.sha256(datos).hexdigest()
-    storage.subir(_bucket(mime), _ruta(cuenta_id, sha256, mime), datos, mime)
+    storage.subir(adjuntos.bucket(mime), _ruta(cuenta_id, sha256, mime), datos, mime)
     return ActaFirmadaOut(archivo_sha256=sha256, archivo_mime=mime)
 
 
@@ -143,7 +120,7 @@ def url_acta_firmada(s: Session, recibo_id: uuid.UUID) -> UrlActaFirmadaOut:
     if fila is None:
         raise ReciboNoEncontrado()
     return UrlActaFirmadaOut(
-        url=storage.firmar_lectura(_bucket(fila.archivo_mime), fila.archivo_ruta, SEGUNDOS_URL),
+        url=storage.firmar_lectura(adjuntos.bucket(fila.archivo_mime), fila.archivo_ruta, SEGUNDOS_URL),
         expira_en_segundos=SEGUNDOS_URL,
         archivo_mime=fila.archivo_mime,
     )
@@ -159,7 +136,7 @@ def registrar_recibo(
     422 ACTA_FIRMADA_NO_ENCONTRADA o FECHA_RECIBO_INVALIDA). Misma clave: misma respuesta. No
     confirma el recibo."""
     ruta = _ruta(_cuenta_del_lote(s, principal, lote_id), datos.archivo_sha256, datos.archivo_mime)
-    if not storage.existe(_bucket(datos.archivo_mime), ruta):
+    if not storage.existe(adjuntos.bucket(datos.archivo_mime), ruta):
         raise ActaFirmadaNoEncontrada()
     fijar_contexto(s, principal)
     # El lote antes que la clave, como en el cierre: un reenvío simultáneo espera y recibe la misma respuesta.

@@ -2,7 +2,7 @@ import { Aviso, Boton, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "
 import { Printer, TriangleAlert } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
-import { esCuentaSinConector } from "./conector";
+import { esCuentaSinConector, falloReemplaza } from "./conector";
 import { LIMITE_PAGINA, periodoPorDefecto, useImprimirEtiquetas, usePeriodos } from "./consultas";
 import { ErrorApi } from "./errores";
 import { abrirVentanaPdf } from "./imprimir";
@@ -38,10 +38,27 @@ export function SinConector() {
   );
 }
 
+/** Aviso de un refresco fallido sobre datos que siguen en pantalla. */
+export function AvisoSinActualizar({ que, alReintentar }: { que: string; alReintentar: () => void }) {
+  return (
+    <Aviso
+      tipo="alerta"
+      accion={
+        <Boton variante="secundario" onClick={alReintentar}>
+          Reintentar
+        </Boton>
+      }
+    >
+      {`No pudimos actualizar ${que}. Lo que ves puede estar desactualizado.`}
+    </Aviso>
+  );
+}
+
 /**
  * Los tres estados de una consulta antes de tener datos: sin conexión (se evalúa primero: una consulta pausada queda
- * pendiente y mostraría el esqueleto), error con «Reintentar» y cargando. Con datos llama a `children`.
- * `queCargar` completa «No pudimos cargar …» (p. ej. «las importaciones»).
+ * pendiente y mostraría el esqueleto), error con «Reintentar» y cargando. Con datos llama a `children`, también si el
+ * refresco falló, con su aviso (`falloReemplaza`). `queCargar` completa «No pudimos cargar …» (p. ej. «las
+ * importaciones»).
  */
 export function EstadoConsulta<T>({
   consulta,
@@ -57,7 +74,7 @@ export function EstadoConsulta<T>({
   const enLinea = useEnLinea();
   const d = consulta.data;
   if (!enLinea && !d) return <EstadoLista estado="sin-conexion" mensaje={SIN_CONEXION} />;
-  if (consulta.isError) {
+  if (consulta.isError && (d === undefined || falloReemplaza(consulta.error))) {
     if (consulta.error instanceof ErrorApi && consulta.error.status === 403) return <SinPermiso />;
     if (esCuentaSinConector(consulta.error)) return <SinConector />;
     return (
@@ -69,7 +86,13 @@ export function EstadoConsulta<T>({
     );
   }
   if (!d) return <EstadoLista estado="cargando" forma={forma} />;
-  return <>{children(d)}</>;
+  // El aviso ocupa siempre su posición: al aparecer no vuelve a montar lo de abajo.
+  return (
+    <>
+      {consulta.isError ? <AvisoSinActualizar que={queCargar} alReintentar={() => void consulta.refetch()} /> : null}
+      {children(d)}
+    </>
+  );
 }
 
 type Pagina<T> = { items: T[]; total: number; posicion: number; limite: number };
@@ -85,6 +108,7 @@ export function ListaPaginada<T>({
   alPaginar,
   alActivarFila,
   encima,
+  desplazable,
 }: {
   consulta: ConsultaMinima<Pagina<T>>;
   etiqueta: string;
@@ -96,6 +120,8 @@ export function ListaPaginada<T>({
   alActivarFila?: (fila: T) => void;
   /** Aviso sobre la tabla, solo cuando hay filas. */
   encima?: (d: Pagina<T>) => ReactNode;
+  /** Para las que no caben a 1024 px: se desplaza la tabla y no la página (`Tabla`). */
+  desplazable?: boolean;
 }) {
   return (
     <EstadoConsulta consulta={consulta} queCargar={queCargar}>
@@ -105,7 +131,14 @@ export function ListaPaginada<T>({
         ) : (
           <div className="flex flex-col gap-4">
             {encima?.(d)}
-            <Tabla etiqueta={etiqueta} columnas={columnas} filas={d.items} claveFila={claveFila} alActivarFila={alActivarFila} />
+            <Tabla
+              etiqueta={etiqueta}
+              columnas={columnas}
+              filas={d.items}
+              claveFila={claveFila}
+              alActivarFila={alActivarFila}
+              desplazable={desplazable}
+            />
             <Paginador total={d.total} posicion={d.posicion} limite={d.limite || LIMITE_PAGINA} alCambiar={alPaginar} />
           </div>
         )
