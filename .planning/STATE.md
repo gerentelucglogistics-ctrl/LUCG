@@ -6,7 +6,7 @@ current_phase: 4.2
 current_phase_name: Reporte diario a cuentas; exportación de facturables
 current_plan: 23
 status: executing
-stopped_at: Fase 4.2 completada y promovida; prod espera a jaras97; siguiente 4.3
+stopped_at: Contexto de la fase 4.3 listo; siguiente /gsd:plan-phase 4.3
 last_updated: "2026-12-26T12:40:00.000Z"
 last_activity: 2026-12-26
 progress:
@@ -24,7 +24,7 @@ progress:
 **Fase 4.2 (Reporte diario a cuentas; exportación de facturables) completada en dev y promovida el 2026-12-26** (ADR-036): 23
 planes en 13 olas, con la migración 0030; ciclos en los PR #126 y #127; promoción en el #128 (merge `2eca953`). Prod: run
 51951136428, a la espera de jaras97 (aplica la 0030). El reporte real de las 7:00 del 2026-12-26 salió solo, una vez y con el
-reconteo en COINCIDE. Sigue la 4.3: `/clear` y `/gsd:discuss-phase 4.3`.
+reconteo en COINCIDE. Fase 4.3 discutida el 2026-12-26 (`04.3-CONTEXT.md`). Sigue: `/clear` y `/gsd:plan-phase 4.3`.
 
 - R52 queda parcial: solo correo, sin WhatsApp (D-18). R54 se completa en la 4.3. Apagar una cuenta rige desde el día
   siguiente (D-19).
@@ -716,8 +716,8 @@ Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 ## Session Continuity
 
 **Last session:** 2026-12-25T08:12:20.000Z
-**Stopped at:** Fase 4.2 completada en dev; siguiente 4.3
-**Resume File:** None
+**Stopped at:** Contexto de la fase 4.3 listo; siguiente /gsd:plan-phase 4.3
+**Resume File:** .planning/phases/04.3-pqr-m-nimo-tablero-operativo-con-indicadores-por-repartidor-/04.3-CONTEXT.md
 
 ## Performance Metrics
 
