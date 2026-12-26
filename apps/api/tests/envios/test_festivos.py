@@ -26,7 +26,7 @@ def test_festivos_2026_con_el_13_de_julio() -> None:
 
 
 def test_festivos_2025_con_dos_el_30_de_junio_y_sin_chiquinquira() -> None:
-    # San Pedro y Sagrado Corazón caen el mismo lunes: 18 festivos en 17 fechas. El 9 de julio rige desde 2026.
+    # San Pedro y Sagrado Corazón caen el mismo lunes (18 festivos, 17 fechas); el 9 de julio rige desde 2026.
     assert festivos(2025) == _fechas(
         2025,
         "01-01", "01-06", "03-24", "04-17", "04-18", "05-01", "06-02", "06-23", "06-30",
