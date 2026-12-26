@@ -466,6 +466,17 @@ def test_llegada_entregas_y_reimportar_conteos_de_las_fixtures(
         assert _totales(s, cuenta_imile) == (722, 735)
 
 
+def test_plazo_de_imile_en_dias_calendario_aunque_venza_en_domingo(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
+) -> None:
+    """D-17 de 4.3 (ADR-037 §7): el calendario de festivos no toca los plazos en días calendario."""
+    fila = valores_fila("llegada.xlsx")
+    fila["Scan Time"] = "2026-12-04 10:00:00"  # viernes
+    imp = _importar(sesion_lucg, cuenta_imile, libro_de("llegada.xlsx", [fila]))
+    envio = _envio(sesion_lucg, _filas(sesion_lucg, imp.id)[0].envio_id)
+    assert envio["fecha_limite"] == datetime(2026, 12, 6, 23, 59, tzinfo=BOGOTA)
+
+
 def test_orden_inverso_entregas_y_luego_llegada_d09(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, storage_falso: dict[str, bytes]
 ) -> None:
