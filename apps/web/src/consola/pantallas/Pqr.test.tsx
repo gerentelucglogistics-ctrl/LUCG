@@ -302,7 +302,8 @@ describe("Detalle de la PQR: respuestas e historial", () => {
     expect(h).toHaveTextContent("Cuenta: Tienda Uno → Sin cuenta");
     expect(h).toHaveTextContent("Envío: LUCG-000001 → LUCG-000123");
     expect(h).toHaveTextContent("Recibida: 10 dic 2026 → 11 dic 2026");
-    expect(h).not.toHaveTextContent("Fecha en que recurrió:");
+    expect(h).not.toHaveTextContent("Fecha en que recurrió: 10 dic");
+    expect(h).toHaveTextContent("Fecha en que recurrió: 23 dic 2026");
     expect(h).toHaveTextContent("Motivo: La fecha estaba mal");
     expect(h).toHaveTextContent("Bultos: BUL-1, BUL-2");
     expect(h).toHaveTextContent("No está conforme");
