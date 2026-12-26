@@ -603,7 +603,7 @@ export function DialogoSiniestro({ pqr: vigente, alCerrar, alHecho }: PropsDialo
         <p className="text-sm text-ink">{S.ayudaSinCobro}</p>
         <AreaTexto
           etiqueta={TEXTOS_SINIESTRO.motivo}
-          ayuda={TEXTOS_SINIESTRO.ayudaMotivo(10)}
+          ayuda={S.ayudaMotivo}
           maxLength={500}
           value={motivo}
           error={revisado && motivoCorto ? FALTAS_PQR.motivoCorto : undefined}

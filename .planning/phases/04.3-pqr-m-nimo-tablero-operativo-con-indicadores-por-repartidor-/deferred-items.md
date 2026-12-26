@@ -10,9 +10,8 @@
 
 - **PQR cerrada sin notas.** La tarjeta «Investigación» queda solo con el título. Motivo: la UI-SPEC no define ese estado
   vacío.
-- **El motivo del siniestro es texto libre y va al evento.** Es el `soporte` de `SINIESTRO`, que no se puede corregir ni
-  borrar. ADR-037 §5 pide que no lleve datos de quien reclama, pero ni el diálogo lo avisa ni la API lo filtra: depende de
-  quien escribe. Motivo: la UI-SPEC no pide ese aviso; sumarlo es un texto nuevo en la consola.
+- **La API no filtra el motivo del siniestro.** Es texto libre y va al evento como `soporte`, que no se puede corregir ni
+  borrar. El diálogo avisa que no lleve datos de quien reclama (ADR-037 §5); que se cumpla depende de quien escribe.
 
 ## Interfaz
 

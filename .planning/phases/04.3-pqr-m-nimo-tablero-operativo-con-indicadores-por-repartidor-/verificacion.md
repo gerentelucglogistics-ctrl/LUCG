@@ -67,8 +67,8 @@ Rutas relativas a `apps/api/app/` salvo que digan otra cosa.
 4. **Datos personales.** La auditoría (`modules/pqr/servicio.py`, `movimientos.py`) lleva códigos, fechas e ids, sin nombre,
    contacto, descripción, notas, motivos ni valor declarado. `app.idempotencia` guarda el id y el hash del cuerpo
    (`core/idempotency.py`). `modules/pqr` no escribe registros y Sentry no recoge cuerpos ni variables
-   (`core/observabilidad.py`). **Salvedad:** el motivo del siniestro es texto libre y va al evento como `soporte`; nada
-   impide que quien escribe ponga ahí datos de quien reclama (`deferred-items.md`).
+   (`core/observabilidad.py`). **Salvedad:** el motivo del siniestro es texto libre y va al evento como
+   `soporte`; el diálogo avisa que no lleve nombres ni contactos, y la API no lo filtra (`deferred-items.md`).
 5. **C1 a C11.**
 
 | C | Resuelto en |

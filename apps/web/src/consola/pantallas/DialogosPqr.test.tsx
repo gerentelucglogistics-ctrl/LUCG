@@ -367,6 +367,13 @@ describe("Declarar siniestro", () => {
     });
   });
 
+  it("avisa que el motivo no lleva datos de quien reclama: el evento no se corrige ni se borra (ADR-037 §5)", () => {
+    declarar();
+    expect(dialogo().getByLabelText("Motivo")).toHaveAccessibleDescription(
+      "Escribe al menos 10 caracteres. No pongas nombres ni contactos de quien reclama: este texto no se puede cambiar ni borrar.",
+    );
+  });
+
   it("un bulto desmarcado no viaja", async () => {
     declarar();
     await marcar("BUL-1");

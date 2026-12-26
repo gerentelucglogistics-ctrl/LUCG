@@ -294,6 +294,9 @@ export const TEXTOS_SINIESTRO_PQR = {
   /** Un campo por bulto marcado, con su código. */
   valorCobrado: (codigo: string) => `Valor cobrado por la cuenta (${codigo})`,
   ayudaValorDeclarado: (valor: string) => `Valor declarado: ${pesosExactos(valor)}. No es el valor cobrado.`,
+  /** El motivo es el `soporte` del evento, que no se corrige ni se borra (ADR-037 §5). */
+  ayudaMotivo:
+    "Escribe al menos 10 caracteres. No pongas nombres ni contactos de quien reclama: este texto no se puede cambiar ni borrar.",
   ayudaSinCobro: "Si la cuenta aún no lo ha cobrado, deja la investigación abierta y decláralo después.",
   volver: "Volver",
   confirmar: "Declarar siniestro",
