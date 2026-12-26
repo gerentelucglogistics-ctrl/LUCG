@@ -410,6 +410,11 @@ def test_nivel_con_la_tabla_comun(caso: dict[str, Any]) -> None:
     assert nivel(limite, desde, ahora) == caso["nivel"]
 
 
+def test_nivel_vence_con_un_microsegundo() -> None:
+    # Fuera de la tabla común: `Date` de JavaScript solo llega al milisegundo.
+    assert nivel(LIMITE, None, LIMITE + timedelta(microseconds=1)) == "error"
+
+
 def test_amarillo_desde_es_el_limite_menos_las_horas() -> None:
     assert amarillo_desde(LIMITE, 24) == LIMITE - timedelta(hours=24)
     assert amarillo_desde(None, 24) is None

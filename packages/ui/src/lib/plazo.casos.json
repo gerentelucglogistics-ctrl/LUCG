@@ -42,10 +42,10 @@
     "nivel": "alerta"
   },
   {
-    "nombre": "un microsegundo después de la fecha límite",
+    "nombre": "un milisegundo después de la fecha límite",
     "limite": "2026-12-10T04:59:00Z",
     "amarillo_desde": "2026-12-09T04:59:00Z",
-    "ahora": "2026-12-10T04:59:00.000001Z",
+    "ahora": "2026-12-10T04:59:00.001Z",
     "nivel": "error"
   },
   {
