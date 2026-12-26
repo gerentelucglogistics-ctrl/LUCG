@@ -114,7 +114,6 @@ def _lunes_a_miercoles() -> EnvioIndicadores:
         [
             *_en_ruta(),
             _fallido(en(mas(1), 10)),
-            _ev(T.RUTA_INICIADA, en(mas(2), 9)),
             _ev(T.INTENTO_EXITOSO, en(mas(2), 10)),
         ],
         limite=en(mas(1), 23, 59),
