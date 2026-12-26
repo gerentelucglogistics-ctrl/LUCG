@@ -1032,12 +1032,12 @@ Plans:
 - [x] 04.3-01-PLAN.md — (ola 1) ADR-037, notas legales, términos y permisos
 - [x] 04.3-02-PLAN.md — (ola 1) [BLOCKING] migración 0031 aplicada en local, RLS y tipos
 - [x] 04.3-03-PLAN.md — (ola 1) calendario de festivos, nivel del semáforo y plazos guardados intactos
-- [ ] 04.3-04-PLAN.md — (ola 2) semáforo, tarjeta y tabla en `packages/ui`
-- [ ] 04.3-05-PLAN.md — (ola 2) registro, plazo y ficha de la PQR (API)
-- [ ] 04.3-06-PLAN.md — (ola 2) lectura de indicadores medida con volumen sintético
+- [x] 04.3-04-PLAN.md — (ola 2) semáforo, tarjeta y tabla en `packages/ui`
+- [x] 04.3-05-PLAN.md — (ola 2) registro, plazo y ficha de la PQR (API)
+- [x] 04.3-06-PLAN.md — (ola 2) lectura de indicadores medida con volumen sintético
 - [ ] 04.3-07-PLAN.md — (ola 3) tramos, fórmulas y propiedades de los indicadores
 - [ ] 04.3-08-PLAN.md — (ola 3) notas, respuesta con adjunto, reapertura y corrección (API)
-- [ ] 04.3-09-PLAN.md — (ola 2) filtros y semáforo en novedades (API)
+- [x] 04.3-09-PLAN.md — (ola 2) filtros y semáforo en novedades (API)
 - [ ] 04.3-10-PLAN.md — (ola 4) siniestro desde la PQR (API)
 - [ ] 04.3-11-PLAN.md — (ola 4) consulta de indicadores por rango y cuenta (API)
 - [ ] 04.3-12-PLAN.md — (ola 3) pendientes, contador y resumen del tablero (API)
