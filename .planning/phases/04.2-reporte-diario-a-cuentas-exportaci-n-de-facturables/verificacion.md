@@ -153,3 +153,20 @@ De `04.2-VERIFICATION.md`. Rutas: `rep/` es `apps/api/app/modules/reportes/`, `e
 - Un envío con una fecha que no es creíble va a «Por revisar» y no se cobra solo.
 - Lo «Por revisar» y los devueltos de un mes sin facturables pasan a una lista posterior.
 - Mientras falte `TELEFONO_COORDINACION`, el reporte sale sin teléfono.
+
+## Ciclo 2
+
+PR del ciclo 2: #127
+
+Solo documentos: fusionado por el bot en `66f285b`; «Despliegue a dev» run 51948733235, success. Migraciones, API, siembra y
+e2e se saltaron porque no hay código nuevo desde el ciclo 1 (ADR-017).
+
+## Promoción
+
+PR de promoción: #128
+
+- Fusionado en `main` por el bot con `just promover-prod`; merge commit `2eca95355731a769b2ca99ea6d5fa7c8ab7ed464`. Antes no
+  había ningún run de prod en `waiting` ni un PR abierto de `dev` a `main`.
+- «Despliegue a prod» run 51951136428: `waiting` el 2026-12-26, a la espera de jaras97. El agente no lo aprobó ni lo tocó.
+- Al aprobarlo se aplica en prod la migración 0030 (`20261226000000_0030_reportes.sql`).
+- **En prod no sale ningún correo del reporte** hasta que alguien encienda el interruptor en el contrato de una cuenta (D-07).
