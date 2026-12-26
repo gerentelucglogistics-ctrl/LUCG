@@ -27,7 +27,7 @@ from app.modules.pqr.errores import (
     ReclamoSinEnvio,
     ResponsableInvalido,
 )
-from app.modules.pqr.esquemas import PqrIn, PqrOut
+from app.modules.pqr.esquemas import CorreccionIn, PqrIn, PqrOut
 
 #: Fecha de recepción más antigua que se admite (ADR-037, elección f).
 FECHA_MINIMA = date(2020, 1, 1)
@@ -70,7 +70,7 @@ def registrar(
     return pqr
 
 
-def _cuenta_de(s: Session, datos: PqrIn) -> uuid.UUID | None:
+def cuenta_de(s: Session, datos: PqrIn | CorreccionIn) -> uuid.UUID | None:
     """La del envío si hay envío; si no, la elegida, que puede no haber (ADR-037 §2)."""
     if datos.envio_id is not None:
         cuenta: uuid.UUID | None = s.execute(_CUENTA_DEL_ENVIO, {"e": datos.envio_id}).scalar()
@@ -84,7 +84,7 @@ def _cuenta_de(s: Session, datos: PqrIn) -> uuid.UUID | None:
     return datos.cuenta_id
 
 
-def _validar_responsable(s: Session, usuario_id: uuid.UUID) -> None:
+def validar_responsable(s: Session, usuario_id: uuid.UUID) -> None:
     roles = s.execute(_ROLES_ACTIVOS, {"u": usuario_id}).scalar()
     if roles is None or "pqr.gestionar" not in permisos_de(roles):
         raise ResponsableInvalido()
@@ -95,8 +95,8 @@ def _registrar(s: Session, principal: Principal, datos: PqrIn, hoy: date) -> Pqr
         raise FechaFutura("recibida_en")
     if datos.recibida_en < FECHA_MINIMA:
         raise FechaAnterior("recibida_en")
-    cuenta_id = _cuenta_de(s, datos)
-    _validar_responsable(s, datos.responsable_id)
+    cuenta_id = cuenta_de(s, datos)
+    validar_responsable(s, datos.responsable_id)
     dias = plazos.dias_del_plazo(s, datos.clase, cuenta_id, datos.recibida_en)
     vence_en = sumar_habiles(datos.recibida_en, dias)
     actor = uuid.UUID(principal.user_id)

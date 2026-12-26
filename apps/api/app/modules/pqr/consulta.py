@@ -44,11 +44,27 @@ _FICHA = text(
 _MOVIMIENTOS = text(
     "select m.id, m.tipo, m.texto, m.motivo, m.fecha, m.canal, m.vence_en, m.registrado_en,"
     " case when m.tipo = 'RESPUESTA' then m.fecha <= m.vence_en end as a_tiempo,"
-    " m.archivo_ruta is not null as tiene_adjunto, u.nombre as actor_nombre"
+    " m.antes, m.despues, m.archivo_ruta is not null as tiene_adjunto, u.nombre as actor_nombre"
     " from app.pqr_movimientos m"
     " left join app.usuarios u on u.id = m.actor_id"
     " where m.pqr_id = :p order by m.registrado_en, m.id"
 )
+#: Id guardado en `antes` o `despues` → (nombre que se muestra, consulta). Sin filtrar por estado: el
+#: historial conserva el nombre de quien hoy está inactivo.
+_NOMBRES = {
+    "responsable_id": (
+        "responsable_nombre",
+        text("select id, nombre from app.usuarios where id = any(cast(:i as uuid[]))"),
+    ),
+    "cuenta_id": (
+        "cuenta_nombre",
+        text("select id, nombre from app.cuentas where id = any(cast(:i as uuid[]))"),
+    ),
+    "envio_id": (
+        "guia_lucg",
+        text("select id, guia_lucg from app.envios where id = any(cast(:i as uuid[]))"),
+    ),
+}
 
 
 def detalle(
@@ -64,9 +80,7 @@ def detalle(
     fila = s.execute(_FICHA, {"p": pqr_id}).mappings().one_or_none()
     if fila is None:
         raise PqrNoEncontrada()
-    movimientos = [
-        MovimientoPqrOut.model_validate(dict(m)) for m in s.execute(_MOVIMIENTOS, {"p": pqr_id}).mappings()
-    ]
+    movimientos = _movimientos(s, pqr_id)
     respondida_en = None
     if fila["estado"] == "CERRADA":
         respondida_en = next((m.fecha for m in reversed(movimientos) if m.tipo == "RESPUESTA"), None)
@@ -83,6 +97,21 @@ def detalle(
             "movimientos": movimientos,
         }
     )
+
+
+def _movimientos(s: Session, pqr_id: uuid.UUID) -> list[MovimientoPqrOut]:
+    """El historial con los ids de `antes` y `despues` ya resueltos a nombres: una consulta por tabla."""
+    filas = [dict(m) for m in s.execute(_MOVIMIENTOS, {"p": pqr_id}).mappings()]
+    lados = [lado for f in filas for lado in (f["antes"], f["despues"]) if lado]
+    for clave, (nombre, sql) in _NOMBRES.items():
+        ids = list({lado[clave] for lado in lados if lado.get(clave)})
+        if not ids:
+            continue
+        nombres = {str(i): valor for i, valor in s.execute(sql, {"i": ids})}
+        for lado in lados:
+            lado[nombre] = nombres.get(lado.get(clave))
+    # Los ids que quedan en cada lado los descarta `DatosMovimientoOut`.
+    return [MovimientoPqrOut.model_validate(f) for f in filas]
 
 
 def _envio(s: Session, fila: RowMapping, ahora: datetime) -> EnvioPqrOut | None:

@@ -40,6 +40,18 @@ Correo = Annotated[
     BeforeValidator(_en_blanco_es_nada),
 ]
 ValorDeclarado = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
+#: Texto de una nota, una respuesta o lo que pide quien recurre.
+Texto = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+Motivo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)]
+
+
+def _exigir_reclamo_coherente(
+    clase: ClasePqr, motivo_reclamo: MotivoReclamo | None, valor_declarado: Decimal | None
+) -> None:
+    if (clase == "RECLAMO") != (motivo_reclamo is not None):
+        raise ValueError("El motivo del reclamo va solo y siempre en un reclamo")
+    if valor_declarado is not None and motivo_reclamo not in ("PERDIDA", "DANO"):
+        raise ValueError("El valor declarado solo va en una pérdida o un daño")
 
 
 class PqrIn(BaseModel):
@@ -65,10 +77,43 @@ class PqrIn(BaseModel):
     def _coherente(self) -> Self:
         if self.telefono is None and self.correo is None:
             raise ValueError("Escribe un teléfono o un correo")
-        if (self.clase == "RECLAMO") != (self.motivo_reclamo is not None):
-            raise ValueError("El motivo del reclamo va solo y siempre en un reclamo")
-        if self.valor_declarado is not None and self.motivo_reclamo not in ("PERDIDA", "DANO"):
-            raise ValueError("El valor declarado solo va en una pérdida o un daño")
+        _exigir_reclamo_coherente(self.clase, self.motivo_reclamo, self.valor_declarado)
+        return self
+
+
+class NotaIn(BaseModel):
+    """Nota de la investigación: se agrega y no cambia (D-03)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    texto: Texto
+
+
+class ResponsableIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    responsable_id: uuid.UUID
+    version: int
+
+
+class CorreccionIn(BaseModel):
+    """Los datos corregibles tal como deben quedar. `fecha` es la de recepción; en una REABIERTA, la del
+    recurso. Con `envio_id`, `cuenta_id` se ignora."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    motivo: Motivo
+    clase: ClasePqr
+    motivo_reclamo: MotivoReclamo | None = None
+    valor_declarado: ValorDeclarado | None = None
+    envio_id: uuid.UUID | None = None
+    cuenta_id: uuid.UUID | None = None
+    fecha: date
+
+    @model_validator(mode="after")
+    def _coherente(self) -> Self:
+        _exigir_reclamo_coherente(self.clase, self.motivo_reclamo, self.valor_declarado)
         return self
 
 
