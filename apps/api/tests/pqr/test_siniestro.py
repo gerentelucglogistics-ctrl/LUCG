@@ -14,7 +14,7 @@ from app.core.auth import Principal
 from app.modules.envios.estados import TipoEvento as T
 from app.modules.envios.servicio import registrar_evento
 from app.modules.pqr import consulta, movimientos, siniestro
-from app.modules.pqr.esquemas import PqrOut, RespuestaIn, SiniestroPqrIn
+from app.modules.pqr.esquemas import CorreccionIn, PqrOut, RespuestaIn, SiniestroPqrIn
 from tests.envios.conftest import Actores, de_usuario
 from tests.fabricas_bodega import EnvioBultos, crear_envio_bultos
 from tests.inventario.conftest import error_dominio, principal
@@ -253,3 +253,52 @@ def test_ni_el_motivo_ni_el_valor_quedan_fuera_del_evento(
     s.execute(text("set local role lucg_api"))
     assert any("PQR_SINIESTRO" in f for f in guardado)
     assert not [f for f in guardado if MOTIVO in f or "987654" in f]
+
+
+def _correccion(p: PqrOut, envio: uuid.UUID, **campos: Any) -> CorreccionIn:
+    """La corrección que deja la PQR como está; `campos` la pisa."""
+    return CorreccionIn.model_validate(
+        {
+            "version": p.version,
+            "motivo": "Se digitó mal en el registro",
+            "clase": p.clase,
+            "motivo_reclamo": p.motivo_reclamo,
+            "valor_declarado": p.valor_declarado,
+            "envio_id": envio,
+            "fecha": p.inicio_plazo,
+            **campos,
+        }
+    )
+
+
+@pytest.mark.parametrize("caso", ["otro_envio", "otro_motivo", "otra_clase"])
+def test_con_siniestro_no_cambia_de_envio_ni_deja_de_ser_perdida_o_dano(
+    reclamar: Reclamar,
+    declarar: Declarar,
+    sesion_lucg: Session,
+    coordinador: Principal,
+    actores: Actores,
+    cuenta_directo: uuid.UUID,
+    caso: str,
+) -> None:
+    otro = crear_envio_bultos(sesion_lucg, cuenta_directo, n=1, actores=actores)
+    p, envio = reclamar()
+    q = declarar(p, (envio.bultos[0], "1000"))
+    campos: dict[str, Any] = {
+        "otro_envio": {"envio_id": otro.envio_id},
+        "otro_motivo": {"motivo_reclamo": "OTRO", "valor_declarado": None},
+        "otra_clase": {"clase": "PETICION", "motivo_reclamo": None, "valor_declarado": None},
+    }[caso]
+    datos = _correccion(q, envio.envio_id, **campos)
+    with error_dominio("PQR_CON_SINIESTRO", 409):
+        movimientos.corregir(sesion_lucg, coordinador, q.id, datos, str(uuid.uuid4()), hoy=HOY)
+
+
+def test_con_siniestro_se_corrige_lo_demas(
+    reclamar: Reclamar, declarar: Declarar, sesion_lucg: Session, coordinador: Principal
+) -> None:
+    p, envio = reclamar()
+    q = declarar(p, (envio.bultos[0], "1000"))
+    datos = _correccion(q, envio.envio_id, motivo_reclamo="DANO", valor_declarado="1", fecha="2026-12-09")
+    r = movimientos.corregir(sesion_lucg, coordinador, q.id, datos, str(uuid.uuid4()), hoy=HOY)
+    assert (r.motivo_reclamo, r.valor_declarado, str(r.recibida_en)) == ("DANO", Decimal("1"), "2026-12-09")

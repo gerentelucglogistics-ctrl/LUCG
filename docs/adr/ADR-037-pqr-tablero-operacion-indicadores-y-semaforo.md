@@ -220,6 +220,8 @@ sigue entrando por «Buscar envío».
 - (f) Las fechas de PQR admitidas empiezan el 2020-01-01 y no pueden ser futuras.
 - (g) Un bulto que venció en bodega sale por municipio y por cuenta, no por repartidor.
 - (h) «Sin municipio» y «Sin repartidor identificado» van al final de su tabla.
+- (i) Con un siniestro declarado, «Corregir datos» no cambia el envío ni saca la PQR de reclamo por pérdida o
+  daño: el evento ya apunta a ese envío.
 
 ## Límites conocidos
 - Con IMILE sin hojas de ruta, sus envíos salen todos «sin asignar» al acercarse el límite, y el contador puede ser alto.

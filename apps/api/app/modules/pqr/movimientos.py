@@ -32,10 +32,12 @@ from app.modules.pqr.errores import (
     FechaFutura,
     PqrCambiada,
     PqrCerrada,
+    PqrConSiniestro,
     PqrNoCerrada,
     PqrNoEncontrada,
 )
 from app.modules.pqr.esquemas import (
+    MOTIVOS_SINIESTRO,
     CorreccionIn,
     NotaIn,
     PqrOut,
@@ -62,6 +64,9 @@ _INSERTAR = text(
     " despues, archivo_ruta, archivo_sha256, archivo_mime, actor_id) values (:pqr_id, :cuenta_id, :tipo,"
     " :texto, :motivo, :fecha, :canal, :vence_en, cast(:antes as jsonb), cast(:despues as jsonb),"
     " :archivo_ruta, :archivo_sha256, :archivo_mime, :actor_id)"
+)
+_CON_SINIESTRO = text(
+    "select exists (select 1 from app.pqr_movimientos where pqr_id = :p and tipo = 'SINIESTRO')"
 )
 _ULTIMA_RESPUESTA = text(
     "select max(fecha) from app.pqr_movimientos where pqr_id = :p and tipo = 'RESPUESTA'"
@@ -149,10 +154,17 @@ def corregir(
     hoy: date | None = None,
 ) -> PqrOut:
     """Corrige clase, motivo, valor, envío o cuenta y fecha de una PQR sin cerrar (404; 409 PQR_CERRADA o
-    PQR_CAMBIADA; 422 RECLAMO_SIN_ENVIO, ENVIO_INVALIDO, CUENTA_INVALIDA, FECHA_FUTURA o FECHA_ANTERIOR)."""
+    PQR_CAMBIADA; 422 RECLAMO_SIN_ENVIO, ENVIO_INVALIDO, CUENTA_INVALIDA, FECHA_FUTURA o FECHA_ANTERIOR).
+
+    Con un siniestro declarado no cambia de envío ni deja de ser por pérdida o daño (409
+    PQR_CON_SINIESTRO)."""
 
     def _preparar(pqr: RowMapping, dia: date) -> Cambio:
         exigir_sin_cerrar(pqr)
+        # Solo un reclamo lleva motivo: con mirar el motivo basta para la clase.
+        cambia = datos.envio_id != pqr["envio_id"] or datos.motivo_reclamo not in MOTIVOS_SINIESTRO
+        if cambia and s.execute(_CON_SINIESTRO, {"p": pqr_id}).scalar_one():
+            raise PqrConSiniestro()
         nuevo = _corregida(s, pqr_id, pqr, datos, dia)
         antes = {c: pqr[c] for c in _CORREGIBLES}
         despues = {c: nuevo[c] for c in _CORREGIBLES}

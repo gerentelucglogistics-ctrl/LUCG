@@ -49,6 +49,17 @@ class SiniestroNoAdmitido(ErrorDominio):
         super().__init__("SINIESTRO_NO_ADMITIDO", "No se puede declarar el siniestro desde esta PQR")
 
 
+class PqrConSiniestro(ErrorDominio):
+    """El evento del siniestro ya apunta a ese envío y no se borra. 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "PQR_CON_SINIESTRO",
+            "Esta PQR tiene un siniestro declarado: no puede cambiar de envío ni dejar de ser un reclamo"
+            " por pérdida o daño",
+        )
+
+
 class AdjuntoNoEncontrado(ErrorDominio):
     """El movimiento no es de esta PQR o no tiene archivo. 404."""
 
