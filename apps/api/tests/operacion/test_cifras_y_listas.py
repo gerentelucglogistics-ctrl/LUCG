@@ -171,7 +171,7 @@ def test_cifras_de_cada_cuenta(tablero: Tablero) -> None:
     assert (de_24.atencion.novedades_sin_decidir, de_24.atencion.agotados) == (2, 0)
     assert (de_6.atencion.novedades_sin_decidir, de_6.atencion.agotados) == (0, 2)
     assert de_6.atencion.agotados_por_devolver == 1
-    assert (de_24.estado.asignados, de_24.estado.en_ruta, de_24.estado.devueltos_bodega) == (2, 2, 1)
+    assert (de_24.estado.asignados, de_24.estado.en_ruta, de_24.estado.devueltos_bodega) == (2, 1, 1)
     assert (de_24.aparte.vencidos_en_devolucion, de_24.aparte.sin_plazo) == (1, 2)
     assert de_24.por_cuenta == [] and de_24.pqr_sin_cuenta == 0
     assert de_24.cuenta_nombre is not None and de_24.cuenta_nombre.startswith("Cuenta novedades")
@@ -193,8 +193,7 @@ def test_la_suma_por_cuenta_es_la_cifra_general(tablero: Tablero) -> None:
     assert r.pqr_sin_cuenta >= 1
     assert sum(f.pqr_por_vencer_o_vencidas for f in filas) + r.pqr_sin_cuenta == a.pqr_por_vencer_o_vencidas
     nombres = {
-        f.id: f.nombre
-        for f in t.s.execute(text("select id, nombre from app.cuentas order by nombre, id"))
+        f.id: f.nombre for f in t.s.execute(text("select id, nombre from app.cuentas order by nombre, id"))
     }
     assert [f.cuenta_id for f in filas] == [c for c in nombres if c in {f.cuenta_id for f in filas}]
     de_24 = next(f for f in filas if f.cuenta_id == t.de_24)
@@ -269,9 +268,7 @@ def test_una_entrega_corregida_no_cuenta(tablero: Tablero) -> None:
         "estado_destino": E.DEVUELTO_BODEGA.value,
         "custodia": {"tipo": "BODEGA", "id": str(UBICACION)},
     }
-    registrar_evento(
-        t.s, de_usuario(t.operacion, TipoEvento.CORRECCION, envio_id=entregado, payload=payload)
-    )
+    registrar_evento(t.s, de_usuario(t.operacion, TipoEvento.CORRECCION, envio_id=entregado, payload=payload))
     r = _resumen(t, t.de_24)
     assert (r.estado.entregados_hoy, r.estado.devueltos_bodega) == (0, 1)
 

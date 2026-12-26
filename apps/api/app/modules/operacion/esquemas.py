@@ -60,3 +60,58 @@ class PaginaPendientesOperacionOut(BaseModel):
 
 class ContadorOperacionOut(BaseModel):
     por_atender: int
+
+
+class AtencionOperacionOut(BaseModel):
+    """«Pide atención». `novedades_sin_decidir` no incluye los agotados, que van en su cifra."""
+
+    vencidos: int
+    vencidos_sin_asignar: int
+    por_vencer: int
+    por_vencer_sin_asignar: int
+    novedades_sin_decidir: int
+    agotados: int
+    agotados_por_devolver: int
+    pqr_por_vencer_o_vencidas: int
+    pqr_vencidas: int
+
+
+class EstadoOperacionOut(BaseModel):
+    en_bodega: int
+    asignados: int
+    en_ruta: int
+    entregados_hoy: int
+    devueltos_bodega: int
+
+
+class AparteOperacionOut(BaseModel):
+    """Los dos grupos que no se mezclan con los vencidos."""
+
+    vencidos_en_devolucion: int
+    sin_plazo: int
+
+
+class CuentaOperacionOut(BaseModel):
+    cuenta_id: uuid.UUID
+    nombre: str
+    pendientes: int
+    vencidos: int
+    por_vencer_sin_asignar: int
+    novedades_sin_decidir: int
+    agotados: int
+    pqr_por_vencer_o_vencidas: int
+
+
+class ResumenOperacionOut(BaseModel):
+    """Las cifras cuentan envíos (las de PQR, PQR). `por_cuenta` solo sale sin filtro, con las cuentas que
+    tienen algo que mostrar, en orden alfabético; `pqr_sin_cuenta` son las que no son de ninguna."""
+
+    calculado_en: HoraUTC
+    cuenta_id: uuid.UUID | None
+    cuenta_nombre: str | None
+    hay_envios: bool
+    atencion: AtencionOperacionOut
+    estado: EstadoOperacionOut
+    aparte: AparteOperacionOut
+    por_cuenta: list[CuentaOperacionOut]
+    pqr_sin_cuenta: int

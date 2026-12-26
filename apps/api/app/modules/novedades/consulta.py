@@ -31,7 +31,8 @@ tiene decisiones. El nivel usa el umbral del contrato de cada cuenta (`envios.se
 
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime
+from collections.abc import Sequence
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from sqlalchemy import RowMapping, text
@@ -107,6 +108,12 @@ def _bulto(f: RowMapping) -> BultoNovedadOut:
     )
 
 
+def sin_decidir(permitidas: Sequence[str], fecha_acordada: date | None) -> bool:
+    """«Sin decidir»: hay al menos una decisión que tomar y ninguna fecha acordada vigente. La usan el filtro
+    `decision="pendiente"` y la cifra del tablero."""
+    return bool(permitidas) and fecha_acordada is None
+
+
 def listar_novedades(
     s: Session,
     principal: Principal,
@@ -152,7 +159,7 @@ def listar_novedades(
         estados_bultos = [f["estado"] for f in filas]
         marcado = envio_id in marcados
         permitidas = [] if marcado else decisiones_permitidas(estados_bultos, p)
-        if decision == "pendiente" and (not permitidas or p.fecha_acordada is not None):
+        if decision == "pendiente" and not sin_decidir(permitidas, p.fecha_acordada):
             continue
         salida.append(
             NovedadOut(
