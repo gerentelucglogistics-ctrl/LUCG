@@ -119,15 +119,16 @@ class HojaCierreOut(BaseModel):
 
 class CierreOut(BaseModel):
     """Resumen del cierre (D-11): entregados, sin resolver (con el repartidor o en la calle), retornados
-    (contados por los RETORNO_BODEGA de esta hoja, no por la hoja vigente), faltantes y asignados que nunca se
-    recogieron. `recaudo` (los envíos COBRADO de la hoja por legalizar) y `recaudo_total` solo con
-    `recaudo.ver` (null sin él). `puede_cerrar`: EN_CURSO sin bultos sin resolver."""
+    (contados por los RETORNO_BODEGA de esta hoja, no por la hoja vigente), faltantes, siniestrados (conservan
+    la hoja) y asignados que nunca se recogieron. `recaudo` (los envíos COBRADO de la hoja por legalizar) y
+    `recaudo_total` solo con `recaudo.ver` (null sin él). `puede_cerrar`: EN_CURSO sin bultos sin resolver."""
 
     hoja: HojaCierreOut
     entregados: list[BultoCierreOut]
     sin_resolver: list[BultoCierreOut]
     retornados: list[BultoCierreOut]
     faltantes: list[BultoCierreOut]
+    siniestrados: list[BultoCierreOut]
     asignados_sin_recoger: list[BultoCierreOut]
     recaudo: list[RecaudoCierreOut] | None = None
     #: Suma de `recaudo` (D-13); null sin `recaudo.ver`, como `recaudo`.

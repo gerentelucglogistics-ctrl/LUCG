@@ -4781,9 +4781,9 @@ export interface components {
         /**
          * CierreOut
          * @description Resumen del cierre (D-11): entregados, sin resolver (con el repartidor o en la calle), retornados
-         *     (contados por los RETORNO_BODEGA de esta hoja, no por la hoja vigente), faltantes y asignados que nunca se
-         *     recogieron. `recaudo` (los envíos COBRADO de la hoja por legalizar) y `recaudo_total` solo con
-         *     `recaudo.ver` (null sin él). `puede_cerrar`: EN_CURSO sin bultos sin resolver.
+         *     (contados por los RETORNO_BODEGA de esta hoja, no por la hoja vigente), faltantes, siniestrados (conservan
+         *     la hoja) y asignados que nunca se recogieron. `recaudo` (los envíos COBRADO de la hoja por legalizar) y
+         *     `recaudo_total` solo con `recaudo.ver` (null sin él). `puede_cerrar`: EN_CURSO sin bultos sin resolver.
          */
         CierreOut: {
             hoja: components["schemas"]["HojaCierreOut"];
@@ -4795,6 +4795,8 @@ export interface components {
             retornados: components["schemas"]["BultoCierreOut"][];
             /** Faltantes */
             faltantes: components["schemas"]["BultoCierreOut"][];
+            /** Siniestrados */
+            siniestrados: components["schemas"]["BultoCierreOut"][];
             /** Asignados Sin Recoger */
             asignados_sin_recoger: components["schemas"]["BultoCierreOut"][];
             /** Recaudo */
