@@ -39,7 +39,7 @@ import { useEnLinea } from "../lib/useEnLinea";
 
 // Cambiar responsable, corregir datos, responder, reabrir y declarar siniestro (D-02 a D-05). Se montan al abrir; cada
 // uno trabaja sobre la ficha que había al abrirlo (`useFichaVista`) y solo pasa a la vigente cuando la API rechaza con
-// `PQR_CAMBIADA`: entonces lo que no se tocó la sigue y lo escrito se conserva. Las reglas, el plazo y los permisos son
+// `PQR_CAMBIADA` o `SINIESTRO_NO_ADMITIDO`: entonces lo que no se tocó la sigue y lo escrito se conserva. Las reglas, el plazo y los permisos son
 // de la API (regla 5); la clave sale del cuerpo (regla 4).
 
 type PropsDialogoPqr = {
@@ -52,12 +52,19 @@ type PropsDialogoPqr = {
 /**
  * La ficha con la que se armó lo que se va a mandar. La del detalle se recarga sola (al volver a la pestaña y tras cada
  * escritura, también fallida): seguirla cambiaría la `version` sin avisar, pisando lo de otra persona, y daría otra
- * clave a un reintento cuya respuesta se perdió. Cada `PQR_CAMBIADA` la pone al día, ya con su aviso en pantalla.
+ * clave a un reintento cuya respuesta se perdió. `PQR_CAMBIADA` y `SINIESTRO_NO_ADMITIDO`, que no escribieron nada, la
+ * ponen al día ya con su aviso en pantalla.
  */
 function useFichaVista(vigente: PqrDetalle, error: unknown): PqrDetalle {
   const [vista, setVista] = useState<{ pqr: PqrDetalle; rechazo: unknown }>({ pqr: vigente, rechazo: null });
   // Una vez por rechazo y cuando la ficha nueva ya llegó, que puede ser después que el error.
-  const atrasada = codigoDe(error) === "PQR_CAMBIADA" && vista.rechazo !== error && vigente.version !== vista.pqr.version;
+  const codigo = codigoDe(error);
+  // Un bulto deja de admitir el siniestro sin que suba la `version`: ahí se compara la ficha.
+  const cambio =
+    codigo === "SINIESTRO_NO_ADMITIDO"
+      ? vigente !== vista.pqr
+      : codigo === "PQR_CAMBIADA" && vigente.version !== vista.pqr.version;
+  const atrasada = cambio && vista.rechazo !== error;
   if (atrasada) setVista({ pqr: vigente, rechazo: error });
   return vista.pqr;
 }

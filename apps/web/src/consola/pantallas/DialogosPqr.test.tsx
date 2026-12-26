@@ -535,4 +535,28 @@ describe("la versión que se vio al abrir (4.3, regla 4)", () => {
     await waitFor(() => expect(llamadas(caso.ruta)).toHaveLength(2));
     expect(llamadas(caso.ruta)[1].body.version).toBe(4);
   });
+
+  // El estado de un bulto cambia sin que suba la versión de la PQR.
+  it("con SINIESTRO_NO_ADMITIDO el bulto que ya no lo admite sale del diálogo, sin cambiar la versión", async () => {
+    const uno = { id: "b1", codigo: "BUL-1" };
+    const dos = { id: "b2", codigo: "BUL-2" };
+    const recargar = montar({ ...casos.at(-1)!, inicial: { envio: { bultos_siniestrables: [uno, dos] } } });
+    POST.mockImplementationOnce(async () => {
+      recargar({ envio: { bultos_siniestrables: [dos] } });
+      return rechazo("SINIESTRO_NO_ADMITIDO", 409);
+    });
+    for (const { codigo } of [uno, dos]) {
+      await userEvent.click(dialogo().getByRole("checkbox", { name: codigo }));
+      escribir(`Valor cobrado por la cuenta (${codigo})`, "85000");
+    }
+    escribir("Motivo", "Se perdió en la ruta");
+    await tocar("Declarar siniestro");
+    await waitFor(() => expect(dialogo().queryByRole("checkbox", { name: "BUL-1" })).not.toBeInTheDocument());
+    expect(campo("Valor cobrado por la cuenta (BUL-2)")).toHaveValue("85000");
+    expect(campo("Motivo")).toHaveValue("Se perdió en la ruta");
+    await tocar("Declarar siniestro");
+    await waitFor(() => expect(llamadas("/api/v1/pqr/{pqr_id}/siniestro")).toHaveLength(2));
+    const [, b] = llamadas("/api/v1/pqr/{pqr_id}/siniestro");
+    expect(b.body).toMatchObject({ version: 3, bultos: [{ bulto_id: "b2", valor_cobrado: "85000" }] });
+  });
 });
