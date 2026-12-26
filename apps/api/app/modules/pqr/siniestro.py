@@ -3,7 +3,7 @@
 Un evento SINIESTRO por bulto marcado, con lo que la cuenta cobró y el motivo como soporte; los escribe
 `envios` (regla 3). La PQR no se cierra ni se calcula nada. El movimiento y la auditoría guardan los códigos
 de los bultos, sin motivo ni valores. Reintentar no carga dos veces (T-4.3-25): la clave de idempotencia, la
-versión de la PQR y el estado del bulto lo impiden. El id de cada evento lleva la versión, así que un siniestro
+versión de la PQR y el estado del bulto lo impiden. El id de cada evento lleva la versión: un siniestro
 deshecho por una corrección se puede volver a declarar.
 """
 

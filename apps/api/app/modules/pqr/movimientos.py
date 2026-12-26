@@ -6,7 +6,6 @@ PQR_CAMBIADA. La auditoría guarda ids, códigos y fechas, nunca texto, motivo n
 la transacción; `responder` además exige una sesión sin transacción de la ruta.
 """
 
-import json
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -19,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core import storage
 from app.core.adjuntos import bucket
-from app.core.auditoria import auditar
+from app.core.auditoria import a_json, auditar
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente_sin_datos, ya_guardada
@@ -317,10 +316,6 @@ def _exigir_fecha(fecha: date, hoy: date, minima: date, campo: str) -> None:
         raise FechaAnterior(campo)
 
 
-def _json(valor: Mapping[str, Any] | None) -> str | None:
-    return None if valor is None else json.dumps(dict(valor), default=str)
-
-
 def escribir(
     s: Session,
     principal: Principal,
@@ -362,8 +357,8 @@ def escribir(
                 "fecha": m.get("fecha"),
                 "canal": m.get("canal"),
                 "vence_en": nueva["vence_en"],
-                "antes": _json(m.get("antes")),
-                "despues": _json(m.get("despues")),
+                "antes": a_json(m.get("antes")),
+                "despues": a_json(m.get("despues")),
                 "archivo_ruta": m.get("archivo_ruta"),
                 "archivo_sha256": m.get("archivo_sha256"),
                 "archivo_mime": m.get("archivo_mime"),

@@ -29,6 +29,7 @@ from app.modules.operacion.esquemas import (
     EstadoOperacionOut,
     ResumenOperacionOut,
 )
+from app.modules.operacion.lectura import DE_EVENTOS
 from app.modules.pqr.filtros import contar_por_plazo
 
 #: Cifra → filtros de «Pendientes» que la abren (`pendientes` es el total de la tabla por cuenta).
@@ -54,10 +55,6 @@ _HAY_ENVIOS = text("select exists (select 1 from app.envios where cuenta_id = an
 
 # Candidatos por índice: los que tienen desde hoy un evento que puede entregar (los de la consola no traen
 # hora del teléfono y van aparte, como en `operacion.lectura`).
-_DE_HOY = (
-    "select v.envio_id from app.eventos v where v.cuenta_id = any(:cuentas)"
-    " and v.tipo = any(cast(:tipos as app.tipo_evento[]))"
-)
 _ENTREGADOS_HOY = text(
     "select count(*) from app.envios e"  # noqa: S608 (constantes)
     f" cross join lateral (select least({ENTREGA_IMILE_SQL}, {ENTREGA_APP_SQL},"
@@ -65,8 +62,8 @@ _ENTREGADOS_HOY = text(
     "    where v.envio_id = e.id and v.tipo = cast(:tercero as app.tipo_evento)"
     "    and (v.payload -> :clave_servidor -> 'conflicto') is null)) as en) h"
     " where e.id in ("
-    f" {_DE_HOY} and app.hora_efectiva(v) >= :inicio"
-    f" union {_DE_HOY} and v.hora_dispositivo is null and v.hora_servidor >= :inicio)"
+    f" {DE_EVENTOS} and app.hora_efectiva(v) >= :inicio"
+    f" union {DE_EVENTOS} and v.hora_dispositivo is null and v.hora_servidor >= :inicio)"
     " and e.estado_operativo = any(cast(:entregados as app.estado_operativo[]))"
     " and h.en >= :inicio and h.en < :fin"
 )

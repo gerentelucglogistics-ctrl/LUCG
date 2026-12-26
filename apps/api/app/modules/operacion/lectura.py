@@ -36,16 +36,16 @@ _CUENTAS = text("select id from app.cuentas")
 
 # Una búsqueda por índice en cada rama. La segunda son los eventos sin hora del teléfono (los de la consola),
 # que valen por la del servidor como en `pasos.hecho_en`. Siempre con las cuentas: los índices de eventos
-# empiezan por `cuenta_id`.
-_DE_EVENTOS = (
+# empiezan por `cuenta_id`. `DE_EVENTOS` también lo usa el tablero.
+DE_EVENTOS = (
     "select v.envio_id from app.eventos v where v.cuenta_id = any(:cuentas)"
     " and v.tipo = any(cast(:tipos as app.tipo_evento[]))"
 )
 CANDIDATOS = text(
     "select e.id as envio_id, e.cuenta_id, e.municipio_codigo, e.fecha_limite from app.envios e"  # noqa: S608
     " where e.id in ("
-    f" {_DE_EVENTOS} and app.hora_efectiva(v) >= :inicio and app.hora_efectiva(v) < :fin"
-    f" union {_DE_EVENTOS} and v.hora_dispositivo is null"
+    f" {DE_EVENTOS} and app.hora_efectiva(v) >= :inicio and app.hora_efectiva(v) < :fin"
+    f" union {DE_EVENTOS} and v.hora_dispositivo is null"
     "  and v.hora_servidor >= :inicio and v.hora_servidor < :fin"
     " union select f.id from app.envios f where f.cuenta_id = any(:cuentas)"
     "  and f.fecha_limite >= :inicio and f.fecha_limite < :fin"

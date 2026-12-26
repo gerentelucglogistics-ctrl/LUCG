@@ -16,12 +16,12 @@ from app.core import adjuntos, storage
 from app.core.adjuntos import MimeAdjunto
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
-from app.modules.pqr.errores import AdjuntoNoEncontrado, PqrNoEncontrada
+from app.modules.pqr import consulta
+from app.modules.pqr.errores import AdjuntoNoEncontrado
 from app.modules.pqr.esquemas import AdjuntoPqrOut, UrlAdjuntoOut
 
 SEGUNDOS_URL: Final = 300
 
-_EXISTE = text("select 1 from app.pqr where id = :p")
 _ARCHIVO = text(
     "select archivo_ruta, archivo_mime from app.pqr_movimientos"
     " where id = :m and pqr_id = :p and archivo_ruta is not null"
@@ -36,11 +36,8 @@ def guardar(s: Session, principal: Principal, pqr_id: uuid.UUID, datos: bytes) -
     """Sube el archivo y devuelve su huella y su tipo (404; 413; 422 ARCHIVO_INVALIDO). `datos` trae a lo
     sumo `MAX_BYTES_PDF` + 1 bytes. Exige una sesión sin transacción de la ruta: cierra la suya antes de
     hablar con Storage, que puede tardar."""
-    fijar_contexto(s, principal)
-    existe = s.execute(_EXISTE, {"p": pqr_id}).scalar()
+    consulta.exigir_existente(s, principal, pqr_id)
     s.commit()
-    if existe is None:
-        raise PqrNoEncontrada()
     mime = adjuntos.reconocer(datos)
     sha256 = hashlib.sha256(datos).hexdigest()
     storage.subir(adjuntos.bucket(mime), ruta(pqr_id, sha256, mime), datos, mime)
