@@ -108,6 +108,7 @@ const CIERRE_VACIO = {
   sin_resolver: [],
   retornados: [],
   faltantes: [],
+  siniestrados: [],
   asignados_sin_recoger: [],
   recaudo: null,
   recaudo_total: null,

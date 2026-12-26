@@ -1,7 +1,6 @@
 """Cada cifra del tablero es el total de la lista que abre (fase 4.3, plan 12; D-06 a D-08; ADR-037 §9)."""
 
 import uuid
-from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -18,8 +17,9 @@ from app.modules.operacion import consulta
 from app.modules.operacion.esquemas import ResumenOperacionOut
 from app.modules.operacion.resumen import resumen
 from app.modules.pqr import servicio
+from app.modules.pqr.consulta import FiltrosPqr, lista
 from app.modules.pqr.esquemas import PqrIn
-from app.modules.pqr.filtros import contar_por_plazo
+from app.modules.pqr.filtros import FiltroPlazoPqr
 from tests.envios.conftest import UBICACION, de_usuario, hoja_de, llevar_a_ruta, nuevo_evento, payload_rutas
 from tests.fabricas_devoluciones import sembrar_por_devolver
 from tests.fabricas_rutas import ActoresRutas
@@ -125,9 +125,10 @@ def _totales_de_las_listas(t: Tablero, cuenta_id: uuid.UUID | None, ahora: datet
     def novedades(**filtros: Any) -> int:
         return len(listar_novedades(t.s, t.coordinador, cuenta_id=cuenta_id, ahora=ahora, **filtros))
 
-    pqr: Callable[[str], int] = lambda campo: sum(  # noqa: E731
-        getattr(f, campo) for f in contar_por_plazo(t.s, cuenta_id=cuenta_id, hoy=_hoy(ahora))
-    )
+    def pqr(plazo: FiltroPlazoPqr) -> int:
+        filtros = FiltrosPqr(plazo=plazo, cuenta_id=cuenta_id)
+        return lista(t.s, t.coordinador, filtros, 0, 1, hoy=_hoy(ahora)).total
+
     return {
         "vencidos": pendientes(plazo="vencidos"),
         "vencidos_sin_asignar": pendientes(plazo="vencidos", asignacion="sin_asignar"),
