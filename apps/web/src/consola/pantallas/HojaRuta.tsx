@@ -25,10 +25,12 @@ import {
   textoErrorRutas,
   textoIntentosAgotados,
 } from "../lib/textosRutas";
+import { TEXTOS_PLAZO } from "../lib/textosOperacion";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { CierreRuta } from "./CierreRuta";
 import { AvisosHoja, DialogoCambiarVehiculo, DialogoMover, DialogoSalida } from "./DialogosRutas";
+import { PlazoEntrega } from "./Envio";
 
 // Detalle de la hoja de ruta (R40, D-06, D-07, D-09..D-14, D-17). Se arma solo por escaneo: la API identifica el bulto,
 // dice si se puede asignar, calcula los avisos (zona, vencimiento, capacidad, otra hoja) y las cifras «N de M»; la
@@ -407,7 +409,7 @@ function TarjetaLectura({
 
       {asignable ? (
         <>
-          {r.avisos.map((a) => (
+          {avisosVisibles(r).map((a) => (
             <Aviso key={a} tipo="alerta">
               {textoAviso(a, r)}
             </Aviso>
@@ -463,12 +465,41 @@ function tituloLectura(r: LecturaOut, asignado: Asignado | null, fallo: string |
   return fallo ? "El bulto no se asignó." : "Asignando el bulto…";
 }
 
+/**
+ * Los avisos que el semáforo no dice ya (4.3, D-14): «Envío vencido» sale siempre que haya semáforo y «vence hoy» solo
+ * con «Por vencer»; en verde se conserva, porque con pocas horas de amarillo vence esta noche y aún sale en verde.
+ */
+function avisosVisibles(r: LecturaOut): LecturaOut["avisos"] {
+  return r.avisos.filter((a) => !(a === "VENCIDO" && r.nivel) && !(a === "VENCE_HOY" && r.nivel === "alerta"));
+}
+
 /** Texto de un aviso de la lectura con las cifras o la hoja que manda la API (no se calcula nada aquí). */
 function textoAviso(a: LecturaOut["avisos"][number], r: LecturaOut): string {
   const base = TEXTO_AVISO_ASIGNACION[a] ?? a;
   if (a === "CAPACIDAD_SUPERADA" && r.ocupacion) return `${base} (${r.ocupacion})`;
   if (a === "OTRA_HOJA" && r.otra_hoja) return `${base} (${r.otra_hoja.repartidor_nombre})`;
   return base;
+}
+
+/**
+ * El plazo de un bulto, contra el `calculado_en` de la respuesta que lo trae (nunca el reloj del equipo): `SemaforoPlazo`
+ * con nivel; si no, «Sin plazo» o «—».
+ */
+function PlazoBulto({
+  bulto,
+  calculadoEn,
+  compacto,
+}: {
+  bulto: Pick<BultoHoja, "fecha_limite" | "nivel">;
+  calculadoEn: string | null | undefined;
+  compacto?: boolean;
+}) {
+  return (
+    <PlazoEntrega
+      envio={{ fecha_limite: bulto.fecha_limite ?? null, nivel: bulto.nivel, calculado_en: calculadoEn }}
+      compacto={compacto}
+    />
+  );
 }
 
 function DatosBulto({ leido }: { leido: LecturaOut }) {
@@ -481,6 +512,13 @@ function DatosBulto({ leido }: { leido: LecturaOut }) {
         <Dato etiqueta="Municipio" valor={leido.municipio ?? leido.municipio_codigo ?? "—"} />
         <Dato etiqueta="Estado del bulto" valor={leido.estado_bulto ? textoEstadoOperativo(leido.estado_bulto) : "—"} />
       </dl>
+      {leido.nivel ? (
+        <PlazoBulto bulto={leido} calculadoEn={leido.calculado_en} />
+      ) : (
+        <p className="text-base text-ink">
+          {TEXTOS_PLAZO.etiqueta}: <PlazoBulto bulto={leido} calculadoEn={leido.calculado_en} />
+        </p>
+      )}
       {leido.en_esta_hoja ? (
         <p className="text-base font-bold text-ink">{`${leido.en_esta_hoja} bultos del envío en esta hoja`}</p>
       ) : null}
@@ -578,6 +616,11 @@ function BultosHoja({ hoja, puedeDesasignar }: { hoja: Hoja; puedeDesasignar: bo
     { clave: "cuenta", titulo: "Cuenta", celda: (b) => b.cuenta },
     { clave: "municipio", titulo: "Municipio", celda: (b) => b.municipio ?? "—" },
     { clave: "estado", titulo: "Estado", celda: (b) => textoEstadoOperativo(b.estado) },
+    {
+      clave: "plazo",
+      titulo: TEXTOS_PLAZO.etiqueta,
+      celda: (b) => <PlazoBulto bulto={b} calculadoEn={hoja.calculado_en} compacto />,
+    },
     ...(conAccion
       ? [
           {
