@@ -1041,9 +1041,9 @@ Plans:
 - [x] 04.3-10-PLAN.md — (ola 4) siniestro desde la PQR (API)
 - [x] 04.3-11-PLAN.md — (ola 4) consulta de indicadores por rango y cuenta (API)
 - [x] 04.3-12-PLAN.md — (ola 3) pendientes, contador y resumen del tablero (API)
-- [ ] 04.3-13-PLAN.md — (ola 5) lista y rutas de PQR
+- [x] 04.3-13-PLAN.md — (ola 5) lista y rutas de PQR
 - [x] 04.3-14-PLAN.md — (ola 4) plazo y PQR en el detalle del envío (API)
-- [ ] 04.3-15-PLAN.md — (ola 5) Excel de indicadores
+- [x] 04.3-15-PLAN.md — (ola 5) Excel de indicadores
 - [x] 04.3-16-PLAN.md — (ola 3) R54 de punta a punta, del teléfono al Excel
 - [x] 04.3-17-PLAN.md — (ola 3) plazo en la hoja de ruta y en la ruta del teléfono (API)
 - [ ] 04.3-18-PLAN.md — (ola 6) rutas de operación y cobertura exigida
