@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PqrDetalle } from "../lib/consultas";
 import { comprimirFoto } from "../lib/foto";
 import { renderConConsulta } from "../lib/prueba";
-import { DialogoReabrir, DialogoResponder } from "./DialogosPqr";
+import { DialogoReabrir, DialogoResponder, DialogoSiniestro } from "./DialogosPqr";
 
 const GET = vi.fn();
 const POST = vi.fn();
@@ -275,5 +275,127 @@ describe("Reabrir PQR", () => {
     const [a, b] = claves(REAPERTURA);
     expect(a).toBe(b);
     expect(campo("Qué pide")).toHaveValue("No está conforme");
+  });
+});
+
+describe("Declarar siniestro", () => {
+  const RUTA = "/api/v1/pqr/{pqr_id}/siniestro";
+  const bultos = [
+    { id: "b1", codigo: "BUL-1" },
+    { id: "b2", codigo: "BUL-2" },
+  ];
+  const declarar = (valorDeclarado: string | null = null, siniestrables = bultos) =>
+    renderConConsulta(
+      <DialogoSiniestro
+        pqr={ficha({ valor_declarado: valorDeclarado, envio: { bultos_siniestrables: siniestrables } })}
+        alCerrar={alCerrar}
+        alHecho={alHecho}
+      />,
+    );
+  const marcar = (codigo: string) => userEvent.click(dialogo().getByRole("checkbox", { name: codigo }));
+  const valor = (codigo: string) => `Valor cobrado por la cuenta (${codigo})`;
+
+  it("nada marcado al abrir, ni con un solo bulto, y sin campo de valor", () => {
+    declarar("120000.00", [bultos[0]!]);
+    expect(dialogo().getByRole("checkbox", { name: "BUL-1" })).not.toBeChecked();
+    expect(dialogo().queryByLabelText(/Valor cobrado/)).not.toBeInTheDocument();
+    expect(
+      dialogo().getByText("Los bultos marcados quedan siniestrados. Solo se cambia con una corrección."),
+    ).toBeInTheDocument();
+    expect(
+      dialogo().getByText("Si la cuenta aún no lo ha cobrado, deja la investigación abierta y decláralo después."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["120000.00", "$ 120.000"],
+    ["120000.50", "$ 120.000,50"],
+  ])("el declarado %s se dice en la ayuda y no se copia", async (declarado, texto) => {
+    declarar(declarado);
+    await marcar("BUL-1");
+    expect(campo(valor("BUL-1"))).toHaveValue("");
+    expect(campo(valor("BUL-1"))).toHaveAccessibleDescription(
+      `Valor declarado: ${texto}. No es el valor cobrado.`,
+    );
+    expect(dialogo().queryByRole("button", { name: /copiar|usar/i })).not.toBeInTheDocument();
+  });
+
+  it("señala cada falta: bulto, valor de cada marcado y motivo", async () => {
+    declarar();
+    await tocar("Declarar siniestro");
+    expect(dialogo().getByText("Marca al menos un bulto.")).toBeInTheDocument();
+    expect(dialogo().getByText("Escribe al menos 10 caracteres.", { selector: "[id$=error]" })).toBeInTheDocument();
+    await marcar("BUL-1");
+    await marcar("BUL-2");
+    escribir(valor("BUL-1"), "1.500");
+    escribir("Motivo", "Se perdió en la ruta");
+    await tocar("Declarar siniestro");
+    for (const codigo of ["BUL-1", "BUL-2"]) {
+      expect(campo(valor(codigo))).toHaveAccessibleDescription("Escribe el valor en pesos, solo números.");
+    }
+    expect(POST).not.toHaveBeenCalled();
+  });
+
+  it("manda un valor por bulto marcado, con 0 válido, y avisa que la PQR sigue sin cerrar", async () => {
+    declarar("120000.00");
+    await marcar("BUL-1");
+    await marcar("BUL-2");
+    escribir(valor("BUL-1"), "0");
+    escribir(valor("BUL-2"), "85000");
+    escribir("Motivo", "  Se perdió en la ruta  ");
+    await tocar("Declarar siniestro");
+    await waitFor(() =>
+      expect(alHecho).toHaveBeenCalledWith(
+        "Siniestro declarado. La PQR sigue sin cerrar hasta registrar la respuesta.",
+      ),
+    );
+    expect(llamadas(RUTA)[0].body).toEqual({
+      version: 3,
+      motivo: "Se perdió en la ruta",
+      bultos: [
+        { bulto_id: "b1", valor_cobrado: "0" },
+        { bulto_id: "b2", valor_cobrado: "85000" },
+      ],
+    });
+  });
+
+  it("un bulto desmarcado no viaja", async () => {
+    declarar();
+    await marcar("BUL-1");
+    await marcar("BUL-2");
+    escribir(valor("BUL-1"), "1000");
+    await marcar("BUL-1");
+    escribir(valor("BUL-2"), "2000");
+    escribir("Motivo", "Se perdió en la ruta");
+    await tocar("Declarar siniestro");
+    await waitFor(() => expect(alHecho).toHaveBeenCalled());
+    expect(llamadas(RUTA)[0].body.bultos).toEqual([{ bulto_id: "b2", valor_cobrado: "2000" }]);
+  });
+
+  it.each([
+    [undefined, "No pudimos declarar el siniestro. Revisa la conexión e inténtalo de nuevo."],
+    [
+      "SINIESTRO_NO_ADMITIDO",
+      "No se puede declarar el siniestro: la PQR o el bulto ya no lo admiten. Revisa cómo quedó.",
+    ],
+  ])("fallo %s: conserva todo y repite con la misma clave", async (codigo, texto) => {
+    POST.mockImplementation(async () => {
+      if (!codigo) throw new TypeError("red");
+      return rechazo(codigo, 409);
+    });
+    declarar();
+    await marcar("BUL-2");
+    escribir(valor("BUL-2"), "85000");
+    escribir("Motivo", "Se perdió en la ruta");
+    await tocar("Declarar siniestro");
+    expect(await dialogo().findByText(texto)).toBeInTheDocument();
+    expect(dialogo().getByRole("checkbox", { name: "BUL-2" })).toBeChecked();
+    expect(campo(valor("BUL-2"))).toHaveValue("85000");
+    expect(campo("Motivo")).toHaveValue("Se perdió en la ruta");
+    await tocar("Declarar siniestro");
+    await waitFor(() => expect(llamadas(RUTA)).toHaveLength(2));
+    const [a, b] = claves(RUTA);
+    expect(a).toBe(b);
+    expect(alHecho).not.toHaveBeenCalled();
   });
 });

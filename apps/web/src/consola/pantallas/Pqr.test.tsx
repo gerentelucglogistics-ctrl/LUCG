@@ -513,3 +513,58 @@ describe("Detalle de la PQR: responder y reabrir", () => {
     expect(await screen.findByText("PQR reabierta. Se responde hasta el 19 ene 2027.")).toBeInTheDocument();
   });
 });
+
+describe("Detalle de la PQR: declarar siniestro", () => {
+  const dialogo = () => within(screen.getByRole("dialog"));
+  const reclamo = (bultos: { id: string; codigo: string }[], acciones: string[]) =>
+    ficha({
+      clase: "RECLAMO",
+      motivo_reclamo: "PERDIDA",
+      envio: { ...envioDePqr, estado_nombre: "En ruta", bultos_siniestrables: bultos },
+      acciones_permitidas: acciones,
+    });
+  const conPermisos = (permisos: string[]) => {
+    const previa = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string) => (ruta === "/api/v1/yo" ? { data: { permisos } } : previa(ruta)));
+  };
+
+  it("desde «Investigación» declara y avisa que la PQR sigue sin cerrar", async () => {
+    pqr = reclamo([{ id: "b1", codigo: "BUL-1" }], ["NOTA", "SINIESTRO"]);
+    POST.mockImplementation(async () => {
+      pqr = { ...reclamo([], ["NOTA"]), version: 2 };
+      return { data: pqr };
+    });
+    montar();
+    await titulo();
+    await userEvent.click(within(seccion("Investigación")).getByRole("button", { name: "Declarar siniestro" }));
+    await userEvent.click(dialogo().getByRole("checkbox", { name: "BUL-1" }));
+    fireEvent.change(dialogo().getByLabelText("Valor cobrado por la cuenta (BUL-1)"), { target: { value: "5000" } });
+    fireEvent.change(dialogo().getByRole("textbox", { name: "Motivo" }), {
+      target: { value: "Se perdió en la ruta" },
+    });
+    await userEvent.click(dialogo().getByRole("button", { name: "Declarar siniestro" }));
+    expect(
+      await screen.findByText("Siniestro declarado. La PQR sigue sin cerrar hasta registrar la respuesta."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+  });
+
+  it("sin bultos que lo admitan, en vez del botón lo dice", async () => {
+    pqr = reclamo([], ["NOTA"]);
+    conPermisos(["envios.siniestro"]);
+    montar();
+    await titulo();
+    expect(await screen.findByText("El envío está En ruta: ya no admite un siniestro.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Declarar siniestro" })).not.toBeInTheDocument();
+  });
+
+  it("sin el permiso no sale ni el botón ni el aviso", async () => {
+    pqr = reclamo([], ["NOTA"]);
+    conPermisos([]);
+    montar();
+    await titulo();
+    await waitFor(() => expect(pedidos("/api/v1/yo")).toHaveLength(1));
+    expect(screen.queryByText(/ya no admite un siniestro/)).not.toBeInTheDocument();
+  });
+});
