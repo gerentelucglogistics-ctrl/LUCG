@@ -145,6 +145,9 @@ Cuatro casos que fijan la regla:
   rescataría unos días seguidos que ya se habían roto.
 - Un error está corregido solo si la corrección es posterior a la última causa ERROR_PLATAFORMA vigente de ese día: si después
   de corregido se anota otro error ese día, **vuelve a quedar sin corregir**.
+- **El reinicio no depende de que la diferencia siga** (aclarado el 2026-12-26). Al arreglar el fallo, la medición siguiente
+  puede salir sin esa diferencia y el día, «Sin diferencias»; su efecto sigue siendo REINICIA (D-08). Por eso el error de un
+  día se lee de **todas** sus causas cuya última versión sea ERROR_PLATAFORMA, estén o no en la medición vigente.
 - Se puede anotar la misma causa a todas las diferencias sin causa de un filtro, en una transacción, con
   `Idempotency-Key`; si el día se midió de nuevo, no se anota nada.
 
