@@ -17,6 +17,7 @@ from app.core.observabilidad import iniciar_sentry
 from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
 from app.modules.conectores.imile.servicio import COMPLETADAS, marcar_fallida, procesar_importacion
+from app.modules.cruce import medicion as cruce
 from app.modules.devoluciones import lotes as lotes_devolucion
 from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion import cargos_servicio
@@ -123,8 +124,9 @@ def procesar_importacion_imile(context: procrastinate.JobContext, importacion_id
     dejarlo entre las variables del frame.
 
     Terminada (COMPLETADA o COMPLETADA_CON_ERRORES, de llegada o de entregas), encola el recalculo de calidad
-    de los días afectados (D-11) y la generación de cargos de su cuenta (D-03 de 1.4); un fallo al encolar
-    no cambia el resultado de la importación (Pitfall 6).
+    de los días afectados (D-11), la generación de cargos de su cuenta (D-03 de 1.4) y la lectura de su
+    original para el cruce (D-06 de 4.4); un fallo al encolar no cambia el resultado de la importación
+    (Pitfall 6).
     """
     id_ = uuid.UUID(importacion_id)
 
@@ -137,6 +139,7 @@ def procesar_importacion_imile(context: procrastinate.JobContext, importacion_id
         if estado in COMPLETADAS:
             _encadenar_calidad(id_)
             _encadenar_cargos(id_)
+            _encadenar_cruce(id_)
         return
     if not fallo.reintentable or context.job.attempts + 1 >= MAX_INTENTOS_IMPORTACION:
         with SessionLocal() as s2:
@@ -379,6 +382,81 @@ def reconciliar_cargos(context: procrastinate.JobContext, timestamp: int) -> Non
     _, fallo = _sin_valores(reconciliar)
     if fallo is not None:
         raise fallo
+
+
+# --- cruce diario (D-06 de 4.4, ADR-038) ------------------------------------------------------------------
+
+
+@app.task(
+    name="leer_archivo_cruce",
+    retry=_ReintentoImportacion(max_attempts=_REINTENTOS_CALIDAD, wait=_ESPERA_REINTENTO_S),
+)
+def leer_archivo_cruce(importacion_id: str) -> None:
+    """Relee el original de la importación (`cruce.medicion.leer_archivo`) y, confirmado, encola la medición
+    de cada día que toca. Repetirlo no duplica nada. Un error sale solo con su código (`FalloImportacion`)."""
+    id_ = uuid.UUID(importacion_id)
+
+    def leer() -> None:
+        with SessionLocal() as s:
+            fijar_contexto(s, None)
+            cuenta = calidad_servicio.cuenta_de_importacion(s, id_)
+            dias = cruce.leer_archivo(s, id_)
+            s.commit()
+        for dia in dias:
+            encolar_medicion(cuenta, dia, "ARCHIVO_ENTREGAS")
+
+    _, fallo = _sin_valores(leer)
+    if fallo is not None:
+        raise fallo
+
+
+@app.task(
+    name="medir_cruce",
+    retry=_ReintentoImportacion(max_attempts=_REINTENTOS_CALIDAD, wait=_ESPERA_REINTENTO_S),
+)
+def medir_cruce(cuenta_id: str, dia: str, motivo: str) -> None:
+    """Mide (cuenta, día de Bogotá) sobre una sola foto de la base. Sin cambios, no agrega medición. Un error
+    sale solo con su código (`FalloImportacion`)."""
+
+    def medir() -> None:
+        with diario.sesion_de_foto() as s:
+            cruce.medir_dia(s, uuid.UUID(cuenta_id), date.fromisoformat(dia), motivo=motivo)
+
+    _, fallo = _sin_valores(medir)
+    if fallo is not None:
+        raise fallo
+
+
+def encolar_medicion(cuenta_id: uuid.UUID, dia: date, motivo: str) -> bool:
+    """Encola `medir_cruce`; True si encoló.
+
+    `lock` y `queueing_lock` = `cruce:{cuenta}:{día}`: un día ya en cola no se duplica y dos mediciones del
+    mismo día no corren a la vez.
+    """
+    k = f"cruce:{cuenta_id}:{dia.isoformat()}"
+    try:
+        medir_cruce.configure(lock=k, queueing_lock=k).defer(
+            cuenta_id=str(cuenta_id), dia=dia.isoformat(), motivo=motivo
+        )
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+def _encadenar_cruce(importacion_id: uuid.UUID) -> None:
+    """Encola la lectura del original para el cruce; nunca falla (Pitfall 6).
+
+    Un error se reporta a Sentry solo con el nombre de su tipo.
+    """
+    k = f"cruce_archivo:{importacion_id}"
+    try:
+        leer_archivo_cruce.configure(lock=k, queueing_lock=k).defer(importacion_id=str(importacion_id))
+    except AlreadyEnqueued:
+        pass
+    except Exception as e:
+        sentry_sdk.capture_message(
+            f"cruce: no se pudo encolar la lectura del original ({type(e).__name__})", level="warning"
+        )
 
 
 # --- actas de recepción y su correo (D-11..D-13 de 2.3) ---------------------------------------------------

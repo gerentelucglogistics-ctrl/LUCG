@@ -442,6 +442,7 @@ def test_calidad_encolado_falla_no_tumba_la_importacion(
 
     monkeypatch.setattr(worker, "encolar_recalculo", encolar)
     monkeypatch.setattr(worker, "encolar_cargos", lambda _c: True)  # el de cargos tiene su propia prueba
+    monkeypatch.setattr(worker, "_encadenar_cruce", lambda _i: None)
     monkeypatch.setattr(worker.sentry_sdk, "capture_message", lambda m, **kw: avisos.append((m, kw)))
     importacion_id = _crear_con(cuenta_confirmada, fixture_bytes("entregas_dia.xlsx"))
 
@@ -618,6 +619,7 @@ def test_cargos_encolado_falla_no_tumba_la_importacion(
 
     monkeypatch.setattr(worker, "encolar_recalculo", lambda _c, _d: 0)
     monkeypatch.setattr(worker, "encolar_cargos", encolar)
+    monkeypatch.setattr(worker, "_encadenar_cruce", lambda _i: None)
     monkeypatch.setattr(worker.sentry_sdk, "capture_message", lambda m, **kw: avisos.append((m, kw)))
     importacion_id = _crear_con(cuenta_confirmada, fixture_bytes("entregas_dia.xlsx"))
 
