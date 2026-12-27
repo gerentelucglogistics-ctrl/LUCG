@@ -67,6 +67,10 @@ for url in "$API_URL" "$SUPABASE_URL"; do
     case "$host" in localhost|127.0.0.1) ;; *) prohibido "en local las URL son de esta máquina" ;; esac
   fi
 done
+# El puerto distingue el Supabase de LUCG (supabase/config.toml) del de otro proyecto en la misma máquina.
+if [ "$ENTORNO" = "local" ]; then
+  [[ "$SUPABASE_URL" =~ ^http://(localhost|127\.0\.0\.1):55321/?$ ]] || prohibido "el Supabase local de LUCG usa el puerto 55321"
+fi
 if [ "$ENTORNO" = "dev" ]; then
   [[ "$(minusculas "$API_URL")" == *dev* ]] || prohibido "la URL de la API no es de dev"
 fi

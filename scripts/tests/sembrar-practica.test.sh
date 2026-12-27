@@ -105,7 +105,7 @@ correr() {
   shift
   (cd "$tmp/vacio" && env -i PATH="$tmp/bin:$PATH" HOME="$HOME" FALSO_ESTADO="$tmp/estado" FALSO_HOY="2026-12-10" \
     FALSO_TOKEN="$TOKEN" FALSO_CUERPO="$CUERPO" \
-    API_URL="http://localhost:8000" SUPABASE_URL="http://127.0.0.1:54321" SUPABASE_PUBLISHABLE_KEY="$PUBLICABLE" \
+    API_URL="http://localhost:8000" SUPABASE_URL="http://127.0.0.1:55321" SUPABASE_PUBLISHABLE_KEY="$PUBLICABLE" \
     E2E_USER_ADMIN="$CORREO" E2E_PASS_ADMIN="$CLAVE" ${extra[@]+"${extra[@]}"} bash "$S" "$@") > "$tmp/out" 2>&1
 }
 
@@ -147,6 +147,8 @@ correr SUPABASE_URL="https://x.supabase.example.test" -- local "$SALIDA"; espera
 sin_llamadas "local con Supabase remoto"
 correr API_URL="http://localhost@api.example.test" -- local "$SALIDA"; espera "usuario en la URL" 3 $?
 sin_llamadas "usuario en la URL"
+correr SUPABASE_URL="http://127.0.0.1:54321" -- local "$SALIDA"; espera "Supabase local de otro proyecto" 3 $?
+sin_llamadas "Supabase local de otro proyecto"
 correr -- staging "$SALIDA"; espera "entorno desconocido" 2 $?; sin_llamadas "entorno desconocido"
 
 # --- uso -------------------------------------------------------------------------------------------------------------
