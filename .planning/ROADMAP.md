@@ -1066,14 +1066,91 @@ Plans:
 ### Phase 4.4: Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
 
 **Hito**: H4 Cierre del MVP
-**Goal**: Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
+**Goal**: Dejar construido y ensayado en dev todo lo que necesita el arranque real: cruce diario independiente contra los archivos de IMILE, copias cifradas con restauración probada, guías y práctica por rol, y runbook de arranque. El inicio real, el piloto y los diez días los ejecutan personas con el runbook (D-01, D-20)
 **Depends on**: Phase 4.3
-**Requirements**: TBD (hito H4: R50–R54)
+**Requirements**: N03 (parcial: copias y restauración probadas en dev; faltan credenciales de prod y la prueba trimestral), N07, N01 (medido para el cruce, sigue pendiente). Hito H4: R50–R54 no se cierran aquí
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 4.4. Compuerta del hito H4: diez días de conciliación sin diferencias; MVP en prod.
+  1. Al terminar cada importación de IMILE, el cruce compara el archivo original, leído por otra vía, con la plataforma y con lo que registraron bodega y repartidores; quitar una entrega de la plataforma la hace aparecer como diferencia (D-06).
+  2. El coordinador ve en «Cruce diario» cada día, sus diferencias por guía y el avance; anota y corrige causas sin perder lo anterior (D-07, D-09).
+  3. Los diez días cuentan desde el inicio registrado: un día sin movimiento no suma ni interrumpe, y un error de la plataforma los hace volver a empezar el día siguiente a su corrección (D-08, D-10).
+  4. Las entregas sin hoja de ruta van aparte siempre y el reconteo corre sin enviar correos a IMILE (D-06, D-14).
+  5. La base se copia a diario y los archivos que falten también, cifrados para dos llaves, con un interruptor para cada copia y aviso si algo falla (D-16 a D-18).
+  6. Una copia de dev se restauró en una base aparte, con conteos comparados y tiempo medido (D-19).
+  7. Hay una guía en PDF por rol y una siembra de práctica repetible en dev, y cada guía se siguió sin salirse del texto (D-11, D-12).
+  8. El ensayo completo pasa en dev, el runbook de arranque dice quién hace cada paso y la fase se promueve a prod (D-01 a D-05, D-13, D-15, D-20, D-21).
 
-**Plans**: TBD
+  Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. No frena H5 (D-20).
+
+**Plans**: 30 planes en 17 olas
+Plans:
+**Wave 1**
+- [ ] 04.4-01-PLAN.md — (ola 1) [BLOCKING] migraciones 0032 (cruce) y 0033 (rol de copias), RLS y tipos
+- [ ] 04.4-02-PLAN.md — (ola 1) ADR-038 y ADR-039, términos, permisos y notas legales
+- [ ] 04.4-03-PLAN.md — (ola 1) comprobaciones tempranas en dev: rol, vía de escritura, clave de Storage, red y Railway
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 04.4-04-PLAN.md — (ola 2) tajada trazadora: las entregas de un archivo, cruzadas y visibles en la consola
+- [ ] 04.4-05-PLAN.md — (ola 2) imagen y trabajo de copias, probados en local
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 04.4-06-PLAN.md — (ola 3) lector completo: llegadas, filas ilegibles y archivos con problemas
+- [ ] 04.4-07-PLAN.md — (ola 3) tres fuentes y su comparación
+- [ ] 04.4-08-PLAN.md — (ola 3) resultado del día y días seguidos, como función pura
+- [ ] 04.4-09-PLAN.md — (ola 3) servicio de copias en Railway (sin horario aún), despliegue condicionado y runbook; punto de control condicional
+- [ ] 04.4-10-PLAN.md — (ola 3) siembra de práctica repetible
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 04.4-11-PLAN.md — (ola 4) medición completa del día, con reconteo en memoria
+- [ ] 04.4-12-PLAN.md — (ola 4) restauración ensayada con un script
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 04.4-13-PLAN.md — (ola 5) medición automática: después de cada archivo y por barrido
+- [ ] 04.4-14-PLAN.md — (ola 5) lecturas de la API: avance, días, detalle, diferencias y causas
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 04.4-15-PLAN.md — (ola 6) escrituras de la API: causas, inicio y error corregido
+- [ ] 04.4-17-PLAN.md — (ola 6) volumen: 2.000 filas al día y dos meses de archivos
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 04.4-16-PLAN.md — (ola 7) cliente generado, consultas y textos de la consola
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 04.4-18-PLAN.md — (ola 8) diálogos del cruce y ancho de la lista paginada
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 04.4-19-PLAN.md — (ola 9) lista «Cruce diario» con el avance de los diez días
+- [ ] 04.4-20-PLAN.md — (ola 9) cruce de un día: comparación, diferencias e historial
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 04.4-21-PLAN.md — (ola 10) prueba de punta a punta del cruce
+- [ ] 04.4-25-PLAN.md — (ola 10) runbook de arranque y corrección del de restauración
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 04.4-22-PLAN.md — (ola 11) generador de guías y guía de coordinación
+- [ ] 04.4-24-PLAN.md — (ola 11) compuerta de la fase: arranque, días simulados y jornada con registros propios
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 04.4-23-PLAN.md — (ola 12) guías de bodega y del repartidor
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 04.4-26-PLAN.md — (ola 13) revisión final y suite local desde cero
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 04.4-27-PLAN.md — (ola 14) ciclo 1 en dev, comprobaciones y jornada con registros propios
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [ ] 04.4-28-PLAN.md — (ola 15) credenciales, horario y copias en dev, y restauración ensayada con una copia de dev; punto de control condicional
+
+**Wave 16** *(blocked on Wave 15 completion)*
+- [ ] 04.4-29-PLAN.md — (ola 16) ensayo completo en dev, guías seguidas paso a paso y contraste al día siguiente
+
+**Wave 17** *(blocked on Wave 16 completion)*
+- [ ] 04.4-30-PLAN.md — (ola 17) trazabilidad, ciclo 2 y promoción a prod; punto de control condicional
+
+**Cross-cutting constraints:**
+- Ningún paso se parte entre páginas y ninguna guía pasa de su máximo de páginas
+- Ningún texto de una captura mide menos de 10px en la página
 
 ### Phase 5.1: Tarifas con historial
 
