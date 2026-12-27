@@ -1,0 +1,15 @@
+{
+ "ancho": 665,
+ "alto": 180,
+ "textoMinimo": 14,
+ "texto": "1173 envíos por atender: los vencidos y los que están por vencer sin asignar Cuenta IMILE Práctica Plazo Todos Estado Todos Asignación Todas Limpiar filtros",
+ "controles": [
+  {
+   "x": 268,
+   "y": 40,
+   "ancho": 240,
+   "alto": 44,
+   "lado": "derecha"
+  }
+ ]
+}

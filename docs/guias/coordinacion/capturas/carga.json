@@ -1,0 +1,22 @@
+{
+ "ancho": 752,
+ "alto": 308,
+ "textoMinimo": 14,
+ "texto": "1173 envíos por atender: los vencidos y los que están por vencer sin asignar Carga de archivos IMILE Cargar Se aceptan dos tipos de archivo de IMILE: Archivo de llegada y Archivo de entregas. Subir el mismo archivo dos veces no duplica nada. Arrastra aquí el archivo de IMILE (.xlsx) o selecciónalo Seleccionar archivo",
+ "controles": [
+  {
+   "x": 291,
+   "y": 226,
+   "ancho": 169,
+   "alto": 44,
+   "lado": "izquierda"
+  },
+  {
+   "x": 657,
+   "y": 16,
+   "ancho": 79,
+   "alto": 44,
+   "lado": "izquierda"
+  }
+ ]
+}

@@ -16,8 +16,8 @@ const LOGO = path.join(RAIZ, "brand/LUCG_Logistics_logo.svg");
 /** Código de la consola, de la app y de sus componentes: ahí debe existir cada botón que la guía escribe entre «». */
 const CODIGO = ["apps/web/src", "apps/driver/src", "packages/ui/src"];
 
-const CARTA = { ancho: 216, alto: 279, margen: 48, pie: 56, letraPie: 14 };
-const A6 = { ancho: 105, alto: 148, margen: 16, pie: 32, letraPie: 10 };
+const CARTA = { ancho: 216, alto: 279, margen: 48, pie: 56, letraPie: 14, escala: 0.75 };
+const A6 = { ancho: 105, alto: 148, margen: 16, pie: 32, letraPie: 10, escala: 1 };
 const ROLES = {
   coordinacion: { archivo: "guia-coordinacion.pdf", titulo: "Guía de coordinación", para: "coordinación", maximo: 6, ...CARTA },
   bodega: { archivo: "guia-bodega.pdf", titulo: "Guía de bodega", para: "bodega", maximo: 4, ...CARTA },
@@ -81,7 +81,7 @@ async function armar(navegador, rol) {
   await page.goto(pathToFileURL(fuente(rol)).href, { waitUntil: "load" });
   await page.addStyleTag({ content: estilos(g) });
   const informe = await page.evaluate(
-    async ({ json, logo, version, para, minimo }) => {
+    async ({ json, logo, version, para, minimo, escala }) => {
       const problemas = [];
       for (const e of document.querySelectorAll("img[data-logo]")) e.src = logo;
       for (const e of document.querySelectorAll("[data-version]")) e.textContent = `Para ${para} · Versión ${version}`;
@@ -105,7 +105,7 @@ async function armar(navegador, rol) {
 
         const lienzo = document.createElement("div");
         lienzo.className = "lienzo";
-        lienzo.style.width = `${datos.ancho}px`;
+        lienzo.style.width = `${datos.ancho * escala}px`;
         img.replaceWith(lienzo);
         lienzo.append(img);
         datos.controles.slice(0, marcas.length).forEach((c, i) => {
@@ -152,6 +152,7 @@ async function armar(navegador, rol) {
       version: new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", dateStyle: "long" }).format(new Date()),
       para: g.para,
       minimo: MIN_TEXTO_PX,
+      escala: g.escala,
     },
   );
   return { page, informe };

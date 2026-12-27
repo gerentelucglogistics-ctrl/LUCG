@@ -1,0 +1,15 @@
+{
+ "ancho": 368,
+ "alto": 146,
+ "textoMinimo": 14,
+ "texto": "Intentos agotados 1",
+ "controles": [
+  {
+   "x": 36,
+   "y": 33,
+   "ancho": 299,
+   "alto": 20,
+   "lado": "derecha"
+  }
+ ]
+}

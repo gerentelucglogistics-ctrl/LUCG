@@ -152,7 +152,7 @@ table {
 th,
 td {
   border-bottom: 1px solid var(--color-line);
-  padding: 4px 8px;
+  padding: 2px 8px;
   text-align: left;
   vertical-align: top;
 }
@@ -168,4 +168,19 @@ th {
   font-size: 1px;
   line-height: 1px;
   color: transparent;
+}
+
+/* Diálogos: el texto a la izquierda y la captura, angosta, a la derecha. */
+.paso.lado {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 16px;
+}
+
+.paso.lado > * + * {
+  margin-top: 0;
+}
+
+.paso.lado > div > * + * {
+  margin-top: 8px;
 }

@@ -1,0 +1,533 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { Locator, Page } from "@playwright/test";
+import { expect } from "./bypass";
+import { entrega, novedadAusente, rutaIniciada, custodia, subirComoRepartidor, telefonoDelRepartidor } from "./cierre-ruta-datos";
+import { apiConSesion, haySesion, testConSesion as test } from "./consola";
+import { importar, type Fila } from "./cruce-datos";
+import { registrarSalida } from "./driver-entrega-datos";
+import { escribir, hoyBogota } from "./recepcion-datos";
+import { asignarPorApi, crearHojaPorApi, elegir, fechaBogota, leerConLector, subirRelacion, type CorridaRutas } from "./rutas-datos";
+
+// Capturas de las guías en PDF (D-11; plan 04.4-22). Cada recorte queda en docs/guias/<rol>/capturas como PNG a 2x y un
+// JSON con su tamaño en px de CSS, el texto más pequeño, el texto visible y la caja de cada control: con eso
+// scripts/guias-pdf.cjs pone los números y comprueba la guía.
+//
+// SOLO contra la base local con datos ficticios (T-4.4-47, T-4.4-48): si la web o la API no son de esta máquina se salta
+// sin guardar nada. La siembra es `sembrar-practica.sh local`; lo que ella no trae (hoja en curso, novedad, conflicto,
+// conteo y un cruce con diferencias) se prepara aquí por la API y la segunda corrida del día lo reutiliza. Nada del
+// diálogo que se fotografía se guarda.
+
+const WEB = process.env.BASE_URL_WEB ?? "http://localhost:5173";
+const API = process.env.BASE_URL_API ?? "";
+const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
+const RAIZ = path.resolve(__dirname, "..");
+
+const NOMBRES = ["Repartidor Uno", "Repartidor Dos", "Repartidor Tres", "Repartidor Cuatro"];
+const CUENTA_PRACTICA = "IMILE Práctica";
+const CUENTA_TIENDA = "Tienda de Práctica";
+const CUENTA_CRUCE = "IMILE Práctica Cruce";
+const PLACA = "ZZP001";
+const RECAUDO = 25_000;
+
+test.use({ screenshot: "off", trace: "off", video: "off" });
+
+type Lado = "izquierda" | "derecha" | "arriba" | "abajo";
+type Control = { el: Locator; lado: Lado };
+
+/**
+ * Recorta la zona que cubren `zona` y guarda el PNG con su JSON. Las cajas de `controles` van relativas al recorte, en el
+ * orden en que la guía los numera.
+ */
+async function capturar(page: Page, rol: string, nombre: string, zona: Locator[], controles: Control[], margen = 16) {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  await page.mouse.move(0, 0);
+  const caja = async (l: Locator) => {
+    await expect(l).toBeVisible();
+    return (await l.boundingBox())!;
+  };
+  const cajas = [];
+  for (const z of zona) cajas.push(await caja(z));
+  const x = Math.max(0, Math.floor(Math.min(...cajas.map((c) => c.x)) - margen));
+  const y = Math.max(0, Math.floor(Math.min(...cajas.map((c) => c.y)) - margen));
+  const recorte = {
+    x,
+    y,
+    // Lo que una tabla ancha deja fuera de la pantalla no sale: se recorta en el borde.
+    width: Math.min(Math.ceil(Math.max(...cajas.map((c) => c.x + c.width)) + margen), page.viewportSize()!.width) - x,
+    height: Math.ceil(Math.max(...cajas.map((c) => c.y + c.height)) + margen) - y,
+  };
+  const marcas = [];
+  for (const { el, lado } of controles) {
+    const c = await caja(el);
+    expect(c.x >= x && c.x + c.width <= x + recorte.width, `${nombre}: un control queda fuera del recorte`).toBe(true);
+    marcas.push({
+      x: Math.round(c.x - x),
+      y: Math.round(c.y - y),
+      ancho: Math.round(c.width),
+      alto: Math.round(c.height),
+      lado,
+    });
+  }
+  // El texto que queda dentro del recorte: el más pequeño (para los 10px impresos) y todo junto (para el comprobador).
+  const { textoMinimo, texto } = await page.evaluate((r) => {
+    // Con un diálogo abierto, lo de atrás no cuenta.
+    const raiz = document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document.body;
+    const nodos = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+    const trozos: string[] = [];
+    let minimo = Infinity;
+    const anotar = (t: string, el: Element, c: DOMRect) => {
+      const dentro = c.right > r.x && c.left < r.x + r.width && c.bottom > r.y && c.top < r.y + r.height;
+      // Lo de un solo píxel es texto para el lector de pantalla.
+      if (!t.trim() || !dentro || c.width <= 1 || c.height <= 1) return;
+      const estilo = getComputedStyle(el);
+      if (estilo.visibility === "hidden" || estilo.opacity === "0") return;
+      trozos.push(t.trim());
+      minimo = Math.min(minimo, parseFloat(estilo.fontSize));
+    };
+    for (let n = nodos.nextNode(); n; n = nodos.nextNode()) {
+      const rango = document.createRange();
+      rango.selectNodeContents(n);
+      anotar(n.textContent ?? "", n.parentElement!, rango.getBoundingClientRect());
+    }
+    for (const campo of raiz.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+      anotar(campo.value || campo.placeholder, campo, campo.getBoundingClientRect());
+    }
+    return { textoMinimo: minimo, texto: trozos.join(" ") };
+  }, recorte);
+
+  const carpeta = path.join(RAIZ, "docs/guias", rol, "capturas");
+  fs.mkdirSync(carpeta, { recursive: true });
+  await page.screenshot({ path: path.join(carpeta, `${nombre}.png`), clip: recorte, animations: "disabled", caret: "hide" });
+  const datos = { ancho: recorte.width, alto: recorte.height, textoMinimo, texto, controles: marcas };
+  fs.writeFileSync(path.join(carpeta, `${nombre}.json`), `${JSON.stringify(datos, null, 1)}\n`);
+}
+
+/** Deja en la tabla solo las primeras `cuantas` filas que contengan `texto`: lo de otras corridas no sale en la captura. */
+async function soloFilas(tabla: Locator, texto: string, cuantas = 1) {
+  await expect(tabla.getByRole("row").filter({ hasText: texto }).first()).toBeVisible();
+  await tabla.evaluate(
+    (t, [buscado, n]) => {
+      let vistas = 0;
+      for (const fila of t.querySelectorAll<HTMLElement>("tbody tr")) {
+        if (!fila.innerText.includes(buscado as string) || vistas >= (n as number)) fila.style.display = "none";
+        else vistas += 1;
+      }
+    },
+    [texto, cuantas] as const,
+  );
+}
+
+/**
+ * Desplaza a la derecha la tabla que no cabe, como haría quien la usa; la primera columna queda fija. Las celdas que
+ * quedan a medias bajo esa columna se ocultan: un resto de palabra parecería texto cortado.
+ */
+const alFinal = (tabla: Locator) =>
+  tabla.evaluate((t) => {
+    for (let e = t.parentElement; e; e = e.parentElement) if (e.scrollWidth > e.clientWidth) e.scrollLeft = e.scrollWidth;
+    for (const fila of t.querySelectorAll("tr")) {
+      const [fija, ...resto] = [...fila.querySelectorAll<HTMLElement>("th, td")];
+      const borde = fija!.getBoundingClientRect().right;
+      for (const celda of resto) if (celda.getBoundingClientRect().left < borde - 1) celda.style.visibility = "hidden";
+    }
+  });
+
+const principal = (page: Page) => page.getByRole("main");
+const titulo = (page: Page, nombre: string | RegExp) => principal(page).getByRole("heading", { level: 1, name: nombre });
+const boton = (donde: Page | Locator, nombre: string | RegExp) => donde.getByRole("button", { name: nombre, exact: true });
+
+async function ir(page: Page, ruta: string, h1: string | RegExp) {
+  await page.goto(`/consola/${ruta}`);
+  await expect(titulo(page, h1)).toBeVisible({ timeout: 20_000 });
+}
+
+type Cuenta = { id: string; nombre: string };
+type Ficha = { id: string; nombre: string };
+type Hoja = { id: string; estado: string; repartidor_id: string };
+type BultoCierre = { guia: string; codigo_mostrado: string };
+type Cierre = { sin_resolver: BultoCierre[]; retornados: BultoCierre[]; recaudo: unknown[] };
+
+const credenciales = (i: number) => ({ email: `practica.repartidor${i + 1}@example.test`, password: CLAVE });
+/** Una clave por corrida: la siembra la vuelve a fijar en los usuarios de práctica. No se guarda ni se imprime. */
+const CLAVE = `Practica-${randomUUID()}`;
+
+/** `sembrar-practica.sh local --usuarios`: cuenta, repartidores, vehículo, archivos de IMILE y usuarios de práctica. */
+function sembrar(carpeta: string) {
+  let secreta = process.env.SUPABASE_SECRET_KEY;
+  if (!secreta) {
+    const estado = execFileSync("supabase", ["status", "-o", "env"], { cwd: RAIZ, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    secreta = estado.match(/^SECRET_KEY="?([^"\n]*)"?$/m)?.[1];
+  }
+  expect(Boolean(secreta), "no hay clave secreta del Supabase local").toBe(true);
+  const usuarios: Record<string, string> = {
+    PRACTICA_USER_COORDINADOR: "practica.coordinador@example.test",
+    PRACTICA_PASS_COORDINADOR: CLAVE,
+    PRACTICA_USER_BODEGA: "practica.bodega@example.test",
+    PRACTICA_PASS_BODEGA: CLAVE,
+  };
+  NOMBRES.forEach((_, i) => {
+    usuarios[`PRACTICA_USER_REPARTIDOR_${i + 1}`] = credenciales(i).email;
+    usuarios[`PRACTICA_PASS_REPARTIDOR_${i + 1}`] = CLAVE;
+  });
+  execFileSync("bash", ["scripts/sembrar-practica.sh", "local", carpeta, "--usuarios"], {
+    cwd: RAIZ,
+    stdio: "pipe",
+    timeout: 600_000,
+    env: {
+      ...process.env,
+      ...usuarios,
+      API_URL: API,
+      SUPABASE_URL: process.env.E2E_SUPABASE_URL,
+      SUPABASE_PUBLISHABLE_KEY: process.env.E2E_SUPABASE_PUBLISHABLE_KEY,
+      SUPABASE_SECRET_KEY: secreta,
+    },
+  });
+}
+
+const cuentas = (page: Page) => apiConSesion<Cuenta[]>(page, "GET", "/api/v1/cuentas");
+
+async function cuentaPorNombre(page: Page, nombre: string): Promise<string> {
+  const c = (await cuentas(page)).find((x) => x.nombre === nombre);
+  expect(c, `falta la cuenta ${nombre}`).toBeTruthy();
+  return c!.id;
+}
+
+/** La cuenta con ese nombre o una nueva con contrato desde hoy. */
+async function asegurarCuenta(page: Page, nombre: string, tipo: "DIRECTO" | "ALIADO", reglas?: object): Promise<string> {
+  const c = (await cuentas(page)).find((x) => x.nombre === nombre);
+  if (c) return c.id;
+  const creada = await escribir<Cuenta>(page, "POST", "/api/v1/cuentas", {
+    tipo,
+    nombre,
+    contrato_inicial: {
+      vigente_desde: hoyBogota(),
+      reglas,
+      modalidad_legal: "SUBCONTRATISTA",
+      operador_responsable: { razon_social: "Operador de prueba", nit: "900000000-1" },
+    },
+  });
+  return creada.id;
+}
+
+/** `n` envíos de la tienda recibidos y clasificados en bodega, listos para una hoja. El primero es contra entrega. */
+async function enviosEnBodega(page: Page, cuentaId: string, n: number) {
+  const marca = Date.now().toString(36).toUpperCase().slice(-5);
+  const codigos = Array.from({ length: n }, (_, i) => `TIENDA-${marca}-${i + 1}`);
+  const filas = [
+    "referencia;bultos;codigos_bulto;destinatario;telefono;direccion;municipio;valor_declarado;recaudo;observaciones",
+    ...codigos.map(
+      (c, i) => `${c};1;${c};Destinatario de prueba ${i + 1};3000000000;Calle de prueba ${i + 1};Apartadó;50000;${i === 0 ? RECAUDO : 0};`,
+    ),
+  ];
+  const corrida = { prefijo: `relacion-${marca}` } as CorridaRutas;
+  const relacion = await subirRelacion(page, corrida, cuentaId, Buffer.from(`\uFEFF${filas.join("\r\n")}\r\n`, "utf8"));
+  await expect
+    .poll(async () => (await apiConSesion<{ estado: string }>(page, "GET", `/api/v1/relaciones/${relacion}`)).estado, {
+      timeout: 90_000,
+      intervals: [500, 1_000, 2_000],
+    })
+    .toBe("ABIERTA");
+  const envios = [];
+  for (const codigo of codigos) {
+    await escribir(page, "POST", `/api/v1/relaciones/${relacion}/lecturas`, { codigo, hora_dispositivo: new Date().toISOString() });
+    const resuelto = await apiConSesion<{ candidatos: { envio_id: string }[] }>(page, "GET", `/api/v1/envios/resolver?ref=${codigo}`);
+    const envioId = resuelto.candidatos[0]!.envio_id;
+    const envio = await apiConSesion<{ bultos: { id: string }[] }>(page, "GET", `/api/v1/envios/${envioId}`);
+    const bultoId = envio.bultos[0]!.id;
+    const zona = await apiConSesion<{ zona_propuesta: { id: string } }>(page, "GET", `/api/v1/bodega/envios/${envioId}/zona`);
+    await escribir(page, "POST", "/api/v1/bodega/clasificaciones", {
+      bulto_id: bultoId,
+      zona_id: zona.zona_propuesta.id,
+      hora_dispositivo: new Date().toISOString(),
+    });
+    envios.push({ envioId, bultoId, codigo });
+  }
+  return envios;
+}
+
+type Dia = { hojaEnCurso: string; hojaPorSalir: string };
+
+/**
+ * Deja en el día una hoja en curso (una entrega con cobro, una novedad ya devuelta a bodega, un bulto sin resolver y una
+ * entrega que llegó tarde y quedó como conflicto) y otra hoja todavía sin salida. Si ya existen, se reutilizan.
+ */
+async function prepararRutas(page: Page, tienda: string): Promise<Dia> {
+  const fichas = await apiConSesion<Ficha[]>(page, "GET", "/api/v1/repartidores");
+  const ficha = NOMBRES.map((n) => fichas.find((f) => f.nombre === n)!.id);
+  const vehiculos = await apiConSesion<{ id: string; placa: string }[]>(page, "GET", "/api/v1/vehiculos");
+  const vehiculo = vehiculos.find((v) => v.placa === PLACA)!.id;
+  const hojas = await apiConSesion<Hoja[]>(page, "GET", `/api/v1/hojas-ruta?fecha=${hoyBogota()}`);
+  const libres = ficha.map((id, i) => ({ id, i })).filter((f) => !hojas.some((h) => h.repartidor_id === f.id));
+  const cierreDe = (id: string) => apiConSesion<Cierre>(page, "GET", `/api/v1/hojas-ruta/${id}/cierre`);
+
+  let hojaEnCurso: string | undefined;
+  let hojaPorSalir: string | undefined;
+  for (const h of hojas.filter((x) => ficha.includes(x.repartidor_id))) {
+    if (h.estado === "ABIERTA") hojaPorSalir = h.id;
+    if (h.estado === "EN_CURSO") {
+      const c = await cierreDe(h.id);
+      if (c.sin_resolver.length > 0 && c.recaudo.length > 0) hojaEnCurso = h.id;
+    }
+  }
+
+  if (!hojaEnCurso) {
+    const r = libres.shift();
+    expect(r, "los cuatro repartidores de práctica ya tienen hoja hoy: repite mañana o reinicia la base local").toBeTruthy();
+    const envios = await enviosEnBodega(page, tienda, 4);
+    hojaEnCurso = await crearHojaPorApi(page, { repartidorId: r!.id, fecha: fechaBogota(0), vehiculoId: vehiculo });
+    for (const e of envios) await asignarPorApi(page, hojaEnCurso, e.bultoId);
+    const telefono = await telefonoDelRepartidor(page.request, credenciales(r!.i));
+    await subirComoRepartidor(telefono, envios.map((e) => custodia(e.bultoId)));
+    await registrarSalida(page, hojaEnCurso);
+    const [entregado, conNovedad, sinResolver, tardio] = envios as [(typeof envios)[0], (typeof envios)[0], (typeof envios)[0], (typeof envios)[0]];
+    // Bodega lo da por faltante antes de que suba la entrega del teléfono: esa entrega queda como conflicto.
+    await escribir(page, "POST", `/api/v1/hojas-ruta/${hojaEnCurso}/faltantes`, {
+      bulto_id: tardio.bultoId,
+      observacion: "Práctica: no apareció al revisar el vehículo.",
+    });
+    const subida = await subirComoRepartidor(telefono, [
+      ...[entregado, conNovedad, sinResolver].map((e) => rutaIniciada(e.bultoId)),
+      entrega(entregado.envioId, entregado.bultoId, RECAUDO),
+      novedadAusente(conNovedad.envioId, conNovedad.bultoId),
+      entrega(tardio.envioId, tardio.bultoId),
+    ]);
+    expect(subida.map((x) => x.resultado)).toEqual(["aceptado", "aceptado", "aceptado", "aceptado", "aceptado", "rechazado"]);
+    await escribir(page, "POST", `/api/v1/hojas-ruta/${hojaEnCurso}/retornos`, {
+      codigo: conNovedad.codigo,
+      hora_dispositivo: new Date().toISOString(),
+    });
+  }
+
+  if (!hojaPorSalir) {
+    const r = libres.shift();
+    expect(r, "no queda un repartidor de práctica sin hoja hoy").toBeTruthy();
+    const envios = await enviosEnBodega(page, tienda, 2);
+    hojaPorSalir = await crearHojaPorApi(page, { repartidorId: r!.id, fecha: fechaBogota(0), vehiculoId: vehiculo });
+    for (const e of envios) await asignarPorApi(page, hojaPorSalir, e.bultoId);
+  }
+  return { hojaEnCurso, hojaPorSalir };
+}
+
+type DiaCruce = { dia: string; diferencias: number | null };
+
+/** Una cuenta IMILE aparte cuyo día de ayer tiene dos filas con la hora ilegible: dos diferencias sin causa. */
+async function prepararCruce(page: Page, ayer: string): Promise<string> {
+  const id = await asegurarCuenta(page, CUENTA_CRUCE, "ALIADO");
+  const dias = async () => (await apiConSesion<{ items: DiaCruce[] }>(page, "GET", `/api/v1/cruce/dias?cuenta_id=${id}`)).items;
+  if (!(await dias()).some((d) => d.dia === ayer && d.diferencias)) {
+    const cuenta = { id, nombre: CUENTA_CRUCE, marca: `practica-${ayer}` };
+    const guia = (n: number) => `PRACC${ayer.replaceAll("-", "").slice(2)}${String(n).padStart(3, "0")}`;
+    const llegadas: Fila[] = [1, 2, 3, 4, 5, 6].map((n) => [guia(n), n > 4 ? null : `${ayer} 05:0${n}:00`]);
+    await importar(page, cuenta, "llegada", llegadas);
+    await importar(page, cuenta, "entregas", [1, 2, 3].map((n) => [guia(n), `${ayer} 09:0${n}:00`]));
+    await expect
+      .poll(
+        async () => {
+          const d = (await dias()).find((x) => x.dia === ayer);
+          if (!d?.diferencias) return "sin medir";
+          const { midiendo } = await apiConSesion<{ midiendo: boolean }>(page, "GET", `/api/v1/cruce/dias/${ayer}?cuenta_id=${id}`);
+          return midiendo ? "midiendo" : "medido";
+        },
+        { timeout: 180_000, intervals: [1_000, 2_000, 3_000] },
+      )
+      .toBe("medido");
+  }
+  return id;
+}
+
+/** El conteo abierto de la cuenta de práctica, con unas lecturas de sus rótulos. */
+async function prepararConteo(page: Page, practica: string, rotulos: string[]): Promise<string> {
+  const abiertos = await apiConSesion<{ items: { id: string; filtro_cuenta_id: string | null }[] }>(
+    page,
+    "GET",
+    "/api/v1/inventario/conteos?estado=ABIERTO&limite=500",
+  );
+  const existente = abiertos.items.find((c) => c.filtro_cuenta_id === practica);
+  if (existente) await ir(page, `bodega/conteos/${existente.id}?cuenta=${practica}`, /Conteo/);
+  else {
+    await ir(page, `bodega/conteos?cuenta=${practica}`, "Inventario");
+    await boton(page, "Abrir conteo").click();
+    const dialogo = page.getByRole("dialog", { name: "Abrir conteo" });
+    await dialogo.getByLabel("Una cuenta").check();
+    await elegir(page, dialogo, "Cuenta", CUENTA_PRACTICA);
+    await boton(dialogo, "Abrir conteo").click();
+    await expect(page).toHaveURL(/bodega\/conteos\/[0-9a-f-]{36}/);
+  }
+  for (const codigo of rotulos) {
+    await leerConLector(page, codigo);
+    await expect(page.getByRole("list", { name: "Últimas lecturas" }).getByText(codigo).first()).toBeVisible();
+  }
+  return new URL(page.url()).pathname.split("/").pop()!;
+}
+
+test.describe("coordinacion", () => {
+  test.describe.configure({ mode: "serial" });
+
+  const ROL = "coordinacion";
+  const ayer = fechaBogota(-1);
+  const tmp = () => path.join(os.tmpdir(), "lucg-guias");
+  let practica: string;
+  let tienda: string;
+  let cruce: string;
+  let rutas: Dia;
+  let conteo: string;
+
+  test.beforeEach(async ({ page }) => {
+    test.skip(!LOCAL.test(WEB) || !LOCAL.test(API), "las capturas solo se toman contra la base local (nunca dev)");
+    test.skip(!haySesion(), "sin sesión de e2e (el setup se omitió por falta de variables)");
+    // Alta: los recortes y los diálogos caben sin desplazar.
+    await page.setViewportSize({ width: 1024, height: 1600 });
+  });
+
+  test("datos de práctica", async ({ page }) => {
+    test.setTimeout(900_000);
+    fs.rmSync(tmp(), { recursive: true, force: true });
+    sembrar(tmp());
+    await page.goto("/consola");
+    practica = await cuentaPorNombre(page, CUENTA_PRACTICA);
+    tienda = await asegurarCuenta(page, CUENTA_TIENDA, "DIRECTO", {
+      intentos_max: 1,
+      recaudo_permitido: true,
+      evidencias_requeridas: [],
+      receptores_permitidos: ["DESTINATARIO"],
+    });
+    rutas = await prepararRutas(page, tienda);
+    cruce = await prepararCruce(page, ayer);
+    const rotulos = fs.readFileSync(path.join(tmp(), "rotulos.txt"), "utf8").split("\n").slice(0, 3);
+    conteo = await prepararConteo(page, practica, rotulos.map((l) => l.split(";")[0]!));
+  });
+
+  test("carga e importaciones", async ({ page }) => {
+    const hoy = hoyBogota();
+    const archivo = path.join(tmp(), `llegada-${hoy}.xlsx`);
+    execFileSync(
+      "uv",
+      ["run", "--frozen", "python", "../../scripts/practica/libros_imile.py", "--tipo", "llegada", "--dia", hoy, "--guias", "3", "--prefijo", "PRACX", "--salida", archivo],
+      { cwd: path.join(RAIZ, "apps/api"), stdio: "pipe" },
+    );
+    await ir(page, `imile/carga?cuenta=${practica}`, "Carga de archivos IMILE");
+    await page.locator('input[type="file"]').setInputFiles(archivo);
+    const nombre = page.getByTestId("archivo-nombre");
+    await expect(nombre).toBeVisible();
+    await capturar(page, ROL, "carga", [titulo(page, "Carga de archivos IMILE"), boton(page, "Cargar"), page.getByText(/^Arrastra aquí/).locator("..")], [
+      { el: boton(page, "Seleccionar archivo"), lado: "izquierda" },
+      { el: boton(page, "Cargar"), lado: "izquierda" },
+    ]);
+
+    await ir(page, `imile/importaciones?cuenta=${practica}`, "Importaciones IMILE");
+    const tabla = principal(page).getByRole("table");
+    await soloFilas(tabla, "llegada", 1);
+    await capturar(page, ROL, "importaciones", [tabla], [
+      { el: tabla.getByText("Completada", { exact: true }).filter({ visible: true }), lado: "abajo" },
+    ], 0);
+  });
+
+  test("operación y pendientes", async ({ page }) => {
+    await ir(page, `operacion?cuenta=${practica}&cuenta_id=${tienda}`, "Operación");
+    const agotados = principal(page).getByText("Intentos agotados", { exact: true });
+    const tarjeta = principal(page).getByRole("link").filter({ hasText: "Intentos agotados" });
+    await capturar(page, ROL, "operacion", [tarjeta], [{ el: agotados, lado: "derecha" }], 8);
+
+    await ir(page, `operacion/pendientes?cuenta=${practica}&cuenta_id=${practica}&plazo=todos`, "Pendientes");
+    const tabla = principal(page).getByRole("table");
+    await soloFilas(tabla, "PRAC", 1);
+    const plazo = principal(page).getByRole("combobox", { name: "Plazo" });
+    await capturar(page, ROL, "pendientes", [
+      principal(page).getByRole("combobox", { name: "Cuenta" }).locator(".."),
+      boton(page, "Limpiar filtros"),
+    ], [{ el: plazo, lado: "derecha" }]);
+  });
+
+  test("rutas: hoja nueva y salida", async ({ page }) => {
+    await ir(page, `rutas/hojas?cuenta=${practica}`, "Hojas de ruta");
+    await boton(page, "Nueva hoja").click();
+    const dialogo = page.getByRole("dialog", { name: "Nueva hoja de ruta" });
+    await elegir(page, dialogo, "Repartidor", "Repartidor Cuatro");
+    await elegir(page, dialogo, "Vehículo", new RegExp(`^${PLACA}`));
+    await capturar(page, ROL, "nueva-hoja", [dialogo], [{ el: boton(dialogo, "Crear hoja"), lado: "izquierda" }], 0);
+
+    await ir(page, `rutas/hojas/${rutas.hojaPorSalir}?cuenta=${practica}`, /Hoja/);
+    const salida = boton(page, "Registrar salida");
+    await capturar(page, ROL, "salida", [salida, boton(page, "Cambiar vehículo")], [{ el: salida, lado: "abajo" }], 14);
+  });
+
+  test("novedades y conflictos", async ({ page }) => {
+    await ir(page, `rutas/novedades?cuenta=${practica}`, "Novedades");
+    let tabla = principal(page).getByRole("table", { name: "Novedades" });
+    await soloFilas(tabla, CUENTA_TIENDA);
+    const extra = tabla.getByRole("button", { name: /^Autorizar intento extra/ });
+    await alFinal(tabla);
+    const devolver = tabla.getByRole("button", { name: /^Devolver/ });
+    await capturar(page, ROL, "novedades", [tabla.getByText("Devuelto a bodega"), extra, devolver], [
+      { el: extra, lado: "arriba" },
+    ], 24);
+
+    await ir(page, `rutas/conflictos?cuenta=${practica}`, "Conflictos");
+    tabla = principal(page).getByRole("table", { name: "Conflictos" });
+    await soloFilas(tabla, "Repartidor ");
+    const descartar = tabla.getByRole("button", { name: /^Descartar/ });
+    await alFinal(tabla);
+    await capturar(page, ROL, "conflictos", [tabla], [{ el: descartar, lado: "abajo" }]);
+  });
+
+  test("cierre de ruta: faltante y recaudo", async ({ page }) => {
+    await ir(page, `rutas/hojas/${rutas.hojaEnCurso}?cuenta=${practica}`, /Hoja/);
+    const cierre = page.getByRole("region", { name: "Cierre de ruta", exact: true });
+    const sinResolver = cierre.getByRole("table", { name: "Bultos sin resolver" });
+    await soloFilas(sinResolver, "TIENDA-");
+    const marcar = sinResolver.getByRole("button", { name: /^Marcar faltante/ });
+    await marcar.click();
+    const dialogo = page.getByRole("dialog", { name: "Marcar faltante" });
+    await dialogo.getByLabel("Observación").fill("Se buscó en el vehículo y en bodega.");
+    await capturar(page, ROL, "faltante", [dialogo], [{ el: boton(dialogo, "Confirmar faltante"), lado: "izquierda" }], 0);
+    await page.keyboard.press("Escape");
+    await expect(dialogo).toHaveCount(0);
+
+    const recaudo = cierre.getByRole("heading", { name: "Recaudo a legalizar" }).locator("..");
+    const legalizar = boton(cierre, "Legalizar");
+    await capturar(page, ROL, "legalizar", [recaudo], [{ el: legalizar, lado: "derecha" }]);
+  });
+
+  test("inventario: cerrar el conteo", async ({ page }) => {
+    await ir(page, `bodega/conteos/${conteo}?cuenta=${practica}`, /Conteo/);
+    const cerrar = boton(page, "Cerrar conteo");
+    await capturar(page, ROL, "conteo", [cerrar, boton(page, "Anular")], [{ el: cerrar, lado: "abajo" }], 14);
+  });
+
+  test("cruce diario: día y causa", async ({ page }) => {
+    await ir(page, `imile/cruce?cuenta=${cruce}`, "Cruce diario");
+    const tabla = principal(page).getByRole("table", { name: "Días del cruce" });
+    await soloFilas(tabla, " ");
+    const inicio = boton(page, "Registrar inicio");
+    const avance = principal(page).getByRole("heading", { name: "Diez días seguidos" });
+    await capturar(page, ROL, "inicio", [avance, inicio], [{ el: inicio, lado: "derecha" }], 8);
+    const resultado = tabla.locator("tbody tr:visible td").nth(1);
+    await capturar(page, ROL, "cruce", [tabla], [{ el: resultado, lado: "abajo" }], 8);
+
+    await ir(page, `imile/cruce/${ayer}?cuenta=${cruce}`, /^Cruce del /);
+    const diferencias = principal(page).getByRole("table", { name: "Diferencias del cruce" });
+    const varias = boton(page, /^Anotar causa a las \d+$/);
+    const una = diferencias.getByRole("button", { name: /^Anotar causa a la guía/ }).first();
+    await alFinal(diferencias);
+    await capturar(page, ROL, "diferencias", [varias, diferencias.locator("..")], [
+      { el: varias, lado: "derecha" },
+      { el: una, lado: "izquierda" },
+    ], 8);
+
+    await una.click();
+    const dialogo = page.getByRole("dialog", { name: "Anotar causa" });
+    await dialogo.getByRole("combobox", { name: "Causa", exact: true }).click();
+    await page.getByRole("option", { name: "Error en el archivo de IMILE", exact: true }).click();
+    await dialogo.getByLabel("Qué pasó").fill("El archivo de llegada trae la hora mal escrita.");
+    // Desde «Causa» hacia abajo: el título y la guía ya los dice el paso.
+    const guardar = boton(dialogo, "Guardar causa");
+    const desde = [dialogo.getByText("Causa", { exact: true }), boton(dialogo, "Volver"), guardar];
+    await capturar(page, ROL, "causa", [...desde, dialogo.getByLabel("Qué pasó")], [{ el: guardar, lado: "izquierda" }], 12);
+  });
+});
