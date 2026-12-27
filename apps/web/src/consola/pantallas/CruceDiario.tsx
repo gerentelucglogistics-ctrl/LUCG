@@ -34,6 +34,8 @@ import { DialogoAnotarCausa, DialogoCorregirCausa, DialogoErrorCorregido } from 
 
 const CAJA = "rounded-tarjeta border border-line bg-white p-4 shadow-tarjeta";
 const ENLACE_BLOQUE = `${ENLACE} inline-flex min-h-tactil items-center`;
+// Una fila ilegible o rechazada puede traer una guía muy larga: se parte y no aplasta las demás columnas.
+const GUIA = "tabular-nums [overflow-wrap:anywhere] md:min-w-44 md:max-w-72";
 const D = T.diferencias;
 const C = D.columnas;
 
@@ -187,11 +189,11 @@ function Diferencias({
       titulo: C.guia,
       celda: (d) =>
         d.envio_id ? (
-          <Link to={`/consola/envios/${d.envio_id}${conCuenta}`} className={`${ENLACE_BLOQUE} tabular-nums`}>
+          <Link to={`/consola/envios/${d.envio_id}${conCuenta}`} className={`${ENLACE_BLOQUE} ${GUIA}`}>
             {d.guia}
           </Link>
         ) : (
-          <span className="tabular-nums">{d.guia}</span>
+          <span className={`block ${GUIA}`}>{d.guia}</span>
         ),
     },
     { clave: "situacion", titulo: C.situacion, celda: (d) => textoSituacionCruce(d.situacion) },
@@ -202,7 +204,7 @@ function Diferencias({
       titulo: C.causa,
       celda: (d) =>
         d.causa ? (
-          <span className="flex max-w-xs flex-col [overflow-wrap:anywhere]">
+          <span className="flex max-w-xs flex-col [overflow-wrap:anywhere] md:min-w-56">
             <span className="font-bold">{d.causa.nombre}</span>
             <span className="whitespace-pre-wrap text-muted">{d.causa.nota}</span>
             <span className="text-muted">

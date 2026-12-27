@@ -15,7 +15,7 @@ export type Avance = NonNullable<ReturnType<typeof useAvanceCruce>["data"]>;
 export type AccionAvance = Avance["acciones_permitidas"][number];
 
 const CASILLA =
-  "flex min-h-tactil flex-col items-center justify-center gap-1 rounded-control border border-line p-2 text-sm tabular-nums";
+  "flex min-h-tactil flex-col items-center justify-center gap-1 rounded-control border border-line px-1 py-2 text-sm whitespace-nowrap tabular-nums";
 
 /**
  * Las casillas de la meta, lista «Avance: 6 de 10 días»: las completas enlazan a su día y las pendientes muestran su
