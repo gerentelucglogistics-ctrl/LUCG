@@ -110,6 +110,7 @@ export function ListaPaginada<T>({
   encima,
   desplazable,
   anchoMinimo,
+  sinPaginadorSiCabe,
 }: {
   consulta: ConsultaMinima<Pagina<T>>;
   etiqueta: string;
@@ -125,6 +126,8 @@ export function ListaPaginada<T>({
   desplazable?: boolean;
   /** Clase de ancho mínimo de la tabla desplazable, p. ej. `min-w-[72rem]`. */
   anchoMinimo?: string;
+  /** Sin paginador cuando todo cabe en la primera página. */
+  sinPaginadorSiCabe?: boolean;
 }) {
   return (
     <EstadoConsulta consulta={consulta} queCargar={queCargar}>
@@ -143,7 +146,9 @@ export function ListaPaginada<T>({
               desplazable={desplazable}
               anchoMinimo={anchoMinimo}
             />
-            <Paginador total={d.total} posicion={d.posicion} limite={d.limite || LIMITE_PAGINA} alCambiar={alPaginar} />
+            {sinPaginadorSiCabe && d.posicion === 0 && d.total <= d.items.length ? null : (
+              <Paginador total={d.total} posicion={d.posicion} limite={d.limite || LIMITE_PAGINA} alCambiar={alPaginar} />
+            )}
           </div>
         )
       }
