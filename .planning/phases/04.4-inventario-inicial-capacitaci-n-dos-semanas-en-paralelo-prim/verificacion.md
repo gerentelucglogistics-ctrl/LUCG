@@ -239,9 +239,11 @@ fusión y release `45537243b2a893b51a261e825ae630493a6f5111`.
      (1.586) y uno de llegadas (219), con el mismo número en el archivo y en la plataforma cada día.
    - Límite: los eventos de esa cuenta salieron de importar esos mismos archivos y no hay registros propios. Prueba que el
      cruce no inventa diferencias; que las encuentra lo prueban `cruce.spec`, la compuerta y la jornada con su contraste.
-5. Sentry: no se pudo consultar, como en 4.2 y 4.3 (la sesión no tiene acceso a la organización de LUCG); el job `sentry` pasó.
-   En su lugar, registros de Railway dev (`api`, últimas 5.000 líneas; `worker`, 1.432): 0 trazas, 0 errores, 0 respuestas 5xx, 0
-   correos y 0 tokens. No se buscaron nombres.
+5. Sentry (API, solo lectura, últimas 24 h de `dev`): 0 errores del cruce y ninguno nuevo de la versión. Hay 5 avisos, todos de
+   antes de esta fase: 4 de consultas repetidas en la API (`novedades`, `bodega/retenidos`, `devoluciones/consulta` y
+   `operacion/resumen`) y `sw.js load failed` en la app del repartidor, visto desde el 2026-12-16 y, en esta versión, solo con el
+   WebKit de las pruebas. Sin correos ni tokens en los títulos; el usuario va sin correo, nombre, id ni IP. Registros de Railway dev
+   (`api`, últimas 5.000 líneas; `worker`, 1.432): 0 trazas, 0 errores, 0 respuestas 5xx, 0 correos y 0 tokens.
 6. Notificaciones de reporte para cuentas con archivos de IMILE: 0, antes y después del despliegue.
 
 ## Jornada en dev
